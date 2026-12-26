@@ -379,20 +379,21 @@ def _incremental_peers(profiles: dict[str, dict], pjs: dict[str, dict], vectors:
         return None
     logger.info("relatedness: %d changed profiles, %d of %d rows scored, %d lists carried",
                 len(changed), len(rows), len(tickers), len(tickers) - len(rows))
-    blend = similarity.Blend(profiles, pjs, vectors, sectors, names)
+    # The mean the carried scores were made with (#2669): one of its own would put two scales in one list.
+    blend = similarity.Blend(profiles, pjs, vectors, sectors, names, reuse["vector_mean"])
     peers, fresh = incremental.peer_lists(blend, stored_peers, rows, changed, config.TOP_PEERS)
     return peers, fresh, {"changed": len(changed), "rows": len(rows), "carried": len(tickers) - len(rows)}
 
 
 def _peers(profiles: dict[str, dict], companies: list[dict], write: bool, reuse: dict | None = None):
-    """``(peers, scores, method, pjs, incremental)``: similarity v2 on the local embeddings when any profile has a
+    """``(peers, scores, method, pjs, incremental, mean)``: similarity v2 on the local embeddings when any profile has a
     vector (#669), else the tag cosine. A failing embedder (no model file, no network for its first download) falls
     back to the tag cosine with a warning, so the board still renders.
 
     ``reuse`` is a saved payload a whole-board Refresh may score incrementally against (#1132). Taken, ``scores``
     is ``None`` (no upper triangle was built) and the fifth value carries ``(fresh, counts)``: the entries this run
     made, and what it scored. The tag cosine never takes it -- its idf is run-wide, so no pair's score survives a
-    changed profile.
+    changed profile. ``mean`` is what was taken out of the company vectors (#2669), ``None`` on the tag cosine.
     """
     from revenuechaser.module_value_chain import aliases
     from revenuechaser.rcdata import read
@@ -417,14 +418,15 @@ def _peers(profiles: dict[str, dict], companies: list[dict], write: bool, reuse:
                     out = None
                 if out is not None:
                     peers, fresh, counts = out
-                    return peers, None, "embedding", pjs, (fresh, counts)
+                    return peers, None, "embedding", pjs, (fresh, counts), reuse["vector_mean"]
+            mean = similarity.vector_mean(vectors)
             peers, scores = similarity.blended_peer_lists(profiles, pjs, vectors, sectors, config.TOP_PEERS,
-                                                           names=names)
-            return peers, scores, "embedding", pjs, None
+                                                           names=names, mean=mean)
+            return peers, scores, "embedding", pjs, None, mean
         except Exception as exc:  # noqa: BLE001 - a bad cached vector must not empty the board
             logger.warning("relatedness similarity v2 failed, scoring on tags: %s", exc)
     peers, scores = similarity.peer_lists(profiles, config.TOP_PEERS)
-    return peers, scores, "tags", pjs, None
+    return peers, scores, "tags", pjs, None, None
 
 
 def _score_grid(arr) -> list[float]:
@@ -435,6 +437,14 @@ def _score_grid(arr) -> list[float]:
         return []
     idx = np.linspace(0, len(arr) - 1, min(config.SCORE_QUANTILES, len(arr))).astype("int64")
     return [round(float(x), 6) for x in np.asarray(arr)[idx]]
+
+
+def _rank_percentile(rank_over, raw: float) -> float:
+    """The share of the sorted ``rank_over`` below ``raw``, in percent. ``raw`` takes the array's own type: a Python
+    float makes NumPy copy the whole array (12.5 million pair scores) to float64 on each of 125,000 calls."""
+    if not len(rank_over):
+        return 0.0
+    return round(100.0 * float(rank_over.searchsorted(rank_over.dtype.type(raw), side="left")) / len(rank_over), 1)
 
 
 def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: str | None = None,
@@ -488,7 +498,7 @@ def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: st
 
     names = {c["ticker"]: c["name"] for c in companies}
     import numpy as np
-    peers, raw_scores, method, pjs, incr = _peers(profiles, companies, write, reuse=reuse)
+    peers, raw_scores, method, pjs, incr, mean = _peers(profiles, companies, write, reuse=reuse)
     # ``n_pairs`` is every unordered pair of profiled tickers; the tag path ranks a peer among the scored
     # (non-zero) pairs only (#395, review RL-3): with two thirds of the pairs at zero, a 0.06 peer read as p90.
     # The embedding path (#669) scores every pair, so there it ranks among all of them.
@@ -514,8 +524,7 @@ def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: st
         for p in scored[a]:
             p["name"] = names.get(p["peer"]) or p["peer"]
             raw = p.pop("score_raw", p["score"])    # compare the unrounded score
-            p["percentile"] = (round(100.0 * float(np.searchsorted(rank_over, raw, side="left")) / len(rank_over), 1)
-                               if len(rank_over) else 0.0)
+            p["percentile"] = _rank_percentile(rank_over, raw)
 
     # Market stats for every focal's peers, computed pair-only (never N x N); incrementally, for this run's own
     # pairs only.
@@ -546,6 +555,8 @@ def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: st
         # The score grid the next incremental Refresh ranks against (#1132); an incremental run carries the grid of
         # the full run that built it.
         "score_quantiles": grid,
+        # What was taken out of every company vector (#2669); an incremental run carries the full run's.
+        "vector_mean": None if mean is None else [float(x) for x in mean],
     }
     if incr is not None:
         payload["incremental"] = dict(counts)
@@ -631,6 +642,7 @@ def _run(no_fetch: bool, tickers: list[str] | None, limit: int | None, provider:
     # step fetches nothing and still writes its vectors (``score``).
     from . import store
     provider = provider or config.default_writer()
+    sliced = tickers is not None or bool(limit)
     tickers = select_pilot() if tickers is None else list(tickers)
     if limit:
         tickers = tickers[:limit]
@@ -650,6 +662,8 @@ def _run(no_fetch: bool, tickers: list[str] | None, limit: int | None, provider:
     profiles = {t: p for t, p in profiles.items() if any(p.values())}
     payload = _payload(profiles, stale=store.stale_tickers(list(profiles), writer=writer), model=writer[1],
                        write=(not no_fetch) if write is None else write, reuse=reuse)
+    if sliced:
+        payload["vector_mean"] = None       # a few companies' mean is no base to score the board against (#2669)
     by_writer = store.profile_writers(list(profiles))
     for c in payload.get("companies") or []:
         c["writer"] = by_writer.get(c["ticker"])
@@ -715,13 +729,15 @@ def _reusable_payload(provider: str, model: str | None) -> dict | None:
 
 def _incremental_base() -> dict | None:
     """The saved payload a whole-board Refresh can score incrementally against (#1132), or ``None`` when it cannot:
-    no payload, no score grid (one written before #1132), a payload the tag cosine scored -- its idf is run-wide,
+    no payload, no score grid (one written before #1132), no vector mean (#2669: a run of a few names), a payload the tag cosine scored -- its idf is run-wide,
     so a changed profile moves every pair -- or one scored under another ``config.SCORE_RULE`` (#2396): its carried
     scores would sit beside this rule's in one list."""
     payload = load_payload()
     if not payload.get("as_of") or not payload.get("companies") or not payload.get("peers"):
         return None
     if payload.get("similarity") != "embedding" or not payload.get("score_quantiles"):
+        return None
+    if not payload.get("vector_mean"):
         return None
     if payload.get("score_rule") != config.SCORE_RULE:
         return None

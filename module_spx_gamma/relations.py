@@ -15,7 +15,7 @@ unavailable values degrade to "unknown".
 """
 from __future__ import annotations
 
-from .charm_pin import CHARM_SIGN_CAVEAT, MODE_DIRECTIONALIZED_VOLUME, charm_direction, net_charm, net_vanna
+from .charm_pin import MODE_DIRECTIONALIZED_VOLUME, charm_direction, charm_sign_caveat, net_charm, net_vanna
 
 
 def _fmt_usd(v) -> str:
@@ -137,30 +137,34 @@ def greek_relations(snapshot: dict) -> list[dict]:
     })
 
     # ── Charm ──
+    from .normalize import day_source   # as summary.build_summary: normalize imports summary
+    chain = day_source(snapshot) == "chain"
+    charm_sign = "Positive" if (net_c or 0) > 0 else "Negative"
+    charm_way = charm_direction(net_c, chain)
     if net_c is None:
         charm_head = "Charm — unknown"
         charm_en = "No net charm data available."
         charm_row = ("Net Charm", "N/A", "N/A")
-    elif net_c > 0:
-        charm_head = "Positive charm — mechanical buying into the close"
+    elif charm_way == "Buy pressure":
+        charm_head = f"{charm_sign} charm — mechanical buying into the close"
         charm_en = (
             f"Net charm is {_fmt_usd(net_c)}. As expiry approaches, dealer delta decays; "
             "dealers mechanically BUY back toward the close (pin-side pressure)."
         )
-        charm_row = ("Net Charm", _fmt_usd(net_c), charm_direction(net_c))
+        charm_row = ("Net Charm", _fmt_usd(net_c), charm_way)
     elif net_c == 0:
         charm_head = "Flat charm — no mechanical pressure into the close"
         charm_en = "Net charm sums to zero: time decay leaves dealer delta unchanged, so it forces no hedge either way."
-        charm_row = ("Net Charm", _fmt_usd(net_c), charm_direction(net_c))
+        charm_row = ("Net Charm", _fmt_usd(net_c), charm_way)
     else:
-        charm_head = "Negative charm — mechanical selling into the close"
+        charm_head = f"{charm_sign} charm — mechanical selling into the close"
         charm_en = (
             f"Net charm is {_fmt_usd(net_c)}. As expiry approaches, dealer delta builds; "
             "dealers mechanically SELL toward the close."
         )
-        charm_row = ("Net Charm", _fmt_usd(net_c), charm_direction(net_c))
+        charm_row = ("Net Charm", _fmt_usd(net_c), charm_way)
     if net_c is not None:
-        charm_en = f"{charm_en} {CHARM_SIGN_CAVEAT}"
+        charm_en = f"{charm_en} {charm_sign_caveat(chain)}"
     cq = snapshot.get("charm_qualification") or {}
     cards.append({
         "greek": "Charm",

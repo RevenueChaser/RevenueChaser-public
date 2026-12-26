@@ -89,6 +89,7 @@ Both roots are **relocatable by environment variable**, read once in
 | `RC_EDGAR_DOCS_DIR` | `EDGAR_DOCS_DIR` (raw 10-K/20-F HTML tree) | `<repo>/edgar_docs` |
 | `RC_MARKET_DIR` | `MARKET_DIR`: rcdata's serving DuckDB files and `ops.sqlite` — what the boards read (see The market store) | `<repo>/.market` |
 | `RC_MARKET_RAW_DIR` | `MARKET_RAW_DIR`: the builder's raw downloads and Parquet, which are fetched again rather than backed up. The default is for imports, reads and the tests: a **fetch** refuses while this variable is unset (#1557) | `<repo>/.market_raw` |
+| `RC_BACKTEST_DIR` | `BACKTEST_DIR`: the Backtest board's price file 1998 to 2016 and its self-check (#2325), built by hand from the Parquet above (`module_backtest/panel.py`) and only read by the app; built again rather than backed up | `<repo>/.backtest` |
 
 They are read **at import**, and that is deliberate rather than incidental. Some
 twenty module-level constants derive from these roots — `app/runners.py`'s
@@ -197,7 +198,7 @@ Refusing writes on a mismatch is off (#26 PL7-b). `SCHEMA_REFUSE_WRITES` in `cor
 
 | Path | Contents | Clearable? |
 |---|---|---|
-| `.store/boards/<board>.duckdb` | **The whole durable store (#860).** A board's own tables, written only by that board's package, incrementally (DECISIONS S9, S16); a MANIFEST table with `"db": "<board>"` lives only there. The board files today (`rawstore.BOARD_DBS`): `news`, `welcome`, `relatedness`, `comovement`, `asymmetric_growth`, `swing_potential`, `fundamentals`, `sector_rotation`, `forecast`, `spx_gamma`, `sec_13f`, `watchlists`, `value_chain`, `credit_report`. Each is made by the schema apply with its own `store_schema` stamp, and the writer's presence marker sits beside it. One file here is not a board result: `boards/watchlists.duckdb` (#786) holds avo's own watch lists, typed by hand and not regenerable from any source. It sits here for the one writer, the peer lock, the schema stamp and the `boards` backup step, and for nothing else: it is never rebuilt and never written whole | No — durable, and `watchlists.duckdb` is the one that cannot be regenerated |
+| `.store/boards/<board>.duckdb` | **The whole durable store (#860).** A board's own tables, written only by that board's package, incrementally (DECISIONS S9, S16); a MANIFEST table with `"db": "<board>"` lives only there. The board files today (`rawstore.BOARD_DBS`): `news`, `welcome`, `relatedness`, `comovement`, `asymmetric_growth`, `swing_potential`, `fundamentals`, `sector_rotation`, `forecast`, `spx_gamma`, `sec_13f`, `watchlists`, `value_chain`, `credit_report`, `portfolio`, `backtest`. Each is made by the schema apply with its own `store_schema` stamp, and the writer's presence marker sits beside it. One file here is not a board result: `boards/watchlists.duckdb` (#786) holds avo's own watch lists, typed by hand and not regenerable from any source. It sits here for the one writer, the peer lock, the schema stamp and the `boards` backup step, and for nothing else: it is never rebuilt and never written whole | No — durable, and `watchlists.duckdb` is the one that cannot be regenerated |
 | `edgar_docs/{cik}/{accession}.html.gz` | Raw 10-K/20-F HTML (the durable raw-document record; keyed by CIK + accession). Dir via `RC_EDGAR_DOCS_DIR` | No — durable; backed up as a tree |
 | `.cache/sec_13f/*_form13f.zip` | Downloaded SEC 13F source archives, left by the retired dashboard ingest (G9); the builder keeps its own under `raw/sec/13f_sets/` | Yes — nothing reads them |
 | `.cache/` | All regenerable outputs: `*_latest.json`, `*_latest.html` (flat and nested), PNGs, timestamped archives | Yes — delete anytime; re-run regenerates |
@@ -272,14 +273,20 @@ them it reads from rcdata's serving layer instead (see The market store).
 | `welcome_breadth` | Welcome board: **market breadth, one row per session** (#1820), over the board universe's operating companies (`core.universe`), from the prices store's daily bars (split basis): the names with a bar, advancers and decliners against the previous bar, names above their 50-session average and within 5 % of their 252-session high, each with the count that could qualify. Writer `module_welcome/build.py`, the newest 20 sessions upserted on each Fetch; read by the Dashboard's breadth widget part (`module_welcome/widgets.py`). Key `session_date`. `session_date DATE`, `universe INTEGER`, `names INTEGER`, `advancers INTEGER`, `decliners INTEGER`, `above_50d INTEGER`, `above_50d_of INTEGER`, `near_high INTEGER`, `near_high_of INTEGER`, `run_id`, `run_at DOUBLE` | welcome | none |
 | `credit_report_reports` | Credit report board (#63): one row per weekly report PDF in the inbox, keyed on the sha256 of its bytes; `status` is `waiting` (no reading yet), `ok`, `issues` (a cell was rejected), `other_layout` (not the numbered layout Slice 1 reads; listed, never shown as values) or `unreadable`, with the report date the reading states (the report's key; the issue number is only the label as printed, in `run`). Written only by `module_credit_report/ingest.py` | credit_report | none |
 | `credit_report_fields` | Credit report board (#63): one row per cell of a report's reading (`<sha256>.extract.json`, written by the job credit_report.reading on EVREN (`module_credit_report/reader.py`)), checked against the PDF's own page text; a rejected cell keeps its `reason` and no `value`. A changed reading replaces its report's cells in one transaction | credit_report | none |
+| `portfolio_reports` | Portfolio board (#1818): one row per day and account of IBKR's Flex report, with the account value, the number of positions and whether the positions add up to the report's own totals (`off_kinds` names the kinds that do not). `account` is "…" and the last three characters. Written only by `module_portfolio/store.py`. Private: no other board, page, metric or log reads it | portfolio | none |
+| `portfolio_positions` | Portfolio board: one row per position of a report, the report's own values and no recomputed one; `ticker` is set only for a dollar listing on a US exchange. The same day again replaces the day. Private: no other board, page, metric or log reads it | portfolio | none |
+| `portfolio_cash` | Portfolio board: the ending cash per currency of a report. Private: no other board, page, metric or log reads it | portfolio | none |
+| `portfolio_values` | Portfolio board: the account value of each day in base currency, from the report's own value section (up to 365 days in one report, written again each time). Private: no other board, page, metric or log reads it | portfolio | none |
+| `portfolio_status` | Portfolio board: one row, how the last run ended (`ok`, or a kind and its fixed sentence) | portfolio | none |
+| `backtest_runs` | Backtest board (#2325): one row per run of a rule, added on a press of RUN and never changed or deleted, because the number of distinct rules that showed a result (`testable`) sets the bar of every result. `tries_then` is that number right after the run. Written only by `module_backtest/store.py`; the prices it is computed from are under `RC_BACKTEST_DIR` | backtest | none |
 | `spx_raw_days` | SPX Gamma board (review 9 Nov 2026, D1): its own file `.store/boards/spx_gamma.duckdb`, written only by `module_spx_gamma/store.py`. One row per stored UW day, inserted with its `spx_raw_files` rows in one transaction; a complete day is replaced only by a forced Fetch. UW serves no history, so a row cannot be fetched again. Key `session_date`. `session_date DATE`, `requested_date`, `api_snapshot_time`, `origin` (fetch / history_pull), `spot DOUBLE`, `zero_dte_expiry`, `file_count INTEGER`, `manifest BLOB` (zlib JSON, the day's whole manifest), `stored_at DOUBLE` | spx_gamma | none |
 | `spx_raw_files` | SPX Gamma board: every UW answer of a stored day, byte-exact (zlib text) with its sha256. Key `(session_date, file)`. `session_date DATE`, `file`, `sha256`, `bytes INTEGER`, `body BLOB`, `stored_at DOUBLE` | spx_gamma | none |
 | `spx_brier` | SPX Gamma board: the scenario-probability records (Fetch only); a scored row is never changed (SPX-4); average and n are a query, not stored. Key `asof_date`. `asof_date DATE`, `scenario_probs JSON`, `outcome`, `brier DOUBLE`, `rule`, `target`, `bands JSON`, `resolved_on`, `resolved_close DOUBLE`, `updated_at DOUBLE` | spx_gamma | none |
 | `spx_gex_daily` | SPX Gamma board: the daily GEX record behind the calendar colours and the deltas, every day kept (D2, no 10-day prune), written by a Fetch only (F2). Key `session_date`. `session_date DATE`, `is_friday_close BOOLEAN`, `spot`, `net_dex`, `net_gex_oi`, `net_vanna`, `live_charm`, `vanna_at_spot`, `charm_live_sum`, `matrix_gex`, `vix` (DOUBLE), `source_chip`, `regime`, `updated_at DOUBLE` | spx_gamma | none |
 | `spx_meta` | SPX Gamma board bookkeeping: `latest`, the manifest of the newest day the board shows (was `latest.json`), JSON text. Key `key`. `key`, `value`, `updated_at DOUBLE` | spx_gamma | none |
-| `sec13f_board_cells` | 13F board (#732): its own file `.store/boards/sec_13f.duckdb`, written only by `module_sec_13f/store.py`. Per ticker and report period the builder's metrics as filed, read by the board until the ownership build or the New York date changes; a cell stored in a `closed` period is never rewritten, and a `(ticker, period)` such a period does not hold yet (a fund the spine named later) is taken once, from `START_QUARTER` (2019) on, and then kept like the rest (#2152). Key `(ticker, period)`. `ticker`, `period DATE`, `shares`, `value`, `holders INTEGER`, `top10_pct`, `hhi`, `new_holders INTEGER`, `exited_holders INTEGER`, `buy_flow`, `sell_flow`, `breadth`, `breadth_chg` (DOUBLE unless named), `complete BOOLEAN`, `closed BOOLEAN`, `stored_at DOUBLE` | sec_13f | none |
+| `sec13f_board_cells` | 13F board (#732): its own file `.store/boards/sec_13f.duckdb`, written only by `module_sec_13f/store.py`. Per ticker and report period the builder's metrics as filed, read by the board until the ownership build or the New York date changes; a cell stored in a `closed` period is not rewritten (but once, #2860: `store._retake`), and a `(ticker, period)` such a period does not hold yet (a fund the spine named later) is taken once, from `START_QUARTER` (2019) on, and then kept like the rest (#2152). Key `(ticker, period)`. `ticker`, `period DATE`, `shares`, `value`, `holders INTEGER`, `top10_pct`, `hhi`, `new_holders INTEGER`, `exited_holders INTEGER`, `buy_flow`, `sell_flow`, `breadth`, `breadth_chg` (DOUBLE unless named), `complete BOOLEAN`, `closed BOOLEAN`, `stored_at DOUBLE` | sec_13f | none |
 | `sec13f_board_breaks` | 13F board: per ticker and settled period, each filer that started or stopped reporting it (from `sec13f_filer_breaks`), kept with its period's cells. Key `(ticker, period, kind, cik)`. `ticker`, `period DATE`, `kind`, `cik`, `filer_name`, `shares DOUBLE`, `stored_at DOUBLE` | sec_13f | none |
-| `sec13f_board_meta` | 13F board bookkeeping: `source`, the ownership build stamp and New York date the rows were taken from. Key `key`. `key`, `value`, `updated_at DOUBLE` | sec_13f | none |
+| `sec13f_board_meta` | 13F board bookkeeping: `source`, the ownership build stamp and New York date the rows were taken from; `page`, the stamp the page on disk was drawn from (#2787); `retake`, the last time the closed quarters were taken again (#2860). Key `key`. `key`, `value`, `updated_at DOUBLE` | sec_13f | none |
 | `wl_list` | Watch lists (#786, avo 12 Nov 2026): their own file `.store/boards/watchlists.duckdb`, written only by `module_watchlists/store.py`. Not a board result — avo types these and nothing recomputes them, so the file is never rebuilt and never written whole; it rides the `boards` step of the weekly backup. One row per list: its name, avo's free-text description, where it sits among the lists, and `feeds`, the job group it serves (`option` and `stock` for the two job lists since plan v5 step 7g, read by `rcdata.read.watched`; empty for avo's own). Lists come in and go out in TradingView's own one-line export format (`module_watchlists/tradingview.py`): items separated by commas, an item starting with `###` a section heading, everything else a symbol. `python -m revenuechaser.module_watchlists import <file-or-folder>` reads them, a dry run by default that names every symbol with no source yet (#785); `--apply` writes and a re-run adds only what is missing. `export <list_id>` writes a list back out in the same format, order, headings and spelling kept. Key `list_id`. `list_id`, `name`, `description`, `position INTEGER`, `feeds`, `created_at DOUBLE`, `created_by`, `updated_at DOUBLE` | watchlists | none |
 | `wl_section` | The ordered headings inside a list (avo's own, e.g. "AI ÇIPLERI — GPU VE ACCELERATOR"); a list with no headings carries one section with an empty name, so a reader never special-cases "no sections". Order is data, not the alphabet. Key `(list_id, section_id)`. `list_id`, `section_id`, `name`, `position INTEGER`, `created_at DOUBLE` | watchlists | none |
 | `wl_item` | One symbol on one list. `symbol` is avo's own spelling kept exactly (`NASDAQ:NVDA`, `TVC:US10Y-TVC:US02Y`), because it is what an export writes back out; `exchange` and `ticker` are its parts and `coverage` says where its data comes from here — `us_equity`, `market_series`, `derived` or `unsupported` (#785), read from the spelling alone by `module_watchlists/symbols.py`. An unsupported symbol is kept and shows no data, so the list stays whole. Key `(list_id, symbol)`. `list_id`, `symbol`, `section_id`, `position INTEGER`, `exchange`, `ticker`, `coverage`, `note`, `added_at DOUBLE`, `added_by` | watchlists | none |
@@ -295,6 +302,7 @@ Computed from the raw caches above and from the serving layer, and persisted in 
 | `forecast_outcomes` | `forecast_ledger` picks + D01 bars (`price_bars_daily` / `price_actions`, nominal basis) | **derived, keyed upsert** (`latest_cache`): one row per pick and horizon (30 and 90 calendar days). No writer since RC-ER0; rows kept for rollback |
 | `forecast_baselines` | the dated universe of a freeze date (`my_universe_changes` in the spine, stocks only) + D01 bars (nominal outcomes, adjusted closes for the volatility) | **derived, keyed upsert** (`latest_cache`, #25 HR-1, added with no schema bump): one row per freeze date, horizon (30 and 90) and basis (`universe`, `vol_decile_1` … `vol_decile_10`). No writer since RC-ER0; rows kept for rollback |
 | `earnings_rule_record` | the Earnings Radar cards the ledger froze that day (`rule_audit` on each card, #1250) | **append-only, first write wins** (`history`, like the ledger; added with no schema bump): one row per frozen card and component — the eight rules `rule1_drivers` .. `rule8_sentiment` and the three results `direction`, `volatility_edge`, `confidence` — with `score`, `weight`, `coverage`, `available`, `contribution`, `flags`, `reasons` and `metrics` (the rule's `raw_metrics`), plus `earnings_date`/`earnings_time` and the ledger row's `run_id`, `frozen_at`, `model_version`. Key `(forecast_date, subject, component)`. No writer since RC-ER0; rows kept for rollback |
+| `lifecycle_record` | the Lifecycle rows the ledger froze that day (#65) | **append-only, first write wins** (`history`, like the ledger; added with no schema bump): one row per listed company and session, all three columns, written in the ledger's own transaction by `module_lifecycle/freeze.py`. It keeps the company's name, security id and CIK, because a company that leaves the exchange drops out of the served prices, and the figures the rule stood on. Key `(forecast_date, subject)`. A record, not a test: no hit rate is read from it yet |
 | `earnings_report_move` | `forecast_ledger` Earnings Radar cards + the report day and time (`earnings_rule_record`, else the freeze session's `option_screener_daily` row) + D01 bars (nominal basis) | **derived, keyed upsert** (`latest_cache`, like `forecast_outcomes`; added with no schema bump): one row per frozen card, the last close before the report (`anchor_*`, `calendar.trade_by_date`) against the first and the fifth close after it (`move_1`, `move_5`). Key `(forecast_date, subject)`. No writer since RC-ER0; rows kept for rollback |
 | `earnings_wide_record` | `earnings_reported` (fundamentals, every company) + the coming report dates of `earnings_event` (a label only) | **append-only, first write wins** (`history`, `change_history`; added with no schema bump): the wide forward record (#1964, R2 first). One row per company each time its rule input changes: the input rows (`inputs`, the newest 12 quarters reported by that night), their `input_sha256`, the live `score()`, `available` and `metrics`, `record_date` the New York day it was first seen. Key `(cik, component, model_version, input_sha256)`. No return or move. No writer since RC-ER0; rows kept for rollback |
 | `index_constituents` (VIEW) | **A bridge view (D4), in `spine.duckdb`** over `index_membership`: the current fund-file members (`sp500`, `sp400`, `sp600`, `ndx`, `dow` from DIA's file alone) and `nasdaq`, the listed Nasdaq rows (the old slug meant "listed on Nasdaq") | `index_tickers` is built over this view and `equity_universe` |
@@ -325,11 +333,12 @@ date; no table or board does its own `date.today()` or UTC-date cut.
 - Open items, kept out of this slice so no board display changes: `provenance._day` still reads epoch as the UTC
   date; the move to `provenance.session_of` happens in wave 5 (#182, Rotation and Co-movement), because it changes
   data-date labels (a Saturday fetch would read as Friday). Early-close days (13:00 ET) stay full days on purpose
-  (conservative: 13:00-16:30 reads `intraday`); revisit only if a writer needs the early-close time.
+  (conservative: 13:00-16:30 reads `intraday`); the real close, 13:00 on a half day, is `calendar.market_close`, for screens.
 
 **The forecast-ledger writer (#128).** `core/ledger.py` is the only code that writes `forecast_ledger`,
 through `rawstore.write_rows` alone. A board freezes its shown picks at the end of a **Fetch** (`no_fetch=False`;
-a Refresh never freezes), from `app/runners.py` (`run_swing`, `run_fundamentals`, `run_asymmetric_growth`) into
+a Refresh never freezes; Lifecycle has one press, which scans the store anew and so freezes), from `app/runners.py`
+(`run_swing`, `run_fundamentals`, `run_asymmetric_growth`, `run_lifecycle`) into
 the module's own `freeze.py`, which maps the board to ledger rows. The rule, applied by
 `ledger.freeze_board`:
 - the data is one complete New York session D, and D is the latest complete session (`core/calendar.py`:
@@ -350,6 +359,7 @@ the module's own `freeze.py`, which maps the board to ledger rows. The rule, app
   the close* (SPY has its D bar and the pick has none: a halted name or a Daily Bars gap; a later Fetch will not
   change it unless Daily Bars is run again). D01 is append-only, so a pick's own bar always carries its own
   session's write time and cannot tell the two apart (#434 review S2).
+  Lifecycle: the same two checks, and the board must stand on session D itself with prices for at least 95% of its names.
   AG: SPY's D01 bar for that session, written after its close + 30 min (`ledger.d01_has_session`, #380 S4); not the
   universe snapshot behind the quote prices, and not `ohlc_gaps` (one name's gap must not refuse the board).
   The Earnings Radar stopped freezing in RC-ER0; its old `forecast_ledger` rows are kept with the other retired
@@ -396,6 +406,8 @@ so they live in the clearable **`.cache/`** folder (`CACHE_ROOT` in
 - `.cache/{module}/{module}_latest.json` and `.cache/{module}_latest.html`
 - Nested renders: `.cache/tw/tw_latest.html`, `.cache/sec_13f/sec_13f_latest.html`
 - Timestamped archives (e.g. `.cache/earnings/revenue_chaser_{ts}.html`)
+- `.cache/earnings_radar/kept/`: the last seven Earnings Radar pages a Fetch replaced (#2873). **Not regenerable**: clearing
+  the cache loses them, and with them the way back to an earlier page
 
 ### Stage 5 — Serving
 The Flask dashboard serves the HTML/JSON from `.cache/` and reads the board files
@@ -766,6 +778,7 @@ schema, reachable with path expressions like `payload.market_cap::DOUBLE`).
 | `forecast_outcomes` | The ledger key (`source`, `forecast_date DATE`, `subject`, `target_type`, `target_date DATE` NOT NULL) + `horizon_days INTEGER`, `ref_price DOUBLE`, `mfe DOUBLE`, `mae DOUBLE`, `sessions_seen INTEGER`, `status` (`open`/`closed`/`no_bars`/`split_check`), `computed_at DOUBLE`, `model_version`, `run_id`. Key `(source, forecast_date, subject, target_type, target_date, horizon_days)`; keyed upsert (derived, #380 S0, added after schema 11 with no bump); no writer since RC-ER0, rows kept for rollback | — |
 | `forecast_baselines` | `forecast_date DATE`, `horizon_days INTEGER`, `basis` (`universe` or `vol_decile_1` … `vol_decile_10`, 1 the calmest), `n INTEGER` (members with a measurable outcome), `ge20`/`ge10`/`ge5 INTEGER` (cumulative counts of them whose MFE reached 20% / 10% / 5%), `mfe_mean DOUBLE`, `mae_mean DOUBLE`, `vol_lo DOUBLE`, `vol_hi DOUBLE` (the decile's boundaries, `vol_lo` inclusive and `vol_hi` exclusive, NULL at either end), `status` (`open`/`closed`), `computed_at DOUBLE`, `model_version`, `run_id`. Key `(forecast_date, horizon_days, basis)`; keyed upsert (derived, #25 HR-1, added after schema 12 with no bump); no writer since RC-ER0, rows kept for rollback | — |
 | `earnings_rule_record` | `forecast_date DATE`, `subject`, `component` (`rule1_drivers` .. `rule8_sentiment`, `direction`, `volatility_edge`, `confidence`), `earnings_date DATE`, `earnings_time`, `score DOUBLE`, `weight DOUBLE`, `coverage DOUBLE`, `available BOOLEAN`, `contribution DOUBLE`, `model_version`, `run_id`, `frozen_at DOUBLE`. Key `(forecast_date, subject, component)`; append-only, first write wins (`history`, #1250, added after schema 13 with no bump); no writer since RC-ER0, rows kept for rollback | `flags`, `reasons`, `metrics` |
+| `lifecycle_record` | `forecast_date DATE`, `subject`, `name`, `security_id`, `cik`, `board_column` (`aligned`/`turning`/`desert`), `chart`, `stage`, `fall_now DOUBLE`, `fall_trough DOUBLE`, `fall_with_dividends DOUBLE`, `x_trough DOUBLE`, `base_months INTEGER`, `peak DOUBLE`, `peak_day DATE`, `trough DOUBLE`, `trough_day DATE`, `from_high DOUBLE`, `sma150`/`sma200`/`sma200_before DOUBLE`, `net_income DOUBLE`, `fy_end DATE`, `filed DATE`, `share_change DOUBLE`, `share_note`, `ttm_net_income DOUBLE`, `first_day DATE`, `relisted DATE`, `spin_off DATE`, `odd_prints INTEGER`, `dollar_volume DOUBLE`, `model_version`, `run_id`, `frozen_at DOUBLE`. Key `(forecast_date, subject)`; append-only, first write wins (`history`, #65, added with no bump) | — |
 | `earnings_report_move` | `forecast_date DATE`, `subject`, `earnings_date DATE`, `earnings_time`, `date_source` (`rule_record`/`screener`), `anchor_session DATE`, `anchor_close DOUBLE`, `session_1 DATE`, `close_1 DOUBLE`, `move_1 DOUBLE`, `session_5 DATE`, `close_5 DOUBLE`, `move_5 DOUBLE`, `status` (`open`/`closed`/`no_bars`/`split_check`/`no_report_time`/`no_report_date`/`error`), `computed_at DOUBLE`, `model_version`, `run_id`, `resolved_on DATE` (the session of the last close a move used, NULL with none; #1933, so a replay of day D reads only what was known by D). Key `(forecast_date, subject)`; keyed upsert (derived, #1250, added after schema 13 with no bump); no writer since RC-ER0, rows kept for rollback | — |
 | `earnings_wide_record` | `cik`, `component` (`rule2_guidance` today), `model_version`, `input_sha256`, `ticker`, `record_date DATE`, `expected_report_date DATE`, `score DOUBLE`, `available BOOLEAN`, `source`, `run_id`, `frozen_at DOUBLE`. Key `(cik, component, model_version, input_sha256)`; append-only, first write wins (`history`, #1964, added after schema 13 with no bump); no writer since RC-ER0, rows kept for rollback | `metrics`, `inputs` |
 | `rotation_snapshots` | `as_of_date`, `ticker`, `name`, `"group"`, `close_price`, `rs_*`, `rs_ratio`, `rs_momentum`, `quadrant`, `benchmark`, `generated_at`, `source` (`live` from a Rotation Fetch, `backfill` from a range backfill; added by #374, no schema bump; older rows are NULL). Since M-ROT-2 (#374) both come from one function on D01 weekly closes and `as_of_date` is the latest complete session they end on (no weekend or holiday rows) | — |
@@ -808,6 +821,12 @@ schema, reachable with path expressions like `payload.market_cap::DOUBLE`).
 | `welcome_breadth` | `session_date DATE`, `universe INTEGER`, `names INTEGER`, `advancers INTEGER`, `decliners INTEGER`, `above_50d INTEGER`, `above_50d_of INTEGER`, `near_high INTEGER`, `near_high_of INTEGER`, `run_id`, `run_at DOUBLE`. Key `session_date` | — |
 | `credit_report_reports` | `sha256`, `file_name`, `run`, `report_date DATE`, `pages INTEGER`, `status`, `cells INTEGER`, `rejected INTEGER`, `reason`, `extract_sha256`, `run_id`, `run_at DOUBLE`. Key `sha256` | — |
 | `credit_report_fields` | `sha256`, `seq INTEGER`, `section`, `item`, `col`, `printed`, `text`, `value DOUBLE`, `unit`, `asof_date DATE`, `page INTEGER`, `status`, `reason`, `run_id`, `run_at DOUBLE`. Key `(sha256, seq)` | — |
+| `portfolio_reports` | `report_date DATE`, `account`, `period_from DATE`, `period_to DATE`, `generated_at`, `base_currency`, `positions INTEGER`, `net_value DOUBLE`, `adds_up BOOLEAN`, `off_kinds`, `run_id`, `run_at DOUBLE`. Key `(report_date, account)` | — |
+| `portfolio_positions` | `report_date DATE`, `account`, `conid`, `kind`, `sub_kind`, `symbol`, `name`, `ticker`, `currency`, `fx DOUBLE`, `exchange`, `isin`, `underlying`, `underlying_conid`, `multiplier DOUBLE`, `strike DOUBLE`, `expiry DATE`, `put_call`, `quantity DOUBLE`, `price DOUBLE`, `value DOUBLE`, `value_base DOUBLE`, `cost_price DOUBLE`, `cost DOUBLE`, `pnl DOUBLE`, `run_id`, `run_at DOUBLE`. Key `(report_date, account, conid)` | — |
+| `portfolio_cash` | `report_date DATE`, `account`, `currency`, `amount DOUBLE`, `run_id`, `run_at DOUBLE`. Key `(report_date, account, currency)` | — |
+| `portfolio_values` | `value_date DATE`, `account`, `cash DOUBLE`, `stock DOUBLE`, `options DOUBLE`, `bonds DOUBLE`, `funds DOUBLE`, `total DOUBLE`, `run_id`, `run_at DOUBLE`. Key `(value_date, account)` | — |
+| `portfolio_status` | `id`, `kind`, `said`, `run_id`, `run_at DOUBLE`. Key `id` | — |
+| `backtest_runs` | `run_id`, `rule_key`, `rule JSON`, `testable BOOLEAN`, `tries_then INTEGER`, `panel`, `engine INTEGER`, `result JSON`, `curve JSON`, `run_at DOUBLE`. Key `run_id` | — |
 | `spx_raw_days` | `session_date DATE`, `requested_date`, `api_snapshot_time`, `origin`, `spot DOUBLE`, `zero_dte_expiry`, `file_count INTEGER`, `manifest BLOB`, `stored_at DOUBLE`. Key `session_date` | — |
 | `spx_raw_files` | `session_date DATE`, `file`, `sha256`, `bytes INTEGER`, `body BLOB`, `stored_at DOUBLE`. Key `(session_date, file)` | — |
 | `spx_brier` | `asof_date DATE`, `scenario_probs JSON`, `outcome`, `brier DOUBLE`, `rule`, `target`, `bands JSON`, `resolved_on`, `resolved_close DOUBLE`, `updated_at DOUBLE`. Key `asof_date` | — |
@@ -935,7 +954,8 @@ no SQL of its own, no kept connection; a missing day is a "not stored" marker, n
 Since #330 it reads through the needs layer, `needs.ask(need, as_of=day)` over `market.spx_expiry_strike`,
 `market.spx_greek_expiry_strike`, `market.vix`, `market.cot`, `market.cot_release`, `market.spx_close`, since #1433 `market.economic_calendar` for the week's volatility calendar and, since A5/M35, `options.spx_chain` (its `READS`;
 the 0-1 DTE slice and the greek grid come from the evening ThetaData chain `thetadata/spx_chain` (table `spx_chain_expiry_strike`) when it holds the day, else from the two UW datasets, kept as the history of the days before it;
-the greek grid feeds the DTE-band walls, falling back to the day's own per-expiry files when the day is not stored, #291). VIX and COT are judged against the day rendered, not
+the greek grid feeds the DTE-band walls, falling back to the day's own per-expiry files when the day is not stored, #291). v2's single-stock view (#62) reads `options.daily`, `options.strikes`
+and `options.chain`: the levels, the exposure per strike and the contracts the evening chain stores for each option watch-list name. VIX and COT are judged against the day rendered, not
 the newest session, with the catalog's lag limits; the closes and the 0-1 DTE slice keep their own rules, and a day
 the calendar's holiday table does not cover keeps its rows with the lag left undecided: the 0-1 DTE dollar OI gamma per strike (`call_gamma_oi + put_gamma_oi` over the
 expiries 0 and 1 DTE of `spx_gamma_expiry_strike`; a day whose session has not closed reads the previous session's
@@ -1013,10 +1033,10 @@ file, `<MARKET_DIR>/<kind>.duckdb`. The identity spine, `spine` (serving schema 
 "The identity spine" below; the prices store, `prices` (serving schema version `1`), under "The prices store"
 below; the delisted history, `delisted` (serving schema version `2`), under "The delisted serving layer" after
 it; the ownership store, `ownership` (serving schema version `13`), under "The ownership store" below; the
-fundamentals layer, `fundamentals` (serving schema version `11`), under "Fundamentals" after it; and the options
+fundamentals layer, `fundamentals` (serving schema version `12`), under "Fundamentals" after it; and the options
 data, `options` (serving schema version `8`), under "The options data" after it; and the SEC form reader, `sec_forms` (serving schema version `1`), under "The SEC form reader"; and the SEC reader tool, `sec_reads` (serving schema version `3`), under "The SEC reader tool" last. The nine numbers live in `rcdata/serving_versions.py`, outside the builder's rules fingerprint
 (`rcdata/build/dirty.py`), so a bump makes only its own kind's next build whole (#649). The market data,
-`market` (serving schema version `9`): `serving_schema_version` (one row: kind, version, build time, build id, build mode),
+`market` (serving schema version `10`): `serving_schema_version` (one row: kind, version, build time, build id, build mode),
 `spx_gamma_expiry_strike` (key session date, expiry, strike; every numeric field UW serves, typed DOUBLE; provenance
 `source`, `source_as_of`, `fetched_at`, `run_id`, `observed`), `spx_greek_expiry_strike` (the same key, the four
 greeks per side from `greek-exposure/strike-expiry` for every expiry of the chain, same provenance; where two
@@ -1066,7 +1086,16 @@ No value from it goes into this repository (Finnhub's terms). Market 9 adds `mar
 `category` and `news_id`, read through `market.market_news`) and the watch-list names' stories (daily, key `ticker`
 and `news_id`, read through `market.company_news` by the list a click on a name opens, never by a lane or the hourly
 reading). Each row is a headline, `publisher`, `published_at`, `url` and the source's `summary`; the article is
-never fetched. Both tables hold the stories published in the last 7 days and every Parquet day is kept. `session_date` comes from
+never fetched. Both tables hold the stories published in the last 7 days and every Parquet day is kept. Market 10 adds
+`prediction_market` (#1819): Kalshi's open contracts on Fed decisions (`KXFEDDECISION`) and on CPI and core CPI over 12
+months (`KXCPIYOY`, `KXCPICOREYOY`) by snapshot day, key snapshot day, `market_ticker` and `source`; bid, ask and last
+price in dollars from 0 to 1, `volume`, `volume_24h`, `open_interest`, the strike, the label and `closes_at`. Built by
+`kalshi/macro_odds` (`rcdata/build/kalshi_macro_odds.py`, keyless, three calls a run, never two runs within an hour, a
+429 ends the run; started by hand) at the market kind's fetch hours and read through `market.prediction_odds` by the
+Implied Probability board only. **Kalshi's permission is personal, non-commercial and for this machine:** no value of
+it goes into this repository, a log, an issue, a prompt or a release, so the `market` kind is not rebuilt on GitHub
+(`rc-github-rebuild` refuses it), and its need is `board_only`: `GET /needs/market.prediction_odds` answers 403 and
+Settings shows the columns without rows. `session_date` comes from
 `core/calendar.py` and is empty outside its 1993-2028 table (its rule C: no second calendar). The previous file
 stays as `<kind>.prev.duckdb`.
 
@@ -1102,7 +1131,8 @@ does is refused (#292 N-4; before it, a build that found one session matched the
 one-session window and swapped 20 sessions away). A table whose row count the source or avo chooses rather than
 accumulates is named in `serving.SHRINKS_BY_CHOICE` (`my_universe`; `economic_event` since 14 Nov 2026, because UW's
 calendar is a forward window and a snapshot day's partition is replaced whole by that day's newest fetch;
-`fda_event` since market 5, kept the same way; `ai_debt` since market 7; `ipo_event` since market 8; `market_news` and `company_news` since market 9): it may
+`fda_event` since market 5, kept the same way; `ai_debt` since market 7; `ipo_event` since market 8; `market_news` and `company_news` since market 9;
+`prediction_market` since market 10): it may
 shrink by any amount and still may not empty, except the tables of `serving.EMPTIES_BY_CHOICE` (`market_news`,
 `company_news`: a 7-day window of one feed, which a feed stopped for 7 days empties; #2600, avo 21 Dec 2026), whose
 alert on the newest story's age fires first. A build also refuses
@@ -1261,7 +1291,9 @@ uses is the environment, read on every call. With `RC_REDIS_URL` set (`redis://1
 every function reads and writes Redis (`rcdata/ops_redis.py`): the same tables below, the same rows and ids, the
 same answers. The Redis is the `redis` service of the root `docker-compose.yml`: a container with AOF on
 (`appendonly yes`, `appendfsync everysec`, `noeviction`), bound to `127.0.0.1` only, its data in
-`RC_REDIS_DATA_DIR`, so a restart keeps the day's call counts, the queue and the open issues. Keys sit under
+`RC_REDIS_DATA_DIR`, so a restart keeps the day's call counts, the queue and the open issues. After a power cut
+`scripts/redis-start.sh` cuts up to 64 KB of damage off the AOF's end and keeps those bytes as `aof-cut-<time>` beside
+it; with more damage Redis does not start until a person looks (#2843). Keys sit under
 `RC_REDIS_NAMESPACE` (the server sets it, `rc:ops:live`, so a moved or remounted market root keeps its state); unset,
 under `rc:ops:<12 hex of sha1 of the resolved RC_MARKET_DIR>`, one namespace per market root, which is how the tests
 and the e2e dashboards keep apart. A namespace never written is refused on its first write (`ops.OpsNotCopied`) while
@@ -1291,7 +1323,7 @@ by `ALTER`, so nothing is rewritten and the builder's rows keep their values):
 | `build_requests` | The FIFO request queue (queued, running, done, failed, skipped) |
 | `dataset_check` | One row per dataset run: changed, unchanged, failed or skipped; rows, added, removed, coverage, calls |
 | `build_issues` | A row the builder could not use, with its key, until resolved |
-| `job_runs2` | One row per run: a builder run (its `dataset`), a scheduled task (`job` = the registry name, `trigger` = `schedule`) or a dashboard job (`job` = its module, `trigger` = `dashboard`), with what the run did in `counts` (#136), the seconds per step in `counts["steps"]` and the chain id in `params["chain"]`. `ops.runs_between` and `ops.last_builder_run` read the builder's rows only (`dataset IS NOT NULL`); `ops.job_runs` reads the task and dashboard rows |
+| `job_runs2` | One row per run: a builder run (its `dataset`), a scheduled task (`job` = the registry name, `trigger` = `schedule`) or a dashboard job (`job` = its module, `trigger` = `dashboard`), with what the run did in `counts` (#136), the seconds per step in `counts["steps"]`, the rows with a value per shown column of the board a job wrote in `counts["fill"]` (#2910) and the chain id in `params["chain"]`. `ops.runs_between` and `ops.last_builder_run` read the builder's rows only (`dataset IS NOT NULL`); `ops.job_runs` reads the task and dashboard rows |
 | `read_log` | Reads per day, process and table (counted in memory, written once a minute) |
 | `uw_remaining` | UW's `x-uw-*` rate headers, sampled once a run: `x-uw-daily-req-count` as `daily_req_count`, `daily_remaining_computed` = our cap (`rcdata/caps.py`) minus it, the per-minute window, and `x-uw-token-req-limit` as sent (it is not the daily cap) |
 | `provider_calls_daily` | Calls, failures and 429s per provider and New York day, written by the builder (every HTTP request it sends, retries included) **and**, since #166, by the dashboard's own provider clients through `core/providers/spend.py`. One row per provider and day, with no column for which of the two spent it: the quota is the account's. Its unit is the provider's unit in both halves — a request for `uw` and `sec`, a Yahoo read for `yfinance`. One call reaches the row once: the caller that keeps its own book owns it (`UWClient`'s observers, `yfinance.spend_owned_by_caller`; #1277; and `spend.owned_by_caller` around the EVREN asker and the IBKR option jobs). `core/tests/test_provider_calls_counted.py` fails a dashboard file that calls out and reaches no ledger writer. `failures` is the **provider** being the trouble — a transport error, a 429 or a 5xx with the retries spent, or a 403 refusal — in both halves alike; any other 4xx is an answer (the host holds no such object), so it raises without spending a failure (`rcdata/build/base.counts_as_failure`, #1304). `RC_APP_SPEND=0` stops the app half |
@@ -1303,7 +1335,7 @@ by `ALTER`, so nothing is rewritten and the builder's rows keep their values):
 | `kind_automation` | The old file-level mode (Settings, 6 Nov 2026): kept, read only by Settings; a one-time deploy step moved it onto each dataset (10 Nov 2026) and nothing writes it since |
 | `switch` | The board's two switches (#527): `fetch` stops every fetch, build and RC timer task but the backups and the IBKR login check; `backup` stops the three backups. No row, or `off_at` NULL, is on |
 | `dataset_automation` | One source's own automation (#527): `off`, `raw`, `parquet` or `full`; no row is `off`. The only mode the hourly pass reads (avo, 10 Nov 2026) |
-| `board_setting_change` | A board's saved settings, append-only (live-funnel plan PR 3): `id`, `change_id` (one per Save or Reset, the set's first row's id), `board`, `key`, `value` (NULL = back to the default), `at`, `by`, `value_text` (#1318, 12 Dec 2026: a text setting, a provider or a model name; `value` is then NULL; added to an older SQLite file by `ensure` with `ALTER TABLE ADD COLUMN` and no schema bump, so a rollback still opens the file and reads a text row as the default). A key's newest row is its override (`core/settings_store.py`, `stored()`); `module_fundamentals` and `llm_writers` read it. Written by `board_settings.save` / `reset` through the dashboard's `/api/settings/board/module_fundamentals` and `/api/settings/llm-writers/save`/`reset` routes (a move to a paid writer needs the Tailscale login and `confirm_paid`); nothing is updated or deleted |
+| `board_setting_change` | A board's saved settings, append-only (live-funnel plan PR 3): `id`, `change_id` (one per Save or Reset, the set's first row's id), `board`, `key`, `value` (NULL = back to the default), `at`, `by`, `value_text` (#1318, 12 Dec 2026: a text setting, a provider or a model name; `value` is then NULL; added to an older SQLite file by `ensure` with `ALTER TABLE ADD COLUMN` and no schema bump, so a rollback still opens the file and reads a text row as the default). A key's newest row is its override (`core/settings_store.py`, `stored()`); `module_fundamentals` and `llm_writers` read it. Written by `board_settings.save` / `reset` through the dashboard's `/api/settings/board/module_fundamentals` and `/api/settings/llm-writers/save`/`reset` routes (a move to a paid writer needs the Tailscale login and `confirm_paid`); nothing is updated or deleted. Also the v2 screens' saved views (`core/view_store.py`, board `v2_views:<screen>`) and avo's alerts (`core/alert_store.py`: `v2_alerts` the price alerts, `v2_alerts_fired` one row per message; `app/board_alerts.py`: `v2_alerts_board` the board alerts, `v2_alerts_true` the names each held for after the board's last Fetch and what that Fetch was) |
 | `request_log` | The per-request log (#715): one row a read (`kind` `read`), a need ask (`need`) and a provider call (`call`), with the time, the process, what was asked (a table, a need, or the provider and for an HTTP call the method and `host/path`, never the query, a header or a body), the dataset of a build, the answer (an HTTP status, an error's name, `sent`, `failed`) and the milliseconds of an HTTP call. Collected in memory and written with the read log's flush (once a minute and at exit); every write keeps only the newest 100,000 rows (`ops.REQUEST_LOG_KEEP`, about seven days). Not in any backup. `RC_REQUEST_LOG=0` turns it off. Read by `GET /api/settings/requests` |
 
 **How long a run's rows are kept** (avo, 20 Nov 2026: "Bir yil yeterli ama her seyi tuttugundan emin ol, hangi
@@ -1322,7 +1354,7 @@ its source): alphavantage 25 (its free tier, shared by the earnings calendar and
 `alphavantage/listing_status`, #346); UW has none (owner-removed avo 2026-11-10). **Request windows**
 (`caps.WINDOWS`, enforced by `base.Pacer`, one pacer per provider and run through `base.run_pacer`): sec 10 a second,
 alpaca 200 a minute (Basic plan, historical), openfigi 250 a minute (keyed `/v3/mapping`),
-finra 1,200 a minute (synchronous, per IP), finnhub 60 a minute (free plan; one pace file under
+finra 1,200 a minute (synchronous, per IP), lda 14 a minute (no key; the published limit is 15), finnhub 60 a minute (free plan; one pace file under
 `RC_MARKET_DIR` shares it between processes, #1854); yfinance none (Yahoo publishes none and the owner removed ours,
 avo 2026-11-23). A provider with no published limit (FRED, WRDS, SSGA, iShares, Nasdaq,
 Invesco, ARK, Nasdaq Trader, the NYSE threshold file, IBKR's short-stock file and its gateway's 1-day bars) has no
@@ -1441,7 +1473,8 @@ session short. Otherwise a dataset never built, or whose last check failed or wa
 is due. With cadence `daily` (the default, and what an unknown cadence reads as) it is due once its own
 `default_as_of()` reaches the last check's `next_check_due`: the SPX slice after the next session is complete, the
 market series (as-of today) on the first pass of each trading day. `weekly` and `monthly` are due 7 and 30 days after
-the last check. A check with no `next_check_due` (past the calendar's table) is due once the as-of is newer. A
+the last check. `wrds/prices` is due again the next day, trading day or not, while the newest session's bar is not in
+(Compustat publishes it the morning after). A check with no `next_check_due` (past the calendar's table) is due once the as-of is newer. A
 loop run (`run` without `--once`) does this once, at start. A due-step error (a due check that raised, `ops.sqlite`
 locked or Redis not answering while queueing) is printed, the queue is still drained, and the pass exits 1. A second `--once` started while
 one runs exits 3 on the `rcdata_build` lock before its due step; `--fetch-only` holds no such lock, so two of
@@ -1569,10 +1602,13 @@ such fund the manual file did not then remove is one `my_universe_etf_row_gone` 
 `etf` is the union of three sources (Alpha Vantage's listing, N-CEN's `IS_ETF` series, the spine's `etp` rows), so a
 fund one of them alone carries — GLD, SLV, USO and the bitcoin trusts file no N-CEN — is missing from the whole
 table when that source comes back short, and the `left` row that followed was irreversible. The check asks the whole
-`etf` table, so a fund whose row is there and is today flagged an ETN or a CEF is the rule's answer and leaves; an
-`etf_aum` fund that vanished leaves too, because that is the AUM source's own story.
+`etf` table, so a fund whose row is there and is today flagged an ETN or a CEF is the rule's answer and leaves. An
+`etf_aum` fund that vanished is held too, but only while Compustat still prices its ticker (a priced day at most 14
+days before its newest) and `security` types it nothing else (#2757: QQQ left on 22 Dec 2026 because Alpha Vantage's
+list dropped it for four days), with its AUM measured again from shares times close; a fund that closed stops being
+priced and leaves.
 
-**Tier rule v9** (`rcdata/build/spine/tier.py`): A = listed on Nasdaq, NYSE, Cboe or TXSE (v5) and not an excluded type
+**Tier rule v10** (`rcdata/build/spine/tier.py`): A = listed on Nasdaq, NYSE, Cboe or TXSE (v5) and not an excluded type
 (`core.identity.types.EXCLUDED_TYPES`; an untyped name stays); B = listed, excluded type (v6, #1334 K-B: a note or
 baby bond named by its SEC title, "notes due" / "senior notes", is `etp`); C = OTC, in the SEC file or
 (v3, #962) by the linked Compustat security's current `exchg` 19 while the SEC file still names an exchange, or
@@ -1582,7 +1618,12 @@ exchange, in the SEC file **and** by the linked Compustat security. Where the SE
 security's `exchg` stands in for it (v4, #1334 draft K-D: 11 NYSE, 14 Nasdaq, 21 Cboe BZX only, the codes whose SEC
 name the rule reads as listed; CFR, IBOC and TXCP are S&P 400 members and were Tier D on a blank SEC exchange
 alone).
-So Tier A is not every listed name: listed is A and B. The type comes from `core.identity.types.classify_type` over
+So Tier A is not every listed name: listed is A and B. v10 (#2750): a common or untyped name whose Compustat SIC is
+6770 or 9995 (Compustat's code for a blank check) is a `spac`, so Tier B and out of `my_universe`, unless Compustat gives it
+an operating GICS sector or its stored SEC filing list holds an 8-K item 5.06 (it is no shell any more). Under 9995 a name
+with no stored list yet is no SPAC, so a new one stands in `my_universe` for a day. `sec/filings` keeps
+reading the filing lists of these names, so that item brings a merged company back.
+The type comes from `core.identity.types.classify_type` over
 OpenFIGI's types and the name (no SEC submissions); a name those leave untyped takes, in order, its ticker's type (a
 warrant, unit or right: `-WT`, `-UN`, `-RI`, or a Nasdaq fifth letter W, U, R; a right is typed warrant; v9, #1334 K-B: P, O, N, M a preferred, G, Z an exchange-traded note; not L, which holds GOOGL), Compustat's
 `tpci` of its linked security (`0` common, `F` ADR, `%` ETF, `R` exchange-traded debt, `1` and `G` preferred, `4` unit; others type nothing), then `etp` from its SEC name (ETF
@@ -1608,8 +1649,8 @@ and a period's CIK is that of the snapshot its last day's lines matched. Compust
 the one active US Compustat security of that ticker whose company has no CIK; one whose company CIK is another is
 refused), `linked_cik_moved` (#1601: the exception to that refusal, link source `tic_cikmoved`: the one other-CIK
 candidate links when its CIK is in no row of the SEC file, the SEC row's CIK has no Compustat company and the names
-share a word, as a re-domiciled de-SPAC whose new CIK Compustat has not taken yet: AGLT), `linked_by_ticker_name_differs` (such a link whose SEC name and Compustat `conm` share no word once legal
-forms and 1-character tokens are dropped: the link stays, the issue is a warning; 18 of 208 on 23 Nov 2026), `tier_a_compustat_inactive` (K-G), `compustat_renamed` (#1750: the SEC ticker of a security whose open Compustat `TIC` period is another ticker the SEC file lists under the same CIK; the link goes to that newer ticker's row, as RLYB to AVZO and BKHA to VESI on 23 Nov 2026, and this row keeps none), `wrds_snapshot_not_armed` (K-C and K-G run only when the newest
+share a word, as a re-domiciled de-SPAC whose new CIK Compustat has not taken yet: AGLT; or, #2919, the daily `secd` file has that security under the ticker on a US exchange, as after a reverse merger that changed the name too: SLTE, was FULC), `linked_by_ticker_name_differs` (such a link whose SEC name and Compustat `conm` share no word once legal
+forms and 1-character tokens are dropped: the link stays, the issue is a warning; 18 of 208 on 23 Nov 2026), `tier_a_compustat_inactive` (K-G), `fell_over_the_counter` (#2944, link source `tic_former`: a listed SEC ticker still unlinked takes the one active line of its CIK that carried the ticker before and trades over the counter now under one the SEC file does not list, when the daily file prices nobody under the old ticker; the row is Tier C: CSTE, LVWR), `compustat_renamed` (#1750: the SEC ticker of a security whose newest Compustat ticker, by the daily `secd` file (#2747, a ticker on a listed exchange only; of two securities on it the one priced last; its exchange code then replaces the name file's, so a renamed stock that fell to OTC is Tier C) or else the open `TIC` period, is another one the SEC file lists under the same CIK; the link goes to that newer ticker's row, as RLYB to AVZO and BKHA to VESI on 23 Nov 2026, and this row keeps none, nor OpenFIGI's answer for the old ticker, so it is no second stock of the universe), `wrds_snapshot_not_armed` (K-C and K-G run only when the newest
 `snapshot=` partition of `wrds/sec_idhist` is whole and as of `FRESH_SNAPSHOT_FROM`, 23 Nov 2026, or later; otherwise
 they do nothing and this one issue says so),
 `tier_a_no_cusip`, `tier_a_no_figi`, `tier_a_no_figi_by_ticker` (a Tier A name with no FIGI from either
@@ -1666,7 +1707,8 @@ every new year partition. The stored file stays a faithful copy of what WRDS ans
 **The one primary source (avo, 3 Nov 2026: the whole history and what follows from Compustat).** A served bar is
 Compustat's `comp.secd` bar, a priced day up to today on which the security was on exchg 11, 12, 14, 17 or 21 by
 `comp.sec_idhist`'s dated EXCHG periods (`SECD_LISTED`; `secd.exchg` is today's code; before 1998 the first known
-exchange), from 1983-12-30 (its earliest priced day,
+exchange; a bar the live file already serves stays when a newer name snapshot says the security had left the exchange by
+that day, `UNLISTED_DAYS`), from 1983-12-30 (its earliest priced day,
 `wrds_history.COMPUSTAT_START`), with its splits from `comp.sec_split` and, where that has none, from a change of
 `ajexdi` within one answer (`AJEXDI_SPLITS`), and its dividends from the secd row itself (`div`, `divd`, `divsp`;
 `div` is the day's total, the special row part of it, the regular row `div - divsp`; `comp.sec_divid` only where
@@ -1799,7 +1841,7 @@ applied on read.
 | Table | Rows |
 |---|---|
 | `price_bar_daily` | one nominal bar per security and session (key `security_id`, `session_date`): Compustat's (only USD rows), never CRSP's and never Alpaca's, and the S&P 500 level from the market store's Cboe Parquet (`index:SPX`); `shares_outstanding` is a WRDS bar's own (`cshoc`); `vwap` and `trade_count` stay empty, as Compustat has neither (avo 21 Dec 2026, #1413 P-G: the columns are kept), and `cik` is filled on Yahoo rows only |
-| `corporate_action` | Alpaca's actions of the store's securities (resolved to the security that traded under the action's symbol nearest its date, else the spine's ticker) and Compustat's splits (`comp.sec_split`, else an `ajexdi` change) and dividends (the `comp.secd` row's, else `comp.sec_divid`'s) where Alpaca has none of that kind that day; CRSP's `dlycumfacpr` splits are a cross-check and are applied, as source `wrds/crsp`, only where neither source has the split and the served close jumps 1.9 times or more across it (#661); `ratio` new over old shares, `amount` per share, `applied` and `not_applied_why` |
+| `corporate_action` | Alpaca's actions of the store's securities (resolved to the security that traded under the action's symbol nearest its date, else the spine's ticker) and Compustat's splits (`comp.sec_split`, else an `ajexdi` change) and dividends (the `comp.secd` row's, else `comp.sec_divid`'s) where Alpaca has none of that kind that day; CRSP's `dlycumfacpr` splits are a cross-check and are applied, as source `wrds/crsp`, only where neither source has the split and the served close jumps 1.9 times or more across it (#661); an Alpaca split of 2.5 times or more stands on the session the closes show it (#2648); `ratio` new over old shares, `amount` per share, `applied` and `not_applied_why` |
 | `adj_factor` | per security, the periods between two ex-dates and their `split_factor` (the product of `1 / ratio` of every later split and stock dividend) and `tr_factor` (that, times `1 - amount / close before the ex-date` of every later cash dividend, the close at most 7 days before) |
 | `shares_class` | `outstanding` per class from the SEC covers (an unlisted class keyed `class:<CIK>:<member>`, and so is an ADR issuer's count of ordinary shares) and, for a single-class issuer, every past cover's count from its company facts (source `sec/companyfacts`), `float` from TradingView (the main one) and from Yahoo (its check) |
 | `security_symbol` | the symbols a security traded under and when |
@@ -1832,7 +1874,8 @@ A CRSP ticker link (rule 3) needs, for a spine `gvkey:iid` with a CUSIP, a Compu
 and for an ETF an inception day on or before it (review M1).
 
 **Build issues** (dataset `prices/serving`, synced after each swap): `source_never_run`, `crsp_ticker_link` (the CRSP
-PERMNO linked to a spine security, no ETF, by ticker alone: one issue per security, its PERMNO named), `tier_a_no_bar`
+PERMNO linked to a spine security, no ETF, by ticker alone: one issue per security, its PERMNO named), `stock_bars_stopped` (a universe stock, by security id, with
+no bar in the 30 days before the newest session, #2662), `tier_a_no_bar`
 and `tier_a_no_shares` (a Tier A name **of the stored universe** with no bar, or no market cap, on the newest served
 session: an untyped or excluded Tier A name is left out of the store on purpose; an ADR is `adr_no_ratio` instead: no
 market cap until an ADS ratio is read, #711), `universe_etf_no_bar` (a universe
@@ -1854,7 +1897,11 @@ served -- and stays named so the exception is visible; key security:session; #66
 within 1 %, up to 7 days away: one split the two sources date apart, applied once, on the day the served bars
 change basis -- CRSP's, where the other source's day is outside the gap the jump is measured across, and then that
 row is held back unapplied; the other source's, where both days fall in the same gap; key security:session; #661,
-NVDA's 2-for-1 of Sep 2001, avo 22 Nov 2026), `split_ratio_unexplained` (an **applied** split, reverse split or stock dividend whose ratio the served raw closes across its ex-date do not show: the move and 1/ratio 1.5 times or more apart, between two served bars at most 7 days apart with no second split between them. Named only -- nothing is dropped and no factor changes -- because which side is wrong, the source's ratio or the bars, is avo's call and costs a whole prices build; key security:session; #1333 drafts P-D and P-E), `adjustment_differs` (the store's total-return day return more than 1 bp from Alpaca's own, or
+NVDA's 2-for-1 of Sep 2001, avo 22 Nov 2026), `split_ratio_unexplained` (an **applied** split, reverse split or stock dividend whose ratio the served raw closes across its ex-date do not show: the move and 1/ratio 1.5 times or more apart, between two served bars at most 7 days apart with no second split between them. Named only: nothing is dropped and no factor changes; key security:session; #1333 drafts P-D and P-E),
+`split_traded_other_day` (a split of 2.5 times or more with an ex-date since 22 Dec 2025 that the raw closes show on
+another session within 30 days: an Alpaca row is applied from that session, its `ex_date` the traded day, another
+source's is left as recorded; one no close shows is held back unapplied, named `action_not_applied`,
+as is Alpaca's second row of one split on one day; key security:recorded ex-date; `prices/split_days.py`, #2648, avo 23 Dec 2026), `adjustment_differs` (the store's total-return day return more than 1 bp from Alpaca's own, or
 more than half a cent on each of Alpaca's cent-rounded adjusted closes, the exact bound, where that is larger: about
 1.5 bp at $70, 5 bp at $20, 50 bp at $2, so below a few dollars of adjusted close a dividend-sized gap hides in it;
 checked on every served bar Alpaca, the tester, has a bar for), `alpaca_close_differs` (the tester: a Compustat or CRSP
@@ -1900,9 +1947,11 @@ prices store has none.
 
 **The price boards' reads (G3: PR 8, 9, 11).** By ticker, each name's bars under every symbol its security traded as
 (`security_symbol`, the current symbol the name): `rcdata.read.ticker_bars(tickers, start, end, basis)` (a frame),
-`last_sessions`, `newest_session`, `changed_at` (the newest `fetched_at` of the names' bars and actions),
+`last_sessions`, `first_sessions`, `newest_session`, `changed_at` (the newest `fetched_at` of the names' bars and actions),
 `bar_sessions` and `bar_facts` (first and last session, the sessions, and the flat-close candidates, where an ex-date
-counts as a move). **Co-movement** and the Relatedness peer market cluster `total_return` closes over two years back
+counts as a move). `peak_facts(tickers, session)` is the Lifecycle board's read (#65): one aggregate over every stored bar up
+to `session` with the highest close, the lowest close after it, the averages and the year's high, on the `split` basis; a one-day
+print far from both neighbours and the shares before a hole of more than 90 days do not count. **Co-movement** and the Relatedness peer market cluster `total_return` closes over two years back
 from the store's newest session (`module_comovement/ohlc.py`; method 3). **Sector Rotation** and **Money Flow** read
 `split` closes and volumes, and the 11 macro series from `market_series` by `(series_id, source)` (FRED's yields and
 oil, Cboe's VVIX, Yahoo's MOVE and wheat; `core/rotation_reference.py`; Yahoo's AUD/JPY, copper and gold are the Welcome risk score's, #1820), so a Fetch asks no provider for them; the
@@ -1987,10 +2036,11 @@ never writes it. Nothing here writes `raw.duckdb`: the old 13F, short and inside
 | `sec/13f_sets_listed` | daily (asks only while a set is awaited) | The SEC's Form 13F data-set page: which sets are published, read once a day from the day after a filing deadline until a listed set covers it (#732); nothing is downloaded | `sec13f_data_sets` |
 | `sec/form4` | daily | The SEC's Insider Transactions data sets (the first fill), then Form 4 and 4/A through the EDGAR daily index | `insider_transactions` |
 | `sec/13dg` | daily | Schedules 13D and 13G, old (`SC 13G`) and new (`SCHEDULE 13G`, XML since 2024-12-18) names | `beneficial_ownership` |
-| `sec/13f_list` | quarterly (a held quarter is not asked again) | The SEC's Official List of Section 13(f) Securities, one text file per quarter since 2020 Q1 (`13flist<yyyy>q<n>.txt`, fixed width; a `*D*` row was deleted), typed to `parquet/sec/13f_list/part-0.parquet` (#926) | none: `ownership/serve` reads the Parquet for the `cusip_not_listed` issue |
+| `sec/13f_list` | weekly (a held quarter is not asked again) | The SEC's Official List of Section 13(f) Securities, one text file per quarter since 2020 Q1 (`13flist<yyyy>q<n>.txt`, fixed width; a `*D*` row was deleted), typed to `parquet/sec/13f_list/part-0.parquet` (#926) | none: `ownership/serve` reads the Parquet for the `cusip_not_listed` issue and to tell a share that became reportable from a buy (#2664) |
 | `sec/nport` | monthly, newest listed quarter only (a held set is not asked again) | The SEC's Form N-PORT data sets (`<yyyy>q<n>_nport.zip`, about 440 MB, streamed to disk): every fund's series and holdings, typed to `parquet/sec/nport/quarter=<set>/` (`fund.parquet`, `holdings.parquet`) (#354). **What the one held quarter says about the ETF set (#354 C6, measured 21 Nov 2026, read-only, 3.6 s):** the ETF review's five rules together (`my_universe`; equity ≥ 80 % of net assets; not leveraged/inverse, option-income, fund-of-funds or money-market; ≤ 250 lines with one sector ≥ half the equity weight, or ≤ 60 equity names; `adv_usd_20d` ≥ 25 M) pass **133** of 2,857 universe ETFs — 204 at a 10 M floor, 89 at 50 M, 59 at 100 M — with ADV the binding rule (383 removed alone), narrowness next (204) and the structure rule removing 5. Counted **under a GICS reading** of the sector rule, the review naming Morningstar sectors we do not hold; the review's "150 to 300" was an estimate and is superseded. 444 universe ETFs have no report in 2026q3 and so fail by absence (SPY, QQQ, DIA, MDY among them, as unit trusts with no `series_id`). Only 2026q3 is held, so the set's quarter-to-quarter churn is unmeasured (#354 C7). **D3 is set and it asks Unusual Whales for nothing (avo, 22 Nov 2026):** a fund with no issuer file is read from this Parquet and the older quarters are downloaded too (#354 C7), so the counts above select nothing and stay a measurement, and `RC_ETF_HOLDINGS_SWEEP` stays off for good (removing its code belongs to the UW migration, #1283). The 28 funds UW served are read from TickerInside instead (#1365), and behind that a fund whose daily list is missing falls back to its newest N-PORT report (`read.etf_holdings` → `etf_holdings_nport`, #354 C5), so the reading order is the fund's own issuer file, then TickerInside's file for it, then this Parquet | `etf_holdings_nport` (the spine ETFs' newest report, long-equity positions whose CUSIP is a spine ticker), `etf_holdings_nport_history` (every typed quarter, every long-equity holding, #1441) |
 | `house/ptr` | daily (at most 150 reports a run) | The House Clerk's year index (`<year>FD.zip`) and each electronic Periodic Transaction Report (`ptr-pdfs/<year>/<DocID>.pdf`), read with `pdftotext -layout`; the parser is adapted from anabolic-capital/congress-trades (MIT); paper filings are listed, never asked (#1616) | `house_ptr` |
 | `senate/ptr` | daily (at most 150 reports a run) | The Senate's eFD search (PTRs filed in the year, 100 a page) and each electronic report's HTML table, through the isolated VPN proxy (`RC_SENATE_PROXY`, the agreement accepted per session); the parser is adapted from anabolic-capital/congress-trades (MIT); paper reports are listed, never asked (#1616) | `senate_ptr` |
+| `lda/lobbying` | daily (at most 200 pages a run) | The Senate Office of Public Records' LDA.gov API, no key: every filing of the eight newest ended quarters in posting order, 25 a page and 15 pages a minute, going on from the last full stored page. The Parquet keeps the quarterly reports, terminations and amendments; the newest filing of a registrant and client is the `effective` one. A client is named a ticker by its cleaned company name or `lobbying.ALIASES` (#1864) | `lobbying_filing` |
 | `gleif/lei` | weekly | GLEIF's ISIN-to-LEI map and the Level 1 golden copy, two free keyless CC0 bulk files streamed to raw; the Parquet keeps every ISIN and, of Level 1, the LEIs the map names (#1596) |
 | `sec/adv` | quarterly (a held monthly file is not asked again) | The SEC's monthly Form ADV files, one for registered advisers (`ia<date>.zip`, ~17,000) and one for exempt reporting advisers (`-exempt`, ~7,000), linked newest first from one page: per adviser its CRD, SEC and CIK numbers, name, and the Schedule D 7.B.(1) sums (any and how many hedge, PE, real estate, securitized, VC, liquidity and other funds, private gross assets, 5F(2)(c) RAUM). Each 13F filer's newest own CRD and SEC number is read from the 13F raw files on disk (every data set's `COVERPAGE`, then the EDGAR cover pages after the newest set): no 13F schema change, no extra call. Parquet `sec/adv/adviser` and `sec/adv/filer`, no served table: `ownership/serve` reads them for our institution labels (#1653) | none |
 | `ownership/serve` | daily | none: derives the 13F totals from the 13F tables and the spine | the four 13F tables below |
@@ -2046,6 +2096,7 @@ carried a `succeeded_by`, while HPS Investment Partners → BlackRock (effective
 | `sec_ftd` | one per settlement date, CUSIP and symbol as the SEC wrote them |
 | `house_ptr` | one per transaction on a House member's PTR (owner, asset, type, dates, amount band, the spine ticker), or one `paper` / `missing` / `no_text` / `no_transaction` row per report |
 | `senate_ptr` | one per transaction on a senator's PTR (owner, asset, asset type, type, date, amount band, the spine ticker), or one `paper` / `missing` / `no_transaction` row per report |
+| `lobbying_filing` | one per quarterly lobbying report of LDA.gov (registrant, client, `income` of an outside firm or `expenses` of an in-house filer, posting day, `effective`, `whole` (false while the quarter's list is not read to its end), the spine ticker or none). `expenses` already hold what was paid to outside firms, so the two are never added (#1864) |
 | `gleif_isin_lei` | one per ISIN of GLEIF's newest map: its LEI and that entity's legal name, status, registration status, country and category. Today's entity of the ISIN: a grouping key, and a name only where the CUSIP's period is current (#1596) |
 | `sec13f_filings` | one per 13F-HR and 13F-HR/A: period, filed, amendment and its type, `confidential_omitted`, `value_scale`, `origin` (`edgar` or `set:<zip>`), status |
 | `insider_transactions` | one per Form 4 transaction (or one `unparsed` / `no_transaction` row per filing) |
@@ -2090,7 +2141,9 @@ NULL).
 `filings_unparsed`, `value_rescaled` (the 50 filer-quarters whose VALUE rescale, by 1,000 or 1,000,000, or down by 10
 or 100 (#934), moved the most dollars, keyed `cik|period`, with the median ratio and the names it rests on),
 `value_row_replaced` (the 50 holdings, keyed `cik|period|cusip`, whose value lay 300 times or more from the 13F's own
-price and was read at that price, #780; never above 3,000 times its filing's cover total, #932) and `value_suspect`
+price and was read at that price, #780; never above 3,000 times its filing's cover total, #932), `share_row_replaced`
+(the 50 holdings, same key, whose share count and not the value was wrong by 300 times or more: read as value over
+price, or with the two columns swapped back, #2850) and `value_suspect`
 (the 50 largest filer-quarters left as filed whose median ratio lies over 3 or under 1/3: VALUE or share counts
 wrong, listed and not changed; avo, 16 Nov 2026) and `cusip_not_listed` (per period from 2020 Q1 on, keyed by the
 period: the CUSIPs and dollars not on that quarter's SEC 13(f) list, `sec/13f_list`, with the largest as the example;
@@ -2118,7 +2171,7 @@ cache; since #642 PR 6 the boards never read that cache: no layer reads as no ro
 |---|---|---|---|
 | `sec/companyfacts` | daily | `data.sec.gov/api/xbrl/companyfacts/CIK*.json`, re-read on the day the SEC daily index shows a statement filing (10-K, 10-Q, 20-F, 40-F and their amendments) whose accession the stored facts do not hold; a new Tier A name up to 500 a run. A 10-Q or 10-K the answer still lacks is looked for in its co-filers' answers (below) | `stg_sec_facts`, `stg_sec_company` |
 | `sec/filings` | daily | `data.sec.gov/submissions/CIK*.json` when the daily index shows a new filing; the primary document of the newest 10-K (else 20-F) and DEF 14A, fetched once each; the list's company header (SEC SIC, state of incorporation, business address) | `stg_sec_filings`, `stg_sec_documents`, `stg_sec_segments`, `stg_sec_customers`, `stg_sec_header` |
-| `alphavantage/earnings_transcripts` | daily | Alpha Vantage `EARNINGS_CALL_TRANSCRIPT`, one request per (ticker, fiscal quarter) for the quarters `earnings_report_history` says were reported in the last 400 days and that are not already on disk (`ALPHAVANTAGE_API_KEY`). The provider's day cap bounds the run, so a backfill climbs by what is left of it each day and the raw file is the resume marker; a refusal (`Note`/`Information`/`Error Message`) keeps nothing and the name is asked again | `stg_av_transcript` |
+| `alphavantage/earnings_transcripts` | daily | Alpha Vantage `EARNINGS_CALL_TRANSCRIPT`, one request per (ticker, fiscal quarter) for the quarters `earnings_report_history` says were reported in the last 400 days and that are not already on disk (`ALPHAVANTAGE_API_KEY`). The provider's day cap bounds the run, so a backfill climbs by what is left of it each day and the raw file is the resume marker; a refusal (`Note`/`Information`/`Error Message`) keeps nothing and the name is asked again. An extra key is closed once its 25 calls of the day are used and rests 24 hours after its last call or a "per day" refusal (`av_keys.ready`, marks under `raw/alphavantage/keys/`); the day counter holds only requests sent. An `EARNINGS` label that did not move is asked weekly, daily around a report. Outside the watch lists, quarters reported before a company's first price bar go last. The run also asks `EARNINGS_ESTIMATES` once per company of the universe, after every company's newest call and before any older quarter (the watch lists' too), and keeps the raw answer only (`av_estimates`, R1 backtest) | `stg_av_transcript` |
 | `finnhub/earnings_calendar` | daily | Finnhub `/calendar/earnings`, the next 28 days, one request a run through the shared Finnhub pacer (`FINNHUB_API_KEY`); the report day and its hour (`bmo` / `amc` / `dmh`, stored as `pre-market` / `post-market` / `during-market`). Since #1860 (avo, 9 Dec 2026) the first source of the coming report day the Earnings Radar and Welcome calendars serve, Alpha Vantage the fallback; every daily snapshot is kept for the source measurement. Terms: personal use, no Finnhub data in this repository | `stg_finnhub_calendar` |
 | `nasdaq/earnings_calendar` | daily | Nasdaq `api.nasdaq.com/api/calendar/earnings`, one request per weekday of the next 28 days with the approved browser headers; the report day and its hour. A cross-check, not served: every daily snapshot is kept for the EC02 calendar measurement (avo, 10 Dec 2026) | none |
 | `alphavantage/earnings_calendar` | weekly | Alpha Vantage `EARNINGS_CALENDAR`, three months ahead, one request a run (`ALPHAVANTAGE_API_KEY`); weekly since 21 Nov 2026 (avo), a failed run still due again the next New York day | `stg_av_calendar` |
@@ -2126,7 +2179,7 @@ cache; since #642 PR 6 the boards never read that cache: no layer reads as no ro
 | `alphavantage/earnings` | daily | Alpha Vantage `EARNINGS`, one request per company that reported within the last 10 days (an `earnings_event` row) and has no answer since; the free key's 25 a day, shared with the transcripts and the spine (`ALPHAVANTAGE_API_KEY`). Each quarter's `fiscalDateEnding`, reported EPS, estimate and surprise as served; first source of `earnings_reported` (#1643) | `stg_av_earnings` |
 | `yfinance/earnings` | weekly | yfinance `get_earnings_dates`, one request per company whose answer is 30 days old or missing: report day, Yahoo's reported EPS, estimate and surprise. No period end: `fundamentals/tables` takes the quarter of `earnings_report_history` whose report day is within 3 days; second source of `earnings_reported` (#1643). Two rows of one day in one answer: the one with a reported EPS, then a fixed order (`ROW_ORDER`, #2718) | `stg_yf_earnings` |
 | `yfinance/estimates` | daily | Yahoo's `earningsTrend` per company, its shortest ticker, when its newest answer is 7 days old; 5 failures in a row stop the run and the next session's run asks the rest (#2636). Each answer keeps the day every period ends when Yahoo gives it (`period_end`, in the raw file and in `payload`), because `0q` does not say which quarter it is | `stg_yf_estimates` |
-| `finnhub/recommendation` | daily | Finnhub `/stock/recommendation`, one request per company whose newest answer is 30 days old or missing (its shortest ticker in Finnhub's spelling), through the shared Finnhub pacer; a run stops asking after 20 minutes and the next day's run goes on, so a whole sweep takes about five days; a name the source refuses is asked again after 7 days; 5 outages in a row stop the run | `stg_fh_recommendation` (every snapshot) -> `recommendation_trend` |
+| `finnhub/recommendation` | daily | Finnhub `/stock/recommendation`, one request per company whose newest answer is 30 days old or missing (its shortest ticker in Finnhub's spelling), through the shared Finnhub pacer; a run stops asking after 20 minutes and the next day's run goes on, so a whole sweep takes about five days; an answer under another symbol (`TSM` -> `2330.TW`) is taken when it is another class of the company or when the source's own profile (`/stock/profile2`, one more request) names that symbol and the company's name; a name the source refuses is asked again after 7 days; 5 outages in a row stop the run | `stg_fh_recommendation` (every snapshot) -> `recommendation_trend` |
 | `yfinance/fx` | daily | Yahoo's daily close of `<CUR>USD=X` per currency in `fx_rates.CURRENCIES` (USD per unit), the whole history the first time, then from 7 days before the newest stored day. Since #1181 it fills the days `wrds/exrt` does not hold | `stg_yf_fx` |
 | `sec/fsds` | monthly | The SEC's quarterly Financial Statement Data Sets zip, the newest quarter published | `stg_sec_fsds` |
 | `wrds/fundq` | monthly | `comp.fundq`, the Tier A gvkeys, ten years | `stg_wrds_fundq`, `stg_wrds_fundq_revision` |
@@ -2170,8 +2223,10 @@ is taken, the largest positive one and never a sum (which of these tags overlap 
 zero line is passed over for a positive one of the same ladder, because a `total_debt` of 0 reads as debt-free
 while a NULL does not, but it keeps its slot when a positive current line stands beside it, which is the filer
 saying nothing is due beyond the year (OKTA's `ConvertibleDebtNoncurrent` 0 next to 350 m of convertible notes);
-a second-pass total of 0 is never served; a current line alone is still not the whole; and the pass runs only where the first one gives nothing, so no total that exists
-today moves. Measured over the board's 2,131 anchor years on 13 Nov 2026: 157 years gain a total, 0 change value
+a second-pass total of 0 is never served; a current line alone is still not the whole; and the pass runs only where the first one gives nothing.
+A total that another debt line of the same balance sheet exceeds by more than 10 % is only a part (#2658): the filer's
+own `DebtLongtermAndShorttermCombinedAmount` is then the total (GS), and beside a larger `NotesAndLoansPayable`,
+`UnsecuredDebt` or `DebtCurrent` it stays unknown (DE). Measured over the board's 2,131 anchor years on 13 Nov 2026: 157 years gain a total, 0 change value
 and 0 are lost (#737). A tag that is a schedule or a contra item
 (`FinanceLeaseLiabilityUndiscountedExcessAmount`, `DebtInstrumentCarryingAmount`, `LongTermDebtMaturities...`) is
 not read, although edgartools' mapping files it under its debt lines. EPS (basic and diluted) is read too. An accession the SEC's XBRL API does not hold yet after the re-read is asked again
@@ -2223,13 +2278,13 @@ the period.
 **Starts by hand.** Every fundamentals dataset is not due until it has built once, as the spine's are, so the first
 hourly pass after a deploy calls no source before the by-hand backfill.
 
-**Served tables** (`fundamentals` serving schema version `11`):
+**Served tables** (`fundamentals` serving schema version `12`):
 
 | Table | Rows |
 |---|---|
 | `fundamental_company` | one per Tier A ticker: the spine's identity and GICS codes, the SEC filer's name and kind (`is_us`, `us_gaap`, non-USD units), the newest facts read and statement filed, and `submissions_as_of`, the day its filing list was last read ("no 8-K event" means something only after it, the Fundamentals review's F2); from that list's header (#645, version 3) `sic`, `sic_description`, `state_of_incorporation` (EDGAR's code) and its description, `business_state` (a US state or Canadian province) and `business_country` (ISO 3166-1 alpha-2 from EDGAR's state-or-country code, `rcdata/build/fundamentals/edgar_codes.py`) |
 | `fundamental_fact` | one per company, field, period type and period end: value, unit, accession, filed, form, `derived`, `preliminary`, source; and the first-reported value of the same tag and span with its accession and filed date (`first_value`, `first_accn`, `first_filed`; #277 A2, version 3; NULL on a derived row). The fields include `income_tax_expense`, `pretax_income` and `interest_expense` (#645 G1) |
-| `filing_item` | one per filing and 8-K item (`kind` `item`). The document texts went with the cut (#858): this layer cuts nothing, `sec/forms` is the one cutter and serves them as `filing_section`. The `kind` column stays, with `item` its only value |
+| `filing_item` | one per filing and 8-K item (`kind` `item`). The document texts went with the cut (#858): this layer cuts nothing, `sec/forms` is the one cutter and serves them as `filing_section`. The `kind` column stays, with `item` its only value. `accepted_at` (version 12, #2825): when EDGAR accepted the filing, in UTC, from the submissions list's `acceptanceDateTime` |
 | `earnings_event` | one per report: a coming one from the calendar (`confirmed` false) or one that happened (an 8-K with item 2.02, `confirmed` true, its accession kept) |
 | `earnings_reported` | one per company and reported quarter: the EPS the company itself reported, with the source's consensus and surprise as served: Alpha Vantage first, then Yahoo (its report day matched to `earnings_report_history`), then the frozen UW rows (fetched up to 30 Nov 2026, never again since 5 Dec 2026) for a quarter neither has within 7 days (#1643); an EPS beyond 100,000 dollars a share, either way, is never served (Yahoo's split-scaled values and UW's +-999,999.9999 placeholders, measured 5 Dec 2026), so the quarter falls to the next source. **Not** a `fundamental_fact` row -- it has no filing behind it, and its basis is usually the company's adjusted (non-GAAP) figure, so `source` is on every row (avo, 5 Nov 2026) |
 | `earnings_report_history` | one per company and fiscal quarter (version 5, #1181): the day the quarter's results were made public. The 8-K item 2.02 **release day** (`filing_item.report_date`, not its filing day) is the truth for a past quarter (#1414 G-7, 5 Dec 2026): per Compustat quarter, the release within 120 days after the quarter's end nearest Compustat's `rdq` (the first one when there is none) is served as `sec/filings`; with no release, `rdq` (`wrds/fundq`), unless it is more than 120 days after the quarter's end (the 10-K's day, not served). A release on the `rdq` day keeps the row Compustat's. Alpha Vantage's `reportedDate` (`alphavantage/earnings`, its `fiscalDateEnding`) for a quarter neither has within 7 days (#1649); the frozen UW report day (`uw/earnings`, no fetch since 5 Dec 2026) for a quarter none of the three has, never one on or before the quarter's own end (a placeholder). `source` on every row says which, `gvkey` the Compustat company (NULL on an SEC, Alpha Vantage or UW row). `fiscal_year` and `fiscal_quarter` (version 7, #1214) are Compustat's `fyearq` and `fqtr`, NULL on a UW row: the label Alpha Vantage asks a transcript by, which no date arithmetic produces for a company whose fiscal year does not end in December. Past dates only: a coming report is `earnings_event`. Read with `rcdata.read.earnings_report_history` |
@@ -2257,7 +2312,8 @@ own row-level problems (`missing_key`, `fetch_failed`) under its name.
 
 **Reading it.** `rcdata.read.statements(cik, period_type, n, fields)`, `rcdata.read.earnings_events(cik, start, end)`,
 `rcdata.read.estimates(tickers)`, `rcdata.read.filing_text(cik, item)`, `rcdata.read.segments(cik, axis, source)`,
-`rcdata.read.customers(cik)`, `rcdata.read.peers(cik)` and `rcdata.read.revisions(cik, since)`; for many companies
+`rcdata.read.customers(cik)`, `rcdata.read.peers(cik)`, `rcdata.read.recommendation(ticker)` (the newest month of its
+company) and `rcdata.read.revisions(cik, since)`; for many companies
 at once `rcdata.read.statements_many(ciks, annual_years, quarters)`, `rcdata.read.fundamental_companies(tickers)`,
 `rcdata.read.filing_items(ciks, form, since)`, `rcdata.read.filing_texts(ciks, item)` (which since #858 reads
 `filing_section`, the one cutter's table, under its old name and row shape; `filing_text` and `filing_documents`
@@ -2424,6 +2480,13 @@ CLI or Settings):
   then IBKR, then UW (`tables.Table.owner` as an order). Measured on 9 Dec: 85 s against IBKR's 5 h 50 min, OI equal
   on 98.8 %, IBKR's evening volume 0 on 22,113 contracts that traded. The rule is the module doc of
   `rcdata/build/options/thetadata_far_contracts.py`.
+  The year before its first evening (5 Dec 2025 to 4 Dec 2026, open interest and end-of-day rows of the whole market) is
+  stored under `parquet/thetadata/leaps_history/{oi,eod}/date=<D>/` and read by
+  `rcdata/build/options/thetadata_leaps_history.py` as the same rows. It is not served: `option_far_contract` holds none of
+  it, because the LEAPS test (#746) runs before anybody looks at it (#2016). The evenings begin on 10 Dec 2026, so 7 to
+  9 Dec are in neither unless a Fetch with a date range asked `thetadata/far_contracts` for them.
+  ThetaData writes a share class without its dash (`BRKB`): the three `thetadata/` chain datasets store the spine's ticker
+  (`BRK-B`, `spine_names` there) and keep ThetaData's root in the contract symbol and in `raw/` (#2824).
 - `thetadata/iv_history` (#2019; avo 13 Dec 2026: IV rank from ThetaData alone): the year before the evening
   chain's first session (2025-11-01 to 2026-12-10), per root the evening chain served and per month one
   `option/history/eod` (`expiration=*`) and one `stock/history/eod`; our IV of the strikes nearest the close in the
@@ -2476,7 +2539,12 @@ has the name.
 **The Earnings Radar calendar (#1860, 9 Dec 2026).** The Radar asks no provider: its job is registered with
 `requires_uw=False`. `app/runners._fetch_calendar_days` reads only the served calendar of
 `fundamentals.earnings_event` through `module_earnings_radar/stored_inputs.av_calendar_items` (Finnhub's first, then
-Alpha Vantage's; a report with no time of day goes under `afterhours` as "Other"). A `(report day, report session)`
+Alpha Vantage's; a report with no time of day goes under `afterhours` as "Other"). A report the calendar still waits for
+although its 10-Q or 10-K was filed in the ten days before carries the filing day (`reports_already_filed`: `filing_item`,
+the same period only, an 8-K alone moves nothing; #2830). Where the calendar names the period it awaits (Alpha Vantage's
+does), that period's filing counts at any distance, as long as the calendar's day is at most 100 days after the period's end
+(#2890); an 8-K with results more than ten days before the filing is said on the card (`results_date`), and is the report's
+own day only where `earnings_reported` holds a result on it. The report stays on the page of the calendar's day too when only that day was asked for. A `(report day, report session)`
 pair the store does not cover has no events and is counted as `missing` in `input_sources["calendar"]`. The
 `option_screener_daily` calendar reader (E5a, #273) and the watch-list augmentation (#1138), which read that table as a
 calendar and asked UW for the rest, were removed: the table is frozen since 4 Dec 2026, and the served calendar
@@ -2605,8 +2673,11 @@ in `rcdata/sec_debt_note.py`), which the Fundamentals board reads through `core/
 `rcdata/call_read.py`): the newest stored earnings call and its quarter's release, read into fixed fields whose every
 item is checked against the sentence it quotes (`Question.check`); no board shows it before its 30-call audit. Then `earnings.against` (#1932;
 `sec_reads/earnings_against.py`, prompt, parse and check in `rcdata/against_read.py`): the same call and release read
-for the evidence against the quarter only, each item quoted and checked the same way, never a score; shown under its
-own audit. The Value
+for the evidence against the quarter only, each item quoted and checked the same way, never a score; no board shows it
+since #2889. Then the analysts' hard questions (#2889; `sec_reads/earnings_hard.py`, prompts, parse and check in
+`rcdata/hard_questions.py`): `earnings.hard.all` and `earnings.hard.five` read the analysts' turns twice and
+`earnings.hard` asks each turn both kept once more; the News card shows it, for the companies whose call was read
+before 26 Dec 2026 03:04 Amsterdam. The Value
 Chain board reads `company.profile` the same way (#894 step 4, `module_value_chain/engine._service_profiles`),
 keyed by the CIK its own corpus row states, so both share classes of one issuer see one answer. Each further
 question is its own change. **Each is written by its own chosen writer** (`core/llm_jobs.py`, jobs `sec_reads.*`, #404), read once per
@@ -2651,7 +2722,10 @@ not pay for the answer again. An `ok` answer on (question, prompt version, compa
 an answer under the question's current prompt version first, then the newest filing. Every call writes one row to the request log (the
 question, the company, the chunk, and `ok`, `unusable reply` or the error with its words). One asker at a time,
 whoever started the run (the lock `sec_reads_ask`); a question is finished and in Parquet before the next one is
-planned, so registration order is run order. A writer that is down (a 429 after the client's own retries, a 5xx, a capacity
+planned, so registration order is run order. Inside one question the companies are asked by CIK, unless it names an `order`:
+`earnings.call` asks the watch lists first, then every company by its next report day (#2719). A question with
+`stamp_reading` keeps in its answer when, by which run and by which model it was read (`answer.read`); a recheck moves
+`fetched_at` and `run_id` and leaves that alone. A writer that is down (a 429 after the client's own retries, a 5xx, a capacity
 refusal waited out) skips that writer's questions and does **not** fail the run (`reads.outage`): every company stays
 stale for the next pass and the note names the writer, because a failed run exits 1 and the chain behind it does not
 run that night. A rejected key still fails it, and a run whose first five replies are all unusable stops as failed and
@@ -2817,6 +2891,12 @@ majority** of the money facts an annual report carries. A plurality is not a maj
 states no reporting currency and nothing is converted. The reason is the per-period rule that lets the reporting
 currency win: converting a currency a domestic filer merely mentions would let that one figure take the span of a
 real USD fact.
+
+A filer that **moved to USD** is the other side of that rule (#2840). When its newest annual report is mostly in USD, a
+USD figure of any report that is mostly in USD is its own figure: it wins over a converted one of the same report or of
+an older one. KMDA's 2024 revenue, tagged in ILS by mistake, was served as 2.7 bn beside the 161 m of its next report. A
+USD figure in a report that is mostly in another currency stays a translation, however late it is filed. A
+converted debt line and one the filer restated in USD since are not summed: the total is unknown.
 
 ### Setting a dataset's start time can silently drop its hold
 

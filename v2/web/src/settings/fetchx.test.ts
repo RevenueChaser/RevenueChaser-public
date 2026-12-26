@@ -17,6 +17,7 @@ import {
   restoreApplied,
   scopeOf,
   sendRequest,
+  shareOf,
   storeApplied,
   sumWords,
   type Applied,
@@ -150,4 +151,9 @@ describe('a press', () => {
     expect(queueState(q, '3')).toEqual({ state: { tone: 'f', text: 'failed · HTTP 500' }, again: false });
     expect(queueState(q, '9').again).toBe(false);
   });
+});
+
+it("writes a share beside its count as v1 does: one decimal, also on a whole number, and nothing without a whole (SE1e)", () => {
+  expect(['700/1000', '2457/3510', '98/100', '1/3'].map((x) => shareOf(...(x.split('/').map(Number) as [number, number])))).toEqual([' (70.0%)', ' (70.0%)', ' (98.0%)', ' (33.3%)']);
+  expect([shareOf(null, 10), shareOf(5, null), shareOf(5, 0)]).toEqual(['', '', '']);
 });

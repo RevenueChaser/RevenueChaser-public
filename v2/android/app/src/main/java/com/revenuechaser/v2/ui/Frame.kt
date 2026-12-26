@@ -1,21 +1,30 @@
 package com.revenuechaser.v2.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -27,6 +36,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,11 +48,22 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.PopupProperties
+import com.revenuechaser.v2.repo.TickerName
+import com.revenuechaser.v2.repo.JobRow
 
 private const val ICON_SEARCH = "M11 18a7 7 0 1 0 0-14a7 7 0 1 0 0 14M20 20l-4-4"
 
@@ -227,12 +248,24 @@ fun RcStatusLine(text: String) {
     }
 }
 
+private const val FOUND = 30
+/** The names a typed text means: the ticker itself first, then tickers that begin with it, then names that hold it. When
+ * nothing is found, what has a ticker's form is offered all the same, and its page says whether it is known. */
+fun commandTickers(query: String, names: List<TickerName>): List<TickerName> {
+    if (query.isEmpty()) return emptyList()
+    val (begin, rest) = names.filter { it.ticker.contains(query, true) || it.name.contains(query, true) }.partition { it.ticker.startsWith(query, true) }
+    val found = (begin.sortedBy { it.ticker.length } + rest).take(FOUND)
+    val typed = newsTicker(query)
+    return if (typed == null || found.isNotEmpty()) found else listOf(TickerName(typed, ""))
+}
+
 /** Search over boards and tickers: a 28 dp field, board rows, then up to 30 ticker rows. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RcCommandSheet(
     boards: List<BoardRef>,
-    tickers: List<String>,
+    /** Every known name; empty until it is read: a typed ticker opens all the same. */
+    names: List<TickerName>,
     onBoard: (String) -> Unit,
     onTicker: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -241,7 +274,7 @@ fun RcCommandSheet(
     var query by remember { mutableStateOf("") }
     val q = query.trim()
     val matchedBoards = boards.filter { q.isEmpty() || it.name.contains(q, true) || it.key.contains(q, true) }
-    val matchedTickers = if (q.isEmpty()) emptyList() else tickers.filter { it.contains(q, true) }.take(30)
+    val matchedTickers = remember(q, names) { commandTickers(q, names) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
             Box(
@@ -276,12 +309,13 @@ fun RcCommandSheet(
                 }
                 matchedTickers.forEach { t ->
                     Row(
-                        Modifier.fillMaxWidth().height(36.dp).clickable { onTicker(t) },
+                        Modifier.fillMaxWidth().height(36.dp).clickable { onTicker(t.ticker) },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        RcSymbolTile(t)
-                        Text(t, color = c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        RcSymbolTile(t.ticker)
+                        Text(t.ticker, color = c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(t.name, color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -289,50 +323,82 @@ fun RcCommandSheet(
     }
 }
 
-/** The 56 dp contract bottom bar: equal slots, group labels open their board menu on tap only. */
+/** Which main menu of the bottom bar is open, by its label; null for none. */
+class BarMenu { var open by mutableStateOf<String?>(null) }
+
+/** Over everything but the bar while a main menu is open: the first touch closes the menu and goes no further. */
+@Composable
+fun RcBarScrim(menu: BarMenu) {
+    if (menu.open == null) return
+    Box(
+        Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 56.dp)
+            .pointerInput(menu) { awaitEachGesture { awaitFirstDown().consume(); menu.open = null } }
+            .semantics { contentDescription = "Close the menu"; onClick { menu.open = null; true } },
+    )
+}
+
+/** The 56 dp bottom bar (contract §5.2): the main menus alone; a tap on one opens its boards upward, over the page. */
 @Composable
 fun RcBottomBar(
-    dests: List<Dest>,
-    selected: Int,
-    current: Map<String, String>,
-    onSelect: (Int) -> Unit,
-    onBoard: (Int, String) -> Unit,
+    groups: List<BarGroup>,
+    selected: String,
+    onBoard: (String) -> Unit,
+    jobs: List<JobRow> = emptyList(),
+    menu: BarMenu = remember { BarMenu() },
 ) {
     val c = LocalRc.current
-    Row(Modifier.fillMaxWidth().height(56.dp).background(c.sidebar)) {
-        dests.forEachIndexed { i, dest ->
-            val tint = if (i == selected) c.accent else c.muted
-            var open by remember { mutableStateOf(false) }
-            Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(
-                    Modifier.fillMaxSize().clickable {
-                        onSelect(i)
-                        if (dest is Dest.Group) open = true
-                    },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-                        V1Icon(dest.icon, tint, 16.dp)
+    // Entered when a menu opens, so it is asked before the screens' own Back.
+    if (menu.open != null) BackHandler { menu.open = null }
+    // The board can change without the menu, by a notification: no menu stays open over the new one.
+    LaunchedEffect(selected) { menu.open = null }
+    // Above Android's own gesture strip, where a sideways swipe changes the app.
+    BoxWithConstraints(Modifier.fillMaxWidth().background(c.sidebar).navigationBarsPadding().height(56.dp)) {
+        // The six fit side by side at 411 dp; on a narrower screen or with a large system font the row scrolls.
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth).fillMaxHeight().selectableGroup(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            groups.forEach { g ->
+                val on = g.boards.any { it.key == selected }
+                val tint = if (on) c.accent else c.muted
+                Box {
+                    Column(
+                        Modifier.fillMaxHeight().widthIn(min = 48.dp).clip(RoundedCornerShape(6.dp)).background(if (on) c.accentSoft else Color.Transparent)
+                            .selectable(selected = on, role = Role.DropdownList) { menu.open = g.label.takeIf { it != menu.open } }
+                            // TalkBack says expanded or collapsed by which of the two there is.
+                            .semantics { if (menu.open == g.label) collapse { menu.open = null; true } else expand { menu.open = g.label; true } }.padding(horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                    ) {
+                        Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                            V1Icon(g.icon, tint, 16.dp)
+                            // A job writes one of the menu's boards; the menu says which.
+                            jobs.firstOrNull { job -> g.boards.any { it.key in job.produces } }?.let { job ->
+                                Box(Modifier.align(Alignment.TopEnd).size(6.dp).clip(CircleShape).background(c.amber).semantics { contentDescription = jobWord(job) })
+                            }
+                        }
+                        Text(g.label, color = tint, fontSize = 11.sp, maxLines = 1)
                     }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        if (dest is Dest.Group) "${dest.label} ▴" else dest.label,
-                        color = tint, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (dest is Dest.Group) {
-                    DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = c.card) {
-                        dest.boards.forEach { b ->
-                            val on = current[dest.label] == b.key
+                    // Not focusable: a focusable menu takes the next tap for itself, and another main menu needed two.
+                    DropdownMenu(
+                        expanded = menu.open == g.label,
+                        onDismissRequest = { menu.open = null },
+                        properties = PopupProperties(focusable = false, dismissOnClickOutside = false),
+                        containerColor = c.card,
+                    ) {
+                        g.boards.forEach { b ->
+                            val shown = b.key == selected
+                            val ink = if (shown) c.accent else c.fg
                             DropdownMenuItem(
                                 text = {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        V1Icon(b.icon, if (on) c.accent else c.fg, 16.dp)
-                                        Text(b.name, color = if (on) c.accent else c.fg, fontSize = 13.sp)
+                                        V1Icon(b.icon, ink, 16.dp)
+                                        Text(b.name, color = ink, fontSize = 13.sp, maxLines = 1)
+                                        jobs.firstOrNull { b.key in it.produces }?.let { Text(jobWord(it), color = c.amber, fontSize = 11.sp, maxLines = 1) }
                                     }
                                 },
-                                onClick = { open = false; onBoard(i, b.key) },
+                                onClick = { menu.open = null; onBoard(b.key) },
+                                modifier = Modifier.background(if (shown) c.accentSoft else Color.Transparent).semantics { this.selected = shown },
                             )
                         }
                     }
@@ -351,10 +417,6 @@ fun PreviewFrame() {
         RcScreenToolbar("Watch lists", state = null, count = null, refreshLabel = null, onRefresh = null)
         Box(Modifier.weight(1f))
         RcStatusLine("Door · checked just now")
-        RcBottomBar(
-            DESTS, selected = 1,
-            current = mapOf("Screeners" to "module_fundamentals", "More" to "module_value_chain"),
-            onSelect = {}, onBoard = { _, _ -> },
-        )
+        RcBottomBar(BAR_GROUPS, selected = "module_watchlists", onBoard = {})
     }
 }

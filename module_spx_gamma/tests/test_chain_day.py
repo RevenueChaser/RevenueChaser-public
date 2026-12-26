@@ -2,7 +2,10 @@
 marker day (owner's K1), with no provider call. The rows here are invented."""
 from __future__ import annotations
 
+import json
+import random
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -79,6 +82,17 @@ def test_max_pain_is_the_strike_that_pays_holders_least():
     assert chain_day.max_pain(rows) == 100.0
     assert chain_day.max_pain([]) is None
 
+    # The sum strike by strike, on whole books; a tie goes to the first row.
+    rng = random.Random(7)
+    for _ in range(20):
+        rows = [{"strike": float(k), "call_oi": rng.randint(0, 9000), "put_oi": rng.choice((None, rng.randint(0, 9000)))} for k in range(6000, 7000, 25)]
+        rng.shuffle(rows)
+        paid = {r["strike"]: sum((s["call_oi"] or 0) * max(0.0, r["strike"] - s["strike"]) + (s["put_oi"] or 0) * max(0.0, s["strike"] - r["strike"])
+                                 for s in rows) for r in rows}
+        assert chain_day.max_pain(rows) == min((r["strike"] for r in rows), key=paid.__getitem__)
+    assert chain_day.max_pain([{"strike": 110.0, "call_oi": 0, "put_oi": 0}, {"strike": 90.0, "call_oi": 5, "put_oi": 0},
+                               {"strike": 80.0, "call_oi": 0, "put_oi": 0}]) == 90.0
+
 
 def test_contracts_carry_the_mean_delta_and_no_quote():
     chain = chain_day.raw(SESSION, ROWS)["target_chain"]["data"]
@@ -126,6 +140,62 @@ def test_a_fetch_stores_a_marker_day_of_the_newest_chain_session_and_builds_it(t
     assert out["latest"]["effective_date"] == SESSION.isoformat() and out["fetched"] is True
     assert out["snapshot"]["levels"]["upper_resistance_band"] == 6900.0
     assert chain_store[:2] == [date(2026, 12, 11), SESSION], "today first, then back to the newest session held"
+
+
+def _migration(page: str) -> str:
+    return page.split("Level Migration vs Prior Snapshot")[1].split("<h2>")[0]
+
+
+def _older_folder(root, day: str) -> None:
+    """A snapshot file of an earlier day whose levels no test day has."""
+    folder = root / "parsed" / day
+    folder.mkdir(parents=True)
+    (folder / "snapshot.json").write_text(json.dumps(
+        {"asof_date": day, "spot_source": chain_day.SOURCE, "levels": {"upper_resistance_band": 1234.0}}), encoding="utf-8")
+
+
+@pytest.mark.chain_fetch
+def test_the_levels_are_compared_with_the_session_before_though_only_the_backfill_stored_it(tmp_path, monkeypatch):
+    """#2833: 17 Dec was compared with 15 Dec, because the 16th was stored by the backfill and had no snapshot file."""
+    lower = [{**r, "session_date": date(2026, 12, 9), "strike": r["strike"] - 100} for r in ROWS]
+    held = {SESSION: ROWS, date(2026, 12, 9): lower}
+    monkeypatch.setattr(chain_day, "chain", lambda d: [dict(r) for r in held.get(d, [])])
+    monkeypatch.setattr(spx_run, "today_ny", lambda: date(2026, 12, 11))
+    _older_folder(tmp_path, "2026-12-08")
+    out = spx_run.run("2026-12-11", data_root=tmp_path)
+    assert not (tmp_path / "parsed" / "2026-12-09").exists(), "the backfill leaves no snapshot file"
+    table = _migration(Path(out["paths"]["report_html"]).read_text(encoding="utf-8"))
+    assert "<th>2026-12-10</th><th>2026-12-09</th>" in table and "This Week" not in table
+    assert "6,900" in table and "6,800" in table and "+100.0" in table and "1,234" not in table
+
+
+@pytest.mark.chain_fetch
+def test_the_backfill_comes_before_the_page_and_its_failure_never_costs_the_page(tmp_path, chain_store, monkeypatch):
+    """#2833: after the page was written, the session before came too late for its table."""
+    pages: list[list] = []
+
+    def broken(*a, **k):
+        pages.append(list(tmp_path.glob("reports/*/section.html")))
+        raise RuntimeError("no history")
+    monkeypatch.setattr(spx_run, "_backfill_chain_history", broken)
+    out = spx_run.run("2026-12-11", data_root=tmp_path)
+    assert pages == [[]], "no page yet when the backfill runs"
+    assert out["fetched"] is True and Path(out["paths"]["report_html"]).exists()
+    assert SESSION.isoformat() in spx_store.gex_days(), "the day's own record is the build's"
+
+
+@pytest.mark.chain_fetch
+@pytest.mark.parametrize("before", [None, "uw"])
+def test_with_no_session_before_of_the_same_source_the_table_says_so(tmp_path, chain_store, before):
+    """An older day, or the session before from another provider, is not compared (#2833)."""
+    _older_folder(tmp_path, "2026-12-08")
+    if before:
+        _older_folder(tmp_path, "2026-12-09")
+        file = tmp_path / "parsed" / "2026-12-09" / "snapshot.json"
+        file.write_text(file.read_text(encoding="utf-8").replace(chain_day.SOURCE, "uw"), encoding="utf-8")
+    out = spx_run.run("2026-12-11", data_root=tmp_path)
+    part = _migration(Path(out["paths"]["report_html"]).read_text(encoding="utf-8"))
+    assert "No earlier day of the same source." in part and "<table" not in part and "1,234" not in part
 
 
 @pytest.mark.chain_fetch
@@ -182,8 +252,8 @@ def test_the_brier_scorecard_restarts_on_the_chain(monkeypatch):
 
 
 # ── M3 5-A (12.2-F2): every Vanna/Charm reader uses the day's mode; a chain day carries OI fields only ──────────
-def _chain_snapshot():
-    raw = chain_day.raw(SESSION, ROWS)
+def _chain_snapshot(rows=ROWS):
+    raw = chain_day.raw(SESSION, rows)
     raw["_meta"] = {"effective_date": SESSION.isoformat(), "origin": chain_day.ORIGIN,
                     "api_snapshot_time": chain_day.snapshot_time(SESSION)}
     return normalize_snapshot(raw, SESSION.isoformat())
@@ -243,3 +313,60 @@ def test_a_chain_day_call_wall_and_magnet_are_not_labelled_provider_levels():
     snap = normalize_snapshot(raw, SESSION.isoformat())
     assert snap["current_level"] == SPOT
     assert day_source(snap) == "chain" and spx_run.gex_record(snap, SESSION.isoformat())["source"] == "chain"
+
+
+def test_a_chain_day_names_thetadata_in_every_note_and_never_uw_as_the_source():
+    """#2709: the structures, the butterfly, the dealer book, the walls, the flips and the charm caveat named UW."""
+    import re
+    from revenuechaser.module_spx_gamma import render
+    from revenuechaser.module_spx_gamma.charts import position_map
+    quarter = row(NEXT, 6950.0, 100, 100, 1e8, -1e8, call_delta=2500.0, put_delta=-2500.0)     # 25 delta: a skew
+    snap = _chain_snapshot(ROWS + [quarter])
+    assert snap["iron_butterfly"] and snap["dealer_book"] and snap["session_flow"] and snap["skew"], "the notes read"
+    snap["candles"] = [{"date": d, "open": SPOT, "high": SPOT, "low": SPOT, "close": SPOT}
+                       for d in ("2026-12-09", "2026-12-10")]
+    assert "Option levels: ThetaData evening chain" in position_map.build(snap).to_json()
+    assert render._structures(snap)["label"].startswith("Report structure, not advice: the stored ThetaData chain table")
+    for text in (render.render_html(snap), render.render_markdown(snap)):
+        assert "modeled (Black-Scholes on the chain's IV)" in text.replace("&#39;", "'")
+        assert "our own Black-Scholes charm summed over the ThetaData chain" in text
+        shown = re.sub(r"<style.*?</style>|<script.*?</script>|<!--.*?-->|<[^>]+>", " ", text, flags=re.S)
+        # Left on purpose: "UW units", the scale's name (#2259 F1, avo 18 Dec 2026), and the Fetch help's history line.
+        shown = shown.replace("came from Unusual Whales", "")
+        assert re.findall(r".{0,40}(?:\bUW\b(?! units)|Unusual Whales).{0,40}", shown) == []
+
+
+# ── #2765: one reading of the charm sign on a ThetaData day, the dealer book's ──────────────────────────────────
+
+
+@pytest.mark.parametrize("side, strike, word", [("call", 6900.0, "buy"), ("call", 6700.0, "sell"),
+                                                ("put", 6900.0, "sell"), ("put", 6700.0, "buy")])
+def test_one_contract_reads_the_same_way_in_the_cards_the_session_table_and_the_dealer_book(side, strike, word):
+    """Dealers long a call above spot lose delta as time passes and buy; a short put at that strike is the mirror."""
+    from revenuechaser.module_spx_gamma import relations
+    from revenuechaser.module_spx_gamma.summary import build_summary
+    from revenuechaser.rcdata.build.options.ibkr_spx_chain import charm_vanna
+    charm, _ = charm_vanna(SPOT, strike, 1 / 365.0, 0.2, side[0].upper())
+    oi = {"call": 0, "put": 0, side: 100}
+    book = row(NEXT, strike, oi["call"], oi["put"], 1e9, -1e9, call_charm=charm * oi["call"] * 100,
+               put_charm=charm * oi["put"] * 100, put_iv=0.2)
+    snap = _chain_snapshot([book])
+    card = {c["title"]: c for c in build_summary(snap)}["Charm"]
+    relation = {c["greek"]: c for c in relations.greek_relations(snap)}["Charm"]
+    assert card["narrative"].startswith(f"Positioning only — {word} pressure")
+    assert relation["row"][0][2] == f"{word.capitalize()} pressure" and f"mechanical {word}ing" in relation["headline"]
+    assert f"dealers {word.upper()}" in relation["english"].replace("mechanically ", "")
+    assert f"charm {word}s into the close" in snap["session_flow"][0]["effect"]
+    assert f"charm {word}s into expiry" in snap["dealer_book"]["a"]["words"]
+
+
+def test_the_report_pin_keeps_calls_plus_puts_and_the_page_says_so():
+    """The pin's strike is a scenario edge under the report's own sum, so the sign rule leaves it alone (#2765)."""
+    from revenuechaser.module_spx_gamma.regime import change_conditions
+    from revenuechaser.module_spx_gamma.summary import build_summary
+    snap = _chain_snapshot()
+    assert snap["charm_pin_report"]["net_charm"] == 14.0, "10 calls + 4 puts"
+    card = {c["title"]: c for c in build_summary(snap)}["Charm"]
+    assert "charm, calls plus puts," in dict((r[0], r[2]) for r in card["rows"])["Report pin"]
+    triggers = [c["trigger"] for c in change_conditions(snap, {}, SESSION.isoformat())]
+    assert "The report pin's charm (calls plus puts) changes sign (from plus to minus)" in triggers

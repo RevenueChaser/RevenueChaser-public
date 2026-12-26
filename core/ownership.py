@@ -60,6 +60,8 @@ def etf_13f(tickers) -> dict[str, dict]:
     from revenuechaser.rcdata import read as rcread
     etfs = sorted(rcread.etf_tickers(tickers))
     out: dict[str, dict] = {}
+    # A fund that became reportable in its newest quarter has no quarter before to compare with (#2664).
+    marks = sec13f_filer_breaks(etfs, kind="reportable")
     for t, periods in (sec13f_totals(etfs) if etfs else {}).items():
         settled = [(p, periods[p]) for p in sorted(periods) if periods[p].get("complete")]
         if not settled:
@@ -67,6 +69,8 @@ def etf_13f(tickers) -> dict[str, dict]:
             continue
         period, cur = settled[-1]
         prev = settled[-2][1] if len(settled) > 1 else {}
+        if any(b["period"] == period for b in marks.get(t, ())):
+            prev = {}
         holders, value = cur.get("holders"), cur.get("value")
         out[t] = {"period": period, "holders": holders, "value": value,
                   "holders_chg": holders - prev["holders"] if holders is not None and prev.get("holders") is not None
@@ -90,12 +94,14 @@ def etf_13f_text(row: dict | None) -> tuple[str, str]:
     return holders, money + ("" if row.get("value_chg_pct") is None else f" ({row['value_chg_pct']:+.1f}%)")
 
 
-def sec13f_filer_breaks(tickers, strict: bool = False) -> dict[str, list[dict]]:
+def sec13f_filer_breaks(tickers, strict: bool = False, periods=None, kind: str | None = None) -> dict[str, list[dict]]:
     """``{ticker: [{"period", "kind", "shares", "cik", "filer_name"}]}``: where each ticker's 13F flow breaks, the
     filers that started (``started``) or stopped (``stopped``) reporting it in a settled quarter (#732). The flows
-    leave these filers out, so the board marks the ticker and lists them. A store that cannot be read gives ``{}``
-    and a warning, never a failed board; with ``strict`` (the 13F board file's write, #2180) it raises instead, so a
-    failed read is never written as "no breaks"."""
+    leave these filers out, so the board marks the ticker and lists them. Kind ``reportable`` (#2664) has no filer: the
+    ticker's share entered the 13(f) list in the quarter, so its flow is unknown. ``periods`` and ``kind`` read only
+    those (None: every one). A store that cannot be read gives ``{}`` and a warning, never a failed board; with
+    ``strict`` (the 13F board file's write, #2180) it raises instead, so a failed read is never written as "no
+    breaks"."""
     from revenuechaser.rcdata import read as rcread
 
     wanted = sorted({str(t).strip().upper() for t in tickers if t})
@@ -103,7 +109,7 @@ def sec13f_filer_breaks(tickers, strict: bool = False) -> dict[str, list[dict]]:
         return {}
     out: dict[str, list[dict]] = {}
     try:
-        rows = rcread.filer_breaks_13f(wanted)
+        rows = rcread.filer_breaks_13f(wanted, periods, kind)
     except Exception as exc:                      # noqa: BLE001 - a missing mark, never a failed board
         if strict:
             raise
@@ -291,6 +297,30 @@ def sec13f_late_reveals(limit: int = 20) -> list[dict]:
         return []
 
 
+def lobbying(ticker: str) -> list[dict]:
+    """The lobbying reports that name ``ticker``'s company (#1864), whichever of its share classes the store named,
+    dates as ISO strings; ``[]`` and a warning when the store cannot be read."""
+    from revenuechaser.rcdata import read as rcread
+
+    try:
+        return [_iso_row(r) for r in rcread.lobbying_filings(rcread.company_tickers(ticker))]
+    except Exception as exc:                      # noqa: BLE001 - an empty detail, never a failed board
+        logger.warning("lobbying of %s unreadable: %s", ticker, exc)
+        return []
+
+
+def lobbying_whole_quarters() -> set[str] | None:
+    """The quarters whose lobbying reports are all fetched (#1864); None and a warning when the store cannot
+    be read."""
+    from revenuechaser.rcdata import read as rcread
+
+    try:
+        return rcread.lobbying_whole_quarters()
+    except Exception as exc:                      # noqa: BLE001 - an empty detail, never a failed board
+        logger.warning("lobbying quarters unreadable: %s", exc)
+        return None
+
+
 CONGRESS_DAYS = 365
 
 
@@ -354,98 +384,76 @@ def sec13f_open_periods() -> set[str]:
         return set()
 
 
-SPLIT_CHECK_DAYS = 365      # a split this recent is checked against the closes; an older one stands as recorded
-SPLIT_CHECK_RATIO = 2.5     # ... when it moves the price at least this much; a smaller one is lost in a bad day
-SPLIT_SLIP_DAYS = 30        # the price may move this many days after the ex-date (IMTE: 12) or before it (INLF: 27)
-
-
-def misdated_splits(periods: dict[str, list[dict]], today: date | None = None) -> dict[str, list[tuple]]:
+def misdated_splits(periods: dict[str, list[dict]]) -> dict[str, list[tuple]]:
     """``{security_id: [(ex-date, ratio, day)]}``: the recorded splits of ``periods`` (``read._split_factors``) the
-    closes did not show on their ex-date. ``day`` is the session they did, or None: postponed, not yet effective, or
-    never done (BOLD 1-for-30, POLA 1-for-15 and IMTE 1-for-6 on 22 Dec 2026).
+    closes did not show on their ex-date. ``day`` is the session they did, or None: postponed, or never done.
 
-    The record stands when the move into the ex-date, over a gap in the closes too (PMI: none for weeks, then 58x at
-    a 1-for-50), is nearer to the ratio than to no move. Else the split traded on the session within
-    ``SPLIT_SLIP_DAYS`` whose move is nearest to the ratio, off it by under a quarter of its log: a wider match is
-    news (SVRE 2.1x, CHGA 1.9x for a recorded 3). Else the closes say "never", but only when the ex-date's move is
-    under a quarter of the way: more can be the split on a bad day. A cash dividend comes off the close before it
-    first (FULC paid 3.61 of 3.87 on its split day). One move shows one split, the record nearest to it. A name
-    without a close on both sides of the ex-date, or with a gap there and no matching move, is left out, and closes
-    that cannot be read give ``{}`` and a warning: the record then stands."""
+    The rule is the prices build's own, ``split_days.decide``. That build has already moved or held back every split it
+    may, so what is left here is a Compustat or CRSP split it names and leaves on the recorded day (INLF: recorded
+    6 Apr 2026, traded 10 Mar, with a 13F quarter end between them). Closes that cannot be read give ``{}`` and a
+    warning: the record then stands."""
     from datetime import timedelta
 
     from revenuechaser.rcdata import read
-    since = (today or date.today()) - timedelta(days=SPLIT_CHECK_DAYS)
-    slip = timedelta(days=SPLIT_SLIP_DAYS)
+    closes: dict[str, dict[date, float]] = {}
 
-    def less_cash(close: float, was: date, day: date, ratio: float, cash: list[tuple[date, float]]) -> float:
-        amount = max((a for d, a in cash if was < d <= day), default=0.0)
-        if amount >= close:
-            amount /= ratio                   # over the whole close: it is per share after the split
-        return close - amount if amount < close else close
-
-    def closes_of(ids: set[str], start: date, end: date) -> dict[str, list[tuple[date, float]]]:
-        got: dict[str, list[tuple[date, float]]] = {}
+    def read_closes(ids: set[str], start: date, end: date) -> None:
         for b in read.bars(ids, start=start, end=end):
             if b.get("close") and b["close"] > 0 and not (b.get("open") is None and b.get("volume") is None):
-                got.setdefault(b["security_id"], []).append((read._day(b["session_date"]), float(b["close"])))
-        return got
+                closes.setdefault(b["security_id"], {})[read._day(b["session_date"])] = float(b["close"])
 
-    shown: list[tuple] = []             # (days off the record, security, ex-date, ratio, day, the session of the move)
     try:
-        check: list[tuple[str, date, float]] = []
+        from revenuechaser.rcdata.build.prices import split_days      # here: ``rcdata.build`` imports every dataset
+        slip, halt = timedelta(days=split_days.SLIP_DAYS), timedelta(days=split_days.HALT_DAYS)
+        units: list[tuple[str, date, float]] = []
+        others: list[tuple[str, date, float]] = []
         for sid, rows in periods.items():
             starts = {read._day(p.get("valid_from")): p.get("split_factor") for p in rows}
             for p in rows:
                 ex = read._day(p.get("valid_to"))
                 ratio = float(p.get("split_factor") or 1.0) / float(starts.get(ex) or 1.0)
-                if ex and ex >= since and abs(math.log(ratio)) >= math.log(SPLIT_CHECK_RATIO):
-                    check.append((sid, ex, ratio))
+                if ex and not math.isclose(ratio, 1.0):
+                    judged = ex >= split_days.CHECK_FROM and abs(math.log(ratio)) >= math.log(split_days.CHECK_RATIO)
+                    (units if judged else others).append((sid, ex, ratio))
+        if not units:
+            return {}
+        names = {sid for sid, _, _ in units}
         paid: dict[str, list[tuple[date, float]]] = {}
-        for act in read.actions({sid for sid, _, _ in check}, start=since - timedelta(days=365)) if check else []:
-            if act.get("action") == "cash_dividend" and act.get("amount"):     # one not applied too (NVRI: 45 of 20.75)
+        for act in read.actions(names, start=split_days.CHECK_FROM - slip - halt):
+            # Applied, or refused only for its size (NVRI: 45 of 20.75), as ``serving._split_days`` takes it.
+            if (act.get("action") == "cash_dividend" and act.get("amount")
+                    and act.get("not_applied_why") in (None, "the amount is not below the close")):
                 paid.setdefault(act["security_id"], []).append((read._day(act["ex_date"]), float(act["amount"])))
-        for month in sorted({(ex.year, ex.month) for _, ex, _ in check}):      # a narrow read a month, not a year
-            due = [c for c in check if (c[1].year, c[1].month) == month]
-            first, last = min(ex for _, ex, _ in due) - slip, max(ex for _, ex, _ in due) + slip
-            closes = closes_of({sid for sid, _, _ in due}, first, last)
-            halted = {sid for sid, ex, _ in due if not any(ex - slip <= d < ex for d, _ in closes.get(sid, []))}
+        for month in sorted({(ex.year, ex.month) for _, ex, _ in units}):      # a narrow read a month, not a year
+            due = [(sid, ex) for sid, ex, _ in units if (ex.year, ex.month) == month]
+            first, last = min(ex for _, ex in due) - slip, max(ex for _, ex in due) + slip
+            read_closes({sid for sid, _ in due}, first, last)
+            halted = {sid for sid, ex in due if not any(ex - slip <= d < ex for d in closes.get(sid, ()))}
             if halted:
-                closes.update(closes_of(halted, first - timedelta(days=365), last))
-            for sid, ex, ratio in due:
-                known = closes.get(sid, [])
-                near = [c for c in known if ex - slip <= c[0] <= ex + slip]
-                gap = not near or near[0][0] >= ex
-                if gap:
-                    near = [c for c in known if c[0] < ex - slip][-1:] + near
-                if not near or not near[0][0] < ex <= near[-1][0]:
-                    continue
-                want = math.log(ratio)
-                cash = paid.get(sid, [])
-                moves = [(was, day, math.log(c / less_cash(p, was, day, ratio, cash)))
-                         for (was, p), (day, c) in zip(near, near[1:])]
-                move, size = next((day, m) for was, day, m in moves if was < ex <= day)     # into the ex-date
-                day = ex
-                if abs(size - want) >= abs(size):
-                    other = [(abs(m - want), d) for _, d, m in moves if abs(m - want) < abs(want) / 4]
-                    if not other and (gap or size / want >= 0.25):
-                        continue
-                    day = move = min(other)[1] if other else None
-                shown.append((abs((day - ex).days) if day else 0, sid, ex, ratio, day, move))
+                read_closes(halted, first - halt, last)
+        off = split_days.decide(units, {sid: sorted(days.items()) for sid, days in closes.items()}, paid,
+                                [o for o in others if o[0] in names])
     except Exception as exc:  # noqa: BLE001 - no closes is "splits as recorded", never a failed board
         logger.warning("recorded splits not checked against the closes: %s: %s", type(exc).__name__, exc)
         return {}
     out: dict[str, list[tuple]] = {}
-    taken: set[tuple] = set()
-    for _, sid, ex, ratio, day, move in sorted(shown, key=lambda r: r[:3]):
-        if move and (sid, move) in taken:
-            day = None
-        taken.add((sid, move))
-        if day != ex:
-            out.setdefault(sid, []).append((ex, ratio, day))
+    for sid, ex, ratio in units:
+        if (sid, ex) in off:
+            out.setdefault(sid, []).append((ex, ratio, off[(sid, ex)]))
     if out:
         logger.info("recorded splits the closes show on another day or not at all: %s", out)
     return out
+
+
+def misdated_splits_of(tickers) -> dict[str, list[tuple]]:
+    """``misdated_splits`` of ``tickers``. A caller of more than one of ``split_factors_13f``, ``shares_outstanding``
+    and ``short_pct`` hands it to each as ``misdated``: without it each reads the closes again (#2694)."""
+    from revenuechaser.rcdata import read
+    try:
+        return misdated_splits(read._split_factors(set(read.security_ids(tickers).values())))
+    except Exception as exc:  # noqa: BLE001 - the recorded splits then stand, never a failed board
+        logger.warning("recorded splits not checked against the closes: %s: %s", type(exc).__name__, exc)
+        return {}
 
 
 def _split_correction(when: date, splits: list[tuple] | None) -> float:
@@ -462,7 +470,7 @@ def _split_correction(when: date, splits: list[tuple] | None) -> float:
 SPLIT_LOOKBACK_DAYS = 10    # a quarter end on a weekend or a holiday still finds the session before it
 
 
-def split_factors_13f(periods: dict) -> dict[str, dict[str, float]]:
+def split_factors_13f(periods: dict, misdated: dict | None = None) -> dict[str, dict[str, float]]:
     """``{ticker: {period: split_factor}}`` for ``periods`` (``{ticker: [ISO period, ...]}``): the prices store's
     factor that turns a share count of that quarter end into today's share basis (shares ÷ factor; a 1-for-25 reverse
     split after it serves 25, a 2-for-1 split serves 0.5); a split counts from the day the closes show it
@@ -496,7 +504,8 @@ def split_factors_13f(periods: dict) -> dict[str, dict[str, float]]:
         logger.warning("13F split factors unread, shares stay as filed: %s: %s", type(exc).__name__, exc)
         return {}
     try:
-        misdated = misdated_splits(read._split_factors({ids[t] for t in out}))
+        if misdated is None:
+            misdated = misdated_splits(read._split_factors({ids[t] for t in out}))
     except Exception as exc:  # noqa: BLE001 - the recorded splits then stand
         logger.warning("13F splits not checked against the closes: %s: %s", type(exc).__name__, exc)
         misdated = {}
@@ -510,6 +519,8 @@ def split_factors_13f(periods: dict) -> dict[str, dict[str, float]]:
 #: HQ's cover says 1 share, GENI's is 26x too small).
 SHARES_DISAGREE = 3.0
 SHARES_FILED_FIT = 1.5      # a count from before a split stands as filed only this near cap ÷ price (OPTT: 2.6x)
+#: Market cap ÷ price this far above the cover: shares were issued since it (#2748: KMB 1.85x, RIG 1.96x).
+SHARES_MOVED = 1.25
 #: A cover count older than this is not used (decision K: 429 board tickers had a count from before 2026).
 SHARES_MAX_AGE_DAYS = 365
 #: Where market cap ÷ price may stand in for a missing count: plain one-class common (decision I, narrowed by K).
@@ -518,7 +529,7 @@ SHARES_MAX_AGE_DAYS = 365
 ESTIMATE_TYPES = ("common", "reit")
 
 
-def shares_outstanding(tickers, today: date | None = None) -> dict[str, dict]:
+def shares_outstanding(tickers, today: date | None = None, misdated: dict | None = None) -> dict[str, dict]:
     """``{ticker: {"shares", "as_of", "source", "note"}}``: the shares outstanding the 13F board's ``% Out`` and
     Asymmetric Growth's institutional share divide by. The one reader of it (#646): both screens used to carry a
     rule of their own.
@@ -528,7 +539,9 @@ def shares_outstanding(tickers, today: date | None = None) -> dict[str, dict]:
       its day is applied, so the count is on today's share basis (#2399); a count already closer to market cap ÷
       price as filed stays as filed when it is within ``SHARES_FILED_FIT`` x of it (a name that split and then sold
       new stock, RUBI 22 Dec 2026); further off, the estimate below stands in (OPTT). A split with no
-      market cap ÷ price to check it against gives no shares.
+      market cap ÷ price to check it against gives no shares. The estimate also stands in when it is over
+      ``SHARES_MOVED`` x the count: a merger or an offering reaches the price file's own count months before the
+      next cover (#2748). Not when it is lower: a cover can count every class where the price file counts one.
     - ``source`` ``estimate``: no usable count, and the ticker is one-class common or a REIT: the newest market cap
       ÷ the newest close. The board marks it ``≈``.
     - ``shares`` None: neither; ``note`` says why, so the cell can say it rather than show a bare dash.
@@ -561,7 +574,10 @@ def shares_outstanding(tickers, today: date | None = None) -> dict[str, dict]:
     except Exception as exc:  # noqa: BLE001 - no factors is "counts as filed", never a failed board
         logger.warning("shares outstanding split factors unread, counts as filed: %s: %s", type(exc).__name__, exc)
         periods = {}
-    misdated = misdated_splits(periods, today)
+    if not periods:
+        misdated = {}                         # no factors read: no split to correct either
+    elif misdated is None:
+        misdated = misdated_splits(periods)
     for t in wanted:
         m = market.get(t) or {}
         cap, price = m.get("market_cap"), m.get("price")
@@ -590,6 +606,8 @@ def shares_outstanding(tickers, today: date | None = None) -> dict[str, dict]:
                 filed, n = n, min(carried, n, key=lambda count: abs(math.log(count / est)))
                 usable = (n != filed or not estimable
                           or not SHARES_FILED_FIT < max(n / est, est / n) <= SHARES_DISAGREE)
+            if estimable and SHARES_MOVED * n < est <= SHARES_DISAGREE * n:
+                usable = False
             if usable:
                 if est is not None and max(n / est, est / n) > SHARES_DISAGREE:
                     out[t]["note"] = (f"shares count {n:,.0f} and market cap ÷ price {est:,.0f} differ over "
@@ -703,7 +721,7 @@ def insider_buys_checked(tickers, closes: dict[str, dict[str, float]]) -> dict[s
     return insider_buys(tickers, ref_price=ref, splits=splits, receipts=receipts)
 
 
-def short_pct(rows: dict[str, tuple]) -> dict[str, float]:
+def short_pct(rows: dict[str, tuple], misdated: dict | None = None) -> dict[str, float]:
     """``{ticker: shares short as a percent of a share count}`` for ``{ticker: (short, settlement, count, as_of)}``,
     both counts put on one split basis first (a split counts from the day the closes show it): FINRA's count is of
     its settlement day, so a reverse split between the two days showed BLNK (1-for-30, 11 Dec 2026) at 333 % of its
@@ -714,11 +732,12 @@ def short_pct(rows: dict[str, tuple]) -> dict[str, float]:
     new stock has such a count, and carrying it over the splits made RUBI 1,621,952 % (22 Dec 2026). A
     ``shares_outstanding`` count is on today's basis already, so its caller passes today as ``as_of`` (#2399)."""
     from revenuechaser.rcdata import read
-    ids, periods, misdated = {}, {}, {}
+    ids, periods = {}, {}
     try:
         ids = read.security_ids(rows)
         periods = read._split_factors(set(ids.values()))
-        misdated = misdated_splits(periods)
+        if misdated is None:
+            misdated = misdated_splits(periods)
     except Exception as exc:  # noqa: BLE001 - no prices store is "no factor", never a failed board
         logger.warning("short interest split factors unread, counts as filed: %s: %s", type(exc).__name__, exc)
     out = {}
@@ -726,7 +745,7 @@ def short_pct(rows: dict[str, tuple]) -> dict[str, float]:
         known = periods.get(ids.get(t), []) if as_of and as_of > settled else []
         a, b = read._adjust(1.0, settled, known), read._adjust(1.0, as_of, known) if known else 1.0
         if a and b and known:
-            splits = misdated.get(ids[t])
+            splits = (misdated or {}).get(ids[t])
             a, b = a / _split_correction(settled, splits), b / _split_correction(as_of, splits)
         out[t] = 100.0 * float(short) / float(count) * (a / b if a and b else 1.0)
     return out

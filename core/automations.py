@@ -262,8 +262,8 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         description="The storage fetch (avo, 24 Nov 2026): every hour at :45, every due source fetched into the raw store "
                     "and written to Parquet; a source set to build in full is staged as Parquet only. It never "
                     "builds a serving DuckDB, so it stays on while the build timer is off. Queued Fetch requests "
-                    "that build wait for the storage build. It does not start while a job lock is held or a builder "
-                    "runs (exit 3). Writes raw files, Parquet and ops.sqlite, with its own job_runs2 row per run.",
+                    "that build wait for the storage build. It waits for no job lock and no builder, and runs beside them "
+                    "(#1541); a dataset another fetch is reading is left for the next hour. Writes raw files, Parquet and ops.sqlite, with its own job_runs2 row per run.",
         settings=TaskSettings(time_limit_minutes=120)),
     AutomationEntry(
         name="RC-Build", label="Storage build (DuckDB)",
@@ -481,6 +481,22 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "the headlines wait. The pass runs in the dashboard (POST /run/news_sentiment, the one writer): "
                     "the task only queues it and waits; with the dashboard down it exits 1.",
         settings=TaskSettings(time_limit_minutes=15)),
+    # The Portfolio board's report (#1818). Hourly at :55, a minute no other hourly row uses, because IBKR makes the
+    # report some time in its night: the job itself asks only while the last session's report is missing.
+    AutomationEntry(
+        name="RC-Fetch-Portfolio", label="Portfolio report (hourly)",
+        args=("-m", "revenuechaser.scripts.board_fetch", "portfolio"), time="00:55", hourly=True,
+        unit_name="life-rc-fetch-portfolio",
+        tables_written=("portfolio_reports", "portfolio_positions", "portfolio_cash", "portfolio_values",
+                        "portfolio_status"),
+        description="The Portfolio board's daily report (#1818): every hour at :55 the job looks whether the last US "
+                    "session's report is stored, and only between 07:00 and 15:00 Amsterdam and only while it is missing "
+                    "asks IBKR's Flex Web Service for it (two requests, read-only: that service knows no order). It "
+                    "writes boards/portfolio.duckdb. Its note is a day and counts, never an amount or a name held. "
+                    "After IBKR refuses the key or the query it asks no more that day. The run is in the dashboard "
+                    "(POST /run/portfolio, the one writer): the task only queues it and waits; with the dashboard "
+                    "down it exits 1.",
+        settings=TaskSettings(start_when_available=False, time_limit_minutes=30)),
     # The News board's own Fetch (#1836): it had no timer, so news_events was as old as the last Fetch by hand and the
     # Welcome macro calendar went empty (6 Dec 2026). Hourly by the standing rule, at :15: clear of the builder (:05),
     # the News reading (:20) and the Welcome rebuild (:35), which then reads a calendar 20 minutes old at most.
@@ -524,6 +540,28 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "Unusual Whales call (#1860).",
         after="RC-Fetch-SectorRotation", chain_wait_minutes=EARNINGS_CHAIN_WAIT_MIN,
         settings=TaskSettings(time_limit_minutes=EARNINGS_LIMIT_MIN)),
+    AutomationEntry(
+        name="RC-Fetch-Lifecycle", label="Lifecycle scan (nightly)",
+        args=("-m", "revenuechaser.scripts.board_fetch", "lifecycle"), time="12:36", unit_name="life-rc-fetch-lifecycle",
+        description="The Lifecycle board's scan after the day's prices build (avo 25 Dec 2026, #65; chained on "
+                    "RC-Build-Prices: not before 12:36, it runs only on that run's exit 0), so every session's list is "
+                    "frozen in the forecast ledger and lifecycle_record. It asks nothing until the prices store holds "
+                    "SPY's complete bar of the latest complete New York session (exit 3). The scan runs in the "
+                    "dashboard (POST /run/module_lifecycle, the one writer): the task only queues it and waits; with "
+                    "the dashboard down it exits 1. Stored data only, no provider call; a session already frozen is "
+                    "left as it is.",
+        after=FETCH_AFTER_PRICES, chain_wait_minutes=FETCH_CHAIN_WAIT_MIN,
+        settings=TaskSettings(time_limit_minutes=FETCH_LIMIT_MIN)),
+    AutomationEntry(
+        name="RC-Fetch-ChartSetups", label="Chart Setups scan (nightly)",
+        args=("-m", "revenuechaser.scripts.board_fetch", "chart-setups"), time="12:37", unit_name="life-rc-fetch-chart-setups",
+        description="The Chart Setups board's scan after the day's prices build (#68; chained on RC-Build-Prices: not "
+                    "before 12:37, it runs only on that run's exit 0), so the three lists are of the newest session. It "
+                    "asks nothing until the prices store holds SPY's complete bar of the latest complete New York session "
+                    "(exit 3). The scan runs in the dashboard (POST /run/module_chart_setups, the one writer): the task "
+                    "only queues it and waits; with the dashboard down it exits 1. Stored data only, no provider call.",
+        after=FETCH_AFTER_PRICES, chain_wait_minutes=FETCH_CHAIN_WAIT_MIN,
+        settings=TaskSettings(time_limit_minutes=FETCH_LIMIT_MIN)),
 )
 _BY_NAME = {e.name: e for e in REGISTRY}
 
@@ -1186,6 +1224,50 @@ def map_result(code: int | None) -> tuple[str, str]:
     return "red", f"failed (0x{code & 0xFFFFFFFF:X})"
 
 
+def _not_ready(e: AutomationEntry, code: int | None, tail: list[str]) -> str | None:
+    """What a timed board Fetch says when it started nothing (exit 3 of the two programs below, #2827), else ``None``:
+    the reason its last line gave. Neither a failure nor a run."""
+    if code != 3 or e.args[1:2] not in (("revenuechaser.scripts.board_fetch",), ("revenuechaser.module_spx_gamma",)):
+        return None
+    started = max((i for i, line in enumerate(tail) if _START_RE.match(line)), default=-1)
+    # Not json.loads: a kept log line is cut at _TAIL_WIDTH.
+    said = next((m[1] for line in reversed(tail[started + 1:]) if (m := re.search(r'"reason": "([^"]*)', line))), None)
+    return f"did not run: {said}" if said else "did not run"
+
+
+_TIMER_ROWS: dict[str, tuple[Scheduler, float, dict]] = {}     # entry -> the scheduler asked, when, and its row
+_TIMER_ROW_S = 30.0
+
+
+def board_timer(modules: set[str]) -> dict | None:
+    """The newest run of the timers that Fetch a board, by the dashboard jobs that write it; ``None`` for a board no
+    timer Fetches, or when the scheduler cannot be read. A row is kept half a minute: every open page asks."""
+    sched, rows = get_scheduler(), []
+    for e in REGISTRY:
+        if modules.isdisjoint(dashboard_job_modules(e)):
+            continue
+        asked, at, row = _TIMER_ROWS.get(e.name, (None, 0.0, {}))
+        if asked is not sched or _time.monotonic() - at > _TIMER_ROW_S:
+            try:
+                row = live_row(e, sched)
+            except Exception:  # noqa: BLE001 - a line of the footer is never worth an error
+                logger.debug("board_timer(%s) failed", e.name, exc_info=True)
+                row = {}
+            _TIMER_ROWS[e.name] = (sched, _time.monotonic(), row)
+        if row.get("last_run"):
+            rows.append({"name": e.name, "last_run": row["last_run"], "kind": row["result_kind"],
+                         "text": row["result_text"], "on": row["state"] in ("enabled", "running")})
+    return max(rows, key=lambda row: _when(row["last_run"]), default=None)
+
+
+def _when(iso: str) -> float:
+    try:
+        t = datetime.fromisoformat(iso)
+    except ValueError:
+        return 0.0
+    return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).timestamp()
+
+
 def _read_tail(path: Path, nbytes: int = 8192) -> str:
     try:
         with open(path, "rb") as fh:
@@ -1282,7 +1364,9 @@ def live_row(e: AutomationEntry, sched: Scheduler, now: datetime | None = None, 
         state = "running"
     else:
         state = "enabled"
-    kind, text = map_result(st.last_result if st else None)
+    code, tail = st.last_result if st else None, log_tail(e.log_path)
+    waited = _not_ready(e, code, tail)
+    kind, text = ("neutral", waited) if waited else map_result(code)
     ok_at = last_success(e.log_path)
     if ok_at is None and st and st.last_result == RESULT_OK:
         ok_at = st.last_run
@@ -1291,7 +1375,7 @@ def live_row(e: AutomationEntry, sched: Scheduler, now: datetime | None = None, 
         last_run=st.last_run if st else None, next_run=st.next_run if st else None,
         missed_runs=st.missed_runs if st else 0,
         last_success=ok_at, last_success_age=_age(ok_at, now),
-        log_tail=log_tail(e.log_path))
+        log_tail=tail)
     return row
 
 

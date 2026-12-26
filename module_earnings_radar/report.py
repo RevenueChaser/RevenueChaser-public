@@ -2,11 +2,12 @@
 from revenuechaser.core import universe
 from revenuechaser.core.reporting_common import (FILTERS_CSS, FILTERS_JS, filters_bar_html, filters_meta, help_html,
                                                  notice_html, provider_health_html, watchlist_html, write_artifact)
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 import json
 from revenuechaser.rcdata import read
 from .composite import classify_bias
+from .shown import EPS_BASIS_BREAK, OWN_REPORT_DAYS, eps_basis
 from revenuechaser.core.html_safe import ESC_JS, esc, script_json
 from revenuechaser.core import rotation_reference
 from revenuechaser.core.config import (
@@ -33,6 +34,9 @@ body{background:#0d1117;color:#c9d1d9;font-family:'Segoe UI',Consolas,monospace;
 .formula b{color:#58a6ff}.formula span{color:#d2991d}
 .section{margin-bottom:14px}
 .section-title{font-size:13px;font-weight:700;padding:5px 0;margin-bottom:4px;border-bottom:1px solid #21262d;display:flex;justify-content:space-between}
+.names-closed>summary{cursor:pointer;justify-content:flex-start;gap:6px;list-style:none}
+.names-closed>summary::before{content:"▸"}
+.names-closed[open]>summary::before{content:"▾"}
 .section-desc{color:#8b949e;font-size:11px;margin-bottom:6px;line-height:1.5}
 .section-desc em{color:#d2991d;font-style:normal}
 .st-A{color:#3fb950}.st-B{color:#56d364}.st-C{color:#58a6ff}.st-I{color:#8b949e}
@@ -317,6 +321,7 @@ tr:not(.sel) td.sticky-name{border-right:1px solid var(--border-subtle)}
 .bm{font-family:var(--mono);font-size:8px;line-height:14px;text-align:center;border-radius:2px;color:var(--text)}
 .bm-b{background:color-mix(in srgb,var(--bull) 35%,transparent)}.bm-m{background:color-mix(in srgb,var(--bear) 35%,transparent)}
 .bm-f{background:var(--border)}.bm-x{color:var(--text-3)}
+.bm-cut{box-shadow:-2px 0 0 var(--neutral)}
 .bm-run{font-size:9px;color:var(--text-3);margin-left:4px}
 .bm-tag{font-size:8px;color:var(--neutral);border:1px solid var(--border);border-radius:3px;padding:0 3px;margin-left:4px}
 /* Score meter */
@@ -834,14 +839,14 @@ function renderPriceChart(qs) {
     if (q.actual != null) {
       var col = q.actual > 0 ? '#3fb950' : (q.actual < 0 ? '#f85149' : '#8b949e');
       var over = q.implied != null && Math.abs(q.actual) > Math.abs(q.implied);
-      var tip = rcEsc(q.q) + ' (' + rcEsc(q.date) + ') — actual ' + fmtPct(q.actual) + (q.implied != null ? ', implied ±' + q.implied.toFixed(1) + '%' : ', implied N/A');
+      var tip = rcEsc(q.q) + ' (' + rcEsc(q.date) + ') — actual ' + fmtPct(q.actual) + (q.two_day ? ' (two-day)' : '') + (q.implied != null ? ', implied ±' + q.implied.toFixed(1) + '%' : ', implied N/A');
       s += '<circle cx="' + x + '" cy="' + y(q.actual) + '" r="3" fill="' + col + '"><title>' + tip + '</title></circle>';
       if (over) s += '<circle cx="' + x + '" cy="' + y(q.actual) + '" r="5" fill="none" stroke="' + col + '" stroke-width="1.4"><title>actual exceeded implied</title></circle>';
     }
     s += '<text x="' + x + '" y="' + (H-10) + '" fill="#8b949e" font-size="8" text-anchor="middle">' + rcEsc(q.q) + '</text>';
     if (q.implied == null) s += '<text x="' + x + '" y="' + (mT+8) + '" fill="#6e7681" font-size="8" text-anchor="middle">imp. N/A</text>';
   });
-  s += '<text x="10" y="' + (mT-6) + '" fill="#8b949e" font-size="8">1D move (%)</text>';
+  s += '<text x="10" y="' + (mT-6) + '" fill="#8b949e" font-size="8">Report move (%)</text>';
   s += '</svg>';
   return s;
 }
@@ -882,8 +887,8 @@ function renderPriceMetrics(qs) {
   var avgA = a.length ? (a.reduce(function(s,q){return s+Math.abs(q.actual);},0)/a.length) : null;
   var avgI = im.length ? (im.reduce(function(s,q){return s+q.implied;},0)/im.length) : null;
   var overRate = both.length >= 2 ? (over.length/both.length*100).toFixed(0)+'%' : 'Insufficient history';
-  return '<span><b>Avg actual move:</b> ' + (avgA != null ? avgA.toFixed(1)+'%' : 'N/A') + '</span>'
-    + '<span><b>Avg implied move:</b> ' + (avgI != null ? avgI.toFixed(1)+'%' : 'N/A') + '</span>'
+  return '<span><b>Avg actual move:</b> ' + (avgA != null ? avgA.toFixed(1)+'%' + (a.some(function(q){ return q.two_day; }) ? ' (two-day)' : '') : 'N/A') + '</span>'
+    + '<span><b>Avg implied move:</b> ' + (avgI != null ? avgI.toFixed(1)+'%' : 'not stored') + '</span>'
     + '<span><b>Over-implied rate:</b> ' + overRate + '</span>';
 }
 function renderEpsMetrics(qs) {
@@ -894,9 +899,12 @@ function renderEpsMetrics(qs) {
   var avgSurp = surps.length ? (surps.reduce(function(s,q){return s+q.surprise_pct;},0)/surps.length) : null;
   var latest = null;
   for (var i=qs.length-1;i>=0;i--){ if (qs[i].eps_est != null) { latest = qs[i].eps_est; break; } }
+  var other = qs.filter(function(q){ return q.eps_basis !== qs[qs.length-1].eps_basis; }).length;
   return '<span><b>EPS beat rate:</b> ' + beatRate + '</span>'
     + '<span><b>Avg EPS surprise:</b> ' + (avgSurp != null ? fmtPct(avgSurp) : 'N/A') + '</span>'
-    + '<span><b>Latest consensus:</b> ' + (latest != null ? '$'+latest.toFixed(2) : 'N/A') + '</span>';
+    + '<span><b>Latest consensus:</b> ' + (latest != null ? '$'+latest.toFixed(2) : 'N/A') + '</span>'
+    + (other ? '<span><b>EPS basis:</b> ' + other + ' of ' + qs.length + ' quarters are on another basis than the newest</span>' : '')
+    + (qs.length && qs[qs.length-1].not_this ? '<span><b>Newest quarter:</b> report of ' + rcEsc(qs[qs.length-1].date) + ', not of ' + rcEsc(qs[qs.length-1].not_this) + '</span>' : '');
 }
 function renderRevenueChart(qs) {
   var W = 360, H = 120, mL = 40, mR = 10, mT = 10, mB = 16, n = qs.length;
@@ -929,11 +937,19 @@ function renderRevenueChart(qs) {
   s += '</svg>';
   return s;
 }
+// The quarter just before this one, or null where it is not in the list (#2852): a label further back whose report is also more
+// than 120 days older. A 52-week year can end two quarters in one calendar quarter, so a label alone does not say it.
+function quarterBefore(qs, latest) {
+  var prev = qs[qs.indexOf(latest) - 1];
+  if (!prev) return null;
+  var at = [prev, latest].map(function(q){ var m = /^Q([1-4]) ([0-9]+)$/.exec(q.q); return m ? m[2] * 4 + Number(m[1]) : NaN; });
+  return at[1] - at[0] > 1 && (Date.parse(latest.date) - Date.parse(prev.date)) / 86400000 > 120 ? null : prev;
+}
 function renderRevenueMetrics(qs) {
   var revs = qs.filter(function(q){ return q.revenue_actual != null || q.revenue_est != null; });
   if (!revs.length) return '<span style="color:#484f58">Actual revenue only — no consensus data available.</span>';
   var latest = revs[revs.length-1];
-  var prev = revs.length >= 2 ? revs[revs.length-2] : null;
+  var prev = quarterBefore(qs, latest);
   var yoy = null;
   if (prev && prev.revenue_actual) { yoy = (latest.revenue_actual / prev.revenue_actual - 1) * 100; }
   var anyEst = revs.some(function(q){ return q.revenue_est != null; });
@@ -964,7 +980,7 @@ var RCF = null, FIELDS = {};
 
 function visibleRows() {
   return Array.prototype.filter.call(document.querySelectorAll('tbody tr[data-ticker]'), function(r){
-    return r.style.display !== 'none';
+    return r.style.display !== 'none' && !r.closest('details:not([open])');
   });
 }
 function toggleFilter(btn) {
@@ -1005,6 +1021,11 @@ function applyFilters() {
       if (show) tShown++;
     }
     var n = sec.querySelector('.n');
+    if (sec.tagName === 'DETAILS') {   // a searched name is never hidden in a closed group; the end of the search closes it again
+      var found = !!q && tShown > 0;
+      if (found && !sec.open) { sec.open = true; sec.setAttribute('data-found', '1'); }
+      else if (!found && sec.hasAttribute('data-found')) { sec.open = false; sec.removeAttribute('data-found'); }
+    }
     if (n) n.textContent = filtering ? (tShown + '/' + rows.length) : ('(' + rows.length + ')');
     shown += tShown;
     total += rows.length;
@@ -1092,6 +1113,8 @@ function startClock() {
   setInterval(tick, 30000);
 }
 var SORT_STATE = {};
+// A number only when the whole text is one: parseFloat reads the day 2026-12-16 as 2026 (#2852).
+function sortValue(v) { return v === null || v === '' ? null : isNaN(v) ? v : Number(v); }
 function sortColumn(key, th) {
   closeDetail();
   var tbody = th.closest('table').querySelector('tbody');
@@ -1104,8 +1127,7 @@ function sortColumn(key, th) {
   rows.sort(function(a, b) {
     if (next === 'none') return parseInt(a.getAttribute('data-idx')) - parseInt(b.getAttribute('data-idx'));
     var av = a.getAttribute('data-sort-' + key), bv = b.getAttribute('data-sort-' + key);
-    var an = (av === null || av === '') ? null : (isNaN(parseFloat(av)) ? av : parseFloat(av));
-    var bn = (bv === null || bv === '') ? null : (isNaN(parseFloat(bv)) ? bv : parseFloat(bv));
+    var an = sortValue(av), bn = sortValue(bv);
     if (an === null && bn === null) return 0;
     if (an === null) return 1;
     if (bn === null) return -1;
@@ -1129,6 +1151,7 @@ document.addEventListener('input', function(e){
 });
 window.addEventListener('keydown', function(e) {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (e.key === 'Enter' && e.target && e.target.closest && e.target.closest('summary')) return;   // it opens or closes the fold
   var vis = visibleRows();
   var i = vis.findIndex(function(r){ return r.getAttribute('data-ticker') === CUR_DETAIL.ticker; });
   if (e.key === 'j') { var nx = vis[Math.min(vis.length - 1, i + 1)]; if (nx) toggleDetail(nx.getAttribute('data-ticker'), nx); }
@@ -1243,8 +1266,8 @@ def _agh_accel_cell(accel) -> str:
 def _er_spark_cell(card) -> str:
     """Four bars for -4E..-1E with the % printed under each bar.
 
-    Each value is the return from that print's reaction-session close to today's close
-    (pipeline._compute_earnings_reactions), not a one-day move.
+    Each value is the return from the first close after that report's day to the last stored close (``shown.since_prints``;
+    with a stored tape ``pipeline._compute_earnings_reactions``), not a one-day move.
 
     Height = |value| (scaled to the max), green positive / red negative; exact
     value stays in the bar tooltip.
@@ -1258,27 +1281,36 @@ def _er_spark_cell(card) -> str:
             vals.append(None)
     present = [abs(v) for v in vals if v is not None]
     if not present:
-        return '<span style="color:#484f58">N/A</span>'
+        return f'<span style="color:#484f58" title="{card.earn_note or "No past report is shown."}">N/A</span>'
     m = max(max(present), 0.01)
     cols = []
-    for v in vals:
+    for i, v in enumerate(vals):
         if v is None:
+            why = (card.earn_note if i == 3 else "") or "N/A"
             cols.append('<span class="spark-col"><span class="spark-track">'
-                        '<span style="height:3px;background:var(--border)" title="N/A"></span></span>'
+                        f'<span style="height:3px;background:var(--border)" title="{why}"></span></span>'
                         '<span class="spark-pct na">—</span></span>')
             continue
         h = max(2, round(abs(v) / m * 20))
         cls = "up" if v >= 0 else "dn"
+        day = card.earn_days[3 - i] if card.earn_days else ""
+        since = f"Return since the report of {day}" if day else "Return since print"
         cols.append(f'<span class="spark-col"><span class="spark-track">'
-                    f'<span class="{cls}" style="height:{h}px" title="Return since print: {v:+.0f}%"></span></span>'
+                    f'<span class="{cls}" style="height:{h}px" title="{since}: {v:+.0f}%"></span></span>'
                     f'<span class="spark-pct {cls}">{v:+.0f}%</span></span>')
-    return f'<span class="spark" title="Return since print (-4E..-1E)">{ "".join(cols) }</span>'
+    # The card's own report on another day than the page's: the day is on the page, not only in the tooltip (#2819).
+    own = card.earn_days[0] if card.earn_days and vals[3] is not None else ""
+    other = own and 0 < abs((date.fromisoformat(own) - card.earnings_date).days) <= OWN_REPORT_DAYS
+    since = f'<span class="tw-pct" style="color:#8b949e">-1E from {_short_day(own)}</span>' if other else ""
+    return f'<span class="spark" title="Return since print (-4E..-1E)">{ "".join(cols) }</span>{since}'
 
 
 def _beat_miss_cell(card) -> str:
     """The last eight reported quarters' EPS surprise, oldest left (avo, 2 Dec 2026, the beat/miss mock): green above
     +1 %, red below -1 %, grey between; the run of the newest same-colour quarters after it. The EPS is the company's
-    reported (usually adjusted, non-GAAP) figure from ``earnings_reported``, never the SEC's -- so the cell says so."""
+    reported (usually adjusted, non-GAAP) figure from ``earnings_reported``, never the SEC's -- so the cell says so.
+    A line stands where the kind of EPS number changes (``shown.eps_basis``, #2777); the run stops there, and a cell of
+    another kind than the newest says so."""
     hist = list(getattr(card, "beat_history", None) or [])
     if not hist:
         return '<span class="tw-na" title="No reported-EPS history">—</span>'
@@ -1286,21 +1318,28 @@ def _beat_miss_cell(card) -> str:
     def tone(v):
         return None if v is None else ("bm-b" if v > 1 else "bm-m" if v < -1 else "bm-f")
 
+    kinds = [eps_basis(q) for q in hist]
     cells = []
-    for q in reversed(hist):
+    for i in reversed(range(len(hist))):
+        q = hist[i]
         v = q.get("surprise_pct")
-        tip = (f"{esc(str(q.get('period_end') or ''))}: {q.get('eps_reported')} vs {q.get('eps_estimate')} "
-               f"({esc(str(q.get('source') or ''))})")
+        tips = [f"{esc(str(q.get('period_end') or ''))}: {q.get('eps_reported')} vs {q.get('eps_estimate')} "
+                f"({esc(str(q.get('source') or ''))})"]
+        if kinds[i] != kinds[0]:
+            tips.append("other EPS basis" + (" (Yahoo's number)" if kinds[i] == "yahoo" else ""))
+        cut = " bm-cut" if i + 1 < len(hist) and kinds[i] != kinds[i + 1] else ""
         label = "—" if v is None else f"{v:+.0f}"
-        cells.append(f'<span class="bm {tone(v) or "bm-x"}" title="{tip}">{label}</span>')
+        cells.append(f'<span class="bm {tone(v) or "bm-x"}{cut}" title="{"; ".join(tips)}">{label}</span>')
     run, kind = 0, tone(hist[0].get("surprise_pct"))
-    for q in hist:
-        if kind is None or tone(q.get("surprise_pct")) != kind:
+    for q, basis in zip(hist, kinds):
+        if kind is None or basis != kinds[0] or tone(q.get("surprise_pct")) != kind:
             break
         run += 1
     word = {"bm-b": "beat", "bm-m": "miss", "bm-f": "in line"}.get(kind, "")
     tail = f'<span class="bm-run">{run} {word}</span>' if run else ""
-    return (f'<span class="bmw" title="EPS surprise %, last {len(hist)} quarters (non-GAAP)">{"".join(cells)}'
+    line = (f"; a line stands where the EPS numbers change basis (Alpha Vantage's do for reports from {EPS_BASIS_BREAK} on)"
+            if len(set(kinds)) > 1 else "")
+    return (f'<span class="bmw" title="EPS surprise %, last {len(hist)} quarters (non-GAAP){line}">{"".join(cells)}'
             f'</span>{tail}<span class="bm-tag">non-GAAP</span>')
 
 
@@ -1471,7 +1510,9 @@ def _action_tip(card) -> str:
 
 def _edge_cell(card) -> str:
     if not card.edge_ratio or not card.edge_median_realized:
-        return '<span style="color:#484f58">N/A</span>'
+        why = ("Edge needs three past 1-day moves and an expected move. The time of day of a past report is not stored, so the "
+               "store gives only two-day moves, and those are not compared with the expected move.")
+        return f'<span style="color:#484f58" title="{why}">N/A</span>'
     ratio = card.edge_ratio
     color = "#3fb950" if ratio > 1 else ("#f85149" if ratio < 1 else "#8b949e")
     tip = (f"{ratio:.2f}x — display only, NOT the R4 vol-edge. Median historical 1-day "
@@ -1481,10 +1522,18 @@ def _edge_cell(card) -> str:
             f'<span class="tw-pct" style="color:#8b949e">real {card.edge_median_realized:.1f}% / imp {card.expected_move_pct:.1f}%</span>')
 
 
-def _price_cell(price: str) -> str:
+def _short_day(iso: str) -> str:
+    """``2026-12-04`` as the table's other dates read: ``12/04``."""
+    return f"{iso[5:7]}/{iso[8:10]}"
+
+
+def _price_cell(price: str, as_of: str = "") -> str:
+    """The price, and under it the day of a close older than the latest session (``as_of``, ISO)."""
     if not price:
-        return '<span style="color:#484f58">—</span>'
-    return f'<span style="color:#a5d6ff;font-size:11px;font-weight:600">{esc(price)}</span>'
+        return '<span style="color:#484f58" title="No stored price for this name">—</span>'
+    tip = f' title="The last stored close, of {esc(as_of)}"' if as_of else ""
+    old = f' <span class="tw-pct" style="color:#8b949e">close {_short_day(as_of)}</span>' if as_of else ""
+    return f'<span style="color:#a5d6ff;font-size:11px;font-weight:600"{tip}>{esc(price)}</span>{old}'
 
 
 def _trade_by_iso(card) -> str:
@@ -1527,6 +1576,8 @@ def _gamma_regime_tip(card) -> str:
     flip = card.gex_gamma_flip.replace("$", "") if card.gex_gamma_flip else None
     if not flip:
         return "gamma regime unknown (no flip level)"
+    if (card.gex_structure or "").startswith("GEX unavailable"):
+        return "gamma regime unknown (no close to compare the levels with)"
     if "Negative gamma regime" in (card.gex_structure or ""):
         return f"negative gamma — spot below flip ${flip}: dealers amplify moves (more volatility) till flip is reclaimed"
     return f"positive gamma — spot above flip ${flip}: dealers dampen moves (range-bound) till flip is tested"
@@ -1634,15 +1685,19 @@ def _gex_nudge(positions: list, gap: float = 16.0) -> list:
 def _gex_profile_cell(card) -> str:
     """Horizontal GEX track: raw ticks on the true price scale, plus labelled
     level keys (P/M/S/F/C) anchored to their ticks and nudged apart."""
+    # Levels are compared with the close of their own evening, never with a price of another day (#2819).
+    spot_text = card.gex_spot or ("" if card.gex_as_of or card.price_as_of else card.current_price)
     levels = []
     for attr, letter, cls, short, full in _GEX_LEVELS:
-        val = _gex_num(getattr(card, attr, ""))
+        val = _gex_num(spot_text if cls == "spot" else getattr(card, attr, ""))
         if val is None:
             continue
+        if cls == "spot" and card.gex_as_of:
+            full = f"Spot — close of {card.gex_as_of}"
         levels.append({"letter": letter, "cls": cls, "short": short,
                        "full": full, "value": val})
-    if not levels:
-        return '<span style="color:#484f58" title="waiting for ThetaData (#2015 GEX)">N/A</span>'
+    if all(l["cls"] == "spot" for l in levels):     # a price alone is no GEX profile
+        return '<span style="color:#484f58" title="No stored options for this report; they are kept from two evenings before it">N/A</span>'
 
     xs = [l["value"] for l in levels]
     lo, hi = min(xs), max(xs)
@@ -1678,8 +1733,12 @@ def _gex_profile_cell(card) -> str:
     else:
         tone = "bull" if vs >= 0 else "bear"
         cap = f"{'+' if vs >= 0 else ''}{vs * 100:.1f}% vs flip"
+    if card.gex_as_of:
+        cap += f" · {_short_day(card.gex_as_of)}"
     tip = (f"Call wall {card.gex_call_wall or '—'} · Put wall {card.gex_put_wall or '—'} · "
            f"Flip {card.gex_gamma_flip or '—'} · Magnet {card.gex_gamma_magnet or '—'}")
+    if card.gex_as_of:
+        tip += f" · stored evening of {card.gex_as_of}, spot is that day's close"
     return (f'<div class="gex-track-wrap" title="{esc(tip)}">'
             f'<div class="gex-cap {tone}">{cap}</div>'
             f'<div class="gex-track">{markers}</div>'
@@ -1732,7 +1791,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
         ("R1 · Drivers", "reserved 0%", "Demand drivers before the print — not yet wired", "Future: street revenue revisions / alt-data"),
         ("R2 · EPS surprise history", "logged (0%)", "Recency-weighted EPS surprise + median; recorded, no vote until the forward record shows an edge (#1980)", "earnings_reported (EPS vs consensus)"),
         ("R3 · Financials", "no vote (0%)", "GAAP operating margin + opex/franchise tag; no vote until a forward test shows an edge", "SEC statements filed before the report day (stored); without them the drawer says why"),
-        ("R4 · Volatility", "vehicle 0%", "Expected-move box, volume-book GEX regime, last-4 straddle", "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; when they lapse: waiting for ThetaData (#2015 GEX, #2019 IV history)"),
+        ("R4 · Volatility", "vehicle 0%", "Expected-move box, volume-book GEX regime, last-4 straddle", "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; a name the nightly option chain does not hold has none"),
         ("R5 · Positioning", "tag 0% (no vote)", "Lean / Thin / package-risk / squeeze read", "FINRA short interest (settlement) + IBKR borrow fee; the flow lean has no data since 9 Dec 2026, waiting for ThetaData (#2018 flow)"),
         ("R6 · Macro", "warning 0%", "Warning on extreme 10Y rate beta; names an FOMC/CPI day beside the report, never blocks", "FRED DGS10 (stored)"),
         ("R7 · Accounting", "no vote (0%)", "Signed Sloan accruals, last filed quarter; no vote until a forward test shows an edge", "SEC statements filed before the report day (stored); without them the drawer says why"),
@@ -1751,6 +1810,22 @@ def _methodology_tables(filter_stats: dict = None) -> str:
           f'0.10 / {COVERAGE_WEIGHT_TOTAL:.2f} = {_R8_MAX_COVERAGE:.1f}%, never 100%, and one rule alone calls no trade.<br><br>')
     h += 'This is <b>not a hit rate</b>. A 22 does not mean “right 22% of the time.” It means R8 returned data.<br>'
     h += 'A trade call needs ≥50%, so until another rule earns a vote a card with a direction reads WATCH_LOW_COVERAGE.<br>'
+    h += '</div>'
+
+    h += '<h3 style="color:#58a6ff;font-size:13px;margin:20px 0 8px">Price, past quarters and GEX — where they come from</h3>'
+    h += '<div style="color:#8b949e;font-size:11px;line-height:1.7">'
+    h += '· <b style="color:#c9d1d9">Shown only.</b> No rule, score, gate or order reads anything in this list.<br>'
+    h += '· <b style="color:#c9d1d9">Price</b>: the last stored daily close, with its day when it is older than the latest session.<br>'
+    h += ('· <b style="color:#c9d1d9">Past move, two-day</b>: the first close after the report day against the last close before it. The time '
+          'of day of a past report is not stored, and these two days hold the reaction either way.<br>')
+    h += ('· <b style="color:#c9d1d9">Return since print</b>: from the first close after the report day to the last stored close. Once '
+          'this report has passed, -1E is this report and never an older one: without a stored result or an 8-K with results within ten days of it the bar is empty. It is '
+          'also empty until a close after it is stored and while the stored prices are older than the latest session. The bar says '
+          'which report it starts from, or why it is empty.<br>')
+    h += '· <b style="color:#c9d1d9">Past implied move</b>: empty. No option price from before those reports is stored.<br>'
+    h += ('· <b style="color:#c9d1d9">Edge</b>: empty. It compares past 1-day moves with the expected move, and a two-day move is not '
+          'compared with it.<br>')
+    h += '· <b style="color:#c9d1d9">GEX after the report</b>: the last stored evening before the report day, against that evening\'s close.<br>'
     h += '</div>'
 
     # Rotation: the rule as built (plan v5 7e). The typed cluster-to-ETF table that stood here named pairs nothing reads.
@@ -1820,8 +1895,8 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
     else:
         sections["Ignore"] = [(c.ticker, {}, c) for c in cards if c.filter_status != "excluded"]
 
-    # Render helper: one table section for a list of items
-    def _render_section(items, section_title, section_cls):
+    # Render helper: one table section for a list of items; ``closed``: a fold that opens on a press
+    def _render_section(items, section_title, section_cls, closed=False):
         nonlocal body
         if not items: return
         group_tone = {"identity": "th-g1", "decision": "th-g6", "earnings": "th-g2",
@@ -1832,9 +1907,10 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
                     "mcap": "mcap", "stkVol": "stkvol", "optVol": "optvol", "oi": "oi",
                     "score": "agh", "acceleration": "accel", "owners": "own", "insiderBuys": "insider"}
 
-        body += (f'<div class="section"><div class="section-title {section_cls}">'
+        box, head = ("details", "summary") if closed else ("div", "div")
+        body += (f'<{box} class="section{" names-closed" if closed else ""}"><{head} class="section-title {section_cls}">'
                  f'{section_title} <span class="n" data-total="{len(items)}" '
-                 f'style="font-size:14px;color:#8b949e">({len(items)})</span></div>')
+                 f'style="font-size:14px;color:#8b949e">({len(items)})</span></{head}>')
         body += '<table class="data-table">' + _colgroup(col_widths) + '<thead>'
         # Group header — colspans recomputed client-side per active view.
         body += '<tr>'
@@ -1910,7 +1986,8 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
                         ("bear" if ("BEAR" in action_display) else
                          ("neutral" if "WATCH" in action_display else "muted")))
             cells = {
-                "datetime": f'<span style="font-size:10px;color:#a5d6ff">{ed_str} {time_lbl}</span>',
+                "datetime": (f'<span style="font-size:10px;color:#a5d6ff"{f' title="{esc(card.day_note)}"' if card.day_note else ""}>'
+                             f'{ed_str} {time_lbl}</span>'),
                 "tradeBy": _trade_by_cell(card),
                 "ticker": f'<span class="ticker">{th}</span>{_hard_block_icon(card)}{excl_tag}',
                 "name": name,
@@ -1927,7 +2004,7 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
                 "surprises": _er_spark_cell(card),
                 "beatMiss": _beat_miss_cell(card),
                 "sinceEr": _render_since_er_chart(card.since_er_chart),
-                "price": _price_cell(card.current_price),
+                "price": _price_cell(card.current_price, card.price_as_of),
                 "gex": _gex_profile_cell(card),
                 "liquidity": _liquidity_cell(card),
                 "mcap": esc(card.market_cap or "—"),
@@ -1943,11 +2020,18 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
                          f'data-group="{group_by_id[cid]}" data-label="{_COL_LABEL[cid]}">{cells[cid]}</td>')
             body += '</tr>'
 
-        body += "</tbody></table></div>"
+        body += f"</tbody></table></{box}>"
 
     body = ""
+    # avo, 24 Dec 2026 (#2822): the names without an option row keep their card and score in one closed group under the list. Where
+    # no name of the run has a row, the evening's chain was not readable and says nothing about a name: then none is grouped.
+    without = {c.ticker for c in cards if c.filter_status != "excluded" and "NO SCREENER ROW" in json.loads(c.badges_json or "[]")}
+    if len(without) == len(cards) - len(excluded_cards):
+        without = set()
+    no_options = []
     for tier_key in ["Tier A — Revenue Catalyst", "Tier B — Watchlist", "Tier C — Emerging", "Ignore"]:
-        items = sections[tier_key]
+        no_options += [item for item in sections[tier_key] if item[0] in without]
+        items = [item for item in sections[tier_key] if item[0] not in without]
         if not items: continue
         cls = "st-A" if "A" in tier_key else ("st-B" if "B" in tier_key else ("st-C" if "C" in tier_key else "st-I"))
 
@@ -1965,6 +2049,8 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
         # Unknown timing
         if other_items:
             _render_section(other_items, f"⬜ {tier_key} — Other", cls)
+
+    _render_section(no_options, "⬜ No options in the evening's chain", "st-I", closed=True)
 
     # Excluded by filters — same full columns, placed at the end
     if excluded_cards:

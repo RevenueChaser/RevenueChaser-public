@@ -60,6 +60,12 @@ ships: with 14,656 tickers the page is about 15 KB and the payload about 2.5 MB 
 Refresh takes about 3 s (was 79-121 s; the old render grew one page string row by row, which Windows copies on
 every append). A NaN or infinite number gets an empty sort value, since `JSON.parse` refuses them.
 
+**SEC 13F for v2 (`module_sec_13f/v2_split.py`).** The same draw writes the envelope (the head and the first 300 rows)
+and its parts: `ix-<nnn>` (1,000 rows each, the board's order), `rows-<xxx>` (one row in full and its chart's numbers)
+and `type-<tag>` (an investor type's three charts). A v1 Refresh drops v1's page and rows only: v2 keeps its files until
+the new draw has written its own. `GET /api/sec_13f/v2/state` says whether a newer ownership build is in the store and
+whether a draw runs.
+
 ---
 
 ## Why the split exists
@@ -84,20 +90,26 @@ error. See *Credentials* below.
 Boards that are **store-backed** support both. Boards that are **live-only** hold
 no downloaded state worth re-deriving, so they keep a "click Fetch" empty state.
 
+A route below with `mode=fetch` refuses a press that names neither a Fetch nor a Refresh: 400, both choices in the
+answer, no job (#2770, avo 23 Dec 2026). Its Refresh is `no_fetch=1`, or for Co-movement, Value Chain and Relatedness the
+route's own `/refresh` address.
+
 | Board | Fetch route | Params | Refresh |
 |---|---|---|---|
-| Earnings Radar | `/run/earnings` | `start`, `end` (ISO) | **live-only** |
+| Earnings Radar | `/run/earnings`; `/run/earnings/put-back` (#2873: the page the last Fetch replaced stands again) | `start`, `end` or `dates` (ISO); `page` | **live-only**. A Fetch keeps the page it replaces (the last seven, `module_earnings_radar/kept.py`), and one that finds no report leaves the page as it is |
 | SPX Gamma | `/run/spxgamma` | `date` | bespoke view; see below |
 | Financials | `/run/quick` | `ticker` (required) | per-ticker: `?refresh=1&ticker=X` |
-| Co-movement | `/run/module_comovement` | `no_fetch` | model-only; writes .cache only (runs persist on Fetch). v1's page load writes its own page and rows, never v2's envelope; v2 posts `/run/module_comovement/refresh`, and `/run/module_comovement/variant/<universe>/<market>/<horizon>/<window>` for another setting |
-| Value Chain | `/run/module_value_chain` | `no_fetch` | model-only (reads `boards/value_chain.duckdb`, #860 stage 1; on the fundamentals layer the 10-K business sections and the XBRL major customers in `fundamentals.duckdb` instead, and a Fetch downloads nothing) |
-| Relatedness | `/run/module_relatedness` (the weekly task's only, `X-RC-Panel: cli`; the board has no Fetch button, D2) | `no_fetch` | model-only (reads the annual report text in `fundamentals.duckdb` and the SEC service's profiles where they are, copied nowhere; `edgar.duckdb` and `raw.duckdb` went with #860). Fetch calls no model (#1520); on the fundamentals layer it downloads nothing, off it the filings corpus is read through `vc_engine.fetch_corpus`; only Fetch writes `relatedness_scores` and `run_registry` (`module_relatedness/engine.py:81-92`, `:449-466`) |
+| Co-movement | `/run/module_comovement` | `mode=fetch` | model-only; writes .cache only (runs persist on Fetch). v1's page load writes its own page and rows, never v2's envelope; v2 posts `/run/module_comovement/refresh`, and `/run/module_comovement/variant/<universe>/<market>/<horizon>/<window>` for another setting |
+| Value Chain | `/run/module_value_chain` | `mode=fetch` | model-only (reads `boards/value_chain.duckdb`, #860 stage 1; on the fundamentals layer the 10-K business sections and the XBRL major customers in `fundamentals.duckdb` instead, and a Fetch downloads nothing) |
+| Relatedness | `/run/module_relatedness` (the weekly task's only, `X-RC-Panel: cli`; the board has no Fetch button, D2) | `mode=fetch`, `usd_cap` | model-only (reads the annual report text in `fundamentals.duckdb` and the SEC service's profiles where they are, copied nowhere; `edgar.duckdb` and `raw.duckdb` went with #860). Fetch calls no model (#1520); on the fundamentals layer it downloads nothing, off it the filings corpus is read through `vc_engine.fetch_corpus`; only Fetch writes `relatedness_scores` and `run_registry` (`module_relatedness/engine.py:81-92`, `:449-466`). v1's page load writes its own page and rows, never v2's files; v2 posts `/run/module_relatedness/refresh` |
 | Sector Rotation | `/run/rotation` | `start`, `end` (optional) | store |
-| Asymmetric Growth | `/run/module_asymmetric_growth` | `refresh_universe`, `no_fetch` | model-only |
-| Swing Potential | `/run/swing` | `refresh_universe`, `no_fetch` | model-only |
-| Fundamentals | `/run/module_fundamentals` | `refresh_universe`, `no_fetch` | model-only |
+| Asymmetric Growth | `/run/module_asymmetric_growth` | `mode=fetch`, `refresh_universe`, `no_fetch` | model-only |
+| Swing Potential | `/run/swing` | `mode=fetch`, `refresh_universe`, `no_fetch` | model-only |
+| Fundamentals | `/run/module_fundamentals` | `mode=fetch`, `refresh_universe`, `no_fetch` | model-only |
 | SEC 13F | `/run/module_sec_13f` (Fetch: names/sectors → shares outstanding → render; no UW key needed, and no SEC call since G9 — the builder owns the numbers) | — | store |
-| LEAPS | *(the scan is switched off, #730: `/run/module_leaps` answers `409` and the job is not registered; the tab serves a "no data yet" page)* | — | model-only |
+| Lifecycle (v2 only, #65) | `/run/module_lifecycle` (one scan of the stored prices, statements and universe; no provider; the list is frozen once a session; `RC-Fetch-Lifecycle` runs it after the prices build) | — | the same job; v1's tab address serves a signpost to v2 |
+| Chart Setups (v2 only, #68) | `/run/module_chart_setups` (one scan of the stored daily bars and universe; no provider; `RC-Fetch-ChartSetups` runs it after the prices build) | — | the same job; v1's tab address serves a signpost to v2 |
+| LEAPS | *(the scan is switched off, #730: `/run/module_leaps` answers `409` and the job is not registered; the tab reads the stored sessions on each load, and a "no data yet" page before the first)* | — | model-only; v2 reads the same payload live at `/api/leaps/v2` |
 | Watch lists | *(none, #786: a watch list is typed, not downloaded; the board has no Fetch and no job)* | — | store — avo's lists from `boards/watchlists.duckdb`, the numbers beside them from the rcdata layer (`prices.bars`, `prices.latest`, `identity.security`, `market.series`) |
 | Forwards Testing | *(none)* | — | always live from files |
 | **Universe** (header) | `/run/universe` | — | n/a — SEC member list + market data into `equity_universe`; not a tab |
@@ -150,6 +162,16 @@ Both are in `_STORE_REFRESHABLE`, and the client mirrors that set as
 `STORE_BACKED` in `templates/dashboard.html` — **keep the two in sync**, or the
 button silently degrades to a plain iframe reload.
 
+### The ticker page's route
+
+`GET /api/company/v2?ticker=` (`app/company.py`, #1238 step 10) gives v2's ticker page one company's stored facts: its
+spine row, its returns and closes from the prices store, and its entry on nine boards, each cut from the envelope and
+parts the board's last run wrote, or read live as that board's own v2 route does (Earnings Radar's written page, LEAPS: only the figures its card sums), and
+the newest month of the analyst rating counts (`recommendation_trend`, #1856; no trend). It
+is a pure read: no job, no provider call, no file. A card's `state` is `data`, `absent` (the board has data, not of this
+company), `no_file` (the board has written nothing yet) or `unread` (it could not be read now; `words` says why). The last
+eight answers are kept while no store or board file changes; `?refresh=1` reads again.
+
 ### Routes that are not what their name suggests
 
 - **`/run/module_sec_13f` performs no network at all.** It renders from
@@ -169,11 +191,13 @@ button silently degrades to a plain iframe reload.
   `market_series` and `spx_gamma_expiry_strike`; VIX and COT judged against the
   day rendered), so a Fetch and a Refresh of a day render the same.
 - **SPX Gamma's Fetch (`POST /run/spxgamma`) also asks the builder** (PR 3, decision
-  A4): the job of an accepted Fetch first queues one `uw/spot_expiry_strike` and
-  one `market_series` build (`ops.enqueue_once`, `requested_by` `spx_gamma`; one
+  A4): the job of an accepted Fetch first queues one `thetadata/spx_chain` fetch
+  (fetch and Parquet only, so the quarter-hour storage fetch takes it, #2811) and one
+  `market_series` build (`ops.enqueue_once`, `requested_by` `spx_gamma`; one
   already queued adds nothing; a refused Fetch queues nothing), then runs the
-  board's own UW snapshot as before and renders at once with what is
-  stored, saying "builder requested at <time>; the builder runs hourly at :05". It
+  board's own job as before and renders at once with what is
+  stored, saying "builder requested at <time>; the next build adds
+  the new data". It
   never waits on the builder. There is no live fallback any more: no yfinance VIX,
   no Socrata COT, no candle fetch; an input the store does not hold for the day
   shows "<input> not stored for <day>" on its panel and in the data-quality banner,
@@ -279,6 +303,14 @@ know its datasets until its due step has run, so it takes them in the drain rath
   dashboard job is queued or running, while any `core/job_lock` name is held by any process, or while another
   process's live `.rc-proc-<pid>` marker sits in the store dir or the market dir (F8 A). The deploy gate reads
   it.
+- **`GET /api/column-fill`** (#2910): `{ok, empty: [{board, name, column, label, kind, since, issue?}]}`, the shown
+  columns that stand empty on the boards `app/column_fill.py` counts. Earnings Radar, Fundamentals, Swing Potential,
+  Asymmetric Growth, Lifecycle, Chart Setups, SEC 13F, Relatedness, Value Chain and Co-movement are counted after each job that writes
+  them; Sector Rotation, LEAPS and Watch lists within an hour of a build that changed the market data (Sector Rotation
+  also of its own job); a board with a named column every hour; every board once after a restart. `kind` is `went` (it had
+  values before), `start` (empty the first time it was counted) or `listed` (on the list of columns empty on purpose, and
+  filled again). home-server's Grafana Home reads it. The counts of the boards that a job writes to a file are in that
+  job's record, `job_runs2.counts["fill"]`.
 
 ### The needs routes (#290, renamed in #329)
 
@@ -330,6 +362,13 @@ that request is the only way a paid writer is ever asked, and it is avo's own wo
 **`POST /run/news_sentiment`** (avo 13 Dec 2026) labels the stored non-X headlines that have no label under the
 current prompt with the LLM job `news.sentiment` (`module_news/sentiment_llm.py`; writer on Settings, EVREN by
 default), and writes `news_sentiment`. Queued hourly at :50 by `RC-News-Sentiment-Hourly`.
+
+**`POST /run/portfolio`** (#1818) asks IBKR's Flex Web Service for the owner's report and writes
+`boards/portfolio.duckdb`. Queued hourly at :55 by `RC-Fetch-Portfolio` with `scheduled=1`, which asks nothing unless the
+last session's report is missing between 07:00 and 15:00 Amsterdam. Without a key it is 400.
+
+**`GET /api/portfolio/v2`** (#1818) is what the Portfolio screen draws, for the login `RC_OWNER_LOGIN` names and nobody
+else (403; unset is nobody). It is never tagged and always `no-store`, and a failure is one fixed sentence.
 
 ### The watch-list routes (PR 4)
 
@@ -446,7 +485,7 @@ Terminal states:
 | Status | Meaning |
 |---|---|
 | `done`, no `message` | the board was rebuilt with data |
-| `done` + `message` | **it worked, and there was nothing to show** — e.g. no earnings in the selected range. The artifact is still rewritten with an explicit empty state, and the UI surfaces the message |
+| `done` + `message` | **it worked, and there was nothing to show** — e.g. no earnings in the selected range. The artifact is still rewritten with an explicit empty state (Earnings Radar: only when no page with companies stands, #2873), and the UI surfaces the message |
 | `error` + `error` | the run failed; the string is meant to be actionable |
 
 The `done`-with-message case exists because a silent success over an empty
@@ -510,6 +549,7 @@ whole app at a local server:
 | `RC_FORM13F_INDEX_URL` | SEC Form 13F data-set page (zip links are resolved from it) |
 | `RC_FORM345_INDEX_URL` | SEC Insider Transactions data-set page (`sec/form4`'s first fill; same) |
 | `RC_NPORT_INDEX_URL` | SEC Form N-PORT data-set page (`sec/nport`; same) |
+| `RC_IBKR_FLEX_BASE` | IBKR's Flex Web Service, the Portfolio board's daily report (`core/providers/ibkr_flex.py`; read at call time) |
 | `RC_FRED_BASE` | FRED series (also the market store's FRED source) |
 | `RC_CBOE_BASE` | Cboe daily-price index files (`module_earnings_radar/inputs/vol_index.py`, `rcdata/build/sources/cboe.py`) |
 | `RC_CFTC_BASE` | CFTC Traders in Financial Futures (also the market store's CFTC source, `rcdata/build/sources/cftc.py`) |

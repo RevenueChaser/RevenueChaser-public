@@ -67,6 +67,14 @@ def test_every_text_of_head_stands_on_v1s_page(over):
         assert not re.search(r"</?[a-z]+[ >]|&(amp|lt|gt|quot|#)", text), text
 
 
+def test_no_sentence_asks_for_a_fetch_press():
+    """v2 has no Fetch button for this board: the timer runs it (``core/automations.py``, "comovement")."""
+    heads = [v2_split.head(_run(**over)) for over in RUNS]
+    said = [t for head in heads for t in [*_texts(head), head["empty_text"]]]
+    assert any("The next Fetch recomputes them." in t for t in said)
+    assert not [t for t in said if re.search(r"\brun Fetch\b", t, re.IGNORECASE)]
+
+
 def test_a_bare_less_than_sign_is_text_not_a_tag():
     """The board's own help says "(BH q < 0.01). The label shows ... <b>": the rest of the sentence must survive."""
     assert plain("a <b>q</b> < 0.01 &amp; <i class='x'>r</i>  > 2") == "a q < 0.01 & r > 2"
@@ -77,6 +85,7 @@ def test_a_bare_less_than_sign_is_text_not_a_tag():
 def test_head_names_the_setting_and_its_options():
     head = v2_split.head(_run(**SHORT, benchmark="qqq", view="etf"))
     assert head["setting"] == {"view": "etf", "benchmark": "qqq", "horizon": 1, "window": 21}
+    assert head["short_window"] == 126                    # under it the page asks for one-day returns only
     options = {c["key"]: c.get("options") for c in head["controls"]}
     assert list(options) == ["view", "market", "horizon", "window", "cut", "find"]
     assert options["cut"] is None and options["find"] is None

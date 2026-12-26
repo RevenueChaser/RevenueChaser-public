@@ -128,7 +128,7 @@ private fun JsonObject.strList(key: String): List<String>? {
     return arr.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
 }
 
-private fun parseCompany(o: JsonObject): Company = Company(
+internal fun parseCompany(o: JsonObject): Company = Company(
     ticker = o.s("ticker") ?: "",
     name = o.s("name") ?: "",
     sector = o.s("sector"),
@@ -552,14 +552,15 @@ fun pack(
     )
 }
 
-/** The part that holds a ticker's graph: 32-bit FNV-1a of its UTF-8 bytes mod `shards`, two lowercase hex digits. */
-fun graphPartKey(ticker: String, prefix: String, shards: Int): String {
+/** The part that holds a ticker's graph: 32-bit FNV-1a of its UTF-8 bytes mod `shards`, [digits] lowercase hex digits. */
+fun graphPartKey(ticker: String, prefix: String, shards: Int, digits: Int = 2): String =
+    prefix + (fnv1a32(ticker.uppercase()) % shards).toString(16).padStart(digits, '0')
+
+/** FNV-1a over the UTF-8 bytes, 32 bits, as the server's part names. */
+fun fnv1a32(text: String): Long {
     var h = 0x811c9dc5u
-    for (byte in ticker.uppercase().toByteArray(Charsets.UTF_8)) {
-        h = (h xor byte.toUByte().toUInt()) * 0x01000193u
-    }
-    val hex = (h.toLong() % shards).toString(16).padStart(2, '0')
-    return "$prefix$hex"
+    for (byte in text.toByteArray(Charsets.UTF_8)) h = (h xor byte.toUByte().toUInt()) * 0x01000193u
+    return h.toLong()
 }
 
 /** The Value Chain help with the run's two sentences (`vc-head.help`), or the fixed help without a head. */

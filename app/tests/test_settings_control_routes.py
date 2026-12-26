@@ -7,6 +7,8 @@ again, read-only, and calls no provider.
 """
 from __future__ import annotations
 
+import threading
+
 import pytest
 
 from revenuechaser.core import board_settings as bs
@@ -453,6 +455,75 @@ def test_the_fetch_part_is_served_from_the_flow_cache(client, monkeypatch, tmp_p
     body = client.get("/api/settings/fetch-extras").get_json()
     assert body["ok"] is True and body["fill_enabled"] is False and body["files"] == []
     assert "fetch" not in client.get("/api/settings/flow").get_json()
+
+
+def test_the_files_and_the_control_lines_are_served_from_the_flow_cache(client, monkeypatch, tmp_path):
+    from revenuechaser.module_settings import report
+    _fresh_flow_cache(monkeypatch, tmp_path)
+    extras = {"files": {"files": [], "builds": {"rows": []}}, "control": {"error": "OSError: locked"}}
+    monkeypatch.setattr(report, "flow_model", lambda: {"flow": {}, "board_cards": [], "extras": extras})
+    files = client.get("/api/settings/files").get_json()
+    assert files["ok"] is True and files["builds"] == {"rows": []} and files["built_at"]
+    control = client.get("/api/settings/control")
+    assert control.status_code == 503 and control.get_json() == {"ok": False, "error": "OSError: locked"}
+    assert client.submitted == []
+
+
+def test_a_press_that_changes_the_page_makes_the_next_read_build_a_newer_model(client, monkeypatch, tmp_path):
+    """A stock filter or a folder recount inside the cache's minute: the answer says that a newer model is on its way."""
+    from revenuechaser.app import runners
+    from revenuechaser.module_settings import report
+    from revenuechaser.rcdata import ops
+    dashboard = _fresh_flow_cache(monkeypatch, tmp_path)
+    built = []
+    go = threading.Event()
+    monkeypatch.setattr(report, "flow_model", lambda: built.append(1) or (len(built) == 1 or go.wait(timeout=10)) and {
+        "flow": {"n": len(built)}, "board_cards": []})
+    first = client.get("/api/settings/flow").get_json()
+    assert first["flow"] == {"n": 1} and first["rebuilding"] is False
+    client.get("/api/settings/flow")
+    assert len(built) == 1, "nothing changed: the minute stands"
+
+    assert client.post(f"/api/build/switch/{ops.STOCK_FILTER_SWITCHES[0]}", json={"on": True}).status_code == 200
+    behind = client.get("/api/settings/flow").get_json()
+    assert behind["flow"] == {"n": 1} and behind["rebuilding"] is True
+    go.set()
+    dashboard._FLOW_CACHE["thread"].join(timeout=10)
+    after = client.get("/api/settings/flow").get_json()
+    assert after["flow"] == {"n": 2} and after["rebuilding"] is False
+
+    monkeypatch.setattr(runners, "run_storage_picture", lambda uw: (_ for _ in ()).throw(dashboard.jobs.JobMessage("2 folders walked")))
+    with pytest.raises(dashboard.jobs.JobMessage):
+        dashboard._run_storage_picture()
+    client.get("/api/settings/flow")
+    dashboard._FLOW_CACHE["thread"].join(timeout=10)
+    assert client.get("/api/settings/flow").get_json()["flow"] == {"n": 3}
+
+
+def test_the_gateways_login_address_is_answered_at_the_press_and_only_when_it_is_set(client, monkeypatch):
+    from revenuechaser.module_settings import inventory
+    monkeypatch.setattr(inventory, "_ibkr_login_url", lambda: "https://gateway.invalid/login")
+    assert client.post("/api/settings/ibkr-login").get_json() == {"ok": True, "url": "https://gateway.invalid/login"}
+    assert client.get("/api/settings/ibkr-login").status_code == 405
+    for unset in ("", "javascript:alert(1)"):
+        monkeypatch.setattr(inventory, "_ibkr_login_url", lambda value=unset: value)
+        r = client.post("/api/settings/ibkr-login")
+        assert r.status_code == 404 and r.get_json() == {"ok": False, "error": "RC_IBKR_LOGIN_URL is not set"}
+
+
+def test_the_flow_model_hands_the_gateways_state_and_a_failed_read_of_it_on(monkeypatch):
+    """v1's page lists a gateway state that could not be read under "Some queries failed"; v2 gets the same line."""
+    from revenuechaser.core import ibkr_login
+    from revenuechaser.module_settings import newdata, report
+    seen = []
+    monkeypatch.setattr(newdata, "collect", dict)
+    monkeypatch.setattr(report, "_control_view", lambda nd, payload: seen.append(payload) or {"flow": {}, "board_cards": [], "error": None})
+    monkeypatch.setattr(report, "settings_extras", lambda view: view["read_errors"])
+    monkeypatch.setattr(ibkr_login, "collect", lambda: {"state": "up"})
+    assert report.flow_model()["extras"] == [] and seen[0]["ibkr_login_state"] == {"state": "up"}
+    monkeypatch.setattr(ibkr_login, "collect", lambda: (_ for _ in ()).throw(OSError("locked")))
+    assert report.flow_model()["extras"] == [{"table": "ibkr", "where": "ibkr_login.collect", "error": "OSError: locked"}]
+    assert seen[1]["ibkr_login_state"] is None
 
 
 def test_the_fetch_part_leaves_out_what_grafana_draws_and_keeps_only_datasets_with_a_fill(monkeypatch):

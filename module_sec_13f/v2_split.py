@@ -1,21 +1,33 @@
-"""SEC 13F v2 envelope split (#1814): a default view under the size line, the rest as detail parts.
+"""What the SEC 13F board writes for v2 (#1814; claude-coordinator ``repos/revenuechaser/board_sec_13f/plans/2026-12-23_
+2240_claude-a_v2-sec-13f-board-plan.md``, PR A).
 
-The full payload (``report._payload``, ``{cols, rows, fields}``) was 21.4 MB of JSON and 3.52 MB gzip on 6 Dec 2026,
-13,509 rows. Even the numbers alone of every row are 2.5 MB of text, so the default view holds fewer rows:
+The payload file of the v1 page was 3.52 MB gzip on 6 Dec 2026 and grows with the names, so v2 gets it in pieces:
 
-- :func:`default_view`: the ``TOP`` rows by value held, each cell ``[text, val]`` (tone added only where it is not
-  ``zero``); no tooltips, filer-flow breaks or filter rows. ``row_count`` is the board's full count, ``parts`` says
-  how to find any ticker's full row.
-- :func:`detail_parts`: every row in full (the payload's own row, its filter row) in ``BUCKETS`` parts keyed
-  ``rows-<xx>``, the bucket being 32-bit FNV-1a of the ticker's UTF-8 bytes modulo ``BUCKETS`` (#1760's rule).
-
-The v1 page is not touched: it keeps reading the full payload file.
+- :func:`split`: the envelope's ``data`` = ``head`` (what v1's page shows around the rows), the first ``FIRST`` rows in
+  v1's own order, and the counts; and the ``ix-<nnn>`` parts with every other row, ``INDEX_ROWS`` each, in that order.
+  A client reads the next part for the next page, and all of them before it sorts, filters or searches.
+- :func:`detail_parts`: what one opened row needs, ``rows-<xxx>``: the payload's own row in full (every column, the
+  tooltips, the filer breaks) and its chart's series. The bucket is 32-bit FNV-1a of the ticker's UTF-8 bytes modulo
+  ``BUCKETS`` (#1760's rule).
+- :func:`type_parts`: ``type-<tag>``, the three charts of one investor type.
 """
 from __future__ import annotations
 
-TOP = 1000
-BUCKETS = 256
+import hashlib
+import math
+import re
+
+from revenuechaser.core.html_safe import plain
+from revenuechaser.module_sec_13f import report
+
+#: Bump it when a key of ``head`` or of a row pack changes its meaning.
+HEAD_VERSION = 1
+FIRST = 300
+INDEX_ROWS = 1000
+INDEX_PREFIX = "ix-"
+BUCKETS = 1024
 PART_PREFIX = "rows-"
+TYPE_PREFIX = "type-"
 ZERO = "zero"
 
 
@@ -28,44 +40,182 @@ def fnv1a32(text: str) -> int:
 
 
 def bucket_key(ticker: str) -> str:
-    """The detail part that holds ``ticker``'s full row: ``rows-00`` .. ``rows-ff``."""
-    return f"{PART_PREFIX}{fnv1a32(ticker) % BUCKETS:02x}"
+    """The detail part that holds ``ticker``: ``rows-000`` .. ``rows-3ff``."""
+    return f"{PART_PREFIX}{fnv1a32(ticker) % BUCKETS:03x}"
 
 
-def _value(row, at: int):
-    v = row[3][at][1] if at >= 0 and at < len(row[3]) else None
-    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+def stamp_id(stamp: str | None) -> str | None:
+    """A build stamp (``store.source_stamp``) as an opaque id: a client only asks whether two are the same."""
+    return hashlib.sha256(stamp.encode("utf-8")).hexdigest()[:16] if stamp else None
 
 
-def _slim(cell):
-    """``[text, val]``, plus the tone where it is not ``zero``; the tooltip is left to the detail part."""
-    return [cell[0], cell[1]] if cell[2] == ZERO else [cell[0], cell[1], cell[2]]
+def _round(v, digits: int = 4):
+    """``v`` short enough to send; ``digits`` 0 is a whole number, from 1 up: a share count of 0.4 is not no shares. A
+    NaN has no JSON form, so it is missing."""
+    if not isinstance(v, float):
+        return v
+    if not math.isfinite(v):
+        return None
+    return round(v) if digits == 0 and abs(v) >= 1 else round(v, digits or 4)
 
 
-def default_view(payload: dict, top: int = TOP) -> dict:
-    """The v2 envelope's ``data`` for 13F: the ``top`` rows by value held (missing values last, ticker order)."""
-    cols, rows = payload["cols"], payload["rows"]
-    at = cols.index("value") if "value" in cols else -1
-    ranked = sorted(rows, key=lambda r: (_value(r, at) is None, -(_value(r, at) or 0), r[0]))
+# ── the rows of the table ────────────────────────────────────────────────────
+
+def table_cols(cols: list[str]) -> list[str]:
+    """The columns v1's table draws; the others are in the row's detail."""
+    return [c for c in cols if c.startswith(("sh_", "ch_")) or c in report._TABLE_SNAP]
+
+
+def pack(payload: dict, entries: list[dict], quarters: list[str], start: int, stop: int) -> dict:
+    """The rows ``start`` to ``stop`` of the board, column by column, with what the filters read.
+
+    ``cells`` is ``{column: [texts, sort values, tones]}``, the tones left out where all are ``zero``. ``last`` is the
+    place in ``quarters`` of the quarter a row's snapshot is of; ``filter_name`` holds the names the search reads where
+    they are not the shown ones."""
+    rows, fields = payload["rows"][start:stop], payload.get("fields") or {}
+    of = [fields.get(r[0]) or {} for r in rows]
+    sectors = sorted({r[2] for r in rows})
+    paths: dict[tuple, int] = {}
+    gics = [paths.setdefault(tuple(f["gics"]), len(paths)) if f.get("gics") else None for f in of]
+    cells = {}
+    for col in table_cols(payload["cols"]):
+        at = payload["cols"].index(col)
+        column = [r[3][at] for r in rows]
+        digits = 0 if col == "value" or col.startswith("sh_") else 4
+        cells[col] = [[c[0] for c in column], [_round(c[1], digits) for c in column]]
+        if any(c[2] != ZERO for c in column):
+            cells[col].append([c[2] for c in column])
     return {
-        "cols": cols,
-        "rows": [[r[0], r[1], r[2], [_slim(c) for c in r[3]], bool(r[5])] for r in ranked[:top]],
-        "row_count": len(rows),
-        "order": "value desc",
-        "parts": {"prefix": PART_PREFIX, "buckets": BUCKETS, "hash": "fnv1a32(ticker utf-8) % buckets, 2 hex"},
+        "start": start,
+        "ticker": [r[0] for r in rows],
+        "name": [r[1] for r in rows],
+        "sectors": sectors,
+        "sector": [sectors.index(r[2]) for r in rows],
+        "last": [quarters.index(e["last_period"]) if e.get("last_period") in quarters else None
+                 for e in entries[start:stop]],
+        "mark": [i for i, r in enumerate(rows) if r[5]],
+        "cells": cells,
+        "index": [f.get("index") or [] for f in of],
+        "market_cap": [_round(f.get("market_cap"), 0) for f in of],
+        "gics_paths": [list(p) for p in paths],
+        "gics": gics,
+        "theme_ids": [f.get("theme_ids") or [] for f in of],
+        "filter_name": {i: f["name"] for i, (r, f) in enumerate(zip(rows, of)) if (f.get("name") or r[1]) != r[1]},
     }
 
 
-def detail_parts(payload: dict) -> dict:
-    """``{rows-<xx>: {"rows": {ticker: row}, "fields": {ticker: filter row}}}`` for every ticker, full fidelity.
+def split(payload: dict, entries: list[dict], quarters: list[str], head: dict) -> tuple[dict, dict]:
+    """``(envelope data, {ix-<nnn>: pack})``: every row of the board once, in the board's order."""
+    n = len(payload["rows"])
+    index = {f"{INDEX_PREFIX}{i:03d}": pack(payload, entries, quarters, start, start + INDEX_ROWS)
+             for i, start in enumerate(range(FIRST, n, INDEX_ROWS))}
+    shares = [i for i, c in enumerate(payload["cols"]) if c.startswith("sh_")]
+    # v1's rule for a row it hides until asked: no 13F shares in any quarter shown.
+    empty = sum(not any(r[3][i][1] for i in shares) for r in payload["rows"])
+    return {
+        "head": head,
+        "row_count": n,
+        "empty_count": empty,
+        "first": pack(payload, entries, quarters, 0, FIRST),
+        "parts": {"index": {"prefix": INDEX_PREFIX, "count": len(index), "rows": INDEX_ROWS},
+                  "detail": {"prefix": PART_PREFIX, "buckets": BUCKETS, "cols": payload["cols"],
+                             "hash": "fnv1a32(ticker utf-8) % buckets, 3 hex"},
+                  "type": {"prefix": TYPE_PREFIX}},
+    }, index
+
+
+# ── one row's detail ─────────────────────────────────────────────────────────
+
+def ticker_series(ticker: str, periods: dict, enrichment: dict) -> dict:
+    """The chart's numbers since 2019. A quarter still arriving carries the board's mark in its label."""
+    from revenuechaser.module_sec_13f import engine
+    s = report.chart_series(ticker, {q: c for q, c in periods.items() if q >= engine.START_QUARTER}, enrichment)
+    return {"labels": s["labels"], "shares": [_round(v, 0) for v in s["shares"]],
+            "price": [_round(v) for v in s["price"]] if any(p is not None for p in s["price"]) else None,
+            "value": [_round(v, 0) for v in s["value"]], "holders": [_round(v, 0) for v in s["holders"]]}
+
+
+def detail_parts(payload: dict, totals: dict, enrichment: dict) -> dict:
+    """``{rows-<xxx>: {"rows": {ticker: row}, "series": {ticker: series}}}`` for every ticker of the board.
 
     Every bucket is written, empty ones too, so a client never meets a missing part for a valid key.
     """
-    fields = payload.get("fields") or {}
-    parts = {f"{PART_PREFIX}{b:02x}": {"rows": {}, "fields": {}} for b in range(BUCKETS)}
+    parts = {f"{PART_PREFIX}{b:03x}": {"rows": {}, "series": {}} for b in range(BUCKETS)}
     for row in payload["rows"]:
         part = parts[bucket_key(row[0])]
         part["rows"][row[0]] = row
-        if row[0] in fields:
-            part["fields"][row[0]] = fields[row[0]]
+        part["series"][row[0]] = ticker_series(row[0], totals.get(row[0]) or {}, enrichment.get(row[0]) or {})
     return parts
+
+
+# ── the Investors tab's charts ───────────────────────────────────────────────
+
+def lines_of(fig: dict | None) -> dict | None:
+    """The numbers of one of v1's figures, for a client that draws its own: ``x`` and one line a series, in the
+    figure's order. ``None`` for no figure."""
+    if not fig:
+        return None
+    traces = fig["data"]
+    return {"x": list(traces[0]["x"]), "lines": [{"name": t["name"], "y": [_round(v) for v in t["y"]]} for t in traces]}
+
+
+#: A type with filers whose rows did not come: v1 asks again on the next click, a part keeps what the draw got.
+TYPE_UNREAD = "The investor types could not be read at the last draw. Press REFRESH to draw the board again."
+
+
+def type_parts(types: list[dict]) -> dict:
+    """``{type-<tag>: {label, note, holdings, sectors, flow}}`` for ``types``, the head's list: every investor type the
+    board offers with its count of filers."""
+    from revenuechaser.core import ownership
+    late = ownership.sec13f_open_periods()
+    out = {}
+    for tag, label, filers in ((t["tag"], t["label"], t["filers"]) for t in types):
+        held = ownership.sec13f_type_holdings(tag)
+        fig, note = report.build_type_fig(label, held, late)
+        if not held and filers != 0:
+            note = TYPE_UNREAD
+        out[f"{TYPE_PREFIX}{tag}"] = {
+            "label": label, "note": note, "holdings": lines_of(fig),
+            "sectors": lines_of(report.build_sector_fig(label, ownership.sec13f_type_sector(tag), late)),
+            "flow": lines_of(report.build_flow_fig(label, ownership.sec13f_type_flow(tag), late))}
+    return out
+
+
+# ── what stands around the rows ──────────────────────────────────────────────
+
+#: v2's row has no hover: the count as filed is in its detail.
+HOVER = " (hover a cell for the count as filed)"
+
+
+def head(quarters: list[str], entries: list[dict], late: set[str], status: list[tuple[str, str]],
+         notices: list[str], provider_health: dict | None, stamp: str | None = None) -> dict:
+    """What v1's page shows outside the rows, its texts as plain text, and the defaults its script starts from."""
+    from revenuechaser.core import ownership
+    settled = [q for q in quarters if q not in late]
+    filers = ownership.sec13f_type_filers()
+    meta = report.kit_meta()
+    out = {
+        "head_version": HEAD_VERSION,
+        "sub": report.sub_line(len(entries)),
+        "status": [{"state": state, "text": text} for state, text in status],
+        "notices": notices,
+        "help": plain(report.HELP % "REFRESH redraws"),
+        "legend": [plain(p).replace(HOVER, "") for p in re.split(r"\n+(?=<b>)", report.legend_html(late))],
+        "quarters": [{"key": q, "label": report._qlabel(q), "arriving": q in late} for q in quarters],
+        "arriving_mark": report.ARRIVING_MARK,
+        "default_sort": f"sh_{(settled or quarters)[-1]}" if quarters else "ticker",
+        "stats": [{"key": key, "label": label, "table": key in report._TABLE_SNAP} for key, label in report._SNAP_COLS],
+        "filters": {**meta, "explain": {k: plain(v) for k, v in meta["explain"].items()}},
+        # ``filers`` is None when the store cannot say how many filers a type has.
+        "types": [{"tag": tag, "label": label, "filers": filers.get(tag, 0) if filers else None}
+                  for tag, label in ownership.SEC13F_TYPES],
+        "defaults": {"filer": report.DEFAULT_FILER, "etf": report.DEFAULT_ETF, "type": report.DEFAULT_TYPE},
+        "source": "SEC EDGAR bulk data",
+        # The ownership build and the day these rows are of; ``/api/sec_13f/v2/state`` says the live one.
+        "stamp": stamp_id(stamp),
+    }
+    # The "Data incomplete." banner; a run whose sources were all read has none.
+    if provider_health:
+        out["provider_health"] = {k: provider_health.get(k) for k in ("provider", "calls", "failed", "auth_error")}
+        out["provider_health"]["failures"] = (provider_health.get("failures") or [])[:1]    # the banner names one
+    return out

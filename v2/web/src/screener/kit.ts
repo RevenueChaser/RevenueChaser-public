@@ -64,6 +64,8 @@ export type ScreenKit = {
   /** The dashboard's run route the REFRESH press posts to, after `/run/`. */
   refresh: string;
   rules: RuleChips | null;
+  /** The filter bar stands over every tab, and its Sector menu offers the sectors of all of them; absent, only over the first. */
+  filterEveryTab?: boolean;
   /** The columns that follow the first one at 1884 px (W8), each only where the layout lacks it. */
   wide: readonly WideColumn[];
   /** By `rowsFrom`, columns the web's table adds after the layout's; the detail rail does not repeat them. */
@@ -89,7 +91,9 @@ export type ScreenKit = {
   renderCell: (column: ColumnSpec, row: Row, text: string) => ReactNode | undefined;
   /** A gate chip's words, which are not the cell's own text: the table sizes the column by them. */
   drawnText?: (column: ColumnSpec, row: Row) => string | undefined;
-  scan: (head: Payload | null) => ReactNode;
+  scan: (head: Payload | null, nowMs: number) => ReactNode;
+  /** What stands over the open tab's list, on a board whose tabs each have their own words; `from` is its `rowsFrom`. */
+  tabHead?: (from: string | undefined, head: Payload | null, nowMs: number) => ReactNode;
   about: (head: Payload | null) => ReactNode;
   /** The part that holds a row's detail, where a board splits it over several; absent, the layout's one part. */
   detailPart?: (row: Payload) => string | null;

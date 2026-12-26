@@ -18,6 +18,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 import java.io.IOException
+import java.math.BigDecimal
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 
@@ -31,13 +32,21 @@ data class Quote(
     val seq: Long,
 )
 
-/** What the feed is doing, in the ingest's own words (`quotes.ts` `Feed`). */
+/** The one [Feed.state] the ingest does not send: this phone cannot reach the door, so nothing is known of the feed. */
+const val TAILNET_OFF = "tailnet off"
+const val TAILNET_SAID = "Tailscale is off on this phone"
+
+/** What the feed is doing, in the ingest's own words (`quotes.ts` `Feed`), or [TAILNET_OFF]. */
 data class Feed(
     val state: String,
     val since: String,
     val linesUsed: String,
     val lastError: String,
     val notLive: Map<String, String>,
+    /** False on a New York holiday; the door knows the calendar, this phone only the clock. */
+    val tradingDay: Boolean = true,
+    /** When today's session ends, epoch seconds: 13:00 in New York on a half day. */
+    val closes: Long? = null,
 )
 
 private val QJSON = Json { ignoreUnknownKeys = true }
@@ -70,6 +79,14 @@ object QuoteHub {
     /** The flow a row observes for one symbol. */
     fun quote(sym: String): StateFlow<Quote?> = quotes.getOrPut(sym) { MutableStateFlow(null) }
 
+    /** As a phone that has just started; for the tests, which share one hub. */
+    internal fun reset() {
+        _seq.value = 0
+        _feed.value = Feed("down", "", "", "", emptyMap())
+        reached.value = false
+        quotes.clear()
+    }
+
     fun currentQuote(sym: String): Quote? = quotes[sym]?.value
 
     /** Apply one frame from the door. Malformed bodies change nothing and return false. */
@@ -82,8 +99,10 @@ object QuoteHub {
         if (!hasSeq && feedObj == null && quotesObj == null) return false
 
         val frameSeq = root.long("seq")
-        if (frameSeq != null && frameSeq < _seq.value && quotesObj.isNullOrEmpty()) return false
-        if (frameSeq != null && frameSeq > _seq.value) _seq.value = frameSeq
+        // An old, empty answer. A feed that is not live is news at any number: Redis was emptied and counts again.
+        val bothLive = _feed.value.state == "live" && (feedObj == null || feedObj.str("state") == "live")
+        if (frameSeq != null && frameSeq < _seq.value && quotesObj.isNullOrEmpty() && bothLive) return false
+        if (frameSeq != null) _seq.value = frameSeq
 
         if (feedObj != null) {
             val notLive = mutableMapOf<String, String>()
@@ -97,6 +116,8 @@ object QuoteHub {
                 linesUsed = feedObj.str("lines_used") ?: "",
                 lastError = feedObj.str("last_error") ?: "",
                 notLive = notLive,
+                tradingDay = feedObj["trading_day"].prim()?.booleanOrNull != false,
+                closes = feedObj.long("closes"),
             )
         }
 
@@ -112,7 +133,8 @@ object QuoteHub {
             )
             val flow = quotes.getOrPut(sym) { MutableStateFlow(null) }
             val old = flow.value
-            if (old == null || old.seq < q.seq) flow.value = q
+            // Never back to an older quote. A lower number with a later time is new: Redis was emptied and counts again.
+            if (old == null || old.seq < q.seq || old.ts < q.ts) flow.value = q
         }
         reached.value = true
         return true
@@ -120,33 +142,66 @@ object QuoteHub {
 
     /** A poll that did not answer 200/204: the feed is away for this screen, said in the feed line. */
     @Synchronized
-    fun applyFailure(message: String) {
-        _feed.value = Feed(state = "down", since = "", linesUsed = "", lastError = message, notLive = emptyMap())
+    fun applyFailure(message: String, state: String = "down") {
+        _feed.value = Feed(state = state, since = "", linesUsed = "", lastError = message, notLive = emptyMap())
         reached.value = true
     }
 
-    /** Poll until cancelled: one request at a time; 204 keeps the last frame, a failed poll leaves it to the next. */
-    suspend fun poll(door: Door, list: String?, board: String?, metered: () -> Boolean) {
-        // The last feed the door itself sent: a 204 after a down feed of ours puts it back (as the web, #2352 F3).
-        var doorFeed: Feed? = null
+    /** Poll until cancelled: one request at a time; 204 keeps the last frame, a failed poll leaves it to the next.
+     * A poll that failed without a VPN is not repeated until the phone has one again (#1766). */
+    /** [sym] is the one ticker the screen opened, which also gets its bars, and [flow] that ticker again while its option flow is on screen. */
+    suspend fun poll(door: Door, list: String?, board: String?, sym: String? = null, flow: String? = null, metered: () -> Boolean) {
+        // Everything is asked for at the start, because another list may hold quotes that do not move, and after a failure:
+        // a 204 would leave the down feed made up here on screen (as the web, #2352 F3).
+        var all = true
         while (currentCoroutineContext().isActive) {
             val url = buildString {
-                append("api/v1/quotes?since=${_seq.value}")
+                append("api/v1/quotes?since=${if (all) 0 else _seq.value}")
                 if (!list.isNullOrEmpty()) append("&list=${enc(list)}")
                 if (!board.isNullOrEmpty()) append("&board=${enc(board)}")
+                if (!sym.isNullOrEmpty()) append("&sym=${enc(sym)}")
+                if (!flow.isNullOrEmpty()) append("&flow=${enc(flow)}")
             }
             try {
                 val (code, text) = withContext(Dispatchers.IO) { door.getText(url) }
-                if (code == 200) {
-                    // Only a frame that was taken becomes the door's feed: a rejected 200 must not pin a "down" line.
-                    if (withContext(Dispatchers.Default) { applyFrame(text) }) doorFeed = _feed.value
-                } else if (code == 204) {
-                    doorFeed?.let { if (_feed.value !== it) _feed.value = it }
-                } else applyFailure("door $code")
-            } catch (_: IOException) {
-                applyFailure("door unreachable")
+                all = code != 200 && code != 204
+                if (code == 200) withContext(Dispatchers.Default) { applyFrame(text) } else if (all) applyFailure("door $code")
+            } catch (e: IOException) {
+                all = true
+                if (door.tailnetOff(e)) {
+                    applyFailure("", TAILNET_OFF)
+                    door.awaitVpn()
+                } else applyFailure("door unreachable")
             }
             delay(if (metered()) 3_000L else 1_000L)
         }
+    }
+}
+
+/** Until the first answer: a chart just opened does not wait a whole turn for it. */
+private const val FIRST_MS = 1_000L
+/** A ticker without an answer after this many (a fifth chart, or past the line cap) is asked for at the slow pace. */
+private const val FIRST_TRIES = 10
+
+/** Poll what the ingest stored for one ticker, `bars` or `flow`, until cancelled (`bars.ts` `startStored`). [onNew] hears
+ * every new answer and gives its time back, null for one that could not be read; a failed read keeps the last one on screen,
+ * and without a VPN the next one waits for it, as in [QuoteHub.poll]. [ask] goes with every request, and [onRefused] hears
+ * why the door does not take it (400). */
+suspend fun pollStored(
+    door: Door, kind: String, sym: String, everyMs: Long, metered: () -> Boolean, ask: String = "", onRefused: (String) -> Unit = {}, onNew: suspend (String) -> Double?,
+) {
+    var since = "0"
+    var tries = 0
+    while (currentCoroutineContext().isActive) {
+        tries += 1
+        try {
+            val (code, text) = withContext(Dispatchers.IO) { door.getText("api/v1/$kind/${enc(sym)}?since=$since$ask") }
+            if (code == 200) onNew(text)?.let { since = BigDecimal.valueOf(it).toPlainString() }
+            if (code == 400) onRefused(runCatching { QJSON.parseToJsonElement(text).jsonObject.str("detail") }.getOrNull() ?: "door 400")
+        } catch (_: IOException) {
+            // The feed line above the table already says that the door is away.
+            door.awaitVpn()
+        }
+        delay(if (since == "0" && tries < FIRST_TRIES) FIRST_MS else if (metered()) maxOf(everyMs, 3_000L) else everyMs)
     }
 }

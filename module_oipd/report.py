@@ -355,43 +355,31 @@ def _day(iso: str, year: str) -> str:
     return f"{d.day} {d:%b}" + (f" '{d:%y}" if iso[:4] != year else "")
 
 
-def _measure_html(m: dict, xm: dict, asof: str, first: bool) -> str:
-    """One measure's leaders, table and coverage line."""
+def measure_words(m: dict, xm: dict, asof: str) -> dict:
+    """One measure's leaders, table and coverage line as text, for this page and for v2. A cell is
+    ``[text, tint step (signed, 0 to 4), leads its expiry]``."""
     spot, days = xm["spot"], [_day(e["date"], asof[:4]) for e in xm["expiries"]]
     peak = max((abs(v) for r in m["rows"] for v in r["cells"] if v), default=0)
     leaders = sorted(((k, v, day) for ld, day in zip(m["leaders"], days) if ld for k, v in [ld]),
                      key=lambda x: -abs(x[1]))
 
-    def tile(label: str, side: list) -> str:
+    def tile(label: str, side: list) -> dict:
         """The nearest leading strike, and the next one, each with its largest expiry."""
         best = list({k: (k, v, day) for k, v, day in reversed(side)}.values())
         near = sorted(best, key=lambda x: abs(x[0] - spot))[:2]
         lines = [f"{day}, {_money(v)}" for _, v, day in near]
         if len(near) > 1:
             lines[1] = f"next ${near[1][0]:,g}: {lines[1]}"
-        return (f'<div class="kpi"><div class="v">{f"${near[0][0]:,g}" if near else "—"}</div><div class="l">{label}</div>'
-                f'<div class="l">{" · ".join(lines) or "no expiry leads on this side"}</div></div>')
+        return {"label": label, "value": f"${near[0][0]:,g}" if near else "—",
+                "lines": " · ".join(lines) or "no expiry leads on this side"}
 
-    def cell(v: float | None, lead: bool = False) -> str:
+    def cell(v: float | None, lead: bool = False) -> list:
         if v is None:
-            return "<td>—</td>"
+            return ["—", 0, False]
         share = abs(v) / peak if peak else 0
         step = math.ceil(4 * share) if share >= 0.01 else 0     # under 1% of the peak stays untinted
-        cls = (f"x{'p' if v > 0 else 'n'}{step}" if step else "") + (" lead" if lead else "")
-        return f'<td class="{cls}">{"★ " if lead else ""}{_money(v)}</td>'
+        return [_money(v), step if v > 0 else -step, lead]
 
-    body, marked = [], False
-    divider = f'<tr class="spot"><td colspan="{len(days) + 1}">Share price ${spot:,.2f}</td></tr>'
-    for r in m["rows"]:
-        if not marked and r["strike"] <= spot:
-            body.append(divider)
-            marked = True
-        body.append(f'<tr><td>{r["strike"]:,g}</td>' + "".join(
-            cell(v, bool(ld) and ld[0] == r["strike"]) for v, ld in zip(r["cells"], m["leaders"])) + "</tr>")
-    if not marked:
-        body.append(divider)
-    head = "".join(f'<th scope="col">{day}<small>{e["dte"]}d</small></th>' for day, e in zip(days, xm["expiries"]))
-    foot = "".join(f'<td>{"—" if v is None else _money(v)}</td>' for v in m["totals"])
     pct = lambda x: "—" if x is None else f"{x:.0%}"  # noqa: E731
     lost = m["oi_unused_share"]
     gaps = [f'{m["contracts_used"]:,} of {xm["contracts"]:,} contracts used',
@@ -400,33 +388,74 @@ def _measure_html(m: dict, xm: dict, asof: str, first: bool) -> str:
     if xm["no_oi"]:
         gaps.append(f'no open interest figure on {xm["no_oi"]:,}')
     if xm["roots_dropped"]:
-        gaps.append("left out separate contracts " + _html.escape(", ".join(xm["roots_dropped"])))
-    low = " low" if max(lost or 0, xm["no_oi"] / max(xm["contracts"], 1)) > config.MAP_LOW_COVERAGE else ""
-    return f"""<div class="xmeasure" id="x-{m['key']}"{'' if first else ' hidden'}>
-      <div class="kpis">{tile("Largest leader", leaders[:1])}{tile("Nearest leader above the share price", [x for x in leaders if x[0] > spot])}{tile("Nearest leader at or below the share price", [x for x in leaders if x[0] <= spot])}</div>
-      <table class="mini xmap"><caption class="xnote">Net {m['label'].lower()}, {m['unit']}</caption>
+        gaps.append("left out separate contracts " + ", ".join(xm["roots_dropped"]))
+    return {
+        "key": m["key"], "label": m["label"], "caption": f"Net {m['label'].lower()}, {m['unit']}",
+        "tiles": [tile("Largest leader", leaders[:1]),
+                  tile("Nearest leader above the share price", [x for x in leaders if x[0] > spot]),
+                  tile("Nearest leader at or below the share price", [x for x in leaders if x[0] <= spot])],
+        "expiries": [{"day": day, "dte": e["dte"]} for day, e in zip(days, xm["expiries"])],
+        "rows": [{"strike": f'{r["strike"]:,g}',
+                  "cells": [cell(v, bool(ld) and ld[0] == r["strike"]) for v, ld in zip(r["cells"], m["leaders"])]}
+                 for r in m["rows"]],
+        # The share price stands before the first strike at or under it.
+        "spot": f"Share price ${spot:,.2f}", "spot_at": sum(r["strike"] > spot for r in m["rows"]),
+        "totals": ["—" if v is None else _money(v) for v in m["totals"]],
+        "shown": f"{len(m['rows'])} of {m['strikes_total']} strikes shown, {pct(m['gross_share'])} of the exposure · "
+                 f"{len(days)} of {xm['expiries_total']} expiries, {pct(xm['oi_share'])} of open interest",
+        "gaps": " · ".join(gaps),
+        "low": max(lost or 0, xm["no_oi"] / max(xm["contracts"], 1)) > config.MAP_LOW_COVERAGE,
+    }
+
+
+def _measure_html(w: dict, first: bool) -> str:
+    """One measure (``measure_words``) as this page draws it."""
+    def cell(text: str, step: int, lead: bool) -> str:
+        if text == "—":
+            return "<td>—</td>"
+        cls = (f"x{'p' if step > 0 else 'n'}{abs(step)}" if step else "") + (" lead" if lead else "")
+        return f'<td class="{cls}">{"★ " if lead else ""}{text}</td>'
+
+    tiles = "".join(f'<div class="kpi"><div class="v">{x["value"]}</div><div class="l">{x["label"]}</div>'
+                    f'<div class="l">{x["lines"]}</div></div>' for x in w["tiles"])
+    body = [f'<tr><td>{r["strike"]}</td>' + "".join(cell(*c) for c in r["cells"]) + "</tr>" for r in w["rows"]]
+    body.insert(w["spot_at"], f'<tr class="spot"><td colspan="{len(w["expiries"]) + 1}">{w["spot"]}</td></tr>')
+    head = "".join(f'<th scope="col">{e["day"]}<small>{e["dte"]}d</small></th>' for e in w["expiries"])
+    foot = "".join(f"<td>{v}</td>" for v in w["totals"])
+    return f"""<div class="xmeasure" id="x-{w['key']}"{'' if first else ' hidden'}>
+      <div class="kpis">{tiles}</div>
+      <table class="mini xmap"><caption class="xnote">{w['caption']}</caption>
         <thead><tr><th scope="col">Strike $</th>{head}</tr></thead><tbody>{''.join(body)}</tbody>
         <tfoot><tr><td>All strikes</td>{foot}</tr></tfoot></table>
-      <p class="xnote">{len(m['rows'])} of {m['strikes_total']} strikes shown, {pct(m['gross_share'])} of the exposure · {len(days)} of {xm['expiries_total']} expiries, {pct(xm['oi_share'])} of open interest</p>
-      <p class="xnote{low}">{' · '.join(gaps)}</p>
+      <p class="xnote">{w['shown']}</p>
+      <p class="xnote{' low' if w['low'] else ''}">{_html.escape(w['gaps'])}</p>
     </div>"""
 
 
-def _map_html(payload: dict, hidden: bool) -> str:
-    """The expiry map panel (#1842), or "" when the chain gives none."""
+def map_words(payload: dict) -> dict | None:
+    """The expiry map (#1842) as text: its note and its measures, or None when the chain gives none."""
     xm = payload.get("expiry_map")
     if not xm:
+        return None
+    oi = f" (open interest as of {payload['oi_date']})" if payload.get("oi_date") else ""
+    return {"note": "Each column is one expiry. ★ marks the strike with the largest net exposure in that expiry.\n"
+                    "      Green is net positive, red is net negative, stronger colour is larger. Measured from the "
+                    f"{payload.get('asof') or '—'} close{oi}; it changes with the next update.",
+            "measures": [measure_words(m, xm, str(payload.get("asof") or "")) for m in xm["measures"]]}
+
+
+def _map_html(payload: dict, hidden: bool) -> str:
+    """The expiry map panel, or "" when the chain gives none."""
+    words = map_words(payload)
+    if words is None:
         return ""
-    buttons = "".join(f'<button type="button" class="tab{" on" if i == 0 else ""}" data-measure="{m["key"]}" '
-                      f'aria-pressed="{"true" if i == 0 else "false"}">{m["label"]}</button>'
-                      for i, m in enumerate(xm["measures"]))
-    asof = _html.escape(str(payload.get("asof") or "—"))
-    oi = f" (open interest as of {_html.escape(str(payload['oi_date']))})" if payload.get("oi_date") else ""
+    buttons = "".join(f'<button type="button" class="tab{" on" if i == 0 else ""}" data-measure="{w["key"]}" '
+                      f'aria-pressed="{"true" if i == 0 else "false"}">{w["label"]}</button>'
+                      for i, w in enumerate(words["measures"]))
     return f"""<div class="panel" id="xmap"{' hidden' if hidden else ''}>
     <div class="xhead"><h2 style="margin:0">Expiry map</h2><div class="tabs">{buttons}</div></div>
-    <p class="xnote" style="margin:0 0 12px">Each column is one expiry. ★ marks the strike with the largest net exposure in that expiry.
-      Green is net positive, red is net negative, stronger colour is larger. Measured from the {asof} close{oi}; it changes with the next update.</p>
-    {''.join(_measure_html(m, xm, str(payload.get("asof") or ""), i == 0) for i, m in enumerate(xm['measures']))}
+    <p class="xnote" style="margin:0 0 12px">{_html.escape(words["note"])}</p>
+    {''.join(_measure_html(w, i == 0) for i, w in enumerate(words["measures"]))}
   </div>"""
 
 
@@ -451,6 +480,60 @@ def _is_alpaca(payload: dict) -> bool:
 def _source_line(payload: dict) -> str:
     # A UW session's banner text stays as it was (#2001).
     return str(payload.get("source")) if _is_alpaca(payload) else "Unusual Whales chain"
+
+
+def banner(payload: dict) -> list[tuple[str, str, str]]:
+    """The four boxes over the charts: value, label and the line under it."""
+    close_label = "16:00 close" if _is_alpaca(payload) else "last close"
+    return [
+        ((payload.get("ticker") or "").strip().upper() or "—", "Ticker", _source_line(payload)),
+        (_share_price(payload.get("spot")), "Share price", f"{close_label} · {payload.get('asof') or '—'}"),
+        (str(len(payload.get("expiries") or [])), "Expiries fitted", f"of {payload.get('n_contracts', 0)} contracts"),
+        (str(payload.get("horizon_days") or "—"), "Horizon (days)", _rate_line(payload)),
+    ]
+
+
+def sub(payload: dict) -> str:
+    ticker = (payload.get("ticker") or "").strip().upper() or "—"
+    return f"What the options market implies about where {ticker} can be at each expiry"
+
+
+DISCLAIMER = """<b>Risk-neutral, not a forecast.</b> These probabilities are consistent with option prices after
+        discounting — they are <i>not</i> the real-world odds of the stock ending at a price. Equity options are
+        American and this board does not de-americanise them, so index products (e.g. SPX) fit the model more
+        cleanly than single names. A negative <b>g-min</b> flags a butterfly-arbitrage patch in the fitted smile."""
+
+#: What this page's two buttons do; v2 has only REFRESH and says its own sentence.
+BUTTONS = ("<b>Fetch</b> and <b>Refresh</b> do the same here: "
+           "both re-fit the stored chain, and the board itself calls no provider.")
+
+
+def help_body(payload: dict, buttons: str = BUTTONS) -> str:
+    """The help's markup."""
+    if _is_alpaca(payload):
+        source_help = ("ThetaData quotes at the close cutoff; spot is the 16:00 close"
+                       if payload.get("chain_source") == "thetadata" or "ThetaData" in str(payload.get("source") or "")
+                       else "Alpaca indicative quotes; spot is the 16:00 close")
+        if payload.get("quote_cutoff_ny") == "16:15" or "option quotes to 16:15" in str(payload.get("source") or ""):
+            source_help += ", option quotes to 16:15"
+    else:
+        source_help = "Unusual Whales, after the close"
+    return (
+        "Option prices already contain a view of the future. This board fits an "
+        "<b>SVI volatility smile</b> to the listed chain at each expiry, then converts the fitted "
+        "smile into a <b>risk-neutral probability distribution</b> (Breeden–Litzenberger / Gatheral). "
+        "The <b>fan</b> shows the 5–95% and 25–75% price bands across maturities; the <b>median</b> "
+        "is the 50th percentile. Use the expiry tabs to inspect one distribution's PDF/CDF, its "
+        "fitted smile, and tail probabilities. All figures are <b>risk-neutral</b> — a pricing "
+        "convention, not a real-world forecast. The <b>Expiry map</b> sums open interest times gamma, vega or vanna by "
+        "strike and expiry. Its signs are a convention, not known positions: calls count positive and puts negative, "
+        "as if dealers were long calls and short puts, and every contract counts as 100 shares. A level on it is not "
+        f"a price forecast. The chains come from the nightly options build ({source_help}): "
+        "the option watch list, names reporting within 28 days and names that reported in the last 30 (SPY for the "
+        "S&P 500). Add a name to the option "
+        "list on the Watch lists board: its quotes are saved from the next stored session, and its older history "
+        "only once its own pull has run. "
+        + buttons)
 
 
 def _friendly(asof: str | None) -> str:
@@ -485,7 +568,6 @@ def render_oipd_dashboard(payload: dict) -> str:
     focal = (payload.get("ticker") or "").strip().upper()
     ticker = focal or "—"
     spot = payload.get("spot")
-    expiries = payload.get("expiries") or []
     error = payload.get("error")
     asof = payload.get("asof")
     universe = _filter_universe(payload.get("names") or [], payload.get("names_thin") or ())
@@ -508,18 +590,13 @@ def render_oipd_dashboard(payload: dict) -> str:
         switch = ("" if not xmap else '<div class="controls"><div class="frow"><div class="tabs">'
                   '<button type="button" class="tab on" data-view="prob" aria-pressed="true">Probability</button>'
                   '<button type="button" class="tab" data-view="map" aria-pressed="false">Expiry map</button></div></div></div>')
-        close_label = "16:00 close" if _is_alpaca(payload) else "last close"
+        boxes = "\n".join(
+            f'''    <div class="stat"><div class="v{"" if i else " acc"}">{_html.escape(value)}</div><div class="l">{label}</div>
+      <div class="d">{_html.escape(line)}</div></div>''' for i, (value, label, line) in enumerate(banner(payload)))
         body = f"""
   <div class="warn" id="warn"></div>
   <div class="banner">
-    <div class="stat"><div class="v acc">{_html.escape(ticker)}</div><div class="l">Ticker</div>
-      <div class="d">{_html.escape(_source_line(payload))}</div></div>
-    <div class="stat"><div class="v">{px}</div><div class="l">Share price</div>
-      <div class="d">{close_label} · {_html.escape(asof or '—')}</div></div>
-    <div class="stat"><div class="v">{len(expiries)}</div><div class="l">Expiries fitted</div>
-      <div class="d">of {_html.escape(str(payload.get('n_contracts', 0)))} contracts</div></div>
-    <div class="stat"><div class="v">{_html.escape(str(payload.get('horizon_days') or '—'))}</div><div class="l">Horizon (days)</div>
-      <div class="d">{_html.escape(_rate_line(payload))}</div></div>
+{boxes}
   </div>
   {switch}
   {xmap}
@@ -549,38 +626,12 @@ def render_oipd_dashboard(payload: dict) -> str:
         <div class="panel" style="margin:0"><h2>ATM Greeks (Black-76)</h2><div id="gtable"></div></div>
       </div>
       <div class="disclaimer">
-        <b>Risk-neutral, not a forecast.</b> These probabilities are consistent with option prices after
-        discounting — they are <i>not</i> the real-world odds of the stock ending at a price. Equity options are
-        American and this board does not de-americanise them, so index products (e.g. SPX) fit the model more
-        cleanly than single names. A negative <b>g-min</b> flags a butterfly-arbitrage patch in the fitted smile.
+        {DISCLAIMER}
       </div>
     </div>
   </div>"""
 
-    if _is_alpaca(payload):
-        source_help = ("ThetaData quotes at the close cutoff; spot is the 16:00 close"
-                       if payload.get("chain_source") == "thetadata" or "ThetaData" in str(payload.get("source") or "")
-                       else "Alpaca indicative quotes; spot is the 16:00 close")
-        if payload.get("quote_cutoff_ny") == "16:15" or "option quotes to 16:15" in str(payload.get("source") or ""):
-            source_help += ", option quotes to 16:15"
-    else:
-        source_help = "Unusual Whales, after the close"
-    help_block = help_html(
-        "Option prices already contain a view of the future. This board fits an "
-        "<b>SVI volatility smile</b> to the listed chain at each expiry, then converts the fitted "
-        "smile into a <b>risk-neutral probability distribution</b> (Breeden–Litzenberger / Gatheral). "
-        "The <b>fan</b> shows the 5–95% and 25–75% price bands across maturities; the <b>median</b> "
-        "is the 50th percentile. Use the expiry tabs to inspect one distribution's PDF/CDF, its "
-        "fitted smile, and tail probabilities. All figures are <b>risk-neutral</b> — a pricing "
-        "convention, not a real-world forecast. The <b>Expiry map</b> sums open interest times gamma, vega or vanna by "
-        "strike and expiry. Its signs are a convention, not known positions: calls count positive and puts negative, "
-        "as if dealers were long calls and short puts, and every contract counts as 100 shares. A level on it is not "
-        f"a price forecast. The chains come from the nightly options build ({source_help}): "
-        "the option watch list, names reporting within 28 days and names that reported in the last 30 (SPY for the "
-        "S&P 500). Add a name to the option "
-        "list on the Watch lists board: its quotes are saved from the next stored session, and its older history "
-        "only once its own pull has run. <b>Fetch</b> and <b>Refresh</b> do the same here: "
-        "both re-fit the stored chain, and the board itself calls no provider.")
+    help_block = help_html(help_body(payload))
     html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -597,7 +648,7 @@ def render_oipd_dashboard(payload: dict) -> str:
   <div class="topbar">
     <div>
       <h1>Implied Probability</h1>
-      <div class="sub">What the options market implies about where {_html.escape(ticker)} can be at each expiry</div>
+      <div class="sub">{_html.escape(sub(payload))}</div>
       {watch_buttons_html(ticker)}
     </div>
     <div class="sync">Last sync: {_html.escape(_friendly(asof))}</div>

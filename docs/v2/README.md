@@ -6,6 +6,7 @@ measurements that feed them sit together instead of in a session handoff folder.
 | What | Where |
 |---|---|
 | The v2 stack ADR (libraries, licences, build place, CI tiers) | [`../../v2/README.md`](../../v2/README.md) |
+| The live chart's indicators: rules, and how to add one | [`indicators.md`](indicators.md) |
 | Fincept Terminal reference reading (GUI, data layer, sources, live walk) | `fincept/` |
 | Earnings Radar 8 rules, measured read-only on homesrv 21 Nov 2026 | `../module_earnings_radar/2026-11-21_rules-measured.md` |
 | ETF holdings kaynak araştırması (TickerInside, ihraççı dosyaları, lisans), ölçülmüş 22 Kasım 2026 | [`2026-11-22_etf-holdings-kaynak-arastirmasi.md`](2026-11-22_etf-holdings-kaynak-arastirmasi.md) |

@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 11
+    contract_version: 20
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -69,6 +69,24 @@ line ends with v1's disclaimer. No token or state changed.
 run A to Z and whose third press unsorts, a list avo orders by hand. No token, state or component row changed.
 `contract_version 11` (22 Dec 2026, the live lane / #1684, #1765): §9 gained `candle-chart`, and §10 its two rules: the
 live candle chart reads the live lane, and a candle's colour is its direction. No token or state changed.
+`contract_version 12` (23 Dec 2026, avo: "35% kadar olsun, yazilari sigdir"): §5.1's rail is 84 px from 1440 px, was a
+240 px sidebar, and lists the boards in v1's groups, opened and closed by a click. No token or state changed.
+`contract_version 13` (23 Dec 2026, v1's SEC 13F carried over whole): §10 names a second chart that is not drawn from an
+envelope, one 13F filer's holdings over time. No token, state or component row changed.
+`contract_version 14` (24 Dec 2026, v1's Implied Probability carried over whole): §10 names a third chart that is not
+drawn from an envelope, one name's fitted option chain, and gained ranges around a line, points beside a fitted line and
+a legend of names alone. No token, state or component row changed. `contract_version 15` (24 Dec 2026, v1's Welcome carried over): §10 gained an axis whose steps double, for one price over decades, and §11 lets a name in a list of Welcome stand whole. No token, state or component row changed.
+`contract_version 16` (25 Dec 2026, the ticker page, #1238 step 10; avo's choice A, full page): §6's ticker page replaces
+the view and is one scroll of cards, where it was to split the view 60/40; §10 names its closes. `tile` gained the tones `pos` and `neg`. No token or state changed.
+`contract_version 17` (25 Dec 2026, #1684): §9's `candle-chart` takes bar sizes and indicators, and §10 says how an
+indicator is drawn. No token or state changed.
+`contract_version 18` (25 Dec 2026, avo's word on the phone's bottom bar): §5.2's grouped destinations became one low bar
+that holds every board and scrolls sideways; §6 and §9 say the same. No token, state or component row changed.
+`contract_version 19` (25 Dec 2026, avo's word on the same bar): §5.2's bar is 56 dp and holds the main menus alone, each
+opening its boards; §6 and §9 say the same. No token, state or component row changed.
+`contract_version 20` (25 Dec 2026, avo: "Yeni gruplar, telefon ve web"): the main menus are his own six, the same on the
+web's rail (§5.1) and the phone's bar (§5.2), in the place of v1's; §5.2 also says how a menu closes. No token, state or
+component row changed.
 
 ## 1. Where every value in this file comes from
 
@@ -247,10 +265,10 @@ The surfaces are **not** two renderings of one layout. Each has its own shape, s
 
 | | |
 |---|---|
-| Target widths | **1187 px** (laptop; 64 px icon rail, board gets ~1123 px) and **1884 px** (extra screen; 240 px sidebar, board gets ~1644 px). avo's real `window.innerWidth`, measured 12 Nov 2026. |
-| Shell | below 1440 px a 64 px icon rail, each item a 44 px icon with its name as a tooltip; from 1440 px a 240 px sidebar. |
+| Target widths | **1187 px** (laptop; 64 px rail, board gets ~1123 px) and **1884 px** (extra screen; 84 px rail, board gets ~1800 px). avo's real `window.innerWidth`, measured 12 Nov 2026. |
+| Shell | a rail of 64 px below 1440 px and 84 px from there (avo 23 Dec 2026): each board is its icon with its name under it, a long name on two lines. The boards stand in avo's six groups of 25 Dec 2026, no longer v1's: **Home** (Welcome, Watch lists, Portfolio, Alerts) · **Market** (News, SPX Gamma, VIX, Sector Rotation, Credit Report) · **Screeners** (Fundamentals, Swing Potential, Asymmetric Growth, Lifecycle, LEAPS) · **Company** (Financials, Earnings Radar, Implied Probability, SEC 13F) · **Links** (Value Chain, Relatedness, Co-movement) · **System** (Backtest, Settings); a group's name opens and closes it, the browser remembers the closed ones, and arriving at a board opens its group. |
 | Screenshots | 1187 and 1884 from CI's `screenshots-v2-web` artifact; what avo is shown is **light only** (avo, 23 Nov 2026 13:48 and 7 Dec 2026 09:27: "Tek tema yeterli"; claude-coordinator `rules/ui-design.md`). CI may still shoot both themes. |
-| Touch target | 44 px (`--touch`) for every control. **Two exceptions, both named:** (1) avo's — the symbol tile is drawn small (§9.1), and its hit area, not its drawing, carries the target, at least the row's height; the separate 36 px bookmark button of the old dashboard does not exist in v2 (§9.1). (2) **the secondary sort targets inside one header cell** — where a cell stacks two figures under a value, §11 makes each figure its own sort target, so one column's header holds three. Three stacked 44 px targets would be a 132 px header row above 44 px data rows, so the header cell carries 44 px for the column's own target and the two secondary targets are `--sp-4` tall inside it (web `.rc-th-sub`). Added by step 8 (#1316), which is where the two rules first met. (3) **avo's compact strips** (card D8 = A, 10 Dec 2026): the controls of a screen's toolbar (`.rc-toolbar`) and of its filter strip (`.rc-filter-bar`, with the tabs drawn on it) are 28 px, at least 6 px apart; rows and column headers keep 44 px (contract_version 6). Body rows follow the density slider (§7, contract_version 7). |
+| Touch target | 44 px (`--touch`) for every control. **Two exceptions, both named:** (1) avo's — the symbol tile is drawn small (§9.1), and its hit area, not its drawing, carries the target, at least the row's height; the separate 36 px bookmark button of the old dashboard does not exist in v2 (§9.1). (2) **the secondary sort targets inside one header cell** — where a cell stacks two figures under a value, §11 makes each figure its own sort target, so one column's header holds three. Three stacked 44 px targets would be a 132 px header row above 44 px data rows, so the header cell carries 44 px for the column's own target and the two secondary targets are `--sp-4` tall inside it (web `.rc-th-sub`). Added by step 8 (#1316), which is where the two rules first met. (3) **avo's compact strips** (card D8 = A, 10 Dec 2026): the controls of a screen's toolbar (`.rc-toolbar`) and of its filter strip (`.rc-filter-bar`, with the tabs drawn on it) are 28 px, at least 6 px apart; rows and column headers keep 44 px (contract_version 6). (4) a group's name in the rail (`.rc-sidebar-header`) is 28 px, so that six of them leave the rail's height to the boards (contract_version 12). Body rows follow the density slider (§7, contract_version 7). A job's badge under a board's name in the rail is one text line high, because the job lane's Cancel is the 44 px press for the same thing. |
 | No sideways scroll | a board fits its pane at 1187 px: fewer columns, value and change stacked, detail behind a row click. |
 
 **v2 web is not given a phone layout.** avo decided on 21 Nov 2026 00:41 that the phone view **is** the native
@@ -269,7 +287,7 @@ scroll — but that is a floor, not a design round.
 | Explanations | behind a click: a screen's explanatory sentences live in one closed "About these figures" fold at the bottom. **Warnings stay in view** (missing prices, stale reads, sample data). |
 | Grouping | rows that belong together are **one card with a thin line between them**, not separate boxes with gaps. Headers are more prominent than body rows. |
 | Figures | as tiles, two per row; a line under a figure is **data**, never a description. |
-| Navigation | five bottom-bar destinations, **grouped as the dashboard's own headers are** (avo, 21 Nov 2026 16:18): **Welcome · Watch lists · Research ▴ · Screeners ▴ · More ▴**. The first two open a board directly; the three marked ▴ open a small menu **upward** from the bar, listing that group's boards — Research: News, Earnings Radar, SPX Gamma, Implied Probability, Financials; Screeners: Sector Rotation, Asymmetric Growth, Swing Potential, Fundamentals, Hit Rate; More: Classification, Ownership and Ops. Swipe moves between the bar's destinations; back from a destination goes to Welcome; back from Welcome closes the app. |
+| Navigation | one bottom bar, **56 dp** high, twice the 28 dp it had for a day (avo, 25 Dec 2026 16:53: "Rc icin apk nin alt menusu height iki katina ciksin"), that holds the **main menus alone** (avo, 16:54: "Sadece ana menüler, ana menulere basinca ara menuler seklinde"): **Home · Market · Screeners · Company · Links · System**, the web rail's groups (§5.1). A tap on a main menu opens its boards in a menu **upward**, over the page; a tap on a board opens it, and a main menu opens no board by itself. While one is open, a tap on another main menu opens that one at once; a tap on the same one, any touch on the page or Back closes it. The order is the web menu's; Live, which that menu does not list, stands after Portfolio. The main menu that holds the shown board is marked, and so is the board in its menu. The six fit side by side at his 411 dp; on a narrower screen or with a large system font the row scrolls sideways. The page ends above the bar, and the bar stands above Android's own gesture strip. A swipe over the content still moves between Welcome, Watch lists, the last screener and the last other board; back from a board goes to Welcome; back from Welcome closes the app. |
 | Charts | **native** (run plan decision 5), drawn from the same door payloads and schemas as the web. §10 is what they share. |
 | Screenshots | Roborazzi, at his width, **light only**, shown to avo inline in the thread — **before** any APK, and an APK only on avo's word (claude-coordinator `rules/rules.md` section 5, avo 8 Dec 2026 01:34). |
 
@@ -281,8 +299,8 @@ Eight rows in the reference terminal; v2 keeps seven and drops one (spec §2). B
 | Part | Web | Android |
 |---|---|---|
 | App bar | our mark · the command box · the data-freshness dot · the clock (Amsterdam) · the account | 48 dp top bar: mark · search icon opening the command sheet · freshness dot · overflow |
-| Board tab row | the same shape as the reference: one filled block per board, 12 visible and the rest behind an overflow | the bottom navigation bar's destinations, one board at a time, the rest in a sheet |
-| Document tab row | **kept, for sub-screens only.** Clicking a board replaces the view; opening a ticker page from a board **splits** the view and gives the second pane its own tab, toolbar and status line (60/40 at 1187 px, side by side at 1884 px) | **no split on a phone.** The navigation back stack carries it, and an "Open pages" sheet lists what the split would have shown |
+| Board tab row | the same shape as the reference: one filled block per board, 12 visible and the rest behind an overflow | the bottom bar: the main menus, each opening its boards (§5.2) |
+| Document tab row | **kept, for sub-screens only.** Clicking a board replaces the view, and so does opening a ticker page (`?view=ticker&ticker=`, avo 25 Dec 2026): one scroll of cards with its own toolbar and status line; Back returns to the board, on the row the page was opened from | the navigation back stack carries it |
 | Screen toolbar | every board carries it, same button order: name · state · item count · scope · LAYOUTS · COMPACT · REFRESH · ADD · SAVE · RESET. ADD is a menu of the Dashboard's panels or Fundamentals' columns (one list for its tabs), each ticked while it is on (#2198); on Watch lists it goes to the add box, elsewhere it is greyed | one row of the same actions in the same order, the tail behind an overflow menu |
 | Ticker tape | **off.** Our data is hourly; a moving tape would lie | not present |
 | Work area | a draggable panel grid with saved layouts, plus one fixed rail per board (freshness, running jobs, today's alerts, next earnings, market hours) | the panels stacked in one column; the rail's five items become the first card |
@@ -344,11 +362,11 @@ counterpart names **what it becomes** — that is a stated difference, not a gap
 | `shell` | `Shell` | `RcScaffold` | rail/sidebar on the web; `TopAppBar` + `NavigationBar` + drawer on the phone (§6) |
 | `app-bar` | `AppBar` | `RcTopBar` | 48 dp on the phone |
 | `command-box` | `CommandBox` | `RcCommandSheet` | one entry point: a ticker **or** a board name |
-| `board-tabs` | `BoardTabs` | `RcBoardDestinations` | bottom bar + overflow sheet on the phone |
-| `nav-group-sheet` | `BoardMenu` | `RcNavGroupSheet` | the menu a grouped bottom-bar destination opens **upward** (§5.2); the web's overflow menu is its counterpart |
-| `document-tabs` | `DocumentTabs` | `RcOpenPagesSheet` | the phone has no split view; the back stack carries it |
+| `board-tabs` | `BoardTabs` | `RcBoardDestinations` | one bottom bar on the phone, the main menus in it (§5.2) |
+| `nav-group-sheet` | `BoardMenu` | `RcNavGroupSheet` | the boards of a main menu, opened **upward** from the phone's bar (§5.2); the web's overflow menu is its counterpart |
+| `document-tabs` | `DocumentTabs` | `RcOpenPagesSheet` | on the phone the back stack carries it |
 | `screen-toolbar` | `ScreenToolbar` | `RcScreenToolbar` | same action order, tail in an overflow menu |
-| `status-bar` | `StatusLine` | `RcStatusLine` | rows · build/job · as-of · the screen's cost where it is measured (§6) |
+| `status-bar` | `StatusLine` | `RcStatusLine` | rows · build/job · as-of · the screen's cost where it is measured (§6); on the web the job lane (`JobLane`) stands under it: the running job with its Cancel, the universe's count, the board's data date and its last timed run (SH4, SH8) |
 | `detail-rail` | `DetailRail` | `RcDetailSheet` | a row opens it; `ModalBottomSheet` on the phone |
 | `panel` | `Panel` | `RcPanel` | the four parts of §7 |
 | `panel-footer` | `PanelFooter` | `RcPanelFooter` | the §7 footer line, exactly |
@@ -360,8 +378,8 @@ counterpart names **what it becomes** — that is a stated difference, not a gap
 | `sparkline` | `Sparkline` | `RcSparkline` | native Canvas on the phone |
 | `range-bar` | `RangeBar` | `RcRangeBar` | in-row graphic |
 | `heat-cell` | `HeatCell` | `RcHeatCell` | the colour rule is printed on the screen, not left to a legend |
-| `chart-block` | `ChartBlock` | `RcChartBlock` | uPlot on the web, native on the phone; §10 is shared; bar mode (mark, mirrored, markers) shared |
-| `candle-chart` | `CandleChart` | `RcCandleChart` | one-minute candles over their volume, two panes on one time axis (§10); lightweight-charts on the web, native on the phone |
+| `chart-block` | `ChartBlock` | `RcChartBlock` | uPlot on the web, native on the phone; §10 is shared; bar mode (mark, mirrored, stacked, markers) shared |
+| `candle-chart` | `CandleChart` | `RcCandleChart` | candles of 1, 5 or 15 minutes over their volume, with the indicators the door calculated, in stacked panes on one time axis (§10); lightweight-charts on the web, native on the phone |
 | `legend` | `Legend` | `RcLegend` | names every series; §10 |
 | `filter-bar` | `FilterBar` | `RcFilterSheet` | a context strip says in words whether a filter is on, and each one that is has its own × |
 | `chip` | `Chip` | `RcChip` | pill radius; each chip its own fixed column in a row |
@@ -398,7 +416,8 @@ one component with one fallback, never two layouts.
 - **The mark is served by us, never hot-linked and never taken from another product's icon set.** TradingView's
   and Unusual Whales' sets are their assets: no file, sprite or URL of theirs is copied into this repository or
   fetched by a screen. A mark enters the cache only through the job below, and the door serves it from our own
-  store (`/api/v1/marks`), so a screen makes no outbound request.
+  store (`/api/v1/marks`), so a screen makes no outbound request. **Portfolio draws monograms only** (#1818): a mark is
+  asked for by its ticker, and the door's log and the browser's cache may not name a holding.
 - **The source is Finnhub's company profile** (`finnhub/logo`, #1858; avo, 23 Dec 2026: *"Yine de Finnhub"*, after its
   terms were read: `docs/v2/logo-licence.md`). It replaces the two services measured on 21 Nov 2026; FMP is not used
   anywhere. An ETF wears its issuer's logo, from Logo.dev.
@@ -427,9 +446,11 @@ both surfaces.
 
 - **Input.** A chart is drawn from the board's envelope — `{schema_version, board, run_id, data_asof, built_at,
   private, renderer, layout, data}` — and from nothing else. No surface fetches its own series. Exception: the live
-  candle chart is drawn from `GET /api/v1/bars/{sym}`, the live lane, and carries the live mark and its as-of.
+  candle chart is drawn from `GET /api/v1/bars/{sym}`, the live lane, and carries the live mark and its as-of. Second
+  exception: one 13F filer's holdings over time are read from the dashboard's store when the filer is picked
+  (`/api/sec_13f/v2/filers/{cik}`), because no envelope can hold every filer. Third exception: the charts of one name's option chain are fitted when the name is opened (`/api/oipd/v2`), as v1 does; no job fits every name. Fourth exception: Sector Rotation reads its map, heatmap, holdings and trail when they are opened (`/api/rotation/v2`), from the snapshots the nightly run stores. Fifth exception: the models of one company are computed when it is opened (`/api/financials/v2`), as v1's Fetch does; no job computes every name. Sixth exception: a stored day of SPX Gamma is read when it is opened (`/api/spxgamma/v2`), from the snapshot v1's page is drawn from; its maps are the board's own drawings (`v2/web/src/spxgamma/Charts.tsx`). Seventh exception: Earnings Radar's drawer charts are read from the page v1's last run wrote (`/api/earnings/v2`). Eighth exception: Portfolio is read from its board file when it is opened (`/api/portfolio/v2`), for its owner's login only, so that no envelope file holds his positions. Ninth exception: the ticker page's daily closes are read from the prices store when it is opened (`/api/company/v2`), because no board's envelope has every company's. Tenth exception: the "Fed & CPI" view of Implied Probability reads the stored market odds when it is opened (`/api/oipd/odds`, #1819), for its owner's login only; they stay on the server, so no envelope and no copy on the phone holds them.
 - **One y-axis per chart. No dual axes.** A price line behind value bars makes two unrelated scales look
-  comparable; use **two stacked panels on one x-axis** instead.
+  comparable; use **two stacked panels on one x-axis** instead. One price over decades takes an axis whose steps double, and its method line says so.
 - **The legend names every series**, in words, with its own number where the series has one. A chart whose legend
   is a colour key with no names is incomplete.
 - **The as-of is on the chart**, not only in the panel footer: a vertical as-of rule where the x-axis is time,
@@ -448,7 +469,13 @@ both surfaces.
 - A line chart with a fixed axis offers a **`Fixed | Fit`** choice (avo, Energy canvas, 21 Nov 2026).
 - **Candles.** Up is `--pos`, down is `--neg`: the colour is the direction, not a series. Volume stands in its own
   pane under the price, and the minute still running is `--muted`.
-- **Bars.** `mark: 'bars'` draws each series as bars on one axis; a mirrored chart (`mirrored: true`) sends the second series negative (puts below the line) and labels the axis in absolute values; reference markers (`markers`) are vertical rules with their label. Android: `RcChartBlock` draws the same input in its bar mode (planned with the chart block, §9).
+- **Indicators on candles.** The door calculates them (`core/chart_indicators.py`); a surface holds no formula. At most
+  four lie over the candles and two stand in panes of their own under the volume, 72 px each on top of the chart's
+  height. Each takes the next of `--c1 … --c6` in the order it was added, also when there are one or two, so a line
+  keeps its colour when another comes; its second lines are dashed in the same colour, a histogram is `--pos` and
+  `--neg`. The part before `from`, and the running candle's point, are `--muted`. The legend gives each its last
+  numbers, and the method line its rule.
+- **Bars.** `mark: 'bars'` draws each series as bars on one axis; a mirrored chart (`mirrored: true`) sends the second series negative (puts below the line) and labels the axis in absolute values; a stacked one (`stacked: true`) puts each series on the one before it, the first at the base, and writes the `tops` it is given over the bars; reference markers (`markers`) are vertical rules with their label. Android: the chart block (§9; `F13Chart` in the app) draws the same input as bars, stacked or mirrored, too. **Ranges and points.** `bands` fills up to two ranges around the first series in that series' colour, the widest faintest, each named in the legend with its two ends; a series with `mark: 'points'` is measured values, drawn without a line, `mark: 'levels'` short level lines under them (a consensus beside what was reported), and `joined` lets the line fitted to them pass over the x values they bring; `legend: 'names'` leaves out a last value that says nothing (the far end of a distribution).
 
 ## 11. Tables, cells and order
 
@@ -471,7 +498,7 @@ These are the rules a dense board breaks first. They hold on both surfaces.
   shows "—"**; it is never dropped so the rows below move up. A value never wraps in one box and not in its
   neighbour: shorten the format instead.
 - **Cells never overlap the next column.** A long value is written `figure · detail` — the figure on line 1 (at
-  most 15 characters per part), the detail on a small muted second line that wraps. Short columns (time, result,
+  most 15 characters per part; a name in one of Welcome's lists stands whole while its table has the width), the detail on a small muted second line that wraps. Short columns (time, result,
   counts) never wrap and are sized to their widest value plus padding.
 - **Row actions before the label.** The watch-list control stands **left of the ticker**, as the rule has always said — in v2 it *is* the symbol tile (§9.1), not a box beside it.
 - **Every column a reader would rank by is sortable** (avo, 21 Nov 2026 16:52: *"ayrica stunlari siralama
@@ -506,7 +533,8 @@ These are the rules a dense board breaks first. They hold on both surfaces.
 - Mocks and screenshots of a screen that shows data are rendered against **real rows** on homesrv, read-only,
   never invented values — except where there is no data behind the screen yet, which the PR states. The approved
   v2 mock is the stated exception: it is a picture and says on its own Portfolio screen that its figures are
-  invented.
+  invented. Portfolio is the other one (#1818): its pictures are always drawn from an invented report, and no session
+  opens or photographs the live screen.
 
 ## 13. What CI checks about this contract
 

@@ -12,6 +12,8 @@ data class Snapshot(
     val problem: Problem? = null,
     val detail: String? = null,
     val checked: Boolean = false,
+    /** The dashboard's own words for a failed read, null where it gave none. */
+    val said: String? = null,
 )
 
 /** Cache first: paint the stored copy, then one conditional GET, then paint again only when the bytes moved. */
@@ -29,7 +31,7 @@ class Repository(private val store: FileStore, private val door: Door, private v
                 store.touch(key)
                 emit(Snapshot(cached?.body, now(), checked = true))
             }
-            is Fetch.Failed -> emit(Snapshot(cached?.body, cached?.savedAtMs, f.problem, f.detail, checked = true))
+            is Fetch.Failed -> emit(Snapshot(cached?.body, cached?.savedAtMs, f.problem, f.detail, checked = true, said = f.said))
         }
     }.flowOn(Dispatchers.IO)
 }

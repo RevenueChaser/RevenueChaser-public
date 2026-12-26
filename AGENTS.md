@@ -41,7 +41,9 @@ Two folders, one rule each:
   tree, not a DuckDB snapshot. Likewise the SPX Gamma tree, which the nightly backup
   mirrors incrementally (additive, verified).
 - **`.cache/`** holds **regenerable artifacts** (rendered HTML/JSON, PNGs,
-  downloaded zips). Clearable any time; a re-run rebuilds it.
+  downloaded zips). Clearable any time; a re-run rebuilds it. One exception:
+  `earnings_radar/kept/`, the last seven Earnings Radar pages a Fetch replaced
+  (#2873); clearing it only loses the way back to them.
 
 If deleting it loses *history* or *ingested* data → `.store/` (or `edgar_docs/`).
 If deleting it only costs a re-run → `.cache/`.
@@ -89,7 +91,8 @@ Rules that follow from it:
 - **Every write sends `X-RC-Panel`.** Any method other than `GET`/`HEAD`/`OPTIONS`
   needs that header with a non-empty value, or the dashboard answers `403`
   (same-site CSRF, #231). A board's own `fetch(..., {method: "POST"})` adds it; from
-  a shell: `curl -X POST -H "X-RC-Panel: cli" http://127.0.0.1:8000/run/<job>`. In a
+  a shell: `curl -X POST -H "X-RC-Panel: cli" http://127.0.0.1:8000/run/<job>`
+  (six board routes also need `-d mode=fetch`, `docs/data_retrieval.md`). In a
   test use `core.tests.panel_client.panel_test_client(app)`; a test of the 403 itself
   uses the bare client. Detail: `docs/data_retrieval.md`.
 - **New providers get an env-overridable base URL.** A URL inlined at the call

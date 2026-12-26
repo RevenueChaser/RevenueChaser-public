@@ -70,7 +70,8 @@ def test_the_parts_whose_labels_failed_the_audit_are_not_shown(store):
         analyst_figures=[{"figure": "Street margin", "value": 9, "unit": "%", "source": "T7", "quote": "9%"}],
         capital_actions=[{"item": "Credit facility", "kind": "debt", "amount": 1, "source": "T2", "quote": "1"}],
         one_offs=[{"item": "Tariff refund", "amount": 12, "source": "T4", "quote": "12"}],
-        dropped=[{"field": "one_offs", "index": 1, "why": "quote"}, {"field": "guide", "index": 0, "why": "quote"}],
+        dropped=[{"field": "one_offs", "index": 1, "why": "quote"}, {"field": "guide", "index": 0, "why": "quote"},
+                 {"field": "one_offs", "index": 12, "why": "over MAX_ITEMS"}],      # cut, not unsupported (#2780)
         checked={"kept": 4, "dropped": 2, "release": True})
     for version, hidden in (("earnings.call-4", True), ("earnings.call-2", False)):
         store["reads"]["1"] = _row("1", answer, version=version)
@@ -81,6 +82,17 @@ def test_the_parts_whose_labels_failed_the_audit_are_not_shown(store):
         assert ("one-offs of this read are not shown" in page) is hidden
         assert f"{1 if hidden else 4} items, each checked" in page
         assert f"{1 if hidden else 2} the text did not support" in page
+
+
+def test_the_foot_counts_only_the_rows_the_card_draws(store):
+    """#2790 point 4: the reported figures and the reconciliation are stored, but no section draws them."""
+    store["reads"]["1"] = _row("1", _answer(
+        segment_kpis=[{"name": "Cloud revenue", "value": 5, "unit": "USD billion", "source": "R1", "quote": "5"}],
+        reported=[{"item": "revenue", "value": 7, "source": "R1", "quote": "7"}],
+        reconciliation=[{"item": "tax", "value": 2, "source": "R9", "quote": "2"}],
+        dropped=[{"field": "reconciliation", "index": 1, "why": "quote"}, {"field": "guide", "index": 0, "why": "quote"}],
+        checked={"kept": 3, "dropped": 2, "release": True}))
+    assert "1 items, each checked against its source; 1 the text did not support" in _page()
 
 
 def test_an_audited_read_shows_its_items_with_their_quotes(store):
@@ -123,6 +135,45 @@ def test_a_guide_range_stays_whole(item, shown, worded):
     assert call_card.guide_value(item) == (shown, worded)
 
 
+def test_a_kpi_change_shows_its_sign_and_a_level_does_not(store):
+    """The audit of 25 Dec 2026: a decline stood on the card as a bare figure, and "rose by $5.6 million" as the level."""
+    cases = [
+        (26, "%", "In Asia, revenue declined 26% for the quarter.", "−26 %"),
+        (50, "%", "we reduced revenue from the old line by nearly 50% in the quarter", "−50 %"),
+        (5.6, "USD million", "our service gross loss rose by $5.6 million due to demand", "+5.6 USD million"),
+        (0.55, "USD", "Tangible book value growth of $0.55 per share to $45.65", "+0.55 USD"),
+        # levels, and wordings that may be one
+        (1466, "USD million", "EBITDA increased 11.2% to $1,466 million", "1,466 USD million"),
+        (22.1, "USD million", "interest was lower at $22.1 million", "22.1 USD million"),
+        (20, "%", "a lower margin of 20%", "20 %"),
+        (6.6, "USD million", "growth driven by $6.6 million of new revenue", "6.6 USD million"),
+        (5, "%", "sales rose 15% on 5% more stores", "5 %"),
+        (-5.7, "%", "comparable sales were down 5.7%", "-5.7 %"),
+    ]
+    store["reads"]["1"] = _row("1", _answer(segment_kpis=[
+        {"name": "KPI", "value": value, "unit": unit, "direction": "stated", "source": "T2", "quote": quote}
+        for value, unit, quote, _ in cases]))
+    rows = call_card.blocks(call_card.card("ACME"))["sections"][0]["rows"]
+    assert [row["parts"][1]["t"] for row in rows] == [shown for *_, shown in cases]
+
+
+def test_a_kpi_change_is_seen_in_every_wording_of_it():
+    """#2889: "a 68% increase in" stood on the card without its sign, and "made up 77%" stood with one."""
+    for value, quote, sign in (
+            (68, "driven by a nearly 68% increase in our cloud business", "+"), (7.1, "7.1% net sales growth", "+"),
+            (12, "12% higher than last year", "+"), (9, "prices were 9% lower versus the prior year", "−"),
+            (17.4, "a 17.4% decrease in comparable sales", "−"), (100.4, "income climbed 100.4% to $43 million", "+"),
+            (2.5, "an increase in same-store sales of 2.5%", "+"), (14, "a reduction in cash costs of 14%", "−"),
+            (5, "a decline of 4% on a reported basis and 5% on a currency-neutral basis", "−"),
+            (9, "Industry and Aviation, which grew 24% and 9%, respectively", "+"),
+            # levels
+            (77, "own brands made up 77% of deliveries", ""), (36, "they make up approximately 36% of the total", ""),
+            (15.3, "a 15.3% operating margin, a 20 basis point increase", ""), (20, "20% margin on lower sales", ""),
+            (34, "sales grew 8% and 34% of them came from new stores", ""), (10, "stayed at 10% with higher sales", ""),
+            (26.7, "gross margin of 26.7%, improving 60 basis points", "")):
+        assert call_card.change_sign({"value": value, "quote": quote}) == sign, quote
+
+
 def test_a_kpi_direction_needs_its_comparison():
     assert call_card.kpi_direction({"direction": "beat", "compared": True}) == "beat"
     assert call_card.kpi_direction({"direction": "beat", "compared": False}) == ""
@@ -154,6 +205,28 @@ def test_peers_are_a_note_of_the_same_industry_only(store):
     c = call_card.card("ACME")
     assert c["peers"] == [{"ticker": "PEER", "quarter": "2026Q3", "direction": "cut"}]
     assert "a note only: PEER cut (2026Q3)" in call_card.blocks(c)["peer"]
+
+
+def test_no_guide_is_not_said_of_a_company_with_a_guide(store):
+    """#2816: LEN's card said "No guide" above its guide rows, and a peer's card would have repeated it."""
+    guide = [{"metric": "Gross margin", "period": "Q1 2027", "low": 17, "high": 17, "unit": "%", "source": "T2",
+              "quote": "about 17%"}]
+    none = {"value": "none", "source": "", "quote": ""}
+    store["reads"]["1"] = _row("1", _answer(guide=guide, guide_direction=none))
+    store["reads"]["2"] = _row("2", _answer(guide=guide, guide_direction=none), acc="PEER:2026Q3")
+    c = call_card.card("ACME")
+    assert c["peers"] == [] and "Gross margin" in _page() and "No guide" not in _page()
+    store["reads"]["1"] = _row("1", _answer(guide_direction=none))
+    assert "No guide" in _page(), "a company without a guide still says so"
+
+
+def test_no_guide_is_not_said_when_the_check_dropped_the_guide(store):
+    """A guide the model read and the check dropped leaves it unknown whether there is one (PR 2820's review)."""
+    none = {"value": "none", "source": "", "quote": ""}
+    dropped = [{"field": "guide", "index": 0, "why": "quote not in its source"}]
+    store["reads"]["1"] = _row("1", _answer(guide_direction=none, dropped=dropped))
+    store["reads"]["2"] = _row("2", _answer(guide_direction=none, dropped=dropped), acc="PEER:2026Q3")
+    assert call_card.card("ACME")["peers"] == [] and "No guide" not in _page()
 
 
 def test_a_peer_read_under_an_unaudited_prompt_is_left_out(store):

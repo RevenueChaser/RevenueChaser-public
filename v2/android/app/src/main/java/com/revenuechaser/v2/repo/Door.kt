@@ -1,11 +1,16 @@
 package com.revenuechaser.v2.repo
 
+import kotlinx.coroutines.delay
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
@@ -22,7 +27,8 @@ enum class Problem(val sentence: String) {
 sealed interface Fetch {
     data class Fresh(val body: ByteArray, val etag: String?) : Fetch
     data object NotModified : Fetch
-    data class Failed(val problem: Problem, val detail: String) : Fetch
+    /** [said] is the dashboard's own reason, null where it gave none. */
+    data class Failed(val problem: Problem, val detail: String, val said: String? = null) : Fetch
 }
 
 /**
@@ -49,16 +55,29 @@ class Door(
                 when {
                     r.code == 304 -> Fetch.NotModified
                     r.isSuccessful -> Fetch.Fresh(r.body!!.bytes(), r.header("ETag"))
-                    r.code == 404 -> Fetch.Failed(Problem.NoEnvelope, "HTTP 404")
-                    r.code in 400..499 -> Fetch.Failed(Problem.Refused, "HTTP ${r.code}")
-                    else -> Fetch.Failed(Problem.ServerDown, "HTTP ${r.code}")
+                    r.code == 404 -> Fetch.Failed(Problem.NoEnvelope, "HTTP 404", said(r))
+                    r.code in 400..499 -> Fetch.Failed(Problem.Refused, "HTTP ${r.code}", said(r))
+                    else -> Fetch.Failed(Problem.ServerDown, "HTTP ${r.code}", said(r))
                 }
             }
         } catch (e: IOException) {
-            // MagicDNS answers *.ts.net only while Tailscale runs, so an unknown host is the tailnet as well.
-            val tailnet = !vpnUp() || e is UnknownHostException
-            Fetch.Failed(if (tailnet) Problem.TailnetOff else Problem.ServerDown, e.javaClass.simpleName)
+            Fetch.Failed(if (tailnetOff(e)) Problem.TailnetOff else Problem.ServerDown, e.javaClass.simpleName)
         }
+    }
+
+    /** Why a read got no answer. MagicDNS answers *.ts.net only while Tailscale runs, so an unknown host is the tailnet as well. */
+    fun tailnetOff(e: IOException): Boolean = !vpnUp() || e is UnknownHostException
+
+    /** Returns at once while the phone has a VPN network, else when it has one again. It asks the phone, never the door. */
+    suspend fun awaitVpn() {
+        while (!vpnUp()) delay(1_000L)
+    }
+
+    /** What the dashboard says of its refusal: `message` or `error`, then `remedy`. */
+    private fun said(r: Response): String? {
+        val o = runCatching { Json.parseToJsonElement(r.body!!.string()) as JsonObject }.getOrNull()
+        fun word(key: String) = (o?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content?.ifEmpty { null }
+        return listOfNotNull(word("message") ?: word("error"), word("remedy")).joinToString(" ").ifEmpty { null }
     }
 
     /** One plain call for a press (D7 = B): a form POST with the panel header when [form] is given, else a GET.

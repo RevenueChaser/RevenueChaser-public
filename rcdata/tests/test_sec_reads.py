@@ -445,6 +445,41 @@ def test_an_answer_carries_what_was_read_and_what_it_cost(http_mock):
     assert read.sec_reads(["789019"], "test.products")[0]["report_date"] == date(2025, 12, 31)
 
 
+def test_a_question_with_an_order_is_asked_in_it_and_a_company_the_order_leaves_out_is_asked_last(
+        http_mock, one_evren_worker):
+    http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
+    text = {c: f"company {c}" for c in ("1", "2", "3", "4")}
+    question(ciks=tuple(text), text=text, order=lambda ciks: ["3", "1", "4"])
+    run()
+    assert [json.loads(r.content)["messages"][-1]["content"] for r in http_mock.requests] == [
+        "company 3", "company 1", "company 4", "company 2"]
+
+
+def test_the_day_cap_takes_the_first_companies_of_the_order(http_mock, monkeypatch):
+    many = {str(1000 + i): f"company {i}" for i in range(5)}
+    http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
+    monkeypatch.setattr(reads, "DAY_CAP", 3)
+    question(ciks=("1000",), text=many, provider="deepseek")
+    run()                                                   # one company asked today, by hand
+    questions.QUESTIONS.clear()
+    question(ciks=tuple(many), text=many, provider="deepseek", order=lambda ciks: sorted(ciks, reverse=True))
+    run(reread=False)
+    assert rows("SELECT cik FROM read_answer ORDER BY cik") == [("1000",), ("1003",), ("1004",)]
+
+
+def test_an_answer_says_when_and_by_which_model_it_was_read_only_when_its_question_asks_for_it(http_mock):
+    http_mock.add("/chat/completions", {**chat('{"products": ["x"]}'), "model": "evren-real"})
+    question(ciks=("789019",), stamp_reading=True)
+    question(ciks=("789019",), id="test.plain")
+    run()
+    stamped = read.sec_reads(["789019"], "test.products")[0]
+    assert stamped["model"] != "evren-real"                                     # the model that was asked for
+    assert stamped["answer"]["read"] == {
+        "at": datetime.fromtimestamp(stamped["fetched_at"], timezone.utc).isoformat(timespec="seconds"),
+        "run_id": stamped["run_id"], "model": "evren-real"}
+    assert read.sec_reads(["789019"], "test.plain")[0]["answer"] == {"products": ["x"]}
+
+
 def test_every_call_is_logged_with_how_it_failed(http_mock, monkeypatch):
     logged = []
     monkeypatch.setattr(asker.ops, "log_call", lambda provider, what=None, **kw: logged.append((what, kw["result"])))

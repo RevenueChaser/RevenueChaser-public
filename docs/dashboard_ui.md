@@ -156,7 +156,7 @@ hash. The pure logic is `RCFilters.core`, unit-tested under node (`core/tests/te
 | Asymmetric Growth Hunter | yes (on it, C1c) | Keep **Points**. |
 | Swing Screener | yes (on it, C1c) | Method toggles (card 5); **Multiplier** until then. |
 | Fundamental Analysis | yes (on it, C1c) | Rule toggles (card 3); **Gate** until then. |
-| Earnings Radar | yes (on it, KE, #372) | Index, Market cap, Sector, Theme (no Earnings facet). ANDs with the board's search and five chips. Every row, including watchlist and Excluded by Filters. |
+| Earnings Radar | yes (on it, KE, #372) | Index, Market cap, Sector, Theme (no Earnings facet). ANDs with the board's search and five chips. Every row, including watchlist and Excluded by Filters. The names without a row in the evening's option chain stand in one closed section under the list, unless no name of the run has one (#2822). |
 | SEC 13F | yes (on it, KF, #375) | Index, Market cap, Sector, Theme (no Earnings facet). Replaces the old sector chips. Filter rows ride the payload. ANDs with the board's search. Off-spine tickers are `Unclassified` with no cap. |
 | Financials | yes (on it, #591) | Filters only pick the name, they do not slice statements. The kit's combobox is the board's ticker picker (outside the bar, `allowFree` off) and the shell's Fetch / Refresh read it from the frame, as they do for Implied Probability; the header's `#quick-ticker` box is left for the empty state, before the first Fetch has written a board. The pool is the board's own universe cut (operating names above the floor) and it is rebuilt by a Fetch, not by a Refresh, because a Refresh serves the last Fetch's file. The board reads the shared theme tokens, so it follows the shell into Light. |
 | Sector Rotation | **no** stock bar | ETF RRG. Reuse the Theme widgets only to focus mapped ETF dots (`relatedness_theme_etfs` at the selected level). |
@@ -375,6 +375,9 @@ nested grouping). Count is `{n} names`.
   expiries the fit is tried on (`engine.pick_expiries`; `module_oipd/expiry_map.py`, one `MEASURES` entry per measure). It does not need a fit, so it
   also shows under the error box. Leaders, totals and coverage use every strike; the table draws the top 20 and
   each expiry's leader. A quote from outside the session counts as missing, as in the fit.
+- **Past the quotes** (#2773): each expiry carries the lowest and highest strike of its fit (`quoted`) and, where its 5 % or
+  95 % point lies outside them, a sentence that names the end (`past_quotes`, `engine._past_quotes`). v2 shows the sentence
+  under the figures and draws the curve outside the strikes dashed; v1's page is frozen and shows neither.
 
 ---
 
@@ -386,6 +389,9 @@ nested grouping). Count is `{n} names`.
   rest of the stored `config.TOP_PEERS` and the fold returns when the focal ticker changes (#1568).
 - Each peer: ticker + full name; sector → industry; theme path coarse→medium→fine.
   Color: sector gutter (11 Morningstar names) + three theme hues.
+- **v2 (23 Dec 2026):** only a dashboard job writes v2's files, so v1's Refresh Tab draws v1's page alone. The part
+  `rel-head` (`module_relatedness/v2_split.py`) holds what v1 shows around the rows; both draw from the same functions. A deploy that changes these files is
+  followed by one `POST /run/module_relatedness/refresh`: until a job runs, v2 keeps the files of the old code.
 
 ---
 

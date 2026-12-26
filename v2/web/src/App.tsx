@@ -54,10 +54,39 @@ const LiveScreen = lazy(() => import('./live/LiveScreen'));
 const ScreenerScreen = lazy(() => import('./screener/ScreenerScreen'));
 // The Value Chain board draws a graph, not a table (#1796); its screen arrives only with it.
 const ValueChainScreen = lazy(() => import('./valuechain/ValueChainScreen'));
+// The Co-movement board lists groups, not tickers; its screen arrives with its view.
+const ComovementScreen = lazy(() => import('./comovement/ComovementScreen'));
+// The Relatedness board shows one company and its 25 closest; its screen arrives with its view.
+const RelatednessScreen = lazy(() => import('./relatedness/RelatednessScreen'));
+// The SEC 13F board reads its rows in parts; its screen arrives with its view.
+const Sec13fScreen = lazy(() => import('./sec13f/Sec13fScreen'));
+// The News board is a live read with a poll of its own; its screen arrives with its view.
+const NewsScreen = lazy(() => import('./news/NewsScreen'));
+// The Implied Probability board is fitted when it is opened; its screen arrives with its view.
+const OipdScreen = lazy(() => import('./oipd/OipdScreen'));
+const FinancialsScreen = lazy(() => import('./financials/FinancialsScreen'));
+// The SPX Gamma board draws one stored day with maps of its own; its screen arrives with its view.
+const SpxGammaScreen = lazy(() => import('./spxgamma/SpxGammaScreen'));
+// The Earnings Radar board reads the page of the last run; its screen arrives with its view.
+const EarningsScreen = lazy(() => import('./earnings/EarningsScreen'));
+// The Sector Rotation board draws a map and a treemap of its own; its screen arrives with its view.
+const RotationScreen = lazy(() => import('./rotation/RotationScreen'));
+// The Credit Report and LEAPS boards are live reads; each screen arrives with its view.
+const CreditScreen = lazy(() => import('./credit/CreditScreen'));
+const LeapsScreen = lazy(() => import('./leaps/LeapsScreen'));
+// The Portfolio board is a live read for its owner's login (#1818); its screen arrives with its view.
+const PortfolioScreen = lazy(() => import('./portfolio/PortfolioScreen'));
 // The VIX board (v2, part 2 of 2) arrives with its own view.
 const VixScreen = lazy(() => import('./vix/VixScreen'));
+// The Backtest board (#2325): v2 only; its screen arrives with its view.
+const BacktestScreen = lazy(() => import('./backtest/BacktestScreen'));
 // The Watch lists board (avo 12 Dec 2026) arrives with its view.
 const WatchlistsScreen = lazy(() => import('./watchlists/WatchlistsScreen'));
+// The Alerts screen (#1238 step 17) arrives with its view.
+const AlertsScreen = lazy(() => import('./alerts/AlertsScreen'));
+
+// One company, as every board last stored it (#1238 step 10); its screen arrives with its view.
+const TickerScreen = lazy(() => import('./ticker/TickerScreen'));
 
 const FILTERS = [
   { id: 'cap', label: 'Market cap', value: 'any', on: false },
@@ -107,10 +136,115 @@ export function App() {
       </Suspense>
     );
   }
+  if (view === 'alerts') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the alerts…</p>}>
+        <AlertsScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'ticker') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the ticker page…</p>}>
+        <TickerScreen />
+      </Suspense>
+    );
+  }
   if (view === 'board' && screenFor(search) === 'valuechain') {
     return (
       <Suspense fallback={<p className="rc-loading" role="status">Loading the Value Chain board…</p>}>
         <ValueChainScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'relatedness') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the Relatedness board…</p>}>
+        <RelatednessScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'sec13f') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the SEC 13F board…</p>}>
+        <Sec13fScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'news') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the News board…</p>}>
+        <NewsScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'oipd') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the Implied Probability board…</p>}>
+        <OipdScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'financials') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the Financials board…</p>}>
+        <FinancialsScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'spxgamma') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the SPX Gamma board…</p>}>
+        <SpxGammaScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'earnings') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the Earnings Radar board…</p>}>
+        <EarningsScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'rotation') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the Sector Rotation board…</p>}>
+        <RotationScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'credit') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the Credit Report board…</p>}>
+        <CreditScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'portfolio') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the Portfolio board…</p>}>
+        <PortfolioScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'leaps') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the LEAPS board…</p>}>
+        <LeapsScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'comovement') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the Co-movement board…</p>}>
+        <ComovementScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'backtest') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the Backtest board…</p>}>
+        <BacktestScreen />
       </Suspense>
     );
   }

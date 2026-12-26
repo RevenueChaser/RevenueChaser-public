@@ -12,13 +12,19 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
   and not stored) shows the quote's words, never the one end.
 * **A KPI direction needs its comparison.** ``beat`` or ``up`` is shown only when the quote says what it is compared
   with (``compared``); otherwise the value stands alone.
-* **The case against is its own read** (``earnings.against``, #1932): the same call's evidence against the quarter,
-  shown under its own audit rule (:data:`AUDITED_AGAINST`) and only for the same call; never a score.
+* **A change carries its sign.** A KPI figure its quote calls a move ("declined 26%", "rose by $5.6 million") shows as
+  ``−26 %`` or ``+5.6 USD million`` (:func:`change_sign`), never as if it were the level.
+* **A figure its quote gives for a longer span says so** (#2889): "full year" or "year to date".
+* **The analysts' hard questions are their own read** (``earnings.hard``, #2889): the questions that name something weak,
+  each as the analyst's own sentence, only for the same call; never a score. They replaced the ``pushback`` rows of
+  ``earnings.against`` (#1932), half of which were plain questions (avo, 26 Dec 2026).
 * **Peers are a note, never a score:** the guide direction of other names of the same industry, read the same way.
 """
 from __future__ import annotations
 
-from revenuechaser.rcdata import call_read
+import re
+
+from revenuechaser.rcdata import call_read, hard_questions
 
 QUESTION = "earnings.call"
 #: Prompt versions whose audit passed (wrong numbers at most 5 %). ``-2``: 1.6 % wrong numbers (7 Dec 2026),
@@ -27,13 +33,12 @@ AUDITED = frozenset({"earnings.call-2", "earnings.call-4"})
 #: The parts of an audited read whose labels were too often wrong, not shown (avo, 23 Dec 2026; ``-4``: at least
 #: 23 of the 98 items of these three wrong, at most 24 of the other 382).
 HIDDEN_PARTS = {"earnings.call-4": ("analyst_figures", "capital_actions", "one_offs")}
-#: The separate read of the evidence against the quarter (#1932), shown under the same rule: only a prompt version
-#: whose own 30-call audit passed, and only for the same call the card shows. Empty until that audit.
-AGAINST = "earnings.against"
-#: ``-3`` (7 Dec 2026, seed 1915, 237 items): numbers 0.4 % wrong, but labels held only for ``pushback`` (0 of 34
-#: wrong; miss 17 %, guide_cut 27 %, risk 38 %), so only the kinds in :data:`AUDITED_AGAINST_KINDS` are shown.
-AUDITED_AGAINST: frozenset[str] = frozenset({"earnings.against-3"})
-AUDITED_AGAINST_KINDS: frozenset[str] = frozenset({"pushback"})
+#: Fields no section draws, under any prompt: the foot counts none of them (#2790 point 4).
+UNDRAWN = ("reported", "reconciliation", "call_format")
+#: The analysts' hard questions (#2889), shown only for a prompt version and model that were tried on unused calls:
+#: ``-1`` showed 78 turns of 29 calls, 8 of them plain questions (25 Dec 2026); avo chose it for the cards on 26 Dec 2026.
+HARD = "earnings.hard"
+AUDITED_HARD = frozenset({("earnings.hard-1", "evren-deepseek-v4.1-flash-nothink")})
 #: The most peers the note names.
 PEER_LIMIT = 6
 
@@ -41,12 +46,12 @@ _DIRECTION_WORD = {"raise": "Raised", "cut": "Cut", "reaffirm": "Reaffirmed", "w
                    "mixed": "Mixed", "initiate": "First guide", "none": "No guide"}
 _KPI_WORD = {"beat": "beat", "miss": "miss", "above_plan": "above plan", "below_plan": "below plan", "up": "up",
              "down": "down", "flat": "flat"}
+#: The span a KPI's quote names when it is longer than the quarter (#2889).
+_PERIOD_WORD = {"full_year": "full year", "year_to_date": "year to date"}
 _UNANSWERED_WORD = {"no_number": "no number given", "range_only": "range only", "follow_up": "offered a follow-up",
                     "deflected": "deflected"}
 _CAPITAL_WORD = {"dividend": "Dividend", "buyback": "Buyback", "debt": "Debt", "m_and_a": "M&A", "other": "Other"}
 _PROMISE_WORD = {"kept": "kept", "slipped": "slipped", "dropped": "dropped"}
-_AGAINST_WORD = {"miss": "miss", "guide_cut": "softer outlook", "risk": "risk", "pushback": "analyst pushback",
-                 "flattering_one_off": "one-off lifts it", "other": ""}
 
 
 def _num(v) -> str:
@@ -86,6 +91,49 @@ def kpi_direction(k: dict) -> str:
     return _KPI_WORD.get(k.get("direction") or "", "") if k.get("compared") is True else ""
 
 
+_UP = (r"increas(?:ed?|es|ing)|grew|grow(?:th|n|s|ing)?|r[oi]sen?|rises|gain(?:ed|s)?|improv(?:ed|ement|es|ing)"
+       r"|(?<!made )(?<!make )(?<!makes )(?<!making )up|expan(?:ded|sion)|climb(?:ed|s|ing)?|surg(?:ed|es|ing)"
+       r"|jump(?:ed|s|ing)?")
+_DOWN = r"decreas(?:ed?|es|ing)|declin(?:ed?|es|ing)|down|fell|dropp?(?:ed)?|contract(?:ed|ion)|reduc(?:ed|tion)"
+_ABOUT = r"(?:approximately|about|around|nearly|almost|roughly|over|more than|slightly|another|(?:US)?\$|RMB|BRL|\s)*"
+#: The move's word right before the figure ("declined 26%", "growth of $0.55"), or a few words and then "by" ("reduced
+#: revenue from X by nearly 50%"). "Lower margin of 20%" and "down at 74%" may be levels, so they get no sign.
+_MOVED = re.compile(rf"\b(?:(?P<up>{_UP})|(?P<down>{_DOWN}))\b(?:\s+(?:by|of)\b"
+                    rf"|(?:(?!\b(?:to|driven|led|offset|helped|supported|impacted|fueled)\b)[^\d,;.$]){{1,50}}?\bby\b)?"
+                    rf"\s*{_ABOUT}$", re.I)
+
+
+#: "an increase in same-store sales of 2.5%".
+_MOVE_IN = re.compile(rf"\b(?:an?|the)\s+(?:(?P<up>increase|improvement)|(?P<down>decrease|decline|reduction))\s+in\b"
+                      rf"(?:(?!\bto\b)[^\d,;.$]){{1,50}}?\bof\s*{_ABOUT}$", re.I)
+#: A percentage named as a move after it ("a 68% increase in", "7.1% net sales growth", "12% higher"). A little word
+#: or a margin in between ends the search: "20% margin on lower sales" is a level.
+_MOVE_AFTER = re.compile(
+    r"\s*(?:%|percent)(?:\s+(?:(?P<up>higher)|(?P<down>lower))\b"
+    r"|(?:\s+(?!(?:of|to|and|or|on|in|with|from|as|by|due|for|versus|vs|than|margins?)\b)[a-z][\w-]*){0,3}?"
+    r"\s+(?:(?P<up2>increase|growth)|(?P<down2>decrease|decline|reduction))s?\b)", re.I)
+#: The figure before an "and N%": "a decline of 4% on a reported basis and 5%" names two moves with one word.
+_SECOND = re.compile(rf"\d[\d.,]*\s*(?:%|percent)[^\d.,;$]{{0,40}}\band\s*{_ABOUT}$", re.I)
+_LEVEL_AFTER = re.compile(r"\s*(?:%|percent)\s+(?:of|margins?)\b", re.I)
+
+
+def change_sign(k: dict) -> str:
+    """``"+"`` or ``"−"`` when the quote names the KPI's figure as a move, not a level; else ``""``."""
+    value, quote = k.get("value"), k.get("quote") or ""
+    if value is None or value <= 0:
+        return ""
+    at = re.search(rf"(?<![\d.,]){re.escape(f'{value:,.10g}')}(?:\.0+)?(?![\d]|[.,]\d)", quote.replace("‑", "-"))
+    if at is None:
+        return ""
+    before, after = quote[:at.start()], quote[at.end():]
+    m = _MOVED.search(before) or _MOVE_IN.search(before)
+    if m is None and (n := _MOVE_AFTER.match(after)):
+        return "+" if n["up"] or n["up2"] else "−"
+    if m is None and (first := _SECOND.search(before)) and not _LEVEL_AFTER.match(after):
+        m = _MOVED.search(before[:first.start()])
+    return "" if m is None else "+" if m["up"] else "−"
+
+
 def _quarter(accession: str) -> str:
     """``AAPL:2026Q3+0000320193-26-000101`` -> ``2026Q3``."""
     head = str(accession or "").split("+", 1)[0]
@@ -96,6 +144,15 @@ def _cik_of(ticker: str) -> str | None:
     from revenuechaser.rcdata import read
     rows = read.fundamental_companies([ticker])
     return str(rows[0]["cik"]) if rows and rows[0].get("cik") else None
+
+
+def _direction(answer: dict) -> str:
+    """The guide's direction, or "". ``none`` beside guide rows is no "No guide": the model also writes it for a guide
+    that is not compared with the last one (#2816). A guide row the check dropped counts too: it was read, so whether
+    there is a guide is unknown."""
+    value = (answer.get("guide_direction") or {}).get("value") or ""
+    read = answer.get("guide") or any(d.get("field") == "guide" for d in answer.get("dropped") or [])
+    return "" if value == "none" and read else value
 
 
 def peers(ticker: str) -> list[dict]:
@@ -118,7 +175,7 @@ def peers(ticker: str) -> list[dict]:
     for row in read.sec_reads(list(ciks), QUESTION):
         if row.get("prompt_version") not in AUDITED or not row.get("answer"):
             continue
-        d = (row["answer"].get("guide_direction") or {}).get("value") or ""
+        d = _direction(row["answer"])
         if d:
             out.append({"ticker": ciks.get(str(row["cik"]), ""), "quarter": _quarter(row.get("accession")),
                         "direction": d})
@@ -140,26 +197,26 @@ def card(ticker: str) -> dict:
         return {**base, "state": "not_audited"}
     hidden = HIDDEN_PARTS.get(row["prompt_version"], ())
     answer = {k: v for k, v in row["answer"].items() if k not in hidden}
-    if hidden and answer.get("checked"):
-        checked, dropped = answer["checked"], [d for d in answer.get("dropped") or [] if d.get("field") in hidden]
-        answer["checked"] = {**checked, "dropped": int(checked.get("dropped") or 0) - len(dropped),
-                             "kept": int(checked.get("kept") or 0) - sum(len(row["answer"].get(k) or [])
-                                                                         for k in hidden)}
+    if answer.get("checked"):
+        # an item cut by its list's cap is not in the count of dropped ones (``call_read.OVER``)
+        dropped = [d for d in answer.get("dropped") or [] if d.get("field") in (*hidden, *UNDRAWN)
+                   and d.get("why") != "over MAX_ITEMS"]
+        answer["checked"] = {**answer["checked"],
+                             "dropped": int(answer["checked"].get("dropped") or 0) - len(dropped)}
     return {**base, "state": "shown", "answer": answer,
             "hidden": bool(hidden), "peers": peers(ticker),
-            "against": against(cik, row.get("accession"))}
+            "hard": hard(cik, row.get("accession"))}
 
 
-def against(cik: str, accession) -> dict | None:
-    """The ``earnings.against`` answer of the same call, when its prompt passed its audit; else None."""
+def hard(cik: str, accession) -> list[dict]:
+    """The hard questions of the same call (``accession`` without its release), [] when it has no complete read."""
     from revenuechaser.rcdata import read
-    rows = read.sec_reads([cik], AGAINST)
+    rows = read.sec_reads([cik], HARD)
     row = rows[0] if rows else None
-    if (row is None or not row.get("answer") or row.get("prompt_version") not in AUDITED_AGAINST
-            or row.get("accession") != accession):
-        return None
-    answer = row["answer"]
-    return {**answer, "against": [i for i in answer.get("against") or [] if i.get("kind") in AUDITED_AGAINST_KINDS]}
+    if (row is None or row.get("status") != "ok" or (row.get("prompt_version"), row.get("model")) not in AUDITED_HARD
+            or row.get("accession") != str(accession or "").split("+")[0]):
+        return []
+    return hard_questions.shown(row["document"], row["answer"])
 
 
 # ── The card's blocks ───────────────────────────────────────────────────────────────────────────────────────────
@@ -202,8 +259,9 @@ def _kpi_rows(a: dict) -> list[dict]:
     for k in a.get("segment_kpis") or []:
         d = kpi_direction(k)
         cls = "good" if d in ("beat", "above plan", "up") else "bad" if d in ("miss", "below plan", "down") else ""
-        out.append(_row([_t(k.get("name"), "b"), _t(_amount(k.get("value"), k.get("unit") or "", k.get("value_high")),
-                                                     "val")], _tags((d, cls)), _cite(k)))
+        value = change_sign(k) + _amount(k.get("value"), k.get("unit") or "", k.get("value_high"))
+        span = _PERIOD_WORD.get(call_read.quote_period(k.get("quote") or ""), "")
+        out.append(_row([_t(k.get("name"), "b"), _t(value, "val")], _tags((span, "warn"), (d, cls)), _cite(k)))
     return out
 
 
@@ -248,11 +306,9 @@ def _promise_rows(a: dict) -> list[dict]:
     return rows
 
 
-def _against_rows(a: dict | None) -> list[dict]:
-    return [_row([_t(it.get("point")),
-                  _t(_amount(it.get("value"), it.get("unit") or "", it.get("value_high")), "val")],
-                 _tags((_AGAINST_WORD.get(it.get("kind") or "", ""), "bad")), _cite(it))
-            for it in (a or {}).get("against") or []]
+def _hard_rows(questions: list[dict] | None) -> list[dict]:
+    """The analyst's sentence; its words for the weak point stand behind the chip."""
+    return [_row([_t(q["sentence"] or q["words"], "said")], [], _cite({**q, "quote": q["words"]})) for q in questions or []]
 
 
 def blocks(c: dict) -> dict | None:
@@ -271,7 +327,7 @@ def blocks(c: dict) -> dict | None:
         ("One-offs", _simple(a, "one_offs", "item", "amount")), ("Segments and KPIs", _kpi_rows(a)),
         ("Not answered", _unanswered_rows(a)), ("Analyst figures", _analyst_rows(a)),
         ("Capital actions", _capital_rows(a)), ("Management", _management_rows(a)), ("Promises", _promise_rows(a)),
-        ("Against the quarter", _against_rows(c.get("against"))))
+        ("Hard questions", _hard_rows(c.get("hard"))))
         if rows]
     checked = a.get("checked") or {}
     left = "Analyst figures, capital actions and one-offs of this read are not shown. " if c.get("hidden") else ""
@@ -280,11 +336,11 @@ def blocks(c: dict) -> dict | None:
         peer = "Same industry, a note only: " + ", ".join(
             f"{p['ticker']} {_DIRECTION_WORD.get(p['direction'], p['direction']).lower()} ({p['quarter']})"
             for p in c["peers"]) + "."
-    return {"title": title, "tags": _tags((_DIRECTION_WORD.get(d.get("value") or "", ""), "dir")),
+    return {"title": title, "tags": _tags((_DIRECTION_WORD.get(_direction(a), ""), "dir")),
             "cites": _cite(d) if d.get("source") else [], "sections": sections, "peer": peer,
             "note": "" if sections else ("Nothing to show from this read." if left else
                                         "The read found nothing the text supports."),
-            "foot": (f"{int(checked.get('kept') or 0)} items, each checked against its source; "
+            "foot": (f"{sum(len(s['rows']) for s in sections)} items, each checked against its source; "
                      f"{int(checked.get('dropped') or 0)} the text did not support were left out. {left}"
                      f"Tap a source chip for its quote. "
                      f"{'R = release, ' if checked.get('release') else ''}T = call turn.")}

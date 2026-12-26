@@ -63,6 +63,9 @@ BOARDS: dict[str, str] = {
     "module_welcome": "welcome_latest",
     # VIX (#options 8): the v2 VIX board; its v1 HTML is only a signpost to the v2 door.
     "module_vix": "vix_latest",
+    # Lifecycle (#65): v2 only as well, its v1 HTML the same kind of signpost.
+    "module_lifecycle": "lifecycle_latest",
+    "module_chart_setups": "chart_setups_latest",     # the same (#68)
 }
 _BY_STEM = {stem: board for board, stem in BOARDS.items()}
 
@@ -108,8 +111,9 @@ WARN_PART_GZIP_BYTES = 50_000
 WARN_SERIES_PART_GZIP_BYTES = 100_000
 FAIL_SERIES_PART_GZIP_BYTES = 300_000
 SERIES_PART_PREFIXES = ("close-",)
-# A part that is a whole view of its board at another setting (Co-movement's ``co-v-…``) has the envelope's own lines.
-VIEW_PART_PREFIXES = ("co-v-",)
+# A part that is a whole view of its board at another setting (Co-movement's ``co-v-…``), or a stretch of its table (SEC
+# 13F's ``ix-…``), has the envelope's own lines.
+VIEW_PART_PREFIXES = ("co-v-", "ix-")
 
 
 def part_verdict(key: str, gzip_bytes: int) -> str:

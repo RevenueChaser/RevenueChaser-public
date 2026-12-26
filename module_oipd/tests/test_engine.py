@@ -153,6 +153,16 @@ class TestDensityPayload:
             unit_gamma = disc * math.exp(-0.5 * d1 * d1) / math.sqrt(2 * math.pi) / (iv * math.sqrt(T))
             assert e["greeks"]["gamma"] * F == pytest.approx(unit_gamma, rel=5e-3)
 
+    def test_a_curve_that_runs_past_the_window_is_flagged(self, fixed_today, monkeypatch):
+        wild = dict(a=4.0, b=1e-9, rho=0.0, m=0.0, sigma=0.1, g_min=0.19, rmse=0.0)
+        monkeypatch.setattr(opd_math, "fit_svi", lambda *a, **k: dict(wild))
+        payload = _fit()
+        assert payload["expiries"]
+        for e in payload["expiries"]:
+            assert e["cut_pct"] == pytest.approx(2.28, abs=0.01) and e["clipped_pct"] < 0.01
+            assert e["density_flag"] and e["density_note"] == "2.3% of the curve cut off at the edges"
+        assert payload["fan"] is None
+
     def test_steep_smile_is_flagged_with_its_clipped_share(self, fixed_today, monkeypatch):
         steep = dict(a=-0.0378, b=0.5768, rho=-0.9827, m=-0.2705, sigma=0.4598, g_min=0.19, rmse=0.0)
         monkeypatch.setattr(opd_math, "fit_svi", lambda *a, **k: dict(steep))
@@ -170,3 +180,34 @@ class TestDensityPayload:
         assert "rcEsc(e.density_note)" in html
         assert ",e.density_note," not in html
         assert "e.g_min<0" not in html, "the old label logic must not come back"
+
+
+class TestPastTheQuotes:
+    """An expiry whose 5 % or 95 % point lies outside the strikes it was fitted on says so (#2773)."""
+
+    @pytest.mark.parametrize("p05, p95, said", [
+        (95.0, 120.0, None),
+        (90.0, 130.0, None),                                 # on the last strike is still quoted
+        (89.9, 120.0, "The 5% point lies below the lowest quoted strike used (90)"),
+        (95.0, 1300.5, "The 95% point lies above the highest quoted strike used (130)"),
+        (80.0, 140.0, "The 5% and 95% points lie outside the quoted strikes used (90 to 130)"),
+        (132.0, 150.0, "The 5% and 95% points lie outside the quoted strikes used (90 to 130)"),
+        (70.0, 85.0, "The 5% and 95% points lie outside the quoted strikes used (90 to 130)"),
+    ])
+    def test_the_sentence_names_the_end(self, p05, p95, said):
+        whole = said and said + ": an estimate of the curve, not something the quotes say."
+        assert engine._past_quotes(p05, p95, 90.0, 130.0) == whole
+
+    def test_a_long_strike_is_written_whole_as_the_chart_writes_it(self):
+        assert "(21012.5)" in engine._past_quotes(20000.0, 21300.0, 21012.5, 22000.0)
+
+    def test_the_payload_carries_the_strikes_of_the_fit_and_the_sentence(self, fixed_today):
+        rows = [c for e in _expiries() for c in _chain_for(e)]
+        for e in _fit()["expiries"]:
+            ends = [e["forward"] * math.exp(k) for k in (min(e["smile"]["k_mkt"]), max(e["smile"]["k_mkt"]))]
+            assert e["quoted"] == pytest.approx(ends, rel=1e-3)
+        near = [c for c in rows if 94 <= int(c["option_symbol"][-8:]) / 1000 <= 106]
+        meta = {"as_of": _ASOF, "spot": _SPOT, "risk_free": _R, "horizon_days": 365, "fetched_at": "2026-09-23T21:00:00+00:00"}
+        for e in engine._fit_payload("TST", uw_chain.map_rows(near), meta, [])["expiries"]:
+            assert e["quoted"] == [94.0, 106.0]
+            assert e["past_quotes"].startswith("The 5% and 95% points lie outside the quoted strikes used (94 to 106)")

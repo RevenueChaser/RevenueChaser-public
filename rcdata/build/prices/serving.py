@@ -64,7 +64,7 @@ import duckdb
 
 from ... import ops
 from .. import base, secd
-from . import KIND, incremental, stage, universe, wrds_history, yahoo_bars
+from . import KIND, incremental, split_days, stage, universe, wrds_history, yahoo_bars
 from .cover_shares import DEI_SOURCE as DEI
 
 logger = logging.getLogger(__name__)
@@ -78,6 +78,7 @@ COVER, YAHOO, TV = "sec/cover_shares", "yfinance/float", "tradingview/float"
 # The oldest a company facts count may be on the session it gives a cap to: a year and a filing's lag.
 DEI_MAX_AGE_DAYS = 400
 INDEX_SOURCE = "market_series/cboe"
+BARS_STOPPED_DAYS = 30                 # ``stock_bars_stopped`` (#2662)
 # A day whose split-adjusted close moved by this factor or more, either way, with no split that day.
 GAP_FACTOR = 1.9
 #: A cover's trading symbol as the spine writes a ticker (#1413 "Symbol cleanup"): the filer types it, so quotes and
@@ -212,6 +213,10 @@ ISSUE_KINDS = {
                          "SHOULD 5 of its delta review)"),
     "duplicate_key": ("a table written without a PRIMARY KEY holds a key value twice (key: the table and the key "
                       "value; ``no_primary_key``, ``duplicate_keys``)"),
+    "stock_bars_stopped": ("a stock of the stored universe, Tier A or D, whose newest bar is more than "
+                           "BARS_STOPPED_DAYS older than the newest served session, or that has none: delisted, not "
+                           "listed yet, or a missing link. Read by security id, never by a bar's symbol: Compustat "
+                           "writes a new ticker over the refreshed years only (key: the security id; #2662)"),
     "tier_a_no_bar": ("a Tier A name of the stored universe with no bar on the newest served session (key: the "
                       "security id)"),
     "tier_a_no_shares": ("a Tier A name of the stored universe with no shares, so no market cap, on the newest "
@@ -264,11 +269,14 @@ ISSUE_KINDS = {
                             "apart and no bar's basis moves either way, so the other source's row stays the applied "
                             "one. The detail names the other row's day and ratio and which way it went "
                             "(key: security:session; #661, NVDA's 2-for-1 of Sep 2001)"),
+    "split_traded_other_day": ("a split of split_days.CHECK_RATIO or more that the raw closes show on another session "
+                               "than its recorded ex-date (#2648). An Alpaca row is applied from that session; another "
+                               "source's is left as recorded (key: security:recorded ex-date)"),
     "split_ratio_unexplained": ("an **applied** split, reverse split or stock dividend whose ratio the served raw "
                                "closes across its ex-date do not show: the move and 1/ratio are SPLIT_MOVE_FACTOR "
                                "or more apart, between two served bars at most GAP_DAYS apart with no second split "
-                               "between them. Named only -- nothing is dropped and no factor changes -- because "
-                               "which side is wrong is avo's call and costs a whole prices build (key: "
+                               "between them. Named only: a split of split_days.CHECK_RATIO or more since its "
+                               "CHECK_FROM is decided by the closes instead (#2648, avo 23 Dec 2026) (key: "
                                "security:session; the detail names the ratio, the move and the two bars; #1333 "
                                "drafts P-D and P-E)"),
     "adjustment_differs": ("a served bar's total-return day return is more than 1 bp from Alpaca's adjusted one, or "
@@ -677,7 +685,11 @@ def _refuse_shrink(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> None
     A security the live file serves that this build's sources return no bar for at all (a name gone from Compustat's
     and Alpaca's files: bankrupt, renamed to an ``...Q`` ticker; VBNK, KPTI, KNRXF, PLCE on 19 Nov 2026) keeps the
     bars the live file holds: they are copied over before the counts, so the store is never narrowed by a source
-    that stopped.
+    that stopped. So is a day the live file serves that a newer exchange history calls not listed (``_unlisted_day``):
+    the name snapshots come weeks apart, so a stock that fell over the counter is served some days more, and the next
+    snapshot took those bars back (25 Dec 2026: 312 bars of 26 securities, and every build refused). They stay (S18),
+    also where Yahoo has the day (25 of the bars): a change of source inside the row would drop the day's share count and
+    so its cap. A day the live file does not hold is not added.
 
     The rows are compared **per security id as well as over the file** (#1096). The file total alone let a served
     name lose bars whenever the rest of the file grew by more: the 19 Nov 2026 whole build (request #800) grew
@@ -710,6 +722,15 @@ def _refuse_shrink(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> None
         ctx.notes.append(f"{len(gone)} securities no source returns a bar for kept with their {carried:,} stored "
                          f"bars: {', '.join(gone[:20])}{' ...' if len(gone) > 20 else ''}")
         now = served()
+    if _has(con, "_unlisted_day"):
+        kept, names = stage.carry_live_days(con, "_unlisted_day", wrds_history.COMPUSTAT)
+        if kept:
+            ctx.notes.append(f"{kept:,} stored bars of {len(names)} securities kept on days the exchange history now "
+                             f"calls not listed: {', '.join(names[:20])}{' ...' if len(names) > 20 else ''}")
+            now = served()
+            if _has(con, "_act"):       # a chunked build took Yahoo's action of the day while the bar was Yahoo's
+                con.execute(f"DELETE FROM _act WHERE source = '{yahoo_bars.NAME}' AND (security_id, ex_date) IN "
+                            "(SELECT (security_id, session_date) FROM _carried)")
     lost = sorted(set(live) - set(now) - moved)
     # Worst first, so the 20 the message names are the 20 deepest shortfalls.
     short = sorted(((sid, was, now[sid]) for sid, was in live.items()
@@ -773,7 +794,7 @@ CREATE OR REPLACE TEMP TABLE _act AS
         FROM a JOIN _symsec m ON m.alpaca_symbol = upper(a.symbol)
         UNION ALL
         SELECT a.action_id, s.security_id, 1 AS pri, 0 AS dist
-        FROM a JOIN stg_spine s ON s.ticker = replace(upper(a.symbol), '.', '-')
+        FROM a JOIN stg_spine s ON s.ticker = {tick}
         WHERE s.security_id IN (SELECT security_id FROM _symsec)),
     best AS (SELECT action_id, security_id FROM cand
              QUALIFY row_number() OVER (PARTITION BY action_id ORDER BY pri, dist, security_id) = 1)
@@ -897,7 +918,8 @@ class PricesServing:
         con.execute(BUILD_SQL.format(in_universe_alp=universe.IN_UNIVERSE.format(
                                          sid="coalesce(s.security_id, b.security_id)"),
                                      bars=ALPACA_BARS, actions=ALPACA_ACTIONS, link=wrds_history.PERMNO_LINK,
-                                     alias=wrds_history.GVKEY_ALIAS, pred=wrds_history.PREDECESSOR))
+                                     alias=wrds_history.GVKEY_ALIAS, tick=universe.norm("a.symbol"),
+                                     pred=wrds_history.PREDECESSOR))
         self._link_note(ctx, con, found)
         counts = {}
         # A build on the live copy (#446): what it rebuilds is worked out over the whole identity just built, and
@@ -916,6 +938,7 @@ class PricesServing:
         if chunked is None:
             con.execute(BUILD_HIST_SQL.format(crsp=wrds_history.CRSP_BARS, comp=wrds_history.COMP_BARS,
                                               listed=wrds_history.SECD_LISTED, yahoo=YAHOO_BARS))
+            con.execute(f"CREATE OR REPLACE TEMP TABLE _unlisted_day AS {wrds_history.UNLISTED_DAYS}")
             # Alpaca's bar wins its session; of the history bars, Compustat's (priority 1) before CRSP's.
             bars_sql = f"SELECT * FROM ({_index_levels(con)}) UNION ALL {HIST_BARS}"
             counts["price_bar_daily"] = _create(con, "price_bar_daily", bars_sql, live, rows)
@@ -1256,6 +1279,13 @@ class PricesServing:
         # The row CRSP's real ex-date stands in for (above): it records the same split, so applying it too would
         # step the basis twice, and its own day is not the day the basis changed. It stays in the table, unapplied,
         # and ``action_not_applied`` names it with this reason (avo, 22 Nov 2026).
+        # The splits the closes never show (``_split_days`` fills it, over the reasons below).
+        con.execute("CREATE OR REPLACE TEMP TABLE _split_unshown (source TEXT, action_id TEXT)")
+        # Alpaca's second row of one split, same day and ratio: applied too, the factor is the ratio squared (#2648).
+        con.execute(f"""CREATE OR REPLACE TEMP TABLE _split_twice AS
+            SELECT source, action_id FROM _act_close
+            WHERE source = '{ALPACA_ACTIONS}' AND action IN ('split', 'stock_dividend') AND ratio > 0
+            QUALIFY row_number() OVER (PARTITION BY security_id, ex_date, ratio ORDER BY action_id) > 1""")
         restated_by = ("(SELECT max(r.crsp_ex_date) FROM _split_restated_by_crsp r "
                        "WHERE r.security_id = a.security_id AND r.dup_ex_date = a.ex_date)")
         why = f"""CASE
@@ -1269,6 +1299,8 @@ class PricesServing:
                      || CAST({restated_by} AS TEXT) || ', the real ex-date, which CRSP''s row carries'
             WHEN action IN ('split', 'stock_dividend') AND ex_date IS NULL THEN 'no ex-date'
             WHEN action IN ('split', 'stock_dividend') AND ratio IS NULL THEN 'no ratio'
+            WHEN EXISTS (SELECT 1 FROM _split_twice r WHERE r.source = a.source AND r.action_id = a.action_id)
+                THEN 'written twice: the same split on the same day under another action id (#2648)'
             WHEN action = 'cash_dividend' AND ex_date IS NULL THEN 'no ex-date'
             WHEN action = 'cash_dividend' AND coalesce(upper(currency), 'USD') <> 'USD' THEN 'paid in ' || currency
             WHEN action = 'cash_dividend' AND NOT (amount > 0) THEN 'no amount'
@@ -1279,8 +1311,14 @@ class PricesServing:
             WHEN EXISTS (SELECT 1 FROM _div_redated r WHERE r.source = a.source AND r.action_id = a.action_id)
                 THEN 'dated twice: the close does not show it on this ex-date and the same amount stands on another '
                      || 'within {DIVIDEND_REDATED_DAYS} days (#2483)'
+            WHEN EXISTS (SELECT 1 FROM _split_unshown r WHERE r.source = a.source AND r.action_id = a.action_id)
+                THEN '{split_days.UNSHOWN_WHY}'
             WHEN action IN {NOT_APPLIED} THEN action || ': not applied by the factors'
             END"""
+        # On the live copy: every Alpaca action again (they are few, and which security one lands on can move),
+        # and the WRDS actions of the rebuilt days and securities.
+        rebuilt = (f"(source = '{ALPACA_ACTIONS}' OR {incremental.where('ex_date')})" if live else None)
+        PricesServing._split_days(ctx, con, found, why, rebuilt)
         con.execute(CLOSE_CARRIED_SQL.format(
             t="_act_close", id="action_id",
             splits=f"SELECT security_id, ex_date, ratio FROM _act_close a WHERE action IN ('split', 'stock_dividend') "
@@ -1292,9 +1330,6 @@ class PricesServing:
                    source, action_id AS source_id, source_as_of, fetched_at, run_id,
                    close_before
             FROM _act_close a""")
-        # On the live copy: every Alpaca action again (they are few, and which security one lands on can move),
-        # and the WRDS actions of the rebuilt days and securities.
-        rebuilt = (f"(source = '{ALPACA_ACTIONS}' OR {incremental.where('ex_date')})" if live else None)
         n = _create(con, "corporate_action", "SELECT * FROM _act_final ORDER BY security_id, ex_date, action", live,
                     rebuilt)
         # A cash dividend that went ex on or before its security's first served bar adjusts no served bar (the
@@ -1313,6 +1348,83 @@ class PricesServing:
             ctx.notes.append(f"dividend_not_applied: {named} named, {before_history} more that went ex on or before "
                              "its security's first served bar (it adjusts no served bar), not named")
         return n
+
+    @staticmethod
+    def _split_days(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, found: list, why: str,
+                    rebuilt: str | None) -> None:
+        """Put each split of ``_act_close`` on the session the closes show it (#2648, ``split_days.decide``): an Alpaca
+        row traded on another session gets that ``ex_date``, a row of any source no close shows goes to
+        ``_split_unshown`` (``why`` then holds it back).
+
+        Another source's row that traded elsewhere is named and left: on the live copy it is rebuilt by its ex-date,
+        so a moved one could cross the rebuilt window's start and be kept beside itself or lost. ``rebuilt`` is the
+        condition of the rows this build writes there; the stored rows it keeps still claim their price move."""
+        rows = (f"SELECT source, action_id, security_id, ex_date, action, ratio, amount, ({why}) AS why, "
+                "true AS written FROM _act_close a")
+        if rebuilt:
+            rows += (f" WHERE {rebuilt} UNION ALL SELECT source, source_id, security_id, ex_date, action, ratio, "
+                     f"amount, not_applied_why, false FROM corporate_action WHERE NOT {rebuilt}")
+        con.execute(f"CREATE OR REPLACE TEMP TABLE _split_rows AS {rows}")
+        con.execute(f"""CREATE OR REPLACE TEMP TABLE _split_unit AS
+            SELECT security_id, ex_date, 1 / product(ratio) AS move, bool_and(written) AS written,
+                   bool_and(written AND source = '{ALPACA_ACTIONS}') AS movable,
+                   bool_or(why IS NOT NULL) AS held, string_agg(DISTINCT source, ', ' ORDER BY source) AS sources
+            FROM _split_rows WHERE action IN ('split', 'stock_dividend') AND ratio > 0
+              AND (why IS NULL OR why = '{split_days.UNSHOWN_WHY}') AND ex_date >= DATE '{split_days.CHECK_FROM}'
+            GROUP BY ALL HAVING abs(ln(product(ratio))) >= ln({split_days.CHECK_RATIO})""")
+        units = con.execute("SELECT security_id, ex_date, move, written, movable, held, sources FROM _split_unit "
+                            "ORDER BY 1, 2").fetchall()
+        # A bar with neither an open nor a volume is a carried close, not a trade (``read._TRADED``).
+        closes: dict[str, list[tuple[date, float]]] = {}
+        for sid, day, close in con.execute(f"""
+                SELECT p.security_id, p.session_date, p.close FROM price_bar_daily p
+                JOIN (SELECT security_id, min(ex_date) AS lo, max(ex_date) AS hi FROM _split_unit GROUP BY 1) u
+                    ON u.security_id = p.security_id
+                   AND p.session_date >= u.lo - INTERVAL {split_days.SLIP_DAYS + split_days.HALT_DAYS} DAY
+                   AND p.session_date <= u.hi + INTERVAL {split_days.SLIP_DAYS} DAY
+                WHERE p.close > 0 AND NOT (p.open IS NULL AND p.volume IS NULL) ORDER BY 1, 2""").fetchall():
+            closes.setdefault(sid, []).append((day, close))
+        # Only cash that may come off the close: applied, or refused only for its size (NVRI: 45 of 20.75, per new
+        # share). One left out for another reason (a stock dividend's twin, another currency, dated twice) would hide
+        # a real split.
+        cash: dict[str, list[tuple[date, float]]] = {}
+        for sid, day, amount in con.execute("""
+                SELECT security_id, ex_date, amount FROM _split_rows
+                WHERE action = 'cash_dividend' AND amount > 0
+                  AND (why IS NULL OR why = 'the amount is not below the close')
+                  AND security_id IN (SELECT security_id FROM _split_unit)""").fetchall():
+            cash.setdefault(sid, []).append((day, amount))
+        # The applied splits of these securities that are not judged still take the price move they show.
+        others = con.execute("""
+            SELECT security_id, ex_date, 1 / product(ratio) FROM _split_rows r
+            WHERE action IN ('split', 'stock_dividend') AND ratio > 0 AND why IS NULL
+              AND security_id IN (SELECT security_id FROM _split_unit)
+              AND NOT EXISTS (SELECT 1 FROM _split_unit u WHERE u.security_id = r.security_id AND u.ex_date = r.ex_date)
+            GROUP BY ALL""").fetchall()
+        off = split_days.decide([(sid, ex, move) for sid, ex, move, *_ in units], closes, cash, others)
+        moved = held_back = stale = 0
+        for sid, ex, move, written, movable, held, sources in units:
+            day = off.get((sid, ex), ex)
+            mine = ("security_id = ? AND ex_date = ? AND why IS NULL AND ratio > 0 "
+                    "AND action IN ('split', 'stock_dividend')")
+            if not written:
+                stale += held != (day is None)          # the next whole build decides it again
+            elif day is None:
+                held_back += 1
+                con.execute(f"INSERT INTO _split_unshown SELECT source, action_id FROM _split_rows WHERE {mine}",
+                            [sid, ex])
+            elif day != ex and movable:
+                moved += 1
+                con.execute(f"""UPDATE _act_close SET ex_date = ? WHERE (source, action_id) IN
+                                (SELECT (source, action_id) FROM _split_rows WHERE {mine})""", [day, sid, ex])
+            if day is not None and day != ex:
+                found.append(("split_traded_other_day", f"{sid}:{ex}",
+                              f"the closes move by this split's x{move:.4g} on {day}, not on its recorded ex-date "
+                              + ("(applied from that session)" if movable else f"(left as recorded: {sources})")))
+        if moved or held_back or stale:
+            ctx.notes.append(f"{moved} split(s) applied on the session the closes show instead of the recorded day, "
+                             f"{held_back} held back that no close shows (#2648)"
+                             + (f"; {stale} kept row(s) the next whole build decides again" if stale else ""))
 
     # ── Shares ────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1455,6 +1567,15 @@ class PricesServing:
                       "WHERE x.security_id = s.security_id AND x.session_date = ?{has}) ORDER BY s.security_id")
             for sid, ticker in con.execute(tier_a.format(t="price_bar_daily", has=""), [newest]).fetchall():
                 found.append(("tier_a_no_bar", sid, f"{ticker}: no bar on {newest}"))
+            for sid, ticker, last in con.execute(f"""
+                    SELECT s.security_id, s.ticker, max(b.session_date) FROM stg_spine s
+                    LEFT JOIN price_bar_daily b ON b.security_id = s.security_id
+                        AND NOT (b.open IS NULL AND b.volume IS NULL)          -- a carried close is no trade
+                    WHERE {universe.STOCK_MEMBER} AND s.security_id IS NOT NULL
+                      AND s.ticker IN (SELECT ticker FROM _universe_ticker)
+                    GROUP BY 1, 2 HAVING coalesce(max(b.session_date), DATE '0001-01-01') < ?::DATE
+                                         - INTERVAL {BARS_STOPPED_DAYS} DAY ORDER BY 1""", [newest]).fetchall():
+                found.append(("stock_bars_stopped", sid, f"{ticker}: " + (f"no bar after {last}" if last else "no bar")))
             adr = set(r[0] for r in con.execute("SELECT security_id FROM stg_spine WHERE security_type = 'adr' "
                                                 "AND security_id IS NOT NULL").fetchall())
             bars_now = set(r[0] for r in con.execute(
@@ -1986,10 +2107,13 @@ class Chunked:
         _create(con, "price_bar_daily", _index_levels(con))
         con.execute(f"CREATE OR REPLACE TEMP TABLE _crsp_split_near AS SELECT w.* FROM ({wrds_history.CRSP_SPLITS}) w "
                     "WHERE false")
+        con.execute("CREATE OR REPLACE TEMP TABLE _unlisted_day (security_id TEXT, session_date DATE, "
+                    "close DOUBLE)")
         moved, basis = [0, 0, 0, 0], {}
 
         def step(lo: str, hi: str) -> None:
             _append(con, "price_bar_daily", HIST_BARS)
+            con.execute(f"INSERT INTO _unlisted_day {wrds_history.UNLISTED_DAYS}")
             m, b = _hist_counts(con)
             moved[:] = [x + y for x, y in zip(moved, m)]
             for k, v in b.items():

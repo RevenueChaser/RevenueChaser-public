@@ -1,0 +1,244 @@
+"""What v2's SPX Gamma screens read (``/api/spxgamma/v2``): v1's page of a stored day, every sentence and number in v1's words
+and order, and no file."""
+from __future__ import annotations
+
+import hashlib
+import html
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from revenuechaser.app import dashboard
+from revenuechaser.module_spx_gamma import chain_day, render, run, store, store_reads, v2_split
+from revenuechaser.module_spx_gamma.charts import position_map, tornado
+
+from . import spx_rows as rows
+from .conftest import make_candles, store_day
+
+SAMPLE = Path(__file__).resolve().parents[2] / "v2" / "web" / "src" / "spxgamma" / "spxgamma.sample.json"
+#: What the page's words do not include: fields the screen reads and never prints, and the charts' numbers.
+SILENT = {"kind", "tone", "id", "day", "built_from", "newest", "from_chain", "fold", "on", "ok"}
+CHARTS = {"week", "map", "tornado", "cumulative"}
+
+
+@pytest.fixture
+def served(monkeypatch):
+    dashboard._SPXGAMMA_MEMO.clear()
+    monkeypatch.setattr(dashboard, "_memo_render", lambda name, key, render: render())
+    with rows.served() as kept:
+        yield kept
+    dashboard._SPXGAMMA_MEMO.clear()
+
+
+def _get(query: str = "", status: int = 200, **headers) -> dict:
+    r = dashboard.app.test_client().get("/api/spxgamma/v2" + query, headers=headers)
+    assert r.status_code == status
+    return r.get_json()
+
+
+def _v1_texts(snapshot: dict, prev: dict | None) -> list[str]:
+    """v1's page of the day, text by text, without its drawings, its help (v2's says what v2's REFRESH does) and the
+    drawing in letters of the flip scale (v2 sends its rows)."""
+    page = render.render_html(snapshot, prev_snapshot=prev, tornado_html="<i></i>").split("<body>")[1]
+    page = page.replace(str(render.HELP), "")
+    page = re.sub(r"(?s)<(style|script|title|svg|pre)\b.*?</\1>|<!--.*?-->", "", page)
+    return [t for t in (html.unescape(x).strip() for x in re.split(r"<[^>]+>", page)) if t and t != "→"]
+
+
+def _words(part) -> str:
+    if isinstance(part, dict):
+        return "" if part.get("kind") in CHARTS else "".join(_words(v) for k, v in part.items() if k not in SILENT)
+    return "".join(map(_words, part)) if isinstance(part, list) else str(part)
+
+
+def _tight(text: str) -> str:
+    return re.sub(r"[\s·]", "", text)
+
+
+def _blocks(body, kind: str) -> list[dict]:
+    if isinstance(body, dict):
+        return ([body] if body.get("kind") == kind else []) + [b for v in body.values() for b in _blocks(v, kind)]
+    return [b for v in body for b in _blocks(v, kind)] if isinstance(body, list) else []
+
+
+@pytest.mark.parametrize("name", list(rows.DAYS))
+def test_every_text_of_v1s_page_stands_in_v1s_order(served, name):
+    day = rows.DAYS[name][0]
+    body = v2_split.answer(day)             # the route's JSON sorts its keys, so the order is read before it
+    assert _get(f"?day={day}") == body
+    said, at = _tight(_words(body)), 0
+    texts = _v1_texts(served[day], run._load_prev_snapshot(None, day, run.day_source(served[day])))
+    assert len(texts) > 600
+    for text in texts:
+        found = said.find(_tight(text), at)
+        assert found >= 0, f"v1 prints {text!r} here"
+        at = found + len(_tight(text))
+
+
+def test_the_flip_scale_and_the_help_say_what_v1s_say(served):
+    body = _get()
+    drawn = render.render_html(served[rows.DAY]).split("<pre")[1]
+    for row in _blocks(body, "scale")[0]["rows"]:
+        for text in row:
+            assert text in html.unescape(drawn)
+    assert body["help"][0] in " ".join(html.unescape(re.sub(r"<[^>]+>", "", str(render.HELP))).split())
+    # v2 says its own two presses in place of v1's closing lines on them
+    assert len(body["help"]) == 2 and "Fetch" not in body["help"][0]
+    assert "Fetch builds one picked day" in body["help"][1] and "REFRESH builds the open day again" in body["help"][1]
+
+
+@pytest.mark.parametrize("name", list(rows.DAYS))
+def test_the_charts_hold_v1s_figures(served, name):
+    day = rows.DAYS[name][0]
+    snapshot, body = served[day], _get(f"?day={day}")
+    fig = position_map.build(snapshot, include_tornado=False)
+    level_map, = _blocks(body, "map")
+    assert level_map["closes"] == list(fig.data[0].y) and level_map["dates"] == list(fig.data[0].x)
+    assert [level_map["lo"], level_map["hi"]] == list(fig.layout.yaxis.range)
+    printed = " ".join(a.text for a in fig.layout.annotations)
+    assert level_map["levels"] and all(f"<b>{x['label']}</b>" in printed for x in level_map["levels"])
+    # every filled box of v1's map is a zone here, and the regime zones stand first
+    assert len(level_map["zones"]) == sum(s.type == "rect" for s in fig.layout.shapes)
+    bars, = _blocks(body, "tornado")
+    strikes = tornado.tornado_rows(snapshot)
+    assert bars["values"] == [r["net_gamma"] for r in strikes] and bars["range"] == tornado.tornado_range(strikes)[1]
+    env, = _blocks(body, "cumulative")
+    line = position_map.build_envelope_fig(snapshot).data[0]
+    assert (env["strikes"], env["values"]) == (list(line.x), list(line.y))
+    week = render.build_context(snapshot, None, data_root=run.DATA_ROOT)["week_chart"]
+    drawn = _blocks(body, "week")
+    assert [b["title"] for d in drawn for b in d["bars"]] == [b["title"] for b in (week or {"bars": []})["bars"]]
+
+
+def test_a_bar_past_the_cap_is_marked_as_v1_marks_it(served):
+    bars, = _blocks(_get(), "tornado")
+    past = [t for v, t in zip(bars["values"], bars["texts"]) if abs(v) > bars["range"] / 1.15]
+    assert past and all(t[0] in "▸◂" for t in past)
+
+
+def test_the_panels_v1_closes_are_folds_and_the_others_are_not(served):
+    groups = _get()["groups"]
+    assert [g["id"] for g in groups] == ["g1", "g2", "g3", "g4", "g5", "g6", "g6b", "g7", "g8", "g9", "g10", "g11"]
+    assert [g["fold"] for g in groups] == [False] * 6 + [True] * 6
+
+
+def test_what_v1_never_reaches_is_not_moved(served, monkeypatch):
+    """Dead in v1: the "Recorded sessions" block, the still picture of the map, the map with the tornado beside it, and
+    candles, as the stored closes carry no open."""
+    drawn = []
+    whole = position_map.build
+    monkeypatch.setattr(position_map, "build", lambda s, include_tornado=True: drawn.append(include_tornado) or whole(s, include_tornado=include_tornado))
+    for day, snapshot in served.items():
+        page = render.render_html(snapshot, chart_html="<i></i>", chart_png="map.png")
+        assert "Recorded sessions" not in page and "map.png" not in page
+        assert _blocks(_get(f"?day={day}"), "map")
+    assert drawn == [False] * len(served)
+    # The stored closes have no open, and a Fetch's own candle file gives way to them.
+    old = {"ohlc": {"source": "yfinance", "data": make_candles()}}
+    assert run.with_store_inputs(old, rows.DAY)["ohlc"] == {**store_reads.read_day(rows.DAY)["ohlc"]} != old["ohlc"]
+
+
+@pytest.fixture
+def stored(monkeypatch, tmp_path):
+    """One day of the ThetaData chain in the board's own store, as the nightly run leaves it, and an empty cache folder."""
+    day = rows.CHAIN_DAY.isoformat()
+    monkeypatch.setattr(run, "DATA_ROOT", tmp_path / "cache")
+    monkeypatch.setattr(chain_day, "chain", lambda session: rows.chain_rows())
+    monkeypatch.setattr(chain_day, "previous_rows", lambda session: [])
+    store_day(day, chain_day.manifest(rows.CHAIN_DAY, day, 6800.0, None))
+    dashboard._SPXGAMMA_MEMO.clear()
+    yield day
+    dashboard._SPXGAMMA_MEMO.clear()
+
+
+def _files(*roots: Path) -> dict[str, str]:
+    return {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for root in roots for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+def test_a_day_without_its_snapshot_is_built_from_the_store_and_nothing_is_written(stored, tmp_path):
+    before = _files(tmp_path)
+    built = _get()
+    assert (built["day"], built["newest"], built["built_from"]) == (stored, stored, v2_split.REBUILT)
+    assert _get("?rebuild=1") == built and _files(tmp_path) == before
+
+    run.refresh(stored)                     # v1's own Refresh writes the snapshot its page is drawn from
+    kept = _files(tmp_path)
+    asked = _get()
+    assert asked["built_from"] == v2_split.STORED
+    assert {**asked, "built_from": ""} == {**built, "built_from": ""}
+    assert _files(tmp_path) == kept
+
+
+def test_only_the_newest_day_is_read_from_its_file_and_a_file_this_code_cannot_read_is_built_again(stored, monkeypatch):
+    run.refresh(stored)
+    whole = v2_split._stored_snapshot
+    monkeypatch.setattr(v2_split, "_stored_snapshot", lambda day: {"asof_date": day, "levels": []})
+    assert _get()["built_from"] == v2_split.REBUILT
+    monkeypatch.setattr(v2_split, "_stored_snapshot", whole)
+    dashboard._SPXGAMMA_MEMO.clear()
+    assert _get()["built_from"] == v2_split.STORED
+    monkeypatch.setattr(v2_split, "newest", lambda: "2026-12-11")       # v1 builds a past day again when it is opened
+    dashboard._SPXGAMMA_MEMO.clear()
+    assert _get(f"?day={stored}")["built_from"] == v2_split.REBUILT
+
+
+def test_a_stored_day_whose_chain_is_gone_says_so(stored, monkeypatch):
+    monkeypatch.setattr(chain_day, "chain", lambda session: [])
+    assert stored in _get(f"?day={stored}", 404)["error"]
+
+
+def test_a_day_is_built_once_while_its_files_stand_and_again_on_refresh(served, monkeypatch):
+    built, whole = [], v2_split.answer
+    monkeypatch.setattr(v2_split, "answer", lambda day=None, rebuild=False: built.append((day, rebuild)) or whole(day, False))
+    monkeypatch.setattr(dashboard, "_data_version", lambda: ("a",))
+    _get(), _get(f"?day={rows.DAY}")
+    assert built == [(rows.DAY, False)]
+    _get("?rebuild=1"), _get()
+    assert built[1:] == [(rows.DAY, True)], "the pressed answer is not kept in place of the plain one"
+    monkeypatch.setattr(v2_split, "stamp", lambda day: (1, 2))       # v1's Refresh wrote the snapshot again
+    _get()
+    monkeypatch.setattr(dashboard, "_data_version", lambda: ("b",))
+    _get()
+    assert len(built) == 4
+
+
+def test_a_bad_day_another_site_and_a_day_that_is_not_stored_are_refused(served):
+    for bad in ("2026-8-14", "../x", "2026-08-14x", "2026-02-30", "20260814"):
+        _get(f"?day={bad}", 400)
+    _get("?day=2026-08-15", 404)
+    for path in ("", "/days"):
+        assert _get(path, 403, **{"Sec-Fetch-Site": "cross-site"})["ok"] is False
+
+
+def test_an_empty_store_says_so(monkeypatch):
+    monkeypatch.setattr(store, "latest", lambda: None)
+    monkeypatch.setattr(store, "latest_day", lambda: None)
+    assert _get() == {"ok": True, "day": None, "message": v2_split.EMPTY}
+
+
+def test_the_calendar_is_v1s_and_says_which_days_can_be_opened(served):
+    got = {d["day"]: d for d in v2_split.days(rows.CHAIN_DAY)["days"]}
+    assert len(got) == 34 and all(d["weekday"] < 5 for d in got.values())
+    got = {d["day"]: d for d in json.loads(SAMPLE.read_text(encoding="utf-8"))["days"]["days"]}
+    assert (got["2026-07-31"]["tone"], got[rows.PREV]["tone"], got[rows.DAY]["tone"]) == ("neg", "pos", "")
+    assert got["2026-07-31"]["title"] == "2026-07-31 · Net GEX -1200 · Short Gamma"
+    assert [d for d, r in got.items() if r["stored"]] == [rows.PREV, rows.DAY]
+    r = dashboard.app.test_client().get("/api/spxgamma/v2/days")
+    assert r.status_code == 200 and r.get_json()["ok"] is True
+
+
+def test_v1s_pin_state_has_no_source_on_a_chain_day(served):
+    """v1's header says Breakdown, Pin Zone or Acceleration from UW's volume walls. A ThetaData day has none, so v1
+    hides the badge, and v2 has no chip for it (SH8b)."""
+    shell = (Path(dashboard.__file__).resolve().parents[1] / "templates" / "dashboard.html").read_text(encoding="utf-8")
+    assert "spx.hidden = (pv == null || cw == null || spot == null);" in shell
+    walls = {name: [served[day]["levels"].get(k) for k in ("put_wall_vol", "call_wall_vol")]
+             for name, (day, _) in rows.DAYS.items()}
+    assert None not in walls["uw"] and walls["chain"] == [None, None]
+    assert not [c for c in _get(f"?day={rows.DAYS['chain'][0]}")["chips"] if c["t"].startswith("SPX:")]
+
+
+def test_the_sample_of_the_screens_is_what_the_routes_answer():
+    assert SAMPLE.read_text(encoding="utf-8") == rows.sample_text(), "write spx_rows.sample_text() to the file"

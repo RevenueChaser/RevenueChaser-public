@@ -17,7 +17,7 @@ import pytest
 from revenuechaser.rcdata import ops, serving
 from revenuechaser.rcdata.build import base, dirty
 from revenuechaser.rcdata.build.ownership import (
-    KIND, common, finra, form4, ftd, ibkr, regsho, sched13dg, sec13f, sec13f_listing, serve
+    KIND, common, finra, form4, ftd, ibkr, regsho, sched13dg, sec13f, sec13f_list, sec13f_listing, serve
 )
 
 from . import ownership_fixture as ox
@@ -317,7 +317,7 @@ def test_an_amendment_of_an_old_quarter_derives_it_its_neighbours_and_the_flows_
          amendment="RESTATEMENT")
     row = _13f_run(monkeypatch)
     want = _same_as_whole(monkeypatch, row)                          # first: the rows, then how few were derived
-    assert "13F derived for 4 quarter(s) (2023-09-30..2024-06-30), read 7" in _note(row), _note(row)
+    assert "13F derived for 4 quarter(s) (2023-09-30..2024-06-30), read 9" in _note(row), _note(row)
     assert any(r[1] == date(2023, 12, 31) for r in want["sec13f_filer_period"])
 
 
@@ -335,6 +335,28 @@ def test_a_restated_quarter_moves_the_consensus_price_of_the_quarter_before(monk
     _same_as_whole(monkeypatch, row)
     assert "13F derived for 4 quarter(s) (2023-09-30..2024-06-30)" in _note(row), _note(row)
     assert _rows(sql) != before
+
+
+def test_a_wrong_share_count_in_the_last_derived_quarter_is_judged_as_in_a_whole_build(monkeypatch):
+    """#2850: filer 3 writes 1,000 times its MSFT shares in 2024 Q1 and Q2, so only 2024 Q3 says what it holds in Q2. The
+    other holders write Q3 at 1,000 times the price, which only 2024 Q4 shows: 2023 Q4's restatement derives Q2 last
+    and must read that far."""
+    _history()
+    for n in (3, 4):
+        _13f(f"2026-10-{10 + n}", [(f"0001000003-26-90000{n}", 1000003, [
+            (c, v, s * (1000 if c == MSFT else 1)) for c, v, s in _book(1000003, n)])], HISTORY[n],
+             amendment="RESTATEMENT")
+    _13f("2026-10-15", [(f"000{cik}-26-900005", cik, _book(cik, 5, off={MSFT: 1000.0})) for cik in (1000001, 1000002)],
+         HISTORY[5], amendment="RESTATEMENT")
+    assert _serve().get("result") in ("changed", "unchanged")
+    _13f("2026-10-28", [("0001000002-26-900001", 1000002, _book(1000002, 2, more=500.0))], date(2023, 12, 31),
+         amendment="RESTATEMENT")
+    row = _13f_run(monkeypatch)
+    _same_as_whole(monkeypatch, row)
+    assert "(2023-09-30..2024-06-30)" in _note(row), _note(row)
+    held = sum(s for cik in BOOKS for c, _, s in _book(cik, 4) if c == MSFT)
+    assert _rows("SELECT shares FROM sec13f_ticker_period WHERE ticker = 'MSFT' AND period = '2024-06-30'") == [
+        (pytest.approx(held),)]
 
 
 def test_a_new_filing_of_the_newest_quarter_derives_the_style_window_with_it(history, monkeypatch):
@@ -375,6 +397,27 @@ def test_a_13f_file_in_a_pass_another_source_leads_derives_its_quarters(history,
     assert "13F derived for 9 quarter(s) (2024-09-30..2026-09-30)" in _note(rows[0]), _note(rows[0])
     _same_as_whole(monkeypatch, rows[0])
     assert _rows("SELECT count(*) FROM sec13f_filer_period WHERE cik = '1000004'") == [(1,)]
+
+
+def test_a_new_13f_list_derives_its_own_quarter_whoever_leads(history, monkeypatch):
+    """#2664: until the quarter's list is held a share that became reportable reads as a buy, so a list that comes after
+    the filings derives the quarter again, also beside the next quarter's list; one for a quarter with no filing yet
+    derives nothing; one that comes late derives its old quarter."""
+    monkeypatch.setattr(sec13f_list.Sec13fList, "fetch", lambda self, ctx, as_of: [])
+
+    def note(*quarters: str) -> tuple[dict, str]:
+        for quarter in quarters:
+            base.write_raw(sec13f_list.raw_dir() / f"{quarter}.txt", f"{MSFT} {'MSFT':<30}{'COM':<39}E\n".encode())
+        row = base.run_request({"dataset": sec13f_list.NAME, "params": {"as_of": "2026-10-28"}})
+        return row, _note(row)
+
+    row, said = note("2026q3", "2026q4")
+    assert "13F derived for 9 quarter(s) (2024-09-30..2026-09-30)" in said, said
+    _same_as_whole(monkeypatch, row)
+    row, said = note("2027q1")
+    assert "13F: no quarter changed" in said, said
+    row, said = note("2023q4")
+    assert "13F derived for 4 quarter(s) (2023-09-30..2024-06-30)" in said, said
 
 
 def _as_built_by_old_serve_code() -> int:

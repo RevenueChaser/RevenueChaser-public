@@ -1,0 +1,126 @@
+/* The Sector Rotation board: tokens only, never a hex. A quadrant has one tone everywhere on the page. */
+
+.rc-ro { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); container-type: inline-size; --touch: 28px; }
+.rc-ro p, .rc-ro dl, .rc-ro dd, .rc-ro-rail p, .rc-ro-rail dl, .rc-ro-rail dd { margin: 0; }
+.rc-ro h2 { margin: 0; color: var(--bright); font-size: var(--fs-md); font-weight: 600; }
+.rc-ro h3 { margin: 0 0 var(--sp-2); color: var(--fg); font-size: var(--fs-sm); font-weight: 600; }
+.rc-ro-quiet { color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
+:is(.rc-ro, .rc-ro-rail) [data-tone='pos'] { color: var(--pos); }
+:is(.rc-ro, .rc-ro-rail) [data-tone='neg'] { color: var(--neg); }
+.rc-ro [data-quadrant] { color: var(--muted); }
+.rc-ro [data-quadrant='LEADING'] { color: var(--pos); }
+.rc-ro [data-quadrant='IMPROVING'] { color: var(--sky); }
+.rc-ro [data-quadrant='WEAKENING'] { color: var(--amber); }
+.rc-ro [data-quadrant='LAGGING'] { color: var(--neg); }
+.rc-ro-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.rc-ro-link:hover { text-decoration: underline; }
+
+.rc-ro-panel { min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); padding: var(--sp-3); background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); }
+.rc-ro-panel > .rc-segmented, .rc-ro-pick .rc-segmented { align-self: flex-start; }
+.rc-ro-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
+
+/* The shared input is as wide as its place; in a row of choices it is as wide as its words. */
+.rc-ro-pick label { display: flex; align-items: center; gap: var(--sp-2); }
+.rc-ro-pick select { width: auto; }
+
+.rc-ro-cards { display: grid; grid-template-columns: 0.8fr 1.3fr 1.3fr 1fr 1fr; gap: var(--sp-3); }
+.rc-ro-cards > section { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3); background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); font-size: var(--fs-sm); }
+.rc-ro-cards h2 { margin-bottom: var(--sp-1); color: var(--muted); font-size: var(--fs-xs); font-weight: 500; }
+.rc-ro-cards dl > div { display: flex; justify-content: space-between; }
+.rc-ro-cards dd { color: var(--bright); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rc-ro-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
+.rc-ro-rank { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-sm); }
+.rc-ro-rank > .rc-ro-quiet { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-ro-rank > b { color: var(--bright); font-variant-numeric: tabular-nums; }
+.rc-ro-rank > b[data-tone='pos'] { color: var(--pos); }
+.rc-ro-rank > b[data-tone='neg'] { color: var(--neg); }
+
+.rc-ro-two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 4fr); align-items: start; gap: var(--sp-3); }
+.rc-ro-two :is(.rc-td, .rc-th, .rc-th-cell) { padding-left: var(--sp-1); padding-right: var(--sp-1); }
+.rc-ro-cell { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.rc-ro-cell[data-on]:not([data-tone]) { color: var(--accent); font-weight: 600; }
+
+.rc-ro-map { position: relative; }
+.rc-ro-map > svg { display: block; margin: 0 auto; cursor: grab; touch-action: none; user-select: none; }
+.rc-ro-map > svg:active { cursor: grabbing; }
+.rc-ro-zoom { display: flex; align-items: center; gap: var(--sp-1); }
+.rc-ro-zoom > .rc-ro-quiet { margin-left: auto; padding-right: var(--sp-1); }
+.rc-ro-zoom [aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.rc-ro-map text { fill: var(--muted); font-size: 11px; }
+.rc-ro-field rect { fill: currentColor; opacity: 0.08; }
+.rc-ro-field text { fill: currentColor; font-size: 13px; font-weight: 600; }
+.rc-ro-grid line { stroke: var(--grid); }
+.rc-ro-grid line[data-middle='true'] { stroke: var(--muted); }
+.rc-ro-path { color: var(--muted); }
+.rc-ro-path line { stroke: currentColor; stroke-linecap: round; }
+.rc-ro-path > circle, .rc-ro-arrow { fill: currentColor; }
+.rc-ro-path[data-on='true'] line { stroke: var(--bright); }
+.rc-ro-path[data-on='true'] > circle { fill: var(--bright); }
+.rc-ro-dot { cursor: pointer; outline: none; }
+.rc-ro-dot circle { fill: currentColor; stroke: var(--card); stroke-width: 2; }
+.rc-ro-dot .rc-ro-hit { fill: transparent; stroke: none; }
+.rc-ro-dot .rc-ro-ring { fill: none; stroke: var(--fg); stroke-width: 1.5; stroke-dasharray: 3 2; }
+.rc-ro-dot:focus-visible .rc-ro-hit { stroke: var(--focus); }
+.rc-ro-dot text, .rc-ro-path .rc-ro-week { fill: var(--bright); paint-order: stroke; stroke: var(--card); stroke-width: 3px; }
+.rc-ro-dot text { font-weight: 600; }
+.rc-ro-path .rc-ro-week { font-size: 10px; }
+.rc-ro-tip { position: fixed; z-index: 30; display: flex; flex-direction: column; max-width: 260px; padding: var(--sp-2) var(--sp-3); background: var(--card); border: 1px solid var(--border); border-radius: var(--r-sm); box-shadow: var(--elev-2); color: var(--fg); font-size: var(--fs-sm); pointer-events: none; }
+
+.rc-ro-trail { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--sp-4); }
+.rc-ro-picker { display: block; margin: 0 0 var(--sp-3); padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-sm); font-size: var(--fs-sm); }
+.rc-ro-picker legend { color: var(--muted); }
+.rc-ro-picker label { display: block; min-height: 24px; }
+
+.rc-ro-crumb, .rc-ro-picked { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; color: var(--muted); font-size: var(--fs-sm); }
+.rc-ro-picked { padding: var(--sp-1) var(--sp-3); background: var(--card-2); border: 1px solid var(--border); border-radius: var(--r-sm); color: var(--fg); }
+.rc-ro-crumb b, .rc-ro-picked b:not([data-tone]) { color: var(--bright); }
+.rc-ro-heat { position: relative; overflow: hidden; border-radius: var(--r-sm); background: var(--bg); }
+.rc-ro-sector { position: absolute; overflow: hidden; }
+.rc-ro-sector-head { position: absolute; inset: 0 0 auto; height: 24px; padding: 0 var(--sp-1); border: 0; background: none; color: var(--fg); font: 600 var(--fs-sm)/1 inherit; font-family: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.rc-ro-sector-head:disabled { cursor: default; }
+.rc-ro-sector-head:not(:disabled):hover { text-decoration: underline; }
+.rc-ro-sector-head span { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.rc-ro-tile { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 2px; border: 0; box-shadow: inset 0 0 0 1px var(--bg); color: var(--bright); font-family: inherit; line-height: 1.15; overflow: hidden; cursor: pointer; }
+.rc-ro-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; z-index: 2; }
+.rc-ro-tile[aria-current='true'] { box-shadow: inset 0 0 0 2px var(--bright); z-index: 2; }
+.rc-ro-tile span { font-variant-numeric: tabular-nums; }
+.rc-ro-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+.rc-ro-ramp { display: flex; border-radius: var(--r-sm); overflow: hidden; }
+.rc-ro-ramp span { width: 44px; line-height: 20px; color: var(--bright); text-align: center; font-variant-numeric: tabular-nums; }
+.rc-ro-list { columns: 3 280px; column-gap: var(--sp-3); }
+.rc-ro-list section { break-inside: avoid; margin-bottom: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-sm); font-size: var(--fs-sm); }
+.rc-ro-list h3, .rc-ro-list p { display: flex; align-items: center; gap: var(--sp-2); }
+.rc-ro-list h3 { justify-content: space-between; }
+.rc-ro-list p { min-height: 28px; border-top: 1px solid var(--grid); }
+.rc-ro-list p > .rc-ro-quiet { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-ro-swatch { width: 64px; line-height: 20px; border-radius: var(--r-sm); color: var(--bright); text-align: center; font-variant-numeric: tabular-nums; }
+
+.rc-ro-macro, .rc-ro-holdings { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+:is(.rc-ro-macro, .rc-ro-holdings) :is(th, td) { height: 28px; padding: 0 var(--sp-1); border-bottom: 1px solid var(--grid); font-weight: 400; text-align: right; white-space: nowrap; }
+:is(.rc-ro-macro, .rc-ro-holdings) :is(th, td):first-child { text-align: left; }
+:is(.rc-ro-macro, .rc-ro-holdings) thead th { color: var(--muted); font-size: var(--fs-xs); }
+:is(.rc-ro-macro, .rc-ro-holdings) .rc-ro-industry { color: var(--muted); font-size: var(--fs-xs); }
+.rc-ro-holdings caption { padding-bottom: var(--sp-1); color: var(--muted); font-size: var(--fs-xs); text-align: left; }
+.rc-ro-holdings { font-size: var(--fs-xs); }
+.rc-ro-quiet a { color: var(--accent); }
+.rc-ro-holdings th > span { display: flex; align-items: center; gap: var(--sp-1); }
+.rc-ro-holdings th .rc-ro-quiet { display: block; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+.rc-ro-holdings .rc-ro-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.rc-ro-halves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
+
+.rc-ro-rail { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
+.rc-ro-figures > div { display: flex; justify-content: space-between; padding: var(--sp-1) 0; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+.rc-ro-figures dt { color: var(--muted); }
+.rc-ro-figures dd:not([data-tone]) { color: var(--bright); }
+
+.rc-ro-help { color: var(--muted); font-size: var(--fs-sm); }
+.rc-ro-help summary { min-height: 28px; color: var(--fg); cursor: pointer; }
+.rc-ro-help p { margin: var(--sp-2) 0; max-width: 100ch; }
+
+/* Beside the open fund the page is narrower: the table goes under the map, the cards in two rows. */
+@container (max-width: 900px) {
+  .rc-ro-two { grid-template-columns: minmax(0, 1fr); }
+  .rc-ro-cards { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .rc-ro-cards > section { grid-column: span 2; }
+  .rc-ro-cards > :nth-child(n + 4) { grid-column: span 3; }
+}

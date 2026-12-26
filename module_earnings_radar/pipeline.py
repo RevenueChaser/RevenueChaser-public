@@ -14,7 +14,7 @@ from revenuechaser.module_earnings_radar.rules import (
     rule5_positioning, rule6_macro, rule7_accounting, rule8_sentiment,
 )
 from revenuechaser.module_earnings_radar.composite import compute_composite_scores, select_action, classify_bias, classify_conviction, recommend_options_structure
-from revenuechaser.module_earnings_radar import financials, report_inputs, store_reads, stored_inputs
+from revenuechaser.module_earnings_radar import financials, report_inputs, shown, store_reads, stored_inputs
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import read
 from revenuechaser.core import universe as _spine
@@ -182,6 +182,10 @@ class EarningsPipeline:
         self._preselected_tickers = None
         # The stored D01 bars for the tickers that will be scored, read once before the workers start (E5e, #372).
         self._ohlc_bars = None
+        # Shown only, never a rule's input (#2819): two years of closes, and the last option evening before a past report.
+        self._past_closes = None
+        self._confirmed = None
+        self._evenings_before = None
         # The stored IV30 and IV rank of the names that will be scored, from ``iv_daily`` (#1640), read once.
         self._iv_store = None
         # The company names of the names that will be scored (#2666), read once.
@@ -397,6 +401,25 @@ class EarningsPipeline:
         self._options_missing.add(ticker)
         return {}
 
+    def _shown_market(self, ticker: str, spot: float | None, stored_opt: dict, closes: list) -> dict:
+        """The price and the GEX levels the card shows. No rule reads them (#2819).
+
+        The price is the rules' own ``spot``, else the last stored close. The levels are the evening R4 read, else the last
+        one before a report that has passed; ``gex_spot`` is the price they are compared with, the close of that same
+        evening. ``price_as_of`` and ``gex_as_of`` are the ISO day of a value older than the latest complete session,
+        else ""."""
+        latest = calendar.latest_complete_session().isoformat()
+        price, price_day = spot, ""
+        if price is None and (last := shown.last_close(closes)):
+            price_day, price = last
+        evening = stored_opt if any(v is not None for v in (stored_opt.get("gex_levels") or {}).values()) else (
+            (self._evenings_before or {}).get(ticker) or {})
+        gex_day = str(evening.get("session_date") or "")[:10]
+        gex_as_of = gex_day if gex_day and gex_day != latest else ""
+        gex_spot = (shown.close_on(closes, gex_day) or spot) if gex_day else price
+        return {"price": price, "price_as_of": price_day if price_day and price_day != latest else "",
+                "gex": evening.get("gex_levels") or {}, "gex_as_of": gex_as_of, "gex_spot": gex_spot}
+
     def _gex_profile(self, ticker: str, spot, em_pct: float | None, capture: dict | None = None,
                      stored: list | None = None) -> dict:
         """Strike-level GEX profile (Directionalized Volume) for R4.
@@ -492,6 +515,7 @@ class EarningsPipeline:
         self._warm_rate_events()
         # One D01 read for the names that will be scored, before the scoring workers start (E5e, #372).
         self._ohlc_bars = stored_inputs.ohlc_bars(scoring)
+        self._past_closes = stored_inputs.past_closes(scoring)
         self._iv_store = iv_from_store(scoring)
         self._names = store_reads.company_names(scoring)
         self._insider_buys = store_reads.insider_buys(scoring)
@@ -505,6 +529,9 @@ class EarningsPipeline:
             "none" if reported is None else {"stored": len(reported), "missing": len(scoring) - len(reported)})
         self._warm_estimates()
         self._warm_er_options(scoring)
+        self._confirmed = stored_inputs.confirmed_reports({t: stored_inputs._as_date(self._report_date(t)) for t in scoring})
+        self._evenings_before = store_reads.evenings_before(
+            {t: stored_inputs._as_date(self._report_date(t)) for t in scoring})
         # R8's transcripts too, before the workers start: warmed lazily, each worker read the store again (08.1-F3).
         self._warm_transcripts()
         if getattr(self, "_spine_gics", None) is None:
@@ -697,20 +724,43 @@ class EarningsPipeline:
 
         # ── Earnings Reactions (5 columns, post-close vs today) ──
         year_closes = [float(c["close"]) for c in ohlc_year if c.get("close")]
-        earn_reactions = _compute_earnings_reactions(hist, year_closes, ohlc_year)
+        # The quarters the card shows: the tape's, else ``earnings_reported``'s. The rules below read ``hist`` (#2819).
+        past_closes = (self._past_closes or {}).get(ticker) or (self._ohlc_bars or {}).get(ticker) or []
+        shown_hist, earn_note, earn_days, own_day, since_day = hist, "", [], report_date, report_date
+        if hist:
+            earn_reactions = _compute_earnings_reactions(hist, year_closes, ohlc_year)
+        else:
+            shown_hist = shown.past_reports((self._reported or {}).get(ticker.upper()), past_closes, today_ny())
+            confirmed = (self._confirmed or {}).get(ticker.upper()) or ()
+            # An 8-K with results long before the filing is the report's own day only where a stored result stands on it (#2890).
+            early = cal_raw.get("results_date") or ""
+            stored_day, stored = shown.own_report(early, shown_hist)
+            own_day = since_day = stored_day if stored else report_date
+            if cal_raw.get("calendar_date") and not confirmed and not early:
+                confirmed = (report_date,)          # its 10-Q or 10-K was filed that day (#2830)
+            earn_days = shown.print_days(own_day, shown_hist, confirmed, today_ny())
+            earn_reactions = dict(zip(("m1", "m2", "m3", "m4"), shown.since_prints(earn_days, past_closes)))
+            earn_note = shown.since_print_note(own_day, earn_days, past_closes)
+            if early and not earn_days[0] and past_closes:
+                since_day = ""
+                earn_note = (f"An 8-K with results came on {early}, before the filing of {report_date}, and no stored result says "
+                             "which of them is the report: no return is measured.")
         # R3 and R7: the SEC quarters known before the report day, or the reason there are none (#2350).
         fin_records, no_financials = self._financials.get(ticker) or ([], financials.UNREADABLE)
-        detail_json = json.dumps(_build_earnings_detail(hist, fin_records))
+        detail = _build_earnings_detail(shown_hist, fin_records)
+        if (detail and not hist and report_date and report_date < today_ny().isoformat()
+                and not shown.own_report(own_day, shown_hist)[1]):
+            detail[-1]["not_this"] = report_date          # the newest quarter is an older report: the drawer says so
+        detail_json = json.dumps(detail)
 
         # ── Price Action ──
-        price_changes = _compute_price_action(ohlc, report_date, report_time_raw)
-        return_since_er, last_er_label, since_er_chart = _compute_return_since_er(hist, closes, ohlc, report_date,
+        price_changes = _compute_price_action(ohlc, own_day, report_time_raw)
+        return_since_er, last_er_label, since_er_chart = _compute_return_since_er(hist, closes, ohlc, since_day,
             cal_raw.get("report_time") or cal_raw.get("earnings_time") or earn.get("report_time") or report_time_raw)
 
         # ── Scoring ──
         spot = scr.get("close") or earn.get("price") or None
         spot = _fmt_price_float(spot)
-        current_price = f"${spot:.2f}" if spot is not None else ""
         # O1 = A: R4's three option answers come from the evening's option set when the store has it for this report;
         # a part it lacks is missing.
         stored_opt = self._stored_options(ticker, report_date)
@@ -847,7 +897,10 @@ class EarningsPipeline:
         attention = _attention_score(conf, vol_edge, liquidity, rotation_quadrant, ed)
         inst_label, inst_net, inst_tone = f"No flow data, {WAIT_FLOW}", 0.0, "neutral"   # no stored option tape (#1860)
         inst_prints, inst_span = _flow_window(flow_recent_raw)
-        gex_struct = _gex_structure_label(spot, gex, gex_profile)
+        display = self._shown_market(ticker, spot, stored_opt, past_closes)
+        gex_struct = _gex_structure_label(display["gex_spot"], display["gex"], gex_profile)
+        if display["gex_as_of"] and gex_struct not in (GEX_MISSING, GEX_NO_CLOSE):
+            gex_struct += f" · levels of the evening of {display['gex_as_of']}"
 
         inst_call_premium = float(flow.get("inst_call", 0) or 0)
         inst_put_premium = float(flow.get("inst_put", 0) or 0)
@@ -968,6 +1021,10 @@ class EarningsPipeline:
             ticker=ticker, name=name, company=ticker, cluster=get_cluster_label(cluster),
             sector=sector,
             earnings_date=ed, earnings_time=report_time_raw, report_time_label=report_time_label,
+            day_note=(f"The {cal_raw['filed_form']} was filed on {report_date}, so this report is out. The calendar still "
+                      f"waits for it on {cal_raw['calendar_date']}."
+                      + (f" An 8-K with results came earlier, on {cal_raw['results_date']}." if cal_raw.get("results_date") else "")
+                      ) if cal_raw.get("calendar_date") else "",
             final_action=action, direction_score=direction,
             bias_label=bias_label, conviction=conviction,
             suggested_structure=suggested_structure,
@@ -999,15 +1056,16 @@ class EarningsPipeline:
             return_4w=price_changes.get("4w", ""),
             last_beat=earn_reactions.get("m1", ""),
             stock_volume=stk_vol, option_volume=opt_vol,
-            market_cap=mcap, market_cap_value=mcap_value, shown_price=spot,
+            market_cap=mcap, market_cap_value=mcap_value, shown_price=display["price"],
             total_open_interest=oi,
             rotation_quadrant=rotation_quadrant,
             rotation_basis=rotation_basis,
-            current_price=current_price,
-            gex_call_wall=_fmt_gex(gex.get("call_wall")),
-            gex_put_wall=_fmt_gex(gex.get("put_wall")),
-            gex_gamma_flip=_fmt_gex(gex.get("gamma_flip")),
-            gex_gamma_magnet=_fmt_gex(gex.get("gamma_magnet")),
+            current_price=_fmt_gex(display["price"]), price_as_of=display["price_as_of"],
+            gex_call_wall=_fmt_gex(display["gex"].get("call_wall")),
+            gex_put_wall=_fmt_gex(display["gex"].get("put_wall")),
+            gex_gamma_flip=_fmt_gex(display["gex"].get("gamma_flip")),
+            gex_gamma_magnet=_fmt_gex(display["gex"].get("gamma_magnet")),
+            gex_spot=_fmt_gex(display["gex_spot"]), gex_as_of=display["gex_as_of"],
             pre_score=self._pre_scores.get(ticker, 0.0),
             agh_points=agh.get("agh_points"),
             agh_accel=agh.get("agh_accel"),
@@ -1017,7 +1075,7 @@ class EarningsPipeline:
             detail_json=detail_json,
             trade_read=trade_read,
             trade_read_reason=trade_reason,
-            edge_ratio=round(edge_ratio, 2) if edge_ratio else 0.0,
+            edge_ratio=round(edge_ratio, 2) if edge_ratio else 0.0, earn_note=earn_note, earn_days=earn_days,
             edge_median_realized=round(edge_median, 2) if edge_median else 0.0,
             liquidity_label=liquidity,
             badges_json=json.dumps(badges),
@@ -1231,7 +1289,8 @@ def _build_earnings_detail(hist: list[dict], fin_records: list[dict] = None,
                 implied = None
 
         actual_move = None
-        am_raw = h.get("post_earnings_move_1d")
+        two_day = h.get("post_earnings_move_1d") is None and h.get("post_earnings_move_2d") is not None      # (#2819)
+        am_raw = h.get("post_earnings_move_2d" if two_day else "post_earnings_move_1d")
         if am_raw is not None:
             try:
                 actual_move = round(float(am_raw) * 100, 2)
@@ -1253,8 +1312,10 @@ def _build_earnings_detail(hist: list[dict], fin_records: list[dict] = None,
             "date": rd,
             "implied": implied,
             "actual": actual_move,
+            "two_day": two_day,
             "eps_actual": actual,
             "eps_est": estimate,
+            "eps_basis": h.get("eps_basis") or shown.eps_basis(h),      # which kind of EPS number the two are; a tape row names no source (#2777)
             "surprise_dollar": surprise_dollar,
             "surprise_pct": surprise_pct,
             "revenue_actual": revenue_actual,
@@ -1429,10 +1490,12 @@ def _institutional_flow_comment(flow: dict):
     return label + risk, inst_net, tone
 
 
-#: Board text for the inputs UW served and nothing serves now; the store gets them from ThetaData (#1860).
-WAIT_GEX = "waiting for ThetaData (#2015 GEX)"
+#: Board text for the option prints UW served and nothing serves now; the store gets them from ThetaData (#1860).
 WAIT_FLOW = "waiting for ThetaData (#2018 flow)"
-GEX_MISSING = f"GEX unavailable, {WAIT_GEX}"
+#: The GEX levels come from ThetaData's nightly chain since 17 Dec 2026, which keeps a name's levels on the two evenings
+#: before its report (``rcdata/build/options/names.REPORT_DAYS``); a name it does not hold has none (#2819).
+GEX_MISSING = "GEX unavailable: no stored options for this report"
+GEX_NO_CLOSE = "GEX unavailable: no stored close to compare the levels with"
 
 
 def _gex_structure_label(spot, gex: dict, gex_profile: dict = None) -> str:
@@ -1463,11 +1526,11 @@ def _gex_structure_label(spot, gex: dict, gex_profile: dict = None) -> str:
             gamma_flip = gamma_flip
     magnet = profile.get("magnet") or {}
 
-    if spot_f is None:
-        return GEX_MISSING
     if call_wall is None and put_wall is None and gamma_flip is None \
             and prof_regime is None and magnet.get("strike") is None:
         return GEX_MISSING
+    if spot_f is None:
+        return GEX_NO_CLOSE
 
     near = abs(spot_f) * 0.01
     parts = []

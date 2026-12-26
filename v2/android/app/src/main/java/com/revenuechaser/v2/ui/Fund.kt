@@ -76,8 +76,8 @@ private val PROVIDER_NAMES = mapOf("unusual_whales" to "Unusual Whales", "yfinan
 private const val EVENT_CHECK_DAYS = 7
 private const val NON_USD_DROP = "non_usd_currency"
 
-/** v1 `provider_health_html` as text; null on a clean run. */
-internal fun providerHealth(h: JsonObject): String? {
+/** v1 `provider_health_html` as text; null on a clean run. [then] is what helps, on a board without a Fetch. */
+internal fun providerHealth(h: JsonObject, then: String = "run Fetch again later"): String? {
     val failed = h.int("failed")
     val auth = if (h.truthy("auth_error")) h.o("auth_error") else null
     if (failed <= 0 && auth == null) return null
@@ -98,7 +98,7 @@ internal fun providerHealth(h: JsonObject): String? {
         }
         parts += "$line."
     }
-    return "Data incomplete. ${parts.joinToString(" ")} This board may be missing rows — run Fetch again later."
+    return "Data incomplete. ${parts.joinToString(" ")} This board may be missing rows — $then."
 }
 
 /** The amber lines, in v1's order: provider health, prices behind, SPY behind, IFRS, SPY missing, event blind spots,
@@ -250,9 +250,10 @@ fun helpText(head: JsonObject?): String {
         "weaker evidence; Asia Pacific and EMEA not compared)."
 }
 
-/** The fold's paragraphs in the web's order: sub-line, provenance, summary, country line, funnel, help, price, disclaimer. */
+/** The fold's paragraphs in the web's order: sub-line, provenance, summary, country line, scan line, funnel, help, price,
+ * disclaimer. */
 fun aboutLines(head: JsonObject?): List<String> =
-    listOfNotNull(SUB_LINE, provenance(head), summaryProse(head), countrySummary(head)) + funnelRows(head).map(::funnelLine) +
+    listOfNotNull(SUB_LINE, provenance(head), summaryProse(head), countrySummary(head), head?.str("scan_line")) + funnelRows(head).map(::funnelLine) +
         listOf(helpText(head), PRICE_LINE, DISCLAIMER)
 
 // ── Turnaround (W16) ──

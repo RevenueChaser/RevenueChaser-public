@@ -46,6 +46,7 @@ import duckdb
 
 from revenuechaser.core import procs
 from revenuechaser.core.config import DATA_DIR
+from revenuechaser.core.duckdb_files import file_config
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +76,7 @@ def _db_of(name: str) -> str:
 #: never written whole.
 BOARD_DBS = ("news", "welcome", "relatedness", "comovement", "asymmetric_growth", "swing_potential",
              "fundamentals", "sector_rotation", "forecast", "spx_gamma", "sec_13f", "watchlists",
-             "value_chain", "credit_report")
+             "value_chain", "credit_report", "portfolio", "backtest")
 #: The folder of the board files, beside the raw store; ``rcdata/backup.py`` copies ``boards/*.duckdb``.
 BOARDS_DIRNAME = "boards"
 
@@ -418,7 +419,7 @@ def _connect_with_retry(delays: tuple[float, ...], path: Path | None = None) -> 
     while True:
         try:
             with _ATTACH_LOCK:
-                conn = duckdb.connect(str(path))
+                conn = duckdb.connect(str(path), config=file_config())
             _register_presence(path)
             return conn
         except duckdb.Error as exc:
@@ -1254,6 +1255,31 @@ MANIFEST: dict[str, dict] = {
         "write": "append",
         "sources": [],
     },
+    # What each name on the Lifecycle board looked like the day the ledger froze it (#65): the ledger keeps a ticker, and a
+    # company that leaves the exchange drops out of the served prices, so its name, security id and CIK stand here beside the
+    # figures the rule used. Written in the ledger's own transaction (``module_lifecycle/freeze.py``); ``history`` makes it
+    # append-only, first write wins. ``board_column`` is aligned / turning / desert. Additive (no schema bump; the
+    # ``earnings_rule_record`` precedent).
+    "lifecycle_record": {
+        "db": "forecast",
+        "history": True,
+        "history_mode": "session_snapshot",
+        "key": ["forecast_date", "subject"],
+        "columns": [
+            "forecast_date DATE", "subject TEXT", "name TEXT", "security_id TEXT", "cik TEXT",
+            "board_column TEXT", "chart TEXT", "stage TEXT",
+            "fall_now DOUBLE", "fall_trough DOUBLE", "fall_with_dividends DOUBLE", "x_trough DOUBLE", "base_months INTEGER",
+            "peak DOUBLE", "peak_day DATE", "trough DOUBLE", "trough_day DATE", "from_high DOUBLE",
+            "sma150 DOUBLE", "sma200 DOUBLE", "sma200_before DOUBLE",
+            "net_income DOUBLE", "fy_end DATE", "filed DATE", "share_change DOUBLE", "share_note TEXT", "ttm_net_income DOUBLE",
+            "first_day DATE", "relisted DATE", "spin_off DATE", "odd_prints INTEGER", "dollar_volume DOUBLE",
+            "model_version TEXT", "run_id TEXT", "frozen_at DOUBLE",
+            "PRIMARY KEY (forecast_date, subject)",
+        ],
+        "kind": "tabular",
+        "write": "append",
+        "sources": [],
+    },
     # The move over the report of every frozen Earnings Radar card (#1250, plan 2026-12-04_0914 step 3): the last
     # close before the report (``anchor_*``) against the first and the fifth close after it, on the D01 nominal
     # basis. Derived from the ledger, the rule record's report day and time (else the freeze session's stored UW
@@ -1422,6 +1448,60 @@ MANIFEST: dict[str, dict] = {
             "run_id TEXT", "run_at DOUBLE", "PRIMARY KEY (sha256, seq)",
         ],
         "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "credit_report", "sources": [],
+    },
+    # Portfolio board (#1818): the owner's own positions from IBKR's daily Flex report, in their own file
+    # boards/portfolio.duckdb, written only by module_portfolio/store.py. Private: no other board, page or metric reads
+    # these tables. ``account`` is "…" and the account's last three characters.
+    "portfolio_reports": {
+        "key": ["report_date", "account"],
+        "columns": [
+            "report_date DATE", "account TEXT", "period_from DATE", "period_to DATE", "generated_at TEXT",
+            "base_currency TEXT", "positions INTEGER", "net_value DOUBLE", "adds_up BOOLEAN", "off_kinds TEXT",
+            "run_id TEXT", "run_at DOUBLE", "PRIMARY KEY (report_date, account)",
+        ],
+        "kind": "tabular", "write": "upsert", "history_mode": "event", "db": "portfolio", "sources": [],
+    },
+    "portfolio_positions": {
+        "key": ["report_date", "account", "conid"],
+        "columns": [
+            "report_date DATE", "account TEXT", "conid TEXT", "kind TEXT", "sub_kind TEXT", "symbol TEXT", "name TEXT",
+            "ticker TEXT", "currency TEXT", "fx DOUBLE", "exchange TEXT", "isin TEXT", "underlying TEXT",
+            "underlying_conid TEXT", "multiplier DOUBLE", "strike DOUBLE", "expiry DATE", "put_call TEXT",
+            "quantity DOUBLE", "price DOUBLE", "value DOUBLE", "value_base DOUBLE", "cost_price DOUBLE", "cost DOUBLE",
+            "pnl DOUBLE", "run_id TEXT", "run_at DOUBLE", "PRIMARY KEY (report_date, account, conid)",
+        ],
+        "kind": "tabular", "write": "upsert", "history_mode": "event", "db": "portfolio", "sources": [],
+    },
+    "portfolio_cash": {
+        "key": ["report_date", "account", "currency"],
+        "columns": [
+            "report_date DATE", "account TEXT", "currency TEXT", "amount DOUBLE", "run_id TEXT", "run_at DOUBLE",
+            "PRIMARY KEY (report_date, account, currency)",
+        ],
+        "kind": "tabular", "write": "upsert", "history_mode": "event", "db": "portfolio", "sources": [],
+    },
+    "portfolio_values": {
+        "key": ["value_date", "account"],
+        "columns": [
+            "value_date DATE", "account TEXT", "cash DOUBLE", "stock DOUBLE", "options DOUBLE", "bonds DOUBLE",
+            "funds DOUBLE", "total DOUBLE", "run_id TEXT", "run_at DOUBLE", "PRIMARY KEY (value_date, account)",
+        ],
+        "kind": "tabular", "write": "upsert", "history_mode": "event", "db": "portfolio", "sources": [],
+    },
+    "portfolio_status": {
+        "key": ["id"],
+        "columns": ["id TEXT PRIMARY KEY", "kind TEXT", "said TEXT", "run_id TEXT", "run_at DOUBLE"],
+        "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "portfolio", "sources": [],
+    },
+    # Backtest board (#2325): its own file boards/backtest.duckdb, written only by module_backtest/store.py. One row per
+    # run of a rule, added and never changed or deleted: the number of rules tried is part of every result.
+    "backtest_runs": {
+        "key": ["run_id"],
+        "columns": [
+            "run_id TEXT PRIMARY KEY", "rule_key TEXT", "rule JSON", "testable BOOLEAN", "tries_then INTEGER",
+            "panel TEXT", "engine INTEGER", "result JSON", "curve JSON", "run_at DOUBLE",
+        ],
+        "kind": "tabular", "write": "append", "history_mode": "operational", "db": "backtest", "sources": [],
     },
     # SPX Gamma board (SPX Gamma review 9 Nov 2026, D1-D5): its own file boards/spx_gamma.duckdb, written only by
     # module_spx_gamma/store.py. A raw day and its answers land in one transaction; UW serves no history, so they
@@ -1677,6 +1757,17 @@ def _planner_understood() -> bool:
     return _PLANNER_OK
 
 
+def _only_reads(statement) -> bool:
+    """Whether DuckDB's own type of ``statement`` says it changes no table.
+
+    ``PRAGMA table_info`` is a SELECT to DuckDB 1.x and a PRAGMA to 2.x, whose planner cannot serialize it (#2606), so
+    that one pragma is named here; any other goes on to the planner."""
+    if statement.type == duckdb.StatementType.SELECT:
+        return True
+    return (statement.type == duckdb.StatementType.PRAGMA
+            and re.match(r"\s*PRAGMA\s+table_info\s*\(", statement.query, re.IGNORECASE) is not None)
+
+
 def _history_rewrite(conn, sql: str) -> tuple[str, str, bool] | None:
     """``(table, what, checked)`` when ``sql`` would rewrite a history table on ``conn``, else None.
 
@@ -1691,7 +1782,7 @@ def _history_rewrite(conn, sql: str) -> tuple[str, str, bool] | None:
         return None
     try:
         statements = conn.extract_statements(sql)
-        if all(s.type == duckdb.StatementType.SELECT for s in statements):
+        if all(_only_reads(s) for s in statements):
             return None
         if not _planner_understood():
             return named[0], "this DuckDB's plan JSON is not the shape the guard reads", False
@@ -1895,6 +1986,14 @@ def _note_drift(conn, name: str, existing: dict[str, str], skip: list[str],
         logger.warning("rawstore: schema drift check of %s failed", name, exc_info=True)
 
 
+def _in_transaction(conn) -> bool:
+    """Whether ``conn`` has a transaction open: its id then stays the same from one statement to the next.
+
+    Asking with a second ``BEGIN`` is not an option: DuckDB refuses it *and* aborts the open transaction (#2606)."""
+    first, second = (conn.execute("SELECT txid_current()").fetchone()[0] for _ in range(2))
+    return first == second
+
+
 def _rebuild_compressed(conn, name: str, columns: list[str]) -> None:
     """One-time rebuild of a table whose ``compress`` columns are still text/JSON.
 
@@ -1909,11 +2008,9 @@ def _rebuild_compressed(conn, name: str, columns: list[str]) -> None:
     rows = [_decode_row(name, dict(zip(names, r))) for r in cur.fetchall()]
     logger.info("rawstore: compressing %s(%s) — %d rows", name, ", ".join(columns), len(rows))
     tmp = f"{name}__rebuild"
-    try:
+    own_tx = not _in_transaction(conn)       # inside atomic()/transaction() the caller's own transaction covers it
+    if own_tx:
         conn.execute("BEGIN TRANSACTION")
-        own_tx = True
-    except duckdb.TransactionException:  # called inside atomic()/transaction()
-        own_tx = False
     try:
         conn.execute(f"DROP TABLE IF EXISTS {tmp}")
         conn.execute(_ddl(name).replace(f"EXISTS {name} (", f"EXISTS {tmp} (", 1))

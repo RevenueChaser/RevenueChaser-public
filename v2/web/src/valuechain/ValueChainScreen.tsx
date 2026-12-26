@@ -8,7 +8,7 @@
  * and the run's help sentences come from the part `vc-head` (#2094, plan `2026-12-13_0950_claude-b_vc-head-part-plan.md`
  * v2); without it (not built yet, or any failure) the screen draws none of them and keeps its fixed help.
  */
-import { V2_BOARDS, nowFromSearch, openBoard, useSearch } from '../components/boards';
+import { V2_BOARDS, askedFrom, nowFromSearch, openBoard, useSearch } from '../components/boards';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -25,17 +25,18 @@ import {
   Tile,
 } from '../components';
 import { SuggestBox } from '../components/suggest';
-import { useTickerNames } from '../components/tickers';
+import { useFocal } from '../components/focal';
 import { providerHealth } from '../board/health';
 import { FilterEditor } from '../screener/editors';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
+import { useJobEnds } from '../components/jobs';
 import { barFilters, defaults, facetCounts, filtersFrom, gicsNodes, passAll, themeNodes, without } from '../screener/filters';
 import { useBoardFilters } from '../screener/filterState';
 import { runRefresh } from '../screener/refresh';
 import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
 import {
-  filingLine, firstFocal, graphIn, headOf, metaOf, partKey, pickerList, rowOf, rowsOf, syncText, unnamedNote,
-  type Graph, type VcData, type VcHead,
+  filingLine, firstFocal, graphIn, headOf, metaOf, partKey, rowsOf, syncText, unnamedNote,
+  type Graph, type Row, type VcData, type VcHead,
 } from './data';
 import {
   EVIDENCE_PAGE,
@@ -115,12 +116,6 @@ export default function ValueChainScreen() {
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const searchBox = useRef<HTMLInputElement>(null);
-  const [focal, setFocal] = useState<string | null>(null);
-  // A company asked for by a pick or a saved view, until the rows answer; `away` is one the board could not open.
-  const [asked, setAsked] = useState<string | null>(null);
-  const [away, setAway] = useState<string | null>(null);
-  const [names, askNames, namesFailed] = useTickerNames();
-  const [pickText, setPickText] = useState('');
   const [graphs, setGraphs] = useState<Record<string, GraphState>>({});
   const parts = useRef(new Map<string, Promise<unknown>>());
   // The link itself, not its row: a row number from the last company would mark a row of the next one.
@@ -143,13 +138,15 @@ export default function ValueChainScreen() {
     void runRefresh('module_value_chain/refresh').then((note) => {
       setRefreshing(false);
       setRefreshNote(note);
-      if (note === null) {
-        parts.current.clear();
-        setGraphs({});
-        setReload((n) => n + 1);
-      }
+      if (note === null) reread();
     });
   }
+  function reread() {
+    parts.current.clear();
+    setGraphs({});
+    setReload((n) => n + 1);
+  }
+  useJobEnds(BOARD, reread);
 
   // Saved views (#2187, avo "4B"): filters, search, the focal company and the evidence list's length.
   const views = useScreenViews(
@@ -160,11 +157,8 @@ export default function ValueChainScreen() {
       const q = typeof s.query === 'string' ? s.query : '';
       change({ ...filtersFrom(s.filters), q }, true);
       setQuery(q);
-      if (typeof s.focal === 'string') setAsked(s.focal);
-      else if (state === null) {
-        setFocal(null);
-        setAway(null);
-      }
+      if (typeof s.focal === 'string') picker.ask(s.focal);
+      else if (state === null) picker.reset();
       // shortcut: a view that also moves the focal company opens its evidence list short, because the focal change
       // resets "show all" after this; carry it through that effect if avo wants the long list kept.
       setAllEvidence(s.allEvidence === true);
@@ -226,48 +220,17 @@ export default function ValueChainScreen() {
   }, [editing, rows, filters, meta, now]);
   const byTicker = useMemo(() => new Map(rows.map((r) => [r.ticker, r.company])), [rows]);
 
-  const focalText = focal !== null && byTicker.has(focal) ? `${focal} — ${byTicker.get(focal)?.name || focal}` : '';
-
-  // v1 `rebuildOptions`: a focal company filtered out gives way to the first visible one.
-  useEffect(() => {
-    if (data === null) return;
-    if (focal !== null && visible.some((r) => r.ticker === focal)) return;
-    const next = focal === null ? firstFocal(data, visible) : visible[0]?.ticker ?? null;
-    setFocal(next);
-  }, [data, visible, focal]);
-
-  // The full ticker list, once the board is there: the box needs it to know a ticker that is not on this board (#2677).
-  useEffect(() => {
-    if (data !== null) askNames();
-  }, [data, askNames]);
-
-  // A name that is not here is said, and the open company stays (#2627). A board that did not load says only that.
-  useEffect(() => {
-    if (loaded.status === 'loading' || asked === null) return;
-    if (data === null) {
-      setAway(loaded.status === 'no data' ? asked.trim().toUpperCase() : null);
-      setAsked(null);
-      return;
-    }
-    const row = rowOf(visible, asked);
-    if (row !== undefined) setFocal(row.ticker);
-    if (row === undefined || row.ticker === focal) setPickText(focalText);
-    setAway(row === undefined ? asked.trim().toUpperCase() : null);
-    setAsked(null);
-  }, [loaded.status, data, visible, asked, focal, focalText]);
-
-  // The words are for one pick: once its row can be seen they are over, also when a filter hides it again.
-  useEffect(() => {
-    if (away !== null && rowOf(visible, away) !== undefined) setAway(null);
-  }, [away, visible]);
+  const [from] = useState(() => askedFrom(address));
+  const first = useCallback((list: readonly Row[]) => (data === null ? null : firstFocal(data, list)), [data]);
+  const picker = useFocal({ status: loaded.status, rows, visible, first, asked: from });
+  const { focal, away } = picker;
 
   useEffect(() => {
     if (focal === null) return;
-    setPickText(focalText);
     setSelectedLink(null);
     setNodeInfo(null);
     setAllEvidence(false);
-  }, [focal, focalText]);
+  }, [focal]);
 
   const loadGraph = useCallback(
     (ticker: string) => {
@@ -358,11 +321,6 @@ export default function ValueChainScreen() {
   };
   const focalCompany = focal ? byTicker.get(focal) : undefined;
   const filing = filingLine(focalCompany);
-  const typed = pickText === focalText ? '' : pickText.trim();
-  const { suggestions, foot, unpicked } = useMemo(
-    () => pickerList(visible, rows, names, typed, focal, namesFailed),
-    [visible, rows, names, typed, focal, namesFailed],
-  );
   const missing = selected === null ? null : missingReason(ranked[selected], ranked, drawn);
 
   const graphBody = (() => {
@@ -398,7 +356,7 @@ export default function ValueChainScreen() {
       onSelectBoard={openBoard}
       appBar={
         <AppBar
-          command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} onPickTicker={setAsked} />}
+          command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} />}
           freshness={{ tone: loaded.status === 'ready' ? 'pos' : loaded.status === 'down' ? 'neg' : 'amber', label: loaded.status }}
           nowMs={nowMs}
           account="avo"
@@ -497,13 +455,7 @@ export default function ValueChainScreen() {
         <div className="rc-vc-pick" data-rc="vc-pick">
           <span className="rc-vc-pick-label">Ticker</span>
           <SuggestBox
-            value={pickText}
-            onChange={setPickText}
-            suggestions={suggestions}
-            onPick={(s) => setAsked(s.id)}
-            onFirstUse={askNames}
-            unpicked={unpicked}
-            foot={foot}
+            {...picker.box}
             label="Focal company: ticker or name"
             placeholder="Search ticker or name"
           />
@@ -520,9 +472,7 @@ export default function ValueChainScreen() {
         </div>
         {away !== null && (
           <Notice tone="amber" detail={focal === null ? undefined : `${focal} stays open.`}>
-            {rowOf(rows, away) !== undefined
-              ? `${away} is hidden by your filters.`
-              : `${away} is not on this board${rowOf(names, away) === undefined ? '.' : ': it has no supplier or customer link.'}`}
+            {away.hidden ? `${away.ticker} is hidden by your filters.` : `${away.ticker} is not on this board${away.known ? ': it has no supplier or customer link.' : '.'}`}
           </Notice>
         )}
         <div className="rc-vc-panels" data-side={side ? 'true' : 'false'} data-rc="vc-panels">

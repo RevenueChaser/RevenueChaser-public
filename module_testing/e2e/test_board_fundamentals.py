@@ -40,7 +40,7 @@ def _rows(dashboard) -> list[dict]:
 
 def _fetch(dashboard):
     """A Refresh shows the last Fetch and never re-scores (K4, #383 R1): the tests that read rows Fetch first."""
-    job = dashboard.run_job("/run/module_fundamentals")
+    job = dashboard.run_job("/run/module_fundamentals", mode="fetch")
     dashboard.wait_until_idle()
     assert job.ok, job
     return job

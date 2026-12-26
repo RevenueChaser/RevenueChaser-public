@@ -163,8 +163,11 @@ for (const { width, height } of VIEWPORTS) {
 
     // F9 (CT `:419`): rows start on the first screen, at 1187 and 412 (1884 has more room than 1187).
     const first = width === 412 ? '[data-rc="table"] [data-rc="row-card"]' : '[data-rc="table"] .rc-tr:not(.rc-tr-head)';
-    const top = await page.locator(first).first().evaluate((el) => el.getBoundingClientRect().top);
-    expect(top, 'the first row starts above the fold').toBeLessThan(height);
+    // Asked until it holds: after the scroll back up the windowed table draws its first rows on a later frame, and
+    // until then its first drawn row is still one of the bottom's.
+    await expect
+      .poll(() => page.locator(first).first().evaluate((el) => el.getBoundingClientRect().top), { message: 'the first row starts above the fold' })
+      .toBeLessThan(height);
 
     mkdirSync(SHOTS, { recursive: true });
     await page.screenshot({ path: join(SHOTS, `screener-fundamentals-${width}-light.png`), fullPage: true });
@@ -223,7 +226,7 @@ test('beside the open detail rail some columns step aside and no figure of the o
   await expect(head).toContainText('Ro40');
   await expect(page.locator('[data-rc="detail-rail"]')).toContainText('Period');
   expect(await cutFigures(page)).toEqual([]);
-  await page.locator('[data-rc="detail-rail"] button').first().click();
+  await page.locator('[data-rc="detail-rail"]').getByRole('button', { name: 'Close' }).click();
   await expect(head).toContainText('Period');
 
   await page.getByText(/^Turnaround \d/).first().click();
@@ -366,3 +369,92 @@ test('a threshold moved by keyboard counts the points again (AG3)', async ({ pag
   await expect(slider.locator('[data-rc="slider-value"]')).toHaveText('100%');
   await expect(first).toContainText('G 2/3');
 });
+
+/** Lifecycle through the same screen (RC-public #65), over the unit tier's invented companies with the widest figures the board
+ * can carry repeated to 300. */
+const LIFECYCLE = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'screener', 'lifecycle.sample.json'), 'utf8'));
+
+async function openLifecycle(page: Page, width: number, height: number) {
+  const base = LIFECYCLE.envelope.data.rows as Array<Record<string, unknown>>;
+  const rows = Array.from({ length: MAIN_ROWS }, (_, i) =>
+    i < base.length ? base[i] : {
+      ...base[i % base.length], ticker: `WDE${i}`, price: 1234.56, change_1d: 0.1012, change_1w: -0.1234, market_cap: 49.87e9,
+      net_income: -12.34e9, share_change: 1.2345, fall_now: -0.9876, fall_trough: -0.9987, x_trough: 123.45, base_months: 180,
+      ...(i % 7 === 0 ? { name: 'Northwind Semiconductor Manufacturing Holdings Ltd' } : {}),
+    });
+  const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.context().route(/\/api\/v1\/boards\/module_lifecycle$/, (route) => route.fulfill(json({ ...LIFECYCLE.envelope, data: { rows } })));
+  await page.context().route(/\/api\/v1\/boards\/module_lifecycle\/part\/lifecycle-head$/, (route) => route.fulfill(json({ data: LIFECYCLE.head })));
+  await page.context().route(/\/api\/v1\/proxy\/api\/watchlists$/, (route) => route.fulfill(json({ ok: true, lists: [] })));
+  await page.setViewportSize({ width, height });
+  await page.goto('/?view=board&board=module_lifecycle');
+  await expect(page.locator('[data-rc="table"]').first()).toBeVisible();
+}
+
+for (const { width, height } of VIEWPORTS) {
+  test(`the Lifecycle screener at ${width} px: no sideways scroll, its grid, nothing cut`, async ({ page }) => {
+    await openLifecycle(page, width, height);
+    await expect(page.locator('[data-rc="screener"]')).toContainText('A screen, not a tested buy signal.');
+    expect(await sidewaysScroll(page)).toEqual({ page: 0, pane: 0 });
+    if (width === 412) {
+      await expect(page.locator('[data-rc="table"] [data-rc="row-card"]').first()).toBeVisible();
+      return;
+    }
+    await expect(page.locator('.rc-tr-head')).toContainText('Shares 1Y');
+    const miss = await gridMisses(page);
+    expect(miss.cells).toBeGreaterThan(0);
+    expect(Math.max(miss.edge, miss.align, miss.clip)).toBeLessThanOrEqual(0.5);
+    expect(await cutFigures(page)).toEqual([]);
+    // Beside the open rail the low, the profit, the shares and the cap step aside; the rail shows them.
+    await page.locator('.rc-tr[data-clickable="true"]').first().click();
+    await expect(page.locator('[data-rc="detail-rail"]')).toContainText('Peak $310.50 on 19 Nov 2021');
+    if (width === 1187) await expect(page.locator('.rc-tr-head')).not.toContainText('Shares 1Y');
+    expect(await cutFigures(page)).toEqual([]);
+    expect(await sidewaysScroll(page)).toEqual({ page: 0, pane: 0 });
+  });
+}
+
+/** Chart Setups through the same screen (RC-public #68), its invented companies with the widest figures repeated to 300 a list. */
+const CHART_SETUPS = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'screener', 'chartSetups.sample.json'), 'utf8'));
+
+async function openChartSetups(page: Page, width: number, height: number) {
+  const many = (base: Array<Record<string, unknown>>) => Array.from({ length: MAIN_ROWS }, (_, i) =>
+    i < base.length ? base[i] : {
+      ...base[i % base.length], ticker: `WDE${i}`, price: 1234.56, r1: 1.7712, r5: -0.1234, market_cap: 499.87e9, gap: 0.8437, volx: 1234.5,
+      in_range: 1, r60_before: 12.3456, over21: 1.3123, le200: -0.1234, over200: 12.3456, atr14: 0.1234, high252: -0.9876,
+      ...(i % 7 === 0 ? { name: 'Northwind Semiconductor Manufacturing Holdings Ltd' } : {}),
+    });
+  const { episodic_pivot, squeeze, ema200_touch } = CHART_SETUPS.envelope.data;
+  const envelope = { ...CHART_SETUPS.envelope, data: { episodic_pivot: many(episodic_pivot), squeeze: many(squeeze), ema200_touch: many(ema200_touch) } };
+  const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.context().route(/\/api\/v1\/boards\/module_chart_setups$/, (route) => route.fulfill(json(envelope)));
+  await page.context().route(/\/api\/v1\/boards\/module_chart_setups\/part\/chart-setups-head$/, (route) => route.fulfill(json({ data: CHART_SETUPS.head })));
+  await page.context().route(/\/api\/v1\/proxy\/api\/watchlists$/, (route) => route.fulfill(json({ ok: true, lists: [] })));
+  await page.setViewportSize({ width, height });
+  await page.goto('/?view=board&board=module_chart_setups');
+  await expect(page.locator('[data-rc="table"]').first()).toBeVisible();
+}
+
+for (const { width, height } of VIEWPORTS) {
+  test(`the Chart Setups screener at ${width} px: no sideways scroll, its grid, nothing cut`, async ({ page }) => {
+    await openChartSetups(page, width, height);
+    for (const [tab, last] of [['Episodic Pivot', '60 days before'], ['Squeeze', 'From 52-week high'], ['EMA 200 touch', 'From 52-week high']]) {
+      await page.locator('.rc-segment', { hasText: tab }).click();
+      await expect(page.locator('[data-rc="setup"]')).toContainText('Not measured');
+      expect(await sidewaysScroll(page)).toEqual({ page: 0, pane: 0 });
+      if (width === 412) {
+        await expect(page.locator('[data-rc="table"] [data-rc="row-card"]').first()).toBeVisible();
+        continue;
+      }
+      await expect(page.locator('.rc-tr-head')).toContainText(last);
+      const miss = await gridMisses(page);
+      expect(miss.cells).toBeGreaterThan(0);
+      expect(Math.max(miss.edge, miss.align, miss.clip)).toBeLessThanOrEqual(0.5);
+      expect(await cutFigures(page)).toEqual([]);
+      await page.locator('.rc-tr[data-clickable="true"]').first().click();
+      await expect(page.locator('[data-rc="detail-rail"]')).toContainText('52-week high');
+      expect(await cutFigures(page)).toEqual([]);
+      expect(await sidewaysScroll(page)).toEqual({ page: 0, pane: 0 });
+    }
+  });
+}

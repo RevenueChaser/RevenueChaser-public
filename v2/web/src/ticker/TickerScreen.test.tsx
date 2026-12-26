@@ -1,0 +1,142 @@
+/** @vitest-environment jsdom */
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import type { Answer as Financials } from '../financials/data';
+import financials from '../financials/financials.sample.json';
+import news from '../news/news.sample.json';
+import type { Answer } from './data';
+import file from './ticker.sample.json';
+import TickerScreen from './TickerScreen';
+
+/** The ticker page against a door that answers from here. `ticker.sample.json` is what the route itself answers for the
+ * invented companies (`app/tests/company_rows.py` `web_sample`). */
+const sample = file as unknown as Record<'full' | 'alone' | 'turnaround' | 'unknown' | 'broken', Answer>;
+type Route = [when: RegExp, body: unknown, status?: number];
+const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(structuredClone(body)) } as Response);
+const models = { ...(financials.nord as unknown as Financials), ok: true };
+const ROUTES: Route[] = [
+  ...Object.entries({ NWND: sample.full, LONE: sample.alone, INTC: sample.turnaround, ZZZZ: sample.unknown }).map(([t, body]): Route => [new RegExp(`/api/company/v2\\?ticker=${t}(&refresh=1)?$`), body]),
+  [/\/api\/financials\/v2\?ticker=/, models],
+  [/\/api\/news\/ticker\//, { ok: true, ...news.stock.AAAA }],
+  [/\/api\/news\/call\//, { ok: true, card: news.call.AAAA }],
+  [/\/api\/watchlists$/, { ok: true, lists: [{ id: 'core', name: 'Core', group: 'Your lists', count: 1, tickers: ['NWND'] }] }],
+];
+
+function open(address = 'ticker=NWND', more: Route[] = []) {
+  window.history.replaceState(null, '', `/?view=ticker&now=2026-12-23T09:00:00Z&${address}`);
+  const calls: Array<{ url: string; method: string }> = [];
+  const routes = [...more, ...ROUTES];
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+    calls.push({ url: String(url).replace(/^.*\/api\/v1\/(proxy)?/, ''), method: init?.method ?? 'GET' });
+    const hit = routes.find(([when]) => when.test(String(url)));
+    return hit === undefined ? json({}, 404) : json(hit[1], hit[2]);
+  }));
+  return { ...render(<TickerScreen />), calls };
+}
+const part = (name: string) => document.querySelector(`[data-rc="${name}"]`);
+const card = (board: string) => document.querySelector<HTMLElement>(`.rc-tk-card[data-board="${board}"]`);
+const settled = (ticker = 'NWND') => waitFor(() => expect(part('ticker-head')?.textContent).toContain(ticker));
+const own = (calls: Array<{ url: string }>) => calls.map((c) => c.url).filter((u) => /company|financials|news|watchlists/.test(u));
+
+beforeEach(() => window.localStorage.clear());
+afterEach(() => vi.unstubAllGlobals());
+
+it('one company on one page: who it is, its price, the valuation and a card per board, in five reads and no job', async () => {
+  const { calls } = open();
+  await settled();
+  await waitFor(() => expect(card('module_financials')?.textContent).toContain('$64.48'));
+  await waitFor(() => expect(card('module_news')?.textContent).toContain('Earnings call 2026Q4 · Raised'));
+  expect(part('ticker-head')?.textContent).toMatch(/Northwind Semiconductor.*Nasdaq.*Technology.*Semiconductors.*S&P 500.*Reports12\/24 AM/);
+  expect(part('ticker-quote')?.textContent).toMatch(/^\$399\.00\+0\.25% on the close before.*Market cap \$410B of 21 Dec.*Close of 22 Dec.*52 weeks/);
+  expect([...document.querySelectorAll('[data-rc="ticker-returns"] .rc-tile-label')].map((e) => e.textContent)).toEqual(['1W', '1M', '3M', '6M', 'YTD', '1Y', '3Y', '5Y']);
+  // the menu's order, News among the boards that the page's own read brings
+  expect([...document.querySelectorAll('[data-rc="ticker-cards"] > .rc-tk-card')].map((e) => e.getAttribute('data-board'))).toEqual([
+    'module_news', 'module_fundamentals', 'module_swing_potential', 'module_asymmetric_growth', 'module_leaps', 'module_earnings_radar',
+    'module_sec_13f', 'module_value_chain', 'module_relatedness', 'module_comovement', 'analysts', 'module_watchlists',
+  ]);
+  expect(part('ticker-absent')).toBeNull();
+  expect(card('analysts')?.textContent).toMatch(/December 2026, 41 ratings.*Strong buy11.*Buy23.*Hold6.*Sell1.*Strong sell0/);
+  expect(card('analysts')?.querySelector('a')).toBeNull();
+  expect(card('module_watchlists')?.textContent).toContain('Core1 name');
+  expect(own(calls).sort()).toEqual(['/api/company/v2?ticker=NWND', '/api/financials/v2?ticker=NWND', '/api/news/call/NWND', '/api/news/ticker/NWND', '/api/watchlists']);
+  expect(calls.every((c) => c.method === 'GET')).toBe(true);
+});
+
+it('REFRESH reads again past what the door kept; a read that fails keeps what stood', async () => {
+  const { calls } = open();
+  await settled();
+  calls.length = 0;
+  fireEvent.click(screen.getByRole('button', { name: 'REFRESH' }));
+  await waitFor(() => expect(own(calls)).toEqual(expect.arrayContaining(['/api/company/v2?ticker=NWND&refresh=1', '/api/financials/v2?ticker=NWND&refresh=1', '/api/watchlists'])));
+  vi.stubGlobal('fetch', vi.fn(() => json({ ok: false, error: 'the door is away' }, 502)));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'REFRESH' }).hasAttribute('disabled') || screen.getByRole('button', { name: 'REFRESH' }).getAttribute('aria-disabled') === 'true').toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: 'REFRESH' }));
+  await waitFor(() => expect(document.body.textContent).toContain('it could not be read again now (the door is away)'));
+  expect(part('ticker-head')?.textContent).toContain('Northwind Semiconductor');
+});
+
+it('a company on no board: no empty cards, one line that says why for each', async () => {
+  open('ticker=LONE');
+  await settled('LONE');
+  expect([...document.querySelectorAll('[data-rc="ticker-cards"] > .rc-tk-card')].map((e) => e.getAttribute('data-board'))).toEqual(['module_news', 'module_watchlists']);
+  expect(document.body.textContent).toContain('No card on this page for Welcome, Portfolio, SPX Gamma, VIX, Sector Rotation, Credit Report, Lifecycle, Chart Setups, Backtest.');
+  expect(part('ticker-absent')?.textContent).toContain('LEAPS (no far-dated contract in the newest session)');
+  expect(document.body.textContent).toContain('No daily bars stored for LONE.');
+  expect(document.body.textContent).toContain('No analyst rating counts stored.');
+  expect(part('ticker-chart')).toBeNull();
+});
+
+it('each board that could not be read says why on its own card, and the others stand', async () => {
+  open('ticker=NWND', [[/\/api\/company\/v2/, sample.broken]]);
+  await settled();
+  expect(card('module_sec_13f')?.textContent).toContain('The board is being written: its parts are of two runs.');
+  expect(card('module_asymmetric_growth')?.textContent).toContain('written by another version');
+  expect(card('module_value_chain')?.textContent).toContain('No data yet');
+  expect(card('module_fundamentals')?.textContent).toContain('44.9');
+  expect(document.body.textContent).toContain('the prices file is being replaced');
+  expect(card('analysts')?.textContent).toContain('Could not be read');
+});
+
+it('a slice its reader cannot read is that card’s fault alone', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const odd = structuredClone(sample.full);
+  for (const c of odd.cards) if (c.board === 'module_comovement') c.slice = { groups: null };
+  open('ticker=NWND', [[/\/api\/company\/v2/, odd]]);
+  await settled();
+  expect(card('module_comovement')?.textContent).toContain('Co-movement could not be drawn from its file.');
+  expect(card('module_leaps')?.textContent).toContain('7,855');
+  vi.restoreAllMocks();
+});
+
+it('an unknown ticker, and none at all, are said in words', async () => {
+  const { unmount } = open('ticker=ZZZZ');
+  await waitFor(() => expect(document.body.textContent).toContain('ZZZZ is not in the ticker list.'));
+  expect(part('ticker-cards')).toBeNull();
+  unmount();
+  const none = open('');
+  expect(document.body.textContent).toContain('No ticker in the address.');
+  none.unmount();
+  const { calls } = open('ticker=..%2Fx');
+  expect(document.body.textContent).toContain('“../x” is not a ticker.');
+  expect(own(calls)).toEqual(['/api/watchlists']);
+});
+
+it('a related company is a press away, and nothing of the last one stays on its page', async () => {
+  const next = { ...structuredClone(sample.alone), ticker: 'BRIO', name: 'Brio Payments Holdings' };
+  open('ticker=NWND&range=5Y', [[/\/api\/company\/v2\?ticker=BRIO$/, next]]);
+  await settled();
+  act(() => void fireEvent.click(screen.getByRole('link', { name: 'BRIO · Brio Payments Holdings' })));
+  expect(window.location.search).toBe('?view=ticker&ticker=BRIO');
+  expect(document.body.textContent).not.toContain('Northwind');
+  await settled('BRIO');
+});
+
+it('the range is a press, and the address keeps it', async () => {
+  open();
+  await settled();
+  expect(part('ticker-chart')?.textContent).toContain('the last 253 sessions');
+  fireEvent.click(screen.getByRole('button', { name: '1M' }));
+  expect(new URLSearchParams(window.location.search).get('range')).toBe('1M');
+  expect(part('ticker-chart')?.textContent).toContain('the last 22 sessions');
+});

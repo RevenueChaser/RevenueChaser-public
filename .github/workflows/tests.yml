@@ -136,6 +136,7 @@ jobs:
           python scripts/select_tests.py "$BASE" ${PR_FLAG} ${FULL_REASON:+--full "$FULL_REASON"}
       - id: android
         # The Android app (#1766): its Gradle job runs only for a pull request that touches v2/android/
+        # or a sample file that ties the phone to the web's answers
         # (avo 6 Dec 2026 19:20 Amsterdam, typed in the APK thread: "tests.yml'e Android Gradle job'unu ekle").
         if: github.event_name == 'pull_request'
         working-directory: revenuechaser
@@ -145,7 +146,7 @@ jobs:
           # A failed diff (no merge-base, a missing base ref) runs the Android job, never skips it (#2246, xs3-24-I2).
           if ! changed=$(git diff --name-only "$BASE"...HEAD); then
             echo "::warning::git diff against $BASE failed; the Android job runs"; echo "android=true" >> "$GITHUB_OUTPUT"
-          elif printf '%s\n' "$changed" | grep -q '^v2/android/'; then echo "android=true" >> "$GITHUB_OUTPUT"; fi
+          elif printf '%s\n' "$changed" | grep -Eq '^v2/android/|^v2/web/src/.*\.sample\.json$'; then echo "android=true" >> "$GITHUB_OUTPUT"; fi
       - id: dfss
         # A pull request that starts a new design (a schema-version value changes, a provider or dataset file is
         # added, a v2 board is added) carries its DFSS acceptance table, a `DFSS: <plan path>.md` line or

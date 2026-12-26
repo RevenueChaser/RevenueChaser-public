@@ -3,7 +3,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { setDensity } from '../theme/density';
-import { CommandBox, ScreenToolbar } from './shell';
+import { CommandBox, ScreenToolbar, Shell } from './shell';
 import { forgetTickerNames } from './tickers';
 
 /** #2187 (avo "tam bir universal design"): six controls in one order on every screen; a greyed one says why. */
@@ -47,16 +47,20 @@ describe('screen toolbar', () => {
   });
 });
 
-/** #2269 UXV2A-F10: a screen with nowhere to take a ticker does not offer tickers; one that has a route still does. */
+/** avo 25 Dec 2026 (C32): a ticker opens its own page from every screen. */
 describe('command box', () => {
   const boards = [{ key: 'module_value_chain', name: 'Value Chain' }];
-  it('asks for a board only when the screen takes no ticker', () => {
-    const { container } = render(<CommandBox boards={boards} onPickBoard={() => undefined} />);
-    expect(container.querySelector('input')?.getAttribute('placeholder')).toBe('Board');
-  });
-  it('asks for a ticker or a board where a ticker has a route', () => {
-    const { container } = render(<CommandBox boards={boards} onPickBoard={() => undefined} onPickTicker={() => undefined} />);
-    expect(container.querySelector('input')?.getAttribute('placeholder')).toBe('Ticker or board');
+  it('takes a ticker to its own page from any screen', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ tickers: [{ ticker: 'VAL', name: 'Valaris' }] }) })));
+    window.history.replaceState(null, '', '/?view=board&board=module_vix');
+    const { getByRole, findByRole } = render(<CommandBox boards={boards} onPickBoard={() => undefined} />);
+    const box = getByRole('combobox', { name: 'Ticker or board' });
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: 'val' } });
+    await findByRole('option', { name: /Valaris/ });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(window.location.search).toBe('?view=ticker&ticker=VAL');
+    vi.unstubAllGlobals();
   });
   it('Enter on a list closed with Escape opens it again; only the next Enter takes the row', () => {
     const picked = vi.fn();
@@ -85,4 +89,14 @@ describe('command box', () => {
     vi.unstubAllGlobals();
     forgetTickerNames();
   });
+});
+
+/** avo 23 Dec 2026: v1's picture stands at the head of the rail in v2 too. */
+it('draws the RevenueChaser mark first in the rail, above the boards', () => {
+  const { container } = render(
+    <Shell boards={[{ key: 'a', name: 'A' }]} active="a" onSelectBoard={() => undefined} appBar={null} statusBar={null}>x</Shell>,
+  );
+  const first = container.querySelector('[data-rc="sidebar"]')!.firstElementChild!;
+  expect(first.getAttribute('data-rc')).toBe('brand');
+  expect(first.querySelector('img')?.getAttribute('src')).toMatch(/brand/);
 });

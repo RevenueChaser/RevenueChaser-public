@@ -92,6 +92,20 @@ export function Panel({
   );
 }
 
+/** A list of names with their values, one to a line; a `strong` line is the list's result. */
+export function PairList({ rows, muted = false }: { rows: ReadonlyArray<readonly [label: ReactNode, value: ReactNode, strong?: boolean]>; muted?: boolean }) {
+  return (
+    <dl className="rc-pairs" data-muted={muted || undefined}>
+      {rows.map(([label, value, strong], i) => (
+        <div key={typeof label === 'string' ? label : i} data-strong={strong || undefined}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export type TileProps = {
   label: string;
   value: string;
@@ -101,8 +115,8 @@ export type TileProps = {
   sparkline?: readonly number[];
   /** The sparkline's series is one where a rise is bad news (#2098). */
   upIsBad?: boolean;
-  /** A figure below its gate, as v1's "stat warn" (Value Chain precision, #2094). */
-  tone?: 'warn';
+  /** `warn`: a figure below its gate, as v1's "stat warn" (Value Chain precision, #2094); `pos` and `neg`: its sign. */
+  tone?: 'warn' | 'pos' | 'neg';
 };
 
 /** `tile`: caps label · big value · delta chip · comparison line · optional sparkline (contract §9). */
@@ -150,7 +164,7 @@ export function JudgementCard({ title, verdict, tone, metrics, rationale }: Judg
 
 export type LegendProps = {
   /** The legend names every series, in words, with its own number where it has one (contract §10). */
-  entries: ReadonlyArray<{ name: string; token: string; value?: string }>;
+  entries: ReadonlyArray<{ name: string; token: string; value?: string; strength?: number }>;
 };
 
 /** `legend`: a colour key with no names is incomplete (contract §10). */
@@ -159,7 +173,7 @@ export function Legend({ entries }: LegendProps) {
     <ul className="rc-legend" data-rc="legend">
       {entries.map((entry) => (
         <li className="rc-legend-row" key={entry.name}>
-          <span className="rc-legend-swatch" style={{ background: `var(${entry.token})` }} aria-hidden="true" />
+          <span className="rc-legend-swatch" style={{ background: `var(${entry.token})`, opacity: entry.strength }} aria-hidden="true" />
           <span className="rc-legend-name">{entry.name}</span>
           {entry.value !== undefined && <span className="rc-legend-value">{entry.value}</span>}
         </li>

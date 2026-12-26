@@ -397,8 +397,9 @@ CONCEPTS = {
     # (claude-coordinator notes/revenuechaser/notes/2026-11-13_1515_737-debt-free-inference-measurement.md): six
     # of the 307 names the inference would have called debt-free do tag a borrowing, under one of these concepts
     # -- TRN and CENX (5,442 m and 548 m combined debt, 272.8 m and 36.6 m interest paid) were read as net cash,
-    # though neither passes a gate, so neither was ever rendered. They are NOT in ``facts.DEBT_LINES`` or ``facts.FALLBACK_DEBT_LINES``, so no ``total_debt``
-    # moves: ``module_fundamentals/debt.py`` reads them only to take a name OUT of the inference.
+    # though neither passes a gate, so neither was ever rendered. They are NOT in ``facts.DEBT_LINES`` or ``facts.FALLBACK_DEBT_LINES``, so none is
+    # summed: ``module_fundamentals/debt.py`` takes a name OUT of the inference on them, and ``facts._not_a_part``
+    # refuses a total the first three contradict (#2658; the combined amount then is the total).
     # ``DebtInstrumentCarryingAmount`` is one instrument's carrying amount, not a balance (see the comment above
     # and ``rcdata/.../facts.py``), so it stays out of every total -- but a filer that tags it has debt.
     "notes_and_loans_payable": (["NotesAndLoansPayable"], "USD"),
@@ -473,7 +474,7 @@ _DEBT_COMPONENT_FIELDS = frozenset({
     "other_lt_debt", "senior_notes_noncurrent", "loans_payable_noncurrent", "secured_debt_noncurrent",
     "bank_loans_noncurrent", "other_lt_debt_noncurrent", "line_of_credit_current", "loans_payable_current",
     "senior_notes_current", "short_term_bank_loans",
-    # #737's presence signals. Collected like the rest, summed nowhere, read only by the debt-free inference.
+    # #737's presence signals. Collected like the rest, summed nowhere (the comment at their concepts).
     "notes_and_loans_payable", "debt_combined_total", "unsecured_debt", "debt_instrument_carrying_amount",
     "loans_payable_to_bank_current", "other_loans_payable_current", "other_notes_payable_current",
     "operating_lease_noncurrent", "operating_lease_current", "finance_lease_total", "operating_lease_total"})
@@ -542,7 +543,12 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 # 8: an IFRS filer's ``LongtermBorrowings`` is its noncurrent line when its ``Borrowings`` holds it plus the current
 #    borrowings, which are then added to total_debt (facts._ifrs_long_term_is_noncurrent, #2273 item 2).
 # 9: two more cash tags where the mapped ones report nothing (``_fill_cash``, #2063 T13).
-EXTRACT_VERSION = 9
+# 10: a total_debt that a larger debt line of its own sheet contradicts is the filer's combined amount or unknown
+#    (facts._not_a_part, #2658), and both units of an IFRS concept in one currency are converted (facts._in_usd, #2432).
+# 11: a filer that reports in USD now is served the USD figures of its USD reports before our conversions
+#    (facts._usd_reports, #2840); a total_debt below zero, or of a converted line and one
+#    restated in USD since, is unknown (facts._not_a_part, #2758).
+EXTRACT_VERSION = 11
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool

@@ -148,9 +148,8 @@ def day_ivs(day: date, spot: float, contracts: list[dict]) -> float | None:
     return chain.iv30(day, rows)
 
 
-def root_rows(root: str, m: date, prov: dict) -> list[dict]:
-    """``iv_daily`` rows of one root's month."""
-    ticker = alpaca_chain.spine_ticker(root)
+def root_rows(root: str, ticker: str, m: date, prov: dict) -> list[dict]:
+    """``iv_daily`` rows of one root's month; ``ticker`` is the root's name in the spine (``chain.far.spine_names``)."""
     closes = ({r["created"][:10]: c for r in _rows(answer_path(root, m, "stock")) if (c := _num(r.get("close")))}
               if m >= STOCK_FROM else store_closes(ticker))
     by_day: dict[str, list[dict]] = {}
@@ -168,11 +167,10 @@ def root_rows(root: str, m: date, prov: dict) -> list[dict]:
     return out
 
 
-def daily_rows(root: str, m: date, prov: dict) -> list[dict]:
+def daily_rows(root: str, ticker: str, m: date, prov: dict) -> list[dict]:
     """``option_daily`` rows of one root's month up to ``DAILY_TO``: contracts, expiries, call and put volume from the
     eod, call and put open interest from the oi file where the root holds one (stamped D, the close before D, as the
     evening chain's), and the close. The exposure and premium fields stay NULL: no greeks or quotes here."""
-    ticker = alpaca_chain.spine_ticker(root)
     closes = ({r["created"][:10]: c for r in _rows(answer_path(root, m, "stock")) if (c := _num(r.get("close")))}
               if m >= STOCK_FROM else store_closes(ticker))
     def put(r) -> bool:
@@ -237,6 +235,7 @@ class ThetaDataIvHistory:
         names = roots()
         state["roots"] = len(names)
         jobs = missing(names)
+        ticker_of = chain.far.spine_names(names)
         start, lock = ctx.clock(), threading.Lock()
         count = ctx.count
         ctx.count = lambda *a, **k: _locked(lock, count, *a, **k)
@@ -248,7 +247,7 @@ class ThetaDataIvHistory:
                 return "budget"
             span = {"start_date": f"{m:%Y%m%d}", "end_date": f"{month_end(m):%Y%m%d}"}
             path, params = (("option/history/eod", {"symbol": root, "expiration": "*", **span}) if stem == "eod"
-                            else ("stock/history/eod", {"symbol": root, **span}))
+                            else ("stock/history/eod", {"symbol": chain.far.stock_symbol(ticker_of[root]), **span}))
             try:
                 got = thetadata.get(ctx, path, params)
             except base.SourceError as e:            # ProviderStop is no SourceError: it stops the pass
@@ -279,13 +278,14 @@ class ThetaDataIvHistory:
         rows: list[dict] = []
         daily: list[dict] = []
         done: dict[str, int] = {}
+        ticker_of = chain.far.spine_names({raw.parent.name for raw in raws})
         for raw in raws:
             root = raw.parent.name
             done[root] = oi_files(root)              # before its rows: a file copied in meanwhile types it again
             prov = {"source": ROW_SOURCE, "fetched_at": 0.0, "run_id": ctx.run_id, "observed": True}
             for m in months():                       # fetched_at 0: the evening chain's own rows of a day win
-                rows += root_rows(root, m, prov)
-                daily += daily_rows(root, m, {**prov, "fetched_at": time.time()})   # a re-type's row wins
+                rows += root_rows(root, ticker_of[root], m, prov)
+                daily += daily_rows(root, ticker_of[root], m, {**prov, "fetched_at": time.time()})   # a re-type's row wins
         if rows:
             out += tables.upsert(SOURCE, tables.IV_DAILY, rows)
         if daily:

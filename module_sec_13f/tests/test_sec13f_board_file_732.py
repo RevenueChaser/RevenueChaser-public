@@ -7,6 +7,8 @@ quarter the file holds as closed keeps its rows whatever a later build says.
 """
 from __future__ import annotations
 
+from datetime import date
+
 import duckdb
 import pytest
 
@@ -14,6 +16,7 @@ from revenuechaser.core import ownership, rawstore
 from revenuechaser.module_sec_13f import engine, store
 
 Q1, Q2, Q3 = "2026-03-31", "2026-06-30", "2026-09-30"
+P1 = "2025-12-31"
 P0 = "2018-12-31"                                   # before engine.START_QUARTER: the board does not show it
 _BREAKS = ownership.sec13f_filer_breaks           # the real reader, before a fixture replaces it
 
@@ -33,14 +36,19 @@ def _brk(period, shares, cik="1", kind="stopped"):
 @pytest.fixture
 def builder(monkeypatch):
     """The builder's rows and the live build's stamp, set per test."""
-    state = {"totals": {}, "breaks": {}, "stamp": "build-1", "reads": 0}
+    state = {"totals": {}, "breaks": {}, "stamp": "build-1", "reads": 0, "breaks_read": 0}
 
     def totals(tickers=None):
         state["reads"] += 1
         return {t: p for t, p in state["totals"].items() if tickers is None or t in tickers}
     monkeypatch.setattr(ownership, "sec13f_totals", totals)
-    monkeypatch.setattr(ownership, "sec13f_filer_breaks",
-                        lambda tickers, **_kw: {t: b for t, b in state["breaks"].items() if t in set(tickers)})
+
+    def breaks(tickers, strict=False, periods=None, kind=None):
+        got = {t: [b for b in rows if (periods is None or b["period"] in periods) and kind in (None, b["kind"])]
+               for t, rows in state["breaks"].items() if t in set(tickers)}
+        state["breaks_read"] += sum(map(len, got.values()))
+        return {t: rows for t, rows in got.items() if rows}
+    monkeypatch.setattr(ownership, "sec13f_filer_breaks", breaks)
     monkeypatch.setattr(store, "source_stamp", lambda: state["stamp"])
     return state
 
@@ -199,6 +207,123 @@ def test_a_closed_quarter_takes_a_cell_it_lacks_once_and_then_keeps_it(builder):
     assert store.stored_breaks()["BBB"] == [_brk(Q1, 2.0)]
 
 
+def _not_retaken():
+    rawstore.atomic(lambda tx: tx.execute(f"DELETE FROM {store.META} WHERE key = ?", [store.RETAKE_KEY]), db=store.DB)
+
+
+def test_the_closed_quarters_are_taken_again_once_2860(builder):
+    """SPY's closed quarter was stored with twice its shares, a day before the build was right. The next sync takes every
+    closed quarter the board shows from the build again, on the same build too; a name the build no longer has and a
+    quarter before the board's range stay. Then the quarters are closed again."""
+    builder["totals"] = {"SPY": {P0: _cell(50.0, closed=True), Q1: _cell(200.0, closed=True), Q2: _cell(9.0)},
+                         "OLD": {Q1: _cell(3.0, closed=True)}}
+    builder["breaks"] = {"SPY": [_brk(P0, 1.0), _brk(Q1, 40.0)], "OLD": [_brk(Q1, 2.0)]}
+    store.sync()
+    _not_retaken()
+    builder["totals"] = {"SPY": {P0: _cell(5.0, closed=True), Q1: _cell(100.0, closed=True), Q2: _cell(9.0)}}
+    builder["breaks"] = {"SPY": [_brk(P0, 7.0), _brk(Q1, 20.0), _brk(Q1, 4.0, cik="2")]}
+    totals, breaks, _ = store.sync()
+    assert totals == store.stored_totals() and breaks == store.stored_breaks()
+    assert {p: c["shares"] for p, c in totals["SPY"].items()} == {P0: 50.0, Q1: 100.0, Q2: 9.0}
+    assert totals["OLD"][Q1]["shares"] == 3.0 and breaks["OLD"] == [_brk(Q1, 2.0)]
+    assert breaks["SPY"] == [_brk(P0, 1.0), _brk(Q1, 20.0), _brk(Q1, 4.0, cik="2")]
+
+    builder["stamp"] = "build-2"
+    builder["totals"]["SPY"][Q1] = _cell(999.0, closed=True)
+    store.sync()
+    assert store.stored_totals()["SPY"][Q1]["shares"] == 100.0
+
+
+def test_a_file_that_was_taken_again_for_2860_is_taken_once_more_2850(builder):
+    builder["totals"] = {"SPY": {Q1: _cell(200.0, closed=True), Q2: _cell(9.0)}}
+    store.sync()
+    rawstore.atomic(lambda tx: tx.write_rows(store.META, [{"key": store.RETAKE_KEY, "value": '"#2860"',
+                                                           "updated_at": 1.0}]), db=store.DB)
+    builder["totals"] = {"SPY": {Q1: _cell(100.0, closed=True), Q2: _cell(9.0)}}
+    store.sync()
+    assert store.stored_totals()["SPY"][Q1]["shares"] == 100.0
+
+
+def test_a_retake_with_no_build_to_read_changes_nothing_2860(builder):
+    builder["totals"] = {"SPY": {Q1: _cell(200.0, closed=True)}}
+    store.sync()
+    _not_retaken()
+    builder["totals"] = {}
+    assert store.sync()[2] is False
+    assert store.stored_totals()["SPY"][Q1]["shares"] == 200.0 and store.stored_stamp(key=store.RETAKE_KEY) is None
+
+
+def test_a_retake_from_a_build_without_breaks_leaves_the_file_as_it_was_2860(builder):
+    builder["totals"] = {"SPY": {Q1: _cell(200.0, closed=True)}}
+    builder["breaks"] = {"SPY": [_brk(Q1, 40.0)]}
+    store.sync()
+    _not_retaken()
+    builder["totals"] = {"SPY": {Q1: _cell(100.0, closed=True)}}
+    builder["breaks"] = {}
+    with pytest.raises(RuntimeError, match="no breaks"):
+        store.sync()
+    assert store.stored_totals()["SPY"][Q1]["shares"] == 200.0 and store.stored_breaks() == {"SPY": [_brk(Q1, 40.0)]}
+    assert store.stored_stamp(key=store.RETAKE_KEY) is None
+
+
+def test_a_retake_takes_a_break_the_build_has_twice_once_2860(builder):
+    builder["totals"] = {"SPY": {Q1: _cell(200.0, closed=True)}}
+    store.sync()
+    _not_retaken()
+    builder["breaks"] = {"SPY": [_brk(Q1, 20.0), _brk(Q1, 20.0)]}
+    store.sync()
+    assert store.stored_breaks() == {"SPY": [_brk(Q1, 20.0)]} and store.stored_stamp(key=store.RETAKE_KEY) == store.RETAKE
+
+
+def test_a_retake_that_loses_breaks_is_rolled_back_2860(builder, monkeypatch):
+    """DuckDB 1.1 dropped a key that was deleted and inserted again in one transaction, without an error."""
+    builder["totals"] = {"SPY": {Q1: _cell(200.0, closed=True)}}
+    builder["breaks"] = {"SPY": [_brk(Q1, 40.0)]}
+    store.sync()
+    _not_retaken()
+    builder["totals"] = {"SPY": {Q1: _cell(100.0, closed=True)}}
+    monkeypatch.setattr(rawstore._Tx, "insert_new", lambda self, name, rows: 0)
+    with pytest.raises(RuntimeError, match="0 of 1 breaks"):
+        store.sync()
+    assert store.stored_totals()["SPY"][Q1]["shares"] == 200.0 and store.stored_breaks() == {"SPY": [_brk(Q1, 40.0)]}
+
+
+def test_a_retake_that_breaks_off_is_done_again_2860(builder, monkeypatch):
+    builder["totals"] = {"SPY": {P1: _cell(20.0, closed=True), Q1: _cell(200.0, closed=True)}}
+    builder["breaks"] = {"SPY": [_brk(P1, 4.0), _brk(Q1, 40.0)]}
+    store.sync()
+    _not_retaken()
+    builder["totals"] = {"SPY": {P1: _cell(10.0, closed=True), Q1: _cell(100.0, closed=True)}}
+    builder["breaks"] = {"SPY": [_brk(P1, 2.0), _brk(Q1, 20.0)]}
+    read = ownership.sec13f_filer_breaks
+
+    def fails(tickers, strict=False, periods=None, kind=None):
+        if Q1 in periods:
+            raise OSError("the store went away")
+        return read(tickers, strict=strict, periods=periods, kind=kind)
+
+    with monkeypatch.context() as m:
+        m.setattr(ownership, "sec13f_filer_breaks", fails)
+        with pytest.raises(OSError):
+            store.sync()
+    assert {p: c["shares"] for p, c in store.stored_totals()["SPY"].items()} == {P1: 10.0, Q1: 200.0}
+    assert store.stored_breaks() == {"SPY": [_brk(P1, 2.0), _brk(Q1, 40.0)]}
+    store.sync()
+    assert store.stored_totals()["SPY"][Q1]["shares"] == 100.0
+    assert store.stored_breaks() == {"SPY": [_brk(P1, 2.0), _brk(Q1, 20.0)]}
+
+
+def test_a_closed_cell_the_build_moved_away_from_is_named_in_the_log_2860(builder, caplog):
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True)}, "SPY": {Q1: _cell(200.0, closed=True)}}
+    store.sync()
+    builder["stamp"] = "build-2"
+    builder["totals"] = {"AAA": {Q1: _cell(105.0, closed=True)}, "SPY": {Q1: _cell(100.0, closed=True)}}
+    with caplog.at_level("WARNING", logger=store.__name__):
+        store.sync()
+    assert [r.getMessage() for r in caplog.records] == [
+        f"13F board file: 1 closed cell(s) are over 10 % from the ownership build, e.g. SPY {Q1}"]
+
+
 def test_the_sync_that_adds_a_cell_leaves_the_stored_cells_alone(builder):
     builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True)}}
     store.sync()
@@ -273,3 +398,132 @@ def test_a_second_write_adds_no_break_to_a_cell_the_first_one_inserted(builder):
         store.write({"AAA": {Q1: _cell(100.0, closed=True)}, "BBB": {Q1: _cell(shares, closed=True)}},
                     {"BBB": [_brk(Q1, shares, cik=cik)]}, "build-2", keep={Q1})
     assert store.stored_breaks()["BBB"] == [_brk(Q1, 7.0)]
+
+
+def test_a_sync_reads_only_the_breaks_it_can_take_2782(builder, monkeypatch):
+    """The builder's 2.7 million breaks were all read and prepared for the write on every new build, though a closed
+    quarter's are in the file already: only a new cell's, the open quarter's and the ``reportable`` marks are taken."""
+    builder["totals"] = {"AAA": {P0: _cell(1.0, closed=True), Q1: _cell(100.0, closed=True), Q2: _cell(1.0)}}
+    builder["breaks"] = {"AAA": [_brk(Q1, 5.0, cik=str(n)) for n in range(50)] + [_brk(Q2, 6.0)]}
+    store.sync()
+    builder["stamp"], builder["breaks_read"] = "build-2", 0
+    builder["totals"]["BBB"] = {Q1: _cell(7.0, closed=True), Q2: _cell(8.0)}
+    mark = _brk(Q1, 100.0, cik="", kind=store.REPORTABLE)
+    builder["breaks"]["AAA"] += [mark]
+    builder["breaks"]["BBB"] = [_brk(Q1, 3.0)]
+    builder["totals"]["CCC"], builder["breaks"]["CCC"] = {P0: _cell(9.0, closed=True)}, [_brk(P0, 9.0)]    # never taken
+    offered = []
+    insert = rawstore._Tx.insert_new
+    monkeypatch.setattr(rawstore._Tx, "insert_new",
+                        lambda tx, name, rows: offered.append(len(rows)) or insert(tx, name, rows))
+    totals, breaks, written = store.sync()
+    assert written and builder["breaks_read"] == 3 and offered == [3]       # Q2's, BBB's and the mark
+    assert len(breaks["AAA"]) == 52 and mark in breaks["AAA"] and breaks["BBB"] == [_brk(Q1, 3.0)]
+    assert store.stored_breaks() == breaks and store.stored_totals() == totals
+
+
+def test_without_a_build_the_sync_returns_what_the_page_reads_2694(builder):
+    """The draw shows what ``sync`` returns: an open quarter of a build that is gone is not shown, as in the chart."""
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True), Q2: _cell(110.0, closed=False)}}
+    store.sync()
+    builder.update(totals={}, stamp=None)
+    totals, breaks, written = store.sync()
+    assert (list(totals["AAA"]), breaks, written) == ([Q1], {}, False)
+    assert totals == store.read_totals()
+    assert list(store.stored_totals()["AAA"]) == [Q1, Q2]         # the file itself is left as it is
+
+
+def test_one_draw_reads_each_store_once_2694(builder, monkeypatch):
+    """A draw read the totals four times and the closes behind the recorded splits three times. The prices of every
+    quarter stay: v2's charts show them all."""
+    from revenuechaser.app import runners
+    from revenuechaser.module_sec_13f import enrich, report
+    from revenuechaser.rcdata import read
+    quarters = [q for q in engine.quarter_ends("2023-03-31") if q <= "2026-06-30"]
+    assert len(quarters) > report.WINDOW_QUARTERS          # more than the board's columns
+    builder["totals"] = {t: {q: _cell(100.0, closed=True) for q in quarters} for t in ("BBB", "AAA")}
+    builder["breaks"] = {"AAA": [_brk(quarters[-1], 5.0)]}
+    store.sync()                                           # the file of the day before: a missing one is not read
+    builder["stamp"] = "build-2"
+    reads = {"cells": 0, "checks": 0, "bars": [], "closes": []}
+    query = rawstore.query
+
+    def counted(sql, *a, **k):
+        reads["cells"] += f"SELECT * FROM {store.CELLS}" in sql
+        return query(sql, *a, **k)
+    monkeypatch.setattr(rawstore, "query", counted)
+    monkeypatch.setattr(read, "security_ids", lambda tickers: {t: f"sid:{t}" for t in tickers})
+    monkeypatch.setattr(read, "_split_factors", lambda ids: {i: [] for i in ids})
+    monkeypatch.setattr(read, "latest_market", lambda tickers: {
+        t: {"market_cap": 9_000.0, "price": 9.0} for t in tickers})
+    monkeypatch.setattr(read, "shares", lambda ids, measure=None: [])
+    monkeypatch.setattr(read, "identity", lambda tickers: [
+        {"ticker": t, "name": t, "security_type": "common"} for t in tickers])
+
+    def misdated(periods):
+        reads["checks"] += 1
+        return {}
+    monkeypatch.setattr(ownership, "misdated_splits", misdated)
+
+    def bars(ids, start=None, end=None, basis="nominal"):
+        reads["bars"].append(end.isoformat())
+        return [{"security_id": i, "session_date": end, "split_factor": 2.0} for i in ids]
+    monkeypatch.setattr(read, "bars", bars)
+    monkeypatch.setattr(enrich, "quarter_end_closes", lambda tickers, qs: reads["closes"].append(qs) or {})
+    monkeypatch.setattr(enrich, "_short_interest", lambda tickers: {
+        t: {"current_short": 10.0, "settlement_date": date(2026, 6, 15)} for t in tickers})
+    monkeypatch.setattr(enrich, "_etf_13f", lambda tickers: {})
+    monkeypatch.setattr(enrich, "_insider_buys", lambda tickers, closes: {})
+    drawn = []
+    monkeypatch.setattr(report, "export_sec13f_dashboard", lambda *a, **k: drawn.append(a))
+
+    for draw in (1, 2):                                   # the one that takes the build, then one of a current file
+        reads.update(cells=0, checks=0, bars=[], closes=[])
+        runners.run_sec_13f_latest(None, provider_health={"ok": True})
+        assert (reads["cells"], reads["checks"]) == (1, 1), draw
+        assert reads["bars"] == quarters and reads["closes"] == [quarters]
+    first, second = drawn
+    assert first == second and list(first[0]) == list(second[0]) == ["AAA", "BBB"]
+    inputs = first[2]["AAA"]
+    assert inputs["breaks"] == builder["breaks"]["AAA"] and list(inputs["split_factor"]) == quarters
+    assert inputs["short_pct"] == pytest.approx(1.0) and "breaks" not in first[2]["BBB"]
+    assert store.is_stale() is False
+
+    # #2787: a draw that breaks off after the file took the build leaves the older page, and the next load draws again.
+    def broken(*_a, **_k):
+        raise RuntimeError("out of memory")
+    monkeypatch.setattr(report, "export_sec13f_dashboard", broken)
+    builder["stamp"] = "build-3"
+    with pytest.raises(RuntimeError, match="out of memory"):
+        runners.run_sec_13f_latest(None, provider_health={"ok": True})
+    assert store.stored_stamp() == "build-3" and store.is_stale() is True
+
+
+def test_a_closed_quarter_takes_the_reportable_mark_and_keeps_its_counts(builder):
+    """#2664: a quarter closed before the build knew the rule gets the mark beside the cell it holds (on the stale read
+    too), never without one, and its stored counts stay."""
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True)}}
+    store.sync()
+    mark = {**_brk(Q1, 100.0, cik="", kind="reportable"), "filer_name": None}
+    builder["stamp"] = "build-2"
+    builder["totals"] = {"AAA": {Q1: _cell(999.0, closed=True)}}
+    builder["breaks"] = {"AAA": [mark], "EEE": [mark]}
+    assert store.read_breaks(["AAA", "EEE"]) == {"AAA": [mark]}
+    store.sync()
+    assert store.stored_breaks() == {"AAA": [mark]} and store.stored_totals()["AAA"][Q1]["shares"] == 100.0
+
+
+def test_a_mark_the_builder_no_longer_makes_leaves_a_closed_quarter(builder):
+    """#2664: a rule or list change after the quarter closed must reach the board, in the file and on the stale read. A
+    filer's break stays as stored, and so does a mark whose cell the builder does not hold."""
+    mark = {**_brk(Q1, 100.0, cik="", kind="reportable"), "filer_name": None}
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True)}, "BBB": {Q1: _cell(100.0, closed=True)}}
+    builder["breaks"] = {"AAA": [mark, _brk(Q1, 5.0)], "BBB": [mark]}
+    store.sync()
+    assert mark in store.stored_breaks()["AAA"]
+    builder["stamp"], builder["breaks"] = "build-2", {}
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True)}}
+    want = {"AAA": [_brk(Q1, 5.0)], "BBB": [mark]}
+    assert store.read_breaks(["AAA", "BBB"]) == want
+    store.sync()
+    assert store.stored_breaks() == want

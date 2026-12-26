@@ -316,8 +316,9 @@ def chain_skew(raw: dict, settled_expiry: str | None = None) -> dict | None:
             out["detail"][key] = s
     if not out["expiries"]:
         return None
-    out["note"] = ("25-delta put IV minus 25-delta call IV, per expiry, from UW /option-contracts "
-                   "(contracts nearest 0.25 |delta|).")
+    from_chain = (raw.get("spot") or {}).get("source") == CHAIN_SPOT_SOURCE
+    out["note"] = ("25-delta put IV minus 25-delta call IV, per expiry, from "
+                   f"{'the ThetaData chain' if from_chain else 'UW /option-contracts'} (contracts nearest 0.25 |delta|).")
     return out
 
 
@@ -684,7 +685,8 @@ def normalize_snapshot(raw: dict, asof_date: str, ticker: str = TICKER, mode: st
         "strike_exposures_prev": strike_rows_prev,
         "expiry_distribution": expiry_rows,
         "front_expiry_share": front_expiry_share(expiry_rows, asof_str, settled=settled),
-        "session_flow": session_hedge_flow(expiry_rows, asof_str, spot, settled=settled),
+        "session_flow": session_hedge_flow(expiry_rows, asof_str, spot, settled=settled,
+                                           chain=recorded_source == CHAIN_SPOT_SOURCE),
         # A4: Black-Scholes book greeks over the front and target-Friday chains, under assumptions (a) and (b)
         "dealer_book": dealer_book([r for r in normalize_option_chain(raw.get("option_chain"))
                                     if not settled or (r.get("expiry") or "") > asof_str]

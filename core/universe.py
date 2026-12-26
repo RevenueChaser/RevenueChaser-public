@@ -75,6 +75,8 @@ BOARD_OPERATING_ONLY = {
     "module_value_chain": True,
     "module_financials": True,       # the comps peer ladder reads balance sheets
     "module_oipd": True,
+    "module_lifecycle": True,        # a fund or a SPAC has no fallen business to read
+    "module_chart_setups": True,     # a chart rule about a company's news and buyers, not a fund's
     "module_comovement": False,      # return correlation means something for ETFs too
     "module_sec_13f": False,         # 13F holdings hold ETFs
     "module_sector_rotation": False,  # it screens its own sector ETF list, so a type cut would remove its subject

@@ -245,6 +245,64 @@ def _missed(cadence: str, check: dict, now: datetime, dataset: str | None = None
     return 0 if age <= limit else 1 if age <= 2 * limit else 2
 
 
+#: A dataset that is switched on is named after this many whole periods without a good run of its own (#2953, avo 26 Dec
+#: 2026). On that day one of the 69 datasets that were on and not paused had none, and none was older than two periods.
+NO_RUN_PERIODS = 3
+
+
+def _periods_over(cadence: str, since: date, now: datetime) -> bool:
+    """Whether more than :data:`NO_RUN_PERIODS` periods have passed since ``since``: sessions for a daily dataset and, as in
+    :func:`_missed`, for an hourly one; days for the rest."""
+    if cadence not in ("daily", "hourly"):
+        return (calendar._as_ny(now).date() - since).days > NO_RUN_PERIODS * CYCLE_DAYS[cadence]
+    try:
+        latest, d = calendar.latest_complete_session(now), since
+        for _ in range(NO_RUN_PERIODS + 1):
+            d = calendar.next_trading_day(d)
+        return d <= latest
+    except ValueError:                           # past the calendar's table: no session to count (rule C)
+        return False
+
+
+def on_without_run(now: datetime | None = None) -> list[dict]:
+    """The datasets that are switched on and have had no good run of their own for more than :data:`NO_RUN_PERIODS`
+    periods, each ``{name, label, since, why}``: ``finnhub/recommendation`` was on from 12 to 25 Dec 2026, never ran, and
+    nothing said so. What waits on purpose is left out: attended, off, paused, held by a switch or until a day, a source
+    that ended, a fixed check date. ``why`` is the schedule's own reason. It only names; nothing is switched or queued."""
+    from revenuechaser.rcdata.build import base, due
+    now = _now(now)
+    today = calendar._as_ny(now).date()
+    out = []
+    for name, ds in _datasets().items():
+        row = ops.dataset_mode_get(name) or {}
+        mode = row.get("mode") or "off"
+        if mode == "off" or getattr(ds, "attended", False) or name in due.CHECK_DATES or base.held_by_switch(name):
+            continue
+        schedule = ops.read_schedule(name) or {}
+        ended, hold = due.SOURCE_ENDS.get(name), _day(schedule.get("next_due"))
+        if schedule.get("paused_at") is not None or (ended and today > ended) or (hold and hold > today):
+            continue
+        good = [ops.latest_good_check(name)]
+        if mode in due.STAGE_DONE:               # a partial mode's own run builds nothing
+            good += [c for c in ops.recent_checks(name, due.STAGE_LOOKBACK) if due._stage_done(c, mode)]
+        since = max([calendar._as_ny(datetime.fromtimestamp(row["set_at"], timezone.utc)).date(),
+                     *(_day(c["checked_on"]) for c in good if c), *([hold] if hold else [])])
+        # shortcut: a pause or a switch keeps no day it was lifted, so an old dataset is named until its next good run;
+        # store that day if such names stay for more than a pass.
+        if not _periods_over(_cadence(name, schedule), since, now):
+            continue
+        try:
+            is_due, why = due.is_due(ds, mode)
+        except Exception as e:  # noqa: BLE001 - as due.enqueue_due: one dataset's error hides no other name
+            is_due, why = False, f"due check failed: {type(e).__name__}: {e}"[:300]
+        last = ops.read_latest_check(name) or {}
+        if is_due and last.get("result") in ("failed", "skipped") and last.get("note"):   # its last try says why
+            why += f": {last['note'][:200]}"
+        card = api_screen.DATASETS.get(name)
+        out.append({"name": name, "label": (card.short or card.label) if card else name, "since": since.isoformat(), "why": why})
+    return out
+
+
 def _held_build(last: dict | None) -> bool:
     """True when the newest check is a pass that was held back for a person (``base.WholeBuildByHand``).
 
@@ -491,6 +549,8 @@ SAMPLE_NOTES: dict[str, tuple[str, ...]] = {
     "index_membership": ("A second share class does not inherit the first class's membership.",),
     "adj_factor": ("A factor's day is the day it stops applying (valid_to), which is why the card dates it on "
                    "that column.",),
+    "prediction_market": ("The rows are not shown here: the provider's permission keeps them to the Implied Probability "
+                          "board.",),
     "fundamental_fact": ("A fact's own day is the period it covers; the card dates the table by when it was "
                          "filed, which is a different column on purpose.",),
     "wrds_price_diff": ("A check that answers \"failed\" ran and could not compare, which is not the same as a "
@@ -559,8 +619,12 @@ def _cached_sample(table: str, now: datetime, read, kind: str | None = None):
 def _read_sample(con, table: str, day_column: str | None, limit: int = SAMPLE_ROWS) -> dict:
     """The newest ``limit`` rows of one table, through the read-only connection already open.
 
-    One SELECT and nothing else: this runs on a page render, against the live store, and must not write.
+    One SELECT and nothing else: this runs on a page render, against the live store, and must not write. The table
+    of a ``board_only`` need (Kalshi's odds, #1819) gives its columns and no row.
     """
+    from revenuechaser.rcdata.needs import catalog
+    if any(n.board_only and n.table == table for n in catalog.NEEDS.values()):
+        limit = 0
     order = f' ORDER BY "{day_column}" DESC' if day_column else ""
     cur = con.execute(f'SELECT * FROM "{table}"{order} LIMIT {int(limit)}')
     columns = [{"name": d[0], "type": str(d[1])} for d in cur.description]

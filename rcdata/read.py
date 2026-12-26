@@ -37,6 +37,7 @@ DATASET_OF_TABLE = {"market_series": "market_series", "spx_gamma_expiry_strike":
                     "economic_event": "public/economic_calendar", "fda_event": "public/fda_calendar",
                     "ai_debt": "tickerinside/ai_debt", "ipo_event": "finnhub/ipo_calendar",
                     "market_news": "finnhub/market_news", "company_news": "finnhub/company_news",
+                    "prediction_market": "kalshi/macro_odds",
                     "security": "spine/security", "security_history": "spine/security",
                     "gics_history": "spine/security", "index_membership": "funds/index_holdings",
                     "fund": "sec/company_tickers_mf", "etf_holdings": "funds/etf_holdings", "etf": "spine/security",
@@ -46,7 +47,7 @@ DATASET_OF_TABLE = {"market_series": "market_series", "spx_gamma_expiry_strike":
 KIND_OF_TABLE = {"market_series": "market", "spx_gamma_expiry_strike": "market",
                  "spx_greek_expiry_strike": "market", "economic_event": "market",
                  "fda_event": "market", "ai_debt": "market", "ipo_event": "market",
-                 "market_news": "market", "company_news": "market",
+                 "market_news": "market", "company_news": "market", "prediction_market": "market",
                  "security": "spine", "security_history": "spine", "gics_history": "spine",
                  "index_membership": "spine", "fund": "spine", "etf_holdings": "spine", "etf": "spine",
                  "my_universe": "spine", "my_universe_changes": "spine",
@@ -73,6 +74,7 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
                          "mf_holdings_nport": "sec/nport",
                          "mf_ticker_ownership": "sec/nport",
                          "etf_passive_ownership": "tickerinside/ownership", "house_ptr": "house/ptr", "senate_ptr": "senate/ptr",
+                         "lobbying_filing": "lda/lobbying",
                          "gleif_isin_lei": "gleif/lei"})
 KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_periods", "sec13f_cusip_map",
                                                "sec13f_filer_breaks", "sec13f_type_holdings",
@@ -90,7 +92,7 @@ KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_p
                                                "fund_private_holding", "fund_debt_holding", "mf_holdings_nport",
                                                "mf_ticker_ownership",
                                                "etf_passive_ownership",
-                                               "house_ptr", "senate_ptr",
+                                               "house_ptr", "senate_ptr", "lobbying_filing",
                                                "gleif_isin_lei")})
 
 
@@ -309,6 +311,20 @@ def ipo_events(fetched_after: float | None = None) -> list[dict]:
     if fetched_after is not None:
         sql, params = sql + " WHERE fetched_at > ?", [float(fetched_after)]
     return _rows("ipo_event", sql + " ORDER BY fetched_at, ipo_date, name", params, missing_table_ok=True)
+
+
+def prediction_odds(snapshot_date=None) -> list[dict]:
+    """Kalshi's contracts on Fed decisions and inflation (#1819) as of one snapshot day (default: the newest held), by
+    series, closing time and strike. For the Implied Probability board only: Kalshi's permission keeps the rows on
+    this machine, so no job, mail, prompt or log reads them (``test_kalshi_macro_odds_1819.py`` holds it).
+
+    A file built before market 10 has no ``prediction_market``: that reads as no rows, not an error."""
+    where, params = "snapshot_date = (SELECT max(snapshot_date) FROM prediction_market)", []
+    if snapshot_date is not None:
+        where, params = "snapshot_date = ?", [_day(snapshot_date)]
+    return _rows("prediction_market", f"SELECT * FROM prediction_market WHERE {where} "
+                 "ORDER BY series_ticker, closes_at, event_ticker, floor_strike, market_ticker", params,
+                 missing_table_ok=True)
 
 
 def ai_debt() -> list[dict]:
@@ -761,6 +777,15 @@ def identity(tickers: Iterable[str] | None = None) -> list[dict]:
                              "ORDER BY ticker", wanted)
 
 
+def company_tickers(ticker: str) -> list[str]:
+    """Every ticker of the company ``ticker`` belongs to (its share classes, by CIK); ``ticker`` alone when the spine
+    gives it no CIK."""
+    t = str(ticker or "").strip().upper()
+    rows = _rows("security", "SELECT ticker FROM security WHERE cik = (SELECT cik FROM security WHERE ticker = ?) "
+                 "ORDER BY ticker", [t])
+    return [r["ticker"] for r in rows] or [t]
+
+
 def etf_names(tickers: Iterable[str] | None = None) -> list[dict]:
     """The spine's funds (``etf``) of ``tickers`` (upper-cased), or every fund when None, by ticker. The table has
     no exchange column, so a reader that needs ``EXCHANGE:TICKER`` cannot build it from here. A spine file built
@@ -774,19 +799,23 @@ def etf_names(tickers: Iterable[str] | None = None) -> list[dict]:
                  wanted, missing_table_ok=True)
 
 
-def membership(index: str | None = None, on=None, source: str = "funds/index_holdings") -> list[dict]:
+def membership(index: str | None = None, on=None, source: str = "funds/index_holdings",
+               ticker: str | None = None) -> list[dict]:
     """``index_membership`` rows of ``index`` (every index when None) from ``source`` that hold on day ``on``
     (``valid_from <= on < valid_to``), or the current ones (``valid_to`` NULL) when ``on`` is None.
 
     ``source`` is the fund files (the membership) by default; ``"wrds/idxcst_his"`` is Compustat's history, the
     check, which also covers days before the first fund file. A row whose ticker the spine could not name is left
-    out. ``status`` is the fund files' newest check.
+    out. ``status`` is the fund files' newest check. ``ticker`` (upper case): that one's rows only.
     """
     sql = "SELECT * FROM index_membership WHERE source = ? AND ticker IS NOT NULL"
     params: list = [source]
     if index is not None:
         sql += " AND index_slug = ?"
         params.append(str(index))
+    if ticker is not None:
+        sql += " AND ticker = ?"
+        params.append(ticker)
     if on is None:
         sql += " AND valid_to IS NULL"
     else:
@@ -1064,6 +1093,16 @@ def last_sessions(tickers: Iterable[str]) -> dict[str, date]:
     return {r["ticker"]: r["d"] for r in _rows("price_bar_daily", sql, names)}
 
 
+def first_sessions(tickers: Iterable[str]) -> dict[str, date]:
+    """``{ticker: oldest session with a close}``, on ``last_sessions``' rules."""
+    names = _bar_tickers(tickers)
+    if not names:
+        return {}
+    sql = (f"WITH {_now_cte(len(names))} SELECT now.ticker, min(b.session_date) AS d FROM price_bar_daily b "
+           f"JOIN now USING (security_id) WHERE b.close IS NOT NULL AND NOT isnan(b.close) AND {_TRADED} GROUP BY ALL")
+    return {r["ticker"]: r["d"] for r in _rows("price_bar_daily", sql, names)}
+
+
 def newest_session() -> date | None:
     """The store's newest session with a close of any security (the index level left out); None when empty."""
     rows = _rows("price_bar_daily", "SELECT max(session_date) AS d FROM price_bar_daily WHERE close IS NOT NULL "
@@ -1139,6 +1178,85 @@ def bar_facts(tickers: Iterable[str], start, flat_run: int) -> dict:
             "last": {r["ticker"]: r["last"] for r in rows},
             "sessions": [r["d"] for r in sessions],
             "flat": sorted(r["ticker"] for r in rows if r["flat"])}
+
+
+PEAK_SPIKE = 1.5            # a close this many times BOTH its neighbours is a bad print, never a peak (or a trough, inverted)
+PEAK_RELISTED_DAYS = 90     # no bar for longer than this: the shares after it are read as a new listing
+
+
+def peak_facts(tickers: Iterable[str], session, *, spike: float = PEAK_SPIKE,
+               relisted_days: int = PEAK_RELISTED_DAYS) -> dict[str, dict]:
+    """``{ticker: row}``: where each ticker's close stands against its own history, over every stored bar up to and
+    including ``session`` (Lifecycle, #65). Nothing after ``session`` is read, so the answer for a past session is the
+    one that day would have given on today's share basis.
+
+    One aggregate in the store: the history is thousands of bars a name, too many to hand to pandas for a whole
+    universe. Closes are on the ``split`` basis; a carried-forward row (open and volume both NULL) is no bar (#2189).
+
+    - ``close``, ``session_date``: the newest bar; ``bars``, ``first_session``: the history that counts. After a hole of
+      more than ``relisted_days`` it starts anew (``relisted``: the first day after it), so cancelled shares of the same
+      security id are no peak.
+    - ``peak``, ``peak_session``: the highest close (of equals the latest). ``trough``, ``trough_session``: the lowest close after
+      it, None when the peak is the newest bar. A one-day print more than ``spike`` times both neighbours, or under
+      both by the same factor, is passed over, in the averages and ``high252`` too; ``spikes`` counts them. The first bar has one neighbour
+      and stands.
+    - ``tr_ratio``: the newest close over the peak day's, dividends counted (``total_return`` basis).
+    - ``sma150``, ``sma200``, ``sma200_before`` (the same average 21 bars earlier), ``high252`` (highest close of 252 bars): None
+      while there are too few bars.
+    - ``close_1d``, ``close_1w``: the closes 1 and 5 bars back. ``dollar_volume``: the mean traded value of the last 20 bars.
+    - ``spin_off``: the newest spin-off day after the peak that the store knows; the factors do not carry one.
+    """
+    names = _bar_tickers(tickers)
+    if not names or session is None:
+        return {}
+    k, hole = float(spike), int(relisted_days)
+    if k <= 1:
+        raise ValueError("spike must be above 1")
+    sql = f"""
+        WITH {_now_cte(len(names))},
+             b0 AS (SELECT now.ticker, b.security_id, b.session_date AS d, b.close * coalesce(a.split_factor, 1) AS close,
+                           b.close * coalesce(a.tr_factor, 1) AS tr, b.close * b.volume AS traded
+                    FROM price_bar_daily b JOIN now USING (security_id) {_FACTOR_JOIN}
+                    WHERE b.close > 0 AND NOT isnan(b.close) AND {_TRADED} AND b.session_date <= ?),
+             w AS (SELECT *, lag(close) OVER o AS pc, lead(close) OVER o AS nc, lag(d) OVER o AS pd,
+                          row_number() OVER (PARTITION BY ticker ORDER BY d DESC) AS rn
+                   FROM b0 WINDOW o AS (PARTITION BY ticker ORDER BY d)),
+             cut AS (SELECT ticker, max(d) FILTER (WHERE date_diff('day', pd, d) > {hole}) AS relisted
+                     FROM w GROUP BY ticker),
+             s AS (SELECT w.*, cut.relisted, w.d IS DISTINCT FROM cut.relisted AS inside,
+                          coalesce(inside AND close > {k} * pc AND close > {k} * nc, false) AS high_print,
+                          coalesce(inside AND close * {k} < pc AND close * {k} < nc, false) AS low_print,
+                          high_print OR low_print AS odd
+                   FROM w JOIN cut USING (ticker) WHERE cut.relisted IS NULL OR w.d >= cut.relisted),
+             top AS (SELECT ticker, max(close) AS peak FROM s WHERE NOT high_print GROUP BY ticker),
+             pk AS (SELECT s.ticker, top.peak, max(s.d) AS peak_session, arg_max(s.tr, s.d) AS peak_tr
+                    FROM s JOIN top ON top.ticker = s.ticker AND s.close >= top.peak * (1 - 1e-9)
+                    WHERE NOT s.high_print GROUP BY ALL),
+             low AS (SELECT s.ticker, min(s.close) AS trough FROM s JOIN pk USING (ticker)
+                     WHERE s.d > pk.peak_session AND NOT s.low_print GROUP BY ALL),
+             tr AS (SELECT s.ticker, low.trough, max(s.d) AS trough_session
+                    FROM s JOIN pk USING (ticker) JOIN low ON low.ticker = s.ticker AND s.close <= low.trough * (1 + 1e-9)
+                    WHERE s.d > pk.peak_session AND NOT s.low_print GROUP BY ALL),
+             f AS (SELECT ticker, any_value(security_id) AS security_id, count(*) AS bars, min(d) AS first_session,
+                          max(d) AS session_date, any_value(relisted) AS relisted,
+                          count(*) FILTER (WHERE odd) AS spikes,
+                          max(close) FILTER (WHERE rn = 1) AS close, max(tr) FILTER (WHERE rn = 1) AS close_tr,
+                          max(close) FILTER (WHERE rn = 2) AS close_1d, max(close) FILTER (WHERE rn = 6) AS close_1w,
+                          avg(traded) FILTER (WHERE rn <= 20) AS dollar_volume,
+                          CASE WHEN count(*) >= 150 THEN avg(close) FILTER (WHERE rn <= 150 AND NOT odd) END AS sma150,
+                          CASE WHEN count(*) >= 200 THEN avg(close) FILTER (WHERE rn <= 200 AND NOT odd) END AS sma200,
+                          CASE WHEN count(*) >= 221 THEN avg(close) FILTER (WHERE rn BETWEEN 22 AND 221 AND NOT odd) END
+                              AS sma200_before,
+                          CASE WHEN count(*) >= 252 THEN max(close) FILTER (WHERE rn <= 252 AND NOT odd) END AS high252
+                   FROM s GROUP BY ticker),
+             spin AS (SELECT pk.ticker, max(c.ex_date) AS spin_off
+                      FROM pk JOIN now USING (ticker) JOIN corporate_action c USING (security_id)
+                      WHERE c.action = 'spin_off' AND c.ex_date > pk.peak_session AND c.ex_date <= ? GROUP BY ALL)
+        SELECT f.* EXCLUDE (close_tr), pk.peak, pk.peak_session, f.close_tr / pk.peak_tr AS tr_ratio, tr.trough,
+               tr.trough_session, spin.spin_off
+        FROM f JOIN pk USING (ticker) LEFT JOIN tr USING (ticker) LEFT JOIN spin USING (ticker)"""
+    day = _day(session)
+    return {r["ticker"]: r for r in _rows("price_bar_daily", sql, [*names, day, day])}
 
 
 def index_bars(symbol: str, start=None) -> list[dict]:
@@ -1245,12 +1363,14 @@ def tickers_13f(period=None) -> list[str]:
     return [r["ticker"] for r in _rows("sec13f_ticker_period", sql, params) if r.get("ticker")]
 
 
-def filer_breaks_13f(tickers: Iterable[str] | None = None, periods: Iterable | None = None) -> list[dict]:
-    """``sec13f_filer_breaks`` rows of ``tickers`` (every ticker when None) and ``periods`` (every period when None):
-    per ticker and settled quarter, each filer that started reporting (``kind`` ``started``: no holdings report in
-    the quarter before) or stopped (``stopped``: none in the quarter), with the shares it held. The flows leave these
-    filers out (#732), so this is where a ticker's series broke. By ticker, period, kind and shares, largest first.
-    A store built before the table existed gives no rows."""
+def filer_breaks_13f(tickers: Iterable[str] | None = None, periods: Iterable | None = None,
+                     kind: str | None = None) -> list[dict]:
+    """``sec13f_filer_breaks`` rows of ``tickers``, ``periods`` and ``kind`` (every one when None): per ticker and
+    settled quarter, each filer that started reporting (``started``: no holdings report in the quarter before) or
+    stopped (``stopped``: none in the quarter), with the shares it held. The flows leave these filers out
+    (#732), so this is where a ticker's series broke. By ticker, period, kind and shares, largest first.
+    Kind ``reportable`` (#2664) is the ticker's own: its share entered the SEC's 13(f) list in the quarter, or came
+    back to it, so no flow is known; its ``cik`` is empty. A store built before the table existed gives no rows."""
     wanted = _tickers(tickers)
     if wanted == []:
         return []
@@ -1261,6 +1381,9 @@ def filer_breaks_13f(tickers: Iterable[str] | None = None, periods: Iterable | N
             return []
         sql += f" AND period IN ({', '.join('?' * len(days))})"
         params += days
+    if kind is not None:
+        sql += " AND kind = ?"
+        params.append(kind)
     return _rows("sec13f_filer_breaks", f"SELECT * FROM sec13f_filer_breaks{sql} "
                  "ORDER BY ticker, period, kind, shares DESC, cik", params, missing_table_ok=True)
 
@@ -1498,6 +1621,23 @@ def congress_reports(since: date) -> list[dict]:
     return out
 
 
+def lobbying_filings(tickers: Iterable[str]) -> list[dict]:
+    """``lobbying_filing`` rows that count (``effective``) for ``tickers`` (#1864), by quarter, largest amount first."""
+    wanted = sorted({str(t).strip().upper() for t in tickers})
+    if not wanted:
+        return []
+    return _rows("lobbying_filing", f"SELECT * FROM lobbying_filing WHERE effective AND ticker IN "
+                 f"({', '.join('?' * len(wanted))}) ORDER BY quarter, coalesce(expenses, income) DESC NULLS LAST, "
+                 "registrant_name", wanted, missing_table_ok=True)
+
+
+def lobbying_whole_quarters() -> set[str]:
+    """The quarters of ``lobbying_filing`` whose list was read to its end (``whole``): in any other, a company with no
+    report may only not be fetched yet (#1864)."""
+    return {r["quarter"] for r in _rows("lobbying_filing", "SELECT DISTINCT quarter FROM lobbying_filing "
+                                        "WHERE whole", [], missing_table_ok=True)}
+
+
 def periods_13f() -> list[dict]:
     """``sec13f_periods``: per report period its filers, value, the share of value named a ticker (``coverage``) and
     ``complete``, by period."""
@@ -1628,6 +1768,14 @@ def _cik(cik) -> str:
     """A CIK as the layer keys it: digits without leading zeros (``0000789019`` and 789019 are ``789019``)."""
     text = str(cik or "").strip()
     return str(int(text)) if text.isdigit() else text
+
+
+def recommendation(ticker: str) -> dict | None:
+    """The newest month of ``recommendation_trend`` of the company ``ticker`` belongs to: its five analyst rating counts,
+    under whichever of its share classes they were asked. ``period`` is the month they are of, and may be an old one."""
+    wanted = company_tickers(ticker)
+    return next(iter(_rows("recommendation_trend", f"SELECT * FROM recommendation_trend WHERE ticker IN "
+                           f"({', '.join('?' * len(wanted))}) ORDER BY period DESC, ticker LIMIT 1", wanted)), None)
 
 
 def statements(cik, period_type: str = "quarterly", n: int = 8, fields: Iterable[str] | None = None) -> list[dict]:
@@ -1840,12 +1988,15 @@ def estimates(tickers: Iterable[str]) -> list[dict]:
 
 def filing_items(ciks: Iterable, form: str, since=None) -> list[dict]:
     """The listed filings of several companies, one row per filing and 8-K item (``item`` NULL for a filing without
-    items): ``cik``, ``accession``, ``form``, ``filing_date``, ``item``, of ``form`` only and filed on or after ``since``
-    (when given), by company, filing date and item."""
+    items): ``cik``, ``accession``, ``form``, ``filing_date``, ``report_date`` (the end of the period a periodic report is
+    about), ``item`` and ``accepted_at`` (when EDGAR accepted it, UTC), of ``form`` only and filed on or after ``since``
+    (when given), by company, filing date and item. A file built before version 12 has no ``accepted_at``: its rows come
+    without that key, which is why the columns are picked by pattern."""
     wanted = sorted({_cik(c) for c in ciks if str(c or "").strip()})
     if not wanted:
         return []
-    sql = ("SELECT cik, accession, form, filing_date, item FROM filing_item WHERE kind = 'item' AND form = ? "
+    sql = ("SELECT COLUMNS('^(cik|accession|form|filing_date|report_date|item|accepted_at)$') FROM filing_item "
+           "WHERE kind = 'item' AND form = ? "
            f"AND cik IN ({', '.join('?' * len(wanted))})")
     params: list = [str(form), *wanted]
     if since is not None:
@@ -2407,6 +2558,9 @@ def far_contract_sessions() -> list[dict]:
                  "count(*) FILTER (WHERE oi_status = 'pending') AS pending, "
                  "count(*) FILTER (WHERE oi_status = 'stale') AS stale, "
                  "count(*) FILTER (WHERE oi_status = 'missing') AS missing, "
+                 # #2910: how many have a value, for ``app/column_fill.py``
+                 "count(premium) AS with_premium, count(volume) AS with_volume, count(open_interest) AS with_open_interest, "
+                 "count(opened_share) AS with_opened_share, "
                  # #746 step 6: only the evening sources' sessions count toward the 20 (UW's are another source);
                  # ThetaData's since the move (avo 10 Dec 2026), under the same name
                  "count(*) FILTER (WHERE oi_status = 'matched' AND source IN ('ibkr', 'thetadata')) AS ibkr_matched "

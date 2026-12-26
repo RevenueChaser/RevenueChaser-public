@@ -66,10 +66,11 @@ def test_the_migrated_board_declares_the_eleven_needs_it_reads():
     # 23 Dec 2026 (#2666): the company names come from the spine, identity.security; the stored calendar has none.
     # 23 Dec 2026 (#2350): R3 and R7 read the SEC statements through core.fundamentals_layer: fundamentals.companies,
     # fundamentals.statements, and sec.read, which the layer asks for the debt notes.
+    # 24 Dec 2026 (#2830): a report whose 10-Q or 10-K is out stands on its filing day, fundamentals.filings.
     assert boards.all_reads()["module_earnings_radar"] == (
         "earnings.next", "earnings.options", "earnings.tape", "earnings.transcript", "fundamentals.companies",
-        "fundamentals.earnings_event", "fundamentals.earnings_reported", "fundamentals.estimates", "fundamentals.statements",
-        "identity.security", "macro.dgs10",
+        "fundamentals.earnings_event", "fundamentals.earnings_reported", "fundamentals.estimates", "fundamentals.filings",
+        "fundamentals.statements", "identity.security", "macro.dgs10",
         "market.economic_calendar", "options.liquidity", "options.screener", "ownership.insider",
         "ownership.periods_13f", "ownership.short_interest", "ownership.shortable", "sec.read", "sec.release")
 
@@ -82,7 +83,7 @@ def test_spx_gamma_is_the_second_migrated_board_and_leaves_the_plan():
     reads = boards.all_reads()
     assert reads["module_spx_gamma"] == ("market.cot", "market.cot_release", "market.economic_calendar", "market.spx_close",
                                          "market.spx_expiry_strike", "market.spx_greek_expiry_strike",
-                                         "market.vix", "options.spx_chain")
+                                         "market.vix", "options.chain", "options.daily", "options.spx_chain", "options.strikes")
     assert "module_spx_gamma" not in boards.UNDECLARED and "module_spx_gamma" not in boards.PLANNED_READS
     assert boards.reads_of("module_spx_gamma") == {"declared": True, "needs": reads["module_spx_gamma"]}
     assert boards.readers_of("market.spx_close") == ("module_spx_gamma", "module_welcome")   # #643 PR 5
@@ -107,8 +108,10 @@ def test_the_source_search_sees_a_need_named_in_the_board_and_not_one_named_in_i
 def test_which_boards_read_a_need_is_answered_from_the_same_record():
     assert "module_earnings_radar" in boards.readers_of("earnings.next")
     # The Watch lists board joined this need in #786: its Performance, Risk and Technicals columns are derived
-    # from the same daily bars, and the record is the one place that says so.
-    assert boards.readers_of("prices.bars") == ("module_comovement", "module_watchlists")
+    # from the same daily bars, and the record is the one place that says so. Lifecycle reads the whole history (#65), Chart Setups about
+    # 1,000 sessions of it (#68).
+    assert boards.readers_of("prices.bars") == ("module_chart_setups", "module_comovement", "module_lifecycle",
+                                                    "module_watchlists")
     with pytest.raises(needs.UnknownNeed):
         boards.readers_of("no.such.need")
 
@@ -117,7 +120,9 @@ def test_the_flow_chart_rows_come_from_the_record_and_carry_what_it_draws():
     rows = boards.flow_rows()
     row = next(r for r in rows if r["need"] == "earnings.next")
     need = needs.NEEDS["earnings.next"]
-    assert row["boards"] == ("module_earnings_radar", "module_welcome")   # Welcome reads it too (#643)
+    # Welcome (#643), Portfolio (#1818) and, for their Earnings filter, Lifecycle (#65) and Chart Setups (#68) read it too
+    assert row["boards"] == ("module_chart_setups", "module_earnings_radar", "module_lifecycle", "module_portfolio",
+                             "module_welcome")
     assert row["dataset"] == need.dataset and row["kind"] == need.kind
     assert row["max_lag"] == need.max_lag and row["max_lag_unit"] == need.max_lag_unit
     assert {r["need"] for r in rows} == set(needs.NEEDS)

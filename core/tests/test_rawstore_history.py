@@ -533,6 +533,15 @@ class TestFailClosedPlanShape:
             rawstore.execute("DELETE FROM t_history_demo", db="news")
         assert _scores() == _BEFORE
 
+    def test_the_guard_lets_duckdb_2s_table_info_pragma_through_and_no_other(self):
+        """#2606: 1.x types ``PRAGMA table_info`` as a SELECT; 2.x as a PRAGMA its planner cannot serialize."""
+        from types import SimpleNamespace as Statement
+        pragma = duckdb.StatementType.PRAGMA
+        assert rawstore._only_reads(Statement(type=pragma, query=" pragma table_info('t_history_demo');"))
+        assert not rawstore._only_reads(Statement(type=pragma, query="PRAGMA table_information('t_history_demo')"))
+        assert not rawstore._only_reads(Statement(type=pragma, query="PRAGMA memory_limit='1GB'"))
+        assert not rawstore._only_reads(Statement(type=duckdb.StatementType.DELETE, query="DELETE FROM t_history_demo"))
+
     def test_an_empty_statement_list_is_refused_even_when_the_canary_passed(self, hist, monkeypatch):
         """A1(a) on its own: the canary passing does not make ``"plans": []`` read as nothing to rewrite."""
         monkeypatch.setattr(rawstore, "_PLANNER_OK", True)

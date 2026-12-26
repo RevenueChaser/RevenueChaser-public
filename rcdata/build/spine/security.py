@@ -27,7 +27,10 @@ match, a CIK with one SEC ticker and one active US security takes that one (``on
 is linked to the one active US security of its ticker whose Compustat company has no CIK at all (``tic_nocik``,
 #1334 K-C, :func:`link_by_ticker`); one under another company CIK is refused, unless the company moved to a new
 CIK (``tic_cikmoved``, #1601: the old CIK is gone from the SEC file, the new one has no Compustat company, the names
-share a word -- a re-domiciled de-SPAC such as AGLT). Last, an ``etp`` row still unlinked and with no composite
+share a word or the daily price file has that security under the ticker on a US exchange, #2919 -- a re-domiciled
+de-SPAC such as AGLT, a reverse merger such as SLTE). A listed row still unlinked takes the one active line of its CIK
+that carried its ticker before and trades over the counter under a new one the SEC file does not list (``tic_former``,
+#2944), which makes it Tier C. Last, an ``etp`` row still unlinked and with no composite
 FIGI takes the Compustat series its ``etf`` row resolved (``etf_series``, #1334 K-A, :func:`link_funds`). A ticker
 link whose SEC name and
 Compustat ``conm`` share no word (:func:`names_share_word`) stays, and is named. That scan, and the delisted rule
@@ -61,6 +64,7 @@ needs a source that has never run is not applied; that source is one ``source_ne
 from __future__ import annotations
 
 import json
+import logging
 import re
 from bisect import bisect_right
 from collections import defaultdict
@@ -81,6 +85,8 @@ from .openfigi_map import FIGI_BY_CUSIP, FIGI_BY_TICKER, NAME as OPENFIGI, PRESE
 from .sec_tickers import NAME as SEC
 from .sec_tickers_mf import NAME as SEC_MF
 from .wrds import CO_HGIC, IDXCST_HIS, INDEX_GVKEYX, SEC_IDHIST, norm_cik
+
+logger = logging.getLogger(__name__)
 
 NAME = "spine/security"
 TABLES = ("security", "security_history", "gics_history", "index_membership", etf.TABLE,
@@ -151,7 +157,10 @@ ISSUE_KINDS = {
                                 "another company CIK: refused, not linked (K-C)"),
     "linked_cik_moved": ("a name linked by its ticker to the one active US Compustat security of that ticker whose "
                          "company carries an older CIK the SEC file no longer lists, while the SEC CIK has no "
-                         "Compustat company and the names share a word (#1601, link_source tic_cikmoved)"),
+                         "Compustat company and the names share a word, or the daily price file has it on a US "
+                         "exchange (#1601, #2919, link_source tic_cikmoved)"),
+    "fell_over_the_counter": ("a listed SEC ticker whose Compustat security trades over the counter under a new ticker "
+                              "the SEC file does not list: linked, Tier C (#2944, link_source tic_former)"),
     "compustat_renamed": ("an SEC ticker whose Compustat security now trades under another ticker the SEC file "
                           "lists under the same CIK: the link went to the new ticker, this row has none (#1750)"),
     "tier_a_compustat_inactive": ("a name the SEC file lists that would be Tier A, whose linked Compustat security "
@@ -184,9 +193,9 @@ ISSUE_KINDS = {
     "my_universe_etf_volume_lost": ("the ETFs of the live my_universe that entered on their 20-session dollar "
                                     "volume and have none now: held on their live numbers, not dropped "
                                     "(key: etf)"),
-    "my_universe_etf_row_gone": ("the ETFs of the live my_universe that entered on their 20-session dollar volume "
-                                 "and that the etf table holds no row for at all today: held on their live "
-                                 "numbers, not dropped (key: etf)"),
+    "my_universe_etf_row_gone": ("the ETFs of the live my_universe that entered on their 20-session dollar volume, "
+                                 "or on their AUM and are still priced, and that the etf table holds no row for at "
+                                 "all today: held on their live numbers, not dropped (key: etf)"),
     "my_universe_etf_dead": ("the ETFs whose AUM is N-CEN's only and that no price source has a bar of in "
                              "my_universe.DEAD_DAYS days: no members (avo, 2 Dec 2026) (key: etf)"),
     "my_universe_manual_unknown": ("a line of the manual universe file naming a ticker the spine does not hold "
@@ -258,7 +267,7 @@ def sector_names(gsector, ggroup) -> tuple[str, str]:
 
 # A name with no Compustat GICS (avo, 17 Nov 2026: the 221 ``Unclassified`` listed names). Compustat's SIC 9995
 # ("non-operating establishments") and 6770 ("blank checks") are shells: their own bucket, not a sector.
-SHELL_SICS = frozenset({6770, 9995})
+SHELL_SICS = tier_rule.SHELL_SICS
 SIC_SOURCE = "sic"
 SEC_SIC_SOURCE = "sec_sic"
 #: Where a row's ``country`` came from: Compustat's ``comp.company.loc`` (the company's own country, alpha-3, read
@@ -352,6 +361,23 @@ def sec_sic_by_cik(con: duckdb.DuckDBPyConnection) -> dict[str, str]:
     return _sec_header_column(con, "sic")
 
 
+def shell_closed(con: duckdb.DuckDBPyConnection, cik, code: int) -> bool:
+    """The company's stored filing list holds an 8-K item 5.06 ("change in shell company status"): no longer a shell.
+    With no stored list, 6770 ("blank checks") is a shell and 9995 is not taken for one: Compustat also files a company
+    that left its shell status there (AASE, 5.06 on 4 Jun 2025), and a new listing's list is read within a day. A list
+    that cannot be read is no stored list."""
+    path = base.parquet_root().joinpath(*SEC_FILINGS.split("/")) / f"cik={norm_cik(cik)}" / "filings.parquet"
+    if not path.exists():
+        return code != 6770
+    try:
+        return con.execute(
+            f"SELECT count(*) FROM read_parquet({base.sql_path(path)}) WHERE form LIKE '8-K%' AND item = '5.06'"
+            ).fetchone()[0] > 0
+    except duckdb.Error as exc:                 # one broken list is "no stored list", never a failed spine build (#2791)
+        logger.warning("filing list of CIK %s unread: %s", norm_cik(cik), exc)
+        return code != 6770
+
+
 def sec_country_by_cik(con: duckdb.DuckDBPyConnection) -> dict[str, str]:
     """``cik -> the ISO alpha-2 country of the SEC business address`` (:func:`_sec_header_column`)."""
     return {cik: str(v).strip().upper() for cik, v in _sec_header_column(con, "business_country").items()
@@ -438,7 +464,7 @@ def names_share_word(a, b) -> bool:
 
 
 def link_by_ticker(ticker: str, cik: str, by_tic: dict[str, list[tuple[dict, str | None]]],
-                   sec_ciks=frozenset(), has_company: bool = True, name: str = "", conm=None,
+                   sec_ciks=frozenset(), has_company: bool = True, name: str = "", conm=None, holder=None,
                    ) -> tuple[dict | None, str | None, list[tuple[str, str, str]]]:
     """K-C (#1334, plan v4 S6c): ``(security row, link_source, issues)`` for an SEC ticker :func:`link` left unlinked.
 
@@ -455,14 +481,21 @@ def link_by_ticker(ticker: str, cik: str, by_tic: dict[str, list[tuple[dict, str
     other-CIK candidate links (``tic_cikmoved``) when its CIK is in none of ``sec_ciks`` (the SEC file's CIKs, so
     no listed issuer owns it), the SEC row's CIK has no Compustat company (``has_company`` False) and the SEC name
     shares a word with the candidate's ``conm`` (``conm``: gvkey -> name). WISeQey (WQEY) stays refused: the
-    SEC file still lists its old CIK (11 linked of 22 refused on the 22 Nov snapshot)."""
+    SEC file still lists its old CIK (11 linked of 22 refused on the 22 Nov snapshot).
+
+    #2919: a reverse merger changes the name too. Fulcrum (FULC) became Slate Medicines (SLTE) on 15 Dec 2026;
+    Compustat holds SLTE under another CIK and the new name while the SEC file still had the old one. ``holder``,
+    the ``(gvkey, iid)`` the daily price file has under the ticker on a US exchange, stands in for the shared word.
+    It says the candidate traded there within ``etf.TIC_RECENT_DAYS``, not that the SEC row is the same issuer: a
+    ticker another company takes over within those days could link wrongly."""
     own = norm_cik(cik)
     cands = by_tic.get(ticker) or []
     empty = [sr for sr, c in cands if not c]
     other = [(sr, c) for sr, c in cands if c and c != own]
     if not empty and len(other) == 1 and not has_company:
         sr, c = other[0]
-        if c not in sec_ciks and names_share_word(name, (conm or {}).get(sr["gvkey"])):
+        if c not in sec_ciks and (names_share_word(name, (conm or {}).get(sr["gvkey"]))
+                                  or holder == (sr["gvkey"], sr["iid"])):
             return sr, "tic_cikmoved", [("linked_cik_moved", ticker,
                                          f"gvkey {sr['gvkey']} iid {sr['iid']}: Compustat CIK {c} is in no SEC row, "
                                          f"the SEC file says {own}: linked as the same company")]
@@ -700,18 +733,58 @@ class SpineSecurity:
         # when the SEC file lists it under the company's CIK too, so the link follows the rename. Compustat had
         # opened AVZO and VESI on 23 Nov 2026 while ``tic`` still said RLYB and BKHA, and the SEC file listed both:
         # AVZO and VESI were Tier A rows with no gvkey beside the old tickers that held it.
+        # #2747: the daily price file has the last word. It had OMSW and TSGB while three weekly name files still said
+        # OMH and TGL (23 Dec 2026). Its last priced day may be older than a rename, so it brings back a former ticker
+        # beside the present one in the SEC file only when it still prices it more than
+        # ``TIC_RECENT_DAYS`` after that ticker's period ended (#2788): within them it may be the old name, not yet moved.
+        # Only a ticker on a listed exchange: an OTC one (AMZED, AHTR) would take the link, and with it the universe
+        # place, of the ticker the SEC file still lists.
+        still_open = f"(effthru IS NULL OR effthru >= DATE '{OPEN_EFFTHRU}')"
+        names = "FROM stg_wrds_idhist WHERE upper(item) = 'TIC' AND itemvalue IS NOT NULL AND"
+        former: dict[tuple[str, str, str], date] = {}              # (gvkey, iid, old ticker) -> its last day
+        for gk, ii, tic, end in con.execute(
+                f"SELECT gvkey, iid, itemvalue, CAST(effthru AS DATE) {names} NOT {still_open} "
+                "ORDER BY effthru").fetchall():
+            former[(gk, ii, compustat_ticker(tic))] = end
         renamed: dict[str, tuple[str, str, str, str]] = {}          # old SEC ticker -> (cik, gvkey, iid, new)
-        for gk, ii, tic in con.execute(
-                "SELECT gvkey, iid, arg_max(itemvalue, efffrom) FROM stg_wrds_idhist WHERE upper(item) = 'TIC' "
-                f"AND itemvalue IS NOT NULL AND (effthru IS NULL OR effthru >= DATE '{OPEN_EFFTHRU}') "
-                "GROUP BY gvkey, iid").fetchall():
-            new, cik = compustat_ticker(tic), cik_of_gvkey.get(gk)
-            for s in securities.get(gk, []):
-                old = compustat_ticker(s.get("tic"))
-                if s["iid"] == ii and new != old and new in sec_tickers_of_cik.get(cik, ()):
-                    s["tic"] = tic
-                    if old in sec_tickers_of_cik[cik]:
-                        renamed[old] = (cik, gk, ii, new)
+        line_of = {(gk, s["iid"]): s for gk, ss in securities.items() for s in ss}
+        for gk, ii, tic in con.execute(f"SELECT gvkey, iid, arg_max(itemvalue, efffrom) {names} {still_open} "
+                                       "GROUP BY gvkey, iid").fetchall():
+            new, cik, s = compustat_ticker(tic), cik_of_gvkey.get(gk), line_of.get((gk, ii))
+            listed = sec_tickers_of_cik.get(cik, ())
+            if s and new in listed and (old := compustat_ticker(s.get("tic"))) != new:
+                s["tic"] = tic
+                if old in listed:
+                    renamed[old] = (cik, gk, ii, new)
+        # All the day's holders are read against the name file before any ticker moves, so their order says nothing.
+        holds = []
+        daily = etf.daily_tickers([r["ticker"] for r in sec if tier_rule.listed(r["exchange"])], ctx.as_of)
+        for new, (gk, ii, exchg, day) in daily.items():
+            cik, s = cik_of_gvkey.get(gk), line_of.get((gk, ii))
+            listed = sec_tickers_of_cik.get(cik, ())
+            old = compustat_ticker(s.get("tic")) if s else None
+            ended = former.get((gk, ii, new))
+            back = ended is None or day > ended + timedelta(days=etf.TIC_RECENT_DAYS)
+            if s and new in listed and (old == new or old not in listed or back):
+                # The company's other lines the name file has on this ticker: ``link`` would take any of them.
+                stale = [o for g in gvkeys_of_cik[cik] for o in securities.get(g, [])
+                         if o is not s and compustat_ticker(o.get("tic")) == new]
+                if s.get("secstat") != "A" and any(o.get("secstat") == "A" for o in stale):
+                    continue            # a delisted line priced last: the ticker is the active line's (#2788)
+                holds.append((s, new, exchg, stale))
+                if old != new and old in listed:
+                    renamed[old] = (cik, gk, ii, new)
+        for _, _, _, stale in holds:
+            for o in stale:
+                o["tic"] = None
+        for s, new, exchg, stale in holds:
+            # A kept link takes the day's code only when the security fell over the counter (#2789, avo 24 Dec 2026:
+            # CRIS and STEM leave): the name file lags. The other way, a new listing waits for the name file.
+            moved = compustat_ticker(s.get("tic")) != new
+            if exchg is not None and (moved or stale or exchg in tier_rule.COMPUSTAT_OTC):
+                s["exchg"] = exchg              # the name file's is of before the rename (RITR: still OTC)
+            if moved:
+                s["tic"] = new
         figi = {r["cusip"]: r for r in _rows(con, "SELECT * FROM stg_figi")}
         # The ticker lane: the answer for a name with no CUSIP, so no ``ID_CUSIP`` job could ever answer for it
         # (``openfigi_map``, the our-universe plan of 2026-11-04 item 1).
@@ -752,18 +825,33 @@ class SpineSecurity:
                                          sec_names, r.get("name") or "")
             if problem:
                 found.append((problem, r["cik"], f"CIK {r['cik']}: {len(gvkeys_of_cik[r['cik']])} companies"))
-            if sec_row is None and renamed.get(r["ticker"], ("",))[0] == r["cik"]:
+            is_old = sec_row is None and renamed.get(r["ticker"], ("",))[0] == r["cik"]
+            if is_old:
                 _, gk, ii, new = renamed[r["ticker"]]
                 found.append(("compustat_renamed", r["ticker"], f"Compustat gvkey {gk} iid {ii} trades as {new} "
                               f"now, which the SEC file lists under CIK {r['cik']} too: linked to {new}"))
             if sec_row is None and armed:
                 sec_row, how, by_tic_issues = link_by_ticker(
                     r["ticker"], r["cik"], by_tic, sec_ciks, bool(gvkeys_of_cik.get(norm_cik(r["cik"]))),
-                    r.get("name") or "", conm)
+                    r.get("name") or "", conm,
+                    d[:2] if (d := daily.get(r["ticker"])) and d[2] in US_EXCHG else None)
                 found += by_tic_issues
                 if sec_row and not names_share_word(r["name"], conm.get(sec_row["gvkey"])):
                     found.append(("linked_by_ticker_name_differs", r["ticker"],
                                   f"SEC name {r['name']!r}, Compustat conm {conm.get(sec_row['gvkey'])!r}"))
+            if sec_row is None and armed and daily and r["ticker"] not in daily and tier_rule.listed(r["exchange"]):
+                # #2944: CSTE and LVWR fell over the counter as CSTEQ and LVWRQ (23 Dec 2026), which the SEC file does
+                # not list, so neither the ticker nor the one-active-US-line rule finds them any more. Only an active
+                # line that is over the counter now, and no line priced under the old ticker: the row becomes Tier C.
+                fell = [s for g in gvkeys_of_cik.get(r["cik"], ()) for s in securities.get(g, ())
+                        if (g, s["iid"], r["ticker"]) in former and s.get("secstat") == "A"
+                        and s.get("exchg") in tier_rule.COMPUSTAT_OTC
+                        and (now := compustat_ticker(s.get("tic"))) and now not in sec_tickers_of_cik[r["cik"]]]
+                if len(fell) == 1:
+                    sec_row, how = fell[0], "tic_former"
+                    found.append(("fell_over_the_counter", r["ticker"],
+                                  f"Compustat gvkey {sec_row['gvkey']} iid {sec_row['iid']} trades over the counter as "
+                                  f"{sec_row['tic']} now, which the SEC file does not list: linked, Tier C"))
             cusip = (sec_row or {}).get("cusip")
             cusip = str(cusip).strip().upper() if cusip else None
             f = figi.get(cusip) if cusip else None
@@ -771,16 +859,20 @@ class SpineSecurity:
             figi_src = FIGI_BY_CUSIP if f_ok else None
             if not f_ok:
                 by_ticker = figi_by_ticker.get(r["ticker"])
-                if by_ticker and by_ticker.get("status") == PRESENT:
+                # The old ticker's answer is the renamed security's: OMEX and TGL stayed common stocks of the universe
+                # beside AOMC and TSGB on it (#2747). An answer by CUSIP needs a linked row, so it is none of these.
+                if by_ticker and by_ticker.get("status") == PRESENT and not (is_old and sec_row is None):
                     f_ok, figi_src = by_ticker, FIGI_BY_TICKER
-            # The current GICS row is read before the type, because the SIC 6770 rule uses its sector as the
+            # The current GICS row is read before the type, because the shell SIC rule uses its sector as the
             # de-SPAC guard (``tier.shell_sector``).
             current = [g for g in hgic.get((sec_row or {}).get("gvkey"), []) if g.get("indthru") is None]
             g = current[-1] if current else None
             sic = sic_of_gvkey.get((sec_row or {}).get("gvkey"))
             typ, typ_src = tier_rule.security_type(r["ticker"], r["name"], f_ok, (sec_row or {}).get("tpci"),
                                                     exchange=r["exchange"], sic=sic,
-                                                    gsector=(g or {}).get("gsector"))
+                                                    gsector=(g or {}).get("gsector"),
+                                                    shell_closed=((code := tier_rule.sic_code(sic)) in SHELL_SICS
+                                                                  and shell_closed(con, r["cik"], code)))
             # The SEC's SIC goes to the sector only; ``security_type`` above and ``sic`` below keep Compustat's.
             its_sec_sic = None if typ in ISSUER_IS_NOT_THE_PRODUCT else sec_sic.get(norm_cik(r["cik"]))
             sector, industry, gics_src, gsector, ggroup = bridge_sector(r["ticker"], g, sic, manual, its_sec_sic)
@@ -822,7 +914,8 @@ class SpineSecurity:
             rows.append(row)
             if sec_row:
                 linked[(sec_row["gvkey"], sec_row["iid"])] = r["ticker"]
-            found += self._row_issues(row, f, wrds_on, figi_on, figi_by_ticker.get(r["ticker"]))
+            if not (is_old and sec_row is None):        # ``compustat_renamed`` says why it has no link and no FIGI
+                found += self._row_issues(row, f, wrds_on, figi_on, figi_by_ticker.get(r["ticker"]))
         by_cusip: dict[str, list[str]] = defaultdict(list)
         for row in rows:
             if row["cusip"]:

@@ -51,6 +51,8 @@ WITHOUT_PAIR = {
     "module_watchlists": "the board is avo's own named lists; a row here is already on a list",
     "module_credit_report": "a credit market report, not a row of names (#63)",
     "module_vix": "the v2 VIX board's v1 page is only a signpost to the v2 door; the index has no ticker rows",
+    "module_lifecycle": "a v2 board too (#65): its v1 page is a signpost, its rows and their pair are on the v2 screen",
+    "module_chart_setups": "as module_lifecycle (#68)",
 }
 
 # ``[^"']``: the client template in the mounted script spells the same attributes around ``' + rcEsc(t) + '``; a

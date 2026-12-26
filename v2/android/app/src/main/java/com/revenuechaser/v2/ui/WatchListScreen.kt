@@ -21,6 +21,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -45,8 +47,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +62,8 @@ import com.revenuechaser.v2.repo.Payload
 import com.revenuechaser.v2.repo.QuoteHub
 import com.revenuechaser.v2.repo.Section
 import com.revenuechaser.v2.repo.Snapshot
+import com.revenuechaser.v2.repo.TAILNET_OFF
+import com.revenuechaser.v2.repo.TAILNET_SAID
 import com.revenuechaser.v2.repo.V1Col
 import com.revenuechaser.v2.repo.WatchBoard
 import com.revenuechaser.v2.repo.cellText
@@ -97,7 +105,7 @@ private data class Ask(
     val done: (String) -> Unit,
 )
 
-private fun mergedRow(r: JsonObject, values: Map<String, JsonObject>): JsonObject {
+internal fun mergedRow(r: JsonObject, values: Map<String, JsonObject>): JsonObject {
     val sym = r.str("sym") ?: ""
     val t = r.str("t") ?: ""
     val v = values[sym] ?: values[t] ?: return r
@@ -113,8 +121,9 @@ private fun orderJson(order: List<String>): JsonArray = JsonArray(order.map { Js
 private fun amsterdamTime(ms: Long): String =
     Instant.ofEpochMilli(ms).atZone(ZoneId.of("Europe/Amsterdam")).format(DateTimeFormatter.ofPattern("HH:mm"))
 
-private fun feedText(feed: Feed, reached: Boolean, open: Boolean, lastMs: Long?, notLive: String?): Pair<String, Int> {
+private fun feedText(feed: Feed, reached: Boolean, open: Boolean, lastMs: Long?, nowMs: Long, notLive: String?): Pair<String, Int> {
     if (!reached) return "Connecting to the live feed" to 0
+    if (feed.state == TAILNET_OFF) return TAILNET_SAID to -1
     if (feed.state == "down") {
         val since = feed.since.toDoubleOrNull()?.toLong() ?: 0L
         val text = if (since > 0) "Feed down since ${amsterdamTime(since * 1000)}"
@@ -122,19 +131,21 @@ private fun feedText(feed: Feed, reached: Boolean, open: Boolean, lastMs: Long?,
         return text to -1
     }
     if (feed.state == "stale") return "Feed stale · the ingest stopped answering" to -1
-    if (!open) return (if (lastMs == null) "Market closed" else "Market closed · last quote ${amsterdamTime(lastMs)}") to 0
+    if (!open) return (if (lastMs == null) "Market closed" else "Market closed · last quote ${stamp(lastMs, nowMs)}") to 0
     if (!notLive.isNullOrEmpty()) return "Not live: $notLive" to -1
     return "Live · ${feed.linesUsed.ifEmpty { "0" }} lines" to 1
 }
 
 @Composable
-private fun RcInput(value: String, placeholder: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun RcInput(value: String, placeholder: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, onDone: (() -> Unit)? = null) {
     val c = LocalRc.current
     BasicTextField(
         value, onChange, singleLine = true,
         textStyle = TextStyle(color = c.fg, fontSize = 12.5.sp, fontFamily = Inter),
         cursorBrush = SolidColor(c.accent),
-        modifier = modifier.height(28.dp),
+        keyboardOptions = if (onDone == null) KeyboardOptions.Default else KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { onDone?.invoke() }),
+        modifier = modifier.height(28.dp).semantics { contentDescription = placeholder },
         decorationBox = { inner ->
             Box(
                 Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, c.inputBorder, RoundedCornerShape(6.dp))
@@ -194,7 +205,11 @@ fun RcWatchListSheet(
         overrides = lists.associate { it.id to it.tickers.toSet() }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
-        Text(ticker, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        val way = LocalCompany.current
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(ticker, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            way.open?.takeIf { !way.up }?.let { open -> RcButton("Ticker page", { onClose(); open(ticker) }) }
+        }
         Spacer(Modifier.height(4.dp))
         lists.forEach { l ->
             val holds = overrides[l.id]?.contains(ticker) == true
@@ -267,6 +282,10 @@ fun WatchListScreen(
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
     var addText by remember { mutableStateOf("") }
     var into by remember { mutableStateOf<String?>(null) }
+    var sorting by remember { mutableStateOf(false) }
+    // Another list or another column set starts in avo's own order, as on the web.
+    var sort by remember(board?.payload?.listId, shownTab) { mutableStateOf<Sort?>(null) }
+    var helpOpen by rememberSaveable { mutableStateOf(false) }
 
     val p = board?.payload
     // The open row survives a rotation: reset only when the list really changes, not when the effect reruns on recreation.
@@ -316,12 +335,13 @@ fun WatchListScreen(
                 } else {
                     val activeTab = p.tabs.firstOrNull { it.first == shownTab }?.first ?: p.tabs.firstOrNull()?.first ?: "price"
                     val cols = board.columns[activeTab] ?: board.columns["price"] ?: emptyList()
+                    val sortable = watchSortColumns(cols, activeTab, p.map)
                     val rows = p.sections.flatMap { it.rows }
                     val notLive = p.sections.asSequence().flatMap { it.rows.asSequence() }
                         .mapNotNull { r -> feed.notLive[r.str("t") ?: ""] }.firstOrNull()
                     val lastQuoteMs = rows.mapNotNull { r -> QuoteHub.currentQuote(r.str("t") ?: "")?.ts }
                         .maxOrNull()?.let { (it * 1000).toLong() }
-                    val (lineText, lineTone) = feedText(feed, reached, marketOpen(nowMs), lastQuoteMs, notLive)
+                    val (lineText, lineTone) = feedText(feed, reached, marketOpen(nowMs, feed.closes) && feed.tradingDay, lastQuoteMs, nowMs, notLive)
                     val own = p.lists.filter { !it.job && !it.isFed() }
                     val jobs = p.lists.filter { it.job || it.fed.isNotEmpty() }
                     val intoId = into?.takeIf { id -> p.sections.any { it.id == id } } ?: p.sections.firstOrNull()?.id
@@ -437,6 +457,7 @@ fun WatchListScreen(
                             if (p.tabs.isNotEmpty()) {
                                 RcSegmented(p.tabs, activeTab) { onTab(it) }
                             }
+                            if (canSort(p)) Row(Modifier.padding(horizontal = 4.dp)) { RcButton(sortLabel(sortable, sort), { sorting = true }) }
                             if (!p.isView) {
                                 Column(
                                     Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.card).padding(12.dp),
@@ -495,7 +516,7 @@ fun WatchListScreen(
                                     tabValues == null && p.symbols > 0 ->
                                         RcSkeletonRows(listOf(1f, 0.8f, 0.6f), 4)
                                 }
-                            }
+                            } else if (tabSnapshot?.problem != null && tabValues == null) RcNotice("The 3M lines could not be read: ${tabSnapshot.problem.sentence} Press the Price tab to try again.")
                             if (p.symbols == 0) RcNotice("This list has no symbols yet.")
                         }
                     }
@@ -510,6 +531,7 @@ fun WatchListScreen(
                                 columns = cols,
                                 tab = activeTab,
                                 values = tabValues ?: emptyMap(),
+                                sort = sort,
                                 expanded = expanded,
                                 onExpand = { id -> expanded = if (expanded == id) null else id },
                                 onOpenTile = { watchFor = it },
@@ -562,6 +584,7 @@ fun WatchListScreen(
                         }
                     }
                 }
+                item { RelAbout(WATCH_HELP, helpOpen) { helpOpen = !helpOpen } }
                 item {
                     val checked = snapshot?.savedAtMs?.let { " · checked ${age(nowMs - it)}" } ?: ""
                     RcFooter("Watch lists · prices and statements stores$checked")
@@ -590,6 +613,13 @@ fun WatchListScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (sorting && p != null) {
+        val tab = p.tabs.firstOrNull { it.first == shownTab }?.first ?: p.tabs.firstOrNull()?.first ?: "price"
+        ModalBottomSheet(onDismissRequest = { sorting = false }, containerColor = c.card) {
+            SortSheet(watchSortColumns(board.columns[tab] ?: board.columns["price"] ?: emptyList(), tab, p.map), sort) { sort = it }
         }
     }
 
@@ -632,6 +662,7 @@ private fun SectionCard(
     columns: List<V1Col>,
     tab: String,
     values: Map<String, JsonObject>,
+    sort: Sort?,
     expanded: String?,
     onExpand: (String) -> Unit,
     onOpenTile: (String) -> Unit,
@@ -692,7 +723,8 @@ private fun SectionCard(
         if (sec.rows.isEmpty()) {
             Text("No symbols", color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 4.dp))
         }
-        sec.rows.forEachIndexed { i, row ->
+        // By the figures at the press: the rows do not jump while the quotes move.
+        remember(sec.rows, sort, values) { watchSorted(sec.rows, sort, values) { QuoteHub.currentQuote(it)?.last } }.forEachIndexed { i, row ->
             val sym = row.str("t") ?: ""
             val rowKey = "${sec.id}:${row.str("sym") ?: sym}"
             if (i > 0) HorizontalDivider(color = c.border)
@@ -759,6 +791,10 @@ private fun WatchRow(
                 }
             }
             if (tab == "price") {
+                val line = remember(merged) { trendLine(merged) }
+                if (line.size > 1) RcSparkline(
+                    line, Modifier.semantics { contentDescription = "3M ${cellText("pct", merged[TREND_KEY])}" }, if (line.last() >= line.first()) c.pos else c.neg,
+                )
                 Column(Modifier.width(90.dp), horizontalAlignment = Alignment.End) {
                     Text(
                         // A series row (a yield's %, billions) carries its own unit, as the web prints it: no dollar sign.
@@ -799,7 +835,8 @@ private fun WatchRow(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(c.card2).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                columns.filter { it.key != "t" && it.kind != "sym" }.forEach { col ->
+                val trend = if (tab == "price" && merged[TREND_KEY] != null) listOf(V1Col(TREND_KEY, "3M change", null, "pct")) else emptyList()
+                (columns.filter { it.key != "t" && it.kind != "sym" } + trend).forEach { col ->
                     val v = merged[col.key]
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(

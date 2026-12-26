@@ -1,0 +1,2366 @@
+{
+ "names": {
+  "ok": true,
+  "rows": [
+   {
+    "ticker": "BNKX",
+    "name": "Banxham Trust Corp",
+    "market_cap": 15408000000.0,
+    "earnings_date": null,
+    "index": [
+     "S&P 500"
+    ],
+    "gics": [
+     "Financial Services",
+     "Banks"
+    ],
+    "themes": []
+   },
+   {
+    "ticker": "LOSS",
+    "name": "Lossing Biologics Inc",
+    "market_cap": 846000000.0,
+    "earnings_date": null,
+    "index": [
+     "Russell 2000"
+    ],
+    "gics": [
+     "Healthcare",
+     "Biotechnology"
+    ],
+    "themes": []
+   },
+   {
+    "ticker": "NORD",
+    "name": "Nordlicht Systems Inc",
+    "market_cap": 11788000000.0,
+    "earnings_date": "2026-10-01",
+    "index": [
+     "S&P 500"
+    ],
+    "gics": [
+     "Technology",
+     "Software"
+    ],
+    "themes": [
+     0
+    ]
+   },
+   {
+    "ticker": "THNQ",
+    "name": "Thinquist Works Ltd",
+    "market_cap": 310000000.0,
+    "earnings_date": null,
+    "index": [
+     "Russell 2000"
+    ],
+    "gics": [
+     "Industrials",
+     "Machinery"
+    ],
+    "themes": []
+   }
+  ],
+  "themes": [
+   "t1"
+  ],
+  "meta": {
+   "board": "financials",
+   "earnings_mode": "filter",
+   "themes": {
+    "t1": {
+     "label": "Chips",
+     "level": "coarse",
+     "parent": null
+    }
+   },
+   "indexes": [
+    "S&P 500",
+    "Russell 2000"
+   ],
+   "index_labels": {}
+  }
+ },
+ "nord": {
+  "ok": true,
+  "ticker": "NORD",
+  "company": "Nordlicht Systems Inc",
+  "sub": "Fin Research — Quick Remarks + Financial Model",
+  "facts": [
+   {
+    "label": "Sector",
+    "value": "Technology",
+    "note": ""
+   },
+   {
+    "label": "Price",
+    "value": "$84.20",
+    "note": "close 2026-09-28"
+   },
+   {
+    "label": "Market Cap",
+    "value": "$11.79B",
+    "note": ""
+   },
+   {
+    "label": "EV",
+    "value": "$12.16B",
+    "note": "cap + debt − cash, newest FY"
+   }
+  ],
+  "source": "SEC company facts (statements, newest filed 2026-07-30) · prices store, 2026-09-28 close (price, market cap, shares, beta)",
+  "priced": true,
+  "as_of": "2026-09-28",
+  "filed": "2026-07-30",
+  "warnings": [
+   "comps: 2 of 5 peers come from a wider GICS level (industry, sector), not NORD's own sub-industry",
+   "per share: only net debt is subtracted — minority interest and preferred stock are not (the statements the models read carry no such line)"
+  ],
+  "remarks": {
+   "name": "Momentum-Growth Screener · Nordlicht Systems Inc",
+   "score": "6",
+   "max": "9",
+   "share": 0.667,
+   "facts": [
+    "Price: $82.90",
+    "Sector: Technology",
+    "Source: ticker_scores",
+    "Scored: —"
+   ],
+   "scored": true,
+   "tags": [
+    {
+     "text": "High dilution (7% shares)",
+     "tone": "neg"
+    },
+    {
+     "text": "Technological Breakthrough",
+     "tone": "pos"
+    },
+    {
+     "text": "R&D / Revenue 18.3%",
+     "tone": ""
+    }
+   ],
+   "signals": [
+    {
+     "name": "Accelerated Growth",
+     "score": "1/3",
+     "lines": [
+      {
+       "passed": false,
+       "label": "Revenue growth ≥ 20%",
+       "value": "11.0%",
+       "threshold": "≥ 20%"
+      },
+      {
+       "passed": false,
+       "label": "Growth accelerating YoY",
+       "value": "11.0% → 15.0%",
+       "threshold": "this > last"
+      },
+      {
+       "passed": true,
+       "label": "Gross margin ≥ 40%",
+       "value": "61.2%",
+       "threshold": "≥ 40%"
+      }
+     ]
+    },
+    {
+     "name": "Survival / Runway",
+     "score": "2/3 of 2 known",
+     "lines": [
+      {
+       "passed": true,
+       "label": "Free cash flow positive",
+       "value": "$318.00M",
+       "threshold": "> 0"
+      },
+      {
+       "passed": null,
+       "label": "Net debt / assets ≤ 10%",
+       "value": "—",
+       "threshold": "≤ 10%"
+      },
+      {
+       "passed": true,
+       "label": "Cash runway ≥ 2 years",
+       "value": "self-funded",
+       "threshold": "≥ 2y"
+      }
+     ]
+    },
+    {
+     "name": "Momentum / Volume",
+     "score": "3/3",
+     "lines": [
+      {
+       "passed": true,
+       "label": "Within 10% of 52-week high",
+       "value": "4.3%",
+       "threshold": "≤ 10%"
+      },
+      {
+       "passed": true,
+       "label": "10d volume ≥ 1.4× 90d",
+       "value": "1.52×",
+       "threshold": "≥ 1.4×"
+      },
+      {
+       "passed": true,
+       "label": "Price above 50-day SMA",
+       "value": "Yes",
+       "threshold": "> SMA50"
+      }
+     ]
+    }
+   ]
+  },
+  "sections": [
+   {
+    "key": "dcf",
+    "title": "DCF Valuation",
+    "note": null,
+    "blocks": [
+     {
+      "kind": "pairs",
+      "title": "WACC Components",
+      "rows": [
+       {
+        "label": "Risk-free rate",
+        "value": "4.12% (10-year Treasury, FRED, 2026-09-25)"
+       },
+       {
+        "label": "Equity Risk Premium",
+        "value": "default 5.0%"
+       },
+       {
+        "label": "Country premium",
+        "value": "0.00% (SE, Finnhub, 2026-09-01; home country, not weighted by where the sales are)"
+       },
+       {
+        "label": "Beta",
+        "value": "1.12"
+       },
+       {
+        "label": "Cost of Equity (Ke)",
+        "value": "9.7%"
+       },
+       {
+        "label": "Cost of Debt (Kd, before tax)",
+        "value": "default 5.0%"
+       },
+       {
+        "label": "Cost of Debt (Kd, after tax)",
+        "value": "4.0%"
+       },
+       {
+        "label": "Equity Weight",
+        "value": "89.3%"
+       },
+       {
+        "label": "Debt Weight",
+        "value": "10.7%"
+       },
+       {
+        "label": "Tax Rate",
+        "value": "20.0% (median of 5 years)"
+       },
+       {
+        "label": "WACC",
+        "value": "9.1%",
+        "strong": true
+       }
+      ]
+     },
+     {
+      "kind": "pairs",
+      "title": "Base Year (2025)",
+      "rows": [
+       {
+        "label": "Revenue",
+        "value": "$4.05B"
+       },
+       {
+        "label": "EBITDA Margin",
+        "value": "21.9%"
+       },
+       {
+        "label": "D&A / Revenue",
+        "value": "4.0%"
+       },
+       {
+        "label": "Capex / Revenue",
+        "value": "5.0%"
+       },
+       {
+        "label": "NWC / Revenue",
+        "value": "10.8%"
+       }
+      ]
+     },
+     {
+      "kind": "table",
+      "title": "Projection",
+      "head": [
+       "Year",
+       "Revenue",
+       "EBITDA",
+       "EBIT",
+       "NOPAT",
+       "D&A",
+       "Capex",
+       "ΔNWC",
+       "FCFF",
+       "PV"
+      ],
+      "rows": [
+       [
+        "1",
+        "$4.37B",
+        "$956.56M",
+        "$783.43M",
+        "$626.75M",
+        "$173.12M",
+        "$218.59M",
+        "$35.09M",
+        "$546.19M",
+        "$500.60M"
+       ],
+       [
+        "2",
+        "$4.68B",
+        "$1.02B",
+        "$838.27M",
+        "$670.62M",
+        "$185.24M",
+        "$233.89M",
+        "$33.16M",
+        "$588.81M",
+        "$494.62M"
+       ],
+       [
+        "3",
+        "$4.96B",
+        "$1.08B",
+        "$888.57M",
+        "$710.85M",
+        "$196.36M",
+        "$247.93M",
+        "$30.41M",
+        "$628.87M",
+        "$484.19M"
+       ],
+       [
+        "4",
+        "$5.21B",
+        "$1.14B",
+        "$933.00M",
+        "$746.40M",
+        "$206.18M",
+        "$260.32M",
+        "$26.86M",
+        "$665.38M",
+        "$469.54M"
+       ],
+       [
+        "5",
+        "$5.42B",
+        "$1.18B",
+        "$970.32M",
+        "$776.25M",
+        "$214.42M",
+        "$270.74M",
+        "$22.57M",
+        "$697.37M",
+        "$451.04M"
+       ]
+      ]
+     },
+     {
+      "kind": "pairs",
+      "title": "Terminal Value",
+      "rows": [
+       {
+        "label": "Terminal (Gordon)",
+        "value": "$10.82B"
+       },
+       {
+        "label": "Terminal (Exit 12.00x)",
+        "value": "$14.22B"
+       },
+       {
+        "label": "PV FCF",
+        "value": "$2.40B"
+       },
+       {
+        "label": "EV (Gordon)",
+        "value": "$9.40B"
+       },
+       {
+        "label": "EV (Exit)",
+        "value": "$11.60B"
+       },
+       {
+        "label": "Net Debt (FY2025)",
+        "value": "$371.10M"
+       },
+       {
+        "label": "Terminal share of EV (Gordon / Exit)",
+        "value": "74.5% / 79.3%"
+       },
+       {
+        "label": "Exit multiple Gordon implies",
+        "value": "9.1x"
+       },
+       {
+        "label": "Growth the exit multiple implies",
+        "value": "4.0%"
+       }
+      ]
+     },
+     {
+      "kind": "pairs",
+      "title": "Result",
+      "rows": [
+       {
+        "label": "Equity (Gordon)",
+        "value": "$9.03B"
+       },
+       {
+        "label": "Equity (Exit)",
+        "value": "$11.22B"
+       },
+       {
+        "label": "Shares Outstanding",
+        "value": "140,000,000.00"
+       },
+       {
+        "label": "Per Share (Gordon)",
+        "value": "$64.48",
+        "strong": true
+       },
+       {
+        "label": "Per Share (Exit)",
+        "value": "$80.17",
+        "strong": true
+       }
+      ],
+      "foot": "Bridge: enterprise value − net debt as of FY2025, divided by the shares as of 2026-09-28. Minority interest and preferred stock are not subtracted — the statements the models read carry no such line, so a company with either is worth less per share than this."
+     }
+    ]
+   },
+   {
+    "key": "three_statement",
+    "title": "Three Statement Model",
+    "note": null,
+    "blocks": [
+     {
+      "kind": "check",
+      "ok": true,
+      "word": "Balanced",
+      "items": [
+       "Max deviation: 0.00",
+       "Tax rate: 20.0% (median of 5 years)",
+       "Interest rate: default 5.0%"
+      ]
+     },
+     {
+      "kind": "table",
+      "title": "Projection",
+      "head": [
+       "Year",
+       "Revenue",
+       "EBITDA",
+       "EBIT",
+       "Interest",
+       "Net Income",
+       "CFO",
+       "Capex",
+       "Cash",
+       "Debt",
+       "Equity",
+       "Assets"
+      ],
+      "rows": [
+       [
+        "1",
+        "$4.37B",
+        "$956.56M",
+        "$783.43M",
+        "$70.86M",
+        "$570.06M",
+        "$708.10M",
+        "$218.59M",
+        "$1.25B",
+        "$1.13B",
+        "$4.11B",
+        "$5.57B"
+       ],
+       [
+        "2",
+        "$4.68B",
+        "$1.02B",
+        "$838.27M",
+        "$56.68M",
+        "$625.27M",
+        "$777.36M",
+        "$233.89M",
+        "$1.51B",
+        "$850.26M",
+        "$4.74B",
+        "$5.94B"
+       ],
+       [
+        "3",
+        "$4.96B",
+        "$1.08B",
+        "$888.57M",
+        "$42.51M",
+        "$676.84M",
+        "$842.79M",
+        "$247.93M",
+        "$1.82B",
+        "$566.84M",
+        "$5.41B",
+        "$6.35B"
+       ],
+       [
+        "4",
+        "$5.21B",
+        "$1.14B",
+        "$933.00M",
+        "$28.34M",
+        "$723.72M",
+        "$903.04M",
+        "$260.32M",
+        "$2.18B",
+        "$283.42M",
+        "$6.14B",
+        "$6.81B"
+       ],
+       [
+        "5",
+        "$5.42B",
+        "$1.18B",
+        "$970.32M",
+        "$14.17M",
+        "$764.92M",
+        "$956.77M",
+        "$270.74M",
+        "$2.59B",
+        "$0",
+        "$6.90B",
+        "$7.31B"
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "key": "comps",
+    "title": "Comps Analysis",
+    "note": null,
+    "blocks": [
+     {
+      "kind": "text",
+      "text": "Basis: peer multiples are newest stored fiscal year (fundamentals store; EBITDA = EBIT + D&A, EV = market cap + total debt − cash); the target's EBITDA, revenue and net income are from fiscal year 2025; per share divides by the target's shares from the prices store, 2026-09-28 close. Net debt is as of FY2025; minority interest and preferred stock are not subtracted."
+     },
+     {
+      "kind": "peers",
+      "title": "Peers",
+      "head": [
+       "Ticker",
+       "Market Cap",
+       "EV/EBITDA",
+       "EV/Revenue",
+       "P/E"
+      ],
+      "rows": [
+       {
+        "ticker": "ALDR",
+        "marks": [],
+        "cells": [
+         "$9.20B",
+         "16.28",
+         "2.99",
+         "26.29"
+        ],
+        "values": [
+         9200000000.0,
+         16.280701754385966,
+         2.9935483870967743,
+         26.285714285714285
+        ]
+       },
+       {
+        "ticker": "BRIK",
+        "marks": [],
+        "cells": [
+         "$4.15B",
+         "17.12",
+         "3.46",
+         "27.67"
+        ],
+        "values": [
+         4150000000.0,
+         17.11764705882353,
+         3.4642857142857144,
+         27.666666666666668
+        ]
+       },
+       {
+        "ticker": "CEDR",
+        "marks": [],
+        "cells": [
+         "$22.70B",
+         "14.38",
+         "3.90",
+         "22.48"
+        ],
+        "values": [
+         22700000000.0,
+         14.375,
+         3.8983050847457625,
+         22.475247524752476
+        ]
+       },
+       {
+        "ticker": "DUNE",
+        "marks": [
+         {
+          "text": "industry",
+          "title": "from a wider GICS level than the target's sub-industry"
+         }
+        ],
+        "cells": [
+         "$1.98B",
+         "27.53",
+         "2.49",
+         "NM"
+        ],
+        "values": [
+         1980000000.0,
+         27.529411764705884,
+         2.4893617021276597,
+         null
+        ]
+       },
+       {
+        "ticker": "ELMS",
+        "marks": [
+         {
+          "text": "sector",
+          "title": "from a wider GICS level than the target's sub-industry"
+         },
+         {
+          "text": "not stored",
+          "title": "nothing stored for this company, so it is in no percentile"
+         }
+        ],
+        "cells": [
+         "—",
+         "—",
+         "—",
+         "—"
+        ],
+        "values": [
+         null,
+         null,
+         null,
+         null
+        ]
+       }
+      ]
+     },
+     {
+      "kind": "pairs",
+      "title": "Percentiles",
+      "rows": [
+       {
+        "label": "EV/EBITDA (25/50/75 of 4 peers)",
+        "value": "15.80 / 16.70 / 19.72"
+       },
+       {
+        "label": "EV/Revenue (25/50/75 of 4 peers)",
+        "value": "2.87 / 3.23 / 3.57"
+       },
+       {
+        "label": "P/E (25/50/75 of 3 peers)",
+        "value": "24.38 / 26.29 / 26.98"
+       }
+      ]
+     },
+     {
+      "kind": "pairs",
+      "title": "Implied Value",
+      "rows": [
+       {
+        "label": "EV (EV/EBITDA)",
+        "value": "$14.79B"
+       },
+       {
+        "label": "EV (EV/Revenue)",
+        "value": "$13.07B"
+       },
+       {
+        "label": "Equity (P/E)",
+        "value": "$13.75B"
+       },
+       {
+        "label": "Per Share (EV/EBITDA)",
+        "value": "$103.00"
+       },
+       {
+        "label": "Per Share (EV/Revenue)",
+        "value": "$90.73"
+       },
+       {
+        "label": "Per Share (P/E)",
+        "value": "$98.20"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "credit",
+    "title": "Credit Capacity",
+    "note": null,
+    "blocks": [
+     {
+      "kind": "pairs",
+      "title": "Debt and cash",
+      "rows": [
+       {
+        "label": "EBITDA",
+        "value": "$885.70M"
+       },
+       {
+        "label": "Total Debt",
+        "value": "$1.42B"
+       },
+       {
+        "label": "Cash",
+        "value": "$1.05B"
+       },
+       {
+        "label": "Net Debt",
+        "value": "$371.10M"
+       }
+      ]
+     },
+     {
+      "kind": "pairs",
+      "title": "Ratios",
+      "rows": [
+       {
+        "label": "Gross Debt/EBITDA",
+        "value": "1.60x",
+        "grade": "healthy"
+       },
+       {
+        "label": "Net Debt/EBITDA",
+        "value": "0.42x",
+        "grade": "healthy"
+       },
+       {
+        "label": "Interest Coverage (EBITDA)",
+        "value": "15.43x",
+        "grade": "healthy"
+       }
+      ],
+      "foot": "Debt/EBITDA: healthy below 3x, moderate below 4x, else stressed. Interest coverage: healthy above 3x, moderate above 2x, else stressed."
+     }
+    ]
+   },
+   {
+    "key": "sensitivity",
+    "title": "Sensitivity — WACC × Growth (Per Share)",
+    "note": null,
+    "blocks": [
+     {
+      "kind": "grid",
+      "title": "Value per share (Gordon) by WACC and terminal growth",
+      "wacc": [
+       "7.1%",
+       "8.1%",
+       "9.1%",
+       "10.1%",
+       "11.1%"
+      ],
+      "growth": [
+       "1.5%",
+       "2.5%",
+       "3.5%"
+      ],
+      "cells": [
+       [
+        {
+         "text": "$79.44",
+         "step": 2
+        },
+        {
+         "text": "$66.80",
+         "step": 1
+        },
+        {
+         "text": "$57.48",
+         "step": -1
+        },
+        {
+         "text": "$50.34",
+         "step": -2
+        },
+        {
+         "text": "$44.69",
+         "step": -2
+        }
+       ],
+       [
+        {
+         "text": "$94.10",
+         "step": 3
+        },
+        {
+         "text": "$76.65",
+         "step": 1
+        },
+        {
+         "text": "$64.48",
+         "step": 1
+        },
+        {
+         "text": "$55.52",
+         "step": -1
+        },
+        {
+         "text": "$48.64",
+         "step": -2
+        }
+       ],
+       [
+        {
+         "text": "$116.89",
+         "step": 4
+        },
+        {
+         "text": "$90.77",
+         "step": 3
+        },
+        {
+         "text": "$73.97",
+         "step": 1
+        },
+        {
+         "text": "$62.26",
+         "step": -1
+        },
+        {
+         "text": "$53.64",
+         "step": -1
+        }
+       ]
+      ],
+      "base": [
+       1,
+       2
+      ],
+      "rule": "Green: at or above the base value of $64.48 (WACC 9.1%, growth 2.5%). Red: below it. A stronger colour is further from it. The share closed at $84.20."
+     }
+    ]
+   }
+  ],
+  "help": "One company at a time: Quick Remarks (the stored scores for the ticker) on top, then the financial model: DCF, three-statement view, comparables, credit and sensitivity. The price, market cap, shares and beta are the prices store's (its newest close, at most 14 days old); nothing stands in for one it does not hold, and the Source line names it as not stored. The models read the annual statements the company filed with the SEC (the fundamentals layer, re-read on each filing day) and nothing else, so a name whose company facts hold no annual year gets no model and the Source line says so; a line the facts do not carry shows the engines' labelled default, which the Source line also names. The filters only narrow which names the Ticker picker offers — they never slice the statements below. REFRESH computes the models again from what is stored; the board calls no provider.",
+  "disclaimer": "This report is for informational purposes only and does not constitute financial advice. Model assumptions (growth, margin, WACC) are estimates with no guarantee of accuracy. Valuation results are not investment recommendations."
+ },
+ "bnkx": {
+  "ok": true,
+  "ticker": "BNKX",
+  "company": "Banxham Trust Corp",
+  "sub": "Fin Research — Quick Remarks + Financial Model",
+  "facts": [
+   {
+    "label": "Sector",
+    "value": "Financial Services",
+    "note": ""
+   },
+   {
+    "label": "Price",
+    "value": "$51.36",
+    "note": "close 2026-09-28"
+   },
+   {
+    "label": "Market Cap",
+    "value": "$15.41B",
+    "note": ""
+   },
+   {
+    "label": "EV",
+    "value": "$10.88B",
+    "note": "cap + debt − cash, newest FY"
+   }
+  ],
+  "source": "SEC company facts (statements, newest filed 2026-07-30; not in this filer's facts, so defaults: capex, depreciation, ebitda) · prices store, 2026-09-28 close (price, market cap, shares, beta)",
+  "priced": true,
+  "as_of": "2026-09-28",
+  "filed": "2026-07-30",
+  "warnings": [
+   "comps: 1 of 3 peers come from a wider GICS level (group), not BNKX's own sub-industry",
+   "2021: missing ['ebitda', 'capex']",
+   "2022: missing ['ebitda', 'capex']",
+   "2023: missing ['ebitda', 'capex']",
+   "2024: missing ['ebitda', 'capex']",
+   "2025: missing ['ebitda', 'capex']",
+   "EBITDA margin: assumed 30.0% (not reported)",
+   "D&A: assumed 0 (not reported)",
+   "Capex: assumed 5.0% of revenue (not reported)",
+   "Receivable days: assumed 45 (not reported)",
+   "Inventory days: assumed 60 (not reported)",
+   "Payable days: assumed 45 (not reported)",
+   "per share: only net debt is subtracted — minority interest and preferred stock are not (the statements the models read carry no such line)"
+  ],
+  "remarks": {
+   "name": "Momentum-Growth Screener · BNKX",
+   "score": "—",
+   "max": "9",
+   "share": 0,
+   "facts": [
+    "Price: —",
+    "Sector: —",
+    "Source: ticker_scores",
+    "Scored: —"
+   ],
+   "scored": false,
+   "tags": [],
+   "signals": []
+  },
+  "sections": [
+   {
+    "key": "dcf",
+    "title": "DCF Valuation",
+    "note": "A Financial Services target is valued on P/E only (see Comps): a free-cash-flow (FCFF) DCF does not describe a bank or an insurer, whose debt is its raw material rather than its financing.",
+    "blocks": []
+   },
+   {
+    "key": "three_statement",
+    "title": "Three Statement Model",
+    "note": null,
+    "blocks": [
+     {
+      "kind": "check",
+      "ok": true,
+      "word": "Balanced",
+      "items": [
+       "Max deviation: 0.00",
+       "Tax rate: 19.0% (median of 5 years)",
+       "Interest rate: default 5.0%"
+      ]
+     },
+     {
+      "kind": "table",
+      "title": "Projection",
+      "head": [
+       "Year",
+       "Revenue",
+       "EBITDA",
+       "EBIT",
+       "Interest",
+       "Net Income",
+       "CFO",
+       "Capex",
+       "Cash",
+       "Debt",
+       "Equity",
+       "Assets"
+      ],
+      "rows": [
+       [
+        "1",
+        "$6.70B",
+        "$2.01B",
+        "$2.01B",
+        "$441.13M",
+        "$1.27B",
+        "$1.19B",
+        "$334.78M",
+        "$12.44B",
+        "$7.06B",
+        "$12.12B",
+        "$20.00B"
+       ],
+       [
+        "2",
+        "$7.16B",
+        "$2.15B",
+        "$2.15B",
+        "$352.90M",
+        "$1.45B",
+        "$1.38B",
+        "$358.22M",
+        "$11.70B",
+        "$5.29B",
+        "$13.57B",
+        "$19.75B"
+       ],
+       [
+        "3",
+        "$7.59B",
+        "$2.28B",
+        "$2.28B",
+        "$264.68M",
+        "$1.63B",
+        "$1.56B",
+        "$379.71M",
+        "$11.11B",
+        "$3.53B",
+        "$15.20B",
+        "$19.67B"
+       ],
+       [
+        "4",
+        "$7.97B",
+        "$2.39B",
+        "$2.39B",
+        "$176.45M",
+        "$1.79B",
+        "$1.73B",
+        "$398.70M",
+        "$10.68B",
+        "$1.76B",
+        "$17.00B",
+        "$19.75B"
+       ],
+       [
+        "5",
+        "$8.29B",
+        "$2.49B",
+        "$2.49B",
+        "$88.23M",
+        "$1.94B",
+        "$1.89B",
+        "$414.65M",
+        "$10.39B",
+        "$0",
+        "$18.94B",
+        "$19.96B"
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "key": "comps",
+    "title": "Comps Analysis",
+    "note": null,
+    "blocks": [
+     {
+      "kind": "text",
+      "text": "Basis: peer multiples are newest stored fiscal year (fundamentals store; EBITDA = EBIT + D&A, EV = market cap + total debt − cash); the target's EBITDA, revenue and net income are from fiscal year 2025; per share divides by the target's shares from the prices store, 2026-09-28 close. Net debt is as of FY2025; minority interest and preferred stock are not subtracted."
+     },
+     {
+      "kind": "text",
+      "text": "A Financial Services target is valued on P/E only: EV/EBITDA and EV/Revenue do not describe a bank."
+     },
+     {
+      "kind": "peers",
+      "title": "Peers",
+      "head": [
+       "Ticker",
+       "Market Cap",
+       "P/E"
+      ],
+      "rows": [
+       {
+        "ticker": "FERN",
+        "marks": [],
+        "cells": [
+         "$12.90B",
+         "12.40"
+        ],
+        "values": [
+         12900000000.0,
+         12.403846153846153
+        ]
+       },
+       {
+        "ticker": "GLEN",
+        "marks": [],
+        "cells": [
+         "$8.30B",
+         "11.37"
+        ],
+        "values": [
+         8300000000.0,
+         11.36986301369863
+        ]
+       },
+       {
+        "ticker": "HAZL",
+        "marks": [
+         {
+          "text": "group",
+          "title": "from a wider GICS level than the target's sub-industry"
+         }
+        ],
+        "cells": [
+         "$21.40B",
+         "12.44"
+        ],
+        "values": [
+         21400000000.0,
+         12.44186046511628
+        ]
+       }
+      ]
+     },
+     {
+      "kind": "pairs",
+      "title": "Percentiles",
+      "rows": [
+       {
+        "label": "P/E (25/50/75 of 3 peers)",
+        "value": "11.89 / 12.40 / 12.42"
+       }
+      ]
+     },
+     {
+      "kind": "pairs",
+      "title": "Implied Value",
+      "rows": [
+       {
+        "label": "Equity (P/E)",
+        "value": "$17.01B"
+       },
+       {
+        "label": "Per Share (P/E)",
+        "value": "$56.69"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "credit",
+    "title": "Credit Capacity",
+    "note": "A Financial Services target is valued on P/E only (see Comps): debt / EBITDA and interest-coverage grading does not describe a bank or an insurer, whose debt is its raw material rather than its financing.",
+    "blocks": []
+   },
+   {
+    "key": "sensitivity",
+    "title": "Sensitivity — WACC × Growth (Per Share)",
+    "note": "A Financial Services target is valued on P/E only (see Comps): a WACC x growth grid of the DCF does not describe a bank or an insurer, whose debt is its raw material rather than its financing.",
+    "blocks": []
+   }
+  ],
+  "help": "One company at a time: Quick Remarks (the stored scores for the ticker) on top, then the financial model: DCF, three-statement view, comparables, credit and sensitivity. The price, market cap, shares and beta are the prices store's (its newest close, at most 14 days old); nothing stands in for one it does not hold, and the Source line names it as not stored. The models read the annual statements the company filed with the SEC (the fundamentals layer, re-read on each filing day) and nothing else, so a name whose company facts hold no annual year gets no model and the Source line says so; a line the facts do not carry shows the engines' labelled default, which the Source line also names. The filters only narrow which names the Ticker picker offers — they never slice the statements below. REFRESH computes the models again from what is stored; the board calls no provider.",
+  "disclaimer": "This report is for informational purposes only and does not constitute financial advice. Model assumptions (growth, margin, WACC) are estimates with no guarantee of accuracy. Valuation results are not investment recommendations."
+ },
+ "loss": {
+  "ok": true,
+  "ticker": "LOSS",
+  "company": "Lossing Biologics Inc",
+  "sub": "Fin Research — Quick Remarks + Financial Model",
+  "facts": [
+   {
+    "label": "Sector",
+    "value": "Healthcare",
+    "note": ""
+   },
+   {
+    "label": "Price",
+    "value": "$7.05",
+    "note": "close 2026-09-28"
+   },
+   {
+    "label": "Market Cap",
+    "value": "$846.00M",
+    "note": ""
+   },
+   {
+    "label": "EV",
+    "value": "$513.90M",
+    "note": "cap + debt − cash, newest FY"
+   }
+  ],
+  "source": "SEC company facts (statements, newest filed 2026-07-30; not in this filer's facts, so defaults: tax rate) · prices store, 2026-09-28 close (price, market cap, shares, beta)",
+  "priced": true,
+  "as_of": "2026-09-28",
+  "filed": "2026-07-30",
+  "warnings": [
+   "Gordon value not defined: terminal growth 2.50% is not below WACC 2.10%",
+   "per share: only net debt is subtracted — minority interest and preferred stock are not (the statements the models read carry no such line)"
+  ],
+  "remarks": {
+   "name": "Momentum-Growth Screener · LOSS",
+   "score": "—",
+   "max": "9",
+   "share": 0,
+   "facts": [
+    "Price: —",
+    "Sector: —",
+    "Source: ticker_scores",
+    "Scored: —"
+   ],
+   "scored": false,
+   "tags": [],
+   "signals": []
+  },
+  "sections": [
+   {
+    "key": "dcf",
+    "title": "DCF Valuation",
+    "note": null,
+    "blocks": [
+     {
+      "kind": "pairs",
+      "title": "WACC Components",
+      "rows": [
+       {
+        "label": "Risk-free rate",
+        "value": "4.12% (10-year Treasury, FRED, 2026-09-25)"
+       },
+       {
+        "label": "Equity Risk Premium",
+        "value": "default 5.0%"
+       },
+       {
+        "label": "Country premium",
+        "value": "0.00% (no country)"
+       },
+       {
+        "label": "Beta",
+        "value": "-0.55"
+       },
+       {
+        "label": "Cost of Equity (Ke)",
+        "value": "1.4%"
+       },
+       {
+        "label": "Cost of Debt (Kd, before tax)",
+        "value": "default 5.0%"
+       },
+       {
+        "label": "Cost of Debt (Kd, after tax)",
+        "value": "4.0%"
+       },
+       {
+        "label": "Equity Weight",
+        "value": "71.8%"
+       },
+       {
+        "label": "Debt Weight",
+        "value": "28.2%"
+       },
+       {
+        "label": "Tax Rate",
+        "value": "default 21.0% (no sector rate)"
+       },
+       {
+        "label": "WACC",
+        "value": "2.1%",
+        "strong": true
+       }
+      ]
+     },
+     {
+      "kind": "pairs",
+      "title": "Base Year (2025)",
+      "rows": [
+       {
+        "label": "Revenue",
+        "value": "$498.20M"
+       },
+       {
+        "label": "EBITDA Margin",
+        "value": "-45.6%"
+       },
+       {
+        "label": "D&A / Revenue",
+        "value": "7.8%"
+       },
+       {
+        "label": "Capex / Revenue",
+        "value": "6.1%"
+       },
+       {
+        "label": "NWC / Revenue",
+        "value": "10.0%"
+       }
+      ]
+     },
+     {
+      "kind": "table",
+      "title": "Projection",
+      "head": [
+       "Year",
+       "Revenue",
+       "EBITDA",
+       "EBIT",
+       "NOPAT",
+       "D&A",
+       "Capex",
+       "ΔNWC",
+       "FCFF",
+       "PV"
+      ],
+      "rows": [
+       [
+        "1",
+        "$538.06M",
+        "-$245.16M",
+        "-$287.06M",
+        "-$226.78M",
+        "$41.90M",
+        "$32.83M",
+        "$3.99M",
+        "-$221.70M",
+        "-$217.14M"
+       ],
+       [
+        "2",
+        "$575.72M",
+        "-$262.32M",
+        "-$307.16M",
+        "-$242.66M",
+        "$44.84M",
+        "$35.13M",
+        "$3.77M",
+        "-$236.72M",
+        "-$227.09M"
+       ],
+       [
+        "3",
+        "$610.26M",
+        "-$278.06M",
+        "-$325.59M",
+        "-$257.21M",
+        "$47.53M",
+        "$37.24M",
+        "$3.46M",
+        "-$250.38M",
+        "-$235.27M"
+       ],
+       [
+        "4",
+        "$640.78M",
+        "-$291.96M",
+        "-$341.87M",
+        "-$270.08M",
+        "$49.90M",
+        "$39.10M",
+        "$3.05M",
+        "-$262.32M",
+        "-$241.42M"
+       ],
+       [
+        "5",
+        "$666.41M",
+        "-$303.64M",
+        "-$355.54M",
+        "-$280.88M",
+        "$51.90M",
+        "$40.66M",
+        "$2.56M",
+        "-$272.21M",
+        "-$245.37M"
+       ]
+      ]
+     },
+     {
+      "kind": "pairs",
+      "title": "Terminal Value",
+      "rows": [
+       {
+        "label": "Terminal (Gordon)",
+        "value": "— (g ≥ WACC)",
+        "note": "Gordon value not defined: terminal growth 2.50% is not below WACC 2.10%"
+       },
+       {
+        "label": "Terminal (Exit 12.00x)",
+        "value": "-$3.64B"
+       },
+       {
+        "label": "PV FCF",
+        "value": "-$1.17B"
+       },
+       {
+        "label": "EV (Gordon)",
+        "value": "—"
+       },
+       {
+        "label": "EV (Exit)",
+        "value": "-$4.45B"
+       },
+       {
+        "label": "Net Debt (FY2025)",
+        "value": "-$332.10M"
+       },
+       {
+        "label": "Terminal share of EV (Gordon / Exit)",
+        "value": "— / —"
+       },
+       {
+        "label": "Exit multiple Gordon implies",
+        "value": "—"
+       },
+       {
+        "label": "Growth the exit multiple implies",
+        "value": "—"
+       }
+      ]
+     },
+     {
+      "kind": "pairs",
+      "title": "Result",
+      "rows": [
+       {
+        "label": "Equity (Gordon)",
+        "value": "—"
+       },
+       {
+        "label": "Equity (Exit)",
+        "value": "-$4.12B"
+       },
+       {
+        "label": "Shares Outstanding",
+        "value": "120,000,000.00"
+       },
+       {
+        "label": "Per Share (Gordon)",
+        "value": "—",
+        "strong": true
+       },
+       {
+        "label": "Per Share (Exit)",
+        "value": "$-34.32",
+        "strong": true
+       }
+      ],
+      "foot": "Bridge: enterprise value − net debt as of FY2025, divided by the shares as of 2026-09-28. Minority interest and preferred stock are not subtracted — the statements the models read carry no such line, so a company with either is worth less per share than this."
+     }
+    ]
+   },
+   {
+    "key": "three_statement",
+    "title": "Three Statement Model",
+    "note": null,
+    "blocks": [
+     {
+      "kind": "check",
+      "ok": true,
+      "word": "Balanced",
+      "items": [
+       "Max deviation: 0.00",
+       "Tax rate: default 21.0% (no sector rate)",
+       "Interest rate: default 5.0%"
+      ]
+     },
+     {
+      "kind": "table",
+      "title": "Projection",
+      "head": [
+       "Year",
+       "Revenue",
+       "EBITDA",
+       "EBIT",
+       "Interest",
+       "Net Income",
+       "CFO",
+       "Capex",
+       "Cash",
+       "Debt",
+       "Equity",
+       "Assets"
+      ],
+      "rows": [
+       [
+        "1",
+        "$538.06M",
+        "-$245.16M",
+        "-$287.06M",
+        "$16.61M",
+        "-$303.67M",
+        "-$265.75M",
+        "$32.83M",
+        "$299.27M",
+        "$265.76M",
+        "$554.43M",
+        "$871.05M"
+       ],
+       [
+        "2",
+        "$575.72M",
+        "-$262.32M",
+        "-$307.16M",
+        "$13.29M",
+        "-$320.45M",
+        "-$279.37M",
+        "$35.13M",
+        "$11.51M",
+        "$292.50M",
+        "$233.98M",
+        "$580.91M"
+       ],
+       [
+        "3",
+        "$610.26M",
+        "-$278.06M",
+        "-$325.59M",
+        "$14.63M",
+        "-$340.21M",
+        "-$296.14M",
+        "$37.24M",
+        "$12.21M",
+        "$626.57M",
+        "-$106.23M",
+        "$578.03M"
+       ],
+       [
+        "4",
+        "$640.78M",
+        "-$291.96M",
+        "-$341.87M",
+        "$31.33M",
+        "-$373.20M",
+        "-$326.34M",
+        "$39.10M",
+        "$12.82M",
+        "$992.62M",
+        "-$479.43M",
+        "$573.77M"
+       ],
+       [
+        "5",
+        "$666.41M",
+        "-$303.64M",
+        "-$355.54M",
+        "$49.63M",
+        "-$405.17M",
+        "-$355.84M",
+        "$40.66M",
+        "$13.33M",
+        "$1.39B",
+        "-$884.60M",
+        "$568.04M"
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "key": "comps",
+    "title": "Comps Analysis",
+    "note": null,
+    "blocks": [
+     {
+      "kind": "text",
+      "text": "Basis: peer multiples are newest stored fiscal year (fundamentals store; EBITDA = EBIT + D&A, EV = market cap + total debt − cash); the target's EBITDA, revenue and net income are from fiscal year 2025; per share divides by the target's shares from the prices store, 2026-09-28 close. Net debt is as of FY2025; minority interest and preferred stock are not subtracted."
+     },
+     {
+      "kind": "peers",
+      "title": "Peers",
+      "head": [
+       "Ticker",
+       "Market Cap",
+       "EV/EBITDA",
+       "EV/Revenue",
+       "P/E"
+      ],
+      "rows": [
+       {
+        "ticker": "IVYS",
+        "marks": [],
+        "cells": [
+         "$1.30B",
+         "NM",
+         "4.50",
+         "NM"
+        ],
+        "values": [
+         1300000000.0,
+         null,
+         4.5,
+         null
+        ]
+       }
+      ]
+     },
+     {
+      "kind": "pairs",
+      "title": "Percentiles",
+      "rows": [
+       {
+        "label": "EV/EBITDA (25/50/75 of 0 peers)",
+        "value": "— / — / —"
+       },
+       {
+        "label": "EV/Revenue (25/50/75 of 1 peer)",
+        "value": "4.50 / 4.50 / 4.50"
+       },
+       {
+        "label": "P/E (25/50/75 of 0 peers)",
+        "value": "— / — / —"
+       }
+      ]
+     },
+     {
+      "kind": "pairs",
+      "title": "Implied Value",
+      "rows": [
+       {
+        "label": "EV (EV/EBITDA)",
+        "value": "—"
+       },
+       {
+        "label": "EV (EV/Revenue)",
+        "value": "$2.24B"
+       },
+       {
+        "label": "Equity (P/E)",
+        "value": "—"
+       },
+       {
+        "label": "Per Share (EV/EBITDA)",
+        "value": "—"
+       },
+       {
+        "label": "Per Share (EV/Revenue)",
+        "value": "$21.45"
+       },
+       {
+        "label": "Per Share (P/E)",
+        "value": "—"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "credit",
+    "title": "Credit Capacity",
+    "note": null,
+    "blocks": [
+     {
+      "kind": "pairs",
+      "title": "Debt and cash",
+      "rows": [
+       {
+        "label": "EBITDA",
+        "value": "-$227.00M"
+       },
+       {
+        "label": "Total Debt",
+        "value": "$332.20M"
+       },
+       {
+        "label": "Cash",
+        "value": "$664.30M"
+       },
+       {
+        "label": "Net Debt",
+        "value": "-$332.10M"
+       }
+      ]
+     },
+     {
+      "kind": "pairs",
+      "title": "Ratios",
+      "rows": [
+       {
+        "label": "Gross Debt/EBITDA",
+        "value": "n/m (negative EBITDA)",
+        "grade": "stressed"
+       },
+       {
+        "label": "Net Debt/EBITDA",
+        "value": "n/m (negative EBITDA)",
+        "grade": "stressed"
+       },
+       {
+        "label": "Interest Coverage (EBITDA)",
+        "value": "n/m (negative EBITDA)",
+        "grade": "stressed"
+       }
+      ],
+      "foot": "Debt/EBITDA: healthy below 3x, moderate below 4x, else stressed. Interest coverage: healthy above 3x, moderate above 2x, else stressed."
+     }
+    ]
+   },
+   {
+    "key": "sensitivity",
+    "title": "Sensitivity — WACC × Growth (Per Share)",
+    "note": null,
+    "blocks": [
+     {
+      "kind": "grid",
+      "title": "Value per share (Gordon) by WACC and terminal growth",
+      "wacc": [
+       "0.1%",
+       "1.1%",
+       "2.1%",
+       "3.1%",
+       "4.1%"
+      ],
+      "growth": [
+       "1.5%",
+       "2.5%",
+       "3.5%"
+      ],
+      "cells": [
+       [
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "$-354.34",
+         "step": 0
+        },
+        {
+         "text": "$-130.41",
+         "step": 0
+        },
+        {
+         "text": "$-78.91",
+         "step": 0
+        }
+       ],
+       [
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "$-340.79",
+         "step": 0
+        },
+        {
+         "text": "$-125.47",
+         "step": 0
+        }
+       ],
+       [
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "$-327.88",
+         "step": 0
+        }
+       ]
+      ],
+      "base": [
+       1,
+       2
+      ],
+      "rule": "No base value, so no colours."
+     }
+    ]
+   }
+  ],
+  "help": "One company at a time: Quick Remarks (the stored scores for the ticker) on top, then the financial model: DCF, three-statement view, comparables, credit and sensitivity. The price, market cap, shares and beta are the prices store's (its newest close, at most 14 days old); nothing stands in for one it does not hold, and the Source line names it as not stored. The models read the annual statements the company filed with the SEC (the fundamentals layer, re-read on each filing day) and nothing else, so a name whose company facts hold no annual year gets no model and the Source line says so; a line the facts do not carry shows the engines' labelled default, which the Source line also names. The filters only narrow which names the Ticker picker offers — they never slice the statements below. REFRESH computes the models again from what is stored; the board calls no provider.",
+  "disclaimer": "This report is for informational purposes only and does not constitute financial advice. Model assumptions (growth, margin, WACC) are estimates with no guarantee of accuracy. Valuation results are not investment recommendations."
+ },
+ "thnq": {
+  "ok": true,
+  "ticker": "THNQ",
+  "company": "Thinquist Works Ltd",
+  "sub": "Fin Research — Quick Remarks + Financial Model",
+  "facts": [
+   {
+    "label": "Sector",
+    "value": "Industrials",
+    "note": ""
+   },
+   {
+    "label": "Price",
+    "value": "—",
+    "note": ""
+   },
+   {
+    "label": "Market Cap",
+    "value": "—",
+    "note": ""
+   },
+   {
+    "label": "EV",
+    "value": "—",
+    "note": ""
+   }
+  ],
+  "source": "SEC company facts (statements, newest filed 2026-07-30; not in this filer's facts, so defaults: capex, depreciation, ebitda, working capital, tax rate, interest expense) · not stored (price, market cap, shares, beta)",
+  "priced": false,
+  "as_of": null,
+  "filed": "2026-07-30",
+  "warnings": [
+   "comps: THNQ has no peer_group rows (not in the fundamentals layer, or no GICS class and annual revenue), so no peers were picked",
+   "2024: missing ['ebitda', 'capex', 'total_debt', 'cash']",
+   "2025: missing ['ebitda', 'capex', 'total_debt', 'cash']",
+   "EBITDA margin: assumed 30.0% (not reported)",
+   "D&A: assumed 0 (not reported)",
+   "Capex: assumed 5.0% of revenue (not reported)",
+   "NWC: assumed 0.0% of revenue (no working-capital lines reported)",
+   "Beta: assumed 1.00 (not reported)",
+   "WACC weights: assumed 85% equity / 15% debt (market cap or total debt missing)",
+   "net debt unknown (total debt and cash missing in FY 2025): equity value and per-share value not computed",
+   "three_statement: missing total_debt, total_equity in the latest year: opening balance sheet unknown",
+   "This filer also tagged figures in EUR; only those served in dollars are used here."
+  ],
+  "remarks": {
+   "name": "Momentum-Growth Screener · THNQ",
+   "score": "—",
+   "max": "9",
+   "share": 0,
+   "facts": [
+    "Price: —",
+    "Sector: —",
+    "Source: ticker_scores",
+    "Scored: —"
+   ],
+   "scored": false,
+   "tags": [],
+   "signals": []
+  },
+  "sections": [
+   {
+    "key": "dcf",
+    "title": "DCF Valuation",
+    "note": null,
+    "blocks": [
+     {
+      "kind": "pairs",
+      "title": "WACC Components",
+      "rows": [
+       {
+        "label": "Risk-free rate",
+        "value": "4.12% (10-year Treasury, FRED, 2026-09-25)"
+       },
+       {
+        "label": "Equity Risk Premium",
+        "value": "default 5.0%"
+       },
+       {
+        "label": "Country premium",
+        "value": "0.00% (no country)"
+       },
+       {
+        "label": "Beta",
+        "value": "default 1.00"
+       },
+       {
+        "label": "Cost of Equity (Ke)",
+        "value": "9.1%"
+       },
+       {
+        "label": "Cost of Debt (Kd, before tax)",
+        "value": "default 5.0%"
+       },
+       {
+        "label": "Cost of Debt (Kd, after tax)",
+        "value": "4.0%"
+       },
+       {
+        "label": "Equity Weight",
+        "value": "default 85.0%"
+       },
+       {
+        "label": "Debt Weight",
+        "value": "default 15.0%"
+       },
+       {
+        "label": "Tax Rate",
+        "value": "default 21.0% (no sector rate)"
+       },
+       {
+        "label": "WACC",
+        "value": "8.3%",
+        "strong": true
+       }
+      ]
+     },
+     {
+      "kind": "pairs",
+      "title": "Base Year (2025)",
+      "rows": [
+       {
+        "label": "Revenue",
+        "value": "$41.00M"
+       },
+       {
+        "label": "EBITDA Margin",
+        "value": "default 30.0%"
+       },
+       {
+        "label": "D&A / Revenue",
+        "value": "default 0.0%"
+       },
+       {
+        "label": "Capex / Revenue",
+        "value": "default 5.0%"
+       },
+       {
+        "label": "NWC / Revenue",
+        "value": "default 0.0%"
+       }
+      ]
+     },
+     {
+      "kind": "table",
+      "title": "Projection",
+      "head": [
+       "Year",
+       "Revenue",
+       "EBITDA",
+       "EBIT",
+       "NOPAT",
+       "D&A",
+       "Capex",
+       "ΔNWC",
+       "FCFF",
+       "PV"
+      ],
+      "rows": [
+       [
+        "1",
+        "$44.28M",
+        "$13.28M",
+        "$13.28M",
+        "$10.49M",
+        "$0",
+        "$2.21M",
+        "$0",
+        "$8.28M",
+        "$7.64M"
+       ],
+       [
+        "2",
+        "$47.38M",
+        "$14.21M",
+        "$14.21M",
+        "$11.23M",
+        "$0",
+        "$2.37M",
+        "$0",
+        "$8.86M",
+        "$7.55M"
+       ],
+       [
+        "3",
+        "$50.22M",
+        "$15.07M",
+        "$15.07M",
+        "$11.90M",
+        "$0",
+        "$2.51M",
+        "$0",
+        "$9.39M",
+        "$7.38M"
+       ],
+       [
+        "4",
+        "$52.73M",
+        "$15.82M",
+        "$15.82M",
+        "$12.50M",
+        "$0",
+        "$2.64M",
+        "$0",
+        "$9.86M",
+        "$7.16M"
+       ],
+       [
+        "5",
+        "$54.84M",
+        "$16.45M",
+        "$16.45M",
+        "$13.00M",
+        "$0",
+        "$2.74M",
+        "$0",
+        "$10.26M",
+        "$6.87M"
+       ]
+      ]
+     },
+     {
+      "kind": "pairs",
+      "title": "Terminal Value",
+      "rows": [
+       {
+        "label": "Terminal (Gordon)",
+        "value": "$179.86M"
+       },
+       {
+        "label": "Terminal (Exit 12.00x)",
+        "value": "$197.43M"
+       },
+       {
+        "label": "PV FCF",
+        "value": "$36.60M"
+       },
+       {
+        "label": "EV (Gordon)",
+        "value": "$157.08M"
+       },
+       {
+        "label": "EV (Exit)",
+        "value": "$168.85M"
+       },
+       {
+        "label": "Net Debt (FY2025)",
+        "value": "—"
+       },
+       {
+        "label": "Terminal share of EV (Gordon / Exit)",
+        "value": "76.7% / 78.3%"
+       },
+       {
+        "label": "Exit multiple Gordon implies",
+        "value": "10.9x"
+       },
+       {
+        "label": "Growth the exit multiple implies",
+        "value": "3.0%"
+       }
+      ]
+     },
+     {
+      "kind": "pairs",
+      "title": "Result",
+      "rows": [
+       {
+        "label": "Equity (Gordon)",
+        "value": "—"
+       },
+       {
+        "label": "Equity (Exit)",
+        "value": "—"
+       },
+       {
+        "label": "Shares Outstanding",
+        "value": "—"
+       },
+       {
+        "label": "Per Share (Gordon)",
+        "value": "—",
+        "strong": true
+       },
+       {
+        "label": "Per Share (Exit)",
+        "value": "—",
+        "strong": true
+       }
+      ],
+      "foot": "Bridge: enterprise value − net debt as of FY2025, divided by the shares. Minority interest and preferred stock are not subtracted — the statements the models read carry no such line, so a company with either is worth less per share than this."
+     }
+    ]
+   },
+   {
+    "key": "three_statement",
+    "title": "Three Statement Model",
+    "note": "This model could not run: missing total_debt, total_equity in the latest year: opening balance sheet unknown.",
+    "blocks": []
+   },
+   {
+    "key": "comps",
+    "title": "Comps Analysis",
+    "note": null,
+    "blocks": [
+     {
+      "kind": "text",
+      "text": "Basis: peer multiples are newest stored fiscal year (fundamentals store; EBITDA = EBIT + D&A, EV = market cap + total debt − cash); the target's EBITDA, revenue and net income are from fiscal year 2025; per share divides by the target's shares from not stored. Net debt is as of FY2025; minority interest and preferred stock are not subtracted."
+     },
+     {
+      "kind": "peers",
+      "title": "Peers",
+      "head": [
+       "Ticker",
+       "Market Cap",
+       "EV/EBITDA",
+       "EV/Revenue",
+       "P/E"
+      ],
+      "rows": []
+     },
+     {
+      "kind": "pairs",
+      "title": "Percentiles",
+      "rows": [
+       {
+        "label": "EV/EBITDA (25/50/75 of 0 peers)",
+        "value": "— / — / —"
+       },
+       {
+        "label": "EV/Revenue (25/50/75 of 0 peers)",
+        "value": "— / — / —"
+       },
+       {
+        "label": "P/E (25/50/75 of 0 peers)",
+        "value": "— / — / —"
+       }
+      ]
+     },
+     {
+      "kind": "pairs",
+      "title": "Implied Value",
+      "rows": [
+       {
+        "label": "EV (EV/EBITDA)",
+        "value": "—"
+       },
+       {
+        "label": "EV (EV/Revenue)",
+        "value": "—"
+       },
+       {
+        "label": "Equity (P/E)",
+        "value": "—"
+       },
+       {
+        "label": "Per Share (EV/EBITDA)",
+        "value": "—"
+       },
+       {
+        "label": "Per Share (EV/Revenue)",
+        "value": "—"
+       },
+       {
+        "label": "Per Share (P/E)",
+        "value": "—"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "credit",
+    "title": "Credit Capacity",
+    "note": null,
+    "blocks": [
+     {
+      "kind": "pairs",
+      "title": "Debt and cash",
+      "rows": [
+       {
+        "label": "EBITDA",
+        "value": "—"
+       },
+       {
+        "label": "Total Debt",
+        "value": "—"
+       },
+       {
+        "label": "Cash",
+        "value": "—"
+       },
+       {
+        "label": "Net Debt",
+        "value": "—"
+       }
+      ]
+     },
+     {
+      "kind": "pairs",
+      "title": "Ratios",
+      "rows": [
+       {
+        "label": "Gross Debt/EBITDA",
+        "value": "—",
+        "grade": "unknown"
+       },
+       {
+        "label": "Net Debt/EBITDA",
+        "value": "—",
+        "grade": "unknown"
+       },
+       {
+        "label": "Interest Coverage (EBITDA)",
+        "value": "—",
+        "grade": "unknown"
+       }
+      ],
+      "foot": "Debt/EBITDA: healthy below 3x, moderate below 4x, else stressed. Interest coverage: healthy above 3x, moderate above 2x, else stressed."
+     }
+    ]
+   },
+   {
+    "key": "sensitivity",
+    "title": "Sensitivity — WACC × Growth (Per Share)",
+    "note": null,
+    "blocks": [
+     {
+      "kind": "grid",
+      "title": "Value per share (Gordon) by WACC and terminal growth",
+      "wacc": [
+       "6.3%",
+       "7.3%",
+       "8.3%",
+       "9.3%",
+       "10.3%"
+      ],
+      "growth": [
+       "1.5%",
+       "2.5%",
+       "3.5%"
+      ],
+      "cells": [
+       [
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "—",
+         "step": 0
+        }
+       ],
+       [
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "—",
+         "step": 0
+        }
+       ],
+       [
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "—",
+         "step": 0
+        },
+        {
+         "text": "—",
+         "step": 0
+        }
+       ]
+      ],
+      "base": [
+       1,
+       2
+      ],
+      "rule": "No base value, so no colours."
+     }
+    ]
+   }
+  ],
+  "help": "One company at a time: Quick Remarks (the stored scores for the ticker) on top, then the financial model: DCF, three-statement view, comparables, credit and sensitivity. The price, market cap, shares and beta are the prices store's (its newest close, at most 14 days old); nothing stands in for one it does not hold, and the Source line names it as not stored. The models read the annual statements the company filed with the SEC (the fundamentals layer, re-read on each filing day) and nothing else, so a name whose company facts hold no annual year gets no model and the Source line says so; a line the facts do not carry shows the engines' labelled default, which the Source line also names. The filters only narrow which names the Ticker picker offers — they never slice the statements below. REFRESH computes the models again from what is stored; the board calls no provider.",
+  "disclaimer": "This report is for informational purposes only and does not constitute financial advice. Model assumptions (growth, margin, WACC) are estimates with no guarantee of accuracy. Valuation results are not investment recommendations."
+ },
+ "nosc": {
+  "ok": true,
+  "ticker": "NOSC",
+  "company": "NOSC",
+  "sub": "Fin Research — Quick Remarks + Financial Model",
+  "facts": [
+   {
+    "label": "Sector",
+    "value": "Unclassified",
+    "note": ""
+   },
+   {
+    "label": "Price",
+    "value": "—",
+    "note": ""
+   },
+   {
+    "label": "Market Cap",
+    "value": "—",
+    "note": ""
+   },
+   {
+    "label": "EV",
+    "value": "—",
+    "note": ""
+   }
+  ],
+  "source": "No SEC data (the company facts hold no annual year at all), so no model was run · not stored (price, market cap, shares, beta)",
+  "priced": false,
+  "as_of": null,
+  "filed": null,
+  "warnings": [
+   "NOSC: no SEC data (the company facts hold no annual year at all), so no model was run"
+  ],
+  "remarks": {
+   "name": "Momentum-Growth Screener · NOSC",
+   "score": "—",
+   "max": "9",
+   "share": 0,
+   "facts": [
+    "Price: —",
+    "Sector: —",
+    "Source: ticker_scores",
+    "Scored: —"
+   ],
+   "scored": false,
+   "tags": [],
+   "signals": []
+  },
+  "sections": [],
+  "help": "One company at a time: Quick Remarks (the stored scores for the ticker) on top, then the financial model: DCF, three-statement view, comparables, credit and sensitivity. The price, market cap, shares and beta are the prices store's (its newest close, at most 14 days old); nothing stands in for one it does not hold, and the Source line names it as not stored. The models read the annual statements the company filed with the SEC (the fundamentals layer, re-read on each filing day) and nothing else, so a name whose company facts hold no annual year gets no model and the Source line says so; a line the facts do not carry shows the engines' labelled default, which the Source line also names. The filters only narrow which names the Ticker picker offers — they never slice the statements below. REFRESH computes the models again from what is stored; the board calls no provider.",
+  "disclaimer": "This report is for informational purposes only and does not constitute financial advice. Model assumptions (growth, margin, WACC) are estimates with no guarantee of accuracy. Valuation results are not investment recommendations."
+ }
+}

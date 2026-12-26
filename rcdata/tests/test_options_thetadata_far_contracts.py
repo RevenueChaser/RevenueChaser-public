@@ -12,6 +12,7 @@ from revenuechaser.core import calendar
 from revenuechaser.rcdata.build import base, thetadata
 from revenuechaser.rcdata.build.options import tables
 from revenuechaser.rcdata.build.options import thetadata_far_contracts as fc
+from revenuechaser.rcdata.build.ownership import common
 
 D, NXT = date(2026, 12, 9), date(2026, 12, 10)     # a Wednesday and the Thursday after it
 FAR, NEAR = "2027-12-17", "2027-01-15"
@@ -189,3 +190,25 @@ def test_a_backfill_leaves_an_evening_not_over_to_its_evening(monkeypatch):
         fc.DATASET.backfill(ctx, D, D)
         assert any("not over" in n for n in ctx.notes)
     assert asked == [] and not fc.done_path(D).exists()
+
+
+SPINE = {"AAA", "ZQB-B", "ZQH-A", "ZQHA", "ZQM-A", "ZQ-MA"}
+
+
+def test_a_root_is_named_as_the_spine_writes_it(monkeypatch):
+    """ThetaData writes a share class without its dash (#2824)."""
+    monkeypatch.setattr(common, "spine_tickers", lambda: SPINE)
+    assert fc.spine_names(["AAA", "ZQBB", "ZQX.B"]) == {"AAA": "AAA", "ZQBB": "ZQB-B", "ZQX.B": "ZQX-B"}
+    assert fc.spine_names(["ZQHA", "ZQMA", "ZZZ"]) == {r: r for r in ("ZQHA", "ZQMA", "ZZZ")}, \
+        "a ticker of its own, two that would fit, none"
+    monkeypatch.setattr(common, "spine_tickers", lambda: None)
+    assert fc.spine_names(["ZQBB"]) == {"ZQBB": "ZQBB"}, "no spine: as the source writes it"
+
+
+def test_a_class_shares_far_contract_has_the_spines_ticker_and_keeps_its_own_symbol(monkeypatch):
+    monkeypatch.setattr(common, "spine_tickers", lambda: SPINE)
+    _evening(monkeypatch, D)
+    base.write_raw(fc.answer_path(D, "eod"), (EOD + _eod("ZQBB", FAR, "50.000", "CALL", "4.10", 5, D.isoformat())).encode())
+    with _ctx(_handler(D)[0]) as ctx:
+        rows = fc.DATASET.session_rows(ctx, D)
+    assert [(r["ticker"], r["option_symbol"]) for r in rows] == [("ZQB-B", "ZQBB271217C00050000")]

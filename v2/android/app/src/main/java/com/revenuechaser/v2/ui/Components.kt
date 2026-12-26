@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -142,7 +143,7 @@ fun RcSymbolTile(ticker: String, etf: Boolean = false, onList: Boolean = false, 
     val tint = tints[(hashTicker(ticker) % tints.size).toInt()]
     val shape = RoundedCornerShape(if (etf) 13.dp else 6.dp)
     Box(
-        Modifier.then(if (onOpen != null) Modifier.height(36.dp).clickable(enabled = true, onClick = onOpen) else Modifier),
+        Modifier.then(if (onOpen != null) Modifier.height(36.dp).clickable(onClickLabel = "Watch lists of $ticker", onClick = onOpen) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -170,4 +171,28 @@ fun RcFooter(text: String) {
         text, color = LocalRc.current.muted, fontSize = 11.sp, style = Tabular, maxLines = 2,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
     )
+}
+
+/** A line of [RcPairs]: [note] says why the value is missing, [grade] is a judgement on it in one word. */
+data class RcPair(val label: String, val value: String, val strong: Boolean = false, val note: String? = null, val grade: String? = null)
+
+/** Names and their figures, a line each (the web's `PairList`). The figure stands at the right edge and the name takes the room it leaves. */
+@Composable
+internal fun RcPairs(rows: List<RcPair>) {
+    val c = LocalRc.current
+    Column {
+        rows.forEach { r ->
+            val weight = if (r.strong) FontWeight.SemiBold else FontWeight.Normal
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Text(r.label, color = if (r.strong) c.bright else c.muted, fontSize = 12.5.sp, fontWeight = weight, modifier = Modifier.weight(1f).padding(end = 8.dp).alignByBaseline())
+                Text(r.value, color = if (r.strong) c.bright else c.fg, fontSize = 12.5.sp, fontWeight = weight, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 220.dp).alignByBaseline())
+                r.grade?.let { g ->
+                    val tone = when (g) { "healthy" -> c.pos; "moderate" -> c.amber; "stressed" -> c.neg; else -> c.muted }
+                    Text(g, color = tone, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp).alignByBaseline())
+                }
+            }
+            r.note?.let { Text(it, color = c.muted, fontSize = 11.5.sp, lineHeight = 15.sp, modifier = Modifier.padding(bottom = 4.dp)) }
+            HorizontalDivider(color = c.border)
+        }
+    }
 }

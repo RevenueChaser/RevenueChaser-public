@@ -18,6 +18,9 @@ the year before this one), for the model to mark kept / slipped / dropped, and t
 filed there first and the call only confirms it. Neither moves the hash, so a call read once is not asked again when
 its context changes.
 
+**The order** is the watch lists first, then the rest, each by its next report day (:func:`ask_order`): a call read
+after the company's next report is too late for Earnings Radar's R8 (#2719). Never by price or news.
+
 **The accession** is ``<ticker>:<quarter>``, plus ``+<release accession>`` when one is paired, so a new call and a
 release that arrives after its call are each a new filing, asked by the run itself (``reads.stale_reason``). The
 question's first pass waits for ``reread`` like every question.
@@ -32,11 +35,12 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
+from ....core.identity.sources import norm_ticker
 from ... import call_read, read
 from .. import base
-from ..fundamentals import common
+from ..fundamentals import common, transcripts
 from .questions import Input, Question, register, writer_for
 
 logger = logging.getLogger(__name__)
@@ -51,6 +55,8 @@ OFFICER_DAYS_BEFORE, OFFICER_DAYS_AFTER = 120, 30
 OFFICER_ITEM = "5.02"
 #: How far back the previous read may be: a promise of an older call (a backfilled one, #2618) is not followed up.
 PROMISE_QUARTERS = 4
+#: Companies whose rows are read together: few store opens, and the raw rows of 200 calls in memory, not of every call.
+BATCH = 200
 #: Why a company has no input.
 NO_CALL = "no stored call"
 TOO_LONG = "call too long"
@@ -86,6 +92,27 @@ def scope() -> list[str]:
     _ready()
     tickers = sorted({str(r.get("ticker") or "").strip().upper() for r in read.earnings_transcript_calls()} - {""})
     return sorted(_tickers_by_cik(tickers)) if tickers else []
+
+
+def ask_order(ciks: list[str]) -> list[str]:
+    """``ciks`` with the watch lists' companies first, then the rest, each part by its next report day, soonest first; a
+    company with no coming report on the calendar goes last in its part. The calendar cannot be read: a log line, and
+    the companies keep the order they came in, because an order is no reason to ask nothing."""
+    try:
+        tickers = {str(r.get("ticker") or "").strip().upper() for r in read.earnings_transcript_calls()} - {""}
+        today = datetime.now(timezone.utc).date()
+        coming = {}
+        for e in read.earnings_events(start=today, end=today + timedelta(days=transcripts.CALENDAR_DAYS)):
+            coming.setdefault(common.norm_cik(e.get("cik")), e["report_date"])          # the rows come by date
+        listed = transcripts.watch_tickers()
+        if not listed:
+            logger.warning("%s: no watch list read, the next report day alone orders the companies", ID)
+        watched = {cik for cik, ts in _tickers_by_cik(tickers).items()
+                   if any(norm_ticker(t) in listed for t in ts)}
+    except Exception as e:  # noqa: BLE001 - see above
+        logger.warning("%s: no order, the companies are asked by CIK: %s", ID, e)
+        return list(ciks)
+    return sorted(ciks, key=lambda c: (c not in watched, coming.get(c, date.max)))
 
 
 def pair_release(quarter: str, calendar: dict | None, release: dict | None) -> dict | None:
@@ -140,33 +167,54 @@ def _input(ticker: str, turns: list[dict], calendar: dict | None, release: dict 
                  report_date=_day((calendar or {}).get("latest_report_date")) if paired else None)
 
 
+def _first(rows: list[dict], column: str, key) -> dict[str, dict]:
+    """The first row of each company or ticker: ``{key(row[column]): row}``."""
+    out: dict[str, dict] = {}
+    for row in rows:
+        out.setdefault(key(row[column]), row)
+    return out
+
+
+def _grouped(rows: list[dict], column: str, key) -> dict[str, list[dict]]:
+    out: dict[str, list[dict]] = {}
+    for row in rows:
+        out.setdefault(key(row[column]), []).append(row)
+    return out
+
+
 def inputs(ciks: list[str]) -> tuple[dict[str, Input], dict[str, str]]:
-    """``(each company's one message, why a company has none)``, one company's call at a time."""
+    """``(each company's one message, why a company has none)``. :data:`BATCH` companies' rows are read at a time: one
+    store open a company and table made the plan of 3,399 companies about 17,000 opens (#2761)."""
     _ready()
     wanted = {common.norm_cik(c) for c in ciks}
     calls = sorted({str(r.get("ticker") or "").strip().upper() for r in read.earnings_transcript_calls()} - {""})
     by_cik = {c: t for c, t in _tickers_by_cik(calls).items() if c in wanted}
     out: dict[str, Input] = {}
     whys: dict[str, str] = {c: NO_CALL for c in wanted if c not in by_cik}
-    for cik, tickers in sorted(by_cik.items()):
-        got: Input | str = NO_CALL
-        for ticker in tickers:
-            turns = read.earnings_transcript([ticker])
-            if not turns:
+    held = sorted(by_cik)
+    for at in range(0, len(held), BATCH):
+        batch = held[at:at + BATCH]
+        tickers = [t for c in batch for t in by_cik[c]]
+        turns_of = _grouped(read.earnings_transcript(tickers), "ticker", str)
+        calendars = _first(read.fiscal_calendar(tickers), "ticker", str)
+        releases = _first(read.form_release(batch), "cik", common.norm_cik)
+        answers = _first(read.sec_reads(batch, ID), "cik", common.norm_cik)
+        filings_of = _grouped(read.filing_items(batch, "8-K"), "cik", common.norm_cik)
+        for cik in batch:
+            ticker = next((t for t in by_cik[cik] if t in turns_of), None)
+            if ticker is None:
+                whys[cik] = NO_CALL
                 continue
-            calendar = next(iter(read.fiscal_calendar([ticker])), None)
-            release = next(iter(read.form_release([cik])), None)
+            turns, calendar = turns_of[ticker], calendars.get(ticker)
             quarter = str(turns[0].get("quarter") or "").strip().upper()
-            stored = next(iter(read.sec_reads([cik], ID)), None)
             report = _day((calendar or {}).get("latest_report_date")) \
                 if str((calendar or {}).get("latest_label") or "").upper() == quarter else None
-            filings = officer_filings(read.filing_items([cik], "8-K"), report) if report else []
-            got = _input(ticker, turns, calendar, release, previous_promises(quarter, stored), filings)
-            break
-        if isinstance(got, str):
-            whys[cik] = got
-        else:
-            out[cik] = got
+            got = _input(ticker, turns, calendar, releases.get(cik), previous_promises(quarter, answers.get(cik)),
+                         officer_filings(filings_of.get(cik, []), report))
+            if isinstance(got, str):
+                whys[cik] = got
+            else:
+                out[cik] = got
     return out, whys
 
 
@@ -175,7 +223,7 @@ EARNINGS_CALL = Question(
     inputs=inputs, parse=call_read.parse, check=call_read.check, provider=writer_for(ID)[0], model=writer_for(ID)[1],
     max_calls=MAX_CALLS if writer_for(ID)[0] == "deepseek" else None, chunk_chars=call_read.MAX_CHARS,
     # #2364: at 6,000 three of five calls were cut on 22 Dec 2026; finished at more room, the longest took 7,614.
-    max_tokens=8_000)
+    max_tokens=8_000, order=ask_order, stamp_reading=True)
 
 
 def register_all() -> None:

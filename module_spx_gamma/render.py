@@ -157,6 +157,10 @@ def _vol_term_rows(snapshot: dict) -> list[dict]:
     return rows[:10]
 
 
+#: In the place of the migration table when the session before is not stored, or another source built it (#2833).
+NO_EARLIER_DAY = "No earlier day of the same source."
+
+
 def level_migration(snapshot: dict, prev_snapshot: dict | None) -> list[dict]:
     cur = snapshot.get("levels", {})
     prev = (prev_snapshot or {}).get("levels", {})
@@ -321,8 +325,8 @@ def builder_line(snapshot: dict) -> str | None:
     if not isinstance(req, dict):
         return None
     asked = "; ".join(f"{name} {state}" for name, state in sorted((req.get("datasets") or {}).items()))
-    return (f"Market store: builder requested at {req.get('requested_at')} ({asked}); the builder runs hourly at "
-            f":05, and this board shows what is stored now.")
+    return (f"Market store: builder requested at {req.get('requested_at')} ({asked}); the next build adds "
+            f"the new data, and this board shows what is stored now.")
 
 
 def _spot_method(snapshot: dict) -> str:
@@ -392,7 +396,7 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
     def lv(key):
         return fmt_level(levels.get(key))
 
-    # ── week-over-week deltas (vs previous report/session) ──
+    # ── deltas against the trading session before, of the same source (run._load_prev_snapshot) ──
     delta_map: dict[str, float | str | None] = {}
     if prev_snapshot:
         def _d(cur, prev):
@@ -607,6 +611,8 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         "signal_matrix": signal,
         "top_gex": top_gex_strikes(snapshot),
         "migration": level_migration(snapshot, prev_snapshot),
+        "migration_days": (asof, prev_snapshot.get("asof_date") or "Previous") if prev_snapshot else None,
+        "no_migration": NO_EARLIER_DAY,
         "summary_expiry": _expiry_summary(snapshot),
         "prediction": snapshot.get("prediction") or {},
         "pin_line": pin_source_line(snapshot),
@@ -650,6 +656,7 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         "dte_band_walls": _dte_band_rows(snapshot),
         "target_walls": _target_wall_row(snapshot),
         "flip_methods": _flip_methods(snapshot),
+        "from_chain": _from_chain(snapshot),     # the notes name the day's source (#2709)
         # The report's §2 and §15: both derived from this snapshot and the history already read above.
         "regime_conditions": change_conditions(snapshot, _hist, snapshot.get("asof_date")),
         "net_delta_trend": net_delta_trend(_hist, snapshot.get("asof_date"), source=_src),
@@ -678,7 +685,7 @@ _BOOK_ROWS = (("gamma", "Gamma ($ per 1 %)", True), ("gamma_down50", "Gamma, spo
 def _structures(snapshot: dict) -> dict | None:
     """A2: the report structures priced on the target Friday's quotes, formatted (points; XSP a tenth)."""
     from .scenarios import scenario_bands
-    from .structures import build_structures
+    from .structures import LABEL_CHAIN, build_structures
     rows = snapshot.get("target_chain_rows") or []
     built = build_structures(scenario_bands(snapshot), rows, rows[0].get("expiry") if rows else None)
     if not built or not built["structures"]:
@@ -700,7 +707,8 @@ def _structures(snapshot: dict) -> dict | None:
             "reward_risk": "n/a" if s["reward_risk"] is None else f"{s['reward_risk']:.2f}",
             "missing": ", ".join(s["missing"]),
         })
-    return {"expiry": built["expiry"], "label": built["label"], "rows": out,
+    return {"expiry": built["expiry"], "label": LABEL_CHAIN if _from_chain(snapshot) else built["label"],
+            "rows": out,
             "live": any(s["net"] is not None for s in built["structures"])}
 
 

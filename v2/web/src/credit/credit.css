@@ -1,0 +1,45 @@
+/* The Credit Report board: tokens only, never a hex. */
+
+.rc-cr { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); --touch: 28px; }
+.rc-cr :is(p, ul) { margin: 0; }
+.rc-cr h2 { margin: 0; color: var(--bright); font-size: var(--fs-md); font-weight: 600; }
+.rc-cr small { color: var(--muted); font-size: var(--fs-xs); }
+.rc-cr-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
+.rc-cr [data-tone='amber'] { color: var(--amber); }
+.rc-cr [data-tone='pos'] { color: var(--pos); }
+.rc-cr [data-tone='neg'] { color: var(--neg); }
+.rc-cr-skipped { font-size: var(--fs-sm); }
+.rc-cr-skipped ul { padding-left: var(--sp-4); }
+.rc-cr-skipped li { padding: 2px 0; overflow-wrap: anywhere; }
+.rc-cr-quiet { color: var(--muted); font-size: var(--fs-xs); line-height: 1.5; max-width: 140ch; }
+.rc-cr-quiet a { color: var(--accent); }
+.rc-cr-bad { color: var(--amber); }
+
+.rc-cr-panel { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3); background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); }
+.rc-cr-panel > .rc-button { align-self: flex-start; }
+.rc-cr-pick { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.rc-cr-pick .rc-input { width: auto; }
+.rc-cr-fold { color: var(--muted); font-size: var(--fs-sm); }
+.rc-cr-fold summary { min-height: 28px; color: var(--fg); cursor: pointer; }
+.rc-cr-fold p { margin: var(--sp-2) 0; max-width: 100ch; }
+.rc-cr-fold ul { padding-left: var(--sp-4); }
+.rc-cr-fold li { padding: 2px 0; overflow-wrap: anywhere; }
+
+.rc-cr-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); }
+
+.rc-cr-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-cr-table :is(th, td) { padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--grid); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.rc-cr-table thead th { color: var(--muted); font-size: var(--fs-xs); font-weight: 500; }
+.rc-cr-table tbody th { color: var(--fg); font-weight: 400; }
+.rc-cr-table [data-end] { text-align: right; }
+.rc-cr-two { display: flex; flex-direction: column; }
+
+.rc-cr-trend :is(th, td):not(:first-child) { padding-left: 2px; padding-right: 2px; text-align: center; }
+.rc-cr-trend :is(th, td):first-child { width: 216px; }
+.rc-cr-trend [data-on] { background: var(--accent-soft); color: var(--bright); }
+.rc-cr-trend [data-bad] { color: var(--amber); font-size: var(--fs-xs); }
+.rc-cr-cells :is(th, td):nth-child(1) { width: 36%; }
+.rc-cr-cells :is(th, td):nth-child(2) { width: 20%; }
+.rc-cr-cells :is(th, td):nth-child(4) { width: 110px; }
+.rc-cr-cells :is(th, td):nth-child(5) { width: 70px; }
+.rc-cr-borrowers :is(th, td):first-child { width: 26%; }

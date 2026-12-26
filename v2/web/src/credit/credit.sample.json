@@ -1,0 +1,2724 @@
+{
+ "report": {
+  "ok": true,
+  "title": "Credit Report",
+  "sub": "The weekly US credit report, each value checked against the report's own page.",
+  "help": [
+   "A weekly US credit market report arrives as a PDF. A reading of it is stored cell by cell, and every value is checked against the text of the page it came from; a value that is not on its page is not shown, and the reason is. The weeks table shows each report's newest level, a dash where it finds none, \"not shown\" where a cell of that row failed its check, and the picker opens another week. Three sections for now: credit spreads, Treasury yields and the curve, and the week-over-week differences.",
+   "The reports are read by a job on the server; this screen has no button for it. REFRESH reads the stored rows again.",
+   "Below it, the AI infrastructure debt that US registered funds hold, from TickerInside's N-PORT file (CC BY 4.0, fetched by the builder), beside the high-yield and investment-grade spreads of the market store (#1753). Under it, our own count of the debt registered funds hold per listed company of the list, from SEC N-PORT (#1753, #1925), beside the company's total debt from its own filings. Nothing here is a forecast or advice. Issue #63."
+  ],
+  "age": "Last report: 2031-08-29 (No 40), 3 days ago",
+  "late": false,
+  "read": true,
+  "shown": "2031-08-29",
+  "weeks": [
+   {
+    "date": "2031-08-29",
+    "label": "2031-08-29 · No 40"
+   },
+   {
+    "date": "2031-08-22",
+    "label": "2031-08-22"
+   },
+   {
+    "date": "2031-08-15",
+    "label": "2031-08-15 · No 38"
+   },
+   {
+    "date": "2031-08-08",
+    "label": "2031-08-08 · No 37"
+   },
+   {
+    "date": "2031-08-01",
+    "label": "2031-08-01 · No 36"
+   },
+   {
+    "date": "2031-07-25",
+    "label": "2031-07-25 · No 35"
+   },
+   {
+    "date": "2031-07-18",
+    "label": "2031-07-18 · No 34"
+   },
+   {
+    "date": "2031-07-11",
+    "label": "2031-07-11 · No 33"
+   },
+   {
+    "date": "2031-07-04",
+    "label": "2031-07-04 · No 32"
+   },
+   {
+    "date": "2031-06-27",
+    "label": "2031-06-27 · No 31"
+   },
+   {
+    "date": "2031-06-20",
+    "label": "2031-06-20 · No 30"
+   },
+   {
+    "date": "2031-06-13",
+    "label": "2031-06-13 · No 29"
+   },
+   {
+    "date": "2031-06-06",
+    "label": "2031-06-06 · No 28"
+   },
+   {
+    "date": "2031-05-30",
+    "label": "2031-05-30 · No 27"
+   }
+  ],
+  "trend": {
+   "title": "Week by week",
+   "weeks": [
+    {
+     "date": "2031-06-13",
+     "label": "13 Jun",
+     "shown": false
+    },
+    {
+     "date": "2031-06-20",
+     "label": "20 Jun",
+     "shown": false
+    },
+    {
+     "date": "2031-06-27",
+     "label": "27 Jun",
+     "shown": false
+    },
+    {
+     "date": "2031-07-04",
+     "label": "04 Jul",
+     "shown": false
+    },
+    {
+     "date": "2031-07-11",
+     "label": "11 Jul",
+     "shown": false
+    },
+    {
+     "date": "2031-07-18",
+     "label": "18 Jul",
+     "shown": false
+    },
+    {
+     "date": "2031-07-25",
+     "label": "25 Jul",
+     "shown": false
+    },
+    {
+     "date": "2031-08-01",
+     "label": "01 Aug",
+     "shown": false
+    },
+    {
+     "date": "2031-08-08",
+     "label": "08 Aug",
+     "shown": false
+    },
+    {
+     "date": "2031-08-15",
+     "label": "15 Aug",
+     "shown": false
+    },
+    {
+     "date": "2031-08-22",
+     "label": "22 Aug",
+     "shown": false
+    },
+    {
+     "date": "2031-08-29",
+     "label": "29 Aug",
+     "shown": true
+    }
+   ],
+   "rows": [
+    {
+     "name": "High yield spread",
+     "unit": "bp",
+     "cells": [
+      {
+       "value": "300",
+       "title": "as printed: 300, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "303",
+       "title": "as printed: 303, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "306",
+       "title": "as printed: 306, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "309",
+       "title": "as printed: 309, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "312",
+       "title": "as printed: 312, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "315",
+       "title": "as printed: 315, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "318",
+       "title": "as printed: 318, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "321",
+       "title": "as printed: 321, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "324",
+       "title": "as printed: 324, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "327",
+       "title": "as printed: 327, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "330",
+       "title": "as printed: 330, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "333",
+       "title": "as printed: 333, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "Investment grade spread",
+     "unit": "bp",
+     "cells": [
+      {
+       "value": "340",
+       "title": "as printed: 340, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "343",
+       "title": "as printed: 343, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "346",
+       "title": "as printed: 346, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "349",
+       "title": "as printed: 349, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "352",
+       "title": "as printed: 352, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "355",
+       "title": "as printed: 355, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "358",
+       "title": "as printed: 358, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "361",
+       "title": "as printed: 361, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "364",
+       "title": "as printed: 364, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "367",
+       "title": "as printed: 367, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "370",
+       "title": "as printed: 370, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "373",
+       "title": "as printed: 373, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "BBB spread",
+     "unit": "bp",
+     "cells": [
+      {
+       "value": "380",
+       "title": "as printed: 380, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "383",
+       "title": "as printed: 383, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "386",
+       "title": "as printed: 386, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "389",
+       "title": "as printed: 389, as of 2031-07-03",
+       "bad": false
+      },
+      null,
+      {
+       "value": "395",
+       "title": "as printed: 395, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "398",
+       "title": "as printed: 398, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "401",
+       "title": "as printed: 401, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "404",
+       "title": "as printed: 404, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "407",
+       "title": "as printed: 407, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "410",
+       "title": "as printed: 410, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "413",
+       "title": "as printed: 413, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "CCC spread",
+     "unit": "bp",
+     "cells": [
+      {
+       "value": "420",
+       "title": "as printed: 420, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "423",
+       "title": "as printed: 423, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "426",
+       "title": "as printed: 426, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "429",
+       "title": "as printed: 429, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "432",
+       "title": "as printed: 432, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "435",
+       "title": "as printed: 435, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "438",
+       "title": "as printed: 438, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "441",
+       "title": "as printed: 441, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "444",
+       "title": "as printed: 444, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "447",
+       "title": "as printed: 447, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "450",
+       "title": "as printed: 450, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "not shown",
+       "title": "a cell of this row failed its check",
+       "bad": true
+      }
+     ]
+    },
+    {
+     "name": "High yield − investment grade",
+     "unit": "bp",
+     "cells": [
+      {
+       "value": "460",
+       "title": "as printed: 460, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "463",
+       "title": "as printed: 463, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "466",
+       "title": "as printed: 466, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "469",
+       "title": "as printed: 469, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "472",
+       "title": "as printed: 472, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "475",
+       "title": "as printed: 475, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "478",
+       "title": "as printed: 478, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "481",
+       "title": "as printed: 481, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "484",
+       "title": "as printed: 484, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "487",
+       "title": "as printed: 487, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "490",
+       "title": "as printed: 490, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "493",
+       "title": "as printed: 493, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "CCC − high yield",
+     "unit": "bp",
+     "cells": [
+      {
+       "value": "500",
+       "title": "as printed: 500, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "503",
+       "title": "as printed: 503, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "506",
+       "title": "as printed: 506, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "509",
+       "title": "as printed: 509, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "512",
+       "title": "as printed: 512, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "515",
+       "title": "as printed: 515, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "518",
+       "title": "as printed: 518, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "521",
+       "title": "as printed: 521, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "524",
+       "title": "as printed: 524, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "527",
+       "title": "as printed: 527, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "530",
+       "title": "as printed: 530, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "533",
+       "title": "as printed: 533, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "3-month yield",
+     "unit": "%",
+     "cells": [
+      {
+       "value": "3.60",
+       "title": "as printed: %3,60, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "3.61",
+       "title": "as printed: %3,61, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "3.62",
+       "title": "as printed: %3,62, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "3.63",
+       "title": "as printed: %3,63, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "3.64",
+       "title": "as printed: %3,64, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "3.65",
+       "title": "as printed: %3,65, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "3.66",
+       "title": "as printed: %3,66, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "3.67",
+       "title": "as printed: %3,67, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "3.68",
+       "title": "as printed: %3,68, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "3.69",
+       "title": "as printed: %3,69, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "3.70",
+       "title": "as printed: %3,70, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "3.71",
+       "title": "as printed: %3,71, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "2-year yield",
+     "unit": "%",
+     "cells": [
+      {
+       "value": "3.70",
+       "title": "as printed: %3,70, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "3.71",
+       "title": "as printed: %3,71, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "3.72",
+       "title": "as printed: %3,72, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "3.73",
+       "title": "as printed: %3,73, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "3.74",
+       "title": "as printed: %3,74, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "3.75",
+       "title": "as printed: %3,75, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "3.76",
+       "title": "as printed: %3,76, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "3.77",
+       "title": "as printed: %3,77, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "3.78",
+       "title": "as printed: %3,78, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "3.79",
+       "title": "as printed: %3,79, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "3.80",
+       "title": "as printed: %3,80, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "3.81",
+       "title": "as printed: %3,81, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "10-year yield",
+     "unit": "%",
+     "cells": [
+      {
+       "value": "3.80",
+       "title": "as printed: %3,80, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "3.81",
+       "title": "as printed: %3,81, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "3.82",
+       "title": "as printed: %3,82, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "3.83",
+       "title": "as printed: %3,83, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "3.84",
+       "title": "as printed: %3,84, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "3.85",
+       "title": "as printed: %3,85, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "3.86",
+       "title": "as printed: %3,86, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "3.87",
+       "title": "as printed: %3,87, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "3.88",
+       "title": "as printed: %3,88, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "3.89",
+       "title": "as printed: %3,89, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "3.90",
+       "title": "as printed: %3,90, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "3.91",
+       "title": "as printed: %3,91, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "30-year yield",
+     "unit": "%",
+     "cells": [
+      {
+       "value": "3.90",
+       "title": "as printed: %3,90, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "3.91",
+       "title": "as printed: %3,91, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "3.92",
+       "title": "as printed: %3,92, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "3.93",
+       "title": "as printed: %3,93, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "3.94",
+       "title": "as printed: %3,94, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "3.95",
+       "title": "as printed: %3,95, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "3.96",
+       "title": "as printed: %3,96, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "3.97",
+       "title": "as printed: %3,97, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "3.98",
+       "title": "as printed: %3,98, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "3.99",
+       "title": "as printed: %3,99, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "4.00",
+       "title": "as printed: %4,00, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "4.01",
+       "title": "as printed: %4,01, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "10-year − 3-month",
+     "unit": "bp",
+     "cells": [
+      {
+       "value": "700",
+       "title": "as printed: 700, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "703",
+       "title": "as printed: 703, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "706",
+       "title": "as printed: 706, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "709",
+       "title": "as printed: 709, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "712",
+       "title": "as printed: 712, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "715",
+       "title": "as printed: 715, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "718",
+       "title": "as printed: 718, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "721",
+       "title": "as printed: 721, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "724",
+       "title": "as printed: 724, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "727",
+       "title": "as printed: 727, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "730",
+       "title": "as printed: 730, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "733",
+       "title": "as printed: 733, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "10-year − 2-year",
+     "unit": "bp",
+     "cells": [
+      {
+       "value": "740",
+       "title": "as printed: 740, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "743",
+       "title": "as printed: 743, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "746",
+       "title": "as printed: 746, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "749",
+       "title": "as printed: 749, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "752",
+       "title": "as printed: 752, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "755",
+       "title": "as printed: 755, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "758",
+       "title": "as printed: 758, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "761",
+       "title": "as printed: 761, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "764",
+       "title": "as printed: 764, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "767",
+       "title": "as printed: 767, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "770",
+       "title": "as printed: 770, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "773",
+       "title": "as printed: 773, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    }
+   ]
+  },
+  "sections": [
+   {
+    "title": "Credit spreads (section 1)",
+    "rows": [
+     {
+      "item": "High yield spread",
+      "col": "level",
+      "value": "333 bp",
+      "unit": "",
+      "title": "as printed: 333",
+      "asof": "2031-08-28",
+      "bad": false,
+      "page": "p. 2"
+     },
+     {
+      "item": "High yield spread",
+      "col": "change",
+      "value": "−12 bp",
+      "unit": "",
+      "title": "as printed: -12",
+      "asof": "2031-08-28",
+      "bad": false,
+      "page": "p. 2"
+     },
+     {
+      "item": "CCC spread",
+      "col": "level",
+      "value": "not shown: snippet not on page 2",
+      "unit": "",
+      "title": "",
+      "asof": "",
+      "bad": true,
+      "page": "p. 2"
+     },
+     {
+      "item": "New issues this week",
+      "col": "volume",
+      "value": "$12.50B",
+      "unit": "",
+      "title": "as printed: 12,5",
+      "asof": "2031-08-28",
+      "bad": false,
+      "page": "p. 3"
+     }
+    ],
+    "empty": ""
+   },
+   {
+    "title": "Treasury and curve (sections 2-3)",
+    "rows": [
+     {
+      "item": "10-year yield",
+      "col": "level",
+      "value": "4.25%",
+      "unit": "",
+      "title": "as printed: %4,25",
+      "asof": "—",
+      "bad": false,
+      "page": "p. 4"
+     },
+     {
+      "item": "Curve",
+      "col": "reading",
+      "value": "steeper than a week ago",
+      "unit": "",
+      "title": "",
+      "asof": "2031-08-28",
+      "bad": false,
+      "page": "p. 4"
+     },
+     {
+      "item": "Auction cover",
+      "col": "ratio",
+      "value": "2,4",
+      "unit": "times",
+      "title": "",
+      "asof": "2031-08-28",
+      "bad": false,
+      "page": "p. 5"
+     }
+    ],
+    "empty": ""
+   },
+   {
+    "title": "Changes from last week",
+    "rows": [],
+    "empty": "This section is not in the reading."
+   }
+  ],
+  "skipped": {
+   "head": "3 reports not shown. A reading pass is started by hand and reads up to 4 reports.",
+   "lines": [
+    "weekly-2031-05-23.pdf: waiting for its reading (1 of 2 tries failed, the last: the reading has no cells) · next try: the next reading pass",
+    "weekly-2031-05-16.pdf: unreadable: a layout that is not read · no next try while its reading stays the same",
+    "weekly-2031-05-09.pdf: reading could not be checked — no date on its page · next try: the next reading pass checks its stored reading"
+   ]
+  },
+  "files": [
+   "weekly-2031-08-29.pdf: read, some cells rejected (2 of 24 cells rejected)",
+   "weekly-2031-08-22.pdf: read, every cell checked",
+   "weekly-2031-08-15.pdf: read, every cell checked",
+   "weekly-2031-08-08.pdf: read, every cell checked",
+   "weekly-2031-08-01.pdf: read, every cell checked",
+   "weekly-2031-07-25.pdf: read, every cell checked",
+   "weekly-2031-07-18.pdf: read, every cell checked",
+   "weekly-2031-07-11.pdf: read, every cell checked",
+   "weekly-2031-07-04.pdf: read, every cell checked",
+   "weekly-2031-06-27.pdf: read, every cell checked",
+   "weekly-2031-06-20.pdf: read, every cell checked",
+   "weekly-2031-06-13.pdf: read, every cell checked",
+   "weekly-2031-06-06.pdf: read, every cell checked",
+   "weekly-2031-05-30.pdf: read, every cell checked",
+   "weekly-2031-05-23.pdf: waiting for its reading",
+   "weekly-2031-05-16.pdf: unreadable: a layout that is not read",
+   "weekly-2031-05-09.pdf: reading could not be checked — no date on its page"
+  ]
+ },
+ "older": {
+  "ok": true,
+  "title": "Credit Report",
+  "sub": "The weekly US credit report, each value checked against the report's own page.",
+  "help": [
+   "A weekly US credit market report arrives as a PDF. A reading of it is stored cell by cell, and every value is checked against the text of the page it came from; a value that is not on its page is not shown, and the reason is. The weeks table shows each report's newest level, a dash where it finds none, \"not shown\" where a cell of that row failed its check, and the picker opens another week. Three sections for now: credit spreads, Treasury yields and the curve, and the week-over-week differences.",
+   "The reports are read by a job on the server; this screen has no button for it. REFRESH reads the stored rows again.",
+   "Below it, the AI infrastructure debt that US registered funds hold, from TickerInside's N-PORT file (CC BY 4.0, fetched by the builder), beside the high-yield and investment-grade spreads of the market store (#1753). Under it, our own count of the debt registered funds hold per listed company of the list, from SEC N-PORT (#1753, #1925), beside the company's total debt from its own filings. Nothing here is a forecast or advice. Issue #63."
+  ],
+  "age": "Last report: 2031-08-29 (No 40), 3 days ago",
+  "late": false,
+  "read": true,
+  "shown": "2031-08-15",
+  "weeks": [
+   {
+    "date": "2031-08-29",
+    "label": "2031-08-29 · No 40"
+   },
+   {
+    "date": "2031-08-22",
+    "label": "2031-08-22"
+   },
+   {
+    "date": "2031-08-15",
+    "label": "2031-08-15 · No 38"
+   },
+   {
+    "date": "2031-08-08",
+    "label": "2031-08-08 · No 37"
+   },
+   {
+    "date": "2031-08-01",
+    "label": "2031-08-01 · No 36"
+   },
+   {
+    "date": "2031-07-25",
+    "label": "2031-07-25 · No 35"
+   },
+   {
+    "date": "2031-07-18",
+    "label": "2031-07-18 · No 34"
+   },
+   {
+    "date": "2031-07-11",
+    "label": "2031-07-11 · No 33"
+   },
+   {
+    "date": "2031-07-04",
+    "label": "2031-07-04 · No 32"
+   },
+   {
+    "date": "2031-06-27",
+    "label": "2031-06-27 · No 31"
+   },
+   {
+    "date": "2031-06-20",
+    "label": "2031-06-20 · No 30"
+   },
+   {
+    "date": "2031-06-13",
+    "label": "2031-06-13 · No 29"
+   },
+   {
+    "date": "2031-06-06",
+    "label": "2031-06-06 · No 28"
+   },
+   {
+    "date": "2031-05-30",
+    "label": "2031-05-30 · No 27"
+   }
+  ],
+  "trend": {
+   "title": "Week by week",
+   "weeks": [
+    {
+     "date": "2031-06-13",
+     "label": "13 Jun",
+     "shown": false
+    },
+    {
+     "date": "2031-06-20",
+     "label": "20 Jun",
+     "shown": false
+    },
+    {
+     "date": "2031-06-27",
+     "label": "27 Jun",
+     "shown": false
+    },
+    {
+     "date": "2031-07-04",
+     "label": "04 Jul",
+     "shown": false
+    },
+    {
+     "date": "2031-07-11",
+     "label": "11 Jul",
+     "shown": false
+    },
+    {
+     "date": "2031-07-18",
+     "label": "18 Jul",
+     "shown": false
+    },
+    {
+     "date": "2031-07-25",
+     "label": "25 Jul",
+     "shown": false
+    },
+    {
+     "date": "2031-08-01",
+     "label": "01 Aug",
+     "shown": false
+    },
+    {
+     "date": "2031-08-08",
+     "label": "08 Aug",
+     "shown": false
+    },
+    {
+     "date": "2031-08-15",
+     "label": "15 Aug",
+     "shown": true
+    },
+    {
+     "date": "2031-08-22",
+     "label": "22 Aug",
+     "shown": false
+    },
+    {
+     "date": "2031-08-29",
+     "label": "29 Aug",
+     "shown": false
+    }
+   ],
+   "rows": [
+    {
+     "name": "High yield spread",
+     "unit": "bp",
+     "cells": [
+      {
+       "value": "300",
+       "title": "as printed: 300, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "303",
+       "title": "as printed: 303, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "306",
+       "title": "as printed: 306, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "309",
+       "title": "as printed: 309, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "312",
+       "title": "as printed: 312, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "315",
+       "title": "as printed: 315, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "318",
+       "title": "as printed: 318, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "321",
+       "title": "as printed: 321, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "324",
+       "title": "as printed: 324, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "327",
+       "title": "as printed: 327, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "330",
+       "title": "as printed: 330, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "333",
+       "title": "as printed: 333, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "Investment grade spread",
+     "unit": "bp",
+     "cells": [
+      {
+       "value": "340",
+       "title": "as printed: 340, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "343",
+       "title": "as printed: 343, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "346",
+       "title": "as printed: 346, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "349",
+       "title": "as printed: 349, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "352",
+       "title": "as printed: 352, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "355",
+       "title": "as printed: 355, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "358",
+       "title": "as printed: 358, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "361",
+       "title": "as printed: 361, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "364",
+       "title": "as printed: 364, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "367",
+       "title": "as printed: 367, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "370",
+       "title": "as printed: 370, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "373",
+       "title": "as printed: 373, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "BBB spread",
+     "unit": "bp",
+     "cells": [
+      {
+       "value": "380",
+       "title": "as printed: 380, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "383",
+       "title": "as printed: 383, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "386",
+       "title": "as printed: 386, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "389",
+       "title": "as printed: 389, as of 2031-07-03",
+       "bad": false
+      },
+      null,
+      {
+       "value": "395",
+       "title": "as printed: 395, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "398",
+       "title": "as printed: 398, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "401",
+       "title": "as printed: 401, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "404",
+       "title": "as printed: 404, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "407",
+       "title": "as printed: 407, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "410",
+       "title": "as printed: 410, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "413",
+       "title": "as printed: 413, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "CCC spread",
+     "unit": "bp",
+     "cells": [
+      {
+       "value": "420",
+       "title": "as printed: 420, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "423",
+       "title": "as printed: 423, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "426",
+       "title": "as printed: 426, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "429",
+       "title": "as printed: 429, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "432",
+       "title": "as printed: 432, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "435",
+       "title": "as printed: 435, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "438",
+       "title": "as printed: 438, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "441",
+       "title": "as printed: 441, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "444",
+       "title": "as printed: 444, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "447",
+       "title": "as printed: 447, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "450",
+       "title": "as printed: 450, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "not shown",
+       "title": "a cell of this row failed its check",
+       "bad": true
+      }
+     ]
+    },
+    {
+     "name": "High yield − investment grade",
+     "unit": "bp",
+     "cells": [
+      {
+       "value": "460",
+       "title": "as printed: 460, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "463",
+       "title": "as printed: 463, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "466",
+       "title": "as printed: 466, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "469",
+       "title": "as printed: 469, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "472",
+       "title": "as printed: 472, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "475",
+       "title": "as printed: 475, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "478",
+       "title": "as printed: 478, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "481",
+       "title": "as printed: 481, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "484",
+       "title": "as printed: 484, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "487",
+       "title": "as printed: 487, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "490",
+       "title": "as printed: 490, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "493",
+       "title": "as printed: 493, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "CCC − high yield",
+     "unit": "bp",
+     "cells": [
+      {
+       "value": "500",
+       "title": "as printed: 500, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "503",
+       "title": "as printed: 503, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "506",
+       "title": "as printed: 506, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "509",
+       "title": "as printed: 509, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "512",
+       "title": "as printed: 512, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "515",
+       "title": "as printed: 515, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "518",
+       "title": "as printed: 518, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "521",
+       "title": "as printed: 521, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "524",
+       "title": "as printed: 524, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "527",
+       "title": "as printed: 527, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "530",
+       "title": "as printed: 530, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "533",
+       "title": "as printed: 533, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "3-month yield",
+     "unit": "%",
+     "cells": [
+      {
+       "value": "3.60",
+       "title": "as printed: %3,60, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "3.61",
+       "title": "as printed: %3,61, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "3.62",
+       "title": "as printed: %3,62, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "3.63",
+       "title": "as printed: %3,63, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "3.64",
+       "title": "as printed: %3,64, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "3.65",
+       "title": "as printed: %3,65, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "3.66",
+       "title": "as printed: %3,66, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "3.67",
+       "title": "as printed: %3,67, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "3.68",
+       "title": "as printed: %3,68, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "3.69",
+       "title": "as printed: %3,69, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "3.70",
+       "title": "as printed: %3,70, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "3.71",
+       "title": "as printed: %3,71, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "2-year yield",
+     "unit": "%",
+     "cells": [
+      {
+       "value": "3.70",
+       "title": "as printed: %3,70, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "3.71",
+       "title": "as printed: %3,71, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "3.72",
+       "title": "as printed: %3,72, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "3.73",
+       "title": "as printed: %3,73, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "3.74",
+       "title": "as printed: %3,74, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "3.75",
+       "title": "as printed: %3,75, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "3.76",
+       "title": "as printed: %3,76, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "3.77",
+       "title": "as printed: %3,77, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "3.78",
+       "title": "as printed: %3,78, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "3.79",
+       "title": "as printed: %3,79, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "3.80",
+       "title": "as printed: %3,80, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "3.81",
+       "title": "as printed: %3,81, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "10-year yield",
+     "unit": "%",
+     "cells": [
+      {
+       "value": "3.80",
+       "title": "as printed: %3,80, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "3.81",
+       "title": "as printed: %3,81, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "3.82",
+       "title": "as printed: %3,82, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "3.83",
+       "title": "as printed: %3,83, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "3.84",
+       "title": "as printed: %3,84, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "3.85",
+       "title": "as printed: %3,85, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "3.86",
+       "title": "as printed: %3,86, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "3.87",
+       "title": "as printed: %3,87, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "3.88",
+       "title": "as printed: %3,88, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "3.89",
+       "title": "as printed: %3,89, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "3.90",
+       "title": "as printed: %3,90, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "3.91",
+       "title": "as printed: %3,91, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "30-year yield",
+     "unit": "%",
+     "cells": [
+      {
+       "value": "3.90",
+       "title": "as printed: %3,90, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "3.91",
+       "title": "as printed: %3,91, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "3.92",
+       "title": "as printed: %3,92, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "3.93",
+       "title": "as printed: %3,93, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "3.94",
+       "title": "as printed: %3,94, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "3.95",
+       "title": "as printed: %3,95, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "3.96",
+       "title": "as printed: %3,96, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "3.97",
+       "title": "as printed: %3,97, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "3.98",
+       "title": "as printed: %3,98, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "3.99",
+       "title": "as printed: %3,99, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "4.00",
+       "title": "as printed: %4,00, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "4.01",
+       "title": "as printed: %4,01, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "10-year − 3-month",
+     "unit": "bp",
+     "cells": [
+      {
+       "value": "700",
+       "title": "as printed: 700, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "703",
+       "title": "as printed: 703, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "706",
+       "title": "as printed: 706, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "709",
+       "title": "as printed: 709, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "712",
+       "title": "as printed: 712, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "715",
+       "title": "as printed: 715, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "718",
+       "title": "as printed: 718, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "721",
+       "title": "as printed: 721, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "724",
+       "title": "as printed: 724, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "727",
+       "title": "as printed: 727, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "730",
+       "title": "as printed: 730, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "733",
+       "title": "as printed: 733, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    },
+    {
+     "name": "10-year − 2-year",
+     "unit": "bp",
+     "cells": [
+      {
+       "value": "740",
+       "title": "as printed: 740, as of 2031-06-12",
+       "bad": false
+      },
+      {
+       "value": "743",
+       "title": "as printed: 743, as of 2031-06-19",
+       "bad": false
+      },
+      {
+       "value": "746",
+       "title": "as printed: 746, as of 2031-06-26",
+       "bad": false
+      },
+      {
+       "value": "749",
+       "title": "as printed: 749, as of 2031-07-03",
+       "bad": false
+      },
+      {
+       "value": "752",
+       "title": "as printed: 752, as of 2031-07-10",
+       "bad": false
+      },
+      {
+       "value": "755",
+       "title": "as printed: 755, as of 2031-07-17",
+       "bad": false
+      },
+      {
+       "value": "758",
+       "title": "as printed: 758, as of 2031-07-24",
+       "bad": false
+      },
+      {
+       "value": "761",
+       "title": "as printed: 761, as of 2031-07-31",
+       "bad": false
+      },
+      {
+       "value": "764",
+       "title": "as printed: 764, as of 2031-08-07",
+       "bad": false
+      },
+      {
+       "value": "767",
+       "title": "as printed: 767, as of 2031-08-14",
+       "bad": false
+      },
+      {
+       "value": "770",
+       "title": "as printed: 770, as of 2031-08-21",
+       "bad": false
+      },
+      {
+       "value": "773",
+       "title": "as printed: 773, as of 2031-08-28",
+       "bad": false
+      }
+     ]
+    }
+   ]
+  },
+  "sections": [
+   {
+    "title": "Credit spreads (section 1)",
+    "rows": [
+     {
+      "item": "High yield spread",
+      "col": "level",
+      "value": "330 bp",
+      "unit": "",
+      "title": "as printed: 330",
+      "asof": "2031-08-21",
+      "bad": false,
+      "page": "p. 2"
+     }
+    ],
+    "empty": ""
+   },
+   {
+    "title": "Treasury and curve (sections 2-3)",
+    "rows": [],
+    "empty": "This section is not in the reading."
+   },
+   {
+    "title": "Changes from last week",
+    "rows": [],
+    "empty": "This section is not in the reading."
+   }
+  ],
+  "skipped": {
+   "head": "3 reports not shown. A reading pass is started by hand and reads up to 4 reports.",
+   "lines": [
+    "weekly-2031-05-23.pdf: waiting for its reading (1 of 2 tries failed, the last: the reading has no cells) · next try: the next reading pass",
+    "weekly-2031-05-16.pdf: unreadable: a layout that is not read · no next try while its reading stays the same",
+    "weekly-2031-05-09.pdf: reading could not be checked — no date on its page · next try: the next reading pass checks its stored reading"
+   ]
+  },
+  "files": [
+   "weekly-2031-08-29.pdf: read, some cells rejected (2 of 24 cells rejected)",
+   "weekly-2031-08-22.pdf: read, every cell checked",
+   "weekly-2031-08-15.pdf: read, every cell checked",
+   "weekly-2031-08-08.pdf: read, every cell checked",
+   "weekly-2031-08-01.pdf: read, every cell checked",
+   "weekly-2031-07-25.pdf: read, every cell checked",
+   "weekly-2031-07-18.pdf: read, every cell checked",
+   "weekly-2031-07-11.pdf: read, every cell checked",
+   "weekly-2031-07-04.pdf: read, every cell checked",
+   "weekly-2031-06-27.pdf: read, every cell checked",
+   "weekly-2031-06-20.pdf: read, every cell checked",
+   "weekly-2031-06-13.pdf: read, every cell checked",
+   "weekly-2031-06-06.pdf: read, every cell checked",
+   "weekly-2031-05-30.pdf: read, every cell checked",
+   "weekly-2031-05-23.pdf: waiting for its reading",
+   "weekly-2031-05-16.pdf: unreadable: a layout that is not read",
+   "weekly-2031-05-09.pdf: reading could not be checked — no date on its page"
+  ]
+ },
+ "none": {
+  "ok": true,
+  "title": "Credit Report",
+  "sub": "The weekly US credit report, each value checked against the report's own page.",
+  "help": [
+   "A weekly US credit market report arrives as a PDF. A reading of it is stored cell by cell, and every value is checked against the text of the page it came from; a value that is not on its page is not shown, and the reason is. The weeks table shows each report's newest level, a dash where it finds none, \"not shown\" where a cell of that row failed its check, and the picker opens another week. Three sections for now: credit spreads, Treasury yields and the curve, and the week-over-week differences.",
+   "The reports are read by a job on the server; this screen has no button for it. REFRESH reads the stored rows again.",
+   "Below it, the AI infrastructure debt that US registered funds hold, from TickerInside's N-PORT file (CC BY 4.0, fetched by the builder), beside the high-yield and investment-grade spreads of the market store (#1753). Under it, our own count of the debt registered funds hold per listed company of the list, from SEC N-PORT (#1753, #1925), beside the company's total debt from its own filings. Nothing here is a forecast or advice. Issue #63."
+  ],
+  "age": "No report has been read yet.",
+  "late": false,
+  "read": false,
+  "shown": null,
+  "weeks": [],
+  "trend": {
+   "title": "Week by week",
+   "weeks": [],
+   "rows": []
+  },
+  "sections": [],
+  "skipped": {
+   "head": "",
+   "lines": []
+  },
+  "files": []
+ },
+ "debts": {
+  "ok": true,
+  "ai": {
+   "title": "AI infrastructure debt",
+   "message": "",
+   "line": "What US registered funds hold · data set 2031q2 · holdings 2031-04-30 – 2031-06-30",
+   "tiles": [
+    [
+     "Held by US funds",
+     "$8.40B",
+     "+18% q/q · +180% y/y"
+    ],
+    [
+     "Funds · borrowers",
+     "1,234 · 5",
+     "data set 2031q2"
+    ],
+    [
+     "Convertible",
+     "$800M",
+     "10.5% of held (4 with a split)"
+    ],
+    [
+     "HY OAS · IG OAS",
+     "3.33% · 0.92%",
+     "2031-08-28 · 1y 2.50–3.75%"
+    ]
+   ],
+   "legend": [
+    "Data center",
+    "Ex-miner",
+    "Campus",
+    "GPU cloud"
+   ],
+   "bars": [
+    {
+     "label": "30q1",
+     "values": [
+      1500000000.0,
+      0,
+      0,
+      500000000.0
+     ],
+     "total": "$2.00B"
+    },
+    {
+     "label": "30q2",
+     "values": [
+      1800000000.0,
+      0,
+      0,
+      1200000000.0
+     ],
+     "total": "$3.00B"
+    },
+    {
+     "label": "30q3",
+     "values": [
+      2100000000.0,
+      0,
+      0,
+      1900000000.0
+     ],
+     "total": "$4.00B"
+    },
+    {
+     "label": "30q4",
+     "values": [
+      2400000000.0,
+      0,
+      0,
+      2600000000.0
+     ],
+     "total": "$5.00B"
+    },
+    {
+     "label": "31q1",
+     "values": [
+      2700000000.0,
+      0,
+      0,
+      3300000000.0
+     ],
+     "total": "$6.00B"
+    },
+    {
+     "label": "31q2",
+     "values": [
+      3000000000.0,
+      800000000.0,
+      1400000000.0,
+      3200000000.0
+     ],
+     "total": "$8.40B"
+    }
+   ],
+   "kinds": [
+    [
+     "GPU cloud · 1",
+     "$3.20B",
+     "conv 25% · rate 9.0%"
+    ],
+    [
+     "Campus · 1",
+     "$1.40B",
+     "conv 0% · rate 5.5%"
+    ],
+    [
+     "Ex-miner · 1",
+     "$800M",
+     "conv — · rate —"
+    ],
+    [
+     "Data center · 2",
+     "$3.00B",
+     "conv 0% · rate 5.5%"
+    ]
+   ],
+   "rows": [
+    {
+     "name": "Alpha Compute",
+     "of": "",
+     "kind": "GPU cloud",
+     "held": "$3.20B",
+     "change": "+23%",
+     "tone": "pos",
+     "straight": "$2.40B",
+     "convertible": "$800M",
+     "funds": "412",
+     "rate": "9.00%"
+    },
+    {
+     "name": "Beta Racks",
+     "of": "Gamma campus",
+     "kind": "Data center",
+     "held": "$2.10B",
+     "change": "-5%",
+     "tone": "neg",
+     "straight": "$2.10B",
+     "convertible": "—",
+     "funds": "305",
+     "rate": "5.50%"
+    },
+    {
+     "name": "Delta Campus Finance",
+     "of": "Epsilon Cloud",
+     "kind": "Campus",
+     "held": "$1.40B",
+     "change": "0%",
+     "tone": "k",
+     "straight": "$1.40B",
+     "convertible": "—",
+     "funds": "120",
+     "rate": "6.12%"
+    },
+    {
+     "name": "Zeta Halls",
+     "of": "",
+     "kind": "Data center",
+     "held": "$900M",
+     "change": "0%",
+     "tone": "k",
+     "straight": "$900M",
+     "convertible": "—",
+     "funds": "80",
+     "rate": "—"
+    },
+    {
+     "name": "Eta Hash",
+     "of": "",
+     "kind": "Ex-miner",
+     "held": "$800M",
+     "change": "new",
+     "tone": "k",
+     "straight": "—",
+     "convertible": "—",
+     "funds": "—",
+     "rate": "—"
+    }
+   ],
+   "source": [
+    "Registered funds only (SEC N-PORT); business development companies, banks, insurers and private funds are not in it. Borrower list and values: ",
+    "https://tickerinside.com/ai-infrastructure-debt/",
+    ", CC BY 4.0. q/q compares two N-PORT data sets."
+   ]
+  },
+  "own": {
+   "title": "Fund-held debt of listed companies",
+   "message": "",
+   "line": "Our own count from SEC N-PORT · quarter 2031q2 · holdings 2031-05-31 – 2031-07-31 · 34 companies of the list",
+   "tiles": [
+    [
+     "Held by US funds",
+     "$140.00B",
+     "+8% q/q"
+    ],
+    [
+     "Convertible (flagged)",
+     "$2.50B",
+     ""
+    ],
+    [
+     "Via a parent",
+     "$4.00B",
+     ""
+    ],
+    [
+     "Companies",
+     "34",
+     ""
+    ]
+   ],
+   "rows": [
+    {
+     "ticker": "ZZAA",
+     "held": "$6.00B",
+     "change": "+11%",
+     "tone": "pos",
+     "debt": "$24.00B",
+     "debt_note": "2031-06-30",
+     "partial": false,
+     "why": "",
+     "share": "25%",
+     "share_note": "",
+     "convertible": "$250M",
+     "via": "$500M",
+     "funds": "900"
+    },
+    {
+     "ticker": "ZZAB",
+     "held": "$5.90B",
+     "change": "-9%",
+     "tone": "neg",
+     "debt": "$11.00B",
+     "debt_note": "2031-03-31 · note",
+     "partial": false,
+     "why": "",
+     "share": "54%",
+     "share_note": "122 days apart",
+     "convertible": "—",
+     "via": "—",
+     "funds": "899"
+    },
+    {
+     "ticker": "ZZAC",
+     "held": "$5.80B",
+     "change": "+11%",
+     "tone": "pos",
+     "debt": "—",
+     "debt_note": "2031-06-30 · only a part",
+     "partial": true,
+     "why": "its filing shows debt, but no total we can trust",
+     "share": "—",
+     "share_note": "",
+     "convertible": "—",
+     "via": "—",
+     "funds": "898"
+    },
+    {
+     "ticker": "ZZAD",
+     "held": "$5.70B",
+     "change": "-9%",
+     "tone": "neg",
+     "debt": "—",
+     "debt_note": "",
+     "partial": false,
+     "why": "no total in its filings or its debt note",
+     "share": "—",
+     "share_note": "",
+     "convertible": "$250M",
+     "via": "—",
+     "funds": "897"
+    },
+    {
+     "ticker": "ZZAE",
+     "held": "$5.60B",
+     "change": "+11%",
+     "tone": "pos",
+     "debt": "$5.00B",
+     "debt_note": "2030-12-31",
+     "partial": false,
+     "why": "",
+     "share": "112%",
+     "share_note": "212 days apart · above the total",
+     "convertible": "—",
+     "via": "$500M",
+     "funds": "896"
+    },
+    {
+     "ticker": "ZZAF",
+     "held": "$5.50B",
+     "change": "new",
+     "tone": "k",
+     "debt": "$0",
+     "debt_note": "2031-06-30",
+     "partial": false,
+     "why": "",
+     "share": "—",
+     "share_note": "",
+     "convertible": "—",
+     "via": "—",
+     "funds": "895"
+    },
+    {
+     "ticker": "ZZAG",
+     "held": "$5.40B",
+     "change": "+11%",
+     "tone": "pos",
+     "debt": "$9000.00B",
+     "debt_note": "2031-06-30",
+     "partial": false,
+     "why": "",
+     "share": "<1%",
+     "share_note": "",
+     "convertible": "$250M",
+     "via": "—",
+     "funds": "894"
+    },
+    {
+     "ticker": "ZZAH",
+     "held": "$5.30B",
+     "change": "-9%",
+     "tone": "neg",
+     "debt": "$24.00B",
+     "debt_note": "2031-06-30",
+     "partial": false,
+     "why": "",
+     "share": "22%",
+     "share_note": "",
+     "convertible": "—",
+     "via": "—",
+     "funds": "893"
+    },
+    {
+     "ticker": "ZZAI",
+     "held": "$5.20B",
+     "change": "+11%",
+     "tone": "pos",
+     "debt": "$11.00B",
+     "debt_note": "2031-03-31 · note",
+     "partial": false,
+     "why": "",
+     "share": "47%",
+     "share_note": "122 days apart",
+     "convertible": "—",
+     "via": "$500M",
+     "funds": "892"
+    },
+    {
+     "ticker": "ZZAJ",
+     "held": "$5.10B",
+     "change": "-9%",
+     "tone": "neg",
+     "debt": "—",
+     "debt_note": "2031-06-30 · only a part",
+     "partial": true,
+     "why": "its filing shows debt, but no total we can trust",
+     "share": "—",
+     "share_note": "",
+     "convertible": "$250M",
+     "via": "—",
+     "funds": "891"
+    },
+    {
+     "ticker": "ZZAK",
+     "held": "$5.00B",
+     "change": "+11%",
+     "tone": "pos",
+     "debt": "—",
+     "debt_note": "",
+     "partial": false,
+     "why": "no total in its filings or its debt note",
+     "share": "—",
+     "share_note": "",
+     "convertible": "—",
+     "via": "—",
+     "funds": "890"
+    },
+    {
+     "ticker": "ZZAL",
+     "held": "$4.90B",
+     "change": "-9%",
+     "tone": "neg",
+     "debt": "$5.00B",
+     "debt_note": "2030-12-31",
+     "partial": false,
+     "why": "",
+     "share": "98%",
+     "share_note": "212 days apart",
+     "convertible": "—",
+     "via": "—",
+     "funds": "889"
+    },
+    {
+     "ticker": "ZZAM",
+     "held": "$4.80B",
+     "change": "+11%",
+     "tone": "pos",
+     "debt": "$0",
+     "debt_note": "2031-06-30",
+     "partial": false,
+     "why": "",
+     "share": "—",
+     "share_note": "",
+     "convertible": "$250M",
+     "via": "$500M",
+     "funds": "888"
+    },
+    {
+     "ticker": "ZZAN",
+     "held": "$4.70B",
+     "change": "-9%",
+     "tone": "neg",
+     "debt": "$9000.00B",
+     "debt_note": "2031-06-30",
+     "partial": false,
+     "why": "",
+     "share": "<1%",
+     "share_note": "",
+     "convertible": "—",
+     "via": "—",
+     "funds": "887"
+    },
+    {
+     "ticker": "ZZAO",
+     "held": "$4.60B",
+     "change": "+11%",
+     "tone": "pos",
+     "debt": "$24.00B",
+     "debt_note": "2031-06-30",
+     "partial": false,
+     "why": "",
+     "share": "19%",
+     "share_note": "",
+     "convertible": "—",
+     "via": "—",
+     "funds": "886"
+    },
+    {
+     "ticker": "ZZAP",
+     "held": "$4.50B",
+     "change": "-9%",
+     "tone": "neg",
+     "debt": "$11.00B",
+     "debt_note": "2031-03-31 · note",
+     "partial": false,
+     "why": "",
+     "share": "41%",
+     "share_note": "122 days apart",
+     "convertible": "$250M",
+     "via": "—",
+     "funds": "885"
+    },
+    {
+     "ticker": "ZZAQ",
+     "held": "$4.40B",
+     "change": "+11%",
+     "tone": "pos",
+     "debt": "—",
+     "debt_note": "2031-06-30 · only a part",
+     "partial": true,
+     "why": "its filing shows debt, but no total we can trust",
+     "share": "—",
+     "share_note": "",
+     "convertible": "—",
+     "via": "$500M",
+     "funds": "884"
+    },
+    {
+     "ticker": "ZZAR",
+     "held": "$4.30B",
+     "change": "-9%",
+     "tone": "neg",
+     "debt": "—",
+     "debt_note": "",
+     "partial": false,
+     "why": "no total in its filings or its debt note",
+     "share": "—",
+     "share_note": "",
+     "convertible": "—",
+     "via": "—",
+     "funds": "883"
+    },
+    {
+     "ticker": "ZZAS",
+     "held": "$4.20B",
+     "change": "+11%",
+     "tone": "pos",
+     "debt": "$5.00B",
+     "debt_note": "2030-12-31",
+     "partial": false,
+     "why": "",
+     "share": "84%",
+     "share_note": "212 days apart",
+     "convertible": "$250M",
+     "via": "—",
+     "funds": "882"
+    },
+    {
+     "ticker": "ZZAT",
+     "held": "$4.10B",
+     "change": "-9%",
+     "tone": "neg",
+     "debt": "$0",
+     "debt_note": "2031-06-30",
+     "partial": false,
+     "why": "",
+     "share": "—",
+     "share_note": "",
+     "convertible": "—",
+     "via": "—",
+     "funds": "881"
+    },
+    {
+     "ticker": "ZZAU",
+     "held": "$4.00B",
+     "change": "+11%",
+     "tone": "pos",
+     "debt": "$9000.00B",
+     "debt_note": "2031-06-30",
+     "partial": false,
+     "why": "",
+     "share": "<1%",
+     "share_note": "",
+     "convertible": "—",
+     "via": "$500M",
+     "funds": "880"
+    },
+    {
+     "ticker": "ZZAV",
+     "held": "$3.90B",
+     "change": "-9%",
+     "tone": "neg",
+     "debt": "$24.00B",
+     "debt_note": "2031-06-30",
+     "partial": false,
+     "why": "",
+     "share": "16%",
+     "share_note": "",
+     "convertible": "$250M",
+     "via": "—",
+     "funds": "879"
+    },
+    {
+     "ticker": "ZZAW",
+     "held": "$3.80B",
+     "change": "+11%",
+     "tone": "pos",
+     "debt": "$11.00B",
+     "debt_note": "2031-03-31 · note",
+     "partial": false,
+     "why": "",
+     "share": "35%",
+     "share_note": "122 days apart",
+     "convertible": "—",
+     "via": "—",
+     "funds": "878"
+    },
+    {
+     "ticker": "ZZAX",
+     "held": "$3.70B",
+     "change": "-9%",
+     "tone": "neg",
+     "debt": "—",
+     "debt_note": "2031-06-30 · only a part",
+     "partial": true,
+     "why": "its filing shows debt, but no total we can trust",
+     "share": "—",
+     "share_note": "",
+     "convertible": "—",
+     "via": "—",
+     "funds": "877"
+    },
+    {
+     "ticker": "ZZAY",
+     "held": "$3.60B",
+     "change": "+11%",
+     "tone": "pos",
+     "debt": "—",
+     "debt_note": "",
+     "partial": false,
+     "why": "no total in its filings or its debt note",
+     "share": "—",
+     "share_note": "",
+     "convertible": "$250M",
+     "via": "$500M",
+     "funds": "876"
+    },
+    {
+     "ticker": "ZZAZ",
+     "held": "$3.50B",
+     "change": "-9%",
+     "tone": "neg",
+     "debt": "$5.00B",
+     "debt_note": "2030-12-31",
+     "partial": false,
+     "why": "",
+     "share": "70%",
+     "share_note": "212 days apart",
+     "convertible": "—",
+     "via": "—",
+     "funds": "875"
+    },
+    {
+     "ticker": "ZZBA",
+     "held": "$3.40B",
+     "change": "+11%",
+     "tone": "pos",
+     "debt": "$0",
+     "debt_note": "2031-06-30",
+     "partial": false,
+     "why": "",
+     "share": "—",
+     "share_note": "",
+     "convertible": "—",
+     "via": "—",
+     "funds": "874"
+    },
+    {
+     "ticker": "ZZBB",
+     "held": "$3.30B",
+     "change": "-9%",
+     "tone": "neg",
+     "debt": "$9000.00B",
+     "debt_note": "2031-06-30",
+     "partial": false,
+     "why": "",
+     "share": "<1%",
+     "share_note": "",
+     "convertible": "$250M",
+     "via": "—",
+     "funds": "873"
+    },
+    {
+     "ticker": "ZZBC",
+     "held": "$3.20B",
+     "change": "+11%",
+     "tone": "pos",
+     "debt": "$24.00B",
+     "debt_note": "2031-06-30",
+     "partial": false,
+     "why": "",
+     "share": "13%",
+     "share_note": "",
+     "convertible": "—",
+     "via": "$500M",
+     "funds": "872"
+    },
+    {
+     "ticker": "ZZBD",
+     "held": "$3.10B",
+     "change": "-9%",
+     "tone": "neg",
+     "debt": "$11.00B",
+     "debt_note": "2031-03-31 · note",
+     "partial": false,
+     "why": "",
+     "share": "28%",
+     "share_note": "122 days apart",
+     "convertible": "—",
+     "via": "—",
+     "funds": "871"
+    }
+   ],
+   "open": 25,
+   "more": "and 4 more companies of the list with fund-held debt",
+   "no_debts": "",
+   "note": "Registered funds only (SEC N-PORT), each fund's newest report of the quarter; a company counts its own issues and, through GLEIF, its subsidiaries' (via a parent). \"Convertible\" is what the filer flagged; unflagged debt is not called straight. Total debt is the company's own, on the balance sheet nearest to the holdings: the sum of its filed debt lines (or the filing's own combined amount), or its debt note where marked \"note\"; \"—\" is no figure, not zero; \"only a part\" is a filing whose debt lines make no whole total. The funds' share sets market value against book value, so it can pass 100% (a convertible can trade far above its book value), and is marked when the two dates are over 100 days apart."
+  },
+  "whole": true
+ }
+}

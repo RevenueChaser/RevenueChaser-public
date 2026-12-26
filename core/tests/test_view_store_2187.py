@@ -55,6 +55,52 @@ def test_asymmetric_growth_keeps_its_thresholds_and_tabs_as_numbers(backend):
     assert view_store.views("module_asymmetric_growth") == {"a": view}
 
 
+def test_comovement_keeps_its_four_settings_and_refuses_one_that_is_no_path_segment(backend):
+    setting = {"view": "all", "benchmark": "qqq", "horizon": 5, "window": 126}
+    view = {"v": 1, "screen": {"setting": setting, "level": 2, "only": True, "sort": {"key": "n", "direction": "asc"},
+                               "filters": {"index": "all", "earn": "0", "earnFilter": False}}}
+    view_store.save("module_comovement", "a", view, by="avo")
+    view_store.save("module_comovement", "b", {"v": 1, "screen": {"setting": None}}, by="avo")
+    assert view_store.views("module_comovement") == {"a": view, "b": {"v": 1, "screen": {"setting": None}}}
+    for bad in ({"setting": {**setting, "view": "../x"}}, {"setting": {**setting, "horizon": 0}},
+                {"setting": {**setting, "window": True}}, {"setting": {"view": "all"}}, {"level": -1}, {"only": 1},
+                {"query": "x"}):
+        with pytest.raises(view_store.ViewError):
+            view_store.save("module_comovement", "c", {"v": 1, "screen": bad}, by="avo")
+    assert set(view_store.views("module_comovement")) == {"a", "b"}
+
+
+def test_relatedness_keeps_its_company_fold_and_sort(backend):
+    view = {"v": 1, "screen": {"focal": "BRK-B", "allPeers": True, "sort": {"key": "d5", "direction": "desc"},
+                               "query": "", "filters": {"index": "all"}}}
+    view_store.save("module_relatedness", "a", view, by="avo")
+    assert view_store.views("module_relatedness") == {"a": view}
+    for bad in ({"focal": "a/b"}, {"allPeers": 1}, {"allEvidence": True}):
+        with pytest.raises(view_store.ViewError):
+            view_store.save("module_relatedness", "b", {"v": 1, "screen": bad}, by="avo")
+
+
+def test_sec13f_keeps_its_sort_by_a_quarter_and_the_rows_with_no_shares(backend):
+    view = {"v": 1, "screen": {"filters": {"index": "all"}, "query": "bank", "showEmpty": True,
+                               "sort": {"key": "ch_2026-09-30", "direction": "asc"}}}
+    view_store.save("module_sec_13f", "a", view, by="avo")
+    assert view_store.views("module_sec_13f") == {"a": view}
+    for bad in ({"showEmpty": 1}, {"sort": {"key": "sh_2026/09", "direction": "asc"}}, {"focal": "AAA"}):
+        with pytest.raises(view_store.ViewError):
+            view_store.save("module_sec_13f", "b", {"v": 1, "screen": bad}, by="avo")
+
+
+def test_sec13f_keeps_its_tab_with_the_picks_of_every_tab(backend):
+    view = {"v": 1, "screen": {"tab": "investors", "mode": "filer", "filer": "1067983", "window": "all", "type": None,
+                               "etf": "VTI", "etfQuarter": None, "congressQuery": "hale & sons"}}
+    view_store.save("module_sec_13f", "a", view, by="avo")
+    assert view_store.views("module_sec_13f") == {"a": view}
+    for bad in ({"tab": "a/b"}, {"mode": None}, {"filer": "../x"}, {"window": 12}, {"etf": "a b"},
+                {"congressQuery": "x" * 61}):
+        with pytest.raises(view_store.ViewError):
+            view_store.save("module_sec_13f", "b", {"v": 1, "screen": bad}, by="avo")
+
+
 def test_a_view_row_is_invisible_to_every_saved_board(backend):
     before = {b: settings_store.overrides(b) for b in settings_store.SAVEABLE}
     view_store.save(FUND, "a", GOOD_FUND, by="avo")
@@ -153,6 +199,45 @@ def test_path_values_follow_the_door_segment_rule_and_focal_may_be_null():
     for bad in ({"list": "../x"}, {"tab": "Price tab"}):
         with pytest.raises(view_store.ViewError):
             view_store.validate("module_watchlists", {"v": 1, "screen": bad})
+    oipd = {"tab": "map", "measure": "vanna", "focal": "SPY", "query": "", "filters": {"index": "all"}}
+    view_store.validate("module_oipd", {"v": 1, "screen": oipd})
+    for bad in ({"tab": "a b"}, {"measure": "a/b"}, {"measure": None}, {"expiry": "2026-12-31"}):
+        with pytest.raises(view_store.ViewError):
+            view_store.validate("module_oipd", {"v": 1, "screen": bad})
+    view_store.validate("module_financials", {"v": 1, "screen": {"focal": "BRK.B", "query": "", "filters": {"index": "all"}}})
+    for bad in ({"focal": "a b"}, {"tab": "dcf"}):
+        with pytest.raises(view_store.ViewError):
+            view_store.validate("module_financials", {"v": 1, "screen": bad})
+    leaps = {"tab": "prints", "product": "etfs", "side": "P", "leveraged": True, "list": "+any", "floor": 100_000,
+             "query": "SPY", "sort": {"key": "chg", "direction": "desc"}}
+    view_store.validate("module_leaps", {"v": 1, "screen": leaps})
+    for bad in ({"tab": "a b"}, {"product": "a/b"}, {"side": None}, {"leveraged": 1}, {"floor": -1}, {"floor": True},
+                {"session": "2026-12-22"}):
+        with pytest.raises(view_store.ViewError):
+            view_store.validate("module_leaps", {"v": 1, "screen": bad})
+    news = {"page": "heads", "tab": "fda"}
+    view_store.validate("module_news", {"v": 1, "screen": news})
+    for bad in ({"page": "a/b"}, {"page": None}, {"tab": "a b"}, {"day": "2026-12-22"}, {"focal": "SPY"}):
+        with pytest.raises(view_store.ViewError):
+            view_store.validate("module_news", {"v": 1, "screen": bad})
+    rotation = {"page": "trail", "group": "theme", "theme": "Machines & Robots", "weeks": 4, "tab": "flows",
+                "universe": "wl:sample", "period": "1Y", "scale": "by-spread", "look": "list",
+                "start": "2027-01-17", "end": "2027-03-14",
+                "sort": {"key": "rank", "direction": "asc"}}
+    view_store.validate("module_sector_rotation", {"v": 1, "screen": rotation})
+    for bad in ({"page": "a/b"}, {"group": "a b"}, {"weeks": 0}, {"weeks": True}, {"tab": "a b"}, {"universe": "a b"},
+                {"scale": None}, {"start": "a b"}, {"focal": "XLK"}):
+        with pytest.raises(view_store.ViewError):
+            view_store.validate("module_sector_rotation", {"v": 1, "screen": bad})
+    view_store.validate("module_spx_gamma", {"v": 1, "screen": {"folds": ["g6b", "g11"]}})
+    for bad in ({"folds": ["g7", "g7"]}, {"folds": "g7"}, {"folds": ["a b"]}, {"day": "2026-12-22"}):
+        with pytest.raises(view_store.ViewError):
+            view_store.validate("module_spx_gamma", {"v": 1, "screen": bad})
+    earnings = {"tab": "full", "page": "gex", "sort": {"key": "edge", "direction": "desc"}, "hidden": ["price"], "window": "4", "filters": {"index": "all"}}
+    view_store.validate("module_earnings_radar", {"v": 1, "screen": earnings})
+    for bad in ({"page": "a/b"}, {"window": 4}, {"hidden": ["a b"]}, {"days": ["2026-12-22"]}):
+        with pytest.raises(view_store.ViewError):
+            view_store.validate("module_earnings_radar", {"v": 1, "screen": bad})
     # Fundamentals' tab is a title, not a path value: a space is fine.
     view_store.validate(FUND, {"v": 1, "screen": {"tab": "Quality growth"}})
 
@@ -272,6 +357,6 @@ def test_the_fetch_route_is_unchanged_and_still_submits_a_fetch(client, monkeypa
     from revenuechaser.app import dashboard
     sent = []
     monkeypatch.setattr(dashboard, "_submit", lambda module, params: sent.append((module, params)) or ("", 202))
-    client.post("/run/module_value_chain")
+    client.post("/run/module_value_chain", data={"mode": "fetch"})
     client.post("/run/module_value_chain/refresh")
     assert sent == [("module_value_chain", {}), ("module_value_chain", {"no_fetch": True})]

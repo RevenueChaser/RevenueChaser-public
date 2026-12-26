@@ -41,6 +41,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -60,11 +63,12 @@ import java.time.ZoneId
 
 val json = Json { ignoreUnknownKeys = true }
 
-/** The Screeners group (contract §5.2), opened as a menu upward from the bottom bar (P1). */
+/** The Screeners group. */
 val SCREENERS = listOf(
     "module_asymmetric_growth" to "Asymmetric Growth",
     "module_swing_potential" to "Swing Potential",
     "module_fundamentals" to "Fundamentals",
+    "module_lifecycle" to "Lifecycle",
 )
 
 /** Boards this app draws itself; any other shows "open on the web" (plan section 5, "Layout"). */
@@ -101,6 +105,10 @@ fun BoardScreen(
     onLoadScanSettings: (((Result<Pair<Int, String>>) -> Unit) -> Unit)? = null,
     onScanPress: (String, String, (Result<Pair<Int, String>>) -> Unit) -> Unit = { _, _, _ -> },
     viewsNote: String? = null,
+    /** Fundamentals' scanned names ([FUND_MATRIX]) of the run on screen, whether their read has answered, and the ask for them. */
+    matrix: FundMatrix? = null,
+    matrixAnswered: Boolean = false,
+    onWantMatrix: () -> Unit = {},
 ) {
     val c = LocalRc.current
     val context = LocalContext.current
@@ -147,15 +155,26 @@ fun BoardScreen(
                 state.sort = sortFor(state.sort, parsed.tabs.first { it.id == id }.columns)   // a column the tab lacks sorts nothing
             }
         }
+        val away = askedOf(board, parsed != null) { ticker ->
+            fun at(t: ScreenTab) = (t.rows + t.pool).firstOrNull { it.ticker == ticker }
+            val holds = parsed!!.tabs.firstOrNull { at(it) != null }
+            if (holds != null) {
+                state.tabId = holds.id
+                state.sort = sortFor(state.sort, holds.columns)
+                open = at(holds)!!.id
+            }
+            holds != null
+        }
+        away?.let { RcBanner(it, c.amber, c.amberSoft) }
         val onListSet = remember(lists) { lists.flatMap { it.tickers }.toSet() }
         val side = kit.sideLists[tab?.rowsFrom]
         val meta = remember(head) { filterMeta(head) }
         val now = remember(meta, nowMs) { meta.now ?: Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate() }
-        val tuned = remember(tab, head, state.thresholds) { kit.tuning?.count?.invoke(tab?.rows.orEmpty(), head, state.thresholds) }
+        val tuned = remember(tab, head, state.thresholds, matrix) { kit.tuning?.takeIf { side == null }?.count?.invoke(tab?.rows.orEmpty(), head, state.thresholds, matrix) }
         val all = tuned?.rows ?: tab?.rows.orEmpty()
         val facts = remember(tab) { tab?.rows.orEmpty().associate { it.id to factOf(it.payload, kit) } }
         // v1 filters only the main list; the Turnaround tab (no gates, index or theme) shows every row, as v1 does.
-        val filtered = filtersApply(parsed, tab)
+        val filtered = filtersApply(parsed, tab, kit.filterEveryTab)
         val mode = if (meta.earningsMode == "mark") "mark" else "filter"
         // Remembered: a keystroke in the search box recomposes before its 150 ms pause, and must not filter and sort again.
         val outdated = kit.outdated(head)
@@ -176,9 +195,10 @@ fun BoardScreen(
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
                 if (viewsNote != null) item { RcNotice(viewsNote) }
                 if (outdated != null) item { RcBanner(outdated, c.amber, c.amberSoft) }
+                kit.warning(head)?.let { item { RcBanner(it, c.amber, c.amberSoft) } }
                 if (side != null) item { Text(side.note, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(4.dp, 0.dp, 4.dp, 8.dp)) }
-                if (kit.tuning != null && shown != null && all.isNotEmpty() && noData == null) item {
-                    kit.tuning.controls(head, state.thresholds, shown.size, all.size) { state.thresholds = it }
+                if (kit.tuning != null && tuned != null && shown != null && noData == null) item {
+                    kit.tuning.controls(TuningAt(head, state.thresholds, all, shown.size, tuned, matrixAnswered, onWantMatrix) { state.thresholds = it })
                 }
                 if (tab != null && shown != null && tab.rows.isNotEmpty()) item {
                     FilterBarCard(
@@ -236,7 +256,6 @@ fun BoardScreen(
                                 scan = scanStart,
                                 onLoad = onLoadScanSettings,
                                 onPress = onScanPress,
-                                onResetThresholds = { state.thresholds = null },
                             )
                         }} else null)
                     }
@@ -254,7 +273,7 @@ fun BoardScreen(
             }
         }
         val row = tab?.let { t -> (all + t.pool).firstOrNull { it.id == open } }
-        if (tab != null && row != null) {
+        if (tab != null && row != null && !LocalCompany.current.up) {
             // Per run too: after a REFRESH the open row may stand in another part.
             LaunchedEffect(row.id, parsed?.runId) { onOpenRow(tab, row) }
             ModalBottomSheet(onDismissRequest = { open = null }, containerColor = c.card) {
@@ -349,13 +368,16 @@ private fun toned(moves: String): AnnotatedString = buildAnnotatedString {
     }
 }
 
-/** W16's red FY0 EBIT margin when negative; W17's amber where a figure is partial. */
+/** The figures the web prints red below zero: Turnaround's FY0 EBIT margin (W16) and Lifecycle's net income. */
+private val RED_BELOW_ZERO = setOf("ebit_margin_fy0", "net_income")
+
+/** [RED_BELOW_ZERO]; W17's amber where a figure is partial. */
 @Composable
 private fun tone(l: Line): Color {
     val c = LocalRc.current
     return when {
         l.partial -> c.amber
-        l.key == "ebit_margin_fy0" && l.value.startsWith("-") -> c.neg
+        l.key in RED_BELOW_ZERO && l.value.startsWith("-") -> c.neg
         l.key == "change_1m" -> moveTone(l.value) ?: c.fg
         else -> c.fg
     }
@@ -492,15 +514,20 @@ private fun Countries(v: CountriesView) {
 
 /** Exclusive choices, never a dropdown at five or fewer (contract §7). */
 @Composable
-fun RcSegmented(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+fun RcSegmented(
+    options: List<Pair<String, String>>, selected: String, modifier: Modifier = Modifier.padding(8.dp),
+    /** Choices that cannot be taken now: greyed; the screen says why beside them. */
+    off: Set<String> = emptySet(), onSelect: (String) -> Unit,
+) {
     val c = LocalRc.current
-    Row(Modifier.fillMaxWidth().padding(8.dp).height(28.dp).clip(RoundedCornerShape(6.dp)).background(c.card2),
+    Row(modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(6.dp)).background(c.card2),
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         options.forEach { (key, label) ->
             val on = key == selected
             Box(
                 Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(6.dp))
-                    .background(if (on) c.accentSoft else c.card2).clickable { onSelect(key) },
+                    .background(if (on) c.accentSoft else c.card2).clickable(enabled = key !in off, role = Role.RadioButton) { onSelect(key) }.semantics { this.selected = on }
+                    .alpha(if (key in off) 0.45f else 1f),
                 contentAlignment = Alignment.Center,
             ) {
                 // Five labels share 411 dp: the type steps down a size rather than cutting a word.

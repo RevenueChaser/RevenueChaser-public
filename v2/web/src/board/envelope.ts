@@ -29,10 +29,16 @@ export type ColumnSpec = {
   precision?: number;
   /** A muted second line under the figure, for a long value written `figure · detail` (contract §11). */
   detailKey?: string;
+  /** A name printed whole while the table has the width for it: only the pane's edge cuts it (contract §11). */
+  whole?: boolean;
   /** A mixed-currency column prints its code on every cell (contract §3). */
   codeKey?: string;
+  /** A second figure of the same cell with its own sort target under the label (contract §11): the key it sorts by. */
+  subSort?: { key: string; label: string; about: string };
   /** Marks this column's cells as partial or stale wherever the row says so. */
   partialKey?: string;
+  /** This column gives up no width: its cells are drawn (bars, a scale, chips), so a narrower one is cut, not shortened. */
+  firm?: boolean;
 };
 
 /** A price cell: the price, then `1D` and `1W` under it, split by the column's centre line (contract §3). */
@@ -62,7 +68,8 @@ export type TableBody = {
   /** The default sort, which the URL may override. */
   sort?: { key: string; direction: SortDirection } | null;
   /** The `data` list the rows come from (`rows`, `turnaround`); `rows` stays empty so the envelope holds each row
-   * once (Fundamentals plan step 2). The renderer maps a payload row to a `Row` by the column keys. */
+   * once (Fundamentals plan step 2). The renderer maps a payload row to a `Row` by the column keys.
+   * Lifecycle's group tabs name a group here; its kit takes those rows out of `rows` (`lifecycle.ts` `unpack`). */
   rowsFrom?: string;
   /** The board part a row click fetches for the detail rail (Fundamentals: `fund-countries`). */
   detail?: { part: string } | null;
@@ -86,6 +93,11 @@ export type SeriesSpec = {
   name: string;
   /** A partial series is drawn as partial, never as a finished line (contract §10). */
   partialFrom?: number;
+  /** Measured values stand as points without a line between them, beside a line fitted to them. `levels` are short level
+   * lines, drawn first: a point on the same value stands on its line and both are seen. */
+  mark?: 'points' | 'levels';
+  /** The line goes on over a gap: a series that has no value at the x values another one brought. */
+  joined?: boolean;
 } & (
   | { points: Array<[number, number | null]> }
   /** Column form (#1762): one value per entry of the chart's `t`. A long series comes this way, so uPlot reads the
@@ -103,13 +115,18 @@ export type ChartBody = {
   series: SeriesSpec[];
   /** The full sentence naming the rule that produced the line (contract §10). */
   method: string;
-  /** A fixed-axis line chart offers `Fixed | Fit` (contract §10). */
+  /** A fixed-axis line chart offers `Fixed | Fit` (contract §10). `fixedRange` without it is a scale that several small
+   * charts share, and offers no switch. */
   axis?: 'fixed' | 'fit';
   fixedRange?: [number, number];
   /** Absent means a line (contract §10). `'bars'` draws each series as bars on one axis. */
   mark?: 'line' | 'bars';
   /** A mirror chart sends the second series negative (below the line) and labels the y-axis in absolute values. */
   mirrored?: boolean;
+  /** Bars of parts: each series stands on the one before it, the first at the base (contract §10). */
+  stacked?: boolean;
+  /** A stacked bar's whole, written over it; '' for a bar that has none. One a category. */
+  tops?: string[];
   /** Vertical reference rules, each with its label (a spot marker on a strike chart). */
   markers?: Array<{ x: number; label: string }>;
   /** Category bars: x is the index 0..n-1 of this list and the axis prints its labels, so unevenly spaced strikes or
@@ -118,6 +135,13 @@ export type ChartBody = {
   categories?: string[];
   /** Decimals of the legend's last value on a line chart; 2 when absent (a count wants 0). */
   decimals?: number;
+  /** 'last': the legend of a bar chart shows the newest bar, where a sum over the bars says nothing (a count per quarter).
+   * 'names': names alone, where the last value says nothing (the far end of a distribution). */
+  legend?: 'last' | 'names';
+  /** Ranges around the first series of a column-form line chart, in its colour: the widest first and faintest. */
+  bands?: Array<{ name: string; low: Array<number | null>; high: Array<number | null> }>;
+  /** The y axis in steps of ×2, for one price over decades: a line that doubled early is not drawn flat. */
+  doubling?: boolean;
   /** Compact y ticks with their sign (`2.5M`, `-2k`) for counts too long for the axis gutter. */
   compactTicks?: boolean;
 };

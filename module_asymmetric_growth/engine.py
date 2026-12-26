@@ -871,7 +871,8 @@ def _institutional(ticker: str, totals: dict, shares_outstanding: float | None =
             prev_shares = periods[prev_key].get("shares")
             cur = p.get("shares")
             f_prev = factors.get(str(prev_key)[:10])
-            if (prev_shares is not None and cur is not None and prev_shares
+            # A quarter with no known flow (#2664: the share became reportable then) has no change either.
+            if (p.get("buy_flow", 0) is not None and prev_shares is not None and cur is not None and prev_shares
                     and f_cur is not None and f_prev is not None):
                 cur_adj = cur / f_cur
                 prev_adj = prev_shares / f_prev

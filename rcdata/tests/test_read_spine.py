@@ -46,6 +46,9 @@ def test_membership_now_and_on_a_past_day():
     wrds_now = read.membership("sp400", on=date(2026, 10, 3), source="wrds/idxcst_his")
     assert {r["ticker"] for r in wrds_now} == {"HEI-A"}                  # HEI's period ended (exclusive end)
     assert {r["index_slug"] for r in read.membership()} == {"sp500", "sp400", "ndx", "dow", "russell2000"}   # dow: DIA (SP5)
+    one = read.membership(ticker="HEI")
+    assert {r["ticker"] for r in one} == {"HEI"} and "sp400" in {r["index_slug"] for r in one}
+    assert read.membership("sp500", ticker="HEI") == []
 
 
 @pytest.mark.usefixtures("built")

@@ -134,6 +134,15 @@ def test_every_data_board_has_a_board_inputs_entry():
     assert len(got) == 17   # 18 until the Hit Rate board left (RC-ER0)
 
 
+def test_the_swing_card_carries_every_scan_threshold():
+    """v2's Settings and the phone draw these fields, as v1's card does: twelve, each with its value and its range."""
+    card = boards._swing_settings()
+    fields = card["inputs"] + card["fine"]
+    assert [f["key"] for f in fields] == [*boards._SWING_INPUT_KEYS, *boards._SWING_FINE_KEYS] and len(fields) == 12
+    assert all(f["value"] is not None and f["label"] for f in fields)
+    assert all(f["range"] for f in fields if f["key"] != "OPERATING_ONLY")
+
+
 # Boards whose rendered payload emits ``funnel_steps`` (core.funnel). The rest
 # are marked ``no_funnel``: the card must not invent steps or ask for a refresh.
 _FUNNEL_BOARDS = ("module_comovement", "module_swing_potential",

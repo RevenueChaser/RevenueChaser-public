@@ -1,4 +1,4 @@
-"""The door's proxy: the route table, the three classes, and the one function that authorises a request.
+"""The door's proxy: the route table, the four classes, and the one function that authorises a request.
 
 Run plan row 7 (#1317, epic #1238). The dashboard on port 8000 keeps the DuckDB writer and the job queue; v2 adds
 no second writer, so every press a v2 screen makes is the dashboard's own route, reached through here.
@@ -14,11 +14,14 @@ HTTP object in its signature:
   check needs a named function to mutate;
 * ``app.py`` holds no rule of its own, so a rule cannot be changed by moving a decorator.
 
-**Three classes, and what each one means.**
+**Four classes, and what each one means.**
 
 ``READ``
     Forwarded with no login. A Read route may not change anything, which
     ``v2/tests/test_door_proxy.py`` holds to by reading the patterns themselves.
+``PRIVATE``
+    A read of the owner's own data (#1818, #1819): forwarded only with a ``Tailscale-User-Login``, and only when the browser
+    does not say the request came from another page. **Which** login may read it is the dashboard's rule, not the door's.
 ``WRITE``
     Forwarded only with a ``Tailscale-User-Login`` and the caller's ``X-RC-Panel``, and only when the browser does
     not say the request came from another page. Logged, always, allowed or refused.
@@ -57,6 +60,7 @@ class RouteClass(str, Enum):
     """What the door does with a route. ``str`` so it serialises into the write log as its own word."""
 
     READ = "read"
+    PRIVATE = "private"
     WRITE = "write"
     GUARDED = "guarded"
 
@@ -74,7 +78,7 @@ class Route:
 
     @property
     def methods(self) -> frozenset[str]:
-        if self.klass is RouteClass.READ:
+        if self.klass in (RouteClass.READ, RouteClass.PRIVATE):
             return frozenset({"GET", "HEAD"})
         if self.klass is RouteClass.WRITE:
             return frozenset({"POST"})
@@ -83,6 +87,10 @@ class Route:
 
 def _read(*patterns: str) -> tuple[Route, ...]:
     return tuple(Route(p, RouteClass.READ) for p in patterns)
+
+
+def _private(*patterns: str) -> tuple[Route, ...]:
+    return tuple(Route(p, RouteClass.PRIVATE) for p in patterns)
 
 
 def _write(*patterns: str) -> tuple[Route, ...]:
@@ -112,6 +120,10 @@ ROUTES: tuple[Route, ...] = (
         "/api/settings/needs",
         "/api/settings/board-inputs",
         "/api/settings/fetch-extras",
+        "/api/settings/files",
+        "/api/settings/control",
+        # The need catalog as JSON. An ask of one need is not opened: the dashboard counts it in the request log.
+        "/needs",
         "/api/build/queue",
         "/api/build/datasets",
         "/api/build/state",
@@ -122,6 +134,7 @@ ROUTES: tuple[Route, ...] = (
         "/api/logs",
         "/api/runs",
         "/api/data_asof/{mod}",
+        "/api/universe",
         "/api/watchlists",
         # avo, 12 Dec 2026 18:37 ("En sonunda RC V2 ye watchlist panosunu ekle"): the v2 Watch lists screen reads one
         # list's board, a tab's numbers, its TradingView export and the add box's suggestions.
@@ -134,7 +147,68 @@ ROUTES: tuple[Route, ...] = (
         # avo, 13 Dec 2026 ("4B", RC-public #2187): a v2 screen's saved views. The dashboard keeps the screen
         # allowlist (`core/view_store.SCREENS`), so a new screen needs no line here.
         "/api/settings/views/{screen}",
+        # avo's price alerts (#1238 step 17): armed and fired, from the ops store.
+        "/api/settings/alerts",
+        # SEC 13F (board move plan of 22 Dec 2026, step 7): whether the board's rows are the live ones, what an opened
+        # row shows beside its own numbers, and the lists of its Investors, ETFs and Congress tabs. All read the store;
+        # v1's chart routes of the board stay out of the table.
+        "/api/sec_13f/v2/state",
+        "/api/sec_13f/{ticker}/extras",
+        "/api/sec_13f/filers",
+        "/api/sec_13f/v2/filers/{cik}",
+        "/api/sec_13f/reported_by",
+        "/api/sec_13f/reveals",
+        "/api/sec_13f/etfs",
+        "/api/sec_13f/etfs/{etf}",
+        "/api/sec_13f/congress",
+        # LEAPS (same plan, step 8): one session of the board, read live as v1's page is. The board has no job to start.
+        "/api/leaps/v2",
+        # Credit Report (same step): one weekly report as v1's page draws it, and the two debt sections. Both are live reads;
+        # the job that reads the PDFs (`/run/credit_report`) has no row.
+        "/api/credit-report/v2",
+        "/api/credit-report/v2/debts",
+        # Backtest (#2325): what a rule may be and every rule tried, or with ``?run=`` one result. RUN is a press, below.
+        "/api/backtest/v2",
+        # Implied Probability (step 9): the stored chain of one ticker, fitted when it is asked for as on v1's page. Its
+        # Fetch and Refresh do the same and write v1's one file, so the job has no row.
+        "/api/oipd/v2",
+        # Financials (step 12): the models of one ticker, computed when it is asked for, and the names of its Ticker box.
+        # Its Fetch writes v1's one report file, so the job (`/run/quick`) has no row.
+        "/api/financials/v2",
+        "/api/financials/v2/names",
+        # News (the same plan): the page as it opens, the names of its stock box, v1's own 2 s poll, and one stock's
+        # stored headlines and earnings call. All read the store. The windowed reads (`/api/news/events`,
+        # `/api/news/reading`) have no screen and no row; the board's Fetch and its passes belong to the timers.
+        "/api/news/v2",
+        "/api/news/v2/picker",
+        "/api/news/headlines",
+        "/api/news/ticker/{ticker}",
+        "/api/news/call/{ticker}",
+        # Sector Rotation (step 11): the newest stored snapshot as v1's Refresh reads it, its slow parts, the stock heatmap, what stands under
+        # one fund, and the paths of the trail page. The board's Fetch writes snapshots and has no row.
+        "/api/rotation/v2",
+        "/api/rotation/v2/extras",
+        "/api/rotation/v2/heatmap",
+        "/api/rotation/v2/holdings",
+        "/api/rotation/v2/trail",
+        # SPX Gamma (step 13): v1's page of one stored day as data, and the days its calendar offers. Its Fetch is a press,
+        # below; the history pull and v1's Refresh have no row.
+        "/api/spxgamma/v2",
+        "/api/spxgamma/v2/days",
+        # Its single-stock view (#62): the stored gamma levels of one option watch name, and the names it offers.
+        "/api/spxgamma/v2/stock",
+        # Earnings Radar (step 14): the page v1's last Fetch wrote, as data. Its Fetch is a press, below.
+        "/api/earnings/v2",
+        "/api/earnings/v2/before-fetch",
+        # The ticker page (step 10): one company's stored facts from every board. A live read; it has no job.
+        "/api/company/v2",
+        # Welcome (step 15): the header and the cards of v1's page. The board's Fetch belongs to its timer and has no row.
+        "/api/welcome/v2",
     ),
+    # ── Private: the owner's own data, read with a login ────────────────────────────────────────────────────────
+    # Portfolio (#1818): avo's positions as IBKR's last report has them. The job that asks IBKR has no row.
+    # Implied Probability's "Fed & CPI" view (#1819): the stored market odds, whose permission is for avo's own research.
+    *_private("/api/portfolio/v2", "/api/oipd/odds"),
     # ── Write: the presses Settings makes ───────────────────────────────────────────────────────────────────────
     # `/api/build/request/<path:dataset>` upstream takes a dataset of one or two segments ("spine/security"), so
     # both shapes are named rather than one wildcard: a wildcard would forward a depth the table never read.
@@ -155,6 +229,8 @@ ROUTES: tuple[Route, ...] = (
         "/run/swing",
         # The Asymmetric Growth board's REFRESH, the same press again.
         "/run/module_asymmetric_growth",
+        # "Get headlines" on the News board: one request to IBKR for the one stock named, v1's own press.
+        "/run/news_ticker",
         # avo, 10 Dec 2026 23:06 ("Ben izin verdim"): v2's watch-list sheet puts a ticker on or takes it off one list,
         # the dashboard's own tick route.
         "/api/watchlists/{list_id}/tick/{ticker}",
@@ -187,14 +263,52 @@ ROUTES: tuple[Route, ...] = (
         # no scan, job or model; the dashboard validates it and appends it to the ops store (history kept).
         "/api/settings/views/{screen}/save",
         "/api/settings/views/{screen}/delete",
+        # avo's price alerts (#1238 step 17): set, arm again, delete. An alert starts no job and buys nothing; the
+        # dashboard validates it and appends it to the ops store (history kept).
+        "/api/settings/alerts/save",
+        "/api/settings/alerts/arm",
+        "/api/settings/alerts/delete",
         # avo, 13 Dec 2026 ("5A"): Value Chain's REFRESH. The dashboard route can only submit the model-only
         # re-render (`no_fetch`); `/run/module_value_chain`, which Fetches, stays Guarded below.
         "/run/module_value_chain/refresh",
+        # Co-movement (board move plan of 22 Dec 2026, step 5): REFRESH and a press on one of its four controls. Both
+        # dashboard routes only re-cluster stored prices; `/run/module_comovement`, which Fetches, is not in this table.
+        "/run/module_comovement/refresh",
+        "/run/module_comovement/variant/{view}/{benchmark}/{horizon}/{window}",
+        # Relatedness' REFRESH (same plan, step 6): the dashboard route can only queue the store-only run.
+        # `/run/module_relatedness` is the weekly Fetch, which may be paid: Guarded below.
+        "/run/module_relatedness/refresh",
+        # SEC 13F's REFRESH (same plan, step 7): v1's own job route. The job reads the store and asks no provider, so the
+        # board has no Fetch to keep apart (`app/runners.build_sec13f`).
+        "/run/module_sec_13f",
+        # Lifecycle's REFRESH (#65): the board's one job. It reads the store, asks no provider and freezes nothing.
+        "/run/module_lifecycle",
+        "/run/module_chart_setups",      # the same kind of press (#68)
+        # The Fetch of SPX Gamma for one day and of Earnings Radar for the picked days, v1's own job routes (parity with
+        # v1, 24 Dec 2026). Both read the stores and call no provider; SPX Gamma's also asks the builder for its two datasets.
+        # From v2 the dashboard refuses them while anything else runs (`app/dashboard._v2_fetch`); BODY_DAYS fixes the body.
+        "/run/spxgamma",
+        "/run/earnings",
+        # The page the last Earnings Radar Fetch replaced stands again (avo, 25 Dec 2026, #2873). A job that moves two files.
+        "/run/earnings/put-back",
+        # RUN on the Backtest board (#2325; avo, 25 Dec 2026: "Hepsini kurmaya başla"): one rule on the past. The dashboard
+        # checks it against its catalogue, runs it in a child process and adds one row to the board's own file.
+        "/run/backtest",
+        # "Recount folders" on Settings, v1's own press: a job that counts the files of the HDD folders. No provider, no
+        # store file; the dashboard refuses a second press while one runs.
+        "/run/storage-picture",
+        # The IBKR gateway's login address, asked when "Log in" is pressed: a press, so only a known login gets it.
+        "/api/settings/ibkr-login",
     ),
     # ── Guarded: avo's own presses, refused here and never forwarded ────────────────────────────────────────────
     *_guarded(
         "/api/build/timer",
         "/run/module_value_chain",
+        "/run/module_relatedness",
+        # The News passes that ask a language model, or X with avo's own login.
+        "/run/news_reading",
+        "/run/news_sentiment",
+        "/run/news_x_follow",
         "/api/watchlist/{kind}/remove/{ticker}",
     ),
 )
@@ -230,6 +344,14 @@ MAX_BODY_BYTES = 64 * 1024
 #: Fetch (no ``no_fetch``) or a universe refresh, and v2 presses Refresh only.
 ONLY_BODY = dict.fromkeys(("/run/module_fundamentals", "/run/swing", "/run/module_asymmetric_growth"), b"no_fetch=1")
 FORM = "application/x-www-form-urlencoded"
+
+#: The two Fetches carry days and nothing else: the field, and how many days it may name. So ``force`` (which stores a
+#: past SPX Gamma day again) and Earnings Radar's open ``start``/``end`` range never cross.
+BODY_DAYS = {"/run/spxgamma": ("date", 1), "/run/earnings": ("dates", 200)}
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}\Z", re.ASCII)
+#: Putting a page back names one kept page, as ``module_earnings_radar/kept.py`` names them.
+_KEPT_PAGE = re.compile(rb"page=\d{8}T\d{12}Z\Z", re.ASCII)
+BODY_PATTERN = {"/run/earnings/put-back": _KEPT_PAGE}
 
 
 class UnsafeUpstream(RuntimeError):
@@ -302,9 +424,9 @@ def decide(method: str, path: str, headers) -> Decision:
     """Whether this request crosses to the dashboard, and under which class.
 
     The order matters and is the order a reader would ask the questions in: is this route one we proxy at all; is
-    it one we never press; is the method one it answers; and then, for a write only, is the caller who they must
-    be. Nothing here reads a body or a query string: a rule that depended on either would be a rule the dashboard
-    should be making. The one exception, a route that takes a single fixed body, is :func:`body_allowed`.
+    it one we never press; is the method one it answers; and then, for a private read or a write, is the caller who
+    they must be. Nothing here reads a body or a query string: a rule that depended on either would be a rule the dashboard
+    should be making. The one exception, a route whose body is fixed, is :func:`body_allowed`.
     """
     got = _lower(headers)
     route = classify(path)
@@ -319,32 +441,52 @@ def decide(method: str, path: str, headers) -> Decision:
     if route.klass is RouteClass.READ:
         return Decision(True, 200, RouteClass.READ, "read", _upstream_path(route, path))
 
-    # A write, and from here on the caller has to prove who they are. The same three questions the dashboard's own
-    # `_local_only` asks, asked here too, because the dashboard will see the door's request and not the caller's.
+    # A private read or a write, and from here on the caller has to prove who they are. The same three questions the
+    # dashboard's own `_local_only` asks, asked here too, because the dashboard will see the door's request and not the
+    # caller's.
+    klass = route.klass
     if (got.get("sec-fetch-site") or "").lower() in _ANOTHER_SITE:
-        return Decision(False, 403, RouteClass.WRITE, "cross-site: the browser says this came from another page")
+        return Decision(False, 403, klass, "cross-site: the browser says this came from another page")
     origin = (got.get("origin") or "").strip()
     if origin == "null":
-        return Decision(False, 403, RouteClass.WRITE, "cross-site: a null Origin")
+        return Decision(False, 403, klass, "cross-site: a null Origin")
     if origin and not _allowed_origin(origin):
-        return Decision(False, 403, RouteClass.WRITE, "cross-site: the Origin is not one of the door's hosts")
+        return Decision(False, 403, klass, "cross-site: the Origin is not one of the door's hosts")
     if not (got.get(LOGIN_HEADER.lower()) or "").strip():
-        return Decision(False, 403, RouteClass.WRITE, f"login required: no {LOGIN_HEADER}")
+        return Decision(False, 403, klass, f"login required: no {LOGIN_HEADER}")
+    if klass is RouteClass.PRIVATE:
+        return Decision(True, 200, klass, "private", _upstream_path(route, path))
     if not (got.get(PANEL_HEADER.lower()) or "").strip():
-        return Decision(False, 403, RouteClass.WRITE, f"panel header required: no {PANEL_HEADER}")
+        return Decision(False, 403, klass, f"panel header required: no {PANEL_HEADER}")
     return Decision(True, 200, RouteClass.WRITE, "write", _upstream_path(route, path))
 
 
-def body_allowed(upstream_path: str, headers, body: bytes) -> bool:
-    """Whether this press carries the one body its route takes; a route without one takes any body.
+def body_allowed(upstream_path: str, headers, body: bytes, query: str = "") -> bool:
+    """Whether this press carries the body its route takes; a route without such a rule takes any body.
 
     The content type counts too: the dashboard reads ``no_fetch=1`` sent as plain text as an empty form.
     """
-    only = ONLY_BODY.get(upstream_path)
-    if only is None:
+    only, days, pattern = (rule.get(upstream_path) for rule in (ONLY_BODY, BODY_DAYS, BODY_PATTERN))
+    if only is None and days is None and pattern is None:
         return True
-    media = (_lower(headers).get("content-type") or "").partition(";")[0].strip().lower()
-    return body == only and media == FORM
+    got = _lower(headers)
+    if (got.get("content-type") or "").partition(";")[0].strip().lower() != FORM:
+        return False
+    if only is not None:
+        return body == only
+    if pattern is not None:
+        return not query and pattern.match(body) is not None
+    # The dashboard keeps a Fetch from v2 off a busy store by this header's value, so no other value may cross.
+    return (got.get(PANEL_HEADER.lower()) or "").strip() == "v2" and not query and _names_days(body, *days)
+
+
+def _names_days(body: bytes, field: str, most: int) -> bool:
+    """Whether the form is ``field`` alone, naming one to ``most`` days as ``YYYY-MM-DD`` with commas between them."""
+    fields = urllib.parse.parse_qsl(body.decode("latin-1"), keep_blank_values=True)
+    if len(fields) != 1 or fields[0][0] != field:
+        return False
+    named = fields[0][1].split(",")
+    return len(named) <= most and all(_DAY.match(day) for day in named)
 
 
 def _lower(headers) -> dict[str, str]:

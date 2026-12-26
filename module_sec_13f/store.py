@@ -7,7 +7,7 @@ The one module that writes the file. Three tables (``core/rawstore.py`` MANIFEST
   ``sec13f_totals`` cell: shares, value, holders, flows, ...), ``complete`` and ``closed``.
 - ``sec13f_board_breaks``: per ticker and settled period, each filer that started or stopped reporting it.
 - ``sec13f_board_meta``: ``source``, the stamp of the ``ownership.duckdb`` build and the New York day the rows were
-  taken from.
+  taken from; ``page``, the stamp the page on disk was drawn from (#2787).
 
 **When it updates.** The board reads this file while its stamp matches the live ownership build and today's New
 York date (a quarter's ``complete`` turns on a date, so a new day is a new stamp). Otherwise ``sync`` (the Refresh
@@ -20,7 +20,14 @@ filing deadline is published, ``rcdata`` ``sec13f_data_sets``), its cells and br
 builder's rows for them are not taken, whatever a later build says (owner: "tam sayılsın ve üzerinde daha değişiklik
 almayacak şekilde kapansın"). The rule is per cell (avo, 13 Dec 2026, #2152 "A"): a ``(ticker, period)`` the closed
 quarter does not hold (a fund the spine named after the quarter closed) is taken from the builder once, with its
-breaks, from ``engine.START_QUARTER`` on (the range the board shows), and is then kept like the rest.
+breaks, from ``engine.START_QUARTER`` on (the range the board shows), and is then kept like the rest. The
+``reportable`` marks (#2664) are the exception: they say why a change is no trade and restate no number, so they are the
+builder's in every quarter, and a mark it no longer makes leaves.
+
+Once, the closed quarters are taken again (#2860; avo, 24 Dec 2026): they were stored before the build's fix to doubled
+funds, and part of the older ones with dollars far too high; and once more for share counts filed far too high (#2850;
+avo, 26 Dec 2026: BRK-A, BAC-PL). ``RETAKE`` names the last such time; a file that has not done it does it in its next
+``sync``, and its quarters are closed again after it.
 
 The counts are kept as filed. The board puts them on today's share basis when it renders, with the split factors
 of the prices store (``enrich.load_inputs``), because a split after a quarter changes that basis but not what was
@@ -44,8 +51,12 @@ CELLS = "sec13f_board_cells"
 BREAKS = "sec13f_board_breaks"
 META = "sec13f_board_meta"
 SOURCE_KEY = "source"
+PAGE_KEY = "page"
+RETAKE_KEY, RETAKE = "retake", "#2850"
+DRIFT = 0.10                             # a closed cell this far from the builder's is counted in the log
 
 METRICS = ownership.SEC13F_METRICS
+REPORTABLE = "reportable"                # rcdata's kind of a whole-ticker break (#2664)
 BREAK_FIELDS = ("kind", "shares", "cik", "filer_name")
 
 
@@ -90,16 +101,23 @@ def source_stamp() -> str | None:
     return f"{st.st_size}:{st.st_mtime_ns}:{calendar.today_ny().isoformat()}"
 
 
-def stored_stamp(*, strict: bool = False) -> str | None:
-    rows = _query(f"SELECT value FROM {META} WHERE key = ?", [SOURCE_KEY], strict=strict, table=META)
+def stored_stamp(*, strict: bool = False, key: str = SOURCE_KEY) -> str | None:
+    rows = _query(f"SELECT value FROM {META} WHERE key = ?", [key], strict=strict, table=META)
     return json.loads(rows[0]["value"]) if rows and rows[0]["value"] is not None else None
 
 
 def is_stale() -> bool:
-    """A live ownership build or a new New York day the file has not taken yet: a board page rendered from the file
-    is out of date (#732). False when there is no ownership store, so a page is not re-rendered for nothing."""
+    """A live ownership build or a new New York day the page was not drawn from: it is out of date (#732). The page's
+    own stamp, not the file's: a draw that breaks off after ``sync`` leaves the file new and the page old (#2787). False
+    when there is no ownership store, so a page is not re-rendered for nothing."""
     stamp = source_stamp()
-    return stamp is not None and stamp != stored_stamp()
+    return stamp is not None and stamp != stored_stamp(key=PAGE_KEY)
+
+
+def mark_drawn(stamp: str) -> None:
+    """The page on disk is drawn from ``stamp``; called once it is written."""
+    rawstore.atomic(lambda tx: tx.write_rows(META, [{"key": PAGE_KEY, "value": json.dumps(stamp),
+                                                     "updated_at": time.time()}]), db=DB)
 
 
 def is_current() -> bool:
@@ -155,7 +173,11 @@ def merge(stored: dict, source: dict, stored_brk: dict, source_brk: dict) -> tup
     """``(totals, breaks)``: the builder's rows, except that every period the file holds as closed keeps the file's
     rows. There it takes a builder cell only for a ``(ticker, period)`` the file holds no cell for, from
     ``START_QUARTER`` on (#2152), and a builder break only with such a cell (plan S1: a break with no cell of its
-    own is not taken); a stored break wins over the builder's of the same key."""
+    own is not taken); a stored break wins over the builder's of the same key. A ``reportable`` mark (#2664) is the
+    builder's in every quarter beside a cell; the stored one stays only where the builder has no cell to judge.
+
+    shortcut: a quarter that closed with the mark holds no flow counts, and they stay unknown when the mark leaves (its
+    change comes back, from the shares); upgrade when a rule change unmarks such a quarter."""
     frozen = closed_periods(stored)
 
     def takes(t: str, p: str) -> bool:
@@ -175,12 +197,14 @@ def merge(stored: dict, source: dict, stored_brk: dict, source_brk: dict) -> tup
                 totals.setdefault(t, {})[p] = cell
     breaks: dict[str, list[dict]] = {}
     for t, rows in stored_brk.items():
-        kept = [b for b in rows if b["period"] in frozen]
+        kept = [b for b in rows if b["period"] in frozen
+                and (b["kind"] != REPORTABLE or b["period"] not in source.get(t, {}))]
         if kept:
             breaks.setdefault(t, []).extend(kept)
     for t, rows in source_brk.items():
         have = {(b["period"], b["kind"], b.get("cik")) for b in breaks.get(t, [])}
-        kept = [b for b in rows if (b["period"] not in frozen or (t, b["period"]) in added)
+        kept = [b for b in rows if (b["period"] not in frozen or (t, b["period"]) in added
+                                      or (b["kind"] == REPORTABLE and b["period"] in totals.get(t, {})))
                 and (b["period"], b["kind"], b.get("cik")) not in have]
         if kept:
             breaks.setdefault(t, []).extend(kept)
@@ -189,10 +213,20 @@ def merge(stored: dict, source: dict, stored_brk: dict, source_brk: dict) -> tup
     return totals, breaks
 
 
-def _from_builder(strict_breaks: bool = False) -> tuple[dict, dict]:
-    # ``sec13f_totals`` has no catch of its own: a failed read raises, and a missing file is no rows (nothing written).
-    totals = ownership.sec13f_totals()
-    return totals, ownership.sec13f_filer_breaks(list(totals), strict=strict_breaks)
+def _builder_breaks(source: dict, stored: dict) -> dict[str, list[dict]]:
+    """The builder's breaks that ``merge`` can take beside the cells of ``source``: all of an open quarter; of a closed
+    one those of a ticker with a cell the file lacks, and every ``reportable`` mark. The rest is 2.7 million rows the
+    file holds already (#2782). Strict: a failed read raises."""
+    periods = {p for cells in source.values() for p in cells}
+    frozen = periods & closed_periods(stored)
+    new = {t for t, cells in source.items()
+           if any(p in frozen and p >= START_QUARTER and p not in stored.get(t, {}) for p in cells)}
+    out: dict[str, list[dict]] = {}
+    for tickers, quarters, kind in ((source, periods - frozen, None), (new, frozen, None),
+                                    (source.keys() - new, frozen, REPORTABLE)):
+        for t, rows in ownership.sec13f_filer_breaks(tickers, strict=True, periods=quarters, kind=kind).items():
+            out.setdefault(t, []).extend(rows)
+    return out
 
 
 def read_totals() -> dict:
@@ -223,39 +257,104 @@ def read_breaks(tickers) -> dict[str, list[dict]]:
 def sync() -> tuple[dict, dict, bool]:
     """``(totals, breaks, written)``: bring the file up to the live build when it is not current, then return what
     it holds. Nothing is written when the file is current or there is no ownership store; a closed quarter in the
-    file is never rewritten, it only takes the cells it does not hold (``merge``, #2152).
+    file is not rewritten, it only takes the cells it does not hold (``merge``, #2152), but for the one ``_retake``.
 
     Every read here is strict (#2180): a read that fails raises before anything is deleted, and the caller
     (``app.runners.run_sec_13f_latest``) says so on the board, which renders from the builder."""
     stamp = source_stamp()
+    if stamp is not None and stored_stamp(strict=True, key=RETAKE_KEY) != RETAKE and not _retake():
+        return stored_totals(strict=True), stored_breaks(strict=True), False         # no build to take: ask again
     if stamp is not None and stamp == stored_stamp(strict=True):
         return stored_totals(strict=True), stored_breaks(strict=True), False
-    src_totals, src_breaks = _from_builder(strict_breaks=True)
-    if stamp is None or not src_totals:
-        # No build to take: show what the file holds, merged over nothing, and leave it as it is.
-        stored = stored_totals(strict=True)
-        return (stored or src_totals), (stored_breaks(strict=True) if stored else src_breaks), False
-    stored = stored_totals(strict=True)
-    totals, breaks = merge(stored, src_totals, stored_breaks(strict=True), src_breaks)
-    write(totals, breaks, stamp, keep=closed_periods(stored))
-    return totals, breaks, True
+    # ``sec13f_totals`` has no catch of its own: a failed read raises, and a missing file is no rows (nothing written).
+    src_totals, stored = ownership.sec13f_totals(), stored_totals(strict=True)
+    keep = closed_periods(stored)
+    _log_drift(stored, src_totals, keep)
+    totals, breaks = merge(stored, src_totals, stored_breaks(strict=True), _builder_breaks(src_totals, stored))
+    written = stamp is not None and bool(src_totals)        # no build to take: the file stays as it is
+    if written:
+        write(totals, breaks, stamp, keep=keep)
+    # In the file's order, so the draw of the sync and the next one, which reads the file, are the same.
+    return dict(sorted(totals.items())), breaks, written
+
+
+def _retake() -> bool:
+    """Take the file's closed quarters again from the build, once (``RETAKE``). One quarter at a time, each whole in its
+    own transaction, so neither the 2.7 million breaks nor their rewrite are in memory together. ``RETAKE`` is written
+    last: after a break-off every quarter is wholly old or wholly new, and the next ``sync`` starts over. A cell the build
+    no longer has stays with its breaks, and so does a quarter before ``START_QUARTER``. False when there is no build."""
+    closed = {_iso(r["period"]) for r in _query(f"SELECT DISTINCT period FROM {CELLS} WHERE closed", strict=True,
+                                                table=CELLS)}
+    if not closed:                                          # a new file: ``write`` sets the mark
+        return True
+    by_period: dict[str, dict[str, dict]] = {}
+    for t, periods in ownership.sec13f_totals().items():
+        for p, cell in periods.items():
+            if p >= START_QUARTER:
+                by_period.setdefault(p, {})[t] = cell
+    if not by_period:
+        return False
+    now = time.time()
+
+    def _quarter(tx, p: str, breaks: list[dict]) -> None:
+        for table in (CELLS, BREAKS):
+            tx.ensure_table(table)
+        tx.write_rows(CELLS, [{"ticker": t, "period": p, **{m: c.get(m) for m in METRICS},
+                               "complete": bool(c.get("complete")), "closed": True, "stored_at": now}
+                              for t, c in by_period[p].items()])
+        taken = f"period = ? AND ticker IN (SELECT ticker FROM {CELLS} WHERE period = ? AND stored_at = ?)"
+        gone = tx.execute(f"DELETE FROM {BREAKS} WHERE {taken}", [p, p, now]).fetchone()[0]
+        # A build without its breaks table reads as no rows, and the stored ones would be lost for good.
+        if gone and not breaks:
+            raise RuntimeError(f"13F board file: the ownership build has no breaks for {p}; the quarter stays as it is")
+        tx.insert_new(BREAKS, breaks)
+        # DuckDB before 1.2 drops a key deleted and inserted again in one transaction, and says nothing.
+        held = tx.execute(f"SELECT count(*) FROM {BREAKS} WHERE {taken}", [p, p, now]).fetchone()[0]
+        want = len({(b["ticker"], b["kind"], b["cik"]) for b in breaks})       # the build's table has no key
+        if held != want:
+            raise RuntimeError(f"13F board file: {held} of {want} breaks of {p} written; the quarter stays as it is")
+
+    todo = sorted(closed & by_period.keys())
+    for p in todo:
+        read = ownership.sec13f_filer_breaks(by_period[p], strict=True, periods=[p])
+        breaks = [{"ticker": t, "period": p, **{k: b.get(k) for k in BREAK_FIELDS}, "stored_at": now}
+                  for t, rows in read.items() for b in rows]
+        rawstore.atomic(lambda tx, p=p, breaks=breaks: _quarter(tx, p, breaks), db=DB)
+    rawstore.atomic(lambda tx: tx.write_rows(META, [{"key": RETAKE_KEY, "value": json.dumps(RETAKE),
+                                                     "updated_at": now}]), db=DB)
+    logger.info("13F board file: %d closed quarter(s) taken again (%s)", len(todo), RETAKE)
+    return True
+
+
+def _log_drift(stored: dict, source: dict, closed: set[str]) -> None:
+    """Say in the log how many closed cells the builder now puts elsewhere, or a fix of the build is never seen here."""
+    def off(a, b) -> bool:
+        return a is not None and b is not None and abs(a - b) > DRIFT * max(abs(a), abs(b))
+    far = [f"{t} {p}" for t, periods in stored.items() for p, c in periods.items()
+           if p in closed and p >= START_QUARTER and p in source.get(t, {})
+           and any(off(c.get(m), source[t][p].get(m)) for m in ("shares", "value"))]
+    if far:
+        logger.warning("13F board file: %d closed cell(s) are over %.0f %% from the ownership build, e.g. %s",
+                       len(far), DRIFT * 100, ", ".join(far[:5]))
 
 
 def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset()) -> None:
     """Replace the file's rows of every period not in ``keep`` with ``totals`` and ``breaks``, and set the stamp, in
-    one transaction. In a period in ``keep`` (a closed quarter) no stored row changes: a cell or break is inserted only
-    where its key is not stored yet (#2152), so a second sync that read the file before this one wrote cannot restate
-    it."""
+    one transaction. In a period in ``keep`` (a closed quarter) no stored row changes: a cell is inserted only where its
+    key is not stored yet (#2152), and a break only with it, so a second sync that read the file before this one wrote
+    cannot restate it. The ``reportable`` marks are replaced in every period. Only rows to write are prepared: a closed
+    quarter's others are in the file (#2782)."""
     now = time.time()
-    all_cells = [{"ticker": t, "period": p, **{m: cell.get(m) for m in METRICS},
-                  "complete": bool(cell.get("complete")), "closed": cell.get("closed"), "stored_at": now}
-                 for t, periods in totals.items() for p, cell in periods.items()]
-    all_brk = [{"ticker": t, "period": b["period"], **{k: b.get(k) for k in BREAK_FIELDS}, "stored_at": now}
-               for t, rows in breaks.items() for b in rows]
-    cells = [r for r in all_cells if r["period"] not in keep]
-    brk = [r for r in all_brk if r["period"] not in keep]
-    new_cells = [r for r in all_cells if r["period"] in keep]
-    new_brk = [r for r in all_brk if r["period"] in keep]
+
+    def cell_rows(wanted) -> list[dict]:
+        return [{"ticker": t, "period": p, **{m: cell.get(m) for m in METRICS},
+                 "complete": bool(cell.get("complete")), "closed": cell.get("closed"), "stored_at": now}
+                for t, periods in totals.items() for p, cell in periods.items() if wanted(t, p)]
+
+    def break_rows(wanted) -> list[dict]:
+        return [{"ticker": t, "period": b["period"], **{k: b.get(k) for k in BREAK_FIELDS}, "stored_at": now}
+                for t, rows in breaks.items() for b in rows if wanted(t, b)]
+
     kept = sorted(keep)
     marks = ", ".join("?" * len(kept))
     not_kept = f" WHERE period NOT IN ({marks})" if kept else ""
@@ -271,16 +370,17 @@ def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset()) 
                                "written")
         tx.execute(f"DELETE FROM {CELLS}{not_kept}", kept)
         tx.execute(f"DELETE FROM {BREAKS}{not_kept}", kept)
+        tx.execute(f"DELETE FROM {BREAKS} WHERE kind = ?", [REPORTABLE])
+        # What is left are the closed quarters' cells. One that another sync inserted since the read is among them, and
+        # its breaks are that sync's (plan S1); a ``reportable`` mark is about the held cell.
+        held = {(t, _iso(p)) for t, p in tx.execute(f"SELECT ticker, period FROM {CELLS}").fetchall()}
+        cells = cell_rows(lambda t, p: (t, p) not in held)
+        brk = break_rows(lambda t, b: b["kind"] == REPORTABLE or (t, b["period"]) not in held)
         tx.write_rows(CELLS, cells)
-        tx.write_rows(BREAKS, brk)
-        tx.insert_new(CELLS, new_cells)
-        # A closed quarter takes a break only with the cell this write inserted (an overlapping sync may have
-        # inserted it first: then its breaks are that sync's, plan S1).
-        mine = {(t, _iso(p)) for t, p in tx.execute(
-            f"SELECT ticker, period FROM {CELLS} WHERE stored_at = ?", [now]).fetchall()} if new_cells else set()
-        tx.insert_new(BREAKS, [r for r in new_brk if (r["ticker"], r["period"]) in mine])
-        tx.write_rows(META, [{"key": SOURCE_KEY, "value": json.dumps(stamp), "updated_at": now}])
+        tx.insert_new(BREAKS, brk)
+        tx.write_rows(META, [{"key": k, "value": json.dumps(v), "updated_at": now}
+                             for k, v in ((SOURCE_KEY, stamp), (RETAKE_KEY, RETAKE))])
+        return len(cells), len(brk)
 
-    rawstore.atomic(_write, db=DB)
-    logger.info("13F board file: %d cells and %d breaks written, %d closed period(s) kept, %d cell(s) and %d break(s) "
-                "offered to them", len(cells), len(brk), len(kept), len(new_cells), len(new_brk))
+    logger.info("13F board file: %d cells and %d breaks written, %d closed period(s) kept",
+                *rawstore.atomic(_write, db=DB), len(kept))

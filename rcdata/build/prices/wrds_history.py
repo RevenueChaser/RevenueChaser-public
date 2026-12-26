@@ -79,7 +79,7 @@ from ... import caps, serving
 from .. import base, secd
 from ..fundamentals import wrds_fund
 from ..spine import wrds
-from . import KIND, incremental, stage
+from . import KIND, incremental, stage, universe
 
 NAME = "wrds/prices"
 COMPUSTAT, CRSP = "wrds/compustat", "wrds/crsp"          # the bar sources in ``price_bar_daily``
@@ -189,7 +189,7 @@ TABLES: dict[str, dict] = {
                      "AND (exchg IN (" + _EXCHG + ") OR (gvkey, iid) IN (SELECT gvkey, iid FROM comp.sec_idhist "
                      "WHERE item = 'EXCHG' AND itemvalue IN (" + ", ".join(f"'{e}'" for e in COMPUSTAT_EXCHG)
                      + ")))"),
-             "bar": (COMPUSTAT, "gvkey || ':' || iid", "replace(upper(tic), '.', '-')", "prcod", "prchd", "prcld",
+             "bar": (COMPUSTAT, "gvkey || ':' || iid", universe.norm("tic"), "prcod", "prchd", "prcld",
                      "prccd", "cshtrd")},
     "dsf": {"wrds": "crsp.dsf_v2", "schema": DSF, "key": ["permno", "dlycaldt"], "date": "dlycaldt",
             "last_year": CRSP_LAST_YEAR, "needed": ("dlyprc", "dlyret", "shrout", "hdrcusip", "ticker"),
@@ -840,12 +840,15 @@ CRSP_SPLITS = f"{_CRSP_SPLIT_ROWS} AND {LINKED_BY_ID}"
 # Compustat's ``gvkey:iid`` of a PERMNO whose own link is a security the spine names otherwise (``figi:``, ``cik:``,
 # ``sym:``: the ETFs), when the PERMNO's CUSIP matches it and the spine holds no such ``gvkey:iid``. Its Compustat bars,
 # actions and revisions are served as that security's, so one fund is one security (review S2 of #353; ``serving``
-# makes it the temp table ``_gvkey_alias`` after ``_permno_link``). One security per ``gvkey:iid``.
+# makes it the temp table ``_gvkey_alias`` after ``_permno_link``). One security per ``gvkey:iid``. Only a security the
+# store keeps takes a series: SLTE, CSTE and LVWR lost their spine ``gvkey`` and left ``my_universe`` on 25 Dec 2026, so
+# their bars went to a ``figi:`` id no build stores, and the stored ``gvkey:iid`` got no new bar and lost its 2026.
 GVKEY_ALIAS = """
     WITH c AS (SELECT DISTINCT permno, left(cusip, 8) AS c8 FROM stg_wrds_dsf WHERE cusip IS NOT NULL),
     comp AS (SELECT DISTINCT gvkey || ':' || iid AS gid, left(cusip, 8) AS c8 FROM stg_wrds_secd WHERE cusip IS NOT NULL)
     SELECT m.gid, l.security_id FROM _permno_link l JOIN c USING (permno) JOIN comp m USING (c8)
     WHERE (l.security_id LIKE 'figi:%' OR l.security_id LIKE 'cik:%' OR l.security_id LIKE 'sym:%')
+      AND l.security_id IN (SELECT security_id FROM _universe)
       AND m.gid NOT IN (SELECT security_id FROM stg_spine WHERE security_id IS NOT NULL)
       AND m.gid NOT IN (SELECT security_id FROM _permno_link)        -- another PERMNO's own rule-4 security
     QUALIFY row_number() OVER (PARTITION BY m.gid ORDER BY l.security_id) = 1"""
@@ -868,7 +871,7 @@ CRSP_BARS = f"""
       AND coalesce(l.security_id, 'permno:' || d.permno) IN (SELECT security_id FROM _universe)"""
 COMP_BARS = f"""
     SELECT coalesce((SELECT a.security_id FROM _gvkey_alias a WHERE a.gid = gvkey || ':' || iid), gvkey || ':' || iid)
-               AS security_id, datadate AS session_date, replace(upper(tic), '.', '-') AS symbol,
+               AS security_id, datadate AS session_date, {universe.norm('tic')} AS symbol,
            CAST(NULL AS TEXT) AS cik, prcod AS open, prchd AS high, prcld AS low, prccd AS close, cshtrd AS volume,
            CAST(NULL AS DOUBLE) AS vwap, CAST(NULL AS BIGINT) AS trade_count, cshoc AS shares_outstanding,
            '{COMPUSTAT}' AS source, source_as_of, fetched_at, run_id, {COMP_RETURN} AS own_return,
@@ -894,6 +897,12 @@ _PRED_BARS = f"""
       AND p.security_id IN (SELECT security_id FROM _universe)
     WINDOW w AS (PARTITION BY gvkey, iid ORDER BY datadate)"""
 COMP_BARS = f"SELECT * FROM ({COMP_BARS}) UNION ALL BY NAME SELECT * FROM ({_PRED_BARS})"
+# The priced days, with their close, of the stored securities that the exchange history calls not listed:
+# ``serving._refuse_shrink`` keeps the bars the live file already holds of them. The close says that the live bar is this
+# series' own, not a predecessor's or another series' of one fund.
+UNLISTED_DAYS = f"""
+    SELECT {_COMP_BAR_ID} AS security_id, datadate AS session_date, prccd AS close FROM _secd_listed
+    WHERE NOT listed AND {secd.PRICED_USD} AND {_COMP_BAR_ID} IN (SELECT security_id FROM _universe)"""
 
 # Each ``comp.secd`` row with ``listed``: whether the security was on one of ``SERVED_EXCHG`` that day
 # (``serving`` makes it the temp table ``_secd_listed``; ``COMP_BARS`` serves the listed rows). homesrv, 3 Nov 2026:

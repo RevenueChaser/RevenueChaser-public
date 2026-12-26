@@ -12,6 +12,8 @@ from revenuechaser.module_relatedness import config, engine, incremental, simila
 from revenuechaser.module_relatedness.tests.test_relatedness import _prof
 
 TOP = 5
+#: Takes nothing out of the vectors: for the tests whose subject is the cut and not the centring (#2669).
+AS_THEY_ARE = np.zeros(2, "float32")
 
 
 def _board(n: int, seed: int, dim: int = 6) -> tuple[dict, dict]:
@@ -26,8 +28,8 @@ def _board(n: int, seed: int, dim: int = 6) -> tuple[dict, dict]:
     return profiles, vectors
 
 
-def _full(profiles, vectors, top=TOP):
-    peers, scores = similarity.blended_peer_lists(profiles, {}, vectors, None, top=top)
+def _full(profiles, vectors, top=TOP, mean=None):
+    peers, scores = similarity.blended_peer_lists(profiles, {}, vectors, None, top=top, mean=mean)
     return peers, scores
 
 
@@ -71,6 +73,7 @@ def test_a_changed_name_is_a_row_even_when_nothing_listed_it():
 def test_the_incremental_lists_equal_a_full_rescore(seed):
     profiles, vectors = _board(40, seed)
     before, _ = _full(profiles, vectors)
+    mean = similarity.vector_mean(vectors)           # the saved run's: the changed profiles are not in it
     stored = _as_saved(before)
 
     changed = {"T03", "T17"}
@@ -79,8 +82,8 @@ def test_the_incremental_lists_equal_a_full_rescore(seed):
         v = rng.random(6).astype("float32")
         vectors[t] = v / np.linalg.norm(v)
 
-    after, _ = _full(profiles, vectors)
-    blend = similarity.Blend(profiles, {}, vectors, None)
+    after, _ = _full(profiles, vectors, mean=mean)
+    blend = similarity.Blend(profiles, {}, vectors, None, mean=mean)
     rows = incremental.rows_to_rescore(stored, blend.tickers, changed, set())
     got, fresh = incremental.peer_lists(blend, stored, rows, changed, TOP)
 
@@ -100,16 +103,16 @@ def test_a_name_whose_own_profile_did_not_change_still_moves_when_a_changed_name
     # AAA's list at top=2 is [BBB, CCC]; DDD is third. BBB then moves away and DDD must take its place.
     vectors = {"AAA": np.asarray([1.0, 0.0], "float32"), "BBB": np.asarray([0.95, 0.312], "float32"),
                "CCC": np.asarray([0.9, 0.436], "float32"), "DDD": np.asarray([0.8, 0.6], "float32")}
-    before, _ = _full(profiles, vectors, top=2)
+    before, _ = _full(profiles, vectors, top=2, mean=AS_THEY_ARE)
     assert [e["peer"] for e in before["AAA"]] == ["BBB", "CCC"]
 
     vectors["BBB"] = np.asarray([0.0, 1.0], "float32")
-    blend = similarity.Blend(profiles, {}, vectors, None)
+    blend = similarity.Blend(profiles, {}, vectors, None, mean=AS_THEY_ARE)
     stored = _as_saved(before)
     rows = incremental.rows_to_rescore(stored, tickers, {"BBB"}, set())
     got, _fresh = incremental.peer_lists(blend, stored, rows, {"BBB"}, 2)
     assert [e["peer"] for e in got["AAA"]] == ["CCC", "DDD"]
-    expected = _full(profiles, vectors, top=2)[0]["AAA"]
+    expected = _full(profiles, vectors, top=2, mean=AS_THEY_ARE)[0]["AAA"]
     assert _scores({"AAA": got["AAA"]}) == _scores({"AAA": expected})
 
 
@@ -118,11 +121,11 @@ def test_a_changed_name_enters_a_list_that_never_held_it_and_pushes_the_weakest_
     profiles = {t: _prof(products=["x"]) for t in tickers}
     vectors = {"AAA": np.asarray([1.0, 0.0], "float32"), "BBB": np.asarray([0.95, 0.312], "float32"),
                "CCC": np.asarray([0.9, 0.436], "float32"), "DDD": np.asarray([0.0, 1.0], "float32")}
-    before, _ = _full(profiles, vectors, top=2)
+    before, _ = _full(profiles, vectors, top=2, mean=AS_THEY_ARE)
     assert [e["peer"] for e in before["AAA"]] == ["BBB", "CCC"]
 
     vectors["DDD"] = np.asarray([0.99, 0.141], "float32")       # DDD is now AAA's closest peer
-    blend = similarity.Blend(profiles, {}, vectors, None)
+    blend = similarity.Blend(profiles, {}, vectors, None, mean=AS_THEY_ARE)
     stored = _as_saved(before)
     rows = incremental.rows_to_rescore(stored, tickers, {"DDD"}, set())
     assert rows == {"DDD"}                                      # no stored list named DDD
@@ -176,7 +179,8 @@ def test_above_the_share_cap_the_whole_matrix_is_scored(monkeypatch):
     profiles, vectors = _board(10, 6)
     before, _ = _full(profiles, vectors)
     reuse = {"as_of": "2026-11-19T00:00:00+00:00", "companies": [{"ticker": t} for t in profiles],
-             "peers": _as_saved(before), "score_quantiles": [0.0, 1.0], "similarity": "embedding"}
+             "peers": _as_saved(before), "score_quantiles": [0.0, 1.0], "similarity": "embedding",
+             "vector_mean": similarity.vector_mean(vectors).tolist()}
     monkeypatch.setattr(engine, "_changed_since", lambda *a: (set(list(profiles)[:5]), set()))
     monkeypatch.setattr(config, "INCREMENTAL_MAX_SHARE", 0.2)
     assert engine._incremental_peers(profiles, {}, vectors, {}, reuse) is None
@@ -188,7 +192,8 @@ def test_a_refresh_with_half_the_board_changed_still_scores_incrementally(monkey
     profiles, vectors = _board(10, 6)
     before, _ = _full(profiles, vectors)
     reuse = {"as_of": "2026-11-19T00:00:00+00:00", "companies": [{"ticker": t} for t in profiles],
-             "peers": _as_saved(before), "score_quantiles": [0.0, 1.0], "similarity": "embedding"}
+             "peers": _as_saved(before), "score_quantiles": [0.0, 1.0], "similarity": "embedding",
+             "vector_mean": similarity.vector_mean(vectors).tolist()}
     monkeypatch.setattr(engine, "_changed_since", lambda *a: (set(list(profiles)[:5]), set()))
     assert engine._incremental_peers(profiles, {}, vectors, {}, reuse) is not None
 
@@ -199,10 +204,11 @@ def test_an_unreadable_payload_date_scores_the_whole_matrix():
     assert engine._incremental_peers(profiles, {}, vectors, {}, reuse) is None
 
 
-@pytest.mark.parametrize("missing", ["score_quantiles", "similarity", "peers", "score_rule"])
+@pytest.mark.parametrize("missing", ["score_quantiles", "similarity", "peers", "score_rule", "vector_mean"])
 def test_a_payload_without_a_score_grid_or_from_the_tag_cosine_is_no_base(monkeypatch, missing):
     base = {"as_of": "2026-11-19T00:00:00+00:00", "companies": [{"ticker": "AAA"}], "peers": {"AAA": []},
-            "score_quantiles": [0.1, 0.2], "similarity": "embedding", "score_rule": config.SCORE_RULE}
+            "score_quantiles": [0.1, 0.2], "similarity": "embedding", "score_rule": config.SCORE_RULE,
+            "vector_mean": [0.1, 0.2]}
     monkeypatch.setattr(engine, "load_payload", lambda: base)
     assert engine._incremental_base() == base
     monkeypatch.setattr(engine, "load_payload", lambda: {k: v for k, v in base.items() if k != missing})
@@ -258,3 +264,21 @@ def test_the_score_grid_samples_the_sorted_scores_and_keeps_their_order():
 def test_a_short_run_s_grid_is_no_longer_than_its_scores():
     assert engine._score_grid(np.asarray([0.1, 0.2, 0.3], dtype="float32")) == [0.1, 0.2, 0.3]
     assert engine._score_grid(np.zeros(0)) == []
+
+
+def test_ranking_a_peer_does_not_copy_the_pair_scores():
+    """A Python float against the float32 scores made NumPy copy all of them per peer: hours on a busy server."""
+    import tracemalloc
+
+    arr = np.sort(np.random.default_rng(1).random(1_000_000).astype("float32"))
+    picks = [float(x) for x in arr[::100_000]] + [-1.0, 2.0]
+    want = [round(100.0 * float(np.searchsorted(arr, x, side="left")) / len(arr), 1) for x in picks]
+    tracemalloc.start()
+    try:
+        got = [engine._rank_percentile(arr, x) for x in picks]
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert got == want
+    assert peak < arr.nbytes / 10
+    assert engine._rank_percentile(np.zeros(0), 0.5) == 0.0

@@ -26,8 +26,9 @@ rather than the board:
 - ``rule_financials`` (``fundamentals.companies``, ``fundamentals.statements``): the SEC quarters rules R3 and R7 score, through
   ``core.fundamentals_layer`` (which reads ``sec.read`` too) and ``financials.rule_records`` (#2350).
 - ``earnings_options`` (``earnings.options``): rule R4's GEX levels, spot exposures by strike and term structure from
-  the options store's earnings set, which ``uw/option_screener`` fetches the evening before a report (avo's O1 = A).
-  This one reader has a live fallback, in the pipeline and not here: a name the store has no evening for is asked live.
+  the options store's earnings set, the evening before a report (avo's O1 = A). A name without one has no GEX for R4.
+- ``evenings_before`` (``earnings.options``): the last evening before a report that has passed, for the card's GEX column
+  only (#2819).
 
 Before this module the board read the nightly ``macro_series`` table of ``raw.duckdb`` and called FRED itself when
 that table was empty or stale (``stored_inputs.dgs10_map`` and ``macro_watch.fred_daily_map``). The market build
@@ -281,6 +282,10 @@ def _short_pct(shorts: dict[str, tuple[float, date]]) -> dict[str, tuple[float, 
     else, for a name with no float, over its newest shares outstanding (the SEC cover). A float is put on the
     settlement day's split basis first (``_float_factor``); the cover by ``core.ownership.short_pct``.
 
+    When a split follows the settlement, the float is the last one from before it: FINRA's count is of that share basis
+    too, and shares sold after the split are not in it (ABTS, 22 Dec 2026: a 1-for-22, the float fell 3.4 times; its
+    new float with FINRA's old count read 35 % for about 10).
+
     A float that reads over 100 % short is taken as wrong and the next source is asked (GEF-B, 22 Dec 2026:
     TradingView 214,024 shares, 230 %; Yahoo 26.7 million). A name whose every float does so has no percentage.
 
@@ -299,9 +304,12 @@ def _short_pct(shorts: dict[str, tuple[float, date]]) -> dict[str, tuple[float, 
         short, settled = shorts[t]
         floats = [c for c in (series.get((sid, "float", main)) for main in (True, False)) if c]
         known = periods.get(sid, [])
+        basis = read._adjust(1.0, settled, known)
+        split = min((day for p in known if (day := _day(p.get("valid_to"))) and day > settled
+                     and read._adjust(1.0, day, known) != basis), default=date.max)
+        floats = [[c for c in counts if c[0] < split] or counts for counts in floats]
         for counts in floats:
-            pct = 100.0 * short / counts[-1][1] * _float_factor(counts, known) * (
-                read._adjust(1.0, settled, known) or 1.0)
+            pct = 100.0 * short / counts[-1][1] * _float_factor(counts, known) * (basis or 1.0)
             if pct <= 100.0:
                 out[t] = (pct, "float")
                 break
@@ -456,7 +464,7 @@ def earnings_options(tickers, latest: date | None = None) -> tuple[dict[str, dic
     the field names of UW's spot-exposure rows, ``term`` as ``{"date", "expiry", "dte", "volatility"}`` rows like
     UW's term structure (R4's ex-event curve reads the date and the expiry).
     Only each name's newest evening counts, and only when it lags ``latest`` (default the latest complete session)
-    by no more than ``earnings.options`` allows. A name with no such row is absent: the pipeline then asks UW live.
+    by no more than ``earnings.options`` allows. A name with no such row is absent, and R4 has no GEX for it.
     """
     from revenuechaser.rcdata import needs
     names = sorted({str(t).strip().upper() for t in (tickers or []) if str(t or "").strip()})
@@ -490,6 +498,38 @@ def earnings_options(tickers, latest: date | None = None) -> tuple[dict[str, dic
     status = _status(OPTIONS_DATASET_OF_SOURCE.get(newest_row.get("source"), OPTIONS_DATASET))
     return newest, {"stored": True, "label": f"{len(newest)} of {len(names)} names have the evening's option set",
                     "source": OPTIONS_SOURCE, "source_as_of": as_of, "status": status}
+
+
+#: The earnings set holds a name on the two evenings before its report: five calendar days back spans a long weekend.
+EVENING_BEFORE_DAYS = 5
+
+
+def evenings_before(report_days: dict[str, date | None], today: date | None = None) -> dict[str, dict]:
+    """``{ticker: {"session_date", "gex_levels"}}``: the newest stored evening before a report day that is today or past.
+
+    For the card's GEX column only (#2819); R4 reads :func:`earnings_options`. The evening is strictly before the report day
+    of ``report_days``, so no level is from after the release, whatever its time of day. A coming report is not asked
+    here, and a name without such an evening is absent."""
+    today = today or calendar.today_ny()
+    past = {str(t).strip().upper(): d for t, d in (report_days or {}).items() if d is not None and d <= today}
+    if not past:
+        return {}
+    reach = timedelta(days=EVENING_BEFORE_DAYS)
+    try:
+        out: dict[str, dict] = {}
+        for r in read.earnings_options(start=min(past.values()) - reach, end=max(past.values()) - timedelta(days=1),
+                                       tickers=sorted(past)):
+            ticker, evening = str(r.get("ticker") or "").upper(), _day(r.get("session_date"))
+            levels = {f: r.get(f) for f in GEX_LEVEL_FIELDS}
+            if ticker not in past or evening is None or all(v is None for v in levels.values()):
+                continue
+            if past[ticker] - reach <= evening < past[ticker] and (
+                    ticker not in out or evening > out[ticker]["session_date"]):
+                out[ticker] = {"session_date": evening, "gex_levels": levels}
+    except Exception as exc:                                  # noqa: BLE001 - a display column; the cards stand
+        logger.warning("earnings evenings read failed: %s: %s", type(exc).__name__, exc)
+        return {}
+    return out
 
 
 RELEASE_SOURCE = "rcdata:filing_section"
@@ -739,13 +779,13 @@ BEAT_QUARTERS = 8
 
 def beat_history(ticker: str) -> list[dict]:
     """The company's newest ``BEAT_QUARTERS`` reported quarters from ``earnings_reported``, newest first:
-    ``[{"period_end", "eps_reported", "eps_estimate", "surprise_pct", "source"}]``. The surprise is the source's own
+    ``[{"period_end", "report_date", "eps_reported", "eps_estimate", "surprise_pct", "source"}]``. The surprise is the source's own
     ratio; the EPS is usually the company's adjusted (non-GAAP) figure, never the SEC's. [] for an unknown ticker."""
     rows = read.fundamental_companies([ticker])
     cik = next((r.get("cik") for r in rows if r.get("cik")), None)
     if cik is None:
         return []
     got = sorted(read.earnings_reported(cik), key=lambda r: str(r.get("period_end")), reverse=True)
-    return [{"period_end": _iso(r.get("period_end")), "eps_reported": r.get("eps_reported"),
+    return [{"period_end": _iso(r.get("period_end")), "report_date": _iso(r.get("report_date")), "eps_reported": r.get("eps_reported"),
              "eps_estimate": r.get("eps_estimate"), "surprise_pct": r.get("surprise_pct"),
              "source": r.get("source")} for r in got[:BEAT_QUARTERS]]

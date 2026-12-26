@@ -23,16 +23,27 @@ class RuleChips(val label: String, val chips: Map<String, String>, val ticked: S
 class SideList(val note: String, val empty: String)
 
 /** A board's rows after its recount, which of them its own tabs let through, and the SCAN tiles over them. */
-class Tuned(val rows: List<ScreenRow>, val shows: (ScreenRow) -> Boolean, val tiles: List<Tile>)
+class Tuned(
+    val rows: List<ScreenRow>, val shows: (ScreenRow) -> Boolean, val tiles: List<Tile>,
+    /** Fundamentals: where every scanned name leaves the scan, once its part is here. */
+    val live: LiveFunnel? = null,
+)
 
-/** What a reader may set on the list itself (Asymmetric Growth's thresholds, tier and points): kept as numbers by id in
+/** What the controls above the list draw from. */
+class TuningAt(
+    val head: JsonObject?, val own: Map<String, Double>?, val rows: List<ScreenRow>, val shown: Int, val tuned: Tuned,
+    /** The scanned names' part was asked for and its answer is in, or failed. */
+    val matrixAnswered: Boolean, val onWantMatrix: () -> Unit, val onChange: (Map<String, Double>?) -> Unit,
+)
+
+/** What a reader may set on the list itself (Asymmetric Growth's thresholds, tier and points; Fundamentals' thresholds): kept as numbers by id in
  * [ScreenerUiState.thresholds], only what differs from the board's start, so a saved view carries it. */
 class Tuning(
     /** A saved view's numbers, kept only for what the board has. */
     val clean: (JsonElement?) -> Map<String, Double>?,
-    val count: (rows: List<ScreenRow>, head: JsonObject?, own: Map<String, Double>?) -> Tuned,
+    val count: (rows: List<ScreenRow>, head: JsonObject?, own: Map<String, Double>?, matrix: FundMatrix?) -> Tuned,
     /** The controls above the list. */
-    val controls: @Composable (head: JsonObject?, own: Map<String, Double>?, shown: Int, total: Int, onChange: (Map<String, Double>?) -> Unit) -> Unit,
+    val controls: @Composable (TuningAt) -> Unit,
 )
 
 class ScreenKit(
@@ -56,6 +67,8 @@ class ScreenKit(
     val gateColumns: Map<String, String>,
     /** `pass`, `fail`, `unknown`, or `off` for a chip that says nothing bad. */
     val gateState: (JsonObject, String) -> String,
+    /** false where a chip's own word says enough (Lifecycle's `Aligned`), so the column's name does not stand before it. */
+    val gateNames: Boolean = true,
     /** The card's second line (P3); null reads it from the layout's order and kinds. */
     val face: List<String>? = null,
     /** Each face figure's share of that line; null for equal ones. */
@@ -76,6 +89,10 @@ class ScreenKit(
     val tuning: Tuning? = null,
     val problems: (JsonObject?) -> List<String>,
     val about: (JsonObject?) -> List<String>,
+    /** An amber line that stands over every tab, or null. */
+    val warning: (JsonObject?) -> String? = { null },
+    /** The tabs are parts of the first tab's list, so the filters are every tab's; false, only the first one's. */
+    val filterEveryTab: Boolean = false,
     /** The board's other lists, by the layout's `rowsFrom`. */
     val sideLists: Map<String, SideList> = emptyMap(),
     /** `from` is the open tab's `rowsFrom`. */
@@ -103,6 +120,7 @@ val FUND_KIT = ScreenKit(
     noFilterMatch = NO_FILTER_MATCH_TEXT,
     outdated = { head -> PRE_V6_TEXT.takeIf { preV6(head) } },
     tiles = ::scanTiles,
+    tuning = Tuning(::fundClean, ::fundCount) { FundControls(it) },
     problems = ::problems,
     about = ::aboutLines,
     sideLists = mapOf("turnaround" to SideList(TURN_NOTE, NO_TURN_TEXT)),
@@ -152,7 +170,7 @@ val AG_KIT = ScreenKit(
     noData = { head -> head?.str("no_data_message") },
     tiles = { head -> agTiles(head, emptyList(), emptyList()) },
     regime = false,
-    tuning = Tuning(::agClean, ::agCount) { head, own, shown, total, onChange -> AgControls(head, own, shown, total, onChange) },
+    tuning = Tuning(::agClean, { rows, head, own, _ -> agCount(rows, head, own) }) { if (it.rows.isNotEmpty()) AgControls(it.head, it.own, it.shown, it.rows.size, it.onChange) },
     problems = ::agProblems,
     about = ::agAbout,
     footer = { _, shown, total, _, asof, nowMs, runId -> agFooter(shown, total, asof, nowMs, runId) },
@@ -160,9 +178,39 @@ val AG_KIT = ScreenKit(
     sections = { row, detail, head, _ -> AgSections(row, detail, head) },
 )
 
-/** The boards the phone's screener draws, by board key; the bottom bar's group has the same ones native (`Nav.kt`). */
-val SCREEN_KITS: Map<String, ScreenKit> =
-    mapOf("module_fundamentals" to FUND_KIT, "module_swing_potential" to SWING_KIT, "module_asymmetric_growth" to AG_KIT)
+val LIFECYCLE_KIT = ScreenKit(
+    name = "Lifecycle",
+    unpack = ::unpackLifecycle,
+    job = "module_lifecycle",
+    rules = LIFECYCLE_RULES,
+    ruleState = ::lifecycleRule,
+    moves = "change_1d" to "change_1w",
+    tonedMoves = true,
+    gateColumns = mapOf("column" to "column", "stage" to "stage"),
+    gateState = ::lifecycleTone,
+    gateNames = false,
+    face = listOf("price", "fall_now", "x_trough"),
+    text = ::lifecycleText,
+    sortValue = ::lifecycleSort,
+    noMatch = LIFECYCLE_NO_MATCH_TEXT,
+    noFilterMatch = LIFECYCLE_NO_FILTER_MATCH_TEXT,
+    outdated = { null },
+    noData = { head -> head?.takeIf { it.truthy("no_data") }?.let { it.str("no_data_message") ?: "No data." } },
+    tiles = ::lifecycleTiles,
+    regime = false,
+    problems = ::lifecycleProblems,
+    about = ::lifecycleAbout,
+    warning = ::lifecycleWarning,
+    filterEveryTab = true,
+    footer = { _, shown, total, _, asof, nowMs, runId -> lifecycleFooter(shown, total, asof, nowMs, runId) },
+    sections = { row, _, _, nowMs -> LifecycleSections(row, nowMs) },
+)
+
+/** The boards the phone's screener draws, by board key; the Screeners group has the same ones native (`Nav.kt`). */
+val SCREEN_KITS: Map<String, ScreenKit> = mapOf(
+    "module_fundamentals" to FUND_KIT, "module_swing_potential" to SWING_KIT, "module_asymmetric_growth" to AG_KIT,
+    "module_lifecycle" to LIFECYCLE_KIT,
+)
 
 /** A detail part with the run it belongs to; a part of another run is never shown under this run's scores. */
 class DetailPart(val runId: String?, val data: JsonObject) {

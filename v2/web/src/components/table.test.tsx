@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { createEvent, fireEvent, render, screen } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ColumnSpec, Row } from '../board/envelope';
@@ -112,6 +112,13 @@ describe('the data table', () => {
     expect(cut?.getAttribute('title')).toBe('Intuitive Surgical');
     const whole = figures.find((figure) => figure.textContent?.trim().startsWith('Apple'));
     expect(whole?.hasAttribute('title')).toBe(false);
+  });
+
+  it('prints a name whole where its column says so, and keeps it as the title for a narrow pane (VD2)', () => {
+    const columns = COLUMNS.map((column) => (column.key === 'name' ? { ...column, whole: true } : column));
+    const { container } = render(<DataTable columns={columns} rows={ROWS} caption="Quotes" />);
+    const name = ([...container.querySelectorAll('.rc-td-figure')] as HTMLElement[]).find((figure) => figure.textContent?.trim() === 'Intuitive Surgical');
+    expect(name?.getAttribute('title')).toBe('Intuitive Surgical');
   });
 
   it('gives a caret to the active column only', () => {
@@ -309,6 +316,62 @@ describe('the windowed list (plan rule R4: over 200 rows only the rows on screen
       spy.mockRestore();
     }
   });
+
+  it('draws only the rows that come on screen as the page scrolls, and all of them again when the table changes (#1791)', async () => {
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ top: 0 } as DOMRect);
+    try {
+      const drawn: string[] = [];
+      const rows = many(500);
+      const table = (word: string) => (
+        <DataTable
+          columns={COLUMNS}
+          rows={rows}
+          caption="Quotes"
+          renderCell={(column, row) => {
+            if (column.key !== 'volume') return undefined;
+            drawn.push(row.id);
+            return <b>{word}</b>;
+          }}
+        />
+      );
+      const { container, rerender } = render(table('old'));
+      const scrollTo = (row: number) =>
+        act(async () => {
+          spy.mockReturnValue({ top: -row * ROW_PX.normal } as DOMRect);
+          fireEvent.scroll(window);
+          await new Promise((done) => requestAnimationFrame(done));
+        });
+      await scrollTo(100); // past the 60 rows of the first drawing
+      const shown = [...bodyRows(container)].map((row) => row.textContent ?? '');
+      expect(shown[0]).toContain('Name 92'); // 8 rows are kept above the screen
+      drawn.length = 0;
+      await scrollTo(101);
+      expect(drawn).toEqual([`r${92 + shown.length}`]);
+      expect(bodyRows(container)[0].textContent).toContain('Name 93');
+      rerender(table('new'));
+      expect([...container.querySelectorAll('.rc-tr b')].map((b) => b.textContent)).toEqual(Array(bodyRows(container).length).fill('new'));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('cuts a long grouped table to the screen only when its rows are even, with no header and nothing to drag (#1791)', () => {
+    const rows = many(500).map((row, i) => ({ ...row, group: i % 2 ? 'b' : 'a' }));
+    const bare = [{ key: 'a', label: '' }, { key: 'b', label: '' }];
+    const count = (more: object) => {
+      const { container, unmount } = render(<DataTable columns={COLUMNS} rows={rows} groups={bare} caption="Watch list" {...more} />);
+      const texts = [...bodyRows(container)].map((row) => row.textContent ?? '');
+      unmount();
+      return texts;
+    };
+    const cut = count({ evenRows: true });
+    expect(cut.length).toBeLessThan(100);
+    expect(cut[1]).toContain('Name 2'); // the first group's rows first, as in the whole table
+    expect(count({})).toHaveLength(500);
+    expect(count({ evenRows: true, groups: [{ key: 'a', label: 'Chips' }, bare[1]] })).toHaveLength(501);
+    expect(count({ evenRows: true, onMove: () => undefined })).toHaveLength(500);
+    expect(count({ evenRows: true, onMoveGroup: () => undefined })).toHaveLength(500);
+  });
 });
 
 describe('a grouped table (the Watch lists board, avo 12 Dec 2026)', () => {
@@ -342,7 +405,7 @@ describe('a grouped table (the Watch lists board, avo 12 Dec 2026)', () => {
       { id: 'c', group: 'Core', cells: { sym: 'CCC', chg: 3 } },
     ];
     const names = () => order().slice(2).map((text) => /[A-Z]{3}/.exec(text)?.[0]);
-    const grips = () => screen.queryAllByRole('button', { name: 'Move this row' }).length;
+    const grips = () => screen.queryAllByRole('button', { name: /^Move / }).length;
     render(<DataTable columns={cols} rows={tied} groups={[{ key: 'Core', label: 'Core' }]} caption="Watch list" onMove={() => undefined} />);
     expect([names(), grips()]).toEqual([['BBB', 'AAA', 'CCC'], 3]);
     const symbol = screen.getByRole('button', { name: 'Sort by Symbol' });
@@ -360,6 +423,9 @@ describe('a grouped table (the Watch lists board, avo 12 Dec 2026)', () => {
     expect(names()).toEqual(['CCC', 'AAA', 'BBB']);
     expect(screen.getAllByRole('columnheader').map((h) => h.getAttribute('aria-sort'))).toEqual([null, 'descending', 'descending']);
     expect(symbol.textContent).toContain('2');
+    // A screen reader hears which column comes first, not only which way each one runs (#2690).
+    expect(screen.getByRole('button', { name: 'Sort by Chg, sorts first' })).toBeTruthy();
+    expect(symbol.getAttribute('aria-label')).toBe('Sort by Symbol, sorts second');
   });
 
   it('starts another column set unsorted and keeps the folds', () => {
@@ -400,7 +466,7 @@ describe('a grouped table (the Watch lists board, avo 12 Dec 2026)', () => {
       fireEvent.dragEnd(grip);
       return line[0];
     };
-    const row = (index: number) => screen.getAllByRole('button', { name: 'Move this row' })[index];
+    const row = (index: number) => screen.getByRole('button', { name: `Move ${['AAA', 'BBB', 'CCC'][index]}` });
     const group = (name: string) => screen.getByRole('button', { name: `Move ${name}` });
     expect(screen.getAllByRole('row').some((r) => r.getAttribute('draggable') === 'true')).toBe(false);
 
@@ -429,5 +495,85 @@ describe('a grouped table (the Watch lists board, avo 12 Dec 2026)', () => {
       ['group', 'Core', 'Empty'],
       ['group', 'Empty', 'Core'],
     ]);
+  });
+
+  it('a group dropped on the rows of a group without a header stands before the header drawn next (#2690)', () => {
+    const groups = [{ key: 'Core', label: 'Core' }, { key: 'none', label: '' }, { key: 'Later', label: 'Later' }, { key: 'Last', label: 'Last' }];
+    const moved: unknown[][] = [];
+    render(<DataTable columns={cols} rows={[rows[0], { ...rows[1], group: 'none' }, rows[2]]} groups={groups} caption="Watch list" onMoveGroup={(...to) => moved.push(to)} />);
+    const dataTransfer = { setData: () => undefined, effectAllowed: '' };
+    fireEvent.dragStart(screen.getByRole('button', { name: 'Move Last' }), { dataTransfer });
+    fireEvent.drop(screen.getAllByRole('row').find((r) => r.textContent?.includes('BBB'))!, { dataTransfer });
+    expect(moved).toEqual([['Last', 'Later']]);
+  });
+
+  it('the arrow keys on a grip move a row or a group one place, on into the next group, and never past the ends (#2690)', () => {
+    const groups = [{ key: 'Core', label: 'Core' }, { key: 'Later', label: 'Later' }, { key: 'Empty', label: 'Empty' }];
+    const moved: unknown[][] = [];
+    render(
+      <DataTable
+        columns={cols} rows={rows} groups={groups} caption="Watch list"
+        onMove={(...to) => moved.push(['row', ...to])} onMoveGroup={(...to) => moved.push(['group', ...to])}
+      />,
+    );
+    const press = (name: string, key: string) => fireEvent.keyDown(screen.getByRole('button', { name: `Move ${name}` }), { key });
+    press('AAA', 'ArrowUp');
+    press('AAA', 'ArrowDown');
+    press('BBB', 'ArrowUp');
+    press('BBB', 'ArrowDown');
+    press('CCC', 'ArrowUp');
+    press('CCC', 'ArrowDown');
+    press('CCC', 'Enter');
+    expect(moved.splice(0)).toEqual([
+      ['row', 'a', 'Core', null],
+      ['row', 'b', 'Core', 'a'],
+      ['row', 'b', 'Later', 'c'],
+      ['row', 'c', 'Core', null],
+      ['row', 'c', 'Empty', null],
+    ]);
+    press('Core', 'ArrowUp');
+    press('Core', 'ArrowDown');
+    press('Later', 'ArrowDown');
+    press('Empty', 'ArrowUp');
+    press('Empty', 'ArrowDown');
+    expect(moved).toEqual([['group', 'Core', 'Empty'], ['group', 'Later', null], ['group', 'Empty', 'Later']]);
+  });
+
+  it('keeps the focus on the grip of a row that a move drew again under another id (#2690)', () => {
+    const groups = [{ key: 'Core', label: 'Core' }, { key: 'Later', label: 'Later' }];
+    const table = (now: Row[]) => <DataTable columns={cols} rows={now} groups={groups} caption="Watch list" onMove={() => undefined} />;
+    const { rerender } = render(table(rows));
+    const grip = (name: string) => screen.getByRole('button', { name: `Move ${name}` });
+    grip('BBB').focus();
+    fireEvent.keyDown(grip('BBB'), { key: 'ArrowDown' });
+    rerender(table([...rows])); // drawn once more while the move is being saved
+    expect(document.activeElement).toBe(grip('BBB'));
+    rerender(table([rows[0], { ...rows[1], id: 'b2', group: 'Later' }, rows[2]]));
+    expect(document.activeElement).toBe(grip('BBB'));
+    // A press elsewhere lets go of it.
+    fireEvent.pointerDown(document.body);
+    grip('BBB').blur();
+    rerender(table(rows));
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe('a second figure under a column (contract §11)', () => {
+  it('has its own sort target, named in full, and leaves the column its own', () => {
+    const sorted = vi.fn();
+    const columns: ColumnSpec[] = [COLUMNS[0], { ...COLUMNS[3], subSort: { key: 'change', label: 'Δ%', about: 'Volume Δ%' } }];
+    render(<DataTable columns={columns} rows={ROWS} caption="Quotes" sort={null} onSortChange={sorted} />);
+    expect(screen.getByRole('button', { name: 'Sort by Volume Δ%' }).textContent).toContain('Δ%');
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Volume Δ%' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Volume' }));
+    expect(sorted.mock.calls.map(([to]) => to)).toEqual([{ key: 'change', direction: 'desc' }, { key: 'volume', direction: 'desc' }]);
+  });
+
+  it('wears the caret while the list is ranked by it, and the column says so', () => {
+    const columns: ColumnSpec[] = [COLUMNS[0], { ...COLUMNS[3], subSort: { key: 'change', label: 'Δ%', about: 'Volume Δ%' } }];
+    render(<DataTable columns={columns} rows={ROWS} caption="Quotes" sort={{ key: 'change', direction: 'desc' }} onSortChange={() => undefined} />);
+    const caret = (name: string) => screen.getByRole('button', { name }).querySelector('.rc-th-caret')?.textContent;
+    expect([caret('Sort by Volume Δ%'), caret('Sort by Volume')]).toEqual(['▾', '']);
+    expect(screen.getByRole('button', { name: 'Sort by Volume' }).closest('[role="columnheader"]')?.getAttribute('aria-sort')).toBe('descending');
   });
 });

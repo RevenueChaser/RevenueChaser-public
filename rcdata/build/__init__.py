@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from .. import serving
 from . import econ_calendar_sources, fda_calendar_sources, finnhub_ipo_calendar, finnhub_logo, finnhub_news, market_series
-from . import tickerinside_ai_debt, tickerinside_archive, uw_greek_expiry_strike, uw_spot_expiry_strike
-from .ownership import adv, finra, form4, ftd, gleif, house, ibkr, nport, senate, regsho, sched13dg, sec13f, sec13f_list, sec13f_listing
+from . import kalshi_macro_odds, tickerinside_ai_debt, tickerinside_archive, uw_greek_expiry_strike, uw_spot_expiry_strike
+from .ownership import adv, finra, form4, ftd, gleif, house, ibkr, lobbying, nport, senate, regsho, sched13dg, sec13f, sec13f_list, sec13f_listing
 from .ownership import ti_ownership
 from .ownership import serve as ownership_serve
 from .spine import av_listing, etf_holdings as spine_etf_holdings, funds, ncen, openfigi_map, sec_tickers, sec_tickers_mf, security, wrds
@@ -21,14 +21,14 @@ DATASETS = {d.name: d for d in (uw_spot_expiry_strike.DATASET, uw_greek_expiry_s
                                 fda_calendar_sources.DATASET, tickerinside_ai_debt.DATASET,
                                 finnhub_ipo_calendar.DATASET,
                                 finnhub_news.MARKET_DATASET, finnhub_news.COMPANY_DATASET,
-                                finnhub_logo.DATASET, tickerinside_archive.DATASET,
+                                kalshi_macro_odds.DATASET, finnhub_logo.DATASET, tickerinside_archive.DATASET,
                                 sec_tickers.DATASET,
                                 sec_tickers_mf.DATASET, wrds.SEC_IDHIST, wrds.CO_HGIC, wrds.IDXCST_HIS, openfigi_map.DATASET, funds.DATASET,
                                 spine_etf_holdings.DATASET, av_listing.DATASET, ncen.DATASET, security.DATASET)}
 # The ownership store (PR 16): its sources, then ``ownership/serve``, which derives from their tables (last).
 DATASETS.update({d.name: d for d in (finra.DATASET, regsho.DATASET, ibkr.DATASET, ftd.DATASET, sec13f.DATASET,
                                      sec13f_listing.DATASET, sec13f_list.DATASET, form4.DATASET, sched13dg.DATASET,
-                                     nport.DATASET, house.DATASET, senate.DATASET,
+                                     nport.DATASET, house.DATASET, senate.DATASET, lobbying.DATASET,
                                      gleif.DATASET, adv.DATASET, ti_ownership.DATASET, ownership_serve.DATASET)})
 
 # Market 4: the headlines live only in the News board's ``boards/news.duckdb`` (avo's option A, 10 Nov 2026), so the
@@ -133,3 +133,7 @@ _earnings_call.register_all()
 from .sec_reads import earnings_against as _earnings_against  # noqa: E402
 
 _earnings_against.register_all()
+# ``earnings.hard.*`` (#2889): the analysts' hard questions, two reads of their turns and a third of what both kept.
+from .sec_reads import earnings_hard as _earnings_hard  # noqa: E402
+
+_earnings_hard.register_all()

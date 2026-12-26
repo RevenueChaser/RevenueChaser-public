@@ -86,6 +86,23 @@ confidence_score = 100 × Σ(weight_i × coverage_i) / 0.45 × (1 − disagreeme
 | Screener | `/api/screener/stocks` | Liquidity filters, OI, volume |
 | Rotation | ETF OHLC weekly vs SPY | Rotation quadrant per ticker |
 
+### Shown, and read by no rule (#2819)
+
+Since Unusual Whales ended (#1860) these card fields come from the store, through `module_earnings_radar/shown.py`. They are
+kept apart from the rules' inputs: R4 still has no price and no past moves, R6 still knows no past report day.
+
+| Field | From | Empty when |
+|---|---|---|
+| Price | the last stored daily close, with its day when it is older than the latest session | no stored bar |
+| Past quarters, EPS | `earnings_reported`, the series R2 reads | the company has no row there |
+| Break in the EPS numbers | the row's report day and source (`shown.eps_basis`, #2777). Alpha Vantage's reported EPS and estimate change once, for reports from 22 June 2026 on. A line stands in the Beat/miss cells where the basis changes, the older cells say "other EPS basis", the run counts only cells on the newest basis, and a line under the drawer's EPS chart says how many quarters are on another one. No colour or number changes | all shown quarters are on one basis: spring 2028 for a quarterly reporter |
+| Past move, two-day | the first close after the report day over the last close before it: the time of day of a past report is not stored, and the present one was wrong for 7.3 % of 1,491 past reports (24 Dec 2026) | one of the two sessions has no bar |
+| Return since print | the last stored close over the first close after the report day. Once the card's day has passed, -1E is the card's own report: its row in `earnings_reported` within ten days of the card's day, else the nearest 8-K with item 2.02 in those days (a preliminary result counts too; the bar names the day) | -1E: no result of the card's own report is stored (an older report never takes its place). All: no close is stored after the report day, or the stored prices are older than the latest session. The bar says which report it starts from, or why it is empty |
+| Newest quarter, in the drawer | a line under the EPS chart when the newest quarter is an older report than the card's | the card's own report is stored, or still to come |
+| Past implied move | nothing: no option price from before those reports is stored | always |
+| Edge | nothing: a two-day move is not compared with the expected move | always |
+| GEX of a report that has passed | the last stored evening before the report day (`store_reads.evenings_before`), against that evening's close | the chain did not hold the name, or the report is more than two evenings ahead |
+
 ## Sector Classification
 
 Tick are classified into 6 clusters via GICS sector → cluster routing:

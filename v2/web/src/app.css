@@ -23,7 +23,8 @@ body {
 .rc-shell-main { display: flex; flex: 1; min-height: 0; min-width: 0; }
 .rc-shell-screen { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 
-/* Below 1440 px a 64 px icon rail, each item a 44 px icon with its name as a tooltip (contract §5.1). */
+/* The rail: 64 px below 1440 px, 84 px from there (contract §5.1; avo 23 Dec 2026: "35% kadar olsun, yazilari sigdir",
+   of the 240 px sidebar it was). Each board is its icon with its name under it; a long name takes a second line. */
 .rc-sidebar {
   display: flex;
   flex-direction: column;
@@ -34,43 +35,62 @@ body {
   border-right: 1px solid var(--border);
   overflow-y: auto;
 }
+.rc-brand { display: flex; flex: none; justify-content: center; padding: 0 0 var(--sp-2); }
+.rc-brand-icon { display: block; width: 40px; height: 40px; border-radius: 10px; }
+.rc-sidebar-group { flex: none; border-top: 1px solid var(--border); }
+/* 9 px in the 64 px rail, under the 11 px floor of the type scale: "Fundamentals" at 10 px does not
+   fit there (avo 10 Dec 2026: "altına küçük fundamentals"). */
+.rc-sidebar-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+  min-height: 28px;
+  padding: var(--sp-1) 0;
+  background: none;
+  color: var(--muted);
+  border: 0;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.15;
+  cursor: pointer;
+}
+.rc-sidebar-header:hover { color: var(--bright); }
+.rc-sidebar-caret {
+  border-left: 4px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transform: rotate(90deg);
+}
+.rc-sidebar-group[data-open='false'] .rc-sidebar-caret { transform: none; }
+.rc-sidebar-group[data-open='false'] .rc-sidebar-items { display: none; }
 .rc-sidebar-item {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: var(--sp-2);
+  justify-content: center;
+  width: 100%;
   min-height: var(--touch);
-  padding: 0 var(--sp-2);
+  padding: var(--sp-1) 1px;
   background: none;
   color: var(--nav-fg);
   border: 0;
   font: inherit;
-  font-size: var(--fs-sm);
-  text-align: left;
   cursor: pointer;
 }
 .rc-sidebar-item:hover { background: var(--hover-soft); color: var(--bright); }
 .rc-sidebar-item[aria-current='page'] { background: var(--nav-on); color: var(--bright); }
-.rc-sidebar-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 var(--touch);
-  width: var(--touch);
-  height: var(--touch);
-  font-size: var(--fs-md);
-}
-/* In the 64 px rail the name stands small under the icon (avo 10 Dec 2026: "altına küçük fundamentals"); 9 px, under
-   the 11 px floor of the type scale, because "Fundamentals" at 10 px still cut to "Fundame…" (Dell measure, 10 Dec 2026). */
-.rc-sidebar-item { flex-direction: column; justify-content: center; gap: 0; padding: var(--sp-1) 0; }
-.rc-sidebar-item .rc-sidebar-icon { height: var(--sp-6); }
-.rc-sidebar-name { display: block; max-width: 100%; overflow: hidden; font-size: 9px; line-height: 1.15; text-align: center; text-overflow: ellipsis; }
+.rc-sidebar-icon { display: inline-flex; align-items: center; justify-content: center; height: var(--sp-5); font-size: var(--fs-md); }
+.rc-sidebar-name { max-width: 100%; font-size: 9px; line-height: 1.15; text-align: center; }
 
-/* From 1440 px a 240 px sidebar, names shown (contract §5.1). */
 @media (min-width: 1440px) {
-  .rc-sidebar { flex-basis: 240px; width: 240px; }
-  .rc-sidebar-item { flex-direction: row; justify-content: flex-start; gap: var(--sp-2); padding: 0 var(--sp-2); }
-  .rc-sidebar-item .rc-sidebar-icon { height: var(--touch); }
-  .rc-sidebar-name { display: inline; font-size: var(--fs-sm); text-align: left; }
+  .rc-sidebar { flex-basis: 84px; width: 84px; }
+  .rc-sidebar-header { flex-direction: row; gap: var(--sp-1); font-size: 10px; }
+  .rc-sidebar-item { padding: var(--sp-1) 2px; }
+  .rc-sidebar-name { font-size: var(--fs-xs); }
 }
 
 /* ---- app bar ----------------------------------------------------------------------------------------- */
@@ -153,6 +173,10 @@ body {
 .rc-suggest { flex: 1; }
 .rc-suggest .rc-command-row > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-command-group { color: var(--muted); font-size: var(--fs-xs); }
+/* A long name gives way, the reason beside it never does. */
+.rc-command-why { display: flex; min-width: 0; }
+.rc-command-why > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rc-command-why > :last-child { flex: none; white-space: pre; }
 .rc-command-foot { padding: var(--sp-2); color: var(--muted); font-size: var(--fs-xs); }
 
 /* ---- board tabs, document tabs, toolbar --------------------------------------------------------------- */
@@ -343,6 +367,9 @@ body {
 }
 .rc-detail-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--border); }
 .rc-detail-title { flex: 1; margin: 0; color: var(--bright); font-size: var(--fs-sm); }
+/* A quiet link in a rail's head: the title keeps the room, the page is one press away. */
+.rc-detail-page { flex: none; min-height: 28px; padding: 0; background: none; border: 0; color: var(--accent); font-size: var(--fs-xs); cursor: pointer; }
+.rc-detail-page:hover { text-decoration: underline; }
 .rc-detail-body { padding: var(--sp-3); overflow-y: auto; }
 
 .rc-statusbar {
@@ -387,9 +414,32 @@ body {
 @media (max-width: 640px) {
   .rc-shell-main { flex-direction: column; }
   .rc-sidebar { flex: 0 0 auto; width: 100%; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+  /* One row of boards: no groups to open, so a closed one shows its boards too. */
+  .rc-brand, .rc-sidebar-header { display: none; }
+  .rc-sidebar-group, .rc-sidebar-group[data-open='false'] .rc-sidebar-items, .rc-sidebar-items { display: flex; border-top: 0; }
+  .rc-sidebar-item { width: 64px; }
   .rc-work { flex-direction: column; padding: var(--sp-3); }
   .rc-work-panels { grid-template-columns: minmax(0, 1fr); }
   .rc-work-rail { flex: 0 0 auto; width: 100%; }
   .rc-detail-rail { flex: 0 0 auto; width: 100%; border-left: 0; border-top: 1px solid var(--border); }
   .rc-catalogue-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* The dashboard's jobs (components/jobs.tsx): the strip under the status bar, and the badge under a board in the rail. */
+.rc-joblane {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  min-height: 28px;
+  padding: 0 var(--sp-4) var(--sp-1);
+  background: var(--card-2);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+/* While it has something to say it stays in view, over the foot of a long board. */
+.rc-joblane[data-live] { position: sticky; bottom: 0; z-index: 2; border-top: 1px solid var(--border); padding-top: var(--sp-1); }
+.rc-joblane [data-tone='amber'] { color: var(--amber); }
+.rc-joblane [data-tone='neg'] { color: var(--neg); }
+.rc-job-badge { display: block; width: 100%; padding: 1px 0; background: var(--amber-soft); color: var(--amber); border: 0; font: inherit; font-size: 9px; line-height: 1.4; text-align: center; }
+button.rc-job-badge { cursor: pointer; }

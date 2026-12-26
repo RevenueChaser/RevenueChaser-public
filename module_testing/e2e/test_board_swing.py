@@ -23,7 +23,7 @@ def _refresh(dashboard):
 
 def _fetch(dashboard):
     """A Refresh shows the last Fetch and never re-scores (K4, #383 R1): the tests that read a scan Fetch first."""
-    job = dashboard.run_job("/run/swing")
+    job = dashboard.run_job("/run/swing", mode="fetch")
     dashboard.wait_until_idle()
     assert job.ok, job
     return job

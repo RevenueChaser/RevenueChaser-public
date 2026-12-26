@@ -44,6 +44,9 @@ import unicodedata
 #: beat a miss when the release was missing): a call with no paired release says so in the message
 #: (:data:`NO_RELEASE_NOTE`) and the prompt, so reported numbers and a beat or miss never come from memory.
 PROMPT_VERSION = "earnings.call-4"
+#: The version of the rules that keep or drop an item, here and in ``against_read``; an answer holds it in ``checked``
+#: (#2790). Raise it with every such change: the prompt's version does not move with the check. No value: before 2.
+CHECK_VERSION = 2
 
 #: The line a message carries when no release is paired (#1931). It is not a numbered source, so nothing cites it.
 NO_RELEASE_NOTE = ("Note: no release is given for this quarter. Leave reported and reconciliation empty; never "
@@ -53,8 +56,16 @@ NO_RELEASE_NOTE = ("Note: no release is given for this quarter. Leave reported a
 MAX_CHARS = 160_000
 #: The release is cut at a paragraph boundary past this length (a release's tail is tables and safe harbor).
 RELEASE_MAX_CHARS = 40_000
-#: The most items one field keeps; a longer list is cut, in the order the model gave it.
-MAX_ITEMS = 12
+#: The most checked items one field keeps, in the order the model gave them; an item that fails its check takes no
+#: place. 40 is a bound on a runaway answer, not a page's length (lists ran to 41 valid items, 24 Dec 2026).
+MAX_ITEMS = 40
+#: Why an item past its list's cap is left out: not a failed check, so ``checked`` does not count it.
+OVER = "over MAX_ITEMS"
+#: The lists whose quote may run over several release lines (:func:`in_source`). No page shows them: when a release
+#: stacks a table's cells by column, a label can still meet another row's figure there (#2786).
+OVER_LINES = ("reconciliation", "one_offs")
+#: How many release lines around the named one such a quote may run over.
+NEAR_LINES = 8
 
 ROLES = ("operator", "ir", "management", "analyst", "unknown")
 BASES = ("gaap", "adjusted", "unspecified")
@@ -130,6 +141,15 @@ _SOURCE = re.compile(r"^[RT]\d{1,4}$")
 _LINE = re.compile(r"^\[([RTPF]\d{1,4})\] (?:\(([a-z]+)\) )?(.*)$")
 _NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?|\.\d+")
 _SPACE = re.compile(r"\s+")
+#: What makes a release line words or a figure (:func:`_one_row`).
+_WORDS = re.compile(r"[^\W\d_]")          # one letter is enough: "R & D", "Q2"
+_DIGIT = re.compile(r"\d")
+#: A line tag of the message copied into a quote ("Gross profit [R385] $ 76,155").
+_TAG = re.compile(r"\s*\[[RTPF]\d{1,4}\]\s*")
+#: The characters around a cut that falls inside a number (:func:`_splits_number`).
+_INSIDE = re.compile(r"\d[.,]?\d")
+#: The longest quote an answer keeps, in characters.
+MAX_QUOTE = 300
 #: A range written in the quote: two numbers joined by to / - / and / or, "plus or minus", or a worded band. A page
 #: that has one point of such a quote shows the quote, not the point (the audit's six wrong numbers, :func:`a_range`).
 _RANGE = re.compile(r"\d[\d.,]*\s*(?:%|percent|million|billion|bp)?\s*(?:to|-|\u2013|and|or)\s*\$?\d"
@@ -145,6 +165,19 @@ _AGAINST_EXPECTED = ("beat", "miss", "above_plan", "below_plan")
 #: What a beat or a miss is measured against: an expectation, a plan, a guide or a consensus.
 _EXPECTED = re.compile(r"\bplan\b|guid|expectations?\b|expected|consensus|estimates?\b|(?-i:\btargets?\b)|forecast|outlook|"
                        r"\bstreet\b", re.IGNORECASE)
+#: Words that name a span longer than the quarter, and words that name the quarter (:func:`quote_period`). A year named
+#: for a date or for another year ("fiscal year-end", "last fiscal year") names no span.
+_YEAR_SPAN = re.compile(r"(?<!last )(?<!prior )(?<!previous )(?<!next )(?<!end of )(?<!end of the )"
+                        r"(?<!ending )(?<!exiting )(?<!entering )(?<!into )(?<!start of )(?<!beginning of )"
+                        r"\b(?:(?:full|fiscal|entire|whole)[- ]year\b(?![- ]end)|fiscal 20\d\d\b|for the year\b|(?:twelve|12) months ended\b)")
+_YTD_SPAN = re.compile(r"(?<!last )(?<!prior )\b(?:year[- ]to[- ]date|ytd|first half|first (?:six|nine|6|9) months|"
+                       r"(?:six|nine|6|9) months ended)\b")
+_QUARTER_SPAN = re.compile(r"\bquarter|\bq[1-4]\b|\b(?:three|3) months\b|\bsequential")
+#: What follows names the other side of a comparison, but not in "year over year", "over $100 million" or "cash flow
+#: from operations"; and a plan or an annualized rate, whose year is not the figure's.
+_OTHER_SIDE = re.compile(r"\b(?:compar(?:ed|ison)|versus|vs|than|(?<!year[- ])over(?! \$)|"
+                         r"from(?! (?:operat|invest|financ|continuing))|(?!^)in line with|exceed\w*(?! \$)|ahead of)\b")
+_PLAN = re.compile(r"guid|outlook|forecast|expect|\bplan|target|annuali[sz]ed")
 _FOLD = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-",
                        "−": "-", "\u2010": "-", "\u2011": "-", " ": " "})
 
@@ -236,7 +269,8 @@ def sources(message: str) -> dict[str, tuple[str, str]]:
         if m:
             sid, role, text = m.group(1), m.group(2), m.group(3)
             kind = {"R": "release", "P": "promise", "F": "filing"}.get(sid[0])
-            out[sid] = (kind or role or "unknown", text)
+            # A text of the source's own that looks like our tag goes too, as it does from a quote (#2790).
+            out[sid] = (kind or role or "unknown", _TAG.sub(" ", text))
     return out
 
 
@@ -255,6 +289,14 @@ def _text(v, n: int = 300) -> str:
     return _one_line(v)[:n] if isinstance(v, (str, int, float)) and not isinstance(v, bool) else ""
 
 
+def quote_text(v) -> str:
+    """A reply's quote without the message's own line tags: they are ours, not the source's words (#2780). A quote
+    too long to keep never ends inside a number."""
+    quote = _text(_TAG.sub(" ", v) if isinstance(v, str) else v, MAX_QUOTE + 2)
+    cut = quote[:MAX_QUOTE]
+    return cut.rstrip("0123456789.,") if _splits_number(quote, MAX_QUOTE) else cut
+
+
 def _source(v) -> str:
     s = str(v or "").strip().upper().strip("[]")
     return s if _SOURCE.match(s) else ""
@@ -269,7 +311,7 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
     """One item of a list field in its stored shape, or ``(None, why)``."""
     if not isinstance(item, dict):
         return None, "not an object"
-    out = {"source": _source(item.get("source")), "quote": _text(item.get("quote"))}
+    out = {"source": _source(item.get("source")), "quote": quote_text(item.get("quote"))}
     nums: dict = {}
     if field == "guide":
         out.update(metric=_text(item.get("metric"), 80), period=_text(item.get("period"), 40),
@@ -296,8 +338,9 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
         out = {"topic": _text(item.get("topic"), 200),
                "label": _choice(item.get("label"), UNANSWERED_LABELS) or "no_number",
                "question_source": _source(item.get("question_source")),
-               "question_quote": _text(item.get("question_quote")),
-               "answer_source": _source(item.get("answer_source")), "answer_quote": _text(item.get("answer_quote"))}
+               "question_quote": quote_text(item.get("question_quote")),
+               "answer_source": _source(item.get("answer_source")),
+               "answer_quote": quote_text(item.get("answer_quote"))}
         if not all(out[k] for k in ("question_source", "question_quote", "answer_source", "answer_quote")):
             return None, "no question or answer source"
         return out, ""
@@ -368,7 +411,7 @@ def parse(raw) -> dict | None:
         if not isinstance(items, list):
             return None
         kept = []
-        for i, item in enumerate(items[:MAX_ITEMS]):
+        for i, item in enumerate(items):
             shaped, why = _shape(field, item)
             if shaped is None:
                 out["dropped"].append({"field": field, "index": i, "why": why})
@@ -377,11 +420,11 @@ def parse(raw) -> dict | None:
         out[field] = kept
     d = data.get("guide_direction") if isinstance(data.get("guide_direction"), dict) else {}
     out["guide_direction"] = {"value": _choice(d.get("value"), DIRECTIONS), "source": _source(d.get("source")),
-                              "quote": _text(d.get("quote"))}
+                              "quote": quote_text(d.get("quote"))}
     f = data.get("call_format") if isinstance(data.get("call_format"), dict) else {}
     out["call_format"] = {"prepared_separately": f.get("prepared_separately") is True,
                           "moderated": f.get("moderated") is True, "source": _source(f.get("source")),
-                          "quote": _text(f.get("quote"))}
+                          "quote": quote_text(f.get("quote"))}
     return out
 
 
@@ -391,19 +434,68 @@ def _fold(s: str) -> str:
     return _SPACE.sub(" ", unicodedata.normalize("NFKC", str(s or "")).translate(_FOLD)).strip().lower()
 
 
-def quoted(quote: str, text: str) -> bool:
+def _splits_number(text: str, at: int) -> bool:
+    """Whether position ``at`` of ``text`` lies inside a number: "76|,155", "76,|155", "7|6"."""
+    return any(left <= at <= len(text) - right and _INSIDE.fullmatch(text[at - left:at + right])
+               for left, right in ((1, 1), (1, 2), (2, 1)))
+
+
+def _find(part: str, hay: str, at: int = 0) -> int:
+    """Where ``part`` stands in ``hay`` from ``at`` on without cutting a number at either end, or -1."""
+    while (at := hay.find(part, at)) >= 0:
+        if not _splits_number(hay, at) and not _splits_number(hay, at + len(part)):
+            return at
+        at += 1
+    return -1
+
+
+def quoted(quote: str, text: str, whole_numbers: bool = False) -> bool:
     """Whether ``quote`` is in ``text``, case, spacing, curly quotes and dash kinds aside; an ellipsis splits a
-    quote into parts that must each be there, in order."""
+    quote into parts that must each be there, in order. ``whole_numbers``: a quote that cuts a number is not
+    ("$ 76" of "$ 76,155", #2790); not for a text whose spaces were taken out (``sec_debt_note``)."""
     hay = _fold(text)
     at = 0
     for part in re.split(r"\s*(?:\.\.\.|…)\s*", _fold(quote)):
         if not part:
             continue
-        found = hay.find(part, at)
+        found = _find(part, hay, at) if whole_numbers else hay.find(part, at)
         if found < 0:
             return False
         at = found + len(part)
     return bool(_fold(quote).strip(". …"))
+
+
+def _one_row(lines: list[str]) -> bool:
+    """Whether folded release ``lines`` read as one table row: its words, then its figures. Words after a line with
+    a digit start the next row ("$ 1.2 billion", "revenue": the figure is the row's above); a label with a digit in
+    it is refused with them, since a lost row is better than a wrong figure."""
+    figure = False
+    for line in lines:
+        words = bool(_WORDS.search(line))
+        if words and figure:
+            return False
+        figure = figure or not words or bool(_DIGIT.search(line))
+    return True
+
+
+def in_source(quote: str, sid: str, src: dict[str, tuple[str, str]]) -> bool:
+    """Whether ``quote`` is in the source ``sid``, or runs over the release lines next to it.
+
+    A release's table cell can be a line of its own, so a row's label and its figure stand in two numbered lines and
+    no single one holds the quote (#2780: AAOI lost every reconciliation row). Only an unbroken run of lines counts
+    there, inside one table row, each line touched by the quote and ``sid`` one of them: an ellipsis, or a label after
+    a figure, could pair one row's label with another row's figure."""
+    if quoted(quote, src[sid][1], whole_numbers=True):
+        return True
+    want = _fold(quote)
+    if src[sid][0] != "release" or not re.search(r"\w", want):
+        return False
+    n = int(sid[1:])
+    above, below = ([_fold(src[k][1]) for i in span if (k := f"R{i}") in src]
+                    for span in (range(n - NEAR_LINES, n), range(n, n + NEAR_LINES + 1)))
+    runs = (above[a:] + below[:b] for a in range(len(above) + 1) for b in range(1, len(below) + 1))
+    return any(_find(want, " ".join(run)) >= 0 and want not in " ".join(run[1:]) and want not in " ".join(run[:-1])
+               and _one_row(run) for run in runs)
 
 
 def numbers_in(text: str) -> list[float]:
@@ -439,7 +531,7 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_s
             return "unknown source"
         if q[0] != "analyst" or a[0] != "management":
             return "question not from an analyst or answer not from management"
-        if not quoted(item["question_quote"], q[1]) or not quoted(item["answer_quote"], a[1]):
+        if not quoted(item["question_quote"], q[1], True) or not quoted(item["answer_quote"], a[1], True):
             return "quote not in its source"
         return ""
     if field == "promise_status":
@@ -454,7 +546,8 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_s
         return f"source is {s[0]}"
     if field == "guide" and prepared_separately and s[0] != "release":
         return "prepared remarks not in the call: guide from the release only"
-    if not quoted(item["quote"], s[1]):
+    if not (in_source(item["quote"], item["source"], src) if field in OVER_LINES
+            else quoted(item["quote"], s[1], whole_numbers=True)):
         return "quote not in its source"
     if field == "guide" and item.get("words") and not quoted(item["words"], item["quote"]):
         return "words not in the quote"
@@ -473,6 +566,20 @@ def a_range(quote: str) -> bool:
             return True
         at = m.end() - 1                    # the level's first digit: it may open a range of its own
     return False
+
+
+def quote_period(quote: str) -> str:
+    """The span a KPI's quote itself names, ``full_year`` or ``year_to_date``; "" when its words do not settle it: they
+    name none, a quarter too, or a plan."""
+    q = _fold(quote)
+    said = _OTHER_SIDE.split(q, maxsplit=1)[0]
+    if "bringing" in q:         # "Year to date we opened 13 hubs, bringing the network to 46": two figures, two spans
+        return ""
+    if _QUARTER_SPAN.search(q) or _PLAN.search(said):
+        return ""
+    if _YTD_SPAN.search(said):                       # first: "the first six months of the fiscal year"
+        return "year_to_date"
+    return "full_year" if _YEAR_SPAN.search(said) else ""
 
 
 def _mark_guide(guide: list[dict], src: dict[str, tuple[str, str]]) -> None:
@@ -513,8 +620,8 @@ def check(answer: dict | None, message: str) -> dict | None:
         kept = []
         for i, item in enumerate(answer.get(field) or []):
             why = _why_not(field, item, src, bool(fmt.get("prepared_separately")))
-            if why:
-                dropped.append({"field": field, "index": i, "why": why})
+            if why or len(kept) >= MAX_ITEMS:
+                dropped.append({"field": field, "index": i, "why": why or OVER})
             else:
                 kept.append({**item, "from": "release" if item.get("source", "").startswith("R") else "call"})
         out[field] = kept
@@ -544,5 +651,6 @@ def check(answer: dict | None, message: str) -> dict | None:
                       # a kept call format counts like a dropped one does (#2146), so the two counts add up
                       "kept": sum(len(out[f]) for f in LIST_FIELDS) + (d.get("value") not in ("", "none", None))
                       + bool(fmt.get("prepared_separately") or fmt.get("moderated")),
-                      "dropped": len(dropped), "release": any(k.startswith("R") for k in src)}
+                      "dropped": sum(1 for x in dropped if x.get("why") != OVER),
+                      "release": any(k.startswith("R") for k in src), "rules": CHECK_VERSION}
     return out

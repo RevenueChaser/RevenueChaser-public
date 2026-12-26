@@ -141,9 +141,10 @@ def print_of(r: dict) -> dict:
             "iv": _num(r.get("implied_volatility")), "time": _ny_time(r.get("executed_at"))}
 
 
-def payload(session_date=None) -> dict | None:
+def payload(session_date=None, tickers=None) -> dict | None:
     """What the page draws for one session; ``None`` while no session is stored. An unknown ``session_date``
-    falls back to the newest session rather than an empty board."""
+    falls back to the newest session rather than an empty board. ``tickers`` reads those names' rows only (the v2 ticker
+    page); the counts stay the whole session's."""
     sessions = read.far_contract_sessions()
     if not sessions:
         return None
@@ -155,14 +156,14 @@ def payload(session_date=None) -> dict | None:
     source = info.get("source") if info.get("source") in SOURCES else "uw"
     # IBKR gives no premium (#1778): its sessions list the largest volume first.
     big = "prem" if source == "uw" else "vol"
-    rows = sorted((row_of(r) for r in read.far_contracts(chosen)),
+    rows = sorted((row_of(r) for r in read.far_contracts(chosen, tickers=tickers)),
                   key=lambda x: (-(x[big] or 0), x["t"], x["sym"]))
     # The spine's word on a fund (decision SP1: the spine owns ETF identity). Its whole ``etf`` table
     # (``read.etf_tickers``, #1998) says what is a fund whatever the row's own field says: IBKR rows and UW's prints
     # carry no ``issue_type`` at all, and UW sent BRZU and BSOL as stocks (17 Nov 2026). ``etf_class`` (#1031, the
     # ETFs of ``my_universe`` only) marks a leveraged, option-income or synthetic one so the page hides it until its
     # filter is switched on (avo's B). An index root stays Index. No spine file: the row's own group stands.
-    prints = [print_of(r) for r in read.far_prints(chosen, min_premium=PRINT_FLOOR)]
+    prints = [print_of(r) for r in read.far_prints(chosen, tickers=tickers, min_premium=PRINT_FLOOR)]
     names = {r["t"] for r in rows} | {p["t"] for p in prints}
     funds = {c["ticker"]: bool(c.get("hidden_by_default")) for c in read.etf_class(names)}
     etfs = read.etf_tickers(names) | set(funds)
@@ -184,6 +185,28 @@ def payload(session_date=None) -> dict | None:
     }
 
 
+#: What the board says while no session is stored; the page adds the hint under it.
+EMPTY_MESSAGE = "No data yet: the first session is still being collected."
+EMPTY_HINT = ("This board reads far-dated contracts (183 days or more, $50k premium or more) from the builder's "
+              "ibkr/far_contracts dataset, which reads each session's open interest and volume from IBKR after "
+              "the New York close. The first session appears once that sweep has run. Issue #746.")
+
+
+def v2_answer(session_date=None) -> dict:
+    """v2's LEAPS screen, drawn from the same :func:`payload` as v1's page, with the words v1 writes on the server:
+    the scope and source lines, each session's label, the help, and the empty page's own sentences."""
+    data = payload(session_date)
+    if data is None:
+        return {"ok": True, "session": None, "message": EMPTY_MESSAGE, "hint": EMPTY_HINT, "help": _help_lines()}
+    return {"ok": True, **data, "scope": SOURCES[data["source"]]["scope"], "print_floors": list(PRINT_FLOORS),
+            "sessions": [{**s, "label": session_label(s)} for s in data["sessions"]], "help": _help_lines()}
+
+
+def _help_lines() -> list[str]:
+    """The help's paragraphs as plain text."""
+    return [html.unescape(re.sub(r"<[^>]+>", "", p)) for p in HELP_TEXT.split("<p>")[1:]]
+
+
 def parse_session(text) -> date | None:
     try:
         return date.fromisoformat(str(text)) if text else None
@@ -191,7 +214,7 @@ def parse_session(text) -> date | None:
         return None
 
 
-HELP = help_html(
+HELP_TEXT = (
     "<p><b>Opened share</b> = (next session's open interest − open interest) ÷ the day's volume. +1: the volume "
     "became new positions. 0: positions changed hands. −1: positions were closed. Beyond ±1, open interest moved "
     "more than the day's volume, which trading alone cannot do: an exercise, an adjustment or a data error.</p>"
@@ -215,6 +238,7 @@ HELP = help_html(
     "bid</b> / <b>mid</b> is UW's side tag: an estimate, not who bought.</p>"
     "<p>There is no <b>Fetch</b> on this tab: the builder reads each session on its evening, hourly, on its own "
     "schedule. <b>Refresh</b> redraws the page from the stored table; it calls no provider.</p>")
+HELP = help_html(HELP_TEXT)
 
 _CSS = """
 body{margin:0;background:var(--bg);color:var(--fg);font:var(--fs-base)/1.4 var(--font-sans);font-variant-numeric:tabular-nums}
@@ -545,14 +569,18 @@ def _session_label(iso: str) -> str:
     return f"{('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')[d.weekday()]} {d.day} {_MONTHS[d.month - 1]} {d.year}"
 
 
+def session_label(s: dict) -> str:
+    """One row of the session picker: the day, its number of contracts and who gave them."""
+    return f"{_session_label(s['date'])} · {s['contracts']:,} contracts · {SOURCES[s.get('source', 'uw')]['tag']}"
+
+
 def render_html(data: dict) -> str:
     """The whole board for one session's ``payload``."""
     e = html.escape
     c = data["counts"]
     options = "".join(
         f'<option value="{e(s["date"])}"{" selected" if s["date"] == data["session"] else ""}>'
-        f'{e(_session_label(s["date"]))} · {s["contracts"]:,} contracts · {SOURCES[s.get("source", "uw")]["tag"]}'
-        f'</option>' for s in data["sessions"])
+        f'{e(session_label(s))}</option>' for s in data["sessions"])
     src = SOURCES[data.get("source", "uw")]
     stored, need = data["stored"], data["min_sessions"]
     if data["collecting"]:

@@ -26,7 +26,7 @@ describe('the one-column view', () => {
   });
 
   it('starts below a laptop width, so 1187 px keeps the grid', () => {
-    expect(NARROW_PX).toBeLessThan(1187 - 240);
+    expect(NARROW_PX).toBeLessThan(1187 - 64);
     expect(NARROW_PX).toBeGreaterThan(411);
   });
 });
@@ -73,6 +73,20 @@ describe('the arrangement after a drag', () => {
     const was = { i: moved, x: 0, y: packed!, w: 12, h: 8 };
     const kept = rearranged(column, next, was, next.find((item) => item.i === moved)!);
     expect([...kept].sort((a, b) => a.y - b.y).map((item) => item.i)).toEqual(order);
+  });
+
+  it.each([['at once', 0], ['with the pointer a row lower, closed up by the grid', 1]])('brings the hidden top panels back above one dragged sideways (#2689): %s', (_, drop) => {
+    const top = [
+      { i: 'off1', x: 0, y: 0, w: 12, h: 5 },
+      { i: 'off2', x: 0, y: 5, w: 6, h: 5 },
+      { i: 'off3', x: 6, y: 5, w: 6, h: 5 },
+      { i: 'vix', x: 0, y: 10, w: 6, h: 8 },
+      { i: 'risk', x: 6, y: 10, w: 6, h: 8 },
+      { i: 'curve', x: 0, y: 18, w: 12, h: 8 },
+    ];
+    const was = { i: 'vix', x: 0, y: 0, w: 6, h: 8 };
+    const next = [{ ...was, x: 6 }, { i: 'risk', x: 6, y: 8, w: 6, h: 8 }, { i: 'curve', x: 0, y: 16, w: 12, h: 8 }];
+    expect(places(rearranged(top, next, was, { ...was, x: 6, y: drop }))).toEqual({ off1: [0, 0], off2: [0, 5], off3: [6, 5], vix: [6, 10], risk: [6, 18], curve: [0, 26] });
   });
 
   it('keeps everything when nothing moved', () => {

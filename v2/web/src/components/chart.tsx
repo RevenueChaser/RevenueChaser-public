@@ -21,13 +21,18 @@ import { SegmentedControl } from './primitives';
 import {
   absoluteTick,
   compactTick,
+  drawOrder,
   alignedData,
   CategoricalChartBlocked,
   lastValue,
   SeriesShapeError,
   seriesSum,
   seriesTokens,
+  stackedData,
 } from './series';
+
+/** How strong each band's fill is, the widest first. */
+const BAND_FILL = [18, 35];
 
 /** The token's resolved value, because a canvas takes a colour string and not a `var()`. */
 function resolved(token: string, host: Element): string {
@@ -42,9 +47,50 @@ export type ChartBlockProps = {
   label: string;
 };
 
+/** The y range of bars: from zero, with a gap past the longest bar (VD10); an all-zero series still gets a scale. */
+export function barRange(min: number, max: number): [number, number] {
+  const low = Math.min(0, min);
+  const high = Math.max(0, max);
+  const gap = (high - low) * 0.05;
+  return low === high ? [-1, 1] : [low < 0 ? low - gap : 0, high > 0 ? high + gap : 0];
+}
+
+/** The y scale: linear, or for one price over decades logarithmic with a grid line at every doubling. */
+export function yScale(body: ChartBody, range?: uPlot.Scale['range']): uPlot.Scale {
+  return { ...(range === undefined ? {} : { range }), ...(body.doubling === true ? { distr: 3, log: 2 } : {}) };
+}
+
+/** A stacked bar's whole, over the bar. */
+function drawTops(u: uPlot, tops: readonly string[], colour: string, font: string) {
+  const ctx = u.ctx;
+  ctx.save();
+  ctx.fillStyle = colour;
+  ctx.font = font;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  tops.forEach((text, i) => {
+    const top = u.data[1]?.[i];
+    if (text !== '' && typeof top === 'number') ctx.fillText(text, u.valToPos(i, 'x', true), u.valToPos(top, 'y', true) - 4);
+  });
+  ctx.restore();
+}
+
+/** Each value as a short level line, 20 px wide as v1 drew the consensus of a quarter. */
+const levelPaths = (ratio: number): uPlot.Series.PathBuilder => (u, seriesIdx, from, to) => {
+  const stroke = new Path2D();
+  for (let i = from; i <= to; i += 1) {
+    const value = u.data[seriesIdx][i];
+    if (value == null) continue;
+    const [x, y] = [u.valToPos(u.data[0][i], 'x', true), u.valToPos(value, 'y', true)];
+    stroke.moveTo(x - 10 * ratio, y);
+    stroke.lineTo(x + 10 * ratio, y);
+  }
+  return { stroke, fill: null, clip: null, flags: 1 };
+};
+
 export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockProps) {
   const host = useRef<HTMLDivElement | null>(null);
-  const [axis, setAxis] = useState<'fixed' | 'fit'>(body.axis ?? 'fit');
+  const [axis, setAxis] = useState<'fixed' | 'fit'>(body.axis ?? (body.fixedRange === undefined ? 'fit' : 'fixed'));
 
   const tokens = useMemo(() => {
     try {
@@ -87,23 +133,25 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
     if (context === null) return;
 
     // The column form's arrays are handed over as they came (#1762); uPlot reads null as a gap.
-    const data = shape.data as uPlot.AlignedData;
+    // The edges of the bands stand before the series, so the lines are drawn over the fills.
+    // A stack has no bands: their edges are measured from zero, its parts are not.
+    const stacked = isBars && body.stacked === true;
+    const bands = stacked ? [] : (body.bands ?? []);
+    const edges = bands.flatMap((band) => [band.low, band.high]);
+    const order = drawOrder(body.series.length, stacked, body.series.flatMap((s, i) => (s.mark === 'levels' ? [i] : [])));
+    const data = (stacked ? stackedData(shape.data) : [shape.data[0], ...edges, ...order.map((i) => shape.data[i + 1])]) as uPlot.AlignedData;
     const fixed: uPlot.Scale['range'] =
       axis === 'fixed' && body.fixedRange !== undefined ? [body.fixedRange[0], body.fixedRange[1]] : undefined;
     // Bars grow from zero, so the scale always includes it; a mirrored chart already spans both signs.
     const range: uPlot.Scale['range'] =
       fixed ??
       (isBars
-        ? (_self: uPlot, min: number, max: number): [number, number] => {
-            // An all-zero series (no change at any strike) still gets a scale, not [0, 0].
-            const low = Math.min(0, min);
-            const high = Math.max(0, max);
-            return low === high ? [-1, 1] : [low, high];
-          }
+        ? (_self: uPlot, min: number, max: number) => barRange(min, max)
         : undefined);
     const seriesCount = body.series.length;
     const categories = body.categories;
     const markerList = body.markers ?? [];
+    const tops = stacked ? (body.tops ?? []) : [];
     const ratio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
 
     let chart: uPlot | null = null;
@@ -119,7 +167,7 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
               categories === undefined
                 ? { time: body.xKind === 'time' }
                 : { time: false, range: (): [number, number] => [-0.5, categories.length - 0.5] },
-            y: range === undefined ? {} : { range },
+            y: yScale(body, range),
           },
           axes: [
             {
@@ -146,20 +194,26 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
                     : undefined,
             },
           ],
+          bands: bands.map((_band, i) => ({
+            series: [2 * i + 2, 2 * i + 1] as [number, number],
+            fill: `color-mix(in srgb, ${resolved(tokens.names[0], element)} ${BAND_FILL[i]}%, transparent)`,
+          })),
           series: [
             {},
-            ...body.series.map((series, index) => {
+            ...edges.map(() => ({ stroke: 'transparent', width: 0, points: { show: false } })),
+            ...order.map((index) => {
+              const series = body.series[index];
               const colour = resolved(tokens.names[index], element);
               if (isBars) {
                 // The first series (calls) stands left of the second in its slot, the order the legend reads.
-                const align: -1 | 0 | 1 = seriesCount === 2 ? (index === 0 ? -1 : 1) : 0;
+                const align: -1 | 0 | 1 = seriesCount === 2 && !stacked ? (index === 0 ? -1 : 1) : 0;
                 return {
                   label: series.name,
                   stroke: colour,
                   fill: colour,
                   width: 1,
                   paths: uPlot.paths.bars!({
-                    size: [seriesCount === 2 ? 0.46 : 0.6, 100],
+                    size: [seriesCount === 2 && !stacked ? 0.46 : 0.6, 100],
                     align,
                     radius: 0,
                   }),
@@ -170,17 +224,21 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
                 label: series.name,
                 stroke: colour,
                 width: 1.6,
+                spanGaps: series.joined === true,
+                ...(series.mark === 'points' ? { paths: () => null, points: { show: true, size: 5, fill: colour } } : {}),
+                ...(series.mark === 'levels' ? { width: 2.5, paths: levelPaths(ratio), points: { show: false } } : {}),
                 // A partial series is drawn as partial, never as a finished line (contract §10).
                 dash: series.partialFrom === undefined ? undefined : [6, 4],
               };
             }),
           ],
           hooks:
-            markerList.length === 0
+            markerList.length === 0 && !tops.some(Boolean)
               ? undefined
               : {
                   draw: [
                     (u: uPlot) => {
+                      drawTops(u, tops, resolved('--fg', element), `${11 * ratio}px ${getComputedStyle(element).fontFamily}`);
                       const ctx = u.ctx;
                       const { top, height: plotHeight } = u.bbox;
                       ctx.save();
@@ -230,12 +288,18 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
 
   const legend = body.series.map((series, index) => {
     const column = shape.data[index + 1] ?? [];
-    if (isBars) {
+    if (isBars && body.legend !== 'last' && body.legend !== 'names') {
       const sum = seriesSum(column, body.mirrored === true);
       return { name: series.name, token: tokens.names[index], value: sum === null ? undefined : num(sum, 0) };
     }
-    const last = lastValue(column);
+    const last = body.legend === 'names' ? null : lastValue(column);
     return { name: series.name, token: tokens.names[index], value: last === null ? undefined : num(last, body.decimals ?? 2) };
+  });
+
+  const ranges = (body.bands ?? []).map((band, i) => {
+    const [low, high] = [lastValue(band.low), lastValue(band.high)];
+    const text = low === null || high === null ? undefined : `${num(low, body.decimals ?? 2)} – ${num(high, body.decimals ?? 2)}`;
+    return { name: band.name, token: tokens.names[0], value: text, strength: BAND_FILL[i] / 100 };
   });
 
   return (
@@ -261,7 +325,7 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
           ))}
         </ul>
       )}
-      <Legend entries={legend} />
+      <Legend entries={[...legend, ...ranges]} />
       {body.xKind === 'time' && asofMs !== null && (
         <p className="rc-chart-asof" data-rc="chart-asof">
           As-of rule at {DAY_ONLY.test(dataAsof ?? '') ? asofText(dataAsof, Date.now()) : `${amsterdamTime(asofMs)} Amsterdam`}.

@@ -29,10 +29,10 @@ for (const width of WIDTHS) {
       expect(src).toBe(`http://127.0.0.1:3000/d/jobs/jobs?theme=${theme}&part=rc&kiosk`);
 
       const box = await frame.boundingBox();
-      const side = (await page.locator('[data-rc="sidebar"]').boundingBox())!.width; // the boards' rail, 64 or 240 px
+      const side = (await page.locator('[data-rc="sidebar"]').boundingBox())!.width; // the boards' rail, 64 or 84 px
       expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 80 - side); // the pages are tabs above it, nothing beside it
-      // Nothing of ours is drawn beside it: no table, no copy of the rows.
-      await expect(page.locator('[data-rc="settings-screen"] table, [role="table"]')).toHaveCount(0);
+      // Its own rows are not drawn again: what stands under it is what v1 keeps there, each in its own section.
+      await expect(page.locator('[data-rc="grafana-rc"] table, [data-rc="grafana-rc"] [role="table"]')).toHaveCount(0);
     });
   }
 }
@@ -44,6 +44,9 @@ test('the tabs: Database, Fetch/Health, Logs, Appearance and formats on the top 
 
   const rows = page.locator('[data-rc="board-tabs"] button');
   await expect(rows).toHaveText(['Database', 'Fetch/Health', 'Logs', 'Appearance', 'Currency and number format']);
+  // Settings has no toolbar: its row of buttons is the tabs, on one line (VD1)
+  const tops = await rows.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().top));
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(0.5);
   // a first visit opens the Grafana frame
   await expect(rows.nth(1)).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('[data-rc="grafana-rc"] iframe')).toBeVisible();
@@ -193,6 +196,7 @@ test('data flow: the v1 diagram, drawn lines, a press lights its lines and ▸ o
   await expect(flow.locator('path.flow-edge.read')).toHaveAttribute('stroke-dasharray', '3 4');
   await expect(flow.locator('.flow-hb[data-file="prices.duckdb"]')).toContainText('1/1');
   await expect(flow.locator('[data-rc="flow-age"]')).toContainText('5m ago');
+  await expect(flow.locator('.rc-flowlegend')).toContainText('Source icons: Tabler Icons (MIT licence).'); // SE16
   await expect(flow.locator('[data-rc="flow-age"]')).toContainText('Stale: the last rebuild failed (OSError: locked)');
   // 1187: the four columns fit, no sideways scroll
   expect(await flow.locator('.rc-flow-body').evaluate((box) => box.scrollWidth <= box.clientWidth)).toBe(true);
@@ -358,6 +362,9 @@ test(`under the Fetch/Health frame: the universe, Apply, and the fills ${fillOn 
 
   const box = page.locator('[data-rc="settings-fetch-extras"]');
   await expect(box.locator('[data-rc="fx-applied"]')).toHaveText('A · operating + B · ETF + CEF + B · the rest · 7,640 names');
+  // every set is written whole on its chip (VD11), the one that is not offered too
+  await expect(box.locator('.rc-fx-useg')).toHaveCount(4);
+  expect(await box.locator('.rc-fx-useg, .rc-fx-uw').evaluateAll((all) => all.filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.textContent))).toEqual([]);
   // a draft, then Apply: kept in this browser under v1's key
   await box.locator('.rc-fx-useg[data-tier="R"]').click();
   await expect(box.locator('[data-rc="fx-draft"]')).toContainText('Draft:');

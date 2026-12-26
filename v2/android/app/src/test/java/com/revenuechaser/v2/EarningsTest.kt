@@ -1,0 +1,229 @@
+package com.revenuechaser.v2
+
+import com.revenuechaser.v2.ui.DESTS
+import com.revenuechaser.v2.ui.Dest
+import com.revenuechaser.v2.ui.EARN_HEAD
+import com.revenuechaser.v2.ui.EarningsUiState
+import com.revenuechaser.v2.ui.earnBeforePath
+import com.revenuechaser.v2.ui.FilterState
+import com.revenuechaser.v2.ui.Sort
+import com.revenuechaser.v2.ui.SpxBlock
+import com.revenuechaser.v2.ui.earnBar
+import com.revenuechaser.v2.ui.earnBody
+import com.revenuechaser.v2.ui.earnColumns
+import com.revenuechaser.v2.ui.earnEps
+import com.revenuechaser.v2.ui.earnMonths
+import com.revenuechaser.v2.ui.parseEarnBefore
+import com.revenuechaser.v2.ui.earnPath
+import com.revenuechaser.v2.ui.earnReach
+import com.revenuechaser.v2.ui.earnRevenue
+import com.revenuechaser.v2.ui.earnShown
+import com.revenuechaser.v2.ui.earnTicks
+import com.revenuechaser.v2.ui.obj
+import com.revenuechaser.v2.ui.objects
+import com.revenuechaser.v2.ui.parseEarnings
+import com.revenuechaser.v2.ui.toggled
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.time.LocalDate
+
+/** The web's invented page, written by `module_earnings_radar/tests/radar_rows.py`: six names, one to a section. */
+private val SAMPLE: JsonObject by lazy { Json.parseToJsonElement(File("../../web/src/earnings/earnings.sample.json").readText()).jsonObject }
+fun earningsAnswer(key: String) = parseEarnings(SAMPLE.obj(key)!!.toString().encodeToByteArray())
+private val NOW = LocalDate.of(2026, 12, 24)
+
+/** The words and figures are the server's; `module_earnings_radar/tests/test_radar_v2.py` holds them to v1's page. */
+class EarningsTest {
+    private val page = earningsAnswer("page").page!!
+    private fun name(ticker: String) = page.names.first { it.ticker == ticker }
+    private fun shown(f: FilterState = FilterState(), sort: Sort? = null) = earnShown(page, f, sort, NOW)
+
+    /** The page with its names in one section, so that an order can show. */
+    private val one = SAMPLE.obj("page")!!.let { o ->
+        val rows = o.objects("sections").flatMap { it.objects("rows") }
+        parseEarnings(JsonObject(o + ("sections" to JsonArray(listOf(JsonObject(mapOf("title" to JsonPrimitive("All"), "rows" to JsonArray(rows))))))).toString().encodeToByteArray()).page!!
+    }
+    private fun order(key: String, desc: Boolean) = earnShown(one, FilterState(), Sort(key, desc), NOW).single().names.map { it.ticker.takeLast(1) }.joinToString("")
+
+    // ── the page ──
+
+    @Test fun theSectionsKeepV1sOrderAndEveryColumnHasACell() {
+        assertEquals(listOf("ZQAA", "ZQDD", "ZQCC", "ZQEE", "ZQFF", "ZQBB"), page.names.map { it.ticker })
+        assertEquals("Tier C — Emerging — Other" to "1", shown()[4].let { it.title to it.count })
+        page.names.forEach { n -> assertEquals(n.ticker, page.columns.map { it.id }.toSet(), n.cells.keys) }
+        assertEquals(25, page.columns.size)
+        assertEquals("Every column stands under one of v1's groups", 25, page.groups.keys.sumOf { g -> page.columns.count { it.group == g } })
+    }
+
+    @Test fun aViewSaysEveryColumnOfV1Once() {
+        page.tabs.forEach { (tab, _) ->
+            val v1 = page.views.getValue(tab)
+            assertEquals(tab, v1.toSet(), earnBody(page, tab).map { it.id }.toSet() + v1.filter { it in EARN_HEAD })
+        }
+        assertEquals(listOf("insiderBuys", "score", "acceleration", "liquidity", "rotation", "gex"), earnBody(page, "scan").map { it.id })
+        assertTrue("The day and the last day to trade before it stand in every card's head (#2383)", setOf("datetime", "tradeBy").all { it in EARN_HEAD })
+        assertTrue(earnBody(page, "full").none { it.id == "tradeBy" })
+    }
+
+    @Test fun aCellKeepsItsWordsItsDrawingAndWhatV1ShowsUnderThePointer() {
+        val a = name("ZQAA").cells
+        assertEquals(Triple("62%", "pos", 62.0), a.getValue("cov").let { Triple(it.text, it.tone, it.fill) })
+        assertEquals(Triple(8, 9, "pos"), a.getValue("score").let { Triple(it.pips, it.of, it.lit) })
+        assertEquals(listOf("+18%", "-6%", "+31%", "+4%"), a.getValue("surprises").bars.map { it.text })
+        assertEquals("P F M S C", a.getValue("gex").levels.joinToString(" ") { it.key })
+        assertEquals("\$40.0 11/05" to "\$45.0 12/23", a.getValue("sinceEr").line!!.let { it.from to it.now })
+        assertEquals(setOf("surprises", "beatMiss", "sinceEr", "gex"), a.filterValues { it.drawn }.keys)
+        assertEquals("BINARY RISK", a.getValue("ticker").tips.single())
+        assertEquals("Each once, the cell's own first", 9, a.getValue("beatMiss").tips.size)
+        assertTrue(a.getValue("beatMiss").tips.first().startsWith("EPS surprise %, last 8 quarters (non-GAAP); a line stands where the EPS numbers change basis"))
+        assertEquals("One line, before the first quarter on the newest basis", listOf(6), a.getValue("beatMiss").chips.mapIndexedNotNull { i, chip -> i.takeIf { chip.cut } })
+        assertEquals("N/A" to null, name("ZQCC").cells.getValue("liquidity").let { it.text to it.fill })
+    }
+
+    @Test fun theHelpHoldsWhatV1ShowsOnTheHeadsAndTheFoldsAreRead() {
+        assertTrue(page.help.startsWith("One row per company reporting earnings"))
+        page.columns.filter { it.tip.isNotEmpty() }.forEach { assertTrue(it.id, "${it.label}: ${it.tip}" in page.help) }
+        assertEquals(listOf("Scoring formulas (Rotation + NRC)", "Methodology"), page.folds.map { it.first })
+        assertEquals("No block is left out", SAMPLE.obj("page")!!.objects("folds").sumOf { it.objects("blocks").size }, page.folds.sumOf { it.second.size })
+        assertEquals("OptVol", page.folds[1].second.filterIsInstance<SpxBlock.Table>().first().rows[0][0].text)
+    }
+
+    @Test fun aRunWithoutACardAndAPageThatIsNotThereSayWhatComesNext() {
+        assertEquals("No earnings events scheduled for 2026-12-24.", earningsAnswer("empty").message)
+        assertTrue(earningsAnswer("bare").let { it.page!!.names.isEmpty() && it.message.startsWith("No card in this Fetch") })
+        listOf("none", "old").forEach { key ->
+            assertNull(key, earningsAnswer(key).page)
+            assertTrue(key, "Fetch" in earningsAnswer(key).hint)
+        }
+        assertTrue(runCatching { parseEarnings("""{"ok":false,"message":"no"}""".encodeToByteArray()) }.isFailure)
+    }
+
+    // ── which names, in which order ──
+
+    @Test fun theChipsAndTheFourFiltersNarrowTheRowsAndTheCounts() {
+        fun left(f: FilterState) = shown(f).flatMap { it.names }.map { it.ticker }
+        assertEquals(listOf("ZQAA", "ZQDD"), left(FilterState(rules = setOf("score6"))))
+        assertEquals(listOf("ZQAA"), left(FilterState(rules = setOf("score6", "wl"))))
+        assertEquals(listOf("ZQAA", "ZQEE"), left(FilterState(index = "SP500")))
+        assertEquals(listOf("ZQBB"), left(FilterState(q = "bramble")))
+        assertEquals(listOf("1/1", "1/1", "0/1", "0/1", "0/1", "0/1"), shown(FilterState(rules = setOf("score6"))).map { it.count })
+    }
+
+    @Test fun aSectionV1FoldsIsClosedUntilASearchFindsANameInIt() {
+        val sections = SAMPLE.obj("page")!!.objects("sections").mapIndexed { i, s -> if (i == 5) JsonObject(s + ("closed" to JsonPrimitive(true))) else s }
+        val p = parseEarnings(JsonObject(SAMPLE.obj("page")!! + ("sections" to JsonArray(sections))).toString().encodeToByteArray()).page!!
+        fun closed(q: String) = earnShown(p, FilterState(q = q), null, NOW).map { it.closed }
+        assertEquals(List(5) { false } + true, closed(""))
+        assertEquals("ZQBB stands in it", List(6) { false }, closed("bramble"))
+        assertEquals(List(5) { false } + true, closed("nothing"))
+        assertTrue("No section of the page is folded without v1's word", shown().none { it.closed })
+    }
+
+    @Test fun anEarningsWeekFromASavedViewIsNotReadHere() {
+        val week = FilterState(earn = "0", earnFilter = true)
+        assertEquals(List(6) { "1" }, shown(week).map { it.count })
+        assertTrue(earnBar(page, week, NOW).none { it.on || it.id == "earnings" })
+    }
+
+    @Test fun aSortGoesByV1sNumbersAndAMissingOneIsLastEitherWay() {
+        assertEquals("ADEBFC", order("score", desc = true))
+        assertEquals("FBEDAC", order("score", desc = false))
+        assertEquals("ADB", order("edge", desc = true).take(3))
+        assertEquals("FEDCBA", order("ticker", desc = true))
+        assertEquals("A column v1 does not sort by leaves its order", "ADCEFB", order("sector", desc = true))
+        assertTrue("sector" !in earnColumns(page).map { it.key } && "datetime" in earnColumns(page).map { it.key })
+    }
+
+    // ── an open name ──
+
+    @Test fun anOpenNameHasV1sDrawer() {
+        val a = name("ZQAA").card
+        assertEquals(listOf("Action", "Direction", "Confidence"), a.tiles.map { it.label })
+        assertEquals("R2 R3 R4 R5 R6 R7 R8", a.rules.joinToString(" ") { it.rule })
+        assertEquals("R5 is a tag and R6 a warning: they stand at 0", listOf(0.0, 0.0), a.radar.filter { it.first.take(2) in setOf("R5", "R6") }.map { it.second })
+        assertEquals(setOf("4", "8"), a.figures.keys)
+        assertEquals("Over-implied rate", a.figures.getValue("8").move.last().first)
+        assertTrue(name("ZQCC").card.let { it.radar.isEmpty() && it.quarters.isEmpty() })
+        assertEquals("A name without quarters lists its averages, as v1", listOf("N/A", "not stored", "Insufficient history"), name("ZQCC").card.figures.getValue("8").move.map { it.second })
+    }
+
+    @Test fun theChartsHoldTheQuartersAndAnAwaitedRevenueIsNoBar() {
+        val q = name("ZQDD").card.quarters
+        val revenue = earnRevenue(q)
+        assertEquals(listOf("Actual", "Consensus"), revenue.series.map { it.first })
+        assertNull(revenue.values.last())
+        assertEquals("A figure is the server's: \$1.50B, not \$1.5B", "\$1.50B", revenue.saidAt("Actual", revenue.values, null))
+        assertEquals("No estimate, no second series", listOf("Actual"), earnRevenue(name("ZQAA").card.quarters).series.map { it.first })
+        assertEquals("\$1.33" to 1.33, q.last().said("eps") to earnEps(q).values.last())
+        assertEquals("pos" to true, q.last().let { it.moveTone to it.over })
+        assertEquals("An even quarter has no colour", "", q[3].moveTone)
+    }
+
+    @Test fun theMoveChartHasV1sSteps() {
+        assertEquals(listOf(-10.0, -5.0, 0.0, 5.0, 10.0), earnTicks(12.0))
+        assertEquals(listOf(-1.0, -0.5, 0.0, 0.5, 1.0), earnTicks(1.15))
+        assertEquals(1.15 * 12.5, earnReach(name("ZQAA").card.quarters), 1e-9)
+        assertEquals("Never a scale of nothing", 1.15, earnReach(emptyList()), 1e-9)
+    }
+
+    // ── the days of a Fetch ──
+
+    @Test fun theFetchOffersV1sWeeksAndAWholeMonthAtAPress() {
+        val months = earnMonths(LocalDate.parse("2026-12-24"))
+        assertEquals(listOf("2026-09", "2026-10", "2026-11", "2026-12", "2027-01", "2027-02"), months.map { it.first.toString() })
+        val december = months[3].second
+        assertEquals("Tuesday the first stands second in its week", listOf(null, "2026-12-01"), december.first().take(2).map { it?.toString() })
+        val days = december.flatten().filterNotNull()
+        assertEquals(23, days.size)
+        val one = toggled(emptySet(), days.take(1))
+        val all = toggled(one, days)
+        assertEquals(listOf(1, 23, 22, 0), listOf(one.size, all.size, toggled(all, days.take(1)).size, toggled(all, days).size))
+    }
+
+    /** The web's sentences (`earnings/FetchDays.tsx`), on the same answers as its test. */
+    @Test fun theFetchWindowSaysWhatStandsAndWhatWouldStandAfter() {
+        fun answer(names: String, picked: Int, uncovered: Int = 0, kept: String = "null") = parseEarnBefore(
+            200, """{"ok":true,"board":{"names":$names,"last_sync":"Thursday 06:35 ET"},"kept":$kept,"picked":{"days":1,"names":$picked,"days_not_covered":$uncovered}}""",
+        )
+        val one = answer("83", 1, kept = """{"id":"20261224T140205123456Z","names":80,"last_sync":""}""")
+        assertEquals("On the board now: 83 companies, last sync Thursday 06:35 ET.", one.stands)
+        assertEquals("A Fetch for today replaces them with at most 1 company.", one.comes("today"))
+        assertEquals(listOf(true, "80 companies", "20261224T140205123456Z"), listOf(one.loses, one.kept!!.said, one.kept!!.id))
+        assertEquals("A Fetch for the 2 picked days replaces them with at most 90 companies.", answer("83", 90).comes("the 2 picked days"))
+        val none = answer("83", 0, uncovered = 1)
+        assertEquals("The stored calendar has no report for today. A Fetch leaves the board as it is. The stored calendar does not reach 1 of these days.", none.comes("today"))
+        assertEquals(listOf(false, null), listOf(none.loses, none.kept))
+        assertEquals("The board shows no company now.", answer("0", 3).stands)
+        assertTrue(answer("null", 3).let { it.loses && "a page of an older version" in it.stands })
+        assertEquals(listOf("the store is locked", "HTTP 502"), listOf(parseEarnBefore(500, """{"ok":false,"error":"the store is locked"}""").down, parseEarnBefore(502, "<html>").down))
+        assertEquals("api/v1/proxy/api/earnings/v2/before-fetch?dates=2026-12-28,2026-12-29", earnBeforePath(listOf("2026-12-28", "2026-12-29")))
+    }
+
+    // ── the saved view and the place in the app ──
+
+    @Test fun aSavedViewKeepsWhatOnlyTheWebKnows() {
+        val saved = Json.parseToJsonElement(
+            """{"tab":"full","page":"gex","window":"4","hidden":["oi"],"sort":{"key":"score","direction":"asc"},"filters":{"index":"SP500","rules":{"bull":true},"q":"forge"}}""",
+        ).jsonObject
+        val ui = EarningsUiState().apply { show(saved) }
+        assertEquals(listOf("full", 4, Sort("score", desc = false), FilterState(rules = setOf("bull"), index = "SP500", q = "forge")), listOf(ui.tab, ui.window, ui.sort, ui.filters))
+        val back = ui.capture()
+        listOf("tab", "page", "window", "hidden", "sort").forEach { assertEquals(it, saved[it], back[it]) }
+        ui.show(null)
+        assertEquals(listOf("scan", 8, null, FilterState()), listOf(ui.tab, ui.window, ui.sort, ui.filters))
+        assertTrue("page" !in ui.capture())
+    }
+
+    @Test fun theBoardIsInMoreAndNoPathStartsARun() {
+        assertTrue("Earnings Radar" in DESTS.filterIsInstance<Dest.Group>().first { it.label == "More" }.boards.filter { it.native }.map { it.name })
+        assertEquals(listOf("api/v1/proxy/api/earnings/v2", "api/v1/proxy/api/earnings/v2?refresh=1"), listOf(earnPath(), earnPath(again = true)))
+    }
+}

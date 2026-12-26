@@ -58,11 +58,13 @@ export class SeriesShapeError extends Error {
  * ten-thousand-point history cheap on the main thread. The row form (`points: [[x, y], …]`) is split here, as
  * before; it is for short series. Every series reads the chart's one x-axis.
  */
-export function alignedData(body: Pick<ChartBody, 't' | 'series'>): Array<Array<number | null>> {
+export function alignedData(body: Pick<ChartBody, 't' | 'series' | 'bands'>): Array<Array<number | null>> {
   if (body.series.length === 0) return [];
   if (body.series.some((series) => 'c' in series)) {
     const t = body.t;
     if (t === undefined) throw new SeriesShapeError('it sends column series without the t array they share.');
+    const short = body.bands?.find((band) => band.low.length !== t.length || band.high.length !== t.length);
+    if (short !== undefined) throw new SeriesShapeError(`the range "${short.name}" does not line up with ${t.length} times.`);
     return [
       t,
       ...body.series.map((series) => {
@@ -77,6 +79,26 @@ export function alignedData(body: Pick<ChartBody, 't' | 'series'>): Array<Array<
   const first = body.series[0];
   const xs = 'points' in first ? first.points.map(([x]) => x) : [];
   return [xs, ...body.series.map((series) => ('points' in series ? series.points.map(([, y]) => y) : []))];
+}
+
+/** The order the series are drawn in: a stack from its top part down (`stackedData`), any other chart as it came, its `levels`
+ * under the rest. Each number is the series' own place, which its name and its colour go by. */
+export const drawOrder = (count: number, stacked: boolean, levels: readonly number[] = []): number[] => {
+  const places = Array.from({ length: count }, (_, i) => (stacked ? count - 1 - i : i));
+  return [...places.filter((i) => levels.includes(i)), ...places.filter((i) => !levels.includes(i))];
+};
+
+/** The columns of a stacked chart as uPlot draws them, `[x, top … base]`: each is its own value on top of those before it, and
+ * the highest comes first, so a lower one is painted over it. A gap counts as nothing. */
+export function stackedData(data: ReadonlyArray<ReadonlyArray<number | null>>): Array<Array<number | null>> {
+  if (data.length === 0) return [];
+  const [xs, ...columns] = data;
+  const sums: number[][] = [];
+  for (const column of columns) {
+    const under = sums.at(-1);
+    sums.push(column.map((value, i) => (value ?? 0) + (under?.[i] ?? 0)));
+  }
+  return [[...xs], ...sums.reverse()];
 }
 
 /** A series' last drawn value, for the legend: the newest entry that is not a gap. */
@@ -118,6 +140,7 @@ export function compactTick(value: number): string {
     return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
   };
   // Rounded first, so 999,950 reads 1M and not 1000k.
+  if (Math.round(abs / 100_000) * 100_000 >= 1_000_000_000) return `${sign}${trim(abs / 1_000_000_000)}B`;
   if (Math.round(abs / 100) * 100 >= 1_000_000) return `${sign}${trim(abs / 1_000_000)}M`;
   if (Math.round(abs) >= 1_000) return `${sign}${trim(abs / 1_000)}k`;
   return `${sign}${trim(abs)}`;

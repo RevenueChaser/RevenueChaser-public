@@ -83,7 +83,7 @@ def test_the_shared_reader_groups_the_breaks_by_ticker(monkeypatch):
     from revenuechaser.rcdata import read
     seen = {}
 
-    def fake(tickers):
+    def fake(tickers, periods=None, kind=None):
         seen["tickers"] = tickers
         return [{"ticker": "AAA", "period": date(2026, 6, 30), "kind": "stopped", "shares": 8.0, "cik": "1",
                  "filer_name": "Big Fund"}]
@@ -96,7 +96,7 @@ def test_the_shared_reader_groups_the_breaks_by_ticker(monkeypatch):
 def test_an_unreadable_store_gives_no_breaks_never_a_failed_board(monkeypatch):
     from revenuechaser.rcdata import read
 
-    def boom(tickers):
+    def boom(*_a):
         raise RuntimeError("store locked")
     monkeypatch.setattr(read, "filer_breaks_13f", boom)
     assert ownership.sec13f_filer_breaks(["AAA"]) == {}

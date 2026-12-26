@@ -19,6 +19,7 @@ import com.revenuechaser.v2.repo.parseLogs
 import com.revenuechaser.v2.repo.parseQueue
 import com.revenuechaser.v2.repo.picksOf
 import com.revenuechaser.v2.repo.queueState
+import com.revenuechaser.v2.ui.settings.PART_PRESSES
 import com.revenuechaser.v2.ui.settings.PicksSaver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -186,7 +187,7 @@ class SettingsDataTest {
             "api/watchlist/{kind}/remove/{ticker}",
             "api/watchlist/",
         )
-        val allPaths = SETTINGS_PRESSES.map { it.path } + listOf(LLM_SAVE_PATH, LLM_RESET_PATH)
+        val allPaths = (SETTINGS_PRESSES + PART_PRESSES).map { it.path } + listOf(LLM_SAVE_PATH, LLM_RESET_PATH)
         allPaths.forEach { path ->
             guarded.forEach { g ->
                 assertFalse("GUARDED path reached: $path", path.contains(g))

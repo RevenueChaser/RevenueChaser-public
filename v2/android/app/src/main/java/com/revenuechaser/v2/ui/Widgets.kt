@@ -36,8 +36,12 @@ data class WRow(
     val detail: String? = null,
 )
 
-/** One tile: value and sub line are already formatted; tone is +1 pos, -1 neg, 0 neutral. */
-data class WTile(val label: String, val value: String, val sub: String? = null, val tone: Int = 0)
+/** One tile: value and sub line are already formatted; tone is +1 pos, -1 neg, 0 neutral. [line] is its history, said in words by
+ * [lineSay]; [note] stands last. */
+data class WTile(
+    val label: String, val value: String, val sub: String? = null, val tone: Int = 0,
+    val line: List<Double>? = null, val lineSay: String? = null, val note: String? = null,
+)
 
 /** The panel body a widget draws: a table, tiles, or (yield curve) a line chart carried in rows' [WRow.line]. */
 data class WBody(
@@ -101,10 +105,10 @@ private fun jsStr(e: JsonElement?): String {
 
 // ── Forms (format.ts / table.tsx cellText) ──
 
-private fun fmtNum(value: Double?, precision: Int = 0): String =
+internal fun fmtNum(value: Double?, precision: Int = 0): String =
     if (value == null || !value.isFinite()) DASH else fixed(value, precision, grouped = true)
 
-private fun fmtCompact(value: Double?, symbol: String = ""): String {
+internal fun fmtCompact(value: Double?, symbol: String = ""): String {
     if (value == null || !value.isFinite()) return DASH
     val sign = if (value < 0) "-" else ""
     val a = abs(value)
@@ -222,10 +226,8 @@ private fun whenAt(seconds: Double?): Pair<String?, String?> {
     return z.format(WHEN) to z.format(HHMM)
 }
 
-private fun eventDetail(event: String?, period: String?): String? {
-    val whole = event?.takeIf { it.length > 15 }
-    return listOfNotNull(whole, period).joinToString(" · ").ifEmpty { null }
-}
+/** A tile's history without its gaps; none at all under two points (`line()` in widgets.ts). */
+private fun lineOf(e: List<JsonElement>): List<Double>? = e.mapNotNull { it.d() }.takeIf { it.size > 1 }
 
 // ── The six board slices ──
 
@@ -561,13 +563,13 @@ val BREADTH_WIDGET = WidgetDef(
                 "% above 50-day average",
                 pctOf(p.num("pct_above_50d")),
                 "${count(p["above_50d"], p["above_50d_of"])} · ${signed(move, 1)} pp vs prior session",
-                toneOf(move),
+                toneOf(move), lineOf(l.arrOr("pct_above_50d")),
             ),
             WTile(
                 "Advancers − decliners",
                 signed(adNet, 0),
                 "${fmtNum(adv)} up · ${fmtNum(dec)} down",
-                toneOf(adNet),
+                toneOf(adNet), lineOf(l.arrOr("ad_net")),
             ),
             WTile(
                 "Within 5% of 52-week high",
@@ -606,6 +608,9 @@ private val BOARD_TILES = listOf(
     "earnings" to "Earnings Radar cards",
 )
 
+/** Why the Radar's tile has no number: its job stopped storing the count (RC-ER0, `NO_CARDS` in widgets.ts). */
+const val NO_CARDS = "not counted since the Radar became an options list"
+
 private fun frozen(t: JsonObject): String {
     val mv = t.str("model_version")
     return "frozen ${day(t.str("as_of"))}${if (mv == null) "" else " · model $mv"}"
@@ -622,7 +627,7 @@ val BOARDS_WIDGET = WidgetDef(
     select = { data ->
         val tiles = asObj(asObj(data)["tiles"])
         val out = BOARD_TILES.map { (id, label) ->
-            val t = tiles[id] as? JsonObject ?: return@map WTile(label, DASH)
+            val t = tiles[id] as? JsonObject ?: return@map WTile(label, DASH, NO_CARDS.takeIf { id == "earnings" })
             when (id) {
                 "swing" -> {
                     val value = clampPart(t.str("regime") ?: DASH)
@@ -766,7 +771,7 @@ val CURVE_WIDGET = WidgetDef(
     title = "Yield curve",
     scope = "US TREASURY · PAR",
     description = "The US Treasury par yield curve on its newest session, with the 2s10s and 3m10y spreads.",
-    honestScope = "Par yields, not CMT; linear maturity axis, so the 1-month to 6-month points sit at its left edge.",
+    honestScope = "Par yields, not CMT; every maturity takes the same width, so the slope between two points is not per year.",
     select = { data ->
         val p = asObj(data)
         val spreads = p.objOr("spreads")
@@ -777,8 +782,7 @@ val CURVE_WIDGET = WidgetDef(
         val older = p.num("tenors_older") ?: 0.0
         val rows = p.arrOr("tenors").map { asObj(it) }
             .filter { it.num("months") != null }
-            .map { t ->
-                val months = t.num("months")!! / 12.0
+            .mapIndexed { step, t ->
                 val value = t.num("value")
                 val tenor = t.str("tenor") ?: DASH
                 WRow(
@@ -787,14 +791,14 @@ val CURVE_WIDGET = WidgetDef(
                         "tenor" to tenor,
                         "yield" to if (value == null) DASH else "${fmtNum(value, 2)}%",
                     ),
-                    line = value?.let { listOf(months, it) },
+                    line = value?.let { listOf(step.toDouble(), it) },
                 )
             }
         val olderText = if (older > 0) {
             val n = if (older == Math.floor(older)) older.toLong().toString() else older.toString()
             " $n ${if (older == 1.0) "maturity is" else "maturities are"} from an older session and left out."
         } else ""
-        val method = "US Treasury daily par yield curve, x in years to maturity. " +
+        val method = "US Treasury daily par yield curve, one step per maturity. " +
             "${spread("2s10s", "FRED T10Y2Y")}; " +
             "${spread("3m10y", "par 10Y − 3M, same session")}." + olderText
         val cols = listOf(Col("tenor", "Tenor", "text"), Col("yield", "Par yield, %", "number"))
@@ -816,6 +820,9 @@ private val SERIES_TILES = listOf(
     "MOVE" to "MOVE (bond volatility)",
 )
 
+/** Yields, credit spreads and MOVE: a rise is tighter money or more risk, so it reads as bad news (#2098, `UP_IS_BAD` in widgets.ts). */
+private val UP_IS_BAD = setOf("DGS2", "US10Y", "DGS30", "BAMLH0A0HYM2", "BAMLC0A0CM", "MORTGAGE30US", "MOVE")
+
 val SERIES_WIDGET = WidgetDef(
     id = "macro-series",
     board = "module_welcome",
@@ -835,7 +842,8 @@ val SERIES_WIDGET = WidgetDef(
                 label = t.str("label") ?: label,
                 value = inUnit(t.num("value"), unit),
                 sub = "${inUnit(change, unit, change = true)} vs prior print · ${day(t.str("as_of"))}",
-                tone = toneOf(change),
+                tone = if (series in UP_IS_BAD) -toneOf(change) else toneOf(change),
+                line = lineOf(t.arrOr("line")),
             )
         }
         WBody(tiles = out)
@@ -851,31 +859,19 @@ val CALENDAR_WIDGET = WidgetDef(
     description = "The twelve most important US releases and Fed Board appearances of the next seven days, in time order.",
     honestScope = "Fed Board members only; regional Fed presidents’ speeches have no source. Times in Amsterdam.",
     select = { data ->
-        val cols = listOf(
-            Col("when", "When", "text"),
-            Col("event", "Event", "text"),
-            Col("importance", "Importance", "number"),
-            Col("forecast", "Forecast", "text"),
-            Col("prev", "Prior", "text"),
-        )
+        // A phone line has no room for five columns: the event whole, and what belongs to it on the line under it.
         val rows = asObj(data).arrOr("events").map { asObj(it) }.mapIndexed { index, e ->
             val (date, time) = whenAt(e.num("ts"))
-            val event = e.str("event")
-            val importance = e.num("importance")
             WRow(
                 id = "${jsStr(e["ts"])}-${jsStr(e["event"])}-${jsStr(e["type"])}-$index",
-                cells = linkedMapOf(
-                    "when" to fmtCell("text", date),
-                    "time" to fmtCell("text", time),
-                    "event" to fmtCell("text", event),
-                    "about" to fmtCell("text", eventDetail(event, e.str("period"))),
-                    "importance" to fmtCell("number", importance, 0),
-                    "forecast" to fmtCell("text", e.str("forecast")),
-                    "prev" to fmtCell("text", e.str("prev")),
-                ),
+                cells = linkedMapOf("event" to (e.str("event") ?: DASH)),
+                detail = listOfNotNull(
+                    listOfNotNull(date, time).joinToString(" ").ifEmpty { null }, e.str("period"), "importance ${fmtNum(e.num("importance"))}",
+                    e.str("forecast")?.let { "forecast $it" }, e.str("prev")?.let { "prior $it" },
+                ).joinToString(" · "),
             )
         }
-        WBody(cols, rows)
+        WBody(listOf(Col("event", "Event", "text")), rows)
     },
 )
 
@@ -886,12 +882,13 @@ val MACRO_WIDGETS: List<WidgetDef> = listOf(
 /** Every Welcome panel in DashboardScreen's default order (top-to-bottom, left-to-right), without PRICE_WIDGET. */
 val ALL_WIDGETS: List<WidgetDef> = WIDGETS + STRESS_WIDGET + MACRO_WIDGETS
 
-/** A part's own as_of wins over its board's data_asof, as `asofOf` in widgets.ts. */
+/** A part's own as_of wins over its board's data_asof, and an own null is no date at all, as `asofOf` in widgets.ts. */
 internal fun asofOf(root: JsonObject): String? {
     val data = root["data"] as? JsonObject
-    val own = data?.str("as_of")
+    val own = data?.get("as_of")
     val isPart = (root["part"] as? JsonPrimitive)?.isString == true
-    if (isPart && own != null) return own
+    if (isPart && own is JsonNull) return null
+    if (isPart) data?.str("as_of")?.let { return it }
     return (root["data_asof"] as? JsonPrimitive)?.takeIf { it.isString }?.content
 }
 

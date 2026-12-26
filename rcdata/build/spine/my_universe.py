@@ -461,7 +461,7 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, rules: Rules | No
     known_etf = {r["ticker"]: r for r in _rows(con, "SELECT ticker, name, aum, aum_as_of, adv_usd_20d, source, "
                                                     f"source_as_of, fetched_at, series_id, gvkey "
                                                     f"FROM {etf_mod.TABLE}")}
-    vanished = _hold_vanished_row(live, known_etf, kept, set(renamed.values()))
+    vanished = _hold_vanished_row(live, known_etf, kept, set(renamed.values()), set(known), as_of)
     removed = {r["ticker"] for r in removes}
     listed = listed if listed is not None else listed_etfs()
     # rule E only ever adds: a fund that entered on a list and has since left it stays, on its live reason
@@ -639,30 +639,37 @@ def _hold_lost_volume(live: list[dict] | None, etfs: list[dict], kept: dict[str,
 
 
 def _hold_vanished_row(live: list[dict] | None, known_etf: dict[str, dict], kept: dict[str, dict],
-                       renamed: set[str] = frozenset()) -> list[str]:
-    """Carry forward, in ``kept``, every live ``etf_adv`` fund the ``etf`` table holds no row for at all today, and
-    return their tickers; :func:`_vanished_issue` turns them into the one issue that names them (avo's decision A,
-    #432).
+                       renamed: set[str], known: set[str], as_of: date) -> list[str]:
+    """Carry forward, in ``kept``, every live fund the ``etf`` table holds no row for at all today, and return their
+    tickers; :func:`_vanished_issue` turns them into the one issue that names them (avo's decision A, #432).
 
     ``etf`` is the union of Alpha Vantage's listing, N-CEN's ``IS_ETF`` series and the spine's ``etp`` rows, so a
     fund one source alone carries is missing from the table when that source comes back short. ``my_universe`` is in
     ``serving.SHRINKS_BY_CHOICE``, so the swap guard accepts the shrink and the fund gets a ``left`` row in the
     append-only ``my_universe_changes`` that no later build can take back. An input outage is not a change of the
-    rules, so the fund is held on its live row -- its own numbers, its ``entered_on`` and the ``run_id`` of the build
+    rules, so the fund is held on its live row -- its own numbers but the AUM below, its ``entered_on`` and the ``run_id`` of the build
     that measured them -- and no ``left`` row is written.
 
     ``known_etf`` is the **whole** ``etf`` table, not the rule's filtered rows: a fund whose row is there and is
-    today flagged an ETN or a CEF is answered by the rule and leaves as it always did. Only an ``etf_adv`` name is
-    held, as in :func:`_hold_lost_volume`. A ticker in ``renamed`` is no outage: its fund is on its new ticker.
+    today flagged an ETN or a CEF is answered by the rule and leaves as it always did. An ``etf_adv`` name is always
+    held, as in :func:`_hold_lost_volume`; an ``etf_aum`` one only while Compustat still prices its ticker
+    (:func:`etf.etf_series`) and ``security`` (``known``) types it nothing else: QQQ left on 22 Dec 2026 because Alpha
+    Vantage's list dropped it for four days (#2757), and a fund that closed stops being priced.
+    That fund's AUM is measured again from its shares and close (:func:`etf.shares_x_close`), so the size shown is not
+    the one of the day it vanished (#2788); it stays under the floor too (avo, 23 Dec 2026: "fiyatı geldikçe kalsın").
+    A ticker in ``renamed`` is no outage: its fund is on its new ticker.
     """
     if not live:
         return []
-    gone = sorted(r["ticker"] for r in live
-                  if r.get("rule") == "etf_adv" and r["ticker"] not in kept and r["ticker"] not in known_etf
-                  and r["ticker"] not in renamed)
+    out = {r["ticker"]: r.get("rule") for r in live if r["ticker"] not in kept and r["ticker"] not in known_etf
+           and r["ticker"] not in renamed}
+    priced = etf_mod.etf_series([t for t, rule in out.items() if rule == "etf_aum" and t not in known], as_of)
+    gone = sorted(t for t, rule in out.items() if rule == "etf_adv" or t in priced)
     by_ticker = {r["ticker"]: r for r in live}
     for ticker in gone:
         kept[ticker] = {c: by_ticker[ticker].get(c) for c, _ in SCHEMA}
+    for ticker, (aum, day) in etf_mod.shares_x_close([t for t in gone if out[t] == "etf_aum"], as_of).items():
+        kept[ticker].update(aum=aum, aum_as_of=day, reason=f"AUM {_money(aum)}")
     return gone
 
 
@@ -712,8 +719,8 @@ def _vanished_issue(gone: list[str], kept: dict[str, dict]) -> list[tuple[str, s
         return []
     shown = ", ".join(named[:MANY])
     return [("my_universe_etf_row_gone", ETF,
-             f"{len(named)} ETFs of the live {TABLE} entered on their 20-session dollar volume and the etf table "
-             f"holds no row for them at all today, so they are held on their live numbers instead of being "
+             f"{len(named)} ETFs of the live {TABLE} entered on their size or 20-session dollar volume and the etf "
+             f"table holds no row for them at all today, so they are held on their live numbers instead of being "
              f"dropped: {shown}"
              + (f" and {len(named) - MANY} more" if len(named) > MANY else ""))]
 

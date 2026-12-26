@@ -112,7 +112,6 @@ from datetime import date
 from pathlib import Path
 
 import duckdb
-import httpx
 
 from ....core import calendar
 from ... import private_names, serving
@@ -218,7 +217,6 @@ OPTIONAL = {
     "IDENTIFIERS": ("IDENTIFIER_ISIN", "IDENTIFIER_TICKER"),
 }
 MEMORY_LIMIT = "1GB"
-CHUNK = 1 << 20
 # C7: at most this many quarters a run, so one run is bounded in time and disk even when 27 are wanted; the next
 # run takes the next ones, since a held and typed set is skipped.
 MAX_SETS_PER_RUN = 4
@@ -259,37 +257,12 @@ def typed(name: str) -> bool:
 
 
 def _download(ctx: base.RunContext, pacer: sec.Pacer, name: str, url: str) -> Path:
-    """Stream the set to ``raw/sec/nport/<name>`` through ``.tmp`` and a rename; an answer that is not a zip is
-    refused and not kept. Counted and logged as ``base.http_get`` counts and logs.
-
-    shortcut: one attempt, no retry ladder (``base.http_get`` holds the body in memory); a failed run is asked
-    again by the next one, since nothing is kept."""
+    """Stream the set to ``raw/sec/nport/<name>`` through ``.tmp`` and a rename (``common.stream_zip``)."""
     path = sec13f_sets.raw_path(name, SUB)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     pacer.wait()
-    ctx.check_cap(sec.PROVIDER)
-    ctx.count(sec.PROVIDER, calls=1, logged=True)
-    started = time.monotonic()
-    try:
-        with ctx.http.stream("GET", url) as r:
-            base._log_http(ctx, sec.PROVIDER, "GET", url, f"HTTP {r.status_code}", started)
-            if r.status_code >= 400:
-                ctx.count(sec.PROVIDER, failures=1, logged=True)
-                raise base.SourceError(f"{LABEL} data set {name}: HTTP {r.status_code}")
-            with open(tmp, "wb") as f:
-                for chunk in r.iter_bytes(CHUNK):
-                    f.write(chunk)
-            last_modified = r.headers.get("last-modified")
-    except httpx.HTTPError as e:
-        base._log_http(ctx, sec.PROVIDER, "GET", url, type(e).__name__, started)
-        ctx.count(sec.PROVIDER, failures=1, logged=True)
-        tmp.unlink(missing_ok=True)
-        raise base.SourceError(f"{LABEL} data set {name}: {type(e).__name__}") from e
-    if not zipfile.is_zipfile(tmp):
-        size = tmp.stat().st_size
-        tmp.unlink()
-        raise base.SourceError(f"{LABEL} data set {name}: the answer is not a zip ({size} bytes)")
+    last_modified = common.stream_zip(ctx, sec.PROVIDER, url, tmp, f"{LABEL} data set {name}")
     base.write_raw_json(sec13f_sets._meta(path), {"url": url, "last_modified": last_modified,
                                                   "fetched_at": time.time(), "run_id": ctx.run_id,
                                                   "bytes": tmp.stat().st_size})
@@ -617,10 +590,6 @@ def _share_issues(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> None:
 _ETF_SHARE = "CASE WHEN s.series_id IS NULL THEN 1.0 ELSE s.share END"
 
 
-def _num(col: str) -> str:
-    return f"TRY_CAST(replace(trim({col}), ',', '') AS DOUBLE)"
-
-
 def _text(col: str) -> str:
     return f"nullif(trim({col}), '')"
 
@@ -637,7 +606,7 @@ def _fund_sql(quarter: str, fetched_at: float, run_id: str | None) -> str:
                {_text('f.SERIES_ID')} AS series_id, {_text('f.SERIES_NAME')} AS series_name,
                upper({_text('s.SUB_TYPE')}) AS form, {day('s.FILING_DATE')} AS filed,
                {day('s.REPORT_ENDING_PERIOD')} AS period_end, {day('s.REPORT_DATE')} AS report_date,
-               {_num('f.TOTAL_ASSETS')} AS total_assets, {_num('f.NET_ASSETS')} AS net_assets,
+               {sec13f_sets.num('f.TOTAL_ASSETS')} AS total_assets, {sec13f_sets.num('f.NET_ASSETS')} AS net_assets,
                CAST({float(fetched_at)!r} AS DOUBLE) AS fetched_at, {f"'{run_id}'" if run_id else 'NULL'} AS run_id
         FROM z_fund_reported_info f
         LEFT JOIN s ON trim(s.ACCESSION_NUMBER) = trim(f.ACCESSION_NUMBER)
@@ -768,11 +737,11 @@ def _debt_sql(quarter: str, holdings: Path) -> str:
     """One row per holding with a ``DEBT_SECURITY`` row (#1925): its maturity, coupon type, rate, default mark and
     whether it converts (mandatory or contingent), keyed by accession and holding id like ``swaps.parquet``."""
     def yes(col: str) -> str:
-        return f"coalesce(upper({_text(col)}) = 'Y', false)"
+        return f"coalesce({sec13f_sets.flag(col)}, false)"        # a blank is "not flagged" here, not unknown
     return f"""
         SELECT '{quarter}' AS quarter, h.accession, trim(d.HOLDING_ID) AS holding_id,
                {sec13f_sets._day('d.MATURITY_DATE')} AS maturity, {_text('d.COUPON_TYPE')} AS coupon_type,
-               {_num('d.ANNUALIZED_RATE')} AS rate, {yes('d.IS_DEFAULT')} AS is_default,
+               {sec13f_sets.num('d.ANNUALIZED_RATE')} AS rate, {yes('d.IS_DEFAULT')} AS is_default,
                {yes('d.IS_CONVTIBLE_MANDATORY')} OR {yes('d.IS_CONVTIBLE_CONTINGENT')} AS convertible
         FROM z_debt_security d
         JOIN (SELECT accession, holding_id FROM read_parquet({base.sql_path(holdings)})) h
@@ -801,9 +770,9 @@ def _holdings_sql(quarter: str) -> str:
                {_text('h.ISSUER_LEI')} AS issuer_lei,
                CASE WHEN regexp_full_match({cusip}, '[0-9A-Z]{{9}}') AND {cusip} <> '000000000' THEN {cusip} END
                    AS cusip,
-               i.isin, i.ticker, {_num('h.BALANCE')} AS balance, {_text('h.UNIT')} AS unit,
-               {_text('h.CURRENCY_CODE')} AS currency, {_num('h.CURRENCY_VALUE')} AS currency_value,
-               {_num('h.PERCENTAGE')} AS pct_of_net_assets, {_text('h.PAYOFF_PROFILE')} AS payoff_profile,
+               i.isin, i.ticker, {sec13f_sets.num('h.BALANCE')} AS balance, {_text('h.UNIT')} AS unit,
+               {_text('h.CURRENCY_CODE')} AS currency, {sec13f_sets.num('h.CURRENCY_VALUE')} AS currency_value,
+               {sec13f_sets.num('h.PERCENTAGE')} AS pct_of_net_assets, {_text('h.PAYOFF_PROFILE')} AS payoff_profile,
                {_text('h.ASSET_CAT')} AS asset_cat, {_text('h.ISSUER_TYPE')} AS issuer_type,
                {_text('h.INVESTMENT_COUNTRY')} AS country
         FROM z_fund_reported_holding h LEFT JOIN i ON i.holding_id = trim(h.HOLDING_ID)
@@ -818,10 +787,10 @@ def _swaps_sql(quarter: str, holdings: Path) -> str:
         WITH r AS (SELECT * FROM z_desc_ref_other
                    QUALIFY count(*) OVER (PARTITION BY trim(HOLDING_ID)) = 1)
         SELECT '{quarter}' AS quarter, h.accession, trim(s.HOLDING_ID) AS holding_id,
-               {_num('s.NOTIONAL_AMOUNT')} AS notional, upper({_text('s.CURRENCY_CODE')}) AS currency,
+               {sec13f_sets.num('s.NOTIONAL_AMOUNT')} AS notional, upper({_text('s.CURRENCY_CODE')}) AS currency,
                upper({_text('s.FIXED_OR_FLOATING_RECEIPT')}) AS leg_receipt,
                upper({_text('s.FIXED_OR_FLOATING_PAYMENT')}) AS leg_payment,
-               {_num('s.UNREALIZED_APPRECIATION')} AS unrealized,
+               {sec13f_sets.num('s.UNREALIZED_APPRECIATION')} AS unrealized,
                CASE WHEN regexp_full_match({cusip}, '[0-9A-Z]{{9}}') AND {cusip} <> '000000000' THEN {cusip} END
                    AS ref_cusip,
                upper({_text('r.ISIN')}) AS ref_isin, upper({_text('r.TICKER')}) AS ref_ticker,

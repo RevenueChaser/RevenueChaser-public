@@ -292,7 +292,7 @@ tr:last-child td{ border-bottom:0; }
       <div class="li"><span class="k">Net Theta /day</span><span class="v n">{{ iron_butterfly.net_theta | fmtnum }}</span></div>
       <div class="li"><span class="k">Breakevens</span><span class="v n">{{ iron_butterfly.lower_breakeven | fmtnum }} – {{ iron_butterfly.upper_breakeven | fmtnum }}</span></div>
     </div>
-    <p class="foot">{% if iron_butterfly.get("source") in ("model", "mixed") %}<b>No live quotes at the Fetch: {{ "all" if iron_butterfly.source == "model" else "some" }} legs are modeled (Black-Scholes on UW's IV); a model price is not a market price.</b>
+    <p class="foot">{% if iron_butterfly.get("source") in ("model", "mixed") %}<b>{% if from_chain %}The stored ThetaData chain table has no quotes: all legs are modeled (Black-Scholes on the chain's IV); a model price is not a market price.{% else %}No live quotes at the Fetch: {{ "all" if iron_butterfly.source == "model" else "some" }} legs are modeled (Black-Scholes on UW's IV); a model price is not a market price.{% endif %}</b>
     {% endif %}Wing width from expected move ({{ iron_butterfly.width_source.em_points | fmtnum }} pts @ IV {{ iron_butterfly.width_source.iv_used | fmtnum('{:,.2f}') }}) on the {{ iron_butterfly.width_source.band }} grid.
     {{ iron_butterfly.signal.action }}{% if iron_butterfly.signal.target %} → target {{ iron_butterfly.signal.target | fmtnum }}{% endif %}.</p>
     <details class="collapsible"><summary><h2 class="sum-h">Leg quotes</h2></summary><div class="box-inner ib-legs">
@@ -352,7 +352,7 @@ tr:last-child td{ border-bottom:0; }
     <td data-label="Call Wall">{{ target_walls.call_wall }}</td><td data-label="Call Wall Net GEX">{{ target_walls.call_wall_net }}</td></tr>{% endif %}
   </tbody>
 </table>
-<div class="box-note">Put Wall (main level) is taken from the 181-365 day band. The ALL row is the all-expiry max(+net) reference (UW gex-levels put_wall).</div>
+<div class="box-note">Put Wall (main level) is taken from the 181-365 day band. The ALL row is the all-expiry max(+net) reference ({{ 'ThetaData chain, our rule' if from_chain else 'UW gex-levels put_wall' }}).</div>
 
 </div>
 </details>
@@ -394,7 +394,7 @@ tr:last-child td{ border-bottom:0; }
 </table>
 <div class="at-glance" style="margin:8px 0 0"><b>(a)</b> {{ dealer_book.words_a }}</div>
 <div class="at-glance" style="margin:4px 0 0"><b>(b)</b> {{ dealer_book.words_b }}</div>
-<div class="box-note">Black-Scholes greeks (r = 0) from each UW contract's IV, summed over open interest: {{ dealer_book.contracts }} contracts, expiries {{ dealer_book.expiries }}. Which assumption holds is not known; the reports show both.</div>
+<div class="box-note">Black-Scholes greeks (r = 0) from each {{ 'ThetaData' if from_chain else 'UW' }} contract's IV, summed over open interest: {{ dealer_book.contracts }} contracts, expiries {{ dealer_book.expiries }}. Which assumption holds is not known; the reports show both.</div>
 </div>
 </details>
 {% endif %}
@@ -410,7 +410,7 @@ tr:last-child td{ border-bottom:0; }
   {% endfor %}
   </tbody>
 </table>
-<div class="box-note">UW does not document how it computes its gamma flip, and the open-interest and volume flips can differ. The regime follows the open-interest flip; the other rows are cross-checks and do not vote. Put Wall uses the UW 181-365 day band.</div>
+<div class="box-note">{% if from_chain %}The flip is our rule on the ThetaData chain, which has no volume flip.{% else %}UW does not document how it computes its gamma flip, and the open-interest and volume flips can differ.{% endif %} The regime follows the open-interest flip; the other rows are cross-checks and do not vote. Put Wall uses the {{ 'chain\'s' if from_chain else 'UW' }} 181-365 day band.</div>
 </div>
 </details>
 
@@ -498,7 +498,7 @@ tr:last-child td{ border-bottom:0; }
   <thead><tr><th>Expiry (session)</th><th>Net gamma</th><th>Hedge per 50 pt</th><th>Net charm</th><th>Net vanna</th><th>Effect</th></tr></thead>
   <tbody>{% for r in session_flow %}<tr><td data-label="Expiry (session)">{{ r.expiry }}</td><td data-label="Net gamma">{{ r.net_gex }}</td><td data-label="Hedge per 50 pt">{{ r.hedge_50pt }}</td><td data-label="Net charm">{{ r.net_charm }}</td><td data-label="Net vanna">{{ r.net_vanna }}</td><td data-label="Effect">{{ r.effect }}</td></tr>{% endfor %}</tbody>
 </table>
-<div class="box-note">Each session's expiring book through the target Friday (UW greek exposure by expiry). Charm sign caveat applies. Expiring open interest is not shown yet.</div>
+<div class="box-note">Each session's expiring book through the target Friday ({{ 'ThetaData chain' if from_chain else 'UW greek exposure' }} by expiry). Charm sign caveat applies. Expiring open interest is not shown yet.</div>
 </div>
 {% endif %}
 
@@ -657,16 +657,20 @@ Friday a week.</div>
 {% endif %}
 
 <h2>Level Migration vs Prior Snapshot</h2>
+{% if migration_days %}
 <table class="stack">
-  <thead><tr><th>Level</th><th>This Week</th><th>Previous</th><th>Δ</th></tr></thead>
+  <thead><tr><th>Level</th><th>{{ migration_days[0] }}</th><th>{{ migration_days[1] }}</th><th>Δ</th></tr></thead>
   <tbody>
   {% for m in migration %}
-  <tr><td data-label="Level">{{ m.level }}</td><td data-label="This Week">{{ m.now | fmtnum }}</td>
-    <td data-label="Previous">{{ m.prev | fmtnum }}</td>
+  <tr><td data-label="Level">{{ m.level }}</td><td data-label="{{ migration_days[0] }}">{{ m.now | fmtnum }}</td>
+    <td data-label="{{ migration_days[1] }}">{{ m.prev | fmtnum }}</td>
     <td data-label="Δ">{{ m.delta | fmtnum('{:+,.1f}') }}</td></tr>
   {% endfor %}
   </tbody>
 </table>
+{% else %}
+<p>{{ no_migration }}</p>
+{% endif %}
 
 <h2>Top-10 GEX Strikes</h2>
 <table class="stack">

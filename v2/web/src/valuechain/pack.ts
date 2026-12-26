@@ -123,7 +123,12 @@ export function pack(
 /** The part that holds a ticker's graph: 32-bit FNV-1a of its UTF-8 bytes mod `shards`, two lowercase hex digits
  * (`module_value_chain/layout.graph_shard`). The job hashes the upper-case ticker. */
 export function graphPartKey(ticker: string, prefix: string, shards: number): string {
+  return `${prefix}${(fnv1a32(ticker.toUpperCase()) % shards).toString(16).padStart(2, '0')}`;
+}
+
+/** 32-bit FNV-1a of the text's UTF-8 bytes, as the jobs hash it (`module_sec_13f/v2_split.fnv1a32`). */
+export function fnv1a32(text: string): number {
   let h = 0x811c9dc5;
-  for (const byte of new TextEncoder().encode(ticker.toUpperCase())) h = Math.imul(h ^ byte, 0x01000193) >>> 0;
-  return `${prefix}${(h % shards).toString(16).padStart(2, '0')}`;
+  for (const byte of new TextEncoder().encode(text)) h = Math.imul(h ^ byte, 0x01000193) >>> 0;
+  return h;
 }

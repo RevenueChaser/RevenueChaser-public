@@ -156,22 +156,24 @@ def _score_brier(asof_date: str) -> list[str]:
     return scored
 
 
-def _load_prev_snapshot(root: Path, asof_date: str) -> dict | None:
-    """Load the prior session's normalized snapshot for week-over-week deltas."""
-    prev_dir = root / "parsed"
-    if not prev_dir.exists():
-        return None
-    candidates = [d for d in prev_dir.iterdir() if d.is_dir() and d.name < asof_date]
-    if not candidates:
-        return None
-    newest = max(candidates, key=lambda d: d.name)
-    snap_file = newest / "snapshot.json"
-    if not snap_file.exists():
-        return None
+def _load_prev_snapshot(root: Path, asof_date: str, source: str) -> dict | None:
+    """The snapshot of the trading session before ``asof_date``, or None when that day is not stored or another source
+    built it (``day_source``): two providers' levels are not one series, and an older day is no session change (#2833).
+
+    The day's own snapshot file when there is one. A day the backfill stored (``_backfill_chain_history``) has none, so
+    it is built from the board file, as a Refresh builds it; no network."""
+    day = _trading_days_before(date.fromisoformat(asof_date), 1)[0]
     try:
-        return json.loads(snap_file.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return None
+        snapshot = json.loads((root / "parsed" / day / "snapshot.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        try:
+            if not store.has_day(day):
+                return None
+            snapshot = _rebuilt(day)[1]
+        except Exception as exc:  # noqa: BLE001 - the comparison is never worth the page
+            logger.warning("spx: the session before %s could not be built: %s", asof_date, exc)
+            return None
+    return snapshot if day_source(snapshot) == source else None
 
 
 def _export_chart(fig, chart_dir: Path, name: str, png: bool = True):
@@ -295,7 +297,7 @@ def build_day(raw: dict, requested_date: str, root: Path, ticker: str = TICKER,
     report_dir = root / "reports" / asof_date
     report_dir.mkdir(parents=True, exist_ok=True)
     png_ref = str(png_path or kept_png) if (png_path or kept_png) else None
-    prev_snapshot = _load_prev_snapshot(root, asof_date)
+    prev_snapshot = _load_prev_snapshot(root, asof_date, day_source(snapshot))
     md = render_markdown(snapshot, chart_png=png_ref, prev_snapshot=prev_snapshot, data_root=root)
     html = render_html(snapshot, chart_png=png_ref, chart_html=frag, prev_snapshot=prev_snapshot,
                        tornado_html=tornado_frag, envelope_html=env_frag, data_root=root)
@@ -428,21 +430,21 @@ def _run_chain(asof_date: str, root: Path, ticker: str, mode: str, force: bool,
     found = chain_day.newest_session(date.fromisoformat(asof_date))
     if found is None:
         raise SnapshotError(f"the {chain_day.SOURCE} chain holds no session on or before {asof_date} (looked back "
-                            f"{chain_day.LOOK_BACK_SESSIONS} sessions); nothing to build. The Fetch has queued the "
-                            f"chain's build, which reads a session after 17:20 New York")
+                            f"{chain_day.LOOK_BACK_SESSIONS} sessions); nothing to build. The Fetch has asked for the "
+                            f"chain, which a session has after 17:20 New York, and the next options build stores it")
     session, rows = found
     effective = session.isoformat()
     if not force and effective != asof_date and serves_from_disk(effective, root):
         return refresh(effective, data_root=root, ticker=ticker, mode=mode, builder_request=builder_request)
     _store_chain_day(session, rows, asof_date)
     newest = latest_stored_day(root)
+    try:                                   # before the build: the page compares with the session before (#2833)
+        _backfill_chain_history(ticker, but=effective)
+    except Exception as exc:  # noqa: BLE001 — backfill is best-effort
+        logger.warning("spx history backfill failed: %s", exc)
     result = build_day(load_raw_day(effective), asof_date, root, ticker=ticker, mode=mode,
                        update_latest=newest is None or effective >= newest, builder_request=builder_request)
     result["fetched"] = True
-    try:
-        _backfill_chain_history(ticker)
-    except Exception as exc:  # noqa: BLE001 — backfill is best-effort
-        logger.warning("spx history backfill failed: %s", exc)
     return result
 
 
@@ -453,10 +455,13 @@ def _store_chain_day(session: date, rows: list[dict], requested: str) -> None:
     store.put_raw_day(session.isoformat(), chain_day.manifest(session, requested, spot, oi_date), {})
 
 
-def _backfill_chain_history(ticker: str, days: int = HISTORY_LOOKBACK_DAYS) -> None:
+def _backfill_chain_history(ticker: str, days: int = HISTORY_LOOKBACK_DAYS, but: str | None = None) -> None:
     """Record the Net GEX of missing recent sessions the chain holds (the store-only twin of ``_backfill_history``):
-    such a session is stored as a marker day unless a day is stored already. No provider is called."""
+    such a session is stored as a marker day unless a day is stored already. No provider is called. ``but`` is the day
+    the Fetch builds itself, whose record that build writes."""
     for day in _missing_backfill_days(_load_history(), today_ny(), days):
+        if day == but:
+            continue
         try:
             if not store.has_day(day):
                 rows = chain_day.chain(date.fromisoformat(day))

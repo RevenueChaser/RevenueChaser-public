@@ -26,8 +26,8 @@ today. What this layer adds:
   added: the filers that tag one carry it inside their long-term line. With no long-term line tagged there is no
   total: a current line alone is not the whole. **When none of those lines is tagged at all** (#737), a second pass
   reads the balances a filer may tag instead (``FALLBACK_*``, ``_debt_lines``): a whole or noncurrent line of its
-  own ladder, plus a current and a short-term line. The second pass never runs for a company the first one answers,
-  so no total that exists today moves. Measured on the real-data check of 2026-10-28 (PR 249): the earlier
+  own ladder, plus a current and a short-term line. The second pass never runs for a company the first one answers.
+  **A total that its own sheet contradicts is not served** (#2658, ``_not_a_part``). Measured on the real-data check of 2026-10-28 (PR 249): the earlier
   three-term sum served HEI 3.4 million instead of 2.17 billion (its long-term line is
   ``LongTermDebtAndCapitalLeaseObligations``), no total for ORCL (``LongTermNotesPayable`` + ``DebtCurrent``), AAPL
   without its 7.98 billion of commercial paper, and JPM its 72 billion of short-term borrowings alone (its 461
@@ -86,6 +86,11 @@ FALLBACK_CURRENT_DEBT = ("line_of_credit_current", "loans_payable_current", "sen
 FALLBACK_SHORT_TERM_DEBT = ("short_term_bank_loans",)
 FALLBACK_DEBT_LINES = (FALLBACK_WHOLE_DEBT + FALLBACK_LONG_TERM_DEBT + FALLBACK_CURRENT_DEBT
                        + FALLBACK_SHORT_TERM_DEBT)
+# #2658: a line of the same sheet this far above the total proves the total is only a part of the debt (less is the
+# notes' discount, or fees). The filer's own long-term plus short-term sum then stands in; the others say only "a part".
+COMBINED_DEBT = "debt_combined_total"
+PROOF_LINES = ("notes_and_loans_payable", "unsecured_debt", "debt_current")
+PART_OF_DEBT = 1.1
 EPS_CONCEPTS = {
     "eps_basic": (["EarningsPerShareBasic", "EarningsPerShareBasicAndDiluted"], "USD/shares"),
     "eps_diluted": (["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted"], "USD/shares"),
@@ -172,7 +177,27 @@ def _rate(fx: dict, cur: str, start: str | None, end: str) -> float | None:
     return (sums[hi] - sums[lo]) / (hi - lo)
 
 
-def _in_usd(body: dict, fx: dict, only: str | None = None) -> dict:
+def _usd_reports(facts: dict) -> set[str]:
+    """The accessions whose money facts are mostly in USD (#2840): a USD figure in one is the filer's own. In a report
+    in another currency (SAP, TSM, JOYY until 2021) it is a translation. None when the filer's newest annual report is
+    not one of them: DPRO reports in CAD, and one of its 6-Ks tags the CAD figures as USD."""
+    reports: dict[str, list[int]] = {}
+    newest = ("", "")
+    for taxonomy in ("us-gaap", "ifrs-full"):
+        for body in ((facts.get("facts") or {}).get(taxonomy) or {}).values():
+            for unit, items in ((body or {}).get("units") or {}).items():
+                cur = _money_unit(unit)
+                for f in (items or []) if cur else []:
+                    n = reports.setdefault(f.get("accn") or "", [0, 0])
+                    n[0] += cur == "USD"
+                    n[1] += 1
+                    if _annual_report_fact(f):
+                        newest = max(newest, (f.get("filed") or "", f.get("accn") or ""))
+    in_usd = {accn for accn, (usd, every) in reports.items() if usd * 2 > every}
+    return in_usd if newest[1] in in_usd else set()
+
+
+def _in_usd(body: dict, fx: dict, only: str | None = None, usd_reports: set[str] = frozenset()) -> dict:
     """``body`` with its first convertible currency's facts converted and served under ``USD`` (#105). Per period
     the reporting currency wins: a USD fact is kept only for a span no converted fact covers, because an IFRS filer's
     USD figures are a single year (SAP 2017) or a convenience translation at the year-end rate (TSM). A per-share
@@ -181,8 +206,15 @@ def _in_usd(body: dict, fx: dict, only: str | None = None) -> dict:
     the facts do not carry. A currency with no rates stays as it is.
 
     ``only`` names the one currency to convert -- the filer's reporting currency (``reporting_currency``), for the
-    us-gaap branch of a 20-F/40-F filer that reports in it (#105, 21 Nov 2026). Then EVERY unit of that currency is
-    converted, money and per-share alike, because the gate is the filer's currency and not the body's first one."""
+    us-gaap branch of a 20-F/40-F filer that reports in it (#105, 21 Nov 2026). Either way EVERY unit of the currency
+    is converted, money and per-share alike: UBS tags one EPS concept in both ``CHF`` and ``CHF/shares`` (#2432).
+
+    ``usd_reports`` (``_usd_reports``): a USD figure of one of these is the filer's own (#2840). It replaces the
+    converted figure of the same report (GIL tags its cash in USD and, by currency, in seven others) and stays beside
+    an older report's, where the reader takes the newer filing (KMDA's 2024 revenue, tagged in ILS by mistake, was
+    served as 2.7 bn beside its 161 m). An annual report's converted figure gives way only to an annual report's. A
+    converted fact carries ``basis`` ``converted``, and a USD one more than 10 % away from the converted one
+    it stays beside ``restated``: a smaller step is the rate."""
     units = body.get("units") or {}
     out = dict(units)
     changed = False
@@ -194,19 +226,33 @@ def _in_usd(body: dict, fx: dict, only: str | None = None) -> dict:
         for f in items or []:
             r = _rate(fx, cur, f.get("start"), str(f.get("end")))
             if r is not None and isinstance(f.get("val"), (int, float)):
-                conv.append({**f, "val": f["val"] * r})
+                conv.append({**f, "val": f["val"] * r, "basis": "converted"})
         if conv:
-            usd = "USD" + (f"/{per}" if per else "")
+            only = cur                          # the IFRS path's rule: the body's first convertible currency alone
+        usd = "USD" + (f"/{per}" if per else "")
+        own = [f for f in out.get(usd) or [] if f.get("accn") in usd_reports and isinstance(f.get("val"), (int, float))]
+        stated = {(f.get("start"), f.get("end"), f.get("accn")) for f in own}
+        conv = [f for f in conv if (f.get("start"), f.get("end"), f.get("accn")) not in stated]
+        if conv:
             spans = {(f.get("start"), f.get("end")) for f in conv}
-            kept = [f for f in out.get(usd) or [] if (f.get("start"), f.get("end")) not in spans]
-            out[usd] = conv + kept
+            last: dict[tuple, tuple] = {}
+            for f in conv:
+                k = (f.get("start"), f.get("end"), _annual_report_fact(f))
+                last[k] = max(last.get(k, ("", "", 0)), (f.get("filed") or "", f.get("accn") or "", f["val"]))
+            mine, newer, others = {id(f) for f in own}, [], []
+            for f in out.get(usd) or []:
+                *filing, val = last.get((f.get("start"), f.get("end"), _annual_report_fact(f)), ("", "", None))
+                if (f.get("start"), f.get("end")) not in spans:
+                    others.append(f)
+                elif id(f) in mine and [f.get("filed") or "", f.get("accn") or ""] > filing:
+                    moved = val is not None and abs(f["val"] - val) > (PART_OF_DEBT - 1) * abs(val)
+                    newer.append({**f, "basis": "restated"} if moved else f)
+            out[usd] = newer + conv + others     # the reader takes the first of two facts filed on one day
             changed = True
-            if only is None:                    # the IFRS path's rule: the body's first convertible currency alone
-                break
     return {**body, "units": out} if changed else body
 
 
-def _bank_top_line(ifrs: dict, fx: dict) -> dict:
+def _bank_top_line(ifrs: dict, fx: dict, usd_reports: set[str] = frozenset()) -> dict:
     """The IFRS bank top line bodies for ``as_gaap`` (#2210, avo 17 Dec 2026): a bank's top line is net interest
     income plus net fee income, served in the two existing bank fields, never in ``revenue``. Applies ONLY when the
     filer tags both ``InterestRevenueExpense`` and ``FeeAndCommissionIncomeExpense`` (miners and biotechs tag
@@ -220,8 +266,8 @@ def _bank_top_line(ifrs: dict, fx: dict) -> dict:
     target is touched."""
     if "InterestRevenueExpense" not in ifrs or "FeeAndCommissionIncomeExpense" not in ifrs:
         return {}
-    net = _in_usd(ifrs["InterestRevenueExpense"], fx)
-    fee = _in_usd(ifrs["FeeAndCommissionIncomeExpense"], fx)
+    net = _in_usd(ifrs["InterestRevenueExpense"], fx, usd_reports=usd_reports)
+    fee = _in_usd(ifrs["FeeAndCommissionIncomeExpense"], fx, usd_reports=usd_reports)
     fees = {(f.get("start"), f.get("end"), f.get("accn")): f
             for f in (fee.get("units") or {}).get("USD") or []}
     items = []
@@ -237,7 +283,7 @@ def _bank_top_line(ifrs: dict, fx: dict) -> dict:
     if items:
         out["RevenuesNetOfInterestExpense"] = {**net, "units": {"USD": items}}
     if "RevenueFromInterest" in ifrs:
-        out["InterestAndDividendIncomeOperating"] = _in_usd(ifrs["RevenueFromInterest"], fx)
+        out["InterestAndDividendIncomeOperating"] = _in_usd(ifrs["RevenueFromInterest"], fx, usd_reports=usd_reports)
     return out
 
 
@@ -283,8 +329,9 @@ def as_gaap(facts: dict, fx: dict | None = None) -> dict:
     if not reads_ifrs(facts):
         return facts
     mapped = {**IFRS_AS_GAAP, **IFRS_ADD_ONLY, **IFRS_COLLECT}
-    gaap = {mapped[c]: _in_usd(body, fx or {}) for c, body in ifrs.items() if c in mapped}
-    top = _bank_top_line(ifrs, fx or {})
+    usd = _usd_reports(facts)
+    gaap = {mapped[c]: _in_usd(body, fx or {}, usd_reports=usd) for c, body in ifrs.items() if c in mapped}
+    top = _bank_top_line(ifrs, fx or {}, usd)
     gaap.update(top)
     # the summed top line is no reported fact: ``fact_rows`` marks it derived, with no first-reported columns
     return {**facts, "facts": {"us-gaap": gaap}, **({"bank_top_line_summed": True}
@@ -346,7 +393,8 @@ def gaap_in_usd(facts: dict, fx: dict | None = None) -> dict:
     if cur is None or cur not in (fx or {}):
         return facts
     branches = facts.get("facts") or {}
-    gaap = {c: _in_usd(body, fx or {}, only=cur) for c, body in (branches.get("us-gaap") or {}).items()}
+    usd = _usd_reports(facts)
+    gaap = {c: _in_usd(body, fx or {}, only=cur, usd_reports=usd) for c, body in (branches.get("us-gaap") or {}).items()}
     return {**facts, "facts": {**branches, "us-gaap": gaap}}
 
 
@@ -407,7 +455,8 @@ class _Index:
     end)`` the newest ``(filed, accn)`` and the USD value that newest filing gave (``start`` is ``""`` for an
     instant), and per ``(concept, end)`` the newest of any span ending that day. A quarter, its fiscal year and the
     balance sheet can all end on one day, so a lookup asks for its own span first (the Opus review's N5). Per
-    ``(concept, start, end, unit)`` also the oldest ``(filed, accn, value)``: the first-reported value (#277 A2)."""
+    ``(concept, start, end, unit)`` also the oldest ``(filed, accn, value)``: the first-reported value (#277 A2).
+    ``basis``: ``(accn, end, value)`` to the ``basis`` ``_in_usd`` gave the fact (#2840)."""
 
     def __init__(self, facts: dict):
         self.form: dict[str, str] = {}
@@ -415,6 +464,7 @@ class _Index:
         self.at_span: dict[tuple[str, str, str], tuple[str, str]] = {}
         self.usd_at_span: dict[tuple[str, str, str], float] = {}
         self.first_at_span: dict[tuple[str, str, str, str], tuple[str, str, float]] = {}
+        self.basis: dict[tuple, str] = {}
         for taxonomy in (facts.get("facts") or {}).values():
             for concept, body in (taxonomy or {}).items():
                 for unit, units in ((body or {}).get("units") or {}).items():
@@ -426,6 +476,8 @@ class _Index:
                             continue
                         if (filed, accn) > self.at_end.get((concept, end), ("", "")):
                             self.at_end[(concept, end)] = (filed, accn)
+                        if f.get("basis"):
+                            self.basis[(accn, _day(end), f.get("val"))] = f["basis"]
                         span = (concept, f.get("start") or "", end)
                         val = f.get("val")
                         if isinstance(val, (int, float)) and (filed, accn) < self.first_at_span.get(
@@ -639,8 +691,8 @@ def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None, if
     so a filer that moved its year end holds two balance dates in one record; a line of the other date is left out,
     as ``sec_edgar._fill_gross_profit`` leaves out a cost of another period (the Opus review's M1).
 
-    Two passes (#737). The first reads the lines of #239 and is unchanged, so **a company that has a total today
-    keeps exactly the value it has today**: the second pass runs only when the first returns nothing. The second
+    Two passes (#737). The first reads the lines of #239; the second runs only when the first returns nothing, so its
+    tags never move a total the first one gives. The second
     adds the fallback ladders (``FALLBACK_*``), the balances a filer may tag instead of ``LongTermDebtNoncurrent``
     and its neighbours. Measured on the stored companyfacts, 12 Nov 2026 (claude-coordinator
     ``notes/revenuechaser/2026-11-12_1400_fundamentals-tags-and-ifrs-measurement.md``): 654 scored fiscal years
@@ -649,12 +701,45 @@ def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None, if
     """
     first = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES, fallback=False, ifrs=ifrs)
     if first:
-        return first
+        return _not_a_part(first, out, index)
     second = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES + FALLBACK_DEBT_LINES, fallback=True,
                                  ifrs=ifrs)
     # A second-pass total of 0 would say "debt-free", which these tags cannot support: no line of the first pass
     # was tagged, so a zero here is the absence of a reading, not a filer's own zero. The total stays unknown.
-    return second if sum(r["value"] for r in second) > 0 else []
+    return _not_a_part(second, out, index) if sum(r["value"] for r in second) > 0 else []
+
+
+def _not_a_part(terms: list[dict], out: dict[str, dict], index: _Index) -> list[dict]:
+    """``terms``, unless a debt line of the same balance sheet shows that their sum is only a part of the debt (#2658:
+    GS was served its secured 11.6 bn beside 444.8 bn of combined debt, DE 5.5 bn beside 15.1 bn of current debt).
+
+    Measured 23 Dec 2026 against Compustat's debt, with and without the leases, within 5 %. Beside a larger
+    ``DebtLongtermAndShorttermCombinedAmount``: the sum was right on 46 of 575 sheets (35 of them one company's), the
+    combined amount on 361, so it is the total. Beside a larger line of ``PROOF_LINES``: the sum was right on 22 of 532
+    and no replacement on more than half, so the total stays unknown. Only a sheet's own lines count: a total that equals
+    the part of a contradicted sheet within 400 days was right on 170 of 310.
+
+    A line filed before the total must also be above the total as first reported: a debt line restated since then is
+    not contradicted by the old report's figure. A total below 0 is no debt (#2758: MGLD 2011, ESE 2014): the sheet's
+    positive combined amount stands in, itself checked once, or the total stays unknown.
+
+    A converted line and one the filer restated in USD since are no sum either (#2840): NBIS's 2023 noncurrent line is
+    the 642 m of its RUB report, and its current line the 7 m of the USD report that restated the year without Yandex.
+    CP's USD commercial paper beside its CAD debt is one, and so is DEO's 2022 debt, which only changed currency."""
+    total, end = sum(r["value"] for r in terms), max(r["period_end"] for r in terms)
+    # shortcut: the first values may come from different reports, compare line by line when a live sheet needs it (#2733).
+    first, filed = sum(r.get("first_value", r["value"]) for r in terms), max(r["filed"] for r in terms)
+
+    def above(field: str) -> bool:
+        line = out.get(field)
+        if line is None or line["period_end"] != end:
+            return False
+        return line["value"] > max(total, first if line["filed"] < filed else 0, 0) * PART_OF_DEBT
+    if above(COMBINED_DEBT):
+        return _not_a_part([out[COMBINED_DEBT]], out, index)
+    # A zero line is the same in every currency.
+    bases = {index.basis.get((r["accn"], r["period_end"], r["value"])) for r in terms if r["value"]}
+    return [] if total < 0 or bases >= {"converted", "restated"} or any(above(f) for f in PROOF_LINES) else terms
 
 
 def _best_of(lines: dict[str, dict], fields: tuple[str, ...]) -> dict | None:
@@ -761,12 +846,12 @@ def _ifrs_long_term_is_noncurrent(index: _Index, end: str | None, long_term: dic
 
 
 def _tagged(index: _Index, concept: str, end: str | None) -> dict | None:
-    """A tag the extraction does not collect, on ``end``, as a row (its USD value and newest filing)."""
+    """A tag the extraction does not collect, on ``end``, as a row (its USD value, newest filing and first report)."""
     value, p = index.usd_at_span.get((concept, "", end or "")), index.at_span.get((concept, "", end or ""))
     if value is None or p is None:
         return None
     return {"field": concept, "value": value, "period_end": _day(end), "accn": p[1], "filed": _day(p[0]),
-            "form": index.form.get(p[1])}
+            "form": index.form.get(p[1]), **_first(index, (concept,), "USD", None, end, p)}
 
 
 def _annual_end(facts: dict, rec: dict, concepts: list[str], unit: str) -> str | None:

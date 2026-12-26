@@ -172,6 +172,14 @@ def universe() -> list[dict]:
     return [r for r in rows if norm_cik(r.get("cik"))]
 
 
+def blank_checks() -> list[dict]:
+    """The SPACs of Tier B and D the spine types by Compustat's SIC alone. They are not in avo's list, but
+    ``sec/filings`` keeps reading their filing lists: the 8-K item 5.06 there is what takes one back when its merger closes (#2750)."""
+    from ... import read
+    return [r for r in read.universe(("B", "D")) if str(r.get("type_source") or "").startswith("compustat_sic(")
+            and norm_cik(r.get("cik"))]
+
+
 def ciks(rows: Iterable[dict]) -> list[str]:
     """The distinct CIKs of ``rows``, in number order."""
     return sorted({c for r in rows if (c := norm_cik(r.get("cik")))}, key=int)

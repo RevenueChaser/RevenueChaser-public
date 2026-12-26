@@ -63,7 +63,7 @@ SOURCE_COLORS = ("#6f7b32", "#646e2d", "#586228", "#4d5523", "#41481e")
 BOARD_COLOR = "#6d7585"
 #: The board files' hues (Data flow, journey), apart from the six SSD files' colours; one a file, in board order.
 BOARD_FILE_COLORS = ("#0e9f8e", "#c2410c", "#7c3aed", "#0369a1", "#be185d", "#4d7c0f", "#b45309", "#1d4ed8",
-                     "#a21caf", "#0f766e", "#9f1239", "#475569", "#a16207", "#15803d", "#7e22ce")
+                     "#a21caf", "#0f766e", "#9f1239", "#475569", "#a16207", "#15803d", "#7e22ce", "#65a30d")
 #: The source boxes of the flow diagram, by step: where a provider's datasets sit in the plan.
 SOURCE_GROUPS = (("Identity", (1, 2, 3, 4, 5, 7)), ("Index & fund holdings", (6,)), ("Prices", (8,)),
                  ("Fundamentals & earnings", (9,)), ("Ownership & short side", (10,)),
@@ -145,6 +145,7 @@ ICONS: dict[str, str] = {
     "gleif": "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0 -18 M3.6 9h16.8 M3.6 15h16.8 M12 3a15 15 0 0 1 0 18 M12 3a15 15 0 0 0 0 18",
     "senate": "M3 21l18 0 M3 10l18 0 M5 6l7 -3l7 3 M4 10l0 11 M20 10l0 11 M8 14l0 3 M12 14l0 3 M16 14l0 3",
     "dol": "M3 21l18 0 M3 10l18 0 M5 6l7 -3l7 3 M4 10l0 11 M20 10l0 11 M8 14l0 3 M12 14l0 3 M16 14l0 3",
+    "lda": "M3 21l18 0 M3 10l18 0 M5 6l7 -3l7 3 M4 10l0 11 M20 10l0 11 M8 14l0 3 M12 14l0 3 M16 14l0 3",
     "treasury": "M3 21l18 0 M3 10l18 0 M5 6l7 -3l7 3 M4 10l0 11 M20 10l0 11 M8 14l0 3 M12 14l0 3 M16 14l0 3",
     "cboe": "M21 12h-2c-.894 0 -1.662 -.857 -1.761 -2c-.296 -3.45 -.749 -6 -2.749 -6s-2.5 3.582 -2.5 8s-.5 8 -2.5 "
             "8s-2.452 -2.547 -2.749 -6c-.1 -1.147 -.867 -2 -1.763 -2h-2",
@@ -155,6 +156,8 @@ ICONS: dict[str, str] = {
     "tradingview": "M4 19l16 0 M4 15l4 -6l4 2l4 -5l4 4",                                  # Tabler ``chart-line``
     "finnhub": "M4 5m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z M16 3l0 4 M8 3l0 4 "
                "M4 11l16 0 M8 15h2v2h-2z",                                              # Tabler ``calendar-event``
+    # Kalshi's event contracts (Tabler ``percentage``).
+    "kalshi": "M17 17m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0 M7 7m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0 M6 18l12 -12",
     "federalregister": "M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0 M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0 M3 6l0 13 M12 6l0 13 "
                        "M21 6l0 13",                                                          # Tabler ``book``
 }

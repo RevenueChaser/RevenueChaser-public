@@ -1,7 +1,7 @@
-/** The Dashboard performance prototype (#1792), at `?view=dashboard`.
+/** Welcome, at `?view=dashboard` (it began as the performance prototype of #1792).
  *
- * Six widgets over the six envelopes the door serves today, through the client data hub (#1787) and its worker
- * (#1789), on a free drag-and-resize grid (avo, 6 Dec 2026 11:57, answer B). The grid library is
+ * v1's page of the day (`today/`, read live) over widgets of the boards' envelopes, which come through the client data
+ * hub (#1787) and its worker (#1789), on a free drag-and-resize grid (avo, 6 Dec 2026 11:57, answer B). The grid library is
  * react-grid-layout; why it and not gridstack.js is in `v2/README.md`. This screen and its library load only
  * when this view is opened (rule R8: `App.tsx` imports it lazily), so the shell's first load does not carry them.
  *
@@ -22,8 +22,11 @@ import { ALL_WIDGETS, MACRO_WIDGETS, STRESS_WIDGET, WIDGETS, type ChartWidget, t
 import { PanelFromSpec } from '../screen/BoardScreen';
 import { AddMenu, hiddenFrom, useHidden } from '../components/add';
 import { useScreenViews, type ScreenState } from '../components/views';
+import { useJobEnds } from '../components/jobs';
 import { useDensity } from '../theme/density';
-import { NARROW_PX, rearranged, stacked } from './layout';
+import { TODAY_H, TODAY_PANELS } from '../today/data';
+import { TodayFooter, TodayHeader, TodayPanel, useToday } from '../today/today';
+import { NARROW_PX, fitted, rearranged, stacked } from './layout';
 import './dashboard.css';
 
 const LAYOUT_KEY = 'rc-dashboard-layout';
@@ -49,7 +52,7 @@ const MACRO_LAYOUT: Layout = MACRO_WIDGETS.map((widget) => ({ i: widget.id, ...M
 
 /** The market state on top, then two across, three down: each ranked list half the work area and tall enough for
  * its twelve rows. */
-export const DEFAULT_LAYOUT: Layout = [
+const BOARDS_LAYOUT: Layout = [
   ...WIDGETS.map((widget, index) => ({
     i: widget.id,
     x: (index % 2) * 6,
@@ -69,9 +72,15 @@ export const DEFAULT_LAYOUT: Layout = [
   // 220 px chart, legend and method line with no empty band below (measured on the 1187 px screen).
   { i: 'price-history', x: 0, y: MACRO_TOP + SERIES_H, w: 12, h: 8, minW: 4, minH: 6 },
 ];
+/** v1's page of the day (its market tiles, calendar, headlines, earnings and builder files) stands over all of it. */
+export const DEFAULT_LAYOUT: Layout = [
+  ...TODAY_PANELS.map(({ id, x, y, w, h }) => ({ i: id, x, y, w, h, minW: 3, minH: 4 })),
+  ...BOARDS_LAYOUT.map((item) => ({ ...item, y: item.y + TODAY_H })),
+];
+const TITLES = new Map<string, string>([...ALL_WIDGETS, ...TODAY_PANELS].map((panel) => [panel.id, panel.title]));
 
 /** ADD's list: every panel, in the order the default screen reads. */
-const PANELS = stacked(DEFAULT_LAYOUT).map((item) => ({ id: item.i, label: ALL_WIDGETS.find((widget) => widget.id === item.i)?.title ?? item.i }));
+const PANELS = stacked(DEFAULT_LAYOUT).map((item) => ({ id: item.i, label: TITLES.get(item.i) ?? item.i }));
 
 /** Plan section 3 budgets the status bar compares against (R10). */
 const BUDGET = { doorP95Ms: 50, heapMb: 300 };
@@ -79,7 +88,7 @@ const BUDGET = { doorP95Ms: 50, heapMb: 300 };
 function savedLayout(): Layout {
   try {
     const raw = window.localStorage.getItem(LAYOUT_KEY);
-    // A panel added since it was saved takes its default place; what he arranged stays.
+    // A panel added since it was saved takes its default place, or one right under what he put there.
     if (raw !== null) return layoutFrom(JSON.parse(raw));
   } catch {
     // no site data in this browser: the default layout, nothing remembered
@@ -99,17 +108,25 @@ function withRiskRow(saved: Array<Record<string, unknown>>): Array<Record<string
     .map((item) => (typeof item?.y === 'number' && item.y >= below ? { ...item, y: item.y + CURVE_H } : item));
 }
 
+/** A layout saved before the panels of the day (step 15): they take the top, and what he arranged moves down as it is. */
+function withToday(saved: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  if (saved.length === 0 || saved.some((item) => TODAY_PANELS.some((panel) => panel.id === item?.i))) return saved;
+  return saved.map((item) => (typeof item?.y === 'number' ? { ...item, y: item.y + TODAY_H } : item));
+}
+
 /** A saved view's layout over the default: each panel takes the saved place and size when it is a whole number in
- * the 12-column grid, else its default one; a panel the view does not name keeps its default place (plan M3, M9). */
+ * the 12-column grid; any other panel keeps its default place, or takes one right under what stands there (plan M3, M9; #2689). */
 export function layoutFrom(raw: unknown): Layout {
-  const saved = withRiskRow(Array.isArray(raw) ? (raw as Array<Record<string, unknown>>) : []);
+  const saved = withToday(withRiskRow(Array.isArray(raw) ? (raw as Array<Record<string, unknown>>) : []));
   const whole = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
-  return DEFAULT_LAYOUT.map((item) => {
+  const named = DEFAULT_LAYOUT.flatMap((item) => {
     const s = saved.find((x) => x !== null && typeof x === 'object' && x.i === item.i);
-    if (s === undefined) return item;
+    if (s === undefined) return [];
     const { x, y, w, h } = s as { x: number; y: number; w: number; h: number };
-    return whole(x, 0, 11) && whole(w, 1, 12) && x + w <= 12 && whole(y, 0, 200) && whole(h, 1, 60) ? { ...item, x, y, w, h } : item;
+    return whole(x, 0, 11) && whole(w, 1, 12) && x + w <= 12 && whole(y, 0, 200) && whole(h, 1, 60) ? [{ ...item, x, y, w, h }] : [];
   });
+  const all = fitted(named, DEFAULT_LAYOUT.filter((item) => !named.some((n) => n.i === item.i)));
+  return DEFAULT_LAYOUT.map((item) => all.find((at) => at.i === item.i) ?? item);
 }
 
 function saveLayout(layout: Layout): void {
@@ -165,6 +182,11 @@ export default function DashboardScreen() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [heap, setHeap] = useState<number | null>(heapMb);
   const stats = useHubStats();
+  const today = useToday();
+  useJobEnds('dashboard', () => {
+    hub.refreshAll();
+    today.read();
+  });
   const { width, containerRef, mounted } = useContainerWidth({ debounceTimeout: 100 });
   // The grid's units (44 px) were measured with 52 px table rows; Normal and Tight rows are shorter, so they keep them.
   // Wide's 14 px type makes the macro tiles taller, so Wide takes larger units; measured live per step at 1187 px:
@@ -195,8 +217,10 @@ export default function DashboardScreen() {
 
   // shortcut: the hub still reads a hidden panel's board, so a tick shows it at once; skip it there if the reads cost.
   const widgets = ALL_WIDGETS.filter((widget) => !hidden.includes(widget.id));
+  const days = TODAY_PANELS.filter((panel) => !hidden.includes(panel.id));
+  const panels = widgets.length + days.length;
   const visible = layout.filter((item) => !hidden.includes(item.i));
-  const ready = widgets.filter((widget) => hub.widget(widget.id).status === 'ready').length;
+  const ready = widgets.filter((widget) => hub.widget(widget.id).status === 'ready').length + (today.answer === null || today.down !== null ? 0 : days.length);
   const rows = widgets.reduce((total, widget) => {
     const state = hub.widget(widget.id);
     return total + (state.status === 'ready' && state.body.kind === 'table' ? state.body.rows.length : 0);
@@ -224,7 +248,7 @@ export default function DashboardScreen() {
       appBar={
         <AppBar
           command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} />}
-          freshness={{ tone: ready === widgets.length ? 'pos' : 'amber', label: `${ready} of ${widgets.length} panels` }}
+          freshness={{ tone: ready === panels ? 'pos' : 'amber', label: `${ready} of ${panels} panels` }}
           nowMs={nowMs}
           account="avo"
         />
@@ -232,10 +256,10 @@ export default function DashboardScreen() {
       toolbar={
         <>
           <ScreenToolbar
-            name="Dashboard"
-            state="prototype"
-            count={widgets.length}
-            scope="SEVEN BOARDS"
+            name="Welcome"
+            state={ready === panels ? 'ready' : 'reading'}
+            count={panels}
+            scope="THE DAY AND THE BOARDS"
             off={views.off}
             layouts={views.layouts}
             add={
@@ -248,8 +272,10 @@ export default function DashboardScreen() {
             }
             onRefused={views.setNote}
             onAction={(action) => {
-              if (action === 'REFRESH') hub.refreshAll();
-              else views.onPress(action);
+              if (action === 'REFRESH') {
+                hub.refreshAll();
+                today.read();
+              } else views.onPress(action);
             }}
           />
           {views.dialog}
@@ -259,7 +285,7 @@ export default function DashboardScreen() {
       statusBar={
         <StatusLine
           rows={rows}
-          build={`${ready} of ${widgets.length} panels`}
+          build={`${ready} of ${panels} panels`}
           asof={oldest === null ? 'unknown' : `${age(oldest, nowMs)} (oldest panel)`}
           cost={[
             { label: 'requests', value: String(stats.requests) },
@@ -279,7 +305,8 @@ export default function DashboardScreen() {
       }
     >
       <div className="rc-dashboard" data-rc="dashboard" ref={containerRef}>
-        {widgets.length === 0 && (
+        <TodayHeader today={today} nowMs={nowMs} />
+        {panels === 0 && (
           <NextStepCard
             title="No panels"
             what="Every panel is off. ADD brings one back."
@@ -287,7 +314,7 @@ export default function DashboardScreen() {
             onAction={() => setHidden([])}
           />
         )}
-        {mounted && widgets.length > 0 && (
+        {mounted && panels > 0 && (
           <GridLayout
             width={width}
             layout={narrow ? stacked(visible) : visible}
@@ -297,6 +324,11 @@ export default function DashboardScreen() {
             onDragStop={keep}
             onResizeStop={keep}
           >
+            {days.map(({ id }) => (
+              <div key={id} className="rc-dashboard-item" data-widget={id}>
+                <TodayPanel id={id} today={today} nowMs={nowMs} />
+              </div>
+            ))}
             {widgets.map((widget) => (
               <div key={widget.id} className="rc-dashboard-item" data-widget={widget.id}>
                 <WidgetPanel widget={widget} nowMs={nowMs} />
@@ -304,6 +336,7 @@ export default function DashboardScreen() {
             ))}
           </GridLayout>
         )}
+        <TodayFooter answer={today.answer} />
       </div>
     </Shell>
   );

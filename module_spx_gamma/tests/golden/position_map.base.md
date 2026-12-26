@@ -318,13 +318,8 @@ Alternate widths: **25 pts** (credit 24, R:R 1 : 2.18) · **50 pts** (credit 22,
 
 ## Level Migration vs Prior Snapshot
 
-| Level | This Week | Previous | Δ |
-|---|---|---|---|
-| Net GEX | 374 | N/A | N/A |
-| Gamma Flip | 7,821 | N/A | N/A |
-| Call Wall | 7,900 | N/A | N/A |
-| Put Support | 7,500 | N/A | N/A |
-| Gamma Magnet | 7,900 | N/A | N/A |
+No earlier day of the same source.
+
 
 ## Net Delta — Weekly Trend
 

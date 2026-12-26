@@ -34,11 +34,12 @@ import { runRefresh } from './refresh';
 import { barFilters, defaults, facetCounts, filtersFrom, gicsNodes, passAll, scopeSentence, themeNodes, toDate, without, type FilterMeta, type FilterRow, type FilterState } from './filters';
 import { useNarrow } from '../components/table';
 import { useBoardFilters } from './filterState';
-import { UNIVERSE_JOBS, V2_BOARDS, boardFrom, openBoard } from '../components/boards';
+import { UNIVERSE_JOBS, V2_BOARDS, askedFrom, boardFrom, openBoard } from '../components/boards';
 import type { ScreenKit } from './kit';
 import { SCREEN_KITS } from './kits';
 import { AddMenu, hiddenFrom, useHidden } from '../components/add';
 import { useScreenViews, type ScreenState } from '../components/views';
+import { useJobEnds } from '../components/jobs';
 import { ScreensRail, criteriaOf } from './ScreensRail';
 import { columnsAt, type ScreenerView } from './select';
 import { panelName, useWatchLists, WatchSheet } from './watch';
@@ -97,9 +98,9 @@ export function tabLabel(title: string, rows: number): string {
 }
 
 /** v1 filters only its main list, the first table panel (Quality-growth); another tab shows every row
- * and draws no filter bar, so a bar is never on screen with its filters ignored. */
-export function filtersApply(tables: readonly PanelSpec[], open: PanelSpec | undefined): boolean {
-  return open !== undefined && open === tables[0];
+ * and draws no filter bar, so a bar is never on screen with its filters ignored. `every`: the kit's `filterEveryTab`. */
+export function filtersApply(tables: readonly PanelSpec[], open: PanelSpec | undefined, every = false): boolean {
+  return open !== undefined && (every || open === tables[0]);
 }
 
 /** A sort carries over to another tab only when that tab has the column (`price.d1` by its head key). */
@@ -110,6 +111,7 @@ export function sortFor(sort: Sort | null, columns: readonly ColumnSpec[]): Sort
 }
 
 const NO_RAILS: Record<string, Obj> = {};
+const NONE_KEPT: Record<'screens' | 'rail', readonly string[]> = { screens: [], rail: [] };
 const POOL_GROUPS = [{ key: '', label: '' }, { key: 'pool', label: '' }];
 
 /** W8: the 1884 px laptop has room for the Sector column. */
@@ -141,6 +143,9 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const [tab, setTab] = useState(0);
   const [sort, setSort] = useState(() => sortFromSearch(search));
   const [selected, setSelected] = useState<string | null>(null);
+  // The company of the address: its list and its row open once the board is there; `away` is one no list holds.
+  const [asked, setAsked] = useState(() => askedFrom(search));
+  const [away, setAway] = useState<string | null>(null);
   const nowMs = useMemo(() => Date.now(), []);
   const [editing, setEditing] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -172,6 +177,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       if (note === null) setReload((n) => n + 1);
     });
   }
+  useJobEnds(board, () => setReload((n) => n + 1));
 
   useEffect(() => {
     let live = true;
@@ -245,13 +251,18 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const open = tables[Math.min(tab, Math.max(tables.length - 1, 0))];
   const body = open?.body as TableBody | undefined;
   // v1 filters only the main list; a side list (no gates, index or theme) shows every row, as v1 does.
-  const filtered = filtersApply(tables, open);
+  const filtered = filtersApply(tables, open, kit.filterEveryTab);
   const retune = filtered ? tuning?.rows : undefined;
   const rows = useMemo(() => (body === undefined ? [] : retune === undefined ? body.rows : retune(body.rows)), [body, retune]);
   const facts: Record<string, FilterRow> = (open && view?.facts[open.id]) || {};
-  // The menus list the main list's names and the run's themes; undefined until they are in (`useBoardFilters`).
+  // The menus list the names the filters apply to (the main list's, or every tab's) and the run's themes; undefined until
+  // they are in (`useBoardFilters`).
+  const every = kit.filterEveryTab ? view?.facts : undefined;
   const mainFacts = tables[0] && view?.facts[tables[0].id];
-  const sectors = useMemo(() => (mainFacts === undefined ? undefined : gicsNodes(Object.values(mainFacts))), [mainFacts]);
+  const sectors = useMemo(
+    () => (mainFacts === undefined ? undefined : gicsNodes(Object.values(every === undefined ? mainFacts : Object.assign({}, ...Object.values(every))))),
+    [mainFacts, every],
+  );
   const themes = useMemo(() => (headData === null ? undefined : themeNodes(head.meta.themes)), [headData, head.meta.themes]);
   const { filters, change, search: searchFor, linked, setLinked, notes } = useBoardFilters(board, kit.rules, sectors, themes);
   // v1: typing waits for a 150 ms pause before the rows are filtered again (`renderSoon`).
@@ -284,6 +295,18 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
     return facetCounts(editing, rows.filter((item) => keeps(item, base)).flatMap((item) => facts[item.id] ?? []), head.meta, now);
     // `head.meta` is rebuilt every render; its data is `headData`.
   }, [editing, rows, keeps, filters, facts, headData, now]);
+  useEffect(() => {
+    if (asked === null || view === null) return;
+    setAsked(null);
+    const lists = view.panels.filter((panel) => panel.body.kind === 'table');
+    const holds = (list: readonly { id: string }[] | undefined) => list?.some((item) => item.id === asked) === true;
+    const main = lists.findIndex((panel) => holds((panel.body as TableBody).rows));
+    const at = main >= 0 ? main : lists.findIndex((panel) => holds(view.pools[panel.id]));
+    if (at < 0) return setAway(asked);
+    setTab(at);
+    setSelected(asked);
+    if (main < 0) setShowPool(true);
+  }, [asked, view]);
   const pool = (open && view?.pools[open.id]) || [];
   const row = selected === null ? undefined : [...rows, ...pool].find((item) => item.id === selected);
   const rail = (open && selected !== null && view?.rails[open.id]?.[selected]) || null;
@@ -323,8 +346,8 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const railOpen = row !== undefined && !wide && !narrow;
   // One list for the board's tabs: a column taken off is off on every tab that has it.
   const [hidden, setHidden] = useHidden(board);
-  // The stepped-aside columns ADD brought back; for this visit only.
-  const [kept, setKept] = useState<readonly string[]>([]);
+  // The stepped-aside columns ADD brought back, beside the saved screens and beside the detail; for this visit only.
+  const [kept, setKept] = useState(NONE_KEPT);
   // A column the board no longer has is not saved: the server would refuse a bad id, and with it the whole view.
   // Before the board is here nothing is known yet, so the list is saved as it is.
   const known = (key: string) => tables.length === 0 || [...kit.wide, ...Object.values(kit.added ?? {}).flat(), ...tables.flatMap((panel) => (panel.body as TableBody).columns)].some((c) => c.key === key);
@@ -350,7 +373,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       setQuery(q);
       tuning?.restore(s.thresholds);
       setHidden(hiddenFrom(s.hidden));
-      setKept([]);
+      setKept(NONE_KEPT);
     },
   );
 
@@ -359,19 +382,26 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const railBeside = hasScreens && !railOpen;
   // At 1187 px some columns make room for the saved screens. ADD lists them unticked, and a tick brings one back.
   const steps = hasScreens && !wide && !narrow ? kit.besideScreens?.[body.rowsFrom ?? ''] : undefined;
-  const aside = useMemo(() => (steps ?? []).filter((key) => !kept.includes(key)), [steps, kept]);
-  const off = useMemo(() => (railBeside ? [...hidden, ...aside] : hidden), [hidden, railBeside, aside]);
+  const aside = useMemo(() => (steps ?? []).filter((key) => !kept.screens.includes(key)), [steps, kept]);
+  // The same beside the open detail, which takes more room: the web's added columns step aside there too.
+  const railSteps = useMemo(() => {
+    const from = body?.rowsFrom ?? '';
+    return railOpen ? [...(kit.besideRail?.[from] ?? []), ...(kit.added?.[from] ?? []).map((c) => c.key)] : [];
+  }, [railOpen, body, kit]);
+  const off = useMemo(
+    () => [...hidden, ...(railBeside ? aside : railSteps.filter((key) => !kept.rail.includes(key)))],
+    [hidden, railBeside, aside, railSteps, kept],
+  );
   const allColumns = useMemo(
-    () => {
-      if (body === undefined) return [];
-      const from = body.rowsFrom ?? '';
-      const all = columnsAt(body.columns, wide, kit.wide);
-      return railOpen ? all.filter((c) => !kit.besideRail?.[from]?.includes(c.key)) : [...all, ...(kit.added?.[from] ?? [])];
-    },
-    [body, wide, kit, railOpen],
+    () => (body === undefined ? [] : [...columnsAt(body.columns, wide, kit.wide), ...(kit.added?.[body.rowsFrom ?? ''] ?? [])]),
+    [body, wide, kit],
   );
   // The first column names the row: it is not in ADD's list and always shows (#2198).
   const columns = useMemo(() => allColumns.filter((c, index) => index === 0 || !off.includes(c.key)), [allColumns, off]);
+  // A sort by a column that is off, or that this width has no room for, would order the rows with nothing to show why.
+  // Opening the detail rail never changes the sort, on or off: the rows must not move under the click that opened it.
+  const sortHead = sort?.key.split('.')[0] ?? '';
+  const sortShows = ![...hidden, ...aside].includes(sortHead) && allColumns.some((c) => c.key === sortHead);
   // The pool stays under the list whatever the sort (v1): two groups with no header, each sorted within itself.
   const withPool = showPool && pool.length > 0;
   const tableRows = useMemo(() => (withPool ? [...shown, ...pool.map((item) => ({ ...item, group: 'pool' }))] : shown), [withPool, shown, pool]);
@@ -391,6 +421,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
         const next = labels.indexOf(option);
         setTab(next);
         setSelected(null);
+        setAway(null);
         // A sort on a column the next tab lacks would sort nothing and stay in the URL: it is dropped.
         if (sort !== null && sortFor(sort, (tables[next]?.body as TableBody | undefined)?.columns ?? []) === null) applySort(null);
       }}
@@ -442,9 +473,10 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
               items={allColumns.slice(1).map((c) => ({ id: c.key, label: c.label }))}
               hidden={off}
               onToggle={(id, show) => {
-                setKept(show ? [...kept, id] : kept.filter((key) => key !== id));
+                const beside = railOpen ? 'rail' : 'screens';
+                setKept({ ...kept, [beside]: show ? [...kept[beside], id] : kept[beside].filter((key) => key !== id) });
                 // An untick of a column that steps aside here only lets it do so again; it stays on at other widths.
-                if (show || !railBeside || !steps?.includes(id)) setHidden(show ? hidden.filter((key) => key !== id) : [...hidden, id]);
+                if (show || !(railBeside ? steps : railSteps)?.includes(id)) setHidden(show ? hidden.filter((key) => key !== id) : [...hidden, id]);
               }}
             />
           }
@@ -468,7 +500,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       }
       detail={
         row === undefined || body === undefined ? undefined : (
-          <DetailRail title={String(row.cells.name ?? row.id)} onClose={() => setSelected(null)}>
+          <DetailRail title={String(row.cells.name ?? row.id)} ticker={row.symbol} onClose={() => setSelected(null)}>
             <RowCard columns={body.columns} row={row} formatCell={kit.cellText} renderCell={kit.renderCell} listCount={watch.count} onOpenWatchLists={toggleWatch} />
             {(tuning?.rail ?? kit.rail)(rail, (detailKey !== null && details[detailKey]?.[row.id]) || null, nowMs, headData)}
           </DetailRail>
@@ -484,10 +516,11 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
         {loaded.status === 'loading' && <SkeletonRows widths={SKELETON_WIDTHS} rows={12} running={kit.loading} />}
         {refreshNote !== null && <Notice tone="neg">{refreshNote}</Notice>}
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
+        {away !== null && <Notice>{`${away} is not on this board.`}</Notice>}
         {loaded.status === 'down' && <Notice tone="neg">{kit.didNotLoad(loaded.detail)}</Notice>}
         {loaded.status === 'no data' && loaded.why !== null && <Notice>{loaded.why}</Notice>}
         {loaded.status === 'ready' && view === null && <Notice>This board has no layout yet.</Notice>}
-        {view !== null && (tuning?.scan ?? kit.scan)(headData)}
+        {view !== null && (tuning?.scan ?? kit.scan)(headData, nowMs)}
         {outdated !== null && <Notice tone="amber">{outdated}</Notice>}
         {labels.length > 1 && !barOn && tabs}
         {side !== undefined && <p data-rc="turn-note">{side.note}</p>}
@@ -543,6 +576,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
             )}
           </FilterBar>
         )}
+        {body !== undefined && noData === null && kit.tabHead?.(body.rowsFrom, headData, nowMs)}
         {view !== null && side === undefined && filtered && cardRails && tuning?.sliders(cardRails, listed)}
         {filtered && tuning !== undefined && tuning.note !== null && <Notice tone="amber">{tuning.note}</Notice>}
         <div className="rc-screens-grid" data-rail={railBeside}>
@@ -568,11 +602,12 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
               columns={columns}
               rows={tableRows}
               groups={withPool ? POOL_GROUPS : undefined}
-              // A sort by a column that is off would order the rows with nothing to show why. Opening the detail rail
-              // never changes the sort, on or off: the rows must not move under the click that opened it.
-              sort={sort !== null && [...hidden, ...aside].includes(sort.key.split('.')[0]) ? null : sort}
+              sort={sortShows ? sort : null}
               onSortChange={applySort}
-              onRowClick={setSelected}
+              onRowClick={(id) => {
+                setSelected(id);
+                setAway(null);
+              }}
               listCount={watch.count}
               onOpenWatchLists={toggleWatch}
               caption={open.title}

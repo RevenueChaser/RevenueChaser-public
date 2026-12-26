@@ -21,6 +21,8 @@ import pytest
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.spine import etf, my_universe, ncen, sec_tickers_mf, security
 
+from .test_spine_etf_adv import put_secd, series
+
 
 def _plain(schema):
     return [(c, t.replace(" PRIMARY KEY", "")) for c, t in schema]
@@ -548,14 +550,22 @@ def test_a_fund_whose_etf_row_is_flagged_an_etn_today_still_leaves(live_my_unive
     assert issues == []
 
 
-def test_a_vanished_fund_that_entered_on_its_aum_still_leaves(live_my_universe):
-    """Only an ``etf_adv`` name is held: an ``etf_aum`` fund that vanished is the AUM source's own story."""
-    live_my_universe(rows=[{"ticker": "CCOI", "kind": "etf", "rule": "etf_aum", "entered_on": date(2026, 10, 1)}])
-    con = _con(etfs=[_etf("SLV", adv=50_000_000.0)])
+def test_a_vanished_fund_that_entered_on_its_aum_stays_only_while_it_is_priced(live_my_universe):
+    """#2757: Alpha Vantage's list dropped QQQ for four days, no other source of ``etf`` had it, and it left although
+    Compustat priced it every session. CCOI closed: nothing prices it. CORZ is a stock ``security`` now names."""
+    live_my_universe(rows=[{"ticker": t, "kind": "etf", "rule": "etf_aum", "aum": 4e11, "entered_on": date(2026, 10, 1)}
+                           for t in ("CCOI", "CORZ", "QQQ")])
+    put_secd([r for g, t, day in (("118936", "QQQ", date(2026, 11, 3)), ("050001", "CORZ", date(2026, 11, 3)),
+                                  ("050002", "CCOI", date(2026, 9, 30))) for r in series(g, "01", t, 3, 1e6, last=day)])
+    con = _con(securities=[_sec("CORZ", tier="C")], etfs=[_etf("SLV", adv=50_000_000.0)])
     rows, changes, issues = _rows(con)
-    assert sorted(rows) == ["SLV"]
-    assert ("CCOI", "left") in [(c["ticker"], c["change"]) for c in changes]
-    assert issues == []
+    assert sorted(rows) == ["QQQ", "SLV"]
+    # its size is the day's shares times close, not the last build's (#2788)
+    assert (rows["QQQ"]["rule"], rows["QQQ"]["aum"], rows["QQQ"]["entered_on"]) == ("etf_aum", 1e11, date(2026, 10, 1))
+    assert (rows["QQQ"]["aum_as_of"], rows["QQQ"]["reason"]) == (date(2026, 11, 3), "AUM 100,000.0M USD")
+    assert sorted(c["ticker"] for c in changes if c["change"] == "left") == ["CCOI", "CORZ"]
+    assert [k for k, _, _ in issues] == ["my_universe_etf_row_gone"]
+    assert "QQQ" in issues[0][2] and "CCOI" not in issues[0][2]
 
 
 def test_a_lost_volume_and_a_vanished_row_are_two_issues_of_their_own(live_my_universe):

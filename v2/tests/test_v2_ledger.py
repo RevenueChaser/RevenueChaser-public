@@ -10,7 +10,7 @@ Every item has an id that never disappears, and one state:
 - ``fixed`` / ``not a defect``: only for a VD id, a defect of the v2 screen itself, which is never ``same``.
 
 An id that is not pending says why in ``note`` and what covers it in ``proof``: a CI case as
-``path/of/test_file.py::case name`` (a TypeScript title as it is written in the source), or ``diff`` for the v1 to v2
+``path/of/test_file.py::case name`` (a TypeScript title as it is written in the source, a Kotlin test's function name), or ``diff`` for the v1 to v2
 comparison of cell texts, only where ``cell`` is true. Several are joined with `` + ``; a tooltip is not a cell text, so
 it needs a case. ``left_out`` and ``not a defect`` need no proof: there is nothing on the screen to test.
 
@@ -18,8 +18,8 @@ A board in ``complete`` has no pending id, names in ``compared_at`` the v1 commi
 shared piece it uses (``shell``: banner, help, watch menu, filters) the proof on that board, because a piece that works
 on one board says nothing about the next one. The first board that shows a shared piece marks its id in ``shell``, with
 that board's case: the mark says v2 has the piece, not that every board shows it, also where the item reads "on every
-board" (SH11). A board without it stays out of ``complete`` until its own proof is there. VIX has no v1 page, so it
-names no commit. ``shell`` enters ``complete`` like a board, and has to be there once every board is. Ids starting with
+board" (SH11). A board without it stays out of ``complete`` until its own proof is there. VIX, Portfolio, Lifecycle and Chart
+Setups have no v1 page, so they name no commit. ``shell`` enters ``complete`` like a board, and has to be there once every board is. Ids starting with
 K are what only v2 has and a port must not drop.
 
 The test sees whether a mark has its form. Whether the case named really shows the item is for the review of the port.
@@ -36,6 +36,8 @@ import pytest
 from revenuechaser.app import dashboard
 
 REPO = Path(__file__).resolve().parents[2]
+#: Boards that only v2 has: no v1 page, so no v1 commit to name.
+V2_ONLY = {"module_vix", "module_portfolio", "module_lifecycle", "module_chart_setups"}
 STATES = {"pending", "same", "changed", "left_out", "dead_in_v1"}
 DEFECT_STATES = {"pending", "fixed", "not a defect"}
 NO_PROOF = {"left_out", "not a defect"}
@@ -43,7 +45,7 @@ FILE_LINE = re.compile(r"[\w/.-]+\.[a-z]\w*:\d+")
 AVO_DATE = re.compile(r"\bavo,? \d{1,2} [A-Z][a-z]{2} 20\d\d\b")
 OFF = (r"\b(?:mark|unittest)\.(?:(?:skip|xfail|live)\b"
        r"|skip[iI]f\((?:.*\bcondition=)?(?:True|1)[,)]|skipUnless\((?:.*\bcondition=)?(?:False|0)[,)])")
-TEST_FILE = re.compile(r"(?:.*/)?(?:test_\w+\.py|[\w.-]+\.(?:test|spec)\.tsx?)")
+TEST_FILE = re.compile(r"(?:.*/)?(?:test_\w+\.py|[\w.-]+\.(?:test|spec)\.tsx?|v2/android/[\w/]+/src/test/[\w/]+Test\.kt)")
 
 
 def _once(pairs):
@@ -111,12 +113,19 @@ def _web_case(text: str, name: str) -> bool:
     return any(not re.search(r"(?<!:)//|^\s*\*", hit[0][:hit[0].index(name)]) for hit in re.finditer(call, text, re.M))
 
 
+def _kotlin_case(text: str, name: str) -> bool:
+    """A JUnit test of that name in the phone's tests, not in a comment; an ``@Ignore`` anywhere refuses its file."""
+    text = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
+    return "@Ignore" not in text and re.search(rf"@Test(?:\([^)]*\))?\s+fun (`?){re.escape(name)}\1\(", text) is not None
+
+
 def _case_exists(proof: str) -> bool:
     path, _, name = proof.partition("::")
     file = REPO / path
     if not name or path.startswith("/") or ".." in path or not TEST_FILE.fullmatch(path) or not file.is_file():
         return False
-    return (_python_case if path.endswith(".py") else _web_case)(file.read_text(encoding="utf-8"), name)
+    read = {".py": _python_case, ".kt": _kotlin_case}.get(file.suffix, _web_case)
+    return read(file.read_text(encoding="utf-8"), name)
 
 
 def _proof_problem(entry: dict, proof: str) -> str | None:
@@ -174,7 +183,7 @@ def problems(ledger: dict) -> list[str]:
         part = boards[board]
         out += [f"{board} is complete with {id_} pending" for id_, entry in part["ids"].items()
                 if entry["state"] == "pending"]
-        if board != "module_vix" and not re.fullmatch(r"[0-9a-f]{40}", part["compared_at"]):
+        if board not in V2_ONLY and not re.fullmatch(r"[0-9a-f]{40}", part["compared_at"]):
             out.append(f"{board} is complete without the v1 commit it was compared at")
         for id_, proof in part.get("shell", {}).items():
             entry = shared.get(id_)
@@ -193,8 +202,7 @@ def test_the_ledger_has_no_problem():
 
 def test_every_v1_tab_has_a_part_in_the_ledger():
     tabs = {tab["key"] for tab in dashboard.TABS if tab["type"] == "tab"}
-    # The shell is no tab, and VIX is a board only v2 has.
-    assert set(_read()["boards"]) == tabs | {"shell", "module_vix"}
+    assert set(_read()["boards"]) == tabs | {"shell"} | V2_ONLY      # the shell is no tab
 
 
 # Which ids stand on which board, and which shared pieces it uses (``SH9abd``: only those letters of a split id). An id
@@ -204,23 +212,26 @@ IDS = {
     "shell": "SH1-24 VD1 VD5",
     "module_welcome": "WE1-10 VD2-4 KWE1-8",
     "module_watchlists": "WL1-20 VD6 KWL1-2",
-    "module_news": "NE1-10",
-    "module_earnings_radar": "ER1-13",
+    "module_news": "NE1-13",
+    "module_earnings_radar": "ER1-13 KER1-2",
     "module_spx_gamma": "SP1-12",
-    "module_oipd": "IP1-10",
-    "module_financials": "FI1-9",
+    "module_oipd": "IP1-11",
+    "module_financials": "FI1-22",
     "module_credit_report": "CR1-10",
     "module_comovement": "CO1-11",
     "module_value_chain": "VC1-7 VD9 KVC1-3",
     "module_relatedness": "RE1-8",
-    "module_sector_rotation": "SR1-17",
+    "module_sector_rotation": "SR1-24",
     "module_asymmetric_growth": "AG1-12",
     "module_swing_potential": "SW1-12",
     "module_fundamentals": "FU1-12 VD7-8 KFU1-6",
-    "module_sec_13f": "OF1-15",
+    "module_sec_13f": "OF1-18",
     "module_leaps": "LE1-7",
     "module_settings": "SE1-16 VD11 KSE1-3",
     "module_vix": "VD10 KVX1",
+    "module_portfolio": "KPF1-9",
+    "module_lifecycle": "KLC1-3",
+    "module_chart_setups": "KCS1-2",
 }
 USES = {
     "module_welcome": "SH6l SH9ab SH11 VD1",
@@ -242,9 +253,12 @@ USES = {
     "module_leaps": "SH9ac SH11-12",
     "module_settings": "SH9ab SH10-11 SH16 VD1",
     "module_vix": "VD1",
+    "module_portfolio": "SH9ab VD1",
+    "module_lifecycle": "SH9abd SH10-15",
+    "module_chart_setups": "SH9abd SH10-15",
 }
 # The items that name a tooltip, so a case has to show it.
-TOOLTIPS = "AG12 CO8 ER6abcdefghijklmnopqrstuvwx ER13 FU5 FU8 OF2h SH8d SR4e SR5 SR15 WL4-5"
+TOOLTIPS = "AG12 CO8 ER6abcdefghijklmnopqrstuvwx ER13 FI13 FI15 FU5 FU8 OF2h SH8d SR4e SR5 SR15 SR22-23 WL4-5"
 # The items whose text the v1 to v2 comparison can read in a table cell, so ``diff`` may prove them.
 CELLS = "SH18a WL3 WL7 ER6abcdefghijklmnopqrstuvwx ER13 FI5 CR2 CR9 RE5 SR5 AG8 FU12 OF2abcdefg OF5 SE2"
 # The last letter of every id that is split.
@@ -261,11 +275,17 @@ SPLIT = {
     "NE2": "d",
     "ER3": "f",
     "ER6": "y",
+    "ER9": "b",
     "ER10": "d",
+    "ER11": "b",
+    "ER12": "c",
+    "SP1": "b",
     "SP2": "c",
     "SP8": "h",
     "SP10": "e",
     "SP11": "j",
+    "FI1": "e",
+    "FI9": "b",
     "CO2": "e",
     "SR4": "f",
     "SR5": "m",
@@ -332,6 +352,11 @@ def _small() -> dict:
 
 def test_a_complete_board_with_every_mark_in_place_passes():
     assert problems(_small()) == []
+    # A phone test is a proof too; one in a comment, ignored or without its mark is not.
+    for line in ("    @Test fun aB() = runTest {", "    @Test\n    fun aB() {", "    @Test(timeout = 5) fun aB() {", "    @Test fun `aB`() {"):
+        assert _kotlin_case(line, "aB"), line
+    for line in ("    fun aB() {", "    @Test fun aBc() {", "    // @Test fun aB() {", "    /* @Test fun aB() { */", "    @Ignore @Test fun aB() {"):
+        assert not _kotlin_case(line, "aB"), line
 
 
 @pytest.mark.parametrize("id_, change, said", [

@@ -10,6 +10,8 @@ import {
   lastValue,
   OTHER_LABEL,
   SERIES_TOKENS,
+  drawOrder,
+  stackedData,
   SeriesShapeError,
   seriesSum,
   seriesTokens,
@@ -123,5 +125,28 @@ describe('compact axis ticks', () => {
     expect(compactTick(17.39)).toBe('17.4');
     expect(compactTick(Number.NaN)).toBe('');
     expect(compactTick(999_950)).toBe('1M');
+    expect(compactTick(5_000_000_000)).toBe('5B');
+    expect(compactTick(-999_960_000)).toBe('-1B');
+  });
+});
+
+describe('stacked bars', () => {
+  it('put each part on those before it, highest first, and read a gap as nothing', () => {
+    expect(stackedData([[0, 1], [1, 2], [3, null], [5, 5]])).toEqual([[0, 1], [9, 7], [4, 2], [1, 2]]);
+    expect(stackedData([[0, 1], [null, 2]])).toEqual([[0, 1], [0, 2]]);
+    expect(stackedData([])).toEqual([]);
+  });
+
+  it('are drawn from the top part down, each under its own name and colour', () => {
+    const parts = [[1, 2], [3, 4], [5, 6]];
+    const drawn = stackedData([[0, 1], ...parts]).slice(1);
+    expect(drawOrder(3, true)).toEqual([2, 1, 0]);
+    // The column drawn for a part ends where that part ends: the sum up to and with it.
+    drawOrder(3, true).forEach((part, at) => expect(drawn[at][0]).toBe(parts.slice(0, part + 1).reduce((n, p) => n + p[0], 0)));
+    expect(drawOrder(3, false)).toEqual([0, 1, 2]);
+  });
+
+  it('put level lines under the points, so a point on the same value does not hide its line', () => {
+    expect(drawOrder(3, false, [1])).toEqual([1, 0, 2]);
   });
 });

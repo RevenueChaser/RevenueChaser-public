@@ -84,6 +84,7 @@ for (const theme of ['light', 'dark'] as const) {
       'VIX 17.39 · session 2026-12-18 · open interest at the close of 2026-12-17',
     );
     await expect(page.locator('[data-rc="vix-expiry"] .rc-segment')).toHaveCount(3);
+    await expect(page.locator('[data-rc="status-bar"]')).toContainText('9 rows'); // 3 expiries here, 6 of the term structure (VD10)
     await expect(page.locator('[data-rc="vix-expiry"] .rc-segment').first()).toHaveText('Dec 23 · 5d');
 
     // The mirrored open-interest chart draws a real canvas with a non-zero box.
@@ -135,6 +136,14 @@ for (const theme of ['light', 'dark'] as const) {
     expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);
   });
 }
+
+test('the toolbar buttons of VIX stand on one line (VD1)', async ({ page }) => {
+  await open(page, 'light');
+  const middles = await page.locator('.rc-toolbar button:not(.rc-views-list button), .rc-toolbar summary').evaluateAll((all) =>
+    all.map((el) => el.getBoundingClientRect()).filter((r) => r.height > 0).map((r) => r.top + r.height / 2));
+  expect(middles.length).toBeGreaterThan(1);
+  expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(0.5);
+});
 
 test('the new expiry says there is no prior session to compare against', async ({ page }) => {
   await open(page, 'light');

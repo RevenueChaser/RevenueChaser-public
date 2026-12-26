@@ -7,6 +7,7 @@ the tests sit in three files beside each other and share this world:
 
 - ``test_ownership_serve.py``: the served tables, the period summary, the quarter's close and the read API.
 - ``test_ownership_serve_cusips.py``: how each CUSIP is named, refused, or left unmapped.
+- ``test_ownership_serve_cusip_owners.py``: the name of a CUSIP whose holder has left the spine or moved to a new line.
 - ``test_ownership_serve_filings.py``: what the filings themselves say -- VALUE's scale, the quarters served, the
   style and the families -- each over its own small world rather than this one.
 - ``test_ownership_serve_flows.py``: the same, split for time (#1552) -- exits, successions, investor types and the
