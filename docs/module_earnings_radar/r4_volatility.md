@@ -18,7 +18,7 @@ It is **not** the "Edge" column — that display value is median realized 1D mov
 
 | Input | Source | Role |
 |---|---|---|
-| Expected move (%) | the nightly chain: **0.85 × (at-the-money call mid + put mid) ÷ spot**, first expiry that holds the report (`stored_inputs.liquidity_rows`). 0.85 is UW's written formula; the buckets, the 1.5 to 25 % filter and the stored past values are on that scale | EM buckets |
+| Expected move (%) | the nightly chain: **0.85 × (at-the-money call mid + put mid) ÷ spot**, first expiry that holds the report (`stored_inputs.liquidity_rows`). A report that is out keeps the move of the last stored evening before it, from `option_quote` (30 sessions; `read.straddles_before`, #2822): the evenings after it price what is left of the move. With no such evening the move is unknown. 0.85 is UW's written formula; the buckets, the 1.5 to 25 % filter and the stored past values are on that scale | EM buckets |
 | Implied vol | screener row `iv30d` | IV/RV numerator |
 | Realized vol | **Yang-Zhang RV30** offline from the fetched OHLC bars (fallback: screener `realized_volatility`) | IV/RV denominator |
 | Term-structure curve | `/stock/{ticker}/volatility/term-structure` | IV/RV context + slope term |

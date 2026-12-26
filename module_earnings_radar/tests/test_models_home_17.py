@@ -251,6 +251,7 @@ TRADE_CARD = [
     ("trade_read", ""),
     ("trade_read_reason", ""),
     ("edge_ratio", 0.0),
+    ("edge_note", ""),
     ("day_note", ""),
     ("earn_note", ""),
     ("earn_days", "FACTORY:list"),
