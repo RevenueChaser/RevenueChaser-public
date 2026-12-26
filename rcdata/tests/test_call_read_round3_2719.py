@@ -206,6 +206,20 @@ def test_a_tables_figure_beside_the_sentences_rounded_one_takes_the_sentences():
         assert number(text, text, value, "R1", name="net sales", unit="USD million") is None
 
 
+def test_what_may_go_wrong_must_name_a_harm_and_not_only_that_nobody_knows():
+    kept = ("Holiday promotions will put some pressure on gross margin.", "That timing could slip into next year.", "We expect input costs to rise in 2027.",
+            "We have not yet seen the typical seasonal improvement in volumes.", "Elevated freight rates will stay through June.")
+    left = {"told_as: a caution": ("The rate could be higher or lower next quarter.", "Rent spreads can be volatile when leases slip.", "Q4 is our toughest quarter.",
+                                   "The used car market typically softens in Q4.", "We can offer no assurance on the sale, which may be delayed.", "If we fall behind, our share drops."),
+            "told_as: no harm named": ("The market is becoming more selective about how demand is financed.", "Our cost per unit will be 10% down.")}
+    said = [*kept, *(t for ts in left.values() for t in ts)]
+    risk = lambda t, k: {"risk": t, "told_as": k, "source": "T0", "quote": t}
+    got = [check(said=" ".join(said), risks=[risk(t, "may_go_wrong")]) for t in said]
+    assert [t for t, g in zip(said, got) if g["risks"]] == list(kept)
+    assert {t: g["dropped"][0]["why"] for t, g in zip(said, got) if not g["risks"]} == {t: why for why, ts in left.items() for t in ts}
+    assert all(check(said=" ".join(said), risks=[risk(t, "going_wrong")])["risks"] for t in said)
+
+
 def test_what_the_model_itself_calls_no_reason_no_risk_or_answered_is_left_out():
     said = "Sales grew on strong growth in cloud. We raised prices in May. Costs may rise next year. We will open Ohio by June."
     grew, may, plan = "Sales grew on strong growth in cloud", "Costs may rise next year", "We will open Ohio by June"
@@ -214,9 +228,9 @@ def test_what_the_model_itself_calls_no_reason_no_risk_or_answered_is_left_out()
     got = check(said=said,
                 cause=[{"subject": "sales", "direction": "up", "reason": "growth in cloud", "kind": k, "source": "T0", "quote": grew} for k in ("parts", "praise", "mix")],
                 risks=[{"risk": "costs may rise", "told_as": k, "source": "T0", "quote": may} for k in ("no_concern", "asked_only", "usual", "own rule", "if_only", "open", "may_go_wrong", "")],
-                unanswered=[*({**asked, "settled": k} for k in ("yes", "no")), {**asked, "settled": "partly", "label": "range_only"}],
+                unanswered=[*({**asked, "settled": k} for k in ("yes", "no")), *({**asked, "settled": "partly", "label": k} for k in ("range_only", "unclear"))],
                 promises=[{"promise": "open Ohio", "due": "June", "kind": k, "source": "T0", "quote": plan} for k in ("figure", "other_party", "action")])
     assert {f: len(got[f]) for f in ("cause", "risks", "unanswered", "promises")} == {"cause": 1, "risks": 2, "unanswered": 1, "promises": 1}
     assert {d["why"] for d in got["dropped"]} == {"kind: parts", "kind: praise", "told_as: no_concern", "told_as: asked_only", "told_as: usual", "told_as: own_rule",
-                                                  "told_as: if_only", "told_as: open", "settled: yes", "settled: a range",
+                                                  "told_as: if_only", "told_as: open", "settled: yes", "settled: a range", "settled: nothing named",
                                                   "kind: figure", "kind: other_party"}

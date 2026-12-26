@@ -274,6 +274,21 @@ _PER_SHARE = re.compile(r",?\s*(?:or\s+)?[^\w\s]*\d[\d.,]*\)?\s+(?:per|a) (?:(?:
 #: Words that say a risk is no news.
 _KNOWN = re.compile(r"\b(?:as we(?:'ve| have)? (?:\w+ )?(?:discussed|said|noted|mentioned|shared|described)|previously|continu(?:es?|ed|ing)|"
                     r"remain(?:s|ed|ing)?|ongoing|still|for (?:several|many|some|a few|the past|the last))\b", re.I)
+#: A harm in the words of a thing that may go wrong. The model says ``may_go_wrong`` of any remark on the future ("the market is more
+#: selective"), so one that names no harm is left out; what already hurts (``going_wrong``) needs no such word.
+_HARM = re.compile(
+    r"\b(?:pressur\w*|headwind\w*|drag|declin\w*|drop\w*|soft\w*|weak\w*|slow\w*|slip\w*|delay\w*|defer\w*|loss(?:es)?|los(?:e|es|ing)|"
+    r"challeng\w*|constrain\w*|shortage\w*|tight\w*|disrupt\w*|inflation\w*|tariff\w*|fall\w*|step-down|curtail\w*|hurt\w*|sting|roll\w* up|"
+    r"stress|cautious|uncertain\w*|worse\w*|moratorium\w*|elongat\w*|on hold|long-lead|negative\w*|impact(?:ed|s)?|behind|risk\w*|ha(?:s|ve) not|"
+    r"threat\w*|competit\w*|not yet|flat|uneven|stretched|temper\w*|time lag|will contract|lower|awaits?|bankrupt\w*|paus\w*|harder|vacat\w*|"
+    r"did not meet|longer|pay out more|(?:increas|ris|elevat|high)\w* (?:\S+ ){0,3}(?:cost|price|rate|spend|expense)\w*|"
+    r"(?:cost|price|rate|expense)s? (?:\S+ ){0,3}(?:increas|ris|climb|higher)\w*|margin\w* (?:\S+ ){0,3}(?:compress|contract|zero)\w*)\b", re.I)
+#: Words that say only that nobody knows, or that it is so every year: a caution, not a risk.
+_CAUTION = re.compile(
+    r"\b(?:higher or lower|up or down|no assurance|can(?:'t|not) (?:predict|assure)|(?:may|might) not (?:result|close|occur)|"
+    r"subject to (?:\S+ ){0,2}(?:conditions|approval)|outside (?:of )?(?:our control|this range)|volatil\w*|quarter[- ]to[- ]quarter|"
+    r"(?<!not yet seen the typical )seasonal(?:ly|ity)?|toughest quarter|(?:typically|usually|normally) (?:does )?\w+|tougher Q[1-4]|"
+    r"for whatever reason|(?:people|investors) (?:might|may)|remains a factor)\b|^if we (?:\w+ )?(?:fall|fail|do not|don't)\b", re.I)
 #: A paragraph that looks ahead: a guide's figure in one that does not may be a result.
 _AHEAD = re.compile(r"guidance|outlook|expect|anticipat|forecast|target|project(?:s|ed|ion)|\bwill\b", re.I)
 #: A table's cell that says its unit or a note ("100 basis points", "$ 100 (unaudited)"); a year or a list's number opens a label.
@@ -540,6 +555,8 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
             return None, f"{key}: {kind}"
         if field == "unanswered" and kind == "partly" and _choice(item.get("label"), UNANSWERED_LABELS) == "range_only":
             return None, f"{key}: a range"                              # partly settled by a range is answered
+        if field == "unanswered" and kind == "partly" and _choice(item.get("label"), UNANSWERED_LABELS) == "unclear":
+            return None, f"{key}: nothing named"                        # "Yes, that's where we expect it"
     if field == "guide":
         out.update(metric=_text(item.get("metric"), 80), period=_text(item.get("period"), 40),
                    unit=_text(item.get("unit"), 40), basis=_choice(item.get("basis"), BASES) or "unspecified",
@@ -568,6 +585,8 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
         out.update(risk=_text(item.get("risk"), 200), new=item.get("new") is True)
         if not out["risk"]:
             return None, "no risk"
+        if kind == "may_go_wrong" and (_CAUTION.search(out["risk"]) or not _HARM.search(f'{out["risk"]} {out["quote"]}')):
+            return None, "told_as: a caution" if _CAUTION.search(out["risk"]) else "told_as: no harm named"
     elif field == "roles_differ":
         out["role"] = _choice(item.get("role"), ROLES[:-1])
         if not out["role"] or not out["source"].startswith("T"):
