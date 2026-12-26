@@ -119,9 +119,10 @@ SYSTEM = (
     "moves, at most 6, the whole company's figures first: the lines of the guide that the text itself says were changed: {metric, of "
     "(company, or part when it is one segment's, region's or product's), was (the earlier figure, or the words that say it was changed: "
     "\"previously 5%\", \"we are raising\"), now, for_company (better: more revenue, profit, margin or cash, or less cost; worse; or "
-    "same: a range that only got narrower around its middle)}. A guide for a new period, and a figure that only stands above last year's or above the "
+    "same: a range that only got narrower around its middle, or a figure now pointed to one end of a range that stands)}. A guide for a new period, and a figure that only stands above last year's or above the "
     "quarter just reported, is no move. Then value: raise, cut, mixed (some of the company's figures better AND some worse), reaffirm (\"we "
-    "continue to expect\", \"no change to our targets\"), withdraw, initiate (every figure is the first guide for its period), none "
+    "continue to expect\", \"no change to our targets\", also when the company keeps its guide and only one small line of it moved), withdraw, initiate (every figure is the first guide for its period, and management "
+    "does not call it a raise or a cut), none "
     "(only when guide is empty; it takes no quote).\n"
     "  not_in_guide: list of what management says the guide leaves OUT (\"excludes any effect of the merger\"): {item, source, "
     "quote}. What the guide includes or assumes is no item.\n"
@@ -136,7 +137,10 @@ SYSTEM = (
     "from the quote, from the sentences before it or from the heading of its table, never from the call being about a "
     "quarter: a fourth-quarter release often gives the full year beside the quarter. When the text gives both, take the "
     "quarter's. A balance on the quarter's last day is quarter. Never a change against the previous quarter.\n"
-    "  cause: why results grew or fell in management's own words, at most 3: {subject (what moved, with "
+    "  why: {sales, profit}: notes for the next field, at most 40 words each: what management says, anywhere in the release and in the whole "
+    "prepared speech, made the whole company's sales go up or down, and what made its profit, EPS or margin go up or down, with the source numbers. Look past the sentence that "
+    "only splits the number: who bought more or less, what was launched, lost, delayed, dearer, refunded or charged. \"nothing said\" when it gives no reason.\n"
+    "  cause: why results grew or fell in management's own words, at most 3, taken from why: {subject (what moved, with "
     "its segment's name when the sentence is about a segment), direction (up or down: the way the "
     "subject itself moved), source, quote, reason (at most 200 characters, only from its quote), kind}. The first item is why the whole "
     "company's revenue or sales moved, the next ones profit or margin, or the largest segment: look for it in the release AND in the prepared speech, "
@@ -145,19 +149,21 @@ SYSTEM = (
     "balances), demand (also an end market, such as data centers or autos, or a group of customers that buys more), mix, product (a launch, a better product or assortment, share won, an acquisition, a sale of assets), "
     "customer (a contract, an order, a delivery put off), cost (input prices, headcount, pay, a "
     "cost program), efficiency (productivity, a better process, fixed costs spread over more sales), market (interest rates, the stock market, the economy), currency; or parts, "
-    "when a sum is only split (sales into volume and price, comparable sales into traffic and ticket) or the quote names ONLY the company's own segments, regions, product lines or lines of the income statement and nothing that says why THEY moved "
+    "when a sum is only split (sales into volume and price, comparable sales into traffic and ticket), when the quote only says which product or market sold more or less (\"higher sales of X in market Y\") or names ONLY the company's own segments, regions, product lines or lines of the income statement and nothing that says why THEY moved "
     "(\"driven by 10% growth in segment X\", \"due to lower SG&A\"), or praise (\"disciplined execution\"). A quote "
     "that names a part and a reason has the reason's kind. When a quote has only parts, take instead the sentence that says why the largest part moved: what brought the "
     "traffic, the volume or the segment's growth. Subject, direction and reason must fit together: sales that rose less than hoped because of weak demand are \"sales growth\", down.\n"
     "  risks: what management itself says is going wrong or may go wrong for the business from here on, at most 5, the "
     "largest first: {risk (at most 200 characters, only from its quote), source, quote, ahead (what it will cost the company from here on, in at most 12 words, as "
-    "management tells it: sales, profit, cash or time; \"nothing said\" when it only explains the past quarter, or no harm is named), told_as, new (true when it happened or came up in this "
-    "quarter or is first told here; false when it was there before or the text says it was discussed before)}. Regulators' findings, delays, lost customers, weaker demand, rising costs: a thing that would cost the company sales, "
+    "management tells it: sales, profit, cash or time; \"nothing said\" when it only explains the past quarter, or no harm is named), told_as, since (when it "
+    "began or was first told, as the text says it: \"July\", \"discussed last quarter\", \"first 2027 outlook\", \"\" when nothing is said), new (true when since lies in this quarter or later, or the harm is "
+    "first told in this call, such as with a first outlook, a new delay or a cost larger than told before; false when it was there before or since is empty)}. "
+    "Regulators' findings, delays, lost customers, weaker demand, rising costs: a thing that would cost the company sales, "
     "profit, cash or time. Few are better than five: many calls name one or two. told_as is how management itself tells it, decided "
     "from ahead: going_wrong (it hurts now and goes on), may_go_wrong (management itself expects or fears that it will hurt), over (it explains the past quarter, or is behind the company), "
     "no_concern (management says it does not hurt the company, is a strength or a chance, or demand is above supply), controlled (solved, "
-    "secured or fully offset), asked_only (the worry is the analyst's), usual (a season's swing, timing between quarters, a legal, accounting or closing "
-    "caution, \"no assurance\", \"can be volatile\"), own_rule (what the company itself forbids, requires, planned or chose), if_only (a made-up "
+    "secured or fully offset), asked_only (the worry is the analyst's), usual (a season's swing, a one-time gain that does not come back, timing between quarters, a legal, accounting or closing "
+    "caution, \"no assurance\", \"can be volatile\"), own_rule (what the company itself forbids, requires, planned or chose, such as spending on its growth), if_only (a made-up "
     "case told to explain something), open (a matter the company itself has not decided yet, a task still to do). Only going_wrong and may_go_wrong are risks.\n"
     "  unanswered: list of analyst questions management did not answer: {topic, question_source (an analyst turn), "
     "question_quote (the part that was not answered), answer_source (the management turn that should have answered), "
@@ -291,6 +297,12 @@ _CAUTION = re.compile(
     r"tougher Q[1-4]|for whatever reason|people (?:might|may) have questions|remains a factor|(?:no|not expect(?:ing)?(?: any| a)?|not see(?:ing)?(?: any| a)?|don't (?:expect|see)(?: any| a)?|without) "
     r"(?:\w+ )?(?:risks?|delays?|impacts?|disruptions?|pressure|slowdown)|(?:inflation|tariffs?|pressures?|headwinds?|costs?) (?:(?!not )\w+ ){0,2}(?:eas|abat|moderat|improv)(?:e|es|ed|ing)|"
     r"lower (?:\w+ )?(?:costs?|expenses?|tax rate))\b|^if we (?:\w+ )?(?:fall|fail|do not|don't)\b", re.I)
+#: A sum split into its two factors, with nothing that says why either moved ("volume plus 230 basis points of price").
+_SPLIT_SIDES = re.compile(r"volume|pric|transaction|traffic|ticket|unit")
+_SPLIT_WORDS = re.compile(
+    r"\b(?:driven|primarily|mainly|partially|partly|largely|offset|due|by|to|of|in|on|a|an|the|as|well|both|across|all|and|plus|with|from|more|than|which|were|was|"
+    r"higher|lower|increased?|decreased?|declined?|increases|decreases|growth|gains?|positive|favorable|unfavorable|net|sales|average|selling|realized|organic|total|"
+    r"volumes?|pric(?:e|es|ing)|transactions?|traffic|tickets?|size|units?|number|products?|categor(?:y|ies)|basis|points?|percent|bps?)\b|[^A-Za-z]+", re.I)
 #: What the model writes where a risk's words name no harm from here on.
 _NOTHING_AHEAD = re.compile(r"(?:nothing|none|no harm|not (?:said|stated|named))\b", re.I)
 #: A paragraph that looks ahead: a guide's figure in one that does not may be a result.
@@ -584,6 +596,8 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
                    reason=_text(item.get("reason"), 200))
         if not out["subject"] or not out["reason"]:
             return None, "no subject or reason"
+        if kind != "price" and not _SPLIT_WORDS.sub(" ", out["reason"]).strip() and len(set(_SPLIT_SIDES.findall(out["reason"].lower()))) > 1:
+            return None, "a split into volume and price"
     elif field == "risks":
         out.update(risk=_text(item.get("risk"), 200), new=item.get("new") is True)
         if not out["risk"]:
@@ -639,10 +653,13 @@ def _direction(d: dict) -> str:
         return value
     moves = [m for m in d.get("moves") or [] if isinstance(m, dict) and _text(m.get("was")) and not _NEITHER.search(_text(m.get("metric")))
              and _choice(m.get("for_company"), ("better", "worse"))] if isinstance(d.get("moves"), list) else []
+    alone = len(moves) == 1
     moves = [m for m in moves if _choice(m.get("of"), ("company",))] or moves
     sides = {_choice(m["for_company"], ("better", "worse")) for m in moves if not _COST.search(_text(m.get("metric")))}
-    if value == "withdraw" or not sides:
+    if value in ("withdraw", "reaffirm") or not sides:
         return value if value not in ("raise", "cut", "mixed") else ""
+    if value == "mixed" and alone:
+        return ""                                                       # one line moved, and the model saw more than a raise or a cut
     told = "mixed" if len(sides) == 2 else "raise" if "better" in sides else "cut"
     return "" if {value, told} == {"raise", "cut"} else told            # the two answers contradict each other
 

@@ -158,7 +158,7 @@ def direction(value: str, *moves: tuple[str, str, str]) -> str:
 
 def test_the_guides_direction_is_what_its_changed_lines_say():
     eps_up, sales_down = ("EPS", "company", "better"), ("sales", "company", "worse")
-    assert [direction("mixed", eps_up), direction("mixed", sales_down), direction("raise", eps_up, sales_down)] == ["raise", "cut", "mixed"]
+    assert [direction("raise", eps_up), direction("cut", sales_down), direction("raise", eps_up, sales_down)] == ["raise", "cut", "mixed"]
     assert direction("raise", ("EPS", "company", "same")) == "", "a raise that no line of the guide shows"
     assert direction("raise", sales_down) == "", "two answers that contradict each other are no answer"
     assert direction("reaffirm") == "reaffirm" and direction("initiate") == "initiate"
@@ -279,3 +279,29 @@ def test_a_past_quarters_hit_with_nothing_ahead_is_no_risk():
         {**row, "risk": "the storm cost 1% of sales", "quote": "The storm cost us 1% of sales in the quarter.", "ahead": "nothing said"},
         {**row, "risk": "freight costs will weigh on margin", "quote": "Freight costs will weigh on margin next year.", "ahead": "lower margin"}])["risks"]
     assert [r["risk"] for r in got] == ["freight costs will weigh on margin"]
+
+
+@pytest.mark.parametrize(("reason", "kind", "kept"), [
+    ("volume as well as 230 basis points of price", "parts", False),
+    ("lower sales volumes, partially offset by higher average selling prices, both across all product categories", "volume", False),
+    ("higher prices, partially offset by lower volumes", "price", True),            # an oil producer's price is a reason
+    ("lower sales volumes", "volume", True),
+    ("higher volumes as two new plants opened, and higher prices", "volume", True),
+])
+def test_a_split_into_volume_and_price_is_no_reason(reason, kind, kept):
+    said = f"Sales moved on {reason}."
+    got = check(said=said, cause=[{"subject": "sales", "direction": "up", "reason": reason, "kind": kind, "source": "T0", "quote": said}])
+    assert bool(got["cause"]) is kept
+    assert kept or [d["why"] for d in got["dropped"]] in (["a split into volume and price"], ["kind: parts"])
+
+
+def test_one_small_line_does_not_turn_a_guide_that_stands():
+    said = "We reaffirm our guidance, with free cash flow now at $350 million or more."
+    move = {"metric": "Free cash flow", "of": "company", "was": "$345 million", "now": "$350 million", "for_company": "better"}
+    guide = [{"metric": "Free cash flow", "period": "FY2026", "low": 350, "unit": "USD million", "source": "T0", "quote": said}]
+
+    def value(said_value, moves):
+        return check(said=said, guide=guide, guide_direction={"moves": moves, "value": said_value, "source": "T0", "quote": said})["guide_direction"]["value"]
+    assert value("reaffirm", [move]) == "reaffirm"
+    assert value("mixed", [move]) == ""                      # one line moved, and the model saw more than a raise
+    assert value("raise", [move]) == "raise"
