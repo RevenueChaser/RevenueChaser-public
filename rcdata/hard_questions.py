@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import re
+import textwrap
 
 from . import call_read as cr
 
@@ -28,7 +29,7 @@ ALL_VERSION, FIVE_VERSION, PROMPT_VERSION = "earnings.hard.all-1", "earnings.har
 LABELS = ("objection", "hard", "plain")
 #: Analyst turns in one request of :data:`FIVE`.
 PART = 5
-#: The longest sentence kept beside the words; a longer one is left out and the card shows the words.
+#: The longest sentence kept beside the words; of a longer one the part around the words is kept.
 MAX_SENTENCE = 300
 
 _ALL_RULES = (
@@ -145,14 +146,40 @@ def _checked(item: dict, text: str) -> dict:
 
 
 def sentence(words: str, text: str) -> str:
-    """The fewest whole sentences of ``text`` that hold ``words``, "" when they are longer than :data:`MAX_SENTENCE`."""
-    pieces = _SENTENCE.split(text)
+    """The fewest whole sentences of ``text`` that hold ``words``; when they are longer than :data:`MAX_SENTENCE`, the
+    part of them around the words, with "…" where it is cut. "" when ``words`` are not in ``text``."""
+    pieces, long = _SENTENCE.split(text), ""
     for size in range(1, len(pieces) + 1):
         for at in range(len(pieces) - size + 1):
             run = " ".join(pieces[at:at + size])
-            if len(run) <= MAX_SENTENCE and cr.quoted(words, run):
-                return run
-    return ""
+            if cr.quoted(words, run):
+                if len(run) <= MAX_SENTENCE:
+                    return run
+                long = long or run
+    return _around(words, long) if long else ""
+
+
+def _around(words: str, run: str) -> str:
+    """``words`` in ``run`` with as many whole words on both sides as fit in :data:`MAX_SENTENCE`. Words quoted in two
+    pieces ("a ... b") can stand further apart than that: then the start and the end of the stretch, which hold them."""
+    tokens = run.split()
+    end = next(n for n in range(1, len(tokens) + 1) if cr.quoted(words, " ".join(tokens[:n])))
+    start = next(n for n in range(end - 1, -1, -1) if cr.quoted(words, " ".join(tokens[n:end])))
+    room = MAX_SENTENCE - len(" ".join(tokens[start:end])) - 2       # the two "…"
+    if room < 0:
+        stretch, half = " ".join(tokens[start:end]), (MAX_SENTENCE - 5) // 2            # "…" + half + " … " + half + "…"
+        head, tail = (textwrap.shorten(t, half, placeholder="", break_on_hyphens=False) for t in (stretch, stretch[::-1]))
+        return f"{'…' if start else ''}{head} … {tail[::-1]}{'…' if end < len(tokens) else ''}"
+    grew = True
+    while grew:
+        grew = False
+        if start and len(tokens[start - 1]) < room:
+            start, grew = start - 1, True
+            room -= len(tokens[start]) + 1
+        if end < len(tokens) and len(tokens[end]) < room:
+            room -= len(tokens[end]) + 1
+            end, grew = end + 1, True
+    return ("…" if start else "") + " ".join(tokens[start:end]) + ("…" if end < len(tokens) else "")
 
 
 def check_turns(answer: dict, message: str) -> dict | None:
