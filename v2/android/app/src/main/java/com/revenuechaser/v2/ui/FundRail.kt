@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import java.util.Locale
 
 /*
  * The detail sheet's text (W14, W15; avo D5 = B), as pure functions: a port of the web's `screener/fund.ts` rail
@@ -155,4 +156,12 @@ fun railFor(c: JsonObject, countries: JsonObject?, nowMs: Long): Rail {
         badges = listOfNotNull(c.str("sector")) + c.arr("index").mapNotNull { jsString(it) } +
             listOfNotNull("DISTORTED".takeIf { c.truthy("distorted") }, "OLD YEAR".takeIf { c.truthy("old_period") }),
     )
+}
+
+/** What the LEAPS part of a Long-term row rests on (#61), the web's `leapsLine`. */
+fun leapsLine(c: JsonObject): String {
+    val net = c.num("l_net")?.toLong() ?: return "No reading: too few far contracts, more than half of them in one contract, an ADR, or no market cap."
+    val what = if (net == 0L) "As many far calls as far puts"
+    else "${"%,d".format(Locale.US, kotlin.math.abs(net))} more far ${if (net > 0) "calls than puts" else "puts than calls"}"
+    return "$what opened, over ${jsString(c["l_sessions"])} sessions."
 }

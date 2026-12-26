@@ -108,7 +108,8 @@ Fetch (`/run/rotation`) writes the snapshot, belongs to its nightly timer and is
 And Financials': `/api/financials/v2` (`?ticker=`: the models of one company, computed from the stores) and
 `/api/financials/v2/names`. Its Fetch (`/run/quick`) writes v1's one report file and is 404 here.
 And SPX Gamma's: `/api/spxgamma/v2` (`?day=`, the newest without it: v1's page of a stored day as data; `?rebuild=1` builds it
-again in memory) and `/api/spxgamma/v2/days` (its calendar). Its history pull (`/run/spxgamma_history`) is 404 here.
+again in memory), `/api/spxgamma/v2/days` (its calendar) and `/api/spxgamma/v2/stock` (`?ticker=`: the stored gamma levels of one
+option watch name; the names alone without it). Its history pull (`/run/spxgamma_history`) is 404 here.
 And Earnings Radar's: `/api/earnings/v2` (the page v1's last Fetch wrote, as data; `?refresh=1` reads it again) and
 `/api/earnings/v2/before-fetch` (`?dates=`: the companies on the board, at most how many those days would bring, and the
 page that can be put back). Its Fetch is a press, below.
@@ -144,8 +145,9 @@ board). Both only re-cluster stored prices; `/run/module_comovement`, which Fetc
 And the Relatedness board's REFRESH: `/run/module_relatedness/refresh`, a dashboard route that can only queue the
 store-only run; `/run/module_relatedness`, the weekly Fetch that may be paid, stays Guarded.
 And the SEC 13F board's REFRESH: `/run/module_sec_13f`, v1's own job route. The job reads the store and asks no provider,
-so there is no Fetch to keep apart. The Lifecycle board's is the same kind of press: `/run/module_lifecycle` (#65);
-from v2 it is refused while any job or store build runs, because one scan reads every stored price.
+so there is no Fetch to keep apart. The Lifecycle board's (`/run/module_lifecycle`, #65) and the Chart Setups board's
+(`/run/module_chart_setups`, #68) are the same kind of press; from v2 they are refused while any job or store build runs,
+because one scan reads every stored price.
 And two Fetches, v1's own job routes (parity with v1, 24 Dec 2026): `/run/spxgamma` (one day) and `/run/earnings` (the
 picked days). Both read the stores and call no provider; SPX Gamma's also asks the builder for its two datasets. The door
 forwards them only with `X-RC-Panel: v2` and a form that is `date=YYYY-MM-DD` or `dates=YYYY-MM-DD,...` alone (else 400),

@@ -118,7 +118,7 @@ def _cited(source: str, quote: str, **fields) -> dict:
 CALL = {
     "ticker": "AAAA", "quarter": "2026Q4", "prompt_version": "earnings.call-4", "state": "shown", "hidden": True,
     "peers": [{"ticker": "BBBB", "quarter": "2026Q4", "direction": "cut"}],
-    "against": {"against": [_cited("T9", "why did orders slow?", kind="pushback", point="Orders slowed")]},
+    "hard": [{"source": "T9", "words": "orders slow", "sentence": "But why did orders slow?"}],
     "answer": {
         "guide_direction": _cited("R1", "we now expect more", value="raise"),
         "guide": [_cited("R2", "revenue of $4.1 billion to $4.3 billion", metric="Revenue", period="FY2027", low=4.1, high=4.3,

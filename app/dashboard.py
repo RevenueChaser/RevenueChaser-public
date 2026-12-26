@@ -302,6 +302,9 @@ jobs.register("module_fundamentals", runners.run_fundamentals,
 # Lifecycle (#65): store only, so its one job is the v2 screen's REFRESH; it stops between two price reads.
 jobs.register("module_lifecycle", runners.run_lifecycle, ["module_lifecycle"],
               requires_uw=False, lane="long", cancellable=True)
+# Chart Setups (#68): the same kind of job.
+jobs.register("module_chart_setups", runners.run_chart_setups, ["module_chart_setups"],
+              requires_uw=False, lane="long", cancellable=True)
 jobs.register("module_comovement", runners.run_comovement, ["module_comovement"], requires_uw=False)
 jobs.register("comovement_recompute", runners.run_comovement_recompute,
               ["module_comovement", "module_settings"], requires_uw=False)
@@ -413,6 +416,7 @@ def _module_file(mod: str) -> Path:
         "module_settings": runners.SETTINGS_LATEST,
         "module_vix": runners.VIX_LATEST,
         "module_lifecycle": runners.LIFECYCLE_LATEST,
+        "module_chart_setups": runners.CHART_SETUPS_LATEST,
     }.get(mod)
 
 
@@ -1008,6 +1012,30 @@ def api_spxgamma_v2_days():
     if _from_another_site():
         return jsonify(ok=False, error="not requested from this dashboard"), 403
     return jsonify(_memo_render("module_spx_gamma_v2_days", None, v2_split.days))
+
+
+@app.route("/api/spxgamma/v2/stock")
+def api_spxgamma_v2_stock():
+    """What the single-stock view of v2's SPX Gamma draws (#62): the stored gamma levels of ``?ticker=``, a name of the option
+    watch list, on ``?day=`` (its newest without one); without a ticker the names alone. Starts nothing, calls no provider."""
+    from revenuechaser.module_spx_gamma import v2_stock
+    from revenuechaser.rcdata import read
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    ticker = (request.args.get("ticker") or "").strip().upper() or None
+    day = (request.args.get("day") or "").strip() or None
+    if ticker is not None and not _valid_ticker(ticker):
+        return jsonify(ok=False, error="bad ticker"), 400
+    if day is not None and not _valid_day(day):
+        return jsonify(ok=False, error="bad day"), 400
+    try:
+        names = _memo_render("module_spx_gamma_v2_stock_names", None, v2_stock.names)
+        answer = _memo_render("module_spx_gamma_v2_stock", (ticker, day), lambda: v2_stock.answer(ticker, day, names))
+    except read.JobListUnreadable as exc:
+        return jsonify(ok=False, error=f"the option watch list could not be read: {exc}"), 503
+    if answer is None:
+        return jsonify(ok=False, error=f"no stored levels of {ticker} on {day}"), 404
+    return jsonify(ok=True, names=names, **answer)
 
 
 def _view_credit_report() -> str:
@@ -1769,6 +1797,14 @@ def run_module_lifecycle():
     modules = ("module_lifecycle",)
     return (_busy(modules, "A Lifecycle scan is already queued or running.")
             or _v2_fetch(modules, lambda: _submit("module_lifecycle", {}), press="Refresh"))
+
+
+@app.route("/run/module_chart_setups", methods=["POST"])
+def run_module_chart_setups():
+    """As Lifecycle's: one scan reads every stored price."""
+    modules = ("module_chart_setups",)
+    return (_busy(modules, "A Chart Setups scan is already queued or running.")
+            or _v2_fetch(modules, lambda: _submit("module_chart_setups", {}), press="Refresh"))
 
 
 @app.route("/run/module_fundamentals", methods=["POST"])
@@ -2793,6 +2829,18 @@ def api_build_datasets():
             return jsonify({"ok": False, "error": "from must be before to"}), 400
         return jsonify({"ok": True, "datasets": metrics.datasets_detail(span=span), "head": metrics.board_head()})
     return jsonify({"ok": True, "datasets": metrics.datasets_list()})
+
+
+@app.route("/api/build/on-without-run")
+def api_build_on_without_run():
+    """The datasets that are on and do no work (``newdata.on_without_run``, #2953), for home-server's Grafana Home."""
+    from revenuechaser.module_settings import newdata
+
+    try:
+        return jsonify(ok=True, datasets=newdata.on_without_run())
+    except Exception as exc:                # noqa: BLE001 - an unreadable ops store is an answer, not a 500
+        logger.warning("on without run: %s", exc)
+        return jsonify(ok=False, error=type(exc).__name__)
 
 
 @app.route("/api/build/state")

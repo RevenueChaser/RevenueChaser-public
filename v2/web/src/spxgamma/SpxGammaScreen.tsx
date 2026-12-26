@@ -1,14 +1,16 @@
 /** The SPX Gamma board in v2 (claude-coordinator `repos/revenuechaser/_V2plan/plans/2026-12-24_0645_claude-a_v2-spx-gamma-
  * plan.md`). v1 (`module_spx_gamma/`) is the input: one stored day, drawn from the snapshot v1's own page was drawn from.
- * The nightly run brings the days and Fetch one that is missing; REFRESH builds the open day again and starts no job. */
+ * The nightly run brings the days and Fetch one that is missing; REFRESH builds the open day again and starts no job.
+ * `?stock=TSLA` is its second view (#62): the stored gamma levels of one name of the option watch list. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { readLive } from '../board/live';
-import { AppBar, Banner, Chip, CommandBox, Dialog, Legend, NextStepCard, Notice, ScreenToolbar, Shell, SkeletonRows, StatusLine } from '../components';
+import { AppBar, Banner, Chip, CommandBox, Dialog, Legend, NextStepCard, Notice, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, StatusLine } from '../components';
 import { DayGrid, monthsOf } from '../components/days';
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
 import { useJobEnds } from '../components/jobs';
+import { SuggestBox } from '../components/suggest';
 import { footerLine } from '../format/format';
 import { runJob } from '../screener/refresh';
 import { Blocks, chipTone } from './Blocks';
@@ -17,6 +19,8 @@ import './spxgamma.css';
 
 const BOARD = 'module_spx_gamma';
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const SPX = 'SPX';
+const STOCK = 'Single stock';
 type Loaded = { status: 'loading' } | { status: 'down'; detail: string } | { status: 'ready' };
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -28,6 +32,9 @@ export default function SpxGammaScreen() {
     const day = new URLSearchParams(address).get('day') ?? '';
     return DAY.test(day) ? day : null;
   });
+  /** The single stock asked for; '' is that view with no name picked, null the SPX view. */
+  const [stock, setStock] = useState<string | null>(() => new URLSearchParams(address).get('stock')?.toUpperCase() ?? null);
+  const single = stock !== null;
   const [turn, setTurn] = useState(0);
   useJobEnds(BOARD, () => setTurn((n) => n + 1));
   const pressed = useRef(false);
@@ -47,7 +54,8 @@ export default function SpxGammaScreen() {
     const again = pressed.current;
     pressed.current = false;
     const query = [asked === null ? '' : `day=${asked}`, again ? 'rebuild=1' : ''].filter(Boolean).join('&');
-    readLive<Answer>(`spxgamma/v2${query === '' ? '' : `?${query}`}`)
+    const path = stock === null ? `spxgamma/v2${query === '' ? '' : `?${query}`}` : `spxgamma/v2/stock${stock === '' ? '' : `?ticker=${encodeURIComponent(stock)}`}`;
+    readLive<Answer>(path)
       .then((body) => {
         if (!live) return;
         setD(body);
@@ -57,9 +65,10 @@ export default function SpxGammaScreen() {
     return () => {
       live = false;
     };
-  }, [asked, turn]);
+  }, [asked, stock, turn]);
 
   useEffect(() => {
+    if (single) return;
     let live = true;
     readLive<{ days: Day[] }>('spxgamma/v2/days')
       .then((body) => live && (setDays(body.days), setDaysDown(null)))
@@ -67,17 +76,19 @@ export default function SpxGammaScreen() {
     return () => {
       live = false;
     };
-  }, [turn]);
+  }, [single, turn]);
 
   const page: Page | null = d !== null && d.day !== null ? d : null;
   useEffect(() => {
-    if (page === null) return;
     const q = new URLSearchParams(window.location.search);
-    if (page.day === page.newest) q.delete('day');
+    if (page === null && !single && !q.has('stock')) return;
+    if (stock === null) q.delete('stock');
+    else q.set('stock', stock);
+    if (single || page === null || page.day === page.newest) q.delete('day');
     else q.set('day', page.day);
     const to = `?${q}`;
     if (to !== window.location.search) window.history.replaceState(window.history.state, '', `${window.location.pathname}${to}${window.location.hash}`);
-  }, [page]);
+  }, [page, single, stock]);
 
   // A printout shows every fold, and they go back afterwards, as v1's do.
   useEffect(() => {
@@ -105,9 +116,20 @@ export default function SpxGammaScreen() {
     (state: ScreenState | null) => setFolds(Array.isArray(state?.folds) ? state.folds.filter((f): f is string => typeof f === 'string') : []),
   );
 
-  const stored = (days ?? []).filter((x) => x.stored).length;
-  const scope = days === null ? '' : 'stored days in the calendar';
-  const running = fetching !== null ? fetching : loaded.status === 'loading' ? `Reading ${asked ?? 'the newest day'}…` : undefined;
+  /** Why no page is open. A stock's sentence goes with the name it was read for, so it is not shown while another is read. */
+  const said = d !== null && d.day === null && (!single || loaded.status === 'ready') ? d.message : null;
+  const names = d?.names ?? [];
+  const stored = single ? names.length : (days ?? []).filter((x) => x.stored).length;
+  const scope = single ? 'names of the option watch list' : days === null ? '' : 'stored days in the calendar';
+  const wanted = single ? stock || 'the option watch list' : (asked ?? 'the newest day');
+  const running = fetching !== null ? fetching : loaded.status === 'loading' ? `Reading ${wanted}…` : undefined;
+  /** The other view starts empty: an SPX page never stands under a stock's name. */
+  const turnTo = (view: string) => {
+    if ((view === STOCK) === single) return;
+    setNote(null);
+    setD(null);
+    setStock(view === STOCK ? '' : null);
+  };
   const pick = (day: string) => {
     setPicking(null);
     setNote(null);
@@ -155,7 +177,7 @@ export default function SpxGammaScreen() {
             state={loaded.status}
             count={stored}
             scope={scope}
-            off={{ ADD: ADD_LATER, ...views.off, ...(loaded.status === 'loading' ? { REFRESH: 'The day is being read' } : {}) }}
+            off={{ ADD: ADD_LATER, ...views.off, ...(loaded.status === 'loading' ? { REFRESH: `The ${single ? 'stock' : 'day'} is being read` } : {}) }}
             layouts={views.layouts}
             onRefused={(reason) => setNote({ ok: false, said: reason })}
             onAction={(action) => {
@@ -178,24 +200,28 @@ export default function SpxGammaScreen() {
           <Notice tone="neg">
             {page === null
               ? `The board did not load (${loaded.detail}). Press REFRESH to try again.`
-              : `${asked ?? 'The newest day'} could not be read (${loaded.detail}). ${page.day} stays open.`}
+              : `${single ? stock : (asked ?? 'The newest day')} could not be read (${loaded.detail}). ${single ? page.title : page.day} stays open.`}
           </Notice>
         )}
-        {daysDown !== null && <Notice tone="neg">{`The calendar could not be read (${daysDown}). Press REFRESH to try again.`}</Notice>}
+        {!single && daysDown !== null && <Notice tone="neg">{`The calendar could not be read (${daysDown}). Press REFRESH to try again.`}</Notice>}
         {d === null && loaded.status === 'loading' && <SkeletonRows widths={['40%', '30%', '30%']} rows={10} running={running} />}
-        {d !== null && d.day === null && <NextStepCard title="SPX Gamma" what={d.message} action="Look again" onAction={() => setTurn((n) => n + 1)} />}
-        {d !== null && d.day === null && fetchButton}
+        {page?.banners.map((b) => <Banner key={b}>{b}</Banner>)}
+        {page !== null && page.builder !== '' && <p className="rc-spx-quiet">{page.builder}</p>}
+        <header className="rc-spx-top" data-rc="spxgamma-top">
+          <SegmentedControl label="View" options={[SPX, STOCK]} selected={single ? STOCK : SPX} onSelect={turnTo} />
+          {single && names.length > 0 && <StockPicker names={names} open={stock} onPick={setStock} />}
+          {page !== null && <h2>{page.title}</h2>}
+          {!single && page !== null && <button type="button" className="rc-button" aria-haspopup="dialog" disabled={days === null} onClick={() => setPicking('open')}>{`Day ${page.day} ▾`}</button>}
+          {!single && d !== null && fetchButton}
+          {page?.chips.map((c) => <Chip key={c.t} label={c.t} tone={chipTone(c.tone)} />)}
+          {page !== null && <p className="rc-spx-quiet">{page.line}</p>}
+        </header>
+        {said !== null && stock === '' && <p className="rc-spx-note">{said}</p>}
+        {said !== null && stock !== '' && (
+          <NextStepCard title={stock ?? 'SPX Gamma'} what={said} action="Look again" onAction={() => setTurn((n) => n + 1)} />
+        )}
         {page !== null && (
           <>
-            {page.banners.map((b) => <Banner key={b}>{b}</Banner>)}
-            {page.builder !== '' && <p className="rc-spx-quiet">{page.builder}</p>}
-            <header className="rc-spx-top" data-rc="spxgamma-top">
-              <h2>{page.title}</h2>
-              <button type="button" className="rc-button" aria-haspopup="dialog" disabled={days === null} onClick={() => setPicking('open')}>{`Day ${page.day} ▾`}</button>
-              {fetchButton}
-              {page.chips.map((c) => <Chip key={c.t} label={c.t} tone={chipTone(c.tone)} />)}
-              <p className="rc-spx-quiet">{page.line}</p>
-            </header>
             <details className="rc-spx-fold" data-rc="spxgamma-help">
               <summary>What am I looking at?</summary>
               {page.help.map((p) => <p key={p} className="rc-spx-note">{p}</p>)}
@@ -220,6 +246,28 @@ export default function SpxGammaScreen() {
         )}
       </div>
     </Shell>
+  );
+}
+
+/** The names of the option watch list. One without a recent chain says so and can still be picked. */
+function StockPicker({ names, open, onPick }: { names: readonly { t: string; day: string | null }[]; open: string; onPick: (ticker: string) => void }) {
+  const [text, setText] = useState(open);
+  useEffect(() => setText(open), [open]);
+  const typed = text === open ? '' : text.trim().toUpperCase();
+  const found = names.filter((n) => n.t.includes(typed)).sort((a, b) => Number(b.t.startsWith(typed)) - Number(a.t.startsWith(typed)));
+  return (
+    <SuggestBox
+      value={text}
+      onChange={setText}
+      suggestions={found.map((n) => ({ id: n.t, label: n.t, ...(n.day === null ? { why: 'no recent chain' } : {}) }))}
+      foot={found.length === 0 ? [`${typed} is not on the option watch list`] : []}
+      onPick={(s) => {
+        setText(s.id);
+        onPick(s.id);
+      }}
+      label="Stock"
+      placeholder="Type a ticker"
+    />
   );
 }
 

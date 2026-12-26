@@ -483,7 +483,7 @@
  "module_news/tests/test_calendar.py": 28.9,
  "module_news/tests/test_calendar_fda_807.py": 10.6,
  "module_news/tests/test_call_card_1915.py": 0.1,
- "module_news/tests/test_call_card_against_1932.py": 0.0,
+ "module_news/tests/test_call_card_hard_2889.py": 0.0,
  "module_news/tests/test_earnings_886.py": 3.8,
  "module_news/tests/test_headlines.py": 2.1,
  "module_news/tests/test_news_b9.py": 2.3,
