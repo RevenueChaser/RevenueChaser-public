@@ -190,9 +190,13 @@ def test_one_customer_under_a_short_and_a_long_name_stays_once():
         "Servicios Liverpool, S.A. de C.V."]
     assert names(("Nevada Power", None), ("Sierra Power and Nevada Power", 0.138)) == ["Sierra Power and Nevada Power"]
     assert names(("Acme", 0.1), ("Acme Pacific", 0.2), ("Bolt", 0.1)) == ["Acme", "Acme Pacific", "Bolt"]
-    # Two sentences, or one that says "each", speak of two customers.
+    quote = "Vivid Army and related developer contributed 20.2%, 30.1% and 40.3% of our revenue for 2026, 2025 and 2024, respectively."
+    got = [{"name": n, "share": 0.202, "quote": quote} for n in ("Vivid Army developer", "Vivid Army and related developer")]
+    assert [c["name"] for c in _customers(*got, message=quote)] == ["Vivid Army and related developer"]
+    # Two sentences, one that says "each", or one with the figure twice speak of two customers.
     each = "Toyota and Toyota Tsusho each were 10% of revenue."
-    for one, two in ((each, each), ("Toyota was 10% of revenue.", "Toyota Tsusho was 10% of revenue.")):
+    twice = "Toyota and Toyota Tsusho were 10% and 10% of revenue, respectively."
+    for one, two in ((each, each), (twice, twice), ("Toyota was 10% of revenue.", "Toyota Tsusho was 10% of revenue.")):
         got = _customers({"name": "Toyota", "share": 0.1, "quote": one}, {"name": "Toyota Tsusho", "share": 0.1, "quote": two},
                          message=f"{one}\n{two}")
         assert [c["name"] for c in got] == ["Toyota", "Toyota Tsusho"]
@@ -201,7 +205,8 @@ def test_one_customer_under_a_short_and_a_long_name_stays_once():
 @pytest.mark.parametrize("name", ["10 Customers", "Top Five Customer", "Three Largest Clearing Members", "Customers",
                                   "No Single Customer", "Managed Care", "Medicare Advantage", "Distributors",
                                   "Other third-party payors", "Consumer & Retail", "State and local government",
-                                  "Three largest wholesalers", "Several customers", "Business to business (B2B)", "Enterprise"])
+                                  "Three largest wholesalers", "Several customers", "Business to business (B2B)", "Enterprise",
+                                  "Aerospace & Defense", "Financial services", "Domestic Customers"])
 def test_a_group_or_a_kind_of_customer_is_no_party_and_is_not_sent(context, name):
     assert _customers({"name": name, "share": 0.2}, {"name": "Acme", "share": 0.1}, message="Company: X")[0]["name"] == "Acme"
     assert f"- {name}" not in context([_row(name, 0.2), _row("Acme", 0.1)])
@@ -243,13 +248,17 @@ def test_a_threshold_is_no_share():
     one = "Company: X\n" + tag.format("Customer B") + tag.format("Acme Inc")
     assert _checked(quote, 0.1, one + quote)["share"] == 0.1
     assert _checked(quote, 0.1, one + tag.format("Bolt") + quote)["share"] is None
+    alone = _customers({"name": "One customer", "share": 0.1, "quote": "One customer was more than 10% of revenue."},
+                       message=tag.format("One customer") + "One customer was more than 10% of revenue.")
+    assert alone[0]["share"] is None
 
 
 def test_a_share_of_a_part_of_the_sales_is_taken_out():
     assert _checked("Acme was 41.4% of the total aeronautical revenues.", 0.414)["share"] is None
     assert _checked("Acme was 34.8% of the segment's total net revenues.", 0.348)["share"] is None
     assert _checked("Acme, in the lease revenue line, was 12% of our total revenues.", 0.12)["share"] == 0.12
-    for words in ("the revenue of our Aerospace segment", "our rental income", "the division's sales"):
+    for words in ("the revenue of our Aerospace segment", "our rental income", "lease income revenues", "the division's sales",
+                  "segment revenue, versus 38% of sales last year"):
         assert _checked(f"Acme was 40% of {words}.", 0.4)["share"] is None
     for more in ("and 45% of Aerospace segment revenue", "in 2026; rental revenues are straight-line",
                  "excluding inter-segment sales"):
@@ -285,6 +294,8 @@ def test_a_stand_in_and_the_name_from_two_chunks_become_one():
 
     merged, _ = sec_profile.merge_chunks([(prof("Customer B"), 10), (prof("Lenbrook"), 10)])
     assert [c["name"] for c in merged["customers"]] == ["Lenbrook"]
+    merged, _ = sec_profile.merge_chunks([(prof("KPLC"), 10), (prof("Kenya Power & Lighting Co Ltd"), 10)])
+    assert [c["name"] for c in merged["customers"]] == ["Kenya Power & Lighting Co Ltd"]
 
 
 def test_a_receivables_quote_the_message_does_not_hold_loses_both_share_and_quote():

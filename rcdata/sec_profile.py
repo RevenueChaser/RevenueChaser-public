@@ -321,7 +321,7 @@ _PLACEHOLDER = re.compile(r"(?:(?:one|our|the|largest|major|single|significant|u
                           r"(?:customer|client|distributor)s?"
                           r"(?:\s+(?:no\.?\s*|#\s*)?(?:[a-z]|\d+|one|two|three|four|five|six|seven|eight|nine|ten))?", re.I)
 #: A stand-in whose own quote speaks so is a customer beside the named one, not the same one.
-_BESIDE = re.compile(r"\b(other|another|each|both|second|third|additional)\b", re.I)
+_BESIDE = re.compile(r"\b(other|another|each|both|second|third(?![\s-]+part)|additional)\b", re.I)
 #: The message's own line of a tagged customer, or the end of one, quoted back.
 _TAG_QUOTE = "% of revenue in the year ended "
 #: The stand-ins without a letter or number of their own.
@@ -340,15 +340,15 @@ _KINDS = frozenset(
     "online consumer commercial residential industrial governments governmental public private sector state local patients "
     "patient managed medicare insurance payor payors payer payers contracted non-contracted noncontracted hospitals clinics "
     "institutions subcontractors contractors oem oems manufacturers users b2b b2c other others reported sales income "
-    "entities agencies compensation infrastructure".split())
+    "entities agencies compensation infrastructure defense aerospace financial domestic".split())
 #: The words beside them. A name of one such word is a kind too ("Enterprise"); of several it may be a company
 #: ("Direct Energy", "Enterprise Products Partners").
 _KIND_WORDS = frozenset(
     "all various and or of the to non revenue revenues services products customers clients distribution convenience grocery "
     "drugstore drug direct indirect partners digital marketplace enterprise enterprises business businesses consumers "
     "companies self pay care advantage workers workers' worker's third party third-party healthcare health education "
-    "financial telecommunications transportation manufacturing energy original equipment manufacturer end not pharmaceutical "
-    "defense aerospace aviation automotive medical construction restaurants food service domestic foreign government".split())
+    "telecommunications transportation manufacturing energy original equipment manufacturer end not pharmaceutical "
+    "aviation automotive medical construction restaurants food service foreign government".split())
 #: A government programme that pays by itself is a payer the filings name as a customer.
 _PROGRAMMES = frozenset({"medicare", "medicaid", "government", "governments"})
 #: A table heading that gives percentages of a part of the sales, a country's among them; the nearest heading counts.
@@ -360,17 +360,19 @@ SAME_HEADING = 300
 #: "Of the total aeronautical revenues", "of the segment's total net revenues", "of the revenue of our Food segment": the
 #: sentence itself names a part, and no whole.
 _PART_NAMED = re.compile(
-    r"\b(?:(?:aeronautical|regulated|lease|rental)\s+(?:income\b|(?:income\s+)?(?:revenues?|sales)\b)"
+    r"\b(?:(?:aeronautical|regulated|lease|rental)\s+(?:(?:income\s+)?(?:revenues?|sales)\b|income\b)"
     r"|(?:segment|division)['\u2019]?s?['\u2019]?\s+(?:(?:total|net|external)\s+)*(?:revenues?|sales)\b"
     r"|(?:revenues?|sales)\s+(?:of|in|from|for|within)\s+(?:our|the|its)\s+(?:\w+\s+){1,3}(?:segment|division)\b)", re.I)
 _WHOLE = r"(?:(?:total|operating|net|consolidated|annual)\s+)*(?:revenues?|sales)\b"
-_WHOLE_NAMED = re.compile(rf"\b(?:total|our|its|net|consolidated|company['\u2019]s)\s+{_WHOLE}|(?:%|per\s?cent)\s+of\s+{_WHOLE}", re.I)
+_WHOLE_NAMED = re.compile(rf"\b(?:total|our|its|net|consolidated|company['\u2019]s)\s+{_WHOLE}", re.I)
+#: "22% of revenue": plain revenue is the whole for that figure, not for another one of the sentence.
+_OF_WHOLE = re.compile(_PERCENT.pattern + rf"\s+of\s+{_WHOLE}", re.I)
 #: How far above a table's row its heading is looked for, in characters.
 HEADING_REACH = 2500
 #: How many places a row's first words are looked for in: a filing says a thing two or three times.
 MAX_ROWS = 5
 #: A quote that says so gives its one share to each of the customers it names.
-_APIECE = re.compile(r"\b(each|both|individually|apiece|respectively)\b", re.I)
+_APIECE = re.compile(r"\b(each|both|individually|apiece)\b", re.I)
 #: "22% of our trade accounts receivable".
 _OF_RECEIVABLES = re.compile(_PERCENT.pattern + r"\s+of\s+(?:\w+\s+){0,4}receivables?\b", re.I)
 #: A quote's percent this close to the share, in points, is the share, rounded ("33%" for 32.4%).
@@ -406,7 +408,7 @@ def _only_a_floor(party: dict, message: str) -> bool:
     share, quote = party["share"], _TEN.sub("10%", party.get("quote") or "")
     at_it = {resolve_key(n) for n, pct in _TAGGED.findall(message) if round(float(pct) - 100 * share, 6) == 0}
     me = resolve_key(party.get("name"))
-    if me in at_it and all(k == me or _PLACEHOLDER.fullmatch(k) for k in at_it):
+    if me in at_it and not _BARE.fullmatch(me) and all(k == me or _PLACEHOLDER.fullmatch(k) for k in at_it):
         return False
     floors = [float(x.replace(",", ".")) for m in _FLOOR.finditer(quote) for x in _PERCENT.findall(m.group(0))]
     return any(round(x - 100 * share, 6) == 0 for x in floors) and not any(_same(share, x) for x in _own_percents(quote))
@@ -419,7 +421,9 @@ def _part_of_sales(share: float, quote: str, message: str) -> bool:
     own = _own_percents(quote)
     if own and not any(_same(share, x) for x in own):
         return False
-    if _PART_NAMED.search(quote) and not _WHOLE_NAMED.search(_PART_NAMED.sub(" ", quote)):
+    beside = _PART_NAMED.sub(" ", quote)
+    if beside != quote and not _WHOLE_NAMED.search(beside) and not any(
+            _same(share, float(x.replace(",", "."))) for x in _OF_WHOLE.findall(beside)):
         return True
     if len(re.findall(r"\d\s*%", quote)) < 2 or _SALES.search(quote):
         return False
@@ -485,6 +489,11 @@ def _why_no_share(party: dict, message: str, year_end: date | None) -> str:
     return ""
 
 
+def _times(share: float, quote: str) -> int:
+    """How often ``quote`` gives the figure ``share``, with or without a percent sign."""
+    return sum(round(float(x) - 100 * share, 6) == 0 for x in re.findall(r"(?<![\d.,])\d+(?:\.\d+)?(?![\d,])", quote))
+
+
 def _no_joint_shares(customers: list[dict]) -> list[dict]:
     """``customers`` with a share that one quote gives two of them together taken out of both: "Sierra Pacific Power and
     Nevada Power 13.8" is no 13.8% each. A quote that says "each" or gives the figure more than once stays."""
@@ -493,8 +502,7 @@ def _no_joint_shares(customers: list[dict]) -> list[dict]:
         if share is None or not quote or _APIECE.search(quote):
             return False
         used = sum(o.get("quote") == quote and o.get("share") == share for o in customers)
-        return used > 1 and sum(round(float(x) - 100 * share, 6) == 0
-                                for x in re.findall(r"(?<![\d.,])\d+(?:\.\d+)?(?![\d,])", quote)) == 1
+        return used > 1 and _times(share, quote) == 1
 
     return [{**{k: v for k, v in c.items() if k != "share_year"}, "share": None} if joint(c) else c for c in customers]
 
@@ -517,7 +525,7 @@ def _one_each(customers: list[dict]) -> list[dict]:
             return False
         if c.get("share") is None:
             return any(resolve_key(name) in map(resolve_key, parts) for parts in pairs)
-        return not _APIECE.search(quote) and any(
+        return not _APIECE.search(quote) and _times(c["share"], quote) < 2 and any(
             o.get("share") == c["share"] and (o.get("quote") or "") == quote and shorter(c, o) for o in customers)
 
     pairs = [x for x in (re.split(r"\s+(?:and|&)\s+", o.get("name") or "", flags=re.I) for o in customers
