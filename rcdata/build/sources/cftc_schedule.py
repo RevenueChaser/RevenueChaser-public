@@ -1,11 +1,13 @@
 """CFTC's Commitments of Traders release schedule (keyless HTML, fetched once a week), for #227.
 
 The page lists the current year's release dates by month, a ``*`` marking a release a federal holiday moved. Each
-release carries the report of the last Tuesday before it. Series ``CFTC_COT_RELEASE_LAG``: one row per release on
-that Tuesday, valued in calendar days from the report to its release (3 for an ordinary Friday, 6 for a Monday). Keyed
+release carries the report of the last Tuesday before it; since 16 Dec 2026 there are two a week, Monday's positions on
+Wednesday and Wednesday's on Friday (#3020). Series ``CFTC_COT_RELEASE_LAG``: one row per release on that report day,
+valued in calendar days from the report to its release (2; before 16 Dec 2026 3 for an ordinary Friday, 6 for a
+Monday). Rows stored before #3020 stay on Tuesdays after 14 Dec 2026; ``store_reads`` does not read those. Keyed
 on the report, so when CFTC moves a release, the next weekly fetch overwrites that key; a key on the release day would
 leave the old day served. The page holds one year only: earlier years were never fetched, and their reports have no
-row (``store_reads.cot_tff`` falls back to its Tuesday + 3 days estimate, the week's Friday).
+row (``store_reads.cot_tff`` falls back to an estimate).
 """
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from .. import base
+from .cftc import SEMIWEEKLY_FROM
 
 SOURCE, DATASET_DIR = "cftc_schedule", "release"
 PROVIDER = "cftc"                       # counted and capped under CFTC, like its COT data
@@ -74,10 +77,19 @@ def releases(page: str) -> list[date]:
     return out
 
 
+def _report_day(released: date) -> date:
+    """The day whose positions a release carries. A holiday moves a release one or two days later: a Thursday one is
+    still Monday's report, a Monday or Tuesday one the Wednesday's of the week before."""
+    if released < SEMIWEEKLY_FROM:
+        return released - timedelta(days=(released.weekday() - 1) % 7 or 7)     # the last Tuesday before it
+    weekday = released.weekday()
+    return released - timedelta(days=weekday if weekday in (2, 3) else (weekday - 2) % 7)
+
+
 def parse(text: str, meta: dict) -> list[dict]:
     rows = []
     for released in releases(text):
-        report = released - timedelta(days=(released.weekday() - 1) % 7 or 7)    # the last Tuesday before it
+        report = _report_day(released)
         rows.append({"series_id": SERIES, "obs_date": report, "value": float((released - report).days),
                      "frequency": "weekly"})
     return rows

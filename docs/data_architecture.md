@@ -966,8 +966,8 @@ trigger, avo 28 Oct 2026); the
 VIX family (`VIX`, `VIX9D`, `VIX3M`, `VIX6M`, `VIX1Y`, `VVIX`: the newest observation on or before the day, inside
 3 sessions); the E-mini TFF report (`cftc:tff:13874A:*`: the newest report released on or before
 the day, inside 10 sessions, on CFTC's own release day from the stored schedule (`CFTC_COT_RELEASE_LAG`, #227: days
-from each report to its release, keyed on the report's Tuesday, fetched weekly); a report the schedule does not cover
-counts as released on Tuesday + 3 days, an estimate the label marks with "~"; an unreleased report is never judged; the weekly change is this report minus the previous one, decision A5; None, shown "n/a (gap)", when the two newest reports are not 5 to 9 days apart (#228)); and Cboe's
+from each report to its release, keyed on the report's day, fetched weekly; two reports a week since 14 Dec 2026, Monday's out on Wednesday and Wednesday's on Friday, #3020); a report the schedule does not cover
+counts as released on Tuesday + 3 days, or since then its own day + 2, an estimate the label marks with "~"; an unreleased report is never judged; the weekly change is this report minus the one nearest to seven days before it, decision A5; None, shown "n/a (gap)", when no report is 5 to 9 days older (#228)); and Cboe's
 `SPX` closes for the 8-week window (one column: no open, high, low or volume, decision A6). The job of an accepted
 Fetch queues `uw/spot_expiry_strike` and `market_series` with `requested_by` `spx_gamma` (`ops.enqueue_once`) and
 renders at once with what is stored.
