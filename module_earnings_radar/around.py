@@ -48,7 +48,7 @@ def frame(report_day: date, first: date | None) -> tuple[date, date, bool]:
     """``(last untouched close, first close after, known)`` of a report. ``first`` is the session that traded it first; when
     nothing decides it, both sessions the report can have moved lie between the two closes and ``known`` is False."""
     if first is not None:
-        return _before(first), first, True
+        return first, calendar.next_trading_day(first), True
     return _before(report_day), calendar.next_trading_day(report_day), False
 
 
@@ -175,7 +175,7 @@ def _coming(card: dict, times: list, closes: Closes, fund: Closes | None, today:
     decided = shown.reaction_session(card["day"], times) if day <= today else None
     kind = timing_kind(card["session"])
     first = (date.fromisoformat(decided) if decided else None if kind is None or not calendar.is_trading_day(day)
-             else day if kind == "bmo" else calendar.next_trading_day(day))
+             else day if kind == "amc" else calendar.next_trading_day(day))
     day0, first, known = frame(day, first)
     days = sessions(day0, first)
     if days[0] > today:
