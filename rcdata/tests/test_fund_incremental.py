@@ -221,7 +221,7 @@ def test_only_the_predecessor_pairs_are_a_rule_from_outside_the_fundamentals_pac
 
     ``sec/companyfacts`` has it again: the predecessor pairs (``build/successor_ciks.csv``) are data and no code,
     and a pair added for a company whose files did not change has to reach its served years
-    (``test_fund_predecessor_cik.py``).
+    (``test_fund_predecessor_cik.py``). ``sec/forms`` is of another kind and has it for the same pairs (#2950).
 
     The hook itself still has to work, because the next dataset that reads a switch from outside its package
     depends on it, so it is asked of a stand-in in the same test.

@@ -252,7 +252,12 @@ export default function SpxGammaScreen() {
 /** The names of the option watch list. One without a recent chain says so and can still be picked. */
 function StockPicker({ names, open, onPick }: { names: readonly { t: string; day: string | null }[]; open: string; onPick: (ticker: string) => void }) {
   const [text, setText] = useState(open);
-  useEffect(() => setText(open), [open]);
+  // Set while rendering, not in an effect: an effect of the first render could run after the first letter and wipe it.
+  const [was, setWas] = useState(open);
+  if (was !== open) {
+    setWas(open);
+    setText(open);
+  }
   const typed = text === open ? '' : text.trim().toUpperCase();
   const found = names.filter((n) => n.t.includes(typed)).sort((a, b) => Number(b.t.startsWith(typed)) - Number(a.t.startsWith(typed)));
   return (
