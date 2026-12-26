@@ -274,27 +274,12 @@ _PER_SHARE = re.compile(r",?\s*(?:or\s+)?[^\w\s]*\d[\d.,]*\)?\s+(?:per|a) (?:(?:
 #: Words that say a risk is no news.
 _KNOWN = re.compile(r"\b(?:as we(?:'ve| have)? (?:\w+ )?(?:discussed|said|noted|mentioned|shared|described)|previously|continu(?:es?|ed|ing)|"
                     r"remain(?:s|ed|ing)?|ongoing|still|for (?:several|many|some|a few|the past|the last))\b", re.I)
-#: A harm in the words of a thing that may go wrong: less, dearer, later, worse, or a trouble by its name. The model says
-#: ``may_go_wrong`` of any remark on the future ("the market is more selective"), so one that names no harm is left out; what
-#: already hurts (``going_wrong``) needs no such word.
-_HARM = re.compile(
-    r"\b(?:pressur\w*|headwind\w*|drag\w*|declin\w*|decreas\w*|reduc(?:e[sd]?|ing|tions?)|drop\w*|down|downturn\w*|downgrad\w*|soft\w*|weak\w*|slow\w*|"
-    r"shr[iau]nk\w*|erod\w*|erosion|fewer|lower|less|flat|uneven|cuts?|cutting|cutback\w*|fall\w*|fell|step-down|contraction|will contract|curtail\w*|"
-    r"slip\w*|delay\w*|defer\w*|postpon\w*|push(?:ed|ing)? (?:out|back)|elongat\w*|longer|time lag|lag(?:s|ged|ging)?|behind|on hold|paus\w*|halt\w*|"
-    r"suspen\w*|long-lead|await\w*|not yet|ha(?:s|ve) not|did not meet|miss(?:es|ed|ing)?|fail\w*|short(?:age|fall)\w*|scarc\w*|tight\w*|constrain\w*|"
-    r"bottleneck\w*|disrupt\w*|outage\w*|loss(?:es)?|los(?:e|es|ing|t)|churn\w*|attrition|cancel\w*|terminat\w*|expir\w*|vacat\w*|vacanc\w*|clos(?:ure|ures)|"
-    r"challeng\w*|difficult\w*|harder|hard to|hurt\w*|harm\w*|damag\w*|sting|stress|stretched|strain\w*|suffer\w*|negativ\w*|adverse\w*|unfavorabl\w*|worse\w*|"
-    r"deteriorat\w*|dilut(?:ion|ive|es?|ed)|impact(?:ed|s)?|risk\w*|threat\w*|cautious|uncertain\w*|concern\w*|temper\w*|competit\w*|compet(?:e|es|ing)|"
-    r"inflation\w*|tariff\w*|recession\w*|moratorium\w*|sanction\w*|penalt\w*|fines?|lawsuit\w*|litigation|investigat\w*|breach\w*|recall\w*|reject\w*|"
-    r"strikes?|shutdown\w*|hurricane\w*|storms?|war|conflict|impair\w*|write-?(?:off|down)\w*|charge-?offs?|default\w*|delinquen\w*|bankrupt\w*|"
-    r"excess (?:inventory|supply|capacity)|oversuppl\w*|destock\w*|overhang|roll\w* up|pay out more|going to have to pay|"
-    r"(?:increas|ris|elevat|high|more|additional|extra)\w* (?:\S+ ){0,3}(?:cost|price|rate|spend|expense|investment|tax)\w*|"
-    r"(?:cost|price|rate|expense|wage|tax|investment)\w* (?:\S+ ){0,3}(?:increas|ris|climb|higher|up\b)\w*|cost (?:us|up to)|margin\w* (?:\S+ ){0,3}(?:compress|contract|zero)\w*)\b", re.I)
-#: Words that say only that nobody knows, that it is so every year, or that the harm is not expected: a caution, not a risk.
+#: Words that say only that nobody knows, that it is so every year, or that the harm is not expected: a caution, not a risk. The
+#: model calls these ``may_go_wrong`` too. No list of harm words stands beside it: tried on round 2's calls (26 Dec 2026), it lost one risk in four.
 _CAUTION = re.compile(
     r"\b(?:higher or lower|no (?:assurance|guarantee)|can(?:'t|not) (?:predict|assure)|(?:may|might) not (?:result|close|occur)|"
     r"subject to (?:\S+ ){0,2}conditions|outside this range|(?:be|some) volatil\w*|(?<!been )seasonally (?:lower|softer|weaker|slower)|"
-    r"(?:reflecting|normal|typical|usual) (?:\w+ )?seasonality(?= (?:in|expected)|\W*$)|toughest quarter|(?:typically|usually|normally) (?:does )?(?:soft|slow|weak|declin|drop|lower|dip)\w*|"
+    r"(?:reflecting|due to|with|expect) (?:normal|typical|usual) (?:\w+ )?seasonality|toughest quarter|(?:typically|usually|normally) (?:does )?(?:soft|slow|weak|declin|drop|lower|dip)\w*|"
     r"tougher Q[1-4]|for whatever reason|people (?:might|may) have questions|remains a factor|(?:no|not expect(?:ing)?(?: any| a)?|not see(?:ing)?(?: any| a)?|don't (?:expect|see)(?: any| a)?|without) "
     r"(?:\w+ )?(?:risks?|delays?|impacts?|disruptions?|pressure|slowdown)|(?:inflation|tariffs?|pressures?|headwinds?|costs?) (?:\w+ ){0,2}(?:eas|abat|moderat|improv)(?:e|es|ed|ing)|"
     r"lower (?:\w+ )?(?:costs?|expenses?|tax rate|interest))\b|^if we (?:\w+ )?(?:fall|fail|do not|don't)\b", re.I)
@@ -594,8 +579,8 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
         out.update(risk=_text(item.get("risk"), 200), new=item.get("new") is True)
         if not out["risk"]:
             return None, "no risk"
-        if kind == "may_go_wrong" and (_CAUTION.search(out["risk"]) or not _HARM.search(f'{out["risk"]} {out["quote"]}')):
-            return None, "told_as: a caution" if _CAUTION.search(out["risk"]) else "told_as: no harm named"
+        if kind == "may_go_wrong" and _CAUTION.search(out["risk"]):
+            return None, "told_as: a caution"
     elif field == "roles_differ":
         out["role"] = _choice(item.get("role"), ROLES[:-1])
         if not out["role"] or not out["source"].startswith("T"):
