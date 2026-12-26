@@ -54,12 +54,13 @@ def test_a_split_between_two_quarters_is_not_read_as_buying():
     assert bare["price_delta"][1] == pytest.approx(0.0)
 
 
-@pytest.mark.parametrize("factor", [0.1, 1.0, 40.0])                # 10 for 1 (NFLX), none, 1 for 40
-def test_price_delta_is_the_change_of_the_closes_whatever_the_split_2988(factor):
+def test_price_delta_is_the_change_of_the_closes_whatever_the_split_2988():
     """NFLX read +419.6 % for a fall of 48 %: its closes of 133.91 and 69.58 are both after the split."""
-    inputs = {"AAA": {"split_factor": {Q1: factor, Q2: 1.0}, "price": {Q1: 133.91, Q2: 69.58}}}
-    assert _cells(report.board_payload(SPLIT_TOTALS, META, inputs))["price_delta"][1] == pytest.approx(-48.04, abs=0.01)
-    assert report.chart_series("AAA", SPLIT_TOTALS["AAA"], inputs["AAA"])["price"] == [133.91, 69.58]
+    for factor in (0.1, 1.0, 40.0):                                 # 10 for 1 (NFLX), none, 1 for 40
+        inputs = {"AAA": {"split_factor": {Q1: factor, Q2: 1.0}, "price": {Q1: 133.91, Q2: 69.58}}}
+        cells = _cells(report.board_payload(SPLIT_TOTALS, META, inputs))
+        assert cells["price_delta"][1] == pytest.approx(-48.04, abs=0.01)
+        assert report.chart_series("AAA", SPLIT_TOTALS["AAA"], inputs["AAA"])["price"] == [133.91, 69.58]
 
 
 def test_the_cell_says_what_was_filed():
