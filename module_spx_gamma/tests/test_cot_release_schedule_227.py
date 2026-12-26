@@ -66,3 +66,45 @@ def test_a_monday_dated_report_is_released_with_its_week(rcdata_market, releases
     out = store_reads.cot_tff(day)
     assert (out["payload"]["report_date"], out["payload"]["release_estimated"]) == (shown, estimated)
     assert f"released {released}" in out["label"]
+
+
+# ── two reports a week since 14 Dec 2026 (#3020): Monday's is out on Wednesday, Wednesday's on Friday ──
+
+TWICE = (date(2026, 12, 1), date(2026, 12, 8), date(2026, 12, 14), date(2026, 12, 16), date(2026, 12, 21))
+
+
+@pytest.mark.parametrize("day, report, released, change", [
+    (date(2026, 12, 15), "2026-12-08", "2026-12-11", 10_000.0),
+    (date(2026, 12, 16), "2026-12-14", "2026-12-16", 10_000.0),     # against 8 Dec, across the move
+    (date(2026, 12, 17), "2026-12-14", "2026-12-16", 10_000.0),     # Wednesday's report is not out yet
+    (date(2026, 12, 18), "2026-12-16", "2026-12-18", 20_000.0),     # against 8 Dec, not against Monday
+    (date(2026, 12, 22), "2026-12-16", "2026-12-18", 20_000.0),
+    (date(2026, 12, 23), "2026-12-21", "2026-12-23", 20_000.0),     # against 14 Dec, not against 16 Dec
+])
+def test_with_two_reports_a_week_each_has_its_release_day_and_a_weekly_change(rcdata_market, day, report, released,
+                                                                              change):
+    """The fixture's asset managers add 10,000 longs a report, so the change says which report it was counted from."""
+    fx.serve(cot_reports=TWICE, series_end=date(2026, 12, 24),
+             releases=tuple(date(2026, 12, d) for d in (4, 11, 16, 18, 23, 30)))
+    cot = store_reads.cot_tff(day)["payload"]
+    assert (cot["report_date"], cot["release_date"], cot["release_estimated"]) == (report, released, False)
+    assert cot["change_gap"] is False and cot["asset_manager"]["change"] == change
+
+
+def test_without_a_schedule_a_report_of_the_two_a_week_counts_two_days_later(rcdata_market):
+    fx.serve(cot_reports=TWICE, series_end=date(2026, 12, 24))
+    out = store_reads.cot_tff(date(2026, 12, 18))
+    assert out["payload"]["report_date"] == "2026-12-16"
+    assert "released ~2026-12-18 (report + 2 days; holiday weeks can differ)" in out["label"]
+
+
+@pytest.mark.parametrize("report, lags, released", [
+    # The Tuesday key an earlier build left in the store is not the release of either report of its week.
+    (date(2026, 12, 16), {date(2026, 12, 15): 1.0, date(2026, 12, 16): 2.0}, date(2026, 12, 18)),
+    # CFTC lists no release between 23 and 30 Dec, so Wednesday 23 Dec's report is out with Monday 28 Dec's.
+    (date(2026, 12, 23), {date(2026, 12, 21): 2.0, date(2026, 12, 28): 2.0}, date(2026, 12, 30)),
+    # A holiday Monday: a report dated the Friday before is still the Wednesday release.
+    (date(2027, 1, 15), {date(2027, 1, 13): 2.0, date(2027, 1, 18): 2.0}, date(2027, 1, 20)),
+])
+def test_a_report_of_the_two_a_week_is_out_at_the_first_release_two_days_later(report, lags, released):
+    assert store_reads._release_of(report, lags) == (released, False)

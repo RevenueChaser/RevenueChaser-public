@@ -22,10 +22,11 @@ provider call: there is no live fallback any more.
 - ``cot_tff`` (``market.cot``, ``market.cot_release``): the CFTC TFF row of the E-mini S&P 500 (``13874A``, futures
   only): the newest report released on or before the day, within ``MAX_LAG["cot"]`` sessions of the day. A report is
   released on CFTC's own release day from the stored schedule (#227); a report the schedule does not cover (a year
-  before the first weekly fetch) counts as released on its Tuesday + ``RELEASE_DAYS`` (the Friday), an estimate the
-  label and ``release_estimated`` say is one. The
-  weekly change is this report's long minus the previous report's (decision A5): the builder keeps no ``change_*``.
-  It is None (``change_gap``, "n/a (gap)") when the two newest reports are not 5 to 9 days apart (review SF4, #228).
+  before the first weekly fetch) counts as released on its Tuesday + ``RELEASE_DAYS`` (the Friday), or since the two
+  reports a week (``SEMIWEEKLY_FROM``, #3020) two days after its own day, an estimate the label and
+  ``release_estimated`` say is one. The weekly change is this report's long minus that of the report nearest to seven
+  days before it (decision A5, #3020): the builder keeps no ``change_*``. It is None (``change_gap``, "n/a (gap)") when
+  no released report is 5 to 9 days older (review SF4, #228).
 - ``spx_candles`` (``market.spx_close``): the SPX closes of the 8-week window. Cboe's SPX file has one column, so a
   row has a close and no open, high, low or volume (decision A6).
 """
@@ -68,6 +69,9 @@ MAX_LAG = FromCatalog(max_lag)
 # SF5): a holiday week moves the release to the next business day and the 2025 shutdown delayed it by weeks, so a
 # past day's render can count a report as released a little early. Used only where CFTC's schedule has no row (#227).
 RELEASE_DAYS = 3
+# The first report of the two a week: Monday's positions are out on Wednesday, Wednesday's on Friday (#3020).
+SEMIWEEKLY_FROM = date(2026, 12, 14)
+SEMIWEEKLY_RELEASE_DAYS = 2
 WEEK_DAYS = 7
 CONSECUTIVE_DAYS = range(WEEK_DAYS - 2, WEEK_DAYS + 3)
 VIX_SERIES = {"VIX": "^VIX", "VIX9D": "^VIX9D", "VIX3M": "^VIX3M", "VIX6M": "^VIX6M", "VIX1Y": "^VIX1Y",
@@ -370,7 +374,16 @@ def _cot_report(by_field: dict[str, float], fields: tuple[str, ...]) -> float | 
 
 def _release_of(report: date, lags: dict[date, float]) -> tuple[date, bool]:
     """``(release day, estimated)``: from the schedule row of the report's week (keyed on its Tuesday; a holiday can
-    date a report on the Monday), else the estimate: that Tuesday + ``RELEASE_DAYS``, the Friday."""
+    date a report on the Monday), else the estimate: that Tuesday + ``RELEASE_DAYS``, the Friday.
+
+    With two reports a week it is the first scheduled release two or more days after the report, so a report a holiday
+    dates on another day still finds its own. Tuesday keys of that time are left from before #3020 and not read."""
+    if report >= SEMIWEEKLY_FROM:
+        listed = [key + timedelta(days=int(lag)) for key, lag in lags.items()
+                  if key >= SEMIWEEKLY_FROM and key.weekday() != 1]
+        earliest = report + timedelta(days=SEMIWEEKLY_RELEASE_DAYS)
+        released = min((d for d in listed if d >= earliest), default=None)
+        return released or earliest, released is None
     tuesday = report + timedelta(days=1 - report.weekday())
     lag = lags.get(tuesday)
     return tuesday + timedelta(days=int(lag) if lag is not None else RELEASE_DAYS), lag is None
@@ -405,10 +418,13 @@ def cot_tff(day) -> dict:
     if stale:
         return _missing("CFTC COT", d, source=SERIES_SOURCE, payload=None, status=rows[0]["status"] if rows else None)
     now = reports[released[-1]]
-    # review SF4: a weekly change only between consecutive reports; across a missing report it is None and the board
-    # says "n/a (gap)". Consecutive is 5 to 9 days apart (#228 item 3): a holiday week dates a report on the Monday.
-    gap = len(released) > 1 and (released[-1] - released[-2]).days not in CONSECUTIVE_DAYS
-    prev = reports[released[-2]] if len(released) > 1 and not gap else {}
+    # review SF4: a weekly change only against a report about a week older; across a missing report it is None and the
+    # board says "n/a (gap)". That is 5 to 9 days (#228 item 3: a holiday week dates a report on the Monday), and of two
+    # reports a week the one nearest to seven days (#3020).
+    week_ago = min((obs for obs in released if (released[-1] - obs).days in CONSECUTIVE_DAYS),
+                   key=lambda obs: abs((released[-1] - obs).days - WEEK_DAYS), default=None)
+    gap = len(released) > 1 and week_ago is None
+    prev = reports[week_ago] if week_ago else {}
     released_on, estimated = release[released[-1]]
     payload: dict = {"report_date": released[-1].isoformat(), "release_date": released_on.isoformat(),
                      "release_estimated": estimated, "open_interest": now.get(COT_OPEN_INTEREST), "change_gap": gap}
@@ -419,7 +435,8 @@ def cot_tff(day) -> dict:
                           "net": (long - short) if long is not None and short is not None else None,
                           "change": (long - prev_long) if long is not None and prev_long is not None else None}
     row = meta[released[-1]]
-    when = (f"~{payload['release_date']} (Tuesday + {RELEASE_DAYS} days; holiday weeks can differ)" if estimated
+    rule = (f"Tuesday + {RELEASE_DAYS}" if released[-1] < SEMIWEEKLY_FROM else f"report + {SEMIWEEKLY_RELEASE_DAYS}")
+    when = (f"~{payload['release_date']} ({rule} days; holiday weeks can differ)" if estimated
             else f"{payload['release_date']} (CFTC schedule)")
     return {"stored": True, "label": f"CFTC TFF report of {payload['report_date']}, released {when} "
                                      f"({SERIES_SOURCE}, {row.get('source')}, status {row.get('status')})",
