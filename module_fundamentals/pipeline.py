@@ -1058,7 +1058,8 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
         # #67: the turnaround mode (``turnaround``: selected, frozen as its own ledger source; the pool; counts).
         **turnaround.build(results),
         # #61: every scanned name ranked on three parts; the page gets the first ``LT_SHOWN``.
-        **long_term.build(results, *((long_term.read_leaps(), long_term.read_mergers(results, run_stats.get("data_as_of"))) if results else ())),
+        **long_term.build(results, *((long_term.read_leaps(), long_term.read_mergers(results, run_stats.get("data_as_of")),
+                                       long_term.read_tied(results, run_stats.get("data_as_of"))) if results else ())),
     }
 
 

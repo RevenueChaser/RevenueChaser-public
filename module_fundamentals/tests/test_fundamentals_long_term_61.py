@@ -73,13 +73,23 @@ def test_a_full_score_carries_no_mark_and_the_summary_the_window():
     assert "parts" not in rows["NVDA"] and rows["AMD"]["parts"] == "2/3"
     assert out["long_term_summary"] == {"scanned": 2, "ranked": 2, "three_parts": 1, "leaps_first": "2026-12-07",
                                         "leaps_last": "2026-12-23", "leaps_days": 13}
-    assert long_term.dates_line(out).endswith("LEAPS 7 Dec 2026 to 23 Dec 2026 (13 of 20 sessions)")
+    assert long_term.dates_line(out).endswith("LEAPS 7 Dec 2026 to 23 Dec 2026 (13 of 20 sessions) · offers not read")
     json.dumps(out)
 
 
 def test_a_name_with_a_merger_filing_stays_and_carries_the_day():
     rows = long_term.build([_r("NVDA"), _r("AMD")], None, {"AMD": date(2026, 11, 16)})["long_term"]
     assert {r["ticker"]: r.get("merger_filed") for r in rows} == {"NVDA": None, "AMD": "2026-11-16"}
+
+
+def test_a_name_whose_price_is_tied_to_an_offer_gets_no_rank_and_is_named_in_the_footer():
+    names = [_r("NVDA"), _r("VRNS", ro40=50.0), _r("AMD", ro40=20.0)]
+    before = {r["ticker"]: r for r in long_term.build(names, None, None, set())["long_term"]}
+    out = long_term.build(names, None, None, {"VRNS"})
+    assert [(r["ticker"], r["rank"]) for r in out["long_term"]] == [("NVDA", 1), ("AMD", 2)]
+    assert {r["ticker"]: r["score"] for r in out["long_term"]} == {t: before[t]["score"] for t in ("NVDA", "AMD")}
+    assert out["long_term_summary"]["ranked"] == 2 and out["long_term_summary"]["left_out_top"] == ["VRNS"]
+    assert long_term.dates_line(out).endswith("1 left out, price tied to an offer (VRNS)")
 
 
 def test_a_failed_leaps_read_never_stops_the_fetch(monkeypatch):
@@ -89,6 +99,8 @@ def test_a_failed_leaps_read_never_stops_the_fetch(monkeypatch):
     assert long_term.read_leaps() == []
     monkeypatch.setattr(long_term.merger_filings, "newest", lambda *_: broken(0))
     assert long_term.read_mergers([_r("NVDA")], "2026-12-23") == {}
+    monkeypatch.setattr(long_term.merger_filings, "tied", lambda *_: broken(0))
+    assert long_term.read_tied([_r("NVDA")], "2026-12-23") is None
 
 
 def test_far_opened_nets_calls_and_puts_over_the_newest_matched_evenings(monkeypatch):
@@ -150,7 +162,7 @@ def test_a_payload_stored_before_the_list_draws_no_key():
 # ── the monthly frozen list ──────────────────────────────────────────────────
 
 def test_the_long_term_model_version_is_golden_and_moves_with_a_saved_setting():
-    assert freeze.long_term_model_version({}) == "1+48c4949d"        # a changed number or board version: bump and update
+    assert freeze.long_term_model_version({}) == "1+ac0170a0"        # a changed number or board version: bump and update
     assert freeze.long_term_model_version({"RO40_MIN": 30.0}) != freeze.long_term_model_version({})
 
 
@@ -163,7 +175,7 @@ def january(monkeypatch):
     monkeypatch.setattr(ledger, "ohlc_gaps", lambda _day, _names: now["gaps"])
     rows = [{"ticker": f"T{i}", "rank": i, "score": 90 - i / 10, "f": 80.0, "m": 70.5, **({"l": 60.0} if i % 2 else {})}
             for i in range(1, 101)]
-    payload = {"data_quality": {}, "setting_overrides": {}, "long_term": rows, "long_term_summary": {"leaps_days": 13}}
+    payload = {"data_quality": {}, "setting_overrides": {}, "long_term": rows, "long_term_summary": {"leaps_days": 13, "left_out": 1}}
     return now, payload
 
 
@@ -185,6 +197,7 @@ def test_the_whole_list_freezes_once_a_month_with_its_parts(january):
 def test_what_refuses_the_month(january):
     now, payload = january
     assert "LEAPS part was not read" in freeze.freeze_long_term({**payload, "long_term_summary": {}}).reason
+    assert "offers were not read" in freeze.freeze_long_term({**payload, "long_term_summary": {"leaps_days": 13}}).reason
     now["gaps"] = {f"T{i}": ledger.NO_SESSION_BAR for i in (1, 2, 3)}
     assert "3 of 100 names lack" in freeze.freeze_long_term(payload).reason
     now.update(gaps={}, session=date(2027, 1, 11))

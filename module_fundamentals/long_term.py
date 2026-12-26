@@ -65,6 +65,16 @@ def read_mergers(results: list[dict], as_of: str | None) -> dict[str, date]:
         return {}
 
 
+def read_tied(results: list[dict], as_of: str | None) -> set[str] | None:
+    """``core.merger_filings.tied`` of the scanned names on the scan's day; None when it failed: nothing is left out, the
+    footer says so and the list is not frozen (``freeze.freeze_long_term``)."""
+    try:
+        return merger_filings.tied([r["ticker"] for r in results], date.fromisoformat(as_of) if as_of else date.today())
+    except Exception as exc:
+        logger.warning("long-term list: offers not read, no name is left out: %s", exc)
+        return None
+
+
 def leaps_reading(rec: dict | None, market_cap, price, adr=False) -> float | None:
     """The one rule for what counts as a LEAPS reading: the net opened contracts as a share of the company, or None.
 
@@ -86,9 +96,11 @@ def leaps_scores(readings: dict[str, float]) -> dict[str, float]:
             for t, x in readings.items()}
 
 
-def build(results: list[dict], opened: list[dict] | None = None, mergers: dict[str, date] | None = None) -> dict:
+def build(results: list[dict], opened: list[dict] | None = None, mergers: dict[str, date] | None = None,
+          tied: set[str] | None = None) -> dict:
     """``{"long_term": every ranked name, best first, "long_term_summary": counts}`` from the scored rows;
-    ``opened`` is ``read_leaps``, ``mergers`` is ``read_mergers`` (a marked name stays in the list).
+    ``opened`` is ``read_leaps``, ``mergers`` is ``read_mergers`` (a marked name stays in the list),
+    ``tied`` is ``read_tied``: those names get no rank, and still count among the names a part is measured against.
 
     A name needs ``LT_F_MIN_INPUTS`` of the four fundamentals inputs and both momentum inputs to be ranked."""
     read = [(r, inputs(r["metrics"])) for r in results or []]
@@ -118,11 +130,14 @@ def build(results: list[dict], opened: list[dict] | None = None, mergers: dict[s
             "merger_filed": d.isoformat() if (d := (mergers or {}).get(r["ticker"])) else None}
         rows.append((score, {k: v for k, v in row.items() if v is not None and v is not False}))
     rows.sort(key=lambda s: (-s[0], s[1]["ticker"]))
-    ranked = [{**row, "rank": i} for i, (_, row) in enumerate(rows, 1)]
+    out = [(place, row["ticker"]) for place, (_, row) in enumerate(rows, 1) if row["ticker"] in (tied or ())]
+    ranked = [{**row, "rank": i} for i, row in enumerate((row for _, row in rows if row["ticker"] not in (tied or ())), 1)]
     window = {f"leaps_{k}": str(v) if k != "days" else v for k, v in (opened or [{}])[0].items() if k in ("first", "last", "days")}
+    # The names left out; those that would have been on the page are named.
+    offers = {} if tied is None else {"left_out": len(out), "left_out_top": [t for place, t in out if place <= config.LT_SHOWN]}
     return {"long_term": ranked,
             "long_term_summary": {"scanned": len(read), "ranked": len(ranked),
-                                  "three_parts": sum("lt_partial" not in r for r in ranked), **window}}
+                                  "three_parts": sum("lt_partial" not in r for r in ranked), **window, **offers}}
 
 
 def _day(iso) -> str:
@@ -139,4 +154,7 @@ def dates_line(payload: dict) -> str:
     s = payload.get("long_term_summary") or {}
     leaps = (f"LEAPS {_day(s['leaps_first'])} to {_day(s['leaps_last'])} ({s['leaps_days']} of {config.LT_SESSIONS} sessions)"
              if s.get("leaps_days") else "LEAPS not read")
-    return f"Statements build {_day(build_id)} · Prices {_day(payload.get('data_as_of'))} · {leaps}"
+    top = s.get("left_out_top")
+    offers = ("offers not read" if s.get("left_out") is None else
+              f"{s['left_out']} left out, price tied to an offer" + (f" ({', '.join(top)})" if top else ""))
+    return f"Statements build {_day(build_id)} · Prices {_day(payload.get('data_as_of'))} · {leaps} · {offers}"

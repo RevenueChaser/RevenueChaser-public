@@ -6,7 +6,7 @@ shown candidates to ``forecast_ledger``. The mapping lives here, in the module, 
 """
 from __future__ import annotations
 
-from revenuechaser.core import fiscal_year, ledger
+from revenuechaser.core import fiscal_year, ledger, merger_filings
 from revenuechaser.module_fundamentals import config
 from revenuechaser.module_fundamentals import debt as _debt
 from revenuechaser.module_swing_potential import config as swing_config
@@ -131,6 +131,7 @@ _LT_HASHED = ("LT_F_MIN_INPUTS", "LT_NEUTRAL", "LT_SESSIONS", "LT_MIN_SESSIONS",
 def long_term_model_version(overrides: dict | None = None) -> str:
     """The list ranks the board's own scan, so the board's version and saved settings are part of its version."""
     return ledger.model_version(config.LT_SELECTION_VERSION, {**{name: getattr(config, name) for name in _LT_HASHED},
+                                                              "FLAT": [merger_filings.FLAT_SESSIONS, merger_filings.FLAT_RANGE],
                                                               "SELECTION_VERSION": config.SELECTION_VERSION, **effective_config(overrides)})
 
 
@@ -159,6 +160,8 @@ def freeze_long_term(payload: dict, *, run_id: str | None = None, now=None) -> l
             return f"already frozen this month, for {newest['forecast_date']}"
         if not (payload.get("long_term_summary") or {}).get("leaps_days"):
             return "the LEAPS part was not read"
+        if payload["long_term_summary"].get("left_out") is None:
+            return "the offers were not read, so a name being bought could be in the list"
         if why := ledger.spy_anchor_problem(session):
             return why
         names = [c["ticker"] for c in payload["long_term"]]
