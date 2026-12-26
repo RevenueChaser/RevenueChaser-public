@@ -1014,6 +1014,30 @@ def api_spxgamma_v2_days():
     return jsonify(_memo_render("module_spx_gamma_v2_days", None, v2_split.days))
 
 
+@app.route("/api/spxgamma/v2/stock")
+def api_spxgamma_v2_stock():
+    """What the single-stock view of v2's SPX Gamma draws (#62): the stored gamma levels of ``?ticker=``, a name of the option
+    watch list, on ``?day=`` (its newest without one); without a ticker the names alone. Starts nothing, calls no provider."""
+    from revenuechaser.module_spx_gamma import v2_stock
+    from revenuechaser.rcdata import read
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    ticker = (request.args.get("ticker") or "").strip().upper() or None
+    day = (request.args.get("day") or "").strip() or None
+    if ticker is not None and not _valid_ticker(ticker):
+        return jsonify(ok=False, error="bad ticker"), 400
+    if day is not None and not _valid_day(day):
+        return jsonify(ok=False, error="bad day"), 400
+    try:
+        names = _memo_render("module_spx_gamma_v2_stock_names", None, v2_stock.names)
+        answer = _memo_render("module_spx_gamma_v2_stock", (ticker, day), lambda: v2_stock.answer(ticker, day, names))
+    except read.JobListUnreadable as exc:
+        return jsonify(ok=False, error=f"the option watch list could not be read: {exc}"), 503
+    if answer is None:
+        return jsonify(ok=False, error=f"no stored levels of {ticker} on {day}"), 404
+    return jsonify(ok=True, names=names, **answer)
+
+
 def _view_credit_report() -> str:
     """The Credit report board (#63), rendered from ``boards/credit_report.duckdb`` on each load.
 

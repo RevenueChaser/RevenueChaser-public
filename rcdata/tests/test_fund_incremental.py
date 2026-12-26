@@ -213,20 +213,25 @@ def test_a_whole_reloaded_source_is_reloaded_on_the_live_copy(monkeypatch):
 
 # ── when the build is still whole ─────────────────────────────────────────────────────────────────────────────
 
-def test_no_fundamentals_dataset_names_a_rule_from_outside_its_package():
+def test_only_the_predecessor_pairs_are_a_rule_from_outside_the_fundamentals_package():
     """#858 took the fundamentals kind's only ``rules_state`` with the cut: it named the document cap and whether
     the pinned cut capped, both of which came from ``module_value_chain`` and are gone from this build. So no
     dataset of this kind needs the hook any anymore, and a dataset that grows one again has to say so here, which
     is where the reason for it is written down.
 
+    ``sec/companyfacts`` has it again: the predecessor pairs (``build/successor_ciks.csv``) are data and no code,
+    and a pair added for a company whose files did not change has to reach its served years
+    (``test_fund_predecessor_cik.py``).
+
     The hook itself still has to work, because the next dataset that reads a switch from outside its package
-    depends on it, so it is asked of a stand-in in the same test rather than of a dataset that no longer has one.
+    depends on it, so it is asked of a stand-in in the same test.
     """
     from revenuechaser.rcdata.build import dirty
     from revenuechaser.rcdata.build.fundamentals import tables
 
     assert getattr(tables.FundamentalsTables(), "rules_state", None) is None
     assert not hasattr(filings.DATASET, "rules_state")
+    assert hasattr(companyfacts.DATASET, "rules_state")
 
     class Fake:
         name = "fake/dataset"

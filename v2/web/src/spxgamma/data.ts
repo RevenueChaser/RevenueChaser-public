@@ -20,7 +20,7 @@ export type MapChart = {
   /** `back`: the zone covers only the last so many sessions; null is the whole window. */
   zones: { name: string; lo: number; hi: number; tone: Mark; back: number | null }[];
 };
-export type Tornado = { kind: 'tornado'; title: string; range: number; strikes: number[]; values: number[]; texts: string[]; levels: Level[] };
+export type Tornado = { kind: 'tornado'; title: string; range: number; strikes: number[]; values: number[]; texts: string[]; levels: Level[]; /** Only a single stock's chart has one. */ unit?: string };
 export type Cumulative = { kind: 'cumulative'; title: string; strikes: number[]; values: number[]; levels: Level[] };
 export type Card = { title: string; tag: string; badges?: { t: string; tone: Mark; title?: string }[]; legs: { t: string; tone: Mark }[]; blocks: Block[] };
 
@@ -51,11 +51,14 @@ export type Page = {
   day: string; newest: string | null; built_from: string; banners: string[]; builder: string; title: string;
   chips: { t: string; tone: Mark }[]; line: string; help: string[]; groups: Group[]; footer: string; source: string;
 };
-export type Answer = Page | { day: null; message: string };
+/** `names` comes with a single stock's page (`module_spx_gamma/v2_stock.py`): the picker's names, `day` null for one without a recent chain. */
+export type Answer = (Page | { day: null; message: string }) & { names?: { t: string; day: string | null }[] };
 /** v1's calendar: `weekday` 0 is Monday; `stored` says whether the day can be opened. */
 export type Day = { day: string; weekday: number; stored: boolean; tone: Mark; title: string };
 
 const whole = (v: number) => Math.round(v).toLocaleString('en-US');
+/** A strike as it is listed: 392.5 stays 392.5. */
+export const strikeText = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 2 });
 
 /** Where a level stands on an axis of strikes that are not evenly apart: between its two neighbours, by its distance. */
 export function between(strikes: readonly number[], value: number): number {
@@ -66,15 +69,19 @@ export function between(strikes: readonly number[], value: number): number {
 }
 
 export function tornadoBody(t: Tornado): ChartBody {
+  // A stock's level needs its cents, an index level in the thousands does not; and nobody knows the dealers' side of a stock.
+  const [level, up, down] = t.unit === undefined
+    ? [whole, 'Positive GEX (long gamma)', 'Negative GEX (short gamma)'] as const
+    : [strikeText, 'Calls outweigh puts', 'Puts outweigh calls'] as const;
   return {
     kind: 'chart', xKind: 'value', yLabel: 'Net GEX', mark: 'bars', legend: 'names', compactTicks: true, axis: 'fixed', fixedRange: [-t.range, t.range],
-    t: t.strikes.map((_, i) => i), categories: t.strikes.map(whole),
+    t: t.strikes.map((_, i) => i), categories: t.strikes.map(strikeText),
     series: [
-      { name: 'Positive GEX (long gamma)', c: t.values.map((v) => (v >= 0 ? v : null)) },
-      { name: 'Negative GEX (short gamma)', c: t.values.map((v) => (v < 0 ? v : null)) },
+      { name: up, c: t.values.map((v) => (v >= 0 ? v : null)) },
+      { name: down, c: t.values.map((v) => (v < 0 ? v : null)) },
     ],
-    markers: t.levels.map((l) => ({ x: between(t.strikes, l.value), label: `${l.label} ${whole(l.value)}` })),
-    method: `${t.title}. Unit: notional. Strikes within 12% of spot; Fixed cuts the scale near the 95th percentile, and the table gives the value of a bar that runs past it.`,
+    markers: t.levels.map((l) => ({ x: between(t.strikes, l.value), label: `${l.label} ${level(l.value)}` })),
+    method: `${t.title}. Unit: ${t.unit ?? 'notional'}. Strikes within 12% of ${t.unit === undefined ? 'spot' : 'the close'}; Fixed cuts the scale near the 95th percentile, and the table gives the value of a bar that runs past it.`,
   };
 }
 

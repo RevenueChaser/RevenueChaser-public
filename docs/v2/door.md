@@ -108,7 +108,8 @@ Fetch (`/run/rotation`) writes the snapshot, belongs to its nightly timer and is
 And Financials': `/api/financials/v2` (`?ticker=`: the models of one company, computed from the stores) and
 `/api/financials/v2/names`. Its Fetch (`/run/quick`) writes v1's one report file and is 404 here.
 And SPX Gamma's: `/api/spxgamma/v2` (`?day=`, the newest without it: v1's page of a stored day as data; `?rebuild=1` builds it
-again in memory) and `/api/spxgamma/v2/days` (its calendar). Its history pull (`/run/spxgamma_history`) is 404 here.
+again in memory), `/api/spxgamma/v2/days` (its calendar) and `/api/spxgamma/v2/stock` (`?ticker=`: the stored gamma levels of one
+option watch name; the names alone without it). Its history pull (`/run/spxgamma_history`) is 404 here.
 And Earnings Radar's: `/api/earnings/v2` (the page v1's last Fetch wrote, as data; `?refresh=1` reads it again) and
 `/api/earnings/v2/before-fetch` (`?dates=`: the companies on the board, at most how many those days would bring, and the
 page that can be put back). Its Fetch is a press, below.

@@ -14,12 +14,19 @@ import com.revenuechaser.v2.ui.LivePane
 import com.revenuechaser.v2.ui.Bars
 import com.revenuechaser.v2.repo.parseWatchBoard
 import com.revenuechaser.v2.repo.parseTabValues
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.foundation.background
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -47,7 +54,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.revenuechaser.v2.repo.Problem
 import com.revenuechaser.v2.repo.QuoteHub
 import com.revenuechaser.v2.repo.TAILNET_OFF
@@ -158,7 +167,9 @@ import com.revenuechaser.v2.ui.FetchNow
 import com.revenuechaser.v2.ui.SpxAnswer
 import com.revenuechaser.v2.ui.SpxDaySheet
 import com.revenuechaser.v2.ui.SpxGammaScreen
+import com.revenuechaser.v2.ui.SpxNameSheet
 import com.revenuechaser.v2.ui.SpxPicked
+import com.revenuechaser.v2.ui.SpxStock
 import com.revenuechaser.v2.ui.SpxUiState
 import com.revenuechaser.v2.ui.obj
 import com.revenuechaser.v2.ui.parsePart
@@ -183,7 +194,9 @@ import com.revenuechaser.v2.ui.AlertsScreen
 import com.revenuechaser.v2.ui.AlertsAsks
 import com.revenuechaser.v2.ui.AlertsUiState
 import com.revenuechaser.v2.ui.AlertsView
-import com.revenuechaser.v2.ui.DESTS
+import com.revenuechaser.v2.ui.BAR_GROUPS
+import com.revenuechaser.v2.ui.BarMenu
+import com.revenuechaser.v2.ui.RcBarScrim
 import com.revenuechaser.v2.ui.FilterRow
 import org.junit.Rule
 import org.junit.Test
@@ -1206,6 +1219,43 @@ class ScreenShotsTest {
         capture()
     }
 
+    // One stock of the option watch list, on the web's invented names.
+    private fun stockShot(stock: SpxStock) = shot { SpxGammaScreen(spxFresh, spxAnswer("uw"), null, spxDays(), null, coNow, stock = stock) }
+
+    @Test fun spxStockTop() {
+        stockShot(spxStockSample("whole", "DEMO"))
+        compose.onNodeWithText("Untested: we have not checked whether price reacts at these levels. Not a forecast.").assertExists()
+        compose.onNodeWithText("Fetch…").assertDoesNotExist()
+        capture()
+    }
+
+    @Test fun spxStockStrikes() {
+        stockShot(spxStockSample("whole", "DEMO"))
+        scrollTo("Stored levels of the nightly option chain")
+        capture()
+    }
+
+    @Test fun spxStockPartial() {
+        stockShot(spxStockSample("partial", "THIN"))
+        capture()
+    }
+
+    @Test fun spxStockNoChain() {
+        stockShot(spxStockSample("none", "NEW"))
+        capture()
+    }
+
+    @Test fun spxStockFailed() {
+        stockShot(spxStockSample("whole", "DEMO").let { SpxStock("THIN", it.page, "", it.names, failed = "HTTP 503") })
+        compose.onNodeWithText("THIN could not be read (HTTP 503). DEMO stays open.").assertExists()
+        capture()
+    }
+
+    @Test fun spxStockNames() {
+        shot { SpxNameSheet(spxStockSample("whole", "DEMO").names, "DEMO") {} }
+        capture()
+    }
+
     // Earnings Radar, on the web's invented page.
     private fun earnShot(key: String = "page", set: EarningsUiState.() -> Unit = {}) = shot { EarningsScreen(spxFresh, earningsAnswer(key), coNow, remember { EarningsUiState().apply(set) }) }
     private fun earnSheet(ticker: String, window: Int = 8) = earningsAnswer("page").page!!.let { p -> shot { EarningsNameSheet(p, p.names.first { it.ticker == ticker }, window, {}) } }
@@ -1772,6 +1822,70 @@ class ScreenShotsTest {
         capture()
     }
 
+    @Test fun boardBarOpensTheBoardsOfAMainMenu() {
+        val shown = androidx.compose.runtime.mutableStateOf("module_welcome")
+        shot { RcBottomBar(BAR_GROUPS, shown.value, { shown.value = it }) }
+        compose.onNodeWithText("Home").assertIsSelected().assertHeightIsEqualTo(56.dp)
+        compose.onNodeWithText("News").assertDoesNotExist()
+        compose.onNodeWithText("Market").performClick()
+        assertEquals("module_welcome", shown.value)   // the main menu itself opens no board
+        compose.onNodeWithText("News").assertIsDisplayed()
+        compose.onNodeWithText("VIX").performClick()
+        assertEquals("module_vix", shown.value)
+        compose.onNodeWithText("Market").assertIsSelected()
+        compose.onNodeWithText("News").assertDoesNotExist()
+    }
+
+    /** The taps go to the root, so that the open menu's own window lets the next one through is seen only on a phone. */
+    @Test fun boardBarHasOneMenuOpenAndClosesIt() {
+        val menu = BarMenu()
+        var pressed = 0
+        var back: OnBackPressedDispatcher? = null
+        shot {
+            back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxSize().clickable { pressed++ }) { androidx.compose.material3.Text("the page") }
+                RcBottomBar(BAR_GROUPS, "module_welcome", {}, menu = menu)
+            }
+            RcBarScrim(menu)
+        }
+        compose.onNodeWithText("Market").performTouchInput { click() }
+        compose.onNodeWithText("News").assertIsDisplayed()
+        compose.onNodeWithText("Screeners").performTouchInput { click() }
+        compose.onNodeWithText("News").assertDoesNotExist()
+        compose.onNodeWithText("LEAPS").assertIsDisplayed()
+        compose.onNodeWithText("Screeners").performTouchInput { click() }   // the same one closes
+        compose.onNodeWithText("LEAPS").assertDoesNotExist()
+        compose.onNodeWithText("System").performTouchInput { click() }
+        compose.onNodeWithText("the page").performTouchInput { click() }    // the page is not pressed through an open menu
+        compose.onNodeWithText("Settings").assertDoesNotExist()
+        assertEquals(0, pressed)
+        compose.onNodeWithText("Links").performTouchInput { click() }
+        compose.onNodeWithText("the page").performTouchInput { swipeUp() }  // nor is it scrolled
+        compose.onNodeWithText("Relatedness").assertDoesNotExist()
+        assertEquals(0, pressed)
+        compose.onNodeWithText("System").performTouchInput { click() }
+        compose.onNodeWithText("Settings").assertIsDisplayed()
+        compose.runOnUiThread { back!!.onBackPressed() }
+        compose.onNodeWithText("Settings").assertDoesNotExist()
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test fun boardBarMenu() {
+        shot { PreviewFrame() }
+        compose.onNodeWithText("Market").performClick()
+        compose.waitForIdle()
+        captureScreenRoboImage()   // the menu is a window of its own
+    }
+
+    @Config(qualifiers = "w360dp-h806dp-xxhdpi")
+    @Test fun boardBarNarrowAndLarge() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        shot { RcBottomBar(BAR_GROUPS, "module_welcome", {}) }
+        compose.onNodeWithText("System").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("Settings").assertIsDisplayed()
+    }
+
     @Test fun jobStrip() {
         val cancelled = mutableListOf<String>()
         val t = Instant.parse("2026-12-24T09:02:05Z").toEpochMilli()
@@ -1779,7 +1893,7 @@ class ScreenShotsTest {
             Column {
                 JobStrip(listOf(job("q", "queued"), job("a", "running", phase = "scoring")), JobSaid(false, "module_news: run failed: the store is locked"), JobSaid(true, "Last timed run: 24 Dec, 12:33 · did not run: no bars for today"), { t }, { cancelled += it.id }, {})
                 RcStatusLine("Door · checked 4 s ago · Data: 2026-12-23 · Last run: 24 Dec, 03:12")
-                RcBottomBar(DESTS, 0, mapOf("Screeners" to "module_fundamentals", "More" to "module_leaps"), {}, { _, _ -> }, jobs = listOf(job("a", "running")))
+                RcBottomBar(BAR_GROUPS, "module_leaps", {}, jobs = listOf(job("a", "running")))
             }
         }
         compose.onNodeWithText("Running module_leaps · scoring · 2m 5s · +1 more").assertExists()
