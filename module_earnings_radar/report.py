@@ -7,7 +7,7 @@ from pathlib import Path
 import json
 from revenuechaser.rcdata import read
 from .composite import classify_bias
-from .shown import EPS_BASIS_BREAK, OWN_REPORT_DAYS, eps_basis
+from .shown import EPS_BASIS_BREAK, NO_RELEASE_TIME, OWN_REPORT_DAYS, eps_basis
 from revenuechaser.core.html_safe import ESC_JS, esc, script_json
 from revenuechaser.core import rotation_reference
 from revenuechaser.core.config import (
@@ -1510,14 +1510,14 @@ def _action_tip(card) -> str:
 
 def _edge_cell(card) -> str:
     if not card.edge_ratio or not card.edge_median_realized:
-        why = ("Edge needs three past 1-day moves and an expected move. The time of day of a past report is not stored, so the "
-               "store gives only two-day moves, and those are not compared with the expected move.")
-        return f'<span style="color:#484f58" title="{why}">N/A</span>'
+        why = card.edge_note or "Edge needs three past 1-day moves and an expected move."
+        short = '<span class="tw-pct" style="color:#8b949e">report time not known</span>' if why == NO_RELEASE_TIME else ""
+        return f'<span style="color:#484f58" title="{esc(why)}">N/A</span>{short}'
     ratio = card.edge_ratio
     color = "#3fb950" if ratio > 1 else ("#f85149" if ratio < 1 else "#8b949e")
     tip = (f"{ratio:.2f}x — display only, NOT the R4 vol-edge. Median historical 1-day "
            f"move ({card.edge_median_realized:.1f}%) is {ratio:.2f}× the current implied "
-           f"move ({card.expected_move_pct:.1f}%). >1.0x means realized typically exceeds implied.")
+           f"move ({card.expected_move_pct:.1f}%). >1.0x means realized typically exceeds implied. {card.edge_note}").strip()
     return (f'<span style="color:{color};font-size:12px;font-weight:700" title="{tip}">{ratio:.2f}x</span>'
             f'<span class="tw-pct" style="color:#8b949e">real {card.edge_median_realized:.1f}% / imp {card.expected_move_pct:.1f}%</span>')
 
@@ -1816,15 +1816,16 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     h += '<div style="color:#8b949e;font-size:11px;line-height:1.7">'
     h += '· <b style="color:#c9d1d9">Shown only.</b> No rule, score, gate or order reads anything in this list.<br>'
     h += '· <b style="color:#c9d1d9">Price</b>: the last stored daily close, with its day when it is older than the latest session.<br>'
-    h += ('· <b style="color:#c9d1d9">Past move, two-day</b>: the first close after the report day against the last close before it. The time '
-          'of day of a past report is not stored, and these two days hold the reaction either way.<br>')
+    h += ('· <b style="color:#c9d1d9">Past move, two-day</b>: the first close after the report day against the last close before it. These '
+          'two days hold the reaction whatever the time of day of the report.<br>')
     h += ('· <b style="color:#c9d1d9">Return since print</b>: from the first close after the report day to the last stored close. Once '
           'this report has passed, -1E is this report and never an older one: without a stored result or an 8-K with results within ten days of it the bar is empty. It is '
           'also empty until a close after it is stored and while the stored prices are older than the latest session. The bar says '
           'which report it starts from, or why it is empty.<br>')
     h += '· <b style="color:#c9d1d9">Past implied move</b>: empty. No option price from before those reports is stored.<br>'
-    h += ('· <b style="color:#c9d1d9">Edge</b>: empty. It compares past 1-day moves with the expected move, and a two-day move is not '
-          'compared with it.<br>')
+    h += ('· <b style="color:#c9d1d9">Edge</b>: for a coming report, the median 1-day move of the last four reports over the expected '
+          'move. The time at which the SEC received the 8-K with the results says which day traded each report first, and three of the '
+          'four must be decided. A company that files no such 8-K, most often a foreign one, has no Edge: report time not known.<br>')
     h += '· <b style="color:#c9d1d9">GEX after the report</b>: the last stored evening before the report day, against that evening\'s close.<br>'
     h += '</div>'
 

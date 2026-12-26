@@ -22,7 +22,7 @@ import logging
 import os
 import re
 from datetime import date, timedelta
-from typing import Iterable
+from typing import Iterable, Mapping
 
 from ..core import calendar
 from . import ops, serving
@@ -2350,6 +2350,30 @@ def option_quotes(ticker: str, session_date=None) -> list[dict]:
     where, params = _session_clause("option_quote", session_date, t)
     return _rows("option_quote", f"SELECT * FROM option_quote WHERE ticker = ? AND {where} "
                                  "ORDER BY expiry, strike, option_type", [t, *params], missing_table_ok=True)
+
+
+def straddles_before(report_days: Mapping[str, date], reach_days: int) -> list[dict]:
+    """The at-the-money call and put mid of every expiry on each name's newest ``option_quote`` session strictly before its
+    day in ``report_days``, at most ``reach_days`` calendar days back (#2822), by ticker and expiry. The fields, the mid and
+    the strike (nearest the spot with both mids) are ``option_expiry_liquidity``'s, which serves the last 5 sessions only;
+    this table serves 30. A name with no such session has no row; an expiry with no strike of two mids has a NULL one."""
+    days = [(str(t).strip().upper(), _day(d)) for t, d in report_days.items()]
+    if not days:
+        return []
+    usable = "bid > 0 AND ask >= bid"
+    return _rows("option_quote", f"""
+        WITH report(ticker, day) AS (VALUES {', '.join(['(?, CAST(? AS DATE))'] * len(days))}),
+        evening AS (SELECT q.ticker, max(q.session_date) AS session_date FROM option_quote q JOIN report r ON r.ticker = q.ticker
+                    WHERE q.session_date < r.day AND q.session_date >= r.day - CAST(? AS INTEGER) GROUP BY q.ticker),
+        pair AS (SELECT q.ticker, q.session_date, q.expiry, q.strike, max(q.spot) AS spot,
+                        max((bid + ask) / 2) FILTER (WHERE option_type = 'call' AND {usable}) AS call_mid,
+                        max((bid + ask) / 2) FILTER (WHERE option_type = 'put' AND {usable}) AS put_mid
+                 FROM option_quote q JOIN evening e ON e.ticker = q.ticker AND e.session_date = q.session_date
+                 GROUP BY q.ticker, q.session_date, q.expiry, q.strike)
+        SELECT ticker, session_date, expiry, spot, strike AS atm_strike, call_mid AS atm_call_mid, put_mid AS atm_put_mid
+        FROM pair QUALIFY row_number() OVER (PARTITION BY ticker, expiry
+            ORDER BY (call_mid IS NULL OR put_mid IS NULL), abs(strike - spot), strike) = 1
+        ORDER BY ticker, expiry""", [v for pair in days for v in pair] + [int(reach_days)], missing_table_ok=True)
 
 
 def option_quote_tickers(min_usable: int = 0, min_dte: int = 1, max_dte: int = 365,

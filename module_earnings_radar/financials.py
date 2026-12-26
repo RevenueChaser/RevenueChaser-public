@@ -43,7 +43,8 @@ TOO_OLD = f"no data: newest SEC quarter older than {MAX_AGE_DAYS} days"
 UNREADABLE = "no data: SEC statements could not be read"
 _BALANCE = ("total_assets", "receivables", "inventory")
 # ``cost_of_revenue``: a derived gross profit carries no filing date of its own, its two parts do.
-_FLOWS = ("revenue", "gross_profit", "cost_of_revenue", "ebit", "net_income", "operating_cash_flow")
+_FLOWS = ("revenue", "gross_profit", "cost_of_revenue", "ebit", "net_income", "net_income_incl_minority",
+          "operating_cash_flow")
 
 
 def facts_filed_before(facts: dict, report_day: date) -> dict:
@@ -60,6 +61,13 @@ def facts_filed_before(facts: dict, report_day: date) -> dict:
 
 def _sec_value(rec: dict, field: str) -> float | None:
     return None if field in (rec.get("preliminary") or ()) else rec.get(field)
+
+
+def _group_income(rec: dict) -> float | None:
+    """The profit of the whole group, minority owners included, as the cash flow and the assets R7 sets it against are
+    (#2894); the shareholders' part where the company files no group figure for the quarter."""
+    group = _sec_value(rec, "net_income_incl_minority")
+    return _sec_value(rec, "net_income") if group is None else group
 
 
 def _all_filed_before(records: list[dict], fields: tuple[str, ...], day: str) -> bool:
@@ -85,7 +93,7 @@ def rule_records(*, quarterly: list[dict], annual: list[dict], report_day: date 
         return [], NO_REPORT_DAY
     # A quarter without an income statement (a balance alone) is no quarter to score.
     quarters = sorted((r for r in quarterly
-                       if _sec_value(r, "revenue") is not None or _sec_value(r, "net_income") is not None),
+                       if _sec_value(r, "revenue") is not None or _group_income(r) is not None),
                       key=lambda r: r["period"], reverse=True)
     if not quarters:
         return [], NO_QUARTERS
@@ -108,7 +116,7 @@ def rule_records(*, quarterly: list[dict], annual: list[dict], report_day: date 
             "gross_margin": _margin(_sec_value(rec, "gross_profit"), revenue),
             "operating_margin": _margin(operating_income, revenue),
             "operating_income": operating_income,
-            "net_income": _sec_value(rec, "net_income"),
+            "net_income": _group_income(rec),
             "cash_from_operations": _sec_value(rec, "operating_cash_flow"),
             **balance,
             "sga": None, "deferred_revenue": None, "rpo": None, "cash_net_income": None,
