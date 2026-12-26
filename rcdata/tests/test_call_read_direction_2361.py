@@ -60,6 +60,13 @@ def test_a_word_about_something_else_does_not_sign_a_change(quote, change, store
     ("Revenue of $40 million grew 5% sequentially and 12% year over year", "2026Q2", 5, None),
     ("Revenue of $40 million grew 12% year over year and 5% sequentially", "2026Q2", 12, 12),
     ("Revenue was $40 million, up from $37 million in fiscal 2025, an 8% increase", "2026Q2", 8, 8),
+    ("Revenue of $40 million was up 8% from Q1 and up 94% from a year ago", "2026Q2", 8, None),
+    ("Revenue of $40 million was up 8% from Q1 and up 94% from a year ago", "2026Q2", 94, 94),
+    ("Revenue of $40 million was up 8% from the March quarter and 12% from last year", "2026Q2", 8, None),
+    ("Revenue of $40 million, up 8% from last year's second quarter", "2026Q2", 8, 8),
+    ("Revenue was $40 million, down 8% from the fourth quarter of last year", "2026Q1", 8, None),
+    ("Loans were $40 billion, up 8% from the prior year-end", "2026Q1", 8, None),
+    ("Revenue of $40 million, up 8% from 2019 levels", "2026Q2", 8, None),
 ])
 def test_a_change_against_another_quarter_is_not_one_against_last_year(quote, call, change, stored):
     assert number(quote, call=call, value=40, change=change)[0]["change"] == stored
@@ -79,6 +86,12 @@ def test_a_change_against_another_quarter_is_not_one_against_last_year(quote, ca
     ("Guidance: revenue of $40 million", False),
     ("For the second quarter, revenue should be $40 million", False),
     ("Our full-year revenue range is now $40 million to $42 million", False),
+    ("We're expecting revenue of $40 million in the third quarter", False),
+    ("Last quarter we guided to revenue of $40 million", False),
+    ("Revenue expected to be $40 million", False),
+    ("We are on track to reach $40 million", False),
+    ("ACME Raises Guidance, Reports Second Quarter Revenue of $40 Million", True),
+    ("As Jane will detail, second quarter revenue of $40 million", True),
 ])
 def test_an_expectation_is_no_main_number(quote, kept):
     got = read(quote, value=40)
@@ -90,6 +103,18 @@ def test_a_figure_written_with_a_trailing_zero_is_found():
     assert read("We expect EPS of $1.20", value=1.2)["key_numbers"] == []
     assert number("EPS was $1.20, up 2.50% year over year", value=1.2, change=2.5)[0]["change"] == 2.5
     assert number("EPS was $1.20, up 2.505% year over year", value=1.2, change=2.505)[0]["change"] == 2.505
+
+
+def test_a_figure_is_found_however_the_quote_writes_it():
+    assert read("We expect EPS of $.93", value=0.93)["key_numbers"] == []
+    assert read("We expect $1200", value=1200)["key_numbers"] == []
+    assert number("Q2 revenue was $40 million, up 2% year over year", value=40, change=2)[0]["change"] == 2
+    assert number("Revenue was $8 billion, up 8% year over year", value=8, change=8)[0]["change"] == 8
+
+
+def test_flat_against_last_year_keeps_the_level():
+    (got,) = number("Revenue was $40 million, flat year over year", value=40, change=0)
+    assert (got["value"], got["change"]) == (40, None)
 
 
 def test_a_number_that_goes_takes_no_place_and_keeps_its_index():

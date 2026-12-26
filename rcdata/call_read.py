@@ -141,11 +141,12 @@ SYSTEM = (
     "Return JSON only."
 )
 
-#: The quarter's number in the message's head (:func:`build_user`).
-_CALL = re.compile(r"^Call: \d{4}Q([1-4])\b", re.M)
+#: The call's year and quarter in the message's head (:func:`build_user`).
+_CALL = re.compile(r"^Call: (\d{4})Q([1-4])\b", re.M)
 _SOURCE = re.compile(r"^[RT]\d{1,4}$")
 _LINE = re.compile(r"^\[([RTPF]\d{1,4})\] (?:\(([a-z]+)\) )?(.*)$")
 _NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?|\.\d+")
+_PERCENT = re.compile(r"\s*(?:%|percent\b)", re.I)
 _SPACE = re.compile(r"\s+")
 #: A line tag of the message copied into a quote ("Gross profit [R385] $ 76,155").
 _TAG = re.compile(r"\s*\[[RTPF]\d{1,4}\]\s*")
@@ -183,25 +184,33 @@ _SIDE_AFTER = re.compile(
     r"(?:\s+(?:year[- ](?:over|on)[- ]year|y/?o/?y|organic|constant[- ]currency|reported|annual|net|sales|revenue|"
     rf"comparable|adjusted))*\s+(?:(?P<up>above|ahead of|higher|better|{_UP})|(?P<down>below|behind|lower|worse|fewer|{_DOWN}))\b",
     re.I)
-#: The same period of last year, the one comparison a key number's ``change`` may have. A quarter named by its number
-#: (``word``, ``digit``) is last year's only when it is the call's own (:func:`_vs_last_year`).
+#: The same period of last year, the one comparison a key number's ``change`` may have.
 _LAST_YEAR = re.compile(
-    r"year[- ](?:over|on)[- ]year|\by/?o/?y\b|(?:prior|last|previous)[- ](?:fiscal )?year|a year (?:ago|earlier)|year[- ]ago|"
+    r"year[- ](?:over|on)[- ]year|\by/?o/?y\b|(?:prior|last|previous)[- ](?:fiscal )?year(?![- ]end)|"
+    r"a year (?:ago|earlier)|year[- ]ago|"
     r"\b(?:compared (?:to|with)|versus|vs\.?|from|over) (?:[$€£]?\d[\d.,]*\s*(?:%|percent|cents|thousand|million|billion)? "
-    r"(?:in|for) )?(?:the )?(?:same (?:quarter|period)|(?P<word>first|second|third|fourth) (?:fiscal )?quarter of (?:fiscal )?"
-    r"(?:20)?\d\d|q(?P<digit>[1-4]) (?:of )?(?:fiscal )?(?:20)?\d\d|"
-    r"(?:fiscal )?20[1-3]\d\b(?! (?:new|customers|stores|units|employees|locations)\b))", re.I)
+    r"(?:in|for) )?(?:the )?(?:same (?:quarter|period)|"
+    r"(?:fiscal )?(?P<year>20[1-3]\d)\b(?! (?:new|customers|stores|units|employees|locations|levels?)\b))", re.I)
+#: A quarter a change is measured from, by its name; ``year`` or ``before`` when its year is said with it. Only the
+#: call's own quarter of a named year is last year's; "up 8% from Q1" is a change within the year.
+_NAMED_QUARTER = re.compile(
+    r"\b(?:compared (?:to|with)|versus|vs\.?|from|over|than|against) (?:[$€£]?\d[\d.,]*\s*(?:%|percent|cents|thousand|"
+    r"million|billion)? (?:in|for) )?(?:the |our )?(?:(?P<before>(?:fiscal (?:year )?|fy)?(?:20)?\d\d|(?:last|prior|previous) "
+    r"year)(?:['’]s)? )?(?:(?P<word>first|second|third|fourth|march|june|september|december)[- ](?:fiscal )?quarter|"
+    r"q(?P<digit>[1-4])\b)(?P<year>,? (?:of )?(?:the )?(?:(?:fiscal (?:year )?|fy)?20\d\d|(?:fiscal |fy)\d\d|"
+    r"(?:last|prior|previous) (?:fiscal )?year|a year (?:ago|earlier)))?", re.I)
 _NTH = {"first": 1, "second": 2, "third": 3, "fourth": 4}
-#: A change against the quarter before.
-_SEQUENTIAL = re.compile(r"\bsequential|quarter[- ](?:over|on)[- ]quarter|\bq/?o/?q\b|(?:prior|previous|last|preceding) quarter",
-                         re.I)
+#: A change against the quarter before, or against the last balance sheet.
+_SEQUENTIAL = re.compile(r"\bsequential|quarter[- ](?:over|on)[- ]quarter|\bq/?o/?q\b|(?:prior|previous|last|preceding) quarter|"
+                         r"\byear[- ]end\b", re.I)
 #: The next figure of a quote, a year or a quarter's number aside.
 _NEXT_FIGURE = re.compile(r"(?<![\dq.,])(?!20[1-3]\d\b)\d", re.I)
 #: Words of an expectation, and of a result: the one nearest before a figure, in its own clause, says which it is.
-_FORECAST = re.compile(r"\b(?:expects?|anticipates?|projects?|forecasts?|targets?|targeting|plans? (?:to|for)|we see|guide|guiding|"
-                       r"guidance(?!-)|outlook|will|should|likely|estimates?|looking for|range (?:is|of|for)|"
-                       r"(?:is|are) (?:expected|projected|anticipated))\b", re.I)
-_RESULT = re.compile(r"\b(?:was|were|grew|rose|fell|declined|decreased|increased|improved|came|reported|delivered|generated|"
+_FORECAST = re.compile(r"\b(?:expect(?:s|ing)?|anticipat(?:es?|ing)|project(?:s|ing)?|forecast(?:s|ing)?|targets?|targeting|"
+                       r"plan(?:s|ning)? (?:to|for)|on track (?:to|for)|we see|guided?|guiding|"
+                       r"guidance(?!-)|outlook|will(?! (?:detail|discuss|cover|review|explain|describe|share|walk)\b)|should|likely|estimates?|looking for|range (?:is|of|for)|"
+                       r"(?:expected|projected|anticipated) (?:to|at)|(?:is|are) (?:expected|projected|anticipated))\b", re.I)
+_RESULT = re.compile(r"\b(?:was|were|grew|rose|fell|declined|decreased|increased|improved|came|report(?:ed|s|ing)|announce[ds]|delivered|generated|"
                      r"achieved|reached|total+ed|recorded|posted|had|ended|finished|exceeded|beat)\b", re.I)
 #: A result's verb right behind the figure ("revenue of $5 billion grew 12%").
 _RESULT_AFTER = re.compile(r"\s*(?:%|percent|cents|thousand|million|billion)?\s*(?:grew|rose|fell|declined|decreased|increased|"
@@ -392,6 +401,7 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
         out.update(name=_text(item.get("name"), 120), period=_choice(item.get("period"), PERIODS) or "unclear",
                    unit=_text(item.get("unit"), 40), change_unit=_text(item.get("change_unit"), 40))
         nums = {k: _num(item.get(k)) for k in ("value", "value_high", "change")}
+        nums["change"] = nums["change"] or None              # "flat year over year" writes no 0; the level still stands
         if not out["name"] or (nums["value"] is None and nums["change"] is None):
             return None, "no name or number"
     elif field == "cause":
@@ -602,44 +612,51 @@ def role_differs(item: dict) -> bool:
     return any(k.endswith("role_read") for k in item)
 
 
-def _figure(value: float, quote: str) -> re.Match | None:
-    """Where ``quote`` writes the figure ``value``."""
-    said_ = f"{value:,.10g}"
-    zeros = "0*" if "." in said_ else r"(?:\.0+)?"                             # "$1.20", "40.0"
-    return re.search(rf"(?<![\d.,]){re.escape(said_)}{zeros}(?![\d]|[.,]\d)", quote.replace("‑", "-"))
+def _figure(value: float, quote: str, percent: bool = False) -> re.Match | None:
+    """Where ``quote`` writes the figure ``value``: "$1.20", "$.93" and "1200" too, "Q2" and "FY26" not. ``percent``: the
+    one that stands before a percent sign, when there is one ("$8 billion, up 8%")."""
+    at = [m for m in _NUMBER.finditer(quote) if abs(float(m[0].replace(",", "")) - value) <= 1e-9 * max(1.0, value)
+          and not (m.start() and quote[m.start() - 1].isalpha())]
+    return next((m for m in at if percent and _PERCENT.match(quote, m.end())), at[0] if at else None)
 
 
-def move_sign(value, quote: str) -> str:
+def move_sign(value, quote: str, percent: bool = False) -> str:
     """``"+"`` or ``"−"`` when ``quote`` names the figure ``value`` as a move, not a level; else ``""``."""
     if value is None or value <= 0:
         return ""
-    at = _figure(value, quote)
+    at = _figure(value, quote, percent)
     m = _MOVED.search(quote[:at.start()]) if at else None
     return "" if m is None else "+" if m["up"] else "−"
 
 
-def _change_sign(size: float, quote: str) -> str:
+def _change_sign(size: float, quote: str, percent: bool) -> str:
     """The sign of a change, from the words that stand at the figure; "" when they do not settle it. A word elsewhere in
     the quote ("last year's weak quarter", "despite headwinds") is about something else."""
-    if sign := move_sign(size, quote):
+    if sign := move_sign(size, quote, percent):
         return sign
-    at = _figure(size, quote)
+    at = _figure(size, quote, percent)
     before = quote[:at.start()] if at else ""
     m = at and (_SIDE_AFTER.match(quote, at.end()) or _MOVED_TO.search(before) or _MOVED_AND.search(before))
     return "" if not m else "+" if m["up"] else "−"
 
 
-def _vs_last_year(size: float, quote: str, quarter: int | None) -> bool:
+def _vs_last_year(size: float, quote: str, percent: bool, call: tuple[int, int] | None) -> bool:
     """Whether ``quote`` compares the change ``size`` with last year. Beside a change against another quarter, only the
-    words between this figure and the next one count. ``quarter``: the number of the call's own quarter."""
+    words between this figure and the next one count. ``call``: the call's own year and quarter."""
+    def named(m: re.Match) -> str:
+        nth = int(m["digit"]) if m["digit"] else _NTH.get(m["word"].lower())
+        own = (m["year"] or m["before"]) and (nth is None or call is not None and nth == call[1])
+        return " a year ago " if own else " sequential "
+
     def compared(text: str) -> tuple[bool, bool]:
-        named = [(m["word"] or m["digit"], m) for m in _LAST_YEAR.finditer(text)]
-        own = [not n or (_NTH.get(n.lower()) or int(n)) == quarter for n, _ in named]
-        return any(own), not all(own) or bool(_SEQUENTIAL.search(text))
+        text = _NAMED_QUARTER.sub(named, text)
+        # A fiscal year's name may run a year ahead of or behind the provider's, not further ("up 8% from 2019").
+        near = [not m["year"] or call is None or abs(int(m["year"]) - (call[0] - 1)) <= 1 for m in _LAST_YEAR.finditer(text)]
+        return any(near), not all(near) or bool(_SEQUENTIAL.search(text))
 
     last_year, other = compared(quote)
     if other:
-        at = _figure(size, quote)
+        at = _figure(size, quote, percent)
         rest = quote[at.end():] if at else ""
         after = _NEXT_FIGURE.search(rest)
         last_year, other = compared(rest[:after.start()] if after else rest)
@@ -664,7 +681,7 @@ def _one_way(quote: str) -> str:
     return "" if up == down else "up" if up else "down"
 
 
-def _mark_number(it: dict, quarter: int | None) -> str:
+def _mark_number(it: dict, call: tuple[int, int] | None) -> str:
     """A key number's span from its quote, and its ``change`` signed by the quote's words. A change that is not against
     last year, or whose side the words do not settle, is taken off: the level still stands. Returns why the whole item
     goes, or ""."""
@@ -674,7 +691,8 @@ def _mark_number(it: dict, quarter: int | None) -> str:
     it["period"] = quote_period(quote) or it["period"]                       # the quote's own words win
     if it["change"] is not None:
         size = abs(it["change"])
-        sign = _change_sign(size, quote) if _vs_last_year(size, quote, quarter) else ""
+        percent = "%" in it["change_unit"] or "percent" in it["change_unit"].lower()
+        sign = _change_sign(size, quote, percent) if _vs_last_year(size, quote, percent, call) else ""
         it["change"] = None if not sign else -size if sign == "−" else size
         if it["change"] is None:
             it["change_unit"] = ""
@@ -754,7 +772,7 @@ def check(answer: dict | None, message: str) -> dict | None:
         return None
     src, who = said(sources(message))
     call = _CALL.search(message)
-    quarter = int(call[1]) if call else None
+    when = (int(call[1]), int(call[2])) if call else None
     out = dict(answer)
     dropped = list(answer.get("dropped") or [])
     fmt = dict(answer.get("call_format") or {})
@@ -774,7 +792,7 @@ def check(answer: dict | None, message: str) -> dict | None:
             why = _why_not(field, item, src, separately, read_as)
             if not why and field == "key_numbers":
                 item = dict(item)
-                why = _mark_number(item, quarter)
+                why = _mark_number(item, when)
             if why or len(kept) >= CAPS.get(field, MAX_ITEMS):
                 dropped.append({"field": field, "index": i, "why": why or OVER})
                 continue

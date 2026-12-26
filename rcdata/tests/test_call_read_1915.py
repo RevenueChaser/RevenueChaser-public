@@ -211,7 +211,7 @@ def test_a_worded_range_has_no_number_and_its_words_must_be_in_the_quote():
 def test_the_prompt_says_ranges_stay_whole_and_names_every_field():
     text = cr.system_prompt()
     assert cr.PROMPT_VERSION in text and "Never keep one end of a range" in text
-    assert [f for f in (*cr.LIST_FIELDS, "guide_direction", "call_format", "question_kinds", *cr.TONE_FIELDS)
+    assert [f for f in (*cr.LIST_FIELDS, "guide_direction", "call_format", *cr.TONE_FIELDS)
             if f not in text] == []
 
 
