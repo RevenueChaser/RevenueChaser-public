@@ -295,7 +295,7 @@ def on_without_run(now: datetime | None = None) -> list[dict]:
             is_due, why = due.is_due(ds, mode)
         except Exception as e:  # noqa: BLE001 - as due.enqueue_due: one dataset's error hides no other name
             is_due, why = False, f"due check failed: {type(e).__name__}: {e}"[:300]
-        last = ops.latest_check(name) or {}
+        last = ops.read_latest_check(name) or {}
         if is_due and last.get("result") in ("failed", "skipped") and last.get("note"):   # its last try says why
             why += f": {last['note'][:200]}"
         card = api_screen.DATASETS.get(name)
