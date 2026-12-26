@@ -24,7 +24,6 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
 """
 from __future__ import annotations
 
-import re
 
 from revenuechaser.rcdata import call_read
 
@@ -74,11 +73,6 @@ def _num(v) -> str:
     return f"{f:,.0f}" if f.is_integer() and abs(f) >= 1000 else f"{f:g}"
 
 
-#: The words that make a guide with one end open: "at least 5%", "below $500 million".
-_ONE_SIDED = re.compile(r"\b(?:(?P<least>at least|more than|over|above|north of|exceed\w*|or (?:more|better|higher|above)|greater than|no less than)"
-                        r"|(?:at most|less than|under|below|up to|shy of|or (?:less|lower|below)|no more than|not exceed))\b", re.I)
-
-
 def _amount(value, unit: str = "", high=None) -> str:
     """``value`` (to ``high`` when that is a different number) with its unit, as the quote wrote them; from ``high``
     when only that end is present, as :func:`guide_value` does (BC-NEWS-F9)."""
@@ -99,8 +93,9 @@ def guide_value(g: dict) -> tuple[str, bool]:
     if point and not g.get("spread") and call_read.a_range(g.get("quote") or ""):
         return g.get("quote") or "", True
     text = _amount(low if low is not None else high, g.get("unit") or "", high)
-    if side := (_ONE_SIDED.search(g.get("quote") or "") if low is None or high is None else None):
-        text = f"{'at least' if high is None else 'up to'} {text}" if bool(side["least"]) == (high is None) else text
+    if (low is None) != (high is None):
+        side = call_read.one_end(high if low is None else low, g.get("quote") or "", g.get("unit") or "")
+        text = f"{side} {text}" if side == ("at least" if high is None else "up to") else text
     if g.get("spread"):
         text += f" ± {_num(g['spread'])} {g.get('spread_unit') or ''}".rstrip()
     return text, False

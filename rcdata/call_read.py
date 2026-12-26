@@ -83,7 +83,7 @@ UNANSWERED_LABELS = ("no_number", "range_only", "follow_up", "deflected", "uncle
 #: was settled and another company's plan are told apart there, and :func:`_shape` takes them out.
 KINDS = {"cause": ("kind", ("event", "price", "volume", "product", "customer", "cost", "currency"), ("parts", "praise")),
          "risks": ("told_as", ("going_wrong", "may_go_wrong"), ("over", "no_concern", "asked_only", "controlled")),
-         "unanswered": ("settled", ("no", "partly"), ("yes",)),
+         "unanswered": ("settled", ("no", "partly"), ("yes", "true")),
          "promises": ("kind", ("action",), ("figure", "other_party", "no_commitment"))}
 PROMISE_STATUSES = ("kept", "slipped", "dropped", "not_mentioned")
 #: The list fields, in the order the answer holds them.
@@ -257,6 +257,7 @@ _QUARTER_ENDED = re.compile(r"\b(?:(?:three|3) months|quarter|period) ended ([a-
 #: "2Q25", "Q2'25", "Q2 25": one way of naming a quarter.
 _SHORT_QUARTER = re.compile(r"\b(?:([1-4])Q|Q([1-4]))\s?['’]?(?:20)?([1-3]\d)\b", re.I)
 #: A number told a second time a share, between a figure and its period ("$37 million, or $1.05 per diluted share, in ...").
+_A_SHARE = re.compile(r" (?:per|a) (?:(?:basic|diluted|common) )?share(?: (?:reported|earned))?(?= (?:in|for|reported)\b)", re.I)
 _PER_SHARE = re.compile(r",?\s*(?:or\s+)?[^\w\s]*\d[\d.,]*\)?\s+(?:per|a) (?:(?:basic|diluted|common)(?: and \w+)? )?share\b,?", re.I)
 #: Words that say a risk is no news.
 _KNOWN = re.compile(r"\b(?:as we(?:'ve| have)? (?:\w+ )?(?:discussed|said|noted|mentioned|shared|described)|previously|continu(?:es?|ed|ing)|"
@@ -278,13 +279,20 @@ _PLUS_MINUS = re.compile(r"plus or minus|±|\+/-", re.I)
 _BULLET = re.compile(r"\s*([•▪◦●■‣∙·*–-]|l(?= [A-Z]))\s")
 _NOTE = re.compile(r"unless otherwise", re.I)
 #: A guide with one open end, and one that lies outside the range it names ("above the 17% to 20% range").
-_ONE_END = re.compile(r"at least|at most|minimum|maximum|\b(?:up to|above|below|over|under|exceed\w*|excess|(?:more|less|better|higher|lower|greater|fewer|"
-                      r"later) than|or (?:more|less|better|higher|lower|above|below|greater)|north of|south of|beyond|surpass\w*|floor|cap(?:ped)?)\b|"
-                      r"\d[\d.,]*\s*(?:%|thousand|million|billion)?\s*\+|[<>≥≤]", re.I)
-_OUTSIDE = re.compile(r"\b(?:(above|exceeds?|exceeding)|(below|under)) (?:the |our |its |a )?(?:[a-z-]+ ){0,4}(?:of )?[$€£]?\d[^.;]{0,40}\brange\b", re.I)
+_MOST = re.compile(r"(?:at most|not (?:to )?exceed|(?<!no )(?<!not )(?:less|fewer|lower) than|n(?:o|ot) (?:more|greater|higher) than|under|below|up to|shy of|"
+                   r"south of|as (?:much|high|many) as|(?:maximum|cap) of|[<≤])(?: (?:approximately|about|roughly|around|the|an?|our))*(?: (?:usd|gbp|eur|cad|aud|chf|jpy|inr|rmb|cny|hkd|twd|krw|brl|mxn|sek|nok|dkk)\b)?[\s$€£~(]*$", re.I)
+_LEAST = re.compile(r"(?:at least|(?<!no )(?<!not )(?:more|greater|higher|better) than|n(?:o|ot) (?:less|fewer|lower) than|over|above|north of|(?<!not )(?<!not to )exceed\w*|"
+                    r"in excess of|upwards? of|beyond|surpass\w*|(?:minimum|floor) of|as (?:low|little|few) as|[>≥])(?: (?:approximately|about|roughly|around|the|an?|our))*(?: (?:usd|gbp|eur|cad|aud|chf|jpy|inr|rmb|cny|hkd|twd|krw|brl|mxn|sek|nok|dkk)\b)?[\s$€£~(]*$", re.I)
+_SIDE_BEHIND = re.compile(r"\s*(?:%|percent|thousand|million|billion|x|bps?|basis points|points)?\s*(?:(?P<least>\+|-? ?plus\b(?! or minus)|or (?:more|better|higher|above|greater)\b)"
+                          r"|or (?:less|lower|below|fewer)\b)", re.I)
+_OUTSIDE = re.compile(r"\b(?:(above|exceeds?|exceeding)|(below|under)) (?!(?:[a-z-]+ ){0,4}(?:mid-?point|middle|half|end|top|bottom)\b)(?:the |our |its |a )?"
+                      r"(?:[a-z-]+ ){0,4}(?:of )?[$€£]?\d[^.;]{0,40}\brange\b", re.I)
 _ADJUSTED = re.compile(r"\bnon-gaap\b|\badjusted\b", re.I)
 _NON_GAAP = re.compile(r"\bnon-gaap\b", re.I)
 _GAAP = re.compile(r"(?<!non-)\bgaap\b", re.I)
+#: Names of numbers, where one stands between another's name and a figure.
+_METRIC = re.compile(r"\b(?:revenues?|sales|income|profits?|earnings|eps|ebitda|margins?|loss(?:es)?|orders?|backlog|bookings|cash|costs?|expenses?|volumes?|users|"
+                     r"customers|deposits|loans|assets)\b", re.I)
 #: A metric that is told on a GAAP and on an adjusted basis, and the head over a table that says which ("Non-GAAP (1)").
 _HAS_BASIS = re.compile(r"margin|expens|income|earnings|\beps\b|ebitda|\btax|profit|\bcosts?\b", re.I)
 _BASIS_HEAD = re.compile(r"\W*(?:non-)?gaap\W*(?:\d\W*)?$", re.I)
@@ -563,7 +571,7 @@ def _direction(d: dict) -> str:
     value = _choice(d.get("value"), DIRECTIONS)
     if value != "mixed" or "better" not in d or "worse" not in d:
         return value
-    better, worse = (_text(d[k] if not isinstance(d[k], list) else ", ".join(map(str, d[k]))).strip(" .-").lower() not in ("", "none", "null")
+    better, worse = (_text(d[k] if not isinstance(d[k], list) else ", ".join(map(str, d[k]))).strip(" .-").lower() not in ("", "none", "null", "n/a", "na")
                      for k in ("better", "worse"))
     return "mixed" if better and worse else "raise" if better else "cut" if worse else ""
 
@@ -772,9 +780,30 @@ def _as_written(field: str, item: dict, src: dict[str, tuple[str, str]]) -> dict
         if word and numbers_written([round(item["value"] * 1000, 3)], quote):
             up = {k: None if item[k] is None else round(item[k] * 1000, 3) for k in ("value", "value_high", "prior")}
             return {**item, **up, "unit": re.sub(word, smaller[word], unit, flags=re.I)}
-        if item["change"] is not None and not numbers_written([item["value"]], quote, unit) and numbers_written([item["change"]], quote):
+        if item["change"] is not None and not numbers_written([item["value"]], quote, unit) and numbers_written([item["change"]], quote) and _tells(item["name"], quote, abs(item["change"])):
             return {**item, "value": None, "value_high": None, "prior": None}   # the level is another sentence's; the change is this one's
     return item
+
+
+def one_end(value: float, quote: str, unit: str = "") -> str:
+    """"at least" or "up to" when the words at the figure itself leave one side open, else "": the "over" of "10%
+    year-over-year" and the "more than" of the next figure are not this one's."""
+    at = _figure(abs(value), quote, unit=unit)
+    if at is None:
+        return ""
+    if behind := _SIDE_BEHIND.match(quote, at.end()):
+        return "at least" if behind["least"] else "up to"
+    return "up to" if _MOST.search(quote[:at.start()]) else "at least" if _LEAST.search(quote[:at.start()]) else ""
+
+
+def _tells(name: str, quote: str, size: float) -> bool:
+    """Whether ``quote`` gives the change ``size`` of the number ``name``: its words stand before the figure, and no other
+    number's name between them ("revenue grew 12% while operating income declined" is not operating income's 12%)."""
+    at, words = _figure(size, quote, True), [w.rstrip("s") for w in re.findall(r"[a-z]{3,}", name.lower()) if w not in _PLAIN_WORDS]
+    before = quote[:at.start()].lower() if at else ""
+    if not words or any(w not in before for w in words):
+        return False
+    return not _METRIC.search(before[max(before.rfind(w) + len(w) for w in words):])
 
 
 def _guide_ends(item: dict, src: dict[str, tuple[str, str]]) -> dict:
@@ -782,17 +811,20 @@ def _guide_ends(item: dict, src: dict[str, tuple[str, str]]) -> dict:
     point, "above the 17% to 20% range" starts at 20, and a count of shares is no money."""
     quote, low, high = item["quote"], item["low"], item["high"]
     out = dict(item)
-    if (low is None) != (high is None) and not _ONE_END.search(quote):
-        out["low"] = out["high"] = high if low is None else low
-    if low is not None and high is not None and low < high and (
-            m := next((m for m in _OUTSIDE.finditer(quote) if numbers_in(m[0])[:2] == [low, high]), None)):
-        out["low"], out["high"] = (high, None) if m[1] else (None, low)
+    if (low is None) != (high is None):
+        only, side = high if low is None else low, one_end(high if low is None else low, quote, item["unit"])
+        out["low"], out["high"] = (None if side == "up to" else only), (None if side == "at least" else only)
+    ends = {v for v in (low, high) if v is not None}
+    for m in _OUTSIDE.finditer(quote) if ends else ():
+        bounds = numbers_in(m[0])[:2]
+        if len(bounds) == 2 and ends <= set(bounds):
+            out["low"], out["high"] = (bounds[1], None) if m[1] else (None, bounds[0])
     if out["words"] and (out["low"], out["high"]) != (None, None) and not quoted(out["words"], quote):
         out["words"] = ""                                                   # the figure is the guide; the words are the model's
     if out["basis"] == "unspecified" and _HAS_BASIS.search(item["metric"]):
         at = int(item["source"][1:]) if item["source"].startswith("R") else 0
         heads = [t for n in range(at - 12, at) if _BASIS_HEAD.match(t := src.get(f"R{n}", ("", ""))[1])]
-        basis_said = item["metric"] if _ADJUSTED.search(item["metric"]) else quote if _NON_GAAP.search(quote) else heads[-1] if heads else ""
+        basis_said = item["metric"] if _ADJUSTED.search(item["metric"]) else quote if _NON_GAAP.search(quote) else " ".join(heads)
         out["basis"] = "unspecified" if not basis_said or _GAAP.search(basis_said) else "adjusted"
     figure = _figure(low, quote) if low is not None else None
     if figure and re.match(r"\s*(?:(?:million|billion) )?shares\b", quote[figure.end():], re.I) and not re.search(r"[$€£]\s*$", quote[:figure.start()]):
@@ -810,7 +842,8 @@ def _starts_at(item: dict, src: dict[str, tuple[str, str]]) -> dict:
     if lines and item.get("value") is not None and not _one_row(lines, src):    # several rows: the number's own is the last
         last = next((i for i in range(len(lines) - 2, 0, -1) if not _is_cell(src[lines[i]][1])), 0)
         row = " ".join(src[k][1].strip() for k in lines[last:])
-        if last and _one_row(lines[last:], src) and numbers_written([item["value"]], row):
+        shared = set(re.findall(r"[a-z]{3,}", row.lower())) & set(re.findall(r"[a-z]{3,}", item["name"].lower().replace("eps", "eps share")))
+        if last and shared and _one_row(lines[last:], src) and numbers_written([item["value"]], row):
             return {**item, "source": lines[last], "quote": _SPACE.sub(" ", row)}
     return {**item, "source": lines[0]} if lines else item
 
@@ -1035,7 +1068,7 @@ def _last_years(name: str, value: float | None, prior: float, unit: str, quote: 
         last_year, other = _compared(heading, call) if not _compared(quote, call)[1] else (False, True)
         return prior if last_year and not other else None
     row = [m for m in _NUMBER.finditer(quote) if (not _PERCENT.match(quote, m.end()) or _PERCENT.match(quote, at.end()))
-           and (m.start() in (figure.start(), at.start()) or not _FOOTNOTE.match(quote, max(0, m.start() - 3)))]
+           and (m.start() in (figure.start(), at.start()) or quote[:figure.start()].endswith("(") or not _FOOTNOTE.match(quote, max(0, m.start() - 3)))]
     order = [m.start() for m in row]
     if figure.start() not in order or at.start() not in order or re.search(r"[a-z]", between or quote[at.end():figure.start()], re.I):
         return None
@@ -1146,7 +1179,7 @@ def _mark_number(it: dict, call: Call | None, src: dict[str, tuple[str, str]]) -
         sign = _change_sign(size, quote, percent)
         if "loss" in f"{it['name']} {quote}".lower() and re.search(r"improv|better|worse", quote, re.I):
             sign = ""                                                       # "net loss improved 8%": up or down?
-        if sign and not _vs_last_year(size, quote, percent, call, _list_heading(it["source"], src)):
+        if sign and not _vs_last_year(size, _A_SHARE.sub("", quote), percent, call, _list_heading(it["source"], src)):
             bare = (percent and not re.search(r"\b(?:from|versus|vs|compared)\b", quote, re.I)
                     and not _SEQUENTIAL.search(_NAMED_QUARTER.sub(" sequential ", quote)) and not _LAST_YEAR.search(quote))
             sign = sign if bare and _said_elsewhere(it["name"], size, sign, call, src) else ""

@@ -68,8 +68,11 @@ def test_a_figure_in_brackets_of_an_aside_is_no_loss():
 
 def test_a_level_from_another_sentence_goes_and_the_change_stays():
     text = "Operating revenues increased 42.8% from the third quarter of 2025 due to higher average assets."
-    got = number(text, text, 179.4, "R1", unit="USD million", change=42.8, change_unit="%")
+    got = number(text, text, 179.4, "R1", name="operating revenues", unit="USD million", change=42.8, change_unit="%")
     assert got is not None and (got["value"], got["change"]) == (None, 42.8)
+    for name, other in (("operating income", "Revenue grew 12% year over year, while operating income declined."),
+                        ("operating income", "Operating income declined while revenue grew 12% year over year.")):
+        assert number(other, other, 500, "R1", name=name, unit="USD million", change=12, change_unit="%") is None, "revenue's change"
     text = "Revenue reached $1.44 billion, up 27% year-over-year."
     got = number(text, text, 1440, "R1", unit="USD million", change=27, change_unit="%")
     assert got is not None and (got["value"], got["change"]) == (1440, 27)
@@ -77,6 +80,11 @@ def test_a_level_from_another_sentence_goes_and_the_change_stays():
 
 @pytest.mark.parametrize(("quote", "item", "want"), [
     ("Cost of sales is expected to be approximately $1.7 billion.", {"low": 1.7, "high": None, "words": "approximately"}, (1.7, 1.7)),
+    ("We expect approximately $300 million of cash flow growth and more than $1 billion over the period.",
+     {"low": 300, "high": None, "unit": "USD million"}, (300, 300)),
+    ("We expect growth of approximately 10% year-over-year.", {"low": 10, "high": None, "unit": "%"}, (10, 10)),
+    ("We expect capital expenditures of 4% of revenue, below last year.", {"low": None, "high": 4, "unit": "%"}, (4, 4)),
+    ("We expect growth of 30%-plus.", {"low": None, "high": 30, "unit": "%"}, (30, None)),
     ("We expect the margin to be above the 17% to 20% range.", {"low": 17, "high": 20, "unit": "%"}, (20, None)),
     ("We expect the ratio to be below our 48% to 52% range.", {"low": 48, "high": 52, "unit": "%"}, (None, 48)),
     ("We see a chance to drive one to two points of margin expansion annually.", {"low": 1, "high": 2, "unit": "points"}, (1, 2)),
