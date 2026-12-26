@@ -276,6 +276,7 @@ def test_a_table_pairs_a_column_with_the_one_beside_it(value, prior, stored):
     ("Revenue increased 25% to $40 million from March", "Total revenue grew 25% year over year.", {}, None),
     ("Net loss improved 25% year over year to $40 million", "", {"name": "net loss"}, None),
     ("Backlog was up 25% from the end of last year to $40 million", "", {}, None),
+    ("Revenue was $40 million compared to $32 million a year ago, and up 25% sequentially", "", {"prior": 32}, None),
 ])
 def test_a_change_is_the_numbers_own(quote, more, item, change):
     assert judged(quote, more=f". {more}", value=40, change=25, **item)[2] == change

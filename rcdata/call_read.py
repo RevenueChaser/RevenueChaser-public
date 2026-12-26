@@ -258,7 +258,7 @@ _NAME_NUMBER = re.compile(r"(?<![\d.,$€£])\b\d{3}(?:-\d\d?)?\b(?!-?[\d.,]*\d|
 #: An amount in an answer: "around $4 billion each year", "3% to 4%".
 _AMOUNT = re.compile(r"[$€£]\s?\d|\d[\d.,]*\s*(?:%|percent\b|basis points|bps\b|million\b|billion\b)", re.I)
 _REFUSED = re.compile(r"too early|more (?:colou?r|detail|to share)|\b(?:won['’]t|can['’]t|cannot|not going to|not ready|not able|don['’]t (?:have|want|give|guide))\b"
-                      r"|get back to you|come back to you", re.I)
+                      r"|get back to you|come back to you|(?:not|n['’]t) (?:\w+ )?(?:provid|disclos|giv|put|shar|guid|quantif|comment|break)\w*", re.I)
 _PLUS_MINUS = re.compile(r"plus or minus|±|\+/-", re.I)
 #: A list's bullet, at the start of a release paragraph.
 _BULLET = re.compile(r"\s*([•▪◦●■‣∙·*–-]|l(?= [A-Z]))\s")
@@ -995,18 +995,23 @@ def _digits(value: float) -> int:
 
 
 def _works_out(it: dict, percent: bool) -> float | None:
-    """The change with its sign when the kept level and last year's figure give it ("$6,760 $5,743 18%", "19.9% 20.3% (40)
-    bps"), else None: it needs no words then."""
-    value, prior, size = it["value"], it["prior"], abs(it["change"])
+    """The change with its sign when a table's row gives the level, last year's figure and the change ("$6,760 $5,743 18%",
+    "19.9% 20.3% (40) bps") and the three agree, else None. A sentence says itself what a change is against."""
+    value, prior, size, quote = it["value"], it["prior"], abs(it["change"]), it["quote"]
     if value is None or not prior or prior < 0 or value < 0:
         return None
-    moved = value - prior
-    points = "%" in it["unit"] and not percent
-    basis = points and re.search(r"\bbps?\b|basis", it["change_unit"], re.I)
-    own = moved / prior * 100 if percent and "%" not in it["unit"] else moved * 100 if basis else moved
-    # What the roundings of the two figures and of the change itself leave open.
-    half = 0.5 * 10.0 ** -min(_digits(value), _digits(prior))
-    slack = half * (1 + value / prior) / prior * 100 if percent and "%" not in it["unit"] else 200 * half if basis else 2 * half
+    at = [_figure(abs(v), quote, unit=it["unit"]) for v in (value, prior)]
+    if None in at or re.search(r"(?!points?\b|pts\b|bps\b|basis\b|percent\b)\b[a-z]{3,}", quote[at[0].end():], re.I):
+        return None
+    moved, percents = value - prior, "%" in it["unit"]
+    # What the roundings of the two figures, as the row writes them, leave open.
+    half = 0.5 * 10.0 ** -min(len(m[0].partition(".")[2]) for m in at)
+    if percent and not percents:
+        own, slack = moved / prior * 100, half * (1 + value / prior) / prior * 100
+    elif percents and not percent and re.search(r"\bbps?\b|basis", it["change_unit"], re.I):
+        own, slack = moved * 100, 200 * half
+    else:
+        own, slack = moved, 2 * half
     near = slack + 0.5 * 10.0 ** -_digits(size) + 1e-6
     return None if not moved or abs(abs(own) - size) > near else size if moved > 0 else -size
 
@@ -1105,12 +1110,17 @@ def _in_release(g: dict, release: list[str], call: Call | None) -> bool:
             is_percent = bool(_PERCENT.match(rest, of_range.end() if of_range else 0) or _PERCENT.match(rest))
             scale_missing = _unit_scale(unit) and _scale(rest) is None and len(text.split()) > 25      # not a table's row
             have = round(float(m[0].replace(",", "")) * _to_unit(rest, unit), 6)
-            if abs(have - value) <= 1e-9 * max(1.0, value) and is_percent == ("%" in unit) and not scale_missing:
+            # A table's row says its scale over the columns: "$ 4,000" in millions is 4 billion.
+            sizes = (have, have / 1000, have * 1000) if _unit_scale(unit) and _scale(rest) is None else (have,)
+            if any(abs(size - value) <= 1e-9 * max(1.0, value) for size in sizes) and is_percent == ("%" in unit) and not scale_missing:
                 return True
         return False
 
     for n, text in enumerate(release):
-        near = text if len(text.split()) > 25 else " ".join(release[n:n + 3])
+        last = n + 3
+        while last < min(len(release), n + 9) and _is_cell(release[last]) and _is_cell(release[last - 1]):
+            last += 1
+        near = text if len(text.split()) > 25 else " ".join(release[n:last])
         low = _fold(near)
         if sum(w in low for w in words) * 2 < len(words) or not all(w in low for w in names):
             continue
@@ -1119,7 +1129,7 @@ def _in_release(g: dict, release: list[str], call: Call | None) -> bool:
             continue                                                        # last quarter's own figure, not the guide's
         if year and year[0] not in f"{near} {heads}" and (re.search(r"\b20\d\d\b", near) or call and int(year[0]) != call[0]):
             continue                                                        # another year's guide
-        if quarter and not re.search(rf"\bq{quarter[1]}\b|\b{_QUARTER_WORDS[quarter[1]]}[- ](?:fiscal )?quarter", _fold(f"{near} {heads}")):
+        if quarter and not re.search(rf"\bq{quarter[1]}\b|\b{_QUARTER_WORDS[quarter[1]]}[- ](?:fiscal )?quarter|quarter ending", _fold(f"{near} {heads}")):
             continue
         if all(says(v, near) for v in figures) if figures else quoted(g.get("words") or "", near):
             return True

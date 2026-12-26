@@ -237,6 +237,7 @@ def test_another_period_or_another_unit_in_the_release_is_not_the_calls_guide():
     assert marked("We expect 2028 free cash flow of $3 billion.") is True
     assert marked("We expect free cash flow of $3 billion.") is False                               # this year's
     assert marked("We expect 2028 free cash flow to grow by 3%.") is False                          # another unit
+    assert marked("2028 Outlook\n\n(in millions)\n\nFree cash flow $ 3,000") is True                 # a table's scale
     assert marked("Third quarter free cash flow is expected at $3 billion.", period="Q4 2026") is False
 
 
