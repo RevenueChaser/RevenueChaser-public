@@ -73,7 +73,7 @@ def test_one_registry_row_and_unit_per_board_each_running_its_own_route():
         (e,) = [e for e in automations.REGISTRY if e.args == ("-m", "revenuechaser.scripts.board_fetch", board)]
         assert f"/run/{route}" in e.description
         assert bool(e.after) == (board in ("ag", "swing", "fundamentals", "comovement", "rotation", "earnings",
-                                          "lifecycle")), board
+                                          "lifecycle", "chart-setups")), board
         # Relatedness profiling kept the unit its installed timer already had (#1255); the rest are life-rc-fetch-*.
         assert automations.system_unit(e) == ("life-rc-relatedness" if board == "relatedness"
                                              else f"life-rc-fetch-{board}")
@@ -107,6 +107,14 @@ def test_lifecycle_scans_its_own_route_after_the_session_s_bar(seams, monkeypatc
     assert seams["posts"] == [("http://127.0.0.1:8000/run/module_lifecycle", {"X-RC-Panel": "cli"})]
     monkeypatch.setattr(cli.ledger, "d01_has_session", lambda session, ticker: False)
     assert cli.main(["lifecycle"]) == cli.EXIT_NOT_READY and len(seams["posts"]) == 1
+
+
+def test_chart_setups_scans_its_own_route_after_the_session_s_bar(seams, monkeypatch, capsys):
+    """#68: a list of yesterday's session would stand as today's, so it waits for the day's bar like the other boards."""
+    assert cli.main(["chart-setups"]) == 0
+    assert seams["posts"] == [("http://127.0.0.1:8000/run/module_chart_setups", {"X-RC-Panel": "cli"})]
+    monkeypatch.setattr(cli.ledger, "d01_has_session", lambda session, ticker: False)
+    assert cli.main(["chart-setups"]) == cli.EXIT_NOT_READY and len(seams["posts"]) == 1
 
 
 def test_earnings_radar_runs_on_weekdays_only_after_sector_rotation():
@@ -179,7 +187,7 @@ def test_board_fetches_chain_on_the_prices_build_not_a_clock():
     prices = by["RC-Build-Prices"]
     fetches = [e for e in automations.REGISTRY if e.unit.startswith("life-rc-fetch-")
                and e.name.startswith("RC-Fetch-") and not e.hourly]     # Portfolio's report has no bar to wait for
-    assert len(fetches) == 7
+    assert len(fetches) == 8
     for e in fetches:
         want = "RC-Fetch-SectorRotation" if e.name == "RC-Fetch-EarningsRadar" else "RC-Build-Prices"
         assert e.after == want, e.name

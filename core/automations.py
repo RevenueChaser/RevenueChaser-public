@@ -552,6 +552,16 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "left as it is.",
         after=FETCH_AFTER_PRICES, chain_wait_minutes=FETCH_CHAIN_WAIT_MIN,
         settings=TaskSettings(time_limit_minutes=FETCH_LIMIT_MIN)),
+    AutomationEntry(
+        name="RC-Fetch-ChartSetups", label="Chart Setups scan (nightly)",
+        args=("-m", "revenuechaser.scripts.board_fetch", "chart-setups"), time="12:37", unit_name="life-rc-fetch-chart-setups",
+        description="The Chart Setups board's scan after the day's prices build (#68; chained on RC-Build-Prices: not "
+                    "before 12:37, it runs only on that run's exit 0), so the three lists are of the newest session. It "
+                    "asks nothing until the prices store holds SPY's complete bar of the latest complete New York session "
+                    "(exit 3). The scan runs in the dashboard (POST /run/module_chart_setups, the one writer): the task "
+                    "only queues it and waits; with the dashboard down it exits 1. Stored data only, no provider call.",
+        after=FETCH_AFTER_PRICES, chain_wait_minutes=FETCH_CHAIN_WAIT_MIN,
+        settings=TaskSettings(time_limit_minutes=FETCH_LIMIT_MIN)),
 )
 _BY_NAME = {e.name: e for e in REGISTRY}
 
