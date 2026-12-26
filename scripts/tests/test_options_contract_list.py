@@ -16,7 +16,8 @@ NEAR, NEXT, FAR = ((TODAY + dt.timedelta(days=d)).strftime("%Y%m%d") for d in (3
 
 
 class Gateway:
-    """One name with three expiries; ``strikes`` is what IBKR lists now."""
+    """One name with three expiries; ``strikes`` is what IBKR lists now. It has no ``connect``: ib_async's asks for the
+    account's positions and executions."""
 
     def __init__(self):
         self.strikes = {NEAR: [100, 105], NEXT: [100], FAR: [100]}
@@ -24,8 +25,13 @@ class Gateway:
         self.stalled = False
         self.broken = ""             # an expiry IBKR never answers
         self.chains: list[tuple] = []
+        self.wrapper = NS(clientId=0)
+        self.client = NS(connectAsync=lambda *a: a)
+        self.connected: list[tuple] = []
 
-    def connect(self, *a, **kw): ...
+    def run(self, connecting):
+        self.connected.append(connecting)
+
     def disconnect(self): ...
 
     def qualifyContracts(self, stock):
@@ -75,6 +81,11 @@ def test_a_strike_added_later_enters_the_list_once_and_nothing_is_lost(job):
     assert ids(mod) == before + [int(NEAR) * 1000 + 105]
     assert mod.main() == 0
     assert ids(mod) == before + [int(NEAR) * 1000 + 105]
+
+
+def test_the_connection_asks_nothing_of_the_account(job):
+    mod, gateway = job
+    assert mod.main() == 0 and gateway.connected == [("127.0.0.1", 4001, 90, 30)] and gateway.wrapper.clientId == 90
 
 
 def test_the_budget_ends_a_night_and_the_next_one_goes_on(job, monkeypatch):

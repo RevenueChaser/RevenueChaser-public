@@ -47,7 +47,9 @@ def main():
     names = [(r["symbol"], float(r["spot"])) for r in csv.DictReader(open(NAMES)) if r["spot"]]
     new_c, new_d = not CONTRACTS.exists(), not DONE.exists()
     ib = IB(); ib.RequestTimeout = 90
-    ib.connect("127.0.0.1", 4001, clientId=90, readonly=True, timeout=30)
+    # not ib.connect: that also asks for the account's positions and executions, readonly or not (ib_async 2.1.0)
+    ib.wrapper.clientId = 90
+    ib.run(ib.client.connectAsync("127.0.0.1", 4001, 90, 30))
     added = seen = 0
     with open(CONTRACTS, "a", newline="") as fc, open(DONE, "a", newline="") as fd:
         wc, wd = csv.writer(fc), csv.writer(fd)
