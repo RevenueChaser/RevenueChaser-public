@@ -50,6 +50,24 @@ def test_the_first_day_after_is_the_cards_own_figure(hour_known):
         assert r["own"]["moves"][3] == pytest.approx(exact if hour_known else shown.move_2d(card_bars, day))
 
 
+def test_eight_reports_of_a_company_that_reports_twice_a_year_are_all_drawn():
+    """Found live, 26 Dec 2026: the closes were read 900 days back, and 52 of 786 reports lost their line."""
+    twice = [(f"{year}-{month}-20", 1.0, 0.9, 0.03) for year in (2026, 2025, 2024, 2023) for month in ("08", "02")]
+    closes = rows.bars(rows.TICKER, rows.jumps(twice), 0.0005, first=date(2022, 6, 1))
+    with rows.stores(reported=rows.earnings(twice), times=[], closes=closes):
+        got = around.answer(rows.TICKER, None, rows.TODAY)["reports"]
+    assert [r["own"]["line"] is not None for r in got] == [True] * 8
+
+
+def test_no_more_closes_are_read_than_the_oldest_report_needs():
+    asked = []
+    with rows.stores():
+        real = around.prices.daily_bars
+        with mock.patch.object(around.prices, "daily_bars", lambda names, basis, start: asked.append(start) or real(names, basis=basis, start=start)):
+            got = around.answer(rows.TICKER, rows.CARD, rows.TODAY)["reports"]
+    assert asked == [date(2025, 1, 23) - around._LEAD] and got[-1]["own"]["line"][0] == 0
+
+
 def test_the_coming_report_is_placed_by_the_cards_session():
     def coming(session, day="2026-12-28"):
         with rows.stores():

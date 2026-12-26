@@ -40,7 +40,7 @@ export function epsWords(r: Report): string {
 /** Why a report's row differs from the others: its hour, its day, its prices. */
 export function rowNotes(r: Report): string[] {
   return [
-    ...(r.known ? [] : ['hour not known: +1d is two sessions']),
+    ...(r.known ? [] : ['hour not known']),
     ...(r.also.length === 0 ? [] : [`these weeks also hold the report of ${r.also.map(dayOf).join(' and ')}`]),
     ...(r.unsure !== '' ? [`another source says ${dayOf(r.unsure)}: not in the averages`] : []),
     ...(r.own.line === null ? ['no price from four weeks before: not in the averages'] : []),

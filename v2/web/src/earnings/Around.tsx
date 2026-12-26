@@ -49,6 +49,8 @@ function Panel({ a, window }: { a: Answer; window: Window }) {
   const d = drawn(a, window, basis, split);
   const short = d.means.filter((m) => m.line === null);
   const met = d.past.filter((r) => r.counts && r[basis] !== null && r.eps !== null && r.eps === r.est).length;
+  const averaged = d.past.filter((r) => r.counts && r[basis] !== null);
+  const wide = averaged.filter((r) => !r.known).length;
   const least = split ? a.side_needs : a.needs;
   const count = (n: number) => `${n} report${n === 1 ? '' : 's'}`;
   return (
@@ -69,6 +71,7 @@ function Panel({ a, window }: { a: Answer; window: Window }) {
           ...(basis === 'own' && a.implied !== null ? [{ name: `Options priced ±${(a.implied.pct * 100).toFixed(1)}%`, token: '--data-2', strength: 0.5 }] : []),
         ]}
       />
+      {wide > 0 && <p className="rc-er-quiet" data-tone="amber">{`Hour not known for ${wide} of ${count(averaged.length)}: their +1d holds two sessions, the report day and the next.`}</p>}
       {d.averages.mean[a.before.length] !== null && <p>{sentence(a, d, basis)}</p>}
       {short.map((m) => <p key={m.key} className="rc-er-quiet">{`${m.name}: ${count(m.n)}, an average needs ${least}.`}</p>)}
       {a.why !== '' && <p className="rc-er-quiet">{a.why}</p>}

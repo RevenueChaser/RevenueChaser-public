@@ -38,6 +38,7 @@ it('eight thin lines, one average with its number, the coming report and the pri
   expect(part().textContent).toContain('After the report: one day later 4 of 7 stood higher, +0.5% on average; four weeks later 5 of 7 stood higher, +4.3% on average.');
   expect(part().textContent).toContain('Prices to 23 Dec 2026.');
   expect(part().textContent).toContain('Past moves only. No weight in the score.');
+  expect(part().querySelector('p[data-tone="amber"]')?.textContent).toBe('Hour not known for 1 of 7 reports: their +1d holds two sessions, the report day and the next.');
 });
 
 it('the table holds every figure: the average, how many rose, and each report with its EPS', async () => {
@@ -97,7 +98,8 @@ it('too few reports, no fund and a report far away each say so', async () => {
   await open(sample.young);
   expect(part().textContent).toContain('Average: 3 reports, an average needs 4.');
   expect(part().textContent).toContain('The next report, 18 Feb 2027, is more than four weeks away.');
-  expect(part().textContent).toContain('hour not known: +1d is two sessions');
+  expect(part().textContent).toContain('Hour not known for 3 of 3 reports');
+  expect(part().querySelectorAll('tbody th small')).toHaveLength(3);
   const sector = screen.getByRole('button', { name: 'vs sector' });
   expect([sector.getAttribute('aria-disabled'), sector.title]).toEqual(['true', 'No sector fund can be read for this company.']);
   fireEvent.click(sector);

@@ -34,8 +34,8 @@ BEFORE, AFTER = (-20, -10, -5), (1, 5, 10, 20)
 WINDOWS = (4, 8)
 #: Reports an average needs: all of them together, and each side of the split by beat.
 NEEDS, SIDE_NEEDS = 4, 2
-#: Eight reports with a year between the first and the fifth, the last one up to a quarter old, and the window before the first.
-_HISTORY = timedelta(days=900)
+#: Days read before the oldest report drawn: its 20 sessions and the last untouched close, across any holidays.
+_LEAD = timedelta(days=45)
 
 Closes = dict[date, float]
 
@@ -201,9 +201,11 @@ def answer(ticker: str, card: dict | None, today: date | None = None) -> dict:
     """What the panel draws of ``ticker``. ``card``: ``{day, session, implied}`` of its row on the Radar's page, None when it
     has none. A read that fails raises, so a half answer is never kept."""
     today = today or calendar.today_ny()
-    start = today - _HISTORY
     cik = next((str(r["cik"]) for r in read.fundamental_companies([ticker]) if r.get("cik")), None)
     rows = shown.past_reports(read.earnings_reported(cik) if cik else [], [], today)[:max(WINDOWS)]
+    # from the oldest report on: eight of a company that reports twice a year take four years, of the others two
+    oldest = min(date.fromisoformat(day) for day in (today.isoformat(), *(r["report_date"] for r in rows), *([card["day"]] if card else [])))
+    start = oldest - _LEAD
     funds = _funds(ticker)
     closes = _closes({ticker, *(f for f, _ in funds)}, start)
     own, fund = closes.pop(ticker), next((f for f in funds if closes[f[0]]), None)

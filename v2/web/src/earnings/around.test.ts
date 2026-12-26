@@ -26,7 +26,7 @@ describe('words', () => {
   it('a row says when its hour, its day or its price is not sure', () => {
     expect(rowNotes(report({}))).toEqual([]);
     expect(rowNotes(report({ known: false, also: ['2025-05-01'], unsure: '2025-04-10', own: { line: null, moves: [] } }))).toEqual([
-      'hour not known: +1d is two sessions', 'these weeks also hold the report of 1 May 2025', 'another source says 10 Apr 2025: not in the averages', 'no price from four weeks before: not in the averages',
+      'hour not known', 'these weeks also hold the report of 1 May 2025', 'another source says 10 Apr 2025: not in the averages', 'no price from four weeks before: not in the averages',
     ]);
   });
 
