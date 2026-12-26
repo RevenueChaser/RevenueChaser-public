@@ -62,7 +62,7 @@ GEOGRAPHIES = ("domestic", "regional", "global")
 STAGES = ("shell", "development", "growth", "mature", "declining")
 ENUM_FIELDS = ("business_model", "channel", "geography", "stage")
 SEGMENT_SOURCES = ("table", "text")
-#: What a customer's name stands for; :func:`check` keeps the first three.
+#: What a customer's name stands for; :func:`parse` keeps the first three, and none of the words.
 WHATS = ("company", "agency", "unnamed customer", "group", "kind", "region")
 NO_CUSTOMER = frozenset(WHATS[3:])
 
@@ -94,10 +94,11 @@ SYSTEM = (
     "(\"Customer A\", \"One customer\"), or as \"Customer 1\", \"Customer 2\" when one sentence gives several such "
     "customers a share each; an unnamed customer without such a share, or several customers with one share together, are "
     "not listed; what says what a customer's name stands for, judged by its meaning in this filing: \"company\" one named "
-    "company or organisation; \"agency\" one government, government body or programme that pays by itself (\"U.S. "
+    "company or organisation; \"agency\" one government, government body or its one programme (\"U.S. "
     "Government\", \"Medicare\"); \"unnamed customer\" one customer without its name (\"Customer A\", \"One customer\"); "
     "\"group\" several customers together (\"Top Ten Customers\", four customers with one share); \"kind\" a type of "
-    "customer, payer, sales channel or revenue line, however few words name it (\"Dealer\", \"Medicaid\", \"Self-pay\", "
+    "customer, payer, sales channel or revenue line, however few words name it (\"Dealer\", \"Medicaid\" as it is many "
+    "states' programmes, \"Self-pay\", "
     "\"Miscellaneous\"); \"region\" a place (\"North America\", \"Outside the U.S.\"); when a line of the tagged list is a "
     "group, a kind or a region, leave it out or say so in what, never call it a company; "
     "type says what the party does (\"distributor\", \"oem\", \"government\"); its "
@@ -111,8 +112,8 @@ SYSTEM = (
     "year's; list a customer once: when the text names a customer it also calls \"Customer A\", list it "
     "under its name only; a supplier is a company the text names as selling or providing goods or services to this company "
     "for its business (materials, parts, contract manufacturing, cloud and software, transport, staffing, outsourced work): "
-    "list every one, also each name of a long list, but no competitor, customer, lender, licensor or partner that supplies "
-    "nothing; "
+    "list every one, also each name of a long list; a competitor, a customer, a lender, a licensor or a partner in a "
+    "venture is no supplier; "
     f"quote is the one sentence that names it, copied as written (at most {MAX_QUOTE} characters). "
     "parent is the larger company the text says this party "
     "belongs to (\"Amazon Web Services, a subsidiary of Amazon.com\" -> \"Amazon.com\"), null when the text says "
@@ -268,8 +269,8 @@ def _parties(values, with_share: bool) -> list[dict]:
                "parent": _name(p.get("parent")), "public": _flag(p.get("public"))}
         if with_share:
             what = _text(p.get("what"), 40).lower()
-            if what in WHATS:
-                row["what"] = what
+            if what in NO_CUSTOMER and not (what == "kind" and name.lower() in _PROGRAMMES):    # the model's own word (v3i)
+                continue
             row["share"] = _share(p.get("share"))
             year = _year(p.get("share_year"))
             if year is not None and row["share"] is not None:     # a year without a share says nothing (v3e)
@@ -337,6 +338,13 @@ _TOGETHER = re.compile(r"\b(together|combined|collectively|aggregate|total of)\b
 _GROUP = re.compile(r"\b(two|three|four|five|six|seven|eight|nine|ten|[2-9]|\d\d)\s+(\w+\s+){0,3}"
                     r"(customers|clients|distributors)\b", re.I)
 _EACH = re.compile(r"\beach\b", re.I)
+#: "Two customers accounted for 35%", not "one of our two customers accounted for 35%".
+_GROUP_HAS = re.compile(r"(?<!one of )(?<!one of our )(?<!one of the )(?<!one of these )" + _GROUP.pattern
+                        + r"\s+(?:\w+\s+){0,2}?(?:accounted|represented|comprised|contributed|made up)\b", re.I)
+#: A customer's label in a sentence ("Customer B"), and the words of a sentence that may give a customer's share.
+_LABEL = re.compile(r"\b(?:customer|client|distributor)\s+(?:[a-z]|\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\b",
+                    re.I)
+_BUYS = re.compile(r"\b(?:customers?|clients?|distributors?|sales|revenues?|receivables?)\b", re.I)
 _TAGGED = re.compile(r"^- (.+): (\d+\.\d)% of revenue in the year ended ", re.M)
 _YEAR_END = "Newest fiscal year: the one that ended "
 #: "Customer A", "Customer One", "Distributor 2": a name the filer uses in place of the real one.
@@ -401,12 +409,10 @@ MAX_ROWS = 5
 _APIECE = re.compile(r"\b(each|both|individually|apiece)\b", re.I)
 #: "22% of our trade accounts receivable".
 _OF_RECEIVABLES = re.compile(_PERCENT.pattern + r"\s+of\s+(?:\w+\s+){0,4}receivables?\b", re.I)
-#: "14% of total accounts receivable", "20% and 12%, respectively, of total current receivables".
-_RECEIVABLE_SHARE = re.compile(rf"{_PERCENT.pattern}(?:(?:\s*,\s*|\s+and\s+|\s*,\s*and\s+){_PERCENT.pattern})*"
-                               r"(?:\s*,?\s*respectively\s*,?)?\s+of\s+(?:\w+\s+){0,4}receivables?\b", re.I)
 #: A quote's percent this close to the share, in points, is the share, rounded ("33%" for 32.4%).
 SAME_PERCENT = 0.6
-#: A label's share this close to a named customer's, in points, is that customer's, whatever sentence gives it (43.0%, 43.1%).
+#: A label's share this close to a named customer's, in points, is that customer's unless each has its own figure in the
+#: text (BAOS: 43.0% and a tagged 43.1%).
 SAME_CUSTOMER = 0.11
 
 
@@ -416,11 +422,13 @@ def _year_end(message: str) -> date | None:
     return date.fromisoformat(m.group(1)) if m else None
 
 
-def no_party(name: str) -> bool:
-    """Whether ``name`` is a group ("10 Customers") or a kind of customer ("Managed Care", "Distributors"), no one party."""
+def no_party(name: str, share: float | None = None) -> bool:
+    """Whether ``name`` is a group ("10 Customers") or a kind of customer ("Managed Care", "Distributors"), no one party.
+
+    "Single Customer" is a threshold's tag up to 10% ("no single customer accounted for more than 2%"), a customer above."""
     name = re.sub(r"\s+", " ", str(name or "")).strip(" .")
     words = {w for w in re.split(r"[\s,/&()]+", name.lower()) if w} - {"the", "our"}
-    if _GROUP_NAME.fullmatch(name) or _THRESHOLD_NAME.fullmatch(name):
+    if _GROUP_NAME.fullmatch(name) or (_THRESHOLD_NAME.fullmatch(name) and (share or 0) <= 0.1):
         return True
     return (bool(words) and words <= _KINDS | _KIND_WORDS and (len(words) == 1 or bool(words & _KINDS))
             and not words <= _PROGRAMMES)
@@ -504,26 +512,39 @@ def _tag_only(party: dict) -> bool:
 def _text_says(party: dict, message: str) -> str:
     """Why an unnamed customer's share is none by the text's own sentences, or "".
 
-    "14% of total accounts receivable" and no other 14% (RFL, ORN: tagged "of revenue"); "our two largest customers in the
-    aggregate represented 35%" (BRLS: "One customer", 35%); "one customer accounted for greater than 10%" and no other
-    10% (XMAX). The last two count only against a share that nothing but the tagged list gives. A named customer's share
-    is not doubted for another sentence's figure."""
-    share = party["share"]
-    if not _PLACEHOLDER.fullmatch(party.get("name") or ""):
+    "Our two largest customers in the aggregate represented 35%" (BRLS: "One customer", 35%), whatever the model quoted.
+    Against a share that only the tagged list gives also: "14% of total accounts receivable" and no other 14% (RFL, ORN:
+    tagged "of revenue"), and "one customer accounted for greater than 10%" and no other 10% (XMAX). A sentence of another
+    label says nothing, and a named customer's share is not doubted for another sentence's figure."""
+    share, name = party["share"], party.get("name") or ""
+    if not _PLACEHOLDER.fullmatch(name):
         return ""
-    told = [x for x in _SENTENCE.split(message) if _TAG_QUOTE not in x and re.search(r"\bcustomers?\b", x, re.I)]
-    if any(_times(share, part) and _GROUP.search(part) and _TOGETHER.search(part) and not _APIECE.search(x)
-           for x in told for part in re.split(r"[,;]\s", x)):
+
+    def of_another(x: str) -> bool:
+        labels = {resolve_key(m.group(0)) for m in _LABEL.finditer(x)}
+        return bool(labels - {resolve_key(name)})
+
+    told = [x for x in _SENTENCE.split(message) if _TAG_QUOTE not in x and _BUYS.search(x) and not of_another(x)]
+    if any(_together(share, x) for x in told if not _APIECE.search(x)):
         return "several customers"
     if not _tag_only(party):
         return ""
     with_it = [x for x in told if any(_same(share, y) for y in _own_percents(_CEILING.sub(" ", x)))]
-    if with_it and all(any(_same(share, float(y)) for m in _RECEIVABLE_SHARE.finditer(x) for y in _PERCENT.findall(m.group(0)))
-                       for x in with_it):
+    if with_it and all(_of_receivables(share, x) for x in with_it):
         return "receivables"
-    if not with_it and _BARE.fullmatch(party["name"]) and any(_only_a_floor({**party, "quote": x}, "") for x in told):
+    if not with_it and _BARE.fullmatch(name) and any(_only_a_floor({**party, "quote": x}, "") for x in told):
         return "a threshold"
     return ""
+
+
+def _together(share: float, sentence: str) -> bool:
+    """Whether ``sentence`` gives the percentage ``share`` to several customers as one."""
+    def says(text: str) -> bool:
+        return any(round(x - 100 * share, 6) == 0 for x in _own_percents(text))
+
+    if len(_own_percents(sentence)) == 1 and _GROUP_HAS.search(sentence):
+        return says(sentence)
+    return any(says(x) and _GROUP.search(x) and _TOGETHER.search(x) for x in re.split(r"[,;]\s", sentence))
 
 
 def _why_no_share(party: dict, message: str, year_end: date | None) -> str:
@@ -614,16 +635,28 @@ def _no_stand_ins(customers: list[dict]) -> list[dict]:
     def bare(c: dict) -> bool:
         return bool(_BARE.fullmatch(c.get("name") or ""))
 
+    def is_it(c: dict, o: dict) -> bool:
+        """Whether the label ``c`` is the named customer ``o``: one share, or one that two sources round apart."""
+        apart = round(100 * abs(o["share"] - c["share"]), 6)
+        if not apart or (_tag_only(c) and apart <= SAME_PERCENT):
+            return True
+        own = _own_percents(o.get("quote") or "")
+        return apart <= SAME_CUSTOMER and (_tag_only(o) or any(round(x - 100 * c["share"], 6) == 0 for x in own)
+                                           or not any(_same(o["share"], x) for x in own))
+
     def goes(i: int, c: dict) -> bool:
         if c.get("share") is None or not stands_in(c):
             return False
-        if sum(abs(x - c["share"]) * 100 <= SAME_CUSTOMER for x in named) == 1:
+        of = [o for o in named if is_it(c, o)]
+        if (len(of) == 1 or (of and _tag_only(c))) and any(
+                abs(o["share"] - c["share"]) <= min(abs(o["share"] - x) for x in labels) for o in of):
             return True
-        return _tag_only(c) and (any(_same(x, 100 * c["share"]) for x in named) or (bare(c) and any(
+        return _tag_only(c) and bare(c) and any(
             o.get("share") is not None and _same(o["share"], 100 * c["share"]) and (not bare(o) or j < i)
-            for j, o in enumerate(customers))))
+            for j, o in enumerate(customers))
 
-    named = [c["share"] for c in customers if not stands_in(c) and c.get("share") is not None]
+    named = [c for c in customers if not stands_in(c) and c.get("share") is not None]
+    labels = [c["share"] for c in customers if stands_in(c) and c.get("share") is not None]
     return [c for i, c in enumerate(customers) if not goes(i, c)]
 
 
@@ -632,9 +665,9 @@ def check(prof: dict | None, message: str) -> dict | None:
     #2266 LA1-F2): the name, type and share stay, ``quotes_dropped`` counts what was emptied. The message holds the
     context lines too, so a quote taken from them is kept; a quote cut at :data:`MAX_QUOTE` is its own prefix.
 
-    A group, a kind of customer or a region is dropped, by the model's own word (``what``) or by its name (:func:`no_party`). A customer's share that is not one of the newest year's
-    sales is taken out with its year (:func:`_why_no_share`, :func:`_no_joint_shares`),
-    and a stand-in name beside the real one is dropped (:func:`_no_stand_ins`, #2928)."""
+    A group or a kind of customer is dropped by its name (:func:`no_party`; :func:`parse` has dropped what the model
+    itself calls one). A customer's share that is not one of the newest year's sales is taken out with its year
+    (:func:`_why_no_share`, :func:`_no_joint_shares`), and a stand-in name beside the real one is dropped (:func:`_no_stand_ins`, #2928)."""
     if prof is None:
         return None
     from .call_read import quoted
@@ -642,9 +675,8 @@ def check(prof: dict | None, message: str) -> dict | None:
     for key in ("customers", "suppliers"):
         rows = []
         for p in prof.get(key) or []:
-            if no_party(p.get("name")) or p.get("what") in NO_CUSTOMER:
+            if no_party(p.get("name"), p.get("share")):
                 continue
-            p = {k: v for k, v in p.items() if k != "what"}         # it has done its work: the stored answer stays as it was
             if _why_no_share(p, message, year_end):
                 p = {**{k: v for k, v in p.items() if k != "share_year"}, "share": None}
             if p.get("quote") and not quoted(p["quote"], message):

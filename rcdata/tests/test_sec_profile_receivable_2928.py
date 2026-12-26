@@ -309,6 +309,10 @@ def test_a_customer_the_model_calls_a_kind_a_group_or_a_region_is_dropped():
     got = _customers(*({"name": n, "what": w, "share": None} for n, w in said.items()), message="Company: X")
     assert [c["name"] for c in got] == ["Acme", "Medicare", "Customer A", "Beta", "Gamma"]
     assert all("what" not in c for c in got)                                # the stored answer keeps its shape
+    # Medicare is one programme, whatever the model calls it; dropped names take no place from the customers after them.
+    got = _customers(*({"name": f"Channel {i}", "what": "kind"} for i in range(25)), {"name": "Medicare", "what": "kind"},
+                     *({"name": f"Firm {i}", "what": "company"} for i in range(20)), message="Company: X")
+    assert [c["name"] for c in got][:2] == ["Medicare", "Firm 0"] and len(got) == 21
 
 
 def test_a_tagged_share_that_the_text_gives_to_something_else_is_taken_out():
@@ -321,9 +325,16 @@ def test_a_tagged_share_that_the_text_gives_to_something_else_is_taken_out():
     assert share("Customer 2", 14, owed) is None
     assert share("Customer 2", 14, owed, "Customer 2 was 14% of revenue.") == 0.14
     assert share("Customer 2", 14, "* customer below 14% of accounts receivable") == 0.14
+    assert share("Customer 2", 14, "Receivables from Customer 2 were 14% of the total.") is None
+    assert share("Customer 2", 14, owed, "One distributor accounted for 14% of net sales.") == 0.14
+    assert share("Customer 1", 14, owed) == 0.14                            # another label's receivables
     assert share("Acme", 14, owed) == 0.14                                  # a named customer's tag stands
     both = "Our two largest customers in the aggregate represented approximately 35% of net revenues."
     assert share("One customer", 35, both) is None and share("One customer", 11.5, both) == 0.115
+    assert share("One customer", 35, "Two customers accounted for approximately 35% of net revenues.") is None
+    assert share("One customer", 35, "One of our two customers accounted for 35% of net revenues.") == 0.35
+    assert share("Customer 1", 32, "In 2026, three customers accounted for 32%, 19% and 16% of revenue.") == 0.32
+    assert share("Customer A", 10, "Our top 10 customers combined accounted for 62% of revenue.") == 0.1
     assert share("One customer", 10, "One customer accounted for greater than 10% of revenue.") is None
     assert share("One customer", 10, "One customer accounted for 10% of revenue.") == 0.1
 
@@ -332,17 +343,26 @@ def test_a_single_customer_of_a_threshold_is_no_customer():
     got = _customers(*({"name": n, "share": 0.02} for n in ("Any Single Customer", "Single Customer", "Single Source Ltd")),
                      message="Company: X")
     assert [c["name"] for c in got] == ["Single Source Ltd"]
+    assert _customers({"name": "Single Customer", "share": 0.34}, message="Company: X")[0]["share"] == 0.34
 
 
 def test_a_label_rounded_apart_from_a_named_customer_is_that_customer():
-    def names(label: float, named: float, quote: str) -> list[str]:
-        return [c["name"] for c in _customers({"name": "Acme", "share": named, "quote": ""},
-                                              {"name": "Customer A", "share": label, "quote": quote}, message=quote)]
+    def names(label: float, named: float, quote: str, of_named: str = "") -> list[str]:
+        return [c["name"] for c in _customers({"name": "Acme", "share": named, "quote": of_named},
+                                              {"name": "Customer A", "share": label, "quote": quote},
+                                              message=f"{of_named}\n{quote}")]
 
     tag = "Customer A: 17.0% of revenue in the year ended 2026-06-30"
     assert names(0.17, 0.165, tag) == ["Acme"]                              # the tagged list only: the text rounds
     assert names(0.43, 0.431, "Customer A was 43.0% of revenue.") == ["Acme"]
     assert names(0.17, 0.165, "Customer A was 17% of revenue.") == ["Acme", "Customer A"]
+    assert names(0.121, 0.12, "Customer A was 12.1% of revenue.", "Acme was 12.0% of revenue.") == ["Acme", "Customer A"]
+    # One label for one name: the nearest.
+    tags = [f"Customer {i}: {p}% of revenue in the year ended 2026-06-30" for i, p in ((1, "11.0"), (2, "11.5"))]
+    got = _customers({"name": "Acme", "share": 0.11, "quote": "Acme was 11% of revenue."},
+                     {"name": "Customer 1", "share": 0.11, "quote": tags[0]},
+                     {"name": "Customer 2", "share": 0.115, "quote": tags[1]}, message="\n".join(tags) + " Acme was 11% of revenue.")
+    assert [c["name"] for c in got] == ["Acme", "Customer 2"]
 
 
 def test_a_customer_named_again_in_brackets_is_one():

@@ -228,7 +228,7 @@ VENDOR = re.compile(r"(?:(?:first|second|third|one|two|three|major)\s+)*(?:vendo
 
 
 #: A row its own source calls no customer: Compustat's market segments and regions (``customer_type``), and a country, a
-#: state or a standard region tagged on the customers' axis (``member``).
+#: state or a member of the SEC's own list, which names no company ("srt:NorthAmericaMember"), tagged on the customers' axis.
 NO_CUSTOMER_TYPES = ("MARKET", "GEOREG")
 NO_CUSTOMER_MEMBERS = ("country:", "stpr:", "srt:")
 
@@ -261,7 +261,7 @@ def _customer_lines(rows: list[dict], year_end, sic: str = "") -> list[str]:
 
     share = {str(r.get("customer")): r["share"] for r in reversed(of_sales) if not unnamed(r)}
     names = [n for n in dict.fromkeys(str(r.get("customer")) for r in rows if not unnamed(r))
-             if not sec_profile.no_party(n) and not VENDOR.fullmatch(n)]
+             if not sec_profile.no_party(n, share.get(n)) and not VENDOR.fullmatch(n)]
     withheld = [r["share"] for r in of_sales if unnamed(r) and r["share"] >= 0.1]
     for i, x in enumerate(withheld, 1):
         label = f"Customer {i}" if len(withheld) > 1 else "One customer"
