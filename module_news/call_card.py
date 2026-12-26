@@ -95,7 +95,8 @@ def guide_value(g: dict) -> tuple[str, bool]:
     text = _amount(low if low is not None else high, g.get("unit") or "", high)
     if (low is None) != (high is None):
         side = call_read.one_end(high if low is None else low, g.get("quote") or "", g.get("unit") or "")
-        text = f"{side} {text}" if side == ("at least" if high is None else "up to") else text
+        open_end = "at least" if high is None else "up to"
+        text = f"{open_end} {text}" if side in (open_end, call_read.NEGATED) else text
     if g.get("spread"):
         text += f" ± {_num(g['spread'])} {g.get('spread_unit') or ''}".rstrip()
     return text, False

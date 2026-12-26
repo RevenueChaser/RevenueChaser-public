@@ -66,6 +66,16 @@ def test_a_figure_in_brackets_of_an_aside_is_no_loss():
     assert got is not None and lost is not None and (got["prior"], lost["prior"]) == (7.17, -7.17)
 
 
+def test_a_change_beside_last_years_figure_is_last_years():
+    text = ("Net income was $16.0 million, a $3.3 million or 25.5% increase compared to $12.8 million for the third quarter 2025, and a "
+            "$1.7 million increase from the second quarter 2026.")
+    got = number(text, text, 16.0, "R1", unit="USD million", prior=12.8, change=25.5, change_unit="%")
+    assert got is not None and (got["prior"], got["change"]) == (12.8, 25.5)
+    row = "Net loss per share (1) $ (1.05) $ (0.94)"
+    got = number(f"2026 2025\n\n{row}", row, -1.05, "R2", prior=-0.94)
+    assert got is not None and got["prior"] == -0.94
+
+
 def test_a_level_from_another_sentence_goes_and_the_change_stays():
     text = "Operating revenues increased 42.8% from the third quarter of 2025 due to higher average assets."
     got = number(text, text, 179.4, "R1", name="operating revenues", unit="USD million", change=42.8, change_unit="%")
@@ -87,6 +97,12 @@ def test_a_level_from_another_sentence_goes_and_the_change_stays():
     ("We expect growth of 30%-plus.", {"low": None, "high": 30, "unit": "%"}, (30, None)),
     ("We expect the margin to be above the 17% to 20% range.", {"low": 17, "high": 20, "unit": "%"}, (20, None)),
     ("We expect the ratio to be below our 48% to 52% range.", {"low": 48, "high": 52, "unit": "%"}, (None, 48)),
+    ("Capital expenditures are not expected to exceed $500 million.", {"low": None, "high": 500, "unit": "USD million"}, (None, 500)),
+    ("The margin will not fall below 20%.", {"low": 20, "high": None, "unit": "%"}, (20, None)),
+    ("We do not see a slowdown and expect at least 5% growth.", {"low": 5, "high": 5, "unit": "%"}, (5, None)),
+    ("Production will ramp up to 50 aircraft a month.", {"low": 50, "high": None, "unit": "aircraft"}, (50, 50)),
+    ("We expect the margin above the low end of our 17% to 20% range.", {"low": 17, "high": 20, "unit": "%"}, (17, None)),
+    ("We expect sales growth above 3% and a margin in the 17% to 20% range.", {"low": 3, "high": None, "unit": "%"}, (3, None)),
     ("We see a chance to drive one to two points of margin expansion annually.", {"low": 1, "high": 2, "unit": "points"}, (1, 2)),
     ("We expect EPS growth of 20%.", {"low": 20, "high": 20, "unit": "%", "words": "approximately +20%"}, (20, 20)),
 ])
@@ -115,6 +131,8 @@ def test_a_mixed_guide_names_what_got_better_and_what_got_worse():
                                              "quote": "We now expect EPS of $2"})["guide_direction"]["value"]
            for better, worse in (("EPS", ""), ("", "sales"), ("EPS", "sales"), ("none", []))]
     assert got == ["raise", "cut", "mixed", ""]
+    said_raise = check(said=said, guide_direction={"better": "sales", "worse": "EPS", "value": "raise", "source": "T0", "quote": "We now expect EPS of $2"})
+    assert said_raise["guide_direction"]["value"] == "mixed", "a title's verb does not hide what got worse"
 
 
 def test_what_the_model_itself_calls_no_reason_no_risk_or_answered_is_left_out():
