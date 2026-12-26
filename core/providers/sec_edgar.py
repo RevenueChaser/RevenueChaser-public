@@ -9,6 +9,7 @@ Notes:
 """
 from __future__ import annotations
 
+import bisect
 import json
 import logging
 import threading
@@ -557,7 +558,9 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    Released with it, all in ``facts.py``: a year the 10-K dates as its last quarter is the year (#2731), a debt balance
 #    a later report dates a year too early is left out (#2902), IFRS ``Borrowings`` and its short-term part are not added
 #    (#2853), a quarter's debt gives way to its yearly balance sheet (#2857), and property income is no ebit (#2749).
-EXTRACT_VERSION = 12
+# 13: a quarter that files only the group's profit keeps it where the quarters next to it show no minority part
+#    (``_net_income``, #2981).
+EXTRACT_VERSION = 13
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
@@ -815,6 +818,7 @@ def _annual_facts(facts: dict, concepts: list[str], unit: str,
 # (~182 days), 9 months (~273) and the full year (364-371 days for 52/53-week filers).
 _QUARTER_DAYS = (60, 150)
 _SAME_QUARTER_TOL = 0.01    # a filling tag agrees with the pick on every shared quarter (rounding)
+_NO_MINORITY_TOL = 0.02     # the group's profit and the shareholders' part this close: no minority part worth a gap
 _YTD_DAYS = {6: (160, 200), 9: (250, 290), 12: (350, 380)}
 
 
@@ -1091,9 +1095,11 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
     """``(net income by period, where it comes from when not from its own tag)``: the shareholders' own part (#2894).
 
     Per period: ``NetIncomeLoss``; else ``ProfitLoss`` less the minority owners' part of the same span; else
-    ``ProfitLoss`` alone, but only where it cannot put two quantities in one series: the filer never shows the two more
-    than ``_SAME_QUARTER_TOL`` apart, or the period is newer than every value of the first two steps. Any other period
-    stays empty. The second mapping says ``LESS_MINORITY`` for the second step and ``GROUP_ALONE`` for the third.
+    ``ProfitLoss`` alone, but only where it cannot put two quantities in one series: the nearest periods on either side
+    in which the filer shows both are within ``_NO_MINORITY_TOL`` of each other, or the period is newer than every value
+    of the first two steps. Any other period stays empty. The second mapping says ``LESS_MINORITY`` for the second step
+    and ``GROUP_ALONE`` for the third. Only the neighbours count (#2981): a gap of years ago emptied Parker-Hannifin's
+    quarters of 2025, which tag no minority part because there was none.
     Measured 25 Dec 2026 on the SEC facts of 1,356 filers: the longest-series pick gave 313 of them the
     group's figure in the newest year or quarter (Interactive Brokers 2025: 4,357 m, its shareholders' part 984 m)."""
     own, whole = (facts_fn(facts, [concept], "USD", non_usd) for concept in CONCEPTS["net_income"][0])
@@ -1106,11 +1112,13 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
         if (fact.info["start"], fact[1]) == (minority.info.get("start"), minority[1]):
             out[period] = _less(fact, minority)
             source[period] = LESS_MINORITY
-    two_quantities = any(abs(out[p][0] - fact[0]) > _SAME_QUARTER_TOL * max(abs(out[p][0]), abs(fact[0]))
-                         for p, fact in whole.items() if p in out and out[p][1] == fact[1])
     newest = max(out, default="")
+    apart = {p: abs(out[p][0] - fact[0]) > _NO_MINORITY_TOL * max(abs(out[p][0]), abs(fact[0]))
+             for p, fact in whole.items() if p in out and out[p][1] == fact[1]}
+    shown = sorted(apart)
     for period, fact in whole.items():
-        if period not in out and (not two_quantities or period > newest):
+        at = bisect.bisect(shown, period)
+        if period not in out and (period > newest or not any(apart[p] for p in shown[max(at - 1, 0):at + 1])):
             out[period], source[period] = fact, GROUP_ALONE
     return out, source
 

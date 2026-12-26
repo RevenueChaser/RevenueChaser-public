@@ -81,6 +81,43 @@ def test_a_quarter_with_the_groups_figure_alone_is_filled_only_when_the_two_are_
     assert _quarterly(facts) == {"2026-03-31": 10.0, **middle, "2026-09-30": 10.0}
 
 
+def _both(year: int, q: int, own: float, group: float) -> dict:
+    return {OWN: [_quarter(year, q, own)], GROUP: [_quarter(year, q, group)]}
+
+
+def _joined(*parts: dict) -> dict:
+    return _facts(**{tag: [f for part in parts for f in part.get(tag, [])] for tag in (OWN, GROUP, PART)})
+
+
+def test_a_gap_of_years_ago_does_not_empty_a_quarter_whose_neighbours_show_none():
+    """#2981: Parker-Hannifin files only the group's 845 m for the quarter to 31 Dec 2025, and the quarters next to it
+    show the two figures equal. A real minority part years earlier left it empty, and the trailing year with it."""
+    facts = _joined(_both(2021, 1, 700.0, 900.0), _both(2025, 3, 808.0, 808.0),
+                    {GROUP: [_quarter(2025, 4, 845.0)]}, _both(2026, 1, 904.0, 904.0))
+    rec = _q(facts)["2025-12-31"]
+    assert (rec["net_income"], rec["net_income_from"]) == (845.0, se.GROUP_ALONE)
+
+
+@pytest.mark.parametrize("before, after", [((808.0, 1_000.0), (904.0, 904.0)), ((808.0, 808.0), (904.0, 1_000.0))])
+def test_a_gap_in_either_neighbour_keeps_the_quarter_empty(before, after):
+    facts = _joined(_both(2025, 3, *before), {GROUP: [_quarter(2025, 4, 845.0)]}, _both(2026, 1, *after))
+    assert "2025-12-31" not in _quarterly(facts)
+
+
+def test_a_neighbour_counts_through_the_minority_part_it_files():
+    """Ball files no ``NetIncomeLoss``: its quarter to June 2026 shows 223 m less 2 m, so March's 205 m stands."""
+    facts = _joined({GROUP: [_quarter(2025, 2, 215.0), _quarter(2025, 4, 200.0), _quarter(2026, 1, 205.0),
+                             _quarter(2026, 2, 223.0)],
+                     PART: [_quarter(2025, 2, 90.0), _quarter(2025, 4, 0.0), _quarter(2026, 2, 2.0)]})
+    assert _quarterly(facts) == {"2025-06-30": 125.0, "2025-12-31": 200.0, "2026-03-31": 205.0, "2026-06-30": 221.0}
+
+
+def test_the_quarters_before_a_listing_stay_empty():
+    """Andersen: before its listing only the group's profit exists, and the first quarter with both shows a wide gap."""
+    facts = _joined({GROUP: [_quarter(2025, 3, 111.0)]}, _both(2026, 1, 0.5, 17.7))
+    assert _quarterly(facts) == {"2026-03-31": 0.5}
+
+
 def test_the_newer_periods_of_a_filer_that_stopped_filing_the_shareholders_part_stay_filled():
     facts = _facts(**{OWN: [_year(2023, 10.0)], GROUP: [_year(y, 40.0) for y in (2023, 2024, 2025)]})
     assert _annual(facts) == {"2023": 10.0, "2024": 40.0, "2025": 40.0}
