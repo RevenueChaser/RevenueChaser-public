@@ -583,7 +583,7 @@ def test_a_refused_key_is_closed_and_its_counter_holds_only_the_requests_sent(fo
     state = av_keys.rotation()
     assert state[2] == {"calls": 1, "ready": False, "refused": True}
     assert state[3] == {"calls": 2, "ready": True, "refused": False}      # in the middle of its 25: still open
-    assert len(state) == 247 and state[248] == {"calls": 0, "ready": True, "refused": False}
+    assert len(state) == 287 and state[288] == {"calls": 0, "ready": True, "refused": False}
 
 
 def _age(counter: str, what: str, hours: float) -> None:
