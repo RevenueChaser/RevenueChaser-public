@@ -79,6 +79,12 @@ DIRECTIONS = ("raise", "cut", "reaffirm", "withdraw", "mixed", "initiate", "none
 PERIODS = ("quarter", "year_to_date", "full_year", "unclear")
 CHANGES = ("departure", "appointment", "interim", "transition")
 UNANSWERED_LABELS = ("no_number", "range_only", "follow_up", "deflected", "unclear")
+#: What the model says an item is before it writes it. A number's parts, praise, a worry management waves off, a question that
+#: was settled and another company's plan are told apart there, and :func:`_shape` takes them out.
+KINDS = {"cause": ("kind", ("event", "price", "volume", "product", "customer", "cost", "currency"), ("parts", "praise")),
+         "risks": ("told_as", ("going_wrong", "may_go_wrong"), ("over", "no_concern", "asked_only", "controlled")),
+         "unanswered": ("settled", ("no", "partly"), ("yes",)),
+         "promises": ("kind", ("action",), ("figure", "other_party", "no_commitment"))}
 PROMISE_STATUSES = ("kept", "slipped", "dropped", "not_mentioned")
 #: The list fields, in the order the answer holds them.
 LIST_FIELDS = ("guide", "not_in_guide", "key_numbers", "cause", "risks", "unanswered", "management_change", "promises",
@@ -106,9 +112,11 @@ SYSTEM = (
     "(one being bought), metric begins with its name (\"UK bank: cost-income ratio\"), also when only the sentences before "
     "say whose it is. An annualized rate says so in metric. Release first, then management and IR turns; do not repeat on "
     "a call turn what the release guides with the same numbers.\n"
-    "  guide_direction: {value, source, quote}: the guide against the previous guide, value one of raise, cut, "
-    "reaffirm, withdraw, mixed (one of the company's own metrics up, another down), initiate (a first guide), none (only when guide is empty). An explicit "
-    "verb in the release wins (\"raises\", \"lowers\", \"reaffirms\", \"withdraws\"); \"we continue to expect\" or \"no change to our targets\" is reaffirm; \"none\" takes no quote.\n"
+    "  guide_direction: {better, worse, value, source, quote}: the guide against the previous guide. First better: the metrics "
+    "whose guide is now better for the company than before (more revenue or profit, less cost or debt), and worse: those whose "
+    "guide is now worse, each \"\" when there is none; a narrowed or unchanged guide is neither. Then value: raise (some better, none "
+    "worse), cut (some worse, none better), mixed (some better AND some worse), reaffirm, withdraw, initiate (a first guide), none "
+    "(only when guide is empty). An explicit verb in the release wins (\"raises\", \"lowers\", \"reaffirms\", \"withdraws\"); \"we continue to expect\" or \"no change to our targets\" is reaffirm; \"none\" takes no quote.\n"
     "  not_in_guide: list of what management says the guide leaves OUT (\"excludes any effect of the merger\"): {item, source, "
     "quote}. What the guide includes or assumes is no item.\n"
     "  key_numbers: the 3 numbers that matter most for this quarter, most important first, at most 3: RESULTS, never an "
@@ -117,24 +125,29 @@ SYSTEM = (
     "null), change_unit, prior (the figure of the same period last year, in the same unit, only when the quote states it, "
     "else null), source, quote}. Every item should carry change or prior: when the text gives the number several times, "
     "quote the sentence that says how it stood against last year, else the table row that holds both figures. Take the "
-    "numbers the company is judged by (revenue, EPS or operating profit, and the margin, orders, backlog, users or cash "
-    "that this quarter turned on); no plant or capacity detail. period is the span the figure covers: quarter, year_to_date, full_year or unclear; read it "
+    "numbers the company is judged by: first the whole company's revenue, then its EPS or profit as reported, then the one "
+    "figure this quarter turned on (margin, orders, backlog, users, cash); no plant or capacity detail. period is the span the figure covers: quarter, year_to_date, full_year or unclear; read it "
     "from the quote, from the sentences before it or from the heading of its table, never from the call being about a "
     "quarter: a fourth-quarter release often gives the full year beside the quarter. When the text gives both, take the "
     "quarter's. A balance on the quarter's last day is quarter. Never a change against the previous quarter.\n"
     "  cause: why results grew or fell in management's own words, at most 3, the largest first: {subject (what moved, with "
-    "its segment's name when the sentence is about a segment), direction (up or down), reason (at most 200 characters, "
-    "only from its quote), source, quote}. A reason is something that happened: price, volume, a customer, an event, a "
-    "cost program, currency. No item for a split of the number into its parts (\"driven by 10% growth in segment X\", \"due "
-    "to lower SG&A\", \"led by strong growth in options and equities\"), for praise, or for the number said again.\n"
+    "its segment's name when the sentence is about a segment), direction (up or down: the way the "
+    "subject itself moved), kind, reason (at most 200 characters, only from its quote), source, quote}. kind says what the reason "
+    "is: event, price, volume, product (a launch, an acquisition), customer, cost (a cost program, input prices), currency; or parts, when the quote only "
+    "says which segments, products or lines of the income statement moved (\"driven by 10% growth in segment X\", \"due to lower "
+    "SG&A\", \"strong revenue growth and operating leverage\"), or praise (\"disciplined execution\"). Look for a reason that is "
+    "not parts or praise; when there is none, give no item.\n"
     "  risks: what management itself says is going wrong or may go wrong for the business from here on, at most 5, the "
-    "largest first: {risk (at most 200 characters, only from its quote), new (true when it happened or came up in this "
+    "largest first: {told_as, risk (at most 200 characters, only from its quote), new (true when it happened or came up in this "
     "quarter or is first told here; false when it was there before or the text says it was discussed before), source, "
     "quote}. Regulators' findings, delays, lost customers, weaker demand, rising costs. No item for a weak spot of the "
-    "past quarter that is over, for demand above supply told as a strength, or for the legal safe-harbor list and usual closing conditions.\n"
+    "past quarter that is over, for demand above supply told as a strength, or for the legal safe-harbor list and usual closing conditions. told_as is how management itself tells it: "
+    "going_wrong, may_go_wrong, over (it explains the past quarter), no_concern (management says it does not hurt the company or is a "
+    "strength), controlled (solved or secured), asked_only (the worry is the analyst's). Only going_wrong and may_go_wrong are risks.\n"
     "  unanswered: list of analyst questions management did not answer: {topic, label, question_source (an analyst turn), "
     "question_quote (the part that was not answered), answer_source (the management turn that should have answered), "
-    "answer_quote}. Most questions are answered; name only those a listener would call dodged. First read EVERY management turn up to the next question, and look whether a later turn answers it. No "
+    "answer_quote, settled}. settled is yes, partly or no: whether any management turn of the call, also a later one or the prepared "
+    "speech, gives what was asked. Only no and partly are items. Most questions are answered; name only those a listener would call dodged. First read EVERY management turn up to the next question, and look whether a later turn answers it. No "
     "item when the answer gives a direction, a time or a reason that settles the question, even without a number, unless "
     "the analyst asked for the number itself; and none when the answer gives the number asked for, also a rough one. label: no_number (the question asks for a number or a date and the answer has "
     "none), range_only (a number was asked, only a wide range came), follow_up (\"we'll come back to you\"), deflected "
@@ -143,7 +156,9 @@ SYSTEM = (
     "first time in the role: {role, change (departure, appointment, "
     "interim, transition), person, effective (date or text as stated, or \"\"), source, quote}.\n"
     "  promises: list of non-numeric commitments with a date or period (\"plant online by year-end\", \"deal closes "
-    "in H2\"): {promise (with its condition, if it has one), due (as stated), source, quote}. A hope (\"we're hopeful\"), "
+    "in H2\"): {promise (with its condition, if it has one), due (as stated), kind, source, quote}. kind is action (something the "
+    "company itself will do by then), figure (a number it expects: that is a guide), other_party (a customer's, supplier's or regulator's plan) or no_commitment; "
+    "only action is a promise. A hope (\"we're hopeful\"), "
     "\"as soon as we can\", a planning assumption or a financial guide is no promise.\n"
     "  promise_status: for each PREVIOUS PROMISE [P<n>] listed, if any: {ref (\"P1\"), status (kept, slipped, "
     "dropped, not_mentioned), source, quote}; not_mentioned takes no source or quote.\n"
@@ -251,7 +266,7 @@ _AHEAD = re.compile(r"guidance|outlook|expect|anticipat|forecast|target|project(
 #: A table's cell that says its unit or a note ("100 basis points", "$ 100 (unaudited)"); a year or a list's number opens a label.
 _FIGURE_CELL = re.compile(r"\W*(?!20\d\d\s+[a-z]|\d\d?\.\s)\d[\d.,]*\W*(?:[a-z]+\W*){0,2}$", re.I)
 #: The end of a row that is one paragraph ("Revenues $ 975 $ 1,025"), or of a title ("Highlights:"); not a footnote's mark.
-_ENDS_A_ROW = re.compile(r"\s(?:[$€£]\s*\(?\d[\d.,]*|\(?\d[\d.,]+)\)?\s*%?$|%\)?$|:$")
+_ENDS_A_ROW = re.compile(r"\s(?:[$€£]\s*\(?\d[\d.,]*|\(?\d[\d.,]+)\)?\s*(?:%|thousand|million|billion)?$|%\)?$|:$")
 #: A number with no currency, percent or scale: a name's, not an amount.
 _NAME_NUMBER = re.compile(r"(?<![\d.,$€£])\b\d{3}(?:-\d\d?)?\b(?!-?[\d.,]*\d|\s*(?:%|percent|basis|bps?|thousand|million|billion|items?|people|employees|stores))", re.I)
 #: An amount in an answer: "around $4 billion each year", "3% to 4%".
@@ -262,6 +277,20 @@ _PLUS_MINUS = re.compile(r"plus or minus|±|\+/-", re.I)
 #: A list's bullet, at the start of a release paragraph.
 _BULLET = re.compile(r"\s*([•▪◦●■‣∙·*–-]|l(?= [A-Z]))\s")
 _NOTE = re.compile(r"unless otherwise", re.I)
+#: A guide with one open end, and one that lies outside the range it names ("above the 17% to 20% range").
+_ONE_END = re.compile(r"at least|at most|minimum|maximum|\b(?:up to|above|below|over|under|exceed\w*|excess|(?:more|less|better|higher|lower|greater|fewer|"
+                      r"later) than|or (?:more|less|better|higher|lower|above|below|greater)|north of|south of|beyond|surpass\w*|floor|cap(?:ped)?)\b|"
+                      r"\d[\d.,]*\s*(?:%|thousand|million|billion)?\s*\+|[<>≥≤]", re.I)
+_OUTSIDE = re.compile(r"\b(?:(above|exceeds?|exceeding)|(below|under)) (?:the |our |its |a )?(?:[a-z-]+ ){0,4}(?:of )?[$€£]?\d[^.;]{0,40}\brange\b", re.I)
+_ADJUSTED = re.compile(r"\bnon-gaap\b|\badjusted\b", re.I)
+_NON_GAAP = re.compile(r"\bnon-gaap\b", re.I)
+_GAAP = re.compile(r"(?<!non-)\bgaap\b", re.I)
+#: A metric that is told on a GAAP and on an adjusted basis, and the head over a table that says which ("Non-GAAP (1)").
+_HAS_BASIS = re.compile(r"margin|expens|income|earnings|\beps\b|ebitda|\btax|profit|\bcosts?\b", re.I)
+_BASIS_HEAD = re.compile(r"\W*(?:non-)?gaap\W*(?:\d\W*)?$", re.I)
+#: "One to two points of margin": a small figure written as a word.
+_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+_WORD_FIGURE = re.compile(rf"\b({'|'.join(_WORDS[1:])})\b(?= (?:to|or|and) (?:{'|'.join(_WORDS[1:])})\b| (?:(?:percentage|basis|full) )?points?\b| percent\b)", re.I)
 #: A word a release's file breaks in two ("Pu rified"), whose quote the model writes whole, or the blank it leaves before a comma.
 _IN_LETTERS = re.compile(r"(?<=[A-Za-z]) (?=[A-Za-z])|(?<=\w) (?=[,;]\s)")
 _SENTENCE = re.compile(r"(?<=[.!?;])\s+")
@@ -273,8 +302,11 @@ _AFTER_PRIOR = re.compile(r"^[\s)%]*(?:(?:thousand|million|billion|percent|basis
                           r"(?:(?:reported|recorded|earned|achieved|generated)\s+)?(?:(?:in|for|during|of)\s+)?", re.I)
 #: Words right before a figure that say something moved from it.
 _FROM = re.compile(r"\b(?:from|versus|vs\.?|compared (?:to|with))\s+(?:a |an )?(?:loss of |income of )?[^\w\s]*\s*$", re.I)
-#: The years over a table's columns, side by side ("2026 2025 Change 2026 2025"), and the months over them.
-_YEARS = re.compile(r"\b20[1-3]\d\b(?:[^\d]{1,40}(?:\d{1,2},[^\d]{1,20})?(?:[QH][1-4] )?\b20[1-3]\d\b)+", re.I)
+#: One column's head: a quarter with its year, or a year alone.
+_COLUMN = re.compile(r"\b(?:F?Q([1-4])|([1-4])Q)\s?(?:FY\s?)?['’]?((?:20)?[1-3]\d)\b|\b(?:FY\s?)?(20[1-3]\d)\b", re.I)
+#: A footnote's mark in a row's label: "Net income per share (1)".
+_FOOTNOTE = re.compile(r"[a-z)] \(\d\)|[a-z]\(\d\)", re.I)
+#: A date's month, over a table's columns or in a sentence.
 _MONTH = re.compile(rf"\b({'|'.join(_MONTHS)})[a-z]*\.? \d")
 _DAY_BEFORE = re.compile(rf"{_MONTH.pattern}$")
 #: The next figure of a quote, a year or a quarter's number aside.
@@ -313,7 +345,7 @@ _OTHER_SIDE = re.compile(r"\b(?:compar(?:ed|ison)|versus|vs|than|(?<!year[- ])ov
                          r"from(?! (?:operat|invest|financ|continuing))|(?!^)in line with|exceed\w*(?! \$)|ahead of)\b")
 _PLAN = re.compile(r"guid|outlook|forecast|expect|\bplan|target|annuali[sz]ed")
 _FOLD = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-",
-                       "−": "-", "\u2010": "-", "\u2011": "-", " ": " "})
+                       "−": "-", "\u2010": "-", "\u2011": "-", " ": " ", "\u200b": ""})
 
 
 def system_prompt() -> str:
@@ -457,6 +489,8 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
         return None, "not an object"
     out = {"source": _source(item.get("source")), "quote": quote_text(item.get("quote"))}
     nums: dict = {}
+    if field in KINDS and _choice(item.get(KINDS[field][0]), KINDS[field][2]):
+        return None, f"{KINDS[field][0]}: {_choice(item[KINDS[field][0]], KINDS[field][2])}"
     if field == "guide":
         out.update(metric=_text(item.get("metric"), 80), period=_text(item.get("period"), 40),
                    unit=_text(item.get("unit"), 40), basis=_choice(item.get("basis"), BASES) or "unspecified",
@@ -524,6 +558,16 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
     return out, ""
 
 
+def _direction(d: dict) -> str:
+    """The guide's direction by the metrics the model names: "mixed" needs one that got better and one that got worse."""
+    value = _choice(d.get("value"), DIRECTIONS)
+    if value != "mixed" or "better" not in d or "worse" not in d:
+        return value
+    better, worse = (_text(d[k] if not isinstance(d[k], list) else ", ".join(map(str, d[k]))).strip(" .-").lower() not in ("", "none", "null")
+                     for k in ("better", "worse"))
+    return "mixed" if better and worse else "raise" if better else "cut" if worse else ""
+
+
 def parse(raw) -> dict | None:
     """The reply in its stored shape, or None when it cannot be used (never raises).
 
@@ -554,7 +598,7 @@ def parse(raw) -> dict | None:
                 kept.append(shaped)
         out[field] = kept
     d = data.get("guide_direction") if isinstance(data.get("guide_direction"), dict) else {}
-    out["guide_direction"] = {"value": _choice(d.get("value"), DIRECTIONS), "source": _source(d.get("source")),
+    out["guide_direction"] = {"value": _direction(d), "source": _source(d.get("source")),
                               "quote": quote_text(d.get("quote"))}
     f = data.get("call_format") if isinstance(data.get("call_format"), dict) else {}
     out["call_format"] = {"prepared_separately": f.get("prepared_separately") is True, "source": _source(f.get("source")),
@@ -633,22 +677,38 @@ _NUMS = {"guide": ("low", "high", "spread"), "key_numbers": ("value", "value_hig
 def _lines(quote: str, source: str, src: dict[str, tuple[str, str]]) -> list[str]:
     """The release paragraphs ``quote`` runs over, the nearest to ``source`` that write it; [] when none do. A file wraps its
     lines, breaks a word in two, and may give every cell of a table a paragraph of its own."""
-    at, quote = int(source[1:]), _IN_LETTERS.sub("", quote)
+    quote, near = _IN_LETTERS.sub("", quote), [source]
+    for step, count in ((-1, NEAR_LINES), (1, 2 * NEAR_LINES)):
+        n: int | None = int(source[1:])
+        for _ in range(count):
+            if (n := _beside(n, step, src)) is None:
+                break
+            near.insert(0, f"R{n}") if step < 0 else near.append(f"R{n}")
+    at = near.index(source)
 
     def text(first: int, last: int) -> str:
-        return _IN_LETTERS.sub("", " ".join(src[k][1] for n in range(first, last + 1) if (k := f"R{n}") in src))
+        return _IN_LETTERS.sub("", " ".join(src[k][1] for k in near[first:last + 1]))
 
-    for first in sorted(range(max(1, at - NEAR_LINES), at + NEAR_LINES + 1), key=lambda n: abs(n - at)):
+    for first in sorted(range(min(len(near), at + NEAR_LINES + 1)), key=lambda n: abs(n - at)):
         if quoted(quote, text(first, first + NEAR_LINES), True) and not quoted(quote, text(first + 1, first + NEAR_LINES), True):
             last = next(n for n in range(first, first + NEAR_LINES + 1) if quoted(quote, text(first, n), True))
-            return [f"R{n}" for n in range(first, last + 1)]
+            return near[first:last + 1]
     return []
+
+
+def _beside(n: int, step: int, src: dict[str, tuple[str, str]]) -> int | None:
+    """The number of the release paragraph before (``step`` -1) or after (1) ``R<n>``, or None: a table's empty cells are none."""
+    n += step
+    while (k := f"R{n}") in src and not _fold(src[k][1]):
+        n += step
+    return n if k in src else None
 
 
 def _is_cell(text: str) -> bool:
     """A table's figure, sign or head ("$ 76,155", "100 basis points", "%", "% Chg.", "2026"), not a label ("EPS",
     "2026 Notes", "1. Revenue")."""
-    letters = len(re.findall(r"[^\W\d_]", _SCALE_WORD.sub("", text)))
+    text = _SCALE_WORD.sub("", text)
+    letters = len(re.findall(r"[^\W\d_]", text))
     if not letters or re.fullmatch(r"\W*(?:n/?[am]|nm\w?)\W*", text, re.I):
         return True
     return letters <= 4 and bool(re.search(r"[\d%$]", text)) or bool(_FIGURE_CELL.match(text))
@@ -658,26 +718,29 @@ def _one_row(lines: list[str], src: dict[str, tuple[str, str]]) -> bool:
     """Whether the paragraphs a quote runs over are wrapped prose, or one row of a table: a label, then figures alone.
     Below another label the label may be the last of a stack, whose first figure is another row's (#2786), so the row after
     it has to stand the same way: a label and as many figures."""
-    def text(n: int) -> str:
-        return src.get(f"R{n}", ("", ""))[1]
-
-    def figures(n: int) -> tuple[int, int]:
+    def figures(n: int | None) -> tuple[int, int | None]:
         """How many figures the cells from paragraph ``n`` on hold, and the paragraph after them."""
         count = 0
-        while text(n) and _is_cell(text(n)):
-            count, n = count + len(_NUMBER.findall(text(n))), n + 1
+        while n is not None and _is_cell(src[f"R{n}"][1]):
+            count, n = count + len(_NUMBER.findall(src[f"R{n}"][1])), _beside(n, 1, src)
         return count, n
 
-    cells = [_is_cell(src[k][1]) for k in lines]
-    if len(lines) < 2 or not any(cells) and any(len(re.findall(r"[^\W\d_]{2,}", src[k][1])) > 8 for k in lines):
+    texts = [src[k][1].strip() for k in lines]
+    cells = [_is_cell(t) for t in texts]
+    if len(lines) < 2:
         return bool(lines)
+    if not any(cells) and (any(len(re.findall(r"[^\W\d_]{2,}", t)) > 8 for t in texts)
+                           or all(t[:1].islower() for t in texts[1:])):     # a narrow column's sentence
+        return True
     if cells[0] or not all(cells[1:]):
         return False
-    above = text(int(lines[0][1:]) - 1)
+    first = int(lines[0][1:])
+    before = _beside(first, -1, src)
+    above = src[f"R{before}"][1] if before is not None else ""
     if not above or _is_cell(above) or _ENDS_A_ROW.search(above) or above.endswith((".", "!", ";")) and len(above.split()) > 3:
         return True
-    own, after = figures(int(lines[0][1:]) + 1)
-    return own == figures(after + 1)[0]
+    own, after = figures(_beside(first, 1, src))
+    return own == (figures(_beside(after, 1, src))[0] if after is not None else 0)
 
 
 def _line_stands(line: str, quote: str, text: str) -> bool:
@@ -697,6 +760,8 @@ def _as_written(field: str, item: dict, src: dict[str, tuple[str, str]]) -> dict
         parts = item[key].split("; ")
         kept = [part for part in parts if _line_stands(part, quote, text)]
         return {**item, key: "; ".join(kept)} if kept and len(kept) < len(parts) else item
+    if field == "guide":
+        item = _guide_ends(item, src)
     if field == "guide" and None not in (item["low"], item["high"]) and item["low"] < item["high"] and _PLUS_MINUS.search(quote):
         middle, spread = round((item["low"] + item["high"]) / 2, 6), round((item["high"] - item["low"]) / 2, 6)
         if numbers_written([middle, spread], quote, unit):
@@ -707,7 +772,32 @@ def _as_written(field: str, item: dict, src: dict[str, tuple[str, str]]) -> dict
         if word and numbers_written([round(item["value"] * 1000, 3)], quote):
             up = {k: None if item[k] is None else round(item[k] * 1000, 3) for k in ("value", "value_high", "prior")}
             return {**item, **up, "unit": re.sub(word, smaller[word], unit, flags=re.I)}
+        if item["change"] is not None and not numbers_written([item["value"]], quote, unit) and numbers_written([item["change"]], quote):
+            return {**item, "value": None, "value_high": None, "prior": None}   # the level is another sentence's; the change is this one's
     return item
+
+
+def _guide_ends(item: dict, src: dict[str, tuple[str, str]]) -> dict:
+    """A guide's open and closed ends, its basis and its unit by the words of its quote: "approximately $1.7 billion" is a
+    point, "above the 17% to 20% range" starts at 20, and a count of shares is no money."""
+    quote, low, high = item["quote"], item["low"], item["high"]
+    out = dict(item)
+    if (low is None) != (high is None) and not _ONE_END.search(quote):
+        out["low"] = out["high"] = high if low is None else low
+    if low is not None and high is not None and low < high and (
+            m := next((m for m in _OUTSIDE.finditer(quote) if numbers_in(m[0])[:2] == [low, high]), None)):
+        out["low"], out["high"] = (high, None) if m[1] else (None, low)
+    if out["words"] and (out["low"], out["high"]) != (None, None) and not quoted(out["words"], quote):
+        out["words"] = ""                                                   # the figure is the guide; the words are the model's
+    if out["basis"] == "unspecified" and _HAS_BASIS.search(item["metric"]):
+        at = int(item["source"][1:]) if item["source"].startswith("R") else 0
+        heads = [t for n in range(at - 12, at) if _BASIS_HEAD.match(t := src.get(f"R{n}", ("", ""))[1])]
+        basis_said = item["metric"] if _ADJUSTED.search(item["metric"]) else quote if _NON_GAAP.search(quote) else heads[-1] if heads else ""
+        out["basis"] = "unspecified" if not basis_said or _GAAP.search(basis_said) else "adjusted"
+    figure = _figure(low, quote) if low is not None else None
+    if figure and re.match(r"\s*(?:(?:million|billion) )?shares\b", quote[figure.end():], re.I) and not re.search(r"[$€£]\s*$", quote[:figure.start()]):
+        out["unit"], out["currency"] = f"{re.sub(r'^[A-Z]{3}|[$€£]|shares', '', item['unit']).strip()} shares".strip(), ""
+    return out
 
 
 def _starts_at(item: dict, src: dict[str, tuple[str, str]]) -> dict:
@@ -717,6 +807,11 @@ def _starts_at(item: dict, src: dict[str, tuple[str, str]]) -> dict:
     if not source.startswith("R") or source not in src or quoted(quote, src[source][1], whole_numbers=True):
         return item
     lines = _lines(quote, source, src)
+    if lines and item.get("value") is not None and not _one_row(lines, src):    # several rows: the number's own is the last
+        last = next((i for i in range(len(lines) - 2, 0, -1) if not _is_cell(src[lines[i]][1])), 0)
+        row = " ".join(src[k][1].strip() for k in lines[last:])
+        if last and _one_row(lines[last:], src) and numbers_written([item["value"]], row):
+            return {**item, "source": lines[last], "quote": _SPACE.sub(" ", row)}
     return {**item, "source": lines[0]} if lines else item
 
 
@@ -756,7 +851,9 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_s
         return "quote not in its source"
     if field == "guide" and item.get("words") and not quoted(item["words"], quote):
         return "words not in the quote"
-    if (not numbers_written([item.get(k) for k in _NUMS.get(field, ())], quote, item.get("unit") or "" if field == "guide" else "")
+    figures = _WORD_FIGURE.sub(lambda m: str(_WORDS.index(m[1].lower())), quote) if field == "guide" else quote
+    levels = [item.get(k) for k in _NUMS.get(field, ()) if k != "change"]
+    if (not numbers_written(levels, figures, item.get("unit") or "") or field == "key_numbers" and not numbers_written([item["change"]], quote)
             or not _line_stands(item.get("reason") or item.get("risk") or "", quote, s[1])):
         return "a number is not in the quote"
     return ""
@@ -924,7 +1021,8 @@ def _last_years(name: str, value: float | None, prior: float, unit: str, quote: 
     if re.search(r"\band\b[^\d]*\b(?:was|were|of)\b[^\d]*\d", between):     # "... and net income was $5 million compared to $4"
         return None
     lost = "loss" in f"{name} {quote[:figure.start()]}".lower() or quote[:figure.start()].endswith("(") or value < 0
-    then_lost = "loss" in between.lower() or between.endswith("(") or between.rstrip(" $€£").endswith(("(", "negative")) or prior < 0
+    then_lost = "loss" in between.lower() or re.search(r"[$€£]\s*\($|negative[ $€£]*$", between) or (
+        between.rstrip(" $€£").endswith("(") and quote[at.end():].lstrip().startswith(")")) or prior < 0
     if lost and not then_lost and (")" in between or re.search(r"income|profit|earnings", between, re.I)):
         return None                                                         # a loss beside last year's profit
     if then_lost and not lost:
@@ -936,20 +1034,33 @@ def _last_years(name: str, value: float | None, prior: float, unit: str, quote: 
     if _FROM.search(quote[:at.start()]):
         last_year, other = _compared(heading, call) if not _compared(quote, call)[1] else (False, True)
         return prior if last_year and not other else None
-    row = [m for m in _NUMBER.finditer(quote) if not _PERCENT.match(quote, m.end()) or _PERCENT.match(quote, at.end())]
+    row = [m for m in _NUMBER.finditer(quote) if (not _PERCENT.match(quote, m.end()) or _PERCENT.match(quote, at.end()))
+           and (m.start() in (figure.start(), at.start()) or not _FOOTNOTE.match(quote, max(0, m.start() - 3)))]
     order = [m.start() for m in row]
     if figure.start() not in order or at.start() not in order or re.search(r"[a-z]", between or quote[at.end():figure.start()], re.I):
         return None
-    heads = list(_YEARS.finditer(above))
-    if not heads or len(set(_MONTH.findall(above[max(0, heads[-1].start() - 60):heads[-1].end()].lower()))) > 1:
-        return None
-    years = [int(y) for y in re.findall(r"20[1-3]\d", heads[-1][0])]
-    i, k = order.index(figure.start()), order.index(at.start())
-    if i >= len(years) or call is not None and abs(years[i] - call[0]) > 1:
+    heads, i, k = _columns(above), order.index(figure.start()), order.index(at.start())
+    if i >= len(heads) or call is not None and abs(heads[i][1] - call[0]) > 1:
         return None
     # The value's own pair: the first column of the year before, on the side the table writes last year on.
-    side = range(i + 1, len(years)) if years[0] >= years[1] else range(i - 1, -1, -1)
-    return prior if k == next((n for n in side if years[n] == years[i] - 1), None) else None
+    side = range(i + 1, len(heads)) if heads[0][1] >= heads[1][1] else range(i - 1, -1, -1)
+    return prior if k == next((n for n in side if heads[n] == (heads[i][0], heads[i][1] - 1)), None) else None
+
+
+def _columns(above: str) -> list[tuple[str, int]]:
+    """The ``(quarter, year)`` over a table's columns, the last such run of ``above``: "Q1 FY 2027 Q4 FY 2026 Q1 FY 2026",
+    "3Q'26 2Q'26 3Q'25", or years alone ("2026 2025"), whose quarter is "". [] when the text does not settle them."""
+    runs: list[list[re.Match]] = []
+    for m in _COLUMN.finditer(above):
+        near = above[runs[-1][-1].end():m.start()] if runs else ""
+        if runs and len(near) <= 60 and not re.search(r"\d", re.sub(r"\d{1,2},", "", near)):
+            runs[-1].append(m)
+        else:
+            runs.append([m])
+    run = next((r for r in reversed(runs) if len(r) > 1), None)
+    if run is None or len(set(_MONTH.findall(above[max(0, run[0].start() - 60):run[-1].end()].lower()))) > 1:
+        return []
+    return [(m[1] or m[2] or "", 2000 + int((m[3] or m[4])[-2:])) for m in run]
 
 
 def _said_elsewhere(name: str, size: float, sign: str, call: Call | None,
@@ -1204,7 +1315,8 @@ def check(answer: dict | None, message: str) -> dict | None:
             if field in ("guide", "key_numbers", "risks", "cause"):
                 item = _as_written(field, item, src)
             if field == "key_numbers":      # a comparison the model worked out goes; the level still stands
-                item = {**item, **{k: None for k in ("change", "prior") if not numbers_written([item[k]], item["quote"])}}
+                item = {**item, **{k: None for k in ("change", "prior")
+                                   if not numbers_written([item[k]], item["quote"], item["unit"] if k == "prior" else "")}}
             item = _starts_at(item, src)
             why = _why_not(field, item, src, separately, read_as)
             if not why and field in ("key_numbers", "guide"):
