@@ -81,7 +81,7 @@ def test_filter_fields_takes_the_earnings_date_from_the_calendar(rawstore_tmp_db
              "OLD": None, "OFF": earnings_dates.epoch(date(2026, 12, 29))}       # OFF is not on the spine
     assert dates() == right
     n = len(asked)
-    assert dates() == right and len(asked) == n                  # kept until a store file or the day changes
+    assert dates() == right and len(asked) == n                  # kept until the file or the day changes
 
 
 # ── spine reader contract (plan SC1 / filters S1) ───────────────────────────

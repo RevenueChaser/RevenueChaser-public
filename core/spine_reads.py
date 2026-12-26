@@ -120,17 +120,14 @@ def latest_market(tickers) -> dict[str, dict]:
 
 
 def next_earnings() -> dict[str, date]:
-    """``{ticker: next earnings date}`` as the screener cards read it: the served calendar, the options layer's over it
-    (``core.earnings_dates``, which logs a failed read). Kept until the fundamentals or options file or New York's day
-    changes. No fundamentals file yet: ``{}`` without a read."""
+    """``{ticker: next earnings date}`` from the served calendar (``earnings_dates.calendar_next_dates``, which logs a
+    failed read), kept until the fundamentals file or New York's day changes. No fundamentals file yet: ``{}`` without a
+    read. The options layer's calendar is not asked: it is frozen since 4 Dec 2026 (Unusual Whales is off)."""
     from . import calendar, earnings_dates
     if _file_key("fundamentals") is None:
         return {}
     today = calendar.today_ny()
-
-    def read_once() -> list[dict]:
-        dates = {**earnings_dates.calendar_next_dates(today), **earnings_dates.stored_next_dates(today)}
-        return [{"ticker": t, "day": d} for t, d in dates.items()]
-
-    rows = _kept("next_earnings", (today,), read_once, kind="fundamentals", also=("options",), keep_empty=False)
+    rows = _kept("next_earnings", (today,), lambda: [
+        {"ticker": t, "day": d} for t, d in earnings_dates.calendar_next_dates(today).items()],
+        kind="fundamentals", keep_empty=False)
     return {r["ticker"]: r["day"] for r in rows}

@@ -2517,14 +2517,14 @@ measure. Read through `rcdata.read`: `option_chain`, `option_strikes`, `option_e
 `option_prints`, `iv_history`, `option_screener`, `earnings_options`, `earnings_tape`, `far_contracts`, `far_contract_sessions`, `far_prints`; a row of the earnings set carries
 `uw/option_screener`'s status, an IBKR row of `iv_daily` `ibkr/iv_history`'s.
 
-**The cards' earnings date (G6).** The next earnings date on the Asymmetric Growth, Fundamentals and Swing cards,
-their earnings-week filter, and the date `universe.filter_fields` gives every other board (Relatedness, Value Chain,
-Co-movement, Financials, Implied Probability; until #3021 it read Asymmetric Growth's `ticker_scores`, so a name that board
-does not score had no date) come from `core/earnings_dates.py`: the served calendars of `fundamentals.earnings_event`
+**The cards' earnings date (G6).** The next earnings date on the Asymmetric Growth, Fundamentals and Swing cards and
+their earnings-week filter come from `core/earnings_dates.py`: the served calendars of `fundamentals.earnings_event`
 (`calendar_next_dates`: Finnhub's, then Alpha Vantage's), and over them `option_screener_daily`'s newest session while it
-is within the `earnings.next` need's `max_lag` (`stored_next_dates`). Only a date on or after today (New York) counts. A
-failed read is logged and gives no date; `filter_fields` keeps an answer until a store file or the day changes, never an
-empty one.
+is within the `earnings.next` need's `max_lag` (`stored_next_dates`; frozen since 4 Dec 2026). Only a date on or after
+today (New York) counts, and a failed read is logged and gives no date. `universe.filter_fields` gives every other board
+(Relatedness, Value Chain, Co-movement, Financials, Implied Probability) the served calendars' date; until #3021 it read
+Asymmetric Growth's `ticker_scores`, so a name that board does not score had no date. It keeps an answer until the
+fundamentals file or the day changes, never an empty one.
 
 **The Earnings Radar calendar (#1860, 9 Dec 2026).** The Radar asks no provider: its job is registered with
 `requires_uw=False`. `app/runners._fetch_calendar_days` reads only the served calendar of
