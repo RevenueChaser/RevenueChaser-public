@@ -5,9 +5,9 @@ universe (``company_profile.companies``, the boards' operating-only set), outsid
 board never scores, whose newest annual record in the facts layer has no ``total_debt``, tags no long-term or whole
 debt line (:data:`NONCURRENT_LINES`; those wait for #830's fallback flag) and **either** tags a current or short-term
 line (:data:`CURRENT_LINES`) **or** reports interest above :data:`INTEREST_FLOOR_USD`. A company whose total was
-refused is in as well, whatever it tags (#2733: DE's noncurrent 5.5 bn beside 15.1 bn of current debt): one of
-``facts.PROOF_LINES`` larger than each of its noncurrent lines shows the refusal. 30 companies on 25 Dec 2026, before the
-sectors are left out. Measured 25 Nov 2026 on homesrv
+refused because a larger line stands beside it is in as well (#2733: DE's long-term 5.5 bn beside 15.1 bn of current
+debt): one of ``facts.PROOF_LINES`` above the smallest of its non-current lines. ``facts._not_a_part`` compares with the sum
+it made, which the record does not hold, so this takes in every such refusal and a few more. Measured 25 Nov 2026 on homesrv
 (review plan step 2): of 971 ``no_text`` companies under the old, wider scope, 668 tagged nothing and paid no
 interest and 108 had a total by then, so their missing note was the right answer. The debt note narrows it further:
 a company with no allowed debt block (see ``sec_debt_note.choose``), a 40-F, or a combined registrant gets a
@@ -65,12 +65,13 @@ def _ready() -> None:
 
 def _in_scope(fields: dict) -> bool:
     """Decision 1 on one newest annual record (``{field: value}``): no total, no non-current line, and a current or
-    short-term line or interest above the floor. Or a total that ``facts._not_a_part`` refused (#2733)."""
+    short-term line or interest above the floor. Or a line that shows why ``facts._not_a_part``
+    refused the total (#2733)."""
     if fields.get("total_debt") is not None:
         return False
     noncurrent = [v for f in NONCURRENT_LINES if (v := fields.get(f)) is not None]
     if noncurrent:
-        return any((v := fields.get(f)) is not None and v > max(noncurrent) for f in facts.PROOF_LINES)
+        return any((v := fields.get(f)) is not None and v > min(noncurrent) for f in facts.PROOF_LINES)
     return any(fields.get(f) is not None for f in CURRENT_LINES) \
         or any((v := fields.get(f)) is not None and v > INTEREST_FLOOR_USD for f in INTEREST_FIELDS)
 
