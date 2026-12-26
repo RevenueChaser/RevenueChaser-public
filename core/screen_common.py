@@ -309,7 +309,7 @@ def bars_reference_session() -> date | None:
     """SPY's newest stored session with a close: the session every scored name must have a bar of (S1, #434 review).
 
     ``None`` when the prices store holds no SPY bar or cannot be read: then no name drops as ``stale_bars`` (the
-    freeze's SPY anchor decides that day). A SPY row without a close is no session: nothing can be measured against it.
+    freeze's SPY anchor decides that day). A SPY row without a close is no session, as in the bar reads.
     """
     from revenuechaser.rcdata import read
     try:
