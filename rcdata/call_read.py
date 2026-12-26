@@ -325,7 +325,8 @@ _AFTER_PRIOR = re.compile(r"^[\s)%]*(?:(?:thousand|million|billion|percent|basis
 #: Words right before a figure that say something moved from it.
 _FROM = re.compile(r"\b(?:from|versus|vs\.?|compared (?:to|with))\s+(?:a |an )?(?:loss of |income of )?[^\w\s]*\s*$", re.I)
 #: A list of metrics with none in it ("none", "n/a", "unchanged").
-_NO_METRIC = re.compile(r"$|(?:no|none|not|null|nothing|n/?a|unchanged|narrowed|same)\b", re.I)
+_NO_METRIC = re.compile(r"(?:none\b.*|no(?: (?:metrics?|change|item))?|null|nothing|n/?a|not (?:applicable|stated|given|any)|unchanged|narrowed(?: range)?|(?:the )?same(?: as before)?)?", re.I)
+_OUTLOOK = re.compile(r"outlook|guidance|expect|target", re.I)
 #: One column's head: a quarter with its year, or a year alone.
 _COLUMN = re.compile(r"\b(?:F?Q([1-4])|([1-4])Q)\s?(?:FY\s?)?['’]?((?:20)?[1-3]\d)\b|\b(?:FY\s?)?(20[1-3]\d)\b", re.I)
 #: A footnote's mark in a row's label: "Net income per share (1)".
@@ -590,7 +591,7 @@ def _direction(d: dict) -> str:
     value = _choice(d.get("value"), DIRECTIONS)
     if value not in ("raise", "cut", "mixed") or "better" not in d or "worse" not in d:
         return value
-    better, worse = (not _NO_METRIC.match(_text(d[k] if not isinstance(d[k], list) else ", ".join(map(str, d[k]))).strip(" .-"))
+    better, worse = (not _NO_METRIC.fullmatch(_text(d[k] if not isinstance(d[k], list) else ", ".join(map(str, d[k]))).strip(" .-"))
                      for k in ("better", "worse"))
     if better and worse:
         return "mixed"
@@ -854,7 +855,9 @@ def _guide_ends(item: dict, src: dict[str, tuple[str, str]]) -> dict:
     out = dict(item)
     if (low is None) != (high is None):
         only = high if low is None else low
-        if not one_end(only, quote, item["unit"]):                          # the words name no side: a point
+        said_end = one_end(only, quote, item["unit"])
+        # The words name no side, or plainly the other one: the figure alone is sure.
+        if not said_end or said_end == ("at least" if low is None else "up to") and not _DENIED.search(quote):
             out["low"] = out["high"] = only
     elif low is not None and low == high and not item["spread"] and not _DENIED.search(quote):
         side = one_end(low, quote, item["unit"]) if _OPENS.search(quote) and len(_written(low, quote, item["unit"])) == 1 else ""
@@ -1310,21 +1313,23 @@ def _in_release(g: dict, release: list[str], call: Call | None) -> bool:
                 return True
         return False
 
-    def result(text: str) -> bool:          # a result's bullet, not the guidance's
-        return len(text.split()) > 4 and bool(_RESULT.search(text)) and not _AHEAD.search(text)
+    def result(n: int) -> bool:             # a result's bullet, not a row of the outlook's table ("Reported sales growth of 3%")
+        text = release[n]
+        return (len(text.split()) > 4 and bool(_RESULT.search(text)) and not _AHEAD.search(text)
+                and not any(_OUTLOOK.search(t) for t in release[max(0, n - 12):n] if len(t) < 60))
 
     for n, text in enumerate(release):
-        if result(text):
+        if result(n):
             continue
         last = n + 3
         while last < min(len(release), n + 9) and _is_cell(release[last]) and _is_cell(release[last - 1]):
             last += 1
-        near = text if len(text.split()) > 25 else " ".join(t for t in release[n:last] if not result(t))
+        near = text if len(text.split()) > 25 else " ".join(release[k] for k in range(n, min(last, len(release))) if not result(k))
         low = _fold(near)
         if sum(w in low for w in words) * 2 < len(words) or not all(w in low for w in names):
             continue
         heads = " ".join(t for t in release[max(0, n - 12):n] if len(t) < 120)
-        if not _AHEAD.search(near) and (_RESULT.search(near) or not re.search(r"outlook|guidance|expect|target", heads, re.I)):
+        if not _AHEAD.search(near) and (_RESULT.search(near) or not _OUTLOOK.search(heads)):
             continue                                                        # last quarter's own figure, not the guide's
         if year and year[0] not in f"{near} {heads}" and (re.search(r"\b20\d\d\b", near) or call and int(year[0]) != call[0]):
             continue                                                        # another year's guide

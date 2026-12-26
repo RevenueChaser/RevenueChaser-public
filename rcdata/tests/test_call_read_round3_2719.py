@@ -114,6 +114,7 @@ def test_a_side_the_model_gave_is_never_turned_into_the_other():
     assert [ends(q, 500, 500, "USD million") for q in denied] == [[(500, 500)]] * len(denied)
     assert ends("The margin will not fall below 20%.", 20, None) == [(20, None)]
     assert ends("Growth will be above 20%.", 20, 20) == [(20, None)]
+    assert ends("We expect growth of up to 20%.", 20, None) == [(20, 20)], "the words say the other side: the figure alone is sure"
     points = ("We expect the rate to rise up to 25%.", "We expect less than 25 stores and a rate of 25%.", "The rate was over 25% and will be 25%.")
     assert [ends(q, 25, 25) for q in points] == [[(25, 25)]] * len(points)
 
@@ -124,6 +125,15 @@ def test_a_guide_outside_a_range_starts_or_ends_at_its_edge():
     assert ends("We expect the margin above the low end of our 17% to 20% range.", 17, 20) == [(17, None)]
     assert ends("We expect the margin above the midpoint of our 17% to 20% range.", 17, 20) == [(17, 20)]
     assert ends("We expect sales growth above 3% and a margin in the 17% to 20% range.", 3, None) == [(3, None)]
+
+
+def test_a_results_bullet_above_the_outlook_is_no_guide_of_the_release():
+    guide = {"metric": "capital expenditures", "period": "FY2026", "unit": "USD billion", "low": 1.3, "high": 1.3, "source": "T0",
+             "quote": "We expect capital expenditures of $1.3 billion"}
+    said = "We expect capital expenditures of $1.3 billion for the full year."
+    result = "Highlights\n\nDelivered strong operations with capital expenditures of $1.3 billion\n\nIncome exceeded the high end of guidance"
+    table = "Full Year 2026 Outlook\n\nReported capital expenditures of $1.3 billion"
+    assert [check(r, said, guide=[guide])["guide"][0]["in_release"] for r in (result, table)] == [False, True]
 
 
 def test_a_guides_basis_and_unit_come_from_its_quote_or_the_head_of_its_table():
@@ -148,8 +158,9 @@ def test_a_mixed_guide_names_what_got_better_and_what_got_worse():
     assert got == ["raise", "cut", "mixed", ""]
     title = [check(said=said, guide_direction={"better": better, "worse": worse, "value": value, "source": "T0",
                                                "quote": "We now expect EPS of $2"})["guide_direction"]["value"]
-             for better, worse, value in (("sales", "EPS", "raise"), ("sales", "narrowed", "raise"), ("", "EPS", "raise"), ("unchanged", "EPS", "cut"))]
-    assert title == ["mixed", "raise", "", "cut"], "two answers that contradict each other are no answer"
+             for better, worse, value in (("sales", "EPS", "raise"), ("sales", "narrowed", "raise"), ("", "EPS", "raise"), ("unchanged", "EPS", "cut"),
+                                            ("revenue", "same-store sales", "mixed"))]
+    assert title == ["mixed", "raise", "", "cut", "mixed"], "two answers that contradict each other are no answer"
 
 
 def test_what_the_model_itself_calls_no_reason_no_risk_or_answered_is_left_out():
