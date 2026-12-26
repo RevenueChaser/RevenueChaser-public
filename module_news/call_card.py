@@ -16,7 +16,8 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
   ``−26 %`` or ``+5.6 USD million`` (:func:`change_sign`), never as if it were the level.
 * **A figure its quote gives for a longer span says so** (#2889): "full year" or "year to date".
 * **Prompt ``-5`` answers avo's questions** (#2719, 25 Dec 2026): the guide, the three main numbers against last year,
-  the reason, the risks and what stayed unanswered, each quote with its speaker.
+  the reason, the risks and what stayed unanswered, each quote with its speaker. The guide's direction and the
+  half-answered questions missed their line in the audit and are not shown.
   An older read keeps its own sections until its company is read again.
 * **The analysts' hard questions are their own read** (``earnings.hard``, #2889): the questions that name something weak,
   each as the analyst's own sentence, only for the same call; never a score. They replaced the ``pushback`` rows of
@@ -31,15 +32,17 @@ from revenuechaser.rcdata import call_read, hard_questions
 
 QUESTION = "earnings.call"
 #: Prompt versions whose audit passed (wrong numbers at most 5 %). ``-2``: 1.6 % wrong numbers (7 Dec 2026),
-#: ``-4``: 0.6 % (8 Dec 2026).
-AUDITED = frozenset({"earnings.call-2", "earnings.call-4"})
+#: ``-4``: 0.6 % (8 Dec 2026), ``-5``: 0.7 % (2 of 272 figures of 30 calls nobody had read, 26 Dec 2026).
+AUDITED = frozenset({"earnings.call-2", "earnings.call-4", "earnings.call-5"})
 #: The parts of an audited read whose labels were too often wrong, not shown (avo, 23 Dec 2026; ``-4``: at least
-#: 23 of the 98 items of these three wrong, at most 24 of the other 382).
-HIDDEN_PARTS = {"earnings.call-4": ("analyst_figures", "capital_actions", "one_offs")}
+#: 23 of the 98 items of these three wrong, at most 24 of the other 382; ``-5``: the direction wrong in 7 of 30 calls).
+HIDDEN_PARTS = {"earnings.call-4": ("analyst_figures", "capital_actions", "one_offs"), "earnings.call-5": ("guide_direction",)}
+#: Reads whose half-answered questions are not shown: 8 of 32 were in fact answered, 1 of the 25 not answered at all (26 Dec 2026).
+HALF_ANSWERED_HIDDEN = frozenset({"earnings.call-5"})
 #: What the foot calls a hidden part.
 _PART = {"analyst_figures": "analyst figures", "capital_actions": "capital actions", "one_offs": "one-offs",
          "cause": "reasons", "risks": "risks", "unanswered": "unanswered questions",
-         "key_numbers": "main numbers"}
+         "key_numbers": "main numbers", "guide_direction": "the guide's direction", "half_answered": "half-answered questions"}
 #: Whether an item is shown whose turn the provider gives another role than the model read; the sample decides (#2719).
 SHOW_ROLE_DIFFERS = True
 #: Fields no section draws, under any prompt: the foot counts none of them (#2790 point 4).
@@ -186,7 +189,8 @@ def peers(ticker: str) -> list[dict]:
     ciks = {str(r["cik"]): r["ticker"] for r in read.fundamental_companies(same) if r.get("cik")}
     out = []
     for row in read.sec_reads(list(ciks), QUESTION):
-        if row.get("prompt_version") not in AUDITED or not row.get("answer"):
+        if (row.get("prompt_version") not in AUDITED or not row.get("answer")
+                or "guide_direction" in HIDDEN_PARTS.get(row["prompt_version"], ())):
             continue
         d = _direction(row["answer"])
         if d:
@@ -210,6 +214,8 @@ def card(ticker: str) -> dict:
         return {**base, "state": "not_audited"}
     hidden = HIDDEN_PARTS.get(row["prompt_version"], ())
     answer = {k: v for k, v in row["answer"].items() if k not in hidden}
+    if row["prompt_version"] in HALF_ANSWERED_HIDDEN:
+        answer["unanswered"] = [u for u in answer.get("unanswered") or [] if u.get("settled") == "no"]
     if not SHOW_ROLE_DIFFERS:
         answer = {k: [i for i in v if not (isinstance(i, dict) and call_read.role_differs(i))] if isinstance(v, list) else v
                   for k, v in answer.items()}
@@ -220,7 +226,8 @@ def card(ticker: str) -> dict:
         answer["checked"] = {**answer["checked"],
                              "dropped": int(answer["checked"].get("dropped") or 0) - len(dropped)}
     return {**base, "state": "shown", "answer": answer,
-            "hidden": list(hidden), "peers": peers(ticker),
+            "hidden": [*hidden, *(["half_answered"] if row["prompt_version"] in HALF_ANSWERED_HIDDEN else [])],
+            "peers": peers(ticker),
             "hard": hard(cik, row.get("accession"))}
 
 

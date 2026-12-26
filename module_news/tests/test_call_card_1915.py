@@ -121,6 +121,21 @@ def test_the_questions_stand_on_the_card_with_the_speaker(store, monkeypatch):
     assert "Tonewords" not in _flat(b) and b["foot"].startswith("5 items, each checked")
 
 
+def test_the_direction_and_half_answered_questions_of_a_5_read_are_not_shown(store):
+    """#2719: both missed their line in the audit of 26 Dec 2026; the card and the note on peers leave them out and the foot says so."""
+    asked = {"label": "no_number", "question_source": "T7", "question_quote": "How much?", "answer_source": "T8", "answer_quote": "Later."}
+    answer = _answer(guide_direction={"value": "cut", "source": "R1", "quote": "lowers"},
+                     unanswered=[{**asked, "topic": "Open one", "settled": "no"}, {**asked, "topic": "Half one", "settled": "partly"},
+                                 {**asked, "topic": "Unmarked one"}])
+    for version, hidden in (("earnings.call-5", True), ("earnings.call-2", False)):
+        store["reads"] = {"1": _row("1", answer, version=version), "2": _row("2", answer, version=version, acc="PEER:2026Q3")}
+        c = call_card.card("ACME")
+        page = _flat(call_card.blocks(c))
+        assert "Open one" in page and [t in page for t in ("Half one", "Unmarked one", "Cut")] == [not hidden] * 3
+        assert (c["peers"] == []) is hidden
+        assert ("The guide's direction and half-answered questions of this read are not shown" in page) is hidden
+
+
 def test_items_on_another_role_can_be_hidden(store, monkeypatch):
     monkeypatch.setattr(call_card, "AUDITED", frozenset({"earnings.call-5"}))
     row = {"source": "T3", "quote": "words", "speaker": "Ann Lee", "role": "analyst"}

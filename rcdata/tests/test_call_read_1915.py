@@ -125,11 +125,11 @@ def test_the_guide_direction_needs_its_quote_unless_it_is_none():
     assert answer()["guide_direction"] == {"value": "none", "source": "", "quote": ""}
 
 
-def test_a_call_with_prepared_remarks_published_separately_takes_its_guide_from_the_release_only():
+def test_a_call_with_prepared_remarks_published_separately_keeps_the_guide_its_turns_give():
     fmt = {"prepared_separately": True, "source": "T0", "quote": "Welcome to the call."}
     got = answer(call_format=fmt, guide=[item()])
     assert got["call_format"]["prepared_separately"] is True
-    assert got["guide"] == [] and "release only" in got["dropped"][0]["why"]
+    assert len(got["guide"]) == 1 and got["dropped"] == []
 
 
 def test_an_unsupported_call_format_is_unknown_not_true():

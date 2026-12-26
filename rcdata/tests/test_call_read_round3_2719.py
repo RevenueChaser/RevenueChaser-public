@@ -234,6 +234,7 @@ def test_what_the_model_itself_calls_no_reason_no_risk_or_answered_is_left_out()
                 unanswered=[*({**asked, "settled": k} for k in ("yes", "no")), *({**asked, "settled": "partly", "label": k} for k in ("range_only", "unclear"))],
                 promises=[{"promise": "open Ohio", "due": "June", "kind": k, "source": "T0", "quote": plan} for k in ("figure", "other_party", "action")])
     assert {f: len(got[f]) for f in ("cause", "risks", "unanswered", "promises")} == {"cause": 1, "risks": 2, "unanswered": 1, "promises": 1}
+    assert got["unanswered"][0]["settled"] == "no"          # stored: a card may show only what was not answered at all
     assert {d["why"] for d in got["dropped"]} == {"kind: parts", "kind: praise", "told_as: no_concern", "told_as: asked_only", "told_as: usual", "told_as: own_rule",
                                                   "told_as: if_only", "told_as: open", "settled: yes", "settled: a range", "settled: nothing named",
                                                   "kind: figure", "kind: other_party"}

@@ -20,8 +20,8 @@ before the call.
 names (case and spacing aside), every number it carries is written in that quote, and its source has the role the
 field needs (an unanswered question asked by an analyst and answered by
 management). Who said it is never asked: the code writes the turn's ``speaker`` and ``role`` on the item. A failed item is dropped with its reason, never repaired; a field the text does not support stays
-empty. When the call's prepared remarks were published separately (a Q&A-only call, CPB), a guide item must come
-from the release.
+empty. A call that says its prepared remarks were published separately keeps the guide its answers give, quoted like any other
+(#2719: taking the release only cost IBM and OZK 13 right guide items, and IBM's remarks were in the call).
 
 **Not shown before the audit.** 30 calls, seeded, are checked against their text by a Claude session; more than 5 %
 wrong numbers and no board shows the answers (issue #1915, "Rules").
@@ -591,7 +591,7 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
                "question_source": _source(item.get("question_source")),
                "question_quote": quote_text(item.get("question_quote")),
                "answer_source": _source(item.get("answer_source")),
-               "answer_quote": quote_text(item.get("answer_quote"))}
+               "answer_quote": quote_text(item.get("answer_quote")), "settled": kind}
         if not all(out[k] for k in ("question_source", "question_quote", "answer_source", "answer_quote")):
             return None, "no question or answer source"
         return out, ""
@@ -953,8 +953,7 @@ def _starts_at(item: dict, src: dict[str, tuple[str, str]]) -> dict:
     return {**item, "source": lines[0]} if lines else item
 
 
-def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_separately: bool,
-             read_as: dict[str, str]) -> str:
+def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], read_as: dict[str, str]) -> str:
     """Why ``item`` is not supported by the text, or "" when it is. ``read_as`` is the role the model read where the
     provider's title is wrong: the source fits its field when either role does, and :func:`_who` marks the item."""
     def fits(sid: str, roles) -> bool:
@@ -981,8 +980,6 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_s
         return "unknown source"
     if not fits(item["source"], _ROLES[field]):
         return f"source is {s[0]}"
-    if field == "guide" and prepared_separately and s[0] != "release":
-        return "prepared remarks not in the call: guide from the release only"
     quote = item["quote"]
     if not quoted(quote, s[1], whole_numbers=True) and not (
             s[0] == "release" and _one_row(_lines(quote, item["source"], src), src)):
@@ -1437,8 +1434,7 @@ def _mark_guide(guide: list[dict], src: dict[str, tuple[str, str]], call: Call |
 def check(answer: dict | None, message: str) -> dict | None:
     """``answer`` (:func:`parse`'s) with every item the text does not support moved to ``dropped``.
 
-    The call format is checked first, because a call whose prepared remarks were published separately takes its
-    guide from the release only. ``checked`` counts what was kept and dropped, so the audit and a page can say it.
+    ``checked`` counts what was kept and dropped, so the audit and a page can say it.
     """
     if answer is None:
         return None
@@ -1456,9 +1452,8 @@ def check(answer: dict | None, message: str) -> dict | None:
                             "why": "unknown source" if s is None else "quote not in its source"})
             fmt = {"prepared_separately": None, "source": "", "quote": ""}
     out["call_format"] = fmt
-    separately = bool(fmt.get("prepared_separately"))
     read_as = {d["source"]: d["role"] for d in answer.get("roles_differ") or []
-               if not _why_not("roles_differ", d, src, separately, {}) and d["role"] != src[d["source"]][0]}
+               if not _why_not("roles_differ", d, src, {}) and d["role"] != src[d["source"]][0]}
     for field in LIST_FIELDS:
         kept = []
         for i, item in enumerate(answer.get(field) or []):
@@ -1468,7 +1463,7 @@ def check(answer: dict | None, message: str) -> dict | None:
                 item = {**item, **{k: None for k in ("change", "prior")
                                    if not numbers_written([item[k]], item["quote"], item["unit"] if k == "prior" else "")}}
             item = _starts_at(item, src)
-            why = _why_not(field, item, src, separately, read_as)
+            why = _why_not(field, item, src, read_as)
             if not why and field in ("key_numbers", "guide"):
                 item = {**item, **{k: _in_unit(item[k], item["quote"], item["unit"])
                                    for k in ("value", "value_high", "prior", "low", "high") if k in item}}
@@ -1496,7 +1491,7 @@ def check(answer: dict | None, message: str) -> dict | None:
     out["management_change"] = [{**m, "item_502": officers} for m in out["management_change"]]
     d = dict(answer.get("guide_direction") or {})
     if d.get("value") and d["value"] != "none":
-        why = _why_not("guide_direction", d, src, False, read_as)
+        why = _why_not("guide_direction", d, src, read_as)
         if why:
             dropped.append({"field": "guide_direction", "index": 0, "why": why})
             d = {"value": "", "source": "", "quote": ""}
@@ -1507,7 +1502,7 @@ def check(answer: dict | None, message: str) -> dict | None:
     out["checked"] = {"call_only_guide": sum(1 for g in out["guide"] if g.get("in_release") is False),
                       # a kept call format counts like a dropped one does (#2146), so the two counts add up
                       "kept": sum(len(out[f]) for f in LIST_FIELDS) + (d.get("value") not in ("", "none", None))
-                      + separately,
+                      + bool(fmt.get("prepared_separately")),
                       "dropped": sum(1 for x in dropped if x.get("why") != OVER),
                       # kept although the provider gives a cited turn another role than the model read
                       "role_differs": sum(1 for f in LIST_FIELDS if f != "roles_differ" for it in out[f] if role_differs(it)),
