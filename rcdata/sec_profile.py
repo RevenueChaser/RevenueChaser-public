@@ -343,6 +343,13 @@ _THEM = re.compile(r"\b(?:them|they|these|those)\b", re.I)
 #: "Two customers accounted for 35%", not "one of our two customers accounted for 35%".
 _GROUP_HAS = re.compile(r"(?<!\bof )(?<!\bof our )(?<!\bof the )(?<!\bof these )" + _GROUP.pattern
                         + r"\s+(?:\w+\s+){0,2}?(?:accounted|represented|comprised|contributed|made up)\b", re.I)
+#: "Sold 100% of its production to four and two customers" (EONR), "derived 45% of revenue from three customers".
+_GROUP_OF = re.compile(r"\b(?:to|from)\s+(?:(?:our|its|the|only|just)\s+)?(?:two|three|four|five|six|seven|eight|nine|ten|[2-9]|\d\d)"
+                       r"(?:\s+and\s+(?:one|two|three|four|five|six|seven|eight|nine|ten|\d))?\s+(?:\w+\s+){0,3}"
+                       r"(?:customers|clients|distributors)\b", re.I)
+#: "During the second half of 2025, two customers accounted for 83% and 10%" (PROP): no share of the year.
+_PART_YEAR = re.compile(r"\b(?:(?:first|second)\s+half|(?:first|second|third|fourth|last)\s+(?:fiscal\s+)?quarter|"
+                        r"(?:three|six|nine)[\s-]+months?(?:\s+period)?\s+ended)\b", re.I)
 #: What a filer calls a customer it does not name, always with a letter or a number: "Charterer A" (TEN), "Licensee One".
 _CALLED = "charterer|licensee|partner|tenant|purchaser|buyer|offtaker|payor|payer|wholesaler"
 #: A customer's label in a sentence ("Customer B"), and the words of a sentence that may give a customer's share.
@@ -559,7 +566,7 @@ def _together(share: float, sentence: str) -> bool:
     def says(text: str) -> bool:
         return any(round(x - 100 * share, 6) == 0 for x in _own_percents(text))
 
-    if len(_own_percents(sentence)) == 1 and _GROUP_HAS.search(sentence) and not _APIECE.search(sentence):
+    if len(_own_percents(sentence)) == 1 and (_GROUP_HAS.search(sentence) or _GROUP_OF.search(sentence)) and not _APIECE.search(sentence):
         return says(sentence)
     of = [_GROUP] + [_THEM] * bool(_GROUP.search(sentence))         # "(the combination of them represented 88%)"
     return any(says(x) and _TOGETHER.search(x) and any(g.search(x) for g in of) and not _APIECE.search(x)
@@ -570,7 +577,7 @@ def _why_no_share(party: dict, message: str, year_end: date | None) -> str:
     """Why a customer's share is not its share of sales in the newest year (#2928), or "" when nothing says so.
 
     Its own quote speaks of receivables and of no sales, states percentages and none of them is the share, gives it as a
-    threshold, or is of a part of the sales; the text's own sentences say what an unnamed customer's share is
+    threshold, or is of a part of the sales or of the year; the text's own sentences say what an unnamed customer's share is
     (:func:`_text_says`); or its year is before the report's. A year that ends from January to May may be named after the
     calendar year before ("fiscal 2025" ending 31 March 2026), so that one stands there.
 
@@ -586,6 +593,8 @@ def _why_no_share(party: dict, message: str, year_end: date | None) -> str:
         return "a threshold"
     if _part_of_sales(party["share"], quote, message):
         return "a part of the sales"
+    if _PART_YEAR.search(quote) and not re.search(r"\b(?:fiscal|years?|annual|full[\s-]year)\b", _PART_YEAR.sub(" ", quote), re.I):
+        return "a part of the year"
     if why := _text_says(party, message):
         return why
     if year and year_end and year < (year_end.year if year_end.month > 5 else year_end.year - 1):
