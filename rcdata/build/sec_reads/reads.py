@@ -536,7 +536,8 @@ class Reads:
             links = [(old, new) for old, news in _heirs().items() for new in news]
             if links:
                 take = ", ".join("m.new" if c == "cik" else f't."{c}"' for c, _ in SCHEMA)
-                same = " AND ".join(f'o."{c}" IS NOT DISTINCT FROM ' + ("m.new" if c == "cik" else f't."{c}"') for c in KEY)
+                same = " AND ".join(f'o."{c}" IS NOT DISTINCT FROM ' + ("m.new" if c == "cik" else f't."{c}"')
+                                    for c in KEY)
                 con.execute(f"INSERT INTO {TABLE} SELECT {take} FROM {TABLE} t "
                             f"JOIN (SELECT unnest(?) AS old, unnest(?) AS new) m ON t.cik = m.old "
                             f"WHERE NOT EXISTS (SELECT 1 FROM {TABLE} o WHERE {same}) QUALIFY row_number() OVER ("
