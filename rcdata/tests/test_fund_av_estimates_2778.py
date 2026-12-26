@@ -163,3 +163,47 @@ def test_every_ask_day_has_its_own_table_with_the_day_in_every_row(av, monkeypat
         con.close()
     row = (date(2027, 12, 31), "fiscal year", 13.2588, None)
     assert rows == [("TM", date(2026, 12, 25), *row), ("MSFT", MONDAY, *row), ("TM", MONDAY, *row)], rows
+
+
+def test_an_unreadable_answer_stops_neither_the_transcripts_nor_the_other_rows(av, monkeypatch):  # noqa: F811
+    av.add(f"function={E}", ANSWER)
+    av.add("av.test/query", MEASURED)
+    _list(monkeypatch, "TM", "MSFT")
+    _answer("MSFT", MONDAY)
+    (common.raw_dir(av_estimates.FOLDER) / "MSFT" / f"{MONDAY}.json.gz").write_bytes(b"not gzip")
+    fx.run(transcripts.NAME, MONDAY.isoformat())
+    assert transcripts.held("MSFT", "2025Q1")
+    assert _tickers(MONDAY) == ["TM"]
+
+
+def test_a_day_whose_run_was_killed_is_typed_by_the_next_run(av, monkeypatch):  # noqa: F811
+    av.add("av.test/query", MEASURED)
+    _list(monkeypatch, "TM")
+    _answer("TM", MONDAY)
+    folder = common.raw_dir(av_estimates.FOLDER)
+    common.parquet_dir(av_estimates.FOLDER).mkdir(parents=True)
+    (folder / "untyped").write_text(str(MONDAY))                   # written before the first call of the run
+    fx.run(transcripts.NAME, (MONDAY + timedelta(days=1)).isoformat())
+    assert _tickers(MONDAY) == ["TM"] and not (folder / "untyped").exists()
+
+
+def test_a_failed_table_keeps_its_day_for_the_next_run_and_the_transcripts_go_on(av, monkeypatch):  # noqa: F811
+    def full(*a, **kw):
+        raise OSError("no space left on device")
+    monkeypatch.setattr(av_estimates, "to_parquet", full)
+    av.add(f"function={E}", ANSWER)
+    av.add("av.test/query", MEASURED)
+    _list(monkeypatch, "TM")
+    fx.run(transcripts.NAME, MONDAY.isoformat())
+    assert transcripts.held("MSFT", "2025Q1")
+    assert (common.raw_dir(av_estimates.FOLDER) / "untyped").read_text() == str(MONDAY)
+
+
+def _tickers(day: date) -> list[str]:
+    import duckdb
+    con = duckdb.connect(":memory:")
+    try:
+        return [t for t, in con.execute("SELECT DISTINCT ticker FROM read_parquet(?) ORDER BY ticker", [
+            str(common.parquet_dir(av_estimates.FOLDER) / f"day={day}" / "part-0.parquet")]).fetchall()]
+    finally:
+        con.close()

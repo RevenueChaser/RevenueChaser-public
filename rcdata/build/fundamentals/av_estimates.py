@@ -5,10 +5,11 @@ Not a dataset and not served: a lane of the ``earnings_transcripts`` run (``tran
 and through the same keys.
 
 **Rounds.** avo's times are Monday 00:15, Wednesday 22:00 and Saturday 23:00 Amsterdam. A key rests 24 hours after its
-last call, so the calls of a round go out from about 06:07 Amsterdam (New York midnight): a round is a New York day,
+last call, so the calls of a round go out in the morning, from New York midnight on: a round starts on a New York
 Monday, Thursday or Sunday (``ROUND_DAYS``). A company is due when it has no answer since the newest round day, so what
-a round day leaves goes on the day after. The companies that report within ``SOON_DAYS`` first, then the watch lists,
-then the rest. A company whose last answer was empty waits ``EMPTY_DAYS``.
+a round day leaves goes on the day after, until the next round starts (Sunday's round has one day). The companies that
+report within ``SOON_DAYS`` first, then the watch lists, then the rest. A company whose last answer was empty waits
+``EMPTY_DAYS``.
 
 Kept per ticker: the whole answer as sent (``<ticker>/<day>.json.gz``) and its ``.meta.json`` with the fetch time, the
 sha256 of the answer and its number of rows. A refusal is never kept as an answer: ``<ticker>/refused`` marks it and the
@@ -20,7 +21,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
+import zlib
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Callable
@@ -80,37 +83,38 @@ def _lately(mark: Path) -> bool:
     return mark.exists() and time.time() - mark.stat().st_mtime < av_keys.REST_S
 
 
-def _files() -> dict[str, set[str]]:
-    """``{ticker: the names in its folder}``, read once per run."""
-    folder = common.raw_dir(FOLDER)
-    return {d.name: {p.name for p in d.iterdir()} for d in folder.iterdir() if d.is_dir()} if folder.is_dir() else {}
-
-
-def _days(names: set[str]) -> list[str]:
-    return sorted(n.removesuffix(".json.gz") for n in names if n.endswith(".json.gz"))
-
-
 def _raw(ticker: str, day: date | str) -> Path:
     return common.raw_dir(FOLDER) / ticker / f"{day}.json.gz"
 
 
+def _newest(ticker: str) -> str | None:
+    folder = common.raw_dir(FOLDER) / ticker
+    names = [p.name for p in folder.iterdir()] if folder.is_dir() else []
+    return max((n[:10] for n in names if re.fullmatch(r"\d{4}-\d\d-\d\d\.json\.gz", n)), default=None)
+
+
+def _empty(ticker: str, day: str) -> bool:
+    try:
+        return not base.read_raw_json(common.meta_path(_raw(ticker, day)))["rows"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False                             # not readable: asked again like any other
+
+
 def waiting(as_of: date) -> list[str]:
     """The companies this round still has to ask, in the order they are asked."""
-    folder = common.raw_dir(FOLDER)
+    folder, since, out = common.raw_dir(FOLDER), round_day(as_of), []
     if _lately(folder / "refused"):
         return []
-    since, files, out = round_day(as_of), _files(), []
+    round_days = [since + timedelta(days=n) for n in range((as_of - since).days + 1)] if since else []
     for ticker in companies(as_of):
-        names = files.get(ticker, set())
-        if "unknown" in names or "refused" in names and _lately(folder / ticker / "refused"):
+        # The round's few days first: a folder gains two files a round, and most companies are answered.
+        if any(_raw(ticker, d).exists() for d in round_days) or (folder / ticker / "unknown").exists() \
+                or _lately(folder / ticker / "refused"):
             continue
-        newest = max(_days(names), default=None)
-        if newest is not None:
-            if since is None or newest >= since.isoformat():
-                continue
-            if (as_of - date.fromisoformat(newest)).days < EMPTY_DAYS \
-                    and not base.read_raw_json(common.meta_path(_raw(ticker, newest)))["rows"]:
-                continue
+        newest = _newest(ticker)
+        if newest and (since is None or (as_of - date.fromisoformat(newest)).days < EMPTY_DAYS
+                       and _empty(ticker, newest)):
+            continue
         out.append(ticker)
     return out
 
@@ -161,38 +165,48 @@ def ask(ctx: base.RunContext, ticker: str, key: av_keys.Key, as_of: date) -> int
 def pull(ctx: base.RunContext, todo: list[str], with_key: Callable, as_of: date) -> bool:
     """Ask ``todo`` (``waiting``) through ``with_key`` and type the answers; True when the keys ran out before the
     companies did."""
+    untyped = common.raw_dir(FOLDER) / "untyped"         # the ask days whose Parquet is behind; a killed run leaves it
+    days = set(untyped.read_text().split()) if untyped.exists() else set()
+    if not common.parquet_dir(FOLDER).is_dir():          # the first run: the answers of 24 and 25 December 2026 too
+        days |= {p.name[:10] for p in common.raw_dir(FOLDER).glob("*/*.json.gz")}
+    if todo:
+        days.add(as_of.isoformat())
+    if days:
+        untyped.parent.mkdir(parents=True, exist_ok=True)
+        untyped.write_text("\n".join(sorted(days)))
     try:
         return _ask_all(ctx, todo, with_key, as_of)
     finally:
-        to_parquet(as_of if todo else None)
-
-
-def to_parquet(today: date | None) -> list[Path]:
-    """The Parquet file of ``today``, written whole from its answers, and of every earlier ask day that has none."""
-    by_day: dict[str, list[str]] = {}
-    for ticker, names in _files().items():
-        for day in _days(names):
-            by_day.setdefault(day, []).append(ticker)
-    out = []
-    for day, tickers in sorted(by_day.items()):
-        final = common.parquet_dir(FOLDER) / f"day={day}" / "part-0.parquet"
-        if final.exists() and (today is None or day != today.isoformat()):
-            continue
-        con = base.scratch_con()
         try:
-            base.rows_table(con, "rows", SCHEMA, [r for t in tickers for r in _typed(t, day)])
-            out.append(base.write_parquet(con, "SELECT * FROM rows ORDER BY ticker, period_end, horizon", final))
-        finally:
-            con.close()
-    return out
+            for day in sorted(days):
+                to_parquet(ctx, day)
+            untyped.unlink(missing_ok=True)
+        except Exception as exc:                 # noqa: BLE001 - the transcripts after this lane do not wait for it
+            ctx.issue("parquet", FOLDER, f"{type(exc).__name__}: {exc}")
 
 
-def _typed(ticker: str, day: str) -> list[dict]:
+def to_parquet(ctx: base.RunContext, day: str) -> Path:
+    """The Parquet file of ask day ``day``, written whole from its answers."""
+    rows = []
+    for raw in sorted(common.raw_dir(FOLDER).glob(f"*/{day}.json.gz")):
+        try:
+            rows += _typed(raw, day)
+        except (OSError, EOFError, ValueError, KeyError, TypeError, zlib.error, base.SourceError) as exc:
+            ctx.issue("unreadable", f"{raw.parent.name} {day}", type(exc).__name__)
+    con = base.scratch_con()
+    try:
+        base.rows_table(con, "rows", SCHEMA, rows)
+        return base.write_parquet(con, "SELECT * FROM rows ORDER BY ticker, period_end, horizon",
+                                  common.parquet_dir(FOLDER) / f"day={day}" / "part-0.parquet")
+    finally:
+        con.close()
+
+
+def _typed(raw: Path, day: str) -> list[dict]:
     """One answer's rows in ``SCHEMA``'s shape."""
     from .av_earnings import _day, _num
-    raw = _raw(ticker, day)
     meta = base.read_raw_json(common.meta_path(raw))
-    return [{"ticker": ticker, "as_of": date.fromisoformat(day), "period_end": _day(row.get("date")),
+    return [{"ticker": raw.parent.name, "as_of": date.fromisoformat(day), "period_end": _day(row.get("date")),
              "horizon": row.get("horizon"), **{v: _num(row.get(v)) for v in VALUES},
              "fetched_at": float(meta["fetched_at"]), "run_id": meta["run_id"]}
             for row in parse(base.read_raw(raw).decode("utf-8", "replace")) if isinstance(row, dict)]
