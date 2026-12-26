@@ -36,6 +36,8 @@ WINDOWS = (4, 8)
 NEEDS, SIDE_NEEDS = 4, 2
 #: Days read before the oldest report drawn: its 20 sessions and the last untouched close, across any holidays.
 _LEAD = timedelta(days=45)
+#: Days more for the day history, whose own day of the oldest quarter can lie well before ours.
+_LATE = timedelta(days=180)
 
 Closes = dict[date, float]
 
@@ -211,7 +213,7 @@ def answer(ticker: str, card: dict | None, today: date | None = None) -> dict:
     own, fund = closes.pop(ticker), next((f for f in funds if closes[f[0]]), None)
     against = closes[fund[0]] if fund else None
     times = _result_times(cik, start) if rows else []
-    other = _other_days(cik, start) if rows else {}
+    other = _other_days(cik, start - _LATE) if rows else {}
 
     reports = []
     for r in rows if own else []:

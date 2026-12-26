@@ -59,6 +59,14 @@ def test_eight_reports_of_a_company_that_reports_twice_a_year_are_all_drawn():
     assert [r["own"]["line"] is not None for r in got] == [True] * 8
 
 
+def test_a_day_history_far_before_the_oldest_report_still_marks_it():
+    theirs = {"period_end": date(2024, 12, 31), "report_date": date(2024, 11, 1)}
+    with rows.stores():
+        with mock.patch.object(around.read, "earnings_report_history", lambda cik, since: [theirs] if theirs["report_date"] >= since else []):
+            got = around.answer(rows.TICKER, rows.CARD, rows.TODAY)["reports"]
+    assert got[-1]["unsure"] == "2024-11-01" and not got[-1]["counts"]
+
+
 def test_no_more_closes_are_read_than_the_oldest_report_needs():
     asked = []
     with rows.stores():

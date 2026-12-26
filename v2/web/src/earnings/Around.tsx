@@ -48,8 +48,8 @@ function Panel({ a, window }: { a: Answer; window: Window }) {
   const basis = a.sector === null ? 'own' : picked;
   const d = drawn(a, window, basis, split);
   const short = d.means.filter((m) => m.line === null);
-  const met = d.past.filter((r) => r.counts && r[basis] !== null && r.eps !== null && r.eps === r.est).length;
-  const averaged = d.past.filter((r) => r.counts && r[basis] !== null);
+  const averaged = d.past.filter((r) => r.counts && r[basis] !== null && r[basis].line !== null);
+  const met = averaged.filter((r) => r.eps !== null && r.eps === r.est).length;
   const wide = averaged.filter((r) => !r.known).length;
   const least = split ? a.side_needs : a.needs;
   const count = (n: number) => `${n} report${n === 1 ? '' : 's'}`;
