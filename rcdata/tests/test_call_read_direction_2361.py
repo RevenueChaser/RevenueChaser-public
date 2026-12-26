@@ -211,6 +211,30 @@ def test_a_quarter_named_by_its_last_day_is_last_years_a_year_before(ended, call
     assert judged(quote, call, more, value=40, change=3)[2] == change
 
 
+@pytest.mark.parametrize("row, unit, item, stored", [
+    ("Net revenues $6,760 $5,743 18%", "USD million", (6760, 5743, 18, "%"), 18),
+    ("Net revenues $6,760 $5,743 12%", "USD million", (6760, 5743, 12, "%"), None),                 # another row's change
+    ("Operating margin 19.9% 20.3% (40) bps", "%", (19.9, 20.3, 40, "bps"), -40),
+    ("Diluted EPS 1.15 1.43 (20)%", "USD", (1.15, 1.43, 20, "%"), -20),
+])
+def test_a_rows_change_takes_its_side_from_the_two_figures(row, unit, item, stored):
+    value, prior, change, change_unit = item
+    assert judged(row, text=f"2026 2025 Change\n\n{row}", source="R2", unit=unit, value=value, prior=prior, change=change,
+                  change_unit=change_unit)[1:3] == (prior, stored)
+
+
+def test_a_figure_of_a_table_in_millions_given_in_billions_is_put_back():
+    row = "Total net revenues 1,424 1,274 12 %"
+    assert judged(row, text=f"2026 2025 Change\n\n{row}", source="R2", unit="USD billion", value=1.424, prior=1.274,
+                  change=12)[:3] == (1424, 1274, 12)
+
+
+def test_a_blank_before_a_comma_does_not_lose_a_quote():
+    text = "• Adjusted EBITDA of $40 million, an increase of 61% year-over-year"
+    assert judged("Adjusted EBITDA of $40 million , an increase of 61% year-over-year", text=text, source="R1", value=40,
+                  change=61)[2] == 61
+
+
 def test_cents_beside_dollars_are_dollars():
     assert judged("EPS was $1.02 versus 97 cents a year ago", name="EPS", value=1.02, prior=97, unit="USD")[1] == 0.97
 

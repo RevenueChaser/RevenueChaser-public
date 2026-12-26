@@ -170,7 +170,6 @@ _SCALE_WORD = re.compile(r"\s*(?:(?i:(thousand|million|billion|trillion)s?)\b|([
 #: The rest of a range whose scale is said once, at its end ("$0.9 to $1.1 billion").
 _RANGE_REST = re.compile(rf"\s*(?:to|-|–)\s*[^\w\s]?(?:{_NUMBER.pattern})")
 _SCALES = {"thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12, "M": 1e6, "B": 1e9}
-_BILLIONS = re.compile(rf"({_NUMBER.pattern})\s*(?:billion|bn)\b", re.I)
 _PERCENT = re.compile(r"\s*(?:%|percent\b)", re.I)
 _SPACE = re.compile(r"\s+")
 #: A line tag of the message copied into a quote ("Gross profit [R385] $ 76,155").
@@ -252,11 +251,14 @@ _AHEAD = re.compile(r"guidance|outlook|expect|anticipat|forecast|target|project(
 _FIGURE_CELL = re.compile(r"\W*(?!20\d\d\s+[a-z]|\d\d?\.\s)\d[\d.,]*\W*(?:[a-z]+\W*){0,2}$", re.I)
 #: The end of a row that is one paragraph ("Revenues $ 975 $ 1,025"), or of a title ("Highlights:"); not a footnote's mark.
 _ENDS_A_ROW = re.compile(r"\s(?:[$€£]\s*\(?\d[\d.,]*|\(?\d[\d.,]+)\)?\s*%?$|%\)?$|:$")
+#: A number with no currency, percent or scale: a name's, not an amount.
+_NAME_NUMBER = re.compile(r"(?<![\d.,$€£])\b\d{3}(?:-\d\d?)?\b(?!-?[\d.,]*\d|\s*(?:%|percent|basis|bps?|thousand|million|billion|items?|people|employees|stores))", re.I)
+_PLUS_MINUS = re.compile(r"plus or minus|±|\+/-", re.I)
 #: A list's bullet, at the start of a release paragraph.
 _BULLET = re.compile(r"\s*([•▪◦●■‣∙·*–-]|l(?= [A-Z]))\s")
 _NOTE = re.compile(r"unless otherwise", re.I)
-#: A word a release's file breaks in two ("Pu rified"), whose quote the model writes whole.
-_IN_LETTERS = re.compile(r"(?<=[A-Za-z]) (?=[A-Za-z])")
+#: A word a release's file breaks in two ("Pu rified"), whose quote the model writes whole, or the blank it leaves before a comma.
+_IN_LETTERS = re.compile(r"(?<=[A-Za-z]) (?=[A-Za-z])|(?<=\w) (?=[,;]\s)")
 _SENTENCE = re.compile(r"(?<=[.!?;])\s+")
 #: Words of a number's name that many numbers share.
 _PLAIN_WORDS = frozenset(("total", "adjusted", "quarterly", "quarter", "gaap", "consolidated", "reported", "company", "share",
@@ -605,10 +607,10 @@ def numbers_in(text: str) -> list[float]:
 def numbers_written(values, quote: str, unit: str = "") -> bool:
     """Every number of ``values`` (None skipped) is written in ``quote``; a sign is the words' business
     ("down 12%"), so the absolute value is what must be there. In a ``unit`` of millions "$1.025 billion" is 1025 too
-    ("between $975 million and $1.025 billion")."""
+    ("between $975 million and $1.025 billion"), and in one of billions "plus or minus $100 million" is 0.1."""
     have = numbers_in(quote)
-    if "million" in unit.lower():
-        have += [round(float(n.replace(",", "")) * 1000, 6) for n in _BILLIONS.findall(quote)]
+    if unit:
+        have += [round(float(m[0].replace(",", "")) * _to_unit(quote[m.end():], unit), 6) for m in _NUMBER.finditer(quote)]
     return all(any(abs(abs(v) - h) <= 1e-9 * max(1.0, h) for h in have) for v in values if v is not None)
 
 
@@ -673,6 +675,36 @@ def _one_row(lines: list[str], src: dict[str, tuple[str, str]]) -> bool:
     return own == figures(after + 1)[0]
 
 
+def _line_stands(line: str, quote: str, text: str) -> bool:
+    """Whether a line built from the quote ("reason", "risk") carries no number the quote does not write. A bare one may be a
+    product's name ("737", "777-9") that the speaker gave elsewhere in the same ``text``."""
+    line = _NAME_NUMBER.sub(lambda m: " " if numbers_written(numbers_in(m[0]), text) else m[0], _PERIOD.sub(" ", line))
+    return numbers_written(numbers_in(line), quote)
+
+
+def _as_written(field: str, item: dict, src: dict[str, tuple[str, str]]) -> dict:
+    """An item whose numbers the model worked out of the quote, put back as the quote writes them: the two ends of a
+    "plus or minus" are its middle and its spread, and "1,424" of a table in millions, given as 1.424 billion, is 1,424. Of a line
+    longer than its quote ("...; remediation by September 30th") the parts the quote bears out stay."""
+    quote, unit = item["quote"], item.get("unit") or ""
+    if key := {"risks": "risk", "cause": "reason"}.get(field):
+        text = src.get(item["source"], ("", ""))[1]
+        parts = item[key].split("; ")
+        kept = [part for part in parts if _line_stands(part, quote, text)]
+        return {**item, key: "; ".join(kept)} if kept and len(kept) < len(parts) else item
+    if field == "guide" and None not in (item["low"], item["high"]) and item["low"] < item["high"] and _PLUS_MINUS.search(quote):
+        middle, spread = round((item["low"] + item["high"]) / 2, 6), round((item["high"] - item["low"]) / 2, 6)
+        if numbers_written([middle, spread], quote, unit):
+            return {**item, "low": middle, "high": middle, "spread": spread, "spread_unit": unit}
+    if field == "key_numbers" and item["value"] is not None and not numbers_written([item["value"]], quote):
+        smaller = {"billion": "million", "million": "thousand"}
+        word = next((w for w in smaller if w in unit.lower()), "")
+        if word and numbers_written([round(item["value"] * 1000, 3)], quote):
+            up = {k: None if item[k] is None else round(item[k] * 1000, 3) for k in ("value", "value_high", "prior")}
+            return {**item, **up, "unit": re.sub(word, smaller[word], unit, flags=re.I)}
+    return item
+
+
 def _starts_at(item: dict, src: dict[str, tuple[str, str]]) -> dict:
     """A release item whose quote does not stand in the paragraph it names, with the one the quote begins in as its
     ``source``: that one's heading and columns are the quote's."""
@@ -717,10 +749,8 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_s
         return "quote not in its source"
     if field == "guide" and item.get("words") and not quoted(item["words"], quote):
         return "words not in the quote"
-    # A line built from the quote ("reason", "risk") may carry no number the quote does not write.
-    if not numbers_written([item.get(k) for k in _NUMS.get(field, ())]
-                           + numbers_in(_PERIOD.sub(" ", item.get("reason") or item.get("risk") or "")), quote,
-                           item.get("unit") or "" if field == "guide" else ""):
+    if (not numbers_written([item.get(k) for k in _NUMS.get(field, ())], quote, item.get("unit") or "" if field == "guide" else "")
+            or not _line_stands(item.get("reason") or item.get("risk") or "", quote, s[1])):
         return "a number is not in the quote"
     return ""
 
@@ -951,6 +981,28 @@ def _one_way(quote: str) -> str:
     return "" if up == down else "up" if up else "down"
 
 
+def _digits(value: float) -> int:
+    """How many decimals a figure is told with."""
+    return len(repr(value).partition(".")[2].rstrip("0"))
+
+
+def _works_out(it: dict, percent: bool) -> float | None:
+    """The change with its sign when the kept level and last year's figure give it ("$6,760 $5,743 18%", "19.9% 20.3% (40)
+    bps"), else None: it needs no words then."""
+    value, prior, size = it["value"], it["prior"], abs(it["change"])
+    if value is None or not prior or prior < 0 or value < 0:
+        return None
+    moved = value - prior
+    points = "%" in it["unit"] and not percent
+    basis = points and re.search(r"\bbps?\b|basis", it["change_unit"], re.I)
+    own = moved / prior * 100 if percent and "%" not in it["unit"] else moved * 100 if basis else moved
+    # What the roundings of the two figures and of the change itself leave open.
+    half = 0.5 * 10.0 ** -min(_digits(value), _digits(prior))
+    slack = half * (1 + value / prior) / prior * 100 if percent and "%" not in it["unit"] else 200 * half if basis else 2 * half
+    near = slack + 0.5 * 10.0 ** -_digits(size) + 1e-6
+    return None if not moved or abs(abs(own) - size) > near else size if moved > 0 else -size
+
+
 def _mark_number(it: dict, call: Call | None, src: dict[str, tuple[str, str]]) -> str:
     """A key number's span from its quote, and its ``change`` signed by the quote's words. A change that is not against
     last year, or whose side the words do not settle, is taken off: the level still stands. Returns why the whole item
@@ -959,25 +1011,25 @@ def _mark_number(it: dict, call: Call | None, src: dict[str, tuple[str, str]]) -
     if _forecast(it):
         return "an expectation, not a result"
     it["period"] = quote_period(quote) or it["period"]                       # the quote's own words win
+    if it["prior"] is not None:
+        at = int(it["source"][1:]) if it["source"].startswith("R") else 0
+        above = " ".join(src[k][1] for n in range(at - 120, at) if (k := f"R{n}") in src)
+        it["prior"] = _last_years(it["name"], it["value"], it["prior"], it["unit"], quote, call,
+                                  _list_heading(it["source"], src), above)
     if it["change"] is not None:
         size = abs(it["change"])
         percent = "%" in it["change_unit"] or "percent" in it["change_unit"].lower()
+        worked = _works_out(it, percent)
         sign = _change_sign(size, quote, percent)
         if "loss" in f"{it['name']} {quote}".lower() and re.search(r"improv|better|worse", quote, re.I):
             sign = ""                                                       # "net loss improved 8%": up or down?
         if sign and not _vs_last_year(size, quote, percent, call, _list_heading(it["source"], src)):
-            bare = percent and not re.search(r"\b(?:from|versus|vs|compared)\b", quote, re.I) and not _SEQUENTIAL.search(_NAMED_QUARTER.sub(" sequential ", quote)) and not _LAST_YEAR.search(quote)
+            bare = (percent and not re.search(r"\b(?:from|versus|vs|compared)\b", quote, re.I)
+                    and not _SEQUENTIAL.search(_NAMED_QUARTER.sub(" sequential ", quote)) and not _LAST_YEAR.search(quote))
             sign = sign if bare and _said_elsewhere(it["name"], size, sign, call, src) else ""
-        it["change"] = None if not sign else -size if sign == "−" else size
-        if it["change"] is None:
-            it["change_unit"] = ""
-    else:
+        it["change"] = worked if worked is not None else None if not sign else -size if sign == "−" else size
+    if it["change"] is None:
         it["change_unit"] = ""
-    if it["prior"] is not None:
-        at = int(it["source"][1:]) if it["source"].startswith("R") else 0
-        above = " ".join(src[k][1] for n in range(at - 60, at) if (k := f"R{n}") in src)
-        it["prior"] = _last_years(it["name"], it["value"], it["prior"], it["unit"], quote, call,
-                                  _list_heading(it["source"], src), above)
     return "a change that is not against last year" if it["value"] is None and it["change"] is None else ""
 
 
@@ -1046,8 +1098,7 @@ def _in_release(g: dict, release: list[str]) -> bool:
 
 def _rounds_to(short: float, long: float) -> bool:
     """Whether ``short`` is ``long`` told with fewer digits ("$179 million" for $179.4 million)."""
-    digits = len(repr(short).partition(".")[2].rstrip("0"))
-    return abs(round(long, digits) - short) < 1e-9 * max(1.0, abs(short)) and abs(long - short) <= 0.003 * abs(long)
+    return abs(round(long, _digits(short)) - short) < 1e-9 * max(1.0, abs(short)) and abs(long - short) <= 0.003 * abs(long)
 
 
 def _guided(g: dict) -> tuple[str, str]:
@@ -1109,6 +1160,8 @@ def check(answer: dict | None, message: str) -> dict | None:
     for field in LIST_FIELDS:
         kept = []
         for i, item in enumerate(answer.get(field) or []):
+            if field in ("guide", "key_numbers", "risks", "cause"):
+                item = _as_written(field, item, src)
             if field == "key_numbers":      # a comparison the model worked out goes; the level still stands
                 item = {**item, **{k: None for k in ("change", "prior") if not numbers_written([item[k]], item["quote"])}}
             item = _starts_at(item, src)

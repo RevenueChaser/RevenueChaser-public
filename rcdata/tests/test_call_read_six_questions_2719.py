@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from revenuechaser.rcdata import call_read as cr
 
 
@@ -64,6 +66,18 @@ def test_a_risk_the_quote_calls_known_is_not_new():
     turns = [{**TURNS[1], "content": "As we have discussed for several quarters, tariffs weigh on us"}]
     answer = cr.parse(json.dumps({"risks": [{**risk, "source": "T0", "quote": turns[0]["content"]}]}))
     assert [x["new"] for x in cr.check(answer, cr.build_user("ACME", "2026Q2", turns, None))["risks"]] == [False]
+
+
+@pytest.mark.parametrize("risk, before, kept", [
+    ("777-9 needs approval", "On the 777-9 program. ", "777-9 needs approval"), ("777-9 needs approval", "", None),
+    ("cost of $500", "It cost $500. ", None), ("5 delays", "5 delays. ", None),                    # an amount is no name
+    ("approval is needed; first flight by May 30th", "", "approval is needed"),                   # the quote's part stays
+])
+def test_a_risks_line_carries_the_quotes_numbers_and_a_products_name(risk, before, kept):
+    quote = "We still need approval to begin the balance of the test program"
+    answer = cr.parse(json.dumps({"risks": [{"risk": risk, "new": False, "source": "T0", "quote": quote}]}))
+    got = cr.check(answer, cr.build_user("ACME", "2026Q2", [{**TURNS[1], "content": before + quote}], None))["risks"]
+    assert [x["risk"] for x in got] == ([kept] if kept else [])
 
 
 def test_no_guide_is_never_said_beside_guide_rows():
