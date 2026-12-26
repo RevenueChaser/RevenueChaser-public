@@ -109,3 +109,35 @@
 .rc-er-before { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0 0 var(--sp-3); font-size: var(--fs-sm); }
 .rc-er-before p { margin: 0; }
 .rc-er-before .rc-fetch { margin: var(--sp-1) 0 0; }
+
+/* Moves around earnings: every past report thin and grey, the average and the report at hand strong. */
+.rc-er-around { display: flex; flex-direction: column; gap: var(--sp-2); }
+.rc-er-around h4, .rc-er-around p { margin: 0; }
+.rc-er-around-tools { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.rc-er-around figure { margin: 0; }
+.rc-er-around svg { display: block; width: 100%; touch-action: pan-y; }
+.rc-er-around line { stroke: var(--grid); }
+.rc-er-around line[data-zero] { stroke: var(--muted); }
+.rc-er-around line[data-report] { stroke: var(--muted); stroke-dasharray: 3 3; }
+.rc-er-around line[data-at] { stroke: var(--fg); }
+.rc-er-around path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.rc-er-around path[data-line='past'] { stroke: var(--muted); opacity: 0.5; }
+.rc-er-around path[data-line='lead'] { stroke: var(--bright); stroke-width: 1.8; }
+.rc-er-around g[data-line] path { stroke: var(--line); stroke-width: 2.5; }
+.rc-er-around g[data-line] path[data-partial] { stroke-dasharray: 5 5; }
+.rc-er-around [data-priced] polygon { fill: var(--data-2); opacity: 0.1; }
+.rc-er-around [data-priced] path { stroke: var(--data-2); stroke-dasharray: 2 4; }
+.rc-er-around .rc-legend { margin: 0; gap: var(--sp-1) var(--sp-3); }
+.rc-er-rail .rc-er-around text[data-end] { fill: var(--fg); }
+.rc-er-around figcaption { display: flex; flex-wrap: wrap; gap: 2px var(--sp-3); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.rc-er-around figcaption b { color: var(--muted); font-weight: 400; }
+.rc-er-around .rc-er-table { table-layout: fixed; }
+.rc-er-around .rc-er-table :is(td, thead th) { padding-right: 0; text-align: right; white-space: nowrap; }
+.rc-er-around .rc-er-table thead [colspan] { text-align: left; }
+.rc-er-around .rc-er-table [data-after] { padding-left: var(--sp-2); }
+.rc-er-around .rc-er-table tbody tr:first-child > th { padding-bottom: 0; border-bottom: 0; }
+.rc-er-around .rc-er-table tbody:not([data-sum]) th small { white-space: normal; }
+.rc-er-around .rc-er-table tbody[data-sum] { background: var(--card-2); }
+.rc-er-around .rc-er-table tbody[data-sum] tr:nth-child(2) > td { border-bottom: 0; }
+.rc-er-around .rc-er-table tbody[data-cut] tr:last-child > td { border-bottom-color: var(--amber); }
+.rc-er-around .rc-er-table caption { caption-side: bottom; padding-top: var(--sp-1); color: var(--muted); font-size: var(--fs-xs); text-align: left; }

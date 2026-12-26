@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import type { ChartBody } from '../board/envelope';
 import { ChartBlock, Legend, SegmentedControl, SymbolTile } from '../components';
+import { Around } from './Around';
 import { CellView } from './Cells';
 import { reach, reportOf, ticks, type Card, type Column, type Name, type Page, type Quarter, type Window } from './data';
 
@@ -60,6 +61,7 @@ export function NameRail({ d, name, window, onWindow, lists, onLists }: Props) {
         )}
       </Part>
       <Part title="Charts" tool={<SegmentedControl label="History" options={['4Q', '8Q']} selected={`${window}Q`} onSelect={(v) => onWindow(v === '4Q' ? '4' : '8')} />}>
+        <Around ticker={name.ticker} window={window} turn={d} />
         <Charts card={card} window={window} />
       </Part>
       <Part title="All columns">

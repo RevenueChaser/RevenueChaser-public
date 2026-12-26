@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SHARED_KEY } from '../screener/filterState';
 import { defaults } from '../screener/filters';
 import type { Answer, Name, Page } from './data';
+import around from './around.sample.json';
 import file from './earnings.sample.json';
 import EarningsScreen from './EarningsScreen';
 import { tipsOf } from './Rail';
@@ -23,7 +24,7 @@ const WATCH: Route[] = [
 let routes: Route[];
 function open(address = '', answer: unknown = sample.page, status = 200) {
   window.history.replaceState(null, '', `/?view=board&board=module_earnings_radar&now=2026-12-24T12:30:00Z${address}`);
-  routes = [[/\/api\/earnings\/v2(\?refresh=1)?$/, answer, status], ...WATCH];
+  routes = [[/\/api\/earnings\/v2(\?refresh=1)?$/, answer, status], [/\/earnings\/v2\/around\?/, { ok: true, ...around.none }], ...WATCH];
   const calls: Array<{ url: string; method: string; body: unknown }> = [];
   vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
     calls.push({ url: url.replace(/^.*\/api\/v1\/(proxy)?/, ''), method: init?.method ?? 'GET', body: init?.body });
@@ -282,6 +283,20 @@ it("an open name holds v1's drawer: tiles, rules, radar, structure and every col
     fireEvent.click(rowOf(n.ticker));
     expect(rail()).toBeNull();
   }
+});
+
+it('an opened name asks for its own moves around earnings once, and a REFRESH asks again (C47)', async () => {
+  const { calls } = open();
+  await settled();
+  const asked = () => calls.filter((c) => c.url.includes('earnings/v2/around')).map((c) => c.url);
+  expect(asked()).toEqual([]);
+  fireEvent.click(rowOf('ZQAA'));
+  await waitFor(() => expect(part('earnings-around').textContent).toContain('No past report is stored for this company.'));
+  expect(asked()).toEqual(['/api/earnings/v2/around?ticker=ZQAA']);
+  press('4Q');
+  expect(asked()).toHaveLength(1);
+  press(/REFRESH/i);
+  await waitFor(() => expect(asked()).toHaveLength(2));
 });
 
 it('an old close stands with its day in the panel too (#2819)', async () => {
