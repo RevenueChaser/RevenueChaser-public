@@ -15,6 +15,7 @@ _STILL_ACTIVE = 259
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _ERROR_ACCESS_DENIED = 5
 _PROC_ROOT = "/proc"
+_FILETIME_EPOCH_S = 11_644_473_600      # 1601-01-01, where a Windows FILETIME counts from, to 1970-01-01
 
 
 def pid_alive(pid: int | None) -> bool:
@@ -114,4 +115,20 @@ def _start_time_windows(pid: int, k32=None) -> str | None:
         k32.CloseHandle(handle)
 
 
-__all__ = ["pid_alive", "process_start_time"]
+def process_started_at(pid: int | None) -> float | None:
+    """When ``pid``'s current process started, in seconds since the epoch; ``None`` when it cannot be read (as
+    ``process_start_time``, whose mark it is worked out from)."""
+    mark = process_start_time(pid)
+    if mark is None:
+        return None
+    if os.name == "nt":
+        return int(mark) / 1e7 - _FILETIME_EPOCH_S
+    try:
+        with open(f"{_PROC_ROOT}/stat", encoding="ascii", errors="replace") as f:
+            boot = next(int(line.split()[1]) for line in f if line.startswith("btime "))
+        return boot + int(mark) / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, StopIteration):
+        return None
+
+
+__all__ = ["pid_alive", "process_start_time", "process_started_at"]

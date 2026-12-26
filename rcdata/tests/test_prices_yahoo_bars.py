@@ -293,13 +293,13 @@ def test_an_answer_lacking_more_than_five_of_the_files_sessions_keeps_the_file_a
     again = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
     assert again["result"] != "failed", again
     assert final.stat().st_mtime_ns == written, "a short answer replaced the file"
-    assert duckdb.sql(f"SELECT count(*) FROM read_parquet('{final}')").fetchone()[0] == 15
+    assert duckdb.sql(f"SELECT count(*) FROM read_parquet('{final}')").fetchall()[0][0] == 15
     assert "FLG (10)" in (again.get("note") or ""), again
     # the tolerance is the serving guard's own (PER_ID_SHRINK_BARS, 5): an answer lacking three sessions replaces it
     (yahoo_bars.DATASET.raw_dir(date(2026, 10, 27)) / "FLG.json.gz").unlink()
     monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: [{**_yahoo(4.0)[0], "date": d} for d in sep[3:]] + _yahoo(4.0))
     base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
-    assert duckdb.sql(f"SELECT count(*) FROM read_parquet('{final}')").fetchone()[0] == 12
+    assert duckdb.sql(f"SELECT count(*) FROM read_parquet('{final}')").fetchall()[0][0] == 12
 
 
 def test_a_name_whose_file_of_the_day_holds_only_an_error_is_asked_again(fake, monkeypatch):

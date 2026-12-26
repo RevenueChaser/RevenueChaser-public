@@ -954,7 +954,8 @@ no SQL of its own, no kept connection; a missing day is a "not stored" marker, n
 Since #330 it reads through the needs layer, `needs.ask(need, as_of=day)` over `market.spx_expiry_strike`,
 `market.spx_greek_expiry_strike`, `market.vix`, `market.cot`, `market.cot_release`, `market.spx_close`, since #1433 `market.economic_calendar` for the week's volatility calendar and, since A5/M35, `options.spx_chain` (its `READS`;
 the 0-1 DTE slice and the greek grid come from the evening ThetaData chain `thetadata/spx_chain` (table `spx_chain_expiry_strike`) when it holds the day, else from the two UW datasets, kept as the history of the days before it;
-the greek grid feeds the DTE-band walls, falling back to the day's own per-expiry files when the day is not stored, #291). VIX and COT are judged against the day rendered, not
+the greek grid feeds the DTE-band walls, falling back to the day's own per-expiry files when the day is not stored, #291). v2's single-stock view (#62) reads `options.daily`, `options.strikes`
+and `options.chain`: the levels, the exposure per strike and the contracts the evening chain stores for each option watch-list name. VIX and COT are judged against the day rendered, not
 the newest session, with the catalog's lag limits; the closes and the 0-1 DTE slice keep their own rules, and a day
 the calendar's holiday table does not cover keeps its rows with the lag left undecided: the 0-1 DTE dollar OI gamma per strike (`call_gamma_oi + put_gamma_oi` over the
 expiries 0 and 1 DTE of `spx_gamma_expiry_strike`; a day whose session has not closed reads the previous session's
@@ -1472,7 +1473,8 @@ session short. Otherwise a dataset never built, or whose last check failed or wa
 is due. With cadence `daily` (the default, and what an unknown cadence reads as) it is due once its own
 `default_as_of()` reaches the last check's `next_check_due`: the SPX slice after the next session is complete, the
 market series (as-of today) on the first pass of each trading day. `weekly` and `monthly` are due 7 and 30 days after
-the last check. A check with no `next_check_due` (past the calendar's table) is due once the as-of is newer. A
+the last check. `wrds/prices` is due again the next day, trading day or not, while the newest session's bar is not in
+(Compustat publishes it the morning after). A check with no `next_check_due` (past the calendar's table) is due once the as-of is newer. A
 loop run (`run` without `--once`) does this once, at start. A due-step error (a due check that raised, `ops.sqlite`
 locked or Redis not answering while queueing) is printed, the queue is still drained, and the pass exits 1. A second `--once` started while
 one runs exits 3 on the `rcdata_build` lock before its due step; `--fetch-only` holds no such lock, so two of
@@ -1603,7 +1605,8 @@ table when that source comes back short, and the `left` row that followed was ir
 `etf` table, so a fund whose row is there and is today flagged an ETN or a CEF is the rule's answer and leaves. An
 `etf_aum` fund that vanished is held too, but only while Compustat still prices its ticker (a priced day at most 14
 days before its newest) and `security` types it nothing else (#2757: QQQ left on 22 Dec 2026 because Alpha Vantage's
-list dropped it for four days); a fund that closed stops being priced and leaves.
+list dropped it for four days), with its AUM measured again from shares times close; a fund that closed stops being
+priced and leaves.
 
 **Tier rule v10** (`rcdata/build/spine/tier.py`): A = listed on Nasdaq, NYSE, Cboe or TXSE (v5) and not an excluded type
 (`core.identity.types.EXCLUDED_TYPES`; an untyped name stays); B = listed, excluded type (v6, #1334 K-B: a note or
@@ -1647,7 +1650,7 @@ the one active US Compustat security of that ticker whose company has no CIK; on
 refused), `linked_cik_moved` (#1601: the exception to that refusal, link source `tic_cikmoved`: the one other-CIK
 candidate links when its CIK is in no row of the SEC file, the SEC row's CIK has no Compustat company and the names
 share a word, as a re-domiciled de-SPAC whose new CIK Compustat has not taken yet: AGLT; or, #2919, the daily `secd` file has that security under the ticker on a US exchange, as after a reverse merger that changed the name too: SLTE, was FULC), `linked_by_ticker_name_differs` (such a link whose SEC name and Compustat `conm` share no word once legal
-forms and 1-character tokens are dropped: the link stays, the issue is a warning; 18 of 208 on 23 Nov 2026), `tier_a_compustat_inactive` (K-G), `compustat_renamed` (#1750: the SEC ticker of a security whose newest Compustat ticker, by the daily `secd` file (#2747, a ticker on a listed exchange only; of two securities on it the one priced last; its exchange code then replaces the name file's, so a renamed stock that fell to OTC is Tier C) or else the open `TIC` period, is another one the SEC file lists under the same CIK; the link goes to that newer ticker's row, as RLYB to AVZO and BKHA to VESI on 23 Nov 2026, and this row keeps none, nor OpenFIGI's answer for the old ticker, so it is no second stock of the universe), `wrds_snapshot_not_armed` (K-C and K-G run only when the newest
+forms and 1-character tokens are dropped: the link stays, the issue is a warning; 18 of 208 on 23 Nov 2026), `tier_a_compustat_inactive` (K-G), `fell_over_the_counter` (#2944, link source `tic_former`: a listed SEC ticker still unlinked takes the one active line of its CIK that carried the ticker before and trades over the counter now under one the SEC file does not list, when the daily file prices nobody under the old ticker; the row is Tier C: CSTE, LVWR), `compustat_renamed` (#1750: the SEC ticker of a security whose newest Compustat ticker, by the daily `secd` file (#2747, a ticker on a listed exchange only; of two securities on it the one priced last; its exchange code then replaces the name file's, so a renamed stock that fell to OTC is Tier C) or else the open `TIC` period, is another one the SEC file lists under the same CIK; the link goes to that newer ticker's row, as RLYB to AVZO and BKHA to VESI on 23 Nov 2026, and this row keeps none, nor OpenFIGI's answer for the old ticker, so it is no second stock of the universe), `wrds_snapshot_not_armed` (K-C and K-G run only when the newest
 `snapshot=` partition of `wrds/sec_idhist` is whole and as of `FRESH_SNAPSHOT_FROM`, 23 Nov 2026, or later; otherwise
 they do nothing and this one issue says so),
 `tier_a_no_cusip`, `tier_a_no_figi`, `tier_a_no_figi_by_ticker` (a Tier A name with no FIGI from either
@@ -1704,7 +1707,8 @@ every new year partition. The stored file stays a faithful copy of what WRDS ans
 **The one primary source (avo, 3 Nov 2026: the whole history and what follows from Compustat).** A served bar is
 Compustat's `comp.secd` bar, a priced day up to today on which the security was on exchg 11, 12, 14, 17 or 21 by
 `comp.sec_idhist`'s dated EXCHG periods (`SECD_LISTED`; `secd.exchg` is today's code; before 1998 the first known
-exchange), from 1983-12-30 (its earliest priced day,
+exchange; a bar the live file already serves stays when a newer name snapshot says the security had left the exchange by
+that day, `UNLISTED_DAYS`), from 1983-12-30 (its earliest priced day,
 `wrds_history.COMPUSTAT_START`), with its splits from `comp.sec_split` and, where that has none, from a change of
 `ajexdi` within one answer (`AJEXDI_SPLITS`), and its dividends from the secd row itself (`div`, `divd`, `divsp`;
 `div` is the day's total, the special row part of it, the regular row `div - divsp`; `comp.sec_divid` only where
@@ -2137,7 +2141,9 @@ NULL).
 `filings_unparsed`, `value_rescaled` (the 50 filer-quarters whose VALUE rescale, by 1,000 or 1,000,000, or down by 10
 or 100 (#934), moved the most dollars, keyed `cik|period`, with the median ratio and the names it rests on),
 `value_row_replaced` (the 50 holdings, keyed `cik|period|cusip`, whose value lay 300 times or more from the 13F's own
-price and was read at that price, #780; never above 3,000 times its filing's cover total, #932) and `value_suspect`
+price and was read at that price, #780; never above 3,000 times its filing's cover total, #932), `share_row_replaced`
+(the 50 holdings, same key, whose share count and not the value was wrong by 300 times or more: read as value over
+price, or with the two columns swapped back, #2850) and `value_suspect`
 (the 50 largest filer-quarters left as filed whose median ratio lies over 3 or under 1/3: VALUE or share counts
 wrong, listed and not changed; avo, 16 Nov 2026) and `cusip_not_listed` (per period from 2020 Q1 on, keyed by the
 period: the CUSIPs and dollars not on that quarter's SEC 13(f) list, `sec/13f_list`, with the largest as the example;
@@ -2700,7 +2706,10 @@ not pay for the answer again. An `ok` answer on (question, prompt version, compa
 an answer under the question's current prompt version first, then the newest filing. Every call writes one row to the request log (the
 question, the company, the chunk, and `ok`, `unusable reply` or the error with its words). One asker at a time,
 whoever started the run (the lock `sec_reads_ask`); a question is finished and in Parquet before the next one is
-planned, so registration order is run order. A writer that is down (a 429 after the client's own retries, a 5xx, a capacity
+planned, so registration order is run order. Inside one question the companies are asked by CIK, unless it names an `order`:
+`earnings.call` asks the watch lists first, then every company by its next report day (#2719). A question with
+`stamp_reading` keeps in its answer when, by which run and by which model it was read (`answer.read`); a recheck moves
+`fetched_at` and `run_id` and leaves that alone. A writer that is down (a 429 after the client's own retries, a 5xx, a capacity
 refusal waited out) skips that writer's questions and does **not** fail the run (`reads.outage`): every company stays
 stale for the next pass and the note names the writer, because a failed run exits 1 and the chain behind it does not
 run that night. A rejected key still fails it, and a run whose first five replies are all unusable stops as failed and

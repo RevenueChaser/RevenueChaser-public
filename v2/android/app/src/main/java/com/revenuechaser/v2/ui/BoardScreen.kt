@@ -41,6 +41,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -60,7 +63,7 @@ import java.time.ZoneId
 
 val json = Json { ignoreUnknownKeys = true }
 
-/** The Screeners group (contract §5.2), opened as a menu upward from the bottom bar (P1). */
+/** The Screeners group. */
 val SCREENERS = listOf(
     "module_asymmetric_growth" to "Asymmetric Growth",
     "module_swing_potential" to "Swing Potential",
@@ -523,7 +526,7 @@ fun RcSegmented(
             val on = key == selected
             Box(
                 Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(6.dp))
-                    .background(if (on) c.accentSoft else c.card2).clickable(enabled = key !in off) { onSelect(key) }
+                    .background(if (on) c.accentSoft else c.card2).clickable(enabled = key !in off, role = Role.RadioButton) { onSelect(key) }.semantics { this.selected = on }
                     .alpha(if (key in off) 0.45f else 1f),
                 contentAlignment = Alignment.Center,
             ) {

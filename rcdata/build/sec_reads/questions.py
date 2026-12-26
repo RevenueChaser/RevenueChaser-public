@@ -94,6 +94,12 @@ class Question:
 
     ``fill(cik, input)`` is for a question whose ``inputs`` returns inputs with a ``hash`` and no text: it returns
     that company's input with its text and messages, and is called just before the company is asked.
+
+    ``order(ciks)`` puts the companies in the order they are asked, for a question whose backlog takes days (#2719);
+    None asks them by CIK. It returns the same companies: one it leaves out is asked last (``reads._plan``).
+
+    ``stamp_reading`` writes when, by which run and by which model the answer was read into the answer itself, as
+    ``read``; a recheck keeps it, unlike ``fetched_at`` and ``run_id`` (``reads.row_of``).
     """
 
     id: str
@@ -116,6 +122,8 @@ class Question:
     check: Callable[[dict, str], dict | None] | None = None
     #: The check reads nothing outside the hashed message, so a stored raw can be parsed and checked again offline.
     recheck_ok: bool = False
+    order: Callable[[list[str]], list[str]] | None = None
+    stamp_reading: bool = False
 
     @property
     def writer_model(self) -> str:
