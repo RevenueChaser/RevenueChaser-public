@@ -198,7 +198,8 @@ def _same_party(own: str, own_quote: str, name: str, quote: str) -> bool:
     Department of Transportation")."""
     a, b = (re.sub(r"\s+", "", q).lower() for q in (own_quote, quote))
     return (_one_party(own, name) or _numbered(own) == _numbered(name) or _short_for(own, name)
-            or (min(len(a), len(b)) >= 20 and (a in b or b in a) and rank(own) == rank(name) == NAMED and _alike(own, name)))
+            or (own.lower() not in own_quote.lower()        # "General Motors and General Dynamics each ..." are two
+                and min(len(a), len(b)) >= 20 and (a in b or b in a) and rank(own) == rank(name) == NAMED and _alike(own, name)))
 
 
 def one_figure(own: dict, share: dict) -> bool:
@@ -243,7 +244,7 @@ def _years(statements: list[dict], year_end: date | None) -> set[int | None]:
 
 def _cut_list(party: str, quote: str) -> bool:
     """The sentence began before its party: "ICE and the U.S. Marshals Service, accounted for 66.6%" cut after "U.S." gives the
-    last of the list the share of all. A name directly followed by ", accounted for" is no whole subject."""
+    last of the list the share of all. A name directly followed by ", accounted for" is rarely a whole subject, and then its share stays empty."""
     return rank(party) == NAMED and not re.search(r"customer|client", party, re.I) and bool(re.match(
         rf"{re.escape(party)}\s*,\s*(?:accounted|represent|compris|contribut)", quote.strip(), re.I))
 

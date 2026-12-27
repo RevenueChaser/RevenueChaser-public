@@ -562,9 +562,9 @@ def _with_shares(profile: dict, shares: list[dict], names: dict | None = None) -
     for same in (lambda a, b: key(a) == key(b), same_name):
         for c in customers:
             name = str(c.get("name") or "").strip()
-            s = next((s for s in left if same(name, s["name"])), None) if name and c["share"] is None else None
-            if s is not None:
-                give(c, s)
+            hits = [s for s in left if same(name, s["name"])] if name and c["share"] is None else []
+            if len(hits) == 1:              # "Acme" is neither of "Acme Europe" and "Acme Asia"
+                give(c, hits[0])
     pairs = [(c, s) for c, own in zip(customers, stated) for s in left if c["share"] is None and one_figure(own, s)]
     for c, s in pairs:
         if sum(x is c for x, _s in pairs) == 1 and sum(x is s for _c, x in pairs) == 1:
@@ -712,15 +712,14 @@ def _service_profiles(rows: list[dict]) -> tuple[dict[str, dict], dict[str, str]
 _GOVERNMENT_NEAR = 0.5
 
 
-def _agreed_government(found: list[dict], named: list[dict], profile: dict) -> list[dict]:
+def _agreed_government(found: list[dict], named: list[dict], profile: dict, form: str = "") -> list[dict]:
     """``found`` without Compustat's US-government row when the profile names that customer with another share (#2928): the
     profile's own share is not shown any more, and Compustat's, often one agency's part of the total (HON 1.45% where the
     filing states 12.69%), does not take its place. The link stays, from the profile."""
-    government = _counterparty({"dst_name": aliases.US_GOVERNMENT})
-    if not any(_party_relation(e) == (government, "customer") for e in named):
+    if not any(e["relation"] == "customer" and not e["dst_ticker"] and aliases.us_government(e["dst_name"], form) for e in named):
         return found
     stated = [c["share"] * 100 for c in profile.get("customers") or [] if isinstance(c, dict)
-              and isinstance(c.get("share"), (int, float)) and _counterparty({"dst_name": str(c.get("name") or "")}) == government]
+              and isinstance(c.get("share"), (int, float)) and aliases.us_government(str(c.get("name") or ""), form)]
     return [e for e in found if not _yields(e) or not stated
             or any(abs(e["share_pct"] - x) <= _GOVERNMENT_NEAR for x in stated)]
 
@@ -760,7 +759,7 @@ def build_edges(info: dict | None = None) -> list[dict]:
     # #2273 item 5: a scanned filer this run read no profile for (the read failed, or the service holds no answer
     # for its CIK) keeps its stored profile edges: "no answer" is not "the profile names nobody".
     no_profile: set[str] = set()
-    # Of these, the ones whose batch was read: they have no answer, so nothing confirms a stored profile share (#2928). A
+    # Of these, the ones whose batch was read: they have no profile, so nothing confirms its stored shares (#2928). A
     # batch without any profile is a failed read, whose stored shares stay.
     unconfirmed: set[str] = set()
     refused: dict[str, int] = {}          # #1142: quotes that state another relation, by reason
@@ -806,7 +805,7 @@ def build_edges(info: dict | None = None) -> list[dict]:
             if t in profiles:
                 profile = _with_shares(profiles[t], shares.get(t) or [], names)
                 named = profile_edges(t, profile, filed, names, accessions.get(t), refused)
-                found = merge_profile(_agreed_government(found, named, profiles[t]), named)
+                found = merge_profile(_agreed_government(found, named, profiles[t], f.get("form") or ""), named)
             edges.extend(_one_per_pair(found))
     rawstore.ensure_table("chain_mentions")
     if no_profile:

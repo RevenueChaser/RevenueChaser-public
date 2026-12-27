@@ -37,6 +37,7 @@ def test_a_longer_form_of_the_name_is_the_same_customer_and_a_share_goes_to_one_
     assert _customers([_share("Bolt and its affiliated entities", 0.3)])[2] == ("Bolt", 0.3, "Bolt and its affiliated entities said")
     both = {"customers": [{"name": "Acme Widgets Europe"}, {"name": "Acme Widgets"}]}
     assert [s for _n, s, _q in _customers([_share("Acme Widgets", 0.3)], both)] == [None, 0.3]
+    assert _customers([_share("Bolt Europe", 0.1), _share("Bolt Asia", 0.3)])[2] == ("Bolt", None, None)
 
 
 @pytest.mark.parametrize("customers, share, got", [
@@ -71,20 +72,26 @@ def test_two_alike_names_of_one_sentence_are_one_customer():
     profile = {"customers": [{"name": "Florida Department of Transportation", "share": .105, "quote": said}]}
     assert _customers([_share("Florida DOT", .105, quote=said)], profile)[0][1] == .105
     assert _customers([_share("Florida DOT", .105, quote="Florida DOT 10.5%")], profile)[0][1] is None
+    said = "General Motors and General Dynamics each accounted for 12% of our revenue."
+    profile = {"customers": [{"name": "General Motors", "share": .12, "quote": said}]}
+    assert _customers([_share("General Dynamics", .12, quote=said)], profile)[0][1] is None
 
 
+@pytest.mark.parametrize("name", ["U.S. government", "the federal government"])
 @pytest.mark.parametrize("stated, compustat, got", [
-    (.71, 71.17, (71.17, "compustat")), (.1269, 1.45, (None, "profile")), (None, 1.45, (1.45, "compustat"))])
+    (.71, 71.17, {(71.17, "compustat")}), (.1269, 1.45, {(None, "profile")}), (None, 1.45, {(1.45, "compustat")})])
 def test_compustats_government_share_stands_only_when_the_profile_states_no_other(
-        rawstore_tmp_db, market_roots, monkeypatch, stated, compustat, got):  # noqa: F811
+        rawstore_tmp_db, market_roots, monkeypatch, name, stated, compustat, got):  # noqa: F811
     _filing()
-    _profile(profile={"customers": [{"name": "U.S. government", "share": stated, "quote": "Sales to the U.S. government"}]})
+    _profile(profile={"customers": [{"name": name, "share": stated, "quote": f"Sales to {name}"}]})
     _serve(monkeypatch, {})
     row = {"src": "AMKR", "dst_name": "US government", "dst_ticker": "", "relation": "customer", "snippet": "Compustat",
            "filed": "", "share_pct": compustat, "source": "compustat", "accession": None}
     monkeypatch.setattr(engine, "filing_edges", lambda *a, **k: [dict(row)])
     engine.build_edges()
-    assert [(r["share_pct"], r["source"]) for r in rawstore.get_all("chain_mentions")] == [got]
+    # A bare "federal government" is stored under its own key and is one row with the other when the board is served.
+    assert {(r["share_pct"], r["source"]) for r in rawstore.get_all("chain_mentions")} - (
+        set() if got == {(None, "profile")} else {(None, "profile")}) == got
 
 
 def test_a_figure_read_off_a_sentence_about_receivables_names_no_customer():
