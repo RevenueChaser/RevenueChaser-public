@@ -60,13 +60,13 @@ FUNCTION = "EARNINGS_CALL_TRANSCRIPT"
 REFUSALS = ("Note", "Information", "Error Message")
 #: A turn's own fields, in the order the provider sends them.
 TURN_FIELDS = ("speaker", "title", "content", "sentiment")
-#: One call every 1.1 s (avo, 26 Dec 2026: one second; the tenth keeps two calls that travel at different speeds from
-#: landing in one second, which costs the key its day). Alpha Vantage's own refusal text (read 7 Dec 2026, #1323):
+#: One call every 2 s, the pace of every full day up to 26 Dec 2026. Alpha Vantage's own refusal text (read 7 Dec 2026,
+#: #1323):
 #: "Please consider spreading out your free API requests more sparingly (1 request per second) ... raise the
 #: per-second burst limit". A window of 5 a minute (#1807) still let 5 calls go in the same second, so a run kept 5 of
 #: 24; the burst limit is per second.
 #: Alpha Vantage publishes no window on its limits page, so this stays here and not in ``caps``.
-AV_PACE = (1, 1.1)
+AV_PACE = (1, 2.0)
 SCHEMA = [("ticker", "TEXT"), ("quarter", "TEXT"), ("seq", "INTEGER"), ("speaker", "TEXT"), ("title", "TEXT"),
           ("content", "TEXT"), ("provider_sentiment", "DOUBLE"), ("source_as_of", "DATE"),
           ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
