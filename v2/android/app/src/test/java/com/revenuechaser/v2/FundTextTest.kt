@@ -50,9 +50,8 @@ class FundTextTest {
         assertFalse(preV6(o("""{"selection_version": "18", "scorer_version": "18"}""")))
         assertTrue(preV6(o("""{"selection_version": "17", "scorer_version": "18"}""")))
         assertFalse("the sample is a current scan", preV6(head))
-        // An answer without the scorer's version falls back to the app's own, as the web does.
-        assertFalse(preV6(o("""{"selection_version": "17"}""")))
-        assertTrue(preV6(o("""{"selection_version": "5"}""")))
+        // An answer that does not name the scorer's version says nothing about the scan's age.
+        assertFalse(preV6(o("""{"selection_version": "23"}""")))
     }
 
     @Test fun scanTilesAndRegime() {

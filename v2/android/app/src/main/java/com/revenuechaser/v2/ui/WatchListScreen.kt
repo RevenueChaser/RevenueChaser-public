@@ -749,6 +749,9 @@ private fun SectionCard(
     }
 }
 
+/** A figure's label in the opened row, with the unit its column is in. */
+fun openedLabel(col: V1Col, series: Boolean) = if (col.unit != null) "${col.label} (${col.unit})" else col.label
+
 @Composable
 private fun WatchRow(
     row: JsonObject,
@@ -842,7 +845,7 @@ private fun WatchRow(
                     val v = merged[col.key]
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (col.unit != null) "${col.label} (${col.unit})" else col.label,
+                            openedLabel(col, series),
                             color = c.muted, fontSize = 11.sp,
                         )
                         Text(

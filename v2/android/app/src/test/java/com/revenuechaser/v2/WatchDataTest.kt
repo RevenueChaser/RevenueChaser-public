@@ -18,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.revenuechaser.v2.repo.liveChgp
 import com.revenuechaser.v2.ui.Sort
+import com.revenuechaser.v2.ui.openedLabel
 import com.revenuechaser.v2.ui.sortTargets
 import com.revenuechaser.v2.ui.watchSortColumns
 import com.revenuechaser.v2.ui.watchSorted
@@ -191,5 +192,12 @@ class WatchDataTest {
         val price = listOf(V1Col("t", "Symbol", null, "sym"), V1Col("last", "Last", "$", "num"), V1Col("chg", "Chg", "$", "signed"))
         assertEquals(listOf("t" to "Symbol", "last" to "Last $", "chg" to "Chg $", "p3M" to "3M"), sortTargets(watchSortColumns(price, "price", false)))
         assertEquals(listOf("t" to "Symbol", "note" to "Short name", "last" to "Last $", "chg" to "Chg $"), sortTargets(watchSortColumns(price, "risk", true)))
+    }
+
+    /** An index level is not a price in dollars; its row shares the columns of the stocks (#3069). */
+    @Test fun anOpenedMarketSeriesHasNoDollarInItsLabels() {
+        val cols = listOf(V1Col("last", "Last", "$", "num"), V1Col("chgp", "Chg%", null, "pct"), V1Col("p1W", "1W", "%", "pct"))
+        assertEquals(listOf("Last ($)", "Chg%", "1W (%)"), cols.map { openedLabel(it, series = false) })
+        assertEquals(listOf("Last", "Chg%", "1W (%)"), cols.map { openedLabel(it, series = true) })
     }
 }

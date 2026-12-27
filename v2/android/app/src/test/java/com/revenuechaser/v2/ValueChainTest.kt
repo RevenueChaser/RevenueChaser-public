@@ -181,6 +181,8 @@ class ValueChainTest {
         val data = parseVcData("""{"data":{"companies":[{"ticker":"KYNB","name":"Kynbridge"},{"ticker":"BRK-A","name":"Berkshire Hathaway","also":["BRK-B"]}]}}""".toByteArray())!!
         val rows = rowsOf(data)
         assertEquals("Opened from a company's page", listOf("BRK-A", "BRK-A", "KYNB", "KYNB"), listOf("BRK-B", "BRK-A", "ZZZZ", null).map { vcFocal(data, rows, it) })
+        val own = parseVcData("""{"data":{"companies":[{"ticker":"BRK-A","name":"Berkshire Hathaway","also":["BRK-B"]},{"ticker":"BRK-B","name":"Berkshire Hathaway"}]}}""".toByteArray())!!
+        assertEquals("A row of its own comes first", "BRK-B", vcFocal(own, rowsOf(own), "BRK-B"))
         assertEquals(
             listOf(listOf("BRK-A"), listOf("BRK-A"), listOf("BRK-A"), emptyList(), emptyList()),
             listOf("brk-b", "BRK-A", "hathaway", "BRK-C", " ").map { q -> vcSuggestions(rows, q).map { it.ticker } },

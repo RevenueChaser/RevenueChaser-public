@@ -175,6 +175,13 @@ class RelatednessTest {
         assertTrue("The line under the name still names it", relClassLine(brk.names.single()).contains("also BRK-B"))
     }
 
+    private val twoClasses = parseRel("""{"run_id":"r","data":{"companies":[{"ticker":"BRK-A","name":"Berkshire Hathaway","also":["BRK-B"]},{"ticker":"BRK-B","name":"Berkshire Hathaway"}]}}""".encodeToByteArray())!!.rows
+
+    @Test fun theSearchPutsTheClassWithItsOwnRowFirst() =
+        assertEquals(listOf("BRK-B", "BRK-A"), relPicks(twoClasses, twoClasses, { true }, "brk-b").first.map { it.ticker })
+
+    @Test fun aClassWithItsOwnRowOpensThatRow() = assertEquals("BRK-B", relFocal(twoClasses, "BRK-B"))
+
     @Test fun saysWhyTheTotalsAreNotThere() {
         val stored = "The totals of this run are not stored. Press Refresh to write them."
         assertNull(relHeadNote(run, relHead(), "run-1", null))

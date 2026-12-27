@@ -55,8 +55,7 @@ describe('states (W18): each sentence is v1\'s', () => {
 
   it('pre-v6 only when the head names another selection version', () => {
     expect(preV6(null)).toBe(false);
-    expect(preV6({ selection_version: '17' })).toBe(false);
-    expect(preV6({ selection_version: '5' })).toBe(true);
+    expect(preV6({ selection_version: '23' })).toBe(false);
     expect(preV6({ selection_version: '18', scorer_version: '18' })).toBe(false);
     expect(preV6({ selection_version: '17', scorer_version: '18' })).toBe(true);
   });
