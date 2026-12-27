@@ -824,7 +824,7 @@ def _annual_facts(facts: dict, concepts: list[str], unit: str,
 # (~182 days), 9 months (~273) and the full year (364-371 days for 52/53-week filers).
 _QUARTER_DAYS = (60, 150)
 _SAME_QUARTER_TOL = 0.01    # a filling tag agrees with the pick on every shared quarter (rounding)
-_TWIN_DAYS = 45      # two period ends this close are one period
+_TWIN_DAYS = 45      # two period ends this close can be one period
 _NO_MINORITY_TOL = 0.02     # the group's profit and the shareholders' part this close: no minority part worth a gap
 _YTD_DAYS = {6: (160, 200), 9: (250, 290), 12: (350, 380)}
 
@@ -1134,22 +1134,26 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
 
     Per period: ``NetIncomeLoss``; else ``ProfitLoss`` less the minority owners' part of the same span, under its plain
     tag or else under the one of ``_MINORITY_SETS`` that the line the EPS stands on proves, or under the first of them
-    where ``ProfitLoss`` alone would stand (#3035); else ``ProfitLoss`` alone, but only where it cannot put two quantities
-    in one series: that line shows the same figure, the filer never shows the two more than
-    ``_NO_MINORITY_TOL`` apart, or not in the nearest period before and the nearest after that show both, or the period
-    is newer than every value found so far. Any other period stays empty, so the quarters before a listing do. The second
-    mapping says ``LESS_MINORITY`` for the second step and ``GROUP_ALONE`` for the third.
+    where ``ProfitLoss`` alone would stand and the filer's own figures do not speak against it (#3035); else
+    ``ProfitLoss`` alone, but only where it cannot put two quantities in one series: that line shows the same figure,
+    the filer never shows the two more than ``_NO_MINORITY_TOL`` apart, or not in the nearest period before and the
+    nearest after that show both, or the period is newer than every value of the first two steps. Any other period
+    stays empty, so the quarters before a listing do. The second mapping says ``LESS_MINORITY`` for the second step and
+    ``GROUP_ALONE`` for the third.
+    A group's period that ends within ``_TWIN_DAYS`` of an own one is left out, unless revenue or assets stand on it.
     A gap of years ago does not count (#2981): it emptied Parker-Hannifin's quarters of 2025, which tag no minority part
     because there was none. The year to date beside such a quarter is the group's too.
     Measured 25 Dec 2026 on the SEC facts of 1,356 filers: the longest-series pick gave 313 of them the
     group's figure in the newest year or quarter (Interactive Brokers 2025: 4,357 m, its shareholders' part 984 m)."""
     from datetime import date as _date
     own, whole = (facts_fn(facts, [concept], "USD", non_usd) for concept in CONCEPTS["net_income"][0])
-    # A second period end beside the shareholders' own is no other period: mistyped (Smith-Midland's 23 June 2025,
-    # #3091) or cut again after a fiscal year change.
+    # The group's profit on a second period end beside the shareholders' own is no other period when neither revenue nor
+    # assets stand on it: mistyped (Smith-Midland's 23 June 2025, #3091) or a calendar month end (Fossil).
     taken = [_date.fromisoformat(fact[1]) for fact in own.values()]
-    whole = {p: fact for p, fact in whole.items()
-             if p in own or all(abs((_date.fromisoformat(fact[1]) - day).days) > _TWIN_DAYS for day in taken)}
+    held = {fact[1] for field in ("revenue", "total_assets")
+            for fact in facts_fn(facts, CONCEPTS[field][0], "USD").values()}
+    whole = {p: fact for p, fact in whole.items() if p in own or fact[1] in held
+             or all(abs((_date.fromisoformat(fact[1]) - day).days) > _TWIN_DAYS for day in taken)}
     plain, *others = ([facts_fn(facts, [tag], "USD") for tag in tags] for tags in ((_MINORITY_PART,), *_MINORITY_SETS))
     eps_lines, preferred = ([facts_fn(facts, [tag], "USD") for tag in tags] for tags in (_EPS_LINES, _PREFERRED))
     out, source = dict(own), {}
@@ -1157,9 +1161,20 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
     def of(series: list[dict], period: str) -> list[_Fact]:
         return [f for one in series if (f := one.get(period)) and _same_span(f, whole[period])]
 
+    def no_part(series: list[dict]) -> bool:
+        """Whether ``series`` is not what stands between the two profits: where the filer shows both, they are equal
+        beside it more often than they are its amount apart (ManpowerGroup, March 2018: both 97.0 m, the tag 1.2 m)."""
+        votes = 0
+        for period in own.keys() & whole.keys():
+            if (parts := of(series, period)) and _same_span(own[period], whole[period]):
+                mine, group = own[period][0], whole[period][0]
+                less = functools.reduce(_less, parts, whole[period])[0]
+                votes += (mine == group != less) - (abs(mine - less) < abs(mine - group))
+        return votes > 1      # one alone can be a mistagged quarter (Flutter, March 2024)
+
     def one_quantity(known: dict[str, _Fact]):
         """Whether the group's profit of a period cannot bring a second quantity into the series of ``known``."""
-        newest = max(known, default="")
+        newest = max((p for p in known if source.get(p) != GROUP_ALONE), default="")
         apart = {p: _apart(known[p][0], fact[0]) for p, fact in whole.items() if p in known and known[p][1] == fact[1]}
         shown = sorted(apart)
 
@@ -1173,18 +1188,24 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
         if period not in out and fact.info.get("start") and (part := of(plain, period)):
             out[period], source[period] = _less(fact, *part), LESS_MINORITY
     fills = one_quantity(dict(out))
+    unproven, proven = {}, set()
     for period, fact in whole.items():
         if period in out or not fact.info.get("start"):
             continue
         lines = [f[0] for f in of(eps_lines, period) if f[0]][:1]
         lines += [lines[0] + abs(f[0]) for f in of(preferred, period) if lines]
-        less = [functools.reduce(_less, parts, fact) for series in others if (parts := of(series, period))]
-        found = _pick([*less, fact], lines)
-        # A part no line proves opens no period the group's figure may not fill, and is never the whole profit.
-        if not found and less and _apart(fact[0], fact[0] - less[0][0]) and fills(period):
-            found = less[0]
-        if found:
+        less = {i: functools.reduce(_less, parts, fact) for i, one in enumerate(others) if (parts := of(one, period))}
+        if found := _pick([*less.values(), fact], lines):
             out[period], source[period] = found, GROUP_ALONE if found is fact else LESS_MINORITY
+            proven |= {i for i, f in less.items() if f is found}
+        elif less:
+            unproven[period] = less
+    # A part no line proves opens no period the group's figure may not fill, and is never the whole profit.
+    unlike = {i for i, one in enumerate(others) if i not in proven and no_part(one)}
+    for period, less in unproven.items():
+        fact, found = whole[period], next((f for i, f in less.items() if i not in unlike), None)
+        if found and _apart(fact[0], fact[0] - found[0]) and fills(period):
+            out[period], source[period] = found, LESS_MINORITY
     fills = one_quantity(dict(out))
     for period, fact in whole.items():
         if period not in out and fills(period):
