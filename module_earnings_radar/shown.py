@@ -11,7 +11,7 @@ import statistics
 from datetime import date, datetime, time, timedelta, timezone
 
 from revenuechaser.core import calendar
-from revenuechaser.core.reaction_anchor import session_closes
+from revenuechaser.core.reaction_anchor import session_closes, timing_kind
 
 #: A result this many days from the card's day is the card's own report: the calendar's day can be a guess, and the next
 #: report is a quarter away.
@@ -74,6 +74,26 @@ def reaction_session(report_date: str, accepted) -> str | None:
         session = calendar.next_trading_day(filed.date())
     first = day if calendar.is_trading_day(day) else after
     return session.isoformat() if session in (first, after) else None
+
+
+#: The return since a report whose time nobody states is measured as if it came after the close; the cell says so.
+TIME_NOT_KNOWN = ("Report time not known: measured from the close of the report day. If the report came before the open, "
+                  "that close already holds the first reaction.")
+
+
+def release_time(report_date: str, timing, accepted) -> str:
+    """The calendar's time of the report, corrected by its 8-K: "bmo", "amc", or "" when neither says it (#2990).
+
+    A company files its 8-K with the release or after it, never before it. So an 8-K accepted before the open of the first
+    session that could trade the report settles "before the open", also against the calendar; a later one says "after the
+    close" only where the calendar says nothing. An 8-K of the evening before the report day counts as before the open."""
+    kind = timing_kind(timing) or ""
+    session = reaction_session(report_date, accepted or []) if report_date else None
+    if session is None:
+        return kind
+    day = date.fromisoformat(report_date)
+    first = day if calendar.is_trading_day(day) else calendar.next_trading_day(day)
+    return "bmo" if session == first.isoformat() else kind or "amc"
 
 
 def move_1d(bars, session: str | None) -> float | None:

@@ -763,9 +763,10 @@ class EarningsPipeline:
         detail_json = json.dumps(detail)
 
         # ── Price Action ──
-        price_changes = _compute_price_action(ohlc, own_day, report_time_raw)
-        return_since_er, last_er_label, since_er_chart = _compute_return_since_er(hist, closes, ohlc, since_day,
-            cal_raw.get("report_time") or cal_raw.get("earnings_time") or earn.get("report_time") or report_time_raw)
+        # The company's own 8-K says whether the report came before the open; the calendar often has no time (#2990).
+        released = shown.release_time(own_day, report_time_raw, (self._releases or {}).get(ticker.upper()))
+        price_changes = _compute_price_action(ohlc, own_day, released)
+        return_since_er, last_er_label, since_er_chart = _compute_return_since_er(hist, closes, ohlc, since_day, released)
 
         # ── Scoring ──
         spot = scr.get("close") or earn.get("price") or None
@@ -1706,9 +1707,7 @@ def _compute_return_since_er(hist: list[dict], closes: list[float], ohlc: list[d
     pct = round((today_close / pre_close - 1) * 100, 2)
     anchor_label = f"{pre_date[-5:]} M"  # M = market close (anchor is always a regular session close)
 
-    # Current time label
-    is_market = 9.5 <= now_hour < 16.0
-    now_label = "Market" if is_market else "Post-Mkt"
+    now_label = f"{dates[-1][-5:]} M"  # the last stored close, never a live price
 
     chart_dates = [d for d in dates if d >= pre_date]
     if len(chart_dates) < 2:
@@ -1724,6 +1723,7 @@ def _compute_return_since_er(hist: list[dict], closes: list[float], ohlc: list[d
     chart_json = json.dumps({
         "anchor": anchor_label, "anchor_price": round(pre_close, 2),
         "pct": pct, "now_label": now_label, "points": chart_points,
+        "note": "" if timing_kind(timing) else shown.TIME_NOT_KNOWN,
     })
     return f"{anchor_label}: {pct:+.1f}%", pre_date[-5:], chart_json
 

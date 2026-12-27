@@ -8,7 +8,7 @@ import pytest
 
 from revenuechaser.app import runners
 from revenuechaser.core import calendar
-from revenuechaser.module_earnings_radar import stored_inputs, v2_split
+from revenuechaser.module_earnings_radar import shown, stored_inputs, v2_split
 from revenuechaser.module_earnings_radar.report import _edge_cell, _trade_by_iso
 from revenuechaser.module_earnings_radar.tests import radar_rows
 from revenuechaser.module_earnings_radar.tests.test_shown_fields_2819 import NOW, ROWS, _pipeline
@@ -231,6 +231,37 @@ def test_an_unconfirmed_card_claims_no_report(monkeypatch, rawstore_tmp_db, tmp_
     sections = v2_split.read_page(radar_rows.write_page(tmp_path / "page.html", cards))["sections"]
     assert {r["ticker"]: r["cells"]["datetime"]["t"] for s in sections for r in s["rows"]} == {
         "ZQAA": "12/24 AM unconfirmed", "ZQBB": "12/24 AM"}
+
+
+# ── the return since the report starts at the last close before it ───────────
+
+def _ny(*at) -> datetime:
+    return datetime(*at, tzinfo=calendar.NY).astimezone(timezone.utc).replace(tzinfo=None)
+
+
+@pytest.mark.parametrize("day, timing, accepted, said", [
+    ("2026-12-09", "", (2026, 12, 9, 8, 57), "bmo"), ("2026-12-15", "", (2026, 12, 14, 16, 21), "bmo"),
+    ("2026-12-09", "", (2026, 12, 9, 16, 5), "amc"), ("2026-12-09", "", (2026, 12, 9, 11, 0), ""), ("2026-12-09", "", None, ""),
+    ("2026-12-09", "post-market", (2026, 12, 9, 7, 0), "bmo"),             # the release is out when its 8-K is
+    ("2026-12-09", "pre-market", (2026, 12, 9, 16, 30), "bmo"),            # an 8-K filed late moves nothing
+    ("2026-12-09", "post-market", None, "amc"), ("2026-12-12", "", (2026, 12, 12, 9, 0), "bmo"), ("", "", None, "")])
+def test_the_8k_says_whether_the_report_came_before_the_open(day, timing, accepted, said):
+    assert shown.release_time(day, timing, [_ny(*accepted)] if accepted else []) == said
+    assert accepted or shown.release_time(day, timing, None) == said
+
+
+@pytest.mark.parametrize("timing, accepted, base, known", [
+    ("", (2026, 12, 17, 7, 0), "12-16", True), ("AMC", (2026, 12, 17, 7, 0), "12-16", True),
+    ("", (2026, 12, 17, 16, 5), "12-17", True), ("", None, "12-17", False), ("BMO", None, "12-16", True)])
+def test_since_er_starts_before_the_report(tmp_path, timing, accepted, base, known):
+    p = _pipeline(report="2026-12-17", time=timing)
+    p._releases = {"ZQAA": [_ny(*accepted)] if accepted else []}
+    card = p._score("ZQAA")
+    assert card.last_er_label == base and card.return_since_er.startswith(f"{base} M: ")
+    page = [*radar_rows.cards()[:1]]
+    page[0].since_er_chart = card.since_er_chart
+    cell = v2_split.read_page(radar_rows.write_page(tmp_path / "page.html", page))["sections"][0]["rows"][0]["cells"]["sinceEr"]
+    assert cell.get("tip", "") == ("" if known else shown.TIME_NOT_KNOWN) and cell["line"]["to"] == "12-23 M"
 
 
 # ── R1 once the report is out (#3006) ────────────────────────────────────────

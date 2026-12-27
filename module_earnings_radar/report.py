@@ -1442,7 +1442,8 @@ def _render_since_er_chart(chart_json: str) -> str:
     if now_label:
         svg += f'<text x="{(W-margin):.0f}" y="{H-2}" fill="#8b949e" font-size="6" text-anchor="end">{now_label}</text>'
     svg += '</svg>'
-    return f'<div style="text-align:center">{svg}</div>'
+    note = f' title="{esc(data["note"])}"' if data.get("note") else ""
+    return f'<div style="text-align:center"{note}>{svg}</div>'
 
 
 # Rule-key -> short tag used on the board (Why chips, drawer audit).

@@ -120,15 +120,13 @@ class TestSinceErNewYorkClock:
         label, _, _ = _compute_return_since_er([], [103.0], bars, "2026-08-12", "AMC")
         assert label != ""
 
-    def test_now_label_follows_the_new_york_session(self, clock):
+    @pytest.mark.parametrize("now", ["2026-08-12T14:00:00", "2026-08-12T21:00:00", "2026-08-15T15:18:00"])   # open, evening, Saturday
+    def test_the_last_point_is_named_by_its_own_close(self, clock, now):
         import json
         bars = _bars(("2026-08-10", 101.0), ("2026-08-11", 102.0), ("2026-08-12", 103.0))
-        clock("2026-08-12T14:00:00")   # 10:00 ET: market open
+        clock(now)
         chart = json.loads(_compute_return_since_er([], [103.0], bars, "2026-08-11", "AMC")[2])
-        assert chart["now_label"] == "Market"
-        clock("2026-08-12T21:00:00")   # 17:00 ET: post-market
-        chart = json.loads(_compute_return_since_er([], [103.0], bars, "2026-08-11", "AMC")[2])
-        assert chart["now_label"] == "Post-Mkt"
+        assert chart["now_label"] == "08-12 M", "a stored close was called a live price"
 
     def test_today_is_the_new_york_date_not_the_utc_date(self, clock):
         # 01:00 UTC on the 13th is still the evening of the 12th in New York, so an
