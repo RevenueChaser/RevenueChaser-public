@@ -547,3 +547,45 @@ def test_a_mark_the_builder_no_longer_makes_leaves_a_closed_quarter(builder):
     assert store.read_breaks(["AAA", "BBB"]) == want
     store.sync()
     assert store.stored_breaks() == want
+
+
+def _held(shares, value, holders, closed=True):
+    return {**_cell(shares, closed=closed), "value": value, "holders": holders}
+
+
+def test_a_company_that_changed_its_ticker_stands_once_2998(builder):
+    """FULC became SLTE: the build gives SLTE the whole history, and the closed quarter keeps FULC's cell, the same
+    78.6 m shares. GONE is delisted and has no successor. TINY and TWIN each have one holder with the same line."""
+    fulc = {P1: _held(70.0, 700.0, 180), Q1: _held(78.6, 800.0, 200)}
+    builder["totals"] = {"FULC": fulc, "GONE": {Q1: _held(5.0, 50.0, 30)}, "TINY": {Q1: _held(1.0, 1000.0, 1)}}
+    builder["breaks"] = {"FULC": [_brk(Q1, 4.0)], "GONE": [_brk(Q1, 6.0)]}
+    store.sync()
+    builder["stamp"] = "build-2"
+    builder["totals"] = {"SLTE": {**fulc, Q2: _held(80.0, 900.0, 210, closed=False)}, "TWIN": {Q1: _held(1.0, 1000.0, 1)}}
+    builder["breaks"] = {"SLTE": [_brk(Q1, 4.0)]}
+    want = {"SLTE", "GONE", "TINY", "TWIN"}
+
+    assert set(engine.load_totals()) == want, "the stale file, read through"
+    totals, breaks, written = store.sync()
+    assert written and set(totals) == want and set(breaks) == {"SLTE", "GONE"}
+    assert set(store.stored_totals()["FULC"]) == {P1, Q1}, "the stored copies stay"
+    totals, breaks, written = store.sync()
+    assert not written and set(totals) == want and set(breaks) == {"SLTE", "GONE"}
+    assert set(engine.load_totals()) == want
+    assert store.read_ticker("FULC") == {} and set(store.read_ticker("SLTE")) == {P1, Q1, Q2}
+    assert set(store.read_breaks(["FULC", "SLTE", "GONE"])) == {"SLTE", "GONE"}
+
+    # A later build restates SLTE's closed quarter; the file's own cell of it is still FULC's twin.
+    builder["stamp"] = "build-3"
+    builder["totals"]["SLTE"] = {**builder["totals"]["SLTE"], Q1: _held(99.0, 990.0, 201)}
+    assert set(store.sync()[0]) == want
+
+
+def test_a_file_from_before_2998_finds_the_renamed_names_on_the_same_build(builder):
+    """The code can be deployed on a day whose build the file already holds; the next Fetch must not wait for a new one."""
+    cell = {Q1: _held(78.6, 800.0, 200)}
+    builder["totals"] = {"FULC": cell}
+    store.sync()
+    builder["totals"] = {"SLTE": cell}
+    rawstore.atomic(lambda tx: tx.execute(f"DELETE FROM {store.META} WHERE key = ?", [store.RENAMED_KEY]), db=store.DB)
+    assert set(store.sync()[0]) == {"SLTE"}
