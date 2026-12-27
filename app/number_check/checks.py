@@ -135,20 +135,28 @@ _SPLITS = (1.5, 1 / 1.5, 1.25, .8, *range(1, 101), *(1 / n for n in range(2, 101
 
 def _price_delta(con):
     """13F's Price Δ = the change of the price the filers themselves reported, first to last quarter (#2988). Theirs is the
-    median value per share over the filers that hold the name among their 25 largest."""
+    median value per share over the filers that hold the name among their 25 largest.
+
+    The board is read from v2's files: a restart of the dashboard drops v1's until somebody opens the page."""
     from revenuechaser.app import runners
-    from revenuechaser.core.reporting_common import payload_path
-    path = payload_path(runners.SEC_13F_LATEST)
-    as_of = _written(path)
-    page = json.loads(gzip.decompress(path.read_bytes()))
-    at, shares = page["cols"].index("price_delta"), {c[3:]: i for i, c in enumerate(page["cols"]) if c.startswith("sh_")}
+    from revenuechaser.core import v2_envelope, v2_parts
+
+    def read(path: Path) -> dict:
+        return json.loads(gzip.decompress(path.read_bytes()))
+    envelope = v2_envelope.envelope_path(runners.SEC_13F_LATEST)
+    as_of, view = _written(envelope), read(envelope)
+    detail = view["data"]["parts"]["detail"]
+    parts = [read(path) for key, path in v2_parts.existing(runners.SEC_13F_LATEST).items() if key.startswith(detail["prefix"])]
+    if len(parts) != detail["buckets"] or any(part["built_at"] != view["built_at"] for part in parts):
+        raise NoInput("13F files half written")                 # a draw's files are replaced one by one
+    at, shares = detail["cols"].index("price_delta"), {c[3:]: i for i, c in enumerate(detail["cols"]) if c.startswith("sh_")}
     first, last = min(shares), max(shares)
     held = {(ticker, period): rest for ticker, period, *rest in con.execute(
         """SELECT h.ticker, strftime(h.period, '%Y-%m-%d'), median(h.value / h.shares), CAST(any_value(t.shares) AS DOUBLE)
            FROM ownership.sec13f_filer_holdings h JOIN ownership.sec13f_ticker_period t USING (ticker, period)
            WHERE h.value > 0 AND h.shares > 0 AND t.shares > 0 GROUP BY 1, 2 HAVING count(*) >= ?""", [FILERS]).fetchall()}
     rows = []
-    for ticker, _, _, cells, *_ in page["rows"]:
+    for ticker, _, _, cells, *_ in (row for part in parts for row in part["data"]["rows"].values()):
         shown, ends = cells[at][1], [(cells[shares[q]][1], held.get((ticker, q))) for q in (first, last)]
         if shown is None or not all(n and stored for n, stored in ends):
             continue

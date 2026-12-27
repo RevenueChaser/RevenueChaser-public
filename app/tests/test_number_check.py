@@ -16,9 +16,9 @@ import pytest
 
 from revenuechaser.app import dashboard, runners
 from revenuechaser.app.number_check import checks as number_check
-from revenuechaser.core import automations, job_lock
+from revenuechaser.core import automations, job_lock, v2_envelope, v2_parts
 from revenuechaser.core.calendar import AMS
-from revenuechaser.core.reporting_common import payload_path
+from revenuechaser.core.reporting_common import write_board
 from revenuechaser.module_earnings_radar.tests import radar_rows
 from revenuechaser.module_spx_gamma import config as spx_config
 from revenuechaser.rcdata import ops, serving
@@ -133,11 +133,11 @@ def pages(points: float = 60.0) -> None:
     full = radar_rows.cards()[0]
     radar_rows.write_page(page, [replace(full, ticker=t, earnings_date=date(2026, 12, day), report_time_label=half,
                                            day_state="unconfirmed" if t == "ZQJJ" else "") for t, (day, half) in CARDS.items()])
-    f13 = payload_path(runners.SEC_13F_LATEST)
     cells = {"ZQAA": (1, 1, 419.6), "ZQBB": (4, 4, 10.0), "ZQCC": (1.07, 1, 50.0), "ZQDD": (1, 1, 90.0), "ZQEE": (1, 1, None)}
-    f13.write_bytes(gzip.compress(json.dumps({"cols": ["sh_2026-06-30", "sh_2026-09-30", "price_delta"], "rows": [
-        [t, t, "", [["", a], ["", b], ["", shown]]] for t, (a, b, shown) in cells.items()]}).encode()))
-    for path in (page, f13):
+    rows = [{t: [t, t, "", [["", a], ["", b], ["", shown]]]} for t, (a, b, shown) in cells.items()]
+    write_board(runners.SEC_13F_LATEST, "", extras={"ix-000": {}, **{f"rows-{i:03x}": {"rows": row} for i, row in enumerate(rows)}},
+                envelope_data={"parts": {"detail": {"prefix": "rows-", "buckets": 5, "cols": ["sh_2026-06-30", "sh_2026-09-30", "price_delta"]}}})
+    for path in (page, v2_envelope.envelope_path(runners.SEC_13F_LATEST)):
         os.utime(path, (datetime(2026, 12, 27, 9, tzinfo=AMS).timestamp(),) * 2)
     snapshot = spx_config.PARSED_ROOT / CHRISTMAS_EVE.isoformat() / "snapshot.json"
     snapshot.parent.mkdir(parents=True, exist_ok=True)
@@ -266,6 +266,17 @@ def test_news_after_an_early_close_belongs_to_the_next_session(world, clock):
               ("UPDATE filing_item SET filing_date = '2026-12-28' WHERE cik = '99'",))
         number_check.main()
         assert said(asked()["radar"]) == named
+
+
+def test_a_13f_draw_half_written_is_not_judged(world):
+    """The files of two draws stand side by side while the second is written: their rows are no board."""
+    part = v2_parts.part_path(runners.SEC_13F_LATEST, "rows-000")
+    part.write_bytes(gzip.compress(json.dumps({**json.loads(gzip.decompress(part.read_bytes())), "built_at": "later"}).encode()))
+    number_check.main()
+    assert (asked()["price_delta"]["state"], asked()["price_delta"]["why"]) == ("no input", "13F files half written")
+    part.unlink()
+    number_check.main()
+    assert asked()["price_delta"]["state"] == "no input"
 
 
 def test_a_check_that_cannot_judge_says_why_and_keeps_the_last_names(world, clock, monkeypatch):
