@@ -720,17 +720,19 @@ def test_a_parent_relationship_with_no_start_date_names_none(sets, monkeypatch):
 
 # ── #3018: a company's debt stands under its stock, never under its listed note ─────────────────────────────────
 
-def _stock_debt(sets, monkeypatch, spine, holds, shares=(), parents=()):
+def _stock_debt(sets, monkeypatch, spine, holds, shares=(), parents=(), undated=()):
     """``{ticker: (value_usd, via_parent_usd)}`` of one fund's one report (31 Jul 2026) with the debt lines ``holds``
     ``[(cusip, value, lei[, asset category])]``, over a spine file of ``[(ticker, cik, cusip,
-    security_type, tier)]``. Each of ``shares`` ``(cusip, lei)`` is held on three long-equity lines, which ties the LEI to the CUSIP's ticker; ``parents`` are
+    security_type, tier[, name])]``; the lines of a CUSIP in ``undated`` have a debt row and no maturity. Each of
+    ``shares`` ``(cusip, lei)`` is held on three long-equity lines, which ties the LEI to the CUSIP's ticker;
+    ``parents`` are
     GLEIF's ``(child, parent, kind)``."""
     path = serving.live_path("spine")
     path.parent.mkdir(parents=True, exist_ok=True)
     with duckdb.connect(str(path)) as con:
         con.execute("CREATE TABLE security (ticker TEXT, cik TEXT, cusip TEXT, security_type TEXT, tier TEXT, "
                     "name TEXT)")
-        con.executemany("INSERT INTO security VALUES (?, ?, ?, ?, ?, NULL)", spine)
+        con.executemany("INSERT INTO security VALUES (?, ?, ?, ?, ?, ?)", [(*r, None)[:6] for r in spine])
     debt = [_ph(f"D{i}", f"Issuer {i}", cusip, value, *rest) for i, (cusip, value, *rest) in enumerate(holds)]
     equity = [(PARENT_ACC, f"E{i}{n}", "Share", lei, "Share", cusip, "1", "NS", "USD", "10", "0.1", "Long", "EC",
                "CORP", "US") for i, (cusip, lei) in enumerate(shares) for n in range(3)]
@@ -738,7 +740,8 @@ def _stock_debt(sets, monkeypatch, spine, holds, shares=(), parents=()):
             "REGISTRANT": [(PARENT_ACC, "36405", "FUND ONE")],
             "FUND_REPORTED_INFO": [(PARENT_ACC, "Income One", "S000000001", "100", "100")],
             "FUND_REPORTED_HOLDING": debt + equity, "IDENTIFIERS": [],
-            "DEBT_SECURITY": [(h[1], "01-JUN-2030", "Fixed", "9.25", "N", "", "") for h in debt]}
+            "DEBT_SECURITY": [(h[1], "" if h[5] in undated else "01-JUN-2030", "Fixed", "9.25", "N", "", "")
+                              for h in debt]}
     sets.routes.insert(0, (FOLDER + NEW, _zip(DEBT_TABLES, rows), 200, {}))
     _run()
     if parents:
@@ -822,6 +825,15 @@ def test_a_line_over_the_counter_is_the_companys_listed_stock(sets, monkeypatch)
     assert _stock_debt(sets, monkeypatch, spine, [("404280AA1", "100", "N/A"), ("G4634UAA1", "6", "N/A"),
                                                   ("555555AA1", "3", L1)],
                        [("222222200", L2)], [(L1, L2, "ULTIMATELY")]) == {"HSBC": (106.0, 0.0), "OTCA": (3.0, 0.0)}
+
+
+def test_a_share_with_an_empty_debt_row_is_not_debt(sets, monkeypatch):
+    """#3104: up to the 2024q1 set Empower's funds wrote a debt row with no maturity for every stock they held, $22-69bn
+    a quarter. An equity-linked note (a share by category, with a maturity) and a bond with no maturity stay."""
+    spine = [("AAA", "1", "111111100", "common", "A")]
+    assert _stock_debt(sets, monkeypatch, spine,
+                       [("111111100", "500", "N/A", "EC"), ("111111AA1", "10", "N/A", "EC"), ("111111AB9", "3", "N/A")],
+                       undated=("111111100", "111111AB9")) == {"AAA": (13.0, 0.0)}
 
 
 def test_a_mortgage_backed_security_is_not_the_companys_debt(sets, monkeypatch):
