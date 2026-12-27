@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from datetime import date
 
 import httpx
 
@@ -48,7 +49,10 @@ _WAIT_S = 100 * 60                      # under the units' 2 h limit; the job it
 _BOARD_WAIT_S = {"relatedness": 230 * 60, "news": 40 * 60, "news-reading": 20 * 60, "news-earnings": 20 * 60,
                  "news-sentiment": 10 * 60,
                  # Portfolio (hourly, #1818) has a 30 min unit limit: ten are left for a report IBKR is still making.
-                 "portfolio": 20 * 60}
+                 "portfolio": 20 * 60,
+                 # The Earnings Radar's record keeps asking to New York's open (15:30 Amsterdam) also from 12:38 on: the timer
+                 # starts no second call while this one runs, so a wait that ended earlier would lose the day.
+                 "earnings-record": 170 * 60}
 
 # board -> the dashboard's job route (app/dashboard.py ``jobs.register``)
 ROUTES = {
@@ -97,6 +101,10 @@ FORM: dict[str, dict[str, str]] = {"relatedness": {"usd_cap": "10"}, "portfolio"
 NEEDS_SESSION = frozenset(ROUTES) - {"news", "news-earnings", "news-reading", "news-sentiment", "portfolio",
                                      "relatedness"}
 
+#: The boards that look for that bar again until their deadline or New York's open, where the others look once: a Fetch not
+#: made today is made tomorrow, a session without a record stays empty.
+KEEPS_ASKING = frozenset({"earnings-record"})
+
 
 def _wait_idle(deadline: float) -> list[str]:
     """Poll ``/api/idle`` until it says idle (``[]``) or ``deadline`` passes (the last reasons). The builder runs
@@ -119,19 +127,31 @@ def _wait_idle(deadline: float) -> list[str]:
         time.sleep(_POLL_S)
 
 
+def _wait_ready(board: str, deadline: float) -> tuple[date, str | None]:
+    """The latest complete session, and why ``board`` cannot run on it (``None``: it can)."""
+    while True:
+        busy = _wait_idle(deadline)
+        session = calendar.latest_complete_session()
+        if busy:
+            return session, "store busy: " + "; ".join(busy)
+        if board in KEEPS_ASKING and calendar.in_us_session_window():
+            return session, "the New York session is open"
+        if board not in NEEDS_SESSION or ledger.d01_has_session(session, "SPY"):
+            return session, None
+        if board not in KEEPS_ASKING or time.monotonic() > deadline:
+            return session, f"the prices store has no complete SPY bar for {session}"
+        time.sleep(3 * _POLL_S)
+
+
 def run(board: str) -> int:
     deadline = time.monotonic() + _BOARD_WAIT_S.get(board, _WAIT_S)
     try:
-        busy = _wait_idle(deadline)
+        session, reason = _wait_ready(board, deadline)
     except (httpx.HTTPError, ValueError) as exc:
         print(json.dumps({"board": board, "status": "dashboard_down", "error": str(exc)}))
         return 1
-    if busy:
-        print(json.dumps({"board": board, "status": "not_ready", "reason": "store busy: " + "; ".join(busy)}))
-        return EXIT_NOT_READY
-    session = calendar.latest_complete_session()
-    if board in NEEDS_SESSION and not ledger.d01_has_session(session, "SPY"):
-        print(json.dumps({"status": "not_ready", "reason": f"the prices store has no complete SPY bar for {session}"}))
+    if reason:
+        print(json.dumps({"board": board, "status": "not_ready", "reason": reason}))
         return EXIT_NOT_READY
     route = ROUTES[board]
     try:
