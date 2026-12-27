@@ -267,7 +267,8 @@ def _cap(ticker: str, security_id: str, sessions: list) -> dict:
     avo 27 Dec 2026). Not ``read.latest_market``: that one looks through every security for the ticker's, half a second for this one name."""
     traded = set(sessions)                              # a carried-forward row is no session, so its cap is none either
     rows = read.market_cap([security_id], start=sessions[-1] - timedelta(days=read.LATEST_WITHIN_DAYS))
-    own = (next(iter(read.identity([ticker])), None) or {}).get("security_type") in universe.EXCLUDED_TYPES
+    own = ((next(iter(read.identity([ticker])), None) or {}).get("security_type") in universe.EXCLUDED_TYPES
+           or bool(read.etf_names([ticker])))           # QQQ and TLT stand only in the fund table
     newest = next((r for r in reversed(rows) if r["market_cap"] is not None and r["session_date"] in traded), None)
     return {} if newest is None else {"market_cap": newest["market_cap" if own else "issuer_market_cap"],
                                       "session_date": newest["session_date"]}

@@ -209,6 +209,10 @@ def test_a_fund_s_cap_is_its_own(served, monkeypatch):
     days = [r["session_date"] for r in rows.caps([rows.SECURITY], start=rows.date(2026, 12, 8))]
     assert company._cap(TICKER, rows.SECURITY, [rows.date(2026, 12, 21), rows.date(2026, 12, 22)]) == {
         "market_cap": 4.1e11, "session_date": days[1]}
+    # QQQ and TLT are no company list rows: only the fund table knows them, and their cap was gone (live read, 27 Dec 2026)
+    monkeypatch.setattr(company.read, "identity", lambda tickers: [])
+    monkeypatch.setattr(company.read, "etf_names", lambda tickers: [{"ticker": t, "name": "Invented Index Fund"} for t in tickers])
+    assert company._cap(TICKER, rows.SECURITY, [rows.date(2026, 12, 21), rows.date(2026, 12, 22)])["market_cap"] == 4.1e11
 
 
 def test_the_returns_are_watch_lists_and_the_rest_is_worked_out_from_the_same_closes(served, monkeypatch):
