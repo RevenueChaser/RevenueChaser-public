@@ -5,10 +5,11 @@ table of its own, so these tests answer at the board's one reader (``service_fix
 rows the gate would read back.
 """
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
+from revenuechaser.core import config as core_config, earnings_dates
 from revenuechaser.module_relatedness import engine
 from revenuechaser.module_relatedness.tests import service_fixture as svc
 
@@ -39,6 +40,19 @@ def test_a_whole_board_refresh_renders_the_saved_payload_when_no_profile_is_newe
     _profiles(monkeypatch, (NOW - timedelta(seconds=13)).timestamp())
     _run_must_not_happen(monkeypatch)
     assert engine.run(no_fetch=True, provider="deepseek", model="deepseek-flash") == saved
+
+
+def test_the_saved_payload_gets_todays_earnings_dates(tmp_path, monkeypatch):
+    """#3021: the saved scores stand for up to a week, the report dates move meanwhile."""
+    _saved(tmp_path, monkeypatch)
+    _profiles(monkeypatch, (NOW - timedelta(seconds=13)).timestamp())
+    _run_must_not_happen(monkeypatch)
+    core_config.MARKET_DIR.mkdir(parents=True, exist_ok=True)
+    (core_config.MARKET_DIR / "fundamentals.duckdb").touch()
+    served = {"AAPL": date(2027, 1, 28)}
+    monkeypatch.setattr(earnings_dates, "calendar_next_dates", lambda *a: dict(served))
+    day = engine.run(no_fetch=True)["companies"][0]["earnings_date"]
+    assert day == earnings_dates.epoch(date(2027, 1, 28))
 
 
 def test_a_newer_profile_rescored(tmp_path, monkeypatch):
