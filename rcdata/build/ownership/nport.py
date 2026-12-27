@@ -1277,8 +1277,8 @@ class Nport:
         """``fund_debt_holding`` (#1925) from every typed quarter with ``debt.parquet``, one quarter at a time: each
         fund's newest report of the quarter (:data:`FUND_KEY`: its series, else its registrant), if it ends no
         earlier than :data:`DEBT_LEAD_MONTHS` before the quarter's first day, and its long holdings with a debt row
-        and a value other than 0, a mortgage-backed security left out (``ABS-MBS``: a claim on a pool of home loans, not
-        the company's borrowing), summed per listed company under **one ticker, its stock's** (#3018): the stock of
+        and a value other than 0, a mortgage-backed security left out (``ABS-MBS``: a claim on a pool of mortgages, not the
+        company's borrowing), summed per listed company under **one ticker, its stock's** (#3018): the stock of
         the holding's CUSIP-6 (:func:`_stock_of`: the issuer number's own stock, else its registrant's), else of its
         LEI (``_np_lei``), else of its issuer's GLEIF parent (``_np_parent`` #1925: the one ACTIVE ultimate parent that
         started on or before the report date, else the direct parent; a parent whose LEI one ticker carries comes before
@@ -1291,6 +1291,8 @@ class Nport:
 
         This rule reproduces TickerInside's 2026q3 figures for Beignet Investor and CoreWeave from the same set
         (claude-coordinator ``store_ownership/notes/2026-12-11_1636_1925-nport-debt-vs-tickerinside.md``).
+        shortcut: the funds' own category decides what is mortgage-backed. A mortgage REIT's own trusts go too (MFA,
+        ADAM), and some mortgage pools stay under another ``ABS-*`` kind; upgrade if a board needs either name exact.
         shortcut: today's CUSIP-6 and LEI maps name every quarter, and the newest GLEIF Relationship Record's ACTIVE
         rows stand in for dated relationships (a child with two parents of one kind names none, and a relationship
         later marked INACTIVE stops naming older reports); the parent's LEI must be one ``_np_lei`` gives a ticker.
