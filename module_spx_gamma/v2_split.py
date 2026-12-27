@@ -366,7 +366,8 @@ def _volatility_rows(c: dict) -> list[list]:
     if c["realized_vol"]:
         r = c["realized_vol"]
         rows.append(["Realized vs Implied", na if old.get("realized_vol") else
-                     f"IV {num(r.get('implied_volatility'), '{:.1%}')} · RV {num(r.get('realized_volatility'), '{:.1%}')}",
+                     f"IV {num(r.get('implied_volatility'), '{:.1%}')}" + (f" (quoted {r['date']})" if r.get("date") else "")
+                     + f" · RV {num(r.get('realized_volatility'), '{:.1%}')}" + (" (the 30 days after it)" if r.get("date") else ""),
                      "VRP posture: IV premium over realized = vol selling gets paid."])
     if c["vrp"]:
         rows.append(["Variance Risk Premium", na if old.get("vrp") else

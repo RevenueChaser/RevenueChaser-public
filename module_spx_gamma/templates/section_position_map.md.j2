@@ -151,7 +151,8 @@ Volatility calendar to the target day (Amsterdam time):
 {% endif %}
 {% if skew %}Skew (25-delta put minus call IV): 0DTE **{{ skew.get('put_bias_0dte') | fmtnum('{:.1%}') }}** · 1M **{{ skew.put_bias_1m | fmtnum('{:.1%}') }}** · 3M **{{ skew.put_bias_3m | fmtnum('{:.1%}') }}** — *({{ skew.note }})*
 {% endif %}
-{% if realized_vol %}Realized vs Implied: IV **{{ realized_vol.implied_volatility | fmtnum('{:.1%}') }}** · RV **{{ realized_vol.realized_volatility | fmtnum('{:.1%}') }}**
+{% if realized_vol %}Realized vs Implied: IV **{{ realized_vol.implied_volatility | fmtnum('{:.1%}') }}**{% if realized_vol.date %} (quoted {{ realized_vol.date }}){% endif %} · RV **{{ realized_vol.realized_volatility | fmtnum('{:.1%}') }}**{% if realized_vol.date %} (the 30 days after it){% endif %}
+
 {% endif %}
 {% if vrp %}Variance Risk Premium: **{{ vrp.risk_premium | fmtnum('{:.2%}') }}** (rank {{ vrp.rank | fmtnum('{:,.2f}') }})
 {% endif %}

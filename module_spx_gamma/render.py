@@ -629,7 +629,7 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         "options_volume": snapshot.get("options_volume"),
         "vol_term": _vol_term_rows(snapshot),
         "vrp": snapshot.get("variance_risk_premium"),
-        "realized_vol": snapshot.get("realized_vol"),
+        "realized_vol": _realized_pair(snapshot),
         "skew": snapshot.get("skew"),
         "vix": snapshot.get("vix"),
         "vega_flow": snapshot.get("vega_flow"),
@@ -821,7 +821,7 @@ def glance(snapshot: dict, historical: dict) -> dict:
         return _pts(v - spot) if (v is not None and spot is not None) else ""
     rv, ivr, st, ov = (snapshot.get("realized_vol") or {}, snapshot.get("iv_rank") or {},
                        snapshot.get("straddle_move") or {}, snapshot.get("options_volume") or {})
-    iv = rv.get("implied_volatility")
+    iv = rv.get("iv30", rv.get("implied_volatility"))
     iv_cell = ("n/a (historical)" if historical.get("realized_vol") and iv is not None
                else f"{iv:.1%}" if iv is not None else "n/a")
     rank = ivr.get("iv_rank_1y")
@@ -838,6 +838,12 @@ def glance(snapshot: dict, historical: dict) -> dict:
         {"label": "HVL (flip)", "value": fmt_level(flip), "note": ("chain OI · zero gamma" if _from_chain(snapshot)
                                                          else f"UW OI · vol {fmt_level(levels.get('gamma_flip_vol'))}")},
         {"label": "Call wall", "value": fmt_level(levels.get("upper_resistance_band")),
+def _realized_pair(snapshot: dict) -> dict | None:
+    """The realized vs implied row; None when the day has only its own implied vol (#3045)."""
+    rv = snapshot.get("realized_vol") or {}
+    return rv if rv.get("realized_volatility") is not None else None
+
+
          "note": dist(levels.get("upper_resistance_band"))},
         {"label": "Put wall", "value": fmt_level(levels.get("lower_support_band")),
          "note": dist(levels.get("lower_support_band"))},
