@@ -68,7 +68,7 @@ class EaAnswer(o: JsonObject) {
 class EaRead(val answer: EaAnswer? = null, val failed: String = "")
 fun parseAround(code: Int, body: String): EaRead {
     val o = runCatching { Json.parseToJsonElement(body).jsonObject }.getOrNull()
-    if (code in 200..299 && o != null && o["reports"] is JsonArray) return EaRead(EaAnswer(NOTHING))
+    if (code in 200..299 && o != null && o["reports"] is JsonArray) return EaRead(EaAnswer(o))
     return EaRead(failed = listOf("error", "detail").firstNotNullOfOrNull { key -> o?.txt(key)?.ifEmpty { null } } ?: "HTTP $code")
 }
 
