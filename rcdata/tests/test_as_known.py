@@ -140,6 +140,9 @@ def test_a_file_older_than_the_span_is_not_read_as_no_price():
     with pytest.raises(LookupError, match="no session from 2026-11-04"):
         as_known.prices(["000001:01"], date(2026, 11, 4), date(2026, 11, 5))
     assert _closes(date(2026, 11, 4), date(2026, 11, 6)) == [("2026-11-04", 10.0, 100.0)]
+    _keep_prices("2026-11-09T05:00", _row("2026-11-06"))
+    with pytest.raises(LookupError, match="no session from 2026-11-07"):       # a Saturday: its first session is the 9th
+        as_known.prices(["000001:01"], date(2026, 11, 7), date(2026, 11, 10))
 
 
 def test_an_id_without_a_price_is_in_the_answer():

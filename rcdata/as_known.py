@@ -18,14 +18,15 @@ a second history in the stores (avo, 27 Dec 2026). No board and no build reads t
 - **How far back:** SEC facts to any day. A day before that company's own first read (5 Nov 2026 at the earliest) is cut
   from its oldest file by the filing date: what the public knew, not our store, and ``read_at`` is then after ``day``.
   Prices only after their first read, 28 Oct 2026: Compustat does not say when it changed a row. Files asked before
-  3 Nov 2026 were not asked for the exchanges 17 and 21 (Arca, BATS), so a security there has no price in them.
+  the exchanges 17 and 21 (Arca, BATS) joined the query (on ``main`` since 5 Nov 2026; the sidecar's ``query`` says
+  which) hold no price for a security there.
 
 Every row names its file and when it was read, for the input list of the test.
 """
 from __future__ import annotations
 
 from collections.abc import Iterable
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from ..core.calendar import NY, next_trading_day
@@ -52,8 +53,9 @@ def _opens(day: date) -> datetime:
 
 def facts(ciks: Iterable[str], day: date) -> dict[str, list[dict] | None]:
     """The figures of ``fundamental_fact`` per CIK as the SEC's file gave them before ``day``, without the store's own
-    columns (source, build stamps, ``preliminary``); a derived row has no ``first_*`` keys. ``[]`` when the file gives no
-    figure for that day (nothing filed yet, or no tag or exchange rate we can read), ``None`` without a raw file.
+    columns (source, build stamps, ``preliminary``). A row that no single filing reported (derived, year to date) has no
+    ``first_*`` keys. ``[]`` when the file gives no figure for that day (nothing filed yet, or no tag or exchange rate
+    we can read), ``None`` without a raw file.
 
     A CIK's own filings only: ask the predecessor's CIK for what a reorganised company filed before.
     """
@@ -97,7 +99,8 @@ def prices(ids: Iterable[str], first: date, day: date) -> dict[str, list[dict]]:
                                   f"{reads[0][0]:%Y-%m-%d %H:%M} New York" if reads else
                                   f"Compustat's prices of {year} were never read")
             read_at, raw = known[-1]
-            if read_at.date() <= first:   # else every id would look like one without a price
+            # Else every id would look like one without a price. No file is older than 2026, the calendar is not endless.
+            if read_at.date() <= next_trading_day(max(first, date(2026, 1, 1)) - timedelta(days=1)):
                 raise LookupError(f"the newest prices known before {day} were read {read_at:%Y-%m-%d %H:%M} New York: "
                                   f"they hold no session from {first}")
             # One row a session, picked as the build picks it (``wrds_history._convert``).
