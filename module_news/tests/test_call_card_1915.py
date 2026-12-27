@@ -20,13 +20,13 @@ def store(monkeypatch):
     """A fake store: ``reads[cik]`` is the newest read row, ``calls`` the stored calls, ``spine`` the industries."""
     from revenuechaser.core import universe
     from revenuechaser.rcdata import read
-    s = {"ciks": {"ACME": "1", "PEER": "2", "OTHR": "3"}, "reads": {}, "calls": ["ACME", "PEER", "OTHR"],
+    s = {"ciks": {"ACME": "1", "PEER": "2", "OTHR": "3"}, "reads": {}, "second": {}, "calls": ["ACME", "PEER", "OTHR"],
          "spine": {"ACME": GicsPath("Technology", "Software"), "PEER": GicsPath("Technology", "Software"),
                    "OTHR": GicsPath("Energy", "Oil")}}
     monkeypatch.setattr(read, "fundamental_companies",
                         lambda ts: [{"ticker": t, "cik": s["ciks"][t]} for t in ts if t in s["ciks"]])
-    monkeypatch.setattr(read, "sec_reads", lambda ciks, q: [s["reads"][c] for c in ciks if c in s["reads"]]
-                        if q == "earnings.call" else [])
+    monkeypatch.setattr(read, "sec_reads", lambda ciks, q: [rows[c] for c in ciks if c in rows] if
+                        (rows := {"earnings.call": s["reads"], "earnings.call_second": s["second"]}.get(q)) else [])
     monkeypatch.setattr(read, "earnings_transcript_calls", lambda: [{"ticker": t} for t in s["calls"]])
     monkeypatch.setattr(universe, "spine_gics", lambda ts: {t: s["spine"][t] for t in ts if t in s["spine"]})
     return s
@@ -97,7 +97,7 @@ def test_the_foot_counts_only_the_rows_the_card_draws(store):
 
 def test_the_questions_stand_on_the_card_with_the_speaker(store, monkeypatch):
     """#2719: ``-5``; a read of its own shape, and what no page shows stays out (every part shown, whatever the audit hides)."""
-    monkeypatch.setattr(call_card, "HIDDEN_PARTS", {})
+    monkeypatch.setattr(call_card, "SECOND_LOOK", {})
     monkeypatch.setattr(call_card, "NEW_MARK_HIDDEN", frozenset())
     monkeypatch.setattr(call_card, "AUDITED", frozenset({"earnings.call-5"}))
     row = {"source": "T3", "quote": "words", "speaker": "Ann Lee", "role": "management"}
@@ -140,6 +140,31 @@ def test_what_missed_its_line_in_the_audit_of_a_5_read_is_not_shown(store):
         assert [t in page for t in ("Half one", "Unmarked one", "Cut", "Demand", " new ")] == [not hidden] * 5
         assert (c["peers"] == []) is hidden
         assert ("The guide's direction, reasons, half-answered questions and the \"new\" mark of a risk of this read are not shown" in page) is hidden
+
+
+def test_a_reason_and_the_direction_of_a_5_read_stand_as_the_second_look_left_them(store, monkeypatch):
+    """#2719: only a confirmed reason and an agreed direction are shown, on the card and in the note on peers."""
+    monkeypatch.setattr(call_card, "AUDITED_SECOND", frozenset({("second-1", "m")}))
+    causes = [{"subject": s, "reason": f"{s} why", "direction": "up", "source": "T3", "quote": f"{s} said"} for s in ("Sales", "Costs")]
+    answer = _answer(guide_direction={"value": "cut", "source": "R1", "quote": "lowers"}, cause=causes,
+                     checked={"kept": 3, "dropped": 1, "release": True})
+    acc = "ACME:2026Q3+0000000001-26-000001"
+    look = {"cik": "1", "accession": acc, "prompt_version": "second-1", "model": "m", "answer": {"direction": "cut", "reasons": [
+        {"subject": "Sales up", "quote": "Sales said", "verdict": "says_why"}, {"subject": "Costs up", "quote": "Costs said", "verdict": "split"}]}}
+    store["reads"] = {"1": _row("1", answer, version="earnings.call-5"), "2": _row("2", answer, version="earnings.call-5", acc="PEER:2026Q3")}
+    store["second"] = {"1": look, "2": {**look, "cik": "2", "accession": "PEER:2026Q3"}}
+    c = call_card.card("ACME")
+    page = _flat(call_card.blocks(c))
+    assert ("Sales why" in page, "Costs why" in page, "Cut" in page) == (True, False, True)
+    assert "2 the text did not support" in page and "reasons" not in page and [p["direction"] for p in c["peers"]] == ["cut"]
+    # another direction in either reading: none is shown; a look at another call or by a model not tried counts as none
+    store["second"] = {"1": {**look, "answer": {**look["answer"], "direction": "raise"}}}
+    page = _page()
+    assert "Sales why" in page and "Cut" not in page and "Raised" not in page
+    for other in ({"accession": "ACME:2026Q2"}, {"model": "n"}, {"prompt_version": "second-0"}):
+        store["second"] = {"1": {**look, **other}}
+        page = _page()
+        assert "Sales why" not in page and "Cut" not in page and "The guide's direction, reasons" in page
 
 
 def test_items_on_another_role_can_be_hidden(store, monkeypatch):

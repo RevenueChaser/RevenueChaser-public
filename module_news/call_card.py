@@ -16,8 +16,8 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
   ``−26 %`` or ``+5.6 USD million`` (:func:`change_sign`), never as if it were the level.
 * **A figure its quote gives for a longer span says so** (#2889): "full year" or "year to date".
 * **Prompt ``-5`` answers avo's questions** (#2719, 25 Dec 2026): the guide, the three main numbers against last year,
-  the reason, the risks and what stayed unanswered, each quote with its speaker. The guide's direction and the
-  half-answered questions missed their line in the audit and are not shown.
+  the reason, the risks and what stayed unanswered, each quote with its speaker. A reason and the guide's direction stand
+  only as a second look left them (:data:`SECOND_LOOK`); the half-answered questions missed their line and are not shown.
   An older read keeps its own sections until its company is read again.
 * **The analysts' hard questions are their own read** (``earnings.hard``, #2889): the questions that name something weak,
   each as the analyst's own sentence, only for the same call; never a score. They replaced the ``pushback`` rows of
@@ -28,16 +28,21 @@ from __future__ import annotations
 
 import re
 
-from revenuechaser.rcdata import call_read, hard_questions
+from revenuechaser.rcdata import call_read, call_second, hard_questions
 
 QUESTION = "earnings.call"
 #: Prompt versions whose audit passed (wrong numbers at most 5 %). ``-2``: 1.6 % wrong numbers (7 Dec 2026),
 #: ``-4``: 0.6 % (8 Dec 2026), ``-5``: 2.1 % (8 of 384 guides and main numbers of 30 calls nobody had read, 27 Dec 2026).
 AUDITED = frozenset({"earnings.call-2", "earnings.call-4", "earnings.call-5"})
 #: The parts of an audited read whose labels were too often wrong, not shown (avo, 23 Dec 2026; ``-4``: at least
-#: 23 of the 98 items of these three wrong, at most 24 of the other 382; ``-5``: the direction wrong in 5 of 30 calls, 9 of
-#: 64 reasons no reason or another number's, 27 Dec 2026).
-HIDDEN_PARTS = {"earnings.call-4": ("analyst_figures", "capital_actions", "one_offs"), "earnings.call-5": ("guide_direction", "cause")}
+#: 23 of the 98 items of these three wrong, at most 24 of the other 382).
+HIDDEN_PARTS = {"earnings.call-4": ("analyst_figures", "capital_actions", "one_offs")}
+#: Reads whose direction and reasons need the second look (``earnings.call_second``): alone the direction was wrong in 5 of 30
+#: calls and 9 of 64 reasons were none or another number's (27 Dec 2026). Not there yet: both are hidden.
+SECOND_LOOK = {"earnings.call-5": ("guide_direction", "cause")}
+SECOND = "earnings.call_second"
+#: The second looks that passed on calls nobody had read, by prompt version and model.
+AUDITED_SECOND: frozenset[tuple[str, str]] = frozenset()
 #: Reads whose half-answered questions are not shown: 8 of 32 were in fact answered, 1 of the 25 not answered at all (26 Dec 2026).
 HALF_ANSWERED_HIDDEN = frozenset({"earnings.call-5"})
 #: Reads whose risks stand without their "new" mark: wrong on 6 of the 45 a reader could judge (27 Dec 2026).
@@ -176,6 +181,15 @@ def _direction(answer: dict) -> str:
     return "" if value == "none" and read else value
 
 
+def _second_looks(rows: list[dict]) -> dict[str, dict]:
+    """The second look at each of these ``earnings.call`` rows that needs one and has an audited one of the same call, by CIK."""
+    from revenuechaser.rcdata import read
+    calls = {str(r["cik"]): r.get("accession") for r in rows if r.get("prompt_version") in SECOND_LOOK}
+    return {str(r["cik"]): r["answer"] for r in (read.sec_reads(list(calls), SECOND) if calls else [])
+            if r.get("answer") and (r.get("prompt_version"), r.get("model")) in AUDITED_SECOND
+            and r.get("accession") == calls.get(str(r["cik"]))}
+
+
 def peers(ticker: str) -> list[dict]:
     """Other names of ``ticker``'s industry with a read call: their guide direction (a note, never a score)."""
     from revenuechaser.core import universe
@@ -193,11 +207,13 @@ def peers(ticker: str) -> list[dict]:
         return []
     ciks = {str(r["cik"]): r["ticker"] for r in read.fundamental_companies(same) if r.get("cik")}
     out = []
-    for row in read.sec_reads(list(ciks), QUESTION):
-        if (row.get("prompt_version") not in AUDITED or not row.get("answer")
-                or "guide_direction" in HIDDEN_PARTS.get(row["prompt_version"], ())):
-            continue
-        d = _direction(row["answer"])
+    rows = [r for r in read.sec_reads(list(ciks), QUESTION) if r.get("prompt_version") in AUDITED and r.get("answer")]
+    looks = _second_looks(rows)
+    for row in rows:
+        answer = row["answer"]
+        if row["prompt_version"] in SECOND_LOOK:
+            answer = call_second.settle(answer, looks.get(str(row["cik"])))
+        d = _direction(answer)
         if d:
             out.append({"ticker": ciks.get(str(row["cik"]), ""), "quarter": _quarter(row.get("accession")),
                         "direction": d})
@@ -217,8 +233,15 @@ def card(ticker: str) -> dict:
     base = {"ticker": ticker, "quarter": _quarter(row.get("accession")), "prompt_version": row.get("prompt_version")}
     if row.get("prompt_version") not in AUDITED:
         return {**base, "state": "not_audited"}
-    hidden = HIDDEN_PARTS.get(row["prompt_version"], ())
-    answer = {k: v for k, v in row["answer"].items() if k not in hidden}
+    hidden, whole, unconfirmed = HIDDEN_PARTS.get(row["prompt_version"], ()), row["answer"], 0
+    if row["prompt_version"] in SECOND_LOOK:
+        look = _second_looks([row]).get(str(row["cik"]))
+        if look is None and (whole.get("cause") or (whole.get("guide_direction") or {}).get("value")):
+            hidden = (*hidden, *SECOND_LOOK[row["prompt_version"]])
+        elif look is not None:
+            whole = call_second.settle(whole, look)
+            unconfirmed = len(row["answer"].get("cause") or []) - len(whole["cause"])
+    answer = {k: v for k, v in whole.items() if k not in hidden}
     if row["prompt_version"] in HALF_ANSWERED_HIDDEN:
         answer["unanswered"] = [u for u in answer.get("unanswered") or [] if u.get("settled") == "no"]
     if row["prompt_version"] in NEW_MARK_HIDDEN:
@@ -231,7 +254,7 @@ def card(ticker: str) -> dict:
         dropped = [d for d in answer.get("dropped") or [] if d.get("field") in (*hidden, *UNDRAWN)
                    and d.get("why") != "over MAX_ITEMS"]
         answer["checked"] = {**answer["checked"],
-                             "dropped": int(answer["checked"].get("dropped") or 0) - len(dropped)}
+                             "dropped": int(answer["checked"].get("dropped") or 0) - len(dropped) + unconfirmed}
     return {**base, "state": "shown", "answer": answer,
             "hidden": [*hidden, *(part for part, versions in (("half_answered", HALF_ANSWERED_HIDDEN), ("new_mark", NEW_MARK_HIDDEN))
                                   if row["prompt_version"] in versions)],
