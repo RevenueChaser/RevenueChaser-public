@@ -204,6 +204,10 @@ fun vcSuggestions(rows: List<Company>, query: String): List<Company> {
     return if (q.isEmpty()) emptyList() else rows.filter { c -> (c.also + c.ticker + c.name).any { it.contains(q, ignoreCase = true) } }.take(30)
 }
 
+/** The company on screen: the one asked for where the board has it. */
+fun vcFocal(data: VcData, rows: List<Company>, picked: String?): String? =
+    rows.firstOrNull { it.ticker == picked }?.ticker ?: firstFocal(data, rows)
+
 /** v1 `options()`: the default company when it is in the list, else the first row. */
 fun firstFocal(data: VcData, visible: List<Company>): String? {
     if (data.defaultFocal != null && visible.any { it.ticker == data.defaultFocal }) return data.defaultFocal

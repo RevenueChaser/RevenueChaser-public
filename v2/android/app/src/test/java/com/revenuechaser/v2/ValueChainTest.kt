@@ -14,6 +14,7 @@ import com.revenuechaser.v2.repo.shareText
 import com.revenuechaser.v2.repo.snippetText
 import com.revenuechaser.v2.repo.sourceLine
 import com.revenuechaser.v2.repo.suspicious
+import com.revenuechaser.v2.repo.vcFocal
 import com.revenuechaser.v2.repo.vcSuggestions
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -177,7 +178,9 @@ class ValueChainTest {
 
     /** #3053: one row per company; its other share class finds it. */
     @Test fun aSearchForAnotherShareClassFindsTheCompany() {
-        val rows = rowsOf(parseVcData("""{"data":{"companies":[{"ticker":"BRK-A","name":"Berkshire Hathaway","also":["BRK-B"]},{"ticker":"KYNB","name":"Kynbridge"}]}}""".toByteArray())!!)
+        val data = parseVcData("""{"data":{"companies":[{"ticker":"KYNB","name":"Kynbridge"},{"ticker":"BRK-A","name":"Berkshire Hathaway","also":["BRK-B"]}]}}""".toByteArray())!!
+        val rows = rowsOf(data)
+        assertEquals("Opened from a company's page", listOf("BRK-A", "BRK-A", "KYNB", "KYNB"), listOf("BRK-B", "BRK-A", "ZZZZ", null).map { vcFocal(data, rows, it) })
         assertEquals(
             listOf(listOf("BRK-A"), listOf("BRK-A"), listOf("BRK-A"), emptyList(), emptyList()),
             listOf("brk-b", "BRK-A", "hathaway", "BRK-C", " ").map { q -> vcSuggestions(rows, q).map { it.ticker } },

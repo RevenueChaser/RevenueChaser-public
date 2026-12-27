@@ -170,6 +170,8 @@ class RelatednessTest {
         assertEquals(listOf(1, 1, 0), listOf("brk-b", "hathaway", "BRK-C").map { q -> brk.rows.count(relPass(FilterState(), q, now)) })
         fun typed(q: String) = relPicks(brk.rows, brk.rows, { true }, q).first.map { it.ticker }
         assertEquals("The box on the board", listOf(listOf("BRK-A"), listOf("BRK-A"), emptyList()), listOf("brk-b", "k-b", "brk-c").map(::typed))
+        val two = parseRel("""{"run_id":"r","data":{"companies":[{"ticker":"ALDR","name":"Alder Systems"},{"ticker":"BRK-A","name":"Berkshire Hathaway","also":["BRK-B"]}]}}""".encodeToByteArray())!!
+        assertEquals("Opened from the other class's page", "BRK-A", relFocal(two.rows, "BRK-B"))
         assertTrue("The line under the name still names it", relClassLine(brk.names.single()).contains("also BRK-B"))
     }
 

@@ -68,7 +68,6 @@ import com.revenuechaser.v2.repo.VcTile
 import com.revenuechaser.v2.repo.chartOf
 import com.revenuechaser.v2.repo.dualRole
 import com.revenuechaser.v2.repo.filingLine
-import com.revenuechaser.v2.repo.firstFocal
 import com.revenuechaser.v2.repo.focalRelation
 import com.revenuechaser.v2.repo.fundText
 import com.revenuechaser.v2.repo.fundTitle
@@ -91,6 +90,7 @@ import com.revenuechaser.v2.repo.sourceLine
 import com.revenuechaser.v2.repo.suspicious
 import com.revenuechaser.v2.repo.unnamedNote
 import com.revenuechaser.v2.repo.usd as vcUsd
+import com.revenuechaser.v2.repo.vcFocal
 import com.revenuechaser.v2.repo.vcSuggestions
 import kotlinx.serialization.json.JsonObject
 import java.util.Collections
@@ -132,8 +132,7 @@ fun ValueChainScreen(
     val rows = remember(data) { rowsOf(data) }
     val byTicker = remember(rows) { rows.associateBy { it.ticker } }
     var pickedFocal by picked
-    val defaultFocal = remember(data, rows) { firstFocal(data, rows) }
-    val focal = pickedFocal?.takeIf { f -> rows.any { it.ticker == f } } ?: defaultFocal
+    val focal = remember(data, rows, pickedFocal) { vcFocal(data, rows, pickedFocal) }
     val focalCompany = focal?.let { byTicker[it] }
 
     var query by remember { mutableStateOf("") }
