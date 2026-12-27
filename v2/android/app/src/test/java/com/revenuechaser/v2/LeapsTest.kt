@@ -28,6 +28,8 @@ import com.revenuechaser.v2.ui.str
 import com.revenuechaser.v2.ui.texts
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -49,6 +51,11 @@ import java.io.File
 private fun webFile(name: String) = Json.parseToJsonElement(File("../../web/src/leaps/$name").readText()).jsonObject
 private val SAMPLE: JsonObject by lazy { webFile("leaps.sample.json") }
 fun leapsAnswer(key: String) = parseLeaps(SAMPLE.obj(key)!!.toString().encodeToByteArray())
+
+/** The newest session with MSFT's row as the builder stores one whose own day has no open interest: marked stale (#3063). */
+fun leapsWithoutOwnInterest() = parseLeaps(SAMPLE.obj("newest")!!.let { s ->
+    JsonObject(s + ("rows" to JsonArray(s.objects("rows").map { if (it.str("t") == "MSFT" && it.str("st") == "stale") JsonObject(it + ("oi" to JsonNull)) else it })))
+}.toString().encodeToByteArray())
 
 class LeapsTest {
     private val newest = leapsAnswer("newest").session!!
@@ -99,6 +106,22 @@ class LeapsTest {
         assertTrue(at(LeapsPlace("Prints")).empty!!.startsWith("Prints came from Unusual Whales and end with its last session"))
         assertEquals("No print this large in this group for this session.", at(LeapsPlace("Prints", product = "index"), uw).empty)
         assertEquals("No contract in this group for this session.", at(LeapsPlace(product = "index"), uw).empty)
+    }
+
+    @Test fun aRowWithoutItsOwnOpenInterestSaysThatAndIsNotCalledStale() {
+        val d = leapsWithoutOwnInterest().session!!
+        val listed = at(LeapsPlace(), d)
+        val why = leapsCards(d, listed, Sort("vol", true)).single { it.symbol == "MSFT" && it.why != null }.why!!
+        assertEquals("No open interest that day", why.short)
+        assertEquals("No open interest for this day from the provider, so no share is shown.", why.long)
+        assertEquals(false, why.warn)
+        assertEquals("1 stale or missing", listed.strip.last().let { "${it.n} ${it.label}" })
+    }
+
+    @Test fun aSessionWithoutAnyPrintSaysSo() {
+        val none = LeapsSession(JsonObject(SAMPLE.obj("uw")!! + ("prints" to JsonArray(emptyList()))))
+        assertEquals("No prints are stored for this session.", at(LeapsPlace("Prints"), none).empty)
+        assertEquals("A search does not hide that", "No prints are stored for this session.", at(LeapsPlace("Prints", query = "SPY"), none).empty)
     }
 
     @Test fun theShareIsRankedOnlyWhenItIsCollectedAndTested() {

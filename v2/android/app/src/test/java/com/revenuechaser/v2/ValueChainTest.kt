@@ -6,7 +6,9 @@ import com.revenuechaser.v2.repo.capForChart
 import com.revenuechaser.v2.repo.graphPartKey
 import com.revenuechaser.v2.repo.headOf
 import com.revenuechaser.v2.repo.pack
+import com.revenuechaser.v2.repo.rankLinks
 import com.revenuechaser.v2.repo.sentence
+import com.revenuechaser.v2.repo.shareText
 import com.revenuechaser.v2.repo.snippetText
 import com.revenuechaser.v2.repo.sourceLine
 import com.revenuechaser.v2.repo.suspicious
@@ -158,5 +160,15 @@ class ValueChainTest {
         assertNull(headOf(badHelp))
         val noData = Json.parseToJsonElement("""{"nope":1}""") as JsonObject
         assertNull(headOf(noData))
+    }
+
+    /** #3078: a stored 0 is a dash in the filing or a customer of an earlier year, never "0% of the sales". */
+    @Test fun aCustomerWithAShareOfZeroHasNoStatedShare() {
+        val zero = link("KYNB", "PAST", "customer", sharePct = 0.0)
+        val stated = link("KYNB", "NOW", "customer", sharePct = 12.5)
+        val supplier = link("KYNB", "PARTS", "supplier")
+        assertEquals("", shareText(zero))
+        assertEquals("12.5% of KYNB's sales", shareText(stated))
+        assertEquals(listOf("NOW", "PARTS", "PAST"), rankLinks(listOf(zero, supplier, stated)).map { it.dst })
     }
 }

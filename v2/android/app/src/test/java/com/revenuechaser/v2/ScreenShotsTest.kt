@@ -54,6 +54,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -181,13 +182,21 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import com.revenuechaser.v2.repo.JobEnd
+import com.revenuechaser.v2.repo.Applied
+import com.revenuechaser.v2.repo.CalRange
+import com.revenuechaser.v2.repo.CalendarInfo
+import com.revenuechaser.v2.repo.Level
+import com.revenuechaser.v2.repo.TickerName
+import com.revenuechaser.v2.ui.settings.CalendarGrid
 import com.revenuechaser.v2.ui.settings.ControlParts
 import com.revenuechaser.v2.ui.settings.FETCH_HELP
 import com.revenuechaser.v2.ui.settings.FileParts
+import com.revenuechaser.v2.ui.settings.LookupForm
 import com.revenuechaser.v2.ui.settings.PartAge
 import com.revenuechaser.v2.ui.settings.PartPresses
 import com.revenuechaser.v2.ui.settings.ReadLine
 import com.revenuechaser.v2.ui.settings.Sample
+import com.revenuechaser.v2.ui.settings.seenIn
 import com.revenuechaser.v2.ui.JobSaid
 import com.revenuechaser.v2.ui.JobStrip
 import com.revenuechaser.v2.ui.RcStatusLine
@@ -272,6 +281,23 @@ class ScreenShotsTest {
     @Test fun fundamentalsList() {
         shot { BoardScreen("module_fundamentals", Snapshot(body, null), board, head, countries, now, false, {}) }
         capture()
+    }
+
+    /** #3049: on a current scan a saved view with a rule keeps its rule, and nothing says that the scan is old. */
+    @Test fun aSavedRuleFiltersACurrentScan() {
+        shot { BoardScreen("module_fundamentals", Snapshot(body, null), board, head, countries, now, false, {}, ui = ScreenerUiState(FilterState(rules = setOf("rule_of_40")))) }
+        compose.onNodeWithText("Scored before v6", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("ALFA").assertExists()
+        compose.onNodeWithText("CHRL").assertDoesNotExist()
+    }
+
+    /** #3069: the scan ran at the default minimum price, then 10 was saved. */
+    @Test fun aFilterSavedAfterTheScanWaitsForTheNextOne() {
+        val saved = """{"ok":true,"settings":[{"key":"MIN_PRICE","label":"Minimum price","kind":"number","value":10,"default":5,"overridden":true,"lo":0,"hi":50}],"history":[]}"""
+        val ran = JsonObject(head!! + ("setting_overrides" to JsonObject(emptyMap())))
+        shot { BoardScreen("module_fundamentals", Snapshot(body, null), board, ran, countries, now, false, {}, onLoadScanSettings = { it(Result.success(200 to saved)) }) }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Save for the next scan"))
+        compose.onNodeWithText("Saved: applies at the next scan").assertExists()
     }
 
     @Test fun fundamentalsDetailSheet() {
@@ -671,6 +697,12 @@ class ScreenShotsTest {
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Stale: not read in time"))
         compose.onNodeWithText("Stale: not read in time").performClick()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("What am I looking at?", substring = true))
+        capture()
+    }
+
+    /** #3063: the day itself has no open interest, so no read was late. */
+    @Test fun leapsNoOpenInterestThatDay() {
+        shot { LeapsScreen(Snapshot("{}".toByteArray(), null), leapsWithoutOwnInterest(), null, coNow, remember { LeapsUiState().apply { place = LeapsPlace(query = "MSFT") } }, emptyList()) }
         capture()
     }
 
@@ -1774,7 +1806,13 @@ class ScreenShotsTest {
     @Test fun welcomeCurve() { welcome(panels = true); scrollTo("one step per maturity"); capture() }
     @Test fun welcomeWeek() { welcome(panels = true); scrollTo("Governor Lisa D. Cook"); capture() }
 
-    private fun watchList() {
+    /** Two market series beside a stock: a level has no unit, a yield brings its own (#3069). */
+    private val seriesBody = watchBody.decodeToString().replace(
+        """{"sym":"NYSE:CASK","t":"CASK","nm":"Cask Holdings","cov":"us_equity","last":20.1,"chgp":-3.25,"chg":-0.68,"cap":900000000}""",
+        """{"sym":"CBOE:VIX","t":"VIX","nm":"Volatility index","cov":"market_series","last":14.82,"chgp":-2.1,"chg":-0.32},{"sym":"TVC:US10Y","t":"US10Y","nm":"10-year yield","cov":"market_series","unit":"%","last":4.12,"chgp":0.49,"chg":0.02}""",
+    ).toByteArray()
+
+    private fun watchList(watchBody: ByteArray = this.watchBody) {
         val lines = parseTabValues(
             """{"ok":true,"tab":"trend","values":{"NASDAQ:ALDR":{"p3M":12.5,"line":[90,92,91,97,101,103.4]},"NYSE:CASK":{"p3M":-8.1,"line":[22,23,21.5,21,20.6,20.1]},"NYSE:DUNE":{"p3M":3.0,"line":[60,58,57,59,60,61.75]}}}""".toByteArray(),
         )
@@ -1790,6 +1828,14 @@ class ScreenShotsTest {
     @Test fun watchListPrice() {
         watchList()
         capture()
+    }
+
+    @Test fun watchListSeries() {
+        watchList(seriesBody)
+        capture()
+        compose.onNodeWithText("$103.40").assertExists()
+        compose.onNodeWithText("4.12%").assertExists()
+        compose.onNodeWithText("14.82").assertExists()
     }
 
     @Test fun `a row with a live price says the change from yesterday's close`() {
@@ -1866,6 +1912,51 @@ class ScreenShotsTest {
         org.junit.Assert.assertEquals(1, reads)
         capture()
     }
+
+    /** #3069: a copy stored during a rebuild, opened the next day without a connection. */
+    @Test fun settingsStoredNumbers() {
+        val built = Instant.parse("2026-10-30T17:31:00Z").toEpochMilli()
+        val nextDay = built + 24 * 60 * 60_000L
+        part { ReadLine(PartAge(built, true, null).seenIn(Snapshot(ByteArray(0), built, Problem.TailnetOff, checked = true)), nextDay, FETCH_HELP) {} }
+        capture()
+        compose.onNodeWithText("Stale: these numbers are from 30 Oct 18:31").assertExists()
+        compose.onNodeWithText("Refresh").assertExists()
+        compose.onNodeWithText("Read 30 Oct 18:31 (Amsterdam)", substring = true).assertExists()
+    }
+
+    /** #3069: names are offered again after a lookup, also after one that found nothing. */
+    @Test fun aSecondLookupByNameIsOfferedItsNames() {
+        val looked = mutableListOf<String?>()
+        part { LookupForm(listOf(TickerName("ALDR", "Alder Systems"), TickerName("BRIO", "Brio Foods"))) { ticker, _ -> looked += ticker } }
+        fun type(text: String) = compose.onNode(hasSetTextAction()).performTextReplacement(text)
+        type("Alder")
+        compose.onNodeWithText("Alder Systems").performClick()
+        compose.onNodeWithText("Look up").assertExists()   // the list closes on a pick
+        type("Brio")
+        compose.onNodeWithText("Brio Foods").performClick()
+        type("ZZZZ")
+        press("Look up")
+        type("Alder")
+        compose.onNodeWithText("Alder Systems").assertExists()
+        assertEquals(listOf<String?>("ALDR", "BRIO", "ZZZZ"), looked)
+    }
+
+    /** #3048: the last month is the one that is not over; the mark on January opens its days. */
+    @Test fun settingsCalendarMonths() {
+        val opened = mutableListOf<Level>()
+        part { CalendarGrid(barsCalendar, "2026-12-27", Level.Months(2026), CalRange(null, null, null), Applied(emptyMap(), emptyList(), emptyList()), 0, {}) { opened += it } }
+        compose.onAllNodesWithText("▸")[0].performClick()
+        assertEquals(listOf<Level>(Level.Days(2026, 0)), opened)
+        capture()
+    }
+
+    @Test fun settingsCalendarDays() {
+        part { CalendarGrid(barsCalendar, "2026-12-27", Level.Days(2026, 2), CalRange(null, null, null), Applied(emptyMap(), emptyList(), emptyList()), 0, {}, {}) }
+        capture()
+        compose.onNodeWithText("31").assertExists()
+    }
+
+    private val barsCalendar = CalendarInfo("alpaca/bars", "Alpaca", "from 2016", "2016-01-04", null, listOf("2026-03-12", "2026-12-25"), false, null, 1, null, null, emptyList())
 
     @Test fun boardBarOpensTheBoardsOfAMainMenu() {
         val shown = androidx.compose.runtime.mutableStateOf("module_welcome")
