@@ -1631,8 +1631,9 @@ def _run_log_finish(run_id: str, rc: int, counts: dict | None) -> None:
 #: The registry rows the board's backup switch stops (#527); the fetch switch stops every other row but these and
 #: ``SWITCH_EXEMPT``.
 BACKUP_TASKS = frozenset({"RC-Backup-Weekly", "RC-Backup-Watchlists-Daily"})
-#: A status read, not a fetch: the top bar's IBKR state comes from it, so it runs whatever the switches say.
-SWITCH_EXEMPT = frozenset({"RC-IBKR-Login-Check"})
+#: Reads, not fetches, so they run whatever the switches say: the top bar's IBKR state comes from the first, Home's word on
+#: the boards' numbers from the second (#3026).
+SWITCH_EXEMPT = frozenset({"RC-IBKR-Login-Check", "RC-Check-Numbers"})
 
 
 def switch_for(name: str) -> str | None:

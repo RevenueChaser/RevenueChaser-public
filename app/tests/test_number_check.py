@@ -373,6 +373,11 @@ def test_the_check_works_out_its_numbers_itself():
                     "rcdata.build.options.tables", "rcdata.build.options.thetadata_spx_chain"}
 
 
+def test_the_fetch_switch_does_not_stop_the_check():
+    """A run it skips ends as a success, and Home would show the day before for 36 hours."""
+    assert automations.switch_for("RC-Check-Numbers") is None
+
+
 def test_the_jobs_list_says_why_a_run_did_not_start():
     entry = automations.entry("RC-Check-Numbers")
     assert automations._not_ready(entry, 3, ['{"status": "not_ready", "reason": "job lock rcdata_build"}']) == "did not run: job lock rcdata_build"
