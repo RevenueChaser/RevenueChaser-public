@@ -159,6 +159,30 @@ def test_two_live_series_on_one_ticker_leave_the_larger_figure_and_a_dot_is_a_da
     assert etf.shares_x_close(["BRK-B"]) == {"BRK-B": (1e11, date(2026, 11, 2))}
 
 
+def _counted(tic: str, *newest_first: tuple[float, float]) -> list[dict]:
+    """One series' newest days as ``(share count in millions, close)``, 2 Nov 2026 first."""
+    return [_row("131855", "01", date(2026, 11, 2) - timedelta(days=i), tic, close, 1000.0, cshoc=m * 1e6)
+            for i, (m, close) in enumerate(newest_first)]
+
+
+@pytest.mark.parametrize("days, aum", [
+    ([(4, 33), (2, 33), (2, 33), (2, 33), (2, 33)], 66e6),       # PBJA on 22 Dec 2026: the first doubled day
+    ([(4, 33), (4, 33), (2, 33), (2, 33), (2, 33)], 66e6),       # ... on 23 Dec: the second
+    ([(2, 33), (4, 33), (4, 33), (2, 33), (2, 33)], 66e6),       # ... on 24 Dec, corrected: today's count at once
+    ([(4, 33), (4, 33), (4, 33), (2, 33), (2, 33)], 132e6),      # a creation that stays: used from its third session
+    ([(1, 33), (4, 33), (4, 33), (4, 33), (4, 33)], 132e6),      # a count that falls away waits as well
+    ([(2.9, 33), (2, 33), (2, 33), (2, 33), (2, 33)], 95.7e6),   # under 1.5 times: a day's creations
+    ([(4, 16.5), (2, 33), (2, 33), (2, 33), (2, 33)], 66e6),     # a 2-for-1 split: count doubles, size does not
+    ([(4, 16.5), (4, 33), (2, 33), (2, 33), (2, 33)], 66e6),     # ... with the count a day before the price
+    ([(4, 16.5), (2, 16.5), (2, 33), (2, 33), (2, 33)], 66e6),   # ... with the price a day before the count
+    ([(4, 33)], 132e6)])                                         # a first day has nothing to be compared with
+def test_a_share_count_that_jumps_waits_for_its_third_session(days, aum):
+    """#3005: Compustat gave twice the shares of nine funds on 22 and 23 Dec 2026 and took them back on 24 Dec; five
+    entered ``my_universe`` on the doubled size."""
+    put_secd(_counted("PBJA", *days))
+    assert etf.shares_x_close(["PBJA"]) == {"PBJA": (pytest.approx(aum), date(2026, 11, 2))}
+
+
 def test_the_window_and_the_recency_rule_are_the_numbers_the_plan_names():
     assert etf.ADV_SESSIONS == 20
     # Two weeks, the same recency rule as the prices build's own ticker-to-series step

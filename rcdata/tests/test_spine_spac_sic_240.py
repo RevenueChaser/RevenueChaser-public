@@ -273,27 +273,58 @@ def test_the_shell_sic_never_overrides_what_tpci_or_the_name_says():
         assert tier.security_type("ABCD", "XYZ 5.5% Notes due 2064", None, sic=sic)[0] == "etp"
 
 
-@pytest.mark.parametrize("form, item, want", [(None, None, "A"), ("8-K", "2.01", "B"), ("8-K", "5.06", "A")])
-def test_an_8k_item_506_in_the_stored_filing_list_keeps_a_merged_shell_in_tier_a(built_with, form, item, want):
+def _filing_list(form: str, item: str):
+    """CNA's stored SEC filing list with one filing in it; the path it stands at."""
     from revenuechaser.rcdata.build import base
     from revenuechaser.rcdata.build.fundamentals.filings import FILING
     cik = next(str(int(c["cik"])) for c in fx.COMPANY if c["gvkey"] == "002968")
+    path = base.parquet_root() / "sec" / "filings" / f"cik={cik}" / "filings.parquet"
+    con = base.scratch_con()
+    base.rows_table(con, "f", FILING, [{"cik": cik, "accession": "a-1", "form": form, "item": item,
+                                        "filing_date": date(2026, 10, 20)}])
+    base.write_parquet(con, "SELECT * FROM f", path)
+    con.close()
+    return path
+
+
+@pytest.mark.parametrize("form, item, want", [(None, None, "B"), ("8-K", "2.01", "B"), ("8-K", "5.06", "A")])
+def test_only_an_8k_item_506_in_the_stored_filing_list_puts_a_shell_code_in_tier_a(built_with, form, item, want):
+    """#3009: with no stored list a new blank check (FBLL, FFM) entered ``my_universe`` as a common stock."""
     if form:
-        con = base.scratch_con()
-        base.rows_table(con, "f", FILING, [{"cik": cik, "accession": "a-1", "form": form, "item": item,
-                                            "filing_date": date(2026, 10, 20)}])
-        base.write_parquet(con, "SELECT * FROM f",
-                           base.parquet_root() / "sec" / "filings" / f"cik={cik}" / "filings.parquet")
-        con.close()
+        _filing_list(form, item)
     built_with("002968", "9995")
     assert (_sec("CNA")["tier"], _sec("CNA")["security_type"]) == (want, "spac" if want == "B" else "common")
 
 
 def test_a_broken_filing_list_does_not_stop_the_spine_build(built_with):
-    from revenuechaser.rcdata.build import base
-    cik = next(str(int(c["cik"])) for c in fx.COMPANY if c["gvkey"] == "002968")
-    path = base.parquet_root() / "sec" / "filings" / f"cik={cik}" / "filings.parquet"
-    path.parent.mkdir(parents=True)
-    path.write_bytes(b"PAR1 cut off")
+    _filing_list("8-K", "5.06").write_bytes(b"PAR1 cut off")
     built_with("002968", "9995")
-    assert (_sec("CNA")["tier"], _sec("CNA")["security_type"]) == ("A", "common")      # as with no stored list
+    assert (_sec("CNA")["tier"], _sec("CNA")["security_type"]) == ("B", "spac")        # as with no stored list
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_a_merged_company_whose_list_goes_missing_stays_a_common_stock(built_with, broken):
+    """#2750, #2791: a lost or broken list is no evidence that AASE is a shell again."""
+    path = _filing_list("8-K", "5.06")
+    built_with("002968", "9995")
+    assert _sec("CNA")["security_type"] == "common"
+    path.unlink()
+    if broken:
+        path.write_bytes(b"PAR1 cut off")
+    run_all("2026-10-28", names=[security.NAME])
+    assert (_sec("CNA")["tier"], _sec("CNA")["security_type"], _sec("CNA")["sic"]) == ("A", "common", "9995")
+
+
+def test_a_name_that_was_common_before_compustat_filed_it_under_9995_is_not_held(built_with):
+    """A new shell stands in the SEC file before Compustat has a code for it: common that day, then 9995, no list yet."""
+    import duckdb
+    built_with("002968", None)
+    assert (_sec("CNA")["security_type"], _sec("CNA")["sic"]) == ("common", None)
+    snap = wrds.parquet_dir("wrds/sec_idhist") / "snapshot=2026-10-27" / "company.parquet"
+    tmp = snap.with_suffix(".new.parquet")
+    with duckdb.connect() as con:
+        con.execute(f"COPY (SELECT * REPLACE (CASE WHEN gvkey = '002968' THEN '9995' ELSE CAST(sic AS VARCHAR) END AS sic) "
+                    f"FROM read_parquet('{snap}')) TO '{tmp}' (FORMAT parquet)")
+    tmp.replace(snap)
+    run_all("2026-10-28", names=[security.NAME])
+    assert (_sec("CNA")["tier"], _sec("CNA")["security_type"]) == ("B", "spac")

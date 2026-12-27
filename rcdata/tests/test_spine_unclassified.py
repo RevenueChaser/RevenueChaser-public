@@ -16,7 +16,7 @@ from revenuechaser.rcdata.build.spine import security
 
 from . import spine_fixture as fx
 from .test_spine_security import run_all
-from .test_spine_spac_sic_240 import _sec, built_with  # noqa: F401 - the fixture build with one SIC replaced
+from .test_spine_spac_sic_240 import _filing_list, _sec, built_with  # noqa: F401 - the fixture build with one SIC replaced
 
 MSFT_GICS = {"gsector": "45", "ggroup": "4510"}
 
@@ -120,7 +120,28 @@ def test_the_build_writes_the_sic_sector_and_source(no_cna_gics, monkeypatch, bu
 def test_the_build_puts_a_shell_in_the_shell_bucket(no_cna_gics, built_with):
     built_with("002968", "9995")
     built = _sec("CNA")
-    assert (built["sector"], built["gics_source"], built["tier"]) == (SHELL_SPAC, "sic", "A")
+    assert (built["sector"], built["gics_source"], built["tier"]) == (SHELL_SPAC, "sic", "B")
+
+
+@pytest.mark.parametrize("sec_sic, sector, source", [("2834", "Healthcare", "sec_sic"), ("5900", UNCLASSIFIED, None)])
+def test_a_former_shell_takes_the_secs_sector_not_the_shell_bucket(no_cna_gics, built_with, sec_sic, sector, source):
+    """#3080: RACC (2834) and AASE (5900, no sector in our table) had filed item 5.06; Compustat still says 9995."""
+    cik = str(int(_filing_list("8-K", "5.06").parent.name[4:]))
+    _sec_header(cik, sec_sic)
+    built_with("002968", "9995")
+    built = _sec("CNA")
+    assert (built["sector"], built["gics_source"], built["security_type"], built["sic"]) == (
+        sector, source, "common", "9995")
+
+
+@pytest.mark.parametrize("item", ["2.01", None])
+def test_a_shell_that_has_not_closed_or_has_no_list_stays_in_the_shell_bucket(no_cna_gics, built_with, item):
+    path = _filing_list("8-K", item or "5.06")
+    _sec_header(str(int(path.parent.name[4:])), "2834")
+    if item is None:
+        path.unlink()
+    built_with("002968", "9995")
+    assert (_sec("CNA")["sector"], _sec("CNA")["security_type"]) == (SHELL_SPAC, "spac")
 
 
 def _sec_header(cik: str, sic: str) -> None:
