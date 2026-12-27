@@ -160,6 +160,8 @@ def test_the_minority_part_is_read_from_every_tag_filers_put_it_under(parts):
     # Avis Budget 2016: the tag is no part of this profit.
     ({GROUP: 163.0, "NoncontrollingInterestInNetIncomeLossOtherNoncontrollingInterestsRedeemable": 5.0,
       "NetIncomeLossAvailableToCommonStockholdersDiluted": 163.0}, (163.0, se.GROUP_ALONE)),
+    # Enovis 2024: the tag repeats the whole loss.
+    ({GROUP: -824.8, NONREDEEMABLE: -824.8}, (-824.8, se.GROUP_ALONE)),
     # A line of nothing says nothing.
     ({GROUP: 40.0, NONREDEEMABLE: 30.0, LINE: 0.0}, (10.0, se.LESS_MINORITY)),
 ])

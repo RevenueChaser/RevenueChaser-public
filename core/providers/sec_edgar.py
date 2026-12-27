@@ -1082,7 +1082,7 @@ _MINORITY_PART = "NetIncomeLossAttributableToNoncontrollingInterest"
 # Other tags filers put the minority owners' part under (#3035), each tuple summed. They repeat each other, miss a piece
 # or carry the wrong sign at times, so the line the EPS stands on, with the preferred dividends added back, says which
 # to take. Measured 27 Dec 2026 on 1,463 filers, in periods that also file ``NetIncomeLoss``: the choice meets it in 92
-# of 100 periods where that line agrees with one, the first tuple in 68 of 100 elsewhere, the group's profit in 34.
+# of 100 periods where that line agrees with one, the first tuple in 68 of 100 elsewhere, the group's profit in 32.
 _KINDS = ("Redeemable", "Nonredeemable")
 _OWNERS = ("OperatingPartnerships", "JointVenturePartners", "LimitedPartnerships", "PreferredUnitHolders")
 _MINORITY_SETS = (
@@ -1169,8 +1169,10 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
         lines = [f[0] for f in of(eps_lines, period) if f[0]][:1]
         lines += [lines[0] + abs(f[0]) for f in of(preferred, period) if lines]
         less = [functools.reduce(_less, parts, fact) for series in others if (parts := of(series, period))]
-        # A part no line proves only improves on the group's figure; it opens no period that figure may not fill.
-        found = _pick([*less, fact], lines) or (less[0] if less and fills(period) else None)
+        found = _pick([*less, fact], lines)
+        # A part no line proves opens no period the group's figure may not fill, and is never the whole profit.
+        if not found and less and _apart(fact[0], fact[0] - less[0][0]) and fills(period):
+            found = less[0]
         if found:
             out[period], source[period] = found, GROUP_ALONE if found is fact else LESS_MINORITY
     fills = one_quantity(dict(out))
