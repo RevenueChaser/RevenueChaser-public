@@ -37,7 +37,7 @@ class Store:
             rows.append({**rows[0], "report_date": second, "report_time": "pre-market", "source": AV})
         utc = [a.replace(tzinfo=calendar.NY).astimezone(timezone.utc).replace(tzinfo=None) if a else None for a in accepted]
         eight = [{"cik": "1", "form": "8-K", "item": "2.02", "filing_date": day, "report_date": day, "accepted_at": a} for a in utc]
-        periodic = [{"cik": "1", "form": form, "item": None, "filing_date": on, "report_date": period} for form, on, period in filed]
+        self.periodic = periodic = [{"cik": "1", "form": form, "item": None, "filing_date": on, "report_date": period} for form, on, period in filed]
 
         def items(ciks, form, since=None):
             return eight if form == "8-K" else [f for f in periodic if f["form"] == form and f["filing_date"] >= since]
@@ -249,6 +249,29 @@ def _ny(*at) -> datetime:
 def test_the_8k_says_whether_the_report_came_before_the_open(day, timing, accepted, said):
     assert shown.release_time(day, timing, [_ny(*accepted)] if accepted else []) == said
     assert accepted or shown.release_time(day, timing, None) == said
+
+
+def test_a_report_known_from_its_10k_takes_that_filings_hour(monkeypatch):
+    """OPXS: the calendar said 21 December, the 10-K came on the 15th at 16:06 New York time and the 8-K with results a day later.
+    One test, because the cases without an hour also pass without the rule."""
+    day, after, own = date(2026, 12, 15), (2026, 12, 15, 16, 6), [(2026, 9, 14, 16, 30), (2026, 12, 16, 16, 28)]
+    for ten_k, eight_ks, label, base in (
+            (after, own, "PM", "12-15"), ((2026, 12, 15, 8, 0), own, "AM", "12-14"), ((2026, 12, 14, 18, 0), own, "AM", "12-14"),
+            (after, None, "PM", "12-15"),                                       # a company that files no 8-K with results
+            ((2026, 12, 15, 11, 0), own, "—", "12-15"), (None, own, "—", "12-15"),
+            (after, [], "—", "12-15"),                                          # its 8-Ks carry no stored time
+            (after, [(2026, 12, 15, 11, 0)], "—", "12-15"), (after, [(2026, 12, 10, 7, 0)], "—", "12-15"),      # out before the 10-K
+            (after, [(2026, 12, 15, 7, 0)], "AM", "12-14")):
+        store = Store(monkeypatch, date(2026, 12, 21), accepted=[datetime(*t) for t in eight_ks or ()],
+                      filed=[("10-K", day, date(2026, 9, 27))], awaited=date(2026, 9, 27))
+        store.periodic[0]["accepted_at"] = _ny(*ten_k) if ten_k else None
+        event = _event()
+        assert (event["earnings_date"], event["filed_form"]) == (day, "10-K")
+        p = _pipeline(report="2026-12-15", time="")
+        p.cal_meta["ZQAA"] = event
+        p._releases = {} if eight_ks is None else {"ZQAA": [_ny(*t) for t in eight_ks]}
+        card = p._score("ZQAA")
+        assert (card.earnings_date, card.report_time_label, card.last_er_label) == (day, label, base), (ten_k, eight_ks)
 
 
 @pytest.mark.parametrize("timing, accepted, base, known", [

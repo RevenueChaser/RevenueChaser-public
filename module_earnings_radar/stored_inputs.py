@@ -104,12 +104,13 @@ PERIODIC_FORMS = ("10-Q", "10-K", "10-QT", "10-KT")
 SAME_PERIOD_DAYS = 100
 
 
-def reports_already_filed(rows, today: date) -> dict[tuple[str, date], tuple[date, str]]:
-    """``{(cik, calendar day): (filing day, form)}`` of the calendar ``rows`` whose report is out (#2830; avo, 24 Dec 2026): the
-    10-Q or 10-K of the same period was filed in the ``OWN_REPORT_DAYS`` before the calendar's day, up to ``today``. Where the
-    calendar names the period it awaits, the filing of that period counts at any distance (#2890), as long as the calendar's
-    day is at most ``SAME_PERIOD_DAYS`` after the period's end: a later day can be the next quarter's report under an old
-    label. An 8-K alone moves nothing, because it can be an early estimate. A failed read moves nothing."""
+def reports_already_filed(rows, today: date) -> dict[tuple[str, date], tuple[date, str, datetime | None]]:
+    """``{(cik, calendar day): (filing day, form, UTC time EDGAR accepted it)}`` of the calendar ``rows`` whose report is out
+    (#2830; avo, 24 Dec 2026): the 10-Q or 10-K of the same period was filed in the ``OWN_REPORT_DAYS`` before the calendar's
+    day, up to ``today``. Where the calendar names the period it awaits, the filing of that period counts at any distance
+    (#2890), as long as the calendar's day is at most ``SAME_PERIOD_DAYS`` after the period's end: a later day can be the next
+    quarter's report under an old label. An 8-K alone moves nothing, because it can be an early estimate. A failed read moves
+    nothing."""
     from .shown import OWN_REPORT_DAYS
     span = timedelta(days=OWN_REPORT_DAYS)
     days = {(str(r["cik"]), _as_date(r["report_date"])): _as_date(r.get("fiscal_period_end")) for r in rows if r.get("cik")}
@@ -118,22 +119,22 @@ def reports_already_filed(rows, today: date) -> dict[tuple[str, date], tuple[dat
     days = {key: awaited for key, awaited in days.items() if since[key] <= today}
     if not days:
         return {}
-    filed: dict[str, list[tuple[date, str, date]]] = {}
+    filed: dict[str, list[tuple[date, str, date, datetime | None]]] = {}
     try:
         for form in PERIODIC_FORMS:
             for f in market_read.filing_items({cik for cik, _ in days}, form, min(since[key] for key in days)):
                 filing, period = _as_date(f.get("filing_date")), _as_date(f.get("report_date"))
                 if filing is not None and period is not None and filing <= today:
-                    filed.setdefault(str(f["cik"]), []).append((filing, form, period))
+                    filed.setdefault(str(f["cik"]), []).append((filing, form, period, f.get("accepted_at")))
     except Exception as exc:  # noqa: BLE001 - the calendar's own day stands then
         _note_once("filing_item", exc)
         return {}
     out = {}
     for (cik, day), awaited in days.items():
-        own = [(filing, form) for filing, form, period in filed.get(cik, ()) if since[cik, day] <= filing < day
+        own = [(filing, form, accepted) for filing, form, period, accepted in filed.get(cik, ()) if since[cik, day] <= filing < day
                and (abs(period - awaited) <= span if awaited else (day - period).days <= SAME_PERIOD_DAYS)]
         if own:
-            out[cik, day] = max(own)
+            out[cik, day] = max(own, key=lambda f: f[:2])
     return out
 
 
@@ -245,10 +246,10 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
     a snapshot may be, is ``core.earnings_dates.calendar_rows``. Read only.
 
     A report the calendar still waits for although its 10-Q or 10-K is out (``reports_already_filed``) carries the filing day
-    as its ``report_day``, without a time of day; its ``calendar_date`` and ``filed_form`` keep what moved it (#2830), and its
-    ``results_date`` an 8-K with results long before that filing (``results_before_filing``, #2890). It stands under the
-    filing day, and under the calendar's day when only that one was asked for: the page of today must not lose a company
-    because its report came out earlier.
+    as its ``report_day``, without a time of day; its ``calendar_date``, ``filed_form`` and ``filed_at`` keep what moved it
+    (#2830; the card's hour can come from the last, ``shown.release_time``), and its ``results_date`` an 8-K with results long
+    before that filing (``results_before_filing``, #2890). It stands under the filing day, and under the calendar's day when only
+    that one was asked for: the page of today must not lose a company because its report came out earlier.
 
     A report whose day has come takes the day ``report_day.decide`` finds, with its ``day_state`` and ``day_note`` (#2990), and
     stands under it by the same rule. So a report that came late is found although its calendar day was not asked for.
@@ -298,7 +299,7 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
             if own.day != day:
                 item |= {"report_day": own.day, "calendar_date": day.isoformat(), "report_time": own.session or ""}
         if moved:
-            item |= {"report_day": moved[0], "calendar_date": day.isoformat(), "filed_form": moved[1]}
+            item |= {"report_day": moved[0], "calendar_date": day.isoformat(), "filed_form": moved[1], "filed_at": moved[2]}
             if early := results.get((str(r.get("cik")), day)):
                 item["results_date"] = early.isoformat()
         if session is None:
