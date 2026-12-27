@@ -68,7 +68,7 @@ def model_version() -> str:
 
 def window(session: date) -> list[date]:
     """The report days one run reads: ``BACK`` complete sessions up to ``session`` and the next ``AHEAD``, oldest first."""
-    days = [session]
+    days = [calendar.next_trading_day(session)]
     while len(days) < BACK:
         days.insert(0, calendar.previous_trading_day(days[0] - timedelta(days=1)))
     for _ in range(AHEAD):
@@ -77,7 +77,7 @@ def window(session: date) -> list[date]:
 
 
 def stands(session: date) -> bool:
-    return bool(rawstore.query(f"SELECT 1 AS hit FROM {TABLE} WHERE forecast_date = ? LIMIT 1", [session], db="forecast"))
+    return not session and bool(rawstore.query(f"SELECT 1 AS hit FROM {TABLE} WHERE forecast_date = ? LIMIT 1", [session], db="forecast"))
 
 
 def _num(value) -> float | None:
