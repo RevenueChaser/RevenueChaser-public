@@ -2460,8 +2460,8 @@ CLI or Settings):
   both folders, and a session ThetaData holds is served from it alone (owner `thetadata`). The rule is the module
   doc of `rcdata/build/options/thetadata_spx_chain.py`.
 - `thetadata/vix_chain` (avo 18 Dec 2026): from 17:20 New York on session D, the whole VIX and VIXW chain from
-  ThetaData: per class the open interest, the EOD row and ThetaData's EOD greeks (no 16:15 quote and no greeks of
-  ours: a VIX option prices off its own future, so Black-76 on the index level is wrong; ThetaData's greeks use the
+  ThetaData: per class the quote a minute before the options close (16:14, 13:14 on a half day; #3002), the open
+  interest, the EOD row and ThetaData's EOD greeks (no greeks of ours: a VIX option prices off its own future, so Black-76 on the index level is wrong; ThetaData's greeks use the
   index level too, so the exposures are indicative). The spot is the stored Cboe VIX close (`market_series` `VIX`),
   else ThetaData's `underlying_price`. History from 2016 by `backfill` (seeded from the 14 Dec 2026 pull). Parquet
   `thetadata_vix_chain` and `vix_chain_expiry_strike` (the SPX table's columns) under `parquet/thetadata/vix_chain/`;

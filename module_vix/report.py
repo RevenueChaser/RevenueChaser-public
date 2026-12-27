@@ -40,9 +40,9 @@ SETTLES_AT = time(9, 30)
 #: The rate of our other option maths (``alpaca_chain.R``). It hardly matters here: the forward comes from the quotes.
 RATE = 0.04
 
-#: The widest quote taken, as a share of its mid. Measured on 80 sessions of 2026 at the 16:14 quote (#3002): the
-#: strictest cap that never left the front expiry empty; at 0.5 it was empty on 3 of them.
-MAX_REL_SPREAD = 0.75
+#: The widest quote taken, as a share of its mid; the second only where the first finds nothing. Measured on 80
+#: sessions of 2026 at the 16:14 quote (#3002): 0.5 alone left the front expiry empty on 3 of them, 0.75 on none.
+MAX_REL_SPREADS = (0.5, 0.75)
 
 
 def _as_day(value: Any) -> date | None:
@@ -217,7 +217,7 @@ def atm_volatility(quotes: Iterable[dict], session: Any, expiry: Any) -> tuple[f
     the one nearest the forward, and the two mids give ``F``. The volatility is Black-76 on that ``F``; by the same
     parity the call and the put have the same one.
 
-    A strike takes part only with a quote on both sides, each no wider than ``MAX_REL_SPREAD``: the mid of an empty
+    A strike takes part only with a quote on both sides, each no wider than ``MAX_REL_SPREADS``: the mid of an empty
     market (0.05 bid, 40 asked) is no price, and two of them side by side look at the money at any strike. The one
     taken must be at the money too: its forward lies within one listed strike of it. Where only a far strike is quoted
     (28 May 2026: 85 with the VIX at 15.74), the expiry has no value.
@@ -226,7 +226,7 @@ def atm_volatility(quotes: Iterable[dict], session: Any, expiry: Any) -> tuple[f
     if session_day is None or expiry_day is None or not calendar.is_trading_day(session_day):
         return None, None
     listed: set[float] = set()
-    mids: dict[float, dict[str, float]] = {}
+    legs: dict[float, dict[str, tuple[float, float]]] = {}          # strike -> right -> (mid, width over mid)
     for row in quotes:
         strike, bid, ask = (_to_float(row.get(k)) for k in ("strike", "bid", "ask"))
         if strike is None:
@@ -234,19 +234,22 @@ def atm_volatility(quotes: Iterable[dict], session: Any, expiry: Any) -> tuple[f
         listed.add(strike)
         if bid is not None and ask is not None and 0 < bid <= ask:
             mid = (bid + ask) / 2.0
-            if ask - bid <= MAX_REL_SPREAD * mid:
-                mids.setdefault(strike, {})[row["right"]] = mid
-    pairs = [(strike, m["C"], m["P"]) for strike, m in mids.items() if len(m) == 2]
-    if not pairs:
-        return None, None
-    strike, call, put = min(pairs, key=lambda p: (abs(p[1] - p[2]), p[0]))
+            legs.setdefault(strike, {})[row["right"]] = (mid, (ask - bid) / mid)
     settles = datetime.combine(expiry_day, SETTLES_AT, tzinfo=calendar.NY)
     years = (settles - calendar.market_close(session_day)).total_seconds() / (365 * 86400)
-    forward = strike + math.exp(RATE * years) * (call - put)
-    if any(strike < other < forward or forward < other < strike for other in listed):
-        return None, None
-    volatility = implied_vol_black76(forward, strike, years, RATE, call, "C")
-    return (strike, volatility) if volatility else (None, None)
+    for cap in MAX_REL_SPREADS:
+        pairs = [(strike, m["C"][0], m["P"][0]) for strike, m in legs.items()
+                 if len(m) == 2 and max(m["C"][1], m["P"][1]) <= cap]
+        if not pairs:
+            continue
+        strike, call, put = min(pairs, key=lambda p: (abs(p[1] - p[2]), p[0]))
+        forward = strike + math.exp(RATE * years) * (call - put)
+        if any(strike < other < forward or forward < other < strike for other in listed):
+            continue
+        volatility = implied_vol_black76(forward, strike, years, RATE, call, "C")
+        if volatility:
+            return strike, volatility
+    return None, None
 
 
 def term_expiries(session_rows: Iterable[dict], session: Any, quotes: Iterable[dict]) -> list[dict]:

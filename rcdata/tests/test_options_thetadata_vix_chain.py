@@ -110,6 +110,7 @@ def test_the_quote_is_asked_a_minute_before_the_options_close():
     params = dict((stem, p) for stem, _, p in vc.ENDPOINTS)["quote"]
     assert vc._params("quote", params, "VIX", D)["time_of_day"] == "16:14:00.000"
     assert vc._params("quote", params, "VIX", date(2026, 12, 24))["time_of_day"] == "13:14:00.000", "a half day"
+    assert vc._params("quote", params, "VIX", date(2024, 12, 18))["time_of_day"] == "16:14:00.000", "before the table"
 
 
 def test_the_evening_leaves_a_472_open_and_asks_nothing_before_1720(monkeypatch):

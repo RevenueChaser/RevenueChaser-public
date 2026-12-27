@@ -158,6 +158,30 @@ def test_term_takes_no_price_from_an_empty_market():
     assert got["atm_strike"] is None and got["atm_iv"] is None
 
 
+def test_term_takes_a_wide_quote_only_where_no_tight_one_is_at_the_money():
+    """A call at 0.44 / 0.96 and a put at 0.60 / 0.85 have nearly the same mid, but both say little."""
+    expiry = SESSION + timedelta(days=5)
+    rows = [_row(expiry, 17, call_oi=5, put_oi=5)]
+    wide = [{"expiry": expiry, "strike": 17.5, "right": "C", "bid": 0.44, "ask": 0.96},
+            {"expiry": expiry, "strike": 17.5, "right": "P", "bid": 0.60, "ask": 0.85}]
+    [got] = report.term_expiries(rows, SESSION, wide + _quotes(expiry, 17.1, 0.8, (15, 16, 17, 18, 19)))
+    assert got["atm_strike"] == 17.0 and abs(got["atm_iv"] - 0.8) < 0.01
+    [got] = report.term_expiries(rows, SESSION, wide)
+    assert got["atm_strike"] == 17.5 and got["atm_iv"] is not None
+    [got] = report.term_expiries(rows, SESSION, [dict(q, ask=q["ask"] * 1.2) for q in wide])
+    assert got["atm_iv"] is None, "over 0.75 of the mid"
+
+
+def test_term_counts_the_time_from_the_early_close_of_a_half_day():
+    half_day, expiry = date(2026, 12, 24), date(2026, 12, 28)
+    settles = datetime(2026, 12, 28, 9, 30, tzinfo=calendar.NY)
+    years = (settles - datetime(2026, 12, 24, 13, 0, tzinfo=calendar.NY)).total_seconds() / (365 * 86400)
+    quotes = [{"strike": 17.0, "right": r, "bid": p - 0.001, "ask": p + 0.001}
+              for r in "CP" for p in [float(black76_price(17.1, 17.0, years, report.RATE, 0.8, r))]]
+    strike, volatility = report.atm_volatility(quotes, half_day, expiry)
+    assert strike == 17.0 and abs(volatility - 0.8) < 0.001
+
+
 def test_term_keeps_the_nearest_strike_when_the_call_costs_several_times_the_put():
     """One day before settlement the strikes lie far apart against the expected move (10 Mar 2026 and 22 Dec 2026)."""
     expiry = SESSION + timedelta(days=1)

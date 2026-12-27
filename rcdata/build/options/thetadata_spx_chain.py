@@ -147,9 +147,8 @@ def _pos(v) -> float | None:
 # ── rows ──
 
 def contract_rows(session: date, spot: float, answers: dict[str, dict[str, list[dict]]], prov: dict,
-                  classes: tuple[str, ...] = CLASSES, own_greeks: bool = True) -> list[dict]:
-    """One row per contract of ``classes``, keyed on the quote and EOD files' contracts (the whole listed chain).
-    ``own_greeks`` False (the VIX chain) keeps ThetaData's greeks also where a contract has a mid."""
+                  classes: tuple[str, ...] = CLASSES) -> list[dict]:
+    """One row per contract of ``classes``, keyed on the quote and EOD files' contracts (the whole listed chain)."""
     oi_date = oi_date_of(session)
     quote_at = datetime.combine(session, QUOTE_AT, tzinfo=calendar.NY)
     rows = []
@@ -164,11 +163,10 @@ def contract_rows(session: date, spot: float, answers: dict[str, dict[str, list[
             expiry, strike = date.fromisoformat(exp[:10]), float(strike_s)
             bid, ask = _pos(q.get("bid")), _pos(q.get("ask"))
             mid = alpaca_chain.mid(bid, ask)
-            got, why = (alpaca_chain.ours(spot, strike, expiry, right, mid, quote_at) if own_greeks
-                        else (None, "ours do not apply"))
+            got, why = alpaca_chain.ours(spot, strike, expiry, right, mid, quote_at)
             src = "ours" if got else None
             td = {"iv": _pos(g.get("implied_vol")), "delta": _num(g.get("delta")), "gamma": _num(g.get("gamma"))}
-            if got is None and (mid is None or not own_greeks) and expiry > session and td["iv"] is not None:
+            if got is None and mid is None and expiry > session and td["iv"] is not None:
                 got, src = td, "thetadata"
             oi = _num(o.get("open_interest"))
             vol = _num(e.get("volume"))

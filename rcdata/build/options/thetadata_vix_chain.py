@@ -43,7 +43,7 @@ import duckdb
 
 from ....core import calendar
 from .. import base, thetadata
-from . import KIND, ibkr_spx_chain, tables
+from . import KIND, alpaca_chain, ibkr_spx_chain, tables
 from . import thetadata_spx_chain as spx
 
 NAME = "thetadata/vix_chain"
@@ -81,8 +81,22 @@ def done_path(session: date) -> Path:
 def _params(stem: str, params: dict, cls: str, day: date) -> dict:
     out = spx._params(params, cls, day)
     if stem == "quote":
-        out["time_of_day"] = f"{calendar.market_close(day) + QUOTE_AFTER_CLOSE:%H:%M:%S}.000"
+        # The half-day table starts in 2025: an older session is asked as a full day.
+        close = calendar.market_close(day) if day.year in calendar.EARLY_CLOSES else calendar.session_close(day)
+        out["time_of_day"] = f"{close + QUOTE_AFTER_CLOSE:%H:%M:%S}.000"
     return out
+
+
+def _add_quotes(session: date, rows: list[dict]) -> None:
+    """Put the quote before the close on the contract rows. After ``spx.contract_rows``, which would solve greeks of
+    ours on the index level from a mid."""
+    quotes = {(cls, q["expiration"][:10], float(q["strike"]), thetadata.right(q["right"])): q
+              for cls in CLASSES for q in spx._csv(answer_path(session, cls, "quote"))}
+    for row in rows:
+        q = quotes.get((row["trading_class"], row["expiry"].isoformat(), row["strike"], row["right"]))
+        if q:
+            bid, ask = spx._pos(q.get("bid")), spx._pos(q.get("ask"))
+            row.update(bid=bid, ask=ask, mid=alpaca_chain.mid(bid, ask), quote_at=q.get("timestamp"))
 
 
 def closing_quotes(session: date) -> list[dict]:
@@ -203,11 +217,12 @@ class ThetaDataVIXChain:
             spot = spx._pos(spot_rows[0].get("close")) if spot_rows else None
             if spot is None:
                 raise base.SourceError(f"{NAME} {session}: no spot file with a close; no chain without a spot")
-            answers = {cls: {stem: spx._csv(answer_path(session, cls, stem)) for stem, _, _ in ENDPOINTS}
+            answers = {cls: {stem: spx._csv(answer_path(session, cls, stem)) for stem in spx.HISTORY_STEMS}
                        for cls in CLASSES}
             prov = {"source": ROW_SOURCE, "source_as_of": session, "fetched_at": time.time(), "run_id": ctx.run_id,
                     "observed": True}
-            rows = spx.contract_rows(session, spot, answers, prov, classes=CLASSES, own_greeks=False)
+            rows = spx.contract_rows(session, spot, answers, prov, classes=CLASSES)
+            _add_quotes(session, rows)
             out += tables.upsert(SOURCE, THETADATA_VIX_CHAIN, rows)
             out += tables.upsert(SOURCE, VIX_CHAIN_EXPIRY_STRIKE,
                                  ibkr_spx_chain.strike_rows(session, rows, spot,
