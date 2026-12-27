@@ -204,8 +204,9 @@ def stock_filter_caught() -> set[str]:
 
 def _spine_universe(board: str | None = None) -> list[dict]:
     """The universe rows: identity from ``rcdata.read``; market cap and price from the prices store
-    (``read.latest_market``), NULL where it has none; ``quote`` is always None (the old quote table is gone, #860). The cap is the issuer's (every listed class,
-    as Yahoo's was), a fund's its own: one trust's CIK files many funds. No spine file yet: no rows.
+    (``read.latest_market``), NULL where it has none; ``quote`` is always None (the old quote table is gone, #860).
+    The cap is the issuer's (every listed common class, no preferred, note or warrant: #2987), a fund's its own: one
+    trust's CIK files many funds. No spine file yet: no rows.
 
     **Which names.** avo's own list when the live spine holds one (``my_universe``, the same list the prices store
     keeps since #417): every tier it names, the list alone. Without that table -- a spine built before schema 5 --
