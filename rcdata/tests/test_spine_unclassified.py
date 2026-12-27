@@ -16,7 +16,7 @@ from revenuechaser.rcdata.build.spine import security
 
 from . import spine_fixture as fx
 from .test_spine_security import run_all
-from .test_spine_spac_sic_240 import _filing_list, _sec, built_with  # noqa: F401 - the fixture build with one SIC replaced
+from .test_spine_spac_sic_240 import _filing_list, _sec, built_with  # noqa: F401 - the build with one SIC replaced
 
 MSFT_GICS = {"gsector": "45", "ggroup": "4510"}
 

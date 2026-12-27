@@ -213,7 +213,7 @@ def test_a_name_that_is_only_a_sponsor_or_a_share_description_is_passed_over(mon
 
 def test_ncens_flag_alone_does_not_outrank_a_report_of_plain_holdings(monkeypatch, http_mock):
     """#3067: one N-CEN filing calls OAKM, 99 % shares and no contract, a multiple or inverse fund. A fund that is one
-    without a word for it in its name (REX's Growth & Income funds) reports the swaps, borrows, or holds another fund."""
+    without a word for it in its name (REX's Growth & Income funds) reports swaps, borrows, or holds another fund."""
     day = date(2026, 6, 30)
     shapes = {"PLNX": [(99.3, "EC", "CORP"), (0.6, "STIV", "RF")],
               "SWPX": [(98.0, "EC", "CORP"), (0.4, "DE", None)],          # a swap's value is small beside its exposure

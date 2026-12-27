@@ -316,14 +316,14 @@ def test_a_merged_company_whose_list_goes_missing_stays_a_common_stock(built_wit
 
 
 def test_a_name_that_was_common_before_compustat_filed_it_under_9995_is_not_held(built_with):
-    """A new shell stands in the SEC file before Compustat has a code for it: common that day, then 9995, no list yet."""
+    """A new shell stands in the SEC file before Compustat has a code for it: common, then 9995, no list yet."""
     import duckdb
     built_with("002968", None)
     assert (_sec("CNA")["security_type"], _sec("CNA")["sic"]) == ("common", None)
     snap = wrds.parquet_dir("wrds/sec_idhist") / "snapshot=2026-10-27" / "company.parquet"
     tmp = snap.with_suffix(".new.parquet")
     with duckdb.connect() as con:
-        con.execute(f"COPY (SELECT * REPLACE (CASE WHEN gvkey = '002968' THEN '9995' ELSE CAST(sic AS VARCHAR) END AS sic) "
+        con.execute(f"COPY (SELECT * REPLACE (CASE WHEN gvkey = '002968' THEN '9995' ELSE sic::VARCHAR END AS sic) "
                     f"FROM read_parquet('{snap}')) TO '{tmp}' (FORMAT parquet)")
     tmp.replace(snap)
     run_all("2026-10-28", names=[security.NAME])

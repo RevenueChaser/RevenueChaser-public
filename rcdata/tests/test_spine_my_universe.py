@@ -813,7 +813,8 @@ def test_a_stock_no_source_has_ever_priced_leaves_after_45_days(live_my_universe
     the ticker of a row with no link, BARS by Alpaca or Yahoo only; YOUNG has 45 days to get its first bar."""
     old, young = date(2026, 9, 20), date(2026, 9, 21)
     names = {"RZRA": old, "LINK": old, "TICK": old, "BARS": old, "YOUNG": young}
-    live_my_universe(rows=[_live_stock(t, d) for t, d in names.items()], changes=[_entered(t, d) for t, d in names.items()])
+    live_my_universe(rows=[_live_stock(t, d) for t, d in names.items()],
+                     changes=[_entered(t, d) for t, d in names.items()])
     put_secd(series("000001", "01", "WASLINK", 3, 1e6) + series("000002", "01", "TICK", 3, 1e6))
     asked = []
     monkeypatch.setattr(my_universe, "priced_since", lambda t, since: asked.append((sorted(t), since)) or {"BARS"})
@@ -821,7 +822,8 @@ def test_a_stock_no_source_has_ever_priced_leaves_after_45_days(live_my_universe
                                         _sec("TICK"), _sec("BARS"), _sec("YOUNG"), _sec("NEW")]))
     assert sorted(rows) == ["BARS", "LINK", "NEW", "TICK", "YOUNG"]
     assert asked == [(["BARS", "RZRA"], old)]
-    assert [(c["ticker"], c["change"]) for c in changes if c["run_id"] != "old"] == [("RZRA", "left"), ("NEW", "entered")]
+    assert [(c["ticker"], c["change"]) for c in changes if c["run_id"] != "old"] == [
+        ("RZRA", "left"), ("NEW", "entered")]
     assert [d for k, _, d in issues if k == "my_universe_stock_unpriced" and "RZRA" in d and "BARS" not in d]
 
 
