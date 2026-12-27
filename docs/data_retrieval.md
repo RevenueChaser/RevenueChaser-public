@@ -172,6 +172,14 @@ is a pure read: no job, no provider call, no file. A card's `state` is `data`, `
 company), `no_file` (the board has written nothing yet) or `unread` (it could not be read now; `words` says why). The last
 eight answers are kept while no store or board file changes; `?refresh=1` reads again.
 
+### The price path around one company's reports
+
+`GET /api/earnings/v2/around?ticker=` (`module_earnings_radar/around.py`, C47) gives v2's Earnings Radar panel the closes from
+20 sessions before to 20 after each of the company's last eight reports, their averages, the same against the fund of its
+industry group (its sector's where that one has no price), and the coming report's own line. The coming report's day, session and
+expected move are the ones of the board's written page. A pure read: no job, no provider call, no file. The last answer is kept
+while no store and no card changes; a failed read answers 503 and is not kept. No rule reads any of it.
+
 ### Routes that are not what their name suggests
 
 - **`/run/module_sec_13f` performs no network at all.** It renders from

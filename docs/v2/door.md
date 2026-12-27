@@ -110,7 +110,8 @@ And Financials': `/api/financials/v2` (`?ticker=`: the models of one company, co
 And SPX Gamma's: `/api/spxgamma/v2` (`?day=`, the newest without it: v1's page of a stored day as data; `?rebuild=1` builds it
 again in memory), `/api/spxgamma/v2/days` (its calendar) and `/api/spxgamma/v2/stock` (`?ticker=`: the stored gamma levels of one
 option watch name; the names alone without it). Its history pull (`/run/spxgamma_history`) is 404 here.
-And Earnings Radar's: `/api/earnings/v2` (the page v1's last Fetch wrote, as data; `?refresh=1` reads it again) and
+And Earnings Radar's: `/api/earnings/v2` (the page v1's last Fetch wrote, as data; `?refresh=1` reads it again),
+`/api/earnings/v2/around` (`?ticker=`: the closes four weeks around one company's last eight reports, from the stores) and
 `/api/earnings/v2/before-fetch` (`?dates=`: the companies on the board, at most how many those days would bring, and the
 page that can be put back). Its Fetch is a press, below.
 And the ticker page's: `/api/company/v2` (`?ticker=`: one company's stored facts, cut from each board's written file and the
