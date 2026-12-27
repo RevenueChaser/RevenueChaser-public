@@ -417,7 +417,7 @@
        },
        "insiderBuys": {
         "t": "$2.45M",
-        "tip": "4 open-market buy(s) by 3 insider(s) in the last 90 days, newest 2026-12-02; cluster: two or more insiders within 30 days; 1 line(s) left out: price far from the stock's close (a filing typo)",
+        "tip": "4 open-market buy(s) by 3 insider(s) in the last 90 days, newest 2026-12-02; cluster: two or more insiders within 30 days; 1 line(s) left out: price far from the stock's close (a filing typo or an agreed price)",
         "sub": "3 buyers ✱"
        },
        "sector": {

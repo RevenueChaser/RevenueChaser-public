@@ -1353,9 +1353,12 @@ def _insider_cell(card) -> str:
         return '<span class="tw-na" title="Insider buys could not be read from the store in this Fetch">N/A</span>'
     if not b:
         return '<span class="tw-na" title="No open-market insider buy (Form 4 code P) in the last 90 days">—</span>'
+    if not b["buys"]:
+        return (f'<span class="tw-na" title="No open-market insider buy counted in the last 90 days: {b["dropped"]} '
+                'line(s) left out, price far from the stock\'s close (a filing typo or an agreed price)">—</span>')
     tip = (f"{b['buys']} open-market buy(s) by {b['buyers']} insider(s) in the last 90 days, newest {b['newest']}"
            + ("; cluster: two or more insiders within 30 days" if b["cluster"] else "")
-           + (f"; {b['dropped']} line(s) left out: price far from the stock's close (a filing typo)"
+           + (f"; {b['dropped']} line(s) left out: price far from the stock's close (a filing typo or an agreed price)"
               if b["dropped"] else ""))
     return (f'<span title="{esc(tip)}">{_usd(b["usd"])}<span class="tw-pct">{b["buyers"]} '
             f'buyer{"" if b["buyers"] == 1 else "s"}{" ✱" if b["cluster"] else ""}</span></span>')
