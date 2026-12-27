@@ -287,9 +287,11 @@ _RIGHT_AGAINST = re.compile(r"\s*(?:%|percent|thousand|million|billion)?(?:,?\s*
                             r"growth|improvement|rise|drop|reduction))?,? (?:as )?(?:compared (?:to|with)|from|versus|vs\.?|over)(?: (?!and\b|second\b|prior\b|previous\b)[a-z]+){0,4}\s*[$€£(]*", re.I)
 _A_SHARE = re.compile(r" (?:per|a) (?:(?:basic|diluted|common) )?share(?: (?:reported|earned))?(?= (?:in|for|reported)\b)", re.I)
 _PER_SHARE = re.compile(r",?\s*(?:or\s+)?[^\w\s]*\d[\d.,]*\)?\s+(?:per|a) (?:(?:basic|diluted|common)(?: and \w+)? )?share\b,?", re.I)
-#: Words that say a risk is no news.
-_KNOWN = re.compile(r"\b(?:as we(?:'ve| have)? (?:\w+ )?(?:discussed|said|noted|mentioned|shared|described)|previously|continu(?:es?|ed|ing)|"
-                    r"remain(?:s|ed|ing)?|ongoing|still|for (?:several|many|some|a few|the past|the last))\b", re.I)
+#: Words that say a risk is no news, and those that say it only when the model names no recent start: "we will continue to expense"
+#: may tell of a delay heard first in this call.
+_KNOWN = re.compile(r"\b(?:as we(?:'ve| have)? (?:\w+ )?(?:discussed|said|noted|mentioned|shared|described)|previously|"
+                    r"for (?:several|many|some|a few|the past|the last))\b", re.I)
+_GOES_ON = re.compile(r"\b(?:continu(?:es?|ed|ing)|remain(?:s|ed|ing)?|ongoing|still)\b", re.I)
 #: Words that say only that nobody knows, that it is so every year, or that the harm is not expected: a caution, not a risk. The
 #: model calls these ``may_go_wrong`` too. No list of harm words stands beside it: tried on round 2's calls (26 Dec 2026), it lost one risk in four.
 _CAUTION = re.compile(
@@ -611,7 +613,7 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
         if kind != "price" and not _SPLIT_WORDS.sub(" ", out["reason"]).strip() and len(set(_SPLIT_SIDES.findall(out["reason"].lower()))) > 1:
             return None, "a split into volume and price"
     elif field == "risks":
-        out.update(risk=_text(item.get("risk"), 200), new=item.get("new") is True)
+        out.update(risk=_text(item.get("risk"), 200), new=item.get("new") is True, since=_text(item.get("since"), 60))
         if not out["risk"]:
             return None, "no risk"
         if _NOTHING_AHEAD.match(_text(item.get("ahead"))):
@@ -1522,8 +1524,10 @@ def check(answer: dict | None, message: str) -> dict | None:
             if not why and field in ("key_numbers", "guide"):
                 item = {**item, **{k: _in_unit(item[k], item["quote"], item["unit"])
                                    for k in ("value", "value_high", "prior", "low", "high") if k in item}}
-            if not why and field == "risks" and _KNOWN.search(item["quote"]):
-                item = {**item, "new": False}
+            if field == "risks":                            # ``since`` only helps to say what is new; it has no quote, so it is not stored
+                since, item = item.get("since"), {k: v for k, v in item.items() if k != "since"}
+                if _KNOWN.search(item["quote"]) or not since and _GOES_ON.search(item["quote"]):
+                    item["new"] = False
             if not why and field == "key_numbers":
                 why = _mark_number(item, when, src)
             if why or len(kept) >= CAPS.get(field, MAX_ITEMS):

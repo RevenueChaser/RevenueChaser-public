@@ -359,3 +359,12 @@ def test_what_its_own_label_left_out_is_not_counted_as_unsupported():
     row = {"risk": "costs may rise", "source": "T0", "quote": said}
     got = check(said=said, risks=[{**row, "told_as": "usual"}, {**row, "told_as": "over"}, {**row, "told_as": "going_wrong", "quote": "Costs exploded."}])
     assert len(got["dropped"]) == 3 and got["checked"]["dropped"] == 1
+
+
+def test_a_risk_that_goes_on_is_new_only_with_a_recent_start():
+    said = "We will continue to expense most of these costs in Q4. As we previously said, we will continue to pay tariffs."
+    first, second = said.split(". ", 1)
+    row = {"risk": "costs", "told_as": "going_wrong", "ahead": "costs in Q4", "new": True, "source": "T0", "quote": first}
+    got = check(said=said, risks=[{**row, "since": "first told now"}, row, {**row, "quote": second, "since": "this quarter"}])["risks"]
+    assert [r["new"] for r in got] == [True, False, False]
+    assert all("since" not in r for r in got)
