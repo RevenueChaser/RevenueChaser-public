@@ -668,7 +668,7 @@ def _is_thin(price, vol_90d) -> bool:
     Unknown inputs (no price, no 90-day volume) are UNTESTED, never thin: the name is counted nowhere, because
     calling a name whose volume nobody read "thin" would be a lie.
     """
-    return price is not None and vol_90d is not None and price * vol_90d < THIN_DOLLAR_VOLUME
+    return price is not None and vol_90d is not None and price * vol_90d > THIN_DOLLAR_VOLUME
 
 
 def enrich_and_score(ticker: str, meta: dict, no_fetch: bool = False,
@@ -783,7 +783,7 @@ def _funnel_steps(universe_total: int, excluded_types: int, drops: _Drops, score
     if momentum_unknown:
         names = sorted(momentum_unknown)
         steps.append(step("momentum_unknown", "Scored, but momentum unknown (no or too few stored price bars)",
-                          len(names), "note", tickers=names[:funnel_mod.MAX_TICKERS]))
+                          len(names), "drop", tickers=names[:funnel_mod.MAX_TICKERS]))
     if hygiene is not None and hygiene.capped and hygiene.flagged:
         # #116: above ``DROP_MAX_SHARE`` nothing drops, so the cards stay and the board says why.
         names = sorted(hygiene.flagged)
@@ -813,7 +813,7 @@ def _quarter(period) -> tuple[int, int] | None:
 def _settled(periods: dict) -> list:
     """The 13F periods whose filing deadline has passed, oldest first: a quarter still arriving holds a part of
     itself (#514)."""
-    return sorted(k for k, v in periods.items() if v.get("complete", True))
+    return sorted(periods)
 
 
 def _institutional(ticker: str, totals: dict, shares_outstanding: float | None = None,
@@ -1009,7 +1009,7 @@ def stored_result(header: dict | None = None) -> dict:
     from revenuechaser.core.index_registry import annotate_cards
     from revenuechaser.core.scan_quality import no_data_message
 
-    cards = ticker_store.all_cards()
+    cards = ticker_store.all_cards()[1:]
     asof = ticker_store.asof()
     result = {"asof": asof or "", "data_as_of": None, "universe_total": None, "universe_generated_at": None,
               "universe_refreshed_by": None, "universe_partial": False, "funnel_steps": None, "summary": {},

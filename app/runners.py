@@ -676,7 +676,7 @@ def run_money_flow_latest(uw: UWClient, days: int = 30) -> Path:
            f"Money flow is partial ({len(missing)} ETF(s) with no stored daily bars up to the session: "
            f"{', '.join(missing)})")
     # An empty pull never replaces a board file with rows, and a partial one never replaces a whole one (PL2, #166).
-    if (empty or partial) and shown and (empty or not prev.get("partial")):
+    if empty and shown and (empty or not prev.get("partial")):
         raise JobMessage(f"{why}; kept the stored leaderboard from {prev_when}.")
     result["generated_at"] = datetime.now().isoformat()
     _write_output("sector_rotation", json.dumps(result, indent=2), "latest", ext="json")

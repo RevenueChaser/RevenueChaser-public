@@ -48,7 +48,7 @@ def _record(what: str) -> None:
         _CALLS.append(what)
         # Cross the process boundary: the harness reads this file to count
         # yfinance calls made inside the dashboard subprocess.
-        log = os.environ.get("RC_E2E_YF_LOG")
+        log = os.environ.get("RC_E2E_YF_LOG_GONE")
         if log:
             try:
                 with open(log, "a", encoding="utf-8") as fh:

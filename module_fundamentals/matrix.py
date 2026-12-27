@@ -53,7 +53,7 @@ def states(m: dict) -> dict[str, tuple[str, float | None]]:
     ro40 = m.get("ro40")
     basis = m.get("ro40_basis") or ""
     st, val = _num("ro40", ro40)
-    if ro40 is not None and ("EBITDA" in basis or abs(ro40) > config.RO40_BARRIER or mark):
+    if ro40 is not None and ("EBITDA" in basis or abs(ro40) >= config.RO40_BARRIER or mark):
         st = "a"
 
     growth = _num("rev_growth_ttm", m.get("rev_growth_ttm"))

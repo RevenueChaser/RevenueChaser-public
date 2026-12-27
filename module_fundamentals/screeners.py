@@ -65,7 +65,7 @@ def evaluate_rule_of_40(m: dict, t: dict | None = None) -> dict:
     # value is shown, but the rule is unknown and never decides (the gate cannot pass on it).
     passed = (None if basis and "EBITDA" in basis
               else tri.rule((ro40,), lambda r: r >= line))
-    if ro40 is not None and abs(ro40) > config.RO40_BARRIER:
+    if ro40 is not None and abs(ro40) >= config.RO40_BARRIER:
         # Review N2: past the barrier the figure is a data problem: shown, unknown, never a pass (#386 F1). Both
         # ways since plan 2026-11-16 F (RLAY -1,483, ROIV -9,255 were plain fails).
         passed = None
@@ -225,7 +225,7 @@ def is_distorted(m: dict) -> bool:
     growth = m.get("rev_growth_ttm")
     rev = m.get("ttm_revenue")
     ro40 = m.get("ro40")
-    if ro40 is not None and abs(ro40) > config.RO40_BARRIER:
+    if ro40 is not None and abs(ro40) >= config.RO40_BARRIER:
         return True
     if growth is not None and abs(growth) > config.DISTORTED_GROWTH:
         return True

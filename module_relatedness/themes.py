@@ -148,7 +148,7 @@ def tag_matrix(profiles: dict[str, dict]):
     from sklearn.feature_extraction.text import TfidfVectorizer
     tickers, docs = tag_docs(profiles)
     min_df = min(3, max(1, len(docs) // 20))
-    vec = TfidfVectorizer(analyzer=lambda d: d, max_df=0.5, min_df=min_df,
+    vec = TfidfVectorizer(analyzer=lambda d: d, max_df=1.0, min_df=min_df,
                           max_features=20_000)
     X = vec.fit_transform(docs)
     return X, list(vec.get_feature_names_out()), tickers
