@@ -2206,15 +2206,19 @@ last 400 days that is on the company's filing list and not in its facts, the run
 index names for the same accession, and takes the us-gaap facts of that accession only. They are taken only when they
 are the company's own: at least 20 values of earlier periods can be compared with what it reported itself, 60 % of
 them are the same number (or the report is rounded to a larger unit than the company's earlier ones and the value is
-that one rounded; never for net income, equity and minority values), and so are more than half of its net income,
-equity and minority values. Otherwise nothing is stored and a `co_filer_refused` issue says why. The facts are kept
-beside the raw answer, with the co-filer's CIK (`raw/sec/companyfacts/<cik>/co_filer/`); the company's own answer wins,
-fact by fact, as soon as it holds the report, and is asked again each day of the report's first week. A row carries
-the read day of the answer it came from (once the own answer holds a report, all of that report's rows carry the own
-read's day). A co-filer's answer that cannot be read is passed over and asked again by the next run; a report the
-index of its day does not list at all gets an issue and waits like one that was not found; a refusal by the SEC (401,
-403), its answer that we ask too fast (429), or five failed requests, ends the search and never the run. Foreign forms
-are not covered (#2174).
+that one rounded; never for net income, equity and minority values), so are more than half of its net income, equity
+and minority values together, and at least half of its net income values alone (compared under the other net income tag
+when the same tag has none). Net income has its own rule because a partnership's equity and minority interest can be
+its parent's exactly: of 437 older reports that co-filers had filed for themselves, 81 pass the 60 %, and of the 296
+with a net income value to compare not one has the parent's. Otherwise nothing is stored and a `co_filer_refused` issue
+says why. The facts are kept beside the raw answer, with the co-filer's CIK (`raw/sec/companyfacts/<cik>/co_filer/`).
+The company's own answer wins, fact by fact, from the company's next re-read on which it holds the report; a report the
+daily index lists under the company's own CIK is asked for again each day of its first week. A row carries the read day
+of the answer it came from (once the own answer holds a report, all of that report's rows carry the own read's day). A
+co-filer's answer that cannot be read is passed over and asked again by the next run; a report the index of its day does
+not list at all gets an issue and waits like one that was not found; a refusal by the SEC (401, 403), its answer that we
+ask too fast (429), the day cap, or five failed requests, ends the search and never the run. Foreign forms are not
+covered (#2174).
 
 **Every value carries its filing.** A served fact has its accession, filed date and form; a value the SEC
 extraction (`core/providers/sec_edgar.py`, so a value here is the value the boards read today) keeps no provenance

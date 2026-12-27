@@ -14,7 +14,8 @@ through the shared SEC bucket (``common.SEC_INTERVAL_S`` apart if it falls back)
 A report filed jointly with a subsidiary can be missing from the company's own answer and stand in the co-filer's
 (#2743). After the re-reads, a run looks there for each 10-Q and 10-K of the last ``co_filer.GAP_DAYS`` days that the
 company's filing list or the daily index shows and its facts do not hold; ``co_filer.py`` has the rule and the files.
-The company's own answer is still asked each day for such a report while the filing is inside the index lookback.
+The company's own answer is still asked each day for such a report while the filing is inside the index lookback, if
+the index lists it under the company's own CIK.
 
 Backfill (``backfill sec/companyfacts``, no ``--from``): every Tier A company with no stored facts, resumable (a
 company read is not read again).
@@ -49,6 +50,7 @@ NAME = "sec/companyfacts"
 NEW_PER_RUN = 9000
 ABSENT_DAYS = 30
 STALE_DAYS = 120
+FILING_LISTS = "filing lists"        # the issue key of the stored filing lists, which belong to no one company
 STAGING = {"facts": "stg_sec_facts", "company": "stg_sec_company"}
 
 
@@ -218,16 +220,26 @@ class CompanyFacts:
     def _from_co_filers(ctx: base.RunContext, companies: list[str], filed: dict[str, dict[str, date]],
                         as_of: date) -> set[str]:
         """The reports taken from a co-filer's facts (#2743), as ``<cik>:<accession>``. Nothing that goes wrong here
-        ends the run, because the company's own answers are read by then: a refusal by the SEC ends the search with a
-        note and an issue, a file of one company that cannot be read is an issue, and the next company goes on. The
-        open issue of a report (``<cik>:<accession>``) closes when this run took it, found it held, or searched it and
-        did not report it again; the one of a company's file (``<cik>``) when the file reads again."""
+        ends the run, because the company's own answers are read by then: a refusal by the SEC, the day cap or the
+        ``co_filer.MAX_FAILED``-th failed request ends the search with a note and an issue, a file of one company that
+        cannot be read is an issue, and the next company goes on. The open issue of a report (``<cik>:<accession>``)
+        closes when this run took it, found it held, or brought its search to an end and did not report it again, and in
+        the ``co_filer.RETRY_DAYS`` days after it grew older than ``co_filer.GAP_DAYS``; a row older than that is closed
+        by hand. The one of a company's file (``<cik>``) closes when the file reads again, and so does the one of the
+        filing lists (``filing lists``)."""
+        retried_issues.tried(ctx, FILING_LISTS)
         try:
             lists = co_filer.listed(companies, as_of)
         except Exception as e:  # noqa: BLE001 - the daily index still names the reports of the last days
-            ctx.issue("co_filer_search_failed", None, f"the stored filing lists: {type(e).__name__}: {e}"[:400])
+            retried_issues.issue(ctx, "co_filer_search_failed", FILING_LISTS,
+                                 f"the stored filing lists: {type(e).__name__}: {e}"[:400])
             ctx.notes.append("the stored filing lists cannot be read: co-filers searched for the newest reports only")
             lists = {}
+        since = as_of - timedelta(days=co_filer.GAP_DAYS)
+        for cik, reports in lists.items():                 # before the search, which can stop at any company
+            for a in [a for a, day in reports.items() if day < since]:
+                del reports[a]                             # too old to be looked for
+                retried_issues.tried(ctx, f"{cik}:{a}")
         taken, search = set(), co_filer.Search(ctx, as_of, url)
         for cik in companies:
             raws = _raws(cik)
@@ -250,7 +262,10 @@ class CompanyFacts:
                 retried_issues.issue(ctx, "co_filer_search_failed", cik, f"{type(e).__name__}: {e}"[:400])
             else:
                 retried_issues.tried(ctx, cik)
-        retried_issues.resolve(ctx, NAME, co_filer.RETRIED_KINDS)
+        try:
+            retried_issues.resolve(ctx, NAME, co_filer.RETRIED_KINDS)
+        except Exception as e:  # noqa: BLE001 - a row left open is closed by a later run
+            ctx.notes.append(f"the issues of the search in co-filers' facts cannot be closed: {type(e).__name__}: {e}")
         if taken:
             ctx.notes.append(f"{len(taken)} report(s) of {len({t.split(':', 1)[0] for t in taken})} companies read from "
                              "a co-filer's facts: " + ", ".join(sorted(taken)[:5]))

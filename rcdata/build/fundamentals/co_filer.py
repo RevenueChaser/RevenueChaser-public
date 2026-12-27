@@ -3,10 +3,10 @@
 A parent and its subsidiary may file one report together: one accession, several CIKs. The ``companyfacts`` answer of
 the parent can then lack the report while the co-filer's answer holds it: NextEra's 10-Qs of July and October 2026 are
 in the file of Florida Power & Light alone. ``companyfacts`` serves values with no dimension only, and in a joint
-report those are usually the parent's (the subsidiary's stand on a legal-entity dimension): measured, in 84 of 85
-reports. Not always: VMRK's are its operating partnership's own figures, which is why nothing is taken without the
-comparison (``refusal``). Measured on 23 Dec 2026: 52 of the 68 followed companies on US forms that lacked their
-newest report.
+report those are the parent's (the subsidiary's stand on a legal-entity dimension). Nothing is taken on that alone: the
+figures are held against the company's own (``refusal``). Measured on 23 Dec 2026: 52 of the 68 followed companies on
+US forms that lacked their newest report, 85 reports in all. The rule assumes that the followed company is the parent: a
+subsidiary's own SEC answer already holds the parent's figures for a joint report, with or without this module.
 
 **What is looked for.** A 10-Q or 10-K that the company's own filing list (``sec/filings``) or the daily index shows,
 filed in the last ``GAP_DAYS`` days, whose accession the company's own answer does not hold. The co-filers are the
@@ -18,41 +18,57 @@ other CIKs the daily index of the filing day lists for the same accession: a com
 - at least ``MIN_COMPARED`` values with the same concept, unit and dates, of which at least ``MIN_AGREE`` are equal.
   Equal is the same number. The one allowance is for a report rounded to a larger unit (``_step``) than the company's
   earlier ones (AEP reports in whole millions what it had reported to the hundred thousand): a found value that is a
-  whole multiple of that unit equals an own value within half of it. Not for the owner concepts below, which are
-  compared number by number, and not in the other direction. What the rule cannot tell apart: a near twin whose
-  figures are the same numbers in the same unit (a trust and a partnership both in whole millions), and a company
-  whose co-filer mirrored it until the new period, because only the periods a report repeats can be compared. A
-  percentage would not do: a trust that owns 99.6 % of its partnership has almost the partnership's figures. A zero on
-  both sides says nothing and is not counted;
-- and of the concepts that name an owner (``OWNER_CONCEPTS``: net income and equity attributable to the registrant,
-  and the minority's share), at least one compared and more than half equal. A partnership and its general partner
-  share most lines, not these.
+  whole multiple of that unit equals an own value within half of it. Not in the other direction, and not for the
+  owner and net income values below, which are compared number by number: a report in a larger unit is taken only when
+  enough of those were whole in that unit already (AEP's were), and refused otherwise, the safe side. What the rule
+  cannot tell apart: a near twin whose figures are the same numbers in the same unit (a trust and a partnership both
+  in whole millions), and a company whose co-filer mirrored it until the new period, because only the periods a report
+  repeats can be compared. A percentage would not do: a trust that owns 99.6 % of its partnership has almost the
+  partnership's figures. A zero on both sides says nothing and is not counted;
+- of the concepts that name an owner (``OWNER_CONCEPTS``: net income and equity attributable to the registrant, and
+  the minority's share), at least one compared and more than half equal;
+- of the net income values alone (``INCOME_CONCEPTS``), at least one compared and at least half equal. A company may
+  change between the two tags (Entergy did in November 2026), so when none can be compared under the same tag, the
+  company's values under the other one are used.
 
-On the 85 reports found on 23 Dec 2026 the share was 78 % or more for 84 of them and 2 % for one (VMRK), which is
-refused; two reports a co-filer (Williams' subsidiary) had filed for itself alone agreed on 0 %. A report that also
-tags partners' capital is not refused for it: three trusts (UE, DLR, REG) do so in their own reports. Measured again
-on 27 Dec 2026 over the same files with the rule as it stands: the same 84 taken and 1 refused; AEP's two reports are
-the only ones that use the allowance, and their owner values agree as plain numbers (3 of 4 and 4 of 4); SL Green's
-own report of November has two of five owner values restated, which is why the owner rule asks for more than half and
-not for all.
+**Why net income has its own rule.** Measured on 27 Dec 2026 over 437 older reports that co-filers had filed for
+themselves: 81 pass the 60 %, so the owner values decide. Equity and minority interest can be the parent's exactly
+(Vornado's partnership in 2012); net income was the parent's in none of the 296 that had one to compare, under either
+tag. All 437 are refused.
+
+Of the 85 reports found on 23 Dec 2026, 84 are taken, with 78 % or more of their values equal, and one is refused:
+VMRK's, with 3 of 134. That one may be the company's own report after a merger in which the other party's history
+became the reported one, which this rule cannot take. Two reports a co-filer (Williams' subsidiary) had filed for itself
+alone agreed on 0 %. A report that also tags partners' capital is not refused for it: three trusts (UE, DLR, REG) do so
+in their own reports. AEP's two reports are the only ones that use the allowance, and their owner values agree as
+plain numbers (3 of 4 and 4 of 4). SL Green's own report of November has two of four net income values restated, which
+is why neither rule asks for all.
 
 **What is not looked for.** A report the company's own answer holds in part, and the rest of a report taken from one
 co-filer under another: none of those 85 reports was split, and the one split that is known is of 2014. Nor a report
 older than ``GAP_DAYS``: the oldest of the 52 companies' own answers stopped in April 2026.
 
 **What is kept.** ``raw/sec/companyfacts/<cik>/co_filer/<accession>.json.gz``: the facts taken, the co-filer's CIK,
-the URL, and the four counts. A search that found nothing, or a refusal, writes ``<accession>.none.json`` with its
+the URL, and the six counts. A search that found nothing, or a refusal, writes ``<accession>.none.json`` with its
 reason, and is made again after a day while the filing is young, then after ``RETRY_DAYS``. A search in which an index
 or a co-filer's answer could not be read proves nothing: it writes no marker and is made again by the next run. A
 report that the index of its day does not list at all gets the marker and an issue, because a stored index does not
 change. The company's own raw answer is never changed: ``merged`` adds the facts when the rows are typed, each one only
-while the company's own answer does not hold that fact of that accession. That answer is still asked each day while the
-filing is inside the index lookback (``sec_index.LOOKBACK_DAYS``), and wins fact by fact once it holds the report.
+while the company's own answer does not hold that fact of that accession. That answer wins fact by fact from the
+company's next re-read on which it holds the report. For a report that the daily index lists under the company's own CIK
+it is read again each day while the filing is inside the index lookback (``sec_index.LOOKBACK_DAYS``); after that, and
+for a report the index lists under the co-filer alone, when the company files its next statement.
+
+**What closes an issue.** A report's rows close when a later run takes it, finds it held, or brings its search to an end
+without reporting it again; and when it grows older than ``GAP_DAYS``, for ``RETRY_DAYS`` more days. A row that no run
+closed by then (a builder that was down, a company no longer followed) is closed by hand.
 
 **How it is undone.** For good: revert this code, delete the ``co_filer`` folders and type the companies again; with
 the code in place a deleted report is taken again by the next run. One report taken wrongly is kept out by deleting its
 ``.json.gz`` and writing a ``<accession>.none.json`` whose ``as_of`` lies far in the future (``due`` then never asks
-again); its rows go when the company is typed again.
+again). Deleting the file does not type the company again: its rows go at the company's next re-read, or with a
+backfill. As long as the file is there, a wrong take can also get the company's own next report refused, because that
+is compared with what was taken.
 
 **Why not the SEC's quarterly data set** (``sec/fsds``): it names the parent and marks a co-filer's values, but comes
 once a quarter, so in December 2026 it still ended at 30 September and held neither NextEra's October report nor any
@@ -61,6 +77,7 @@ other of that season. It is the independent check of what is taken here, not a s
 from __future__ import annotations
 
 import time
+import zlib
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -73,10 +90,10 @@ GAP_DAYS = 400
 RETRY_DAYS = 30
 MIN_COMPARED = 20
 MIN_AGREE = 0.6
-OWNER_CONCEPTS = ("NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic", "StockholdersEquity",
-                  "MinorityInterest")
+INCOME_CONCEPTS = ("NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic")
+OWNER_CONCEPTS = (*INCOME_CONCEPTS, "StockholdersEquity", "MinorityInterest")
 MAX_FAILED = 5          # requests one run may see fail, each after ``sec_get``'s own retries, before the search stops
-#: The kinds a later run closes when it searches the same report again or finds it held (``retried_issues``).
+#: The kinds a later run closes (``retried_issues``): "What closes an issue" above.
 RETRIED_KINDS = ("co_filer_search_failed", "co_filer_refused")
 FOLDER = "co_filer"
 TAXONOMY = "us-gaap"
@@ -155,19 +172,29 @@ def _rounded(new: float, old: float, step_new: int, step_old: int) -> bool:
 
 def refusal(own: dict, found: dict) -> tuple[str | None, dict]:
     """``(reason, counts)``: why ``found`` (``of_accession``) is not taken as the report of the company whose body is
-    ``own``, or None when it is taken. ``counts``: ``compared``, ``equal``, ``owner_compared``, ``owner_equal``."""
+    ``own``, or None when it is taken. ``counts``: ``compared``, ``equal``, ``owner_compared``, ``owner_equal``,
+    ``income_compared``, ``income_equal``."""
     known: dict[tuple, tuple[str, float]] = {}
     for concept, unit, f in _facts(own):
-        if concept in found and isinstance(f.get("val"), (int, float)):
+        if (concept in found or concept in INCOME_CONCEPTS) and isinstance(f.get("val"), (int, float)):
             key, filed = (concept, unit, f.get("start"), f.get("end")), str(f.get("filed") or "")
             if key not in known or filed >= known[key][0]:
                 known[key] = (filed, f["val"])
-    pairs = [(concept, unit, f["val"], was[1]) for concept, units in found.items() for unit, items in units.items()
-             for f in items if isinstance(f.get("val"), (int, float))
-             and (was := known.get((concept, unit, f.get("start"), f.get("end")))) and (f["val"] or was[1])]
+
+    def paired(tags: dict[str, str]) -> list[tuple]:
+        """``(concept, unit, found value, own value)`` of the found concepts in ``tags``, each with its own-side tag."""
+        return [(concept, unit, f["val"], was[1]) for concept, own_tag in tags.items()
+                for unit, items in found.get(concept, {}).items() for f in items
+                if isinstance(f.get("val"), (int, float))
+                and (was := known.get((own_tag, unit, f.get("start"), f.get("end")))) and (f["val"] or was[1])]
+
+    pairs = paired({concept: concept for concept in found})
+    income = ([p for p in pairs if p[0] in INCOME_CONCEPTS]
+              or paired(dict(zip(INCOME_CONCEPTS, reversed(INCOME_CONCEPTS)))))        # the other of the two tags
     money = [(new, old) for _, unit, new, old in pairs if unit == MONEY]
     step_new, step_old = _step([new for new, _ in money]), _step([old for _, old in money])
-    n = {"compared": 0, "equal": 0, "owner_compared": 0, "owner_equal": 0}
+    n = {"compared": 0, "equal": 0, "owner_compared": 0, "owner_equal": 0,
+         "income_compared": len(income), "income_equal": sum(new == old for _, _, new, old in income)}
     for concept, unit, new, old in pairs:
         owner = concept in OWNER_CONCEPTS
         equal = new == old or (unit == MONEY and not owner and _rounded(new, old, step_new, step_old))
@@ -180,8 +207,10 @@ def refusal(own: dict, found: dict) -> tuple[str | None, dict]:
         return f"only {n['compared']} values can be compared with the company's own", n
     if n["equal"] < MIN_AGREE * n["compared"]:
         return f"{n['equal']} of {n['compared']} values equal the company's own", n
-    if 2 * n["owner_equal"] <= n["owner_compared"] or not n["owner_compared"]:
+    if 2 * n["owner_equal"] <= n["owner_compared"]:                       # none compared is refused too
         return f"{n['owner_equal']} of {n['owner_compared']} net income and equity values equal the company's own", n
+    if not n["income_compared"] or 2 * n["income_equal"] < n["income_compared"]:
+        return f"{n['income_equal']} of {n['income_compared']} net income values equal the company's own", n
     return None, n
 
 
@@ -214,7 +243,8 @@ def merged(folder: Path, body: dict) -> dict:
 
 def listed(companies: list[str], as_of: date) -> dict[str, dict[str, date]]:
     """``{cik: {accession: filed}}``: the 10-Q and 10-K reports of ``companies`` on their stored filing lists, filed
-    in the last ``GAP_DAYS`` days."""
+    in the last ``GAP_DAYS`` + ``RETRY_DAYS`` days. Those older than ``GAP_DAYS`` are not searched: the caller closes
+    their issues."""
     folder = common.parquet_dir("sec/filings")
     if not (folder.is_dir() and next(folder.glob("cik=*/filings.parquet"), None)):
         return {}
@@ -223,7 +253,7 @@ def listed(companies: list[str], as_of: date) -> dict[str, dict[str, date]]:
         rows = con.execute(
             f"SELECT DISTINCT cik, accession, filing_date FROM read_parquet({base.sql_path(folder / 'cik=*' / 'filings.parquet')}, "
             "union_by_name = true) WHERE form IN (SELECT unnest(?)) AND filing_date BETWEEN ? AND ?",
-            [list(FORMS), as_of - timedelta(days=GAP_DAYS), as_of]).fetchall()
+            [list(FORMS), as_of - timedelta(days=GAP_DAYS + RETRY_DAYS), as_of]).fetchall()
     finally:
         con.close()
     wanted, out = set(companies), {}
@@ -242,7 +272,8 @@ class Search:
 
     def __init__(self, ctx: base.RunContext, as_of: date, facts_url) -> None:
         self.ctx, self.as_of, self.facts_url = ctx, as_of, facts_url
-        self.index: dict[date, dict[str, set[str]]] = {}        # each day read once, for every company
+        # Each day read once, for every company; None: a day that has no index, or one that cannot be read.
+        self.index: dict[date, dict[str, set[str]] | None] = {}
         self.failed = 0
 
     def _skipped(self, key: str, e: base.SourceError) -> None:
@@ -278,18 +309,33 @@ class Search:
                 raw = sec_index.fetch_day(self.ctx, filed, self.as_of)
             except base.SourceError as e:
                 if type(e) is base.SourceError and e.status is None and not e.transport:   # it came, in another shape
-                    self.index[filed] = {}                       # the other reports of the day cost no further request
+                    self.index[filed] = None                     # the other reports of the day cost no further request
                     raise _Unreadable(str(e)) from e
                 raise
-            days: dict[str, set[str]] = {}
-            for row in sec_index.parse(base.read_raw(raw).decode("latin-1")) if raw is not None else ():
-                if row["form"] in FORMS:
-                    days.setdefault(row["accession"], set()).add(row["cik"])
-            self.index[filed] = days
-        if not self.index[filed]:
-            raise _Unreadable(f"no daily index of {filed}, the day {accession} was filed")
-        filers = self.index[filed].get(accession)
+            self.index[filed] = None                             # until it is read: a damaged file is opened once
+            if raw is not None:
+                self.index[filed] = self._listed_on(filed, raw)
+        day = self.index[filed]
+        if day is None:
+            raise _Unreadable(f"no daily index of {filed} to read, the day {accession} was filed")
+        filers = day.get(accession)
         return None if filers is None else sorted(filers - {cik}, key=int)
+
+    @staticmethod
+    def _listed_on(filed: date, raw: Path) -> dict[str, set[str]]:
+        """``{accession: its CIKs}`` of the 10-Q and 10-K reports in a stored index."""
+        try:
+            text = base.read_raw(raw).decode("latin-1")
+        except (OSError, EOFError, zlib.error) as e:
+            raise _Unreadable(f"the stored daily index of {filed} cannot be read: {type(e).__name__}: {e}") from e
+        rows = sec_index.parse(text)
+        if not rows and "Form Type" not in text:                     # as ``sec_index.fetch_day`` tells an index
+            raise _Unreadable(f"the stored daily index of {filed} is not an index")
+        out: dict[str, set[str]] = {}
+        for row in rows:
+            if row["form"] in FORMS:
+                out.setdefault(row["accession"], set()).add(row["cik"])
+        return out
 
     def _write_off(self, cik: str, folder: Path, accession: str, why: str) -> None:
         """The marker of a report that was looked for and not found (``due``)."""
@@ -299,12 +345,12 @@ class Search:
     def fill(self, cik: str, folder: Path, own: dict, missing: dict[str, date]):
         """Look for the ``missing`` reports (``{accession: filed}``) of ``cik`` under their co-filers, and yield each
         accession as it is taken. ``own`` is the company's body. The oldest report goes first: what it adds is what
-        the next one is compared with. What stops the search is raised (``_skipped``)."""
+        the next one is compared with. What stops the search is raised (``_skipped``). A report counts as tried, which
+        closes its older issues, only where its search came to an end: not when an index or an answer failed."""
         answers: dict[str, dict[str, dict]] = {}          # co-filer -> {accession: its facts}, never a whole body
         failed: dict[str, str] = {}                       # co-filer -> why its answer could not be had
         for accession, filed in sorted(missing.items(), key=lambda kv: (kv[1], kv[0])):
             key = f"{cik}:{accession}"
-            retried_issues.tried(self.ctx, key)
             try:
                 others = self._co_filers(accession, cik, filed)
             except base.SourceError as e:
@@ -312,6 +358,7 @@ class Search:
                 continue
             if others is None:
                 why = f"not in the daily index of {filed}"
+                retried_issues.tried(self.ctx, key)
                 retried_issues.issue(self.ctx, "co_filer_search_failed", key, why)
                 self._write_off(cik, folder, accession, why)
                 continue
@@ -336,6 +383,7 @@ class Search:
                         "url": self.facts_url(other), "as_of": self.as_of.isoformat(), "fetched_at": time.time(),
                         "run_id": self.ctx.run_id, **counts, "facts": found})
                     (folder / FOLDER / f"{accession}.none.json").unlink(missing_ok=True)
+                    retried_issues.tried(self.ctx, key)
                     yield accession
                     break
                 why, refused = f"CIK {other}: {no}", True
@@ -343,4 +391,5 @@ class Search:
                 if refused:
                     retried_issues.issue(self.ctx, "co_filer_refused", key, f"{accession} is in the facts of {why}")
                 if not failed.keys() & set(others):
+                    retried_issues.tried(self.ctx, key)
                     self._write_off(cik, folder, accession, why)
