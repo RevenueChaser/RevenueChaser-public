@@ -302,6 +302,11 @@ def _file_of_dataset(name: str) -> str | None:
     return getattr(ds, "kind", None) if ds is not None else None
 
 
+#: How a run's message begins when it failed before its build (``rcdata/build/base.py`` ``_failed``). The dataset's next
+#: collection mends only these: a failed build, a refused swap or a killed builder stands until the file is built.
+COLLECT_ERRORS = ("fetch failed", "parquet failed", "backfill failed")
+
+
 def by_hand_files() -> frozenset[str]:
     """The files no timer ever builds: every dataset of theirs is attended. The card does not judge their age (#3073)."""
     try:
@@ -344,9 +349,9 @@ def _freshness(now: float, run_id: str) -> int:
         if status == "skipped" and run.get("note"):
             collected = str(run["note"]).startswith((base.NO_DUCKDB_NOTE, base.NO_PARQUET_NOTE))
             open_ = failed.get(kind, {})
-            # a collection mends a failed collection; a failed build stands until the file is built
-            if collected and run["dataset"] in open_ and not str(open_[run["dataset"]]).startswith("build failed"):
-                del open_[run["dataset"]]
+            if collected and run["dataset"] in open_:
+                if str(open_[run["dataset"]]).startswith(COLLECT_ERRORS):
+                    del open_[run["dataset"]]
                 per_file[kind].update(last_status="error" if open_ else "ok",
                                       last_error=next(reversed(open_.values()), None))
             continue
@@ -361,8 +366,10 @@ def _freshness(now: float, run_id: str) -> int:
             if good:
                 failed.pop(kind, None)
             else:
-                failed.setdefault(kind, {}).pop(run["dataset"], None)      # so the newest failure stands last
-                failed[kind][run["dataset"]] = row["last_error"]
+                open_ = failed.setdefault(kind, {})
+                if str(open_.get(run["dataset"]) or "fetch failed").startswith(COLLECT_ERRORS):
+                    open_.pop(run["dataset"], None)      # so the newest failure stands last
+                    open_[run["dataset"]] = row["last_error"]
         if good:
             row["last_ok_at"] = max(row["last_ok_at"] or 0.0, finished)
         else:
