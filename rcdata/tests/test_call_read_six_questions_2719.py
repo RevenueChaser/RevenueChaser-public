@@ -43,6 +43,12 @@ def test_the_speaker_is_the_cited_turns_and_never_the_models():
     assert why(got) == ["quote not in its source"], "a name is nobody's words"
 
 
+def test_an_officer_keeps_the_post_and_the_quote_its_speaker():
+    got = read(management_change=[{"role": "Chief Business Officer", "change": "departure", "person": "Jin", "source": "T1",
+                                   "quote": "We are very confident in the second half."}])["management_change"][0]
+    assert (got["role"], got["speaker"]) == ("Chief Business Officer", "Ann CEO")
+
+
 def test_a_reason_takes_its_side_and_its_numbers_from_its_quote():
     base = {"subject": "demand", "source": "T1", "quote": "Demand grew because of our new plant in Ohio"}
     got = read(cause=[{**base, "direction": "up", "reason": "new plant"}, {**base, "direction": "down", "reason": "plant"},

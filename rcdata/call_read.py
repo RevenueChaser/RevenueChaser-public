@@ -1537,6 +1537,8 @@ def check(answer: dict | None, message: str) -> dict | None:
             named = (_who(item, src, who, read_as) if field != "unanswered" else
                      {**_who(item, src, who, read_as, "question_source", "question_"),
                       **_who(item, src, who, read_as, "answer_source", "answer_")})
+            if field == "management_change":                # its ``role`` is the officer's post, not the speaker's side
+                named.pop("role", None)
             kept.append({**item, "from": origin, **named})
         out[field] = kept
     _mark_guide(out["guide"], src, when)

@@ -285,6 +285,21 @@ def test_unanswered_questions_carry_their_label_and_both_quotes(store):
     assert "deflected" in page and "what margin" in page and "we will not guide" in page
 
 
+def test_a_promise_names_its_date_once_and_with_one_preposition():
+    def shown(due: str, promise: str = "Open") -> list[str]:
+        return [p["t"] for p in call_card._promise_rows({"promises": [{"promise": promise, "due": due}]})[0]["parts"]][1:]
+    assert [shown(due) for due in ("June 2027", "by the end of 2028", "in the next few months", "next year", "soon")] == [
+        ["by June 2027"], ["by the end of 2028"], ["in the next few months"], ["by next year"], ["soon"]]
+    assert shown("next year", "We will add 2 million seats next year.") == []
+
+
+def test_a_text_cut_at_the_limit_ends_after_a_whole_word():
+    full = "word " * 39 + "words"
+    assert len(full) == call_card.TEXT_LIMIT
+    rows = call_card._cause_rows({"cause": [{"subject": "Sales", "reason": full}, {"subject": "Costs", "reason": "a plant"}]})
+    assert rows[0]["parts"][1]["t"].endswith("word …") and rows[1]["parts"][1]["t"] == "a plant"
+
+
 def test_peers_are_a_note_of_the_same_industry_only(store):
     store["reads"]["1"] = _row("1", _answer())
     store["reads"]["2"] = _row("2", _answer(guide_direction={"value": "cut", "source": "R1", "quote": "lowers"}),

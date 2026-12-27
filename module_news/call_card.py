@@ -38,15 +38,17 @@ AUDITED = frozenset({"earnings.call-2", "earnings.call-4", "earnings.call-5"})
 #: 23 of the 98 items of these three wrong, at most 24 of the other 382).
 HIDDEN_PARTS = {"earnings.call-4": ("analyst_figures", "capital_actions", "one_offs")}
 #: Reads whose direction and reasons need the second look (``earnings.call_second``): alone the direction was wrong in 5 of 30
-#: calls and 9 of 64 reasons were none or another number's (27 Dec 2026). Not there yet: both are hidden.
+#: calls and 9 of 64 reasons were none or another number's (27 Dec 2026). Without an audited one both are hidden.
 SECOND_LOOK = {"earnings.call-5": ("guide_direction", "cause")}
 SECOND = "earnings.call_second"
-#: The second looks that passed on calls nobody had read, by prompt version and model.
-AUDITED_SECOND: frozenset[tuple[str, str]] = frozenset()
+#: The second looks that passed on calls nobody had read, by prompt version and model: 2 of 53 reasons wrong, 27 Dec 2026.
+AUDITED_SECOND = frozenset({("earnings.call_second-1", "evren-deepseek-v4.1-flash-nothink")})
 #: Reads whose half-answered questions are not shown: 8 of 32 were in fact answered, 1 of the 25 not answered at all (26 Dec 2026).
 HALF_ANSWERED_HIDDEN = frozenset({"earnings.call-5"})
 #: Reads whose risks stand without their "new" mark: wrong on 6 of the 45 a reader could judge (27 Dec 2026).
 NEW_MARK_HIDDEN = frozenset({"earnings.call-5"})
+#: Where ``call_read`` cuts a reason, a risk, a topic and a promise.
+TEXT_LIMIT = 200
 #: What the foot calls a hidden part.
 _PART = {"analyst_figures": "analyst figures", "capital_actions": "capital actions", "one_offs": "one-offs",
          "cause": "reasons", "risks": "risks", "unanswered": "unanswered questions",
@@ -336,14 +338,20 @@ def _number_rows(a: dict) -> list[dict]:
     return out
 
 
+def _whole(text) -> str:
+    """A text that the read cut at its length limit ends after a whole word, with a mark."""
+    text = str(text or "")
+    return text if len(text) < TEXT_LIMIT else text[:TEXT_LIMIT].rsplit(None, 1)[0].rstrip(",;:") + " …"
+
+
 def _cause_rows(a: dict) -> list[dict]:
-    return [_row([_t(c.get("subject"), "b"), _t(c.get("reason"))],
+    return [_row([_t(c.get("subject"), "b"), _t(_whole(c.get("reason")))],
                  _tags((c.get("direction") or "", "good" if c.get("direction") == "up" else "bad")), _cite(c))
             for c in a.get("cause") or []]
 
 
 def _risk_rows(a: dict) -> list[dict]:
-    return [_row([_t(x.get("risk"))], _tags(("new" if x.get("new") else "", "bad")), _cite(x)) for x in a.get("risks") or []]
+    return [_row([_t(_whole(x.get("risk")))], _tags(("new" if x.get("new") else "", "bad")), _cite(x)) for x in a.get("risks") or []]
 
 
 def _simple(a: dict, field: str, text_key: str, amount_key: str | None = None) -> list[dict]:
@@ -353,7 +361,7 @@ def _simple(a: dict, field: str, text_key: str, amount_key: str | None = None) -
 
 
 def _unanswered_rows(a: dict) -> list[dict]:
-    return [_row([_t(u.get("topic"))], _tags((_UNANSWERED_WORD.get(u.get("label") or "", ""), "warn")),
+    return [_row([_t(_whole(u.get("topic")))], _tags((_UNANSWERED_WORD.get(u.get("label") or "", ""), "warn")),
                  _cite(u, "question_source", "question_quote") + _cite(u, "answer_source", "answer_quote"))
             for u in a.get("unanswered") or []]
 
@@ -376,8 +384,18 @@ def _management_rows(a: dict) -> list[dict]:
             for m in a.get("management_change") or []]
 
 
+#: A due date that takes no "by": it brings its own preposition ("by the end of 2028", "in the next few months") or is none ("soon").
+_NO_BY = re.compile(r"(?:by|in|within|before|during|at|through|until|over|on|after|towards?|starting|beginning|around|about"
+                    r"|soon|shortly|later|immediately|now)\b", re.I)
+
+
+def _due(promise: str, due: str) -> str:
+    """The date beside a promise, once: nothing when the promise's own words name it."""
+    return "" if due.lower() in promise.lower() else due if _NO_BY.match(due) else f"by {due}"
+
+
 def _promise_rows(a: dict) -> list[dict]:
-    rows = [_row([_t(p.get("promise")), _t(f"by {p.get('due')}", "muted")], [], _cite(p))
+    rows = [_row([_t(_whole(p.get("promise"))), _t(_due(p.get("promise") or "", p.get("due") or ""), "muted")], [], _cite(p))
             for p in a.get("promises") or []]
     for s in a.get("promise_status") or []:
         word = _PROMISE_WORD.get(s.get("status") or "")
