@@ -721,9 +721,10 @@ def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAY
     ``days`` up to ``today``. Awards, option exercises, tax withholding and sales are not buys, so they are left out. ``usd`` is
     shares times price; ``cluster`` is whether two or more distinct insiders bought within ``INSIDER_CLUSTER_DAYS``
     of each other. A line whose price lies outside ``INSIDER_PRICE_BAND`` of the close as traded of the buy day is a
-    typo in the filing (SLBT 29 Sep 2026: the total, $2.27M, in the price box) and is counted in ``dropped``, not
-    summed; a ticker with dropped lines only has ``buys`` 0 and ``usd`` None. A ticker with no buy has no key. A store
-    error is raised, as ``finra_short`` does.
+    typo in the filing (SLBT 29 Sep 2026: the total, $2.27M, in the price box) or a price agreed off the market (SAFX
+    16 Oct 2026: 119 million shares at $1.19, near $0.14 on the exchange) and is counted in ``dropped``, not summed; a
+    ticker with dropped lines only has ``buys`` 0 and ``usd`` None. A ticker with no buy has no key. A store error is
+    raised, as ``finra_short`` does.
 
     One purchase that several holders report, each in an own filing (a company and the trust that controls it: ROL, 29
     Oct 2026), counts once: the same day, shares, price and shares held after (#2996). Two directors

@@ -1681,11 +1681,11 @@ def _insider_cell(e: dict):
         return _cell("—", None, "zero", "no open-market insider buy (Form 4 code P) in the last 90 days")
     if not b["buys"]:
         return _cell("—", None, "zero", f"no open-market insider buy counted in the last 90 days: {b['dropped']} line(s) "
-                                        "left out, price far from the stock's close (a filing typo)")
+                                        "left out, price far from the stock's close (a filing typo or an agreed price)")
     text = f"{_fmt_money(b['usd'])} · {b['buyers']}" + (" ✱" if b.get("cluster") else "")
     note = (f"{b['buys']} open-market buy(s) by {b['buyers']} insider(s) in the last 90 days, newest {b['newest']}"
             + ("; cluster: two or more insiders within 30 days" if b.get("cluster") else "")
-            + (f"; {b['dropped']} line(s) left out: price far from the stock's close (a filing typo)"
+            + (f"; {b['dropped']} line(s) left out: price far from the stock's close (a filing typo or an agreed price)"
                if b.get("dropped") else ""))
     return _cell(text, b["usd"], "pos", note)
 
