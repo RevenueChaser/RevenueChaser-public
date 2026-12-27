@@ -157,17 +157,23 @@ def test_the_minority_part_is_read_from_every_tag_filers_put_it_under(parts):
     # CubeSmart's quarter to September 2021: the first tag holds a small piece of the part.
     ({GROUP: 90.569, NONREDEEMABLE: -0.230, UNITS + "Redeemable": 3.149, UNITS + "Nonredeemable": -0.230, LINE: 87.650},
      (87.650, se.LESS_MINORITY)),
-    # Avis Budget 2016: the tag is no part of this profit.
-    ({GROUP: 163.0, "NoncontrollingInterestInNetIncomeLossOtherNoncontrollingInterestsRedeemable": 5.0,
-      "NetIncomeLossAvailableToCommonStockholdersDiluted": 163.0}, (163.0, se.GROUP_ALONE)),
-    # Enovis 2024: the tag repeats the whole loss.
-    ({GROUP: -824.8, NONREDEEMABLE: -824.8}, (-824.8, se.GROUP_ALONE)),
     # A line of nothing says nothing.
     ({GROUP: 40.0, NONREDEEMABLE: 30.0, LINE: 0.0}, (10.0, se.LESS_MINORITY)),
 ])
 def test_the_line_the_eps_stands_on_says_which_part_to_take(filed, expected):
     value, source = _of_2025(**filed)
     assert (pytest.approx(value), source) == expected
+
+
+def test_a_tag_that_is_no_part_of_the_profit_is_not_taken_off():
+    other = "NoncontrollingInterestInNetIncomeLossOtherNoncontrollingInterestsRedeemable"
+    diluted = "NetIncomeLossAvailableToCommonStockholdersDiluted"
+    group = se.GROUP_ALONE
+    # Avis Budget 2016: the line is the group's profit. With a line of 158 the same 5 m is a part.
+    assert [_of_2025(**{GROUP: 163.0, other: 5.0, diluted: line}) for line in (163.0, 158.0)] == [
+        (163.0, group), (158.0, se.LESS_MINORITY)]
+    # Enovis 2024: the tag repeats the whole loss, and there is no line.
+    assert _of_2025(**{GROUP: -824.8, NONREDEEMABLE: -824.8}) == (-824.8, group)
 
 
 def _middle(**filed: float) -> float | None:
