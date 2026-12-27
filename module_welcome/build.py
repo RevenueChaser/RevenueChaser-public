@@ -332,7 +332,7 @@ def _freshness(now: float, run_id: str) -> int:
         return 0
     from revenuechaser.rcdata.build import base
     per_file: dict[str, dict] = {}
-    failed: dict[str, str] = {}          # the dataset whose failure a file's row shows
+    failed: dict[str, dict] = {}         # per file, the datasets whose failure stands, each with its message
     for run in runs:
         kind = _file_of_dataset(run.get("dataset"))
         if kind is None or kind not in FILE_LABELS:
@@ -343,9 +343,12 @@ def _freshness(now: float, run_id: str) -> int:
         status = str(run.get("status") or "")
         if status == "skipped" and run.get("note"):
             collected = str(run["note"]).startswith((base.NO_DUCKDB_NOTE, base.NO_PARQUET_NOTE))
-            if collected and failed.get(kind) == run["dataset"]:
-                per_file[kind].update(last_status="ok", last_error=None)
-                del failed[kind]
+            open_ = failed.get(kind, {})
+            # a collection mends a failed collection; a failed build stands until the file is built
+            if collected and run["dataset"] in open_ and not str(open_[run["dataset"]]).startswith("build failed"):
+                del open_[run["dataset"]]
+                per_file[kind].update(last_status="error" if open_ else "ok",
+                                      last_error=next(reversed(open_.values()), None))
             continue
         good = status in ("ok", "skipped")
         row = per_file.setdefault(kind, {"job": kind, "last_status": None, "last_finished_at": 0.0,
@@ -355,9 +358,11 @@ def _freshness(now: float, run_id: str) -> int:
             row["last_finished_at"] = finished
             row["last_status"] = "ok" if good else "error"
             row["last_error"] = None if good else (str(run.get("error") or "")[:500] or None)
-            failed.pop(kind, None)
-            if not good:
-                failed[kind] = run["dataset"]
+            if good:
+                failed.pop(kind, None)
+            else:
+                failed.setdefault(kind, {}).pop(run["dataset"], None)      # so the newest failure stands last
+                failed[kind][run["dataset"]] = row["last_error"]
         if good:
             row["last_ok_at"] = max(row["last_ok_at"] or 0.0, finished)
         else:
