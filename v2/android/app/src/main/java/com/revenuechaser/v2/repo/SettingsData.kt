@@ -1102,6 +1102,10 @@ data class CalendarInfo(
     val cap: Int?,
     val used: Int?,
     val sets: List<CalSet>,
+    /** The names with a stored bar on or before each session: what a day is held against (#3064). */
+    val namesPossible: Map<String, Map<String, Int>>? = null,
+    /** The market's full holidays: no session. */
+    val holidays: Set<String> = emptySet(),
 )
 data class SpineInfo(val cadence: String?, val checkedOn: String?)
 data class FetchExtras(
@@ -1186,7 +1190,7 @@ fun parseFetchExtras(bytes: ByteArray): FetchExtras? {
     val calendars = LinkedHashMap<String, CalendarInfo>()
     for ((key, v) in root.sObj("calendars") ?: emptyMap()) {
         val o = v as? JsonObject ?: continue
-        val nps = o.sObj("names_per_session")?.mapValues { (_, m) ->
+        fun counts(key: String) = o.sObj(key)?.mapValues { (_, m) ->
             (m as? JsonObject)?.mapValues { (_, n) -> (n as? JsonPrimitive)?.doubleOrNull?.toInt() ?: 0 } ?: emptyMap()
         }
         calendars[key] = CalendarInfo(
@@ -1194,7 +1198,7 @@ fun parseFetchExtras(bytes: ByteArray): FetchExtras? {
             provider = o.sStr("provider") ?: "",
             first = o.sStr("first") ?: "",
             from = o.sStr("from") ?: "",
-            namesPerSession = nps,
+            namesPerSession = counts("names_per_session"),
             missing = o.sArr("missing").mapNotNull { it.textOrNull() },
             groups = o.sBool("groups"),
             page = o.sInt("page"),
@@ -1205,6 +1209,8 @@ fun parseFetchExtras(bytes: ByteArray): FetchExtras? {
                 val so = s as? JsonObject ?: return@mapNotNull null
                 CalSet(so.sStr("k") ?: return@mapNotNull null, so.sStr("label") ?: "", so.sInt("n") ?: 0)
             },
+            namesPossible = counts("names_possible"),
+            holidays = o.sArr("holidays").mapNotNull { it.textOrNull() }.toSet(),
         )
     }
     val spine = root.sObj("spine")?.let { SpineInfo(it.sStr("cadence"), it.sStr("checked_on")) }
@@ -1320,15 +1326,15 @@ typealias DayState = String
 fun dayState(c: CalendarInfo, today: String, day: String, on: Map<String, Boolean>, names: Int): String {
     if (day >= today) return "future"
     val d = parseDay(day) ?: return "future"
-    if (d.dayOfWeek == DayOfWeek.SATURDAY || d.dayOfWeek == DayOfWeek.SUNDAY) return "nosess"
+    if (d.dayOfWeek == DayOfWeek.SATURDAY || d.dayOfWeek == DayOfWeek.SUNDAY || day in c.holidays) return "nosess"
     if (day < c.from) return "notoff"
     val nps = c.namesPerSession
     if (nps != null) {
-        val per = nps[day]
-        var n = 0
-        if (per != null) for ((k, v) in per) if (on[k] == true) n += v
+        fun inSets(per: Map<String, Int>?) = per.orEmpty().entries.sumOf { (k, v) -> if (on[k] == true) v else 0 }
+        val n = inSets(nps[day])
         if (n == 0) return "missing"
-        return if (n >= 0.98 * names) "filled" else "partly"
+        val could = c.namesPossible?.get(day)
+        return if (n >= 0.98 * (if (could == null) names else inSets(could))) "filled" else "partly"
     }
     return if (day in c.missing) "missing" else "filled"
 }
