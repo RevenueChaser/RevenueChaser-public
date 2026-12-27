@@ -153,8 +153,8 @@ def test_an_empty_batch_writes_nothing_and_says_so(rawstore_tmp_db):
 
 
 def test_the_writer_never_uses_the_destructive_rawstore_calls(rawstore_tmp_db, monkeypatch):
-    """rawstore does not refuse ``update_columns``/``replace_all``/``delete``/``clear`` for this
-    table, so the guarantee that the ledger is append-only is this writer's discipline."""
+    """rawstore refuses to rewrite this table since #286 (``test_forecast_ledger_history_286.py``); the writer never
+    asks it to either."""
     def boom(*a, **k):
         raise AssertionError("the ledger writer must never call this")
 

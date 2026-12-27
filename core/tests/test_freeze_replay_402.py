@@ -9,12 +9,12 @@ The replay runs both real scans (``run_scan``, a Fetch) and the real freezes on 
 ``core/tests/screen_parity.py`` (bars ending on 14 Oct, the clock at 21:45Z) with a fake Yahoo that refuses every read.
 Since C12 and K8b (#383 R3) the picks score from D01 and the freeze checks their D01 bars, so Yahoo's refusal no longer
 touches the picks; it reaches only the ``.info`` reads and the SPY fallback (``load_ohlc``), which runs when D01 lacks
-SPY's session. Four shapes:
+SPY's session. Two shapes:
 
 - **the night as it was:** D01 held every name's 14 Oct bar: both boards freeze and no yfinance bar is read.
 - **D01 a day behind for the picks:** the freeze refuses and names them; a Fetch after Daily Bars can complete it.
-- **D01 a day behind for SPY,** the fallback refetch cured by one session reset: both freeze.
-- **the same, with no cure:** SPY's baseline is stale and both are refused for it.
+
+The refusal for an old SPY price is tested in ``test_ledger.py``.
 
 Yahoo refuses while yfinance's shared crumb is the one it stopped accepting (``YfData()._crumb``), so the session reset
 of ``load_ohlc`` (``core/providers/yf_session.py``) is the real one, on the installed yfinance; whether a new crumb

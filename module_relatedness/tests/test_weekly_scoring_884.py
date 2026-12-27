@@ -2,7 +2,7 @@
 
 The step is the Fetch's second half alone: the profiles are the SEC reading service's answers, so it calls no
 writer and downloads nothing, and unlike a Refresh it **writes** — the new company vectors and the peer scores.
-The cadence it runs on is daily since avo's word of 20 Nov 2026, and how it reads the service's answers is pinned by
+It runs weekly, on Saturday 07:30, and how it reads the service's answers is pinned by
 ``test_scoring_cadence_884.py``; these tests seed the service through ``service_fixture`` (#1520 retired the
 board's own profile tables) and pin the scoring alone.
 
