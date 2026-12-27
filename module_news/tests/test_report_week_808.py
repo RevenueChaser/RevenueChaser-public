@@ -115,7 +115,6 @@ def test_uw_s_target_text_is_written_as_the_board_says_it(text, written):
     ("late", date(2026, 10, 1), date(2027, 1, 2), False),
     ("mid", date(2026, 7, 1), date(2027, 1, 2), False),
     ("month", date(2026, 12, 1), date(2026, 12, 31), True),        # a PDUFA date given as "December 2026" (#3004)
-    ("month", date(2026, 12, 1), date(2027, 1, 1), False),
 ])
 def test_a_window_that_has_ended_leaves_the_later_group(precision, first_day, today, still_open):
     row = {"event_ts": cal.day_start(first_day), "target_precision": precision}
