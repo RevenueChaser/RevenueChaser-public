@@ -91,10 +91,44 @@ def test_the_same_figure_written_less_well_corrects_nothing(reported, later):
     assert _served("ebit", OperatingIncomeLoss=rows, Revenues=_ten_qs((1.0, 1.0, 1.0)))[:2] == [90.0, reported]
 
 
-def test_a_mergers_s4_corrects_nothing_and_an_8k_does():
+@pytest.mark.parametrize("form", ["S-4", "S-1", "F-1/A", "6-K"])
+def test_a_registration_statement_corrects_nothing_and_an_8k_does(form):
+    """It can hold the figures of the other company of a merger."""
     rows = _ten_qs((100.0, 110.0, 120.0)) + [
-        _f(ENDS[0], 90.0, "2026-01-05", "8-K", None), _f(ENDS[1], 7.0, "2026-01-05", "S-4", None)]
+        _f(ENDS[0], 90.0, "2026-01-05", "8-K", None), _f(ENDS[1], 7.0, "2026-01-05", form, None)]
     assert _served(Revenues=rows) == [90.0, 110.0, 120.0]
+
+
+def test_a_quarter_filed_twice_a_day_apart_does_not_switch_the_year_test_off():
+    """NRG's 10-K for 2011 dates the quarters a year too early, and 2010 holds two fourth quarters."""
+    twin = _f(("2025-10-02", "2025-12-30"), 129.0, "2026-02-20", "10-K", "FY")
+    rows = _ten_qs((100.0, 110.0, 120.0)) + [twin] + _ten_k((100.0, 110.0, 150.0, 130.0), 460.0)
+    good = _ten_qs((100.0, 110.0, 120.0)) + [twin] + _ten_k((90.0, 110.0, 120.0, 130.0), 450.0)
+    assert (_served(Revenues=rows)[2], _served(Revenues=good)[0]) == (120.0, 90.0)
+
+
+def test_the_year_to_date_under_a_quarters_dates_corrects_nothing():
+    """LiveWire's 10-K for 2024 gives the nine months to September 2022 the dates of the third quarter."""
+    rows = _ten_qs((100.0, 110.0, 120.0)) + [_f(("2025-01-01", "2025-09-30"), 330.0, FILED[2], fp="Q3"),
+                                            _f(ENDS[0], 90.0, "2026-02-20", "10-K", "FY"),
+                                            _f(ENDS[2], 330.0, "2026-02-20", "10-K", "FY")]
+    assert _served(Revenues=rows) == [90.0, 110.0, 120.0]
+
+
+def test_a_note_rounded_to_fit_its_year_corrects_nothing():
+    """NLI's note in tenths of a million is off by more than half of one, so that its quarters add up."""
+    rows = _ten_qs((9.21, 9.34, -1.538)) + _ten_k((9.2, 9.3, -1.6, None), 25.8)
+    assert _served("ebit", OperatingIncomeLoss=rows, Revenues=_ten_qs((1.0, 1.0, 1.0)))[:3] == [9.21, 9.34, -1.538]
+
+
+def test_where_both_sets_add_up_two_10qs_outweigh_a_10k():
+    """NewHydrogen's 10-K for 2023 mistypes two quarters of 2022, and they still add up to the year."""
+    once = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((90.0, 120.0, 120.0, 130.0), 460.0)
+    again = [_f(ENDS[0], 100.0, "2026-05-05"), _f(ENDS[0], 90.0, "2027-02-20", "10-K", "FY"),
+             _f(ENDS[1], 120.0, "2027-02-20", "10-K", "FY")]
+    twice = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((None, None, None, 130.0), 460.0) + again
+    assert _served(Revenues=once) == [90.0, 120.0, 120.0, 130.0]
+    assert _served(Revenues=twice) == [100.0, 110.0, 120.0, 130.0]
 
 
 def test_the_next_years_10q_has_the_last_word():
@@ -104,7 +138,7 @@ def test_the_next_years_10q_has_the_last_word():
 
 
 def test_a_correction_of_one_tag_does_not_part_it_from_the_tag_that_fills_its_gaps():
-    """The older tag holds 2024 and agrees with the pick on the quarter both 10-Qs reported; the 10-K corrects the pick."""
+    """The older tag agrees with the pick on the quarter both 10-Qs reported; the 10-K corrects the pick."""
     older = [_f(("2024-07-01", "2024-09-30"), 80.0, "2024-11-05", fp="Q3"),
              _f(("2024-10-01", "2024-12-31"), 85.0, "2025-02-20", "10-K", "Q4"), _f(ENDS[0], 100.0, FILED[0])]
     newer = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((90.0, 100.0, 110.0, 130.0), 430.0)
@@ -112,10 +146,23 @@ def test_a_correction_of_one_tag_does_not_part_it_from_the_tag_that_fills_its_ga
 
 
 def test_a_group_profit_corrected_alone_still_serves_as_the_net_income():
-    """Driven Brands files only ``ProfitLoss`` in some quarters. Its 10-K corrects that line and not ``NetIncomeLoss``;
-    the two were equal when they were reported together, so there is no minority part."""
-    own = _ten_qs((100.0, 110.0, 120.0))[:2] + [_f(("2026-01-01", "2026-03-31"), 140.0, "2026-05-05")]
+    """Driven Brands files only ``ProfitLoss`` in some quarters. Later filings correct that line and not
+    ``NetIncomeLoss``; the two were equal when they were reported together, so there is no minority part."""
+    next_q1 = ("2026-01-01", "2026-03-31")
+    own = _ten_qs((100.0, 110.0, 120.0))[:2] + [_f(next_q1, 140.0, "2026-05-05")]
     group = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((90.0, 100.0, 105.0, None), 430.0) + [
-        _f(("2026-01-01", "2026-03-31"), 140.0, "2026-05-05")]
-    served = _served("net_income", NetIncomeLoss=own, ProfitLoss=group)
-    assert served[2] == 105.0
+        _f(next_q1, 140.0, "2026-05-05"), _f(next_q1, 130.0, "2026-06-05", "8-K", None)]
+    assert _served("net_income", NetIncomeLoss=own, ProfitLoss=group)[2] == 105.0
+
+
+def test_a_corrected_net_income_is_not_held_against_the_eps_of_the_old_report():
+    """Flowserve, September 2015: the 10-K corrects ``NetIncomeLoss`` alone; the EPS still says the old figure."""
+    old = _ten_qs((100.0, 110.0, 120.0))
+    facts = {"facts": {"us-gaap": {
+        "NetIncomeLoss": {"units": {"USD": old + _ten_k((None, None, 90.0, None), 430.0)}},
+        "ProfitLoss": {"units": {"USD": old}},
+        "NetIncomeLossAvailableToCommonStockholdersBasic": {"units": {"USD": old}},
+        "WeightedAverageNumberOfSharesOutstandingBasic": {"units": {"shares": _ten_qs((10.0, 10.0, 10.0))}},
+        "EarningsPerShareBasic": {"units": {"USD/shares": [{**r, "val": r["val"] / 10 / M} for r in old]}}}}}
+    served = {r["period"]: r["net_income"] / M for r in se.extract_quarterly(facts) if r.get("net_income")}
+    assert served["2025-09-30"] == 90.0
