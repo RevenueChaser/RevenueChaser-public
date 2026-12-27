@@ -20,7 +20,7 @@ variance risk premium, realized vol, the intraday flows, the 30-minute SPY bars 
 are **ours** (``core/gex.py``'s rule, owner's K2), never UW's ``gex-levels``.
 
 The chain carries no quotes per contract on this table: the contracts built for the structures, the skew and the dealer
-book are one per strike and side with the OI-weighted IV and the mean delta, so their prices come out "modeled"
+book are one per strike and side with SPXW's IV (the dealer book: the OI-weighted IV) and the mean delta, so their prices come out "modeled"
 (``chains.normalize_option_chain``, owner's K4).
 """
 from __future__ import annotations
@@ -141,13 +141,17 @@ def levels(strikes: dict[float, dict], spot: float, flips: list[float] | None = 
 
 
 def _atm_iv(rows: list[dict], spot: float) -> float | None:
-    """The IV at the strike nearest spot: the mean of the call's and the put's that are there."""
-    have = [r for r in rows if r.get("call_iv") or r.get("put_iv")]
-    if not have:
-        return None
-    r = min(have, key=lambda x: abs(float(x["strike"]) - spot))
-    ivs = [float(v) for v in (r.get("call_iv"), r.get("put_iv")) if v]
-    return sum(ivs) / len(ivs)
+    """The IV at the strike nearest spot: the mean of the call's and the put's that are there.
+
+    SPXW's own where the expiry lists it: a monthly SPX settles at the open, so on the eve of a third Friday the IV
+    weighted over both prices little more than the night (#3015)."""
+    for fields in (("call_pm_iv", "put_pm_iv"), ("call_iv", "put_iv")):
+        have = [r for r in rows if any(r.get(f) for f in fields)]
+        if have:
+            r = min(have, key=lambda x: abs(float(x["strike"]) - spot))
+            ivs = [float(r[f]) for f in fields if r.get(f)]
+            return sum(ivs) / len(ivs)
+    return None
 
 
 def _trading_day_ivs(session: date, term: list[dict]) -> list[dict]:
@@ -170,7 +174,10 @@ def max_pain(rows: list[dict]) -> float | None:
 
 
 def _contracts(rows: list[dict], expiry: date) -> dict:
-    """One contract per strike and side of ``expiry`` in UW's option-contract shape (no quote: priced as modeled)."""
+    """One contract per strike and side of ``expiry`` in UW's option-contract shape (no quote: priced as modeled).
+
+    It is priced as the SPXW it is named, on SPXW's own IV where there is one (#3015). ``book_iv`` is the IV of the open
+    interest it carries, which is both classes': the dealer book sums that."""
     from ..rcdata.build.options.ibkr_spx_chain import occ_symbol
 
     data = []
@@ -182,7 +189,8 @@ def _contracts(rows: list[dict], expiry: date) -> dict:
             if not oi or not iv:
                 continue
             data.append({"option_symbol": occ_symbol("SPXW", expiry.strftime("%Y%m%d"), right, float(r["strike"])),
-                         "implied_volatility": iv, "open_interest": oi, "volume": r.get(f"{side}_volume"),
+                         "implied_volatility": r.get(f"{side}_pm_iv") or iv, "book_iv": iv, "open_interest": oi,
+                         "volume": r.get(f"{side}_volume"),
                          "delta": _f(r.get(f"{side}_delta")) / (oi * 100)})
     return {"data": data}
 
