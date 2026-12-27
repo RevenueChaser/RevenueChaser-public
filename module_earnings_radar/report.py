@@ -7,7 +7,8 @@ from pathlib import Path
 import json
 from revenuechaser.rcdata import read
 from .composite import classify_bias
-from .shown import EPS_BASIS_BREAK, OWN_REPORT_DAYS, eps_basis
+from .financials import FILED_SINCE
+from .shown import EPS_BASIS_BREAK, NO_RELEASE_TIME, OWN_REPORT_DAYS, eps_basis
 from revenuechaser.core.html_safe import ESC_JS, esc, script_json
 from revenuechaser.core import rotation_reference
 from revenuechaser.core.config import (
@@ -645,7 +646,7 @@ function renderDetail() {
   if (pm) pm.innerHTML = renderPriceMetrics(qs);
   if (ec) ec.innerHTML = renderEpsChart(qs);
   if (em) em.innerHTML = renderEpsMetrics(qs);
-  if (rc) rc.innerHTML = renderRevenueChart(qs);
+  if (rc) rc.innerHTML = renderRevenueChart(qs, (DECISION_DATA[CUR_DETAIL.ticker] || {}).no_revenue);
   if (rm) rm.innerHTML = renderRevenueMetrics(qs);
   renderDecision();
 }
@@ -906,10 +907,10 @@ function renderEpsMetrics(qs) {
     + (other ? '<span><b>EPS basis:</b> ' + other + ' of ' + qs.length + ' quarters are on another basis than the newest</span>' : '')
     + (qs.length && qs[qs.length-1].not_this ? '<span><b>Newest quarter:</b> report of ' + rcEsc(qs[qs.length-1].date) + ', not of ' + rcEsc(qs[qs.length-1].not_this) + '</span>' : '');
 }
-function renderRevenueChart(qs) {
+function renderRevenueChart(qs, why) {
   var W = 360, H = 120, mL = 40, mR = 10, mT = 10, mB = 16, n = qs.length;
   var revs = qs.filter(function(q){ return q.revenue_actual != null || q.revenue_est != null; });
-  if (!revs.length) return '<span style="color:#484f58">No revenue data available.</span>';
+  if (!revs.length) return '<span style="color:#484f58">' + rcEsc(why || 'No revenue data available.') + '</span>';
   var plotW = W - mL - mR, plotH = H - mT - mB, step = plotW / n;
   var maxV = 1;
   revs.forEach(function(q){ if (q.revenue_actual != null) maxV = Math.max(maxV, q.revenue_actual); if (q.revenue_est != null) maxV = Math.max(maxV, q.revenue_est); });
@@ -955,7 +956,8 @@ function renderRevenueMetrics(qs) {
   var anyEst = revs.some(function(q){ return q.revenue_est != null; });
   var est = latest.revenue_est != null ? fmtRev(latest.revenue_est)
             : (anyEst ? 'some quarters' : 'N/A');
-  return '<span><b>Latest revenue:</b> ' + fmtRev(latest.revenue_actual) + '</span>'
+  var older = latest === qs[qs.length-1] ? '' : ' (report of ' + rcEsc(latest.date) + ')';
+  return '<span><b>Latest revenue:</b> ' + fmtRev(latest.revenue_actual) + older + '</span>'
     + '<span><b>Growth vs prev Q:</b> ' + (yoy != null ? fmtPct(yoy) : 'N/A') + '</span>'
     + '<span><b>Consensus:</b> ' + est + (anyEst ? '' : ' (Advanced+ feeds est)') + '</span>';
 }
@@ -1107,7 +1109,7 @@ function startClock() {
     var d = new Date(), tz = 'local';
     try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'local'; } catch (e) {}
     var hh = String(d.getHours()).padStart(2, '0'), mm = String(d.getMinutes()).padStart(2, '0');
-    el.textContent = 'as of ' + hh + ':' + mm + ' ' + tz;
+    el.textContent = 'your clock ' + hh + ':' + mm + ' ' + tz;
   }
   tick();
   setInterval(tick, 30000);
@@ -1351,9 +1353,12 @@ def _insider_cell(card) -> str:
         return '<span class="tw-na" title="Insider buys could not be read from the store in this Fetch">N/A</span>'
     if not b:
         return '<span class="tw-na" title="No open-market insider buy (Form 4 code P) in the last 90 days">—</span>'
+    if not b["buys"]:
+        return (f'<span class="tw-na" title="No open-market insider buy counted in the last 90 days: {b["dropped"]} '
+                'line(s) left out, price far from the stock\'s close (a filing typo or an agreed price)">—</span>')
     tip = (f"{b['buys']} open-market buy(s) by {b['buyers']} insider(s) in the last 90 days, newest {b['newest']}"
            + ("; cluster: two or more insiders within 30 days" if b["cluster"] else "")
-           + (f"; {b['dropped']} line(s) left out: price far from the stock's close (a filing typo)"
+           + (f"; {b['dropped']} line(s) left out: price far from the stock's close (a filing typo or an agreed price)"
               if b["dropped"] else ""))
     return (f'<span title="{esc(tip)}">{_usd(b["usd"])}<span class="tw-pct">{b["buyers"]} '
             f'buyer{"" if b["buyers"] == 1 else "s"}{" ✱" if b["cluster"] else ""}</span></span>')
@@ -1442,7 +1447,8 @@ def _render_since_er_chart(chart_json: str) -> str:
     if now_label:
         svg += f'<text x="{(W-margin):.0f}" y="{H-2}" fill="#8b949e" font-size="6" text-anchor="end">{now_label}</text>'
     svg += '</svg>'
-    return f'<div style="text-align:center">{svg}</div>'
+    note = f' title="{esc(data["note"])}"' if data.get("note") else ""
+    return f'<div style="text-align:center"{note}>{svg}</div>'
 
 
 # Rule-key -> short tag used on the board (Why chips, drawer audit).
@@ -1510,14 +1516,14 @@ def _action_tip(card) -> str:
 
 def _edge_cell(card) -> str:
     if not card.edge_ratio or not card.edge_median_realized:
-        why = ("Edge needs three past 1-day moves and an expected move. The time of day of a past report is not stored, so the "
-               "store gives only two-day moves, and those are not compared with the expected move.")
-        return f'<span style="color:#484f58" title="{why}">N/A</span>'
+        why = card.edge_note or "Edge needs three past 1-day moves and an expected move."
+        short = '<span class="tw-pct" style="color:#8b949e">report time not known</span>' if why == NO_RELEASE_TIME else ""
+        return f'<span style="color:#484f58" title="{esc(why)}">N/A</span>{short}'
     ratio = card.edge_ratio
     color = "#3fb950" if ratio > 1 else ("#f85149" if ratio < 1 else "#8b949e")
     tip = (f"{ratio:.2f}x — display only, NOT the R4 vol-edge. Median historical 1-day "
            f"move ({card.edge_median_realized:.1f}%) is {ratio:.2f}× the current implied "
-           f"move ({card.expected_move_pct:.1f}%). >1.0x means realized typically exceeds implied.")
+           f"move ({card.expected_move_pct:.1f}%). >1.0x means realized typically exceeds implied. {card.edge_note}").strip()
     return (f'<span style="color:{color};font-size:12px;font-weight:700" title="{tip}">{ratio:.2f}x</span>'
             f'<span class="tw-pct" style="color:#8b949e">real {card.edge_median_realized:.1f}% / imp {card.expected_move_pct:.1f}%</span>')
 
@@ -1762,7 +1768,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
         ("$Vol (call + put premium)", "≥ $50K", "Penny options / dead tickers", "The day's call plus put premium from the stored options chain; a name without it fails this gate."),
         ("Exp. Move Min", "≥ 1.5%", "Dull / no-reaction stocks", "If the market expects less than 1.5% move, there is no edge to capture. The stock is too stable."),
         ("Exp. Move Max", "≤ 25%", "Binary / biotech events", "Above 25% expected move, directional signals break down. These are lottery-ticket events, not systematic trades."),
-        ("Watchlist ★", "Always pass", "Your selected tickers", "Tick from watchlist_tickers.json always get scored regardless of filters."),
+        ("Watchlist ★", "Always pass", "Your selected tickers", "The names you tick on the watch list always get scored regardless of filters."),
     ]
     for param, thresh, what, why in rows:
         h += f'<tr><td style="color:#c9d1d9;font-weight:600">{param}</td><td>{thresh}</td><td style="color:#8b949e">{what}</td><td style="color:#8b949e;font-size:10px">{why}</td></tr>'
@@ -1777,7 +1783,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
         ("R0 · Accounting quality", "15%", "Signed Sloan (R7) mapped 0–100", "Skipped while R7 has no vote (since 23 Dec 2026)"),
         ("R0 · Event Beat Rate", "10%", "R2's own read: strong beat 60, beat 45, miss 30, neither 50",
          "card.rule_audit (R2)"),
-        ("R0 · Rotation Bonus", "±", "Sector/theme quadrant adjustment", "LEADING +10, IMPROVING +5, LAGGING −10"),
+        ("R0 · Rotation Bonus", "±", "Sector/theme quadrant adjustment", "No points until a backtest shows an edge (since 17 Nov 2026)"),
     ]
     for comp, wt, measures, src in nrc_rows:
         h += f'<tr><td style="color:#c9d1d9;font-weight:600">{comp}</td><td>{wt}</td><td style="color:#8b949e">{measures}</td><td style="color:#8b949e;font-size:10px">{src}</td></tr>'
@@ -1788,7 +1794,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     h += '<h3 style="color:#58a6ff;font-size:13px;margin:20px 0 8px">Active Scoring Rules — Composite Inputs</h3>'
     h += '<table style="font-size:11px"><tr><th>Rule</th><th>Role</th><th>What It Scores</th><th>Data Source</th></tr>'
     rule_rows = [
-        ("R1 · Drivers", "reserved 0%", "Demand drivers before the print — not yet wired", "Future: street revenue revisions / alt-data"),
+        ("R1 · Drivers", "reserved 0%", "30-day change of the EPS estimate before the report; shown, no vote", "yfinance EPS trend (stored); none once the report is out"),
         ("R2 · EPS surprise history", "logged (0%)", "Recency-weighted EPS surprise + median; recorded, no vote until the forward record shows an edge (#1980)", "earnings_reported (EPS vs consensus)"),
         ("R3 · Financials", "no vote (0%)", "GAAP operating margin + opex/franchise tag; no vote until a forward test shows an edge", "SEC statements filed before the report day (stored); without them the drawer says why"),
         ("R4 · Volatility", "vehicle 0%", "Expected-move box, volume-book GEX regime, last-4 straddle", "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; a name the nightly option chain does not hold has none"),
@@ -1816,15 +1822,16 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     h += '<div style="color:#8b949e;font-size:11px;line-height:1.7">'
     h += '· <b style="color:#c9d1d9">Shown only.</b> No rule, score, gate or order reads anything in this list.<br>'
     h += '· <b style="color:#c9d1d9">Price</b>: the last stored daily close, with its day when it is older than the latest session.<br>'
-    h += ('· <b style="color:#c9d1d9">Past move, two-day</b>: the first close after the report day against the last close before it. The time '
-          'of day of a past report is not stored, and these two days hold the reaction either way.<br>')
+    h += ('· <b style="color:#c9d1d9">Past move, two-day</b>: the first close after the report day against the last close before it. These '
+          'two days hold the reaction whatever the time of day of the report.<br>')
     h += ('· <b style="color:#c9d1d9">Return since print</b>: from the first close after the report day to the last stored close. Once '
           'this report has passed, -1E is this report and never an older one: without a stored result or an 8-K with results within ten days of it the bar is empty. It is '
           'also empty until a close after it is stored and while the stored prices are older than the latest session. The bar says '
           'which report it starts from, or why it is empty.<br>')
     h += '· <b style="color:#c9d1d9">Past implied move</b>: empty. No option price from before those reports is stored.<br>'
-    h += ('· <b style="color:#c9d1d9">Edge</b>: empty. It compares past 1-day moves with the expected move, and a two-day move is not '
-          'compared with it.<br>')
+    h += ('· <b style="color:#c9d1d9">Edge</b>: for a coming report, the median 1-day move of the last four reports over the expected '
+          'move. The time at which the SEC received the 8-K with the results says which day traded each report first, and three of the '
+          'four must be decided. A company that files no such 8-K, most often a foreign one, has no Edge: report time not known.<br>')
     h += '· <b style="color:#c9d1d9">GEX after the report</b>: the last stored evening before the report day, against that evening\'s close.<br>'
     h += '</div>'
 
@@ -1977,7 +1984,9 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
                      f'data-edge="{"1" if card.edge_ratio > 1 else "0"}" data-attn="{card.attention_score}" '
                      f'data-score="{card.agh_points if card.agh_points is not None else ""}" '
                      f'data-accel="{accel_val}" data-bias="{esc(card.bias_label or "")}"{sort_attrs}>')
-            excl_tag = f'<span class="excl-tag" title="Filtered out: {esc(card.filter_reasons)}">⛔</span>' if card.filter_reasons else ""
+            # A name without a row in the option chain passed: its Liquidity cell says N/A, and it was not filtered out.
+            excl_tag = (f'<span class="excl-tag" title="Filtered out: {esc(card.filter_reasons)}">⛔</span>'
+                        if card.filter_reasons and card.filter_status != "passed" else "")
             ed_str = card.earnings_date.strftime("%m/%d") if card.earnings_date else "—"
             time_lbl = esc(card.report_time_label or "—")
             bias_display = card.bias_label or bias_l
@@ -1987,7 +1996,8 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
                          ("neutral" if "WATCH" in action_display else "muted")))
             cells = {
                 "datetime": (f'<span style="font-size:10px;color:#a5d6ff"{f' title="{esc(card.day_note)}"' if card.day_note else ""}>'
-                             f'{ed_str} {time_lbl}</span>'),
+                             f'{ed_str} {time_lbl}'
+                             + (' <br><span style="font-size:9px;color:#d29922">unconfirmed</span>' if card.day_state == "unconfirmed" else "") + '</span>'),
                 "tradeBy": _trade_by_cell(card),
                 "ticker": f'<span class="ticker">{th}</span>{_hard_block_icon(card)}{excl_tag}',
                 "name": name,
@@ -2133,6 +2143,7 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
             "vol_edge": c.volatility_edge_score,
             "confidence": c.confidence_score,
             "rules": rules,
+            "no_revenue": "Not shown: no quarter is read once the report is filed." if (c.rule_audit or {}).get("rule3_financial", {}).get("reasons") == [FILED_SINCE] else "",
             "structure": c.gex_structure or "",
             "structure_tip": _gamma_regime_tip(c) if c.gex_structure else "",
             "inst_flow_label": c.inst_flow_label or "",
@@ -2210,7 +2221,7 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
       {chips_html}
       {colpick_html}
       <div class="spacer"></div>
-      <div class="tb-meta" id="clock">as of --:--</div>
+      <div class="tb-meta" id="clock">your clock --:--</div>
       <div class="tb-kbd">j/k · Enter · Esc · 1-4</div>
     </div>
     {filters_bar_html("rc-filters")}
@@ -2218,7 +2229,7 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
     <div class="board" id="board">
       {filter_html}
       <details class="section methodology" style="margin-top:4px"><summary class="section-title" style="color:#d2991d;cursor:pointer">Scoring formulas (Rotation + NRC)</summary>
-      <div class="formula" style="line-height:1.7"><b>Rotation Mapping:</b> Weekly candles vs SPY · C1 SaaS→IGV/WCLD/SKYY · C2 Hardware→SMH/SOXX/XLK · C3 Fintech→XLF/KRE/XHB · C4 Crypto→IWM/BLOK/XLK · C5 Consumer→XLY/JETS/XRT · C6 Energy→XLE/XOP/XLU · C7 Healthcare→IHI/IBB/XBI</div>
+      <div class="formula" style="line-height:1.7"><b>Rotation:</b> weekly candles vs SPY of the sector, theme and industry funds that hold the company</div>
       <div class="formula" style="line-height:1.7"><b>NRC:</b> live slots only (growth · accel · event), weights renormalized. No 50-fills.<br>
       <span>Tier A</span> (≥70) · <span>Tier B</span> (55–69) · <span>Tier C</span> (40–54) · <span>Ignore</span> (&lt;40)</div>
       </details>

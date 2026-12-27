@@ -580,7 +580,7 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
         if tickers is None and limit is None:
             cached = _reusable_payload(provider, model)
             if cached is not None:
-                return cached
+                return _with_calendar_dates(cached)
             # Something is newer than the saved payload. Score the pairs it touches, not the matrix (#1132).
             return _run(True, tickers, limit, provider=provider, model=model, reuse=_incremental_base())
         return _run(True, tickers, limit, provider=provider, model=model)
@@ -617,7 +617,9 @@ def score(only_if_new: bool = True, provider: str = NO_WRITER, model: str | None
 
     ``only_if_new`` skips the day whose profiles are all older than the saved payload (the comparison
     ``_reusable_payload`` makes); the answer then carries ``skipped`` and nothing is written. ``--force`` rescores
-    anyway, and so does a payload scored under another ``config.SCORE_RULE`` (#2396). It holds the board's job lock, as a Fetch does, because it writes.
+    anyway, and so does a payload scored under another ``config.SCORE_RULE`` (#2396). A Refresh
+    that scored first makes this step skip, and a Refresh writes no ``relatedness_scores`` row. It holds the board's
+    job lock, as a Fetch does, because it writes.
     """
     from . import store
     provider = provider or config.default_writer()
@@ -626,7 +628,7 @@ def score(only_if_new: bool = True, provider: str = NO_WRITER, model: str | None
             raise AlreadyRunning("Another Relatedness run is already in progress.")
         if only_if_new:
             cached = _reusable_payload(provider, model)
-            if cached is not None and cached.get("score_rule") == config.SCORE_RULE:
+            if cached is not None:
                 logger.info("relatedness score: no profile is newer than the saved payload (%s); nothing rescored",
                             cached.get("as_of"))
                 return {**cached, "skipped": "no profile is newer than the saved payload"}
@@ -695,13 +697,16 @@ def _run(no_fetch: bool, tickers: list[str] | None, limit: int | None, provider:
 
 def _reusable_payload(provider: str, model: str | None) -> dict | None:
     """The saved payload (``RELATEDNESS_JSON``) when a Refresh of the whole board can render it as it is: no stored
-    profile is newer than its ``as_of``, whichever writer wrote it, for the scores the run had just written.
+    profile is newer than its ``as_of``, whichever writer wrote it, for the scores the run had just written, and it was
+    scored under today's ``config.SCORE_RULE`` (#2952).
     Scoring every pair is not what makes that worth avoiding: it is ~27 s of CPU for 5,111 profiles on the server
     (measured 20 Nov 2026, #884), and the ~2 h read off the 15 Nov 2026 run was somewhere else in the run -- #1163
     measures where. What the saved payload still skips is the market stage (~16 s) and assembling the 41 MB JSON."""
     payload = load_payload()
     as_of = payload.get("as_of")
     if not as_of or not payload.get("companies"):
+        return None
+    if payload.get("score_rule") != config.SCORE_RULE:      # another rule's scores (#2952), as in ``_incremental_base``
         return None
     # The writer is not compared: another writer's profiles stay current and in the matrix (avo, 11 Nov 2026), so
     # a payload the DeepSeek batch wrote serves a board whose writer is EVREN (measured 15 Nov 2026 19:27: the
@@ -724,6 +729,18 @@ def _reusable_payload(provider: str, model: str | None) -> dict | None:
     served = {c.get("ticker") for c in companies} | {t for c in companies for t in (c.get("also") or ())}
     if usable != served or payload.get("theme_run") != current_theme_run():
         return None
+    return payload
+
+
+def _with_calendar_dates(payload: dict) -> dict:
+    """The saved payload with today's earnings dates (#3021): it can be a week old, and no new score brings a new report
+    date. No answer from the calendar leaves the saved dates."""
+    from revenuechaser.core import earnings_dates, spine_reads
+    dates = spine_reads.next_earnings()
+    if dates:
+        for c in payload["companies"]:
+            day = dates.get(c.get("ticker"))
+            c["earnings_date"] = earnings_dates.epoch(day) if day else None
     return payload
 
 

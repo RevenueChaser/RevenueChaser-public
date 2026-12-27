@@ -22,7 +22,7 @@ import logging
 import os
 import re
 from datetime import date, timedelta
-from typing import Iterable
+from typing import Iterable, Mapping
 
 from ..core import calendar
 from . import ops, serving
@@ -675,6 +675,17 @@ def etf_nport_quarters(etf: str) -> list[dict]:
     return _rows("etf_holdings_nport_history", sql, [e], missing_table_ok=True)
 
 
+def etf_nport_date_pairs(limit: int = 3) -> list[tuple[date, date]]:
+    """The ``(report date before, newest report date)`` pairs most funds share, the most common first: funds report on
+    three staggered quarters (30 Sep, 31 Oct, 30 Nov), so three pairs are nearly all of them (#3036)."""
+    sql = ("WITH q AS (SELECT etf_ticker, quarter, max(report_date) AS day FROM etf_holdings_nport_history "
+           "GROUP BY etf_ticker, quarter), p AS (SELECT day AS now, lead(day) OVER w AS was, row_number() OVER w AS n "
+           "FROM q WINDOW w AS (PARTITION BY etf_ticker ORDER BY day DESC, quarter DESC)) "
+           "SELECT was, now FROM p WHERE n = 1 AND was IS NOT NULL GROUP BY was, now "
+           "ORDER BY count(*) DESC, now, was LIMIT ?")
+    return [(r["was"], r["now"]) for r in _rows("etf_holdings_nport_history", sql, [int(limit)], missing_table_ok=True)]
+
+
 def etf_holdings_history(etf: str, quarters: Iterable[str]) -> list[dict]:
     """Every long-equity holding of ``etf`` (upper-cased) in each of ``quarters`` (``2026q3``), largest first:
     ``quarter``, ``report_date``, ``ticker``, ``ticker_source``, ``cusip``, ``isin``, ``name``, ``country``,
@@ -936,7 +947,7 @@ def shares(security_ids: Iterable[str], measure: str | None = None, start=None, 
 
 def market_cap(security_ids: Iterable[str], start=None, end=None) -> list[dict]:
     """``market_cap_daily`` rows of ``security_ids`` with ``start <= session_date <= end``, by security and session:
-    the nominal close times the shares of that day, and the issuer's sum over its listed classes."""
+    the nominal close times the shares of that day, and the issuer's sum over its listed common classes."""
     ids = _ids(security_ids)
     if not ids:
         return []
@@ -957,7 +968,7 @@ _TRADED = "NOT (b.open IS NULL AND b.volume IS NULL)"
 def latest_market(tickers: Iterable[str]) -> dict[str, dict]:
     """``{ticker: row}`` for the tickers (upper-cased, the SEC form ``BRK-B``) a security trades under now: its newest
     nominal close (``price``, ``price_session``) and its newest market cap (``market_cap``, the class's own;
-    ``issuer_market_cap``, the sum over the issuer's listed classes; ``cap_session``), each only when it is at most
+    ``issuer_market_cap``, the sum over the issuer's listed common classes; ``cap_session``), each only when it is at most
     ``LATEST_WITHIN_DAYS`` before the store's newest session. A bar with no shares has a price and no cap (None). Of
     two securities whose newest symbol is the ticker, the one with the newer bar, as ``security_ids``. A carried-forward
     row (open and volume both NULL) is not a session bar (#2189)."""
@@ -1510,8 +1521,9 @@ def fund_private_marks(keys: Iterable[str] | None = None) -> list[dict]:
 
 def fund_debt(tickers: Iterable[str] = ()) -> list[dict]:
     """``fund_debt_holding`` rows of ``tickers`` (#1925): per company and N-PORT quarter, the debt registered funds
-    hold (``funds``, ``value_usd``, straight and convertible apart), oldest quarter first. A store built before the
-    table existed gives no rows."""
+    hold (``funds``, ``value_usd``, straight and convertible apart), oldest quarter first. A company is one row under
+    one ticker, its first share class's (GOOG; GOOGL has none, #3018). A store built before the table existed gives no
+    rows."""
     wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
     if not wanted:
         return []
@@ -1833,8 +1845,8 @@ def statements_many(ciks: Iterable, annual_years: int, quarters: int) -> list[di
     return _rows("fundamental_fact", sql, wanted + wanted + [int(annual_years), int(quarters)])
 
 
-def earnings_reported(cik=None) -> list[dict]:
-    """``earnings_reported`` rows (of ``cik``, or every company) by company and quarter: the EPS a company reported
+def earnings_reported(cik=None, since=None) -> list[dict]:
+    """``earnings_reported`` rows (of ``cik``, or every company; reported on or after ``since``, when given) by company and quarter: the EPS a company reported
     as its source serves it (Alpha Vantage, Yahoo, or the frozen UW rows), with that source's consensus and surprise.
 
     Not the SEC's GAAP EPS, which is ``fundamental_fact``'s ``eps_diluted``. A reported EPS is usually the
@@ -1845,6 +1857,9 @@ def earnings_reported(cik=None) -> list[dict]:
     if cik is not None:
         sql += " AND cik = ?"
         params.append(str(cik))
+    if since is not None:
+        sql += " AND report_date >= ?"
+        params.append(_day(since))
     return _rows("earnings_reported", sql + " ORDER BY cik, period_end", params, missing_table_ok=True)
 
 
@@ -2146,6 +2161,31 @@ def customer_shares(ciks: Iterable, benchmark: str = "revenue") -> list[dict]:
                                    "accession DESC NULLS LAST, member", [str(benchmark), *wanted])
 
 
+def confirmed_customer_shares(ciks: Iterable) -> dict[str, list[dict]]:
+    """``{cik: customers}`` with a share of revenue that the annual report's own sentence and a second source, its XBRL tag
+    or Compustat's row, give alike (#2928; :func:`rcdata.customer_shares.confirmed`). Each is ``{name, share, source, quote,
+    accession, report_date}``. A company whose question ``company.customers`` has no answer is absent; one with an answer
+    and no such customer has an empty list.
+
+    The sources are compared here and not when the question is asked: Compustat's row of a year comes weeks after the
+    filing."""
+    from . import customer_shares as cs
+    answers = {_cik(a["cik"]): a for a in sec_reads(ciks, "company.customers") if isinstance(a.get("answer"), dict)}
+    if not answers:
+        return {}
+    vendor: dict[str, list[dict]] = {}
+    for r in _rows("customer_share", f"SELECT * FROM customer_share WHERE cik IN ({', '.join('?' * len(answers))}) "
+                                     "ORDER BY cik, period_end DESC, share DESC NULLS LAST, customer", sorted(answers)):
+        vendor.setdefault(r["cik"], []).append(r)
+    out = {}
+    for cik, a in answers.items():
+        got, year_end = a["answer"], cs.day(a.get("report_date"))
+        rows = cs.confirmed(got.get("statements") or [], got.get("tags") or [],
+                            cs.listed(vendor.get(cik, []), year_end, str(got.get("sic") or "")), year_end)
+        out[cik] = [{**r, "accession": a.get("accession"), "report_date": year_end} for r in rows]
+    return out
+
+
 def peers(cik) -> list[dict]:
     """``peer_group`` rows of company ``cik``, nearest first (``rank``)."""
     return _rows("peer_group", "SELECT * FROM peer_group WHERE cik = ? ORDER BY rank", [_cik(cik)])
@@ -2352,6 +2392,30 @@ def option_quotes(ticker: str, session_date=None) -> list[dict]:
                                  "ORDER BY expiry, strike, option_type", [t, *params], missing_table_ok=True)
 
 
+def straddles_before(report_days: Mapping[str, date], reach_days: int) -> list[dict]:
+    """The at-the-money call and put mid of every expiry on each name's newest ``option_quote`` session strictly before its
+    day in ``report_days``, at most ``reach_days`` calendar days back (#2822), by ticker and expiry. The fields, the mid and
+    the strike (nearest the spot with both mids) are ``option_expiry_liquidity``'s, which serves the last 5 sessions only;
+    this table serves 30. A name with no such session has no row; an expiry with no strike of two mids has a NULL one."""
+    days = [(str(t).strip().upper(), _day(d)) for t, d in report_days.items()]
+    if not days:
+        return []
+    usable = "bid > 0 AND ask >= bid"
+    return _rows("option_quote", f"""
+        WITH report(ticker, day) AS (VALUES {', '.join(['(?, CAST(? AS DATE))'] * len(days))}),
+        evening AS (SELECT q.ticker, max(q.session_date) AS session_date FROM option_quote q JOIN report r ON r.ticker = q.ticker
+                    WHERE q.session_date < r.day AND q.session_date >= r.day - CAST(? AS INTEGER) GROUP BY q.ticker),
+        pair AS (SELECT q.ticker, q.session_date, q.expiry, q.strike, max(q.spot) AS spot,
+                        max((bid + ask) / 2) FILTER (WHERE option_type = 'call' AND {usable}) AS call_mid,
+                        max((bid + ask) / 2) FILTER (WHERE option_type = 'put' AND {usable}) AS put_mid
+                 FROM option_quote q JOIN evening e ON e.ticker = q.ticker AND e.session_date = q.session_date
+                 GROUP BY q.ticker, q.session_date, q.expiry, q.strike)
+        SELECT ticker, session_date, expiry, spot, strike AS atm_strike, call_mid AS atm_call_mid, put_mid AS atm_put_mid
+        FROM pair QUALIFY row_number() OVER (PARTITION BY ticker, expiry
+            ORDER BY (call_mid IS NULL OR put_mid IS NULL), abs(strike - spot), strike) = 1
+        ORDER BY ticker, expiry""", [v for pair in days for v in pair] + [int(reach_days)], missing_table_ok=True)
+
+
 def option_quote_tickers(min_usable: int = 0, min_dte: int = 1, max_dte: int = 365,
                          max_rel_spread: float = 0.5) -> list[str]:
     """Tickers that hold an ``option_quote`` row on the table's newest session, sorted.
@@ -2516,6 +2580,28 @@ def far_contracts(session_date=None, *, start=None, end=None, tickers: Iterable[
     # A live file built before options 3 has no such table: "no rows yet", not a 500.
     return _far_status(_rows("option_far_contract", sql + " ORDER BY session_date, ticker, option_symbol", params,
                              missing_table_ok=True))
+
+
+def far_opened(sessions: int) -> list[dict]:
+    """Per ticker, the far contracts opened over the newest ``sessions`` matched evening sessions of
+    ``option_far_contract``: ``net`` (calls minus puts), ``gross`` (every change by size), ``largest`` (the one contract
+    that changed most, by size), the name's own ``sessions``, and the window's ``first``, ``last`` and ``days``.
+
+    A row whose open interest moved by more than its volume is no opening and is left out. #61, the Long-term list."""
+    return _rows("option_far_contract",
+                 "WITH good AS (SELECT * FROM option_far_contract WHERE oi_status = 'matched' "
+                 "AND source IN ('ibkr', 'thetadata') AND abs(oi_change) <= volume), "
+                 "span AS (SELECT DISTINCT session_date FROM good ORDER BY session_date DESC LIMIT ?), "
+                 "one AS (SELECT ticker, option_symbol, "
+                 "sum(CASE WHEN option_type = 'call' THEN oi_change ELSE -oi_change END) AS net, "
+                 "sum(abs(oi_change)) AS gross FROM good JOIN span USING (session_date) GROUP BY ticker, option_symbol), "
+                 "seen AS (SELECT ticker, count(DISTINCT session_date) AS sessions "
+                 "FROM good JOIN span USING (session_date) GROUP BY ticker) "
+                 "SELECT ticker, sum(net) AS net, sum(gross) AS gross, max(gross) AS largest, any_value(sessions) AS sessions, "
+                 "(SELECT min(session_date) FROM span) AS first, (SELECT max(session_date) FROM span) AS last, "
+                 "(SELECT count(*) FROM span) AS days "
+                 "FROM one JOIN seen USING (ticker) GROUP BY ticker ORDER BY ticker",
+                 [int(sessions)], missing_table_ok=True)
 
 
 def far_prints(session_date=None, *, start=None, end=None, tickers: Iterable[str] | None = None,
@@ -2885,6 +2971,16 @@ def _split_factors(security_ids_set: set[str]) -> dict[str, list[dict]]:
                                  "ORDER BY security_id, valid_from", ids):
         out.setdefault(r["security_id"], []).append(r)
     return out
+
+
+def split_tickers(after: date, until: date) -> set[str]:
+    """The tickers with a split or stock dividend recorded with ``after < ex-date <= until``: one read of the factor
+    periods for the whole market, so a caller with thousands of names prices only the few that split (#3036)."""
+    sql = ("SELECT DISTINCT s.symbol FROM (SELECT security_id, valid_to, split_factor, coalesce(lead(split_factor) OVER "
+           "(PARTITION BY security_id ORDER BY valid_to), 1) AS next FROM adj_factor) a "
+           "JOIN security_symbol s ON s.security_id = a.security_id AND s.valid_to IS NULL "
+           "WHERE a.valid_to > ? AND a.valid_to <= ? AND abs(a.split_factor / a.next - 1) > 1e-9")
+    return {r["symbol"] for r in _rows("adj_factor", sql, [after, until])}
 
 
 def _class_divisors(security_ids_set: set[str]) -> dict[str, dict[str, float]]:

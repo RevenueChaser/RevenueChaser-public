@@ -18,7 +18,8 @@ single work order.
   changed profiles plus every profile whose saved top list named one -- and carries the rest of the lists.
   Exact on the embedding path, where a pair's score is built from the two profiles and the vector mean of the last
   full run, which the payload keeps (`vector_mean`, #2669); the tag cosine's idf is run-wide, so it always scores
-  the whole matrix. A Fetch and the weekly `--score` step score everything.
+  the whole matrix. A Fetch and the weekly `--score` step score everything,
+  and so does a Refresh after `config.SCORE_RULE` was raised (#2952).
   (e2e-asserted). Single writer per table; hot-path fields are typed columns.
 - Sector SSoT = `core/gics_map.py`. Theme SSoT after Phase 8 = `ticker_themes`
   (runtime) over a pinned `theme_run_id`; `core/taxonomy.py` is a thin loader.

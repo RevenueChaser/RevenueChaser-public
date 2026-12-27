@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import type { ChartBody } from '../board/envelope';
 import { ChartBlock, Legend, SegmentedControl, SymbolTile } from '../components';
+import { Around } from './Around';
 import { CellView } from './Cells';
 import { reach, reportOf, ticks, type Card, type Column, type Name, type Page, type Quarter, type Window } from './data';
 
@@ -60,6 +61,7 @@ export function NameRail({ d, name, window, onWindow, lists, onLists }: Props) {
         )}
       </Part>
       <Part title="Charts" tool={<SegmentedControl label="History" options={['4Q', '8Q']} selected={`${window}Q`} onSelect={(v) => onWindow(v === '4Q' ? '4' : '8')} />}>
+        <Around ticker={name.ticker} window={window} turn={d} />
         <Charts card={card} window={window} />
       </Part>
       <Part title="All columns">
@@ -134,7 +136,9 @@ function Charts({ card, window }: { card: Card; window: Window }) {
   return (
     <>
       <h4>Revenue</h4>
-      {figures.revenue.length === 0 ? (
+      {figures.revenue.length === 0 && card.noRevenue !== undefined ? (
+        <p className="rc-er-quiet">{card.noRevenue}</p>
+      ) : figures.revenue.length === 0 ? (
         <>
           <p className="rc-er-quiet">No revenue data available.</p>
           <p className="rc-er-quiet">Actual revenue only — no consensus data available.</p>

@@ -271,6 +271,8 @@ def _no_cache(resp):
 # to reload when the job completes.
 jobs.register("earnings", runners.run_earnings_range, ["module_earnings_radar"], requires_uw=False)  # store only, #1860
 jobs.register("earnings_put_back", runners.put_back_earnings, ["module_earnings_radar"], requires_uw=False)  # #2873
+# The daily record (avo, 27 Dec 2026): the same scoring written to its own table; no page changes, so nothing reloads.
+jobs.register("earnings_record", runners.run_earnings_record, [], requires_uw=False)
 # The old LEAPS scan is NOT registered (#730) and stays off: the board is now built from the rcdata layer's
 # ``option_far_contract`` (#746), which the builder's ``ibkr/far_contracts`` dataset fills on its own schedule, so the
 # board has no Fetch of its own. Leaving the name out of the registry is the gate: ``jobs.submit`` has no runner for
@@ -990,6 +992,27 @@ def api_company_v2():
     return jsonify(answer)
 
 
+@app.route("/api/earnings/v2/around")
+def api_earnings_around():
+    """The price path around the last eight reports of ``?ticker=`` and around its coming one, for the company panel of v2's
+    Earnings Radar (C47, ``module_earnings_radar/around.py``). The coming report's day, session and expected move are the
+    ones of the board's own page, so the panel and the row cannot disagree. Worked out from the stores when the panel
+    opens and re-used while they are the same. Starts nothing, writes nothing and asks no provider."""
+    from revenuechaser.module_earnings_radar import around
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    ticker = (request.args.get("ticker") or "").strip().upper()
+    if not _valid_ticker(ticker):
+        return jsonify(ok=False, error="bad ticker"), 400
+    try:
+        card = around.card_of(_earnings_answer(False), ticker)
+        answer = _memo_render("module_earnings_radar_around", (ticker, *(card or {}).values()), lambda: around.answer(ticker, card))
+    except Exception as exc:  # noqa: BLE001 - one part of the panel: it says so, and nothing is kept
+        logger.warning("moves around earnings of %s failed: %s: %s", ticker, type(exc).__name__, exc)
+        return jsonify(ok=False, error="the stored prices or reports could not be read"), 503
+    return jsonify(ok=True, **answer)
+
+
 @app.route("/api/earnings/v2/before-fetch")
 def api_earnings_before_fetch():
     """For the Fetch window of v2 (#2873): the companies on the board, at most how many ``?dates=`` (ISO days) would bring,
@@ -1332,6 +1355,19 @@ def run_earnings_put_back():
         if (kept.newest(runners.EARNINGS_LATEST) or {}).get("id") != page:
             return jsonify({"ok": False, "error": runners.EARNINGS_KEPT_MOVED}), 409
         return _submit("earnings_put_back", {"page": page})
+
+
+@app.route("/run/earnings_record", methods=["POST"])
+def run_earnings_record():
+    """The Earnings Radar's daily record (avo, 27 Dec 2026). No board has a button for it. It never runs beside a job or a
+    store build: a day is written once, from one state of the stores."""
+    refused = _busy(("earnings_record",), "The Earnings Radar's record is already queued or running.")
+    if refused:
+        return refused
+    idle, reasons = jobs.idle()
+    if not idle:
+        return jsonify({"ok": False, "error": f"The record waits for the stores: {'; '.join(reasons)}."}), 409
+    return _submit("earnings_record", {})
 
 
 #: Why the LEAPS Fetch answers 409 instead of starting a scan (#730).
@@ -3511,7 +3547,7 @@ def api_sec13f_filer(cik: str):
     name = (data["style"] or {}).get("filer_name") or f"CIK {c.lstrip('0')}"
     arriving = ownership.sec13f_open_periods()
     fig, note = build_filer_fig(name, data["holdings"], arriving, quarters)
-    period, holdings = filer_holdings_view(data["holdings"], arriving)
+    period, holdings = filer_holdings_view(data["holdings"], arriving, ownership.splits_between)
     return jsonify({"ok": True, "cik": c, "name": name, "fig": fig, "note": note, "period": period,
                     "holdings": holdings, "style": data["style"], "tags": data["tags"]})
 
@@ -3563,7 +3599,8 @@ def api_sec13f_etf(etf: str):
     hit = next((r for r in ownership.nport_etf_search(e, limit=1) if r["ticker"] == e), None)
     return jsonify({"ok": True, "etf": e, "name": (hit or {}).get("name"), "quarters": data["quarters"],
                     "quarter": data["quarter"], "prev_quarter": data.get("prev_quarter"),
-                    "view": etf_holdings_view(data["rows"], data["prev_rows"] if data.get("prev_quarter") else None)})
+                    "view": etf_holdings_view(data["rows"], data["prev_rows"] if data.get("prev_quarter") else None,
+                                              splits_between=ownership.splits_between)})
 
 
 @app.route("/api/watchlist/<kind>/toggle/<ticker>", methods=["POST"])

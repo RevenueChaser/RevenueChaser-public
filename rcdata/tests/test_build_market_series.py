@@ -161,8 +161,8 @@ def test_cftc_schedule_keys_each_release_on_the_tuesday_it_reports(fixture_text)
     assert lag[date(2026, 6, 16)] == 6.0                    # Mon 22 Jun, after Juneteenth
     assert lag[date(2026, 11, 10)] == 6.0                   # Mon 16 Nov, after Veterans Day
     assert lag[date(2026, 11, 24)] == 6.0                   # Mon 30 Nov, the Thanksgiving week of the issue
-    assert lag[date(2026, 12, 22)] == 6.0                   # Mon 28 Dec, after Christmas
-    assert all(d.weekday() == 1 for d in lag)
+    assert lag[date(2026, 12, 23)] == 5.0                   # Mon 28 Dec, after Christmas: Wednesday's report by then
+    assert all(d.weekday() == 1 for d in lag if d < date(2026, 12, 14))
 
 
 def test_cftc_schedule_dates_each_table_by_its_own_heading():
@@ -173,14 +173,14 @@ def test_cftc_schedule_dates_each_table_by_its_own_heading():
     a, b = table(2026, ("05*", "09")), table(2027, ("04*", "08"))
     for page in (a + b, b + a):
         lag = {r["obs_date"]: r["value"] for r in cftc_schedule.parse(page, {})}
-        assert lag == {date(2025, 12, 30): 6.0, date(2026, 1, 6): 3.0, date(2026, 12, 29): 6.0, date(2027, 1, 5): 3.0}
+        assert lag == {date(2025, 12, 30): 6.0, date(2026, 1, 6): 3.0, date(2026, 12, 30): 5.0, date(2027, 1, 6): 2.0}
 
 
 def test_cftc_schedule_reads_the_year_from_a_heading_only():
     """Review nit (#355): a sentence naming another year's schedule must not re-date the table under it."""
     page = ("<h3>2027 Release Schedule</h3><p>The 2026 Release Schedule stays below until 31 Dec.</p>"
             "<table><tr><td>January</td><td>08</td></tr></table>")
-    assert [r["obs_date"] for r in cftc_schedule.parse(page, {})] == [date(2027, 1, 5)]
+    assert [r["obs_date"] for r in cftc_schedule.parse(page, {})] == [date(2027, 1, 6)]
 
 
 @pytest.mark.parametrize("heading", ["<h3>&nbsp;2027 Release Schedule</h3>", "<h3>CFTC 2027 Release Schedule</h3>",
@@ -190,7 +190,7 @@ def test_cftc_schedule_reads_the_year_from_the_heading_text(heading):
     the table; in December the 2027 rows must never fall into the 2026 section."""
     page = (f"<h3>2026 Release Schedule</h3><table><tr><td>December</td><td>28*</td></tr></table>"
             f"{heading}<table><tr><td>January</td><td>08</td></tr></table>")
-    assert [r["obs_date"] for r in cftc_schedule.parse(page, {})] == [date(2026, 12, 22), date(2027, 1, 5)]
+    assert [r["obs_date"] for r in cftc_schedule.parse(page, {})] == [date(2026, 12, 23), date(2027, 1, 6)]
 
 
 def test_cftc_schedule_ignores_a_year_outside_any_heading():
@@ -204,23 +204,23 @@ def test_cftc_schedule_ignores_a_year_outside_any_heading():
     # Review S1 (#367): an unclosed heading still dates its own table, and never swallows the next year's heading.
     ("<h3>2026 Release Schedule<table><tr><td>December</td><td>28*</td></tr></table>"
      "<h3>2027 Release Schedule</h3><table><tr><td>January</td><td>08</td></tr></table>",
-     [date(2026, 12, 22), date(2027, 1, 5)]),
+     [date(2026, 12, 23), date(2027, 1, 6)]),
     # ... nor is its table left to the year heading before it (delta review S1 at 129a004).
     ("<h3>2025 Release Schedule</h3><table><tr><td>March</td><td>07</td></tr></table>"
      "<h3>2026 Release Schedule<table><tr><td>March</td><td>06</td></tr></table>"
      "<h3>2027 Release Schedule</h3><table><tr><td>March</td><td>05</td></tr></table>",
-     [date(2025, 3, 4), date(2026, 3, 3), date(2027, 3, 2)]),
+     [date(2025, 3, 4), date(2026, 3, 3), date(2027, 3, 3)]),
     ("<h3>2026 Release Schedule</h4><table><tr><td>March</td><td>06</td></tr></table>", [date(2026, 3, 3)]),
     # A closed table inside the heading does not hide the heading (delta review N1).
     ("<h3>2027 Release Schedule<table></table></h3><table><tr><td>January</td><td>08</td></tr></table>",
-     [date(2027, 1, 5)]),
+     [date(2027, 1, 6)]),
     # Review S2: a heading without a year ends the previous year's section; its table is not dated.
     ("<h3>2026 Release Schedule</h3><table><tr><td>December</td><td>28*</td></tr></table>"
-     "<h3>Release Schedule</h3><table><tr><td>January</td><td>08</td></tr></table>", [date(2026, 12, 22)]),
+     "<h3>Release Schedule</h3><table><tr><td>January</td><td>08</td></tr></table>", [date(2026, 12, 23)]),
     # Review N1: a numeric no-break space between the year and the words is still a space.
-    ("<h3>2027&#160;Release Schedule</h3><table><tr><td>January</td><td>08</td></tr></table>", [date(2027, 1, 5)]),
+    ("<h3>2027&#160;Release Schedule</h3><table><tr><td>January</td><td>08</td></tr></table>", [date(2027, 1, 6)]),
     # A cell with an entity before its day keeps the day (delta review N2).
-    ("<h3>2027 Release Schedule</h3><table><tr><td>January</td><td>&#160;08</td></tr></table>", [date(2027, 1, 5)]),
+    ("<h3>2027 Release Schedule</h3><table><tr><td>January</td><td>&#160;08</td></tr></table>", [date(2027, 1, 6)]),
 ])
 def test_cftc_schedule_never_dates_a_table_with_another_headings_year(page, dates):
     assert [r["obs_date"] for r in cftc_schedule.parse(page, {})] == dates
@@ -234,6 +234,42 @@ def test_cftc_schedule_keys_a_tuesday_release_on_the_tuesday_before():
 
 def test_cftc_schedule_without_a_year_heading_parses_to_nothing():
     assert cftc_schedule.parse("<table><tr><td>January</td><td>09</td></tr></table>", {}) == []
+
+
+def test_cftc_schedule_keeps_both_releases_of_a_week():
+    """#3020: since 16 Dec 2026 Monday's report is out on Wednesday and Wednesday's on Friday. The cells are CFTC's own
+    page of 26 Dec 2026; the two releases of a week shared one Tuesday key, so one of them was lost."""
+    row = lambda month, cells: f"<tr><td>{month}</td>{''.join(f'<td>{c}</td>' for c in cells.split())}</tr>"
+    page = ("<h3>2026 Release Schedule</h3><table>" + row("December", "04 11 16 18 23 30") + "</table>"
+            "<h3>2027 Release Schedule</h3><table>" + row("January", "04* 06 08") + row("June", "16 21* 23")
+            + row("November", "10 15* 17 19 24 29*") + "</table>")
+    rows = cftc_schedule.parse(page, {})
+    lag = {r["obs_date"]: r["value"] for r in rows}
+    assert len(lag) == len(rows) == 6 + 3 + 3 + 6
+    assert (lag[date(2026, 12, 1)], lag[date(2026, 12, 8)]) == (3.0, 3.0)                 # the last two Tuesdays
+    assert (lag[date(2026, 12, 14)], lag[date(2026, 12, 16)]) == (2.0, 2.0)
+    assert (lag[date(2026, 12, 21)], lag[date(2026, 12, 28)]) == (2.0, 2.0)
+    assert date(2026, 12, 23) not in lag                    # CFTC lists no release for Christmas week's Wednesday
+    assert lag[date(2026, 12, 30)] == 5.0                   # Mon 4 Jan, after New Year
+    assert lag[date(2027, 6, 16)] == 5.0                    # Mon 21 Jun, after Juneteenth
+    assert (lag[date(2027, 11, 10)], lag[date(2027, 11, 24)]) == (5.0, 5.0)               # Veterans Day, Thanksgiving
+
+
+def test_cftc_is_asked_for_each_of_the_two_reports_on_its_release_day(sources):
+    """#3020: with Wed 16 Dec stored, Monday 21 Dec's report is asked on Wed 23 Dec; the Tuesday rule waited until the
+    next Friday."""
+    folder = base.raw_root() / "cftc" / "cot"
+    ctx = base.RunContext(run_id="r", dataset=ms.NAME, sleep=lambda s: None)
+
+    def asked(as_of):
+        before = len(sources.calls("udgc-27he"))
+        cftc.fetch(ctx, as_of)
+        return len(sources.calls("udgc-27he")) - before
+
+    base.write_raw_json(folder / "2026-12-16.json.gz", {"tff": [], "disagg": []})
+    assert [asked(date(2026, 12, d)) for d in (18, 21, 22, 23)] == [0, 0, 0, 1]
+    base.write_raw_json(folder / "2026-12-21.json.gz", {"tff": [], "disagg": []})
+    assert [asked(date(2026, 12, d)) for d in (23, 24, 25)] == [0, 0, 1]
 
 
 def test_cftc_schedule_is_fetched_once_a_week(sources, monkeypatch):

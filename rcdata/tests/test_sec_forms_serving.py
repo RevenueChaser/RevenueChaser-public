@@ -17,7 +17,7 @@ import pytest
 
 from revenuechaser.core.providers import sec_edgar
 from revenuechaser.rcdata import ops, serving
-from revenuechaser.rcdata.build import base, dirty
+from revenuechaser.rcdata.build import base, dirty, due
 from revenuechaser.rcdata.build.fundamentals import common, filings
 from revenuechaser.rcdata.build.sec_forms import forms
 from revenuechaser.rcdata.needs import serve
@@ -339,6 +339,21 @@ def test_a_build_after_this_files_own_code_changed_reloads_the_live_copy_whole(s
     assert check["result"] != "failed", check.get("note")
     assert "restated for new build code" in (check.get("note") or ""), check.get("note")
     assert q("SELECT count(*) FROM filing_section") == before
+
+
+def test_a_pair_added_later_serves_the_old_ciks_annual_report_under_the_new_one(sec, monkeypatch):
+    """#2950: SYY's annual report would have stayed under its old CIK, because a new pair touches no partition."""
+    successor = "1341439"
+    _stored(sec)
+    _cut()
+    assert q("SELECT count(*) FROM filing_section WHERE cik = ?", successor) == [(0,)]
+    assert not due.rules_moved(forms.DATASET)
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {successor: [MSFT]})
+    assert due.rules_moved(forms.DATASET), "the build pass starts this build with nothing staged (#3093)"
+    check = _cut()
+    assert check["result"] != "failed", check.get("note")
+    assert q("SELECT DISTINCT form FROM filing_section WHERE cik = ?", successor) == [("10-K",)]
+    assert not due.rules_moved(forms.DATASET), "and only once"
 
 
 # ── the swap's own checks ───────────────────────────────────────────────────────────────────────────────────────

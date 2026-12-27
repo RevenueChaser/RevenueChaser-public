@@ -53,3 +53,35 @@ def test_the_read_answers_the_newest_session_only():
     rows = read.expiry_liquidity(["aaa"])
     assert [(r["session_date"], r["expiry"]) for r in rows] == [(D, E1), (D, E2)]
     assert read.expiry_liquidity(["ZZZ"]) == []
+
+
+def _quotes(ticker, session, contracts):
+    """``option_quote`` rows of ``(expiry, strike, right, bid, ask)`` contracts, with a spot of 100."""
+    return [{"session_date": session, "ticker": ticker, "option_symbol": f"{ticker}{i}", "expiry": e, "strike": k,
+             "option_type": "call" if right == "C" else "put", "bid": bid, "ask": ask, "spot": 100.0,
+             "source": "thetadata", "source_as_of": session, "fetched_at": 1.0, "run_id": "r", "observed": True}
+            for i, (e, k, right, bid, ask) in enumerate(contracts)]
+
+
+def test_the_straddle_before_a_report_is_the_one_the_liquidity_row_of_that_evening_held():
+    """The same contracts through both ways: the nearest strike with two mids, a crossed and a one-sided quote left out."""
+    chain = [(E1, 100.0, "C", 2.0, 2.2), (E1, 100.0, "P", None, 1.0), (E1, 101.0, "C", 1.5, 1.7), (E1, 101.0, "P", 2.4, 2.6),
+             (E1, 99.0, "C", 2.8, 3.0), (E1, 99.0, "P", 1.9, 1.7), (E2, 110.0, "C", 0.5, 0.7), (E2, 90.0, "P", 0.4, 0.6)]
+    screener_fixture._write(tables.OPTION_QUOTE, _quotes("AAA", D, chain))
+    kept = alpaca_chain.expiry_rows([_c(e, right, k, mid=alpaca_chain.mid(bid, ask)) for e, k, right, bid, ask in chain])
+    got = read.straddles_before({"aaa": date(2026, 12, 9)}, 5)
+    pair = ("atm_call_mid", "atm_put_mid")
+    assert [(r["expiry"], *(r[k] for k in pair)) for r in got if None not in (r[pair[0]], r[pair[1]])] == [
+        (r["expiry"], *(r[k] for k in pair)) for r in kept if r["atm_strike"] is not None]
+    assert (got[0]["atm_strike"], got[0]["spot"], got[0]["session_date"]) == (101.0, 100.0, D) and len(got) == 2
+
+
+def test_the_evening_is_the_newest_strictly_before_the_day_and_within_the_reach():
+    pair = [(E2, 100.0, "C", 2.0, 2.0), (E2, 100.0, "P", 2.0, 2.0)]
+    for day in (4, 7, 8, 9):
+        screener_fixture._write(tables.OPTION_QUOTE, _quotes("AAA", date(2026, 12, day), pair)
+                                + (_quotes("BBB", date(2026, 12, day), pair) if day == 4 else []))
+    got = read.straddles_before({"AAA": date(2026, 12, 9), "BBB": date(2026, 12, 10), "CCC": date(2026, 12, 9)}, 5)
+    assert [(r["ticker"], r["session_date"]) for r in got] == [("AAA", date(2026, 12, 8))]
+    assert read.straddles_before({"BBB": date(2026, 12, 9)}, 5)[0]["session_date"] == date(2026, 12, 4)
+    assert read.straddles_before({}, 5) == []

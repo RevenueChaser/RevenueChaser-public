@@ -34,7 +34,24 @@ def test_the_seed_holds_the_hand_reviewed_pairs_as_predecessor_to_successor():
     pairs = cik_history.seed()
     assert pairs[XOM_OLD] == XOM_NEW
     assert pairs["96021"] == "2134688"            # Sysco Corp -> Sysco Holdings Corp, 16 Dec 2026
-    assert len(pairs) == 19 and all(p.isdigit() and s.isdigit() for p, s in pairs.items())
+    assert len(pairs) == 25 and all(p.isdigit() and s.isdigit() for p, s in pairs.items())
+
+
+def test_a_pair_marked_no_is_never_joined_and_moves_the_state(tmp_path, monkeypatch):
+    """#2950: SUPN went to the company that bought Supernus, whose figures are its own."""
+    assert ("1356576", "1625297") in cik_history.denied() and "1356576" not in cik_history.seed()
+    seed = tmp_path / "successor_ciks.csv"
+    monkeypatch.setattr(cik_history, "SEED_FILE", seed)
+    states = []
+    try:
+        for row in ("2,1,", "2,1,no"):
+            seed.write_text(f"successor_cik,predecessor_cik,join\n{row}\n", encoding="utf-8")
+            cik_history.seed.cache_clear(), cik_history.denied.cache_clear()
+            states.append((cik_history.seed(), cik_history.denied(), cik_history.seed_state()))
+    finally:
+        cik_history.seed.cache_clear(), cik_history.denied.cache_clear()
+    assert [s[:2] for s in states] == [({"1": "2"}, frozenset()), ({}, frozenset({("1", "2")}))]
+    assert states[0][2] != states[1][2]
 
 
 def test_a_company_that_moved_twice_lists_every_cik_upstream_of_it():
@@ -198,6 +215,26 @@ def test_a_quarter_never_fills_an_annual_gap(monkeypatch):
         con.close()
 
 
+def test_a_hole_between_the_successors_own_quarters_is_filled(monkeypatch):
+    """#2950 (Expro): the successor's first 10-Q repeats the quarter of a year ago, which put that quarter before the
+    two the predecessor had filed since. Only what was filed before the successor filed anything comes over."""
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
+    q = "quarterly"
+    own = [{**_row(XOM_NEW, "revenue", d, v, q), "filed": date(2026, 8, 5)}
+           for d, v in ((date(2025, 6, 30), 1.0), (date(2026, 6, 30), 5.0))]
+    old = [{**_row(XOM_OLD, "revenue", d, v, q), "filed": f} for d, v, f in (
+        (date(2025, 6, 28), 9.0, date(2025, 8, 5)),               # the successor's own quarter, two days off
+        (date(2025, 12, 31), 3.0, date(2026, 2, 20)), (date(2026, 3, 31), 4.0, date(2026, 5, 5)),
+        (date(2026, 9, 30), 7.0, date(2026, 11, 5)))]             # a subsidiary that goes on reporting
+    con = _con(served=own, staged=own + old)
+    try:
+        assert tables._predecessor_facts(con) == 2
+        assert [r[0] for r in con.execute("SELECT value FROM fundamental_fact WHERE cik = ? ORDER BY period_end",
+                                          [XOM_NEW]).fetchall()] == [1.0, 3.0, 4.0, 5.0]
+    finally:
+        con.close()
+
+
 def test_a_company_with_no_pair_is_left_exactly_as_it_was(monkeypatch):
     monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {})
     con = _con(served=[_row("789019", "revenue", date(2025, 6, 30), 281_000.0)], staged=[])
@@ -227,5 +264,37 @@ def test_the_predecessors_older_filings_are_listed_under_the_companys_own_cik(mo
         assert con.execute("SELECT accession FROM filing_item WHERE cik = ? ORDER BY filing_date",
                            [XOM_NEW]).fetchall() == [(P1,), (S1,)]
         assert con.execute("SELECT count(*) FROM filing_item WHERE cik = ?", [XOM_OLD]).fetchone()[0] == 2
+    finally:
+        con.close()
+
+
+def test_the_predecessors_report_days_are_the_companys_own_too():
+    """#2950: ``earnings_event`` read the staging, which holds each filing under the CIK that filed it."""
+    from revenuechaser.rcdata.build.fundamentals import filings
+    con = _items([(XOM_NEW, P1, date(2026, 2, 18))])
+    con.execute("UPDATE filing_item SET form = '8-K', item = '2.02', source_as_of = '2026-02-19'")
+    tables._ensure_staging(con)
+    tables.create(con, "fundamental_company")
+    try:
+        tables._earnings(con)
+        assert con.execute("SELECT cik, report_date, source FROM earnings_event").fetchall() == [
+            (XOM_NEW, date(2026, 2, 18), filings.NAME)]
+    finally:
+        con.close()
+
+
+def test_a_fiscal_calendar_answer_stored_under_the_old_cik_is_the_new_ones(monkeypatch):
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
+    con = duckdb.connect()
+    tables._ensure_staging(con)
+    staged = [n for n in tables.STAGED if "fiscal" in n]
+    assert len(staged) == 1
+    for cik, ticker in ((XOM_OLD, "XOM"), ("1356576", "SUPN")):
+        con.execute(f"INSERT INTO {staged[0]} (cik, ticker, source_as_of, fetched_at) VALUES (?, ?, '2026-06-01', 1)",
+                    [cik, ticker])
+    try:
+        tables._fiscal_calendar(con)
+        assert con.execute("SELECT ticker, cik FROM fiscal_calendar ORDER BY ticker").fetchall() == [
+            ("SUPN", "1356576"), ("XOM", XOM_NEW)]
     finally:
         con.close()

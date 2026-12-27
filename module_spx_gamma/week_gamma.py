@@ -1,6 +1,6 @@
 """The week-gamma profile, its turning point and the zone map (A1, the weekly reports' core).
 
-Gamma is read only over the expiries from the board's day through the target Friday (the day the week resolves on).
+Gamma is read only over the expiries from the board's day through the target day (the week's last session, which it resolves on).
 The turning point is where the week profile's cumulative net gamma changes sign nearest spot. The zone map walks the
 strikes within +-5 % of spot. The reports name the zones but print no thresholds, so the board's rule is its own and
 is stated on the page: negative gamma is an air gap; positive gamma is a dense block at 2x or more of the window's
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from revenuechaser.core.gex_profile import cumulative_crossings, nearest_crossing
 
-from .brier import target_friday
+from .brier import target_day
 
 WINDOW_PCT = 0.05
 BUCKET = 25.0     # strikes are summed into 25-point buckets first: 5-point SPX strikes split the map into dozens of
@@ -20,7 +20,7 @@ THIN_X = 0.5
 RULE = ("Board rule (the reports name the zones but print no thresholds): negative gamma = air gap; positive "
         "gamma = dense block at 2x or more of the window's mean |gamma|, braked staircase 0.5x-2x, half-full "
         "below 0.5x. Strikes summed in 25-point buckets, window +-5 % of spot, week = expiries through the target "
-        "Friday.")
+        "day.")
 
 
 def week_profile(rows: list[dict], asof_date: str, target: str) -> list[tuple[float, float]]:
@@ -84,7 +84,7 @@ def zones(profile: list[tuple[float, float]], spot: float | None, width: float =
 
 
 def week_map(rows: list[dict], asof_date: str, spot: float | None) -> dict | None:
-    target = target_friday(asof_date)
+    target = target_day(asof_date)
     prof = week_profile(rows, asof_date, target)
     if not prof:
         return None

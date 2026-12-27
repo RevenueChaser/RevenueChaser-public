@@ -87,7 +87,7 @@ def run() -> tuple[Path, dict]:
     """Scan, write the board, and return ``(the page's path, the scan's payload)``.
 
     A scan without data does not replace a stored list: a price read that fails while the nightly build swaps the file reads
-    as "no prices" (``ledger.d01_last_bars``). The payload's message then says that the list stayed.
+    as "no prices" (``screen_common.bars_reference_session``). The payload's message then says that the list stayed.
     """
     payload = pipeline.run_scan()
     if payload["no_data"] and _lists_names():
