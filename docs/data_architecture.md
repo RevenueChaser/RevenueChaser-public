@@ -2667,7 +2667,10 @@ main numbers against last year, management's reason, the risks, the questions le
 and management's tone before and in its answers. The code, never the model, writes on each item who said it (`speaker`,
 `role`). After it and `earnings.against`, `earnings.call_second` (#2719; `sec_reads/earnings_second.py`, prompt, parse and check in
 `rcdata/call_second.py`) asks once more about each reason and about the guide's direction of that reading; the card shows
-a reason only when it is confirmed and a direction only when both name the same one. `earnings.against` (#1932;
+a reason only when it is confirmed and a direction only when both name the same one. `earnings.call_third` (#2719;
+`sec_reads/earnings_third.py`, prompt, parse and check in `rcdata/call_third.py`) reads the call's turns once more, without the
+release, for three facts Earnings Radar's R8 may test one day: what management has seen since the quarter ended, what does not
+repeat, and whether it calls its guide careful. No board shows them and they carry no weight. `earnings.against` (#1932;
 `sec_reads/earnings_against.py`, prompt, parse and check in `rcdata/against_read.py`): the same call and release read
 for the evidence against the quarter only, each item quoted and checked the same way, never a score; no board shows it
 since #2889. Then the analysts' hard questions (#2889; `sec_reads/earnings_hard.py`, prompts, parse and check in
