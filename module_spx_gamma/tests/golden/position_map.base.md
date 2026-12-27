@@ -250,9 +250,9 @@ What it tells you: whether implied vol is cheap or expensive, how the term struc
 
 | 5-session move | Implied probability | Realized (stored closes) |
 |---|---|---|
-| ±2% | 6.2% | 0.0% (0/5) |
-| ±3% | 0.5% | 0.0% (0/5) |
-| ±5% | 0.0% | 0.0% (0/5) |
+| ±2% | 23.7% | 0.0% (0/5) |
+| ±3% | 7.6% | 0.0% (0/5) |
+| ±5% | 0.3% | 0.0% (0/5) |
 
 
 
