@@ -219,7 +219,7 @@ export const WIDGETS: readonly Widget[] = [
     title: 'Co-movement',
     scope: 'TIGHTEST CLUSTERS',
     description: 'The twelve significant clusters whose members move together most, with the last residual move.',
-    honestScope: 'Significant clusters only; the catch-all cluster of each cut is left out.',
+    honestScope: 'Significant clusters only; the catch-all cluster of each level is left out, and a cluster that is the same at two levels stands once.',
     select: (data) => ({
       kind: 'table',
       sort: { key: 'corr', direction: 'desc' },
@@ -238,7 +238,7 @@ export const WIDGETS: readonly Widget[] = [
         id: String(g.cluster_id),
         cells: {
           label: text(g.cluster_label),
-          cut: text(g.cut) === null ? null : `${String(g.cut)}-day cut`,
+          cut: text(g.cut_word),
           n: num(g.cluster_n),
           corr: num(g.mean_corr),
           residual: num(g.last_residual_pct),
