@@ -87,6 +87,28 @@ def test_a_name_off_the_allow_list_waits_for_avos_mark():
     assert [(r["company_key"], [p["src"] for p in r["pairs"]]) for r in review] == [("newco robotics", ["ABC"])]
 
 
+def test_a_held_key_that_starts_with_a_chip_companys_key_is_listed_and_not_joined():
+    """#3023: a second spelling is for a person to judge; one marked wrong is not listed again."""
+    _store()
+    con = duckdb.connect(str(serving.live_path("ownership")))
+    for key, value in (("anthropic robotics", 7e6), ("anthropical", 8e6)):
+        con.execute("INSERT INTO fund_private_holding (quarter, company_key, funds, value_usd) VALUES "
+                    "('2026q3', ?, 2, ?)", [key, value])
+    con.close()
+    assert [(r["chip"], r["company_key"], r["value_usd"]) for r in engine.private_spellings()] == [
+        ("anthropic", "anthropic robotics", 7e6)]
+    edges, _ = engine.private_marks([_edge("BNAI", "Anthropic", "such as Anthropic")])
+    assert edges[0]["private_mark"]["value_usd"] == 15_726e6
+
+
+def test_a_key_marked_wrong_is_not_listed_as_a_second_spelling(monkeypatch):
+    _store()
+    monkeypatch.setattr(config, "PRIVATE_ALLOWED", frozenset({"newco"}))
+    assert [r["company_key"] for r in engine.private_spellings()] == ["newco robotics"]
+    monkeypatch.setitem(config.PRIVATE_DENIED, "newco robotics", "another company")
+    assert engine.private_spellings() == []
+
+
 def test_a_resolved_edge_is_left_alone_and_the_stored_edge_is_not_changed():
     _store()
     listed = _edge("NXPI", "Anthropic", "Anthropic", dst_ticker="ANTH")

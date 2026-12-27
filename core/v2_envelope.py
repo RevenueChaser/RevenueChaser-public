@@ -159,9 +159,10 @@ def _enforce(level: str, line: str) -> str:
     return level
 
 # In this order, first non-empty wins. ``data_as_of`` is the data's own date where a board has one (Swing,
-# Fundamentals); ``as_of`` is the run's session (Co-movement, Relatedness); ``generated_at`` is the fallback for a
-# payload that only knows when it was built.
-ASOF_KEYS = ("data_as_of", "data_asof", "as_of", "asof", "generated_at")
+# Fundamentals); ``prices_through`` is the session Co-movement's prices end at, whose ``as_of`` is the clock time of the
+# run (its store key), days newer on a weekend or a holiday (#3024); ``generated_at`` is the fallback for a payload that
+# only knows when it was built. Relatedness's ``as_of`` is a run time too, and it has no data day to give.
+ASOF_KEYS = ("data_as_of", "data_asof", "prices_through", "as_of", "asof", "generated_at")
 
 # One spelling of the payload's JSON form, used for the payload file and for ``data`` inside the envelope. Equal
 # options are what makes the two hashes equal.
