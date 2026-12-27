@@ -597,12 +597,12 @@ def _fetch_snapshot_staged(
             else:
                 warnings.append(f"skew_chain_{key}: no chain for {expiry} (skew {key} n/a)")
 
-    # 4c''. The target Friday's chain (A7 straddle, A2 priced structures): the expiry the week resolves on, when UW
+    # 4c''. The target day's chain (A7 straddle, A2 priced structures): the expiry the week resolves on, when UW
     #       lists it. Live only, best-effort.
     raw["target_chain"] = None
     if not history_only:
-        from .brier import target_friday
-        target = target_friday(asof_date)
+        from .brier import target_day
+        target = target_day(asof_date)
         listed = {r.get("expiry") for r in normalize_expiry_rows(raw.get("expiry_exposure"))}
         if target in listed:
             _tc = _call_chain("target_chain", f"/stock/{ticker}/option-contracts", {"expiry": target}, "target_chain.json")

@@ -8,7 +8,7 @@ What a row's numbers are, by the symbol's ``coverage`` (``module_watchlists/symb
 
 - ``us_equity`` — the prices store's split-basis bars (``prices.bars``): last close, the change against the close
   before it, that session's volume and the average over the last ``VOLUME_SESSIONS`` bars with a volume. The market
-  cap is the company's, the sum over its listed classes, as TradingView shows it (``prices.latest``
+  cap is the company's, the sum over its listed common classes, as TradingView shows it (``prices.latest``
   ``issuer_market_cap``; the class's own where that is missing, #2407). The company name is the spine's
   (``identity.security``).
 - ``market_series`` — the series' own newest two observations (``market.series``): a level and its change, with no
@@ -448,22 +448,26 @@ def _technicals(bars) -> dict:
 def _financials(parsed: list, wanted: list[str]) -> dict[str, dict]:
     """``{symbol: Financials values}`` for the US listings of a list (``module_watchlists/financials.py``).
 
-    Four reads for the whole list, whatever its length: the statements (two, inside ``records_many``), the newest
-    closes, a year of bars for the beta, and the corporate actions from two years back (a special counts when it
-    recurs, #2558) or from the oldest EPS filing day, whichever is older.
+    A handful of reads for the whole list, whatever its length: the statements (two, inside ``records_many``), the
+    newest closes, a year of bars for the beta, the security types, and the corporate actions from two years back (a
+    special counts when it recurs, #2558) or from the oldest EPS filing day, whichever is older.
     """
     statements = fundamentals_layer.records_many(wanted)
     prices = read.latest_market(wanted)
     history = _history(sorted(set(wanted) | {MARKET_TICKER}), days=FINANCIALS_DAYS)
     market = history.get(MARKET_TICKER) or {}
     ids = read.security_ids(wanted)
+    adrs = {r["ticker"] for r in read.identity(wanted) if r.get("security_type") == "adr"}
     today = date.today()
     found_rows = []
     for symbol in parsed:
         if symbol.coverage != "us_equity":
             continue
         annual, quarterly, _meta = statements.get(symbol.ticker, ([], [], {}))
-        found_rows.append((symbol, financials.statements(annual, quarterly)))
+        found = financials.statements(annual, quarterly)
+        if symbol.ticker in adrs:
+            found["eps"] = None            # per ordinary share, and no ADS ratio is stored (decision B, #3037)
+        found_rows.append((symbol, found))
     actions_start = today - timedelta(days=financials.SPECIAL_LOOKBACK_DAYS)
     for _symbol, found in found_rows:
         basis_day = financials._day(found.get("basis"))

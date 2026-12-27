@@ -417,7 +417,7 @@
        },
        "insiderBuys": {
         "t": "$2.45M",
-        "tip": "4 open-market buy(s) by 3 insider(s) in the last 90 days, newest 2026-12-02; cluster: two or more insiders within 30 days; 1 line(s) left out: price far from the stock's close (a filing typo)",
+        "tip": "4 open-market buy(s) by 3 insider(s) in the last 90 days, newest 2026-12-02; cluster: two or more insiders within 30 days; 1 line(s) left out: price far from the stock's close (a filing typo or an agreed price)",
         "sub": "3 buyers ✱"
        },
        "sector": {
@@ -442,7 +442,7 @@
         "badge": true
        },
        "action": {
-        "t": "OPTIONS_BULLISH",
+        "t": "OPTIONS_BULL",
         "tone": "pos",
         "tip": "R4 vol-edge 55 ≥ 50 AND |dir| ≥ 25 (R8) -> options vehicle.",
         "sub": "dir +34 ≥25 · R4 55 ≥50",
@@ -686,7 +686,7 @@
        "tiles": [
         {
          "label": "Action",
-         "value": "OPTIONS_BULLISH",
+         "value": "OPTIONS_BULL",
          "tone": "pos",
          "note": "Direction +34 with an options edge"
         },
@@ -1620,14 +1620,7 @@
         "tip": "AM report: enter before the previous session's close."
        },
        "ticker": {
-        "t": "ZQCC",
-        "marks": [
-         {
-          "t": "⛔",
-          "tone": "neg",
-          "tip": "Filtered out: no screener row"
-         }
-        ]
+        "t": "ZQCC"
        },
        "name": {
         "t": "Copperleaf Logist…"
@@ -1757,7 +1750,7 @@
          "rule": "R3",
          "role": "no vote (0%)",
          "tone": "",
-         "why": "No SEC statement filed before the report day"
+         "why": "no data: report already filed"
         },
         {
          "rule": "R7",
@@ -1832,7 +1825,8 @@
          ],
          "revenue": []
         }
-       }
+       },
+       "noRevenue": "Not shown: no quarter is read once the report is filed."
       }
      }
     ]
@@ -2002,7 +1996,7 @@
          "rule": "R3",
          "role": "no vote (0%)",
          "tone": "",
-         "why": "No SEC statement filed before the report day"
+         "why": "no data: report already filed"
         },
         {
          "rule": "R7",
@@ -2204,7 +2198,8 @@
          ],
          "revenue": []
         }
-       }
+       },
+       "noRevenue": "Not shown: no quarter is read once the report is filed."
       }
      }
     ]
@@ -2556,7 +2551,7 @@
         "badge": true
        },
        "action": {
-        "t": "SHARES_BEARISH",
+        "t": "SHARES_BEAR",
         "tone": "neg",
         "tip": "|dir| ≥ 18 but R4 vol-edge 31 < 50 (small EM / long gamma / no edge) -> shares or defined risk.",
         "sub": "dir -21 ≥18 · R4 31 <50",
@@ -2776,7 +2771,7 @@
        "tiles": [
         {
          "label": "Action",
-         "value": "SHARES_BEARISH",
+         "value": "SHARES_BEAR",
          "tone": "neg",
          "note": "Defined risk only"
         },
@@ -2975,7 +2970,7 @@
      {
       "kind": "note",
       "lines": [
-       "Rotation Mapping: Weekly candles vs SPY · C1 SaaS→IGV/WCLD/SKYY · C2 Hardware→SMH/SOXX/XLK · C3 Fintech→XLF/KRE/XHB · C4 Crypto→IWM/BLOK/XLK · C5 Consumer→XLY/JETS/XRT · C6 Energy→XLE/XOP/XLU · C7 Healthcare→IHI/IBB/XBI"
+       "Rotation: weekly candles vs SPY of the sector, theme and industry funds that hold the company"
       ]
      },
      {
@@ -3037,7 +3032,7 @@
         "Watchlist ★",
         "Always pass",
         "Your selected tickers",
-        "Tick from watchlist_tickers.json always get scored regardless of filters."
+        "The names you tick on the watch list always get scored regardless of filters."
        ]
       ]
      },
@@ -3082,7 +3077,7 @@
         "R0 · Rotation Bonus",
         "±",
         "Sector/theme quadrant adjustment",
-        "LEADING +10, IMPROVING +5, LAGGING −10"
+        "No points until a backtest shows an edge (since 17 Nov 2026)"
        ]
       ]
      },
@@ -3108,8 +3103,8 @@
        [
         "R1 · Drivers",
         "reserved 0%",
-        "Demand drivers before the print — not yet wired",
-        "Future: street revenue revisions / alt-data"
+        "30-day change of the EPS estimate before the report; shown, no vote",
+        "yfinance EPS trend (stored); none once the report is out"
        ],
        [
         "R2 · EPS surprise history",
@@ -3495,7 +3490,7 @@
      {
       "kind": "note",
       "lines": [
-       "Rotation Mapping: Weekly candles vs SPY · C1 SaaS→IGV/WCLD/SKYY · C2 Hardware→SMH/SOXX/XLK · C3 Fintech→XLF/KRE/XHB · C4 Crypto→IWM/BLOK/XLK · C5 Consumer→XLY/JETS/XRT · C6 Energy→XLE/XOP/XLU · C7 Healthcare→IHI/IBB/XBI"
+       "Rotation: weekly candles vs SPY of the sector, theme and industry funds that hold the company"
       ]
      },
      {
@@ -3557,7 +3552,7 @@
         "Watchlist ★",
         "Always pass",
         "Your selected tickers",
-        "Tick from watchlist_tickers.json always get scored regardless of filters."
+        "The names you tick on the watch list always get scored regardless of filters."
        ]
       ]
      },
@@ -3602,7 +3597,7 @@
         "R0 · Rotation Bonus",
         "±",
         "Sector/theme quadrant adjustment",
-        "LEADING +10, IMPROVING +5, LAGGING −10"
+        "No points until a backtest shows an edge (since 17 Nov 2026)"
        ]
       ]
      },
@@ -3628,8 +3623,8 @@
        [
         "R1 · Drivers",
         "reserved 0%",
-        "Demand drivers before the print — not yet wired",
-        "Future: street revenue revisions / alt-data"
+        "30-day change of the EPS estimate before the report; shown, no vote",
+        "yfinance EPS trend (stored); none once the report is out"
        ],
        [
         "R2 · EPS surprise history",

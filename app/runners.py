@@ -227,7 +227,7 @@ def _calendar_event(item: dict, d: date, session: str) -> dict | None:
     if not t:
         return None
     return {
-        "ticker": t, "earnings_date": item.get("report_day") or d,      # the filing's day where the report is out (#2830)
+        "ticker": t, "earnings_date": item.get("report_day") or d,      # the report's own day where the calendar's is not it (#2830, #2990)
         "earnings_time": item.get("earnings_time") or ("BMO" if session == "premarket" else "AMC"),
         "sector": item.get("sector", ""),
         "full_name": item.get("full_name", ""),
@@ -238,9 +238,12 @@ def _calendar_event(item: dict, d: date, session: str) -> dict | None:
         "post_earnings_close": item.get("post_earnings_close"),
         "report_time": item.get("report_time", ""),
         "source": item.get("source") or "AV",
-        "calendar_date": item.get("calendar_date", ""),      # set where the filing, not the calendar, gives the day (#2830)
+        "calendar_date": item.get("calendar_date", ""),      # set where the calendar does not give the day (#2830, #2990)
         "filed_form": item.get("filed_form", ""),
+        "filed_at": item.get("filed_at"),                 # when EDGAR accepted that filing, UTC (#2990)
         "results_date": item.get("results_date", ""),      # an 8-K with results long before that filing (#2890)
+        "day_state": item.get("day_state", ""),      # what the store says of a day that has come, and why (#2990)
+        "day_note": item.get("day_note", ""),
     }
 
 
@@ -636,6 +639,7 @@ def run_sec_13f_latest(uw: UWClient | None = None, notice: str | None = None,
     from revenuechaser.module_sec_13f import engine as sec_13f
     from revenuechaser.module_sec_13f.enrich import load_inputs
     from revenuechaser.module_sec_13f.report import export_sec13f_dashboard
+    from revenuechaser.core import ownership
     from revenuechaser.module_sec_13f import store as board_store
 
     stamp = None                                  # the build and day the totals below are of, when the file has them
@@ -678,6 +682,9 @@ def run_sec_13f_latest(uw: UWClient | None = None, notice: str | None = None,
             board_store.mark_drawn(stamp)
         except Exception:                         # noqa: BLE001 - the page is written; the next load draws it once more
             logger.exception("13F board file: the page's stamp was not written")
+    # The splits the Investors and ETFs tabs need, read here so the first one opened does not wait for them (#3036).
+    settled = sorted({p for periods in totals.values() for p in periods} - ownership.sec13f_open_periods())
+    ownership.keep_splits(settled[-2:])
     return SEC_13F_LATEST
 
 
