@@ -75,6 +75,11 @@ def test_two_sentences_that_differ_and_a_vendor_with_another_share_leave_it_out(
     assert _got(said, tags, [("Acme", 0.35)]) == [("Bolt", 0.3, "text and tag")]
 
 
+def test_a_quote_that_is_no_text_stops_no_read():
+    odd = [_said("Acme", 12, quote=["Acme 12%"]), _said("Acme", 8, quote=None)]
+    assert _got([*odd, _said("Bolt", 30)], [_tag("Bolt", 0.3)]) == [("Bolt", 0.3, "text and tag")]
+
+
 def test_a_customers_table_rows_are_added_up():
     rows = [_said("Acme", p, heading="Percentage of revenue", quote=f"Acme {p}%") for p in (12, 8)]
     assert _got(rows, [_tag("Acme", 0.2)]) == [("Acme", 0.2, "text and tag")]

@@ -84,6 +84,26 @@ def test_a_filing_without_a_percentage_states_nothing_and_an_unreadable_document
     assert _answer() == {"statements": [], "tags": None, "sic": "3561"}
 
 
+def test_the_profiles_survey_makes_this_questions_inputs_once(env, monkeypatch):
+    alone, _why = customers.CUSTOMERS.read_inputs(["1"])
+    surveys, survey = [], cp.survey
+    monkeypatch.setattr(cp, "survey", lambda *a, **kw: surveys.append(1) or survey(*a, **kw))
+    cp.PROFILE.read_inputs(["1"])
+    assert customers.CUSTOMERS.read_inputs(["1"])[0] == alone and len(surveys) == 1
+    customers.CUSTOMERS.read_inputs(["1"])                      # taken once: a later run reads the text again
+    assert len(surveys) == 2
+
+
+def test_a_document_stored_under_the_companys_former_cik_gives_its_tags(env, monkeypatch):
+    path = filings._doc_path("77", ACC)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    filings._doc_path("1", ACC).rename(path)
+    monkeypatch.setattr(customers.common, "predecessor_ciks", lambda: {"1": ["77"]})
+    assert [t["customer"] for t in customers._Customers()._tags("1", ACC)] == ["Customer A"]
+    monkeypatch.setattr(customers.common, "predecessor_ciks", lambda: {})
+    assert customers._Customers()._tags("1", ACC) is None
+
+
 def test_the_question_has_its_own_hash_writer_and_cap(env, monkeypatch):
     inputs, _why = customers.CUSTOMERS.read_inputs(["1"])
     profile, _why = cp.PROFILE.read_inputs(["1"])

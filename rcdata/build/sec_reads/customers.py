@@ -10,11 +10,11 @@ Compustat's share is a rent.
 """
 from __future__ import annotations
 
-import gzip
 import logging
 from dataclasses import replace
 
 from ... import customer_shares as cs
+from .. import base
 from ..fundamentals import common, filings, ixbrl
 from . import company_profile
 from .questions import Input, Question, register, writer_for
@@ -30,6 +30,8 @@ MAX_CALLS = 2_000
 
 class _Customers(company_profile._Profile):
     customers = False
+    #: ``common.predecessor_ciks``, read when the first document is missing.
+    older: dict[str, list[str]] | None = None
 
     def question(self) -> Question:
         return CUSTOMERS
@@ -40,9 +42,24 @@ class _Customers(company_profile._Profile):
         return replace(filled, text=text,
                        messages=(cs.message(self.companies[cik]["name"], cs.day(inp.report_date), text),))
 
+    def _tags(self, cik: str, accession: str) -> list[dict] | None:
+        """The customers' shares the filing tags, or None when its stored document cannot be read: the reply is paid for by
+        then, so it is stored without them. A filing from before a change of CIK lies under the old one (#749)."""
+        try:
+            path = filings._doc_path(cik, accession)
+            if not path.exists():
+                if self.older is None:
+                    self.older = common.predecessor_ciks()
+                former = (filings._doc_path(old, accession) for old in self.older.get(cik, ()))
+                path = next((p for p in former if p.exists()), path)
+            return ixbrl.customer_facts(base.read_raw(path).decode("utf-8", "replace"))
+        except Exception as exc:  # noqa: BLE001 - said in the log and on the answer (None)
+            logger.warning("%s: the tags of cik %s, %s could not be read: %s", ID, cik, accession, exc)
+            return None
+
     def finish(self, cik: str, inp: Input, answer: dict) -> dict:
         # Without a percentage to read there is nothing to state, whatever the reply says.
-        return {"statements": answer["statements"] if inp.text else [], "tags": _tags(cik, inp.accession),
+        return {"statements": answer["statements"] if inp.text else [], "tags": self._tags(cik, inp.accession),
                 "sic": str(self.companies[cik].get("sic") or "")}
 
     def order(self, ciks: list[str]) -> list[str]:
@@ -51,16 +68,8 @@ class _Customers(company_profile._Profile):
         return [c for c in self.companies or company_profile.companies() if c in wanted]
 
 
-def _tags(cik: str, accession: str) -> list[dict] | None:
-    try:
-        html = gzip.decompress(filings._doc_path(common.norm_cik(cik), accession).read_bytes()).decode("utf-8", "replace")
-        return ixbrl.customer_facts(html)
-    except Exception as exc:  # noqa: BLE001 - the reply is paid for: it is stored without tags, and that is said
-        logger.warning("%s: the tags of cik %s, %s could not be read: %s", ID, cik, accession, exc)
-        return None
-
-
 _CUSTOMERS = _Customers()
+company_profile._PROFILE.also = (_CUSTOMERS,)
 _PROVIDER, _MODEL = writer_for(ID)
 
 CUSTOMERS = Question(

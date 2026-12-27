@@ -205,7 +205,7 @@ def _stated(statements: list[dict], year_end: date | None, whole: list[float]) -
     counts when the filing tags it so."""
     years, out = _years(statements, year_end), []
     for s in statements:
-        party, quote, m = str(s.get("party") or "").strip(), str(s.get("quote")), _FIGURE.search(str(s.get("percent") or ""))
+        party, quote, m = str(s.get("party") or "").strip(), str(s.get("quote") or ""), _FIGURE.search(str(s.get("percent") or ""))
         if m is None:
             continue
         share, figure, year = float(m[0].replace(",", ".")) / 100, re.escape(m[0]), _year(s)
@@ -220,7 +220,7 @@ def _stated(statements: list[dict], year_end: date | None, whole: list[float]) -
               and re.search(rf"(?<![\d.]){figure}(?!\d)", quote)):
             out.append((False, party, share, s))
     out.sort(key=lambda x: x[0])                        # the shares of the whole first
-    return [{"name": party, "share": share, "quote": s.get("quote"), "heading": str(s.get("heading") or "").strip()}
+    return [{"name": party, "share": share, "quote": str(s.get("quote") or ""), "heading": str(s.get("heading") or "").strip()}
             for _part, party, share, s in out]
 
 
@@ -240,7 +240,7 @@ def _one_figure(rows: list[dict]) -> list[dict]:
                     and abs(rest - top["share"]) > 0.011:
                 out += mine             # "Contract Mining customer" twice in a table is two
                 continue
-            in_table = all(o["heading"] or not re.search(r"\b(?:accounted|represented|comprised|contributed)\b", o["quote"] or "")
+            in_table = all(o["heading"] or not re.search(r"\b(?:accounted|represented|comprised|contributed)\b", o["quote"])
                            for o in mine)
             if abs(rest - top["share"]) <= 0.011:
                 r = top

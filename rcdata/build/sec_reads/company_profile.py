@@ -210,15 +210,6 @@ def _note_block(cik: str, local_name: str) -> str:
     return "\n".join(p for p in parts if p).strip()
 
 
-def _customer_lines(cik: str) -> list[str]:
-    """The newest period's tagged customers as lines."""
-    rows = read.customers(cik)
-    newest = rows[0].get("period_end") if rows else None
-    return [f"{r.get('customer')}: {r['share']:.1%} of {r.get('benchmark') or 'revenue'}"
-            if isinstance(r.get("share"), float) else str(r.get("customer"))
-            for r in rows if r.get("period_end") == newest][:MAX_XBRL_CUSTOMERS]
-
-
 def _extras(cik: str, text: str, customers: bool = True) -> dict:
     """The filing's customer sentences that ``text`` does not hold, its two note blocks and its XBRL customers."""
     out: dict = {}
@@ -233,7 +224,11 @@ def _extras(cik: str, text: str, customers: bool = True) -> dict:
             continue
         if block:
             out[key] = block
-    lines = _customer_lines(cik) if customers else []
+    rows = read.customers(cik) if customers else []
+    newest = rows[0].get("period_end") if rows else None
+    lines = [f"{r.get('customer')}: {r['share']:.1%} of {r.get('benchmark') or 'revenue'}"
+             if isinstance(r.get("share"), float) else str(r.get("customer"))
+             for r in rows if r.get("period_end") == newest][:MAX_XBRL_CUSTOMERS]
     if lines:
         out["xbrl_customers"] = lines
     return out
@@ -312,14 +307,19 @@ def survey(ciks: list[str], comp: dict[str, dict], *, located: bool = True, skip
 
 class _Profile:
     """``company.profile``'s scope, inputs and fill. ``inputs`` remembers the companies it read, so ``fill`` does
-    not read the universe again for each one. ``company.customers`` reads the same text (``customers.py``), so its
-    staleness hash is over it too, with its own instructions (``question``)."""
+    not read the universe again for each one.
+
+    ``company.customers`` reads the same text (``customers.py``) and stands in ``also``: the profile's inputs, planned just
+    before, make its inputs too, so a night reads every company's text once for both."""
 
     #: Whether the message names the tagged customers.
     customers = True
 
     def __init__(self) -> None:
         self.companies: dict[str, dict] = {}
+        self.also: tuple[_Profile, ...] = ()
+        #: ``(ciks, companies, inputs, whys)`` made by the question before; taken once.
+        self.made: tuple | None = None
 
     def question(self) -> Question:
         return PROFILE
@@ -329,12 +329,21 @@ class _Profile:
         return list(companies())
 
     def inputs(self, ciks: list[str]) -> tuple[dict[str, Input], dict[str, str]]:
+        made, self.made = self.made, None
+        if made is not None and made[0] == set(ciks):
+            self.companies = made[1]
+            return made[2], made[3]
         _ready()
         self.companies = companies()
         whys: dict[str, str] = {}
-        inputs = {cik: _doc_input(got["doc"], text="", kind=got["kind"], hash=_hash(got["hash_text"], self.question()))
-                  for cik, got in survey(ciks, self.companies, skipped=whys)}
-        return inputs, whys
+        readers = {reader: {} for reader in (self, *self.also)}
+        for cik, got in survey(ciks, self.companies, skipped=whys):
+            for reader, inputs in readers.items():
+                inputs[cik] = _doc_input(got["doc"], text="", kind=got["kind"],
+                                         hash=_hash(got["hash_text"], reader.question()))
+        for reader in self.also:
+            reader.made = set(ciks), self.companies, readers[reader], dict(whys)
+        return readers[self], whys
 
     def fill(self, cik: str, inp: Input) -> Input:
         company = self.companies.get(cik) or companies()[cik]
