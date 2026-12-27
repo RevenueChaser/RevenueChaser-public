@@ -36,10 +36,7 @@ EXIT_GAPS = 4                           # done, but a part of the data is missin
 DASHBOARD = "http://127.0.0.1:8000"     # app.dashboard.main's port
 _HEADERS = {"X-RC-Panel": "cli"}        # every non-GET request needs it (CLAUDE.md)
 _POLL_S = 20.0
-_WAIT_S = 100 * 60                      # the wait until the store is idle
-#: What a posted job always gets, however late in the wait it was posted (#3062): the wait and this together end inside
-#: the unit's limit. The job itself keeps running in the dashboard past it.
-_JOB_S = 8 * 60
+_WAIT_S = 100 * 60                      # under the units' 2 h limit; the job itself keeps running past it
 #: Boards whose unit allows a longer wait than ``_WAIT_S``. The weekly Relatedness run has a 4 h unit limit
 #: (``life-rc-relatedness.service``), and waiting is the whole point of #1255: a busy store must postpone the run,
 #: not end the week's one chance at it.
@@ -47,10 +44,9 @@ _JOB_S = 8 * 60
 #: instead of running into the next tick (``life-rc-fetch-news.service`` has a 50 min limit).
 #: News reading (hourly, #1234) and News earnings (weekly, #886) have a 30 min unit limit (#1888): their wait ends at
 #: 20 min, leaving 10 for the pass, so a busy store ends the run with exit 3 instead of systemd killing it.
-#: News sentiment (hourly, plan v5) has a 15 min unit limit: its wait ends at 6 min, and the pass took two to four and a
-#: half minutes in December 2026.
+#: News sentiment (hourly, plan v5) has a 15 min unit limit: its wait ends at 10 min, and the pass takes seconds.
 _BOARD_WAIT_S = {"relatedness": 230 * 60, "news": 40 * 60, "news-reading": 20 * 60, "news-earnings": 20 * 60,
-                 "news-sentiment": 6 * 60,
+                 "news-sentiment": 10 * 60,
                  # Portfolio (hourly, #1818) has a 30 min unit limit: ten are left for a report IBKR is still making.
                  "portfolio": 20 * 60}
 
@@ -150,8 +146,7 @@ def run(board: str) -> int:
                 return EXIT_NOT_READY
         else:
             out = {"status": "timeout", "job_id": body["job_id"]}
-            job_end = max(deadline, time.monotonic() + _JOB_S)
-            while time.monotonic() <= job_end:
+            while time.monotonic() <= deadline:
                 job = httpx.get(f"{DASHBOARD}/api/job/{body['job_id']}", timeout=30).json().get("job") or {}
                 if job.get("status") in ("done", "error", "cancelled"):
                     out = {"status": job["status"], "job_id": body["job_id"],
