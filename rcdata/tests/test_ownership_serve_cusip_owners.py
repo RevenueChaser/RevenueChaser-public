@@ -218,5 +218,34 @@ def test_astrazenecas_line_move_is_the_prices_builds_own():
     """One fact in two builds: the last ADS day and the ratio after 2015 are the prices build's ``PREDECESSORS``."""
     from revenuechaser.rcdata.build.prices import wrds_history
     (sid, _gid, last, ratio), = wrds_history.PREDECESSORS
-    *_, (_cusip, gvkey, iid, _first, period, units) = serve.LINE_MOVES
+    _cusip, gvkey, iid, _first, period, units = max(
+        (m for m in serve.LINE_MOVES if m[1] == "028272"), key=lambda m: m[4])
     assert (f"{gvkey}:{iid}", ratio) == (sid, units) and period <= last < serve.shift(period, 1)
+
+
+def test_tevas_ads_is_the_ordinary_share_one_for_one_in_every_quarter():
+    """#2997: the ADS (881624209) became the ordinary share (gvkey 014538, iid 03) on 14 Sep 2026, so TEVA read as 11.8
+    thousand shares, then 588.7 million bought. One for one, so a filer that writes the old CUSIP later is right too."""
+    (gvkey, iid, first, last, units), = [m[1:] for m in serve.LINE_MOVES if m[0] == "881624209"]
+    assert (gvkey, iid, units) == ("014538", "03", 1.0) and first < date(2013, 1, 1) and last > date(2100, 1, 1)
+
+
+def test_a_line_whose_holders_all_came_at_once_is_listed_when_an_unnamed_cusip_lost_them():
+    """#2997, TEVA 2026 Q3: 583 holders after 1, and the unnamed ADS had 680. NEWC is a listing with no old line, BIGG
+    had its holders already, and FEWH's old CUSIP had too few to be a line."""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE sec13f_periods (period DATE, filing_deadline DATE)")
+    con.executemany("INSERT INTO sec13f_periods VALUES (?, ?)", [(Q2, date(2026, 8, 14)), (Q3, date(2026, 11, 16)),
+                                                               (date(2026, 12, 31), date(2027, 2, 16))])
+    con.execute("CREATE TABLE sec13f_ticker_period (ticker TEXT, period DATE, holders INTEGER)")
+    con.executemany("INSERT INTO sec13f_ticker_period VALUES (?, ?, ?)", [
+        ("TEVA", Q2, 1), ("TEVA", Q3, 583), ("NEWC", Q3, 90), ("BIGG", Q2, 80), ("BIGG", Q3, 90), ("FEWH", Q3, 60)])
+    con.execute("CREATE TABLE sec13f_cusip_map (cusip TEXT, period DATE, ticker TEXT, issuer_name TEXT, "
+                "holders INTEGER)")
+    con.executemany("INSERT INTO sec13f_cusip_map VALUES (?, ?, ?, ?, ?)", [
+        ("881624209", Q2, None, "TEVA PHARMACEUTICAL INDS LTD", 680), ("881624AB1", Q2, None, "TEVA PHARM FIN", 55),
+        ("M8769Q102", Q3, "TEVA", "Teva Pharmaceutical Industries", 583), ("000000001", Q3, "NEWC", "NEWCO INC", 90),
+        ("000000002", Q3, "BIGG", "BIG CORP", 90), ("000000003", Q2, None, "BIG CORP", 90),
+        ("000000004", Q3, "FEWH", "THE FEW HOLDERS", 60), ("000000005", Q2, None, "FEW HOLDERS INC", 9)])
+    (kind, key, detail), = serve.OwnershipServe._replaced_lines(con, date(2026, 12, 27))
+    assert (kind, key) == ("line_replaced", "TEVA") and "881624209" in detail and "583 holder(s) after 1" in detail

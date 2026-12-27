@@ -196,7 +196,8 @@ change must reach the 13F board within the hour.
 
 **Build issues** (``ISSUE_KINDS``), written once the file is live: ``spine_missing``, ``cusip_owner_differs``,
 ``cusip_unmapped_large`` (the ``UNMAPPED_TOP`` largest CUSIPs no source names, of the newest complete quarter, as
-the plan's counts are, else the newest),
+the plan's counts are, else the newest), ``line_replaced`` (a ticker whose holders all came at once while an unnamed
+CUSIP of its issuer lost them: a candidate for ``LINE_MOVES``, #2997),
 ``filings_unparsed`` (per index day) and ``value_rescaled`` (the ``RESCALED_TOP`` filer-quarters whose rescale moved
 the most dollars, keyed ``cik|period``, with the median ratio and the names it rests on) and ``value_suspect`` (the
 ``RESCALED_TOP`` largest filer-quarters left as filed whose median ratio lies over 3 or under 1/3: their VALUE or their
@@ -231,7 +232,11 @@ MOVED = "line_moved"
 # build's ``PREDECESSORS`` (#2335, avo 20 Dec 2026 "A"), with the same facts: AstraZeneca's Nasdaq ADS traded to
 # 2026-01-30 and the ordinary share is listed on the NYSE since; 1 ADS = 1 share before 2015-07-27, 2 ADS = 1 after.
 # A filer that still writes the ADS after the move is left unnamed: its share count can be of either line.
-LINE_MOVES = (("046353108", "028272", "01", date(1900, 1, 1), date(2015, 6, 30), 1.0),
+# Teva's NYSE ADS (881624209) became its ordinary share (M8769Q102, iid 03) on 2026-09-14, 1 for 1 (its 8-K and the
+# NYSE's Form 25), so no period ends it: a filer that writes the old CUSIP later holds as many of the new line (#2997).
+# WOLF's old line is not here: its shares were cancelled in the 2025 restructuring, so its holders did leave.
+LINE_MOVES = (("881624209", "014538", "03", date(1900, 1, 1), date(9999, 12, 31), 1.0),
+              ("046353108", "028272", "01", date(1900, 1, 1), date(2015, 6, 30), 1.0),
               ("046353108", "028272", "01", date(2015, 9, 30), date(2025, 12, 31), 2.0))
 CONSENSUS_FILERS = 3
 MIN_NAMES = 5
@@ -258,6 +263,8 @@ NEIGHBOUR_DAYS = 100                     # a consensus price is checked against 
 ROWS_TOP = 50
 DEADLINE_DAYS = 45
 UNMAPPED_TOP = 50
+REPLACED_HOLDERS = 50                    # #2997: a line with this many filers that had REPLACED_BEFORE or fewer
+REPLACED_BEFORE = 2
 RESCALED_TOP = 50
 SP500, FUNDS = "sp500", "funds/index_holdings"
 PRICES = "prices"
@@ -368,6 +375,9 @@ ISSUE_KINDS = {
     "cusip_owner_differs": "the spine's current CUSIP or OpenFIGI names a ticker whose security Compustat does not "
                            "give the CUSIP to in that period (a reused ticker or CUSIP)",
     "cusip_unmapped_large": "one of the newest complete quarter's largest long-equity CUSIPs no spine source names",
+    "line_replaced": "a ticker that went from almost no 13F holders to many in the newest complete quarter, while an "
+                     "unnamed CUSIP of the same issuer had many the quarter before: its line may have been replaced "
+                     "(a candidate for LINE_MOVES)",
     "filings_unparsed": "13F filings of an index day whose documents did not parse",
     "value_rescaled": "one of the largest filer-quarters whose VALUE was off by a factor of 1,000 (or 1,000,000) and "
                       "was rescaled",
@@ -1820,6 +1830,30 @@ class OwnershipServe:
         return common.count(con, "sec13f_filer_breaks")
 
     @staticmethod
+    def _replaced_lines(con: duckdb.DuckDBPyConnection, as_of: date) -> list[tuple[str, str, str]]:
+        """``line_replaced`` (#2997: TEVA read as 588 million shares bought), by the first word of the issuer's name."""
+        word = "regexp_extract(regexp_replace(upper(issuer_name), '^THE ', ''), '[A-Z0-9]+')"
+        return [("line_replaced", ticker,
+                 f"{period}: {holders} holder(s) after {before or 0}, and {cusip} ({issuer}), which no source names, had "
+                 f"{old} the quarter before: if one replaced the other, add it to LINE_MOVES")
+                for ticker, period, holders, before, cusip, issuer, old in con.execute(f"""
+                WITH q AS (SELECT coalesce(max(period) FILTER (WHERE filing_deadline < ?), max(period)) AS period
+                           FROM sec13f_periods),
+                     p AS (SELECT period, {PREV} AS prev FROM q p),
+                     n AS (SELECT t.ticker, t.period, p.prev, t.holders, b.holders AS before
+                           FROM sec13f_ticker_period t JOIN p ON p.period = t.period
+                           LEFT JOIN sec13f_ticker_period b ON b.ticker = t.ticker AND b.period = p.prev
+                           WHERE t.holders >= {REPLACED_HOLDERS} AND coalesce(b.holders, 0) <= {REPLACED_BEFORE}),
+                     w AS (SELECT DISTINCT n.*, {word} AS word FROM n JOIN sec13f_cusip_map m
+                           ON m.ticker = n.ticker AND m.period = n.period),
+                     o AS (SELECT cusip, period, issuer_name, holders, {word} AS word FROM sec13f_cusip_map
+                           WHERE ticker IS NULL AND holders >= {REPLACED_HOLDERS})
+                SELECT w.ticker, w.period, w.holders, w.before, o.cusip, o.issuer_name, o.holders
+                FROM w JOIN o ON o.period = w.prev AND o.word = w.word WHERE w.word <> ''
+                QUALIFY row_number() OVER (PARTITION BY w.ticker ORDER BY o.holders DESC, o.cusip) = 1
+                ORDER BY w.ticker""", [as_of]).fetchall()]
+
+    @staticmethod
     def _issues(con: duckdb.DuckDBPyConnection, as_of: date) -> list[tuple[str, str, str]]:
         found = []
         # The owners named are the other securities that refused it: for the current CUSIP those holding it in a
@@ -1853,6 +1887,7 @@ class OwnershipServe:
             found.append(("cusip_unmapped_large", cusip,
                           f"{period}: {issuer or '?'}, ${value or 0:,.0f} held by {holders} filer(s); "
                           f"no spine source names it"))
+        found += OwnershipServe._replaced_lines(con, as_of)
         for cik, period, name, factor, ratio, names, value in con.execute(f"""
                 SELECT cik, period, filer_name, value_factor, median_ratio, names, value FROM sec13f_filer_period
                 WHERE value_factor <> 1 ORDER BY abs(value - value / value_factor) DESC, cik, period
