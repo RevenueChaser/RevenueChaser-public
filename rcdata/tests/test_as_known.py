@@ -4,12 +4,13 @@ from __future__ import annotations
 import copy
 import gzip
 import json
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from revenuechaser.core.calendar import NY
 from revenuechaser.rcdata import as_known
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.fundamentals import common, companyfacts
@@ -22,73 +23,108 @@ MSFT, CTX = "789019", SimpleNamespace(run_id="t")
 FY25, Q1_27 = ("revenue", "annual", date(2025, 6, 30)), ("revenue", "quarterly", date(2026, 9, 30))
 
 
-def _keep_facts(read_on: str, body: dict) -> None:
-    base.write_raw_json(companyfacts.cik_dir(MSFT) / f"{read_on}.json.gz", body)
+def _sidecar(raw: Path, read_at: datetime) -> None:
+    base.write_raw_json(common.meta_path(raw), {"fetched_at": read_at.timestamp()})
+
+
+def _at(text: str) -> datetime:
+    return datetime.fromisoformat(text).replace(tzinfo=NY)
+
+
+def _keep_facts(read_at: str, body: dict) -> None:
+    raw = companyfacts.cik_dir(MSFT) / f"{read_at[:10]}.json.gz"
+    base.write_raw_json(raw, body)
+    _sidecar(raw, _at(read_at))
 
 
 def _known(day: date) -> dict:
-    return {(r["field"], r["period_type"], r["period_end"]): r for r in as_known.facts([MSFT], day)[MSFT]}
+    rows = as_known.facts([MSFT], day)[MSFT]
+    keys = [(r["field"], r["period_type"], r["period_end"]) for r in rows]
+    assert len(keys) == len(set(keys))                                   # one row a key, as the store serves it
+    return dict(zip(keys, rows))
 
 
-def _keep_prices(read_on: str, *rows: tuple, year: int = 2026) -> None:
+def _keep_prices(read_at: str, *rows: tuple, name: str = "", year: int = 2026, sidecar: bool = True) -> None:
     keys = ("gvkey", "iid", "datadate", "prccd", "cshoc", "curcdd")
-    path = wrds_history.raw_dir("secd", year) / f"{read_on}{wrds_history.RAW_SUFFIX}"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(gzip.compress("\n".join(json.dumps(dict(zip(keys, r))) for r in rows).encode()))
+    raw = wrds_history.raw_dir("secd", year) / f"{name or read_at[:10]}{wrds_history.RAW_SUFFIX}"
+    raw.parent.mkdir(parents=True, exist_ok=True)
+    raw.write_bytes(gzip.compress("\n".join(json.dumps(dict(zip(keys, r))) for r in rows).encode()))
+    if sidecar:
+        _sidecar(raw, _at(read_at))
+
+
+def _row(day: str, close: float | None = 10.0, shares: float | None = 100.0, gvkey: str = "000001") -> tuple:
+    return gvkey, "01", day, close, shares, "USD"
+
+
+def _closes(first: date, day: date) -> list[tuple]:
+    return [(r["session_date"].isoformat(), r["close"], r["shares_outstanding"])
+            for r in as_known.prices(["000001:01"], first, day)["000001:01"]]
 
 
 # ── facts ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_a_restated_figure_reads_as_it_stood_before_the_day():
+def test_a_restated_figure_reads_as_it_stood_before_the_day_opened():
     before = fx.msft_facts()
     after = copy.deepcopy(before)
     after["facts"]["us-gaap"]["Revenues"]["units"]["USD"][0]["val"] = 270_000
-    _keep_facts("2026-11-05", before)
-    _keep_facts("2026-11-20", after)
-    assert _known(date(2026, 11, 19))[FY25]["value"] == 281_000
-    # The file read on the day itself can hold what came after the open: it counts from the next day on.
-    assert _known(date(2026, 11, 20))[FY25]["value"] == 281_000
+    _keep_facts("2026-11-05T19:00", before)
+    _keep_facts("2026-11-20T19:00", after)
+    assert _known(date(2026, 11, 20))[FY25]["value"] == 281_000          # read that evening: not known at the open
     row = _known(date(2026, 11, 21))[FY25]
-    assert (row["value"], row["read_on"]) == (270_000, date(2026, 11, 20))
+    assert (row["value"], row["read_at"]) == (270_000, _at("2026-11-20T19:00"))
     assert Path(row["raw_file"]).name == "2026-11-20.json.gz"
 
 
 def test_a_day_before_the_first_read_is_cut_by_the_filing_date():
-    _keep_facts("2026-11-05", fx.msft_facts(with_new_quarter=True))      # the quarter was filed on 27 Oct 2026
+    _keep_facts("2026-11-05T19:00", fx.msft_facts(with_new_quarter=True))      # the quarter was filed on 27 Oct 2026
     assert Q1_27 not in _known(date(2026, 10, 27))
     assert _known(date(2026, 10, 28))[Q1_27]["value"] == 80_000
 
 
 def test_no_raw_file_and_nothing_filed_yet_are_told_apart():
-    _keep_facts("2026-11-05", fx.msft_facts())
-    assert as_known.facts([MSFT, "1"], date(2020, 1, 2)) == {MSFT: [], "1": None}
+    _keep_facts("2026-11-05T19:00", fx.msft_facts())
+    assert as_known.facts([f"0000{MSFT}", "1"], date(2020, 1, 2)) == {f"0000{MSFT}": [], "1": None}
 
 
 # ── prices ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_a_corrected_share_count_reads_as_it_stood_before_the_day():
-    a, b = ("000001", "01", "2026-11-02", 10.0, 100.0, "USD"), ("000001", "01", "2026-11-03", 11.0, 100.0, "USD")
-    _keep_prices("2026-11-04", a, b, ("000002", "01", "2026-11-03", 5.0, 1.0, "USD"),
-                 ("000001", "01", "2026-12-31", None, None, "USD"))                  # Compustat's empty row to come
-    _keep_prices("2026-11-10", (*a[:4], 200.0, "USD"), b)
-
-    def ask(day):
-        return [(r["session_date"].day, r["close"], r["shares_outstanding"], r["read_on"].day)
-                for r in as_known.prices(["000001:01"], date(2026, 1, 1), day)]
-    assert ask(date(2026, 11, 10)) == [(2, 10.0, 100.0, 4), (3, 11.0, 100.0, 4)]
-    assert ask(date(2026, 11, 11)) == [(2, 10.0, 200.0, 10), (3, 11.0, 100.0, 10)]
-
-
-def test_prices_refuse_a_day_before_their_first_read():
-    _keep_prices("2026-10-28", ("000001", "01", "2026-10-27", 10.0, 100.0, "USD"))
-    with pytest.raises(LookupError, match="2026-10-28"):
-        as_known.prices(["000001:01"], date(2026, 1, 1), date(2026, 10, 28))
+def test_a_corrected_share_count_reads_as_it_stood_before_the_day_opened():
+    _keep_prices("2026-11-04T05:00", _row("2026-10-30"), _row("2026-11-02"), _row("2026-11-03", 11.0),
+                 _row("2026-11-03", 5.0, gvkey="000002"))
+    _keep_prices("2026-11-10T15:00", _row("2026-11-02", shares=200.0), _row("2026-11-03", 11.0),
+                 _row("2026-11-03", 11.0),                                # sent twice
+                 _row("2026-11-09", None, None))                          # a day Compustat has no price for (#423)
+    first = date(2026, 11, 1)
+    # The file of that morning holds the session before.
+    assert _closes(first, date(2026, 11, 4)) == [("2026-11-02", 10.0, 100.0), ("2026-11-03", 11.0, 100.0)]
+    assert _closes(first, date(2026, 11, 10)) == [("2026-11-02", 10.0, 100.0), ("2026-11-03", 11.0, 100.0)]
+    assert _closes(first, date(2026, 11, 11)) == [("2026-11-02", 10.0, 200.0), ("2026-11-03", 11.0, 100.0)]
 
 
-def test_the_first_days_of_january_read_the_old_year():
-    _keep_prices("2026-12-31", ("000001", "01", "2026-12-30", 10.0, 100.0, "USD"))
-    rows = as_known.prices(["000001:01"], date(2026, 12, 1), date(2027, 1, 2))
-    assert [r["session_date"] for r in rows] == [date(2026, 12, 30)]
+def test_an_answer_asked_later_under_a_past_days_name_is_not_known_then():
+    _keep_prices("2026-12-20T12:00", _row("2026-01-05"), name="2026-01-10")
+    with pytest.raises(LookupError, match="2026-12-20"):
+        as_known.prices(["000001:01"], date(2026, 1, 1), date(2026, 1, 15))
+
+
+def test_a_file_with_no_sidecar_counts_from_the_day_after_its_name():
+    _keep_prices("2026-11-04", _row("2026-11-03"), sidecar=False)
+    assert _closes(date(2026, 11, 1), date(2026, 11, 5)) == [("2026-11-03", 10.0, 100.0)]
+    with pytest.raises(LookupError):
+        as_known.prices(["000001:01"], date(2026, 11, 1), date(2026, 11, 4))
+
+
+def test_a_new_year_not_read_yet_is_skipped_in_its_first_days_only():
+    _keep_prices("2026-12-31T05:00", _row("2026-12-30"))
+    assert _closes(date(2026, 12, 1), date(2027, 1, 4)) == [("2026-12-30", 10.0, 100.0)]
+    with pytest.raises(LookupError, match="2027 were never read"):
+        as_known.prices(["000001:01"], date(2026, 12, 1), date(2027, 6, 1))
+
+
+def test_an_id_without_a_price_is_in_the_answer():
+    _keep_prices("2026-11-04T05:00", _row("2026-11-03"))
+    assert as_known.prices(["1:01"], date(2026, 11, 1), date(2026, 11, 5)) == {"1:01": []}
 
 
 # ── What it rests on ──────────────────────────────────────────────────────────────────────────────────────────
