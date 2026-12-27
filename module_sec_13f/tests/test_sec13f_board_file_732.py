@@ -581,6 +581,24 @@ def test_a_company_that_changed_its_ticker_stands_once_2998(builder):
     assert set(store.sync()[0]) == want
 
 
+def test_a_renamed_company_keeps_no_part_of_its_history_2998():
+    """The live file, 27 Dec 2026: ACHV became QUIT, and 16 of its 36 quarters were not equal to the last digit, so ACHV
+    stayed with a history full of holes. Its old dollars are too high (#2860). A quarter the successor lacks, or has with
+    other figures (PSQH-WT: 1 filer beside 26), is the only copy and stays."""
+    old = {"2018-06-30": _held(1.0, 9.0, 14), "2018-09-30": _held(2.0, 20.0, 25), "2018-12-31": _held(3.03, 400.0, 26),
+           "2019-03-31": _held(4.0, None, 1), "2019-06-30": _held(0.6, 6.0, 1), "2019-09-30": _held(5.0, 50.0, 30)}
+    new = {"2018-09-30": _held(2.0, 20.0, 25), "2018-12-31": _held(3.0, 30.0, 25), "2019-03-31": _held(4.0, None, 1),
+           "2019-06-30": _held(4.0, 40.0, 26), "2019-12-31": _held(6.0, 60.0, 31)}
+    gone = ["2018-09-30", "2018-12-31", "2019-03-31"]
+    assert store.renamed_cells({"ACHV": old}, {"QUIT": new}) == {"ACHV": gone}
+    # Alike is not enough without the proof, and a quarter the build still gives the old ticker is its own.
+    del old["2018-09-30"]
+    assert store.renamed_cells({"ACHV": old}, {"QUIT": new}) == {}
+    old["2018-09-30"] = _held(2.0, 20.0, 25)
+    assert store.renamed_cells({"ACHV": old}, {"QUIT": new, "ACHV": {"2018-12-31": _held(3.03, 30.0, 26)}}) == {
+        "ACHV": ["2018-09-30", "2019-03-31"]}
+
+
 def test_a_file_from_before_2998_finds_the_renamed_names_on_the_same_build(builder):
     """The code can be deployed on a day whose build the file already holds; the next Fetch must not wait for a new one."""
     cell = {Q1: _held(78.6, 800.0, 200)}

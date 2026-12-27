@@ -179,11 +179,21 @@ def closed_periods(totals: dict) -> set[str]:
 
 # ── a company under its old ticker (#2998) ───────────────────────────────────
 
+def _one_listing(a: dict, b: dict | None) -> bool:
+    """Whether two cells of one quarter, under two tickers known to be one company, are the same holding: nearly as many
+    filers and shares. Not the dollars: a cell from before the build's fix has them up to 126 times too high (#2860)."""
+    def near(m: str, by: float, least: float = 0) -> bool:
+        x, y = a.get(m), b.get(m)
+        return x == y or (x is not None and y is not None and abs(x - y) <= max(least, by * max(x, y)))
+    return b is not None and near("holders", 0.1, 2) and near("shares", 0.25)
+
+
 def renamed_cells(stored: dict, source: dict) -> dict[str, list[str]]:
     """``{old ticker: [period]}``: the file's closed cells the build no longer has, whose quarter stands under another
-    ticker of the build with the same shares, dollars and number of filers. The proof that two tickers are one company is
-    a quarter that at least ``RENAME_HOLDERS`` filers held and that is equal in all three: two companies with one small
-    holder each can agree by chance."""
+    ticker of the build. The proof that two tickers are one company is a quarter that at least ``RENAME_HOLDERS`` filers
+    held and that is equal in shares, dollars and filers: two companies with one small holder each can agree by chance.
+    Of such a pair every quarter that both have goes (``_one_listing``), so the old ticker keeps no part of the history; a
+    quarter the successor lacks, or has with other figures, stays, for it may be the only copy."""
     def same(cell: dict | None) -> tuple | None:
         found = tuple((cell or {}).get(m) for m in ("shares", "value", "holders"))
         return found if all(found) else None
@@ -195,16 +205,15 @@ def renamed_cells(stored: dict, source: dict) -> dict[str, list[str]]:
             for c in (cell, stored.get(t, {}).get(p)):
                 if (k := same(c)) is not None:
                     live.setdefault((p, k), set()).add(t)
-    pairs: dict[tuple[str, str], list[tuple[str, float]]] = {}
-    for old, periods in stored.items():
-        for p, cell in periods.items():
-            if cell.get("closed") is True and p not in source.get(old, {}):
-                for new in live.get((p, same(cell)), ()):
-                    pairs.setdefault((old, new), []).append((p, cell["holders"]))
+    kept = {t: {p: c for p, c in periods.items() if c.get("closed") is True and p not in source.get(t, {})}
+            for t, periods in stored.items()}
+    pairs = {(old, new) for old, periods in kept.items() for p, c in periods.items()
+             if (c.get("holders") or 0) >= RENAME_HOLDERS for new in live.get((p, same(c)), ())}
     out: dict[str, set[str]] = {}
-    for (old, _new), quarters in pairs.items():
-        if max(holders for _, holders in quarters) >= RENAME_HOLDERS:
-            out.setdefault(old, set()).update(p for p, _ in quarters)
+    for old, new in pairs:
+        out.setdefault(old, set()).update(
+            p for p, c in kept[old].items()
+            if any(_one_listing(c, twin) for twin in (source[new].get(p), stored.get(new, {}).get(p))))
     return {t: sorted(periods) for t, periods in sorted(out.items())}
 
 
