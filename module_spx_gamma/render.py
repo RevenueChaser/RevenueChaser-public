@@ -506,8 +506,8 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
     _card_deltas = {
         "Delta": _dex_d,        # Net DEX
         "Gamma": _g_d,          # Net GEX (OI)
-        "Vanna": compute_positioning_deltas(snapshot.get("vanna_at_spot"), "vanna_at_spot", _hist,
-                                            asof=snapshot.get("asof_date"), source=_src),   # Net Vanna at spot
+        "Vanna": compute_positioning_deltas(snapshot.get("net_vanna"), "net_vanna", _hist,
+                                            asof=snapshot.get("asof_date"), source=_src),   # Net Vanna, all strikes
         "Charm": compute_positioning_deltas(snapshot.get("charm_live_sum"), "charm_live_sum", _hist,
                                             asof=snapshot.get("asof_date"), source=_src),   # Live charm (summed)
     }

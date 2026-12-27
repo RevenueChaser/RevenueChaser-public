@@ -12,6 +12,7 @@ import copy
 from revenuechaser.module_spx_gamma import render, run as spx_run
 from revenuechaser.module_spx_gamma.flow_signals import evaluate_flow_signal
 from revenuechaser.module_spx_gamma.normalize import normalize_snapshot
+from revenuechaser.module_spx_gamma.relations import greek_relations
 from revenuechaser.module_spx_gamma.summary import build_summary, charm_card, signal_matrix, vanna_card
 
 from .conftest import make_raw
@@ -98,20 +99,20 @@ def _render_cards(snapshot, history, prev_snapshot=None):
     return {c["title"]: c for c in ctx["summary"]}
 
 
-def test_vanna_delta_is_the_at_spot_change(tmp_path):
+def test_vanna_delta_is_the_change_of_the_total(tmp_path):
     s = _snapshot_with_scaled_vanna(2.0)
     s["_root"] = tmp_path
-    hist = {PREV: {"is_friday_close": False, "vanna_at_spot": 1_000_000.0, "net_vanna": 0.0,
+    hist = {PREV: {"is_friday_close": False, "vanna_at_spot": 0.0, "net_vanna": 1_000_000.0,
                    "charm_live_sum": 5.0, "live_charm": 0.0}}
     cards = _render_cards(s, hist)
-    assert cards["Vanna"]["delta_1d"] == s["vanna_at_spot"] - 1_000_000.0
+    assert cards["Vanna"]["delta_1d"] == s["net_vanna"] - 1_000_000.0
     assert cards["Charm"]["delta_1d"] == s["charm_live_sum"] - 5.0
 
 
-def test_old_history_records_give_no_vanna_or_charm_delta(tmp_path):
+def test_history_records_without_the_card_numbers_give_no_vanna_or_charm_delta(tmp_path):
     s = normalize_snapshot(make_raw(), DAY)
     s["_root"] = tmp_path
-    hist = {PREV: {"is_friday_close": False, "net_vanna": 1.0, "live_charm": 1.0}}
+    hist = {PREV: {"is_friday_close": False, "vanna_at_spot": 1.0, "live_charm": 1.0}}
     cards = _render_cards(s, hist)
     assert cards["Vanna"]["delta_1d"] is None and cards["Charm"]["delta_1d"] is None
 
@@ -124,6 +125,23 @@ def test_delta_pill_is_the_net_dex_change(tmp_path):
     s["_root"] = tmp_path
     cards = _render_cards(s, {}, prev_snapshot=prev)
     assert cards["Delta"]["delta"] == 2_000_000.0
+
+
+# ── #3003: the total of all strikes is the vanna side of the whole page ─────
+def test_a_day_whose_spot_strike_disagrees_with_the_total_shows_one_vanna_side(tmp_path):
+    raw = make_raw()
+    near = min(raw["spot_exposure"]["data"], key=lambda r: abs(float(r["strike"]) - normalize_snapshot(make_raw(), DAY)["current_level"]))
+    near["call_vanna_vol"], near["put_vanna_vol"] = "-300600", "0"
+    s = normalize_snapshot(raw, DAY)
+    assert s["vanna_at_spot"] < 0 < s["net_vanna"]
+    card = _cards(s)["Vanna"]
+    rows = {r[0]: r[1] for r in card["rows"]}
+    assert card["signal"]["label"] == "Long" and rows["Net Vanna"].startswith("+") and rows["Vanna at spot"].startswith("-")
+    assert next(r for r in signal_matrix(build_summary(s))["rows"] if "Vanna" in str(r)) == next(
+        r for r in signal_matrix(build_summary(normalize_snapshot(make_raw(), DAY)))["rows"] if "Vanna" in str(r))
+    ctx = render.build_context(s, data_root=tmp_path)
+    assert "Long vanna:" in ctx["footer"]
+    assert next(c for c in greek_relations(s) if c["greek"] == "Vanna")["headline"].startswith("Long vanna")
 
 
 # ── DF26: no flow rows is not "Wall Holding" ───────────────────────────────
