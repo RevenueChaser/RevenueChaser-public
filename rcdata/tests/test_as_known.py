@@ -4,7 +4,7 @@ from __future__ import annotations
 import copy
 import gzip
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -44,13 +44,12 @@ def _known(day: date) -> dict:
     return dict(zip(keys, rows))
 
 
-def _keep_prices(read_at: str, *rows: tuple, name: str = "", year: int = 2026, sidecar: bool = True) -> None:
+def _keep_prices(read_at: str, *rows: tuple, name: str = "", year: int = 2026) -> None:
     keys = ("gvkey", "iid", "datadate", "prccd", "cshoc", "curcdd")
     raw = wrds_history.raw_dir("secd", year) / f"{name or read_at[:10]}{wrds_history.RAW_SUFFIX}"
     raw.parent.mkdir(parents=True, exist_ok=True)
     raw.write_bytes(gzip.compress("\n".join(json.dumps(dict(zip(keys, r))) for r in rows).encode()))
-    if sidecar:
-        _sidecar(raw, _at(read_at))
+    _sidecar(raw, _at(read_at))
 
 
 def _row(day: str, close: float | None = 10.0, shares: float | None = 100.0, gvkey: str = "000001") -> tuple:
@@ -82,6 +81,11 @@ def test_a_day_before_the_first_read_is_cut_by_the_filing_date():
     assert _known(date(2026, 10, 28))[Q1_27]["value"] == 80_000
 
 
+def test_a_filing_of_the_day_itself_is_not_known_yet():
+    _keep_facts("2026-10-27T08:00", fx.msft_facts(with_new_quarter=True))      # filed and read before that open
+    assert Q1_27 not in _known(date(2026, 10, 27)) and FY25 in _known(date(2026, 10, 27))
+
+
 def test_no_raw_file_and_nothing_filed_yet_are_told_apart():
     _keep_facts("2026-11-05T19:00", fx.msft_facts())
     assert as_known.facts([f"0000{MSFT}", "1"], date(2020, 1, 2)) == {f"0000{MSFT}": [], "1": None}
@@ -91,7 +95,7 @@ def test_no_raw_file_and_nothing_filed_yet_are_told_apart():
 
 def test_a_corrected_share_count_reads_as_it_stood_before_the_day_opened():
     _keep_prices("2026-11-04T05:00", _row("2026-10-30"), _row("2026-11-02"), _row("2026-11-03", 11.0),
-                 _row("2026-11-03", 5.0, gvkey="000002"))
+                 _row("2026-11-04", 12.0), _row("2026-11-03", 5.0, gvkey="000002"))        # 4 Nov: the day itself
     _keep_prices("2026-11-10T15:00", _row("2026-11-02", shares=200.0), _row("2026-11-03", 11.0),
                  _row("2026-11-03", 11.0),                                # sent twice
                  _row("2026-11-09", None, None))                          # a day Compustat has no price for (#423)
@@ -108,18 +112,23 @@ def test_an_answer_asked_later_under_a_past_days_name_is_not_known_then():
         as_known.prices(["000001:01"], date(2026, 1, 1), date(2026, 1, 15))
 
 
-def test_a_file_with_no_sidecar_counts_from_the_day_after_its_name():
-    _keep_prices("2026-11-04", _row("2026-11-03"), sidecar=False)
-    assert _closes(date(2026, 11, 1), date(2026, 11, 5)) == [("2026-11-03", 10.0, 100.0)]
-    with pytest.raises(LookupError):
-        as_known.prices(["000001:01"], date(2026, 11, 1), date(2026, 11, 4))
+def test_a_file_with_no_sidecar_fails_the_call():
+    _keep_prices("2026-11-04T05:00", _row("2026-11-03"))
+    common.meta_path(wrds_history.raw_dir("secd", 2026) / "2026-11-04.jsonl.gz").unlink()
+    with pytest.raises(FileNotFoundError):
+        as_known.prices(["000001:01"], date(2026, 11, 1), date(2026, 11, 5))
 
 
-def test_a_new_year_not_read_yet_is_skipped_in_its_first_days_only():
+def test_a_new_year_not_read_yet_is_skipped_until_its_first_session_is_over():
     _keep_prices("2026-12-31T05:00", _row("2026-12-30"))
-    assert _closes(date(2026, 12, 1), date(2027, 1, 4)) == [("2026-12-30", 10.0, 100.0)]
+    assert _closes(date(2026, 12, 1), date(2027, 1, 4)) == [("2026-12-30", 10.0, 100.0)]     # the first session
     with pytest.raises(LookupError, match="2027 were never read"):
-        as_known.prices(["000001:01"], date(2026, 12, 1), date(2027, 6, 1))
+        as_known.prices(["000001:01"], date(2026, 12, 1), date(2027, 1, 5))
+
+
+def test_days_that_hold_no_session_are_refused():
+    with pytest.raises(ValueError, match="no session"):
+        as_known.prices(["000001:01"], date(2026, 11, 5), date(2026, 11, 5))
 
 
 def test_an_id_without_a_price_is_in_the_answer():
@@ -142,6 +151,12 @@ def test_a_later_read_leaves_the_earlier_raw_files_alone(monkeypatch):
     ask = wrds_history.WrdsPrices()._ask
     first, second = (ask(CTX, "secd", 2026, date(2026, 11, d)) for d in (5, 6))
     assert [p.read_bytes() for p in (first, second)] == [b"first", b"second"]
+
+    # The sidecars the fetches really write are the ones ``as_known`` reads.
+    for folder, suffix in ((companyfacts.cik_dir(MSFT), ".json.gz"),
+                           (wrds_history.raw_dir("secd", 2026), wrds_history.RAW_SUFFIX)):
+        reads = as_known._reads(folder, suffix)
+        assert len(reads) == 2 and all(datetime.now(NY) - at < timedelta(minutes=5) for at, _ in reads)
 
 
 def test_no_board_and_no_build_reads_it():

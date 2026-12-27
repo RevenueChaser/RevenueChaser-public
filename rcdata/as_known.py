@@ -1,4 +1,4 @@
-"""What was known before a past day opened, read from the raw files the fetches keep (#3019). For backtests only.
+"""What our store knew before a past day opened, read from the raw files the fetches keep (#3019). For backtests only.
 
 The stores hold today's version of the past: a restated figure replaces the first one, and a corrected share count the
 wrong one. The raw files keep every answer under the day it was read, so a past day is rebuilt from them instead of from
@@ -10,6 +10,11 @@ a second history in the stores (avo, 27 Dec 2026). No board and no build reads t
 - **Which rules:** those of the code that is checked out. What a board showed on that day also needs that day's commit:
   on 27 Dec 2026 six weekly copies of ``fundamentals.duckdb`` were rebuilt this way, 1,392,026 figures without a
   difference, but with today's rules only 4 of 155 companies were wholly equal for 29 Nov.
+- **What our store knew, not the public:** the newest file can be some days old, so a report filed after it was read is
+  missing (168 of 249 newer filings on at least one later morning, 250 companies, 27 Dec 2026), and so is a session when
+  Compustat was asked after 09:00. That is late, never early. ``read_at`` in every row says how old the answer is.
+- **Not as of the day:** the exchange rates. A figure in another currency is converted at the rate held today for its
+  own date, so a rate that was corrected later is the corrected one.
 - **How far back:** SEC facts to any day (a day before the first read, 5 Nov 2026, is cut from the oldest file by the
   filing date). Prices only after their first read, 28 Oct 2026: Compustat does not say when it changed a row.
 
@@ -18,10 +23,10 @@ Every row names its file and when it was read, for the input list of the test.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time
 from pathlib import Path
 
-from ..core.calendar import NY
+from ..core.calendar import NY, next_trading_day
 from ..module_earnings_radar.financials import facts_filed_before
 from .build import base, secd
 from .build.fundamentals import common, companyfacts, fx_rates
@@ -32,17 +37,10 @@ _EVERY = ", ".join(f'"{c}" NULLS LAST' for c, _ in wrds_history.SECD)
 
 
 def _reads(folder: Path, suffix: str) -> list[tuple[datetime, Path]]:
-    """The raw files of ``folder`` with the New York time each was asked for, oldest first."""
-    out = []
-    for raw in folder.glob(f"*{suffix}"):
-        meta = common.meta_path(raw)
-        if meta.is_file():
-            at = datetime.fromtimestamp(base.read_raw_json(meta)["fetched_at"], NY)
-        else:                                          # no sidecar: known when the day in the name is over
-            named = date.fromisoformat(raw.name.removesuffix(suffix))
-            at = datetime.combine(named + timedelta(days=1), time(), NY)
-        out.append((at, raw))
-    return sorted(out)
+    """The raw files of ``folder`` with the New York time each was asked for, oldest first. A file without its sidecar
+    fails the call: nothing else says when it was read."""
+    return sorted((datetime.fromtimestamp(base.read_raw_json(common.meta_path(raw))["fetched_at"], NY), raw)
+                  for raw in folder.glob(f"*{suffix}"))
 
 
 def _opens(day: date) -> datetime:
@@ -51,11 +49,10 @@ def _opens(day: date) -> datetime:
 
 
 def facts(ciks: Iterable[str], day: date) -> dict[str, list[dict] | None]:
-    """The rows of ``fundamental_fact`` per CIK as the SEC's file gave them before ``day``; ``[]`` for a company that
-    had filed nothing yet, ``None`` for one with no raw file.
+    """The figures of ``fundamental_fact`` per CIK as the SEC's file gave them before ``day``, without the store's own
+    columns (source, build stamps); ``[]`` for a company that had filed nothing yet, ``None`` for one with no raw file.
 
-    A CIK's own filings only: ask the predecessor's CIK for what a reorganised company filed before. Another currency is
-    converted at the rates held today for that day.
+    A CIK's own filings only: ask the predecessor's CIK for what a reorganised company filed before.
     """
     fx, out = fx_rates.held_rates(), {}
     for cik in ciks:
@@ -81,6 +78,8 @@ def prices(ids: Iterable[str], first: date, day: date) -> dict[str, list[dict]]:
     close is raw: a return comes from the backtests' ``secd_index``, never from two of these closes. ``LookupError``
     when a year had not been read yet.
     """
+    if first >= day:
+        raise ValueError(f"no session from {first} to before {day}")
     out: dict[str, list[dict]] = {i: [] for i in ids}
     con = base.scratch_con()
     try:
@@ -88,7 +87,7 @@ def prices(ids: Iterable[str], first: date, day: date) -> dict[str, list[dict]]:
             reads = _reads(wrds_history.raw_dir("secd", year), wrds_history.RAW_SUFFIX)
             known = [r for r in reads if r[0] < _opens(day)]
             if not known:
-                if first.year < year and day <= date(year, 1, 10):      # the new year has no answer yet
+                if first.year < year and next_trading_day(date(year - 1, 12, 31)) >= day:   # no session yet
                     continue
                 raise LookupError(f"Compustat's prices of {year} were not read before {day}; the first read is "
                                   f"{reads[0][0]:%Y-%m-%d %H:%M} New York" if reads else

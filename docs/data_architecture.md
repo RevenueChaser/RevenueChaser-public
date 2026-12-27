@@ -2753,9 +2753,9 @@ tree is the durable copy of the answers.
 
 ### A past day, for backtests (`rcdata/as_known.py`, #3019)
 The stores keep no history of their own figures: a served row is today's version of the past, and `first_value` follows
-today's rules too. The raw files are the record. SEC company facts and Compustat keep every answer in a file of its own,
-and a later read never touches an earlier one, so `as_known.facts(ciks, day)` and `as_known.prices(ids, first, day)`
-give what was known before `day` opened: SEC facts for any day (before 5 Nov 2026 by the filing date), Compustat closes and share counts from
+today's rules too. The raw files are the record. SEC company facts and Compustat keep every day's answer in a file of its
+own, and a later day's read never touches it, so `as_known.facts(ciks, day)` and `as_known.prices(ids, first, day)`
+give what our store knew before `day` opened (exchange rates excepted: those are today's): SEC facts for any day (before 5 Nov 2026 by the filing date), Compustat closes and share counts from
 28 Oct 2026. Only backtests read it. What a board showed on that day also needs the code of that day, so the commits on
 `main` are part of the record. A change that deletes or overwrites raw files loses the past for good.
 
