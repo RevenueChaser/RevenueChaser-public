@@ -895,13 +895,15 @@ def _adjoining(span: tuple[str, str], count: int, spans) -> list[list[tuple[str,
 
 
 def _corrections(reported: dict[tuple[str, str], tuple], later: dict[tuple[str, str], tuple],
-                 cumulative: dict[tuple[str, str], set[float]], latest: dict[tuple[str, str], tuple],
-                 repeated: set[tuple[str, str]], units: dict[str, float]) -> set[tuple[str, str]]:
+                 notes: dict[tuple[str, str], tuple], cumulative: dict[tuple[str, str], set[float]],
+                 latest: dict[tuple[str, str], tuple], repeated: set[tuple[str, str]],
+                 units: dict[str, float]) -> set[tuple[str, str]]:
     """The spans of ``later`` whose value takes the place of the one a 10-Q reported (#3140).
 
     The four quarters of a fiscal year decide where all are filed: the later figures are taken where only they add up to
     the year, and no later figure where they do not. A year filed anew counts as it stands now, and as it was only where
-    neither set adds up to that (General Electric, 2021). Where both do they are taken together, unless one of them is
+    neither set adds up to that (General Electric, 2021). The later figures count with the quarters of ``notes`` that a
+    10-Q has replaced since, too (Gilead, 2011). Where both add up they are taken together, unless one of them is
     doubtful or replaces a figure that two 10-Qs gave (``repeated``; NewHydrogen's 10-K of 2023 mistypes two quarters and
     still adds up). Where a quarter is missing each is taken unless it is doubtful: the reported one written less well
     (``units``: what each filing rounds its quarters to), or the year to date of the same day under a quarter's dates
@@ -920,9 +922,11 @@ def _corrections(reported: dict[tuple[str, str], tuple], later: dict[tuple[str, 
         for row in _adjoining(year, 4, reported) if _months_of(_span_days(*year)) == 12 else ():
             changed = later.keys() & set(row)
             tested |= changed
-            old_fits, later_fits = (adds_up(source, row, {latest[year][1]}) for source in (reported, later))
-            if not old_fits and not later_fits:
-                old_fits, later_fits = (adds_up(source, row, values) for source in (reported, later))
+            for figures in ({latest[year][1]}, values):
+                old_fits = adds_up(reported, row, figures)
+                later_fits = adds_up(later, row, figures) or adds_up(notes, row, figures)
+                if old_fits or later_fits:
+                    break
             # Where both add up the later figures are taken together or not at all: half of them would break the year.
             if later_fits and not (old_fits and any(k in repeated or doubtful(k) for k in changed)):
                 taken |= changed
@@ -983,10 +987,10 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
     for rank, val, _ in noted.values():
         if val:
             note_units[rank[2]] = min(_rounding(val), note_units.get(rank[2], 1e6))
-    noted = {k: v for k, v in noted.items()
+    later = {k: v for k, v in noted.items()
              if quarters[k][0][0] and v[0][1] > quarters[k][0][1] and v[1] != quarters[k][1]}
-    repeated = {k for k in noted if len(said.get(k, {}).get(quarters[k][1], ())) > 1}
-    corrected = _corrections(quarters, noted, cumulative, latest, repeated, note_units)
+    repeated = {k for k in later if len(said.get(k, {}).get(quarters[k][1], ())) > 1}
+    corrected = _corrections(quarters, later, noted, cumulative, latest, repeated, note_units)
     facts = [{"start": s, "end": e, "val": v, "q": r[0] > 0, "filed": r[1], "accn": r[2], "months": _months_of(d)}
              for (s, e), (r, v, d) in latest.items()]
     for f in facts:
