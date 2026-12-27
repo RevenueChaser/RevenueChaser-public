@@ -452,8 +452,8 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, rules: Rules | No
     unpriced = _unpriced_stocks(stocks, live, as_of)
     if unpriced:
         issues.append(("my_universe_stock_unpriced", STOCK,
-                       f"{len(unpriced)} stocks that no price source has priced since they entered, {DEAD_DAYS} "
-                       "days ago or more, are no members: " + ", ".join(sorted(unpriced)[:MANY])
+                       f"{len(unpriced)} stocks that no price source has priced since they first entered, "
+                       f"{DEAD_DAYS} days ago or more, are no members: " + ", ".join(sorted(unpriced)[:MANY])
                        + (f" and {len(unpriced) - MANY} more" if len(unpriced) > MANY else "")))
     for s in stocks:
         if s["ticker"] in unpriced:

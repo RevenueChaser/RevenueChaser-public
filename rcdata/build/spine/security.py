@@ -198,9 +198,10 @@ ISSUE_KINDS = {
                                  "all today: held on their live numbers, not dropped (key: etf)"),
     "my_universe_etf_dead": ("the ETFs whose AUM is N-CEN's only and that no price source has a bar of in "
                              "my_universe.DEAD_DAYS days: no members (avo, 2 Dec 2026) (key: etf)"),
-    "my_universe_stock_unpriced": ("the stocks in the list for my_universe.DEAD_DAYS days or more that Compustat has "
-                                   "never priced in its two newest years and no other price source has a bar of since "
-                                   "they entered: no members until Compustat prices them (key: stock)"),
+    "my_universe_stock_unpriced": ("the stocks that first entered my_universe.DEAD_DAYS days ago or more, also when "
+                                   "they left and came back since, that Compustat has never priced in its two newest "
+                                   "years and no other price source has a bar of since that first day: no members "
+                                   "until Compustat prices them (key: stock)"),
     "my_universe_manual_unknown": ("a line of the manual universe file naming a ticker the spine does not hold "
                                    "(key: the ticker)"),
     "my_universe_both_kinds": ("a ticker the stock rule and the ETF rule both claim; kept as the stock "
