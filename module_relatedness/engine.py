@@ -587,6 +587,8 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
     # Scheduled (CLI) and dashboard Fetch runs must not overlap. Refresh writes
     # nothing, so it never needs the lock.
     with job_lock.acquire("relatedness", wait=0) as got:
+        if not got:
+            raise AlreadyRunning("Another Relatedness run is already in progress.")
         payload = _run(False, tickers, limit, provider=provider, model=model)
         # Decision F (avo, 16 Nov 2026): a whole-board Fetch keeps its peer scores in the store. A sliced run scored
         # a subset only, and syncing it would retire every other pair.
@@ -661,7 +663,7 @@ def _run(no_fetch: bool, tickers: list[str] | None, limit: int | None, provider:
     other = store.other_writer_tickers(list(profiles), writer)
     profiles = {t: p for t, p in profiles.items() if any(p.values())}
     payload = _payload(profiles, stale=store.stale_tickers(list(profiles), writer=writer), model=writer[1],
-                       write=True, reuse=reuse)
+                       write=(not no_fetch) if write is None else write, reuse=reuse)
     if sliced:
         payload["vector_mean"] = None       # a few companies' mean is no base to score the board against (#2669)
     by_writer = store.profile_writers(list(profiles))

@@ -2098,7 +2098,7 @@ def _refuse_ensure_if_ahead(dbs) -> None:
         if not _db_path(db).exists():
             continue
         stored = schema_stamp(db)
-        if stored is not None and _stamp_rank(stored) < _stamp_rank(_SCHEMA_VERSION):
+        if stored is not None and _stamp_rank(stored) > _stamp_rank(_SCHEMA_VERSION):
             raise StoreSchemaMismatch(store_schema_refuse.message(db, stored, _SCHEMA_VERSION))
 
 
@@ -2208,6 +2208,9 @@ def _apply_schema_stamp(conn, db: str) -> str:
     code = _SCHEMA_VERSION
     if stored is not None and _stamp_rank(stored) == _stamp_rank(code):
         return "unchanged"
+    if stored is not None and _stamp_rank(stored) > _stamp_rank(code):
+        _note_schema_mismatch(db, stored)
+        return "newer"
     conn.execute(
         f"INSERT INTO {_SCHEMA_STAMP_TABLE} (key, value) VALUES (?, ?) "
         "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
