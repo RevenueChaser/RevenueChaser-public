@@ -394,6 +394,10 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
     A customer the hand-kept alias list does not know is named by the spine (``names``, ``aliases.spine_names``;
     #400 WP5): VRTX's McKesson.
 
+    A row whose year ended more than ``_COMPUSTAT_MAX_AGE`` before the filing states an older year's share: the link
+    stays, the share goes, and the snippet still says which year it was (avo, 27 Dec 2026; #2995: SRRK to GILD 100 %
+    was fiscal 2021's).
+
     A Compustat row says what kind of counterparty it names (``customer_type``, its ``ctype``), and only a
     ``COMPANY`` row is a company: a ``MARKET`` row is a market segment ("Financial Institutions", "Travel and
     leisure") and a ``GEOREG`` row a geography ("Orange", meaning the county), each of which is also the name of
@@ -413,19 +417,29 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
         pct, compustat = round(float(c["share"]) * 100, 2), c.get("source") == _COMPUSTAT
         if hit is None or pct <= 0 or aliases.issuer(hit["ticker"]) == me or hit["ticker"] in out:
             continue        # a share of nothing would take the place of a stated one (#2637)
+        age = _age(c.get("period_end"), filed)
         out[hit["ticker"]] = {
             "dst_name": hit["name"], "dst_ticker": hit["ticker"], "relation": "customer",
             "snippet": _compustat_text(c["customer"], pct, c.get("period_end")) if compustat else (
                 f"Annual report XBRL: {c['customer']} {pct:g}% of revenue (period ending {c.get('period_end')}"
                 + (f", {c['form']} {c['accession']})" if c.get("accession") else f", {c.get('source')})")),
             "filed": filed or str(c.get("document_date") or c.get("period_end") or ""),
-            "share_pct": pct, "source": "compustat" if compustat else "xbrl",
+            "share_pct": None if age is not None and age > _COMPUSTAT_MAX_AGE else pct,
+            "source": "compustat" if compustat else "xbrl",
             "accession": c.get("accession") or None}
     return list(out.values())
 
 
-#: A Compustat customer row this many days older than the filing is a prior year's share, not the current one.
+#: A customer row whose year ended this many days before the filing is a prior year's share, not the current one.
 _COMPUSTAT_MAX_AGE = timedelta(days=400)
+
+
+def _age(period, filed) -> timedelta | None:
+    """How long before the filing the row's year ended; None when either day is not known."""
+    try:
+        return date.fromisoformat(str(filed)[:10]) - date.fromisoformat(str(period)[:10])
+    except ValueError:
+        return None
 
 
 def _government_edge(customers: list[dict], filed: str = "", form: str = "") -> dict | None:
@@ -454,14 +468,9 @@ def _government_edge(customers: list[dict], filed: str = "", form: str = "") -> 
             k = (str(c["customer"]), str(c.get("period_end") or "")[:10])
             sums[k] = sums.get(k, 0.0) + float(c["share"])
 
-    def current(period: str) -> bool:
-        try:
-            return date.fromisoformat(str(filed)[:10]) - date.fromisoformat(period) <= _COMPUSTAT_MAX_AGE
-        except ValueError:
-            return False        # an undated share cannot be called the current one
-
+    # An undated share cannot be called the current one.
     usable = [(share, label, period) for (label, period), share in sums.items()
-              if 0 < round(share, 4) <= 1 and current(period)]
+              if 0 < round(share, 4) <= 1 and (age := _age(period, filed)) is not None and age <= _COMPUSTAT_MAX_AGE]
     if not usable:
         return None
     share, label, period = max(usable)
@@ -595,10 +604,14 @@ def _party_relation(edge: dict) -> tuple[str, str]:
 
 
 def _yields(edge: dict) -> bool:
-    """Compustat's US-government row: a share the profile states wins over it (#1863). A Compustat company row does
-    not yield: read against the filings' quotes, the profile's differing share was often a segment's, an older
-    year's or not in the quote (17 of the 20 largest gaps, 23 Dec 2026, #2637)."""
-    return edge.get("source") == "compustat" and not edge.get("dst_ticker")
+    """Compustat's US-government row: a share the profile states wins over it (#1863). So does a company row that lost
+    its share to its age (#2995). A Compustat company row with a share does not yield: read against the filings' quotes,
+    the profile's differing share was often a segment's, an older year's or not in the quote (17 of the 20 largest gaps,
+    23 Dec 2026, #2637)."""
+    if edge.get("source") == "compustat" and not edge.get("dst_ticker"):
+        return True
+    return (edge.get("source") in ("compustat", "xbrl") and edge.get("relation") == "customer"
+            and edge.get("share_pct") is None)
 
 
 def merge_profile(regex_edges: list[dict], prof_edges: list[dict]) -> list[dict]:
