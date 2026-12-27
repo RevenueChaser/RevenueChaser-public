@@ -44,7 +44,7 @@ describe('the fold', () => {
     const { container } = render(<LifecycleAbout head={HEAD} />);
     expect(container.querySelector('details')!.open).toBe(false);
     expect([...container.querySelectorAll('[data-rc="unproven"]')].map((p) => p.textContent)).toEqual(sample.head.unproven);
-    expect(container.querySelector('[data-rc="scan-line"]')?.textContent).toContain('5 shown of 5,423 scanned');
+    expect(container.querySelector('[data-rc="scan-line"]')?.textContent).toContain('5 shown of 5,423 stored');
   });
 });
 

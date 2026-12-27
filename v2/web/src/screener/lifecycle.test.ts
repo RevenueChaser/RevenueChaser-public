@@ -111,7 +111,7 @@ describe('the detail rail', () => {
 
 describe('the words around the table', () => {
   it('the strip counts the scanned names and each group', () => {
-    expect(scanTiles(HEAD).map((t) => [t.label, t.value])).toEqual([['Scanned', '5,423'], ['Aligned', '2'], ['Turning', '2'], ['Desert', '1']]);
+    expect(scanTiles(HEAD).map((t) => [t.label, t.value])).toEqual([['Scanned', '3,100'], ['Aligned', '2'], ['Turning', '2'], ['Desert', '1']]);
     expect(scanTiles(null).map((t) => t.value)).toEqual(['—', '—', '—', '—']);
   });
 

@@ -166,7 +166,7 @@ export function scanTiles(head: Payload | null): ScanTile[] {
   const n = (v: unknown) => (num(v) === null ? '—' : num(v)!.toLocaleString('en-US'));
   const groups = obj(head?.groups);
   return [
-    { label: 'Scanned', value: n(head?.universe_total), comparison: 'every stored US-listed name' },
+    { label: 'Scanned', value: n(head?.checked), comparison: `of ${n(head?.universe_total)} stored US-listed names` },
     ...Object.entries(STATES).map(([key, s]) => ({ label: s.label, value: n(obj(head?.counts)[key]), comparison: String(groups[key] ?? '') })),
   ];
 }
