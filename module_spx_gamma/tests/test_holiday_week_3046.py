@@ -36,6 +36,8 @@ def _rows(session: date, expiries=LISTED) -> list[dict]:
 
 def _snapshot(session: date, expiries=LISTED) -> dict:
     raw = chain_day.raw(session, _rows(session, expiries))
+    raw["economic_calendar"] = {"data": [{"type": "report", "time": f"{e}T13:30:00Z", "event": f"Report {e}"}
+                                         for e in LISTED]}
     raw["_meta"] = {"effective_date": session.isoformat(), "origin": chain_day.ORIGIN,
                     "api_snapshot_time": chain_day.snapshot_time(session)}
     return normalize_snapshot(raw, session.isoformat())
@@ -56,6 +58,8 @@ def test_every_part_of_the_page_reads_the_same_target_day(session, target):
     brier.record_probs(session.isoformat(), P, bands=BANDS)
     read = {"structures": page["structures"]["expiry"], "walls": snap["target_expiry_walls"]["expiry"],
             "week gamma": snap["week_gamma"]["target"], "score": brier.load_scores()["records"][0]["target"],
+            "session flow": snap["session_flow"][-1]["expiry"],
+            "calendar": snap["vol_calendar"][-1]["event"].removeprefix("Report "),
             "header": next(c["text"] for c in page["chips"] if c["text"].startswith("Target expiry"))[-10:]}
     assert read == dict.fromkeys(read, target)
     assert {r["expiry"] for r in snap["target_chain_rows"]} == {target}
@@ -104,6 +108,13 @@ def test_a_row_stored_without_the_mark_counts_as_the_weeks_close():
     store.put_gex("2026-12-24", {"is_friday_close": False, "net_gex_oi": 2.0})
     history = spx_run._load_history()
     assert [d for d, r in history.items() if r["is_friday_close"]] == ["2026-12-24"]
+
+
+def test_a_recompute_reports_no_drift_for_that_mark(monkeypatch):
+    store.put_gex("2026-12-24", {"is_friday_close": False, "net_gex_oi": 2.0, "source": "uw"})
+    new = {**dict.fromkeys(store.GEX_FIELDS), "is_friday_close": True, "net_gex_oi": 2.0, "source": "uw"}
+    monkeypatch.setattr(spx_run, "_rebuilt", lambda day, ticker: (day, {}, new))
+    assert spx_run.recompute_gex(days=["2026-12-24"])["drift"] == {}
 
 
 @pytest.mark.parametrize("session, by", [

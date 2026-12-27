@@ -507,7 +507,7 @@ def recompute_gex(days: list[str] | None = None, apply: bool = False, ticker: st
     close and ``vix`` the stored VIX. A stored raw day with no row gets a whole row, but only once its close is
     stored. Chain days are reported, never written. Every other differing field is only reported (``drift``), and a
     NULL never replaces a value. ``days`` limits the run to those days."""
-    stored = store.gex_days()
+    stored = _load_history()
     out: dict = {"status": "applied" if apply else "dry_run", "rows_before": len(stored), "changed": {},
                  "added": [], "drift": {}, "skipped": {}, "chain_days": []}
     for day in store.stored_days() if days is None else dict.fromkeys(days):
