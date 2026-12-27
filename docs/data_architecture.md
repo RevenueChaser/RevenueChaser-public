@@ -2608,7 +2608,7 @@ EVREN, the gate with no fee, unless the process names DeepSeek (`RC_SEC_READS_PR
 question its own call cap (avo, 19 Nov 2026: `debt.note` moved off the paid writer with the other two). A stored
 `ok` answer is current whoever wrote it, so changing the pair asks nothing again.
 
-**One asker** (`asker.py`), one pool per provider: EVREN 4 requests at a time (8 per account across all models since EVREN's 17 Nov 2026 policy; an over-limit 429 is waited out by its `Retry-After`), DeepSeek 8. The HTTP clients are
+**One asker** (`asker.py`), one pool per provider: EVREN 1 request at a time (`evren.MAX_WORKERS`: a model takes one since 13 Dec 2026; an over-limit 429 is waited out by its `Retry-After`), DeepSeek 8. The HTTP clients are
 `core/providers`' own, called with `use_cache=False`, so `llm_cache` gets nothing from the tool. On homesrv the
 calls go through LiteLLM by unit setting (the clients' base URL from the environment), not by code. The asker
 refuses to start while the Relatedness board's model job holds its `relatedness` lock (one model job at a time),

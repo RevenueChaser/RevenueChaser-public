@@ -441,7 +441,7 @@ def test_the_sweep_is_off_until_its_switch_says_1(monkeypatch, env):
     """Owner, 2 Nov 2026 (option B on UW's 250-holdings cap): no sweep until the full lists of N-PORT (#354) are
     there. D3 of 22 Nov 2026 made that permanent -- UW is not used for holdings at all and N-PORT serves the funds
     with no issuer file, so the sweep has no future caller and the note says so instead of "until".
-    An unscoped run asks the 38 daily funds as before and no other ETF; a named ETF outside them is said (SP2)."""
+    An unscoped run asks the daily funds (``etf.FILES``) as before and no other ETF; a named ETF outside them is said (SP2)."""
     monkeypatch.delenv(etf.SWEEP_ENV)
     row = base.run_request({"dataset": etf.NAME, "params": {"as_of": DAY}})
     assert _sweep_calls(env) == [] and not (etf.raw_dir() / etf.SWEEP_STATE).exists()
