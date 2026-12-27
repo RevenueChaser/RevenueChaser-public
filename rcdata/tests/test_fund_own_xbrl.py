@@ -241,6 +241,39 @@ def test_a_lost_sign_in_a_part_of_a_sum_costs_the_report_not_the_part_alone():
     assert ("revenue", YEAR[1]) not in _typed(body)
 
 
+def _us_gaap(minority: str) -> dict:
+    """A US GAAP filer's answer to March 2025, with the minority owners' part of the profit under ``minority``."""
+    def fact(value):
+        return {"units": {"USD": [fx._fact(value, BEFORE[1], OLD, "2025-06-25", "20-F", "FY", 2025, BEFORE[0])]}}
+    return {"cik": int(CIK), "entityName": "X", "facts": {"us-gaap": {
+        "Revenues": fact(48e9), "ProfitLoss": fact(9e9), minority: fact(1e9)}}}
+
+
+@pytest.mark.parametrize("minority", ["NetIncomeLossAttributableToNoncontrollingInterest",
+                                      "MinorityInterestInNetIncomeLossOtherMinorityInterests"])
+def test_a_us_gaap_minority_part_lost_or_unread_costs_the_report(minority):
+    # Without it the group's 10,000 would be served as the shareholders' profit. The second tag is one of #3035's.
+    part, minus = f"us-gaap:{minority}", 'sign="-"'
+    year = _tag("us-gaap:Revenues", "50,000"), _tag("us-gaap:ProfitLoss", "10,000")
+    lost = _tag(part, "1,200", more=minus), _tag(part, "1,000", "b", more=minus)
+    unread = _tag(part, "1,200", fmt="num-unit-decimal")
+    for broken in (lost, (unread,)):
+        _on_disk(_report(*year, *broken, currency="USD"))
+        assert ("revenue", YEAR[1]) not in _typed(_us_gaap(minority))
+    _on_disk(_report(*year, *lost, _tag("us-gaap:NetIncomeLoss", "8,800"), currency="USD"))
+    assert _values(_typed(_us_gaap(minority)))[("net_income", YEAR[1])] == 8_800_000_000
+
+
+def test_a_company_whose_report_would_mix_quarters_waits_for_2973(monkeypatch):
+    # Bioceres restated a year it had reported by quarters: the year less the old nine months is no quarter.
+    _on_disk(_report(REVENUE))
+    assert ("revenue", YEAR[1]) in _typed()
+    monkeypatch.setitem(globals(), "CIK", "1769484")
+    _on_disk(_report(REVENUE))
+    rows = _typed()
+    assert ("revenue", BEFORE[1]) in rows and ("revenue", YEAR[1]) not in rows
+
+
 def test_a_figure_with_the_sign_lost_leaves_the_secs_own_and_the_new_year_open():
     _on_disk(_report(REVENUE, _tag("Revenue", "48,000,000", "b", more='sign="-"')))
     rows = _values(_typed())
