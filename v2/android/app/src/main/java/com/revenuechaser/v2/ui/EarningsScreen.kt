@@ -487,7 +487,7 @@ private fun Charts(card: ErCard, window: Int) {
     val quarters = remember(card, window) { card.quarters.takeLast(window) }
     if (figures.revenue.isEmpty()) {
         SheetTitle("Revenue ($)")
-        CoQuiet("No revenue data available. Actual revenue only — no consensus data available.")
+        CoQuiet(card.noRevenue.ifEmpty { "No revenue data available." } + " Actual revenue only — no consensus data available.")
     } else Column {
         F13Chart(remember(quarters) { earnRevenue(quarters) }, 130.dp)
         Figures(figures.revenue)
