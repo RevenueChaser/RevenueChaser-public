@@ -35,6 +35,7 @@ def test_every_llm_job_the_repo_runs_is_in_the_registry():
         "sec_reads.business.locate", "sec_reads.company.profile", "sec_reads.debt.note",
         "sec_reads.company.customers",                    # the customers' shares of revenue (#2928)
         "sec_reads.earnings.call",                        # an earnings call into fixed fields (#1915)
+        "sec_reads.earnings.special",                     # what does not repeat in a quarter, DeepSeek only (#2719)
         "sec_reads.earnings.against",                     # the evidence against the same quarter (#1932)
         "sec_reads.earnings.hard",                        # the analysts' hard questions (#2889)
         "news.reading",                                   # the hourly reading of the headline flow (#1234)
@@ -73,10 +74,14 @@ def test_an_unknown_job_is_named_not_guessed():
 
 # ── the defaults ────────────────────────────────────────────────────────────
 
-def test_every_job_defaults_to_evren_and_no_job_defaults_to_a_paid_writer(monkeypatch):
+def test_every_job_that_evren_may_write_defaults_to_it_and_no_other_writer_of_these_is_paid(monkeypatch):
     monkeypatch.delenv("RC_SEC_READS_PROVIDER", raising=False)
+    assert [j.id for j in llm_jobs.JOBS.values() if not j.allows("evren")] == ["sec_reads.earnings.special"]
     for job_id in llm_jobs.JOBS:
         provider, model = llm_jobs.pair(job_id)
+        if job_id == "sec_reads.earnings.special":          # DeepSeek alone, and only when a request names it
+            assert (provider, model) == ("deepseek", "deepseek-v4-flash")
+            continue
         assert provider == "evren", job_id
         # the hard questions (#2889) and the call's reading (#2719) were tried with thinking off, so that model is their default
         off = "-nothink" if job_id in ("sec_reads.earnings.hard", "sec_reads.earnings.call") else ""

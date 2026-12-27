@@ -138,7 +138,7 @@ def test_a_second_reply_that_leaves_an_item_or_a_label_out_is_asked_again():
     assert [cs.parse_look(raw) for raw in ("", "no json", "[1]", '{"items": "1"}')] == [None] * 4
 
 
-def test_a_call_is_read_and_looked_at_in_one_run_and_a_later_calendar_asks_nothing(monkeypatch, http_mock):
+def test_a_call_is_read_and_looked_at_in_one_run_that_names_both_and_a_later_calendar_asks_nothing(monkeypatch, http_mock):
     fx.parquet_root()
     monkeypatch.setenv("LITELLM_RC_KEY", "sentinel-gate")
     monkeypatch.setenv("RC_EVREN_BASE", "https://evren.test/v1")
@@ -149,8 +149,9 @@ def test_a_call_is_read_and_looked_at_in_one_run_and_a_later_calendar_asks_nothi
     quiet = questions.Input("DULL:2026Q3", "", None, FIRST.replace("ACME", "DULL"), messages=(FIRST.replace("ACME", "DULL"),))
     monkeypatch.setattr(earnings_call, "inputs", lambda ciks: ({c: {"1": call, "2": quiet}[c] for c in ciks}, {}))
     monkeypatch.setattr(read, "fiscal_calendar", lambda tickers=(): calendar)
-    questions.register(dataclasses.replace(earnings_special.CALL_THIRD, scope=lambda: ["1", "2"], order=list))
-    questions.register(dataclasses.replace(earnings_special.CALL_SPECIAL, order=list))
+    evren_writes = {"provider": "evren", "model": "evren-deepseek-v4.1-flash-nothink", "order": list}      # the test's gate
+    questions.register(dataclasses.replace(earnings_special.CALL_THIRD, scope=lambda: ["1", "2"], **evren_writes))
+    questions.register(dataclasses.replace(earnings_special.CALL_SPECIAL, **evren_writes))
 
     def reply(request):
         user = json.loads(request.content)["messages"][1]["content"]
@@ -159,7 +160,11 @@ def test_a_call_is_read_and_looked_at_in_one_run_and_a_later_calendar_asks_nothi
         return 200, json.dumps({"choices": [{"message": {"content": text}}], "usage": {}}).encode(), {}
 
     http_mock.add("/chat/completions", reply)
-    fx.run(reads.NAME, reread=True)
+    named = [earnings_special.FIRST, earnings_special.LOOK]
+    for word in ({}, {"reread": True}, {"reread": ["earnings.call"]}):          # a paid question: only its own name asks it
+        fx.run(reads.NAME, **word)
+        assert sent == []
+    fx.run(reads.NAME, reread=named)
     (first,), (look,) = (read.sec_reads(["1"], q) for q in (earnings_special.FIRST, earnings_special.LOOK))
     assert first["accession"] == "ACME:2026Q3" and first["answer"]["read"]["at"] and look["answer"]["read"]["at"]
     assert [i["what"] for i in cs.settle(first["answer"], look["answer"])] == ["a refund"]
@@ -168,5 +173,5 @@ def test_a_call_is_read_and_looked_at_in_one_run_and_a_later_calendar_asks_nothi
 
     calendar.append({"ticker": "ACME", "latest_label": "2026Q3", "latest_period_end": date(2026, 9, 30), "latest_report_date": date(2026, 10, 28)})
     assert earnings_special.inputs(["1"])[0]["1"].text == MESSAGE
-    fx.run(reads.NAME, reread=True)
+    fx.run(reads.NAME, reread=named)
     assert len(sent) == 3
