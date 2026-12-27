@@ -101,9 +101,10 @@ JOBS: dict[str, Job] = {
         Job("sec_reads.debt.note", "SEC reads · debt.note",
             "rcdata/build/sec_reads/debt_note.py", env="RC_SEC_READS_PROVIDER",
             writers=SEC_READS_WRITERS),
+        # The call's six questions and their second looks (#2719): thinking off, the model their trial of 27 Dec 2026 holds for.
         Job("sec_reads.earnings.call", "SEC reads · earnings.call",
             "rcdata/build/sec_reads/earnings_call.py", env="RC_SEC_READS_PROVIDER",
-            writers=SEC_READS_WRITERS),
+            writers=SEC_READS_WRITERS, model="evren-deepseek-v4.1-flash-nothink"),
         Job("sec_reads.earnings.against", "SEC reads · earnings.against",
             "rcdata/build/sec_reads/earnings_against.py", env="RC_SEC_READS_PROVIDER",
             writers=SEC_READS_WRITERS),

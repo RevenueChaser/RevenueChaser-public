@@ -384,14 +384,16 @@ def _management_rows(a: dict) -> list[dict]:
             for m in a.get("management_change") or []]
 
 
-#: A due date that takes no "by": it brings its own preposition ("by the end of 2028", "in the next few months") or is none ("soon").
-_NO_BY = re.compile(r"(?:by|in|within|before|during|at|through|until|over|on|after|towards?|starting|beginning|around|about"
-                    r"|soon|shortly|later|immediately|now)\b", re.I)
+#: A due date that reads with "by" in front: a year, a quarter, a month, a half or an end. Any other stands as it was said.
+_TAKES_BY = re.compile(r"(?:\d|'\d|the\b|q[1-4]|h[12]|[12]h|fy|fiscal|calendar|year|end\b|mid|early|late\b|next|this|first|second|third|fourth"
+                       r"|spring|summer|fall|autumn|winter|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)", re.I)
 
 
 def _due(promise: str, due: str) -> str:
     """The date beside a promise, once: nothing when the promise's own words name it."""
-    return "" if due.lower() in promise.lower() else due if _NO_BY.match(due) else f"by {due}"
+    if re.search(rf"(?<!\w){re.escape(due)}(?!\w)", promise):
+        return ""
+    return f"by {due}" if _TAKES_BY.match(due) else due
 
 
 def _promise_rows(a: dict) -> list[dict]:

@@ -2674,7 +2674,7 @@ item is checked against the sentence it quotes (`Question.check`); no board show
 `earnings.call-5` (#2719) one reading serves the News call card and Earnings Radar's call tone: the guide, at most three
 main numbers against last year, management's reason, the risks, the questions left unclear,
 and management's tone before and in its answers. The code, never the model, writes on each item who said it (`speaker`,
-`role`). After it and `earnings.against`, `earnings.call_second` (#2719; `sec_reads/earnings_second.py`, prompt, parse and check in
+`role`; the `role` of a management change is the officer's post). After it and `earnings.against`, `earnings.call_second` (#2719; `sec_reads/earnings_second.py`, prompt, parse and check in
 `rcdata/call_second.py`) asks once more about each reason and about the guide's direction of that reading; the card shows
 a reason only when it is confirmed and a direction only when both name the same one. `earnings.call_third` and
 `earnings.call_special` (#2719; `sec_reads/earnings_special.py`, prompts, parses and checks in `rcdata/call_special.py`) read the call

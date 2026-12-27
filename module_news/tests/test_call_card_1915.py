@@ -288,14 +288,21 @@ def test_unanswered_questions_carry_their_label_and_both_quotes(store):
 def test_a_promise_names_its_date_once_and_with_one_preposition():
     def shown(due: str, promise: str = "Open") -> list[str]:
         return [p["t"] for p in call_card._promise_rows({"promises": [{"promise": promise, "due": due}]})[0]["parts"]][1:]
-    assert [shown(due) for due in ("June 2027", "by the end of 2028", "in the next few months", "next year", "soon")] == [
-        ["by June 2027"], ["by the end of 2028"], ["in the next few months"], ["by next year"], ["soon"]]
+    assert [shown(due) for due in ("June 2027", "by the end of 2028", "in the next few months", "next year", "soon", "from Q2")] == [
+        ["by June 2027"], ["by the end of 2028"], ["in the next few months"], ["by next year"], ["soon"], ["from Q2"]]
     assert shown("next year", "We will add 2 million seats next year.") == []
+    assert shown("May", "We may open it.") == ["by May"]
+
+
+def test_the_second_look_that_passed_is_the_one_the_store_asks():
+    from revenuechaser.core import llm_jobs
+    from revenuechaser.rcdata import call_second
+    assert {(call_second.PROMPT_VERSION, llm_jobs.JOBS["sec_reads.earnings.call"].model)} == call_card.AUDITED_SECOND
 
 
 def test_a_text_cut_at_the_limit_ends_after_a_whole_word():
     full = "word " * 39 + "words"
-    assert len(full) == call_card.TEXT_LIMIT
+    assert len(full) == 200
     rows = call_card._cause_rows({"cause": [{"subject": "Sales", "reason": full}, {"subject": "Costs", "reason": "a plant"}]})
     assert rows[0]["parts"][1]["t"].endswith("word …") and rows[1]["parts"][1]["t"] == "a plant"
 

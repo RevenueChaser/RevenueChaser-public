@@ -51,7 +51,7 @@ def test_a_stored_claude_pick_reads_the_default_so_the_importer_never_breaks(mon
     monkeypatch.setattr(settings_store, "overrides", lambda board: {
         "SEC_READS_EARNINGS_CALL_WRITER": "claude", "SEC_READS_EARNINGS_CALL_MODEL": "claude-sonnet-5-5-high-a"})
     provider, model = llm_jobs.pair("sec_reads.earnings.call")
-    assert (provider, model) == ("evren", "evren-deepseek-v4.1-flash")
+    assert (provider, model) == ("evren", "evren-deepseek-v4.1-flash-nothink")
     assert provider in questions.PROVIDERS
 
 

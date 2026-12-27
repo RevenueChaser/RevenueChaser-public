@@ -78,8 +78,8 @@ def test_every_job_defaults_to_evren_and_no_job_defaults_to_a_paid_writer(monkey
     for job_id in llm_jobs.JOBS:
         provider, model = llm_jobs.pair(job_id)
         assert provider == "evren", job_id
-        # the hard questions were tried with thinking off, so that model is their default (#2889)
-        off = "-nothink" if job_id == "sec_reads.earnings.hard" else ""
+        # the hard questions (#2889) and the call's reading (#2719) were tried with thinking off, so that model is their default
+        off = "-nothink" if job_id in ("sec_reads.earnings.hard", "sec_reads.earnings.call") else ""
         assert model == f"evren-deepseek-v4.1-flash{off}", job_id
         assert llm_writers.get(provider).paid is False, job_id
 
@@ -112,10 +112,10 @@ def test_the_board_holds_two_text_settings_for_every_job():
 
 
 def test_evren_offers_its_thinking_off_twin_as_a_choice_never_a_default(monkeypatch):
-    """#2273 item 15, #2329 LA4-D3, #2330 LA5-D3: the gate's ``-nothink`` name can be saved for a SEC job; the default
-    stays the thinking model, so nothing moves until the owner picks it on Settings."""
+    """#2273 item 15, #2329 LA4-D3, #2330 LA5-D3: the gate's ``-nothink`` name can be saved for a SEC job; the writer's
+    own default stays the thinking model, and a job tried on the twin names it itself."""
     monkeypatch.setenv(KEY, "sentinel-404-key")
-    job = llm_jobs.JOBS["sec_reads.earnings.call"]
+    job = llm_jobs.JOBS["sec_reads.debt.note"]
     assert board_settings.validate(llm_jobs.BOARD, {job.writer_key: "evren",
                                                     job.model_key: "evren-deepseek-v4.1-flash-nothink"}) == []
     assert llm_writers.get("evren").models[0] == "evren-deepseek-v4.1-flash"
