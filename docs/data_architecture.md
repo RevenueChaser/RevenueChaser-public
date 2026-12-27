@@ -2205,7 +2205,8 @@ subsidiary alone: NextEra's two 10-Qs of July and October 2026 were only in Flor
 last 400 days that is on the company's filing list and not in its facts, the run asks the other companies the daily
 index names for the same accession, and takes the us-gaap facts of that accession only. They are taken only when they
 are the company's own: at least 20 values of earlier periods can be compared with what it reported itself, 60 % of
-them are the same number (or the same after the reports' own rounding), and so are more than half of its net income,
+them are the same number (or one is the other rounded, when its report is rounded to a larger unit than the other's;
+two reports with the same unit are compared number by number), and so are more than half of its net income,
 equity and minority values. Otherwise nothing is stored and a `co_filer_refused` issue says why. The facts are kept beside the raw answer, with the co-filer's CIK
 (`raw/sec/companyfacts/<cik>/co_filer/`); the company's own answer wins, fact by fact, as soon as it holds the
 report, and a row carries the read day of the answer it came from. A co-filer's answer that cannot be read is passed

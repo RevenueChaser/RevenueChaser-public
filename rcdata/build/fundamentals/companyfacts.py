@@ -301,7 +301,10 @@ class CompanyFacts:
         own = {"source_as_of": date.fromisoformat(meta["as_of"]), "fetched_at": float(meta["fetched_at"]),
                "run_id": meta["run_id"]}
         # A row of a report read from a co-filer's facts (#2743) carries that read's stamps, any other row its own. Once
-        # the own answer holds the report, all its rows carry the own read's, the later of the two.
+        # the own answer holds the report, all its rows carry the own read's stamps: that read is the later one, because
+        # a report is looked for under a co-filer only while the newest own answer lacks it. As for every other row of a
+        # company, the stamp is the read the row was typed from and moves with each re-read; the filing day (``filed``)
+        # is the point-in-time key.
         held = set(meta.get("accessions") or [])
         read = {a: s for a, s in co_filer.stamps(raw.parent).items() if a not in held}
         fixed = {"preliminary": False, "source": facts.SOURCE}

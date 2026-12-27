@@ -15,16 +15,26 @@ other CIKs the daily index of the filing day lists for the same accession: a com
 (``refusal``). A report repeats earlier periods, so its figures can be held against what the company itself reported:
 
 - at least ``MIN_COMPARED`` values with the same concept, unit and dates, of which at least ``MIN_AGREE`` are equal.
-  Equal is the same number, or the same after the rounding the two reports show (``_step``: AEP reports in whole
-  millions what it had reported to the hundred thousand). A percentage would not do: a trust that owns 99.6 % of its
-  partnership has almost the partnership's figures. A zero on both sides says nothing and is not counted;
+  Equal is the same number, or one report is rounded to a larger unit than the other (``_step``), the value of the
+  coarser report is a whole multiple of that unit and the other value is within half of it (AEP reports in whole
+  millions what it had reported to the hundred thousand). Two reports rounded to the same unit are compared number by
+  number, and a value that is not itself rounded gets no allowance, so a partnership's net income of 20,318,400 is not
+  the trust's 20,400,000 in a report of whole millions. What the rule cannot tell apart is a near twin whose report is
+  rounded to another unit, coarser or finer, than the company's own earlier ones and whose figures are the same after
+  the coarser rounding: what would be stored then differs from the company's own by less than that rounding on the
+  compared lines. A percentage would not do: a trust that owns 99.6 % of its partnership has almost the partnership's
+  figures. A zero on both sides says nothing and is not counted;
 - and of the concepts that name an owner (``OWNER_CONCEPTS``: net income and equity attributable to the registrant,
   and the minority's share), at least one compared and more than half equal. A partnership and its general partner
   share most lines, not these.
 
 On the 85 reports found on 23 Dec 2026 the share was 78 % or more for 84 of them and 2 % for one (VMRK), which is
 refused; four reports a co-filer had filed for itself alone agreed on 0 %. A report that also tags partners' capital
-is not refused for it: three trusts (UE, DLR, REG) do so in their own reports.
+is not refused for it: three trusts (UE, DLR, REG) do so in their own reports. Measured again on 27 Dec 2026 over the
+same files with this rounding rule: the same counts on every report; AEP's two reports are the only ones that use the
+allowance (a million against a hundred thousand), no pair of two reports with the same unit needed one, and SL Green's
+own report of November has two of five owner values restated, which is why the owner rule asks for more than half and
+not for all.
 
 **What is not looked for.** A report the company's own answer holds in part, and the rest of a report taken from one
 co-filer under another: none of those 85 reports was split, and the one split that is known is of 2014. Nor a report
@@ -122,6 +132,14 @@ def _step(values: list[float]) -> int:
                  if values and sum(v % s == 0 for v in values) >= 0.9 * len(values)), 0)
 
 
+def _rounded(new: float, old: float, step_new: int, step_old: int) -> bool:
+    """Whether one of two values is the other rounded. The allowance runs only from a finer report to a coarser one:
+    the value of the report with the larger unit (``_step``; 0, not rounded, is the finest) is a whole multiple of that
+    unit, and the other lies within half of it."""
+    return any(step > other and a % step == 0 and abs(a - b) <= step / 2
+               for step, other, a, b in ((step_new, step_old, new, old), (step_old, step_new, old, new)))
+
+
 def refusal(own: dict, found: dict) -> tuple[str | None, dict]:
     """``(reason, counts)``: why ``found`` (``of_accession``) is not taken as the report of the company whose body is
     ``own``, or None when it is taken. ``counts``: ``compared``, ``equal``, ``owner_compared``, ``owner_equal``."""
@@ -135,10 +153,10 @@ def refusal(own: dict, found: dict) -> tuple[str | None, dict]:
              for f in items if isinstance(f.get("val"), (int, float))
              and (was := known.get((concept, unit, f.get("start"), f.get("end")))) and (f["val"] or was[1])]
     money = [(new, old) for _, unit, new, old in pairs if unit == MONEY]
-    half = max(_step([new for new, _ in money]), _step([old for _, old in money])) / 2
+    step_new, step_old = _step([new for new, _ in money]), _step([old for _, old in money])
     n = {"compared": 0, "equal": 0, "owner_compared": 0, "owner_equal": 0}
     for concept, unit, new, old in pairs:
-        equal = new == old or (unit == MONEY and abs(new - old) <= half)
+        equal = new == old or (unit == MONEY and _rounded(new, old, step_new, step_old))
         n["compared"] += 1
         n["equal"] += equal
         if concept in OWNER_CONCEPTS:
