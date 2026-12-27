@@ -568,7 +568,9 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    ``LongTermNotesAndLoans`` is a long-term debt line where the mapped ones give no total (ORCL's 10-Q, #3098).
 # 15: a share count filed in thousands or millions is put right (``facts._share_units``, #3000), and a filed net income
 #    that the filer's own EPS, EPS line and group profit contradict together gives way (``_put_right``, #3001).
-EXTRACT_VERSION = 15
+# 16: a quarter that a later filing corrects (a 10-K's quarterly note) is served corrected where the year bears it out
+#    (``_corrections``, #3140), and a fourth quarter nobody files is then the year less the three corrected quarters.
+EXTRACT_VERSION = 16
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
@@ -826,6 +828,7 @@ def _annual_facts(facts: dict, concepts: list[str], unit: str,
 # (~182 days), 9 months (~273) and the full year (364-371 days for 52/53-week filers).
 _QUARTER_DAYS = (60, 150)
 _SAME_QUARTER_TOL = 0.01    # a filling tag agrees with the pick on every shared quarter (rounding)
+_FOUR_QUARTERS_TOL = 0.002  # four filed quarters add up to the filed year (rounding)
 _TWIN_DAYS = 45      # two period ends this close can be one period
 _NO_MINORITY_TOL = 0.02     # the group's profit and the shareholders' part this close: no minority part worth a gap
 _YTD_DAYS = {6: (160, 200), 9: (250, 290), 12: (350, 380)}
@@ -849,19 +852,71 @@ def _months_of(days: int) -> int | None:
     return None
 
 
+def _worse_copy(old: float, later: float) -> bool:
+    """Whether ``later`` is ``old`` written less well: as nothing, rounded to a larger unit, in thousands, or with the
+    other sign."""
+    if not old or not later:
+        return not later
+    if _equal(-old, later) or any(_equal(old, later * scale) for scale in (1e3, 1e6)):
+        return True
+    unit = 1.0
+    while later % (unit * 10) == 0:
+        unit *= 10
+    return unit >= 1e3 and old % unit != 0 and abs(old - later) <= unit / 2
+
+
+def _as_filed(fact: _Fact) -> list[float]:
+    """The value of ``fact``, and the one its 10-Q reported where a later filing corrected it (#3140). A 10-K may correct
+    one tag only, so two tags are the same quantity when either value agrees."""
+    return [v for v in (fact[0], getattr(fact, "info", {}).get("was")) if v is not None]
+
+
+def _corrections(reported: dict[tuple[str, str], tuple], later: dict[tuple[str, str], tuple],
+                 years: dict[tuple[str, str], set[float]]) -> set[tuple[str, str]]:
+    """The spans of ``later`` whose value takes the place of the one a 10-Q reported (#3140).
+
+    The four quarters of a fiscal year decide where all are filed: the later figures are taken where only they add up to
+    the year, and no later figure where they do not. Where both do, or a quarter is missing, a later figure is taken
+    unless it is the reported one written less well. Measured 27 Dec 2026 on the SEC facts of 7,169 filers, against what
+    the 10-Q of the next year repeats, since 2020: the later figure 1,426 of 1,490 times where only it adds up, the
+    reported one 79 of 96 times where the later one does not."""
+    def adds_up(source: dict, inside: list, values: set[float]) -> bool:
+        total = sum(source.get(k, reported[k])[1] for k in inside)
+        return any(abs(total - v) <= _FOUR_QUARTERS_TOL * abs(v) for v in values)
+
+    taken = set()
+    for span in later:
+        tested = old_fits = later_fits = False
+        for (start, end), values in years.items():
+            inside = sorted(k for k in reported if start <= k[0] and k[1] <= end)
+            if (span not in inside or len(inside) != 4 or inside[0][0] != start or inside[-1][1] != end
+                    or any(not 0 < (_span_days(a[1], b[0]) or 0) <= 7 for a, b in zip(inside, inside[1:]))):
+                continue
+            tested = True
+            old_fits = old_fits or adds_up(reported, inside, values)
+            later_fits = later_fits or adds_up(later, inside, values)
+        if later_fits and not old_fits or (later_fits or not tested) and not _worse_copy(reported[span][1], later[span][1]):
+            taken.add(span)
+    return taken
+
+
 def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
     """Discrete quarters of one additive USD flow concept, from its 3 / 6 / 9 / 12 month facts (#158).
 
     Facts are keyed by ``(start, end)``, never by ``end`` alone (a 6M fact ends on the same day as the
-    3M Q2 fact), the latest ``filed`` wins (a restated 10-Q), and ``fp`` is not used: a 10-Q lists the
-    prior year's comparatives under the same ``fp``. A reported 3M fact is the quarter. Where there is
-    none, the quarter is the difference of two cumulative facts that SHARE a ``start`` (the fiscal year's
-    first day, so 52/53-week and non-December years match without a calendar): Q2 = 6M − 3M,
-    Q3 = 9M − 6M, Q4 = FY − 9M. Both facts come from this one concept. A missing link is a gap.
+    3M Q2 fact), the latest ``filed`` wins (a restated 10-Q; a later 10-K's quarter by the rule of
+    ``_corrections``), and ``fp`` is not used: a 10-Q lists the prior year's comparatives under the same
+    ``fp``. A reported 3M fact is the quarter. Where there is none, the quarter is the difference of two
+    cumulative facts that SHARE a ``start`` (the fiscal year's first day, so 52/53-week and non-December
+    years match without a calendar): Q2 = 6M − 3M,
+    Q3 = 9M − 6M, Q4 = FY − 9M. Both facts come from this one concept. A missing link is a gap. A nine-month
+    fact older than a correction of its quarters is not used for Q4: the year less the three quarters is.
     Each quarter's ``info["ytd"]`` is the cumulative fact ending on the same day, when there is one.
     """
     from datetime import date as _date, timedelta
     latest: dict[tuple[str, str], tuple] = {}
+    noted: dict[tuple[str, str], tuple] = {}        # the newest 3M fact that is no 10-Q's: a 10-K's quarterly note
+    years: dict[tuple[str, str], set[float]] = {}
     for f in units:
         start, end = f.get("start") or "", f.get("end") or ""
         val = to_float(f.get("val"))
@@ -875,15 +930,28 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
             continue  # a 10-Q's trailing-twelve-month column is no fiscal year and no YTD fact
         if "14A" in (f.get("form") or "") or "14C" in (f.get("form") or ""):
             continue  # a proxy statement's pay table repeats the year's profit rounded, often in the wrong unit (#2897)
-        # A 3M fact filed under fp Q1-Q4 is what the pre-#158 extraction counted; it outranks a 3M fact
-        # of a 10-K (fp FY, a quarterly note) for the same period, so a v1 value is never replaced.
+        # A 3M fact filed under fp Q1-Q4 is what the pre-#158 extraction counted; a 3M fact of a 10-K (fp FY, a
+        # quarterly note) for the same period takes its place only as a correction (#3140).
         is_q = months == 3 and f.get("fp") in ("Q1", "Q2", "Q3", "Q4")
         rank = (is_q, f.get("filed") or "", f.get("accn") or "", val)
         cur = latest.get((start, end))
         if cur is None or rank > cur[0]:
             latest[(start, end)] = (rank, val, days)
+        if months == 12:
+            years.setdefault((start, end), set()).add(val)
+        # The other company's figures stand in a merger's S-4, so it corrects nothing.
+        if months == 3 and not is_q and not (f.get("form") or "").startswith(("S-4", "F-4")):
+            if (start, end) not in noted or rank > noted[(start, end)][0]:
+                noted[(start, end)] = (rank, val, days)
+    quarters = {k: v for k, v in latest.items() if _months_of(v[2]) == 3}
+    noted = {k: v for k, v in noted.items() if quarters[k][0][0] and v[0][1] > quarters[k][0][1] and v[1] != quarters[k][1]}
+    corrected = _corrections(quarters, noted, years)
     facts = [{"start": s, "end": e, "val": v, "q": r[0], "filed": r[1], "accn": r[2], "months": _months_of(d)}
              for (s, e), (r, v, d) in latest.items()]
+    for f in facts:
+        if (span := (f["start"], f["end"])) in corrected:
+            rank, val, _ = noted[span]
+            f.update(was=dict(f), val=val, filed=rank[1], accn=rank[2])
 
     # A start is a fiscal year's first day when a 6M / 9M / 12M fact begins there, or when a 3M fact
     # begins right after a 12M fact ended (a Q1 whose year has no longer fact yet).
@@ -920,6 +988,15 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
             gap = _span_days(a["end"], b["end"])
             if gap is None or not _QUARTER_DAYS[0] <= gap <= _QUARTER_DAYS[1]:
                 continue
+            if "was" in a and b["filed"] < a["filed"]:
+                a = a["was"]        # the cumulative fact holds the quarter as it was before its correction
+            if hi == 12:
+                three = sorted((f for f in discrete.values() if a["start"] <= f["start"] and f["end"] <= a["end"]),
+                               key=lambda f: f["end"])
+                newest = max(three, key=lambda f: (f["filed"], f["accn"]), default=a)
+                if (len(three) == 3 and any("was" in f for f in three) and newest["filed"] > a["filed"]
+                        and three[0]["start"] == a["start"] and three[-1]["end"] == a["end"]):
+                    a = {**newest, "end": a["end"], "val": sum(f["val"] for f in three)}
             later = a if a["filed"] > b["filed"] else b  # filed and accn both come from the later-filed fact
             cand = {"start": (_date.fromisoformat(a["end"]) + timedelta(days=1)).isoformat(),
                     "end": b["end"], "val": b["val"] - a["val"], "filed": later["filed"],
@@ -933,7 +1010,8 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
         y = ytd_at.get(end)
         ytd = {"months": y["months"], "start": y["start"], "val": y["val"]} if y else None
         out[end] = _Fact(f["val"], end, {"filed": f["filed"], "accn": f["accn"], "start": f["start"],
-                                         "derived": f["derived"], "ytd": ytd, "v1": f["q"]})
+                                         "derived": f["derived"], "ytd": ytd, "v1": f["q"],
+                                         "was": f["was"]["val"] if "was" in f else None})
     return out
 
 
@@ -1036,7 +1114,8 @@ def _backfill_quarters(primary: dict[str, tuple[float, str]],
     def same_quantity(series) -> bool:
         shared = [e for e in series if e in primary and usable(series[e]) and usable(primary[e])]
         return (any(primary[e][0] != 0 for e in shared)          # two zeros prove nothing
-                and all(abs(series[e][0] - primary[e][0]) <= _SAME_QUARTER_TOL * abs(primary[e][0]) for e in shared))
+                and all(any(abs(a - b) <= _SAME_QUARTER_TOL * abs(b)
+                            for a in _as_filed(series[e]) for b in _as_filed(primary[e])) for e in shared))
 
     others = [{e: f for e, f in s_.items() if usable(f)} for s_ in all_series if s_ is not primary and same_quantity(s_)]
 
@@ -1119,7 +1198,9 @@ def _less(whole: _Fact, part: _Fact) -> _Fact:
     a, b = w.get("ytd"), m.get("ytd")
     ytd = ({**a, "val": a["val"] - b["val"]}
            if a and b and (a["months"], a["start"]) == (b["months"], b["start"]) else None)
-    return _Fact(whole[0] - part[0], whole[1], {**w, "filed": later["filed"], "accn": later["accn"], "ytd": ytd,
+    was = (_as_filed(whole)[-1] - _as_filed(part)[-1]
+           if w.get("was") is not None or m.get("was") is not None else None)
+    return _Fact(whole[0] - part[0], whole[1], {**w, "filed": later["filed"], "accn": later["accn"], "ytd": ytd, "was": was,
                                                 "derived": bool(w.get("derived") or m.get("derived"))})
 
 
@@ -1132,9 +1213,13 @@ def _apart(a: float, b: float) -> bool:
 
 
 def _pick(choices: list[_Fact], lines: list[float]) -> _Fact | None:
-    """The one of ``choices`` closest to one of ``lines``, the first of equals; None when none is within the tolerance."""
-    off = {i: min(abs(c[0] - line) for line in lines if not _apart(c[0], line)) for i, c in enumerate(choices)
-           if any(not _apart(c[0], line) for line in lines)}
+    """The one of ``choices`` closest to one of ``lines``, the first of equals; None when none is within the tolerance.
+    A corrected choice may meet the line with the value its 10-Q reported beside that line (#3140)."""
+    off = {}
+    for i, choice in enumerate(choices):
+        near = [abs(v - line) for v in _as_filed(choice) for line in lines if not _apart(v, line)]
+        if near:
+            off[i] = min(near)
     return choices[min(off, key=off.get)] if off else None
 
 
@@ -1340,7 +1425,8 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
     def one_quantity(known: dict[str, _Fact]):
         """Whether the group's profit of a period cannot bring a second quantity into the series of ``known``."""
         newest = max((p for p in known if source.get(p) != GROUP_ALONE), default="")
-        apart = {p: _apart(known[p][0], fact[0]) for p, fact in whole.items() if p in known and known[p][1] == fact[1]}
+        apart = {p: all(_apart(a, b) for a in _as_filed(known[p]) for b in _as_filed(fact))
+                 for p, fact in whole.items() if p in known and known[p][1] == fact[1]}
         shown = sorted(apart)
 
         def says(period: str) -> bool:
