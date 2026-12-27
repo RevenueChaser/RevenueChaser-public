@@ -521,7 +521,8 @@ class EarningsPipeline:
         self._names = store_reads.company_names(scoring)
         self._insider_buys = store_reads.insider_buys(scoring)
         self.input_sources["insider_buys"] = (
-            "none" if self._insider_buys is None else {"with_buys": len(self._insider_buys)})
+            "none" if self._insider_buys is None
+            else {"with_buys": sum(1 for b in self._insider_buys.values() if b.get("usd"))})
         self._warm_earnings_tape(scoring)
         self._warm_financials(scoring)
         reported = store_reads.reported_quarters(scoring)

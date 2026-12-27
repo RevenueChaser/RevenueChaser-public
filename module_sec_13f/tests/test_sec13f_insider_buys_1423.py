@@ -54,7 +54,7 @@ def test_a_line_priced_far_from_the_close_is_a_typo_and_is_left_out(monkeypatch)
         _tx("BBB", "3", date(2026, 11, 2), price=2_272_653.0)])
     got = ownership.insider_buys(["AAA", "BBB"], today=TODAY, ref_price={"AAA": 10.0, "BBB": 10.0})
     assert got["AAA"]["usd"] == 1200.0 and got["AAA"]["dropped"] == 1
-    assert "BBB" not in got                                            # only a typo: no buy
+    assert got["BBB"] == {"usd": None, "buys": 0, "buyers": 0, "cluster": False, "newest": None, "dropped": 1}
 
 
 def test_a_buy_before_a_ten_for_one_split_is_not_a_typo(monkeypatch):
@@ -87,7 +87,7 @@ def test_only_a_split_after_the_buy_moves_its_price_and_a_typo_still_drops(monke
     got = ownership.insider_buys(["AAA", "BBB", "CCC"], today=TODAY, splits=splits,
                                  ref_price={"AAA": 10.0, "BBB": 10.0, "CCC": 10.0})
     assert got["AAA"]["usd"] == 100.0 and got["BBB"]["usd"] == 10.0
-    assert got["AAA"]["dropped"] == got["BBB"]["dropped"] == 0 and "CCC" not in got
+    assert got["AAA"]["dropped"] == got["BBB"]["dropped"] == 0 and got["CCC"]["buys"] == 0
 
 
 def test_the_home_share_behind_a_depositary_receipt_is_a_buy_not_a_typo(monkeypatch):
@@ -105,3 +105,62 @@ def test_the_home_share_behind_a_depositary_receipt_is_a_buy_not_a_typo(monkeypa
     got = ownership.insider_buys_checked(["TSM", "AAA"], {t: {"2026-09-30": 450.0} for t in ("TSM", "AAA")})
     assert (got["TSM"]["usd"], got["TSM"]["buyers"], got["TSM"]["dropped"]) == (51_000.0, 2, 1)
     assert (got["AAA"]["usd"], got["AAA"]["buyers"], got["AAA"]["dropped"]) == (44_000.0, 1, 1)
+
+
+def test_a_buy_is_checked_against_the_close_of_its_own_day(monkeypatch):
+    """#3066, AARD: 50,000 shares at 0.966 on 24 Nov 2026, close 0.9425, were left out against the quarter end's 5.27.
+    SAFX: 1.19 passed against the quarter end's 0.3404, with 0.1403 that day. SPL split 10 for 1 after the buy: price
+    and close are both as traded. OLD has no close near its day, so the quarter end's still judges it."""
+    from revenuechaser.rcdata import read
+    day = date(2026, 11, 24)
+    monkeypatch.setattr(read, "insider_transactions", lambda tickers, start=None, end=None: [
+        _tx("AARD", "1", day, shares=50_000.0, price=0.966), _tx("SAFX", "2", day, price=1.19),
+        _tx("SPL", "3", day, price=100.0), _tx("OLD", "4", day, price=90.0)])
+    monkeypatch.setattr(read, "security_ids", lambda tickers: {t: f"sid:{t}" for t in tickers})
+    closes = {"AARD": [(20, 5.0), (24, 0.9425), (25, 9.0)], "SAFX": [(23, 0.1403)], "SPL": [(24, 99.0)], "OLD": [(2, 90.0)]}
+    monkeypatch.setattr(read, "bars", lambda ids, start=None, end=None: [
+        {"security_id": f"sid:{t}", "session_date": date(2026, 11, d), "close": c}
+        for t, days in closes.items() for d, c in days])
+    got = ownership.insider_buys(list(closes), today=TODAY, splits={"SPL": [(date(2026, 11, 28), 10.0)]},
+                                 ref_price={"AARD": 5.27, "SAFX": 0.3404, "SPL": 10.0, "OLD": 10.0})
+    assert got["AARD"]["usd"] == 48_300.0 and got["AARD"]["dropped"] == 0
+    assert got["SAFX"]["buys"] == 0 and got["SAFX"]["dropped"] == 1
+    assert got["SPL"]["usd"] == 10_000.0 and got["OLD"]["dropped"] == 1
+
+
+def test_a_cell_whose_lines_were_all_left_out_says_so():
+    row = {"usd": None, "buys": 0, "buyers": 0, "cluster": False, "newest": None, "dropped": 3}
+    totals = {"AAA": {"2026-06-30": {"shares": 100.0, "value": 1.0, "holders": 2}}}
+    payload = report.board_payload(totals, {"AAA": {"name": "A"}}, {"AAA": {"insider_buys": row}})
+    cell = dict(zip(payload["cols"], payload["rows"][0][3]))["insider_buys"]
+    assert cell[0] == "—" and cell[1] is None and "3 line(s) left out" in cell[3]
+
+
+def test_a_purchase_that_two_holders_report_counts_once(monkeypatch):
+    """#2996, ROL: the company of the controlling trust and the trust both filed the same 1,444,402 shares. Equal lines
+    of one filing are separate purchases, and two directors who each start with the same small buy are two buyers."""
+    from revenuechaser.rcdata import read
+    day = date(2026, 10, 29)
+
+    def tx(ticker, owner, accession, after, ten=False, **k):
+        return _tx(ticker, owner, day, **k) | {"accession": accession, "shares_after": after, "is_ten_pct": ten}
+    monkeypatch.setattr(read, "insider_transactions", lambda tickers, start=None, end=None: [
+        tx("ROL", "1", "a-1", 9_000.0, ten=True), tx("ROL", "2", "a-2", 9_000.0, ten=True),
+        tx("NEW", "1", "b-1", 100.0, ten=True), tx("NEW", "2", "b-2", 100.0),       # a fund's first buy, and its director
+        tx("ONE", "1", "c-1", 500.0), tx("ONE", "1", "c-1", 500.0),
+        tx("TWO", "1", "d-1", 100.0), tx("TWO", "2", "d-2", 100.0),
+        tx("GAP", "1", "e-1", None), tx("GAP", "2", "e-2", None)])
+    got = ownership.insider_buys(["ROL", "NEW", "ONE", "TWO", "GAP"], today=TODAY)
+    assert {t: (b["usd"], b["buys"], b["buyers"], b["cluster"]) for t, b in got.items()} == {
+        "ROL": (1000.0, 1, 1, False), "NEW": (1000.0, 1, 1, False), "ONE": (2000.0, 2, 1, False),
+        "TWO": (2000.0, 2, 2, True), "GAP": (2000.0, 2, 2, True)}
+
+
+def test_preferred_stock_is_no_insider_buy(monkeypatch):
+    """#2996, MFM: a bank's 600 term preferred shares at $100,000 each read as $60M of insider buying."""
+    from revenuechaser.rcdata import read
+    titles = ["Common Stock", "Series A Term Preferred Shares", "6% Pfd", "Preference Shares",
+              "Common Stock (from preferred stock)", None]
+    monkeypatch.setattr(read, "insider_transactions", lambda tickers, start=None, end=None: [
+        _tx("MFM", str(i), date(2026, 11, 1), shares=float(i + 1)) | {"security_title": t} for i, t in enumerate(titles)])
+    assert ownership.insider_buys(["MFM"], today=TODAY)["MFM"]["usd"] == 10.0 * (1 + 5 + 6)
