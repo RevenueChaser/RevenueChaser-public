@@ -547,8 +547,8 @@ AAPL_LEI = "HWUPKR0MPOU8FGXBT394"
 PARENT_ACC = "0000001-26-000001"
 
 
-def _ph(hid, name, cusip, value, lei="N/A"):
-    return (PARENT_ACC, hid, name, lei, name, cusip, "1", "PA", "USD", value, "0.1", "Long", "DBT", "CORP", "US")
+def _ph(hid, name, cusip, value, lei="N/A", category="DBT"):
+    return (PARENT_ACC, hid, name, lei, name, cusip, "1", "PA", "USD", value, "0.1", "Long", category, "CORP", "US")
 
 
 def _write_parent_parquet(rows, day="2026-12-03") -> None:
@@ -708,8 +708,8 @@ def test_a_parent_relationship_with_no_start_date_names_none(sets, monkeypatch):
 
 def _stock_debt(sets, monkeypatch, spine, holds, shares=(), parents=()):
     """``{ticker: (value_usd, via_parent_usd)}`` of one fund's one report (31 Jul 2026) with the debt lines ``holds``
-    ``[(cusip, value, lei)]``, over a spine file of ``[(ticker, cik, cusip, security_type, tier)]``. Each of ``shares``
-    ``(cusip, lei)`` is held on three long-equity lines, which ties the LEI to the CUSIP's ticker; ``parents`` are
+    ``[(cusip, value, lei[, asset category])]``, over a spine file of ``[(ticker, cik, cusip,
+    security_type, tier)]``. Each of ``shares`` ``(cusip, lei)`` is held on three long-equity lines, which ties the LEI to the CUSIP's ticker; ``parents`` are
     GLEIF's ``(child, parent, kind)``."""
     path = serving.live_path("spine")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -717,7 +717,7 @@ def _stock_debt(sets, monkeypatch, spine, holds, shares=(), parents=()):
         con.execute("CREATE TABLE security (ticker TEXT, cik TEXT, cusip TEXT, security_type TEXT, tier TEXT, "
                     "name TEXT)")
         con.executemany("INSERT INTO security VALUES (?, ?, ?, ?, ?, NULL)", spine)
-    debt = [_ph(f"D{i}", f"Issuer {i}", cusip, value, lei) for i, (cusip, value, lei) in enumerate(holds)]
+    debt = [_ph(f"D{i}", f"Issuer {i}", cusip, value, *rest) for i, (cusip, value, *rest) in enumerate(holds)]
     equity = [(PARENT_ACC, f"E{i}{n}", "Share", lei, "Share", cusip, "1", "NS", "USD", "10", "0.1", "Long", "EC",
                "CORP", "US") for i, (cusip, lei) in enumerate(shares) for n in range(3)]
     rows = {"SUBMISSION": [(PARENT_ACC, "28-AUG-2026", "NPORT-P", "31-DEC-2026", "31-JUL-2026")],
@@ -808,6 +808,17 @@ def test_a_line_over_the_counter_is_the_companys_listed_stock(sets, monkeypatch)
     assert _stock_debt(sets, monkeypatch, spine, [("404280AA1", "100", "N/A"), ("G4634UAA1", "6", "N/A"),
                                                   ("555555AA1", "3", L1)],
                        [("222222200", L2)], [(L1, L2, "ULTIMATELY")]) == {"HSBC": (106.0, 0.0), "OTCA": (3.0, 0.0)}
+
+
+def test_a_mortgage_backed_security_is_not_the_companys_debt(sets, monkeypatch):
+    """A claim on a pool of loans (``ABS-MBS``) counts for no company, by its own number, its LEI or its parent; another
+    securitised line (a card or car loan trust) and one with no category stay."""
+    spine = [("BNK", "1", "111111100", "common", "A")]
+    assert _stock_debt(sets, monkeypatch, spine,
+                       [("111111AA1", "10", "N/A"), ("111111AB9", "500", "N/A", "ABS-MBS"),
+                        ("N/A", "600", L1, "ABS-MBS"), ("N/A", "700", L2, "ABS-MBS"), ("N/A", "4", L2, "ABS-O"),
+                        ("111111AC7", "1", "N/A", "")],
+                       [("111111100", L1)], [(L2, L1, "ULTIMATELY")]) == {"BNK": (15.0, 4.0)}
 
 
 def test_debt_is_not_named_after_another_registrants_stock(sets, monkeypatch):

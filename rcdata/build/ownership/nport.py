@@ -1277,7 +1277,8 @@ class Nport:
         """``fund_debt_holding`` (#1925) from every typed quarter with ``debt.parquet``, one quarter at a time: each
         fund's newest report of the quarter (:data:`FUND_KEY`: its series, else its registrant), if it ends no
         earlier than :data:`DEBT_LEAD_MONTHS` before the quarter's first day, and its long holdings with a debt row
-        and a value other than 0, summed per listed company under **one ticker, its stock's** (#3018): the stock of
+        and a value other than 0, a mortgage-backed security left out (``ABS-MBS``: a claim on a pool of home loans, not
+        the company's borrowing), summed per listed company under **one ticker, its stock's** (#3018): the stock of
         the holding's CUSIP-6 (:func:`_stock_of`: the issuer number's own stock, else its registrant's), else of its
         LEI (``_np_lei``), else of its issuer's GLEIF parent (``_np_parent`` #1925: the one ACTIVE ultimate parent that
         started on or before the report date, else the direct parent; a parent whose LEI one ticker carries comes before
@@ -1331,7 +1332,8 @@ class Nport:
                            LEFT JOIN _np_lei lu ON lu.lei = pu.parent_lei
                            LEFT JOIN _np_parent pd ON pd.lei = upper(h.issuer_lei) AND pd.kind = 'direct'
                            LEFT JOIN _np_lei ld ON ld.lei = pd.parent_lei
-                           WHERE h.payoff_profile = 'Long' AND h.currency_value <> 0),
+                           WHERE h.payoff_profile = 'Long' AND h.currency_value <> 0
+                             AND h.asset_cat IS DISTINCT FROM 'ABS-MBS'),
                      n AS (SELECT *, coalesce(own_stock, parent_stock, own_other, parent_other) AS ticker,
                                   CASE WHEN own_stock IS NULL AND (parent_stock IS NOT NULL OR own_other IS NULL)
                                        THEN v ELSE 0 END AS via_parent FROM x)
