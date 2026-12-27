@@ -1104,6 +1104,9 @@ _PREFERRED = ("PreferredStockDividendsIncomeStatementImpact", "PreferredStockDiv
 LESS_MINORITY, GROUP_ALONE = "group less minority", "group"      # ``net_income_from`` of a record
 # #3001: when EPS times the share count is evidence. An EPS under five cents is mostly its own rounding.
 _PROVING_EPS, _PER_SHARE_TOL, _HALF_CENT, _EQUAL_TOL = 0.05, 0.03, 0.005, 0.001
+# #3001: Vivid Seats (SEAT) files its shareholders' line under the minority owners' tag in every report since its 10-K of
+# 2022: {CIK: the day after which a period ends that is read so}. One filer in 2,297 does it, so it is named, not inferred.
+_SWAPPED_SINCE = {"1856031": "2022-10-01"}
 # #3000: the units a filer writes its share count in by mistake (``rcdata/build/fundamentals/facts._share_units``).
 SHARE_SCALES = (1e3, 1e6, 1e-3, 1e-6)
 
@@ -1136,25 +1139,25 @@ def _pick(choices: list[_Fact], lines: list[float]) -> _Fact | None:
 
 
 def _per_share_profit(facts_fn, facts: dict):
-    """A function ``(fact) -> values | None``: what the filer's EPS times its share count says the profit of that fact's
-    period is, one value per EPS (basic, diluted) with its rounding. None without an EPS of ``_PROVING_EPS`` or more."""
+    """A function ``(period, fact) -> (value, rounding) | None``: what the filer's EPS times its share count says the
+    profit of that period is. The basic figures where they are filed: a diluted count can hold the minority owners' units
+    beside their profit (Equity LifeStyle). None without an EPS of ``_PROVING_EPS`` or more."""
     sides = [(facts_fn(facts, [f"WeightedAverageNumberOf{shares}"], "shares"),
               facts_fn(facts, [f"EarningsPerShare{eps}", "EarningsPerShareBasicAndDiluted"], "USD/shares"))
              for shares, eps in (("SharesOutstandingBasic", "Basic"), ("DilutedSharesOutstanding", "Diluted"))]
 
-    def values(period: str, fact: _Fact) -> list[tuple[float, float]] | None:
-        found = []
+    def said(period: str, fact: _Fact) -> tuple[float, float] | None:
         for shares, eps in sides:
             count, per = shares.get(period), eps.get(period)
             if count and per and count[1] == per[1] == fact[1] and count[0] > 0 and abs(per[0]) >= _PROVING_EPS:
-                found.append((per[0] * count[0], max(_PER_SHARE_TOL * abs(per[0]), _HALF_CENT) * count[0]))
-        return found or None
-    return values
+                return per[0] * count[0], max(_PER_SHARE_TOL * abs(per[0]), _HALF_CENT) * count[0]
+        return None
+    return said
 
 
-def _agrees(said: list[tuple[float, float]] | None, value: float) -> bool:
-    """Whether every EPS of ``said`` gives ``value``. The count may be filed in thousands or millions (#3000)."""
-    return bool(said) and all(any(abs(v * scale - value) <= off * scale for scale in (1, *SHARE_SCALES)) for v, off in said)
+def _agrees(said: tuple[float, float], value: float) -> bool:
+    """Whether the EPS gives ``value``. The count may be filed in thousands or millions (#3000)."""
+    return any(abs(said[0] * scale - value) <= said[1] * scale for scale in (1, *SHARE_SCALES))
 
 
 def _equal(a: float, b: float) -> bool:
@@ -1170,73 +1173,102 @@ def _less_all(series: list[dict], period: str, whole: _Fact) -> _Fact | None:
     return functools.reduce(_less, found, whole) if (found := _parts_of(series, period, whole)) else None
 
 
-def _swapped_since(facts: dict) -> str | None:
-    """The day since which the filer puts its shareholders' line under the minority owners' plain tag, None when it does
-    not (#3001). Vivid Seats does since 2023: alone or with the other minority part it is the whole profit, which leaves
-    nobody else, and EPS times shares gives it. The day is the end of the last quarter whose filed ``NetIncomeLoss`` is
-    ``ProfitLoss`` less that tag, so the right zero of a company before its listing stays (TWFG, June 2024)."""
-    own, whole, plain = (_quarterly_facts(facts, [tag], "USD") for tag in ("NetIncomeLoss", "ProfitLoss", _MINORITY_PART))
-    if not plain:
-        return None
-    rests = {p: rest for p, fact in whole.items() if (rest := _less_all([plain], p, fact))}
-    since = max((p for p, rest in rests.items() if p in own and _equal(own[p][0], rest[0])), default="")
-    later = [p for p in rests if p > since and plain[p][0]]
-    said = _per_share_profit(_quarterly_facts, facts) if later else None
-    others = [[_quarterly_facts(facts, [tag], "USD") for tag in tags] for tags in _MINORITY_SETS] if later else []
-    for p in later:
-        whole_less = next((rest for one in others if (rest := _less_all(one, p, whole[p]))), whole[p])
-        if _equal(plain[p][0], whole_less[0]) and _agrees(said(p, plain[p]), plain[p][0]):
-            return since
-    return None
+def _swapped(facts_fn, facts: dict, own: dict[str, _Fact], whole: dict[str, _Fact], since: str) -> dict[str, _Fact]:
+    """The minority owners' plain tag of the periods after ``since`` in which a filer of ``_SWAPPED_SINCE`` puts its
+    shareholders' line there. A period whose own line is ``ProfitLoss`` less that tag is a normal one again."""
+    return {p: fact for p, fact in facts_fn(facts, [_MINORITY_PART], "USD").items() if fact[1] > since
+            and not (p in own and p in whole and _apart(whole[p][0], fact[0])
+                     and _equal(own[p][0], whole[p][0] - fact[0]))}
 
 
-def _put_right(facts_fn, facts: dict, own: dict[str, _Fact], whole: dict[str, _Fact], parts: list[list[dict]],
-               lines: list[dict], preferred: list[dict]) -> tuple[dict[str, _Fact], dict[str, str], set[str]]:
-    """``(the shareholders' part of the periods whose filed line is wrong, where it comes from, the periods in which the
-    minority owners' plain tag holds the shareholders' line)`` (#3001). ``parts`` is that tag, then ``_MINORITY_SETS``.
-
-    A filed ``NetIncomeLoss`` gives way only when the filer's own figures say so together: the line its EPS stands on is
-    ``ProfitLoss``, or that less a minority part, to the rounding, and EPS times the share count gives it too, while the
-    filed line gives neither (Fusemachines, June 2025: filed -0.20 m, the other three -3.79 m). One such period convicts
-    the tag: the EPS line alone is then enough in the filer's other periods, and a fourth quarter taken off nine wrong
-    months is ``ProfitLoss``'s where the year and the three quarters put right say so. A filed line that is ``ProfitLoss``
-    less a minority part stands (DMC Global's EPS counts a redemption value too), and so does one that is the EPS line
-    before preferred dividends (Evolent Health tags the profit after them as ``ProfitLoss``)."""
-    plain, *others = parts
-    since = _swapped_since(facts)
-    if since is not None:
-        def after(fact: _Fact) -> bool:
-            info = fact.info       # a derived quarter mixes the year to date's reports: the whole of it must be later
-            return (((info.get("ytd") or {}) if info.get("derived") else info).get("start") or "") > since
-        right = {p: f for p, f in plain[0].items() if after(f)}
-        swapped, source = set(right), {}
-        for period in own.keys() & whole.keys() - swapped:      # a fourth quarter: that tag has no nine months
-            rest = next((r for one in others if (r := _less_all(one, period, whole[period]))), None)
-            if rest and after(whole[period]):
-                right[period], source[period] = rest, LESS_MINORITY
-        return right, source, swapped
-    said, right, source, proven = _per_share_profit(facts_fn, facts), {}, {}, False
-    for period in own.keys() & whole.keys():
-        fact, group = own[period], whole[period]
-        line = next(iter(_parts_of(lines, period, group)), None)
-        if line is None or not line[0] or not _same_span(fact, group):
-            continue
+def _contradicted(facts_fn, facts: dict):
+    """``(proven, unsaid, source)`` of the periods whose filed ``NetIncomeLoss`` is not the line the EPS stands on: the
+    shareholders' part where EPS times shares gives it and not the filed line, the same where there is no EPS or it
+    gives both, and where each comes from."""
+    own, whole, *lines = (facts_fn(facts, [tag], "USD") for tag in ("NetIncomeLoss", "ProfitLoss", *_EPS_LINES))
+    line_of = {p: next(iter(_parts_of(lines, p, fact)), None) for p, fact in own.items()}
+    proven, unsaid, source = {}, {}, {}
+    # A fourth quarter nobody files is the year's matter: ``_fourth_quarters``.
+    candidates = {p for p, line in line_of.items() if line and line[0] and _apart(own[p][0], line[0])
+                  and p in whole and _same_span(own[p], whole[p]) and not _is_year_less_nine_months(own[p])}
+    if candidates:
+        said = _per_share_profit(facts_fn, facts)
+        parts = [[facts_fn(facts, [tag], "USD") for tag in tags] for tags in ((_MINORITY_PART,), *_MINORITY_SETS)]
+        dividends = [facts_fn(facts, [tag], "USD") for tag in _gaap(facts) if "Dividend" in tag]
+    for period in candidates:
+        fact, group, line = own[period], whole[period], line_of[period]
         rests = [r for one in parts if (r := _less_all(one, period, group))]
         found = next((c for c in (*rests, group) if _equal(c[0], line[0])), None)
-        if (found is None or not _apart(fact[0], found[0]) or any(_equal(fact[0], r[0]) for r in rests)
-                or any(_equal(fact[0] - abs(p[0]), line[0]) for p in _parts_of(preferred, period, group))):
+        if found is None or any(_equal(fact[0], r[0]) for r in rests) or any(
+                _equal(abs(fact[0] - line[0]), abs(d[0])) for d in _parts_of(dividends, period, group)):
             continue
-        right[period], source[period] = found, GROUP_ALONE if found is group else LESS_MINORITY
-        proven = proven or (_agrees(said(period, fact), found[0]) and not _agrees(said(period, fact), fact[0]))
-    if not proven:
-        return {}, {}, set()
-    for period in own.keys() & whole.keys() - right.keys():      # a fourth quarter: the year less nine wrong months
-        fact, group, year = own[period], whole[period], own[period].info.get("ytd") or {}
-        if fact.info.get("derived") and year.get("months") == 12 and _same_span(fact, group):
-            rest = [f[0] for p, f in {**own, **right}.items() if year["start"] < p < period]
-            if len(rest) == 3 and _apart(fact[0], group[0]) and _equal(year["val"] - sum(rest), group[0]):
-                right[period], source[period] = group, GROUP_ALONE
-    return right, source, set()
+        says = said(period, fact)
+        filed, other = (says and _agrees(says, value) for value in (fact[0], found[0]))
+        if other and not filed:
+            proven[period] = found
+        elif not says or filed and other:
+            unsaid[period] = found
+        source[period] = GROUP_ALONE if found is group else LESS_MINORITY
+    return proven, unsaid, source
+
+
+def _is_year_less_nine_months(fact: _Fact) -> bool:
+    return bool(fact.info.get("derived")) and (fact.info.get("ytd") or {}).get("months") == 12
+
+
+def _put_right(facts: dict) -> tuple[dict, dict]:
+    """The years and the quarters whose filed ``NetIncomeLoss`` is not the shareholders' part (#3001), each as ``({period:
+    that part}, {period: where it comes from}, the periods in which the minority owners' plain tag holds it)``.
+
+    A filed line gives way only when the filer's own figures say so together: the line its EPS stands on is
+    ``ProfitLoss``, or that less a minority part, to the rounding, and EPS times the share count gives it too and not the
+    filed line (Fusemachines, June 2025: filed -0.20 m, the other three -3.79 m). A period without a usable EPS follows
+    once another one, year or quarter, is proven; one whose EPS gives the filed line, or neither, stands (Herc Holdings,
+    June 2015). So does a filed line that is ``ProfitLoss`` less a minority part (DMC Global's EPS counts a redemption
+    value too), and one that a dividend of the period separates from the EPS line (Evolent Health).
+    A fourth quarter nobody files is the year less its three quarters, and a fiscal year that does not fit its quarters
+    afterwards keeps everything it filed (WEX 2016)."""
+    passes = (_annual_facts, _quarterly_facts)
+    found = [_contradicted(fn, facts) for fn in passes]
+    (years, of_year), (quarters, of_quarter) = [
+        ({**proven, **(unsaid if any(f[0] for f in found) else {})}, source) for proven, unsaid, source in found]
+    since = _SWAPPED_SINCE.get(str(facts.get("cik") or "").lstrip("0"))
+    if not (years or quarters or since):
+        return ({}, {}, set()), ({}, {}, set())
+    (own_years, whole_years), (own, whole) = [[fn(facts, [tag], "USD") for tag in ("NetIncomeLoss", "ProfitLoss")]
+                                              for fn in passes]
+    swapped = [_swapped(fn, facts, *filed, since) if since else {}
+               for fn, filed in zip(passes, ((own_years, whole_years), (own, whole)))]
+    years.update(swapped[0])
+    quarters.update({p: f for p, f in swapped[1].items() if not _is_year_less_nine_months(f)})
+    lines, *parts = [[_quarterly_facts(facts, [tag], "USD") for tag in tags]
+                     for tags in (_EPS_LINES, (_MINORITY_PART,), *_MINORITY_SETS)]
+    for key, year in {**own_years, **years}.items():
+        start, known = year.info.get("start") or year[1], {**own, **quarters}
+        inside = sorted(p for p in known.keys() | whole.keys() if start < p <= year[1])
+        if (len(inside) != 4 or inside[-1] != year[1] or not known.keys() >= set(inside[:3])
+                or not (key in years or quarters.keys() & set(inside))):
+            continue
+        *three, last = inside
+        rest, fact = year[0] - sum(known[p][0] for p in three), known.get(last) or whole[last]
+        if key in swapped[0]:
+            adds_up = True
+        elif fact.info.get("derived"):
+            group = whole.get(last)
+            shown = [f[0] for f in _parts_of(lines, last, fact)] + ([group[0], *(
+                r[0] for one in parts if (r := _less_all(one, last, group)))] if group else [])
+            adds_up = any(abs(rest - v) <= _NO_MINORITY_TOL * max(abs(year[0]), abs(v)) for v in shown)
+        else:
+            adds_up = abs(rest - fact[0]) <= _NO_MINORITY_TOL * max(abs(year[0]), abs(fact[0]))
+        if not adds_up:
+            years.pop(key, None)
+            for p in inside:
+                quarters.pop(p, None)
+        elif fact.info.get("derived"):
+            newest = max((f.info for f in (year, *(known[p] for p in three))), key=lambda i: (i["filed"], i["accn"]))
+            quarters[last] = _Fact(rest, last, {**fact.info, "filed": newest["filed"], "accn": newest["accn"],
+                                                "ytd": None})
+    return (years, of_year, set(swapped[0])), (quarters, of_quarter, set(swapped[1]))
 
 
 def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple[dict[str, _Fact], dict[str, str]]:
@@ -1266,9 +1298,9 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
              or all(abs((_date.fromisoformat(fact[1]) - day).days) > _TWIN_DAYS for day in taken)}
     plain, *others = ([facts_fn(facts, [tag], "USD") for tag in tags] for tags in ((_MINORITY_PART,), *_MINORITY_SETS))
     eps_lines, preferred = ([facts_fn(facts, [tag], "USD") for tag in tags] for tags in (_EPS_LINES, _PREFERRED))
-    right, source, swapped = _put_right(facts_fn, facts, own, whole, [plain, *others], eps_lines, preferred)
+    right, source, swapped = _put_right(facts)[facts_fn is _quarterly_facts]
     plain = [{p: f for p, f in one.items() if p not in swapped} for one in plain]
-    out = {**own, **right}
+    out, source = {**own, **right}, {p: source.get(p, LESS_MINORITY) for p in right}
 
     def of(series: list[dict], period: str) -> list[_Fact]:
         return [f for one in series if (f := one.get(period)) and _same_span(f, whole[period])]

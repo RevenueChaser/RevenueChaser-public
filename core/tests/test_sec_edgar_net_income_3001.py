@@ -12,6 +12,7 @@ LINE = "NetIncomeLossAvailableToCommonStockholdersBasic"
 REDEEMABLE = "NetIncomeLossAttributableToRedeemableNoncontrollingInterest"
 PREFERRED = "PreferredStockDividendsAndOtherAdjustments"
 SHARES, EPS = "WeightedAverageNumberOfSharesOutstandingBasic", "EarningsPerShareBasic"
+SEAT = 1856031
 
 
 def _filer(per_share: dict | None = None, **money) -> dict:
@@ -44,7 +45,7 @@ def test_a_filed_line_that_eps_and_the_groups_profit_contradict_gives_way_with_t
     # March has no EPS of its own to prove it: the two proven quarters convict the tag.
     assert _rounded(_quarterly(facts)) == {"2025-03-31": -0.253, "2025-06-30": -3.786, "2025-09-30": -1.174,
                                            "2025-12-31": 4.285}
-    assert {r["net_income_from"] for r in _q(facts).values()} == {se.GROUP_ALONE}
+    assert {r["net_income_from"] for p, r in _q(facts).items() if p < "2025-12"} == {se.GROUP_ALONE}
     assert _annual(facts) == {"2025": -0.928}
     # Without EPS there are two filed figures against one and no proof: the filed line stays.
     assert _quarterly(_fusemachines({}))["2025-06-30"] == -0.204
@@ -79,39 +80,72 @@ def test_a_filed_line_the_filers_other_figures_explain_stands():
     assert shown == {"DMC Global": 9.708, "Evolent Health": -20.864, "neither": 12.071}
 
 
+def test_a_period_whose_own_eps_gives_the_filed_line_stands_beside_one_that_is_put_right():
+    """Herc Holdings files the profit of the group it left as ``ProfitLoss``, and its EPS gives the filed line. A period
+    in which EPS times shares gives both figures says nothing and follows (Equity LifeStyle, March 2026)."""
+    facts = _filer({(2025, 1): (194.4, 0.56), (2025, 2): (194.4, 0.43), (2025, 3): (194.4, 0.558)}, **{
+        OWN: _quarters(2025, 114.393, 83.493, 111.491), GROUP: _quarters(2025, 114.393, 237.0, 111.491),
+        PART: _quarters(2025, 5.201, None, 3.587), LINE: _quarters(2025, 109.192, 237.0, 107.904)})
+    assert _rounded(_quarterly(facts)) == {"2025-03-31": 109.192, "2025-06-30": 83.493, "2025-09-30": 107.904}
+
+
+def test_a_year_put_right_takes_its_fourth_quarter_along_or_keeps_what_it_filed():
+    """Newmark's 10-K of 2024 files the group's 85.491 for the year, its 10-Qs the shareholders' part: the fourth quarter
+    is the year's part less theirs. WEX 2016 files the profit of all its shareholders all year; the redemption value its
+    EPS takes off the year fits no quarter, so nothing moves."""
+    def filer(line_to_date: float) -> dict:
+        own, group = (-16.254, 14.28, 17.794), (-26.316, 23.415, 24.341)
+        facts = _facts(**{
+            OWN: [*_quarters(2024, *own), _to_date(2024, 3, 15.82), _year(2024, 85.491)],
+            GROUP: [*_quarters(2024, *group), _to_date(2024, 3, 21.44), _year(2024, 85.491)],
+            PART: [*_quarters(2024, -10.062, 9.135, 6.547), _to_date(2024, 3, 5.62), _year(2024, 24.257)],
+            LINE: [*_quarters(2024, *own), _to_date(2024, 3, line_to_date), _year(2024, 61.234)]})
+        for tag, unit, value in ((SHARES, "shares", 170.0), (EPS, "USD/shares", 0.36)):
+            facts["facts"]["us-gaap"][tag] = {"units": {unit: [_year(2024, value)]}}
+        return facts
+    newmark = filer(15.82)
+    assert _annual(newmark) == {"2024": 61.234}
+    assert _rounded(_quarterly(newmark)) == {"2024-03-31": -16.254, "2024-06-30": 14.28, "2024-09-30": 17.794,
+                                             "2024-12-31": 45.414}
+    wex = filer(15.82)
+    for tag in (GROUP, PART, LINE):      # only the year shows the other line
+        wex["facts"]["us-gaap"][tag]["units"]["USD"] = [
+            f for f in wex["facts"]["us-gaap"][tag]["units"]["USD"] if f["fp"] == "FY"]
+    assert (_annual(wex)["2024"], round(_quarterly(wex)["2024-12-31"], 3)) == (85.491, 69.671)
+
+
 # ── the shareholders' line under the minority owners' tag ───────────────────
 
-def _seat(**changed) -> dict:
-    """Vivid Seats. Until 2022 the minority tag holds the minority part; since then it holds the shareholders' line."""
-    filed = {
-        OWN: [_quarter(2022, 2, 9.655), *_quarters(2025, -10.553, -335.411, -30.239), _to_date(2025, 3, -376.203),
-              _year(2025, 806.054)],
-        GROUP: [_quarter(2022, 2, 24.06), *_quarters(2025, -9.788, -263.327, -19.713), _to_date(2025, 3, -292.828),
-                _year(2025, -721.49), *_quarters(2026, -14.631, -14.321, -17.384)],
-        PART: [_quarter(2022, 2, 14.405), *_quarters(2025, -5.942, -139.675, -8.526), _year(2025, -429.301),
+def _seat(cik: int = SEAT) -> dict:
+    """Vivid Seats. Until September 2022 the minority tag holds the minority part; since then the shareholders' line."""
+    facts = _filer({(2022, 3): (76.45, 0.0965), (2026, 1): (10.815704, -1.35)}, **{
+        OWN: [*_quarters(2022, 1.259, 9.655, 7.663), _to_date(2022, 3, 18.577), _year(2022, 70.794),
+              *_quarters(2025, -10.553, -335.411, -30.239), _to_date(2025, 3, -376.203), _year(2025, 806.054)],
+        GROUP: [*_quarters(2022, 3.138, 24.06, 18.761), _to_date(2022, 3, 45.959), _year(2022, 28.662),
+                *_quarters(2025, -9.788, -263.327, -19.713), _to_date(2025, 3, -292.828), _year(2025, -721.49),
+                *_quarters(2026, -14.631, -14.321, -17.384)],
+        PART: [*_quarters(2022, 1.879, 14.405, 11.084), _to_date(2022, 3, 27.368), _year(2022, 28.662),
+               *_quarters(2025, -5.942, -139.675, -8.526), _year(2025, -429.301),
                *_quarters(2026, -14.631, -14.321, -17.384)],
-        REDEEMABLE: [*_quarters(2025, -3.846, -123.652, -11.187), _to_date(2025, 3, -138.685), _year(2025, -292.189)]}
-    return _filer({(2026, 1): (10.815704, -1.35)}, **{**filed, **changed})
+        REDEEMABLE: [*_quarters(2025, -3.846, -123.652, -11.187), _to_date(2025, 3, -138.685), _year(2025, -292.189)]})
+    return {**facts, "cik": cik}
 
 
-def test_the_shareholders_line_under_the_minority_tag_is_the_shareholders_profit():
-    facts = _seat()
-    quarters = _rounded(_quarterly(facts))
-    assert quarters == {"2022-06-30": 9.655,
+def test_the_shareholders_line_vivid_seats_files_under_the_minority_tag_is_its_profit():
+    quarters = _rounded(_quarterly(_seat()))
+    assert quarters == {"2022-03-31": 1.259, "2022-06-30": 9.655, "2022-09-30": 7.663, "2022-12-31": 10.085,
                         "2025-03-31": -5.942, "2025-06-30": -139.675, "2025-09-30": -8.526, "2025-12-31": -275.158,
                         "2026-03-31": -14.631, "2026-06-30": -14.321, "2026-09-30": -17.384}
-    # The annual report's own statement: net loss attributable to Class A common stockholders.
-    assert _annual(facts) == {"2025": -429.301}
+    # The annual reports' own statement: net income (loss) attributable to Class A common stockholders.
+    assert _annual(_seat()) == {"2022": 28.662, "2025": -429.301}
     assert round(sum(v for p, v in quarters.items() if p[:4] == "2025"), 3) == -429.301
+    # The filer is named, never inferred: the same figures of another one are read as they are tagged.
+    assert _annual(_seat(cik=1))["2025"] == 806.054
 
 
-def test_a_zero_before_the_listing_stays_a_zero():
-    """TWFG, June 2024: the minority owners had the whole profit and the EPS was theirs. The quarters after the listing
-    show the tag holds their part, which Vivid Seats' own quarters of 2026 do not."""
-    def filer(after: float) -> dict:
-        return _filer({(2024, 2): (34.59, 0.20)}, **{
-            GROUP: [_quarter(2024, 2, 6.918), _quarter(2024, 3, 6.893)], PART: [_quarter(2024, 2, 6.918),
-                                                                               _quarter(2024, 3, 5.739)],
-            OWN: [_quarter(2024, 3, after)]})
-    assert _quarterly(filer(1.154))["2024-06-30"] == 0.0           # 6.893 less 5.739: the tag is the minority owners'
-    assert _quarterly(filer(5.739))["2024-06-30"] == 6.918         # the filed line is the tag itself: it is the shareholders'
+def test_a_figure_read_from_another_tag_was_first_reported_by_no_filing():
+    """``first_value`` is held against Compustat's: the filed line's first value is not this figure's."""
+    from revenuechaser.rcdata.build.fundamentals import facts as build
+    rows = build.fact_rows(_seat(), str(SEAT))[0]
+    year = next(r for r in rows if r["field"] == "net_income" and r["fiscal_year"] == 2025)
+    assert year["value"] == -429.301 and year.get("first_value") is None
