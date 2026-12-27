@@ -39,12 +39,12 @@ from . import common, facts, filings, ixbrl
 SIDECAR = "own_xbrl.json"
 FORM = "20-F"
 HYPERINFLATION = frozenset({"ARS", "TRY"})
-#: Companies whose new report waits, and why. MindWalk, Bioceres, Moolec and Australian Oilseeds restated a year they
-#: reported by quarters, so a quarter would be the new year less the old nine months. Amber International moved to IFRS,
-#: which drops its years to 2024 (``facts.as_gaap``). Measured 26 Dec 2026 on every company with a missing 20-F.
+#: Companies whose new report waits, and why (measured 26 and 27 Dec 2026 on every company with a missing 20-F).
+#: MindWalk, Bioceres, Moolec and Australian Oilseeds restated a year they reported by quarters, so a quarter would be the
+#: new year less the old nine months. Amber International, IONEER, Akanda and INTERCURE would lose right older values.
 #: shortcut: a list, not a rule; each issue removes its own.
 LEFT_OUT = {**dict.fromkeys(("1715925", "1769484", "1937737", "1959994"), "mixed quarters (#2973)"),
-            "1697818": "older years would go (#3141)"}
+            **dict.fromkeys(("1697818", "1896084", "1888014", "1857030"), "older values would go (#3141)")}
 #: Every us-gaap tag of the minority owners' part of the profit (``sec_edgar._net_income`` takes it out of the group's).
 _MINORITY = frozenset({sec_edgar._MINORITY_PART, *(tag for tags in sec_edgar._MINORITY_SETS for tag in tags)})
 #: The tags the served fields are read from, per taxonomy; the last three make a bank's top line (``facts``).

@@ -266,7 +266,7 @@ def test_a_us_gaap_minority_part_lost_or_unread_costs_the_report(minority):
 
 @pytest.mark.parametrize("waits", ["1769484", "1697818"])
 def test_a_company_whose_report_would_harm_older_figures_waits(monkeypatch, waits):
-    # Bioceres: a year restated after its quarters (#2973). Amber International: its US GAAP years would go (#3141).
+    # Bioceres: a year restated after its quarters (#2973). Amber International: its years to 2024 would go (#3141).
     _on_disk(_report(REVENUE))
     assert ("revenue", YEAR[1]) in _typed()
     monkeypatch.setitem(globals(), "CIK", waits)
