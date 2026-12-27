@@ -253,10 +253,18 @@ _SIDE_AFTER = re.compile(
     r"(?:\s+(?:year[- ](?:over|on)[- ]year|y/?o/?y|organic|constant[- ]currency|reported|annual|net|sales|revenue|"
     rf"comparable|adjusted))*\s+(?:(?P<up>above|ahead of|higher|better|{_UP})|(?P<down>below|behind|lower|worse|fewer|{_DOWN}))\b",
     re.I)
+#: "Revenue was higher by 8% year over year": the word before the figure.
+_HIGHER_BY = re.compile(rf"\b(?:(?P<up>higher)|(?P<down>lower)) by\s*{_ABOUT}$", re.I)
+#: A profit's name: its figure in brackets is a loss, which a cost's or a payment's is not. A name that says "loss" has the side in it.
+_PROFIT = re.compile(r"\b(?:income|earnings|profit|eps|ebitda|ebit|ffo|cash flows?|margins?)\b", re.I)
+_OR_LOSS = re.compile(r"\(\s*loss(?:es)?\s*\)", re.I)
+#: The company's own verb on its guide ("we are lowering our full-year outlook"); "lower near-term expectations" is none.
+_GUIDE_RAISED, _GUIDE_CUT = (re.compile(rf"\b(?:{verbs})\s+(?:[\w'’,-]+ ){{0,8}}?(?:guidance|outlook|forecast)\b", re.I)
+                             for verbs in ("rais(?:ed|es|ing)|increas(?:ed|es|ing)", "lower(?:ed|s|ing)|reduc(?:ed|es|ing)|cut(?:s|ting)|trimm(?:ed|ing)"))
 #: The same period of last year, the one comparison a key number's ``change`` may have.
 _LAST_YEAR = re.compile(
     r"year[- ](?:over|on)[- ]year|\by/?o/?y\b|(?:prior|last|previous)[- ](?:fiscal )?year(?![- ]end)|"
-    r"a year (?:ago|earlier)|year[- ]ago|"
+    r"a year (?:ago|earlier)|year[- ](?:ago|earlier)|"
     r"\b(?:compared (?:to|with)|relative to|versus|vs\.?|from|over) (?:[$€£]?\d[\d.,]*\s*(?:%|percent|cents|thousand|million|"
     r"billion)? (?:in|for) )?(?:the )?(?:same (?:quarter|period)|"
     r"(?:(?:three|3) months|(?:fiscal )?quarter|period) ended (?P<ended>[a-z]+\.? \d\d?, 20[1-3]\d)|(?:fiscal )?(?P<year>20[1-3]\d)\b(?! (?:new|customers|stores|units|employees|locations|levels?)\b))", re.I)
@@ -892,7 +900,9 @@ def _as_written(field: str, item: dict, src: dict[str, tuple[str, str]]) -> dict
         kept = [part for part in parts if _line_stands(part, quote, text)]
         return {**item, key: "; ".join(kept)} if kept and len(kept) < len(parts) else item
     if field == "guide":
-        item = _guide_ends(item, src)
+        item = _guide_ends(_losses(item, ("low", "high")), src)
+    if field == "key_numbers":
+        item = _losses(item, ("value", "prior"))
     if field == "guide" and None not in (item["low"], item["high"]) and item["low"] < item["high"] and _PLUS_MINUS.search(quote):
         middle, spread = round((item["low"] + item["high"]) / 2, 6), round((item["high"] - item["low"]) / 2, 6)
         if numbers_written([middle, spread], quote, unit):
@@ -910,6 +920,23 @@ def _as_written(field: str, item: dict, src: dict[str, tuple[str, str]]) -> dict
         if item["change"] is not None and not numbers_written([item["value"]], quote, unit) and numbers_written([item["change"]], quote) and _tells(item["name"], quote, abs(item["change"])):
             return {**item, "value": None, "value_high": None, "prior": None}   # the level is another sentence's; the change is this one's
     return item
+
+
+def _losses(item: dict, keys: tuple[str, str]) -> dict:
+    """An item whose profit the quote writes in brackets of its own ("net income was $(5.2) million") and the model gave without
+    the minus, with it; "$1.09 billion ($2.54 per share)" is no loss, and "$(2) - $2 million" has the figure on both sides."""
+    name = _OR_LOSS.sub(" ", item.get("name") or item.get("metric") or "")
+    if not _PROFIT.search(name) or re.search(r"\bloss", name, re.I):
+        return item
+    out, quote = dict(item), item["quote"]
+    for k in keys:
+        at = _figure(item[k], quote, "%" in item["unit"], unit=item["unit"]) if item[k] is not None and item[k] > 0 else None
+        if (at and re.search(r"\(\s*[$€£]?\s*$", quote[:at.start()]) and re.match(r"\s*%?\s*\)", quote[at.end():])
+                and not _figure(item[k], quote[at.end():], "%" in item["unit"], unit=item["unit"])):
+            out[k] = -item[k]
+    if keys[0] == "low" and None not in (out["low"], out["high"]) and out["low"] > out["high"]:
+        out["low"], out["high"] = out["high"], out["low"]
+    return out
 
 
 def _rounded(value: float, quote: str, unit: str) -> float | None:
@@ -1123,7 +1150,7 @@ def _change_sign(size: float, quote: str, percent: bool) -> str:
     at = _figure(size, quote, percent)
     before = quote[:at.start()] if at else ""
     m = at and (_SIDE_AFTER.match(quote, at.end()) or _MOVED_TO.search(before) or _MOVED_OR.search(before)
-                or _MOVED_AND.search(before))
+                or _MOVED_AND.search(before) or _HIGHER_BY.search(before))
     return "" if not m else "+" if m["up"] else "−"
 
 
@@ -1552,7 +1579,9 @@ def check(answer: dict | None, message: str) -> dict | None:
     out["management_change"] = [{**m, "item_502": officers} for m in out["management_change"]]
     d = dict(answer.get("guide_direction") or {})
     if d.get("value") and d["value"] != "none":
-        why = _why_not("guide_direction", d, src, read_as)
+        sides = (bool(_GUIDE_RAISED.search(d["quote"])), bool(_GUIDE_CUT.search(d["quote"])))
+        why = _why_not("guide_direction", d, src, read_as) or (
+            "its quote says the other side" if sides == {"raise": (False, True), "cut": (True, False)}.get(d["value"]) else "")
         if why:
             dropped.append({"field": "guide_direction", "index": 0, "why": why})
             d = {"value": "", "source": "", "quote": ""}

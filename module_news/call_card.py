@@ -101,7 +101,9 @@ def guide_value(g: dict) -> tuple[str, bool]:
     if g.get("words") and low is None and high is None:
         return g["words"], True
     point = low is not None and high in (None, low) or high is not None and low is None
-    if point and not g.get("spread") and call_read.a_range(g.get("quote") or ""):
+    # A range, or a figure that the words leave open to one side ("up to 2 gigawatts"), is never shown as a plain number.
+    if point and not g.get("spread") and (call_read.a_range(g.get("quote") or "")
+                                          or low is not None and high is not None and call_read.one_end(low, g.get("quote") or "", g.get("unit") or "")):
         return g.get("quote") or "", True
     text = _amount(low if low is not None else high, g.get("unit") or "", high)
     if (low is None) != (high is None):
@@ -184,7 +186,8 @@ def _direction(answer: dict) -> str:
 
 
 def _second_looks(rows: list[dict]) -> dict[str, dict]:
-    """The second look at each of these ``earnings.call`` rows that needs one and has an audited one of the same call, by CIK."""
+    """The second look at each of these ``earnings.call`` rows that needs one and has an audited one of the same call, by CIK.
+    A look from before the call was read again still counts: it judged that call's own lines and was never told the first direction."""
     from revenuechaser.rcdata import read
     calls = {str(r["cik"]): r.get("accession") for r in rows if r.get("prompt_version") in SECOND_LOOK}
     return {str(r["cik"]): r["answer"] for r in (read.sec_reads(list(calls), SECOND) if calls else [])

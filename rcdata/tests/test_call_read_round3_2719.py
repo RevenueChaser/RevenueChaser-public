@@ -150,10 +150,10 @@ def test_a_guides_basis_and_unit_come_from_its_quote_or_the_head_of_its_table():
         ("unspecified", "USD billion"), ("adjusted", "%"), ("adjusted", "%"), ("unspecified", "billion shares")]
 
 
-def direction(value: str, *moves: tuple[str, str, str]) -> str:
-    said = "We now expect EPS of $2 and sales of $5 billion."
+def direction(value: str, *moves: tuple[str, str, str], quote: str = "We now expect EPS of $2") -> str:
+    said = f"We now expect EPS of $2 and sales of $5 billion. {quote}."
     listed = [{"metric": metric, "of": of, "was": "now expect", "now": "", "for_company": side} for metric, of, side in moves]
-    return check(said=said, guide_direction={"moves": listed, "value": value, "source": "T0", "quote": "We now expect EPS of $2"})["guide_direction"]["value"]
+    return check(said=said, guide_direction={"moves": listed, "value": value, "source": "T0", "quote": quote})["guide_direction"]["value"]
 
 
 def test_the_guides_direction_is_what_its_changed_lines_say():
@@ -162,6 +162,48 @@ def test_the_guides_direction_is_what_its_changed_lines_say():
     assert direction("raise", ("EPS", "company", "same")) == "", "a raise that no line of the guide shows"
     assert direction("raise", sales_down) == "", "two answers that contradict each other are no answer"
     assert direction("reaffirm") == "reaffirm" and direction("initiate") == "initiate"
+
+
+def test_a_direction_whose_own_quote_says_the_other_side_is_dropped():
+    eps_up, eps_down = ("EPS", "company", "better"), ("EPS", "company", "worse")
+    assert direction("raise", eps_up, quote="we are cutting our full-year outlook") == ""
+    assert direction("cut", eps_down, quote="we are raising our full-year guidance") == ""
+    assert direction("raise", eps_up, quote="we are raising our full-year guidance") == "raise"
+    # both words, or a word on something else than the guide, say nothing against it
+    assert direction("raise", eps_up, quote="we are raising our EPS guidance and lowering our capex guidance") == "raise"
+    assert direction("raise", eps_up, quote="despite lower near-term expectations for our heritage operations") == "raise"
+
+
+@pytest.mark.parametrize(("name", "quote", "value", "prior", "kept"), [
+    ("Net income (loss)", "Net income was $(5.2) million compared to $(2.0) million last year", 5.2, 2.0, (-5.2, -2.0)),
+    ("Net income (loss)", "Net income was $(5.2) million compared to $2.0 million last year", -5.2, None, (-5.2, None)),
+    # a name that says "loss" has the side in it, and brackets around a remark are none around the figure
+    ("Net loss", "Net loss was $(5.2) million compared to $(2.0) million last year", 5.2, 2.0, (5.2, 2.0)),
+    ("Net income", "Net income ($5.2 million this quarter) was $2.0 million last year", 5.2, 2.0, (5.2, 2.0)),
+    ("Purchases of equipment", "Purchases of equipment were $(5.2) million compared to $(2.0) million last year", 5.2, 2.0, (5.2, 2.0)),
+])
+def test_a_profit_in_brackets_is_a_loss(name, quote, value, prior, kept):
+    got = number("Results\n\n" + quote, quote, value, "R2", name=name, unit="USD million", prior=prior)
+    assert got is not None and (got["value"], got["prior"]) == kept
+
+
+def test_a_guided_loss_in_brackets_keeps_its_side_and_order():
+    def guided(quote: str, low: float, high: float) -> list[tuple]:
+        return [(g["low"], g["high"]) for g in check(said=quote, guide=[
+            {"metric": "Adjusted EBITDA", "period": "FY2026", "unit": "USD million", "low": low, "high": high, "source": "T0", "quote": quote}])["guide"]]
+    assert guided("We expect Adjusted EBITDA of $(26) million to $(22) million.", 26, 22) == [(-26, -22)]
+    assert guided("We expect Adjusted EBITDA of $(26) million to $(22) million.", 22, 26) == [(-26, -22)]
+    assert guided("We expect Adjusted EBITDA of $(2) million to $2 million.", -2, 2) == [(-2, 2)], "the figure stands on both sides"
+
+
+@pytest.mark.parametrize(("quote", "change"), [
+    ("Revenue was $100 million, higher by 8% year over year", 8), ("Revenue was $100 million, lower by 8% year over year", -8),
+    ("Revenue was $100 million, an increase of 8% from the year-earlier quarter", 8),
+    ("Revenue was $100 million, higher by 8% from the second quarter", None),
+])
+def test_a_change_from_the_year_earlier_quarter_keeps_its_sign(quote, change):
+    got = number("Results\n\n" + quote, quote, 100, "R2", name="Revenue", unit="USD million", change=8, change_unit="%")
+    assert got is not None and got["change"] == change
 
 
 def test_a_parts_guide_does_not_turn_the_companys():
