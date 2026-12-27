@@ -258,6 +258,7 @@ def test_since_er_starts_before_the_report(tmp_path, timing, accepted, base, kno
     p._releases = {"ZQAA": [_ny(*accepted)] if accepted else []}
     card = p._score("ZQAA")
     assert card.last_er_label == base and card.return_since_er.startswith(f"{base} M: ")
+    assert card.report_time_label == (("AM" if base == "12-16" else "PM") if known else "—"), "two sessions on one card"
     page = [*radar_rows.cards()[:1]]
     page[0].since_er_chart = card.since_er_chart
     cell = v2_split.read_page(radar_rows.write_page(tmp_path / "page.html", page))["sections"][0]["rows"][0]["cells"]["sinceEr"]

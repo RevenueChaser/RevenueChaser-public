@@ -765,6 +765,8 @@ class EarningsPipeline:
         # ── Price Action ──
         # The company's own 8-K says whether the report came before the open; the calendar often has no time (#2990).
         released = shown.release_time(own_day, report_time_raw, (self._releases or {}).get(ticker.upper()))
+        if released and own_day == report_date:
+            report_time_label = "AM" if released == "bmo" else "PM"      # the day cell, Trade By and this return say one session
         price_changes = _compute_price_action(ohlc, own_day, released)
         return_since_er, last_er_label, since_er_chart = _compute_return_since_er(hist, closes, ohlc, since_day, released)
 
