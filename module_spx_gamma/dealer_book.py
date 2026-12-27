@@ -3,7 +3,7 @@
 Black-Scholes greeks (r = 0, no dividend) from each UW contract's own IV, summed over open interest x 100. Assumption
 (a): dealers long calls and short puts (UW's own sign convention); (b): dealers short every option. Units: gamma is
 dollar GEX per 1 % move (gamma x S^2 x 1 %), vanna dollar delta per IV point, charm dollar delta per day; vomma,
-zomma and speed are share-unit sums, read for their sign. The chain is the Fetch's front and target-Friday chains.
+zomma and speed are share-unit sums, read for their sign. The chain is the Fetch's front and target-day chains.
 """
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def dealer_book(chain_rows: list[dict], spot: float | None, asof_date: str) -> d
         if not oi or not iv or not k or cp not in ("C", "P") or not e:
             continue
         if (e, k, cp) in seen:
-            continue    # the 0DTE fallback chain (no expiry) also holds the target Friday's contracts
+            continue    # the 0DTE fallback chain (no expiry) also holds the target day's contracts
         days = (date.fromisoformat(e) - base).days
         years = max(days, 0.5) / 365.0
         g = bs_greeks(spot, k, years, iv, cp)

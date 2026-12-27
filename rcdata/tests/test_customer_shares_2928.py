@@ -1,0 +1,176 @@
+"""#2928: a customer's share is kept only when the text and a second source give it alike. Companies are made up, except in
+``fixtures/customer_shares_2928.json``: what the model said of 20 annual reports, their tags (both SEC text), and the shares
+the trial's frozen script kept (``join_2928.py``, sha256 f83e3b10...), without the data vendor's rows."""
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from revenuechaser.rcdata import customer_shares as cs
+from revenuechaser.rcdata.build.fundamentals import ixbrl
+
+from . import fund_fixture as fx
+
+END = date(2025, 12, 31)
+
+
+def _said(party, percent, **kw):
+    return {"quote": f"{party} accounted for {percent}% of our revenue.", "heading": "", "percent": percent, "party": party,
+            "party_is": "one customer", "of": "total revenue", "period": "full year", "year": 2025, **kw}
+
+
+def _tag(customer, share, **kw):
+    return {"customer": customer, "share": share, "end": "2025-12-31", "year_long": True, "benchmark": "revenue",
+            "type": "us-gaap:CustomerConcentrationRiskMember", "benchmark_member": "us-gaap:SalesRevenueNetMember",
+            "other": {}, **kw}
+
+
+def _got(statements, tags=(), vendor=()):
+    return [(r["name"], r["share"], r["source"]) for r in cs.confirmed(list(statements), list(tags), list(vendor), END)]
+
+
+def test_the_instructions_are_the_ones_that_were_tried():
+    # Another word is another trial and another prompt version (prompt "s3" of 27 Dec 2026).
+    assert hashlib.sha256(cs.SYSTEM.encode()).hexdigest() == "46d81366cebc506552f5d2cc101dc3d4f7aa1a3bef85c472e1e571311c29b6a4"
+
+
+def test_the_comparison_keeps_the_shares_the_trials_script_kept():
+    companies = json.loads((Path(__file__).parent / "fixtures" / "customer_shares_2928.json").read_text(encoding="utf-8"))
+    assert len(companies) == 20
+    got = {c["ticker"]: [{k: r[k] for k in ("name", "share", "source")} for r in
+                         cs.confirmed(c["statements"], c["tags"], [], date.fromisoformat(c["year_end"]))] for c in companies}
+    assert got == {c["ticker"]: c["expected"] for c in companies}
+
+
+def test_a_share_needs_the_text_and_a_second_source():
+    said = [_said("Acme Inc.", 20), _said("Bolt", 15), _said("Crane", 12)]
+    assert _got(said, [_tag("Customer A", 0.2)], [("Bolt Corp", 0.15), ("Delta", 0.11)]) == [
+        ("Acme Inc.", 0.2, "text and tag"), ("Bolt", 0.15, "text and vendor")]      # Crane: the text alone; Delta: the vendor
+    assert _got([], [_tag("Acme", 0.2)]) == []
+
+
+def test_a_label_takes_the_name_the_second_source_gives():
+    assert _got([_said("Customer A", 20)], [_tag("Acme", 0.2)]) == [("Acme", 0.2, "text and tag")]
+    assert _got([_said("Acme", 20)], [_tag("Customer A", 0.2)]) == [("Acme", 0.2, "text and tag")]
+
+
+@pytest.mark.parametrize("change", [
+    {"of": "receivables"}, {"of": "part of revenue"}, {"party_is": "several together"}, {"party_is": "kind or channel"},
+    {"period": "part of a year"}, {"year": 2024}, {"quote": "No customer accounted for more than 20% of revenue."},
+    {"quote": "Acme accounted for 18% of revenue."}, {"percent": None}])
+def test_a_figure_that_is_no_customers_share_of_the_newest_years_revenue_is_not_confirmed_by_a_tag(change):
+    tag = _tag("Acme", 0.2, other={"us-gaap:StatementBusinessSegmentsAxis": "x:ParcelsMember"})
+    assert _got([_said("Acme", 20)], [tag]) != []
+    assert _got([{**_said("Acme", 20), **change}], [tag]) == []
+
+
+def test_a_share_of_a_part_counts_when_the_filing_tags_it_as_the_whole():
+    assert _got([_said("Acme", 20, of="part of revenue")], [_tag("Acme", 0.2)]) == [("Acme", 0.2, "text and tag")]
+
+
+def test_a_tag_of_receivables_or_of_an_older_year_confirms_nothing():
+    said = [_said("Acme", 20)]
+    assert _got(said, [_tag("Acme", 0.2, benchmark="accounts_receivable")]) == []
+    assert _got(said, [_tag("Acme", 0.2, end="2024-12-31")]) == []
+    assert _got(said, [_tag("Acme", 0.2, end="2024-12-31"), _tag("Bolt", 0.3)]) == []
+
+
+def test_two_sentences_that_differ_and_a_vendor_with_another_share_leave_it_out():
+    apart = [_said("Acme", 20), _said("Acme", 26)]
+    assert _got(apart, [_tag("Acme", 0.2)]) == []
+    said, tags = [_said("Acme", 20), _said("Bolt", 30)], [_tag("Bolt", 0.3), _tag("Customer A", 0.2)]
+    assert _got(said, tags) == [("Acme", 0.2, "text and tag"), ("Bolt", 0.3, "text and tag")]
+    assert _got(said, tags, [("Acme", 0.35)]) == [("Bolt", 0.3, "text and tag")]
+
+
+def test_a_figure_tagged_for_another_customer_of_the_text_confirms_no_one():
+    said = [_said("Acme", 20), _said("Bolt", 15)]
+    assert _got(said, [_tag("Acme", 0.15), _tag("Bolt", 0.2)]) == []
+
+
+def test_a_kind_of_customer_is_no_customer_whatever_the_tag_says():
+    assert _got([_said("Distributors", 50)], [_tag("Distributors", 0.5)]) == []
+
+
+def test_without_a_year_end_nothing_is_confirmed():
+    assert cs.confirmed([_said("Acme", 20)], [_tag("Acme", 0.2)], [("Acme", 0.2)], None) == []
+
+
+def test_an_odd_quote_or_year_stops_no_read():
+    odd = [_said("Acme", 12, quote=["Acme 12%"]), _said("Acme", 8, quote=None), _said("Crane", 9, year="\u00b2")]
+    assert _got([*odd, _said("Bolt", 30)], [_tag("Bolt", 0.3)]) == [("Bolt", 0.3, "text and tag")]
+
+
+def test_a_customers_table_rows_are_added_up():
+    rows = [_said("Acme", p, heading="Percentage of revenue", quote=f"Acme {p}%") for p in (12, 8)]
+    assert _got(rows, [_tag("Acme", 0.2)]) == [("Acme", 0.2, "text and tag")]
+
+
+def test_a_fiscal_year_that_ends_early_may_carry_the_year_before():
+    said, tag = [_said("Acme", 20, year=2024)], _tag("Acme", 0.2, end="2025-01-31")
+    assert [r["name"] for r in cs.confirmed(said, [tag], [], date(2025, 1, 31))] == ["Acme"]
+
+
+def _row(customer, share, source="wrds/segments", end=END, **kw):
+    return {"customer": customer, "share": share, "benchmark": "revenue", "source": source, "period_end": end, **kw}
+
+
+def test_the_vendors_rows_that_name_no_customer_are_left_out():
+    rows = [_row("Acme", 0.2, customer_type="COMPANY"), _row("Travel", 0.3, customer_type="MARKET"),
+            _row("Distributors", 0.25), _row("10 Customers", 0.5), _row("Vendor A", 0.12), _row("Not Reported", 0.14),
+            _row("Not Reported", 0.05), _row("North America", 0.6, "sec/filings", member="srt:NorthAmericaMember"),
+            _row("Old", 0.4, end=date(2024, 12, 31))]
+    assert cs.listed(rows, END) == [("Acme", 0.2), ("One customer", 0.14)]
+    assert cs.listed(rows, date(2024, 12, 31)) == []                        # the newest rows are of another year
+    assert cs.listed([_row("Acme", 0.2)], END, cs.REIT_SIC) == []           # a tenant's rent
+    both = [_row("Acme", 0.3), _row("Acme", 0.2, "sec/filings", end=date(2025, 12, 28))]
+    assert cs.listed(both, END) == [("Acme", 0.2)]                          # the filing's own share first
+
+
+def test_the_evidence_is_the_text_around_a_percentage_near_a_customer_word():
+    far = "The tax rate was 21% this year. " + "Nothing here. " * 60
+    body = far + "Our largest customer accounted for 17.2% of net sales. " + "Nothing here. " * 60
+    text = cs.evidence([body, body])
+    assert text.count("17.2%") == 1 and "21%" not in text                   # a repeat is sent once
+    assert cs.evidence(["We have many customers."]) == ""
+
+
+def test_over_the_cap_the_excerpts_that_name_no_customer_go_first():
+    gap = "\n" + "z " * 600
+    body = "".join(f"The major input was {i}% of cost.{gap}" for i in range(30)) + "One customer was 44% of revenue."
+    text = cs.evidence([body])
+    assert "44%" in text and " 0% " in text and " 29% " not in text and len(text) < cs.MAX_EVIDENCE + 500
+
+
+def test_a_long_passage_full_of_percentages_is_cut_and_not_left_out():
+    text = cs.evidence(["".join(f"Customer number {i} was {i}.5% of our revenue. {'z ' * 150}" for i in range(1, 41))])
+    assert " 1.5%" in text and cs.MAX_EXCERPT < len(text) < cs.MAX_EVIDENCE + 500
+
+
+def test_a_reply_that_is_no_list_of_statements_is_unusable():
+    assert cs.parse('```json\n{"statements": [{"party": "Acme"}, 3]}\n```') == {"statements": [{"party": "Acme"}]}
+    assert cs.parse('{"customers": []}') is None and cs.parse("none") is None
+
+
+def test_every_tagged_share_is_kept_with_what_its_context_says():
+    axis = {"srt:MajorCustomersAxis": "x:AcmeMember",
+            "us-gaap:ConcentrationRiskByTypeAxis": "us-gaap:CustomerConcentrationRiskMember"}
+    segment = {**axis, "us-gaap:StatementBusinessSegmentsAxis": "x:ParcelsMember",
+               "us-gaap:ConcentrationRiskByBenchmarkAxis": "us-gaap:SalesRevenueNetMember"}
+    owed = {**axis, "us-gaap:ConcentrationRiskByBenchmarkAxis": "x:AccountsReceivableAndUnbilledRevenueMember"}
+    cost = {**axis, "us-gaap:ConcentrationRiskByBenchmarkAxis": "us-gaap:CostOfRevenuesMember"}
+    year, before = ("2025-01-01", "2025-12-31"), ("2024-01-01", "2024-12-31")
+    share = "us-gaap:ConcentrationRiskPercentage1"
+    html = ("<html><body><ix:header><ix:resources>" + fx._ctx("a", *year, segment) + fx._ctx("b", *year, owed)
+            + fx._ctx("c", *before, segment) + fx._ctx("d", *year, cost) + "</ix:resources></ix:header>"
+            + "".join(fx._ix(share, c, v, unit="pure", scale="-2") for c, v in (("a", "20"), ("b", "31"), ("c", "9"), ("d", "4")))
+            + "</body></html>")
+    facts = ixbrl.customer_facts(html)
+    assert [(f["customer"], f["share"], f["end"], f["benchmark"]) for f in facts] == [
+        ("Acme", pytest.approx(0.2), "2025-12-31", "revenue"), ("Acme", pytest.approx(0.31), "2025-12-31", "accounts_receivable"),
+        ("Acme", pytest.approx(0.09), "2024-12-31", "revenue"), ("Acme", pytest.approx(0.04), "2025-12-31", "Cost Of Revenues")]
+    assert facts[0]["other"] == {"StatementBusinessSegmentsAxis": "x:ParcelsMember"} and facts[0]["year_long"]

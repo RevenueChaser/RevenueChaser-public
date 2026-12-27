@@ -17,7 +17,7 @@ from .charts import position_map
 from .charts.tornado import build_tornado_fig
 from .config import DATA_ROOT, TICKER, UW_API_TOKEN
 from . import store
-from .brier import record_probs, score_pending
+from .brier import record_probs, score_pending, week_close
 from .normalize import day_source, normalize_snapshot
 from .render import render_html, render_markdown
 from .scenarios import build_scenarios, scenario_bands
@@ -37,20 +37,24 @@ HISTORY_LOOKBACK_DAYS = 10  # how far back a Fetch's backfill looks for a missin
 
 
 def _load_history() -> dict:
-    """The daily GEX record, every stored day (``spx_gex_daily``), as ``{date: record}``."""
-    return store.gex_days()
+    """The daily GEX record, every stored day (``spx_gex_daily``), as ``{date: record}``.
+
+    The week's close mark comes from the date: a row stored before #3046 has it off on the eve of a Friday holiday."""
+    return {day: {**record, "is_friday_close": _closes_its_week(day)} for day, record in store.gex_days().items()}
+
+
+def _closes_its_week(day: str) -> bool:
+    try:
+        return week_close(date.fromisoformat(day)) == date.fromisoformat(day)
+    except ValueError:
+        return False
 
 
 def gex_record(snapshot: dict, asof_date: str) -> dict:
     """The day's EOD GEX record from a normalized snapshot (``spx_gex_daily``'s fields)."""
-    from datetime import date as _date
     vix = (snapshot.get("vix") or {}).get("vix")
-    try:
-        is_friday = _date.fromisoformat(asof_date).weekday() == 4
-    except ValueError:
-        is_friday = False
     return {
-        "is_friday_close": is_friday,
+        "is_friday_close": _closes_its_week(asof_date),   # the column's name is older than the holiday rule (#3046)
         "spot": snapshot.get("current_level"),
         "net_dex": snapshot.get("net_dex"),
         # The UW greek-exposure sum (call_gex + put_gex), not dollars; the board's Net GEX and its deltas share
@@ -143,7 +147,7 @@ def _sha256(path: Path) -> str:
 
 
 def _score_brier(asof_date: str) -> list[str]:
-    """Score the recorded weeks whose target Friday has closed, from the stored SPX closes (F1).
+    """Score the recorded weeks whose target day has closed, from the stored SPX closes (F1).
 
     Returns the asof dates scored now; an empty list when the closes are not stored."""
     candles = store_reads.spx_candles(asof_date)
@@ -503,7 +507,7 @@ def recompute_gex(days: list[str] | None = None, apply: bool = False, ticker: st
     close and ``vix`` the stored VIX. A stored raw day with no row gets a whole row, but only once its close is
     stored. Chain days are reported, never written. Every other differing field is only reported (``drift``), and a
     NULL never replaces a value. ``days`` limits the run to those days."""
-    stored = store.gex_days()
+    stored = _load_history()
     out: dict = {"status": "applied" if apply else "dry_run", "rows_before": len(stored), "changed": {},
                  "added": [], "drift": {}, "skipped": {}, "chain_days": []}
     for day in store.stored_days() if days is None else dict.fromkeys(days):

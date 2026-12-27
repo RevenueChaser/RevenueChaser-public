@@ -1367,6 +1367,8 @@ def live_row(e: AutomationEntry, sched: Scheduler, now: datetime | None = None, 
     code, tail = st.last_result if st else None, log_tail(e.log_path)
     waited = _not_ready(e, code, tail)
     kind, text = ("neutral", waited) if waited else map_result(code)
+    if code == 4 and e.args[1:2] == ("revenuechaser.scripts.board_fetch",):     # its EXIT_GAPS
+        kind, text = "warn", "finished with gaps"
     ok_at = last_success(e.log_path)
     if ok_at is None and st and st.last_result == RESULT_OK:
         ok_at = st.last_run
