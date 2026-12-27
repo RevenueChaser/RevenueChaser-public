@@ -107,11 +107,20 @@ _DATES = (
 #: What may stand between PDUFA and the date it owns: the words of "PDUFA target action date is set for", or those and
 #: what the date is for ("PDUFA date for our NDA for X is"). Anything else and the date belongs to something else.
 _AFTER = re.compile(
-    r"PDUFA(?:[\s:,(\u2013\u2014\u201c\u201d\")-]|with\s+Priority\s+Review:|\b(?:target(?:ed)?|goal|decision|action|dates?|"
-    r"set|is|was|now|of|for|on|in|the|by|as|late|early|anticipated|expected|estimated)\b)*"
+    r"PDUFA(?:[\s:,(\[\u2013\u2014\u201c\u201d\")-]|with\s+Priority\s+Review:|\b(?:target(?:ed)?|goal|decision|action|dates?|"
+    r"set|is|was|now|of|for|on|in|the|by|as|late|early|anticipated|expected|estimated|"
+    r"no\s+later\s+than|on\s+or\s+(?:about|before))\b)*"
     r"(?:\bfor\s[^.;\u2022]{3,150}?\s(?:is|remains|as|of|set\s+for)\s+(?:the\s+)?)?", re.I)
 #: "PDUFA date ... from <old date>": a moved target; the date behind the "to" that follows is the new one.
 _MOVED = re.compile(r"PDUFA[^.;\u2022]{0,200}?\bfrom\s+", re.I)
+#: The same without the old date's "from": "date of <old date> has been extended to", "extended the PDUFA date by three
+#: months to". What stands before it is the PDUFA date itself, never another event that moved.
+_BY = r"by\s+(?:an\s+additional\s+)?[\w()-]+(?:\s+\(\w+\))?[\s-]+(?:calendar\s+)?(?:months?|weeks?|days)\s*,?\s+"
+_SHIFTED = (r"(?:(?:has|have|had|is|was|were|been|now|subsequently)\s+)*"
+            rf"(?:extended|moved|postponed|delayed|pushed|revised|changed|updated)\s+(?:{_BY})?to\s+")
+_FOR = r"(?:for\s[^.;\u2022]{3,150}?\s)?"
+_OLD_TO_NEW = re.compile(rf"[\s,)]*{_FOR}{_SHIFTED}", re.I)
+_TO_NEW = re.compile(rf"PDUFA[\s)]+(?:(?:target|goal|decision|action|dates?)\s+)*{_FOR}(?:{_SHIFTED}|(?:{_BY})?to\s+)", re.I)
 #: The same for a date that stands before the word: "a May 8, 2027, PDUFA date", "<date>, under the ... Act (PDUFA)".
 _BEFORE = re.compile(r"[\s,(\u201c\"]*(?:(?:as|the|a|its|under|u\.s\.|fda|target|new|anticipated|assigned)\s+)*"
                      r"(?:Prescription\s+Drug\s+User\s+Fee\s+Act\s*)?[\s(\u201c\"]*", re.I)
@@ -126,7 +135,7 @@ _APPLICATION = re.compile(r"\b(?:s?NDA|s?BLA|Application)[)\"\u201d]*\s+(?:(?:re
 #: a short form (``anito-cel``), a brand with its generic in brackets or with its mark, the word after "NDA for", a brand in
 #: capitals beside "approval of" or "sNDA", and a word with an international non-proprietary name's ending.
 _PRODUCT = (
-    re.compile(r"\b(?!(?:EX|IL|COVID|CD|IGF|PD)-)([A-Z]{2,6}(?:\d{3,6}|[-\u2011](?:[A-Z][A-Za-z])?\d{1,6})[A-Za-z0-9-]*|mRNA-\d{4}|"
+    re.compile(r"\b(?!(?:EX|IL|COVID|CD|IGF|PD|GLP)-|FY\d)([A-Z]{2,6}(?:\d{3,6}|[-\u2011](?:[A-Z][A-Za-z])?\d{1,6})[A-Za-z0-9-]*|mRNA-\d{4}|"
                r"[a-z]{3,6}-(?:cel|z))\b"),
     re.compile(r"\b([A-Z][A-Za-z\-]{2,})\s*[\u00ae\u2122]?\s*\([a-z][a-z\-]{7,}\)"),
     re.compile(r"\b([A-Z][A-Za-z\-]{3,})\s*[\u00ae\u2122]"),
@@ -141,7 +150,7 @@ _PARTNER = re.compile(r"\b(?:combination\s+with|plus|versus|exclusivity\s+for)\s
 _NOT_A_PRODUCT = {"treatment", "patients", "approval", "review", "company", "application", "therapy", "priority",
                   # ordinary words the patterns read as a drug in the live snapshots of 3 and 26 Dec 2026
                   "disease", "release", "decrease", "increase", "kinase", "accepted", "action", "expected", "full",
-                  "important", "launch", "oncology", "oral", "potential", "adults", "children", "this", "chosen",
+                  "important", "launch", "oncology", "oral", "potential", "adult", "adults", "children", "this", "chosen",
                   "moderate", "severe", "skin"}
 #: Where one point of a list ends and the next begins.
 _BULLET = re.compile("[\u2022\u25cf\u25cb\u25e6\u25aa\u00a7\u00b7\uf000-\uf0ff~]| o (?=[A-Z])")
@@ -205,11 +214,14 @@ def dates(text: str) -> list[Found]:
 
 def _owned(text: str, word: int, found: list[Found]) -> Found | None:
     """The date the "PDUFA" at ``word`` owns: the next one when only the words of a target date stand between, the new
-    one of "from <old> to <new>", else the one just before the word."""
+    one of a moved target ("from <old> to <new>", "extended to <new>"), else the one just before the word."""
     after = [f for f in found if f.start > word]
     if after:
         gap = text[word:after[0].start]
         if _AFTER.fullmatch(gap):
+            moved = len(after) > 1 and _OLD_TO_NEW.fullmatch(text[after[0].end:after[1].start])
+            return after[1 if moved else 0]
+        if _TO_NEW.fullmatch(gap):
             return after[0]
         if len(after) > 1 and _MOVED.fullmatch(gap) and re.fullmatch(r",?\s+to\s+", text[after[0].end:after[1].start]):
             return after[1]
@@ -410,6 +422,8 @@ class PublicFdaCalendar:
                 hits.append({"adsh": adsh, "file": file_name, "doc": f"{adsh}:{file_name}",
                              "display_names": src.get("display_names") or [], "file_date": src.get("file_date"),
                              "url": f"{common.sec_www()}/Archives/edgar/data/{cik}/{adsh.replace('-', '')}/{file_name}"})
+            if not got and page * EFTS_PAGE < total:     # a short list would retire the rest of the board's calendar
+                raise base.SourceError(f"EDGAR full-text search: page {page + 1} is empty, {total} hits announced")
             if not got or (page + 1) * EFTS_PAGE >= total:
                 return hits
         ctx.issue("truncated", as_of.isoformat(), f"EDGAR full-text search: {total} hits, read {len(hits)}")
