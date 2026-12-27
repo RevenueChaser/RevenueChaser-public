@@ -821,6 +821,7 @@ def _annual_facts(facts: dict, concepts: list[str], unit: str,
 # (~182 days), 9 months (~273) and the full year (364-371 days for 52/53-week filers).
 _QUARTER_DAYS = (60, 150)
 _SAME_QUARTER_TOL = 0.01    # a filling tag agrees with the pick on every shared quarter (rounding)
+_TWIN_DAYS = 45      # two period ends this close are one period
 _NO_MINORITY_TOL = 0.02     # the group's profit and the shareholders' part this close: no minority part worth a gap
 _YTD_DAYS = {6: (160, 200), 9: (250, 290), 12: (350, 380)}
 
@@ -1139,7 +1140,12 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
     because there was none. The year to date beside such a quarter is the group's too.
     Measured 25 Dec 2026 on the SEC facts of 1,356 filers: the longest-series pick gave 313 of them the
     group's figure in the newest year or quarter (Interactive Brokers 2025: 4,357 m, its shareholders' part 984 m)."""
+    from datetime import date as _date
     own, whole = (facts_fn(facts, [concept], "USD", non_usd) for concept in CONCEPTS["net_income"][0])
+    # A mistyped period end is no second quarter beside the shareholders' own (Smith-Midland's 23 June 2025, #3091).
+    taken = [_date.fromisoformat(fact[1]) for fact in own.values()]
+    whole = {p: fact for p, fact in whole.items()
+             if p in own or all(abs((_date.fromisoformat(fact[1]) - day).days) > _TWIN_DAYS for day in taken)}
     plain, *others = ([facts_fn(facts, [tag], "USD") for tag in tags] for tags in ((_MINORITY_PART,), *_MINORITY_SETS))
     eps_lines, preferred = ([facts_fn(facts, [tag], "USD") for tag in tags] for tags in (_EPS_LINES, _PREFERRED))
     out, source = dict(own), {}

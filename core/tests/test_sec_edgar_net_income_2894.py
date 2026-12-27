@@ -196,6 +196,16 @@ def test_a_line_that_equals_the_groups_profit_says_there_is_no_minority_part():
     assert _middle(**{GROUP: 40.0, LINE: 39.9}) == 40.0
 
 
+def test_a_mistyped_period_end_of_the_groups_profit_is_no_second_quarter():
+    """#3091: Smith-Midland's 10-Q ends its half-year on 23 June 2025, a week before the quarter it reports."""
+    facts = _joined(_both(2025, 1, 3.3, 3.3), _both(2025, 2, 4.2, 4.2), _both(2025, 3, 2.9, 2.9))
+    rows = facts["facts"]["us-gaap"][GROUP]["units"]["USD"]
+    rows.append(_f("2025-01-01", "2025-06-23", 0.0, "2025-08-14", "q-2025-2", fp="Q2"))
+    recs = _q(facts)
+    assert recs["2025-06-23"]["net_income_incl_minority"] == pytest.approx(-3.3)      # the group's own field keeps it
+    assert _quarterly(facts) == {"2025-03-31": 3.3, "2025-06-30": 4.2, "2025-09-30": 2.9}
+
+
 # ── the fourth quarter, and the year to date beside a quarter ───────────────
 
 def test_a_fourth_quarter_comes_from_the_shareholders_year_less_their_nine_months():
