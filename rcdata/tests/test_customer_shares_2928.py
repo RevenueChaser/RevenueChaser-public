@@ -53,7 +53,7 @@ def test_a_label_takes_the_name_the_second_source_gives():
 def test_a_figure_that_is_no_customers_share_of_the_newest_years_revenue_is_not_confirmed_by_a_tag(change):
     tag = _tag("Acme", 0.2, other={"us-gaap:StatementBusinessSegmentsAxis": "x:ParcelsMember"})
     assert _got([_said("Acme", 20)], [tag]) != []
-    assert _got([_said("Acme", 20, **change)], [tag]) == []
+    assert _got([{**_said("Acme", 20), **change}], [tag]) == []
 
 
 def test_a_share_of_a_part_counts_when_the_filing_tags_it_as_the_whole():
