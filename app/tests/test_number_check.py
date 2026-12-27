@@ -106,6 +106,7 @@ def facts() -> None:
     try:
         fund_store._insert(con, "fundamental_company", companies)
         fund_store._insert(con, "fundamental_fact", rows)
+        fund_store.tables.create(con, "earnings_reported")
         fund_store._insert(con, "earnings_reported", [{"cik": "12", "period_end": date(2026, 9, 30), "report_date": date(2026, 12, 17),
                                                         "eps_reported": 1.0, "source": "test"}])
         fund_store._insert(con, "filing_item", [
