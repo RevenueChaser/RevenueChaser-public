@@ -20,6 +20,10 @@ _REPO = Path(__file__).resolve().parents[2]
     ("module_sec_13f/report.py", True),                 # its "% Out" is computed there
     ("module_earnings_radar/v2_split.py", True),        # the EPS beat rate and the revenue growth (#3072)
     ("module_spx_gamma/run.py", True),                  # the gamma record
+    ("module_backtest/run.py", True),                   # puts the engine's numbers together
+    ("module_backtest/store.py", True),                 # how many rules were tried before
+    ("module_comovement/v2_split.py", True),            # a stored whole number back to a correlation
+    ("module_sec_13f/v2_split.py", True),               # how many managers have no holdings
     ("module_sector_rotation/store.py", True),          # its backfill works the past snapshots out
     ("core/chart_indicators.py", True),
     ("module_brand_new/store.py", True),                # left out only by its own path, once it is read
