@@ -142,6 +142,10 @@ _earnings_against.register_all()
 from .sec_reads import earnings_second as _earnings_second  # noqa: E402
 
 _earnings_second.register_all()
+# ``earnings.call_third`` and ``earnings.call_special`` (#2719): what does not repeat in that quarter, for Earnings Radar's R8; no board shows it.
+from .sec_reads import earnings_special as _earnings_special  # noqa: E402
+
+_earnings_special.register_all()
 # ``earnings.hard.*`` (#2889): the analysts' hard questions, two reads of their turns and a third of what both kept.
 from .sec_reads import earnings_hard as _earnings_hard  # noqa: E402
 

@@ -24,21 +24,21 @@ MAX_TOKENS = 4_096
 NOT_READ, NOTHING = "its newest call is not read", "no reason and no direction to check"
 
 
-def _answers() -> dict[tuple[str, str], dict]:
-    """The usable first readings by ``(cik, input hash)``, from the Parquet tree: they are minutes old here."""
-    return {(common.norm_cik(r["cik"]), r["input_hash"]): json.loads(r["answer"]) for r in reads.held(earnings_call.ID).values()
-            if r["status"] == asker.OK and r["prompt_version"] == call_read.PROMPT_VERSION}
+def answers(question: str = earnings_call.ID, version: str = call_read.PROMPT_VERSION) -> dict[tuple[str, str], dict]:
+    """The usable answers to ``question`` by ``(cik, input hash)``, from the Parquet tree: they are minutes old here."""
+    return {(common.norm_cik(r["cik"]), r["input_hash"]): json.loads(r["answer"]) for r in reads.held(question).values()
+            if r["status"] == asker.OK and r["prompt_version"] == version}
 
 
 def scope() -> list[str]:
-    return sorted({cik for cik, _hash in _answers()})
+    return sorted({cik for cik, _hash in answers()})
 
 
 def inputs(ciks: list[str]) -> tuple[dict[str, Input], dict[str, str]]:
     calls, whys = earnings_call.inputs(ciks)
-    answers, out = _answers(), {}
+    first, out = answers(), {}
     for cik, call in calls.items():
-        answer = answers.get((cik, earnings_call.EARNINGS_CALL.input_hash(call)))
+        answer = first.get((cik, earnings_call.EARNINGS_CALL.input_hash(call)))
         if answer is None:
             whys[cik] = NOT_READ
         elif not answer.get("cause") and not (answer.get("guide_direction") or {}).get("value"):
