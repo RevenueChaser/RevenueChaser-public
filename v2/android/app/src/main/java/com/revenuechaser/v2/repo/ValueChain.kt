@@ -37,6 +37,8 @@ data class Company(
     val gicsCodes: List<String>? = null,
     val gics: List<String>? = null,
     val themeIds: List<String> = emptyList(),
+    /** The company's other share classes. */
+    val also: List<String> = emptyList(),
 )
 
 data class VcData(
@@ -143,6 +145,7 @@ internal fun parseCompany(o: JsonObject): Company = Company(
     gicsCodes = o.strList("gics_codes"),
     gics = o.strList("gics"),
     themeIds = o.strList("theme_ids") ?: emptyList(),
+    also = o.strList("also") ?: emptyList(),
 )
 
 /** The Value Chain envelope through `GET api/v1/boards/module_value_chain`. */
@@ -198,7 +201,7 @@ fun rowsOf(data: VcData): List<Company> = data.companies.map { if (it.name.isEmp
 /** What the company box offers for the text typed in it. */
 fun vcSuggestions(rows: List<Company>, query: String): List<Company> {
     val q = query.trim()
-    return if (q.isEmpty()) emptyList() else rows.filter { it.ticker.contains(q, ignoreCase = true) || it.name.contains(q, ignoreCase = true) }.take(30)
+    return if (q.isEmpty()) emptyList() else rows.filter { c -> (c.also + c.ticker + c.name).any { it.contains(q, ignoreCase = true) } }.take(30)
 }
 
 /** v1 `options()`: the default company when it is in the list, else the first row. */
