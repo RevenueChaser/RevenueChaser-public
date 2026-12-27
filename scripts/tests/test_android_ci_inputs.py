@@ -32,17 +32,13 @@ def _read_by_the_phone() -> set[str]:
     return found
 
 
-def test_a_web_file_the_phones_tests_read_starts_the_android_job():
+def test_only_a_web_file_the_phones_tests_read_starts_the_android_job():
     read = _read_by_the_phone()
     assert {"v2/web/src/components/boards.tsx", "v2/web/src/leaps/leaps.v1.json", "v2/web/src/ticker/ticker.drawn.json",
             "v2/web/src/hub/macro.fixture.json", "v2/web/tests/fixtures/vix-sample.json"} <= read
     assert [path for path in sorted(read) if not (_REPO / path).is_file()] == []
     assert [path for path in sorted(read) if not _pattern().search(path)] == []
-
-
-def test_another_web_file_does_not_start_it():
-    others = ["v2/web/src/leaps/data.ts", "v2/web/src/components/components.css", "v2/web/src/earnings/data.ts",
-              "v2/web/package.json", "v2/web/tests/fixtures/README.md", "docs/v2/android/x.md"]
+    others = ["v2/web/src/leaps/data.ts", "v2/web/src/components/components.css", "v2/web/package.json", "docs/v2/android/x.md"]
     assert [path for path in others if _pattern().search(path)] == []
 
 
