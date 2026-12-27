@@ -756,12 +756,23 @@ def _on_todays_basis(value, factor):
     return value / factor
 
 
-def _on_basis_of(shares, was, now):
-    """A share count of a day with split factor ``was`` on the basis of a day with factor ``now``, so a split between
-    the two is no trade (#3036). As filed when either factor is unknown."""
-    if not shares or not was or not now or was == now:
+def _before_on_this_basis(before: dict, now: dict, split: tuple | None):
+    """The share count of a holding the quarter before, on this quarter's basis, so a split between the two is no trade
+    (#3036). ``split`` is ``core.ownership.splits_between``'s ``(ratio, price move)``, None without one.
+
+    The count stays as filed when the two reports are on one basis already: a filer that restated the count of the
+    quarter before (CRWD, 30 Jun 2026), or a foreign line under its ADR's ticker (SBS in VEU). The value of a share
+    tells: over a real split it moves as the price as traded did, else it lacks the split."""
+    shares = before.get("shares")
+    if not split or not shares:
         return shares
-    return math.floor(shares / was * now + 1e-4)          # whole shares: a split pays the fraction in cash
+    ratio, move = split
+    values = (before.get("value"), now.get("value"), now.get("shares"))
+    if abs(math.log(ratio)) > 0.1 and all(v and v > 0 for v in values):      # a 1 % stock dividend is below the noise
+        own = values[1] / values[2] / (values[0] / shares) / (move or 1 / ratio)      # 1: moved as the price did
+        if abs(math.log(own / ratio)) < abs(math.log(own)):
+            return shares
+    return math.floor(shares * ratio + 1e-4)          # whole shares: a split pays the fraction in cash
 
 
 def _breaks(raw: list, quarters: list, settled: set, factors: dict, shares_by_q: dict | None = None) -> list[dict]:
@@ -1043,24 +1054,23 @@ def build_filer_fig(name: str, rows: list[dict], still_arriving=frozenset(),
 
 
 def filer_holdings_view(rows: list[dict], still_arriving=frozenset(),
-                        split_factors=lambda periods: {}) -> tuple[str | None, list[dict]]:
+                        splits_between=lambda tickers, was, now: {}) -> tuple[str | None, list[dict]]:
     """``(period, holdings)``: the filer's named holdings of its newest settled quarter, largest first, each with
     ``ticker``, ``weight`` (%), ``value``, ``shares`` and ``change`` (%, shares against the quarter before; None
     where the name was not among that quarter's stored largest, so a new position and one that only climbed into
-    the top read alike). ``split_factors`` (``core.ownership.split_factors_13f``) puts the quarter before on this
-    one's share basis. ``(None, [])`` when no quarter is settled."""
+    the top read alike). ``splits_between`` (``core.ownership``'s) puts the quarter before on this one's
+    share basis. ``(None, [])`` when no quarter is settled."""
     settled = sorted({r["period"] for r in rows} - set(still_arriving))
     if not settled:
         return None, []
     now = settled[-1]
     before = settled[-2] if len(settled) > 1 else None
-    prev = {r["ticker"]: r.get("shares") for r in rows if before and r["period"] == before and r.get("ticker")}
+    prev = {r["ticker"]: r for r in rows if before and r["period"] == before and r.get("ticker")}
     held = {r["ticker"] for r in rows if r["period"] == now and r.get("ticker")} & set(prev)
-    factors = split_factors({t: [before, now] for t in sorted(held)}) if held else {}
+    splits = splits_between(held, before, now) if held else {}
     out = []
     for r in sorted((r for r in rows if r["period"] == now and r.get("ticker")), key=lambda r: r.get("rank") or 0):
-        f = factors.get(r["ticker"], {})
-        p, sh = _on_basis_of(prev.get(r["ticker"]), f.get(before), f.get(now)), r.get("shares")
+        p, sh = _before_on_this_basis(prev.get(r["ticker"], {}), r, splits.get(r["ticker"])), r.get("shares")
         out.append({"ticker": r["ticker"], "weight": r.get("weight"), "value": r.get("value"), "shares": sh,
                     "change": (sh / p - 1) * 100 if p and sh is not None else None})
     return now, out
@@ -1072,7 +1082,7 @@ def _holding_key(r: dict) -> str:
 
 
 def etf_holdings_view(rows: list[dict], prev_rows: list[dict] | None, exited_top: int = 10,
-                      split_factors=lambda periods: {}) -> dict:
+                      splits_between=lambda tickers, was, now: {}) -> dict:
     """The ETFs view's quarter (#1441): ``holdings`` largest first, each with ``ticker`` (None for a foreign or
     private holding, shown by ``name``, ``isin`` and ``country``), ``weight`` (% of net assets), ``value``,
     ``shares`` and ``change`` (shares against the quarter before: ``"new"`` for a holding that quarter lacked,
@@ -1084,16 +1094,16 @@ def etf_holdings_view(rows: list[dict], prev_rows: list[dict] | None, exited_top
     Honeywell and DuPont took new CUSIPs and read as sold out). Its share change is not given: a reverse split or a
     spin-off moves the count without a trade (DuPont 12.97M to 4.34M shares).
 
-    ``split_factors`` (``core.ownership.split_factors_13f``) puts the count of the quarter before on this quarter's
-    share basis, each read at the fund's own report date, which is often not a quarter end."""
+    ``splits_between`` (``core.ownership``'s) puts the count of the quarter before on this quarter's share basis,
+    between the fund's own report dates, which are often not quarter ends."""
     prev = None if prev_rows is None else {_holding_key(r): r for r in prev_rows}
     keys = {_holding_key(r) for r in rows}
     renamed = {} if prev is None else _renamed(rows, prev_rows)
     # One date a side: a fund files one report a quarter.
     now, before = (next((r["report_date"] for r in side or [] if r.get("report_date")), None)
                    for side in (rows, prev_rows))
-    names = sorted({r["ticker"] for r in rows if r.get("ticker")})
-    factors = split_factors({t: [before, now] for t in names}) if now and before and names else {}
+    names = {r["ticker"] for r in rows if r.get("ticker")}
+    splits = splits_between(names, before, now) if now and before and names else {}
     holdings = []
     for r in sorted(rows, key=lambda r: -(r.get("value") or 0)):
         p = None if prev is None else prev.get(_holding_key(r))
@@ -1105,8 +1115,7 @@ def etf_holdings_view(rows: list[dict], prev_rows: list[dict] | None, exited_top
         elif p is None:
             change = "changed" if _holding_key(r) in renamed else "new"
         else:
-            f = factors.get(r.get("ticker"), {})
-            was = _on_basis_of(p.get("shares"), f.get(before), f.get(now))
+            was = _before_on_this_basis(p, r, splits.get(r.get("ticker")))
             change = (sh or 0) - (was or 0) if sh is not None else None
         holdings.append({"ticker": r.get("ticker"), "name": r.get("name"), "isin": r.get("isin"),
                          "country": r.get("country"), "weight": r.get("weight"), "value": r.get("value"),

@@ -97,25 +97,26 @@ def test_the_etf_route_answers_the_quarters_and_the_view(monkeypatch):
 
 def test_a_split_between_the_reports_is_not_buying(monkeypatch):
     """#3036, live VOO: a 10-for-1 KLAC read as +17.84M shares bought, +0.69M in truth, and BKNG, sold across its split,
-    as bought. The factors are read at the fund's report dates, not at the quarter ends, under this quarter's ticker."""
+    as bought. The splits are those between the fund's report dates, under this quarter's ticker. VEU's SBS is the
+    Brazilian line, which did not split with the ADR: its value a share stood, so its counts are compared as filed."""
     day, was = "2026-08-31", "2026-05-31"
-    now = [_h("KLAC", "KLA Corp", 1_050, 9.0, cusip="1"), _h("BKNG", "Booking", 2_490, 8.0, cusip="2"),
-           _h("HELD", "Held Inc", 300, 7.0, cusip="3"), _h("SCCO", "Southern Copper", 1_010_603, 6.5, cusip="4"),
+    now = [_h("KLAC", "KLA Corp", 1_050, 21_000.0, cusip="1"), _h("BKNG", "Booking", 2_490, 9_960.0, cusip="2"),
+           _h("SBS", "Sabesp", 1_020, 8_323.2, isin="BR"), _h("SCCO", "Southern Copper", 1_010_603, 90.0, cusip="4"),
            _h(None, "Foreign", 20, 6.0, isin="X")]
-    before = [_h(None, "KLA Corp", 100, 9.0, cusip="1"), _h("BKNG", "Booking", 100, 8.0, cusip="2"),
-              _h("HELD", "Held Inc", 100, 7.0, cusip="3"), _h("SCCO", "Southern Copper", 1_000_003, 6.5, cusip="4"),
-              _h(None, "Foreign", 10, 6.0, isin="X")]
+    before = [_h(None, "KLA Corp", 100, 10_000.0, cusip="1"), _h("BKNG", "Booking", 100, 10_000.0, cusip="2"),
+              _h("SBS", "Sabesp", 1_000, 10_000.0, isin="BR"),
+              _h("SCCO", "Southern Copper", 1_000_003, 90.0, cusip="4"), _h(None, "Foreign", 10, 6.0, isin="X")]
     data = {"quarters": [{"quarter": Q3}, {"quarter": Q2}], "quarter": Q3, "prev_quarter": Q2,
             "rows": [r | {"report_date": day} for r in now], "prev_rows": [r | {"report_date": was} for r in before]}
     client, _ = _client(monkeypatch, data)
     asked = []
-    factors = {"KLAC": {was: 0.1, day: 1.0}, "BKNG": {was: 0.04, day: 1.0}, "HELD": {was: 1 / 3, day: 1.0},
-               "SCCO": {was: 1 / 1.0106, day: 1.0}}       # a stock dividend: the fraction of a share is no sale
-    monkeypatch.setattr(ownership, "split_factors_13f", lambda periods: asked.append(periods) or factors)
+    splits = {"KLAC": (10.0, 0.2), "BKNG": (25.0, 0.04), "SBS": (5.0, 0.163),
+              "SCCO": (1.0106, 1.0)}                        # a stock dividend: the fraction of a share is no sale
+    monkeypatch.setattr(ownership, "splits_between", lambda *a: asked.append(a) or splits, raising=False)
     holdings = client.get("/api/sec_13f/etfs/VOO").get_json()["view"]["holdings"]
-    assert [(h["shares"], h["change"]) for h in holdings] == [(1_050, 50), (2_490, -10), (300, 0), (1_010_603, 0),
-                                                                (20, 10)]
-    assert asked == [{t: [was, day] for t in ("BKNG", "HELD", "KLAC", "SCCO")}]
+    assert [(h["shares"], h["change"]) for h in holdings] == [(1_050, 50), (2_490, -10), (1_020, 20), (1_010_603, 0),
+                                                              (20, 10)]
+    assert asked == [({"KLAC", "BKNG", "SBS", "SCCO"}, was, day)]
 
 
 def test_the_etf_route_refuses_a_bad_ticker_and_answers_404_without_a_quarter(monkeypatch):

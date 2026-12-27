@@ -3532,7 +3532,7 @@ def api_sec13f_filer(cik: str):
     name = (data["style"] or {}).get("filer_name") or f"CIK {c.lstrip('0')}"
     arriving = ownership.sec13f_open_periods()
     fig, note = build_filer_fig(name, data["holdings"], arriving, quarters)
-    period, holdings = filer_holdings_view(data["holdings"], arriving, ownership.split_factors_13f)
+    period, holdings = filer_holdings_view(data["holdings"], arriving, ownership.splits_between)
     return jsonify({"ok": True, "cik": c, "name": name, "fig": fig, "note": note, "period": period,
                     "holdings": holdings, "style": data["style"], "tags": data["tags"]})
 
@@ -3585,7 +3585,7 @@ def api_sec13f_etf(etf: str):
     return jsonify({"ok": True, "etf": e, "name": (hit or {}).get("name"), "quarters": data["quarters"],
                     "quarter": data["quarter"], "prev_quarter": data.get("prev_quarter"),
                     "view": etf_holdings_view(data["rows"], data["prev_rows"] if data.get("prev_quarter") else None,
-                                              split_factors=ownership.split_factors_13f)})
+                                              splits_between=ownership.splits_between)})
 
 
 @app.route("/api/watchlist/<kind>/toggle/<ticker>", methods=["POST"])

@@ -2959,6 +2959,16 @@ def _split_factors(security_ids_set: set[str]) -> dict[str, list[dict]]:
     return out
 
 
+def split_tickers(after: date, until: date) -> set[str]:
+    """The tickers with a split or stock dividend recorded with ``after < ex-date <= until``: one read of the factor
+    periods for the whole market, so a caller with thousands of names prices only the few that split (#3036)."""
+    sql = ("SELECT DISTINCT s.symbol FROM (SELECT security_id, valid_to, split_factor, coalesce(lead(split_factor) OVER "
+           "(PARTITION BY security_id ORDER BY valid_to), 1) AS next FROM adj_factor) a "
+           "JOIN security_symbol s ON s.security_id = a.security_id AND s.valid_to IS NULL "
+           "WHERE a.valid_to > ? AND a.valid_to <= ? AND abs(a.split_factor / a.next - 1) > 1e-9")
+    return {r["symbol"] for r in _rows("adj_factor", sql, [after, until])}
+
+
 def _class_divisors(security_ids_set: set[str]) -> dict[str, dict[str, float]]:
     """``{security_id: {class key part: newest outstanding}}``. The key part is the class letter, ``ads``,
     ``nonvoting``, or ``""`` for the issuer's one unlabelled figure; a tag this rule does not know is left out

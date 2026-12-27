@@ -86,19 +86,41 @@ def test_the_filer_route_answers_the_chart_holdings_style_and_tags(monkeypatch):
 
 def test_a_split_between_the_quarters_is_not_buying(monkeypatch):
     """#3036, live T. Rowe Price in APH: +125.2 % after a 2-for-1 split, +12.6 % in truth. Of the names here A was sold
-    across its split, B held across a 3-for-1, C has no factor and D's split came after both quarters."""
-    rows = [_row(Q2, t, 10.0, i, 100.0) for i, t in enumerate("ABCD")] + [
-        _row(Q3, "A", 10.0, 0, 389.0), _row(Q3, "B", 10.0, 1, 300.0), _row(Q3, "C", 10.0, 2, 150.0),
-        _row(Q3, "D", 10.0, 3, 80.0)]
+    across its 4-for-1 split, B held across a 3-for-1 and D fell by 40 % on a 1-for-10 reverse split. CRWD's filer gave
+    the count of the quarter before after the split already (the value of a share did not fall), so it stays as filed."""
+    def pair(ticker, rank, was, now):
+        return [_row(q, ticker, 1.0, rank, n) | {"value": n * worth} for q, (n, worth) in ((Q2, was), (Q3, now))]
+    rows = [*pair("A", 0, (100.0, 400.0), (389.0, 110.0)), *pair("B", 1, (100.0, 300.0), (300.0, 100.0)),
+            *pair("C", 2, (100.0, 50.0), (150.0, 50.0)), *pair("D", 3, (1000.0, 5.0), (100.0, 30.0)),
+            *pair("CRWD", 4, (100.0, 100.0), (90.0, 130.0))]
     client, _ = _client(monkeypatch, {"holdings": rows, "style": None, "tags": []})
-    factors = {"A": {Q2: 0.25, Q3: 1.0}, "B": {Q2: 1 / 3, Q3: 1.0}, "D": {Q2: 0.1, Q3: 0.1}}
     asked = []
-    monkeypatch.setattr(ownership, "split_factors_13f", lambda periods: asked.append(periods) or factors)
+    splits = {"A": (4.0, 0.275), "B": (1 / (1 / 3), None), "D": (0.1, 6.0), "CRWD": (4.0, 0.325)}
+    monkeypatch.setattr(ownership, "splits_between", lambda *a: asked.append(a) or splits, raising=False)
     by = {h["ticker"]: h for h in client.get("/api/sec_13f/filers/1").get_json()["holdings"]}
-    assert by["A"]["change"] == pytest.approx(-2.75) and by["B"]["change"] == 0
-    assert by["C"]["change"] == pytest.approx(50.0) and by["D"]["change"] == pytest.approx(-20.0)
+    assert by["A"]["change"] == pytest.approx(-2.75) and by["B"]["change"] == 0 and by["D"]["change"] == 0
+    assert by["C"]["change"] == pytest.approx(50.0) and by["CRWD"]["change"] == pytest.approx(-10.0)
     assert by["A"]["shares"] == 389.0                       # the count shown stays the filed one
-    assert asked == [{t: [Q2, Q3] for t in "ABCD"}]         # the two quarters compared, not the whole history
+    assert asked == [({"A", "B", "C", "D", "CRWD"}, Q2, Q3)]
+
+
+def test_splits_between_prices_only_the_names_that_split(monkeypatch):
+    """The ratio and the close as traded of both days, read for the names with a split near the two days only."""
+    from revenuechaser.rcdata import read
+    asked = []
+    monkeypatch.setattr(read, "split_tickers", lambda after, until: asked.append((after, until)) or {"A", "D", "Z"},
+                        raising=False)
+    monkeypatch.setattr(ownership, "split_factors_13f", lambda periods: asked.append(periods) or {
+        "A": {Q2: 0.25, Q3: 1.0}, "D": {Q2: 0.5, Q3: 0.5}})          # D's split is outside the two days
+    monkeypatch.setattr(read, "security_ids", lambda tickers: {t: f"sid:{t}" for t in tickers})
+    monkeypatch.setattr(read, "bars", lambda ids, start, end: [
+        {"security_id": i, "session_date": end, "close": 400.0 if str(end) == Q2 else 110.0} for i in ids])
+    assert ownership.splits_between({"A", "B", "D"}, Q2, Q3) == {"A": (4.0, 0.275)}
+    assert [str(d) for d in asked[0]] == ["2026-05-31", "2026-10-30"] and asked[1] == {"A": [Q2, Q3], "D": [Q2, Q3]}
+    monkeypatch.setattr(read, "bars", lambda ids, start, end: [])
+    assert ownership.splits_between({"A"}, Q2, Q3) == {"A": (4.0, None)}
+    monkeypatch.setattr(read, "split_tickers", lambda after, until: 1 / 0)
+    assert ownership.splits_between({"A"}, Q2, Q3) == {}
 
 
 def test_the_filer_route_refuses_a_bad_cik_and_answers_404_for_an_unknown_one(monkeypatch):
