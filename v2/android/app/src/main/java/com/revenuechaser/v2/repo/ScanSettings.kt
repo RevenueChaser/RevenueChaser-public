@@ -159,7 +159,7 @@ fun changesFor(
 }
 
 /** The line beside Save: not saved; saved but not yet scanned; or the settings the scan used. */
-fun saveState(pending: Int, saved: Saved?, scan: Map<String, Double>): String {
+fun saveState(pending: Int, saved: Saved?, scan: Map<String, Double>, overrides: Map<String, Double>? = null): String {
     if (pending > 0) return "moved"
     val now = savedValues(saved)
     return if (keysFrom(scan).any { (k, v) -> now.containsKey(k) && now[k] != v }) "next" else "same"

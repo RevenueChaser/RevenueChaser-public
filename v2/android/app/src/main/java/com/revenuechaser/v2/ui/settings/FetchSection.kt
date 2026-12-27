@@ -151,7 +151,7 @@ fun FetchSection(vm: RcViewModel, nowMs: Long) {
     val presses = remember(vm) { vm.partPresses() }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp)) {
-        ReadLine(control.parsed?.age, nowMs, FETCH_HELP, presses.reread)
+        ReadLine(control.parsed?.age?.seenIn(control.snapshot), nowMs, FETCH_HELP, presses.reread)
         note?.let { RcNotice(it, "Dismiss") { note = null } }
         confirm?.let { (text, action) ->
             ConfirmDialog(
@@ -721,7 +721,6 @@ private fun CalendarBox(
     val todo = picked.missing + picked.partly
     val sets = cal.sets.filter { groups[it.k] == true }
     val ready = x.fillEnabled && rg.picked && rg.done && todo > 0 && (!cal.groups || sets.isNotEmpty())
-    val end = range.b ?: range.aEnd
     val st = trackState(track.value, queue)
 
     Column(Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).background(c.card2).padding(10.dp),
@@ -750,21 +749,7 @@ private fun CalendarBox(
                 }
             }
         }
-        val dayCells = cells(cal, today, level)
-        val cols = if (level is Level.Days) 7 else 4
-        if (level is Level.Days) {
-            Row(Modifier.fillMaxWidth()) {
-                listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach {
-                    Text(it, color = c.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                }
-            }
-        }
-        dayCells.chunked(cols).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                row.forEach { cell -> Box(Modifier.weight(1f)) { if (!cell.blank) CalCellView(c, cal, today, level, cell, range, end, applied, names, { range = pickCell(range, cell.a, cell.b) }) { level = it } } }
-                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
+        CalendarGrid(cal, today, level, range, applied, names, { range = pickCell(range, it.a, it.b) }) { level = it }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("filled", "partly", "missing", "notoff", "nosess").forEach { s -> RcChip(WORDS[s] ?: s, tone = stateTone(s)) }
         }
@@ -826,6 +811,32 @@ private fun CalendarBox(
             },
             onDismiss = { pendingFill = null },
         )
+    }
+}
+
+/** The cells of the open level: the years, a year's months, or a month's days under their weekdays. */
+@Composable
+fun CalendarGrid(
+    cal: CalendarInfo, today: String, level: Level, range: CalRange, applied: Applied, names: Int, onPick: (CalCell) -> Unit, onLevel: (Level) -> Unit,
+) {
+    val c = LocalRc.current
+    val end = range.b ?: range.aEnd
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val dayCells = cells(cal, today, level)
+        val cols = if (level is Level.Days) 7 else 4
+        if (level is Level.Days) {
+            Row(Modifier.fillMaxWidth()) {
+                listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach {
+                    Text(it, color = c.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+        dayCells.chunked(cols).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                row.forEach { cell -> Box(Modifier.weight(1f)) { if (!cell.blank) CalCellView(c, cal, today, level, cell, range, end, applied, names, { onPick(cell) }, onLevel) } }
+                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 package com.revenuechaser.v2.ui.settings
 
 import com.revenuechaser.v2.repo.PressSpec
+import com.revenuechaser.v2.repo.Snapshot
 import com.revenuechaser.v2.ui.num
 import com.revenuechaser.v2.ui.obj
 import com.revenuechaser.v2.ui.objects
@@ -41,7 +42,8 @@ data class PartAge(val builtMs: Long, val rebuilding: Boolean, val staleError: S
 
 /** v1's strip (`control_render.STALE_MINUTES`): how old the numbers may be before the page says so. */
 const val STALE_MINUTES = 60
-fun PartAge.clock(): String = CLOCK.format(Instant.ofEpochMilli(builtMs))
+fun PartAge.clock(nowMs: Long): String = CLOCK.format(Instant.ofEpochMilli(builtMs))
+fun PartAge.seenIn(snapshot: Snapshot?): PartAge = this
 fun PartAge.stale(nowMs: Long): Boolean = !rebuilding && nowMs - builtMs >= STALE_MINUTES * 60_000L
 
 private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.of("Europe/Amsterdam"))
