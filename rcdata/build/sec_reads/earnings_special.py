@@ -72,6 +72,6 @@ CALL_SPECIAL = Question(
 
 
 def register_all() -> None:
-    """Register both, the first one first. ``rcdata.build`` calls it at import, after ``earnings_second.register_all``."""
+    """Register both, the first one first. ``earnings_against.register_all`` calls it."""
     register(CALL_THIRD)
     register(CALL_SPECIAL)

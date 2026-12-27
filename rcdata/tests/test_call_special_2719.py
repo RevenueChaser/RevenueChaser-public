@@ -47,6 +47,11 @@ def test_the_questions_are_the_ones_that_were_tried():
     assert (cs.LOOK_VERSION, hashlib.sha256(cs.LOOK_SYSTEM.encode()).hexdigest()[:16]) == ("earnings.call_special-2", "002127e40d65b38c")
 
 
+def test_the_builder_asks_them_after_the_call_they_look_at():
+    ids = [q for q in questions.QUESTIONS if q.startswith("earnings.call")]
+    assert ids == ["earnings.call", "earnings.call_second", "earnings.call_third", "earnings.call_special"]
+
+
 def test_the_first_message_is_the_call_alone_with_the_two_days():
     assert MESSAGE.splitlines()[:5] == ["Ticker: ACME", "Call: 2026Q3 (fiscal quarter as the provider labels it)", "Reported quarter ended: 2026-09-30",
                                         "Results released: 2026-10-28", ""]

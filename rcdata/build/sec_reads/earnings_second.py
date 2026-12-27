@@ -58,5 +58,5 @@ EARNINGS_SECOND = Question(
 
 
 def register_all() -> None:
-    """Register ``earnings.call_second``. ``rcdata.build`` calls it at import, after ``earnings_call.register_all``."""
+    """Register ``earnings.call_second``. ``earnings_against.register_all`` calls it."""
     register(EARNINGS_SECOND)
