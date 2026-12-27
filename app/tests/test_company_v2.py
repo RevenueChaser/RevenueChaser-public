@@ -203,11 +203,20 @@ def test_a_fund_the_company_list_lacks_is_known_by_the_fund_table(served, monkey
     assert body["identity"]["index"] == ["Dow Jones"]            # its own membership rows, with no row in the company list
 
 
+def test_a_fund_s_cap_is_its_own(served, monkeypatch):
+    """A fund or a preferred share has no company cap of its own to show: the boards print its class's (#3008)."""
+    monkeypatch.setattr(company.read, "identity", lambda tickers: [{"ticker": t, "security_type": "etp"} for t in tickers])
+    days = [r["session_date"] for r in rows.caps([rows.SECURITY], start=rows.date(2026, 12, 8))]
+    assert company._cap(TICKER, rows.SECURITY, [rows.date(2026, 12, 21), rows.date(2026, 12, 22)]) == {
+        "market_cap": 4.1e11, "session_date": days[1]}
+
+
 def test_the_returns_are_watch_lists_and_the_rest_is_worked_out_from_the_same_closes(served, monkeypatch):
     price = _get()["price"]
     assert (price["last"], price["prev"], price["session"]) == (399.0, 398.0, "2026-12-22")
-    # the class's own, not the issuer's; of its newest session that has one, and never of a newer carried-forward row
-    assert (price["market_cap"], price["cap_session"]) == (4.1e11, "2026-12-21")
+    # the company's over all its classes, as on the boards (#3008); of its newest session that has one, and never of a
+    # newer carried-forward row
+    assert (price["market_cap"], price["cap_session"]) == (5e11, "2026-12-21")
     found = watchlists_board._history([TICKER])[TICKER]
     performance = watchlists_board._performance(found["bars"], sum(d.year == 2026 for d in found["sessions"]))
     monkeypatch.setattr(company.calendar, "today_ny", lambda: found["sessions"][-1])
