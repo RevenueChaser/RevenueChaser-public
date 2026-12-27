@@ -188,6 +188,7 @@ QUARTER_OFF = 0.05
 # Lines that can be the same to the dollar in two quarters (Oncotelic's amortization): an equal figure proves nothing.
 STEADY_LINES = ("Depreciation", "Amortization", "InterestExpense", "Dividend")
 COPY_DAYS = 400
+OWN_REPORT_DAYS = 120       # the report of a quarter, or of the year it closes, is filed within these days of its end
 # Lines that can be below zero: a profit, a tax, a cash flow. Any other line below zero is no figure of the filer.
 TWO_SIDED_LINES = ("Income", "Profit", "Loss", "Gain", "NetCash")
 # #2273 item 2: how close an IFRS filer's Borrowings (less its leases, or not) must be to its long-term line plus its
@@ -609,9 +610,10 @@ def _copies(quarters: list[tuple[str, str]], spans: dict[tuple[str, str], list[d
     contradict. An equal figure alone is chance too often once a business is sold and every old quarter restated:
     Becton Dickinson's cost of 2,619 m for March 2025 is also that of March 2018, and Aptiv has such a pair. So the
     filing itself has to show the copy: it gives the figure for both quarters (H&R Block), or it copies two quarters or
-    more of the tag (Energy Focus lists a year in reverse), or the figure has five digits and is at most
-    ``COPY_DAYS`` away. Counted on the 263 filers the first draft changed, 27 Dec 2026: equal figures further away than
-    that had four digits 25 times of 28."""
+    more of the tag (Energy Focus lists a year in reverse), or the figure has five digits and is at most ``COPY_DAYS``
+    away. Counted on the 263 filers the first draft changed, 27 Dec 2026: equal figures further away than that had four
+    digits 25 times of 28. What the report of the quarter itself says is no copy of a figure filed later: Iovance gave
+    919,350 for the second quarter of 2014 in August 2014, and for the first quarter only in May 2015."""
     held: dict[float, list[dict]] = {}      # a value nothing contradicts -> its facts
     for q in quarters:
         for f in spans[q]:
@@ -619,9 +621,12 @@ def _copies(quarters: list[tuple[str, str]], spans: dict[tuple[str, str], list[d
                 held.setdefault(f["val"], []).append(f)
     found: dict[tuple, tuple[set, set, int]] = {}      # -> (its filings, those of the other quarter, days between)
     for q, v in off:
-        others = [f for f in held.get(v, ()) if abs(_gap(f["end"], q[1])) >= 60] if _digits(v) >= 4 else ()
+        own = [f for f in spans[q] if f["val"] == v]
+        first = min(f.get("filed") or "" for f in own)
+        others = [f for f in held.get(v, ()) if _digits(v) >= 4 and abs(_gap(f["end"], q[1])) >= 60 and (
+            (f.get("filed") or "") <= first or _gap(q[1], first) > OWN_REPORT_DAYS)]
         if others:
-            found[q, v] = ({f.get("accn") for f in spans[q] if f["val"] == v}, {f.get("accn") for f in others},
+            found[q, v] = ({f.get("accn") for f in own}, {f.get("accn") for f in others},
                            min(abs(_gap(f["end"], q[1])) for f in others))
     filings = [accn for accns, _, _ in found.values() for accn in accns]
     return {key for key, (accns, others, days) in found.items()
@@ -644,9 +649,13 @@ def _right_misdated_quarters(facts: dict) -> dict:
       with the other sign (U-Haul, a loss of 37.0 m tagged as a profit) where no figure was filed with both signs
       (Dover's tax of 2019, put right by its next report).
 
-    It is left out where another report gives the quarter. Where none does, the difference takes its place, of the
-    cumulative figures as they stood in that report: a hole would cut the tag's older quarters off (Energy Focus, whose
-    10-K for 2014 lists its quarters in reverse). Those are named in ``computed_quarters``: they are derived."""
+    It is left out where another report gives the quarter: one the cumulative figures do not contradict, or the
+    quarter's own report (Loop). Where none does, the difference takes its place, of the cumulative figures as they
+    stood then: a hole would cut the tag's older quarters off (Energy Focus, whose 10-K for 2014 lists its quarters in
+    reverse). Those are named in ``computed_quarters``: they are derived, no first report gave them, and they are known
+    from the day the last of their figures was filed. A figure with the wrong sign gets the other sign. Where a
+    cumulative figure was already restated by then, the other may still be the old one (Ameresco 2015): the newest of
+    both are taken, as ``sec_edgar._flow_quarters`` does, unless they give a revenue below zero (Energy Focus)."""
     gaap = (facts.get("facts") or {}).get("us-gaap") or {}
     changed, computed = {}, set()
     for tag, body in gaap.items():
@@ -687,10 +696,15 @@ def _right_misdated_quarters(facts: dict) -> dict:
                 off |= {(q, v) for v in values[q] if all(abs(v - d) > QUARTER_OFF * max(abs(v), abs(d)) for d in apart)}
         copies = set() if any(word in tag for word in STEADY_LINES) else _copies(quarters, spans, off)
 
-        def other_sign(q, v) -> bool:
-            return (two_sided or v < 0) and any(
-                abs(v + y - x) <= CLOSES * abs(v) and not any(-n in values[s] for s in (a, b, q) for n in values[s])
-                for a, b in cumulative[q] for x in values[a] for y in values[b])
+        def other_sign(q, v) -> tuple | None:
+            """The cumulative facts whose difference is ``v`` with the other sign; none where the filer gave one of the
+            figures with both (Creative Medical wrote its losses without a sign, then with one)."""
+            for a, b in cumulative[q] if two_sided or v < 0 else ():
+                filed = values[a] | values[b] | values[q]
+                for x, y in ((x, y) for x in spans[a] for y in spans[b] if not any(-n in filed for n in filed)):
+                    if abs(v + y["val"] - x["val"]) <= CLOSES * abs(v):
+                        return x, y
+            return None
         wrong = copies | {(q, v) for q, v in off if _digits(v) >= 4 and (
             any(months[b] == 12 and values[b] == {v} for _, b in cumulative[q]) or other_sign(q, v))}
         # Another report that says nearly the same confirms the figure, whatever the cumulative ones say (Lase).
@@ -699,24 +713,38 @@ def _right_misdated_quarters(facts: dict) -> dict:
         if not wrong:
             continue
 
-        def stood(span, day) -> float:
-            """The span's figure as of ``day``: the newest filed by then, else the first one."""
-            found = sorted(spans[span], key=lambda f: (f.get("filed") or "", f.get("accn") or ""))
-            return ([f for f in found if (f.get("filed") or "") <= day] or found[:1])[-1]["val"]
+        def put_right(q, f) -> dict | None:
+            """``f`` with the difference of the two cumulative facts that give the quarter as of the day it was filed
+            (of the first ones where they came later)."""
+            day = f.get("filed") or ""
+            facts_of = [sorted(spans[span], key=lambda f: (f.get("filed") or "", f.get("accn") or ""))
+                        for span in cumulative[q][0]]
+            by_then = [[f for f in found if (f.get("filed") or "") <= day] or found[:1] for found in facts_of]
+            restated = any(len({f["val"] for f in found}) > 1 for found in by_then)
+            for pair in (other_sign(q, f["val"]), restated and [found[-1] for found in facts_of],
+                         [found[-1] for found in by_then]):
+                right = pair[1]["val"] - pair[0]["val"] if pair else 0
+                if right > 0 or right and two_sided:
+                    return {**f, "val": right, "filed": max(day, *(x.get("filed") or "" for x in pair))}
+            return None
         out = []
         for f in units["USD"]:
             q = (f.get("start"), f.get("end"))
             if (q, f.get("val")) not in wrong:
                 out.append(f)
-            elif all((q, v) in off for v in values[q]):
-                a, b = cumulative[q][0]
-                right = stood(b, f.get("filed") or "") - stood(a, f.get("filed") or "")
-                if right and (two_sided or right > 0):
-                    out.append({**f, "val": right})
-                    computed.add((f.get("accn"), *q, right))
+            elif all((q, g["val"]) in off and (
+                    (q, g["val"]) in wrong or not g["val"] or _gap(q[1], g.get("filed") or q[1]) > OWN_REPORT_DAYS)
+                    for g in spans[q]):
+                right = put_right(q, f)
+                if right:
+                    out.append(right)
+                    computed.add((f.get("accn"), *q, right["val"]))
         changed[tag] = {**body, "units": {**units, "USD": out}}
     if not changed:
         return facts
+    # The same figure for the same quarter in the same report under another tag: a filing did give it (Abundia).
+    computed -= {(f.get("accn"), f.get("start"), f.get("end"), f.get("val")) for body in gaap.values()
+                 for f in ((body or {}).get("units") or {}).get("USD") or []}
     return {**facts, "computed_quarters": computed, "facts": {**facts["facts"], "us-gaap": {**gaap, **changed}}}
 
 
@@ -794,6 +822,7 @@ class _Index:
         self.usd_at_span: dict[tuple[str, str, str], float] = {}
         self.first_at_span: dict[tuple[str, str, str, str], tuple[str, str, float]] = {}
         self.basis: dict[tuple, str] = {}
+        computed = facts.get("computed_quarters") or ()      # #3120: no filing gave these, so none is a first report
         for taxonomy in (facts.get("facts") or {}).values():
             for concept, body in (taxonomy or {}).items():
                 for unit, units in ((body or {}).get("units") or {}).items():
@@ -810,7 +839,7 @@ class _Index:
                         span = (concept, f.get("start") or "", end)
                         val = f.get("val")
                         if isinstance(val, (int, float)) and (filed, accn) < self.first_at_span.get(
-                                span + (unit,), ("~", "~", 0.0))[:2]:
+                                span + (unit,), ("~", "~", 0.0))[:2] and (accn, span[1], end, val) not in computed:
                             self.first_at_span[span + (unit,)] = (filed, accn, float(val))
                         held = self.at_span.get(span, ("", ""))
                         # The USD copy of a converted fact (``_in_usd``) carries the same filing as its original

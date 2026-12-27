@@ -360,6 +360,46 @@ def test_a_quarter_that_another_report_confirms_stays():
     assert _loss_is_read()
 
 
+def test_the_quarters_own_report_is_no_copy_of_a_figure_filed_later():
+    first = _q(105_598, "2026-01-01", "2026-03-31", "Q1", "2026-05-06", "Q1")
+    half = _q(105_598 + 71_064, "2026-01-01", "2026-06-30", "Q2", "2026-08-06", "Q2")
+    # The second quarter's own report repeats the first quarter: a copy, by five digits.
+    copied, day = [first, half, _second(105_598)], ("quarterly", "2026-06-30")
+    row = _rows({"NetIncomeLoss": copied})[("net_income", *day)]
+    assert (row["value"], row["derived"], row["first_value"]) == (71_064, True, None)
+    # Abundia: only the operating loss is a copy; the same report gives the figure as the net loss, so it is reported.
+    row = _rows({"OperatingIncomeLoss": copied, "NetIncomeLoss": [first, half, _second(71_064)]})[("net_income", *day)]
+    assert (row["value"], row["derived"], row["first_value"]) == (71_064, False, 71_064)
+    # IOVA: it gives 91,935, and only a report of the next year gives the first quarter that figure too.
+    later = _q(91_935, "2026-01-01", "2026-03-31", "Q1B", "2027-05-11", "Q1")
+    assert _profit(first, half, _second(91_935), later)["2026-06-30"] == 91_935
+
+
+def test_a_cost_below_zero_gets_its_sign_and_a_loss_written_both_ways_stays():
+    # WidePoint: a share-based compensation of 202,584 tagged below zero.
+    rows = _rows({"NetIncomeLoss": _half(1_000, 1_000), "ShareBasedCompensation": [*_half(105_598, 202_584),
+                                                                                  _second(-202_584)]})
+    assert rows[("share_based_compensation", "quarterly", "2026-06-30")]["value"] == 202_584
+    # Creative Medical: its losses had no sign in the reports of 2022 and have one in those of 2023.
+    both = [_q(-105_598, "2026-01-01", "2026-03-31", "Q1B", "2027-05-06", "Q1")]
+    assert _profit(*_half(105_598, 36_968), *both, _second(-36_968, "Q2B", "2027-08-06"))["2026-06-30"] == -36_968
+
+
+def test_a_restated_year_gives_the_last_quarter_with_its_own_nine_months_and_the_quarters_report_goes_first():
+    nine = [_q(1_981_000, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"),
+            _q(-3_547_000, "2025-01-01", "2025-09-30", "Q3B", "2027-10-30", "Q3")]
+    years = [_year(-2_551_000, 2025), _year(-4_684_000, 2025, "K2026", filed="2027-02-20")]
+    copy = [_q(3_269_100, s, e, "K2026", "2027-02-20", "Q4")
+            for s, e in (("2025-10-01", "2025-12-31"), ("2026-07-01", "2026-09-30"))]
+    # AMRC 2015: the restated year less the nine months of before would be -6,665,000.
+    row = _rows({"NetIncomeLoss": [*nine, *years, *copy]})[("net_income", "quarterly", "2025-12-31")]
+    assert (row["value"], row["first_value"]) == (-1_137_000, None)
+    # Loop, and a first report: the 10-K of the year itself gives the quarter.
+    own = _q(-4_100_000, "2025-10-01", "2025-12-31", "K2025", "2026-02-20", "Q4")
+    row = _rows({"NetIncomeLoss": [*nine, *years, *copy, own]})[("net_income", "quarterly", "2025-12-31")]
+    assert (row["value"], row["first_value"]) == (-4_100_000, -4_100_000)
+
+
 def test_a_restated_quarter_of_nearly_the_same_days_is_not_another_quarter():
     # Motorola's third quarter of 2009, restated for a sold business and dated 1 July instead of 5 July by the 10-K.
     restated = [_q(28_971, s, e, a, d, "Q3") for s, e, a, d in (
