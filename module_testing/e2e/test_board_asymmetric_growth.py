@@ -35,7 +35,7 @@ def test_refresh_with_no_stored_universe_says_so_and_calls_nothing(dashboard, pr
     before = provider_routes.request_count
     r = dashboard.view("module_asymmetric_growth", refresh=True)
     assert r.status_code == 200
-    assert "No stored universe yet" in r.text and "Fetch Universe" in r.text
+    assert "No stored universe yet" in r.text and "The identity build writes it" in r.text
     assert "Click Refresh to retry" not in r.text
     assert dashboard.yf_calls() == [], "a Refresh reached the Yahoo screener"
     assert provider_routes.request_count == before

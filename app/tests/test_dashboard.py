@@ -322,8 +322,7 @@ class TestDashboardRoutes:
         assert "trail-toggle" in body
         assert "range-dd" in body
         assert "btn-refresh" in body
-        assert "btn-refresh-universe" in body
-        assert "Fetch Universe" in body
+        assert "Fetch Universe" not in body, "its address went with the old universe job (#3073)"
 
     def test_run_module_asymmetric_growth_refresh_universe_flag(self, monkeypatch):
         import revenuechaser.app.dashboard as d

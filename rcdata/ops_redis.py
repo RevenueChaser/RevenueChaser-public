@@ -621,11 +621,11 @@ def runs_between(start: float, end: float) -> list[dict]:
 
 
 def builder_runs_since(since: float) -> list[dict]:
-    cols = ("dataset", "started_at", "finished_at", "status", "error")
+    cols = ("dataset", "started_at", "finished_at", "status", "error", "counts")
     rows = [r for r in _fetch("job_runs2", _client().zrangebyscore(_key("job_runs2"), float(since), "+inf"))
             if r.get("dataset") is not None and r.get("finished_at") is not None]
     rows.sort(key=lambda r: (r["started_at"] or 0.0, r["run_id"]))
-    return [{c: r[c] for c in cols} for r in rows]
+    return [ops.with_note({c: r.get(c) for c in cols}) for r in rows]
 
 
 def last_builder_run() -> dict | None:

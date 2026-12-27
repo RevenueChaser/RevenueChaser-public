@@ -302,10 +302,22 @@ def _file_of_dataset(name: str) -> str | None:
     return getattr(ds, "kind", None) if ds is not None else None
 
 
+def by_hand_files() -> frozenset[str]:
+    """The files no timer ever builds: every dataset of theirs is attended. The card does not judge their age (#3073)."""
+    try:
+        from revenuechaser.rcdata.build import DATASETS, base
+    except Exception:  # noqa: BLE001 - as in :func:`_file_of_dataset`
+        return frozenset()
+    timed = {ds.kind for ds in DATASETS.values() if not base.attended(ds)}
+    return frozenset(FILE_LABELS) - timed
+
+
 def _freshness(now: float, run_id: str) -> int:
     """One row per builder file from the builder's run ledger in ops (avo's D2 of 10 Nov 2026).
 
-    ``ok`` and ``skipped`` are a file that built (a skip is "nothing was due"); anything else is an error, with the
+    ``ok`` is a file that built. A ``skipped`` run left the file as it was: with a reason of its own (it only collected
+    the data, it was paused, its source was down) it says nothing about the file and is passed over, so the time stays
+    the last build's (#3073); without one, nothing was due and the file is good. Anything else is an error, with the
     run's own message. A file with no finished run inside the window gets no row, and the card says so in its own
     words rather than claiming a state nothing recorded.
 
@@ -325,7 +337,10 @@ def _freshness(now: float, run_id: str) -> int:
         finished = float(run.get("finished_at") or 0.0)
         if not finished:
             continue
-        good = str(run.get("status") or "") in ("ok", "skipped")
+        status = str(run.get("status") or "")
+        if status == "skipped" and run.get("note"):
+            continue
+        good = status in ("ok", "skipped")
         row = per_file.setdefault(kind, {"job": kind, "last_status": None, "last_finished_at": 0.0,
                                          "last_ok_at": None, "last_failed_at": None, "last_error": None,
                                          "run_id": run_id, "run_at": now})

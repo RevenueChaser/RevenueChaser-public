@@ -26,6 +26,23 @@ _SAFE = {"GET", "HEAD", "OPTIONS"}
 
 
 
+def test_every_run_address_the_code_names_exists():
+    """#3073: Co-movement offered a "Fetch caps" button for an address that had been removed."""
+    from pathlib import Path
+    root = Path(dashboard.__file__).resolve().parent.parent
+    known = {re.sub(r"<[^>]+>", "*", str(rule)) for rule in dashboard.app.url_map.iter_rules()}
+    boards = sorted(p.name for p in root.glob("module_*") if p.name != "module_testing")
+    files = [p for folder in ("app", "core", "templates", *boards) for p in sorted((root / folder).rglob("*"))
+             if p.suffix in (".py", ".html", ".j2", ".js") and "tests" not in p.parts]
+    named = {}
+    for path in files:
+        for route in re.findall(r"""['"`}](/run/[\w/-]+)""", path.read_text(encoding="utf-8")):
+            named.setdefault(route, str(path.relative_to(root)))
+    assert "/run/spxgamma" in named, "the pattern no longer matches how the code names an address"
+    built = {r for r in named if r.endswith("/") and any(k.startswith(r + "*") for k in known)}   # filled in at run time
+    assert not {r: p for r, p in named.items() if r not in known | built and not r.startswith("/run/user/")}
+
+
 @pytest.fixture
 def raw():
     """A client with no default headers, like a page that predates the rule."""

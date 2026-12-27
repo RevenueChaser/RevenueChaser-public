@@ -151,6 +151,12 @@ def stored_totals(tickers=None, *, strict: bool = False) -> dict[str, dict]:
     return out
 
 
+def newest_period() -> str | None:
+    """The newest report period the file holds, or None: the board's date on the Settings page."""
+    rows = _query(f"SELECT max(period) AS v FROM {CELLS}")
+    return _iso(rows[0]["v"]) if rows else None
+
+
 def stored_breaks(tickers=None, *, strict: bool = False) -> dict[str, list[dict]]:
     """``{ticker: [break]}`` from the file, in ``core.ownership.sec13f_filer_breaks``' shape."""
     sql, params = f"SELECT * FROM {BREAKS}", []

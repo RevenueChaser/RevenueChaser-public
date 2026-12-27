@@ -909,8 +909,10 @@ def _my_universe_card(counts: dict | None) -> dict:
             "rule_text": {
                 "stocks": f"tier {' or '.join(rules.stock_tiers)}; "
                           f"{', '.join(rules.stock_types)}",
-                "etfs": f"AUM at or over ${rules.etf_aum_floor / 1e6:,.0f}M, or no AUM and a 20-session average "
-                        f"daily dollar volume at or over ${rules.etf_adv_floor / 1e6:,.0f}M"
+                "etfs": f"AUM at or over ${rules.etf_aum_floor / 1e6:,.0f}M, or a 20-session average daily dollar "
+                        f"volume at or over ${rules.etf_adv_floor / 1e6:,.0f}M, whatever the AUM; a fund already in "
+                        f"leaves only when its AUM is under ${rules.etf_aum_exit_floor / 1e6:,.0f}M and its volume "
+                        f"is under ${rules.etf_adv_exit_floor / 1e6:,.0f}M a day"
                         + ("; no ETN" if rules.exclude_etn else "") + ("; no CEF" if rules.exclude_cef else ""),
                 "delisted": "a delisted name never enters"},
             "manual": {"add": [{"ticker": r["ticker"], "reason": r["reason"]} for r in adds],

@@ -40,7 +40,7 @@ class TestEmptyUniverse:
         before = provider_routes.request_count
         r = _refresh(dashboard)
         assert r.status_code == 200
-        assert "No stored universe yet" in r.text and "Fetch Universe" in r.text
+        assert "No stored universe yet" in r.text and "The identity build writes it" in r.text
         assert "[DEMO/FIXTURE]" not in r.text
         assert dashboard.yf_calls() == [], "a Refresh reached the Yahoo screener"
         assert provider_routes.request_count == before
