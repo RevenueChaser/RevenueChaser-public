@@ -307,9 +307,9 @@ def test_one_small_line_does_not_turn_a_guide_that_stands():
     assert value("raise", [move]) == "raise"
 
 
-@pytest.mark.parametrize("raw", ['{"guide": [], "key_numbers": [{"value": ' + "1" * 5000 + "}]}", "[" * 100000])
-def test_a_reply_that_python_cannot_read_is_unusable_and_raises_nothing(raw):
-    assert cr.parse(raw) is None
+def test_a_reply_that_python_cannot_read_is_unusable_and_raises_nothing():
+    for raw in ('{"guide": [], "key_numbers": [{"value": ' + "1" * 5000 + "}]}", "[" * 100000):      # too many digits, too deep
+        assert cr.parse(raw) is None
 
 
 def test_a_number_too_large_or_a_field_that_is_no_list_costs_only_itself():
