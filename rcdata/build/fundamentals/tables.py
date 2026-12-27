@@ -788,10 +788,11 @@ def _customers(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
 
 def _drop_former_ciks(con: duckdb.DuckDBPyConnection, table: str) -> None:
     """Leave one company's row per ticker and period in ``table`` (#3117): after a new SEC number the staging still
-    holds what was asked under the old one. It stays only where the current company has no row for that period."""
-    current = "(SELECT cik FROM fundamental_company WHERE cik IS NOT NULL)"
-    con.execute(f"""DELETE FROM {table} WHERE cik NOT IN {current}
-                    AND (ticker, period) IN (SELECT (ticker, period) FROM {table} WHERE cik IN {current})""")
+    holds what was asked under the old one. It stays only where the ticker's current company has no row for that
+    period, whichever of its tickers that company is named by."""
+    con.execute(f"""DELETE FROM {table} WHERE cik NOT IN (SELECT cik FROM fundamental_company)
+                    AND (ticker, period) IN (SELECT (c.ticker, n.period) FROM {table} n
+                                             JOIN fundamental_company c ON c.cik = n.cik)""")
 
 
 def _estimates(con: duckdb.DuckDBPyConnection, ciks=None) -> int:

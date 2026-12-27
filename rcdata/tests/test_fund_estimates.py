@@ -139,17 +139,18 @@ def test_a_company_that_changed_ticker_keeps_one_row_a_period(yf):
     (tables._recommendations, recommendation.STAGING, "recommendation_trend", (date(2026, 12, 1), date(2026, 11, 1)),
      {**dict.fromkeys(recommendation.COUNTS.values(), 1), "valid": True})])
 def test_a_ticker_with_a_new_sec_number_has_one_row_a_period_3117(monkeypatch, build, staging, table, periods, columns):
-    """BIP moved from 1406234 to 2155396: the new number's answer is served, whichever was asked last, and the old
-    one's only for the period the new number has none for."""
+    """BIP moved from 1406234 to 2155396: the new number's answer is served, whichever was asked last and under
+    whichever of the company's tickers, and the old one's only for the period the new number has none for."""
     monkeypatch.setattr(ticker_history, "periods", lambda *a, **k: [])
     con = duckdb.connect()
     tables.create(con, "fundamental_company")
     tables._ensure_staging(con)
-    con.execute("INSERT INTO fundamental_company (ticker, cik) VALUES ('BIP', '2155396')")
+    con.execute("INSERT INTO fundamental_company (ticker, cik) VALUES ('BIP', '2155396'), ('BIP-A', '2155396')")
     now, later = periods
-    for cik, period, day in (("1406234", now, date(2026, 12, 21)), ("1406234", later, date(2026, 11, 16)),
-                             ("2155396", now, date(2026, 12, 20))):
-        row = {"cik": cik, "ticker": "BIP", "period": period, "source_as_of": day, "fetched_at": 1.0, "run_id": "r",
+    for cik, ticker, period, day in (
+            ("1406234", "BIP", now, date(2026, 12, 21)), ("1406234", "BIP", later, date(2026, 11, 16)),
+            ("1406235", "BIP-A", now, date(2026, 12, 21)), ("2155396", "BIP", now, date(2026, 12, 20))):
+        row = {"cik": cik, "ticker": ticker, "period": period, "source_as_of": day, "fetched_at": 1.0, "run_id": "r",
                **columns}
         con.execute(f"INSERT INTO {staging} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
     assert build(con) == 2
