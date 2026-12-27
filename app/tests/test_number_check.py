@@ -251,13 +251,15 @@ def test_the_newest_spx_day_is_judged_or_none_is(world):
         assert (asked()["spx"]["state"], asked()["spx"]["why"]) == ("no input", why)
 
 
-def test_a_quarter_far_above_two_that_agree_is_named_itself(world):
-    for third, last, named in ((12.5e9, 1.1e10, [("2026q1", "$12.5B", "about $10B")]), (12e9, 1.1e10, []),
-                               (2e10, 1.1e10, [("2026q1", "$20B", "about $10B")]), (1e10, 2e10, [("2026q3", "$20B", "about $10B")])):
+def test_a_quarter_far_above_those_that_agree_is_named_itself(world):
+    """And two short quarters in a row, #3017's own shape, are named instead of the right one after them."""
+    for totals, named in (([10, 10, 12.5, 10, 11], [("2026q1", "$12.5B", "about $10B")]), ([10, 10, 12, 10, 11], []),
+                          ([10, 10, 20, 10, 11], [("2026q1", "$20B", "about $10B")]), ([10, 10, 10, 10, 20], [("2026q3", "$20B", "about $10B")]),
+                          ([15, 15, 10, 10, 15], [("2026q1", "$10B", "about $15B"), ("2026q2", "$10B", "about $15B")])):
         store("ownership", ("DELETE FROM fund_debt_holding",), ("INSERT INTO fund_debt_holding VALUES (?, ?)", [
-            ["2025q3", 1e10], ["2025q4", 1e10], ["2026q1", third], ["2026q2", 1e10], ["2026q3", last]]))
+            [quarter, total * 1e9] for quarter, total in zip(("2025q3", "2025q4", "2026q1", "2026q2", "2026q3"), totals)]))
         number_check.main()
-        assert said(asked()["funds"]) == named
+        assert sorted(said(asked()["funds"])) == named
 
 
 def test_news_after_an_early_close_belongs_to_the_next_session(world, clock):
@@ -287,10 +289,10 @@ def test_a_13f_draw_half_written_is_not_judged(world):
     assert asked()["price_delta"]["state"] == "no input"
 
 
-def test_a_13f_quarter_still_arriving_is_waited_for(world, clock):
-    """Until the deadline few filers have reported the newest quarter, so no price can be expected for it."""
-    store("ownership", ("DELETE FROM sec13f_filer_holdings WHERE period = '2026-09-30' AND ticker <> 'ZQAA'",))
-    for day, state in ((date(2026, 11, 20), "waiting"), (date(2026, 12, 28), "named")):
+def test_a_13f_quarter_still_arriving_is_waited_for(world, clock, monkeypatch):
+    """Until the deadline few names have enough filers in the newest quarter. Enough of them are judged on any day."""
+    for day, enough, state in ((date(2026, 11, 20), 3, "waiting"), (date(2026, 11, 20), 2, "named"), (date(2026, 12, 28), 3, "named")):
+        monkeypatch.setattr(number_check, "PRICE_DELTAS", enough)
         clock[0] = datetime(day.year, day.month, day.day, 13, 30, tzinfo=AMS)
         number_check.main()
         assert asked()["price_delta"]["state"] == state

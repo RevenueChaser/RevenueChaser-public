@@ -48,6 +48,10 @@ class NoInput(Exception):
     """A file this check reads is not there."""
 
 
+class Waiting(Exception):
+    """The calendar's own gap: the input cannot be whole yet, and nobody has to look."""
+
+
 def _usd(v: float) -> str:
     size = abs(v)
     unit, word = next(((u, w) for u, w in ((1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")) if size >= u), (1, ""))
@@ -82,18 +86,20 @@ WITH kinds AS (SELECT CASE WHEN nullif(gvkey, '') IS NOT NULL AND nullif(iid, ''
      newest AS (SELECT * FROM prices.market_cap_daily WHERE market_cap > 0
                     AND session_date >= (SELECT max(session_date) FROM prices.market_cap_daily) - INTERVAL 14 DAY
                 QUALIFY row_number() OVER (PARTITION BY security_id ORDER BY session_date DESC) = 1),
-     caps AS (SELECT coalesce(n.cik, n.security_id) AS issuer, k.ticker, n.market_cap, n.issuer_market_cap,
+     caps AS (SELECT coalesce(n.cik, n.security_id) AS issuer, k.ticker, n.session_date, n.market_cap, n.issuer_market_cap,
                      CASE WHEN coalesce(k.kind, 'unknown') NOT IN ('unknown', 'other')
                           THEN k.kind IN ('common', 'reit', 'bank_nonsec', 'bdc', 'mlp', 'royalty_trust', 'spac', 'cef')
                           ELSE coalesce(i.tpci = '0', false) END AS common
               FROM newest n LEFT JOIN kinds k USING (security_id) LEFT JOIN issue i USING (security_id)),
      whole AS (SELECT issuer, sum(market_cap) AS cap FROM caps WHERE common GROUP BY 1)
 SELECT c.ticker, c.issuer_market_cap, w.cap FROM caps c JOIN whole w USING (issuer)
-WHERE c.issuer_market_cap > 0 AND c.ticker IN (SELECT ticker FROM spine.my_universe WHERE kind = 'stock')"""
+WHERE c.issuer_market_cap > 0 AND c.session_date = (SELECT max(session_date) FROM newest)
+  AND c.ticker IN (SELECT ticker FROM spine.my_universe WHERE kind = 'stock')"""
 
 
 def _market_cap(con):
-    """A company's cap = the caps of its common classes: a preferred or a warrant is no part of it (#2987)."""
+    """A company's cap = the caps of its common classes: a preferred or a warrant is no part of it (#2987). A class without a
+    bar of the newest session counts in the sum with its last one, and its own older row is not judged."""
     from revenuechaser.rcdata.build.spine import wrds
     files = [str(f) for f in wrds.parquet_files("wrds/sec_idhist", "security")]
     if not files:
@@ -130,6 +136,8 @@ def _year(con):
 #: The price is the median of at least this many filers. A sum follows one filer that writes thousands for dollars: FLQM's
 #: value over its shares gave +88,908 % where its price rose 5.8 % (the first run, 27 Dec 2026).
 FILERS = 5
+PRICE_DELTAS = 1800            # fewer names are not judged
+ARRIVING_DAYS = 60             # filers have 45 days after the quarter's end, then the store takes the reports in
 _SPLITS = (1.5, 1 / 1.5, 1.25, .8, *range(1, 101), *(1 / n for n in range(2, 101)))
 
 
@@ -166,6 +174,8 @@ def _price_delta(con):
         before, now = (price * filed / n for n, (price, filed) in ends)          # on the board's share basis: a split divides both
         right = (now / before - 1) * 100
         rows.append(Row(ticker, f"{shown:+.1f} %", f"{right:+.1f} %", abs(shown - right)))
+    if len(rows) < PRICE_DELTAS and (datetime.now(AMS).date() - date.fromisoformat(last)).days <= ARRIVING_DAYS:
+        raise Waiting(f"the 13F reports of {last}")
     return as_of, rows
 
 
@@ -213,8 +223,9 @@ FILING_SESSIONS = 4
 
 
 def _radar(con):
-    """A past card's day = the day the company reported: the 8-K with results (item 2.02), or the 10-Q or 10-K if that came
-    first (#2990). Left out: a foreign filer, and a company that gave no such 8-K in 400 days."""
+    """A past card's day is not before the company reported: the 8-K with results (item 2.02), the 10-Q or 10-K, or the stored
+    day of its result, whichever came first (#2990). A report in the ten days before the card fits, because it can be an early
+    estimate. Left out: a foreign filer, and a company that gave no such 8-K in 400 days."""
     from revenuechaser.app import runners
     from revenuechaser.module_earnings_radar.v2_split import read_page
     written = _written(runners.EARNINGS_LATEST)
@@ -236,9 +247,10 @@ def _radar(con):
         if event and event < day:                          # the 8-K of a press release may follow days later
             day, late = event, False
         proofs.setdefault(cik, []).append((_session(day, late), day))
-    for cik, filed in con.execute("""SELECT DISTINCT cik, filed FROM fundamentals.fundamental_fact
-                                     WHERE form IN ('10-Q', '10-K', '10-QT', '10-KT') AND filed >= ?""",
-                                  [min(day for day, *_ in cards.values()) - timedelta(days=10)]).fetchall():
+    for cik, filed in con.execute("""SELECT cik, filed FROM fundamentals.fundamental_fact
+                                     WHERE form IN ('10-Q', '10-K', '10-QT', '10-KT') AND filed >= $since
+                                     UNION SELECT cik, report_date FROM fundamentals.earnings_reported WHERE report_date >= $since""",
+                                  {"since": min(day for day, *_ in cards.values()) - timedelta(days=10)}).fetchall():
         if cik in proofs:
             proofs[cik].append((_session(filed, False), filed))
     rows = []
@@ -258,20 +270,21 @@ def _radar(con):
 
 def _funds(con):
     """A quarter's fund total is near the larger of the quarters beside it: #3017 left out a month of two quarters in a row, so
-    the smaller proves nothing. One above both is judged where those two agree. The table's first quarter, when the reports
-    began, is not judged."""
+    the smaller proves nothing. One far above two that agree (the newest: the three before it, because two may both be short) is
+    the wrong one, and no measure for them. The table's first quarter, when the reports began, is not judged."""
     totals = con.execute("""SELECT CAST(quarter AS VARCHAR), CAST(sum(value_usd) AS DOUBLE) AS total
         FROM ownership.fund_debt_holding GROUP BY 1 HAVING total > 0 ORDER BY 1""").fetchall()
     if not totals:
         raise NoInput("fund_debt_holding")
     year, quarter = map(int, totals[-1][0].lower().split("q"))
-    rows = []
-    for i in range(1, len(totals)):
-        name, total = totals[i]
-        around = [t for _, t in totals[i - 1:i + 2:2]]
-        beside = max(around)
-        above = total > beside and len(around) == 2 and min(around) >= .8 * beside
-        rows.append(Row(name, _usd(total), f"about {_usd(beside)}", total / beside - 1 if above else 1 - total / beside))
+    usd, high, rows = [total for _, total in totals], {}, []
+    for i in range(1, len(usd)):
+        pair = usd[i - 1:i + 2:2] if i + 1 < len(usd) else usd[-4:-1]
+        if len(pair) >= 2 and min(pair) >= .8 * max(pair) and usd[i] > 1.2 * max(pair):
+            high[i] = max(pair)
+    for i in range(1, len(usd)):
+        beside = high.get(i) or max((usd[n] for n in (i - 1, i + 1) if n < len(usd) and n not in high), default=usd[i])
+        rows.append(Row(totals[i][0], _usd(usd[i]), f"about {_usd(beside)}", usd[i] / beside - 1 if i in high else 1 - usd[i] / beside))
     return date(year + quarter // 4, quarter % 4 * 3 + 1, 1) - timedelta(days=1), rows
 
 
@@ -283,15 +296,16 @@ class Truth(NamedTuple):
     kinds: tuple[str, ...]          # the served files it reads
     limit: float                    # a row further apart is named
     flood: float                    # above this share of the rows the check or its input broke, not the companies
-    least: int                      # fewer rows are not judged
+    least: int                      # fewer rows are not judged; a hollow fit is no row
     max_age: int | None             # days; older data is not judged
     open_issue: int | None = None   # the known bug behind its names: Home folds the check into one line until it is off
 
 
 TRUTHS = (
     Truth("market_cap", "All boards", "Market cap", _market_cap, ("prices", "spine"), .01, .10, 2400, 5),
-    Truth("year", "Fundamentals", "Year against its quarters", _year, ("fundamentals", "spine"), .05, .05, 3000, None, open_issue=2992),
-    Truth("price_delta", "SEC 13F", "Price Δ", _price_delta, ("ownership",), 10, .05, 1800, 5),
+    Truth("year", "Fundamentals", "Year against its quarters", _year, ("fundamentals", "spine"), .05, .5, 200, None, open_issue=2992),
+    # No age: the page is drawn when somebody opens it, and until then these are the numbers it shows.
+    Truth("price_delta", "SEC 13F", "Price Δ", _price_delta, ("ownership",), 10, .05, PRICE_DELTAS, None),
     Truth("spx", "SPX Gamma", "One-day range", _spx, (), .10, 1, 1, 5),
     Truth("radar", "Earnings Radar", "Report day", _radar, ("fundamentals",), 0, .5, 10, 5),
     Truth("funds", "Credit Report", "Fund total", _funds, ("ownership",), .20, 1, 20, 200),
@@ -301,14 +315,14 @@ TRUTHS = (
 # ── the rule ──
 
 def judged(truth: Truth, as_of: date | None, rows: list[Row], before: dict, day: date) -> dict:
-    """The check's entry after a read: ``state`` is ``ok`` or ``named``, or why it could not judge. ``compared`` leaves out the hollow fits."""
+    """The check's entry after a read: ``state`` is ``ok`` or ``named``, or why it could not judge."""
+    rows = [r for r in rows if not (r.hollow and r.apart <= truth.limit)]
     if len(rows) < truth.least:
         return unjudged(before, "no input", f"{len(rows)} rows")
     if truth.max_age is not None and (day - as_of).days > truth.max_age:
         return unjudged(before, "old", f"data of {as_of}")
     off = sorted((r for r in rows if not r.apart <= truth.limit), key=lambda r: -r.apart)     # "not <=": NaN is named too
-    hollow = sum(r.hollow and r.apart <= truth.limit for r in rows)
-    return {"state": "named" if off else "ok", "compared": len(rows) - hollow, "count": len(off), "flood": len(off) > truth.flood * len(rows),
+    return {"state": "named" if off else "ok", "compared": len(rows), "count": len(off), "flood": len(off) > truth.flood * len(rows),
             "since": (before.get("since") or day.isoformat()) if off else None, "names": [list(r[:3]) for r in off[:KEPT]]}
 
 
@@ -323,10 +337,14 @@ def _building() -> str | None:
     return next((name for name, _ in job_lock.holders() if name == "rcdata_build" or name.startswith("rcdata_kind_")), None)
 
 
+#: The fetch-only runs whose Parquet a check reads (``_market_cap``, ``_spx``).
+_READ_HERE = ("rcdata_fetch_wrds_sec_idhist", "rcdata_fetch_thetadata_spx_chain")
+
+
 def _harmless(reason: str) -> bool:
-    """An SEC reads round or a fetch-only run holds its lock for hours and writes no file a check reads (``job_lock.WRITES``)."""
+    """An SEC reads round or a fetch-only run holds its lock for hours and writes no store (``job_lock.WRITES``)."""
     lock = re.match(r"job lock (\S+) held", reason)
-    return bool(lock) and not lock[1].startswith("rcdata_kind_") and not job_lock.writes_of(lock[1])
+    return bool(lock) and not lock[1].startswith(("rcdata_kind_", *_READ_HERE)) and not job_lock.writes_of(lock[1])
 
 
 def _read(truth: Truth) -> tuple[date | None, list[Row]]:
@@ -367,6 +385,8 @@ def main() -> int:
             continue
         try:
             after[truth.key] = judged(truth, *_read(truth), before, day)
+        except Waiting as exc:
+            after[truth.key] = unjudged(before, "waiting", str(exc))
         except (NoInput, FileNotFoundError) as exc:
             after[truth.key] = unjudged(before, "no input", str(exc))
         except Exception as exc:  # noqa: BLE001 - one check must not stop the next; its type is all that is said
