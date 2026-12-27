@@ -81,6 +81,45 @@ def test_a_quarter_with_the_groups_figure_alone_is_filled_only_when_the_two_are_
     assert _quarterly(facts) == {"2026-03-31": 10.0, **middle, "2026-09-30": 10.0}
 
 
+def _both(year: int, q: int, own: float, group: float) -> dict:
+    return {OWN: [_quarter(year, q, own)], GROUP: [_quarter(year, q, group)]}
+
+
+def _joined(*parts: dict) -> dict:
+    return _facts(**{tag: [f for part in parts for f in part.get(tag, [])] for tag in (OWN, GROUP, PART)})
+
+
+def test_the_nearest_quarters_that_show_both_decide_not_a_gap_of_years_ago():
+    """#2981: Parker-Hannifin files only the group's 845 m for the quarter to 31 Dec 2025, and the quarters around it
+    show the two figures equal. A real minority part years earlier left it empty, and the trailing year with it."""
+    filled = {}
+    for before, after in ((808.0, 904.0), (820.0, 904.0), (830.0, 904.0), (808.0, 917.0), (808.0, 930.0)):
+        facts = _joined(_both(2021, 1, 700.0, 900.0), _both(2025, 3, 808.0, before),
+                        {GROUP: [_quarter(2025, 4, 845.0)]}, _both(2026, 1, 904.0, after))
+        rec = _q(facts).get("2025-12-31") or {}
+        filled[before, after] = (rec.get("net_income"), rec.get("net_income_from"))
+    yes, no = (845.0, se.GROUP_ALONE), (None, None)
+    # 2 % is the line: 820 and 917 are 1.5 % and 1.4 % off, 830 and 930 are 2.7 % and 2.8 %.
+    assert filled == {(808.0, 904.0): yes, (820.0, 904.0): yes, (830.0, 904.0): no, (808.0, 917.0): yes,
+                      (808.0, 930.0): no}
+
+
+def test_a_neighbour_counts_through_the_minority_part_it_files():
+    """Ball files no ``NetIncomeLoss``: its quarter to June 2026 shows 223 m less 2 m, so March's 205 m stands."""
+    facts = _joined({GROUP: [_quarter(2025, 2, 215.0), _quarter(2025, 4, 200.0), _quarter(2026, 1, 205.0),
+                             _quarter(2026, 2, 223.0)],
+                     PART: [_quarter(2025, 2, 90.0), _quarter(2025, 4, 0.0), _quarter(2026, 2, 2.0)]})
+    assert _quarterly(facts) == {"2025-06-30": 125.0, "2025-12-31": 200.0, "2026-03-31": 205.0, "2026-06-30": 221.0}
+
+
+def test_a_year_is_judged_the_same_way_and_one_before_the_first_to_show_both_stays_empty():
+    """Before a listing only the group's profit exists: Westlake Chemical Partners' first quarter of 2014 is 143.9 m,
+    its shareholders' part of that whole year 13.6 m."""
+    facts = _facts(**{OWN: [_year(y, 10.0) for y in (2020, 2021, 2022, 2024)],
+                      GROUP: [_year(y, 40.0 if y == 2021 else 10.0) for y in range(2019, 2025)]})
+    assert _annual(facts) == {"2020": 10.0, "2021": 10.0, "2022": 10.0, "2023": 10.0, "2024": 10.0}
+
+
 def test_the_newer_periods_of_a_filer_that_stopped_filing_the_shareholders_part_stay_filled():
     facts = _facts(**{OWN: [_year(2023, 10.0)], GROUP: [_year(y, 40.0) for y in (2023, 2024, 2025)]})
     assert _annual(facts) == {"2023": 10.0, "2024": 40.0, "2025": 40.0}
