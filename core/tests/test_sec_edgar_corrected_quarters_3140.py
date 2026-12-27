@@ -190,6 +190,13 @@ def test_a_later_filing_that_breaks_the_year_does_not_hide_the_10k_that_fills_it
     assert _served(Revenues=rows) == [90.0, 100.0, 110.0, 130.0]
 
 
+def test_two_versions_of_a_year_do_not_mix():
+    """Customers Bancorp, 2015: a 10-K restates the year and its quarters, a later one goes back to the first year."""
+    rows = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((None, None, None, 130.0), 460.0) + _ten_k(
+        (105.0, 115.0, 125.0, 135.0), 480.0, filed="2027-02-20") + _ten_k((None,) * 4, 460.0, "2027-11-30", "10-K/A")
+    assert _served(Revenues=rows) == [100.0, 110.0, 120.0, 130.0]
+
+
 def test_a_last_quarter_the_next_10k_mistags_is_the_one_that_fills_its_year():
     """Stanley Black & Decker: the next 10-K puts its own last quarter (150) under the dates of the year before. The
     rounded copies beside the right one correct nothing (Cryoport, 2014)."""
