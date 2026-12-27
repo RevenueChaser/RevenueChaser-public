@@ -175,11 +175,40 @@ def test_a_correction_that_a_later_filing_of_the_year_takes_back_is_dropped():
     assert _served(Revenues=_ten_qs((100.0, 110.0, 120.0)) + k + [back]) == [100.0, 110.0, 120.0, 130.0]
 
 
+def test_the_notes_of_two_filings_do_not_prove_each_other():
+    """An 8-K's first quarter (80), filed before the 10-Q that says 100, and a 10-K's second (130) fill the year (460)
+    together; neither filing does alone. Without the 8-K's year the 10-K's own quarters are taken."""
+    old = _f(ENDS[0], 80.0, "2025-04-01", "8-K", None)
+    ten_qs = _ten_qs((100.0, 110.0, 120.0))
+    assert _served(Revenues=ten_qs + [old] + _ten_k((None, 130.0, None, 130.0), 460.0)) == [100.0, 110.0, 120.0, 130.0]
+    assert _served(Revenues=ten_qs + [old] + _ten_k((None, 130.0, None, 130.0), 480.0)) == [100.0, 130.0, 120.0, 130.0]
+
+
+def test_a_later_filing_that_breaks_the_year_does_not_hide_the_10k_that_fills_it():
+    rows = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((90.0, 100.0, 110.0, 130.0), 430.0) + [
+        _f(ENDS[0], 50.0, "2026-06-05", "8-K", "Q1")]
+    assert _served(Revenues=rows) == [90.0, 100.0, 110.0, 130.0]
+
+
+def test_a_last_quarter_the_next_10k_mistags_is_the_one_that_fills_its_year():
+    """Stanley Black & Decker: the next 10-K puts its own last quarter (150) under the dates of the year before. The
+    rounded copies beside the right one correct nothing (Cryoport, 2014)."""
+    rows = _ten_qs((100.0123, 110.0456, 119.9871)) + _ten_k((100.0, 110.0, 120.0, 130.0), 460.045) + _ten_k(
+        (None, None, None, 150.0), 460.045, filed="2027-02-20")
+    assert _served(Revenues=rows) == [100.0123, 110.0456, 119.9871, 130.0]
+
+
 def test_a_second_quarter_filed_twice_leaves_the_fourth_the_year_less_the_corrected_ones():
     twin = _f(("2025-04-02", "2025-06-29"), 109.0, FILED[1], fp="Q2")
     rows = _ten_qs((100.0, 110.0, 120.0)) + [twin, _f(("2025-01-01", "2025-09-30"), 330.0, FILED[2], fp="Q3")] + _ten_k(
         (90.0, 100.0, 110.0, None), 430.0)
     assert _served(Revenues=rows)[-1] == 130.0
+    # A span eight days off is no part of the nine months, however often it was corrected.
+    stray = ("2025-04-08", "2025-06-28")
+    rows = _ten_qs((100.0, 110.0, 120.0)) + [_f(("2025-01-01", "2025-09-30"), 330.0, FILED[2], fp="Q3"),
+        _f(stray, 40.0, FILED[1], fp="Q2"), _f(stray, 10.0, "2026-02-20", "10-K", "FY")] + _ten_k(
+        (90.0, None, 110.0, None), 430.0)
+    assert _served(Revenues=rows)[-1] == 120.0
 
 
 def test_the_next_years_10q_has_the_last_word():
