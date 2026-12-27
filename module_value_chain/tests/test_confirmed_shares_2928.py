@@ -42,15 +42,25 @@ def test_a_longer_form_of_the_name_is_the_same_customer_and_a_share_goes_to_one_
 @pytest.mark.parametrize("customers, share, got", [
     ([("One Customer", .19)], ("unnamed 1", .19), [.19]),                       # two labels of one figure
     ([("Customer A", .15)], ("UNISOC", .15), [.15]),                            # a letter here, the name there
-    ([("Lithium Nevada, LLC", .281)], ("Customer One", .28), [.28]),            # and the other way round, rounded
+    ([("Largest Customer", .281)], ("Customer One", .28), [.28]),               # rounded
+    ([("Lithium Nevada, LLC", .28)], ("Customer One", .28), [None]),            # only the profile says who the label is
     ([("Oracle", .12)], ("Microsoft", .12), [None]),                            # two names
     ([("Customer B", .10)], ("Customer A", .10), [None]),                       # two letters
     ([("One Customer", .19)], ("unnamed 1", .22), [None]),                      # another figure
-    ([("Costco", .10), ("Customer B", .10)], ("unnamed 2", .10), [None, None]),  # two it could be
+    ([("One Customer", .10), ("Customer B", .10)], ("unnamed 2", .10), [None, None]),    # two it could be
     ([("Costco", None)], ("unnamed 2", .10), [None])])                          # the profile gives it no figure
 def test_a_share_under_another_label_goes_to_the_only_customer_of_that_figure(customers, share, got):
     profile = {"customers": [{"name": n, "share": x, "quote": "of our revenue"} for n, x in customers]}
     assert [x for _n, x, _q in _customers([_share(*share)], profile)] == got
+
+
+def test_a_named_customer_takes_a_labels_share_only_with_its_name_and_figure_in_one_quote():
+    def shares(quote):
+        return [x for _n, x, _q in _customers([_share("unnamed 1", .21)], {"customers": [{"name": "Walmart Inc.", "share": .21, "quote": quote}]})]
+    assert shares("Our customers include Walmart and Target.") == [None]
+    assert shares("One customer was 21% of our revenue.") == [None]
+    assert shares("Walmart and Target each were 21% or more of our revenue.") == [None]
+    assert shares("Walmart was 21 % of our revenue.") == [.21]
 
 
 def test_a_figure_read_off_a_sentence_about_receivables_names_no_customer():

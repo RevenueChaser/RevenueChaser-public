@@ -179,12 +179,18 @@ def _near(a: float, b: float) -> bool:
 
 def one_figure(own: dict, share: dict) -> bool:
     """Whether a profile's customer ``own`` (``{name, share, quote}``) is the party of the confirmed ``share``: the same
-    figure, not two different names or letters, and the profile's figure not read off a sentence about receivables only."""
+    figure, not two different names or letters, and the profile's figure not read off a sentence about receivables only.
+    A named customer takes a label's share only when its own quote holds both its name and the figure, not a bound: who the label is
+    would otherwise rest on the profile alone."""
     name, quote = str(own.get("name") or "").strip(), str(own.get("quote") or "")
     if not name or not isinstance(own.get("share"), (int, float)) or not _near(own["share"], share["share"]):
         return False
     if not _one_party(name, str(share["name"])):
         return False
+    if rank(name) == NAMED:
+        figures = [f for f in re.findall(r"(\d+(?:\.\d+)?)\s*(?:%|percent)", quote) if not _bound(f, quote)]
+        if not (_words(name) - _PLAIN) & _words(quote) or not any(_near(float(f) / 100, share["share"]) for f in figures):
+            return False
     return not re.search(r"receivable", quote, re.I) or bool(re.search(r"revenue|sales", quote, re.I))
 
 
