@@ -79,7 +79,7 @@ def test_two_alike_names_of_one_sentence_are_one_customer():
 
 @pytest.mark.parametrize("name", ["U.S. government", "the federal government"])
 @pytest.mark.parametrize("stated, compustat, got", [
-    (.71, 71.17, {(71.17, "compustat")}), (.1269, 1.45, {(None, "profile")}), (None, 1.45, {(1.45, "compustat")})])
+    (.71, 71.17, {(71.17, "compustat")}), (.1269, 1.45, {(None, "profile")})])
 def test_compustats_government_share_stands_only_when_the_profile_states_no_other(
         rawstore_tmp_db, market_roots, monkeypatch, name, stated, compustat, got):  # noqa: F811
     _filing()
@@ -92,6 +92,8 @@ def test_compustats_government_share_stands_only_when_the_profile_states_no_othe
     # A bare "federal government" is stored under its own key and is one row with the other when the board is served.
     assert {(r["share_pct"], r["source"]) for r in rawstore.get_all("chain_mentions")} - (
         set() if got == {(None, "profile")} else {(None, "profile")}) == got
+    named = {"dst_name": name, "dst_ticker": "", "relation": "customer"}        # a profile that states no share
+    assert engine._agreed_government([row], [named], {"customers": [{"name": name}]}, "10-K") == [row]
 
 
 def test_a_figure_read_off_a_sentence_about_receivables_names_no_customer():
