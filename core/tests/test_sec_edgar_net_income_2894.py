@@ -127,44 +127,65 @@ def test_the_newer_periods_of_a_filer_that_stopped_filing_the_shareholders_part_
 
 # ── the minority owners' part under another tag (#3035) ─────────────────────
 
-LINE = "NetIncomeLossAvailableToCommonStockholdersBasic"
+LINE, DIVIDENDS = "NetIncomeLossAvailableToCommonStockholdersBasic", "PreferredStockDividendsIncomeStatementImpact"
+REDEEMABLE = "NetIncomeLossAttributableToRedeemableNoncontrollingInterest"
+NONREDEEMABLE = "NetIncomeLossAttributableToNonredeemableNoncontrollingInterest"
+UNITS = "NoncontrollingInterestInNetIncomeLossOperatingPartnerships"
+
+
+def _of_2025(**values: float) -> tuple:
+    rec, = se.extract_annual(_facts(**{tag: [_year(2025, val)] for tag, val in values.items()}))
+    return rec["net_income"], rec["net_income_from"]
 
 
 @pytest.mark.parametrize("parts", [
-    {"NetIncomeLossAttributableToNonredeemableNoncontrollingInterest": 30.0},
-    {"NetIncomeLossAttributableToRedeemableNoncontrollingInterest": 32.0,
-     "NetIncomeLossAttributableToNonredeemableNoncontrollingInterest": -2.0},
+    {NONREDEEMABLE: 30.0},
+    {REDEEMABLE: 32.0, NONREDEEMABLE: -2.0},
     {"IncomeLossAttributableToNoncontrollingInterest": 30.0},
-    {"NoncontrollingInterestInNetIncomeLossOperatingPartnershipsNonredeemable": 25.0,
-     "NoncontrollingInterestInNetIncomeLossPreferredUnitHoldersNonredeemable": 5.0},
+    {UNITS + "Nonredeemable": 25.0, "NoncontrollingInterestInNetIncomeLossPreferredUnitHoldersNonredeemable": 5.0},
     {"MinorityInterestInNetIncomeLossOperatingPartnerships": 30.0},
-    # Two sets say the same thing twice: only the first is taken off.
-    {PART: 30.0, "NetIncomeLossAttributableToNonredeemableNoncontrollingInterest": 30.0},
+    {"IncomeLossFromContinuingOperationsAttributableToNoncontrollingEntity": 30.0},
 ])
-def test_the_minority_part_is_found_under_every_tag_filers_use_and_taken_off_once(parts):
-    rec, = se.extract_annual(_facts(**{GROUP: [_year(2025, 40.0)], **{t: [_year(2025, v)] for t, v in parts.items()}}))
-    assert (rec["net_income"], rec["net_income_from"]) == (10.0, se.LESS_MINORITY)
+def test_the_minority_part_is_read_from_every_tag_filers_put_it_under(parts):
+    assert _of_2025(**{GROUP: 40.0}, **parts) == (10.0, se.LESS_MINORITY)
 
 
-@pytest.mark.parametrize("more, net_income, source", [
-    ({}, 10.0, se.COMMON),
-    # The tagged part is not the whole: a redemption adjustment, as FirstService files.
-    ({"NetIncomeLossAttributableToRedeemableNoncontrollingInterest": [_year(2025, 20.0)]}, 10.0, se.COMMON),
-    # The plain tag is the whole part, so the line's difference is something else.
-    ({PART: [_year(2025, 20.0)]}, 20.0, se.LESS_MINORITY),
-    # Preferred dividends are off the line, and net income is before them.
-    ({"PreferredStockDividendsIncomeStatementImpact": [_year(2025, 5.0)]}, 40.0, se.GROUP_ALONE),
+@pytest.mark.parametrize("filed, expected", [
+    # Highwoods 2025: the first tag has the wrong sign, and the line is after the preferred dividends.
+    ({GROUP: 162.650, REDEEMABLE: -3.112, UNITS + "Redeemable": 3.112, LINE: 157.253, DIVIDENDS: 2.359},
+     (159.538, se.LESS_MINORITY)),
+    # CubeSmart's quarter to September 2021: the first tag holds a small piece of the part.
+    ({GROUP: 90.569, NONREDEEMABLE: -0.230, UNITS + "Redeemable": 3.149, UNITS + "Nonredeemable": -0.230, LINE: 87.650},
+     (87.650, se.LESS_MINORITY)),
+    # Avis Budget 2016: the tag is no part of this profit.
+    ({GROUP: 163.0, "NoncontrollingInterestInNetIncomeLossOtherNoncontrollingInterestsRedeemable": 5.0,
+      "NetIncomeLossAvailableToCommonStockholdersDiluted": 163.0}, (163.0, se.GROUP_ALONE)),
+    # A line of nothing says nothing.
+    ({GROUP: 40.0, NONREDEEMABLE: 30.0, LINE: 0.0}, (10.0, se.LESS_MINORITY)),
 ])
-def test_the_line_the_eps_stands_on_is_the_shareholders_part_of_a_filer_without_preferred_stock(more, net_income, source):
-    rec, = se.extract_annual(_facts(**{GROUP: [_year(2025, 40.0)], LINE: [_year(2025, 10.0)], **more}))
-    assert (rec["net_income"], rec["net_income_from"]) == (net_income, source)
+def test_the_line_the_eps_stands_on_says_which_part_to_take(filed, expected):
+    value, source = _of_2025(**filed)
+    assert (pytest.approx(value), source) == expected
 
 
-def test_an_eps_line_that_equals_the_groups_profit_says_there_is_no_minority_part():
-    facts = _joined(_both(2026, 1, 10.0, 40.0), {GROUP: [_quarter(2026, 2, 40.0)]}, _both(2026, 3, 10.0, 40.0))
-    assert "2026-06-30" not in _quarterly(facts)
-    facts["facts"]["us-gaap"][LINE] = {"units": {"USD": [_quarter(2026, 2, 39.9)]}}
-    assert _quarterly(facts)["2026-06-30"] == 40.0
+def _middle(**filed: float) -> float | None:
+    """The quarter to June 2026 of a filer whose quarters around it show 40 m for the group and 10 m for its owners."""
+    facts = _joined(_both(2026, 1, 10.0, 40.0), _both(2026, 3, 10.0, 40.0))
+    for tag, val in filed.items():
+        facts["facts"]["us-gaap"].setdefault(tag, {"units": {"USD": []}})["units"]["USD"].append(_quarter(2026, 2, val))
+    return _quarterly(facts).get("2026-06-30")
+
+
+def test_a_part_no_line_proves_opens_no_period_the_groups_figure_may_not_fill():
+    # Janus Living's first quarter of 2026: 27.9 m less -3.5 m, and the line says -8.6 m.
+    assert _middle(**{GROUP: 27.9, NONREDEEMABLE: -3.5, LINE: -8.6}) is None
+    assert _middle(**{GROUP: 27.9, NONREDEEMABLE: -3.5}) is None
+    assert _middle(**{GROUP: 27.9, NONREDEEMABLE: 20.0, LINE: 7.9}) == pytest.approx(7.9)
+
+
+def test_a_line_that_equals_the_groups_profit_says_there_is_no_minority_part():
+    assert _middle(**{GROUP: 40.0}) is None
+    assert _middle(**{GROUP: 40.0, LINE: 39.9}) == 40.0
 
 
 # ── the fourth quarter, and the year to date beside a quarter ───────────────
