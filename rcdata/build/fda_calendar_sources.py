@@ -14,7 +14,8 @@ pattern reads is left out and counted.
   EDGAR name, the date and its precision (a day, a month, a quarter, a half, mid- or late year), and the product
   beside it. **The date is the one the word PDUFA owns** ("PDUFA target action date of <date>", "a <date> PDUFA
   date"), never the next date in the text (#3004: launches, trial data and a new CEO's first day stood as PDUFA
-  dates). A date with no recognisable product in its sentence is counted and left out. When a company names a new
+  dates). A sentence that names no product stands behind the application named just before it; a day that still has none is
+  shown as ``PDUFA <day>`` and counted, a period with none is counted and left out. When a company names a new
   date for the same product, its **newest** filing wins, and one day of one company is one row.
 - **Advisory committee meetings from the Federal Register** (``source = 'federalregister'``). FDA's "Notice of
   Meeting" notices of the last :data:`ADCOMM_LOOKBACK_DAYS`, the meeting day read from the notice's ``dates`` field
@@ -78,6 +79,8 @@ FEDREG_BASE = "https://www.federalregister.gov"
 #: 8-Ks this far back are read: a PDUFA date is set about ten months after a filing is accepted, and companies
 #: repeat it in every quarter's results release, so nine months reach every date still ahead.
 LOOKBACK_DAYS = 270
+#: How many sentences before a PDUFA date are read for the drug when its own names none.
+CONTEXT = 2
 #: Meeting notices this far back: FDA publishes one 15 to 60 days before the meeting.
 ADCOMM_LOOKBACK_DAYS = 120
 #: A catalyst whose day is this far behind the snapshot is no longer on the calendar.
@@ -116,6 +119,9 @@ _BEFORE = re.compile(r"[\s,(\u201c\"]*(?:(?:as|the|a|its|under|u\.s\.|fda|target
 #: together ("LCA5 dosing initiation Oct 2026 PDUFA date for ...").
 _INTRODUCED = re.compile(r"\b(?:a|an|the|in)\s+$", re.I)
 _TICKER = re.compile(r"\(([A-Z][A-Z0-9.\-]{0,9})(?:,\s*[A-Z0-9.\-]+)*\)\s+\(CIK")
+#: The drug an application is for: "accepted the NDA for X", "(BLA) resubmission for X", "sNDA for review of X".
+_APPLICATION = re.compile(r"\b(?:s?NDA|s?BLA|Application)[)\"\u201d]*\s+(?:(?:re)?submission\s+|filing\s+)?(?:for|of)\s+"
+                          r"(?:review\s+of\s+)?(?:(?:the|its|oral)\s+)?([A-Za-z][A-Za-z0-9\-]{3,})")
 #: A product as press releases write it: a code (``INO-3107``, never an exhibit's ``EX-99`` or a target's ``IL-17``) or
 #: a short form (``anito-cel``), a brand with its generic in brackets or with its mark, the word after "NDA for", a brand in
 #: capitals beside "approval of" or "sNDA", and a word with an international non-proprietary name's ending.
@@ -124,9 +130,9 @@ _PRODUCT = (
                r"[a-z]{3,6}-(?:cel|z))\b"),
     re.compile(r"\b([A-Z][A-Za-z\-]{2,})\s*[\u00ae\u2122]?\s*\([a-z][a-z\-]{7,}\)"),
     re.compile(r"\b([A-Z][A-Za-z\-]{3,})\s*[\u00ae\u2122]"),
-    re.compile(r"\b(?:s?NDA|s?BLA|Application)\)?\s+(?:for|of)\s+(?:(?:the|its|oral)\s+)?([A-Za-z][A-Za-z0-9\-]{3,})"),
+    _APPLICATION,
     re.compile(r"\b(?:approval|use)\s+(?:of|for)\s+([A-Z]{5,})\b"),
-    re.compile(r"\b([A-Z]{5,})\s+(?:[a-z]+\s+)?s?(?:NDA|BLA)\b"),
+    re.compile(r"\b([A-Z]{5,})\s+(?:label\s+expansion\b|(?:[a-z]+\s+)?s?(?:NDA|BLA)\b)"),
     re.compile(r"\b([A-Za-z][a-z\-]{2,}(?:mab|nib|tide|gene|vec|cel|sen|stat|vir|cept|igine|mide|mycin|parin|lisib|ciclib|parib|zole|"
                r"pine|done|stim|kin|[dt]ase|[bp]ant|pitant|sertib|vat|sant|lant|penem|pam|aleret|diol|fetol))\b"),
 )
@@ -235,14 +241,6 @@ def period_end(when: date, precision: str | None) -> date:
     return date(when.year + (month > 12), (month - 1) % 12 + 1, 1) - timedelta(days=1)
 
 
-def pdufa_sentences(document: str) -> list[str]:
-    """The sentences of an 8-K document (HTML or text) that name a PDUFA date."""
-    text = _text(document) or ""
-    # A forward-looking-statements paragraph repeats the date without saying anything new: left out.
-    return [s.strip() for s in re.split(r"(?<=[.;])(?<!U\.S\.)(?<!Inc\.)\s+(?=[A-Z(\u201c\"])", text)
-            if "PDUFA" in s and "forward-looking" not in s.lower() and pdufa_dates(s)][:20]
-
-
 def _products(text: str) -> list[tuple[int, int, str]]:
     """The products ``text`` names, as ``(where the name ends, how sure its pattern is, name)``."""
     return [(m.end(), -i, m.group(1)) for i, pattern in enumerate(_PRODUCT) for m in pattern.finditer(text)
@@ -260,13 +258,35 @@ def pdufa_targets(sentence: str) -> list[tuple[str | None, Found]]:
     out, start = [], 0
     for word, f in _targets(sentence):
         first, last = min(word, f.start), max(word + len("PDUFA"), f.end)
-        behind = re.match(r"[\s,)]*(?:(?:target|goal|action|dates?)\s+)*for\s.{0,120}", _BULLET.split(sentence[last:])[0])
+        behind = re.match(r"[\s,)]*(?:(?:target|goal|action|dates?|is|expected)\s+)*for\s.{0,120}", _BULLET.split(sentence[last:])[0])
         between = sentence[word:f.start] if word < f.start else ""
         ahead = sentence[start:first]
         name = min(_products(behind.group(0)), default=(0, 0, None))[2] if behind else None
         out.append((name or product(between) or product(_BULLET.split(ahead)[-1]) or product(ahead), f))
         start = last
     return out
+
+
+def _application(sentences: list[str]) -> str:
+    """The words up to the drug of the last application ("The FDA has accepted the NDA for X") ``sentences`` name, or ""."""
+    for s in reversed(sentences):
+        points = [(p, m) for p in _BULLET.split(s) for m in _APPLICATION.finditer(p)
+                  if m.group(1).lower() not in _NOT_A_PRODUCT]
+        if points:
+            point, m = points[-1]
+            return f"{point[:m.end()].strip()} \u2026 "
+    return ""
+
+
+def pdufa_sentences(document: str) -> list[str]:
+    """The sentences of an 8-K document (HTML or text) that name a PDUFA date. One that names no drug ("The FDA has
+    assigned a PDUFA date of ...") stands behind the application named in the :data:`CONTEXT` sentences before it."""
+    text = _text(document) or ""
+    parts = [s.strip() for s in re.split(r"(?<=[.;])(?<!U\.S\.)(?<!Inc\.)\s+(?=[A-Z(\u201c\"])", text)]
+    # A forward-looking-statements paragraph repeats the date without saying anything new: left out.
+    out = [(_application(parts[max(0, i - CONTEXT):i]) if any(n is None for n, _ in pdufa_targets(s)) else "") + s
+           for i, s in enumerate(parts) if "PDUFA" in s and "forward-looking" not in s.lower() and pdufa_dates(s)]
+    return out[:20]
 
 
 def ticker_of(display_name: str) -> str | None:
@@ -278,10 +298,11 @@ def ticker_of(display_name: str) -> str | None:
 
 def sec_rows(hits: list[dict], sentences: dict[str, list[str]], day: date) -> tuple[list[dict], int, list[str]]:
     """A row per PDUFA date of the hits' documents, the count of documents with no ticker, and the dates still ahead that
-    no sentence gives a product (``TICKER day``), which get no row (#3004)."""
+    no sentence gives a product (``TICKER day``). Of those a day keeps its row, as ``PDUFA <day>``; a period gets none:
+    it is the vaguer telling of a day the company names elsewhere (#3004)."""
     rows: dict[tuple[str, str], tuple[str, dict[date, dict]]] = {}      # (ticker, product) -> newest filing day, its dates
     said: Counter = Counter()                                           # (ticker, day, product): how often it is named
-    nameless: dict[tuple[str, date], str] = {}
+    nameless: dict[tuple[str, date], dict] = {}
     no_ticker = 0
     for hit in sorted(hits, key=lambda h: (h.get("file_date") or "", h.get("doc") or "")):   # oldest first
         ticker = ticker_of((hit.get("display_names") or [""])[0])
@@ -293,37 +314,39 @@ def sec_rows(hits: list[dict], sentences: dict[str, list[str]], day: date) -> tu
             for name, f in pdufa_targets(sentence):
                 if str(period_end(f.day, f.precision)) <= filed:         # a target of the past, told again
                     continue
+                status = _STATUS.search(sentence)
+                row = {
+                    "target_date": f.day, "ticker": ticker, "drug": name or f"PDUFA {f.day.isoformat()}",
+                    "target_text": f.words, "target_precision": f.precision, "catalyst": "PDUFA Date",
+                    "application_status": status.group(1) if status else None, "description": sentence[:600],
+                    "source_link": hit.get("url"), "source": "sec"}
                 if name is None:
-                    nameless[(ticker, f.day)] = f.precision
+                    nameless[(ticker, f.day)] = row
                     continue
                 said[(ticker, f.day, name.lower())] += 1
                 newest, by_day = rows.get((ticker, name.lower()), ("", {}))
                 if newest != filed:                                      # a newer filing replaces the product's dates
                     by_day = {}
                     rows[(ticker, name.lower())] = (filed, by_day)
-                status = _STATUS.search(sentence)
-                by_day[f.day] = {
-                    "target_date": f.day, "ticker": ticker, "drug": name, "target_text": f.words,
-                    "target_precision": f.precision, "catalyst": "PDUFA Date",
-                    "application_status": status.group(1) if status else None, "description": sentence[:600],
-                    "source_link": hit.get("url"), "source": "sec"}
+                by_day[f.day] = row
 
-    def ahead(when: date, precision: str) -> bool:                      # "Q4 2026" is still ahead on 20 November
-        return period_end(when, precision) >= day - timedelta(days=KEEP_PAST_DAYS)
+    def ahead(r: dict) -> bool:                                         # "Q4 2026" is still ahead on 20 November
+        return period_end(r["target_date"], r["target_precision"]) >= day - timedelta(days=KEEP_PAST_DAYS)
 
     out: dict[tuple, tuple] = {}
     for (ticker, name), (filed, by_day) in rows.items():
         for when, r in by_day.items():
-            if not ahead(when, r["target_precision"]):
+            if not ahead(r):
                 continue
             # shortcut: two drugs of one company with the same PDUFA day are one row, until a company has two such.
             key = (ticker, when) if r["target_precision"] == DAY else (ticker, when, name)
             out[key] = max(out.get(key, ((0, "", ""), {})), ((said[(ticker, when, name)], filed, name), r),
                            key=lambda x: x[0])
-    shown = {(r["ticker"], r["target_date"]) for _, r in out.values()}
-    return ([r for _, r in out.values()], no_ticker,
-            sorted(f"{t} {when.isoformat()}" for (t, when), precision in nameless.items()
-                   if (t, when) not in shown and ahead(when, precision)))
+    # A day that was ever a named product's is that product's, also after a newer filing moved it.
+    named = {(ticker, when) for ticker, when, _ in said}
+    left = [r for key, r in sorted(nameless.items()) if key not in named and ahead(r)]
+    return ([r for _, r in out.values()] + [r for r in left if r["target_precision"] == DAY], no_ticker,
+            [f"{r['ticker']} {r['target_date'].isoformat()}" for r in left])
 
 
 def fedreg_rows(results: list[dict], day: date) -> list[dict]:
@@ -438,7 +461,8 @@ class PublicFdaCalendar:
             ctx.issue("no_ticker", day.isoformat(), f"{no_ticker} 8-K documents with a PDUFA date and no ticker")
         if no_drug:
             ctx.issue("no_drug", day.isoformat(),
-                      f"{len(no_drug)} PDUFA dates with no drug name, not shown: {', '.join(no_drug)}")
+                      f"{len(no_drug)} PDUFA dates with no drug name (a day is shown without one, a period is not): "
+                      f"{', '.join(no_drug)}")
         rows = []
         for r in sec + fedreg_rows(doc["notices"], day):
             rows.append({"snapshot_date": day, "end_date": None, "end_text": None, "indication": None,
