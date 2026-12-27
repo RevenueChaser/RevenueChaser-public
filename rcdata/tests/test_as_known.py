@@ -102,7 +102,9 @@ def test_a_corrected_share_count_reads_as_it_stood_before_the_day_opened():
     first = date(2026, 11, 1)
     # The file of that morning holds the session before.
     assert _closes(first, date(2026, 11, 4)) == [("2026-11-02", 10.0, 100.0), ("2026-11-03", 11.0, 100.0)]
-    assert _closes(first, date(2026, 11, 10)) == [("2026-11-02", 10.0, 100.0), ("2026-11-03", 11.0, 100.0)]
+    # The correction came after 10 Nov opened, so the older file still answers, now with 4 Nov too.
+    assert _closes(first, date(2026, 11, 10)) == [("2026-11-02", 10.0, 100.0), ("2026-11-03", 11.0, 100.0),
+                                                  ("2026-11-04", 12.0, 100.0)]
     assert _closes(first, date(2026, 11, 11)) == [("2026-11-02", 10.0, 200.0), ("2026-11-03", 11.0, 100.0)]
 
 
