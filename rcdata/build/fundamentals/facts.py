@@ -51,6 +51,7 @@ today. What this layer adds:
 - **A filer's wrong date is put right where its own reports prove it**: a year dated as its last quarter (#2731,
   ``_date_the_year``), a quarter that holds another period's flow or the wrong sign (#3120, ``_drop_misdated_quarters``)
   and a debt balance dated a year too early as well (#2902, ``_drop_misdated_debt``).
+- **A side line is not the revenue** (#2992, ``_whole_revenue``).
 - **Property income is not served as ``ebit``** (#2749, ``_drop_property_income``).
 """
 from __future__ import annotations
@@ -177,6 +178,11 @@ IFRS_COLLECT = {"LeaseLiabilities": "FinanceLeaseLiability",
                 **{tag: tag for tag in (*IFRS_DEBT_PARTS, IFRS_FINANCING)}}
 # How close a sum must be to the filer's own figure to be proven by it.
 CLOSES = 0.001
+# #2992: the contract tag of revenue, the sums that give a filer's revenue (a profit and the costs above it), and how
+# much smaller ``Revenues`` must be before it is doubted.
+CONTRACT_REVENUE = "RevenueFromContractWithCustomerExcludingAssessedTax"
+REVENUE_SUMS = (("GrossProfit", ("CostOfRevenue", "CostOfGoodsAndServicesSold")), ("OperatingIncomeLoss", ALL_COSTS))
+SIDE_LINE_GAP = 0.005
 # #3120: how far a tagged quarter must be from the difference of the cumulative figures around it to be doubted at all.
 QUARTER_OFF = 0.05
 # Lines that can be the same to the dollar in two quarters (Oncotelic's amortization): an equal figure proves nothing.
@@ -548,6 +554,43 @@ def _drop_misdated_debt(facts: dict) -> dict:
             kept = [f for f in units["USD"] if f.get("start") or (f.get("end"), f.get("accn")) not in wrong]
             changed[tag] = {**gaap[tag], "units": {**units, "USD": kept}}
     return {**facts, "facts": {**facts["facts"], "us-gaap": {**gaap, **changed}}} if changed else facts
+
+
+def _whole_revenue(facts: dict) -> dict:
+    """``facts`` with the filer's revenue where its ``Revenues`` is only a side line of it (#2992).
+
+    Gaia's 10-K for 2025 tags 4.5 m as ``Revenues`` and its revenue of 98.95 m with the contract tag. The extraction
+    takes one tag per field, the longest of the newest, and Gaia used ``Revenues`` for the whole until 2018. The
+    contract figure takes its place where the same filing gives it for the same days, larger, and the filing's other
+    lines add up to it and not to ``Revenues``: gross profit plus the cost of revenue, or operating income plus all
+    costs. Leaving the fact out instead would change the tag the field is read from, and the years only ``Revenues``
+    has would be lost. The larger one alone proves nothing: at Williams, Benchmark and Consolidated Edison ``Revenues``
+    is the revenue. One filing only: Essential Utilities' 8-K holds the figures of the company it merges with, a sum of
+    another filer."""
+    gaap = (facts.get("facts") or {}).get("us-gaap") or {}
+    if not all((gaap.get(tag) or {}).get("units", {}).get("USD") for tag in ("Revenues", CONTRACT_REVENUE)):
+        return facts
+    filed: dict[tuple, dict[str, float]] = {}      # (accn, start, end) -> {tag: value}
+    for tag in {"Revenues", CONTRACT_REVENUE, *(t for profit, costs in REVENUE_SUMS for t in (profit, *costs))}:
+        for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD") or []:
+            if f.get("start") and f.get("val") is not None:
+                filed.setdefault((f.get("accn"), f["start"], f.get("end")), {})[tag] = float(f["val"])
+    whole_of: dict[tuple, float] = {}      # (start, end, the side line) -> the revenue
+    for (_, start, end), lines in filed.items():
+        side_line, whole = lines.get("Revenues"), lines.get(CONTRACT_REVENUE)
+        if side_line is None or whole is None or side_line >= whole * (1 - SIDE_LINE_GAP):
+            continue
+        sums = [lines[profit] + lines[cost] for profit, costs in REVENUE_SUMS for cost in costs
+                if profit in lines and cost in lines]
+        if any(_closes(s, whole) for s in sums) and not any(_closes(s, side_line) for s in sums):
+            whole_of[start, end, side_line] = whole
+    if not whole_of:
+        return facts
+    units = gaap["Revenues"]["units"]
+    found = [{**f, "val": whole_of.get((f.get("start"), f.get("end"), f.get("val")), f.get("val"))}
+             for f in units["USD"]]
+    return {**facts, "facts": {**facts["facts"], "us-gaap": {
+        **gaap, "Revenues": {**gaap["Revenues"], "units": {**units, "USD": found}}}}}
 
 
 def _four_digits(value: float) -> bool:
@@ -1264,7 +1307,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     # converted here, after ``as_gaap``, whose output is already in USD (``reporting_currency`` then says None).
     facts = gaap_in_usd(facts, fx)
     facts = _drop_projections(facts, counts)
-    facts = _drop_misdated_debt(_drop_misdated_quarters(_date_the_year(facts)))
+    facts = _drop_misdated_debt(_whole_revenue(_drop_misdated_quarters(_date_the_year(facts))))
     index = _Index(facts)
     non_usd: set[str] = set()
     annual = sec_edgar.extract_annual(facts, non_usd)

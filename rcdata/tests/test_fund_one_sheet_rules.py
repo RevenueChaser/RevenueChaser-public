@@ -1,4 +1,4 @@
-"""Five extraction rules counted on the SEC facts of 7,223 filers (25 Dec 2026). Every test holds the case the rule must
+"""Extraction rules counted on the SEC facts of 7,223 filers (25 Dec 2026). Every test holds the case the rule must
 leave alone beside the one it changes: alone, such a case passes on the merge-base too."""
 from __future__ import annotations
 
@@ -215,6 +215,38 @@ def test_a_year_the_10_k_dates_as_its_last_quarter_becomes_the_year():
     # GoHealth 2019: no figure of the short span is the year's own, so a large last quarter stays a quarter.
     assert without_twins[("revenue", "quarterly", "2025-12-31")]["value"] == 21_865
     assert ("revenue", "annual", "2025-12-31") not in without_twins
+
+
+# ── #2992: a side line tagged as Revenues ───────────────────────────────────────────────────────────────────────
+
+CONTRACT = "RevenueFromContractWithCustomerExcludingAssessedTax"
+
+
+def _revenue(tags) -> dict[str, float]:
+    rows = _rows(tags)
+    return {end[:4]: r["value"] for (field, kind, end), r in rows.items() if (field, kind) == ("revenue", "annual")}
+
+
+@pytest.mark.parametrize("lines", [
+    {"GrossProfit": 86_054, "CostOfRevenue": 12_900},               # GAIA
+    {"OperatingIncomeLoss": -5_046, "CostsAndExpenses": 104_000},   # KOPN's lines
+])
+def test_a_side_line_gives_its_place_to_the_revenue_and_the_older_years_stay(lines):
+    old = {2016: 17_300, 2017: 28_300}
+    got = _revenue({"Revenues": [*(_year(v, y) for y, v in old.items()), _year(2_900, 2024), _year(4_500, 2025)],
+                    CONTRACT: [_year(98_954, 2025)], **{t: [_year(v, 2025)] for t, v in lines.items()}})
+    assert got == {"2016": 17_300, "2017": 28_300, "2024": 2_900, "2025": 98_954}
+
+
+@pytest.mark.parametrize("contract, lines, accn", [
+    (14_899, {"OperatingIncomeLoss": 4_350, "CostsAndExpenses": 7_600}, None),      # WMB: the lines add up to Revenues
+    (14_899, {}, None),                                                             # nothing adds up
+    (25_000, {"OperatingIncomeLoss": 9_000, "CostsAndExpenses": 16_000}, "8K"),     # WTRG: the merger partner's 8-K
+])
+def test_a_larger_contract_figure_alone_does_not_replace_revenues(contract, lines, accn):
+    tags = {t: [_year(v, 2025, accn)] for t, v in {CONTRACT: contract, **lines}.items()}
+    assert _revenue({"Revenues": [_year(v, y) for y, v in ((10_907, 2023), (10_503, 2024), (11_950, 2025))], **tags},
+                    )["2025"] == 11_950
 
 
 # ── #3120: a quarter tagged with another period's flow, or with the wrong sign ──────────────────────────────────
