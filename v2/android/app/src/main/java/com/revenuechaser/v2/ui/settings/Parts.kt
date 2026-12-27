@@ -17,6 +17,7 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /*
  * What v1 draws of the served files and of their control, as data (`module_settings/v2_parts.py`): `/api/settings/files`
@@ -42,11 +43,17 @@ data class PartAge(val builtMs: Long, val rebuilding: Boolean, val staleError: S
 
 /** v1's strip (`control_render.STALE_MINUTES`): how old the numbers may be before the page says so. */
 const val STALE_MINUTES = 60
-fun PartAge.clock(nowMs: Long): String = CLOCK.format(Instant.ofEpochMilli(builtMs))
-fun PartAge.seenIn(snapshot: Snapshot?): PartAge = this
+/** The time in Amsterdam, with its date when that is not today there, and its year when that is not this one. */
+fun PartAge.clock(nowMs: Long): String {
+    val (built, now) = listOf(builtMs, nowMs).map { Instant.ofEpochMilli(it).atZone(AMSTERDAM) }
+    val form = if (built.toLocalDate() == now.toLocalDate()) "HH:mm" else if (built.year == now.year) "d MMM HH:mm" else "d MMM yyyy HH:mm"
+    return built.format(DateTimeFormatter.ofPattern(form, Locale.US))
+}
+/** The age of a copy whose last read failed: no newer model is on its way to it, whatever the copy says (#3069). */
+fun PartAge.seenIn(snapshot: Snapshot?): PartAge = if (snapshot?.problem != null) copy(rebuilding = false) else this
 fun PartAge.stale(nowMs: Long): Boolean = !rebuilding && nowMs - builtMs >= STALE_MINUTES * 60_000L
 
-private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.of("Europe/Amsterdam"))
+private val AMSTERDAM: ZoneId = ZoneId.of("Europe/Amsterdam")
 
 private fun ageOf(root: JsonObject): PartAge? {
     val built = root.str("built_at")?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: return null

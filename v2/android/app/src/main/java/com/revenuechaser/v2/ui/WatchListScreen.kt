@@ -775,6 +775,7 @@ private fun WatchRow(
     val feed by QuoteHub.feed.collectAsState()
     val quoteOrBoard = quote?.last ?: merged.num("last")
     val unit = row.str("unit")
+    val series = unit != null || row.str("cov") == "market_series"
     val figCols = columns.filter { it.key != "t" && it.kind != "sym" }.take(3)
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -798,8 +799,8 @@ private fun WatchRow(
                 )
                 Column(Modifier.width(90.dp), horizontalAlignment = Alignment.End) {
                     Text(
-                        // A series row (a yield's %, billions) carries its own unit, as the web prints it: no dollar sign.
-                        quoteOrBoard?.let { if (unit != null) priceText(it, "", 2) + unit else priceText(it, "$", 2) } ?: DASH,
+                        // A market series is never a dollar price: a yield or a repo sum brings its own unit, an index level has none.
+                        quoteOrBoard?.let { if (series) priceText(it, "", 2) + (unit ?: "") else priceText(it, "$", 2) } ?: DASH,
                         color = c.bright, fontSize = 12.5.sp, lineHeight = 15.sp, style = Tabular, maxLines = 1,
                     )
                     // The web's price tab has Last and Chg% (no 1W column on this board): the change sits under the price.

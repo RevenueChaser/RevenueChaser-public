@@ -128,7 +128,7 @@ fun LookupForm(names: List<TickerName>, onTyping: () -> Unit = {}, onLook: (Stri
     }
     SettingsCard {
         SettingHead("Ticker lookup", "Pick a name to see which served file holds what for it, and since when.")
-        RcInput(typed, { typed = it; onTyping() }, "AAPL or Apple", Modifier.fillMaxWidth())
+        RcInput(typed, { typed = it; asked = false; onTyping() }, "AAPL or Apple", Modifier.fillMaxWidth())
         val suggestions = if (asked) emptyList() else matchTickerNames(names, typed)
         if (suggestions.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(c.inputBg)) {
