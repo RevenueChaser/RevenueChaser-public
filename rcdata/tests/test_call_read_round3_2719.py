@@ -169,22 +169,42 @@ def test_a_direction_whose_own_quote_says_the_other_side_is_dropped():
     assert direction("raise", eps_up, quote="we are cutting our full-year outlook") == ""
     assert direction("cut", eps_down, quote="we are raising our full-year guidance") == ""
     assert direction("raise", eps_up, quote="we are raising our full-year guidance") == "raise"
+    assert direction("raise", eps_up, quote="we cut our full-year outlook") == ""
     # both words, or a word on something else than the guide, say nothing against it
     assert direction("raise", eps_up, quote="we are raising our EPS guidance and lowering our capex guidance") == "raise"
     assert direction("raise", eps_up, quote="despite lower near-term expectations for our heritage operations") == "raise"
+    assert direction("raise", eps_up, quote="With reduced tariff exposure, we are lifting our full-year outlook") == "raise"
+    assert direction("raise", eps_up, quote="we are lowering our full-year cost guidance") == "raise"
+    assert direction("cut", eps_down, quote="Given the increased uncertainty, we are taking a more cautious outlook") == "cut"
+    assert direction("cut", eps_down, quote="After raising guidance in July, we now see EPS of $2, below that outlook") == "cut"
 
 
 @pytest.mark.parametrize(("name", "quote", "value", "prior", "kept"), [
     ("Net income (loss)", "Net income was $(5.2) million compared to $(2.0) million last year", 5.2, 2.0, (-5.2, -2.0)),
     ("Net income (loss)", "Net income was $(5.2) million compared to $2.0 million last year", -5.2, None, (-5.2, None)),
+    ("Diluted EPS", "Diluted EPS was ($0.26) compared to ($0.10) last year", 0.26, 0.10, (-0.26, -0.10)),
+    ("Income before tax", "Income before tax was $(5.2) million compared to $(2.0) million last year", 5.2, 2.0, (-5.2, -2.0)),
+    ("Income tax expense", "Income tax expense was $(5.2) million compared to $(2.0) million last year", 5.2, 2.0, (5.2, 2.0)),
     # a name that says "loss" has the side in it, and brackets around a remark are none around the figure
     ("Net loss", "Net loss was $(5.2) million compared to $(2.0) million last year", 5.2, 2.0, (5.2, 2.0)),
     ("Net income", "Net income ($5.2 million this quarter) was $2.0 million last year", 5.2, 2.0, (5.2, 2.0)),
     ("Purchases of equipment", "Purchases of equipment were $(5.2) million compared to $(2.0) million last year", 5.2, 2.0, (5.2, 2.0)),
 ])
 def test_a_profit_in_brackets_is_a_loss(name, quote, value, prior, kept):
-    got = number("Results\n\n" + quote, quote, value, "R2", name=name, unit="USD million", prior=prior)
+    got = number("Results\n\n" + quote, quote, value, "R2", name=name, unit="USD" if "EPS" in name else "USD million", prior=prior)
     assert got is not None and (got["value"], got["prior"]) == kept
+
+
+def test_a_share_in_brackets_behind_the_amount_is_no_loss():
+    release = "Gross profit was $50.0 million (45.2%)"
+    got = number("Results\n\n" + release, release, 45.2, "R2", name="Gross margin", unit="%")
+    assert got is not None and got["value"] == 45.2
+    release = "Net income was $104 million ($0.52)"
+    got = number("Results\n\n" + release, release, 0.52, "R2", name="Diluted EPS")
+    assert got is not None and got["value"] == 0.52
+    release = "Net income was between $(26) million and $(22) million"
+    got = number("Results\n\n" + release, release, 22, "R2", name="Net income", unit="USD million", value_high=26)
+    assert got is not None and (got["value"], got["value_high"]) == (-26, -22)
 
 
 def test_a_guided_loss_in_brackets_keeps_its_side_and_order():

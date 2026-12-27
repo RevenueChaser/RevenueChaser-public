@@ -255,12 +255,18 @@ _SIDE_AFTER = re.compile(
     re.I)
 #: "Revenue was higher by 8% year over year": the word before the figure.
 _HIGHER_BY = re.compile(rf"\b(?:(?P<up>higher)|(?P<down>lower)) by\s*{_ABOUT}$", re.I)
-#: A profit's name: its figure in brackets is a loss, which a cost's or a payment's is not. A name that says "loss" has the side in it.
+#: A profit's name: its figure in brackets is a loss, which a cost's or a payment's is not. A name that says "loss" has the side in it, and a tax is a cost.
 _PROFIT = re.compile(r"\b(?:income|earnings|profit|eps|ebitda|ebit|ffo|cash flows?|margins?)\b", re.I)
+_NO_PROFIT = re.compile(r"\bloss|(?<!before )\bincome tax|\btax(?:es)? (?:expense|provision|benefit|rate)|\bexpense|\bcosts?\b", re.I)
 _OR_LOSS = re.compile(r"\(\s*loss(?:es)?\s*\)", re.I)
-#: The company's own verb on its guide ("we are lowering our full-year outlook"); "lower near-term expectations" is none.
-_GUIDE_RAISED, _GUIDE_CUT = (re.compile(rf"\b(?:{verbs})\s+(?:[\w'’,-]+ ){{0,8}}?(?:guidance|outlook|forecast)\b", re.I)
-                             for verbs in ("rais(?:ed|es|ing)|increas(?:ed|es|ing)", "lower(?:ed|s|ing)|reduc(?:ed|es|ing)|cut(?:s|ting)|trimm(?:ed|ing)"))
+#: What the company says it does to its guide ("we are lowering our full-year outlook"), by the direction that denies, and the words
+#: that speak for that direction after all. "Increased uncertainty ... outlook" and "after raising guidance in July" say neither.
+_OTHER_WAY = {side: (re.compile(rf"\b(?:we|company|management)(?:['’](?:re|ve)| are| is| have| has)?(?: now| also| again| therefore)? (?:{verbs}) "
+                             r"(?:our|its|the) (?:[\w'’-]+ ){0,6}?(?:guidance|outlook|forecast)\b", re.I),
+                  re.compile(rf"\b(?:{words})", re.I))
+           for side, verbs, words in (
+               ("raise", "lower(?:ed|s|ing)?|reduc(?:e|ed|es|ing)|cut(?:s|ting)?|trim(?:s|med|ming)?", "rais|increas|lift|higher|above|better|improv|cost|expens|capital|capex"),
+               ("cut", "rais(?:e|ed|es|ing)|increas(?:e|ed|es|ing)|lift(?:ed|s|ing)?", "lower|reduc|cut|trim|below|down|weak|less|worse|cost|expens|capital|capex"))}
 #: The same period of last year, the one comparison a key number's ``change`` may have.
 _LAST_YEAR = re.compile(
     r"year[- ](?:over|on)[- ]year|\by/?o/?y\b|(?:prior|last|previous)[- ](?:fiscal )?year(?![- ]end)|"
@@ -900,9 +906,9 @@ def _as_written(field: str, item: dict, src: dict[str, tuple[str, str]]) -> dict
         kept = [part for part in parts if _line_stands(part, quote, text)]
         return {**item, key: "; ".join(kept)} if kept and len(kept) < len(parts) else item
     if field == "guide":
-        item = _guide_ends(_losses(item, ("low", "high")), src)
+        item = _guide_ends(_losses(item, "low", "high"), src)
     if field == "key_numbers":
-        item = _losses(item, ("value", "prior"))
+        item = _losses(item, "value", "value_high", "prior")
     if field == "guide" and None not in (item["low"], item["high"]) and item["low"] < item["high"] and _PLUS_MINUS.search(quote):
         middle, spread = round((item["low"] + item["high"]) / 2, 6), round((item["high"] - item["low"]) / 2, 6)
         if numbers_written([middle, spread], quote, unit):
@@ -922,21 +928,23 @@ def _as_written(field: str, item: dict, src: dict[str, tuple[str, str]]) -> dict
     return item
 
 
-def _losses(item: dict, keys: tuple[str, str]) -> dict:
-    """An item whose profit the quote writes in brackets of its own ("net income was $(5.2) million") and the model gave without
-    the minus, with it; "$1.09 billion ($2.54 per share)" is no loss, and "$(2) - $2 million" has the figure on both sides."""
+def _losses(item: dict, *keys: str) -> dict:
+    """An item whose profit the quote writes as a loss, "$(5.2) million" or a first figure "($0.26)", and the model gave without the
+    minus, with it. A remark in brackets is no loss: "$1.09 billion ($2.54 per share)", "gross profit was $50 million (45.2%)"."""
     name = _OR_LOSS.sub(" ", item.get("name") or item.get("metric") or "")
-    if not _PROFIT.search(name) or re.search(r"\bloss", name, re.I):
+    if not _PROFIT.search(name) or _NO_PROFIT.search(name):
         return item
-    out, quote = dict(item), item["quote"]
+    quote, lost, sure = item["quote"], [], False
     for k in keys:
         at = _figure(item[k], quote, "%" in item["unit"], unit=item["unit"]) if item[k] is not None and item[k] > 0 else None
-        if (at and re.search(r"\(\s*[$€£]?\s*$", quote[:at.start()]) and re.match(r"\s*%?\s*\)", quote[at.end():])
-                and not _figure(item[k], quote[at.end():], "%" in item["unit"], unit=item["unit"])):
-            out[k] = -item[k]
-    if keys[0] == "low" and None not in (out["low"], out["high"]) and out["low"] > out["high"]:
-        out["low"], out["high"] = out["high"], out["low"]
-    return out
+        opened = at and re.search(r"([$€£]\s*)?\(\s*([$€£]\s*)?$", quote[:at.start()])
+        # the same figure once more behind the brackets stands on both sides: "$(2) - $2 million"
+        if opened and re.match(r"\s*%?\s*\)", quote[at.end():]) and not _figure(item[k], quote[at.end():], "%" in item["unit"], unit=item["unit"]):
+            lost.append(k)
+            sure = sure or bool(opened[1] or opened[2] and not re.search(r"\d", quote[:at.start()]))
+    out = {**item, **{k: -item[k] for k in lost}} if sure else item
+    low, high = keys[:2]
+    return {**out, low: out[high], high: out[low]} if out is not item and None not in (out[low], out[high]) and out[low] > out[high] else out
 
 
 def _rounded(value: float, quote: str, unit: str) -> float | None:
@@ -1579,9 +1587,9 @@ def check(answer: dict | None, message: str) -> dict | None:
     out["management_change"] = [{**m, "item_502": officers} for m in out["management_change"]]
     d = dict(answer.get("guide_direction") or {})
     if d.get("value") and d["value"] != "none":
-        sides = (bool(_GUIDE_RAISED.search(d["quote"])), bool(_GUIDE_CUT.search(d["quote"])))
+        denied, spoken = _OTHER_WAY.get(d["value"], (None, None))
         why = _why_not("guide_direction", d, src, read_as) or (
-            "its quote says the other side" if sides == {"raise": (False, True), "cut": (True, False)}.get(d["value"]) else "")
+            "its quote says the other side" if denied and denied.search(d["quote"]) and not spoken.search(d["quote"]) else "")
         if why:
             dropped.append({"field": "guide_direction", "index": 0, "why": why})
             d = {"value": "", "source": "", "quote": ""}
