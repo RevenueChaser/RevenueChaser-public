@@ -94,6 +94,7 @@ def test_private_and_bespoke_are_carried_through(tmp_path):
 
 def test_data_asof_is_read_by_the_documented_key_probe():
     assert env.data_asof({"data_as_of": "A", "as_of": "B", "generated_at": "C"}) == "A"
+    assert env.data_asof({"prices_through": "P", "as_of": "B", "generated_at": "C"}) == "P"      # #3024
     assert env.data_asof({"as_of": "B", "generated_at": "C"}) == "B"
     assert env.data_asof({"generated_at": "C"}) == "C"
     assert env.data_asof({"cols": [], "rows": []}) is None      # SEC 13F has no as-of key today

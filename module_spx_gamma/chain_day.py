@@ -33,6 +33,7 @@ import numpy as np
 from ..core import calendar, gex
 from ..core.gex_profile import cumulative_crossings, nearest_crossing
 from . import store_reads
+from .expected_move import trading_day_iv
 
 ORIGIN = "chain"
 SOURCE = store_reads.CHAIN_DATASET
@@ -148,6 +149,15 @@ def _atm_iv(rows: list[dict], spot: float) -> float | None:
     return sum(ivs) / len(ivs)
 
 
+def _trading_day_ivs(session: date, term: list[dict]) -> list[dict]:
+    """The term structure on the trading-day clock, for the one-day range and the five-session tails (#2991)."""
+    from ..rcdata.build.options.ibkr_spx_chain import sessions_to
+
+    counted = [(t, sessions_to(session, _day(t["expiry"]))) for t in term]
+    return [{"days": t["dte"], "sessions": n, "volatility": trading_day_iv(t["volatility"], t["dte"], n)}
+            for t, n in counted if n]
+
+
 def max_pain(rows: list[dict]) -> float | None:
     """The strike where the options of one expiry pay their holders least (OI-weighted intrinsic value)."""
     book = [(float(r["strike"]), _f(r.get("call_oi")), _f(r.get("put_oi"))) for r in rows]
@@ -230,7 +240,7 @@ def raw(session: date, rows: list[dict] | None = None, prev_rows: list[dict] | N
              "call_charm_oi": v["call_charm"], "put_charm_oi": -v["put_charm"],
              "call_vanna_oi": v["call_vanna"], "put_vanna_oi": -v["put_vanna"]}
             for k, v in sorted(strikes.items())]},
-        "interpolated_iv": {"data": [{"days": t["dte"], "volatility": t["volatility"]} for t in term[:1]]},
+        "interpolated_iv": {"data": _trading_day_ivs(session, term)},
         "vol_term_structure": {"data": term},
         "max_pain": {"data": [{"expiry": e.isoformat(), "max_pain": mp} for e in expiries[:MAX_PAIN_EXPIRIES]
                               if (mp := max_pain(by_expiry[e])) is not None]},
