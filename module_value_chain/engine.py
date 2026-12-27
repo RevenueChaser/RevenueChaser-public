@@ -737,7 +737,6 @@ def build_edges(info: dict | None = None) -> list[dict]:
     # Of these, the ones whose batch was read: they have no answer, so nothing confirms a stored profile share (#2928). A
     # batch without any profile is a failed read, whose stored shares stay.
     unconfirmed: set[str] = set()
-    any_read = False
     refused: dict[str, int] = {}          # #1142: quotes that state another relation, by reason
     unnamed: dict[str, list[str]] = {}   # D: the customers each filing tags without a name ("Customer A")
     for rows in _corpus_batches():
@@ -750,7 +749,6 @@ def build_edges(info: dict | None = None) -> list[dict]:
         except Exception:  # noqa: BLE001 - as a failed profile read: the stored profile edges stay with their shares
             logger.exception("value_chain: the confirmed customer shares could not be read; profile edges are left out")
             profiles, accessions, shares = {}, {}, {}
-        any_read |= bool(profiles)
         customers = _stored_customers(rows)
         if (customers or profiles) and names is None:
             names = _spine_names()
@@ -800,8 +798,6 @@ def build_edges(info: dict | None = None) -> list[dict]:
         logger.warning("value_chain: no edges came out of %d filings; kept the %d stored chain_mentions",
                        n_filings, len(kept))
         return kept
-    if any_read:                        # a filer that left the corpus is read no more: nothing confirms its shares either
-        unconfirmed |= {r["src"] for r in rawstore.get_all("chain_mentions", columns=["src"])} - covered
     retired = _sync_mentions(edges, covered, no_profile, unconfirmed)
     if info is not None:
         info["retired"] = retired

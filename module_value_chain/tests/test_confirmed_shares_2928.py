@@ -91,10 +91,10 @@ def test_a_kept_link_of_a_filer_without_an_answer_loses_its_share_and_a_failed_r
     for ticker, cik in (("AMKR", "1"), ("NVTS", "2")):
         _filing(ticker, cik=cik)
         _profile(ticker, PROFILE, cik=cik)
-    old = {"src": "GONE", "dst_name": "Acme", "dst_ticker": "", "relation": "customer", "snippet": "s", "filed": "",
+    old = {"src": "NVTS", "dst_name": "Acme", "dst_ticker": "", "relation": "customer", "snippet": "s", "filed": "",
            "share_pct": 40.0, "source": "profile", "counterparty": "acme"}
     rawstore.ensure_table("chain_mentions")
-    rawstore.write_rows("chain_mentions", [old, {**old, "dst_name": "Bolt", "counterparty": "bolt", "source": "xbrl"}])
+    rawstore.write_rows("chain_mentions", [old, {**old, "src": "GONE"}])
     shares = {"1": [_share("Apple", 0.21)], "2": [_share("Apple", 0.31)]}
 
     def boom(ciks):
@@ -105,11 +105,11 @@ def test_a_kept_link_of_a_filer_without_an_answer_loses_its_share_and_a_failed_r
     monkeypatch.setattr(engine, "filing_edges", lambda t, *a, **k: [dict(xbrl)] if t == "NVTS" else [])
     monkeypatch.setattr(read, "confirmed_customer_shares", boom)
     engine.build_edges()
-    assert _stored("GONE")["Acme"][0] == 40.0                   # nothing was read: nothing is known to be wrong
+    assert _stored("NVTS")["Acme"][0] == 40.0                   # nothing was read: nothing is known to be wrong
     _serve(monkeypatch, shares)
     engine.build_edges()
     assert _stored()["Apple Inc."][0] == 21.0
-    assert {n: s for n, (s, _q, _a) in _stored("GONE").items()} == {"Acme": None, "Bolt": 40.0}     # it left the corpus
+    assert "Acme" not in _stored("NVTS") and _stored("GONE")["Acme"][0] == 40.0     # a filer the run did not scan
     monkeypatch.setattr(read, "confirmed_customer_shares", boom)
     engine.build_edges()
     assert (_stored()["Apple Inc."][0], _stored("NVTS")["Apple Inc."][0]) == (21.0, 31.0)
