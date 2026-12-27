@@ -257,7 +257,7 @@ var MARK_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stro
   + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 21h20L12 3z"></path>'
   + '<path d="M12 10v4"></path><path d="M12 17.5v.01"></path></svg>';
 function breakBullets(lines){
-  // One quarter's breaks as a bullet list: "N filers stopped filing, X shares", the largest filers nested under it.
+  // One quarter's breaks as a bullet list: "N filers stopped reporting, X shares", the largest filers nested under it.
   var ul = document.createElement('ul'); ul.className = 'brk';
   (lines || []).forEach(function(line){
     var li = document.createElement('li');
@@ -833,7 +833,7 @@ def _break_lines(e: dict) -> list[list]:
     left the count), then started. The filers stay a list so a name with a comma never splits into two bullets
     (owner, 12 Nov 2026: "bullet ile goster")."""
     lines = []
-    for kind, verb in (("stopped", "stopped filing"), ("started", "started filing")):
+    for kind, verb in (("stopped", "stopped reporting"), ("started", "started reporting")):
         filers = e[kind]
         if not filers:
             continue
@@ -2564,8 +2564,9 @@ total, and its Herfindahl index), not of all shares outstanding.
 {arriving_legend}
 <b>Price Δ</b> = close change from the first to the last quarter end shown, on the same share basis.
 <b>Flows</b> (Δ%, Net flow, New/Exit) count only the filers that reported in both quarters; a filer that started or
-stopped filing is left out. The <b class="warn-mark">⚠</b> beside a ticker says those filers held at least 5% of its
-13F shares in its newest settled quarter; the row's detail lists every quarter's breaks.
+stopped reporting, or kept its holdings confidential, is left out. The <b class="warn-mark">⚠</b> beside a
+ticker says those filers held at least 5% of its 13F shares in its newest settled quarter; the row's detail
+lists every quarter's breaks.
 A quarter is <b>closed</b> once the SEC publishes the data set that covers its filing deadline; a closed quarter
 does not change."""
 
