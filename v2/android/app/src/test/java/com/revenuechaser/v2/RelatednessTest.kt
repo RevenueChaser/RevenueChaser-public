@@ -164,6 +164,13 @@ class RelatednessTest {
         assertEquals(listOf("No matches", "1 more match but are hidden by your filters"), findNames(run.rows, none, "aldr").second)
     }
 
+    /** #3053: one row per company; its other share class finds it. */
+    @Test fun aSearchForAnotherShareClassFindsTheCompany() {
+        val brk = parseRel("""{"run_id":"r","data":{"companies":[{"ticker":"BRK-A","name":"Berkshire Hathaway","also":["BRK-B"]}]}}""".encodeToByteArray())!!
+        assertEquals(listOf(1, 1, 0), listOf("brk-b", "hathaway", "BRK-C").map { q -> brk.rows.count(relPass(FilterState(), q, now)) })
+        assertTrue("The line under the name still names it", relClassLine(brk.names.single()).contains("also BRK-B"))
+    }
+
     @Test fun saysWhyTheTotalsAreNotThere() {
         val stored = "The totals of this run are not stored. Press Refresh to write them."
         assertNull(relHeadNote(run, relHead(), "run-1", null))
@@ -329,12 +336,5 @@ class RelatednessStateTest {
     private companion object {
         const val BOARD = "api/v1/boards/module_relatedness"
         val ALDR = relPartPath("ALDR", 512)
-    }
-
-    /** #3053: one row per company; its other share class finds it. */
-    @Test fun aSearchForAnotherShareClassFindsTheCompany() {
-        val brk = parseRel("""{"run_id":"r","data":{"companies":[{"ticker":"BRK-A","name":"Berkshire Hathaway","also":["BRK-B"]}]}}""".encodeToByteArray())!!
-        assertEquals(listOf(1, 1, 0), listOf("brk-b", "hathaway", "BRK-C").map { q -> brk.rows.count(relPass(FilterState(), q, now)) })
-        assertTrue("The line under the name still names it", relClassLine(brk.names.single()).contains("also BRK-B"))
     }
 }
