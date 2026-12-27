@@ -8,7 +8,8 @@ Plan 2026-11-09 §5 and the incremental rule (DECISIONS S16, migration plan §10
   previous value move forward.
 - An event a fetch no longer lists, inside the time span that fetch covers, is marked ``retired_at`` unless a newer
   fetch lists it again; it is never deleted (#2155: fetch by fetch, not only the newest). A fetch with no rows (a
-  failed or empty sweep) retires nothing. The FDA lane still retires by its newest fetch only.
+  failed or empty sweep) retires nothing. The FDA lane retires by its newest fetch only, which holds the
+  whole calendar: every live row still ahead that it does not list goes, also one past its last date (#3004).
 - The highlight of an Amsterdam day is its most important live event; on a tie a release beats a Fed speech, then
   the earliest wins.
 
@@ -22,6 +23,7 @@ No network: the builder's hourly ``public/economic_calendar`` and ``public/fda_c
 """
 from __future__ import annotations
 
+import math
 import re
 import time
 from datetime import date, datetime, timezone
@@ -38,6 +40,7 @@ FDA_MARK_KEY = "fda_mark"
 # their own. ``FDA_TYPE`` is re-exported because the page and the API read it from this module (#807).
 EVENTS, HIGHLIGHT, META = store_reads.EVENTS, store_reads.HIGHLIGHT, store_reads.META
 FDA_TYPE = store_reads.FDA_TYPE
+_DAY = "day"                             # the ``target_precision`` of a catalyst with a day of its own
 _EVENT_COLS = ("event_ts", "event", "type", "importance", "forecast", "prev", "reported_period", "first_seen",
                "last_seen", "retired_at", "run_id", "run_at")
 _FDA_COLS = _EVENT_COLS + ("ticker", "drug", "catalyst", "target_text", "target_precision", "indication", "status",
@@ -91,7 +94,7 @@ def _fda_rows(mark: float) -> list[dict]:
 
 def _fda_pass(now: float, run_id: str) -> dict:
     """One incremental pass over ``market.fda_event``, the same rule as the economic one: upsert by
-    ``(event_ts, event, 'fda')``, retire inside the newest fetch's span, never delete."""
+    ``(event_ts, event, 'fda')``, retire what is ahead and not in the newest fetch, never delete."""
     mark = _mark(FDA_MARK_KEY)
     raw = _fda_rows(mark)
     if not raw:
@@ -114,22 +117,24 @@ def _fda_pass(now: float, run_id: str) -> dict:
             "last_seen": float(r["fetched_at"]), "retired_at": None, "run_id": run_id, "run_at": now,
             "ticker": r.get("ticker"), "drug": r.get("drug"), "catalyst": r.get("catalyst"),
             "target_text": r.get("target_text"), "target_precision": r.get("target_precision"),
-            "indication": r.get("indication") or r.get("description"),
+            "indication": r.get("indication"),
             # ``application_status``, never ``status``: ``rcdata.read`` stamps every row it hands back
             # with a ``status`` of its own (the dataset's freshness word), so reading that name here
             # would store "changed" in the column the board shows (#807).
             "status": r.get("application_status"),
             "outcome": r.get("outcome") or r.get("outcome_brief"), "url": r.get("source_link"),
         })
-    lo, hi = min(k[0] for k in newest_keys), max(k[0] for k in newest_keys)
+    lo = min(day_start(local_day(now)), *(k[0] for k in newest_keys))
     retired = 0
     for row in rows:
-        if lo <= row["event_ts"] <= hi and (row["event_ts"], row["event"], FDA_TYPE) not in newest_keys:
+        ahead = row["event_ts"] >= lo or row["target_precision"] not in (None, _DAY)
+        if ahead and (row["event_ts"], row["event"], FDA_TYPE) not in newest_keys:
             row["retired_at"] = now
             retired += 1
-    live = store_reads.live_fda_between(lo, hi)
-    for r in live:
-        key = (r["event_ts"], r["event"], r["type"])
+    # A quarter or a half year can have begun before today and still be open, so those are all read.
+    live = {(r["event_ts"], r["event"], r["type"]): r
+            for r in store_reads.live_fda_between(lo, math.inf) + store_reads.live_fda_outside_a_day(_DAY, 0)}
+    for key, r in live.items():
         if key not in seen:
             rows.append({**{c: r.get(c) for c in _FDA_COLS}, "retired_at": now, "run_id": run_id, "run_at": now})
             retired += 1

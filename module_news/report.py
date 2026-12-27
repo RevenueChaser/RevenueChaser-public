@@ -36,9 +36,9 @@ UNDATED_LIMIT = 40
 #: How far back the undated group is read: a window that is still open can have begun up to a year ago (a
 #: ``2026-Q4`` catalyst resolves to 1 October), so the rows are read wide and ``window_open`` cuts them.
 UNDATED_LOOKBACK_DAYS = 370
-#: How long an FDA window lasts from its first day, by precision: a quarter three months, a half year and "mid"
+#: How long an FDA window lasts from its first day, by precision: a month one, a quarter three months, a half year and "mid"
 #: six, "late" the last quarter of the year.
-_WINDOW_MONTHS = {"quarter": 3, "half": 6, "mid": 6, "late": 3}
+_WINDOW_MONTHS = {"month": 1, "quarter": 3, "half": 6, "mid": 6, "late": 3}
 #: How the tail of UW's target text reads on the board: ``2027-MID`` -> ``Mid 2027``, ``2027-Q2`` -> ``Q2 2027``.
 _WINDOW_WORD = {"MID": "Mid", "LATE": "Late"}
 #: An indication or a description is UW's free text; the row shows this much of it.
@@ -1216,7 +1216,7 @@ HELP_BODY = (
     "both the <b>Economic</b> and the <b>FDA</b> tab; the line above each list is the next one still to come.</p>"
     "<p><b>FDA</b> is the FDA calendar read from companies' 8-K filings at the SEC (PDUFA dates) and from the "
     "Federal Register (advisory committee meetings), with where an application stands when the filing says. A "
-    "filing does not give every catalyst a day — some are served as a quarter, a half year, \"mid\" or \"late\" in a year. Those carry a <b>no day "
+    "filing does not give every catalyst a day — some are served as a month, a quarter, a half year, \"mid\" or \"late\" in a year. Those carry a <b>no day "
     "yet</b> chip and stand together under <b>Later, no day yet</b>, never snapped onto a day they do not have. "
     "An FDA catalyst has a date and no time of day, so it shows no clock.</p>"
     "<p><b>IPO</b> is the IPO calendar as Finnhub lists it, read once a day: the listings it expects, and the "
