@@ -3641,18 +3641,10 @@ def api_watchlist_add(kind: str, ticker: str):
 @app.route("/api/activity/boards")
 def api_activity_boards():
     """The grouping by board (app/activity.py): each board with the scheduled jobs that feed it, worked out
-    from the code, and how many runs were pressed on it (the dashboard's own ``job_runs``). Read by homeops for the
-    Grafana boards rc-activity and rc-logs."""
+    from the code. Read by homeops for the Grafana boards rc-activity and rc-logs. It counts no runs: a job's name
+    does not say which board it was pressed on, and the count that stood here was wrong for nine in ten (#3071)."""
     from . import activity
-    out = activity.job_boards()
-    try:
-        pressed = activity.pressed_by_board(runview.read(limit=runview.MAX_LIMIT).get("rows") or [])
-    except Exception as e:  # noqa: BLE001 - the grouping still answers without the pressed counts
-        logger.warning("activity: runs not read: %s", e)
-        pressed = {}
-    for b in out["boards"]:
-        b["pressed"] = pressed.get(b["key"], {"runs": 0, "last": None, "bad": 0})
-    return jsonify({"ok": True, **out})
+    return jsonify({"ok": True, **activity.job_boards()})
 
 
 @app.route("/api/watchlist/<kind>/remove/<ticker>", methods=["POST"])

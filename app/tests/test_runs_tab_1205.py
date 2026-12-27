@@ -13,7 +13,7 @@ from datetime import datetime
 
 import pytest
 
-from revenuechaser.app import activity, dashboard, runview
+from revenuechaser.app import dashboard, runview
 from revenuechaser.rcdata import ops
 
 DAY = 86_400.0
@@ -233,22 +233,6 @@ def test_the_api_serves_the_rows_the_chains_and_the_audit(client):
     data = client.get("/api/runs").get_json()
     assert [r["run_id"] for r in data["rows"]] == ["ds1"]
     assert data["chains"][0]["runs"] == 1 and data["audit"]["checked"] and "days" in data
-
-
-def test_a_builder_run_is_not_a_press_on_a_board():
-    """``/api/activity/boards`` counts the Fetches pressed on a board; a dataset run and a task are neither."""
-    rows = [{"module": "module_news", "kind": "dashboard", "status": "done", "started_at": 10.0},
-            {"module": "module_news", "kind": "build", "status": "ok", "started_at": 20.0},
-            {"module": "RC-Build", "kind": "task", "status": "done", "started_at": 30.0}]
-    got = activity.pressed_by_board(rows)
-    assert got["module_news"] == {"runs": 1, "last": 10.0, "bad": 0}
-    assert activity.SYSTEM not in got
-
-
-def test_a_cancelled_dashboard_run_counts_as_a_bad_one():
-    """The dashboard's own words reach this counter for the first time (#1205): before, only ``failed`` did."""
-    got = activity.pressed_by_board([{"module": "module_news", "status": "cancelled", "started_at": 1.0}])
-    assert got["module_news"]["bad"] == 1
 
 
 # ── the page ──────────────────────────────────────────────────────────────────
