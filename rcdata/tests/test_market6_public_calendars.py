@@ -185,10 +185,124 @@ def test_a_filed_document_is_fetched_once(http_mock):
     ("PDUFA in the second half of 2027", date(2027, 7, 1), "half"),
     ("a mid-2027 PDUFA", date(2027, 7, 1), "mid"),
     ("PDUFA late 2027", date(2027, 10, 1), "late"),
+    ("a PDUFA action date of February 2027", date(2027, 2, 1), "month"),
+    ("NDA submission on track for Q2 2026; anticipated PDUFA date in Q1 2027 o Tablets", date(2027, 1, 1), "quarter"),
+    ("PDUFA date for mRNA-1010 of August 5, 2027.", date(2027, 8, 5), "day"),
+    ("a December 2026 PDUFA date for Quimilza", date(2026, 12, 1), "month"),
+    ("a target action date of January 28, 2027, under the Prescription Drug User Fee Act (PDUFA).",
+     date(2027, 1, 28), "day"),
+    ("the PDUFA goal date for its mitapivat sNDA by three months, from November 1, 2026, to February 1, 2027.",
+     date(2027, 2, 1), "day"),
     ("no date at all", None, None),
+    # #3004: a date the word PDUFA does not own is no PDUFA date, and an unreadable one is not skipped for the next.
+    ("the target PDUFA date is in late September of this year and we expect to launch in Q1 of 2027.", None, None),
+    ("Target PDUFA Date in 2028 Peter Anastasiou to Succeed Jeffrey Dayno Effective January 1, 2027", None, None),
+    ("February 28, 2027 PDUFA Target Action Date 2029+ Additional Potential Approvals", date(2027, 2, 28), "day"),
+    ("sNDA filed Q4 2027 Potential PDUFA date with priority review Q1 2028 Potential launch", None, None),
 ])
 def test_a_pdufa_date_is_read_with_its_precision(text, day, precision):
-    assert fda.target(text)[:2] == (day, precision)
+    got = [(d.day, d.precision) for d in fda.pdufa_dates(text)]
+    assert got == ([(day, precision)] if day else [])
+
+
+def _hit(doc: str, file_date: str, ticker: str = "TEST") -> dict:
+    return {"doc": doc, "file_date": file_date, "url": "u", "display_names": [f"Test Inc.  ({ticker})  (CIK 0000000001)"]}
+
+
+def _pdufa(*filings: tuple[str, list[str]], day: date = date(2026, 12, 26)) -> list[tuple]:
+    """The rows of filings given as ``(file date, sentences)``: ``(drug, target day, precision)``."""
+    hits = [_hit(f"d{i}", filed) for i, (filed, _) in enumerate(filings)]
+    rows, _, _ = fda.sec_rows(hits, {f"d{i}": s for i, (_, s) in enumerate(filings)}, day)
+    return sorted((r["drug"], r["target_date"], r["target_precision"]) for r in rows)
+
+
+# The sentences of #3004's wrong rows, as the companies filed them (shortened), and what each one says.
+@pytest.mark.parametrize("sentence, want", [
+    pytest.param("BBP-418 for LGMD2I/R9 has a November 27, 2026 PDUFA date. - Encaleret for ADH1 has a May 8, 2027 PDUFA "
+                 "date, with Priority Review, and the MAA is under EMA review with potential EU approval in the second half "
+                 "of 2027.", [("Encaleret", date(2027, 5, 8), "day")], id="BBIO EU approval"),
+    pytest.param("reach at least 90% of these centers by the PDUFA date. \u2022 the Company intends to submit a Marketing "
+                 "Authorization Application for BBP-418 in the first half of 2028", [], id="BBIO European filing"),
+    pytest.param("sBCC, for which we have a PDUFA date in late September of this year and expect to launch in Q1 of 2027.",
+                 [], id="BFRI launch"),
+    pytest.param("Troriluzole | BHV-4157 2H 2026 1H 2027 2H 2027 NDA Resubmission Accepted AdCom PDUFA Target Action Date",
+                 [], id="BHVN chart heading"),
+    pytest.param("EPX-100 PHASE 3 \u2022 Topline data expected in mid-2027 \u2022 Potential PDUFA in 2028", [],
+                 id="HRMY trial data"),
+    pytest.param("Pitolisant HD Phase 3 Topline Data in 2027, Target PDUFA Date in 2028 Peter Anastasiou to Succeed Jeffrey "
+                 "Dayno, MD, as President and Chief Executive Officer Effective January 1, 2027", [], id="HRMY new CEO"),
+    pytest.param("BEST1 Pivotal Study Start Q1 2027 LCA5 Phase 3 dosing initiation Oct 2026 PDUFA date for Phentolamine sNDA "
+                 "Sept 2026 2H 2027 RHO clinical study initiation", [], id="IRD study starts"),
+    pytest.param("Submission of remaining modules expected 2H 2026 Expect to receive PDUFA date at the time of acceptance for "
+                 "filing of the nomlabofusp BLA", [], id="LRMR submission"),
+    pytest.param("Lumvoa (veligrotug-vvze) approved on June 26, 2026, ahead of target PDUFA date and launched - Elegrobart BLA "
+                 "submission planned for Q1 2027", [], id="VRDN submission"),
+    pytest.param("August 25, 2026 U.S. PDUFA target action date for zanidatamab has potential to unlock a milestone \u2022 "
+                 "Acquisition of Theravance expected to close in 2H 2026", [], id="ZYME acquisition"),
+    pytest.param("The FDA granted Priority Review to the ARIKAYCE sNDA and set a target action date of January 28, 2027, under the "
+                 "Prescription Drug User Fee Act (PDUFA). \u2022 Insmed plans to submit data in the fourth quarter of 2026",
+                 [("ARIKAYCE", date(2027, 1, 28), "day")], id="INSM other date"),
+    pytest.param("DECEMBER 22, 2026 CLENE ANNOUNCES December 22, 2026 FDA ACCEPTS NDA for CNM-Au8 \u25cf FDA assigns June 9, 2027 PDUFA "
+                 "target action date and issues its Day 74 Letter", [("CNM-Au8", date(2027, 6, 9), "day")], id="CLNN other date"),
+    pytest.param("cash will fund operations into late 2028, well past all three pending PDUFA action dates for bezuclastinib.",
+                 [], id="COGT cash runway"),
+    pytest.param("cash balances will support operations into the first quarter of 2027, beyond the target PDUFA date for INO-3107.",
+                 [], id="INO cash runway"),
+    pytest.param("FDA review of deramiocel and PDUFA date unaffected \u25cf Cash balance expected to support operations into Q4 2027",
+                 [], id="CAPR cash runway"),
+    pytest.param("PDUFA Date in August 2026 Phase 2b Program with PN-881 Planned to Initiate Early Q1 2027", [], id="PTGX study start"),
+    pytest.param("QTORIN\u2122 rapamycin was accepted by the FDA with a February 28, 2027 PDUFA target action date. \u2022 Advanced "
+                 "preparations for a U.S. launch in the first half of 2027", [("QTORIN", date(2027, 2, 28), "day")],
+                 id="PVLA launch"),
+    pytest.param("Nintedanib PRX-115 topline 2H 2027 NASP (sirolimus plus pegadricase) PDUFA Date \u2013 June 2026 Significant "
+                 "milestone payments", [], id="PLX trial data"),
+])
+def test_a_pdufa_row_takes_only_the_date_and_the_drug_the_word_owns(sentence, want):
+    assert _pdufa(("2026-11-30" if "June 9" not in sentence else "2026-12-22", [sentence])) == want
+
+
+def test_a_chart_label_is_no_drug_and_the_date_goes_to_the_drug_beside_it():
+    """PRAX "Eating" (#3004), the v2 page's next catalyst of 26 Dec 2026: a label of a survey chart."""
+    chart = ("Everyday Moments Most Impacted by Essential Tremor Eating (dining with others) 210 (16%) Writing 289 (22%) "
+             "Relutrigine First medicine designed for SCN2A and SCN8A DEEs Dec 27, 2026 PDUFA date 57")
+    assert _pdufa(("2026-11-12", [chart])) == [("Relutrigine", date(2026, 12, 27), "day")]
+
+
+def test_one_application_is_one_row_however_many_drugs_its_filings_name():
+    """DYN (#3004): one PDUFA date, four rows, three of them other drugs of the company."""
+    filings = [
+        ("2026-07-29", ["PDUFA target action date set for January 21, 2027 - - IND cleared by FDA for DYNE-302 in FSHD",
+                        "Key milestones for z-rostudirsen \u2022 Dyne\u2019s BLA was accepted (Prescription Drug User Fee Act (PDUFA) "
+                        "target action date set for January 21, 2027). \u2022 Preclinical data for DYNE-253"]),
+        ("2026-11-05", ["PDUFA target action date of January 21, 2027 - - data from the ACHIEVE trial of z-basivarsen",
+                        "z-rostudirsen \u2022 Dyne\u2019s BLA is under review with a PDUFA target action date of January 21, 2027."])]
+    assert _pdufa(*filings) == [("z-rostudirsen", date(2027, 1, 21), "day")]
+
+
+def test_a_drug_written_with_and_without_a_capital_is_one_drug():
+    """BBIO (#3004): "Encaleret" and "encaleret" stood beside each other; a moved date replaces the old one too."""
+    assert _pdufa(("2026-07-22", ["NDA for Encaleret for ADH1 has a PDUFA date of May 7, 2027."]),
+                  ("2026-10-29", ["the NDA for encaleret has a PDUFA target action date of May 8, 2027."])) == [
+        ("encaleret", date(2027, 5, 8), "day")]
+
+
+def test_one_filing_with_two_dates_for_one_drug_keeps_both():
+    """COGT: bezuclastinib has one application a disease, each with its own date."""
+    assert _pdufa(("2026-11-05", ["approval of bezuclastinib in NonAdvSM \u2013 PDUFA date of December 30, 2026 \u2022 approval of "
+                                  "bezuclastinib in AdvSM \u2013 PDUFA date of June 29, 2027"])) == [
+        ("bezuclastinib", date(2026, 12, 30), "day"), ("bezuclastinib", date(2027, 6, 29), "day")]
+
+
+def test_a_newer_date_that_has_passed_still_replaces_the_older_one():
+    """VNDA: August's "December 2026" was a day in October's filing; once that day is behind, the month is not ahead."""
+    assert _pdufa(("2026-08-05", ["a December 2026 PDUFA date for imsidolimab"]),
+                  ("2026-10-28", ["The BLA for imsidolimab has a PDUFA target action date of December 12, 2026."])) == []
+
+
+def test_a_pdufa_date_without_a_drug_is_counted_and_not_shown():
+    rows, _, no_drug = fda.sec_rows([_hit("d", "2026-11-30")], {"d": ["The FDA has assigned a PDUFA date of September 17, 2027."]},
+                                    date(2026, 12, 26))
+    assert rows == [] and no_drug == ["TEST 2027-09-17"]
 
 
 def test_sec_requests_go_through_the_shared_sec_pace(http_mock, monkeypatch):
@@ -205,7 +319,7 @@ def test_sec_requests_go_through_the_shared_sec_pace(http_mock, monkeypatch):
 
 @pytest.mark.parametrize("sentence, file_date, day, want", [
     # A quarter that has begun is still ahead until it ends.
-    ("The NDA has a PDUFA target action date in the fourth quarter of 2026.", "2026-08-01", date(2026, 11, 23),
+    ("The NDA for relutrigine has a PDUFA target action date in the fourth quarter of 2026.", "2026-08-01", date(2026, 11, 23),
      date(2026, 10, 1)),
     # A date before the word that is the filing's own day is not a target.
     ("On November 3, 2026, the FDA accepted the NDA for relutrigine; PDUFA review is underway.", "2026-11-03",
@@ -214,10 +328,10 @@ def test_sec_requests_go_through_the_shared_sec_pace(http_mock, monkeypatch):
     ("A decision in the fourth quarter of 2026 under PDUFA is expected for relutrigine.", "2026-11-03",
      date(2026, 11, 3), date(2026, 10, 1)),
     # The earliest words win: the period after PDUFA, not the day the company said it.
-    ("The PDUFA date is in Q3 2027, the Company said on November 20, 2026.", "2026-11-20", date(2026, 11, 24),
+    ("The relutrigine PDUFA date is in Q3 2027, the Company said on November 20, 2026.", "2026-11-20", date(2026, 11, 24),
      date(2027, 7, 1)),
     # A moved target: "from <old> to <new>" is the new date.
-    ("The FDA extended the PDUFA target action date from December 15, 2026 to March 15, 2027.", "2026-11-20",
+    ("The FDA extended the relutrigine PDUFA target action date from December 15, 2026 to March 15, 2027.", "2026-11-20",
      date(2026, 11, 24), date(2027, 3, 15)),
     # The same shape with a date after the filing is a target.
     ("A decision on March 15, 2027 under PDUFA is expected for relutrigine.", "2026-11-03", date(2026, 11, 3),
@@ -226,7 +340,7 @@ def test_sec_requests_go_through_the_shared_sec_pace(http_mock, monkeypatch):
 def test_which_pdufa_dates_stay_on_the_calendar(sentence, file_date, day, want):
     hit = {"doc": "d", "file_date": file_date, "url": "u",
            "display_names": ["Praxis Precision Medicines, Inc.  (PRAX)  (CIK 0001689548)"]}
-    rows, _ = fda.sec_rows([hit], {"d": [sentence]}, day)
+    rows, _, _ = fda.sec_rows([hit], {"d": [sentence]}, day)
     assert [r["target_date"] for r in rows] == ([want] if want else [])
 
 
