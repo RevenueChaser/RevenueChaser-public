@@ -12,7 +12,7 @@ from datetime import date, datetime
 
 import pytest
 
-from revenuechaser.core import automations, rawstore
+from revenuechaser.core import automations, earnings_dates, rawstore
 from revenuechaser.module_news import calendar as cal, earnings, report
 from revenuechaser.rcdata import read, serving
 from revenuechaser.rcdata.build.fundamentals import tables
@@ -114,6 +114,16 @@ def test_a_confirmed_report_beats_a_calendar_guess_for_the_same_name(lists):
     earnings.build(now=NOW)
     row = rawstore.query("SELECT * FROM news_earnings", db="news")[0]
     assert str(row["report_date"])[:10] == "2026-11-24" and row["confirmed"] is True
+
+
+def test_a_day_the_calendar_has_dropped_is_not_shown(lists):
+    """#2830: only a row after the week shows that a newer snapshot was read. A confirmed report has no snapshot to be dropped from."""
+    def av(cik, ticker, day, stamp, **more):
+        return {"cik": cik, "ticker": ticker, "report_date": day, "source": earnings_dates.AV_CALENDAR_SOURCE, "source_as_of": stamp, **more}
+    old, new = date(2026, 11, 15), date(2026, 11, 22)
+    _serve([av("0000001", "ZM", date(2026, 11, 24), old), av("0000002", "ADI", date(2026, 11, 24), old, source="sec/filings", confirmed=True),
+            av("0000003", "DE", date(2026, 11, 25), new), av("0000001", "ZM", date(2026, 12, 7), new)])
+    assert [r["ticker"] for r in earnings.rows(NOW)] == ["ADI", "DE"]
 
 
 def test_the_mark_is_the_page_s_last_refresh_line(lists, served):

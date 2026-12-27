@@ -112,6 +112,16 @@ is stored, the move is empty and neither move gate judges the name. Volume, open
 evening's in every case. The report's day is the calendar's, or the filing day of the 8-K with results next to it. A name whose
 calendar day is still ahead counts as coming, also when such an 8-K is out: it can be a preliminary result.
 
+**Which calendar rows make a card (#2830).** Only a row the calendar's newest snapshot that covers its day still lists
+(`core/earnings_dates.py`; Welcome, News and the screeners read the same rule). A dropped day gives a card only where the store
+shows that the report is out. A coming row closes, and its card moves to the day the report came out, when a 10-Q, 10-K, 20-F or
+40-F of the awaited period is filed, or when a result of that period is stored (a company that files 10-Qs also needs a filing
+within ten days of it). A 6-K alone closes nothing: the stored filing list names no item and no period for it.
+
+**Which stored results a card shows (#2830, `module_earnings_radar/results.py`).** Not one of exactly 0 against an estimate of
+0.05 or more, and not the same result and estimate under two quarters reported less than 50 days apart. A result whose estimate is on
+another share basis stays without the estimate. A result of a 10-Q filer without a filing within ten days stays and has a dashed edge.
+
 ## Sector Classification
 
 Tick are classified into 6 clusters via GICS sector → cluster routing:

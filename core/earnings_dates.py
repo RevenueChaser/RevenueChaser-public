@@ -110,56 +110,60 @@ def _day(value) -> date | None:
         return None
 
 
+def _calendars(rows, today: date):
+    """``(label, newest snapshot day, rows that stand, superseded rows)`` of each fresh calendar in ``rows``.
+
+    The store keeps a company's row of the last snapshot that listed it, so a report the calendar has dropped or moved stays
+    there. A row is superseded when a later snapshot, taken no later than the row's own day, no longer lists it (#2830). The
+    snapshots are known from ``rows`` alone, so a caller that wants a few days asks for more of them."""
+    for source, label, max_age in CALENDAR_SOURCES:
+        mine = [(r, _day(r.get("source_as_of"))) for r in rows or () if r.get("source") == source and r.get("ticker")
+                and _day(r.get("report_date")) is not None]
+        stamps = {s for _, s in mine if s is not None}
+        if not stamps or (today - max(stamps)).days > max_age:
+            continue
+        gone = [bool(own) and any(own < s <= _day(r["report_date"]) for s in stamps) for r, own in mine]
+        yield (label, max(stamps), [r for (r, _), g in zip(mine, gone) if not g], [r for (r, _), g in zip(mine, gone) if g])
+
+
 def calendar_rows(rows, today: date) -> tuple[list[tuple[dict, str]], date | None]:
     """``([(row, label), ...], newest snapshot day used)`` from ``earnings_event`` rows: every row of Finnhub's
     calendar, then Alpha Vantage's rows of the names Finnhub does not list. A source whose newest snapshot is older
-    than its max age is skipped; an 8-K row is never a calendar row. ``([], None)`` when no source is fresh."""
+    than its max age is skipped, and so is a superseded row (:func:`superseded_rows`); an 8-K row is never a calendar row.
+    ``([], None)`` when no source is fresh."""
     used: list[tuple[dict, str]] = []
     taken: set[str] = set()
     stamps: list[date] = []
-    for source, label, max_age in CALENDAR_SOURCES:
-        mine = [r for r in rows or () if r.get("source") == source and r.get("ticker")
-                and _day(r.get("report_date")) is not None]
-        seen = [s for s in (_day(r.get("source_as_of")) for r in mine) if s is not None]
-        if not seen or (today - max(seen)).days > max_age:
-            continue
-        stamps.append(max(seen))
-        used += [(r, label) for r in mine if str(r["ticker"]).upper() not in taken]
-        taken |= {str(r["ticker"]).upper() for r in mine}
+    for label, newest, stand, _ in _calendars(rows, today):
+        stamps.append(newest)
+        used += [(r, label) for r in stand if str(r["ticker"]).upper() not in taken]
+        taken |= {str(r["ticker"]).upper() for r in stand}
     return used, (max(stamps) if stamps else None)
+
+
+def superseded_rows(rows, today: date) -> list[tuple[dict, str]]:
+    """``[(row, label), ...]``: what the fresh calendars once listed and a later snapshot does not. Such a day is no report day;
+    27 Dec 2026: 28 of the 30 of the last month had no filing and no result within three days."""
+    return [(r, label) for label, _, _, gone in _calendars(rows, today) for r in gone]
 
 
 def calendar_next_dates(today: date | None = None, days: int = CALENDAR_DAYS) -> dict[str, date]:
     """``{ticker: next earnings date on or after today}`` from the served calendars
-    (``fundamentals.earnings_event``, Finnhub then Alpha Vantage, #1860): for each ticker the rows of its newest
-    snapshot only, the earliest coming report kept. A report dated today is kept. ``{}`` when the calendar cannot be
-    read; never an error (#2338)."""
+    (``fundamentals.earnings_event``, Finnhub then Alpha Vantage, #1860): the earliest coming report of each name. A report dated
+    today is kept. ``{}`` when the calendar cannot be read; never an error (#2338)."""
     today = today or calendar.today_ny()
     from revenuechaser.rcdata import needs
 
     try:
         ans = needs.ask("fundamentals.earnings_event", as_of=today, start=today,
                         end=today + timedelta(days=days))
-        max_age = {source: age for source, _label, age in CALENDAR_SOURCES}
-        # A row's own snapshot must be fresh, and before the Finnhub-first pick: a name only a stale Finnhub
-        # snapshot lists is not read and does not hide a fresh Alpha Vantage row.
-        fresh = [r for r in ans.rows or () if r.get("source") in max_age and _day(r.get("source_as_of")) is not None
-                 and (today - _day(r.get("source_as_of"))).days <= max_age[r.get("source")]]
-        used, _as_of = calendar_rows(fresh, today)
+        used, _as_of = calendar_rows(ans.rows, today)
     except Exception as exc:  # noqa: BLE001 - a card keeps the stored date (or none)
         logger.warning("the served earnings calendar could not be read (%s)", exc)
         return {}
-    by_ticker: dict[str, list[dict]] = {}
-    for row, _label in used:
-        ticker = str(row.get("ticker") or "").strip().upper()
-        if ticker:
-            by_ticker.setdefault(ticker, []).append(row)
     out: dict[str, date] = {}
-    for ticker, rows in by_ticker.items():
-        stamps = [_day(r.get("source_as_of")) for r in rows]
-        newest = max((s for s in stamps if s is not None), default=None)
-        coming = [_day(r.get("report_date")) for r in rows if _day(r.get("source_as_of")) == newest]
-        coming = [d for d in coming if d is not None and d >= today]
-        if coming:
-            out[ticker] = min(coming)
+    for row, _label in used:
+        ticker, day = str(row["ticker"]).strip().upper(), _day(row["report_date"])
+        if day >= today and day < out.get(ticker, date.max):
+            out[ticker] = day
     return out

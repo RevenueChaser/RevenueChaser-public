@@ -314,12 +314,16 @@ def test_a_stale_screener_hands_the_card_to_the_served_calendar(monkeypatch):
               {"ticker": "AAA", "report_date": WED, "report_time": "post-market", "source": av,
                "source_as_of": date(2026, 11, 8)},
               {"ticker": "BBB", "report_date": WED, "report_time": "post-market", "source": av,
+               "source_as_of": date(2026, 11, 8)},
+              {"ticker": "GONE", "report_date": WED, "report_time": "post-market", "source": av,
+               "source_as_of": date(2026, 11, 1)},
+              {"ticker": "LATE", "report_date": date(2026, 11, 24), "report_time": "post-market", "source": av,
                "source_as_of": date(2026, 11, 8)}]
     real_ask = wb.needs.ask
 
     def ask(need, **params):
         if need == "fundamentals.earnings_event":
-            return SimpleNamespace(rows=events)
+            return SimpleNamespace(rows=[e for e in events if params["start"] <= e["report_date"] <= params["end"]])
         return real_ask(need, **params)
     monkeypatch.setattr(wb.needs, "ask", ask)
 
@@ -330,6 +334,8 @@ def test_a_stale_screener_hands_the_card_to_the_served_calendar(monkeypatch):
     assert (rows["AAA"]["earnings_date"], rows["AAA"]["report_session"]) == (TUE, "premarket"), "Finnhub's day wins"
     assert (rows["BBB"]["earnings_date"], rows["BBB"]["report_session"]) == (WED, "afterhours")
     assert rows["AAA"]["source_session"] == date(2026, 11, 9) and rows["AAA"]["expected_move_perc"] is None
+    del events[:3]                 # now only the row of a later day shows that a newer snapshot dropped GONE (#2830)
+    assert wb._calendar(TUE, (TUE, WED)) == ([], date(2026, 11, 8))
 
 
 def test_a_name_back_after_a_session_without_a_bar_is_counted_against_its_previous_bar():

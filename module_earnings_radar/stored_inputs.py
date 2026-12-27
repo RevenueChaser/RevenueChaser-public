@@ -17,12 +17,12 @@ from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from revenuechaser.core import calendar
-from revenuechaser.core.earnings_dates import AV_CALENDAR_SOURCE, FINNHUB_CALENDAR_SOURCE, calendar_rows  # noqa: F401
+from revenuechaser.core.earnings_dates import AV_CALENDAR_SOURCE, FINNHUB_CALENDAR_SOURCE, calendar_rows, superseded_rows  # noqa: F401
 from revenuechaser.core.reaction_anchor import timing_kind
 from revenuechaser.rcdata import ops
 from revenuechaser.rcdata import read as market_read
 
-from . import report_day, store_reads
+from . import report_day, results as stored_results, store_reads
 from .store_reads import _sessions_after  # the same lag count, so the board measures one kind of lag
 
 logger = logging.getLogger(__name__)
@@ -96,17 +96,117 @@ def _calendar_session(value) -> str | None:
 
 #: The calendars' names in a sentence, by the label an event carries.
 SOURCE_NAMES = {"AV": "Alpha Vantage"}
-#: The forms that carry a company's quarter or year.
-PERIODIC_FORMS = ("10-Q", "10-K", "10-QT", "10-KT")
-#: Where the calendar names no period (Finnhub's is not served), the filing's is the awaited one when it ended at most this many
+#: The forms that carry a company's quarter or year: a US company's, and with a foreign company's year. A 6-K is not one of them:
+#: the stored filing list names no item and no period for it, so one with results cannot be told from the others (27 Dec 2026).
+US_FORMS = ("10-Q", "10-K", "10-QT", "10-KT")
+PERIODIC_FORMS = (*US_FORMS, "20-F", "40-F")
+#: What stands in ``filed_form`` where a stored result, and no filing, says that the awaited report is out.
+RESULT = "result"
+#: Where no calendar names the period, the filing's is the awaited one when it ended at most this many
 #: days before the calendar's day: the quarter before the awaited one ended a further quarter back. It errs where a company
 #: files a 10-K 82 to 99 days after its year and reports the next quarter within ten days of that quarter's end.
 SAME_PERIOD_DAYS = 100
 
 
+def _with_periods(used: list[tuple[dict, str]], rows) -> list[tuple[dict, str]]:
+    """``used`` with the period Alpha Vantage names for the same report on each row that names none: Finnhub's is not served. The same
+    report is the company's nearest one of Alpha Vantage's within ``report_day.SAME_REPORT_DAYS``."""
+    named: dict[str, list[tuple[date, date]]] = {}
+    for r in rows:
+        if r.get("source") == AV_CALENDAR_SOURCE and r.get("cik") and (period := _as_date(r.get("fiscal_period_end"))):
+            named.setdefault(str(r["cik"]), []).append((_as_date(r["report_date"]), period))
+    out = []
+    for r, label in used:
+        day = _as_date(r["report_date"])
+        near = [n for n in named.get(str(r.get("cik")), ()) if abs((n[0] - day).days) <= report_day.SAME_REPORT_DAYS and n[1] < day]
+        if near and not _as_date(r.get("fiscal_period_end")):
+            r = {**r, "fiscal_period_end": min(near, key=lambda n: abs(n[0] - day))[1]}
+        out.append((r, label))
+    return out
+
+
+def _no_longer_listed(rows, used, today: date) -> list[tuple[dict, str]]:
+    """The superseded calendar rows of companies that have no row in ``used`` near the same day."""
+    days: dict[str, list[date]] = {}
+    for r, _ in used:
+        days.setdefault(str(r["ticker"]).upper(), []).append(_as_date(r["report_date"]))
+    return [(r, label) for r, label in superseded_rows(rows, today)
+            if all(abs((_as_date(r["report_date"]) - d).days) > report_day.SAME_REPORT_DAYS for d in days.get(str(r["ticker"]).upper(), ()))]
+
+
+def _awaited_results(rows, filed: dict, today: date) -> dict[tuple[str, date], tuple[date, str, None]]:
+    """``{(cik, calendar day): (result day, RESULT, None)}`` of the calendar ``rows`` without a filing in ``filed`` whose awaited period
+    has a stored result (#2830; avo, 27 Dec 2026): a foreign company's 6-K cannot be read, its result is stored all the same.
+
+    The result is believable, came at least ``OWN_REPORT_DAYS`` after the period's end (a nearer one is the period before under a
+    wrong label) and before the calendar's day. Where the calendar's day has passed, a nearer result is ``shown.own_report``'s
+    to find. A company that files a 10-Q or 10-K also needs a filing near the result: without one the store may be wrong."""
+    from .shown import OWN_REPORT_DAYS
+    span = timedelta(days=OWN_REPORT_DAYS)
+    waits = {(str(r["cik"]), _as_date(r["report_date"])): awaited for r in rows
+             if r.get("cik") and (awaited := _as_date(r.get("fiscal_period_end")))}
+    waits = {key: awaited for key, awaited in waits.items() if key not in filed and awaited + span <= today}
+    if not waits:
+        return {}
+    try:
+        ciks, series = {cik for cik, _ in waits}, {}
+        # A year back, so that a company's own quarters say which of its results are believable.
+        for r in market_read.earnings_reported(since=min(waits.values()) - timedelta(days=365)):
+            if str(r.get("cik")) in ciks:
+                series.setdefault(str(r["cik"]), []).append(r)
+        found = {}
+        for (cik, day), awaited in waits.items():
+            for r in stored_results.believable(series.get(cik)):
+                period, reported = _as_date(r.get("period_end")), _as_date(r.get("report_date"))
+                if (r.get("eps_reported") is not None and period and reported and abs(period - awaited) <= span
+                        and awaited + span <= reported <= today and reported < day and (day >= today or reported < day - span)):
+                    found[cik, day] = reported
+        if not found:
+            return {}
+        ciks, first = {cik for cik, _ in found}, min(found.values()) - span
+        files = {str(f["cik"]) for form in US_FORMS for f in market_read.filing_items(ciks, form, first - timedelta(days=FILES_RESULTS_DAYS))}
+        days = _report_filings(files, first) if files else {}
+    except Exception as exc:  # noqa: BLE001 - the calendar's own day stands then
+        _note_once("the stored results of awaited reports", exc)
+        return {}
+    return {(cik, day): (reported, RESULT, None) for (cik, day), reported in found.items()
+            if cik not in files or any(abs(f - reported) <= span for f in days.get(cik, ()))}
+
+
+def _report_filings(ciks, since: date) -> dict[str, set[date]]:
+    """``{cik: days}`` from ``since`` on: the filings that come with a report, an 8-K with results or a ``US_FORMS`` one."""
+    out: dict[str, set[date]] = {}
+    for form in ("8-K", *US_FORMS):
+        for f in market_read.filing_items(ciks, form, since):
+            if (form != "8-K" or f.get("item") == "2.02") and (day := _as_date(f.get("filing_date"))):
+                out.setdefault(str(f["cik"]), set()).add(day)
+    return out
+
+
+def filing_days(reported: dict) -> dict[str, set[date]]:
+    """``{ticker: days}`` of the filings that come with a report, over the quarters a card shows of ``reported``
+    (``store_reads.reported_quarters``); only companies that file a 10-Q or 10-K. A failed read finds nobody. Shown only."""
+    cik_of, oldest = {}, []
+    for ticker, rows in (reported or {}).items():
+        days = sorted((d for r in rows if (d := _as_date(r.get("report_date")))), reverse=True)[:store_reads.BEAT_QUARTERS]
+        if days:
+            cik_of[ticker] = str(rows[0]["cik"])
+            oldest.append(days[-1])
+    if not cik_of:
+        return {}
+    ciks, since = set(cik_of.values()), min(oldest) - timedelta(days=2 * stored_results.FILING_DAYS)
+    try:
+        files = {str(f["cik"]) for form in ("10-Q", "10-K") for f in market_read.filing_items(ciks, form, since)}
+        found = _report_filings(files, since) if files else {}
+    except Exception as exc:  # noqa: BLE001 - shown only; the cards stand without it
+        _note_once("filing_item days", exc)
+        return {}
+    return {t: found[cik] for t, cik in cik_of.items() if cik in found}
+
+
 def reports_already_filed(rows, today: date) -> dict[tuple[str, date], tuple[date, str, datetime | None]]:
     """``{(cik, calendar day): (filing day, form, UTC time EDGAR accepted it)}`` of the calendar ``rows`` whose report is out
-    (#2830; avo, 24 Dec 2026): the 10-Q or 10-K of the same period was filed in the ``OWN_REPORT_DAYS`` before the calendar's
+    (#2830; avo, 24 and 27 Dec 2026): the 10-Q, 10-K, 20-F or 40-F of the same period was filed in the ``OWN_REPORT_DAYS`` before the calendar's
     day, up to ``today``. Where the calendar names the period it awaits, the filing of that period counts at any distance
     (#2890), as long as the calendar's day is at most ``SAME_PERIOD_DAYS`` after the period's end: a later day can be the next
     quarter's report under an old label. An 8-K alone moves nothing, because it can be an early estimate. A failed read moves
@@ -253,6 +353,9 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
 
     A report whose day has come takes the day ``report_day.decide`` finds, with its ``day_state`` and ``day_note`` (#2990), and
     stands under it by the same rule. So a report that came late is found although its calendar day was not asked for.
+
+    A row a later snapshot of its calendar no longer lists is no report day (``core.earnings_dates.superseded_rows``). It gives a
+    card only where the store shows that its report is out, under that report's day.
     """
     wanted = [d for d in days or () if isinstance(d, date) and d.weekday() < 5]
     if not wanted:
@@ -271,17 +374,21 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
         return {}, None
     last = max(_as_date(r["report_date"]) for r, _ in used)
     out = {(d, s): [] for d in wanted if d <= last for s in ("premarket", "afterhours")}
-    filed = reports_already_filed([r for r, _ in used], today)
-    results = results_before_filing([r for r, _ in used], filed)
     used += [(r, label) for r, label in calendar_rows(rows, today)[0]      # its day was not asked for, its report's may be
              if _as_date(r["report_date"]) < min(wanted)]
-    seen = report_evidence([r for r, _ in used], _second_calendar(rows, used, today), today)
+    listed = len(used)
+    used = _with_periods(used + _no_longer_listed(rows, used, today), rows)
+    waiting = [r for r, _ in used]
+    filed = reports_already_filed(waiting, today)
+    filed |= _awaited_results(waiting, filed, today)
+    results = results_before_filing(waiting, filed)
+    seen = report_evidence(waiting, _second_calendar(rows, used, today), today)
     placed: set[tuple[str, date]] = set()
     named: dict[tuple, set] = {}      # one calendar can list a day twice with two estimates: nothing says which is right (MSS)
     for r, _ in used:
         if (estimate := _num(r.get("eps_estimate"))) is not None:
             named.setdefault((r.get("source"), str(r["ticker"]).upper(), _as_date(r["report_date"])), set()).add(estimate)
-    for r, label in used:
+    for n, (r, label) in enumerate(used):
         day = _as_date(r["report_date"])
         moved = filed.get((str(r.get("cik")), day))
         session = None if moved else _calendar_session(r.get("report_time"))
@@ -293,6 +400,8 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
         if (stands := moved[0] if moved else own.day if own else None) and (stands, session or "afterhours") in out:
             key = (stands, session or "afterhours")
         ticker = str(r["ticker"]).upper()
+        if n >= listed and key[0] != (moved[0] if moved else own.day if own and own.state == report_day.OUT else None):
+            continue
         if key not in out or (ticker, stands or day) in placed:
             continue
         placed.add((ticker, stands or day))
@@ -330,7 +439,7 @@ def _moves_before(reports: dict[str, tuple[date, object]], results: dict[str, st
     """``{ticker: expected move}`` of the reports that are out, from the last stored evening before each one (#2822; avo,
     25 Dec 2026). ``reports`` holds the calendar's day and time, ``results`` the ISO day of an 8-K with results long before
     that day. The evening is before the day the card takes for the report (``shown.own_report``), because the calendar's day
-    can be a guess. That day can also be a preliminary result's, so the expiry holds the later of the two days."""
+    can be a guess. That day can also be a preliminary result's, so the expiry holds the latest of the three days (#3159)."""
     from .shown import own_report
     known = {t: _as_date(results.get(t)) or day for t, (day, _) in reports.items()}
     filed = confirmed_reports(known)
@@ -341,7 +450,7 @@ def _moves_before(reports: dict[str, tuple[date, object]], results: dict[str, st
             by.setdefault(r["ticker"], []).append(r)
     except Exception as exc:  # noqa: BLE001 - a Fetch must never fail on the store
         _note_once("option_quote", exc)
-    moves = {t: _straddle_move(rows, max(own[t], known[t]), reports[t][1]) for t, rows in by.items()}
+    moves = {t: _straddle_move(rows, max(own[t], known[t], reports[t][0]), reports[t][1]) for t, rows in by.items()}
     return {t: m for t, m in moves.items() if m is not None}
 
 
