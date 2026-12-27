@@ -18,7 +18,7 @@ its statements in an exhibit that is not stored. Skipped whole, with the reason 
   the new year alone is not seen;
 - a report with a served figure nobody can read (a number format ``ixbrl.number`` does not know, two tags that disagree
   beyond rounding), for a period the SEC's answer lacks: without its current debt, a total debt would be served too low;
-- a report of a company in ``MIXED_QUARTERS``, until #2973.
+- a report of a company in ``LEFT_OUT``, until its issue is done.
 
 A tag's figures are left out alone when the SEC holds one of them with the opposite sign (``_lost_signs``); the whole
 report is, when the tag is a part of a sum that would then be served without it (``_broken_sum``).
@@ -39,10 +39,12 @@ from . import common, facts, filings, ixbrl
 SIDECAR = "own_xbrl.json"
 FORM = "20-F"
 HYPERINFLATION = frozenset({"ARS", "TRY"})
-#: Their new report restates a year they reported by quarters, so a quarter would be the new year less the old nine
-#: months: MindWalk, Bioceres, Moolec, Australian Oilseeds (measured 26 Dec 2026, every company with a missing 20-F).
-#: shortcut: a list, not a rule; #2973 calculates such a quarter right and removes it.
-MIXED_QUARTERS = frozenset({"1715925", "1769484", "1937737", "1959994"})
+#: Companies whose new report waits, and why. MindWalk, Bioceres, Moolec and Australian Oilseeds restated a year they
+#: reported by quarters, so a quarter would be the new year less the old nine months. Amber International moved to IFRS,
+#: which drops its years to 2024 (``facts.as_gaap``). Measured 26 Dec 2026 on every company with a missing 20-F.
+#: shortcut: a list, not a rule; each issue removes its own.
+LEFT_OUT = {**dict.fromkeys(("1715925", "1769484", "1937737", "1959994"), "mixed quarters (#2973)"),
+            "1697818": "older years would go (#3141)"}
 #: Every us-gaap tag of the minority owners' part of the profit (``sec_edgar._net_income`` takes it out of the group's).
 _MINORITY = frozenset({sec_edgar._MINORITY_PART, *(tag for tags in sec_edgar._MINORITY_SETS for tag in tags)})
 #: The tags the served fields are read from, per taxonomy; the last three make a bank's top line (``facts``).
@@ -250,8 +252,8 @@ def merge(body: dict, cik: str, held: set[str]) -> dict:
     listed = filings.parse(cik, base.read_raw_json(lists[-1])) if lists else []
     filed = {f["accession"]: f["filing_date"] for f in listed}
     for accn, path in sorted(lacking.items(), key=lambda r: (str(filed.get(r[0])), r[0])):
-        if cik in MIXED_QUARTERS:
-            done["skipped"][accn] = "mixed quarters (#2973)"
+        if cik in LEFT_OUT:
+            done["skipped"][accn] = LEFT_OUT[cik]
             continue
         try:
             found, unread = figures(base.read_raw(path).decode("utf-8", "replace"))

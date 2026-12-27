@@ -264,11 +264,12 @@ def test_a_us_gaap_minority_part_lost_or_unread_costs_the_report(minority):
     assert _values(_typed(_us_gaap(minority)))[("net_income", YEAR[1])] == 8_800_000_000
 
 
-def test_a_company_whose_report_would_mix_quarters_waits_for_2973(monkeypatch):
-    # Bioceres restated a year it had reported by quarters: the year less the old nine months is no quarter.
+@pytest.mark.parametrize("waits", ["1769484", "1697818"])
+def test_a_company_whose_report_would_harm_older_figures_waits(monkeypatch, waits):
+    # Bioceres: a year restated after its quarters (#2973). Amber International: its US GAAP years would go (#3141).
     _on_disk(_report(REVENUE))
     assert ("revenue", YEAR[1]) in _typed()
-    monkeypatch.setitem(globals(), "CIK", "1769484")
+    monkeypatch.setitem(globals(), "CIK", waits)
     _on_disk(_report(REVENUE))
     rows = _typed()
     assert ("revenue", BEFORE[1]) in rows and ("revenue", YEAR[1]) not in rows
