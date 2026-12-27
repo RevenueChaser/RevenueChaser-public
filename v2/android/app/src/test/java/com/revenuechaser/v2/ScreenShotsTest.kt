@@ -1813,6 +1813,20 @@ class ScreenShotsTest {
     }
 
     @Test fun welcomeCurve() { welcome(panels = true); scrollTo("one step per maturity"); capture() }
+
+    /** #3074: each cluster with its level by the board's word under it. */
+    @Test fun welcomeCoMovement() {
+        fun cluster(id: String, name: String, word: String, n: Int, corr: Double, move: Double) =
+            """"$id":{"cluster_id":"$id","cluster_label":"$name","cut_word":"$word","cluster_n":$n,"mean_corr":$corr,"last_residual_pct":$move,"significant":true,"catchall":false}"""
+        val groups = listOf(cluster("120:4", "Oil refiners", "Medium", 8, 0.77, 1.12), cluster("250:7", "Gas producers", "Fine", 7, 0.74, -0.85), cluster("60:1", "Regional banks", "Coarse", 41, 0.52, 0.31))
+        val top = com.revenuechaser.v2.ui.ALL_WIDGETS.single { it.id == "comove-top" }
+        val body = top.select(kotlinx.serialization.json.Json.parseToJsonElement("""{"groups":{${groups.joinToString(",")}}}"""))
+        val snapshot = Snapshot(null, dayNow, null, checked = true)
+        shot { com.revenuechaser.v2.ui.WelcomeScreen(listOf(top to com.revenuechaser.v2.ui.PanelState(body, snapshot, "2026-11-09", null)), dayNow, com.revenuechaser.v2.ui.TodayState(todayAnswer("day"), snapshot)) {} }
+        scrollTo("Regional banks")
+        capture()
+    }
+
     @Test fun welcomeWeek() { welcome(panels = true); scrollTo("Governor Lisa D. Cook"); capture() }
 
     /** Two market series beside a stock: a level has no unit, a yield brings its own (#3069). */

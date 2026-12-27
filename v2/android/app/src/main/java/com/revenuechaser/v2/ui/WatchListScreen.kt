@@ -840,7 +840,7 @@ private fun WatchRow(
                 val trend = if (tab == "price" && merged[TREND_KEY] != null) listOf(V1Col(TREND_KEY, "3M change", null, "pct")) else emptyList()
                 (columns.filter { it.key != "t" && it.kind != "sym" } + trend).forEach { col ->
                     val v = merged[col.key]
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             if (col.unit != null) "${col.label} (${col.unit})" else col.label,
                             color = c.muted, fontSize = 11.sp,
@@ -854,7 +854,7 @@ private fun WatchRow(
                 }
                 // The period, and when the EPS is before preferred dividends: the web's hover text on both cells (#3056).
                 merged.str("fb")?.takeIf { columns.any { col -> col.key == "eps" } }?.let {
-                    Text("Revenue and EPS: $it", color = c.muted, fontSize = 11.sp)
+                    Text("Revenue and EPS: $it", color = c.muted, fontSize = 11.sp, lineHeight = 14.sp)
                 }
                 if (payload.map) {
                     val note = row.str("note") ?: ""
