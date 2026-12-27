@@ -102,6 +102,32 @@ def test_run_asymmetric_growth_fetch_freezes_last_with_the_result(order, freezer
     assert freezers["ag"]["payload"] is AG_RESULT
 
 
+# ── and the board's own figures of the day are recorded after it (#3019) ──
+
+@pytest.mark.parametrize("runner, table, frozen", [("run_swing", "swing_record", "swing.freeze"),
+                                                   ("run_fundamentals", "fundamentals_record", "fund_long.freeze"),
+                                                   ("run_asymmetric_growth", "ag_record", "ag.freeze")])
+def test_a_fetch_records_its_scored_rows_last_and_a_refresh_does_not(order, freezers, monkeypatch, runner, table, frozen):
+    from revenuechaser.module_fundamentals import pipeline as fu_pipeline
+    from revenuechaser.module_swing_potential import pipeline as sw_pipeline
+    seen = []
+
+    def scan(*a, rows_sink=None, **k):
+        rows_sink.update(scores=[{"ticker": "CCC"}])
+        return {"candidates": [], "data_quality": {"dropped": {"compute_error": 2, "edgar_fetch_failed": 1, "stale_bars": 9}}}
+    monkeypatch.setattr(sw_pipeline, "run_scan", scan)
+    monkeypatch.setattr(fu_pipeline, "run_scan", scan)
+    monkeypatch.setattr(runners.board_record, "builds", lambda: {"prices": "p1"})
+    monkeypatch.setattr(runners.board_record, "write",
+                        lambda table, label, rows, payload, **k: seen.append((order[-1], table, [r["ticker"] for r in rows], k)))
+    getattr(runners, runner)(None, no_fetch=True)
+    assert seen == []
+    getattr(runners, runner)(None)
+    ((after, name, tickers, kw),) = seen
+    assert (after, name, tickers, kw["read_from"]) == (frozen, table, ["CCC"], {"prices": "p1"})
+    assert kw["failed"] == (0 if table == "ag_record" else 3) and "+" in kw["rule_version"]
+
+
 # ── a Refresh never freezes ──────────────────────────────────────────────────
 
 @pytest.mark.parametrize("runner", ["run_swing", "run_fundamentals", "run_asymmetric_growth"])
