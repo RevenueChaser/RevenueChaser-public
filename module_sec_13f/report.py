@@ -12,8 +12,9 @@ Inputs:
                    shared shares and FINRA readers, #646 #576; #732: split factors and filer breaks).
 
 Every share count on the board is on today's share basis (#732): a quarter's shares and flows are divided by that
-quarter end's split factor and its close multiplied by it, so a split reads as what it is, not as buying. The board
-shows the last ``WINDOW_QUARTERS`` settled quarters (owner, 12 Nov 2026), plus a quarter still arriving after them.
+quarter end's split factor (the closes come on that basis already), so a split reads as what it is, not as buying. The
+board shows the last ``WINDOW_QUARTERS`` settled quarters (owner, 12 Nov 2026), plus a quarter still arriving after
+them.
 """
 from revenuechaser.core.reporting_common import (FILTERS_CSS, FILTERS_JS, PAYLOAD_JS, THEME_CSS,
                                                  THEME_JS, THEME_SCALE, THEME_TOKENS, filters_bar_html,
@@ -257,7 +258,7 @@ var MARK_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stro
   + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 21h20L12 3z"></path>'
   + '<path d="M12 10v4"></path><path d="M12 17.5v.01"></path></svg>';
 function breakBullets(lines){
-  // One quarter's breaks as a bullet list: "N filers stopped filing, X shares", the largest filers nested under it.
+  // One quarter's breaks as a bullet list: "N filers stopped reporting, X shares", the largest filers nested under it.
   var ul = document.createElement('ul'); ul.className = 'brk';
   (lines || []).forEach(function(line){
     var li = document.createElement('li');
@@ -755,6 +756,25 @@ def _on_todays_basis(value, factor):
     return value / factor
 
 
+def _before_on_this_basis(before: dict, now: dict, split: tuple | None):
+    """The share count of a holding the quarter before, on this quarter's basis, so a split between the two is no trade
+    (#3036). ``split`` is ``core.ownership.splits_between``'s ``(ratio, price move)``, None without one.
+
+    The count stays as filed when the two reports are on one basis already: a filer that restated the count of the
+    quarter before (CRWD, 30 Jun 2026), or a foreign line under its ADR's ticker (SBS in VEU). The value of a share
+    tells: over a real split it moves as the price as traded did, else it lacks the split."""
+    shares = before.get("shares")
+    if not split or not shares:
+        return shares
+    ratio, move = split
+    values = (before.get("value"), now.get("value"), now.get("shares"))
+    if abs(math.log(ratio)) > 0.1 and all(v and v > 0 for v in values):      # a 1 % stock dividend is below the noise
+        own = values[1] / values[2] / (values[0] / shares) / (move or 1 / ratio)      # 1: moved as the price did
+        if abs(math.log(own / ratio)) < abs(math.log(own)):
+            return shares
+    return math.floor(shares * ratio + 1e-4)          # whole shares: a split pays the fraction in cash
+
+
 def _breaks(raw: list, quarters: list, settled: set, factors: dict, shares_by_q: dict | None = None) -> list[dict]:
     """The filer breaks of the board's settled quarters, one entry per quarter, newest first (#732): how many filers
     started and stopped reporting the ticker, their shares on today's basis, and the largest of them by name.
@@ -833,7 +853,7 @@ def _break_lines(e: dict) -> list[list]:
     left the count), then started. The filers stay a list so a name with a comma never splits into two bullets
     (owner, 12 Nov 2026: "bullet ile goster")."""
     lines = []
-    for kind, verb in (("stopped", "stopped filing"), ("started", "started filing")):
+    for kind, verb in (("stopped", "stopped reporting"), ("started", "started reporting")):
         filers = e[kind]
         if not filers:
             continue
@@ -892,7 +912,7 @@ def chart_series(ticker: str, periods: dict, enrichment: dict = None) -> dict:
     return {"quarters": qs, "arriving": still_arriving,
             "labels": [_qlabel(q) + (ARRIVING_MARK if q in still_arriving else "") for q in qs],
             "shares": [_on_todays_basis(periods[q].get("shares") or 0, factors.get(q)) for q in qs],
-            "price": [px.get(q) * factors.get(q, 1.0) if px.get(q) is not None else None for q in qs],
+            "price": [px.get(q) for q in qs],
             "value": [periods[q].get("value") or 0 for q in qs],
             "holders": [periods[q].get("holders") or 0 for q in qs]}
 
@@ -1033,20 +1053,24 @@ def build_filer_fig(name: str, rows: list[dict], still_arriving=frozenset(),
     return fig.to_dict(), note
 
 
-def filer_holdings_view(rows: list[dict], still_arriving=frozenset()) -> tuple[str | None, list[dict]]:
+def filer_holdings_view(rows: list[dict], still_arriving=frozenset(),
+                        splits_between=lambda tickers, was, now: {}) -> tuple[str | None, list[dict]]:
     """``(period, holdings)``: the filer's named holdings of its newest settled quarter, largest first, each with
     ``ticker``, ``weight`` (%), ``value``, ``shares`` and ``change`` (%, shares against the quarter before; None
     where the name was not among that quarter's stored largest, so a new position and one that only climbed into
-    the top read alike). ``(None, [])`` when no quarter is settled."""
+    the top read alike). ``splits_between`` (``core.ownership``'s) puts the quarter before on this one's
+    share basis. ``(None, [])`` when no quarter is settled."""
     settled = sorted({r["period"] for r in rows} - set(still_arriving))
     if not settled:
         return None, []
     now = settled[-1]
     before = settled[-2] if len(settled) > 1 else None
-    prev = {r["ticker"]: r.get("shares") for r in rows if before and r["period"] == before and r.get("ticker")}
+    prev = {r["ticker"]: r for r in rows if before and r["period"] == before and r.get("ticker")}
+    held = {r["ticker"] for r in rows if r["period"] == now and r.get("ticker")} & set(prev)
+    splits = splits_between(held, before, now) if held else {}
     out = []
     for r in sorted((r for r in rows if r["period"] == now and r.get("ticker")), key=lambda r: r.get("rank") or 0):
-        p, sh = prev.get(r["ticker"]), r.get("shares")
+        p, sh = _before_on_this_basis(prev.get(r["ticker"], {}), r, splits.get(r["ticker"])), r.get("shares")
         out.append({"ticker": r["ticker"], "weight": r.get("weight"), "value": r.get("value"), "shares": sh,
                     "change": (sh / p - 1) * 100 if p and sh is not None else None})
     return now, out
@@ -1057,7 +1081,8 @@ def _holding_key(r: dict) -> str:
     return r.get("cusip") or r.get("isin") or str(r.get("name") or "").strip().upper()
 
 
-def etf_holdings_view(rows: list[dict], prev_rows: list[dict] | None, exited_top: int = 10) -> dict:
+def etf_holdings_view(rows: list[dict], prev_rows: list[dict] | None, exited_top: int = 10,
+                      splits_between=lambda tickers, was, now: {}) -> dict:
     """The ETFs view's quarter (#1441): ``holdings`` largest first, each with ``ticker`` (None for a foreign or
     private holding, shown by ``name``, ``isin`` and ``country``), ``weight`` (% of net assets), ``value``,
     ``shares`` and ``change`` (shares against the quarter before: ``"new"`` for a holding that quarter lacked,
@@ -1067,10 +1092,18 @@ def etf_holdings_view(rows: list[dict], prev_rows: list[dict] | None, exited_top
 
     A new CUSIP of the same security is the same holding, not a sale and a buy (live VTI, 2026q2 to 2026q3:
     Honeywell and DuPont took new CUSIPs and read as sold out). Its share change is not given: a reverse split or a
-    spin-off moves the count without a trade (DuPont 12.97M to 4.34M shares)."""
+    spin-off moves the count without a trade (DuPont 12.97M to 4.34M shares).
+
+    ``splits_between`` (``core.ownership``'s) puts the count of the quarter before on this quarter's share basis,
+    between the fund's own report dates, which are often not quarter ends."""
     prev = None if prev_rows is None else {_holding_key(r): r for r in prev_rows}
     keys = {_holding_key(r) for r in rows}
     renamed = {} if prev is None else _renamed(rows, prev_rows)
+    # One date a side: a fund files one report a quarter.
+    now, before = (next((r["report_date"] for r in side or [] if r.get("report_date")), None)
+                   for side in (rows, prev_rows))
+    names = {r["ticker"] for r in rows if r.get("ticker")}
+    splits = splits_between(names, before, now) if now and before and names else {}
     holdings = []
     for r in sorted(rows, key=lambda r: -(r.get("value") or 0)):
         p = None if prev is None else prev.get(_holding_key(r))
@@ -1082,7 +1115,8 @@ def etf_holdings_view(rows: list[dict], prev_rows: list[dict] | None, exited_top
         elif p is None:
             change = "changed" if _holding_key(r) in renamed else "new"
         else:
-            change = (sh or 0) - (p.get("shares") or 0) if sh is not None else None
+            was = _before_on_this_basis(p, r, splits.get(r.get("ticker")))
+            change = (sh or 0) - (was or 0) if sh is not None else None
         holdings.append({"ticker": r.get("ticker"), "name": r.get("name"), "isin": r.get("isin"),
                          "country": r.get("country"), "weight": r.get("weight"), "value": r.get("value"),
                          "shares": sh, "change": change})
@@ -1574,8 +1608,8 @@ def board_entries(totals: dict, meta: dict, enrichment: dict = None) -> tuple[li
 
         price_delta = None
         px = enr.get("price") or {}
-        # The close on the same basis as the shares: × the quarter end's split factor (#732).
-        prices = {q: px[q] * factors.get(q, 1.0) for q in quarters if px.get(q) is not None}
+        # The closes come on today's share basis (``prices.quarter_end_closes``); the factor is for the shares only (#2988).
+        prices = {q: px[q] for q in quarters if px.get(q) is not None}
         price = prices[max(prices)] if prices else None     # the newest quarter-end price the board has
         if len(prices) >= 2:
             pq = sorted(prices)
@@ -2564,8 +2598,9 @@ total, and its Herfindahl index), not of all shares outstanding.
 {arriving_legend}
 <b>Price Δ</b> = close change from the first to the last quarter end shown, on the same share basis.
 <b>Flows</b> (Δ%, Net flow, New/Exit) count only the filers that reported in both quarters; a filer that started or
-stopped filing is left out. The <b class="warn-mark">⚠</b> beside a ticker says those filers held at least 5% of its
-13F shares in its newest settled quarter; the row's detail lists every quarter's breaks.
+stopped reporting, or kept its holdings confidential, is left out. The <b class="warn-mark">⚠</b> beside a
+ticker says those filers held at least 5% of its 13F shares in its newest settled quarter; the row's detail
+lists every quarter's breaks.
 A quarter is <b>closed</b> once the SEC publishes the data set that covers its filing deadline; a closed quarter
 does not change."""
 

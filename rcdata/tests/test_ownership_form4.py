@@ -5,12 +5,13 @@ one ``unparsed`` row, never dropped."""
 from __future__ import annotations
 
 import tempfile
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import duckdb
 import pytest
 
+from revenuechaser.core import calendar
 from revenuechaser.core.providers import sec_edgar
 from revenuechaser.rcdata import ops, read, serving
 from revenuechaser.rcdata.build import base
@@ -162,7 +163,9 @@ def _q4() -> bytes:
 
 
 @pytest.fixture
-def sets(feed, http_mock):
+def sets(feed, http_mock, monkeypatch):
+    # The fourth quarter still runs: whether ``Q4`` is an open-window set is judged by today (#3054).
+    monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 10, 28, 16, 0, tzinfo=timezone.utc))
     http_mock.add(ox.F345_PAGE_PATH, ox.sets_page(SET_HREFS))
     http_mock.add(SET_HREFS[0], _q4())
     http_mock.add(SET_HREFS[1], _q3(), headers={"last-modified": "Mon, 14 Sep 2026 16:43:16 GMT"})

@@ -11,6 +11,8 @@ import logging
 import math
 from datetime import date, timedelta
 
+from revenuechaser.core import spine_reads
+
 logger = logging.getLogger(__name__)
 
 # The metrics a 13F cell carries, in the shape the retired derive wrote: ``rcdata/build/ownership/serve.py``
@@ -384,14 +386,14 @@ def sec13f_open_periods() -> set[str]:
         return set()
 
 
-def misdated_splits(periods: dict[str, list[dict]]) -> dict[str, list[tuple]]:
+def misdated_splits(periods: dict[str, list[dict]], strict: bool = False) -> dict[str, list[tuple]]:
     """``{security_id: [(ex-date, ratio, day)]}``: the recorded splits of ``periods`` (``read._split_factors``) the
     closes did not show on their ex-date. ``day`` is the session they did, or None: postponed, or never done.
 
     The rule is the prices build's own, ``split_days.decide``. That build has already moved or held back every split it
     may, so what is left here is a Compustat or CRSP split it names and leaves on the recorded day (INLF: recorded
     6 Apr 2026, traded 10 Mar, with a 13F quarter end between them). Closes that cannot be read give ``{}`` and a
-    warning: the record then stands."""
+    warning: the record then stands; ``strict`` raises instead, for an answer that is kept."""
     from datetime import timedelta
 
     from revenuechaser.rcdata import read
@@ -434,6 +436,8 @@ def misdated_splits(periods: dict[str, list[dict]]) -> dict[str, list[tuple]]:
         off = split_days.decide(units, {sid: sorted(days.items()) for sid, days in closes.items()}, paid,
                                 [o for o in others if o[0] in names])
     except Exception as exc:  # noqa: BLE001 - no closes is "splits as recorded", never a failed board
+        if strict:
+            raise
         logger.warning("recorded splits not checked against the closes: %s: %s", type(exc).__name__, exc)
         return {}
     out: dict[str, list[tuple]] = {}
@@ -513,6 +517,63 @@ def split_factors_13f(periods: dict, misdated: dict | None = None) -> dict[str, 
         for period in by_period:
             by_period[period] *= _split_correction(date.fromisoformat(period), misdated.get(ids[t]))
     return out
+
+
+def splits_between(tickers, was: str, now: str) -> dict[str, tuple[float, float | None]]:
+    """``{ticker: (ratio, price move)}`` of the ``tickers`` that split between two ISO days (#3036): what a share count
+    of ``was`` is multiplied by to stand on ``now``'s basis (``split_factors_13f``: 4 for a 4-for-1), and the close as
+    traded of ``now`` over that of ``was`` (None without both). Read for the whole market once per pair of days and
+    prices file, so a page waits for it once and not per fund (6 s for VTI). A store that cannot be read gives ``{}``
+    and a warning, never a failed board, and is asked again."""
+    try:
+        rows = spine_reads._kept("splits_between", (was, now), lambda: _market_splits(was, now), kind="prices",
+                                 also=("spine",))
+    except Exception as exc:  # noqa: BLE001 - no prices store is "as filed", never a failed board
+        logger.warning("splits between %s and %s unread, shares stay as filed: %s: %s", was, now,
+                       type(exc).__name__, exc)
+        return {}
+    held = set(tickers)
+    return {r["ticker"]: (r["ratio"], r["move"]) for r in rows if r["ticker"] in held}
+
+
+def keep_splits(quarters: list[str]) -> None:
+    """Read ``splits_between`` ahead for the two newest ``quarters`` (Investors) and the pairs of report dates most
+    ETFs have; a fund with other dates still waits for its own once per prices file. Never raises."""
+    from revenuechaser.rcdata import read
+    pairs = [tuple(quarters)] if len(quarters) == 2 else []
+    try:
+        pairs += [(was.isoformat(), now.isoformat()) for was, now in read.etf_nport_date_pairs()]
+    except Exception as exc:  # noqa: BLE001 - the ETFs tab then reads them when it is opened
+        logger.warning("N-PORT report dates unread, their splits not read ahead: %s: %s", type(exc).__name__, exc)
+    for was, now in dict.fromkeys(pairs):
+        splits_between((), was, now)
+
+
+def _market_splits(was: str, now: str) -> list[dict]:
+    """The rows behind ``splits_between``: ``ticker``, ``ratio`` and ``move`` of every name that split."""
+    from revenuechaser.rcdata import read
+    from revenuechaser.rcdata.build.prices import split_days      # here: ``rcdata.build`` imports every dataset
+    first, last = date.fromisoformat(was), date.fromisoformat(now)
+    slip = timedelta(days=split_days.SLIP_DAYS)                   # a split recorded outside can have traded inside
+    near = sorted(read.split_tickers(first - slip, last + slip))
+    if not near:
+        return []
+    misdated = misdated_splits(read._split_factors(set(read.security_ids(near).values())), strict=True)
+    factors = split_factors_13f({t: [was, now] for t in near}, misdated)
+    if not factors:
+        raise LookupError("no split factor read")                 # it catches its own failure, which is not to be kept
+    ratios = {t: f[now] / f[was] for t, f in factors.items()
+              if was in f and now in f and not math.isclose(f[was], f[now])}
+    if not ratios:
+        return []
+    ids = read.security_ids(ratios)
+    closes: dict[tuple[str, date], float] = {}
+    for day in (first, last):
+        for b in read.bars(ids.values(), start=day - timedelta(days=SPLIT_LOOKBACK_DAYS), end=day):
+            if b.get("close"):
+                closes[b["security_id"], day] = float(b["close"])
+    return [{"ticker": t, "ratio": ratio, "move": closes[ids[t], last] / closes[ids[t], first]
+             if {(ids[t], first), (ids[t], last)} <= closes.keys() else None} for t, ratio in ratios.items()]
 
 
 #: A cover count further than this from market cap ÷ price (either way) is not trusted (decision K, 16 Nov 2026:

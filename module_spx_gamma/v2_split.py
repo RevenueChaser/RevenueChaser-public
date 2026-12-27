@@ -181,12 +181,14 @@ def _butterfly(b: dict, historical: bool, from_chain: bool) -> dict:
 
 def _structures(c: dict) -> dict | None:
     s, b, na, old = c["structures"], c["iron_butterfly"], c["iron_butterfly_na"], c["historical"].get("structures")
-    if not (s or b or na or old):
+    if not (s or b or na or old or c["structures_na"]):
         return None
     blocks = []
     if old:
-        blocks.append(_note("n/a (historical): The target Friday's option chain was fetched in a later session than this day, so "
+        blocks.append(_note("n/a (historical): The target expiry's option chain was fetched in a later session than this day, so "
                             "no structure is priced."))
+    elif c["structures_na"]:
+        blocks.append(_note(c["structures_na"]))
     elif s:
         blocks.append({"kind": "cards", "cards": [{
             "title": r["name"], "tag": r["family"],
@@ -382,8 +384,8 @@ def _volatility(c: dict) -> dict:
         if c["tails"]:
             blocks.append(_table(["5-session move", "Implied probability", "Realized (stored closes)"],
                                  [[t["move"], t["implied"], t["realized"]] for t in c["tails"]],
-                                 "Implied: normal on the 5-session log return, sigma = 1-day ATM IV x sqrt(5/252). Realized: overlapping "
-                                 "5-session windows of the stored closes, a small sample."))
+                                 "Implied: normal on the 5-session log return, sigma = ATM IV nearest five sessions x sqrt(5/252). Realized: "
+                                 "overlapping 5-session windows of the stored closes, a small sample."))
     else:
         blocks.append(_note("Volatility data unavailable for this snapshot."))
     if c["store_labels"].get("vix"):
@@ -426,7 +428,7 @@ def _flow(c: dict) -> dict:
         blocks += [_head("Session hedge flow"), _table(
             ["Expiry (session)", "Net gamma", "Hedge per 50 pt", "Net charm", "Net vanna", "Effect"],
             [[str(r[k]) for k in keys] for r in c["session_flow"]],
-            f"Each session's expiring book through the target Friday ({'ThetaData chain' if c['from_chain'] else 'UW greek exposure'} by "
+            f"Each session's expiring book through the target day ({'ThetaData chain' if c['from_chain'] else 'UW greek exposure'} by "
             "expiry). Charm sign caveat applies. Expiring open interest is not shown yet.")]
     if signal:
         blocks += [_head("Volume & Flow Confluence Analysis"),
@@ -464,13 +466,13 @@ def _cot(c: dict) -> list:
 
 def _trend(t: dict) -> list:
     words = _note("What it tells you — one week's hedging direction can mislead; the trend only shows over consecutive weeks. This is the "
-                  "summed call and put delta across every expiry, at each Friday close.")
+                  "summed call and put delta across every expiry, at each week's last close.")
     if not t["rows"]:
-        return [words, _note("No Friday close stored before this day yet, so there is no weekly trend to show.")]
+        return [words, _note("No weekly close stored before this day yet, so there is no weekly trend to show.")]
     went = f"; over this window the total went {t['direction']}" if t["direction"] else ""
-    return [words, _table(["Friday close", "Call + put delta"], [[str(r["date"]), num(r["net_delta"])] for r in t["rows"]],
+    return [words, _table(["Week's close", "Call + put delta"], [[str(r["date"]), num(r["net_delta"])] for r in t["rows"]],
                           f"{t['have']} of {t['want']} weekly closes stored{went}. The board keeps one row per rendered day and the provider "
-                          "does not serve old days, so the table fills forward one Friday a week.")]
+                          "does not serve old days, so the table fills forward one row a week.")]
 
 
 def _positioning(c: dict) -> dict:
@@ -503,7 +505,7 @@ def _positioning(c: dict) -> dict:
 def _reference(c: dict) -> dict:
     h, blocks = c["how_to_read"], []
     if c["vol_calendar"]:
-        blocks += [_head("Volatility calendar to the target Friday"), _table(["When (Amsterdam)", "Event", "Prior", "Forecast"], [
+        blocks += [_head("Volatility calendar to the target day"), _table(["When (Amsterdam)", "Event", "Prior", "Forecast"], [
             [str(e["local"]), _cell(f"{e['event']} high impact", "amber") if e.get("high_impact") else str(e["event"]),
              str(e.get("prev") or ""), str(e.get("forecast") or "")] for e in c["vol_calendar"]])]
     blocks += [

@@ -210,7 +210,7 @@ def _note_block(cik: str, local_name: str) -> str:
     return "\n".join(p for p in parts if p).strip()
 
 
-def _extras(cik: str, text: str) -> dict:
+def _extras(cik: str, text: str, customers: bool = True) -> dict:
     """The filing's customer sentences that ``text`` does not hold, its two note blocks and its XBRL customers."""
     out: dict = {}
     sents = filing_sentences((_whole(cik) or {}).get("text") or "", text)
@@ -224,7 +224,7 @@ def _extras(cik: str, text: str) -> dict:
             continue
         if block:
             out[key] = block
-    rows = read.customers(cik)
+    rows = read.customers(cik) if customers else []
     newest = rows[0].get("period_end") if rows else None
     lines = [f"{r.get('customer')}: {r['share']:.1%} of {r.get('benchmark') or 'revenue'}"
              if isinstance(r.get("share"), float) else str(r.get("customer"))
@@ -234,7 +234,7 @@ def _extras(cik: str, text: str) -> dict:
     return out
 
 
-def _context(cik: str, company: dict, got: dict) -> dict:
+def _context(cik: str, company: dict, got: dict, customers: bool = True) -> dict:
     """What the prompt is given beside the text. Read against the rule cut, before the locator's section replaces
     it, as the board does; each part is optional, and a read that fails gives none of it."""
     out = {k: str(company[k]) for k in ("sic", "sector", "industry") if company.get(k)}
@@ -246,7 +246,7 @@ def _context(cik: str, company: dict, got: dict) -> dict:
     except Exception:  # noqa: BLE001 - optional context
         logger.debug("%s: no segment note for cik %s", PROFILE_ID, cik, exc_info=True)
     try:
-        out.update(_extras(cik, got["text"]))
+        out.update(_extras(cik, got["text"], customers))
     except Exception:  # noqa: BLE001 - optional context, as the rest of it
         logger.debug("%s: no filing extras for cik %s", PROFILE_ID, cik, exc_info=True)
     return out
@@ -265,8 +265,8 @@ def _headings_input(whole: dict, message: str) -> Input:
     return _doc_input(whole, text=message, messages=(message,), kind="headings")
 
 
-def _hash(hash_text: str) -> str:
-    return PROFILE.input_hash(Input("", "", None, "", hash_text=hash_text))
+def _hash(hash_text: str, question: Question | None = None) -> str:
+    return (question or PROFILE).input_hash(Input("", "", None, "", hash_text=hash_text))
 
 
 def survey(ciks: list[str], comp: dict[str, dict], *, located: bool = True, skipped: dict | None = None):
@@ -307,22 +307,43 @@ def survey(ciks: list[str], comp: dict[str, dict], *, located: bool = True, skip
 
 class _Profile:
     """``company.profile``'s scope, inputs and fill. ``inputs`` remembers the companies it read, so ``fill`` does
-    not read the universe again for each one."""
+    not read the universe again for each one.
+
+    ``company.customers`` reads the same text (``customers.py``) and stands in ``also``: the profile's inputs, planned just
+    before, make its inputs too, so a night reads every company's text once for both."""
+
+    #: Whether the message names the tagged customers.
+    customers = True
 
     def __init__(self) -> None:
         self.companies: dict[str, dict] = {}
+        self.also: tuple[_Profile, ...] = ()
+        #: ``(ciks, companies, inputs, whys)`` made by the question before; taken once.
+        self.made: tuple | None = None
+
+    def question(self) -> Question:
+        return PROFILE
 
     def scope(self) -> list[str]:
         _ready()
         return list(companies())
 
     def inputs(self, ciks: list[str]) -> tuple[dict[str, Input], dict[str, str]]:
+        made, self.made = self.made, None
+        if made is not None and made[0] == set(ciks):
+            self.companies = made[1]
+            return made[2], made[3]
         _ready()
         self.companies = companies()
         whys: dict[str, str] = {}
-        inputs = {cik: _doc_input(got["doc"], text="", kind=got["kind"], hash=_hash(got["hash_text"]))
-                  for cik, got in survey(ciks, self.companies, skipped=whys)}
-        return inputs, whys
+        readers = {reader: {} for reader in (self, *self.also)}
+        for cik, got in survey(ciks, self.companies, skipped=whys):
+            for reader, inputs in readers.items():
+                inputs[cik] = _doc_input(got["doc"], text="", kind=got["kind"],
+                                         hash=_hash(got["hash_text"], reader.question()))
+        for reader in self.also:
+            reader.made = set(ciks), self.companies, readers[reader], dict(whys)
+        return readers[self], whys
 
     def fill(self, cik: str, inp: Input) -> Input:
         company = self.companies.get(cik) or companies()[cik]
@@ -330,7 +351,7 @@ class _Profile:
         if got is None:
             raise base.SourceError(f"{PROFILE_ID}: cik {cik} has no text any more; its sec/forms row changed "
                                    "during the run")
-        context = _context(cik, company, got)
+        context = _context(cik, company, got, self.customers)
         got = _resolved(cik, company, got, _locate_answers())
         chunks = sec_profile.split_chunks(got["text"])
         messages = tuple(sec_profile.build_user(company["name"], c, context, (i, len(chunks)))
