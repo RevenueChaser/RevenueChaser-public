@@ -1472,21 +1472,15 @@ def _cost(dataset: str, backfill_view: dict | None, used_today: dict[str, int] |
 
 # ── The cross-check table (A17-B, Karar 32-B) ────────────────────────────────────────────────────────────────
 
-#: The one comparison of the WRDS report the prices row shows: our closes against CRSP's, which is the field's
-#: second source. The other rows of that report are on the WRDS card itself.
-CROSS_COMPARISON = "crsp_vs_alpaca"
-CROSS_SECOND_SOURCE = "WRDS (CRSP and Compustat)"
+#: The one comparison of the WRDS report the prices row shows: Compustat's closes, which the boards show, against
+#: Alpaca's, the field's second source. The other rows of that report are on the WRDS card itself.
+CROSS_COMPARISON = "compustat_vs_alpaca"
+CROSS_SECOND_SOURCE = "Alpaca"
 #: Karar 32-B (avo, 29 Oct 2026): a real second source is looked for in two fields and no more.
 CROSS_FIELDS = ("prices", "interest rates")
 NO_SECOND_SOURCE = ("no second source is stored for this field yet: FRED is the only one that answers for it, so "
                     "a cross-check would compare the series with itself")
-NO_REPORT_YET = "the monthly WRDS comparison has not run yet, so there is nothing to compare against"
-#: Why the prices check is not a button press away: its second source is WRDS, which needs a person to log in and
-#: confirm Duo, so the run is attended and the queue cannot start it (``rcdata/build``'s ``attended`` flag). avo's
-#: A17-B allows a press to ask the live source; this is the field where that cannot apply, and saying so is better
-#: than a button that queues a run nothing will pick up.
-CROSS_ATTENDED = ("this check is written by the WRDS prices run, whose snapshot step runs from a terminal on the "
-                  "server, so the queue cannot finish it")
+NO_REPORT_YET = "the price comparison has not run yet, so there is nothing to compare against"
 
 
 def _diff_rows() -> list[dict]:
@@ -1504,15 +1498,14 @@ def cross_check(now: datetime, facts: dict, used_today: dict[str, int]) -> dict:
     """
     newest = next(iter(_diff_rows()), None)
     prices = {"field": "prices", "need": "prices.wrds_diff", "second_source": CROSS_SECOND_SOURCE, "provider": "wrds",
-              # No button: the snapshot step is still by hand (#1361 dropped only the Duo gate), so the
-              # command is shown instead of queueing work the hourly pass cannot finish.
-              "dataset": None, "attended": False, "command": ATTENDED_COMMANDS.get("wrds/prices"),
+              # No button: the whole prices build writes the comparison, so it has no run of its own to queue.
+              "dataset": None, "attended": False, "command": None,
               "calls": None, "remaining": _remaining("wrds", used_today), "as_of": None, "checked": None,
-              "differs": None, "worst": None, "why": NO_REPORT_YET, "cannot_queue": CROSS_ATTENDED}
+              "differs": None, "worst": None, "why": NO_REPORT_YET, "cannot_queue": None}
     if newest is not None:
         worst = newest.get("max_close_diff")
         prices.update({
-            "as_of": _day_text(newest.get("as_of")),
+            "as_of": _day_text(newest.get("last_session")),      # the last day compared, not the source files' date
             "checked": f'{_count(newest.get("sessions"))} sessions of {_count(newest.get("securities"))} names',
             "differs": newest.get("close_differs"),
             "worst": f"{worst:.3%}" if isinstance(worst, (int, float)) else None,
