@@ -74,6 +74,23 @@ def test_a_year_without_a_tagged_eps_divides_net_income_by_the_diluted_shares():
     assert got["eps"] == pytest.approx(-3.0)
 
 
+def test_a_filer_with_no_diluted_count_is_divided_by_its_basic_one():
+    """Exxon Mobil tags its EPS and its basic count, and no diluted count since 2013: on the trailing year the
+    Watchlists showed neither EPS nor P/E for it (27 Dec 2026)."""
+    annual = [_year(2025, 400.0, 40.0, None, eps=4.0)]
+    before = _quarter("2024-12-31", "2024-10-01", 3, 100.0, 10.0, None)
+    newest = {**_quarter("2025-12-31", "2025-10-01", 3, 120.0, 15.0, None), "basic_shares": 10.0, "eps_diluted": 1.49,
+              "filed": {"net_income": "2026-01-29", "basic_shares": "2026-01-30"}}
+    got = financials.statements(annual, [before, newest])
+    assert got["eps"] == pytest.approx(4.5) and got["fb"] == "TTM to 2025-12-31" and got["basis"] == "2026-01-30"
+
+    def eps(**changed):
+        return financials.statements(annual, [before, {**newest, **changed}])["eps"]
+    assert eps(diluted_shares=12.0) == pytest.approx(45 / 12), "the diluted count comes first"
+    assert eps(basic_shares=0.01) is None, "a count of another class or unit does not give the filer's EPS back"
+    assert eps(eps_diluted=None) is None, "and with no EPS to prove it, none is shown"
+
+
 def test_a_company_the_layer_does_not_hold_has_no_numbers():
     assert financials.statements([], []) == {"rev": None, "eps": None, "fb": None, "basis": None}
 

@@ -10,6 +10,8 @@ is worked out from what this repository already holds, through the read layer on
 - **EPS on the trailing year** is the trailing net income over the newest quarter's diluted share count. EPS is not
   additive (``rcdata/build/fundamentals/facts.py``), so a year to date of it cannot be differenced the way a
   revenue can. On the fiscal year it is the filer's own diluted EPS, or the same quotient when the filer tags none.
+  A filer that tags no diluted count (Exxon Mobil since 2013) is divided by its basic one, when that count gives the
+  quarter's own diluted EPS back: a count of another share class or in another unit does not, and gives no EPS.
 - **P/E** is the newest close over that EPS, with the EPS put on today's share basis by the splits after its filing.
   A loss gives no P/E ("—"), as TradingView shows it.
 - **Dividend** is the cash dividends per share with an ex-date in the last 365 days, each put on today's share basis
@@ -31,6 +33,9 @@ TTM_FLOWS = ("revenue", "net_income")
 TTM_BALANCE = ("diluted_shares",)
 #: How far back a dividend counts: one year of ex-dates.
 DIVIDEND_DAYS = 365
+#: How far the quarter's net income over its basic count may lie from the diluted EPS the filer tagged for that quarter:
+#: a tenth, or the cent the filer rounds to.
+BASIC_WITHIN, BASIC_CENT = 0.10, 0.01
 #: How far back a special must have a predecessor to count as recurring: the year before the dividend window (#2558).
 SPECIAL_LOOKBACK_DAYS = 2 * DIVIDEND_DAYS
 #: A special with a regular row of the same amount this close is one payment written twice (the store before #2553's
@@ -54,6 +59,18 @@ def _eps(net_income, shares) -> float | None:
     return ni / sh if ni is not None and sh not in (None, 0.0) and sh > 0 else None
 
 
+def _shares(quarter: dict) -> tuple[float | None, str | None]:
+    """``(the quarter's share count, the day it was filed)``: diluted, else the basic count its own EPS proves."""
+    filed = quarter.get("filed") or {}
+    diluted = _f(quarter.get("diluted_shares"))
+    if diluted is not None:
+        return diluted, filed.get("diluted_shares")
+    tagged, eps = _f(quarter.get("eps_diluted")), _eps(quarter.get("net_income"), quarter.get("basic_shares"))
+    if tagged is None or eps is None or abs(eps - tagged) > max(BASIC_WITHIN * abs(tagged), BASIC_CENT):
+        return None, None
+    return _f(quarter.get("basic_shares")), filed.get("basic_shares")
+
+
 def statements(annual: list[dict], quarterly: list[dict]) -> dict:
     """``{rev, eps, fb, basis}`` of one company: the trailing year where the layer gives one, else its newest fiscal
     year. ``basis`` is the ISO day the EPS share count was filed, None when not known.
@@ -67,9 +84,9 @@ def statements(annual: list[dict], quarterly: list[dict]) -> dict:
     ttm = trailing_year.trailing_year(annual, quarterly, len(annual) - 1, TTM_FLOWS, TTM_BALANCE)
     if ttm is not None:
         quarter = next((q for q in quarterly if str(q.get("period"))[:10] == str(ttm["period"])[:10]), None)
-        filed = (quarter or {}).get("filed") or {}
-        basis = filed.get("diluted_shares") or filed.get("net_income")
-        return {"rev": _f(ttm.get("revenue")), "eps": _eps(ttm.get("net_income"), ttm.get("diluted_shares")),
+        shares, day = _shares(quarter or {})
+        basis = day or ((quarter or {}).get("filed") or {}).get("net_income")
+        return {"rev": _f(ttm.get("revenue")), "eps": _eps(ttm.get("net_income"), shares),
                 "fb": f"TTM to {ttm['period']}", "basis": str(basis)[:10] if basis else None}
     eps = _f(newest.get("eps_diluted"))
     filed = newest.get("filed") or {}
