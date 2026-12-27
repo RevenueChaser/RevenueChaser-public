@@ -195,6 +195,12 @@ fun parseVcHead(body: ByteArray): VcHead? =
 /** One picker row per company, in the envelope's order. */
 fun rowsOf(data: VcData): List<Company> = data.companies.map { if (it.name.isEmpty()) it.copy(name = it.ticker) else it }
 
+/** What the company box offers for the text typed in it. */
+fun vcSuggestions(rows: List<Company>, query: String): List<Company> {
+    val q = query.trim()
+    return if (q.isEmpty()) emptyList() else rows.filter { it.ticker.contains(q, ignoreCase = true) || it.name.contains(q, ignoreCase = true) }.take(30)
+}
+
 /** v1 `options()`: the default company when it is in the list, else the first row. */
 fun firstFocal(data: VcData, visible: List<Company>): String? {
     if (data.defaultFocal != null && visible.any { it.ticker == data.defaultFocal }) return data.defaultFocal

@@ -91,6 +91,7 @@ import com.revenuechaser.v2.repo.sourceLine
 import com.revenuechaser.v2.repo.suspicious
 import com.revenuechaser.v2.repo.unnamedNote
 import com.revenuechaser.v2.repo.usd as vcUsd
+import com.revenuechaser.v2.repo.vcSuggestions
 import kotlinx.serialization.json.JsonObject
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -217,11 +218,7 @@ fun ValueChainScreen(
         } else null
     }
 
-    val suggestions = remember(query, rows) {
-        val q = query.trim()
-        if (q.isEmpty()) emptyList()
-        else rows.filter { it.ticker.contains(q, ignoreCase = true) || it.name.contains(q, ignoreCase = true) }.take(30)
-    }
+    val suggestions = remember(query, rows) { vcSuggestions(rows, query) }
     val filing = filingLine(focalCompany)
     val unnamed = unnamedNote(focalCompany)
     val footer = "SEC filings, Compustat · Value Chain job · as of ${asofText(data.asOf, nowMs)}"

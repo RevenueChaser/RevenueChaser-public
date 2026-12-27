@@ -97,6 +97,7 @@ import com.revenuechaser.v2.ui.LeapsScreen
 import com.revenuechaser.v2.ui.LeapsUiState
 import com.revenuechaser.v2.ui.LiveScreen
 import com.revenuechaser.v2.ui.NewsNames
+import com.revenuechaser.v2.ui.RotAnswer
 import com.revenuechaser.v2.ui.RotFundSheet
 import com.revenuechaser.v2.ui.RotOpened
 import com.revenuechaser.v2.ui.RotPlace
@@ -728,11 +729,11 @@ class ScreenShotsTest {
     }
 
     // Sector Rotation, on the web's invented week.
-    private fun rotationShot(place: RotPlace = RotPlace(), focus: String? = null, at: Int = 0, whole: Boolean = true) {
+    private fun rotationShot(place: RotPlace = RotPlace(), focus: String? = null, at: Int = 0, whole: Boolean = true, answer: RotAnswer = rotAnswer()) {
         shot {
             RotationScreen(
                 RotRun(
-                    Snapshot("{}".toByteArray(), null), rotAnswer(), if (whole) rotExtras() else null, Snapshot(null, null), if (whole) rotHeat() else null, Snapshot(null, null),
+                    Snapshot("{}".toByteArray(), null), answer, if (whole) rotExtras() else null, Snapshot(null, null), if (whole) rotHeat() else null, Snapshot(null, null),
                     if (place.page == "trail") RotTrailRead("t", rotTrail()) else null,
                 ),
                 coNow, remember { RotationUiState().apply { this.place = place; this.focus = focus } }, lists = listOf(WatchList("c", "Core", listOf("SEDD", "HMAA"))),
@@ -749,6 +750,13 @@ class ScreenShotsTest {
     @Test fun rotationMap() {
         rotationShot(focus = "SEBB", at = 6)
         compose.onNodeWithText("position in leading, held by the band").assertExists()
+        capture()
+    }
+
+    /** #3068: a week that is not stored is a dashed line, and the board's sentence under the map says so. */
+    @Test fun rotationMapWithoutOneWeek() {
+        rotationShot(focus = "SEDD", at = 6, answer = rotAnswerWithAGap())
+        compose.onNodeWithText(ROT_GAP_NOTE).assertExists()
         capture()
     }
 

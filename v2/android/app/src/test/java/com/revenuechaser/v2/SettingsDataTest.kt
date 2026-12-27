@@ -17,7 +17,10 @@ import com.revenuechaser.v2.repo.SettingsRoutes
 import com.revenuechaser.v2.repo.activeJobsFirst
 import com.revenuechaser.v2.repo.cells
 import com.revenuechaser.v2.repo.changesFor
+import com.revenuechaser.v2.repo.countRange
+import com.revenuechaser.v2.repo.dayState
 import com.revenuechaser.v2.repo.llmSaveBody
+import com.revenuechaser.v2.repo.parseFetchExtras
 import com.revenuechaser.v2.repo.parseJobs
 import com.revenuechaser.v2.repo.parseLlmAnswerText
 import com.revenuechaser.v2.repo.parseLlmWriters
@@ -262,5 +265,21 @@ class SettingsDataTest {
         assertEquals("same", saveState(0, saved(5.0), SLIDER_START, emptyMap()))
         assertEquals("An older answer does not say what the scan used", "same", saveState(0, saved(10.0), SLIDER_START))
         assertEquals("moved", saveState(1, saved(10.0), SLIDER_START, emptyMap()))
+    }
+
+    /** #3064: a holiday is no session, and a day is held against the names that could have a price by then. */
+    @Test fun aHolidayIsNoSessionAndADayIsHeldAgainstTheNamesOfItsTime() {
+        fun calendar(more: String) = parseFetchExtras(
+            """{"universe":{},"files":[],"calendars":{"alpaca-bars":{"from":"2026-12-02","names_per_session":{
+                "2026-12-02":{"A":100,"E":20,"R":30},"2026-12-03":{"A":50,"E":9}}$more}}}""".toByteArray(),
+        )!!.calendars.getValue("alpaca-bars")
+        val on = mapOf("A" to true, "R" to true)
+        fun states(c: CalendarInfo) = listOf("2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05").map { dayState(c, "2026-12-10", it, on, 130) }
+        val c = calendar(""","holidays":["2026-12-04"],"names_possible":{"2026-12-02":{"A":100,"E":20,"R":30},"2026-12-03":{"A":51,"E":400}}""")
+        assertEquals(listOf("filled", "filled", "nosess", "nosess"), states(c))
+        assertEquals("Fewer than 98 %", "partly", states(calendar(""","names_possible":{"2026-12-03":{"A":60}}"""))[1])
+        assertEquals("An answer without the two is read as before", listOf("filled", "partly", "missing", "nosess"), states(calendar("")))
+        val n = countRange(c, "2026-12-10", "2026-12-02", "2026-12-05", on, 130)
+        assertEquals(listOf(2, 0, 0, 2), listOf(n.filled, n.partly, n.missing, n.offered))
     }
 }

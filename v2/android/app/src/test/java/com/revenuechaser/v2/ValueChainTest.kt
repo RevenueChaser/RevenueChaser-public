@@ -6,12 +6,15 @@ import com.revenuechaser.v2.repo.capForChart
 import com.revenuechaser.v2.repo.graphPartKey
 import com.revenuechaser.v2.repo.headOf
 import com.revenuechaser.v2.repo.pack
+import com.revenuechaser.v2.repo.parseVcData
 import com.revenuechaser.v2.repo.rankLinks
+import com.revenuechaser.v2.repo.rowsOf
 import com.revenuechaser.v2.repo.sentence
 import com.revenuechaser.v2.repo.shareText
 import com.revenuechaser.v2.repo.snippetText
 import com.revenuechaser.v2.repo.sourceLine
 import com.revenuechaser.v2.repo.suspicious
+import com.revenuechaser.v2.repo.vcSuggestions
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -170,5 +173,14 @@ class ValueChainTest {
         assertEquals("", shareText(zero))
         assertEquals("12.5% of KYNB's sales", shareText(stated))
         assertEquals(listOf("NOW", "PARTS", "PAST"), rankLinks(listOf(zero, supplier, stated)).map { it.dst })
+    }
+
+    /** #3053: one row per company; its other share class finds it. */
+    @Test fun aSearchForAnotherShareClassFindsTheCompany() {
+        val rows = rowsOf(parseVcData("""{"data":{"companies":[{"ticker":"BRK-A","name":"Berkshire Hathaway","also":["BRK-B"]},{"ticker":"KYNB","name":"Kynbridge"}]}}""".toByteArray())!!)
+        assertEquals(
+            listOf(listOf("BRK-A"), listOf("BRK-A"), listOf("BRK-A"), emptyList(), emptyList()),
+            listOf("brk-b", "BRK-A", "hathaway", "BRK-C", " ").map { q -> vcSuggestions(rows, q).map { it.ticker } },
+        )
     }
 }
