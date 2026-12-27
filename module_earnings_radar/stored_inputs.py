@@ -159,8 +159,9 @@ def _awaited_results(rows, filed: dict, today: date) -> dict[tuple[str, date], t
     report under an old label). Where the calendar's day has passed, a nearer result is ``shown.own_report``'s to find.
 
     The stored day of a result can be a guess or an older quarter's (27 Dec 2026: EH, ALAR and SJ), so a filing has to stand by it:
-    for a company that files 10-Qs or 10-Ks one of :func:`_report_filings`; for any other a ``FOREIGN_FORMS`` one within
-    ``WITH_REPORT_DAYS``, and none that near the calendar's own day, which is the report's day then."""
+    for a company that files 10-Qs or 10-Ks one of :func:`_report_filings`; for any other a 20-F or 40-F within
+    ``WITH_REPORT_DAYS``, or a 6-K once the calendar's day has passed without one that near it. Any news comes with a 6-K, so
+    before that day it does not say that the report is out."""
     from .shown import OWN_REPORT_DAYS
     span = timedelta(days=OWN_REPORT_DAYS)
     waits = {}
@@ -184,11 +185,11 @@ def _awaited_results(rows, filed: dict, today: date) -> dict[tuple[str, date], t
             return {}
         ciks, near = {cik for cik, _ in found}, timedelta(days=WITH_REPORT_DAYS)
         files = _report_filings(ciks, min(found.values()) - timedelta(days=US_FILER_DAYS))
-        foreign: dict[str, set[date]] = {}
+        foreign: dict[tuple[str, bool], set[date]] = {}
         for form in FOREIGN_FORMS:
             for f in market_read.filing_items(ciks - files.keys(), form, min(found.values()) - near):
                 if filing_day := _as_date(f.get("filing_date")):
-                    foreign.setdefault(str(f["cik"]), set()).add(filing_day)
+                    foreign.setdefault((str(f["cik"]), form == "6-K"), set()).add(filing_day)
     except Exception as exc:  # noqa: BLE001 - the calendar's own day stands then
         _note_once("the stored results of awaited reports", exc)
         return {}
@@ -196,8 +197,9 @@ def _awaited_results(rows, filed: dict, today: date) -> dict[tuple[str, date], t
     def stands(cik: str, day: date, reported: date) -> bool:
         if cik in files:
             return any(abs(f - reported) <= span for f in files[cik])
-        own = foreign.get(cik, set())
-        return any(abs(f - reported) <= near for f in own) and not any(abs(f - day) <= near for f in own)
+        years, papers = foreign.get((cik, False), ()), foreign.get((cik, True), ())
+        return any(abs(f - reported) <= near for f in years) or (
+            day < today and any(abs(f - reported) <= near for f in papers) and not any(abs(f - day) <= near for f in papers))
     return {(cik, day): (reported, RESULT, None) for (cik, day), reported in found.items() if stands(cik, day, reported)}
 
 

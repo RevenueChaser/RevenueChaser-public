@@ -94,17 +94,19 @@ def test_finnhubs_row_takes_the_period_alpha_vantage_names(ask):
 
 
 def test_a_stored_result_of_the_awaited_period_closes_the_card(ask):
-    """ELLO: a foreign company files a 6-K, which the store cannot tell from the others; its result is stored."""
-    out = date(2026, 12, 15)
-    paper = [("6-K", date(2026, 12, 16), None)]
-    (day, item), = ask([_row(MON, period=PERIOD)], filed=paper, reported=[_result(out)])
-    assert (day, item["report_day"], item["filed_form"], item["calendar_date"]) == (out, out, stored_inputs.RESULT, "2026-12-28")
+    """HIHO: a foreign company files a 6-K, which the store cannot tell from the others; its result is stored."""
+    out, passed = date(2026, 12, 1), date(2026, 12, 15)
+    days, paper = (out, passed, TODAY), [("6-K", date(2026, 12, 2), None)]
+    (day, item), = ask([_row(passed, period=PERIOD)], days=days, filed=paper, reported=[_result(out)])
+    assert (day, item["report_day"], item["filed_form"], item["calendar_date"]) == (out, out, stored_inputs.RESULT, "2026-12-15")
     for why, results_ in {
             "the quarter before": [_result(out, period=date(2026, 6, 30))],
             "a week after the period's end, so it is of the period before": [_result(date(2026, 10, 7))],
             "an empty row": [_result(out, eps=0.0)], "no result yet": [_result(out, eps=None)]}.items():
-        assert [d for d, _ in ask([_row(MON, period=PERIOD)], filed=paper, reported=results_)] == [MON], why
-    assert [d for d, _ in ask([_row(MON)], filed=paper, reported=[_result(out)])] == [MON], "no calendar names the period"
+        assert [d for d, _ in ask([_row(passed, period=PERIOD)], days=days, filed=paper, reported=results_)] == [passed], why
+    assert [d for d, _ in ask([_row(passed)], days=days, filed=paper, reported=[_result(out)])] == [passed], "no calendar names the period"
+    ahead = ask([_row(MON, period=PERIOD)], days=(*days, MON), filed=paper, reported=[_result(out)])
+    assert [d for d, _ in ahead] == [MON], "any news comes with a 6-K: the calendar's day has to pass first"
 
 
 def test_a_foreign_companys_stored_result_needs_a_filing_by_it_and_none_by_the_calendars_day(ask):
@@ -146,6 +148,10 @@ def test_a_20f_that_follows_the_result_does_not_give_the_day(ask):
     for out, form in ((date(2026, 12, 15), stored_inputs.RESULT), (date(2026, 12, 21), "20-F")):
         (day, item), = ask([_row(MON, period=PERIOD)], days=days, filed=year, reported=[_result(out)])
         assert item["filed_form"] == form and day == min(out, date(2026, 12, 18))
+    out, passed = date(2026, 12, 1), date(2026, 12, 21)
+    late = [("6-K", out, None), ("20-F", date(2026, 12, 18), PERIOD)]
+    (day, item), = ask([_row(passed, period=PERIOD)], days=(out, date(2026, 12, 18), passed), filed=late, reported=[_result(out)])
+    assert (day, item["filed_form"]) == (out, stored_inputs.RESULT), "the 20-F came weeks later, by the calendar's day"
 
 
 def test_an_empty_row_moves_no_past_card(ask):
