@@ -79,7 +79,8 @@
   row holds the CUSIP and OpenFIGI (3) names nothing (#2273 item 11: WBD), that one owner's Compustat ``tic`` in force
   in the period (the spine's ``security_history``, a delisted security's rows carry no ticker, #1562 PR 1), unless
   the symbol is a spine or ETF ticker today (an ETF without a CUSIP too), another gvkey's ``tic`` in the period (for
-  a CUSIP no spine row holds: anywhere in the served span), or the period gives it to another security too:
+  a CUSIP no spine row holds: in it or later in the served span, so a symbol's last company has it, #3149), or the
+  period gives it to another security too:
   ``compustat/owner_dated``. Such a ticker has no spine row,
   so the board shows it Unclassified and the biotech label leaves it out of its share (#2452); its flows take the
   split factor of the security the symbol named then
@@ -910,18 +911,22 @@ OWNERS = [("cusip", "TEXT"), ("gvkey", "TEXT"), ("iid", "TEXT"), ("efffrom", "DA
 def _owners(con: duckdb.DuckDBPyConnection) -> None:
     """``_owners(cusip, gvkey, iid, efffrom, effthru)`` (TEMP): every security Compustat gives each CUSIP, now or
     before, with the dates of its identifier history; a security's own CUSIP with no dated row has none (NULL: any
-    period)."""
+    period). A Canadian or when-issued line of the same security (``01C`` beside ``01``) is no owner of its own: it
+    made two of one, so 1,787 delisted names stayed unnamed (#3149: PXD, HES, FL, BIPC)."""
     security = wrds.parquet_files(wrds.SEC_IDHIST.name, "security")
     history = wrds.parquet_files(wrds.SEC_IDHIST.name, "sec_idhist")
     _empty(con, "_owners", OWNERS)
     if history:
         con.execute(f"INSERT INTO _owners SELECT DISTINCT upper(itemvalue), gvkey, iid, efffrom, effthru "
-                    f"FROM {common.files_sql(history)} WHERE upper(item) = 'CUSIP' AND itemvalue IS NOT NULL")
+                    f"FROM {common.files_sql(history)} WHERE upper(item) = 'CUSIP' AND itemvalue IS NOT NULL "
+                    f"AND NOT regexp_matches(coalesce(iid, ''), ?)", [ticker_history._NOISE_IID.pattern])
     if security:
         con.execute(f"""INSERT INTO _owners SELECT DISTINCT upper(s.cusip), s.gvkey, s.iid, NULL, NULL
-            FROM {common.files_sql(security)} s WHERE s.cusip IS NOT NULL AND NOT EXISTS (
+            FROM {common.files_sql(security)} s WHERE s.cusip IS NOT NULL
+            AND NOT regexp_matches(coalesce(s.iid, ''), ?) AND NOT EXISTS (
                 SELECT 1 FROM _owners o WHERE o.cusip = upper(s.cusip) AND o.gvkey = s.gvkey
-                                         AND o.iid IS NOT DISTINCT FROM s.iid)""")
+                                         AND o.iid IS NOT DISTINCT FROM s.iid)""",
+                    [ticker_history._NOISE_IID.pattern])
 
 
 def _figi(con: duckdb.DuckDBPyConnection) -> None:
@@ -1457,7 +1462,7 @@ class OwnershipServe:
                                      AND (o.effthru IS NULL OR c.period <= o.effthru)
                        WHERE c.period = ? AND coalesce(b.refused, true) GROUP BY ALL
                        HAVING count(DISTINCT o.gvkey || '/' || coalesce(o.iid, '')) = 1),
-                 span AS (SELECT min(period) AS lo, max(period) AS hi FROM sec13f_filer_period),
+                 span AS (SELECT max(period) AS hi FROM sec13f_filer_period),
                  d AS (SELECT w.cusip, w.period, w.gvkey, w.iid, w.no_cur, min(t.tic) AS tic FROM w
                        JOIN _sp_tic t ON t.gvkey = w.gvkey AND t.iid IS NOT DISTINCT FROM w.iid
                                      AND (t.valid_from IS NULL OR t.valid_from <= w.period)
@@ -1465,13 +1470,13 @@ class OwnershipServe:
                        GROUP BY ALL HAVING count(DISTINCT t.tic) = 1)
             SELECT d.cusip, d.period, d.gvkey, d.iid, d.tic FROM d, span
             WHERE d.tic NOT IN (SELECT ticker FROM _sp_tickers)
-              -- unheld CUSIP: no other gvkey's symbol anywhere in the served span, as the ticker key would join two
-              -- companies' quarters (MON, DCT, DTV: 325 symbols on 17 Dec 2026; WBD's 2002-2009 one is outside it)
+              -- unheld CUSIP: no other gvkey's symbol then or later in the served span, as the ticker key would join
+              -- two companies' quarters (MON, DCT, DTV). The symbol's last company keeps it (#3149: UTZ, once Coca-Cola
+              -- Hellenic's; VAL and ITGR); an earlier one is refused here, so the two never share it.
               AND NOT EXISTS (SELECT 1 FROM _sp_tic x WHERE x.tic = d.tic AND x.gvkey <> d.gvkey
                               AND (x.valid_from IS NULL OR x.valid_from <= CASE WHEN d.no_cur THEN span.hi
                                                                                  ELSE d.period END)
-                              AND (x.valid_to IS NULL OR CASE WHEN d.no_cur THEN span.lo ELSE d.period END
-                                                         < x.valid_to))
+                              AND (x.valid_to IS NULL OR d.period < x.valid_to))
               AND NOT EXISTS (SELECT 1 FROM d y WHERE y.tic = d.tic AND y.period = d.period
                               AND (y.gvkey <> d.gvkey OR y.iid IS DISTINCT FROM d.iid)))""",
                    [("cusip", "TEXT"), ("period", "DATE"), ("ticker", "TEXT")])

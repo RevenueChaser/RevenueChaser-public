@@ -102,13 +102,15 @@ def test_a_ticker_in_both_spine_tables_names_a_cusip_once(store):
     assert not _served("SELECT cusip, period FROM sec13f_cusip_map GROUP BY ALL HAVING count(*) > 1")
 
 
-def _owned_by_vayl(cusip: str) -> None:
-    """Compustat gives ``cusip`` to 888001/01 from 2020, whose dated symbol is VAYL; no spine row is 888001."""
+def _owned_by_vayl(cusip: str, iids: tuple[str, ...] = ("01",)) -> None:
+    """Compustat gives ``cusip`` to 888001/01 (each of ``iids``) from 2020, whose dated symbol is VAYL; no spine row is
+    888001."""
     folder = wrds.parquet_dir(wrds.SEC_IDHIST.name) / "delta=9999-12-31"
     folder.mkdir(parents=True)
     con = duckdb.connect()
     try:
-        con.execute(f"COPY (SELECT '888001' AS gvkey, '01' AS iid, 'CUSIP' AS item, '{cusip}' AS itemvalue, "
+        con.execute(f"COPY (SELECT '888001' AS gvkey, unnest({list(iids)}) AS iid, 'CUSIP' AS item, "
+                    f"'{cusip}' AS itemvalue, "
                     f"DATE '2020-01-01' AS efffrom, CAST(NULL AS DATE) AS effthru) "
                     f"TO {base.sql_path(folder / 'sec_idhist.parquet')} (FORMAT parquet)")
     finally:
@@ -129,16 +131,37 @@ def test_a_cusip_no_spine_row_holds_is_named_by_its_delisted_owners_dated_symbol
         ("VAYL", "compustat/owner_dated", None)]
 
 
+def test_a_canadian_line_of_the_same_security_is_no_second_owner(store):
+    """#3149: Compustat gives Brookfield Infrastructure's CUSIP to its lines 01 and 01C, so it had two owners and no
+    name once the spine dropped it; with it PXD, HES, FL and 1,783 more."""
+    _owned_by_vayl(NOBODY, ("01", "01C"))
+    _serve()
+    assert _served("SELECT DISTINCT ticker, map_source FROM sec13f_cusip_map WHERE cusip = ?", NOBODY) == [
+        ("VAYL", "compustat/owner_dated")]
+
+
+def test_a_symbol_an_earlier_company_gave_up_names_its_last_one(store):
+    """#3149: UTZ was Coca-Cola Hellenic's until 2020, so Utz Brands had no name in any quarter once the spine dropped
+    it. The earlier company's symbol ended before the quarter: the CUSIP is named."""
+    _owned_by_vayl(NOBODY)
+    with duckdb.connect(str(serving.live_path("spine"))) as con:
+        con.execute("INSERT INTO security_history (ticker, cik, gvkey, iid, field, value, valid_from, valid_to, source) "
+                    "VALUES (NULL, NULL, '999999', '01', 'tic', 'VAYL', DATE '2026-07-01', DATE '2026-08-01', "
+                    "'wrds/sec_idhist')")
+    _serve()
+    assert _served("SELECT DISTINCT period, ticker FROM sec13f_cusip_map WHERE cusip = ?", NOBODY) == [(Q3, "VAYL")]
+
+
 @pytest.mark.parametrize("spine", [
     # an ETF the spine lists with no CUSIP of its own (561 on 17 Dec 2026: TOT, LMNX, ULTI)
     "CREATE TABLE IF NOT EXISTS etf (ticker TEXT); INSERT INTO etf (ticker) VALUES ('VAYL')",
-    # another company's symbol inside the served span, in force at no quarter end (MON, DCT: 325 on 17 Dec 2026)
+    # another company's symbol in the quarter or later in the served span (MON, DCT)
     "INSERT INTO security_history (ticker, cik, gvkey, iid, field, value, valid_from, valid_to, source) VALUES "
-    "(NULL, NULL, '999999', '01', 'tic', 'VAYL', DATE '2026-07-01', DATE '2026-08-01', 'wrds/sec_idhist')",
+    "(NULL, NULL, '999999', '01', 'tic', 'VAYL', DATE '2026-07-01', NULL, 'wrds/sec_idhist')",
 ], ids=["etf-without-cusip", "other-gvkey-in-the-span"])
 def test_an_unheld_cusips_dated_symbol_that_names_another_security_leaves_it_unnamed(store, spine):
     """Gemini review r1 F2, F3 (Fable F2): for a CUSIP no spine row holds, the dated symbol is the ticker key of every
-    served quarter, so it must name no ETF today and no other company anywhere in the served span."""
+    served quarter, so it must name no ETF today and no other company in the quarter or later in the served span (#3149)."""
     _owned_by_vayl(NOBODY)
     with duckdb.connect(str(serving.live_path("spine"))) as con:
         con.execute(spine)
