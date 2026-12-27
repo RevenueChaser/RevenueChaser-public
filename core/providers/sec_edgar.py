@@ -1142,7 +1142,8 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
     group's figure in the newest year or quarter (Interactive Brokers 2025: 4,357 m, its shareholders' part 984 m)."""
     from datetime import date as _date
     own, whole = (facts_fn(facts, [concept], "USD", non_usd) for concept in CONCEPTS["net_income"][0])
-    # A mistyped period end is no second quarter beside the shareholders' own (Smith-Midland's 23 June 2025, #3091).
+    # A second period end beside the shareholders' own is no other period: mistyped (Smith-Midland's 23 June 2025,
+    # #3091) or cut again after a fiscal year change.
     taken = [_date.fromisoformat(fact[1]) for fact in own.values()]
     whole = {p: fact for p, fact in whole.items()
              if p in own or all(abs((_date.fromisoformat(fact[1]) - day).days) > _TWIN_DAYS for day in taken)}
