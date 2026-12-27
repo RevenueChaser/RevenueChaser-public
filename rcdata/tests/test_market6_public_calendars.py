@@ -277,6 +277,11 @@ def _pdufa(*filings: tuple[str, list[str]], day: date = date(2026, 12, 26)) -> l
                  id="PVLA launch"),
     pytest.param("Nintedanib PRX-115 topline 2H 2027 NASP (sirolimus plus pegadricase) PDUFA Date \u2013 June 2026 Significant "
                  "milestone payments", [], id="PLX trial data"),
+    # Not from a filing: a fiscal year and a drug class are no drug (Grok on PR #3160).
+    pytest.param("The PDUFA target action date for relutrigine in FY2027 is March 15, 2027.",
+                 [("relutrigine", date(2027, 3, 15), "day")], id="fiscal year"),
+    pytest.param("a PDUFA date of March 15, 2027 for our GLP-1 agonist semaglutide", [("semaglutide", date(2027, 3, 15), "day")],
+                 id="drug class"),
 ])
 def test_a_pdufa_row_takes_only_the_date_and_the_drug_the_word_owns(sentence, want):
     assert _pdufa(("2026-11-30" if "June 9" not in sentence else "2026-12-22", [sentence])) == want
@@ -424,8 +429,6 @@ def test_a_sentence_is_not_cut_at_us():
     ("a selective kinase inhibitor; the NDA has a PDUFA date", None),
     ("the FDA accepted, with a PDUFA date of May 1, 2027, the oral filing", None),
     ("the NDA for adult patients has a PDUFA date", None),
-    ("The PDUFA target action date for relutrigine in FY2027", "relutrigine"),
-    ("a PDUFA date for our GLP-1 agonist semaglutide", "semaglutide"),
 ])
 def test_the_product_a_sentence_names(sentence, name):
     assert fda.product(sentence) == name
