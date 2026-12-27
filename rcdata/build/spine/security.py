@@ -882,16 +882,17 @@ class SpineSecurity:
             g = current[-1] if current else None
             sic = sic_of_gvkey.get((sec_row or {}).get("gvkey"))
             code = tier_rule.sic_code(sic)
-            closed = shell_closed(con, r["cik"]) if code in SHELL_SICS else None
+            closed = shell_closed(con, r["cik"]) if code in SHELL_SICS else False
+            if closed is None:                       # not known today: what the live file says, for type and sector alike
+                closed = code == 9995 and norm_cik(r["cik"]) in former_shells
             typ, typ_src = tier_rule.security_type(r["ticker"], r["name"], f_ok, (sec_row or {}).get("tpci"),
                                                     exchange=r["exchange"], sic=sic,
                                                     gsector=(g or {}).get("gsector"),
-                                                    shell_closed=closed if closed is not None else
-                                                    code == 9995 and norm_cik(r["cik"]) in former_shells)
+                                                    shell_closed=closed)
             # The SEC's SIC goes to the sector only; ``security_type`` above and ``sic`` below keep Compustat's.
             its_sec_sic = None if typ in ISSUER_IS_NOT_THE_PRODUCT else sec_sic.get(norm_cik(r["cik"]))
             sector, industry, gics_src, gsector, ggroup = bridge_sector(r["ticker"], g, sic, manual, its_sec_sic,
-                                                                         shell_closed=bool(closed))
+                                                                         shell_closed=closed)
             # The country of the business, Compustat's first (``bridge_country``); the SEC address is the fallback.
             country, country_src = bridge_country(loc_of_gvkey.get((sec_row or {}).get("gvkey")),
                                                   sec_country.get(norm_cik(r["cik"])))

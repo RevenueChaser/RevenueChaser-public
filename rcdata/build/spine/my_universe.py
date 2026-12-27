@@ -377,7 +377,7 @@ def _unpriced_stocks(stocks: list[dict], live: list[dict] | None, as_of: date) -
     newest years, by their security or their ticker, and no Alpaca or Yahoo bar since the first of them entered. A stock
     that has traded as a member is none of them, however long it is halted. The first day comes from the changes table
     too, or a stock would come back the day after it left. Nothing is dropped without Compustat's file, or with no bar
-    source at all.
+    source at all; more than :data:`MAX_UNPRICED` at once are dropped by nobody (``rows``).
 
     shortcut: Yahoo and Alpaca are asked for members only, so a dropped stock comes back by Compustat's first price or
     a manual add; one that trades only where the Compustat pull does not look (over the counter) needs the add."""
@@ -453,6 +453,11 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, rules: Rules | No
 
     stocks = _stocks(con, rules)
     unpriced = _unpriced_stocks(stocks, live, as_of)
+    if len(unpriced) > MAX_UNPRICED:
+        issues.append(("my_universe_stock_unpriced", STOCK,
+                       f"{len(unpriced)} stocks have no price since they first entered, {DEAD_DAYS} days ago or more: "
+                       "a price file is short, so none of them leaves"))
+        unpriced = set()
     if unpriced:
         issues.append(("my_universe_stock_unpriced", STOCK,
                        f"{len(unpriced)} stocks that no price source has priced since they first entered, "
