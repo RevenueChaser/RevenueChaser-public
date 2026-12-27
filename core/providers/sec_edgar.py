@@ -1103,7 +1103,7 @@ _PREFERRED = ("PreferredStockDividendsIncomeStatementImpact", "PreferredStockDiv
               "DividendsPreferredStock")
 LESS_MINORITY, GROUP_ALONE = "group less minority", "group"      # ``net_income_from`` of a record
 # #3001: when EPS times the share count is evidence. An EPS under five cents is mostly its own rounding.
-_PROVING_EPS, _PER_SHARE_TOL, _HALF_CENT, _EQUAL_TOL = 0.05, 0.03, 0.005, 0.001
+_PROVING_EPS, _PER_SHARE_TOL, _HALF_CENT, _EQUAL_TOL, _YEAR_TOL = 0.05, 0.03, 0.005, 0.001, 0.005
 # #3001: Vivid Seats (SEAT) files its shareholders' line under the minority owners' tag in every report since its 10-K of
 # 2022: {CIK: the day after which a period ends that is read so}. One filer in 2,297 does it, so it is named, not inferred.
 _SWAPPED_SINCE = {"1856031": "2022-10-01"}
@@ -1188,13 +1188,14 @@ def _contradicted(facts_fn, facts: dict):
     own, whole, *lines = (facts_fn(facts, [tag], "USD") for tag in ("NetIncomeLoss", "ProfitLoss", *_EPS_LINES))
     line_of = {p: next(iter(_parts_of(lines, p, fact)), None) for p, fact in own.items()}
     proven, unsaid, source = {}, {}, {}
-    # A fourth quarter nobody files is the year's matter: ``_fourth_quarters``.
+    # A fourth quarter nobody files is the year's matter: ``_put_right``.
     candidates = {p for p, line in line_of.items() if line and line[0] and _apart(own[p][0], line[0])
                   and p in whole and _same_span(own[p], whole[p]) and not _is_year_less_nine_months(own[p])}
     if candidates:
         said = _per_share_profit(facts_fn, facts)
         parts = [[facts_fn(facts, [tag], "USD") for tag in tags] for tags in ((_MINORITY_PART,), *_MINORITY_SETS)]
         dividends = [facts_fn(facts, [tag], "USD") for tag in _gaap(facts) if "Dividend" in tag]
+        before_tax, tax = (facts_fn(facts, CONCEPTS[f][0], "USD") for f in ("pretax_income", "income_tax_expense"))
     for period in candidates:
         fact, group, line = own[period], whole[period], line_of[period]
         rests = [r for one in parts if (r := _less_all(one, period, group))]
@@ -1202,6 +1203,14 @@ def _contradicted(facts_fn, facts: dict):
         if found is None or any(_equal(fact[0], r[0]) for r in rests) or any(
                 _equal(abs(fact[0] - line[0]), abs(d[0])) for d in _parts_of(dividends, period, group)):
             continue
+        if fact.info["filed"] > line.info["filed"] and (_span_days(fact[1], fact.info["filed"]) or 0) < 365 and any(
+                (f.get("start"), f.get("end")) == (fact.info["start"], fact[1]) and _equal(f["val"], line[0])
+                for f in _gaap(facts)["NetIncomeLoss"]["units"]["USD"]):
+            continue      # restated within the year; one of years later repeats an old year wrongly (Burlington's 2021)
+        profit = [p[0] - t[0] for p in _parts_of([before_tax], period, group) for t in _parts_of([tax], period, group)]
+        if profit and not _equal(group[0], profit[0]) and any(
+                _equal(fact[0] + part, profit[0]) for part in (0, *(group[0] - r[0] for r in rests))):
+            continue      # ``ProfitLoss`` holds more than the profit
         says = said(period, fact)
         filed, other = (says and _agrees(says, value) for value in (fact[0], found[0]))
         if other and not filed:
@@ -1225,9 +1234,11 @@ def _put_right(facts: dict) -> tuple[dict, dict]:
     filed line (Fusemachines, June 2025: filed -0.20 m, the other three -3.79 m). A period without a usable EPS follows
     once another one, year or quarter, is proven; one whose EPS gives the filed line, or neither, stands (Herc Holdings,
     June 2015). So does a filed line that is ``ProfitLoss`` less a minority part (DMC Global's EPS counts a redemption
-    value too), and one that a dividend of the period separates from the EPS line (Evolent Health).
+    value too), one that a dividend of the period separates from the EPS line (Evolent Health), one that is the profit
+    before tax less the tax where ``ProfitLoss`` is not (FF EAI's holds a deemed dividend, 2025), and one
+    that was the EPS line's figure until a newer report restated it (Avalanche Treasury, March 2026).
     A fourth quarter nobody files is the year less its three quarters, and a fiscal year that does not fit its quarters
-    afterwards keeps everything it filed (WEX 2016)."""
+    afterwards, or has more than four, keeps everything it filed (WEX 2016)."""
     passes = (_annual_facts, _quarterly_facts)
     found = [_contradicted(fn, facts) for fn in passes]
     (years, of_year), (quarters, of_quarter) = [
@@ -1246,20 +1257,21 @@ def _put_right(facts: dict) -> tuple[dict, dict]:
     for key, year in {**own_years, **years}.items():
         start, known = year.info.get("start") or year[1], {**own, **quarters}
         inside = sorted(p for p in known.keys() | whole.keys() if start < p <= year[1])
-        if (len(inside) != 4 or inside[-1] != year[1] or not known.keys() >= set(inside[:3])
-                or not (key in years or quarters.keys() & set(inside))):
-            continue
+        if not (key in years or quarters.keys() & set(inside)) or len(inside) < 4 or not known.keys() >= set(inside[:3]):
+            continue      # a missing quarter: nothing to hold the year against
         *three, last = inside
         rest, fact = year[0] - sum(known[p][0] for p in three), known.get(last) or whole[last]
         if key in swapped[0]:
             adds_up = True
+        elif len(three) > 3 or last != year[1]:
+            adds_up = False
         elif fact.info.get("derived"):
             group = whole.get(last)
             shown = [f[0] for f in _parts_of(lines, last, fact)] + ([group[0], *(
                 r[0] for one in parts if (r := _less_all(one, last, group)))] if group else [])
-            adds_up = any(abs(rest - v) <= _NO_MINORITY_TOL * max(abs(year[0]), abs(v)) for v in shown)
+            adds_up = any(abs(rest - v) <= _YEAR_TOL * max(abs(year[0]), abs(v)) for v in shown)
         else:
-            adds_up = abs(rest - fact[0]) <= _NO_MINORITY_TOL * max(abs(year[0]), abs(fact[0]))
+            adds_up = abs(rest - fact[0]) <= _YEAR_TOL * max(abs(year[0]), abs(fact[0]))
         if not adds_up:
             years.pop(key, None)
             for p in inside:

@@ -10,6 +10,8 @@ from revenuechaser.core.tests.test_sec_edgar_quarters_158 import _facts, _q
 
 LINE = "NetIncomeLossAvailableToCommonStockholdersBasic"
 REDEEMABLE = "NetIncomeLossAttributableToRedeemableNoncontrollingInterest"
+PRETAX = "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest"
+TAX = "IncomeTaxExpenseBenefit"
 PREFERRED = "PreferredStockDividendsAndOtherAdjustments"
 SHARES, EPS = "WeightedAverageNumberOfSharesOutstandingBasic", "EarningsPerShareBasic"
 SEAT = 1856031
@@ -65,19 +67,28 @@ def test_less_the_minority_part_when_that_is_what_the_eps_stands_on():
 
 def test_a_filed_line_the_filers_other_figures_explain_stands():
     """DMC Global: the filed 9.708 is 12.071 less the minority part 2.363, and its EPS counts a redemption value too.
-    Evolent Health: the filed -20.864 less preferred dividends is what it files as the group's loss."""
+    Evolent Health: the filed -20.864 less preferred dividends is what it files as the group's loss. FF EAI: the filed
+    -16.966 is the loss before tax less the tax, which its ``ProfitLoss`` is not. Avalanche Treasury: its second 10-Q
+    restated the shell's first quarter, which the EPS line does not show."""
     kept = {
         "DMC Global": _filer({(2026, 3): (20.252, 0.59)}, **{
             OWN: [_quarter(2026, 3, 9.708)], GROUP: [_quarter(2026, 3, 12.071)], PART: [_quarter(2026, 3, 2.363)],
             LINE: [_quarter(2026, 3, 12.071)]}),
         "Evolent Health": _filer({(2026, 3): (114.066, -0.24)}, **{
             OWN: [_quarter(2026, 3, -20.864)], GROUP: [_quarter(2026, 3, -26.93)], LINE: [_quarter(2026, 3, -26.93)],
-            PREFERRED: [_quarter(2026, 3, 6.066)]})}
+            PREFERRED: [_quarter(2026, 3, 6.066)]}),
+        "FF EAI": _filer({(2026, 3): (20.0, -0.976)}, **{
+            OWN: [_quarter(2026, 3, -16.966)], GROUP: [_quarter(2026, 3, -19.529)], LINE: [_quarter(2026, 3, -19.529)],
+            PRETAX: [_quarter(2026, 3, -16.966)], TAX: [_quarter(2026, 3, 0.0)]}),
+        "Avalanche Treasury": _filer({(2026, 3): (0.001, -139.64)}, **{
+            OWN: [_quarter(2026, 3, -0.13964), _quarter(2026, 3, -26.780, "2026-12-19", "later")],
+            GROUP: [_quarter(2026, 3, -0.13964)], LINE: [_quarter(2026, 3, -0.13964)]})}
     shown = {name: _quarterly(facts)["2026-09-30"] for name, facts in kept.items()}
-    # The third is the same picture with nothing that explains the filed line: it does give way.
+    # The last is the same picture with nothing that explains the filed line: it does give way.
     shown["neither"] = _quarterly(_filer({(2026, 3): (20.252, 0.59)}, **{
         OWN: [_quarter(2026, 3, 9.708)], GROUP: [_quarter(2026, 3, 12.071)], LINE: [_quarter(2026, 3, 12.071)]}))["2026-09-30"]
-    assert shown == {"DMC Global": 9.708, "Evolent Health": -20.864, "neither": 12.071}
+    assert shown == {"DMC Global": 9.708, "Evolent Health": -20.864, "FF EAI": -16.966, "Avalanche Treasury": -26.780,
+                     "neither": 12.071}
 
 
 def test_a_period_whose_own_eps_gives_the_filed_line_stands_beside_one_that_is_put_right():
@@ -92,26 +103,30 @@ def test_a_period_whose_own_eps_gives_the_filed_line_stands_beside_one_that_is_p
 def test_a_year_put_right_takes_its_fourth_quarter_along_or_keeps_what_it_filed():
     """Newmark's 10-K of 2024 files the group's 85.491 for the year, its 10-Qs the shareholders' part: the fourth quarter
     is the year's part less theirs. WEX 2016 files the profit of all its shareholders all year; the redemption value its
-    EPS takes off the year fits no quarter, so nothing moves."""
-    def filer(line_to_date: float) -> dict:
+    EPS takes off the year fits no quarter, so nothing moves. Nor does it where the year holds a fifth period end."""
+    def filer() -> dict:
         own, group = (-16.254, 14.28, 17.794), (-26.316, 23.415, 24.341)
         facts = _facts(**{
             OWN: [*_quarters(2024, *own), _to_date(2024, 3, 15.82), _year(2024, 85.491)],
             GROUP: [*_quarters(2024, *group), _to_date(2024, 3, 21.44), _year(2024, 85.491)],
             PART: [*_quarters(2024, -10.062, 9.135, 6.547), _to_date(2024, 3, 5.62), _year(2024, 24.257)],
-            LINE: [*_quarters(2024, *own), _to_date(2024, 3, line_to_date), _year(2024, 61.234)]})
+            LINE: [*_quarters(2024, *own), _to_date(2024, 3, 15.82), _year(2024, 61.234)]})
         for tag, unit, value in ((SHARES, "shares", 170.0), (EPS, "USD/shares", 0.36)):
             facts["facts"]["us-gaap"][tag] = {"units": {unit: [_year(2024, value)]}}
         return facts
-    newmark = filer(15.82)
-    assert _annual(newmark) == {"2024": 61.234}
+    newmark = filer()
+    assert _rounded(_annual(newmark)) == {"2024": 61.234}
     assert _rounded(_quarterly(newmark)) == {"2024-03-31": -16.254, "2024-06-30": 14.28, "2024-09-30": 17.794,
                                              "2024-12-31": 45.414}
-    wex = filer(15.82)
+    wex = filer()
     for tag in (GROUP, PART, LINE):      # only the year shows the other line
         wex["facts"]["us-gaap"][tag]["units"]["USD"] = [
             f for f in wex["facts"]["us-gaap"][tag]["units"]["USD"] if f["fp"] == "FY"]
-    assert (_annual(wex)["2024"], round(_quarterly(wex)["2024-12-31"], 3)) == (85.491, 69.671)
+    five = filer()
+    five["facts"]["us-gaap"][OWN]["units"]["USD"].append(
+        {**_quarter(2024, 3, 1.0, "2024-12-20", "other"), "start": "2024-09-01", "end": "2024-11-30"})
+    for facts in (wex, five):
+        assert (_annual(facts)["2024"], round(_quarterly(facts)["2024-12-31"], 3)) == (85.491, 69.671)
 
 
 # ── the shareholders' line under the minority owners' tag ───────────────────
