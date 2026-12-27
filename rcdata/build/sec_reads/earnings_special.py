@@ -5,8 +5,8 @@ the checks are in :mod:`rcdata.call_special`; no board reads the answers.
 with the quarter's last day and the day of the report above it when Alpha Vantage's calendar names the call's quarter as the
 newest one. The two days stay out of both staleness hashes, so a calendar that comes later asks nothing again. ``earnings.call_special``
 is made from the stored first answer, like ``earnings.call_second``: a new call is looked at in the run that read it. The first
-pass over the held calls waits for ``reread`` like every question, and names both. ``read`` on the first answer says when
-it was read: R8 may use only what was read before the company's next report. Both are written by the writer of ``earnings.call``.
+pass over the held calls waits for ``reread`` like every question, and names both. ``read`` on each answer says when it
+was read: R8 may use only what both had read before the company's next report. Both are written by the writer of ``earnings.call``.
 """
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ CALL_THIRD = Question(
 CALL_SPECIAL = Question(
     id=LOOK, owner="module_earnings_radar", system=call_special.LOOK_SYSTEM, prompt_version=call_special.LOOK_VERSION, scope=look_scope,
     inputs=look_inputs, parse=call_special.parse_look, check=call_special.check_look, provider=_CALL.provider, model=_CALL.model,
-    max_calls=_CALL.max_calls, max_tokens=MAX_TOKENS, recheck_ok=True, order=earnings_call.ask_order)
+    max_calls=_CALL.max_calls, max_tokens=MAX_TOKENS, recheck_ok=True, order=earnings_call.ask_order, stamp_reading=True)
 
 
 def register_all() -> None:

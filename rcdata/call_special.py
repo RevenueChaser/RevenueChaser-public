@@ -38,6 +38,8 @@ AROUND = 700
 SPEAKS = ("management", "ir")
 _LISTS = ("seen", "special", "guide_words")
 _CALL = "=== CALL ==="
+#: ``call_read``'s one spelling of quote marks and dashes, letter for letter, so a place in the folded text is one in the text.
+_FOLD = {**call_read._FOLD, ord("\u200b"): " "}
 #: Spending on plant is neither sales nor cost nor profit, though its timing is told as if it were.
 _CAPITAL_SPENDING = re.compile(r"\b(capex|capital (?:spend|expend|invest)\w*|capital$|project capital|maintenance capital)", re.I)
 
@@ -222,11 +224,13 @@ def to_look_at(answer: dict) -> list[dict]:
 
 
 def _around(text: str, quote: str) -> str:
-    """``text``, or of a long one the part around ``quote``, cut at the ends of sentences."""
+    """``text``, or of a long one the part around ``quote``, cut at the ends of sentences; all of it when the quote is not found."""
     if len(text) <= 2 * AROUND:
         return text
-    low, piece = text.lower(), max(re.split(r"\.\.\.|…", quote), key=len).strip().lower()
-    at = max(0, next((n for n in (low.find(piece[:size]) for size in (len(piece), 60, 30)) if n >= 0), 0))
+    low, piece = text.translate(_FOLD).lower(), max(re.split(r"\.\.\.|…", quote), key=len).strip().translate(_FOLD).lower()
+    at = next((n for n in (low.find(piece[:size]) for size in (len(piece), 60, 30)) if n >= 0), None)
+    if at is None:
+        return text
     first, last = max(0, at - AROUND), min(len(text), at + len(quote) + AROUND)
     if first > 0 and (stop := re.search(r"(?<=[.!?]) ", text[first:at])):
         first += stop.end()
@@ -254,7 +258,7 @@ def parse_look(raw: str) -> dict | None:
     got, choice, text = _object(raw).get("items"), call_read._choice, call_read._text
     if not isinstance(got, list):
         return None
-    return {"items": {re.sub(r"\D", "", str(i.get("id"))): {
+    return {"items": {(re.search(r"\d+", str(i.get("id"))) or [""])[0]: {
         "effect_words": call_read.quote_text(i.get("effect_words")), "moves": choice(i.get("moves"), MOVES), "quarter": choice(i.get("quarter"), LOOK_QUARTERS),
         "cause": choice(i.get("cause"), CAUSES), "direction": choice(i.get("direction"), DIRECTIONS), "thing": text(i.get("thing"))}
         for i in got if isinstance(i, dict)}}
@@ -262,9 +266,9 @@ def parse_look(raw: str) -> dict | None:
 
 def check_look(answer: dict, message: str) -> dict | None:
     """The labels beside the items ``message`` asked about; ``quoted`` says whether the words on the effect stand in the lines given.
-    None when the reply leaves out an item: it is asked again, else a true one would stay hidden for good."""
+    None when the reply leaves out an item or one of its labels: it is asked again, else a true one would stay hidden for good."""
     asked = _ASKED.findall(message)
-    if any(n not in answer["items"] for n, *_ in asked):
+    if any(not all(answer["items"].get(n, {}).get(label) for label in ("moves", "quarter", "cause", "direction")) for n, *_ in asked):
         return None
     return {"prompt_version": LOOK_VERSION, "items": [
         {"what": what, "quote": quote, **(look := answer["items"][n]),

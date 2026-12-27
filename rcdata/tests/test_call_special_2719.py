@@ -106,8 +106,17 @@ def test_only_what_both_questions_agree_on_stands():
     answer = _first(REFUND, ORDERS)
     assert [i["what"] for i in cs.settle(answer, _look(answer, SEEN_REFUND, SEEN_ORDERS))] == ["a refund", "orders pulled in"]
     for change in ({"moves": "flows"}, {"cause": "outside"}, {"quarter": "later"}, {"direction": "lower"}, {"effect_words": ""},
-                   {"effect_words": "raised sales by 3%"}, {"moves": "a lot"}):
+                   {"effect_words": "raised sales by 3%"}):
         assert [i["what"] for i in cs.settle(answer, _look(answer, SEEN_REFUND, {**SEEN_ORDERS, **change}))] == ["a refund"], change
+
+
+def test_the_lines_around_a_quote_are_found_whatever_its_quote_marks():
+    said = "That’s timing: orders pulled into the quarter raised sales by 2%."
+    message = cs.build_user(cr.build_user("ACME", "2026Q3", [{**TURNS[0], "content": "Filler words here. " * 200 + said + " More filler." * 200}]))
+    for quote in (said.replace("’", "'"), said):
+        answer = cs.check(cs.parse(_reply({**ORDERS, "quote": quote})), message)
+        assert said in cs.build_look(answer, message)
+    assert cs._around("Filler. " * 300, "words that are not there") == "Filler. " * 300
 
 
 def test_a_look_at_other_items_or_none_lets_nothing_stand():
@@ -116,9 +125,11 @@ def test_a_look_at_other_items_or_none_lets_nothing_stand():
     assert cs.settle(answer, None) == [] and cs.settle(_first(ORDERS, REFUND), look) == [] and cs.settle(_first(REFUND), look) == []
 
 
-def test_a_second_reply_that_leaves_an_item_out_is_asked_again():
+def test_a_second_reply_that_leaves_an_item_or_a_label_out_is_asked_again():
     answer = _first(REFUND, ORDERS)
     assert _look(answer, SEEN_REFUND) is None and _look(answer, SEEN_ORDERS, SEEN_REFUND) is not None
+    for change in ({"moves": "a lot"}, {"cause": "one_time"}, {"direction": "up"}, {"quarter": None}):                  # words of no list
+        assert _look(answer, SEEN_REFUND, {**SEEN_ORDERS, **change}) is None
     assert [cs.parse_look(raw) for raw in ("", "no json", "[1]", '{"items": "1"}')] == [None] * 4
 
 
@@ -145,7 +156,7 @@ def test_a_call_is_read_and_looked_at_in_one_run_and_a_later_calendar_asks_nothi
     http_mock.add("/chat/completions", reply)
     fx.run(reads.NAME, reread=True)
     (first,), (look,) = (read.sec_reads(["1"], q) for q in (earnings_special.FIRST, earnings_special.LOOK))
-    assert first["accession"] == "ACME:2026Q3" and first["answer"]["read"]["at"]
+    assert first["accession"] == "ACME:2026Q3" and first["answer"]["read"]["at"] and look["answer"]["read"]["at"]
     assert [i["what"] for i in cs.settle(first["answer"], look["answer"])] == ["a refund"]
     assert [r["error"] for r in read.sec_reads(["2"], earnings_special.LOOK, statuses=("no_text",))] == [earnings_special.NOTHING]
     assert len(sent) == 3 and cs.build_user(FIRST) in sent
