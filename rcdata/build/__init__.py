@@ -120,6 +120,11 @@ DATASETS.update({sec_reads_reads.DATASET.name: sec_reads_reads.DATASET})
 from .sec_reads import company_profile as _sec_questions  # noqa: E402
 
 _sec_questions.register_all()
+# ``company.customers`` (#2928): the customers' shares of revenue, asked apart from the profile's text; after its questions,
+# because it reads the locator's answers too.
+from .sec_reads import customers as _customers  # noqa: E402
+
+_customers.register_all()
 # #737: the Fundamentals board's question, last: registration order is run order.
 from .sec_reads import debt_note as _debt_note  # noqa: E402
 

@@ -206,8 +206,33 @@ def _benchmark(member: str | None) -> str | None:
     if not name:
         return None
     low = name.lower()
-    return "revenue" if ("revenue" in low or "sales" in low) else \
-        "accounts_receivable" if "receivable" in low else name
+    # "Accounts receivable and unbilled revenue" (LBRT) and "cost of revenues" (ZBAO) are no revenue.
+    return "accounts_receivable" if "receivable" in low else name if "cost" in low.split() else \
+        "revenue" if ("revenue" in low or "sales" in low) else name
+
+
+def customer_facts(html: str) -> list[dict]:
+    """Every customer's share an annual report tags, of any period and base, each with all its context says (#2928):
+    ``{customer, share, end, year_long, type, benchmark, benchmark_member, other}``, ready for JSON. ``other`` are the axes
+    beside the customer, the risk type and the benchmark. :func:`parse` keeps the newest period's one row a customer."""
+    reader = _Reader()
+    reader.feed(html or "")
+    reader.close()
+    rows = []
+    for f in reader.facts:
+        ctx = reader.contexts.get(f["context"] or "")
+        if f["nil"] or ctx is None or ctx["end"] is None or local(f["name"]) != SHARE_CONCEPT:
+            continue
+        dims = {local(a): m for a, m in ctx["dims"].items()}
+        share = number(f["text"], f["format"], f["scale"], f["sign"])
+        if CUSTOMER_AXIS not in dims or share is None:
+            continue
+        member = dims.get(BENCHMARK_AXIS)
+        rows.append({"customer": label(dims[CUSTOMER_AXIS]), "share": share, "end": str(ctx["end"]),
+                     "year_long": _year_long(ctx), "type": dims.get(TYPE_AXIS), "benchmark": _benchmark(member),
+                     "benchmark_member": member,
+                     "other": {a: m for a, m in dims.items() if a not in (CUSTOMER_AXIS, TYPE_AXIS, BENCHMARK_AXIS)}})
+    return rows
 
 
 def _customers(found, counts) -> list[dict]:

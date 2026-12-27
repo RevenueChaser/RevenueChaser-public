@@ -1,6 +1,8 @@
 """Shared classification universe — membership + filter-field join."""
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
 from revenuechaser.rcdata.tests import universe_store
@@ -49,6 +51,37 @@ def test_filter_fields_joins_name_gics_and_index(rawstore_tmp_db, monkeypatch):
     assert "S&P 500" in (meta["NVDA"]["index"] or [])
     assert meta["MISSING"]["ticker"] == "MISSING"
     assert meta["MISSING"]["name"] == "MISSING"
+
+
+def test_filter_fields_takes_the_earnings_date_from_the_calendar(rawstore_tmp_db, monkeypatch):
+    """#3021: the date came from Asymmetric Growth's score table, so a name that board does not score (AZN) had none and
+    an earnings filter left it out. A name's date of an old scan is not used either."""
+    from revenuechaser.core import config, earnings_dates
+    from revenuechaser.rcdata import needs
+    _seed_universe([{"ticker": t} for t in ("AZN", "NVDA", "OLD")])
+    rawstore.write_rows("ticker_scores", [{"ticker": "NVDA", "earnings_date": 1.0}, {"ticker": "OLD", "earnings_date": 1.0}])
+    (config.MARKET_DIR / "fundamentals.duckdb").touch()
+    monkeypatch.setattr(earnings_dates.calendar, "today_ny", lambda: date(2026, 12, 28))
+    events = [{"ticker": t, "report_date": day, "source": earnings_dates.FINNHUB_CALENDAR_SOURCE,
+               "source_as_of": "2026-12-28"} for t, day in (("AZN", "2027-02-10"), ("NVDA", "2027-02-24"), ("OFF", "2026-12-29"))]
+    asked = []
+
+    def ask(need, **params):
+        asked.append(need)
+        if len(asked) == 1:
+            raise RuntimeError("the file is being swapped")
+        return needs.Answer(need=need, rows=events if need == "fundamentals.earnings_event" else [], state="fresh",
+                            freshness={"as_of_session": None}, coverage={}, provenance=[], status="ok")
+    monkeypatch.setattr(needs, "ask", ask)
+
+    def dates():
+        return {t: r["earnings_date"] for t, r in universe.filter_fields(["AZN", "NVDA", "OLD", "OFF"]).items()}
+    assert set(dates().values()) == {None}                       # a failed read gives no date and is not kept
+    right = {"AZN": earnings_dates.epoch(date(2027, 2, 10)), "NVDA": earnings_dates.epoch(date(2027, 2, 24)),
+             "OLD": None, "OFF": earnings_dates.epoch(date(2026, 12, 29))}       # OFF is not on the spine
+    assert dates() == right
+    n = len(asked)
+    assert dates() == right and len(asked) == n                  # kept until the file or the day changes
 
 
 # ── spine reader contract (plan SC1 / filters S1) ───────────────────────────

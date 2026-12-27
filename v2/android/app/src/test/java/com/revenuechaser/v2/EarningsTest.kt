@@ -63,6 +63,8 @@ class EarningsTest {
         assertEquals("Every column stands under one of v1's groups", 25, page.groups.keys.sumOf { g -> page.columns.count { it.group == g } })
     }
 
+    @Test fun heldBackRevenueSaysWhy() = assertEquals(listOf("Not shown: no quarter is read once the report is filed.", ""), listOf("ZQCC", "ZQAA").map { name(it).card.noRevenue })
+
     @Test fun aViewSaysEveryColumnOfV1Once() {
         page.tabs.forEach { (tab, _) ->
             val v1 = page.views.getValue(tab)

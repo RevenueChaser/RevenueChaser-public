@@ -1,7 +1,8 @@
-"""EVREN chat client (#360): an OpenAI-compatible endpoint with no fee, the default Relatedness profile writer.
+"""EVREN chat client (#360): an OpenAI-compatible endpoint, the default Relatedness profile writer. It costs no money;
+since 1 Dec 2026 each call is taken from the account's credits, which are earned and never bought.
 
-Access order: **cache -> key -> HTTP**. There is no off-peak gate (EVREN does not bill by time of day) and no
-thinking knob. The key is ``LITELLM_RC_KEY``, the LiteLLM gate key (``core.credentials``), read from the environment at call time; the
+Access order: **cache -> key -> HTTP**. There is no off-peak gate (EVREN takes double
+credits on weekdays 09:00-18:00 Istanbul) and no thinking knob. The key is ``LITELLM_RC_KEY``, the LiteLLM gate key (``core.credentials``), read from the environment at call time; the
 dashboard and the relatedness unit get it from ``/etc/life/secrets.env``. Base URL (``RC_EVREN_BASE``) and model
 (``RC_EVREN_MODEL``, or the board's ``WRITER_MODEL``, ``core.llm_writers``) are overridable so the
 end-to-end harness can point them at a mock.
@@ -53,6 +54,8 @@ CAPACITY_ATTEMPTS = 6
 CAPACITY_WAIT_MIN_S = 5.0
 CAPACITY_WAIT_MAX_S = 120.0
 _CAPACITY_CODE = "model_capacity_exhausted"
+#: The body code of EVREN's 402, read too because the gate between us and EVREN may answer with a status of its own.
+_NO_CREDITS_CODE = "insufficient_credits"
 # The over-limit 429 codes of the 17 Nov 2026 policy (the reply also names ``concurrency_limit`` and sends
 # ``Retry-After``); matched without case, because the policy names them in capitals and the measured body in lower case.
 _LIMIT_CODES = ("concurrency_limit_exceeded", "fair_share_limit_exceeded",
@@ -74,7 +77,7 @@ class EvrenAuthError(EvrenError, deepseek.DeepSeekAuthError):
 
 
 class EvrenTransientError(EvrenError, deepseek.DeepSeekTransientError):
-    """A 429 after the retry, a 5xx, or a network failure."""
+    """A 429 after the retry, a 5xx, a 402 (no credits left), or a network failure."""
 
 
 def _sleep(seconds: float) -> None:
@@ -228,6 +231,10 @@ def complete(system: str, user: str, *, thinking: bool = False,
             if 500 <= r.status_code < 600:
                 _failed()
                 raise EvrenTransientError(f"EVREN HTTP {r.status_code}: {text}")
+            if r.status_code == 402 or (r.status_code >= 400 and _NO_CREDITS_CODE in (r.text or "").lower()):
+                # The account's credits are used up (EVREN bills every call since 1 Dec 2026): no next call can do
+                # better, so the run stops as for a writer that is down and no company is marked as a failed try.
+                raise EvrenTransientError(f"EVREN HTTP {r.status_code}, the account has no credits left: {text}")
             if r.status_code in (401, 403):
                 if r.status_code == 403:
                     _failed()

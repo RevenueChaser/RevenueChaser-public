@@ -7,11 +7,11 @@ markets on 8 Feb 2022 and the code stayed. Series id ``cftc:<report>:<contract_c
 open-interest field of the row (``*positions*`` and ``open_interest*``, not the percentages or the changes).
 
 One raw file per report date, ``raw/cftc/cot/<report-date>.json.gz``, holding both reports' rows. The daily run asks
-only for report dates after the newest file there; the backfill (from 13 Jun 2006) asks one year per report and
-writes ``<year>.done`` for every past year it asked whole, once all its years are fetched: a run that fails leaves
-none, so the next one asks again and types the files. The marker names the contracts the year was asked for, so a
-contract added to ``CONTRACTS`` makes the next backfill ask that year again (#64); an empty marker, written before
-that, names none.
+only for report dates after the newest file there, on a release day: once a week, twice since ``SEMIWEEKLY_FROM``
+(#3020). The backfill (from 13 Jun 2006) asks one year per report and writes ``<year>.done`` for every past year it
+asked whole, once all its years are fetched: a run that fails leaves none, so the next one asks again and types the
+files. The marker names the contracts the year was asked for, so a contract added to ``CONTRACTS`` makes the next
+backfill ask that year again (#64); an empty marker, written before that, names none.
 """
 from __future__ import annotations
 
@@ -27,6 +27,8 @@ SOURCE, DATASET_DIR = "cftc", "cot"
 TFF_BASE = os.getenv("RC_CFTC_BASE") or "https://publicreporting.cftc.gov/resource/udgc-27he.json"
 DISAGG_BASE = os.getenv("RC_CFTC_DISAGG_BASE") or TFF_BASE.rsplit("/", 1)[0] + "/72hh-3qpy.json"
 FIRST_REPORT = date(2006, 6, 13)
+# The first release of the two a week: Monday's positions on Wednesday, Wednesday's on Friday (CFTC release 9336-26).
+SEMIWEEKLY_FROM = date(2026, 12, 16)
 SOCRATA_LIMIT = 50_000
 DATE_FIELD = "report_date_as_yyyy_mm_dd"
 CODE_FIELD = "cftc_contract_market_code"
@@ -97,10 +99,12 @@ def _known_dates() -> list[str]:
 
 def fetch(ctx, as_of: date) -> list[Path]:
     known = _known_dates()
-    # The newest Tuesday whose Friday release has passed; nothing to ask while we already hold it.
-    target = as_of - timedelta(days=(as_of.weekday() - 1) % 7)
-    if (as_of - target).days < 3:
-        target -= timedelta(days=7)
+    # The newest report day whose release has passed (a Tuesday out on Friday; since SEMIWEEKLY_FROM a Monday or a
+    # Wednesday out two days later); nothing to ask while we already hold it.
+    weekdays, days = ((0, 2), 2) if as_of >= SEMIWEEKLY_FROM else ((1,), 3)
+    target = as_of - timedelta(days=days)
+    while target.weekday() not in weekdays:
+        target -= timedelta(days=1)
     if known and known[-1] >= target.isoformat():
         return []
     start = date.fromisoformat(known[-1]) + timedelta(days=1) if known else target
