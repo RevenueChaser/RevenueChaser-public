@@ -65,7 +65,7 @@ def delta_card(strike_rows, spot):
     }
 
 
-def _next_session(asof: str | None) -> str | None:
+def next_session(asof: str | None) -> str | None:
     try:
         return calendar.next_trading_day(date.fromisoformat(asof)).isoformat() if asof else None
     except ValueError:                     # outside the calendar table
@@ -91,7 +91,7 @@ def gamma_card(strike_rows, strike_rows_prev, expiry_rows, levels, spot, regime_
     vs_prev_pct = (gamma_vs_prev / abs(prev_gamma) * 100) if (gamma_vs_prev is not None and prev_gamma) else None
 
     # Everything that expires by the next session, over a weekend or a holiday too (#3010).
-    by = _next_session(asof)
+    by = next_session(asof)
     rolls_off = sum((r["net_gex"] for r in expiry_rows
                      if r.get("expiry") and str(r["expiry"]) <= by and r.get("net_gex") is not None), 0.0) \
         if expiry_rows and by else None

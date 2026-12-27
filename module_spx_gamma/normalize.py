@@ -625,6 +625,7 @@ def normalize_snapshot(raw: dict, asof_date: str, ticker: str = TICKER, mode: st
     prediction = generate_prediction_matrix({
         "current_level": spot,
         "net_gamma_total": net_gamma_total,
+        "asof_date": asof_str,
         "regime_detail": regime_detail,
         "spot_exposures": spot_exposure_rows,
         "strike_exposures": strike_rows,
