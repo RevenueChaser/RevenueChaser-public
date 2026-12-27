@@ -47,7 +47,7 @@ def _reads(folder: Path, suffix: str) -> list[tuple[datetime, Path]]:
 
 def _opens(day: date) -> datetime:
     """Half an hour before the open: a Compustat year is stamped when it is asked and takes minutes to arrive."""
-    return datetime.combine(day, time(9), NY)
+    return datetime.combine(day, time(23), NY)
 
 
 def facts(ciks: Iterable[str], day: date) -> dict[str, list[dict] | None]:
