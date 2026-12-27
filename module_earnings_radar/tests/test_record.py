@@ -11,6 +11,7 @@ from revenuechaser.app import dashboard, jobs, runners
 from revenuechaser.core import calendar, ledger, rawstore
 from revenuechaser.module_earnings_radar import pipeline as pl
 from revenuechaser.module_earnings_radar import record
+from revenuechaser.module_earnings_radar.financials import UNREADABLE
 from revenuechaser.module_earnings_radar.models import TradeCard
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
 from revenuechaser.module_earnings_radar.tests.test_runner_198 import _strong, _tickers, _weak
@@ -46,6 +47,7 @@ def board(rawstore_tmp_db, monkeypatch, tmp_path):
                         "screener": len(self.tickers), **seen.get("stored", {})}
             self.input_sources["screener"] = {"none": len(self.tickers) - answered.pop("screener")}
             self.input_sources.update({key: {"stored": n} for key, n in answered.items()})
+            self.input_sources["financials"] = {seen.get("statements", "stored"): len(self.tickers)}
             return cards
 
     monkeypatch.setattr(calendar, "_now", lambda: MORNING)
@@ -128,7 +130,7 @@ def test_a_statement_filed_the_next_morning_is_named_on_its_card(board):
 READY = {"the prices are not stored yet": "no complete", "no report in the calendar": "has no report", "nothing could be scored": "23 of 23",
          "two of 23 could not be scored": "2 of 23", "the option chain was not read": "no stored option row",
          "the prices were not read": "no stored price", "the reported quarters were not read": "no stored reported quarter",
-         "the session is open": "session is open"}
+         "the SEC statements were not read": "23 of 23 companies' SEC statements", "the session is open": "session is open"}
 
 
 @pytest.mark.parametrize("why", READY)
@@ -145,6 +147,7 @@ def test_a_day_that_is_not_ready_fails_and_writes_nothing(board, monkeypatch, wh
         monkeypatch.setattr(calendar, "_now", lambda: MORNING.replace(hour=10))
     board["stored"] = {"the option chain was not read": {"screener": 0}, "the prices were not read": {"ohlc": 0},
                        "the reported quarters were not read": {"reported": 0}}.get(why, {})
+    board["statements"] = UNREADABLE if why == "the SEC statements were not read" else "stored"
     with pytest.raises(RuntimeError, match=f"Nothing was recorded: .*{READY[why]}"):
         runners.run_earnings_record()
     assert _rows() == []

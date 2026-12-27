@@ -23,7 +23,7 @@ import time
 from datetime import date, timedelta
 
 from revenuechaser.core import calendar, config, ledger, rawstore
-from revenuechaser.module_earnings_radar import composite
+from revenuechaser.module_earnings_radar import composite, financials
 from revenuechaser.module_earnings_radar.pipeline import option_premium
 from revenuechaser.rcdata import read, serving
 
@@ -178,8 +178,10 @@ def problem(runs: dict[str, dict]) -> str | None:
     good. A run of a few names may well have no estimate or option row, so the stores are judged from ``MANY`` names on."""
     names = sum(run["names"] for run in runs.values())
     failed = sum(len(run["not_scored"]) for run in runs.values())
-    if failed == names or failed > max(1, MAX_FAILED * names):          # one name that always fails must not cost every thin day
-        return f"{failed} of {names} companies could not be scored"
+    unread = sum((run["input_sources"].get("financials") or {}).get(financials.UNREADABLE, 0) for run in runs.values())
+    for n, what in ((failed, "companies could not be scored"), (unread, "companies' SEC statements could not be read")):
+        if n == names or n > max(1, MAX_FAILED * names):                # one name that always fails must not cost every thin day
+            return f"{n} of {names} {what}"
     if names < MANY:
         return None
     got = [run["input_sources"] for run in runs.values()]
