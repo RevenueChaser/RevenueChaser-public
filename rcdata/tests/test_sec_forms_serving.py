@@ -17,7 +17,7 @@ import pytest
 
 from revenuechaser.core.providers import sec_edgar
 from revenuechaser.rcdata import ops, serving
-from revenuechaser.rcdata.build import base, dirty
+from revenuechaser.rcdata.build import base, dirty, due
 from revenuechaser.rcdata.build.fundamentals import common, filings
 from revenuechaser.rcdata.build.sec_forms import forms
 from revenuechaser.rcdata.needs import serve
@@ -347,10 +347,13 @@ def test_a_pair_added_later_serves_the_old_ciks_annual_report_under_the_new_one(
     _stored(sec)
     _cut()
     assert q("SELECT count(*) FROM filing_section WHERE cik = ?", successor) == [(0,)]
+    assert not due.rules_moved(forms.DATASET)
     monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {successor: [MSFT]})
+    assert due.rules_moved(forms.DATASET), "the build pass starts this build with nothing staged (#3093)"
     check = _cut()
     assert check["result"] != "failed", check.get("note")
     assert q("SELECT DISTINCT form FROM filing_section WHERE cik = ?", successor) == [("10-K",)]
+    assert not due.rules_moved(forms.DATASET), "and only once"
 
 
 # ── the swap's own checks ───────────────────────────────────────────────────────────────────────────────────────
