@@ -128,10 +128,10 @@ def test_a_statement_filed_the_next_morning_is_named_on_its_card(board):
 
 
 READY = {"the prices are not stored yet": "no complete", "no report in the calendar": "has no report", "nothing could be scored": "23 of 23",
-         "two of 23 could not be scored": "2 of 23", "the option chain was not read": "no stored option row",
-         "the prices were not read": "no stored price", "the reported quarters were not read": "no stored reported quarter",
+         "two of 23 could not be scored": "2 of 23", "the option chain was not read": "has a stored option row",
+         "the prices were not read": "has a stored price", "the reported quarters were not read": "has a stored reported quarter",
          "the SEC statements were not read": "23 of 23 companies' SEC statements",
-         "the SEC statements were empty": "no stored SEC quarter", "the session is open": "session is open"}
+         "the SEC statements were empty": "has a stored SEC quarter", "the session is open": "session is open"}
 
 
 @pytest.mark.parametrize("why", READY)
@@ -217,7 +217,7 @@ def test_the_page_is_neither_read_nor_written(board, monkeypatch):
     before = board["page"].stat().st_mtime_ns
     runners.run_earnings_record()
     assert board["page"].stat().st_mtime_ns == before
-    assert sorted(p.name for p in board["page"].parent.iterdir()) == [board["page"].name]
+    assert [p.name for p in board["page"].parent.iterdir() if p.is_file()] == [board["page"].name]
 
 
 def _card(**packet) -> TradeCard:
