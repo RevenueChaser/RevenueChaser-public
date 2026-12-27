@@ -106,6 +106,10 @@ RESULT = "result"
 #: days before the calendar's day: the quarter before the awaited one ended a further quarter back. It errs where a company
 #: files a 10-K 82 to 99 days after its year and reports the next quarter within ten days of that quarter's end.
 SAME_PERIOD_DAYS = 100
+#: The forms a foreign company's report comes with, and how far from its day one is filed (a weekend lies between at most).
+FOREIGN_FORMS, WITH_REPORT_DAYS = ("6-K", "20-F", "40-F"), 3
+#: How far back a 10-Q or 10-K says that a company's report comes with one: a foreign company that once filed them has no 6-K rule.
+US_FILER_DAYS = 3 * 365
 
 
 def _with_periods(used: list[tuple[dict, str]], rows) -> list[tuple[dict, str]]:
@@ -152,8 +156,11 @@ def _awaited_results(rows, filed: dict, today: date) -> dict[tuple[str, date], t
 
     The result is believable, came at least ``OWN_REPORT_DAYS`` after the period's end (a nearer one is the period before under a
     wrong label) and before the calendar's day, which is at most ``SAME_PERIOD_DAYS`` after that end (a later one can be the next
-    report under an old label). Where the calendar's day has passed, a nearer result is ``shown.own_report``'s to find. A company
-    that files a 10-Q or 10-K also needs a filing near the result: without one the store may be wrong."""
+    report under an old label). Where the calendar's day has passed, a nearer result is ``shown.own_report``'s to find.
+
+    The stored day of a result can be a guess or an older quarter's (27 Dec 2026: EH, ALAR and SJ), so a filing has to stand by it:
+    for a company that files 10-Qs or 10-Ks one of :func:`_report_filings`; for any other a ``FOREIGN_FORMS`` one within
+    ``WITH_REPORT_DAYS``, and none that near the calendar's own day, which is the report's day then."""
     from .shown import OWN_REPORT_DAYS
     span = timedelta(days=OWN_REPORT_DAYS)
     waits = {}
@@ -173,12 +180,25 @@ def _awaited_results(rows, filed: dict, today: date) -> dict[tuple[str, date], t
                 if (period and abs(period - awaited) <= span and awaited + span <= reported <= today and reported < until
                         and (day >= today or reported < day - span)):
                     found[cik, day] = reported
-        files = _report_filings({cik for cik, _ in found}, min(found.values()) - timedelta(days=FILES_RESULTS_DAYS)) if found else {}
+        if not found:
+            return {}
+        ciks, near = {cik for cik, _ in found}, timedelta(days=WITH_REPORT_DAYS)
+        files = _report_filings(ciks, min(found.values()) - timedelta(days=US_FILER_DAYS))
+        foreign: dict[str, set[date]] = {}
+        for form in FOREIGN_FORMS:
+            for f in market_read.filing_items(ciks - files.keys(), form, min(found.values()) - near):
+                if filing_day := _as_date(f.get("filing_date")):
+                    foreign.setdefault(str(f["cik"]), set()).add(filing_day)
     except Exception as exc:  # noqa: BLE001 - the calendar's own day stands then
         _note_once("the stored results of awaited reports", exc)
         return {}
-    return {(cik, day): (reported, RESULT, None) for (cik, day), reported in found.items()
-            if cik not in files or any(abs(f - reported) <= span for f in files[cik])}
+
+    def stands(cik: str, day: date, reported: date) -> bool:
+        if cik in files:
+            return any(abs(f - reported) <= span for f in files[cik])
+        own = foreign.get(cik, set())
+        return any(abs(f - reported) <= near for f in own) and not any(abs(f - day) <= near for f in own)
+    return {(cik, day): (reported, RESULT, None) for (cik, day), reported in found.items() if stands(cik, day, reported)}
 
 
 def _report_filings(ciks, since: date) -> dict[str, set[date]]:

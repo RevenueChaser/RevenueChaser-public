@@ -115,8 +115,10 @@ calendar day is still ahead counts as coming, also when such an 8-K is out: it c
 **Which calendar rows make a card (#2830).** Only a row the calendar's newest snapshot that covers its day still lists
 (`core/earnings_dates.py`; Welcome, News and the screeners read the same rule). A dropped day gives a card only where the store
 shows that the report is out. A coming row closes, and its card moves to the day the report came out, when a 10-Q, 10-K, 20-F or
-40-F of the awaited period is filed, or when a result of that period is stored (a company that files 10-Qs also needs a filing
-within ten days of it). A 6-K alone closes nothing: the stored filing list names no item and no period for it.
+40-F of the awaited period is filed, or when a result of that period is stored and a filing stands by it: the stored
+day alone can be a guess. A company that filed a 10-Q or 10-K in the last three years needs one, or an 8-K with results, within ten
+days of the result; any other a 6-K, 20-F or 40-F within three days of it, and none that near the calendar's own day. A 6-K alone
+closes nothing: the stored filing list names no item and no period for it.
 
 **Which stored results a card shows (#2830, `module_earnings_radar/results.py`).** Not one of exactly 0 against an estimate of
 0.05 or more, and not the same result and estimate under two quarters reported less than 50 days apart. A result whose estimate is on

@@ -96,14 +96,34 @@ def test_finnhubs_row_takes_the_period_alpha_vantage_names(ask):
 def test_a_stored_result_of_the_awaited_period_closes_the_card(ask):
     """ELLO: a foreign company files a 6-K, which the store cannot tell from the others; its result is stored."""
     out = date(2026, 12, 15)
-    (day, item), = ask([_row(MON, period=PERIOD)], reported=[_result(out)])
+    paper = [("6-K", date(2026, 12, 16), None)]
+    (day, item), = ask([_row(MON, period=PERIOD)], filed=paper, reported=[_result(out)])
     assert (day, item["report_day"], item["filed_form"], item["calendar_date"]) == (out, out, stored_inputs.RESULT, "2026-12-28")
     for why, results_ in {
             "the quarter before": [_result(out, period=date(2026, 6, 30))],
             "a week after the period's end, so it is of the period before": [_result(date(2026, 10, 7))],
             "an empty row": [_result(out, eps=0.0)], "no result yet": [_result(out, eps=None)]}.items():
-        assert [d for d, _ in ask([_row(MON, period=PERIOD)], reported=results_)] == [MON], why
-    assert [d for d, _ in ask([_row(MON)], reported=[_result(out)])] == [MON], "no calendar names the period"
+        assert [d for d, _ in ask([_row(MON, period=PERIOD)], filed=paper, reported=results_)] == [MON], why
+    assert [d for d, _ in ask([_row(MON)], filed=paper, reported=[_result(out)])] == [MON], "no calendar names the period"
+
+
+def test_a_foreign_companys_stored_result_needs_a_filing_by_it_and_none_by_the_calendars_day(ask):
+    """EH and ALAR: the store has the result on 2 December, the companies reported in the middle of the month, by the calendar's day."""
+    out, passed = date(2026, 12, 2), date(2026, 12, 16)
+    days = (out, passed, TODAY)
+    def at(*filed):
+        return [d for d, _ in ask([_row(passed, period=PERIOD)], days=days, filed=[("6-K", d, None) for d in filed], reported=[_result(out)])]
+    assert at(out) == [out]
+    assert at() == [passed], "nothing was filed when the result is said to have come"
+    assert at(date(2026, 12, 8)) == [passed]
+    assert at(out, date(2026, 12, 15)) == [passed], "a filing by the calendar's day too"
+
+
+def test_a_company_that_once_filed_10qs_is_not_read_as_a_foreign_one(ask):
+    """SJ: the paper of 26 October was the quarter before's, the store has it under the awaited one. Its last 10-K is two years old."""
+    out = date(2026, 12, 15)
+    filed = [("10-K", date(2024, 9, 16), date(2024, 6, 30)), ("6-K", out, None)]
+    assert [d for d, _ in ask([_row(MON, period=PERIOD)], filed=filed, reported=[_result(out)])] == [MON]
 
 
 def test_a_us_companys_stored_result_needs_a_filing_near_it(ask):
@@ -121,7 +141,7 @@ def test_an_old_label_on_the_next_report_closes_nothing(ask):
 
 
 def test_a_20f_that_follows_the_result_does_not_give_the_day(ask):
-    year = [("20-F", date(2026, 12, 18), PERIOD)]
+    year = [("20-F", date(2026, 12, 18), PERIOD)]          # within three days of either result
     days = (date(2026, 12, 15), date(2026, 12, 18), MON)
     for out, form in ((date(2026, 12, 15), stored_inputs.RESULT), (date(2026, 12, 21), "20-F")):
         (day, item), = ask([_row(MON, period=PERIOD)], days=days, filed=year, reported=[_result(out)])
