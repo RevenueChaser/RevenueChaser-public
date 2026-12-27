@@ -851,6 +851,18 @@ def test_a_missing_price_source_drops_no_stock(live_my_universe, monkeypatch):
     assert "RZRA" in _rows(con)[0]                              # no bar source at all
 
 
+def test_many_unpriced_stocks_at_once_are_a_short_price_file_not_unlisted_companies(live_my_universe, monkeypatch):
+    """The outside read of #3108: Compustat's year file is there but short, and Alpaca and Yahoo have few stocks."""
+    names = [f"S{i:02d}" for i in range(my_universe.MAX_UNPRICED + 1)]
+    live_my_universe(rows=[_live_stock(t, date(2026, 9, 1)) for t in names])
+    put_secd(series("000001", "01", "MSFT", 3, 1e6))
+    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: set())
+    rows, _, issues = _rows(_con([_sec(t) for t in names]))
+    assert sorted(rows) == names
+    assert [d for k, _, d in issues if k == "my_universe_stock_unpriced" and "short" in d]
+    assert _rows(_con([_sec(t) for t in names[1:]]))[0] == {}
+
+
 # ── The stock filter flag (UV02, RC-public #2191) ───────────────────────────────────────────────────────────────
 
 _FLT = my_universe.StockFilter(cap_floor=50e6, adv_floor=1e6, cap_exit_floor=40e6, adv_exit_floor=0.8e6)

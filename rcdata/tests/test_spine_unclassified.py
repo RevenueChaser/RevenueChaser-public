@@ -126,12 +126,15 @@ def test_the_build_puts_a_shell_in_the_shell_bucket(no_cna_gics, built_with):
 @pytest.mark.parametrize("sec_sic, sector, source", [("2834", "Healthcare", "sec_sic"), ("5900", UNCLASSIFIED, None)])
 def test_a_former_shell_takes_the_secs_sector_not_the_shell_bucket(no_cna_gics, built_with, sec_sic, sector, source):
     """#3080: RACC (2834) and AASE (5900, no sector in our table) had filed item 5.06; Compustat still says 9995."""
-    cik = str(int(_filing_list("8-K", "5.06").parent.name[4:]))
-    _sec_header(cik, sec_sic)
+    path = _filing_list("8-K", "5.06")
+    _sec_header(str(int(path.parent.name[4:])), sec_sic)
     built_with("002968", "9995")
-    built = _sec("CNA")
-    assert (built["sector"], built["gics_source"], built["security_type"], built["sic"]) == (
-        sector, source, "common", "9995")
+    for _ in range(2):                                  # and when its list goes missing: type and sector say the same
+        built = _sec("CNA")
+        assert (built["sector"], built["gics_source"], built["security_type"], built["sic"]) == (
+            sector, source, "common", "9995")
+        path.unlink(missing_ok=True)
+        run_all("2026-10-28", names=[security.NAME])
 
 
 def test_a_shell_with_no_stored_list_stays_in_the_shell_bucket(no_cna_gics, built_with):

@@ -138,6 +138,9 @@ ISSUES = ("my_universe_etf_undecided", "my_universe_etf_volume_lost", "my_univer
 #: How recent a bar must be for a fund whose AUM is N-CEN's only to count as trading (avo, 2 Dec 2026: "Olu fonlar icin
 #: de kural ekle"): N-CEN is annual, so a fund that matured or closed keeps its last filing's AUM for up to a year.
 DEAD_DAYS = 45
+#: More stocks than this with no price ever are a short price file, not companies that do not trade yet (2 on 27 Dec
+#: 2026): none of them leaves (the outside read of #3108).
+MAX_UNPRICED = 20
 #: The ``rule`` of a fund that entered because it is on a list the jobs read (rule E).
 JOB_LIST = "job_list"
 
