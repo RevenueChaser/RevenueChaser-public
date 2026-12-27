@@ -23,7 +23,7 @@ from .engines.prediction_engine import generate_prediction_matrix
 from .expected_move import expected_move, pick_iv
 from .dealer_book import dealer_book
 from .hourly import hourly_closes
-from .tails import tail_table
+from .tails import horizon_iv, tail_table
 from .vol_calendar import week_events
 from .week_gamma import week_map
 from .expiry_table import front_expiry_share, normalize_expiry_rows, session_hedge_flow
@@ -692,11 +692,11 @@ def normalize_snapshot(raw: dict, asof_date: str, ticker: str = TICKER, mode: st
                                     if not settled or (r.get("expiry") or "") > asof_str]
                                    + normalize_option_chain(raw.get("target_chain")), spot, asof_str)
         if asof_str else None,
-        # A9: implied vs realized 5-session tails, from the stored closes and the 1-day ATM IV
+        # A9: implied vs realized 5-session tails, from the stored closes and the ATM IV nearest five sessions
         # A1: the week's gamma profile, turning point and zone map (expiries through the target Friday)
         "week_gamma": week_map(strike_expiry_rows, asof_str, spot) if asof_str else None,
         "vol_calendar": week_events(raw.get("economic_calendar"), asof_str) if asof_str else [],
-        "tails": tail_table([c.get("close") for c in candles], annualized_iv),
+        "tails": tail_table([c.get("close") for c in candles], horizon_iv(iv_rows)),
         # A2: the target Friday's chain rows, priced into the report structures on render
         "target_chain_rows": normalize_option_chain(raw.get("target_chain"), spot, asof_str,
                                                     (raw.get("_meta") or {}).get("api_snapshot_time")),

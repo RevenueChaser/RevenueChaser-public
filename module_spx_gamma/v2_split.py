@@ -382,8 +382,8 @@ def _volatility(c: dict) -> dict:
         if c["tails"]:
             blocks.append(_table(["5-session move", "Implied probability", "Realized (stored closes)"],
                                  [[t["move"], t["implied"], t["realized"]] for t in c["tails"]],
-                                 "Implied: normal on the 5-session log return, sigma = 1-day ATM IV x sqrt(5/252). Realized: overlapping "
-                                 "5-session windows of the stored closes, a small sample."))
+                                 "Implied: normal on the 5-session log return, sigma = ATM IV nearest five sessions x sqrt(5/252). Realized: "
+                                 "overlapping 5-session windows of the stored closes, a small sample."))
     else:
         blocks.append(_note("Volatility data unavailable for this snapshot."))
     if c["store_labels"].get("vix"):

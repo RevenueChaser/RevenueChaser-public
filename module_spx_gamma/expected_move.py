@@ -1,5 +1,11 @@
-"""Expected move: spot * annualized_iv / sqrt(252); None when IV missing or invalid."""
+"""Expected move of one session: spot * iv / sqrt(252); None when IV missing or invalid.
+
+The IV has to be a trading-day volatility. An expiry's own IV is annualised over calendar days, weekends and holidays
+included, so a chain day puts it on the trading-day clock first (``trading_day_iv``, #2991).
+"""
 from __future__ import annotations
+
+import math
 
 from .config import IV_MAX, IV_MIN, to_float
 
@@ -8,7 +14,16 @@ from .config import IV_MAX, IV_MIN, to_float
 IV_FILE = "interpolated_iv.json"
 
 
-def expected_move(spot: float | None, annualized_iv: float | None, trading_days: int = 252) -> dict | None:
+TRADING_DAYS = 252
+
+
+def trading_day_iv(iv: float, days: float, sessions: int) -> float:
+    """The IV of an expiry ``days`` calendar days and ``sessions`` NYSE sessions ahead, as a trading-day volatility:
+    iv x sqrt(days / 365) is its whole move, spread evenly over the sessions it covers."""
+    return iv * math.sqrt(days / 365 * TRADING_DAYS / sessions)
+
+
+def expected_move(spot: float | None, annualized_iv: float | None, trading_days: int = TRADING_DAYS) -> dict | None:
     if not spot or not annualized_iv:
         return None
     if annualized_iv <= IV_MIN or annualized_iv > IV_MAX:

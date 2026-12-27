@@ -467,7 +467,7 @@ tr:last-child td{ border-bottom:0; }
   <thead><tr><th>5-session move</th><th>Implied probability</th><th>Realized (stored closes)</th></tr></thead>
   <tbody>{% for t in tails %}<tr><td data-label="5-session move">{{ t.move }}</td><td data-label="Implied probability">{{ t.implied }}</td><td data-label="Realized (stored closes)">{{ t.realized }}</td></tr>{% endfor %}</tbody>
 </table>
-<div class="box-note">Implied: normal on the 5-session log return, sigma = 1-day ATM IV x sqrt(5/252). Realized: overlapping 5-session windows of the stored closes, a small sample.</div>{% endif %}
+<div class="box-note">Implied: normal on the 5-session log return, sigma = ATM IV nearest five sessions x sqrt(5/252). Realized: overlapping 5-session windows of the stored closes, a small sample.</div>{% endif %}
 {% else %}
 <div class="note">Volatility data unavailable for this snapshot.</div>
 {% endif %}{% if store_labels.vix %}
