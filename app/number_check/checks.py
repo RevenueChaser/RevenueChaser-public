@@ -41,6 +41,7 @@ class Row(NamedTuple):
     shown: str
     expected: str
     apart: float
+    hollow: bool = False           # the one number was worked out from the other: a fit proves nothing, a misfit does
 
 
 class NoInput(Exception):
@@ -105,21 +106,25 @@ def _market_cap(con):
 _YEARS = """
 WITH mine AS (SELECT c.cik, min(c.ticker) AS ticker FROM fundamentals.fundamental_company c JOIN spine.my_universe u USING (ticker)
               WHERE u.kind = 'stock' AND u.stock_filter_pass GROUP BY 1),
-     f AS (SELECT cik, field, period_type, period_end, value FROM fundamentals.fundamental_fact JOIN mine USING (cik)
+     f AS (SELECT cik, field, period_type, period_start, period_end, value, derived FROM fundamentals.fundamental_fact JOIN mine USING (cik)
            WHERE field IN ('revenue', 'net_income') AND period_type IN ('annual', 'quarterly')
            QUALIFY row_number() OVER (PARTITION BY cik, field, period_type, period_end ORDER BY filed DESC NULLS LAST) = 1),
-     y AS (SELECT * FROM f WHERE period_type = 'annual' AND period_end >= current_date - INTERVAL 1200 DAY)
-SELECT m.ticker, y.field, y.value, sum(q.value)
+     y AS (SELECT * FROM f WHERE period_type = 'annual' AND period_end >= current_date - INTERVAL 1200 DAY
+           QUALIFY row_number() OVER (PARTITION BY cik, field ORDER BY period_end DESC) = 1)
+SELECT m.ticker, y.field, y.value, sum(q.value), arg_max(q.derived, q.period_end)
 FROM y JOIN mine m USING (cik) JOIN f q ON q.cik = y.cik AND q.field = y.field AND q.period_type = 'quarterly'
      AND q.period_end > y.period_end - INTERVAL 350 DAY AND q.period_end <= y.period_end + INTERVAL 7 DAY
-GROUP BY y.cik, m.ticker, y.field, y.period_end, y.value HAVING count(*) = 4
-QUALIFY row_number() OVER (PARTITION BY y.cik, y.field ORDER BY y.period_end DESC) = 1"""
+WHERE coalesce(y.period_end - y.period_start BETWEEN 350 AND 380, true)
+GROUP BY y.cik, m.ticker, y.field, y.value HAVING count(*) = 4"""
 
 
 def _year(con):
-    """The newest year that has its four quarters = their sum (#2992, #2973)."""
-    return None, [Row(f"{ticker} {field.replace('_', ' ')}", _usd(whole), _usd(parts), abs(parts / whole - 1))
-                  for ticker, field, whole, parts in con.execute(_YEARS).fetchall() if whole]
+    """The newest year = the sum of its four quarters (#2992, #2973). A transition year and a year without four are left out.
+
+    Most fourth quarters are stored as the year less nine months, so their fit is hollow. Their misfit is not: it says that
+    the year and the quarters come from different tags or filings (68 of the 82 names of 27 Dec 2026 hold a derived quarter)."""
+    return None, [Row(f"{ticker} {field.replace('_', ' ')}", _usd(whole), _usd(parts), abs(parts / whole - 1), hollow)
+                  for ticker, field, whole, parts, hollow in con.execute(_YEARS).fetchall() if whole]
 
 
 #: The price is the median of at least this many filers. A sum follows one filer that writes thousands for dollars: FLQM's
@@ -218,11 +223,13 @@ def _radar(con):
     for cik, event, filed, at in con.execute("""SELECT cik, report_date, filing_date, accepted_at AT TIME ZONE 'UTC' AT TIME ZONE
             'America/New_York' FROM fundamentals.filing_item WHERE form LIKE '8-K%' AND item = '2.02' AND filing_date >= ?""",
                                          [upto - timedelta(days=400)]).fetchall():
-        day, late = (at.date(), at.hour >= 16) if at else (filed, False)
+        day = at.date() if at else filed
+        late = bool(at) and calendar.is_trading_day(day) and at >= calendar.market_close(day).replace(tzinfo=None)
         if event and event < day:                          # the 8-K of a press release may follow days later
             day, late = event, False
         proofs.setdefault(cik, []).append((_session(day, late), day))
-    for cik, filed in con.execute("SELECT DISTINCT cik, filed FROM fundamentals.fundamental_fact WHERE filed >= ?",
+    for cik, filed in con.execute("""SELECT DISTINCT cik, filed FROM fundamentals.fundamental_fact
+                                     WHERE form IN ('10-Q', '10-K', '10-QT', '10-KT') AND filed >= ?""",
                                   [min(day for day, *_ in cards.values()) - timedelta(days=10)]).fetchall():
         if cik in proofs:
             proofs[cik].append((_session(filed, False), filed))
@@ -242,8 +249,9 @@ def _radar(con):
 
 
 def _funds(con):
-    """A quarter's fund total is near the larger of the quarters beside it (#3017); one counted twice shows as its two
-    neighbours being low. The table's first quarter, when the reports began, is not judged."""
+    """A quarter's fund total is near the larger of the quarters beside it: #3017 left out a month of two quarters in a row, so
+    the smaller proves nothing. One above both is judged where those two agree. The table's first quarter, when the reports
+    began, is not judged."""
     totals = con.execute("""SELECT CAST(quarter AS VARCHAR), CAST(sum(value_usd) AS DOUBLE) AS total
         FROM ownership.fund_debt_holding GROUP BY 1 HAVING total > 0 ORDER BY 1""").fetchall()
     if not totals:
@@ -252,8 +260,10 @@ def _funds(con):
     rows = []
     for i in range(1, len(totals)):
         name, total = totals[i]
-        beside = max(t for _, t in totals[i - 1:i + 2:2])
-        rows.append(Row(name, _usd(total), f"about {_usd(beside)}", 1 - total / beside))
+        around = [t for _, t in totals[i - 1:i + 2:2]]
+        beside = max(around)
+        above = total > beside and len(around) == 2 and min(around) >= .8 * beside
+        rows.append(Row(name, _usd(total), f"about {_usd(beside)}", total / beside - 1 if above else 1 - total / beside))
     return date(year + quarter // 4, quarter % 4 * 3 + 1, 1) - timedelta(days=1), rows
 
 
@@ -283,13 +293,14 @@ TRUTHS = (
 # ── the rule ──
 
 def judged(truth: Truth, as_of: date | None, rows: list[Row], before: dict, day: date) -> dict:
-    """The check's entry after a read: ``state`` is ``ok`` or ``named``, or why it could not judge."""
+    """The check's entry after a read: ``state`` is ``ok`` or ``named``, or why it could not judge. ``compared`` leaves out the hollow fits."""
     if len(rows) < truth.least:
         return unjudged(before, "no input", f"{len(rows)} rows")
     if truth.max_age is not None and (day - as_of).days > truth.max_age:
         return unjudged(before, "old", f"data of {as_of}")
     off = sorted((r for r in rows if not r.apart <= truth.limit), key=lambda r: -r.apart)     # "not <=": NaN is named too
-    return {"state": "named" if off else "ok", "compared": len(rows), "count": len(off), "flood": len(off) > truth.flood * len(rows),
+    hollow = sum(r.hollow and r.apart <= truth.limit for r in rows)
+    return {"state": "named" if off else "ok", "compared": len(rows) - hollow, "count": len(off), "flood": len(off) > truth.flood * len(rows),
             "since": (before.get("since") or day.isoformat()) if off else None, "names": [list(r[:3]) for r in off[:KEPT]]}
 
 
