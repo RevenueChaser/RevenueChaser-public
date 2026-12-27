@@ -108,7 +108,7 @@ def test_no_timer_runs_the_scoring_step():
     assert "Saturday" not in report.help_body(PAYLOAD) and "weekly Sunday run" in report.help_body(PAYLOAD)
 
 
-def test_the_sunday_run_is_the_weekly_one():
+def test_the_profiling_row_is_still_its_own_job_and_weekly_too():
     """Weekly since avo's word of 20 Nov 2026 -- the schedule the installed homesrv timer has had since 16 Nov."""
     e = A.entry("RC-Relatedness-OffPeak")
     # Since #1255 that run asks the dashboard for the board's whole-board Fetch instead of writing itself.

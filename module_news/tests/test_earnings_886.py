@@ -75,7 +75,7 @@ def test_a_weekday_shows_this_week_and_the_weekend_the_coming_one():
     assert not earnings.is_this_week(SATURDAY) and not earnings.is_this_week(SUNDAY)
 
 
-def test_a_monday_fetch_keeps_the_week_the_sunday_fetch_wrote(lists, served):
+def test_a_monday_fetch_keeps_the_week_the_sunday_pass_wrote(lists, served):
     """The 7 Dec 2026 case: Sunday's pass wrote the coming week, and Monday's hourly Fetch must write the same one."""
     assert earnings.build(now=SUNDAY)["week_start"] == earnings.build(now=NOW)["week_start"] == "2026-11-23"
     assert len(earnings.stored(NOW)[0]) == 3
