@@ -44,6 +44,8 @@ A dataset is due (``is_due``) when nothing holds it and its last run is old enou
   waits for the next night;
 - ``weekly`` / ``monthly`` / ``quarterly``: due 7 / 30 / 91 days after the last check's ``checked_on``. The cadence is the
   ``dataset_schedule`` row's, else the dataset's own ``cadence`` attribute (the spine's weekly sources), else daily.
+- a dataset with a ``rules_state()`` whose rules are no longer the ones its live file was built by (``rules_moved``):
+  the build pass queues its build although no stage waits, because no Parquet file marks such a change;
 - a start time (``ops.dataset_slot``, avo 24 Nov 2026: "daily ise ne zaman başlayacağını, weekly ise gün ve saat"):
   a daily or weekly dataset with one waits until its newest start (Amsterdam) has passed with no run since it. A
   weekly one is then due; a daily one still needs its next session as above. A start that passed before it was set
@@ -131,6 +133,10 @@ STAGE_LOOKBACK = 200
 STAGE_GAP_MAX_H = 24.0
 #: The note of a build the ceiling asked for.
 STAGE_OVERDUE_WHY = "staged more than {h:.0f} h ago ({age:.0f} h): the gap ceiling asks for its build"
+
+
+#: The note of a build that :func:`rules_moved` asked for.
+RULES_WHY = "its rules changed since the live file was built"
 
 
 def last_slot(slot: dict | None, cadence: str, now: datetime) -> datetime | None:
@@ -509,6 +515,36 @@ def _hour_gate_words(ds, stage: str | None) -> str:
     return f"; gate {source} {slot.words()}"
 
 
+def rules_moved(ds) -> bool:
+    """Whether the live file was built by other rules than ``ds`` has now, for a dataset that names rules from outside
+    its files (``rules_state()``, the predecessor pairs of ``sec/companyfacts`` and ``sec/forms``).
+
+    The build restates such a dataset by itself (``dirty.plan``), but the build pass started one only for a staged
+    Parquet, and a new pair stages none: on 27 Dec 2026 the ``sec_forms`` build ended after 4 s with "no staged Parquet
+    waiting for a build" and SYY's annual-report text stayed under its old CIK. The fingerprint also holds the
+    dataset's code, so a change to that asks for its build too. A dataset without the hook waits for its next stage,
+    as before: its rules move only with a deploy, and a whole restatement of every kind after each is what #814 ended.
+    A live file without fingerprints is trusted, as ``dirty.plan`` trusts it.
+    """
+    if getattr(ds, "rules_state", None) is None:
+        return False
+    from . import dirty                       # late, as the registry: only the build pass needs it
+    held = dirty.live_rules(ds.kind)
+    return held is not None and held.get(ds.name) != dirty.dataset_fingerprint(ds)
+
+
+def _rules_due(ds) -> bool:
+    """:func:`rules_moved`, for a dataset a pass may start: not one a person starts, pauses or holds."""
+    schedule = ops.schedule_get(ds.name) or {}
+    hold = schedule.get("next_due")
+    if getattr(ds, "attended", False) or schedule.get("paused_at") is not None \
+            or (hold and str(hold) > calendar.today_ny().isoformat()):
+        return False
+    if getattr(ds, "starts_by_hand", False) and not ops.ever_built(ds.name):
+        return False
+    return rules_moved(ds)
+
+
 def _pass_mode(ds, mode: str, stage: str | None) -> tuple[str, str | None]:
     """``(mode, why not)`` for the split passes (avo, 24 Nov 2026: a storage fetch timer always on, a storage build
     timer he switches). ``fetch``: a ``full`` source is queued as ``parquet``, so the pass never builds DuckDB.
@@ -585,6 +621,8 @@ def enqueue_due(datasets: dict | None = None, stage: str | None = None,
                 mode, not_now = _pass_mode(datasets[name], mode, stage)
                 due, why = (False, not_now) if not_now else is_due(datasets[name], mode)
                 why += _hour_gate_words(datasets[name], stage) if due else ""
+                if not due and stage == "build" and mode == "full" and _rules_due(datasets[name]):
+                    due, why = True, RULES_WHY
         except Exception as e:  # noqa: BLE001 - a calendar past its table for one dataset must not stop the rest
             out.append((name, f"due check failed: {type(e).__name__}: {e}"[:300], None, True))
             continue
