@@ -39,6 +39,32 @@ def test_a_longer_form_of_the_name_is_the_same_customer_and_a_share_goes_to_one_
     assert [s for _n, s, _q in _customers([_share("Acme Widgets", 0.3)], both)] == [None, 0.3]
 
 
+@pytest.mark.parametrize("customers, share, got", [
+    ([("One Customer", .19)], ("unnamed 1", .19), [.19]),                       # two labels of one figure
+    ([("Customer A", .15)], ("UNISOC", .15), [.15]),                            # a letter here, the name there
+    ([("Lithium Nevada, LLC", .281)], ("Customer One", .28), [.28]),            # and the other way round, rounded
+    ([("Oracle", .12)], ("Microsoft", .12), [None]),                            # two names
+    ([("Customer B", .10)], ("Customer A", .10), [None]),                       # two letters
+    ([("One Customer", .19)], ("unnamed 1", .22), [None]),                      # another figure
+    ([("Costco", .10), ("Customer B", .10)], ("unnamed 2", .10), [None, None]),  # two it could be
+    ([("Costco", None)], ("unnamed 2", .10), [None])])                          # the profile gives it no figure
+def test_a_share_under_another_label_goes_to_the_only_customer_of_that_figure(customers, share, got):
+    profile = {"customers": [{"name": n, "share": x, "quote": "of our revenue"} for n, x in customers]}
+    assert [x for _n, x, _q in _customers([_share(*share)], profile)] == got
+
+
+def test_a_figure_read_off_a_sentence_about_receivables_names_no_customer():
+    def shares(quote):
+        return [x for _n, x, _q in _customers([_share("unnamed 1", .12)], {"customers": [{"name": "Bolt", "share": .12, "quote": quote}]})]
+    assert shares("Bolt was 12% of accounts receivable.") == [None]
+    assert shares("Bolt was 12% of sales and 30% of accounts receivable.") == [.12]
+
+
+def test_two_confirmed_shares_of_one_figure_are_not_told_apart_by_it():
+    profile = {"customers": [{"name": "One Customer", "share": .1, "quote": "of our revenue"}]}
+    assert [x for _n, x, _q in _customers([_share("Customer A", .1), _share("Customer B", .1)], profile)] == [None]
+
+
 def _stored(src="AMKR"):
     return {r["dst_name"]: (r["share_pct"], r["snippet"], r["accession"]) for r in rawstore.get_all("chain_mentions")
             if r["src"] == src}

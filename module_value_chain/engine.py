@@ -542,24 +542,33 @@ def _confirmed_shares(rows: list[dict]) -> dict[str, list[dict]]:
 def _with_shares(profile: dict, shares: list[dict], names: dict | None = None) -> dict:
     """``profile`` with the confirmed share, and the sentence that states it, on each customer it names, and no other share:
     about a third of the shares the profile itself states were wrong (#2928). A share goes to one customer, the one of the
-    same key first (``_counterparty``), then a longer or shorter form of the name. ``quote`` stays the profile's own, which
+    same key first (``_counterparty``), then a longer or shorter form of the name, then the only one the profile gives that
+    figure, when one of the two names is a label ("Customer C", "unnamed 1"). ``quote`` stays the profile's own, which
     ``edge_quotes.refuse`` was written for; the share's sentence is ``share_quote``."""
-    from revenuechaser.rcdata.customer_shares import same_name
+    from revenuechaser.rcdata.customer_shares import one_figure, same_name
 
     def key(name: str) -> str:
         hit = aliases.resolve(name, names)
         return _counterparty({"dst_name": name, "dst_ticker": hit["ticker"] if hit else ""})
 
-    customers = [{**({"name": c} if isinstance(c, str) else c), "share": None} for c in profile.get("customers") or []
-                 if isinstance(c, (str, dict))]
+    stated = [{"name": c} if isinstance(c, str) else c for c in profile.get("customers") or [] if isinstance(c, (str, dict))]
+    customers = [{**c, "share": None} for c in stated]
+
+    def give(c: dict, s: dict) -> None:
+        left.remove(s)
+        c.update(share=s["share"], share_quote=s["quote"], accession=s["accession"])
+
     left = [s for s in shares if s["name"]]
     for same in (lambda a, b: key(a) == key(b), same_name):
         for c in customers:
             name = str(c.get("name") or "").strip()
             s = next((s for s in left if same(name, s["name"])), None) if name and c["share"] is None else None
             if s is not None:
-                left.remove(s)
-                c.update(share=s["share"], share_quote=s["quote"], accession=s["accession"])
+                give(c, s)
+    pairs = [(c, s) for c, own in zip(customers, stated) for s in left if c["share"] is None and one_figure(own, s)]
+    for c, s in pairs:
+        if sum(x is c for x, _s in pairs) == 1 and sum(x is s for _c, x in pairs) == 1:
+            give(c, s)
     return {**profile, "customers": customers}
 
 

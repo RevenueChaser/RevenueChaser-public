@@ -177,6 +177,17 @@ def _near(a: float, b: float) -> bool:
     return abs(a - b) <= NEAR
 
 
+def one_figure(own: dict, share: dict) -> bool:
+    """Whether a profile's customer ``own`` (``{name, share, quote}``) is the party of the confirmed ``share``: the same
+    figure, not two different names or letters, and the profile's figure not read off a sentence about receivables only."""
+    name, quote = str(own.get("name") or "").strip(), str(own.get("quote") or "")
+    if not name or not isinstance(own.get("share"), (int, float)) or not _near(own["share"], share["share"]):
+        return False
+    if not _one_party(name, str(share["name"])):
+        return False
+    return not re.search(r"receivable", quote, re.I) or bool(re.search(r"revenue|sales", quote, re.I))
+
+
 def _bound(figure: str, quote: str) -> bool:
     """The figure is given as a bound ("more than 10%", "10% or more"); "approximately 23%" is a figure. Read without
     blanks, because a filing's text may split a word ("g reater than 3 %")."""
