@@ -6,14 +6,15 @@ NextEra's own figures (read on 23 Dec 2026). Here ``P`` is such a parent and ``S
 """
 from __future__ import annotations
 
+import gzip
 from datetime import date
 
 import pytest
 
 from revenuechaser.core.providers import sec_edgar
-from revenuechaser.rcdata import ops
+from revenuechaser.rcdata import ops, retried_issues
 from revenuechaser.rcdata.build import base
-from revenuechaser.rcdata.build.fundamentals import co_filer, companyfacts, filings
+from revenuechaser.rcdata.build.fundamentals import co_filer, companyfacts, filings, sec_index
 
 from . import fund_fixture as fx
 from .sec_answers import MISSING_HEADERS, MISSING_OBJECT
@@ -134,10 +135,10 @@ def test_figures_that_are_not_the_parents_are_refused(sec, scale, words):
 DAYS = ("2025-12-31", "2025-09-30", "2025-06-30", "2025-03-31", "2024-12-31")
 
 
-def _sheet(accn: str, filed: str, values: dict[str, int | list[int]]) -> dict:
+def _sheet(accn: str, filed: str, values: dict[str, int | list[int]], unit: str = "USD") -> dict:
     """A facts answer of one report: ``values`` of ``{concept: its value on the first of DAYS}``, or a list with one
     value for each of the first days."""
-    return {"facts": {"us-gaap": {concept: {"units": {"USD": [
+    return {"facts": {"us-gaap": {concept: {"units": {unit: [
         fx._fact(val, day, accn, filed, "10-Q", "Q2", 2026)
         for day, val in zip(DAYS, vals if isinstance(vals, list) else [vals])]}} for concept, vals in values.items()}}}
 
@@ -161,7 +162,7 @@ def test_a_near_twins_figures_inside_the_rounding_are_refused(shared, parent, tw
     found = _sheet(Q3, "2026-10-21", {**lines, "NetIncomeLoss": twin[0], "StockholdersEquity": twin[1]})
     why, counts = co_filer.refusal(own, co_filer.of_accession(found, Q3))
     assert why is not None and "0 of 2 net income and equity values" in why
-    assert counts == {"compared": 24, "equal": 22, "owner_compared": 2, "owner_equal": 0}
+    assert counts.items() >= {"compared": 24, "equal": 22, "owner_compared": 2, "owner_equal": 0}.items()
 
 
 def test_a_near_twin_that_reports_in_a_larger_unit_is_refused():
@@ -173,7 +174,7 @@ def test_a_near_twin_that_reports_in_a_larger_unit_is_refused():
     found = _sheet(Q3, "2026-10-21", {concept: round(val, -6) for concept, val in twin.items()})
     why, counts = co_filer.refusal(own, co_filer.of_accession(found, Q3))
     assert why is not None and "0 of 2 net income and equity values" in why
-    assert counts == {"compared": 24, "equal": 22, "owner_compared": 2, "owner_equal": 0}
+    assert counts.items() >= {"compared": 24, "equal": 22, "owner_compared": 2, "owner_equal": 0}.items()
 
 
 def test_a_near_twin_that_reports_in_a_smaller_unit_is_refused():
@@ -185,17 +186,18 @@ def test_a_near_twin_that_reports_in_a_smaller_unit_is_refused():
     found = _sheet(Q3, "2026-10-21", {**twin, "NetIncomeLoss": 19_920_000, "StockholdersEquity": 79_680_000})
     why, counts = co_filer.refusal(own_body, co_filer.of_accession(found, Q3))
     assert why == "0 of 24 values equal the company's own"
-    assert counts == {"compared": 24, "equal": 0, "owner_compared": 2, "owner_equal": 0}
+    assert counts.items() >= {"compared": 24, "equal": 0, "owner_compared": 2, "owner_equal": 0}.items()
 
 
 @pytest.mark.parametrize("days, equal, why", [
     (5, 3, None), (4, 2, "2 of 4 net income and equity values equal the company's own")])
 def test_more_than_half_of_the_owner_values_must_be_equal(days, equal, why):
-    lines = {f"Line{i}": 1_234_567 + i for i in range(20)}
-    equity = [7_654_321 + n for n in range(days)]
+    """One of the owner values is an equal net income, the others are equity."""
+    lines = {**{f"Line{i}": 1_234_567 + i for i in range(20)}, "NetIncomeLoss": 8_765_432}
+    equity = [7_654_321 + n for n in range(days - 1)]
     own = _sheet(Q1, "2026-04-23", {**lines, "StockholdersEquity": equity})
     found = _sheet(Q3, "2026-10-21", {**lines, "StockholdersEquity": [
-        val if n < equal else 2 * val for n, val in enumerate(equity)]})
+        val if n < equal - 1 else 2 * val for n, val in enumerate(equity)]})
     said, counts = co_filer.refusal(own, co_filer.of_accession(found, Q3))
     assert (counts["owner_compared"], counts["owner_equal"]) == (days, equal)
     assert said == why
@@ -209,8 +211,159 @@ def test_six_in_ten_of_the_values_must_be_equal(equal, why):
     found = _sheet(Q3, "2026-10-21", {**{concept: val if i < equal - 2 else 2 * val
                                          for i, (concept, val) in enumerate(lines.items())}, **owner})
     said, counts = co_filer.refusal(own, co_filer.of_accession(found, Q3))
-    assert counts == {"compared": 20, "equal": equal, "owner_compared": 2, "owner_equal": 2}
+    assert counts.items() >= {"compared": 20, "equal": equal, "owner_compared": 2, "owner_equal": 2}.items()
     assert said == why
+
+
+INCOME, INCOME_COMMON = "NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic"
+EQUITY, MINORITY = "StockholdersEquity", "MinorityInterest"
+SAME = {f"Line{i}": 1_234_567 + i for i in range(20)}        # twenty lines that are no owner value
+
+
+def _joined(*bodies: dict) -> dict:
+    """One facts answer with the facts of ``bodies``, in their order."""
+    gaap: dict = {}
+    for body in bodies:
+        for concept, c in body["facts"]["us-gaap"].items():
+            for unit, items in c["units"].items():
+                gaap.setdefault(concept, {"units": {}})["units"].setdefault(unit, []).extend(items)
+    return {"facts": {"us-gaap": gaap}}
+
+
+def _compared(own: dict, found: dict) -> tuple[str | None, dict]:
+    """``co_filer.refusal`` of two sets of values (``_sheet``), whole answers taken as they are."""
+    own = own if "facts" in own else _sheet(Q1, "2026-04-23", own)
+    found = found if "facts" in found else _sheet(Q3, "2026-10-21", found)
+    return co_filer.refusal(own, co_filer.of_accession(found, Q3))
+
+
+def test_a_near_twin_with_the_parents_equity_and_minority_interest_is_refused_for_its_net_income():
+    """Vornado's partnership in 2012: equity and minority interest are the trust's numbers, net income is not."""
+    own = {**SAME, INCOME: 251_522, EQUITY: 6_828_316, MINORITY: 680_131}
+    why, counts = _compared(own, {**own, INCOME: 270_667})
+    assert (counts["owner_compared"], counts["owner_equal"]) == (3, 2)
+    assert why == "0 of 1 net income values equal the company's own"
+
+
+def test_a_report_with_no_net_income_value_compared_is_refused():
+    why, counts = _compared({**SAME, MINORITY: 680_131}, {**SAME, MINORITY: 680_131, INCOME: 131_928})
+    assert (counts["owner_compared"], counts["owner_equal"]) == (1, 1)
+    assert why == "0 of 0 net income values equal the company's own"
+
+
+def test_net_income_that_differs_under_the_other_tag_is_refused():
+    why, _ = _compared({**SAME, INCOME_COMMON: 251_522, EQUITY: 6_828_316},
+                       {**SAME, INCOME: 270_667, EQUITY: 6_828_316})
+    assert why == "0 of 1 net income values equal the company's own"
+
+
+def test_the_other_net_income_tag_does_not_help_a_value_that_differs_under_its_own():
+    own = {**SAME, INCOME: 251_522, INCOME_COMMON: 270_667, EQUITY: 6_828_316, MINORITY: 680_131}
+    why, _ = _compared(own, {**SAME, INCOME: 270_667, EQUITY: 6_828_316, MINORITY: 680_131})
+    assert why == "0 of 1 net income values equal the company's own"
+
+
+def test_net_income_that_is_equal_under_the_other_tag_is_taken():
+    """Entergy tags NetIncomeLoss where its earlier reports tagged the income available to common stockholders."""
+    why, counts = _compared({**SAME, INCOME_COMMON: [251_522, 260_000], EQUITY: 6_828_316},
+                            {**SAME, INCOME: [251_522, 260_000], EQUITY: 6_828_316})
+    assert why is None
+    assert (counts["compared"], counts["owner_compared"]) == (21, 1)                 # counted for net income alone
+
+
+@pytest.mark.parametrize("tag, income", [(INCOME, (2, 1)), (INCOME_COMMON, (2, 1))])
+def test_the_counts_say_how_many_net_income_values_are_equal(tag, income):
+    """Under the same tag, and under the other one when the same has none."""
+    _, counts = _compared({**SAME, tag: [251_522, 260_000], EQUITY: [6_828_316, 6_900_000]},
+                          {**SAME, INCOME: [251_522, 270_667], EQUITY: [6_828_316, 6_900_000]})
+    assert (counts["income_compared"], counts["income_equal"]) == income
+
+
+def test_half_of_the_net_income_values_equal_is_enough():
+    """SL Green restated two of four in November 2026."""
+    own = {**SAME, INCOME: [251_522, 260_000, 270_000, 280_000], EQUITY: 6_828_316}
+    why, counts = _compared(own, {**own, INCOME: [251_522, 260_000, 271_111, 281_111]})
+    assert why is None and (counts["owner_compared"], counts["owner_equal"]) == (5, 3)
+
+
+def test_less_than_half_of_the_net_income_values_equal_is_refused():
+    own = {**SAME, INCOME: [251_522, 260_000, 270_000, 280_000], EQUITY: [6_828_316, 6_900_000, 7_000_000]}
+    why, counts = _compared(own, {**own, INCOME: [251_522, 261_111, 271_111, 281_111]})
+    assert (counts["owner_compared"], counts["owner_equal"]) == (7, 4)
+    assert why == "1 of 4 net income values equal the company's own"
+
+
+def test_a_report_with_no_owner_value_compared_is_refused():
+    why, counts = _compared(SAME, {**SAME, INCOME: 251_522})
+    assert counts["equal"] == counts["compared"] == 20
+    assert why == "0 of 0 net income and equity values equal the company's own"
+
+
+def test_two_reports_in_the_same_unit_get_no_allowance_on_any_line():
+    """Both in whole millions but for two of the own values, each within half a million of the found one."""
+    lines = {f"Line{i}": (i + 3) * 1_000_000 for i in range(18)}
+    owner = {INCOME: 40_000_000, EQUITY: 50_000_000}
+    own = {concept: val + (400_000 if i < 2 else 0) for i, (concept, val) in enumerate(lines.items())}
+    found = {concept: val + (5_000_000 if i >= 11 else 0) for i, (concept, val) in enumerate(lines.items())}
+    why, counts = _compared({**own, **owner}, {**found, **owner})
+    assert (counts["compared"], counts["equal"]) == (20, 11)
+    assert why == "11 of 20 values equal the company's own"
+
+
+@pytest.mark.parametrize("newest_first", [True, False])
+def test_the_comparison_uses_the_companys_newest_filing_of_a_period(newest_first):
+    found = {**SAME, INCOME: 251_522, EQUITY: 6_828_316}
+    reports = [_sheet(Q1, "2026-04-23", found),
+               _sheet("0000753308-26-000005", "2026-02-13", {concept: 2 * val for concept, val in found.items()})]
+    why, counts = _compared(_joined(*(reports if newest_first else reports[::-1])), found)
+    assert why is None and counts["equal"] == counts["compared"] == 22
+
+
+@pytest.mark.parametrize("concept", [EQUITY, MINORITY, INCOME_COMMON])
+def test_each_owner_concept_counts(concept):
+    """One of two net income values is equal, a tie: the equal value of ``concept`` decides."""
+    own = {**SAME, INCOME: [251_522, 260_000], concept: 680_131}
+    why, counts = _compared(own, {**own, INCOME: [251_522, 270_667]})
+    assert why is None and (counts["owner_compared"], counts["owner_equal"]) == (3, 2)
+
+
+def test_only_dollars_get_the_rounding_allowance():
+    """Ten dollar lines are equal through the allowance; nine share counts, as near, are not."""
+    dollars = {f"Line{i}": (i + 3) * 1_000_000 + 400_000 for i in range(10)}
+    shares = {f"Shares{i}": (i + 3) * 1_000_000 + 400_000 for i in range(9)}
+    owner = {INCOME: 40_000_000, EQUITY: 50_000_000}
+
+    def report(accn, filed, digits):
+        return _joined(_sheet(accn, filed, {**{c: round(v, digits) for c, v in dollars.items()}, **owner}),
+                       _sheet(accn, filed, {c: round(v, digits) for c, v in shares.items()}, "shares"))
+    why, counts = _compared(report(Q1, "2026-04-23", 0), report(Q3, "2026-10-21", -6))
+    assert (counts["compared"], counts["equal"]) == (21, 12)
+    assert why == "12 of 21 values equal the company's own"
+
+
+def test_the_same_concept_and_day_in_two_units_are_two_values():
+    dollars = {**{f"Line{i}": 1_234_567 + i for i in range(10)}, INCOME: 251_522, EQUITY: 6_828_316}
+    shares = {f"Line{i}": 333 + i for i in range(10)}
+
+    def report(accn, filed):
+        return _joined(_sheet(accn, filed, dollars), _sheet(accn, filed, shares, "shares"))
+    why, counts = _compared(report(Q1, "2026-04-23"), report(Q3, "2026-10-21"))
+    assert why is None and counts["equal"] == counts["compared"] == 22
+
+
+@pytest.mark.parametrize("values, unit", [
+    ([3_000_000] * 9 + [1_200_000], 1_000_000), ([3_000_000] * 8 + [1_200_000] * 2, 100_000),
+    ([1_200_000] * 9 + [1_234_000], 100_000), ([1_234_000] * 9 + [1_234_567], 1_000),
+    ([1_234_000] * 8 + [1_234_567] * 2, 0), ([], 0)])
+def test_the_unit_of_a_report_is_the_one_nine_in_ten_of_its_values_are_whole_in(values, unit):
+    assert co_filer._step(values) == unit
+
+
+@pytest.mark.parametrize("lines, why", [
+    (18, None), (17, "only 19 values can be compared with the company's own")])
+def test_twenty_values_are_enough_to_compare(lines, why):
+    own = {**dict(list(SAME.items())[:lines]), INCOME: 251_522, EQUITY: 6_828_316}
+    assert _compared(own, own)[0] == why
 
 
 def test_a_report_with_too_little_to_compare_is_refused():
@@ -239,7 +392,8 @@ def test_values_rounded_to_whole_millions_still_agree():
     scale = {**HUNDRED_THOUSANDS, "NetIncomeLoss": 1_000_000, "StockholdersEquity": 1_000_000}
     own, found = _body(P, "AMERICAN ELECTRIC POWER", OWN, scale), _in_whole_millions(scale)
     why, counts = co_filer.refusal(own, found)
-    assert why is None and counts == {"compared": 24, "equal": 24, "owner_compared": 4, "owner_equal": 4}
+    assert why is None
+    assert counts.items() >= {"compared": 24, "equal": 24, "owner_compared": 4, "owner_equal": 4}.items()
     off = next(f for f in found["Revenues"]["USD"] if f["end"] == "2025-09-30")
     rounded, off["val"] = off["val"], _value("Revenues", "2025-09-30") * 100_000 - 200_000
     assert co_filer.refusal(own, found)[1]["equal"] == 23           # 200,000 off and not a whole million: not rounding
@@ -254,7 +408,7 @@ def test_owner_values_get_no_rounding_allowance():
     own = _body(P, "AMERICAN ELECTRIC POWER", OWN, HUNDRED_THOUSANDS)
     why, counts = co_filer.refusal(own, _in_whole_millions(HUNDRED_THOUSANDS))
     assert why is not None and "0 of 4 net income and equity values" in why
-    assert counts == {"compared": 24, "equal": 20, "owner_compared": 4, "owner_equal": 0}
+    assert counts.items() >= {"compared": 24, "equal": 20, "owner_compared": 4, "owner_equal": 0}.items()
 
 
 def test_a_zero_on_both_sides_is_not_counted():
@@ -509,6 +663,50 @@ def test_the_issue_of_an_unreadable_file_is_closed_when_the_file_reads_again(sec
     assert _open_issues() == []
 
 
+def test_a_refused_report_stays_open_on_a_day_its_search_fails(sec):
+    """A co-filer that does not answer says nothing about the figures that were refused the day before."""
+    index = _index(("20261109", [(P, "NEXTERA ENERGY INC", Q3), (S, "FLORIDA POWER & LIGHT CO", Q3)]))
+    _stored(sec, {}, index, listed=((Q1, "2026-04-23"),))
+    there, facts = list(sec.routes), f"companyfacts/CIK{int(S):010d}.json"
+    report, key = (Q3, "2026-11-09", OCTOBER[2]), f"{P}:{Q3}"
+    sec.add(facts, _body(S, "FLORIDA POWER & LIGHT CO", [report], 0.4))
+    fx.run(companyfacts.NAME, "2026-11-10")
+    assert _open_issues() == [("co_filer_refused", key)]
+    sec.routes[:] = there
+    sec.add(facts, "gateway timeout", status=504)
+    fx.run(companyfacts.NAME, "2026-11-11")
+    assert _open_issues() == [("co_filer_refused", key), ("co_filer_search_failed", key)]
+    sec.routes[:] = there
+    sec.add(facts, _body(S, "FLORIDA POWER & LIGHT CO", [report]))
+    fx.run(companyfacts.NAME, "2026-11-12")
+    assert _revenue("2026-09-30") == [(_value("Revenues", "2026-09-30"), Q3)]
+    assert _open_issues() == []
+
+
+def test_the_issue_of_a_report_that_is_no_longer_looked_for_is_closed(sec):
+    """Filed on 7 Oct 2025: 399 days old on the first run and searched, 401 on the second and not."""
+    old = ("0000753308-25-000070", "2025-10-07", ["2025-06-30", "2025-09-30"])
+    _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [old], 0.4)},
+            _index(("20251007", [(P, "NEXTERA ENERGY INC", old[0]), (S, "FLORIDA POWER & LIGHT CO", old[0])])),
+            listed=((old[0], old[1]), (Q1, "2026-04-23")))
+    fx.run(companyfacts.NAME, "2026-11-10")
+    assert _open_issues() == [("co_filer_refused", f"{P}:{old[0]}")]
+    before = len(sec.calls("companyfacts"))
+    fx.run(companyfacts.NAME, "2026-11-12")
+    assert len(sec.calls("companyfacts")) == before
+    assert _open_issues() == []
+
+
+def test_issues_that_cannot_be_closed_do_not_end_the_run(sec, monkeypatch):
+    def broken(*args, **kwargs):
+        raise OSError("the ops store does not answer")
+    _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [OCTOBER])}, JOINT)
+    monkeypatch.setattr(retried_issues, "resolve", broken)
+    check = fx.run(companyfacts.NAME, "2026-11-10")
+    assert check["result"] == "changed" and "the ops store does not answer" in check["note"], check
+    assert _revenue("2026-09-30") == [(_value("Revenues", "2026-09-30"), Q3)]
+
+
 def test_the_search_stops_when_the_sec_keeps_failing(sec, monkeypatch):
     monkeypatch.setattr(co_filer, "MAX_FAILED", 1)
     taken = _two_companies(sec, {})
@@ -546,6 +744,19 @@ def test_filing_lists_that_cannot_be_read_do_not_fail_the_run(sec, monkeypatch):
     assert check["result"] in ("changed", "unchanged") and "filing lists cannot be read" in check["note"], check
 
 
+def test_the_issue_of_the_filing_lists_is_closed_when_they_read_again(sec, monkeypatch):
+    def broken(companies, as_of):
+        raise ValueError("not a Parquet file")
+    _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [OCTOBER])}, JOINT,
+            listed=((Q1, "2026-04-23"), (Q3, "2026-10-21")))
+    with monkeypatch.context() as patch:
+        patch.setattr(co_filer, "listed", broken)
+        fx.run(companyfacts.NAME, "2026-11-10")
+    assert [kind for kind, _ in _open_issues()] == ["co_filer_search_failed"]
+    fx.run(companyfacts.NAME, "2026-11-11")
+    assert _open_issues() == []
+
+
 def test_a_day_whose_index_is_not_there_writes_no_report_off(sec):
     _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [OCTOBER])}, JOINT,
             listed=((Q1, "2026-04-23"), (Q3, "2026-10-21")))
@@ -577,6 +788,29 @@ def test_a_report_the_index_of_its_day_does_not_list_is_written_off_with_an_issu
     mark = base.read_raw_json(companyfacts.cik_dir(P) / "co_filer" / f"{Q3}.none.json")
     assert mark["why"] == "not in the daily index of 2026-10-21"
     assert _open_issues() == [("co_filer_search_failed", f"{P}:{Q3}")] and _asked(sec, S) == 0
+
+
+def test_an_index_without_a_quarterly_or_annual_report_is_an_index(sec):
+    """It was read and does not list the report: not the same as a day that has no index."""
+    _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [OCTOBER])},
+            {"20261021": fx.daily_index([(S, "FLORIDA POWER & LIGHT CO", "8-K", "20261021", "0000037634-26-000009")])},
+            listed=((Q1, "2026-04-23"), (Q3, "2026-10-21")))
+    fx.run(companyfacts.NAME, "2026-11-10")
+    mark = companyfacts.cik_dir(P) / "co_filer" / f"{Q3}.none.json"
+    assert mark.exists() and base.read_raw_json(mark)["why"] == "not in the daily index of 2026-10-21"
+    assert _open_issues() == [("co_filer_search_failed", f"{P}:{Q3}")] and _asked(sec, S) == 0
+
+
+@pytest.mark.parametrize("stored", [gzip.compress(JOINT["20260724"].encode())[:40], b""], ids=["cut", "empty"])
+def test_a_damaged_index_of_one_day_does_not_stop_the_report_of_another(sec, stored):
+    _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [JULY, OCTOBER])}, JOINT)
+    path = sec_index.raw_path(date(2026, 7, 24))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(stored)
+    fx.run(companyfacts.NAME, "2026-11-10")
+    folder = companyfacts.cik_dir(P) / "co_filer"
+    assert (folder / f"{Q3}.json.gz").exists() and not list(folder.glob(f"{Q2}.*"))  # July is not written off
+    assert _open_issues() == [("co_filer_search_failed", f"{P}:{Q2}")]
 
 
 def test_an_index_in_another_shape_is_asked_once_a_run(sec):
