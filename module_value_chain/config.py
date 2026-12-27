@@ -87,6 +87,7 @@ PRIVATE_ALLOWED = frozenset({
 PRIVATE_DENIED = {
     "brain": "row 10: PHVS's BRAIN is BRAIN Biotech AG, the funds hold Brain Corp",
     "tcs": "row 64: NMIH's TCS is Tata Consultancy Services, the funds hold TCS Group Holding (Tinkoff)",
+    "openai foundation": "#3023: the nonprofit over OpenAI Group PBC, a legal entity of its own",
 }
 #: Below this the funds' mark says nothing (taken-private stubs and CVRs at $0, rows 17, 22-25, 35, 37).
 PRIVATE_MIN_USD = 1_000_000

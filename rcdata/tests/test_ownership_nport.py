@@ -302,8 +302,8 @@ def _two_funds_private() -> dict:
             "IDENTIFIERS": []}
 
 
-def _built_private(sets, monkeypatch) -> duckdb.DuckDBPyConnection:
-    sets.routes.insert(0, (FOLDER + NEW, _zip(PRIVATE_TABLES, _two_funds_private()), 200, {}))
+def _built_private(sets, monkeypatch, rows: dict | None = None) -> duckdb.DuckDBPyConnection:
+    sets.routes.insert(0, (FOLDER + NEW, _zip(PRIVATE_TABLES, rows or _two_funds_private()), 200, {}))
     _run()
     monkeypatch.setattr(nport, "_spine_etfs", lambda: [("GRW", "S000000001")])
     monkeypatch.setattr(common, "spine_cusips", lambda: {"594918104": "MSFT"})
@@ -321,6 +321,24 @@ def test_a_private_company_is_served_per_company_key_from_each_series_newest_rep
         ("2026q3", "anthropic", "ANTHROPIC PBC", 2, 550.0, date(2026, 6, 30), date(2026, 7, 31),
          date(2026, 8, 28), 3, "ANTHROPIC PBC | Anthropic PBC | Anthropic PBC SER F-1 CVT PFD PP")]
     assert nport.PRIVATE in nport.DATASET.tables
+
+
+def test_two_spellings_of_one_company_are_one_row_and_a_fund_that_writes_both_counts_once(sets, monkeypatch):
+    """#3023: Crusoe's chip showed 192M of 404M, because "Crusoe Energy Systems" was a second key."""
+    rows = _two_funds_private()
+    names = {"4": "CRUSOE ENERGY SYSTEMS LLC", "1": "Crusoe Inc.", "2": "CRUSOE ENERGY SYSTEMS LLC"}
+    rows["FUND_REPORTED_HOLDING"] = [(*r[:2], names[r[1]], *r[3:]) for r in rows["FUND_REPORTED_HOLDING"]
+                                     if r[1] in names]
+    con = _built_private(sets, monkeypatch, rows)
+    assert con.execute(f"SELECT company_key, funds, value_usd, issuer_names FROM {nport.PRIVATE}").fetchall() == [
+        ("crusoe", 2, 550.0, "CRUSOE ENERGY SYSTEMS LLC | Crusoe Inc.")]
+
+
+def test_a_new_alias_restates_the_private_table_without_new_data(monkeypatch):
+    """#3023: the name rules live outside the build package, so their change must be in the dataset's fingerprint."""
+    before = dirty.dataset_fingerprint(nport.DATASET)
+    monkeypatch.setitem(nport.private_names.ALIASES, "newco robotics systems", "newco robotics")
+    assert dirty.dataset_fingerprint(nport.DATASET) != before
 
 
 def test_a_quarter_without_the_private_file_serves_an_empty_private_table(sets, monkeypatch):

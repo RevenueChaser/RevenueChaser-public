@@ -208,6 +208,18 @@ def test_a_setting_is_one_part_of_the_boards_run(out):
     assert not path.exists()
 
 
+def test_a_run_on_a_day_without_a_session_is_dated_by_its_prices(out, monkeypatch):
+    """#3024: run on Saturday 26 Dec 2026 over the prices of the 24th, the board said its data was of the 26th."""
+    html, _ = out
+    ran = "2026-12-26T11:48:30.437020+00:00"
+    monkeypatch.setattr(engine, "run", lambda **kw: _run(as_of=ran, generated_at=ran, prices_through="2026-12-24"))
+    runners.run_comovement(None, no_fetch=True)
+    runners.run_comovement_variant(None, view="all", benchmark="qqq", horizon=5, window=126)
+    files = [_read(p) for p in (v2_envelope.envelope_path(html), v2_parts.part_path(html, "comove-top"),
+                                v2_parts.part_path(html, "co-v-all-qqq-5-126"))]
+    assert [f["data_asof"] for f in files] == ["2026-12-24"] * 3
+
+
 def test_a_setting_on_newer_prices_says_its_own_day(out, monkeypatch):
     """The prices build can add a session between the board's Fetch and a press."""
     html, _ = out
@@ -219,7 +231,8 @@ def test_a_setting_on_newer_prices_says_its_own_day(out, monkeypatch):
                                          v2_envelope.envelope_path(html)))
     assert part["data"]["head"]["prices_through"] == "2026-09-18"
     assert envelope["data"]["head"]["prices_through"] == "2026-09-17"
-    assert part["run_id"] == envelope["run_id"] and part["data_asof"] != envelope["data_asof"]
+    assert part["run_id"] == envelope["run_id"]
+    assert (part["data_asof"], envelope["data_asof"]) == ("2026-09-18", "2026-09-17")
 
 
 @pytest.mark.parametrize("over", [{}, {"benchmark": "off", "benchmark_applied": False}, {"clusters": {}, "cuts": []}])
