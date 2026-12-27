@@ -180,6 +180,13 @@ def test_a_company_that_could_not_be_scored_is_named_in_the_runs_row(board, monk
     assert not _rows("subject = 'T07'")
 
 
+@pytest.mark.parametrize("names, failed, stops", [(19, 1, False), (19, 2, True), (1, 1, True), (400, 20, False), (400, 21, True)])
+def test_one_name_that_always_fails_does_not_cost_a_thin_day(names, failed, stops):
+    sources = {**{key: {"stored": names} for key in ("ohlc", "reported", "estimates")}, "screener": {"none": 0}}
+    run = {"names": names, "not_scored": ["T"] * failed, "input_sources": sources}
+    assert bool(record.problem({"2026-12-23": run})) is stops
+
+
 def test_the_cap_of_a_day_is_counted_a_day(board, monkeypatch):
     """The gates' cap is the page's for one day: a report of another day takes no place, and a name past it is scored still."""
     monkeypatch.setattr(pl, "MAX_DEEP_CHECKS_PER_DAY", 21)

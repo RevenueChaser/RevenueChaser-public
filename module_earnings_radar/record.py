@@ -36,7 +36,7 @@ RULES = ("rule1_drivers", "rule2_guidance", "rule3_financial", "rule4_volatility
          "rule7_accounting", "rule8_sentiment")
 RESULTS = {"direction": "direction_score", "volatility_edge": "volatility_edge_score", "confidence": "confidence_score"}
 COMPONENTS = (*RULES, *RESULTS, "card")
-#: At most this share of a run's companies may fail, and from this many on every store must have answered for one of them.
+#: At most this share of a run's companies (or one) may fail, and from this many on every store must have answered for one of them.
 MAX_FAILED, MANY = 0.05, 20
 #: The run's own row stands under this subject; no company has it.
 RUN = "_RUN"
@@ -178,7 +178,7 @@ def problem(runs: dict[str, dict]) -> str | None:
     good. A run of a few names may well have no estimate or option row, so the stores are judged from ``MANY`` names on."""
     names = sum(run["names"] for run in runs.values())
     failed = sum(len(run["not_scored"]) for run in runs.values())
-    if failed > MAX_FAILED * names:
+    if failed == names or failed > max(1, MAX_FAILED * names):          # one name that always fails must not cost every thin day
         return f"{failed} of {names} companies could not be scored"
     if names < MANY:
         return None

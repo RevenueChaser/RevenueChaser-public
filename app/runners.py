@@ -441,7 +441,7 @@ def run_earnings_record(uw=None) -> dict:
     session, written to ``earnings_rule_record`` and nowhere else. The board's page is not read or written.
 
     Fails, and writes nothing, in the US session (a card then has no bars for a report of today), before the session's prices
-    are stored and when a store answered for no company; a later run completes the day. ``uw`` is unused: no provider is asked.
+    are stored, when a store answered for no company and when too many could not be scored; a later run completes the day. ``uw`` is unused: no provider is asked.
     """
     from revenuechaser.module_earnings_radar import record
 
