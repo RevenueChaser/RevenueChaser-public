@@ -133,7 +133,7 @@ def _trailing_years(annual: list[dict], quarterly: list[dict], ai: int | None) -
 
 def _debt_free(financials: dict, annual: list[dict], ai: int | None, ttm: dict | None) -> bool:
     """Decision B1 (avo, 17 Nov 2026): the Fundamentals rule (``module_fundamentals.debt``, #737) on this card's
-    record. A US-GAAP filer whose anchor year tags no debt and pays no interest, and so does every quarter after it
+    record. A US-GAAP filer whose anchor year tags no debt and no interest expense, and so does every quarter after it
     (up to the trailing year's balance-sheet quarter on a TTM card), owes nothing; anything else stays unknown."""
     if ai is None or financials.get("us_gaap") is False or not _debt.debt_free(annual[ai]):
         return False
@@ -331,8 +331,18 @@ def score_ticker(ticker: str, financials: dict, technical: dict, meta: dict | No
         capex = to_float(cur.get("capital_expenditure"))
     fcf = (ocf - capex) if (ocf is not None and capex is not None) else None
 
+    # R5 (#88), #266: the sector and industry are the spine's (UW's two levels); the vendor sector and industry in
+    # ``financials`` / ``meta`` never fill the card's own fields.
+    gics = _spine.gics_of(ticker, _spine.spine_gics([ticker]) if spine is None else spine)
+    sector = gics.sector
+    # C17 (card 4, #380 S6): a Financial Services or Real Estate name (the spine sector) cannot be compared on revenue,
+    # margin and FCF: it keeps its card and points, is flagged, and has no tier.
+    not_comparable = sector_rules.sector_status(sector) == sector_rules.NOT_COMPARABLE
+
     total_debt = to_float(cur.get("total_debt"))
-    if total_debt is None and _debt_free(financials, annual, ai, cur if trailing else None):
+    # #2994: a lender's debt stands under labels the rule does not read (deposits, repos), so for it no debt line is
+    # not "no debt" (ARR read -0.3 % of assets, Compustat about 84 %).
+    if total_debt is None and not not_comparable and _debt_free(financials, annual, ai, cur if trailing else None):
         total_debt = 0.0
         flags.append("debt_inferred_none")
     # Liquidity = cash + short-term investments, both from the anchor record (#187).
@@ -361,13 +371,6 @@ def score_ticker(ticker: str, financials: dict, technical: dict, meta: dict | No
     revenue = to_float(cur.get("revenue"))
     ps_ratio = _pos_div(market_cap, revenue)   # #2252 F7
 
-    # R5 (#88), #266: the sector and industry are the spine's (UW's two levels); the vendor sector and industry in
-    # ``financials`` / ``meta`` never fill the card's own fields.
-    gics = _spine.gics_of(ticker, _spine.spine_gics([ticker]) if spine is None else spine)
-    sector = gics.sector
-    # C17 (card 4, #380 S6): a Financial Services or Real Estate name (the spine sector) cannot be compared on revenue,
-    # margin and FCF: it keeps its card and points, is flagged, and has no tier.
-    not_comparable = sector_rules.sector_status(sector) == sector_rules.NOT_COMPARABLE
     if not_comparable:
         flags.append("sector_not_comparable")
 
@@ -1220,7 +1223,8 @@ RULES = {
 # 12: capex components, IFRS lines and partnership equity fill missing years (Fundamentals unknown-rules E4).
 # 13: C18 lane (RC-AG): accelerating unknown on suspicious growth (#2400), trailing year only when the quarters add up to the year (#2252 F1), zero FCF has no runway (F6), non-positive assets give no net-debt share (F7), ADRs leave as foreign (M1), 13F share above 100 % unknown and the QoQ change on one split basis (#2399), the unused market-cap range leaves the model identity (#2307).
 # 14: cash read from two more SEC tags where the mapped ones report nothing (sec_edgar._fill_cash, #2063 T13).
-SELECTION_VERSION = "14"
+# 15: no debt-free inference for Financial Services and Real Estate: net debt reads unknown there (#2994).
+SELECTION_VERSION = "15"
 # A run where more than this share of the tickers it attempted failed to score is not frozen:
 # the board is missing too much to stand for the day (#202 counts the errors).
 FREEZE_MAX_SCORE_ERROR_RATE = 0.01
