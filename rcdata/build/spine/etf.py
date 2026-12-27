@@ -189,10 +189,11 @@ def fund_name(*names) -> str | None:
 
 
 def holds_plain(mix: dict[str, float]) -> bool:
-    """Whether a fund's N-PORT mix rules out leverage and an inverse position: shares and bonds of about its own net
-    assets (borrowing gives more, held funds may be leveraged themselves) and not one derivative line, however small: a
-    swap's reported value is its gain, not its exposure."""
-    return "derivative" not in mix and 90.0 <= mix.get("equity", 0.0) + mix.get("debt", 0.0) <= 110.0
+    """Whether a fund's N-PORT mix speaks against leverage and an inverse position: shares and bonds of about its own
+    net assets (borrowing gives more, held funds may be leveraged themselves), none of them sold short, and not one
+    derivative line, however small: a swap's reported value is its gain, not its exposure."""
+    held = mix.get("equity", 0.0) + mix.get("debt", 0.0)
+    return "derivative" not in mix and "short" not in mix and 90.0 <= held <= 110.0
 
 
 def _flag(nc: bool, value) -> bool | None:
@@ -320,7 +321,10 @@ def nport_mix(series_ids: list[str]) -> dict[str, dict[str, float]]:
                    sum(CASE WHEN bucket = 'derivative' THEN abs(pct) ELSE pct END)
             FROM l GROUP BY 1, 2
             UNION ALL   -- each contract type on its own, for :data:`DERIVATIVE_CLASS`
-            SELECT series_id, 'd:' || asset_cat, sum(abs(pct)) FROM l WHERE bucket = 'derivative' GROUP BY 1, 2""",
+            SELECT series_id, 'd:' || asset_cat, sum(abs(pct)) FROM l WHERE bucket = 'derivative' GROUP BY 1, 2
+            UNION ALL   -- shares and bonds sold short, which the signed sums above hide (:func:`holds_plain`)
+            SELECT series_id, 'short', sum(abs(pct)) FROM l
+            WHERE pct < 0 AND bucket IN ('equity', 'debt') GROUP BY 1""",
             wanted).fetchall()
     finally:
         con.close()
@@ -448,7 +452,8 @@ def daily_tickers(tickers: list[str], as_of: date | None = None) -> dict[str, tu
 
 SHARES_X_CLOSE, NCEN_SERIES = "shares_x_close", "ncen_series"
 #: A share count this many times its level (either way) is no count yet, unless the size did not move with it (a split).
-#: The level is the median of the newest :data:`COUNT_SESSIONS` counts: a new count is the level from its third session.
+#: The level is the median of the newest :data:`COUNT_SESSIONS` counts: a new count is the level from its third session
+#: (sooner for a fund with fewer counts than that).
 COUNT_JUMP, COUNT_SESSIONS = 1.5, 5
 
 

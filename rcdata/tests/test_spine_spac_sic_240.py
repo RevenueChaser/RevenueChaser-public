@@ -288,7 +288,7 @@ def _filing_list(form: str, item: str):
 
 
 @pytest.mark.parametrize("form, item, want", [(None, None, "B"), ("8-K", "2.01", "B"), ("8-K", "5.06", "A")])
-def test_only_an_8k_item_506_in_the_stored_filing_list_puts_a_shell_code_in_tier_a(built_with, form, item, want):
+def test_an_8k_item_506_in_the_stored_filing_list_keeps_a_merged_shell_in_tier_a(built_with, form, item, want):
     """#3009: with no stored list a new blank check (FBLL, FFM) entered ``my_universe`` as a common stock."""
     if form:
         _filing_list(form, item)
@@ -302,22 +302,15 @@ def test_a_broken_filing_list_does_not_stop_the_spine_build(built_with):
     assert (_sec("CNA")["tier"], _sec("CNA")["security_type"]) == ("B", "spac")        # as with no stored list
 
 
-@pytest.mark.parametrize("broken", [False, True])
-def test_a_merged_company_whose_list_goes_missing_stays_a_common_stock(built_with, broken):
-    """#2750, #2791: a lost or broken list is no evidence that AASE is a shell again."""
-    path = _filing_list("8-K", "5.06")
-    built_with("002968", "9995")
-    assert _sec("CNA")["security_type"] == "common"
-    path.unlink()
-    if broken:
-        path.write_bytes(b"PAR1 cut off")
-    run_all("2026-10-28", names=[security.NAME])
-    assert (_sec("CNA")["tier"], _sec("CNA")["security_type"], _sec("CNA")["sic"]) == ("A", "common", "9995")
-
-
-def test_a_name_that_was_common_before_compustat_filed_it_under_9995_is_not_held(built_with):
-    """A new shell stands in the SEC file before Compustat has a code for it: common, then 9995, no list yet."""
+def test_with_no_readable_list_a_company_under_9995_stays_what_the_last_build_knew(built_with):
+    """#3009, #2750, #2791. A new shell stands in the SEC file before Compustat has a code for it: common, then 9995 and
+    no list, a SPAC. Once its 5.06 is read, a lost or broken list is no evidence that it is a shell again (AASE)."""
     import duckdb
+
+    def rebuilt() -> tuple:
+        run_all("2026-10-28", names=[security.NAME])
+        return _sec("CNA")["tier"], _sec("CNA")["security_type"]
+
     built_with("002968", None)
     assert (_sec("CNA")["security_type"], _sec("CNA")["sic"]) == ("common", None)
     snap = wrds.parquet_dir("wrds/sec_idhist") / "snapshot=2026-10-27" / "company.parquet"
@@ -326,5 +319,10 @@ def test_a_name_that_was_common_before_compustat_filed_it_under_9995_is_not_held
         con.execute(f"COPY (SELECT * REPLACE (CASE WHEN gvkey = '002968' THEN '9995' ELSE sic::VARCHAR END AS sic) "
                     f"FROM read_parquet('{snap}')) TO '{tmp}' (FORMAT parquet)")
     tmp.replace(snap)
-    run_all("2026-10-28", names=[security.NAME])
-    assert (_sec("CNA")["tier"], _sec("CNA")["security_type"]) == ("B", "spac")
+    assert rebuilt() == ("B", "spac")                   # common yesterday, but not under 9995
+    path = _filing_list("8-K", "5.06")
+    assert rebuilt() == ("A", "common")
+    path.unlink()
+    assert rebuilt() == ("A", "common")
+    path.write_bytes(b"PAR1 cut off")
+    assert rebuilt() == ("A", "common")

@@ -369,18 +369,23 @@ def _dead_funds(etfs: list[dict], as_of: date) -> set[str]:
 
 
 def _unpriced_stocks(stocks: list[dict], live: list[dict] | None, as_of: date) -> set[str]:
-    """The stocks that are no members because nothing prices them (#3009: MW, RZRA and TRCX are registered and listed,
-    but do not trade yet): :data:`DEAD_DAYS` days after they first entered, no row in Compustat's two newest years, by
-    their security or their ticker, and no Alpaca or Yahoo bar in those days. The bars are asked for members only, so a
-    new listing has that time to get its first one, and Compustat, which prices every listed stock, lets a dropped one
-    back in. The day it first entered comes from the changes table too, or it would come back the day after it left. A
-    source that is not on disk drops nothing."""
+    """The stocks that are no members because nothing ever priced them (#3009: MW, RZRA and TRCX are registered and
+    listed, but do not trade yet): :data:`DEAD_DAYS` days or more after they first entered, no row in Compustat's two
+    newest years, by their security or their ticker, and no Alpaca or Yahoo bar since the first of them entered. A stock
+    that has traded as a member is none of them, however long it is halted. The first day comes from the changes table
+    too, or a stock would come back the day after it left. Nothing is dropped without Compustat's file, or with no bar
+    source at all.
+
+    shortcut: Yahoo and Alpaca are asked for members only, so a dropped stock comes back by Compustat's first price or
+    a manual add; one that trades only where the Compustat pull does not look (over the counter) needs the add."""
     from datetime import timedelta
-    since = as_of - timedelta(days=DEAD_DAYS)
     came = [(r["ticker"], r["entered_on"]) for r in live or []]
     came += [(r["ticker"], r["as_of"]) for r in stage.live_rows(CHANGES, ["ticker", "change", "as_of"]) or []
              if r["change"] == ENTERED]
-    old = {t for t, day in came if day is not None and day <= since}
+    old: dict[str, date] = {}                                   # the first day of each ticker
+    for t, day in came:
+        if day is not None and day <= as_of - timedelta(days=DEAD_DAYS):
+            old[t] = min(day, old.get(t, day))
     files = etf_mod.secd_files(as_of)
     cand = [s for s in stocks if s["ticker"] in old]
     if not cand or not files:
@@ -394,7 +399,7 @@ def _unpriced_stocks(stocks: list[dict], live: list[dict] | None, as_of: date) -
     finally:
         con.close()
     rest = [s["ticker"] for s in cand if s["ticker"] not in known and f"{s['gvkey']}:{s['iid']}" not in known]
-    priced = priced_since(rest, since) if rest else set()
+    priced = priced_since(rest, min(old[t] for t in rest)) if rest else set()
     return set() if priced is None else set(rest) - priced
 
 

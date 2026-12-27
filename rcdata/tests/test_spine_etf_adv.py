@@ -165,7 +165,7 @@ def _counted(tic: str, *newest_first: tuple[float, float]) -> list[dict]:
             for i, (m, close) in enumerate(newest_first)]
 
 
-@pytest.mark.parametrize("days, aum", [
+COUNTS = (
     ([(4, 33), (2, 33), (2, 33), (2, 33), (2, 33)], 66e6),       # PBJA on 22 Dec 2026: the first doubled day
     ([(4, 33), (4, 33), (2, 33), (2, 33), (2, 33)], 66e6),       # ... on 23 Dec: the second
     ([(2, 33), (4, 33), (4, 33), (2, 33), (2, 33)], 66e6),       # ... on 24 Dec, corrected: today's count at once
@@ -175,12 +175,15 @@ def _counted(tic: str, *newest_first: tuple[float, float]) -> list[dict]:
     ([(4, 16.5), (2, 33), (2, 33), (2, 33), (2, 33)], 66e6),     # a 2-for-1 split: count doubles, size does not
     ([(4, 16.5), (4, 33), (2, 33), (2, 33), (2, 33)], 66e6),     # ... with the count a day before the price
     ([(4, 16.5), (2, 16.5), (2, 33), (2, 33), (2, 33)], 66e6),   # ... with the price a day before the count
-    ([(4, 33)], 132e6)])                                         # a first day has nothing to be compared with
-def test_a_share_count_that_jumps_waits_for_its_third_session(days, aum):
+    ([(4, 33)], 132e6))                                          # a first day has nothing to be compared with
+
+
+def test_a_share_count_that_jumps_waits_for_its_third_session():
     """#3005: Compustat gave twice the shares of nine funds on 22 and 23 Dec 2026 and took them back on 24 Dec; five
-    entered ``my_universe`` on the doubled size."""
-    put_secd(_counted("PBJA", *days))
-    assert etf.shares_x_close(["PBJA"]) == {"PBJA": (pytest.approx(aum), date(2026, 11, 2))}
+    entered ``my_universe`` on the doubled size. One test: the cases the rule must leave alone pass without it too."""
+    for days, aum in COUNTS:
+        put_secd(_counted("PBJA", *days))
+        assert etf.shares_x_close(["PBJA"]) == {"PBJA": (pytest.approx(aum), date(2026, 11, 2))}, days
 
 
 def test_the_window_and_the_recency_rule_are_the_numbers_the_plan_names():

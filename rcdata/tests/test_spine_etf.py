@@ -218,14 +218,16 @@ def test_ncens_flag_alone_does_not_outrank_a_report_of_plain_holdings(monkeypatc
     shapes = {"PLNX": [(99.3, "EC", "CORP"), (0.6, "STIV", "RF")],
               "SWPX": [(98.0, "EC", "CORP"), (0.4, "DE", None)],          # a swap's value is small beside its exposure
               "BRWX": [(125.0, "EC", "CORP")],                             # bought with borrowed money
-              "FNDX": [(98.0, "EC", "RF")]}                               # the leverage is in the held fund
-    _nport([(f"L{i}", f"S00009920{i}", day) for i in range(4)],
+              "FNDX": [(98.0, "EC", "RF")],                               # the leverage is in the held fund
+              "SHTX": [(150.0, "EC", "CORP"), (-50.0, "EC", "CORP")]}     # 100 % net, 200 % in the market
+    _nport([(f"L{i}", f"S00009920{i}", day) for i in range(5)],
            [(f"L{i}", *line) for i, lines in enumerate(shapes.values()) for line in lines])
     rows = _built_with(monkeypatch, http_mock, ncen_funds=[
         fx.ncen_fund("0001-26-000050", 3000009, f"S00009920{i}", f"Example Fund {t} ETF", inverse="Y",
                      monthly="50000000", ticker=t) for i, t in enumerate([*shapes, "NONE"])])
     assert {t: rows[t]["is_lev_inverse"] for t in [*shapes, "NONE"]} == {
-        "PLNX": False, "SWPX": True, "BRWX": True, "FNDX": True, "NONE": True}      # NONE: no report to ask
+        "PLNX": False, "SWPX": True, "BRWX": True, "FNDX": True, "SHTX": True,
+        "NONE": True}                                                       # no report to ask
     assert rows["PLNX"]["asset_class"] == "equity" and rows["PLNX"]["asset_class_source"] == "nport_mix"
 
 

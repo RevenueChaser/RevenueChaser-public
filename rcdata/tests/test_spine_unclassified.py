@@ -134,12 +134,10 @@ def test_a_former_shell_takes_the_secs_sector_not_the_shell_bucket(no_cna_gics, 
         sector, source, "common", "9995")
 
 
-@pytest.mark.parametrize("item", ["2.01", None])
-def test_a_shell_that_has_not_closed_or_has_no_list_stays_in_the_shell_bucket(no_cna_gics, built_with, item):
-    path = _filing_list("8-K", item or "5.06")
+def test_a_shell_with_no_stored_list_stays_in_the_shell_bucket(no_cna_gics, built_with):
+    path = _filing_list("8-K", "5.06")
     _sec_header(str(int(path.parent.name[4:])), "2834")
-    if item is None:
-        path.unlink()
+    path.unlink()
     built_with("002968", "9995")
     assert (_sec("CNA")["sector"], _sec("CNA")["security_type"]) == (SHELL_SPAC, "spac")
 
