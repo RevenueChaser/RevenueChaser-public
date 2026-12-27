@@ -200,6 +200,8 @@ FETCH_LIMIT_MIN = FETCH_CHAIN_WAIT_MIN + 60
 # the old 20 minutes gave up while a slow Fetch still had 40 minutes of its allotment left).
 EARNINGS_CHAIN_WAIT_MIN = FETCH_LIMIT_MIN
 EARNINGS_LIMIT_MIN = EARNINGS_CHAIN_WAIT_MIN + 60
+#: The record goes on without a Fetch that hangs: a wait past the 14:00 call ends inside the New York session, and the day is lost.
+RECORD_CHAIN_WAIT_MIN = 60
 
 
 def _build_args(kind: str, wait_s: int = BUILD_LOCK_WAIT_S) -> tuple[str, ...]:
@@ -575,7 +577,7 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "time at 14:00, for a day the first call refused; a session that stands is left as it is. The scoring "
                     "runs in the dashboard (POST /run/earnings_record, the one writer): the task only queues it and waits; "
                     "with the dashboard down it exits 1. Stored data only, no provider call.",
-        after="RC-Fetch-SectorRotation", chain_order_only=True, chain_wait_minutes=EARNINGS_CHAIN_WAIT_MIN,
+        after="RC-Fetch-SectorRotation", chain_order_only=True, chain_wait_minutes=RECORD_CHAIN_WAIT_MIN,
         settings=TaskSettings(time_limit_minutes=EARNINGS_LIMIT_MIN)),
 )
 _BY_NAME = {e.name: e for e in REGISTRY}

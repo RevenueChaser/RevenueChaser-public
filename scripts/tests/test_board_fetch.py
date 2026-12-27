@@ -126,6 +126,8 @@ def test_the_earnings_radars_daily_record_has_its_own_job_beside_the_boards_fetc
     by = {e.name: e for e in automations.REGISTRY}
     record, fetch = by["RC-Record-EarningsRadar"], by["RC-Fetch-EarningsRadar"]
     assert record.after == "RC-Fetch-SectorRotation" and record.chain_order_only and record.days == automations._WEEKDAYS and record.unit != fetch.unit
+    hour, minute = (int(x) for x in record.time.split(":"))
+    assert hour * 60 + minute + record.chain_wait_minutes < 14 * 60, "a Fetch that hangs must not hold the 14:00 call"
     assert record.tables_written == ("earnings_rule_record",) and record.time > by["RC-Fetch-ChartSetups"].time
 
 
