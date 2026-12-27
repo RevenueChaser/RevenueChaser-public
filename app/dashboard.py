@@ -35,7 +35,7 @@ from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.core.rawstore import StoreLockedError
 from revenuechaser.core.reporting_common import drop_board_data, payload_path
 from revenuechaser.rcdata import caps
-from . import column_fill
+from . import column_fill, number_check
 from . import runners
 from . import jobs
 from . import logview
@@ -3161,6 +3161,17 @@ def api_column_fill():
         return jsonify(ok=True, empty=column_fill.named())
     except Exception as exc:                # noqa: BLE001 - an unreadable ops store is an answer, not a 500
         logger.warning("column fill: %s", exc)
+        return jsonify(ok=False, error=type(exc).__name__)
+
+
+@app.route("/api/number-check")
+def api_number_check():
+    """The boards' numbers that contradict another stored number (``app/number_check.py``, #3026), for home-server's Grafana
+    Home. Read from the ops store only: nothing is checked here."""
+    try:
+        return jsonify(ok=True, **number_check.report())
+    except Exception as exc:                # noqa: BLE001 - an unreadable ops store is an answer, not a 500
+        logger.warning("number check: %s", exc)
         return jsonify(ok=False, error=type(exc).__name__)
 
 

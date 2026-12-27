@@ -319,6 +319,13 @@ know its datasets until its due step has run, so it takes them in the drain rath
   values before), `start` (empty the first time it was counted) or `listed` (on the list of columns empty on purpose, and
   filled again). home-server's Grafana Home reads it. The counts of the boards that a job writes to a file are in that
   job's record, `job_runs2.counts["fill"]`.
+- **`GET /api/number-check`** (#3026): `{ok, ran, truths: [{key, board, label, open_issue, state, why, compared, count,
+  flood, since, names: [{name, shown, expected}]}]}`, the numbers the boards show that contradict another stored number.
+  `app/number_check.py` (`RC-Check-Numbers`, daily 13:30 Amsterdam) compares six of them and keeps at most 20 names of
+  each; `count` is the whole number and `flood` says that too many fail to be the companies. `state` is `ok`, `named`,
+  `no input`, `old`, `failed` or `not run`; in the last four the names are those of the last day that judged. It reads the
+  served files and the boards' written pages, repairs nothing, and writes only this result, into the ops store. A repair of a
+  wrong number adds its check as one reader and one row of `TRUTHS`. home-server's Grafana Home reads the route.
 
 ### The needs routes (#290, renamed in #329)
 

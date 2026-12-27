@@ -562,6 +562,15 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "only queues it and waits; with the dashboard down it exits 1. Stored data only, no provider call.",
         after=FETCH_AFTER_PRICES, chain_wait_minutes=FETCH_CHAIN_WAIT_MIN,
         settings=TaskSettings(time_limit_minutes=FETCH_LIMIT_MIN)),
+    AutomationEntry(
+        name="RC-Check-Numbers", label="Board numbers check (daily)",
+        args=("-m", "revenuechaser.app.number_check"), time="13:30", unit_name="life-rc-check-numbers",
+        description="Compares six numbers the boards show with the same number worked out from other stored values (#3026, "
+                    "avo 26 Dec 2026): company market cap, a year against its quarters, 13F Price Δ, SPX Gamma's one-day "
+                    "range, the Earnings Radar's report day and the Credit Report's fund totals. The names that do not fit "
+                    "stand on Grafana Home. It reads only, repairs nothing and asks no provider. It waits up to an hour "
+                    "until nothing writes a store; still busy, or a build that starts meanwhile, ends it with exit 3.",
+        settings=TaskSettings(time_limit_minutes=100)),
 )
 _BY_NAME = {e.name: e for e in REGISTRY}
 
@@ -1225,9 +1234,10 @@ def map_result(code: int | None) -> tuple[str, str]:
 
 
 def _not_ready(e: AutomationEntry, code: int | None, tail: list[str]) -> str | None:
-    """What a timed board Fetch says when it started nothing (exit 3 of the two programs below, #2827), else ``None``:
+    """What a timed board Fetch says when it started nothing (exit 3 of the programs below, #2827), else ``None``:
     the reason its last line gave. Neither a failure nor a run."""
-    if code != 3 or e.args[1:2] not in (("revenuechaser.scripts.board_fetch",), ("revenuechaser.module_spx_gamma",)):
+    if code != 3 or e.args[1:2] not in (("revenuechaser.scripts.board_fetch",), ("revenuechaser.module_spx_gamma",),
+                                        ("revenuechaser.app.number_check",)):
         return None
     started = max((i for i, line in enumerate(tail) if _START_RE.match(line)), default=-1)
     # Not json.loads: a kept log line is cut at _TAIL_WIDTH.
