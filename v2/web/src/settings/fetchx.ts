@@ -190,6 +190,10 @@ export function dayState(c: Calendar, today: string, day: string, on: Record<str
   return (c.missing ?? []).includes(day) ? 'missing' : 'filled';
 }
 
+/** The rule of a day under the calendar's colours. A calendar without names per session knows only its missing days (#3064). */
+export const dayRule = (c: Calendar): string =>
+  `weekends and market holidays are not sessions${c.names_per_session ? '; a day is filled when 98% of the names with a stored price by then have one' : ''}`;
+
 export function countRange(c: Calendar, today: string, a: string, b: string, on: Record<string, boolean>, names: number): Counts {
   const n = { filled: 0, partly: 0, missing: 0, notoff: 0, offered: 0 };
   for (let d = D(a); d <= D(b); d = new Date(d.getTime() + DAY)) {

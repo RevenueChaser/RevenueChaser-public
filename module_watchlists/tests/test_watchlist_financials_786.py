@@ -270,7 +270,8 @@ def test_the_financials_tab_answers_one_row_per_us_listing(stubbed):
 def test_an_adr_has_no_eps_and_no_pe_and_keeps_the_rest(stubbed, monkeypatch):
     """#3037: the stored EPS is per ordinary share and BABA's price is of an ADS of eight, so 150 / 1.36 read as a P/E
     of 110. No ratio is stored, so an ADR of one share (ASML) is as unknown as BABA; a common stock keeps both."""
-    held = {"BABA": ("adr", 150.0, 1.36), "ASML": ("adr", 1000.0, 25.0), "KO": ("common", 70.0, 2.8)}
+    # ASML files no EPS here: the row has none either, so it does not say what an EPS is based on (#3056).
+    held = {"BABA": ("adr", 150.0, 1.36), "ASML": ("adr", 1000.0, None), "KO": ("common", 70.0, 2.8)}
     monkeypatch.setattr(board.read, "identity", lambda tickers=None: [
         {"ticker": t, "security_type": kind} for t, (kind, _price, _eps) in held.items()])
     monkeypatch.setattr(board.read, "latest_market", lambda *a, **k: {

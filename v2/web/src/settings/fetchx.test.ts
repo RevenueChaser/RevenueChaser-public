@@ -5,6 +5,7 @@ import {
   calKey,
   cells,
   countRange,
+  dayRule,
   dayState,
   estimate,
   isDefault,
@@ -87,6 +88,11 @@ describe('the Backfill calendar', () => {
     // only the sets the universe holds count: A alone is the whole of an A-only universe
     expect(dayState(C, '2026-12-10', '2026-12-03', { A: true }, 100)).toBe('partly');
     expect(dayState({ ...C, names_per_session: null, missing: ['2026-12-03'] }, '2026-12-10', '2026-12-03', on, 150)).toBe('missing');
+  });
+
+  it('says the 98% rule only under a calendar that counts names (#3064)', () => {
+    expect(dayRule(C)).toContain('98% of the names');
+    expect(dayRule({ ...C, names_per_session: null })).toBe('weekends and market holidays are not sessions');
   });
 
   it('a market holiday is no session, and a day is measured against the names that could have a price (#3064)', () => {

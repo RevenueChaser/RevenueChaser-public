@@ -491,7 +491,7 @@
       '<div class="bfctl"><nav class="bfcrumb" aria-label="Calendar level">' + crumbs + '</nav>' + (R.a ? '<button type="button" class="chipb bfreset">Clear the range</button>' : '') + '</div>' +
       grp + '<div class="bfgrid l-' + this.level + '">' + head + grid + '</div>' +
       '<div class="bflegend"><span class="lg s-filled">filled</span><span class="lg s-partly">partly filled</span><span class="lg s-missing">missing</span>' +
-      '<span class="lg s-notoff">not offered by the provider</span><span class="lg s-nosess">no session</span><span class="dim">weekends and market holidays are not sessions; a day is filled when 98% of the names with a stored price by then have one</span></div>' +
+      '<span class="lg s-notoff">not offered by the provider</span><span class="lg s-nosess">no session</span><span class="dim">weekends and market holidays are not sessions' + (c.names_per_session ? '; a day is filled when 98% of the names with a stored price by then have one' : '') + '</span></div>' +
       target + plan + '<div class="bfgo"><button type="button" class="btn go bfrun"' + (ready ? '' : ' disabled') + '>Fill this range' + (c.groups ? ' · ' + sets.length + ' of ' + (c.sets || []).length + ' sets' : '') + '</button>' +
       '<span class="dim">' + rcEsc(C.fill_enabled ? 'puts one request in the queue for the range and the sets' : C.fill_off_why) + '</span></div>';
   };
