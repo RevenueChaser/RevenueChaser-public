@@ -675,6 +675,17 @@ def etf_nport_quarters(etf: str) -> list[dict]:
     return _rows("etf_holdings_nport_history", sql, [e], missing_table_ok=True)
 
 
+def etf_nport_date_pairs(limit: int = 3) -> list[tuple[date, date]]:
+    """The ``(report date before, newest report date)`` pairs most funds share, the most common first: funds report on
+    three staggered quarters (30 Sep, 31 Oct, 30 Nov), so three pairs are nearly all of them (#3036)."""
+    sql = ("WITH q AS (SELECT etf_ticker, quarter, max(report_date) AS day FROM etf_holdings_nport_history "
+           "GROUP BY etf_ticker, quarter), p AS (SELECT day AS now, lead(day) OVER w AS was, row_number() OVER w AS n "
+           "FROM q WINDOW w AS (PARTITION BY etf_ticker ORDER BY day DESC, quarter DESC)) "
+           "SELECT was, now FROM p WHERE n = 1 AND was IS NOT NULL GROUP BY was, now "
+           "ORDER BY count(*) DESC, now, was LIMIT ?")
+    return [(r["was"], r["now"]) for r in _rows("etf_holdings_nport_history", sql, [int(limit)], missing_table_ok=True)]
+
+
 def etf_holdings_history(etf: str, quarters: Iterable[str]) -> list[dict]:
     """Every long-equity holding of ``etf`` (upper-cased) in each of ``quarters`` (``2026q3``), largest first:
     ``quarter``, ``report_date``, ``ticker``, ``ticker_source``, ``cusip``, ``isin``, ``name``, ``country``,
@@ -2957,6 +2968,16 @@ def _split_factors(security_ids_set: set[str]) -> dict[str, list[dict]]:
                                  "ORDER BY security_id, valid_from", ids):
         out.setdefault(r["security_id"], []).append(r)
     return out
+
+
+def split_tickers(after: date, until: date) -> set[str]:
+    """The tickers with a split or stock dividend recorded with ``after < ex-date <= until``: one read of the factor
+    periods for the whole market, so a caller with thousands of names prices only the few that split (#3036)."""
+    sql = ("SELECT DISTINCT s.symbol FROM (SELECT security_id, valid_to, split_factor, coalesce(lead(split_factor) OVER "
+           "(PARTITION BY security_id ORDER BY valid_to), 1) AS next FROM adj_factor) a "
+           "JOIN security_symbol s ON s.security_id = a.security_id AND s.valid_to IS NULL "
+           "WHERE a.valid_to > ? AND a.valid_to <= ? AND abs(a.split_factor / a.next - 1) > 1e-9")
+    return {r["symbol"] for r in _rows("adj_factor", sql, [after, until])}
 
 
 def _class_divisors(security_ids_set: set[str]) -> dict[str, dict[str, float]]:
