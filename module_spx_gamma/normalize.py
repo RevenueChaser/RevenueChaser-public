@@ -16,7 +16,7 @@ from .charm_pin import (
     vanna_peaks,
 )
 from .config import TICKER, net_sum, to_float
-from .brier import target_friday
+from .brier import target_day
 from .chains import delta25_skew, normalize_option_chain, parse_option_symbol, straddle_move
 from .engines.iron_butterfly import build_iron_butterfly
 from .engines.prediction_engine import generate_prediction_matrix
@@ -596,8 +596,8 @@ def normalize_snapshot(raw: dict, asof_date: str, ticker: str = TICKER, mode: st
         levels["lower_support_band"] = put_wall_band["put_wall"]
         put_wall_origin = "band_181_365"
     levels["put_wall_all"] = next((w["put_wall"] for w in dte_band_walls if w["band"] == "ALL"), None)
-    # A11: the walls of the expiry the week resolves on (the next Friday, as the Brier scoring)
-    target_walls = expiry_walls(all_se_rows, target_friday(asof_str) if asof_str else None, spot)
+    # A11: the walls of the expiry the week resolves on (the target day, as the Brier scoring)
+    target_walls = expiry_walls(all_se_rows, target_day(asof_str) if asof_str else None, spot)
 
     iv_rows = (raw.get("interpolated_iv") or {}).get("data", [])
     annualized_iv = pick_iv(iv_rows)
@@ -687,20 +687,20 @@ def normalize_snapshot(raw: dict, asof_date: str, ticker: str = TICKER, mode: st
         "front_expiry_share": front_expiry_share(expiry_rows, asof_str, settled=settled),
         "session_flow": session_hedge_flow(expiry_rows, asof_str, spot, settled=settled,
                                            chain=recorded_source == CHAIN_SPOT_SOURCE),
-        # A4: Black-Scholes book greeks over the front and target-Friday chains, under assumptions (a) and (b)
+        # A4: Black-Scholes book greeks over the front and target-day chains, under assumptions (a) and (b)
         "dealer_book": dealer_book([r for r in normalize_option_chain(raw.get("option_chain"))
                                     if not settled or (r.get("expiry") or "") > asof_str]
                                    + normalize_option_chain(raw.get("target_chain")), spot, asof_str)
         if asof_str else None,
         # A9: implied vs realized 5-session tails, from the stored closes and the ATM IV nearest five sessions
-        # A1: the week's gamma profile, turning point and zone map (expiries through the target Friday)
+        # A1: the week's gamma profile, turning point and zone map (expiries through the target day)
         "week_gamma": week_map(strike_expiry_rows, asof_str, spot) if asof_str else None,
         "vol_calendar": week_events(raw.get("economic_calendar"), asof_str) if asof_str else [],
         "tails": tail_table([c.get("close") for c in candles], horizon_iv(iv_rows)),
-        # A2: the target Friday's chain rows, priced into the report structures on render
+        # A2: the target day's chain rows, priced into the report structures on render
         "target_chain_rows": normalize_option_chain(raw.get("target_chain"), spot, asof_str,
                                                     (raw.get("_meta") or {}).get("api_snapshot_time")),
-        # A7: the target Friday's ATM straddle (UW quotes), the market's own expected move
+        # A7: the target day's ATM straddle (UW quotes), the market's own expected move
         "straddle_move": straddle_move(normalize_option_chain(raw.get("target_chain")), spot),
         # A5: the target week's report-time hourly closes (UW SPY 30m scaled to SPX) for the scenario triggers
         "hourly_closes": hourly_closes(raw.get("spy_ohlc_30m"), asof_str, candles,
@@ -760,7 +760,7 @@ def day_source(snapshot: dict) -> str:
 
 
 def compute_positioning_deltas(current_val, metric_key, history_data, asof=None, source=None) -> dict:
-    """Compute 1D (previous record) and 1W (last Friday close) deltas, relative to ``asof``.
+    """Compute 1D (previous record) and 1W (the last week's close) deltas, relative to ``asof``.
 
     ``history_data`` maps ISO date -> record dicts (as written to
     ``spx_gamma_gex_history.json``). Only records dated before ``asof`` count, so a day's own

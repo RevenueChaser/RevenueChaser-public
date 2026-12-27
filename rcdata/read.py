@@ -675,6 +675,17 @@ def etf_nport_quarters(etf: str) -> list[dict]:
     return _rows("etf_holdings_nport_history", sql, [e], missing_table_ok=True)
 
 
+def etf_nport_date_pairs(limit: int = 3) -> list[tuple[date, date]]:
+    """The ``(report date before, newest report date)`` pairs most funds share, the most common first: funds report on
+    three staggered quarters (30 Sep, 31 Oct, 30 Nov), so three pairs are nearly all of them (#3036)."""
+    sql = ("WITH q AS (SELECT etf_ticker, quarter, max(report_date) AS day FROM etf_holdings_nport_history "
+           "GROUP BY etf_ticker, quarter), p AS (SELECT day AS now, lead(day) OVER w AS was, row_number() OVER w AS n "
+           "FROM q WINDOW w AS (PARTITION BY etf_ticker ORDER BY day DESC, quarter DESC)) "
+           "SELECT was, now FROM p WHERE n = 1 AND was IS NOT NULL GROUP BY was, now "
+           "ORDER BY count(*) DESC, now, was LIMIT ?")
+    return [(r["was"], r["now"]) for r in _rows("etf_holdings_nport_history", sql, [int(limit)], missing_table_ok=True)]
+
+
 def etf_holdings_history(etf: str, quarters: Iterable[str]) -> list[dict]:
     """Every long-equity holding of ``etf`` (upper-cased) in each of ``quarters`` (``2026q3``), largest first:
     ``quarter``, ``report_date``, ``ticker``, ``ticker_source``, ``cusip``, ``isin``, ``name``, ``country``,
@@ -1510,8 +1521,9 @@ def fund_private_marks(keys: Iterable[str] | None = None) -> list[dict]:
 
 def fund_debt(tickers: Iterable[str] = ()) -> list[dict]:
     """``fund_debt_holding`` rows of ``tickers`` (#1925): per company and N-PORT quarter, the debt registered funds
-    hold (``funds``, ``value_usd``, straight and convertible apart), oldest quarter first. A store built before the
-    table existed gives no rows."""
+    hold (``funds``, ``value_usd``, straight and convertible apart), oldest quarter first. A company is one row under
+    one ticker, its first share class's (GOOG; GOOGL has none, #3018). A store built before the table existed gives no
+    rows."""
     wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
     if not wanted:
         return []
@@ -2147,6 +2159,31 @@ def customer_shares(ciks: Iterable, benchmark: str = "revenue") -> list[dict]:
                                    "AND period_end >= max(period_end) OVER (PARTITION BY cik) - INTERVAL 31 DAY "
                                    "ORDER BY cik, share DESC, source <> 'sec/filings', customer, "
                                    "accession DESC NULLS LAST, member", [str(benchmark), *wanted])
+
+
+def confirmed_customer_shares(ciks: Iterable) -> dict[str, list[dict]]:
+    """``{cik: customers}`` with a share of revenue that the annual report's own sentence and a second source, its XBRL tag
+    or Compustat's row, give alike (#2928; :func:`rcdata.customer_shares.confirmed`). Each is ``{name, share, source, quote,
+    accession, report_date}``. A company whose question ``company.customers`` has no answer is absent; one with an answer
+    and no such customer has an empty list.
+
+    The sources are compared here and not when the question is asked: Compustat's row of a year comes weeks after the
+    filing."""
+    from . import customer_shares as cs
+    answers = {_cik(a["cik"]): a for a in sec_reads(ciks, "company.customers") if isinstance(a.get("answer"), dict)}
+    if not answers:
+        return {}
+    vendor: dict[str, list[dict]] = {}
+    for r in _rows("customer_share", f"SELECT * FROM customer_share WHERE cik IN ({', '.join('?' * len(answers))}) "
+                                     "ORDER BY cik, period_end DESC, share DESC NULLS LAST, customer", sorted(answers)):
+        vendor.setdefault(r["cik"], []).append(r)
+    out = {}
+    for cik, a in answers.items():
+        got, year_end = a["answer"], cs.day(a.get("report_date"))
+        rows = cs.confirmed(got.get("statements") or [], got.get("tags") or [],
+                            cs.listed(vendor.get(cik, []), year_end, str(got.get("sic") or "")), year_end)
+        out[cik] = [{**r, "accession": a.get("accession"), "report_date": year_end} for r in rows]
+    return out
 
 
 def peers(cik) -> list[dict]:
@@ -2934,6 +2971,16 @@ def _split_factors(security_ids_set: set[str]) -> dict[str, list[dict]]:
                                  "ORDER BY security_id, valid_from", ids):
         out.setdefault(r["security_id"], []).append(r)
     return out
+
+
+def split_tickers(after: date, until: date) -> set[str]:
+    """The tickers with a split or stock dividend recorded with ``after < ex-date <= until``: one read of the factor
+    periods for the whole market, so a caller with thousands of names prices only the few that split (#3036)."""
+    sql = ("SELECT DISTINCT s.symbol FROM (SELECT security_id, valid_to, split_factor, coalesce(lead(split_factor) OVER "
+           "(PARTITION BY security_id ORDER BY valid_to), 1) AS next FROM adj_factor) a "
+           "JOIN security_symbol s ON s.security_id = a.security_id AND s.valid_to IS NULL "
+           "WHERE a.valid_to > ? AND a.valid_to <= ? AND abs(a.split_factor / a.next - 1) > 1e-9")
+    return {r["symbol"] for r in _rows("adj_factor", sql, [after, until])}
 
 
 def _class_divisors(security_ids_set: set[str]) -> dict[str, dict[str, float]]:

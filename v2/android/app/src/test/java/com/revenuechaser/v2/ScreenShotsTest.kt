@@ -1182,7 +1182,7 @@ class ScreenShotsTest {
 
     @Test fun spxReferenceOpen() {
         spxShot("uw", "g11")
-        scrollTo("Volatility calendar to the target Friday")
+        scrollTo("Volatility calendar to the target day")
         compose.onNodeWithText("How to read this map (Gamma)", substring = true).performClick()
         capture()
     }

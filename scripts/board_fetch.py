@@ -8,7 +8,8 @@ holds SPY's complete bar of the latest complete New York session (``ledger.d01_h
 anchor), so the Fetch scores on the same session the forecast ledger freezes; otherwise it exits ``EXIT_NOT_READY``.
 The Fetch runs in the dashboard, the one writer: the task posts ``/run/<route>`` with the ``X-RC-Panel`` header and
 polls ``/api/job/<id>``, as the Value Chain and SPX Gamma night tasks do. It prints one JSON line with the job's notes
-(the freeze outcome, ``core.ledger``) and exits 0 only when the job is done.
+(the freeze outcome, ``core.ledger``) and exits 0 only when the job is done. A News Fetch that is done with gaps (IBKR
+headlines it could not read) exits ``EXIT_GAPS``, which the Jobs board shows amber.
 
 Six boards are not nightly and have no session to wait for: ``news`` (the News board's own Fetch, hourly, #1836),
 ``news-earnings`` (weekly, #886), ``news-reading`` (hourly, #1234), ``news-sentiment`` (hourly, plan v5), ``portfolio`` (hourly,
@@ -27,9 +28,11 @@ import time
 
 import httpx
 
+from revenuechaser.app.jobs import GAPS
 from revenuechaser.core import calendar, ledger
 
 EXIT_NOT_READY = 3
+EXIT_GAPS = 4                           # done, but a part of the data is missing (home-server jobs.toml nonzero_means)
 DASHBOARD = "http://127.0.0.1:8000"     # app.dashboard.main's port
 _HEADERS = {"X-RC-Panel": "cli"}        # every non-GET request needs it (CLAUDE.md)
 _POLL_S = 20.0
@@ -153,7 +156,10 @@ def run(board: str) -> int:
     except (httpx.HTTPError, ValueError) as exc:     # ValueError: a job poll answered HTML, not JSON (#2127)
         out = {"status": "dashboard_down", "error": str(exc)}
     print(json.dumps({"board": board, "session": session.isoformat(), **out}, ensure_ascii=False))
-    return 0 if out["status"] == "done" else 1
+    if out["status"] != "done":
+        return 1
+    # News only: a task chained on another board's Fetch (Earnings on Sector Rotation) waits for its exit 0.
+    return EXIT_GAPS if board == "news" and (out.get("message") or "").startswith(GAPS) else 0
 
 
 def main(argv: list[str] | None = None) -> int:
