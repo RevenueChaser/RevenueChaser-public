@@ -109,6 +109,8 @@ def test_the_last_name_of_a_list_whose_sentence_was_cut_gets_no_share():
     whole = [{**_said("Walmart Inc.", 21), "quote": "Walmart Inc., accounted for 21% of our net sales"}]
     assert _got(whole, [_tag("Walmart", 0.21)]) == [("Walmart Inc.", 0.21, "text and tag")]     # a second source names it
     assert _got(whole, [_tag("Customer A", 0.21)]) == []
+    largest = {**_said("unnamed 1", 21), "quote": "Our largest customer was 21% of revenue"}
+    assert _got([*whole, largest], [_tag("Customer A", 0.21)]) == [("Customer A", 0.21, "text and tag")]
     one = "One customer, a channel partner"
     assert _got([{**_said(one, 11), "quote": f"{one}, accounted for 11% of our revenue"}], [_tag("Customer A", 0.11)]) != []
 

@@ -144,7 +144,7 @@ def _alike(a: str, b: str) -> bool:
     if a.lower() == b.lower() or rank(a) != NAMED or rank(b) != NAMED:
         return a.lower() == b.lower()
     x, y = ("".join(re.findall(r"[a-z0-9]+", n.lower())) for n in (a, b))
-    return bool((_words(a) - _PLAIN) & (_words(b) - _PLAIN)) or x in y or y in x
+    return bool((_words(a) - _PLAIN) & (_words(b) - _PLAIN)) or (min(len(x), len(y)) >= 4 and (x in y or y in x))
 
 
 def same_name(a: str, b: str) -> bool:
@@ -188,7 +188,8 @@ def _short_for(a: str, b: str) -> bool:
     "ICE" and "United States Immigration and Customs Enforcement", "BOP" and "Federal Bureau of Prisons". "SMS" is not USMS."""
     for short, name in ((a, b), (b, a)):
         short, name = re.sub(r"^the ", "", short.strip(), flags=re.I), name.lower()
-        for whole in (name, re.sub(r"^(?:the )?(?:united states|u\.s\.|us|federal) ", "", name)):
+        country = r"^(?:the )?(?:united states|u\.s\.|us|federal) "
+        for whole in (name, re.sub(country, "", name), re.sub(country + "department of ", "", name)):
             words = re.findall(r"[a-z0-9]+", whole)
             if re.fullmatch(r"[A-Z]{3,}", short) and len(words) > 1 and any(
                     "".join(w[0] for w in words if w not in skip).startswith(short.lower())
@@ -439,7 +440,7 @@ def confirmed(statements: list[dict], tags: list[dict], vendor: list[tuple[str, 
     tagged = _tagged(tags, year_end)
     out: list[dict] = []
     for s in _stated(statements, year_end, [t for t in tagged if t["whole"]]):
-        twin = next((o for o in out if _near(o["share"], s["share"])
+        twin = next((o for o in out if _near(o["share"], s["share"]) and (o["cut"] == s["cut"] or same_name(o["name"], s["name"]))
                      and _one_party(o["name"], s["name"], o["quote"] == s["quote"])), None)
         if twin is None:
             out.append(s)

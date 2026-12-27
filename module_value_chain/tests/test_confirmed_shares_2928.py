@@ -52,6 +52,7 @@ def test_a_longer_form_of_the_name_is_the_same_customer_and_a_share_goes_to_one_
     ([("United States Marshals Service", .18)], ("USMS", .18), [.18]),          # a name and its initials
     ([("Federal Bureau of Prisons", .18)], ("USMS", .18), [None]),              # another party's initials
     ([("SMS", .18)], ("United States Marshals Service", .18), [None]),          # a part of its initials
+    ([("U.S. Department of Health and Human Services", .18)], ("HHS", .18), [.18]),
     ([("Customer One", .3), ("Customer Two", .52)], ("Customer 2", .52), [None, .52]),  # one number in two spellings
     ([("One Customer", .19)], ("unnamed 1", .22), [None]),                      # another figure
     ([("One Customer", .10), ("Customer B", .10)], ("unnamed 2", .10), [None, None]),    # two it could be
@@ -113,7 +114,12 @@ def test_compustats_government_share_does_not_replace_the_one_a_filer_without_a_
     compustat = {"AMKR": 1.45, "NVTS": 71.17}
     monkeypatch.setattr(engine, "filing_edges", lambda t, *a, **k: [
         {**stored, "src": t, "source": "compustat", "share_pct": compustat[t]}] if t in compustat else [])
-    for _run in range(2):                                       # a second run finds the emptied row and changes nothing
+
+    def boom(ciks):
+        raise RuntimeError("catalog error")
+
+    for shares in (lambda ciks: {}, lambda ciks: {}, boom, lambda ciks: {}):    # a second run, a failed read, a good one again
+        monkeypatch.setattr(read, "confirmed_customer_shares", shares)
         engine.build_edges()
         assert {r["src"]: (r["share_pct"], r["source"]) for r in rawstore.get_all("chain_mentions") if r["src"] in compustat} == {
             "AMKR": (None, "profile"), "NVTS": (71.17, "compustat")}
