@@ -15,8 +15,10 @@ a second history in the stores (avo, 27 Dec 2026). No board and no build reads t
   Compustat was asked after 09:00. That is late, never early. ``read_at`` in every row says how old the answer is.
 - **Not as of the day:** the exchange rates. A figure in another currency is converted at the rate held today for its
   own date, so a rate that was corrected later is the corrected one.
-- **How far back:** SEC facts to any day (a day before the first read, 5 Nov 2026, is cut from the oldest file by the
-  filing date). Prices only after their first read, 28 Oct 2026: Compustat does not say when it changed a row.
+- **How far back:** SEC facts to any day. A day before that company's own first read (5 Nov 2026 at the earliest) is cut
+  from its oldest file by the filing date: what the public knew, not our store, and ``read_at`` is then after ``day``.
+  Prices only after their first read, 28 Oct 2026: Compustat does not say when it changed a row. Files asked before
+  3 Nov 2026 were not asked for the exchanges 17 and 21 (Arca, BATS), so a security there has no price in them.
 
 Every row names its file and when it was read, for the input list of the test.
 """
@@ -50,7 +52,8 @@ def _opens(day: date) -> datetime:
 
 def facts(ciks: Iterable[str], day: date) -> dict[str, list[dict] | None]:
     """The figures of ``fundamental_fact`` per CIK as the SEC's file gave them before ``day``, without the store's own
-    columns (source, build stamps); ``[]`` for a company that had filed nothing yet, ``None`` for one with no raw file.
+    columns (source, build stamps, ``preliminary``); a derived row has no ``first_*`` keys. ``[]`` when the file gives no
+    figure for that day (nothing filed yet, or no tag or exchange rate we can read), ``None`` without a raw file.
 
     A CIK's own filings only: ask the predecessor's CIK for what a reorganised company filed before.
     """
@@ -71,12 +74,13 @@ def facts(ciks: Iterable[str], day: date) -> dict[str, list[dict] | None]:
 
 def prices(ids: Iterable[str], first: date, day: date) -> dict[str, list[dict]]:
     """Close and share count of each ``gvkey:iid`` in ``ids`` on the sessions from ``first`` to before ``day``, as
-    Compustat gave them before ``day`` opened; ``[]`` for an id Compustat gave no price for.
+    Compustat gave them before ``day`` opened; ``[]`` for an id Compustat gave no price for, a misspelled one too (a
+    gvkey keeps its leading zeros).
 
     These are Compustat's own rows, not the served bars. The store leaves out the days off its exchanges and in another
     currency, and joins some securities to their predecessor (AstraZeneca before 2 Feb 2026 is its ADS times two). The
     close is raw: a return comes from the backtests' ``secd_index``, never from two of these closes. ``LookupError``
-    when a year had not been read yet.
+    when a year had not been read yet, or its newest file is older than the first session asked for.
     """
     if first >= day:
         raise ValueError(f"no session from {first} to before {day}")
@@ -93,6 +97,9 @@ def prices(ids: Iterable[str], first: date, day: date) -> dict[str, list[dict]]:
                                   f"{reads[0][0]:%Y-%m-%d %H:%M} New York" if reads else
                                   f"Compustat's prices of {year} were never read")
             read_at, raw = known[-1]
+            if read_at.date() <= first:   # else every id would look like one without a price
+                raise LookupError(f"the newest prices known before {day} were read {read_at:%Y-%m-%d %H:%M} New York: "
+                                  f"they hold no session from {first}")
             # One row a session, picked as the build picks it (``wrds_history._convert``).
             rows = con.execute(f"""
                 SELECT gvkey || ':' || iid AS id, datadate, prccd, cshoc, curcdd

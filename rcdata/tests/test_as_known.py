@@ -96,7 +96,7 @@ def test_no_raw_file_and_nothing_filed_yet_are_told_apart():
 def test_a_corrected_share_count_reads_as_it_stood_before_the_day_opened():
     _keep_prices("2026-11-04T05:00", _row("2026-10-30"), _row("2026-11-02"), _row("2026-11-03", 11.0),
                  _row("2026-11-04", 12.0), _row("2026-11-03", 5.0, gvkey="000002"))        # 4 Nov: the day itself
-    _keep_prices("2026-11-10T15:00", _row("2026-11-02", shares=200.0), _row("2026-11-03", 11.0),
+    _keep_prices("2026-11-10T09:30", _row("2026-11-02", shares=200.0), _row("2026-11-03", 11.0),
                  _row("2026-11-03", 11.0),                                # sent twice
                  _row("2026-11-09", None, None))                          # a day Compustat has no price for (#423)
     first = date(2026, 11, 1)
@@ -128,14 +128,23 @@ def test_a_new_year_not_read_yet_is_skipped_until_its_first_session_is_over():
         as_known.prices(["000001:01"], date(2026, 12, 1), date(2027, 1, 5))
 
 
-def test_days_that_hold_no_session_are_refused():
+def test_an_empty_span_is_refused():
     with pytest.raises(ValueError, match="no session"):
         as_known.prices(["000001:01"], date(2026, 11, 5), date(2026, 11, 5))
 
 
+def test_a_file_older_than_the_span_is_not_read_as_no_price():
+    """Compustat was asked after 5 Nov opened, so on 5 Nov the file of 4 Nov still counts, and it ends on 3 Nov."""
+    _keep_prices("2026-11-04T05:00", _row("2026-11-03"))
+    _keep_prices("2026-11-05T10:00", _row("2026-11-03"), _row("2026-11-04"))
+    with pytest.raises(LookupError, match="no session from 2026-11-04"):
+        as_known.prices(["000001:01"], date(2026, 11, 4), date(2026, 11, 5))
+    assert _closes(date(2026, 11, 4), date(2026, 11, 6)) == [("2026-11-04", 10.0, 100.0)]
+
+
 def test_an_id_without_a_price_is_in_the_answer():
     _keep_prices("2026-11-04T05:00", _row("2026-11-03"))
-    assert as_known.prices(["1:01"], date(2026, 11, 1), date(2026, 11, 5)) == {"1:01": []}
+    assert as_known.prices(["000009:01"], date(2026, 11, 1), date(2026, 11, 5)) == {"000009:01": []}
 
 
 # ── What it rests on ──────────────────────────────────────────────────────────────────────────────────────────
