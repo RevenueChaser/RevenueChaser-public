@@ -562,8 +562,8 @@ def _with_shares(profile: dict, shares: list[dict], names: dict | None = None) -
 def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | None = None,
                   accession: str | None = None, refused: dict[str, int] | None = None) -> list[dict]:
     """``chain_mentions`` rows of one Relatedness profile (#410): each named customer and supplier, with
-    its quote and its share (the board passes a profile that holds confirmed ones only, ``_with_shares``), resolved to a ticker through ``aliases.resolve``; a name it cannot resolve stays as
-    text with an empty ``dst_ticker``. The filer itself is no edge. ``accession`` is the filing the profile was
+    its quote and its share (the board passes a profile that holds confirmed ones only, ``_with_shares``),
+    resolved to a ticker through ``aliases.resolve``; a name it cannot resolve stays as text with an empty ``dst_ticker``. The filer itself is no edge. ``accession`` is the filing the profile was
     written from (plan v31 step 1(d)), carried onto every edge.
 
     A customer or supplier edge whose own quote states another relation is dropped (``edge_quotes.refuse``, #1142):
