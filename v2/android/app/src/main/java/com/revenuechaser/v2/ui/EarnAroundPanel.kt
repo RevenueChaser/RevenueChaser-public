@@ -173,7 +173,7 @@ private fun Chart(p: EaPanel) = Column(verticalArrangement = Arrangement.spacedB
     val shown = at ?: end
     val read = buildList { p.strong.forEach { s -> s.mean.line?.let { add(s.name to it) } }; p.lead?.let { add(p.leadName.substringBefore(",") to it) } }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Since the start · ${eaWhen(days[shown])}", color = c.bright, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+        Text("Since the start · ${eaWhen(days[shown])}", color = c.bright, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
         read.forEach { (name, line) -> line.getOrNull(shown)?.let { Text("$name ${eaPercent(it)}", color = c.fg, fontSize = 11.5.sp, style = Tabular) } }
     }
 }
@@ -191,7 +191,7 @@ private fun Table(p: EaPanel) = Column(Modifier.fillMaxWidth()) {
         Text("% since the report", color = c.muted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.weight(a.after.size.coerceAtLeast(1).toFloat()))
     }
     Cells((a.before + a.after).map { eaColumn(it) to c.muted }, 11f)
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(c.card2).padding(vertical = 5.dp).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 3.dp).clip(RoundedCornerShape(6.dp)).background(c.card2).padding(vertical = 5.dp).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(p.sumHead, color = c.bright, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
         Moves(p.averages.mean)
         Cells(p.averages.rose.map { (up, n) -> (if (n == 0) "—" else "$up of $n") to c.muted }, 11f)
