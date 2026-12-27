@@ -636,6 +636,7 @@ def run_sec_13f_latest(uw: UWClient | None = None, notice: str | None = None,
     from revenuechaser.module_sec_13f import engine as sec_13f
     from revenuechaser.module_sec_13f.enrich import load_inputs
     from revenuechaser.module_sec_13f.report import export_sec13f_dashboard
+    from revenuechaser.core import ownership
     from revenuechaser.module_sec_13f import store as board_store
 
     stamp = None                                  # the build and day the totals below are of, when the file has them
@@ -678,6 +679,10 @@ def run_sec_13f_latest(uw: UWClient | None = None, notice: str | None = None,
             board_store.mark_drawn(stamp)
         except Exception:                         # noqa: BLE001 - the page is written; the next load draws it once more
             logger.exception("13F board file: the page's stamp was not written")
+    # The splits the Investors and ETFs tabs need, read here so the first one opened does not wait for them (#3036).
+    settled = sorted({p for periods in totals.values() for p in periods} - ownership.sec13f_open_periods())
+    if len(settled) > 1:
+        ownership.splits_between((), *settled[-2:])
     return SEC_13F_LATEST
 
 

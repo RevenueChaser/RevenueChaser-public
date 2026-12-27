@@ -491,12 +491,15 @@ def test_one_draw_reads_each_store_once_2694(builder, monkeypatch):
     monkeypatch.setattr(enrich, "_insider_buys", lambda tickers, closes: {})
     drawn = []
     monkeypatch.setattr(report, "export_sec13f_dashboard", lambda *a, **k: drawn.append(a))
+    split_reads = []                                      # #3036: the draw reads the splits the two tabs then find kept
+    monkeypatch.setattr(ownership, "splits_between", lambda *a: split_reads.append(a) or {})
 
     for draw in (1, 2):                                   # the one that takes the build, then one of a current file
         reads.update(cells=0, checks=0, bars=[], closes=[])
         runners.run_sec_13f_latest(None, provider_health={"ok": True})
         assert (reads["cells"], reads["checks"]) == (1, 1), draw
         assert reads["bars"] == quarters and reads["closes"] == [quarters]
+    assert split_reads == [((), *quarters[-2:])] * 2
     first, second = drawn
     assert first == second and list(first[0]) == list(second[0]) == ["AAA", "BBB"]
     inputs = first[2]["AAA"]

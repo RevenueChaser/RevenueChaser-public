@@ -105,9 +105,13 @@ def test_a_split_between_the_quarters_is_not_buying(monkeypatch):
 
 
 def test_splits_between_prices_only_the_names_that_split(monkeypatch):
-    """The ratio and the close as traded of both days, read for the names with a split near the two days only."""
+    """The ratio and the close as traded of both days, read for the names with a split near the two days only, once per
+    prices file: a second fund does not wait for it again, and a failed read is not kept."""
+    from revenuechaser.core import spine_reads
     from revenuechaser.rcdata import read
-    asked = []
+    files, asked = {"n": 0}, []
+    monkeypatch.setattr(spine_reads, "_file_key", lambda kind="spine": (kind, files["n"]))
+    spine_reads.clear()
     monkeypatch.setattr(read, "split_tickers", lambda after, until: asked.append((after, until)) or {"A", "D", "Z"},
                         raising=False)
     monkeypatch.setattr(ownership, "split_factors_13f", lambda periods: asked.append(periods) or {
@@ -116,11 +120,17 @@ def test_splits_between_prices_only_the_names_that_split(monkeypatch):
     monkeypatch.setattr(read, "bars", lambda ids, start, end: [
         {"security_id": i, "session_date": end, "close": 400.0 if str(end) == Q2 else 110.0} for i in ids])
     assert ownership.splits_between({"A", "B", "D"}, Q2, Q3) == {"A": (4.0, 0.275)}
-    assert [str(d) for d in asked[0]] == ["2026-05-31", "2026-10-30"] and asked[1] == {"A": [Q2, Q3], "D": [Q2, Q3]}
+    assert [str(d) for d in asked[0]] == ["2026-05-31", "2026-10-30"] and asked[1] == dict.fromkeys("ADZ", [Q2, Q3])
+    assert ownership.splits_between({"B"}, Q2, Q3) == {} and len(asked) == 2
     monkeypatch.setattr(read, "bars", lambda ids, start, end: [])
+    files["n"] = 1
     assert ownership.splits_between({"A"}, Q2, Q3) == {"A": (4.0, None)}
-    monkeypatch.setattr(read, "split_tickers", lambda after, until: 1 / 0)
+    files["n"], factors = 2, ownership.split_factors_13f
+    monkeypatch.setattr(ownership, "split_factors_13f", lambda periods: {})          # its own catch of a failed read
     assert ownership.splits_between({"A"}, Q2, Q3) == {}
+    monkeypatch.setattr(ownership, "split_factors_13f", factors)
+    assert ownership.splits_between({"A"}, Q2, Q3) == {"A": (4.0, None)}
+    spine_reads.clear()
 
 
 def test_the_filer_route_refuses_a_bad_cik_and_answers_404_for_an_unknown_one(monkeypatch):
