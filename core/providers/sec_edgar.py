@@ -1137,6 +1137,7 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
     nearest after that show both, or the period is newer than every value of the first two steps. Any other period
     stays empty, so the quarters before a listing do. The second mapping says ``LESS_MINORITY`` for the second step and
     ``GROUP_ALONE`` for the third.
+    A group's period that ends within ``_TWIN_DAYS`` of an own one is left out, unless revenue or assets stand on it.
     A gap of years ago does not count (#2981): it emptied Parker-Hannifin's quarters of 2025, which tag no minority part
     because there was none. The year to date beside such a quarter is the group's too.
     Measured 25 Dec 2026 on the SEC facts of 1,356 filers: the longest-series pick gave 313 of them the
@@ -1166,7 +1167,7 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
                 mine, group = own[period][0], whole[period][0]
                 less = functools.reduce(_less, parts, whole[period])[0]
                 votes += (mine == group != less) - (abs(mine - less) < abs(mine - group))
-        return votes > 0
+        return votes > 1      # one alone can be a mistagged quarter (Flutter, March 2024)
 
     def one_quantity(known: dict[str, _Fact]):
         """Whether the group's profit of a period cannot bring a second quantity into the series of ``known``."""

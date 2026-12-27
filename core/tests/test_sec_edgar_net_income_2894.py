@@ -176,9 +176,11 @@ def test_a_tag_that_is_no_part_of_the_profit_is_not_taken_off():
     assert _of_2025(**{GROUP: -824.8, NONREDEEMABLE: -824.8}) == (-824.8, group)
     # ManpowerGroup: 97.0 is its owners' profit and the group's in March 2018, with 1.2 m under a tag that is a cost.
     cost = "IncomeLossAttributableToNoncontrollingInterest"
-    facts = _joined(_both(2018, 1, 97.0, 97.0), {GROUP: [_quarter(2015, 1, 65.7), _quarter(2017, 1, 74.4)]})
-    facts["facts"]["us-gaap"][cost] = {"units": {"USD": [_quarter(2017, 1, 2.2), _quarter(2018, 1, 1.2)]}}
-    assert _quarterly(facts) == {"2015-03-31": 65.7, "2017-03-31": 74.4, "2018-03-31": 97.0}
+    facts = _joined(_both(2018, 1, 97.0, 97.0), _both(2018, 2, 143.4, 143.4),
+                    {GROUP: [_quarter(2015, 1, 65.7), _quarter(2017, 1, 74.4)]})
+    facts["facts"]["us-gaap"][cost] = {"units": {"USD": [
+        _quarter(2017, 1, 2.2), _quarter(2018, 1, 1.2), _quarter(2018, 2, 1.0)]}}
+    assert _quarterly(facts) == {"2015-03-31": 65.7, "2017-03-31": 74.4, "2018-03-31": 97.0, "2018-06-30": 143.4}
 
 
 def _middle(**filed: float) -> float | None:
@@ -215,7 +217,7 @@ def test_a_mistyped_period_end_of_the_groups_profit_is_no_second_quarter():
     facts = _facts(**{OWN: [_f("2023-10-01", "2023-12-31", 3.5, "2024-03-14", "k-2023", fp="Q4")],
                       GROUP: [_f("2023-10-01", "2023-12-30", 3.5, "2024-03-14", "k-2023", fp="Q4")],
                       "Revenues": [_f("2023-10-01", "2023-12-30", 52.4, "2024-03-14", "k-2023", fp="Q4")]})
-    assert _quarterly(facts)["2023-12-30"] == 3.5
+    assert _quarterly(facts) == {"2023-12-30": 3.5, "2023-12-31": 3.5}
 
 
 # ── the fourth quarter, and the year to date beside a quarter ───────────────
