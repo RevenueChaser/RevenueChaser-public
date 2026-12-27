@@ -463,6 +463,9 @@ CONCEPTS = {
     # ``module_fundamentals/debt.py`` alone, they only take a name out of the inference.
     "interest_expense_borrowings": (["InterestExpenseBorrowings"], "USD"),
     "interest_expense_other": (["InterestExpenseOther"], "USD"),
+    # #2994: the same kind of signal for a filer that names its interest only in the cash flow statement (Paccar). Paid,
+    # not expensed, and gross or net of what was capitalised: no reader may take it for ``interest_expense``.
+    "interest_paid": (["InterestPaidNet", "InterestPaid"], "USD"),
     "diluted_shares": (["WeightedAverageNumberOfDilutedSharesOutstanding"], "shares"),
     "basic_shares": (["WeightedAverageNumberOfSharesOutstandingBasic"], "shares"),
 }
@@ -491,14 +494,15 @@ _DEBT_COMPONENT_FIELDS = frozenset({
 _PRIORITY_FIELDS = frozenset({"cost_of_revenue", "marketable_securities_noncurrent",
                               "long_term_investments", "share_repurchases",
                               "share_based_compensation", "pretax_income", "interest_expense",
-                              "interest_expense_borrowings", "interest_expense_other"}) | _DEBT_COMPONENT_FIELDS
+                              "interest_expense_borrowings", "interest_expense_other",
+                              "interest_paid"}) | _DEBT_COMPONENT_FIELDS
 
 # #271: the fields only the fundamentals layer reads (its D&A rungs, the current lines), so no old record moves.
 _LAYER_ONLY_FIELDS = frozenset({"cost_of_revenue_ex_da", "net_income_incl_minority",
                                 "depreciation_and_amortization", "depreciation_tangible", "amortization_intangibles",
                                 "current_assets", "current_liabilities",
                                 "income_tax_expense", "pretax_income", "interest_expense",
-                                "interest_expense_borrowings", "interest_expense_other"})
+                                "interest_expense_borrowings", "interest_expense_other", "interest_paid"})
 
 # The two bank top lines of #450, grouped so the sets below name them once.
 _BANK_TOP_LINE_FIELDS = frozenset({"revenue_net_of_interest_expense", "interest_and_dividend_income"})
@@ -570,6 +574,7 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    that the filer's own EPS, EPS line and group profit contradict together gives way (``_put_right``, #3001).
 # 16: a quarter that a later filing corrects (a 10-K's quarterly note) is served corrected where the year bears it out
 #    (``_corrections``, #3140), and a fourth quarter nobody files is then the year less the three corrected quarters.
+#    New: ``interest_paid`` (#2994), a layer-only field no board reads.
 EXTRACT_VERSION = 16
 
 
@@ -879,14 +884,14 @@ def _as_filed(fact: _Fact) -> list[float]:
     return [v for v in (fact[0], getattr(fact, "info", {}).get("was")) if v is not None]
 
 
-def _four_quarters(year: tuple[str, str], spans) -> list[list[tuple[str, str]]]:
-    """Every row of four adjoining ``spans`` that fills ``year``: more than one where a quarter is filed twice, a day
-    apart."""
-    inside = sorted(k for k in spans if year[0] <= k[0] and k[1] <= year[1])
-    rows = [[k] for k in inside if k[0] == year[0]]
-    for _ in range(3):
+def _adjoining(span: tuple[str, str], count: int, spans) -> list[list[tuple[str, str]]]:
+    """Every row of ``count`` adjoining quarters among ``spans`` that fills ``span``: more than one where a quarter is
+    filed twice, a day apart."""
+    inside = sorted(k for k in spans if span[0] <= k[0] and k[1] <= span[1])
+    rows = [[k] for k in inside if k[0] == span[0]]
+    for _ in range(count - 1):
         rows = [[*row, k] for row in rows for k in inside if 0 < (_span_days(row[-1][1], k[0]) or 0) <= 7]
-    return [row for row in rows if row[-1][1] == year[1]]
+    return [row for row in rows if row[-1][1] == span[1]]
 
 
 def _corrections(reported: dict[tuple[str, str], tuple], later: dict[tuple[str, str], tuple],
@@ -895,8 +900,8 @@ def _corrections(reported: dict[tuple[str, str], tuple], later: dict[tuple[str, 
     """The spans of ``later`` whose value takes the place of the one a 10-Q reported (#3140).
 
     The four quarters of a fiscal year decide where all are filed: the later figures are taken where only they add up to
-    the year, and no later figure where they do not; a year filed anew counts as it stands now before it counts as it
-    was (General Electric, 2021). Where both do they are taken together, unless one of them is
+    the year, and no later figure where they do not. A year filed anew counts as it stands now, and as it was only where
+    neither set adds up to that (General Electric, 2021). Where both do they are taken together, unless one of them is
     doubtful or replaces a figure that two 10-Qs gave (``repeated``; NewHydrogen's 10-K of 2023 mistypes two quarters and
     still adds up). Where a quarter is missing each is taken unless it is doubtful: the reported one written less well
     (``units``: what each filing rounds its quarters to), or the year to date of the same day under a quarter's dates
@@ -912,16 +917,14 @@ def _corrections(reported: dict[tuple[str, str], tuple], later: dict[tuple[str, 
 
     tested, taken = set(), set()
     for year, values in cumulative.items():
-        for row in _four_quarters(year, reported) if _months_of(_span_days(*year)) == 12 else ():
+        for row in _adjoining(year, 4, reported) if _months_of(_span_days(*year)) == 12 else ():
             changed = later.keys() & set(row)
             tested |= changed
+            old_fits, later_fits = (adds_up(source, row, {latest[year][1]}) for source in (reported, later))
+            if not old_fits and not later_fits:
+                old_fits, later_fits = (adds_up(source, row, values) for source in (reported, later))
             # Where both add up the later figures are taken together or not at all: half of them would break the year.
-            # The year as it stands now decides first: the old quarters still add up to a year restated since (GE, 2021).
-            now = {latest[year][1]}
-            if adds_up(later, row, now) and not adds_up(reported, row, now):
-                taken |= changed
-            elif adds_up(later, row, values) and not (adds_up(reported, row, values)
-                                                      and any(k in repeated or doubtful(k) for k in changed)):
+            if later_fits and not (old_fits and any(k in repeated or doubtful(k) for k in changed)):
                 taken |= changed
     return taken | {k for k in later.keys() - tested if not doubtful(k)}
 
@@ -941,7 +944,7 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
     """
     from datetime import date as _date, timedelta
     latest: dict[tuple[str, str], tuple] = {}
-    noted: dict[tuple[str, str], tuple] = {}        # the newest 3M fact not under fp Q1-Q4: a 10-K's quarterly note
+    noted: dict[tuple[str, str], tuple] = {}        # the newest 3M fact of another report: a 10-K's quarterly note
     cumulative: dict[tuple[str, str], set[float]] = {}      # every value of a 6 / 9 / 12 month span
     said: dict[tuple[str, str], dict[float, set[str]]] = {}     # the 10-Qs behind each value of a quarter
     for f in units:
@@ -957,30 +960,34 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
             continue  # a 10-Q's trailing-twelve-month column is no fiscal year and no YTD fact
         if "14A" in (f.get("form") or "") or "14C" in (f.get("form") or ""):
             continue  # a proxy statement's pay table repeats the year's profit rounded, often in the wrong unit (#2897)
-        # A 3M fact filed under fp Q1-Q4 is what the pre-#158 extraction counted; a 3M fact of a 10-K (fp FY, a
-        # quarterly note) for the same period takes its place only as a correction (#3140).
+        # A 3M fact filed under fp Q1-Q4 is what the pre-#158 extraction counted, a 10-Q's before any other report's; a
+        # 3M fact of another report (a 10-K's quarterly note) takes its place only as a correction (#3140).
+        form = f.get("form") or ""
         is_q = months == 3 and f.get("fp") in ("Q1", "Q2", "Q3", "Q4")
-        rank = (is_q, f.get("filed") or "", f.get("accn") or "", val)
+        own = is_q and form.startswith("10-Q")
+        # The other company's figures can stand in a merger's S-4 or a listing's S-1, so neither corrects anything.
+        corrects = form.startswith(("10-K", "10-Q", "8-K")) or is_q and form.startswith("6-K")
+        filed = (f.get("filed") or "", f.get("accn") or "", val)
+        rank = (2 if own else 1 if is_q else 0, *filed)
         cur = latest.get((start, end))
         if cur is None or rank > cur[0]:
             latest[(start, end)] = (rank, val, days)
         if months > 3:
             cumulative.setdefault((start, end), set()).add(val)
-        elif is_q:
+        elif own:
             said.setdefault((start, end), {}).setdefault(val, set()).add(rank[2])
-        # The other company's figures can stand in a merger's S-4 or a listing's S-1, so neither corrects anything.
-        elif (f.get("form") or "").startswith(("10-K", "10-Q", "8-K")):
-            if (start, end) not in noted or rank > noted[(start, end)][0]:
-                noted[(start, end)] = (rank, val, days)
+        elif corrects and ((start, end) not in noted or filed > noted[(start, end)][0][1:]):
+            noted[(start, end)] = (rank, val, days)
     quarters = {k: v for k, v in latest.items() if _months_of(v[2]) == 3}
     note_units: dict[str, float] = {}
     for rank, val, _ in noted.values():
         if val:
             note_units[rank[2]] = min(_rounding(val), note_units.get(rank[2], 1e6))
-    noted = {k: v for k, v in noted.items() if quarters[k][0][0] and v[0][1] > quarters[k][0][1] and v[1] != quarters[k][1]}
-    repeated = {k for k in noted if len(said[k][quarters[k][1]]) > 1}
+    noted = {k: v for k, v in noted.items()
+             if quarters[k][0][0] and v[0][1] > quarters[k][0][1] and v[1] != quarters[k][1]}
+    repeated = {k for k in noted if len(said.get(k, {}).get(quarters[k][1], ())) > 1}
     corrected = _corrections(quarters, noted, cumulative, latest, repeated, note_units)
-    facts = [{"start": s, "end": e, "val": v, "q": r[0], "filed": r[1], "accn": r[2], "months": _months_of(d)}
+    facts = [{"start": s, "end": e, "val": v, "q": r[0] > 0, "filed": r[1], "accn": r[2], "months": _months_of(d)}
              for (s, e), (r, v, d) in latest.items()]
     for f in facts:
         if (span := (f["start"], f["end"])) in corrected:
@@ -1014,6 +1021,7 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
             if cur is None or (f["q"], f["filed"], f["accn"], f["start"]) > (cur["q"], cur["filed"], cur["accn"], cur["start"]):
                 discrete[f["end"]] = f
     picked: dict[str, dict] = {end: {**f, "derived": False} for end, f in discrete.items()}
+    threes = {(f["start"], f["end"]): f for f in facts if f["months"] == 3}
     for chain in chains.values():
         for lo, hi in ((3, 6), (6, 9), (9, 12)):
             a, b = chain.get(lo), chain.get(hi)
@@ -1025,11 +1033,10 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
             if "was" in a and b["filed"] < a["filed"]:
                 a = a["was"]        # the cumulative fact holds the quarter as it was before its correction
             if hi == 12:
-                three = sorted((f for f in discrete.values() if a["start"] <= f["start"] and f["end"] <= a["end"]),
-                               key=lambda f: f["end"])
+                rows = [[threes[k] for k in row] for row in _adjoining((a["start"], a["end"]), 3, threes)]
+                three = max(rows, key=lambda row: sum("was" in f for f in row), default=[])
                 newest = max(three, key=lambda f: (f["filed"], f["accn"]), default=a)
-                if (len(three) == 3 and any("was" in f for f in three) and newest["filed"] > a["filed"]
-                        and three[0]["start"] == a["start"] and three[-1]["end"] == a["end"]):
+                if any("was" in f for f in three) and newest["filed"] > a["filed"]:
                     a = {**newest, "end": a["end"], "val": sum(f["val"] for f in three)}
             later = a if a["filed"] > b["filed"] else b  # filed and accn both come from the later-filed fact
             cand = {"start": (_date.fromisoformat(a["end"]) + timedelta(days=1)).isoformat(),

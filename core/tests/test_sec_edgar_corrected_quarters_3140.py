@@ -91,12 +91,23 @@ def test_the_same_figure_written_less_well_corrects_nothing(reported, later):
     assert _served("ebit", OperatingIncomeLoss=rows, Revenues=_ten_qs((1.0, 1.0, 1.0)))[:2] == [90.0, reported]
 
 
-@pytest.mark.parametrize("form", ["S-4", "S-1", "F-1/A", "10-12G", "6-K"])
-def test_a_registration_statement_corrects_nothing_and_an_8k_does(form):
+@pytest.mark.parametrize("fp", [None, "Q1"])
+@pytest.mark.parametrize("form", ["S-4", "S-1", "F-1/A", "10-12G"])
+def test_a_registration_statement_corrects_nothing_and_an_8k_does(form, fp):
     """It can hold the figures of the other company of a merger."""
     rows = _ten_qs((100.0, 110.0, 120.0)) + [
-        _f(ENDS[0], 90.0, "2026-01-05", "8-K", None), _f(ENDS[1], 7.0, "2026-01-05", form, None)]
+        _f(ENDS[0], 90.0, "2026-01-05", "8-K", fp), _f(ENDS[1], 7.0, "2026-01-05", form, fp)]
     assert _served(Revenues=rows) == [90.0, 110.0, 120.0]
+
+
+@pytest.mark.parametrize("fp", ["FY", "Q1"])
+def test_another_reports_quarter_is_held_against_the_year_under_any_fp(fp):
+    """Some 8-Ks and 10-Ks file their quarters under fp Q1 to Q4, like a 10-Q."""
+    note = [_f(ENDS[2], 150.0, "2026-06-05", "8-K", fp), _f(ENDS[0], 90.0, "2026-06-05", "8-K", fp)]
+    fits = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((None, None, None, 130.0), 480.0) + note
+    breaks = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((None, None, None, 130.0), 460.0) + note
+    assert (_served(Revenues=fits), _served(Revenues=breaks)) == (
+        [90.0, 110.0, 150.0, 130.0], [100.0, 110.0, 120.0, 130.0])
 
 
 def test_a_quarter_filed_twice_a_day_apart_does_not_switch_the_year_test_off():
@@ -145,6 +156,21 @@ def test_a_year_filed_anew_takes_its_quarters_along():
     rows = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((None, None, None, 130.0), 460.0) + [
         _f(ENDS[0], 100.0, "2026-05-05")] + _ten_k((90.0, 100.0, 110.0, 130.0), 430.0, filed="2027-02-20")
     assert _served(Revenues=rows) == [90.0, 100.0, 110.0, 130.0]
+
+
+def test_a_correction_that_a_later_filing_of_the_year_takes_back_is_dropped():
+    """The 10-K's note adds up to its own year (430); the 10-K/A sets the year to what the 10-Qs say (460)."""
+    k = _ten_k((90.0, 100.0, 110.0, 130.0), 430.0)
+    back = _f(YEAR, 460.0, "2027-02-20", "10-K/A", "FY")
+    assert _served(Revenues=_ten_qs((100.0, 110.0, 120.0)) + k) == [90.0, 100.0, 110.0, 130.0]
+    assert _served(Revenues=_ten_qs((100.0, 110.0, 120.0)) + k + [back]) == [100.0, 110.0, 120.0, 130.0]
+
+
+def test_a_second_quarter_filed_twice_leaves_the_fourth_the_year_less_the_corrected_ones():
+    twin = _f(("2025-04-02", "2025-06-29"), 109.0, FILED[1], fp="Q2")
+    rows = _ten_qs((100.0, 110.0, 120.0)) + [twin, _f(("2025-01-01", "2025-09-30"), 330.0, FILED[2], fp="Q3")] + _ten_k(
+        (90.0, 100.0, 110.0, None), 430.0)
+    assert _served(Revenues=rows)[-1] == 130.0
 
 
 def test_the_next_years_10q_has_the_last_word():
