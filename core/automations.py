@@ -1574,6 +1574,8 @@ def wait_for_late_prices(started: datetime, *, clock: Callable[[], datetime] | N
         return False, f"prices: {session} is in"
     while clock() - started < timedelta(minutes=PRICES_LATE_MIN):
         sleep(PRICES_LATE_POLL_S)
+        if ledger.d01_has_session(session, "SPY"):      # somebody built it by hand meanwhile
+            return False, f"prices: {session} is in"
         check, held = ops.latest_check("wrds/prices"), secd.last_session(session)
         if check and due._stage_done(check, "parquet") and held is not None and held >= session:
             return True, f"prices: {session} was staged after the build began; building again"

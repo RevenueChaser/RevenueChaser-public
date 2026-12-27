@@ -377,6 +377,18 @@ def test_a_pull_that_is_still_being_staged_is_not_built(prices):
     assert len(builds) == 2 and builds[1] >= _ams(2026, 12, 23, 13, 20)
 
 
+def test_a_session_built_by_hand_meanwhile_ends_the_wait(prices):
+    held, builds, c = prices
+    held["check"] = None                    # a build that served the pull leaves no staged check row
+
+    def by_hand(clock):
+        if clock.now >= _ams(2026, 12, 23, 13, 0):
+            held["store"] = date(2026, 12, 22)
+    c.hook = by_hand
+    assert A.run_task(A.FETCH_AFTER_PRICES, clock=c, sleep=c.sleep) == 0
+    assert len(builds) == 1 and c.now <= _ams(2026, 12, 23, 13, 6)
+
+
 def test_a_prices_build_with_the_session_ends_at_once(prices):
     held, builds, c = prices
     held["staged"] = date(2026, 12, 22)
