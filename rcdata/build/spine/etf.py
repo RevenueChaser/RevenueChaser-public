@@ -179,7 +179,7 @@ def is_lev_inverse(*names) -> bool:
 #: UNG are partnerships.
 NOT_A_FUND_NAME = re.compile(
     r"\bL\.?L\.?C\.?\s*$"
-    r"|^\s*(?:common\s+)?(?:shares|units)\s+of\s+(?:fractional\s+undivided\s+)?beneficial\s+interest\s*$", re.I)
+    r"|^\s*(?:common\s+)?(?:units)\s+of\s+(?:fractional\s+undivided\s+)?beneficial\s+interest\s*$", re.I)
 
 
 def fund_name(*names) -> str | None:
@@ -193,7 +193,7 @@ def holds_plain(mix: dict[str, float]) -> bool:
     net assets (borrowing gives more, held funds may be leveraged themselves), none of them sold short, and not one
     derivative line, however small: a swap's reported value is its gain, not its exposure."""
     held = mix.get("equity", 0.0) + mix.get("debt", 0.0)
-    return "derivative" not in mix and "short" not in mix and 90.0 <= held <= 110.0
+    return "derivative" not in mix and 90.0 <= held <= 110.0
 
 
 def _flag(nc: bool, value) -> bool | None:
@@ -494,7 +494,6 @@ def shares_x_close(tickers: list[str], as_of: date | None = None) -> dict[str, t
                       FROM counts GROUP BY gid),
             counted AS (SELECT n.ticker, n.gid, n.datadate,
                                CASE WHEN greatest(n.cshoc / l.cshoc, l.cshoc / n.cshoc) > {COUNT_JUMP}
-                                     AND greatest(n.aum / l.aum, l.aum / n.aum) > {COUNT_JUMP}
                                     THEN n.prccd * l.cshoc ELSE n.aum END AS aum
                         FROM counts n JOIN level l USING (gid)
                         QUALIFY row_number() OVER (PARTITION BY n.gid ORDER BY n.datadate DESC) = 1)

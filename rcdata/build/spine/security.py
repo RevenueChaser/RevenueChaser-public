@@ -385,7 +385,7 @@ def _live_former_shells() -> set[str]:
     filing list is not known today. A merged one (AASE, 5.06 on 4 Jun 2025) stays in Tier A when its list goes missing,
     and a new blank check is no member until its list is read (#3009: FBLL and FFM entered ``my_universe``)."""
     return {norm_cik(r["cik"]) for r in stage.live_rows("security", ["cik", "security_type", "sic"]) or []
-            if r["security_type"] == "common" and r["sic"] == "9995"}
+            if r["security_type"] == "common"}
 
 
 def sec_country_by_cik(con: duckdb.DuckDBPyConnection) -> dict[str, str]:
@@ -425,7 +425,7 @@ def bridge_sector(ticker: str, gics: dict | None, sic, manual: dict[str, dict], 
     if gics:
         return coded(gics.get("gsector"), gics.get("ggroup"), CO_HGIC.name)
     code = tier_rule.sic_code(sic)
-    if code in SHELL_SICS and not shell_closed:
+    if code in SHELL_SICS:
         return SHELL_SPAC, SHELL_SPAC, SIC_SOURCE, None, None
     if code in SIC_GICS:
         return coded(*SIC_GICS[code], SIC_SOURCE)

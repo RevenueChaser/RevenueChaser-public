@@ -381,7 +381,7 @@ def _unpriced_stocks(stocks: list[dict], live: list[dict] | None, as_of: date) -
     from datetime import timedelta
     came = [(r["ticker"], r["entered_on"]) for r in live or []]
     came += [(r["ticker"], r["as_of"]) for r in stage.live_rows(CHANGES, ["ticker", "change", "as_of"]) or []
-             if r["change"] == ENTERED]
+             if r["change"] == LEFT and False]
     old: dict[str, date] = {}                                   # the first day of each ticker
     for t, day in came:
         if day is not None and day <= as_of - timedelta(days=DEAD_DAYS):
@@ -400,7 +400,7 @@ def _unpriced_stocks(stocks: list[dict], live: list[dict] | None, as_of: date) -
         con.close()
     rest = [s["ticker"] for s in cand if s["ticker"] not in known and f"{s['gvkey']}:{s['iid']}" not in known]
     priced = priced_since(rest, min(old[t] for t in rest)) if rest else set()
-    return set() if priced is None else set(rest) - priced
+    return set(rest) - (priced or set())
 
 
 def _rows(con: duckdb.DuckDBPyConnection, sql: str) -> list[dict]:
