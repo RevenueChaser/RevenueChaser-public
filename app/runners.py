@@ -240,6 +240,7 @@ def _calendar_event(item: dict, d: date, session: str) -> dict | None:
         "source": item.get("source") or "AV",
         "calendar_date": item.get("calendar_date", ""),      # set where the calendar does not give the day (#2830, #2990)
         "filed_form": item.get("filed_form", ""),
+        "filed_at": item.get("filed_at"),                 # when EDGAR accepted that filing, UTC (#2990)
         "results_date": item.get("results_date", ""),      # an 8-K with results long before that filing (#2890)
         "day_state": item.get("day_state", ""),      # what the store says of a day that has come, and why (#2990)
         "day_note": item.get("day_note", ""),

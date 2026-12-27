@@ -81,14 +81,21 @@ TIME_NOT_KNOWN = ("Report time not known: measured from the close of the report 
                   "that close already holds the first reaction.")
 
 
-def release_time(report_date: str, timing, accepted) -> str:
+def release_time(report_date: str, timing, accepted, filed_at=None) -> str:
     """The calendar's time of the report, corrected by its 8-K: "bmo", "amc", or "" when neither says it (#2990).
 
     A company files its 8-K with the release or after it, never before it. So an 8-K accepted before the open of the first
     session that could trade the report settles "before the open", also against the calendar; a later one says "after the
-    close" only where the calendar says nothing. An 8-K of the evening before the report day counts as before the open."""
+    close" only where the calendar says nothing. An 8-K of the evening before the report day counts as before the open.
+
+    A report known from its 10-Q or 10-K (``filed_at``, UTC) is read by that filing's time instead, when no 8-K with results came
+    in the ``OWN_REPORT_DAYS`` before it: the filing is then the first thing that holds the results. ``accepted`` None says that
+    the company files no such 8-K, an empty list that its times are not known."""
     kind = timing_kind(timing) or ""
     session = reaction_session(report_date, accepted or []) if report_date else None
+    if session is None and not kind and report_date and filed_at and (accepted is None or accepted and not any(
+            filed_at - timedelta(days=OWN_REPORT_DAYS) <= a <= filed_at for a in accepted)):
+        session = reaction_session(report_date, [filed_at])
     if session is None:
         return kind
     day = date.fromisoformat(report_date)
