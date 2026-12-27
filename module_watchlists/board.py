@@ -483,7 +483,7 @@ def _financials(parsed: list, wanted: list[str]) -> dict[str, dict]:
         price = _f(market_row.get("price"))
         # The splits that count are those the close already shows: one dated after the stored close is not in it yet.
         shown = financials._day(market_row.get("price_session")) or today
-        found["eps"] = financials.eps_on_today(found.get("eps"), found.get("basis"), actions, min(shown, today))
+        found["eps"] = financials.found_eps_on_today(found, actions, min(shown, today))
         dividend = financials.dividends_per_share(actions, today, splits_until=min(shown, today))
         bars = history.get(symbol.ticker)
         beta = None
@@ -632,7 +632,9 @@ HELP = help_html(
     "read five years of bars, so they are fetched the first time you open them, not on every load.</p>"
     "<p><b>Financials</b> reads the SEC statements the fundamentals layer holds: revenue and EPS over the trailing "
     "twelve months where a 10-Q follows the fiscal year, the fiscal year otherwise (hover a number to see which). "
-    "P/E is the last close over that EPS, and a loss shows \u2014. Dividend is the cash paid per share over the "
+    "EPS is the diluted one the company files, after preferred dividends: the fiscal year's, plus this year's quarters, "
+    "minus the same quarters of last year. Where a quarter's is missing it is net income over diluted shares, before "
+    "preferred dividends, and the hover says so. P/E is the last close over that EPS, and a loss shows \u2014. Dividend is the cash paid per share over the "
     "last year, one-off specials left out, and Yield is that over the last close. Beta is the one-year one against SPY.</p>"
     "<p><b>Fetch</b> does nothing here and the board has no Fetch button: a watch list is yours, not downloaded, "
     "and the numbers beside it are whatever the price and spine datasets last stored. <b>Refresh</b> reloads the "
