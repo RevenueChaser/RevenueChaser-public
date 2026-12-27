@@ -40,6 +40,12 @@ SETTLES_AT = time(9, 30)
 #: The rate of our other option maths (``alpaca_chain.R``). It hardly matters here: the forward comes from the quotes.
 RATE = 0.04
 
+#: The widest quote taken, as a share of its mid: the Implied Probability board's cap (``module_oipd.config``).
+MAX_REL_SPREAD = 0.5
+
+#: At the money the call and the put cost about the same. Where one costs over this many times the other, it is not.
+MAX_LEG_RATIO = 3.0
+
 
 def _as_day(value: Any) -> date | None:
     """A row's date column (a ``date`` or ISO string) as a ``date``; ``None`` for a missing or unreadable value."""
@@ -211,7 +217,11 @@ def atm_volatility(quotes: Iterable[dict], session: Any, expiry: Any) -> tuple[f
     volatility solved on the index says anything (#3002: 237.5 % shown where VVIX was 79). The quotes carry the
     forward themselves: ``C - P = e^{-rT} (F - K)``, so the strike whose call and put mids lie closest together is
     the one nearest the forward, and the two mids give ``F``. The volatility is Black-76 on that ``F``; by the same
-    parity the call and the put have the same one. A strike quoted on one side only cannot take part.
+    parity the call and the put have the same one.
+
+    A strike takes part only with a quote on both sides, each no wider than ``MAX_REL_SPREAD``: the mid of an empty
+    market (0.05 bid, 40 asked) is no price, and two of them side by side look at the money at any strike (28 May 2026:
+    strike 85 with the VIX at 15.74). When no such strike is at the money the expiry has no value.
     """
     session_day, expiry_day = _as_day(session), _as_day(expiry)
     if session_day is None or expiry_day is None or not calendar.is_trading_day(session_day):
@@ -220,11 +230,15 @@ def atm_volatility(quotes: Iterable[dict], session: Any, expiry: Any) -> tuple[f
     for row in quotes:
         strike, bid, ask = (_to_float(row.get(k)) for k in ("strike", "eod_bid", "eod_ask"))
         if strike is not None and bid is not None and ask is not None and 0 < bid <= ask:
-            mids.setdefault(strike, {})[row["right"]] = (bid + ask) / 2.0
+            mid = (bid + ask) / 2.0
+            if ask - bid <= MAX_REL_SPREAD * mid:
+                mids.setdefault(strike, {})[row["right"]] = mid
     pairs = [(strike, m["C"], m["P"]) for strike, m in mids.items() if len(m) == 2]
     if not pairs:
         return None, None
     strike, call, put = min(pairs, key=lambda p: (abs(p[1] - p[2]), p[0]))
+    if max(call, put) > MAX_LEG_RATIO * min(call, put):
+        return None, None
     settles = datetime.combine(expiry_day, SETTLES_AT, tzinfo=calendar.NY)
     years = (settles - calendar.session_close(session_day)).total_seconds() / (365 * 86400)
     forward = strike + math.exp(RATE * years) * (call - put)

@@ -140,6 +140,23 @@ def test_term_has_no_volatility_where_no_strike_is_quoted_on_both_sides():
     assert report.term_expiries([], SESSION, calls_only) == []
 
 
+def test_term_takes_no_price_from_an_empty_market():
+    """Two quotes as wide as the market allows have the same mid at any strike, so strike 85 looks at the money with the
+    VIX at 15 (seen on 28 May 2026). The expiry's real quotes are used; without any it has no volatility."""
+    expiry = SESSION + timedelta(days=33)
+    rows = [_row(expiry, 17, call_oi=5, put_oi=5)]
+    empty_market = [
+        {"expiry": expiry, "strike": 85.0, "right": right, "eod_bid": 0.05, "eod_ask": 40.0} for right in "CP"
+    ]
+    [got] = report.term_expiries(rows, SESSION, empty_market + _quotes(expiry, 17.3, 0.8, (15, 16, 17, 18)))
+    assert got["atm_strike"] == 17.0 and abs(got["atm_iv"] - 0.8) < 0.01
+    [got] = report.term_expiries(rows, SESSION, empty_market)
+    assert got["atm_strike"] is None and got["atm_iv"] is None
+    # Only a strike far from the forward has a real quote on both sides: not at the money, so no value either.
+    [got] = report.term_expiries(rows, SESSION, empty_market + _quotes(expiry, 17.3, 0.8, (13, 25)))
+    assert got["atm_strike"] is None and got["atm_iv"] is None
+
+
 def test_history_keeps_the_last_365_calendar_days_of_front_rows_oldest_first():
     rows = [
         {"session_date": SESSION - timedelta(days=366), "call_oi": 99, "spot": 10.0},
