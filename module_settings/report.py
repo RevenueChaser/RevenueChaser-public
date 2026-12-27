@@ -549,6 +549,7 @@ function lookupSince(t){
   var text = n + (n === 1 ? ' row' : ' rows');
   if(t.first || t.last) text += ' · ' + (t.first || '?') + ' → ' + (t.last || '?');
   else text += ' · no date kept';
+  if(t.note) text += ' · ' + t.note;   // the delisted file: whose rows these are (#3052)
   return text;
 }
 function lookupFile(f){

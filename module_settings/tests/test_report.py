@@ -533,6 +533,14 @@ def test_a_table_with_no_date_shows_its_row_count_alone():
     assert "1 row · no date kept" in html
 
 
+def test_a_delisted_table_says_that_its_rows_are_another_companys():
+    html = _drill_rows({"ticker": "META", "files": [
+        {"kind": "delisted", "name": "delisted.duckdb", "title": "Delisted", "looked_at": 2,
+         "tables": [{"table": "delisted_price_bar_daily", "rows": 2747, "first": "1991-06-05", "last": "2002-04-25",
+                     "note": "another company that used this ticker until 2002"}]}]})
+    assert "2747 rows · 1991-06-05 → 2002-04-25 · another company that used this ticker until 2002" in html
+
+
 def test_a_file_that_holds_nothing_for_the_name_says_how_many_tables_were_asked():
     """#715, compact: the files holding nothing share one short group instead of a group each."""
     html = _drill_rows({"ticker": "MU", "files": [

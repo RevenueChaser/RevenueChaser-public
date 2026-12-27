@@ -114,6 +114,77 @@ def test_a_table_without_a_date_column_reports_rows_and_no_range():
     assert row["rows"] == 1 and row["first"] is None and row["last"] is None and row["date_column"] is None
 
 
+def _tables(kind: str, ticker: str = "AAPL") -> dict[str, dict]:
+    return {t["table"]: t for f in ticker_lookup.lookup(ticker)["files"] if f["kind"] == kind for t in f["tables"]}
+
+
+def test_a_date_column_nobody_named_still_gives_a_range():
+    """#3052: 23 of AAPL's 66 tables read "no date kept", because the column list was fixed."""
+    _spine()
+    _file("ownership", [
+        "CREATE TABLE finra_short_interest (ticker VARCHAR, settlement_date DATE, source_as_of DATE)",
+        "INSERT INTO finra_short_interest VALUES ('AAPL', DATE '2017-12-29', DATE '2026-12-26'), "
+        "('AAPL', DATE '2026-11-30', DATE '2026-12-26')",
+        "CREATE TABLE later_build (ticker VARCHAR, source_as_of DATE, hearing_day DATE)",
+        "INSERT INTO later_build VALUES ('AAPL', DATE '2026-12-26', DATE '2020-02-03')",
+        "CREATE TABLE only_a_file_day (ticker VARCHAR, source_as_of DATE)",
+        "INSERT INTO only_a_file_day VALUES ('AAPL', DATE '2026-12-26')"])
+    _file("market", ["CREATE TABLE company_news (ticker VARCHAR, published_at DOUBLE)",
+                     "INSERT INTO company_news VALUES ('AAPL', 1798329600.0)"])
+    held = _tables("ownership")
+    assert (held["finra_short_interest"]["first"], held["finra_short_interest"]["last"]) == ("2017-12-29", "2026-11-30")
+    assert held["later_build"]["date_column"] == "hearing_day" and held["later_build"]["first"] == "2020-02-03"
+    assert held["only_a_file_day"]["first"] is None, "the day of the source file is not a day of the data"
+    assert _tables("market")["company_news"]["last"] == "2026-12-27"
+
+
+def test_a_date_column_that_is_empty_for_the_name_is_skipped():
+    """META's ``shares_class``: ``filed`` is empty in all 27 rows, ``as_of`` in none."""
+    _spine()
+    _file("prices", ["CREATE TABLE shares_class (symbol VARCHAR, as_of DATE, filed DATE)",
+                     "INSERT INTO shares_class VALUES ('AAPL', DATE '2026-11-25', NULL), "
+                     "('AAPL', DATE '2026-12-24', NULL), ('MU', DATE '2026-12-24', DATE '2026-12-20')"])
+    row = _tables("prices")["shares_class"]
+    assert (row["date_column"], row["first"], row["last"]) == ("as_of", "2026-11-25", "2026-12-24")
+
+
+def test_an_action_with_an_id_and_no_symbol_is_counted():
+    """AAPL showed 1 corporate action of 98: ``symbol`` is filled on 1 % of the rows, the id on all."""
+    _spine()
+    _file("prices", ["CREATE TABLE security_symbol (security_id VARCHAR, symbol VARCHAR, valid_to DATE)",
+                     "CREATE TABLE price_bar_daily (security_id VARCHAR, session_date DATE, symbol VARCHAR)",
+                     "CREATE TABLE corporate_action (security_id VARCHAR, ex_date DATE, symbol VARCHAR)",
+                     "INSERT INTO security_symbol VALUES ('sec:1', 'AAPL', NULL)",
+                     "INSERT INTO corporate_action VALUES ('sec:1', DATE '2020-08-31', NULL), "
+                     "('sec:1', DATE '2026-11-10', 'AAPL'), (NULL, DATE '2019-02-08', 'AAPL'), "
+                     "('sec:2', DATE '1999-01-04', 'AAPL')"])
+    row = _tables("prices")["corporate_action"]
+    assert (row["rows"], row["first"], row["last"]) == (3, "2019-02-08", "2026-11-10")
+    assert row["matched_on"] == "security_id"
+
+
+@pytest.mark.parametrize("gvkey, cik, note", [
+    ("024616", None, "another company that used this ticker until 2002"),
+    (None, None, "maybe another company that used this ticker until 2002"),
+    ("170617", None, None),
+    ("024616", "1326801", None),
+])
+def test_a_delisted_ticker_says_whose_rows_it_holds(gvkey, cik, note):
+    """META's delisted bars, 1991 to 2002, are another company's (#3052)."""
+    _file("spine", ["CREATE TABLE security (ticker VARCHAR, name VARCHAR, cik VARCHAR, gvkey VARCHAR)",
+                    "INSERT INTO security VALUES ('META', 'Meta Platforms', '0001326801', '170617')"])
+    text = lambda v: "NULL" if v is None else f"'{v}'"  # noqa: E731
+    _file("delisted", [
+        "CREATE TABLE delisted_security (security_id VARCHAR, gvkey VARCHAR, cik VARCHAR)",
+        "CREATE TABLE delisted_security_symbol (security_id VARCHAR, symbol VARCHAR, valid_from DATE, valid_to DATE)",
+        "CREATE TABLE delisted_price_bar_daily (security_id VARCHAR, symbol VARCHAR, session_date DATE)",
+        f"INSERT INTO delisted_security VALUES ('permno:76947', {text(gvkey)}, {text(cik)})",
+        "INSERT INTO delisted_security_symbol VALUES ('permno:76947', 'META', DATE '1991-06-05', DATE '2002-04-25')",
+        "INSERT INTO delisted_price_bar_daily VALUES ('permno:76947', 'META', DATE '2002-04-25')"])
+    row = _tables("delisted", "META")["delisted_price_bar_daily"]
+    assert row["rows"] == 1 and row["note"] == note
+
+
 def test_the_cik_ties_a_fundamentals_table_to_the_name():
     _spine()
     _file("fundamentals", ["CREATE TABLE fundamental_fact (cik VARCHAR, period_end DATE, value DOUBLE)",
