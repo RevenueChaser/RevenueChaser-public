@@ -147,7 +147,7 @@ def _alike(a: str, b: str) -> bool:
     return bool((_words(a) - _PLAIN) & (_words(b) - _PLAIN)) or x in y or y in x
 
 
-def _same_name(a: str, b: str) -> bool:
+def same_name(a: str, b: str) -> bool:
     """One is the other's name, whole or shortened ("Kami", "Kami Vision Incorporated"); not two agencies of one
     government."""
     x, y = _words(a), _words(b)
@@ -160,7 +160,7 @@ def _one_party(a: str, b: str, one_sentence: bool = False) -> bool:
     x, y = rank(a), rank(b)
     if x != y or a.lower() == b.lower():
         return True
-    return not one_sentence if x == LABEL else _same_name(a, b)
+    return not one_sentence if x == LABEL else same_name(a, b)
 
 
 # ── the text's shares ───────────────────────────────────────────────────────────────────────────────────────────
@@ -233,7 +233,7 @@ def _one_figure(rows: list[dict]) -> list[dict]:
     for r in rows:
         if id(r) in done:
             continue
-        mine = [o for o in rows if o is r or (rank(r["name"]) != LABEL and _same_name(r["name"], o["name"]))]
+        mine = [o for o in rows if o is r or (rank(r["name"]) != LABEL and same_name(r["name"], o["name"]))]
         done |= {id(o) for o in mine}
         if len(mine) > 1:
             top = max(mine, key=lambda o: o["share"])
@@ -391,7 +391,7 @@ def confirmed(statements: list[dict], tags: list[dict], vendor: list[tuple[str, 
         A row that names another customer of the text is that customer's: its figure confirms no one else's."""
         for o in out:
             others = o["behind"][r["source"]]
-            if not by_name and any(p is not o and _same_name(p["name"], r["name"]) for p in out if rank(p["name"]) == NAMED):
+            if not by_name and any(p is not o and same_name(p["name"], r["name"]) for p in out if rank(p["name"]) == NAMED):
                 continue
             if _near(o["share"], r["share"]) and (_alike(o["name"], r["name"]) if by_name
                                                   else all(_one_party(n, r["name"]) for n in others)):
@@ -407,7 +407,7 @@ def confirmed(statements: list[dict], tags: list[dict], vendor: list[tuple[str, 
     for r in sorted(left, key=lambda r: -rank(r["name"])):
         if back(r, by_name=False) or r["source"] != "vendor" or rank(r["name"]) != NAMED:
             continue
-        rival = next((o for o in out if _same_name(o["name"], r["name"])), None)
+        rival = next((o for o in out if same_name(o["name"], r["name"])), None)
         if rival is not None and not rival["source"]:
             rival["disputed"] = True            # the vendor gives this customer another share, and nothing decides
     return [{k: o[k] for k in ("name", "share", "source", "quote")} for o in out if o["source"] and not o["disputed"]]
