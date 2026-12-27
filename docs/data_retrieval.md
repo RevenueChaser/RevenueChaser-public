@@ -440,7 +440,8 @@ writes store the bare ticker (`store.job_set`). Every write is store-only — on
   would pay for without showing; the page asks the first time the tab is opened and keeps the answer. 404 for an
   unknown list and for `price` (the first payload carries it). Only the US listings get a row. Financials
   (`module_watchlists/financials.py`): revenue and EPS over the trailing twelve months where a 10-Q follows the
-  fiscal year, else the fiscal year (`fb` says which), P/E on the newest close (none for a loss), the year's cash
+  fiscal year, else the fiscal year (`fb` says which; on the trailing year a filer with no diluted share count is
+  divided by its basic one when the quarter's own EPS proves it), P/E on the newest close (none for a loss), the year's cash
   dividends per share without specials, split-adjusted, their yield, and the one-year beta against SPY.
 - **`POST /api/watchlists/<list_id>/symbol/add`** `{symbol, section_id?}`, **`/symbol/remove`** `{symbol}`,
   **`/symbol/move`** `{symbol, section_id, order?}` (a dropped row: its section, then that section's new order).
