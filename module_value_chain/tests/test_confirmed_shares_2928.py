@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from revenuechaser.core import rawstore
 from revenuechaser.module_value_chain import engine
-from revenuechaser.module_value_chain.tests.test_value_chain_profile_edges_410 import _filing, _profile
+from revenuechaser.module_value_chain.tests.test_value_chain_profile_edges_410 import (_filing, _profile, answer_row,
+                                                                                         serve_answers)
 from revenuechaser.rcdata import read
 from revenuechaser.rcdata.tests.conftest import market_roots  # noqa: F401  (fixture)
 
@@ -16,18 +19,18 @@ END = date(2025, 12, 31)
 
 
 def _share(name, share, **kw):
-    return {"name": name, "share": share, "source": "text and tag", "quote": f"{name} said", "accession": "c",
+    return {"name": name, "share": share, "source": "text and tag", "quote": f"{name} said", "accession": "a",
             "report_date": END, **kw}
 
 
 def _customers(shares, profile=PROFILE):
-    return [(c["name"], c["share"], c.get("quote")) for c in engine._with_shares(profile, shares)["customers"]]
+    return [(c["name"], c["share"], c.get("share_quote")) for c in engine._with_shares(profile, shares)["customers"]]
 
 
 def test_a_customer_gets_the_confirmed_share_with_its_sentence_and_the_others_get_none():
     assert _customers([_share("Apple", 0.21), _share("Customer A", 0.15)]) == [
-        ("Apple Inc.", 0.21, "Apple said"), ("Acme Widgets", None, "Acme 12%"), ("Bolt", None, None)]
-    assert _customers([]) == [(c["name"], None, c.get("quote")) for c in PROFILE["customers"]]
+        ("Apple Inc.", 0.21, "Apple said"), ("Acme Widgets", None, None), ("Bolt", None, None)]
+    assert _customers([]) == [(c["name"], None, None) for c in PROFILE["customers"]]
 
 
 def test_a_longer_form_of_the_name_is_the_same_customer_and_a_share_goes_to_one_only():
@@ -36,30 +39,81 @@ def test_a_longer_form_of_the_name_is_the_same_customer_and_a_share_goes_to_one_
     assert [s for _n, s, _q in _customers([_share("Acme Widgets", 0.3)], both)] == [None, 0.3]
 
 
-def test_the_board_stores_the_confirmed_share_and_drops_an_older_years(rawstore_tmp_db, market_roots,  # noqa: F811
-                                                                       monkeypatch):
-    _filing()
-    _profile(profile=PROFILE)
-    monkeypatch.setattr(read, "confirmed_customer_shares", lambda ciks: {"1": [_share("Apple", 0.21)]})
-    engine.build_edges()
-    stored = {r["dst_name"]: (r["share_pct"], r["snippet"], r["accession"]) for r in rawstore.get_all("chain_mentions")}
-    assert stored["Apple Inc."] == (21.0, "Apple said", "c")
-    assert stored["Acme Widgets"] == (None, "Acme 12%", "a")
-    row = {"ticker": "AMKR", "cik": "1", "period_end": "2026-12-31"}
-    assert engine._confirmed_shares([row]) == {"AMKR": []}
-    assert len(engine._confirmed_shares([{**row, "period_end": "2025-12-28"}])["AMKR"]) == 1
+def _stored(src="AMKR"):
+    return {r["dst_name"]: (r["share_pct"], r["snippet"], r["accession"]) for r in rawstore.get_all("chain_mentions")
+            if r["src"] == src}
 
 
-def test_a_failed_read_of_the_shares_keeps_the_stored_links(rawstore_tmp_db, market_roots, monkeypatch):  # noqa: F811
-    _filing()
-    _profile(profile=PROFILE)
-    shares = {"1": [_share("Apple", 0.21)]}
+def _serve(monkeypatch, shares):
     monkeypatch.setattr(read, "confirmed_customer_shares", lambda ciks: shares)
+
+
+def test_the_board_stores_the_confirmed_share_and_no_other(rawstore_tmp_db, market_roots, monkeypatch):  # noqa: F811
+    _filing()
+    _profile(profile=PROFILE)
+    _serve(monkeypatch, {"1": [_share("Apple", 0.21)]})
     engine.build_edges()
+    assert _stored() == {"Apple Inc.": (21.0, "Apple said", "a"), "Acme Widgets": (None, "Acme 12%", "a"), "Bolt": (None, "", "a")}
+    _serve(monkeypatch, {})                                     # the question has no answer for this company
+    engine.build_edges()
+    assert {n: s for n, (s, _q, _a) in _stored().items()} == {"Apple Inc.": None, "Acme Widgets": None, "Bolt": None}
+
+
+def test_the_filings_own_tag_still_wins_its_pair(rawstore_tmp_db, market_roots, monkeypatch):  # noqa: F811
+    _filing()
+    _profile(profile=PROFILE)
+    _serve(monkeypatch, {"1": [_share("Apple", 0.21)]})
+    xbrl = {"src": "AMKR", "dst_name": "Apple", "dst_ticker": "AAPL", "relation": "customer", "snippet": "tag", "filed": "",
+            "share_pct": 22.0, "source": "xbrl", "accession": "a"}
+    monkeypatch.setattr(engine, "filing_edges", lambda *a, **k: [dict(xbrl)])
+    engine.build_edges()
+    assert _stored()["Apple"] == (22.0, "tag", "a") and "Apple Inc." not in _stored()
+
+
+@pytest.mark.parametrize("filing, kept", [
+    ({"period_end": "2025-12-31"}, True), ({"period_end": "2026-01-31"}, True), ({"period_end": "2026-02-01"}, False),
+    ({"period_end": "2026-12-31"}, False), ({"period_end": "", "accession": "a"}, True), ({"accession": "b"}, False),
+    ({"period_end": "2025-1", "accession": "b"}, False)])
+def test_a_share_of_an_older_report_than_the_boards_is_left_out(monkeypatch, filing, kept):
+    _serve(monkeypatch, {"1": [_share("Apple", 0.21)]})
+    assert bool(engine._confirmed_shares([{"ticker": "AMKR", "cik": "1", **filing}])["AMKR"]) is kept
+
+
+def test_the_confirmed_sentence_costs_no_link():
+    # The profile's own quote is judged; the sentence beside it here speaks of a credit facility too.
+    said = _share("Apple", 0.21, quote="We drew on our revolving credit facility and Apple was 21% of net sales.")
+    (e, *_rest) = engine.profile_edges("AMKR", engine._with_shares(PROFILE, [said]))
+    assert (e["dst_ticker"], e["share_pct"], e["snippet"]) == ("AAPL", 21.0, said["quote"])
+
+
+def test_a_kept_link_of_a_filer_without_an_answer_loses_its_share_and_a_failed_read_changes_nothing(
+        rawstore_tmp_db, market_roots, monkeypatch):  # noqa: F811
+    for ticker, cik in (("AMKR", "1"), ("NVTS", "2")):
+        _filing(ticker, cik=cik)
+        _profile(ticker, PROFILE, cik=cik)
+    old = {"src": "GONE", "dst_name": "Acme", "dst_ticker": "", "relation": "customer", "snippet": "s", "filed": "",
+           "share_pct": 40.0, "source": "profile", "counterparty": "acme"}
+    rawstore.ensure_table("chain_mentions")
+    rawstore.write_rows("chain_mentions", [old, {**old, "dst_name": "Bolt", "counterparty": "bolt", "source": "xbrl"}])
+    shares = {"1": [_share("Apple", 0.21)], "2": [_share("Apple", 0.31)]}
 
     def boom(ciks):
         raise RuntimeError("catalog error")
 
+    xbrl = {"src": "NVTS", "dst_name": "Intel", "dst_ticker": "INTC", "relation": "customer", "snippet": "s", "filed": "",
+            "share_pct": 11.0, "source": "xbrl", "accession": "a"}
+    monkeypatch.setattr(engine, "filing_edges", lambda t, *a, **k: [dict(xbrl)] if t == "NVTS" else [])
     monkeypatch.setattr(read, "confirmed_customer_shares", boom)
     engine.build_edges()
-    assert {r["dst_name"]: r["share_pct"] for r in rawstore.get_all("chain_mentions")}["Apple Inc."] == 21.0
+    assert _stored("GONE")["Acme"][0] == 40.0                   # nothing was read: nothing is known to be wrong
+    _serve(monkeypatch, shares)
+    engine.build_edges()
+    assert _stored()["Apple Inc."][0] == 21.0
+    assert {n: s for n, (s, _q, _a) in _stored("GONE").items()} == {"Acme": None, "Bolt": 40.0}     # it left the corpus
+    monkeypatch.setattr(read, "confirmed_customer_shares", boom)
+    engine.build_edges()
+    assert (_stored()["Apple Inc."][0], _stored("NVTS")["Apple Inc."][0]) == (21.0, 31.0)
+    _serve(monkeypatch, shares)
+    serve_answers([answer_row("1", None), answer_row("2", PROFILE)], replace=True)
+    engine.build_edges()                                        # AMKR's profile is gone: the link stays, its share goes
+    assert (_stored()["Apple Inc."][0], _stored("NVTS")["Apple Inc."][0]) == (None, 31.0)

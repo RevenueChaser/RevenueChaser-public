@@ -522,24 +522,28 @@ _SAME_YEAR = timedelta(days=31)
 
 def _confirmed_shares(rows: list[dict]) -> dict[str, list[dict]]:
     """``{ticker: customers with a share two sources agree on}`` (#2928, ``read.confirmed_customer_shares``) of the filings'
-    companies. Shares read off an older annual report than the one on the board are left out."""
+    companies. Shares read off an older annual report than the one on the board are left out; for a filing without a period
+    end, those of any other filing."""
     from revenuechaser.rcdata import read
     by_cik = read.confirmed_customer_shares({r["cik"] for r in rows if r.get("cik")})
     out = {}
     for r in rows:
         shares = by_cik.get(read._cik(r.get("cik"))) or []
-        end = str(r.get("period_end") or "")[:10]
-        if end:
-            newest = date.fromisoformat(end) - _SAME_YEAR
-            shares = [s for s in shares if s["report_date"] and s["report_date"] >= newest]
-        out[str(r["ticker"]).upper()] = shares
+        try:
+            newest = date.fromisoformat(str(r.get("period_end") or "")[:10]) - _SAME_YEAR
+        except ValueError:
+            current = [s for s in shares if s["accession"] and s["accession"] == r.get("accession")]
+        else:
+            current = [s for s in shares if s["report_date"] and s["report_date"] >= newest]
+        out[str(r["ticker"]).upper()] = current
     return out
 
 
 def _with_shares(profile: dict, shares: list[dict], names: dict | None = None) -> dict:
     """``profile`` with the confirmed share, and the sentence that states it, on each customer it names, and no other share:
     about a third of the shares the profile itself states were wrong (#2928). A share goes to one customer, the one of the
-    same key first (``_counterparty``), then a longer or shorter form of the name."""
+    same key first (``_counterparty``), then a longer or shorter form of the name. ``quote`` stays the profile's own, which
+    ``edge_quotes.refuse`` was written for; the share's sentence is ``share_quote``."""
     from revenuechaser.rcdata.customer_shares import same_name
 
     def key(name: str) -> str:
@@ -555,7 +559,7 @@ def _with_shares(profile: dict, shares: list[dict], names: dict | None = None) -
             s = next((s for s in left if same(name, s["name"])), None) if name and c["share"] is None else None
             if s is not None:
                 left.remove(s)
-                c.update(share=s["share"], quote=s["quote"] or c.get("quote"), accession=s["accession"])
+                c.update(share=s["share"], share_quote=s["quote"], accession=s["accession"])
     return {**profile, "customers": customers}
 
 
@@ -587,6 +591,7 @@ def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | Non
                     "share_pct": round(float(share) * 100, 2) if isinstance(share, (int, float)) else None,
                     "source": "profile", "accession": p.get("accession") or accession or None}
             reason = edge_quotes.refuse(edge)
+            edge["snippet"] = p.get("share_quote") or edge["snippet"]
             if reason:
                 if refused is not None:
                     refused[reason] = refused.get(reason, 0) + 1
@@ -729,6 +734,10 @@ def build_edges(info: dict | None = None) -> list[dict]:
     # #2273 item 5: a scanned filer this run read no profile for (the read failed, or the service holds no answer
     # for its CIK) keeps its stored profile edges: "no answer" is not "the profile names nobody".
     no_profile: set[str] = set()
+    # Of these, the ones whose batch was read: they have no answer, so nothing confirms a stored profile share (#2928). A
+    # batch without any profile is a failed read, whose stored shares stay.
+    unconfirmed: set[str] = set()
+    any_read = False
     refused: dict[str, int] = {}          # #1142: quotes that state another relation, by reason
     unnamed: dict[str, list[str]] = {}   # D: the customers each filing tags without a name ("Customer A")
     for rows in _corpus_batches():
@@ -741,6 +750,7 @@ def build_edges(info: dict | None = None) -> list[dict]:
         except Exception:  # noqa: BLE001 - as a failed profile read: the stored profile edges stay with their shares
             logger.exception("value_chain: the confirmed customer shares could not be read; profile edges are left out")
             profiles, accessions, shares = {}, {}, {}
+        any_read |= bool(profiles)
         customers = _stored_customers(rows)
         if (customers or profiles) and names is None:
             names = _spine_names()
@@ -758,6 +768,8 @@ def build_edges(info: dict | None = None) -> list[dict]:
             covered.add(t)
             if t not in profiles:
                 no_profile.add(t)
+                if profiles:
+                    unconfirmed.add(t)
             # The filing and Compustat word the same customer their own way ("Customer A", "One customer"): the source
             # that names the most is the count, the filing on a tie; the two are never added up (#2637).
             anon: dict[bool, dict[str, str]] = {}
@@ -776,7 +788,7 @@ def build_edges(info: dict | None = None) -> list[dict]:
         # The stored profile share a failed read keeps still wins over Compustat's (``_pair_rank``), so the edge that
         # would replace it on the same key is left out (#1863).
         stored = {(r["src"], *_party_relation(r)) for r in rawstore.get_all("chain_mentions")
-                  if r["src"] in no_profile and r.get("source") == "profile" and r.get("share_pct") is not None}
+                  if r["src"] in no_profile - unconfirmed and r.get("source") == "profile" and r.get("share_pct") is not None}
         edges = [e for e in edges if not _yields(e) or (e["src"], *_party_relation(e)) not in stored]
     if info is not None:
         info.update(filings=n_filings, kept=not edges, retired=0, unnamed=unnamed, no_profile=0)
@@ -788,7 +800,9 @@ def build_edges(info: dict | None = None) -> list[dict]:
         logger.warning("value_chain: no edges came out of %d filings; kept the %d stored chain_mentions",
                        n_filings, len(kept))
         return kept
-    retired = _sync_mentions(edges, covered, no_profile)
+    if any_read:                        # a filer that left the corpus is read no more: nothing confirms its shares either
+        unconfirmed |= {r["src"] for r in rawstore.get_all("chain_mentions", columns=["src"])} - covered
+    retired = _sync_mentions(edges, covered, no_profile, unconfirmed)
     if info is not None:
         info["retired"] = retired
         info["quote_refused"] = dict(sorted(refused.items()))
@@ -806,14 +820,16 @@ def build_edges(info: dict | None = None) -> list[dict]:
 _MENTION_KEY = ("src", "counterparty", "relation")   # the MANIFEST key of chain_mentions (#2371)
 
 
-def _sync_mentions(edges: list[dict], covered: set[str], no_profile: set[str] = frozenset()) -> int:
+def _sync_mentions(edges: list[dict], covered: set[str], no_profile: set[str] = frozenset(),
+                   unconfirmed: set[str] = frozenset()) -> int:
     """Upsert ``edges`` by key and delete, in the same transaction, only the stored keys of the ``covered`` tickers
     this run no longer produces (plan 2026-11-08 §10: a board table is never written from scratch, #863). Returns
     the number of rows retired.
 
     A ``no_profile`` filer (scanned, but this run read no profile for it) keeps its stored ``source = 'profile'``
     rows: a failed or missing SEC read must not retire what the last good read stated (#2273 item 5). Its other
-    rows sync as usual, and a new edge on the same key replaces the stored profile row.
+    rows sync as usual, and a new edge on the same key replaces the stored profile row. The rows an ``unconfirmed`` filer
+    keeps lose their share: no answer states it any more (#2928).
 
     The ``competitor`` rows stored before #2370 stay: no run writes one any more, and removing them is avo's word
     ("sil"), not a side effect of a sync.
@@ -847,6 +863,11 @@ def _sync_mentions(edges: list[dict], covered: set[str], no_profile: set[str] = 
             chunk = gone[i:i + 500]
             tx.execute("DELETE FROM chain_mentions WHERE (src, counterparty, relation) IN ("
                        + ", ".join(["(?, ?, ?)"] * len(chunk)) + ")", [v for k in chunk for v in k])
+        bare = sorted(unconfirmed)
+        for i in range(0, len(bare), 500):
+            chunk = bare[i:i + 500]
+            tx.execute("UPDATE chain_mentions SET share_pct = NULL WHERE source = 'profile' AND share_pct IS NOT NULL "
+                       f"AND src IN ({', '.join('?' * len(chunk))})", chunk)
         tx.write_rows("chain_mentions", edges)
         return len(gone) + unkeyed
 
