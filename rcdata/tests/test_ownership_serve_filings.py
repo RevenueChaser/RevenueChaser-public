@@ -238,6 +238,26 @@ def test_a_filer_ten_times_too_high_is_rescaled_down_and_one_ten_times_too_low_i
     assert not any(k == "value_suspect" and key.startswith("2000005") for k, key in issues)
 
 
+def test_one_filers_many_lines_do_not_set_the_price(monkeypatch, http_mock):
+    """#3128, live FLQM 2025 Q2: one filer wrote 170 of 350 lines in thousands, the median line fell by 1,000 and the
+    right filings were read at that price ($1.3bn became $1.3m). Here filer 4 writes four of the seven MSFT lines: the
+    price stays the three others', and its own lines are the ones read again."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+    low = [_h("ISSUER 594918104", "594918104", 40, 100)] * 4
+    e.add_day("2026-10-27", [
+        *(_f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27", _book()) for i in range(1, 4)),
+        _f("0002000004-26-000004", 2000004, "2026-10-27", [*low, *_book()[1:]])])
+    e.install(http_mock)
+    _thirteen_f(as_of="2026-10-28")
+    _serve()
+    assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [(700.0, 280_000.0)]
+    assert _served("SELECT count(*) FROM sec13f_filer_period WHERE value_factor <> 1") == [(0,)]
+    assert {key.split("|")[0] for k, key in _issues() if k == "value_row_replaced"} == {"2000004"}
+
+
 def test_a_holding_whose_share_count_is_wrong_is_not_read_above_its_filings_cover_total(monkeypatch, http_mock):
     """#932, live v4: one MassMutual line of 2017 Q3 carried 836 trillion shares at a filed $15.8B; read at the 13F's
     own price it became $15,848T, the whole quarter's total. The filing's own cover total caps the replacement."""

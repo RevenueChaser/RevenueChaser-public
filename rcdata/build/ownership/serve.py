@@ -23,8 +23,9 @@
 - *VALUE off by 1,000* (alsanvolkan/RevenueChaser#208): a filing made from 2023-01-03 reports dollars, but some
   filers kept writing thousands (332 of 8,848 in Q2 2026, T. Rowe Price among them) and one wrote dollars times
   1,000. The 13F's own prices are the reference: per CUSIP and period, the median value per share over the filers
-  holding it (``CONSENSUS_FILERS`` or more). A filer whose median ratio to those prices, over ``MIN_NAMES`` or more
-  names, lies inside ``SCALE_BAND`` (1/3000 to 1/300, the old derive's band, which read closes instead) has its value
+  holding it (``CONSENSUS_FILERS`` or more), each filer counted once by the median of its own lines (#3128). A
+  filer whose median ratio to those prices, over ``MIN_NAMES`` or more names, lies inside ``SCALE_BAND`` (1/3000 to
+  1/300, the old derive's band, which read closes instead) has its value
   read in thousands (``sec13f_filer_period.value_factor`` 1000), and one inside its inverse (300 to 3000) has it
   divided by 1,000 (0.001). The factor never changes a share count. The test runs on every filing, before the rule
   change too
@@ -1264,10 +1265,13 @@ class OwnershipServe:
                   AND h.cik IS NOT NULL AND h.period IS NOT NULL""")
             _pad_cusips(con)
         periods = _periods_of(con, "_long")
+        # A filer has one say in a price, however many lines it writes (#3128: one filer's 170 of FLQM's 350 lines, in
+        # thousands, moved the median of 170 filers by 1,000): the median of each filer's own median.
         _by_period(con, periods, "_px", f"""
-            SELECT cusip, period, median(value_usd / shares) FROM _long
-            WHERE period = ? AND shares > 0 AND value_usd > 0
-            GROUP BY ALL HAVING count(DISTINCT cik) >= {CONSENSUS_FILERS}""",
+            SELECT cusip, period, median(own) FROM (
+                SELECT cusip, period, cik, median(value_usd / shares) AS own FROM _long
+                WHERE period = ? AND shares > 0 AND value_usd > 0 GROUP BY ALL)
+            GROUP BY ALL HAVING count(*) >= {CONSENSUS_FILERS}""",
                    [("cusip", "TEXT"), ("period", "DATE"), ("px", "DOUBLE")])
         _consensus_guard(con)
         _by_period(con, periods, "_ratio", """
@@ -1279,10 +1283,11 @@ class OwnershipServe:
             SELECT cik, period, names, ratio, {_factor_sql()} AS factor FROM _ratio""")
         # #2850: the prices once more, from the values after the filers' factors.
         _by_period(con, periods, "_px2", f"""
-            SELECT l.cusip, l.period, median(l.value_usd * coalesce(x.factor, 1.0) / l.shares)
-            FROM _long l LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
-            WHERE l.period = ? AND l.shares > 0 AND l.value_usd > 0
-            GROUP BY ALL HAVING count(DISTINCT l.cik) >= {CONSENSUS_FILERS}""",
+            SELECT cusip, period, median(own) FROM (
+                SELECT l.cusip, l.period, l.cik, median(l.value_usd * coalesce(x.factor, 1.0) / l.shares) AS own
+                FROM _long l LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
+                WHERE l.period = ? AND l.shares > 0 AND l.value_usd > 0 GROUP BY ALL)
+            GROUP BY ALL HAVING count(*) >= {CONSENSUS_FILERS}""",
                    [("cusip", "TEXT"), ("period", "DATE"), ("px", "DOUBLE")])
         con.execute(f"""UPDATE _px SET px = n.px FROM _px2 n WHERE _px.cusip = n.cusip AND _px.period = n.period
             AND (n.px > {ROW_BAND!r} * _px.px OR n.px * {ROW_BAND!r} < _px.px)
