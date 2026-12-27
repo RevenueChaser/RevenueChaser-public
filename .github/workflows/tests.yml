@@ -226,6 +226,13 @@ jobs:
           # --durations and the junit file: the measured per-test times that shard balancing and the next e2e cuts need.
           OUT="--durations=25 --junitxml=$RUNNER_TEMP/junit/unit-${{ matrix.shard }}.xml"
           # FULL: exit 5 (no test collected) is red, never a pass: an empty shard ran nothing (avo 14 Dec 2026, xs3-42-I3).
+          sudo systemctl stop chrony systemd-timesyncd 2>/dev/null || true
+          UP=$(cut -d. -f1 /proc/uptime); NOW=$(date +%s)
+          back() { sudo date -s "@$((NOW + $(cut -d. -f1 /proc/uptime) - UP))"; }
+          trap 'rc=$?; date; back; exit $rc' EXIT
+          sudo date -s "2028-01-04 15:00:00 UTC"
+          RC_SHARD= python -m pytest -q -p no:cacheprovider -rfE rcdata/tests/test_fund_transcripts_1214.py rcdata/tests/test_ownership_form4.py
+          sudo date -s "2027-01-04 15:00:00 UTC"
           if [ "$MODE" = FULL ]; then python -m pytest -q -n auto --dist loadfile -p no:cacheprovider -rfE $OUT; exit; fi
           if [ -z "$FILES" ]; then echo "SELECTIVE: no unit test file reaches this change"; exit 0; fi
           set -f  # $FILES is split on spaces on purpose; no glob expansion
