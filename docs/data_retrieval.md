@@ -172,6 +172,14 @@ is a pure read: no job, no provider call, no file. A card's `state` is `data`, `
 company), `no_file` (the board has written nothing yet) or `unread` (it could not be read now; `words` says why). The last
 eight answers are kept while no store or board file changes; `?refresh=1` reads again.
 
+### The price path around one company's reports
+
+`GET /api/earnings/v2/around?ticker=` (`module_earnings_radar/around.py`, C47) gives v2's Earnings Radar panel the closes from
+20 sessions before to 20 after each of the company's last eight reports, their averages, the same against the fund of its
+industry group (its sector's where that one has no price), and the coming report's own line. The coming report's day, session and
+expected move are the ones of the board's written page. A pure read: no job, no provider call, no file. The last answer is kept
+while no store and no card changes; a failed read answers 503 and is not kept. No rule reads any of it.
+
 ### Routes that are not what their name suggests
 
 - **`/run/module_sec_13f` performs no network at all.** It renders from
@@ -432,9 +440,10 @@ writes store the bare ticker (`store.job_set`). Every write is store-only — on
   would pay for without showing; the page asks the first time the tab is opened and keeps the answer. 404 for an
   unknown list and for `price` (the first payload carries it). Only the US listings get a row. Financials
   (`module_watchlists/financials.py`): revenue and EPS over the trailing twelve months where a 10-Q follows the
-  fiscal year, else the fiscal year (`fb` says which), P/E on the newest close (none for a loss; an ADR has neither
-  EPS nor P/E, because the store holds no ADS ratio, #3037), the year's cash dividends per share without specials,
-  split-adjusted, their yield, and the one-year beta against SPY.
+  fiscal year, else the fiscal year (`fb` says which; on the trailing year a filer with no diluted share count is
+  divided by its basic one when the quarter's own EPS proves it), P/E on the newest close (none for a loss; an ADR
+  has neither EPS nor P/E, because the store holds no ADS ratio, #3037), the year's cash dividends per share without
+  specials, split-adjusted, their yield, and the one-year beta against SPY.
 - **`POST /api/watchlists/<list_id>/symbol/add`** `{symbol, section_id?}`, **`/symbol/remove`** `{symbol}`,
   **`/symbol/move`** `{symbol, section_id, order?}` (a dropped row: its section, then that section's new order).
 - **`POST /api/watchlists/<list_id>/section/add`** `{name}`, **`/section/rename`** `{section_id, name}`,
