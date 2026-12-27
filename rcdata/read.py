@@ -2146,6 +2146,31 @@ def customer_shares(ciks: Iterable, benchmark: str = "revenue") -> list[dict]:
                                    "accession DESC NULLS LAST, member", [str(benchmark), *wanted])
 
 
+def confirmed_customer_shares(ciks: Iterable) -> dict[str, list[dict]]:
+    """``{cik: customers}`` with a share of revenue that the annual report's own sentence and a second source, its XBRL tag
+    or Compustat's row, give alike (#2928; :func:`rcdata.customer_shares.confirmed`). Each is ``{name, share, source, quote,
+    accession, report_date}``. A company whose question ``company.customers`` has no answer is absent; one with an answer
+    and no such customer has an empty list.
+
+    The sources are compared here and not when the question is asked: Compustat's row of a year comes weeks after the
+    filing."""
+    from . import customer_shares as cs
+    answers = {_cik(a["cik"]): a for a in sec_reads(ciks, "company.customers") if isinstance(a.get("answer"), dict)}
+    if not answers:
+        return {}
+    vendor: dict[str, list[dict]] = {}
+    for r in _rows("customer_share", f"SELECT * FROM customer_share WHERE cik IN ({', '.join('?' * len(answers))}) "
+                                     "ORDER BY cik, period_end DESC, share DESC NULLS LAST, customer", sorted(answers)):
+        vendor.setdefault(r["cik"], []).append(r)
+    out = {}
+    for cik, a in answers.items():
+        got, year_end = a["answer"], cs.day(a.get("report_date"))
+        rows = cs.confirmed(got.get("statements") or [], got.get("tags") or [],
+                            cs.listed(vendor.get(cik, []), year_end, str(got.get("sic") or "")), year_end)
+        out[cik] = [{**r, "accession": a.get("accession"), "report_date": year_end} for r in rows]
+    return out
+
+
 def peers(cik) -> list[dict]:
     """``peer_group`` rows of company ``cik``, nearest first (``rank``)."""
     return _rows("peer_group", "SELECT * FROM peer_group WHERE cik = ? ORDER BY rank", [_cik(cik)])
