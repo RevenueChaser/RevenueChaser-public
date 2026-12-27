@@ -187,6 +187,7 @@ def test_a_direction_whose_own_quote_says_the_other_side_is_dropped():
     ("Diluted EPS", "Q3 2026 diluted EPS was ($0.26) compared to ($0.10) last year", 0.26, 0.10, (-0.26, -0.10)),
     ("Diluted EPS", "Q3 2026 diluted EPS was ($0.26) compared to ($0.10) last year", -0.26, 0.10, (-0.26, -0.10)),
     ("Diluted EPS", "Net income was $104 million ($0.52) compared to $90 million ($0.45) last year", 0.52, 0.45, (0.52, 0.45)),
+    ("Net loss per share (EPS)", "Net loss per share was ($0.26) compared to ($0.10) last year", 0.26, 0.10, (0.26, 0.10)),
     ("Diluted EPS", "Diluted EPS was $1.05 compared to ($0.10) last year", 1.05, 0.10, (1.05, -0.10)),
     ("Income before tax", "Income before tax was $(5.2) million compared to $(2.0) million last year", 5.2, 2.0, (-5.2, -2.0)),
     ("Income tax expense", "Income tax expense was $(5.2) million compared to $(2.0) million last year", 5.2, 2.0, (5.2, 2.0)),
@@ -200,10 +201,13 @@ def test_a_profit_in_brackets_is_a_loss(name, quote, value, prior, kept):
     assert got is not None and (got["value"], got["prior"]) == kept
 
 
-def test_a_share_in_brackets_behind_the_amount_is_no_loss():
+def test_a_figure_with_its_unit_in_the_brackets_is_a_remark():
     release = "Gross profit was $50.0 million (45.2%)"
     got = number("Results\n\n" + release, release, 45.2, "R2", name="Gross margin", unit="%")
     assert got is not None and got["value"] == 45.2
+    release = "Operating margin was (5.2)% compared to (3.1)% last year"
+    got = number("Results\n\n" + release, release, 5.2, "R2", name="Operating margin", unit="%", prior=3.1)
+    assert got is not None and (got["value"], got["prior"]) == (-5.2, -3.1), "the unit behind the brackets: a loss"
     release = "Net income was $104 million ($0.52)"
     got = number("Results\n\n" + release, release, 0.52, "R2", name="Diluted EPS")
     assert got is not None and got["value"] == 0.52

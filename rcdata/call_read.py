@@ -942,7 +942,8 @@ def _losses(item: dict, *keys: str) -> dict:
         # the same figure once more behind the brackets stands on both sides: "$(2) - $2 million"
         if opened and re.match(r"\s*%?\s*\)", quote[at.end():]) and not _figure(abs(item[k]), quote[at.end():], "%" in item["unit"], unit=item["unit"]):
             lost.append(k)
-            sure = sure or bool(item[k] < 0 or opened[1] or opened[2] and not re.search(r"\d", _PERIOD_NAME.sub("", quote[:at.start()])))
+            # a unit behind the brackets, "(5.2)%", is a loss as "$(5.2)" is; "(45.2%)" is a remark
+            sure = sure or bool(item[k] < 0 or opened[1] or re.match(r"\s*\)\s*(?:%|percent|thousand|million|billion)", quote[at.end():]) or opened[2] and not re.search(r"\d", _PERIOD_NAME.sub("", quote[:at.start()])))
     out = {**item, **{k: -abs(item[k]) for k in lost}} if sure else item
     low, high = keys[:2]
     return {**out, low: out[high], high: out[low]} if out is not item and None not in (out[low], out[high]) and out[low] > out[high] else out
@@ -1252,7 +1253,7 @@ def _last_years(name: str, value: float | None, prior: float, unit: str, quote: 
     then_lost = "loss" in between.lower() or re.search(r"[$€£]\s*\($|negative[ $€£]*$", between) or (
         # both figures in the same brackets, the first one no loss: a remark on each ("$104 million ($0.52)"), see _losses
         between.rstrip(" $€£").endswith("(") and quote[at.end():].lstrip().startswith(")")
-        and not (value > 0 and quote[:figure.start()].rstrip(" $€£").endswith("("))) or prior < 0
+        and (lost or not quote[:figure.start()].rstrip(" $€£").endswith("("))) or prior < 0
     if lost and not then_lost and (")" in between or re.search(r"income|profit|earnings", between, re.I)):
         return None                                                         # a loss beside last year's profit
     if then_lost and not lost:
