@@ -2204,11 +2204,12 @@ days back. A widened or capped window is said in the run's note.
 subsidiary alone: NextEra's two 10-Qs of July and October 2026 were only in Florida Power & Light's answer. For each 10-Q and 10-K of the
 last 400 days that is on the company's filing list and not in its facts, the run asks the other companies the daily
 index names for the same accession, and takes the us-gaap facts of that accession only. They are taken only when they
-are the company's own: at least 20 values of earlier periods can be compared with what it reported itself, 60 % of
-them are the same number (or the report is rounded to a larger unit than the company's earlier ones and the value is
-that one rounded; never for net income, equity and minority values), so are more than half of its net income, equity
-and minority values together, and at least half of its net income values alone (compared under the other net income tag
-when the same tag has none). Net income has its own rule because a partnership's equity and minority interest can be
+are the company's own: at least 20 values of earlier periods can be compared with what it had reported itself by the
+report's filing day (later filings only for a period it had not reported by then), 60 % of them are the same number (or
+the report is rounded to a larger unit than the company's earlier ones and the value is that one rounded; never for net
+income, equity and minority values), so are more than half of its net income, equity and minority values together, and
+at least half of its net income values alone, one of the newest period among them (compared under the other net income
+tag when the same tag has none). Net income has its own rule because a partnership's equity and minority interest can be
 its parent's exactly: of 437 older reports that co-filers had filed for themselves, 81 pass the 60 %, and of the 296
 with a net income value to compare not one has the parent's. Otherwise nothing is stored and a `co_filer_refused` issue
 says why. The facts are kept beside the raw answer, with the co-filer's CIK (`raw/sec/companyfacts/<cik>/co_filer/`).

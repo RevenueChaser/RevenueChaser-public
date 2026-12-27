@@ -13,7 +13,9 @@ filed in the last ``GAP_DAYS`` days, whose accession the company's own answer do
 other CIKs the daily index of the filing day lists for the same accession: a company is never named here by hand.
 
 **What is taken.** Only the ``us-gaap`` facts of exactly that accession, and only when they are the company's own
-(``refusal``). A report repeats earlier periods, so its figures can be held against what the company itself reported:
+(``refusal``). A report repeats earlier periods, so its figures can be held against what the company itself reported.
+The company's value of a period is the newest it had filed by the report's filing day, because a later restatement says
+nothing about an older report; only where it had filed none by then, the first it filed later. What is asked:
 
 - at least ``MIN_COMPARED`` values with the same concept, unit and dates, of which at least ``MIN_AGREE`` are equal.
   Equal is the same number. The one allowance is for a report rounded to a larger unit (``_step``) than the company's
@@ -29,7 +31,8 @@ other CIKs the daily index of the filing day lists for the same accession: a com
   the minority's share), at least one compared and more than half equal;
 - of the net income values alone (``INCOME_CONCEPTS``), at least one compared and at least half equal. A company may
   change between the two tags (Entergy did in November 2026), so when none can be compared under the same tag, the
-  company's values under the other one are used.
+  company's values under the other one are used. At least one value of the newest period compared must be equal too:
+  a match in an older period alone is not enough.
 
 **Why net income has its own rule.** Measured on 27 Dec 2026 over 437 older reports that co-filers had filed for
 themselves: 81 pass the 60 %, so the owner values decide. Equity and minority interest can be the parent's exactly
@@ -174,16 +177,21 @@ def refusal(own: dict, found: dict) -> tuple[str | None, dict]:
     """``(reason, counts)``: why ``found`` (``of_accession``) is not taken as the report of the company whose body is
     ``own``, or None when it is taken. ``counts``: ``compared``, ``equal``, ``owner_compared``, ``owner_equal``,
     ``income_compared``, ``income_equal``."""
+    # The day ``found`` was filed; without one, every own value counts as filed by then.
+    day = max((str(f.get("filed") or "") for units in found.values() for items in units.values() for f in items),
+              default="") or "9999"
     known: dict[tuple, tuple[str, float]] = {}
     for concept, unit, f in _facts(own):
         if (concept in found or concept in INCOME_CONCEPTS) and isinstance(f.get("val"), (int, float)):
             key, filed = (concept, unit, f.get("start"), f.get("end")), str(f.get("filed") or "")
-            if key not in known or filed >= known[key][0]:
+            was = known[key][0] if key in known else None
+            # The newest filed by ``day``, or else the first after it.
+            if was is None or (filed < was if was > day else was <= filed <= day):
                 known[key] = (filed, f["val"])
 
     def paired(tags: dict[str, str]) -> list[tuple]:
-        """``(concept, unit, found value, own value)`` of the found concepts in ``tags``, each with its own-side tag."""
-        return [(concept, unit, f["val"], was[1]) for concept, own_tag in tags.items()
+        """``(concept, unit, end, found value, own value)`` of the concepts in ``tags`` (``{found: own}``)."""
+        return [(concept, unit, f.get("end"), f["val"], was[1]) for concept, own_tag in tags.items()
                 for unit, items in found.get(concept, {}).items() for f in items
                 if isinstance(f.get("val"), (int, float))
                 and (was := known.get((own_tag, unit, f.get("start"), f.get("end")))) and (f["val"] or was[1])]
@@ -191,11 +199,11 @@ def refusal(own: dict, found: dict) -> tuple[str | None, dict]:
     pairs = paired({concept: concept for concept in found})
     income = ([p for p in pairs if p[0] in INCOME_CONCEPTS]
               or paired(dict(zip(INCOME_CONCEPTS, reversed(INCOME_CONCEPTS)))))        # the other of the two tags
-    money = [(new, old) for _, unit, new, old in pairs if unit == MONEY]
+    money = [(new, old) for _, unit, _, new, old in pairs if unit == MONEY]
     step_new, step_old = _step([new for new, _ in money]), _step([old for _, old in money])
     n = {"compared": 0, "equal": 0, "owner_compared": 0, "owner_equal": 0,
-         "income_compared": len(income), "income_equal": sum(new == old for _, _, new, old in income)}
-    for concept, unit, new, old in pairs:
+         "income_compared": len(income), "income_equal": sum(new == old for *_, new, old in income)}
+    for concept, unit, _, new, old in pairs:
         owner = concept in OWNER_CONCEPTS
         equal = new == old or (unit == MONEY and not owner and _rounded(new, old, step_new, step_old))
         n["compared"] += 1
@@ -211,6 +219,10 @@ def refusal(own: dict, found: dict) -> tuple[str | None, dict]:
         return f"{n['owner_equal']} of {n['owner_compared']} net income and equity values equal the company's own", n
     if not n["income_compared"] or 2 * n["income_equal"] < n["income_compared"]:
         return f"{n['income_equal']} of {n['income_compared']} net income values equal the company's own", n
+    end = max(str(p[2]) for p in income)
+    newest = [new == old for _, _, e, new, old in income if str(e) == end]
+    if not any(newest):
+        return f"none of the {len(newest)} net income values of the newest period ({end}) equals the company's own", n
     return None, n
 
 
