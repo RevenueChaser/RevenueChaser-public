@@ -190,7 +190,7 @@ REGISTRY: tuple[DatasetSpec, ...] = (
         tables=("chain_filings",),
         db="value_chain", source=Source.sec, writer="RC-Relatedness-OffPeak",
         freshness=("chain_filings", "filed"),
-        writer_note="the Value Chain board's Fetch (module_value_chain --fetch) writes it too",
+        writer_note="module_value_chain --fetch writes it too, but only off the SEC layer",
     ),
     DatasetSpec(
         key="relatedness", label="Relatedness scores and vectors",

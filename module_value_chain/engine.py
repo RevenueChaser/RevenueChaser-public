@@ -571,7 +571,8 @@ def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | Non
                 share = None        # a prior year's share is not served as the current one (#2273 item 21)
             edge = {"src": ticker, "dst_name": name, "dst_ticker": hit["ticker"] if hit else "",
                     "relation": relation, "snippet": p.get("quote") or "", "filed": filed,
-                    "share_pct": round(float(share) * 100, 2) if isinstance(share, (int, float)) else None,
+                    # A 0 is a table's dash ("not above 10 %") or a customer of an earlier year: no stated share (#3078).
+                    "share_pct": round(float(share) * 100, 2) or None if isinstance(share, (int, float)) else None,
                     "source": "profile", "accession": accession or None}
             reason = edge_quotes.refuse(edge)
             if reason:
@@ -1201,16 +1202,22 @@ def focal_graph(edges: list[dict], ticker: str, depth: int = 2,
     """Upstream/downstream edges for ``ticker`` plus one more hop on resolved names.
 
     Hop 2 only follows resolved supplier/customer edges (never ``other``, never a
-    private name), and is capped so the sankey stays readable. ``index`` is an
+    private name), and is capped so the sankey stays readable. A link is listed once, however many ways lead to it: a
+    middle company that is both supplier and customer, or a link back to ``ticker`` (#3078). ``index`` is an
     optional prebuilt ``edge_index(edges)``; without it one is built per call.
     """
     ticker = (ticker or "").upper()
     index = index or edge_index(edges)
     by_src = index["by_src"]
-    seen = {ticker}
     links: list[dict] = []
+    listed: set[tuple] = set()
 
-    def _add(e, hop, incoming=False):
+    def _add(e, hop, incoming=False) -> bool:
+        """Add the link unless it is listed already; True when it was added."""
+        key = (e["src"], e.get("dst_ticker") or e["dst_name"], e["relation"])
+        if key in listed:
+            return False
+        listed.add(key)
         # ``share_pct``: the share of the filer's (``src``'s) sales the edge states (#387 D7); None when it states
         # none and on an edge stored before the column.
         # ``relation`` stays the filing's own statement, which the page's sentence quotes ("NXPI's filing names
@@ -1227,12 +1234,11 @@ def focal_graph(edges: list[dict], ticker: str, depth: int = 2,
                       **({"private_mark": e["private_mark"]} if e.get("private_mark") else {}),
                       # #410: the edge's source; absent on an edge stored before the column.
                       **({"source": e["source"]} if e.get("source") else {})})
+        return True
 
     first = [e for e in by_src.get(ticker, []) if e["relation"] in ("supplier", "customer")]
     for e in first:
         _add(e, 1)
-        if depth >= 2 and e.get("dst_ticker"):
-            seen.add(e["dst_ticker"])
     # Incoming: other issuers' filings that name this company. The link keeps the
     # filing's direction (src names dst); it never seeds a second hop.
     for e in index["by_dst"].get(ticker, []):
@@ -1247,8 +1253,7 @@ def focal_graph(edges: list[dict], ticker: str, depth: int = 2,
             for e2 in by_src.get(dst, []):
                 if e2["relation"] not in ("supplier", "customer"):
                     continue
-                _add(e2, 2)
-                hop2 += 1
+                hop2 += _add(e2, 2)
                 if hop2 >= max_hop2:
                     break
     return {"ticker": ticker, "links": links}
