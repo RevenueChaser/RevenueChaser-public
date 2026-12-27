@@ -576,16 +576,19 @@ def _whole_revenue(facts: dict) -> dict:
             if f.get("start") and f.get("val") is not None:
                 filed.setdefault((f.get("accn"), f["start"], f.get("end")), {})[tag] = float(f["val"])
     whole_of: dict[tuple, float] = {}      # (start, end, the side line) -> the revenue
+    unproven: dict[tuple, float] = {}      # the same, where no line of the filing says which of the two it is
     for (_, start, end), lines in filed.items():
         side_line, whole = lines.get("Revenues"), lines.get(CONTRACT_REVENUE)
         if side_line is None or whole is None or side_line >= whole * (1 - SIDE_LINE_GAP):
             continue
         sums = [lines[profit] + lines[cost] for profit, costs in REVENUE_SUMS for cost in costs
                 if profit in lines and cost in lines]
-        if any(_closes(s, whole) for s in sums) and not any(_closes(s, side_line) for s in sums):
-            whole_of[start, end, side_line] = whole
+        if not any(_closes(s, side_line) for s in sums):
+            (whole_of if any(_closes(s, whole) for s in sums) else unproven)[start, end, side_line] = whole
     if not whole_of:
         return facts
+    # A part of a proven span is the same line: else the last quarter is the revenue of the year less nine side lines.
+    whole_of.update({k: v for k, v in unproven.items() if any(s <= k[0] and k[1] <= e for s, e, _ in whole_of)})
     units = gaap["Revenues"]["units"]
     found = [{**f, "val": whole_of.get((f.get("start"), f.get("end"), f.get("val")), f.get("val"))}
              for f in units["USD"]]

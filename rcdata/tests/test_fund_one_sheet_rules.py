@@ -233,20 +233,38 @@ def _revenue(tags) -> dict[str, float]:
 ])
 def test_a_side_line_gives_its_place_to_the_revenue_and_the_older_years_stay(lines):
     old = {2016: 17_300, 2017: 28_300}
-    got = _revenue({"Revenues": [*(_year(v, y) for y, v in old.items()), _year(2_900, 2024), _year(4_500, 2025)],
+    # The next 10-K repeats the side line alone.
+    got = _revenue({"Revenues": [*(_year(v, y) for y, v in old.items()), _year(2_900, 2024), _year(4_500, 2025),
+                                 _year(4_500, 2025, "K2026", filed="2027-02-20")],
                     CONTRACT: [_year(98_954, 2025)], **{t: [_year(v, 2025)] for t, v in lines.items()}})
     assert got == {"2016": 17_300, "2017": 28_300, "2024": 2_900, "2025": 98_954}
 
 
+def test_the_last_quarter_is_not_the_revenue_of_a_year_less_nine_months_of_a_side_line():
+    nine = {"Revenues": 3_300, CONTRACT: 73_500}      # the 10-Q has no line that says which of the two is the revenue
+    rows = _rows({**{t: [_q(v, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"), _year(year, 2025)]
+                     for (t, v), year in zip(nine.items(), (4_500, 98_954))},
+                  "GrossProfit": [_year(86_054, 2025)], "CostOfRevenue": [_year(12_900, 2025)]})
+    assert rows[("revenue", "quarterly", "2025-12-31")]["value"] == 98_954 - 73_500
+
+
+WMB = {"OperatingIncomeLoss": 4_350, "CostsAndExpenses": 7_600}      # its own lines add up to Revenues, 11,950
+
+
 @pytest.mark.parametrize("contract, lines, accn", [
-    (14_899, {"OperatingIncomeLoss": 4_350, "CostsAndExpenses": 7_600}, None),      # WMB: the lines add up to Revenues
+    (14_899, WMB, None),
+    (14_899, {**WMB, "GrossProfit": 5_000, "CostOfRevenue": 9_899}, None),          # both are proven: Revenues stays
     (14_899, {}, None),                                                             # nothing adds up
+    (11_990, {"GrossProfit": 5_000, "CostOfRevenue": 6_990}, None),                 # 0.3 % apart: the same revenue
     (25_000, {"OperatingIncomeLoss": 9_000, "CostsAndExpenses": 16_000}, "8K"),     # WTRG: the merger partner's 8-K
 ])
 def test_a_larger_contract_figure_alone_does_not_replace_revenues(contract, lines, accn):
-    tags = {t: [_year(v, 2025, accn)] for t, v in {CONTRACT: contract, **lines}.items()}
-    assert _revenue({"Revenues": [_year(v, y) for y, v in ((10_907, 2023), (10_503, 2024), (11_950, 2025))], **tags},
-                    )["2025"] == 11_950
+    def revenue(contract, lines, accn=None):
+        tags = {t: [_year(v, 2025, accn)] for t, v in {CONTRACT: contract, **lines}.items()}
+        whole = [_year(v, y) for y, v in ((10_907, 2023), (10_503, 2024), (11_950, 2025))]
+        return _revenue({"Revenues": whole, **tags})["2025"]
+    assert revenue(contract, lines, accn) == 11_950
+    assert revenue(98_954, {"GrossProfit": 86_054, "CostOfRevenue": 12_900}) == 98_954
 
 
 # ── #3120: a quarter tagged with another period's flow, or with the wrong sign ──────────────────────────────────
@@ -286,28 +304,33 @@ def test_the_years_flow_tagged_for_the_last_quarter_is_not_the_quarter():
                    )["2026-06-30"] == -2_524
 
 
-def test_a_loss_tagged_as_a_profit_is_read_from_the_cumulative_figures():
-    # UHAL: a loss of 36,968 tagged without its sign; the half year says it.
-    assert _profit(*_half(105_598, -36_968), _q(36_968, "2026-04-01", "2026-06-30", "Q2", "2026-08-06", "Q2"),
-                   )["2026-06-30"] == -36_968
+def _second(value, accn="Q2", filed="2026-08-06"):
+    return _q(value, "2026-04-01", "2026-06-30", accn, filed, "Q2")
+
+
+def _loss_is_read():
+    """UHAL: a loss of 36,968 tagged without its sign; the half year says it. Beside every case that must stay."""
+    return _profit(*_half(105_598, -36_968), _second(36_968))["2026-06-30"] == -36_968
 
 
 def test_a_sign_that_the_next_report_put_right_stays_right():
     # DOV: the reports of 2019 tag the tax below zero, those of 2020 above it, but none gives the first quarter again.
-    wrong = _half(-32_613, -51_654)
-    quarter, half = (("2026-04-01", "2026-06-30"), ("2026-01-01", "2026-06-30"))
-    right = [_q(v, *span, "Q2B", "2027-07-22", "Q2") for v, span in ((51_654, quarter), (84_267, half))]
-    assert _profit(*wrong, _q(-51_654, *quarter, "Q2", "2026-08-06", "Q2"), *right)["2026-06-30"] == 51_654
+    right = [_second(51_654, "Q2B", "2027-07-22"),
+             _q(84_267, "2026-01-01", "2026-06-30", "Q2B", "2027-07-22", "Q2")]
+    assert _profit(*_half(-32_613, -51_654), _second(-51_654), *right)["2026-06-30"] == 51_654
+    assert _loss_is_read()
 
 
-@pytest.mark.parametrize("quarter, first, tag", [
-    (3_100, 2_000, "NetIncomeLoss"),                       # restated: no other period's figure
-    (3_000, 3_000, "NetIncomeLoss"),                       # equal, but round: 3 m in two quarters is no proof
-    (12_841, 12_841, "AmortizationOfIntangibleAssets"),    # Oncotelic: the same charge every quarter
+@pytest.mark.parametrize("quarter, first, second, tag", [
+    (3_100, 2_000, 9_876, "NetIncomeLoss"),                       # restated: no other period's figure
+    (3_000, 3_000, 9_876, "NetIncomeLoss"),                       # equal, but round: 3 m twice is no proof
+    (9_512, 9_512, 9_876, "NetIncomeLoss"),                       # equal, and 4 % from the cumulative figures
+    (114_193, 114_193, 0, "NetIncomeLoss"),                       # a shell: its cumulative figures say nothing
+    (12_841, 12_841, 9_876, "AmortizationOfIntangibleAssets"),    # Oncotelic: the same charge every quarter
 ])
-def test_a_quarter_that_only_differs_from_the_cumulative_figures_stays(quarter, first, tag):
-    got = _profit(*_half(first, 9_876), _q(quarter, "2026-04-01", "2026-06-30", "Q2", "2026-08-06", "Q2"), tag=tag)
-    assert got["2026-06-30"] == quarter
+def test_a_quarter_that_only_differs_from_the_cumulative_figures_stays(quarter, first, second, tag):
+    assert _profit(*_half(first, second), _second(quarter), tag=tag)["2026-06-30"] == quarter
+    assert _loss_is_read()
 
 
 def test_a_restated_quarter_of_nearly_the_same_days_is_not_another_quarter():
@@ -317,6 +340,18 @@ def test_a_restated_quarter_of_nearly_the_same_days_is_not_another_quarter():
     half = [_q(40_000, "2026-01-01", "2026-04-04", "Q1", "2026-05-06", "Q1"),
             _q(76_451, "2026-01-01", "2026-07-03", "Q2", "2026-08-06", "Q2")]
     assert _profit(*half, *restated)["2026-07-03"] == 28_971
+    assert _loss_is_read()
+
+
+def test_a_proxy_a_trailing_year_and_a_year_with_two_figures_do_not_speak_against_a_quarter():
+    nine = _q(868_680, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3")
+    last = _q(227_407, "2025-10-01", "2025-12-31", "Q3", "2026-10-30", "Q3")
+    proxy = fx._fact(868_680 - 227_407, "2025-12-31", "P", "2026-04-01", "DEF 14A", None, 2025, "2025-01-01")
+    trailing = _q(227_407, "2025-01-01", "2025-12-31", "Q3", "2026-10-30", "Q3")
+    two = [_year(227_407, 2025), _year(1_500_000, 2025, "K2026", filed="2027-02-20")]
+    for other in ([proxy], [trailing], two):
+        assert _profit(nine, last, *other)["2025-12-31"] == 227_407
+    assert _loss_is_read()
 
 
 # ── #2749: property income is not operating income ──────────────────────────────────────────────────────────────
