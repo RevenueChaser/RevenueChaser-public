@@ -115,17 +115,19 @@ def test_a_buy_is_checked_against_the_close_of_its_own_day(monkeypatch):
     day = date(2026, 11, 24)
     monkeypatch.setattr(read, "insider_transactions", lambda tickers, start=None, end=None: [
         _tx("AARD", "1", day, shares=50_000.0, price=0.966), _tx("SAFX", "2", day, price=1.19),
-        _tx("SPL", "3", day, price=100.0), _tx("OLD", "4", day, price=90.0)])
+        _tx("SPL", "3", day, price=100.0), _tx("OLD", "4", day, price=90.0), _tx("EX", "5", day, price=10.0)])
     monkeypatch.setattr(read, "security_ids", lambda tickers: {t: f"sid:{t}" for t in tickers})
-    closes = {"AARD": [(20, 5.0), (24, 0.9425), (25, 9.0)], "SAFX": [(23, 0.1403)], "SPL": [(24, 99.0)], "OLD": [(2, 90.0)]}
+    closes = {"AARD": [(20, 5.0), (24, 0.9425), (25, 9.0)], "SAFX": [(23, 0.1403)], "SPL": [(24, 99.0)], "OLD": [(2, 90.0)],
+              "EX": [(23, 100.0)]}                                            # split on the buy day, no close of it yet
     monkeypatch.setattr(read, "bars", lambda ids, start=None, end=None: [
         {"security_id": f"sid:{t}", "session_date": date(2026, 11, d), "close": c}
         for t, days in closes.items() for d, c in days])
-    got = ownership.insider_buys(list(closes), today=TODAY, splits={"SPL": [(date(2026, 11, 28), 10.0)]},
+    got = ownership.insider_buys(list(closes), today=TODAY,
+                                 splits={"SPL": [(date(2026, 11, 28), 10.0)], "EX": [(day, 10.0)]},
                                  ref_price={"AARD": 5.27, "SAFX": 0.3404, "SPL": 10.0, "OLD": 10.0})
     assert got["AARD"]["usd"] == 48_300.0 and got["AARD"]["dropped"] == 0
     assert got["SAFX"]["buys"] == 0 and got["SAFX"]["dropped"] == 1
-    assert got["SPL"]["usd"] == 10_000.0 and got["OLD"]["dropped"] == 1
+    assert got["SPL"]["usd"] == 10_000.0 and got["OLD"]["dropped"] == 1 and got["EX"]["usd"] == 1000.0
 
 
 def test_a_cell_whose_lines_were_all_left_out_says_so():
@@ -138,7 +140,7 @@ def test_a_cell_whose_lines_were_all_left_out_says_so():
 
 def test_a_purchase_that_two_holders_report_counts_once(monkeypatch):
     """#2996, ROL: the company of the controlling trust and the trust both filed the same 1,444,402 shares. Equal lines
-    of one filing are separate purchases, and two directors who each start with the same small buy are two buyers."""
+    of one filing are separate purchases, and two directors with equal grants who buy the same are two buyers."""
     from revenuechaser.rcdata import read
     day = date(2026, 10, 29)
 
@@ -148,19 +150,22 @@ def test_a_purchase_that_two_holders_report_counts_once(monkeypatch):
         tx("ROL", "1", "a-1", 9_000.0, ten=True), tx("ROL", "2", "a-2", 9_000.0, ten=True),
         tx("NEW", "1", "b-1", 100.0, ten=True), tx("NEW", "2", "b-2", 100.0),       # a fund's first buy, and its director
         tx("ONE", "1", "c-1", 500.0), tx("ONE", "1", "c-1", 500.0),
-        tx("TWO", "1", "d-1", 100.0), tx("TWO", "2", "d-2", 100.0),
+        tx("TWO", "1", "d-1", 600.0), tx("TWO", "2", "d-2", 600.0),
+        tx("AMD", "1", "f-1", 600.0), tx("AMD", "1", "f-2", 600.0),                 # an amendment repeats the filing
         tx("GAP", "1", "e-1", None), tx("GAP", "2", "e-2", None)])
-    got = ownership.insider_buys(["ROL", "NEW", "ONE", "TWO", "GAP"], today=TODAY)
+    got = ownership.insider_buys(["ROL", "NEW", "ONE", "TWO", "AMD", "GAP"], today=TODAY)
     assert {t: (b["usd"], b["buys"], b["buyers"], b["cluster"]) for t, b in got.items()} == {
         "ROL": (1000.0, 1, 1, False), "NEW": (1000.0, 1, 1, False), "ONE": (2000.0, 2, 1, False),
-        "TWO": (2000.0, 2, 2, True), "GAP": (2000.0, 2, 2, True)}
+        "TWO": (2000.0, 2, 2, True), "AMD": (1000.0, 1, 1, False), "GAP": (2000.0, 2, 2, True)}
 
 
 def test_preferred_stock_is_no_insider_buy(monkeypatch):
     """#2996, MFM: a bank's 600 term preferred shares at $100,000 each read as $60M of insider buying."""
     from revenuechaser.rcdata import read
     titles = ["Common Stock", "Series A Term Preferred Shares", "6% Pfd", "Preference Shares",
-              "Common Stock (from preferred stock)", None]
+              "Common Stock (from preferred stock)", None, "Series B Preferred Stock, convertible into Common Stock"]
     monkeypatch.setattr(read, "insider_transactions", lambda tickers, start=None, end=None: [
         _tx("MFM", str(i), date(2026, 11, 1), shares=float(i + 1)) | {"security_title": t} for i, t in enumerate(titles)])
     assert ownership.insider_buys(["MFM"], today=TODAY)["MFM"]["usd"] == 10.0 * (1 + 5 + 6)
+    # a receipt whose own share is the preferred one (ITUB)
+    assert ownership.insider_buys(["MFM"], today=TODAY, receipts={"MFM"})["MFM"]["buys"] == 7

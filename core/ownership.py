@@ -726,8 +726,8 @@ def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAY
     error is raised, as ``finra_short`` does.
 
     One purchase that several holders report, each in an own filing (a company and the trust that controls it: ROL, 29
-    Oct 2026), counts once: the same day, shares, price and shares held after (#2996). Two people who each start with
-    the same small buy hold the same after it too, so without a 10 % owner such a pair stays two.
+    Oct 2026), counts once: the same day, shares, price and shares held after (#2996). Two directors
+    with equal grants can buy and hold the same too, so two holders without a 10 % owner between them stay two.
 
     Without a close in the ``SPLIT_LOOKBACK_DAYS`` up to the buy day the check takes ``ref_price``, the quarter end's
     (#3066: it is up to three months old, and dropped the real buys of a stock that had fallen since). It is on today's
@@ -751,14 +751,14 @@ def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAY
         if (r.get("code") != "P" or r.get("tx_table") != "non_derivative" or day is None or not start <= day <= today
                 or not (r.get("is_officer") or r.get("is_director") or r.get("is_ten_pct"))):
             continue
-        title = str(r.get("security_title") or "")
-        if not r.get("shares") or not r.get("price") or _PREFERRED.search(title) and "common" not in title.lower():
-            continue
         ticker, after = str(r.get("ticker") or "").upper(), r.get("shares_after")
+        # A receipt can stand for the preferred share (ITUB, PBR-A); "Common Stock (from preferred)" is common.
+        preferred = None if ticker in receipts else _PREFERRED.search(title := str(r.get("security_title") or ""))
+        if not r.get("shares") or not r.get("price") or preferred and "common" not in title[:preferred.start()].lower():
+            continue
         first = seen.setdefault((ticker, day, r["shares"], r["price"], after), r)
         if after is not None and first.get("accession") != r.get("accession") and (
-                after != r["shares"] or first.get("is_ten_pct") or r.get("is_ten_pct")
-                or first.get("owner_cik") == r.get("owner_cik")):
+                first.get("is_ten_pct") or r.get("is_ten_pct") or first.get("owner_cik") == r.get("owner_cik")):
             continue
         lines.append((ticker, day, r))
     traded = _day_closes({t for t, _, _ in lines}, start - timedelta(days=SPLIT_LOOKBACK_DAYS), today) if lines else {}
@@ -766,13 +766,16 @@ def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAY
         shares, price = r["shares"], r["price"]
         row = got.setdefault(ticker, {"usd": 0.0, "buys": 0, "owners": set(), "days": [], "dropped": 0})
         basis = float(price)
-        ref = next((c for d, c in reversed(traded.get(ticker, []))
-                    if day - timedelta(days=SPLIT_LOOKBACK_DAYS) <= d <= day), None)
-        of_day = ref is not None
-        ref = ref if of_day else (ref_price or {}).get(ticker)
-        for ex_date, ratio in [] if of_day else (splits or {}).get(ticker, []):
-            if ratio and 0 < float(ratio) < float("inf") and day < ex_date:   # NaN fails both
+        seen_on, ref = next(((d, c) for d, c in reversed(traded.get(ticker, []))
+                             if day - timedelta(days=SPLIT_LOOKBACK_DAYS) <= d <= day),
+                            (None, (ref_price or {}).get(ticker)))
+        for ex_date, ratio in (splits or {}).get(ticker, []):
+            if not ratio or not 0 < float(ratio) < float("inf"):              # NaN fails both
+                continue
+            if seen_on is None and day < ex_date:
                 basis /= float(ratio)
+            elif seen_on and seen_on < ex_date <= day:                        # the close is from before the split
+                ref /= float(ratio)
         low = 0.0 if ticker in receipts else (ref or 0.0) / INSIDER_PRICE_BAND
         if ref and not low <= basis <= ref * INSIDER_PRICE_BAND:
             row["dropped"] += 1
