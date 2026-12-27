@@ -87,6 +87,22 @@ def test_the_coming_report_is_placed_by_the_cards_session():
     assert out["out"] and out["day0"] == "2026-12-15" and sum(v is not None for v in out["own"]["line"][21:]) == 6, "out, and no result stored yet"
 
 
+def test_the_cards_session_stands_against_an_8k_filed_later_the_same_day():
+    """The card reads such an 8-K as filed after a morning release (``shown.release_time``), so the view does too."""
+    evening = [datetime(2026, 12, 16, 21, 30)]                                                   # 16:30 New York
+    with rows.stores(), mock.patch.object(around, "_result_times", lambda cik, since: evening):
+        def day0(session):
+            return around.answer(rows.TICKER, {"day": "2026-12-16", "session": session, "implied": 6.4}, rows.TODAY)["coming"]["day0"]
+        assert [day0(s) for s in ("AM", "PM", "")] == ["2026-12-15", "2026-12-16", "2026-12-16"]
+
+
+def test_a_past_day_that_nothing_confirms_has_no_path():
+    with rows.stores():
+        got = around.answer(rows.TICKER, {"day": "2026-12-16", "session": "AM", "implied": 6.4, "unconfirmed": True}, rows.TODAY)
+    assert (got["coming"], got["implied"]) == (None, None) and len(got["reports"]) == 8
+    assert got["why"] == "Nothing stored says that the report of 16 Dec 2026 came, so no path is drawn for it."
+
+
 def test_a_report_more_than_four_weeks_away_has_no_line_and_the_panel_says_so():
     with rows.stores():
         got = around.answer(rows.TICKER, {**rows.CARD, "day": "2027-02-18"}, rows.TODAY)

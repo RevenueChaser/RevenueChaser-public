@@ -107,7 +107,7 @@ def test_the_card_is_read_from_the_boards_own_page(tmp_path):
     path = tmp_path / "page.html"
     radar_rows.write_page(path, radar_rows.cards())
     page = v2_split.answer(path)
-    assert around.card_of(page, "ZQAA") == {"day": "2026-12-24", "session": "AM", "implied": 6.4}
+    assert around.card_of(page, "ZQAA") == {"day": "2026-12-24", "session": "AM", "implied": 6.4, "unconfirmed": False}
     assert around.card_of(page, "ZQNO") is None
 
 
