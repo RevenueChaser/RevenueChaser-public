@@ -50,6 +50,7 @@ today. What this layer adds:
 - **A future schedule is not a fact** (#2158): a fact filed before the period it starts is left out.
 - **A filer's wrong date is put right where its own reports prove it**: a year dated as its last quarter (#2731,
   ``_date_the_year``) and a debt balance dated a year too early as well (#2902, ``_drop_misdated_debt``).
+- **A share count filed in thousands or millions is put right** (#3000, ``_share_units``), and is then ``derived``.
 - **Property income is not served as ``ebit``** (#2749, ``_drop_property_income``).
 """
 from __future__ import annotations
@@ -100,6 +101,9 @@ YEAR_DEBT_DAYS, YEAR_DEBT_TIMES = 400, 2
 # #2902: the tags whose older-day balance is checked for a wrong date (``_drop_misdated_debt``).
 DEBT_TAGS = tuple(sorted({c for f in DEBT_LINES + FALLBACK_DEBT_LINES + PROOF_LINES + (COMBINED_DEBT,)
                           for c in sec_edgar.CONCEPTS[f][0]} | {COMMERCIAL_PAPER, WHOLE_LONG_TERM_DEBT}))
+# #3000: how near two share counts of one filer lie, the profit too large to be in the right unit beside revenue and
+# assets, and the fewest shares a count is put right to where no other period of the filer speaks (``_share_units``).
+NEAR_COUNT, PROFIT_OVER_SIZE, LEAST_SHARES = 4, 10, 1e5
 # #2749: what marks a filer as a property owner, and the lines its ``OperatingIncomeLoss`` is held against.
 PROPERTY_TAGS = ("RealEstateInvestmentPropertyNet", "RealEstateInvestmentPropertyAtCost",
                  "RealEstateInvestmentPropertyAccumulatedDepreciation")
@@ -876,6 +880,78 @@ def _drop_property_income(rows: list[dict], index: _Index) -> list[dict]:
     return [r for r in rows if r["field"] != "ebit" or r["period_end"] < since]
 
 
+def _share_units(rows: list[dict], counts: dict) -> None:
+    """Share counts a filer wrote in thousands or millions, or as many times too large, put right on ``rows`` in place and
+    counted in ``counts["share_units"]`` (#3000: TEM's 181,311 shares gave an EPS of -1,044).
+
+    Net income over EPS is the count in shares. Where it is a scale of ``sec_edgar.SHARE_SCALES`` times the filed count
+    (between half and twice that: a small EPS is rounded), one of the three figures has the wrong unit. The nearest
+    periods before and after where the three agree say which: the count is put right when they stand near the corrected
+    one and not near the filed one, and left when they stand near the filed one (Halliburton, September 2022: EPS filed as
+    600,000). Where they say neither, or there are none, a count too small is put right unless the profit is what is out
+    of scale (above ``PROFIT_OVER_SIZE`` times both revenue and assets) or the corrected count is no more than
+    ``LEAST_SHARES`` (a company before its listing has 100 shares); a count too large is left. A reverse split keeps its
+    counts: net income over EPS is each of them.
+
+    Any other count follows when its nearest neighbours, once put right, are all the same scale away: no EPS beside it, or
+    one in the wrong unit too (Taboola, September 2026: 60 a share)."""
+    per_share = {"diluted_shares": "eps_diluted", "basic_shares": "eps_basic"}
+    periods: dict[tuple, dict[str, dict]] = {}
+    for r in rows:
+        periods.setdefault((r["period_type"], r["period_end"]), {})[r["field"]] = r
+    right, wrong, silent = [], [], []
+    for (_type, end), at in periods.items():
+        for field, eps_field in per_share.items():
+            count = at.get(field)
+            if not count or count["value"] <= 0:
+                continue
+            eps, profit = ((at.get(f) or {}).get("value") or 0 for f in (eps_field, "net_income"))
+            ratio = profit / eps / count["value"] if eps and profit else 0
+            scale = next((s for s in (1, *sec_edgar.SHARE_SCALES) if 0.5 < ratio / s < 2), None)
+            if scale == 1:
+                right.append((end, count["value"]))
+            elif scale:
+                size = max((abs(at[f]["value"]) for f in ("revenue", "total_assets") if f in at), default=None)
+                wrong.append((end, count, scale, size is None or abs(profit) <= PROFIT_OVER_SIZE * size))
+            else:
+                silent.append((end, count))
+
+    def beside(held: list[tuple], end) -> list[float]:
+        sides = ([h for h in held if h[0] <= end], [h for h in held if h[0] > end])
+        return [min(side, key=lambda h: abs((h[0] - end).days))[1] for side in sides if side]
+
+    def near(values: list[float], count: float, times: float) -> bool:
+        return any(1 / times < v / count < times for v in values)
+
+    def scaled(count: dict, scale: float) -> None:
+        filed = count["value"]
+        count.update(value=filed * scale, derived=True)
+        if count.get("first_value") and near([count["first_value"]], filed, NEAR_COUNT):
+            count["first_value"] *= scale
+        counts["share_units"] = counts.get("share_units", 0) + 1
+    held = list(right)
+    for end, count, scale, sound in wrong:
+        around, filed = beside(right, end), count["value"]
+        as_filed, corrected = near(around, filed, NEAR_COUNT), near(around, filed * scale, NEAR_COUNT)
+        if corrected != as_filed:
+            put = corrected
+        else:
+            put = scale > 1 and sound and filed * scale > LEAST_SHARES
+        if put:
+            scaled(count, scale)
+            held.append((end, count["value"]))
+        else:
+            silent.append((end, count))
+    if len(held) == len(right):
+        return
+    for end, count in silent:
+        around = beside(held, end)
+        scale = next((s for s in sec_edgar.SHARE_SCALES
+                      if all(0.5 < v / (count["value"] * s) < 2 for v in around)), None)
+        if scale:
+            scaled(count, scale)
+
+
 def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None, ifrs: bool = False) -> list[dict]:
     """The rows total debt sums (module docstring): each debt line of the balance sheet once, or none when no
     long-term line is tagged (a current line alone is not the whole, so the total stays unknown).
@@ -1094,7 +1170,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     for an IFRS filer and for a 20-F/40-F filer whose us-gaap statements are in it) and ``us_gaap`` (False: no
     us-gaap statements are read -- none at all, or an IFRS filer or mover whose ifrs-full ones are read through
     ``as_gaap``, #105, in USD at the rates of ``fx``). ``counts``: ``no_provenance``, values left out for want of an
-    accession.
+    accession; ``share_units``, share counts whose unit was put right.
     """
     counts: dict[str, int] = {}
     # Both read from the filer's own facts, before ``as_gaap`` keeps only the mapped concepts (the 16 Nov review:
@@ -1124,6 +1200,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     rows += _ytd_rows(quarterly, index, counts)
     rows += _eps_rows(facts, index)
     rows = _drop_property_income(rows, index)
+    _share_units(rows, counts)
     for r in rows:
         r["cik"] = cik
         if facts.get("bank_top_line_summed") and r["field"] == "revenue_net_of_interest_expense":

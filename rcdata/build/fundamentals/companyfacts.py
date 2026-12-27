@@ -229,12 +229,14 @@ class CompanyFacts:
             if cik not in newest or raw.name > newest[cik].name:
                 newest[cik] = raw
         out = []
-        dropped = 0
+        dropped = rescaled = 0
         failed = []
         fx = fx_rates.held_rates() if newest else {}
         for cik, raw in sorted(newest.items()):
             try:
-                dropped += self._type_company(cik, raw, out, fx)
+                counts = self._type_company(cik, raw, out, fx)
+                dropped += counts.get("no_provenance", 0)
+                rescaled += counts.get("share_units", 0)
             except Exception as e:  # noqa: BLE001 - one company's unreadable raw must not stop the others
                 # A raw the typing cannot read (a truncated or half-written file, a shape the rules refuse) is
                 # returned by ``_untyped`` every run: without this guard that one company would stop every later
@@ -243,13 +245,15 @@ class CompanyFacts:
                 ctx.issue("type_failed", cik, f"{raw.name}: {type(e).__name__}: {e}"[:400])
         if dropped:
             ctx.notes.append(f"{dropped} value(s) without an accession left out")
+        if rescaled:
+            ctx.notes.append(f"{rescaled} share count(s) filed in the wrong unit put right")
         if failed:
             ctx.notes.append(f"{len(failed)} company(ies) not typed from their raw: " + ", ".join(failed[:5]))
         return out
 
     @staticmethod
-    def _type_company(cik: str, raw: Path, out: list[Path], fx: dict | None = None) -> int:
-        """Write one company's two Parquet files from ``raw``; the number of values without an accession."""
+    def _type_company(cik: str, raw: Path, out: list[Path], fx: dict | None = None) -> dict:
+        """Write one company's two Parquet files from ``raw``; ``facts.fact_rows``' counts."""
         meta = base.read_raw_json(common.meta_path(raw))
         rows, company, counts = facts.fact_rows(base.read_raw_json(raw), cik, fx)
         stamps = {"preliminary": False, "source": facts.SOURCE, "source_as_of": date.fromisoformat(meta["as_of"]),
@@ -269,7 +273,7 @@ class CompanyFacts:
         if not base.raw_only():
             (folder / "extract_version").write_text(str(sec_edgar.EXTRACT_VERSION), encoding="utf-8")
         out.extend(written)
-        return counts.get("no_provenance", 0)
+        return counts
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         folder = common.parquet_dir(NAME)
