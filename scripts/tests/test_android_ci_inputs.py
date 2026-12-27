@@ -45,6 +45,7 @@ def test_only_a_web_file_the_phones_tests_read_starts_the_android_job():
 def test_the_emulator_script_taps_labels_the_app_has():
     script = (_REPO / "v2" / "android" / "scripts" / "emulator-shots.sh").read_text(encoding="utf-8")
     nav = (_REPO / "v2/android/app/src/main/java/com/revenuechaser/v2/ui/Nav.kt").read_text(encoding="utf-8")
-    labels = re.findall(r"""grep 'text="([^"]+)"'""", script)
+    labels = re.findall(r'^tap "([^"]+)"', script, re.M)
     assert len(labels) == 2
     assert [label for label in labels if f'"{label}"' not in nav] == []
+    assert "uiautomator dump --windows " in script, "an open menu is a window of its own"
