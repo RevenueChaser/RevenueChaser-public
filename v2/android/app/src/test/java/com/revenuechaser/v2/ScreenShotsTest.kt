@@ -47,6 +47,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -2049,6 +2050,8 @@ class ScreenShotsTest {
         alerts(AlertsView(ALERTS_KEPT, watch = ALERTS_WATCH, readAtMs = ALERTS_NOW - 4_000))
         compose.onNodeWithText("2 of 3 alerts watched live until 22:00, 1 not.").assertExists()
         compose.onNodeWithContentDescription("Delete AAA at or above 150.00").assertExists()
+        // Not the time of the price: a bid, an ask or the volume moves it too (#3071).
+        compose.onAllNodesWithText("last quote", substring = true).onFirst().assertExists()
         capture()
     }
 
