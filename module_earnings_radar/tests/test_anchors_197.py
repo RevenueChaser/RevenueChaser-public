@@ -167,7 +167,8 @@ class TestExpectedMoveUnits:
 
 
 class TestIvRvRatioWiring:
-    def test_card_reads_the_ratio_r4_writes(self, rawstore_tmp_db):
+    def test_card_reads_the_ratio_r4_writes(self, rawstore_tmp_db, clock):
+        clock("2026-08-10T15:00:00")   # the report is still to come: R4 reads the ratio only then
         from revenuechaser.module_earnings_radar.tests.test_pipeline_score import _make_pipeline
         scr = {"AAPL": {"close": 100.0, "iv30d": 0.60, "realized_volatility": 0.40}}
         cal = {"AAPL": {"earnings_date": "2026-08-14", "full_name": "Aple",
