@@ -111,7 +111,7 @@ fun relPass(f: FilterState, query: String, now: LocalDate): (FilterRow) -> Boole
     f.copy(theme = null, rules = emptySet(), q = query).let { on -> { row -> passAll(row, on, now) } }
 
 /** v1 `rebuildOptions`: a company the filters hide gives way to the first that passes. */
-fun relFocal(visible: List<FilterRow>, picked: String?): String? = visible.firstOrNull { it.ticker == picked }?.ticker ?: visible.firstOrNull()?.ticker
+fun relFocal(visible: List<FilterRow>, picked: String?): String? = visible.firstOrNull { it.ticker == picked || picked in it.also }?.ticker ?: visible.firstOrNull()?.ticker
 
 /** The names for what is typed; before that the first ones the filters leave, so a short list can be read through. */
 fun relPicks(rows: List<FilterRow>, visible: List<FilterRow>, pass: (FilterRow) -> Boolean, typed: String): Pair<List<FilterRow>, List<String>> =
