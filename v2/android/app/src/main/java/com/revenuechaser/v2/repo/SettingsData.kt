@@ -1397,7 +1397,8 @@ data class CalCell(
     val m: Int? = null,
 )
 
-private fun lastDay(y: Int, m0: Int): Int = LocalDate.of(y, m0 + 1, 1).minusDays(1).dayOfMonth
+/** [m0] counts from 0, as [Level.Days] and [MON] do. */
+private fun lastDay(y: Int, m0: Int): Int = LocalDate.of(y, m0 + 1, 1).lengthOfMonth()
 
 fun cells(c: CalendarInfo, today: String, level: Level): List<CalCell> {
     val out = ArrayList<CalCell>()
@@ -1412,7 +1413,7 @@ fun cells(c: CalendarInfo, today: String, level: Level): List<CalCell> {
             out.add(CalCell(a = "${level.y}-$mm-01", b = "${level.y}-$mm-${lastDay(level.y, m).toString().padStart(2, '0')}", lab = MON[m], kind = "m", m = m))
         }
         is Level.Days -> {
-            val first = LocalDate.of(level.y, level.m, 1)
+            val first = LocalDate.of(level.y, level.m + 1, 1)
             val lead = (first.dayOfWeek.value + 6) % 7
             repeat(lead) { out.add(CalCell(blank = true)) }
             val days = lastDay(level.y, level.m)
