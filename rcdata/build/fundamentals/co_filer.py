@@ -15,7 +15,8 @@ other CIKs the daily index of the filing day lists for the same accession: a com
 **What is taken.** Only the ``us-gaap`` facts of exactly that accession, and only when they are the company's own
 (``refusal``). A report repeats earlier periods, so its figures can be held against what the company itself reported.
 The company's value of a period is the newest it had filed by the report's filing day, because a later restatement says
-nothing about an older report; only where it had filed none by then, the first it filed later. What is asked:
+nothing about an older report; only where it had filed none by then, the first it filed later (when that one restated
+the period, the older report is refused, the safe side). What is asked:
 
 - at least ``MIN_COMPARED`` values with the same concept, unit and dates, of which at least ``MIN_AGREE`` are equal.
   Equal is the same number. The one allowance is for a report rounded to a larger unit (``_step``) than the company's
@@ -35,9 +36,12 @@ nothing about an older report; only where it had filed none by then, the first i
   a match in an older period alone is not enough.
 
 **Why net income has its own rule.** Measured on 27 Dec 2026 over 437 older reports that co-filers had filed for
-themselves: 81 pass the 60 %, so the owner values decide. Equity and minority interest can be the parent's exactly
-(Vornado's partnership in 2012); net income was the parent's in none of the 296 that had one to compare, under either
-tag. All 437 are refused.
+themselves, each held against the parent's own answer cut at the report's newest period end: 81 pass the 60 %, so the
+owner values decide. Equity and minority interest can be the parent's exactly (Vornado's partnership in 2012); net
+income was the parent's in none of the 296 that had one to compare, under either tag. All 437 are refused. Held against
+the parent's whole later answer, 9 of them are taken, through the values first filed later: NW Natural's reports of 2018
+and Southwest Gas' of 2016 and 2017, filed before the holding company had a history of its own. What is taken there is
+the group's history, which the holding company later filed as its own; the search does not reach them (``GAP_DAYS``).
 
 Of the 85 reports found on 23 Dec 2026, 84 are taken, with 78 % or more of their values equal, and one is refused:
 VMRK's, with 3 of 134. That one may be the company's own report after a merger in which the other party's history
@@ -63,8 +67,9 @@ it is read again each day while the filing is inside the index lookback (``sec_i
 for a report the index lists under the co-filer alone, when the company files its next statement.
 
 **What closes an issue.** A report's rows close when a later run takes it, finds it held, or brings its search to an end
-without reporting it again; and when it grows older than ``GAP_DAYS``, for ``RETRY_DAYS`` more days. A row that no run
-closed by then (a builder that was down, a company no longer followed) is closed by hand.
+without reporting it again; and, for a report on the stored filing list, when it grows older than ``GAP_DAYS``, for
+``RETRY_DAYS`` more days. A row that no run closed by then (a builder that was down, a company no longer followed, a
+report that only the daily index showed) is closed by hand.
 
 **How it is undone.** For good: revert this code, delete the ``co_filer`` folders and type the companies again; with
 the code in place a deleted report is taken again by the next run. One report taken wrongly is kept out by deleting its
@@ -173,13 +178,13 @@ def _rounded(new: float, old: float, step_new: int, step_old: int) -> bool:
     return step_new > step_old and new % step_new == 0 and abs(new - old) <= step_new / 2
 
 
-def refusal(own: dict, found: dict) -> tuple[str | None, dict]:
+def refusal(own: dict, found: dict, on: date | None = None) -> tuple[str | None, dict]:
     """``(reason, counts)``: why ``found`` (``of_accession``) is not taken as the report of the company whose body is
     ``own``, or None when it is taken. ``counts``: ``compared``, ``equal``, ``owner_compared``, ``owner_equal``,
-    ``income_compared``, ``income_equal``."""
-    # The day ``found`` was filed; without one, every own value counts as filed by then.
-    day = max((str(f.get("filed") or "") for units in found.values() for items in units.values() for f in items),
-              default="") or "9999"
+    ``income_compared``, ``income_equal``. ``on`` is the day the report was filed; without it the day is the one its
+    facts carry, and when they carry none every own value counts as filed by then."""
+    said = (str(f.get("filed") or "") for units in found.values() for items in units.values() for f in items)
+    day = on.isoformat() if on else max(said, default="") or "9999"
     known: dict[tuple, tuple[str, float]] = {}
     for concept, unit, f in _facts(own):
         if (concept in found or concept in INCOME_CONCEPTS) and isinstance(f.get("val"), (int, float)):
@@ -219,8 +224,8 @@ def refusal(own: dict, found: dict) -> tuple[str | None, dict]:
         return f"{n['owner_equal']} of {n['owner_compared']} net income and equity values equal the company's own", n
     if not n["income_compared"] or 2 * n["income_equal"] < n["income_compared"]:
         return f"{n['income_equal']} of {n['income_compared']} net income values equal the company's own", n
-    end = max(str(p[2]) for p in income)
-    newest = [new == old for _, _, e, new, old in income if str(e) == end]
+    end = max((str(p[2]) for p in income if p[2]), default=None)       # a value without an end is not the newest
+    newest = [new == old for _, _, e, new, old in income if end is None or str(e) == end]
     if not any(newest):
         return f"none of the {len(newest)} net income values of the newest period ({end}) equals the company's own", n
     return None, n
@@ -317,14 +322,13 @@ class Search:
     def _co_filers(self, accession: str, cik: str, filed: date) -> list[str] | None:
         """The other CIKs the daily index of ``filed`` lists for ``accession``; None when it does not list it at all."""
         if filed not in self.index:
+            self.index[filed] = None        # until it is read: a day that failed is not asked for its other reports
             try:
                 raw = sec_index.fetch_day(self.ctx, filed, self.as_of)
             except base.SourceError as e:
                 if type(e) is base.SourceError and e.status is None and not e.transport:   # it came, in another shape
-                    self.index[filed] = None                     # the other reports of the day cost no further request
                     raise _Unreadable(str(e)) from e
                 raise
-            self.index[filed] = None                             # until it is read: a damaged file is opened once
             if raw is not None:
                 self.index[filed] = self._listed_on(filed, raw)
         day = self.index[filed]
@@ -341,8 +345,8 @@ class Search:
         except (OSError, EOFError, zlib.error) as e:
             raise _Unreadable(f"the stored daily index of {filed} cannot be read: {type(e).__name__}: {e}") from e
         rows = sec_index.parse(text)
-        if not rows and "Form Type" not in text:                     # as ``sec_index.fetch_day`` tells an index
-            raise _Unreadable(f"the stored daily index of {filed} is not an index")
+        if not rows:                                                 # a report was filed that day, so it has filings
+            raise _Unreadable(f"the stored daily index of {filed} holds no filing")
         out: dict[str, set[str]] = {}
         for row in rows:
             if row["form"] in FORMS:
@@ -388,7 +392,7 @@ class Search:
                 found = answers.get(other, {}).get(accession)
                 if not found:
                     continue
-                no, counts = refusal(merged(folder, own), found)
+                no, counts = refusal(merged(folder, own), found, filed)
                 if no is None:
                     base.write_raw_json(folder / FOLDER / f"{accession}.json.gz", {
                         "cik": cik, "accession": accession, "filed": filed.isoformat(), "co_filer": other,

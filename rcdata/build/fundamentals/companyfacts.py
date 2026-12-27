@@ -223,10 +223,25 @@ class CompanyFacts:
         ends the run, because the company's own answers are read by then: a refusal by the SEC, the day cap or the
         ``co_filer.MAX_FAILED``-th failed request ends the search with a note and an issue, a file of one company that
         cannot be read is an issue, and the next company goes on. The open issue of a report (``<cik>:<accession>``)
-        closes when this run took it, found it held, or brought its search to an end and did not report it again, and in
-        the ``co_filer.RETRY_DAYS`` days after it grew older than ``co_filer.GAP_DAYS``; a row older than that is closed
-        by hand. The one of a company's file (``<cik>``) closes when the file reads again, and so does the one of the
-        filing lists (``filing lists``)."""
+        closes when this run took it, found it held, or brought its search to an end and did not report it again, and,
+        for a report on the stored filing list, in the ``co_filer.RETRY_DAYS`` days after it grew older than
+        ``co_filer.GAP_DAYS``; any other row is closed by hand. The one of a company's file (``<cik>``) closes when a
+        later run that has a report of the company to look at gets through without an error, the one of the filing
+        lists (``filing lists``) when they read again. An error of the ops store ends the search with a note."""
+        taken: set[str] = set()
+        try:
+            CompanyFacts._search_co_filers(ctx, companies, filed, as_of, taken)
+        except Exception as e:  # noqa: BLE001 - what was taken stands; the next run searches for the rest
+            ctx.notes.append(f"the search in co-filers' facts was cut short: {type(e).__name__}: {e}")
+        if taken:
+            ctx.notes.append(f"{len(taken)} report(s) of {len({t.split(':', 1)[0] for t in taken})} companies read "
+                             "from a co-filer's facts: " + ", ".join(sorted(taken)[:5]))
+        return taken
+
+    @staticmethod
+    def _search_co_filers(ctx: base.RunContext, companies: list[str], filed: dict[str, dict[str, date]], as_of: date,
+                          taken: set[str]) -> None:
+        """The search of ``_from_co_filers``, which adds each report to ``taken`` as it is taken."""
         retried_issues.tried(ctx, FILING_LISTS)
         try:
             lists = co_filer.listed(companies, as_of)
@@ -240,7 +255,7 @@ class CompanyFacts:
             for a in [a for a, day in reports.items() if day < since]:
                 del reports[a]                             # too old to be looked for
                 retried_issues.tried(ctx, f"{cik}:{a}")
-        taken, search = set(), co_filer.Search(ctx, as_of, url)
+        search = co_filer.Search(ctx, as_of, url)
         for cik in companies:
             raws = _raws(cik)
             reports = {**lists.get(cik, {}), **filed.get(cik, {})}
@@ -262,14 +277,7 @@ class CompanyFacts:
                 retried_issues.issue(ctx, "co_filer_search_failed", cik, f"{type(e).__name__}: {e}"[:400])
             else:
                 retried_issues.tried(ctx, cik)
-        try:
-            retried_issues.resolve(ctx, NAME, co_filer.RETRIED_KINDS)
-        except Exception as e:  # noqa: BLE001 - a row left open is closed by a later run
-            ctx.notes.append(f"the issues of the search in co-filers' facts cannot be closed: {type(e).__name__}: {e}")
-        if taken:
-            ctx.notes.append(f"{len(taken)} report(s) of {len({t.split(':', 1)[0] for t in taken})} companies read from "
-                             "a co-filer's facts: " + ", ".join(sorted(taken)[:5]))
-        return taken
+        retried_issues.resolve(ctx, NAME, co_filer.RETRIED_KINDS)
 
     @staticmethod
     def _recently_absent(cik: str, as_of: date) -> bool:
