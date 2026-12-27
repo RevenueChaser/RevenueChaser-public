@@ -163,6 +163,12 @@ def _one_party(a: str, b: str, one_sentence: bool = False) -> bool:
     return not one_sentence if x == LABEL else same_name(a, b)
 
 
+def _one_name(a: str, b: str) -> bool:
+    """:func:`_one_party`, also for a name a tag runs together ("Lipsey's", "Lipseys")."""
+    x, y = ("".join(re.findall(r"[a-z0-9]+", n.lower())) for n in (a, b))
+    return _one_party(a, b) or (bool(x and y) and (x in y or y in x))
+
+
 # ── the text's shares ───────────────────────────────────────────────────────────────────────────────────────────
 
 #: Two figures this close are one share: the rounding of a percent.
@@ -249,11 +255,11 @@ def _cut_list(party: str, quote: str) -> bool:
         rf"{re.escape(party)}\s*,\s*(?:accounted|represent|compris|contribut)", quote.strip(), re.I))
 
 
-def _stated(statements: list[dict], year_end: date | None, whole: list[float]) -> list[dict]:
+def _stated(statements: list[dict], year_end: date | None, whole: list[dict]) -> list[dict]:
     """``{name, share, quote, heading}`` of the statements that give one customer's share of the newest year's revenue.
 
-    ``whole`` are the shares the filing tags as of all its revenue: a share the sentence gives "of our oil and gas revenue"
-    counts when the filing tags it so."""
+    ``whole`` are the rows (:func:`_tagged`) of the shares the filing tags as of all its revenue: a share the sentence gives
+    "of our oil and gas revenue" counts when the filing tags that customer so, and not when another one has the figure."""
     years, out = _years(statements, year_end), []
     for s in statements:
         party, quote, m = str(s.get("party") or "").strip(), str(s.get("quote") or ""), _FIGURE.search(str(s.get("percent") or ""))
@@ -266,7 +272,7 @@ def _stated(statements: list[dict], year_end: date | None, whole: list[float]) -
                 or _cut_list(party, quote):
             continue
         if s.get("of") == PART:
-            if any(_near(share, w) for w in whole):
+            if any(_near(share, w["share"]) and _one_name(party, w["name"]) for w in whole):
                 out.append((True, party, share, s))
         elif (s.get("of") == TOTAL and not _bound(figure, quote) and (year is None or year in years)
               and re.search(rf"(?<![\d.]){figure}(?!\d)", quote)):
@@ -425,7 +431,7 @@ def confirmed(statements: list[dict], tags: list[dict], vendor: list[tuple[str, 
         return []                       # nothing says which year is the newest
     tagged = _tagged(tags, year_end)
     out: list[dict] = []
-    for s in _stated(statements, year_end, [t["share"] for t in tagged if t["whole"]]):
+    for s in _stated(statements, year_end, [t for t in tagged if t["whole"]]):
         twin = next((o for o in out if _near(o["share"], s["share"])
                      and _one_party(o["name"], s["name"], o["quote"] == s["quote"])), None)
         if twin is None:
@@ -433,8 +439,11 @@ def confirmed(statements: list[dict], tags: list[dict], vendor: list[tuple[str, 
         elif rank(s["name"]) > rank(twin["name"]):
             twin["name"] = s["name"]
     out = [{"disputed": False, "source": "", "behind": {"tag": [], "vendor": []}, **o} for o in _one_figure(out)]
+    # A vendor's figure that this year's tags hold is the filing's own again; an older year's tag says nothing of this one
+    # (KHC: Walmart 21% in 2025 and in 2024, tagged for 2024 only).
+    own = [t["share"] for t in tags if abs((date.fromisoformat(t["end"]) - year_end).days) <= YEAR_DAYS]
     rows = tagged + [{"name": n, "share": x, "source": "vendor", "whole": True} for n, x in vendor
-                     if not any(_near(x, t["share"]) for t in tags)]
+                     if not any(_near(x, y) for y in own)]
 
     def back(r: dict, by_name: bool) -> bool:
         """Put ``r`` behind the text's share it repeats: one figure, and no other name of the same source behind it yet.
