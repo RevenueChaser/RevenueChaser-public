@@ -261,7 +261,9 @@ def test_a_report_known_from_its_10k_takes_that_filings_hour(monkeypatch):
             ((2026, 12, 15, 11, 0), own, "—", "12-15"), (None, own, "—", "12-15"),
             (after, [], "—", "12-15"),                                          # its 8-Ks carry no stored time
             (after, [(2026, 12, 15, 11, 0)], "—", "12-15"), (after, [(2026, 12, 10, 7, 0)], "—", "12-15"),      # out before the 10-K
-            (after, [(2026, 12, 15, 7, 0)], "AM", "12-14")):
+            (after, [(2026, 12, 15, 7, 0)], "AM", "12-14"),
+            ((2026, 12, 15, 8, 0), [(2026, 12, 15, 16, 28)], "AM", "12-14"),    # the 10-K was out before its 8-K
+            ((2026, 12, 15, 11, 0), [(2026, 12, 15, 16, 28)], "—", "12-15")):
         store = Store(monkeypatch, date(2026, 12, 21), accepted=[datetime(*t) for t in eight_ks or ()],
                       filed=[("10-K", day, date(2026, 9, 27))], awaited=date(2026, 9, 27))
         store.periodic[0]["accepted_at"] = _ny(*ten_k) if ten_k else None
@@ -272,6 +274,9 @@ def test_a_report_known_from_its_10k_takes_that_filings_hour(monkeypatch):
         p._releases = {} if eight_ks is None else {"ZQAA": [_ny(*t) for t in eight_ks]}
         card = p._score("ZQAA")
         assert (card.earnings_date, card.report_time_label, card.last_er_label) == (day, label, base), (ten_k, eight_ks)
+    p.cal_meta["ZQAA"] = {**event, "filed_at": _ny(*after), "results_date": "2026-12-01"}        # the results came long before it
+    p._releases = {"ZQAA": [_ny(2026, 12, 1, 7, 0)]}
+    assert p._score("ZQAA").report_time_label == "—"
 
 
 @pytest.mark.parametrize("timing, accepted, base, known", [

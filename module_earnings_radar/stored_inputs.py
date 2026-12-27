@@ -246,7 +246,7 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
     a snapshot may be, is ``core.earnings_dates.calendar_rows``. Read only.
 
     A report the calendar still waits for although its 10-Q or 10-K is out (``reports_already_filed``) carries the filing day
-    as its ``report_day``, without a time of day; its ``calendar_date``, ``filed_form`` and ``filed_at`` keep what moved it
+    as its ``report_day``, without a session; its ``calendar_date``, ``filed_form`` and ``filed_at`` keep what moved it
     (#2830; the card's hour can come from the last, ``shown.release_time``), and its ``results_date`` an 8-K with results long
     before that filing (``results_before_filing``, #2890). It stands under the filing day, and under the calendar's day when only
     that one was asked for: the page of today must not lose a company because its report came out earlier.
