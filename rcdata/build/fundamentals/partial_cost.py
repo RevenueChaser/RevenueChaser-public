@@ -22,11 +22,15 @@ COST_FIELDS = ("cost_of_revenue", "cost_of_revenue_ex_da")
 ALL_COSTS = ("CostsAndExpenses", "BenefitsLossesAndExpenses")
 OVERHEAD = "SellingGeneralAndAdministrativeExpense"
 GENERAL = "GeneralAndAdministrativeExpense"
-SELLING = ("SellingAndMarketingExpense", "SellingExpense", "MarketingExpense", "MarketingAndAdvertisingExpense")
+SELLING = ("SellingAndMarketingExpense", "SellingExpense", "MarketingExpense", "MarketingAndAdvertisingExpense",
+           "AdvertisingExpense")
 RESEARCH = ("ResearchAndDevelopmentExpense", "ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost",
             "ResearchAndDevelopmentExpenseSoftwareExcludingAcquiredInProcessCost")
 DEPRECIATION = ("DepreciationDepletionAndAmortization", "DepreciationAndAmortization",
-                "DepreciationAmortizationAndAccretionNet", "CostDepreciationAmortizationAndDepletion")
+                "DepreciationAmortizationAndAccretionNet", "CostDepreciationAmortizationAndDepletion",
+                "ResultsOfOperationsDepreciationDepletionAmortizationAndAccretion",
+                "UtilitiesOperatingExpenseDepreciationAndAmortization",
+                "CostOfGoodsAndServicesSoldDepreciationAndAmortization")
 GOODWILL = "GoodwillImpairmentLoss"
 INTANGIBLES = "ImpairmentOfIntangibleAssetsExcludingGoodwill"
 INTANGIBLE_PARTS = ("ImpairmentOfIntangibleAssetsFinitelived", "ImpairmentOfIntangibleAssetsIndefinitelivedExcludingGoodwill")

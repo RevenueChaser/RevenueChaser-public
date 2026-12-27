@@ -138,3 +138,14 @@ def test_a_cost_without_a_filing_leaves_the_year_unasked():
     unfiled = [{k: v for k, v in _year(c, y).items() if k != "accn"} for y, c in zip((2024, 2025), UNH[COST])]
     assert not any(k[0] == "cost_of_revenue" for k in _served(year, more={COST: unfiled}))
     assert _served(UNH) == {}
+
+
+@pytest.mark.parametrize("lines", [
+    # SM Energy: 38 % of revenue is depletion, under the tag of the oil and gas note. Wingstop: 38 % is advertising.
+    {REVENUE: (2_671, 3_138), EX_DA: (637, 885), ALL: (1_615, 2_154), EBIT: (1_056, 984), GA: (138, 161),
+     "ResultsOfOperationsDepreciationDepletionAmortizationAndAccretion": (809, 1_207)},
+    {REVENUE: (626, 697), EX_DA: (89, 98), ALL: (460, 516), EBIT: (166, 181), SGA: (117, 125), DA: (20, 28),
+     "AdvertisingExpense": (228, 265)}], ids=["SM", "WING"])
+def test_depletion_and_advertising_under_their_other_tags_are_named_costs(lines):
+    assert len(_served(lines)) == 2
+    assert _served({t: v for t, v in lines.items() if t not in list(lines)[-1:]}) == {}
