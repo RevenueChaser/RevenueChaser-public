@@ -67,7 +67,7 @@ Short Γ → Amplifying regime. Largest level is the call wall at $7,900, dealer
 | Γ vs prev close | +32 (+9%) |  |
 | Top wall | $7,900 | +198 |
 | Flip distance | +0.5% | at $7,820.63 |
-| 0–1d rolls off | +54.5K | by tomorrow |
+| 0–1d rolls off | +54.5K | by the next session |
 
 
 #### Vanna — VOLATILITY `Long`
@@ -124,7 +124,7 @@ Expiries through **2026-08-21** (3) · week net gamma -609 · **Turning point N/
 | Air gap | 7,600–7,775 | -932 | 74% |
 | Braked staircase | 7,800–7,925 | +323 | 26% |
 
-Board rule (the reports name the zones but print no thresholds): negative gamma = air gap; positive gamma = dense block at 2x or more of the window's mean |gamma|, braked staircase 0.5x-2x, half-full below 0.5x. Strikes summed in 25-point buckets, window +-5 % of spot, week = expiries through the target Friday.
+Board rule (the reports name the zones but print no thresholds): negative gamma = air gap; positive gamma = dense block at 2x or more of the window's mean |gamma|, braked staircase 0.5x-2x, half-full below 0.5x. Strikes summed in 25-point buckets, window +-5 % of spot, week = expiries through the target day.
 
 ## Session hedge flow
 
@@ -323,7 +323,7 @@ No earlier day of the same source.
 
 ## Net Delta — Weekly Trend
 
-No Friday close stored before this day yet, so there is no weekly trend to show.
+No weekly close stored before this day yet, so there is no weekly trend to show.
 
 
 ## Top-10 GEX Strikes

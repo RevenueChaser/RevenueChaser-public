@@ -1,6 +1,6 @@
 """The week's volatility calendar (A8) from the market store's economic calendar (``store_reads.vol_calendar``).
 
-Events from the board's day through the Friday the week resolves on, high-impact releases marked, times in
+Events from the board's day through the session the week resolves on, high-impact releases marked, times in
 Europe/Amsterdam (the owner's clock). A source can repeat rows, so (event, time) duplicates are dropped.
 """
 from __future__ import annotations
@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from .brier import target_friday
+from .brier import target_day
 
 AMS = ZoneInfo("Europe/Amsterdam")
 HIGH_IMPACT = ("cpi", "employment report", "nonfarm", "non farm", "ppi", "fomc", "fed interest rate", "pce", "gdp",
@@ -19,7 +19,7 @@ HIGH_NAMES = ("interest rate",)
 
 def week_events(payload: dict | None, asof_date: str) -> list[dict]:
     rows = (payload or {}).get("data") or []
-    end = target_friday(asof_date)
+    end = target_day(asof_date)
     seen, out = set(), []
     for r in rows:
         if not isinstance(r, dict) or not r.get("time") or not r.get("event"):
