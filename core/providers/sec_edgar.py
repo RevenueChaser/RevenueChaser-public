@@ -1203,10 +1203,11 @@ def _contradicted(facts_fn, facts: dict):
         if found is None or any(_equal(fact[0], r[0]) for r in rests) or any(
                 _equal(abs(fact[0] - line[0]), abs(d[0])) for d in _parts_of(dividends, period, group)):
             continue
-        if fact.info["filed"] > line.info["filed"] and (_span_days(fact[1], fact.info["filed"]) or 0) < 365 and any(
-                (f.get("start"), f.get("end")) == (fact.info["start"], fact[1]) and _equal(f["val"], line[0])
-                for f in _gaap(facts)["NetIncomeLoss"]["units"]["USD"]):
-            continue      # restated within the year; one of years later repeats an old year wrongly (Burlington's 2021)
+        if (facts_fn is _quarterly_facts and fact.info["filed"] > line.info["filed"]
+                and (_span_days(fact[1], fact.info["filed"]) or 0) < 365 and any(
+                    (f.get("start"), f.get("end")) == (fact.info["start"], fact[1])
+                    and _equal(to_float(f.get("val")) or 0, line[0]) for f in _gaap(facts)["NetIncomeLoss"]["units"]["USD"])):
+            continue      # restated by a later 10-Q of the year; a later 10-K or 10-K/A repeats an old year wrongly
         profit = [p[0] - t[0] for p in _parts_of([before_tax], period, group) for t in _parts_of([tax], period, group)]
         if profit and not _equal(group[0], profit[0]) and any(
                 _equal(fact[0] + part, profit[0]) for part in (0, *(group[0] - r[0] for r in rests))):
@@ -1235,8 +1236,8 @@ def _put_right(facts: dict) -> tuple[dict, dict]:
     once another one, year or quarter, is proven; one whose EPS gives the filed line, or neither, stands (Herc Holdings,
     June 2015). So does a filed line that is ``ProfitLoss`` less a minority part (DMC Global's EPS counts a redemption
     value too), one that a dividend of the period separates from the EPS line (Evolent Health), one that is the profit
-    before tax less the tax where ``ProfitLoss`` is not (FF EAI's holds a deemed dividend, 2025), and one
-    that was the EPS line's figure until a newer report restated it (Avalanche Treasury, March 2026).
+    before tax less the tax where ``ProfitLoss`` is not (FF EAI's holds a deemed dividend, 2025), and a quarter that was
+    the EPS line's figure until the next 10-Q restated it (Avalanche Treasury, March 2026).
     A fourth quarter nobody files is the year less its three quarters, and a fiscal year that does not fit its quarters
     afterwards, or has more than four, keeps everything it filed (WEX 2016)."""
     passes = (_annual_facts, _quarterly_facts)
