@@ -73,7 +73,7 @@ def test_one_registry_row_and_unit_per_board_each_running_its_own_route():
         (e,) = [e for e in automations.REGISTRY if e.args == ("-m", "revenuechaser.scripts.board_fetch", board)]
         assert f"/run/{route}" in e.description
         assert bool(e.after) == (board in ("ag", "swing", "fundamentals", "comovement", "rotation", "earnings",
-                                          "lifecycle", "chart-setups")), board
+                                          "lifecycle", "chart-setups", "earnings-record")), board
         # Relatedness profiling kept the unit its installed timer already had (#1255); the rest are life-rc-fetch-*.
         assert automations.system_unit(e) == ("life-rc-relatedness" if board == "relatedness"
                                              else f"life-rc-fetch-{board}")
@@ -115,6 +115,18 @@ def test_chart_setups_scans_its_own_route_after_the_session_s_bar(seams, monkeyp
     assert seams["posts"] == [("http://127.0.0.1:8000/run/module_chart_setups", {"X-RC-Panel": "cli"})]
     monkeypatch.setattr(cli.ledger, "d01_has_session", lambda session, ticker: False)
     assert cli.main(["chart-setups"]) == cli.EXIT_NOT_READY and len(seams["posts"]) == 1
+
+
+def test_the_earnings_radars_daily_record_has_its_own_job_beside_the_boards_fetch(seams, monkeypatch, capsys):
+    """#3125: the record writes no page, so it is no Fetch of the board, whose own timer stays avo's."""
+    assert cli.main(["earnings-record"]) == 0
+    assert seams["posts"] == [("http://127.0.0.1:8000/run/earnings_record", {"X-RC-Panel": "cli"})]
+    monkeypatch.setattr(cli.ledger, "d01_has_session", lambda session, ticker: False)
+    assert cli.main(["earnings-record"]) == cli.EXIT_NOT_READY and len(seams["posts"]) == 1
+    by = {e.name: e for e in automations.REGISTRY}
+    record, fetch = by["RC-Record-EarningsRadar"], by["RC-Fetch-EarningsRadar"]
+    assert record.after == "RC-Fetch-SectorRotation" and record.days == automations._WEEKDAYS and record.unit != fetch.unit
+    assert record.tables_written == ("earnings_rule_record",) and record.time > by["RC-Fetch-ChartSetups"].time
 
 
 def test_earnings_radar_runs_on_weekdays_only_after_sector_rotation():

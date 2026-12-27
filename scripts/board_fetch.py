@@ -65,6 +65,8 @@ ROUTES = {
     "lifecycle": "module_lifecycle",
     # Chart Setups (#68): one scan of the stored daily bars, no provider.
     "chart-setups": "module_chart_setups",
+    # The Earnings Radar's daily record (#3125): the board's scoring, written down and not shown.
+    "earnings-record": "earnings_record",
     # The News board's own Fetch (#1836): the calendar build Welcome's macro calendar reads, next week's watch-list
     # earnings, the IBKR headlines and the page; hourly at :15, before Welcome's :35 rebuild.
     "news": "module_news",
