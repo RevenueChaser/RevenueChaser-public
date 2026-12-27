@@ -138,6 +138,49 @@ def test_a_kinds_fetch_hours_are_its_row_and_no_row_is_every_hour(stager, monkey
     assert due.fetch_hours("spine") == (None, "every hour")
 
 
+def _live_rules(ds):
+    """A live market file built by the rules ``ds`` has now."""
+    from revenuechaser.rcdata import serving
+    from revenuechaser.rcdata.build import dirty
+    with serving.build("market") as b:
+        b.con.execute(f"CREATE TABLE {dirty.RULES_TABLE} (dataset TEXT, fingerprint TEXT)")
+        b.con.execute(f"INSERT INTO {dirty.RULES_TABLE} VALUES (?, ?)", [ds.name, dirty.dataset_fingerprint(ds)])
+        b.swap({dirty.RULES_TABLE: 1})
+
+
+def test_the_build_pass_takes_a_source_whose_outside_rules_changed(stager, monkeypatch):  # noqa: F811
+    """#3093, 27 Dec 2026: a new predecessor pair stages no Parquet, so ``sec_forms`` said "no staged Parquet waiting
+    for a build" and SYY's annual-report text stayed under its old CIK."""
+    from revenuechaser.rcdata import ops
+
+    def build_pass():
+        ((_, why, rid, _),) = due.enqueue_due({stager.name: stager}, stage="build")
+        return rid, why
+
+    monkeypatch.setattr(ops, "dataset_mode", lambda name, kind: "full")
+    monkeypatch.setattr(type(stager), "rules_state", lambda self: "pairs: A", raising=False)
+    base.run_request({"dataset": stager.name, "params": {}})          # built today: not due by its cadence
+    _live_rules(stager)
+    rid, why = build_pass()
+    assert rid is None and "no staged Parquet" in why
+
+    monkeypatch.setattr(type(stager), "rules_state", lambda self: "pairs: A, B", raising=False)
+    ops.schedule_pause(stager.name, by="test")
+    assert build_pass()[0] is None, "a pause holds it"
+    ops.schedule_resume(stager.name)
+    monkeypatch.setattr(ops, "dataset_mode", lambda name, kind: "parquet")
+    assert build_pass()[0] is None, "a partial automation leaves the build to a person"
+    monkeypatch.setattr(ops, "dataset_mode", lambda name, kind: "full")
+    rid, why = build_pass()
+    assert rid and "rules changed" in why, why
+    assert ops.params_of(ops.next_request(stager.name)["params"]) == {"build_only": True}
+    ops.finish_request(rid, "failed", note="test")
+
+    # a source that names no rules from outside waits for its next stage: a deploy restates no whole store (#814)
+    monkeypatch.delattr(type(stager), "rules_state")
+    assert build_pass()[0] is None
+
+
 def test_the_hour_is_read_on_the_amsterdam_clock(stager, monkeypatch):  # noqa: F811
     """06:45 UTC is 07:45 in Amsterdam in winter: market's hour, whatever zone the process runs in."""
     from datetime import datetime, timezone

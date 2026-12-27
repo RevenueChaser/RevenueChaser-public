@@ -896,6 +896,10 @@ class Nport:
     starts_by_hand = True             # the first run is a 440 MB request: avo's written word first (#354 C3)
     heavy = True
 
+    def rules_state(self) -> str:
+        """The company-key rules ``fund_private_holding`` is summed by (#3023)."""
+        return private_names.rules_state()
+
     def default_as_of(self) -> date:
         return calendar.today_ny()
 
