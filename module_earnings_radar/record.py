@@ -186,7 +186,8 @@ def problem(runs: dict[str, dict]) -> str | None:
         return None
     got = [run["input_sources"] for run in runs.values()]
     stored = {what: sum((r.get(key) or {}).get("stored", 0) for r in got if isinstance(r.get(key), dict))
-              for key, what in (("ohlc", "price"), ("reported", "reported quarter"), ("estimates", "estimate"))}
+              for key, what in (("ohlc", "price"), ("reported", "reported quarter"), ("estimates", "estimate"),
+                                ("financials", "SEC quarter"))}
     stored["option row"] = sum(run["names"] - (run["input_sources"].get("screener") or {}).get("none", run["names"])
                                for run in runs.values())
     empty = [what for what, n in stored.items() if not n]

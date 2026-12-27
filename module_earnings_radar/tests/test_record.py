@@ -11,7 +11,7 @@ from revenuechaser.app import dashboard, jobs, runners
 from revenuechaser.core import calendar, ledger, rawstore
 from revenuechaser.module_earnings_radar import pipeline as pl
 from revenuechaser.module_earnings_radar import record
-from revenuechaser.module_earnings_radar.financials import UNREADABLE
+from revenuechaser.module_earnings_radar.financials import NO_QUARTERS, UNREADABLE
 from revenuechaser.module_earnings_radar.models import TradeCard
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
 from revenuechaser.module_earnings_radar.tests.test_runner_198 import _strong, _tickers, _weak
@@ -130,7 +130,8 @@ def test_a_statement_filed_the_next_morning_is_named_on_its_card(board):
 READY = {"the prices are not stored yet": "no complete", "no report in the calendar": "has no report", "nothing could be scored": "23 of 23",
          "two of 23 could not be scored": "2 of 23", "the option chain was not read": "no stored option row",
          "the prices were not read": "no stored price", "the reported quarters were not read": "no stored reported quarter",
-         "the SEC statements were not read": "23 of 23 companies' SEC statements", "the session is open": "session is open"}
+         "the SEC statements were not read": "23 of 23 companies' SEC statements",
+         "the SEC statements were empty": "no stored SEC quarter", "the session is open": "session is open"}
 
 
 @pytest.mark.parametrize("why", READY)
@@ -147,7 +148,7 @@ def test_a_day_that_is_not_ready_fails_and_writes_nothing(board, monkeypatch, wh
         monkeypatch.setattr(calendar, "_now", lambda: MORNING.replace(hour=10))
     board["stored"] = {"the option chain was not read": {"screener": 0}, "the prices were not read": {"ohlc": 0},
                        "the reported quarters were not read": {"reported": 0}}.get(why, {})
-    board["statements"] = UNREADABLE if why == "the SEC statements were not read" else "stored"
+    board["statements"] = {"the SEC statements were not read": UNREADABLE, "the SEC statements were empty": NO_QUARTERS}.get(why, "stored")
     with pytest.raises(RuntimeError, match=f"Nothing was recorded: .*{READY[why]}"):
         runners.run_earnings_record()
     assert _rows() == []
@@ -185,7 +186,7 @@ def test_a_company_that_could_not_be_scored_is_named_in_the_runs_row(board, monk
 
 @pytest.mark.parametrize("names, failed, stops", [(19, 1, False), (19, 2, True), (1, 1, True), (400, 20, False), (400, 21, True)])
 def test_one_name_that_always_fails_does_not_cost_a_thin_day(names, failed, stops):
-    sources = {**{key: {"stored": names} for key in ("ohlc", "reported", "estimates")}, "screener": {"none": 0}}
+    sources = {**{key: {"stored": names} for key in ("ohlc", "reported", "estimates", "financials")}, "screener": {"none": 0}}
     run = {"names": names, "not_scored": ["T"] * failed, "input_sources": sources}
     assert bool(record.problem({"2026-12-23": run})) is stops
 
