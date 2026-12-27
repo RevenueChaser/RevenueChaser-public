@@ -8,7 +8,7 @@ import pytest
 
 from revenuechaser.app import runners
 from revenuechaser.core import calendar
-from revenuechaser.module_earnings_radar import shown, stored_inputs, v2_split
+from revenuechaser.module_earnings_radar import around, shown, stored_inputs, v2_split
 from revenuechaser.module_earnings_radar.report import _edge_cell, _trade_by_iso
 from revenuechaser.module_earnings_radar.tests import radar_rows
 from revenuechaser.module_earnings_radar.tests.test_shown_fields_2819 import NOW, ROWS, _pipeline
@@ -228,9 +228,10 @@ def test_an_unconfirmed_card_claims_no_report(monkeypatch, rawstore_tmp_db, tmp_
     assert card.edge_note == card.day_note and "This one is out" not in _edge_cell(card) and "EPS estimate +20.0% over 30 days" in _r1(card)[0]
     cards = radar_rows.cards()[:2]
     cards[0].day_state = "unconfirmed"
-    sections = v2_split.read_page(radar_rows.write_page(tmp_path / "page.html", cards))["sections"]
-    assert {r["ticker"]: r["cells"]["datetime"]["t"] for s in sections for r in s["rows"]} == {
+    page = v2_split.read_page(radar_rows.write_page(tmp_path / "page.html", cards))
+    assert {r["ticker"]: r["cells"]["datetime"]["t"] for s in page["sections"] for r in s["rows"]} == {
         "ZQAA": "12/24 AM unconfirmed", "ZQBB": "12/24 AM"}
+    assert [around.card_of(page, t)["unconfirmed"] for t in ("ZQAA", "ZQBB")] == [True, False], "the view draws a path for it"
 
 
 # ── the return since the report starts at the last close before it ───────────
