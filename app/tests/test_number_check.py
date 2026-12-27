@@ -65,7 +65,7 @@ def caps() -> None:
     store("spine", ("CREATE TABLE security (ticker TEXT, cik TEXT, gvkey TEXT, iid TEXT, security_type TEXT, composite_figi TEXT)",),
           ("INSERT INTO security VALUES (?, ?, ?, ?, ?, NULL)", names),
           ("CREATE TABLE my_universe (ticker TEXT, kind TEXT, stock_filter_pass BOOLEAN)",),
-          ("INSERT INTO my_universe VALUES (?, 'stock', true)", [[n[0]] for n in names if n[0] != "ZQAP"] + [["ZQCC"]]))
+          ("INSERT INTO my_universe VALUES (?, 'stock', true)", [[n[0]] for n in names if n[0] != "ZQAP"] + [["ZQCC"], ["ZQDD"], ["ZQEE"]]))
     issues = wrds.parquet_dir("wrds/sec_idhist") / "snapshot=2026-12-01" / "security.parquet"
     issues.parent.mkdir(parents=True)
     with duckdb.connect() as con:
