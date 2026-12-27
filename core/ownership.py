@@ -534,6 +534,19 @@ def splits_between(tickers, was: str, now: str) -> dict[str, tuple[float, float 
     return {r["ticker"]: (r["ratio"], r["move"]) for r in rows if r["ticker"] in held}
 
 
+def keep_splits(quarters: list[str]) -> None:
+    """Read ``splits_between`` ahead for the two newest ``quarters`` (Investors) and the pairs of report dates most
+    ETFs have; a fund with other dates still waits for its own once per prices file. Never raises."""
+    from revenuechaser.rcdata import read
+    pairs = [tuple(quarters)] if len(quarters) == 2 else []
+    try:
+        pairs += [(was.isoformat(), now.isoformat()) for was, now in read.etf_nport_date_pairs()]
+    except Exception as exc:  # noqa: BLE001 - the ETFs tab then reads them when it is opened
+        logger.warning("N-PORT report dates unread, their splits not read ahead: %s: %s", type(exc).__name__, exc)
+    for was, now in dict.fromkeys(pairs):
+        splits_between((), was, now)
+
+
 def _market_splits(was: str, now: str) -> list[dict]:
     """The rows behind ``splits_between``: ``ticker``, ``ratio`` and ``move`` of every name that split."""
     from revenuechaser.rcdata import read

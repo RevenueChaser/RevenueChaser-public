@@ -675,6 +675,17 @@ def etf_nport_quarters(etf: str) -> list[dict]:
     return _rows("etf_holdings_nport_history", sql, [e], missing_table_ok=True)
 
 
+def etf_nport_date_pairs(limit: int = 3) -> list[tuple[date, date]]:
+    """The ``(report date before, newest report date)`` pairs most funds share, the most common first: funds report on
+    three staggered quarters (30 Sep, 31 Oct, 30 Nov), so three pairs are nearly all of them (#3036)."""
+    sql = ("WITH q AS (SELECT etf_ticker, quarter, max(report_date) AS day FROM etf_holdings_nport_history "
+           "GROUP BY etf_ticker, quarter), p AS (SELECT day AS now, lead(day) OVER w AS was, row_number() OVER w AS n "
+           "FROM q WINDOW w AS (PARTITION BY etf_ticker ORDER BY day DESC, quarter DESC)) "
+           "SELECT was, now FROM p WHERE n = 1 AND was IS NOT NULL GROUP BY was, now "
+           "ORDER BY count(*) DESC, now, was LIMIT ?")
+    return [(r["was"], r["now"]) for r in _rows("etf_holdings_nport_history", sql, [int(limit)], missing_table_ok=True)]
+
+
 def etf_holdings_history(etf: str, quarters: Iterable[str]) -> list[dict]:
     """Every long-equity holding of ``etf`` (upper-cased) in each of ``quarters`` (``2026q3``), largest first:
     ``quarter``, ``report_date``, ``ticker``, ``ticker_source``, ``cusip``, ``isin``, ``name``, ``country``,

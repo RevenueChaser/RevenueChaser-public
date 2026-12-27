@@ -681,8 +681,7 @@ def run_sec_13f_latest(uw: UWClient | None = None, notice: str | None = None,
             logger.exception("13F board file: the page's stamp was not written")
     # The splits the Investors and ETFs tabs need, read here so the first one opened does not wait for them (#3036).
     settled = sorted({p for periods in totals.values() for p in periods} - ownership.sec13f_open_periods())
-    if len(settled) > 1:
-        ownership.splits_between((), *settled[-2:])
+    ownership.keep_splits(settled[-2:])
     return SEC_13F_LATEST
 
 

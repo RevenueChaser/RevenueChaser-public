@@ -1256,6 +1256,8 @@ def test_the_history_reader_names_a_cusip_by_the_13f_map_of_the_reports_quarter(
     assert [(q["quarter"], q["holdings"], q["no_ticker"]) for q in read.etf_nport_quarters("VTI")] == [
         ("2026q3", 3, 2), ("2026q2", 1, 0)]
     assert read.etf_holdings_history("SPY", ["2026q3"]) == []
+    now, was = (q["report_date"] for q in read.etf_nport_quarters("VTI"))
+    assert (was, now) in read.etf_nport_date_pairs()            # what the 13F draw reads the splits ahead for (#3036)
 
 
 def _serve_live(con) -> None:
