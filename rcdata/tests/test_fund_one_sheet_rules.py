@@ -289,8 +289,27 @@ def test_a_quarter_that_a_later_report_gives_another_quarters_flow_keeps_its_own
             for s, e in (("2026-01-01", "2026-03-31"), ("2026-07-01", "2026-09-30"))]
     got = _profit(*year, *loss)
     assert (got["2026-03-31"], got["2026-09-30"]) == (847_901, -188_478)
-    # With no other report of the quarter the difference is served (BLND).
-    assert _profit(*year[:2], *loss)["2026-03-31"] == 847_901
+    # With no other report of the quarter, or one that knows nothing of it (Rekor's shell), the difference is served.
+    nothing = _q(0, "2026-01-01", "2026-03-31", "Q3", "2026-05-06", "Q3")
+    for reports in (year[:2], [*year[:2], nothing]):
+        row = _rows({"NetIncomeLoss": [*reports, *loss]})[("net_income", "quarterly", "2026-03-31")]
+        assert (row["value"], row["derived"], row["first_value"]) == (847_901, True, None)
+
+
+def test_a_year_listed_in_reverse_gives_its_last_quarter_from_that_reports_own_figures():
+    # Energy Focus: the 10-K for 2014 gives the last quarter of 2013 the first one's revenue. The next 10-K restates the
+    # year for a sold business: less the old nine months it is below zero, and a hole would cut the older quarters off.
+    spans = {"Q1": ("2013-01-01", "2013-03-31"), "Q2": ("2013-04-01", "2013-06-30"), "Q3": ("2013-07-01", "2013-09-30"),
+             "Q4": ("2013-10-01", "2013-12-31")}
+    own = [_q(v, *spans[q], q, f"2013-1{i}-01", q)
+           for i, (q, v) in enumerate((("Q1", 4_458), ("Q2", 5_653), ("Q3", 4_827)))]
+    table = [fx._fact(v, spans[q][1], "K2014", "2015-03-12", "10-K", "FY", 2014, spans[q][0])
+             for q, v in (("Q3", 5_653), ("Q4", 4_458))]
+    to_date = [_q(10_111, "2013-01-01", "2013-06-30", "Q2", "2013-11-01", "Q2"),
+               _q(14_938, "2013-01-01", "2013-09-30", "Q3", "2013-12-01", "Q3")]
+    years = [_year(21_533, 2013), _year(9_423, 2013, "K2015", filed="2016-03-10")]
+    got = _profit(*own, *to_date, *table, *years, tag="Revenues")
+    assert got == {"2013-03-31": 4_458, "2013-06-30": 5_653, "2013-09-30": 4_827, "2013-12-31": 6_595}
 
 
 def test_the_years_flow_tagged_for_the_last_quarter_is_not_the_quarter():
@@ -324,12 +343,20 @@ def test_a_sign_that_the_next_report_put_right_stays_right():
 @pytest.mark.parametrize("quarter, first, second, tag", [
     (3_100, 2_000, 9_876, "NetIncomeLoss"),                       # restated: no other period's figure
     (3_000, 3_000, 9_876, "NetIncomeLoss"),                       # equal, but round: 3 m twice is no proof
-    (9_512, 9_512, 9_876, "NetIncomeLoss"),                       # equal, and 4 % from the cumulative figures
+    (3_199, 3_199, 9_876, "NetIncomeLoss"),                       # Aptiv: four digits, each in its own report
+    (95_123, 95_123, 98_765, "NetIncomeLoss"),                    # equal, and 4 % from the cumulative figures
+    (43_751, 43_751, -20_000, "Revenues"),                        # Marwynn: a revenue is never below zero
     (114_193, 114_193, 0, "NetIncomeLoss"),                       # a shell: its cumulative figures say nothing
     (12_841, 12_841, 9_876, "AmortizationOfIntangibleAssets"),    # Oncotelic: the same charge every quarter
 ])
 def test_a_quarter_that_only_differs_from_the_cumulative_figures_stays(quarter, first, second, tag):
     assert _profit(*_half(first, second), _second(quarter), tag=tag)["2026-06-30"] == quarter
+    assert _loss_is_read()
+
+
+def test_a_quarter_that_another_report_confirms_stays():
+    twice = [_second(105_000), _second(105_598, "Q2B", "2027-08-06")]
+    assert _profit(*_half(105_598, 9_876), *twice)["2026-06-30"] == 105_598
     assert _loss_is_read()
 
 
