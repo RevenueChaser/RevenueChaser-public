@@ -27,6 +27,7 @@ from revenuechaser.rcdata.build.spine import wrds
 from revenuechaser.rcdata.tests import fund_store, ownership_fixture
 from revenuechaser.scripts import board_fetch
 
+WAIT_IDLE = board_fetch._wait_idle
 YEAR_END = date.today() - timedelta(days=100)         # the year check looks back from the real day
 CHRISTMAS_EVE = date(2026, 12, 24)                    # a Thursday; the next session is Monday the 28th
 
@@ -41,7 +42,7 @@ def clock(monkeypatch):
         def now(cls, tz=None):
             return now[0].astimezone(tz)
     monkeypatch.setattr(number_check, "datetime", Clock)
-    monkeypatch.setattr(board_fetch, "_wait_idle", lambda deadline: [])
+    monkeypatch.setattr(board_fetch, "_wait_idle", lambda *_: [])
     return now
 
 
@@ -284,14 +285,28 @@ def test_a_check_that_cannot_judge_says_why_and_keeps_the_last_names(world, cloc
 
 
 def test_a_busy_store_is_not_read(world, monkeypatch):
-    monkeypatch.setattr(board_fetch, "_wait_idle", lambda deadline: ["job lock rcdata_build"])
+    monkeypatch.setattr(board_fetch, "_wait_idle", lambda *_: ["job lock rcdata_build"])
     monkeypatch.setattr(serving, "connect_scratch", lambda: pytest.fail("read a store that is being written"))
     assert number_check.main() == number_check.EXIT_NOT_RUN
     assert {(t["state"], t["why"]) for t in asked().values()} == {("not run", "job lock rcdata_build")}
 
 
+@pytest.mark.parametrize("held, kept", [
+    (["sec_reads_ask", "rcdata_fetch_sec_companyfacts"], []), (["sec_reads_ask", "rcdata_build"], ["rcdata_build"]),
+    (["rcdata_kind_prices"], ["rcdata_kind_prices"]), (["sec_13f"], ["sec_13f"]), (["a_new_writer"], ["a_new_writer"])])
+def test_only_what_writes_a_file_the_checks_read_is_waited_for(world, monkeypatch, held, kept):
+    """An SEC reads round held its lock for hours on 27 Dec 2026 and would have cost the day's check."""
+    monkeypatch.setattr(board_fetch, "_wait_idle", WAIT_IDLE)
+    monkeypatch.setattr(number_check, "WAIT_S", -1)
+    body = {"idle": False, "reasons": [f"job lock {name} held by pid 1" for name in held]}
+    monkeypatch.setattr(httpx, "get", lambda *_, **__: httpx.Response(200, json=body))
+    assert number_check.main() == (number_check.EXIT_NOT_RUN if kept else 0)
+    if kept:
+        assert {t["why"] for t in asked().values()} == {"; ".join(f"job lock {name} held by pid 1" for name in kept)}
+
+
 def test_a_dashboard_that_does_not_answer_is_no_run(world, monkeypatch):
-    def down(deadline):
+    def down(*_):
         raise httpx.ConnectError("8000")
     monkeypatch.setattr(board_fetch, "_wait_idle", down)
     assert number_check.main() == number_check.EXIT_NOT_RUN

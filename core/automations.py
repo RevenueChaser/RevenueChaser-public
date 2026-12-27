@@ -569,7 +569,7 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "avo 26 Dec 2026): company market cap, a year against its quarters, 13F Price Δ, SPX Gamma's one-day "
                     "range, the Earnings Radar's report day and the Credit Report's fund totals. The names that do not fit "
                     "stand on Grafana Home. It reads only, repairs nothing and asks no provider. It waits up to an hour "
-                    "until nothing writes a store; still busy, or a build that starts meanwhile, ends it with exit 3.",
+                    "until nothing writes a file it reads; still busy, or a build that starts meanwhile, ends it with exit 3.",
         settings=TaskSettings(time_limit_minutes=100)),
 )
 _BY_NAME = {e.name: e for e in REGISTRY}

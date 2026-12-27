@@ -6,7 +6,7 @@ that shares the fault agrees with it. The names further apart than the check's l
 number shown and the number expected; ``GET /api/number-check`` gives them and home-server's Grafana Home shows them.
 
 It reads only: it repairs nothing, stops no deploy and asks no provider. It waits until the dashboard says that nothing
-writes a store, and stops between two checks when a build has started. A check that could not judge says so and is never "ok".
+writes a file it reads, and stops between two checks when a build has started. A check that could not judge says so and is never "ok".
 
 Limits: the count of 27 Dec 2026 on the live data (claude-coordinator ``repos/revenuechaser/store_all/plans/
 2026-12-27_0209_claude-b_3026-nightly-number-check-plan.md``). A repair adds its check as one reader and one row of ``TRUTHS``.
@@ -315,6 +315,12 @@ def _building() -> str | None:
     return next((name for name, _ in job_lock.holders() if name == "rcdata_build" or name.startswith("rcdata_kind_")), None)
 
 
+def _harmless(reason: str) -> bool:
+    """An SEC reads round or a fetch-only run holds its lock for hours and writes no file a check reads (``job_lock.WRITES``)."""
+    lock = re.match(r"job lock (\S+) held", reason)
+    return bool(lock) and not lock[1].startswith("rcdata_kind_") and not job_lock.writes_of(lock[1])
+
+
 def _read(truth: Truth) -> tuple[date | None, list[Row]]:
     if missing := next((kind for kind in truth.kinds if not serving.live_path(kind).exists()), None):
         raise NoInput(f"{missing}.duckdb")
@@ -342,7 +348,7 @@ def main() -> int:
     from revenuechaser.scripts import board_fetch
     started = time.monotonic()
     try:
-        busy = "; ".join(board_fetch._wait_idle(started + WAIT_S))
+        busy = "; ".join(board_fetch._wait_idle(started + WAIT_S, _harmless))
     except (httpx.HTTPError, ValueError) as exc:
         busy = f"the dashboard does not answer: {type(exc).__name__}"
     states, day, after = _states(), datetime.now(AMS).date(), {}
