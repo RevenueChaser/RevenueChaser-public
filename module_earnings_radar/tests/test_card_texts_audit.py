@@ -7,7 +7,7 @@ from revenuechaser.module_earnings_radar import v2_split
 from revenuechaser.module_earnings_radar.rules.rule3_financial import Minus, score
 from revenuechaser.module_earnings_radar.tests import radar_rows
 from revenuechaser.module_earnings_radar.tests.test_shown_fields_2819 import (  # noqa: F401 - the clock and the store
-    _pipeline, _store_and_clock)
+    _bars, _pipeline, _store_and_clock)
 
 ENDS = [f"{y}-{md}" for y in (2026, 2025) for md in ("09-30", "06-30", "03-31", "12-31")]
 ENDS = sorted((e if not e.endswith("12-31") else f"{int(e[:4]) - 1}-12-31" for e in ENDS), reverse=True)
@@ -61,12 +61,17 @@ def test_an_older_quarters_revenue_names_its_report():
 
 # ── R4 once the report is out ────────────────────────────────────────────────
 
-@pytest.mark.parametrize("report, said", [("2026-12-28", True), ("2026-12-17", False)])
-def test_iv_over_rv_is_read_before_the_report_only(report, said):
-    p = _pipeline(report=report)
-    p._iv_store = {"ZQAA": {"iv30": 0.01, "iv_rank": 90.0}}
-    reasons = " ".join(p._score("ZQAA").rule_audit["rule4_volatility"]["reasons"])
-    assert ("vol cheap" in reasons) is said and ("iv_rank high" in reasons) is said and ("report already out" in reasons) is not said
+def test_iv_over_rv_is_read_before_the_report_only():
+    def reasons(report: str) -> str:
+        bars = _bars()
+        bars[-5]["high"] *= 1.05   # a range on one day: the realized volatility is not nothing
+        p = _pipeline(report=report, bars=bars)
+        p._iv_store = {"ZQAA": {"iv30": 0.01, "iv_rank": 90.0}}
+        return " ".join(p._score("ZQAA").rule_audit["rule4_volatility"]["reasons"])
+
+    to_come, out = reasons("2026-12-28"), reasons("2026-12-17")
+    assert "vol cheap" in to_come and "iv_rank high" in to_come and "report already out" not in to_come
+    assert "vol cheap" not in out and "iv_rank high" not in out and "report already out" in out
 
 
 def test_a_page_written_before_this_text_is_still_read(tmp_path):
