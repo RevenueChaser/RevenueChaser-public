@@ -18,6 +18,11 @@ _REPO = Path(__file__).resolve().parents[2]
     ("module_earnings_radar/rules/rule5_positioning.py", True),
     ("module_welcome/brand_new.py", True),              # a new file counts until it is named as no calculation
     ("module_sec_13f/report.py", True),                 # its "% Out" is computed there
+    ("module_earnings_radar/v2_split.py", True),        # the EPS beat rate and the revenue growth (#3072)
+    ("module_spx_gamma/run.py", True),                  # the gamma record
+    ("module_sector_rotation/store.py", True),          # its backfill works the past snapshots out
+    ("core/chart_indicators.py", True),
+    ("module_brand_new/store.py", True),                # left out only by its own path, once it is read
     ("core/prices.py", True),
     ("core/fiscal_year.py", True),
     ("core/fundamentals_layer.py", True),
@@ -40,7 +45,7 @@ def test_which_files_compute_a_shown_number(path, counts):
 
 
 def test_every_named_core_file_exists():
-    assert [path for path in sorted(mod.CORE) if not (_REPO / path).is_file()] == []
+    assert [path for path in sorted(mod.CORE | mod.MOVES_ONLY) if not (_REPO / path).is_file()] == []
 
 
 @pytest.fixture

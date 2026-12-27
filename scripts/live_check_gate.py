@@ -32,15 +32,21 @@ import sys
 
 # Shared calculations in core/ whose result a board shows.
 CORE = {f"core/{name}.py" for name in (
-    "earnings_dates", "fiscal_year", "fundamentals_layer", "gex", "gex_profile", "liquidity", "option_prints", "options",
+    "chart_indicators", "earnings_dates", "fiscal_year", "fundamentals_layer", "gex", "gex_profile", "liquidity", "option_prints", "options",
     "ownership", "price_hygiene", "prices", "reaction_anchor", "risk_free", "screen_common", "trailing_year",
     "vol_metrics")}
 # Board folders that compute no company number, and files of the other boards that only store, lay out or start things. Every
 # other file of a board counts, so a new calculation file is in scope from its first day. ``report`` and ``render`` count: they
-# compute too (``module_sec_13f/report.py`` "% Out").
+# compute too (``module_sec_13f/report.py`` "% Out"). So do ``run``, ``store`` and ``v2_split``: some of them calculate (the
+# Earnings Radar's beat rate, SPX Gamma's gamma record), so only the ones read and found to move, pack or write numbers
+# worked out elsewhere are left out, each by its path (#3072; avo, 27 Dec 2026).
 NO_NUMBERS = {"module_testing", "module_settings", "module_news"}
 NOT_A_CALCULATION = {"__init__", "__main__", "cli", "freeze", "graph_layout", "head", "importer", "layout",
-                     "run", "settings", "store", "v2_layout", "v2_split"}
+                     "settings", "v2_layout"}
+MOVES_ONLY = {f"module_{name}.py" for name in (
+    "backtest/run", "backtest/store", "comovement/v2_split", "oipd/v2_split", "portfolio/store", "relatedness/store",
+    "relatedness/v2_split", "sec_13f/store", "sec_13f/v2_split", "spx_gamma/store", "swing_potential/v2_split",
+    "watchlists/store", "welcome/v2_split")}
 
 # A board keeps thresholds in these too (``module_welcome/rules_v2.yaml``, ``module_financials/config/sector_defaults.json``).
 RULES = (".yaml", ".yml", ".json")
@@ -60,7 +66,8 @@ def calculates(path: str) -> bool:
         return parts[0].startswith("module_") and parts[0] not in NO_NUMBERS and "fixtures" not in parts
     if not path.endswith(".py"):
         return False
-    return path in CORE or (parts[0].startswith("module_") and parts[0] not in NO_NUMBERS and stem not in NOT_A_CALCULATION)
+    return path in CORE or (parts[0].startswith("module_") and parts[0] not in NO_NUMBERS
+                            and stem not in NOT_A_CALCULATION and path not in MOVES_ONLY)
 
 
 def verdict(files: list[str], body: str, unchanged_since) -> dict:
