@@ -262,7 +262,8 @@ fun suspicious(l: Link): String {
     return ""
 }
 
-fun hasShare(l: Link): Boolean = l.relation == "customer" && l.sharePct != null && l.sharePct.isFinite()
+/** A stored 0 is a dash in the filing or a customer of an earlier year: no stated share (#3078). */
+fun hasShare(l: Link): Boolean = l.relation == "customer" && l.sharePct != null && l.sharePct.isFinite() && l.sharePct > 0
 
 private fun jsNum(v: Double): String =
     if (v == Math.floor(v) && abs(v) < 1e15) v.toLong().toString() else v.toString()
