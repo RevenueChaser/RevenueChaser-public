@@ -252,7 +252,7 @@ def _pdufa(*filings: tuple[str, list[str]], day: date = date(2026, 12, 26)) -> l
                  [], id="CAPR cash runway"),
     pytest.param("PDUFA Date in August 2026 Phase 2b Program with PN-881 Planned to Initiate Early Q1 2027", [], id="PTGX study start"),
     pytest.param("QTORIN\u2122 rapamycin was accepted by the FDA with a February 28, 2027 PDUFA target action date. \u2022 Advanced "
-                 "preparations for a U.S. launch in the first half of 2027", [("QTORIN", date(2027, 2, 28), "day")],
+                 "preparations for a U.S. launch in the first half of 2027", [("rapamycin", date(2027, 2, 28), "day")],
                  id="PVLA launch"),
     pytest.param("Nintedanib PRX-115 topline 2H 2027 NASP (sirolimus plus pegadricase) PDUFA Date \u2013 June 2026 Significant "
                  "milestone payments", [], id="PLX trial data"),
@@ -299,10 +299,51 @@ def test_a_newer_date_that_has_passed_still_replaces_the_older_one():
                   ("2026-10-28", ["The BLA for imsidolimab has a PDUFA target action date of December 12, 2026."])) == []
 
 
-def test_a_pdufa_date_without_a_drug_is_counted_and_not_shown():
+def test_a_pdufa_day_without_a_drug_is_shown_as_its_day_and_counted():
+    """MRK, ETON, VSTM: the date is right and the filing names the drug in no way a pattern reads."""
     rows, _, no_drug = fda.sec_rows([_hit("d", "2026-11-30")], {"d": ["The FDA has assigned a PDUFA date of September 17, 2027."]},
                                     date(2026, 12, 26))
-    assert rows == [] and no_drug == ["TEST 2027-09-17"]
+    assert [(r["drug"], r["target_date"]) for r in rows] == [("PDUFA 2027-09-17", date(2027, 9, 17))]
+    assert no_drug == ["TEST 2027-09-17"]
+
+
+def test_a_pdufa_period_without_a_drug_is_counted_and_not_shown():
+    """HRMY's slide "PDUFA date anticipated in Q1 2027" is its drug's 1 April 2027, told earlier and vaguer."""
+    rows, _, no_drug = fda.sec_rows([_hit("d", "2026-05-07")], {"d": ["NDA submission 2Q26, PDUFA date anticipated in Q1 2027"]},
+                                    date(2026, 12, 26))
+    assert rows == [] and no_drug == ["TEST 2027-01-01"]
+
+
+def test_a_nameless_day_of_a_drug_that_has_moved_does_not_stay():
+    """PRAX: May's deck says "PDUFA September 27, 2026" on one slide and names relutrigine on another; June moved it."""
+    assert _pdufa(("2026-05-07", ["NDA accepted with PDUFA September 27, 2026",
+                                  "The relutrigine NDA has a PDUFA target action date of September 27, 2026."]),
+                  ("2026-06-29", ["The relutrigine NDA has a PDUFA target action date of December 27, 2026."]),
+                  day=date(2026, 8, 15)) == [("relutrigine", date(2026, 12, 27), "day")]
+
+
+# #3004: right dates whose sentence names no drug; the application stands in the one or two sentences before.
+@pytest.mark.parametrize("text, drug", [
+    pytest.param("Gossamer Bio announced that the FDA has accepted the Company\u2019s New Drug Application (\u201cNDA\u201d) filing for "
+                 "seralutinib for the treatment of pulmonary arterial hypertension. The FDA has set a PDUFA target action date of "
+                 "September 17, 2027.", "seralutinib", id="GOSS"),
+    pytest.param("The FDA accepted the Biologics License Application (BLA) resubmission for tabelecleucel in Epstein-Barr virus positive "
+                 "post-transplant lymphoproliferative disease. The BLA has a PDUFA target action date of September 17, 2027.",
+                 "tabelecleucel", id="ATRA, not the disease"),
+    pytest.param("The FDA accepted Insmed\u2019s Supplemental New Drug Application (sNDA) for review of ARIKAYCE for lung disease. The FDA "
+                 "set a target action date of September 17, 2027, under the Prescription Drug User Fee Act (PDUFA).", "ARIKAYCE",
+                 id="INSM"),
+    pytest.param("The FDA accepted the supplemental Biologics License Application for Reblozyl in adult patients. The acceptance was "
+                 "supported by the Phase 3 INDEPENDENCE study. The FDA granted a PDUFA date of September 17, 2027.", "Reblozyl",
+                 id="BMY, two sentences before"),
+    pytest.param("KHINDIVI label expansion Prior Approval Supplement accepted for review and assigned September 17, 2027 PDUFA date.",
+                 "KHINDIVI", id="ETON"),
+    # A drug the sentence before only mentions is not the one the date is for.
+    pytest.param("We are pleased with the continued strong growth of Fanapt\u00ae and the launch of NEREUS\u2122. The FDA has set a PDUFA "
+                 "date of September 17, 2027.", "PDUFA 2027-09-17", id="VNDA, other drugs before"),
+])
+def test_a_date_whose_sentence_names_no_drug_takes_the_application_before_it(text, drug):
+    assert _pdufa(("2026-11-30", fda.pdufa_sentences(f"<p>{text}</p>"))) == [(drug, date(2027, 9, 17), "day")]
 
 
 def test_sec_requests_go_through_the_shared_sec_pace(http_mock, monkeypatch):
