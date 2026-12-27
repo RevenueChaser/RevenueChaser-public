@@ -424,6 +424,33 @@ def test_a_line_worth_more_than_its_whole_report_has_a_wrong_count_2959(monkeypa
         ("share_row_replaced", "2000005"), ("value_row_replaced", "2000006")}
 
 
+def test_a_line_some_times_off_its_price_is_corrected_where_the_filer_shows_the_wrong_column(monkeypatch, http_mock):
+    """#2959: 1 to 6 write MSFT right. 7 held 100 and writes 2,000 at the value of 100: its count is wrong. 8 held 100 and
+    writes them at 15 times the price: its VALUE is (AllianceBernstein's KLAC, 2026 Q2). 9 has no quarter before, and at
+    the price its line is worth more than its whole report: the count (Fosun's KKR-PD). 10 has none either and is too
+    high, 11 held 100 and now neither column is near that: both stay as filed."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+    odd = {7: (40_000, 2_000), 8: (600_000, 100), 9: (40_000, 10_000), 10: (600_000, 100), 11: (120_000, 1_000)}
+
+    def filing(i, n, day, period, line=None):
+        first = [_h("ISSUER 594918104", "594918104", *line)] if line else _book()[:1]
+        return _f(f"00020000{i:02d}-26-{n + i:06d}", 2000000 + i, day, first + _book()[1:], period=period)
+    e.add_day("2026-08-10", [filing(i, 0, "2026-08-10", "06-30-2026") for i in range(1, 12) if i not in (9, 10)])
+    e.add_day("2026-10-27", [filing(i, 20, "2026-10-27", "09-30-2026", odd.get(i)) for i in range(1, 12)])
+    e.install(http_mock)
+    for when in ("2026-08-10", "2026-10-27"):
+        _thirteen_f(mode="backfill", **{"from": when, "to": when})
+    row = _serve()
+    assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT' AND period = ?", Q3) == [
+        (2_000.0, 40_000.0 * 9 + 600_000 + 120_000)]
+    assert {(k, key.split("|")[0]) for k, key in _issues() if k.endswith("_row_replaced")} == {
+        ("share_row_replaced", "2000007"), ("value_row_replaced", "2000008"), ("share_row_replaced", "2000009")}
+    assert "3 holdings 3 to 300 times from the 13F's own price" in row["note"]
+
+
 def test_a_price_set_by_filers_who_wrote_dollars_too_early_is_taken_again(monkeypatch, http_mock):
     """#2850, live MS-PG 2019 Q4: the few holders of a small preferred all wrote dollars while the rule said thousands,
     so its price stood at $25,000 for $25 and their lines were priced up to it."""
