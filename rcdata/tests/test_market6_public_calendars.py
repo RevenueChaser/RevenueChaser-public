@@ -168,6 +168,17 @@ def test_a_day_with_the_keyless_fda_sources_leaves_uws_rows_of_that_day_out(http
     assert all(r["source"] != "uw" for r in read.fda_events())
 
 
+def test_a_search_page_that_comes_back_empty_before_the_announced_total_fails_the_run(http_mock):
+    """A short list would retire every row of the News board it lacks (PR #3160)."""
+    first = {"hits": {**EFTS["hits"], "total": {"value": 150}}}
+    http_mock.add("from=100", {"hits": {"total": {"value": 150}, "hits": []}})
+    http_mock.add("/LATEST/search-index", first)
+    _fda_routes(http_mock)
+    assert _run(fda.NAME)["result"] == "failed"
+    assert len(http_mock.calls("/LATEST/search-index")) >= 2
+    assert not list(fda.day_dir(date(2026, 11, 23)).glob("*.json.gz"))
+
+
 def test_a_filed_document_is_fetched_once(http_mock):
     _fda_routes(http_mock)
     _run(fda.NAME)
@@ -193,6 +204,16 @@ def test_a_filed_document_is_fetched_once(http_mock):
      date(2027, 1, 28), "day"),
     ("the PDUFA goal date for its mitapivat sNDA by three months, from November 1, 2026, to February 1, 2027.",
      date(2027, 2, 1), "day"),
+    # A moved date is the new one, also without the old date's "from" (Grok on PR #3160); another event that moved is not.
+    ("The PDUFA target action date of December 15, 2026 has been extended to March 15, 2027.", date(2027, 3, 15), "day"),
+    ("The FDA extended the PDUFA goal date by three months to June 15, 2027.", date(2027, 6, 15), "day"),
+    ("The FDA extended the PDUFA goal date for relutrigine by three (3) months, to June 15, 2027.", date(2027, 6, 15), "day"),
+    ("The FDA has extended the PDUFA date to June 15, 2027.", date(2027, 6, 15), "day"),
+    ("The December 15, 2026 PDUFA date was moved to March 15, 2027.", date(2027, 3, 15), "day"),
+    ("The PDUFA date of March 15, 2027 is on track and the launch has been moved to June 15, 2027.", date(2027, 3, 15), "day"),
+    ("a PDUFA goal date of no later than June 30, 2027", date(2027, 6, 30), "day"),
+    ("a PDUFA date on or about April 13, 2027", date(2027, 4, 13), "day"),
+    ("a PDUFA target action date of [March 15, 2027]", date(2027, 3, 15), "day"),
     ("no date at all", None, None),
     # #3004: a date the word PDUFA does not own is no PDUFA date, and an unreadable one is not skipped for the next.
     ("the target PDUFA date is in late September of this year and we expect to launch in Q1 of 2027.", None, None),
@@ -402,6 +423,9 @@ def test_a_sentence_is_not_cut_at_us():
     ("the application for dostarlimab in Fabry disease, with a PDUFA date", "dostarlimab"),
     ("a selective kinase inhibitor; the NDA has a PDUFA date", None),
     ("the FDA accepted, with a PDUFA date of May 1, 2027, the oral filing", None),
+    ("the NDA for adult patients has a PDUFA date", None),
+    ("The PDUFA target action date for relutrigine in FY2027", "relutrigine"),
+    ("a PDUFA date for our GLP-1 agonist semaglutide", "semaglutide"),
 ])
 def test_the_product_a_sentence_names(sentence, name):
     assert fda.product(sentence) == name
