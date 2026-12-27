@@ -114,9 +114,10 @@ def test_splits_between_prices_only_the_names_that_split(monkeypatch):
     spine_reads.clear()
     monkeypatch.setattr(read, "split_tickers", lambda after, until: asked.append((after, until)) or {"A", "D", "Z"},
                         raising=False)
-    monkeypatch.setattr(ownership, "split_factors_13f", lambda periods: asked.append(periods) or {
+    monkeypatch.setattr(ownership, "split_factors_13f", lambda periods, misdated: asked.append(periods) or {
         "A": {Q2: 0.25, Q3: 1.0}, "D": {Q2: 0.5, Q3: 0.5}})          # D's split is outside the two days
     monkeypatch.setattr(read, "security_ids", lambda tickers: {t: f"sid:{t}" for t in tickers})
+    monkeypatch.setattr(read, "_split_factors", lambda ids: {})
     monkeypatch.setattr(read, "bars", lambda ids, start, end: [
         {"security_id": i, "session_date": end, "close": 400.0 if str(end) == Q2 else 110.0} for i in ids])
     assert ownership.splits_between({"A", "B", "D"}, Q2, Q3) == {"A": (4.0, 0.275)}
@@ -126,9 +127,14 @@ def test_splits_between_prices_only_the_names_that_split(monkeypatch):
     files["n"] = 1
     assert ownership.splits_between({"A"}, Q2, Q3) == {"A": (4.0, None)}
     files["n"], factors = 2, ownership.split_factors_13f
-    monkeypatch.setattr(ownership, "split_factors_13f", lambda periods: {})          # its own catch of a failed read
+    monkeypatch.setattr(ownership, "split_factors_13f", lambda *a: {})               # its own catch of a failed read
     assert ownership.splits_between({"A"}, Q2, Q3) == {}
+    periods = {"sid:A": [{"valid_from": None, "valid_to": "2026-07-06", "split_factor": 0.25}]}
+    monkeypatch.setattr(read, "_split_factors", lambda ids: periods)
+    monkeypatch.setattr(read, "actions", lambda *a, **k: 1 / 0)                      # the splits' check fails
     monkeypatch.setattr(ownership, "split_factors_13f", factors)
+    assert ownership.splits_between({"A"}, Q2, Q3) == {}
+    periods.clear()
     assert ownership.splits_between({"A"}, Q2, Q3) == {"A": (4.0, None)}
     spine_reads.clear()
 

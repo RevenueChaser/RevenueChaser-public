@@ -386,14 +386,14 @@ def sec13f_open_periods() -> set[str]:
         return set()
 
 
-def misdated_splits(periods: dict[str, list[dict]]) -> dict[str, list[tuple]]:
+def misdated_splits(periods: dict[str, list[dict]], strict: bool = False) -> dict[str, list[tuple]]:
     """``{security_id: [(ex-date, ratio, day)]}``: the recorded splits of ``periods`` (``read._split_factors``) the
     closes did not show on their ex-date. ``day`` is the session they did, or None: postponed, or never done.
 
     The rule is the prices build's own, ``split_days.decide``. That build has already moved or held back every split it
     may, so what is left here is a Compustat or CRSP split it names and leaves on the recorded day (INLF: recorded
     6 Apr 2026, traded 10 Mar, with a 13F quarter end between them). Closes that cannot be read give ``{}`` and a
-    warning: the record then stands."""
+    warning: the record then stands; ``strict`` raises instead, for an answer that is kept."""
     from datetime import timedelta
 
     from revenuechaser.rcdata import read
@@ -436,6 +436,8 @@ def misdated_splits(periods: dict[str, list[dict]]) -> dict[str, list[tuple]]:
         off = split_days.decide(units, {sid: sorted(days.items()) for sid, days in closes.items()}, paid,
                                 [o for o in others if o[0] in names])
     except Exception as exc:  # noqa: BLE001 - no closes is "splits as recorded", never a failed board
+        if strict:
+            raise
         logger.warning("recorded splits not checked against the closes: %s: %s", type(exc).__name__, exc)
         return {}
     out: dict[str, list[tuple]] = {}
@@ -554,8 +556,11 @@ def _market_splits(was: str, now: str) -> list[dict]:
     first, last = date.fromisoformat(was), date.fromisoformat(now)
     slip = timedelta(days=split_days.SLIP_DAYS)                   # a split recorded outside can have traded inside
     near = sorted(read.split_tickers(first - slip, last + slip))
-    factors = split_factors_13f({t: [was, now] for t in near}) if near else {}
-    if near and not factors:
+    if not near:
+        return []
+    misdated = misdated_splits(read._split_factors(set(read.security_ids(near).values())), strict=True)
+    factors = split_factors_13f({t: [was, now] for t in near}, misdated)
+    if not factors:
         raise LookupError("no split factor read")                 # it catches its own failure, which is not to be kept
     ratios = {t: f[now] / f[was] for t, f in factors.items()
               if was in f and now in f and not math.isclose(f[was], f[now])}
