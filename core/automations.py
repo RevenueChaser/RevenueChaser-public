@@ -569,12 +569,12 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         description="What the Earnings Radar says of every report, written down once a New York session (avo, 27 Dec 2026, "
                     "#3125): the reports of the last three and the next five sessions, into earnings_rule_record. A record, no "
                     "Fetch: the board's page is not read or written, and RC-Fetch-EarningsRadar stays as it is. Monday to "
-                    "Friday, after the Sector Rotation Fetch stored the quadrants it reads (not before 12:38, only on that "
-                    "run's exit 0). It asks nothing until the prices store holds SPY's complete bar of the last session (exit "
-                    "3). The server's timer calls it a second time at 15:00, for a day the first call refused; a session that "
-                    "stands is left as it is. The scoring runs in the dashboard (POST /run/earnings_record, the one writer): "
+                    "Friday, not before 12:38 and after the Sector Rotation Fetch has ended, whatever its exit: a failed Fetch must "
+                    "not cost the day, because a session without a record stays empty. It asks nothing until the prices store "
+                    "holds SPY's complete bar of the last session (exit 3). The server's timer calls it a second time at 14:00, "
+                    "for a day the first call refused; a session that stands is left as it is. The scoring runs in the dashboard (POST /run/earnings_record, the one writer): "
                     "the task only queues it and waits; with the dashboard down it exits 1. Stored data only, no provider call.",
-        after="RC-Fetch-SectorRotation", chain_wait_minutes=EARNINGS_CHAIN_WAIT_MIN,
+        after="RC-Fetch-SectorRotation", chain_order_only=True, chain_wait_minutes=EARNINGS_CHAIN_WAIT_MIN,
         settings=TaskSettings(time_limit_minutes=EARNINGS_LIMIT_MIN)),
 )
 _BY_NAME = {e.name: e for e in REGISTRY}

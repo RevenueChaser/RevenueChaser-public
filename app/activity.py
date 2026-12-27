@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SYSTEM = "System"
-#: A job that writes no table but plainly serves one board.
+#: A job that plainly serves one board, whatever table it writes.
 BY_NAME = {"RC-SPX-Gamma-Fetch": "module_spx_gamma", "RC-ValueChain-Sync": "module_value_chain",
            # the four boards' own nightly Fetch (17 Nov 2026): each queues its board's Fetch in the dashboard and writes
            # no table itself, so the table rule put all four under System (avo, the same day, on the Grafana Jobs

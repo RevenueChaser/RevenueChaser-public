@@ -125,7 +125,7 @@ def test_the_earnings_radars_daily_record_has_its_own_job_beside_the_boards_fetc
     assert cli.main(["earnings-record"]) == cli.EXIT_NOT_READY and len(seams["posts"]) == 1
     by = {e.name: e for e in automations.REGISTRY}
     record, fetch = by["RC-Record-EarningsRadar"], by["RC-Fetch-EarningsRadar"]
-    assert record.after == "RC-Fetch-SectorRotation" and record.days == automations._WEEKDAYS and record.unit != fetch.unit
+    assert record.after == "RC-Fetch-SectorRotation" and record.chain_order_only and record.days == automations._WEEKDAYS and record.unit != fetch.unit
     assert record.tables_written == ("earnings_rule_record",) and record.time > by["RC-Fetch-ChartSetups"].time
 
 
