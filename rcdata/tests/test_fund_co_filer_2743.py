@@ -7,6 +7,7 @@ NextEra's own figures (read on 23 Dec 2026). Here ``P`` is such a parent and ``S
 from __future__ import annotations
 
 import gzip
+import sqlite3
 from datetime import date
 
 import pytest
@@ -297,6 +298,27 @@ def test_net_income_that_differs_in_the_newest_period_is_refused():
     assert why == "none of the 1 net income values of the newest period (2025-12-31) equals the company's own"
 
 
+def test_the_newest_net_income_is_found_when_it_is_listed_last():
+    """The SEC lists the oldest period first."""
+    owner = {EQUITY: 100_000_000, MINORITY: 5_000_000}
+    own = _sheet(Q1, "2026-04-23", {**SAME, **owner, INCOME: [10_000_000, 9_000_000]})
+    found = _sheet(Q3, "2026-10-21", {**SAME, **owner, INCOME: [40_000_000, 9_000_000]})
+    for body in (own, found):
+        body["facts"]["us-gaap"][INCOME]["units"]["USD"].reverse()
+    assert _compared(own, found)[0] == (
+        "none of the 1 net income values of the newest period (2025-12-31) equals the company's own")
+
+
+def test_a_net_income_value_without_an_end_is_not_the_newest():
+    def report(accn, filed, income):
+        no_end = fx._fact(77_777, None, accn, filed, "10-Q", "Q2", 2026)
+        return _joined(_sheet(accn, filed, {**SAME, INCOME: income, EQUITY: 6_828_316}),
+                       {"facts": {"us-gaap": {INCOME: {"units": {"USD": [no_end]}}}}})
+    why, counts = _compared(report(Q1, "2026-04-23", 251_522), report(Q3, "2026-10-21", 999))
+    assert (counts["income_compared"], counts["income_equal"]) == (2, 1)
+    assert why == "none of the 1 net income values of the newest period (2025-12-31) equals the company's own"
+
+
 def test_one_equal_net_income_value_of_the_newest_period_is_enough():
     """AEP in July 2026: one of the two values of its newest compared period is equal."""
     own = {**SAME, INCOME: 251_522, INCOME_COMMON: 250_000, EQUITY: 6_828_316}
@@ -357,6 +379,19 @@ def test_a_later_restatement_does_not_refuse_the_companys_own_report(newest_firs
 def test_figures_the_company_only_filed_later_do_not_take_another_ones_report(newest_first):
     why, _ = _compared(_restated_later(newest_first), RESTATED)
     assert why == "0 of 22 values equal the company's own"
+
+
+@pytest.mark.parametrize("said", ["2027-01-05", ""], ids=["a later day", "no day"])
+def test_the_filing_day_the_caller_knows_is_used_and_not_what_the_facts_say(said):
+    found = co_filer.of_accession(_sheet(Q3, said, FIRST), Q3)
+    why, counts = co_filer.refusal(_restated_later(True), found, date(2026, 10, 21))
+    assert why is None and counts["equal"] == counts["compared"] == 22
+
+
+def test_a_value_filed_on_the_day_of_the_report_counts_as_filed_by_then():
+    own = _joined(_sheet(Q2, "2026-08-05", RESTATED), _sheet("0000753308-26-000080", "2026-10-21", FIRST))
+    why, counts = _compared(own, FIRST)
+    assert why is None and counts["equal"] == counts["compared"] == 22
 
 
 def test_a_period_the_company_first_filed_after_the_report_is_compared():
@@ -614,6 +649,18 @@ def test_a_co_filers_answer_that_cannot_be_read_does_not_stop_the_next_co_filer(
     assert _revenue("2026-09-30") == [(_value("Revenues", "2026-09-30"), Q3)]
 
 
+def test_a_report_is_compared_as_of_the_day_the_filing_list_names(sec):
+    """The company restated the repeated periods on 3 Nov; the found facts carry a day after that by mistake."""
+    ends = ["2025-09-30", "2025-12-31"]
+    own = _body(P, "NEXTERA ENERGY INC", OWN)
+    own = {**own, **_joined(own, _body(P, "NEXTERA ENERGY INC", [("0000753308-26-000088", "2026-11-03", ends)], 2.0))}
+    listed = ((Q1, "2026-04-23"), (Q3, "2026-10-21"))
+    _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [(Q3, "2026-11-05", OCTOBER[2])])}, JOINT, listed=listed,
+            others={P: (own, listed)})
+    fx.run(companyfacts.NAME, "2026-11-10")
+    assert _revenue("2026-09-30") == [(_value("Revenues", "2026-09-30"), Q3)]
+
+
 def test_the_next_co_filer_is_asked_when_the_first_ones_figures_are_refused(sec):
     first = "17797"
     index = _index(("20261021", [(P, "NEXTERA ENERGY INC", Q3), (first, "OTHER SUBSIDIARY", Q3),
@@ -740,7 +787,8 @@ def test_a_refused_report_stays_open_on_a_day_its_search_fails(sec):
 
 
 def test_the_issue_of_a_report_that_is_no_longer_looked_for_is_closed(sec):
-    """Filed on 7 Oct 2025: 399 days old on the first run and searched, 401 on the second and not."""
+    """Filed on 7 Oct 2025: 399 days old on the first run and searched, 401 on the second and not. On the third it is
+    429 days old and its marker 30, so that only its age keeps it from being searched."""
     old = ("0000753308-25-000070", "2025-10-07", ["2025-06-30", "2025-09-30"])
     _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [old], 0.4)},
             _index(("20251007", [(P, "NEXTERA ENERGY INC", old[0]), (S, "FLORIDA POWER & LIGHT CO", old[0])])),
@@ -748,9 +796,26 @@ def test_the_issue_of_a_report_that_is_no_longer_looked_for_is_closed(sec):
     fx.run(companyfacts.NAME, "2026-11-10")
     assert _open_issues() == [("co_filer_refused", f"{P}:{old[0]}")]
     before = len(sec.calls("companyfacts"))
-    fx.run(companyfacts.NAME, "2026-11-12")
-    assert len(sec.calls("companyfacts")) == before
-    assert _open_issues() == []
+    for day in ("2026-11-12", "2026-12-10"):
+        fx.run(companyfacts.NAME, day)
+        assert len(sec.calls("companyfacts")) == before
+        assert _open_issues() == []
+
+
+def test_an_issue_that_cannot_be_recorded_does_not_end_the_run(sec, monkeypatch):
+    """July's report is taken, then October's is refused and the ops store does not take the issue."""
+    record = ops.record_issue
+
+    def locked(dataset, kind, *args, **kwargs):
+        if kind.startswith("co_filer_"):
+            raise sqlite3.OperationalError("database is locked")
+        return record(dataset, kind, *args, **kwargs)
+    _stored(sec, {S: _joined(_body(S, "FLORIDA POWER & LIGHT CO", [JULY]),
+                             _body(S, "FLORIDA POWER & LIGHT CO", [OCTOBER], 0.4))}, JOINT)
+    monkeypatch.setattr(ops, "record_issue", locked)
+    check = fx.run(companyfacts.NAME, "2026-11-10")
+    assert check["result"] == "changed" and "database is locked" in check["note"], check
+    assert _revenue("2026-06-30") == [(_value("Revenues", "2026-06-30"), Q2)] and _revenue("2026-09-30") == []
 
 
 def test_issues_that_cannot_be_closed_do_not_end_the_run(sec, monkeypatch):
@@ -867,6 +932,24 @@ def test_a_damaged_index_of_one_day_does_not_stop_the_report_of_another(sec, sto
     folder = companyfacts.cik_dir(P) / "co_filer"
     assert (folder / f"{Q3}.json.gz").exists() and not list(folder.glob(f"{Q2}.*"))  # July is not written off
     assert _open_issues() == [("co_filer_search_failed", f"{P}:{Q2}")]
+
+
+def test_an_index_without_a_single_filing_writes_no_report_off(sec):
+    """A day on which a report was filed has filings: a stored index without one is damaged."""
+    _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [OCTOBER])}, {"20261021": fx.daily_index([])},
+            listed=((Q1, "2026-04-23"), (Q3, "2026-10-21")))
+    fx.run(companyfacts.NAME, "2026-11-10")
+    assert not (companyfacts.cik_dir(P) / "co_filer").exists()
+    assert _open_issues() == [("co_filer_search_failed", f"{P}:{Q3}")]
+
+
+def test_a_day_whose_index_request_failed_is_asked_once_a_run(sec):
+    _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [JULY, OCTOBER])}, {},
+            listed=((Q1, "2026-04-23"), (Q2, "2026-10-21"), (Q3, "2026-10-21")))
+    sec.add("master.20261021.idx", "gateway timeout", status=504)
+    fx.run(companyfacts.NAME, "2026-11-10")
+    assert len(sec.calls("20261021.idx")) == base.HTTP_ATTEMPTS                      # one request with its retries
+    assert _open_issues() == [("co_filer_search_failed", f"{P}:{Q2}"), ("co_filer_search_failed", f"{P}:{Q3}")]
 
 
 def test_an_index_in_another_shape_is_asked_once_a_run(sec):
