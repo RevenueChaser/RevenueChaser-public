@@ -38,6 +38,8 @@ def test_a_longer_form_of_the_name_is_the_same_customer_and_a_share_goes_to_one_
     both = {"customers": [{"name": "Acme Widgets Europe"}, {"name": "Acme Widgets"}]}
     assert [s for _n, s, _q in _customers([_share("Acme Widgets", 0.3)], both)] == [None, 0.3]
     assert _customers([_share("Bolt Europe", 0.1), _share("Bolt Asia", 0.3)])[2] == ("Bolt", None, None)
+    amazon = {"customers": [{"name": "Amazon", "share": 0.4}]}      # two names of one ticker: the same name first
+    assert _customers([_share("Amazon Web Services", 0.04), _share("Amazon", 0.18)], amazon) == [("Amazon", 0.18, "Amazon said")]
 
 
 @pytest.mark.parametrize("customers, share, got", [
@@ -49,6 +51,7 @@ def test_a_longer_form_of_the_name_is_the_same_customer_and_a_share_goes_to_one_
     ([("Customer B", .10)], ("Customer A", .10), [None]),                       # two letters
     ([("United States Marshals Service", .18)], ("USMS", .18), [.18]),          # a name and its initials
     ([("Federal Bureau of Prisons", .18)], ("USMS", .18), [None]),              # another party's initials
+    ([("SMS", .18)], ("United States Marshals Service", .18), [None]),          # a part of its initials
     ([("Customer One", .3), ("Customer Two", .52)], ("Customer 2", .52), [None, .52]),  # one number in two spellings
     ([("One Customer", .19)], ("unnamed 1", .22), [None]),                      # another figure
     ([("One Customer", .10), ("Customer B", .10)], ("unnamed 2", .10), [None, None]),    # two it could be
@@ -94,6 +97,26 @@ def test_compustats_government_share_stands_only_when_the_profile_states_no_othe
         set() if got == {(None, "profile")} else {(None, "profile")}) == got
     named = {"dst_name": name, "dst_ticker": "", "relation": "customer"}        # a profile that states no share
     assert engine._agreed_government([row], [named], {"customers": [{"name": name}]}, "10-K") == [row]
+
+
+def test_compustats_government_share_does_not_replace_the_one_a_filer_without_a_profile_loses(
+        rawstore_tmp_db, market_roots, monkeypatch):  # noqa: F811
+    for ticker, cik in (("AMKR", "1"), ("NVTS", "2"), ("INTC", "3")):
+        _filing(ticker, cik=cik)
+    _profile("INTC", PROFILE, cik="3")                          # the batch is read; the two others have no profile
+    _serve(monkeypatch, {})
+    stored = {"dst_name": "U.S. government", "dst_ticker": "", "relation": "customer", "snippet": "s", "filed": "",
+              "source": "profile", "accession": "a"}
+    stored["counterparty"] = engine._counterparty(stored)
+    rawstore.ensure_table("chain_mentions")
+    rawstore.write_rows("chain_mentions", [{**stored, "src": "AMKR", "share_pct": 12.69}, {**stored, "src": "NVTS", "share_pct": 71.0}])
+    compustat = {"AMKR": 1.45, "NVTS": 71.17}
+    monkeypatch.setattr(engine, "filing_edges", lambda t, *a, **k: [
+        {**stored, "src": t, "source": "compustat", "share_pct": compustat[t]}] if t in compustat else [])
+    for _run in range(2):                                       # a second run finds the emptied row and changes nothing
+        engine.build_edges()
+        assert {r["src"]: (r["share_pct"], r["source"]) for r in rawstore.get_all("chain_mentions") if r["src"] in compustat} == {
+            "AMKR": (None, "profile"), "NVTS": (71.17, "compustat")}
 
 
 def test_a_figure_read_off_a_sentence_about_receivables_names_no_customer():

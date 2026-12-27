@@ -80,8 +80,25 @@ def test_an_older_years_tag_of_the_same_figure_does_not_take_the_vendor_away():
     # KHC: Walmart 21% in both years, tagged for the older one only.
     old = _tag("Walmart Inc", 0.21, end="2024-12-31")
     assert _got([_said("Walmart Inc.", 21)], [old], [("WAL-MART STORES INC", 0.21)]) == [("Walmart Inc.", 0.21, "text and vendor")]
-    assert _got([_said("Walmart Inc.", 21)], [{**old, "end": "2025-12-31", "benchmark": "accounts_receivable"}],
-                [("WAL-MART STORES INC", 0.21)]) == []
+    # Nor does this year's tag of receivables, which may even end on another day (POWI: Avnet 32% of both).
+    assert _got([_said("Walmart Inc.", 21)], [{**old, "end": "2026-01-05", "benchmark": "accounts_receivable"}],
+                [("WAL-MART STORES INC", 0.21)]) == [("Walmart Inc.", 0.21, "text and vendor")]
+    # This year's revenue tag is the filing's own word, and Compustat repeats it: one source, not two.
+    assert _got([_said("Walmart Inc.", 21)], [{**old, "end": "2025-12-31", "customer": "Target", "year_long": False},
+                                              {**old, "end": "2025-12-31"}], [("WAL-MART STORES INC", 0.21)]) == [
+        ("Walmart Inc.", 0.21, "text and tag")]
+
+
+def test_a_share_of_a_segment_is_not_one_of_the_whole_even_when_the_filing_tags_it_so():
+    # CETX: "27% of sales for that segment and 14% of consolidated revenues", tagged 27%.
+    said = _said("One customer", 27, of="part of revenue", of_words="of sales for that segment")
+    assert _got([said], [_tag("Security", 0.27)]) == []
+    assert _got([{**said, "of_words": "of our oil and gas revenue"}], [_tag("Security", 0.27)]) != []
+
+
+def test_a_receivables_tag_of_a_later_day_hides_no_revenue_tag():
+    later = _tag("Walmart", 0.4, end="2026-01-03", benchmark="accounts_receivable")
+    assert _got([_said("Walmart", 30)], [_tag("Walmart", 0.3), later]) == [("Walmart", 0.3, "text and tag")]
 
 
 def test_the_last_name_of_a_list_whose_sentence_was_cut_gets_no_share():
@@ -89,6 +106,9 @@ def test_the_last_name_of_a_list_whose_sentence_was_cut_gets_no_share():
     tag = _tag("US Federal Government", 0.67)
     assert _got([{**_said("Marshals Service", 66.6), "quote": "Marshals Service, accounted for 66.6% of our revenue"}], [tag]) == []
     assert _got([_said("Marshals Service", 66.6)], [tag]) != []
+    whole = [{**_said("Walmart Inc.", 21), "quote": "Walmart Inc., accounted for 21% of our net sales"}]
+    assert _got(whole, [_tag("Walmart", 0.21)]) == [("Walmart Inc.", 0.21, "text and tag")]     # a second source names it
+    assert _got(whole, [_tag("Customer A", 0.21)]) == []
     one = "One customer, a channel partner"
     assert _got([{**_said(one, 11), "quote": f"{one}, accounted for 11% of our revenue"}], [_tag("Customer A", 0.11)]) != []
 

@@ -563,6 +563,7 @@ def _with_shares(profile: dict, shares: list[dict], names: dict | None = None) -
         for c in customers:
             name = str(c.get("name") or "").strip()
             hits = [s for s in left if same(name, s["name"])] if name and c["share"] is None else []
+            hits = [s for s in hits if s["name"].lower() == name.lower()] or hits       # "Amazon" before "Amazon Web Services"
             if len(hits) == 1:              # "Acme" is neither of "Acme Europe" and "Acme Asia"
                 give(c, hits[0])
     pairs = [(c, s) for c, own in zip(customers, stated) for s in left if c["share"] is None and one_figure(own, s)]
@@ -762,6 +763,7 @@ def build_edges(info: dict | None = None) -> list[dict]:
     # Of these, the ones whose batch was read: they have no profile, so nothing confirms its stored shares (#2928). A
     # batch without any profile is a failed read, whose stored shares stay.
     unconfirmed: set[str] = set()
+    forms: dict[str, str] = {}
     refused: dict[str, int] = {}          # #1142: quotes that state another relation, by reason
     unnamed: dict[str, list[str]] = {}   # D: the customers each filing tags without a name ("Customer A")
     for rows in _corpus_batches():
@@ -791,6 +793,7 @@ def build_edges(info: dict | None = None) -> list[dict]:
             covered.add(t)
             if t not in profiles:
                 no_profile.add(t)
+                forms[t] = f.get("form") or ""
                 if profiles:
                     unconfirmed.add(t)
             # The filing and Compustat word the same customer their own way ("Customer A", "One customer"): the source
@@ -809,11 +812,16 @@ def build_edges(info: dict | None = None) -> list[dict]:
             edges.extend(_one_per_pair(found))
     rawstore.ensure_table("chain_mentions")
     if no_profile:
-        # The stored profile share a failed read keeps still wins over Compustat's (``_pair_rank``), so the edge that
-        # would replace it on the same key is left out (#1863).
-        stored = {(r["src"], *_party_relation(r)) for r in rawstore.get_all("chain_mentions")
-                  if r["src"] in no_profile - unconfirmed and r.get("source") == "profile" and r.get("share_pct") is not None}
-        edges = [e for e in edges if not _yields(e) or (e["src"], *_party_relation(e)) not in stored]
+        # The stored profile share a failed read keeps still wins over Compustat's government row (``_pair_rank``), so that
+        # row is left out (#1863). A filer without a profile loses the stored share, and Compustat's takes its place only
+        # when it agrees (``_agreed_government``); one emptied by an earlier run says no figure to agree with (#2928).
+        stored = {r["src"]: r.get("share_pct") for r in rawstore.get_all("chain_mentions")
+                  if r["src"] in no_profile and r.get("source") == "profile" and r["relation"] == "customer"
+                  and not r.get("dst_ticker") and aliases.us_government(r.get("dst_name"), forms[r["src"]])
+                  and (r.get("share_pct") is not None or r["src"] in unconfirmed)}
+        edges = [e for e in edges if not _yields(e) or e["src"] not in stored
+                 or (e["src"] in unconfirmed and stored[e["src"]] is not None
+                     and abs(e["share_pct"] - stored[e["src"]]) <= _GOVERNMENT_NEAR)]
     if info is not None:
         info.update(filings=n_filings, kept=not edges, retired=0, unnamed=unnamed, no_profile=0)
     if not edges:

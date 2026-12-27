@@ -166,7 +166,7 @@ def _one_party(a: str, b: str, one_sentence: bool = False) -> bool:
 def _one_name(a: str, b: str) -> bool:
     """:func:`_one_party`, also for a name a tag runs together ("Lipsey's", "Lipseys")."""
     x, y = ("".join(re.findall(r"[a-z0-9]+", n.lower())) for n in (a, b))
-    return _one_party(a, b) or (bool(x and y) and (x in y or y in x))
+    return _one_party(a, b) or (min(len(x), len(y)) >= 5 and (x in y or y in x))
 
 
 # ── the text's shares ───────────────────────────────────────────────────────────────────────────────────────────
@@ -184,12 +184,16 @@ def _near(a: float, b: float) -> bool:
 
 
 def _short_for(a: str, b: str) -> bool:
-    """One name is the other's initials: "USMS" and "United States Marshals Service", "BOP" and "Federal Bureau of Prisons"."""
+    """One name is the other's initials, with or without the country before it: "USMS" and "United States Marshals Service",
+    "ICE" and "United States Immigration and Customs Enforcement", "BOP" and "Federal Bureau of Prisons". "SMS" is not USMS."""
     for short, name in ((a, b), (b, a)):
-        short, words = re.sub(r"^the ", "", short.strip(), flags=re.I), re.findall(r"[a-z0-9]+", name.lower())
-        if re.fullmatch(r"[A-Z]{3,}", short) and len(words) > 1 and any(
-                short.lower() in "".join(w[0] for w in words if w not in skip) for skip in ((), ("and", "of", "the"), ("and", "for", "of", "the"))):
-            return True
+        short, name = re.sub(r"^the ", "", short.strip(), flags=re.I), name.lower()
+        for whole in (name, re.sub(r"^(?:the )?(?:united states|u\.s\.|us|federal) ", "", name)):
+            words = re.findall(r"[a-z0-9]+", whole)
+            if re.fullmatch(r"[A-Z]{3,}", short) and len(words) > 1 and any(
+                    "".join(w[0] for w in words if w not in skip).startswith(short.lower())
+                    for skip in ((), ("and", "of", "the"), ("and", "for", "of", "the"))):
+                return True
     return False
 
 
@@ -250,7 +254,8 @@ def _years(statements: list[dict], year_end: date | None) -> set[int | None]:
 
 def _cut_list(party: str, quote: str) -> bool:
     """The sentence began before its party: "ICE and the U.S. Marshals Service, accounted for 66.6%" cut after "U.S." gives the
-    last of the list the share of all. A name directly followed by ", accounted for" is rarely a whole subject, and then its share stays empty."""
+    last of the list the share of all. So a second source must name a party directly followed by ", accounted for": its figure
+    alone confirms nothing (:func:`confirmed`)."""
     return rank(party) == NAMED and not re.search(r"customer|client", party, re.I) and bool(re.match(
         rf"{re.escape(party)}\s*,\s*(?:accounted|represent|compris|contribut)", quote.strip(), re.I))
 
@@ -268,18 +273,19 @@ def _stated(statements: list[dict], year_end: date | None, whole: list[dict]) ->
         share, figure, year = float(m[0].replace(",", ".")) / 100, re.escape(m[0]), _year(s)
         # "Amazon Inc. and its affiliated entities" is Amazon.
         one = s.get("party_is") == ONE or (s.get("party_is") == "several together" and _FAMILY.search(party))
-        if not one or not 0 < share <= 1 or s.get("period") == "part of a year" or no_party(party, share) \
-                or _cut_list(party, quote):
+        if not one or not 0 < share <= 1 or s.get("period") == "part of a year" or no_party(party, share):
             continue
         if s.get("of") == PART:
+            if re.search(r"\bsegment\b", str(s.get("of_words") or ""), re.I):
+                continue                # CETX: "27% of sales for that segment and 14% of consolidated revenues", tagged 27%
             if any(_near(share, w["share"]) and _one_name(party, w["name"]) for w in whole):
                 out.append((True, party, share, s))
         elif (s.get("of") == TOTAL and not _bound(figure, quote) and (year is None or year in years)
               and re.search(rf"(?<![\d.]){figure}(?!\d)", quote)):
             out.append((False, party, share, s))
     out.sort(key=lambda x: x[0])                        # the shares of the whole first
-    return [{"name": party, "share": share, "quote": str(s.get("quote") or ""), "heading": str(s.get("heading") or "").strip()}
-            for _part, party, share, s in out]
+    return [{"name": party, "share": share, "quote": str(s.get("quote") or ""), "heading": str(s.get("heading") or "").strip(),
+             "cut": _cut_list(party, str(s.get("quote") or ""))} for _part, party, share, s in out]
 
 
 def _one_figure(rows: list[dict]) -> list[dict]:
@@ -321,14 +327,15 @@ _PART_MEMBER = re.compile(r"Product|Gross|Segment|Rental|Lease|License|Royalt|Se
 def _tagged(facts: list[dict], year_end: date | None) -> list[dict]:
     """``{name, share, whole}`` of the newest period's tagged shares of revenue (``ixbrl.customer_facts``); ``whole`` when
     nothing in the tag says it is of a part, of another period or of a group."""
-    facts = [f for f in facts if 0 < f["share"] <= 1 and not str(f["type"]).endswith("SupplierConcentrationRiskMember")]
+    facts = [f for f in facts if 0 < f["share"] <= 1 and f["benchmark"] == "revenue"
+             and not str(f["type"]).endswith("SupplierConcentrationRiskMember")]
     newest = max((f["end"] for f in facts), default=None)
     if newest is None or (year_end and abs((date.fromisoformat(newest) - year_end).days) > YEAR_DAYS):
         return []
     return [{"name": f["customer"], "share": f["share"], "source": "tag",
              "whole": f["year_long"] and not f["other"] and not _OTHER_RISK.search(str(f["type"]))
              and not _PART_MEMBER.search(str(f["benchmark_member"]).split(":")[-1]) and not _GROUP.search(f["customer"])}
-            for f in facts if f["end"] == newest and f["benchmark"] == "revenue"]
+            for f in facts if f["end"] == newest]
 
 
 #: A row its own source calls no customer: Compustat's market segments and regions, and a member of the SEC's own lists of
@@ -436,12 +443,15 @@ def confirmed(statements: list[dict], tags: list[dict], vendor: list[tuple[str, 
                      and _one_party(o["name"], s["name"], o["quote"] == s["quote"])), None)
         if twin is None:
             out.append(s)
-        elif rank(s["name"]) > rank(twin["name"]):
+            continue
+        twin["cut"] = twin["cut"] and s["cut"]
+        if rank(s["name"]) > rank(twin["name"]):
             twin["name"] = s["name"]
     out = [{"disputed": False, "source": "", "behind": {"tag": [], "vendor": []}, **o} for o in _one_figure(out)]
-    # A vendor's figure that this year's tags hold is the filing's own again; an older year's tag says nothing of this one
-    # (KHC: Walmart 21% in 2025 and in 2024, tagged for 2024 only).
-    own = [t["share"] for t in tags if abs((date.fromisoformat(t["end"]) - year_end).days) <= YEAR_DAYS]
+    # A vendor's figure that this year's revenue tags hold is the filing's own again. An older year's tag says nothing of this
+    # one (KHC: Walmart 21% in 2025 and in 2024, tagged for 2024 only), nor does one of receivables (POWI: Avnet 32% of both).
+    own = [t["share"] for t in tags if t["benchmark"] == "revenue"
+           and abs((date.fromisoformat(t["end"]) - year_end).days) <= YEAR_DAYS]
     rows = tagged + [{"name": n, "share": x, "source": "vendor", "whole": True} for n, x in vendor
                      if not any(_near(x, y) for y in own)]
 
@@ -450,6 +460,8 @@ def confirmed(statements: list[dict], tags: list[dict], vendor: list[tuple[str, 
         A row that names another customer of the text is that customer's: its figure confirms no one else's."""
         for o in out:
             others = o["behind"][r["source"]]
+            if o["cut"] and not by_name:
+                continue
             if not by_name and any(p is not o and same_name(p["name"], r["name"]) for p in out if rank(p["name"]) == NAMED):
                 continue
             if _near(o["share"], r["share"]) and (_alike(o["name"], r["name"]) if by_name
