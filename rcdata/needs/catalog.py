@@ -147,8 +147,9 @@ _NEEDS = (
          "ticker", 45, max_lag_unit=DAYS, ask_param="tickers", normalize=TICKER, providers=("finnhub",)),
     # ── The macro series the boards read (three needs over one table: each has its own age) ──────────────────────
     # The numbers are the Earnings board's own, measured there: FRED posts the yield a day late, so a normal night
-    # reads 1 or 2 sessions and 3 covers one missed night; the volatility indices are daily too; the CFTC publishes
-    # on a Friday the positions held the Tuesday before, so a current night already reads a ~6-session-old row.
+    # reads 1 or 2 sessions and 3 covers one missed night; the volatility indices are daily too; the CFTC published
+    # on a Friday the positions held the Tuesday before, so a current night read a ~6-session-old row (since 16 Dec 2026
+    # twice a week, two days after the positions, #3020).
     # Five needs over one table, so each names the series it is about (the review's C2). Without that filter every
     # one of them counted the whole table and a series that had stopped updating still read ``fresh``. The ids are
     # the ones the boards ask for: ``core.rotation_reference.MACRO_SERIES["US10Y"]`` for the yield,
