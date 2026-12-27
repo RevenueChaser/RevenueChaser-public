@@ -122,8 +122,8 @@ def test_a_day_the_calendar_has_dropped_is_not_shown(lists):
         return {"cik": cik, "ticker": ticker, "report_date": day, "source": earnings_dates.AV_CALENDAR_SOURCE, "source_as_of": stamp, **more}
     old, new = date(2026, 11, 15), date(2026, 11, 22)
     _serve([av("0000001", "ZM", date(2026, 11, 24), old), av("0000002", "ADI", date(2026, 11, 24), old, source="sec/filings", confirmed=True),
-            av("0000003", "DE", date(2026, 11, 25), new), av("0000001", "ZM", date(2026, 12, 7), new)])
-    assert [r["ticker"] for r in earnings.rows(NOW)] == ["ADI", "DE"]
+            av("0000003", "DE", date(2026, 11, 23), new), av("0000001", "ZM", date(2026, 12, 7), new)])
+    assert [r["ticker"] for r in earnings.rows(NOW)] == ["DE", "ADI"]
 
 
 def test_the_mark_is_the_page_s_last_refresh_line(lists, served):

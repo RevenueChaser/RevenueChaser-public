@@ -334,8 +334,8 @@ def test_a_stale_screener_hands_the_card_to_the_served_calendar(monkeypatch):
     assert (rows["AAA"]["earnings_date"], rows["AAA"]["report_session"]) == (TUE, "premarket"), "Finnhub's day wins"
     assert (rows["BBB"]["earnings_date"], rows["BBB"]["report_session"]) == (WED, "afterhours")
     assert rows["AAA"]["source_session"] == date(2026, 11, 9) and rows["AAA"]["expected_move_perc"] is None
-    del events[:3]                 # now only the row of a later day shows that a newer snapshot dropped GONE (#2830)
-    assert wb._calendar(TUE, (TUE, WED)) == ([], date(2026, 11, 8))
+    events[:3] = [{**events[2], "report_date": TUE}]       # only the row of a later day shows that this snapshot covered GONE's (#2830)
+    assert [r["ticker"] for r in wb._calendar(TUE, (TUE, WED))[0]] == ["BBB"]
 
 
 def test_a_name_back_after_a_session_without_a_bar_is_counted_against_its_previous_bar():

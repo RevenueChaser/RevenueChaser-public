@@ -143,3 +143,5 @@ def test_a_row_a_later_snapshot_no_longer_lists_is_left_out():
     assert sorted((r["ticker"], label) for r, label in earnings_dates.superseded_rows(rows, TODAY)) == [
         ("BOTH", "Finnhub"), ("GONE", "AV"), ("MOVE", "AV")]
     assert earnings_dates.superseded_rows([_ev("OLD", TODAY, AV, date(2026, 11, 1))], TODAY) == [], "no fresh calendar says so"
+    cut = [_ev("GONE", day, AV, first), _ev("HERE", date(2026, 12, 16), AV, TODAY), _ev("HERE", date(2026, 12, 18), AV, TODAY)]
+    assert earnings_dates.superseded_rows(cut, TODAY) == [], "an answer that begins after the day says nothing about it"

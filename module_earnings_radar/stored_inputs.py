@@ -134,58 +134,70 @@ def _no_longer_listed(rows, used, today: date) -> list[tuple[dict, str]]:
             if all(abs((_as_date(r["report_date"]) - d).days) > report_day.SAME_REPORT_DAYS for d in days.get(str(r["ticker"]).upper(), ()))]
 
 
+def _believable_results(ciks, since: date) -> dict[str, list[dict]]:
+    """``{cik: rows}`` of ``earnings_reported`` that a card may show, reported from ``since`` on. A year more is read, because a
+    company's own quarters say which of its results are believable."""
+    series: dict[str, list[dict]] = {}
+    for r in market_read.earnings_reported(since=since - timedelta(days=365)):
+        if str(r.get("cik")) in ciks and r.get("eps_reported") is not None:
+            series.setdefault(str(r["cik"]), []).append(r)
+    return {cik: [r for r in stored_results.believable(rows) if (day := _as_date(r.get("report_date"))) and day >= since]
+            for cik, rows in series.items()}
+
+
 def _awaited_results(rows, filed: dict, today: date) -> dict[tuple[str, date], tuple[date, str, None]]:
-    """``{(cik, calendar day): (result day, RESULT, None)}`` of the calendar ``rows`` without a filing in ``filed`` whose awaited period
-    has a stored result (#2830; avo, 27 Dec 2026): a foreign company's 6-K cannot be read, its result is stored all the same.
+    """``{(cik, calendar day): (result day, RESULT, None)}`` of the calendar ``rows`` whose awaited period has a stored result (#2830; avo,
+    27 Dec 2026): a foreign company's 6-K cannot be read, its result is stored all the same. A 10-Q or 10-K in ``filed`` goes before
+    it; a 20-F or 40-F, which often follows weeks later, only where it is not the later one.
 
     The result is believable, came at least ``OWN_REPORT_DAYS`` after the period's end (a nearer one is the period before under a
-    wrong label) and before the calendar's day. Where the calendar's day has passed, a nearer result is ``shown.own_report``'s
-    to find. A company that files a 10-Q or 10-K also needs a filing near the result: without one the store may be wrong."""
+    wrong label) and before the calendar's day, which is at most ``SAME_PERIOD_DAYS`` after that end (a later one can be the next
+    report under an old label). Where the calendar's day has passed, a nearer result is ``shown.own_report``'s to find. A company
+    that files a 10-Q or 10-K also needs a filing near the result: without one the store may be wrong."""
     from .shown import OWN_REPORT_DAYS
     span = timedelta(days=OWN_REPORT_DAYS)
-    waits = {(str(r["cik"]), _as_date(r["report_date"])): awaited for r in rows
-             if r.get("cik") and (awaited := _as_date(r.get("fiscal_period_end")))}
-    waits = {key: awaited for key, awaited in waits.items() if key not in filed and awaited + span <= today}
+    waits = {}
+    for r in rows:
+        day, awaited = _as_date(r["report_date"]), _as_date(r.get("fiscal_period_end"))
+        until, form, _ = filed.get((str(r.get("cik")), day), (day, None, None))
+        if r.get("cik") and awaited and awaited + span <= today and (day - awaited).days <= SAME_PERIOD_DAYS and form not in US_FORMS:
+            waits[str(r["cik"]), day] = (awaited, until)
     if not waits:
         return {}
+    found = {}
     try:
-        ciks, series = {cik for cik, _ in waits}, {}
-        # A year back, so that a company's own quarters say which of its results are believable.
-        for r in market_read.earnings_reported(since=min(waits.values()) - timedelta(days=365)):
-            if str(r.get("cik")) in ciks:
-                series.setdefault(str(r["cik"]), []).append(r)
-        found = {}
-        for (cik, day), awaited in waits.items():
-            for r in stored_results.believable(series.get(cik)):
-                period, reported = _as_date(r.get("period_end")), _as_date(r.get("report_date"))
-                if (r.get("eps_reported") is not None and period and reported and abs(period - awaited) <= span
-                        and awaited + span <= reported <= today and reported < day and (day >= today or reported < day - span)):
+        series = _believable_results({cik for cik, _ in waits}, min(awaited for awaited, _ in waits.values()))
+        for (cik, day), (awaited, until) in waits.items():
+            for r in series.get(cik, ()):
+                period, reported = _as_date(r.get("period_end")), _as_date(r["report_date"])
+                if (period and abs(period - awaited) <= span and awaited + span <= reported <= today and reported < until
+                        and (day >= today or reported < day - span)):
                     found[cik, day] = reported
-        if not found:
-            return {}
-        ciks, first = {cik for cik, _ in found}, min(found.values()) - span
-        files = {str(f["cik"]) for form in US_FORMS for f in market_read.filing_items(ciks, form, first - timedelta(days=FILES_RESULTS_DAYS))}
-        days = _report_filings(files, first) if files else {}
+        files = _report_filings({cik for cik, _ in found}, min(found.values()) - timedelta(days=FILES_RESULTS_DAYS)) if found else {}
     except Exception as exc:  # noqa: BLE001 - the calendar's own day stands then
         _note_once("the stored results of awaited reports", exc)
         return {}
     return {(cik, day): (reported, RESULT, None) for (cik, day), reported in found.items()
-            if cik not in files or any(abs(f - reported) <= span for f in days.get(cik, ()))}
+            if cik not in files or any(abs(f - reported) <= span for f in files[cik])}
 
 
 def _report_filings(ciks, since: date) -> dict[str, set[date]]:
-    """``{cik: days}`` from ``since`` on: the filings that come with a report, an 8-K with results or a ``US_FORMS`` one."""
-    out: dict[str, set[date]] = {}
+    """``{cik: days}`` from ``since`` on of the filings that come with a report, an 8-K with results or a ``US_FORMS`` one, of the
+    companies that file one of the latter."""
+    days: dict[str, set[date]] = {}
+    files = set()
     for form in ("8-K", *US_FORMS):
         for f in market_read.filing_items(ciks, form, since):
             if (form != "8-K" or f.get("item") == "2.02") and (day := _as_date(f.get("filing_date"))):
-                out.setdefault(str(f["cik"]), set()).add(day)
-    return out
+                days.setdefault(str(f["cik"]), set()).add(day)
+                if form != "8-K":
+                    files.add(str(f["cik"]))
+    return {cik: days[cik] for cik in files}
 
 
 def filing_days(reported: dict) -> dict[str, set[date]]:
-    """``{ticker: days}`` of the filings that come with a report, over the quarters a card shows of ``reported``
-    (``store_reads.reported_quarters``); only companies that file a 10-Q or 10-K. A failed read finds nobody. Shown only."""
+    """``{ticker: days}`` of the filings that come with a report (:func:`_report_filings`), over the quarters a card shows of
+    ``reported`` (``store_reads.reported_quarters``). A failed read finds nobody. Shown only."""
     cik_of, oldest = {}, []
     for ticker, rows in (reported or {}).items():
         days = sorted((d for r in rows if (d := _as_date(r.get("report_date")))), reverse=True)[:store_reads.BEAT_QUARTERS]
@@ -194,10 +206,8 @@ def filing_days(reported: dict) -> dict[str, set[date]]:
             oldest.append(days[-1])
     if not cik_of:
         return {}
-    ciks, since = set(cik_of.values()), min(oldest) - timedelta(days=2 * stored_results.FILING_DAYS)
     try:
-        files = {str(f["cik"]) for form in ("10-Q", "10-K") for f in market_read.filing_items(ciks, form, since)}
-        found = _report_filings(files, since) if files else {}
+        found = _report_filings(set(cik_of.values()), min(oldest) - timedelta(days=2 * stored_results.FILING_DAYS))
     except Exception as exc:  # noqa: BLE001 - shown only; the cards stand without it
         _note_once("filing_item days", exc)
         return {}
@@ -300,10 +310,8 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
         listed = {str(c["cik"]): max(own_list, run or own_list)
                   for c in market_read.fundamental_companies({str(r["ticker"]) for r in past.values()})
                   if c.get("cik") and (own_list := _as_date(c.get("submissions_as_of")))}
-        reported: dict[str, list[date]] = {}
-        for r in market_read.earnings_reported(since=first - timedelta(days=report_day.SAME_REPORT_DAYS)):
-            if r.get("eps_reported") is not None:
-                reported.setdefault(str(r["cik"]), []).append(_as_date(r["report_date"]))
+        reported = {cik: [_as_date(r["report_date"]) for r in own]
+                    for cik, own in _believable_results(ciks, first - timedelta(days=report_day.SAME_REPORT_DAYS)).items()}
         out = {}
         for (cik, day), row in past.items():
             if None in accepted.get(cik, ()):

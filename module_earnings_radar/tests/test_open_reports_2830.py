@@ -37,10 +37,10 @@ def _clock(monkeypatch):
 def ask(monkeypatch):
     """``ask(rows, filed=[(form, day, period)], reported=[...])``: the places the calendar's rows take, by ticker."""
     def run(rows, days=(date(2026, 12, 15), TODAY, MON, TUE), filed=(), reported=()):
-        other = _row(TUE, cik="9", ticker="ZQZZ")          # says that the calendar was read today
+        others = [_row(day, cik="9", ticker="ZQZZ") for day in (TODAY, TUE)]          # the calendar was read today and lists both
         read = stored_inputs.market_read
         monkeypatch.setattr(read, "earnings_events", lambda start=None, end=None, **_: [
-            r for r in [*rows, other] if r["report_date"] >= start and (end is None or r["report_date"] <= end)])
+            r for r in [*rows, *others] if r["report_date"] >= start and (end is None or r["report_date"] <= end)])
         monkeypatch.setattr(read, "filing_items", lambda ciks, form, since=None: [
             {"cik": "1", "form": form, "item": "2.02" if form == "8-K" else None, "filing_date": day, "report_date": period, "accepted_at": None}
             for f, day, period in filed if f == form and "1" in ciks and (since is None or day >= since)])
@@ -112,6 +112,27 @@ def test_a_us_companys_stored_result_needs_a_filing_near_it(ask):
     assert [d for d, _ in ask([_row(MON, period=PERIOD)], filed=[spring], reported=[_result(out)])] == [MON]
     (day, item), = ask([_row(MON, period=PERIOD)], filed=[spring, ("8-K", date(2026, 12, 14), None)], reported=[_result(out)])
     assert day == out and item["filed_form"] == stored_inputs.RESULT
+
+
+def test_an_old_label_on_the_next_report_closes_nothing(ask):
+    """The calendar can name the period before on the coming report: 104 days after its end the result is the last report's."""
+    january = date(2027, 1, 12)
+    assert [d for d, _ in ask([_row(january, period=PERIOD)], days=(date(2026, 12, 15), january), reported=[_result(date(2026, 12, 15))])] == [january]
+
+
+def test_a_20f_that_follows_the_result_does_not_give_the_day(ask):
+    year = [("20-F", date(2026, 12, 18), PERIOD)]
+    days = (date(2026, 12, 15), date(2026, 12, 18), MON)
+    for out, form in ((date(2026, 12, 15), stored_inputs.RESULT), (date(2026, 12, 21), "20-F")):
+        (day, item), = ask([_row(MON, period=PERIOD)], days=days, filed=year, reported=[_result(out)])
+        assert item["filed_form"] == form and day == min(out, date(2026, 12, 18))
+
+
+def test_an_empty_row_moves_no_past_card(ask):
+    """A result of 0 against an estimate, dated five days after the calendar's day."""
+    past = date(2026, 12, 16)
+    for eps, day in ((1.1, date(2026, 12, 21)), (0.0, past)):
+        assert [d for d, _ in ask([_row(past)], days=(past, date(2026, 12, 21)), reported=[_result(date(2026, 12, 21), eps=eps)])] == [day]
 
 
 def test_the_card_says_that_a_stored_result_moved_it():
