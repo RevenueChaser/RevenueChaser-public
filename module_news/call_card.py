@@ -386,7 +386,8 @@ def _management_rows(a: dict) -> list[dict]:
 
 #: A due date that reads with "by" in front: a year, a quarter, a month, a half or an end. Any other stands as it was said.
 _TAKES_BY = re.compile(r"(?:\d|'\d|the\b|q[1-4]|h[12]|[12]h|fy|fiscal|calendar|year|end\b|mid|early|late\b|next|this|first|second|third|fourth"
-                       r"|spring|summer|fall|autumn|winter|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)", re.I)
+                       r"|spring|summer|fall\b|autumn|winter|january|february|march|april|may\b|june|july|august|september|october|november|december"
+                       r"|(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b)", re.I)
 
 
 def _due(promise: str, due: str) -> str:

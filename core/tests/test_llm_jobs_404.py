@@ -88,6 +88,8 @@ def test_the_sec_switch_still_sets_its_three_jobs_default(monkeypatch):
     monkeypatch.setenv("RC_SEC_READS_PROVIDER", "deepseek")
     assert llm_jobs.pair("sec_reads.debt.note") == ("deepseek", "deepseek-v4-flash")
     assert llm_jobs.pair("sec_reads.company.profile")[0] == "deepseek"
+    # a job tried on an EVREN model names it for EVREN only, in the run and on the Settings page (#2719)
+    assert llm_jobs.pair("sec_reads.earnings.call") == ("deepseek", llm_jobs.default_model("sec_reads.earnings.call"))
     # It is the SEC jobs' switch only: the Relatedness jobs are untouched by it.
     assert llm_jobs.pair("relatedness.naming")[0] == "evren"
     assert llm_jobs.pair("relatedness.profiles")[0] == "evren"

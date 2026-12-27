@@ -145,8 +145,10 @@ def default_provider(job_id: str) -> str:
     return llm_writers.DEFAULT
 
 
-def default_model(job_id: str) -> str:
-    return get(job_id).model or llm_writers.get(default_provider(job_id)).models[0]
+def default_model(job_id: str, slug: str = "") -> str:
+    """The model the job was tried on where the writer has it, else the writer's first."""
+    model, models = get(job_id).model, llm_writers.get(slug or default_provider(job_id)).models
+    return model if model in models else models[0]
 
 
 def setting_fields() -> list[dict]:
@@ -235,7 +237,7 @@ def pair(job_id: str) -> tuple[str, str]:
     models = llm_writers.get(slug).models
     model = values.get(job.model_key)
     if model not in models:
-        model = job.model if job.model in models else models[0]
+        model = default_model(job_id, slug)
     return slug, model
 
 
