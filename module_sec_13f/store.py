@@ -181,11 +181,14 @@ def closed_periods(totals: dict) -> set[str]:
 
 def _one_listing(a: dict, b: dict | None) -> bool:
     """Whether two cells of one quarter, under two tickers known to be one company, are the same holding: nearly as many
-    filers and shares. Not the dollars: a cell from before the build's fix has them up to 126 times too high (#2860)."""
+    filers and shares, or just as many filers. The build has corrected its own cell since and not the old ticker's (#2860):
+    ARKB's shares of 30 Sep 2026 are twice TBIT's, and dollars are up to 126 times too high, so those are not compared."""
     def near(m: str, by: float, least: float = 0) -> bool:
         x, y = a.get(m), b.get(m)
         return x == y or (x is not None and y is not None and abs(x - y) <= max(least, by * max(x, y)))
-    return b is not None and near("holders", 0.1, 2) and near("shares", 0.25)
+    if b is None:
+        return False
+    return near("holders", 0.1, 2) and near("shares", 0.25) or RENAME_HOLDERS <= (b.get("holders") or 0) == a.get("holders")
 
 
 def renamed_cells(stored: dict, source: dict) -> dict[str, list[str]]:
