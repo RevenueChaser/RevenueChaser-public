@@ -34,8 +34,8 @@ TTM_BALANCE = ("diluted_shares",)
 #: How far back a dividend counts: one year of ex-dates.
 DIVIDEND_DAYS = 365
 #: How far the quarter's net income over its basic count may lie from the diluted EPS the filer tagged for that quarter:
-#: a tenth, or the cent the filer rounds to.
-BASIC_WITHIN, BASIC_CENT = 0.10, 0.01
+#: 3 % and the half cent the filer rounds by. An EPS under five cents proves no count: the rounding is most of it.
+BASIC_WITHIN, HALF_CENT, BASIC_MIN_EPS = 0.03, 0.005, 0.05
 #: How far back a special must have a predecessor to count as recurring: the year before the dividend window (#2558).
 SPECIAL_LOOKBACK_DAYS = 2 * DIVIDEND_DAYS
 #: A special with a regular row of the same amount this close is one payment written twice (the store before #2553's
@@ -66,7 +66,8 @@ def _shares(quarter: dict) -> tuple[float | None, str | None]:
     if diluted is not None:
         return diluted, filed.get("diluted_shares")
     tagged, eps = _f(quarter.get("eps_diluted")), _eps(quarter.get("net_income"), quarter.get("basic_shares"))
-    if tagged is None or eps is None or abs(eps - tagged) > max(BASIC_WITHIN * abs(tagged), BASIC_CENT):
+    if tagged is None or eps is None or abs(tagged) < BASIC_MIN_EPS \
+            or abs(eps - tagged) > BASIC_WITHIN * abs(tagged) + HALF_CENT:
         return None, None
     return _f(quarter.get("basic_shares")), filed.get("basic_shares")
 

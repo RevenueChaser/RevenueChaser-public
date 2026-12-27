@@ -88,7 +88,9 @@ def test_a_filer_with_no_diluted_count_is_divided_by_its_basic_one():
         return financials.statements(annual, [before, {**newest, **changed}])["eps"]
     assert eps(diluted_shares=12.0) == pytest.approx(45 / 12), "the diluted count comes first"
     assert eps(basic_shares=0.01) is None, "a count of another class or unit does not give the filer's EPS back"
-    assert eps(eps_diluted=None) is None, "and with no EPS to prove it, none is shown"
+    assert eps(eps_diluted=1.40) is None, "nor does a basic count far above the diluted one"
+    assert eps(eps_diluted=0.01, net_income=0.0) is None, "and an EPS of a cent proves nothing"
+    assert eps(eps_diluted=None) is None, "with no EPS to prove it, none is shown"
 
 
 def test_a_company_the_layer_does_not_hold_has_no_numbers():
