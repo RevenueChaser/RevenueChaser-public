@@ -14,7 +14,7 @@ from revenuechaser.module_earnings_radar.rules import (
     rule5_positioning, rule6_macro, rule7_accounting, rule8_sentiment,
 )
 from revenuechaser.module_earnings_radar.composite import compute_composite_scores, select_action, classify_bias, classify_conviction, recommend_options_structure
-from revenuechaser.module_earnings_radar import financials, report_inputs, shown, store_reads, stored_inputs
+from revenuechaser.module_earnings_radar import financials, report_day, report_inputs, shown, store_reads, stored_inputs
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import read
 from revenuechaser.core import universe as _spine
@@ -394,9 +394,11 @@ class EarningsPipeline:
         return {}, []
 
     def _stored_options(self, ticker: str, report_date: str) -> dict:
-        """The stored evening of ``ticker`` when it was fetched for this ``report_date``, else ``{}``."""
-        row = (self._er_options or {}).get(ticker) or {}
-        if row and row.get("report_date") is not None and row["report_date"].isoformat() == report_date:
+        """The stored evening of ``ticker`` when it was fetched for this ``report_date``, else ``{}``. For a report that came
+        after the calendar's day it was fetched for that day (#2990)."""
+        row, cal = (self._er_options or {}).get(ticker) or {}, self.cal_meta.get(ticker, {})
+        days = {report_date, cal.get("calendar_date") if cal.get("day_state") == report_day.OUT else None}
+        if row and row.get("report_date") is not None and row["report_date"].isoformat() in days:
             self._options_stored.add(ticker)
             return row
         self._options_missing.add(ticker)
@@ -496,7 +498,9 @@ class EarningsPipeline:
             return None
         return yang_zhang(bars)
 
-    def run(self, use_preselect: bool = True, watchlist: set = None) -> list[TradeCard]:
+    def run(self, use_preselect: bool = True, watchlist: set = None, score_all: bool = False) -> list[TradeCard]:
+        """The scored cards. ``score_all`` (the daily record) scores the names the gates throw out too: each card then
+        says in ``filter_status`` and ``filter_reasons`` what the gates said, whatever the number of names."""
         logger.info(f"Reading the stored liquidity rows for {len(self.tickers)} tickers...")
         _ = self.screener_cache  # warm cache
 
@@ -507,7 +511,9 @@ class EarningsPipeline:
         # filter gates and the daily cap; before this the preselect result was dropped and every
         # calendar name was scored (#198).
         scoring = list(self.tickers)
-        if use_preselect and len(self.tickers) > 20:
+        if score_all:
+            self.preselect(wl)
+        elif use_preselect and len(self.tickers) > 20:
             scoring = self.preselect(wl)
             logger.info(f"Preselect kept {len(scoring)} of {len(self.tickers)} tickers for deep scoring")
 
@@ -521,7 +527,8 @@ class EarningsPipeline:
         self._names = store_reads.company_names(scoring)
         self._insider_buys = store_reads.insider_buys(scoring)
         self.input_sources["insider_buys"] = (
-            "none" if self._insider_buys is None else {"with_buys": len(self._insider_buys)})
+            "none" if self._insider_buys is None
+            else {"with_buys": sum(1 for b in self._insider_buys.values() if b.get("usd"))})
         self._warm_earnings_tape(scoring)
         self._warm_financials(scoring)
         reported = store_reads.reported_quarters(scoring)
@@ -731,20 +738,23 @@ class EarningsPipeline:
         # The quarters the card shows: the tape's, else ``earnings_reported``'s. The rules below read ``hist`` (#2819).
         past_closes = (self._past_closes or {}).get(ticker) or (self._ohlc_bars or {}).get(ticker) or []
         shown_hist, earn_note, earn_days, own_day, since_day = hist, "", [], report_date, report_date
+        unconfirmed = cal_raw.get("day_state") == report_day.UNCONFIRMED
         if hist:
             earn_reactions = _compute_earnings_reactions(hist, year_closes, ohlc_year)
         else:
             shown_hist = shown.past_reports((self._reported or {}).get(ticker.upper()), past_closes, today_ny())
-            confirmed = (self._confirmed or {}).get(ticker.upper()) or ()
+            confirmed = (report_date,) if cal_raw.get("day_state") == report_day.OUT else (self._confirmed or {}).get(ticker.upper()) or ()
             # An 8-K with results long before the filing is the report's own day only where a stored result stands on it (#2890).
             early = cal_raw.get("results_date") or ""
             stored_day, stored = shown.own_report(early, shown_hist)
             own_day = since_day = stored_day if stored else report_date
-            if cal_raw.get("calendar_date") and not confirmed and not early:
+            if cal_raw.get("filed_form") and not confirmed and not early:
                 confirmed = (report_date,)          # its 10-Q or 10-K was filed that day (#2830)
             earn_days = shown.print_days(own_day, shown_hist, confirmed, today_ny())
             earn_reactions = dict(zip(("m1", "m2", "m3", "m4"), shown.since_prints(earn_days, past_closes)))
             earn_note = shown.since_print_note(own_day, earn_days, past_closes)
+            if unconfirmed:
+                since_day, earn_note = "", cal_raw["day_note"]
             if early and not earn_days[0] and past_closes:
                 since_day = ""
                 earn_note = (f"An 8-K with results came on {early}, before the filing of {report_date}, and no stored result says "
@@ -758,9 +768,14 @@ class EarningsPipeline:
         detail_json = json.dumps(detail)
 
         # ── Price Action ──
-        price_changes = _compute_price_action(ohlc, own_day, report_time_raw)
-        return_since_er, last_er_label, since_er_chart = _compute_return_since_er(hist, closes, ohlc, since_day,
-            cal_raw.get("report_time") or cal_raw.get("earnings_time") or earn.get("report_time") or report_time_raw)
+        # The company's own 8-K says whether the report came before the open; the calendar often has no time (#2990).
+        eight_ks = (self._releases or {}).get(ticker.upper(), None if ticker.upper() in (self._reported or {}) else [])
+        filed_at = cal_raw.get("filed_at") if own_day == report_date and not cal_raw.get("results_date") else None
+        released = shown.release_time(own_day, report_time_raw, eight_ks, filed_at)
+        if released and own_day == report_date:
+            report_time_label = "AM" if released == "bmo" else "PM"      # the day cell, Trade By and this return say one session
+        price_changes = _compute_price_action(ohlc, own_day, released)
+        return_since_er, last_er_label, since_er_chart = _compute_return_since_er(hist, closes, ohlc, since_day, released)
 
         # ── Scoring ──
         spot = scr.get("close") or earn.get("price") or None
@@ -776,6 +791,10 @@ class EarningsPipeline:
         ts_slope, ts_ex_event = self._term_slope(ticker, em_pct, captured, stored_opt.get("term"),
                                                  earnings_date=ed if report_date else None,
                                                  after_close=report_time_label == "PM")
+        # Once the report is out the stored estimate is the next quarter's (#3006), and the implied volatility has fallen while
+        # the realized one holds the report's own jump: their ratio says nothing about the options before it.
+        out = bool(cal_raw.get("filed_form")) or cal_raw.get("day_state") == report_day.OUT or (
+            not cal_raw.get("day_state") and bool(report_date) and report_date < today_ny().isoformat())
         opt = {
             "underlying_price": spot_num,
             "expected_move_pct": em_pct,
@@ -793,12 +812,16 @@ class EarningsPipeline:
             "iv_rank": (self._iv_store or {}).get(ticker, {}).get("iv_rank", _safe_float(scr.get("iv_rank"))),
             "straddle_payoff_median": _straddle_payoff_median(hist),
         }
+        if out:
+            opt["implied_volatility"] = opt["iv_rank"] = None
+            opt["report_out"] = True
         edge_median, edge_ratio = _compute_edge(hist, em_pct)
         opt["hist_move_ratio"] = edge_ratio if edge_median is not None else None
         edge_note = ""
         if not hist:                 # shown only, and set after R4's field: no rule reads it (#2825)
             edge_median, edge_ratio, edge_note = shown.edge(shown_hist, past_closes, (self._releases or {}).get(ticker.upper()), em_pct,
                                                             report_date, today_ny())
+            edge_note = cal_raw["day_note"] if unconfirmed else edge_note
         r2 = rule2_guidance.score(ticker, r2_hist)
         r3 = _score_financials(ticker, cluster, fin_records, no_financials)
         r4 = rule4_volatility.score(opt) if em_pct else rule4_volatility.score(None)
@@ -827,7 +850,7 @@ class EarningsPipeline:
         r7 = _score_accounting(fin_records, no_financials)
         r8 = _score_sentiment(flow, self._warm_transcripts().get(ticker))
 
-        r1 = rule1_drivers.score((self._estimates or {}).get(ticker))
+        r1 = rule1_drivers.score((self._estimates or {}).get(ticker), report_out=out)
         composite = compute_composite_scores(r1=r1, r2=r2, r3=r3, r4=r4, r5=r5, r6=r6, r7=r7, r8=r8)
         direction = composite["direction_score"]
         vol_edge = composite["volatility_edge_score"]
@@ -939,6 +962,9 @@ class EarningsPipeline:
         }
         if r2_hist:
             raw_packet["r2_series"] = r2_hist
+        # R4 and R6 are in the audit below only with a score; why they have none is kept here, for the daily record.
+        raw_packet["no_score"] = {name: r.reasons for name, r in (("rule4_volatility", r4), ("rule6_macro", r6))
+                                  if r is not None and not (r.available and r.score is not None)}
         raw_packet_json = json.dumps(raw_packet, default=str)
 
         # Build rule audit for expandable drawer
@@ -1032,7 +1058,8 @@ class EarningsPipeline:
             day_note=(f"The {cal_raw['filed_form']} was filed on {report_date}, so this report is out. The calendar still "
                       f"waits for it on {cal_raw['calendar_date']}."
                       + (f" An 8-K with results came earlier, on {cal_raw['results_date']}." if cal_raw.get("results_date") else "")
-                      ) if cal_raw.get("calendar_date") else "",
+                      ) if cal_raw.get("filed_form") else cal_raw.get("day_note") or "",
+            day_state=cal_raw.get("day_state") or "",
             final_action=action, direction_score=direction,
             bias_label=bias_label, conviction=conviction,
             suggested_structure=suggested_structure,
@@ -1696,9 +1723,7 @@ def _compute_return_since_er(hist: list[dict], closes: list[float], ohlc: list[d
     pct = round((today_close / pre_close - 1) * 100, 2)
     anchor_label = f"{pre_date[-5:]} M"  # M = market close (anchor is always a regular session close)
 
-    # Current time label
-    is_market = 9.5 <= now_hour < 16.0
-    now_label = "Market" if is_market else "Post-Mkt"
+    now_label = f"{dates[-1][-5:]} M"  # the last stored close, never a live price
 
     chart_dates = [d for d in dates if d >= pre_date]
     if len(chart_dates) < 2:
@@ -1714,6 +1739,7 @@ def _compute_return_since_er(hist: list[dict], closes: list[float], ohlc: list[d
     chart_json = json.dumps({
         "anchor": anchor_label, "anchor_price": round(pre_close, 2),
         "pct": pct, "now_label": now_label, "points": chart_points,
+        "note": "" if timing_kind(timing) else shown.TIME_NOT_KNOWN,
     })
     return f"{anchor_label}: {pct:+.1f}%", pre_date[-5:], chart_json
 

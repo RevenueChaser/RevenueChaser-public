@@ -272,6 +272,8 @@ def _no_cache(resp):
 # to reload when the job completes.
 jobs.register("earnings", runners.run_earnings_range, ["module_earnings_radar"], requires_uw=False)  # store only, #1860
 jobs.register("earnings_put_back", runners.put_back_earnings, ["module_earnings_radar"], requires_uw=False)  # #2873
+# The daily record (avo, 27 Dec 2026): the same scoring written to its own table; no page changes, so nothing reloads.
+jobs.register("earnings_record", runners.run_earnings_record, [], requires_uw=False)
 # The old LEAPS scan is NOT registered (#730) and stays off: the board is now built from the rcdata layer's
 # ``option_far_contract`` (#746), which the builder's ``ibkr/far_contracts`` dataset fills on its own schedule, so the
 # board has no Fetch of its own. Leaving the name out of the registry is the gate: ``jobs.submit`` has no runner for
@@ -1354,6 +1356,19 @@ def run_earnings_put_back():
         if (kept.newest(runners.EARNINGS_LATEST) or {}).get("id") != page:
             return jsonify({"ok": False, "error": runners.EARNINGS_KEPT_MOVED}), 409
         return _submit("earnings_put_back", {"page": page})
+
+
+@app.route("/run/earnings_record", methods=["POST"])
+def run_earnings_record():
+    """The Earnings Radar's daily record (avo, 27 Dec 2026). No board has a button for it. It never runs beside a job or a
+    store build: a day is written once, from one state of the stores."""
+    refused = _busy(("earnings_record",), "The Earnings Radar's record is already queued or running.")
+    if refused:
+        return refused
+    idle, reasons = jobs.idle()
+    if not idle:
+        return jsonify({"ok": False, "error": f"The record waits for the stores: {'; '.join(reasons)}."}), 409
+    return _submit("earnings_record", {})
 
 
 #: Why the LEAPS Fetch answers 409 instead of starting a scan (#730).

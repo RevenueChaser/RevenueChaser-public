@@ -96,6 +96,8 @@ class ErCard(o: JsonObject) {
     val radar = o.objects("radar").map { it.txt("label") to it.real("v") }
     val structure = o.objects("structure").map { Triple(it.txt("k"), it.txt("v"), it.txt("tone")) }
     val quarters = o.objects("quarters").map(::ErQuarter)
+    /** Why no revenue is shown; empty on a page written before 27 Dec 2026. */
+    val noRevenue = o.txt("noRevenue")
     /** By the number of quarters shown; empty with no quarter. */
     val figures = o.obj("figures").orEmpty().mapValues { (_, f) -> ErFigures(f as? JsonObject ?: JsonObject(emptyMap())) }
 }
