@@ -63,7 +63,7 @@ from ....core import calendar
 from ... import retried_issues
 from .. import base
 from .. import dirty as dirty_set
-from . import KIND, common, edgar_codes, ixbrl, linkbase, sec_index
+from . import KIND, cik_moves, common, edgar_codes, ixbrl, linkbase, sec_index
 
 NAME = "sec/filings"
 NEW_PER_RUN = 9000
@@ -751,6 +751,10 @@ class Filings:
         for f in sec_index.filings(ctx, as_of, ciks=set(companies), lookback=days):
             filed.setdefault(f["cik"], set()).add(f["accession"])
         due = sorted((c for c, accs in filed.items() if accs - _held(c)), key=int)
+        # An old CIK whose list was last read before its successor's 8-K12B: the days in between are not in the index
+        # window for sure, and the end of its registration is what joins the two (#2950).
+        due += [c for c, day in sorted(cik_moves.to_read(rows).items())
+                if c not in due and (read := _newest_list(c)) is not None and read <= day]
         new = [c for c in companies if c not in due and not _subs_raws(c)]
         out, docs = [], 0
         for cik in due + new[:NEW_PER_RUN]:

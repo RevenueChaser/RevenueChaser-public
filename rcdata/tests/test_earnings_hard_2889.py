@@ -137,8 +137,18 @@ def test_only_the_cards_of_the_day_avo_chose_are_in_scope(env):
     assert earnings_hard.scope() == ["1"]
 
 
-def test_the_sentence_holds_the_words_and_a_long_one_is_left_out():
+def test_the_sentence_holds_the_words_and_a_long_one_is_cut_around_them():
     text = "Great. Sales were down. Margins too? Yes."
     assert hq.sentence("down. Margins", text) == "Sales were down. Margins too?"
     assert hq.sentence("sales WERE", text) == "Sales were down."
-    assert hq.sentence("weak", "so " * 200 + "weak") == ""
+    assert hq.sentence("gone", text) == ""
+    long = "Thanks. " + "so " * 200 + "Orders were weak in Europe" + " and" * 200 + "?"
+    got = hq.sentence("orders were WEAK", long)
+    assert got.startswith("…so ") and " Orders were weak in Europe and " in got and got.endswith(" and…")
+    assert 290 <= len(got) <= hq.MAX_SENTENCE
+    assert hq.sentence("weak", "Weak " + "so " * 200).startswith("Weak so ")          # nothing is cut on the left
+    assert hq.sentence("weak", "so " * 200 + "weak").endswith(" so weak")             # nor on the right
+    two = hq.sentence("weak in Europe ... slower in Asia", "Is it weak in Europe " + "so " * 200 + "slower in Asia now?")
+    assert two.startswith("…weak in Europe so ") and " so … so " in two and two.endswith(" so slower in Asia…")
+    assert 280 <= len(two) <= hq.MAX_SENTENCE                                         # two pieces, too far apart for one cut
+    assert hq.sentence("weak", "So " + "so " * 200 + "weak? Is it weak?") == "Is it weak?"      # a whole one goes first
