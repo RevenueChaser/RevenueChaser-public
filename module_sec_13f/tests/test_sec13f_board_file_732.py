@@ -245,17 +245,17 @@ def test_a_file_that_was_taken_again_for_2850_is_taken_once_more_2997(builder):
 
 
 def test_a_retake_waits_for_the_build_that_has_the_fix_2997(builder):
-    """The code is deployed before the build is made: a draw in between must not use up the one retake."""
-    q = "2026-06-30"
-    builder["totals"] = {"TEVA": {q: {**_cell(10.0, closed=True), "holders": 1}}}
-    store.sync()
-    _not_retaken()
-    builder["stamp"] = "build-2"
-    assert store.sync()[2] is False and store.stored_stamp(key=store.RETAKE_KEY) is None
-    builder["stamp"] = "build-3"
-    builder["totals"] = {"TEVA": {q: {**_cell(700.0, closed=True), "holders": 680}}}
-    store.sync()
-    assert store.stored_totals()["TEVA"][q]["shares"] == 700.0
+    """The code is deployed before the build is made: a draw in between must not use up the one retake, in a new file
+    too. The open quarter does not wait, and the page is not drawn again at every load."""
+    def build(stamp, shares, holders, open_shares):
+        builder.update(stamp=stamp, totals={"TEVA": {
+            Q2: {**_cell(shares, closed=True), "holders": holders}, Q3: _cell(open_shares, closed=False)}})
+        store.sync()
+        assert store.is_current()
+        return [store.stored_totals()["TEVA"][q]["shares"] for q in (Q2, Q3)]
+    assert build("build-1", 10.0, 1, 5.0) == [10.0, 5.0] and store.stored_stamp(key=store.RETAKE_KEY) is None
+    assert build("build-2", 11.0, 1, 6.0) == [10.0, 6.0] and store.stored_stamp(key=store.RETAKE_KEY) is None
+    assert build("build-3", 700.0, 680, 7.0) == [700.0, 7.0]
     assert store.stored_stamp(key=store.RETAKE_KEY) == store.RETAKE
 
 

@@ -266,8 +266,8 @@ def sync() -> tuple[dict, dict, bool]:
     Every read here is strict (#2180): a read that fails raises before anything is deleted, and the caller
     (``app.runners.run_sec_13f_latest``) says so on the board, which renders from the builder."""
     stamp = source_stamp()
-    if stamp is not None and stored_stamp(strict=True, key=RETAKE_KEY) != RETAKE and not _retake():
-        return stored_totals(strict=True), stored_breaks(strict=True), False         # no build to take yet: ask again
+    # False: this build cannot be retaken from, so the closed quarters stay and the next build is asked again.
+    retaken = stamp is None or stored_stamp(strict=True, key=RETAKE_KEY) == RETAKE or _retake()
     if stamp is not None and stamp == stored_stamp(strict=True):
         return stored_totals(strict=True), stored_breaks(strict=True), False
     # ``sec13f_totals`` has no catch of its own: a failed read raises, and a missing file is no rows (nothing written).
@@ -277,7 +277,7 @@ def sync() -> tuple[dict, dict, bool]:
     totals, breaks = merge(stored, src_totals, stored_breaks(strict=True), _builder_breaks(src_totals, stored))
     written = stamp is not None and bool(src_totals)        # no build to take: the file stays as it is
     if written:
-        write(totals, breaks, stamp, keep=keep)
+        write(totals, breaks, stamp, keep=keep, retaken=retaken)
     # In the file's order, so the draw of the sync and the next one, which reads the file, are the same.
     return dict(sorted(totals.items())), breaks, written
 
@@ -290,15 +290,18 @@ def _retake() -> bool:
     the fix (``RETAKE_WAITS``)."""
     closed = {_iso(r["period"]) for r in _query(f"SELECT DISTINCT period FROM {CELLS} WHERE closed", strict=True,
                                                 table=CELLS)}
-    if not closed:                                          # a new file: ``write`` sets the mark
-        return True
     by_period: dict[str, dict[str, dict]] = {}
     for t, periods in ownership.sec13f_totals().items():
         for p, cell in periods.items():
             if p >= START_QUARTER:
                 by_period.setdefault(p, {})[t] = cell
     ticker, quarter, holders = RETAKE_WAITS
-    if not by_period or 0 < (by_period.get(quarter, {}).get(ticker, {}).get("holders") or 0) < holders:
+    if 0 < (by_period.get(quarter, {}).get(ticker, {}).get("holders") or 0) < holders:
+        logger.warning("13F board file: the closed quarters wait for a build with %s's fix (%s)", ticker, RETAKE)
+        return False
+    if not closed:                                          # a new file: ``write`` sets the mark
+        return True
+    if not by_period:
         return False
     now = time.time()
 
@@ -344,12 +347,13 @@ def _log_drift(stored: dict, source: dict, closed: set[str]) -> None:
                        len(far), DRIFT * 100, ", ".join(far[:5]))
 
 
-def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset()) -> None:
+def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset(),
+          retaken: bool = True) -> None:
     """Replace the file's rows of every period not in ``keep`` with ``totals`` and ``breaks``, and set the stamp, in
     one transaction. In a period in ``keep`` (a closed quarter) no stored row changes: a cell is inserted only where its
     key is not stored yet (#2152), and a break only with it, so a second sync that read the file before this one wrote
     cannot restate it. The ``reportable`` marks are replaced in every period. Only rows to write are prepared: a closed
-    quarter's others are in the file (#2782)."""
+    quarter's others are in the file (#2782). ``retaken`` False leaves the ``RETAKE`` mark as it is."""
     now = time.time()
 
     def cell_rows(wanted) -> list[dict]:
@@ -385,7 +389,7 @@ def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset()) 
         tx.write_rows(CELLS, cells)
         tx.insert_new(BREAKS, brk)
         tx.write_rows(META, [{"key": k, "value": json.dumps(v), "updated_at": now}
-                             for k, v in ((SOURCE_KEY, stamp), (RETAKE_KEY, RETAKE))])
+                             for k, v in ((SOURCE_KEY, stamp), (RETAKE_KEY, RETAKE)) if retaken or k != RETAKE_KEY])
         return len(cells), len(brk)
 
     logger.info("13F board file: %d cells and %d breaks written, %d closed period(s) kept",
