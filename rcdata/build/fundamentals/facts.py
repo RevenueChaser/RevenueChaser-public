@@ -882,9 +882,9 @@ def _drop_property_income(rows: list[dict], index: _Index) -> list[dict]:
 
 
 def _cover_counts(facts: dict) -> list[tuple]:
-    """``[(day, shares)]`` of the filer's cover pages: the count it states beside its weighted averages."""
+    """``[(day, shares, accn)]`` of the filer's cover pages: the count it states beside its weighted averages."""
     units = ((facts.get("facts") or {}).get("dei") or {}).get("EntityCommonStockSharesOutstanding") or {}
-    return [(day, f["val"]) for f in (units.get("units") or {}).get("shares") or []
+    return [(day, f["val"], f.get("accn")) for f in (units.get("units") or {}).get("shares") or []
             if (f.get("val") or 0) > 0 and (day := _day(f.get("end")))]
 
 
@@ -948,8 +948,14 @@ def _share_units(rows: list[dict], counts: dict, covers: list[tuple] = ()) -> No
         if count.get("first_value") and near([count["first_value"]], filed, NEAR_COUNT):
             count["first_value"] *= scale
         counts["share_units"] = counts.get("share_units", 0) + 1
+    # A report whose own cover page bears out one of its counts as filed has another figure in the wrong unit, all through.
+    kept = {count["accn"] for _end, count, scale, _sound in wrong for c in covers if c[2] == count["accn"]
+            and near([c[1]], count["value"], NEAR_COUNT) and not near([c[1]], count["value"] * scale, NEAR_COUNT)}
+    right += [(end, count["value"]) for end, count, _scale, _sound in wrong if count["accn"] in kept]
     held = list(right)
     for end, count, scale, sound in wrong:
+        if count["accn"] in kept:
+            continue
         filed = count["value"]
         for around in (cover(end), beside(right, end)):
             as_filed, corrected = near(around, filed, NEAR_COUNT), near(around, filed * scale, NEAR_COUNT)

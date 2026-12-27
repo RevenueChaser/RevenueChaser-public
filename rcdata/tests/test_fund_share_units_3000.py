@@ -91,11 +91,21 @@ def test_a_count_without_a_usable_eps_follows_its_neighbours():
 
 def test_the_cover_page_says_which_figure_has_the_wrong_unit():
     """Great Southern's September 2019 has profit and count both in thousands, so the two agree and must not speak for
-    the quarter before. Universe Pharmaceuticals files its money a thousand times too large, its count as it is."""
+    the quarter before. Universe Pharmaceuticals files its money a thousand times too large, its count as it is; the older
+    count of that report was restated for a split its own old cover page knows nothing of."""
     great_southern = {"2019-06-30": _q(18.375e6, 1.28, 14_192, cover=14_231_290),
                       "2019-09-30": _q(19_732, 1.38, 14_210, cover=14_241_410)}
     universe = {"2025-06-30": _q(-9e9, -20.0, 455_871, 20e9, cover=563_338)}
     assert _counts(great_southern)["2019-06-30"] == 14_192_000 and _counts(universe) == {"2025-06-30": 455_871}
+    facts_ = _filer({"2024-06-30": _q(-8.727e9, -626.96, 13_920, 20e9), **universe})
+    for concept in facts_["facts"]["us-gaap"].values():
+        for filed in concept["units"].values():
+            for f in filed:
+                f.update(accn="0000000001-26-000099", filed="2025-07-20")
+    covers = facts_["facts"]["dei"]["EntityCommonStockSharesOutstanding"]["units"]["shares"]
+    covers[0]["accn"] = "0000000001-26-000099"
+    covers.append({**covers[0], "end": "2024-06-30", "val": 23_645_974, "accn": "old"})
+    assert {r["value"] for r in facts.fact_rows(facts_, "1")[0] if r["field"] == "diluted_shares"} == {13_920, 455_871}
 
 
 def test_an_eps_of_before_a_split_says_nothing_of_a_count_restated_since():
