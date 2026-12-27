@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from revenuechaser.rcdata.build.fundamentals import facts
 
 from . import fund_fixture as fx
@@ -67,6 +69,100 @@ def test_ifrs_borrowings_and_short_term_borrowings_are_never_added():
                      "ifrs-full")[("total_debt", "annual", "2021-12-31")]["value"]
     assert debt(5_000, 5_014) == 5_014                                         # DLO: one loan tagged twice
     assert debt(28_729, 682) == 28_729                                         # Novartis: the short part of the whole
+
+
+# ── #3119, #3154: a debt line left out or counted twice, proven by the filer's own figures ──────────────────────
+
+LOANS, SHORT, PORTION = "LongtermBorrowings", "ShorttermBorrowings", "CurrentPortionOfLongtermBorrowings"
+BONDS = "NoncurrentPortionOfNoncurrentBondsIssued"
+BONDS_NOW = "CurrentBondsIssuedAndCurrentPortionOfNoncurrentBondsIssued"
+FINANCING, LEASES = "LiabilitiesArisingFromFinancingActivities", "LeaseLiabilities"
+# NTR 2025: the current portion is neither in the long-term nor in the short-term line.
+NUTRIEN = {LOANS: 9_350, SHORT: 873, PORTION: 513, "Borrowings": 9_863, LEASES: 1_283, FINANCING: 12_019}
+
+
+def _debt(taxonomy: str, lines: dict[str, float]) -> float:
+    one = lambda val: [_at(val, "2024-12-31", "F24", "2025-04-20", "20-F", "FY")]
+    return _rows({"Assets": one(9_000_000), **{tag: one(val) for tag, val in lines.items()}},
+                 taxonomy)[("total_debt", "annual", "2024-12-31")]["value"]
+
+
+@pytest.mark.parametrize("lines, debt", [
+    # TSM 2024 (bn TWD x 1,000): the bonds and the current portion, which holds the bonds' own, close with the leases.
+    ({LOANS: 31_824, PORTION: 59_858, BONDS: 926_604, BONDS_NOW: 57_148, LEASES: 31_804, FINANCING: 1_050_091},
+     1_018_286),
+    # TSM 2020: both current lines are 2,600; one of them is added, not two.
+    ({LOANS: 1_968, SHORT: 88_559, PORTION: 2_600, BONDS: 254_105, BONDS_NOW: 2_600, LEASES: 22_389,
+      FINANCING: 369_620}, 347_232),
+    # TSM 2023: nothing closes, but 913,900 of bonds cannot be inside loans of 4,383.
+    ({LOANS: 4_383, PORTION: 9_293, BONDS: 913_900, BONDS_NOW: 6_998, LEASES: 31_492, FINANCING: 986_359}, 927_576),
+    (NUTRIEN, 10_736),
+    # Eni 2016: no financing figure; the two lines served and the portion are its Borrowings.
+    ({LOANS: 20_564, SHORT: 3_396, PORTION: 3_279, "Borrowings": 27_239}, 27_239),
+    # RELX 2020: Borrowings = long-term + portion; the short-term line may be inside the portion and is not added.
+    ({LOANS: 6_276, SHORT: 307, PORTION: 847, "Borrowings": 7_123}, 7_123),
+    # Equinor 2018: the same, closing on the financing figure; its Borrowings is a smaller total of another note.
+    ({LOANS: 23_264, SHORT: 1_322, PORTION: 2_463, "Borrowings": 24_212, LEASES: 432, FINANCING: 25_725}, 25_727),
+    # SQM 2017: Borrowings is the short-term loans only, the bonds are above it.
+    ({LOANS: 0, "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings": 164, "Borrowings": 164,
+      BONDS: 1_040}, 1_204),
+])
+def test_ifrs_debt_lines_left_out_are_added_when_the_filers_figures_prove_them(lines, debt):
+    assert _debt("ifrs-full", lines) == debt
+
+
+@pytest.mark.parametrize("lines, debt", [
+    # GSK 2018 and DEO June 2025: Borrowings is net of cash, the two lines are the debt.
+    ({LOANS: 20_271, SHORT: 5_793, "Borrowings": 21_621, FINANCING: 25_902}, 26_064),
+    ({LOANS: 20_820, SHORT: 2_928, "Borrowings": 21_854, LEASES: 653, FINANCING: 24_054}, 23_748),
+    # BRF 2024: the short-term line is the current portion.
+    ({LOANS: 19_510, SHORT: 1_230, PORTION: 1_230, "Borrowings": 20_740}, 20_740),
+    # The two lines are Borrowings already; a portion of 8 is inside the tolerance and proves nothing.
+    ({LOANS: 60_000, SHORT: 36_267, PORTION: 8, "Borrowings": 96_270}, 96_267),
+    # The portion may be inside the short-term line and nothing says it is not.
+    ({LOANS: 4_160, SHORT: 12_190, PORTION: 1_750, "Borrowings": 5_910}, 16_350),
+    # Bonds above the loans, but the sum would pass the filer's own figure: they overlap.
+    ({LOANS: 500, BONDS: 700, FINANCING: 1_000}, 500),
+    # Nouveau Monde 2020: the "portion" is the whole of its Borrowings.
+    ({LOANS: 1_100, PORTION: 1_793, "Borrowings": 1_793}, 1_100),
+    # Kamada June 2023: the "portion" is another payable (its first report tags the same amount as leases).
+    ({LOANS: 10_741, SHORT: 4_444, PORTION: 25_077}, 15_185),
+    # PLDT 2019: the two lines are Borrowings; the portion on top comes within 0.1 % of the financing figure by chance.
+    ({LOANS: 172_834, SHORT: 19_722, PORTION: 19_722, "Borrowings": 192_556, FINANCING: 212_099}, 192_556),
+    # The same with a current bond line of that size instead.
+    ({LOANS: 172_834, SHORT: 19_722, BONDS_NOW: 19_722, "Borrowings": 192_556, FINANCING: 212_099}, 192_556),
+    # Kamada's payable beside a financing figure with room for it.
+    ({LOANS: 10_741, SHORT: 4_444, PORTION: 25_077, FINANCING: 50_000}, 15_185),
+    # The sum is Borrowings within the tolerance: the short-term line is not taken out for the portion.
+    ({LOANS: 100_000, SHORT: 150, PORTION: 100, "Borrowings": 100_180}, 100_150),
+    # RELX's lines without its Borrowings: a smaller short-term line alone does not show what it is part of.
+    ({LOANS: 6_276, SHORT: 307, PORTION: 847}, 6_583),
+])
+def test_ifrs_debt_stays_where_nothing_proves_a_line_left_out(lines, debt):
+    assert _debt("ifrs-full", NUTRIEN) == 10_736
+    assert _debt("ifrs-full", lines) == debt
+
+
+def test_a_bond_line_of_another_report_is_not_added_by_its_size():
+    def debt(bonds_report):
+        one = lambda val, *report: [_at(val, "2024-12-31", *(report or ("F24", "2025-04-20")), "20-F", "FY")]
+        return _rows({"Assets": one(9_000), LOANS: one(100), BONDS: one(700, *bonds_report)},
+                     "ifrs-full")[("total_debt", "annual", "2024-12-31")]["value"]
+    assert debt(("F24", "2025-04-20")) == 800
+    assert debt(("F25", "2026-04-20")) == 100
+
+
+def test_a_current_portion_inside_both_us_gaap_lines_is_counted_once():
+    def debt(combined, current=1_592.9, later=523.6, **more):
+        return _debt("us-gaap", {"LongTermDebt": 1_024.2, "ShortTermBorrowings": 1_592.9, "DebtCurrent": current,
+                                 "LongTermNotesAndLoans": later,
+                                 "DebtLongtermAndShorttermCombinedAmount": combined, **more})
+    twice = 1_024.2 + 1_592.9
+    assert debt(2_116.5, LoansPayableCurrent=500.6) == 2_116.5                 # CSIQ 2021
+    assert debt(2_116.5, later=700, LoansPayableCurrent=500.6) == twice        # the loan may be missing in combined
+    assert debt(2_116.5) == debt(2_116.5, LoansPayableCurrent=300) == twice    # nothing proves an overlap
+    assert debt(2_116.5, current=2_093.5, LoansPayableCurrent=500.6) == twice  # the short line lacks the portion
+    assert debt(1_024.2, NotesPayableCurrent=1_592.9) == twice              # Snail, WMT: combined repeats the long line
 
 
 # ── #2902: a balance a later report dates a year too early as well ──────────────────────────────────────────────

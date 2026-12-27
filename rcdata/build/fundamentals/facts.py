@@ -55,6 +55,7 @@ today. What this layer adds:
 from __future__ import annotations
 
 import bisect
+import itertools
 from datetime import date
 
 from ....core.providers import sec_edgar
@@ -97,9 +98,14 @@ PROOF_LINES = ("notes_and_loans_payable", "unsecured_debt", "debt_current")
 PART_OF_DEBT = 1.1
 # #2857: a quarter's fallback total beside the last yearly balance sheet that names its debt in full (``_year_end_debt``).
 YEAR_DEBT_DAYS, YEAR_DEBT_TIMES = 400, 2
+# #3119, #3154: debt lines an IFRS filer may state outside the lines above, each under its own
+# name (``_with_parts_left_out``).
+IFRS_DEBT_PARTS = ("CurrentPortionOfLongtermBorrowings", "NoncurrentPortionOfNoncurrentBondsIssued",
+                   "CurrentBondsIssuedAndCurrentPortionOfNoncurrentBondsIssued")
 # #2902: the tags whose older-day balance is checked for a wrong date (``_drop_misdated_debt``).
 DEBT_TAGS = tuple(sorted({c for f in DEBT_LINES + FALLBACK_DEBT_LINES + PROOF_LINES + (COMBINED_DEBT,)
-                          for c in sec_edgar.CONCEPTS[f][0]} | {COMMERCIAL_PAPER, WHOLE_LONG_TERM_DEBT}))
+                          for c in sec_edgar.CONCEPTS[f][0]} | {COMMERCIAL_PAPER, WHOLE_LONG_TERM_DEBT}
+                         | set(IFRS_DEBT_PARTS)))
 # #2749: what marks a filer as a property owner, and the lines its ``OperatingIncomeLoss`` is held against.
 PROPERTY_TAGS = ("RealEstateInvestmentPropertyNet", "RealEstateInvestmentPropertyAtCost",
                  "RealEstateInvestmentPropertyAccumulatedDepreciation")
@@ -160,11 +166,16 @@ IFRS_ADD_ONLY = {
         "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets",
     "CashFlowsFromUsedInOperatingActivitiesContinuingOperations": "CashFlowsFromUsedInOperatingActivitiesContinuingOperations",
 }
+# The figure of an IFRS filer's cash flow note that proves its debt lines (``_with_parts_left_out``).
+IFRS_FINANCING = "LiabilitiesArisingFromFinancingActivities"
 # #2210: IFRS 16 has one lease liability; served as ``finance_lease_total``, collected only (in no debt ladder).
 # #2894: the minority owners' part of the profit, read only to take it out of ``ProfitLoss`` (``sec_edgar._net_income``).
 # Kept out of ``IFRS_AS_GAAP`` so ``reads_ifrs`` does not count them and no filer's taxonomy flips.
 IFRS_COLLECT = {"LeaseLiabilities": "FinanceLeaseLiability",
-                "ProfitLossAttributableToNoncontrollingInterests": sec_edgar._MINORITY_PART}
+                "ProfitLossAttributableToNoncontrollingInterests": sec_edgar._MINORITY_PART,
+                **{tag: tag for tag in (*IFRS_DEBT_PARTS, IFRS_FINANCING)}}
+# How close a sum must be to the filer's own figure to be proven by it.
+CLOSES = 0.001
 # #2273 item 2: how close an IFRS filer's Borrowings (less its leases, or not) must be to its long-term line plus its
 # current borrowings for the long-term line to read as noncurrent (``_ifrs_long_term_is_noncurrent``).
 IFRS_BORROWINGS_BAND = 0.005
@@ -895,12 +906,87 @@ def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None, if
     """
     first = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES, fallback=False, ifrs=ifrs)
     if first:
-        return _not_a_part(first, out, index)
+        first = _not_a_part(first, out, index)
+        return _with_parts_left_out(first, index) if ifrs else _without_overlap(first, out)
     second = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES + FALLBACK_DEBT_LINES, fallback=True,
                                  ifrs=ifrs)
     # A second-pass total of 0 would say "debt-free", which these tags cannot support: no line of the first pass
     # was tagged, so a zero here is the absence of a reading, not a filer's own zero. The total stays unknown.
     return _not_a_part(second, out, index) if sum(r["value"] for r in second) > 0 else []
+
+
+def _closes(a: float, b: float) -> bool:
+    return abs(a - b) <= CLOSES * max(abs(a), abs(b))
+
+
+def _with_parts_left_out(terms: list[dict], index: _Index) -> list[dict]:
+    """``terms`` plus the lines of ``IFRS_DEBT_PARTS`` they lack, when the filer's own figures prove it (#3119, #3154).
+
+    1. The sum closes on ``LiabilitiesArisingFromFinancingActivities``, with or without leases, or on ``Borrowings``.
+       TSM 31 Dec 2024 (bn TWD): loans of 31.8 were served, beside bonds of 926.6 and a current portion of 59.9; with
+       leases of 31.8 that is its 1,050.1. A sum that closes on the first without a part stays (GSK, DEO: ``Borrowings``
+       is net of cash there).
+    2. A bond line of the same report that is above the whole sum, and above ``Borrowings``, is in neither (TSM 2023:
+       bonds of 913.9, loans of 4.4 served). The total stays within the financing liabilities. A current portion of
+       that size counts beside it only, and only within that figure: alone it can be another payable (Kamada).
+    3. One of those figures is the long-term line plus the current portion: the short-term line is below that portion
+       and may be inside it, so it is not added again (RELX 2020: 6,276 + 847 = 7,123, beside a short-term 307).
+
+    A converted line is never added to a restated one (``_not_a_part``, #2840)."""
+    if not terms or any(r["value"] < 0 for r in terms):
+        return terms
+    end, total = max(r["period_end"] for r in terms).isoformat(), sum(r["value"] for r in terms)
+    parts = [p for p in (_tagged(index, tag, end) for tag in IFRS_DEBT_PARTS) if p and p["value"] > 0]
+    bases = {index.basis.get((r["accn"], r["period_end"], r["value"])) for r in [*terms, *parts] if r["value"]}
+    if not parts or bases >= {"converted", "restated"}:
+        return terms
+    whole, leases, borrowings = (row["value"] if (row := _tagged(index, tag, end)) else 0.0 for tag in (
+        IFRS_FINANCING, IFRS_COLLECT["LeaseLiabilities"], "DebtAndCapitalLeaseObligations"))
+    if _closes(total, whole) or _closes(total, whole - leases):
+        return terms
+    served, top = _closes(total, borrowings), max(total, borrowings) * (1 + CLOSES)
+    # A sum that is Borrowings holds the portion (PLDT 2019): only a bond line above it can be left out (SQM 2017).
+    lines = [p for p in parts if not served or p["field"] != IFRS_DEBT_PARTS[0] and p["value"] > top]
+    subsets = [list(c) for n in range(1, len(lines) + 1) for c in itertools.combinations(lines, n)]
+    for targets in ((whole, whole - leases), () if served else (borrowings,)):
+        # The fewest lines that close; of two as short (TSM 2020: both current lines are 2.6 bn) the nearest.
+        near = [(len(c), abs(new - t), i) for i, c in enumerate(subsets) for t in targets
+                if t > 0 and _closes(new := total + sum(p["value"] for p in c), t)]
+        if near:
+            return terms + subsets[min(near)[2]]
+    portion, bonds = (next((p for p in parts if p["field"] == tag), None) for tag in IFRS_DEBT_PARTS[:2])
+    reports = {r["accn"] for r in terms}
+    outside = [p for p in (portion, bonds) if p and p["accn"] in reports and p["value"] > top]
+    room = whole - leases
+    noted = room > whole * CLOSES                      # else no note, or only the leases in it (Chunghwa)
+    if not noted:
+        outside = [p for p in outside if p is bonds]
+    if bonds in outside and (not noted or total + sum(p["value"] for p in outside) <= room * (1 + CLOSES)):
+        return terms + outside
+    long = terms[0]["value"]
+    if (portion and not served and terms[0]["field"] == "lt_debt_total" and total - long < portion["value"]
+            and any(t > total and _closes(long + portion["value"], t) for t in (borrowings, whole, whole - leases))):
+        return [terms[0], portion]
+    return terms
+
+
+def _without_overlap(terms: list[dict], out: dict[str, dict]) -> list[dict]:
+    """``terms``, unless they count a current portion twice (#3154): a whole ``LongTermDebt`` holds it, and so does a
+    short-term line that is the filer's ``DebtCurrent``. CSIQ 31 Dec 2021: 1,024.2 + 1,592.9 m, its own combined line
+    2,116.5 m, and the 500.5 m between them is ``LoansPayableCurrent``, which with the noncurrent 523.6 m is the long
+    line. Then the combined line is the total. One that only repeats the long-term line proves nothing (WMT, Snail: the
+    short-term borrowings are left out of it)."""
+    if len(terms) != 2 or terms[0]["field"] != "lt_debt_total":
+        return terms
+    sheet = {f: r["value"] for f, r in out.items() if r["period_end"] == terms[0]["period_end"]}
+    (whole, short), combined = (r["value"] for r in terms), sheet.get(COMBINED_DEBT, 0)
+    portions = [sheet[f] for f in ("lt_debt_current", *FALLBACK_CURRENT_DEBT) if f in sheet]
+    later = [sheet[f] for f in LONG_TERM_DEBT + FALLBACK_LONG_TERM_DEBT if f in sheet]
+    if (_closes(sheet.get("debt_current", 0), short) and combined > whole * (1 + CLOSES)
+            and any(_closes(whole + short - combined, p) and any(_closes(whole - p, n) for n in later)
+                    for p in portions if p > 0)):
+        return [out[COMBINED_DEBT]]
+    return terms
 
 
 def _not_a_part(terms: list[dict], out: dict[str, dict], index: _Index) -> list[dict]:
