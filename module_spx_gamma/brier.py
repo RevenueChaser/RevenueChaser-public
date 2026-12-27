@@ -17,6 +17,7 @@ import logging
 import math
 from datetime import date, timedelta
 
+from ..core import calendar
 from . import store
 from .scenarios import REPORT_AS_OF, realized_class
 
@@ -99,15 +100,24 @@ def load_scores() -> dict:
     return data
 
 
-def target_friday(asof_date: str) -> str:
-    """The Friday whose official close resolves a record made on ``asof_date``.
+def week_close(day: date) -> date:
+    """The last NYSE session of ``day``'s week: its Friday, or the session before a Friday holiday (#3046)."""
+    friday = day + timedelta(days=4 - day.weekday())
+    try:
+        return calendar.previous_trading_day(friday)
+    except ValueError:                     # outside the calendar table only weekends are known
+        return friday
 
-    The 30 Oct report (p.19) resolves a week's scenario set on the NEXT Friday's close: a Friday's record
-    resolves a week later, any other day's on the coming Friday.
+
+def target_day(asof_date: str) -> str:
+    """The session whose official close resolves a record made on ``asof_date``, and whose expiry the board prices.
+
+    The 30 Oct report (p.19) resolves a week's scenario set on the NEXT Friday's close: the record of a week's last
+    session resolves a week later, any other day's on the last session of its own week.
     """
     d = date.fromisoformat(asof_date)
-    ahead = (4 - d.weekday()) % 7 or 7
-    return (d + timedelta(days=ahead)).isoformat()
+    close = week_close(d)
+    return (close if close > d else week_close(d + timedelta(days=7))).isoformat()
 
 
 def _clean_bands(bands: dict | None) -> dict[str, list[float]] | None:
@@ -158,7 +168,7 @@ def record_probs(asof_date: str, probs: dict[str, float], bands: dict | None = N
         "outcome": None,
         "brier": None,
         "rule": current_rule(),
-        "target": target_friday(asof_date),
+        "target": target_day(asof_date),
         "bands": _clean_bands(bands),
     }])
     return load_scores()
@@ -167,8 +177,8 @@ def record_probs(asof_date: str, probs: dict[str, float], bands: dict | None = N
 def _resolving_close(asof_date: str, target: str, closes: dict[str, float]) -> tuple[str, float] | None:
     """The close that resolves a record, or None while its week is still open.
 
-    The target Friday's close when it exists. When that Friday was a market holiday and a later session has
-    closed, the week is over and its last close (after the asof date) resolves it.
+    The target day's close when it exists. When that day has no close (a closure the calendar does not know) and a
+    later session has closed, the week is over and its last close (after the asof date) resolves it.
     """
     if target in closes:
         return target, float(closes[target])
@@ -205,7 +215,7 @@ def score_pending(closes: dict[str, float]) -> dict:
         asof = r.get("date")
         if not bands or not asof:
             continue
-        target = r.get("target") or target_friday(asof)
+        r["target"] = target = target_day(asof)   # a record from before #3046 can hold a holiday as its target
         hit = _resolving_close(asof, target, closes)
         if hit is None:
             continue

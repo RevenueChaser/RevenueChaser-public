@@ -156,10 +156,10 @@ def _universal_om(history: list[dict], cluster: str) -> Tuple[Optional[dict], li
     vote = "mixed"
     if om_delta_pts <= -OM_MAG_DOWN_BEAR:
         vote = "bear"
-        reasons.append(f"GAAP op. margin {om*100:.1f}% vs YoY {om_yoy*100:.1f}% ({om_delta_pts:.1f} pts)")
+        reasons.append(Minus(f"GAAP op. margin {om*100:.1f}% vs YoY {om_yoy*100:.1f}% ({om_delta_pts:.1f} pts)"))
     elif om_delta_pts <= -OM_MAG_DOWN_MILD:
         vote = "bear"
-        reasons.append(f"op. margin down {om_delta_pts:.1f} pts YoY ({om*100:.1f}% vs {om_yoy*100:.1f}%)")
+        reasons.append(Minus(f"op. margin down {-om_delta_pts:.1f} pts YoY ({om*100:.1f}% vs {om_yoy*100:.1f}%)"))
     elif om_delta_pts >= OM_MAG_UP_BULL and recent_med is not None and prior_med is not None and recent_med > prior_med:
         vote = "bull"
         reasons.append(f"op. margin up {om_delta_pts:.1f} pts YoY and last-4 median improving")
@@ -191,6 +191,10 @@ def _universal_om(history: list[dict], cluster: str) -> Tuple[Optional[dict], li
         info["median_drift_down"] = True
 
     return info, reasons, flags
+
+
+class Minus(str):
+    """A reason that took points off."""
 
 
 def _get(row, key: str, default=None):
@@ -259,7 +263,7 @@ def score(ticker: str, cluster: str, fundamentals_history: list[dict],
     if gm is not None and not own_gm:
         signals_avail += 1; signals_total += 1
         if gm > 0.50: pct_score += 10
-        elif gm < 0.10: pct_score -= 10
+        elif gm < 0.10: pct_score -= 10; reasons.append(Minus(f"thin gross margin {gm:.0%}"))
 
     om = _get(latest, "operating_margin")
     if om is not None and not own_om:
@@ -272,8 +276,8 @@ def score(ticker: str, cluster: str, fundamentals_history: list[dict],
     # the cluster score. It never overrides a cluster's own signal, but a
     # >8-pt OM decline floors the result negative — no cluster score can flip it.
     om_info, om_reasons, om_flags = _universal_om(fundamentals_history, cluster)
-    reasons.extend(om_reasons)
     flags.extend(om_flags)
+    before_om = pct_score
     if om_info is not None:
         if om_info["om_pts"] <= -OM_MAG_DOWN_BEAR:
             pct_score = min(pct_score, -30.0)
@@ -282,12 +286,14 @@ def score(ticker: str, cluster: str, fundamentals_history: list[dict],
         elif om_info["vote"] == "bull" and pct_score < 15:
             # the vote's own test: OM up YoY AND the last-4 median above the prior-4 (redesign.md R3; review S2)
             pct_score = max(pct_score, 15.0)
+    # The reported margin comes first where it set the score, else after the cluster's own reasons.
+    reasons = om_reasons + reasons if pct_score != before_om else reasons + om_reasons
 
     # Red flag matching — use exact set intersection
     cluster_flags = set(get_cluster_red_flags(cluster))
     matched = [f for f in flags if f in cluster_flags]
     if matched:
-        reasons.append("RED FLAGS: " + "; ".join(matched))
+        reasons.append(Minus("RED FLAGS: " + "; ".join(matched)))
         pct_score -= len(matched) * 10
 
     # The share of the cluster's signals present: a scorer that counts more signals than its denominator never
@@ -304,6 +310,9 @@ def score(ticker: str, cluster: str, fundamentals_history: list[dict],
         )
 
     pct_score = max(SCORE_RANGE[0], min(SCORE_RANGE[1], pct_score))
+    # The pages show the first reason only: it must fit the sign of the score.
+    if pct_score:
+        reasons.sort(key=lambda why: isinstance(why, Minus) == (pct_score > 0))
 
     return RuleResult(
         score=round(pct_score, 1), available=True, coverage=_quarter_coverage(usable),
@@ -333,7 +342,7 @@ def _score_saas(latest: dict, history: list[dict]) -> Tuple[float, list, list, i
         rev_g = (rev - prev_rev) / abs(prev_rev)
         a += 1
         if rev_g > 0.15: s += 15; r.append(f"rev growth {rev_g:.0%}")
-        elif rev_g < -0.10: s -= 15
+        elif rev_g < -0.10: s -= 15; r.append(Minus(f"revenue down {-rev_g:.0%}"))
 
     # Deferred revenue trend vs revenue trend
     dr = _get(latest, "deferred_revenue")
@@ -342,7 +351,7 @@ def _score_saas(latest: dict, history: list[dict]) -> Tuple[float, list, list, i
         a += 1
         dr_g = (dr - prev_dr) / abs(prev_dr)
         if dr_g > rev_g: s += 25; r.append(f"Deferred rev growth ({dr_g:.0%}) > revenue ({rev_g:.0%})")
-        elif dr_g < rev_g: f.append("deferred_revenue_deceleration"); s -= 15
+        elif dr_g < rev_g: f.append("deferred_revenue_deceleration"); s -= 15; r.append(Minus(f"deferred rev growth ({dr_g:.0%}) below revenue ({rev_g:.0%})"))
 
     # RPO / backlog (only if explicitly available)
     rpo = _get(latest, "rpo")
@@ -353,7 +362,7 @@ def _score_saas(latest: dict, history: list[dict]) -> Tuple[float, list, list, i
         if rev is not None and prev_rev is not None and prev_rev != 0 and rpo_g > rev_g:
             s += 20; r.append("RPO growing faster than revenue")
         elif rev is not None and prev_rev is not None and prev_rev != 0:
-            f.append("rpo_growth_below_revenue_growth"); s -= 15
+            f.append("rpo_growth_below_revenue_growth"); s -= 15; r.append(Minus("RPO growing slower than revenue"))
 
     return s, r, f, a, t
 
@@ -376,8 +385,8 @@ def _score_hardware(latest: dict, history: list[dict]) -> Tuple[float, list, lis
         a += 1
         divergence = _zdivergence(inv_vals, rev_vals)
         if divergence is not None:
-            if divergence > 1.5: f.append("inventory_growth_exceeds_revenue_growth"); s -= 25; r.append(f"Inv-Rev Z-div: {divergence:.1f}σ")
-            elif divergence > 0.5: s -= 10
+            if divergence > 1.5: f.append("inventory_growth_exceeds_revenue_growth"); s -= 25; r.append(Minus(f"Inv-Rev Z-div: {divergence:.1f}σ"))
+            elif divergence > 0.5: s -= 10; r.append(Minus(f"inventory growing faster than revenue ({divergence:.1f}σ)"))
             elif divergence < -0.5: s += 15
 
     rev = _get(latest, "revenue"); prev_rev = _get(prior, "revenue")
@@ -387,14 +396,14 @@ def _score_hardware(latest: dict, history: list[dict]) -> Tuple[float, list, lis
         gm_delta = gm - prev_gm
         rev_delta = (rev - prev_rev) / abs(prev_rev)
         elasticity = gm_delta / max(abs(rev_delta), 0.001)
-        if elasticity < -0.5: f.append("negative_gross_margin_elasticity"); s -= 20; r.append(f"GM elasticity {elasticity:.1f}")
+        if elasticity < -0.5: f.append("negative_gross_margin_elasticity"); s -= 20; r.append(Minus(f"GM elasticity {elasticity:.1f}"))
         elif elasticity > 0.5: s += 15; r.append(f"GM elasticity {elasticity:.1f}")
 
     om = _get(latest, "operating_margin"); prev_om = _get(prior, "operating_margin")
     if om is not None and prev_om is not None:
         a += 1
         delta_om = om - prev_om
-        if delta_om < -0.02: s -= 10
+        if delta_om < -0.02: s -= 10; r.append(Minus(f"operating margin below a year ago ({om:.0%} vs {prev_om:.0%})"))
         elif delta_om > 0.02: s += 10
 
     # Inventory/revenue ratio (working capital risk, not backlog proxy)
@@ -402,7 +411,7 @@ def _score_hardware(latest: dict, history: list[dict]) -> Tuple[float, list, lis
     if inv_now is not None and rev is not None and rev != 0:
         a += 1
         ratio = inv_now / rev
-        if ratio > 0.40: s -= 15; f.append("high_inventory_to_revenue")
+        if ratio > 0.40: s -= 15; f.append("high_inventory_to_revenue"); r.append(Minus(f"inventory is {ratio:.0%} of the quarter's revenue"))
         elif ratio < 0.10: s += 10
 
     return s, r, f, a, t
@@ -414,20 +423,20 @@ def _score_fintech(latest: dict, history: list[dict]) -> Tuple[float, list, list
     if nim is not None:
         a += 1
         if nim > 0.50: s += 15; r.append(f"strong gross margin {nim:.0%}")
-        elif nim < 0.20: f.append("nim_compression"); s -= 15
+        elif nim < 0.20: f.append("nim_compression"); s -= 15; r.append(Minus(f"thin gross margin {nim:.0%}"))
 
     om = _get(latest, "operating_margin")
     if om is not None:
         a += 1
         if om > 0.40: s += 15; r.append(f"efficiency ratio strong ({om:.0%})")
-        elif om < 0.10: f.append("deteriorating_efficiency_ratio"); s -= 15
+        elif om < 0.10: f.append("deteriorating_efficiency_ratio"); s -= 15; r.append(Minus(f"efficiency ratio weak ({om:.0%})"))
 
     receivables = _get(latest, "receivables")
     rev = _get(latest, "revenue")
     if receivables is not None and rev is not None and rev != 0:
         a += 1
         ratio = receivables / rev
-        if ratio > 0.3: f.append("high_receivables"); s -= 15
+        if ratio > 0.3: f.append("high_receivables"); s -= 15; r.append(Minus(f"receivables are {ratio:.0%} of the quarter's revenue"))
         elif ratio < 0.1: s += 10; r.append("low credit exposure")
 
     return s, r, f, a, t
@@ -442,13 +451,13 @@ def _score_crypto(latest: dict, history: list[dict], btc_price: Optional[float])
         a += 1
         rev_g = (rev - prev_rev) / abs(prev_rev)
         if rev_g > 0.20: s += 20; r.append(f"hash-rate driven rev {rev_g:.0%}")
-        elif rev_g < -0.20: f.append("revenue_decline_despite_btc"); s -= 20
+        elif rev_g < -0.20: f.append("revenue_decline_despite_btc"); s -= 20; r.append(Minus(f"revenue down {-rev_g:.0%}"))
 
     gm = _get(latest, "gross_margin")
     if gm is not None:
         a += 1
         if gm > 0.60: s += 15; r.append("efficient mining ops")
-        elif gm < 0.30: f.append("cost_to_mine_rises_faster_than_btc"); s -= 20
+        elif gm < 0.30: f.append("cost_to_mine_rises_faster_than_btc"); s -= 20; r.append(Minus(f"thin mining margin {gm:.0%}"))
 
     cash = _get(latest, "cash_from_operations")
     ta = _get(latest, "total_assets")
@@ -456,7 +465,7 @@ def _score_crypto(latest: dict, history: list[dict], btc_price: Optional[float])
         a += 1
         coverage = cash / ta
         if coverage > 0.30: s += 15; r.append(f"strong BTC/cash reserve ({coverage:.0%})")
-        elif coverage < 0.10: f.append("declining_cash_btc_reserve_coverage"); s -= 15
+        elif coverage < 0.10: f.append("declining_cash_btc_reserve_coverage"); s -= 15; r.append(Minus(f"operating cash is {coverage:.0%} of assets"))
 
     return s, r, f, a, t
 
@@ -472,11 +481,11 @@ def _score_marketplace(latest: dict, history: list[dict]) -> Tuple[float, list, 
     if gm is not None:
         a += 1
         if gm > 0.60: s += 20; r.append(f"high take rate/GM {gm:.0%}")
-        elif gm < 0.20: f.append("take_rate_compression"); s -= 20
+        elif gm < 0.20: f.append("take_rate_compression"); s -= 20; r.append(Minus(f"low take rate/GM {gm:.0%}"))
     if gm is not None and prev_gm is not None:
         a += 1
         delta = gm - prev_gm
-        if delta < -0.02: f.append("margin_compression"); s -= 10
+        if delta < -0.02: f.append("margin_compression"); s -= 10; r.append(Minus(f"GM below a year ago ({gm:.0%} vs {prev_gm:.0%})"))
         elif delta > 0.02: s += 10; r.append(f"GM expansion +{delta:.1%}")
 
     om = _get(latest, "operating_margin")
@@ -503,23 +512,23 @@ def _score_energy(latest: dict, history: list[dict]) -> Tuple[float, list, list,
         a += 1
         rev_g = (rev - prev_rev) / abs(prev_rev)
         if rev_g > 0.10: s += 15; r.append(f"revenue growth {rev_g:.0%}")
-        elif rev_g < -0.10: f.append("revenue_contraction"); s -= 15
+        elif rev_g < -0.10: f.append("revenue_contraction"); s -= 15; r.append(Minus(f"revenue down {-rev_g:.0%}"))
 
     if gm is not None:
         a += 1
         if gm > 0.35: s += 15; r.append(f"strong energy margins {gm:.0%}")
-        elif gm < 0.10: f.append("low_energy_margins"); s -= 10
+        elif gm < 0.10: f.append("low_energy_margins"); s -= 10; r.append(Minus(f"thin energy margins {gm:.0%}"))
 
     if gm is not None and prev_gm is not None and rev is not None and prev_rev is not None and prev_rev != 0:
         a += 1
         elasticity = (gm - prev_gm) / max(abs((rev - prev_rev) / prev_rev), 0.001)
-        if elasticity < -0.5: f.append("negative_gm_elasticity"); s -= 15
+        if elasticity < -0.5: f.append("negative_gm_elasticity"); s -= 15; r.append(Minus(f"GM elasticity {elasticity:.1f}"))
         elif elasticity > 0.5: s += 10; r.append(f"GM elasticity {elasticity:.1f}")
 
     if om is not None:
         a += 1
         if om > 0.20: s += 10; r.append(f"strong operating margin {om:.0%}")
-        elif om < 0.05: f.append("thin_operating_margin"); s -= 10
+        elif om < 0.05: f.append("thin_operating_margin"); s -= 10; r.append(Minus(f"thin operating margin {om:.0%}"))
 
     if cfo is not None and rev is not None and rev != 0:
         a += 1
@@ -536,7 +545,7 @@ def _score_unmapped(latest: dict, history: list[dict]) -> Tuple[float, list, lis
     if gm is not None:
         a += 1
         if gm > 0.40: s += 10; r.append(f"strong GM {gm:.0%}")
-        elif gm < 0.10: s -= 10; f.append("low_gross_margin")
+        elif gm < 0.10: s -= 10; f.append("low_gross_margin"); r.append(Minus(f"low GM {gm:.0%}"))
 
     rev = _get(latest, "revenue")
     prev_rev = _get(prior, "revenue")
@@ -544,7 +553,7 @@ def _score_unmapped(latest: dict, history: list[dict]) -> Tuple[float, list, lis
         a += 1
         rev_g = (rev - prev_rev) / abs(prev_rev)
         if rev_g > 0.15: s += 15; r.append(f"strong rev growth {rev_g:.0%}")
-        elif rev_g < -0.15: f.append("revenue_contraction"); s -= 15
+        elif rev_g < -0.15: f.append("revenue_contraction"); s -= 15; r.append(Minus(f"revenue down {-rev_g:.0%}"))
 
     om = _get(latest, "operating_margin")
     if om is not None:

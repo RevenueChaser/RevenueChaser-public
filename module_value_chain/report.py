@@ -191,8 +191,8 @@ V2_HEAD_PART = "vc-head"
 def v2_head_part(payload: dict) -> dict:
     """``{"vc-head": ...}`` (#2094): the tiles, notes, help sentences, filter meta and call health of v2's Value Chain.
 
-    An allowlist, never "the payload minus its lists": the payload holds ``private_review`` (names waiting for avo's
-    mark), which must never reach a page.
+    An allowlist, never "the payload minus its lists": the payload holds ``private_review`` and
+    ``private_spellings`` (names waiting for avo's mark), which must never reach a page.
     """
     payload = payload or {}
     head = {

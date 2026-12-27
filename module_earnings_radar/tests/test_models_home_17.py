@@ -253,6 +253,7 @@ TRADE_CARD = [
     ("edge_ratio", 0.0),
     ("edge_note", ""),
     ("day_note", ""),
+    ("day_state", ""),
     ("earn_note", ""),
     ("earn_days", "FACTORY:list"),
     ("edge_median_realized", 0.0),

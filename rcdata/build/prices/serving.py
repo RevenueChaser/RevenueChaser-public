@@ -25,8 +25,9 @@
   A name with none yet, or whose bars' newest symbol is another: that row is its ``security_symbol_now``);
 - ``market_cap_daily``: close times shares per security and session, the shares being the bar's own (a history
   source's), else a WRDS source's of that session, else the newest cover on or before the session, moved over the
-  splits between the two; and the issuer's sum over its listed classes, each at its newest cap at most
-  ``ISSUER_WITHIN_DAYS`` old (``issuer_market_cap``; an unlisted class has no price and is not in it). A count of 0
+  splits between the two; and the issuer's sum over its listed **common** classes (``COMMON_CLASS_SQL``: no preferred,
+  note, unit or warrant), each at its newest cap at most ``ISSUER_WITHIN_DAYS`` old (``issuer_market_cap``, NULL for an
+  issuer with no such class; an unlisted class has no price and is not in it). A count of 0
   is none, and an ADR has no cap (its counts are the issuer's ordinary shares; #711, until an ADS ratio is read):
   both keep their row with ``market_cap`` and ``shares`` NULL and ``shares_source`` ``zero_count`` or ``adr_no_ratio``;
 - ``price_revision``: the values a later read replaced (Alpaca's re-read of the last sessions, the monthly WRDS
@@ -45,7 +46,8 @@ a second time), ``price_actions`` (splits and dividends, the amount in today's s
 **What is stored** is today's universe and nothing else (``prices.universe``, avo's rule of 4 Nov 2026): the
 ``_universe`` table is built from the live spine before anything else, and Alpaca's, Compustat's and CRSP's rows are
 each filtered through it. A SPAC, warrant, unit, preferred, closed-end fund or untyped name, a fund under
-``universe.ETF_MIN_AUM`` or of unknown AUM, and every delisted name are therefore absent from every table here.
+``universe.ETF_MIN_AUM`` or of unknown AUM, and every delisted name are therefore absent from every table here, unless
+it is a Compustat class of a stored issuer (MSTR's preferreds): that has its rows, and is not in the issuer's cap.
 
 **Memory**: DuckDB holds a ``PRIMARY KEY``'s index in memory for the whole insert, and ``price_bar_daily`` and
 ``market_cap_daily`` are the two tables with a row per security **and** session. The key stays on (avo, 4 Nov
@@ -62,8 +64,10 @@ from datetime import date
 
 import duckdb
 
+from ....core.identity.types import OPERATING_TYPES
 from ... import ops
 from .. import base, secd
+from ..spine import tier as tier_rule
 from . import KIND, incremental, split_days, stage, universe, wrds_history, yahoo_bars
 from .cover_shares import DEI_SOURCE as DEI
 
@@ -185,7 +189,7 @@ CLOSE_BEFORE_DAYS = 7
 DIVIDEND_BIG_SHARE = 0.2
 DIVIDEND_SHOWN_SHARE = 0.75
 DIVIDEND_REDATED_DAYS = 14
-# The issuer cap of a session counts each listed class at its newest cap at most this many days old (a thin class
+# The issuer cap of a session counts each listed common class at its newest cap at most this many days old (a thin class
 # that did not trade that day still counts): the window ``rcdata.read.latest_market`` reads the newest cap in.
 ISSUER_WITHIN_DAYS = 14
 # How many bars a security the build goes on serving may come out short of the live file before the build is
@@ -920,6 +924,7 @@ class PricesServing:
                                      bars=ALPACA_BARS, actions=ALPACA_ACTIONS, link=wrds_history.PERMNO_LINK,
                                      alias=wrds_history.GVKEY_ALIAS, tick=universe.norm("a.symbol"),
                                      pred=wrds_history.PREDECESSOR))
+        con.execute(f"CREATE OR REPLACE TEMP TABLE _common_class AS {COMMON_CLASS_SQL}")
         self._link_note(ctx, con, found)
         counts = {}
         # A build on the live copy (#446): what it rebuilds is worked out over the whole identity just built, and
@@ -1822,6 +1827,31 @@ ISSUER_SQL = """
     SELECT DISTINCT d.gvkey || ':' || d.iid, gv.cik FROM stg_wrds_secd d JOIN gv USING (gvkey)
     WHERE d.gvkey || ':' || d.iid NOT IN (SELECT security_id FROM stg_spine WHERE security_id IS NOT NULL)"""
 
+# The spine types whose listed shares are the company's common stock, so their caps add up to the issuer's (#2987): MSTR
+# read 38.5 bn instead of 26.5 with its four preferreds in the sum. Known common types are let in, never known others
+# kept out: the spine types some listed notes ``etp``. A SPAC's share and a closed-end fund's are common stock too. No
+# ADR: its count is the issuer's ordinary shares (``adr_no_ratio``), and a depositary class the spine lacks has no such
+# mark.
+COMMON_TYPES = (OPERATING_TYPES - {"adr"}) | {"spac", "cef"}
+
+
+def _in(values) -> str:
+    return ", ".join(f"'{v}'" for v in sorted(values))
+
+
+# ``_common_class``: the stored securities that count in ``issuer_market_cap``. The spine's type decides; a class the
+# spine lacks (BRK-A) or leaves untyped goes by Compustat's own issue type (``comp.security.tpci``). One with neither
+# does not count.
+COMMON_CLASS_SQL = f"""
+    SELECT security_id FROM _universe WHERE security_id IN (
+        SELECT security_id FROM stg_spine WHERE security_type IN ({_in(COMMON_TYPES)})
+        UNION ALL
+        SELECT gvkey || ':' || iid FROM stg_wrds_tpci
+        WHERE tpci IN ({_in(code for code, t in tier_rule.TPCI_TYPES.items() if t in COMMON_TYPES)})
+          AND gvkey || ':' || iid NOT IN (
+              SELECT security_id FROM stg_spine WHERE security_id IS NOT NULL
+              AND security_type NOT IN ({_in(t for t in tier_rule.UNTYPED if t)})))"""
+
 MARKET_CAP_SQL = f"""
     WITH o AS (SELECT security_id, as_of, value, source FROM shares_class WHERE measure = 'outstanding'
                QUALIFY row_number() OVER (PARTITION BY security_id, as_of ORDER BY fetched_at DESC) = 1),
@@ -1868,7 +1898,8 @@ MARKET_CAP_SQL = f"""
                            WHEN own IS NOT NULL THEN session_date ELSE cover_as_of END AS shares_as_of,
                       CASE WHEN NOT adr THEN close * shares END AS market_cap, coalesce(issuer, security_id) AS iss
                FROM a),
-         -- Each class of the issuer at its newest cap on or before the session, if at most ISSUER_WITHIN_DAYS old:
+         -- Each common class (``_common_class``) of the issuer at its newest cap on or before the session, if at most
+         -- ISSUER_WITHIN_DAYS old:
          -- a class with no bar that day (GOOG on a day GOOGL traded) still counts; a row with no cap is none.
          -- ``k`` carries the first and last session each class has a cap for, so a class is joined only to the
          -- sessions where its newest cap can still be in the window (#1144): a class that last priced in 2015 was
@@ -1877,7 +1908,7 @@ MARKET_CAP_SQL = f"""
          -- ASOF join finds nothing before ``lo`` and ``i`` keeps nothing after ``hi`` + the window.
          -- A predecessor's class (AZN's ADS, #2335) is not a class of its own: its cap is its successor's now.
          k AS (SELECT iss, security_id AS cls, min(session_date) AS lo, max(session_date) AS hi
-               FROM c WHERE market_cap IS NOT NULL
+               FROM c WHERE market_cap IS NOT NULL AND security_id IN (SELECT security_id FROM _common_class)
                  AND security_id NOT IN (SELECT gid FROM {wrds_history.PREDECESSOR}) GROUP BY ALL),
          g AS (SELECT c.security_id, c.session_date, k.cls FROM c JOIN k USING (iss)
                WHERE c.session_date >= k.lo
@@ -1889,7 +1920,7 @@ MARKET_CAP_SQL = f"""
                       sum(market_cap) FILTER (WHERE date_diff('day', cap_day, session_date) <= {{within}})
                           AS issuer_market_cap
                FROM p GROUP BY ALL)
-    -- LEFT JOIN, not JOIN: ``k`` now holds only the classes with a cap, so an issuer with none has no ``i`` row.
+    -- LEFT JOIN, not JOIN: ``k`` now holds only the common classes with a cap, so an issuer with none has no ``i`` row.
     -- On the old ``k`` every row's own class was in it, so the inner join dropped nothing; this keeps that true
     -- (the store narrows nothing, S18) and leaves ``issuer_market_cap`` NULL, which is what the filter's empty
     -- sum gave before.
