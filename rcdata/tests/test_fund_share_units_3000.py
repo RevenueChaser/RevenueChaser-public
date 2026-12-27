@@ -63,13 +63,14 @@ def test_a_count_too_large_is_put_right_beside_a_period_that_agrees():
 
 def test_the_figure_that_is_out_of_scale_is_found_by_the_filers_other_periods():
     """Each filer's second quarter has a net income over EPS a thousand or a million times off its count, and each time
-    another figure is the wrong one."""
+    another figure is the wrong one. Beside no other period, a count of 910 million is not taken for thousands."""
     before = _q(544e6, 0.60, 907e6, 5.3e9)
     seen = {
         "count": _counts({"2022-06-30": before, "2022-09-30": _q(544e6, 0.60, 910.0, 5.3e9)}),
         "eps": _counts({"2022-06-30": before, "2022-09-30": _q(544e6, 600_000, 910e6, 5.3e9)}),       # Halliburton
         "profit": _counts({"2022-06-30": before, "2022-09-30": _q(544e9, 0.60, 910e6, 5.3e9)}),
-        "profit, no other period": _counts({"2022-09-30": _q(544e9, 0.60, 910e6, 5.3e9)})}
+        "profit, no other period": _counts({"2022-09-30": _q(544e9, 0.60, 910e6, 5.3e9)}),
+        "eps, no other period": _counts({"2022-09-30": _q(544e6, 0.0006, 910e6, 5.3e9)})}
     assert {k: v["2022-09-30"] for k, v in seen.items()} == {k: 910e6 for k in seen}
 
 

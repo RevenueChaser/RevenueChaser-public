@@ -57,19 +57,29 @@ def test_a_share_count_in_thousands_proves_the_same():
     assert _quarterly(_fusemachines({(2025, 2): (0.007713, -0.49)}))["2025-06-30"] == -3.786
 
 
+def test_of_two_figures_a_thousand_times_apart_the_eps_proves_the_one_it_gives_as_it_stands():
+    """Day One's year 2022 has a net loss filed as -142,181 m beside a group's loss of -142.181 m. The other way round the
+    filed line is the right one."""
+    def shown(filed: float, group: float) -> float:
+        return _quarterly(_filer({(2026, 3): (65.466, -2.17)}, **{
+            OWN: [_quarter(2026, 3, filed)], GROUP: [_quarter(2026, 3, group)], LINE: [_quarter(2026, 3, group)]}))["2026-09-30"]
+    assert (shown(-142_181.0, -142.181), shown(-142.181, -142_181.0)) == (-142.181, -142.181)
+
+
 def test_less_the_minority_part_when_that_is_what_the_eps_stands_on():
     """NextDecade files the group's loss under both tags; its EPS stands on the loss less the minority part."""
     facts = _filer({(2026, 1): (264.908, -0.51)}, **{OWN: _quarters(2026, -195.04), GROUP: _quarters(2026, -195.04),
                                                      PART: _quarters(2026, -58.634), LINE: _quarters(2026, -136.406)})
     rec = _q(facts)["2026-03-31"]
     assert round(rec["net_income"], 3) == -136.406 and rec["net_income_from"] == se.LESS_MINORITY
+    assert "net_income" in rec["derived"]      # its filing shows -195.04
 
 
 def test_a_filed_line_the_filers_other_figures_explain_stands():
     """DMC Global: the filed 9.708 is 12.071 less the minority part 2.363, and its EPS counts a redemption value too.
     Evolent Health: the filed -20.864 less preferred dividends is what it files as the group's loss. FF EAI: the filed
-    -16.966 is the loss before tax less the tax, which its ``ProfitLoss`` is not. Avalanche Treasury: its second 10-Q
-    restated the shell's first quarter, which the EPS line does not show."""
+    -16.966 is the loss before tax less the tax, which its ``ProfitLoss`` is not; PTC files no tax at all. Avalanche
+    Treasury: its second 10-Q restated the shell's first quarter, which the EPS line does not show."""
     kept = {
         "DMC Global": _filer({(2026, 3): (20.252, 0.59)}, **{
             OWN: [_quarter(2026, 3, 9.708)], GROUP: [_quarter(2026, 3, 12.071)], PART: [_quarter(2026, 3, 2.363)],
@@ -80,6 +90,9 @@ def test_a_filed_line_the_filers_other_figures_explain_stands():
         "FF EAI": _filer({(2026, 3): (20.0, -0.976)}, **{
             OWN: [_quarter(2026, 3, -16.966)], GROUP: [_quarter(2026, 3, -19.529)], LINE: [_quarter(2026, 3, -19.529)],
             PRETAX: [_quarter(2026, 3, -16.966)], TAX: [_quarter(2026, 3, 0.0)]}),
+        "PTC": _filer({(2026, 3): (20.0, -3.3216)}, **{
+            OWN: [_quarter(2026, 3, -51.574)], GROUP: [_quarter(2026, 3, -66.432)], LINE: [_quarter(2026, 3, -66.432)],
+            PRETAX: [_quarter(2026, 3, -51.574)]}),
         "Avalanche Treasury": _filer({(2026, 3): (0.001, -139.64)}, **{
             OWN: [_quarter(2026, 3, -0.13964), _quarter(2026, 3, -26.780, "2026-12-19", "later")],
             GROUP: [_quarter(2026, 3, -0.13964)], LINE: [_quarter(2026, 3, -0.13964)]})}
@@ -87,8 +100,8 @@ def test_a_filed_line_the_filers_other_figures_explain_stands():
     # The last is the same picture with nothing that explains the filed line: it does give way.
     shown["neither"] = _quarterly(_filer({(2026, 3): (20.252, 0.59)}, **{
         OWN: [_quarter(2026, 3, 9.708)], GROUP: [_quarter(2026, 3, 12.071)], LINE: [_quarter(2026, 3, 12.071)]}))["2026-09-30"]
-    assert shown == {"DMC Global": 9.708, "Evolent Health": -20.864, "FF EAI": -16.966, "Avalanche Treasury": -26.780,
-                     "neither": 12.071}
+    assert shown == {"DMC Global": 9.708, "Evolent Health": -20.864, "FF EAI": -16.966, "PTC": -51.574,
+                     "Avalanche Treasury": -26.780, "neither": 12.071}
 
 
 def test_a_period_whose_own_eps_gives_the_filed_line_stands_beside_one_that_is_put_right():

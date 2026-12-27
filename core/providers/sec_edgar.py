@@ -1155,9 +1155,14 @@ def _per_share_profit(facts_fn, facts: dict):
     return said
 
 
-def _agrees(said: tuple[float, float], value: float) -> bool:
-    """Whether the EPS gives ``value``. The count may be filed in thousands or millions (#3000)."""
-    return any(abs(said[0] * scale - value) <= said[1] * scale for scale in (1, *SHARE_SCALES))
+def _agrees(said: tuple[float, float], *values: float) -> list[bool]:
+    """Which of ``values`` the EPS gives. The count may be filed in thousands or millions (#3000), but only where it gives
+    none of them as it stands: Day One's year 2022 is filed as -142,181 m and as -142 m, and its EPS says the second."""
+    for scales in ((1,), SHARE_SCALES):
+        given = [any(abs(said[0] * scale - value) <= said[1] * scale for scale in scales) for value in values]
+        if any(given):
+            break
+    return given
 
 
 def _equal(a: float, b: float) -> bool:
@@ -1208,12 +1213,13 @@ def _contradicted(facts_fn, facts: dict):
                     (f.get("start"), f.get("end")) == (fact.info["start"], fact[1])
                     and _equal(to_float(f.get("val")) or 0, line[0]) for f in _gaap(facts)["NetIncomeLoss"]["units"]["USD"])):
             continue      # restated by a later 10-Q of the year; a later 10-K or 10-K/A repeats an old year wrongly
-        profit = [p[0] - t[0] for p in _parts_of([before_tax], period, group) for t in _parts_of([tax], period, group)]
+        taxed = sum(t[0] for t in _parts_of([tax], period, group))      # a filer without tax files none (PTC, 2013)
+        profit = [p[0] - taxed for p in _parts_of([before_tax], period, group)]
         if profit and not _equal(group[0], profit[0]) and any(
                 _equal(fact[0] + part, profit[0]) for part in (0, *(group[0] - r[0] for r in rests))):
             continue      # ``ProfitLoss`` holds more than the profit
         says = said(period, fact)
-        filed, other = (says and _agrees(says, value) for value in (fact[0], found[0]))
+        filed, other = _agrees(says, fact[0], found[0]) if says else (False, False)
         if other and not filed:
             proven[period] = found
         elif not says or filed and other:
@@ -1313,7 +1319,9 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
     eps_lines, preferred = ([facts_fn(facts, [tag], "USD") for tag in tags] for tags in (_EPS_LINES, _PREFERRED))
     right, source, swapped = _put_right(facts)[facts_fn is _quarterly_facts]
     plain = [{p: f for p, f in one.items() if p not in swapped} for one in plain]
-    out, source = {**own, **right}, {p: source.get(p, LESS_MINORITY) for p in right}
+    source = {p: source.get(p, LESS_MINORITY) for p in right}
+    # ``derived`` where it is not the line its filing shows: that report still files the other figure as ``NetIncomeLoss``.
+    out = {**own, **{p: f if source[p] == GROUP_ALONE else _Fact(*f, {**f.info, "derived": True}) for p, f in right.items()}}
 
     def of(series: list[dict], period: str) -> list[_Fact]:
         return [f for one in series if (f := one.get(period)) and _same_span(f, whole[period])]

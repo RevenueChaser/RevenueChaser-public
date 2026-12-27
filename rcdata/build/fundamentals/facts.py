@@ -102,9 +102,9 @@ YEAR_DEBT_DAYS, YEAR_DEBT_TIMES = 400, 2
 DEBT_TAGS = tuple(sorted({c for f in DEBT_LINES + FALLBACK_DEBT_LINES + PROOF_LINES + (COMBINED_DEBT,)
                           for c in sec_edgar.CONCEPTS[f][0]} | {COMMERCIAL_PAPER, WHOLE_LONG_TERM_DEBT}))
 # #3000: how near two share counts of one filer lie, how many days from a period its cover page may be dated, the profit
-# too large to be in the right unit beside revenue and assets, and the fewest shares a count is put right to where no
-# other figure of the filer speaks (``_share_units``).
-NEAR_COUNT, COVER_DAYS, PROFIT_OVER_SIZE, LEAST_SHARES = 4, 200, 10, 1e5
+# too large to be in the right unit beside revenue and assets, and, where no other figure of the filer speaks, the fewest
+# shares a count is put right to and the count that is no longer taken for thousands or millions (``_share_units``).
+NEAR_COUNT, COVER_DAYS, PROFIT_OVER_SIZE, LEAST_SHARES, WHOLE_COUNT = 4, 200, 10, 1e5, 1e6
 # #2749: what marks a filer as a property owner, and the lines its ``OperatingIncomeLoss`` is held against.
 PROPERTY_TAGS = ("RealEstateInvestmentPropertyNet", "RealEstateInvestmentPropertyAtCost",
                  "RealEstateInvestmentPropertyAccumulatedDepreciation")
@@ -899,8 +899,9 @@ def _share_units(rows: list[dict], counts: dict, covers: list[tuple] = ()) -> No
     the nearest periods before and after where the three agree say it in the same way (Halliburton, September 2022: EPS
     filed as 600,000), without those their own cover page contradicts (Great Southern, September 2019: profit and count
     both in thousands). Where they say neither, or there are none, a count too small is put right unless the profit is what is out
-    of scale (above ``PROFIT_OVER_SIZE`` times both revenue and assets) or the corrected count is no more than
-    ``LEAST_SHARES`` (a company before its listing has 100 shares); a count too large is left. A reverse split keeps its
+    of scale (above ``PROFIT_OVER_SIZE`` times both revenue and assets), the corrected count is no more than
+    ``LEAST_SHARES`` (a company before its listing has 100 shares) or the filed one is ``WHOLE_COUNT`` or more (then the
+    EPS or the profit can as well be the wrong one); a count too large is left. A reverse split keeps its
     counts: net income over EPS is each of them.
 
     Any other count follows when its nearest neighbours, once put right, are all the same scale away: no EPS beside it, or
@@ -964,7 +965,7 @@ def _share_units(rows: list[dict], counts: dict, covers: list[tuple] = ()) -> No
         if corrected != as_filed:
             put = corrected
         else:
-            put = scale > 1 and sound and filed * scale > LEAST_SHARES
+            put = scale > 1 and sound and filed < WHOLE_COUNT and filed * scale > LEAST_SHARES
         if put:
             scaled(count, scale)
             held.append((end, count["value"]))
