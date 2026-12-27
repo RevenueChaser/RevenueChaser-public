@@ -615,10 +615,10 @@ def test_a_class_share_that_is_not_served_takes_its_spot_from_the_dotted_stock_s
     assert "ZQB-B" in {r["ticker"] for r in _table_rows("iv_daily")}
 
 
-def _late(root: str) -> None:
+def _late(root: str, stems=("eod", "oi")) -> None:
     """``root``'s answers fetched by hand after the evening (``far.late_files``), its call's volume 15 and OI 77."""
     folder = base.raw_root() / "thetadata" / "far_contracts_missing" / D.isoformat()
-    for stem in ("eod", "oi"):
+    for stem in stems:
         text = base.read_raw(far.answer_path(D, stem)).decode()
         header, *rows = text.splitlines()
         row = next(r for r in rows if r.startswith('"BBB"')).replace('"BBB"', f'"{root}"')
@@ -648,7 +648,20 @@ def test_late_answers_of_a_typed_session_type_those_roots_alone(monkeypatch):
         assert [r for r in now if r["ticker"] != "CCC"] == rows, table
         assert {r["ticker"] for r in now} - {r["ticker"] for r in rows} == {"CCC"}, table
     typed = base.read_raw_json(oc.typed_path(D))
-    assert typed["late"] == 1 and typed["iv"] == len(before["iv_daily"]) + 1
+    assert typed["late"] == 2 and typed["iv"] == len(before["iv_daily"]) + 1
+
+
+def test_a_late_open_interest_that_comes_after_its_end_of_day_answer_is_typed(monkeypatch):
+    monkeypatch.setitem(STOCK_CLOSE, "CCC", "99.5")
+    _late("CCC", ("eod",))
+    with _ctx(_handler()[0]) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    assert _liquidity(D)["CCC"][0]["call_open_interest"] in (None, 0) and not oc.needs_typing(D)
+    _late("CCC", ("oi",))
+    assert oc.needs_typing(D)
+    with _ctx(_handler()[0]) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    assert _liquidity(D)["CCC"][0]["call_open_interest"] == 77 and not oc.needs_typing(D)
 
 
 def test_late_answers_held_before_the_first_typing_are_typed_with_the_session():

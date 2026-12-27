@@ -86,7 +86,6 @@ READ_FROM = dtime(17, 20)       # New York on D: after the 17:15 end-of-day repo
 #: A session with fewer IV names than this share of the session before is an open build issue (#3161: 17 Dec 2026 kept
 #: 0.89 of them and nothing said so; every other session of 8 to 24 Dec kept 0.96 or more).
 NAMES_KEPT_MIN = 0.95
-NAMES_KEPT_SESSIONS = 20
 ISSUE = "names_dropped"
 WORKERS = thetadata.SLOTS
 RUN_BUDGET_S = 45 * 60          # a pass stops asking here; the next pass goes on where it stopped (as the Alpaca chain)
@@ -215,8 +214,13 @@ def needs_typing(session: date) -> bool:
 
 
 def late_pending(session: date, typed: dict) -> bool:
-    """The session has late end-of-day answers (``far.late_files``) that ``typed`` does not count."""
-    return len(far.late_files(session, "eod")) != typed.get("late", 0)
+    """The session has late answers (``far.late_files``) that ``typed`` does not count."""
+    return late_count(session) != typed.get("late", 0)
+
+
+def late_count(session: date) -> int:
+    """Both kinds: an open interest that comes after its end-of-day answer was typed is typed too."""
+    return sum(len(far.late_files(session, stem)) for stem in far.STEMS)
 
 
 def _csv(path: Path) -> list[dict[str, str]]:
@@ -618,7 +622,7 @@ class ThetaDataOptionChain:
             late_only = (typed is not None and {"liquidity", "iv", "derived"} <= set(typed)
                          and late_pending(session, typed))
             before = typed if late_only else {}
-            late = len(far.late_files(session, "eod"))
+            late = late_count(session)
             plan = base.read_raw_json(plan_path(session))
             etfs = set(plan["etfs"])
             served = alpaca_chain.watch_earnings_served(session)
@@ -764,11 +768,11 @@ def evening_report(session: date) -> str:
 
 
 def names_dropped() -> list[tuple[str, str, str]]:
-    """``(kind, session, detail)`` per session of the newest ``NAMES_KEPT_SESSIONS`` typed ones that holds fewer IV names
-    than ``NAMES_KEPT_MIN`` of the session before it."""
+    """``(kind, session, detail)`` per typed session that holds fewer IV names than ``NAMES_KEPT_MIN`` of the session
+    before it: every session, so an issue closes only when the names are back."""
     root = base.raw_root() / "thetadata" / "option_chain"
     held = [(p.parent.name, base.read_raw_json(p).get("iv"))
-            for p in sorted(root.glob("*/typed.json.gz"))[-NAMES_KEPT_SESSIONS:]]
+            for p in sorted(root.glob("*/typed.json.gz"))]
     return [(ISSUE, day, f"{day}: {n:,} names with an IV, {before:,} on {prev}")
             for (prev, before), (day, n) in zip(held, held[1:]) if before and n is not None and n < NAMES_KEPT_MIN * before]
 
