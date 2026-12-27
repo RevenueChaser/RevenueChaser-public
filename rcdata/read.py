@@ -947,7 +947,7 @@ def shares(security_ids: Iterable[str], measure: str | None = None, start=None, 
 
 def market_cap(security_ids: Iterable[str], start=None, end=None) -> list[dict]:
     """``market_cap_daily`` rows of ``security_ids`` with ``start <= session_date <= end``, by security and session:
-    the nominal close times the shares of that day, and the issuer's sum over its listed classes."""
+    the nominal close times the shares of that day, and the issuer's sum over its listed common classes."""
     ids = _ids(security_ids)
     if not ids:
         return []
@@ -968,7 +968,7 @@ _TRADED = "NOT (b.open IS NULL AND b.volume IS NULL)"
 def latest_market(tickers: Iterable[str]) -> dict[str, dict]:
     """``{ticker: row}`` for the tickers (upper-cased, the SEC form ``BRK-B``) a security trades under now: its newest
     nominal close (``price``, ``price_session``) and its newest market cap (``market_cap``, the class's own;
-    ``issuer_market_cap``, the sum over the issuer's listed classes; ``cap_session``), each only when it is at most
+    ``issuer_market_cap``, the sum over the issuer's listed common classes; ``cap_session``), each only when it is at most
     ``LATEST_WITHIN_DAYS`` before the store's newest session. A bar with no shares has a price and no cap (None). Of
     two securities whose newest symbol is the ticker, the one with the newer bar, as ``security_ids``. A carried-forward
     row (open and volume both NULL) is not a session bar (#2189)."""
