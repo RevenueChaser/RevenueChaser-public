@@ -82,7 +82,7 @@ FALLBACK_WHOLE_DEBT = ("debt_and_lease_total", "convertible_debt", "convertible_
                        "secured_debt", "notes_payable", "line_of_credit", "other_lt_debt")
 FALLBACK_LONG_TERM_DEBT = ("convertible_debt_noncurrent", "senior_notes_noncurrent", "loans_payable_noncurrent",
                            "secured_debt_noncurrent", "bank_loans_noncurrent", "line_of_credit_noncurrent",
-                           "other_lt_debt_noncurrent")
+                           "other_lt_debt_noncurrent", "notes_and_loans_noncurrent")
 FALLBACK_CURRENT_DEBT = ("line_of_credit_current", "loans_payable_current", "senior_notes_current",
                          "notes_payable_current",
                          # #737 item 3: three current spellings TR, CUE and DUOT tag (measured 13 Nov 2026).
@@ -1004,6 +1004,13 @@ def _lines_on_one_sheet(out: dict[str, dict], index: _Index, balance_end: str | 
         # ``ConvertibleDebt`` 300 and ``ConvertibleDebtNoncurrent`` 280 and no current tag at all states its whole
         # debt only in the first, and reading the second would quietly drop the 20 due within the year.
         whole = _best_of(lines, FALLBACK_WHOLE_DEBT)
+        # #3098: all long-term notes and loans stand above the "whole" line only when that one is a single issue (ORCL
+        # 30 Nov 2026: 124.9 bn beside senior notes of 9.95 bn). A bank tags the loans it GAVE with it (PEBK: 1.1 bn).
+        if _tagged(index, "Deposits", balance_end):
+            lines.pop("notes_and_loans_noncurrent", None)
+        loans = lines.get("notes_and_loans_noncurrent")
+        if loans and whole and loans["value"] > whole["value"]:
+            whole = None
         if whole is None:
             long_term = _best_of(lines, FALLBACK_LONG_TERM_DEBT) or _zero_long_term(lines, current)
     if long_term is not None:
