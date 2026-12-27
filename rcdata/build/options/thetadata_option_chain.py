@@ -17,11 +17,11 @@ names only, 23:32: "A").
      ``underlying_price`` (the underlying's last at about 16:04).
 3. **Every other root** asks one call, the underlying's ``stock/history/eod`` of D (its close, ``stock_close``), and
    otherwise reads the whole-market ``eod`` and ``open_interest`` answers that
-   ``thetadata/far_contracts`` fetched for D (every root with a far contract, every expiration; 1,913,949 contracts
+   ``thetadata/far_contracts`` fetched for D (every listed root, every expiration; 1,913,949 contracts
    for 2026-12-10 in about 6 minutes), with the closing bid and ask of the ``eod`` row (avo 11 Dec 2026 08:26
    Amsterdam, "B", after the 500-root measurement: ``greeks/eod`` takes about two minutes a root, some 41 hours for
-   the whole market, and ``at_time/quote`` about a minute a call). shortcut: a root with no contract
-   ``far_contracts.MIN_DTE`` days out is not in those answers and has no row; ask its ``eod`` here if one is needed.
+   the whole market, and ``at_time/quote`` about a minute a call). Late answers (``far.late_files``, #3161) that come
+   after the session was typed are typed on the next pass, those roots alone: the rows already stored stay.
 
 Every answer is its own raw file, ``raw/thetadata/option_chain/<D>/<stem>/<ROOT>.csv.gz`` (an empty file for a 472:
 the root has no data of that kind), so a pass that stops on ``RUN_BUDGET_S`` or a failed root goes on where it
@@ -71,6 +71,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
+from ... import ops
 from .. import base, thetadata
 from . import KIND, alpaca_chain, chain_derived, ibkr_spx_chain, names, tables, thetadata_spx_chain
 from . import thetadata_far_contracts as far
@@ -82,6 +83,11 @@ ROW_SOURCE = "thetadata"
 TABLE_NAME = "thetadata_option_chain"
 OWNED = ("option_quote",)
 READ_FROM = dtime(17, 20)       # New York on D: after the 17:15 end-of-day report
+#: A session with fewer IV names than this share of the session before is an open build issue (#3161: 17 Dec 2026 kept
+#: 0.89 of them and nothing said so; every other session of 8 to 24 Dec kept 0.96 or more).
+NAMES_KEPT_MIN = 0.95
+NAMES_KEPT_SESSIONS = 20
+ISSUE = "names_dropped"
 WORKERS = thetadata.SLOTS
 RUN_BUDGET_S = 45 * 60          # a pass stops asking here; the next pass goes on where it stopped (as the Alpaca chain)
 STEMS = ("quote", "oi", "greeks")
@@ -174,10 +180,6 @@ def by_hand(session: date) -> bool:
     return by_hand_path(session).exists()
 
 
-def roots_of(list_rows: list[dict[str, str]]) -> list[str]:
-    return sorted({r["symbol"] for r in list_rows if r.get("symbol")})
-
-
 def cutoff_of(session: date, root: str, etfs: set[str]) -> datetime:
     """The root's quote cutoff: 16:15 New York for an ETF of ``my_universe``, else 16:00."""
     return alpaca_chain.close_of(session, alpaca_chain.spine_ticker(root) in etfs)
@@ -202,13 +204,19 @@ def stock_close(session: date, root: str) -> float | None:
 def needs_typing(session: date) -> bool:
     """A done session not typed yet, or typed before ``option_expiry_liquidity``/``iv_daily`` (12-13 Dec 2026) or the
     derived UW tables (``chain_derived``, #2017/#2019) and now due to be typed again. A session typed before the
-    liquidity/iv rows waits until every stock close is held; one holding both only lacks the derived rows."""
+    liquidity/iv rows waits until every stock close is held; one holding both lacks the derived rows, or late answers
+    came since (``late_pending``)."""
     if not typed_path(session).exists():
         return True
     typed = base.read_raw_json(typed_path(session))
     if {"liquidity", "iv"} <= set(typed):
-        return "derived" not in typed
+        return "derived" not in typed or late_pending(session, typed)
     return not missing(session, base.read_raw_json(plan_path(session)))
+
+
+def late_pending(session: date, typed: dict) -> bool:
+    """The session has late end-of-day answers (``far.late_files``) that ``typed`` does not count."""
+    return len(far.late_files(session, "eod")) != typed.get("late", 0)
 
 
 def _csv(path: Path) -> list[dict[str, str]]:
@@ -229,21 +237,26 @@ def _has_rows(path: Path) -> bool:
         return bool(f.readline().strip())
 
 
-def far_answers(session: date):
+def far_answers(session: date, late_only: bool = False):
     """``(root, answers)`` per root of ``thetadata/far_contracts``' whole-market ``eod`` and ``open_interest`` of
     ``session``, in root order, ``answers`` shaped as ``root_rows`` reads them (the ``eod`` row in the place of the
     greeks/eod row: the same end-of-day fields, no greeks). Read through DuckDB, sorted, a batch at a time: the
-    answers hold about two million contracts."""
-    eod, oi = far.answer_path(session, "eod"), far.answer_path(session, "oi")
-    if not _has_rows(eod):
+    answers hold about two million contracts. ``late_only``: the late answers alone (``far.late_files``)."""
+    def files(stem: str) -> str | None:
+        own = far.answer_path(session, stem)
+        held = [*([own] if not late_only and _has_rows(own) else []), *far.late_files(session, stem)]
+        return f"[{', '.join(base.sql_path(p) for p in held)}]" if held else None
+
+    eod, oi = files("eod"), files("oi")
+    if eod is None:
         return
     cols = ", ".join(f'e."{c}"' for c in FAR_COLUMNS)
-    join = (f"LEFT JOIN read_csv({base.sql_path(oi)}, all_varchar = true) o "
-            'USING (symbol, expiration, strike, "right")') if _has_rows(oi) else ""
+    join = (f"LEFT JOIN read_csv({oi}, all_varchar = true) o "
+            'USING (symbol, expiration, strike, "right")') if oi else ""
     con = base.scratch_con()
     try:
         cur = con.execute(f"SELECT {cols}, {'o.open_interest' if join else 'NULL'} "
-                          f"FROM read_csv({base.sql_path(eod)}, all_varchar = true) e {join} ORDER BY e.symbol")
+                          f"FROM read_csv({eod}, all_varchar = true) e {join} ORDER BY e.symbol")
         root, eods, ois = None, [], []
         while batch := cur.fetchmany(50_000):
             for row in batch:
@@ -431,8 +444,8 @@ def _derive(session: date, served: set[str]) -> list[Path] | None:
     return chain_derived.derive_session(session, sets, reports)
 
 
-def _derived_count(paths: list[Path]) -> int:
-    """The rows of the derived partitions ``paths`` hold."""
+def _row_count(paths: list[Path]) -> int:
+    """The rows the partitions ``paths`` hold."""
     if not paths:
         return 0
     con = base.scratch_con()
@@ -479,7 +492,7 @@ class ThetaDataOptionChain:
             return base.read_raw_json(plan_path(session))
         r = thetadata.get(ctx, "option/list/contracts/quote", {"date": session.strftime("%Y%m%d")})
         state["calls"] += 1
-        roots = roots_of(thetadata.rows(r))
+        roots = far.listed_roots(thetadata.rows(r))
         if not roots:
             return None
         from ... import read
@@ -599,8 +612,13 @@ class ThetaDataOptionChain:
                 if derived_paths is None:
                     continue
                 out += derived_paths
-                base.write_raw_json(typed_path(session), {**typed, "derived": _derived_count(derived_paths)})
+                base.write_raw_json(typed_path(session), {**typed, "derived": _row_count(derived_paths)})
                 continue
+            # Typed already and only late answers are new: those roots alone, so no stored row changes (#3161).
+            late_only = (typed is not None and {"liquidity", "iv", "derived"} <= set(typed)
+                         and late_pending(session, typed))
+            before = typed if late_only else {}
+            late = len(far.late_files(session, "eod"))
             plan = base.read_raw_json(plan_path(session))
             etfs = set(plan["etfs"])
             served = alpaca_chain.watch_earnings_served(session)
@@ -635,11 +653,21 @@ class ThetaDataOptionChain:
                 if rows[0]["ticker"] in served:
                     quotes.extend(quote_rows(rows))
 
-            for root in sorted(quoted):
+            for root in () if late_only else sorted(quoted):
                 typed(root, {s: _csv(answer_path(session, s, root)) for s in STEMS})
-            for root, answers in far_answers(session):
+            for root, answers in far_answers(session, late_only):
                 if root not in quoted:
                     typed(root, answers)
+            if sums:
+                out += tables.upsert(SOURCE, tables.OPTION_EXPIRY_LIQUIDITY, sums)
+            if ivs:
+                out += tables.upsert(SOURCE, tables.IV_DAILY, ivs)
+            if late_only:                     # option_quote and the derived tables stay as the evening left them
+                base.write_raw_json(typed_path(session), {
+                    **before, "late": late, "late_contracts": contracts,
+                    "liquidity": _row_count([tables.partition_path(SOURCE, tables.OPTION_EXPIRY_LIQUIDITY.name, session)]),
+                    "iv": _row_count([tables.partition_path(SOURCE, tables.IV_DAILY.name, session)])})
+                continue
             # A served name Alpaca holds and ThetaData does not (a root spelled otherwise) would vanish from the
             # session, which the owner order serves from ThetaData alone: then the session stays Alpaca's.
             con = base.scratch_con()
@@ -652,17 +680,13 @@ class ThetaDataOptionChain:
                                  f"watch + earnings names ({', '.join(lacking[:10])})")
             elif quotes:
                 out += tables.upsert(SOURCE, tables.OPTION_QUOTE, quotes)
-            if sums:
-                out += tables.upsert(SOURCE, tables.OPTION_EXPIRY_LIQUIDITY, sums)
-            if ivs:
-                out += tables.upsert(SOURCE, tables.IV_DAILY, ivs)
             derived_paths = _derive(session, served)
             out += derived_paths or []
             base.write_raw_json(typed_path(session), {"typed_at": time.time(), "contracts": contracts,
                                                       "liquidity": len(sums), "iv": len(ivs),
                                                       **({} if derived_paths is None else
-                                                         {"derived": _derived_count(derived_paths)}),
-                                                      "quote_rows": 0 if lacking else len(quotes),
+                                                         {"derived": _row_count(derived_paths)}),
+                                                      "quote_rows": 0 if lacking else len(quotes), "late": late,
                                                       "lacking": lacking, "run_id": ctx.run_id})
         return out
 
@@ -718,6 +742,9 @@ class ThetaDataOptionChain:
         if state.get("stopped"):
             note.append(f"stopped: {state['stopped']}")
         done = done_path(as_of).exists()
+        dropped = names_dropped()
+        ops.sync_issues(NAME, [ISSUE], dropped, run_id=ctx.run_id)
+        note += [detail for _, _, detail in dropped]
         return {"dataset": NAME, "result": "changed" if state.get("written") else "unchanged",
                 "source_as_of": as_of.isoformat(), "rows": None, "added": state.get("calls", 0), "removed": 0,
                 "coverage": 1.0 if done else None,
@@ -734,6 +761,16 @@ def evening_report(session: date) -> str:
     return (f"{session}: roots {len(plan['roots']):,}, answers left {left:,}"
             + (f", contracts {typed['contracts']:,}, option_quote rows {typed['quote_rows']:,}" if typed else "")
             + (" (done)" if done_path(session).exists() else ""))
+
+
+def names_dropped() -> list[tuple[str, str, str]]:
+    """``(kind, session, detail)`` per session of the newest ``NAMES_KEPT_SESSIONS`` typed ones that holds fewer IV names
+    than ``NAMES_KEPT_MIN`` of the session before it."""
+    root = base.raw_root() / "thetadata" / "option_chain"
+    held = [(p.parent.name, base.read_raw_json(p).get("iv"))
+            for p in sorted(root.glob("*/typed.json.gz"))[-NAMES_KEPT_SESSIONS:]]
+    return [(ISSUE, day, f"{day}: {n:,} names with an IV, {before:,} on {prev}")
+            for (prev, before), (day, n) in zip(held, held[1:]) if before and n is not None and n < NAMES_KEPT_MIN * before]
 
 
 def agreement(con: duckdb.DuckDBPyConnection, session: date) -> str:

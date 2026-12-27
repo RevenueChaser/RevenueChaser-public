@@ -2467,10 +2467,12 @@ CLI or Settings):
   `thetadata_vix_chain` and `vix_chain_expiry_strike` (the SPX table's columns) under `parquet/thetadata/vix_chain/`;
   `vix_chain_expiry_strike` is served (options 8). The rule is the module doc of `rcdata/build/options/thetadata_vix_chain.py`.
 - `thetadata/far_contracts` (avo 10 Dec 2026): from 17:20 New York on session D, the far-dated contracts of the
-  whole market from ThetaData: the evening's contract list (one call) gives the roots with a contract 183 days or
-  more after D (about 5,000), then per root the open interest of D (the close of the session before D, the figure
+  whole market from ThetaData: the evening's contract list (one call) gives every root (about 6,400; until #3161 only
+  those with a contract 183 days or more after D, about 4,500 from 17 Dec), then per root the open interest of D (the close of the session before D, the figure
   IBKR's snapshot read as the start of D) and D's end-of-day row, every expiration at once, four in flight. Raw
-  under `raw/thetadata/far_contracts/<D>/` (`list`, `oi`, `eod`, `done`). Its rows are `ibkr/far_contracts`'s rule over
+  under `raw/thetadata/far_contracts/<D>/` (`list`, `oi`, `eod`, `done`); answers fetched by hand for roots a done
+  session was not asked lie beside it, one file per root, under `raw/thetadata/far_contracts_missing/<D>/{oi,eod}/`, and
+  are read with it. Its rows are `ibkr/far_contracts`'s rule over
   D's far contracts with volume (source `thetadata`); `option_far_contract` serves a session from ThetaData first,
   then IBKR, then UW (`tables.Table.owner` as an order). Measured on 9 Dec: 85 s against IBKR's 5 h 50 min, OI equal
   on 98.8 %, IBKR's evening volume 0 on 22,113 contracts that traded. The rule is the module doc of
@@ -2497,7 +2499,9 @@ CLI or Settings):
   of D, with the closing bid and ask (measured 11 Dec: `greeks/eod` about two minutes a root, some 41 hours for the
   whole market). One raw file per served root and endpoint under `raw/thetadata/option_chain/<D>/<stem>/` (empty
   for a 472), so a pass stopped by its 45-minute budget or a failed root goes on where it stopped; `done` once every
-  served root holds its three files and far_contracts of D is done. Only a done session is typed: Parquet
+  served root holds its three files and far_contracts of D is done. Late answers of far_contracts are typed on the next
+  pass, those roots alone. A session with under 95 % of the IV names of the session before is an open build issue
+  (`names_dropped`). Only a done session is typed: Parquet
   `thetadata_option_chain` (one file per root, one row per contract: the cutoff quote and its own time for a served
   root, the closing bid and ask for the others (`quote_kind`), `quote_stale`, the bar, OI with `oi_date`, the spot
   as the Alpaca chain's close or the median `underlying_price`, our IV, delta and gamma on the mid, ThetaData's

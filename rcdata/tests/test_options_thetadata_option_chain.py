@@ -333,7 +333,6 @@ def test_a_by_hand_backfill_asks_a_past_session_and_the_daily_pass_resumes_it(mo
 def test_a_backfill_also_fills_far_contracts_so_the_session_closes_in_one_command(monkeypatch):
     """#2573 (measured 20 Dec 2026, #2550): sessions held every answer but stayed open, waiting for far_contracts."""
     monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 12, 14, 0, tzinfo=calendar.NY))
-    monkeypatch.setattr(far, "MIN_DTE", 1)            # the invented list's expiry counts as far
     for p in (far.done_path(D), far.answer_path(D, "eod"), far.answer_path(D, "oi")):
         p.unlink()
     chain, asked = _handler()
@@ -614,3 +613,53 @@ def test_a_class_share_that_is_not_served_takes_its_spot_from_the_dotted_stock_s
     (row,) = _liquidity(D)["ZQB-B"]
     assert row["spot"] == 99.5
     assert "ZQB-B" in {r["ticker"] for r in _table_rows("iv_daily")}
+
+
+def _late(root: str) -> None:
+    """``root``'s answers fetched by hand after the evening (``far.late_files``), its call's volume 15 and OI 77."""
+    folder = base.raw_root() / "thetadata" / "far_contracts_missing" / D.isoformat()
+    for stem in ("eod", "oi"):
+        text = base.read_raw(far.answer_path(D, stem)).decode()
+        header, *rows = text.splitlines()
+        row = next(r for r in rows if r.startswith('"BBB"')).replace('"BBB"', f'"{root}"')
+        base.write_raw(folder / stem / f"{root}.csv.gz", f"{header}\n{row}\n".encode())
+
+
+def test_late_answers_of_a_typed_session_type_those_roots_alone(monkeypatch):
+    """#3161: about 1,600 roots were not asked from 17 Dec on; their answers came by hand and the stored rows stay."""
+    monkeypatch.setitem(STOCK_CLOSE, "CCC", "99.5")
+    with _ctx(_handler()[0]) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    assert not oc.parquet_path(D, "CCC").exists() and not oc.needs_typing(D)
+    kept = [oc.parquet_path(D, r) for r in ("AAA", "BBB", "EEE")] + [
+        tables.partition_path(oc.SOURCE, name, D) for name in ("option_quote", "option_strike", "option_eod")]
+    old = {p: p.read_bytes() for p in kept}
+    before = {t: _table_rows(t) for t in ("option_expiry_liquidity", "iv_daily")}
+    _late("CCC")
+    assert oc.needs_typing(D)
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        ctx.run_id = "run-2"
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    assert asked == [] and not oc.needs_typing(D)
+    assert {p: p.read_bytes() for p in kept} == old
+    for table, rows in before.items():
+        now = _table_rows(table)
+        assert [r for r in now if r["ticker"] != "CCC"] == rows, table
+        assert {r["ticker"] for r in now} - {r["ticker"] for r in rows} == {"CCC"}, table
+    typed = base.read_raw_json(oc.typed_path(D))
+    assert typed["late"] == 1 and typed["iv"] == len(before["iv_daily"]) + 1
+
+
+def test_late_answers_held_before_the_first_typing_are_typed_with_the_session():
+    _late("CCC")
+    with _ctx(_handler()[0]) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    assert oc.parquet_path(D, "CCC").exists() and oc.parquet_path(D, "BBB").exists() and not oc.needs_typing(D)
+
+
+def test_a_session_that_lost_many_names_is_named(monkeypatch):
+    for day, n in (("2026-12-15", 4783), ("2026-12-16", 4765), ("2026-12-17", 4230), ("2026-12-18", 4212)):
+        base.write_raw_json(oc.typed_path(date.fromisoformat(day)), {"iv": n})
+    (found,) = oc.names_dropped()
+    assert found[:2] == ("names_dropped", "2026-12-17") and "4,230" in found[2] and "4,765" in found[2]

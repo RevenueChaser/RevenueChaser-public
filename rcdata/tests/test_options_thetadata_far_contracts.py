@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 from datetime import date, datetime
 
 import duckdb
@@ -87,13 +88,16 @@ def _ctx(handler):
         ctx.close()
 
 
-def test_only_far_roots_are_asked_and_a_root_with_no_data_still_ends_done(monkeypatch):
+def test_every_listed_root_is_asked_and_a_root_with_no_data_still_ends_done(monkeypatch):
     _evening(monkeypatch, D)
     handler, asked = _handler(D)
     with _ctx(handler) as ctx:
         fc.DATASET.fetch(ctx, D)
     assert fc.done_path(D).exists()
-    assert {s for p, s in asked if s} == {"AAA", "CCC"}, "BBB has no contract 183 days out"
+    assert {s for p, s in asked if s} == {"AAA", "BBB", "CCC"}, "BBB too: its last expiry is nearer than 183 days (#3161)"
+    with _ctx(handler) as ctx:
+        rows = fc.DATASET.session_rows(ctx, D)
+    assert {r["expiry"].isoformat() for r in rows} == {FAR}, "the rows keep the 183 days"
 
 
 def test_nothing_asked_before_the_1715_report(monkeypatch):
@@ -149,6 +153,26 @@ def test_the_next_evening_matches_the_open_interest(monkeypatch):
     assert r["oi_status"] == "matched" and r["oi_change"] == 30 and r["opened_share"] == 6.0 and r["out_of_range"]
 
 
+def test_a_late_answer_fills_the_session_befores_next_open_interest(monkeypatch):
+    """#3161: 17 June 2027 is 183 days after 16 Dec 2026 and 182 after the 17th, so the 17th's evening lacked the open
+    interest the 16th's rows wait for."""
+    for day in (D, NXT):
+        _evening(monkeypatch, day)
+        with _ctx(_handler(day)[0]) as ctx:
+            fc.DATASET.fetch(ctx, day)
+    base.write_raw(fc.answer_path(NXT, "oi"), OI.encode())        # AAA was not asked that evening
+    with _ctx(_handler(NXT)[0]) as ctx:
+        fc.DATASET.to_parquet_all(ctx, [fc.done_path(D)])
+        assert fc.DATASET.session_rows(ctx, D)[0]["oi_next"] is None
+        assert not fc._late_since_typed(D)
+        late = base.raw_root() / "thetadata" / "far_contracts_missing" / NXT.isoformat() / "oi" / "AAA.csv.gz"
+        base.write_raw(late, _answers(NXT)["AAA"]["open_interest"].encode())
+        part = tables.partition_path(fc.SOURCE, "option_far_contract", D)
+        os.utime(late, (part.stat().st_mtime + 5,) * 2)
+        assert fc._late_since_typed(D), "typed again on the next pass"
+        assert fc.DATASET.session_rows(ctx, D)[0]["oi_next"] == 130
+
+
 def _far_row(session: date, sym: str, source: str) -> dict:
     row = {c: None for c in tables.OPTION_FAR_CONTRACT.columns}
     row.update(session_date=session, option_symbol=sym, ticker="AAA", volume=1, source=source, source_as_of=session,
@@ -175,7 +199,7 @@ def test_a_backfill_asks_each_past_session_not_done_and_types_it(monkeypatch):
     handler, asked = _handler(D)
     with _ctx(handler) as ctx:
         fc.DATASET.backfill(ctx, D, D)
-    assert fc.done_path(D).exists() and {s for p, s in asked if s} == {"AAA", "CCC"}
+    assert fc.done_path(D).exists() and {s for p, s in asked if s} == {"AAA", "BBB", "CCC"}
     assert tables.partition_path(fc.SOURCE, "option_far_contract", D).exists(), "the filled session is typed"
     handler, asked = _handler(D)
     with _ctx(handler) as ctx:
