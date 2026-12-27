@@ -54,6 +54,12 @@ def test_a_run_that_worked_or_failed_reads_as_before(ran):
     assert (row["result_kind"], row["result_text"]) == ("red", "failed (0x3)"), "only a board Fetch says why it waited"
 
 
+def test_a_fetch_that_finished_with_gaps_is_amber(ran):
+    ran(4, name="RC-News-Fetch-Hourly")
+    row = {r["name"]: r for r in A.live_state(A.get_scheduler())["rows"]}["RC-News-Fetch-Hourly"]
+    assert (row["result_kind"], row["result_text"]) == ("warn", "finished with gaps")
+
+
 def test_the_spx_gamma_night_says_it_too(ran):
     ran(3, '{"asof": "2026-12-22", "status": "not_ready", "reason": "no stored SPX close for 2026-12-22"}', name="RC-SPX-Gamma-Fetch")
     assert A.board_timer({"spxgamma"})["text"] == "did not run: no stored SPX close for 2026-12-22"
