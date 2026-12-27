@@ -268,10 +268,11 @@ def test_since_er_starts_before_the_report(tmp_path, timing, accepted, base, kno
 
 # ── R1 once the report is out (#3006) ────────────────────────────────────────
 
-@pytest.mark.parametrize("event, out", [
-    ({"earnings_date": WED, "day_state": "out"}, True), ({"earnings_date": TODAY, "day_state": "out"}, True),
-    ({"earnings_date": WED}, True), ({"earnings_date": WED, "filed_form": "10-Q", "calendar_date": "2026-12-28"}, True),
-    ({"earnings_date": TODAY}, False), ({"earnings_date": TODAY + timedelta(days=4)}, False)])
-def test_r1_does_not_score_the_next_quarters_estimate(rawstore_tmp_db, event, out):
-    _, card = _card(event)
-    assert (_r1(card) == ["no data: report already filed (the stored estimate is the next quarter's)"]) is out
+@pytest.mark.parametrize("event", [
+    {"earnings_date": WED, "day_state": "out"}, {"earnings_date": TODAY, "day_state": "out"},
+    {"earnings_date": WED}, {"earnings_date": WED, "filed_form": "10-Q", "calendar_date": "2026-12-28"}])
+def test_r1_does_not_score_the_next_quarters_estimate(rawstore_tmp_db, event):
+    said = ["no data: report already filed (the stored estimate is the next quarter's)"]
+    assert _r1(_card(event)[1]) == said
+    for days in (0, 4):                                                     # a report still to come is scored
+        assert _r1(_card({"earnings_date": TODAY + timedelta(days=days)})[1]) != said
