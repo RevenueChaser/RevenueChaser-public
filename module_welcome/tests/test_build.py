@@ -11,6 +11,8 @@ import json
 import time
 from datetime import date, datetime, timedelta
 
+import pytest
+
 from revenuechaser.core import rawstore
 from revenuechaser.module_welcome import build as wb
 from revenuechaser.rcdata.tests import market_fixture
@@ -229,7 +231,20 @@ def test_a_run_that_built_nothing_moves_neither_the_time_nor_the_state():
     wb.build(now=NOW)
     rows = _fresh()
     assert rows["spine"]["last_finished_at"] == rows["spine"]["last_ok_at"] == NOW - 7200
-    assert rows["options"]["last_status"] == "error" and rows["options"]["last_ok_at"] is None
+    options = rows["options"]                       # the same dataset's next fetch worked: no error, and no build either
+    assert (options["last_status"], options["last_error"], options["last_ok_at"]) == ("ok", None, None)
+    assert options["last_finished_at"] == options["last_failed_at"] == NOW - 7200
+
+
+@pytest.mark.parametrize("dataset, note", [
+    ("uw/option_screener", "skipped: the provider is paused"),
+    ("uw/far_contracts", "skipped: build skipped (--no-duckdb)")])
+def test_an_error_stands_until_its_own_dataset_works_again(dataset, note):
+    _build_run("r1", "uw/option_screener", "failed", NOW - 7200, error="HTTP 503")
+    _build_run("r2", dataset, "skipped", NOW - 60, note=note)
+    wb.build(now=NOW)
+    row = _fresh()["options"]
+    assert (row["last_status"], row["last_error"]) == ("error", "HTTP 503")
 
 
 def test_every_serving_file_has_a_name_on_the_card():

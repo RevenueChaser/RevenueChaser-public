@@ -317,8 +317,9 @@ def _freshness(now: float, run_id: str) -> int:
 
     ``ok`` is a file that built. A ``skipped`` run left the file as it was: with a reason of its own (it only collected
     the data, it was paused, its source was down) it says nothing about the file and is passed over, so the time stays
-    the last build's (#3073); without one, nothing was due and the file is good. Anything else is an error, with the
-    run's own message. A file with no finished run inside the window gets no row, and the card says so in its own
+    the last build's (#3073). One thing it can say: a run that collected its data ends the error of the same dataset's
+    failed run, at no change of a time. Without a reason, nothing was due and the file is good. Anything else is an
+    error, with the run's own message. A file with no finished run inside the window gets no row, and the card says so in its own
     words rather than claiming a state nothing recorded.
 
     The stored vocabulary is exactly ``ok`` and ``error`` (builder ``failed`` and ``killed`` are ``error``); the card
@@ -329,7 +330,9 @@ def _freshness(now: float, run_id: str) -> int:
     except Exception as exc:  # noqa: BLE001 - the ops store not answering is not a failed board build
         logger.warning("welcome freshness: the run ledger could not be read: %s", exc)
         return 0
+    from revenuechaser.rcdata.build import base
     per_file: dict[str, dict] = {}
+    failed: dict[str, str] = {}          # the dataset whose failure a file's row shows
     for run in runs:
         kind = _file_of_dataset(run.get("dataset"))
         if kind is None or kind not in FILE_LABELS:
@@ -339,6 +342,10 @@ def _freshness(now: float, run_id: str) -> int:
             continue
         status = str(run.get("status") or "")
         if status == "skipped" and run.get("note"):
+            collected = str(run["note"]).startswith((base.NO_DUCKDB_NOTE, base.NO_PARQUET_NOTE))
+            if collected and failed.get(kind) == run["dataset"]:
+                per_file[kind].update(last_status="ok", last_error=None)
+                del failed[kind]
             continue
         good = status in ("ok", "skipped")
         row = per_file.setdefault(kind, {"job": kind, "last_status": None, "last_finished_at": 0.0,
@@ -348,6 +355,9 @@ def _freshness(now: float, run_id: str) -> int:
             row["last_finished_at"] = finished
             row["last_status"] = "ok" if good else "error"
             row["last_error"] = None if good else (str(run.get("error") or "")[:500] or None)
+            failed.pop(kind, None)
+            if not good:
+                failed[kind] = run["dataset"]
         if good:
             row["last_ok_at"] = max(row["last_ok_at"] or 0.0, finished)
         else:
