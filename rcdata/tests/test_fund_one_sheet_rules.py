@@ -377,7 +377,8 @@ def test_the_quarters_own_report_is_no_copy_of_a_figure_filed_later():
 
 def test_a_cost_below_zero_gets_its_sign_and_a_loss_written_both_ways_stays():
     # WidePoint: a share-based compensation of 202,584 tagged below zero.
-    rows = _rows({"NetIncomeLoss": _half(1_000, 1_000), "ShareBasedCompensation": [*_half(105_598, 202_584),
+    # The filed figure keeps its own rounding where the cumulative ones are a dollar off (Steven Madden).
+    rows = _rows({"NetIncomeLoss": _half(1_000, 1_000), "ShareBasedCompensation": [*_half(105_598, 202_585),
                                                                                   _second(-202_584)]})
     assert rows[("share_based_compensation", "quarterly", "2026-06-30")]["value"] == 202_584
     # Creative Medical: its losses had no sign in the reports of 2022 and have one in those of 2023.

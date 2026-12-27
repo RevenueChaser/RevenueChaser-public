@@ -721,9 +721,9 @@ def _right_misdated_quarters(facts: dict) -> dict:
                         for span in cumulative[q][0]]
             by_then = [[f for f in found if (f.get("filed") or "") <= day] or found[:1] for found in facts_of]
             restated = any(len({f["val"] for f in found}) > 1 for found in by_then)
-            for pair in (other_sign(q, f["val"]), restated and [found[-1] for found in facts_of],
-                         [found[-1] for found in by_then]):
-                right = pair[1]["val"] - pair[0]["val"] if pair else 0
+            sign = other_sign(q, f["val"])
+            for pair in (sign, restated and [found[-1] for found in facts_of], [found[-1] for found in by_then]):
+                right = -f["val"] if sign else pair[1]["val"] - pair[0]["val"] if pair else 0
                 if right > 0 or right and two_sided:
                     return {**f, "val": right, "filed": max(day, *(x.get("filed") or "" for x in pair))}
             return None
