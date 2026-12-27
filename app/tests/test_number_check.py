@@ -60,9 +60,11 @@ def caps() -> None:
               ["1:01", "1", CHRISTMAS_EVE, 8e8, 1e9], ["1:02", "1", CHRISTMAS_EVE, 2e8, 1e9],        # the preferred was added
               ["2:01", "2", CHRISTMAS_EVE, 3e8, 5e8], ["2:02", "2", CHRISTMAS_EVE, 2e8, 5e8],        # two common classes
               ["3:90", "3", CHRISTMAS_EVE, 7e8, 9e8],                                                # an ADR has no common class
+              ["5:01", "5", CHRISTMAS_EVE, 9e8, 1e9], ["5:02", "5", date(2026, 12, 23), 1e8, 9e8],   # B traded on the 23rd only
               ["4:01", "4", CHRISTMAS_EVE, 6e8, 6e8]]))                                              # typed by Compustat only
     names = [["ZQAA", "1", "1", "01", "common"], ["ZQAP", "1", "1", "02", "preferred"], ["ZQBB", "2", "2", "01", "common"],
-             ["ZQBC", "2", "2", "02", "common"], ["ZQAD", "3", "3", "90", "adr"], ["ZQUU", "4", "4", "01", "unknown"]]
+             ["ZQBC", "2", "2", "02", "common"], ["ZQAD", "3", "3", "90", "adr"], ["ZQUU", "4", "4", "01", "unknown"],
+             ["ZQVA", "5", "5", "01", "common"], ["ZQVB", "5", "5", "02", "common"]]
     store("spine", ("CREATE TABLE security (ticker TEXT, cik TEXT, gvkey TEXT, iid TEXT, security_type TEXT, composite_figi TEXT)",),
           ("INSERT INTO security VALUES (?, ?, ?, ?, ?, NULL)", names),
           ("CREATE TABLE my_universe (ticker TEXT, kind TEXT, stock_filter_pass BOOLEAN)",),
@@ -83,7 +85,7 @@ def facts() -> None:
         """``derived``: the last quarter is the year less nine months, as the store works it out."""
         return [fact(cik, field, "annual", end, whole, days=days),
                 *(fact(cik, field, "quarterly", end - timedelta(days=91 * n), part, derived=derived and not n) for n, part in enumerate(parts))]
-    us = {"ZQAA": 1, "ZQBB": 2, "ZQCC": 3, "ZQDD": 5, "ZQEE": 6, "ZQFF": 7, "ZQHH": 9, "ZQII": 10, "ZQJJ": 11}
+    us = {"ZQAA": 1, "ZQBB": 2, "ZQCC": 3, "ZQDD": 5, "ZQEE": 6, "ZQFF": 7, "ZQHH": 9, "ZQII": 10, "ZQJJ": 11, "ZQKK": 12}
     companies = [{"ticker": t, "cik": str(cik), "is_us": True, "source": "test"} for t, cik in us.items()]
     companies.append({"ticker": "ZQGG", "cik": "8", "is_us": False, "source": "test"})
     rows = [*year("1", "revenue", 1.5e6, 9.3e6, 10e6, 10e6, 10e6, derived=True), *year("2", "revenue", 4e8, 1e8, 1e8, 1e8, 1.01e8),
@@ -93,7 +95,8 @@ def facts() -> None:
             *year("6", "revenue", 4e6, 1e6, 1e6, 1e6, 1e6, derived=True),                                            # fits by construction
             fact("2", "revenue", "quarterly", YEAR_END - timedelta(days=364), 7e8),                                  # the year before
             fact("10", "eps_diluted", "annual", date(2026, 9, 30), 1.0, filed=date(2026, 12, 15), form="10-K"),     # ZQII's report
-            fact("6", "eps_diluted", "annual", date(2026, 9, 30), 1.0, filed=date(2026, 12, 16), form="DEF 14A")]   # ZQEE's proxy statement
+            fact("6", "eps_diluted", "annual", date(2026, 9, 30), 1.0, filed=date(2026, 12, 16), form="DEF 14A"),   # ZQEE's proxy statement
+            fact("12", "eps_diluted", "quarterly", date(2026, 9, 30), 1.0, filed=date(2026, 12, 21), form="10-Q")]
 
     def results(cik, day, at=None, event=None):
         return {"cik": str(cik), "accession": f"{cik}-{day}", "form": "8-K", "filing_date": day, "report_date": event or day, "kind": "item",
@@ -103,6 +106,8 @@ def facts() -> None:
     try:
         fund_store._insert(con, "fundamental_company", companies)
         fund_store._insert(con, "fundamental_fact", rows)
+        fund_store._insert(con, "earnings_reported", [{"cik": "12", "period_end": date(2026, 9, 30), "report_date": date(2026, 12, 17),
+                                                        "eps_reported": 1.0, "source": "test"}])
         fund_store._insert(con, "filing_item", [
             *autumn, results(1, date(2026, 12, 17), datetime(2026, 12, 17, 12, 2)),
             results(2, date(2026, 12, 21), datetime(2026, 12, 21, 22, 17), event=date(2026, 12, 17)),
@@ -124,7 +129,8 @@ CARDS = {
     "ZQGG": (15, ""),        # a foreign filer
     "ZQHH": (17, "AM"),      # the right day, reported after the close
     "ZQII": (15, ""),        # the 10-K came on the day, the 8-K on the 18th
-    "ZQJJ": (17, "")}        # nothing filed, and the card says "unconfirmed"
+    "ZQJJ": (17, ""),        # nothing filed, and the card says "unconfirmed"
+    "ZQKK": (17, "")}        # no 8-K, but its result is stored for the day; the 10-Q came later
 
 
 def pages(points: float = 60.0) -> None:
@@ -197,7 +203,7 @@ WRONG = {
     "spx": [("24 Dec", "60 points", "50 points")],
     "radar": [("ZQAA", "15 Dec", "17 Dec"), ("ZQDD", "16 Dec", "17 Dec"), ("ZQEE", "17 Dec", "no report at the SEC")],
     "funds": [("2026q2", "$4B", "about $10B")]}
-COMPARED = {"market_cap": 4, "year": 3, "price_delta": 2, "spx": 1, "radar": 7, "funds": 3}
+COMPARED = {"market_cap": 5, "year": 3, "price_delta": 2, "spx": 1, "radar": 8, "funds": 3}
 
 
 def test_each_wrong_number_is_named_with_the_right_one_and_no_right_number_is(world, capsys):
@@ -245,9 +251,10 @@ def test_the_newest_spx_day_is_judged_or_none_is(world):
 
 
 def test_a_quarter_far_above_two_that_agree_is_named_itself(world):
-    for third, named in ((12.5e9, [("2026q1", "$12.5B", "about $10B")]), (12e9, [])):
+    for third, last, named in ((12.5e9, 1.1e10, [("2026q1", "$12.5B", "about $10B")]), (12e9, 1.1e10, []),
+                               (2e10, 1.1e10, [("2026q1", "$20B", "about $10B")]), (1e10, 2e10, [("2026q3", "$20B", "about $10B")])):
         store("ownership", ("DELETE FROM fund_debt_holding",), ("INSERT INTO fund_debt_holding VALUES (?, ?)", [
-            ["2025q3", 1e10], ["2025q4", 1e10], ["2026q1", third], ["2026q2", 1e10], ["2026q3", 1.1e10]]))
+            ["2025q3", 1e10], ["2025q4", 1e10], ["2026q1", third], ["2026q2", 1e10], ["2026q3", last]]))
         number_check.main()
         assert said(asked()["funds"]) == named
 
@@ -279,6 +286,15 @@ def test_a_13f_draw_half_written_is_not_judged(world):
     assert asked()["price_delta"]["state"] == "no input"
 
 
+def test_a_13f_quarter_still_arriving_is_waited_for(world, clock):
+    """Until the deadline few filers have reported the newest quarter, so no price can be expected for it."""
+    store("ownership", ("DELETE FROM sec13f_filer_holdings WHERE period = '2026-09-30' AND ticker <> 'ZQAA'",))
+    for day, state in ((date(2026, 11, 20), "waiting"), (date(2026, 12, 28), "named")):
+        clock[0] = datetime(day.year, day.month, day.day, 13, 30, tzinfo=AMS)
+        number_check.main()
+        assert asked()["price_delta"]["state"] == state
+
+
 def test_a_check_that_cannot_judge_says_why_and_keeps_the_last_names(world, clock, monkeypatch):
     number_check.main()
 
@@ -304,7 +320,8 @@ def test_a_busy_store_is_not_read(world, monkeypatch):
 
 @pytest.mark.parametrize("held, kept", [
     (["sec_reads_ask", "rcdata_fetch_sec_companyfacts"], []), (["sec_reads_ask", "rcdata_build"], ["rcdata_build"]),
-    (["rcdata_kind_prices"], ["rcdata_kind_prices"]), (["sec_13f"], ["sec_13f"]), (["a_new_writer"], ["a_new_writer"])])
+    (["rcdata_kind_prices"], ["rcdata_kind_prices"]), (["rcdata_fetch_wrds_sec_idhist"], ["rcdata_fetch_wrds_sec_idhist"]),
+    (["rcdata_fetch_thetadata_spx_chain"], ["rcdata_fetch_thetadata_spx_chain"]), (["sec_13f"], ["sec_13f"]), (["a_new_writer"], ["a_new_writer"])])
 def test_only_what_writes_a_file_the_checks_read_is_waited_for(world, monkeypatch, held, kept):
     """An SEC reads round held its lock for hours on 27 Dec 2026 and would have cost the day's check."""
     monkeypatch.setattr(board_fetch, "_wait_idle", WAIT_IDLE)
@@ -343,9 +360,9 @@ def test_an_unreadable_ops_store_is_an_answer(monkeypatch):
     assert (answer.status_code, answer.get_json()) == (200, {"ok": False, "error": "OSError"})
 
 
-def judged(*aparts, **changes):
-    truth = number_check.TRUTHS[0]._replace(least=2, limit=.05, flood=.5, **changes)
-    rows = [number_check.Row(f"ZQ{i:02d}", "a", "b", apart) for i, apart in enumerate(aparts)]
+def judged(*aparts, hollow=False):
+    truth = number_check.TRUTHS[0]._replace(least=2, limit=.05, flood=.5)
+    rows = [number_check.Row(f"ZQ{i:02d}", "a", "b", apart, hollow) for i, apart in enumerate(aparts)]
     return number_check.judged(truth, date(2026, 12, 24), rows, {}, date(2026, 12, 28))
 
 
@@ -356,6 +373,7 @@ def test_the_limit_itself_fits_and_a_number_that_cannot_be_compared_does_not():
 
 def test_too_few_rows_are_not_judged():
     assert judged(.9)["state"] == "no input"
+    assert judged(.01, .01, .9, hollow=True)["state"] == "no input", "a fit that proves nothing is no comparison"
 
 
 def test_a_flood_is_marked_and_its_count_is_whole():
