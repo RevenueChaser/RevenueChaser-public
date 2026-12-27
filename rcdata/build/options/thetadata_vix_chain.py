@@ -89,9 +89,10 @@ def _params(stem: str, params: dict, cls: str, day: date) -> dict:
 
 def _add_quotes(session: date, rows: list[dict]) -> None:
     """Put the quote before the close on the contract rows. After ``spx.contract_rows``, which would solve greeks of
-    ours on the index level from a mid."""
+    ours on the index level from a mid. A contract not quoted that day can answer with an older quote: not taken."""
     quotes = {(cls, q["expiration"][:10], float(q["strike"]), thetadata.right(q["right"])): q
-              for cls in CLASSES for q in spx._csv(answer_path(session, cls, "quote"))}
+              for cls in CLASSES for q in spx._csv(answer_path(session, cls, "quote"))
+              if (q.get("timestamp") or "").startswith(session.isoformat())}
     for row in rows:
         q = quotes.get((row["trading_class"], row["expiry"].isoformat(), row["strike"], row["right"]))
         if q:

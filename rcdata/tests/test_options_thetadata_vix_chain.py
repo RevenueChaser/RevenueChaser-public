@@ -61,6 +61,8 @@ def _handler(missing: str | None = None):
         asked.append((path, sym))
         if missing and sym == missing:
             return httpx.Response(472, text="")
+        if path.endswith("at_time/quote") and request.url.params.get("time_of_day") != "16:14:00.000":
+            return httpx.Response(404, text="")
         for key, body in _contracts(sym, f"{day[:4]}-{day[4:6]}-{day[6:]}").items():
             if path.endswith(key):
                 return httpx.Response(200, text=body)
@@ -111,6 +113,14 @@ def test_the_quote_is_asked_a_minute_before_the_options_close():
     assert vc._params("quote", params, "VIX", D)["time_of_day"] == "16:14:00.000"
     assert vc._params("quote", params, "VIX", date(2026, 12, 24))["time_of_day"] == "13:14:00.000", "a half day"
     assert vc._params("quote", params, "VIX", date(2024, 12, 18))["time_of_day"] == "16:14:00.000", "before the table"
+
+
+def test_a_quote_from_another_day_is_not_taken():
+    for cls, day in (("VIX", PAST), ("VIXW", D)):
+        base.write_raw(vc.answer_path(D, cls, "quote"), _contracts(cls, day.isoformat())["at_time/quote"].encode())
+    rows = [{"trading_class": cls, "expiry": date.fromisoformat(NEXT), "strike": 20.0, "right": "C"} for cls in vc.CLASSES]
+    vc._add_quotes(D, rows)
+    assert "bid" not in rows[0] and (rows[1]["bid"], rows[1]["ask"]) == (1.4, 1.6)
 
 
 def test_the_evening_leaves_a_472_open_and_asks_nothing_before_1720(monkeypatch):
