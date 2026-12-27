@@ -518,17 +518,32 @@ def test_one_early_report_does_not_cut_the_first_month_of_the_quarters_debt(sets
     """#3017: a set's reports end in three months, and a few funds file a month early. Every month stays
     (1 + 2 + 4 + 8); an amendment for the month before them is the older quarter's (16). Red on base: three months
     back from the early report cut the first month's fund."""
-    ends = [first, second, third, early, older]
-    accs = [f"000000{i}-26-000001" for i in range(1, 6)]
-    rows = {"SUBMISSION": [(a, "15-APR-2026", "NPORT-P/A" if e == older else "NPORT-P", "31-DEC-2026", e)
-                           for a, e in zip(accs, ends)],
+    ends = [(e, "15-APR-2026", "NPORT-P") for e in (first, second, third, early)]
+    assert _reports_debt(sets, monkeypatch, quarter, [*ends, (older, "15-APR-2026", "NPORT-P/A")]) == [
+        (quarter, "CRWV", 4, 15.0)]
+
+
+@pytest.mark.parametrize("quarter, moved, in_time, late", [("2024q1", "31-OCT-2023", "02-JAN-2024", "04-JAN-2024"),
+                                                           ("2024q2", "31-JAN-2024", "01-APR-2024", "05-APR-2024")])
+def test_a_report_whose_deadline_moved_into_the_quarter_counts_in_it(sets, monkeypatch, quarter, moved, in_time, late):
+    """#3156: 60 days after 31 Oct 2023 is a Saturday before New Year, so 142 funds filed on time in the 2024q1 set, one
+    day before its window ($14.5bn of debt). Theirs counts (1); a late report for the same month does not (2)."""
+    assert _reports_debt(sets, monkeypatch, quarter, [(moved, in_time, "NPORT-P"), (moved, late, "NPORT-P")]) == [
+        (quarter, "CRWV", 1, 1.0)]
+
+
+def _reports_debt(sets, monkeypatch, quarter, reports) -> list[tuple]:
+    """The served debt of ``quarter``'s set with one fund per ``(report date, filing date, form)`` in ``reports``, the
+    n-th holding 2**n dollars of one CoreWeave note."""
+    accs = [f"000000{i}-26-000001" for i in range(1, len(reports) + 1)]
+    rows = {"SUBMISSION": [(a, filed, form, "31-DEC-2026", end) for a, (end, filed, form) in zip(accs, reports)],
             "REGISTRANT": [(a, str(100 + i), f"FUND {i}") for i, a in enumerate(accs)],
             "FUND_REPORTED_INFO": [(a, f"Income {i}", f"S00000000{i}", "100", "100") for i, a in enumerate(accs)],
             "FUND_REPORTED_HOLDING": [(a, str(i), "CoreWeave Inc", "N/A", "CoreWeave Inc", "21873SAA1", "1", "PA",
                                        "USD", str(2 ** i), "0.1", "Long", "DBT", "CORP", "US")
                                       for i, a in enumerate(accs)],
             "IDENTIFIERS": [],
-            "DEBT_SECURITY": [(str(i), "01-JUN-2030", "Fixed", "9.25", "N", "", "") for i in range(5)]}
+            "DEBT_SECURITY": [(str(i), "01-JUN-2030", "Fixed", "9.25", "N", "", "") for i in range(len(reports))]}
     name = f"{quarter}_nport.zip"
     sets.routes.insert(0, (nport.INDEX_PATH, ox.sets_page([FOLDER + name]), 200, {}))
     sets.routes.insert(0, (FOLDER + name, _zip(DEBT_TABLES, rows), 200, {}))
@@ -537,8 +552,7 @@ def test_one_early_report_does_not_cut_the_first_month_of_the_quarters_debt(sets
     monkeypatch.setattr(common, "spine_cusips", lambda: {"21873S108": "CRWV"})
     con = duckdb.connect()
     nport.DATASET.build(base.RunContext(run_id="d2", dataset=nport.NAME), con)
-    assert con.execute(f"SELECT quarter, ticker, funds, value_usd FROM {nport.DEBT}").fetchall() == [
-        (quarter, "CRWV", 4, 15.0)]
+    return con.execute(f"SELECT quarter, ticker, funds, value_usd FROM {nport.DEBT}").fetchall()
 
 
 # ── #1925: debt named through the issuer's GLEIF parent ────────────────────────────────────────────────────────

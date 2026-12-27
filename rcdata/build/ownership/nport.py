@@ -169,9 +169,12 @@ DEBT_COLUMNS = ("HOLDING_ID", "MATURITY_DATE", "COUPON_TYPE", "ANNUALIZED_RATE",
 #: end from two months before the quarter's first day on: 2026q3's end 29 May to 31 Jul, 2026q2's from February. A
 #: fund's newest report counts in a quarter's debt only from there; an amendment for an older month is an older
 #: quarter's (#1925). Counted from the quarter and never from its newest report: a few funds file a month early, and
-#: three months back from 31 May is 28 Feb, which cut February whole (#3017). A deadline moved by a weekend can put a
-#: month before the window into the set on time; the fund's later report in the same set normally replaces it.
+#: three months back from 31 May is 28 Feb, which cut February whole (#3017).
 DEBT_LEAD_MONTHS = 2
+#: A 60-day deadline on a weekend moves the report into the next set (31 Oct 2023 in 2024q1, #3156): a report that ends
+#: this many days before the quarter counts too when it was filed on time, within DEBT_FILED_DAYS of its date.
+DEBT_LEAD_DAYS = 62
+DEBT_FILED_DAYS = 64
 #: The spine types that are a company's stock (#3018): its debt is named after one of these, never after its listed note
 #: (``etp``), preferred, unit or warrant while it has one. An ADR is the US stock of its company, so it counts here;
 #: the issuer's market cap (#2987) leaves it out, because its share count is the ordinary shares'.
@@ -1312,13 +1315,15 @@ class Nport:
             funds, holds, debt = (base.sql_path(q / n) for n in ("fund.parquet", "holdings.parquet", "debt.parquet"))
             con.execute(f"""
                 INSERT INTO {DEBT} SELECT {names} FROM (
-                WITH f AS (SELECT {FUND_KEY} AS fund_key, report_date, accession
+                WITH f AS (SELECT {FUND_KEY} AS fund_key, report_date, filed, accession
                            FROM read_parquet({funds}, union_by_name = true) WHERE {FUND_KEY} IS NOT NULL
                            QUALIFY row_number() OVER (PARTITION BY {FUND_KEY}
                                                       ORDER BY report_date DESC NULLS LAST, filed DESC,
                                                                accession DESC) = 1),
                      fw AS (SELECT * FROM f WHERE report_date >= DATE '{first_day(q)}'
-                                                                 - INTERVAL {DEBT_LEAD_MONTHS} MONTH),
+                                                                 - INTERVAL {DEBT_LEAD_MONTHS} MONTH
+                                 OR (report_date >= DATE '{first_day(q)}' - INTERVAL {DEBT_LEAD_DAYS} DAY
+                                     AND filed <= report_date + INTERVAL {DEBT_FILED_DAYS} DAY)),
                      x AS (SELECT fw.fund_key, fw.report_date, h.issuer_name, h.currency_value AS v, d.convertible,
                                   coalesce(c.stock, l.stock) AS own_stock,
                                   coalesce({pt("one_stock")}, {pt("stock")}) AS parent_stock,
