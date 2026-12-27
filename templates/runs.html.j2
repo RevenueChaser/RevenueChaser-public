@@ -266,8 +266,8 @@ var POLL = "/api/runs";   // app/runview.POLL_PATH
     return tr;
   }
 
-  // The day strip: the newest day, summed over all its runs and not only the rows below, and the record audit beside it. "Records" is red only when a
-  // run really left no row; when the store could not be asked it says "not checked", never "0 missing".
+  // The day strip: the newest day, summed over all its runs and not only the rows below, and the record audit
+  // beside it. "Records" is red only when a run really left no row; when the store could not be asked it says "not checked", never "0 missing".
   function drawTiles(d) {
     var day = (d.days || [])[0], a = d.audit || {};
     var gaps = (a.missing_root || 0) + (a.no_chain || 0);

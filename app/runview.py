@@ -227,9 +227,9 @@ def audit(rows: list[dict], exists=None) -> dict:
 def read(limit=DEFAULT_LIMIT, problems: bool = False, query=None) -> dict:
     """What ``/api/runs`` returns: the newest ``limit`` runs, the chains they make, the per-day totals and the audit.
 
-    The two filters are applied to the window that was read (the day totals are not cut by either), and the payload says how big that window was
-    (``read``), so "0 problem runs" can never be read as "nothing ever failed". A store with no rows, or one that
-    cannot be read at all, is an empty page with ``ok`` false: the Runs tab is a view, never a monitor.
+    The two filters are applied to the window that was read (the day totals are not cut by either), and the payload
+    says how big that window was (``read``), so "0 problem runs" can never be read as "nothing ever failed". A store
+    with no rows, or one that cannot be read at all, is an empty page with ``ok`` false: the Runs tab is a view, never a monitor.
     """
     limit, problems, query = clamp_limit(limit), bool(problems), clean_query(query)
     try:

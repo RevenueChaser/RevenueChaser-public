@@ -12,8 +12,8 @@ which a board must not pay for just to slice a filing.
 
 **Why the rule is versioned.** ``module_value_chain/edgar_text.py`` cuts live text with it and stores what it cut in
 ``chain_filings``, which has no version column to say which rule did it and which the Relatedness profile writer reads
-(``rcdata/build/fundamentals/filings.py`` did the same into ``filing_item`` until #858). So improving the rule in place would change what Value Chain and Relatedness read, make those tables an unlabelled
-mixture of two rules, and restale the Relatedness profiles -- which is a paid model run. Instead every caller that
+(``rcdata/build/fundamentals/filings.py`` did the same into ``filing_item`` until #858). So improving the rule in
+place would change what Value Chain and Relatedness read, make those tables an unlabelled mixture of two rules, and restale the Relatedness profiles -- which is a paid model run. Instead every caller that
 stores a section names a version:
 
 - ``ours-1`` -- the rule exactly as it was on 12 Nov 2026, caps a section at :data:`MAX_ITEM_CHARS` and labels a
