@@ -510,6 +510,37 @@ def test_fund_held_debt_is_served_per_company_and_quarter(sets, monkeypatch):
     assert counts[nport.DEBT] == 2 and nport.DEBT in nport.DATASET.tables
 
 
+@pytest.mark.parametrize("quarter, first, second, third, early, older", [
+    ("2026q2", "28-FEB-2026", "31-MAR-2026", "30-APR-2026", "31-MAY-2026", "31-JAN-2026"),
+    ("2026q1", "28-NOV-2025", "31-DEC-2025", "31-JAN-2026", "28-FEB-2026", "31-OCT-2025")])
+def test_one_early_report_does_not_cut_the_first_month_of_the_quarters_debt(sets, monkeypatch, quarter, first, second,
+                                                                           third, early, older):
+    """#3017: a set's reports end in three months, and a few funds file a month early. Every month stays
+    (1 + 2 + 4 + 8); an amendment for the month before them is the older quarter's (16). Red on base: three months
+    back from the early report cut the first month's fund."""
+    ends = [first, second, third, early, older]
+    accs = [f"000000{i}-26-000001" for i in range(1, 6)]
+    rows = {"SUBMISSION": [(a, "15-APR-2026", "NPORT-P/A" if e == older else "NPORT-P", "31-DEC-2026", e)
+                           for a, e in zip(accs, ends)],
+            "REGISTRANT": [(a, str(100 + i), f"FUND {i}") for i, a in enumerate(accs)],
+            "FUND_REPORTED_INFO": [(a, f"Income {i}", f"S00000000{i}", "100", "100") for i, a in enumerate(accs)],
+            "FUND_REPORTED_HOLDING": [(a, str(i), "CoreWeave Inc", "N/A", "CoreWeave Inc", "21873SAA1", "1", "PA",
+                                       "USD", str(2 ** i), "0.1", "Long", "DBT", "CORP", "US")
+                                      for i, a in enumerate(accs)],
+            "IDENTIFIERS": [],
+            "DEBT_SECURITY": [(str(i), "01-JUN-2030", "Fixed", "9.25", "N", "", "") for i in range(5)]}
+    name = f"{quarter}_nport.zip"
+    sets.routes.insert(0, (nport.INDEX_PATH, ox.sets_page([FOLDER + name]), 200, {}))
+    sets.routes.insert(0, (FOLDER + name, _zip(DEBT_TABLES, rows), 200, {}))
+    _run()
+    monkeypatch.setattr(nport, "_spine_etfs", lambda: [("VTI", "S000002848")])
+    monkeypatch.setattr(common, "spine_cusips", lambda: {"21873S108": "CRWV"})
+    con = duckdb.connect()
+    nport.DATASET.build(base.RunContext(run_id="d2", dataset=nport.NAME), con)
+    assert con.execute(f"SELECT quarter, ticker, funds, value_usd FROM {nport.DEBT}").fetchall() == [
+        (quarter, "CRWV", 4, 15.0)]
+
+
 # ── #1925: debt named through the issuer's GLEIF parent ────────────────────────────────────────────────────────
 
 AAPL_LEI = "HWUPKR0MPOU8FGXBT394"
