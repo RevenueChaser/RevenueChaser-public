@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -320,6 +320,78 @@ def test_a_released_step_runs_its_command(chain):
     text = SUCC.log_path.read_text(encoding="utf-8")
     assert "chain: RC-Pred exit 0" in text and "step ran" in text
     assert text.index("chain:") < text.index("step ran")
+
+
+@pytest.fixture
+def prices(monkeypatch):
+    """The prices build of Wed 23 Dec 2026, whose store ends on Monday: ``held`` is what the store and the staged pull
+    hold, ``builds`` when each build ran, and a build serves what is staged."""
+    from revenuechaser.core import ledger
+    from revenuechaser.rcdata.build import secd
+    held = {"store": date(2026, 12, 21), "staged": date(2026, 12, 21), "rc": 0}
+    builds = []
+    c = Clock(_ams(2026, 12, 23, 12, 26))
+
+    def build(*_a, **_k):
+        builds.append(c.now)
+        c.now += timedelta(minutes=14)
+        held["store"] = held["staged"]
+        return A.subprocess.CompletedProcess([], held["rc"])
+    monkeypatch.setattr(A.subprocess, "run", build)
+    monkeypatch.setattr(ledger, "d01_has_session", lambda session, ticker: ticker == "SPY" and held["store"] >= session)
+    monkeypatch.setattr(secd, "last_session", lambda as_of=None, years=2: held["staged"])
+    return held, builds, c
+
+
+def test_a_prices_build_without_the_session_builds_again_once_the_late_pull_is_staged(prices):
+    """#3072: on 23 Dec the build ended at 12:40 without the 22 Dec bars, staged at about 13:00. The board Fetches wait
+    for this task's end, so they must not be let go before the second build."""
+    held, builds, c = prices
+
+    def staged_at_one(clock):
+        if clock.now >= _ams(2026, 12, 23, 13, 0):
+            held["staged"] = date(2026, 12, 22)
+    c.hook = staged_at_one
+    assert A.run_task(A.FETCH_AFTER_PRICES, clock=c, sleep=c.sleep) == 0
+    assert len(builds) == 2 and _ams(2026, 12, 23, 13, 0) <= builds[1] <= _ams(2026, 12, 23, 13, 6)
+    text = A.entry(A.FETCH_AFTER_PRICES).log_path.read_text(encoding="utf-8")
+    assert "2026-12-22 was staged after the build began; building again" in text and "2026-12-22 is in" in text
+    assert len(re.findall(r"^=== \S+ exit ", text, re.M)) == 1, "one end, after the second build: it frees the Fetches"
+
+
+def test_a_prices_build_with_the_session_ends_at_once(prices):
+    held, builds, c = prices
+    held["staged"] = date(2026, 12, 22)
+    assert A.run_task(A.FETCH_AFTER_PRICES, clock=c, sleep=c.sleep) == 0
+    assert len(builds) == 1 and c.sleeps == 0
+
+
+def test_a_pull_that_never_comes_ends_the_wait_inside_the_tasks_own_limit(prices):
+    _held, builds, c = prices
+    t0 = c.now
+    assert A.run_task(A.FETCH_AFTER_PRICES, clock=c, sleep=c.sleep) == 0
+    assert len(builds) == 1
+    waited = c.now - t0
+    assert timedelta(minutes=A.PRICES_LATE_MIN) <= waited <= timedelta(minutes=A.PRICES_LATE_MIN + 5)
+    # the last build that may start still has its lock wait and half an hour before the unit's limit
+    limit = A.entry(A.FETCH_AFTER_PRICES).settings.time_limit_minutes
+    assert A.PRICES_LATE_MIN + A.BUILD_LOCK_WAIT_S // 60 + 30 <= limit
+
+
+def test_a_session_the_build_cannot_serve_is_not_built_for_ever(prices, monkeypatch):
+    held, builds, c = prices
+    held["staged"] = date(2026, 12, 22)
+    from revenuechaser.core import ledger
+    monkeypatch.setattr(ledger, "d01_has_session", lambda *_a: False)
+    assert A.run_task(A.FETCH_AFTER_PRICES, clock=c, sleep=c.sleep) == 0
+    assert len(builds) == 1 + A.PRICES_LATE_BUILDS
+
+
+def test_a_failed_prices_build_looks_for_nothing(prices):
+    held, builds, c = prices
+    held["rc"] = 1
+    assert A.run_task(A.FETCH_AFTER_PRICES, clock=c, sleep=c.sleep) == 1
+    assert len(builds) == 1 and c.sleeps == 0
 
 
 def test_an_unchained_task_never_reads_another_log(chain, monkeypatch):

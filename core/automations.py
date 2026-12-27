@@ -194,6 +194,14 @@ OPTION_LOCK_WAIT_S = 3 * 3600
 # A Fetch runs only on the build's exit 0 (a normal chain step: a failed build would leave it nothing new to freeze).
 # The wait covers the build's own limit (the lock wait and the build); the Fetch then has an hour of its own.
 FETCH_AFTER_PRICES = "RC-Build-Prices"
+# Exit 0 says that the build did not fail, not that it holds the new session: on 23 Dec 2026 the WRDS pull was staged after
+# the build had begun, five Fetches stopped without SPY's bar, and two boards' picks of 22 Dec were never frozen (#3072).
+# So the task looks for the late pull and builds again before it ends, and the Fetches, which wait for that end, run on
+# the session. A second build starts at most this long after the first began: its lock wait and the build still fit the
+# task's 3 hours and the Fetches' wait.
+PRICES_LATE_MIN = 90
+PRICES_LATE_POLL_S = 300
+PRICES_LATE_BUILDS = 2       # a pull whose session the build cannot serve must not build the store all day
 FETCH_CHAIN_WAIT_MIN = BUILD_LOCK_WAIT_S // 60 + 120
 FETCH_LIMIT_MIN = FETCH_CHAIN_WAIT_MIN + 60
 # Earnings Radar waits for the Sector Rotation Fetch's whole limit: that Fetch's own wait plus its hour (#2267 NC1-F2;
@@ -322,7 +330,10 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     f"and only then exits 3. Writes {kind}.duckdb and ops.sqlite, with its own job_runs2 row per run."
                     + (f" The server's timer carries a second slot at {STORE_BUILD_LATE_TIMES[kind]}: one heavy "
                        "dataset per process (#2273 item 20), so the kind's second heavy dataset builds then, the same "
-                       "night." if kind in STORE_BUILD_LATE_TIMES else ""),
+                       "night." if kind in STORE_BUILD_LATE_TIMES else "")
+                    + (f" While the newest session's prices are not in, it looks for the late WRDS pull for up to "
+                       f"{PRICES_LATE_MIN} minutes and builds again once it is staged; the board Fetches wait for that "
+                       "(#3072)." if f"RC-Build-{kind.title()}" == FETCH_AFTER_PRICES else ""),
         after=_chained_after(kind), chain_order_only=_chained_after(kind) is not None,
         chain_wait_minutes=NIGHT_CHAIN_WAIT_MIN,
         # the chain wait (a chained step), the lock wait and the hourly builder's 2 h (longer belongs on ci-box)
@@ -1546,6 +1557,27 @@ def wait_for_option_chain(*, clock: Callable[[], datetime] | None = None,
         sleep(CHAIN_POLL_SECONDS)
     return f"option chain: {session} done"
 
+
+def wait_for_late_prices(started: datetime, *, clock: Callable[[], datetime] | None = None,
+                         sleep: Callable[[float], None] | None = None) -> tuple[bool, str]:
+    """``(build again, log line)`` after a prices build that ended well (#3072). When the store lacks SPY's bar of the
+    session that was complete at ``started``, wait for the WRDS pull that holds it (its Parquet), until
+    ``PRICES_LATE_MIN`` after ``started``. A day without a new session answers at once. It sleeps before each look, so
+    a pull that is still being staged is not built half."""
+    from revenuechaser.core import calendar, ledger
+    from revenuechaser.rcdata.build import secd
+    clock = clock or (lambda: datetime.now(timezone.utc))
+    sleep = sleep or _time.sleep
+    session = calendar.latest_complete_session(started)
+    if ledger.d01_has_session(session, "SPY"):
+        return False, f"prices: {session} is in"
+    while clock() - started < timedelta(minutes=PRICES_LATE_MIN):
+        sleep(PRICES_LATE_POLL_S)
+        held = secd.last_session(session)
+        if held is not None and held >= session:
+            return True, f"prices: {session} was staged after the build began; building again"
+    return False, f"prices: {session} is not in {PRICES_LATE_MIN} min after the build began; the board Fetches will not find it"
+
 # --- the command a task runs ----------------------------------------------------
 #
 # A task's command runs as a subprocess, so the dashboard's job registry (app/jobs.py) never sees it. Its records
@@ -1739,16 +1771,30 @@ def run_task(name: str, python: str | None = None, cwd: Path | str | None = None
         logged = _run_log_start(run_id, e.name)
         fh.flush()
         before = fh.tell()                  # where the step's own output starts, for ``_counts_of_run`` and the echo
-        try:
-            rc = subprocess.run([python or sys.executable, *e.args],
-                                cwd=str(cwd or package_parent()),
-                                stdout=fh, stderr=subprocess.STDOUT, env=env,
-                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                                ).returncode
-        except OSError as exc:
-            fh.write(f"could not start: {exc}\n")
-            rc = 1
-        fh.flush()
+        started = (clock or (lambda: datetime.now(timezone.utc)))()
+        late_builds = PRICES_LATE_BUILDS if e.name == FETCH_AFTER_PRICES else 0
+        while True:
+            try:
+                rc = subprocess.run([python or sys.executable, *e.args],
+                                    cwd=str(cwd or package_parent()),
+                                    stdout=fh, stderr=subprocess.STDOUT, env=env,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                                    ).returncode
+            except OSError as exc:
+                fh.write(f"could not start: {exc}\n")
+                rc = 1
+            fh.flush()
+            if rc != RESULT_OK or late_builds <= 0:
+                break
+            late_builds -= 1
+            try:
+                again, line = wait_for_late_prices(started, clock=clock, sleep=sleep)
+            except Exception as exc:  # noqa: BLE001 — the look for a late pull never costs the build that ended well
+                again, line = False, f"prices: the look for a late pull failed ({exc!r})"
+            fh.write(line + "\n")
+            fh.flush()
+            if not again:
+                break
         if logged:
             _run_log_finish(run_id, rc, _counts_of_run(log, before))
         fh.write(f"=== {stamp()} exit {rc}\n")
