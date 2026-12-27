@@ -1338,9 +1338,15 @@ def run_earnings_put_back():
 
 @app.route("/run/earnings_record", methods=["POST"])
 def run_earnings_record():
-    """The Earnings Radar's daily record (avo, 27 Dec 2026). No board has a button for it: the timer calls it."""
-    return (_busy(("earnings_record",), "The Earnings Radar's record is already queued or running.")
-            or _submit("earnings_record", {}))
+    """The Earnings Radar's daily record (avo, 27 Dec 2026). No board has a button for it. It never runs beside a job or a
+    store build: a day is written once, from one state of the stores."""
+    refused = _busy(("earnings_record",), "The Earnings Radar's record is already queued or running.")
+    if refused:
+        return refused
+    idle, reasons = jobs.idle()
+    if not idle:
+        return jsonify({"ok": False, "error": f"The record waits for the stores: {'; '.join(reasons)}."}), 409
+    return _submit("earnings_record", {})
 
 
 #: Why the LEAPS Fetch answers 409 instead of starting a scan (#730).

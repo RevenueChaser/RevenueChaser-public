@@ -959,6 +959,9 @@ class EarningsPipeline:
         }
         if r2_hist:
             raw_packet["r2_series"] = r2_hist
+        # R4 and R6 are in the audit below only with a score; why they have none is kept here, for the daily record.
+        raw_packet["no_score"] = {name: r.reasons for name, r in (("rule4_volatility", r4), ("rule6_macro", r6))
+                                  if r is not None and not (r.available and r.score is not None)}
         raw_packet_json = json.dumps(raw_packet, default=str)
 
         # Build rule audit for expandable drawer

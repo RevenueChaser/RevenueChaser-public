@@ -1,16 +1,17 @@
 """Earnings Radar -> ``earnings_rule_record``: what the board says of every report, once a trading day (avo, 27 Dec 2026:
 "Earnings radar da kayit edilsin hergun").
 
-The job ``earnings_record`` runs the board's own pipeline over the stored data in memory and writes only this record: no page, no
-provider call, no forecast in the ledger. Of every company of the calendar with a report in the last ``BACK`` or the next
-``AHEAD`` sessions it keeps one row a rule, one for each of the card's three results and one ``card`` row with everything the
-card shows and has no column for: the names a gate threw out too, scored like the others. ``run`` is the day's one row about the
-run itself: the days it read, the build of every store and the gates' counts.
+The job ``earnings_record`` runs the board's own scoring over the stored data in memory and writes only this record: no page,
+no provider call, no forecast in the ledger. Of every company the calendar gives a report on one of the last ``BACK`` or the
+next ``AHEAD`` sessions it keeps one row a rule, one for each of the card's three results and one ``card`` row with what the
+card shows and has no column for. The names a gate throws out are scored too, and the gates speak on every day, also on one
+with so few names that the page would not ask them. ``run`` is the day's one row about the run itself.
 
 ``forecast_date`` is the latest complete New York session. The first run of a session writes it, whole; a later one writes
-nothing. A session without a run stays empty: what was known then cannot be read later. A record, not a test: a row whose
-``day_state`` is "out" is no forecast, and ``later_inputs`` names every input of a card that is younger than its session. A price that is younger
-stops the run.
+nothing, so a run that read a store half (``problem``) writes nothing either. A session without a run stays empty: what was
+known then cannot be read later. A record, not a test: a row whose ``day_state`` is "out" is no forecast, and
+``later_inputs`` names the inputs of a card that carry a day younger than the session (the stores are built until the next
+morning, 06:25 New York). An input without a stored day (estimates, transcript, insider buys) is not in ``sources``.
 """
 from __future__ import annotations
 
@@ -35,6 +36,8 @@ RULES = ("rule1_drivers", "rule2_guidance", "rule3_financial", "rule4_volatility
          "rule7_accounting", "rule8_sentiment")
 RESULTS = {"direction": "direction_score", "volatility_edge": "volatility_edge_score", "confidence": "confidence_score"}
 COMPONENTS = (*RULES, *RESULTS, "card")
+#: At most this share of a run's companies may fail, and from this many on every store must have answered for one of them.
+MAX_FAILED, MANY = 0.05, 20
 #: The run's own row stands under this subject; no company has it.
 RUN = "_RUN"
 
@@ -105,36 +108,34 @@ def sources(packet: dict) -> dict[str, str]:
             "short_interest": _day((packet.get("short_interest") or {}).get("settlement_date"))}
 
 
-def rows_of(card, base: dict, ids: dict | None = None) -> list[dict]:
-    """The ``COMPONENTS`` rows of one card. ``base`` is what every row of the run shares, ``ids`` the company's ``security_id``
-    and ``cik``. Raises when the card stands on a price after the session: the day would hold what nobody knew then."""
+def rows_of(card, base: dict, company: dict | None = None) -> list[dict]:
+    """The ``COMPONENTS`` rows of one card. ``base`` is what every row of the run shares, ``company`` its ``companies`` entry."""
     audit, packet = card.rule_audit or {}, json.loads(card.raw_packet_json or "{}")
-    session = base["forecast_date"].isoformat()
-    days = sources(packet)
-    if days["price"] > session:
-        raise ValueError(f"{card.ticker} has a price of {days['price']}, after the session {session}")
+    company = dict(company or {})
+    days = {**sources(packet), "statement_filed": _day(company.pop("statement_filed", ""))}
+    silent = packet.get("no_score") or {}
     base = {**base, "subject": card.ticker.strip().upper(), "earnings_date": card.earnings_date,
             "earnings_time": card.earnings_time or None}
     empty = dict.fromkeys(("weight", "coverage", "contribution", "flags", "reasons", "metrics"))
     rows = []
     for name in RULES:
-        got = audit.get(name) or {}          # a rule without a result is a row too: it had nothing to say
+        got = audit.get(name) or {"reasons": silent.get(name)}          # a rule without a result is a row too, with its why
         rows.append({**base, "component": name, "available": bool(got.get("available")),
                      **{k: _num(got.get(k)) for k in ("score", "weight", "coverage", "contribution")},
                      **{k: _json(got.get(k)) for k in ("flags", "reasons", "metrics")}})
     rows += [{**base, **empty, "component": name, "score": _num(getattr(card, field)), "available": True}
              for name, field in RESULTS.items()]
     event = packet.get("calendar_event") or {}
-    shown = {**(ids or {}), **{k: getattr(card, k) for k in SHOWN}, "option_premium": option_premium(packet.get("screener") or {}),
+    shown = {**company, **{k: getattr(card, k) for k in SHOWN}, "option_premium": option_premium(packet.get("screener") or {}),
              "calendar": {k: event.get(k) for k in CALENDAR}, "sources": days,
-             "later_inputs": sorted(k for k, day in days.items() if day > session)}
+             "later_inputs": sorted(k for k, day in days.items() if day > base["forecast_date"].isoformat())}
     rows.append({**base, **empty, "component": "card", "score": None, "available": True, "metrics": _json(shown)})
     return rows
 
 
-def identities(tickers) -> dict[str, dict]:
-    """``{ticker: {security_id, cik}}``: a ticker can pass to another company, these two cannot. A store that cannot be read
-    leaves its one empty: a day lost for good would cost more."""
+def companies(tickers) -> dict[str, dict]:
+    """``{ticker: {security_id, cik, statement_filed}}``: a ticker can pass to another company, its two ids cannot;
+    ``statement_filed`` is the day its newest statement was filed. What cannot be read is left empty: the scores stand without."""
     def asked(what: str, reader) -> dict:
         try:
             return reader()
@@ -143,12 +144,13 @@ def identities(tickers) -> dict[str, dict]:
             return {}
 
     securities = asked("security ids", lambda: read.security_ids(tickers))
-    ciks = asked("CIKs", lambda: {str(r["ticker"]).upper(): r.get("cik") for r in read.fundamental_companies(tickers)})
-    return {t: {"security_id": securities.get(t), "cik": ciks.get(t)} for t in {*securities, *ciks}}
+    ciks = asked("CIKs", lambda: {str(r["ticker"]).upper(): r for r in read.fundamental_companies(tickers)})
+    return {t: {"security_id": securities.get(t), "cik": ciks.get(t, {}).get("cik"),
+                "statement_filed": ciks.get(t, {}).get("newest_filed")} for t in {*securities, *ciks}}
 
 
 def builds() -> dict[str, str | None]:
-    """The build of every market store the run read."""
+    """The build of every market store that is live now."""
     return {kind: (serving.live_stamp(kind) or {}).get("build_id") for kind in serving.KINDS}
 
 
@@ -167,19 +169,39 @@ def stamp(session: date, run_id: str) -> dict:
 
 
 def rows_of_cards(cards: list, base: dict) -> list[dict]:
-    ids = identities([card.ticker for card in cards]) if cards else {}
-    return [row for card in cards for row in rows_of(card, base, ids.get(card.ticker.strip().upper()))]
+    known = companies([card.ticker for card in cards]) if cards else {}
+    return [row for card in cards for row in rows_of(card, base, known.get(card.ticker.strip().upper()))]
 
 
-def write(base: dict, rows: list[dict], about: dict) -> int:
+def problem(runs: dict[str, dict]) -> str | None:
+    """Why the runs of a session must not be written, or ``None``: the first write wins, so a half-read day would stand for
+    good. A run of a few names may well have no estimate or option row, so the stores are judged from ``MANY`` names on."""
+    names = sum(run["names"] for run in runs.values())
+    failed = sum(len(run["not_scored"]) for run in runs.values())
+    if failed > MAX_FAILED * names:
+        return f"{failed} of {names} companies could not be scored"
+    if names < MANY:
+        return None
+    got = [run["input_sources"] for run in runs.values()]
+    stored = {what: sum((r.get(key) or {}).get("stored", 0) for r in got if isinstance(r.get(key), dict))
+              for key, what in (("ohlc", "price"), ("reported", "reported quarter"), ("estimates", "estimate"))}
+    stored["option row"] = sum(run["names"] - (run["input_sources"].get("screener") or {}).get("none", run["names"])
+                               for run in runs.values())
+    empty = [what for what, n in stored.items() if not n]
+    return f"no company of {names} has a stored {' and no stored '.join(empty)}" if empty else None
+
+
+def write(base: dict, rows: list[dict], about: dict, read_from: dict) -> int:
     """Write the session's ``rows`` and the run's own row in one transaction. Returns the number of companies; 0 when the
-    session stands already."""
-    companies = len({row["subject"] for row in rows})
+    session stands already. ``read_from`` is ``builds()`` from before the first read; a store built anew since is named
+    in the run's row, because a later run cannot bring the day back."""
+    recorded = len({row["subject"] for row in rows})
+    anew = sorted(kind for kind, build in builds().items() if build != read_from.get(kind))
     run = {**base, "subject": RUN, "component": "run", "available": True,
-           "metrics": _json({**about, "recorded": companies, "builds": builds(), "commit": commit()}),
+           "metrics": _json({**about, "recorded": recorded, "builds": read_from, "built_during_the_run": anew, "commit": commit()}),
            **dict.fromkeys(("earnings_date", "earnings_time", "score", "weight", "coverage", "contribution", "flags", "reasons"))}
     with _LOCK:
         if stands(base["forecast_date"]):
             return 0
         rawstore.atomic(lambda tx: tx.write_rows(TABLE, [*rows, run]), db="forecast")
-    return companies
+    return recorded

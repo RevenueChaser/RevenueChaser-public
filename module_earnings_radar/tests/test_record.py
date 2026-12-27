@@ -23,7 +23,7 @@ NAMES = _tickers(23)                                                    # T00 fa
 
 @pytest.fixture
 def board(rawstore_tmp_db, monkeypatch, tmp_path):
-    """The board's own pipeline over a made-up calendar and screener, with no price stored."""
+    """The board's own pipeline over a made-up calendar and screener; ``stored`` says how many names each store answered for."""
     seen = {"days": [], "page": tmp_path / "earnings_radar_latest.html"}
     seen["page"].write_text("the page of avo's last Fetch", encoding="utf-8")
 
@@ -40,13 +40,22 @@ def board(rawstore_tmp_db, monkeypatch, tmp_path):
             super().__init__(tickers, cal, etf_quadrant_map=etf_quadrant_map)
             self._screener_cache = {t: _weak() if t == "T00" else _strong() for t in tickers}
 
+        def run(self, **kw):
+            cards = super().run(**kw)
+            answered = {"ohlc": len(self.tickers), "reported": len(self.tickers), "estimates": len(self.tickers),
+                        "screener": len(self.tickers), **seen.get("stored", {})}
+            self.input_sources["screener"] = {"none": len(self.tickers) - answered.pop("screener")}
+            self.input_sources.update({key: {"stored": n} for key, n in answered.items()})
+            return cards
+
     monkeypatch.setattr(calendar, "_now", lambda: MORNING)
     monkeypatch.setattr(ledger, "spy_anchor_problem", lambda session: None)
     monkeypatch.setattr(runners, "_fetch_calendar_days", fetch)
     monkeypatch.setattr(runners, "_etf_quadrants", dict)
     monkeypatch.setattr(runners, "EarningsPipeline", Pipeline)
     monkeypatch.setattr(runners, "EARNINGS_LATEST", seen["page"])
-    monkeypatch.setattr(record, "identities", lambda tickers: {t: {"security_id": f"sym:{t}", "cik": "1"} for t in tickers})
+    monkeypatch.setattr(record, "companies", lambda tickers: {
+        t: {"security_id": f"sym:{t}", "cik": "1", "statement_filed": "2026-12-24" if t == "T03" else "2026-11-05"} for t in tickers})
     return seen
 
 
@@ -108,20 +117,58 @@ def test_the_second_run_of_a_session_writes_nothing(board):
     with pytest.raises(jobs.JobMessage) as said:
         runners.run_earnings_record()
     assert "stands already" in said.value.message and _rows() == first
-    assert record.write(record.stamp(SESSION, "beside"), record.rows_of_cards([_card()], BASE), {}) == 0 and _rows() == first        # the check stands at the write as well
+    assert record.write(record.stamp(SESSION, "beside"), record.rows_of_cards([_card()], BASE), {}, {}) == 0 and _rows() == first        # the check stands at the write as well
 
 
-@pytest.mark.parametrize("why", ["prices", "calendar", "scoring"])
+def test_a_statement_filed_the_next_morning_is_named_on_its_card(board):
+    runners.run_earnings_record()
+    assert _metrics("T03")["later_inputs"] == ["statement_filed"] and _metrics("T04")["later_inputs"] == []
+
+
+READY = {"the prices are not stored yet": "no complete", "no report in the calendar": "has no report", "nothing could be scored": "23 of 23",
+         "two of 23 could not be scored": "2 of 23", "the option chain was not read": "no stored option row",
+         "the prices were not read": "no stored price", "the reported quarters were not read": "no stored reported quarter",
+         "the session is open": "session is open"}
+
+
+@pytest.mark.parametrize("why", READY)
 def test_a_day_that_is_not_ready_fails_and_writes_nothing(board, monkeypatch, why):
-    if why == "prices":
+    """The first write wins, so a half-read day would stand for good."""
+    real = EarningsPipeline._score
+    lost = {"nothing could be scored": set(NAMES), "two of 23 could not be scored": {"T07", "T08"}}.get(why, set())
+    monkeypatch.setattr(EarningsPipeline, "_score", lambda self, ticker: 1 / 0 if ticker in lost else real(self, ticker))
+    if why == "the prices are not stored yet":
         monkeypatch.setattr(ledger, "spy_anchor_problem", lambda session: f"SPY has no complete {session} bar in the prices store")
-    elif why == "calendar":
+    elif why == "no report in the calendar":
         monkeypatch.setattr(runners, "_fetch_calendar_days", lambda days: ([], {}))
-    else:
-        monkeypatch.setattr(EarningsPipeline, "_score", lambda self, ticker: 1 / 0)
-    with pytest.raises(RuntimeError, match="Nothing was recorded"):
+    elif why == "the session is open":
+        monkeypatch.setattr(calendar, "_now", lambda: MORNING.replace(hour=10))
+    board["stored"] = {"the option chain was not read": {"screener": 0}, "the prices were not read": {"ohlc": 0},
+                       "the reported quarters were not read": {"reported": 0}}.get(why, {})
+    with pytest.raises(RuntimeError, match=f"Nothing was recorded: .*{READY[why]}"):
         runners.run_earnings_record()
     assert _rows() == []
+
+
+def test_a_run_into_the_open_session_writes_nothing(board, monkeypatch):
+    real = runners._earnings_record
+
+    def slow(session):
+        out = real(session)
+        monkeypatch.setattr(calendar, "_now", lambda: MORNING.replace(hour=9, minute=31))
+        return out
+    monkeypatch.setattr(runners, "_earnings_record", slow)
+    with pytest.raises(RuntimeError, match="opened or closed during the run"):
+        runners.run_earnings_record()
+    assert _rows() == []
+
+
+def test_a_store_built_anew_during_the_run_is_named_in_the_runs_row(board, monkeypatch):
+    answers = iter([{"prices": "b1", "options": "o1"}, {"prices": "b2", "options": "o1"}])
+    monkeypatch.setattr(record, "builds", lambda: next(answers))
+    runners.run_earnings_record()
+    run = _metrics(record.RUN, "run")
+    assert (run["builds"], run["built_during_the_run"]) == ({"prices": "b1", "options": "o1"}, ["prices"])
 
 
 def test_a_company_that_could_not_be_scored_is_named_in_the_runs_row(board, monkeypatch):
@@ -171,18 +218,13 @@ def _card(**packet) -> TradeCard:
 BASE = {"forecast_date": SESSION, "model_version": "10+x", "run_id": "r", "frozen_at": 1.0}
 
 
-def test_a_price_after_the_session_stops_the_run():
-    with pytest.raises(ValueError, match="price of 2026-12-24, after the session 2026-12-23"):
-        record.rows_of(_card(ohlc_year=[{"date": "2026-12-23"}, {"date": "2026-12-24"}]), BASE)
-
-
-def test_every_other_input_after_the_session_is_named_on_the_card():
+def test_an_input_after_the_session_is_named_on_the_card():
     card = record.rows_of(_card(ohlc_year=[{"date": "2026-12-23"}], options_source="stored 2026-12-23", fin_records=[
         {"fiscal_date": "2026-09-30"}], r2_series=[{"report_date": "2026-12-24"}, {"report_date": "2026-09-24"}],
         short_interest={"settlement_date": "2026-12-15"}), BASE)[-1]
     assert card["component"] == "card" and card["metrics"]["later_inputs"] == ["reported_quarter"]
     assert card["metrics"]["sources"] == {"price": "2026-12-23", "options": "2026-12-23", "statement_quarter": "2026-09-30",
-                                          "reported_quarter": "2026-12-24", "short_interest": "2026-12-15"}
+                                          "reported_quarter": "2026-12-24", "short_interest": "2026-12-15", "statement_filed": ""}
 
 
 def test_a_figure_that_is_no_number_is_kept_as_nothing():
@@ -192,9 +234,30 @@ def test_a_figure_that_is_no_number_is_kept_as_nothing():
     assert (second["component"], second["available"], second["score"]) == ("rule2_guidance", False, None)
 
 
-def test_the_route_queues_the_job_and_no_board_reloads(monkeypatch):
+def test_a_rule_without_a_score_keeps_its_reason():
+    rows = {r["component"]: r for r in record.rows_of(_card(no_score={"rule6_macro": ["No beta"]}), BASE)}
+    assert (rows["rule6_macro"]["available"], rows["rule6_macro"]["reasons"]) == (False, ["No beta"])
+
+
+def test_a_report_whose_own_day_is_outside_the_window_is_kept_under_that_day(board, monkeypatch):
+    fetch, own = runners._fetch_calendar_days, date(2026, 12, 8)
+
+    def moved(days):
+        events, cal = fetch(days)
+        cal["T04"]["earnings_date"] = own
+        return events, cal
+    monkeypatch.setattr(runners, "_fetch_calendar_days", moved)
+    runners.run_earnings_record()
+    assert {r["earnings_date"] for r in _rows("subject = 'T04'")} == {own}
+    assert _metrics(record.RUN, "run")["days"]["other"]["names"] == 1
+
+
+def test_the_route_queues_the_job_only_when_nothing_writes_a_store(monkeypatch):
     sent = []
     monkeypatch.setattr(jobs, "submit", lambda module, params: sent.append((module, params)) or "j1")
     monkeypatch.setattr(jobs, "active_id", lambda modules: None)
-    answer = dashboard.app.test_client().post("/run/earnings_record", headers={"X-RC-Panel": "cli"})
-    assert answer.status_code == 202 and sent == [("earnings_record", {})]
+    monkeypatch.setattr(jobs, "idle", lambda: (False, ["job lock build-prices held by pid 1"]))
+    client = dashboard.app.test_client()
+    assert client.post("/run/earnings_record", headers={"X-RC-Panel": "cli"}).status_code == 409 and sent == []
+    monkeypatch.setattr(jobs, "idle", lambda: (True, []))
+    assert client.post("/run/earnings_record", headers={"X-RC-Panel": "cli"}).status_code == 202 and sent == [("earnings_record", {})]
