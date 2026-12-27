@@ -1845,8 +1845,8 @@ def statements_many(ciks: Iterable, annual_years: int, quarters: int) -> list[di
     return _rows("fundamental_fact", sql, wanted + wanted + [int(annual_years), int(quarters)])
 
 
-def earnings_reported(cik=None) -> list[dict]:
-    """``earnings_reported`` rows (of ``cik``, or every company) by company and quarter: the EPS a company reported
+def earnings_reported(cik=None, since=None) -> list[dict]:
+    """``earnings_reported`` rows (of ``cik``, or every company; reported on or after ``since``, when given) by company and quarter: the EPS a company reported
     as its source serves it (Alpha Vantage, Yahoo, or the frozen UW rows), with that source's consensus and surprise.
 
     Not the SEC's GAAP EPS, which is ``fundamental_fact``'s ``eps_diluted``. A reported EPS is usually the
@@ -1857,6 +1857,9 @@ def earnings_reported(cik=None) -> list[dict]:
     if cik is not None:
         sql += " AND cik = ?"
         params.append(str(cik))
+    if since is not None:
+        sql += " AND report_date >= ?"
+        params.append(_day(since))
     return _rows("earnings_reported", sql + " ORDER BY cik, period_end", params, missing_table_ok=True)
 
 

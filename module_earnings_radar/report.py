@@ -1442,7 +1442,8 @@ def _render_since_er_chart(chart_json: str) -> str:
     if now_label:
         svg += f'<text x="{(W-margin):.0f}" y="{H-2}" fill="#8b949e" font-size="6" text-anchor="end">{now_label}</text>'
     svg += '</svg>'
-    return f'<div style="text-align:center">{svg}</div>'
+    note = f' title="{esc(data["note"])}"' if data.get("note") else ""
+    return f'<div style="text-align:center"{note}>{svg}</div>'
 
 
 # Rule-key -> short tag used on the board (Why chips, drawer audit).
@@ -1988,7 +1989,8 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
                          ("neutral" if "WATCH" in action_display else "muted")))
             cells = {
                 "datetime": (f'<span style="font-size:10px;color:#a5d6ff"{f' title="{esc(card.day_note)}"' if card.day_note else ""}>'
-                             f'{ed_str} {time_lbl}</span>'),
+                             f'{ed_str} {time_lbl}'
+                             + (' <br><span style="font-size:9px;color:#d29922">unconfirmed</span>' if card.day_state == "unconfirmed" else "") + '</span>'),
                 "tradeBy": _trade_by_cell(card),
                 "ticker": f'<span class="ticker">{th}</span>{_hard_block_icon(card)}{excl_tag}',
                 "name": name,

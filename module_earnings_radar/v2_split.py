@@ -214,7 +214,8 @@ def _since(td: Node) -> dict:
         return _simple(td)
     words = [n.text() for n in td.all("text")]
     tone = TONES[line.get("stroke")]
-    return {"t": words[2], "tone": tone, "line": {
+    tip = td.one("div").get("title")
+    return {"t": words[2], "tone": tone, **({"tip": tip} if tip else {}), "line": {
         "points": [[float(v) for v in p.split(",")] for p in line.get("points").split()], "base": float(td.one("line").get("y1")),
         "from": words[0], "now": words[1], "at": words[3], "to": words[4] if len(words) > 4 else ""}}
 
