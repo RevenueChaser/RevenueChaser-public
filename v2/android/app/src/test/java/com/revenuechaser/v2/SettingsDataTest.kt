@@ -15,6 +15,7 @@ import com.revenuechaser.v2.repo.Saved
 import com.revenuechaser.v2.repo.SettingRow
 import com.revenuechaser.v2.repo.SettingsRoutes
 import com.revenuechaser.v2.repo.activeJobsFirst
+import com.revenuechaser.v2.repo.calendarRule
 import com.revenuechaser.v2.repo.cells
 import com.revenuechaser.v2.repo.changesFor
 import com.revenuechaser.v2.repo.countRange
@@ -265,6 +266,13 @@ class SettingsDataTest {
         assertEquals("same", saveState(0, saved(5.0), SLIDER_START, emptyMap()))
         assertEquals("An older answer does not say what the scan used", "same", saveState(0, saved(10.0), SLIDER_START))
         assertEquals("moved", saveState(1, saved(10.0), SLIDER_START, emptyMap()))
+    }
+
+    /** A calendar that only lists its missing days has no names to count. */
+    @Test fun theLineUnderTheCalendarCountsNamesOnlyWhereTheCalendarDoes() {
+        val sessions = "weekends and market holidays are not sessions"
+        assertEquals(sessions, calendarRule(bars))
+        assertEquals("$sessions; a day is filled when 98% of the names with a stored price by then have one", calendarRule(bars.copy(namesPerSession = emptyMap())))
     }
 
     /** #3064: a holiday is no session, and a day is held against the names that could have a price by then. */

@@ -1321,6 +1321,10 @@ fun pct(a: Int, b: Int): Double = if (b == 0) 0.0 else Math.round(a * 1000.0 / b
 fun uniN(u: Universe, on: Map<String, Boolean>): Int =
     offered(u).filter { on[it.key] == true }.sumOf { it.n ?: 0 }
 
+/** The line under the calendar: what counts as a filled day. */
+fun calendarRule(c: CalendarInfo): String =
+    "weekends and market holidays are not sessions; a day is filled when 98% of the names with a stored price by then have one"
+
 typealias DayState = String
 
 fun dayState(c: CalendarInfo, today: String, day: String, on: Map<String, Boolean>, names: Int): String {

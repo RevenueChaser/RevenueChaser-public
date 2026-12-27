@@ -115,7 +115,8 @@ class LeapsTest {
         assertEquals("No open interest that day", why.short)
         assertEquals("No open interest for this day from the provider, so no share is shown.", why.long)
         assertEquals(false, why.warn)
-        assertEquals("1 stale or missing", listed.strip.last().let { "${it.n} ${it.label}" })
+        assertEquals("Every contract is in one count", listOf("1 waiting for open interest", "1 without open interest that day", "1 stale or missing"), listed.strip.takeLast(3).map { "${it.n} ${it.label}" })
+        assertEquals(listOf(false, false, true), listed.strip.takeLast(3).map { it.warn })
     }
 
     @Test fun aSessionWithoutAnyPrintSaysSo() {

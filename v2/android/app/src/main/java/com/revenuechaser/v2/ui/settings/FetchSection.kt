@@ -753,7 +753,7 @@ private fun CalendarBox(
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("filled", "partly", "missing", "notoff", "nosess").forEach { s -> RcChip(WORDS[s] ?: s, tone = stateTone(s)) }
         }
-        Text("weekends and market holidays are not sessions; a day is filled when 98% of the names with a stored price by then have one", color = c.muted, fontSize = 11.sp)
+        Text(calendarRule(cal), color = c.muted, fontSize = 11.sp)
         Text(
             "Target ${hd(cal.from)} → ${hd(yest)} · ${fmtNum(target.offered)} weekdays · ${pct(target.filled, target.offered)}% filled · ${pct(target.partly, target.offered)}% partly · ${pct(target.missing, target.offered)}% missing",
             color = c.fg, fontSize = 11.sp, style = Tabular,

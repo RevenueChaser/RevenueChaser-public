@@ -1821,13 +1821,13 @@ class ScreenShotsTest {
         """{"sym":"CBOE:VIX","t":"VIX","nm":"Volatility index","cov":"market_series","last":14.82,"chgp":-2.1,"chg":-0.32},{"sym":"TVC:US10Y","t":"US10Y","nm":"10-year yield","cov":"market_series","unit":"%","last":4.12,"chgp":0.49,"chg":0.02}""",
     ).toByteArray()
 
-    private fun watchList(watchBody: ByteArray = this.watchBody) {
-        val lines = parseTabValues(
-            """{"ok":true,"tab":"trend","values":{"NASDAQ:ALDR":{"p3M":12.5,"line":[90,92,91,97,101,103.4]},"NYSE:CASK":{"p3M":-8.1,"line":[22,23,21.5,21,20.6,20.1]},"NYSE:DUNE":{"p3M":3.0,"line":[60,58,57,59,60,61.75]}}}""".toByteArray(),
-        )
+    private val trendValues = """{"ok":true,"tab":"trend","values":{"NASDAQ:ALDR":{"p3M":12.5,"line":[90,92,91,97,101,103.4]},"NYSE:CASK":{"p3M":-8.1,"line":[22,23,21.5,21,20.6,20.1]},"NYSE:DUNE":{"p3M":3.0,"line":[60,58,57,59,60,61.75]}}}"""
+
+    private fun watchList(watchBody: ByteArray = this.watchBody, tab: String = "price", values: String = trendValues) {
+        val lines = parseTabValues(values.toByteArray())
         shot {
             WatchListScreen(
-                Snapshot(watchBody, now, checked = true), parseWatchBoard(watchBody), null, lines, emptyList(), now, false, "price",
+                Snapshot(watchBody, now, checked = true), parseWatchBoard(watchBody), null, lines, emptyList(), now, false, tab,
                 {}, {}, {}, {}, { _, _, _, _ -> }, { _, _ -> }, { _, _ -> }, { _, _, _, _ -> }, { _, _ -> },
             )
         }
@@ -1845,6 +1845,20 @@ class ScreenShotsTest {
         compose.onNodeWithText("$103.40").assertExists()
         compose.onNodeWithText("4.12%").assertExists()
         compose.onNodeWithText("14.82").assertExists()
+    }
+
+    /** #3056: the opened row says which period its revenue and EPS are, and when the EPS is before preferred dividends. */
+    @Test fun watchListFinancials() {
+        val body = watchBody.decodeToString()
+            .replace("""{"key":"performance","label":"Performance"}""", """{"key":"financials","label":"Financials"}""")
+            .replace(""""columns":{""", """"columns":{"financials":[["t","Symbol",null,"sym"],["rev","Revenue","$","big"],["eps","EPS","$","num"],["pe","P/E",null,"num"]],""")
+        watchList(
+            body.toByteArray(), "financials",
+            """{"ok":true,"tab":"financials","values":{"NASDAQ:ALDR":{"rev":2400000000,"eps":4.13,"pe":25.04,"fb":"TTM to 2026-09-30; EPS is before preferred dividends"},"NYSE:CASK":{"rev":310000000,"eps":1.2,"pe":16.75,"fb":"FY2025"}}}""",
+        )
+        compose.onNodeWithText("Alder Systems").performClick()
+        compose.onNodeWithText("Revenue and EPS: TTM to 2026-09-30; EPS is before preferred dividends").assertExists()
+        capture()
     }
 
     @Test fun `a row with a live price says the change from yesterday's close`() {
@@ -1940,14 +1954,14 @@ class ScreenShotsTest {
         fun type(text: String) = compose.onNode(hasSetTextAction()).performTextReplacement(text)
         type("Alder")
         compose.onNodeWithText("Alder Systems").performClick()
-        compose.onNodeWithText("Look up").assertExists()   // the list closes on a pick
+        press("Look up")   // the list closed on the pick; the press asks for the picked name again
         type("Brio")
         compose.onNodeWithText("Brio Foods").performClick()
         type("ZZZZ")
         press("Look up")
         type("Alder")
         compose.onNodeWithText("Alder Systems").assertExists()
-        assertEquals(listOf<String?>("ALDR", "BRIO", "ZZZZ"), looked)
+        assertEquals(listOf<String?>("ALDR", "ALDR", "BRIO", "ZZZZ"), looked)
     }
 
     /** #3048: the last month is the one that is not over; the mark on January opens its days. */
