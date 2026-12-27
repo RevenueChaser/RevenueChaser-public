@@ -118,12 +118,20 @@
   first time. A share that left the list and comes back is the same (#2849: PNI, 2026 Q1). ``_reportable`` names such a
   ticker and quarter: one of its CUSIPs is on the quarter's list and not on the list of the quarter before,
   ``REPORTABLE_HOLDERS`` or more filers wrote that CUSIP in both quarters before (so the share existed,
-  unlike a listing or a CUSIP change), no other CUSIP of the ticker on the list of the quarter before was held then (a
+  unlike a listing or a CUSIP change; in the second one before is enough when that quarter's list held it), no other
+  CUSIP of the ticker on the list of the quarter before was held then (a
   ``LINE_MOVES`` line does not count), the CUSIP's filers grew ``REPORTABLE_GROWTH`` times or more, and the buy that
   reads out of it is ``REPORTABLE_BUY`` or more of the ticker's shares. An old CUSIP no source names then counts as
   none, so its new CUSIP is marked: that flow is as false. Its flow is unknown: new and exited holders, buy, sell and
   ``breadth_chg`` are NULL, the type flows leave the ticker out, and once the quarter is settled
   ``sec13f_filer_breaks`` has one row of kind ``reportable`` for it (no filer, the ticker's shares).
+- *A share that leaves the list is not sold* (#2849: Telefonica's ADS, 2026 Q1, 250 filers to 49, once it traded over
+  the counter): its holders no longer have to report it. The first quarter off the list is marked in the same way when
+  the CUSIP's filers fell to a third or less, the sale that reads out of it is ``REPORTABLE_BUY`` or more, no other
+  CUSIP of the ticker is on the list, and the share still exists: it is the spine's own CUSIP of the ticker today, or a
+  later list has it again. A share that was taken over leaves the list too, and its exits stay as they are.
+  shortcut: the spine is today's, so a mark of an old quarter goes at the next whole derive once the share is gone;
+  upgrade when the spine keeps the day a security ended.
 - *Split-adjusted flows* (#253, owner 16 Nov 2026, decision E): a filer's shares of the quarter before are put on the
   quarter's own share basis before the buy or sell is taken, with the prices store's ``split_factor`` at each quarter
   end (``adj_factor`` read as ``rcdata.read.bars`` reads it, the ticker's security as ``read.security_ids`` finds it).
@@ -350,7 +358,7 @@ FAMILY_HOPS = 5                          # parent links followed to a family's r
 # been measured on the live store and written into the issue.
 FAMILY_FIRMS = frozenset({"VANGUARD"})
 STARTED, STOPPED = "started", "stopped"
-REPORTABLE = "reportable"                # a break of the whole ticker: its share entered the 13(f) list or came back
+REPORTABLE = "reportable"                # a break of the whole ticker: its share entered the 13(f) list, came back or left
 REPORTABLE_HOLDERS = 2                   # filers of the CUSIP in both quarters before; one can be a mistyped CUSIP
 # ... and the buy that reads out of it is at least this share of the ticker's 13F shares. A CUSIP change whose holders
 # carry over buys nothing false (XOM 2026 Q3: 5%). Measured 23 Dec 2026 over 1,172 first listings: the false ones lie
@@ -718,8 +726,8 @@ def _successions(con: duckdb.DuckDBPyConnection) -> None:
 
 def _newly_reportable(con: duckdb.DuckDBPyConnection) -> None:
     """``_reportable(ticker, period)`` (TEMP): the tickers whose share became reportable on Form 13F in the quarter
-    (module doc, #2664). Empty without the 13(f) list; a quarter is judged only when the list of the quarter before
-    is held, so the first list marks nothing. Reads ``_flow`` and ``_tot``."""
+    (module doc, #2664), or stopped being it (#2849). Empty without the 13(f) list; a quarter is judged only when the
+    list of the quarter before is held, so the first list marks nothing. Reads ``_flow`` and ``_tot``."""
     _empty(con, "_reportable", [("ticker", "TEXT"), ("period", "DATE")])
     if not sec13f_list.parquet_path().exists():
         return
@@ -734,14 +742,30 @@ def _newly_reportable(con: duckdb.DuckDBPyConnection) -> None:
                      AND (cusip, {before.format('period')}) NOT IN (SELECT (cusip, period) FROM l))
         SELECT DISTINCT m.ticker, m.period
         FROM n JOIN sec13f_cusip_map m ON m.cusip = n.cusip AND m.period = n.period
-        JOIN sec13f_cusip_map a ON a.cusip = n.cusip AND a.period = n.prev AND a.holders >= {REPORTABLE_HOLDERS}
-                               AND m.holders >= {REPORTABLE_GROWTH} * a.holders
+        LEFT JOIN sec13f_cusip_map a ON a.cusip = n.cusip AND a.period = n.prev
         JOIN sec13f_cusip_map b ON b.cusip = n.cusip AND b.period = {before.format('n.prev')}
                                AND b.holders >= {REPORTABLE_HOLDERS}
         JOIN _tot t ON t.ticker = m.ticker AND t.period = m.period
         JOIN _flow fl ON fl.ticker = m.ticker AND fl.period = m.period AND fl.buy >= {REPORTABLE_BUY} * t.shares
-        WHERE NOT EXISTS (SELECT 1 FROM sec13f_cusip_map o JOIN l ON l.cusip = o.cusip AND l.period = o.period
-                        WHERE o.ticker = m.ticker AND o.period = n.prev AND o.map_source <> '{MOVED}')""")
+        WHERE m.holders >= {REPORTABLE_GROWTH} * coalesce(a.holders, 0)
+          -- off the list for one quarter only: the holders of the quarter before it prove the share (#2849)
+          AND (a.holders >= {REPORTABLE_HOLDERS} OR (n.cusip, {before.format('n.prev')}) IN (SELECT (cusip, period) FROM l))
+          AND NOT EXISTS (SELECT 1 FROM sec13f_cusip_map o JOIN l ON l.cusip = o.cusip AND l.period = o.period
+                          WHERE o.ticker = m.ticker AND o.period = n.prev AND o.map_source <> '{MOVED}')
+        UNION
+        SELECT DISTINCT a.ticker, g.period
+        FROM (SELECT cusip, period AS prev, last_day(period + INTERVAL 3 MONTH) AS period FROM l) g
+        JOIN sec13f_cusip_map a ON a.cusip = g.cusip AND a.period = g.prev AND a.ticker IS NOT NULL
+        LEFT JOIN sec13f_cusip_map m ON m.cusip = g.cusip AND m.period = g.period
+        LEFT JOIN _tot t ON t.ticker = a.ticker AND t.period = g.period
+        JOIN _flow fl ON fl.ticker = a.ticker AND fl.period = g.period
+                     AND fl.sell >= {REPORTABLE_BUY} * (fl.sell + coalesce(t.shares, 0))
+        WHERE g.period IN (SELECT period FROM l) AND (g.cusip, g.period) NOT IN (SELECT (cusip, period) FROM l)
+          AND a.holders >= {REPORTABLE_GROWTH} * greatest(coalesce(m.holders, 0), 1)
+          AND ((a.ticker, g.cusip) IN (SELECT (ticker, cusip) FROM _sp_security WHERE cusip IS NOT NULL)
+               OR EXISTS (SELECT 1 FROM l r WHERE r.cusip = g.cusip AND r.period > g.period))
+          AND NOT EXISTS (SELECT 1 FROM sec13f_cusip_map o JOIN l ON l.cusip = o.cusip AND l.period = o.period
+                          WHERE o.ticker = a.ticker AND o.period = g.period AND o.map_source <> '{MOVED}')""")
 
 
 def _one_per_key(con: duckdb.DuckDBPyConnection) -> None:
@@ -1702,8 +1726,8 @@ class OwnershipServe:
         Per filer and ticker the change in shares against the quarter before, split-adjusted as the ticker flows
         are (``_PAIRS``), times the quarter's 13F price of the ticker (value over shares); a name every holder left
         takes the quarter before's price, put on the quarter's basis. Only filers that reported both quarters trade
-        (#732); ``filers`` counts them. A ticker that became reportable in the quarter adds no dollars
-        (#2664). A quarter whose quarter before the store does not hold has no row."""
+        (#732); ``filers`` counts them. A ticker that became reportable in the quarter, or stopped being it, adds no
+        dollars (#2664, #2849). A quarter whose quarter before the store does not hold has no row."""
         common.create_table(con, "sec13f_type_flow", TYPE_FLOW)
         _by_period(con, _periods_of(con, "_pairs"), "sec13f_type_flow", f"""
             WITH d AS MATERIALIZED (
