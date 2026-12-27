@@ -113,6 +113,7 @@ def test_the_parents_reports_are_read_from_the_subsidiarys_facts(sec):
     # A partnership shares the balance sheet with its general partner, not the income and equity of the owner.
     ({"NetIncomeLoss": 1.02, "StockholdersEquity": 1.02}, "0 of 4 net income and equity values"),
     # A trust that owns 99.6 % of its partnership: near is not the same.
+    # (Unrounded figures here; the rounded case is test_a_near_twins_figures_inside_the_rounding_are_refused.)
     ({"NetIncomeLoss": 0.996, "StockholdersEquity": 0.996}, "0 of 4 net income and equity values"),
 ])
 def test_figures_that_are_not_the_parents_are_refused(sec, scale, words):
@@ -122,6 +123,34 @@ def test_figures_that_are_not_the_parents_are_refused(sec, scale, words):
     folder = companyfacts.cik_dir(P) / "co_filer"
     assert words in base.read_raw_json(folder / f"{Q3}.none.json")["why"]
     assert not list(folder.glob("*.json.gz"))
+
+
+def _sheet(accn: str, filed: str, values: dict[str, int]) -> dict:
+    """A facts answer of one report with one balance-sheet day: ``values`` of ``{concept: value}``."""
+    return {"facts": {"us-gaap": {concept: {"units": {"USD": [fx._fact(
+        val, "2025-12-31", accn, filed, "10-Q", "Q2", 2026)]}} for concept, val in values.items()}}}
+
+
+MILLIONS = [(i + 3) * 1_000_000 for i in range(22)]
+THOUSANDS = [(i + 3) * 1_000_000 + i * 1_000 for i in range(22)]
+
+
+@pytest.mark.parametrize("shared, parent, twin", [
+    pytest.param(MILLIONS, (20_400_000, 80_400_000), (20_318_400, 80_078_400), id="whole millions"),
+    pytest.param(MILLIONS, (20_000_000, 80_000_000), (19_920_000, 79_680_000), id="whole millions, parent on the unit"),
+    pytest.param(THOUSANDS, (20_400_700, 80_400_600), (20_400_300, 80_400_300), id="whole thousands"),
+    pytest.param(THOUSANDS, (20_400_000, 80_400_000), (20_399_600, 80_399_700),
+                 id="whole thousands, parent on the unit"),
+])
+def test_a_near_twins_figures_inside_the_rounding_are_refused(shared, parent, twin):
+    """A trust that owns 99.6 % of its partnership has almost the partnership's figures. Two reports rounded to the
+    same unit are compared number by number, and a value that is not itself rounded gets no allowance."""
+    lines = {f"Line{i}": v for i, v in enumerate(shared)}
+    own = _sheet(Q1, "2026-04-23", {**lines, "NetIncomeLoss": parent[0], "StockholdersEquity": parent[1]})
+    found = _sheet(Q3, "2026-10-21", {**lines, "NetIncomeLoss": twin[0], "StockholdersEquity": twin[1]})
+    why, counts = co_filer.refusal(own, co_filer.of_accession(found, Q3))
+    assert why is not None and "0 of 2 net income and equity values" in why
+    assert counts == {"compared": 24, "equal": 22, "owner_compared": 2, "owner_equal": 0}
 
 
 def test_a_report_with_too_little_to_compare_is_refused():
@@ -141,6 +170,10 @@ def test_values_rounded_to_whole_millions_still_agree():
             f["val"] = round(f["val"], -6)
     why, counts = co_filer.refusal(own, found)
     assert why is None and counts["equal"] == counts["compared"] == 24
+    off = next(f for f in found["Revenues"]["USD"] if f["end"] == "2025-09-30")
+    rounded, off["val"] = off["val"], _value("Revenues", "2025-09-30") * 100_000 - 200_000
+    assert co_filer.refusal(own, found)[1]["equal"] == 23           # 200,000 off and not a whole million: not rounding
+    off["val"] = rounded
     for units in found.values():
         for f in units["USD"]:
             f["val"] += 1_000_000
