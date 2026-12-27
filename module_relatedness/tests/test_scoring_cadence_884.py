@@ -1,23 +1,15 @@
-"""#884, the cadence half: the scoring step runs **weekly** and only when the SEC reads brought something new.
+"""#884: the scoring step (``--score``) rescores only when the SEC reads brought something new.
 
-avo, 20 Nov 2026: a change in the SEC report is what gets scored ("Sec raporunda degisiklik var ise yapilacak
-sekilde ayarla"), and the cadence is his word of the same day: "Tamam haftalik, uygun zamana koy" -- weekly, in a
-free slot. Saturday 07:30: the week's filings are read by then, and the Sunday backups and the weekday server jobs
-are elsewhere. Cheap either way, because scoring every pair of the 5,111-name universe is ~27 s of CPU on the
-server (measured 20 Nov 2026, #884), not the ~2 h the cadence options were sized against.
+It had a timer of its own, Saturday 07:30, until 27 Dec 2026 (avo, "sil"): the weekly Sunday run
+(``RC-Relatedness-OffPeak``, 22:15) scores every pair and saves the same tables. The step stays as a command.
 
 What that needs of ``engine.score`` (``--score``), on top of what ``test_weekly_scoring_884.py`` already pins:
 
 - its gate reads the service's ``company.profile`` answers where they are, the whole board, inside the job lock
   (#894 step 3b: it copied them into the board's tables until then, and #1520 retired those). Each answer carries
   the time the service asked, so a new answer is seen the day it lands;
-- reading them is free: no model call and no SEC request, so a week the service read nothing really is a week with
-  nothing to do, and an unchanged week writes nothing.
-
-And the row itself (``RC-Relatedness-Score``): weekly Saturday 07:30, chained on the SEC reads, no cap and
-no writer. Its sibling ``RC-Relatedness-OffPeak`` (the writer run) is weekly too, Sunday 22:15 -- what the
-installed homesrv timer has had since 16 Nov, where these words said every other Sunday 07:30 until avo's
-"Tamam haftalik".
+- reading them is free: no model call and no SEC request, so when the service read nothing there is nothing to do,
+  and nothing is written.
 """
 from __future__ import annotations
 
@@ -28,7 +20,7 @@ import pytest
 
 from revenuechaser.core import automations as A
 from revenuechaser.core import job_lock, rawstore
-from revenuechaser.module_relatedness import config, engine
+from revenuechaser.module_relatedness import config, engine, report
 
 NOW = datetime(2026, 11, 20, 4, 20, 9, tzinfo=timezone.utc)
 PEERS = {"AAA": [{"peer": "BBB", "score": 0.42}], "BBB": [{"peer": "AAA", "score": 0.42}]}
@@ -107,29 +99,17 @@ def test_the_gate_waits_for_the_lock(saved_payload, monkeypatch):
     assert seen == []
 
 
-# ── the row the server installs ─────────────────────────────────────────────
+# ── the rows the server installs ─────────────────────────────────────────────
 
-def test_the_scoring_row_is_weekly_in_a_free_slot_and_chained_on_the_sec_reads():
-    e = A.entry("RC-Relatedness-Score")
-    assert e.args == ("-m", "revenuechaser.module_relatedness", "--score")
-    assert e.days == ("Saturday",) and not e.fortnightly and not e.hourly    # weekly (avo, 20 Nov 2026)
-    assert e.schedule == "weekly Saturday 07:30 (local), after RC-SEC-Read"
-    assert e.after == "RC-SEC-Read"                                 # that night's answers, or nothing new to score
-    assert A.system_unit(e) == "life-rc-relatedness-score"          # the home-server unit pair's name
+def test_no_timer_runs_the_scoring_step():
+    """avo, 27 Dec 2026 ("sil"): the Sunday Fetch scores every pair and saves the same tables, so ``--score`` is a
+    command a person runs, and the board's own text names no Saturday step."""
+    assert not [e.name for e in A.REGISTRY if "--score" in e.args]
+    assert "Saturday" not in report.help_body(PAYLOAD) and "weekly Sunday run" in report.help_body(PAYLOAD)
 
 
-def test_the_scoring_row_costs_nothing_and_is_not_off_peak_gated():
-    e = A.entry("RC-Relatedness-Score")
-    assert "--cap" not in e.args and "--provider" not in e.args     # --score refuses both: it calls no writer
-    assert e.offpeak_gated is False                                 # no paid call to defer
-    # It reads the service's answers and copies none into the board's profile tables (#894 step 3b).
-    assert set(e.tables_written) == {"relatedness_embeddings", "relatedness_scores"}
-    assert "llm_cache" not in e.tables_written
-
-
-def test_the_profiling_row_is_still_its_own_job_and_weekly_too():
-    """This row scores; the writer run stays its own job, and weekly since avo's word of 20 Nov 2026 -- the
-    schedule the installed homesrv timer has had since 16 Nov."""
+def test_the_sunday_run_is_the_weekly_one():
+    """Weekly since avo's word of 20 Nov 2026 -- the schedule the installed homesrv timer has had since 16 Nov."""
     e = A.entry("RC-Relatedness-OffPeak")
     # Since #1255 that run asks the dashboard for the board's whole-board Fetch instead of writing itself.
     assert e.args == ("-m", "revenuechaser.scripts.board_fetch", "relatedness")

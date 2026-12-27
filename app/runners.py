@@ -1584,21 +1584,6 @@ def run_news_x_follow(uw=None) -> dict | None:
     return {"counts": {"read": got["read"], "stored": got["stored"], "refused": 0}}
 
 
-def run_news_earnings(uw=None) -> Path:
-    """The News board's earnings pass (#886; hourly with News Fetch and Sunday 09:00): the shown week's report day of every watch-list name, from the
-    stored Alpha Vantage calendar (``fundamentals.earnings_event``), into ``boards/news.duckdb``, then the page.
-
-    Store-only, no provider call. Queued by ``RC-News-Earnings-Weekly`` every Sunday 09:00 Amsterdam, and by the
-    board's own Fetch, so a Fetch never shows last week's days.
-    """
-    from revenuechaser.module_news import earnings, report
-    out = earnings.build(run_id=run_id())
-    ledger.add_note("News earnings: the watch lists or the store could not be read; the stored week is kept"
-                    if out.get("kept") else
-                    f"News earnings: {out['names']} watch-list names report in the week of {out['week_start']}")
-    return report.render()
-
-
 def run_news_sentiment(uw=None) -> None:
     """The News board's sentiment pass (avo 13 Dec 2026): the job ``news.sentiment``'s writer (Settings; EVREN by
     default) reads the non-X headlines that have no label under the current prompt and the labels are stored in

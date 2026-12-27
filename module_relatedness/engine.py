@@ -602,8 +602,9 @@ def score(only_if_new: bool = True, provider: str = NO_WRITER, model: str | None
     """Rescore every pair from the SEC service's answers, persist the scores and the payload. No call.
 
     The scoring step of #884, **only when the SEC reading service answered something new** (avo, 20 Nov 2026: "Sec
-    raporunda degisiklik var ise yapilacak sekilde ayarla, gunluk olsun"). Its timer, RC-Relatedness-Score, fires
-    weekly on Saturday 07:30 (measured on the server 18 Dec 2026; #2257 M2). It is the Fetch's second half:
+    raporunda degisiklik var ise yapilacak sekilde ayarla, gunluk olsun"). It is
+    run by hand: its Saturday timer went on 27 Dec 2026, because the weekly Sunday Fetch scores every pair too. It is
+    the Fetch's second half:
 
     * the profiles are the service's ``company.profile`` answers, read where they are (``service_rows``,
       #894 step 3b; the board copied them into its own tables until then, and #1520 retired those). Each carries
@@ -640,7 +641,7 @@ def score(only_if_new: bool = True, provider: str = NO_WRITER, model: str | None
 def _run(no_fetch: bool, tickers: list[str] | None, limit: int | None, provider: str = NO_WRITER,
          model: str | None = None, write: bool | None = None, reuse: dict | None = None) -> dict:
     # The writer's arguments (usd_cap, run_id, max_calls) went with #2369: nothing here calls a model since #1520.
-    # ``write`` overrides the default "a Fetch writes, a Refresh does not" (``not no_fetch``): the weekly scoring
+    # ``write`` overrides the default "a Fetch writes, a Refresh does not" (``not no_fetch``): the scoring
     # step fetches nothing and still writes its vectors (``score``).
     from . import store
     provider = provider or config.default_writer()
