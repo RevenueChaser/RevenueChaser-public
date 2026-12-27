@@ -71,7 +71,7 @@ TICKER_SQL = f"""
 # ``_universe``: the security ids the served tables keep. The ids of the spine's own rows, and three kinds no spine
 # ``security`` row carries:
 #   - every Compustat class of a member's ``gvkey`` (Berkshire's A shares under ``072726:01``), so the issuer market
-#     cap still counts each listed class (``serving.MARKET_CAP_SQL``'s ``sec``, the class the spine lacks);
+#     cap still counts each listed common class (``serving.MARKET_CAP_SQL``'s ``sec``, the class the spine lacks);
 #   - the id an Alpaca bar of a member ticker arrived under, for an ETF the ``security`` table does not hold
 #     (``sym:<ticker>``);
 #   - a class the SEC covers name under a member's CIK that the spine itself does not hold

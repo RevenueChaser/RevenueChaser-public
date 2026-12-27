@@ -122,6 +122,14 @@ it('a card that stands on the filing day says why, in every view without the day
   expect(cell.title).toContain(`${why} trade by `);
 });
 
+it('a day that nothing confirms says so under the ticker, on a line of its own (#2990)', async () => {
+  const moved = (n: Name): Name => (n.ticker === 'ZQAA' ? { ...n, cells: { ...n.cells, datetime: { t: '12/24 AM unconfirmed' } } } : n);
+  open('&tab=scan', { ...sample.page, sections: (sample.page.sections ?? []).map((s) => ({ ...s, rows: s.rows.map(moved) })) });
+  await settled();
+  const marked = [...document.querySelectorAll('[data-unconfirmed]')];
+  expect(marked.map((e) => e.querySelector('small')?.textContent)).toEqual(['12/24 AM unconfirmed']);
+});
+
 it('the set of Full that has the day as a column does not say it twice (#2383)', async () => {
   open('&tab=full&page=decision');
   await settled();

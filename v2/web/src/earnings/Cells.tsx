@@ -78,7 +78,7 @@ function Beats({ cell }: { cell: Cell }) {
 function Since({ cell }: { cell: Cell }) {
   const { points, base, from, now, at, to } = cell.line as NonNullable<Cell['line']>;
   return (
-    <span className="rc-er-since" data-tone={cell.tone}>
+    <span className="rc-er-since" data-tone={cell.tone} title={cell.tip}>
       <svg viewBox="0 6 80 33" aria-hidden="true">
         <line x1="4" x2="76" y1={base} y2={base} />
         <polyline points={points.map((p) => p.join(',')).join(' ')} />

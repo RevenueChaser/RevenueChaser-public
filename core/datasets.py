@@ -252,10 +252,16 @@ REGISTRY: tuple[DatasetSpec, ...] = (
         writer_note="the board's own press on the dashboard; not an automations.REGISTRY entry",
         freshness=("lifecycle_record", "forecast_date"),
     ),
+    DatasetSpec(
+        key="earnings_record", label="Earnings Radar daily record",
+        tables=("earnings_rule_record",),
+        db="forecast", source=Source.derived, writer=None,
+        writer_note="dashboard job POST /run/earnings_record; not an automations.REGISTRY entry yet",
+        freshness=("earnings_rule_record", "forecast_date"),
+    ),
     _runlog(
         "forecast_retired", "Forecast retired tables",
-        ("forecast_outcomes", "forecast_baselines", "earnings_rule_record", "earnings_report_move",
-         "earnings_wide_record"),
+        ("forecast_outcomes", "forecast_baselines", "earnings_report_move", "earnings_wide_record"),
         "forecast", Source.derived, None,
         writer_note="no writer since RC-ER0; rows kept for rollback",
     ),

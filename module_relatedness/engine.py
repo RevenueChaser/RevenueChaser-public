@@ -580,7 +580,7 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
         if tickers is None and limit is None:
             cached = _reusable_payload(provider, model)
             if cached is not None:
-                return cached
+                return _with_calendar_dates(cached)
             # Something is newer than the saved payload. Score the pairs it touches, not the matrix (#1132).
             return _run(True, tickers, limit, provider=provider, model=model, reuse=_incremental_base())
         return _run(True, tickers, limit, provider=provider, model=model)
@@ -729,6 +729,18 @@ def _reusable_payload(provider: str, model: str | None) -> dict | None:
     served = {c.get("ticker") for c in companies} | {t for c in companies for t in (c.get("also") or ())}
     if usable != served or payload.get("theme_run") != current_theme_run():
         return None
+    return payload
+
+
+def _with_calendar_dates(payload: dict) -> dict:
+    """The saved payload with today's earnings dates (#3021): it can be a week old, and no new score brings a new report
+    date. No answer from the calendar leaves the saved dates."""
+    from revenuechaser.core import earnings_dates, spine_reads
+    dates = spine_reads.next_earnings()
+    if dates:
+        for c in payload["companies"]:
+            day = dates.get(c.get("ticker"))
+            c["earnings_date"] = earnings_dates.epoch(day) if day else None
     return payload
 
 
