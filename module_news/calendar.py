@@ -10,7 +10,7 @@ Plan 2026-11-09 §5 and the incremental rule (DECISIONS S16, migration plan §10
   fetch lists it again; it is never deleted (#2155: fetch by fetch, not only the newest). A fetch with no rows (a
   failed or empty sweep) retires nothing. The FDA lane still retires by its newest fetch only.
 - The highlight of an Amsterdam day is its most important live event; on a tie a release beats a Fed speech, then
-  the earliest wins.
+  the earliest wins, then the headline figure of that minute (``_HEADLINES``, #3043), then the name.
 
 The FDA lane (#807) is the same pass over ``market.fda_event``: one ``news_events`` row a catalyst, ``type``
 ``fda``, its own mark (``fda_mark``) and the same upsert-and-retire rule. A catalyst's day is UW's target date at
@@ -196,9 +196,23 @@ def build(now: float | None = None, run_id: str | None = None) -> dict:
     return {"read": len(raw), "upserted": len(rows) - retired, "retired": retired, "highlights": hl, **fda}
 
 
+#: The figure the market watches among the releases of one minute, first one first (#3043; payrolls before the jobless rate:
+#: avo, 27 Dec 2026). A name counts when it starts with one of these; side series and index levels are not listed.
+_HEADLINES = (
+    "non farm payrolls", "nonfarm payrolls", "fomc meeting", "interest rate", "inflation rate yoy", "inflation rate mom",
+    "core pce price index", "gdp growth rate", "retail sales mom", "ism manufacturing pmi", "ism services pmi", "ppi mom",
+    "initial jobless claims", "jolts job openings", "michigan consumer sentiment", "housing starts",
+)
+
+
+def _headline_rank(name) -> int:
+    words = econ_importance._words(name)
+    return next((i for i, head in enumerate(_HEADLINES) if words.startswith(f" {head} ")), len(_HEADLINES))
+
+
 def _highlights(days: set[date], now: float, run_id: str) -> int:
     """Store the highlight of each Amsterdam day in ``days`` with live events: most important, a release before a Fed
-    speech, then earliest. Returns the count."""
+    speech, then earliest, then the headline figure of that minute, then the name. Returns the count."""
     if not days:
         return 0
     lo = min(days)
@@ -212,7 +226,7 @@ def _highlights(days: set[date], now: float, run_id: str) -> int:
     out = []
     for d, events in by_day.items():
         top = min(events, key=lambda e: (-(e.get("importance") or 1), str(e.get("type")).lower() == "fed-speaker",
-                                         e["event_ts"]))
+                                         e["event_ts"], _headline_rank(e["event"]), str(e["event"])))
         out.append({"session_date": d.isoformat(), "event_ts": top["event_ts"], "event": top["event"],
                     "type": top["type"], "importance": top.get("importance"), "forecast": top.get("forecast"),
                     "prev": top.get("prev"), "text": explain(top), "text_source": "template",
@@ -226,9 +240,13 @@ _MEANS = (
     (("core", "cpi"), "Measures the change in consumer prices excluding food and energy; one of the inflation "
                       "readings the Fed watches most closely."),
     (("cpi",), "Measures the change in consumer prices; the release that moves rate expectations most."),
+    (("core", "inflation rate"), "Measures the change in consumer prices excluding food and energy; one of the inflation "
+                                 "readings the Fed watches most closely."),
+    (("inflation rate",), "Measures the change in consumer prices; the release that moves rate expectations most."),
     (("pce",), "The inflation measure the Fed targets: the personal consumption expenditures price index."),
     (("ppi",), "Measures the change in producer prices; read as a leading indicator of consumer inflation."),
     (("nonfarm",), "The monthly change in non-farm payrolls; the most important gauge of the labour market."),
+    (("non farm",), "The monthly change in non-farm payrolls; the most important gauge of the labour market."),
     (("employment", "report"), "The monthly employment report: new jobs, the unemployment rate and wages."),
     (("employment", "situation"), "The monthly employment report: new jobs, the unemployment rate and wages."),
     (("jobless", "claims"), "Weekly initial jobless claims; an early read on sudden shifts in the labour market."),
@@ -240,6 +258,7 @@ _MEANS = (
                                     "expectations stay anchored."),
     (("consumer", "sentiment"), "The consumer confidence survey; an early signal on the willingness to spend."),
     (("housing", "starts"), "New housing starts; a gauge of the rate-sensitive housing market."),
+    (("fomc", "minutes"), "The minutes of the Fed's last meeting: how officials saw rates then. No decision is made today."),
     (("fomc",), "The Fed's rate decision; it can set the direction of every market."),
     (("rate", "decision"), "The Fed's rate decision; it can set the direction of every market."),
 )
