@@ -108,15 +108,17 @@ class WatchDataTest {
     private fun close(day: String, split: String? = null) =
         Json.parseToJsonElement("""{"t":"AAA","last":100.0,"chgp":25.0,"day":"$day","split":${split?.let { "\"$it\"" }}}""") as JsonObject
     private fun quote(last: Double, at: String) = Quote(last, null, null, null, Instant.parse(at).epochSecond.toDouble(), 1)
-    private fun calendar(last: String, before: String, trades: Boolean = true) = Feed("live", "", "", "", emptyMap(), trades, null, last to before)
+    /** The feed on [today], null when New York does not trade, with the two sessions before it. */
+    private fun calendar(last: String, before: String, today: String?) =
+        Feed("live", "", "", "", emptyMap(), today != null, today?.let { Instant.parse("${it}T21:00:00Z").epochSecond }, last to before)
     /** Wednesday 23 December; 16:00Z is 11:00 in New York. */
-    private val wednesday = calendar("2026-12-22", "2026-12-21")
-    private val thursday = calendar("2026-12-23", "2026-12-22")
+    private val wednesday = calendar("2026-12-22", "2026-12-21", "2026-12-23")
+    private val thursday = calendar("2026-12-23", "2026-12-22", "2026-12-24")
 
     @Test fun `a live price is measured from the close of the session before`() {
         assertEquals(-20.0, liveChgp(close("2026-12-22"), quote(80.0, "2026-12-23T16:00:00Z"), wednesday)!!, 0.001)
         // Friday's price against Thursday's close, read on Saturday.
-        assertEquals(-4.0, liveChgp(close("2026-12-17"), quote(96.0, "2026-12-18T20:59:00Z"), calendar("2026-12-18", "2026-12-17", false))!!, 0.001)
+        assertEquals(-4.0, liveChgp(close("2026-12-17"), quote(96.0, "2026-12-18T20:59:00Z"), calendar("2026-12-18", "2026-12-17", null))!!, 0.001)
     }
 
     @Test fun `a price of the stored session stands by that session's own move`() {
@@ -130,7 +132,9 @@ class WatchDataTest {
         assertEquals(25.0, liveChgp(close("2026-12-23"), quote(99.0, "2026-12-24T14:29:00Z"), thursday)!!, 0.0)
         assertEquals(-1.0, liveChgp(close("2026-12-23"), quote(99.0, "2026-12-24T14:30:00Z"), thursday)!!, 0.001)
         assertEquals(-4.0, liveChgp(close("2026-12-22"), quote(96.0, "2026-12-24T10:00:00Z"), thursday)!!, 0.001)   // its close is not stored yet
-        assertEquals(25.0, liveChgp(close("2026-12-24"), quote(99.0, "2026-12-25T16:00:00Z"), calendar("2026-12-24", "2026-12-23", false))!!, 0.0)
+        assertEquals(25.0, liveChgp(close("2026-12-24"), quote(99.0, "2026-12-25T16:00:00Z"), calendar("2026-12-24", "2026-12-23", null))!!, 0.0)
+        // A price the feed sent on Saturday, still held on Monday morning.
+        assertEquals(25.0, liveChgp(close("2026-12-18"), quote(100.0, "2026-12-19T17:00:00Z"), calendar("2026-12-18", "2026-12-17", "2026-12-21"))!!, 0.0)
     }
 
     @Test fun `it never spans two sessions, nor a split`() {

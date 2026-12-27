@@ -261,7 +261,9 @@ fun liveChgp(row: JsonObject, quote: Quote?, feed: Feed): Double? {
     val (last, before) = feed.prior ?: return null
     val at = Instant.ofEpochMilli((quote.ts * 1000).toLong()).atZone(NEW_YORK)
     val quoted = at.toLocalDate().toString()
-    val today = quoted > last && feed.tradingDay && at.toLocalTime() >= OPENING_BELL
+    // The feed's own day, not the quote's: one from Saturday is still held on Monday morning.
+    val trading = feed.closes?.let { Instant.ofEpochSecond(it).atZone(NEW_YORK).toLocalDate().toString() }
+    val today = quoted == trading && at.toLocalTime() >= OPENING_BELL
     val session = if (today) quoted else minOf(quoted, last)
     val day = row.str("day")
     if (day == session) return stored

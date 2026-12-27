@@ -1765,7 +1765,7 @@ class ScreenShotsTest {
     @Test fun `a row with a live price says the change from yesterday's close`() {
         val ts = Instant.parse("2026-12-10T16:00:00Z").epochSecond
         QuoteHub.applyFrame(
-            """{"seq":1,"feed":{"state":"live","trading_day":true,"prior":["2026-12-09","2026-12-08"]},"quotes":{"ALDR":{"last":104.434,"ts":$ts,"seq":1}}}""",
+            """{"seq":1,"feed":{"state":"live","trading_day":true,"closes":${ts + 18_000},"prior":["2026-12-09","2026-12-08"]},"quotes":{"ALDR":{"last":104.434,"ts":$ts,"seq":1}}}""",
         )
         watchList()
         compose.onNodeWithText("1.00%").assertExists()
