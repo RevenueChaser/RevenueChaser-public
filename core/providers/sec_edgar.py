@@ -862,14 +862,15 @@ def _rounding(value: float) -> float:
 
 def _worse_copy(old: float, later: float, unit: float) -> bool:
     """Whether ``later`` is ``old`` written less well: as nothing, rounded, in thousands or millions, or with the other
-    sign. A rounded figure is up to half its own unit off, or a whole ``unit`` of its filing's quarters: a note's are made
-    to add up."""
+    sign. A rounded figure is up to half its own unit off (and at most 5 %: 100 m is no rounded 110 m), or a whole
+    ``unit`` of its filing's quarters: a note's are made to add up."""
     if not old or not later:
         return not later
     if _equal(-old, later) or any(_equal(old, later * scale) for scale in (1e3, 1e6)):
         return True
+    own = _rounding(later)
     return any(u >= 1e3 and old % u != 0 and abs(old - later) <= off
-               for u, off in ((_rounding(later), _rounding(later) / 2), (unit, unit)))
+               for u, off in ((own, min(own / 2, 0.05 * abs(old))), (unit, unit)))
 
 
 def _as_filed(fact: _Fact) -> list[float]:
