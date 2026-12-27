@@ -68,12 +68,12 @@ class FundTextTest {
     @Test fun eachProblemInV1WordsAndOrder() {
         val lines = problems(o("""{
             "provider_health": {"provider": "yfinance", "calls": 10, "failed": 2, "failures": [{"endpoint": "quote", "status": 429}]},
-            "summary": {"stale_ohlc": 1200, "spy_stale": true, "spy_missing": true, "ifrs_quality_unjudged": 4, "top_n": 555},
+            "summary": {"stale_ohlc": 1200, "spy_missing": true, "ifrs_quality_unjudged": 4, "top_n": 555},
             "data_quality": {"no_cik": 2, "dropped": {"non_usd_currency": 1}, "non_usd_units": ["EUR"]}}"""))
         assertEquals(
             listOf(
                 "Data incomplete. 2 of 10 Yahoo Finance calls failed (e.g. quote: 429). This board may be missing rows — run Fetch again later.",
-                "Prices store behind (no bar of the latest session; last stored bars used): 1,200 tickers + SPY.",
+                "Prices store behind (no bar of the latest session; last stored bars used): 1,200 tickers.",
                 "Quality not judged for 4 IFRS filers (a Quality input, usually debt, is not read).",
                 "SPY has no bar of the latest session: the 6-month RS rule is unknown, so no name passes Momentum on this Fetch.",
                 "No corporate-event check of the 555 shown: 2 with no CIK (a card without an amber event line is not proven event-free for these).",

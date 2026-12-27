@@ -23,8 +23,8 @@ from revenuechaser.module_swing_potential import config
 logger = logging.getLogger(__name__)
 
 KEY = "swing-head"
-#: The summary keys the part carries: the regime, its inputs and the two flags that qualify it.
-SUMMARY_KEYS = ("regime", "spy_price", "spy_sma200", "spy_stale", "spy_missing")
+#: The summary keys the part carries: the regime, its inputs and the flag that says SPY has no bar.
+SUMMARY_KEYS = ("regime", "spy_price", "spy_sma200", "spy_missing")
 
 
 def part(payload: dict | None) -> dict:

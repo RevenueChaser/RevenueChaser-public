@@ -357,19 +357,11 @@ for rollback; nothing writes them now, so open outcomes stay open and the non-Ra
 one-off `scripts/purge_earnings_radar_er0.py` removes the Earnings Radar rows and leaves the other sources' rows
 alone. The derivations that once filled these tables are in git history.
 
-**Daily-bar cache and the freeze.** To let a post-close Fetch meet the rule above, `load_ohlc`
-(`module_swing_potential/indicators.py`) treats a cached series as stale, besides its TTL, when its last bar is D or
-older and it was written before D's close + 30 min (`ledger.needs_session_refetch`, comparing plain dates; a clock
-past the holiday table leaves the TTL alone to decide). Two shapes: bars that end before D (a series written
-23 h 57 min before a 17:00 ET run counted as fresh and ended on D-1) and a D bar that a mid-session Fetch cached
-(a partial bar; **option A of #128, chosen by avo on 2026-10-03**). The refetch runs when the board loads its bars,
-before it is scored, so the board the user sees and the picks the ledger freezes come from the same complete bars; it
-touches only the tickers the Fetch loads whose bars are partial (Co-movement's mid-session bulk Fetch can leave
-thousands of partial D bars, and only the ones a Swing or Fundamentals scan loads are refetched). A mid-session run
-(D is yesterday) leaves today's partial bar alone. A name written after the close that still has no D bar (halted) is
-not refetched, and a Refresh (`no_fetch=True`) never evaluates the rule or touches the network. If a refetch fails
-(a rate limit), the stale cache is served (#205), the pick stays incomplete and the whole board is refused for that
-day with the ticker named; a retry Fetch after the close refetches only the tickers still partial.
+**Complete bars and the freeze.** The boards score from the prices store and refetch nothing (`load_ohlc` and its cache
+went with `raw.duckdb`, #860). `ledger.ohlc_gaps` names every shown pick that has no complete bar of session D. One whose
+last bar was written before D's close + 30 min (`ledger.needs_session_refetch`; **option A of #128, chosen by avo on
+2026-10-03**) can still be completed: run Daily Bars again, then Fetch. One that was written later and still has no D
+bar (halted) cannot. Either way the whole board is refused for that day, with the tickers named.
 
 ### Stage 4 — Rendering / outputs (regenerable)
 Modules render HTML dashboards and JSON payloads. These are fully regenerable,

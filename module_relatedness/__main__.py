@@ -84,7 +84,7 @@ from . import settings as rel_settings
 
 
 def _summary(**kwargs) -> str:
-    fields = ("provider", "run_id", "named", "copied", "pending", "next_off_peak", "stopped_reason",
+    fields = ("provider", "run_id", "named", "copied", "pending", "next_off_peak",
               "themes", "rows", "adopted", "fines_reparented", "dropped_mediums", "profiled",
               "unthemed", "out_of_universe", "fit", "k_fine", "k_medium", "k_medium_requested", "coarse",
               "k_coarse", "error")
@@ -103,15 +103,10 @@ def _free_run(provider: str, chosen, limit: int | None, model: str | None = None
     except engine.AlreadyRunning as exc:
         print(json.dumps({"skipped": str(exc)}, ensure_ascii=False))
         return 1
-    reason = payload.get("stopped_reason")
     out = {"provider": provider, "model": model or mod.MODEL, "calls": mod.calls() - before,
            "cost_usd": mod.COST_USD_PER_CALL * (mod.calls() - before),
            "done": payload.get("n"), "pending": payload.get("pending") or 0,
            "stale": sum(1 for c in payload.get("companies") or [] if c.get("stale"))}
-    if reason:
-        out["stopped_reason"] = reason
-    if payload.get("error"):
-        out["error"] = payload["error"]
     print(json.dumps(out, ensure_ascii=False))
     return 0
 
@@ -463,26 +458,11 @@ def _deepseek_run(chosen, limit, cap, model: str | None = None) -> int:
     try:
         payload = engine.run(tickers=chosen, limit=limit, usd_cap=cap, provider="deepseek", **_model_kw(model))
     except engine.AlreadyRunning as exc:
-        # Not green: nothing ran. (An off-peak deferral is different: it exits 0 below.)
+        # Not green: nothing ran.
         print(json.dumps({"skipped": str(exc)}, ensure_ascii=False))
         return 1
-    done = payload.get("n")
-    pending = payload.get("pending") or 0
-    reason = payload.get("stopped_reason")
-    if reason or pending > 0:
-        # Work left: one JSON object naming what is done, what is pending and why. Green: the board stops on no
-        # failure of its own since #1520, and the exits for one went with #2369 (C-F1: pending is the normal state).
-        out = {"done": done, "pending": pending,
-               "next_off_peak": payload.get("next_off_peak")}
-        if reason:
-            out["stopped_reason"] = reason
-        if payload.get("error"):
-            out["error"] = payload["error"]
-        print(json.dumps(out, ensure_ascii=False))
-        return 0
-    print(json.dumps({"n": done, "pending": pending,
-                      "next_off_peak": payload.get("next_off_peak")},
-                     ensure_ascii=False))
+    # Green with work pending too: that is the normal state, and the board stops on no failure of its own (#1520, C-F1).
+    print(json.dumps({"done": payload.get("n"), "pending": payload.get("pending") or 0}, ensure_ascii=False))
     return 0
 
 

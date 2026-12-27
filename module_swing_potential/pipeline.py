@@ -280,13 +280,9 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
         "avg_quality": avg_quality,
         "no_data": False,
         "data_quality": {"stale_ohlc": run_stats.get("stale_ohlc", 0),
-                         # SPY's frame, the only one ``load_ohlc`` can still refuse (review 8): 0 or 1
-                         "short_refetch_refused": int(bool(run_stats.get("spy_short_refetch_refused"))),
-                         "spy_stale": bool(run_stats.get("spy_stale")),
                          "dropped": run_stats.get("dropped") or {}},
         "summary": {
             "stale_ohlc": run_stats.get("stale_ohlc", 0),
-            "spy_stale": bool(run_stats.get("spy_stale")),
             "spy_missing": bool(run_stats.get("spy_missing")),
             "regime": regime,
             "spy_price": run_stats.get("spy_price"),

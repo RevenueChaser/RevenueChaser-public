@@ -27,21 +27,11 @@ off-peak).
   over the whole New York day, against the box's USD day cap, recorded in `provider_spend_daily`. Order in
   `deepseek.complete` is now **cache → off-peak gate → money gate → HTTP**. See
   [`llm_spend.md`](llm_spend.md).
-- **$ hard-stop**: `config.USD_CAP` (env `RC_RELATEDNESS_USD_CAP`, default 25.0) caps
-  LLM calls per run at `USD_CAP / EST_USD_PER_CALL`; the rest stay pending. `--cap 0`
-  means no LLM call at all. The budget counts calls, the thinking retry included
-  (`profiles.CallBudget`, #118 PR C).
-- **Stop events**: the first worker that hits the peak boundary (`peak`), a rejected
-  key (`auth`) or repeated transient failures (`transient`) records the reason; the
-  run stops submitting groups, renders from the profiles already written and returns
-  `stopped_reason` (plus `error`, and `next_off_peak` for a peak stop). An auth or
-  transient stop is recorded `partial` in the result history, like a peak stop.
-- CLI: `python -m revenuechaser.module_relatedness --run [--limit N] [--cap USD]`
-  (and `--status`). A stopped run or one with work left prints one JSON object
-  (`done`, `pending`, `next_off_peak`, `stopped_reason`, `error`). Exit **0** for a
-  finished run, a peak stop, the cost cap and pending names (the normal night-to-night
-  state, so the scheduled task stays green); exit **1** for an `auth` or `transient`
-  stop and for the lock skip (another run holds the lock, nothing ran).
+- **Stops**: a job that meets the peak boundary, the day cap, a rejected key or a service that is down keeps what it
+  has written, and the rest stays pending for the next run. Theme naming says why in `next_off_peak` or `error`.
+- CLI: `python -m revenuechaser.module_relatedness --run [--limit N]` (and `--status`). It calls no model since #1520
+  and prints one JSON object (`done`, `pending`). Exit **0** with names pending too (the normal night-to-night state, so
+  the scheduled task stays green); exit **1** for the lock skip (another run holds the lock, nothing ran).
 
 ## Decisions (locked)
 

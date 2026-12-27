@@ -87,10 +87,7 @@ export function problems(head: Obj | null): string[] {
   const health = providerHealth(head.provider_health);
   if (health) out.push(health);
   const stale = int(s.stale_ohlc);
-  if (stale || s.spy_stale) {
-    const bits = [...(stale ? [`${fmtInt(stale)} tickers`] : []), ...(s.spy_stale ? ['SPY'] : [])];
-    out.push(`Prices store behind (no bar of the latest session; last stored bars used): ${bits.join(' + ')}.`);
-  }
+  if (stale) out.push(`Prices store behind (no bar of the latest session; last stored bars used): ${fmtInt(stale)} tickers.`);
   if (s.spy_behind)
     out.push(`Prices behind: the 6-month RS is scored as of SPY's ${String(s.spy_behind)} session (the store has no bar of the latest one).`);
   if (s.ifrs_quality_unjudged)

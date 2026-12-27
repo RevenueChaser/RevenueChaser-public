@@ -8,8 +8,7 @@ bars were stale, so the board's baseline is stale".
 The replay runs both real scans (``run_scan``, a Fetch) and the real freezes on the scenario of
 ``core/tests/screen_parity.py`` (bars ending on 14 Oct, the clock at 21:45Z) with a fake Yahoo that refuses every read.
 Since C12 and K8b (#383 R3) the picks score from D01 and the freeze checks their D01 bars, so Yahoo's refusal no longer
-touches the picks; it reaches only the ``.info`` reads and the SPY fallback (``load_ohlc``), which runs when D01 lacks
-SPY's session. Two shapes:
+touches the picks; it reaches only the ``.info`` reads. Two shapes:
 
 - **the night as it was:** D01 held every name's 14 Oct bar: both boards freeze and no yfinance bar is read.
 - **D01 a day behind for the picks:** the freeze refuses and names them; a Fetch after Daily Bars can complete it.
@@ -17,7 +16,7 @@ SPY's session. Two shapes:
 The refusal for an old SPY price is tested in ``test_ledger.py``.
 
 Yahoo refuses while yfinance's shared crumb is the one it stopped accepting (``YfData()._crumb``), so the session reset
-of ``load_ohlc`` (``core/providers/yf_session.py``) is the real one, on the installed yfinance; whether a new crumb
+(``core/providers/yf_session.py``) is the real one, on the installed yfinance; whether a new crumb
 cures it is the scenario's choice (on 14 Oct the PC was also rate-limited later, which a reset does not cure). Offline;
 the store is a temp DuckDB and yfinance's on-disk cookie cache is faked.
 """
@@ -147,7 +146,6 @@ def test_the_night_as_it_was_both_boards_freeze_from_d01_and_read_no_yahoo_bar(n
     night.refuse_new_crumb = True
     out = _fetch_and_freeze()
     for name, (payload, outcome) in out.items():
-        assert payload["data_quality"]["spy_stale"] is False, name
         assert payload["data_quality"]["stale_ohlc"] == 0, name
         assert outcome.frozen == len(payload["candidates"]) > 0, (name, outcome.message)
         assert outcome.forecast_date == D
@@ -162,7 +160,6 @@ def test_d01_a_day_behind_for_the_picks_refuses_and_names_them(night):
     _d01_day_behind(*(t for t in sc.BARS if t != "SPY"))
     out = _fetch_and_freeze()
     for name, (payload, outcome) in out.items():
-        assert payload["data_quality"]["spy_stale"] is False, name
         assert outcome.frozen == 0, name
         assert "lack a complete 2026-10-14 daily bar" in outcome.reason, (name, outcome.reason)
         assert "a later Fetch will not change it unless Daily Bars is run again" in outcome.reason

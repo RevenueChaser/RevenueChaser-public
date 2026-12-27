@@ -253,15 +253,12 @@ _NEEDS = (
     Need("ownership.short_interest", "finra_short_interest", "finra_short_interest", "settlement_date", "ticker", 35,
          max_lag_unit=DAYS, ask_param="tickers", normalize=TICKER, providers=("finra",)),
     # ── The earnings calendar a screener card shows (step B) ────────────────────────────────────────────────────
-    # The options layer's screener calendar is the first source; the stored D26 calendar fills the names it does not
-    # cover. That fallback is not a need of its own yet: the dashboard, not the builder, writes ``raw.duckdb``, so it
-    # cannot be filled through the queue (the legacy row of the design's section 6). ``core.earnings_dates`` holds
-    # the union until the D26 sweep moves to the builder.
+    # The options layer's screener calendar; ``core.earnings_dates`` joins it with ``fundamentals.earnings_event``.
     # avo, 29 Oct 2026: the calendar's freshness is **one session**. It settles the contradiction the boards carried
     # (``earnings_dates.MAX_AGE_DAYS`` said 4 calendar days, ``stored_inputs.MAX_LAG`` said 1 session for the same
     # calendar); the stricter of the two wins, so a calendar older than the last session is not read at all.
     Need("earnings.next", "option_screener", "option_screener_daily", "session_date", "ticker", 1,
-         providers=("uw",), fallbacks=("d26_calendar",)),
+         providers=("uw",)),
     # ── The fundamentals layer ──────────────────────────────────────────────────────────────────────────────────
     # The filings-driven needs are as old as the newest filing, so their window is wide: a company that has not
     # filed in a month is not stale data, it is a company that has not filed.
