@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import duckdb
+import httpx
 import pytest
 
 from revenuechaser.app import dashboard, number_check, runners
@@ -83,6 +84,7 @@ def facts() -> None:
     companies.append({"ticker": "ZQGG", "cik": "8", "is_us": False, "source": "test"})
     rows = [*year("1", "revenue", 1.5e6, 9.3e6, 10e6, 10e6, 10e6), *year("2", "revenue", 4e8, 1e8, 1e8, 1e8, 1.01e8),
             *year("2", "net_income", -4e6, -1e6, -1e6, -1e6, -1e6), *year("3", "revenue", 9e6, 1e6, 1e6, 1e6),      # three quarters
+            fact("2", "revenue", "quarterly", YEAR_END - timedelta(days=364), 7e8),                                  # the year before
             fact("10", "eps_diluted", "annual", date(2026, 9, 30), 1.0, filed=date(2026, 12, 15))]                  # ZQII's 10-K
 
     def results(cik, day, at=None, event=None):
@@ -132,13 +134,13 @@ def pages(points: float = 60.0) -> None:
     snapshot.write_text(json.dumps({"current_level": 6000.0, "expected_move": {"points": points}}), encoding="utf-8")
 
 
-def options() -> None:
+def options(front=date(2026, 12, 28), sessions=1) -> None:
     part = option_tables.partition_path(chain.SOURCE, chain.CHAIN_TABLE, CHRISTMAS_EVE)
     part.parent.mkdir(parents=True, exist_ok=True)
-    leg = 50 * math.sqrt(2 / math.pi) / 2              # a straddle that costs a one-day range of 50 points
-    rows = [("SPXW", date(2026, 12, 28), 6000, r, leg) for r in "CP"] + [("SPXW", date(2026, 12, 28), 6050, r, 9 * leg) for r in "CP"]
-    rows += [("SPXW", date(2026, 12, 28), 5999, "C", 9 * leg), ("SPX", date(2026, 12, 28), 6000, "C", 9 * leg),
-             *(("SPXW", date(2026, 12, 29), 6000, r, 9 * leg) for r in "CP")]
+    leg = 50 * math.sqrt(2 / math.pi * sessions) / 2   # a straddle that costs a one-day range of 50 points
+    rows = [("SPXW", front, 6000, r, leg) for r in "CP"] + [("SPXW", front, 6050, r, 9 * leg) for r in "CP"]
+    rows += [("SPXW", front, 5999, "C", 9 * leg), ("SPX", front, 6000, "C", 9 * leg),
+             *(("SPXW", front + timedelta(days=1), 6000, r, 9 * leg) for r in "CP")]
     with duckdb.connect() as con:
         con.execute('CREATE TABLE c (trading_class TEXT, expiry DATE, strike DOUBLE, "right" TEXT, mid DOUBLE)')
         con.executemany("INSERT INTO c VALUES (?, ?, ?, ?, ?)", rows)
@@ -199,12 +201,33 @@ def test_each_wrong_number_is_named_with_the_right_one_and_no_right_number_is(wo
 
 def test_a_repaired_number_goes_and_one_still_wrong_keeps_its_first_day(world, clock):
     number_check.main()
+    before = len(ops.setting_changes(number_check.STATE))
     clock[0] += timedelta(days=1)
     pages(points=50.0)
     number_check.main()
+    assert len(ops.setting_changes(number_check.STATE)) - before == 2, "only the repaired check and the run itself are written"
     truths = asked()
     assert (truths["spx"]["state"], truths["spx"]["count"], truths["spx"]["since"], truths["spx"]["names"]) == ("ok", 0, None, [])
     assert (truths["year"]["state"], truths["year"]["since"]) == ("named", "2026-12-28")
+
+
+def test_a_straddle_over_two_sessions_gives_the_range_of_one(world):
+    options(front=date(2026, 12, 29), sessions=2)
+    pages(points=50.0)
+    number_check.main()
+    assert (asked()["spx"]["state"], asked()["spx"]["compared"]) == ("ok", 1)
+
+
+def test_the_newest_spx_day_is_judged_or_none_is(world):
+    """An older day that fits must not stand for a newest day that could not be compared."""
+    newest = spx_config.PARSED_ROOT / "2026-12-28" / "snapshot.json"
+    newest.parent.mkdir()
+    for snap, why in (({"current_level": 6000.0, "expected_move": {"points": 90.0}}, "no option chain of 2026-12-28"),
+                      ({"current_level": 6000.0, "expected_move": {"points": 90.0}, "historical_live_files": ["interpolated_iv.json"]},
+                       "no range on the board for 2026-12-28")):
+        newest.write_text(json.dumps(snap), encoding="utf-8")
+        number_check.main()
+        assert (asked()["spx"]["state"], asked()["spx"]["why"]) == ("no input", why)
 
 
 def test_a_check_that_cannot_judge_says_why_and_keeps_the_last_names(world, clock, monkeypatch):
@@ -228,6 +251,14 @@ def test_a_busy_store_is_not_read(world, monkeypatch):
     monkeypatch.setattr(serving, "connect_scratch", lambda: pytest.fail("read a store that is being written"))
     assert number_check.main() == number_check.EXIT_NOT_RUN
     assert {(t["state"], t["why"]) for t in asked().values()} == {("not run", "job lock rcdata_build")}
+
+
+def test_a_dashboard_that_does_not_answer_is_no_run(world, monkeypatch):
+    def down(deadline):
+        raise httpx.ConnectError("8000")
+    monkeypatch.setattr(board_fetch, "_wait_idle", down)
+    assert number_check.main() == number_check.EXIT_NOT_RUN
+    assert {t["state"] for t in asked().values()} == {"not run"}
 
 
 @pytest.mark.parametrize("lock, code, state", [("rcdata_kind_prices", 3, "not run"), ("rcdata_build", 3, "not run"), ("rcdata_fetch_sec", 0, "named")])

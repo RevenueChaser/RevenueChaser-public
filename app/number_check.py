@@ -158,22 +158,24 @@ def _spx(con):
     """SPX Gamma's one-day range = what the at-the-money straddle of the front expiry costs, per session (#2991)."""
     from revenuechaser.module_spx_gamma.config import PARSED_ROOT
     from revenuechaser.rcdata.build.options import tables, thetadata_spx_chain as chain
-    for page in sorted(PARSED_ROOT.glob("*/snapshot.json"), reverse=True):
-        day, snap = date.fromisoformat(page.parent.name), json.loads(page.read_text(encoding="utf-8"))
-        part, level = tables.partition_path(chain.SOURCE, chain.CHAIN_TABLE, day), snap.get("current_level")
-        if not (part.exists() and level and snap.get("expected_move")):
-            continue
-        found = con.execute("""SELECT expiry, sum(mid) FROM read_parquet(?) WHERE trading_class = 'SPXW' AND mid > 0 AND expiry > ?
-            GROUP BY expiry, strike HAVING count(DISTINCT "right") = 2 ORDER BY expiry, abs(strike - ?), strike LIMIT 1""",
-                            [str(part), day, level]).fetchone()
-        if found is None:
-            continue
-        (front, straddle), sessions, d = found, 0, day
-        while d < front:
-            d, sessions = calendar.next_trading_day(d), sessions + 1
-        shown, right = snap["expected_move"]["points"], straddle / math.sqrt(2 / math.pi) / math.sqrt(sessions)
-        return day, [Row(_day(day), f"{shown:.0f} points", f"{right:.0f} points", _off(shown, right))]
-    raise NoInput("no board day with its option chain")
+    page = max(PARSED_ROOT.glob("*/snapshot.json"), default=None)
+    if page is None:
+        raise NoInput("snapshot.json")
+    day, snap = date.fromisoformat(page.parent.name), json.loads(page.read_text(encoding="utf-8"))
+    level, move, live = snap.get("current_level"), snap.get("expected_move"), snap.get("historical_live_files") or []
+    if not (level and move) or "interpolated_iv.json" in live:         # the board shows no range from a later session's IV
+        raise NoInput(f"no range on the board for {day}")
+    part = tables.partition_path(chain.SOURCE, chain.CHAIN_TABLE, day)
+    found = part.exists() and con.execute("""SELECT expiry, sum(mid) FROM read_parquet(?) WHERE trading_class = 'SPXW' AND mid > 0
+        AND expiry > ? GROUP BY expiry, strike HAVING count(DISTINCT "right") = 2 ORDER BY expiry, abs(strike - ?), strike LIMIT 1""",
+                                          [str(part), day, level]).fetchone()
+    if not found:
+        raise NoInput(f"no option chain of {day}")
+    (front, straddle), sessions, d = found, 0, day
+    while d < front:
+        d, sessions = calendar.next_trading_day(d), sessions + 1
+    shown, right = move["points"], straddle / math.sqrt(2 / math.pi) / math.sqrt(sessions)
+    return day, [Row(_day(day), f"{shown:.0f} points", f"{right:.0f} points", _off(shown, right))]
 
 
 def _card_day(text: str, near: date) -> tuple[date, str] | None:
@@ -238,8 +240,8 @@ def _radar(con):
 
 
 def _funds(con):
-    """A quarter's fund total is near the larger of the quarters beside it (#3017). The table's first quarter, when the
-    reports began, is not judged."""
+    """A quarter's fund total is near the larger of the quarters beside it (#3017); one counted twice shows as its two
+    neighbours being low. The table's first quarter, when the reports began, is not judged."""
     totals = con.execute("""SELECT CAST(quarter AS VARCHAR), CAST(sum(value_usd) AS DOUBLE) AS total
         FROM ownership.fund_debt_holding GROUP BY 1 HAVING total > 0 ORDER BY 1""").fetchall()
     if not totals:
@@ -286,7 +288,7 @@ def judged(truth: Truth, as_of: date | None, rows: list[Row], before: dict, day:
         return unjudged(before, "old", f"data of {as_of}")
     off = sorted((r for r in rows if not r.apart <= truth.limit), key=lambda r: -r.apart)     # "not <=": NaN is named too
     return {"state": "named" if off else "ok", "compared": len(rows), "count": len(off), "flood": len(off) > truth.flood * len(rows),
-            "since": (before.get("since") or day.isoformat()) if off else None, "names": [r[:3] for r in off[:KEPT]]}
+            "since": (before.get("since") or day.isoformat()) if off else None, "names": [list(r[:3]) for r in off[:KEPT]]}
 
 
 def unjudged(before: dict, state: str, why: str) -> dict:
