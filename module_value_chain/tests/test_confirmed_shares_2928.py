@@ -59,7 +59,7 @@ def test_the_board_stores_the_confirmed_share_and_no_other(rawstore_tmp_db, mark
     assert {n: s for n, (s, _q, _a) in _stored().items()} == {"Apple Inc.": None, "Acme Widgets": None, "Bolt": None}
 
 
-def test_the_filings_own_tag_still_wins_its_pair(rawstore_tmp_db, market_roots, monkeypatch):  # noqa: F811
+def test_the_filings_own_tag_still_wins_its_pair_and_the_profiles_own_share_is_gone(rawstore_tmp_db, market_roots, monkeypatch):  # noqa: F811
     _filing()
     _profile(profile=PROFILE)
     _serve(monkeypatch, {"1": [_share("Apple", 0.21)]})
@@ -67,7 +67,8 @@ def test_the_filings_own_tag_still_wins_its_pair(rawstore_tmp_db, market_roots, 
             "share_pct": 22.0, "source": "xbrl", "accession": "a"}
     monkeypatch.setattr(engine, "filing_edges", lambda *a, **k: [dict(xbrl)])
     engine.build_edges()
-    assert _stored()["Apple"] == (22.0, "tag", "a") and "Apple Inc." not in _stored()
+    assert _stored()["Apple"] == (22.0, "tag", "a")
+    assert {n: s for n, (s, _q, _a) in _stored().items()} == {"Apple": 22.0, "Acme Widgets": None, "Bolt": None}
 
 
 @pytest.mark.parametrize("filing, kept", [
