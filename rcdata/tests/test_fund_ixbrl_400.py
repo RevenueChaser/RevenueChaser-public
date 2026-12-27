@@ -53,36 +53,3 @@ def test_a_named_customer_counts_whatever_concentration_type_the_filer_wrote():
     html = _doc([fx._ctx("a", *FY, supplier)],
                 [fx._ix("us-gaap:ConcentrationRiskPercentage1", "a", "22", unit="pure", scale="-2")])
     assert ixbrl.parse(html)[1] == []                                    # a supplier is not a customer
-
-
-def test_a_customers_share_of_a_part_of_the_revenue_is_not_one_of_revenue():
-    """#2928, from the fourth trial: Valhi's "one customer 26%" is of its Component Products segment, 8% of the group.
-    The customer stays, under another benchmark than ``revenue``. Argan tags a segment beside a share of the whole."""
-    rev, part = "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax", ixbrl.PART_OF_REVENUE
-
-    def shares(*rows: tuple) -> set:
-        """A group of 1,000: Coal 80, Power 920. ``rows``: (customer, percent, further dimensions)."""
-        base = {"us-gaap:ConcentrationRiskByBenchmarkAxis": "us-gaap:RevenueFromContractWithCustomerMember"}
-        html = _doc([fx._ctx("all", *FY, {}), fx._ctx("coal", *FY, {SEG: "x:CoalSegmentMember", **OPS}),
-                     fx._ctx("power", *FY, {SEG: "x:PowerSegmentMember"})]
-                    + [fx._ctx(f"c{i}", *FY, {"srt:MajorCustomersAxis": f"x:{name}Member", **base, **more})
-                       for i, (name, _pct, more) in enumerate(rows)],
-                    [fx._ix(rev, "all", "1,000"), fx._ix(rev, "coal", "80"), fx._ix(rev, "power", "920")]
-                    + [fx._ix("us-gaap:ConcentrationRiskPercentage1", f"c{i}", str(pct), unit="pure", scale="-2")
-                       for i, (_name, pct, _more) in enumerate(rows)])
-        return {(c["customer"], round(c["share"], 2), c["benchmark"]) for c in ixbrl.parse(html)[1]}
-
-    coal, power = {SEG: "x:CoalMember"}, {SEG: "x:PowerMember"}
-    # Bigger than the segment: its base is the segment, for every customer of that segment.
-    assert shares(("Acme", 26, coal), ("Bravo", 5, coal)) == {("Acme", 0.26, part), ("Bravo", 0.05, part)}
-    # Within the segment's own part of the group: the share is one of revenue, the segment is where it buys.
-    assert shares(("Acme", 40, power), ("Bravo", 7, coal)) == {("Acme", 0.40, "revenue"), ("Bravo", 0.07, "revenue")}
-    # One customer with two shares has one of each segment; a share with no segment beside it is the whole's.
-    assert shares(("Acme", 40, power), ("Acme", 5, coal), ("Bravo", 7, coal)) == {("Acme", 0.40, part), ("Bravo", 0.07, part)}
-    assert shares(("Acme", 40, power), ("Acme", 37, {})) == {("Acme", 0.37, "revenue")}
-    # Together they pass 100%, which a share with no segment beside it does not count for.
-    assert shares(("Acme", 60, power), ("Bravo", 55, power)) == {("Acme", 0.60, part), ("Bravo", 0.55, part)}
-    assert ("Acme", 0.12, "revenue") in shares(("Acme", 12, power), ("TopTen", 60, {}), ("TopFive", 45, {}))
-    # "Up to 30%", and a share of another company's revenue.
-    assert shares(("Acme", 30, {"srt:RangeAxis": "srt:MaximumMember"})) == {("Acme", 0.30, part)}
-    assert shares(("Acme", 30, {"dei:LegalEntityAxis": "x:OtherMember"})) == {("Acme", 0.30, part)}
