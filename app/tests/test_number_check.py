@@ -73,20 +73,26 @@ def caps() -> None:
 
 
 def facts() -> None:
-    def fact(cik, field, kind, end, value, filed=None):
-        return {"cik": cik, "field": field, "period_type": kind, "period_end": end, "value": value, "derived": False, "preliminary": False,
-                "accn": "0", "filed": filed or end + timedelta(days=30), "source": "test"}
+    def fact(cik, field, kind, end, value, filed=None, days=90, derived=False, form=None):
+        return {"cik": cik, "field": field, "period_type": kind, "period_start": end - timedelta(days=days), "period_end": end,
+                "value": value, "derived": derived, "preliminary": False, "accn": "0", "filed": filed or end + timedelta(days=30),
+                "form": form, "source": "test"}
 
-    def year(cik, field, whole, *parts, end=YEAR_END):
-        return [fact(cik, field, "annual", end, whole),
-                *(fact(cik, field, "quarterly", end - timedelta(days=91 * n), part) for n, part in enumerate(parts))]
+    def year(cik, field, whole, *parts, end=YEAR_END, days=364, derived=False):
+        """``derived``: the last quarter is the year less nine months, as the store works it out."""
+        return [fact(cik, field, "annual", end, whole, days=days),
+                *(fact(cik, field, "quarterly", end - timedelta(days=91 * n), part, derived=derived and not n) for n, part in enumerate(parts))]
     us = {"ZQAA": 1, "ZQBB": 2, "ZQCC": 3, "ZQDD": 5, "ZQEE": 6, "ZQFF": 7, "ZQHH": 9, "ZQII": 10, "ZQJJ": 11}
     companies = [{"ticker": t, "cik": str(cik), "is_us": True, "source": "test"} for t, cik in us.items()]
     companies.append({"ticker": "ZQGG", "cik": "8", "is_us": False, "source": "test"})
-    rows = [*year("1", "revenue", 1.5e6, 9.3e6, 10e6, 10e6, 10e6), *year("2", "revenue", 4e8, 1e8, 1e8, 1e8, 1.01e8),
+    rows = [*year("1", "revenue", 1.5e6, 9.3e6, 10e6, 10e6, 10e6, derived=True), *year("2", "revenue", 4e8, 1e8, 1e8, 1e8, 1.01e8),
             *year("2", "net_income", -4e6, -1e6, -1e6, -1e6, -1e6), *year("3", "revenue", 9e6, 1e6, 1e6, 1e6),      # three quarters
+            *year("3", "revenue", 9e6, 1e6, 1e6, 1e6, 1e6, end=YEAR_END - timedelta(days=364)),                      # and an older whole year
+            *year("5", "revenue", 5e6, 2.5e6, 2.5e6, 4e6, 4e6, days=180),                                            # a transition year
+            *year("6", "revenue", 4e6, 1e6, 1e6, 1e6, 1e6, derived=True),                                            # fits by construction
             fact("2", "revenue", "quarterly", YEAR_END - timedelta(days=364), 7e8),                                  # the year before
-            fact("10", "eps_diluted", "annual", date(2026, 9, 30), 1.0, filed=date(2026, 12, 15))]                  # ZQII's 10-K
+            fact("10", "eps_diluted", "annual", date(2026, 9, 30), 1.0, filed=date(2026, 12, 15), form="10-K"),     # ZQII's report
+            fact("6", "eps_diluted", "annual", date(2026, 9, 30), 1.0, filed=date(2026, 12, 16), form="DEF 14A")]   # ZQEE's proxy statement
 
     def results(cik, day, at=None, event=None):
         return {"cik": str(cik), "accession": f"{cik}-{day}", "form": "8-K", "filing_date": day, "report_date": event or day, "kind": "item",
@@ -235,6 +241,30 @@ def test_the_newest_spx_day_is_judged_or_none_is(world):
         newest.write_text(json.dumps(snap), encoding="utf-8")
         number_check.main()
         assert (asked()["spx"]["state"], asked()["spx"]["why"]) == ("no input", why)
+
+
+def test_a_quarter_far_above_two_that_agree_is_named_itself(world):
+    for third, named in ((12.5e9, [("2026q1", "$12.5B", "about $10B")]), (12e9, [])):
+        store("ownership", ("DELETE FROM fund_debt_holding",), ("INSERT INTO fund_debt_holding VALUES (?, ?)", [
+            ["2025q3", 1e10], ["2025q4", 1e10], ["2026q1", third], ["2026q2", 1e10], ["2026q3", 1.1e10]]))
+        number_check.main()
+        assert said(asked()["funds"]) == named
+
+
+def test_news_after_an_early_close_belongs_to_the_next_session(world, clock):
+    """A card of the 23rd after the close means the session of Christmas Eve, which ended at 13:00."""
+    clock[0] = datetime(2026, 12, 29, 13, 30, tzinfo=AMS)
+    page = runners.EARNINGS_LATEST
+    radar_rows.write_page(page, [replace(radar_rows.cards()[0], ticker="ZQFF", earnings_date=date(2026, 12, 23), report_time_label="PM", day_state="")])
+    os.utime(page, (clock[0].timestamp(),) * 2)
+    for hour, named in ((17, []), (19, [("ZQFF", "23 Dec", "24 Dec")])):         # 12:30 and 14:30 in New York
+        store("fundamentals", ("DELETE FROM filing_item WHERE cik = '7' AND filing_date > '2026-12-01'",),
+              ("""INSERT INTO filing_item (cik, accession, form, filing_date, report_date, kind, item, source, accepted_at)
+                  VALUES ('7', ?, '8-K', ?, ?, 'item', '2.02', 'test', ?)""",
+               [[str(hour), CHRISTMAS_EVE, CHRISTMAS_EVE, datetime(2026, 12, 24, hour, 30)]]),
+              ("UPDATE filing_item SET filing_date = '2026-12-28' WHERE cik = '99'",))
+        number_check.main()
+        assert said(asked()["radar"]) == named
 
 
 def test_a_check_that_cannot_judge_says_why_and_keeps_the_last_names(world, clock, monkeypatch):
