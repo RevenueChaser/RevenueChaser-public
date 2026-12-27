@@ -129,12 +129,12 @@ def test_a_former_shell_takes_the_secs_sector_not_the_shell_bucket(no_cna_gics, 
     path = _filing_list("8-K", "5.06")
     _sec_header(str(int(path.parent.name[4:])), sec_sic)
     built_with("002968", "9995")
-    for _ in range(2):                                  # and when its list goes missing: type and sector say the same
-        built = _sec("CNA")
+    first = _sec("CNA")
+    path.unlink()                                       # its list goes missing: type and sector still say the same
+    assert run_all("2026-10-28", names=[security.NAME])[0]["result"] in ("changed", "unchanged")
+    for built in (first, _sec("CNA")):
         assert (built["sector"], built["gics_source"], built["security_type"], built["sic"]) == (
             sector, source, "common", "9995")
-        path.unlink(missing_ok=True)
-        run_all("2026-10-28", names=[security.NAME])
 
 
 def test_a_shell_with_no_stored_list_stays_in_the_shell_bucket(no_cna_gics, built_with):
@@ -142,6 +142,18 @@ def test_a_shell_with_no_stored_list_stays_in_the_shell_bucket(no_cna_gics, buil
     _sec_header(str(int(path.parent.name[4:])), "2834")
     path.unlink()
     built_with("002968", "9995")
+    assert (_sec("CNA")["sector"], _sec("CNA")["security_type"]) == (SHELL_SPAC, "spac")
+
+
+def test_a_shell_the_old_rule_took_for_common_stock_is_a_spac_again(no_cna_gics, built_with, monkeypatch):
+    """CLRCF's shape (ClimateRock, over the counter, no stored list): the live spine says common under 9995 with the
+    shell sector, so no 5.06 was ever read for it. Only a company that left the shell bucket is remembered."""
+    built_with("002968", "9995")
+    cik, real = _sec("CNA")["cik"], security.stage.live_rows
+    monkeypatch.setattr(security.stage, "live_rows", lambda table, columns: (
+        [{"cik": cik, "security_type": "common", "sic": "9995", "sector": SHELL_SPAC}]
+        if table == "security" and "sic" in columns else real(table, columns)))
+    assert run_all("2026-10-28", names=[security.NAME])[0]["result"] in ("changed", "unchanged")
     assert (_sec("CNA")["sector"], _sec("CNA")["security_type"]) == (SHELL_SPAC, "spac")
 
 

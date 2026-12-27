@@ -854,11 +854,12 @@ def test_a_missing_price_source_drops_no_stock(live_my_universe, monkeypatch):
 def test_many_unpriced_stocks_at_once_are_a_short_price_file_not_unlisted_companies(live_my_universe, monkeypatch):
     """The outside read of #3108: Compustat's year file is there but short, and Alpaca and Yahoo have few stocks."""
     names = [f"S{i:02d}" for i in range(my_universe.MAX_UNPRICED + 1)]
-    live_my_universe(rows=[_live_stock(t, date(2026, 9, 1)) for t in names])
+    live_my_universe(rows=[_live_stock(t, date(2026, 9, 1)) for t in names], changes=[
+        _entered("GONE", date(2026, 9, 1)), {**_entered("GONE", date(2026, 10, 20)), "change": "left"}])
     put_secd(series("000001", "01", "MSFT", 3, 1e6))
     monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: set())
-    rows, _, issues = _rows(_con([_sec(t) for t in names]))
-    assert sorted(rows) == names
+    rows, _, issues = _rows(_con([_sec(t) for t in [*names, "GONE"]]))
+    assert sorted(rows) == names                                # GONE left unpriced before: it stays out
     assert [d for k, _, d in issues if k == "my_universe_stock_unpriced" and "short" in d]
     assert _rows(_con([_sec(t) for t in names[1:]]))[0] == {}
 
