@@ -32,17 +32,21 @@ from revenuechaser.rcdata import call_read, hard_questions
 
 QUESTION = "earnings.call"
 #: Prompt versions whose audit passed (wrong numbers at most 5 %). ``-2``: 1.6 % wrong numbers (7 Dec 2026),
-#: ``-4``: 0.6 % (8 Dec 2026), ``-5``: 0.7 % (2 of 272 figures of 30 calls nobody had read, 26 Dec 2026).
+#: ``-4``: 0.6 % (8 Dec 2026), ``-5``: 2.1 % (8 of 384 guides and main numbers of 30 calls nobody had read, 27 Dec 2026).
 AUDITED = frozenset({"earnings.call-2", "earnings.call-4", "earnings.call-5"})
 #: The parts of an audited read whose labels were too often wrong, not shown (avo, 23 Dec 2026; ``-4``: at least
-#: 23 of the 98 items of these three wrong, at most 24 of the other 382; ``-5``: the direction wrong in 7 of 30 calls).
-HIDDEN_PARTS = {"earnings.call-4": ("analyst_figures", "capital_actions", "one_offs"), "earnings.call-5": ("guide_direction",)}
+#: 23 of the 98 items of these three wrong, at most 24 of the other 382; ``-5``: the direction wrong in 5 of 30 calls, 9 of
+#: 64 reasons no reason or another number's, 27 Dec 2026).
+HIDDEN_PARTS = {"earnings.call-4": ("analyst_figures", "capital_actions", "one_offs"), "earnings.call-5": ("guide_direction", "cause")}
 #: Reads whose half-answered questions are not shown: 8 of 32 were in fact answered, 1 of the 25 not answered at all (26 Dec 2026).
 HALF_ANSWERED_HIDDEN = frozenset({"earnings.call-5"})
+#: Reads whose risks stand without their "new" mark: wrong on 6 of the 45 a reader could judge (27 Dec 2026).
+NEW_MARK_HIDDEN = frozenset({"earnings.call-5"})
 #: What the foot calls a hidden part.
 _PART = {"analyst_figures": "analyst figures", "capital_actions": "capital actions", "one_offs": "one-offs",
          "cause": "reasons", "risks": "risks", "unanswered": "unanswered questions",
-         "key_numbers": "main numbers", "guide_direction": "the guide's direction", "half_answered": "half-answered questions"}
+         "key_numbers": "main numbers", "guide_direction": "the guide's direction", "half_answered": "half-answered questions",
+         "new_mark": 'the "new" mark of a risk'}
 #: Whether an item is shown whose turn the provider gives another role than the model read; the sample decides (#2719).
 SHOW_ROLE_DIFFERS = True
 #: Fields no section draws, under any prompt: the foot counts none of them (#2790 point 4).
@@ -217,6 +221,8 @@ def card(ticker: str) -> dict:
     answer = {k: v for k, v in row["answer"].items() if k not in hidden}
     if row["prompt_version"] in HALF_ANSWERED_HIDDEN:
         answer["unanswered"] = [u for u in answer.get("unanswered") or [] if u.get("settled") == "no"]
+    if row["prompt_version"] in NEW_MARK_HIDDEN:
+        answer["risks"] = [{**r, "new": False} for r in answer.get("risks") or []]
     if not SHOW_ROLE_DIFFERS:
         answer = {k: [i for i in v if not (isinstance(i, dict) and call_read.role_differs(i))] if isinstance(v, list) else v
                   for k, v in answer.items()}
@@ -227,7 +233,8 @@ def card(ticker: str) -> dict:
         answer["checked"] = {**answer["checked"],
                              "dropped": int(answer["checked"].get("dropped") or 0) - len(dropped)}
     return {**base, "state": "shown", "answer": answer,
-            "hidden": [*hidden, *(["half_answered"] if row["prompt_version"] in HALF_ANSWERED_HIDDEN else [])],
+            "hidden": [*hidden, *(part for part, versions in (("half_answered", HALF_ANSWERED_HIDDEN), ("new_mark", NEW_MARK_HIDDEN))
+                                  if row["prompt_version"] in versions)],
             "peers": peers(ticker),
             "hard": hard(cik, row.get("accession"))}
 

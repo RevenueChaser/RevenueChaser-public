@@ -96,7 +96,9 @@ def test_the_foot_counts_only_the_rows_the_card_draws(store):
 
 
 def test_the_questions_stand_on_the_card_with_the_speaker(store, monkeypatch):
-    """#2719: ``-5``; a read of its own shape, and what no page shows stays out."""
+    """#2719: ``-5``; a read of its own shape, and what no page shows stays out (every part shown, whatever the audit hides)."""
+    monkeypatch.setattr(call_card, "HIDDEN_PARTS", {})
+    monkeypatch.setattr(call_card, "NEW_MARK_HIDDEN", frozenset())
     monkeypatch.setattr(call_card, "AUDITED", frozenset({"earnings.call-5"}))
     row = {"source": "T3", "quote": "words", "speaker": "Ann Lee", "role": "management"}
     answer = {"guide": [], "guide_direction": {"value": "none"}, "checked": {"kept": 9, "dropped": 0},
@@ -121,19 +123,23 @@ def test_the_questions_stand_on_the_card_with_the_speaker(store, monkeypatch):
     assert "Tonewords" not in _flat(b) and b["foot"].startswith("5 items, each checked")
 
 
-def test_the_direction_and_half_answered_questions_of_a_5_read_are_not_shown(store):
-    """#2719: both missed their line in the audit of 26 Dec 2026; the card and the note on peers leave them out and the foot says so."""
+def test_what_missed_its_line_in_the_audit_of_a_5_read_is_not_shown(store):
+    """#2719: the direction, the reasons, half-answered questions and the "new" mark (audits of 26 and 27 Dec 2026): the card
+    and the note on peers leave them out and the foot says so."""
     asked = {"label": "no_number", "question_source": "T7", "question_quote": "How much?", "answer_source": "T8", "answer_quote": "Later."}
     answer = _answer(guide_direction={"value": "cut", "source": "R1", "quote": "lowers"},
+                     cause=[{"subject": "Demand", "reason": "fewer stores", "direction": "down", "source": "T3", "quote": "fewer stores"}],
+                     risks=[{"risk": "A tariff", "new": True, "source": "T3", "quote": "a tariff"}],
                      unanswered=[{**asked, "topic": "Open one", "settled": "no"}, {**asked, "topic": "Half one", "settled": "partly"},
                                  {**asked, "topic": "Unmarked one"}])
     for version, hidden in (("earnings.call-5", True), ("earnings.call-2", False)):
         store["reads"] = {"1": _row("1", answer, version=version), "2": _row("2", answer, version=version, acc="PEER:2026Q3")}
         c = call_card.card("ACME")
         page = _flat(call_card.blocks(c))
-        assert "Open one" in page and [t in page for t in ("Half one", "Unmarked one", "Cut")] == [not hidden] * 3
+        assert "Open one" in page and "A tariff" in page
+        assert [t in page for t in ("Half one", "Unmarked one", "Cut", "Demand", " new ")] == [not hidden] * 5
         assert (c["peers"] == []) is hidden
-        assert ("The guide's direction and half-answered questions of this read are not shown" in page) is hidden
+        assert ("The guide's direction, reasons, half-answered questions and the \"new\" mark of a risk of this read are not shown" in page) is hidden
 
 
 def test_items_on_another_role_can_be_hidden(store, monkeypatch):
