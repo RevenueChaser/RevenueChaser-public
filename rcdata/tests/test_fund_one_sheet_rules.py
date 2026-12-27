@@ -217,6 +217,76 @@ def test_a_year_the_10_k_dates_as_its_last_quarter_becomes_the_year():
     assert ("revenue", "annual", "2025-12-31") not in without_twins
 
 
+# ── #3120: a quarter tagged with another period's flow, or with the wrong sign ──────────────────────────────────
+
+def _profit(*items, tag="NetIncomeLoss") -> dict[str, float]:
+    rows = _rows({tag: list(items)})
+    return {end: r["value"] for (field, kind, end), r in rows.items() if kind == "quarterly"}
+
+
+def _half(first, second):
+    """The first quarter and the first half of 2026, each from its own report."""
+    return [_q(first, "2026-01-01", "2026-03-31", "Q1", "2026-05-06", "Q1"),
+            _q(first + second, "2026-01-01", "2026-06-30", "Q2", "2026-08-06", "Q2")]
+
+
+def test_a_quarter_that_a_later_report_gives_another_quarters_flow_keeps_its_own():
+    # HRB: the report of July to September 2026 tags that quarter's loss for January to March as well.
+    year = [_q(-241_123, "2025-07-01", "2025-12-31", "H1", "2026-02-03", "Q2"),
+            _q(606_778, "2025-07-01", "2026-03-31", "Q3", "2026-05-06", "Q3"),
+            _q(847_901, "2026-01-01", "2026-03-31", "Q3", "2026-05-06", "Q3")]
+    loss = [_q(-188_478, s, e, "Q1", "2026-11-09", "Q1")
+            for s, e in (("2026-01-01", "2026-03-31"), ("2026-07-01", "2026-09-30"))]
+    got = _profit(*year, *loss)
+    assert (got["2026-03-31"], got["2026-09-30"]) == (847_901, -188_478)
+    # With no other report of the quarter the difference is served (BLND).
+    assert _profit(*year[:2], *loss)["2026-03-31"] == 847_901
+
+
+def test_the_years_flow_tagged_for_the_last_quarter_is_not_the_quarter():
+    # TSCO: 1,096.1 m for the year and for 28 September to 27 December 2025.
+    nine = _q(868_680, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3")
+    year = _year(1_096_087, 2025)
+    assert _profit(nine, year, _year(1_096_087, 2025, start="2025-10-01"))["2025-12-31"] == 227_407
+    # AMSC's half year ending June 2024 holds the quarter's figure: there the cumulative one is the wrong one.
+    assert _profit(_q(-11_111, "2026-01-01", "2026-03-31", "Q1", "2026-05-06", "Q1"),
+                   *(_q(-2_524, s, "2026-06-30", "Q2", "2026-08-06", "Q2") for s in ("2026-01-01", "2026-04-01")),
+                   )["2026-06-30"] == -2_524
+
+
+def test_a_loss_tagged_as_a_profit_is_read_from_the_cumulative_figures():
+    # UHAL: a loss of 36,968 tagged without its sign; the half year says it.
+    assert _profit(*_half(105_598, -36_968), _q(36_968, "2026-04-01", "2026-06-30", "Q2", "2026-08-06", "Q2"),
+                   )["2026-06-30"] == -36_968
+
+
+def test_a_sign_that_the_next_report_put_right_stays_right():
+    # DOV: the reports of 2019 tag the tax below zero, those of 2020 above it, but none gives the first quarter again.
+    wrong = _half(-32_613, -51_654)
+    quarter, half = (("2026-04-01", "2026-06-30"), ("2026-01-01", "2026-06-30"))
+    right = [_q(v, *span, "Q2B", "2027-07-22", "Q2") for v, span in ((51_654, quarter), (84_267, half))]
+    assert _profit(*wrong, _q(-51_654, *quarter, "Q2", "2026-08-06", "Q2"), *right)["2026-06-30"] == 51_654
+
+
+@pytest.mark.parametrize("quarter, first, tag", [
+    (3_100, 2_000, "NetIncomeLoss"),                       # restated: no other period's figure
+    (3_000, 3_000, "NetIncomeLoss"),                       # equal, but round: 3 m in two quarters is no proof
+    (12_841, 12_841, "AmortizationOfIntangibleAssets"),    # Oncotelic: the same charge every quarter
+])
+def test_a_quarter_that_only_differs_from_the_cumulative_figures_stays(quarter, first, tag):
+    got = _profit(*_half(first, 9_876), _q(quarter, "2026-04-01", "2026-06-30", "Q2", "2026-08-06", "Q2"), tag=tag)
+    assert got["2026-06-30"] == quarter
+
+
+def test_a_restated_quarter_of_nearly_the_same_days_is_not_another_quarter():
+    # Motorola's third quarter of 2009, restated for a sold business and dated 1 July instead of 5 July by the 10-K.
+    restated = [_q(28_971, s, e, a, d, "Q3") for s, e, a, d in (
+        ("2026-04-05", "2026-07-03", "Q2A", "2026-11-02"), ("2026-04-01", "2026-06-30", "K", "2027-02-18"))]
+    half = [_q(40_000, "2026-01-01", "2026-04-04", "Q1", "2026-05-06", "Q1"),
+            _q(76_451, "2026-01-01", "2026-07-03", "Q2", "2026-08-06", "Q2")]
+    assert _profit(*half, *restated)["2026-07-03"] == 28_971
+
+
 # ── #2749: property income is not operating income ──────────────────────────────────────────────────────────────
 
 def _owner(operating_income: dict[int, float], tag: str = "RealEstateInvestmentPropertyNet") -> dict[tuple, dict]:

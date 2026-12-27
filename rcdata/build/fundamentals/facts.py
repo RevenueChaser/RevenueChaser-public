@@ -49,7 +49,8 @@ today. What this layer adds:
   YTD difference, a sum) has none: no filing ever reported it as such.
 - **A future schedule is not a fact** (#2158): a fact filed before the period it starts is left out.
 - **A filer's wrong date is put right where its own reports prove it**: a year dated as its last quarter (#2731,
-  ``_date_the_year``) and a debt balance dated a year too early as well (#2902, ``_drop_misdated_debt``).
+  ``_date_the_year``), a quarter that holds another period's flow or the wrong sign (#3120, ``_drop_misdated_quarters``)
+  and a debt balance dated a year too early as well (#2902, ``_drop_misdated_debt``).
 - **Property income is not served as ``ebit``** (#2749, ``_drop_property_income``).
 """
 from __future__ import annotations
@@ -176,6 +177,10 @@ IFRS_COLLECT = {"LeaseLiabilities": "FinanceLeaseLiability",
                 **{tag: tag for tag in (*IFRS_DEBT_PARTS, IFRS_FINANCING)}}
 # How close a sum must be to the filer's own figure to be proven by it.
 CLOSES = 0.001
+# #3120: how far a tagged quarter must be from the difference of the cumulative figures around it to be doubted at all.
+QUARTER_OFF = 0.05
+# Lines that can be the same to the dollar in two quarters (Oncotelic's amortization): an equal figure proves nothing.
+STEADY_LINES = ("Depreciation", "Amortization", "InterestExpense", "Dividend")
 # #2273 item 2: how close an IFRS filer's Borrowings (less its leases, or not) must be to its long-term line plus its
 # current borrowings for the long-term line to read as noncurrent (``_ifrs_long_term_is_noncurrent``).
 IFRS_BORROWINGS_BAND = 0.005
@@ -542,6 +547,77 @@ def _drop_misdated_debt(facts: dict) -> dict:
         if wrong:
             kept = [f for f in units["USD"] if f.get("start") or (f.get("end"), f.get("accn")) not in wrong]
             changed[tag] = {**gaap[tag], "units": {**units, "USD": kept}}
+    return {**facts, "facts": {**facts["facts"], "us-gaap": {**gaap, **changed}}} if changed else facts
+
+
+def _four_digits(value: float) -> bool:
+    """Whether ``value`` has at least four figures of its own: two equal figures of 3 m prove nothing."""
+    return len(str(abs(int(round(value)))).rstrip("0")) >= 4
+
+
+def _drop_misdated_quarters(facts: dict) -> dict:
+    """``facts`` without a three-month flow that its own report tagged wrongly (#3120).
+
+    H&R Block's report of November 2026 gives its loss of July to September, 188.5 m, the dates January to March, where
+    the report of that quarter says a profit of 847.9 m, and a reported quarter is served before the difference of two
+    cumulative figures. A quarter is left out only when both hold:
+
+    * it is more than ``QUARTER_OFF`` away from the difference of the two cumulative figures around it, whichever filed
+      values of the two are taken, so a restated quarter stays (two equal ones, a shell's zeros, say nothing);
+    * the mistake shows itself to the dollar: the figure is that of the whole year ending the same day (Tractor Supply
+      2025: 1,096.1 m for the fourth quarter), or that of another quarter which its own cumulative figures do not
+      contradict (H&R Block; not for a steady line such as amortization), or the difference with the other sign (U-Haul,
+      a loss of 37.0 m tagged as a profit) where no figure was filed with both signs (Dover's tax of 2019, put right by
+      its next report).
+
+    The other report's figure for the quarter is then served, else the difference."""
+    gaap = (facts.get("facts") or {}).get("us-gaap") or {}
+    changed = {}
+    for tag, body in gaap.items():
+        units = (body or {}).get("units") or {}
+        spans: dict[tuple[str, str], set[float]] = {}
+        months: dict[tuple[str, str], int] = {}
+        for f in units.get("USD") or []:
+            if not f.get("start") or not f.get("end") or f.get("val") is None:
+                continue
+            span = (f["start"], f["end"])
+            length = sec_edgar._months_of(sec_edgar._span_days(*span) or 0)
+            form = f.get("form") or ""
+            if length is None or "14A" in form or "14C" in form:
+                continue
+            if length == 12 and form not in sec_edgar._ANNUAL_FORMS:
+                continue
+            months[span] = length
+            spans.setdefault(span, set()).add(float(f["val"]))
+        around: dict[str, list[tuple[str, str]]] = {}
+        for span in spans:
+            around.setdefault(span[0], []).append(span)
+        cumulative = {}      # the quarter's (start, end) -> [(values up to its start, values up to its end)]
+        for q in (s for s in spans if months[s] == 3):
+            for start, same_start in around.items():
+                for b in same_start:
+                    if b[1] != q[1] or months[b] == 3:
+                        continue
+                    for a in same_start:
+                        if months[b] - months[a] == 3 and 0 < _gap(a[1], q[0]) <= 7:
+                            cumulative.setdefault(q, []).append((b, spans[a], spans[b]))
+        off = {(q, v) for q, pairs in cumulative.items() for v in spans[q]
+               if all(x != y and abs(v - (y - x)) > QUARTER_OFF * max(abs(v), abs(y - x))
+                      for _, xs, ys in pairs for x in xs for y in ys)}
+        steady = any(word in tag for word in STEADY_LINES)
+        sound: dict[float, list[str]] = {}      # a value nothing contradicts -> the days its quarters end
+        for q in (s for s in spans if months[s] == 3):
+            for v in spans[q]:
+                if (q, v) not in off:
+                    sound.setdefault(v, []).append(q[1])
+        wrong = {(q, v) for q, v in off if _four_digits(v) and (
+            (not steady and any(abs(_gap(end, q[1])) >= 60 for end in sound.get(v, ())))
+            or any(months[b] == 12 and ys == {v} for b, _, ys in cumulative[q])
+            or any(abs(v + y - x) <= CLOSES * abs(v) and not any(-n in ns for ns in (xs, ys, spans[q]) for n in ns)
+                   for _, xs, ys in cumulative[q] for x in xs for y in ys))}
+        if wrong:
+            changed[tag] = {**body, "units": {**units, "USD": [
+                f for f in units["USD"] if ((f.get("start"), f.get("end")), f.get("val")) not in wrong]}}
     return {**facts, "facts": {**facts["facts"], "us-gaap": {**gaap, **changed}}} if changed else facts
 
 
@@ -1188,7 +1264,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     # converted here, after ``as_gaap``, whose output is already in USD (``reporting_currency`` then says None).
     facts = gaap_in_usd(facts, fx)
     facts = _drop_projections(facts, counts)
-    facts = _drop_misdated_debt(_date_the_year(facts))
+    facts = _drop_misdated_debt(_drop_misdated_quarters(_date_the_year(facts)))
     index = _Index(facts)
     non_usd: set[str] = set()
     annual = sec_edgar.extract_annual(facts, non_usd)
