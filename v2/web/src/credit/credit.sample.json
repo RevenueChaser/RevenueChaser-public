@@ -2717,7 +2717,7 @@
    "open": 25,
    "more": "and 4 more companies of the list with fund-held debt",
    "no_debts": "",
-   "note": "Registered funds only (SEC N-PORT), each fund's newest report of the quarter; a company counts its own issues and, through GLEIF, its subsidiaries' (via a parent). \"Convertible\" is what the filer flagged; unflagged debt is not called straight. Total debt is the company's own, on the balance sheet nearest to the holdings: the sum of its filed debt lines (or the filing's own combined amount), or its debt note where marked \"note\"; \"—\" is no figure, not zero; \"only a part\" is a filing whose debt lines make no whole total. The funds' share sets market value against book value, so it can pass 100% (a convertible can trade far above its book value), and is marked when the two dates are over 100 days apart."
+   "note": "Registered funds only (SEC N-PORT), each fund's newest report of the quarter; a company counts its own issues and, through GLEIF, its subsidiaries' (via a parent). Mortgage-backed securities are left out. \"Convertible\" is what the filer flagged; unflagged debt is not called straight. Total debt is the company's own, on the balance sheet nearest to the holdings: the sum of its filed debt lines (or the filing's own combined amount), or its debt note where marked \"note\"; \"—\" is no figure, not zero; \"only a part\" is a filing whose debt lines make no whole total. The funds' share sets market value against book value, so it can pass 100% (a convertible can trade far above its book value), and is marked when the two dates are over 100 days apart."
   },
   "whole": true
  }
