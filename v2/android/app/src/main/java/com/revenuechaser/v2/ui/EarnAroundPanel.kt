@@ -53,12 +53,9 @@ import kotlin.math.roundToInt
 internal fun EarnAround(read: EaRead?, window: Int) = Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     SheetTitle("Moves around earnings")
     val a = read?.answer
-    when {
-        read == null -> CoQuiet("Reading the stored prices…")
-        a == null -> CoQuiet("Moves around earnings could not be read: ${read.failed}.")
-        a.reports.isEmpty() -> CoQuiet(a.none)
-        else -> Panel(a, window)
-    }
+    if (read == null) CoQuiet(EA_READING)
+    else if (a == null || read.instead.isNotEmpty()) CoQuiet(read.instead)
+    else Panel(a, window)
 }
 
 @Composable
@@ -71,7 +68,7 @@ private fun Panel(a: EaAnswer, window: Int) {
         RcSegmented(listOf("own" to "Own", "rel" to "vs sector"), if (p.sector) "rel" else "own", Modifier.weight(1f), off = if (a.sector == null) setOf("rel") else emptySet()) { sector = it == "rel" }
         RcSegmented(listOf("all" to "All", "split" to "Beat or not"), if (split) "split" else "all", Modifier.weight(1f)) { split = it == "split" }
     }
-    if (a.sector == null) CoQuiet("No sector fund can be read for this company.")
+    if (a.sector == null) CoQuiet(EA_NO_FUND)
     Chart(p)
     Names(p)
     if (p.amber.isNotEmpty()) CoQuiet(p.amber, c.amber)
@@ -80,7 +77,7 @@ private fun Panel(a: EaAnswer, window: Int) {
     if (a.why.isNotEmpty()) CoQuiet(a.why)
     Table(p)
     CoQuiet(p.foot)
-    CoQuiet("Past moves only. No weight in the score.")
+    CoQuiet(EA_PAST_ONLY)
 }
 
 private fun RcColors.strong(s: EaStrong) = if (s.tone.isEmpty()) data1 else of(s.tone)
@@ -118,7 +115,7 @@ private fun Chart(p: EaPanel) = Column(verticalArrangement = Arrangement.spacedB
     val end = days.lastIndex
     val zero = days.indexOf(0)
     val lines = buildList { addAll(p.others); p.lead?.let(::add); p.strong.forEach { s -> s.mean.line?.let(::add) } }
-    if (lines.isEmpty() || zero < 0) return@Column CoQuiet("No line can be drawn: the stored prices do not reach four weeks before a report.")
+    if (lines.isEmpty() || zero < 0) return@Column CoQuiet(EA_NO_LINE)
     val priced = p.priced
     val scale = remember(p) { eaScale(lines.flatten().filterNotNull() + listOfNotNull(priced?.up, priced?.down)) }
     val said = "Price from four weeks before to four weeks after ${p.past.size} reports. " +
@@ -136,7 +133,7 @@ private fun Chart(p: EaPanel) = Column(verticalArrangement = Arrangement.spacedB
         fun line(of: List<Double?>, color: Color, wide: Dp, from: Int = 0, to: Int = of.lastIndex, dashed: Boolean = false) {
             val path = Path()
             var pen = false
-            for (i in maxOf(0, from)..to) {
+            for (i in maxOf(0, from)..minOf(to, of.lastIndex)) {
                 val v = of[i]
                 if (v != null) { if (pen) path.lineTo(x(i), y(v)) else path.moveTo(x(i), y(v)) }
                 pen = v != null
@@ -188,7 +185,7 @@ private fun dayAt(x: Float, wide: Int, left: Float, right: Float, end: Int) = ((
 private fun Table(p: EaPanel) = Column(Modifier.fillMaxWidth()) {
     val c = LocalRc.current
     val a = p.a
-    if (p.past.indices.any(p::cutUnder)) CoQuiet("Below the amber line the EPS numbers are of another kind than above it.")
+    if (p.past.indices.any(p::cutUnder)) CoQuiet(EA_CUT)
     Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
         Text("% to the report", color = c.muted, fontSize = 11.sp, modifier = Modifier.weight(a.before.size.coerceAtLeast(1).toFloat()))
         Text("% since the report", color = c.muted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.weight(a.after.size.coerceAtLeast(1).toFloat()))

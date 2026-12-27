@@ -65,7 +65,10 @@ class EaAnswer(o: JsonObject) {
 }
 
 /** One read: the answer, or why there is none. */
-class EaRead(val answer: EaAnswer? = null, val failed: String = "")
+class EaRead(val answer: EaAnswer? = null, val failed: String = "") {
+    /** What stands in place of the panel; empty when there is one to draw. */
+    val instead = if (answer == null) "Moves around earnings could not be read: ${failed.removeSuffix(".")}." else if (answer.reports.isEmpty()) answer.none else ""
+}
 fun parseAround(code: Int, body: String): EaRead {
     val o = runCatching { Json.parseToJsonElement(body).jsonObject }.getOrNull()
     if (code in 200..299 && o != null && o["reports"] is JsonArray) return EaRead(EaAnswer(o))
@@ -74,6 +77,11 @@ fun parseAround(code: Int, body: String): EaRead {
 
 // ── the words ──
 
+const val EA_READING = "Reading the stored prices…"
+const val EA_NO_FUND = "No sector fund can be read for this company."
+const val EA_NO_LINE = "No line can be drawn: the stored prices do not reach four weeks before a report."
+const val EA_CUT = "Below the amber line the EPS numbers are of another kind than above it."
+const val EA_PAST_ONLY = "Past moves only. No weight in the score."
 private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 fun eaDay(iso: String): String = MONTHS.getOrNull((iso.drop(5).take(2).toIntOrNull() ?: 0) - 1)?.let { "${iso.drop(8).take(2).toIntOrNull()} $it ${iso.take(4)}" } ?: iso
 /** A ratio as "+4.2"; the unit stands in the head of the table and on the axis. */
@@ -139,7 +147,8 @@ class EaPanel(val a: EaAnswer, window: Int, sector: Boolean, val split: Boolean)
     val amber = averaged.count { !it.known }.let { if (it == 0) "" else "Hour not known for $it of ${count(averaged.size)}: their +1d holds two sessions, the report day and the next." }
     /** The table's first and last figure after the report, in words. */
     val sentence = if (averages.mean.getOrNull(a.before.size) == null) "" else listOf("one day" to a.before.size, "four weeks" to averages.mean.lastIndex).mapNotNull { (time, i) ->
-        averages.mean[i]?.let { v -> "$time later ${averages.rose[i].first} of ${averages.rose[i].second} stood higher, ${eaPercent(v)} on average" }
+        val (up, n) = averages.rose.getOrNull(i) ?: return@mapNotNull null
+        averages.mean[i]?.let { v -> "$time later $up of $n stood higher, ${eaPercent(v)} on average" }
     }.joinToString("; ", if (this.sector) "Against the sector after the report: " else "After the report: ", ".")
     val short = strong.filter { it.mean.line == null }.map { "${it.name}: ${count(it.mean.n)}, an average needs ${if (split) a.sideNeeds else a.needs}." }
     val foot = listOfNotNull(

@@ -1,5 +1,10 @@
 package com.revenuechaser.v2
 
+import com.revenuechaser.v2.ui.EA_CUT
+import com.revenuechaser.v2.ui.EA_NO_FUND
+import com.revenuechaser.v2.ui.EA_NO_LINE
+import com.revenuechaser.v2.ui.EA_PAST_ONLY
+import com.revenuechaser.v2.ui.EA_READING
 import com.revenuechaser.v2.ui.EaPanel
 import com.revenuechaser.v2.ui.EaRead
 import com.revenuechaser.v2.ui.EaReport
@@ -92,14 +97,21 @@ class EarnAroundTest {
         assertEquals("The kind of EPS changes under the last report shown: nothing is below it", emptyList<Int>(), panel("whole", window = 2).let { q -> q.past.indices.filter(q::cutUnder) })
     }
 
+    /** The web keeps these in its panel's file, so they are read there. */
+    @Test fun theSentencesWithoutAFigureAreTheWebsToo() {
+        val web = File("../../web/src/earnings/Around.tsx").readText()
+        for (said in listOf(EA_READING, EA_NO_FUND, EA_NO_LINE, EA_CUT, EA_PAST_ONLY)) assertTrue(said, said in web)
+    }
+
     @Test fun tooFewNoFundFarAwayAndNoneEachSaySo() {
         val p = panel("young", sector = true)
         assertEquals("Without a fund the company's own move is shown", false, p.sector)
         assertEquals(listOf("Average: 3 reports, an average needs 4."), p.short)
         assertEquals("The next report, 18 Feb 2027, is more than four weeks away.", p.a.why)
         assertTrue(p.amber.startsWith("Hour not known for 3 of 3 reports"))
-        assertEquals("No past report is stored for this company.", answer("none").none)
-        assertEquals("the stored prices or reports could not be read", parseAround(503, """{"ok":false,"error":"the stored prices or reports could not be read"}""").failed)
+        assertEquals("No past report is stored for this company.", aroundRead("none").instead)
+        assertEquals("", aroundRead("young").instead)
+        for (end in listOf("", ".")) assertEquals("Moves around earnings could not be read: the stored prices or reports could not be read.", parseAround(503, """{"ok":false,"error":"the stored prices or reports could not be read$end"}""").instead)
         assertEquals("HTTP 502", parseAround(502, "<html>").failed)
         assertEquals("HTTP 200", parseAround(200, "{}").failed)
     }
