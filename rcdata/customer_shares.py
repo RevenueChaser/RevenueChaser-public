@@ -177,17 +177,41 @@ def _near(a: float, b: float) -> bool:
     return abs(a - b) <= NEAR
 
 
+def _short_for(a: str, b: str) -> bool:
+    """One name is the other's initials: "USMS" and "United States Marshals Service", "BOP" and "Federal Bureau of Prisons"."""
+    for short, name in ((a, b), (b, a)):
+        short, words = re.sub(r"^the ", "", short.strip(), flags=re.I), re.findall(r"[a-z0-9]+", name.lower())
+        if re.fullmatch(r"[A-Z]{3,}", short) and len(words) > 1 and any(
+                short.lower() in "".join(w[0] for w in words if w not in skip) for skip in ((), ("and", "of", "the"))):
+            return True
+    return False
+
+
+def _numbered(name: str) -> str:
+    """"Customer One" as "customer 1"."""
+    return " ".join(str(_COUNT.index(w) + 1) if w in _COUNT[:10] else w for w in re.findall(r"[a-z0-9]+", name.lower()))
+
+
+def _same_party(own: str, own_quote: str, name: str, quote: str) -> bool:
+    """Whether a profile's customer and the party of a confirmed share of the same figure are one: :func:`_one_party`, one
+    number in two spellings, a name and its initials, or two alike names of one sentence ("Florida DOT", "Florida
+    Department of Transportation")."""
+    a, b = (re.sub(r"\s+", "", q).lower() for q in (own_quote, quote))
+    return (_one_party(own, name) or _numbered(own) == _numbered(name) or _short_for(own, name)
+            or (bool(a and b) and (a in b or b in a) and rank(own) == rank(name) == NAMED and _alike(own, name)))
+
+
 def one_figure(own: dict, share: dict) -> bool:
     """Whether a profile's customer ``own`` (``{name, share, quote}``) is the party of the confirmed ``share``: the same
-    figure, not two different names or letters, and the profile's figure not read off a sentence about receivables only.
-    A named customer takes a label's share only when its own quote holds both its name and the figure, not a bound: who the label is
-    would otherwise rest on the profile alone."""
-    name, quote = str(own.get("name") or "").strip(), str(own.get("quote") or "")
+    figure, no other party (:func:`_same_party`), and the profile's figure not read off a sentence about receivables only.
+    A named customer takes a label's share only when its own quote holds both its name and the figure, not a bound: who the
+    label is would otherwise rest on the profile alone."""
+    name, quote, party = str(own.get("name") or "").strip(), str(own.get("quote") or ""), str(share["name"])
     if not name or not isinstance(own.get("share"), (int, float)) or not _near(own["share"], share["share"]):
         return False
-    if not _one_party(name, str(share["name"])):
+    if not _same_party(name, quote, party, str(share.get("quote") or "")):
         return False
-    if rank(name) == NAMED:
+    if rank(name) == NAMED != rank(party):
         figures = [f for f in re.findall(r"(\d+(?:\.\d+)?)\s*(?:%|percent)", quote) if not _bound(f, quote)]
         if not (_words(name) - _PLAIN) & _words(quote) or not any(_near(float(f) / 100, share["share"]) for f in figures):
             return False

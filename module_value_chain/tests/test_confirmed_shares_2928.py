@@ -46,6 +46,9 @@ def test_a_longer_form_of_the_name_is_the_same_customer_and_a_share_goes_to_one_
     ([("Lithium Nevada, LLC", .28)], ("Customer One", .28), [None]),            # only the profile says who the label is
     ([("Oracle", .12)], ("Microsoft", .12), [None]),                            # two names
     ([("Customer B", .10)], ("Customer A", .10), [None]),                       # two letters
+    ([("United States Marshals Service", .18)], ("USMS", .18), [.18]),          # a name and its initials
+    ([("Federal Bureau of Prisons", .18)], ("USMS", .18), [None]),              # another party's initials
+    ([("Customer One", .3), ("Customer Two", .52)], ("Customer 2", .52), [None, .52]),  # one number in two spellings
     ([("One Customer", .19)], ("unnamed 1", .22), [None]),                      # another figure
     ([("One Customer", .10), ("Customer B", .10)], ("unnamed 2", .10), [None, None]),    # two it could be
     ([("Costco", None)], ("unnamed 2", .10), [None])])                          # the profile gives it no figure
@@ -61,6 +64,27 @@ def test_a_named_customer_takes_a_labels_share_only_with_its_name_and_figure_in_
     assert shares("One customer was 21% of our revenue.") == [None]
     assert shares("Walmart and Target each were 21% or more of our revenue.") == [None]
     assert shares("Walmart was 21 % of our revenue.") == [.21]
+
+
+def test_two_alike_names_of_one_sentence_are_one_customer():
+    said = "The Florida DOT accounted for 10.5% of our revenues."
+    profile = {"customers": [{"name": "Florida Department of Transportation", "share": .105, "quote": said}]}
+    assert _customers([_share("Florida DOT", .105, quote=said)], profile)[0][1] == .105
+    assert _customers([_share("Florida DOT", .105, quote="Florida DOT 10.5%")], profile)[0][1] is None
+
+
+@pytest.mark.parametrize("stated, compustat, got", [
+    (.71, 71.17, (71.17, "compustat")), (.1269, 1.45, (None, "profile")), (None, 1.45, (1.45, "compustat"))])
+def test_compustats_government_share_stands_only_when_the_profile_states_no_other(
+        rawstore_tmp_db, market_roots, monkeypatch, stated, compustat, got):  # noqa: F811
+    _filing()
+    _profile(profile={"customers": [{"name": "U.S. government", "share": stated, "quote": "Sales to the U.S. government"}]})
+    _serve(monkeypatch, {})
+    row = {"src": "AMKR", "dst_name": "US government", "dst_ticker": "", "relation": "customer", "snippet": "Compustat",
+           "filed": "", "share_pct": compustat, "source": "compustat", "accession": None}
+    monkeypatch.setattr(engine, "filing_edges", lambda *a, **k: [dict(row)])
+    engine.build_edges()
+    assert [(r["share_pct"], r["source"]) for r in rawstore.get_all("chain_mentions")] == [got]
 
 
 def test_a_figure_read_off_a_sentence_about_receivables_names_no_customer():

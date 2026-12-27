@@ -708,6 +708,23 @@ def _service_profiles(rows: list[dict]) -> tuple[dict[str, dict], dict[str, str]
     return profiles, accessions
 
 
+#: Compustat's sum over the SEC revenue and the filing's rounded percent are one share this close, in points of a percent.
+_GOVERNMENT_NEAR = 0.5
+
+
+def _agreed_government(found: list[dict], named: list[dict], profile: dict) -> list[dict]:
+    """``found`` without Compustat's US-government row when the profile names that customer with another share (#2928): the
+    profile's own share is not shown any more, and Compustat's, often one agency's part of the total (HON 1.45% where the
+    filing states 12.69%), does not take its place. The link stays, from the profile."""
+    government = _counterparty({"dst_name": aliases.US_GOVERNMENT})
+    if not any(_party_relation(e) == (government, "customer") for e in named):
+        return found
+    stated = [c["share"] * 100 for c in profile.get("customers") or [] if isinstance(c, dict)
+              and isinstance(c.get("share"), (int, float)) and _counterparty({"dst_name": str(c.get("name") or "")}) == government]
+    return [e for e in found if not _yields(e) or not stated
+            or any(abs(e["share_pct"] - x) <= _GOVERNMENT_NEAR for x in stated)]
+
+
 def _pair_rank(e: dict) -> tuple:
     share = e.get("share_pct")
     # Only a customer's share is stated (#2261 M3-w); a supplier row stored before it may still carry one.
@@ -788,7 +805,8 @@ def build_edges(info: dict | None = None) -> list[dict]:
             found = filing_edges(t, text, filed, customers.get(t), names, f.get("form") or "")
             if t in profiles:
                 profile = _with_shares(profiles[t], shares.get(t) or [], names)
-                found = merge_profile(found, profile_edges(t, profile, filed, names, accessions.get(t), refused))
+                named = profile_edges(t, profile, filed, names, accessions.get(t), refused)
+                found = merge_profile(_agreed_government(found, named, profiles[t]), named)
             edges.extend(_one_per_pair(found))
     rawstore.ensure_table("chain_mentions")
     if no_profile:
