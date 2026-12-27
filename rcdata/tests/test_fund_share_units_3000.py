@@ -17,16 +17,20 @@ STARTS = {"03-31": "01-01", "06-30": "04-01", "09-30": "07-01"}
 
 
 def _filer(quarters: dict[str, dict]) -> dict:
-    """Companyfacts of one 10-Q per quarter end (``quarters``: end -> the ``TAGS`` it files)."""
+    """Companyfacts of one 10-Q per quarter end (``quarters``: end -> the ``TAGS`` it files, and its ``cover`` count)."""
+    covers = [fx._fact(q["cover"], end, "c", end, "10-Q", "Q1", 2026) for end, q in quarters.items() if "cover" in q]
     gaap: dict = {}
     for n, (end, filed) in enumerate(sorted(quarters.items())):
         for name, value in filed.items():
+            if name == "cover":
+                continue
             tag, unit = TAGS[name]
             day = f"{end[:4]}-{int(end[5:7]) + 1:02d}-20"
             gaap.setdefault(tag, {"units": {unit: []}})["units"][unit].append(
                 fx._fact(value, end, f"0000000001-26-{n:06d}", day, "10-Q", f"Q{int(end[5:7]) // 3}", int(end[:4]),
                          f"{end[:4]}-{STARTS[end[5:]]}"))
-    return {"cik": 1, "entityName": "X", "facts": {"us-gaap": gaap}}
+    return {"cik": 1, "entityName": "X", "facts": {
+        "us-gaap": gaap, "dei": {"EntityCommonStockSharesOutstanding": {"units": {"shares": covers}}}}}
 
 
 def _counts(quarters: dict[str, dict], field: str = "diluted_shares") -> dict[str, float]:
@@ -83,3 +87,23 @@ def test_a_count_without_a_usable_eps_follows_its_neighbours():
     taboola = {"2026-03-31": _q(-4.3e6, -0.015, 288_764_244), "2026-06-30": _q(4.317e6, 0.015, 291_392_907_000),
                "2026-09-30": _q(18.365e6, 60.0, 285_802_613_000)}
     assert _counts(taboola) == {"2026-03-31": 288_764_244, "2026-06-30": 291_392_907, "2026-09-30": 285_802_613}
+
+
+def test_the_cover_page_says_which_figure_has_the_wrong_unit():
+    """Great Southern's September 2019 has profit and count both in thousands, so the two agree and must not speak for
+    the quarter before. Universe Pharmaceuticals files its money a thousand times too large, its count as it is."""
+    great_southern = {"2019-06-30": _q(18.375e6, 1.28, 14_192, cover=14_231_290),
+                      "2019-09-30": _q(19_732, 1.38, 14_210, cover=14_241_410)}
+    universe = {"2025-06-30": _q(-9e9, -20.0, 455_871, 20e9, cover=563_338)}
+    assert _counts(great_southern)["2019-06-30"] == 14_192_000 and _counts(universe) == {"2025-06-30": 455_871}
+
+
+def test_an_eps_of_before_a_split_says_nothing_of_a_count_restated_since():
+    """PMGC, 1 for 1,400: the count of June 2025 was filed again after the split, the EPS was not."""
+    facts_ = _filer({**TEMPUS, "2025-06-30": _q(-1.412e6, -0.08, 18_298_572)})
+    filed = facts_["facts"]["us-gaap"][DILUTED]["units"]["shares"]
+    old = next(f for f in filed if f["end"] == "2025-06-30")
+    filed.append({**old, "val": 13_070, "accn": "0000000001-26-000099", "filed": "2026-08-20"})
+    served = {str(r["period_end"]): r["value"] for r in facts.fact_rows(facts_, "1")[0]
+              if r["field"] == "diluted_shares" and r["period_type"] == "quarterly"}
+    assert served == {"2025-06-30": 13_070, "2026-03-31": 178_964_000, "2026-09-30": 181_311_000}
