@@ -463,7 +463,8 @@ def _figures(quarters: list[dict]) -> dict[str, list[list[str]]]:
         # v1 reads a quarter without revenue as 0 and prints -100.0%; no revenue is no growth figure (ledger ER8).
         growth = (last["revenue_actual"] / before - 1) * 100 if before and last["revenue_actual"] is not None else None
         est = _revenue(last["revenue_est"]) if last["revenue_est"] is not None else "some quarters" if any_est else "N/A"
-        out["revenue"] = [["Latest revenue", _revenue(last["revenue_actual"])], ["Growth vs prev Q", _pct(growth)],
+        older = "" if last is quarters[-1] else f" (report of {last['date']})"
+        out["revenue"] = [["Latest revenue", _revenue(last["revenue_actual"]) + older], ["Growth vs prev Q", _pct(growth)],
                           ["Consensus", est + ("" if any_est else " (Advanced+ feeds est)")]]
     return out
 
@@ -484,7 +485,7 @@ def _quarter(q: dict) -> dict:
 def _card(d: dict, quarters: list[dict]) -> dict:
     quarters = [_quarter(q) for q in quarters[-8:]]
     return {"tiles": _tiles(d), "rules": _rules(d), "radar": _radar(d), "structure": _structure(d), "quarters": quarters,
-            "figures": {"4": _figures(quarters[-4:]), "8": _figures(quarters)}}
+            "figures": {"4": _figures(quarters[-4:]), "8": _figures(quarters)}, **({"noRevenue": d["no_revenue"]} if d.get("no_revenue") else {})}
 
 
 # ── the page ─────────────────────────────────────────────────────────────────

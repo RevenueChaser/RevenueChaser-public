@@ -46,6 +46,8 @@ export type Card = {
   quarters: Quarter[];
   /** By the number of quarters shown; empty with no quarter. */
   figures: Record<Window, Figures>;
+  /** Why stored revenue is held back; absent where it is shown or none is stored. */
+  noRevenue?: string;
 };
 export type Name = { ticker: string; name: string; session: string; passes: string[]; sort: Record<string, number | string>; cells: Record<string, Cell>; card: Card };
 export type Part = { t: string; tone?: Tone; strong?: boolean };
