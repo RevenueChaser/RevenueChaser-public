@@ -218,7 +218,7 @@ class OipdTest {
         assertEquals("Between the points that are there", "P(S < 100) = 40.0% · P(S > 100) = 60.0%", oipdOdds(e, "100"))
         assertEquals("P(S < 200) above 70.0% · P(S > 200) below 30.0%", oipdOdds(e, "200"))
         assertEquals("The curve's own ends are on it", "P(S < 90) = 10.0% · P(S > 90) = 90.0%", oipdOdds(e, "90"))
-        assertEquals("P(S < 110) = 70.0% · P(S > 110) = 30.0%", oipdOdds(e, "120"))
+        assertEquals("P(S < 110) = 70.0% · P(S > 110) = 30.0%", oipdOdds(e, "110"))
         assertEquals(listOf(0.1, null, 0.3, null), oipdCharts(e)[0].values)
         assertTrue(figures(e).all { it[1].startsWith("—") })
         assertEquals("—", oipdOdds(OipdExpiry(JsonObject(emptyMap())), "100"))
