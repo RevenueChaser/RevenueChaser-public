@@ -268,6 +268,7 @@ def test_net_income_that_is_equal_under_the_other_tag_is_taken():
     why, counts = _compared({**SAME, INCOME_COMMON: [251_522, 260_000], EQUITY: 6_828_316},
                             {**SAME, INCOME: [251_522, 260_000], EQUITY: 6_828_316})
     assert why is None
+    assert (counts["income_compared"], counts["income_equal"]) == (2, 2)
     assert (counts["compared"], counts["owner_compared"]) == (21, 1)                 # counted for net income alone
 
 
@@ -284,6 +285,23 @@ def test_half_of_the_net_income_values_equal_is_enough():
     own = {**SAME, INCOME: [251_522, 260_000, 270_000, 280_000], EQUITY: 6_828_316}
     why, counts = _compared(own, {**own, INCOME: [251_522, 260_000, 271_111, 281_111]})
     assert why is None and (counts["owner_compared"], counts["owner_equal"]) == (5, 3)
+    assert (counts["income_compared"], counts["income_equal"]) == (4, 2)
+
+
+def test_net_income_that_differs_in_the_newest_period_is_refused():
+    """Half of the net income values are equal, but only the older one."""
+    own = {**SAME, INCOME: [10_000_000, 9_000_000], EQUITY: 100_000_000, MINORITY: 5_000_000}
+    why, counts = _compared(own, {**own, INCOME: [40_000_000, 9_000_000]})
+    assert (counts["owner_compared"], counts["owner_equal"]) == (4, 3)
+    assert (counts["income_compared"], counts["income_equal"]) == (2, 1)
+    assert why == "none of the 1 net income values of the newest period (2025-12-31) equals the company's own"
+
+
+def test_one_equal_net_income_value_of_the_newest_period_is_enough():
+    """AEP in July 2026: one of the two values of its newest compared period is equal."""
+    own = {**SAME, INCOME: 251_522, INCOME_COMMON: 250_000, EQUITY: 6_828_316}
+    why, counts = _compared(own, {**own, INCOME_COMMON: 260_000})
+    assert why is None and (counts["income_compared"], counts["income_equal"]) == (2, 1)
 
 
 def test_less_than_half_of_the_net_income_values_equal_is_refused():
@@ -316,6 +334,44 @@ def test_the_comparison_uses_the_companys_newest_filing_of_a_period(newest_first
     reports = [_sheet(Q1, "2026-04-23", found),
                _sheet("0000753308-26-000005", "2026-02-13", {concept: 2 * val for concept, val in found.items()})]
     why, counts = _compared(_joined(*(reports if newest_first else reports[::-1])), found)
+    assert why is None and counts["equal"] == counts["compared"] == 22
+
+
+FIRST = {**SAME, INCOME: 251_522, EQUITY: 6_828_316}
+RESTATED = {concept: 2 * val for concept, val in FIRST.items()}
+
+
+def _restated_later(newest_first: bool) -> dict:
+    """A company that filed ``FIRST`` before the found report's day (21 Oct 2026) and restated it after."""
+    reports = [_sheet("0000753308-26-000099", "2026-11-20", RESTATED), _sheet(Q2, "2026-08-05", FIRST)]
+    return _joined(*(reports if newest_first else reports[::-1]))
+
+
+@pytest.mark.parametrize("newest_first", [True, False])
+def test_a_later_restatement_does_not_refuse_the_companys_own_report(newest_first):
+    why, counts = _compared(_restated_later(newest_first), FIRST)
+    assert why is None and counts["equal"] == counts["compared"] == 22
+
+
+@pytest.mark.parametrize("newest_first", [True, False])
+def test_figures_the_company_only_filed_later_do_not_take_another_ones_report(newest_first):
+    why, _ = _compared(_restated_later(newest_first), RESTATED)
+    assert why == "0 of 22 values equal the company's own"
+
+
+def test_a_period_the_company_first_filed_after_the_report_is_compared():
+    """NW Natural Holdings in 2018: the history before its first own report stands under its predecessor."""
+    before, after = dict(list(FIRST.items())[:5]), dict(list(FIRST.items())[5:])
+    own = _joined(_sheet(Q1, "2026-04-23", before), _sheet("0000753308-26-000099", "2026-11-20", after))
+    why, counts = _compared(own, FIRST)
+    assert why is None and counts["equal"] == counts["compared"] == 22
+
+
+@pytest.mark.parametrize("newest_first", [True, False])
+def test_of_the_filings_after_the_report_the_first_is_compared(newest_first):
+    reports = [_sheet("0000753308-27-000010", "2027-02-12", RESTATED),
+               _sheet("0000753308-26-000099", "2026-11-20", FIRST)]
+    why, counts = _compared(_joined(*(reports if newest_first else reports[::-1])), FIRST)
     assert why is None and counts["equal"] == counts["compared"] == 22
 
 
