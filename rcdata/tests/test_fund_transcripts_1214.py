@@ -76,6 +76,15 @@ def av(monkeypatch, http_mock):
     return http_mock
 
 
+@pytest.fixture
+def october_2026(monkeypatch):
+    """The clock at the day the runs below are made for: which quarter counts as old depends on the year (#3054)."""
+    from datetime import datetime, timezone
+
+    from revenuechaser.core import calendar
+    monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 10, 28, 16, 0, tzinfo=timezone.utc))
+
+
 def _raw_bytes() -> bytes:
     return b"".join(p.read_bytes() for p in base.raw_root().rglob("*") if p.is_file())
 
@@ -546,7 +555,7 @@ def test_the_panel_leaves_out_the_names_the_pilot_findings_came_from(av, monkeyp
     assert asked == {("MSFT", "2025Q1"), ("HEI", "2024Q4"), ("MSFT", "2024Q2")}, asked
 
 
-def test_an_answer_with_no_turns_is_not_asked_again_for_a_week(av):
+def test_an_answer_with_no_turns_is_not_asked_again_for_a_week(av, october_2026):
     """Run 2167 (8 Dec 2026) spent 19 of its 33 calls on quarters Alpha Vantage has no call for."""
     import os
     import time
@@ -560,11 +569,9 @@ def test_an_answer_with_no_turns_is_not_asked_again_for_a_week(av):
     for mark in base.raw_root().rglob("*.empty"):
         os.utime(mark, (old, old))
     fx.run(transcripts.NAME, "2026-10-28")
-    from datetime import date as _date
-    recent = [(r.url.params.get("symbol"), r.url.params.get("quarter")) for r in av.requests[:first]
-              if int(r.url.params.get("quarter")[:4]) > _date.today().year - 2]
-    again = [(r.url.params.get("symbol"), r.url.params.get("quarter")) for r in av.requests[first:]]
-    assert recent and again == recent, again        # a week on, a recent quarter is asked again (an old one waits a year)
+    asked = [(r.url.params.get("symbol"), r.url.params.get("quarter")) for r in av.requests]
+    assert ("HEI", "2024Q4") in asked[:first]
+    assert asked[first:] == [("MSFT", "2025Q1")]    # a week on, a recent quarter is asked again (an old one waits a year)
 
 
 def test_a_refused_key_is_closed_and_its_counter_holds_only_the_requests_sent(four_keys):
@@ -721,11 +728,10 @@ def test_the_panel_asks_every_quarter_reported_since_2017_up_to_the_run_day(av, 
     assert {"2017Q2", "2026Q1"} <= asked, asked
 
 
-def test_an_old_quarter_with_no_call_is_not_asked_again_for_a_year(av):
+def test_an_old_quarter_with_no_call_is_not_asked_again_for_a_year(av, october_2026):
     import os
     import time
-    from datetime import date
-    old_q = f"{date.today().year - 2}Q1"
+    old_q = "2024Q1"
     mark = transcripts.empty_path("MSFT", old_q)
     mark.parent.mkdir(parents=True, exist_ok=True)
     mark.touch()
