@@ -341,7 +341,7 @@ def prices(monkeypatch):
     monkeypatch.setattr(A.subprocess, "run", build)
     monkeypatch.setattr(ledger, "d01_has_session", lambda session, ticker: ticker == "SPY" and held["store"] >= session)
     monkeypatch.setattr(secd, "last_session", lambda as_of=None, years=2: held["staged"])
-    monkeypatch.setattr(ops, "latest_check", lambda dataset: {"dataset": dataset, "result": "skipped", "note": held["check"]})
+    monkeypatch.setattr(ops, "read_latest_check", lambda dataset: {"dataset": dataset, "result": "skipped", "note": held["check"]})
     return held, builds, c
 
 
