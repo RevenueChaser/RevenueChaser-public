@@ -133,7 +133,7 @@ class LeapsTest {
         val none = leapsAnswer("nothing")
         assertNull(none.session)
         assertEquals("No data yet: the first session is still being collected.", none.message)
-        assertTrue(none.hint.contains("The first session appears once that sweep has run."))
+        assertTrue(none.hint.contains("The first session appears once that read has run."))
     }
 
     // ── the reads ──
