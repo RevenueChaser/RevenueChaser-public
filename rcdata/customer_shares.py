@@ -182,7 +182,7 @@ def _short_for(a: str, b: str) -> bool:
     for short, name in ((a, b), (b, a)):
         short, words = re.sub(r"^the ", "", short.strip(), flags=re.I), re.findall(r"[a-z0-9]+", name.lower())
         if re.fullmatch(r"[A-Z]{3,}", short) and len(words) > 1 and any(
-                short.lower() in "".join(w[0] for w in words if w not in skip) for skip in ((), ("and", "of", "the"))):
+                short.lower() in "".join(w[0] for w in words if w not in skip) for skip in ((), ("and", "of", "the"), ("and", "for", "of", "the"))):
             return True
     return False
 
@@ -198,7 +198,7 @@ def _same_party(own: str, own_quote: str, name: str, quote: str) -> bool:
     Department of Transportation")."""
     a, b = (re.sub(r"\s+", "", q).lower() for q in (own_quote, quote))
     return (_one_party(own, name) or _numbered(own) == _numbered(name) or _short_for(own, name)
-            or (bool(a and b) and (a in b or b in a) and rank(own) == rank(name) == NAMED and _alike(own, name)))
+            or (min(len(a), len(b)) >= 20 and (a in b or b in a) and rank(own) == rank(name) == NAMED and _alike(own, name)))
 
 
 def one_figure(own: dict, share: dict) -> bool:
