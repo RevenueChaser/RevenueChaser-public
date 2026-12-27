@@ -48,6 +48,8 @@ def test_run_reads_two_sessions_and_writes_the_bespoke_payload_with_the_session_
         return [{"session_date": SESSION, "call_oi": 14, "spot": 18.5}]
 
     monkeypatch.setattr(build.read, "vix_front_history", history)
+    monkeypatch.setattr(build, "closing_quotes", lambda session: calls.update(quotes=session) or [
+        {"expiry": EXPIRY, "strike": 18.0, "right": right, "eod_bid": 1.4, "eod_ask": 1.6} for right in "CP"])
     captured = {}
 
     def fake_write(path, html, payload, **kwargs):
@@ -58,7 +60,7 @@ def test_run_reads_two_sessions_and_writes_the_bespoke_payload_with_the_session_
     got = build.run()
     assert got == build.runners.VIX_LATEST
     assert calls["sessions"] == 2
-    assert calls["chain"] == [SESSION, PRIOR]
+    assert calls["chain"] == [SESSION, PRIOR] and calls["quotes"] == SESSION
     assert calls["history_start"] == SESSION - timedelta(days=report.HISTORY_DAYS)
     assert captured["path"] == build.runners.VIX_LATEST
     assert captured["board"] == "module_vix"
@@ -70,6 +72,7 @@ def test_run_reads_two_sessions_and_writes_the_bespoke_payload_with_the_session_
     assert payload["prior_session"] == PRIOR.isoformat()
     assert payload["spot"] == 18.5
     assert payload["positioning"]["expiries"][0]["call_oi_change"] == [4, 4]
+    assert payload["term"]["expiries"][0]["atm_strike"] == 18.0 and 0.5 < payload["term"]["expiries"][0]["atm_iv"] < 1.0
     assert payload["history"] == {"sessions": [SESSION.isoformat()], "front_call_oi": [14], "vix_close": [18.5]}
     json.dumps(payload, allow_nan=False)
 

@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
+from revenuechaser.core import calendar
+from revenuechaser.module_oipd.opd_math import black76_price
 from revenuechaser.module_vix import report
 
 SESSION = date(2026, 12, 18)
@@ -94,36 +96,48 @@ def test_positioning_returns_fewer_than_three_expiries_when_the_chain_has_fewer(
     assert report.positioning_expiries([], [], SESSION) == []
 
 
-def test_term_uses_the_strike_nearest_spot_and_combines_call_and_put_iv():
-    near, put_only, call_only, no_iv = [SESSION + timedelta(days=n) for n in (7, 14, 21, 28)]
-    rows = [
-        _row(near, 15, call_oi=3, put_oi=1, call_iv=0.20, put_iv=0.30),
-        _row(near, 20, call_oi=4, put_oi=5, call_iv=0.40, put_iv=0.60),
-        _row(put_only, 18, call_oi=2, put_oi=6, call_iv=None, put_iv=0.35),
-        _row(call_only, 19, call_oi=1, put_oi=7, call_iv=0.25, put_iv=None),
-        _row(no_iv, 21, call_oi=8, put_oi=9, call_iv=None, put_iv=None),
-        _row(SESSION, 18, call_oi=100, put_oi=100, call_iv=0.1, put_iv=0.1),
-    ]
-    out = report.term_expiries(rows, SESSION, 17.6)
-    assert [e["expiry"] for e in out] == [e.isoformat() for e in (near, put_only, call_only, no_iv)]
-    assert [e["dte_days"] for e in out] == [7, 14, 21, 28]
+def _quotes(expiry: date, forward: float, volatility: float, strikes, *, only: str = "CP") -> list[dict]:
+    """The contracts of one expiry, each quoted 0.02 around its Black-76 price on ``forward``."""
+    settles = datetime(expiry.year, expiry.month, expiry.day, 9, 30, tzinfo=calendar.NY)
+    years = (settles - calendar.session_close(SESSION)).total_seconds() / (365 * 86400)
+    out = []
+    for strike in strikes:
+        for right in only:
+            price = float(black76_price(forward, strike, years, report.RATE, volatility, right))
+            out.append({"expiry": expiry, "strike": float(strike), "right": right,
+                        "eod_bid": price - 0.01, "eod_ask": price + 0.01})
+    return out
 
-    assert out[0]["atm_strike"] == 20.0 and out[0]["atm_iv"] == 0.5       # nearest to 17.6; mean of .4 and .6
-    assert out[0]["call_oi"] == 7 and out[0]["put_oi"] == 6
-    assert out[1]["atm_strike"] == 18.0 and out[1]["atm_iv"] == 0.35     # only the put IV exists
-    assert out[2]["atm_strike"] == 19.0 and out[2]["atm_iv"] == 0.25     # only the call IV exists
-    assert out[3]["atm_strike"] is None and out[3]["atm_iv"] is None   # no strike of the expiry carries an IV
+
+def test_term_takes_the_volatility_at_the_strike_nearest_the_expirys_own_forward():
+    """#3002: the VIX stood at 14.82 and its options were priced off futures of 17 and more. The stored call
+    volatility at 15 was 2.375, solved on the index; the board showed it as 237.5 %."""
+    front, far = SESSION + timedelta(days=5), SESSION + timedelta(days=61)
+    rows = [_row(front, 15, call_oi=3, put_oi=1, call_iv=2.375, spot=14.82),
+            _row(front, 17, call_oi=4, put_oi=5, call_iv=1.9, spot=14.82),
+            _row(far, 15, call_oi=2, put_oi=6, call_iv=2.095, put_iv=0.012, spot=14.82),
+            _row(SESSION, 15, call_oi=100, put_oi=100, call_iv=0.1, put_iv=0.1, spot=14.82)]
+    strikes = (14, 15, 16, 17, 18, 19, 20)
+    quotes = _quotes(front, 17.1, 0.80, strikes) + _quotes(far, 18.8, 0.60, strikes)
+    out = report.term_expiries(rows, SESSION, quotes)
+    assert [(e["expiry"], e["dte_days"]) for e in out] == [(front.isoformat(), 5), (far.isoformat(), 61)]
+    assert [e["atm_strike"] for e in out] == [17.0, 19.0]
+    assert abs(out[0]["atm_iv"] - 0.80) < 0.01 and abs(out[1]["atm_iv"] - 0.60) < 0.01
+    assert (out[0]["call_oi"], out[0]["put_oi"]) == (7, 6)
     assert all(isinstance(e["call_oi"], int) and isinstance(e["put_oi"], int) for e in out)
 
-    # A nearer strike listed with no IV (no open interest) does not take the at-the-money place from one with an IV.
-    gap = SESSION + timedelta(days=35)
-    nearer_empty = [_row(gap, 17.5, call_oi=0, put_oi=0), _row(gap, 17, call_oi=5, put_oi=5, call_iv=0.8, put_iv=0.9)]
-    picked = report.term_expiries(nearer_empty, SESSION, 17.39)[0]
-    assert picked["atm_strike"] == 17.0 and abs(picked["atm_iv"] - 0.85) < 1e-12
 
-    without_spot = report.term_expiries(rows, SESSION, None)
-    assert all(e["atm_strike"] is None and e["atm_iv"] is None for e in without_spot)
-    assert report.term_expiries([], SESSION, 18.0) == []
+def test_term_has_no_volatility_where_no_strike_is_quoted_on_both_sides():
+    """#3002: a volatility from the call alone was shown as the expiry's."""
+    expiry = SESSION + timedelta(days=12)
+    rows = [_row(expiry, 17, call_oi=5, put_oi=5, call_iv=0.8, put_iv=0.9)]
+    calls_only = _quotes(expiry, 17.0, 0.8, (16, 17, 18), only="C")
+    no_bid = [dict(q, eod_bid=None) for q in _quotes(expiry, 17.0, 0.8, (17,), only="P")]      # stored as NULL
+    crossed = [dict(q, eod_bid=9.0) for q in _quotes(expiry, 17.0, 0.8, (18,), only="P")]
+    for quotes in ([], calls_only, calls_only + no_bid + crossed):
+        [got] = report.term_expiries(rows, SESSION, quotes)
+        assert got["atm_strike"] is None and got["atm_iv"] is None and got["call_oi"] == 5
+    assert report.term_expiries([], SESSION, calls_only) == []
 
 
 def test_history_keeps_the_last_365_calendar_days_of_front_rows_oldest_first():
@@ -174,7 +188,8 @@ def test_board_payload_is_plain_json_with_sessions_spot_and_history():
         {"session_date": PRIOR, "call_oi": 7, "spot": 17.9},
         {"session_date": SESSION, "call_oi": 11, "spot": float("nan")},
     ]
-    payload = report.board_payload(session_rows, prior_rows, history_rows, [SESSION, PRIOR])
+    quotes = _quotes(expiry, 17.6, 0.7, (15, 17, 18, 20))
+    payload = report.board_payload(session_rows, prior_rows, history_rows, [SESSION, PRIOR], quotes)
     assert payload["session"] == SESSION.isoformat()
     assert payload["prior_session"] == PRIOR.isoformat()
     assert payload["spot"] == 18.5 and isinstance(payload["spot"], float)
@@ -186,7 +201,8 @@ def test_board_payload_is_plain_json_with_sessions_spot_and_history():
     }
     assert payload["term"]["expiries"][0]["expiry"] == expiry.isoformat()
     assert payload["term"]["expiries"][0]["call_oi"] == 11
-    assert payload["term"]["expiries"][0]["atm_iv"] == 0.35   # the NaN call IV is treated as absent, put IV remains
+    assert payload["term"]["expiries"][0]["atm_strike"] == 18.0
+    assert abs(payload["term"]["expiries"][0]["atm_iv"] - 0.7) < 0.01
     text = json.dumps(payload, allow_nan=False)
     assert "NaN" not in text and "Infinity" not in text
     # One session only: no prior session.

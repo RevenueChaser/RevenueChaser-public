@@ -95,6 +95,10 @@ def test_the_evening_asks_no_quote_and_types_thetadatas_greeks_on_the_underlying
     src = duckdb.sql(f"SELECT DISTINCT greek_source FROM read_parquet('{part}') WHERE expiry > DATE '{D}'").fetchall()
     assert src == [("thetadata",)], "no greeks of ours: Black-76 on the index level is wrong for VIX"
     assert _strike_row(D, D.isoformat())["with_greeks"] == 0, "the session's own expiry has no greeks"
+    quotes = [q for q in vc.closing_quotes(D) if q["expiry"] == date.fromisoformat(NEXT)]
+    assert [(q["strike"], q["right"], q["eod_bid"], q["eod_ask"]) for q in quotes] == [
+        (20.0, "C", 1.0, 2.0)] * 2 + [(20.0, "P", 1.0, 2.0)] * 2, "both classes, with the day's last bid and ask"
+    assert vc.closing_quotes(PAST) == []
 
 
 def test_the_evening_leaves_a_472_open_and_asks_nothing_before_1720(monkeypatch):

@@ -9,7 +9,8 @@ three differences, all measured on 18 Dec 2026:
 - **No 16:15 quote and no greeks of ours.** A VIX option is priced off the VIX future of its own expiry, not off the
   index; Black-76 on the index level (``F = S e^{RT}``) is wrong for it. The greeks are ThetaData's 17:15 ones
   (``greek_source`` 'thetadata'). ThetaData computes them on the index level too (``underlying_price`` 23.25 for all
-  six expiries of 11 Dec 2026), so **the exposures are indicative**: the board says so.
+  six expiries of 11 Dec 2026), so **the exposures are indicative**: the board says so. Its at-the-money volatility
+  is its own, from the contracts' closing quotes (:func:`closing_quotes`, #3002).
 - **The spot** is our store's Cboe VIX close (``market_series`` ``VIX``, the ``cboe`` source, from 1990), else the
   median ``underlying_price`` of ThetaData's greeks (the same level). ThetaData's ``index/history/eod`` for VIX is
   not asked: it answers only the last year on the FREE index tier.
@@ -69,6 +70,21 @@ def spot_path(session: date) -> Path:
 
 def done_path(session: date) -> Path:
     return session_root(session) / "done.json.gz"
+
+
+def closing_quotes(session: date) -> list[dict]:
+    """``session``'s contracts (``expiry``, ``strike``, ``right``) with their last bid and ask of the day, from the
+    contract Parquet; no rows when that session has no file."""
+    part = tables.partition_path(SOURCE, CHAIN_TABLE, session)
+    if not part.exists():
+        return []
+    con = base.scratch_con()
+    try:
+        cur = con.execute('SELECT expiry, strike, "right", eod_bid, eod_ask '
+                          f"FROM read_parquet({base.sql_path(part)}) ORDER BY expiry, strike, \"right\"")
+        return [dict(zip(("expiry", "strike", "right", "eod_bid", "eod_ask"), row)) for row in cur.fetchall()]
+    finally:
+        con.close()
 
 
 def vix_closes(start: date) -> dict[str, float]:
