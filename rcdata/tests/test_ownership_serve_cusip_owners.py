@@ -232,20 +232,25 @@ def test_tevas_ads_is_the_ordinary_share_one_for_one_in_every_quarter():
 
 def test_a_line_whose_holders_all_came_at_once_is_listed_when_an_unnamed_cusip_lost_them():
     """#2997, TEVA 2026 Q3: 583 holders after 1, and the unnamed ADS had 680. NEWC is a listing with no old line, BIGG
-    had its holders already, and FEWH's old CUSIP had too few to be a line."""
+    had its holders already, and FEWH's old CUSIP had too few to be a line. TDAY shares only a word with New Gold, which
+    keeps its holders, and ELFF one with a company that was bought and had ten times as many."""
     con = duckdb.connect()
     con.execute("CREATE TABLE sec13f_periods (period DATE, filing_deadline DATE)")
     con.executemany("INSERT INTO sec13f_periods VALUES (?, ?)", [(Q2, date(2026, 8, 14)), (Q3, date(2026, 11, 16)),
                                                                (date(2026, 12, 31), date(2027, 2, 16))])
     con.execute("CREATE TABLE sec13f_ticker_period (ticker TEXT, period DATE, holders INTEGER)")
     con.executemany("INSERT INTO sec13f_ticker_period VALUES (?, ?, ?)", [
-        ("TEVA", Q2, 1), ("TEVA", Q3, 583), ("NEWC", Q3, 90), ("BIGG", Q2, 80), ("BIGG", Q3, 90), ("FEWH", Q3, 60)])
+        ("TEVA", Q2, 1), ("TEVA", Q3, 583), ("NEWC", Q3, 90), ("BIGG", Q2, 80), ("BIGG", Q3, 90), ("FEWH", Q3, 60),
+        ("TDAY", Q3, 109), ("ELFF", Q3, 83)])
     con.execute("CREATE TABLE sec13f_cusip_map (cusip TEXT, period DATE, ticker TEXT, issuer_name TEXT, "
                 "holders INTEGER)")
     con.executemany("INSERT INTO sec13f_cusip_map VALUES (?, ?, ?, ?, ?)", [
         ("881624209", Q2, None, "TEVA PHARMACEUTICAL INDS LTD", 680), ("881624AB1", Q2, None, "TEVA PHARM FIN", 55),
         ("M8769Q102", Q3, "TEVA", "Teva Pharmaceutical Industries", 583), ("000000001", Q3, "NEWC", "NEWCO INC", 90),
         ("000000002", Q3, "BIGG", "BIG CORP", 90), ("000000003", Q2, None, "BIG CORP", 90),
-        ("000000004", Q3, "FEWH", "THE FEW HOLDERS", 60), ("000000005", Q2, None, "FEW HOLDERS INC", 9)])
+        ("000000004", Q3, "FEWH", "THE FEW HOLDERS", 60), ("000000005", Q2, None, "FEW HOLDERS INC", 9),
+        ("881624209", Q3, None, "TEVA PHARMACEUTICAL INDS LTD", 24), ("000000006", Q3, "TDAY", "NEW MEDIA INV", 109),
+        ("000000007", Q2, None, "NEW GOLD INC", 170), ("000000007", Q3, None, "NEW GOLD INC", 165),
+        ("000000008", Q3, "ELFF", "E L F BEAUTY", 83), ("000000009", Q2, None, "E M C CORP MASS", 1107)])
     (kind, key, detail), = serve.OwnershipServe._replaced_lines(con, date(2026, 12, 27))
     assert (kind, key) == ("line_replaced", "TEVA") and "881624209" in detail and "583 holder(s) after 1" in detail

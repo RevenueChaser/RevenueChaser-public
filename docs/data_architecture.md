@@ -2141,8 +2141,8 @@ on the seventh after the close (#252), and that session's IBKR fee, rebate and s
 NULL).
 
 **Build issues** (`ownership/serve`): `spine_missing`, `cusip_owner_differs`, `cusip_unmapped_large`,
-`line_replaced` (a ticker that went from two 13F holders or fewer to 50 or more while an unnamed CUSIP of the same issuer
-had 50 or more the quarter before: a candidate for `LINE_MOVES`, #2997),
+`line_replaced` (a ticker that went from two 13F holders or fewer to 50 or more while an unnamed CUSIP with the same
+first word in its name lost nine in ten of about as many: a candidate for `LINE_MOVES`, only reported, #2997),
 `filings_unparsed`, `value_rescaled` (the 50 filer-quarters whose VALUE rescale, by 1,000 or 1,000,000, or down by 10
 or 100 (#934), moved the most dollars, keyed `cik|period`, with the median ratio and the names it rests on),
 `value_row_replaced` (the 50 holdings, keyed `cik|period|cusip`, whose value lay 300 times or more from the 13F's own

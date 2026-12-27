@@ -1831,7 +1831,9 @@ class OwnershipServe:
 
     @staticmethod
     def _replaced_lines(con: duckdb.DuckDBPyConnection, as_of: date) -> list[tuple[str, str, str]]:
-        """``line_replaced`` (#2997: TEVA read as 588 million shares bought), by the first word of the issuer's name."""
+        """``line_replaced`` (#2997: TEVA read as 588 million shares bought), by the first word of the issuer's name.
+        The old line must have lost nine in ten of its holders and the new one have about as many (TEVA: 680 to 24, and
+        590): the first word alone listed New Gold for TDAY. It only reports; nothing is joined without LINE_MOVES."""
         word = "regexp_extract(regexp_replace(upper(issuer_name), '^THE ', ''), '[A-Z0-9]+')"
         return [("line_replaced", ticker,
                  f"{period}: {holders} holder(s) after {before or 0}, and {cusip} ({issuer}), which no source names, had "
@@ -1846,10 +1848,14 @@ class OwnershipServe:
                            WHERE t.holders >= {REPLACED_HOLDERS} AND coalesce(b.holders, 0) <= {REPLACED_BEFORE}),
                      w AS (SELECT DISTINCT n.*, {word} AS word FROM n JOIN sec13f_cusip_map m
                            ON m.ticker = n.ticker AND m.period = n.period),
-                     o AS (SELECT cusip, period, issuer_name, holders, {word} AS word FROM sec13f_cusip_map
-                           WHERE ticker IS NULL AND holders >= {REPLACED_HOLDERS})
+                     o AS (SELECT m.cusip, m.period, m.issuer_name, m.holders, {word.replace("issuer", "m.issuer")} AS word
+                           FROM sec13f_cusip_map m JOIN p ON p.prev = m.period
+                           LEFT JOIN sec13f_cusip_map k ON k.cusip = m.cusip AND k.period = p.period
+                           WHERE m.ticker IS NULL AND m.holders >= {REPLACED_HOLDERS}
+                             AND coalesce(k.holders, 0) <= m.holders / 10)
                 SELECT w.ticker, w.period, w.holders, w.before, o.cusip, o.issuer_name, o.holders
-                FROM w JOIN o ON o.period = w.prev AND o.word = w.word WHERE w.word <> ''
+                FROM w JOIN o ON o.period = w.prev AND o.word = w.word
+                WHERE w.word <> '' AND w.holders BETWEEN o.holders / 2 AND o.holders * 2
                 QUALIFY row_number() OVER (PARTITION BY w.ticker ORDER BY o.holders DESC, o.cusip) = 1
                 ORDER BY w.ticker""", [as_of]).fetchall()]
 
