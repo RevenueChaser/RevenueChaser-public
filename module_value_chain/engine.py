@@ -855,11 +855,15 @@ def _sync_mentions(edges: list[dict], covered: set[str], no_profile: set[str] = 
     return rawstore.atomic(_write, db=_DB)
 
 
-def _board_filings(filings: list[dict]) -> list[dict]:
-    """Filing rows plus the fields the universal dashboard filters need."""
+def _board_filings(filings: list[dict], ciks: dict[str, str] | None = None) -> list[dict]:
+    """Filing rows plus the fields the universal dashboard filters need. The class of a company that carries its links
+    (``aliases.share_class_groups``) has the indexes of every class and lists the others in ``also`` (#3053)."""
+    from revenuechaser.core.index_registry import of_all_classes
     from revenuechaser.core.gics_map import sector_or_unclassified, sector_path
     from revenuechaser.core.universe import filter_fields
     meta = filter_fields([f["ticker"] for f in filings])
+    classes = aliases.share_class_groups([{"ticker": f["ticker"], "cik": (ciks or {}).get(f["ticker"]) or f.get("cik")}
+                                          for f in filings])
     out = []
     for f in sorted(filings, key=lambda r: r["ticker"]):
         m = meta.get(f["ticker"]) or {}
@@ -871,7 +875,8 @@ def _board_filings(filings: list[dict]) -> list[dict]:
             "industry": m.get("industry") or "",
             "market_cap": m.get("market_cap"),
             "earnings_date": m.get("earnings_date"),
-            "index": m.get("index") or [],
+            "index": of_all_classes(f["ticker"], classes.get(f["ticker"], []), meta),
+            "also": classes.get(f["ticker"], []),
             # The shared filter row (core.universe.filter_fields, #383 C1b).
             "gics": m.get("gics") or sector_path(sector_or_unclassified(m.get("sector")), m.get("industry") or ""),
             "theme_ids": m.get("theme_ids") or [],
@@ -959,7 +964,7 @@ def _board_payload(filings: list[dict], edges: list[dict], as_of: str,
     # unfiled universe names, not ``universe_total - len(filings)``, keeps a stored filing of a name now
     # below the floor from hiding a pending one; it is the count a Refresh's ``fetch_corpus`` gives.
     pending = len(unfiled) - len(no_cik) - len(missed)
-    board_filings = _board_filings(filings)
+    board_filings = _board_filings(filings, ciks)
     for f in board_filings:
         f["unnamed_customers"] = _unnamed_count(unnamed.get(f["ticker"]) or [], profile_unnamed.get(f["ticker"]) or [])
     return {
