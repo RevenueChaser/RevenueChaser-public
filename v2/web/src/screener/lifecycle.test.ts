@@ -113,6 +113,7 @@ describe('the words around the table', () => {
   it('the strip counts the scanned names and each group', () => {
     expect(scanTiles(HEAD).map((t) => [t.label, t.value])).toEqual([['Scanned', '3,100'], ['Aligned', '2'], ['Turning', '2'], ['Desert', '1']]);
     expect(scanTiles(null).map((t) => t.value)).toEqual(['—', '—', '—', '—']);
+    expect(scanTiles(null).map((t) => t.comparison)).toEqual(['', '', '', '']);   // no count, no "of —"
   });
 
   it('the warning says that the list is no signal and what nobody has measured', () => {

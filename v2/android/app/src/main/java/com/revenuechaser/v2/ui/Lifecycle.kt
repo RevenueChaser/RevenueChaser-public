@@ -138,7 +138,7 @@ fun lifecycleFlags(c: JsonObject, nowMs: Long): List<Pair<String, String>> {
 
 fun lifecycleTiles(head: JsonObject?): List<Tile> {
     fun n(v: Double?) = v?.let { "%,d".format(Locale.US, it.toLong()) } ?: DASH
-    return listOf(Tile("Scanned", n(head?.num("checked")), "of ${n(head?.num("universe_total"))} stored US-listed names")) +
+    return listOf(Tile("Scanned", n(head?.num("checked")), head?.num("universe_total")?.let { "of ${n(it)} stored US-listed names" } ?: "")) +
         STATES.map { (key, s) -> Tile(s.label, n(head?.obj("counts")?.num(key)), head?.obj("groups")?.str(key) ?: "") }
 }
 
