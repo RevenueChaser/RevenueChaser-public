@@ -410,4 +410,4 @@ def confirmed(statements: list[dict], tags: list[dict], vendor: list[tuple[str, 
         rival = next((o for o in out if _same_name(o["name"], r["name"])), None)
         if rival is not None and not rival["source"]:
             rival["disputed"] = True            # the vendor gives this customer another share, and nothing decides
-    return [{k: o[k] for k in ("name", "share", "source", "quote")} for o in out if o["source"] and not o["disputed"]]
+    return [{k: o[k] for k in ("name", "share", "source", "quote")} for o in out if not o["disputed"]]
