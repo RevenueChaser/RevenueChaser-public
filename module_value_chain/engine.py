@@ -699,13 +699,28 @@ def _one_per_pair(edges: list[dict]) -> list[dict]:
     in one relation are one row. The winner is kept whole, never pieced from two rows: the filer's tagged XBRL line
     or Compustat's company row first (``merge_profile``'s rule, #725), then a stated customer share, the filing's own
     before Compustat's government row (#1863) and the bigger first (what the board ranks by), then a quote (the
-    evidence), then the first one seen. A
-    resolved and an unresolved name never share a pair (``aliases.counterparty``)."""
+    evidence), then the first one seen.
+
+    A resolved and an unresolved name share a pair in one case only (#2999): the unresolved one is the short form of
+    exactly one resolved party of the same filer and relation, word for word ("Takeda" beside Takeda Pharmaceutical,
+    "Lilly" beside Eli Lilly). "Merck KGaA" beside Merck (MRK) is longer, so it stays a company of its own."""
     best: dict[tuple, dict] = {}
     for e in edges:
         k = (e.get("src"), _counterparty(e), e.get("relation"))
         if k not in best or _pair_rank(e) > _pair_rank(best[k]):
             best[k] = e
+    named: dict[tuple, list[tuple]] = {}
+    for k, e in best.items():
+        if e.get("dst_ticker"):
+            named.setdefault((k[0], k[2]), []).append(k)
+    for k, e in list(best.items()):
+        short = "" if e.get("dst_ticker") else aliases.strict(e.get("dst_name") or "")
+        full = [n for n in named.get((k[0], k[2]), ()) if short and
+                f" {short} " in f" {aliases.strict(best[n].get('dst_name') or '')} "]
+        if len(full) == 1:
+            if _pair_rank(e) > _pair_rank(best[full[0]]):
+                best[full[0]] = {**e, "dst_ticker": best[full[0]]["dst_ticker"]}
+            del best[k]
     return list(best.values())
 
 
