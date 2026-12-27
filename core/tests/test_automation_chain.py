@@ -341,7 +341,8 @@ def prices(monkeypatch):
     monkeypatch.setattr(A.subprocess, "run", build)
     monkeypatch.setattr(ledger, "d01_has_session", lambda session, ticker: ticker == "SPY" and held["store"] >= session)
     monkeypatch.setattr(secd, "last_session", lambda as_of=None, years=2: held["staged"])
-    monkeypatch.setattr(ops, "read_latest_check", lambda dataset: {"dataset": dataset, "result": "skipped", "note": held["check"]})
+    monkeypatch.setattr(ops, "read_latest_check",
+                        lambda dataset: {"dataset": dataset, "result": "skipped", "note": held["check"]})
     return held, builds, c
 
 
@@ -375,6 +376,26 @@ def test_a_pull_that_is_still_being_staged_is_not_built(prices):
     c.hook = staged
     assert A.run_task(A.FETCH_AFTER_PRICES, clock=c, sleep=c.sleep) == 0
     assert len(builds) == 2 and builds[1] >= _ams(2026, 12, 23, 13, 20)
+
+
+def test_one_failed_look_does_not_end_the_wait(prices, monkeypatch):
+    held, builds, c = prices
+    from revenuechaser.rcdata import ops
+    read, looks = ops.read_latest_check, []
+
+    def flaky(dataset):
+        looks.append(c.now)
+        if len(looks) == 1:
+            raise OSError("the ops store did not answer")
+        return read(dataset)
+    monkeypatch.setattr(ops, "read_latest_check", flaky)
+
+    def staged_at_one(clock):
+        if clock.now >= _ams(2026, 12, 23, 13, 0):
+            held["staged"] = date(2026, 12, 22)
+    c.hook = staged_at_one
+    assert A.run_task(A.FETCH_AFTER_PRICES, clock=c, sleep=c.sleep) == 0
+    assert len(builds) == 2 and builds[1] >= _ams(2026, 12, 23, 13, 0)
 
 
 def test_a_session_built_by_hand_meanwhile_ends_the_wait(prices):

@@ -1572,14 +1572,20 @@ def wait_for_late_prices(started: datetime, *, clock: Callable[[], datetime] | N
     session = calendar.latest_complete_session(started)
     if ledger.d01_has_session(session, "SPY"):
         return False, f"prices: {session} is in"
+    missed = ""
     while clock() - started < timedelta(minutes=PRICES_LATE_MIN):
         sleep(PRICES_LATE_POLL_S)
-        if ledger.d01_has_session(session, "SPY"):      # somebody built it by hand meanwhile
-            return False, f"prices: {session} is in"
-        check, held = ops.read_latest_check("wrds/prices"), secd.last_session(session)
+        try:
+            if ledger.d01_has_session(session, "SPY"):      # somebody built it by hand meanwhile
+                return False, f"prices: {session} is in"
+            check, held = ops.read_latest_check("wrds/prices"), secd.last_session(session)
+        except Exception as exc:  # noqa: BLE001 — one failed read costs one look, not the whole wait
+            missed = f" (a look failed: {exc!r})"
+            continue
         if check and due._stage_done(check, "parquet") and held is not None and held >= session:
             return True, f"prices: {session} was staged after the build began; building again"
-    return False, f"prices: {session} is not in {PRICES_LATE_MIN} min after the build began; the board Fetches will not find it"
+    return False, (f"prices: {session} is not in {PRICES_LATE_MIN} min after the build began; "
+                   f"the board Fetches will not find it{missed}")
 
 # --- the command a task runs ----------------------------------------------------
 #
