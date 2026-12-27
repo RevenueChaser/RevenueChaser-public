@@ -827,6 +827,13 @@ def test_a_line_over_the_counter_is_the_companys_listed_stock(sets, monkeypatch)
                        [("222222200", L2)], [(L1, L2, "ULTIMATELY")]) == {"HSBC": (106.0, 0.0), "OTCA": (3.0, 0.0)}
 
 
+def test_a_share_and_an_adr_over_the_counter_are_one_company(sets, monkeypatch):
+    """#3155: Nissan has no listed line, so its bonds stood under NSANF and NSANY; now under the first by ticker."""
+    spine = [("NSANY", "800937", "654744408", "adr", "C"), ("NSANF", "800937", "J57160129", "common", "C")]
+    assert _stock_debt(sets, monkeypatch, spine, [("654744AA1", "100", "N/A"), ("J57160AA1", "20", "N/A"),
+                                                  ("N/A", "3", L1)], [("654744408", L1)]) == {"NSANF": (123.0, 0.0)}
+
+
 def test_a_share_with_an_empty_debt_row_is_not_debt(sets, monkeypatch):
     """#3104: up to the 2024q1 set Empower's funds wrote a debt row with no maturity for every stock they held, $22-69bn
     a quarter. An equity-linked note (a share by category, with a maturity) and a bond with no maturity stay."""
@@ -834,6 +841,28 @@ def test_a_share_with_an_empty_debt_row_is_not_debt(sets, monkeypatch):
     assert _stock_debt(sets, monkeypatch, spine,
                        [("111111100", "500", "N/A", "EC"), ("111111AA1", "10", "N/A", "EC"), ("111111AB9", "3", "N/A")],
                        undated=("111111100", "111111AB9")) == {"AAA": (13.0, 0.0)}
+
+
+def test_an_lei_of_another_company_on_a_tickers_shares_names_no_debt(sets, monkeypatch):
+    """#3155: the funds wrote Landsea Homes' LEI on the shares of LFAC, a new shell, and its bonds stood under LFAC. The
+    LEI stays where one thing ties it to the ticker: GLEIF lists an ISIN with its issuer number (OLDN, renamed), GLEIF's
+    name fits (FITG), or the name on its bonds does (FITB, whose GLEIF name is an old one)."""
+    l4 = "L0000000000000000004"
+    folder = gleif.parquet_dir() / "date=2026-12-03"
+    folder.mkdir(parents=True)
+    rows = ", ".join(f"('{isin}', '{lei}', '{name}')" for isin, lei, name in [
+        ("US51509P1030", L1, "LANDSEA HOMES CORPORATION"), ("US2222221009", L2, "FORMER NAME INC"),
+        ("US9999991009", L3, "GAMMA FOODS INC"), ("US8888881009", l4, "EARLIER NAME INC")])
+    duckdb.sql(f"COPY (SELECT * FROM (VALUES {rows}) t(isin, lei, legal_name)) TO "
+               f"'{folder / 'part-0.parquet'}' (FORMAT parquet)")
+    spine = [("LFAC", "1", "111111100", "common", "A", "Leapfrog Acquisition Corp"),
+             ("OLDN", "2", "222222100", "common", "A", "Present Name Corp"),
+             ("FITG", "3", "333333100", "common", "A", "Gamma Foods"),
+             ("FITB", "4", "444444100", "common", "A", "Issuer 3 Trading")]
+    assert _stock_debt(sets, monkeypatch, spine, [("N/A", "100", L1), ("N/A", "20", L2), ("N/A", "3", L3),
+                                                  ("N/A", "4", l4)],
+                       [("111111100", L1), ("222222100", L2), ("333333100", L3), ("444444100", l4)]) == {
+        "OLDN": (20.0, 0.0), "FITG": (3.0, 0.0), "FITB": (4.0, 0.0)}
 
 
 def test_a_mortgage_backed_security_is_not_the_companys_debt(sets, monkeypatch):
