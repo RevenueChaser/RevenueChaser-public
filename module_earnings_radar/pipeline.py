@@ -498,7 +498,9 @@ class EarningsPipeline:
             return None
         return yang_zhang(bars)
 
-    def run(self, use_preselect: bool = True, watchlist: set = None) -> list[TradeCard]:
+    def run(self, use_preselect: bool = True, watchlist: set = None, score_all: bool = False) -> list[TradeCard]:
+        """The scored cards. ``score_all`` (the daily record) scores the names the gates throw out too: each card then
+        says in ``filter_status`` and ``filter_reasons`` what the gates said, whatever the number of names."""
         logger.info(f"Reading the stored liquidity rows for {len(self.tickers)} tickers...")
         _ = self.screener_cache  # warm cache
 
@@ -509,7 +511,9 @@ class EarningsPipeline:
         # filter gates and the daily cap; before this the preselect result was dropped and every
         # calendar name was scored (#198).
         scoring = list(self.tickers)
-        if use_preselect and len(self.tickers) > 20:
+        if score_all:
+            self.preselect(wl)
+        elif use_preselect and len(self.tickers) > 20:
             scoring = self.preselect(wl)
             logger.info(f"Preselect kept {len(scoring)} of {len(self.tickers)} tickers for deep scoring")
 

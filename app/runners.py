@@ -346,6 +346,16 @@ def _no_cards_text(n_tickers: int, stats: dict | None) -> str:
     return f"{n_tickers} calendar tickers could not be scored; see the dashboard log."
 
 
+def _etf_quadrants() -> dict:
+    """The sector funds' quadrants from the stored closes; ``{}`` when they cannot be read, and the cards stand without."""
+    try:
+        from revenuechaser.module_sector_rotation.engine import rotation_quadrant_map
+        return rotation_quadrant_map()
+    except Exception as e:
+        logger.warning(f"Rotation engine failed: {e}")
+        return {}
+
+
 def run_earnings_range(uw=None, start: date | None = None, end: date | None = None,
                        dates=None) -> Path:
     """Run the earnings pipeline for a date range or a discrete day list, from the store only.
@@ -374,14 +384,7 @@ def run_earnings_range(uw=None, start: date | None = None, end: date | None = No
 
     tickers = list(dict.fromkeys(e["ticker"] for e in events))
 
-    try:
-        from revenuechaser.module_sector_rotation.engine import rotation_quadrant_map
-        etf_quadrant_map = rotation_quadrant_map()      # stored closes; no provider client
-    except Exception as e:
-        logger.warning(f"Rotation engine failed: {e}")
-        etf_quadrant_map = {}
-
-    pipeline = EarningsPipeline(tickers, raw_cal, etf_quadrant_map=etf_quadrant_map)
+    pipeline = EarningsPipeline(tickers, raw_cal, etf_quadrant_map=_etf_quadrants())
     # What the calendar read came from (E5a, #372): pairs the served calendar covers vs pairs it lacks.
     sources = getattr(pipeline, "input_sources", None)
     if isinstance(sources, dict):
@@ -402,6 +405,45 @@ def run_earnings_range(uw=None, start: date | None = None, end: date | None = No
         # E23: an empty table with a "done" job reads as a broken Fetch. Say why.
         raise JobMessage(_no_cards_text(len(tickers), pipeline._filter_stats), counts=counts)
     return {"path": EARNINGS_LATEST, "counts": counts}
+
+
+def run_earnings_record(uw=None) -> dict:
+    """The Earnings Radar's daily record (avo, 27 Dec 2026): the board's own scoring of the reports around the latest complete
+    session, written to ``earnings_rule_record`` and nowhere else. The board's page is not read or written.
+
+    Fails, and writes nothing, when the session's prices or the calendar are not stored yet: a later run of the same day
+    completes it. ``uw`` is unused: no provider is asked.
+    """
+    from revenuechaser.module_earnings_radar import record
+
+    session, problem = ledger.session_gate()
+    problem = problem or ledger.spy_anchor_problem(session)
+    if problem:
+        raise RuntimeError(f"Nothing was recorded: {problem}.")
+    if record.stands(session):
+        raise JobMessage(f"The record of {session} stands already.", counts={"session": session.isoformat(), "recorded": 0})
+    days = record.window(session)
+    _CALENDAR_SOURCES.clear()
+    _, raw_cal = _fetch_calendar_days(days)
+    calendar_sources = dict(_CALENDAR_SOURCES)
+    if not raw_cal:
+        raise RuntimeError(f"Nothing was recorded: the stored calendar has no report from {days[0]} to {days[-1]}.")
+    quadrants, base = _etf_quadrants(), record.stamp(session, _freeze_run_id())
+    rows, runs = [], {}
+    # One pipeline a report day: the gates' cap is a day's, and only one day's cards, each with a year of bars, are held.
+    for day in sorted({e["earnings_date"] for e in raw_cal.values()}):
+        tickers = [t for t, e in raw_cal.items() if e["earnings_date"] == day]
+        pipeline = EarningsPipeline(tickers, raw_cal, etf_quadrant_map=quadrants)
+        cards = pipeline.run(score_all=True)
+        rows += record.rows_of_cards(cards, base)
+        runs[day.isoformat()] = {"names": len(tickers), "not_scored": sorted(set(tickers) - {c.ticker for c in cards}),
+                                 "input_sources": pipeline.input_sources,
+                                 "filters": {k: v for k, v in pipeline._filter_stats.items() if k != "excluded"}}
+    if not rows:
+        raise RuntimeError(f"Nothing was recorded: none of the {len(raw_cal)} companies could be scored.")
+    recorded = record.write(base, rows, {"window": [d.isoformat() for d in days], "calendar": calendar_sources, "days": runs})
+    ledger.add_note(f"Recorded {_companies(recorded)} for {session}.")
+    return {"counts": {"session": session.isoformat(), "calendar_tickers": len(raw_cal), "recorded": recorded}}
 
 
 def _earnings_counts(n_tickers: int, n_cards: int, sources) -> dict:

@@ -96,7 +96,7 @@ route's own `/refresh` address.
 
 | Board | Fetch route | Params | Refresh |
 |---|---|---|---|
-| Earnings Radar | `/run/earnings`; `/run/earnings/put-back` (#2873: the page the last Fetch replaced stands again) | `start`, `end` or `dates` (ISO); `page` | **live-only**. A Fetch keeps the page it replaces (the last seven, `module_earnings_radar/kept.py`), and one that finds no report leaves the page as it is |
+| Earnings Radar | `/run/earnings`; `/run/earnings/put-back` (#2873: the page the last Fetch replaced stands again) | `start`, `end` or `dates` (ISO); `page` | **live-only**. A Fetch keeps the page it replaces (the last seven, `module_earnings_radar/kept.py`), and one that finds no report leaves the page as it is. `/run/earnings_record` (no params) writes the day's record to `earnings_rule_record` and no page |
 | SPX Gamma | `/run/spxgamma` | `date` | bespoke view; see below |
 | Financials | `/run/quick` | `ticker` (required) | per-ticker: `?refresh=1&ticker=X` |
 | Co-movement | `/run/module_comovement` | `mode=fetch` | model-only; writes .cache only (runs persist on Fetch). v1's page load writes its own page and rows, never v2's envelope; v2 posts `/run/module_comovement/refresh`, and `/run/module_comovement/variant/<universe>/<market>/<horizon>/<window>` for another setting |

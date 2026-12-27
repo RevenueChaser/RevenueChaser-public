@@ -1209,14 +1209,14 @@ MANIFEST: dict[str, dict] = {
         "write": "upsert",
         "sources": [],
     },
-    # Every rule's score on every frozen Earnings Radar card (#1250, plan 2026-12-04_0914 step 1): the ledger keeps
-    # the call and nothing of what led to it, so this is the record a rule is later measured from. Written in the
-    # same freeze step as the ledger, only for the cards the ledger froze that day; ``history`` makes it append-only,
-    # first write wins, like the ledger. ``component`` is a rule (``rule1_drivers`` .. ``rule8_sentiment``) or one
-    # of the card's three results (``direction``, ``volatility_edge``, ``confidence``); a rule with no data is a row
-    # too (``available`` false, ``score`` NULL). ``metrics`` is the rule's ``raw_metrics``, the figures behind the
-    # score (avo 4 Dec 2026 09:19, "Evet, saklansın"). Additive (no schema bump; the ``forecast_outcomes``
-    # precedent). No writer since RC-ER0; rows kept for rollback.
+    # What the Earnings Radar says of every report, once a trading day (#1250; avo, 27 Dec 2026: "Earnings radar da kayit
+    # edilsin hergun"), written by ``module_earnings_radar/record.py``: the ledger keeps a pick and nothing of what led to it,
+    # so this is the record a rule is later measured from. ``history`` makes it append-only, first write wins, like the
+    # ledger. ``component`` is a rule (``rule1_drivers`` .. ``rule8_sentiment``), one of the card's three results
+    # (``direction``, ``volatility_edge``, ``confidence``) or ``card`` (what the card shows and has no column for, in
+    # ``metrics``); the subject ``_RUN`` has the day's one ``run`` row. A rule with no data is a row too (``available`` false,
+    # ``score`` NULL). A rule's ``metrics`` is its ``raw_metrics``, the figures behind the score (avo 4 Dec 2026 09:19,
+    # "Evet, saklansın"). Additive (no schema bump; the ``forecast_outcomes`` precedent).
     "earnings_rule_record": {
         "db": "forecast",
         "history": True,
