@@ -134,7 +134,9 @@ function Charts({ card, window }: { card: Card; window: Window }) {
   return (
     <>
       <h4>Revenue</h4>
-      {figures.revenue.length === 0 ? (
+      {figures.revenue.length === 0 && card.noRevenue !== undefined ? (
+        <p className="rc-er-quiet">{card.noRevenue}</p>
+      ) : figures.revenue.length === 0 ? (
         <>
           <p className="rc-er-quiet">No revenue data available.</p>
           <p className="rc-er-quiet">Actual revenue only — no consensus data available.</p>

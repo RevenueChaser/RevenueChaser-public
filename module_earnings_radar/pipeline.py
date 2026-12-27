@@ -784,6 +784,10 @@ class EarningsPipeline:
         ts_slope, ts_ex_event = self._term_slope(ticker, em_pct, captured, stored_opt.get("term"),
                                                  earnings_date=ed if report_date else None,
                                                  after_close=report_time_label == "PM")
+        # Once the report is out the stored estimate is the next quarter's (#3006), and the implied volatility has fallen while
+        # the realized one holds the report's own jump: their ratio says nothing about the options before it.
+        out = bool(cal_raw.get("filed_form")) or cal_raw.get("day_state") == report_day.OUT or (
+            not cal_raw.get("day_state") and bool(report_date) and report_date < today_ny().isoformat())
         opt = {
             "underlying_price": spot_num,
             "expected_move_pct": em_pct,
@@ -801,6 +805,8 @@ class EarningsPipeline:
             "iv_rank": (self._iv_store or {}).get(ticker, {}).get("iv_rank", _safe_float(scr.get("iv_rank"))),
             "straddle_payoff_median": _straddle_payoff_median(hist),
         }
+        if out:
+            opt["implied_volatility"] = opt["iv_rank"] = None
         edge_median, edge_ratio = _compute_edge(hist, em_pct)
         opt["hist_move_ratio"] = edge_ratio if edge_median is not None else None
         edge_note = ""
@@ -836,9 +842,6 @@ class EarningsPipeline:
         r7 = _score_accounting(fin_records, no_financials)
         r8 = _score_sentiment(flow, self._warm_transcripts().get(ticker))
 
-        # Once the report is out the stored estimate is the next quarter's (#3006).
-        out = bool(cal_raw.get("filed_form")) or cal_raw.get("day_state") == report_day.OUT or (
-            not cal_raw.get("day_state") and bool(report_date) and report_date < today_ny().isoformat())
         r1 = rule1_drivers.score((self._estimates or {}).get(ticker), report_out=out)
         composite = compute_composite_scores(r1=r1, r2=r2, r3=r3, r4=r4, r5=r5, r6=r6, r7=r7, r8=r8)
         direction = composite["direction_score"]

@@ -337,7 +337,7 @@
  },
  "decision": {
   "ZQAA": {
-   "action": "OPTIONS_BULLISH",
+   "action": "OPTIONS_BULL",
    "trade_read": "",
    "trade_read_reason": "Direction +34 with an options edge",
    "bias": "BULLISH_LEAN",
@@ -416,6 +416,7 @@
      "no_data": false
     }
    ],
+   "no_revenue": "",
    "structure": "Positive gamma regime",
    "structure_tip": "positive gamma — spot above flip $40.10: dealers dampen moves (range-bound) till flip is tested",
    "inst_flow_label": "Call lean",
@@ -431,7 +432,7 @@
    "last_er_label": "11/05 PM"
   },
   "ZQBB": {
-   "action": "SHARES_BEARISH",
+   "action": "SHARES_BEAR",
    "trade_read": "Defined risk only",
    "trade_read_reason": "",
    "bias": "BEARISH_LEAN",
@@ -450,6 +451,7 @@
      "no_data": false
     }
    ],
+   "no_revenue": "",
    "structure": "Negative gamma regime",
    "structure_tip": "negative gamma — spot below flip $44.00: dealers amplify moves (more volatility) till flip is reclaimed",
    "inst_flow_label": "Flow unavailable (provider failure)",
@@ -479,7 +481,7 @@
      "score": null,
      "coverage": 1.0,
      "reasons": [
-      "No SEC statement filed before the report day"
+      "no data: report already filed"
      ],
      "no_data": true
     },
@@ -494,6 +496,7 @@
      "no_data": true
     }
    ],
+   "no_revenue": "Not shown: report already filed.",
    "structure": "",
    "structure_tip": "",
    "inst_flow_label": "",
@@ -528,6 +531,7 @@
      "no_data": false
     }
    ],
+   "no_revenue": "",
    "structure": "",
    "structure_tip": "",
    "inst_flow_label": "",
@@ -557,7 +561,7 @@
      "score": null,
      "coverage": 1.0,
      "reasons": [
-      "No SEC statement filed before the report day"
+      "no data: report already filed"
      ],
      "no_data": true
     },
@@ -582,6 +586,7 @@
      "no_data": false
     }
    ],
+   "no_revenue": "Not shown: report already filed.",
    "structure": "",
    "structure_tip": "",
    "inst_flow_label": "No flow data, waiting for ThetaData (#2018 flow)",
@@ -605,6 +610,7 @@
    "vol_edge": 0.0,
    "confidence": 0.0,
    "rules": [],
+   "no_revenue": "",
    "structure": "",
    "structure_tip": "",
    "inst_flow_label": "",
