@@ -50,6 +50,7 @@ FIELD_TAGS = [
     ("secured_debt_noncurrent", "SecuredLongTermDebt"),
     ("bank_loans_noncurrent", "LongTermLoansFromBank"),
     ("other_lt_debt_noncurrent", "OtherLongTermDebtNoncurrent"),
+    ("notes_and_loans_noncurrent", "LongTermNotesAndLoans"),
     ("line_of_credit_current", "LinesOfCreditCurrent"),
     ("loans_payable_current", "LoansPayableCurrent"),
     ("senior_notes_current", "SeniorNotesCurrent"),

@@ -393,6 +393,8 @@ CONCEPTS = {
     "secured_debt_noncurrent": (["SecuredLongTermDebt"], "USD"),
     "bank_loans_noncurrent": (["LongTermLoansFromBank"], "USD"),
     "other_lt_debt_noncurrent": (["OtherLongTermDebtNoncurrent"], "USD"),
+    # ORCL's 10-Q names its long-term debt here, its 10-K in ``LongTermNotesPayable``.
+    "notes_and_loans_noncurrent": (["LongTermNotesAndLoans"], "USD"),
     # Current lines, and a short-term borrowing line:
     "line_of_credit_current": (["LinesOfCreditCurrent"], "USD"),
     "loans_payable_current": (["LoansPayableCurrent"], "USD"),
@@ -478,7 +480,7 @@ _DEBT_COMPONENT_FIELDS = frozenset({
     # #737, the fallback balances. Like the fields above they are collected wide and never summed here.
     "convertible_debt", "convertible_notes_payable", "senior_notes", "secured_debt", "notes_payable",
     "other_lt_debt", "senior_notes_noncurrent", "loans_payable_noncurrent", "secured_debt_noncurrent",
-    "bank_loans_noncurrent", "other_lt_debt_noncurrent", "line_of_credit_current", "loans_payable_current",
+    "bank_loans_noncurrent", "other_lt_debt_noncurrent", "notes_and_loans_noncurrent", "line_of_credit_current", "loans_payable_current",
     "senior_notes_current", "short_term_bank_loans",
     # #737's presence signals. Collected like the rest, summed nowhere (the comment at their concepts).
     "notes_and_loans_payable", "debt_combined_total", "unsecured_debt", "debt_instrument_carrying_amount",
@@ -563,6 +565,7 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    (``_net_income``, #2981).
 # 14: the minority owners' part is also read from the other tags filers put it under (``_net_income``, #3035):
 #    Hamilton Insurance's quarter to September 2026 is 81.5 m, not the group's 228.2 m.
+#    ``LongTermNotesAndLoans`` is a long-term debt line where the mapped ones give no total (ORCL's 10-Q, #3098).
 EXTRACT_VERSION = 14
 
 

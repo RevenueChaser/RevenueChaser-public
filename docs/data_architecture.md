@@ -2214,6 +2214,8 @@ zero line is passed over for a positive one of the same ladder, because a `total
 while a NULL does not, but it keeps its slot when a positive current line stands beside it, which is the filer
 saying nothing is due beyond the year (OKTA's `ConvertibleDebtNoncurrent` 0 next to 350 m of convertible notes);
 a second-pass total of 0 is never served; a current line alone is still not the whole; and the pass runs only where the first one gives nothing.
+`LongTermNotesAndLoans` (ORCL's 10-Q, whose 10-K tags `LongTermNotesPayable`; #3098) goes ahead of a smaller whole
+line, which is then a single issue; it is not read beside `Deposits`, because a bank tags the loans it gave with it.
 A total that another debt line of the same balance sheet exceeds by more than 10 % is only a part (#2658): the filer's
 own `DebtLongtermAndShorttermCombinedAmount` is then the total (GS), and beside a larger `NotesAndLoansPayable`,
 `UnsecuredDebt` or `DebtCurrent` it stays unknown (DE). A quarter's second-pass total gives way to the yearly
