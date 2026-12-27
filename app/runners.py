@@ -227,7 +227,7 @@ def _calendar_event(item: dict, d: date, session: str) -> dict | None:
     if not t:
         return None
     return {
-        "ticker": t, "earnings_date": item.get("report_day") or d,      # the filing's day where the report is out (#2830)
+        "ticker": t, "earnings_date": item.get("report_day") or d,      # the report's own day where the calendar's is not it (#2830, #2990)
         "earnings_time": item.get("earnings_time") or ("BMO" if session == "premarket" else "AMC"),
         "sector": item.get("sector", ""),
         "full_name": item.get("full_name", ""),
@@ -238,9 +238,12 @@ def _calendar_event(item: dict, d: date, session: str) -> dict | None:
         "post_earnings_close": item.get("post_earnings_close"),
         "report_time": item.get("report_time", ""),
         "source": item.get("source") or "AV",
-        "calendar_date": item.get("calendar_date", ""),      # set where the filing, not the calendar, gives the day (#2830)
+        "calendar_date": item.get("calendar_date", ""),      # set where the calendar does not give the day (#2830, #2990)
         "filed_form": item.get("filed_form", ""),
+        "filed_at": item.get("filed_at"),                 # when EDGAR accepted that filing, UTC (#2990)
         "results_date": item.get("results_date", ""),      # an 8-K with results long before that filing (#2890)
+        "day_state": item.get("day_state", ""),      # what the store says of a day that has come, and why (#2990)
+        "day_note": item.get("day_note", ""),
     }
 
 

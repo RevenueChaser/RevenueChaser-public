@@ -5,7 +5,7 @@ and the beta the models read. Since #645 it is the only source — a value it do
   risk-free rate's limit on the same card (``config.RISK_FREE_MAX_AGE_DAYS``). An older close, and the store gives
   nothing, so a store the nightly stopped filling never prices a report with a month-old close. The session is named
   on the card and in the Source line.
-- **Market cap:** the issuer's (every listed class), as the universe reads it; a fund's or a
+- **Market cap:** the issuer's (every listed common class), as the universe reads it; a fund's or a
   trust's its own (one trust's CIK files many funds), and the class's own when the store has no issuer sum. It is
   the WACC's equity weight.
 - **Shares:** the market cap over the price, the class-equivalent count, only when both are of one session (a
