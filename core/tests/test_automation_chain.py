@@ -423,7 +423,7 @@ def test_a_pull_that_never_comes_ends_the_wait_inside_the_tasks_own_limit(prices
     assert A.run_task(A.FETCH_AFTER_PRICES, clock=c, sleep=c.sleep) == 0
     assert len(builds) == 1
     waited = c.now - t0
-    assert timedelta(minutes=A.PRICES_LATE_MIN) <= waited <= timedelta(minutes=A.PRICES_LATE_MIN + 5)
+    assert timedelta(minutes=A.PRICES_LATE_MIN - 5) <= waited <= timedelta(minutes=A.PRICES_LATE_MIN)
     # the last build that may start still has its lock wait and half an hour before the unit's limit
     limit = A.entry(A.FETCH_AFTER_PRICES).settings.time_limit_minutes
     assert A.PRICES_LATE_MIN + A.BUILD_LOCK_WAIT_S // 60 + 30 <= limit

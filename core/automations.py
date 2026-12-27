@@ -197,11 +197,11 @@ FETCH_AFTER_PRICES = "RC-Build-Prices"
 # Exit 0 says that the build did not fail, not that it holds the new session: on 23 Dec 2026 the WRDS pull was staged after
 # the build had begun, five Fetches stopped without SPY's bar, and two boards' picks of 22 Dec were never frozen (#3072).
 # So the task looks for the late pull and builds again before it ends, and the Fetches, which wait for that end, run on
-# the session. A second build starts at most this long after the first began: its lock wait and the build still fit the
-# task's 3 hours and the Fetches' wait.
+# the session. The last build starts at most this long after the first began: its lock wait and half an hour of building
+# still fit the task's 3 hours and the Fetches' wait (the five builds of 25 to 27 Dec 2026 took at most 15 minutes).
 PRICES_LATE_MIN = 90
 PRICES_LATE_POLL_S = 300
-PRICES_LATE_BUILDS = 2       # a pull whose session the build cannot serve must not build the store all day
+PRICES_LATE_BUILDS = 2       # after the first: a pull whose session the build cannot serve must not build all day
 FETCH_CHAIN_WAIT_MIN = BUILD_LOCK_WAIT_S // 60 + 120
 FETCH_LIMIT_MIN = FETCH_CHAIN_WAIT_MIN + 60
 # Earnings Radar waits for the Sector Rotation Fetch's whole limit: that Fetch's own wait plus its hour (#2267 NC1-F2;
@@ -332,7 +332,8 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                        "dataset per process (#2273 item 20), so the kind's second heavy dataset builds then, the same "
                        "night." if kind in STORE_BUILD_LATE_TIMES else "")
                     + (f" While the newest session's prices are not in, it looks for the late WRDS pull for up to "
-                       f"{PRICES_LATE_MIN} minutes and builds again once it is staged; the board Fetches wait for that "
+                       f"{PRICES_LATE_MIN} minutes and builds again as soon as it is staged, at most "
+                       f"{PRICES_LATE_BUILDS} times; the board Fetches wait for that "
                        "(#3072)." if f"RC-Build-{kind.title()}" == FETCH_AFTER_PRICES else ""),
         after=_chained_after(kind), chain_order_only=_chained_after(kind) is not None,
         chain_wait_minutes=NIGHT_CHAIN_WAIT_MIN,
@@ -1573,7 +1574,7 @@ def wait_for_late_prices(started: datetime, *, clock: Callable[[], datetime] | N
     if ledger.d01_has_session(session, "SPY"):
         return False, f"prices: {session} is in"
     missed = ""
-    while clock() - started < timedelta(minutes=PRICES_LATE_MIN):
+    while clock() - started <= timedelta(minutes=PRICES_LATE_MIN, seconds=-PRICES_LATE_POLL_S):
         sleep(PRICES_LATE_POLL_S)
         try:
             if ledger.d01_has_session(session, "SPY"):      # somebody built it by hand meanwhile
