@@ -125,7 +125,7 @@ def test_the_build_puts_a_shell_in_the_shell_bucket(no_cna_gics, built_with):
 
 @pytest.mark.parametrize("sec_sic, sector, source", [("2834", "Healthcare", "sec_sic"), ("5900", UNCLASSIFIED, None)])
 def test_a_former_shell_takes_the_secs_sector_not_the_shell_bucket(no_cna_gics, built_with, sec_sic, sector, source):
-    """#3080: RACC (2834) and AASE (5900, no sector in our table) had filed item 5.06; Compustat still says 9995."""
+    """#3080: a company that has filed item 5.06, with an SEC code that has a sector in our table (2834) or none (5900)."""
     path = _filing_list("8-K", "5.06")
     _sec_header(str(int(path.parent.name[4:])), sec_sic)
     built_with("002968", "9995")
@@ -146,7 +146,7 @@ def test_a_shell_with_no_stored_list_stays_in_the_shell_bucket(no_cna_gics, buil
 
 
 def test_a_shell_the_old_rule_took_for_common_stock_is_a_spac_again(no_cna_gics, built_with, monkeypatch):
-    """CLRCF's shape (ClimateRock, over the counter, no stored list): the live spine says common under 9995 with the
+    """A blank check over the counter, with no stored list: the live spine says common under 9995 with the
     shell sector, so no 5.06 was ever read for it. Only a company that left the shell bucket is remembered."""
     built_with("002968", "9995")
     cik, real = _sec("CNA")["cik"], security.stage.live_rows

@@ -385,7 +385,7 @@ def _live_former_shells() -> set[str]:
     """The CIKs the live ``security`` table types a common stock under Compustat's 9995, out of the shell sector: the
     answer for a company whose filing list is not known today. A merged one (AASE, 5.06 on 4 Jun 2025) stays in Tier A
     when its list goes missing, and a new blank check is no member until its list is read (#3009: FBLL and FFM entered
-    ``my_universe``). Common in the shell sector is what the rule before #3108 made of a shell with no list (CLRCF)."""
+    ``my_universe``). Common in the shell sector is what the rule before #3108 made of a shell with no list."""
     return {norm_cik(r["cik"]) for r in stage.live_rows("security", ["cik", "security_type", "sic", "sector"]) or []
             if r["security_type"] == "common" and r["sic"] == "9995" and r["sector"] != SHELL_SPAC}
 
@@ -418,7 +418,7 @@ def bridge_sector(ticker: str, gics: dict | None, sic, manual: dict[str, dict], 
     """``(sector, industry, gics_source, gsector, ggroup)``: the manual file, then Compustat's GICS, then Compustat's
     SIC, then the SEC's SIC (``sec_sic``, a sector code only: a shell code of the SEC's decides nothing), else
     Unclassified. Compustat's shell code says nothing about a company known to be no shell any more (``shell_closed``,
-    #3080: RACC, AASE). The codes are the ones the names came from (NULL for ``Shell/SPAC`` and ``Unclassified``)."""
+    #3080). The codes are the ones the names came from (NULL for ``Shell/SPAC`` and ``Unclassified``)."""
     def coded(gsector, ggroup, source):
         return (*sector_names(gsector, ggroup), source, gsector, ggroup)
     m = manual.get(ticker)
