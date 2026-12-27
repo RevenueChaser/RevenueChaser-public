@@ -892,7 +892,7 @@ def chart_series(ticker: str, periods: dict, enrichment: dict = None) -> dict:
     return {"quarters": qs, "arriving": still_arriving,
             "labels": [_qlabel(q) + (ARRIVING_MARK if q in still_arriving else "") for q in qs],
             "shares": [_on_todays_basis(periods[q].get("shares") or 0, factors.get(q)) for q in qs],
-            "price": [px.get(q) * factors.get(q, 1.0) if px.get(q) is not None else None for q in qs],
+            "price": [px.get(q) for q in qs],
             "value": [periods[q].get("value") or 0 for q in qs],
             "holders": [periods[q].get("holders") or 0 for q in qs]}
 
@@ -1574,8 +1574,8 @@ def board_entries(totals: dict, meta: dict, enrichment: dict = None) -> tuple[li
 
         price_delta = None
         px = enr.get("price") or {}
-        # The close on the same basis as the shares: × the quarter end's split factor (#732).
-        prices = {q: px[q] * factors.get(q, 1.0) for q in quarters if px.get(q) is not None}
+        # The closes come on today's share basis (``prices.quarter_end_closes``); the factor is for the shares only (#2988).
+        prices = {q: px[q] for q in quarters if px.get(q) is not None}
         price = prices[max(prices)] if prices else None     # the newest quarter-end price the board has
         if len(prices) >= 2:
             pq = sorted(prices)
