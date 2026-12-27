@@ -751,20 +751,22 @@ def _find(part: str, hay: str, at: int = 0) -> int:
 def quoted(quote: str, text: str, whole_numbers: bool = False) -> bool:
     """Whether ``quote`` is in ``text``, case, spacing, curly quotes and dash kinds aside; an ellipsis splits a
     quote into parts that must each be there, in order. ``whole_numbers``: a quote that cuts a number is not
-    ("$ 76" of "$ 76,155", #2790), nor one put together from scraps of under three words ("Revenue ... fell 3%", #2719); not for
+    ("$ 76" of "$ 76,155", #2790), nor one put together from scraps of under three words out of several sentences ("Revenue ... fell 3%", #2719); not for
     a text whose spaces were taken out (``sec_debt_note``)."""
     hay = _fold(text)
     at = 0
     parts = re.split(r"\s*(?:\.\.\.|…)\s*", _fold(quote))
-    if whole_numbers and sum(map(bool, parts)) > 1 and any(0 < len(part.split()) < 3 for part in parts):
-        return False
+    scraps = whole_numbers and sum(map(bool, parts)) > 1 and any(0 < len(part.split()) < 3 for part in parts)
+    first = None
     for part in parts:
         if not part:
             continue
         found = _find(part, hay, at) if whole_numbers else hay.find(part, at)
         if found < 0:
             return False
-        at = found + len(part)
+        first, at = found if first is None else first, found + len(part)
+    if scraps and first is not None and _SENTENCE.search(hay, first, at):
+        return False
     return bool(_fold(quote).strip(". …"))
 
 
