@@ -4,7 +4,7 @@ The first reading (``call_read``) goes through a whole call once. On 90 calls no
 its 207 reasons to be none (a split, a figure beside a figure) or another number's, and the guide's direction wrong in 16 (27 Dec
 2026); better words in the long question did not move that. So those two are asked again, each reason with the lines around its
 quote and the direction with the lines that speak of the guide. The second look only takes away or changes a label: it writes no
-new item, and its words are never shown.
+new item, and its words are never shown. A withdrawn guide has no word in the second question, so its direction never stands.
 """
 from __future__ import annotations
 
@@ -18,8 +18,8 @@ PROMPT_VERSION = "earnings.call_second-1"
 KEEPS = "says_why"
 VERDICTS = (KEEPS, "split", "figures_only", "progress", "praise", "other_subject")
 DIRECTIONS = ("raise", "cut", "mixed", "reaffirm", "initiate", "none", "unclear")
-#: Characters of the lines around a quote, and of all lines on the guide.
-AROUND, GUIDE_CHARS = 700, 9_000
+#: Characters of the lines around a quote, of all lines on the guide, and of one line (a table or a turn without full stops is one).
+AROUND, GUIDE_CHARS, LINE_CHARS = 700, 9_000, 2_500
 _GUIDE = re.compile(r"\bguid(?:e|ance|ing|ed)\b|\boutlook\b|\b(?:reaffirm|reiterat|maintain|rais|narrow|lower|increas|updat|revis|tighten|withdr)\w* (?:\w+ ){0,5}?"
                     r"(?:guid|outlook|range|forecast|target|expect|estimate|midpoint)\w*|\b(?:previous|prior|original|earlier|initial)(?:ly)? (?:\w+ ){0,2}?"
                     r"(?:guid|outlook|range|forecast|target|expect|estimate|communicat)\w*|\bbeat and raise\b|\b(?:high|low|upper|lower|top|bottom)[- ]end\b|\bmidpoint\b|"
@@ -68,8 +68,10 @@ def _window(quote: str, source: str, src: dict[str, tuple[str, str]]) -> str:
         return "\n".join(near)
     text = src.get(source, ("", ""))[1]
     head = call_read._fold(quote)[:40]
-    lines = _SENTENCE.split(text)
-    at = next((i for i in range(len(lines)) if head[:25] in call_read._fold(" ".join(lines[i:i + 2]))), 0)
+    lines = [line[:LINE_CHARS] for line in _SENTENCE.split(text)]
+    # The quote's beginning, within two sentences or, when they are very short, four; else any piece of a quote cut by "...".
+    tries = [(head[:25], 2), (head[:25], 4), *((call_read._fold(p).strip()[:25], 2) for p in re.split(r"\.\.\.|…", quote))]
+    at = next((i for part, n in tries if part for i in range(len(lines)) if part in call_read._fold(" ".join(lines[i:i + n]))), 0)
     first, last = at, at
     while first > 0 and len(" ".join(lines[first - 1:at])) < AROUND:
         first -= 1
@@ -84,7 +86,7 @@ def _guide_lines(src: dict[str, tuple[str, str]]) -> str:
     for sid, (role, text) in sorted(src.items(), key=lambda kv: ("RT".find(kv[0][0]), int(kv[0][1:]))):
         if role not in ("release", "management", "ir"):
             continue
-        lines = _SENTENCE.split(text.strip())
+        lines = [line[:LINE_CHARS] for line in _SENTENCE.split(text.strip())]
         hit = [i for i, line in enumerate(lines) if _GUIDE.search(line)]
         keep = sorted({j for i in hit for j in (i, i + 1) if j < len(lines)} if role != "release" else set(hit))
         if not keep:
@@ -119,11 +121,11 @@ def build_user(answer: dict, message: str) -> str:
 
 
 #: One reason as :func:`build_user` writes it.
-_ASKED = re.compile(r"^(C\d+)\nSUBJECT: (.*?)\nREASON: .*?\nQUOTE: (.*?)\nLINES AROUND IT:\n", re.M | re.S)
+_ASKED = re.compile(r"^C(\d+)\nSUBJECT: (.*?)\nREASON: (.*?)\nQUOTE: (.*?)\nLINES AROUND IT:\n", re.M | re.S)
 
 
 def parse(raw: str) -> dict | None:
-    """``{"reasons": {id: verdict}, "direction": value}``, or None for a reply that cannot be used (never raises)."""
+    """``{"reasons": {number: verdict}, "direction": value}``, or None for a reply that cannot be used (never raises)."""
     from .sec_locator import strip_fence
     try:
         data = json.loads(strip_fence(raw))
@@ -131,24 +133,26 @@ def parse(raw: str) -> dict | None:
         return None
     if not isinstance(data, dict) or not isinstance(data.get("reasons"), list):
         return None
-    reasons = {str(r.get("id")).strip().upper(): call_read._choice(r.get("verdict"), VERDICTS) for r in data["reasons"] if isinstance(r, dict)}
+    reasons = {re.sub(r"\D", "", str(r.get("id"))): call_read._choice(r.get("verdict"), VERDICTS) for r in data["reasons"] if isinstance(r, dict)}
     d = data.get("direction")
     return {"reasons": reasons, "direction": call_read._choice(d.get("value"), DIRECTIONS) if isinstance(d, dict) else ""}
 
 
-def check(answer: dict, message: str) -> dict:
-    """The verdicts beside the reasons ``message`` asked about, which is how they are found again on the first answer. A reason
-    the reply left out has the verdict ""."""
-    return {"prompt_version": PROMPT_VERSION, "direction": answer["direction"],
-            "reasons": [{"subject": subject, "quote": quote, "verdict": answer["reasons"].get(i, "")}
-                        for i, subject, quote in _ASKED.findall(message)]}
+def check(answer: dict, message: str) -> dict | None:
+    """The verdicts beside the reasons ``message`` asked about, which is how they are found again on the first answer. None when
+    the reply leaves out a reason or the direction: it is asked again, else a true reason would stay hidden for good."""
+    reasons = [{"subject": subject, "reason": reason, "quote": quote, "verdict": answer["reasons"].get(n, "")}
+               for n, subject, reason, quote in _ASKED.findall(message)]
+    if not answer["direction"] or not all(r["verdict"] for r in reasons):
+        return None
+    return {"prompt_version": PROMPT_VERSION, "direction": answer["direction"], "reasons": reasons}
 
 
 def settle(answer: dict, second: dict | None) -> dict:
     """The first reading's ``answer`` as the second look leaves it: only the reasons it confirms, and the guide's direction only
     when both readings name the same one. Without a second look neither stands."""
-    said = {(r["subject"], r["quote"]) for r in (second or {}).get("reasons") or [] if r["verdict"] == KEEPS}
+    said = {(r["subject"], r["reason"], r["quote"]) for r in (second or {}).get("reasons") or [] if r["verdict"] == KEEPS}
     direction = answer.get("guide_direction") or {}
     same = second is not None and direction.get("value") and direction["value"] == second.get("direction")
-    return {**answer, "cause": [c for c in answer.get("cause") or [] if (_subject(c), c.get("quote") or "") in said],
+    return {**answer, "cause": [c for c in answer.get("cause") or [] if (_subject(c), str(c.get("reason")), c.get("quote") or "") in said],
             "guide_direction": direction if same else {"value": "", "source": "", "quote": ""}}

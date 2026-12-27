@@ -150,7 +150,8 @@ def test_a_reason_and_the_direction_of_a_5_read_stand_as_the_second_look_left_th
                      checked={"kept": 3, "dropped": 1, "release": True})
     acc = "ACME:2026Q3+0000000001-26-000001"
     look = {"cik": "1", "accession": acc, "prompt_version": "second-1", "model": "m", "answer": {"direction": "cut", "reasons": [
-        {"subject": "Sales up", "quote": "Sales said", "verdict": "says_why"}, {"subject": "Costs up", "quote": "Costs said", "verdict": "split"}]}}
+        {"subject": "Sales up", "reason": "Sales why", "quote": "Sales said", "verdict": "says_why"},
+        {"subject": "Costs up", "reason": "Costs why", "quote": "Costs said", "verdict": "split"}]}}
     store["reads"] = {"1": _row("1", answer, version="earnings.call-5"), "2": _row("2", answer, version="earnings.call-5", acc="PEER:2026Q3")}
     store["second"] = {"1": look, "2": {**look, "cik": "2", "accession": "PEER:2026Q3"}}
     c = call_card.card("ACME")
@@ -160,7 +161,7 @@ def test_a_reason_and_the_direction_of_a_5_read_stand_as_the_second_look_left_th
     # another direction in either reading: none is shown; a look at another call or by a model not tried counts as none
     store["second"] = {"1": {**look, "answer": {**look["answer"], "direction": "raise"}}}
     page = _page()
-    assert "Sales why" in page and "Cut" not in page and "Raised" not in page
+    assert "Sales why" in page and "Cut" not in page and "Raised" not in page and "The guide's direction, half" in page
     for other in ({"accession": "ACME:2026Q2"}, {"model": "n"}, {"prompt_version": "second-0"}):
         store["second"] = {"1": {**look, **other}}
         page = _page()

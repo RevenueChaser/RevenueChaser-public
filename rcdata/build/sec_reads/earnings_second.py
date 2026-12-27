@@ -1,10 +1,12 @@
-"""The second look at a read call (#2719), asked right after ``earnings.call``: are its reasons reasons, and which way did the
-guide move. The instructions and the check are in :mod:`rcdata.call_second`; the News card shows a reason or a direction of
-an ``earnings.call-5`` read only as this answer leaves it.
+"""The second look at a read call (#2719), asked after ``earnings.call`` in the same run: are its reasons reasons, and which
+way did the guide move. The instructions and the check are in :mod:`rcdata.call_second`; the News card shows a reason or a
+direction of an ``earnings.call-5`` read only as this answer leaves it.
 
 **The scope** is the companies whose newest call was read under the prompt of today. The message is made from that stored
-answer, so an answer that changes (a new call, a recheck) is asked about again, and one with neither a reason nor a direction
-is not asked at all. It is written by the writer of ``earnings.call`` (one Settings job for the two).
+answer: a new call, or a release that joins it, is asked about by the run itself; another answer to the same call waits for
+``reread``, and so does a backlog of more than ``reads.NEW_COMPANY_LIMIT`` companies, so a long read of ``earnings.call`` names
+both questions. An answer with neither a reason nor a direction is not asked about. It is written by the writer of
+``earnings.call`` (one Settings job for the two).
 """
 from __future__ import annotations
 

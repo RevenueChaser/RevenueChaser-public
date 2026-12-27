@@ -49,9 +49,18 @@ def test_only_a_confirmed_reason_and_an_agreed_direction_stand():
     assert ([c["subject"] for c in left["cause"]], left["guide_direction"]["value"]) == (["Sales"], "raise")
     assert cs.settle(ANSWER, cs.check(cs.parse(_reply(direction="reaffirm")), user))["guide_direction"]["value"] == ""
     assert cs.settle(ANSWER, None)["cause"] == [] and ANSWER["cause"] == CAUSES
-    short = cs.check(cs.parse('{"reasons": [{"id": "C2", "verdict": "says_why"}]}'), user)              # C1 and the direction left out
-    left = cs.settle(ANSWER, short)
-    assert ([c["subject"] for c in left["cause"]], left["guide_direction"]["value"]) == (["Costs"], "")
+    twice = {**ANSWER, "cause": [CAUSES[0], {**CAUSES[0], "reason": "prices"}]}                          # one quote, two reasons
+    look = cs.check(cs.parse(_reply()), cs.build_user(twice, MESSAGE))
+    assert [c["reason"] for c in cs.settle(twice, look)["cause"]] == ["opened stores"]
+
+
+def test_a_reply_that_leaves_something_out_is_asked_again():
+    user, full = cs.build_user(ANSWER, MESSAGE), json.loads(_reply())
+    numbered = {**full, "reasons": [{"id": n, "verdict": "split"} for n in (1, "c2.")]}
+    assert [r["verdict"] for r in cs.check(cs.parse(json.dumps(numbered)), user)["reasons"]] == ["split", "split"]
+    for lack in ({**full, "reasons": []}, {**full, "reasons": full["reasons"][:1]}, {**full, "direction": {}},
+                 {**full, "reasons": [full["reasons"][0], {"id": "C2", "verdict": "perhaps"}]}):
+        assert cs.check(cs.parse(json.dumps(lack)), user) is None
 
 
 @pytest.mark.parametrize("raw", ["", "no json", "[1]", '{"reasons": "C1"}', '{"direction": {"value": "raise"}}'])
@@ -66,6 +75,11 @@ def test_a_long_turn_and_a_long_guide_are_cut_around_what_matters():
     around = user.partition("LINES AROUND IT:\n")[2].partition("\n\n")[0]
     assert "because we opened stores" in around and len(around) < 2 * cs.AROUND + 200
     assert len(user.partition("LINES ON THE GUIDE\n")[2]) <= cs.GUIDE_CHARS + 10
+    joined = {**CAUSES[0], "quote": "Yes. It did... because we opened stores"}                          # two places, short sentences
+    text = "Filler words here. " * 200 + "Yes. It did. Sales rose because we opened stores in Texas. " + "word " * 4_000
+    around = cs.build_user({**ANSWER, "cause": [joined]}, cr.build_user("ACME", "2026Q3", [{**TURNS[0], "content": text}]))
+    around = around.partition("LINES AROUND IT:\n")[2].partition("\n\n")[0]
+    assert "opened stores in Texas" in around and len(around) < 2 * cs.AROUND + 2 * cs.LINE_CHARS
 
 
 @pytest.fixture
@@ -83,11 +97,12 @@ def env(monkeypatch):
     return call
 
 
-def _store(call, cik: str, answer: dict, version: str = cr.PROMPT_VERSION, input_hash: str | None = None) -> None:
+def _store(call, cik: str, answer: dict, version: str = cr.PROMPT_VERSION, input_hash: str | None = None,
+           at: float = 1.0) -> None:
     row = {c: None for c, _ in reads.SCHEMA}
     row.update(question="earnings.call", prompt_version=version, cik=cik, accession=call.accession, document="", provider="evren", model="m",
                input_hash=input_hash or earnings_call.EARNINGS_CALL.input_hash(call), status="ok", attempts=1, answer=json.dumps(answer), raw="[]",
-               fetched_at=1.0, run_id="r")
+               fetched_at=at, run_id="r")
     base.upsert_partition([row], reads.SCHEMA, reads.KEY, reads.partition_path("earnings.call"))
 
 
@@ -112,6 +127,6 @@ def test_a_read_call_is_looked_at_once_and_again_when_its_answer_changes(env, ht
 
     fx.run(reads.NAME, reread=True)
     assert len(sent) == 1
-    _store(env, "1", {**ANSWER, "cause": CAUSES[:1]})
+    _store(env, "1", {**ANSWER, "cause": CAUSES[:1]}, at=2.0)
     fx.run(reads.NAME, reread=True)
     assert len(sent) == 2 and "C2" not in sent[1]

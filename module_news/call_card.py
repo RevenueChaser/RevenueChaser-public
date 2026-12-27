@@ -241,6 +241,8 @@ def card(ticker: str) -> dict:
         elif look is not None:
             whole = call_second.settle(whole, look)
             unconfirmed = len(row["answer"].get("cause") or []) - len(whole["cause"])
+            if (row["answer"].get("guide_direction") or {}).get("value") and not whole["guide_direction"]["value"]:
+                hidden = (*hidden, "guide_direction")               # the two readings differ: the foot says it is not shown
     answer = {k: v for k, v in whole.items() if k not in hidden}
     if row["prompt_version"] in HALF_ANSWERED_HIDDEN:
         answer["unanswered"] = [u for u in answer.get("unanswered") or [] if u.get("settled") == "no"]
