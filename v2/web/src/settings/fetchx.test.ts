@@ -89,6 +89,14 @@ describe('the Backfill calendar', () => {
     expect(dayState({ ...C, names_per_session: null, missing: ['2026-12-03'] }, '2026-12-10', '2026-12-03', on, 150)).toBe('missing');
   });
 
+  it('a market holiday is no session, and a day is measured against the names that could have a price (#3064)', () => {
+    const c = { ...C, holidays: ['2026-12-04'], names_possible: { '2026-12-02': { A: 100, E: 20, R: 30 }, '2026-12-03': { A: 51 } } };
+    expect(dayState(c, '2026-12-10', '2026-12-04', on, 150)).toBe('nosess');
+    expect(dayState(c, '2026-12-10', '2026-12-03', on, 150)).toBe('filled');
+    expect(dayState({ ...c, names_possible: { '2026-12-03': { A: 60 } } }, '2026-12-10', '2026-12-03', on, 150)).toBe('partly');
+    expect(countRange(c, '2026-12-10', '2026-12-02', '2026-12-05', on, 150)).toMatchObject({ filled: 2, missing: 0, offered: 2 });
+  });
+
   it('counts a range and names its state', () => {
     const n = countRange(C, '2026-12-10', '2026-12-01', '2026-12-05', on, 150);
     expect(n).toEqual({ filled: 1, partly: 1, missing: 1, notoff: 1, offered: 3 });

@@ -408,7 +408,7 @@ function CalendarBox({ x, c, applied, startSet, onClose }: { x: Extras; c: Calen
       </div>
       <div className="rc-fx-legend">
         {['filled', 'partly', 'missing', 'notoff', 'nosess'].map((s) => <span key={s} className="rc-fx-lg" data-state={s}>{WORDS[s]}</span>)}
-        <span className="rc-more-dim">weekends are not sessions; holidays are not marked</span>
+        <span className="rc-more-dim">weekends and market holidays are not sessions; a day is filled when 98% of the names with a stored price by then have one</span>
       </div>
       <div className="rc-fx-target">
         <b>Target</b> {hd(c.from)} → {hd(yest)} · {fmt(T.offered)} weekdays · {pct(T.filled, T.offered)}% filled · {pct(T.partly, T.offered)}% partly · {pct(T.missing, T.offered)}% missing

@@ -369,12 +369,12 @@
   }
   function dstate(c, k, dow) {
     if (k >= TODAY) return 'future';
-    if (dow === 0 || dow === 6) return 'nosess';
+    if (dow === 0 || dow === 6 || (c.holidays || []).indexOf(k) >= 0) return 'nosess';
     if (k < c.from) return 'notoff';
     if (c.names_per_session) {
-      var n = sessionN(c.names_per_session[k], onSets());
+      var on = onSets(), n = sessionN(c.names_per_session[k], on), could = (c.names_possible || {})[k];
       if (!n) return 'missing';
-      return n >= 0.98 * uniN() ? 'filled' : 'partly';
+      return n >= 0.98 * (could ? sessionN(could, on) : uniN()) ? 'filled' : 'partly';   // the names that could have a price that day
     }
     return (c.missing || []).indexOf(k) >= 0 ? 'missing' : 'filled';
   }
@@ -478,7 +478,7 @@
       }).join('');
       plan = '<div class="bfplan"><b>What a fill would fetch</b> · ' + (rg.picked ? hd(rg.lo) + ' → ' + hd(rg.hi) + (rg.done ? '' : ' · press another cell to set the end') : 'no range picked: the whole history, ' + hd(rg.lo) + ' → ' + hd(rg.hi)) +
         ' · ' + X.fmt(P.offered) + ' weekdays a name, ' + X.fmt(todo) + ' of them not filled' + (rows ? '<ul>' + rows + '</ul>' : '<span class="dim">tick at least one set above</span>') +
-        '<span class="dim">an estimate, not a measurement · holidays are not marked</span></div>';
+        '<span class="dim">an estimate, not a measurement</span></div>';
     } else {
       var e2 = est(c, todo, 0);
       plan = '<div class="bfpick">' + (rg.picked ? '<b>Picked</b> ' + hd(rg.lo) + ' → ' + hd(rg.hi) + (rg.done ? '' : ' · press another cell to set the end') + '<br>' : '') +
@@ -491,7 +491,7 @@
       '<div class="bfctl"><nav class="bfcrumb" aria-label="Calendar level">' + crumbs + '</nav>' + (R.a ? '<button type="button" class="chipb bfreset">Clear the range</button>' : '') + '</div>' +
       grp + '<div class="bfgrid l-' + this.level + '">' + head + grid + '</div>' +
       '<div class="bflegend"><span class="lg s-filled">filled</span><span class="lg s-partly">partly filled</span><span class="lg s-missing">missing</span>' +
-      '<span class="lg s-notoff">not offered by the provider</span><span class="lg s-nosess">no session</span><span class="dim">weekends are not sessions; holidays are not marked</span></div>' +
+      '<span class="lg s-notoff">not offered by the provider</span><span class="lg s-nosess">no session</span><span class="dim">weekends and market holidays are not sessions; a day is filled when 98% of the names with a stored price by then have one</span></div>' +
       target + plan + '<div class="bfgo"><button type="button" class="btn go bfrun"' + (ready ? '' : ' disabled') + '>Fill this range' + (c.groups ? ' · ' + sets.length + ' of ' + (c.sets || []).length + ' sets' : '') + '</button>' +
       '<span class="dim">' + rcEsc(C.fill_enabled ? 'puts one request in the queue for the range and the sets' : C.fill_off_why) + '</span></div>';
   };

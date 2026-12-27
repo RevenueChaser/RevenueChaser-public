@@ -27,6 +27,10 @@ export type Calendar = {
   first: string;
   from: string;
   names_per_session?: Record<string, Record<string, number>> | null;
+  /** The names with a stored bar on or before each session: what a day is measured against (#3064). */
+  names_possible?: Record<string, Record<string, number>> | null;
+  /** The market's full holidays, `YYYY-MM-DD`: no session. */
+  holidays?: string[];
   missing?: string[];
   groups?: boolean;
   page?: number;
@@ -174,14 +178,14 @@ export function uniN(u: Universe, on: Record<string, boolean>): number {
 export function dayState(c: Calendar, today: string, day: string, on: Record<string, boolean>, names: number): DayState {
   if (day >= today) return 'future';
   const dow = D(day).getUTCDay();
-  if (dow === 0 || dow === 6) return 'nosess';
+  if (dow === 0 || dow === 6 || c.holidays?.includes(day)) return 'nosess';
   if (day < c.from) return 'notoff';
   if (c.names_per_session) {
-    const per = c.names_per_session[day];
-    let n = 0;
-    if (per) for (const k of Object.keys(per)) if (on[k]) n += per[k] || 0;
+    const inSets = (per: Record<string, number> = {}) => Object.keys(per).reduce((n, k) => n + (on[k] ? per[k] : 0), 0);
+    const n = inSets(c.names_per_session[day]);
     if (!n) return 'missing';
-    return n >= 0.98 * names ? 'filled' : 'partly';
+    const could = c.names_possible?.[day];
+    return n >= 0.98 * (could ? inSets(could) : names) ? 'filled' : 'partly';
   }
   return (c.missing ?? []).includes(day) ? 'missing' : 'filled';
 }

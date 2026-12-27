@@ -227,7 +227,9 @@ function query(){
   if(!isFinite(x)){ out.innerHTML='Enter a price to read the implied odds.'; return; }
   var cdf=interp(e.curve.S,e.curve.cdf,x);
   if(cdf==null){ out.innerHTML='—'; return; }
-  out.innerHTML='P(S &lt; '+x+') = <b>'+pct(cdf)+'</b> &nbsp;·&nbsp; P(S &gt; '+x+') = <b>'+pct(1-cdf)+'</b>';
+  // Past either end the curve only gives a bound (#3064).
+  var S=e.curve.S, w=x<S[0]?['below','above']:x>S[S.length-1]?['above','below']:['=','='];
+  out.innerHTML='P(S &lt; '+x+') '+w[0]+' <b>'+pct(cdf)+'</b> &nbsp;·&nbsp; P(S &gt; '+x+') '+w[1]+' <b>'+pct(1-cdf)+'</b>';
 }
 function tabs(){
   var el=document.getElementById('exp-tabs');
