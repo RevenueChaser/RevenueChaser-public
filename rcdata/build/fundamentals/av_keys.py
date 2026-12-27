@@ -6,7 +6,7 @@ each go only through their own VPN container's proxy (home-server ``docs/vpn-con
 on 127.0.0.1:8889-8897). A key whose proxy does not answer is left out of the run. It is never sent from another IP.
 
 Each key has its own day counter (``ops.provider_calls_daily`` under ``alphavantage``, ``alphavantage-2`` ...) with the
-free tier's 25 a day (``caps.KEY_COUNTERS``), and its own pacer (``transcripts.AV_PACE``, one call every 1.1 s).
+free tier's 25 a day (``caps.KEY_COUNTERS``), and its own pacer (``transcripts.AV_PACE``, one call every 2 s).
 
 **A proxied key rests a full 24 hours after its last call** (``ready``). On 22 Dec 2026 most keys, opened again 22.9 to
 23.99 hours after the day before, were refused, and the day brought 230 transcripts; on 23 Dec they had rested 24 hours
