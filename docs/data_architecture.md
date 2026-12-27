@@ -2174,7 +2174,7 @@ cache; since #642 PR 6 the boards never read that cache: no layer reads as no ro
 
 | Dataset | Cadence | Source | Stages |
 |---|---|---|---|
-| `sec/companyfacts` | daily | `data.sec.gov/api/xbrl/companyfacts/CIK*.json`, re-read on the day the SEC daily index shows a statement filing (10-K, 10-Q, 20-F, 40-F and their amendments) whose accession the stored facts do not hold; a new Tier A name up to 500 a run. A 10-Q or 10-K the answer still lacks is looked for in its co-filers' answers (below) | `stg_sec_facts`, `stg_sec_company` |
+| `sec/companyfacts` | daily | `data.sec.gov/api/xbrl/companyfacts/CIK*.json`, re-read on the day the SEC daily index shows a statement filing (10-K, 10-Q, 20-F, 40-F and their amendments) whose accession the stored facts do not hold; a new Tier A name up to 9,000 a run. A 10-Q or 10-K the answer still lacks is looked for in its co-filers' answers (below) | `stg_sec_facts`, `stg_sec_company` |
 | `sec/filings` | daily | `data.sec.gov/submissions/CIK*.json` when the daily index shows a new filing; the primary document of the newest 10-K (else 20-F) and DEF 14A, fetched once each; the list's company header (SEC SIC, state of incorporation, business address) | `stg_sec_filings`, `stg_sec_documents`, `stg_sec_segments`, `stg_sec_customers`, `stg_sec_header` |
 | `alphavantage/earnings_transcripts` | daily | Alpha Vantage `EARNINGS_CALL_TRANSCRIPT`, one request per (ticker, fiscal quarter) for the quarters `earnings_report_history` says were reported in the last 400 days and that are not already on disk (`ALPHAVANTAGE_API_KEY`). The provider's day cap bounds the run, so a backfill climbs by what is left of it each day and the raw file is the resume marker; a refusal (`Note`/`Information`/`Error Message`) keeps nothing and the name is asked again. An extra key is closed once its 25 calls of the day are used and rests 24 hours after its last call or a "per day" refusal (`av_keys.ready`, marks under `raw/alphavantage/keys/`); the day counter holds only requests sent. An `EARNINGS` label that did not move is asked weekly, daily around a report. Outside the watch lists, quarters reported before a company's first price bar go last. Before its other work the run asks `EARNINGS_ESTIMATES` for every company of the universe in three rounds a week, on New York Monday, Thursday and Sunday (a company with an empty answer once in 30 days), and keeps each raw answer and one Parquet file per ask day, `parquet/alphavantage/earnings_estimates/day=<day>/part-0.parquet`, with the day in every row; not served (`av_estimates`, R1) | `stg_av_transcript` |
 | `finnhub/earnings_calendar` | daily | Finnhub `/calendar/earnings`, the next 28 days, one request a run through the shared Finnhub pacer (`FINNHUB_API_KEY`); the report day and its hour (`bmo` / `amc` / `dmh`, stored as `pre-market` / `post-market` / `during-market`). Since #1860 (avo, 9 Dec 2026) the first source of the coming report day the Earnings Radar and Welcome calendars serve, Alpha Vantage the fallback; every daily snapshot is kept for the source measurement. Terms: personal use, no Finnhub data in this repository | `stg_finnhub_calendar` |
@@ -2205,13 +2205,16 @@ subsidiary alone: NextEra's two 10-Qs of July and October 2026 were only in Flor
 last 400 days that is on the company's filing list and not in its facts, the run asks the other companies the daily
 index names for the same accession, and takes the us-gaap facts of that accession only. They are taken only when they
 are the company's own: at least 20 values of earlier periods can be compared with what it reported itself, 60 % of
-them are the same number (or one is the other rounded, when its report is rounded to a larger unit than the other's;
-two reports with the same unit are compared number by number), and so are more than half of its net income,
-equity and minority values. Otherwise nothing is stored and a `co_filer_refused` issue says why. The facts are kept beside the raw answer, with the co-filer's CIK
-(`raw/sec/companyfacts/<cik>/co_filer/`); the company's own answer wins, fact by fact, as soon as it holds the
-report, and a row carries the read day of the answer it came from. A co-filer's answer that cannot be read is passed
-over and asked again by the next run; a refusal by the SEC, its answer that we ask too fast (429), or five failed requests, ends the search and never the
-run. Foreign forms are not covered (#2174).
+them are the same number (or the report is rounded to a larger unit than the company's earlier ones and the value is
+that one rounded; never for net income, equity and minority values), and so are more than half of its net income,
+equity and minority values. Otherwise nothing is stored and a `co_filer_refused` issue says why. The facts are kept
+beside the raw answer, with the co-filer's CIK (`raw/sec/companyfacts/<cik>/co_filer/`); the company's own answer wins,
+fact by fact, as soon as it holds the report, and is asked again each day of the report's first week. A row carries
+the read day of the answer it came from (once the own answer holds a report, all of that report's rows carry the own
+read's day). A co-filer's answer that cannot be read is passed over and asked again by the next run; a report the
+index of its day does not list at all gets an issue and waits like one that was not found; a refusal by the SEC (401,
+403), its answer that we ask too fast (429), or five failed requests, ends the search and never the run. Foreign forms
+are not covered (#2174).
 
 **Every value carries its filing.** A served fact has its accession, filed date and form; a value the SEC
 extraction (`core/providers/sec_edgar.py`, so a value here is the value the boards read today) keeps no provenance

@@ -14,6 +14,7 @@ through the shared SEC bucket (``common.SEC_INTERVAL_S`` apart if it falls back)
 A report filed jointly with a subsidiary can be missing from the company's own answer and stand in the co-filer's
 (#2743). After the re-reads, a run looks there for each 10-Q and 10-K of the last ``co_filer.GAP_DAYS`` days that the
 company's filing list or the daily index shows and its facts do not hold; ``co_filer.py`` has the rule and the files.
+The company's own answer is still asked each day for such a report while the filing is inside the index lookback.
 
 Backfill (``backfill sec/companyfacts``, no ``--from``): every Tier A company with no stored facts, resumable (a
 company read is not read again).
@@ -39,6 +40,7 @@ import duckdb
 
 from ....core import calendar
 from ....core.providers import sec_edgar
+from ... import retried_issues
 from .. import base, cik_history
 from .. import dirty as dirty_set
 from . import KIND, co_filer, common, facts, fx_rates, sec_index
@@ -92,12 +94,15 @@ def _absent_since(cik: str) -> date | None:
     return date.fromisoformat(marks[-1].name.split(".", 1)[0]) if marks else None
 
 
-def _held(cik: str) -> set[str]:
-    """The accessions the newest stored facts of ``cik`` hold, those taken from a co-filer included (#2743)."""
+def _own_held(cik: str) -> set[str]:
+    """The accessions the newest own answer of ``cik`` holds: what decides whether the SEC is asked for it again."""
     raws = _raws(cik)
-    if not raws:
-        return set()
-    return set(base.read_raw_json(common.meta_path(raws[-1])).get("accessions") or []) | co_filer.held(cik_dir(cik))
+    return set(base.read_raw_json(common.meta_path(raws[-1])).get("accessions") or []) if raws else set()
+
+
+def _held(cik: str) -> set[str]:
+    """``_own_held`` and the accessions taken from a co-filer (#2743): what is not looked for under a co-filer."""
+    return _own_held(cik) | co_filer.held(cik_dir(cik))
 
 
 # The taxonomies a statement's figures are tagged in. A filing counts as held only when one of them carries it: the
@@ -173,8 +178,13 @@ class CompanyFacts:
         for f in sec_index.filings(ctx, as_of, forms=set(facts.STATEMENT_FORMS), ciks=tier_a, lookback=days):
             wanted.setdefault(f["cik"], set()).add(f["accession"])
             if f["form"] in co_filer.FORMS:
-                filed.setdefault(f["cik"], {})[f["accession"]] = date.fromisoformat(f["filed"])
-        due = {cik: accs - _held(cik) for cik, accs in wanted.items()}
+                try:
+                    day = date.fromisoformat(f["filed"])
+                except ValueError:                      # no filing day, no index to look for a co-filer in
+                    continue
+                filed.setdefault(f["cik"], {})[f["accession"]] = day
+        # The own answer alone: a report taken from a co-filer is asked for again until the company's answer holds it.
+        due = {cik: accs - _own_held(cik) for cik, accs in wanted.items()}
         due = {cik: accs for cik, accs in due.items() if accs}
         new = [c for c in companies if c not in due and not _raws(c) and not self._recently_absent(c, as_of)]
         out, pending = [], []
@@ -183,7 +193,7 @@ class CompanyFacts:
             if raw is not None:
                 out.append(raw)
                 missing = base.read_raw_json(common.meta_path(raw)).get("missing") or []
-                pending += [f"{cik}:{a}" for a in missing]
+                pending += [f"{cik}:{a}" for a in missing if a not in co_filer.held(cik_dir(cik))]
         for cik in new[:NEW_PER_RUN]:
             raw = read_company(ctx, cik, as_of)
             if raw is not None:
@@ -209,7 +219,9 @@ class CompanyFacts:
                         as_of: date) -> set[str]:
         """The reports taken from a co-filer's facts (#2743), as ``<cik>:<accession>``. Nothing that goes wrong here
         ends the run, because the company's own answers are read by then: a refusal by the SEC ends the search with a
-        note and an issue, a file of one company that cannot be read is an issue, and the next company goes on."""
+        note and an issue, a file of one company that cannot be read is an issue, and the next company goes on. The
+        open issue of a report (``<cik>:<accession>``) closes when this run took it, found it held, or searched it and
+        did not report it again; the one of a company's file (``<cik>``) when the file reads again."""
         try:
             lists = co_filer.listed(companies, as_of)
         except Exception as e:  # noqa: BLE001 - the daily index still names the reports of the last days
@@ -224,17 +236,21 @@ class CompanyFacts:
                 continue
             try:
                 have = _held(cik)
+                for a in have & set(reports):
+                    retried_issues.tried(ctx, f"{cik}:{a}")
                 missing = {a: day for a, day in reports.items()
                            if a not in have and co_filer.due(cik_dir(cik), a, day, as_of)}
                 if missing:
                     for a in search.fill(cik, cik_dir(cik), base.read_raw_json(raws[-1]), missing):
                         taken.add(f"{cik}:{a}")
-            except base.SourceError as e:
-                ctx.issue("co_filer_search_failed", cik, str(e)[:400])
+            except base.SourceError as e:                   # its issue is recorded (``Search._skipped``)
                 ctx.notes.append(f"the search in co-filers' facts stopped at {cik}: {e}")
                 break
             except Exception as e:  # noqa: BLE001 - one company's unreadable file must not stop the others
-                ctx.issue("co_filer_search_failed", cik, f"{type(e).__name__}: {e}"[:400])
+                retried_issues.issue(ctx, "co_filer_search_failed", cik, f"{type(e).__name__}: {e}"[:400])
+            else:
+                retried_issues.tried(ctx, cik)
+        retried_issues.resolve(ctx, NAME, co_filer.RETRIED_KINDS)
         if taken:
             ctx.notes.append(f"{len(taken)} report(s) of {len({t.split(':', 1)[0] for t in taken})} companies read from "
                              "a co-filer's facts: " + ", ".join(sorted(taken)[:5]))
