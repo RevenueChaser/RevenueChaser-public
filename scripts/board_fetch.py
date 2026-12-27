@@ -37,6 +37,7 @@ EXIT_GAPS = 4                           # done, but a part of the data is missin
 DASHBOARD = "http://127.0.0.1:8000"     # app.dashboard.main's port
 _HEADERS = {"X-RC-Panel": "cli"}        # every non-GET request needs it (CLAUDE.md)
 _POLL_S = 20.0
+_AGAIN = 30                              # polls (ten minutes) before a refused or failed job is asked for again
 _WAIT_S = 100 * 60                      # under the units' 2 h limit; the job itself keeps running past it
 #: Boards whose unit allows a longer wait than ``_WAIT_S``. The weekly Relatedness run has a 4 h unit limit
 #: (``life-rc-relatedness.service``), and waiting is the whole point of #1255: a busy store must postpone the run,
@@ -101,8 +102,8 @@ FORM: dict[str, dict[str, str]] = {"relatedness": {"usd_cap": "10"}, "portfolio"
 NEEDS_SESSION = frozenset(ROUTES) - {"news", "news-earnings", "news-reading", "news-sentiment", "portfolio",
                                      "relatedness"}
 
-#: The boards that look for that bar again until their deadline or New York's open, where the others look once: a Fetch not
-#: made today is made tomorrow, a session without a record stays empty.
+#: The boards that look for that bar again until their deadline or New York's open, and ask again for a job that was refused
+#: or failed, where the others do either once: a Fetch not made today is made tomorrow, a session without a record stays empty.
 KEEPS_ASKING = frozenset({"earnings-record"})
 
 
@@ -143,45 +144,51 @@ def _wait_ready(board: str, deadline: float) -> tuple[date, str | None]:
         time.sleep(3 * _POLL_S)
 
 
-def run(board: str) -> int:
-    deadline = time.monotonic() + _BOARD_WAIT_S.get(board, _WAIT_S)
+def _ask(board: str, deadline: float) -> dict:
+    """Post ``board``'s job once and follow it to its end or ``deadline``; its ``status`` is "done" only for a job done."""
     try:
-        session, reason = _wait_ready(board, deadline)
-    except (httpx.HTTPError, ValueError) as exc:
-        print(json.dumps({"board": board, "status": "dashboard_down", "error": str(exc)}))
-        return 1
-    if reason:
-        print(json.dumps({"board": board, "status": "not_ready", "reason": reason}))
-        return EXIT_NOT_READY
-    route = ROUTES[board]
-    try:
-        r = httpx.post(f"{DASHBOARD}/run/{route}", headers=_HEADERS, data={"mode": "fetch", **FORM.get(board, {})},
+        r = httpx.post(f"{DASHBOARD}/run/{ROUTES[board]}", headers=_HEADERS, data={"mode": "fetch", **FORM.get(board, {})},
                        timeout=60)
         try:
             body = r.json()
         except ValueError:                              # a 404 or proxy page answers HTML, not JSON (#2124)
             body = {"error": r.text[:200]}
         if r.status_code != 202:
-            out = {"status": "refused", "http": r.status_code, "error": body.get("error")}
-            if board == "portfolio" and r.status_code == 400:       # no IBKR key yet: the board says so, no run failed
-                print(json.dumps({"board": board, **out}))
-                return EXIT_NOT_READY
-        else:
-            out = {"status": "timeout", "job_id": body["job_id"]}
-            while time.monotonic() <= deadline:
-                job = httpx.get(f"{DASHBOARD}/api/job/{body['job_id']}", timeout=30).json().get("job") or {}
-                if job.get("status") in ("done", "error", "cancelled"):
-                    out = {"status": job["status"], "job_id": body["job_id"],
-                           "message": job.get("message") or job.get("error"), "notes": job.get("notes") or []}
-                    break
-                time.sleep(_POLL_S)
+            return {"status": "refused", "http": r.status_code, "error": body.get("error")}
+        while time.monotonic() <= deadline:
+            job = httpx.get(f"{DASHBOARD}/api/job/{body['job_id']}", timeout=30).json().get("job") or {}
+            if job.get("status") in ("done", "error", "cancelled"):
+                return {"status": job["status"], "job_id": body["job_id"],
+                        "message": job.get("message") or job.get("error"), "notes": job.get("notes") or []}
+            time.sleep(_POLL_S)
+        return {"status": "timeout", "job_id": body["job_id"]}
     except (httpx.HTTPError, ValueError) as exc:     # ValueError: a job poll answered HTML, not JSON (#2127)
-        out = {"status": "dashboard_down", "error": str(exc)}
-    print(json.dumps({"board": board, "session": session.isoformat(), **out}, ensure_ascii=False))
-    if out["status"] != "done":
-        return 1
-    # News only: a task chained on another board's Fetch (Earnings on Sector Rotation) waits for its exit 0.
-    return EXIT_GAPS if board == "news" and (out.get("message") or "").startswith(GAPS) else 0
+        return {"status": "dashboard_down", "error": str(exc)}
+
+
+def run(board: str) -> int:
+    deadline, failed = time.monotonic() + _BOARD_WAIT_S.get(board, _WAIT_S), False
+    while True:
+        try:
+            session, reason = _wait_ready(board, deadline)
+        except (httpx.HTTPError, ValueError) as exc:
+            print(json.dumps({"board": board, "status": "dashboard_down", "error": str(exc)}))
+            return 1
+        if reason:
+            print(json.dumps({"board": board, "status": "not_ready", "reason": reason}))
+            return 1 if failed else EXIT_NOT_READY      # a job that failed before stays a failure
+        out = _ask(board, deadline)
+        if board == "portfolio" and out.get("http") == 400:            # no IBKR key yet: the board says so, no run failed
+            print(json.dumps({"board": board, **out}))
+            return EXIT_NOT_READY
+        print(json.dumps({"board": board, "session": session.isoformat(), **out}, ensure_ascii=False), flush=True)
+        if out["status"] == "done":
+            # News only: a task chained on another board's Fetch (Earnings on Sector Rotation) waits for its exit 0.
+            return EXIT_GAPS if board == "news" and (out.get("message") or "").startswith(GAPS) else 0
+        if board not in KEEPS_ASKING or out["status"] == "cancelled" or time.monotonic() + _AGAIN * _POLL_S > deadline:
+            return 1
+        failed = True
+        time.sleep(_AGAIN * _POLL_S)
 
 
 def main(argv: list[str] | None = None) -> int:

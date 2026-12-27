@@ -133,6 +133,33 @@ def test_the_daily_record_looks_for_the_bar_again_and_a_boards_fetch_once(seams,
     assert cli.main(["earnings"]) == cli.EXIT_NOT_READY and len(looks) == 1 and len(seams["posts"]) == 1
 
 
+def test_the_daily_record_asks_again_after_a_refused_or_failed_job_and_a_boards_fetch_does_not(seams, monkeypatch, capsys):
+    """#3125: the 14:00 call does not start while the first one runs, so nothing else would bring the day back."""
+    answers = [_Resp(409, {"error": "busy"}), _Resp(202, {"job_id": "j1"}), _Resp(202, {"job_id": "j1"})]
+    jobs = iter([{"status": "error", "error": "boom"}, {"status": "done"}])
+    posts: list[str] = []
+    monkeypatch.setattr(cli.httpx, "post", lambda url, **kw: posts.append(url) or answers[len(posts) - 1])
+    monkeypatch.setattr(cli.httpx, "get", lambda url, **kw: _Resp(200, {"idle": True} if url.endswith("/api/idle")
+                                                                  else {"job": next(jobs)}))
+    _at(monkeypatch, 13, 10)
+    assert cli.main(["earnings-record"]) == 0 and len(posts) == 3
+    posts.clear()
+    assert cli.main(["earnings"]) == 1 and len(posts) == 1
+
+
+def test_a_daily_record_that_failed_until_new_yorks_open_is_a_failure(seams, monkeypatch, capsys):
+    seams["job"] = {"status": "error", "error": "boom"}
+    _at(monkeypatch, 14, 20)
+    monkeypatch.setattr(cli.time, "sleep", lambda s: _at(monkeypatch, 14, 31))
+    assert cli.main(["earnings-record"]) == 1 and len(seams["posts"]) == 1
+
+
+def test_a_daily_record_stopped_by_hand_is_not_asked_for_again(seams, monkeypatch, capsys):
+    seams["job"] = {"status": "cancelled"}
+    _at(monkeypatch, 13, 10)
+    assert cli.main(["earnings-record"]) == 1 and len(seams["posts"]) == 1
+
+
 def test_the_daily_record_stops_asking_at_new_yorks_open_or_its_deadline(seams, monkeypatch, capsys):
     monkeypatch.setattr(cli.ledger, "d01_has_session", lambda session, ticker: False)
     _at(monkeypatch, 14, 31)
