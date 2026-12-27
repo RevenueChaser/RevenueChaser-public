@@ -258,6 +258,7 @@ _HIGHER_BY = re.compile(rf"\b(?:(?P<up>higher)|(?P<down>lower)) by\s*{_ABOUT}$",
 #: A profit's name: its figure in brackets is a loss, which a cost's or a payment's is not. A name that says "loss" has the side in it, and a tax is a cost.
 _PROFIT = re.compile(r"\b(?:income|earnings|profit|eps|ebitda|ebit|ffo|cash flows?|margins?)\b", re.I)
 _NO_PROFIT = re.compile(r"\bloss|(?<!before )\bincome tax|\btax(?:es)? (?:expense|provision|benefit|rate)|\bexpense|\bcosts?\b", re.I)
+_PERIOD_NAME = re.compile(r"\b(?:Q[1-4]|[1-4]Q)(?:\s?['’]?\d\d)?\b|\b(?:FY\s?)?20[1-3]\d\b|\bFY\s?\d\d\b", re.I)
 _OR_LOSS = re.compile(r"\(\s*loss(?:es)?\s*\)", re.I)
 #: What the company says it does to its guide ("we are lowering our full-year outlook"), by the direction that denies, and the words
 #: that speak for that direction after all. "Increased uncertainty ... outlook" and "after raising guidance in July" say neither.
@@ -265,8 +266,8 @@ _OTHER_WAY = {side: (re.compile(rf"\b(?:we|company|management)(?:['’](?:re|ve)
                              r"(?:our|its|the) (?:[\w'’-]+ ){0,6}?(?:guidance|outlook|forecast)\b", re.I),
                   re.compile(rf"\b(?:{words})", re.I))
            for side, verbs, words in (
-               ("raise", "lower(?:ed|s|ing)?|reduc(?:e|ed|es|ing)|cut(?:s|ting)?|trim(?:s|med|ming)?", "rais|increas|lift|higher|above|better|improv|cost|expens|capital|capex"),
-               ("cut", "rais(?:e|ed|es|ing)|increas(?:e|ed|es|ing)|lift(?:ed|s|ing)?", "lower|reduc|cut|trim|below|down|weak|less|worse|cost|expens|capital|capex"))}
+               ("raise", "lower(?:ed|s|ing)?|reduc(?:e|ed|es|ing)|cut(?:s|ting)?|trim(?:s|med|ming)?", "rais|increas|lift|higher|above|better|improv|cost|expens|capital|capex|loss|tax|charge"),
+               ("cut", "rais(?:e|ed|es|ing)|increas(?:e|ed|es|ing)|lift(?:ed|s|ing)?", "lower|reduc|cut|trim|below|down|weak|less|worse|cost|expens|capital|capex|loss|tax|charge"))}
 #: The same period of last year, the one comparison a key number's ``change`` may have.
 _LAST_YEAR = re.compile(
     r"year[- ](?:over|on)[- ]year|\by/?o/?y\b|(?:prior|last|previous)[- ](?:fiscal )?year(?![- ]end)|"
@@ -930,19 +931,19 @@ def _as_written(field: str, item: dict, src: dict[str, tuple[str, str]]) -> dict
 
 def _losses(item: dict, *keys: str) -> dict:
     """An item whose profit the quote writes as a loss, "$(5.2) million" or a first figure "($0.26)", and the model gave without the
-    minus, with it. A remark in brackets is no loss: "$1.09 billion ($2.54 per share)", "gross profit was $50 million (45.2%)"."""
+    minus, with it, and so the figure beside it. A remark in brackets is no loss: "$1.09 billion ($2.54 per share)", "gross profit was $50 million (45.2%)"."""
     name = _OR_LOSS.sub(" ", item.get("name") or item.get("metric") or "")
     if not _PROFIT.search(name) or _NO_PROFIT.search(name):
         return item
     quote, lost, sure = item["quote"], [], False
     for k in keys:
-        at = _figure(item[k], quote, "%" in item["unit"], unit=item["unit"]) if item[k] is not None and item[k] > 0 else None
+        at = _figure(abs(item[k]), quote, "%" in item["unit"], unit=item["unit"]) if item[k] else None
         opened = at and re.search(r"([$€£]\s*)?\(\s*([$€£]\s*)?$", quote[:at.start()])
         # the same figure once more behind the brackets stands on both sides: "$(2) - $2 million"
-        if opened and re.match(r"\s*%?\s*\)", quote[at.end():]) and not _figure(item[k], quote[at.end():], "%" in item["unit"], unit=item["unit"]):
+        if opened and re.match(r"\s*%?\s*\)", quote[at.end():]) and not _figure(abs(item[k]), quote[at.end():], "%" in item["unit"], unit=item["unit"]):
             lost.append(k)
-            sure = sure or bool(opened[1] or opened[2] and not re.search(r"\d", quote[:at.start()]))
-    out = {**item, **{k: -item[k] for k in lost}} if sure else item
+            sure = sure or bool(item[k] < 0 or opened[1] or opened[2] and not re.search(r"\d", _PERIOD_NAME.sub("", quote[:at.start()])))
+    out = {**item, **{k: -abs(item[k]) for k in lost}} if sure else item
     low, high = keys[:2]
     return {**out, low: out[high], high: out[low]} if out is not item and None not in (out[low], out[high]) and out[low] > out[high] else out
 
@@ -1249,7 +1250,9 @@ def _last_years(name: str, value: float | None, prior: float, unit: str, quote: 
         return None
     lost = "loss" in f"{name} {quote[:figure.start()]}".lower() or quote[:figure.start()].endswith("(") or value < 0
     then_lost = "loss" in between.lower() or re.search(r"[$€£]\s*\($|negative[ $€£]*$", between) or (
-        between.rstrip(" $€£").endswith("(") and quote[at.end():].lstrip().startswith(")")) or prior < 0
+        # both figures in the same brackets, the first one no loss: a remark on each ("$104 million ($0.52)"), see _losses
+        between.rstrip(" $€£").endswith("(") and quote[at.end():].lstrip().startswith(")")
+        and not (value > 0 and quote[:figure.start()].rstrip(" $€£").endswith("("))) or prior < 0
     if lost and not then_lost and (")" in between or re.search(r"income|profit|earnings", between, re.I)):
         return None                                                         # a loss beside last year's profit
     if then_lost and not lost:

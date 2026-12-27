@@ -175,6 +175,7 @@ def test_a_direction_whose_own_quote_says_the_other_side_is_dropped():
     assert direction("raise", eps_up, quote="despite lower near-term expectations for our heritage operations") == "raise"
     assert direction("raise", eps_up, quote="With reduced tariff exposure, we are lifting our full-year outlook") == "raise"
     assert direction("raise", eps_up, quote="we are lowering our full-year cost guidance") == "raise"
+    assert direction("raise", eps_up, quote="we are reducing our full-year net loss outlook") == "raise"
     assert direction("cut", eps_down, quote="Given the increased uncertainty, we are taking a more cautious outlook") == "cut"
     assert direction("cut", eps_down, quote="After raising guidance in July, we now see EPS of $2, below that outlook") == "cut"
 
@@ -183,6 +184,10 @@ def test_a_direction_whose_own_quote_says_the_other_side_is_dropped():
     ("Net income (loss)", "Net income was $(5.2) million compared to $(2.0) million last year", 5.2, 2.0, (-5.2, -2.0)),
     ("Net income (loss)", "Net income was $(5.2) million compared to $2.0 million last year", -5.2, None, (-5.2, None)),
     ("Diluted EPS", "Diluted EPS was ($0.26) compared to ($0.10) last year", 0.26, 0.10, (-0.26, -0.10)),
+    ("Diluted EPS", "Q3 2026 diluted EPS was ($0.26) compared to ($0.10) last year", 0.26, 0.10, (-0.26, -0.10)),
+    ("Diluted EPS", "Q3 2026 diluted EPS was ($0.26) compared to ($0.10) last year", -0.26, 0.10, (-0.26, -0.10)),
+    ("Diluted EPS", "Net income was $104 million ($0.52) compared to $90 million ($0.45) last year", 0.52, 0.45, (0.52, 0.45)),
+    ("Diluted EPS", "Diluted EPS was $1.05 compared to ($0.10) last year", 1.05, 0.10, (1.05, -0.10)),
     ("Income before tax", "Income before tax was $(5.2) million compared to $(2.0) million last year", 5.2, 2.0, (-5.2, -2.0)),
     ("Income tax expense", "Income tax expense was $(5.2) million compared to $(2.0) million last year", 5.2, 2.0, (5.2, 2.0)),
     # a name that says "loss" has the side in it, and brackets around a remark are none around the figure
