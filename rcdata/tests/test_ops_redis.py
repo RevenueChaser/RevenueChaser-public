@@ -69,6 +69,7 @@ def _script() -> dict:
     out["job_runs"] = ops.job_runs()
     out["last_builder"] = ops.last_builder_run()
     out["runs_between"] = ops.runs_between(0, 2 * 10**9)
+    out["runs_since"] = [[(r["run_id"], r["status"]) for r in ops.runs_since(0)], ops.runs_since(4e9)]
     ops.start_run("r2", "prices/serving", "hourly")
     ops.sample_uw_headers({"x-uw-daily-req-count": "355", "x-uw-req-per-minute-remaining": "9", "other": "no"}, "r2")
     ops.count_calls("uw", 2)

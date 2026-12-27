@@ -13,6 +13,7 @@ What the page gets:
 - ``chains``: the same runs grouped by chain id, newest chain first, with the chain's span and busy time. One hourly
   pass and every dataset run it caused are one chain, which is what answers "where did this hour go".
 - ``days``: runs, time and failures per day (the server's own day), newest first; the page's top strip is the first.
+  Each day is summed over **all** its runs, whatever the page size (#3050).
 - ``audit``: the RevenueChaser half of the run-record audit of step 9 (home-server #519): **a chain whose root run
   left no row of its own**, and **a row with no chain id at all**. The cross-store comparison (homesrv's own
   ``ops.db job_runs`` against these rows) is deliberately not here: neither store reads the other.
@@ -167,8 +168,20 @@ def chains(rows: list[dict]) -> list[dict]:
     return out
 
 
+def _whole_days(window: list[dict]) -> list[dict]:
+    """Every run of the days ``window`` touches, as :func:`days` reads them. The window ends at the page size, so its
+    oldest day is cut, and on a busy day that is the only day there is: 3 failures shown of 30 (#3050)."""
+    from revenuechaser.rcdata import ops
+    starts = [float(r["started_at"]) for r in window if r.get("started_at") is not None]
+    if not starts:
+        return []
+    midnight = datetime.fromtimestamp(min(starts)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return [{**r, "duration_s": _seconds(r["started_at"], r["finished_at"])}
+            for r in ops.runs_since(midnight.timestamp())]
+
+
 def days(rows: list[dict]) -> list[dict]:
-    """Runs, time and failures per day over the rows read, newest day first. ``seconds`` is the sum of the runs that
+    """Runs, time and failures per day over ``rows``, newest day first. ``seconds`` is the sum of the runs that
     finished that day's start: a run still going adds nothing, so the figure never grows by guessing."""
     out: dict[str, dict] = {}
     for r in rows:
@@ -214,22 +227,22 @@ def audit(rows: list[dict], exists=None) -> dict:
 def read(limit=DEFAULT_LIMIT, problems: bool = False, query=None) -> dict:
     """What ``/api/runs`` returns: the newest ``limit`` runs, the chains they make, the per-day totals and the audit.
 
-    The two filters are applied to the window that was read, and the payload says how big that window was
+    The two filters are applied to the window that was read (the day totals are not cut by either), and the payload says how big that window was
     (``read``), so "0 problem runs" can never be read as "nothing ever failed". A store with no rows, or one that
     cannot be read at all, is an empty page with ``ok`` false: the Runs tab is a view, never a monitor.
     """
     limit, problems, query = clamp_limit(limit), bool(problems), clean_query(query)
     try:
         from revenuechaser.rcdata import ops
-        stored = ops.recent_runs(limit)
+        window = [view_row(r) for r in ops.recent_runs(limit)]
+        whole = _whole_days(window)
     except Exception as exc:  # noqa: BLE001 — a missing or busy ops store is an empty page, not a 500
         logger.debug("runs: the run log could not be read", exc_info=True)
         return {"rows": [], "chains": [], "days": [], "audit": audit([], exists=set()), "total": 0, "shown": 0,
                 "read": 0, "limit": limit, "problems": problems, "query": query, "ok": False,
                 "error": str(exc)[:200]}
-    window = [view_row(r) for r in stored]
     rows = [r for r in window if matches(r, problems, query)]
-    return {"rows": rows, "chains": chains(rows), "days": days(window), "audit": audit(window),
+    return {"rows": rows, "chains": chains(rows), "days": days(whole), "audit": audit(window),
             "total": len(window), "shown": len(rows), "read": len(window), "limit": limit,
             "problems": problems, "query": query, "ok": True}
 

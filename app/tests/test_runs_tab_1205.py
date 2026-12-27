@@ -7,7 +7,9 @@ is written through ``ops``, so the test runs on whichever backend CI configures.
 """
 from __future__ import annotations
 
+import re
 import time
+from datetime import datetime
 
 import pytest
 
@@ -132,6 +134,26 @@ def test_the_day_strip_counts_runs_time_and_failures_per_day():
     assert today["day"] > yesterday["day"], "newest day first"
 
 
+def _store_day(noon, n, *, failed, prefix):
+    """``n`` one-second runs around ``noon``, the oldest ``failed`` of them failed, as the store holds them."""
+    ops.put_rows("job_runs2", [
+        {"run_id": f"{prefix}{i:03d}", "dataset": "a", "job": None, "trigger": "schedule", "pid": 1, "host": "box",
+         "started_at": noon + i, "finished_at": noon + i + 1.0, "status": "failed" if i < failed else "ok",
+         "error": None, "counts": None, "params": None} for i in range(n)])
+
+
+@pytest.mark.parametrize("limit", [runview.DEFAULT_LIMIT, 10, runview.MAX_LIMIT])
+def test_a_day_is_summed_over_all_its_runs_whatever_the_page_size(limit):
+    """#3050: 26 Dec 2026 had 763 runs and 30 failures; the default page said 199 and 3."""
+    noon = datetime(2026, 11, 18, 12).timestamp()
+    _store_day(noon - DAY, 5, failed=1, prefix="y")
+    _store_day(noon, runview.DEFAULT_LIMIT + 30, failed=30, prefix="t")
+    got = runview.read(limit=limit)
+    assert got["read"] == min(limit, runview.DEFAULT_LIMIT + 35)
+    today = got["days"][0]
+    assert (today["day"], today["runs"], today["failed"], today["seconds"]) == ("2026-11-18", 230, 30, 230.0)
+
+
 # ── the record audit (the RC half of home-server #519) ────────────────────────
 
 def test_a_chain_whose_own_run_left_no_row_is_counted():
@@ -230,6 +252,15 @@ def test_a_cancelled_dashboard_run_counts_as_a_bad_one():
 
 
 # ── the page ──────────────────────────────────────────────────────────────────
+
+def test_every_status_that_is_a_problem_is_red_on_the_page(client):
+    """#3050: a ``failed`` run had the plain colour of any other; only the word said that it failed."""
+    html = client.get("/view/runs").get_data(as_text=True)
+    colour = {name: rule for names, rule in re.findall(r"^((?:\.s-\w+,?)+)\{color:var\(--(\w+)\)\}", html, re.M)
+              for name in names.replace(".s-", "").split(",")}
+    assert {s: colour.get(s) for s in runview.BAD} == dict.fromkeys(runview.BAD, "red")
+    assert colour["ok"] == colour["done"] == "green" and colour["skipped"] == "muted"
+
 
 def test_the_page_shows_the_day_strip_the_steps_column_and_the_chain_switch(client):
     html = client.get("/view/runs").get_data(as_text=True)

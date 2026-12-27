@@ -676,6 +676,12 @@ def recent_runs(limit: int = 200) -> list[dict]:
     return out
 
 
+def runs_since(since: float) -> list[dict]:
+    rows = _fetch("job_runs2", _client().zrangebyscore(_key("job_runs2"), float(since), "+inf"))
+    rows.sort(key=lambda r: (r["started_at"] or 0.0, r["run_id"]))
+    return [{c: r[c] for c in ("run_id", "started_at", "finished_at", "status")} for r in rows]
+
+
 def runs_exist(run_ids) -> set[str]:
     """Which of ``run_ids`` have a ``job_runs2`` row (#1205). One read per id, which is a handful: the caller asks
     for the chain roots of one page, not for the log."""

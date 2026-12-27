@@ -1646,6 +1646,14 @@ def recent_runs(limit: int = 200) -> list[dict]:
 
 
 @_routed
+def runs_since(since: float) -> list[dict]:
+    """Every writer's runs that started at or after ``since`` (epoch seconds), oldest first, without their blobs:
+    ``run_id``, ``started_at``, ``finished_at``, ``status``. What the Runs tab sums a whole day over (#3050)."""
+    return _select("SELECT run_id, started_at, finished_at, status FROM job_runs2 WHERE started_at >= ? "
+                   "ORDER BY started_at, run_id", (float(since),))
+
+
+@_routed
 def runs_exist(run_ids) -> set[str]:
     """Which of ``run_ids`` have a ``job_runs2`` row. The chain audit asks the store rather than the page it read,
     so a chain whose root run started before the page's window is not reported as a run with no record (#1205)."""
