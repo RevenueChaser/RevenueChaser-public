@@ -1,11 +1,11 @@
-"""The third question on a call (#2719): what has been seen since the quarter ended, what does not repeat, and whether the guide
-is careful. The instructions and the check are in :mod:`rcdata.call_third`; no board reads the answers.
+"""The third question on a call (#2719): what has been seen since the quarter ended, what does not repeat, and where in its guide
+the company says it will land. The instructions and the check are in :mod:`rcdata.call_third`; no board reads the answers.
 
 **The scope and the call** are those of ``earnings.call``; the message is that question's own call text without the release, with the
 quarter's last day and the day of the report above it when Alpha Vantage's calendar names the call's quarter as the newest one. The
 two days stay out of the staleness hash, so a calendar that comes later asks nothing again. The first pass over the held calls waits
 for ``reread`` like every question. ``read`` on each answer says when it was read: R8 may use only what was read before the
-company's next report. It is written by the writer of ``earnings.call`` (one Settings job for the three).
+company's next report. It is written by the writer of ``earnings.call`` (one Settings job for the four).
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from . import earnings_call
 from .questions import Input, Question, register
 
 ID = "earnings.call_third"
-#: ``evren.MIN_OUTPUT_TOKENS``; a full reply is about 400.
+#: ``evren.MIN_OUTPUT_TOKENS``; the longest of 60 took under 2,000 (27 Dec 2026).
 MAX_TOKENS = 4_096
 
 

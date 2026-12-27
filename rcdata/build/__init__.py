@@ -141,6 +141,10 @@ _earnings_second.register_all()
 from .sec_reads import earnings_third as _earnings_third  # noqa: E402
 
 _earnings_third.register_all()
+# ``earnings.call_change`` (#2719): that call beside the one of the quarter before; no board shows it either.
+from .sec_reads import earnings_change as _earnings_change  # noqa: E402
+
+_earnings_change.register_all()
 # ``earnings.hard.*`` (#2889): the analysts' hard questions, two reads of their turns and a third of what both kept.
 from .sec_reads import earnings_hard as _earnings_hard  # noqa: E402
 
