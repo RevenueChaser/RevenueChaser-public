@@ -549,7 +549,8 @@ def _pass_mode(ds, mode: str, stage: str | None) -> tuple[str, str | None]:
     """``(mode, why not)`` for the split passes (avo, 24 Nov 2026: a storage fetch timer always on, a storage build
     timer he switches). ``fetch``: a ``full`` source is queued as ``parquet``, so the pass never builds DuckDB.
     ``build``: only a ``full`` source whose newest check is a Parquet stage is queued, and as ``full``: the build of
-    what the fetch timer staged, at no provider call (the raw file is the resume marker).
+    what the fetch timer staged, at no provider call (the raw file is the resume marker). ``enqueue_due`` adds the one
+    build that waits for no stage (:func:`rules_moved`).
 
     The gap ceiling (#1532) reaches only the build pass: it takes an overdue stage whatever the mode says. The fetch
     pass never waits for a build (avo, 28 Nov 2026: "fetch her zaman devam etmeli build acik olmasa bile"); it
@@ -604,7 +605,7 @@ def enqueue_due(datasets: dict | None = None, stage: str | None = None,
                 out.append((name, f"not due (held: {ops.switch_words(*held)})", None, False))
                 continue
             mode = ops.dataset_mode(name, datasets[name].kind)   # #527: a source's own mode wins over its kind's
-            # The two reasons a pass builds what is waiting instead of fetching (#1532, avo 25 Nov 2026): the gap
+            # Two reasons a pass builds what is waiting instead of fetching (#1532, avo 25 Nov 2026): the gap
             # ceiling (staged more than STAGE_GAP_MAX_H hours ago), and a long model read's own stage, which this
             # pass staged rather than build in one turn. A ``--no-duckdb`` run leaves the serving file as it was,
             # so only a build ends the gap. ``off`` is left alone: that switch is avo's word that this source is
