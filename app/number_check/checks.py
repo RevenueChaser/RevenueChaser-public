@@ -122,13 +122,15 @@ def _year(con):
                   for ticker, field, whole, parts in con.execute(_YEARS).fetchall() if whole]
 
 
-#: Under this many holders one filer's odd line moves the value per share, and a right number would be named.
-HOLDERS = 50
+#: The price is the median of at least this many filers. A sum follows one filer that writes thousands for dollars: FLQM's
+#: value over its shares gave +88,908 % where its price rose 5.8 % (the first run, 27 Dec 2026).
+FILERS = 5
 _SPLITS = (1.5, 1 / 1.5, 1.25, .8, *range(1, 101), *(1 / n for n in range(2, 101)))
 
 
 def _price_delta(con):
-    """13F's Price Δ = the change of the stored value per share the board shows, first to last quarter (#2988)."""
+    """13F's Price Δ = the change of the price the filers themselves reported, first to last quarter (#2988). Theirs is the
+    median value per share over the filers that hold the name among their 25 largest."""
     from revenuechaser.app import runners
     from revenuechaser.core.reporting_common import payload_path
     path = payload_path(runners.SEC_13F_LATEST)
@@ -137,8 +139,9 @@ def _price_delta(con):
     at, shares = page["cols"].index("price_delta"), {c[3:]: i for i, c in enumerate(page["cols"]) if c.startswith("sh_")}
     first, last = min(shares), max(shares)
     held = {(ticker, period): rest for ticker, period, *rest in con.execute(
-        """SELECT ticker, strftime(period, '%Y-%m-%d'), CAST(value AS DOUBLE), CAST(shares AS DOUBLE)
-           FROM ownership.sec13f_ticker_period WHERE value > 0 AND shares > 0 AND holders >= ?""", [HOLDERS]).fetchall()}
+        """SELECT h.ticker, strftime(h.period, '%Y-%m-%d'), median(h.value / h.shares), CAST(any_value(t.shares) AS DOUBLE)
+           FROM ownership.sec13f_filer_holdings h JOIN ownership.sec13f_ticker_period t USING (ticker, period)
+           WHERE h.value > 0 AND h.shares > 0 AND t.shares > 0 GROUP BY 1, 2 HAVING count(*) >= ?""", [FILERS]).fetchall()}
     rows = []
     for ticker, _, _, cells, *_ in page["rows"]:
         shown, ends = cells[at][1], [(cells[shares[q]][1], held.get((ticker, q))) for q in (first, last)]
@@ -147,8 +150,8 @@ def _price_delta(con):
         # A closed quarter keeps its cell when a build restates it, so the board's shares can be another count.
         if any(min(_off(n / filed, k) for k in _SPLITS) > .02 for n, (_, filed) in ends):
             continue
-        (n0, (v0, _)), (n1, (v1, _)) = ends
-        right = ((v1 / n1) / (v0 / n0) - 1) * 100
+        before, now = (price * filed / n for n, (price, filed) in ends)          # on the board's share basis: a split divides both
+        right = (now / before - 1) * 100
         rows.append(Row(ticker, f"{shown:+.1f} %", f"{right:+.1f} %", abs(shown - right)))
     return as_of, rows
 
@@ -270,7 +273,7 @@ class Truth(NamedTuple):
 TRUTHS = (
     Truth("market_cap", "All boards", "Market cap", _market_cap, ("prices", "spine"), .01, .10, 2400, 5, open_issue=2987),
     Truth("year", "Fundamentals", "Year against its quarters", _year, ("fundamentals", "spine"), .05, .05, 3000, None, open_issue=2992),
-    Truth("price_delta", "SEC 13F", "Price Δ", _price_delta, ("ownership",), 25, .05, 1800, 5),
+    Truth("price_delta", "SEC 13F", "Price Δ", _price_delta, ("ownership",), 10, .05, 1800, 5),
     Truth("spx", "SPX Gamma", "One-day range", _spx, (), .10, 1, 1, 5),
     Truth("radar", "Earnings Radar", "Report day", _radar, ("fundamentals",), 0, .5, 10, 5),
     Truth("funds", "Credit Report", "Fund total", _funds, ("ownership",), .20, 1, 20, 200),

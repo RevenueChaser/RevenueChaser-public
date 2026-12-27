@@ -151,12 +151,16 @@ def options(front=date(2026, 12, 28), sessions=1) -> None:
 
 
 def holdings() -> None:
-    def held(value, holders=60):
-        return {"value": value, "shares": 1.0, "holders": holders}
-    ownership_fixture.serve_13f({
-        "ZQAA": {"2026-06-30": held(100.0), "2026-09-30": held(52.0)}, "ZQBB": {"2026-06-30": held(100.0), "2026-09-30": held(110.0)},
-        "ZQCC": {"2026-06-30": held(100.0), "2026-09-30": held(100.0)}, "ZQDD": {"2026-06-30": held(100.0, 12), "2026-09-30": held(100.0)}})
-    store("ownership", ("CREATE TABLE fund_debt_holding (quarter TEXT, value_usd DOUBLE)",),
+    first, last = "2026-06-30", "2026-09-30"
+    ownership_fixture.serve_13f({t: {q: {"value": 100.0, "shares": 1.0} for q in (first, last)} for t in ("ZQAA", "ZQBB", "ZQCC", "ZQDD")})
+    filers = {"ZQAA": ([100] * 5, [52] * 5),
+              "ZQBB": ([100, 100, 100, .1, .1], [110] * 5),            # two filers wrote thousands for dollars in the first quarter
+              "ZQCC": ([100] * 5, [100] * 5),                          # the board's first count is not the filed one: restated since
+              "ZQDD": ([100] * 5, [100] * 4)}                          # too few filers for a median
+    store("ownership", ("CREATE TABLE sec13f_filer_holdings (cik TEXT, period DATE, ticker TEXT, shares DOUBLE, value DOUBLE)",),
+          ("INSERT INTO sec13f_filer_holdings VALUES (?, ?, ?, 3, ?)", [
+              [str(n), q, t, 3 * price] for t, both in filers.items() for q, prices in zip((first, last), both) for n, price in enumerate(prices)]),
+          ("CREATE TABLE fund_debt_holding (quarter TEXT, value_usd DOUBLE)",),
           ("INSERT INTO fund_debt_holding VALUES (?, ?)", [["2025q4", 1e9], ["2026q1", 6e9], ["2026q1", 4e9], ["2026q2", 4e9], ["2026q3", 9e9]]))
 
 
