@@ -8,7 +8,10 @@ from datetime import date
 import pytest
 
 from revenuechaser.module_spx_gamma import chain_day
+from revenuechaser.module_spx_gamma.chains import delta25_skew, normalize_option_chain
+from revenuechaser.module_spx_gamma.dealer_book import bs_greeks
 from revenuechaser.module_spx_gamma.normalize import normalize_snapshot
+from revenuechaser.rcdata.build.options import ibkr_spx_chain
 
 EVE, FRIDAY = date(2026, 12, 17), date(2026, 12, 18)
 SPOT, WEIGHTED, PM = 6800.0, 0.12, 0.20
@@ -42,6 +45,32 @@ def test_a_strike_without_spxw_does_not_give_the_range_its_volatility():
         if r["strike"] == SPOT:
             r["call_pm_iv"] = r["put_pm_iv"] = None
     assert chain_day.raw(EVE, rows)["vol_term_structure"]["data"][0]["volatility"] == pytest.approx(PM)
+
+
+def test_a_far_spxw_strike_does_not_replace_the_volatility_at_the_money():
+    rows = _rows(None)
+    rows[0]["call_pm_iv"] = 0.4                  # 500 points below spot, the only SPXW listed
+    assert chain_day.raw(EVE, rows)["vol_term_structure"]["data"][0]["volatility"] == pytest.approx(WEIGHTED)
+
+
+def test_the_skew_on_a_shared_expiry_is_the_one_of_spxw_alone():
+    """The strike at 25 delta moves with the volatility: the mean delta of both classes picks it too near the spot."""
+    def chain(shared: bool) -> list[dict]:
+        rows = _rows(PM)
+        for r in rows:
+            smile = 0.0001 * (SPOT - r["strike"])
+            years = 1 / 365
+            for side, right in (("call", "C"), ("put", "P")):
+                own = PM + smile
+                iv = WEIGHTED + smile if shared else own
+                r[f"{side}_iv"], r[f"{side}_pm_iv"] = iv, own
+                forward = SPOT * math.exp(ibkr_spx_chain.R * years)
+                r[f"{side}_delta"] = bs_greeks(forward, r["strike"], years, iv, right)["delta"] * r[f"{side}_oi"] * 100
+        return rows
+    shared, alone = (delta25_skew(normalize_option_chain(chain_day.raw(EVE, chain(s))["option_chain"]))
+                     for s in (True, False))
+    assert (shared["put_strike"], shared["call_strike"]) == (alone["put_strike"], alone["call_strike"])
+    assert shared["skew"] == pytest.approx(alone["skew"]) and shared["skew"] > 0
 
 
 def test_the_structures_are_priced_on_spxw_and_the_book_keeps_the_weighted_volatility():

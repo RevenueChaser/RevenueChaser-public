@@ -20,7 +20,7 @@ variance risk premium, realized vol, the intraday flows, the 30-minute SPY bars 
 are **ours** (``core/gex.py``'s rule, owner's K2), never UW's ``gex-levels``.
 
 The chain carries no quotes per contract on this table: the contracts built for the structures, the skew and the dealer
-book are one per strike and side with SPXW's IV (the dealer book: the OI-weighted IV) and the mean delta, so their prices come out "modeled"
+book are one per strike and side with SPXW's IV and delta (the dealer book: the OI-weighted IV), so their prices come out "modeled"
 (``chains.normalize_option_chain``, owner's K4).
 """
 from __future__ import annotations
@@ -34,6 +34,7 @@ from ..core import calendar, gex
 from ..core.gex_profile import cumulative_crossings, nearest_crossing
 from . import store_reads
 from .brier import target_day
+from .dealer_book import bs_greeks
 from .expected_move import trading_day_iv
 
 ORIGIN = "chain"
@@ -42,6 +43,7 @@ SNAPSHOT_AT = dtime(16, 15)        # the chain's quote time on its session, New 
 LOOK_BACK_SESSIONS = 5             # how far a Fetch walks back for the newest session the chain holds
 MAGNET_BAND = 0.05                 # the magnet is the largest |net gamma| within this share of spot
 MAX_PAIN_EXPIRIES = 12
+PM_ATM_BAND = 0.01                 # SPXW's at-the-money IV is one within this share of spot; else the weighted one is read
 SKEW_DAYS = {"1m": 30, "3m": 90}
 
 
@@ -145,8 +147,8 @@ def _atm_iv(rows: list[dict], spot: float) -> float | None:
 
     SPXW's own where the expiry lists it: a monthly SPX settles at the open, so on the eve of a third Friday the IV
     weighted over both prices little more than the night (#3015)."""
-    for fields in (("call_pm_iv", "put_pm_iv"), ("call_iv", "put_iv")):
-        have = [r for r in rows if any(r.get(f) for f in fields)]
+    for fields, reach in ((("call_pm_iv", "put_pm_iv"), PM_ATM_BAND * spot), (("call_iv", "put_iv"), math.inf)):
+        have = [r for r in rows if any(r.get(f) for f in fields) and abs(float(r["strike"]) - spot) <= reach]
         if have:
             r = min(have, key=lambda x: abs(float(x["strike"]) - spot))
             ivs = [float(r[f]) for f in fields if r.get(f)]
@@ -176,9 +178,10 @@ def max_pain(rows: list[dict]) -> float | None:
 def _contracts(rows: list[dict], expiry: date) -> dict:
     """One contract per strike and side of ``expiry`` in UW's option-contract shape (no quote: priced as modeled).
 
-    It is priced as the SPXW it is named, on SPXW's own IV where there is one (#3015). ``book_iv`` is the IV of the open
+    It is priced as the SPXW it is named, on SPXW's own IV where there is one (#3015); on an expiry it shares with SPX
+    its delta follows from that IV, because the stored one is the mean of both. ``book_iv`` is the IV of the open
     interest it carries, which is both classes': the dealer book sums that."""
-    from ..rcdata.build.options.ibkr_spx_chain import occ_symbol
+    from ..rcdata.build.options.ibkr_spx_chain import R, occ_symbol
 
     data = []
     for r in rows:
@@ -188,10 +191,15 @@ def _contracts(rows: list[dict], expiry: date) -> dict:
             oi, iv = r.get(f"{side}_oi"), r.get(f"{side}_iv")
             if not oi or not iv:
                 continue
+            pm, delta = r.get(f"{side}_pm_iv"), _f(r.get(f"{side}_delta")) / (oi * 100)
+            if pm and not math.isclose(pm, iv, rel_tol=1e-6):
+                years = r["dte_days"] / 365
+                own = bs_greeks(float(r["spot"]) * math.exp(R * years), float(r["strike"]), years, pm, right)
+                delta = own["delta"] if own else delta
             data.append({"option_symbol": occ_symbol("SPXW", expiry.strftime("%Y%m%d"), right, float(r["strike"])),
-                         "implied_volatility": r.get(f"{side}_pm_iv") or iv, "book_iv": iv, "open_interest": oi,
+                         "implied_volatility": pm or iv, "book_iv": iv, "open_interest": oi,
                          "volume": r.get(f"{side}_volume"),
-                         "delta": _f(r.get(f"{side}_delta")) / (oi * 100)})
+                         "delta": delta})
     return {"data": data}
 
 
