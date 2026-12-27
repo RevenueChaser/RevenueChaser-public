@@ -1,8 +1,8 @@
 # Plan — DeepSeek off-peak gate
 
 DeepSeek bills peak hours at **2×** the off-peak rate. This plan makes the
-optional LLM steps of the Relatedness board (profile extraction and theme naming;
-`module_relatedness` is the only caller of `core/providers/deepseek.py`) run
+optional LLM steps of the Relatedness board (profile extraction and theme naming) and,
+since #894, the SEC reading service (`rcdata/build/sec_reads/`) run
 **off-peak only**, stop automatically at the peak boundary, and resume on the
 next off-peak run. It is deliberately small: a gate, not a scheduler.
 

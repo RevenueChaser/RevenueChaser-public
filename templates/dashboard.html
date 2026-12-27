@@ -253,11 +253,11 @@ button:disabled{opacity:.5;cursor:default}
     <button id="nav-toggle" class="nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false"
             aria-label="Open the board menu">☰</button>
     <span class="tab-title" id="tab-title"></span>
-    <button id="btn-refresh" title="Re-render this tab from the store (.store/raw.duckdb) — no network calls">Refresh Tab</button>
+    <button id="btn-refresh" title="Re-render this tab from the store — no network calls">Refresh Tab</button>
     <button id="btn-fetch" style="display:none" title="Fetch fresh data over the network, cache it, then re-render">Fetch</button>
     <div class="ctl" id="earnings-ctl">
       <button class="primary" id="btn-earnings-today" title="Load today's earnings">Load Earnings Today</button>
-      <button id="btn-earnings-load" title="Fetch earnings for the selected days from UW" style="display:none">Load Selected</button>
+      <button id="btn-earnings-load" title="Load earnings for the selected days from the store" style="display:none">Load Selected</button>
       <div class="range-dd" id="earnings-range-dd">
          <button class="dd-btn" id="earnings-range-btn" onclick="toggleCal('earnings-cal-popover')">Load Earnings by Day ▾</button>
         <div class="cal-popover" id="earnings-cal-popover">
@@ -324,7 +324,7 @@ var FILL_WIDTH = {'module_spx_gamma': true, 'module_earnings_radar': true, 'modu
                   // natural width it ran past a 969 px pane (avo 6 Nov 2026: "boyutu fixed olmali").
                   'module_settings': true};
 // Boards backed by .store data: Refresh drops the cached html and recomputes
-// from raw.duckdb (mirrors _STORE_REFRESHABLE in app/dashboard.py).
+// from the stores (mirrors _STORE_REFRESHABLE in app/dashboard.py).
 var STORE_BACKED = ['module_sec_13f','module_sector_rotation',
                     'module_swing_potential','module_fundamentals','module_asymmetric_growth',
                     'module_financials',
@@ -1140,7 +1140,7 @@ function _frameHasCombo(tab){
 
 function refreshTab(){
   // Refresh = drop the cached html and re-derive the board FROM THE STORE
-  // (.store/raw.duckdb) — no network. Applies to every store-backed board; the
+  // — no network. Applies to every store-backed board; the
   // ?refresh=1 query tells /view to ignore the .cache artifact and recompute.
   // Financials additionally passes the ticker in the box.
   var f = document.querySelector('.frame[data-tab="'+ACTIVE+'"]');
