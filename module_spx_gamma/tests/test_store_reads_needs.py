@@ -54,12 +54,15 @@ def test_a_past_day_not_yet_closed_asks_the_previous_session_judged_from_the_day
 
 
 def test_the_cot_asks_end_on_the_day_and_only_released_reports_are_judged(rcdata_market, asks):
-    """#227: the 20 Oct report is in the window on Thu 22 Oct but not released (no schedule row: Fri 23 Oct)."""
+    """#227: the 20 Oct report is in the window on Thu 22 Oct but not released (no schedule row: Fri 23 Oct).
+
+    CFTC's calendar is read a week further than the positions: it is published ahead, and the release that carries a
+    report can be keyed on a later report day (#3020)."""
     day = date(2026, 10, 22)
     out = store_reads.cot_tff(day)
-    for need in ("market.cot", "market.cot_release"):
+    for need, end in (("market.cot", day), ("market.cot_release", date(2026, 10, 29))):
         (_, as_of, params), = [a for a in asks if a[0] == need]
-        assert as_of == day and params["end"] == day
+        assert as_of == day and params["end"] == end
     assert out["payload"]["report_date"] == "2026-10-13"
 
 
