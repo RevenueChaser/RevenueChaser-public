@@ -226,7 +226,7 @@ def picker_payload(ticker: str) -> dict:
 
 
 def run(ticker: str, modules: list[str] | tuple[str, ...] = ("dcf",),
-        output: str = "html", use_cache: bool = True, no_fetch: bool = False,
+        output: str = "html", no_fetch: bool = False,
         assumptions: dict | None = None, peers: list[str] | None = None,
         report_path: Path | str | None = None, run_id: str | None = None, picker: bool = True) -> dict:
     """Uçtan uca Fin Research çalıştırır; rapor yolunu ve sonuçları döndürür.
@@ -258,7 +258,8 @@ def _run(ticker: str, modules, output: str, assumptions: dict | None, peers: lis
     """``run``'s body."""
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
-    # R5 (#88): the sector is the spine's (DCF bands, comps peers and the report header all read it).
+    # R5 (#88): the sector is the spine's. It sets the report header and the rule that a Financial Services company
+    # is valued on P/E only; the DCF's inputs and the peers do not come from it (#3085).
     # A name the spine lacks is Unclassified.
     from revenuechaser.core import universe as _spine
     from .engines._inputs import PE_ONLY_SECTOR

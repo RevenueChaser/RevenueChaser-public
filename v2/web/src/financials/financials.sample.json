@@ -156,7 +156,7 @@
       {
        "passed": false,
        "label": "Growth accelerating YoY",
-       "value": "11.0% → 15.0%",
+       "value": "15.0% → 11.0%",
        "threshold": "this > last"
       },
       {
