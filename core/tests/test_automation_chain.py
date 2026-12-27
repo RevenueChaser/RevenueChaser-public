@@ -327,8 +327,9 @@ def prices(monkeypatch):
     """The prices build of Wed 23 Dec 2026, whose store ends on Monday: ``held`` is what the store and the staged pull
     hold, ``builds`` when each build ran, and a build serves what is staged."""
     from revenuechaser.core import ledger
-    from revenuechaser.rcdata.build import secd
-    held = {"store": date(2026, 12, 21), "staged": date(2026, 12, 21), "rc": 0}
+    from revenuechaser.rcdata import ops
+    from revenuechaser.rcdata.build import base, secd
+    held = {"store": date(2026, 12, 21), "staged": date(2026, 12, 21), "check": base.NO_DUCKDB_NOTE, "rc": 0}
     builds = []
     c = Clock(_ams(2026, 12, 23, 12, 26))
 
@@ -340,6 +341,7 @@ def prices(monkeypatch):
     monkeypatch.setattr(A.subprocess, "run", build)
     monkeypatch.setattr(ledger, "d01_has_session", lambda session, ticker: ticker == "SPY" and held["store"] >= session)
     monkeypatch.setattr(secd, "last_session", lambda as_of=None, years=2: held["staged"])
+    monkeypatch.setattr(ops, "latest_check", lambda dataset: {"dataset": dataset, "result": "skipped", "note": held["check"]})
     return held, builds, c
 
 
@@ -357,6 +359,22 @@ def test_a_prices_build_without_the_session_builds_again_once_the_late_pull_is_s
     text = A.entry(A.FETCH_AFTER_PRICES).log_path.read_text(encoding="utf-8")
     assert "2026-12-22 was staged after the build began; building again" in text and "2026-12-22 is in" in text
     assert len(re.findall(r"^=== \S+ exit ", text, re.M)) == 1, "one end, after the second build: it frees the Fetches"
+
+
+def test_a_pull_that_is_still_being_staged_is_not_built(prices):
+    """The price file is written first and the check row last; a build between the two takes nothing."""
+    held, builds, c = prices
+    held["check"] = None
+
+    def staged(clock):
+        if clock.now >= _ams(2026, 12, 23, 13, 0):
+            held["staged"] = date(2026, 12, 22)
+        if clock.now >= _ams(2026, 12, 23, 13, 20):
+            from revenuechaser.rcdata.build import base
+            held["check"] = base.NO_DUCKDB_NOTE
+    c.hook = staged
+    assert A.run_task(A.FETCH_AFTER_PRICES, clock=c, sleep=c.sleep) == 0
+    assert len(builds) == 2 and builds[1] >= _ams(2026, 12, 23, 13, 20)
 
 
 def test_a_prices_build_with_the_session_ends_at_once(prices):
