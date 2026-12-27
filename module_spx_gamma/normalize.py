@@ -277,7 +277,8 @@ def normalize_realized_vol(payload: dict | None) -> dict | None:
     """The day's own 30-day implied vol (``iv30``) and the newest realized vs implied pair — series oldest-first.
 
     UW writes the realized vol on the row of the day its 30 days began, beside the implied vol quoted that day, so the
-    newest rows have no realized vol and the pair is about a month older than ``iv30`` (#3045)."""
+    newest rows have no realized vol and the pair is about a month older than ``iv30`` (#3045). Both come from this file, so the
+    page compares like with like; UW's ``iv_rank.json`` can differ from it (5 Nov 2026: 11.2 % against 21.1 %)."""
     if not payload or "data" not in payload:
         return None
     quoted = [r for r in payload["data"] if to_float(r.get("implied_volatility")) is not None]

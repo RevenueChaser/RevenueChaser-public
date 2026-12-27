@@ -59,7 +59,9 @@ def test_a_job_that_starts_at_the_end_of_the_wait_still_gets_its_own_time(monkey
 
 
 @pytest.mark.parametrize("board, name", [*sorted(ROWS.items()), ("news", "RC-News-Fetch-Hourly"),
-                                         ("news-sentiment", "RC-News-Sentiment-Hourly")])
+                                         ("news-sentiment", "RC-News-Sentiment-Hourly"),
+                                         *((b, next(e.name for e in automations.REGISTRY if e.args[-1:] == (b,)))
+                                           for b in ("portfolio", "relatedness"))])
 def test_wait_and_job_together_end_inside_the_unit_limit(board, name):
     limit = automations.entry(name).settings.limit_minutes
     assert cli._BOARD_WAIT_S[board] + cli._BOARD_JOB_S.get(board, cli._JOB_S) < (limit - 1) * 60

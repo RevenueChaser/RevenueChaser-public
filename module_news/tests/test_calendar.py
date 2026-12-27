@@ -162,6 +162,7 @@ def test_a_day_whose_every_event_was_retired_shows_no_highlight():
     ("PPI, M/M%", "report", "0.1%", None, "no forecast published"),
     ("FOMC Minutes", "report", None, None, "No decision is made today."),
     ("FOMC Meeting", "fomc", None, None, "The Fed's rate decision"),
+    ("Interest Rate", "report", None, None, "The Fed's rate decision"),
     ("Non Farm Payrolls", "report", None, None, "monthly change in non-farm payrolls"),
     ("Inflation Rate YoY", "report", None, None, "Measures the change in consumer prices;"),
     ("Core Inflation Rate YoY", "report", None, None, "excluding food and energy"),
@@ -192,6 +193,6 @@ def test_the_headline_figure_wins_a_tie_in_one_minute_whatever_the_order_of_the_
     monkeypatch.setattr(cal.rawstore, "write_rows", lambda table, rows, **k: kept.extend(rows))
     for order in (names, names[::-1]):
         events = [{"event_ts": T0, "event": n, "type": "report", "importance": 3} for n in order]
-        monkeypatch.setattr(cal.store_reads, "live_events_in_window", lambda *a, **k: events)
+        monkeypatch.setattr(cal.store_reads, "live_economic_from", lambda start: events)
         cal._highlights({date(2026, 11, 10)}, T0, "t")
     assert [r["event"] for r in kept] == [shown, shown]

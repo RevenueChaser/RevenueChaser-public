@@ -207,7 +207,7 @@ def greek_relations(snapshot: dict) -> list[dict]:
                     "backwardation": "VIX in backwardation — vol stress",
                     "front backwardation": "VIX in front backwardation — first sign of near-term stress",
                     "flat": "VIX term structure is flat"}.get(mode, "VIX term structure — no data")
-        vol_en = (f"VIX {v_spot:.2f} against VIX3M {v3m:.2f}: the term structure is in {mode}. "
+        vol_en = (f"VIX {v_spot:.2f} against VIX3M {v3m:.2f}: the term structure is {'flat' if mode == 'flat' else f'in {mode}'}. "
                   if v3m is not None else f"VIX {v_spot:.2f}; term structure {mode or 'n/a'}. ")
         # The vanna side is the Vanna card's: short vanna buys on a vol spike, long vanna sells.
         rise = ("No net vanna data, so the hedge side of a VIX rise is unknown." if net_v is None else

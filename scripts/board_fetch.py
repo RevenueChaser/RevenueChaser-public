@@ -50,7 +50,7 @@ _BOARD_WAIT_S = {"relatedness": 230 * 60, "news": 40 * 60, "news-reading": 20 * 
                  # Portfolio (hourly, #1818) has a 30 min unit limit: the rest is for a report IBKR is still making.
                  "portfolio": 20 * 60}
 #: What a job gets at least from its own start, however late the store went idle (#3062: a reading that started at the end of
-#: the wait was reported as failed 47 s before it finished). Wait and job together stay inside the unit's limit.
+#: the wait was reported as failed 47 s before it finished). For a board of ``_BOARD_WAIT_S`` wait and job together end inside the unit's limit.
 _JOB_S = 8 * 60
 _BOARD_JOB_S = {"news-sentiment": 6 * 60}
 

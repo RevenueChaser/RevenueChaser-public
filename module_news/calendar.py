@@ -260,6 +260,7 @@ _MEANS = (
     (("housing", "starts"), "New housing starts; a gauge of the rate-sensitive housing market."),
     (("fomc", "minutes"), "The minutes of the Fed's last meeting: how officials saw rates then. No decision is made today."),
     (("fomc",), "The Fed's rate decision; it can set the direction of every market."),
+    (("interest rate",), "The Fed's rate decision; it can set the direction of every market."),
     (("rate", "decision"), "The Fed's rate decision; it can set the direction of every market."),
 )
 

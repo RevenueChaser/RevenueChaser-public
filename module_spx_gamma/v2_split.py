@@ -267,11 +267,11 @@ def _cumulative_chart(snapshot: dict) -> dict | None:
     env = snapshot.get("gex_envelope") or {}
     marks = [{"label": f"{name} {edge}", "value": (env.get(key) or {}).get(part)}
              for key, name in (("absorption", "Absorption band"), ("air_gap", "Air gap")) for part, edge in (("lo", "from"), ("hi", "to"))]
-    marks.append({"label": "Zero crossing", "value": env.get("zero_crossing")})
     # A band that reaches the end of the drawing has no level there to mark.
     ends = [k for key in ("absorption", "air_gap") for k in (env.get(key) or {}).get("window_ends") or []]
+    marks = [m for m in marks if m["value"] not in ends] + [{"label": "Zero crossing", "value": env.get("zero_crossing")}]
     return {"kind": "cumulative", "title": fig.layout.title.text, "strikes": list(fig.data[0].x), "values": list(fig.data[0].y),
-            "levels": [m for m in marks if m["value"] is not None and m["value"] not in ends]}
+            "levels": [m for m in marks if m["value"] is not None]}
 
 
 def _map_group(snapshot: dict, c: dict) -> dict:

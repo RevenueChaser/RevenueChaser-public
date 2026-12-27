@@ -104,7 +104,9 @@ def test_the_vix_card_has_a_title_of_its_own_per_state_and_the_vanna_cards_side(
     """#3065: every state but full backwardation read "calm", and negative vanna made dealers sell here and buy above."""
     said = {}
     for mode in ("contango", "backwardation", "front backwardation", "flat", None):
-        snap = {**make_snapshot(), "net_vanna": net, "vix": {"vix": 21.67, "vix3m": None if mode is None else 22.0, "term_mode": mode}}
+        snap = make_snapshot()
+        rows = [{**r, "call_vanna_vol": net, "put_vanna_vol": 0.0} for r in snap["spot_exposures"]]
+        snap = {**snap, "spot_exposures": rows, "vix": {"vix": 21.67, "vix3m": None if mode is None else 22.0, "term_mode": mode}}
         said[mode] = next(c for c in relations.greek_relations(snap) if c["greek"] == "Vol / VIX")
     assert len({c["headline"] for c in said.values()}) == 5
     assert [m for m, c in said.items() if "calm" in c["headline"]] == ["contango"]
