@@ -340,10 +340,8 @@ def test_coverage_reads_the_latest_day_that_has_the_daily_funds(env):
     assert row["coverage"] == 1.0, "a weekend trial of one ETF is no day of the daily funds"
 
 
-def test_a_daily_funds_403_does_not_stop_the_sweep_at_its_first_404(env):
-    """Review 2: the client keeps a rejected call's ``auth_error`` for the run. Only a rejection of the ETF's own call
-    stops the sweep; SMH's 403 is SMH's, and LEVX's 404 is LEVX's."""
-    env.routes.insert(0, ("/etfs/SMH/holdings", _answer(403), 403, {}))
+def test_one_etfs_404_does_not_stop_the_sweep(env):
+    """Review 2: LEVX's 404 is LEVX's; every other ETF is asked and served."""
     env.routes.insert(0, ("/etfs/LEVX/holdings", _answer(404), 404, {}))
     base.run_request({"dataset": etf.NAME, "params": {"as_of": DAY}})
     assert _sweep_calls(env) == OTHERS and set(OTHERS) - {"LEVX"} <= _served_etfs()

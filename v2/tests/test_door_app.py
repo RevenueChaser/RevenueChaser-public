@@ -189,8 +189,8 @@ def test_a_board_answers_304_on_the_same_bytes_and_200_once_they_change(client):
     assert moved.status_code == 200 and moved.headers["ETag"] != tag
 
 
-def test_the_same_bytes_from_another_run_still_revalidate(client):
-    """Not ``run_id``: a rebuild that writes byte-identical envelopes must still answer 304."""
+def test_the_etag_is_the_hash_of_the_bytes():
+    """The same bytes give the same tag and other bytes another; the 304 itself is the test above."""
     assert boards.etag(b"abc") == boards.etag(b"abc") != boards.etag(b"abd")
 
 
