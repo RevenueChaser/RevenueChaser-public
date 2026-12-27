@@ -35,11 +35,12 @@ from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.core.rawstore import StoreLockedError
 from revenuechaser.core.reporting_common import drop_board_data, payload_path
 from revenuechaser.rcdata import caps
-from . import column_fill, number_check
+from . import column_fill
 from . import runners
 from . import jobs
 from . import logview
 from . import runview
+from .number_check import checks as number_check
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("dashboard")
@@ -3166,7 +3167,7 @@ def api_column_fill():
 
 @app.route("/api/number-check")
 def api_number_check():
-    """The boards' numbers that contradict another stored number (``app/number_check.py``, #3026), for home-server's Grafana
+    """The boards' numbers that contradict another stored number (``app/number_check/checks.py``, #3026), for home-server's Grafana
     Home. Read from the ops store only: nothing is checked here."""
     try:
         return jsonify(ok=True, **number_check.report())

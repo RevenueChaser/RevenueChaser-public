@@ -14,7 +14,8 @@ import duckdb
 import httpx
 import pytest
 
-from revenuechaser.app import dashboard, number_check, runners
+from revenuechaser.app import dashboard, runners
+from revenuechaser.app.number_check import checks as number_check
 from revenuechaser.core import automations, job_lock
 from revenuechaser.core.calendar import AMS
 from revenuechaser.core.reporting_common import payload_path

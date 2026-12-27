@@ -17,7 +17,6 @@ import gzip
 import json
 import math
 import re
-import sys
 import threading
 import time
 from datetime import date, datetime, timedelta
@@ -364,7 +363,3 @@ def report() -> dict:
         {"key": t.key, "board": t.board, "label": t.label, "open_issue": t.open_issue, "why": None, "compared": 0, "count": 0,
          "flood": False, "since": None, **(entry := states.get(t.key, {"state": "not run", "why": "never"})),
          "names": [dict(zip(("name", "shown", "expected"), name)) for name in entry.get("names", [])]} for t in TRUTHS]}
-
-
-if __name__ == "__main__":
-    sys.exit(main())
