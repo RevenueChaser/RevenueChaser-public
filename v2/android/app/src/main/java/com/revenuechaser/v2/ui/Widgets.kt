@@ -405,7 +405,7 @@ val WIDGETS: List<WidgetDef> = listOf(
         title = "Co-movement",
         scope = "TIGHTEST CLUSTERS",
         description = "The twelve significant clusters whose members move together most, with the last residual move.",
-        honestScope = "Significant clusters only; the catch-all cluster of each cut is left out.",
+        honestScope = "Significant clusters only; the catch-all cluster of each level is left out, and a cluster that is the same at two levels stands once.",
         select = { data ->
             val cols = listOf(
                 Col("label", "Cluster", "text"),
@@ -417,7 +417,7 @@ val WIDGETS: List<WidgetDef> = listOf(
                 .filter { it["significant"].isTrue() && !it["catchall"].isTrue() }
             val rows = topBy(groups) { it.num("mean_corr") }.map { g ->
                 val label = g.str("cluster_label")
-                val cut = g.str("cut")?.let { "$it-day cut" }
+                val cut = g.str("cut_word")
                 val n = g.num("cluster_n")
                 val corr = g.num("mean_corr")
                 val residual = g.num("last_residual_pct")
