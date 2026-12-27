@@ -36,11 +36,9 @@ its writer, and the rule by which it may claim freshness.
 The claim rule over `core.rawstore.MANIFEST`:
 
 - a change-history table (`MANIFEST` `changes_of`) is listed on the dataset that owns its base table;
-- every `history.duckdb` table — `result_runs` and each result-history mirror, nineteen in all — is
-  listed on `result_history`. `earnings_history` is not one of them: it is a raw change-history table;
 - every other `MANIFEST` table is listed on exactly one dataset;
-- `UNCLAIMED_ALLOWLIST` is empty, so a new `MANIFEST` table fails `core/tests/test_datasets.py`
-  until a dataset owns it.
+- `UNCLAIMED_ALLOWLIST` holds only `store_schema`, the version stamp every board file carries, so a new
+  `MANIFEST` table fails `core/tests/test_datasets.py` until a dataset owns it.
 
 A `DatasetSpec` validates itself on construction. A writer of `None` needs a non-empty
 `writer_note` saying who writes the table instead. A freshness pair must name one of the dataset's
@@ -60,10 +58,6 @@ wrote it. The registry has four answers and no fifth:
 | `no_claim` | the store's own bookkeeping, or a retired table: no freshness is claimed at all |
 | `None` | this dataset carries no date of its own; the date lives in a related table |
 
-`_BOOKKEEPING` is the five tables that are store bookkeeping rather than data a board ages:
-`store_meta`, `migration_manifest`, `run_registry`, `job_runs`, `store_schema`. `_RETIRED` is the
-four tables the `MANIFEST` flags `retired`.
-
 ### 1.3 Typed completeness: the `Health` record
 
 `core/datahealth.py` holds `Health`, a frozen record of `covered`, `expected`, `newest`,
@@ -82,11 +76,8 @@ The rules that keep an unmeasurable dataset from looking like an empty one:
   there is no newest date, else the whole calendar days from it to `expected_as_of`, or to today when
   no as-of was given. An as-of that cannot be read does **not** fall back to today; it reads `unknown`.
 
-Seven datasets already have a summary in their own module. Their `coverage` is a callable that
-imports that module and returns its `Health`, called only when a reader asks for the row, so
-importing the registry opens no store. It takes an optional `now`, the page's own clock, passed on
-to a module whose `health` takes one, so the row and its coverage ask one question (#150). `memo_scope()` makes the second ask within one page
-read free, without a cache that outlives the read.
+A dataset's `coverage` may be two SQL queries (`CoverageSpec`) or a callable that returns a `Health`. No record in
+the registry sets one today.
 
 ### 1.4 The read
 
@@ -489,7 +480,7 @@ The old card read the nightly backup and its retention rule. The weekly backup o
 ### 3.4 Automations panel
 
 `core/automations.py` is the one registry of the scheduled tasks RevenueChaser owns, and the one
-installer; its `REGISTRY` is the list of the rows. Three of them: `RC-Relatedness-OffPeak` (weekly Sunday 22:15, `scripts.board_fetch relatedness`: the board's whole-board Fetch queued on the dashboard with the 10 USD cap, #360, #1255), `RC-Relatedness-Score` (weekly Saturday 07:30, after `RC-SEC-Read`, `module_relatedness --score`: the service's new profile answers mirrored and every pair rescored, skipped when nothing is newer — both weekly on avo's word of 20 Nov 2026), `RC-ValueChain-Sync` (daily 04:20, after `RC-SEC-Read`, `module_value_chain --nightly`: the links rebuilt from the SEC layer through the dashboard). Each entry carries its schedule, the tables it
+installer; its `REGISTRY` is the list of the rows. Three of them: `RC-Relatedness-OffPeak` (weekly Sunday 22:15, `scripts.board_fetch relatedness`: the board's whole-board Fetch queued on the dashboard; it calls no model since #1520, #1255), `RC-Relatedness-Score` (weekly Saturday 07:30, after `RC-SEC-Read`, `module_relatedness --score`: the service's new profile answers mirrored and every pair rescored, skipped when nothing is newer — both weekly on avo's word of 20 Nov 2026), `RC-ValueChain-Sync` (daily 04:20, after `RC-SEC-Read`, `module_value_chain --nightly`: the links rebuilt from the SEC layer through the dashboard). Each entry carries its schedule, the tables it
 writes, whether it is off-peak gated, a log path under `.cache/logs/` and its run conditions (only the
 ones a systemd timer and service honour, #579).
 
