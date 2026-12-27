@@ -138,6 +138,16 @@ def test_a_date_column_nobody_named_still_gives_a_range():
     assert _tables("market")["company_news"]["last"] == "2026-12-27"
 
 
+def test_a_text_column_with_a_dates_name_gives_no_range():
+    """``estimate_latest.period`` is the text ``0q`` or ``+1y``: it read "+1q → 0y" as the days covered."""
+    _spine()
+    _file("fundamentals", ["CREATE TABLE estimate_latest (cik VARCHAR, ticker VARCHAR, period VARCHAR, source_as_of DATE)",
+                           "INSERT INTO estimate_latest VALUES ('0000320193', 'AAPL', '0y', DATE '2026-12-26'), "
+                           "('0000320193', 'AAPL', '+1q', DATE '2026-12-26')"])
+    row = _tables("fundamentals")["estimate_latest"]
+    assert (row["rows"], row["date_column"], row["first"], row["last"]) == (2, None, None, None)
+
+
 def test_a_date_column_that_is_empty_for_the_name_is_skipped():
     """META's ``shares_class``: ``filed`` is empty in all 27 rows, ``as_of`` in none."""
     _spine()

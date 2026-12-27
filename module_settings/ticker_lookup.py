@@ -59,7 +59,8 @@ def _date_columns(columns: dict[str, str]) -> list[str]:
     """The columns that can carry the table's range, best first."""
     typed = [c for c, kind in columns.items() if kind == "DATE" or kind.startswith("TIMESTAMP")]
     wanted = dict.fromkeys((*DATE_COLUMNS, *(c for c in typed if c not in LAST_DATE_COLUMNS), *LAST_DATE_COLUMNS))
-    return [c for c in wanted if c in columns and c not in NOT_A_RANGE]
+    days = {*typed, *EPOCH_COLUMNS} - NOT_A_RANGE          # ``estimate_latest.period`` is the text ``0q``, not a day
+    return [c for c in wanted if c in columns and c in days]
 
 
 def _tables(con) -> list[str]:
