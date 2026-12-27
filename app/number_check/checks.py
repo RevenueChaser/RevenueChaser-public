@@ -177,14 +177,14 @@ def _spx(con):
     return day, [Row(_day(day), f"{shown:.0f} points", f"{right:.0f} points", _off(shown, right))]
 
 
-def _card_day(text: str, near: date) -> tuple[date, str] | None:
-    """The day and the AM or PM of a card's ``12/16 PM``; the page gives no year, so the one nearest to the page's day."""
+def _card_day(text: str, near: date) -> tuple[date, str, bool] | None:
+    """The day, the AM or PM and the "unconfirmed" of a card's ``12/16 PM unconfirmed``; the page gives no year, so the one nearest to the page's day."""
     m = re.match(r"(\d\d)/(\d\d)\s*(AM|PM)?", text)
     if not m:
         return None
     days = [date(y, int(m[1]), int(m[2])) for y in (near.year - 1, near.year, near.year + 1)
             if (m[1], m[2]) != ("02", "29") or y % 4 == 0]
-    return min(days, key=lambda d: abs(d - near)), m[3] or ""
+    return min(days, key=lambda d: abs(d - near)), m[3] or "", "unconfirmed" in text
 
 
 def _session(day: date, late: bool) -> date:
@@ -220,18 +220,18 @@ def _radar(con):
             day, late = event, False
         proofs.setdefault(cik, []).append((_session(day, late), day))
     for cik, filed in con.execute("SELECT DISTINCT cik, filed FROM fundamentals.fundamental_fact WHERE filed >= ?",
-                                  [min(day for day, _ in cards.values()) - timedelta(days=10)]).fetchall():
+                                  [min(day for day, *_ in cards.values()) - timedelta(days=10)]).fetchall():
         if cik in proofs:
             proofs[cik].append((_session(filed, False), filed))
     rows = []
-    for ticker, (day, half) in cards.items():
+    for ticker, (day, half, unconfirmed) in cards.items():
         known = proofs.get(ciks.get(ticker))
         if not known:
             continue
         first = min((p for p in known if p[1] >= day - timedelta(days=10)), default=None)
         if first is None:
             sessions = sum(calendar.is_trading_day(day + timedelta(days=n)) for n in range((upto - day).days + 1))
-            if sessions < FILING_SESSIONS:
+            if unconfirmed or sessions < FILING_SESSIONS:          # the card says itself that nothing confirms its day
                 continue
         wrong = first is None or (first[1] > day and _session(day, half != "AM") < first[0])
         rows.append(Row(ticker, _day(day), _day(first[1]) if first else "no report at the SEC", float(wrong)))
@@ -272,8 +272,8 @@ TRUTHS = (
     Truth("year", "Fundamentals", "Year against its quarters", _year, ("fundamentals", "spine"), .05, .05, 3000, None, open_issue=2992),
     Truth("price_delta", "SEC 13F", "Price Δ", _price_delta, ("ownership",), 25, .05, 1800, 5),
     Truth("spx", "SPX Gamma", "One-day range", _spx, (), .10, 1, 1, 5),
-    Truth("radar", "Earnings Radar", "Report day", _radar, ("fundamentals",), 0, .5, 10, 5, open_issue=2990),
-    Truth("funds", "Credit Report", "Fund total", _funds, ("ownership",), .20, 1, 20, 200, open_issue=3017),
+    Truth("radar", "Earnings Radar", "Report day", _radar, ("fundamentals",), 0, .5, 10, 5),
+    Truth("funds", "Credit Report", "Fund total", _funds, ("ownership",), .20, 1, 20, 200),
 )
 
 

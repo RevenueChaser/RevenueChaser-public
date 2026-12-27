@@ -80,7 +80,7 @@ def facts() -> None:
     def year(cik, field, whole, *parts, end=YEAR_END):
         return [fact(cik, field, "annual", end, whole),
                 *(fact(cik, field, "quarterly", end - timedelta(days=91 * n), part) for n, part in enumerate(parts))]
-    us = {"ZQAA": 1, "ZQBB": 2, "ZQCC": 3, "ZQDD": 5, "ZQEE": 6, "ZQFF": 7, "ZQHH": 9, "ZQII": 10}
+    us = {"ZQAA": 1, "ZQBB": 2, "ZQCC": 3, "ZQDD": 5, "ZQEE": 6, "ZQFF": 7, "ZQHH": 9, "ZQII": 10, "ZQJJ": 11}
     companies = [{"ticker": t, "cik": str(cik), "is_us": True, "source": "test"} for t, cik in us.items()]
     companies.append({"ticker": "ZQGG", "cik": "8", "is_us": False, "source": "test"})
     rows = [*year("1", "revenue", 1.5e6, 9.3e6, 10e6, 10e6, 10e6), *year("2", "revenue", 4e8, 1e8, 1e8, 1e8, 1.01e8),
@@ -116,14 +116,16 @@ CARDS = {
     "ZQFF": (23, "AM"),      # nothing filed yet, two sessions old
     "ZQGG": (15, ""),        # a foreign filer
     "ZQHH": (17, "AM"),      # the right day, reported after the close
-    "ZQII": (15, "")}        # the 10-K came on the day, the 8-K on the 18th
+    "ZQII": (15, ""),        # the 10-K came on the day, the 8-K on the 18th
+    "ZQJJ": (17, "")}        # nothing filed, and the card says "unconfirmed"
 
 
 def pages(points: float = 60.0) -> None:
     page = runners.EARNINGS_LATEST
     page.parent.mkdir(parents=True, exist_ok=True)
     full = radar_rows.cards()[0]
-    radar_rows.write_page(page, [replace(full, ticker=t, earnings_date=date(2026, 12, day), report_time_label=half) for t, (day, half) in CARDS.items()])
+    radar_rows.write_page(page, [replace(full, ticker=t, earnings_date=date(2026, 12, day), report_time_label=half,
+                                           day_state="unconfirmed" if t == "ZQJJ" else "") for t, (day, half) in CARDS.items()])
     f13 = payload_path(runners.SEC_13F_LATEST)
     cells = {"ZQAA": (1, 1, 419.6), "ZQBB": (4, 4, 10.0), "ZQCC": (1.07, 1, 50.0), "ZQDD": (1, 1, 90.0), "ZQEE": (1, 1, None)}
     f13.write_bytes(gzip.compress(json.dumps({"cols": ["sh_2026-06-30", "sh_2026-09-30", "price_delta"], "rows": [
