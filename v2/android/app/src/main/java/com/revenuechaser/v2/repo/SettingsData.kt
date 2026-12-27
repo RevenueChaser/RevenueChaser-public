@@ -1323,7 +1323,8 @@ fun uniN(u: Universe, on: Map<String, Boolean>): Int =
 
 /** The line under the calendar: what counts as a filled day. */
 fun calendarRule(c: CalendarInfo): String =
-    "weekends and market holidays are not sessions; a day is filled when 98% of the names with a stored price by then have one"
+    "weekends and market holidays are not sessions" +
+        if (c.namesPerSession == null) "" else "; a day is filled when 98% of the names with a stored price by then have one"
 
 typealias DayState = String
 

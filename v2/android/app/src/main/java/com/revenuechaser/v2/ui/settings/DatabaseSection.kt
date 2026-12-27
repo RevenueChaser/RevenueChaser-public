@@ -147,7 +147,7 @@ fun LookupForm(names: List<TickerName>, onTyping: () -> Unit = {}, onLook: (Stri
                 }
             }
         }
-        RcButton(if (suggestions.isEmpty()) "Look up" else "Look up typed ticker", { look(cleanTicker(typed)) })
+        RcButton(if (suggestions.isEmpty()) "Look up" else "Look up typed ticker", { look(cleanTicker(typed.substringBefore(" — "))) })
     }
 }
 

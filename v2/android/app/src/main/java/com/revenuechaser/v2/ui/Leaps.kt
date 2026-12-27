@@ -203,11 +203,13 @@ fun leapsListed(d: LeapsSession, p: LeapsPlace, lists: List<WatchList>): LeapsLi
     val of = LeapsCount(rows.distinctBy { it.t }.size, "names")
     val contracts = rows.filterIsInstance<LeapsContract>()
     val strip = if (prints) listOf(LeapsCount(rows.size, "prints"), of) else {
-        val pending = contracts.count { it.st == "pending" }
+        val pending = contracts.count { !it.noOwnInterest && it.st == "pending" }
+        val noOwn = contracts.count { it.noOwnInterest }
         val stale = contracts.count { !it.noOwnInterest && (it.st == "stale" || it.st == "missing") }
         listOfNotNull(
             LeapsCount(rows.size, "contracts"), of, LeapsCount(contracts.count { it.matched }, "matched"),
-            if (pending > 0) LeapsCount(pending, "waiting for open interest") else null, LeapsCount(stale, "stale or missing", stale > 0),
+            if (pending > 0) LeapsCount(pending, "waiting for open interest") else null,
+            if (noOwn > 0) LeapsCount(noOwn, "without open interest that day") else null, LeapsCount(stale, "stale or missing", stale > 0),
         )
     }
     return LeapsListed(

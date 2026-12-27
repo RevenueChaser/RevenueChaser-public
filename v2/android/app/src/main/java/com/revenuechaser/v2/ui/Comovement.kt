@@ -337,10 +337,11 @@ fun coNameLines(m: CoMember, themes: Map<String, ThemeMeta>, now: LocalDate): Li
 private fun rank(row: FilterRow, q: String): Int? {
     val t = row.ticker.lowercase()
     val n = row.name.lowercase()
+    val also = row.also.map { it.lowercase() }   // the company's other share classes (#3053)
     return when {
-        t == q -> 0
+        t == q || q in also -> 0
         t.startsWith(q) -> 1
-        q in t -> 2
+        q in t || also.any { q in it } -> 2
         n.startsWith(q) -> 3
         " $q" in n -> 4
         q in n -> 5

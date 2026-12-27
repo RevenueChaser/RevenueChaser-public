@@ -852,6 +852,10 @@ private fun WatchRow(
                         )
                     }
                 }
+                // The period, and when the EPS is before preferred dividends: the web's hover text on both cells (#3056).
+                merged.str("fb")?.takeIf { columns.any { col -> col.key == "eps" } }?.let {
+                    Text("Revenue and EPS: $it", color = c.muted, fontSize = 11.sp)
+                }
                 if (payload.map) {
                     val note = row.str("note") ?: ""
                     Row(
