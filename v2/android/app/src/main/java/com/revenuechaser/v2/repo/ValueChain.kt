@@ -206,7 +206,7 @@ fun vcSuggestions(rows: List<Company>, query: String): List<Company> {
 
 /** The company on screen: the one asked for, also by its other share class, where the board has it. */
 fun vcFocal(data: VcData, rows: List<Company>, picked: String?): String? =
-    rows.firstOrNull { it.ticker == picked || picked in it.also }?.ticker ?: firstFocal(data, rows)
+    (rows.firstOrNull { it.ticker == picked } ?: rows.firstOrNull { picked in it.also })?.ticker ?: firstFocal(data, rows)
 
 /** v1 `options()`: the default company when it is in the list, else the first row. */
 fun firstFocal(data: VcData, visible: List<Company>): String? {

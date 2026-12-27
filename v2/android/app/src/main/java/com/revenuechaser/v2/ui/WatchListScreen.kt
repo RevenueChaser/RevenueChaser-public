@@ -749,8 +749,8 @@ private fun SectionCard(
     }
 }
 
-/** A figure's label in the opened row, with the unit its column is in. */
-fun openedLabel(col: V1Col, series: Boolean) = if (col.unit != null) "${col.label} (${col.unit})" else col.label
+/** A figure's label in the opened row, with the unit its column is in; a market series is never in dollars. */
+fun openedLabel(col: V1Col, series: Boolean) = if (col.unit == null || series && col.unit == "$") col.label else "${col.label} (${col.unit})"
 
 @Composable
 private fun WatchRow(
