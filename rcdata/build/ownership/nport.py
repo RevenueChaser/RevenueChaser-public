@@ -168,7 +168,8 @@ DEBT_COLUMNS = ("HOLDING_ID", "MATURITY_DATE", "COUPON_TYPE", "ANNUALIZED_RATE",
 #: end from two months before the quarter's first day on: 2026q3's end 29 May to 31 Jul, 2026q2's from February. A
 #: fund's newest report counts in a quarter's debt only from there; an amendment for an older month is an older
 #: quarter's (#1925). Counted from the quarter and never from its newest report: a few funds file a month early, and
-#: three months back from 31 May is 28 Feb, which cut February whole (#3017).
+#: three months back from 31 May is 28 Feb, which cut February whole (#3017). A deadline moved by a weekend can put a
+#: month before the window into the set on time; the fund's later report in the same set normally replaces it.
 DEBT_LEAD_MONTHS = 2
 MF_TICKER = "mf_ticker_ownership"
 MF_TICKER_SERVED = [("quarter", "TEXT"), ("ticker", "TEXT"), ("kind", "TEXT"), ("funds", "INTEGER"),
@@ -904,6 +905,10 @@ class Nport:
     parquet_reads = ("sec/ncen",)     # #1891: N-CEN's class list says which series are mixed (dirty.read_dirs)
     starts_by_hand = True             # the first run is a 440 MB request: avo's written word first (#354 C3)
     heavy = True
+
+    def rules_state(self) -> str:
+        """The company-key rules ``fund_private_holding`` is summed by (#3023)."""
+        return private_names.rules_state()
 
     def default_as_of(self) -> date:
         return calendar.today_ny()
