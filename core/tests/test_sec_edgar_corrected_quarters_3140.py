@@ -118,6 +118,15 @@ def test_a_quarter_filed_twice_a_day_apart_does_not_switch_the_year_test_off():
     assert (_served(Revenues=rows)[2], _served(Revenues=good)[0]) == (120.0, 90.0)
 
 
+def test_a_week_and_a_day_between_two_quarters_does_not_switch_the_year_test_off():
+    """Keurig Dr Pepper, 2017: one quarter ends on 24 December, the next starts on 1 January."""
+    short = ("2025-01-01", "2025-03-24")
+    tens = [_f(short, 100.0, FILED[0])] + _ten_qs((0.0, 110.0, 120.0))[1:] + _ten_k((None, None, None, 130.0), 460.0)
+    note = [_f(short, 90.0, "2026-06-05", "8-K", None)]
+    restated = _f(YEAR, 450.0, "2026-06-05", "8-K", None)
+    assert (_served(Revenues=tens + note)[0], _served(Revenues=tens + note + [restated])[0]) == (100.0, 90.0)
+
+
 def test_the_year_to_date_under_a_quarters_dates_corrects_nothing():
     """LiveWire's 10-K for 2024 gives the nine months to September 2022 the dates of the third quarter."""
     rows = _ten_qs((100.0, 110.0, 120.0)) + [_f(("2025-01-01", "2025-09-30"), 330.0, FILED[2], fp="Q3"),

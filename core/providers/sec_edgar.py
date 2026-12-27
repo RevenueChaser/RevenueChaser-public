@@ -886,11 +886,11 @@ def _as_filed(fact: _Fact) -> list[float]:
 
 def _adjoining(span: tuple[str, str], count: int, spans) -> list[list[tuple[str, str]]]:
     """Every row of ``count`` adjoining quarters among ``spans`` that fills ``span``: more than one where a quarter is
-    filed twice, a day apart."""
+    filed twice, a day apart. Keurig Dr Pepper's quarters of 2017 leave eight days between them."""
     inside = sorted(k for k in spans if span[0] <= k[0] and k[1] <= span[1])
     rows = [[k] for k in inside if k[0] == span[0]]
     for _ in range(count - 1):
-        rows = [[*row, k] for row in rows for k in inside if 0 < (_span_days(row[-1][1], k[0]) or 0) <= 7]
+        rows = [[*row, k] for row in rows for k in inside if 0 < (_span_days(row[-1][1], k[0]) or 0) <= 10]
     return [row for row in rows if row[-1][1] == span[1]]
 
 
