@@ -55,6 +55,12 @@ def test_identity_comes_from_the_spine():
     assert out["sector"] == "Technology"
 
 
+def test_a_share_class_is_found_with_a_dot_too():
+    _spine((("BRK-B", "Berkshire Hathaway Inc.", "0001067983"),))
+    assert ticker_lookup.lookup("brk.b") == ticker_lookup.lookup("BRK-B")
+    assert ticker_lookup.lookup("BRK.B")["name"] == "Berkshire Hathaway Inc."
+
+
 def test_every_served_file_has_a_group_even_when_absent():
     _spine()
     out = ticker_lookup.lookup("AAPL")

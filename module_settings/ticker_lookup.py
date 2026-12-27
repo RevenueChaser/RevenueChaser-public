@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 
+from ..core.identity.sources import norm_ticker
 from ..rcdata import read, serving
 
 logger = logging.getLogger(__name__)
@@ -193,7 +194,7 @@ def lookup(ticker: str) -> dict | None:
     ``None`` when no served file holds a row for the name and the spine does not know it, so the route answers 404.
     A file that is missing or unreadable is a named line in ``errors``; it never raises and never reads the old store.
     """
-    t = (ticker or "").strip().upper()
+    t = norm_ticker(ticker)                 # the served files write BRK.B as BRK-B
     if not t:
         return None
     row, spine_error = _identity(t)
