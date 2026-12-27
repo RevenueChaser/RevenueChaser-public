@@ -127,6 +127,23 @@ def test_delta_pill_is_the_net_dex_change(tmp_path):
     assert cards["Delta"]["delta"] == 2_000_000.0
 
 
+# ── #3065: a change stands on the row it belongs to, in that row's units, with its own tone ──
+def test_a_change_stands_only_on_the_row_it_measures(tmp_path):
+    s = normalize_snapshot(make_raw(), DAY)
+    s["_root"] = tmp_path
+    now = {"net_dex": s["net_dex"], "net_gex_oi": s["net_gamma_total"], "net_vanna": s["net_vanna"], "charm_live_sum": s["charm_live_sum"]}
+    hist = {"2026-08-07": {"is_friday_close": True, **{k: v - 5_243_805.3 for k, v in now.items()}},
+            PREV: {"is_friday_close": False, **{k: v + 34_873_878.2 for k, v in now.items()}}}
+    cards = _render_cards(s, hist)
+    own = {"Delta": "Net DEX", "Gamma": "Net dealer Γ (UW units)", "Vanna": "Net Vanna", "Charm": "Live charm"}
+    dash = [{"t": "—", "tone": ""}] * 2
+    for title, card in cards.items():
+        moved = {row[0]: m for row, m in zip(card["rows"], card["moved"], strict=True)}
+        assert [m["tone"] for m in moved.pop(own[title])] == ["neg", "pos"], title
+        assert moved and all(m == dash for m in moved.values()), title
+    assert [m["t"] for m in cards["Delta"]["moved"][0]] == ["-$34.87M", "+$5.24M"]
+
+
 # ── #3003: the total of all strikes is the vanna side of the whole page ─────
 def test_a_day_whose_spot_strike_disagrees_with_the_total_shows_one_vanna_side(tmp_path):
     raw = make_raw()

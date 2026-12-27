@@ -104,7 +104,9 @@ n/a (historical): the option chains behind it were fetched in a later session th
 
 Hedge for a 25-pt move = band Net GEX x (25 / spot x 100 %), the reports' formula; both in UW units, not dollars.
 
-Zero crossing (approx. gamma flip): **{{ gex_envelope.zero_crossing }}**
+{% for band in (gex_envelope.absorption, gex_envelope.air_gap) if band.edge_note %}{{ band.range }}: {{ band.edge_note }}.
+
+{% endfor %}Zero crossing within 5 % of the index: **{{ gex_envelope.zero_crossing }}**
 
 ## Cross-Signal Synthesis
 
@@ -164,11 +166,8 @@ What it tells you: whether options flow is protective (put-heavy) or directional
 {% if options_volume %}
 | Metric | Value |
 |---|---|
-| Put/Call Volume | {{ options_volume.pc_ratio }} |
-| Call / Put Volume | {{ options_volume.call_volume }} / {{ options_volume.put_volume }} |
-| Net Call Premium | {{ options_volume.net_call_premium }} |
-| Net Put Premium | {{ options_volume.net_put_premium }} |
-{% else %}
+{% for label, value in options_volume %}| {{ label }} | {{ value }} |
+{% endfor %}{% else %}
 Options volume data unavailable.
 {% endif %}
 
@@ -189,9 +188,9 @@ What it tells you: the strike where the most options expire worthless; a structu
 What it tells you: how big players (asset managers, leveraged funds, dealers) are positioned; weekly-delayed but regular.
 
 {% if cftc %}
-Report date {{ cftc.report_date or 'n/a' }} · Open interest {{ cftc.open_interest or 'n/a' }}
+Report date {{ cftc.report_date or 'n/a' }} · Open interest {{ cftc.open_interest | fmtnum }}
 
-| Group | Long | Short | Net | Weekly Δ |
+| Group | Long | Short | Net | Weekly Δ long |
 |---|---|---|---|---|
 {% for c in cftc.rows %}| {{ c.group }} | {{ c.long | fmtnum('{:,.0f}') }} | {{ c.short | fmtnum('{:,.0f}') }} | {{ c.net | fmtnum('{:+,.0f}') }} | {{ c.change | fmtnum('{:+,.0f}') }} |
 {% endfor %}

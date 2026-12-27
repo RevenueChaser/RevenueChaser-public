@@ -1,6 +1,8 @@
 """Tests for the Greek Relations engine (sign-aware, data-driven)."""
 from __future__ import annotations
 
+import pytest
+
 from revenuechaser.module_spx_gamma import relations
 from .conftest import make_snapshot
 
@@ -94,3 +96,16 @@ def test_the_snapshot_net_vanna_is_none_without_vanna():
         for k in [k for k in r if "vanna" in k]:
             del r[k]
     assert normalize_snapshot(raw, "2026-08-14")["net_vanna"] is None
+
+
+@pytest.mark.parametrize("net, side", [(-1.0, "short vanna a rising VIX makes dealers buy"),
+                                       (1.0, "long vanna a rising VIX makes dealers sell")])
+def test_the_vix_card_has_a_title_of_its_own_per_state_and_the_vanna_cards_side(net, side):
+    """#3065: every state but full backwardation read "calm", and negative vanna made dealers sell here and buy above."""
+    said = {}
+    for mode in ("contango", "backwardation", "front backwardation", "flat", None):
+        snap = {**make_snapshot(), "net_vanna": net, "vix": {"vix": 21.67, "vix3m": None if mode is None else 22.0, "term_mode": mode}}
+        said[mode] = next(c for c in relations.greek_relations(snap) if c["greek"] == "Vol / VIX")
+    assert len({c["headline"] for c in said.values()}) == 5
+    assert [m for m, c in said.items() if "calm" in c["headline"]] == ["contango"]
+    assert [m for m, c in said.items() if side in c["english"]] == ["backwardation", "front backwardation"]

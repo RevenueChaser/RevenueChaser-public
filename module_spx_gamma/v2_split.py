@@ -221,14 +221,19 @@ def _map_chart(snapshot: dict) -> dict | None:
     levels = [{"label": a.text.split("<b>")[1].split("</b>")[0], "value": a.y} for a in fig.layout.annotations if a.yref == "y"]
     flip = (snapshot.get("levels") or {}).get("regime_threshold")
     env, em = snapshot.get("gex_envelope") or {}, expected_move.shown(snapshot)
-    zones = [] if flip is None else [{"name": "Above the flip", "lo": flip, "hi": hi, "tone": "pos", "back": None},
-                                     {"name": "Below the flip", "lo": lo, "hi": flip, "tone": "neg", "back": None}]
+    # ``said`` is the zone in the legend's words: the regime zones end at the drawing's edge and a band can end at its window's.
+    zones = [] if flip is None else [
+        {"name": "Above the flip", "lo": flip, "hi": hi, "tone": "pos", "back": None, "said": f"above {num(flip)}"},
+        {"name": "Below the flip", "lo": lo, "hi": flip, "tone": "neg", "back": None, "said": f"below {num(flip)}"}]
     for key, name, tone in (("absorption", "Absorption band", "pos"), ("air_gap", "Air gap", "neg")):
         a, b = (env.get(key) or {}).get("lo"), (env.get(key) or {}).get("hi")
         if a is not None and b is not None and lo <= a < b <= hi:
-            zones.append({"name": name, "lo": a, "hi": b, "tone": tone, "back": None})
+            ends = env[key].get("window_ends") or []
+            zones.append({"name": name, "lo": a, "hi": b, "tone": tone, "back": None,
+                          "said": " – ".join(num(k) + (" (end of the window)" if k in ends else "") for k in (a, b))})
     if em:
-        zones.append({"name": "One-day implied range", "lo": em["lower"], "hi": em["upper"], "tone": "amber", "back": 4})
+        zones.append({"name": "One-day implied range", "lo": em["lower"], "hi": em["upper"], "tone": "amber", "back": 4,
+                      "said": f"{num(em['lower'])} – {num(em['upper'])}"})
     closes = list(trace.close if trace.type == "candlestick" else trace.y)
     return {"kind": "map", "title": fig.layout.title.text, "lines": [n.text for n in notes], "lo": lo, "hi": hi,
             "dates": list(trace.x), "closes": closes, "levels": levels, "zones": zones}
@@ -263,8 +268,10 @@ def _cumulative_chart(snapshot: dict) -> dict | None:
     marks = [{"label": f"{name} {edge}", "value": (env.get(key) or {}).get(part)}
              for key, name in (("absorption", "Absorption band"), ("air_gap", "Air gap")) for part, edge in (("lo", "from"), ("hi", "to"))]
     marks.append({"label": "Zero crossing", "value": env.get("zero_crossing")})
+    # A band that reaches the end of the drawing has no level there to mark.
+    ends = [k for key in ("absorption", "air_gap") for k in (env.get(key) or {}).get("window_ends") or []]
     return {"kind": "cumulative", "title": fig.layout.title.text, "strikes": list(fig.data[0].x), "values": list(fig.data[0].y),
-            "levels": [m for m in marks if m["value"] is not None]}
+            "levels": [m for m in marks if m["value"] is not None and m["value"] not in ends]}
 
 
 def _map_group(snapshot: dict, c: dict) -> dict:
@@ -273,7 +280,7 @@ def _map_group(snapshot: dict, c: dict) -> dict:
     walls = [[w["band"] + (" (Put Wall standard)" if w["band"] == "181-365" else ""), w["put_wall"], w["put_wall_net"],
               w["call_wall"], w["call_wall_net"]] for w in [*c["dte_band_walls"], *([c["target_walls"]] if c["target_walls"] else [])]]
     bands = [{"title": title, "tag": sub, "tone": tone, "value": env[key]["range"],
-              "text": f"Net GEX {env[key]['net_gex']} · {env[key]['per_25pt']} hedge per 25 pt"}
+              "text": f"Net GEX {env[key]['net_gex']} · {env[key]['per_25pt']} hedge per 25 pt" + (f" · {env[key]['edge_note']}" if env[key]["edge_note"] else "")}
              for key, title, sub, tone in (
                  ("absorption", "Absorption Band", "(positive gamma — dealers trade against the move)", "pos"),
                  ("air_gap", "Air Gap", "(negative gamma — dealers trade with the move)", "neg"))]
@@ -282,7 +289,7 @@ def _map_group(snapshot: dict, c: dict) -> dict:
         *([_note(c["store_labels"]["candles"], "foot")] if c["store_labels"].get("candles") else []),
         _head("Net GEX Tornado — Strike Profile"), bars or _note("Tornado data unavailable for this snapshot."),
         _head("Liquidity Layer — Dealer Flow"), *([line] if line else []), {"kind": "bands", "rows": bands},
-        _pairs(("Zero crossing (approx. gamma flip):", env["zero_crossing"], "")),
+        _pairs(("Zero crossing within 5 % of the index:", env["zero_crossing"], "")),
         _note("Hedge per 25 pt = band Net GEX × (25 / spot × 100 %), the reports' formula; both in UW units, not dollars.", "foot"),
         _fold("DTE Band Walls", [_table(
             ["DTE Band", "Put Wall", "Put Wall Net GEX", "Call Wall", "Call Wall Net GEX"], walls,
@@ -293,17 +300,14 @@ def _map_group(snapshot: dict, c: dict) -> dict:
 def _greeks(c: dict) -> dict:
     chain, cards = c["from_chain"], []
     for x in c["summary"]:
-        d1, d7 = x.get("delta_1d"), x.get("delta_1w")
-        moved = "—" if d1 is None and d7 is None else _cell(
-            f"{f'{d1:+.1f}' if d1 is not None else '—'} / {f'{d7:+.1f}' if d7 is not None else '—'}",
-            "pos" if (d1 or 0) > 0 or (d7 or 0) > 0 else "neg" if (d1 or 0) < 0 or (d7 or 0) < 0 else "")
         delta = x.get("delta")
         cards.append({
             "title": x["title"], "tag": x["tag"], "legs": [],
-            "badges": ([{"t": f"{'+' if delta > 0 else ''}{delta}", "tone": _sign(delta), "title": "vs previous report"}]
+            "badges": ([{"t": x["delta_text"], "tone": _sign(delta), "title": "vs previous report"}]
                        if delta is not None else []) + [{"t": x["signal"]["label"], "tone": _tone(x["signal"]["tone"])}],
-            "blocks": [_note(x["narrative"]), _table(["Metric", "Current", "1D Δ / 1W Δ", "Context"],
-                                                     [[label, value, moved, note] for label, value, note in x["rows"]])]})
+            "blocks": [_note(x["narrative"]), _table(["Metric", "Current", "1D Δ", "1W Δ", "Context"], [
+                [label, value, *(_cell(m["t"], _tone(m["tone"])) for m in moved), note]
+                for (label, value, note), moved in zip(x["rows"], x["moved"])])]})
     blocks = [_head("Summary"), {"kind": "cards", "cards": cards}]
     book = c["dealer_book"]
     if c["historical"].get("dealer_book"):
@@ -396,7 +400,7 @@ def _volatility(c: dict) -> dict:
         blocks.append(_note("n/a (historical): The term structure was fetched in a later session than this day."))
     elif c["vol_term"]:
         blocks.append(_table(["Expiry", "DTE", "IV", "Implied move"], [
-            [str(v["expiry"]), "N/A" if v["dte"] is None else str(v["dte"]), v["volatility"], v["implied_move_perc"]] for v in c["vol_term"]]))
+            [str(v["expiry"]), v["dte"], v["volatility"], v["implied_move_perc"]] for v in c["vol_term"]]))
     else:
         blocks.append(_note("Vol term structure unavailable."))
     return {"id": "g8", "title": "8 · Volatility", "label": "", "fold": True, "blocks": blocks}
@@ -439,10 +443,7 @@ def _flow(c: dict) -> dict:
         blocks.append(_note("n/a (historical): Options volume was fetched in a later session than this day."))
     elif v:
         blocks += [_note("What it tells you — whether options flow is protective (put-heavy) or directional, and how rich the premium is."),
-                   _table(["Metric", "Value"], [
-                       ["Put/Call Volume", str(round(v["pc_ratio"], 2)) if v.get("pc_ratio") is not None else "N/A"],
-                       ["Call Volume / Put Volume", f"{v.get('call_volume')} / {v.get('put_volume')}"],
-                       ["Net Call Premium", str(v.get("net_call_premium"))], ["Net Put Premium", str(v.get("net_put_premium"))]])]
+                   _table(["Metric", "Value"], [list(r) for r in v])]
     else:
         blocks.append(_note("Options volume data unavailable."))
     blocks += [_head("Cross-Signal Synthesis"), _pairs(("Stance:", m["stance"], _tone(m["tone"]) if m["tone"] in ("green", "red") else "",
@@ -458,9 +459,9 @@ def _cot(c: dict) -> list:
     label = c["store_labels"].get("cftc")
     gap = cot.get("change_gap")
     return [_note("What it tells you — how big players (asset managers, leveraged funds, dealers) are positioned; weekly-delayed but regular."),
-            _note(f"Report date {cot.get('report_date') or 'n/a'} · Open interest {cot.get('open_interest') or 'n/a'}"
+            _note(f"Report date {cot.get('report_date') or 'n/a'} · Open interest {num(cot.get('open_interest'))}"
                   + (f" · {label}" if label else ""), "foot"),
-            _table(["Group", "Long", "Short", "Net", "Weekly Δ"], [
+            _table(["Group", "Long", "Short", "Net", "Weekly Δ long"], [
                 [r["group"], num(r["long"]), num(r["short"]), _cell(num(r["net"], "{:+,.0f}"), "pos" if (r["net"] or 0) >= 0 else "neg"),
                  "n/a (gap)" if gap and r["change"] is None else num(r["change"], "{:+,.0f}")] for r in cot["rows"]])]
 

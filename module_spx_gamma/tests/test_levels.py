@@ -127,6 +127,14 @@ def test_envelope_detects_absorption_and_air_gap():
     assert env["zero_crossing"] is not None
 
 
+def test_a_band_edge_that_is_only_the_end_of_the_window_is_named():
+    """#3065: 7,060 and 7,800 stood on the page as levels, and were the first and last strike the sum looked at."""
+    rows = [{"strike": 100.0 * k, "net_gamma": v} for k, v in zip(range(70, 80), [9, -500, -400, -300, 200, 600, 700, 500, 300, 9])]
+    env = cumulative_gex_envelope(rows, spot=7500.0, window_pct=0.05)
+    ends = {k: ([env[k]["lo"], env[k]["hi"]], env[k]["window_ends"]) for k in ("air_gap", "absorption")}
+    assert ends == {"air_gap": ([7200.0, 7400.0], [7200.0]), "absorption": ([7500.0, 7800.0], [7800.0])}
+
+
 def test_envelope_returns_none_without_spot():
     rows = [{"strike": 7700, "net_gamma": -100}]
     assert cumulative_gex_envelope(rows, spot=None) is None
