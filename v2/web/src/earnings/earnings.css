@@ -33,6 +33,8 @@
 .rc-td[data-align='center'] .rc-er-cell { align-items: center; }
 .rc-td[data-align='right'] .rc-er-cell { align-items: flex-end; }
 .rc-er-cell .rc-chip { min-height: 0; padding: 0 var(--sp-1); font-size: var(--fs-xs); white-space: nowrap; }
+/* "12/24 AM unconfirmed" takes a second line: the ticker's column has room for the day alone. */
+.rc-er-name small { white-space: normal; }
 .rc-er [data-open] { color: var(--accent); font-weight: 600; }
 .rc-er-meter { display: block; width: 40px; height: 4px; margin-top: 2px; overflow: hidden; background: var(--grid); border-radius: var(--r-pill); }
 .rc-er-meter > i { display: block; height: 100%; background: currentColor; }
