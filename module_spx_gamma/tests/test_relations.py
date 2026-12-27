@@ -98,9 +98,10 @@ def test_the_snapshot_net_vanna_is_none_without_vanna():
     assert normalize_snapshot(raw, "2026-08-14")["net_vanna"] is None
 
 
-@pytest.mark.parametrize("net, side", [(-1.0, "short vanna a rising VIX makes dealers buy"),
-                                       (1.0, "long vanna a rising VIX makes dealers sell")])
-def test_the_vix_card_has_a_title_of_its_own_per_state_and_the_vanna_cards_side(net, side):
+@pytest.mark.parametrize("net, side, calm", [
+    (-1.0, "short vanna a rising VIX makes dealers buy", "short vanna a slowly falling VIX makes dealers sell"),
+    (1.0, "long vanna a rising VIX makes dealers sell", "long vanna a slowly falling VIX makes dealers buy")])
+def test_the_vix_card_has_a_title_of_its_own_per_state_and_the_vanna_cards_side(net, side, calm):
     """#3065: every state but full backwardation read "calm", and negative vanna made dealers sell here and buy above."""
     said = {}
     for mode in ("contango", "backwardation", "front backwardation", "flat", None):
@@ -111,3 +112,4 @@ def test_the_vix_card_has_a_title_of_its_own_per_state_and_the_vanna_cards_side(
     assert len({c["headline"] for c in said.values()}) == 5
     assert [m for m, c in said.items() if "calm" in c["headline"]] == ["contango"]
     assert [m for m, c in said.items() if side in c["english"]] == ["backwardation", "front backwardation"]
+    assert [m for m, c in said.items() if calm in c["english"]] == ["contango"]

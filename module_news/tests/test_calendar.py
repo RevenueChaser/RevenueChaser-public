@@ -164,6 +164,7 @@ def test_a_day_whose_every_event_was_retired_shows_no_highlight():
     ("FOMC Meeting", "fomc", None, None, "The Fed's rate decision"),
     ("Interest Rate", "report", None, None, "The Fed's rate decision"),
     ("Non Farm Payrolls", "report", None, None, "monthly change in non-farm payrolls"),
+    ("Non Farm Payrolls Annual Revision", "report", None, None, "yearly correction"),
     ("Inflation Rate YoY", "report", None, None, "Measures the change in consumer prices;"),
     ("Core Inflation Rate YoY", "report", None, None, "excluding food and energy"),
 ])
@@ -185,6 +186,7 @@ def test_on_a_tie_a_release_beats_a_fed_speech():
     (("PPI Machinery Manufacturing", "Core PPI MoM", "PPI MoM"), "PPI MoM"),
     (("Retail Sales Ex Gas/Autos MoM", "Retail Sales MoM"), "Retail Sales MoM"),
     (("Unemployment Rate", "Non Farm Payrolls"), "Non Farm Payrolls"),          # avo, 27 Dec 2026
+    (("FOMC Meeting", "Interest Rate"), "Interest Rate"),                       # the Fed's own row has no figures
     (("PPI Zinc", "PPI Copper"), "PPI Copper"),                                 # no headline figure: the name decides
 ])
 def test_the_headline_figure_wins_a_tie_in_one_minute_whatever_the_order_of_the_rows(monkeypatch, names, shown):

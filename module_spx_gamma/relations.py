@@ -213,7 +213,10 @@ def greek_relations(snapshot: dict) -> list[dict]:
         rise = ("No net vanna data, so the hedge side of a VIX rise is unknown." if net_v is None else
                 f"With {'short' if net_v < 0 else 'long'} vanna a rising VIX makes dealers "
                 f"{'buy, a cushion under' if net_v < 0 else 'sell into'} the drop.")
-        vol_en += {"contango": "A calm curve leaves vanna a slow tailwind; a jump with backwardation would flip it.",
+        calm = ("No net vanna data, so the hedge side of a calm curve is unknown." if net_v is None else
+                f"With {'short' if net_v < 0 else 'long'} vanna a slowly falling VIX makes dealers "
+                f"{'sell, a slow headwind' if net_v < 0 else 'buy, a slow tailwind'}; a VIX jump would turn that around.")
+        vol_en += {"contango": calm,
                    "backwardation": rise,
                    "front backwardation": f"The next nine days are priced above the month. {rise}",
                    "flat": "The month and the quarter are priced alike: neither calm nor stress."}.get(mode, "")

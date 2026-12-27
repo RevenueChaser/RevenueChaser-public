@@ -197,9 +197,10 @@ def build(now: float | None = None, run_id: str | None = None) -> dict:
 
 
 #: The figure the market watches among the releases of one minute, first one first (#3043; payrolls before the jobless rate:
-#: avo, 27 Dec 2026). A name counts when it starts with one of these; side series and index levels are not listed.
+#: avo, 27 Dec 2026; the rate before the meeting, whose own row has no figures). A name counts when it starts with one of
+#: these; side series and index levels are not listed.
 _HEADLINES = (
-    "non farm payrolls", "nonfarm payrolls", "fomc meeting", "interest rate", "inflation rate yoy", "inflation rate mom",
+    "non farm payrolls", "nonfarm payrolls", "interest rate", "fomc meeting", "inflation rate yoy", "inflation rate mom",
     "core pce price index", "gdp growth rate", "retail sales mom", "ism manufacturing pmi", "ism services pmi", "ppi mom",
     "initial jobless claims", "jolts job openings", "michigan consumer sentiment", "housing starts",
 )
@@ -245,6 +246,7 @@ _MEANS = (
     (("inflation rate",), "Measures the change in consumer prices; the release that moves rate expectations most."),
     (("pce",), "The inflation measure the Fed targets: the personal consumption expenditures price index."),
     (("ppi",), "Measures the change in producer prices; read as a leading indicator of consumer inflation."),
+    (("payrolls", "revision"), "The yearly correction of the payrolls count; it rewrites how many jobs the past year added."),
     (("nonfarm",), "The monthly change in non-farm payrolls; the most important gauge of the labour market."),
     (("non farm",), "The monthly change in non-farm payrolls; the most important gauge of the labour market."),
     (("employment", "report"), "The monthly employment report: new jobs, the unemployment rate and wages."),
