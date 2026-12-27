@@ -201,7 +201,8 @@ ISSUE_KINDS = {
     "my_universe_stock_unpriced": ("the stocks that first entered my_universe.DEAD_DAYS days ago or more, also when "
                                    "they left and came back since, that Compustat has never priced in its two newest "
                                    "years and no other price source has a bar of since that first day: no members "
-                                   "until Compustat prices them (key: stock)"),
+                                   "until Compustat prices them (key: stock); more than my_universe.MAX_UNPRICED "
+                                   "leaving at once: a price file is short and none of them leaves (key: short_file)"),
     "my_universe_manual_unknown": ("a line of the manual universe file naming a ticker the spine does not hold "
                                    "(key: the ticker)"),
     "my_universe_both_kinds": ("a ticker the stock rule and the ETF rule both claim; kept as the stock "
@@ -381,11 +382,12 @@ def shell_closed(con: duckdb.DuckDBPyConnection, cik) -> bool | None:
 
 
 def _live_former_shells() -> set[str]:
-    """The CIKs the live ``security`` table types a common stock under Compustat's 9995: the answer for a company whose
-    filing list is not known today. A merged one (AASE, 5.06 on 4 Jun 2025) stays in Tier A when its list goes missing,
-    and a new blank check is no member until its list is read (#3009: FBLL and FFM entered ``my_universe``)."""
-    return {norm_cik(r["cik"]) for r in stage.live_rows("security", ["cik", "security_type", "sic"]) or []
-            if r["security_type"] == "common" and r["sic"] == "9995"}
+    """The CIKs the live ``security`` table types a common stock under Compustat's 9995, out of the shell sector: the
+    answer for a company whose filing list is not known today. A merged one (AASE, 5.06 on 4 Jun 2025) stays in Tier A
+    when its list goes missing, and a new blank check is no member until its list is read (#3009: FBLL and FFM entered
+    ``my_universe``). Common in the shell sector is what the rule before #3108 made of a shell with no list (CLRCF)."""
+    return {norm_cik(r["cik"]) for r in stage.live_rows("security", ["cik", "security_type", "sic", "sector"]) or []
+            if r["security_type"] == "common" and r["sic"] == "9995" and r["sector"] != SHELL_SPAC}
 
 
 def sec_country_by_cik(con: duckdb.DuckDBPyConnection) -> dict[str, str]:
