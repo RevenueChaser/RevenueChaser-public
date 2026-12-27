@@ -63,6 +63,11 @@ def _answer() -> dict:
     return json.loads(row["answer"])
 
 
+def test_nothing_is_asked_until_the_owner_orders_the_first_read(env, http_mock):
+    fx.run(reads.NAME)
+    assert not http_mock.requests and not reads.held(customers.ID)
+
+
 def test_the_model_sees_the_text_and_no_tagged_customer_and_the_tags_are_stored_beside_its_reply(env, http_mock):
     fx.run(reads.NAME, reread=True)
     (request,) = http_mock.requests

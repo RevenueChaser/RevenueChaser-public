@@ -1,8 +1,12 @@
-"""#2928: a customer's share is kept only when the text and a second source give it alike. Companies are made up."""
+"""#2928: a customer's share is kept only when the text and a second source give it alike. Companies are made up, except in
+``fixtures/customer_shares_2928.json``: what the model said of 20 annual reports, their tags (both SEC text), and the shares
+the trial's frozen script kept (``join_2928.py``, sha256 f83e3b10...), without the data vendor's rows."""
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -32,6 +36,14 @@ def _got(statements, tags=(), vendor=()):
 def test_the_instructions_are_the_ones_that_were_tried():
     # Another word is another trial and another prompt version (prompt "s3" of 27 Dec 2026).
     assert hashlib.sha256(cs.SYSTEM.encode()).hexdigest() == "46d81366cebc506552f5d2cc101dc3d4f7aa1a3bef85c472e1e571311c29b6a4"
+
+
+def test_the_comparison_keeps_the_shares_the_trials_script_kept():
+    companies = json.loads((Path(__file__).parent / "fixtures" / "customer_shares_2928.json").read_text(encoding="utf-8"))
+    assert len(companies) == 20
+    got = {c["ticker"]: [{k: r[k] for k in ("name", "share", "source")} for r in
+                         cs.confirmed(c["statements"], c["tags"], [], date.fromisoformat(c["year_end"]))] for c in companies}
+    assert got == {c["ticker"]: c["expected"] for c in companies}
 
 
 def test_a_share_needs_the_text_and_a_second_source():
@@ -75,8 +87,21 @@ def test_two_sentences_that_differ_and_a_vendor_with_another_share_leave_it_out(
     assert _got(said, tags, [("Acme", 0.35)]) == [("Bolt", 0.3, "text and tag")]
 
 
-def test_a_quote_that_is_no_text_stops_no_read():
-    odd = [_said("Acme", 12, quote=["Acme 12%"]), _said("Acme", 8, quote=None)]
+def test_a_figure_tagged_for_another_customer_of_the_text_confirms_no_one():
+    said = [_said("Acme", 20), _said("Bolt", 15)]
+    assert _got(said, [_tag("Acme", 0.15), _tag("Bolt", 0.2)]) == []
+
+
+def test_a_kind_of_customer_is_no_customer_whatever_the_tag_says():
+    assert _got([_said("Distributors", 50)], [_tag("Distributors", 0.5)]) == []
+
+
+def test_without_a_year_end_nothing_is_confirmed():
+    assert cs.confirmed([_said("Acme", 20)], [_tag("Acme", 0.2)], [("Acme", 0.2)], None) == []
+
+
+def test_an_odd_quote_or_year_stops_no_read():
+    odd = [_said("Acme", 12, quote=["Acme 12%"]), _said("Acme", 8, quote=None), _said("Crane", 9, year="\u00b2")]
     assert _got([*odd, _said("Bolt", 30)], [_tag("Bolt", 0.3)]) == [("Bolt", 0.3, "text and tag")]
 
 
@@ -119,6 +144,11 @@ def test_over_the_cap_the_excerpts_that_name_no_customer_go_first():
     body = "".join(f"The major input was {i}% of cost.{gap}" for i in range(30)) + "One customer was 44% of revenue."
     text = cs.evidence([body])
     assert "44%" in text and " 0% " in text and " 29% " not in text and len(text) < cs.MAX_EVIDENCE + 500
+
+
+def test_a_long_passage_full_of_percentages_is_cut_and_not_left_out():
+    text = cs.evidence(["".join(f"Customer number {i} was {i}.5% of our revenue. {'z ' * 150}" for i in range(1, 41))])
+    assert " 1.5%" in text and cs.MAX_EXCERPT < len(text) < cs.MAX_EVIDENCE + 500
 
 
 def test_a_reply_that_is_no_list_of_statements_is_unusable():

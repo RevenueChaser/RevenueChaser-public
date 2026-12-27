@@ -7,7 +7,8 @@ filing's own XBRL tag or the vendor's customer row (Compustat, ``wrds/segments``
 misreading alone reaches no board.
 
 Tried on 505 companies (27 Dec 2026). On the 259 whose answers no rule was written from, 2 of 114 such shares were not in
-the blind reader's key. Another wording of :data:`SYSTEM` is another trial and another :data:`PROMPT_VERSION`.
+the blind reader's key. On 100 further companies 6 of 180 were wrong, each of a part of revenue that the filing tags as
+revenue, and 2 disputed. Another wording of :data:`SYSTEM` is another trial and another :data:`PROMPT_VERSION`.
 """
 from __future__ import annotations
 
@@ -50,8 +51,9 @@ No such percentage in the excerpts: {"statements": []}."""
 
 # ── the evidence ────────────────────────────────────────────────────────────────────────────────────────────────
 
-#: Characters kept before and after a percentage, how near a customer or sales word must stand, and the most sent.
-BEFORE, AFTER, NEAR_WORD, MAX_EVIDENCE = 450, 250, 250, 12_000
+#: Characters kept before and after a percentage, how near a customer or sales word must stand, the longest excerpt (the
+#: longest seen in 600 companies had 4,426) and the most sent.
+BEFORE, AFTER, NEAR_WORD, MAX_EXCERPT, MAX_EVIDENCE = 450, 250, 250, 6_000, 12_000
 _CUSTOMER_WORD = re.compile(
     r"customers?\b|clients?\b|receivable|distributor|pay[oe]rs?\b|charterer|licensee|tenant|partners?\b"
     r"|wholesaler|concentrat|accounted for|largest|major|significant"
@@ -71,7 +73,7 @@ def evidence(messages: list[str]) -> str:
             if not _CUSTOMER_WORD.search(body[max(0, m.start() - NEAR_WORD):m.end() + NEAR_WORD]):
                 continue
             a, b = max(0, m.start() - BEFORE), min(len(body), m.end() + AFTER)
-            if spans and a <= spans[-1][1]:
+            if spans and a <= spans[-1][1] and b - spans[-1][0] <= MAX_EXCERPT:
                 spans[-1][1] = b
             else:
                 spans.append([a, b])
@@ -185,7 +187,7 @@ def _bound(figure: str, quote: str) -> bool:
 
 
 def _year(s: dict) -> int | None:
-    return int(s["year"]) if str(s.get("year") or "").isdigit() else None
+    return int(s["year"]) if re.fullmatch(r"[0-9]{4}", str(s.get("year") or "")) else None
 
 
 def _years(statements: list[dict], year_end: date | None) -> set[int | None]:
@@ -211,7 +213,7 @@ def _stated(statements: list[dict], year_end: date | None, whole: list[float]) -
         share, figure, year = float(m[0].replace(",", ".")) / 100, re.escape(m[0]), _year(s)
         # "Amazon Inc. and its affiliated entities" is Amazon.
         one = s.get("party_is") == ONE or (s.get("party_is") == "several together" and _FAMILY.search(party))
-        if not one or not 0 < share <= 1 or s.get("period") == "part of a year":
+        if not one or not 0 < share <= 1 or s.get("period") == "part of a year" or no_party(party, share):
             continue
         if s.get("of") == PART:
             if any(_near(share, w) for w in whole):
@@ -369,6 +371,8 @@ def confirmed(statements: list[dict], tags: list[dict], vendor: list[tuple[str, 
     ``statements`` are the model's (:func:`parse`), ``tags`` every customer share the filing tags
     (``ixbrl.customer_facts``), ``vendor`` the company's other rows (:func:`listed`). ``source`` is ``text and tag`` or
     ``text and vendor``. The name is the text's, or the second source's where the text has only a label."""
+    if year_end is None:
+        return []                       # nothing says which year is the newest
     tagged = _tagged(tags, year_end)
     out: list[dict] = []
     for s in _stated(statements, year_end, [t["share"] for t in tagged if t["whole"]]):
@@ -383,9 +387,12 @@ def confirmed(statements: list[dict], tags: list[dict], vendor: list[tuple[str, 
                      if not any(_near(x, t["share"]) for t in tags)]
 
     def back(r: dict, by_name: bool) -> bool:
-        """Put ``r`` behind the text's share it repeats: one figure, and no other name of the same source behind it yet."""
+        """Put ``r`` behind the text's share it repeats: one figure, and no other name of the same source behind it yet.
+        A row that names another customer of the text is that customer's: its figure confirms no one else's."""
         for o in out:
             others = o["behind"][r["source"]]
+            if not by_name and any(p is not o and _same_name(p["name"], r["name"]) for p in out if rank(p["name"]) == NAMED):
+                continue
             if _near(o["share"], r["share"]) and (_alike(o["name"], r["name"]) if by_name
                                                   else all(_one_party(n, r["name"]) for n in others)):
                 others.append(r["name"])
