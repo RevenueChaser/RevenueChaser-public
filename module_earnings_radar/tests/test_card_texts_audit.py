@@ -33,8 +33,9 @@ def test_a_negative_r3_score_shows_what_took_the_points(cluster, rows, first):
 
 
 def test_a_positive_r3_score_shows_what_gave_the_points():
-    got = score("ZQAA", "C1_saas", _quarters([0.20] * 8, revenue=1.3e9, deferred_revenue=1.0) + [])
-    assert got.score > 0 and not isinstance(got.reasons[0], Minus) and got.reasons[0].startswith("rev growth 30%")
+    got = score("ZQAA", "C6_energy_utilities", _quarters([0.25] * 8, revenue=0.8e9, gross_margin=0.40, cash_from_operations=0.3e9))
+    assert got.score > 0 and any(isinstance(why, Minus) for why in got.reasons)
+    assert got.reasons[0].startswith("strong energy margins 40%"), got.reasons
 
 
 # ── the drawer's revenue ─────────────────────────────────────────────────────
@@ -46,7 +47,7 @@ def _drawn(tmp_path, cards) -> dict:
 
 def test_held_back_revenue_says_why_and_a_passed_name_was_not_filtered_out(tmp_path):
     rows = _drawn(tmp_path, radar_rows.cards())
-    assert rows["ZQCC"]["card"]["noRevenue"] == "Not shown: report already filed." and "noRevenue" not in rows["ZQAA"]["card"]
+    assert rows["ZQCC"]["card"]["noRevenue"] == "Not shown: no quarter is read once the report is filed." and "noRevenue" not in rows["ZQAA"]["card"]
     assert "Filtered out" not in str(rows["ZQCC"]["cells"]["ticker"])
 
 
@@ -65,4 +66,10 @@ def test_iv_over_rv_is_read_before_the_report_only(report, said):
     p = _pipeline(report=report)
     p._iv_store = {"ZQAA": {"iv30": 0.01, "iv_rank": 90.0}}
     reasons = " ".join(p._score("ZQAA").rule_audit["rule4_volatility"]["reasons"])
-    assert ("vol cheap" in reasons) is said and ("iv_rank high" in reasons) is said
+    assert ("vol cheap" in reasons) is said and ("iv_rank high" in reasons) is said and ("report already out" in reasons) is not said
+
+
+def test_a_page_written_before_this_text_is_still_read(tmp_path):
+    html = radar_rows.write_page(tmp_path / "page.html", radar_rows.cards())
+    old = html.replace('"no_revenue"', '"another_key"')
+    assert old != html and v2_split.read_page(old)["sections"]

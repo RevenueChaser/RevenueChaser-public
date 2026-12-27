@@ -485,7 +485,7 @@ def _quarter(q: dict) -> dict:
 def _card(d: dict, quarters: list[dict]) -> dict:
     quarters = [_quarter(q) for q in quarters[-8:]]
     return {"tiles": _tiles(d), "rules": _rules(d), "radar": _radar(d), "structure": _structure(d), "quarters": quarters,
-            "figures": {"4": _figures(quarters[-4:]), "8": _figures(quarters)}, **({"noRevenue": d["no_revenue"]} if d["no_revenue"] else {})}
+            "figures": {"4": _figures(quarters[-4:]), "8": _figures(quarters)}, **({"noRevenue": d["no_revenue"]} if d.get("no_revenue") else {})}
 
 
 # ── the page ─────────────────────────────────────────────────────────────────

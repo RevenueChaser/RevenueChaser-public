@@ -1826,7 +1826,7 @@
          "revenue": []
         }
        },
-       "noRevenue": "Not shown: report already filed."
+       "noRevenue": "Not shown: no quarter is read once the report is filed."
       }
      }
     ]
@@ -2199,7 +2199,7 @@
          "revenue": []
         }
        },
-       "noRevenue": "Not shown: report already filed."
+       "noRevenue": "Not shown: no quarter is read once the report is filed."
       }
      }
     ]

@@ -2140,7 +2140,7 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
             "vol_edge": c.volatility_edge_score,
             "confidence": c.confidence_score,
             "rules": rules,
-            "no_revenue": "Not shown: report already filed." if (c.rule_audit or {}).get("rule3_financial", {}).get("reasons") == [FILED_SINCE] else "",
+            "no_revenue": "Not shown: no quarter is read once the report is filed." if (c.rule_audit or {}).get("rule3_financial", {}).get("reasons") == [FILED_SINCE] else "",
             "structure": c.gex_structure or "",
             "structure_tip": _gamma_regime_tip(c) if c.gex_structure else "",
             "inst_flow_label": c.inst_flow_label or "",

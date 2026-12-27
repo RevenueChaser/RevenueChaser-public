@@ -807,6 +807,7 @@ class EarningsPipeline:
         }
         if out:
             opt["implied_volatility"] = opt["iv_rank"] = None
+            opt["report_out"] = True
         edge_median, edge_ratio = _compute_edge(hist, em_pct)
         opt["hist_move_ratio"] = edge_ratio if edge_median is not None else None
         edge_note = ""

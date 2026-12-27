@@ -496,7 +496,7 @@
      "no_data": true
     }
    ],
-   "no_revenue": "Not shown: report already filed.",
+   "no_revenue": "Not shown: no quarter is read once the report is filed.",
    "structure": "",
    "structure_tip": "",
    "inst_flow_label": "",
@@ -586,7 +586,7 @@
      "no_data": false
     }
    ],
-   "no_revenue": "Not shown: report already filed.",
+   "no_revenue": "Not shown: no quarter is read once the report is filed.",
    "structure": "",
    "structure_tip": "",
    "inst_flow_label": "No flow data, waiting for ThetaData (#2018 flow)",
