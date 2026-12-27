@@ -46,7 +46,7 @@ def test_the_baseline_reads_d01_when_it_holds_the_latest_complete_session(rawsto
     _seed_d01("SPY", _sessions(D, 300))
     spy = screen_common.load_spy()
     assert spy.index[-1] == pd.Timestamp(D)
-    assert list(spy.columns) == ["Open", "High", "Low", "Close", "Volume"]
+    assert list(spy.columns) == ["Open", "High", "Low", "Close", "Volume", "Level"]
     assert spy["Close"].iloc[-1] == 400.0 + 299
     assert not spy.attrs.get("stale")
     assert spy.attrs.get("source") == "d01"
@@ -76,7 +76,7 @@ def test_a_failed_d01_read_is_an_empty_baseline(rawstore_tmp_db, clock, monkeypa
     def boom(*a, **k):
         raise RuntimeError("IO Error: Could not set lock on file prices.duckdb")
 
-    monkeypatch.setattr(prices, "daily_bars", boom)
+    monkeypatch.setattr(prices, "daily_bars_bases", boom)
     assert _failed(screen_common.load_spy())
 
 
@@ -96,6 +96,20 @@ def test_the_baseline_is_dividend_adjusted_like_yfinance_auto_adjust(rawstore_tm
     spy = screen_common.load_spy()
     assert spy.loc[pd.Timestamp(days[-11]), "Close"] == pytest.approx(400.0 * (1 - 4.0 / 400.0))
     assert spy.loc[pd.Timestamp(ex), "Close"] == pytest.approx(400.0)
+
+
+@pytest.mark.parametrize("load, last", [("load_spy", D), ("load_spy_newest", D - timedelta(days=1))])
+def test_the_regime_compares_closes_as_traded_and_the_return_counts_dividends(rawstore_tmp_db, clock, load, last):
+    """#3022: SPY traded at 400 and closes at 398, under its average. The dividend-adjusted average is 396.19."""
+    days = _sessions(last, 300)
+    _seed_d01("SPY", days, close=lambda i: 398.0 if i == 299 else 400.0)
+    ex = days[-10]
+    write_d01([], [{
+        "ticker": "SPY", "ex_date": ex, "action": "dividend", "value": 4.0, "session_date": ex,
+        "source": "yfinance", "fetched_at": FETCHED, "run_id": "seed", "run_at": FETCHED}])
+    got = screen_common.spy_summary(getattr(screen_common, load)())
+    assert got == {"regime": "RISK-OFF", "spy_price": 398.0, "spy_sma200": 399.99,
+                   "spy_3m_return": pytest.approx(398 / 396 - 1, abs=1e-4)}
 
 
 def test_the_baseline_window_is_the_old_two_years(rawstore_tmp_db, clock):

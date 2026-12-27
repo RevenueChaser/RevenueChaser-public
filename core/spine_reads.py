@@ -12,6 +12,7 @@ The rows' ``status`` is the dataset check of when they were read; no board reads
 from __future__ import annotations
 
 import threading
+from datetime import date
 
 _LOCK = threading.Lock()
 _KEPT: dict[tuple, list[dict]] = {}
@@ -32,10 +33,11 @@ def _file_key(kind: str = "spine"):
     return (str(path), st.st_ino, st.st_mtime_ns, st.st_size)
 
 
-def _kept(name: str, args: tuple, fetch, kind: str = "spine", also: tuple[str, ...] = ()) -> list[dict]:
+def _kept(name: str, args: tuple, fetch, kind: str = "spine", also: tuple[str, ...] = (), keep_empty: bool = True) -> list[dict]:
     """``fetch()``'s rows, read once per ``kind`` file: kept under ``(name, args, file identity)``; a new file drops
     every older answer read from that file. No file yet is never kept (the first build must be seen at once).
-    ``also``: the other kinds the answer reads, whose files join the identity (a new one reads it again)."""
+    ``also``: the other kinds the answer reads, whose files join the identity (a new one reads it again).
+    ``keep_empty`` False: a reader that answers nothing when it fails, so an empty answer is asked again next time."""
     key = _file_key(kind)
     if key is None:
         return [dict(r) for r in fetch()]
@@ -44,6 +46,8 @@ def _kept(name: str, args: tuple, fetch, kind: str = "spine", also: tuple[str, .
         rows = _KEPT.get((name, args, key))
     if rows is None:
         rows = fetch()
+        if not rows and not keep_empty:
+            return []
         with _LOCK:
             for old in [k for k in _KEPT if k[2][0] == key[0] and k[2] != key]:
                 del _KEPT[old]
@@ -113,3 +117,17 @@ def latest_market(tickers) -> dict[str, dict]:
     rows = _kept("latest_market", wanted, lambda: list(read.latest_market(wanted).values()), kind="prices",
                  also=("spine",))                     # it finds the tickers' securities through the spine
     return {r["ticker"]: r for r in rows}
+
+
+def next_earnings() -> dict[str, date]:
+    """``{ticker: next earnings date}`` from the served calendar (``earnings_dates.calendar_next_dates``, which logs a
+    failed read), kept until the fundamentals file or New York's day changes. No fundamentals file yet: ``{}`` without a
+    read. The options layer's calendar is not asked: it is frozen since 4 Dec 2026 (Unusual Whales is off)."""
+    from . import calendar, earnings_dates
+    if _file_key("fundamentals") is None:
+        return {}
+    today = calendar.today_ny()
+    rows = _kept("next_earnings", (today,), lambda: [
+        {"ticker": t, "day": d} for t, d in earnings_dates.calendar_next_dates(today).items()],
+        kind="fundamentals", keep_empty=False)
+    return {r["ticker"]: r["day"] for r in rows}

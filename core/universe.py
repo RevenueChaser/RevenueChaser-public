@@ -39,7 +39,6 @@ import logging
 import re
 from typing import TYPE_CHECKING
 
-from . import rawstore
 from .identity.types import EXCLUDED_TYPES, OPERATING_TYPES
 
 if TYPE_CHECKING:
@@ -205,8 +204,9 @@ def stock_filter_caught() -> set[str]:
 
 def _spine_universe(board: str | None = None) -> list[dict]:
     """The universe rows: identity from ``rcdata.read``; market cap and price from the prices store
-    (``read.latest_market``), NULL where it has none; ``quote`` is always None (the old quote table is gone, #860). The cap is the issuer's (every listed class,
-    as Yahoo's was), a fund's its own: one trust's CIK files many funds. No spine file yet: no rows.
+    (``read.latest_market``), NULL where it has none; ``quote`` is always None (the old quote table is gone, #860).
+    The cap is the issuer's (every listed common class, no preferred, note or warrant: #2987), a fund's its own: one
+    trust's CIK files many funds. No spine file yet: no rows.
 
     **Which names.** avo's own list when the live spine holds one (``my_universe``, the same list the prices store
     keeps since #417): every tier it names, the list alone. Without that table -- a spine built before schema 5 --
@@ -576,22 +576,20 @@ def gics_of(ticker: str, spine: dict[str, GicsPath]) -> GicsPath:
 def filter_fields(tickers: list[str] | None = None) -> dict[str, dict]:
     """Per-ticker fields the universal dashboard filters need (ADR-2 contract).
 
-    Joins the spine universe (name/sector/industry/market_cap) with ``ticker_scores``
-    (earnings_date), the index membership via ``annotate_cards`` (``index_registry``, the spine's)
+    Joins the spine universe (name/sector/industry/market_cap) with the earnings
+    calendar (``earnings_date``, epoch seconds, #3021), the index membership via ``annotate_cards``
+    (``index_registry``, the spine's)
     and the pinned theme run. Every row carries ``gics`` (the filter path: sector, then the industry group's
     name when there is one, then the GICS industry and sub-industry codes when Compustat gave them, K6) and ``theme_ids`` (all levels; empty = unthemed).
     Tickers not on the spine still get a row so a picker never drops a known
     name.
     """
+    from . import earnings_dates, spine_reads
     from .gics_map import UNCLASSIFIED, canonical_sector, sector_path
     from .index_registry import annotate_cards
 
     by = {r["ticker"]: r for r in _spine_universe()}
-    try:
-        earnings = {r["ticker"]: r["v"] for r in rawstore.query(
-            "SELECT ticker, earnings_date v FROM ticker_scores", db="asymmetric_growth")}
-    except Exception:  # noqa: BLE001 - table may be absent on a fresh store
-        earnings = {}
+    earnings = {t: earnings_dates.epoch(day) for t, day in spine_reads.next_earnings().items()}
     wanted = {(t or "").upper() for t in tickers} if tickers is not None else None
     cards: list[dict] = []
     seen: set[str] = set()

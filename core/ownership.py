@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from datetime import date, timedelta
+
+from revenuechaser.core import spine_reads
 
 logger = logging.getLogger(__name__)
 
@@ -384,14 +387,14 @@ def sec13f_open_periods() -> set[str]:
         return set()
 
 
-def misdated_splits(periods: dict[str, list[dict]]) -> dict[str, list[tuple]]:
+def misdated_splits(periods: dict[str, list[dict]], strict: bool = False) -> dict[str, list[tuple]]:
     """``{security_id: [(ex-date, ratio, day)]}``: the recorded splits of ``periods`` (``read._split_factors``) the
     closes did not show on their ex-date. ``day`` is the session they did, or None: postponed, or never done.
 
     The rule is the prices build's own, ``split_days.decide``. That build has already moved or held back every split it
     may, so what is left here is a Compustat or CRSP split it names and leaves on the recorded day (INLF: recorded
     6 Apr 2026, traded 10 Mar, with a 13F quarter end between them). Closes that cannot be read give ``{}`` and a
-    warning: the record then stands."""
+    warning: the record then stands; ``strict`` raises instead, for an answer that is kept."""
     from datetime import timedelta
 
     from revenuechaser.rcdata import read
@@ -434,6 +437,8 @@ def misdated_splits(periods: dict[str, list[dict]]) -> dict[str, list[tuple]]:
         off = split_days.decide(units, {sid: sorted(days.items()) for sid, days in closes.items()}, paid,
                                 [o for o in others if o[0] in names])
     except Exception as exc:  # noqa: BLE001 - no closes is "splits as recorded", never a failed board
+        if strict:
+            raise
         logger.warning("recorded splits not checked against the closes: %s: %s", type(exc).__name__, exc)
         return {}
     out: dict[str, list[tuple]] = {}
@@ -513,6 +518,63 @@ def split_factors_13f(periods: dict, misdated: dict | None = None) -> dict[str, 
         for period in by_period:
             by_period[period] *= _split_correction(date.fromisoformat(period), misdated.get(ids[t]))
     return out
+
+
+def splits_between(tickers, was: str, now: str) -> dict[str, tuple[float, float | None]]:
+    """``{ticker: (ratio, price move)}`` of the ``tickers`` that split between two ISO days (#3036): what a share count
+    of ``was`` is multiplied by to stand on ``now``'s basis (``split_factors_13f``: 4 for a 4-for-1), and the close as
+    traded of ``now`` over that of ``was`` (None without both). Read for the whole market once per pair of days and
+    prices file, so a page waits for it once and not per fund (6 s for VTI). A store that cannot be read gives ``{}``
+    and a warning, never a failed board, and is asked again."""
+    try:
+        rows = spine_reads._kept("splits_between", (was, now), lambda: _market_splits(was, now), kind="prices",
+                                 also=("spine",))
+    except Exception as exc:  # noqa: BLE001 - no prices store is "as filed", never a failed board
+        logger.warning("splits between %s and %s unread, shares stay as filed: %s: %s", was, now,
+                       type(exc).__name__, exc)
+        return {}
+    held = set(tickers)
+    return {r["ticker"]: (r["ratio"], r["move"]) for r in rows if r["ticker"] in held}
+
+
+def keep_splits(quarters: list[str]) -> None:
+    """Read ``splits_between`` ahead for the two newest ``quarters`` (Investors) and the pairs of report dates most
+    ETFs have; a fund with other dates still waits for its own once per prices file. Never raises."""
+    from revenuechaser.rcdata import read
+    pairs = [tuple(quarters)] if len(quarters) == 2 else []
+    try:
+        pairs += [(was.isoformat(), now.isoformat()) for was, now in read.etf_nport_date_pairs()]
+    except Exception as exc:  # noqa: BLE001 - the ETFs tab then reads them when it is opened
+        logger.warning("N-PORT report dates unread, their splits not read ahead: %s: %s", type(exc).__name__, exc)
+    for was, now in dict.fromkeys(pairs):
+        splits_between((), was, now)
+
+
+def _market_splits(was: str, now: str) -> list[dict]:
+    """The rows behind ``splits_between``: ``ticker``, ``ratio`` and ``move`` of every name that split."""
+    from revenuechaser.rcdata import read
+    from revenuechaser.rcdata.build.prices import split_days      # here: ``rcdata.build`` imports every dataset
+    first, last = date.fromisoformat(was), date.fromisoformat(now)
+    slip = timedelta(days=split_days.SLIP_DAYS)                   # a split recorded outside can have traded inside
+    near = sorted(read.split_tickers(first - slip, last + slip))
+    if not near:
+        return []
+    misdated = misdated_splits(read._split_factors(set(read.security_ids(near).values())), strict=True)
+    factors = split_factors_13f({t: [was, now] for t in near}, misdated)
+    if not factors:
+        raise LookupError("no split factor read")                 # it catches its own failure, which is not to be kept
+    ratios = {t: f[now] / f[was] for t, f in factors.items()
+              if was in f and now in f and not math.isclose(f[was], f[now])}
+    if not ratios:
+        return []
+    ids = read.security_ids(ratios)
+    closes: dict[tuple[str, date], float] = {}
+    for day in (first, last):
+        for b in read.bars(ids.values(), start=day - timedelta(days=SPLIT_LOOKBACK_DAYS), end=day):
+            if b.get("close"):
+                closes[b["security_id"], day] = float(b["close"])
+    return [{"ticker": t, "ratio": ratio, "move": closes[ids[t], last] / closes[ids[t], first]
+             if {(ids[t], first), (ids[t], last)} <= closes.keys() else None} for t, ratio in ratios.items()]
 
 
 #: A cover count further than this from market cap ÷ price (either way) is not trusted (decision K, 16 Nov 2026:
@@ -631,20 +693,46 @@ INSIDER_CLUSTER_DAYS = 30   # two or more insiders buying within this many days 
 
 
 INSIDER_PRICE_BAND = 5.0    # a line priced over 5x, or under 1/5 of, the stock's reference close is a typo
+_PREFERRED = re.compile(r"\b(preferred|preference|pfd)\b", re.I)
+
+
+def _day_closes(tickers, start: date, end: date) -> dict[str, list[tuple[date, float]]]:
+    """``{ticker: [(session, close as traded)]}``, oldest first, for the price check of ``insider_buys``. No prices
+    store is no closes and a warning: the check then takes the quarter end's."""
+    from revenuechaser.rcdata import read
+    try:
+        ticker_of = {sid: t for t, sid in read.security_ids(tickers).items()}
+        out: dict[str, list[tuple[date, float]]] = {}
+        for b in read.bars(ticker_of, start=start, end=end):
+            if b.get("close"):
+                out.setdefault(ticker_of[b["security_id"]], []).append((read._day(b["session_date"]), float(b["close"])))
+        return out
+    except Exception as exc:  # noqa: BLE001 - a check with the older close beats a lost cell
+        logger.warning("insider prices checked against the quarter end, the days' closes are unread: %s: %s",
+                       type(exc).__name__, exc)
+        return {}
 
 
 def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAYS,
                  ref_price: dict[str, float] | None = None,
                  splits: dict[str, list] | None = None, receipts=()) -> dict[str, dict]:
     """``{ticker: {usd, buys, buyers, cluster, newest, dropped}}``: the open-market purchases (Form 4 code ``P``,
-    common stock lines) of officers, directors and 10 % owners with a transaction date in the last ``days`` up to
-    ``today``. Awards, option exercises, tax withholding and sales are not buys, so they are left out. ``usd`` is
+    no derivative and no preferred stock) of officers, directors and 10 % owners with a transaction date in the last
+    ``days`` up to ``today``. Awards, option exercises, tax withholding and sales are not buys, so they are left out. ``usd`` is
     shares times price; ``cluster`` is whether two or more distinct insiders bought within ``INSIDER_CLUSTER_DAYS``
-    of each other. A line whose price lies outside ``INSIDER_PRICE_BAND`` of ``ref_price[ticker]`` is a typo in the
-    filing (SLBT 29 Sep 2026: the total, $2.27M, in the price box) and is counted in ``dropped``, not summed. A
-    ticker with no buy has no key. A store error is raised, as ``finra_short`` does.
+    of each other. A line whose price lies outside ``INSIDER_PRICE_BAND`` of the close as traded of the buy day is a
+    typo in the filing (SLBT 29 Sep 2026: the total, $2.27M, in the price box) or a price agreed off the market (SAFX
+    16 Oct 2026: 119 million shares at $1.19, near $0.14 on the exchange) and is counted in ``dropped``, not summed; a
+    ticker with dropped lines only has ``buys`` 0 and ``usd`` None. A ticker with no buy has no key. A store error is
+    raised, as ``finra_short`` does.
 
-    ``ref_price`` is on today's share basis, a Form 4 price on the buy day's: ``splits`` (``{ticker: [(ex_date,
+    One purchase that several holders report, each in an own filing (a company and the trust that controls it: ROL, 29
+    Oct 2026), counts once: the same day, shares, price and shares held after (#2996). Two directors
+    with equal grants can buy and hold the same too, so two holders without a 10 % owner between them stay two.
+
+    Without a close in the ``SPLIT_LOOKBACK_DAYS`` up to the buy day the check takes ``ref_price``, the quarter end's
+    (#3066: it is up to three months old, and dropped the real buys of a stock that had fallen since). It is on today's
+    share basis, a Form 4 price on the buy day's: ``splits`` (``{ticker: [(ex_date,
     ratio)]}``, ``price_actions``' split rows) divides a line's price by each split after its day before the band
     check (#2251 M2), so a buy before a 10-for-1 split is not a typo. ``usd`` (shares x price) needs no split.
 
@@ -657,21 +745,38 @@ def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAY
     today = today or date.today()
     start = today - timedelta(days=days)
     got: dict[str, dict] = {}
+    lines: list[tuple[str, date, dict]] = []
+    seen: dict[tuple, dict] = {}
     for r in read.insider_transactions(tickers, start=start, end=today + timedelta(days=7)):
         day = read._day(r.get("transaction_date"))
         if (r.get("code") != "P" or r.get("tx_table") != "non_derivative" or day is None or not start <= day <= today
                 or not (r.get("is_officer") or r.get("is_director") or r.get("is_ten_pct"))):
             continue
-        shares, price = r.get("shares"), r.get("price")
-        if not shares or not price:
+        ticker, after = str(r.get("ticker") or "").upper(), r.get("shares_after")
+        # A receipt can stand for the preferred share (ITUB, PBR-A); "Common Stock (from preferred)" is common.
+        preferred = None if ticker in receipts else _PREFERRED.search(title := str(r.get("security_title") or ""))
+        if not r.get("shares") or not r.get("price") or preferred and "common" not in title[:preferred.start()].lower():
             continue
-        ticker = str(r.get("ticker") or "").upper()
+        first = seen.setdefault((ticker, day, r["shares"], r["price"], after), r)
+        if after is not None and first.get("accession") != r.get("accession") and (
+                first.get("is_ten_pct") or r.get("is_ten_pct") or first.get("owner_cik") == r.get("owner_cik")):
+            continue
+        lines.append((ticker, day, r))
+    traded = _day_closes({t for t, _, _ in lines}, start - timedelta(days=SPLIT_LOOKBACK_DAYS), today) if lines else {}
+    for ticker, day, r in lines:
+        shares, price = r["shares"], r["price"]
         row = got.setdefault(ticker, {"usd": 0.0, "buys": 0, "owners": set(), "days": [], "dropped": 0})
-        ref = (ref_price or {}).get(ticker)
         basis = float(price)
+        seen_on, ref = next(((d, c) for d, c in reversed(traded.get(ticker, []))
+                             if day - timedelta(days=SPLIT_LOOKBACK_DAYS) <= d <= day),
+                            (None, (ref_price or {}).get(ticker)))
         for ex_date, ratio in (splits or {}).get(ticker, []):
-            if ratio and 0 < float(ratio) < float("inf") and day < ex_date:   # NaN fails both
+            if not ratio or not 0 < float(ratio) < float("inf"):              # NaN fails both
+                continue
+            if seen_on is None and day < ex_date:
                 basis /= float(ratio)
+            elif seen_on and seen_on < ex_date <= day:                        # the close is from before the split
+                ref /= float(ratio)
         low = 0.0 if ticker in receipts else (ref or 0.0) / INSIDER_PRICE_BAND
         if ref and not low <= basis <= ref * INSIDER_PRICE_BAND:
             row["dropped"] += 1
@@ -683,6 +788,8 @@ def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAY
     out = {}
     for ticker, row in got.items():
         if not row["buys"]:
+            out[ticker] = {"usd": None, "buys": 0, "buyers": 0, "cluster": False, "newest": None,
+                           "dropped": row["dropped"]}
             continue
         days_owners = sorted(row["days"])
         cluster = any(len({o for d2, o in days_owners if d <= d2 <= d + timedelta(days=INSIDER_CLUSTER_DAYS)}) >= 2
@@ -693,8 +800,9 @@ def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAY
 
 
 def insider_buys_checked(tickers, closes: dict[str, dict[str, float]]) -> dict[str, dict]:
-    """``insider_buys`` with each line checked against the newest quarter-end close (``closes``,
-    ``prices.quarter_end_closes``), a line's price first put on today's basis by the splits of the window (#2251 M2).
+    """``insider_buys`` with a line that has no close of its own day checked against the newest quarter-end close
+    (``closes``, ``prices.quarter_end_closes``), its price first put on today's basis by the splits of the window
+    (#2251 M2).
     The 13F board and the Earnings Radar both read this, so they show one number (#1867). Unread splits check every
     line as filed, and unread security types check a depositary receipt like any share; an unreadable
     Form 4 table is raised, as ``insider_buys`` does."""

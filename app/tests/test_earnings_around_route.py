@@ -33,7 +33,7 @@ def asked(monkeypatch):
 def test_the_day_and_the_priced_move_are_the_cards_not_the_browsers(client, asked):
     got = client.get(f"{ROUTE}?ticker=zqaa&day=2020-01-01")
     assert (got.status_code, got.get_json()) == (200, {"ok": True, "ticker": "ZQAA"})
-    assert asked == [("ZQAA", {"day": "2026-12-24", "session": "AM", "implied": 6.4})]
+    assert asked == [("ZQAA", {"day": "2026-12-24", "session": "AM", "implied": 6.4, "unconfirmed": False})]
     assert client.get(f"{ROUTE}?ticker=ZQNO").status_code == 200 and asked[1] == ("ZQNO", None), "a name off the page has no card"
 
 

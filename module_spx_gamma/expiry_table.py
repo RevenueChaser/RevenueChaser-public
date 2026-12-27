@@ -47,7 +47,7 @@ def front_expiry_share(expiry_rows: list[dict], asof_date: str | None, settled: 
 
 def session_hedge_flow(expiry_rows: list[dict], asof_date: str | None, spot: float | None,
                        settled: bool = False, chain: bool = False) -> list[dict]:
-    """A6: each session's expiring book from the board's day through the target Friday.
+    """A6: each session's expiring book from the board's day through the target day.
 
     Net gamma, the hedge for a 50-point move (|Net GEX per 1 %| x 50 / spot x 100 %, the reports' formula), net charm
     and net vanna, and the effect in words. Expiring open interest needs OI per expiry (phase 2).
@@ -59,9 +59,9 @@ def session_hedge_flow(expiry_rows: list[dict], asof_date: str | None, spot: flo
     """
     if not asof_date:
         return []
-    from .brier import target_friday
+    from .brier import target_day
     from .levels import hedge_for_move
-    end = target_friday(asof_date)
+    end = target_day(asof_date)
     out = []
     for r in expiry_rows or []:
         e = r.get("expiry")
