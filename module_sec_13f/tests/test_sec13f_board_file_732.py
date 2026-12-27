@@ -234,7 +234,7 @@ def test_the_closed_quarters_are_taken_again_once_2860(builder):
     assert store.stored_totals()["SPY"][Q1]["shares"] == 100.0
 
 
-def test_a_file_that_was_taken_again_for_2850_is_taken_once_more_2957(builder):
+def test_a_file_that_was_taken_again_for_2850_is_taken_once_more_2997(builder):
     builder["totals"] = {"SPY": {Q1: _cell(200.0, closed=True), Q2: _cell(9.0)}}
     store.sync()
     rawstore.atomic(lambda tx: tx.write_rows(store.META, [{"key": store.RETAKE_KEY, "value": '"#2850"',
@@ -242,6 +242,21 @@ def test_a_file_that_was_taken_again_for_2850_is_taken_once_more_2957(builder):
     builder["totals"] = {"SPY": {Q1: _cell(100.0, closed=True), Q2: _cell(9.0)}}
     store.sync()
     assert store.stored_totals()["SPY"][Q1]["shares"] == 100.0
+
+
+def test_a_retake_waits_for_the_build_that_has_the_fix_2997(builder):
+    """The code is deployed before the build is made: a draw in between must not use up the one retake."""
+    q = "2026-06-30"
+    builder["totals"] = {"TEVA": {q: {**_cell(10.0, closed=True), "holders": 1}}}
+    store.sync()
+    _not_retaken()
+    builder["stamp"] = "build-2"
+    assert store.sync()[2] is False and store.stored_stamp(key=store.RETAKE_KEY) is None
+    builder["stamp"] = "build-3"
+    builder["totals"] = {"TEVA": {q: {**_cell(700.0, closed=True), "holders": 680}}}
+    store.sync()
+    assert store.stored_totals()["TEVA"][q]["shares"] == 700.0
+    assert store.stored_stamp(key=store.RETAKE_KEY) == store.RETAKE
 
 
 def test_a_retake_with_no_build_to_read_changes_nothing_2860(builder):

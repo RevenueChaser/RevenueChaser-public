@@ -27,8 +27,8 @@ builder's in every quarter, and a mark it no longer makes leaves.
 Once, the closed quarters are taken again (#2860; avo, 24 Dec 2026): they were stored before the build's fix to doubled
 funds, and part of the older ones with dollars far too high; and once more for share counts filed far too high (#2850;
 avo, 26 Dec 2026: BRK-A, BAC-PL), and for amendments that repeated the first report (#2957: JPMorgan counted twice) and
-reports with no holding shown (#2958: Norges Bank read as a sale of everything). ``RETAKE`` names the last such time;
-a file that has not done it does it in its next ``sync``, and its quarters are closed again after it.
+reports with no holding shown (#2958: Norges Bank read as a sale of everything) and a replaced share line (#2997: TEVA).
+``RETAKE`` names the last such time; a file that has not done it does it in its next ``sync``, and its quarters are closed again after it.
 
 The counts are kept as filed. The board puts them on today's share basis when it renders, with the split factors
 of the prices store (``enrich.load_inputs``), because a split after a quarter changes that basis but not what was
@@ -53,7 +53,10 @@ BREAKS = "sec13f_board_breaks"
 META = "sec13f_board_meta"
 SOURCE_KEY = "source"
 PAGE_KEY = "page"
-RETAKE_KEY, RETAKE = "retake", "#2957"
+RETAKE_KEY, RETAKE = "retake", "#2997"
+# (ticker, closed quarter, holders): a build that still has fewer there was made without the fix, so the retake waits for
+# the next one. TEVA's old line was unnamed (1 holder, 680 in truth).
+RETAKE_WAITS = ("TEVA", "2026-06-30", 100)
 DRIFT = 0.10                             # a closed cell this far from the builder's is counted in the log
 
 METRICS = ownership.SEC13F_METRICS
@@ -264,7 +267,7 @@ def sync() -> tuple[dict, dict, bool]:
     (``app.runners.run_sec_13f_latest``) says so on the board, which renders from the builder."""
     stamp = source_stamp()
     if stamp is not None and stored_stamp(strict=True, key=RETAKE_KEY) != RETAKE and not _retake():
-        return stored_totals(strict=True), stored_breaks(strict=True), False         # no build to take: ask again
+        return stored_totals(strict=True), stored_breaks(strict=True), False         # no build to take yet: ask again
     if stamp is not None and stamp == stored_stamp(strict=True):
         return stored_totals(strict=True), stored_breaks(strict=True), False
     # ``sec13f_totals`` has no catch of its own: a failed read raises, and a missing file is no rows (nothing written).
@@ -283,7 +286,8 @@ def _retake() -> bool:
     """Take the file's closed quarters again from the build, once (``RETAKE``). One quarter at a time, each whole in its
     own transaction, so neither the 2.7 million breaks nor their rewrite are in memory together. ``RETAKE`` is written
     last: after a break-off every quarter is wholly old or wholly new, and the next ``sync`` starts over. A cell the build
-    no longer has stays with its breaks, and so does a quarter before ``START_QUARTER``. False when there is no build."""
+    no longer has stays with its breaks, and so does a quarter before ``START_QUARTER``. False when there is no build, or none with
+    the fix (``RETAKE_WAITS``)."""
     closed = {_iso(r["period"]) for r in _query(f"SELECT DISTINCT period FROM {CELLS} WHERE closed", strict=True,
                                                 table=CELLS)}
     if not closed:                                          # a new file: ``write`` sets the mark
@@ -293,7 +297,8 @@ def _retake() -> bool:
         for p, cell in periods.items():
             if p >= START_QUARTER:
                 by_period.setdefault(p, {})[t] = cell
-    if not by_period:
+    ticker, quarter, holders = RETAKE_WAITS
+    if not by_period or 0 < (by_period.get(quarter, {}).get(ticker, {}).get("holders") or 0) < holders:
         return False
     now = time.time()
 
