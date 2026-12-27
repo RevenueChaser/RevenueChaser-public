@@ -241,6 +241,13 @@ def _years(statements: list[dict], year_end: date | None) -> set[int | None]:
     return {newest} if newest in allowed else allowed
 
 
+def _cut_list(party: str, quote: str) -> bool:
+    """The sentence began before its party: "ICE and the U.S. Marshals Service, accounted for 66.6%" cut after "U.S." gives the
+    last of the list the share of all. A name directly followed by ", accounted for" is no whole subject."""
+    return rank(party) == NAMED and not re.search(r"customer|client", party, re.I) and bool(re.match(
+        rf"{re.escape(party)}\s*,\s*(?:accounted|represent|compris|contribut)", quote.strip(), re.I))
+
+
 def _stated(statements: list[dict], year_end: date | None, whole: list[float]) -> list[dict]:
     """``{name, share, quote, heading}`` of the statements that give one customer's share of the newest year's revenue.
 
@@ -254,7 +261,8 @@ def _stated(statements: list[dict], year_end: date | None, whole: list[float]) -
         share, figure, year = float(m[0].replace(",", ".")) / 100, re.escape(m[0]), _year(s)
         # "Amazon Inc. and its affiliated entities" is Amazon.
         one = s.get("party_is") == ONE or (s.get("party_is") == "several together" and _FAMILY.search(party))
-        if not one or not 0 < share <= 1 or s.get("period") == "part of a year" or no_party(party, share):
+        if not one or not 0 < share <= 1 or s.get("period") == "part of a year" or no_party(party, share) \
+                or _cut_list(party, quote):
             continue
         if s.get("of") == PART:
             if any(_near(share, w) for w in whole):

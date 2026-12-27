@@ -68,6 +68,15 @@ def test_a_figure_that_is_no_customers_share_of_the_newest_years_revenue_is_not_
     assert _got([{**_said("Acme", 20), **change}], [tag]) == []
 
 
+def test_the_last_name_of_a_list_whose_sentence_was_cut_gets_no_share():
+    # "... ICE and the U.S. | Marshals Service, accounted for 66.6%": the share of both.
+    tag = _tag("US Federal Government", 0.67)
+    assert _got([{**_said("Marshals Service", 66.6), "quote": "Marshals Service, accounted for 66.6% of our revenue"}], [tag]) == []
+    assert _got([_said("Marshals Service", 66.6)], [tag]) != []
+    one = "One customer, a channel partner"
+    assert _got([{**_said(one, 11), "quote": f"{one}, accounted for 11% of our revenue"}], [_tag("Customer A", 0.11)]) != []
+
+
 def test_a_share_of_a_part_counts_when_the_filing_tags_it_as_the_whole():
     assert _got([_said("Acme", 20, of="part of revenue")], [_tag("Acme", 0.2)]) == [("Acme", 0.2, "text and tag")]
 
