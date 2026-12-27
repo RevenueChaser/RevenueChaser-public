@@ -957,7 +957,9 @@ def _corrections(reported: dict[tuple[str, str], tuple], notes: dict[tuple[str, 
                 rest = {k: one[k] for k in row if k in one and k not in changed}
                 if adds_up({**reported, **rest}, row, now) and weak(changed):
                     changed = {}
-                taken.update({**changed, **{k: note for k, note in rest.items() if not reported[k][0][0]}})
+                unfiled = {k: note for k, note in rest.items() if not reported[k][0][0]}
+                # Elvictor's 10-K of 2025 is a quarter off: its last quarter does not fit the three of the 10-Qs.
+                taken.update({**changed, **unfiled} if adds_up({**changed, **unfiled}, row, now) else changed)
     return {**{k: note for k, note in newest.items() if k not in tested and not doubtful(k, note)}, **taken}
 
 

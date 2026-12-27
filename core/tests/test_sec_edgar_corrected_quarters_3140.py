@@ -196,6 +196,11 @@ def test_a_last_quarter_the_next_10k_mistags_is_the_one_that_fills_its_year():
     rows = _ten_qs((100.0123, 110.0456, 119.9871)) + _ten_k((100.0, 110.0, 120.0, 130.0), 460.045) + _ten_k(
         (None, None, None, 150.0), 460.045, filed="2027-02-20")
     assert _served(Revenues=rows) == [100.0123, 110.0456, 119.9871, 130.0]
+    # Elvictor, 2025: a 10-K a quarter off adds up as well, but not beside the quarters the next 10-Qs repeat.
+    again = [_f(span, v, "2026-11-15", fp="Q3") for span, v in zip(ENDS, (100.0, 110.0, 120.0))]
+    rows = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((110.0, 150.0, 100.0, 125.0), 485.0) + again + [
+        _f(ENDS[3], 150.0, "2026-11-27", "S-1", None)]
+    assert _served(Revenues=rows) == [100.0, 110.0, 120.0, 150.0]
 
 
 def test_a_second_quarter_filed_twice_leaves_the_fourth_the_year_less_the_corrected_ones():
