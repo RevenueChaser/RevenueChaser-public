@@ -22,7 +22,7 @@ sleep 25
 adb exec-out screencap -p > "$OUT/1-watchlists.png"
 # bottom bar, second destination: tap by its label's bounds
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | tr '>' '\n' > "$OUT/ui1.xml"
-b=$(grep 'text="Screeners ▴"' "$OUT/ui1.xml" | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | head -1)
+b=$(grep 'text="Screeners"' "$OUT/ui1.xml" | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | head -1)
 set -- $b; adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 ))
 sleep 25
 adb exec-out screencap -p > "$OUT/2-fundamentals-screeners-menu.png"
@@ -30,7 +30,7 @@ adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.x
 b=$(grep 'text="Swing Potential"' "$OUT/ui2.xml" | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | head -1)
 set -- $b; adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 ))
 sleep 5
-adb exec-out screencap -p > "$OUT/3-swing-open-on-web.png"
+adb exec-out screencap -p > "$OUT/3-swing.png"
 # #1768: the two chart cases, 40 s each, frame stats from gfxinfo, a page swipe in the gutter every 2 s
 for case in line candle; do
   adb shell am force-stop $PKG; adb logcat -c
