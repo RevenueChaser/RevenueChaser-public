@@ -853,21 +853,23 @@ def _months_of(days: int) -> int | None:
 
 
 def _rounding(value: float) -> float:
-    """The unit ``value`` is rounded to, a million at most: 80,000,000 may well be exact."""
+    """The unit ``value`` is rounded to: 1e7 for 80,000,000."""
     unit = 1.0
-    while value and unit < 1e6 and value % (unit * 10) == 0:
+    while value and value % (unit * 10) == 0:
         unit *= 10
     return unit
 
 
 def _worse_copy(old: float, later: float, unit: float) -> bool:
-    """Whether ``later`` is ``old`` written less well: as nothing, rounded to ``unit`` (a note whose quarters are made to
-    add up is off by up to a whole one), in thousands or millions, or with the other sign."""
+    """Whether ``later`` is ``old`` written less well: as nothing, rounded, in thousands or millions, or with the other
+    sign. A rounded figure is up to half its own unit off, or a whole ``unit`` of its filing's quarters: a note's are made
+    to add up."""
     if not old or not later:
         return not later
     if _equal(-old, later) or any(_equal(old, later * scale) for scale in (1e3, 1e6)):
         return True
-    return unit >= 1e3 and old % unit != 0 and abs(old - later) <= unit
+    return any(u >= 1e3 and old % u != 0 and abs(old - later) <= off
+               for u, off in ((_rounding(later), _rounding(later) / 2), (unit, unit)))
 
 
 def _as_filed(fact: _Fact) -> list[float]:
@@ -887,12 +889,13 @@ def _four_quarters(year: tuple[str, str], spans) -> list[list[tuple[str, str]]]:
 
 
 def _corrections(reported: dict[tuple[str, str], tuple], later: dict[tuple[str, str], tuple],
-                 cumulative: dict[tuple[str, str], set[float]], repeated: set[tuple[str, str]],
-                 units: dict[str, float]) -> set[tuple[str, str]]:
+                 cumulative: dict[tuple[str, str], set[float]], latest: dict[tuple[str, str], tuple],
+                 repeated: set[tuple[str, str]], units: dict[str, float]) -> set[tuple[str, str]]:
     """The spans of ``later`` whose value takes the place of the one a 10-Q reported (#3140).
 
     The four quarters of a fiscal year decide where all are filed: the later figures are taken where only they add up to
-    the year, and no later figure where they do not. Where both do they are taken together, unless one of them is
+    the year, and no later figure where they do not; a year filed anew counts as it stands now before it counts as it
+    was (General Electric, 2021). Where both do they are taken together, unless one of them is
     doubtful or replaces a figure that two 10-Qs gave (``repeated``; NewHydrogen's 10-K of 2023 mistypes two quarters and
     still adds up). Where a quarter is missing each is taken unless it is doubtful: the reported one written less well
     (``units``: what each filing rounds its quarters to), or the year to date of the same day under a quarter's dates
@@ -912,8 +915,12 @@ def _corrections(reported: dict[tuple[str, str], tuple], later: dict[tuple[str, 
             changed = later.keys() & set(row)
             tested |= changed
             # Where both add up the later figures are taken together or not at all: half of them would break the year.
-            if adds_up(later, row, values) and not (adds_up(reported, row, values)
-                                                    and any(k in repeated or doubtful(k) for k in changed)):
+            # The year as it stands now decides first: the old quarters still add up to a year restated since (GE, 2021).
+            now = {latest[year][1]}
+            if adds_up(later, row, now) and not adds_up(reported, row, now):
+                taken |= changed
+            elif adds_up(later, row, values) and not (adds_up(reported, row, values)
+                                                      and any(k in repeated or doubtful(k) for k in changed)):
                 taken |= changed
     return taken | {k for k in later.keys() - tested if not doubtful(k)}
 
@@ -961,7 +968,7 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
         elif is_q:
             said.setdefault((start, end), {}).setdefault(val, set()).add(rank[2])
         # The other company's figures can stand in a merger's S-4 or a listing's S-1, so neither corrects anything.
-        elif (f.get("form") or "").startswith(("10-", "8-K")):
+        elif (f.get("form") or "").startswith(("10-K", "10-Q", "8-K")):
             if (start, end) not in noted or rank > noted[(start, end)][0]:
                 noted[(start, end)] = (rank, val, days)
     quarters = {k: v for k, v in latest.items() if _months_of(v[2]) == 3}
@@ -971,7 +978,7 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
             note_units[rank[2]] = min(_rounding(val), note_units.get(rank[2], 1e6))
     noted = {k: v for k, v in noted.items() if quarters[k][0][0] and v[0][1] > quarters[k][0][1] and v[1] != quarters[k][1]}
     repeated = {k for k in noted if len(said[k][quarters[k][1]]) > 1}
-    corrected = _corrections(quarters, noted, cumulative, repeated, note_units)
+    corrected = _corrections(quarters, noted, cumulative, latest, repeated, note_units)
     facts = [{"start": s, "end": e, "val": v, "q": r[0], "filed": r[1], "accn": r[2], "months": _months_of(d)}
              for (s, e), (r, v, d) in latest.items()]
     for f in facts:

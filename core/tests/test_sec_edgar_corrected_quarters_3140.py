@@ -35,7 +35,7 @@ def _ten_k(values, year, filed="2026-02-20", form="10-K"):
 def _served(field="revenue", **tags):
     facts = {"entityName": "Synthetic Co",
              "facts": {"us-gaap": {tag: {"units": {"USD": rows}} for tag, rows in tags.items()}}}
-    return [None if (v := r.get(field)) is None else round(v / M, 3)
+    return [None if (v := r.get(field)) is None else round(v / M, 6)
             for r in sorted(se.extract_quarterly(facts), key=lambda r: r["period"])]
 
 
@@ -91,7 +91,7 @@ def test_the_same_figure_written_less_well_corrects_nothing(reported, later):
     assert _served("ebit", OperatingIncomeLoss=rows, Revenues=_ten_qs((1.0, 1.0, 1.0)))[:2] == [90.0, reported]
 
 
-@pytest.mark.parametrize("form", ["S-4", "S-1", "F-1/A", "6-K"])
+@pytest.mark.parametrize("form", ["S-4", "S-1", "F-1/A", "10-12G", "6-K"])
 def test_a_registration_statement_corrects_nothing_and_an_8k_does(form):
     """It can hold the figures of the other company of a merger."""
     rows = _ten_qs((100.0, 110.0, 120.0)) + [
@@ -116,9 +116,17 @@ def test_the_year_to_date_under_a_quarters_dates_corrects_nothing():
 
 
 def test_a_note_rounded_to_fit_its_year_corrects_nothing():
-    """NLI's note in tenths of a million is off by more than half of one, so that its quarters add up."""
-    rows = _ten_qs((9.21, 9.34, -1.538)) + _ten_k((9.2, 9.3, -1.6, None), 25.8)
-    assert _served("ebit", OperatingIncomeLoss=rows, Revenues=_ten_qs((1.0, 1.0, 1.0)))[:3] == [9.21, 9.34, -1.538]
+    """NLI's note in tenths of a million is off by more than half of one, so that its quarters add up. A real correction
+    beside it (the second quarter) is taken."""
+    rows = _ten_qs((9.21, 9.34, -1.538)) + _ten_k((9.2, 7.1, -1.6, None), 25.8)
+    assert _served("ebit", OperatingIncomeLoss=rows, Revenues=_ten_qs((1.0, 1.0, 1.0)))[:3] == [9.21, 7.1, -1.538]
+
+
+def test_a_rounded_figure_beside_an_exact_one_of_its_filing_corrects_nothing():
+    """Repay's 10-K/A rounds the quarters of 2019 to thousands and gives those of 2020 exactly."""
+    rows = _ten_qs((4.864386, 4.156093, 301.8)) + _ten_k((4.864, 4.256093, 300.0, None), 500.0, form="10-K/A")
+    served = _served("ebit", OperatingIncomeLoss=rows, Revenues=_ten_qs((1.0, 1.0, 1.0)))
+    assert served[:3] == [4.864386, 4.256093, 301.8]
 
 
 def test_where_both_sets_add_up_two_10qs_outweigh_a_10k():
@@ -129,6 +137,14 @@ def test_where_both_sets_add_up_two_10qs_outweigh_a_10k():
     twice = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((None, None, None, 130.0), 460.0) + again
     assert _served(Revenues=once) == [90.0, 120.0, 120.0, 130.0]
     assert _served(Revenues=twice) == [100.0, 110.0, 120.0, 130.0]
+
+
+def test_a_year_filed_anew_takes_its_quarters_along():
+    """General Electric 2021: the old quarters add up to the year as first filed, the later ones to the year
+    as restated; two 10-Qs gave the old ones."""
+    rows = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((None, None, None, 130.0), 460.0) + [
+        _f(ENDS[0], 100.0, "2026-05-05")] + _ten_k((90.0, 100.0, 110.0, 130.0), 430.0, filed="2027-02-20")
+    assert _served(Revenues=rows) == [90.0, 100.0, 110.0, 130.0]
 
 
 def test_the_next_years_10q_has_the_last_word():
