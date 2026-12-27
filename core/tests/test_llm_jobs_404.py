@@ -33,6 +33,7 @@ def test_every_llm_job_the_repo_runs_is_in_the_registry():
     assert set(llm_jobs.JOBS) == {
         "relatedness.profiles", "relatedness.naming",
         "sec_reads.business.locate", "sec_reads.company.profile", "sec_reads.debt.note",
+        "sec_reads.company.customers",                    # the customers' shares of revenue (#2928)
         "sec_reads.earnings.call",                        # an earnings call into fixed fields (#1915)
         "sec_reads.earnings.against",                     # the evidence against the same quarter (#1932)
         "sec_reads.earnings.hard",                        # the analysts' hard questions (#2889)

@@ -12,15 +12,15 @@ all. A build on the live copy (``serving.build(kind, base="live")``) stages only
   bar session, and the day after the live file's newest session (an action announced ahead goes ex, a priced row the build date used to cut becomes servable);
 - **a security from a day**, the TEMP table ``_dirty_sec (security_id, since)``: that security's rows on or after
   its own ``since`` are rebuilt. ``since`` is ``0001-01-01`` -- the whole history -- for a security that joined or
-  left the universe, whose issuer CIK changed, whose CRSP PERMNO link changed, or whose Compustat alias
-  (``_gvkey_alias``) formed, moved or went (the fund and the series both), and for a name in a changed
-  ``yfinance/bars`` file (each holds the name's whole Yahoo history). A cover share count that changed restates
+  left the universe, whose issuer CIK changed, whose CRSP PERMNO link changed, that became or stopped being common stock
+  (``_common_class``), or whose Compustat alias (``_gvkey_alias``) formed, moved or went (the fund and the series
+  both), and for a name in a changed ``yfinance/bars`` file (each holds the name's whole Yahoo history). A cover share count that changed restates
   the caps from its ``as_of``; an Alpaca action that moved or changed its ratio or amount restates from its ex-date.
   The set is closed over the issuer: the issuer cap of every class of the issuer moves with one class's cap.
 
 Both come from the live copy itself (its served ids, issuers, Alpaca actions, covers, and the identity the last build
-recorded in :data:`IDENTITY_TABLE`: universe, PERMNO link, aliases) against what this build computes, and from the
-Parquet files ``dirty.plan`` found changed. The first build on a live file built before the identity was recorded
+recorded in :data:`IDENTITY_TABLE`: universe, PERMNO link, aliases, common classes) against what this
+build computes, and from the Parquet files ``dirty.plan`` found changed. The first build on a live file built before the identity was recorded
 reads the served ids instead, once: every alias security and series whole, and no PERMNO link change seen.
 
 **What is rebuilt whole every time**, because it is small or needs the whole store: ``shares_class``,
@@ -65,8 +65,9 @@ EVER = date(1, 1, 1)
 NOT_GVKEY = ("figi", "cik", "sym", "class", "index", "permno")
 #: The index bars are always rebuilt whole (one series, one row a session).
 INDEX_ID = "index:SPX"
-#: The build file's record of the identity it was built with (the universe, the PERMNO link, the Compustat aliases),
-#: so the next build on the live copy sees what moved: bookkeeping, not served (``serving.META_TABLES``).
+#: The build file's record of the identity it was built with (the universe, the PERMNO link, the Compustat aliases,
+#: the common classes), so the next build on the live copy sees what moved: bookkeeping, not served
+#: (``serving.META_TABLES``).
 IDENTITY_TABLE = "build_identity"
 #: An issue key: ``<security id>:<day>`` or ``<security id>:<day>:<source>``.
 _ISSUE_KEY = re.compile(r"^(?P<sid>.+?):(?P<day>\d{4}-\d{2}-\d{2})(?::[^:]*)?$")
@@ -204,8 +205,8 @@ def scope(ctx: Any, con: duckdb.DuckDBPyConnection, rebuild_shares) -> Scope:
     ``shares_class`` (``rebuild_shares``: the dataset's own step, run here because the covers are an input to the
     scope), and narrow the WRDS staging to the slice the rebuilt rows need (:func:`restrict`).
 
-    Called after the identity (``_universe``, ``_permno_link``, ``_gvkey_alias``, Alpaca's ``_act``) is built over
-    the whole history and before anything served is replaced: the served tables are still the live file's."""
+    Called after the identity (``_universe``, ``_permno_link``, ``_gvkey_alias``, ``_common_class``, Alpaca's ``_act``)
+    is built over the whole history and before anything served is replaced: the served tables are still the live file's."""
     from . import serving as s
     from . import split_days
     plan = ctx.incremental
@@ -248,6 +249,8 @@ def scope(ctx: Any, con: duckdb.DuckDBPyConnection, rebuild_shares) -> Scope:
         alias = con.execute(f"SELECT security_id FROM ({diff}) WHERE what IN ('alias', 'predecessor') "
                             f"UNION SELECT key FROM ({diff}) WHERE what IN ('alias', 'predecessor')").fetchall()
         link = con.execute(f"SELECT DISTINCT security_id FROM ({diff}) WHERE what = 'link'").fetchall()
+        # A class that became or stopped being common stock (a corrected type) restates its issuer's cap on every day.
+        common = con.execute(f"SELECT DISTINCT security_id FROM ({diff}) WHERE what = 'common'").fetchall()
     else:
         # A live file built before its identity was recorded: what it serves stands in for it, once. A name that
         # joined is one the live file serves nothing of though Compustat prices it (a member with no Compustat
@@ -265,11 +268,12 @@ def scope(ctx: Any, con: duckdb.DuckDBPyConnection, rebuild_shares) -> Scope:
                             "UNION SELECT DISTINCT security_id FROM _gvkey_alias "
                             "WHERE security_id IN (SELECT security_id FROM _universe) "
                             "UNION SELECT DISTINCT gid FROM _gvkey_alias").fetchall()
-        link = []
+        link = common = []
         words.append("no identity recorded in the live file (a PERMNO link change is not seen this once)")
     add(universe)
     add(alias)
     add(link)
+    add(common)
     # Yahoo's bars (``yfinance/bars``): one file per ticker holds its whole history (``period="max"``), rewritten
     # only when its bars changed, so the name of a changed file is rebuilt whole, keyed as ``serving.YAHOO_BARS`` is.
     from .. import base
@@ -368,7 +372,7 @@ def scope(ctx: Any, con: duckdb.DuckDBPyConnection, rebuild_shares) -> Scope:
     whole = sum(1 for d in by.values() if d == EVER) - 1                 # the index is no security
     words.append(f"rebuilt from {since} ({', '.join(why) or 'nothing older'})")
     words.append(f"{whole} securities whole ({len(universe)} universe, {len(alias)} alias, {len(link)} PERMNO link, "
-                 f"{len(issuer)} issuer)")
+                 f"{len(common)} common stock, {len(issuer)} issuer)")
     later = sum(1 for d in by.values() if EVER < d < since)
     if later:
         words.append(f"{later} more from their own day (covers, Alpaca actions)")
@@ -420,7 +424,8 @@ IDENTITY_SQL = """
     SELECT 'universe' AS what, CAST(NULL AS TEXT) AS key, security_id, CAST(NULL AS TEXT) AS how FROM _universe
     UNION ALL SELECT 'link', CAST(permno AS TEXT), security_id, how FROM _permno_link
     UNION ALL SELECT 'alias', gid, security_id, NULL FROM _gvkey_alias
-    UNION ALL SELECT 'predecessor', gid, security_id, NULL FROM {predecessor}"""
+    UNION ALL SELECT 'predecessor', gid, security_id, NULL FROM {predecessor}
+    UNION ALL SELECT 'common', NULL, security_id, NULL FROM _common_class"""
 
 
 def identity_sql() -> str:

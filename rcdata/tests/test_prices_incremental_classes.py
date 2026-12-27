@@ -93,6 +93,19 @@ def test_a_class_whose_issuer_changes_restates_the_other_classes_issuer_cap(alph
     _same_as_whole(monkeypatch, row)
 
 
+def test_a_class_the_spine_retypes_leaves_the_issuer_cap_on_every_day(alphabet, monkeypatch):
+    """#2987: GOOG becomes a preferred in the spine and nothing else changes. Every GOOGL row, the old ones too, loses
+    it from the issuer's cap, and GOOG keeps its rows."""
+    from .prices_fixture import ALPHABET
+    _respine(SPINE + [{**r, "security_type": "preferred"} if r["ticker"] == "GOOG" else r for r in ALPHABET])
+    row = _serve()
+    caps = _q("SELECT market_cap, issuer_market_cap FROM market_cap_daily WHERE security_id = ? "
+              "AND market_cap IS NOT NULL", [GOOGL])
+    assert caps and all(r["issuer_market_cap"] == r["market_cap"] for r in caps)
+    assert _q("SELECT count(market_cap) AS n FROM market_cap_daily WHERE security_id = '160329:03'")[0]["n"] > 0
+    _same_as_whole(monkeypatch, row)
+
+
 def test_a_new_day_of_one_class_counts_the_others_last_cap(alphabet, monkeypatch):
     day = date(2026, 10, 28)
     template = [r for r in _secd_rows(2026) if r["gvkey"] == "160329" and r["iid"] == "01"][-1]

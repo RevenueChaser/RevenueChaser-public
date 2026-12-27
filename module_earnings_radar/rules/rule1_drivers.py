@@ -31,6 +31,10 @@ REVISION_WEIGHT = 40.0
 MIN_ABS_TREND = 0.10      # the denominator floor, in dollars of EPS
 
 
+#: R3's and R7's words for the same case (``financials.FILED_SINCE``), with what the estimate is.
+REPORT_OUT = "no data: report already filed (the stored estimate is the next quarter's)"
+
+
 def _num(value) -> Optional[float]:
     """A stored cell as a float, or None. None, NaN, infinity and unparseable text are all "missing"."""
     if value is None or isinstance(value, bool):
@@ -51,8 +55,11 @@ def _count(value: float) -> str:
     return str(int(value)) if float(value).is_integer() else f"{value:g}"
 
 
-def score(row: dict | None) -> RuleResult:
-    """One ``estimate_snapshots`` ``0q`` row (or None) -> the R1 read, logged only."""
+def score(row: dict | None, report_out: bool = False) -> RuleResult:
+    """One ``estimate_snapshots`` ``0q`` row (or None) -> the R1 read, logged only. ``report_out``: the card's report is out, so
+    the row is about the next quarter and is not read (#3006)."""
+    if report_out:
+        return RuleResult(score=None, available=False, coverage=0, reasons=[REPORT_OUT])
     if not row:
         return RuleResult(score=None, available=False, coverage=0, reasons=["no estimate snapshot"])
     values = {k: _num(row.get(k)) for k in FIELDS}

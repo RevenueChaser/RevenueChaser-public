@@ -385,6 +385,20 @@ def spine_cusips() -> dict[str, str] | None:
         con.close()
 
 
+def spine_listings() -> list[dict]:
+    """``[{ticker, cik, security_type, tier}]`` of the live spine's securities, to tell a company's stock from its
+    listed notes and preferreds (#3018); ``[]`` with no spine file."""
+    try:
+        con = serving.open_read(SPINE)
+    except serving.ServingFileMissing:
+        return []
+    try:
+        cols = ("ticker", "cik", "security_type", "tier")
+        return [dict(zip(cols, r)) for r in con.execute(f"SELECT {', '.join(cols)} FROM security").fetchall()]
+    finally:
+        con.close()
+
+
 def spine_names() -> dict[str, str]:
     """``{ticker: name}`` of the live spine's securities, for the name check of a local listing's US line (#1981);
     ``{}`` with no spine file."""

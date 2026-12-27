@@ -259,11 +259,13 @@ tr:last-child td{ border-bottom:0; }
   <p class="foot">{{ week_gamma.rule }}</p>
 </section>{% endif %}
 
-<!-- 6. Trade structures: report structures priced on the target Friday, each a card with its legs -->
-{% if structures or iron_butterfly or iron_butterfly_na or historical.structures %}<section class="card" aria-labelledby="h-tr" id="g6">
+<!-- 6. Trade structures: report structures priced on the target expiry, each a card with its legs -->
+{% if structures or structures_na or iron_butterfly or iron_butterfly_na or historical.structures %}<section class="card" aria-labelledby="h-tr" id="g6">
   <div class="row"><h2 id="h-tr">Trade structures{% if structures %} ({{ structures.expiry }}){% endif %}</h2><span class="chip">{{ structures.label if structures else "report structure · not advice" }}</span></div>
   {% if historical.structures %}
-  <p class="note">n/a (historical): The target Friday's option chain was fetched in a later session than this day, so no structure is priced.</p>
+  <p class="note">n/a (historical): The target expiry's option chain was fetched in a later session than this day, so no structure is priced.</p>
+  {% elif structures_na %}
+  <p class="note">{{ structures_na }}</p>
   {% elif structures %}
   {% for r in structures.rows %}<div class="trade">
     <div class="row"><b>{{ r.name }}</b><span class="lbl">{{ r.family }}</span></div>
@@ -498,7 +500,7 @@ tr:last-child td{ border-bottom:0; }
   <thead><tr><th>Expiry (session)</th><th>Net gamma</th><th>Hedge per 50 pt</th><th>Net charm</th><th>Net vanna</th><th>Effect</th></tr></thead>
   <tbody>{% for r in session_flow %}<tr><td data-label="Expiry (session)">{{ r.expiry }}</td><td data-label="Net gamma">{{ r.net_gex }}</td><td data-label="Hedge per 50 pt">{{ r.hedge_50pt }}</td><td data-label="Net charm">{{ r.net_charm }}</td><td data-label="Net vanna">{{ r.net_vanna }}</td><td data-label="Effect">{{ r.effect }}</td></tr>{% endfor %}</tbody>
 </table>
-<div class="box-note">Each session's expiring book through the target Friday ({{ 'ThetaData chain' if from_chain else 'UW greek exposure' }} by expiry). Charm sign caveat applies. Expiring open interest is not shown yet.</div>
+<div class="box-note">Each session's expiring book through the target day ({{ 'ThetaData chain' if from_chain else 'UW greek exposure' }} by expiry). Charm sign caveat applies. Expiring open interest is not shown yet.</div>
 </div>
 {% endif %}
 
@@ -638,22 +640,22 @@ tr:last-child td{ border-bottom:0; }
 <h2>Net Delta — Weekly Trend</h2>
 <div class="at-glance" style="margin-top:0"><span class="muted">What it tells you —</span> one week's hedging
 direction can mislead; the trend only shows over consecutive weeks. This is the summed call and put delta across
-every expiry, at each Friday close.</div>
+every expiry, at each week's last close.</div>
 {% if net_delta_trend.rows %}
 <table class="stack">
-  <thead><tr><th>Friday close</th><th>Call + put delta</th></tr></thead>
+  <thead><tr><th>Week's close</th><th>Call + put delta</th></tr></thead>
   <tbody>
   {% for r in net_delta_trend.rows %}
-  <tr><td data-label="Friday close">{{ r.date }}</td><td data-label="Call + put delta">{{ r.net_delta | fmtnum('{:,.0f}') }}</td></tr>
+  <tr><td data-label="Week's close">{{ r.date }}</td><td data-label="Call + put delta">{{ r.net_delta | fmtnum('{:,.0f}') }}</td></tr>
   {% endfor %}
   </tbody>
 </table>
 <div class="note">{{ net_delta_trend.have }} of {{ net_delta_trend.want }} weekly closes stored
 {%- if net_delta_trend.direction %}; over this window the total went <b>{{ net_delta_trend.direction }}</b>{% endif %}.
 The board keeps one row per rendered day and the provider does not serve old days, so the table fills forward one
-Friday a week.</div>
+row a week.</div>
 {% else %}
-<div class="note">No Friday close stored before this day yet, so there is no weekly trend to show.</div>
+<div class="note">No weekly close stored before this day yet, so there is no weekly trend to show.</div>
 {% endif %}
 
 <h2>Level Migration vs Prior Snapshot</h2>
@@ -689,7 +691,7 @@ Friday a week.</div>
 <details class="card collapsible group" id="g11">
 <summary><h2 class="sum-h">11 · Calendar and reference</h2></summary>
 <div class="box-inner">
-{% if vol_calendar %}<h3 style="margin:0 0 8px">Volatility calendar to the target Friday</h3>
+{% if vol_calendar %}<h3 style="margin:0 0 8px">Volatility calendar to the target day</h3>
 <table class="stack">
   <thead><tr><th>When (Amsterdam)</th><th>Event</th><th>Prior</th><th>Forecast</th></tr></thead>
   <tbody>{% for e in vol_calendar %}<tr><td data-label="When (Amsterdam)">{{ e.local }}</td><td data-label="Event">{% if e.high_impact %}<b>{{ e.event }}</b> <span class="flow-badge flow-amber">high impact</span>{% else %}{{ e.event }}{% endif %}</td><td data-label="Prior">{{ e.prev or "" }}</td><td data-label="Forecast">{{ e.forecast or "" }}</td></tr>{% endfor %}</tbody>

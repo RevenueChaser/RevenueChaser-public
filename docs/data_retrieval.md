@@ -96,7 +96,7 @@ route's own `/refresh` address.
 
 | Board | Fetch route | Params | Refresh |
 |---|---|---|---|
-| Earnings Radar | `/run/earnings`; `/run/earnings/put-back` (#2873: the page the last Fetch replaced stands again) | `start`, `end` or `dates` (ISO); `page` | **live-only**. A Fetch keeps the page it replaces (the last seven, `module_earnings_radar/kept.py`), and one that finds no report leaves the page as it is |
+| Earnings Radar | `/run/earnings`; `/run/earnings/put-back` (#2873: the page the last Fetch replaced stands again) | `start`, `end` or `dates` (ISO); `page` | **live-only**. A Fetch keeps the page it replaces (the last seven, `module_earnings_radar/kept.py`), and one that finds no report leaves the page as it is. `/run/earnings_record` (no params) writes the day's record to `earnings_rule_record` and no page |
 | SPX Gamma | `/run/spxgamma` | `date` | bespoke view; see below |
 | Financials | `/run/quick` | `ticker` (required) | per-ticker: `?refresh=1&ticker=X` |
 | Co-movement | `/run/module_comovement` | `mode=fetch` | model-only; writes .cache only (runs persist on Fetch). v1's page load writes its own page and rows, never v2's envelope; v2 posts `/run/module_comovement/refresh`, and `/run/module_comovement/variant/<universe>/<market>/<horizon>/<window>` for another setting |
@@ -441,8 +441,9 @@ writes store the bare ticker (`store.job_set`). Every write is store-only — on
   unknown list and for `price` (the first payload carries it). Only the US listings get a row. Financials
   (`module_watchlists/financials.py`): revenue and EPS over the trailing twelve months where a 10-Q follows the
   fiscal year, else the fiscal year (`fb` says which; on the trailing year a filer with no diluted share count is
-  divided by its basic one when the quarter's own EPS proves it), P/E on the newest close (none for a loss), the year's cash
-  dividends per share without specials, split-adjusted, their yield, and the one-year beta against SPY.
+  divided by its basic one when the quarter's own EPS proves it), P/E on the newest close (none for a loss; an ADR
+  has neither EPS nor P/E, because the store holds no ADS ratio, #3037), the year's cash dividends per share without
+  specials, split-adjusted, their yield, and the one-year beta against SPY.
 - **`POST /api/watchlists/<list_id>/symbol/add`** `{symbol, section_id?}`, **`/symbol/remove`** `{symbol}`,
   **`/symbol/move`** `{symbol, section_id, order?}` (a dropped row: its section, then that section's new order).
 - **`POST /api/watchlists/<list_id>/section/add`** `{name}`, **`/section/rename`** `{section_id, name}`,
