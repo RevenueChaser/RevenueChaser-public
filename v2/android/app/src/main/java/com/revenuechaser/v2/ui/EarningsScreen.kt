@@ -115,6 +115,8 @@ fun EarningsScreen(
     onFetch: (List<String>) -> Unit = {},
     beforeFetch: suspend (List<String>) -> EarnBefore? = { null },
     onPutBack: (String) -> Unit = {},
+    /** "Moves around earnings" of a name, read when it opens; without it the part is not drawn. */
+    around: (suspend (String) -> EaRead)? = null,
 ) {
     val c = LocalRc.current
     val now = remember(nowMs / 60_000) { Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate() }
@@ -213,7 +215,7 @@ fun EarningsScreen(
     if (sorting) ModalBottomSheet(onDismissRequest = { sorting = false }, containerColor = c.card) { SortSheet(earnColumns(p), ui.sort) { ui.sort = it } }
     openName?.takeIf { !LocalCompany.current.up }?.let { ticker -> p.names.firstOrNull { it.ticker == ticker } }?.let { n ->
         ModalBottomSheet(onDismissRequest = { openName = null }, containerColor = c.card) {
-            EarningsNameSheet(p, n, ui.window, { ui.window = it }, n.ticker in onList) { watchFor = n.ticker }
+            EarningsNameSheet(p, n, ui.window, { ui.window = it }, n.ticker in onList, around) { watchFor = n.ticker }
         }
     }
     watchFor?.let { ticker ->
@@ -370,7 +372,7 @@ private fun GexTrack(cell: ErCell) {
 // ── an open name: v1's drawer ──
 
 @Composable
-internal fun EarningsNameSheet(p: ErPage, n: ErName, window: Int, onWindow: (Int) -> Unit, onList: Boolean = false, onWatch: () -> Unit = {}) = Column(
+internal fun EarningsNameSheet(p: ErPage, n: ErName, window: Int, onWindow: (Int) -> Unit, onList: Boolean = false, around: (suspend (String) -> EaRead)? = null, onWatch: () -> Unit = {}) = Column(
     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     val c = LocalRc.current
@@ -395,6 +397,11 @@ internal fun EarningsNameSheet(p: ErPage, n: ErName, window: Int, onWindow: (Int
     SheetTitle("Charts")
     RcSegmented(listOf("4" to "4 quarters", "8" to "8 quarters"), "$window", Modifier) { onWindow(it.toInt()) }
     Charts(n.card, window)
+    if (around != null) {
+        var read by remember(n.ticker) { mutableStateOf<EaRead?>(null) }
+        LaunchedEffect(n.ticker, p) { read = around(n.ticker) }
+        EarnAround(read, window)
+    }
     SheetTitle("All columns")
     p.groups.forEach { (group, title) ->
         Text(title, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
