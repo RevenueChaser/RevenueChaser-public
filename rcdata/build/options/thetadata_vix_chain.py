@@ -4,19 +4,24 @@ into the store, for a v2 VIX board; plan: claude-coordinator
 ``repos/revenuechaser/store_options/plans/2026-12-18_1614_claude-a_vix-chain-and-board.md``).
 
 **Built like** ``thetadata/spx_chain`` and typed by its ``contract_rows`` and ``ibkr_spx_chain.strike_rows``, with
-three differences, all measured on 18 Dec 2026:
+these differences, measured on 18 and 27 Dec 2026:
 
-- **No 16:15 quote and no greeks of ours.** A VIX option is priced off the VIX future of its own expiry, not off the
+- **The quote is the one a minute before the options close**, 16:14 New York and 13:14 on a half day
+  (:data:`QUOTE_AFTER_CLOSE`; #3002). The EOD row's bid and ask are the day's last quote, about 17:00: on 30 sessions of
+  the last year they left the front expiry without a usable price on 20, the 16:14 quote on 5 (both legs within half
+  their mid); at 16:15 the widest quotes are already wider than at 16:14. The history asks no quote, like the SPX
+  chain's: such a session, and one typed before this change, has the EOD quote only.
+- **No greeks of ours.** A VIX option is priced off the VIX future of its own expiry, not off the
   index; Black-76 on the index level (``F = S e^{RT}``) is wrong for it. The greeks are ThetaData's 17:15 ones
   (``greek_source`` 'thetadata'). ThetaData computes them on the index level too (``underlying_price`` 23.25 for all
   six expiries of 11 Dec 2026), so **the exposures are indicative**: the board says so. Its at-the-money volatility
-  is its own, from the contracts' closing quotes (:func:`closing_quotes`, #3002).
+  is its own, from those quotes (:func:`closing_quotes`, #3002).
 - **The spot** is our store's Cboe VIX close (``market_series`` ``VIX``, the ``cboe`` source, from 1990), else the
   median ``underlying_price`` of ThetaData's greeks (the same level). ThetaData's ``index/history/eod`` for VIX is
   not asked: it answers only the last year on the FREE index tier.
-- **Evening and history are the same calls** (``oi``, ``eod``, ``greeks`` per class), so ``backfill`` and ``fetch``
-  share ``_session``. In the evening a 472 or an empty answer leaves the session open for the next pass; in the
-  history it is kept as no data (a past day does not change; 2016 has no greeks, so no gamma).
+- **Evening and history are the same calls** (``oi``, ``eod``, ``greeks`` per class; the evening also ``quote``), so
+  ``backfill`` and ``fetch`` share ``_session``. In the evening a 472 or an empty answer leaves the session open for
+  the next pass; in the history it is kept as no data (a past day does not change; 2016 has no greeks, so no gamma).
 
 The history pull of 14 Dec 2026 (staging ``2026-12-14_VIX_history``, 2016-01-04 to 2026-12-11) has the raw layout and
 names of this dataset: a seed copies its non-empty files in before the first ``backfill``, which then asks only what
@@ -48,7 +53,8 @@ ROW_SOURCE = "thetadata"
 CLASSES = ("VIX", "VIXW")
 CHAIN_TABLE = "thetadata_vix_chain"
 STRIKE_TABLE = "vix_chain_expiry_strike"
-ENDPOINTS = tuple(e for e in spx.ENDPOINTS if e[0] in spx.HISTORY_STEMS)    # oi, eod, greeks
+ENDPOINTS = spx.ENDPOINTS                    # quote, oi, eod, greeks
+QUOTE_AFTER_CLOSE = timedelta(minutes=14)    # VIX options trade until 15 minutes after the stock market's close
 HISTORY_FROM = spx.HISTORY_FROM
 
 THETADATA_VIX_CHAIN = tables.Table(CHAIN_TABLE, spx.THETADATA_SPX_CHAIN.schema, spx.THETADATA_SPX_CHAIN.key, (SOURCE,))
@@ -72,19 +78,28 @@ def done_path(session: date) -> Path:
     return session_root(session) / "done.json.gz"
 
 
+def _params(stem: str, params: dict, cls: str, day: date) -> dict:
+    out = spx._params(params, cls, day)
+    if stem == "quote":
+        out["time_of_day"] = f"{calendar.market_close(day) + QUOTE_AFTER_CLOSE:%H:%M:%S}.000"
+    return out
+
+
 def closing_quotes(session: date) -> list[dict]:
-    """``session``'s contracts (``expiry``, ``strike``, ``right``) with their last bid and ask of the day, from the
-    contract Parquet; no rows when that session has no file."""
+    """``session``'s contracts (``expiry``, ``strike``, ``right``) with their ``bid`` and ``ask`` a minute before the
+    options close, from the contract Parquet; no rows when that session has no file. A session typed without that
+    quote gives the day's last bid and ask instead, for all its contracts."""
     part = tables.partition_path(SOURCE, CHAIN_TABLE, session)
     if not part.exists():
         return []
     con = base.scratch_con()
     try:
-        cur = con.execute('SELECT expiry, strike, "right", eod_bid, eod_ask '
-                          f"FROM read_parquet({base.sql_path(part)}) ORDER BY expiry, strike, \"right\"")
-        return [dict(zip(("expiry", "strike", "right", "eod_bid", "eod_ask"), row)) for row in cur.fetchall()]
+        rows = con.execute('SELECT expiry, strike, "right", bid, ask, eod_bid, eod_ask '
+                           f"FROM read_parquet({base.sql_path(part)}) ORDER BY expiry, strike, \"right\"").fetchall()
     finally:
         con.close()
+    at = 3 if any(row[3] is not None for row in rows) else 5
+    return [dict(zip(("expiry", "strike", "right", "bid", "ask"), (*row[:3], *row[at:at + 2]))) for row in rows]
 
 
 def vix_closes(start: date) -> dict[str, float]:
@@ -121,9 +136,9 @@ class ThetaDataVIXChain:
         state, no_data = self._state(ctx), []
         for cls in CLASSES:
             for stem, path, params in ENDPOINTS:
-                if answer_path(day, cls, stem).exists():
+                if (history and stem not in spx.HISTORY_STEMS) or answer_path(day, cls, stem).exists():
                     continue
-                r = thetadata.get(ctx, path, spx._params(params, cls, day))
+                r = thetadata.get(ctx, path, _params(stem, params, cls, day))
                 state["calls"] += 1
                 if r.status_code == thetadata.NO_DATA or not thetadata.rows(r):
                     no_data.append(f"{cls}_{stem}")
@@ -192,7 +207,7 @@ class ThetaDataVIXChain:
                        for cls in CLASSES}
             prov = {"source": ROW_SOURCE, "source_as_of": session, "fetched_at": time.time(), "run_id": ctx.run_id,
                     "observed": True}
-            rows = spx.contract_rows(session, spot, answers, prov, classes=CLASSES)
+            rows = spx.contract_rows(session, spot, answers, prov, classes=CLASSES, own_greeks=False)
             out += tables.upsert(SOURCE, THETADATA_VIX_CHAIN, rows)
             out += tables.upsert(SOURCE, VIX_CHAIN_EXPIRY_STRIKE,
                                  ibkr_spx_chain.strike_rows(session, rows, spot,

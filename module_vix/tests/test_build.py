@@ -49,7 +49,7 @@ def test_run_reads_two_sessions_and_writes_the_bespoke_payload_with_the_session_
 
     monkeypatch.setattr(build.read, "vix_front_history", history)
     monkeypatch.setattr(build, "closing_quotes", lambda session: calls.update(quotes=session) or [
-        {"expiry": EXPIRY, "strike": 18.0, "right": right, "eod_bid": 1.4, "eod_ask": 1.6} for right in "CP"])
+        {"expiry": EXPIRY, "strike": 18.0, "right": right, "bid": 1.4, "ask": 1.6} for right in "CP"])
     captured = {}
 
     def fake_write(path, html, payload, **kwargs):

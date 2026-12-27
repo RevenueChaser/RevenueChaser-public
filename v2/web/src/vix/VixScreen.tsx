@@ -104,7 +104,7 @@ function termBodies(
     xKind: 'value',
     yLabel: 'ATM IV (%)',
     decimals: 1,
-    method: "IV at the strike nearest the expiry's own forward, against calendar days to expiry; forward and IV both come from the closing call and put quotes.",
+    method: "IV at the strike nearest the expiry's own forward, against calendar days to expiry; forward and IV both come from the call and put quotes at the close.",
     series: [
       {
         name: 'ATM IV',
@@ -295,7 +295,7 @@ export default function VixScreen() {
             <Panel
               title="ATM implied volatility by expiry"
               description="At-the-money implied volatility for every expiry, against days to expiry."
-              honestScope="IV at the strike nearest the expiry's own forward, from the closing call and put quotes; no value where no strike is quoted on both sides."
+              honestScope="IV at the strike nearest the expiry's own forward, from the call and put quotes at the close; no value where those quotes are missing or too wide."
               footer={footer}
             >
               <div className="rc-vix-chart">

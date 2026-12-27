@@ -105,7 +105,7 @@ def _quotes(expiry: date, forward: float, volatility: float, strikes, *, only: s
         for right in only:
             price = float(black76_price(forward, strike, years, report.RATE, volatility, right))
             out.append({"expiry": expiry, "strike": float(strike), "right": right,
-                        "eod_bid": price - 0.01, "eod_ask": price + 0.01})
+                        "bid": price - 0.01, "ask": price + 0.01})
     return out
 
 
@@ -132,8 +132,8 @@ def test_term_has_no_volatility_where_no_strike_is_quoted_on_both_sides():
     expiry = SESSION + timedelta(days=12)
     rows = [_row(expiry, 17, call_oi=5, put_oi=5, call_iv=0.8, put_iv=0.9)]
     calls_only = _quotes(expiry, 17.0, 0.8, (16, 17, 18), only="C")
-    no_bid = [dict(q, eod_bid=None) for q in _quotes(expiry, 17.0, 0.8, (17,), only="P")]      # stored as NULL
-    crossed = [dict(q, eod_bid=9.0) for q in _quotes(expiry, 17.0, 0.8, (18,), only="P")]
+    no_bid = [dict(q, bid=None) for q in _quotes(expiry, 17.0, 0.8, (17,), only="P")]      # stored as NULL
+    crossed = [dict(q, bid=9.0) for q in _quotes(expiry, 17.0, 0.8, (18,), only="P")]
     for quotes in ([], calls_only, calls_only + no_bid + crossed):
         [got] = report.term_expiries(rows, SESSION, quotes)
         assert got["atm_strike"] is None and got["atm_iv"] is None and got["call_oi"] == 5
@@ -146,15 +146,26 @@ def test_term_takes_no_price_from_an_empty_market():
     expiry = SESSION + timedelta(days=33)
     rows = [_row(expiry, 17, call_oi=5, put_oi=5)]
     empty_market = [
-        {"expiry": expiry, "strike": 85.0, "right": right, "eod_bid": 0.05, "eod_ask": 40.0} for right in "CP"
+        {"expiry": expiry, "strike": 85.0, "right": right, "bid": 0.05, "ask": 40.0} for right in "CP"
     ]
     [got] = report.term_expiries(rows, SESSION, empty_market + _quotes(expiry, 17.3, 0.8, (15, 16, 17, 18)))
     assert got["atm_strike"] == 17.0 and abs(got["atm_iv"] - 0.8) < 0.01
     [got] = report.term_expiries(rows, SESSION, empty_market)
     assert got["atm_strike"] is None and got["atm_iv"] is None
-    # Only a strike far from the forward has a real quote on both sides: not at the money, so no value either.
-    [got] = report.term_expiries(rows, SESSION, empty_market + _quotes(expiry, 17.3, 0.8, (13, 25)))
+    # Only strikes far from the forward have a real quote on both sides: not at the money, so no value either.
+    no_bid = [dict(q, bid=None) for q in _quotes(expiry, 17.3, 0.8, (15, 16, 17, 18, 19))]
+    [got] = report.term_expiries(rows, SESSION, no_bid + _quotes(expiry, 17.3, 0.8, (13, 25)))
     assert got["atm_strike"] is None and got["atm_iv"] is None
+
+
+def test_term_keeps_the_nearest_strike_when_the_call_costs_several_times_the_put():
+    """One day before settlement the strikes lie far apart against the expected move (10 Mar 2026 and 22 Dec 2026)."""
+    expiry = SESSION + timedelta(days=1)
+    quotes = _quotes(expiry, 17.4, 0.8, (15, 16, 17, 18, 19))
+    call, put = (next(q["bid"] for q in quotes if q["strike"] == 17.0 and q["right"] == right) for right in "CP")
+    assert call > 4 * put
+    [got] = report.term_expiries([_row(expiry, 17, call_oi=5, put_oi=5)], SESSION, quotes)
+    assert got["atm_strike"] == 17.0 and abs(got["atm_iv"] - 0.8) < 0.02
 
 
 def test_history_keeps_the_last_365_calendar_days_of_front_rows_oldest_first():
