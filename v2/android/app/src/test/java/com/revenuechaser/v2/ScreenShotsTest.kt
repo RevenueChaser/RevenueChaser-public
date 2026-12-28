@@ -1894,7 +1894,8 @@ class ScreenShotsTest {
         )
         watchList(watchBody.decodeToString().replace("\"cov\":\"us_equity\",\"last\"", "\"cov\":\"us_equity\",\"day\":\"2026-12-09\",\"last\"").toByteArray(), at = ts * 1000)
         compose.onNodeWithText("close 9 Dec").assertExists()
-        compose.onNodeWithText("-3.25%").assertDoesNotExist()
+        compose.onNodeWithText("16:45").assertExists()
+        compose.onNodeWithText("−3.25%").assertDoesNotExist()
         capture()
     }
 
