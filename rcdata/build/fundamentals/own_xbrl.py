@@ -299,6 +299,16 @@ def reports(cik: str) -> dict[str, Path]:
     return {accn: path for accn, path in found.items() if path is not None}
 
 
+def _is_whole(content: bytes) -> bool:
+    """Whether ``content`` is a whole XBRL file and not a cut-off one or an error page sent with 200."""
+    try:
+        for _event, element in ET.iterparse(io.BytesIO(content)):
+            element.clear()
+    except ET.ParseError:
+        return False
+    return element.tag.rpartition("}")[2] == "xbrl"
+
+
 def read_instances(ctx: base.RunContext, cik: str, held: Callable[[], set[str]], as_of: date) -> int:
     """Fetch the XBRL file of each stored 40-F of ``cik`` the SEC's answer lacks; how many were fetched. ``held`` gives the
     accessions the answer has, and is asked only for a 40-F whose file is not stored."""
@@ -316,6 +326,8 @@ def read_instances(ctx: base.RunContext, cik: str, held: Callable[[], set[str]],
         if r is None:
             ctx.issue("document_missing", f"{cik}:{accn}:{name}", f"the archive holds no {name}")
             continue
+        if not _is_whole(r.content):       # the stored file is the marker: a bad one would never be asked for again
+            raise base.SourceError(f"SEC {url}: not a whole XBRL file")
         out = filings._exhibit_path(cik, accn, name)
         base.write_raw_json(common.meta_path(out), {"cik": cik, "accession": accn, "form": form, "exhibit": name,
                                                     "as_of": as_of.isoformat(), "url": url, "fetched_at": time.time(),

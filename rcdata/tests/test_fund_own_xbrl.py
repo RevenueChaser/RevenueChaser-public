@@ -337,24 +337,26 @@ def test_a_40f_is_read_from_the_file_the_sec_extracts_from_its_exhibits(monkeypa
     meta = companyfacts.common.meta_path(companyfacts._raws(CIK)[-1])
     old = base.read_raw_json(meta)
     base.write_raw_json(meta, {**old, "accessions": [*old["accessions"], NEW]})
-    answers = [400]                                                      # refused once: the run goes on and asks again
+    # Refused, cut off, an error page: nothing is stored, the run goes on and the next one asks again.
+    answers = [(200, b"<html><body>try later</body></html>", {}), (200, b"<xbrl><a>", {}), (400, b"", {})]
     good = _instance(
         _fact("Revenue", "50000000000000"), _fact("Revenue", "7", "part"),
         _fact("ProfitLossAttributableToOwnersOfParent", "-2000000000"),
         _fact("ProfitLossFromOperatingActivities", "", more='xsi:nil="true"'),
         _fact("BasicEarningsLossPerShare", "250.5", unit="per").replace('"-6"', '"1"')).encode()
-    http_mock.add("d1_htm.xml", lambda _r: (answers.pop(), b"", {}) if answers else (200, good, {}))
-    check = fx.run(companyfacts.NAME, "2026-10-06")
-    assert f"1 not served (asked again): {CIK}" in check["note"], check["note"]
-    check = fx.run(companyfacts.NAME, "2026-10-07")
+    http_mock.add("d1_htm.xml", lambda _r: answers.pop() if answers else (200, good, {}))
+    for day in ("2026-10-06", "2026-10-07", "2026-10-08"):
+        check = fx.run(companyfacts.NAME, day)
+        assert f"1 not served (asked again): {CIK}" in check["note"], check["note"]
+    check = fx.run(companyfacts.NAME, "2026-10-09")
     assert "1 XBRL files of 40-Fs the SEC lacks fetched" in check["note"], check["note"]
     rows = {f: (v, form, accn) for f, v, form, accn in fx.q(
         "SELECT field, value, form, accn FROM fundamental_fact WHERE cik = ? AND period_end = DATE '2026-03-31'", CIK)}
     assert {f: round(v, 3) for f, (v, _, _) in rows.items()} == {
         "revenue": 500_000_000_000, "net_income": -20_000_000, "eps_basic": 2.505}
     assert {r[1:] for r in rows.values()} == {("40-F", NEW)}
-    fx.run(companyfacts.NAME, "2026-10-08")
-    assert len(http_mock.calls("d1_htm.xml")) == 2                      # served once: the stored file is the marker
+    fx.run(companyfacts.NAME, "2026-10-12")
+    assert len(http_mock.calls("d1_htm.xml")) == 4                      # served once: the stored file is the marker
 
 
 def test_no_file_is_asked_for_a_40f_the_sec_holds():
