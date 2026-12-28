@@ -364,6 +364,14 @@ def test_a_revenue_that_does_not_stand_beside_every_contract_figure_of_the_newes
     assert _by_period({CONTRACT: PART, "Revenues": revenues}) == alone
 
 
+def test_a_filer_read_from_revenues_already_gets_no_quarter_from_the_contract_tag():
+    # Pfizer: once equal to Revenues, the contract tag filled older quarters, one of them a year less a restated part.
+    revenues = [*WHOLE, *_three_quarters(2022, 2_200, 2_600, 2_700), _nine_months(2022, 7_500), _year(9_000, 2020), _year(8_000, 2021)]
+    contract = [f for f in PART if f["end"] > "2022-12-31"] + [
+        _year(5_710, 2021), *_three_quarters(2021, 1_300, 1_400, 1_500), _nine_months(2021, 4_200)]
+    assert _by_period({CONTRACT: contract, "Revenues": revenues}) == _by_period({"Revenues": revenues})
+
+
 # ── #3120: a quarter tagged with another period's flow, or with the wrong sign ──────────────────────────────────
 
 def _profit(*items, tag="NetIncomeLoss") -> dict[str, float]:

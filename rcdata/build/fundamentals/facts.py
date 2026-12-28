@@ -659,10 +659,16 @@ def _more_than_contracts(facts: dict) -> dict:
     since = max((end for (start, end), (_, val) in part.items()
                  if (start, end) not in whole or whole[start, end][1] < val * (1 - SIDE_LINE_GAP)), default="")
     since = max([since, *(end for start, end in years if start < since < end)])      # a fiscal year is read from one tag
-    if not years or years[-1][0] < since or not any(
-            start >= since and whole[start, end][1] > val * (1 + SIDE_LINE_GAP) for (start, end), (_, val) in part.items()):
+    if not years or years[-1][0] < since:
         return facts
-    rows = [f for f in units[1] if (f.get("start") or "") < since] + [f for f in units[0] if (f.get("start") or "") >= since]
+    smaller = {k for k, (_, val) in part.items() if k[0] >= since and whole[k][1] > val * (1 + SIDE_LINE_GAP)}
+    served = [(fact.info.get("start"), fact[1], fact[0]) for read in (sec_edgar._annual_facts, sec_edgar._quarterly_facts)
+              for fact in read(facts, sec_edgar.CONCEPTS["revenue"][0], "USD").values()] if smaller else []
+    if not any((start, end) in smaller and val < whole[start, end][1] * (1 - SIDE_LINE_GAP) for start, end, val in served):
+        return facts                                   # read from ``Revenues`` already (Pfizer)
+    # Only the spans the contract tag has: a longer series could be picked where ``Revenues`` was.
+    rows = [f for f in units[1] if (f.get("start") or "") < since] + [
+        f for f in units[0] if (f.get("start") or "") >= since and (f.get("start"), f.get("end")) in part]
     contract = gaap[CONTRACT_REVENUE]
     return {**facts, "facts": {**facts["facts"], "us-gaap": {
         **gaap, CONTRACT_REVENUE: {**contract, "units": {**contract["units"], "USD": rows}}}}}
