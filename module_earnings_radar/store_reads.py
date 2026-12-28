@@ -36,6 +36,7 @@ that table was empty or stale (``stored_inputs.dgs10_map`` and ``macro_watch.fre
 """
 from __future__ import annotations
 
+import json
 import logging
 import math
 from datetime import date, timedelta
@@ -189,13 +190,22 @@ ESTIMATE_FIELDS = ("eps_trend_current", "eps_trend_7d", "eps_trend_30d", "eps_tr
 ESTIMATE_PERIOD = "0q"               # the current quarter: the print R1 scores
 
 
+def _quarter_end(payload) -> date | None:
+    """The day the row's quarter ends, as the provider gave it (``payload.period_end.endDate``, #2721); None where it gave none."""
+    try:
+        payload = json.loads(payload) if isinstance(payload, str) else payload
+        return _day_or_none((payload["period_end"] or {}).get("endDate"))
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+
 def estimates(tickers, today: date | None = None) -> tuple[dict[str, dict], dict]:
     """``({ticker: current-quarter row}, note)`` from the fundamentals store's ``estimate_latest``.
 
     Only ``ESTIMATE_PERIOD`` is kept: that is the print R1 scores. A ticker the store has no row for is absent from
     the map, and R1 stays unavailable on its card (it is logged only, weight 0) — never a reason to call a provider.
     So is a ticker whose row has no as-of day or is more than ``MAX_AGE_DAYS["estimates"]`` days older than ``today``
-    (default New York's today); the note counts those it left out.
+    (default New York's today); the note counts those it left out. ``quarter_end`` is the day the row's quarter ends, or None.
     """
     try:
         today = _day(today) or calendar.today_ny()
@@ -225,7 +235,7 @@ def estimates(tickers, today: date | None = None) -> tuple[dict[str, dict], dict
         if day is None or day < oldest:
             stale[ticker] = _iso(day)
             continue
-        out[ticker] = {k: r.get(k) for k in ESTIMATE_FIELDS}
+        out[ticker] = {**{k: r.get(k) for k in ESTIMATE_FIELDS}, "quarter_end": _quarter_end(r.get("payload"))}
         as_of.append(day.isoformat())
     left_out = f"{len(stale)} left out as older than {MAX_AGE_DAYS['estimates']} days" if stale else ""
     if not out:
