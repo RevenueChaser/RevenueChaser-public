@@ -1,7 +1,8 @@
 """Next week's earnings of the watch-list names (#886, mock approved by avo 20 Nov 2026: "Olur").
 
 avo's four answers: a third calendar tab, the Alpha Vantage calendar the builder already serves as the source of
-the days, the News watch lists as the source of the names, and one pass a week, Sunday 09:00 Amsterdam.
+the days, the News watch lists as the source of the names, and one pass a week; since 7 Dec 2026 the hourly News
+Fetch runs it.
 
 The days come from a real ``fundamentals`` serving file built here the way the builder builds one; the watch
 lists are read through ``read.job_list``, which this board's tests stand in for, as ``test_board_wiring`` does.
@@ -12,7 +13,7 @@ from datetime import date, datetime
 
 import pytest
 
-from revenuechaser.core import automations, rawstore
+from revenuechaser.core import rawstore
 from revenuechaser.module_news import calendar as cal, earnings, report
 from revenuechaser.rcdata import read, serving
 from revenuechaser.rcdata.build.fundamentals import tables
@@ -20,7 +21,7 @@ from revenuechaser.rcdata.build.fundamentals import tables
 NOW = datetime(2026, 11, 23, 13, 48, tzinfo=cal.AMS).timestamp()      # Mon 23 Nov 13:48 Amsterdam
 FRIDAY = datetime(2026, 11, 20, 13, 48, tzinfo=cal.AMS).timestamp()   # the Friday before it
 SATURDAY = datetime(2026, 11, 21, 10, 0, tzinfo=cal.AMS).timestamp()
-SUNDAY = datetime(2026, 11, 22, 9, 0, tzinfo=cal.AMS).timestamp()     # the weekly pass's own hour
+SUNDAY = datetime(2026, 11, 22, 9, 0, tzinfo=cal.AMS).timestamp()     # a weekend Fetch
 NEXT_MONDAY, NEXT_FRIDAY = date(2026, 11, 23), date(2026, 11, 27)
 
 COMPANIES = [("ZM", "0000001", "Zoom Communications"), ("ADI", "0000002", "Analog Devices"),
@@ -69,7 +70,7 @@ def test_a_weekday_shows_this_week_and_the_weekend_the_coming_one():
     assert earnings.week(NOW) == (NEXT_MONDAY, NEXT_FRIDAY), "Monday keeps the week it opens"
     assert earnings.week(FRIDAY) == (date(2026, 11, 16), date(2026, 11, 20)), "Friday is still its own week"
     assert earnings.week(SATURDAY) == (NEXT_MONDAY, NEXT_FRIDAY), "the weekend looks ahead"
-    assert earnings.week(SUNDAY) == (NEXT_MONDAY, NEXT_FRIDAY), "the Sunday pass writes the week starting tomorrow"
+    assert earnings.week(SUNDAY) == (NEXT_MONDAY, NEXT_FRIDAY), "a Sunday Fetch writes the week starting tomorrow"
     assert earnings.is_this_week(NOW) and earnings.is_this_week(FRIDAY)
     assert not earnings.is_this_week(SATURDAY) and not earnings.is_this_week(SUNDAY)
 
@@ -157,21 +158,3 @@ def test_an_empty_watch_list_and_an_empty_week_both_say_so(monkeypatch, served):
     page = report.render_html(now=NOW)
     assert "No watch-list name reports this week." in page
     assert "add a name on any board to see its report day here" in page
-
-
-def test_the_weekly_pass_is_a_sunday_nine_o_clock_registry_row():
-    entry = next(e for e in automations.REGISTRY if e.name == "RC-News-Earnings-Weekly")
-    assert entry.days == ("Sunday",) and entry.time == "09:00"
-    assert entry.tables_written == ("news_earnings",)
-    assert entry.args == ("-m", "revenuechaser.scripts.board_fetch", "news-earnings")
-    assert entry.unit == "life-rc-fetch-news-earnings", "one unit a board_fetch route (scripts/tests)"
-    assert "weekly Sunday 09:00 (local)" == entry.schedule
-
-
-def test_the_weekly_pass_waits_for_no_trading_session():
-    """It reads a calendar of days still to come and runs on a Sunday, so the nightly Fetches' SPY gate would
-    only ever hold it back (#886)."""
-    from revenuechaser.scripts import board_fetch
-    assert board_fetch.ROUTES["news-earnings"] == "news_earnings"
-    assert "news-earnings" not in board_fetch.NEEDS_SESSION
-    assert "earnings" in board_fetch.NEEDS_SESSION, "the Earnings Radar Fetch still waits for its session"

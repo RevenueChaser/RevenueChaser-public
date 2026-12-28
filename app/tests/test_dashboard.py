@@ -1140,7 +1140,7 @@ def test_the_disk_picture_job_says_what_it_walked(monkeypatch, tmp_path):
 
 
 def test_every_route_the_board_fetch_timers_post_is_served_by_the_dashboard():
-    """#2124: the Sunday News earnings timer posted /run/news_earnings, which no route served (404). Every
+    """#2124: a Sunday News earnings timer (gone 27 Dec 2026) posted a route nobody served (404). Every
     ``board_fetch.ROUTES`` value is a ``POST /run/<route>`` a timer sends, so each must match a rule."""
     from werkzeug.exceptions import NotFound
 

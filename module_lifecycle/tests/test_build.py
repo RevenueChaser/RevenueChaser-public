@@ -68,7 +68,7 @@ def test_the_head_says_what_is_not_proven_and_claims_no_return(scanned):
     assert "not measured yet" in said.lower() and "only companies still listed" in said
     assert "#1840) has no result yet" in said and "spin-off is flagged only where" in said
     assert "rows" not in head and head["counts"] == {"aligned": 1, "turning": 0, "desert": 0}
-    assert head["universe_total"] == 11 and head["scan_line"].endswith("1 shown of 11 scanned · 4 left out for a data gap")
+    assert head["universe_total"] == 11 and head["scan_line"].endswith("1 shown of 11 stored · 4 left out for a data gap")
     assert head["filters"]["earnings_mode"] == "filter"
     words = json.dumps([head[k] for k in ("notice", "unproven", "groups")] + [v2_layout.layout()]).lower()
     assert not [w for w in ("hit rate", "on average", "returned", "outperform", "win rate") if w in words]

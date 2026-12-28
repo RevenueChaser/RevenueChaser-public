@@ -42,9 +42,16 @@ class FundTextTest {
             "No data: x. Run Fetch again once the price source is reachable; the demo fixture is not shown for real runs.",
             noDataText(o("""{"no_data": true, "no_data_reason": "all_failed", "no_data_message": "No data: x."}""")),
         )
+    }
+
+    /** #3049: the answer names the scorer's own version, so a new one needs no new app. */
+    @Test fun aScanIsOldWhenTheScorerHasMovedOn() {
         assertFalse(preV6(null))
-        assertFalse(preV6(o("""{"selection_version": "14"}""")))
-        assertTrue(preV6(o("""{"selection_version": "5"}""")))
+        assertFalse(preV6(o("""{"selection_version": "18", "scorer_version": "18"}""")))
+        assertTrue(preV6(o("""{"selection_version": "17", "scorer_version": "18"}""")))
+        assertFalse("the sample is a current scan", preV6(head))
+        // An answer that does not name the scorer's version says nothing about the scan's age.
+        assertFalse(preV6(o("""{"selection_version": "23"}""")))
     }
 
     @Test fun scanTilesAndRegime() {

@@ -206,7 +206,8 @@ def _spine_universe(board: str | None = None) -> list[dict]:
     """The universe rows: identity from ``rcdata.read``; market cap and price from the prices store
     (``read.latest_market``), NULL where it has none; ``quote`` is always None (the old quote table is gone, #860).
     The cap is the issuer's (every listed common class, no preferred, note or warrant: #2987), a fund's its own: one
-    trust's CIK files many funds. No spine file yet: no rows.
+    trust's CIK files many funds. ``class_cap`` is the share class's own, for a sum over tickers (:func:`by_class`).
+    No spine file yet: no rows.
 
     **Which names.** avo's own list when the live spine holds one (``my_universe``, the same list the prices store
     keeps since #417): every tier it names, the list alone. Without that table -- a spine built before schema 5 --
@@ -237,7 +238,8 @@ def _spine_universe(board: str | None = None) -> list[dict]:
             kind = "etf" if r.get("security_type") in EXCLUDED_TYPES else "stock"
         if kind == "stock" and r["ticker"] in caught:
             continue
-        out.append({"ticker": r["ticker"], "market_cap": cap, "price": n.get("price"), "quote": None,
+        out.append({"ticker": r["ticker"], "market_cap": cap, "class_cap": n.get("market_cap"),
+                    "price": n.get("price"), "quote": None,
                     "name": r.get("name") or "", "sector": r.get("sector") or "",
                     "industry": r.get("industry") or "", "industry_group": None, "sub_industry": None,
                     "ggroup": r.get("ggroup") or None, "gind": r.get("gind") or None,
@@ -407,6 +409,7 @@ def load_cached_universe(board: str | None = None) -> list[dict]:
         rec = {
             "ticker": r["ticker"],
             "market_cap": r.get("market_cap"),
+            "class_cap": r.get("class_cap"),
             "sector": r.get("sector") or "",
             "price": r.get("price"),
             "name": r.get("name") or "",
@@ -426,6 +429,13 @@ def load_cached_universe(board: str | None = None) -> list[dict]:
                 rec["quote"] = {}
         out.append(rec)
     return out
+
+
+def by_class(rows: list[dict]) -> list[dict]:
+    """The rows with ``market_cap`` the share class's own, for a board that adds caps up: with the issuer's cap on
+    each ticker GOOG and GOOGL count Alphabet twice (#3047). ``rcdata.read.latest_market`` reads both caps off rows
+    that have the class's own, so a row with an issuer cap has a class cap too; a row without one is left as it is."""
+    return [{**r, "market_cap": r["class_cap"]} if r.get("class_cap") is not None else r for r in rows]
 
 
 def universe_with_stats(*_args, board: str | None = None, **_kwargs) -> tuple[list[dict], dict]:

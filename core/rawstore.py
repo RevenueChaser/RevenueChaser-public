@@ -1344,7 +1344,7 @@ MANIFEST: dict[str, dict] = {
     },
     "news_earnings": {
         # Next week's earnings days of the names on avo's watch lists (#886, module_news/earnings.py): one row a
-        # name, written by the weekly Sunday 09:00 pass, which drops every other week first — the table is the one
+        # name, written by the hourly News Fetch, which drops every other week first — the table is the one
         # week the board shows. The days come from ``fundamentals.earnings_event`` (the Alpha Vantage calendar),
         # the names from ``module_news/headlines.LISTS``; no provider is called.
         "key": ["week_start", "ticker"],
@@ -1369,6 +1369,18 @@ MANIFEST: dict[str, dict] = {
     # its own rows instead of writing a second reading. Additive, no ``_SCHEMA_VERSION`` bump (the
     # ``news_headlines`` X columns are the precedent).
     "news_reading": {
+        "key": ["window_end", "field"],
+        "columns": [
+            "window_end DOUBLE", "field TEXT", "window_start DOUBLE", "value TEXT", "quote TEXT",
+            "headline_id TEXT", "source TEXT", "published_at DOUBLE", "provider TEXT", "model TEXT",
+            "prompt_version TEXT", "headlines INTEGER", "run_id TEXT", "run_at DOUBLE",
+            "PRIMARY KEY (window_end, field)",
+        ],
+        "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "news", "sources": [],
+    },
+    # The second reading of an hour whose late headlines came in after the first (#3044, avo 27 Dec 2026): the same rows
+    # beside ``news_reading``, which keeps what was known at the time. Additive, no ``_SCHEMA_VERSION`` bump.
+    "news_reading_second": {
         "key": ["window_end", "field"],
         "columns": [
             "window_end DOUBLE", "field TEXT", "window_start DOUBLE", "value TEXT", "quote TEXT",

@@ -35,10 +35,8 @@ private fun fmtInt(v: Long) = "%,d".format(Locale.US, v)
 // ── States (W18): v1's sentences ──
 const val NO_FILTER_MATCH_TEXT = "No names match the current filters."
 const val PRE_V6_TEXT = "Scored before v6 (data-health gates and the rule toggles). Run a Fetch to rescore."
-// shortcut: mirrors `module_fundamentals/config.py` SELECTION_VERSION, as `fund.ts`; put it in `fund-head` when it next changes.
-const val SELECTION_VERSION = "14"
-
-fun preV6(head: JsonObject?) = head != null && jsString(head["selection_version"]) != SELECTION_VERSION
+// `fund-head.scorer_version` is the version the scorer runs now; an answer without it does not say that a scan is old.
+fun preV6(head: JsonObject?) = jsString(head?.get("scorer_version"))?.let { it != jsString(head?.get("selection_version")) } ?: false
 
 /** v1's no-data text (message, then the hint), or null when the run has data. */
 fun noDataText(head: JsonObject?): String? {

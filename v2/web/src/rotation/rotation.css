@@ -76,7 +76,7 @@
 .rc-ro-crumb b, .rc-ro-picked b:not([data-tone]) { color: var(--bright); }
 .rc-ro-heat { position: relative; overflow: hidden; border-radius: var(--r-sm); background: var(--bg); }
 .rc-ro-sector { position: absolute; overflow: hidden; }
-.rc-ro-sector-head { position: absolute; inset: 0 0 auto; height: 24px; padding: 0 var(--sp-1); border: 0; background: none; color: var(--fg); font: 600 var(--fs-sm)/1 inherit; font-family: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.rc-ro-sector-head { position: absolute; inset: 0 0 auto; height: 24px; padding: 0 var(--sp-1); border: 0; background: none; color: var(--fg); font-family: inherit; font-size: var(--fs-sm); font-weight: 600; line-height: 1; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .rc-ro-sector-head:disabled { cursor: default; }
 .rc-ro-sector-head:not(:disabled):hover { text-decoration: underline; }
 .rc-ro-sector-head span { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }

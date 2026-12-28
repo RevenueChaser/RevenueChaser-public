@@ -6,10 +6,16 @@ import com.revenuechaser.v2.repo.capForChart
 import com.revenuechaser.v2.repo.graphPartKey
 import com.revenuechaser.v2.repo.headOf
 import com.revenuechaser.v2.repo.pack
+import com.revenuechaser.v2.repo.parseVcData
+import com.revenuechaser.v2.repo.rankLinks
+import com.revenuechaser.v2.repo.rowsOf
 import com.revenuechaser.v2.repo.sentence
+import com.revenuechaser.v2.repo.shareText
 import com.revenuechaser.v2.repo.snippetText
 import com.revenuechaser.v2.repo.sourceLine
 import com.revenuechaser.v2.repo.suspicious
+import com.revenuechaser.v2.repo.vcFocal
+import com.revenuechaser.v2.repo.vcSuggestions
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -158,5 +164,28 @@ class ValueChainTest {
         assertNull(headOf(badHelp))
         val noData = Json.parseToJsonElement("""{"nope":1}""") as JsonObject
         assertNull(headOf(noData))
+    }
+
+    /** #3078: a stored 0 is a dash in the filing or a customer of an earlier year, never "0% of the sales". */
+    @Test fun aCustomerWithAShareOfZeroHasNoStatedShare() {
+        val zero = link("KYNB", "PAST", "customer", sharePct = 0.0)
+        val stated = link("KYNB", "NOW", "customer", sharePct = 12.5)
+        val supplier = link("KYNB", "PARTS", "supplier")
+        assertEquals("", shareText(zero))
+        assertEquals("12.5% of KYNB's sales", shareText(stated))
+        assertEquals(listOf("NOW", "PARTS", "PAST"), rankLinks(listOf(zero, supplier, stated)).map { it.dst })
+    }
+
+    /** #3053: one row per company; its other share class finds it. */
+    @Test fun aSearchForAnotherShareClassFindsTheCompany() {
+        val data = parseVcData("""{"data":{"companies":[{"ticker":"KYNB","name":"Kynbridge"},{"ticker":"BRK-A","name":"Berkshire Hathaway","also":["BRK-B"]}]}}""".toByteArray())!!
+        val rows = rowsOf(data)
+        assertEquals("Opened from a company's page", listOf("BRK-A", "BRK-A", "KYNB", "KYNB"), listOf("BRK-B", "BRK-A", "ZZZZ", null).map { vcFocal(data, rows, it) })
+        val own = parseVcData("""{"data":{"companies":[{"ticker":"BRK-A","name":"Berkshire Hathaway","also":["BRK-B"]},{"ticker":"BRK-B","name":"Berkshire Hathaway"}]}}""".toByteArray())!!
+        assertEquals("A row of its own comes first", "BRK-B", vcFocal(own, rowsOf(own), "BRK-B"))
+        assertEquals(
+            listOf(listOf("BRK-A"), listOf("BRK-A"), listOf("BRK-A"), emptyList(), emptyList()),
+            listOf("brk-b", "BRK-A", "hathaway", "BRK-C", " ").map { q -> vcSuggestions(rows, q).map { it.ticker } },
+        )
     }
 }
