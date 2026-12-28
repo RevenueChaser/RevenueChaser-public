@@ -122,6 +122,77 @@ def test_a_missing_filed_quarter_falls_back_to_net_income_and_says_so():
             assert found["fb"].endswith("; EPS is before preferred dividends"), (lost, i)
 
 
+def test_the_trailing_revenue_stands_without_a_trailing_eps_and_the_years_eps_beside_it():
+    """#2981: a quarter without a net income (Parker-Hannifin's, December 2026) or without a share count. The
+    revenue is 400 + 120 - 100 = 420 all the same; the EPS is the fiscal year's, and the row says both."""
+    before = _quarter("2024-12-31", "2024-10-01", 3, 100.0, 10.0, 10.0)
+    newest = _quarter("2025-12-31", "2025-10-01", 3, 120.0, 15.0, 10.0)
+    no_income = {**newest, "net_income": None, "ytd": {"revenue": newest["ytd"]["revenue"]}}
+    for lost in (no_income, {**newest, "diluted_shares": None}):
+        got = financials.statements([_filed(_year(2025, 400.0, 40.0, 10.0), 3.9, "2025-11-14")], [before, lost])
+        assert got == {"rev": pytest.approx(420.0), "eps": 3.9, "fb": "TTM to 2025-12-31; EPS is for FY2025",
+                       "basis": "2025-11-14"}
+    untagged = financials.statements([_year(2025, 400.0, 40.0, 10.0)], [before, no_income])
+    assert untagged["eps"] == pytest.approx(4.0)
+    assert untagged["fb"] == "TTM to 2025-12-31; EPS is for FY2025; EPS is before preferred dividends"
+    neither = financials.statements([_year(2025, 400.0, None, None)], [before, no_income])
+    assert (neither["rev"], neither["eps"], neither["fb"]) == (pytest.approx(420.0), None, "TTM to 2025-12-31")
+
+
+def test_the_revenue_alone_makes_no_trailing_year_on_a_year_its_quarters_contradict():
+    """Starz: its fiscal year was filed again without the business it split off, its first quarters were not. 400 + 120
+    - 100 would mix the two, so the fiscal year stands."""
+    def quarter(start, end, revenue, to_date=None):
+        rec = {"period": end, "revenue": revenue, "period_starts": {"revenue": start}}
+        return {**rec, "ytd": {"revenue": {"start": start, "months": 3, "val": revenue}}} if to_date else rec
+    quarters = [quarter("2024-10-01", "2024-12-31", 100.0, True), quarter("2025-01-01", "2025-03-31", 60.0),
+                quarter("2025-04-01", "2025-06-30", 60.0), quarter("2025-07-01", "2025-09-30", 60.0),
+                quarter("2025-10-01", "2025-12-31", 120.0, True)]
+    annual = [_year(2025, 400.0, 40.0, 10.0, eps=4.0)]
+    got = financials.statements(annual, quarters)
+    assert (got["rev"], got["fb"]) == (400.0, "FY2025")
+    for q in quarters[1:4]:
+        q["revenue"] = 100.0
+    assert financials.statements(annual, quarters)["rev"] == pytest.approx(420.0)
+
+
+def test_a_year_its_quarters_contradict_keeps_its_own_revenue_beside_the_trailing_eps():
+    """#3212, Banc of California: a year of 38.8 m against quarters of 450 m gave a trailing revenue of -224 m."""
+    annual, quarters = _filer(preferred=1.0)
+    quarters += [{"period": end, "revenue": 100.0, "period_starts": {"revenue": start}}
+                 for start, end in (("2025-04-01", "2025-06-30"), ("2025-07-01", "2025-09-30"))]
+    quarters[3]["ytd"]["revenue"]["val"] = 260.0           # 200 a year before, so a mixed sum is not the year's figure
+    whole = financials.statements(annual, quarters)
+    assert (whole["rev"], whole["fb"]) == (pytest.approx(460.0), "TTM to 2026-03-31")
+    annual = [{**annual[-1], "revenue": annual[-1]["revenue"] / 10}]
+    got = financials.statements(annual, quarters)
+    assert got["rev"] == annual[-1]["revenue"] and got["eps"] == whole["eps"] == pytest.approx(4.30)
+    assert got["fb"] == f"FY{annual[-1]['fiscal_year']}; EPS is TTM to 2026-03-31"
+
+
+def test_a_small_gap_in_a_year_the_company_has_outgrown_keeps_the_trailing_revenue():
+    """XTI Aerospace: 22.5 m a year, 117.5 m trailing. The quarters add up to 400, the year says 380: 5 % of the year,
+    1 % of a trailing 1,980."""
+    annual, quarters = _filer()
+    quarters += [{"period": end, "revenue": 100.0, "period_starts": {"revenue": start}} for start, end in
+                 (("2025-04-01", "2025-06-30"), ("2025-07-01", "2025-09-30"))]
+    for q, start in zip(quarters[:2], ("2024-10-01", "2025-01-01")):
+        q.update(revenue=100.0, period_starts={"revenue": start})
+    annual = [{**annual[-1], "revenue": 380.0}]
+    quarters[3]["ytd"]["revenue"]["val"] = 210.0
+    assert financials.statements(annual, quarters)["rev"] == 380.0, "20 of a trailing 390 is a contradiction"
+    quarters[3]["ytd"]["revenue"]["val"] = 1800.0
+    got = financials.statements(annual, quarters)
+    assert (got["rev"], got["fb"]) == (pytest.approx(1980.0), "TTM to 2026-03-31")
+
+
+def test_the_filed_eps_is_rolled_forward_where_only_the_net_income_is_missing():
+    annual, quarters = _filer(preferred=1.0)
+    quarters[-1] = {**quarters[-1], "net_income": None, "ytd": {"revenue": quarters[-1]["ytd"]["revenue"]}}
+    found = financials.statements(annual, quarters)
+    assert found["eps"] == pytest.approx(4.30) and found["fb"] == "TTM to 2026-03-31"
+
+
 def test_a_filer_with_no_diluted_count_is_divided_by_its_basic_one():
     """Exxon Mobil tags its EPS and its basic count, and no diluted count since 2013: on the trailing year the
     Watchlists showed neither EPS nor P/E for it (27 Dec 2026)."""
@@ -135,10 +206,13 @@ def test_a_filer_with_no_diluted_count_is_divided_by_its_basic_one():
     def eps(**changed):
         return financials.statements(annual, [before, {**newest, **changed}])["eps"]
     assert eps(diluted_shares=12.0) == pytest.approx(45 / 12), "the diluted count comes first"
-    assert eps(basic_shares=0.01) is None, "a count of another class or unit does not give the filer's EPS back"
-    assert eps(eps_diluted=1.40) is None, "nor does a basic count far above the diluted one"
-    assert eps(eps_diluted=0.04, net_income=0.4) is None, "and an EPS under five cents proves nothing"
-    assert eps(eps_diluted=None) is None, "with no EPS to prove it, none is shown"
+    # A count that proves nothing gives no trailing EPS: the fiscal year's 4.0 stands beside the revenue (#2981).
+    assert eps(basic_shares=0.01) == 4.0, "a count of another class or unit does not give the filer's EPS back"
+    assert eps(eps_diluted=1.40) == 4.0, "nor does a basic count far above the diluted one"
+    assert eps(eps_diluted=0.04, net_income=0.4) == 4.0, "and an EPS under five cents proves nothing"
+    unproven = financials.statements(annual, [before, {**newest, "eps_diluted": None}])
+    assert (unproven["rev"], unproven["eps"]) == (pytest.approx(420.0), 4.0), "with no EPS to prove it"
+    assert unproven["fb"] == "TTM to 2025-12-31; EPS is for FY2025"
 
 
 def test_a_company_the_layer_does_not_hold_has_no_numbers():

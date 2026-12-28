@@ -29,7 +29,7 @@ from pathlib import Path
 from flask import Flask, Response, g, jsonify, redirect, render_template, request, send_from_directory
 from markupsafe import Markup
 
-from revenuechaser.core import config, rawstore, reporting_common, templating
+from revenuechaser.core import board_record, config, rawstore, reporting_common, templating
 from revenuechaser.core.calendar import today_ny
 from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.core.rawstore import StoreLockedError
@@ -4119,6 +4119,7 @@ def main(port: int = 8000, open_browser: bool = True):
     if open_browser:
         webbrowser.open(f"http://localhost:{port}")
     threading.Thread(target=column_fill.watch, daemon=True, name="column-fill").start()
+    board_record.commit()        # asked now and kept: a deploy moves the checkout before it restarts the app
     app.run(host="127.0.0.1", port=port, debug=False)
 
 
