@@ -136,6 +136,7 @@ fun EarningsScreen(
     // The sections pressed open or shut on this page.
     var pressed by remember(p) { mutableStateOf(emptyMap<Int, Boolean>()) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
+    var gatesOpen by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Spacer(Modifier.height(0.dp)) }
@@ -158,10 +159,14 @@ fun EarningsScreen(
         item {
             CoPanel {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(p?.sub.orEmpty(), color = c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    RcTitle(if (p == null) "" else if (p.names.isEmpty()) p.sub else earnLead(p.names), Modifier.weight(1f))
                     RcButton(if (fetch.running == null) "Fetch…" else "Fetching…", { fetching = true }, enabled = fetch.running == null)
                 }
-                p?.gates?.forEach { Gate(it) }
+                if (p != null && p.names.isNotEmpty()) CoQuiet(earnUnderLead(p))
+                if (p?.gates.orEmpty().isNotEmpty()) {
+                    FoldLine("Limits and names", gatesOpen) { gatesOpen = !gatesOpen }
+                    if (gatesOpen) p?.gates?.forEach { Gate(it) }
+                }
             }
         }
         if (answer.message.isNotEmpty()) item { RcNotice(listOf(answer.message, answer.hint).filter { it.isNotEmpty() }.joinToString(" ")) }
@@ -223,6 +228,13 @@ fun EarningsScreen(
     }
 }
 
+/** A line that opens what stands under it. */
+@Composable
+private fun FoldLine(label: String, open: Boolean, onOpen: () -> Unit) = Text(
+    "${if (open) "▾" else "▸"}  $label", color = LocalRc.current.fg, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+    modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp).semantics { stateDescription = if (open) "open" else "closed" }.clickable(role = Role.Button, onClick = onOpen).padding(vertical = 5.dp),
+)
+
 /** A line of v1's gates box: how many names came in, and why the others did not. */
 @Composable
 private fun Gate(parts: List<ErPart>) {
@@ -259,12 +271,21 @@ private fun NameHead(n: ErName, onList: Boolean, onWatch: () -> Unit) = Row(vert
 private fun NameCard(p: ErPage, n: ErName, tab: String, onList: Boolean, onWatch: () -> Unit, onOpen: () -> Unit) = CoPanel(Modifier.clickable(onClickLabel = "Open ${n.ticker}", role = Role.Button, onClick = onOpen)) {
     NameHead(n, onList, onWatch)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf("bias", "action").mapNotNull { n.cells[it] }.forEach { RcChip(it.text, tone = chipTone(it.tone)) }
+        n.cells["action"]?.let { CallWord(it) }
+        n.cells["bias"]?.let { Text(it.text, color = LocalRc.current.said(it.tone), fontSize = 13.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold) }
     }
     n.cells["action"]?.sub?.ifEmpty { null }?.let { CoQuiet(it) }
     val (drawn, plain) = remember(p, n, tab) { earnBody(p, tab).mapNotNull { col -> n.cells[col.id]?.let { col.label to it } }.partition { it.second.drawn } }
     plain.chunked(2).forEach { pair -> F13Columns(2, pair) { (label, cell) -> Labelled(label) { CellView(cell) } } }
     drawn.forEach { (label, cell) -> Labelled(label) { CellView(cell) } }
+}
+
+/** The call of a name; only a trade call is filled with colour. */
+@Composable
+private fun CallWord(cell: ErCell) {
+    val c = LocalRc.current
+    val filled = if (cell.call.isEmpty()) Modifier else Modifier.clip(RoundedCornerShape(4.dp)).background(c.said(cell.call)).padding(horizontal = 8.dp)
+    Text(cell.text, color = if (cell.call.isEmpty()) c.bright else c.card, fontSize = 13.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, modifier = filled)
 }
 
 @Composable
@@ -449,10 +470,7 @@ private fun Rule(r: ErRule) {
 private fun Radar(axes: List<Pair<String, Double>>) {
     val c = LocalRc.current
     var open by rememberSaveable { mutableStateOf(false) }
-    Text(
-        "${if (open) "▾" else "▸"}  Show radar", color = c.fg, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp).semantics { stateDescription = if (open) "open" else "closed" }.clickable(role = Role.Button) { open = !open }.padding(vertical = 5.dp),
-    )
+    FoldLine("Show radar", open) { open = !open }
     if (!open) return
     if (axes.isEmpty()) return CoQuiet("no rule data")
     val ink = rememberTextMeasurer(cacheSize = 32)

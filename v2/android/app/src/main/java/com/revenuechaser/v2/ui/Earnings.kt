@@ -14,8 +14,8 @@ import kotlin.math.pow
 
 /*
  * The Earnings Radar as the phone draws it, the twin of the web's `v2/web/src/earnings/data.ts`: what `/api/earnings/v2` answers,
- * the page v1's last run wrote (`module_earnings_radar/v2_split.py`). Every sentence and figure is v1's; only the drawings are laid
- * out here. `EarningsTest` reads the web's own invented page.
+ * the page v1's last run wrote (`module_earnings_radar/v2_split.py`). Every figure is v1's, its words are made plain in `EarnWords.kt`;
+ * only the drawings are laid out here. `EarningsTest` reads the web's own invented page.
  */
 
 const val EARN_BOARD = "module_earnings_radar"
@@ -55,6 +55,8 @@ class ErLine(o: JsonObject) {
 }
 class ErCell(o: JsonObject) : ErSaid(o) {
     val sub = o.txt("sub")
+    /** A trade call, and the tone it is filled with: the only filled thing on the board. */
+    val call = o.txt("call")
     val badge = o.truthy("badge")
     val marks = o.objects("marks").map(::ErSaid)
     val fill = o.num("fill")
@@ -150,7 +152,7 @@ class ErAnswer(val page: ErPage?, val message: String, val hint: String, val las
 fun parseEarnings(body: ByteArray): ErAnswer {
     val o = json.parseToJsonElement(body.decodeToString()) as JsonObject
     check(o.truthy("ok") && o.str("state") != null) { leapsReason(o) ?: "the answer is not readable" }
-    return ErAnswer(if (o.txt("state") in setOf("page", "empty")) ErPage(o) else null, o.txt("message"), o.txt("hint"), o.txt("last_sync"), o.str("asof"))
+    return ErAnswer(if (o.txt("state") in setOf("page", "empty")) ErPage(plainPage(o)) else null, o.txt("message"), o.txt("hint"), o.txt("last_sync"), o.str("asof"))
 }
 
 // ── which names, in which order ──
