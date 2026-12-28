@@ -112,6 +112,12 @@ def _held(cik: str) -> set[str]:
     return set(base.read_raw_json(common.meta_path(raws[-1])).get("accessions") or [])
 
 
+def _held_by_facts(cik: str) -> set[str]:
+    """As :func:`_held`, read from the facts: a raw's own list from before 14 Dec 2026 names a filing held by its cover."""
+    raws = _raws(cik)
+    return _accessions(base.read_raw_json(raws[-1])) if raws else set()
+
+
 # The taxonomies a statement's figures are tagged in. A filing counts as held only when one of them carries it: the
 # SEC answer can hold a 20-F's `dei` cover facts and none of its `ifrs-full` figures (#2174: every IFRS filing after
 # 3 Apr 2026), and a cover fact alone must not stop the re-read that would pick up a later load.
@@ -199,14 +205,20 @@ class CompanyFacts:
                 out.append(raw)
         again = [c for c in companies if c not in due and _ask_again(c, as_of)]
         out += [raw for cik in again if (raw := read_company(ctx, cik, as_of)) is not None]
-        instances, unread = 0, []
+        instances, unread, in_a_row = 0, [], 0
         for cik in companies:
             try:
-                instances += own_xbrl.read_instances(ctx, cik, _held(cik), as_of)
-            except base.SourceError as e:     # one 40-F's file must not keep the facts read above untyped
-                if not e.transient:
-                    raise
+                fetched = own_xbrl.read_instances(ctx, cik, lambda: _held_by_facts(cik), as_of)
+            except base.CapReached:
+                raise
+            except base.SourceError:          # one 40-F's file must not keep the facts read above untyped
                 unread.append(cik)
+                in_a_row += 1
+                if in_a_row >= base.MISSING_RUN:       # the host refuses: ask for no other file in this run
+                    break
+                continue
+            instances += fetched
+            in_a_row = 0 if fetched else in_a_row
         # A raw file is the resume marker, so a re-read a stopped or raw-only run left untyped is neither due nor
         # new again: type it here, with no request (#659).
         untyped = [r for c in companies if c not in due and (r := _untyped(c)) and r not in out]

@@ -39,6 +39,7 @@ from collections import Counter
 from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import Callable
 
 from ....core.providers import sec_edgar
 from .. import base
@@ -298,12 +299,13 @@ def reports(cik: str) -> dict[str, Path]:
     return {accn: path for accn, path in found.items() if path is not None}
 
 
-def read_instances(ctx: base.RunContext, cik: str, held: set[str], as_of: date) -> int:
-    """Fetch the XBRL file of each stored 40-F of ``cik`` the SEC's answer (``held``) lacks; how many were fetched."""
+def read_instances(ctx: base.RunContext, cik: str, held: Callable[[], set[str]], as_of: date) -> int:
+    """Fetch the XBRL file of each stored 40-F of ``cik`` the SEC's answer lacks; how many were fetched. ``held`` gives the
+    accessions the answer has, and is asked only for a 40-F whose file is not stored."""
     fetched = 0
     for accn, (path, form) in _documents(cik).items():
         listing = filings._exhibit_path(cik, accn, "index.json")
-        if form != EXHIBIT_FORM or accn in held or _instance(path, accn) or not listing.exists():
+        if form != EXHIBIT_FORM or _instance(path, accn) or not listing.exists() or accn in held():
             continue
         items = (base.read_raw_json(listing).get("directory") or {}).get("item") or []
         name = next((str(i.get("name")) for i in items if str(i.get("name")).endswith(INSTANCE)), None)
