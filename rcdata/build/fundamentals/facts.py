@@ -643,8 +643,10 @@ def _more_than_contracts(facts: dict) -> dict:
     rest is interest. The extraction takes one tag per field, the longest of the newest, for the years and for the
     quarters apart, so the smaller one was the year (Banc of California: 38.8 m, its quarters 1,818.8 m). ``Revenues``
     takes its place from the first fiscal year on in which it stands beside every contract figure and is never the
-    smaller one. A filer whose newest year does not pass stays as it is (Northern Trust: its 10-Qs tag the contracts
-    alone, and the last quarter would be the whole year less nine months of a part)."""
+    smaller one, for the spans the contract tag has, and only where the smaller figure is the one served. A filer whose
+    newest year does not pass stays as it is (Northern Trust: its 10-Qs tag the contracts alone, and the last quarter
+    would be the whole year less nine months of a part). The years before stay too, so the growth of the first whole
+    year compares it with a part (MercadoLibre 2023)."""
     gaap = (facts.get("facts") or {}).get("us-gaap") or {}
     units = [((gaap.get(tag) or {}).get("units") or {}).get("USD") or [] for tag in ("Revenues", CONTRACT_REVENUE)]
     newest: list[dict[tuple, tuple]] = [{}, {}]      # per tag: (start, end) -> (filed, value) of the newest report
@@ -657,7 +659,7 @@ def _more_than_contracts(facts: dict) -> dict:
     whole, part = newest
     years = sorted(k for k in part if sec_edgar._months_of(sec_edgar._span_days(*k)) == 12)
     since = max((end for (start, end), (_, val) in part.items()
-                 if (start, end) not in whole or whole[start, end][1] < val * (1 - SIDE_LINE_GAP)), default="")
+                 if (start, end) not in whole or whole[start, end][1] < val * (1 - CLOSES)), default="")
     since = max([since, *(end for start, end in years if start < since < end)])      # a fiscal year is read from one tag
     if not years or years[-1][0] < since:
         return facts
@@ -667,8 +669,8 @@ def _more_than_contracts(facts: dict) -> dict:
     if not any((start, end) in smaller and val < whole[start, end][1] * (1 - SIDE_LINE_GAP) for start, end, val in served):
         return facts                                   # read from ``Revenues`` already (Pfizer)
     # Only the spans the contract tag has: a longer series could be picked where ``Revenues`` was.
-    rows = [f for f in units[1] if (f.get("start") or "") < since] + [
-        f for f in units[0] if (f.get("start") or "") >= since and (f.get("start"), f.get("end")) in part]
+    taken = {k for k in part if k[0] >= since}
+    rows = [f for tag, mine in zip(units, (True, False)) for f in tag if ((f.get("start"), f.get("end")) in taken) is mine]
     contract = gaap[CONTRACT_REVENUE]
     return {**facts, "facts": {**facts["facts"], "us-gaap": {
         **gaap, CONTRACT_REVENUE: {**contract, "units": {**contract["units"], "USD": rows}}}}}
