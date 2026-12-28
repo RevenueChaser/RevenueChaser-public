@@ -344,6 +344,21 @@ def test_board_rows_without_a_classification_read_unclassified(rawstore_tmp_db):
     assert picker[0]["sector"] == "Unclassified"
 
 
+def test_a_company_with_two_share_classes_has_the_indexes_of_both(rawstore_tmp_db):
+    """#3053: the class that carries the links is not always the one the index holds."""
+    from revenuechaser.module_value_chain import report
+    universe_store.replace([{"ticker": t, "name": t, "market_cap": 1e9, "sector": "Financial Services", "industry": "x",
+                             "price": 1.0, "quote": {}} for t in ("BRK-A", "BRK-B", "MSFT")])
+    universe_store.membership("sp500", {"BRK-B"})
+    filings = [{"ticker": t, "form": "10-K", "filed": "2026-01-01", "cik": cik}
+               for t, cik in (("BRK-A", "0001067983"), ("BRK-B", "1067983"), ("MSFT", "789019"))]
+    rows = engine._board_filings(filings)
+    edge = {"src": "BRK-A", "dst_ticker": "MSFT", "dst_name": "Microsoft", "relation": "customer"}
+    data = report.board_payload({"filings": rows, "edges": [edge]})
+    shown = {c["ticker"]: (data["index_sets"][c["index_set"]], c.get("also")) for c in data["companies"]}
+    assert shown == {"BRK-A": (["S&P 500"], ["BRK-B"]), "MSFT": ([], None)}
+
+
 def test_board_rows_carry_the_sector_and_the_industry_not_the_gics_levels(rawstore_tmp_db):
     """#266: a filing row is ``sector`` (Morningstar name) + ``industry`` (the provider text), nothing deeper.
 
@@ -446,6 +461,20 @@ def test_board_payload_without_a_master_table_is_unchanged(tmp_path):
                                                "dst_name": "Z", "relation": "customer"}],
                                     "x", None)
     assert len(payload["filings"]) == 1 and len(payload["edges"]) == 1
+
+
+def test_the_boards_day_is_its_newest_filing_and_not_the_sync(tmp_path):
+    """#3033: synced on Monday 28 Dec 2026, the board said its data was of the 28th; its newest filing was of the 23rd."""
+    from revenuechaser.core import v2_envelope
+    universe_store.replace([{"ticker": t, "market_cap": 1.0e9, "name": t, "price": 1.0, "quote": {"symbol": t}}
+                            for t in ("AAA", "BBB", "CCC")])
+    synced = "2026-12-28T03:22:56+00:00"
+    filings = [{"ticker": t, "form": "10-K", "filed": filed, "quality": "ok"}
+               for t, filed in (("AAA", "2026-02-01"), ("BBB", "2026-12-23"), ("CCC", None))]
+    payload = engine._board_payload(filings, [], synced, None)
+    assert payload["as_of"] == synced                      # "Last sync" keeps the time of the run
+    assert v2_envelope.data_asof(payload) == "2026-12-23"
+    assert v2_envelope.data_asof(engine._board_payload([], [], synced, None)) == synced      # no filing, no data day
 
 
 def test_the_universe_tile_says_operating_companies():

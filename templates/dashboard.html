@@ -253,12 +253,11 @@ button:disabled{opacity:.5;cursor:default}
     <button id="nav-toggle" class="nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false"
             aria-label="Open the board menu">☰</button>
     <span class="tab-title" id="tab-title"></span>
-    <button id="btn-refresh" title="Re-render this tab from the store (.store/raw.duckdb) — no network calls">Refresh Tab</button>
+    <button id="btn-refresh" title="Re-render this tab from the store — no network calls">Refresh Tab</button>
     <button id="btn-fetch" style="display:none" title="Fetch fresh data over the network, cache it, then re-render">Fetch</button>
-    <button id="btn-refresh-universe" style="display:none" title="Fetch the shared ticker universe over the network, then run the scan">Fetch Universe</button>
     <div class="ctl" id="earnings-ctl">
       <button class="primary" id="btn-earnings-today" title="Load today's earnings">Load Earnings Today</button>
-      <button id="btn-earnings-load" title="Fetch earnings for the selected days from UW" style="display:none">Load Selected</button>
+      <button id="btn-earnings-load" title="Load earnings for the selected days from the store" style="display:none">Load Selected</button>
       <div class="range-dd" id="earnings-range-dd">
          <button class="dd-btn" id="earnings-range-btn" onclick="toggleCal('earnings-cal-popover')">Load Earnings by Day ▾</button>
         <div class="cal-popover" id="earnings-cal-popover">
@@ -324,9 +323,8 @@ var FILL_WIDTH = {'module_spx_gamma': true, 'module_earnings_radar': true, 'modu
                   // #527: Data/Health keeps its own 1280 px column and scrolls a wide part inside its box; grown to its
                   // natural width it ran past a 969 px pane (avo 6 Nov 2026: "boyutu fixed olmali").
                   'module_settings': true};
-var UNIVERSE_TABS = ['module_asymmetric_growth','module_swing_potential','module_fundamentals'];
 // Boards backed by .store data: Refresh drops the cached html and recomputes
-// from raw.duckdb (mirrors _STORE_REFRESHABLE in app/dashboard.py).
+// from the stores (mirrors _STORE_REFRESHABLE in app/dashboard.py).
 var STORE_BACKED = ['module_sec_13f','module_sector_rotation',
                     'module_swing_potential','module_fundamentals','module_asymmetric_growth',
                     'module_financials',
@@ -450,8 +448,6 @@ function showTab(key){
   if(rfBtn) rfBtn.style.display = (key==='module_earnings_radar' || key==='logs' || key==='runs') ? 'none' : 'inline-block';
   var ftBtn = document.getElementById('btn-fetch');
   if(ftBtn) ftBtn.style.display = (key==='module_sec_13f' || key==='module_financials' || key==='module_oipd' || key==='module_comovement' || key==='module_news' || key==='module_welcome') ? 'inline-block' : 'none';
-  var ruBtn = document.getElementById('btn-refresh-universe');
-  if(ruBtn) ruBtn.style.display = (UNIVERSE_TABS.indexOf(key) >= 0) ? 'inline-block' : 'none';
   checkDataAsOf(key);
   if(key==='module_sector_rotation'){ loadRotationWeeks(); checkRotationFreshness(); }
   if(key==='module_spx_gamma'){ checkSpxgammaFreshness(); }
@@ -871,15 +867,21 @@ function fmtStamp(iso){
 // The date a board's data is computed against — a different fact from when the
 // scan last ran, because a cached re-render touches no network. Shown for every
 // tab, so no board can silently present stale data as fresh.
+// The header's "Last run" is the open tab's: an answer that comes after a tab change is dropped (#3073).
+function setLastRun(key, text){
+  if(ACTIVE === key) document.getElementById('sync-label').textContent = text;
+}
+
 function checkDataAsOf(key){
   var el = document.getElementById('data-label');
   el.textContent = '—';
+  setLastRun(key, '—');                    // a tab with no run time of its own shows a dash, not the last tab's
   fetch('/api/data_asof/' + encodeURIComponent(key))
     .then(function(r){ return r.json(); })
     .then(function(d){
       if(ACTIVE !== key) return;           // tab changed while in flight
       el.textContent = d.data_as_of || 'n/a';
-      if(d.last_run) document.getElementById('sync-label').textContent = fmtStamp(d.last_run);
+      if(d.last_run) setLastRun(key, fmtStamp(d.last_run));
       el.title = d.data_as_of
         ? 'Newest data this board is computed against'
         : (STORE_BACKED.indexOf(key) >= 0
@@ -893,7 +895,7 @@ function checkSpxgammaFreshness(){
   fetch('/api/spxgamma/latest').then(function(r){return r.json();}).then(function(d){
     if(d.asof_date){
       setSpxDate(d.asof_date);
-      document.getElementById('sync-label').textContent = fmtStamp(d.api_snapshot_time) || d.asof_date;
+      setLastRun('module_spx_gamma', fmtStamp(d.api_snapshot_time) || d.asof_date);
     }
     var badge = document.querySelector('.hb-regime');
     if(badge && d.regime){
@@ -1007,7 +1009,7 @@ function renderSpxgammaCalendar(){
 function checkAsymmetricGrowthFreshness(){
   fetch('/api/module_asymmetric_growth/latest').then(function(r){return r.json();}).then(function(d){
     if(d.asof){
-      document.getElementById('sync-label').textContent = fmtStamp(d.asof);
+      setLastRun('module_asymmetric_growth', fmtStamp(d.asof));
     }
   }).catch(function(){});
 }
@@ -1015,7 +1017,7 @@ function checkAsymmetricGrowthFreshness(){
 function checkSwingFreshness(){
   fetch('/api/swing/latest').then(function(r){return r.json();}).then(function(d){
     if(d.generated_at){
-      document.getElementById('sync-label').textContent = fmtStamp(d.generated_at);
+      setLastRun('module_swing_potential', fmtStamp(d.generated_at));
     }
   }).catch(function(){});
 }
@@ -1023,7 +1025,7 @@ function checkSwingFreshness(){
 function checkFundamentalsFreshness(){
   fetch('/api/module_fundamentals/latest').then(function(r){return r.json();}).then(function(d){
     if(d.generated_at){
-      document.getElementById('sync-label').textContent = fmtStamp(d.generated_at);
+      setLastRun('module_fundamentals', fmtStamp(d.generated_at));
     }
   }).catch(function(){});
 }
@@ -1066,7 +1068,7 @@ function poll(){
         } else if(j.status==='cancelled'){
           /* cancelled by the user — nothing to reload */
         } else {
-          document.getElementById('sync-label').textContent = nowStamp();
+          if((j.produces||[]).indexOf(ACTIVE) >= 0) setLastRun(ACTIVE, nowStamp());
           (j.produces||[]).forEach(function(m){
             var f = document.querySelector('.frame[data-tab="'+m+'"]');
             if(f){ f.setAttribute('src', f.getAttribute('data-src') + '?t=' + Date.now()); }
@@ -1138,7 +1140,7 @@ function _frameHasCombo(tab){
 
 function refreshTab(){
   // Refresh = drop the cached html and re-derive the board FROM THE STORE
-  // (.store/raw.duckdb) — no network. Applies to every store-backed board; the
+  // — no network. Applies to every store-backed board; the
   // ?refresh=1 query tells /view to ignore the .cache artifact and recompute.
   // Financials additionally passes the ticker in the box.
   var f = document.querySelector('.frame[data-tab="'+ACTIVE+'"]');
@@ -1209,20 +1211,15 @@ function checkEarningsFreshness(){
   if(t && (!t.textContent || t.textContent==='—')){ t.textContent = '—'; }
 }
 
-function refreshUniverse(){
-  // One-stop: fetch the universe + all per-ticker data the 3 scanners need, run all 3.
-  fetchTab('/run/universe', null);
-}
-
 function checkRotationFreshness(){
   // On rotation tab open: show last-run time from the newest snapshot (display only).
   fetch('/api/rotation/latest').then(function(r){return r.json();}).then(function(d){
     var latest = d.as_of_date || null;
     var gen = d.generated_at || null;
     if(gen){
-      document.getElementById('sync-label').textContent = fmtStamp(gen);
+      setLastRun('module_sector_rotation', fmtStamp(gen));
     } else if(latest){
-      document.getElementById('sync-label').textContent = latest;
+      setLastRun('module_sector_rotation', latest);
     }
   }).catch(function(){});
 }
@@ -1350,7 +1347,6 @@ function todayISO(){
   return fmtLocal(new Date());
 }
 document.getElementById('btn-refresh').addEventListener('click', refreshTab);
-document.getElementById('btn-refresh-universe').addEventListener('click', refreshUniverse);
 
 // Generic Fetch button: POST to the active tab's run route (UW + cache write).
 document.getElementById('btn-fetch').addEventListener('click', function(){

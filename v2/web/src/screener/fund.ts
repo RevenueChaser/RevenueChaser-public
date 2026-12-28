@@ -22,11 +22,9 @@ export const NO_TURN_TEXT = 'No turnaround list yet: run a Fetch.';
 export const PRE_V6_TEXT = 'Scored before v6 (data-health gates and the rule toggles). Run a Fetch to rescore.';
 /** v1 `templates/empty_view.html.j2`: a board with no artifact yet. */
 export const NO_RUN_TEXT = 'No Fundamentals data yet. Click Refresh to generate it.';
-// `fund-head.scorer_version` is the version the scorer runs now; a head from before that key falls back to this
-// mirror of `module_fundamentals/config.py` SELECTION_VERSION.
-export const SELECTION_VERSION = '17';
+// `fund-head.scorer_version` is the version the scorer runs now; an answer without it does not say that a scan is old.
 export function preV6(head: Obj | null): boolean {
-  return head !== null && head.selection_version !== (head.scorer_version ?? SELECTION_VERSION);
+  return head?.scorer_version != null && head.selection_version !== head.scorer_version;
 }
 export const TURN_NOTE =
   'Fiscal year FY0 against FY-1, market cap $300M-$5B. Selected: at least 2 of the 3 signals, no one-off flag, ' +
@@ -87,10 +85,7 @@ export function problems(head: Obj | null): string[] {
   const health = providerHealth(head.provider_health);
   if (health) out.push(health);
   const stale = int(s.stale_ohlc);
-  if (stale || s.spy_stale) {
-    const bits = [...(stale ? [`${fmtInt(stale)} tickers`] : []), ...(s.spy_stale ? ['SPY'] : [])];
-    out.push(`Prices store behind (no bar of the latest session; last stored bars used): ${bits.join(' + ')}.`);
-  }
+  if (stale) out.push(`Prices store behind (no bar of the latest session; last stored bars used): ${fmtInt(stale)} tickers.`);
   if (s.spy_behind)
     out.push(`Prices behind: the 6-month RS is scored as of SPY's ${String(s.spy_behind)} session (the store has no bar of the latest one).`);
   if (s.ifrs_quality_unjudged)

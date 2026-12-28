@@ -97,6 +97,7 @@ export default function AlertsScreen() {
     </button>
   );
 
+  // The time is the quote's: the bid, the ask or the volume moves it too, and IBKR gives no time of the last trade.
   function armedRow(a: Alert) {
     const quote = watch.d?.quotes[a.ticker];
     const off = watch.d?.not_live[a.ticker];
@@ -106,7 +107,7 @@ export default function AlertsScreen() {
         <td>{`${OPS[a.op]} ${money(a.price)}`}</td>
         <td data-end>
           {quote?.last === undefined ? '—' : money(quote.last)}
-          {quote?.last !== undefined && <small>{stamp(quote.ts * 1000, nowMs)}</small>}
+          {quote?.last !== undefined && <small>{`last quote ${stamp(quote.ts * 1000, nowMs)}`}</small>}
         </td>
         <td data-end>{distance(a, quote?.last)}</td>
         <td>{a.note || (off === undefined ? '—' : '')}{off !== undefined && <small data-tone="amber">{`not watched: ${off}`}</small>}</td>

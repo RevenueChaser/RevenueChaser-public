@@ -42,9 +42,16 @@ class FundTextTest {
             "No data: x. Run Fetch again once the price source is reachable; the demo fixture is not shown for real runs.",
             noDataText(o("""{"no_data": true, "no_data_reason": "all_failed", "no_data_message": "No data: x."}""")),
         )
+    }
+
+    /** #3049: the answer names the scorer's own version, so a new one needs no new app. */
+    @Test fun aScanIsOldWhenTheScorerHasMovedOn() {
         assertFalse(preV6(null))
-        assertFalse(preV6(o("""{"selection_version": "14"}""")))
-        assertTrue(preV6(o("""{"selection_version": "5"}""")))
+        assertFalse(preV6(o("""{"selection_version": "18", "scorer_version": "18"}""")))
+        assertTrue(preV6(o("""{"selection_version": "17", "scorer_version": "18"}""")))
+        assertFalse("the sample is a current scan", preV6(head))
+        // An answer that does not name the scorer's version says nothing about the scan's age.
+        assertFalse(preV6(o("""{"selection_version": "23"}""")))
     }
 
     @Test fun scanTilesAndRegime() {
@@ -68,12 +75,12 @@ class FundTextTest {
     @Test fun eachProblemInV1WordsAndOrder() {
         val lines = problems(o("""{
             "provider_health": {"provider": "yfinance", "calls": 10, "failed": 2, "failures": [{"endpoint": "quote", "status": 429}]},
-            "summary": {"stale_ohlc": 1200, "spy_stale": true, "spy_missing": true, "ifrs_quality_unjudged": 4, "top_n": 555},
+            "summary": {"stale_ohlc": 1200, "spy_missing": true, "ifrs_quality_unjudged": 4, "top_n": 555},
             "data_quality": {"no_cik": 2, "dropped": {"non_usd_currency": 1}, "non_usd_units": ["EUR"]}}"""))
         assertEquals(
             listOf(
                 "Data incomplete. 2 of 10 Yahoo Finance calls failed (e.g. quote: 429). This board may be missing rows — run Fetch again later.",
-                "Prices store behind (no bar of the latest session; last stored bars used): 1,200 tickers + SPY.",
+                "Prices store behind (no bar of the latest session; last stored bars used): 1,200 tickers.",
                 "Quality not judged for 4 IFRS filers (a Quality input, usually debt, is not read).",
                 "SPY has no bar of the latest session: the 6-month RS rule is unknown, so no name passes Momentum on this Fetch.",
                 "No corporate-event check of the 555 shown: 2 with no CIK (a card without an amber event line is not proven event-free for these).",

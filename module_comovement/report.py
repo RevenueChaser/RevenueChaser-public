@@ -210,6 +210,11 @@ details.members summary{cursor:pointer;color:var(--accent);font-size:12px;paddin
 
 _CUT_WORDS = ("Coarse", "Medium", "Fine")
 
+
+def cut_words(cuts) -> list[str]:
+    """The board's word for each level of ``cuts``, coarsest first."""
+    return [_CUT_WORDS[i] if i < len(_CUT_WORDS) else f"Level {i + 1}" for i in range(len(cuts))]
+
 # Window buttons: short label, with the session count in the tooltip.
 _WINDOW_LABELS = {21: "1m", 42: "2m", 126: "6m", 189: "9m", 252: "1y", 378: "1.5y"}
 _LOCK_REASON = ("Short windows use 1-day returns only "
@@ -590,8 +595,6 @@ def _facts(payload: dict) -> dict:
     """Everything the page shows outside the group rows, its texts as the page's HTML. ``_render`` draws it, and
     ``v2_split.head`` writes it as plain text for v2, so the two screens say the same."""
     cuts = [str(c) for c in (payload.get("cuts") or [])]
-    cut_words = [_CUT_WORDS[i] if i < len(_CUT_WORDS) else f"Level {i + 1}"
-                 for i in range(len(cuts))]
     horizon, benchmark = _resolve(payload)
     view = _view(payload)
     eff = _eff(payload)
@@ -736,7 +739,8 @@ def _facts(payload: dict) -> dict:
     )
 
     return {
-        "cuts": cuts, "cut_words": cut_words, "horizon": horizon, "benchmark": benchmark, "view": view, "eff": eff,
+        "cuts": cuts, "cut_words": cut_words(cuts), "horizon": horizon, "benchmark": benchmark,
+        "view": view, "eff": eff,
         "applied": applied, "members": members, "through": through, "sync": sync_html, "limits": limits, "used": used,
         "co_none": co_none, "sub": sub, "alerts": alerts, "help": help_body, "controls": controls, "meta": meta,
         "about": _about(payload, horizon, benchmark, applied, eff),
@@ -784,7 +788,7 @@ EMPTY_HTML = ("No clusters yet. The <b>prices build</b> fills the daily prices a
 def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
     payload = payload or {}
     fx = _facts(payload)
-    cuts, cut_words, horizon, benchmark = fx["cuts"], fx["cut_words"], fx["horizon"], fx["benchmark"]
+    cuts, words, horizon, benchmark = fx["cuts"], fx["cut_words"], fx["horizon"], fx["benchmark"]
     view, eff, applied, members = fx["view"], fx["eff"], fx["applied"], fx["members"]
     sync_html, limits, used, sub, meta, co_none = (fx[k] for k in ("sync", "limits", "used", "sub", "meta", "co_none"))
     if not members:
@@ -908,7 +912,8 @@ function buildCutSeg(){
   var c = document.getElementById("cut-seg");
   if(!c) return;
   c.innerHTML = CUTS.map(function(k){
-    var ids = {}; DATA.forEach(function(x){ if(x.cut === k) ids[x.cluster_id] = 1; });
+    var ids = {}; DATA.forEach(function(x){      // the groups with no shared move are one card (render)
+      if(x.cut === k) ids[isResidual() && x.no_shared ? "loose" : x.cluster_id] = 1; });
     var on = k === BOARD.cut;
     return '<button role="radio" type="button" data-v="' + rcEsc(k) + '" aria-checked="' + on + '" tabindex="' + (on ? 0 : -1) + '">' +
       cutWord(k) + '<span class="hint">' + fmt(Object.keys(ids).length) + ' groups</span></button>';
@@ -1186,7 +1191,7 @@ function rcBoot(){
                    "__VOCAB_KEYS__": script_json(list(_VOCAB_KEYS)),
                    "__FETCH__": "true" if fetch else "false",
                    "__CUTS__": script_json(cuts),
-                   "__CUT_WORDS__": script_json(cut_words),
+                   "__CUT_WORDS__": script_json(words),
                    "__BETA__": str(BETA_SHARE),
                    "__TIGHT_R__": str(TIGHT_R),
                    "__HORIZON__": str(horizon),

@@ -347,6 +347,16 @@ def _no_cards_text(n_tickers: int, stats: dict | None) -> str:
     return f"{n_tickers} calendar tickers could not be scored; see the dashboard log."
 
 
+def _etf_quadrants() -> dict:
+    """The sector funds' quadrants from the stored closes; ``{}`` when they cannot be read, and the cards stand without."""
+    try:
+        from revenuechaser.module_sector_rotation.engine import rotation_quadrant_map
+        return rotation_quadrant_map()
+    except Exception as e:
+        logger.warning(f"Rotation engine failed: {e}")
+        return {}
+
+
 def run_earnings_range(uw=None, start: date | None = None, end: date | None = None,
                        dates=None) -> Path:
     """Run the earnings pipeline for a date range or a discrete day list, from the store only.
@@ -375,14 +385,7 @@ def run_earnings_range(uw=None, start: date | None = None, end: date | None = No
 
     tickers = list(dict.fromkeys(e["ticker"] for e in events))
 
-    try:
-        from revenuechaser.module_sector_rotation.engine import rotation_quadrant_map
-        etf_quadrant_map = rotation_quadrant_map()      # stored closes; no provider client
-    except Exception as e:
-        logger.warning(f"Rotation engine failed: {e}")
-        etf_quadrant_map = {}
-
-    pipeline = EarningsPipeline(tickers, raw_cal, etf_quadrant_map=etf_quadrant_map)
+    pipeline = EarningsPipeline(tickers, raw_cal, etf_quadrant_map=_etf_quadrants())
     # What the calendar read came from (E5a, #372): pairs the served calendar covers vs pairs it lacks.
     sources = getattr(pipeline, "input_sources", None)
     if isinstance(sources, dict):
@@ -397,12 +400,70 @@ def run_earnings_range(uw=None, start: date | None = None, end: date | None = No
     except OSError as exc:
         raise RuntimeError(f"The page on the board could not be kept ({exc}), so nothing was written.") from exc
     export_html(cards, events, nrc, filename=str(EARNINGS_LATEST.relative_to(OUTPUT_DIR)),
-                filter_stats=pipeline._filter_stats, run_at=run_at)
+                filter_stats=pipeline._filter_stats, run_at=run_at, data_day=getattr(pipeline, "data_day", None))
     counts = _earnings_counts(len(tickers), len(cards), sources)
     if not cards:
         # E23: an empty table with a "done" job reads as a broken Fetch. Say why.
         raise JobMessage(_no_cards_text(len(tickers), pipeline._filter_stats), counts=counts)
     return {"path": EARNINGS_LATEST, "counts": counts}
+
+
+def _earnings_record(session: date) -> tuple[dict, list[dict], dict, dict]:
+    """``record.write``'s arguments for ``session``, scored and not written."""
+    from revenuechaser.module_earnings_radar import record
+
+    days, read_from = record.window(session), record.builds()
+    _CALENDAR_SOURCES.clear()
+    _, raw_cal = _fetch_calendar_days(days)
+    calendar_sources = dict(_CALENDAR_SOURCES)
+    if not raw_cal:
+        raise RuntimeError(f"Nothing was recorded: the stored calendar has no report from {days[0]} to {days[-1]}.")
+    # One pipeline a session of the window, plus one for the reports whose own day lies outside it: only one run's cards,
+    # each with a year of bars, are held, and the gates' cap counts a day's names.
+    groups: dict[str, list[str]] = {}
+    for ticker, event in sorted(raw_cal.items()):
+        groups.setdefault(event["earnings_date"].isoformat() if event["earnings_date"] in days else "other", []).append(ticker)
+    quadrants, base, rows, runs = _etf_quadrants(), record.stamp(session, _freeze_run_id()), [], {}
+    for day, tickers in sorted(groups.items()):
+        pipeline = EarningsPipeline(tickers, raw_cal, etf_quadrant_map=quadrants)
+        cards = pipeline.run(score_all=True)
+        rows += record.rows_of_cards(cards, base)
+        runs[day] = {"names": len(tickers), "not_scored": sorted(set(tickers) - {c.ticker for c in cards}),
+                     "input_sources": pipeline.input_sources,
+                     "filters": {k: v for k, v in pipeline._filter_stats.items() if k != "excluded"}}
+    problem = record.problem(runs)
+    if problem:
+        raise RuntimeError(f"Nothing was recorded: {problem}.")
+    return base, rows, {"window": [d.isoformat() for d in days], "calendar": calendar_sources, "days": runs}, read_from
+
+
+def run_earnings_record(uw=None) -> dict:
+    """The Earnings Radar's daily record (avo, 27 Dec 2026): the board's own scoring of the reports around the latest complete
+    session, written to ``earnings_rule_record`` and nowhere else. The board's page is not read or written.
+
+    Fails, and writes nothing, in the US session (a card then has no bars for a report of today), before the session's prices
+    are stored, when a store answered for no company and when too many could not be scored; a later run completes the day. ``uw`` is unused: no provider is asked.
+    """
+    from revenuechaser.module_earnings_radar import record
+
+    def gate() -> tuple[date | None, str | None]:
+        session, problem = ledger.session_gate()
+        if not problem and calendar.in_us_session_window():
+            problem = "the New York session is open"
+        return session, problem or ledger.spy_anchor_problem(session)
+
+    session, problem = gate()
+    if problem:
+        raise RuntimeError(f"Nothing was recorded: {problem}.")
+    if record.stands(session):
+        raise JobMessage(f"The record of {session} stands already.", counts={"session": session.isoformat(), "recorded": 0})
+    base, rows, about, read_from = _earnings_record(session)
+    if gate() != (session, None):
+        raise RuntimeError("Nothing was recorded: the New York session opened or closed during the run.")
+    recorded = record.write(base, rows, about, read_from)
+    ledger.add_note(f"Recorded {_companies(recorded)} for {session}.")
+    return {"counts": {"session": session.isoformat(), "recorded": recorded,
+                       "calendar_tickers": sum(run["names"] for run in about["days"].values())}}
 
 
 def _earnings_counts(n_tickers: int, n_cards: int, sources) -> dict:
@@ -1328,7 +1389,6 @@ def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = Non
     universe and scores them; the ``no_fetch`` path re-renders from the same answers with zero network.
 
     ``usd_cap`` is still passed through (the weekly task sends avo's 10 USD of 2 Nov 2026) but reaches no model.
-    Since #2369 a run sets no ``stopped_reason``, so of the branch below only ``pending > 0`` still fires.
 
     ``keep_v2``: v1's page draws itself inside a GET. That writes the page alone; v2's files are a dashboard job's.
     """
@@ -1352,20 +1412,12 @@ def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = Non
                  # ``rel-head``: what v1's page shows around the rows.
                  extras=None if keep_v2 else {**report.detail_parts(payload), **v2_widget_parts.relatedness(payload),
                                               **v2_split.head_part(payload)}, keep_v2=keep_v2)
-    # A Fetch that stopped early (peak, missing key, auth, the worker-pool stop)
-    # or left work pending is not a silent success: say what is done and what waits.
+    # A Fetch that left work pending is not a silent success: say what is done and what waits.
     # A Refresh (v1's GET, v2's job) stores nothing in the board's database and must never raise (C-F6), so the
     # job message is Fetch-only.
     pending = payload.get("pending") or 0
-    if not no_fetch and (payload.get("stopped_reason") or pending > 0):
-        parts = [f"{payload.get('n') or 0} profiled, {pending} pending"]
-        if payload.get("stopped_reason"):
-            parts.append(f"stopped: {payload['stopped_reason']}")
-        if payload.get("stopped_reason") in ("spine", "forms") and payload.get("error"):
-            parts.append(str(payload["error"]))        # a stop no later run fixes by itself: say why (#841)
-        if payload.get("next_off_peak"):
-            parts.append(f"next off-peak {payload['next_off_peak']} UTC")
-        raise JobMessage("; ".join(parts))
+    if not no_fetch and pending > 0:
+        raise JobMessage(f"{payload.get('n') or 0} profiled, {pending} pending")
     return RELATEDNESS_LATEST
 
 
@@ -1446,14 +1498,16 @@ def _news_headlines_pass(rid: str) -> dict | None:
     got = headlines.fetch(names, run_id=rid)
     health = None
     if got["error"]:
-        ledger.add_note(f"News headlines not fetched: {got['error']}")
+        kept = f" ({got['stored']} new stored before that)" if got["stored"] else ""
+        ledger.add_note(f"News headlines not fetched: {got['error']}{kept}")
         # The board says so too, or a down gateway would pass for a quiet news day. A name IBKR does not know is
         # only a note: it is the same names every run, and a banner on every Fetch would be noise.
         asked = max(1, got["tickers"])
-        health = {"provider": "ibkr", "calls": asked, "failed": asked,
+        lost = max(1, asked - got.get("answered", 0))        # a pass that stopped half way kept what had answered
+        health = {"provider": "ibkr", "calls": asked, "failed": lost,
                   "auth_error": None,
                   "failures": [{"endpoint": "headlines", "error": got["error"]}],
-                  "message": f"{GAPS}: {asked} of {asked} Interactive Brokers calls failed "
+                  "message": f"{GAPS}: {lost} of {asked} Interactive Brokers calls failed "
                              f"(headlines: {got['error']}). The board may be incomplete — run Fetch again later."}
     else:
         skipped = f"; not known to IBKR: {', '.join(got['skipped'])}" if got["skipped"] else ""
@@ -1523,21 +1577,6 @@ def run_news_x_follow(uw=None) -> dict | None:
     return {"counts": {"read": got["read"], "stored": got["stored"], "refused": 0}}
 
 
-def run_news_earnings(uw=None) -> Path:
-    """The News board's earnings pass (#886; hourly with News Fetch and Sunday 09:00): the shown week's report day of every watch-list name, from the
-    stored Alpha Vantage calendar (``fundamentals.earnings_event``), into ``boards/news.duckdb``, then the page.
-
-    Store-only, no provider call. Queued by ``RC-News-Earnings-Weekly`` every Sunday 09:00 Amsterdam, and by the
-    board's own Fetch, so a Fetch never shows last week's days.
-    """
-    from revenuechaser.module_news import earnings, report
-    out = earnings.build(run_id=run_id())
-    ledger.add_note("News earnings: the watch lists or the store could not be read; the stored week is kept"
-                    if out.get("kept") else
-                    f"News earnings: {out['names']} watch-list names report in the week of {out['week_start']}")
-    return report.render()
-
-
 def run_news_sentiment(uw=None) -> None:
     """The News board's sentiment pass (avo 13 Dec 2026): the job ``news.sentiment``'s writer (Settings; EVREN by
     default) reads the non-X headlines that have no label under the current prompt and the labels are stored in
@@ -1566,7 +1605,8 @@ def run_news_reading(uw=None, allow_paid: bool = False) -> None:
 
     Store-only apart from the one model call: the headlines are already in ``boards/news.duckdb`` and no provider
     is fetched. Queued by ``RC-News-Reading-Hourly`` every hour at :20, past the 5-minute headline pass of the
-    hour's turn. Nothing here is a failed job — an hour with no headline, a paid writer and a gate that did not
+    hour's turn. An hour that got enough late headlines is read a second time, beside its first reading (#3044).
+    Nothing here is a failed job — an hour with no headline, a paid writer and a gate that did not
     answer are each a note, because the pass runs 24 times a day and the shell alerts every job message.
     """
     from revenuechaser.module_news import reading
@@ -1592,6 +1632,14 @@ def run_news_reading(uw=None, allow_paid: bool = False) -> None:
         if out["unsourced"]:
             note += f"; {len(out['unsourced'])} dropped for want of a source sentence: " + "; ".join(out["unsourced"])
         ledger.add_note(note)
+    for _start, end in reading.second_pending():     # after the first readings, so they never wait for it (#3044)
+        said = "News reading, second" + time.strftime(" (hour to %H:00 UTC)", time.gmtime(end))
+        out = reading.run(run_id=run_id(), window_end=end, second=True)      # never on a paid writer
+        if out["error"]:
+            ledger.add_note(f"{said}: the writer did not answer ({out['error']})")
+            return None
+        if out["stored"]:
+            ledger.add_note(f"{said}: {out['stored']} of {len(reading.FIELDS)} fields stored from {out['headlines']} headlines")
     return None
 
 

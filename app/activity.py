@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SYSTEM = "System"
-#: A job that writes no table but plainly serves one board.
+#: A job that plainly serves one board, whatever table it writes.
 BY_NAME = {"RC-SPX-Gamma-Fetch": "module_spx_gamma", "RC-ValueChain-Sync": "module_value_chain",
            # the four boards' own nightly Fetch (17 Nov 2026): each queues its board's Fetch in the dashboard and writes
            # no table itself, so the table rule put all four under System (avo, the same day, on the Grafana Jobs
@@ -27,6 +27,7 @@ BY_NAME = {"RC-SPX-Gamma-Fetch": "module_spx_gamma", "RC-ValueChain-Sync": "modu
            "RC-Fetch-AsymmetricGrowth": "module_asymmetric_growth", "RC-Fetch-Swing": "module_swing_potential",
            "RC-Fetch-Fundamentals": "module_fundamentals", "RC-Fetch-Co-movement": "module_comovement",
            "RC-Fetch-SectorRotation": "module_sector_rotation", "RC-Fetch-EarningsRadar": "module_earnings_radar",
+           "RC-Record-EarningsRadar": "module_earnings_radar",
            # the News board's hourly Fetch (#1836): Welcome reads news_events too, but the job is the News board's
            "RC-News-Fetch-Hourly": "module_news"}
 #: The builder, the backup and the checks: they serve every board, so they are System, whatever they write.
@@ -85,33 +86,3 @@ def job_boards() -> dict:
     boards = [{"key": k, "label": labels.get(k, k), "jobs": v} for k, v in by_board.items() if v and k != SYSTEM]
     boards.append({"key": SYSTEM, "label": SYSTEM, "jobs": by_board[SYSTEM]})
     return {"boards": boards, "jobs": jobs}
-
-
-#: A run that did not end well, in the three vocabularies that meet in ``job_runs2``: the builder's ``failed``, a
-#: dashboard job's ``error`` or ``cancelled``, and ``lost`` for a run whose end write never came (#82). Before
-#: #1205 nothing but ``failed`` and ``lost`` could reach here, because the dashboard's own words never arrived.
-#: ``interrupted`` is not one of them (#1239): the dashboard went away under the job, which is not a fault of the
-#: board that pressed it.
-BAD_STATUS = frozenset({"failed", "error", "cancelled", "lost"})
-
-
-def pressed_by_board(rows: list[dict]) -> dict[str, dict]:
-    """The dashboard's own job runs (``runview.read``'s rows), per board key: how many, the newest start and how
-    many failed or were lost. A run whose module is not a board is ``System``.
-
-    Only a dashboard run counts: since #1205 the Runs tab also reads the builder's dataset runs and the scheduled
-    tasks, and neither was ever "pressed" on a board. A row with no ``kind`` is a dashboard run, which is what this
-    function was given before that field existed.
-    """
-    from revenuechaser.app import dashboard
-    keys = {t["key"] for t in dashboard.TABS if t.get("type") == "tab"}
-    out: dict[str, dict] = {}
-    for r in rows:
-        if r.get("kind") not in (None, "dashboard"):
-            continue
-        key = r.get("module") if r.get("module") in keys else SYSTEM
-        s = out.setdefault(key, {"runs": 0, "last": None, "bad": 0})
-        s["runs"] += 1
-        s["last"] = max(filter(None, (s["last"], r.get("started_at"))), default=None)
-        s["bad"] += r.get("status") in BAD_STATUS
-    return out

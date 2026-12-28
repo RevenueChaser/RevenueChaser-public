@@ -128,3 +128,20 @@ def test_a_stale_finnhub_snapshot_leaves_every_name_to_av():
 
 def test_no_fresh_calendar_is_nothing():
     assert earnings_dates.calendar_rows([_ev("AAA", TODAY, AV, date(2026, 11, 1))], TODAY) == ([], None)
+
+
+def test_a_row_a_later_snapshot_no_longer_lists_is_left_out():
+    """#2830: the store keeps the row of the last snapshot that listed it. One that covers its day and lacks it wins; a past day is
+    judged by the last snapshot before it."""
+    first, day = date(2026, 12, 6), date(2026, 12, 15)
+    rows = [_ev("GONE", day, AV, first), _ev("MOVE", day, AV, first), _ev("MOVE", date(2026, 12, 18), AV, TODAY),
+            _ev("PAST", date(2026, 12, 8), AV, first), _ev("HERE", day, AV, TODAY), _ev("BOTH", day, FH, date(2026, 12, 9)),
+            _ev("BOTH", date(2026, 12, 17), AV, TODAY), _ev("HERE", day, FH, TODAY)]
+    used, as_of = earnings_dates.calendar_rows(rows, TODAY)
+    assert sorted((r["ticker"], r["report_date"].day, label) for r, label in used) == [
+        ("BOTH", 17, "AV"), ("HERE", 15, "Finnhub"), ("MOVE", 18, "AV"), ("PAST", 8, "AV")] and as_of == TODAY
+    assert sorted((r["ticker"], label) for r, label in earnings_dates.superseded_rows(rows, TODAY)) == [
+        ("BOTH", "Finnhub"), ("GONE", "AV"), ("MOVE", "AV")]
+    assert earnings_dates.superseded_rows([_ev("OLD", TODAY, AV, date(2026, 11, 1))], TODAY) == [], "no fresh calendar says so"
+    cut = [_ev("GONE", day, AV, first), _ev("HERE", date(2026, 12, 16), AV, TODAY), _ev("HERE", date(2026, 12, 18), AV, TODAY)]
+    assert earnings_dates.superseded_rows(cut, TODAY) == [], "an answer that begins after the day says nothing about it"

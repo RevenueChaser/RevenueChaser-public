@@ -77,7 +77,7 @@ def layout() -> dict:
         "head": V2_HEAD_PART,
         "panels": [
             _table("quality-growth", "Quality-growth", "rows", MAIN_COLUMNS,
-                   "Names that pass at least one of the Rule of 40, Quality and Momentum screens.",
+                   "Names that pass the Rule of 40 or Quality; Momentum confirms and never lists a name alone.",
                    "Every candidate of the last scan; filters narrow it in the browser.", None),
             _table("turnaround", "Turnaround", "turnaround", TURN_COLUMNS,
                    "Names whose cash flow, margin or Rule of 40 turned up over the last fiscal year.",

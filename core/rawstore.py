@@ -15,9 +15,8 @@ job or a request.
   (``_READ_DELAYS``) so they out-wait a chunked ingest. A lock held by another
   *RevenueChaser* process (dashboard, scheduled job, backup) gets that full
   budget too; only an unknown holder (a VS Code window, a notebook) fails fast.
-- The schema manifest (``MANIFEST``) is the single source of truth: the
-  migration script (``scripts/migrate_rawdata_to_duckdb.py``) and the coverage
-  test (``core/tests/test_db_persistence.py``) both iterate it. The first store
+- The schema manifest (``MANIFEST``) is the single source of truth; the coverage
+  test (``core/tests/test_db_persistence.py``) iterates it. The first store
   call in a process applies it (``ensure_all_tables``: renames, merges, views,
   column additions, compressed-column rebuilds), so a fresh or restored store
   never serves silently-empty views.
@@ -1209,14 +1208,14 @@ MANIFEST: dict[str, dict] = {
         "write": "upsert",
         "sources": [],
     },
-    # Every rule's score on every frozen Earnings Radar card (#1250, plan 2026-12-04_0914 step 1): the ledger keeps
-    # the call and nothing of what led to it, so this is the record a rule is later measured from. Written in the
-    # same freeze step as the ledger, only for the cards the ledger froze that day; ``history`` makes it append-only,
-    # first write wins, like the ledger. ``component`` is a rule (``rule1_drivers`` .. ``rule8_sentiment``) or one
-    # of the card's three results (``direction``, ``volatility_edge``, ``confidence``); a rule with no data is a row
-    # too (``available`` false, ``score`` NULL). ``metrics`` is the rule's ``raw_metrics``, the figures behind the
-    # score (avo 4 Dec 2026 09:19, "Evet, saklansın"). Additive (no schema bump; the ``forecast_outcomes``
-    # precedent). No writer since RC-ER0; rows kept for rollback.
+    # What the Earnings Radar says of every report, once a trading day (#1250; avo, 27 Dec 2026: "Earnings radar da kayit
+    # edilsin hergun"), written by ``module_earnings_radar/record.py``: the ledger keeps a pick and nothing of what led to it,
+    # so this is the record a rule is later measured from. ``history`` makes it append-only, first write wins, like the
+    # ledger. ``component`` is a rule (``rule1_drivers`` .. ``rule8_sentiment``), one of the card's three results
+    # (``direction``, ``volatility_edge``, ``confidence``) or ``card`` (what the card shows and has no column for, in
+    # ``metrics``); the subject ``_RUN`` has the day's one ``run`` row. A rule with no data is a row too (``available`` false,
+    # ``score`` NULL). A rule's ``metrics`` is its ``raw_metrics``, the figures behind the score (avo 4 Dec 2026 09:19,
+    # "Evet, saklansın"). Additive (no schema bump; the ``forecast_outcomes`` precedent).
     "earnings_rule_record": {
         "db": "forecast",
         "history": True,
@@ -1345,7 +1344,7 @@ MANIFEST: dict[str, dict] = {
     },
     "news_earnings": {
         # Next week's earnings days of the names on avo's watch lists (#886, module_news/earnings.py): one row a
-        # name, written by the weekly Sunday 09:00 pass, which drops every other week first — the table is the one
+        # name, written by the hourly News Fetch, which drops every other week first — the table is the one
         # week the board shows. The days come from ``fundamentals.earnings_event`` (the Alpha Vantage calendar),
         # the names from ``module_news/headlines.LISTS``; no provider is called.
         "key": ["week_start", "ticker"],
@@ -1370,6 +1369,18 @@ MANIFEST: dict[str, dict] = {
     # its own rows instead of writing a second reading. Additive, no ``_SCHEMA_VERSION`` bump (the
     # ``news_headlines`` X columns are the precedent).
     "news_reading": {
+        "key": ["window_end", "field"],
+        "columns": [
+            "window_end DOUBLE", "field TEXT", "window_start DOUBLE", "value TEXT", "quote TEXT",
+            "headline_id TEXT", "source TEXT", "published_at DOUBLE", "provider TEXT", "model TEXT",
+            "prompt_version TEXT", "headlines INTEGER", "run_id TEXT", "run_at DOUBLE",
+            "PRIMARY KEY (window_end, field)",
+        ],
+        "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "news", "sources": [],
+    },
+    # The second reading of an hour whose late headlines came in after the first (#3044, avo 27 Dec 2026): the same rows
+    # beside ``news_reading``, which keeps what was known at the time. Additive, no ``_SCHEMA_VERSION`` bump.
+    "news_reading_second": {
         "key": ["window_end", "field"],
         "columns": [
             "window_end DOUBLE", "field TEXT", "window_start DOUBLE", "value TEXT", "quote TEXT",

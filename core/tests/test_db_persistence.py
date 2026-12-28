@@ -171,6 +171,7 @@ POPULATION: dict[str, str] = {
     "relatedness_theme_etfs": "module_relatedness/tests/test_themes.py::test_match_theme_etfs",
     "forecast_ledger": "core/tests/test_schema_v8_migration.py::test_forecast_ledger_first_write_wins_within_one_bulk_batch",
     "lifecycle_record": "module_lifecycle/tests/test_freeze.py::test_a_press_freezes_every_listed_name_and_its_record",
+    "earnings_rule_record": "module_earnings_radar/tests/test_record.py::test_a_run_writes_every_rule_and_result_of_every_report",
     "news_events": "module_news/tests/test_calendar.py::test_first_build_upserts_every_event_into_the_board_file",
     "news_earnings": "module_news/tests/test_earnings_886.py::test_the_pass_writes_one_row_a_watch_list_name_reporting_next_week",
     "news_highlight": "module_news/tests/test_calendar.py::test_the_highlight_is_the_most_important_live_event_earliest_on_a_tie",
@@ -178,6 +179,8 @@ POPULATION: dict[str, str] = {
     "news_headlines": "module_news/tests/test_headlines.py::test_fetch_stores_clean_headlines_with_their_tickers_once",
     "news_reading": "module_news/tests/test_reading_1234.py"
                      "::test_a_pass_stores_one_row_a_field_each_with_the_sentence_it_came_from",
+    "news_reading_second": "module_news/tests/test_reading_1234.py"
+                            "::test_an_hour_with_late_headlines_is_read_a_second_time_and_the_first_reading_stays_3044",
     "news_sentiment": "module_news/tests/test_sentiment_llm.py::test_a_run_labels_the_waiting_non_x_headlines",
     "welcome_snapshot": "module_welcome/tests/test_build.py::test_the_snapshot_keeps_the_last_close_its_change_and_a_20_day_line",
     "spx_raw_days": "module_spx_gamma/tests/test_store.py::test_a_raw_day_round_trips_byte_exact",
@@ -213,11 +216,10 @@ POPULATION: dict[str, str] = {
 #: (the options screener, and the builder's run ledger in ops), and emptied this set; a table that loses its writer
 #: goes in here with the issue that will give it one.
 #:
-#: The five forecast tables whose writers left in RC-ER0 are here: their rows are kept for rollback, and nothing
+#: Four forecast tables whose writers left in RC-ER0 are here: their rows are kept for rollback, and nothing
 #: writes them now.
 UNWRITTEN: frozenset[str] = frozenset({
-    "forecast_outcomes", "forecast_baselines", "earnings_rule_record",
-    "earnings_report_move", "earnings_wide_record",
+    "forecast_outcomes", "forecast_baselines", "earnings_report_move", "earnings_wide_record",
 })
 
 

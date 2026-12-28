@@ -251,8 +251,8 @@ def help_body(payload: dict) -> str:
             "sells, to whom, its customers and suppliers, its value-chain role. Relatedness measures "
             "<b>similar business</b>, not co-movement (see Co-movement) or trading links "
             f"(see Value Chain). {n} companies · model <b>{model}</b>. This board calls no model itself. Its "
-            "<b>Fetch</b> has no button: it is the <b>weekly Sunday run</b>, and a Saturday scoring step rescores "
-            "every pair when the service read something new; <b>Refresh</b> rebuilds the board from "
+            "<b>Fetch</b> has no button: it is the <b>weekly Sunday run</b>, which rescores every pair "
+            "from the service's newest answers; <b>Refresh</b> rebuilds the board from "
             f"the stored profiles and scores with no network call. A pair's score is {config.W_DO:g} × how alike the "
             f"two business descriptions read (local embeddings, the wording common to all companies taken out first) "
             f"+ {config.W_CHAIN:g} × the customer and supplier types and names they share "
@@ -333,7 +333,9 @@ function pass(c){
   if(RCF && !RCF.pass(c)) return false;
   if(QUERY){
     var q = QUERY.toLowerCase();
-    if((c.ticker||"").toLowerCase().indexOf(q) < 0 && (c.name||"").toLowerCase().indexOf(q) < 0) return false;
+    // the ticker, the name, and the company's other share classes (#3053: "BRK-B" finds the BRK-A row)
+    var words = [c.ticker, c.name].concat(c.also || []);
+    if(!words.some(function(s){ return (s||"").toLowerCase().indexOf(q) >= 0; })) return false;
   }
   return true;
 }

@@ -28,6 +28,8 @@ import com.revenuechaser.v2.ui.str
 import com.revenuechaser.v2.ui.texts
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -50,15 +52,20 @@ private fun webFile(name: String) = Json.parseToJsonElement(File("../../web/src/
 private val SAMPLE: JsonObject by lazy { webFile("leaps.sample.json") }
 fun leapsAnswer(key: String) = parseLeaps(SAMPLE.obj(key)!!.toString().encodeToByteArray())
 
+/** The newest session with MSFT's row as the builder stores one whose own day has no open interest: marked stale (#3063). */
+fun leapsWithoutOwnInterest() = parseLeaps(SAMPLE.obj("newest")!!.let { s ->
+    JsonObject(s + ("rows" to JsonArray(s.objects("rows").map { if (it.str("t") == "MSFT" && it.str("st") == "stale") JsonObject(it + ("oi" to JsonNull)) else it })))
+}.toString().encodeToByteArray())
+
 class LeapsTest {
     private val newest = leapsAnswer("newest").session!!
     private val uw = leapsAnswer("uw").session!!
     private val lists = listOf(WatchList("core", "Core", listOf("AAPL", "SPY")), WatchList("funds", "Funds", listOf("TQQQ")))
     private fun at(place: LeapsPlace, d: LeapsSession = newest) = leapsListed(d, place, lists)
 
-    /** Every text of a card but the forms this phone changed: v1 says "Opened" where the bar is, and sums a missing premium to $0. */
+    /** Every text of a card but the forms this phone changed: v1 says "Opened" where the bar is. */
     private fun said(card: LeapsCard, d: LeapsSession, place: LeapsPlace): List<String> =
-        listOf(card.symbol, card.con) + card.figures.flatMap { listOfNotNull(if (it.label == "Premium" && place.tab == "Names" && d !== uw) "$0" else it.text, it.under) } +
+        listOf(card.symbol, card.con) + card.figures.flatMap { listOfNotNull(it.text, it.under) } +
             card.figures.filter { place.tab != "Prints" && it.label != "Premium" }.map { listOfNotNull(it.label, it.text, it.under).joinToString(" ") } +
             listOfNotNull(card.sides, card.why?.short, card.share?.let(::leapsShare)) + card.flags.map { it.first }
 
@@ -101,6 +108,23 @@ class LeapsTest {
         assertEquals("No contract in this group for this session.", at(LeapsPlace(product = "index"), uw).empty)
     }
 
+    @Test fun aRowWithoutItsOwnOpenInterestSaysThatAndIsNotCalledStale() {
+        val d = leapsWithoutOwnInterest().session!!
+        val listed = at(LeapsPlace(), d)
+        val why = leapsCards(d, listed, Sort("vol", true)).single { it.symbol == "MSFT" && it.why != null }.why!!
+        assertEquals("No open interest that day", why.short)
+        assertEquals("No open interest for this day from the provider, so no share is shown.", why.long)
+        assertEquals(false, why.warn)
+        assertEquals("Every contract is in one count", listOf("1 waiting for open interest", "1 without open interest that day", "1 stale or missing"), listed.strip.takeLast(3).map { "${it.n} ${it.label}" })
+        assertEquals(listOf(false, false, true), listed.strip.takeLast(3).map { it.warn })
+    }
+
+    @Test fun aSessionWithoutAnyPrintSaysSo() {
+        val none = LeapsSession(JsonObject(SAMPLE.obj("uw")!! + ("prints" to JsonArray(emptyList()))))
+        assertEquals("No prints are stored for this session.", at(LeapsPlace("Prints"), none).empty)
+        assertEquals("A search does not hide that", "No prints are stored for this session.", at(LeapsPlace("Prints", query = "SPY"), none).empty)
+    }
+
     @Test fun theShareIsRankedOnlyWhenItIsCollectedAndTested() {
         assertTrue(leapsColumns(newest, "Contracts").none { it.key == "share" || it.key == "prem" })
         assertEquals(Sort("vol", true), leapsSort(newest, "Contracts", Sort("share", true)))
@@ -133,7 +157,7 @@ class LeapsTest {
         val none = leapsAnswer("nothing")
         assertNull(none.session)
         assertEquals("No data yet: the first session is still being collected.", none.message)
-        assertTrue(none.hint.contains("The first session appears once that sweep has run."))
+        assertTrue(none.hint.contains("The first session appears once that read has run."))
     }
 
     // ── the reads ──

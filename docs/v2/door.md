@@ -20,6 +20,9 @@ by the app itself, in front of every route it has: step 7 opened one prefix for 
 | `GET /api/v1/version` | `door_version`, the `build_sha` the image was built from, `envelope_schema_version`, the board keys |
 | `GET /api/v1/boards` | one row per board: `present`, `run_id`, `data_asof`, `built_at`, `renderer`, `private`, sizes — never a board's rows |
 | `GET /api/v1/boards/{board}` | that board's envelope, gzip as stored; `404` for an unknown board and `404` for a known board whose job has not run |
+| `GET /api/v1/boards/{board}/part/{key}` | one part of a board (`core/v2_parts`, #1788): a side envelope of the same run, served as the board's own is; `404` for an unknown board or part, and for one whose job has not run |
+| `GET /api/v1/marks` | `{ticker: version}` of every company mark we hold (#1858), so a tile never asks for one we do not |
+| `GET /api/v1/marks/{ticker}?v=` | one company's mark as a small PNG, kept by the browser when asked by its version; `404` when there is none |
 | `GET /api/v1/quotes?since=&list=&board=&sym=&flow=` | the live quotes that moved after `since`, with the feed's state (#1764); `204` when nothing moved, `503` without a live lane. `list`, `board` and `sym` mark what the screen needs live; `sym`, a ticker opened on its own, comes first and also gets a chart; `flow`, one ticker's option flow, takes up to 80 of the 90 lines while it is open |
 | `GET /api/v1/alerts?seen=&wait=&phone=` | avo's price alerts as the live lane sees them (#1238 step 17): `events` (the newest 50 messages) with their `version`, `armed` and `tickers`, the New York session (`open`, `close`), `at` (when the lane last read the alerts), `watched` or `why` not, `quotes` and `not_live` of the armed tickers, `phone_asked`. With `seen` (the `version` the caller holds) and `wait` (at most 25 s) the answer is held until a new message; `phone=1` notes in Redis when the phone asked (`rc:alerts:phone`). `404` before the live lane's first read, `503` without a live lane |
 | `GET /api/v1/quotes/stream` | the same frames as server-sent events: `id` is the frame's `seq`, `Last-Event-ID` resumes, a frame at least every 10 s, closed after 300 s for the browser to reconnect; at most 8 at once, the ninth gets `503` |
@@ -184,10 +187,11 @@ forward a depth the table never read.
 
 Class **Guarded**, avo's own presses:
 
-`/api/build/timer` · `/run/module_value_chain` · `/run/module_relatedness` · `/api/watchlist/{kind}/remove/{ticker}`
+`/api/build/timer` · `/run/module_value_chain` · `/run/module_relatedness` · `/run/news_reading` ·
+`/run/news_sentiment` · `/run/news_x_follow` · `/api/watchlist/{kind}/remove/{ticker}`
 
-The builder timer, the Value Chain sync, the weekly Relatedness Fetch and the old job-list remove route need avo's typed
-words, and the run plan says a thread never makes them on its own. They are **in** the table rather than left out of it on purpose: a route that
+The builder timer, the Value Chain sync, the weekly Relatedness Fetch, the three News passes (a language model, or X
+with avo's own login) and the old job-list remove route need avo's typed words, and the run plan says a thread never makes them on its own. They are **in** the table rather than left out of it on purpose: a route that
 is merely absent is a `404` today and one table edit away from being open, while a route classified Guarded has to
 be reclassified by hand.
 
@@ -223,9 +227,8 @@ Fundamentals, Swing Potential, Asymmetric Growth and Co-movement, whose envelope
 sha256(core.v2_envelope.data_bytes(envelope)) == sha256(gunzip(<stem>.payload.json.gz))
 ```
 
-and that equality is the deploy's proof of done: nine boards write a payload, so four equal pairs, one per board
-outside that set. It is
-checked in CI too, over a real socket, by `module_testing/e2e/test_v2_door.py`.
+and that equality is the deploy's proof of done: one equal pair for each board of `core/v2_envelope.BOARDS` outside
+that set. It is checked in CI too, over a real socket, by `module_testing/e2e/test_v2_door.py`.
 
 ## The probes, and why they are timed
 

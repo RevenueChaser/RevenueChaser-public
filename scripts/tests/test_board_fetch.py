@@ -6,6 +6,7 @@ anchor), then queues the board's Fetch on the dashboard, the one writer, and wai
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 
 import pytest
 
@@ -73,7 +74,7 @@ def test_one_registry_row_and_unit_per_board_each_running_its_own_route():
         (e,) = [e for e in automations.REGISTRY if e.args == ("-m", "revenuechaser.scripts.board_fetch", board)]
         assert f"/run/{route}" in e.description
         assert bool(e.after) == (board in ("ag", "swing", "fundamentals", "comovement", "rotation", "earnings",
-                                          "lifecycle", "chart-setups")), board
+                                          "lifecycle", "chart-setups", "earnings-record")), board
         # Relatedness profiling kept the unit its installed timer already had (#1255); the rest are life-rc-fetch-*.
         assert automations.system_unit(e) == ("life-rc-relatedness" if board == "relatedness"
                                              else f"life-rc-fetch-{board}")
@@ -92,6 +93,44 @@ def test_a_store_still_busy_at_the_deadline_asks_for_nothing(seams, monkeypatch,
     assert cli.main(["comovement"]) == cli.EXIT_NOT_READY
     line = _line(capsys)
     assert seams["posts"] == [] and line["status"] == "not_ready" and "rcdata_build" in line["reason"]
+
+
+STORE = "/srv/life/data/apps/revenuechaser"
+
+
+@pytest.mark.parametrize("board, held, waits", [
+    ("swing", ["job lock sec_reads_ask held by pid 7"], False),
+    ("portfolio", ["job lock rcdata_fetch_sec_reads held by pid 7", "job lock sec_reads_ask held by pid 7",
+                   f"process pid 7 uses {STORE}/store/boards"], False),            # as on 26 Dec 2026, 15:15
+    ("news-reading", ["job lock rcdata_fetch_yfinance_bars held by pid 7"], False),
+    ("news-reading", ["job lock sec_reads_ask held by pid 7"], True),              # both ask EVREN, which takes one request
+    ("news-sentiment", ["job lock sec_reads_ask held by pid 7"], True),
+    ("relatedness", ["job lock sec_reads_ask held by pid 7"], True),
+    ("earnings-record", ["job lock sec_reads_ask held by pid 7"], True),           # its route refuses beside any lock
+    ("earnings-record", ["job lock rcdata_fetch_sec_companyfacts held by pid 7"], True),
+    ("swing", ["job lock sec_reads_ask held by pid 7", "job lock rcdata_build held by pid 7"], True),
+    ("swing", ["job lock rcdata_kind_prices held by pid 7"], True),
+    ("swing", ["job lock a_new_writer held by pid 7"], True),
+    ("swing", ["job lock sec_reads_ask held by pid 7", f"process pid 8 uses {STORE}/store/boards"], True),
+    ("swing", ["job lock sec_reads_ask held by pid 7", f"process pid 7 uses {STORE}/market"], True),
+    ("swing", [f"process pid 7 uses {STORE}/store/boards"], True),
+    ("swing", ["job lock sec_reads_ask held by pid 7", "job news_headlines running (4e)"], True)])
+def test_a_lock_that_writes_no_store_does_not_cost_a_board_its_run(seams, monkeypatch, capsys, board, held, waits):
+    """#3138: from 25 to 28 Dec 2026 an SEC reads round or a fetch-only run alone cost 20 hourly runs, ten of them
+    of boards that need not wait for it."""
+    monkeypatch.setattr(cli, "_WAIT_S", -1)
+    monkeypatch.setitem(cli._BOARD_WAIT_S, board, -1)
+    seams["idle"] = [{"idle": False, "reasons": held}]
+    assert cli.main([board]) == (cli.EXIT_NOT_READY if waits else 0)
+    assert len(seams["posts"]) == (0 if waits else 1)
+
+
+def test_a_new_llm_job_is_checked_against_the_boards_that_wait_for_the_sec_reads():
+    """EVREN refuses a second request, so a job that a scheduled Fetch starts belongs in ``WAIT_FOR``."""
+    from revenuechaser.core import llm_jobs
+    known = {"relatedness.profiles", "relatedness.naming", "news.reading", "news.sentiment", "credit_report.reading"}
+    assert {job for job in llm_jobs.JOBS if not job.startswith("sec_reads.")} == known, "does a scheduled Fetch start the new job?"
+    assert {board for board, locks in cli.WAIT_FOR.items() if "sec_reads_ask" in locks} == {"relatedness", "news-reading", "news-sentiment"}
 
 
 @pytest.mark.parametrize("board", ["rotation", "earnings"])
@@ -115,6 +154,74 @@ def test_chart_setups_scans_its_own_route_after_the_session_s_bar(seams, monkeyp
     assert seams["posts"] == [("http://127.0.0.1:8000/run/module_chart_setups", {"X-RC-Panel": "cli"})]
     monkeypatch.setattr(cli.ledger, "d01_has_session", lambda session, ticker: False)
     assert cli.main(["chart-setups"]) == cli.EXIT_NOT_READY and len(seams["posts"]) == 1
+
+
+def _at(monkeypatch, hour: int, minute: int) -> None:
+    """Monday 28 December 2026 at that UTC time, an hour behind Amsterdam."""
+    monkeypatch.setattr(cli.calendar, "_now", lambda: datetime(2026, 12, 28, hour, minute, tzinfo=timezone.utc))
+
+
+def test_the_daily_record_looks_for_the_bar_again_and_a_boards_fetch_once(seams, monkeypatch, capsys):
+    """#3125: the store can be idle before the session's prices are in, and a session without a record stays empty."""
+    looks: list[bool] = []
+    monkeypatch.setattr(cli.ledger, "d01_has_session", lambda session, ticker: looks.append(True) or len(looks) > 3)
+    _at(monkeypatch, 13, 5)
+    assert cli.main(["earnings-record"]) == 0 and len(looks) == 4 and len(seams["posts"]) == 1
+    looks.clear()
+    assert cli.main(["earnings"]) == cli.EXIT_NOT_READY and len(looks) == 1 and len(seams["posts"]) == 1
+
+
+def test_the_daily_record_asks_again_after_a_refused_or_failed_job_and_a_boards_fetch_does_not(seams, monkeypatch, capsys):
+    """#3125: the 14:00 call does not start while the first one runs, so nothing else would bring the day back."""
+    answers = [_Resp(409, {"error": "busy"}), _Resp(202, {"job_id": "j1"}), _Resp(202, {"job_id": "j1"})]
+    jobs = iter([{"status": "error", "error": "boom"}, {"status": "done"}])
+    posts: list[str] = []
+    monkeypatch.setattr(cli.httpx, "post", lambda url, **kw: posts.append(url) or answers[len(posts) - 1])
+    monkeypatch.setattr(cli.httpx, "get", lambda url, **kw: _Resp(200, {"idle": True} if url.endswith("/api/idle")
+                                                                  else {"job": next(jobs)}))
+    _at(monkeypatch, 13, 10)
+    assert cli.main(["earnings-record"]) == 0 and len(posts) == 3
+    posts.clear()
+    assert cli.main(["earnings"]) == 1 and len(posts) == 1
+
+
+def test_a_daily_record_that_failed_until_new_yorks_open_is_a_failure(seams, monkeypatch, capsys):
+    seams["job"] = {"status": "error", "error": "boom"}
+    _at(monkeypatch, 14, 20)
+    monkeypatch.setattr(cli.time, "sleep", lambda s: _at(monkeypatch, 14, 31))
+    assert cli.main(["earnings-record"]) == 1 and len(seams["posts"]) == 1
+
+
+def test_a_daily_record_stopped_by_hand_is_not_asked_for_again(seams, monkeypatch, capsys):
+    seams["job"] = {"status": "cancelled"}
+    _at(monkeypatch, 13, 10)
+    assert cli.main(["earnings-record"]) == 1 and len(seams["posts"]) == 1
+
+
+def test_the_daily_record_stops_asking_at_new_yorks_open_or_its_deadline(seams, monkeypatch, capsys):
+    monkeypatch.setattr(cli.ledger, "d01_has_session", lambda session, ticker: False)
+    _at(monkeypatch, 14, 31)
+    assert cli.main(["earnings-record"]) == cli.EXIT_NOT_READY and "session is open" in _line(capsys)["reason"]
+    _at(monkeypatch, 14, 29)
+    monkeypatch.setitem(cli._BOARD_WAIT_S, "earnings-record", -1)
+    assert cli.main(["earnings-record"]) == cli.EXIT_NOT_READY and "no complete SPY bar" in _line(capsys)["reason"]
+    assert seams["posts"] == []
+
+
+def test_the_earnings_radars_daily_record_has_its_own_job_beside_the_boards_fetch(seams, monkeypatch, capsys):
+    """#3125: the record writes no page, so it is no Fetch of the board, whose own timer stays avo's."""
+    _at(monkeypatch, 11, 38)
+    assert cli.main(["earnings-record"]) == 0
+    assert seams["posts"] == [("http://127.0.0.1:8000/run/earnings_record", {"X-RC-Panel": "cli"})]
+    by = {e.name: e for e in automations.REGISTRY}
+    record, fetch = by["RC-Record-EarningsRadar"], by["RC-Fetch-EarningsRadar"]
+    assert record.after == "RC-Fetch-SectorRotation" and record.chain_order_only and record.days == automations._WEEKDAYS and record.unit != fetch.unit
+    hour, minute = (int(x) for x in record.time.split(":"))
+    asks = cli._BOARD_WAIT_S["earnings-record"] // 60
+    assert hour * 60 + minute + asks >= 15 * 60 + 25, "no second call starts while this one runs, so it asks to New York's open"
+    assert record.chain_wait_minutes + asks + 30 < record.settings.time_limit_minutes, "the unit's limit must not kill it"
+    assert hour * 60 + minute + record.chain_wait_minutes < 14 * 60, "a Fetch that hangs must not take the whole time"
+    assert record.tables_written == ("earnings_rule_record",) and record.time > by["RC-Fetch-ChartSetups"].time
 
 
 def test_earnings_radar_runs_on_weekdays_only_after_sector_rotation():

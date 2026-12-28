@@ -265,7 +265,7 @@ def test_vanna_card_reads_oi_rows():
     assert snap["vanna_at_spot"] is not None, "the OI vanna at spot, not None from the missing volume fields"
     vanna = {c["title"]: c for c in build_summary(snap)}["Vanna"]
     assert vanna["signal"]["label"] in ("Short", "Long")
-    total = dict((r[0], r[1]) for r in vanna["rows"])["Δ from +1pt IV"]
+    total = dict((r[0], r[1]) for r in vanna["rows"])["Net Vanna"]
     assert total not in ("$0", "+$0"), "the total reads the OI fields"
 
 

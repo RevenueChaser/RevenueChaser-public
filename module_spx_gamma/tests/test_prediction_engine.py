@@ -32,7 +32,7 @@ def snapshot():
 
 # Verifiable target relationships from the synthetic fixture (conftest.make_raw):
 #   - spot above the OI gamma flip (long gamma, flip moved to 7700) -> gamma term +1 -> BULLISH DRIFT band
-#   - max positive 0-1DTE GEX sits at 7800 (0DTE) with 1DTE < 0 -> EXPIRING_PIN_FLIP
+#   - max positive 0-1DTE GEX sits at 7800 (0DTE, a Friday) with the next session, Monday, < 0 -> EXPIRING_PIN_FLIP
 #   - first strike above spot with negative near-DTE GEX and |dollar gamma| > $200M = 7800
 #   - max positive vanna below spot = 7650 -> downside floor
 #   - spot exposure OI/vol gamma: 8000 (both < 0 -> FORTIFYING), 7900 (OI<0, Vol>0 -> DECAYING)

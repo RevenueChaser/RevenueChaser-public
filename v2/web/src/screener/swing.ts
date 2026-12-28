@@ -236,10 +236,9 @@ export function problems(head: Payload | null): string[] {
   const s = obj(head.summary);
   const health = providerHealth(head.provider_health);
   const stale = int(s.stale_ohlc);
-  const bits = [...(stale ? [`${fmtInt(stale)} tickers`] : []), ...(s.spy_stale ? ['SPY'] : [])];
   return [
     ...(health === null ? [] : [health]),
-    ...(bits.length ? [`Stale price cache (refetch failed, last cached bars used): ${bits.join(' + ')}.`] : []),
+    ...(stale ? [`Stale price cache (refetch failed, last cached bars used): ${fmtInt(stale)} tickers.`] : []),
     ...(s.spy_missing
       ? ["SPY has no bar of the latest session: the RS rating and Weinstein's relative-strength rule are unknown, so no name passes Weinstein on this Fetch."]
       : []),

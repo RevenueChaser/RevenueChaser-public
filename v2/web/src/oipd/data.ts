@@ -87,12 +87,15 @@ export function interp(xs: number[], ys: number[], x: number): number | null {
   const t = (x - xs[i - 1]) / (xs[i] - xs[i - 1]);
   return ys[i - 1] + t * (ys[i] - ys[i - 1]);
 }
-/** v1 `query`: the odds of ending below and above a typed price. */
+/** v1 `query`: the odds of ending below and above a typed price. Past either end the curve only gives a bound (#3064). */
 export function odds(e: Expiry, typed: string): string {
   const x = parseFloat(typed);
   if (!Number.isFinite(x)) return 'Enter a price to read the implied odds.';
-  const below = interp(e.curve.S, e.curve.cdf, x);
-  return below === null ? MISSING : `P(S < ${x}) = ${pct(below)} · P(S > ${x}) = ${pct(1 - below)}`;
+  const { S, cdf } = e.curve;
+  const below = interp(S, cdf, x);
+  if (below === null) return MISSING;
+  const [lt, gt] = x < S[0] ? ['below', 'above'] : x > S[S.length - 1] ? ['above', 'below'] : ['=', '='];
+  return `P(S < ${x}) ${lt} ${pct(below)} · P(S > ${x}) ${gt} ${pct(1 - below)}`;
 }
 
 export const tabOf = (e: Expiry) => `${e.date.slice(5)} ${e.dte}d`;
