@@ -859,7 +859,7 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, issues: list | No
             r["is_lev_inverse"] = False
             unflagged.append(r["ticker"])
         if r["asset_class"] is None and mix:
-            lev = bool(r["is_lev_inverse"])
+            lev = bool(r["is_lev_inverse"]) and not (r["ticker"] in flag_only and holds_plain(mix))
             r["asset_class"] = nport_class(mix, lev=lev, mm=bool(r["is_money_market"]), opt=r["is_option_income"],
                                            crypto=bool(CRYPTO_NAME.search(r["name"] or "")))
             r["asset_class_source"] = (r["asset_class"] and

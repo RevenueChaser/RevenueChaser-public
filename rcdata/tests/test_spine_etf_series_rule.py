@@ -116,6 +116,7 @@ def test_a_plain_report_of_the_old_series_does_not_clear_the_leverage_flag_of_a_
     con.execute(f"UPDATE {etf.NCEN} SET is_multi_inverse_index = TRUE")
     rows, _, _ = _build(con)
     assert (rows["ARB"]["series_id"], rows["ARB"]["is_lev_inverse"]) == ("S11", True)
+    assert rows["ARB"]["asset_class"] == "equity"       # the old report still says what it holds
     assert (rows["TGLR"]["series_id"], rows["TGLR"]["is_lev_inverse"]) == ("S12", False)
 
 
