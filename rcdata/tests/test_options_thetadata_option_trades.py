@@ -1,0 +1,221 @@
+"""``thetadata/option_trades`` (plan v3.2 step 4b, #2018). Every answer below is invented (F38)."""
+from __future__ import annotations
+
+import contextlib
+from datetime import date, datetime
+
+import duckdb
+import httpx
+import pytest
+
+from revenuechaser.core import calendar
+from revenuechaser.core.option_prints import is_package, print_side
+from revenuechaser.rcdata import read
+from revenuechaser.rcdata.build import base, thetadata
+from revenuechaser.rcdata.build.options import names, tables
+from revenuechaser.rcdata.build.options import thetadata_far_contracts as far
+from revenuechaser.rcdata.build.options import thetadata_option_chain as chain
+from revenuechaser.rcdata.build.options import thetadata_option_trades as ot
+
+D = date(2026, 12, 9)          # a Wednesday
+NIGHT = datetime(2026, 12, 9, 18, 0, tzinfo=calendar.NY)
+NEXT_MORNING = datetime(2026, 12, 10, 7, 0, tzinfo=calendar.NY)
+HEAD = ("symbol,expiration,strike,right,trade_timestamp,quote_timestamp,sequence,ext_condition1,ext_condition2,"
+        "ext_condition3,ext_condition4,condition,size,exchange,price,bid_size,bid_exchange,bid,bid_condition,ask_size,"
+        "ask_exchange,ask,ask_condition\n")
+
+
+def _trade(root: str, at: str, seq: int, condition: int, size: int, price: str, bid="1.10", ask="1.20",
+           right="CALL") -> str:
+    return (f'"{root}","2027-01-15",100.000,"{right}",2026-12-09T{at},2026-12-09T{at},{seq},255,255,255,255,{condition},'
+            f"{size},5,{price},1,5,{bid},50,1,5,{ask},50\n")
+
+
+AAA = HEAD + "".join((
+    _trade("AAA", "09:31:00.000", 1, 18, 20, "1.20"),                      # call at the ask: 2,400
+    _trade("AAA", "10:00:00.000", 2, 18, 5, "1.10"),                       # call at the bid, a small lot: 550
+    _trade("AAA", "10:30:00.000", 3, 18, 2, "1.15"),                       # on the midpoint
+    _trade("AAA", "11:00:00.000", 4, 18, 1, "1.15", bid="0.00", ask="0.00"),    # no quote: no side
+    _trade("AAA", "11:30:00.000", 5, 130, 40, "1.20"),                     # a multi-leg leg
+    _trade("AAA", "12:00:00.000", 6, 138, 3, "1.20", right="PUT"),         # stock-tied, over 130-137
+    _trade("AAA", "12:30:00.000", 7, 18, 7, "1.18", right="PUT"),
+    _trade("AAA", "13:00:00.000", 8, 18, 9, "1.19"),                       # stays: the cancel takes the later one
+    _trade("AAA", "13:10:00.000", 9, 18, 9, "1.19"),
+    _trade("AAA", "13:20:00.000", 10, 40, 9, "1.19"),
+    _trade("AAA", "13:30:00.000", 11, 18, 9, "1.19"),                      # stays: after the cancel
+)) + "\n"
+
+
+@pytest.fixture(autouse=True)
+def env(market_roots, tmp_path, monkeypatch):
+    ssd, _ = market_roots
+    ssd.mkdir(parents=True, exist_ok=True)
+    slots = tmp_path / "slots"
+    slots.mkdir()
+    monkeypatch.setenv(thetadata.SLOT_ENV, str(slots))
+    monkeypatch.setenv(thetadata.BASE_ENV, "http://theta.test/v3")
+    monkeypatch.setattr(calendar, "now_ny", lambda: NIGHT)
+    monkeypatch.setattr(calendar, "latest_complete_session", lambda *a, **k: D)
+    monkeypatch.setattr(names, "list_names", lambda: ["SPX", "AAA"])
+    monkeypatch.setattr(names, "watch_earnings_names",
+                        lambda day, after_days=30: ["SPX", "AAA", "BRK-B"] + (["OLD"] if after_days else []))
+    monkeypatch.setattr(far, "spine_names", lambda roots: {r: {"BRKB": "BRK-B"}.get(r, r) for r in roots})
+    base.write_raw_json(chain.plan_path(D), {"roots": ["AAA", "BRKB", "OLD", "ZZZ"], "etfs": [],
+                                             "quote_roots": ["AAA", "BRKB", "OLD"]})
+
+
+def _handler(answers: dict[str, str], status: dict[str, int] | None = None, too_large_over_ms: int | None = None):
+    asked = []
+
+    def ms(text: str) -> int:
+        h, m, s = text.split(":")
+        return round((int(h) * 3600 + int(m) * 60 + float(s)) * 1000)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        q = request.url.params
+        root, start, end = q["symbol"], ms(q["start_time"]), ms(q["end_time"])
+        asked.append((root, start, end))
+        assert request.url.path.endswith("option/history/trade_quote") and q["exclusive"] == "true"
+        assert q["expiration"] == "*" and q["date"] == "20261209"
+        if status and root in status:
+            return httpx.Response(status[root], text="")
+        if too_large_over_ms is not None and end - start > too_large_over_ms:
+            return httpx.Response(570, text="")
+        head, *lines = answers.get(root, "").splitlines(keepends=True) or [""]
+        inside = [x for x in lines if x.strip() and start <= ms(x.split(",")[4].split("T")[1]) <= end]
+        return httpx.Response(200, text=head + "".join(inside) + "\n") if inside else httpx.Response(472, text="")
+    return handler, asked
+
+
+@contextlib.contextmanager
+def _ctx(handler):
+    ctx = base.RunContext(run_id="run-1", dataset=ot.NAME, sleep=lambda s: None)
+    ctx._http = httpx.Client(transport=httpx.MockTransport(handler))
+    try:
+        yield ctx
+    finally:
+        ctx.close()
+
+
+def _run(handler) -> None:
+    with _ctx(handler) as ctx:
+        ot.DATASET.to_parquet_all(ctx, ot.DATASET.fetch(ctx, D))
+
+
+def _rows(table: str, where: str = "true", order: str = "ticker") -> list[dict]:
+    part = tables.partition_path(ot.SOURCE, table, D)
+    cur = duckdb.connect().execute(f"SELECT * FROM read_parquet({base.sql_path(part)}) WHERE {where} ORDER BY {order}")
+    cols = [c[0] for c in cur.description]
+    return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+
+def test_the_names_are_spx_the_list_and_the_coming_reporters_not_those_that_reported():
+    handler, asked = _handler({"AAA": AAA})
+    _run(handler)
+    assert {r for r, _, _ in asked} == {"SPX", "SPXW", "AAA", "BRKB"}, "OLD reported: the evening chain only (avo's A1)"
+    assert {(s, e) for _, s, e in asked} == {(0, ot.DAY_END_MS)}, "not the default window, which ends at 16:00"
+    assert ot.done_path(D).exists() and [r["ticker"] for r in _rows("option_flow_daily")] == ["AAA"], "472: no trades"
+
+
+def test_the_flow_by_side_adds_up_and_a_cancelled_trade_is_out():
+    _run(_handler({"AAA": AAA})[0])
+    r = _rows("option_flow_daily")[0]
+    assert (r["call_ask_volume"], r["call_bid_volume"], r["call_mid_volume"], r["call_no_side_volume"],
+            r["call_package_volume"]) == (20 + 9 + 9, 5, 2, 1, 40)
+    assert (r["put_ask_volume"], r["put_package_volume"]) == (7, 3), "138 is a package too"
+    for side in ("call", "put"):
+        for unit in ("volume", "premium"):
+            parts = sum(r[f"{side}_{p}{unit}"] for p in tables.FLOW_PARTS if p)
+            assert parts == pytest.approx(r[f"{side}_{unit}"]), (side, unit)
+    assert r["call_trades"] == 7 and r["put_trades"] == 2
+    assert r["call_ask_premium"] == pytest.approx(2400 + 2 * 1071) and r["call_bid_premium"] == pytest.approx(550)
+    assert r["call_small_premium"] == pytest.approx(550 + 230 + 115 + 2 * 1071), "under 10 contracts"
+
+
+def test_the_prints_keep_the_latest_and_the_largest_in_utc(monkeypatch):
+    monkeypatch.setattr(ot, "KEPT", 2)
+    _run(_handler({"AAA": AAA})[0])
+    last = _rows("option_print", "set_name = 'list'", "executed_at DESC")
+    assert [p["executed_at"] for p in last] == ["2026-12-09T18:30:00Z", "2026-12-09T18:00:00Z"], (
+        "New York time is five hours behind UTC; the cancelled 13:10 trade is out")
+    big = _rows("option_print", "set_name = 'big'", "premium DESC")
+    assert [(p["premium"], p["package"], p["upstream_condition_detail"]) for p in big] == [
+        (pytest.approx(4800), True, "130"), (pytest.approx(2400), False, "18")]
+    assert big[1]["option_symbol"] == "AAA270115C00100000" and big[1]["side"] == "ask" and big[1]["source"] == "thetadata"
+
+
+def test_the_side_in_sql_is_print_sides_rule():
+    quotes = [("1.15", "1.10", "1.20"), ("1.16", "1.10", "1.20"), ("1.14", "1.10", "1.20"), ("0.05", "0.00", "0.05"),
+              ("1.15", "1.20", "1.10"), ("1.10", "1.10", "1.10"), ("0.30", "0.10", "0.50")]
+    body = HEAD + "".join(_trade("AAA", "10:00:00.000", i, 18, 1, p, b, a) for i, (p, b, a) in enumerate(quotes))
+    path = base.write_raw(ot.answer_path(D, "AAA"), body.encode())
+    con = base.scratch_con()
+    try:
+        ot._load(con, [path])
+        got = [r[0] for r in con.execute("SELECT side FROM t ORDER BY seq").fetchall()]
+    finally:
+        con.close()
+    assert got == [print_side({"price": p, "nbbo_bid": b, "nbbo_ask": a}) for p, b, a in quotes]
+    assert {"ask", "bid", "mid", None} == set(got)
+
+
+def test_a_too_large_answer_is_asked_in_halves_and_loses_no_trade():
+    handler, asked = _handler({"AAA": AAA}, too_large_over_ms=5 * 3_600_000)
+    _run(handler)
+    windows = sorted((s, e) for r, s, e in asked if r == "AAA" and e - s <= 5 * 3_600_000)
+    assert windows[0][0] == 0 and windows[-1][1] == ot.DAY_END_MS
+    assert all(b[0] == a[1] + 1 for a, b in zip(windows, windows[1:])), "no gap and no overlap"
+    r = _rows("option_flow_daily")[0]
+    assert r["call_trades"] == 7 and r["put_trades"] == 2
+
+
+def test_a_failed_root_keeps_the_evening_open_and_the_next_morning_asks_only_that_one(monkeypatch):
+    with _ctx(_handler({"AAA": AAA}, status={"BRKB": 500})[0]) as ctx:
+        assert ot.DATASET.fetch(ctx, D) == [] and ctx.next_check_due == D.isoformat()
+        assert "BRKB" in ctx.pending[ot.NAME]["stopped"]
+    monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 10, 1, 0, tzinfo=calendar.NY))
+    handler, asked = _handler({"AAA": AAA})
+    _run_nothing(handler, asked)                       # just after midnight the Terminal may answer 472 for D
+    monkeypatch.setattr(calendar, "now_ny", lambda: NEXT_MORNING)
+    _run(handler)
+    assert {r for r, _, _ in asked} == {"BRKB"} and ot.typed_path(D).exists()
+
+
+def _run_nothing(handler, asked) -> None:
+    with _ctx(handler) as ctx:
+        assert ot.DATASET.fetch(ctx, D) == []
+    assert asked == []
+
+
+def test_once_the_evening_is_over_a_root_that_never_answers_ends_the_session_and_is_named(monkeypatch):
+    monkeypatch.setattr(calendar, "now_ny", lambda: NEXT_MORNING)
+    _run(_handler({"AAA": AAA}, status={"BRKB": 500})[0])
+    assert [r for r, _ in base.read_raw_json(ot.done_path(D))["unanswered"]] == ["BRKB"]
+    assert ot.typed_path(D).exists()
+
+
+def test_without_the_evening_chains_list_nothing_is_asked():
+    chain.plan_path(D).unlink()
+    handler, asked = _handler({"AAA": AAA})
+    _run_nothing(handler, asked)
+
+
+def test_the_volume_check_names_a_name_whose_trades_fall_short():
+    _run(_handler({"AAA": AAA})[0])
+    row = {"session_date": D, "ticker": "AAA", "option_symbol": "AAA270115C00100000", "source": "thetadata",
+           "fetched_at": 1.0}
+    tables.upsert(chain.SOURCE, tables.OPTION_QUOTE, [{**row, "volume": 95}])
+    assert "1 of 1 names" in ot.volume_check(D)
+    tables.upsert(chain.SOURCE, tables.OPTION_QUOTE, [{**row, "volume": 200, "fetched_at": 2.0}])
+    assert "0 of 1 names" in ot.volume_check(D) and "short: AAA" in ot.volume_check(D)
+
+
+@pytest.mark.parametrize("code, package", [("masl", True), ("mfsl", True), ("tesl", True), ("tfsl", True),
+                                           ("cbmo", True), ("130", True), ("144", True), ("35", True), ("18", False),
+                                           ("125", False), ("95", False), ("145", False)])
+def test_a_package_condition_in_uws_letters_and_in_thetadatas_numbers(code, package):
+    assert is_package({"upstream_condition_detail": code}) is package
+
+
+def test_a_file_built_before_options_10_reads_as_no_flow(monkeypatch):
+    assert read.KIND_OF_TABLE["option_flow_daily"] == "options" and read.option_flow("AAA") == []

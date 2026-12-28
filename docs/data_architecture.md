@@ -2352,7 +2352,8 @@ name, and the earnings set of the evening. Built by the same builder, swapped th
 | `option_strike` | session date, ticker, set, strike | Spot exposures by strike (the four greeks for calls and puts by OI, volume, bid and ask) and the greek exposure by strike |
 | `option_expiry` | session date, ticker, set, expiry | Contracts, open interest and volume per expiry, greek exposure by expiry, the day's flow per expiry, the IV term structure |
 | `option_daily` | session date, ticker | The GEX levels, the day's option volume and premium, IV rank, and the chain's size |
-| `option_print` | session date, ticker, set, print id | The last 50 prints of the session, with `tags`, `nbbo_bid`/`nbbo_ask`, the side volumes, `multi_vol`, `upstream_condition_detail` and `report_flags`; `side` (`ask`, `bid` or `mid`: UW's side tag, else the side of the quote's midpoint the price is on, NULL without either) and `package` (a multi-leg or stock-tied trade condition); the rule is `core/option_prints.py`, the same one the Earnings Radar R5 lean reads from the live tape |
+| `option_print` | session date, ticker, set, print id | The last 50 prints of the session, with `tags`, `nbbo_bid`/`nbbo_ask`, the side volumes, `multi_vol`, `upstream_condition_detail` and `report_flags`; `side` (`ask`, `bid` or `mid`: UW's side tag, else the side of the quote's midpoint the price is on, NULL without either) and `package` (a multi-leg or stock-tied trade condition); the rule is `core/option_prints.py`, the same one the Earnings Radar R5 lean reads from the live tape Since #2018 ThetaData's trades too (`thetadata/option_trades`; a session it holds is its alone): the last 50 per name, and as set `big` the 50 largest by premium, with ThetaData's condition number in `upstream_condition_detail` and no greeks, tags or side volumes |
+| `option_flow_daily` | session date, ticker | The day's option trades of SPX and the served names from ThetaData (`thetadata/option_trades`, options 10, #2018), calls and puts apart: volume and premium at the ask, at the bid, at the midpoint, without a side, and in packages (these five add up to the total), the premium of trades under 10 contracts, and the number of trades. Cancelled trades are out; sweeps are not marked. The side is the quote's midpoint rule, not Unusual Whales' label |
 | `iv_daily` | session date, ticker, source, days | Implied volatility per tenor: UW's interpolated IV (observed by the daily run) and IBKR's 30-day IV year (backfilled, `observed` false) |
 | `option_screener_daily` | session date, ticker | Every name reporting in the next 28 days, its report date and session, the calendar item's `expected_move_perc`, `street_mean_est`, `pre_earnings_close`, `post_earnings_close`, `report_time` and `full_name` (`marketcap` the calendar's when the screener has none), its screener row (or `screened` false), and whether it passes the Earnings Radar gates; `dollar_option_volume` is the day's call plus put premium as UW served it (NULL when not served, which fails the gate), not volume x 100 |
 | `er_options` | session date, ticker | The earnings set: one row per name and evening (each of the two before its report), with the report date it was fetched for |
@@ -2466,6 +2467,13 @@ CLI or Settings):
   else ThetaData's `underlying_price`. History from 2016 by `backfill` (seeded from the 14 Dec 2026 pull). Parquet
   `thetadata_vix_chain` and `vix_chain_expiry_strike` (the SPX table's columns) under `parquet/thetadata/vix_chain/`;
   `vix_chain_expiry_strike` is served (options 8). The rule is the module doc of `rcdata/build/options/thetadata_vix_chain.py`.
+- `thetadata/option_trades` (#2018, plan v3.2 step 4b): from 17:20 New York on session D, every option trade of SPX,
+  the option watch list and the names reporting in the next 28 days, with the bid and ask at the trade: one
+  `trade_quote` call a root (about 280), midnight to 17:15. It waits for `thetadata/option_chain`'s list of the session; what is
+  missing at midnight is asked from 06:00 New York the next day on. The raw answers under
+  `raw/thetadata/option_trades/<D>/` are the only copy of the whole tape; Parquet `option_print` and
+  `option_flow_daily` under `parquet/thetadata/option_trades/`. The rule is the module doc of
+  `rcdata/build/options/thetadata_option_trades.py`.
 - `thetadata/far_contracts` (avo 10 Dec 2026): from 17:20 New York on session D, the far-dated contracts of the
   whole market from ThetaData: the evening's contract list (one call) gives every root (about 6,400; until #3161 only
   those with a contract 183 days or more after D, about 4,500 from 17 Dec), then per root the open interest of D (the close of the session before D, the figure
