@@ -1125,8 +1125,10 @@ printed. The file now carries one fingerprint per dataset plus one shared (`dirt
 (`dirty.code_files`, the import graph inside `rcdata/build`, stopping at the shared files), so `ownership/serve` is
 restated by an edit to `ownership/common` and not by one to `ownership/regsho`; the package stays the boundary it
 always was, so this only ever narrows what a change restates. The shared fingerprint covers `rcdata/serving.py` and
-`rcdata/build`'s `__init__.py`, `base.py` and `dirty.py` — the code every kind's rows depend on — and a change there
-is still a whole build of every kind. A dataset whose own code changed is everything of itself: its tables are
+`rcdata/build`'s `base.py` and `dirty.py` — the code every kind's rows depend on — and a change there
+is still a whole build of every kind. The registry, `rcdata/build/__init__.py`, counts by what it says of a kind (its
+datasets in build order, its retired tables), not by its bytes (#3111): an added dataset is restated alone, a removed
+or moved one or another retired table makes that kind whole, and no other kind notices. A dataset whose own code changed is everything of itself: its tables are
 restated on the live copy and the rest of the kind keeps its dirty set, which the pass's note names
 ("restated for new build code: ...").
 

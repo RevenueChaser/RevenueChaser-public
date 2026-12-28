@@ -281,11 +281,17 @@ def test_an_edit_to_a_file_a_dataset_does_reach_changes_its_fingerprint(monkeypa
 
 def test_an_edit_to_the_shared_build_code_changes_the_shared_fingerprint(monkeypatch):
     """What every kind's rows depend on stays one fingerprint, and a change to it is still a whole build."""
-    import revenuechaser.rcdata.build as build_pkg
-    for module in (serving, base, dirty, build_pkg):
+    for module in (serving, base, dirty):
         before, after = _with_edit(monkeypatch, Path(module.__file__), dirty.shared_fingerprint)
         monkeypatch.undo()
         assert before != after, module.__name__
+
+
+def test_an_edit_to_the_registry_changes_no_fingerprint(monkeypatch):
+    """#3111: a line for a new dataset or question rebuilt all six files, five times in five days."""
+    import revenuechaser.rcdata.build as build_pkg
+    before, after = _fingerprints_with_edit(monkeypatch, Path(build_pkg.__file__))
+    assert before == after
 
 
 def test_the_fingerprints_are_the_shared_one_and_one_per_dataset():
@@ -343,6 +349,40 @@ def test_a_change_to_the_shared_build_code_is_still_a_whole_build():
     plan = dirty.plan("market", _plan_ctx(), datasets)
     assert plan.reason and "shared build code" in plan.reason
     assert plan.recoded == () and plan.dirty == {}
+
+
+def _registered(datasets) -> dict[str, str]:
+    """The rules a live ``market`` file holds when it was built by ``datasets``."""
+    return dirty.plan("market", _plan_ctx(), datasets).rules
+
+
+def test_a_dataset_added_to_the_registry_is_restated_alone():
+    _build()
+    one, two = _two()
+    _put_rules("market", _registered([two]))
+    plan = dirty.plan("market", _plan_ctx(), [one, two])
+    assert plan.reason is None and plan.recoded == ("test/one",), plan.reason
+    assert plan.dirty["test/one"].all and plan.dirty["test/two"].keys == {"B"}
+
+
+def test_a_dataset_that_left_the_registry_or_moved_in_it_makes_its_kind_whole():
+    _build()
+    one, two = _two()
+    _put_rules("market", _registered([one, two]))
+    assert dirty.plan("market", _plan_ctx(), [one, two]).reason is None
+    for now in ([two], [two, one]):
+        assert "removed or their order changed" in dirty.plan("market", _plan_ctx(), now).reason
+
+
+def test_another_retired_table_makes_only_its_kind_whole(monkeypatch):
+    _build("market")
+    _build("options")
+    datasets = _two()
+    for kind in ("market", "options"):
+        _put_rules(kind, dirty.plan(kind, _plan_ctx(), datasets).rules)
+    monkeypatch.setitem(serving.RETIRED_TABLES, "market", ("news_headline", "t"))
+    assert "retired tables of market" in dirty.plan("market", _plan_ctx(), datasets).reason
+    assert dirty.plan("options", _plan_ctx(), datasets).reason is None
 
 
 def test_no_build_code_changed_leaves_every_dataset_its_own_dirty_set():
