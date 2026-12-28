@@ -23,7 +23,7 @@ facts answer holds the whole history) and ``.../company.parquet`` (name, filer k
 ``.../extract_version`` holding the ``sec_edgar.EXTRACT_VERSION`` they were typed under: a bump now retypes every
 company from its held raw at the next fetch, with no SEC request.
 
-A 20-F the SEC's answer lacks is read from the report's own inline XBRL while a company is typed (#2174,
+A 20-F or 40-F the SEC's answer lacks is read from the report's own XBRL while a company is typed (#2174,
 ``own_xbrl.py``); ``.../own_xbrl.json`` says which report, and a company with a new one is typed again with no request.
 The SEC is asked for such a company again every ``ABSENT_DAYS``: the daily index names a filing for a week only.
 
@@ -71,7 +71,7 @@ def _newest_read(cik: str) -> date | None:
 
 def _untyped(cik: str) -> Path | None:
     """The newest raw of ``cik`` when its Parquet was not typed from it: missing, written before the raw, or typed
-    under a missing, unreadable or older ``extract_version`` sidecar, or before a 20-F on disk now (#2174)."""
+    under a missing, unreadable or older ``extract_version`` sidecar, or before a 20-F or 40-F on disk now (#2174)."""
     raws = _raws(cik)
     if not raws:
         return None
@@ -90,7 +90,7 @@ def _untyped(cik: str) -> Path | None:
 
 
 def _ask_again(cik: str, as_of: date) -> bool:
-    """True when the SEC's answer lacked a 20-F of ``cik`` and the SEC was last asked ``ABSENT_DAYS`` ago (#2174)."""
+    """True when the SEC's answer lacked a report of ``cik`` and the SEC was last asked ``ABSENT_DAYS`` ago (#2174)."""
     report = own_xbrl.read_sidecar(common.parquet_dir(NAME) / f"cik={cik}")
     if not report.get("merged") and not report.get("skipped"):
         return False
@@ -199,13 +199,23 @@ class CompanyFacts:
                 out.append(raw)
         again = [c for c in companies if c not in due and _ask_again(c, as_of)]
         out += [raw for cik in again if (raw := read_company(ctx, cik, as_of)) is not None]
+        instances, unread = 0, []
+        for cik in companies:
+            try:
+                instances += own_xbrl.read_instances(ctx, cik, _held(cik), as_of)
+            except base.SourceError as e:     # one 40-F's file must not keep the facts read above untyped
+                if not e.transient:
+                    raise
+                unread.append(cik)
         # A raw file is the resume marker, so a re-read a stopped or raw-only run left untyped is neither due nor
         # new again: type it here, with no request (#659).
         untyped = [r for c in companies if c not in due and (r := _untyped(c)) and r not in out]
         out += untyped
         ctx.notes.append(f"{len(due)} companies filed a statement, {min(len(new), NEW_PER_RUN)} new companies read"
                          + (f", {len(new) - NEW_PER_RUN} new left for the next run" if len(new) > NEW_PER_RUN else "")
-                         + (f", {len(again)} asked again for a 20-F the SEC lacks" if again else "")
+                         + (f", {len(again)} asked again for a 20-F or 40-F the SEC lacks" if again else "")
+                         + (f", {instances} XBRL files of 40-Fs the SEC lacks fetched" if instances else "")
+                         + (f", {len(unread)} not served (asked again): {', '.join(unread[:5])}" if unread else "")
                          + (f", {len(untyped)} read earlier typed now" if untyped else ""))
         if pending:
             ctx.notes.append(f"{len(pending)} accession(s) not in the XBRL API yet, asked again next run: "
@@ -264,7 +274,7 @@ class CompanyFacts:
         if dropped:
             ctx.notes.append(f"{dropped} value(s) without an accession left out")
         if own:
-            ctx.notes.append("20-F the SEC lacks, read from the report itself: "
+            ctx.notes.append("20-F or 40-F the SEC lacks, read from the report itself: "
                              + "; ".join(f"{why} {len(c)} ({', '.join(c[:5])})" for why, c in sorted(own.items())))
         if failed:
             ctx.notes.append(f"{len(failed)} company(ies) not typed from their raw: " + ", ".join(failed[:5]))
@@ -274,7 +284,7 @@ class CompanyFacts:
     def _type_company(cik: str, raw: Path, out: list[Path], fx: dict | None = None,
                       own: dict[str, list[str]] | None = None) -> int:
         """Write one company's two Parquet files from ``raw``; the number of values without an accession. ``own``
-        collects the companies with a 20-F the SEC lacks, by what was done with it (``own_xbrl.merge``)."""
+        collects the companies with a report the SEC lacks, by what was done with it (``own_xbrl.merge``)."""
         meta = base.read_raw_json(common.meta_path(raw))
         body = base.read_raw_json(raw)
         # From the facts, not the raw's own list: one read before 14 Dec 2026 names a filing held by its cover facts.
