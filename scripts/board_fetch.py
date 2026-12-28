@@ -113,9 +113,12 @@ NEEDS_SESSION = frozenset(ROUTES) - {"news", "news-earnings", "news-reading", "n
 KEEPS_ASKING = frozenset({"earnings-record"})
 
 
-#: The boards that still wait for an SEC reads round. The two News jobs ask a model, and EVREN takes one request at a time.
-#: The Relatedness Fetch holds the ``relatedness`` lock, which ends the round (``sec_reads.asker.busy_problem``).
-WAITS_FOR_SEC_READS = frozenset({"relatedness", "news-reading", "news-sentiment"})
+#: board -> the locks (by prefix) it waits for although they write no store. The two News jobs ask a model, and EVREN takes
+#: one request at a time. The Relatedness Fetch holds the ``relatedness`` lock, which ends an SEC reads round
+#: (``sec_reads.asker.busy_problem``). The Earnings Radar's record waits for every lock (``""``), because its route refuses
+#: beside any (``dashboard.run_earnings_record``) and a refused job counts as a failed one here.
+WAIT_FOR: dict[str, tuple[str, ...]] = {"relatedness": ("sec_reads_ask",), "news-reading": ("sec_reads_ask",),
+                                        "news-sentiment": ("sec_reads_ask",), "earnings-record": ("",)}
 
 
 def _in_the_way(reasons: list[str], wait_for: tuple[str, ...] = ()) -> list[str]:
@@ -160,7 +163,7 @@ def _wait_idle(deadline: float, wait_for: tuple[str, ...] = ()) -> list[str]:
 def _wait_ready(board: str, deadline: float) -> tuple[date, str | None]:
     """The latest complete session, and why ``board`` cannot run on it (``None``: it can)."""
     while True:
-        busy = _wait_idle(deadline, ("sec_reads_ask",) if board in WAITS_FOR_SEC_READS else ())
+        busy = _wait_idle(deadline, WAIT_FOR.get(board, ()))
         session = calendar.latest_complete_session()
         if busy:
             return session, "store busy: " + "; ".join(busy)

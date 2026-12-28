@@ -106,6 +106,8 @@ STORE = "/srv/life/data/apps/revenuechaser"
     ("news-reading", ["job lock sec_reads_ask held by pid 7"], True),              # both ask EVREN, which takes one request
     ("news-sentiment", ["job lock sec_reads_ask held by pid 7"], True),
     ("relatedness", ["job lock sec_reads_ask held by pid 7"], True),
+    ("earnings-record", ["job lock sec_reads_ask held by pid 7"], True),           # its route refuses beside any lock
+    ("earnings-record", ["job lock rcdata_fetch_sec_companyfacts held by pid 7"], True),
     ("swing", ["job lock sec_reads_ask held by pid 7", "job lock rcdata_build held by pid 7"], True),
     ("swing", ["job lock rcdata_kind_prices held by pid 7"], True),
     ("swing", ["job lock a_new_writer held by pid 7"], True),
@@ -124,11 +126,11 @@ def test_a_lock_that_writes_no_store_does_not_cost_a_board_its_run(seams, monkey
 
 
 def test_a_new_llm_job_is_checked_against_the_boards_that_wait_for_the_sec_reads():
-    """EVREN refuses a second request, so a job that a scheduled Fetch starts belongs in ``WAITS_FOR_SEC_READS``."""
+    """EVREN refuses a second request, so a job that a scheduled Fetch starts belongs in ``WAIT_FOR``."""
     from revenuechaser.core import llm_jobs
     known = {"relatedness.profiles", "relatedness.naming", "news.reading", "news.sentiment", "credit_report.reading"}
     assert {job for job in llm_jobs.JOBS if not job.startswith("sec_reads.")} == known, "does a scheduled Fetch start the new job?"
-    assert cli.WAITS_FOR_SEC_READS == {"relatedness", "news-reading", "news-sentiment"}
+    assert {board for board, locks in cli.WAIT_FOR.items() if "sec_reads_ask" in locks} == {"relatedness", "news-reading", "news-sentiment"}
 
 
 @pytest.mark.parametrize("board", ["rotation", "earnings"])
