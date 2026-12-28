@@ -111,9 +111,11 @@ STORE = "/srv/life/data/apps/revenuechaser"
     ("swing", ["job lock a_new_writer held by pid 7"], True),
     ("swing", ["job lock sec_reads_ask held by pid 7", f"process pid 8 uses {STORE}/store/boards"], True),
     ("swing", ["job lock sec_reads_ask held by pid 7", f"process pid 7 uses {STORE}/market"], True),
+    ("swing", [f"process pid 7 uses {STORE}/store/boards"], True),
     ("swing", ["job lock sec_reads_ask held by pid 7", "job news_headlines running (4e)"], True)])
 def test_a_lock_that_writes_no_store_does_not_cost_a_board_its_run(seams, monkeypatch, capsys, board, held, waits):
-    """#3138: from 25 to 28 Dec 2026 an SEC reads round or a fetch-only run alone cost 20 hourly runs."""
+    """#3138: from 25 to 28 Dec 2026 an SEC reads round or a fetch-only run alone cost 20 hourly runs, ten of them
+    of boards that need not wait for it."""
     monkeypatch.setattr(cli, "_WAIT_S", -1)
     monkeypatch.setitem(cli._BOARD_WAIT_S, board, -1)
     seams["idle"] = [{"idle": False, "reasons": held}]
@@ -121,12 +123,12 @@ def test_a_lock_that_writes_no_store_does_not_cost_a_board_its_run(seams, monkey
     assert len(seams["posts"]) == (0 if waits else 1)
 
 
-def test_the_boards_that_ask_a_model_are_the_ones_that_wait_for_the_sec_reads():
-    """A new LLM job of a scheduled board belongs in ``ASKS_MODEL``: EVREN refuses a second request."""
+def test_a_new_llm_job_is_checked_against_the_boards_that_wait_for_the_sec_reads():
+    """EVREN refuses a second request, so a job that a scheduled Fetch starts belongs in ``WAITS_FOR_SEC_READS``."""
     from revenuechaser.core import llm_jobs
-    asks = {job.split(".")[0] + ("" if job.startswith("relatedness") else "-" + job.split(".")[1]) for job in llm_jobs.JOBS
-            if job.split(".")[0] in ("relatedness", "news")}
-    assert asks == cli.ASKS_MODEL
+    known = {"relatedness.profiles", "relatedness.naming", "news.reading", "news.sentiment", "credit_report.reading"}
+    assert {job for job in llm_jobs.JOBS if not job.startswith("sec_reads.")} == known, "does a scheduled Fetch start the new job?"
+    assert cli.WAITS_FOR_SEC_READS == {"relatedness", "news-reading", "news-sentiment"}
 
 
 @pytest.mark.parametrize("board", ["rotation", "earnings"])

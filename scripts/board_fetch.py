@@ -113,8 +113,9 @@ NEEDS_SESSION = frozenset(ROUTES) - {"news", "news-earnings", "news-reading", "n
 KEEPS_ASKING = frozenset({"earnings-record"})
 
 
-#: The boards whose job asks a model. EVREN takes one request at a time and an SEC reads round may be the one asking.
-ASKS_MODEL = frozenset({"relatedness", "news-reading", "news-sentiment"})
+#: The boards that still wait for an SEC reads round. The two News jobs ask a model, and EVREN takes one request at a time.
+#: The Relatedness Fetch holds the ``relatedness`` lock, which ends the round (``sec_reads.asker.busy_problem``).
+WAITS_FOR_SEC_READS = frozenset({"relatedness", "news-reading", "news-sentiment"})
 
 
 def _in_the_way(reasons: list[str], wait_for: tuple[str, ...] = ()) -> list[str]:
@@ -122,13 +123,18 @@ def _in_the_way(reasons: list[str], wait_for: tuple[str, ...] = ()) -> list[str]
     SEC reads round, a fetch-only run; #3138), which are held for hours. ``wait_for`` names the locks, by prefix, that the
     caller waits for all the same. A serving kind's lock counts always: its file is being replaced.
 
-    Such a run may also have left its marker beside the board files, because it read the watch lists there once. The marker
-    stands until the process ends, so it says no more than the lock, unless the process holds another lock as well."""
+    The marker of a process that holds a lock is let by beside the board files: a fetch-only run leaves it there by reading
+    the watch lists, and it stands until the process ends. What such a process writes is what its locks say."""
     locks = {r: m.groups() for r in reasons if (m := re.match(r"job lock (\S+) held by pid (\d+)", r))}
-    busy = {r: pid for r, (name, pid) in locks.items() if job_lock.writes_of(name) or name.startswith(("rcdata_kind_", *wait_for))}
-    free = {pid for _, pid in locks.values()} - set(busy.values())
-    return [r for r in reasons if r in busy or not (
-        r in locks or (m := re.match(r"process pid (\d+) uses .*[/\\]boards$", r)) and m[1] in free)]
+    holders = {pid for _, pid in locks.values()}
+
+    def counts(reason: str) -> bool:
+        if reason in locks:
+            name = locks[reason][0]
+            return bool(job_lock.writes_of(name)) or name.startswith(("rcdata_kind_", *wait_for))
+        marker = re.match(r"process pid (\d+) uses .*[/\\]boards$", reason)
+        return not (marker and marker[1] in holders)
+    return [r for r in reasons if counts(r)]
 
 
 def _wait_idle(deadline: float, wait_for: tuple[str, ...] = ()) -> list[str]:
@@ -154,7 +160,7 @@ def _wait_idle(deadline: float, wait_for: tuple[str, ...] = ()) -> list[str]:
 def _wait_ready(board: str, deadline: float) -> tuple[date, str | None]:
     """The latest complete session, and why ``board`` cannot run on it (``None``: it can)."""
     while True:
-        busy = _wait_idle(deadline, ("sec_reads_ask",) if board in ASKS_MODEL else ())
+        busy = _wait_idle(deadline, ("sec_reads_ask",) if board in WAITS_FOR_SEC_READS else ())
         session = calendar.latest_complete_session()
         if busy:
             return session, "store busy: " + "; ".join(busy)

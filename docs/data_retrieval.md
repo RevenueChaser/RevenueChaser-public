@@ -311,7 +311,8 @@ know its datasets until its due step has run, so it takes them in the drain rath
   dashboard job is queued or running, while any `core/job_lock` name is held by any process, or while another
   process's live `.rc-proc-<pid>` marker sits in the store dir or the market dir (F8 A). The deploy gate reads
   it. A scheduled board Fetch and the daily number check ask it too, but do not wait for a lock that writes no store
-  (an SEC reads round, a fetch-only run; `scripts/board_fetch.py` `_in_the_way`, #3138).
+  (an SEC reads round, a fetch-only run; `scripts/board_fetch.py` `_in_the_way`, #3138). Relatedness, News reading and
+  News sentiment still wait for an SEC reads round, and the number check for the two fetch-only runs whose Parquet it reads.
 - **`GET /api/column-fill`** (#2910): `{ok, empty: [{board, name, column, label, kind, since, issue?}]}`, the shown
   columns that stand empty on the boards `app/column_fill.py` counts. Earnings Radar, Fundamentals, Swing Potential,
   Asymmetric Growth, Lifecycle, Chart Setups, SEC 13F, Relatedness, Value Chain and Co-movement are counted after each job that writes
