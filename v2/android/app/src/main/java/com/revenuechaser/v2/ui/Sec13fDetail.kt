@@ -87,6 +87,11 @@ private fun F13Detail(d: F13Detail, head: F13Head) {
     val (period, stats) = remember(d, head) { f13Stats(d, head) }
     SheetTitle(if (period.isEmpty()) "Snapshot" else "Snapshot $period")
     stats.forEach { F13Line2(it.label, it.text, it.tone, it.note) }
+    d.corrected.forEach { k ->
+        SheetTitle(k.title)
+        F13List(listOf("Filer", "As filed", "Used"), k.rows.map { (filer, filed, of, used) -> listOf(F13Item(filer), F13Item(filed, of), F13Item(used)) })
+        CoQuiet(k.note)
+    }
     val panels = remember(d, head) { f13Panels(d, head.mark) }
     var all by remember(d.ticker) { mutableStateOf(false) }
     if (d.series.labels.isEmpty()) CoQuiet("No series data.")
