@@ -59,9 +59,7 @@ Terms: individual use (F38); no ThetaData row in this public repository.
 """
 from __future__ import annotations
 
-import csv
 import gzip
-import io
 import itertools
 import statistics
 import threading
@@ -75,8 +73,10 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
+from ....core.config import to_float as _num
 from ... import ops
 from .. import base, thetadata
+from ..thetadata import positive as _pos, stored_rows as _csv
 from . import KIND, alpaca_chain, chain_derived, ibkr_spx_chain, names, tables, thetadata_spx_chain
 from . import thetadata_far_contracts as far
 
@@ -223,8 +223,7 @@ def missing(session: date, plan: dict) -> list[tuple[str, str]]:
 def stock_close(session: date, root: str) -> float | None:
     """D's close of ``root`` from its stored ``stock/history/eod`` answer, None without one."""
     path = answer_path(session, "stock", root)
-    text = base.read_raw(path).decode("utf-8") if path.exists() else ""
-    return next((c for r in csv.DictReader(io.StringIO(text)) if (c := _pos(r.get("close")))), None)
+    return next((c for r in _csv(path) if (c := _pos(r.get("close")))), None)
 
 
 def needs_typing(session: date) -> bool:
@@ -248,13 +247,6 @@ def late_pending(session: date, typed: dict) -> bool:
 def late_count(session: date) -> int:
     """Both kinds: an open interest that comes after its end-of-day answer was typed is typed too."""
     return sum(len(far.late_files(session, stem)) for stem in far.STEMS)
-
-
-def _csv(path: Path) -> list[dict[str, str]]:
-    if not path.exists():
-        return []
-    text = base.read_raw(path).decode("utf-8")
-    return [r for r in csv.DictReader(io.StringIO(text)) if r.get("symbol")] if text.strip() else []
 
 
 OI_COLUMNS = ("symbol", "expiration", "strike", "right", "open_interest")
@@ -303,18 +295,6 @@ def far_answers(session: date, late_only: bool = False):
             yield root, {"greeks": list(eods), "oi": list(held) if at == root else []}
     finally:
         con.close()
-
-
-def _num(v) -> float | None:
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
-
-
-def _pos(v) -> float | None:
-    x = _num(v)
-    return x if x is not None and x > 0 else None
 
 
 def _int(v) -> int | None:
