@@ -153,18 +153,19 @@ MARKET_BUILD_UNIT = "life-rc-build-market"
 OPTIONS_BUILD_UNIT = "life-rc-build-options"
 # The same for every other store DuckDB (avo, 4 Dec 2026: "her duckdb nin kendi build timerli olmali"): kind -> its
 # nightly time (Amsterdam), one after another so no two builds meet on the build lock. sec_reads needs none: RC-SEC-Read
-# builds it nightly. The units are installed switched off; avo switches each on (builder timer: his call).
+# builds it nightly. Nor does delisted: its one dataset is attended, so a person builds it (its timer never built
+# anything and went on 27 Dec 2026). The units are installed switched off; avo switches each on (builder timer: his call).
 STORE_BUILD_TIMES = {"spine": "05:05", "prices": "12:25", "fundamentals": "06:35", "ownership": "07:25",
-                     "sec_forms": "08:05", "delisted": "08:35"}
+                     "sec_forms": "08:05"}
 STORE_BUILD_UNITS = {kind: f"life-rc-build-{kind.replace('_', '-')}" for kind in STORE_BUILD_TIMES}
 # A kind with two heavy datasets builds one per process (``rcdata/build/__main__.py`` ``_run_queue``, #2273 item 20):
 # the second waits for this later slot of the same timer, the same night (avo, 20 Dec 2026: "ayrı saatlerde aynı
-# gece"). After the chain's last step (delisted 08:35) and before prices (12:25); market's 09:25 build is minutes long.
+# gece"). After the chain's last step (sec_forms 08:05) and before prices (12:25); market's 09:25 build is minutes long.
 # The server's timer carries the slot (home-server units/life-rc-build-<kind>.timer), as market's 00:25 one.
 STORE_BUILD_LATE_TIMES = {"fundamentals": "09:45", "ownership": "10:35"}
 # The night chain (avo, 5 Dec 2026: "ayrı kontrol edilsin ama birbirlerini beklesin"). Each store keeps its own timer
 # and its own panel switch; the clock time is only the earliest start, and the order is the chain: spine ->
-# fundamentals -> ownership -> sec_forms -> delisted, each step waiting for the one before it to end
+# fundamentals -> ownership -> sec_forms, each step waiting for the one before it to end
 # (``chain_order_only``: any exit, or no run tonight, releases it). Options left it (avo, 20 Dec 2026, #2333: "Tek build
 # olsun zincir bitince"): it builds once, after the evening ThetaData chain is done (``wait_for_option_chain``). Spine
 # heads the chain because the later kinds take their universe from spine.duckdb (``rcdata.read.universe``, ownership's
@@ -173,7 +174,7 @@ STORE_BUILD_LATE_TIMES = {"fundamentals": "09:45", "ownership": "10:35"}
 # thread's card): wrds/prices is not due before 05:00 New York (``due.EARLIEST_NY_HOUR``, 11:00 Amsterdam), so a night
 # build could never hold the last session; it builds alone at 12:25 (after the 11:45 storage fetch's ~18 min WRDS pull) with the lock wait, and the board Fetches that need
 # the new bar chain on RC-Build-Prices. Fundamentals does not need prices (its universe comes from spine).
-NIGHT_BUILD_CHAIN = ("spine", "fundamentals", "ownership", "sec_forms", "delisted")
+NIGHT_BUILD_CHAIN = ("spine", "fundamentals", "ownership", "sec_forms")
 # How long a night build waits for the store's writer turn (another builder, a job lock, the SEC reads) before it
 # exits 3 (``rcdata.build --wait``). It was 0, so a busy store cost that night's build (avo, 5 Dec 2026: ~60 min).
 BUILD_LOCK_WAIT_S = 3600
@@ -359,25 +360,6 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         chain_wait_minutes=20,
         settings=TaskSettings(time_limit_minutes=90)),
     AutomationEntry(
-        name="RC-Relatedness-Score", label="Relatedness scoring (weekly, when the SEC reads brought something new)",
-        args=("-m", "revenuechaser.module_relatedness", "--score"), time="07:30", days=("Saturday",),
-        after="RC-SEC-Read",
-        description=("Reads the SEC reading service's company.profile answers where they are (copied nowhere, "
-                     "#894 step 3b), then rescores every pair, caches the new company vectors and writes the payload the board renders. "
-                     "No model call, no download and no cost, whatever the board's writer is. A run whose profiles "
-                     "are all older than the saved payload is skipped and nothing is written, so a week the service "
-                     "read nothing costs nothing. Scoring every pair is ~27 s of CPU for 5,111 profiles (measured "
-                     "on the server 20 Nov 2026, #884). Weekly, Saturday 07:30 (avo, 20 Nov 2026: \"Tamam "
-                     "haftalik, uygun zamana koy\"): the week's filings are all read by then, the Sunday backups "
-                     "and the weekday server jobs are elsewhere, and it still waits for that night's SEC reads to "
-                     "exit 0 (their timer starts at 02:35 with a 90-minute limit)."),
-        # It reads the SEC service's answers where they are and copies none (#894 step 3b).
-        tables_written=("relatedness_embeddings", "relatedness_scores"),
-        chain_wait_minutes=60,
-        # 4 h (#2599): a full rescore took 2,471 s on 21 Nov 2026 (5,046 profiles) and passed 90 min on 19 Dec
-        # (killed at 5,400 s, 5,724 CPU-s). The unit's TimeoutStartSec (home-server) matches.
-        settings=TaskSettings(time_limit_minutes=240)),
-    AutomationEntry(
         name="RC-Backup-Weekly", label="Weekly backup",
         args=("-m", "revenuechaser.rcdata", "backup"),
         time="03:30", days=("Sunday",), unit_name=BACKUP_WEEKLY_UNIT,
@@ -438,19 +420,6 @@ REGISTRY: tuple[AutomationEntry, ...] = (
           ("comovement", "Co-movement", "module_comovement", "12:33"))),
     # avo 18 Nov 2026 ("Zamanlayiciyi kur"): Sector Rotation and Earnings Radar had no schedule, only their buttons,
     # so the quadrant snapshot sat at 6 Nov. Same task as the four above, switched ON at install.
-    AutomationEntry(
-        name="RC-News-Earnings-Weekly", label="News earnings (weekly)",
-        args=("-m", "revenuechaser.scripts.board_fetch", "news-earnings"), time="09:00", days=("Sunday",),
-        unit_name="life-rc-fetch-news-earnings", tables_written=("news_earnings",),
-        description="The News board's Earnings tab (#886, avo 20 Nov 2026): every Sunday 09:00 it writes next "
-                    "week's report day of every name on the News watch lists into boards/news.duckdb and renders "
-                    "the page. Once a week, because a calendar of next week does not change by the hour. "
-                    "Store-only: the days come from the Alpha Vantage earnings calendar the builder already "
-                    "serves (fundamentals.earnings_event), the names from the watch lists; no provider is called "
-                    "and no session is waited for. The pass runs in the dashboard (POST /run/news_earnings, the "
-                    "one writer): the task only queues it and waits; with the dashboard down it exits 1. The "
-                    "board's own Fetch runs the same pass, so a Fetch is never a week late.",
-        settings=TaskSettings(time_limit_minutes=30)),
     # The News board's hourly reading (#1234, avo 21 Nov 2026 decision A): the EVREN model reads the hour's
     # stored headlines and the reading is stored as fixed-schema fields, each carrying its source sentence.
     AutomationEntry(
@@ -506,7 +475,7 @@ REGISTRY: tuple[AutomationEntry, ...] = (
     AutomationEntry(
         name="RC-News-Fetch-Hourly", label="News Fetch (hourly)",
         args=("-m", "revenuechaser.scripts.board_fetch", "news"), time="00:15", hourly=True,
-        unit_name="life-rc-fetch-news", tables_written=("news_events", "news_highlight"),
+        unit_name="life-rc-fetch-news", tables_written=("news_events", "news_highlight", "news_earnings"),
         description="The News board's own Fetch (#1836): every hour at :15 it builds the economic and FDA calendar "
                     "into boards/news.duckdb incrementally (news_events, news_highlight, from the builder's hourly "
                     "market.economic_event and market.fda_event), writes next week's watch-list earnings, takes one "

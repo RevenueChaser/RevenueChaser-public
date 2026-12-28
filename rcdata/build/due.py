@@ -79,7 +79,7 @@ REQUESTED_BY = "schedule"
 #: the kind before it, and options, which waits for the evening ThetaData chain (#2333). The hourly build pass leaves
 #: them to that timer, so a chained kind never builds ahead of its predecessor (fundamentals at 02:16 before the 05:05
 #: spine, #2267 NC2-F2 NC1-M2); a press still runs from the queue.
-CHAINED_KINDS = ("options", "spine", "fundamentals", "ownership", "sec_forms", "delisted")
+CHAINED_KINDS = ("options", "spine", "fundamentals", "ownership", "sec_forms")
 #: A start time is an Amsterdam clock (avo's), for these cadences only; a weekly one names its day too.
 AMS = ZoneInfo("Europe/Amsterdam")
 SLOT_CADENCES = ("daily", "weekly")

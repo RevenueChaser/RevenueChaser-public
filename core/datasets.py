@@ -305,9 +305,9 @@ REGISTRY: tuple[DatasetSpec, ...] = (
     DatasetSpec(
         key="news_earnings", label="News: next week's earnings of the watch-list names",
         tables=("news_earnings",),
-        db="news", source=Source.derived, writer="RC-News-Earnings-Weekly",
+        db="news", source=Source.derived, writer="RC-News-Fetch-Hourly",
         writer_note=("built from fundamentals.earnings_event (the Alpha Vantage calendar) and the News watch "
-                     "lists by module_news/earnings.py (#886); every Sunday 09:00, and on the board's own Fetch"),
+                     "lists by module_news/earnings.py (#886) on the News board's Fetch, hourly at :15"),
         freshness=("news_earnings", "run_at"),
     ),
     DatasetSpec(

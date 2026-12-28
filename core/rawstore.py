@@ -1345,7 +1345,7 @@ MANIFEST: dict[str, dict] = {
     },
     "news_earnings": {
         # Next week's earnings days of the names on avo's watch lists (#886, module_news/earnings.py): one row a
-        # name, written by the weekly Sunday 09:00 pass, which drops every other week first — the table is the one
+        # name, written by the hourly News Fetch, which drops every other week first — the table is the one
         # week the board shows. The days come from ``fundamentals.earnings_event`` (the Alpha Vantage calendar),
         # the names from ``module_news/headlines.LISTS``; no provider is called.
         "key": ["week_start", "ticker"],
