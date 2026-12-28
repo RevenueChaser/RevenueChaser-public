@@ -696,7 +696,8 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
         if field in filed and field in accn:
             p = (filed[field], accn[field])
         elif field == "gross_profit" and rec.get("gross_profit_derived"):
-            p = _newer(prov.get("revenue"), prov.get("cost_of_revenue"))
+            uncorrected = rec.get("gross_profit_from")      # the other one is not the served figure (#3140)
+            p = prov.get(uncorrected) if uncorrected else _newer(prov.get("revenue"), prov.get("cost_of_revenue"))
             derived.add(field)
         else:
             p = index.newest(concepts, end, starts.get(field))

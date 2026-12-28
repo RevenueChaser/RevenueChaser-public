@@ -270,3 +270,48 @@ def test_a_corrected_net_income_is_not_held_against_the_eps_of_the_old_report():
         "EarningsPerShareBasic": {"units": {"USD/shares": [{**r, "val": r["val"] / 10 / M} for r in old]}}}}}
     served = {r["period"]: r["net_income"] / M for r in se.extract_quarterly(facts) if r.get("net_income")}
     assert served["2025-09-30"] == 90.0
+
+
+NINE_MONTHS = ("2025-01-01", "2025-09-30")
+
+
+def test_a_corrected_revenue_does_not_meet_the_cost_of_the_old_report():
+    """XPO, 2021: the 10-K after a spin-off restates the revenue of the year before and gives no cost for it."""
+    revenue = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((50.0, 55.0, 60.0, 65.0), 230.0, filed="2027-02-20")
+    tags = {REV: revenue, "CostOfRevenue": _ten_qs((60.0, 65.0, 70.0))}
+    assert _served(**tags)[:3] == [50.0, 55.0, 60.0]
+    assert _served("gross_profit", **tags)[:3] == [40.0, 45.0, 50.0]
+
+
+def test_a_cost_the_correcting_report_repeats_is_the_cost_of_the_corrected_revenue():
+    revenue = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((95.0, 105.0, 115.0, 120.0), 435.0)
+    cost = _ten_qs((60.0, 65.0, 70.0)) + _ten_k((60.0, 65.0, 70.0, 75.0), 270.0)
+    assert _served("gross_profit", **{REV: revenue, "CostOfRevenue": cost}) == [35.0, 40.0, 45.0, 45.0]
+
+
+def test_a_cost_that_was_right_all_along_shows_in_the_years_gross_profit():
+    """Amazon, 2011: only the revenue is corrected, and with it the four quarters give the year's 380 less 270."""
+    revenue = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((80.0, 90.0, 100.0, 110.0), 380.0)
+    cost = _ten_qs((60.0, 65.0, 70.0)) + _ten_k((None, None, None, 75.0), 270.0)
+    assert _served("gross_profit", **{REV: revenue, "CostOfRevenue": cost}) == [20.0, 25.0, 30.0, 35.0]
+
+
+def test_a_superseded_year_does_not_take_the_quarters_further_from_the_year_as_it_stands():
+    """General Motors, 2016: the notes add up to a year that a later 10-K files anew, and the 10-Qs are closer to it."""
+    rows = (_ten_qs((100.0, 110.0, 120.0)) + _ten_k((50.0, 60.0, 70.0, 80.0), 260.0)
+            + _ten_k((None, None, None, None), 440.0, filed="2027-02-20"))
+    assert _served(Revenues=rows) == [100.0, 110.0, 120.0, 80.0]
+
+
+def test_the_years_figure_under_the_first_quarters_dates_corrects_nothing():
+    """LabCorp's 10-K dates the year's cash flow as January to March, and its last quarter was gone."""
+    rows = _ten_qs((100.0, 110.0, 120.0)) + [_f(NINE_MONTHS, 330.0, "2025-11-05", fp="Q3")] + _ten_k(
+        (450.0, None, None, None), 450.0)
+    assert _served(Revenues=rows) == [100.0, 110.0, 120.0, 120.0]
+
+
+@pytest.mark.parametrize("form, third", [("8-K/A", 120.0), ("8-K", 60.0)])
+def test_an_amended_8k_corrects_a_quarter_only_where_the_year_proves_it(form, third):
+    """Neuronetics' 8-K/A holds the statements of the company it bought. An 8-K restates the company's own."""
+    rows = _ten_qs((100.0, 110.0, 120.0)) + [_f(ENDS[2], 60.0, "2026-06-01", form)]
+    assert _served(Revenues=rows) == [100.0, 110.0, third]
