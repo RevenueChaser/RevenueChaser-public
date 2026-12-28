@@ -385,7 +385,6 @@
    "spy_price": 724.36,
    "spy_sma200": 732.84,
    "spy_3m_return": 0.0123,
-   "spy_stale": false,
    "spy_missing": false,
    "filtered_universe": 3520,
    "passing": {
@@ -411,7 +410,7 @@
     ]
    }
   ],
-  "scan_line": "Data: close of 8 Dec · 4 shown of 3,520 scanned · 12 left out for a data gap",
+  "scan_line": "Data: close of 8 Dec · 4 shown of 3,520 stored · 12 left out for a data gap",
   "filters": {
    "board": "swing",
    "earnings_mode": "filter",
@@ -1018,7 +1017,7 @@
    "Avg Quality 81.51 | 40/30/30 quality"
   ],
   "problems": [
-   "Stale price cache (refetch failed, last cached bars used): 1,234 tickers + SPY.",
+   "Stale price cache (refetch failed, last cached bars used): 1,234 tickers.",
    "SPY has no bar of the latest session: the RS rating and Weinstein's relative-strength rule are unknown, so no name passes Weinstein on this Fetch."
   ],
   "summary": "Regime RISK-OFF (SPY 724 < 200DMA 733) — momentum against it. 3,520 stocks in the filtered universe; 525 pass the Minervini gate. Layer 1: three momentum traders (Minervini Trend / Weinstein Stage 2 / Qullamaggie breakout) filter. Layer 2: survivors ranked by the 40/30/30 quality. Strongest 4 LONG. SPY 3mo +1.2%.",

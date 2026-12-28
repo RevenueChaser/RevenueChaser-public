@@ -450,8 +450,8 @@ def funnel_steps(f: dict) -> list[dict]:
     """
     if not f or any(f.get(k) is None for k in _STEP_KEYS):
         return []
-    caps = {"route": "/run/universe-stats", "label": "Fetch caps"}
-    # A Fetch downloads no prices since #379 (the prices build fills the store), so a price drop has no button
+    # No drop has a button: a Fetch downloads no prices since #379 (the prices build fills the store) and no caps
+    # since the spine carries them (#3073).
     prices = None
     return [
         funnel_mod.step("scanned", "Scanned universe", f["scanned_total"], "start"),
@@ -462,7 +462,7 @@ def funnel_steps(f: dict) -> list[dict]:
                          if f.get("floor") else "Below the classification floor (no floor is set)"),
                         f["below_floor"], "drop", by_design=True),
         funnel_mod.step("no_market_cap", "No market cap", f["no_market_cap"],
-                        "drop", by_design=False, fix=caps),
+                        "drop", by_design=False),
         *([funnel_mod.step("benchmark", "The market benchmark itself (removed, never clustered)",
                            f["benchmark"], "drop", by_design=True)]
           if f.get("benchmark") else []),

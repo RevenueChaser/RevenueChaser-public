@@ -154,7 +154,7 @@ describe('SCAN panel and the fold', () => {
   });
 
   it("N3: the fold says the data's day and the scan's counts, over the funnel; a run without the line shows none", () => {
-    const line = 'Data: close of 8 Dec · 4 shown of 5,123 scanned · 2 left out for a data gap';
+    const line = 'Data: close of 8 Dec · 4 shown of 5,123 stored · 2 left out for a data gap';
     const { container, rerender } = render(<AboutFold head={{ scan_line: line }} />);
     expect(container.querySelector('[data-rc="about"] [data-rc="scan-line"]')?.textContent).toBe(line);
     rerender(<AboutFold head={{ scan_line: '' }} />);

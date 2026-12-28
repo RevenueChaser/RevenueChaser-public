@@ -46,6 +46,7 @@ import com.revenuechaser.v2.repo.BoardCard
 import com.revenuechaser.v2.repo.Lookup
 import com.revenuechaser.v2.repo.Needs
 import com.revenuechaser.v2.repo.Snapshot
+import com.revenuechaser.v2.repo.TickerName
 import com.revenuechaser.v2.repo.catalogGroups
 import com.revenuechaser.v2.repo.cleanTicker
 import com.revenuechaser.v2.repo.countWords
@@ -76,7 +77,7 @@ fun DatabaseSection(vm: RcViewModel, nowMs: Long) {
     val files = laneUi(vm.settings.files)
     val presses = remember(vm) { vm.partPresses() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp)) {
-        ReadLine(files.parsed?.age, nowMs, DATABASE_HELP, presses.reread)
+        ReadLine(files.parsed?.age?.seenIn(files.snapshot), nowMs, DATABASE_HELP, presses.reread)
         TickerLookup(vm)
         Spacer(Modifier.height(8.dp))
         DataFlowDeck(vm, nowMs)
@@ -91,47 +92,11 @@ fun DatabaseSection(vm: RcViewModel, nowMs: Long) {
 
 @Composable
 private fun TickerLookup(vm: RcViewModel) {
-    val c = LocalRc.current
-    var typed by rememberSaveable { mutableStateOf("") }
     var loaded by remember { mutableStateOf<String?>(null) }
     var unknown by remember { mutableStateOf<String?>(null) }
-    val tickersUi = laneUi(vm.settings.tickers)
-    val names = tickersUi.parsed.orEmpty()
-
-    SettingsCard {
-        SettingHead("Ticker lookup", "Pick a name to see which served file holds what for it, and since when.")
-        RcInput(typed, { typed = it; unknown = null }, "AAPL or Apple", Modifier.fillMaxWidth())
-        val suggestions = if (loaded == null) matchTickerNames(names, typed) else emptyList()
-        if (suggestions.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(c.inputBg)) {
-                suggestions.forEach { t ->
-                    Row(
-                        Modifier.fillMaxWidth().height(36.dp).clickable {
-                            typed = "${t.ticker} — ${t.name.ifEmpty { t.ticker }}"
-                            loaded = t.ticker
-                            unknown = null
-                            vm.loadLookup(t.ticker)
-                        }.padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(t.ticker, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                        Spacer(Modifier.width(8.dp))
-                        Text(t.name, color = c.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-            RcButton("Look up typed ticker", {
-                val t = cleanTicker(typed)
-                if (t == null) unknown = typed.ifEmpty { "that name" }
-                else { loaded = t; unknown = null; vm.loadLookup(t) }
-            })
-        } else {
-            RcButton("Look up", {
-                val t = cleanTicker(typed)
-                if (t == null) unknown = typed.ifEmpty { "that name" }
-                else { loaded = t; unknown = null; vm.loadLookup(t) }
-            })
-        }
+    LookupForm(laneUi(vm.settings.tickers).parsed.orEmpty(), onTyping = { unknown = null }) { ticker, asTyped ->
+        if (ticker == null) unknown = asTyped.ifEmpty { "that name" }
+        else { loaded = ticker; unknown = null; vm.loadLookup(ticker) }
     }
     when {
         unknown != null -> RcNotice("No served file holds a row for $unknown.")
@@ -148,6 +113,41 @@ private fun TickerLookup(vm: RcViewModel) {
                 else -> RcNotice("The lookup failed.")
             }
         }
+    }
+}
+
+/** The lookup's field, the names that match what is typed, and the button; [onLook] gets the ticker, null where the text is none. */
+@Composable
+fun LookupForm(names: List<TickerName>, onTyping: () -> Unit = {}, onLook: (String?, String) -> Unit) {
+    val c = LocalRc.current
+    var typed by rememberSaveable { mutableStateOf("") }
+    var asked by remember { mutableStateOf(false) }
+    fun look(ticker: String?) {
+        if (ticker != null) asked = true
+        onLook(ticker, typed)
+    }
+    SettingsCard {
+        SettingHead("Ticker lookup", "Pick a name to see which served file holds what for it, and since when.")
+        RcInput(typed, { typed = it; asked = false; onTyping() }, "AAPL or Apple", Modifier.fillMaxWidth())
+        val suggestions = if (asked) emptyList() else matchTickerNames(names, typed)
+        if (suggestions.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(c.inputBg)) {
+                suggestions.forEach { t ->
+                    Row(
+                        Modifier.fillMaxWidth().height(36.dp).clickable {
+                            typed = "${t.ticker} — ${t.name.ifEmpty { t.ticker }}"
+                            look(t.ticker)
+                        }.padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(t.ticker, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.width(8.dp))
+                        Text(t.name, color = c.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        RcButton(if (suggestions.isEmpty()) "Look up" else "Look up typed ticker", { look(cleanTicker(typed.substringBefore(" — "))) })
     }
 }
 

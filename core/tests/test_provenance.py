@@ -56,6 +56,18 @@ class TestResolvers:
         assert provenance.data_as_of("module_leaps") == "2026-11-13"
 
 
+    @pytest.mark.parametrize("module, page", [("module_value_chain", "value_chain_latest.html"),
+                                              ("module_relatedness", "relatedness_latest.html")])
+    def test_the_link_boards_name_the_day_their_last_run_gave(self, tmp_path, monkeypatch, module, page):
+        """#3196: both read "Data: n/a", from a table nothing writes since the filings come from the SEC layer."""
+        from revenuechaser.core import config, reporting_common
+        monkeypatch.setattr(config, "OUTPUT_DIR", tmp_path)
+        assert provenance.data_as_of(module) is None                                  # never run
+        reporting_common.write_board(tmp_path / page, "<p>board</p>", {"companies": []}, asof="2026-12-23")
+        assert provenance.data_as_of(module) == "2026-12-23"
+        reporting_common.write_board(tmp_path / page, "<p>board</p>", {"companies": []}, asof="2026-12-28T03:22:56+00:00")
+        assert provenance.data_as_of(module) is None                                  # the time of a run is no data day
+
     def test_an_unknown_module_reports_nothing(self, rawstore_tmp_db):
         assert provenance.data_as_of("module_does_not_exist") is None
 
@@ -140,6 +152,21 @@ def test_the_template_asks_for_the_data_date_on_every_tab():
     assert 'id="data-label"' in html
     assert "checkDataAsOf(key);" in html, "showTab must request it for whichever tab opened"
     assert "model-only" not in html, "internal jargon must not reach the UI"
+
+
+def test_the_last_run_time_is_only_ever_the_open_tabs():
+    """#3073: a tab change clears the time, and every later write names the tab it belongs to, so a tab with no time of
+    its own shows a dash and not the tab opened before."""
+    import re
+    from pathlib import Path
+    html = (Path(__file__).resolve().parent.parent.parent / "templates" / "dashboard.html"
+            ).read_text(encoding="utf-8")
+    opened = html.split("function checkDataAsOf(key){", 1)[1].split("fetch(", 1)[0]
+    assert "setLastRun(key, '—')" in opened, "the old tab's time must go before the answer comes"
+    writes = re.findall(r"^.*getElementById\('sync-label'\)\.textContent = .*$", html, re.M)
+    assert len(writes) == 1 and "ACTIVE === key" in writes[0], writes
+    ended = next(line for line in html.splitlines() if "nowStamp())" in line)
+    assert "j.produces" in ended and "ACTIVE" in ended, "a job that ends dates only the boards it draws"
 
 
 def test_template_edits_do_not_need_a_server_restart():

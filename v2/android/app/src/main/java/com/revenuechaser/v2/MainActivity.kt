@@ -55,6 +55,7 @@ import com.revenuechaser.v2.alerts.AlertNotices
 import com.revenuechaser.v2.alerts.AlertWatch
 import com.revenuechaser.v2.alerts.AlertWorker
 import com.revenuechaser.v2.repo.phoneDoor
+import com.revenuechaser.v2.repo.FIRST_LIST
 import com.revenuechaser.v2.repo.FileStore
 import com.revenuechaser.v2.repo.Lane
 import com.revenuechaser.v2.repo.Payload
@@ -972,7 +973,7 @@ fun App(vm: RcViewModel) {
     val listsBusy by vm.lists.refreshing.collectAsState()
     val watchTabsVersion by vm.watchTabsVersion.collectAsState()
     var settingsSection by remember { mutableStateOf<String?>(null) }
-    var watchList by rememberSaveable { mutableStateOf("first") }
+    var watchList by rememberSaveable { mutableStateOf(FIRST_LIST) }
     var watchTab by rememberSaveable { mutableStateOf<String?>(null) }
     var livePicked by rememberSaveable { mutableStateOf("") }
     val liveList = remember(listsParsed, livePicked) { liveListId(listsParsed, livePicked) }
@@ -1792,7 +1793,7 @@ fun App(vm: RcViewModel) {
                                 vm.refreshWatch(watchList)
                                 if (actualWatchId.isNotEmpty()) vm.refreshWatchTab(actualWatchId, watchPart)
                             },
-                            onChoose = { id -> watchList = id.ifEmpty { "first" }; watchTab = null },
+                            onChoose = { id -> watchList = id.ifEmpty { FIRST_LIST }; watchTab = null },
                             // A tab whose numbers could not be read is asked for again when it is pressed again.
                             onTab = { if (it == watchShownTab && watchTabSnap?.problem != null) vm.refreshWatchTab(actualWatchId, watchPart); watchTab = it },
                             onRefreshLists = { vm.refreshLists() },

@@ -27,27 +27,13 @@ def _deepseek_board(monkeypatch):
 
 
 # ── C13 + P5 + C-F1: job messages and exit codes ─────────────────────────────
-def test_cli_run_exits_zero_and_reports_a_peak_stop(rawstore_tmp_db, monkeypatch, capsys):
+def test_cli_run_exits_zero_when_work_is_pending(rawstore_tmp_db, monkeypatch, capsys):
+    """Names with no text leave pending work, which is not a failure (C-F1)."""
     import json as _json
     from revenuechaser.module_relatedness import __main__ as cli
 
     monkeypatch.setattr(engine, "run", lambda **k: {
-        "n": 4, "pending": 6, "next_off_peak": "2026-09-21 01:00",
-        "stopped_reason": "peak"})
-    assert cli.main(["--run"]) == 0          # a peak stop is the normal state: green (C-F1)
-    out = _json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-    assert out["done"] == 4 and out["pending"] == 6
-    assert out["next_off_peak"] == "2026-09-21 01:00"
-    assert out["stopped_reason"] == "peak"
-
-
-def test_cli_run_exits_zero_at_the_cost_cap_and_when_work_is_pending(rawstore_tmp_db, monkeypatch, capsys):
-    """The per-run cost cap and names with no text leave pending work, but not a failure (C-F1)."""
-    import json as _json
-    from revenuechaser.module_relatedness import __main__ as cli
-
-    monkeypatch.setattr(engine, "run", lambda **k: {
-        "n": 4, "pending": 6, "next_off_peak": None})   # cap stop: no stopped_reason
+        "n": 4, "pending": 6})
     assert cli.main(["--run"]) == 0
     out = _json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert out["done"] == 4 and out["pending"] == 6
@@ -58,22 +44,20 @@ def test_cli_run_clean_exits_zero(rawstore_tmp_db, monkeypatch, capsys):
     from revenuechaser.module_relatedness import __main__ as cli
 
     monkeypatch.setattr(engine, "run", lambda **k: {
-        "n": 5, "pending": 0, "next_off_peak": None})
+        "n": 5, "pending": 0})
     assert cli.main(["--run"]) == 0
     out = _json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-    assert out["n"] == 5 and out["pending"] == 0
+    assert out["done"] == 5 and out["pending"] == 0
 
 
-def test_dashboard_runner_raises_jobmessage_for_stopped_or_pending_work(monkeypatch):
+def test_dashboard_runner_raises_jobmessage_for_pending_work(monkeypatch):
     from revenuechaser.app import jobs, runners
 
     monkeypatch.setattr(engine, "run", lambda **k: {
-        "n": 4, "pending": 6, "next_off_peak": "2026-09-21 01:00",
-        "stopped_reason": "peak", "companies": [], "peers": {}})
+        "n": 4, "pending": 6, "companies": [], "peers": {}})
     with pytest.raises(jobs.JobMessage) as exc:
         runners.run_relatedness(None, no_fetch=False)
-    msg = str(exc.value)
-    assert "4" in msg and "6" in msg and "2026-09-21 01:00" in msg
+    assert str(exc.value) == "4 profiled, 6 pending"
 
 
 def test_dashboard_runner_refresh_with_pending_work_does_not_raise(monkeypatch):
@@ -81,8 +65,7 @@ def test_dashboard_runner_refresh_with_pending_work_does_not_raise(monkeypatch):
     from revenuechaser.app import jobs, runners
 
     monkeypatch.setattr(engine, "run", lambda **k: {
-        "n": 4, "pending": 6, "next_off_peak": None,
-        "stopped_reason": "peak", "companies": [], "peers": {}})
+        "n": 4, "pending": 6, "companies": [], "peers": {}})
     path = runners.run_relatedness(None, no_fetch=True)   # must not raise jobs.JobMessage
     assert path == runners.RELATEDNESS_LATEST
 

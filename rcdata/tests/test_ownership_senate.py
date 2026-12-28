@@ -119,3 +119,56 @@ def test_a_report_cut_twice_through_the_proxy_ends_the_asking_but_not_the_run(sr
     with serving.open_read("ownership") as con:
         assert con.execute("SELECT status FROM senate_ptr ORDER BY filing_date").fetchall() == [("paper",),
                                                                                               ("missing",)]
+
+
+def _refuse(request):
+    return 403, b"Access Denied", {}
+
+
+@pytest.mark.parametrize("path", ["/search/home/", "/search/report/data/"])
+def test_a_search_refused_twice_is_a_failed_check(src, path):
+    """#3195: the run ended ``unchanged`` with today's ``checked_on``, so a dead source read as a quiet one."""
+    _run("2026-11-30")
+    src.routes.insert(0, (path, _refuse, 200, {}))
+    row = _run("2026-12-01")
+    assert row["result"] == "failed" and "403" in row["note"]
+
+
+def test_a_search_refused_once_waits_agrees_again_and_goes_on(src):
+    answers = [(403, b"Access Denied", {}), (200, json.dumps({"recordsTotal": 2, "data": [PTR_ROW, PAPER_ROW]}).encode(), {})]
+    src.routes.insert(0, ("/search/report/data/", lambda r: answers.pop(0), 200, {}))
+    assert _run("2026-11-30")["result"] == "changed" and answers == []
+    assert len([c for c in src.requests if c.method == "POST" and b"prohibition_agreement" in c.content]) == 2
+
+
+@pytest.mark.parametrize("answer", [_refuse, lambda r: (200, b"<html>", {})])
+def test_a_new_year_without_an_answer_fails_and_the_old_years_reports_are_typed(src, answer):
+    """In January the run searches two years. The old one's new files read as unchanged the next day."""
+    old = json.dumps({"recordsTotal": 2, "data": [PTR_ROW, PAPER_ROW]}).encode()
+    src.routes.insert(0, ("/search/report/data/", lambda r: (200, old, {}) if b"2026" in r.content else answer(r), 200, {}))
+    assert _run("2027-01-05")["result"] == "failed"
+    src.routes.pop(0)
+    empty = json.dumps({"recordsTotal": 0, "data": []}).encode()
+    src.routes.insert(0, ("/search/report/data/", lambda r: (200, old if b"2026" in r.content else empty, {}), 200, {}))
+    assert _run("2027-01-06")["result"] == "changed"
+    with serving.open_read("ownership") as con:
+        assert con.execute("SELECT count(*) FROM senate_ptr WHERE status = 'ok'").fetchall() == [(3,)]
+
+
+def test_a_backfill_whose_later_search_breaks_is_a_failed_check(src):
+    """Its missing years are asked by no daily run, so a note alone would lose them."""
+    old = json.dumps({"recordsTotal": 2, "data": [PTR_ROW, PAPER_ROW]}).encode()
+    src.routes.insert(0, ("/search/report/data/", lambda r: (200, old if b"2025" in r.content else b"<html>", {}), 200, {}))
+    row = base.run_request({"dataset": senate.NAME, "params": {"mode": "backfill", "from": "2025-01-01",
+                                                               "to": "2026-11-30"}}, sleep=lambda s: None)
+    assert row["result"] == "failed" and (senate.parquet_dir() / "year=2025" / "part-0.parquet").exists()
+
+
+def test_a_backfill_whose_search_is_refused_still_types_the_stored_years(src):
+    _run("2026-11-30")
+    part = senate.parquet_dir() / "year=2026" / "part-0.parquet"
+    part.unlink()
+    src.routes.insert(0, ("/search/home/", _refuse, 200, {}))
+    row = base.run_request({"dataset": senate.NAME, "params": {"mode": "backfill", "from": "2026-01-01",
+                                                               "to": "2026-11-30"}}, sleep=lambda s: None)
+    assert row["result"] == "failed" and part.exists()

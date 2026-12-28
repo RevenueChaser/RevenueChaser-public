@@ -219,7 +219,7 @@ export const WIDGETS: readonly Widget[] = [
     title: 'Co-movement',
     scope: 'TIGHTEST CLUSTERS',
     description: 'The twelve significant clusters whose members move together most, with the last residual move.',
-    honestScope: 'Significant clusters only; the catch-all cluster of each cut is left out.',
+    honestScope: 'Significant clusters only; the catch-all cluster of each level is left out, and a cluster that is the same at two levels stands once.',
     select: (data) => ({
       kind: 'table',
       sort: { key: 'corr', direction: 'desc' },
@@ -238,7 +238,7 @@ export const WIDGETS: readonly Widget[] = [
         id: String(g.cluster_id),
         cells: {
           label: text(g.cluster_label),
-          cut: text(g.cut) === null ? null : `${String(g.cut)}-day cut`,
+          cut: text(g.cut_word),
           n: num(g.cluster_n),
           corr: num(g.mean_corr),
           residual: num(g.last_residual_pct),
@@ -344,7 +344,7 @@ export const STRESS_WIDGET: Widget = {
   scope: 'CFTC · RATES + ENERGY',
   description:
     'How crowded speculative futures positioning is against its own last 104 weeks: rates and energy legs, one regime.',
-  honestScope: 'Weekly CFTC positions (Tuesday, published Friday); size of positioning, not direction; not a signal.',
+  honestScope: 'CFTC positions, the newest report of each week; size of positioning, not direction; not a signal.',
   select: (data) => {
     const part = obj(data);
     const legRows = list(part.legs).map(obj).map((leg) => ({
@@ -633,12 +633,11 @@ export const BOARDS_WIDGET: PartWidget = {
         if (id === 'swing') {
           const value = clampPart(text(t.regime) ?? MISSING);
           if (t.spy_missing === true) return { id, label, value, comparison: `SPY bar missing · ${day(t.as_of)}` };
-          const stale = t.spy_stale === true ? ' · SPY bar stale' : '';
           return {
             id,
             label,
             value,
-            comparison: `SPY ${fmt(num(t.spy_price), 2)} vs 200-day ${fmt(num(t.spy_sma200), 2)} · ${day(t.as_of)}${stale}`,
+            comparison: `SPY ${fmt(num(t.spy_price), 2)} vs 200-day ${fmt(num(t.spy_sma200), 2)} · ${day(t.as_of)}`,
           };
         }
         if (id === 'sector') {

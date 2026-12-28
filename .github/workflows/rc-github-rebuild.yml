@@ -5,7 +5,7 @@
 # `bin/rc-github-rebuild fetch TAG`. Nothing here swaps anything live, and no secret is used (a build fetches nothing).
 # Runs here, on this repo's public runner (avo, 17 Nov 2026 23:44: "kendi repomuzun runner'inda"); the bundle and
 # the result are prereleases of this repo, so public: the market data, and the ops.sqlite copy with the watchlists.
-# Runbook: claude-coordinator vault-memory/reference/rc-github-rebuild.md
+# Runbook: claude-coordinator repos/revenuechaser/store_all/docs/rc-github-rebuild.md
 name: rc-github-rebuild
 run-name: "rc-github-rebuild ${{ inputs.kind }} (${{ inputs.tag }})"
 on:

@@ -4,6 +4,9 @@ Single old→new map for the Classification data-model refactor
 (`docs/classification_design.md`, data model). Keep this file in sync with
 `core/rawstore.py` `MANIFEST`.
 
+> **#860, 15 Nov 2026:** `raw.duckdb` and `edgar.duckdb` are gone. A name below that `MANIFEST` no longer holds is kept
+> only as history; the tables of today and their files are in [`data_architecture.md`](data_architecture.md).
+
 ## Tables
 
 | Old | New | Note |
@@ -35,4 +38,4 @@ Single old→new map for the Classification data-model refactor
 ## Status
 
 Phase-by-phase status history (renames, merges, Phases 0-6) moved to the private notes
-(`notes/glossary/glossary-status-history.md`). The tables above are the current map.
+(`notes/glossary/glossary-status-history.md`). The tables above are the map of that refactor.
