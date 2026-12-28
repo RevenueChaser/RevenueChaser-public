@@ -60,6 +60,7 @@ from __future__ import annotations
 
 import bisect
 import itertools
+from collections import Counter
 from datetime import date
 
 from ....core.providers import sec_edgar
@@ -1595,6 +1596,54 @@ def _eps_rows(facts: dict, index: _Index) -> list[dict]:
     return out
 
 
+def _year_records(facts: dict, non_usd: set[str]) -> tuple[list[tuple[dict, dict]], list[dict]]:
+    """``(annual, sheets)``: each annual record with the facts it was read from, its balances of the day the year ended
+    (#3141), and the balance sheets of another day that gave way to those, as records of their own day.
+
+    A record is keyed by the calendar year and takes the balance filed last in it: Lifecore's year to May 2020 had the
+    balance sheet of 29 November 2020, after it moved its year end, and Tyson's of 2018 one of December. A year whose
+    own balance sheet nobody filed keeps what it has (ServiceNow's of June 2011, before its listing)."""
+    annual = sec_edgar.extract_annual(facts, non_usd)
+    year_end: dict[str, str] = {}
+    for rec in annual:
+        ends, starts = rec["period_ends"], rec.get("period_starts") or {}
+        flows = Counter(ends[f] for f in starts if f in ends)
+        day = max(flows, key=lambda e: (flows[e], e), default=None)
+        if day and any(_off(day, e) for f, e in ends.items() if f not in starts):
+            year_end[rec["fiscal_year"]] = day
+    if not year_end:
+        return [(rec, facts) for rec in annual], []
+
+    def stays(f: dict) -> bool:
+        day = None if f.get("start") else year_end.get(sec_edgar._year_key(f.get("end") or ""))
+        return day is None or not _off(day, f["end"])
+
+    gaap = {concept: {**(body or {}), "units": {unit: [f for f in items or [] if stays(f)]
+                                                for unit, items in ((body or {}).get("units") or {}).items()}}
+            for concept, body in sec_edgar._gaap(facts).items()}
+    own = {**facts, "facts": {**facts["facts"], "us-gaap": gaap}}
+    at_year_end = {rec["fiscal_year"]: rec for rec in sec_edgar.extract_annual(own)}
+    out, sheets = [], []
+    for rec in annual:
+        year, sheet = rec["fiscal_year"], rec["period_ends"].get("total_assets")
+        if year not in year_end or (at_year_end.get(year) or {}).get("total_assets") is None:
+            out.append((rec, facts))
+            continue
+        out.append((at_year_end[year], own))
+        if _off(year_end[year], sheet):
+            starts = rec.get("period_starts") or {}
+            same = [f for f, (concepts, unit) in sec_edgar.CONCEPTS.items() if rec.get(f) is not None and f not in starts
+                    and (rec["period_ends"].get(f) or _annual_end(facts, rec, concepts, unit)) == sheet]
+            sheets.append({"period": sheet, **{f: rec[f] for f in same}, **{
+                k: {f: v for f, v in (rec.get(k) or {}).items() if f in same} for k in ("filed", "accn")}})
+    return out, sheets
+
+
+def _off(year_end: str, day: str) -> bool:
+    """True when ``day`` is not the year's end, a 52/53-week filer's few days aside."""
+    return abs(_gap(year_end, day)) > sec_edgar._SAME_YEAR_DAYS
+
+
 def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict], dict, dict]:
     """``(rows, company, counts)`` of one company's ``companyfacts`` answer (no stamps: the caller adds them).
 
@@ -1622,13 +1671,16 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     facts = _drop_misdated_debt(_whole_revenue(_right_misdated_quarters(_date_the_year(facts))))
     index = _Index(facts)
     non_usd: set[str] = set()
-    annual = sec_edgar.extract_annual(facts, non_usd)
+    annual, sheets = _year_records(facts, non_usd)
     quarterly = sec_edgar.extract_quarterly(facts, non_usd)
     rows: list[dict] = []
-    for rec in annual:
-        rows += _rows_of(facts, rec, ANNUAL, index, counts, ifrs)
+    for rec, read_from in annual:
+        rows += _rows_of(read_from, rec, ANNUAL, index, counts, ifrs)
     for rec in quarterly:
         rows += _rows_of(facts, rec, QUARTERLY, index, counts, ifrs)
+    held = {(r["field"], r["period_end"]) for r in rows if r["period_type"] == QUARTERLY}
+    rows += [r for rec in sheets for r in _rows_of(facts, rec, QUARTERLY, index, counts, ifrs)
+             if (r["field"], r["period_end"]) not in held]
     _widen_year_da(rows, index)
     rows = _year_end_debt(rows)
     rows += _ytd_rows(quarterly, index, counts)
