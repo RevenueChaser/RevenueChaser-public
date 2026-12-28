@@ -574,9 +574,9 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
         limit: int | None = None, usd_cap: float | None = None, run_id: str | None = None,
         provider: str = NO_WRITER, max_calls: int | None = None, model: str | None = None) -> dict:
     """A Fetch of the profiles and scores. It calls no model since #1520 (#2257 F7): the profiles are the SEC reading
-    service's answers. ``usd_cap`` and ``max_calls`` are accepted for the callers and reach nothing (#2369); ``run_id``
-    is stamped on the run's record (``record.py``); ``limit`` slices the names. ``provider`` / ``model`` name the writer
-    the payload reports and the staleness check compares (``None``: ``config.default_writer()``). Mixed writers (avo, 11 Nov 2026): every
+    service's answers. ``usd_cap``, ``run_id`` and ``max_calls`` are accepted for the callers and reach nothing
+    (#2369); ``limit`` slices the names. ``provider`` / ``model`` name the writer the payload reports and the
+    staleness check compares (``None``: ``config.default_writer()``). Mixed writers (avo, 11 Nov 2026): every
     writer's current profile is shown and scored; each company names its writer."""
     provider = provider or config.default_writer()
     if no_fetch:
@@ -592,20 +592,13 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
     with job_lock.acquire("relatedness", wait=0) as got:
         if not got:
             raise AlreadyRunning("Another Relatedness run is already in progress.")
-        read_from = board_record.builds()
         payload = _run(False, tickers, limit, provider=provider, model=model)
         # Decision F (avo, 16 Nov 2026): a whole-board Fetch keeps its peer scores in the store. A sliced run scored
         # a subset only, and syncing it would retire every other pair.
         if tickers is None and not limit:
-            _keep_scores(payload.get("peers") or {}, read_from, run_id)
+            from . import store
+            store.save_scores(payload.get("peers") or {})
         return payload
-
-
-def _keep_scores(peers: dict[str, list[dict]], read_from: dict, run_id: str | None = None) -> None:
-    """The run's scores, as the table of the last run and in the record of the runs (#3019)."""
-    from . import record, store
-    store.save_scores(peers)
-    record.write(peers, read_from=read_from, run_id=run_id or ledger.new_run_id())
 
 
 def score(only_if_new: bool = True, provider: str = NO_WRITER, model: str | None = None) -> dict:
@@ -632,6 +625,7 @@ def score(only_if_new: bool = True, provider: str = NO_WRITER, model: str | None
     that scored first makes this step skip, and a Refresh writes no ``relatedness_scores`` row. It holds the board's
     job lock, as a Fetch does, because it writes.
     """
+    from . import record, store
     provider = provider or config.default_writer()
     with job_lock.acquire("relatedness", wait=0) as got:
         if not got:
@@ -644,7 +638,8 @@ def score(only_if_new: bool = True, provider: str = NO_WRITER, model: str | None
                 return {**cached, "skipped": "no profile is newer than the saved payload"}
         read_from = board_record.builds()
         payload = _run(True, None, None, provider=provider, model=model, write=True)
-        _keep_scores(payload.get("peers") or {}, read_from)
+        store.save_scores(payload.get("peers") or {})
+        record.write(payload, read_from=read_from, run_id=ledger.new_run_id())        # the Fetch's: ``run_relatedness``
         return payload
 
 

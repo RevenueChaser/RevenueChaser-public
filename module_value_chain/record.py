@@ -2,7 +2,8 @@
 
 ``chain_mentions`` holds the last sync only. After a Fetch its links are compared with what the record last said of each, and
 the ones that differ get a row; the first time all of them do. So a change that no record followed (a re-slice by hand, a
-Fetch that ended before this step) is written by the next one.
+Fetch that ended before this step) is written by the next one. These are the stored links, more than the board shows:
+``engine._board_payload`` leaves out filers outside the universe, excluded security types and unnamed parties at each render.
 """
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ FIELDS = ("dst_name", "dst_ticker", "snippet", "filed", "share_pct", "source", "
 
 
 def _stored() -> dict[tuple, dict]:
-    """The served links by key. A row stored before the counterparty column (#2371) gets its key here."""
+    """The stored links of the served relations by key. A row stored before the counterparty column (#2371) gets its key here."""
     marks = ", ".join("?" * len(config.SERVED_RELATIONS))
     out: dict[tuple, dict] = {}
     for r in rawstore.query(f"SELECT * FROM chain_mentions WHERE relation IN ({marks}) ORDER BY ALL",

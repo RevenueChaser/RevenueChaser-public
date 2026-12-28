@@ -1659,7 +1659,7 @@ MANIFEST.update(swing_record=_daily_record_of("swing_scores"), fundamentals_reco
 # The three boards that record in another shape (#3019). Additive too, append-only and first write wins.
 MANIFEST.update(
     # The companies Chart Setups listed on a session, a row a setup, with the figures its rules read. The board has no file
-    # of its own. A setup without a row on a recorded session had no match. Writer: ``module_chart_setups/record.py``.
+    # of its own. A name without a row had no match, or no bar of the session. Writer: ``module_chart_setups/record.py``.
     chart_setups_record={
         "db": "forecast", "history": True, "history_mode": "session_snapshot", "key": ["session_date", "setup", "ticker"],
         "columns": ["session_date DATE", "setup TEXT", "ticker TEXT", "name TEXT", "sector TEXT", "industry TEXT",
@@ -1669,8 +1669,8 @@ MANIFEST.update(
                     "high252 DOUBLE", "rule_version TEXT", *_RECORD_STAMP, "PRIMARY KEY (session_date, setup, ticker)"],
         "kind": "tabular", "write": "append", "sources": [],
     },
-    # Every change of a ``chain_mentions`` link the board serves; ``change`` is first (it stood when the record began), added,
-    # changed or removed. The links of a moment are the newest row of each key up to it, without the removed ones.
+    # Every change of a stored ``chain_mentions`` link; ``change`` is first (it stood when the record began), added, changed or
+    # removed. The links of a moment are the newest row of each key up to it, without the removed ones; the board shows fewer.
     # Writer: ``module_value_chain/record.py``.
     value_chain_record={
         "db": "value_chain", "history": True, "history_mode": "change_history",

@@ -1419,11 +1419,12 @@ def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = Non
 
     ``keep_v2``: v1's page draws itself inside a GET. That writes the page alone; v2's files are a dashboard job's.
     """
-    from revenuechaser.module_relatedness import engine, report, v2_split
+    from revenuechaser.module_relatedness import engine, record, report, v2_split
     from revenuechaser.module_relatedness import settings as rel_settings
 
     # The model is a parameter (PR 362 review S1): a Refresh and a Save beside a Fetch never change a module default.
     provider, model = rel_settings.writer()[0], rel_settings.chosen_model()
+    read_from = {} if no_fetch else board_record.builds()
     try:
         # One id per Fetch (jobs.py:97): its result history header (#388). A Refresh records nothing.
         payload = engine.run(no_fetch=no_fetch, run_id=None if no_fetch else _freeze_run_id(),
@@ -1439,6 +1440,8 @@ def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = Non
                  # ``rel-head``: what v1's page shows around the rows.
                  extras=None if keep_v2 else {**report.detail_parts(payload), **v2_widget_parts.relatedness(payload),
                                               **v2_split.head_part(payload)}, keep_v2=keep_v2)
+    if not no_fetch:                      # last step of a Fetch: a record that fails never costs the board (#3019)
+        record.write(payload, read_from=read_from, run_id=_freeze_run_id())
     # A Fetch that left work pending is not a silent success: say what is done and what waits.
     # A Refresh (v1's GET, v2's job) stores nothing in the board's database and must never raise (C-F6), so the
     # job message is Fetch-only.

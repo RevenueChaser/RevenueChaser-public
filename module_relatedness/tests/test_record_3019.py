@@ -1,4 +1,4 @@
-"""The record of Relatedness's runs (#3019): every company's peers, of each whole-board run that changed a score."""
+"""The record of Relatedness's runs (#3019): every company's peers, of each Fetch that changed a score."""
 from __future__ import annotations
 
 import json
@@ -6,25 +6,37 @@ from types import SimpleNamespace
 
 import pytest
 
+from revenuechaser.app import runners
 from revenuechaser.core import board_record, ledger, rawstore
-from revenuechaser.module_relatedness import config, engine
+from revenuechaser.module_relatedness import config, engine, report, v2_split
 from revenuechaser.rcdata.tests import fund_store, prices_store
 
 FIRST = {"AAA": [{"peer": "BBB", "score": 0.42, "percentile": 99.0}], "BBB": [{"peer": "AAA", "score": 0.42}], "LONE": []}
 
 
 @pytest.fixture(autouse=True)
-def stores(rawstore_tmp_db, monkeypatch):
+def stores(rawstore_tmp_db, monkeypatch, tmp_path):
     clock = iter(range(1, 100))
     prices_store.put_bars([{"ticker": t, "session_date": "2026-12-23", "close": 1.0} for t in ("AAA", "BBB")])
     fund_store.put_companies([("AAA", "0000000001")])
     monkeypatch.setattr(board_record, "time", SimpleNamespace(time=lambda: float(next(clock))))     # one tick a record
+    monkeypatch.setattr(runners, "RELATEDNESS_JSON", tmp_path / "relatedness.json")
+    monkeypatch.setattr(runners, "RELATEDNESS_PEERS_DIR", tmp_path / "peers" / "peers")
+    monkeypatch.setattr(runners, "_write_board", lambda *a, **k: a[0])
+    monkeypatch.setattr(runners, "_freeze_run_id", lambda: "r")
+    monkeypatch.setattr(report, "render_relatedness_board", lambda payload: ("<html></html>", None))
+    monkeypatch.setattr(report, "detail_parts", lambda payload: {})
+    monkeypatch.setattr(v2_split, "head_part", lambda payload: {})
     ledger.take_notes()
 
 
-def _fetch(monkeypatch, peers, **kw):
-    monkeypatch.setattr(engine, "_run", lambda *a, **k: {"n": len(peers), "peers": peers})
-    engine.run(no_fetch=False, provider="evren", run_id="r", **kw)
+def _payload(peers, similarity="embedding"):
+    return {"n": len(peers), "companies": [], "peers": peers, "similarity": similarity, "score_rule": config.SCORE_RULE}
+
+
+def _fetch(monkeypatch, peers, no_fetch=False, **kw):
+    monkeypatch.setattr(engine, "run", lambda **k: _payload(peers, **kw))
+    runners.run_relatedness(None, no_fetch=no_fetch)
 
 
 def _rows():
@@ -53,14 +65,28 @@ def test_a_row_says_which_company_run_and_rule_it_came_from(monkeypatch):
     assert ledger.take_notes() == ["Recorded the peers of 3 companies on Relatedness."]
 
 
-def test_a_sliced_run_and_one_that_scored_nothing_are_not_recorded(monkeypatch):
-    _fetch(monkeypatch, FIRST, tickers=["AAA"])
-    _fetch(monkeypatch, FIRST, limit=1)
+def test_scores_made_without_the_embedder_carry_a_rule_of_their_own(monkeypatch):
+    _fetch(monkeypatch, FIRST, similarity="tags")
+    assert {r["rule_version"] for r in rawstore.query("SELECT * FROM relatedness_record", db="relatedness")} == {
+        config.SCORE_RULE + "/tags"}
+
+
+def test_a_record_that_fails_comes_after_the_board(monkeypatch):
+    done = []
+    monkeypatch.setattr(runners, "_write_board", lambda *a, **k: done.append("board"))
+    monkeypatch.setattr(board_record, "companies", lambda tickers: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        _fetch(monkeypatch, FIRST)
+    assert done == ["board"]
+
+
+def test_a_refresh_and_a_run_that_scored_nothing_are_not_recorded(monkeypatch):
+    _fetch(monkeypatch, FIRST, no_fetch=True)
     _fetch(monkeypatch, {"AAA": [], "BBB": []})
     assert _rows() == []
 
 
 def test_the_rescoring_by_hand_is_recorded_too(monkeypatch):
-    monkeypatch.setattr(engine, "_run", lambda *a, **k: {"peers": FIRST})
+    monkeypatch.setattr(engine, "_run", lambda *a, **k: _payload(FIRST))
     engine.score(only_if_new=False)
     assert len(_rows()) == 3
