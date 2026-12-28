@@ -358,6 +358,13 @@ def test_a_share_count_is_corrected_only_where_it_is_proven_wrong(monkeypatch, h
     assert {k for kind, k in named if kind == "value_row_replaced"} == {
         f"5 {gme}", f"7 {msft}", f"7 {bfb}"}
     assert "9 holdings whose share count was wrong by 300 times or more" in row["note"]
+    # #3167: what a screen marks. Filer 5's two BF-B lines are one row; the note has no ticker.
+    fixed = {(r["cik"][-1], r["ticker"]): (r["how"], r["shares"], r["value"], r["filed_shares"], r["filed_value"])
+             for r in read.corrected_13f()}
+    assert fixed[("6", "MSFT")] == ("swapped", 100.0, 40_000.0, 40_000.0, 100.0)
+    assert fixed[("5", "MSFT")] == ("shares", 100.0, 40_000.0, 100_000.0, 40_000.0)
+    assert fixed[("7", "MSFT")] == ("value", 350.0, 140_000.0, 350.0, 140.0)
+    assert len(fixed) == 9
 
 
 def test_the_quarters_around_it_say_whether_the_count_or_the_value_is_wrong(monkeypatch, http_mock):
@@ -484,6 +491,14 @@ def test_a_line_some_times_off_its_price_is_corrected_where_the_filer_shows_the_
     assert {(k, key.split("|")[0]) for k, key in _issues() if k.endswith("_row_replaced")} == {
         ("share_row_replaced", "2000007"), ("value_row_replaced", "2000008"), ("share_row_replaced", "2000009")}
     assert "3 holdings 3 to 300 times from the 13F's own price" in row["note"]
+    fixed = read.corrected_13f(["MSFT"])
+    assert [(r["cik"], r["period"], r["how"], r["shares"], r["value"], r["filed_shares"], r["filed_value"])
+            for r in fixed] == [
+        ("2000007", Q3, "near shares", 100.0, 40_000.0, 2_000.0, 40_000.0),
+        ("2000008", Q3, "near value", 100.0, 40_000.0, 100.0, 600_000.0),
+        ("2000009", Q3, "near shares", 100.0, 40_000.0, 10_000.0, 40_000.0)]
+    assert read.corrected_13f(cik="0002000008") == [fixed[1]]
+    assert read.corrected_13f(["AAPL"]) == [] == read.corrected_13f(["MSFT"], start="2026-12-31")
 
 
 def test_a_split_of_just_under_two_to_one_in_price_is_read_on_both_share_bases(monkeypatch, http_mock):

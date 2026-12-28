@@ -125,6 +125,63 @@ def test_the_detail_parts_hold_every_full_row_and_its_charts_numbers(out):
     assert detail[v2_split.bucket_key("T0")]["series"]["T0"]["price"] is None
 
 
+# ── the numbers the build corrected (#3167) ──
+
+def _line(cik, period, shares, value, filed_shares, filed_value, name=None):
+    return {"ticker": "T1", "period": period, "cik": cik, "filer_name": name, "how": "shares", "shares": shares,
+            "value": value, "filed_shares": filed_shares, "filed_value": filed_value}
+
+
+def _corrected(monkeypatch, *lines):
+    """The board with these corrected lines of T1: 200 shares and $2,000 in Q1, 221 and $2,210 in Q2."""
+    totals, meta, enrichment = _board()
+    enrichment["T1"]["corrected"] = list(lines)
+    _, head, parts = _files(report.export_sec13f_dashboard(totals, meta, enrichment, filename="sec_13f_latest.html"))
+    fixed = {}
+    for pack in [head["first"], *(p for k, p in parts.items() if k.startswith("ix-"))]:
+        for col, rows in pack["fixed"].items():
+            fixed.setdefault(col, []).extend(pack["ticker"][i] for i in rows)
+    return fixed, {t: v for k, p in parts.items() if k.startswith("rows-") for t, v in p["corrected"].items()}
+
+
+def test_a_total_is_marked_from_a_twentieth_of_it_on_corrected_lines(out, monkeypatch):
+    at, under = _line("1", Q1, 10.0, 90.0, 9000.0, 90.0), _line("2", Q2, 11.0, 100.0, 9000.0, 100.0)
+    fixed, lists = _corrected(monkeypatch, at, under)
+    assert fixed == {f"sh_{Q1}": ["T1"]} and list(lists) == ["T1"]
+    assert [(x["title"], x["rows"]) for x in lists["T1"]] == [
+        ("Corrected lines, 2026 Q1", [["CIK 1", report._fmt_shares(9000.0), "shares", report._fmt_shares(10.0)]])]
+    assert lists["T1"][0]["note"].startswith("5% of the shares rests on lines of 1 filer that the build corrected")
+
+
+def test_the_value_is_marked_only_in_the_quarter_it_is_of(out, monkeypatch):
+    fixed, lists = _corrected(monkeypatch, _line("1", Q1, 5.0, 1000.0, 5.0, 9e6), _line("2", Q2, 5.0, 1105.0, 5.0, 9e6))
+    assert fixed == {"value": ["T1"]}                       # the row's Value is Q2's; Q1's stands in the opened row
+    assert [x["title"] for x in lists["T1"]] == ["Corrected lines, 2026 Q2", "Corrected lines, 2026 Q1"]
+
+
+def test_the_list_has_both_columns_of_a_swapped_line_and_ten_filers(out, monkeypatch):
+    swapped = _line("1", Q2, 100.0, 1000.0, 1000.0, 100.0, "Big & Co")
+    fixed, lists = _corrected(monkeypatch, *(_line(str(i), Q2, 1.0, float(i), 900.0, float(i)) for i in range(2, 13)),
+                              swapped)
+    [quarter] = lists["T1"]
+    assert fixed == {f"sh_{Q2}": ["T1"], "value": ["T1"]} and len(quarter["rows"]) == 11
+    assert quarter["rows"][:2] == [["Big & Co", report._fmt_shares(1000.0), "shares", report._fmt_shares(100.0)],
+                                   ["Big & Co", report._fmt_money(100.0), "value", report._fmt_money(1000.0)]]
+    assert "rest on lines of 12 filers" in quarter["note"] and quarter["note"].endswith("The largest 10 filers are shown.")
+
+
+def test_corrected_lines_that_cannot_be_read_mark_nothing(monkeypatch):
+    from revenuechaser.module_sec_13f import enrich
+    row = _line("1", Q1, 1.0, 1.0, 2.0, 1.0)
+    monkeypatch.setattr(ownership, "sec13f_corrected", lambda tickers, start: {"T1": [row]})
+    assert enrich._corrected(["T1"]) == {"T1": [row]}
+
+    def broken(*a):
+        raise OSError("no ownership store")
+    monkeypatch.setattr(ownership, "sec13f_corrected", broken)
+    assert enrich._corrected(["T1"]) == {}
+
+
 # ── a type's charts ──
 
 def test_a_types_part_has_the_numbers_of_v1s_three_figures(monkeypatch):

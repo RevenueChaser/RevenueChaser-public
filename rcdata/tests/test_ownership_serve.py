@@ -27,7 +27,8 @@ PER_QUARTER = ("_px", "_ratio", "_held", "_cp", "_m_hist", "_m_cur", "sec13f_cus
 
 
 SERVED_13F = {"sec13f_filer_period": "cik, period", "sec13f_cusip_map": "cusip, period",
-              "sec13f_ticker_period": "ticker, period", "sec13f_periods": "period"}
+              "sec13f_ticker_period": "ticker, period", "sec13f_periods": "period",
+              "sec13f_corrected": "ticker, period, cik"}
 
 
 SUMMER_SET, SPRING_SET = "01jun2026-31aug2026_form13f.zip", "01mar2026-31may2026_form13f.zip"

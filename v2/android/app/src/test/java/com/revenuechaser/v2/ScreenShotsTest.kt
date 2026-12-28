@@ -1571,6 +1571,13 @@ class ScreenShotsTest {
         capture()
     }
 
+    /** Totals on lines the build corrected: dotted lines, and the lines themselves as filed and as used (#3167). */
+    @Test fun sec13fDetailCorrected() {
+        shot { F13Sheet("BRIO") }
+        compose.onNodeWithText("CORRECTED LINES, 2026 Q3").performScrollTo()
+        capture()
+    }
+
     /** A quarter still arriving: a pale bar and a dashed line. */
     @Test fun sec13fDetailCharts() {
         shot { F13Sheet("ALDR") }
