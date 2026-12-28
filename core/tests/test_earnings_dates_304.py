@@ -1,4 +1,5 @@
-"""#304: the cards' next earnings date comes from the stored D26 calendar, Yahoo's value only when the store has none."""
+"""#304: the cards' next earnings date comes from the store (the options layer, then ``fundamentals.earnings_event``),
+Yahoo's value only when the store has none."""
 from __future__ import annotations
 
 from datetime import date, datetime, timezone

@@ -1,4 +1,4 @@
-"""Debt-free inference for the Fundamentals board (#737).
+"""Debt-free inference for the Fundamentals and Asymmetric Growth boards (#737, #1001).
 
 avo's decision, 13 Nov 2026, "A: Borçsuz say": a company that tags **no** debt line at all on its balance sheet
 and reports no positive interest expense is counted debt-free, so the leverage rule and ROIC become known instead
@@ -41,15 +41,17 @@ as written and as #264 / #825 read a zero everywhere else -- 1 name in 2,148, a 
 one printed.
 
 **What is left.** One name of the 289, PCAR, tags no debt at all and reports no interest expense; only
-``InterestPaid`` (692.8 m) betrays it, and 49 of the 307 paid some interest (MNST 5.3 m, CPRT 1.9 m), so a rule on
-interest *paid* needs a threshold, a measured reason and avo's decision. It is deliberately not invented here, and
-PCAR passes no gate, so its reading reaches no card.
+``InterestPaid`` (692.8 m) betrays it, and 49 of the 307 paid some interest (MNST 5.3 m, CPRT 1.9 m). On the
+Fundamentals board PCAR passes no gate, so its reading reaches no card; Asymmetric Growth makes a card for every scored
+name and shows it as net cash. avo decided on 27 Dec 2026 that a company that paid material interest is not debt-free
+(#2994), but the store does not hold interest *paid*: the rule waits for that field in the SEC facts.
 
 **What this cannot see.** ``interest_expense`` reads ``InterestExpense`` and its three neighbours
 (``core/providers/sec_edgar.py``). A bank or an insurer writes interest under other labels (deposit interest,
 policyholder credits), so one of them could come through here with neither a debt tag nor an interest figure. The
 Fundamentals board never scores them: ``config.EXCLUDED_SECTORS`` drops Financial Services and Real Estate before
-EDGAR is read (``pipeline._compute_row``). That exclusion, not this module, is what keeps them out.
+EDGAR is read (``pipeline._compute_row``). Asymmetric Growth scores them and asks this module only for the other
+sectors (``engine.score_ticker``, #2994). Those two exclusions, not this module, are what keep them out.
 """
 from __future__ import annotations
 

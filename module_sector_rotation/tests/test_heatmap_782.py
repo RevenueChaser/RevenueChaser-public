@@ -79,6 +79,27 @@ def test_the_payload_is_the_sp500_and_avos_lists_stocks_only(monkeypatch):
     assert data["universes"][0]["id"] == "sp500"             # the default (avo: "Sp500")
 
 
+def test_a_company_with_two_share_classes_is_drawn_at_each_class_s_own_cap(monkeypatch):
+    """#3047: each class at the whole company's cap made Communication Services 14.13 % of the map; it is 9.79 %."""
+    from revenuechaser.core import spine_reads, universe
+    from revenuechaser.module_watchlists import store
+    from revenuechaser.rcdata import read
+    newest = date(2026, 11, 16)
+    caps = {"GOOG": (1.6e12, 3.4e12), "GOOGL": (1.8e12, 3.4e12), "META": (6e11, 6e11)}
+    monkeypatch.setattr(universe, "_universe_ids", lambda: [
+        {"ticker": t, "name": t, "sector": "Communication Services", "security_type": "common"} for t in caps])
+    monkeypatch.setattr(spine_reads, "my_universe_tickers", lambda: None)
+    monkeypatch.setattr(spine_reads, "latest_market", lambda tickers: {
+        t: {"ticker": t, "price": 1.0, "market_cap": caps[t][0], "issuer_market_cap": caps[t][1]} for t in tickers})
+    monkeypatch.setattr(read, "membership", lambda index=None, **_k: [{"ticker": t} for t in caps])
+    monkeypatch.setattr(store, "lists", lambda: [])
+    monkeypatch.setattr(read, "ticker_bars", lambda tickers, **_k: _bars(tickers, newest))
+    data = heatmap.payload(today=newest)
+    assert {s[0]: s[4] for s in data["stocks"]} == {"GOOG": 1600.0, "GOOGL": 1800.0, "META": 600.0}
+    # The screeners' size floor still reads the whole company.
+    assert {r["ticker"]: r["market_cap"] for r in universe.load_cached_universe()}["GOOG"] == 3.4e12
+
+
 def test_no_universe_or_a_failed_read_draws_no_panel(monkeypatch):
     from revenuechaser.core import universe
     monkeypatch.setattr(universe, "load_cached_universe", lambda board=None: [])

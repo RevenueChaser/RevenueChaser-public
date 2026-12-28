@@ -70,9 +70,10 @@ _RETRY_EXC = (httpx.TimeoutException, httpx.ConnectError)
 BREAKER_THRESHOLD = 5
 # Only this many failure records are kept for ``health()``; the count is exact.
 _MAX_FAILURE_RECORDS = 20
-# The earnings calendar (#259): rows asked per page, and the most pages read for one (day, session). Heavy days
-# measured ~160 rows (G2-14), so a second page is rare and the cap only stops a runaway read.
-CALENDAR_PAGE_LIMIT = 500
+# The earnings calendar (#259): rows asked per page (100, the vendor's maximum in docs/openapi.yaml; it was 500, so a
+# page cut to 100 would have read as the last one, #3060), and the most pages read for one (day, session). Heavy days
+# measured ~160 rows (G2-14): two pages, and the cap only stops a runaway read.
+CALENDAR_PAGE_LIMIT = 100
 CALENDAR_MAX_PAGES = 10
 
 # Patch points for tests (or pass ``sleep=`` to the client).

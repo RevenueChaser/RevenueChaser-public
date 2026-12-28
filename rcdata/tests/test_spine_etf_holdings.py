@@ -330,7 +330,7 @@ def test_an_answer_with_no_holding_in_it_is_a_failed_file_not_the_funds_whole_da
 
 
 def test_a_failed_fund_is_fetched_again_in_the_same_day_and_joins_the_others(monkeypatch, env, http_mock):
-    """The day's real pattern: one fund fails, the run is repeated, the 58 raw files are resumed and only the
+    """The day's real pattern: one fund fails, the run is repeated, the raw files of the others are resumed and only the
     missing one is asked. Its rows join the day's partition instead of replacing it."""
     good = etf.ISHARES_PRODUCTS
     monkeypatch.setattr(etf, "ISHARES_PRODUCTS", {**good, "IGV": ("999999", "moved", False)})

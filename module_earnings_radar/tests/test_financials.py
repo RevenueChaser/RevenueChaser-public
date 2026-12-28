@@ -29,7 +29,8 @@ ENDS = {1: "03-31", 2: "06-30", 3: "09-30", 4: "12-31"}
 STARTS = {1: "01-01", 2: "04-01", 3: "07-01", 4: "10-01"}
 FILED = {1: "05-01", 2: "08-01", 3: "11-01"}        # a 10-K is filed on 15 February of the next year
 FLOWS = {"Revenues": 1000.0, "CostOfRevenue": 600.0, "OperatingIncomeLoss": 100.0, "NetIncomeLoss": 80.0,
-         "NetCashProvidedByUsedInOperatingActivities": 90.0}
+         "NetCashProvidedByUsedInOperatingActivities": 90.0,
+         "SellingGeneralAndAdministrativeExpense": 300.0}      # its costs add up, so 600 is the whole cost of sales (#2989)
 BALANCES = {"Assets": 5000.0, "AccountsReceivableNetCurrent": 300.0, "InventoryNet": 200.0}
 
 

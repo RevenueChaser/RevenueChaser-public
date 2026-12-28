@@ -8,14 +8,18 @@ from revenuechaser.core import v2_parts
 from revenuechaser.module_swing_potential import head
 
 PAYLOAD = {"regime": "RISK-OFF", "data_as_of": "2026-12-08", "candidates": [{"ticker": "AAA"}],
-           "summary": {"regime": "RISK-OFF", "spy_price": 724.36, "spy_sma200": 732.84, "spy_stale": False,
+           "summary": {"regime": "RISK-OFF", "spy_price": 724.36, "spy_sma200": 732.84,
                        "spy_missing": False, "spy_3m_return": 1.2}}
 
 
 def test_the_part_carries_the_regime_its_inputs_and_the_data_day():
     assert head.part(PAYLOAD) == {"swing-head": {"regime": "RISK-OFF", "spy_price": 724.36, "spy_sma200": 732.84,
-                                                 "spy_stale": False, "spy_missing": False,
-                                                 "data_as_of": "2026-12-08"}}
+                                                 "spy_missing": False, "data_as_of": "2026-12-08"}}
+
+
+def test_the_part_carries_no_flag_that_nothing_sets():
+    """``spy_stale`` was read by two screens and the freeze, and no code set it for SPY (#3082)."""
+    assert "spy_stale" not in head.SUMMARY_KEYS
 
 
 def test_no_payload_is_a_part_with_no_regime():
@@ -54,13 +58,13 @@ def test_no_part_file_or_a_broken_one_reads_as_none(tmp_path):
     assert head.read(html) is None
 
 
-def test_the_part_regime_is_the_header_regime_with_spy_normal_stale_or_missing():
+def test_the_part_regime_is_the_header_regime_with_spy_there_or_missing():
     """One resolver (Grok PR review, #2101): the tile prints the regime the board header prints, SPY missing too."""
     import re
 
     from revenuechaser.module_swing_potential import report
 
-    for flags in ({}, {"spy_stale": True}, {"spy_missing": True}):
+    for flags in ({}, {"spy_missing": True}):
         for word in ("RISK-ON", "RISK-OFF", None, "SIDEWAYS"):
             summary = {**PAYLOAD["summary"], **flags, "regime": word}
             shown = re.search(r"Regime ([^<]+)</span>", report._summary_html(summary)).group(1)

@@ -50,13 +50,13 @@ def market_roots(tmp_path, monkeypatch):
     return ssd, hdd
 
 
-def _board(tmp_path, e2e_env, market_roots, *, stored: bool, source: str = "uw"):
+def _board(tmp_path, e2e_env, market_roots, *, stored: bool, source: str = "uw", now: str = NOW):
     if stored:
         from revenuechaser.module_spx_gamma.tests import rcdata_fixture
         rcdata_fixture.serve()
     ssd, hdd = market_roots
     env = {**e2e_env, "RC_MARKET_DIR": str(ssd), "RC_MARKET_RAW_DIR": str(hdd),
-           "RC_E2E_NOW": NOW,
+           "RC_E2E_NOW": now,
            # "uw" drives the old UW fetch against the mock (run.FETCH_SOURCE); it goes with that fetch code.
            "RC_SPX_FETCH_SOURCE": source}
     store, cache = tmp_path / ".store", tmp_path / ".cache"

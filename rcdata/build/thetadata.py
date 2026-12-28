@@ -65,6 +65,7 @@ STOP_CODES = {471: "no permission for this request", 476: "wrong host string",
               478: "the Terminal's session is not valid (another login took it?)"}
 QUEUE_FULL = 429
 RETRY_WAITS_S = (5.0, 15.0, 45.0)
+AGAIN_S = 5 * 60.0
 QUEUE_WAIT_S = 2.0
 QUEUE_TRIES = 30
 _ACCEPT = (NO_DATA, TOO_LARGE, QUEUE_FULL, *RETRY_CODES, *STOP_CODES)
@@ -196,6 +197,22 @@ def get(ctx: base.RunContext, path: str, params: dict | None = None) -> httpx.Re
             raise base.SourceError(f"thetadata {path}: {last} after {len(waits)} retries", status=status,
                                    transport=status is None)
         raise base.SourceError(f"thetadata {path}: HTTP {status}", status=status)
+
+
+def ask_again(ctx: base.RunContext, ask, failed: dict) -> dict:
+    """The few ``failed`` jobs of a pass (``{job: error}``) once more after a pause, through ``ask(job)`` (an error or
+    None); those that failed again. One at a time and with the circuit closed: the other jobs answered, so a job that
+    fails says nothing about the Terminal. Past ``AGAIN_S`` the rest keep their first error."""
+    ctx.sleep(RETRY_WAITS_S[-1])
+    start, still = ctx.clock(), {}
+    for job, error in failed.items():
+        ctx.pending[_CIRCUIT] = False
+        if ctx.clock() - start < AGAIN_S:
+            error = ask(job)
+        if error:
+            still[job] = error
+    ctx.pending[_CIRCUIT] = False
+    return still
 
 
 def rows(r: httpx.Response) -> list[dict[str, str]]:

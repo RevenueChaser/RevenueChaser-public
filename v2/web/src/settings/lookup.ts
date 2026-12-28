@@ -5,7 +5,7 @@
  * When the hub grows a query for such a read, this read moves there (Brain, 6 Dec 2026): `lookupTicker` is the one
  * function to change.
  */
-export type LookupTable = { table: string; rows: number | null; first: string | null; last: string | null; error?: string };
+export type LookupTable = { table: string; rows: number | null; first: string | null; last: string | null; error?: string; note?: string | null };
 export type LookupFile = { kind: string; name: string; title: string; tables: LookupTable[]; looked_at: number; error: string | null };
 export type Lookup = {
   ticker: string;
@@ -57,7 +57,8 @@ export function lookupSince(table: LookupTable): string {
   if (table.error !== undefined) return `could not read — ${table.error}`;
   const n = table.rows ?? 0;
   const count = `${n} ${n === 1 ? 'row' : 'rows'}`;
-  return table.first || table.last ? `${count} · ${table.first ?? '?'} → ${table.last ?? '?'}` : `${count} · no date kept`;
+  const since = table.first || table.last ? `${count} · ${table.first ?? '?'} → ${table.last ?? '?'}` : `${count} · no date kept`;
+  return table.note ? `${since} · ${table.note}` : since;
 }
 
 /** v1's split (`drillFill`): a file that holds rows for the name gets its own group; the rest share one. */

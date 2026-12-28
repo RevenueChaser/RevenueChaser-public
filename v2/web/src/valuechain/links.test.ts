@@ -176,3 +176,16 @@ describe('the first page of evidence', () => {
     expect(moreText(page, [...page, page[0], customers[0]])).toBe('Show the other 2 links · 1 customer among them');
   });
 });
+
+it('draws each kind in one colour: the legend, the evidence and the graph (#3078)', () => {
+  const css = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+  const [board, graph] = [css('./valuechain.css'), css('../components/components.css')];
+  const token = (sheet: string, rule: string) => sheet.split(rule)[1]?.match(/var\((--[\w-]+)\)/)?.[1];
+  for (const kind of ['supplier', 'customer']) {
+    const legend = token(board, `.rc-vc-mark[data-kind='${kind}']`);
+    expect(legend).toMatch(/^--data-/);
+    expect(token(board, `.rc-vc-rel[data-kind='${kind}']`)).toBe(legend);
+    expect(token(graph, `.rc-vc-graph path[data-rel='${kind}']`)).toBe(legend);
+  }
+  expect(token(graph, ".rc-vc-graph g[data-kind='focal'] rect")).toBe(token(board, ".rc-vc-mark[data-kind='focal']"));
+});

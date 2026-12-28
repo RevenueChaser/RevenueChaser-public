@@ -167,3 +167,23 @@ def test_an_xbrl_edge_carries_the_corpus_filing_date_not_a_period_end():
     tagged = [{**wrds[0], "document_date": "2026-02-12", "period_end": "2025-12-31"}]
     (edge,) = engine.filing_edges("MSFT", "", "2026-03-01", tagged)
     assert edge["filed"] == "2026-03-01"
+
+
+def test_a_share_of_an_older_year_goes_and_its_link_stays():
+    """#2995: SRRK's 100 % for Gilead was fiscal 2021's, shown in 2026 as today's."""
+    def edge(period, source="wrds/segments"):
+        (e,) = engine.filing_edges("MSFT", "", "2026-03-13", [
+            {"customer": "Apple Inc", "share": 0.12, "period_end": period, "source": source}])
+        return e
+
+    for source in ("wrds/segments", "sec/filings"):
+        old = edge("2021-12-31", source)
+        assert old["share_pct"] is None and old["dst_ticker"] == "AAPL" and "2021-12-31" in old["snippet"]
+        assert edge("2025-12-31", source)["share_pct"] == 12.0
+        assert edge("2025-02-06", source)["share_pct"] == 12.0, "400 days"
+        assert edge("2025-02-05", source)["share_pct"] is None, "401 days"
+
+    profile = {**old, "source": "profile", "share_pct": 30.0, "snippet": "our quote"}
+    for pair in ([old, profile], [profile, old]):
+        assert engine._one_per_pair(pair) == [profile], "a current share wins over an old row without one"
+    assert engine._one_per_pair(engine.merge_profile([old], [profile])) == [profile]

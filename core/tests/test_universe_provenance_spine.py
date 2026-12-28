@@ -1,13 +1,13 @@
 """The board header's universe line (``reporting_common.universe_provenance_html``) under the spine (build plan PR 6):
 it names the spine, its sources and its last build, and keeps the old cache's "refreshed by" only for what that cache
-still feeds (the market caps); on the old store the line is unchanged."""
+still feeds (the market caps)."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
 
 import pytest
 
-from revenuechaser.core import rawstore, universe
+from revenuechaser.core import universe
 from revenuechaser.core.reporting_common import universe_provenance_html
 from revenuechaser.rcdata import ops, serving
 from revenuechaser.rcdata.tests.conftest import http_mock, market_roots  # noqa: F401 - market roots per test
@@ -39,6 +39,7 @@ def test_the_build_time_is_the_spines_own_not_a_datasets_check():
     """
     later = "2099-01-01"
     before = universe_provenance_html(WHEN, "X")
+    assert f"built {_built_at()}" in before
     assert later not in before, "the sentinel day must be one the line can never carry"
     ops.record_check("spine/security", "unchanged", source_as_of="2026-10-28", checked_on=later)
     assert universe_provenance_html(WHEN, "X") == before and later not in before

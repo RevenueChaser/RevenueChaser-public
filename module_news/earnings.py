@@ -3,7 +3,7 @@
 The board's third calendar tab. avo's answers of 20 Nov 2026 ("Olur", yes to all four): the names come from the
 **News watch lists** (``module_news/headlines.LISTS``: avo's own lists, the stock picks, the News list), the days
 come from the **Alpha Vantage earnings calendar** the builder already serves (``fundamentals.earnings_event``).
-The pass first ran every Sunday at 09:00 Amsterdam; since 7 Dec 2026 every hourly News Fetch runs it too, and the
+The pass runs with every hourly News Fetch (since 7 Dec 2026; its own Sunday timer went on 27 Dec 2026), and the
 tab shows the running week Monday to Friday, the coming one at the weekend (:func:`week`).
 
 Store-only: no provider call. One ``news_earnings`` row a name, kept for one week at a time — each pass writes the
@@ -35,7 +35,7 @@ TRADING_DAYS = 5
 def week(now: float | None = None) -> tuple[date, date]:
     """The Monday and Friday of the week the tab shows, Amsterdam: this week from Monday to Friday, and the coming
     week on Saturday and Sunday (avo 7 Dec 2026, choice B: "this week"; before it, a weekday showed the week after,
-    and the hourly News Fetch moved the tab to next week every Monday morning). So the Sunday 09:00 pass still
+    and the hourly News Fetch moved the tab to next week every Monday morning). So a weekend Fetch
     writes the week starting tomorrow, and a weekday Fetch keeps the week that is running."""
     today = local_day(time.time() if now is None else now)
     monday = today - timedelta(days=today.weekday())
@@ -95,7 +95,7 @@ def rows(now: float | None = None) -> list[dict] | None:
 
 
 def build(now: float | None = None, run_id: str | None = None) -> dict:
-    """One pass (hourly with News Fetch, and Sunday 09:00): the shown week's rows replace the table, and the mark moves. Returns ``week_start`` and the
+    """One pass (hourly with News Fetch): the shown week's rows replace the table, and the mark moves. Returns ``week_start`` and the
     number of names written."""
     now = time.time() if now is None else now
     run_id = run_id or f"news-earnings-{int(now)}"

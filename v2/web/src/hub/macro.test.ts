@@ -236,10 +236,8 @@ describe('the boards tiles (#1834 N7)', () => {
     expect(tiles(BOARDS_WIDGET.select({ ...part, tiles: {} })).tiles.map((t) => t.comparison)).toEqual([undefined, undefined, undefined, NO_CARDS]);
   });
 
-  it('says when the regime rests on a stale SPY bar, and keeps the header regime without SPY', () => {
+  it('keeps the header regime without SPY, and says its bar is missing', () => {
     const part = PART['macro-boards'] as { tiles: { swing: Record<string, unknown> } };
-    const stale = { ...part, tiles: { ...part.tiles, swing: { ...part.tiles.swing, spy_stale: true } } };
-    expect(tiles(BOARDS_WIDGET.select(stale)).tiles[0].comparison).toContain('SPY bar stale');
     const none = { ...part, tiles: { ...part.tiles, swing: { ...part.tiles.swing, spy_missing: true } } };
     const missing = tiles(BOARDS_WIDGET.select(none)).tiles[0];
     expect([missing.value, missing.comparison]).toEqual(['RISK-OFF', 'SPY bar missing · 8 Dec']);

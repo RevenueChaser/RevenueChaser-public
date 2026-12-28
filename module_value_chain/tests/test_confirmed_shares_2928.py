@@ -125,6 +125,47 @@ def test_compustats_government_share_does_not_replace_the_one_a_filer_without_a_
             "AMKR": (None, "profile"), "NVTS": (71.17, "compustat")}
 
 
+@pytest.mark.parametrize("answered", [True, False])
+def test_a_company_row_without_its_old_share_stays_beside_the_governments_2995(
+        rawstore_tmp_db, market_roots, monkeypatch, answered):  # noqa: F811
+    """The two rules on Compustat's government row are not for a company row that lost its share to its age: with a profile
+    that states the government's share, and for a filer without a profile that keeps its stored one."""
+    _filing()
+    _filing("INTC", cik="3")
+    us = {"name": "U.S. government", "share": .1269, "quote": "Sales to the U.S. government"}
+    _profile("INTC", PROFILE, cik="3")
+    if answered:
+        _profile(profile={"customers": [us]})
+    _serve(monkeypatch, {})
+    old = {"src": "AMKR", "dst_name": "Gilead Sciences", "dst_ticker": "GILD", "relation": "customer", "snippet": "fiscal 2021",
+           "filed": "", "share_pct": None, "source": "compustat", "accession": None}
+    government = {**old, "dst_name": "US government", "dst_ticker": "", "share_pct": 1.45}
+    kept = {**government, "source": "profile", "share_pct": 12.69}
+    rawstore.ensure_table("chain_mentions")
+    rawstore.write_rows("chain_mentions", [{**kept, "counterparty": engine._counterparty(kept)}])
+    monkeypatch.setattr(engine, "filing_edges", lambda t, *a, **k: [dict(old), dict(government)] if t == "AMKR" else [])
+    engine.build_edges()
+    assert {(r["dst_ticker"], r["share_pct"], r["source"]) for r in rawstore.get_all("chain_mentions") if r["src"] == "AMKR"} == {
+        ("GILD", None, "compustat"), ("", None, "profile")}
+
+
+def test_a_company_row_without_its_old_share_leaves_a_kept_profile_row_its_share_2995(
+        rawstore_tmp_db, market_roots, monkeypatch):  # noqa: F811
+    """The profile read fails: the stored row keeps its confirmed share, and Compustat's aged row on the same customer, which
+    states none any more, does not take its place."""
+    _filing()
+    kept = {"src": "AMKR", "dst_name": "Apple Inc.", "dst_ticker": "AAPL", "relation": "customer", "snippet": "Apple was 21%",
+            "filed": "", "share_pct": 21.0, "source": "profile", "accession": "a"}
+    aged = {**kept, "dst_name": "Apple", "snippet": "fiscal 2021", "share_pct": None, "source": "compustat", "accession": None}
+    other = {**aged, "dst_name": "Gilead Sciences", "dst_ticker": "GILD"}
+    rawstore.ensure_table("chain_mentions")
+    rawstore.write_rows("chain_mentions", [{**kept, "counterparty": engine._counterparty(kept)}])
+    monkeypatch.setattr(engine, "filing_edges", lambda *a, **k: [dict(aged), dict(other)])
+    engine.build_edges()
+    assert {(r["dst_ticker"], r["share_pct"], r["source"]) for r in rawstore.get_all("chain_mentions")} == {
+        ("AAPL", 21.0, "profile"), ("GILD", None, "compustat")}
+
+
 def test_a_figure_read_off_a_sentence_about_receivables_names_no_customer():
     def shares(quote):
         return [x for _n, x, _q in _customers([_share("unnamed 1", .12)], {"customers": [{"name": "Bolt", "share": .12, "quote": quote}]})]

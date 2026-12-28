@@ -366,9 +366,17 @@ def test_an_ibkr_session_says_ibkr_its_evening_read_and_lists_by_volume(monkeypa
     assert "Mon 7 Dec 2026 · 2 contracts · IBKR</option>" in page and "Mon 30 Nov 2026 · 2 contracts · UW</option>" in page
     assert "Source: IBKR, read each evening" in _counts_of(page)
     assert '<option value="volume" selected>Sort: volume</option>' in page
-    assert "16:15 New York" in page and "From 7 Dec 2026, IBKR" in page, "the help names IBKR's evening read"
+    assert "From 7 Dec 2026, ThetaData" in page and "17:20 New York" in page, "the help names the evening read (#3075)"
+    assert "IBKR" not in board.HELP_TEXT + board.EMPTY_HINT and "16:15" not in board.HELP_TEXT
     assert "'Read next evening'" in board._JS and "IBKR, from 16:15 New York" in board._JS
     assert "ThetaData, from 17:20 New York" in board._JS and "LP_DATA.source !== 'uw'" in board._JS
+
+
+def test_a_name_without_a_premium_shows_a_dash_and_the_prints_say_what_is_stored():
+    """#3075: every name showed "$0" on a ThetaData session. #3063: the store has only the end of a session's prints."""
+    assert "prem: null" in board._JS and "g.prem += r.prem || 0" not in board._JS
+    assert "No prints are stored for this session." in board._JS
+    assert "from the end of the session" in board.HELP_TEXT
 
 
 def test_a_uw_session_keeps_its_premium_floor_and_says_uw_ended(monkeypatch):

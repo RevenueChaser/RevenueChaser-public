@@ -46,6 +46,8 @@ def market(monkeypatch):
     monkeypatch.setattr(core_universe, "excluded_tickers", lambda: {"FUND"})
     monkeypatch.setattr(fundamentals_layer, "records_many", lambda tickers, *a, **k: {
         t: (_annual(90.0), [], {"cik": "0000000001"}) for t in tickers})
+    monkeypatch.setattr(pipeline.read, "identity", lambda tickers: [
+        {"ticker": t, "cik": "0000000001"} for t in tickers if t in ("GOOD", "GOODB")])
     monkeypatch.setattr(pipeline.config, "OUTAGE_SHARE", 0.5)
     prices_store.put_bars(
         _bars("SPY", [500.0] * N) + _bars("GOOD", FALLEN) + _bars("HIGH", [100.0] * N)
@@ -74,7 +76,8 @@ def test_one_row_with_its_figures(market):
 def test_a_company_without_statements_keeps_the_spines_cik(market, monkeypatch):
     """The names most likely to vanish have no statements; without a CIK a frozen one could not be found again."""
     monkeypatch.setattr(fundamentals_layer, "records_many", lambda *a, **k: {})
-    monkeypatch.setattr(pipeline.read, "identity", lambda tickers: [{"ticker": t, "cik": "0000000009"} for t in tickers])
+    monkeypatch.setattr(pipeline.read, "identity", lambda tickers: [
+        {"ticker": t, "cik": "0000000009"} for t in tickers if t in ("GOOD", "GOODB")])
     (row,) = _scan()["rows"]
     assert (row["stage"], row["cik"]) == ("no_data", "0000000009")
 
@@ -86,6 +89,15 @@ def test_every_other_name_leaves_under_one_reason(market):
         "excluded_types": ["FUND"], "sector_excluded": ["BANK"], "sector_unknown": ["BLANK"], "adr_no_cap": ["ADR"],
         "no_cap": ["NOCAP"], "cap_range": ["TINY"], "stale_bars": ["HALT"], "not_fallen": ["HIGH"], "new_low": ["LOW"],
         "second_class": ["GOODB"]}
+
+
+def test_a_small_class_never_stands_in_for_a_main_class_that_fails_the_price_rule(market):
+    """#3077: LBTYB, 320 shares that day, was a breakout while LBTYA, 1,004,928 shares, had a new low."""
+    prices_store.put_bars(_bars("GOOD", [100.0] * (N - 50) + [20.0] * 50))
+    p = _scan()
+    assert p["rows"] == []
+    drops = {s["key"]: s["tickers"] for s in p["funnel_steps"] if s["kind"] == "drop"}
+    assert drops["second_class"] == ["GOODB"] and drops["new_low"] == ["GOOD", "LOW"]
 
 
 def test_a_day_with_many_missing_prices_is_marked(market, monkeypatch):
