@@ -165,6 +165,15 @@ def test_a_notice_beside_an_empty_contract_is_a_read(gateway, contracts):
     assert set(far.read_snapshot(SESSION)) == {11, 12} and far.done_path(SESSION).exists()
 
 
+def test_a_whole_batch_of_notices_and_no_value_is_not_a_read(gateway, contracts):
+    contracts([(11, "NVDA", FAR_EXPIRY, "C", 110), (12, "NVDA", FAR_EXPIRY, "P", 90)])
+    notice = (10090, "Part of requested market data is not subscribed")
+    gateway.option_refusals = {11: notice, 12: notice}
+    row = run()
+    assert row["result"] == "skipped" and "10090" in row["note"]
+    assert far.read_snapshot(SESSION) == {} and not far.done_path(SESSION).exists()
+
+
 # ── one session, one source ────────────────────────────────────────────────────────────────────────────────────
 
 def _uw_row(session: date, symbol: str, ticker: str = "NVDA") -> dict:

@@ -101,7 +101,7 @@ R = 0.04                        # Black-Scholes rate for our charm and vanna, as
 EXPIRY_TIME = dtime(16, 0)
 #: Refusals that are about one contract (the gateway does not know it): the record is written. 10090 and 10167 are
 #: notices that came with values on every M35 request. Any other code with no value is the gateway's, not the
-#: contract's: the record is not written and the contract stays due (``ibkr_far_contracts.refused``'s rule).
+#: contract's: the record is not written and the contract stays due (:func:`refused`).
 CONTRACT_ERRORS = frozenset({200})
 NOTICES = frozenset({10090, 10167})
 VALUE_KEYS = ("bid", "ask", "last", "close", "volume", "oi", "iv", "gamma")
@@ -193,11 +193,11 @@ def in_window(strike: float, spot: float) -> bool:
     return abs(strike / spot - 1) <= WINDOW + 1e-12
 
 
-def refused(quote: dict, keys: tuple[str, ...] = VALUE_KEYS) -> bool:
+def refused(quote: dict, keys: tuple[str, ...] = VALUE_KEYS, notices: frozenset[int] = NOTICES) -> bool:
     """A quote that is only a gateway-side refusal: an error that is neither about the contract nor a notice, and no
     value at all in ``keys``."""
     err = quote.get("error")
-    return (err is not None and err not in CONTRACT_ERRORS and err not in NOTICES
+    return (err is not None and err not in CONTRACT_ERRORS and err not in notices
             and all(quote.get(k) is None for k in keys))
 
 
