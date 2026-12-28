@@ -5,7 +5,10 @@ once per New York session: every name the Fetch scored, also those that passed n
 rule from a good market), with the security id and CIK (a ticker can pass to another company), the rule version, the commit
 and the store builds they came from. The first complete Fetch of a session writes it; nothing changes it after.
 
-A record, not the ledger: ``forecast_ledger`` keeps what the board showed, and refuses a day on one shown name without a bar.
+A row is known at ``recorded_at``, not at its session's close: the Fetch reads the stores of the next morning, or later still
+when the first ones were refused. A test enters after ``recorded_at``.
+
+A record, not the ledger: ``forecast_ledger`` keeps what the board showed, under each board's own freeze rules.
 The two meet on session and ticker, and may come from two Fetches of that session (``run_id``).
 """
 from __future__ import annotations
@@ -17,24 +20,39 @@ import threading
 import time
 from datetime import date
 
-from . import config, ledger, rawstore
+from . import config, ledger, rawstore, screen_common
 
 logger = logging.getLogger(__name__)
 
-#: Above this share of names that failed to score, the day waits for a later Fetch (Asymmetric Growth's ledger rule).
+#: Above this share of names that failed to score, or were scored on an older bar, the day waits for a later Fetch.
 MAX_FAILED = 0.01
 _LOCK = threading.Lock()
 
 
 @functools.lru_cache(maxsize=1)
+def _head() -> str:
+    return subprocess.run(["git", "-C", str(config.BASE_DIR), "rev-parse", "HEAD"], check=True, capture_output=True,
+                          text=True, timeout=10).stdout.strip()
+
+
 def commit() -> str:
-    """The commit of the running code, "" outside a checkout. The app asks at its start: a deploy moves the checkout first
-    and restarts after."""
+    """The commit of the running code, "" when git gives none (asked again the next time). The app asks at its start: a deploy
+    moves the checkout first and restarts after."""
     try:
-        return subprocess.run(["git", "-C", str(config.BASE_DIR), "rev-parse", "HEAD"], check=True, capture_output=True,
-                              text=True, timeout=10).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
+        return _head()
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("the commit of the running code could not be read: %s", exc)
         return ""
+
+
+def _on_older_bars(rows: list[dict], payload: dict) -> int:
+    """How many rows an outage of the daily bars left on an older session's price; 0 for the few halted names of any day.
+
+    Swing and Fundamentals drop those few themselves (``screen_common.stale_names``), so what they still count is an outage.
+    Asymmetric Growth keeps them, each with its ``price_bar_older`` flag, so there the same share decides."""
+    counted = (payload.get("data_quality") or {}).get("stale_ohlc") or 0
+    flagged = sum("price_bar_older" in (r.get("flags") or ()) for r in rows)
+    return max(counted, flagged if flagged > screen_common.STALE_DROP_MAX_SHARE * len(rows) else 0)
 
 
 def builds() -> dict[str, str | None]:
@@ -51,7 +69,15 @@ def _problem(session: date, rows: list[dict], payload: dict, failed: int, before
     scanned = str(payload.get("data_as_of") or "")[:10]
     if scanned != session.isoformat():
         return f"the scan read prices up to {scanned or 'no session'}, not {session}"
-    if after.get("prices") != before.get("prices"):
+    summary = payload.get("summary") or {}
+    if summary.get("spy_missing") or summary.get("spy_behind"):
+        return f"the scan had no SPY bar of {session}, so no strength against the market"
+    older = _on_older_bars(rows, payload)
+    if older > MAX_FAILED * len(rows):
+        return f"{older:,} of {len(rows):,} names were scored on an older session's bar"
+    if not before.get("prices") or not after.get("prices"):
+        return "the build of the prices store could not be read"
+    if after["prices"] != before["prices"]:
         return "a new prices store went live during the scan"
     if failed > MAX_FAILED * (failed + len(rows)):
         return f"{failed:,} of {failed + len(rows):,} names could not be scored"
@@ -78,9 +104,9 @@ def _write(table, label, rows, payload, failed, rule_version, read_from, run_id,
         return ledger.skipped(table, label, why, session)
     tickers = [r["ticker"] for r in rows]
     ids = read.security_ids(tickers)
-    if not ids:
-        return ledger.skipped(table, label, "no security id could be read", session)
     ciks = {r["ticker"]: r["cik"] for r in read.fundamental_companies(tickers)}
+    if not ids or not ciks:
+        return ledger.skipped(table, label, f"no {'CIK' if ids else 'security id'} could be read", session)
     stamp = {"session_date": session, "rule_version": rule_version, "code_commit": commit(), "run_id": run_id,
              "recorded_at": time.time(),
              "builds": {k: b if live.get(k) == b else f"{b} > {live.get(k)}" for k, b in read_from.items()}}

@@ -64,6 +64,10 @@ def test_a_later_fetch_of_the_session_changes_nothing_and_adds_no_name(day):
     ({"data_as_of": "2026-10-01"}, "up to 2026-10-01, not 2026-10-02"),
     ({"data_as_of": None}, "up to no session"),
     ({"failed": 1}, "1 of 3 names could not be scored"),
+    ({"data_quality": {"stale_ohlc": 1}}, "1 of 2 names were scored on an older session's bar"),
+    ({"rows": [{"ticker": "AAA", "flags": ["price_bar_older"]}, {"ticker": "BBB"}]}, "1 of 2 names were scored on an older"),
+    ({"summary": {"spy_missing": True}}, "no SPY bar of 2026-10-02"),
+    ({"summary": {"spy_behind": "2026-10-01"}}, "no SPY bar of 2026-10-02"),
 ])
 def test_a_scan_that_is_not_the_whole_session_waits_for_a_later_one(day, change, said):
     rows = change.pop("rows") if "rows" in change else [_row("AAA"), _row("BBB")]
@@ -79,6 +83,25 @@ def test_a_store_that_changed_during_the_scan_is_named_and_new_prices_refuse_the
     monkeypatch.setattr(board_record, "builds", lambda: {**BUILDS, "fundamentals": "f2"})
     assert _write([_row("AAA")]).frozen == 1
     assert rawstore.query("SELECT builds->>'fundamentals' AS f FROM swing_record", db="swing_potential") == [{"f": "f1 > f2"}]
+
+
+def test_a_day_whose_companies_or_prices_build_cannot_be_read_is_not_written(day, monkeypatch):
+    from revenuechaser.rcdata import read
+    with monkeypatch.context() as m:
+        m.setattr(read, "fundamental_companies", lambda tickers: [])
+        assert "no CIK could be read" in _write([_row("AAA")]).message
+    with monkeypatch.context() as m:
+        m.setattr(board_record, "builds", lambda: {**BUILDS, "prices": None})
+        assert "prices store could not be read" in _write([_row("AAA")]).message
+    assert _stored() == [] and _write([_row("AAA")]).frozen == 1
+
+
+def test_a_commit_git_did_not_give_is_asked_again(monkeypatch):
+    board_record._head.cache_clear()
+    monkeypatch.setattr(board_record.config, "BASE_DIR", "/no/such/checkout")
+    assert board_record.commit() == ""
+    monkeypatch.setattr(board_record, "_head", lambda: "c2")
+    assert board_record.commit() == "c2"
 
 
 @pytest.mark.parametrize("record, scores", [("swing_record", "swing_scores"), ("fundamentals_record", "fundamentals_scores"),

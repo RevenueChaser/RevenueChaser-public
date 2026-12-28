@@ -113,19 +113,24 @@ def test_a_fetch_records_its_scored_rows_last_and_a_refresh_does_not(order, free
     seen = []
 
     def scan(*a, rows_sink=None, **k):
+        order.append("the scan")
         rows_sink.update(scores=[{"ticker": "CCC"}])
         return {"candidates": [], "data_quality": {"dropped": {"compute_error": 2, "edgar_fetch_failed": 1, "stale_bars": 9}}}
     monkeypatch.setattr(sw_pipeline, "run_scan", scan)
     monkeypatch.setattr(fu_pipeline, "run_scan", scan)
-    monkeypatch.setattr(runners.board_record, "builds", lambda: {"prices": "p1"})
+    monkeypatch.setitem(AG_RESULT, "summary", {"score_errors": 2})
+    monkeypatch.setitem(AG_RESULT, "funnel_steps", [{"key": "fetch_failed", "count": 1}, {"key": "no_price", "count": 9}])
+    monkeypatch.setattr(runners.board_record, "builds", lambda: order.append("builds") or {"prices": "p1"})
     monkeypatch.setattr(runners.board_record, "write",
                         lambda table, label, rows, payload, **k: seen.append((order[-1], table, [r["ticker"] for r in rows], k)))
     getattr(runners, runner)(None, no_fetch=True)
     assert seen == []
+    order.clear()
     getattr(runners, runner)(None)
     ((after, name, tickers, kw),) = seen
     assert (after, name, tickers, kw["read_from"]) == (frozen, table, ["CCC"], {"prices": "p1"})
-    assert kw["failed"] == (0 if table == "ag_record" else 3) and "+" in kw["rule_version"]
+    assert order.index("builds") < order.index("ag.scan" if table == "ag_record" else "the scan")
+    assert kw["failed"] == 3 and "+" in kw["rule_version"]
 
 
 # ── a Refresh never freezes ──────────────────────────────────────────────────
