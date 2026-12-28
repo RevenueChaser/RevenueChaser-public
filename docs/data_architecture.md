@@ -2455,10 +2455,10 @@ fundamentals file or the day changes, never an empty one.
 `requires_uw=False`. `app/runners._fetch_calendar_days` reads only the served calendar of
 `fundamentals.earnings_event` through `module_earnings_radar/stored_inputs.av_calendar_items` (Finnhub's first, then
 Alpha Vantage's; a report with no time of day goes under `afterhours` as "Other"). A report the calendar still waits for
-although its 10-Q or 10-K was filed in the ten days before carries the filing day (`reports_already_filed`: `filing_item`,
+although its 10-Q, 10-K, 20-F or 40-F was filed in the ten days before, or a result of the awaited period is stored with a filing by it (`_awaited_results`), carries the filing day (`reports_already_filed`: `filing_item`,
 the same period only, an 8-K alone moves nothing; #2830) and that filing's hour (`filed_at`) where no 8-K with results came
-in the ten days before it (#2990). Where the calendar names the period it awaits (Alpha Vantage's
-does), that period's filing counts at any distance, as long as the calendar's day is at most 100 days after the period's end
+in the ten days before it (#2990). Where a calendar names the period it awaits (Alpha Vantage's
+does, and Finnhub's row takes it from there), that period's filing counts at any distance, as long as the calendar's day is at most 100 days after the period's end
 (#2890); an 8-K with results more than ten days before the filing is said on the card (`results_date`), and is the report's
 own day only where `earnings_reported` holds a result on it. The report stays on the page of the calendar's day too when only that day was asked for. A `(report day, report session)`
 pair the store does not cover has no events and is counted as `missing` in `input_sources["calendar"]`. The

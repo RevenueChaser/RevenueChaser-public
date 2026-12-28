@@ -42,7 +42,7 @@ from datetime import date, timedelta
 
 from revenuechaser.core import calendar, fundamentals_layer, ownership, spine_reads
 from revenuechaser.core.rotation_reference import MACRO_SERIES
-from revenuechaser.module_earnings_radar import financials
+from revenuechaser.module_earnings_radar import financials, results
 from revenuechaser.rcdata import read
 from revenuechaser.rcdata.needs.catalog import FromCatalog
 
@@ -759,7 +759,8 @@ def reported_quarters(tickers) -> dict[str, list[dict]] | None:
     the series could not be read.
 
     A company has one series, stored under one of its tickers, so the rows are found through the CIK: GOOG and GOOGL
-    read the same quarters (#2276). A ticker the company table lacks is matched to the series' newest ticker."""
+    read the same quarters (#2276). A ticker the company table lacks is matched to the series' newest ticker. A result that cannot
+    be right is left out (``results.believable``, #2830)."""
     names = {str(t).strip().upper() for t in (tickers or []) if str(t or "").strip()}
     if not names:
         return {}
@@ -781,7 +782,7 @@ def reported_quarters(tickers) -> dict[str, list[dict]] | None:
                        if r.get("ticker")), None)
         if newest:
             cik_of.setdefault(str(newest).upper(), cik)
-    return {t: by_cik[cik_of[t]] for t in names if cik_of.get(t) in by_cik}
+    return {t: rows for t in names if cik_of.get(t) in by_cik and (rows := results.believable(by_cik[cik_of[t]]))}
 
 
 #: Quarters of reported-EPS history a card shows (avo, 2 Dec 2026, the beat/miss mock).
@@ -791,12 +792,13 @@ BEAT_QUARTERS = 8
 def beat_history(ticker: str) -> list[dict]:
     """The company's newest ``BEAT_QUARTERS`` reported quarters from ``earnings_reported``, newest first:
     ``[{"period_end", "report_date", "eps_reported", "eps_estimate", "surprise_pct", "source"}]``. The surprise is the source's own
-    ratio; the EPS is usually the company's adjusted (non-GAAP) figure, never the SEC's. [] for an unknown ticker."""
+    ratio; the EPS is usually the company's adjusted (non-GAAP) figure, never the SEC's. ``doubt`` says why a quarter has no
+    estimate, and a result that cannot be right is left out (``results.believable``). [] for an unknown ticker."""
     rows = read.fundamental_companies([ticker])
     cik = next((r.get("cik") for r in rows if r.get("cik")), None)
     if cik is None:
         return []
-    got = sorted(read.earnings_reported(cik), key=lambda r: str(r.get("period_end")), reverse=True)
+    got = sorted(results.believable(read.earnings_reported(cik)), key=lambda r: str(r.get("period_end")), reverse=True)
     return [{"period_end": _iso(r.get("period_end")), "report_date": _iso(r.get("report_date")), "eps_reported": r.get("eps_reported"),
              "eps_estimate": r.get("eps_estimate"), "surprise_pct": r.get("surprise_pct"),
-             "source": r.get("source")} for r in got[:BEAT_QUARTERS]]
+             "source": r.get("source"), **({"doubt": r["doubt"]} if r.get("doubt") else {})} for r in got[:BEAT_QUARTERS]]
