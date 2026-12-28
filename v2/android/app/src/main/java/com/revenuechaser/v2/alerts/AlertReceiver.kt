@@ -24,10 +24,11 @@ import java.util.concurrent.TimeUnit
 class AlertReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val ctx = context.applicationContext
-        if (intent.action != LOOK && intent.action != BACK) return AlertWorker.schedule(ctx) // a restart or an update
         val back = intent.action == BACK
-        // Before the look: Android lets an alarm start the line only for the first seconds.
+        AlertNotices.channels(ctx)
+        // Before any look: Android lets an alarm or a restart start the line only for the first seconds.
         if (!back) AlertNotices.known(ctx)?.let { AlertWatch.arrange(ctx, it) }
+        if (!back && intent.action != LOOK) return AlertWorker.schedule(ctx) // a restart or an update
         val wake = ctx.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "rc:look")
         wake.acquire(2 * LOOK_MS + SETTLE_MS) // Android holds the phone awake only until this method returns
         val pending: PendingResult? = goAsync()
@@ -37,7 +38,8 @@ class AlertReceiver : BroadcastReceiver() {
                 // A tunnel that is just up may need a moment, and is not worth a complaint: the next look makes it.
                 if (back && !AlertWatch.lookAndArrange(ctx, door, "vpn", say = false)) {
                     delay(SETTLE_MS)
-                    AlertWatch.lookAndArrange(ctx, door, "vpn", say = false)
+                    // Not left to the next look, which may be an hour away; and by then Android has forgotten this call.
+                    if (!AlertWatch.lookAndArrange(ctx, door, "vpn", say = false)) AlertWatch.lookAt(ctx, System.currentTimeMillis() + AGAIN_MS)
                 }
                 if (!back) AlertWatch.lookAndArrange(ctx, door, "alarm")
                 AlertWatch.nudge()
@@ -53,12 +55,13 @@ class AlertReceiver : BroadcastReceiver() {
         const val BACK = "com.revenuechaser.v2.alerts.BACK"
         private const val LOOK_MS = 20_000L
         private const val SETTLE_MS = 5_000L
+        private const val AGAIN_MS = 60_000L
 
         fun atAlarm(ctx: Context): PendingIntent =
             PendingIntent.getBroadcast(ctx, 0, Intent(LOOK, null, ctx, AlertReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
         /** Asks Android for one call when a VPN network is up, also while the app is closed. Up already, it calls at once.
-         * Android forgets the request 5 s after the call, so every look that finds no VPN asks again. */
+         * Android forgets the request 5 s after the call, so a look that finds no VPN asks again. */
         fun onVpn(ctx: Context) {
             // Android fills the network in, so the intent may not be immutable; it names this class and no other.
             val back = PendingIntent.getBroadcast(ctx, 0, Intent(BACK, null, ctx, AlertReceiver::class.java), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

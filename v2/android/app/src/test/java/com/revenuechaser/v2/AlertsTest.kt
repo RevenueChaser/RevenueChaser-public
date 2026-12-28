@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import com.revenuechaser.v2.alerts.AlertLine
 import com.revenuechaser.v2.alerts.AlertMessage
@@ -122,8 +123,8 @@ class AlertsTest {
 
     @Test fun `the closed app looks every 15 minutes of the session, armed or not`() {
         val k = Known(0, 100_000.0, 120_000.0)
-        assertEquals("ten minutes before the open", 99_400_000L, nextLook(k, 50_000_000))
-        assertEquals(99_400_000L + 900_000, nextLook(k, 99_400_000))
+        assertEquals("25 minutes before the open", 98_500_000L, nextLook(k, 50_000_000))
+        assertEquals("and 10 minutes before it", 99_400_000L, nextLook(k, 98_500_000))
         assertEquals(110_000_000L + 900_000, nextLook(k, 110_000_000))
         assertEquals("closed, the next session not known yet", 120_000_000L + 3_600_000, nextLook(k, 120_000_000))
     }
@@ -306,19 +307,30 @@ class AlertNoticesTest {
         assertEquals(AlertReceiver.BACK, shadowOf(asked().single()).savedIntent.action)
     }
 
-    @Test fun `a miss is said by the second look, whoever made the first, and the next look is set anyway`() {
-        val now = System.currentTimeMillis() / 1000.0
-        AlertNotices.know(ctx, Known(1, now - 60, now + 3600))
-        fun miss(say: Boolean = true): Int {
+    private fun inSession() = (System.currentTimeMillis() / 1000.0).let { AlertNotices.know(ctx, Known(1, it - 60, it + 3600)) }
+    private fun alarms() = shadowOf(ctx.getSystemService(AlarmManager::class.java)).scheduledAlarms
+    private fun started() = shadowOf(RuntimeEnvironment.getApplication()).nextStartedService?.component?.className
+
+    @Test fun `a miss is said after a minute without an answer, and the next look is set anyway`() {
+        inSession()
+        fun miss(afterMs: Long, say: Boolean = true): Int {
             server.enqueue(MockResponse().setResponseCode(503))
-            assertFalse(AlertWatch.lookAndArrange(ctx, door, "alarm", say))
+            assertFalse(AlertWatch.lookAndArrange(ctx, door, "alarm", say, System.currentTimeMillis() + afterMs))
             return manager.size()
         }
-        assertEquals(0, miss())
-        assertEquals("Tailscale is just back", 0, miss(say = false))
-        assertEquals(1, miss())
-        assertEquals(1, shadowOf(ctx.getSystemService(AlarmManager::class.java)).scheduledAlarms.size)
-        assertNotNull("the line is started without an answer", shadowOf(RuntimeEnvironment.getApplication()).nextStartedService)
+        assertEquals(0, miss(0))
+        assertEquals("a door that restarts", 0, miss(20_000))
+        assertEquals("Tailscale is just back", 0, miss(120_000, say = false))
+        assertEquals(1, miss(120_000))
+        assertEquals(1, alarms().size)
+        assertEquals("the line is started without an answer", AlertWatch::class.java.name, started())
+    }
+
+    @Test fun `a restart of the phone sets the next look and starts the line at once`() {
+        inSession()
+        AlertReceiver().onReceive(ctx, Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertEquals(1, alarms().size)
+        assertEquals(AlertWatch::class.java.name, started())
     }
 
     @Test fun `an alert set on the screen is known before any look`() {

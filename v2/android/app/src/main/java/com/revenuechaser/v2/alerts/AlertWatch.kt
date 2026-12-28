@@ -85,7 +85,6 @@ class AlertWatch : Service() {
     private suspend fun watch() {
         val door = phoneDoor(this, OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(WAIT_S + 15L, TimeUnit.SECONDS).build())
         val began = System.currentTimeMillis()
-        val before = AlertNotices.known(this)
         var last: Watch? = null
         var answered = began
         var misses = 0
@@ -106,6 +105,7 @@ class AlertWatch : Service() {
             // The live lane reads an alert set on this phone up to 15 s later: it is not "none armed" yet.
             val armed = if (known != null && known.armed == 0 && now - began < SETTLE_MS) 1 else known?.armed ?: 1
             // Without any answer yet it goes by what the phone knew: Tailscale may come back an hour after the open.
+            val before = AlertNotices.known(this)
             val due = known?.let { hold(armed, it.open, it.close, now) } ?: before?.let { hold(it.armed, it.open, it.close, now) }
             if (due != Hold.Now && (known != null || now - began > GIVE_UP_MS)) {
                 (known?.let { Known(it.armed, it.open, it.close) } ?: before)?.let { arrange(this, it) }
@@ -121,7 +121,7 @@ class AlertWatch : Service() {
                 val pause = (RETRY_MS shl misses.coerceAtMost(4)).coerceAtMost(60_000L)
                 // Awake through the pause and the next try; the last such try says "no answer" before the phone may sleep.
                 if (misses < AWAKE_TRIES) wake.acquire(pause + TRY_MS)
-                withTimeoutOrNull(pause) { nudged.receive() }
+                if (withTimeoutOrNull(pause) { nudged.receive() } != null) wake.acquire(TRY_MS)
             }
         }
     }
@@ -147,6 +147,7 @@ class AlertWatch : Service() {
         private const val LOST_MS = 90_000L
         private const val SETTLE_MS = 45_000L
         private const val GIVE_UP_MS = 300_000L
+        private const val SAY_MS = 55_000L     // the worker's second look comes a minute after its first
 
         @Volatile private var current: AlertWatch? = null
         private val nudged = Channel<Unit>(Channel.CONFLATED)
@@ -156,25 +157,31 @@ class AlertWatch : Service() {
             nudged.trySend(Unit)
         }
 
-        /** One look for a caller outside the app's screens, blocking; false without an answer. With [say] the second miss
-         * in a row is said. */
-        fun lookAndArrange(ctx: Context, door: Door, by: String, say: Boolean = true): Boolean {
+        /** One look for a caller outside the app's screens, blocking; false without an answer. With [say] a miss is said
+         * once there was no answer for a minute: a door that restarts is not worth it. */
+        fun lookAndArrange(ctx: Context, door: Door, by: String, say: Boolean = true, nowMs: Long = System.currentTimeMillis()): Boolean {
             if (!AlertNotices.canShow(ctx)) return true
             val got = AlertNotices.look(ctx, door, by)
-            if (got == null && say && AlertNotices.misses(ctx) > 1) AlertNotices.missed(ctx, door)
+            if (got == null && say && nowMs - (AlertNotices.missedSince(ctx) ?: nowMs) >= SAY_MS) AlertNotices.missed(ctx, door, nowMs)
             (got?.let { Known(it.armed, it.open, it.close) } ?: AlertNotices.known(ctx))?.let { arrange(ctx, it) }
             return got != null
+        }
+
+        /** Sets the alarm of the next look; the one before it is replaced. */
+        fun lookAt(ctx: Context, ms: Long) = at(ctx, ms, AlertReceiver.atAlarm(ctx))
+
+        private fun at(ctx: Context, ms: Long, what: PendingIntent) {
+            val alarms = ctx.getSystemService(AlarmManager::class.java)
+            if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, what)
+            else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, what)
         }
 
         /** Sets the alarm of the next look, and starts the line, sets the alarm for the next open, or takes that alarm back. */
         fun arrange(ctx: Context, k: Known) {
             AlertNotices.know(ctx, k)
             val alarms = ctx.getSystemService(AlarmManager::class.java)
-            val exact = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
-            fun at(ms: Long, what: PendingIntent) =
-                if (exact) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, what) else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, what)
             val now = System.currentTimeMillis()
-            if (AlertNotices.canShow(ctx)) at(nextLook(k, now), AlertReceiver.atAlarm(ctx)) else alarms.cancel(AlertReceiver.atAlarm(ctx))
+            if (AlertNotices.canShow(ctx)) lookAt(ctx, nextLook(k, now)) else alarms.cancel(AlertReceiver.atAlarm(ctx))
             val start = PendingIntent.getForegroundService(ctx, 0, Intent(ctx, AlertWatch::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             when (val h = if (AlertNotices.canShow(ctx)) hold(k.armed, k.open, k.close, now) else Hold.No) {
                 Hold.Now -> if (current == null) try {
@@ -182,7 +189,7 @@ class AlertWatch : Service() {
                 } catch (e: IllegalStateException) {
                     // From the background Android allows it only out of battery saving; the 15-minute look stays.
                 }
-                is Hold.From -> at(h.ms, start)
+                is Hold.From -> at(ctx, h.ms, start)
                 Hold.No -> alarms.cancel(start)
             }
         }

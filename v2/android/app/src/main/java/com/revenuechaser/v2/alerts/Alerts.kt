@@ -222,11 +222,12 @@ fun hold(armed: Int, open: Double, close: Double, nowMs: Long): Hold {
 /** What the phone last knew: price alerts armed, and the session that was on or came next (epoch seconds). */
 data class Known(val armed: Int, val open: Double, val close: Double)
 
-private const val LOOK_LEAD_S = 10 * 60
+/** Two looks before the open, both in [CUT_LEAD_S]: the second can still say that Tailscale is off. */
+private const val LOOK_LEAD_S = 25 * 60
 private const val LOOK_EVERY_S = 15 * 60
 private const val LOOK_NIGHT_S = 3600
 
-/** When the closed app looks next (epoch ms): shortly before the open, then every 15 minutes, armed or not, because an
+/** When the closed app looks next (epoch ms): 25 minutes before the open, then every 15 minutes, armed or not, because an
  * alert can be set on the web. The first look after the close learns the next session; until one does, every hour. */
 fun nextLook(k: Known, nowMs: Long): Long {
     val now = nowMs / 1000.0

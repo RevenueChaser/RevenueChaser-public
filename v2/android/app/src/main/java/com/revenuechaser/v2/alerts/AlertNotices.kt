@@ -25,7 +25,7 @@ object AlertNotices {
     private const val LAST = "last"        // armed, open and close as this phone last knew them
     private const val CUT = "cut"          // the last day it was said that the door cannot be reached
     private const val CUT_UP = "cut-up"    // whether that notification stands
-    private const val MISSES = "misses"
+    private const val SINCE = "since"      // the first look without an answer
     private const val CUT_LINE = 3
 
     fun channels(ctx: Context) {
@@ -57,15 +57,17 @@ object AlertNotices {
         return if (code == 200) parseWatch(body)?.also { reached(ctx, it); take(ctx, it.events) } ?: none(ctx, door) else none(ctx, door)
     }
 
+    @Synchronized
     private fun none(ctx: Context, door: Door): Watch? {
         if (!door.hasVpn()) AlertReceiver.onVpn(ctx)
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        prefs.edit { putInt(MISSES, prefs.getInt(MISSES, 0) + 1) }
+        if (!prefs.contains(SINCE)) prefs.edit { putLong(SINCE, System.currentTimeMillis()) }
         return null
     }
 
-    /** How many looks in a row had no answer, whoever asked. */
-    fun misses(ctx: Context): Int = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(MISSES, 0)
+    /** When the first look without an answer was, whoever asked; null while the last one was answered. */
+    fun missedSince(ctx: Context): Long? =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(SINCE, 0).takeIf { it > 0 }
 
     /** What [missed] goes by. The Alerts screen knows of an alert that no look has seen yet. */
     fun know(ctx: Context, k: Known) {
@@ -83,7 +85,7 @@ object AlertNotices {
     private fun reached(ctx: Context, w: Watch) {
         know(ctx, Known(w.armed, w.open, w.close))
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.contains(MISSES)) prefs.edit { remove(MISSES) }
+        if (prefs.contains(SINCE)) prefs.edit { remove(SINCE) }
         if (prefs.contains(CUT_UP)) {
             prefs.edit { remove(CUT_UP) }
             NotificationManagerCompat.from(ctx).cancel(CUT_LINE)
