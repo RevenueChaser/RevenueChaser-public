@@ -366,7 +366,8 @@ class EarningsPipeline:
                             row.get("quarter_end"))
         self._estimate_quarters = stored_inputs.estimate_quarters(cards)
         self.input_sources["estimate_quarters"] = dict(Counter(
-            why if why in (stored_inputs.RIGHT, stored_inputs.UNDATED) else "of another quarter" for why in self._estimate_quarters.values()))
+            why if why in (stored_inputs.RIGHT, stored_inputs.UNDATED) else
+            "not known" if why.startswith(stored_inputs.UNKNOWN) else "of another quarter" for why in self._estimate_quarters.values()))
 
     def _report_date(self, ticker: str) -> str:
         """The report day the card is scored for, as ISO text: the calendar's, else the stored tape's, else ``""``."""

@@ -305,6 +305,8 @@ def reports_already_filed(rows, today: date) -> dict[tuple[str, date], tuple[dat
 SAME_QUARTER_DAYS = 15
 #: The answers of :func:`estimate_quarters` beside a sentence.
 RIGHT, UNDATED = "right", "undated"
+#: How the sentence begins where the store could not be asked: no fault of the estimate.
+UNKNOWN = "no data: nothing says whether"
 
 
 def _already_reported(cik: str, end: date) -> bool:
@@ -334,12 +336,14 @@ def estimate_quarters(cards: dict) -> dict[str, str]:
         out[ticker] = RIGHT
         if late:
             try:
-                if not cik or _already_reported(str(cik), end):
-                    out[ticker] = ("no data: the estimates are of a quarter that is already reported" if cik else
-                                   f"no data: nothing says whether the quarter to {end}, which the estimate is of, is already reported")
+                reported = _already_reported(str(cik), end) if cik else None
             except Exception as exc:  # noqa: BLE001 - no score then; R1 has no weight
                 _note_once("the reports of an estimate's quarter", exc)
-                out[ticker] = f"no data: nothing says whether the quarter to {end}, which the estimate is of, is already reported"
+                reported = None
+            if reported is None:
+                out[ticker] = f"{UNKNOWN} the quarter to {end}, which the estimate is of, is already reported"
+            elif reported:
+                out[ticker] = "no data: the estimates are of a quarter that is already reported"
     return out
 
 

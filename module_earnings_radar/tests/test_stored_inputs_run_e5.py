@@ -71,6 +71,19 @@ def test_a_run_with_every_input_stored_reads_them_all_from_the_store():
     assert p.input_sources["rate_events"] == "stored"
 
 
+def test_a_run_scores_no_estimate_of_another_quarter():
+    """#3183: the run itself asks which quarter the stored row is about, after the report's day is known."""
+    _seed_everything()
+    serve_estimates([{"ticker": "AAPL", "period": "0q", **FULL, "payload": '{"period_end": {"endDate": "2026-12-31"}}'}])
+    p = _pipeline()
+    p.cal_meta["AAPL"]["earnings_date"] = ""                           # only the tape names the day
+
+    (card,) = p.run(use_preselect=False, watchlist={"ZZZZ"})
+
+    assert card.rule_audit["rule1_drivers"]["score"] is None
+    assert p.input_sources["estimate_quarters"] == {"of another quarter": 1}
+
+
 def test_the_same_run_with_an_empty_store_has_those_inputs_missing():
     """The reference: without the store the same run has no bars, no short interest, no yields and no estimates,
     so the counts above are the store's doing. Nothing is asked of a provider (#1860)."""
