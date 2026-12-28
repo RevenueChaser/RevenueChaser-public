@@ -7,8 +7,9 @@ yapılma olasılığı olanlardan").
 
 - ``split``: ``ajexdi`` changed in Compustat's newest ``comp.secd`` rows, or the served store holds a split or stock
   dividend going ex in the window;
-- ``trfd_empty``: a priced ``comp.secd`` day without ``trfd`` (its return read with ``trfd`` = 1, a dividend day
-  flagged ``price_dividend``: the days most worth a second source);
+- ``trfd_empty``: a priced ``comp.secd`` day without ``trfd``. That is no missing data: Compustat leaves it empty where
+  nothing was paid (``wrds_history.COMP_ADJ``), so this picks every stock that pays no dividend (AMZN). They are asked
+  as a wider sample of closes, not as names at risk, and stay: no store collects less without avo's word (#3079);
 - ``dividend`` / ``spin_off``: a cash dividend or a spin-off going ex in the window (``corporate_action``);
 - ``price_gap``: an open ``price_gap_no_action``, ``price_gap_warrant``, ``price_gap_spike`` or ``price_gap_real_move``
   issue of ``prices/serving``;
