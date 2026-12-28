@@ -9,6 +9,7 @@ import com.revenuechaser.v2.alerts.AlertMessage
 import com.revenuechaser.v2.alerts.AlertNotices
 import com.revenuechaser.v2.alerts.AlertWatch
 import com.revenuechaser.v2.alerts.Hold
+import com.revenuechaser.v2.alerts.Known
 import com.revenuechaser.v2.alerts.Kept
 import com.revenuechaser.v2.alerts.Pressed
 import com.revenuechaser.v2.alerts.SHOWN_MAX
@@ -21,6 +22,7 @@ import com.revenuechaser.v2.alerts.distance
 import com.revenuechaser.v2.alerts.fresh
 import com.revenuechaser.v2.alerts.hold
 import com.revenuechaser.v2.alerts.holdWords
+import com.revenuechaser.v2.alerts.lineHold
 import com.revenuechaser.v2.alerts.money
 import com.revenuechaser.v2.alerts.parseKept
 import com.revenuechaser.v2.alerts.parseWatch
@@ -29,6 +31,7 @@ import com.revenuechaser.v2.alerts.pointsFrom
 import com.revenuechaser.v2.alerts.pressed
 import com.revenuechaser.v2.alerts.priceFrom
 import com.revenuechaser.v2.alerts.remember
+import com.revenuechaser.v2.alerts.retryMs
 import com.revenuechaser.v2.alerts.watchLine
 import com.revenuechaser.v2.repo.Door
 import com.revenuechaser.v2.ui.AlertsState
@@ -133,6 +136,23 @@ class AlertsTest {
         assertFalse("the next night", said("2026-12-30T03:00:00Z"))
         assertFalse("a Saturday", said("2027-01-02T15:00:00Z"))
         assertEquals("Tailscale is off on this phone. Turn it on: 2 alerts armed.", cutWords(2, tailnetOff = true))
+    }
+
+    @Test fun `a door that never answers does not end the line before the close`() {
+        val last = Known(1, open = 1_000.0, close = 20_000.0)
+        fun held(atS: Int, known: Known? = last, seen: Watch? = null, settling: Boolean = false) = lineHold(seen, known, settling, atS * 1000L)
+        assertEquals("an hour without an answer", Hold.Now, held(4_600))
+        assertEquals("the close", Hold.No, held(20_000))
+        assertEquals("nothing armed", Hold.No, held(4_600, last.copy(armed = 0)))
+        assertEquals("nothing known", Hold.No, held(4_600, known = null))
+        val none = watch.copy(armed = 0, open = 1_000.0, close = 20_000.0)
+        assertEquals("the door's own answer wins", Hold.No, held(4_600, seen = none))
+        assertEquals("an alert set just now", Hold.Now, held(4_600, seen = none, settling = true))
+    }
+
+    @Test fun `without Tailscale the pauses grow to 15 minutes`() {
+        assertEquals(listOf(10L, 20L, 40L, 60L, 60L), (1..5).map { retryMs(it, vpn = true) / 1000 })
+        assertEquals(listOf(10L, 20L, 40L, 80L, 160L, 320L, 640L, 900L, 900L), (1..9).map { retryMs(it, vpn = false) / 1000 })
     }
 
     @Test fun `the quiet line says when it does not watch`() {

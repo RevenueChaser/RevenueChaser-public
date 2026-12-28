@@ -219,6 +219,20 @@ fun hold(armed: Int, open: Double, close: Double, nowMs: Long): Hold {
     }
 }
 
+/** What this phone last knew of the alerts and the session. It is kept, so it holds while the door cannot be reached. */
+data class Known(val armed: Int, val open: Double, val close: Double)
+
+/** Whether the line stays. A door that gives no answer does not end it: [last] stands in until the session closes.
+ * [settling]: the live lane reads an alert set on this phone up to 15 s later, so it is not "none armed" yet. */
+fun lineHold(watch: Watch?, last: Known?, settling: Boolean, nowMs: Long): Hold {
+    val k = watch?.let { Known(if (it.armed == 0 && settling) 1 else it.armed, it.open, it.close) } ?: last ?: return Hold.No
+    return hold(k.armed, k.open, k.close, nowMs)
+}
+
+/** The pause after a miss: at most a minute, or 15 minutes with no VPN network, when only Tailscale's return helps
+ * and that ends the pause by itself. */
+fun retryMs(misses: Int, vpn: Boolean): Long = (5_000L shl misses.coerceAtMost(8)).coerceAtMost(if (vpn) 60_000L else 900_000L)
+
 /** The quiet line's words. [lostMs] is when the door last answered, once it has been silent for a while. */
 fun holdWords(watch: Watch?, lostMs: Long?, nowMs: Long): String = when {
     lostMs != null -> "No answer from homesrv since ${stamp(lostMs, nowMs)}. A message may come late."

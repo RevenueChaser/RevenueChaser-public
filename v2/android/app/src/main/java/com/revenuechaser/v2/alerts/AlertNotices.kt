@@ -63,6 +63,12 @@ object AlertNotices {
         if (prefs.getString(LAST, null) != last) prefs.edit { putString(LAST, last) }
     }
 
+    /** What [known] noted last; null before the first answer ever. */
+    fun lastKnown(ctx: Context): Known? {
+        val (armed, open, close) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(LAST, null)?.split(' ') ?: return null
+        return Known(armed.toInt(), open.toDouble(), close.toDouble())
+    }
+
     @Synchronized
     private fun reached(ctx: Context, w: Watch) {
         known(ctx, w.armed, w)
@@ -80,11 +86,11 @@ object AlertNotices {
     fun missed(ctx: Context, door: Door, nowMs: Long = System.currentTimeMillis()) {
         if (!canShow(ctx)) return
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val (armed, open, close) = prefs.getString(LAST, null)?.split(' ') ?: return
+        val (armed, open, close) = lastKnown(ctx) ?: return
         val saidToday = prefs.getString(CUT, null) == cutDay(nowMs)
-        if (!cutOff(armed.toInt(), open.toDouble(), close.toDouble(), nowMs) || saidToday && prefs.contains(CUT_UP)) return
+        if (!cutOff(armed, open, close, nowMs) || saidToday && prefs.contains(CUT_UP)) return
         prefs.edit { putString(CUT, cutDay(nowMs)).putBoolean(CUT_UP, true) }
-        val text = cutWords(armed.toInt(), !door.hasVpn())
+        val text = cutWords(armed, !door.hasVpn())
         NotificationManagerCompat.from(ctx).notify(CUT_LINE, alert(ctx, "Price alerts cannot reach this phone", text, text, nowMs, silent = saidToday))
     }
 

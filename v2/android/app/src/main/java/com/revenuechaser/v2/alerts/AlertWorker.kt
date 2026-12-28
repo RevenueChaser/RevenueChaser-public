@@ -28,7 +28,10 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             suspend fun look() = withContext(Dispatchers.IO) { AlertNotices.look(ctx, door) }
             // A VPN that comes back after sleep, or a door that restarts, gets a minute before it is said.
             val got = look() ?: run { delay(60_000); look() }
-            if (got != null) AlertWatch.arrange(ctx, got.armed, got) else AlertNotices.missed(ctx, door)
+            if (got != null) AlertWatch.arrange(ctx, got.armed, got) else {
+                AlertNotices.missed(ctx, door)
+                AlertWatch.nudge() // the line's own pause stands still while the phone sleeps: it may be past the close
+            }
         }
         return Result.success()
     }
