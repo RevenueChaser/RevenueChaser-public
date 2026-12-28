@@ -200,7 +200,7 @@ FETCH_LIMIT_MIN = FETCH_CHAIN_WAIT_MIN + 60
 # the old 20 minutes gave up while a slow Fetch still had 40 minutes of its allotment left).
 EARNINGS_CHAIN_WAIT_MIN = FETCH_LIMIT_MIN
 EARNINGS_LIMIT_MIN = EARNINGS_CHAIN_WAIT_MIN + 60
-#: The record goes on without a Fetch that hangs: a wait past the 14:00 call ends inside the New York session, and the day is lost.
+#: The record goes on without a Fetch that hangs: what is left to New York's open is its own time to wait for the day's prices.
 RECORD_CHAIN_WAIT_MIN = 60
 
 
@@ -573,8 +573,9 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "Fetch: the board's page is not read or written, and RC-Fetch-EarningsRadar stays as it is. Monday to "
                     "Friday, not before 12:38 and after the Sector Rotation Fetch has ended, whatever its exit: a failed "
                     "Fetch must not cost the day, because a session without a record stays empty. It asks nothing until the "
-                    "prices store holds SPY's complete bar of the last session (exit 3). The server's timer calls it a second "
-                    "time at 14:00, for a day the first call refused; a session that stands is left as it is. The scoring "
+                    "prices store holds SPY's complete bar of the last session, for which it looks again until New York's open "
+                    "(exit 3 then). The server's timer calls it a second time at 14:00, for a day whose first call has ended "
+                    "without a record; a session that stands is left as it is. The scoring "
                     "runs in the dashboard (POST /run/earnings_record, the one writer): the task only queues it and waits; "
                     "with the dashboard down it exits 1. Stored data only, no provider call.",
         after="RC-Fetch-SectorRotation", chain_order_only=True, chain_wait_minutes=RECORD_CHAIN_WAIT_MIN,

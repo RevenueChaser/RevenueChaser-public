@@ -40,7 +40,8 @@ DEFAULT_READ_HOURS, MAX_READ_HOURS = 24, 31 * 24
 TOOLS = [
     {"name": "recent_headlines",
      "description": "The market and stock headlines the News board has stored, newest first. Optionally one "
-                    "ticker's own. Reads stored rows only; it fetches nothing.",
+                    "ticker's own. cut is true when the limit left older ones out. Reads stored rows only; it "
+                    "fetches nothing.",
      "inputSchema": {"type": "object", "properties": {
          "ticker": {"type": "string", "description": "A symbol such as NVDA. Left out: every name."},
          "hours": {"type": "integer", "description": f"How far back to read, 1 to {MAX_HOURS}. "
@@ -61,7 +62,8 @@ TOOLS = [
     {"name": "headlines_around_event",
      "description": "The headlines published around one calendar event: the join between the two lists above. "
                     "Give the event's epoch second (event_ts from coming_events) and how many minutes either "
-                    "side to read.",
+                    "side to read. When the window holds more than the limit, cut is true and the headlines nearest "
+                    "to the event are kept, before and after it.",
      "inputSchema": {"type": "object", "properties": {
          "event_ts": {"type": "number", "description": "The event's epoch second."},
          "window_minutes": {"type": "integer", "description": f"Minutes either side, 1 to {MAX_WINDOW_MIN}. "
@@ -118,8 +120,9 @@ def recent_headlines(ticker=None, hours=None, limit=None) -> dict:
     params = {"from": now - hours * 3600, "to": now, "limit": limit}
     if ticker:
         params["ticker"] = str(ticker).strip().upper()
-    rows = _get("/api/news/headlines", params)["rows"]
-    return {"hours": hours, "ticker": params.get("ticker"), "count": len(rows), "headlines": rows}
+    body = _get("/api/news/headlines", params)
+    return {"hours": hours, "ticker": params.get("ticker"), "count": len(body["rows"]), "cut": bool(body.get("cut")),
+            "headlines": body["rows"]}
 
 
 def coming_events(days=None, types=None) -> dict:
@@ -142,14 +145,16 @@ def headlines_around_event(event_ts=None, window_minutes=None, ticker=None, limi
         raise ToolError(f"event_ts must be an epoch second, got {event_ts!r}") from None
     window = _clamp(window_minutes, 1, MAX_WINDOW_MIN, WINDOW_MIN)
     limit = _clamp(limit, 1, MAX_LIMIT, DEFAULT_LIMIT)
-    params = {"from": at - window * 60, "to": at + window * 60, "limit": limit}
+    params = {"from": at - window * 60, "to": at + window * 60, "limit": limit, "around": at}
     if ticker:
         params["ticker"] = str(ticker).strip().upper()
-    rows = _get("/api/news/headlines", params)["rows"]
+    body = _get("/api/news/headlines", params)
+    rows = body["rows"]
     for r in rows:
         r["minutes_from_event"] = round((float(r["published_at"]) - at) / 60, 1)
     return {"event_ts": at, "event_utc": datetime.fromtimestamp(at, timezone.utc).isoformat(),
-            "window_minutes": window, "ticker": params.get("ticker"), "count": len(rows), "headlines": rows}
+            "window_minutes": window, "ticker": params.get("ticker"), "count": len(rows), "cut": bool(body.get("cut")),
+            "headlines": rows}
 
 
 def stored_reading(hours=None) -> dict:

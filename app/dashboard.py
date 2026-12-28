@@ -1560,7 +1560,8 @@ def api_news_headlines():
 
     With ``from`` and ``to`` (epoch seconds) it answers a window instead of the poll, newest first, optionally of
     one ``ticker`` and at most ``limit`` rows (#809): the headlines around an event, which is what makes the MCP
-    server's third tool possible. Read-only either way: it reads ``boards/news.duckdb`` and fetches nothing.
+    server's third tool possible. ``cut`` says that the limit left rows out; ``around`` (epoch seconds) then keeps the
+    rows nearest to that second, before and after it (#3062). Read-only either way: it reads ``boards/news.duckdb`` and fetches nothing.
     """
     from revenuechaser.module_news import report as news_report
     args = request.args
@@ -1569,8 +1570,9 @@ def api_news_headlines():
             start = float(args.get("from") or 0)
             end = float(args.get("to") or time.time())
             limit = int(args.get("limit") or news_report.API_LIMIT)
+            around = float(args["around"]) if args.get("around") else None
         except ValueError:
-            return jsonify({"ok": False, "error": "from, to and limit must be numbers"}), 400
+            return jsonify({"ok": False, "error": "from, to, limit and around must be numbers"}), 400
         if end < start:
             return jsonify({"ok": False, "error": "to must not be before from"}), 400
         if end - start > news_report.API_MAX_DAYS * 86400:
@@ -1579,7 +1581,8 @@ def api_news_headlines():
         ticker = (args.get("ticker") or "").strip().upper() or None
         if ticker and not _valid_ticker(ticker):
             return jsonify({"ok": False, "error": "ticker must be a symbol such as NVDA"}), 400
-        return jsonify({"ok": True, "rows": news_report.headline_rows(start, end, ticker, limit)})
+        rows, cut = news_report.headline_rows(start, end, ticker, limit, around)
+        return jsonify({"ok": True, "rows": rows, "cut": cut})
     try:
         since = float(args.get("since") or 0)
     except ValueError:
