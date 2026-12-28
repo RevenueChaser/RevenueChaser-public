@@ -32,7 +32,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
-from ... import retried_issues
+from ... import ops, retried_issues
 from .. import base
 from .. import dirty as dirty_set
 from . import KIND, av_estimates, common
@@ -222,7 +222,7 @@ class Estimates:
             raise base.SourceError(f"yfinance estimates: every request failed ({len(failed)}, first {failed[0]})"
                                    + (f"; {FAIL_STREAK} in a row, {not_asked} not asked" if not_asked else ""))
         retried_issues.resolve(ctx, NAME, RETRIED_KINDS)
-        ctx.next_check_due = _next_run(as_of, left=bool(failed or not_asked))
+        ctx.next_check_due = _next_run(as_of, left=bool(failed or not_asked or len(empty) >= EMPTY_RUN))
         ctx.notes.append(f"{len(out)} companies read, {len(failed)} failed"
                          + (f"; {no_end} answers without a period end date" if no_end else "")
                          + (f"; {FAIL_STREAK} failures in a row, {not_asked} not asked"
@@ -273,6 +273,9 @@ class Estimates:
                                              "estimate_latest", cols)
         on = ctx.as_of or self.default_as_of()
         since = av_estimates.newest_round(on)
+        if ctx.next_check_due is None:                      # a build of what a fetch staged: the day that fetch set
+            staged = next((c for c in ops.recent_checks(NAME) if c["result"] == "skipped"), {})
+            ctx.next_check_due = staged.get("next_check_due")
         tier_a = con.execute("SELECT count(DISTINCT cik) FROM fundamental_company").fetchone()[0]
         have, fresh = con.execute(f"""
             SELECT count(DISTINCT cik), count(DISTINCT cik) FILTER (WHERE source_as_of >= DATE '{since}')

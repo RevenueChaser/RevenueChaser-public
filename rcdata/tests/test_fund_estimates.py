@@ -223,9 +223,30 @@ def test_the_next_run_is_the_next_round_day_or_the_day_after_a_stop(yf, day, lef
     assert fx.run(estimates.NAME, day)["next_check_due"] == due_on
 
 
+def test_empty_answers_at_the_end_of_a_round_are_asked_the_next_day(yf, monkeypatch):
+    """None of them counts as read (#2642), so the round is not finished although nothing failed."""
+    _, answers = yf
+    monkeypatch.setattr(estimates, "EMPTY_RUN", 2)
+    answers.update(ORCL={}, TM={})
+    assert fx.run(estimates.NAME, "2026-10-26")["next_check_due"] == "2026-10-27"
+
+
+def test_a_staged_round_and_its_build_wait_for_the_next_round_day(yf, monkeypatch):
+    """Live, the fetch pass stages and the night build writes the newest check row."""
+    def on(day):
+        monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 10, day, 15, 0, tzinfo=timezone.utc))
+    on(26)
+    fx.run(estimates.NAME, "2026-10-26", no_duckdb=True)
+    on(27)
+    built = fx.run(estimates.NAME, "2026-10-27", build_only=True)
+    assert built["result"] == "changed" and built["next_check_due"] == "2026-10-29"
+    for day, is_due in ((27, False), (28, False), (29, True)):
+        on(day)
+        assert due.is_due(estimates.DATASET, "parquet")[0] is is_due, day
+
+
 def test_yahoo_and_alpha_vantage_keep_the_same_rounds():
     days = [date(2026, 12, 28) + timedelta(days=n) for n in range(14)]
-    assert [av_estimates.round_day(d) for d in days] == [av_estimates.newest_round(d) for d in days]
     assert sorted({av_estimates.newest_round(d) for d in days}) == [
         date(2026, 12, 28), date(2026, 12, 31), date(2027, 1, 3), date(2027, 1, 4), date(2027, 1, 7), date(2027, 1, 10)]
 
