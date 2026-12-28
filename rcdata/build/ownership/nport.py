@@ -748,8 +748,10 @@ def _foreign_leis(con: duckdb.DuckDBPyConnection, holdings: Path) -> list[dict]:
     """``[{lei, ticker}]``: the LEIs the funds' equity lines give a ticker although they are another company's (#3155:
     three of five lines of LFAC, a new SPAC, carry Landsea Homes' LEI, and its bonds stood under LFAC). GLEIF says so
     when none of the LEI's ISINs holds an issuer number the ticker ever had, and neither GLEIF's name for the LEI nor
-    the funds' name for its other lines fits the spine's. Each alone is not enough: GLEIF keeps an old name for years
-    (72 tickers with bonds, Labcorp's $19.8bn among them) and lists only some ISINs."""
+    the funds' name for its other lines fits the spine's, all its words in the spine's or two shared: Walmart de Mexico
+    is not Walmart (#3171). Each alone is not enough: GLEIF keeps an old name for years (72 tickers with bonds, Labcorp's
+    $19.8bn among them) and lists only some ISINs. So a ticker with no spine name keeps its LEI, and so does a pair that
+    GLEIF's own ISIN list gives (``_lei_tickers``): that ties the LEI to the security, whatever the names say."""
     g = partitions(gleif.parquet_dir(), "date")[-1:]
     if not g:
         return []
@@ -773,7 +775,7 @@ def _foreign_leis(con: duckdb.DuckDBPyConnection, holdings: Path) -> list[dict]:
 
     def fits(name: str | None, ticker: str) -> bool:
         own = names.get(ticker)
-        return not _name_words(name) or not own or _same_company(name, own) or _same_company(own, name)
+        return not _name_words(name) or not own or _same_company(name, own)
     # with no other line held there is no bond to name wrong, and no second name to judge by
     return [{"lei": lei, "ticker": t} for lei, t, legal, nums, other in rows
             if other and not numbers.get(t, set()) & set(nums) and not fits(legal, t) and not fits(other, t)]
