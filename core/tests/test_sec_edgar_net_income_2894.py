@@ -165,6 +165,14 @@ def test_the_line_the_eps_stands_on_says_which_part_to_take(filed, expected):
     assert (pytest.approx(value), source) == expected
 
 
+def test_a_plain_part_of_nothing_gives_way_to_the_one_the_line_proves():
+    """Estee Lauder's 10-K of 2024 files 0 under the plain tag and 19 m under the redeemable one; its EPS stands on 390 m.
+    Without that line the 0 stands."""
+    filed = {GROUP: 409.0, PART: 0.0, REDEEMABLE: 19.0}
+    assert _of_2025(**filed, **{LINE: 390.0}) == (390.0, se.LESS_MINORITY)
+    assert [_of_2025(**filed, **line) for line in ({}, {LINE: 409.0}, {LINE: 300.0})] == [(409.0, se.LESS_MINORITY)] * 3
+
+
 def test_a_tag_that_is_no_part_of_the_profit_is_not_taken_off():
     other = "NoncontrollingInterestInNetIncomeLossOtherNoncontrollingInterestsRedeemable"
     diluted = "NetIncomeLossAvailableToCommonStockholdersDiluted"
@@ -205,6 +213,27 @@ def test_a_line_that_equals_the_groups_profit_says_there_is_no_minority_part():
     facts = _joined(_both(2025, 1, 10.0, 40.0), {GROUP: [_quarter(2025, 2, 50.0), _quarter(2025, 3, 60.0)]})
     facts["facts"]["us-gaap"][LINE] = {"units": {"USD": [_quarter(2025, 3, 60.0)]}}
     assert _quarterly(facts) == {"2025-03-31": 10.0, "2025-06-30": 50.0, "2025-09-30": 60.0}
+
+
+def test_a_tag_that_repeats_the_whole_profit_with_the_sign_turned_round_is_no_part():
+    """Calumet has no minority owners and files its own profit under the last tag, some quarters with the other sign:
+    taken off, its -146.1 m of March 2021 became -292.2 m, and other quarters went empty."""
+    turned = "IncomeLossFromContinuingOperationsAttributableToNoncontrollingEntity"
+    profits = {1: -146.1, 2: -78.4, 3: 9.4}
+    facts = _facts(**{GROUP: [_quarter(2026, q, val) for q, val in profits.items()],
+                      turned: [_quarter(2026, q, val if q == 3 else -val) for q, val in profits.items()]})
+    assert _quarterly(facts) == {"2026-03-31": -146.1, "2026-06-30": -78.4, "2026-09-30": 9.4}
+
+
+def test_a_line_far_from_the_groups_profit_keeps_it_out_of_a_period_its_neighbours_open():
+    """Bausch Health's 10-Qs of 2012 file 183.0 m as the profit of September 2011, and its EPS stands on 40.9 m."""
+    def middle(line: float | None) -> float | None:
+        facts = _joined(_both(2024, 1, 10.0, 40.0), {GROUP: [_quarter(2025, q, val) for q, val in (
+            (1, 40.0), (2, 183.0), (3, 50.0))]}, _both(2026, 1, 10.0, 40.0))
+        facts["facts"]["us-gaap"][LINE] = {"units": {"USD": [
+            _quarter(2025, q, val) for q, val in ((1, 40.0), (2, line), (3, 50.0)) if val is not None]}}
+        return _quarterly(facts).get("2025-06-30")
+    assert [middle(line) for line in (40.9, 170.0, None)] == [None, 183.0, 183.0]
 
 
 def test_a_mistyped_period_end_of_the_groups_profit_is_no_second_quarter():
