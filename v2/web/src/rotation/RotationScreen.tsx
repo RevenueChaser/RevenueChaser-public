@@ -169,7 +169,7 @@ export default function RotationScreen() {
         {note !== null && <Notice tone="neg">{note}</Notice>}
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
         {loaded.status === 'down' && (
-          <Notice tone="neg">{answer === null ? `The board did not load (${loaded.detail}). Press REFRESH to try again.` : `The board below was read before; it could not be read now (${loaded.detail}).`}</Notice>
+          <Notice tone="neg">{answer === null ? `The board did not load (${loaded.detail}). Press Refresh to try again.` : `The board below was read before; it could not be read now (${loaded.detail}).`}</Notice>
         )}
         {d !== null && moreFailed !== null && <Notice tone="neg">{`The flows, the holders and the early-turn record could not be read${more === null ? '' : ' now; the ones below were read before'} (${moreFailed}).`}</Notice>}
         {answer === null && loaded.status === 'loading' && <SkeletonRows widths={['24%', '10%', '26%', '40%']} rows={12} running="Reading the board…" />}

@@ -21,11 +21,13 @@
 
 .rc-al-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .rc-al-table :is(th, td) { padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--grid); text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
-.rc-al-table thead th { color: var(--muted); font-size: var(--fs-xs); font-weight: 500; }
+.rc-al-table thead th { color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
 .rc-al-table [data-end] { text-align: right; }
 .rc-al-table small { display: block; color: var(--muted); font-size: var(--fs-xs); }
 .rc-al-table small[data-tone='amber'] { color: var(--amber); }
 .rc-al-name { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.rc-al-name b { color: var(--bright); }
+.rc-al-form + :is(p, table) { margin-top: var(--sp-3); }
 .rc-al-acts { display: inline-flex; gap: var(--sp-2); }
 .rc-al-armed th:nth-child(1) { width: 14%; }
 .rc-al-armed th:nth-child(2) { width: 22%; }

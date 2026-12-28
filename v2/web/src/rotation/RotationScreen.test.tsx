@@ -387,7 +387,7 @@ it('nothing stored: says what brings the first snapshot, and reads again (SR24, 
 
 it('a locked store: says why and what to do; REFRESH reads again and the board stays while it cannot (SH9a)', async () => {
   open('', [LOCKED]);
-  await waitFor(() => expect(part('notice').textContent).toBe('The board did not load (The store is locked by a job. Try again when it is done). Press REFRESH to try again.'));
+  await waitFor(() => expect(part('notice').textContent).toBe('The board did not load (The store is locked by a job. Try again when it is done). Press Refresh to try again.'));
   routes = ROUTES;
   press('REFRESH');
   await ready();

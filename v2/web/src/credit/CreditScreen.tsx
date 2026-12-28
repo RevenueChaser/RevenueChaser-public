@@ -111,7 +111,7 @@ export default function CreditScreen() {
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
         {report.why !== null && (
           <Notice tone="neg">
-            {r === null ? `The report did not load (${report.why}). Press REFRESH to try again.` : `The report below was read before; ${week === null ? 'the newest one' : plainDays(week)} could not be read now (${report.why}).`}
+            {r === null ? `The report did not load (${report.why}). Press Refresh to try again.` : `The report below was read before; ${week === null ? 'the newest one' : plainDays(week)} could not be read now (${report.why}).`}
           </Notice>
         )}
         {r === null && report.reading && <SkeletonRows widths={['30%', '20%', '20%', '30%']} rows={12} running="Reading the report…" />}
@@ -153,7 +153,7 @@ export default function CreditScreen() {
           </>
         )}
         {debts.why !== null && (
-          <Notice tone="neg">{debts.d === null ? `The two debt sections did not load (${debts.why}). Press REFRESH to try again.` : `The debt sections below were read before; they could not be read now (${debts.why}).`}</Notice>
+          <Notice tone="neg">{debts.d === null ? `The two debt sections did not load (${debts.why}). Press Refresh to try again.` : `The debt sections below were read before; they could not be read now (${debts.why}).`}</Notice>
         )}
         {debts.d === null && debts.reading && <SkeletonRows widths={['30%', '20%', '20%', '30%']} rows={6} running="Reading the debt sections…" />}
         {debt !== null && (

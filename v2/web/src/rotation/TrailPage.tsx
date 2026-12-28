@@ -51,7 +51,7 @@ export function TrailPage({ d, place, go, turn }: { d: Board; place: Place; go: 
     });
   return (
     <section className="rc-ro-panel" data-rc="rotation-trail" aria-label="Rotation trail">
-      {failed !== null && <Notice tone="neg">{`The trail could not be read (${failed}). Press REFRESH to try again.`}</Notice>}
+      {failed !== null && <Notice tone="neg">{`The trail could not be read (${failed}). Press Refresh to try again.`}</Notice>}
       {t === null && failed === null && <p className="rc-ro-quiet" role="status">Reading the trail…</p>}
       {t !== null && t.weeks.length === 0 && <Notice>No stored snapshots in range</Notice>}
       {t !== null && t.weeks.length > 0 && (

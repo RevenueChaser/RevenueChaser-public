@@ -191,7 +191,7 @@ export default function FinancialsScreen() {
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
         {loaded.status === 'down' && (
           <Notice tone="neg">
-            {shown === null ? `The board did not load (${loaded.detail}). Press REFRESH to try again.` : `The numbers below were read before; the models could not be computed now (${loaded.detail}).`}
+            {shown === null ? `The board did not load (${loaded.detail}). Press Refresh to try again.` : `The numbers below were read before; the models could not be computed now (${loaded.detail}).`}
           </Notice>
         )}
         {shown !== null && (
@@ -202,7 +202,7 @@ export default function FinancialsScreen() {
             {shown.filed !== null && <span>{`Statements filed ${shown.filed}`}</span>}
           </p>
         )}
-        {listDown !== null && <Notice tone="neg">{`The list of names could not be read (${listDown}). Press REFRESH to try again.`}</Notice>}
+        {listDown !== null && <Notice tone="neg">{`The list of names could not be read (${listDown}). Press Refresh to try again.`}</Notice>}
         {names.length > 0 && (
           <>
             <FilterBar

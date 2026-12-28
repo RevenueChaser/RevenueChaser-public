@@ -195,7 +195,7 @@ export default function LeapsScreen() {
         {note !== null && <Notice tone="neg">{note}</Notice>}
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
         {loaded.status === 'down' && (
-          <Notice tone="neg">{d === null ? `The board did not load (${loaded.detail}). Press REFRESH to try again.` : `The rows below were read before; the board could not be read now (${loaded.detail}).`}</Notice>
+          <Notice tone="neg">{d === null ? `The board did not load (${loaded.detail}). Press Refresh to try again.` : `The rows below were read before; the board could not be read now (${loaded.detail}).`}</Notice>
         )}
         {loaded.status === 'no data' && (
           <Notice>

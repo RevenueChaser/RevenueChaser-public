@@ -106,9 +106,9 @@ describe('the frame', () => {
       expect(container.querySelector('[role="table"]')).toBeNull();
       unmount();
     };
-    await say(answer({}, 404), 'No clusters yet. Press REFRESH to cluster the stored prices.');
+    await say(answer({}, 404), 'No clusters yet. Press Refresh to cluster the stored prices.');
     await say(answer(envelope(RUNS.empty)), 'No clusters yet. The prices build fills the daily prices after each close; the next Fetch clusters them.');
-    await say(answer(envelope({ ...RESIDUAL, head: undefined })), 'The stored run is older than this screen. Press REFRESH to build it again.');
+    await say(answer(envelope({ ...RESIDUAL, head: undefined })), 'The stored run is older than this screen. Press Refresh to build it again.');
     await say(answer({}, 502), 'Could not load the groups (HTTP 502). Reload the page.');
   });
 

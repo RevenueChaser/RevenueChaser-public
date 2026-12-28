@@ -104,7 +104,7 @@ function Company({ ticker, address }: { ticker: string | null; address: string }
         {ticker === null && <Notice>{`${asked === '' ? 'No ticker in the address.' : `“${asked}” is not a ticker.`} Type a ticker or a company in the box at the top.`}</Notice>}
         {page.trouble !== null && (
           <Notice tone="neg">
-            {d === null ? `The page did not load (${page.trouble}). Press REFRESH to try again.` : `What stands below was read before; it could not be read again now (${page.trouble}).`}
+            {d === null ? `The page did not load (${page.trouble}). Press Refresh to try again.` : `What stands below was read before; it could not be read again now (${page.trouble}).`}
           </Notice>
         )}
         {ticker !== null && d === null && page.busy && <SkeletonRows widths={['30%', '22%', '24%', '24%']} rows={12} running={running} />}
@@ -224,7 +224,7 @@ function WatchCard({ ticker, watch, nowMs, onLists }: { ticker: string; watch: R
   const on = watch.lists.filter((l) => l.tickers.includes(ticker));
   return (
     <CardShell board="module_watchlists" name="Watch lists" footer={{ source: 'Your watch lists', asof: new Date(nowMs).toISOString(), nowMs, build: 'live read' }} href={boardHref('module_watchlists', ticker, watch.lists)}>
-      {watch.status === 'failed' && <Notice tone="neg">The lists could not be read. Press REFRESH to try again.</Notice>}
+      {watch.status === 'failed' && <Notice tone="neg">The lists could not be read. Press Refresh to try again.</Notice>}
       {watch.status === 'reading' && on.length === 0 && <p className="rc-tk-quiet">Reading the lists…</p>}
       {watch.status === 'ready' && on.length === 0 && <p className="rc-tk-quiet">{`${ticker} is on none of your lists.`}</p>}
       {on.length > 0 && <PairList rows={on.map((l) => [l.name, `${l.count} ${l.count === 1 ? 'name' : 'names'}`])} />}

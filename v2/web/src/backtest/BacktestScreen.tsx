@@ -128,7 +128,7 @@ export default function BacktestScreen() {
     >
       <div className="rc-bt" data-rc="backtest">
         {note !== null && <Notice tone="neg">{note}</Notice>}
-        {down !== null && <Notice tone="neg">{`The board could not be read (${down}). Press REFRESH to try again.`}</Notice>}
+        {down !== null && <Notice tone="neg">{`The board could not be read (${down}). Press Refresh to try again.`}</Notice>}
         {d === null && reading && <SkeletonRows widths={['50%', '20%', '30%']} rows={8} running="Reading the board…" />}
         {d !== null && rule !== null && (
           <>

@@ -376,8 +376,8 @@ export default function ComovementScreen() {
         )}
         {loaded.status === 'loading' && <SkeletonRows widths={['30%', '10%', '30%', '30%']} rows={10} running="Loading the groups…" />}
         {loaded.status === 'down' && <Notice tone="neg">{`Could not load the groups (${loaded.detail}). Reload the page.`}</Notice>}
-        {loaded.status === 'no data' && <Notice>No clusters yet. Press REFRESH to cluster the stored prices.</Notice>}
-        {env !== null && base === null && <Notice tone="amber">The stored run is older than this screen. Press REFRESH to build it again.</Notice>}
+        {loaded.status === 'no data' && <Notice>No clusters yet. Press Refresh to cluster the stored prices.</Notice>}
+        {env !== null && base === null && <Notice tone="amber">The stored run is older than this screen. Press Refresh to build it again.</Notice>}
         {head !== null && (
           <>
             <div className="rc-co-head" data-rc="co-head">

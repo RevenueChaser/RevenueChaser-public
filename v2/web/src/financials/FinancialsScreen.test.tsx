@@ -269,7 +269,7 @@ it('an address that holds no ticker opens the first company (FI19)', async () =>
 
 it('a locked store: says why and what to do, and REFRESH reads again while the numbers stay (SH9a, SH9b)', async () => {
   open('', [[/\/api\/financials\/v2/, LOCKED, 503]]);
-  await waitFor(() => expect(notices()).toContain('The board did not load (The store is locked by the builder. Try again in a minute). Press REFRESH to try again.'));
+  await waitFor(() => expect(notices()).toContain('The board did not load (The store is locked by the builder. Try again in a minute). Press Refresh to try again.'));
   expect(notices()).toContain('The list of names could not be read (The store is locked by the builder. Try again in a minute).');
   routes = ROUTES;
   press('REFRESH');

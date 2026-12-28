@@ -220,7 +220,7 @@ export default function OipdScreen() {
           <>
             {loaded.status === 'down' && (
               <Notice tone="neg">
-                {shown === null ? `The board did not load (${loaded.detail}). Press REFRESH to try again.` : `The numbers below were read before; the chain could not be read now (${loaded.detail}).`}
+                {shown === null ? `The board did not load (${loaded.detail}). Press Refresh to try again.` : `The numbers below were read before; the chain could not be read now (${loaded.detail}).`}
               </Notice>
             )}
             {shown !== null && (

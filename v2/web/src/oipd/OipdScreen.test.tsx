@@ -263,7 +263,7 @@ it('an address that holds no ticker opens the first name and says so', async () 
 
 it('a locked store: says why and what to do, and REFRESH fits again while the numbers stay (SH9a, SH9b)', async () => {
   open('', [[/\/api\/oipd\/v2/, LOCKED, 503]]);
-  await waitFor(() => expect(notices()).toBe('The board did not load (The store is locked by the builder. Try again in a minute). Press REFRESH to try again.'));
+  await waitFor(() => expect(notices()).toBe('The board did not load (The store is locked by the builder. Try again in a minute). Press Refresh to try again.'));
   routes = ROUTES;
   press('REFRESH');
   await settled('SPY');
@@ -399,7 +399,7 @@ it('Fed & CPI opens from the address while the chain does not load, and an old r
 
 it('Fed & CPI with nothing stored, with no open contract, and with a store that cannot be read (#1819)', async () => {
   open('&tab=odds', [[/\/api\/oipd\/odds$/, LOCKED, 503]]);
-  await waitFor(() => expect(notices()).toBe('The odds did not load (The store is locked by the builder. Try again in a minute). Press REFRESH to try again.'));
+  await waitFor(() => expect(notices()).toBe('The odds did not load (The store is locked by the builder. Try again in a minute). Press Refresh to try again.'));
   const none = { title: 'Fed decision', about: null, line: 'No open contract for this release', rows: [] };
   routes = [[/\/api\/oipd\/odds$/, { ...odds, fed: [none] }], ...ROUTES];
   press('REFRESH');

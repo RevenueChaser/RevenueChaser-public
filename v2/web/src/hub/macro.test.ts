@@ -211,9 +211,9 @@ describe('the boards tiles (#1834 N7)', () => {
     const body = tiles(BOARDS_WIDGET.select(PART['macro-boards']));
     expect(body.tiles.map((t) => [t.id, t.label, t.value, t.comparison])).toEqual([
       ['swing', 'Swing regime', 'RISK-OFF', 'SPY 724.36 vs 200-day 732.84 · 8 Dec'],
-      ['turnaround', 'Turnaround kept', '54', 'frozen 10 Dec · model 1+20e423c8'],
+      ['turnaround', 'Turnaround kept', '54', 'counted 10 Dec'],
       ['sector', 'Strongest sector', 'XLY 102.3', 'Consumer Cyclical · RS-Ratio vs SPY · 10 Dec'],
-      ['earnings', 'Earnings Radar cards', '51', 'frozen 10 Dec · model 3+c6264de5'],
+      ['earnings', 'Earnings Radar cards', '51', 'counted 10 Dec'],
     ]);
     for (const t of body.tiles) expect(String(t.value).length).toBeLessThanOrEqual(15);
   });
@@ -243,21 +243,20 @@ describe('the boards tiles (#1834 N7)', () => {
     expect([missing.value, missing.comparison]).toEqual(['RISK-OFF', 'SPY bar missing · 8 Dec']);
   });
 
-  it('clamps a long value, drops an unknown model version and treats a null tile as missing', () => {
+  it('clamps a long value and treats a null tile as missing', () => {
     const part = PART['macro-boards'] as { tiles: Record<string, Record<string, unknown>> };
     const odd = {
       ...part,
       tiles: {
         ...part.tiles,
         swing: null,
-        turnaround: { ...part.tiles.turnaround, model_version: null },
         sector: { ...part.tiles.sector, ticker: 'VERYLONGTICKER' },
         earnings: { ...part.tiles.earnings, ticker: undefined },
       },
     };
     const out = tiles(BOARDS_WIDGET.select(odd)).tiles;
     expect([out[0].value, out[0].comparison]).toEqual(['—', undefined]);
-    expect(out[1].comparison).toBe('frozen 10 Dec');
+    expect(out[1].comparison).toBe('counted 10 Dec');
     expect(out[2].value).toBe('VERYLONG… 102.3');
     expect(String(out[2].value).length).toBe(15);
     const noRs = { ...part, tiles: { ...part.tiles, sector: { ...part.tiles.sector, rs_ratio: null } } };
