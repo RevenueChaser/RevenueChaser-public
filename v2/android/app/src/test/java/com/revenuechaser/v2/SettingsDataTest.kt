@@ -30,8 +30,12 @@ import com.revenuechaser.v2.repo.parseQueue
 import com.revenuechaser.v2.repo.picksOf
 import com.revenuechaser.v2.repo.queueState
 import com.revenuechaser.v2.repo.saveState
+import com.revenuechaser.v2.repo.whenWords
 import com.revenuechaser.v2.ui.settings.PART_PRESSES
 import com.revenuechaser.v2.ui.settings.PicksSaver
+import com.revenuechaser.v2.ui.settings.jsonText
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -97,6 +101,20 @@ class SettingsDataTest {
 
         assertFalse(queueState(q, "missing").again)
         assertNull(parseQueue("""{"oops":1}""".toByteArray()))
+    }
+
+    /** #3217: one reason for 287 keys is one line. */
+    @Test fun aQueueNoteSaysAnEqualLineOnce() {
+        fun note(text: String) = parseQueue("""{"active":[],"finished":[{"id":"1","dataset":"d","status":"skipped","note":"$text"}]}""".toByteArray())!!.finished[0].note
+        val keys = (2..288).joinToString("; ") { "key-$it: its proxy http://127.0.0.1:${8000 + it} is down" }
+        assertEquals(
+            "nothing new; key-2: its proxy http://127.0.0.1:8002 is down (and 286 more like it); 4 keys resting",
+            note("nothing new; $keys; 4 keys resting"),
+        )
+        assertEquals("brought 3 bars; one name failed", note("brought 3 bars; one name failed"))
+        // Days and counts are what such a note says, so they stay.
+        val facts = "2026-12-21: no form 4 although EDGAR was open; 2026-12-22: no form 4 although EDGAR was open; T 2019: 2516 rows; T 2020: 0 rows"
+        assertEquals(facts, note(facts))
     }
 
     @Test fun logsParseTail() {
@@ -289,5 +307,21 @@ class SettingsDataTest {
         assertEquals("An answer without the two is read as before", listOf("filled", "partly", "missing", "nosess"), states(calendar("")))
         val n = countRange(c, "2026-12-10", "2026-12-02", "2026-12-05", on, 130)
         assertEquals(listOf(2, 0, 0, 2), listOf(n.filled, n.partly, n.missing, n.offered))
+    }
+
+    /** #3157: a bare day reads like every other date; a time keeps its Amsterdam clock. */
+    @Test fun aBareDayIsWrittenAsADayAndMonth() {
+        val now = java.time.Instant.parse("2026-12-28T12:00:00Z").toEpochMilli()
+        assertEquals("24 Dec", whenWords("2026-12-24", now))
+        assertEquals("31 Dec 2025", whenWords("2025-12-31", now))
+        assertEquals("24 Dec, 10:00", whenWords("2026-12-24T09:00:00+00:00", now))
+        assertEquals("not a date", whenWords("not a date", now))
+        assertNull(whenWords("", now))
+    }
+
+    /** #3208: the Identity card prints its day like the rest of the screen; other values stay as they come. */
+    @Test fun aDayInTheIdentityCardReadsLikeEveryOtherDate() {
+        assertEquals("31 Dec 2020", jsonText(JsonPrimitive("2020-12-31")))
+        assertEquals(listOf("spine/security", "5600", "", "—"), listOf(JsonPrimitive("spine/security"), JsonPrimitive(5600), JsonPrimitive(""), JsonNull).map(::jsonText))
     }
 }

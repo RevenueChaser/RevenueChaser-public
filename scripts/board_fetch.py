@@ -3,7 +3,8 @@
 One RC-Fetch-<Board> registry row per board, each its own server timer, installed disabled: a board's timer is switched
 on only once its review and rule decisions are done. The task runs after the nightly prices build and asks nothing until
 the dashboard reports nothing writing a store (``/api/idle``: no dashboard job, no job lock such as the hourly
-builder's ``rcdata_build``, no other store process), waiting for that up to the task's deadline, and until that build
+builder's ``rcdata_build``, no other store process; a lock that writes no store does not count, ``_in_the_way``),
+waiting for that up to the task's deadline, and until that build
 holds SPY's complete bar of the latest complete New York session (``ledger.d01_has_session``, the freeze's own
 anchor), so the Fetch scores on the same session the forecast ledger freezes; otherwise it exits ``EXIT_NOT_READY``.
 The Fetch runs in the dashboard, the one writer: the task posts ``/run/<route>`` with the ``X-RC-Panel`` header and
@@ -24,14 +25,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import time
-from collections.abc import Callable
 from datetime import date
 
 import httpx
 
 from revenuechaser.app.jobs import GAPS
-from revenuechaser.core import calendar, ledger
+from revenuechaser.core import calendar, job_lock, ledger
 
 EXIT_NOT_READY = 3
 EXIT_GAPS = 4                           # done, but a part of the data is missing (home-server jobs.toml nonzero_means)
@@ -105,17 +106,47 @@ NEEDS_SESSION = frozenset(ROUTES) - {"news", "news-reading", "news-sentiment", "
                                      "relatedness"}
 
 #: The boards that look for that bar again until their deadline or New York's open, and ask again for a job that was refused
-#: or failed, where the others do either once: a Fetch not made today is made tomorrow, a session without a record stays empty.
+#: or failed, where the others do either once: nothing else is this job's work, and a session without a record stays empty.
+#: shortcut: Asymmetric Growth, Swing and Fundamentals record their day too (``core/board_record.py``) and ask once; after a
+#: refusal a Fetch by hand before the next session's close still writes it (after an outage only once the prices are
+#: built again). Add them when days go missing.
 KEEPS_ASKING = frozenset({"earnings-record"})
 
 
-def _wait_idle(deadline: float, harmless: Callable[[str], bool] = lambda reason: False) -> list[str]:
+#: board -> the locks (by prefix) it waits for although they write no store. The two News jobs ask a model, and EVREN takes
+#: one request at a time. The Relatedness Fetch holds the ``relatedness`` lock, which ends an SEC reads round
+#: (``sec_reads.asker.busy_problem``). The Earnings Radar's record waits for every lock (``""``), because its route refuses
+#: beside any (``dashboard.run_earnings_record``) and a refused job counts as a failed one here.
+WAIT_FOR: dict[str, tuple[str, ...]] = {"relatedness": ("sec_reads_ask",), "news-reading": ("sec_reads_ask",),
+                                        "news-sentiment": ("sec_reads_ask",), "earnings-record": ("",)}
+
+
+def _in_the_way(reasons: list[str], wait_for: tuple[str, ...] = ()) -> list[str]:
+    """The reasons of ``/api/idle`` that a Fetch waits for: all but the locks that write no store (``job_lock.WRITES``: an
+    SEC reads round, a fetch-only run; #3138), which are held for hours. ``wait_for`` names the locks, by prefix, that the
+    caller waits for all the same. A serving kind's lock counts always: its file is being replaced.
+
+    The marker of a process that holds a lock is let by beside the board files: a fetch-only run leaves it there by reading
+    the watch lists, and it stands until the process ends. What such a process writes is what its locks say."""
+    locks = {r: m.groups() for r in reasons if (m := re.match(r"job lock (\S+) held by pid (\d+)", r))}
+    holders = {pid for _, pid in locks.values()}
+
+    def counts(reason: str) -> bool:
+        if reason in locks:
+            name = locks[reason][0]
+            return bool(job_lock.writes_of(name)) or name.startswith(("rcdata_kind_", *wait_for))
+        marker = re.match(r"process pid (\d+) uses .*[/\\]boards$", reason)
+        return not (marker and marker[1] in holders)
+    return [r for r in reasons if counts(r)]
+
+
+def _wait_idle(deadline: float, wait_for: tuple[str, ...] = ()) -> list[str]:
     """Poll ``/api/idle`` until it says idle (``[]``) or ``deadline`` passes (the last reasons). The builder runs
     hourly, not after a fixed nightly step, so a timer alone cannot order a Fetch after it (17 Nov 2026).
 
     A lost connection, or a page that is not JSON, is a dashboard being restarted, most often by a deploy, so it is waited
     out like a busy store: on 22 Dec 2026 it ended all five daily Fetches. Only a dashboard still away at ``deadline``
-    raises. A caller that only reads names the reasons it need not wait for (``harmless``)."""
+    raises. ``wait_for``: see ``_in_the_way``."""
     while True:
         try:
             body = httpx.get(f"{DASHBOARD}/api/idle", timeout=30).json()
@@ -123,7 +154,7 @@ def _wait_idle(deadline: float, harmless: Callable[[str], bool] = lambda reason:
             if time.monotonic() > deadline:
                 raise
         else:
-            busy = [] if body.get("idle") else [r for r in body.get("reasons") or ["not idle"] if not harmless(r)]
+            busy = [] if body.get("idle") else _in_the_way(body.get("reasons") or ["not idle"], wait_for)
             if not busy or time.monotonic() > deadline:
                 return busy
         time.sleep(_POLL_S)
@@ -132,7 +163,7 @@ def _wait_idle(deadline: float, harmless: Callable[[str], bool] = lambda reason:
 def _wait_ready(board: str, deadline: float) -> tuple[date, str | None]:
     """The latest complete session, and why ``board`` cannot run on it (``None``: it can)."""
     while True:
-        busy = _wait_idle(deadline)
+        busy = _wait_idle(deadline, WAIT_FOR.get(board, ()))
         session = calendar.latest_complete_session()
         if busy:
             return session, "store busy: " + "; ".join(busy)

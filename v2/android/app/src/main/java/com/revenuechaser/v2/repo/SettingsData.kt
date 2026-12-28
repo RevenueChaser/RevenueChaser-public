@@ -180,13 +180,21 @@ data class BuildRequest(
 
 data class BuildQueue(val active: List<BuildRequest>, val finished: List<BuildRequest>)
 
+/** What names one provider key among many: the number in "alphavantage-17", and its proxy's port. */
+private val KEY_NUMBER = Regex("(?<=[a-z]-)\\d+|:\\d{4,5}\\b")
+
+/** A run adds one part per key, so one cause can fill hundreds: parts that differ only in the key are said once. */
+fun shortNote(note: String): String =
+    note.split("; ").groupBy { it.replace(KEY_NUMBER, "#") }.values
+        .joinToString("; ") { if (it.size == 1) it[0] else "${it[0]} (and ${it.size - 1} more like it)" }
+
 private fun parseRequest(el: JsonElement): BuildRequest? {
     val o = el as? JsonObject ?: return null
     return BuildRequest(
         id = o.sStr("id") ?: return null,
         dataset = o.sStr("dataset") ?: "",
         status = o.sStr("status") ?: "",
-        note = o.sStr("note"),
+        note = o.sStr("note")?.let(::shortNote),
         requestedAt = o.sNum("requested_at"),
         requestedBy = o.sStr("requested_by"),
         params = o.sObj("params"),
@@ -542,14 +550,15 @@ fun cleanTicker(typed: String): String? {
     return if (Regex("^[A-Z0-9]+(?:[.-][A-Z0-9]+)*$").matches(t) && t.length <= 12) t else null
 }
 
-fun lookupSince(table: LookupTable): String {
-    if (table.error != null) return "could not read — ${table.error}"
+/** A table's row count, and under it its first and last day with the note. */
+fun lookupSince(table: LookupTable): Pair<String, String> {
+    if (table.error != null) return "could not read — ${table.error}" to ""
     val n = table.rows ?: 0
     val count = "$n ${if (n == 1) "row" else "rows"}"
     val since = if (!table.first.isNullOrEmpty() || !table.last.isNullOrEmpty()) {
-        "$count · ${table.first ?: "?"} → ${table.last ?: "?"}"
-    } else "$count · no date kept"
-    return if (table.note.isNullOrEmpty()) since else "$since · ${table.note}"
+        "${table.first ?: "?"} → ${table.last ?: "?"}"
+    } else "no date kept"
+    return count to if (table.note.isNullOrEmpty()) since else "$since · ${table.note}"
 }
 
 fun splitLookupFiles(data: Lookup): Pair<List<LookupFile>, List<LookupFile>> {
@@ -825,10 +834,14 @@ fun stateNote(card: BoardCard): StateNote? = when (card.state) {
     else -> null
 }
 
-/** A run time as avo reads it: day, month and Amsterdam clock; a bare day stays a day. */
-fun whenWords(iso: String?): String? {
+/** A run time as avo reads it: day, month and Amsterdam clock; a bare day is "24 Dec", with the year in another year. */
+fun whenWords(iso: String?, nowMs: Long = System.currentTimeMillis()): String? {
     if (iso.isNullOrEmpty()) return null
-    if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(iso)) return iso
+    val ams = ZoneId.of("Europe/Amsterdam")
+    runCatching { LocalDate.parse(iso) }.getOrNull()?.let { day ->
+        val thisYear = Instant.ofEpochMilli(nowMs).atZone(ams).year
+        return day.format(DateTimeFormatter.ofPattern(if (day.year == thisYear) "d MMM" else "d MMM yyyy", Locale.ENGLISH))
+    }
     val ms = try {
         OffsetDateTime.parse(iso).toInstant().toEpochMilli()
     } catch (e: Exception) {
@@ -838,7 +851,7 @@ fun whenWords(iso: String?): String? {
             return iso
         }
     }
-    val f = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH).withZone(ZoneId.of("Europe/Amsterdam"))
+    val f = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH).withZone(ams)
     return f.format(Instant.ofEpochMilli(ms))
 }
 

@@ -56,7 +56,10 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.revenuechaser.v2.repo.heldRow
 import com.revenuechaser.v2.repo.liveChgp
+import com.revenuechaser.v2.repo.sessionDay
+import com.revenuechaser.v2.repo.FIRST_LIST
 import com.revenuechaser.v2.repo.Feed
 import com.revenuechaser.v2.repo.Payload
 import com.revenuechaser.v2.repo.QuoteHub
@@ -431,7 +434,7 @@ fun WatchListScreen(
                                                                 refusal = null
                                                                 onDeleteList(p.listId) { r ->
                                                                     busy = false
-                                                                    r.onSuccess { onChoose("first"); onRefreshLists() }
+                                                                    r.onSuccess { onChoose(FIRST_LIST); onRefreshLists() }
                                                                     r.onFailure { refusal = it.message ?: "refused" }
                                                                 }
                                                             }
@@ -530,6 +533,7 @@ fun WatchListScreen(
                                 payload = p,
                                 columns = cols,
                                 tab = activeTab,
+                                today = sessionDay(feed, nowMs),
                                 values = tabValues ?: emptyMap(),
                                 sort = sort,
                                 expanded = expanded,
@@ -661,6 +665,7 @@ private fun SectionCard(
     payload: Payload,
     columns: List<V1Col>,
     tab: String,
+    today: String?,
     values: Map<String, JsonObject>,
     sort: Sort?,
     expanded: String?,
@@ -724,7 +729,7 @@ private fun SectionCard(
             Text("No symbols", color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 4.dp))
         }
         // By the figures at the press: the rows do not jump while the quotes move.
-        remember(sec.rows, sort, values) { watchSorted(sec.rows, sort, values, QuoteHub.feed.value, QuoteHub::currentQuote) }.forEachIndexed { i, row ->
+        remember(sec.rows, sort, values) { watchSorted(sec.rows, sort, values, QuoteHub.feed.value, today, QuoteHub::currentQuote) }.forEachIndexed { i, row ->
             val sym = row.str("t") ?: ""
             val rowKey = "${sec.id}:${row.str("sym") ?: sym}"
             if (i > 0) HorizontalDivider(color = c.border)
@@ -733,6 +738,7 @@ private fun SectionCard(
                     row = row,
                     columns = columns,
                     tab = tab,
+                    today = today,
                     values = values,
                     payload = payload,
                     sections = sections,
@@ -757,6 +763,7 @@ private fun WatchRow(
     row: JsonObject,
     columns: List<V1Col>,
     tab: String,
+    today: String?,
     values: Map<String, JsonObject>,
     payload: Payload,
     sections: List<Section>,
@@ -807,9 +814,9 @@ private fun WatchRow(
                         color = c.bright, fontSize = 12.5.sp, lineHeight = 15.sp, style = Tabular, maxLines = 1,
                     )
                     // The web's price tab has Last and Chg% (no 1W column on this board): the change sits under the price.
-                    val d1 = liveChgp(merged, quote, feed)?.let(::JsonPrimitive)
+                    val d1 = liveChgp(merged, quote, feed, today)?.let(::JsonPrimitive)
                     Text(
-                        cellText("pct", d1),
+                        if (heldRow(merged, feed, today)) heldMark(merged, quote, feed) else cellText("pct", d1),
                         color = when (toneOf("pct", d1)) { 1 -> c.pos; -1 -> c.neg; else -> c.muted },
                         fontSize = 11.sp, lineHeight = 13.sp, style = Tabular, maxLines = 1,
                     )

@@ -71,7 +71,7 @@ def test_the_nightly_timers_say_fetch_and_are_let_through(client, sent, monkeypa
         return Answer()
 
     monkeypatch.setattr(board_fetch.httpx, "post", post)
-    monkeypatch.setattr(board_fetch, "_wait_idle", lambda deadline: [])
+    monkeypatch.setattr(board_fetch, "_wait_idle", lambda *_: [])
     monkeypatch.setattr(board_fetch.ledger, "d01_has_session", lambda *a: True)
     boards = [b for b, route in board_fetch.ROUTES.items() if route in UNIVERSE + OWN_REFRESH]
     for board in boards:

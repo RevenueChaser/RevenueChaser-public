@@ -115,8 +115,9 @@ route's own `/refresh` address.
 On the three screener boards (Asymmetric Growth, Swing Potential, Fundamentals) a Refresh, and a plain load that
 has to rebuild a missing artifact, read the **stored** universe only (#145): with none stored the board says
 *No stored universe yet. The identity build writes it*, and nothing starts a job from a GET. Only a Fetch writes
-`ticker_scores`, `swing_scores`/`swing_gates` and `fundamentals_scores`/`fundamentals_gates`; a Refresh writes
-`.cache/` only. A Fetch that scores nothing ends with the reason as its job message.
+`ticker_scores`, `swing_scores`/`swing_gates` and `fundamentals_scores`/`fundamentals_gates`, and once a session the
+day's record (`ag_record`, `swing_record`, `fundamentals_record`); a Refresh writes `.cache/` only. A Fetch that scores
+nothing ends with the reason as its job message.
 Swing and Fundamentals run the same scan body, `core/screen_common.run_screen` (#147): universe, identity-type
 exclusion, quote prefilter, the `MAX_PHASE2` shortlist, a thread pool over the tickers, then the payload and, on a
 Fetch, the score tables. A ticker whose row raises is counted as `compute_error` in `data_quality.dropped` and the
@@ -284,7 +285,9 @@ know its datasets until its due step has run, so it takes them in the drain rath
 - **`GET /api/idle`** (loopback, no header): `{idle, reasons}` from `app/jobs.py` `idle()`. It is false while a
   dashboard job is queued or running, while any `core/job_lock` name is held by any process, or while another
   process's live `.rc-proc-<pid>` marker sits in the store dir or the market dir (F8 A). The deploy gate reads
-  it.
+  it. A scheduled board Fetch and the daily number check ask it too, but do not wait for a lock that writes no store
+  (an SEC reads round, a fetch-only run; `scripts/board_fetch.py` `_in_the_way`, #3138). Relatedness, News reading and
+  News sentiment still wait for an SEC reads round, the Earnings Radar's daily record for every lock, and the number check for the two fetch-only runs whose Parquet it reads.
 - **`GET /api/column-fill`** (#2910): `{ok, empty: [{board, name, column, label, kind, since, issue?}]}`, the shown
   columns that stand empty on the boards `app/column_fill.py` counts. Earnings Radar, Fundamentals, Swing Potential,
   Asymmetric Growth, Lifecycle, Chart Setups, SEC 13F, Relatedness, Value Chain and Co-movement are counted after each job that writes

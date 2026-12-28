@@ -14,6 +14,7 @@ downloaded data (a live-only view, or an empty store).
 """
 from __future__ import annotations
 
+import gzip
 import json
 import logging
 from datetime import datetime, timezone
@@ -46,11 +47,6 @@ def session_of(value) -> str | None:
     except Exception:  # noqa: BLE001 - a label is never worth an error
         return None
     return d.isoformat() if d else None
-
-
-def _max(sql: str, db: str) -> str | None:
-    rows = rawstore.query(sql, db=db)
-    return _day(rows[0]["v"]) if rows else None
 
 
 # ── per-board resolvers ─────────────────────────────────────────────────────
@@ -130,9 +126,16 @@ def _spx_gamma_day() -> str | None:
     return _day(payload.get("asof_date") or payload.get("api_snapshot_time"))
 
 
-def _chain_day() -> str | None:
-    """Newest filing date in the Value Chain corpus."""
-    return _max("SELECT max(filed) AS v FROM chain_filings", db="value_chain")   # #860 stage 1
+def _envelope_day(page: str):
+    """A resolver: the data day the board's own last run put in its v2 envelope (``data_asof``), so the foot line and the
+    board give one answer (#3196). An envelope of before #3033 holds the time of the run there, which is no data day."""
+    def resolve() -> str | None:
+        from revenuechaser.core import v2_envelope
+        from revenuechaser.core.config import OUTPUT_DIR
+        p = v2_envelope.envelope_path(OUTPUT_DIR / page)
+        day = json.loads(gzip.decompress(p.read_bytes())).get("data_asof") if p.exists() else None
+        return day if day and len(day) == 10 else None
+    return resolve
 
 
 def _oipd_day() -> str | None:
@@ -183,9 +186,9 @@ RESOLVERS = {
     "module_spx_gamma": _spx_gamma_day,
     # Financials: its payload cache lived in the old raw.duckdb (#860), so it has no date stamp.
     "module_financials": None,
-    "module_value_chain": _chain_day,
-    # Relatedness profiles are derived from the same 10-K/20-F corpus.
-    "module_relatedness": _chain_day,
+    # Value Chain and Relatedness: the newest filing their last run read, from the SEC layer.
+    "module_value_chain": _envelope_day("value_chain_latest.html"),
+    "module_relatedness": _envelope_day("relatedness_latest.html"),
     # Implied Probability reads its own cached UW option chain.
     "module_oipd": _oipd_day,
     # News: the day of its newest calendar fetch.

@@ -1,7 +1,7 @@
 """A scriptable stand-in for the IBKR Gateway: the ingest's tests drive it, so no socket is ever opened.
 
 It speaks the same small interface the ingest needs from any source (``ingest.Source``): connect, subscribe,
-unsubscribe, the same for a chart's bars and an option, poll for events. A test pushes events with ``push``, kills the connection with ``drop``, keeps the
+unsubscribe, the same for a chart's bars, an option and an index's late price, poll for events. A test pushes events with ``push``, kills the connection with ``drop``, keeps the
 Gateway down with ``down = True`` (its daily restart), and caps the lines with ``max_lines`` (IBKR answers 101 past
 the cap). The events are the ones ``ingest.Ingest.step`` reads: ``("quote", sym, fields)``, ``("error", sym | None,
 code, text)``, ``("bars", sym, rows)``, ``("bar_error", sym, code, text)`` and ``("dropped", text)``.
@@ -17,6 +17,7 @@ class FakeSource:
         self.subscribed: set[str] = set()
         self.charts: set[str] = set()
         self.options: set[int] = set()
+        self.late: set[str] = set()
         self.connects = 0
         self.subscribe_calls = 0
         self._events: list[tuple] = []
@@ -29,12 +30,14 @@ class FakeSource:
         self.subscribed.clear()       # a new session has no subscriptions, as on the Gateway
         self.charts.clear()
         self.options.clear()
+        self.late.clear()
 
     def close(self) -> None:
         self.connected = False
         self.subscribed.clear()
         self.charts.clear()
         self.options.clear()
+        self.late.clear()
 
     def subscribe(self, sym: str) -> None:
         self.subscribe_calls += 1
@@ -45,6 +48,12 @@ class FakeSource:
 
     def unsubscribe(self, sym: str) -> None:
         self.subscribed.discard(sym)
+
+    def subscribe_late(self, sym: str) -> None:
+        self.late.add(sym)
+
+    def unsubscribe_late(self, sym: str) -> None:
+        self.late.discard(sym)
 
     def subscribe_bars(self, sym: str) -> None:
         self.charts.add(sym)
@@ -74,4 +83,5 @@ class FakeSource:
         self.subscribed.clear()
         self.charts.clear()
         self.options.clear()
+        self.late.clear()
         self._events.append(("dropped", text))
