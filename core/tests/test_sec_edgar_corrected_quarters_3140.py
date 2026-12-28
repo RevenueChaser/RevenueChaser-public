@@ -188,6 +188,18 @@ def test_a_later_filing_that_breaks_the_year_does_not_hide_the_10k_that_fills_it
     rows = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((90.0, 100.0, 110.0, 130.0), 430.0) + [
         _f(ENDS[0], 50.0, "2026-06-05", "8-K", "Q1")]
     assert _served(Revenues=rows) == [90.0, 100.0, 110.0, 130.0]
+    # Of two filings that fill it, the newer one.
+    rows += _ten_k((95.0, 95.0, 110.0, 130.0), 430.0, "2026-04-01", "10-K/A")
+    assert _served(Revenues=rows) == [95.0, 95.0, 110.0, 130.0]
+
+
+def test_a_quarter_filed_twice_does_not_undo_the_year_its_other_row_fills():
+    """The second quarter is filed twice, a day apart, and an 8-K's figure (80) for the twin fills the year (430) beside
+    the reported quarters. The 10-K's own row fills it already and stays."""
+    twin = ("2025-04-02", "2025-06-29")
+    rows = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((90.0, 100.0, 110.0, 130.0), 430.0) + [
+        _f(twin, 109.0, FILED[1], fp="Q2"), _f(twin, 80.0, "2026-03-15", "8-K", None)]
+    assert _served(Revenues=rows) == [90.0, 109.0, 100.0, 110.0, 130.0]
 
 
 def test_two_versions_of_a_year_do_not_mix():

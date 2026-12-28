@@ -937,7 +937,7 @@ def _corrections(reported: dict[tuple[str, str], tuple], notes: dict[tuple[str, 
         return any(repeated[k] or doubtful(k, note) for k, note in changed.items())
 
     newest = {k: said[-1] for k, said in notes.items() if corrects(k, said[-1])}
-    tested, taken = set(), {}
+    tested, settled, taken, unsettled = set(), set(), {}, []
     for year, values in cumulative.items():
         now = {latest[year][1]}
         for row in _adjoining(year, 4, reported) if _months_of(_span_days(*year)) == 12 else ():
@@ -950,18 +950,26 @@ def _corrections(reported: dict[tuple[str, str], tuple], notes: dict[tuple[str, 
             if later_fits and not (old_fits and weak(changes(newest, row))):
                 taken.update(changes(newest, row))
             if adds_up(reported, row, now) or adds_up(newest, row, now):
-                continue
-            one = next((filings[key] for key in sorted(filings, reverse=True) if adds_up(filings[key], row, now)), None)
-            if one:
-                changed = changes(one, row)
-                rest = {k: one[k] for k in row if k in one and k not in changed}
-                if adds_up({**reported, **rest}, row, now) and weak(changed):
-                    changed = {}
-                unfiled = {k: note for k, note in rest.items() if not reported[k][0][0]}
-                # Elvictor's 10-K of 2025 is a quarter off: its last quarter does not fit the three of the 10-Qs.
-                # What is taken replaces the row, or two versions of the year would mix (Conagra, May 2011).
-                if whole := {**changed, **unfiled} if adds_up({**changed, **unfiled}, row, now) else changed:
-                    taken = {k: note for k, note in taken.items() if k not in row} | whole
+                settled |= set(row)
+            else:
+                unsettled.append((row, now))
+    for row, now in unsettled:
+        one = next((filings[key] for key in sorted(filings, reverse=True) if adds_up(filings[key], row, now)), None)
+        if one:
+            changed = changes(one, row)
+            rest = {k: one[k] for k in row if k in one and k not in changed}
+            if adds_up({**reported, **rest}, row, now) and weak(changed):
+                changed = {}
+            unfiled = {k: note for k, note in rest.items() if not reported[k][0][0]}
+            # Elvictor's 10-K of 2025 is a quarter off: its last quarter does not fit the three of the 10-Qs.
+            # What is taken replaces the row, or two versions of the year would mix (Conagra, May 2011).
+            whole = {**changed, **unfiled} if adds_up({**changed, **unfiled}, row, now) else changed
+            # Of a quarter filed twice, a day apart, the other row can be the year already: its quarters stay.
+            kept = {k: note for k, note in taken.items() if k not in row or k in settled}
+            fresh = {k: note for k, note in whole.items() if k not in settled}
+            if fresh and (not settled & set(row) or adds_up({**kept, **fresh}, row, now)):
+                taken = {**kept, **fresh}
+                settled |= set(row)
     return {**{k: note for k, note in newest.items() if k not in tested and not doubtful(k, note)}, **taken}
 
 
