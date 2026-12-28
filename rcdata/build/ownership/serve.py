@@ -67,7 +67,9 @@
   else changes a filed share count but the next rule and a line's units (``LINE_MOVES``). A low line that agrees with
   the price of the
   quarter before or after is left as filed: this quarter's price is what is wrong (a bond at $1,080 for $1.08; a bond
-  fund of 2022 Q3 at $697,000 for $6.5, which put $720bn on NISA's book).
+  fund of 2022 Q3 at $697,000 for $6.5, which put $720bn on NISA's book). So is every line of a CUSIP whose price
+  neither more than half of its filers have (``AGREE_BAND``) nor a quarter beside it (#3128: 40131MAD1, 2026 Q2,
+  $1,256 between $47 and $178). Two of three filers are enough here: the quarters beside confirm most such prices.
 - *A line 3 to 300 times off its price* (#2959) has one wrong column too. It is corrected where the filer itself says
   which, against a price more than half of the CUSIP's filers agree with:
 
@@ -1397,12 +1399,14 @@ class OwnershipServe:
                  book AS (SELECT l.cik, max(l.cover_value * coalesce(x.factor, 1.0)) AS total
                           FROM _long l LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
                           WHERE l.period = ? AND l.cik IN (SELECT cik FROM f) GROUP BY ALL),
-                 agree AS (SELECT l.cusip, sum(l.shares) AS shares, count(DISTINCT l.cik) AS holders
-                           FROM _long l JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
-                           LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
-                           WHERE l.period = ? AND l.shares > 0 AND l.cusip IN (SELECT cusip FROM f)
-                             AND l.value_usd * coalesce(x.factor, 1.0) / l.shares / p.px
-                                 BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} GROUP BY ALL),
+                 agree AS (SELECT cusip, sum(shares) FILTER (WHERE fits) AS shares,
+                                  count(DISTINCT cik) FILTER (WHERE fits) AS holders, count(DISTINCT cik) AS filers
+                           FROM (SELECT l.cusip, l.cik, l.shares, l.value_usd * coalesce(x.factor, 1.0) / l.shares / p.px
+                                            BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} AS fits
+                                 FROM _long l JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
+                                 LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
+                                 WHERE l.period = ? AND l.shares > 0 AND l.value_usd > 0
+                                   AND l.cusip IN (SELECT cusip FROM f)) GROUP BY ALL),
                  near AS (SELECT l.cik, l.cusip, l.period, sum(l.shares) AS shares
                           FROM _long l JOIN mine m ON m.cik = l.cik AND m.cusip = l.cusip
                           JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
@@ -1426,6 +1430,9 @@ class OwnershipServe:
                               held IS NOT NULL AND NOT unit AND {_near("held * f.px", "f.shares", SWAP_ROOM)} AS swap,
                               f.low_shares > a.shares AND a.holders >= {AGREE_HOLDERS} AS too_many,
                               seen.off_filed, seen.off_priced, book.total,
+                              -- the price is one to trust: most filers have it, or a quarter beside this one does
+                              2 * coalesce(a.holders, 0) > a.filers OR {_near("f.px", "b.px", AGREE_BAND)}
+                                  OR {_near("f.px", "d.px", AGREE_BAND)} AS sure,
                               low AND ({_near("f.value / f.shares", "b.px", AGREE_BAND)}
                                        OR {_near("f.value / f.shares", "d.px", AGREE_BAND)}) AS as_around
                        FROM f LEFT JOIN agree a USING (cusip) LEFT JOIN book ON book.cik = f.cik
@@ -1440,7 +1447,7 @@ class OwnershipServe:
                                            AND (too_many OR NOT unit
                                                 OR (names >= {MIN_NAMES} AND low_shares * px > total)) THEN 'shares'
                                       ELSE 'value' END AS how
-                       FROM w WHERE as_around IS NOT TRUE)
+                       FROM w WHERE sure AND as_around IS NOT TRUE)
             SELECT rid, cik, period, cusip, filer_name, value, factor, shares, how,
                    CASE how WHEN 'swapped' THEN shares WHEN 'shares' THEN value ELSE shares * px END,
                    CASE how WHEN 'swapped' THEN held WHEN 'shares' THEN value / px ELSE shares END
