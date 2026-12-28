@@ -372,6 +372,28 @@ def test_a_filer_read_from_revenues_already_gets_no_quarter_from_the_contract_ta
     assert _by_period({CONTRACT: contract, "Revenues": revenues}) == _by_period({"Revenues": revenues})
 
 
+def test_a_filer_whose_quarters_are_right_gets_only_its_years_replaced():
+    # Lyft: its quarters were read from Revenues. Equal quarters let the contract tag fill older ones, still a part.
+    quarters = [*_three_quarters(2022, 2_200, 2_600, 2_700), _nine_months(2022, 7_500)]
+    contract = [*PART[:2], *_three_quarters(2021, 1_300, 1_400, 1_500), _nine_months(2021, 4_200), *PART[6:]]
+    got = _by_period({CONTRACT: contract, "Revenues": [*WHOLE, *quarters]})
+    assert (got[("annual", "2022-12-31")], got[("annual", "2023-12-31")]) == (10_537, 15_107)
+    assert got[("quarterly", "2022-12-31")] == 3_037 and not any(k == ("quarterly", "2021-12-31") for k in got)
+
+
+def test_a_revenue_a_later_report_restated_does_not_come_back():
+    # Cango: the 20-F for 2025 restates 2024 under the contract tag alone; Revenues has the figure of the year before.
+    restated = [f for f in PART if f["end"] != "2023-12-31"] + [_year(9_900, 2023, accn="K2024", filed="2025-02-20")]
+    assert _by_period({CONTRACT: restated, "Revenues": WHOLE})[("annual", "2023-12-31")] == 9_900
+
+
+def test_a_bank_does_not_get_the_interest_it_pays_as_revenue():
+    # BANC: Revenues is the interest income before the interest expense, plus the other income.
+    lines = {"InterestAndDividendIncomeOperating": [_year(14_000, 2023)], "InterestIncomeExpenseNet": [_year(9_000, 2023)]}
+    got = _by_period({CONTRACT: PART, "Revenues": WHOLE, **lines})
+    assert got == _by_period({CONTRACT: PART}) and got[("annual", "2023-12-31")] == 10_487
+
+
 # ── #3120: a quarter tagged with another period's flow, or with the wrong sign ──────────────────────────────────
 
 def _profit(*items, tag="NetIncomeLoss") -> dict[str, float]:

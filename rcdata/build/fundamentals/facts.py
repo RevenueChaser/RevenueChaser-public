@@ -642,11 +642,13 @@ def _more_than_contracts(facts: dict) -> dict:
     MercadoLibre's 10-K for 2025 tags 28.9 bn as ``Revenues`` and 20.3 bn as revenue from contracts with customers; the
     rest is interest. The extraction takes one tag per field, the longest of the newest, for the years and for the
     quarters apart, so the smaller one was the year (Banc of California: 38.8 m, its quarters 1,818.8 m). ``Revenues``
-    takes its place from the first fiscal year on in which it stands beside every contract figure and is never the
-    smaller one, for the spans the contract tag has, and only where the smaller figure is the one served. A filer whose
-    newest year does not pass stays as it is (Northern Trust: its 10-Qs tag the contracts alone, and the last quarter
-    would be the whole year less nine months of a part). The years before stay too, so the growth of the first whole
-    year compares it with a part (MercadoLibre 2023)."""
+    takes its place from the first fiscal year on in which it stands beside every contract figure of the filer's annual
+    and quarterly reports and is never the smaller one, for the spans the contract tag has, and only where the smaller
+    figure is the one served. A filer whose newest year or a later quarter does not pass stays as it is (Northern
+    Trust: its 10-Qs tag the contracts alone, and the last quarter would be the whole year less nine months of a part).
+    The years before stay too, so the growth of the first whole year compares it with a part (MercadoLibre 2023). A
+    bank whose ``Revenues`` still holds the interest it pays stays as well: Banc of California tags 1,818.8 m for 2025
+    and calls 1,119.5 m its total revenue, a figure no tag gives."""
     gaap = (facts.get("facts") or {}).get("us-gaap") or {}
     units = [((gaap.get(tag) or {}).get("units") or {}).get("USD") or [] for tag in ("Revenues", CONTRACT_REVENUE)]
     newest: list[dict[tuple, tuple]] = [{}, {}]      # per tag: (start, end) -> (filed, value) of the newest report
@@ -658,18 +660,30 @@ def _more_than_contracts(facts: dict) -> dict:
                 by_span[start, end] = max(by_span.get((start, end), ("", 0.0)), (f.get("filed") or "", float(val)))
     whole, part = newest
     years = sorted(k for k in part if sec_edgar._months_of(sec_edgar._span_days(*k)) == 12)
-    since = max((end for (start, end), (_, val) in part.items()
-                 if (start, end) not in whole or whole[start, end][1] < val * (1 - CLOSES)), default="")
-    since = max([since, *(end for start, end in years if start < since < end)])      # a fiscal year is read from one tag
+    # A larger ``Revenues`` filed before the contract figure is the one a later report restated (Cango 2024).
+    since = max((end for (start, end), (day, val) in part.items()
+                 if (start, end) not in whole or whole[start, end][1] < val * (1 - CLOSES)
+                 or whole[start, end][0] < day and whole[start, end][1] > val * (1 + SIDE_LINE_GAP)), default="")
+    since = max([since, *(end for start, end in {*years, *whole} if start < since < end
+                          and sec_edgar._months_of(sec_edgar._span_days(start, end)) == 12)])  # one tag per fiscal year
     if not years or years[-1][0] < since:
         return facts
+    interest, net = ({(f.get("start"), f.get("end")): f["val"] for f in
+                      ((gaap.get(tag) or {}).get("units") or {}).get("USD") or [] if f.get("val") is not None}.get(years[-1])
+                     for tag in ("InterestAndDividendIncomeOperating", "InterestIncomeExpenseNet"))
+    if interest and net is not None and net < interest <= whole[years[-1]][1]:
+        return facts                                   # a bank's interest before what it pays for it (Banc of California)
     smaller = {k for k, (_, val) in part.items() if k[0] >= since and whole[k][1] > val * (1 + SIDE_LINE_GAP)}
-    served = [(fact.info.get("start"), fact[1], fact[0]) for read in (sec_edgar._annual_facts, sec_edgar._quarterly_facts)
-              for fact in read(facts, sec_edgar.CONCEPTS["revenue"][0], "USD").values()] if smaller else []
-    if not any((start, end) in smaller and val < whole[start, end][1] * (1 - SIDE_LINE_GAP) for start, end, val in served):
+    by_year, by_quarter = (any(
+        (k := (fact.info.get("start"), fact[1])) in smaller and fact[0] < whole[k][1] * (1 - SIDE_LINE_GAP)
+        for fact in read(facts, sec_edgar.CONCEPTS["revenue"][0], "USD").values())
+        for read in (sec_edgar._annual_facts, sec_edgar._quarterly_facts))
+    if not by_year and not by_quarter:
         return facts                                   # read from ``Revenues`` already (Pfizer)
-    # Only the spans the contract tag has: a longer series could be picked where ``Revenues`` was.
-    taken = {k for k in part if k[0] >= since}
+    # Only the spans the contract tag has: a longer series could be picked where ``Revenues`` was. Only the years where
+    # the quarters are right: equal quarters would let the contract tag fill older ones beside them (Lyft 2018).
+    taken = {k for k in part if k[0] >= since
+             and (by_quarter or sec_edgar._months_of(sec_edgar._span_days(*k)) == 12)}
     rows = [f for tag, mine in zip(units, (True, False)) for f in tag if ((f.get("start"), f.get("end")) in taken) is mine]
     contract = gaap[CONTRACT_REVENUE]
     return {**facts, "facts": {**facts["facts"], "us-gaap": {
