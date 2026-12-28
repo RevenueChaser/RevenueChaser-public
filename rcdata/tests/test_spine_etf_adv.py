@@ -12,7 +12,7 @@ from datetime import date, timedelta
 import pytest
 
 from revenuechaser.rcdata.build.prices import stage as prices_stage, wrds_history
-from revenuechaser.rcdata.build.spine import etf
+from revenuechaser.rcdata.build.spine import etf, my_universe
 
 PROVENANCE = {"source_as_of": date(2026, 11, 2), "fetched_at": 1.0, "run_id": "test"}
 
@@ -175,7 +175,11 @@ COUNTS = (
     ([(4, 16.5), (2, 33), (2, 33), (2, 33), (2, 33)], 66e6),     # a 2-for-1 split: count doubles, size does not
     ([(4, 16.5), (4, 33), (2, 33), (2, 33), (2, 33)], 66e6),     # ... with the count a day before the price
     ([(4, 16.5), (2, 16.5), (2, 33), (2, 33), (2, 33)], 66e6),   # ... with the price a day before the count
-    ([(4, 33)], 132e6))                                          # a first day has nothing to be compared with
+    ([(4, 33)], 132e6),                                          # a first day has nothing to be compared with
+    ([(3, 33), (1, 33), (1, 33), (1, 33), (1, 33)], 33e6),       # small before, but the new count would let it in
+    ([(.39, 20), (.03, 20), (.03, 20), (.03, 20), (.03, 20)], 7.8e6),    # too small for either count to let it in
+    ([(.39, 20), (.03, 20), (.39, 20), (.03, 20), (.03, 20)], 7.8e6),    # ... swinging: never three sessions the same
+    ([(.03, 20), (.39, 20), (.39, 20), (.39, 20), (.39, 20)], 0.6e6))    # ... and down
 
 
 def test_a_share_count_that_jumps_waits_for_its_third_session():
@@ -184,6 +188,11 @@ def test_a_share_count_that_jumps_waits_for_its_third_session():
     for days, aum in COUNTS:
         put_secd(_counted("PBJA", *days))
         assert etf.shares_x_close(["PBJA"]) == {"PBJA": (pytest.approx(aum), date(2026, 11, 2))}, days
+
+
+def test_a_share_count_waits_wherever_it_could_decide_who_is_in_my_universe():
+    """Under ``COUNT_HOLD_USD`` a jump is taken at once, so it must not lie over the floor a member leaves at."""
+    assert etf.COUNT_HOLD_USD <= my_universe.load_rules().etf_aum_exit_floor
 
 
 def test_the_window_and_the_recency_rule_are_the_numbers_the_plan_names():
