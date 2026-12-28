@@ -176,7 +176,7 @@ COUNTS = (
     ([(4, 16.5), (4, 33), (2, 33), (2, 33), (2, 33)], 66e6),     # ... with the count a day before the price
     ([(4, 16.5), (2, 16.5), (2, 33), (2, 33), (2, 33)], 66e6),   # ... with the price a day before the count
     ([(4, 33)], 132e6),                                          # a first day has nothing to be compared with
-    ([(3, 33), (1, 33), (1, 33), (1, 33), (1, 33)], 33e6),       # small before, but the new count would let it in
+    ([(3.1, 33), (1, 33), (1, 33), (1, 33), (1, 33)], 33e6),     # small before, but the new count would let it in
     ([(.39, 20), (.03, 20), (.03, 20), (.03, 20), (.03, 20)], 7.8e6),    # too small for either count to let it in
     ([(.39, 20), (.03, 20), (.39, 20), (.03, 20), (.03, 20)], 7.8e6),    # ... swinging: never three sessions the same
     ([(.03, 20), (.39, 20), (.39, 20), (.39, 20), (.39, 20)], 0.6e6))    # ... and down
