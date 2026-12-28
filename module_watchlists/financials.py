@@ -10,7 +10,7 @@ is worked out from what this repository already holds, through the read layer on
   year does not hang on net income: where a quarter's net income or share count is missing and no trailing EPS can be
   worked out, the fiscal year's EPS stands beside it, and ``fb`` names both periods (#2981). Where the fiscal year's
   revenue and its quarters differ by more than 2 % (a business sold, a year filed again), a sum would mix the two, so
-  the fiscal year's revenue stands, beside the trailing EPS (#3212).
+  the fiscal year's revenue stands, beside the trailing EPS, unless the gap is under 2 % of the trailing year (#3212).
 - **EPS** is the diluted EPS the company files, which is after preferred dividends. On the trailing year the filed
   figures are rolled forward: the fiscal year's EPS, plus this year's filed quarters, minus the same quarters of last
   year, each on today's share basis (avo's choice, 27 Dec 2026; #3056). EPS does not add up exactly over quarters
@@ -130,6 +130,10 @@ def statements(annual: list[dict], quarterly: list[dict]) -> dict:
     # None for a year its quarters contradict (C15): Starz's was filed again after its split, its quarters were not.
     whole = trailing_year.trailing_year(annual, quarterly, last, ("revenue",), whole_years=("revenue",))
     ttm = trailing_year.trailing_year(annual, quarterly, last, TTM_FLOWS, TTM_BALANCE) or whole
+    if whole is None and ttm is not None and rev:
+        # XTI Aerospace: a gap of 2 % in a tiny year is nothing in a trailing year five times as large.
+        near = trailing_year.YEAR_TOLERANCE * abs(ttm["revenue"] / rev)
+        whole = ttm if trailing_year.year_adds_up(newest, quarterly, "revenue", tol=near) else None
     if whole is not None:
         rev, fb = _f(whole.get("revenue")), f"TTM to {whole['period']}"
     if ttm is not None:
