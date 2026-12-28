@@ -195,3 +195,22 @@ def test_a_2020_report_keeps_its_sells_beside_its_buys_and_reads_its_mixed_case_
 def test_a_bracketed_word_is_no_ticker(word):
     """#1635: the font's lower-case letters are a, g, l, o, s and u only; any other, or no capital, is a word."""
     assert not house._TICKER.findall(f"Some Fund {word}")
+
+
+def test_a_year_without_its_index_is_a_failed_check_except_in_january(src):
+    """#3195: a moved index ended the run ``unchanged``, so a dead source read as a quiet one."""
+    _run("2026-11-20")
+    assert _run("2027-01-04")["result"] != "failed"               # the Clerk has not published 2027 yet
+    row = _run("2027-02-01")
+    assert row["result"] == "failed" and "no index for 2027" in row["note"]
+
+
+def test_a_new_year_without_an_answer_fails_and_the_old_years_reports_are_typed(src):
+    """In January the run reads two years. The old one's new files read as unchanged the next day."""
+    _run("2026-12-30")
+    src.add("/ptr-pdfs/2026/20033783.pdf", b"pdf-20033783")
+    src.add("/financial-pdfs/2027FD.zip", b"<html>")
+    assert _run("2027-01-04")["result"] == "failed"
+    src.routes[:] = [r for r in src.routes if "2027FD" not in r[0]]          # 404: not published yet
+    assert _run("2027-01-05")["result"] == "changed"
+    assert _served("SELECT DISTINCT status FROM house_ptr WHERE doc_id = '20033783'") == [("ok",)]

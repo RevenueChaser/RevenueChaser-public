@@ -54,7 +54,7 @@ def test_ok_card(payload_file):
     # board read none of its own, and the reader made that checkable.
     assert c["tables"] == [sr.RUNS, sr.NODES, sr.MEMBERS, sr.LAG] and "prices.bars" in c["needs"]
     assert "dividend-adjusted" in c["price_basis"] and "yfinance" not in c["price_basis"]
-    assert c["as_of"] == "2026-09-25T20:00:00+00:00"
+    assert c["as_of"] == "2026-09-25"                 # the day its prices end, not the time of the run (#3033)
     assert c["window"]["window_start"] == "2025-09-25"
     assert c["window"]["prices_through"] == "2026-09-25"
     assert [s["key"] for s in c["funnel_steps"]][0] == "scanned"

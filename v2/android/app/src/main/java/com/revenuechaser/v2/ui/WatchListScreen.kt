@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.repo.liveChgp
+import com.revenuechaser.v2.repo.FIRST_LIST
 import com.revenuechaser.v2.repo.Feed
 import com.revenuechaser.v2.repo.Payload
 import com.revenuechaser.v2.repo.QuoteHub
@@ -431,7 +432,7 @@ fun WatchListScreen(
                                                                 refusal = null
                                                                 onDeleteList(p.listId) { r ->
                                                                     busy = false
-                                                                    r.onSuccess { onChoose("first"); onRefreshLists() }
+                                                                    r.onSuccess { onChoose(FIRST_LIST); onRefreshLists() }
                                                                     r.onFailure { refusal = it.message ?: "refused" }
                                                                 }
                                                             }

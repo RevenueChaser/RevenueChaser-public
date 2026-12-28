@@ -33,10 +33,11 @@ the ticker rule even before OpenFIGI answered. A name those leave untyped is typ
 
 Rules 3 and 4 never type the issuers' and Cboe's own listed shares (``OWN_SHARES``: JPM, DB, BMO, CBOE).
 
-Last, over a name that is then common or still untyped, Compustat's company SIC: 6770 ("blank checks") or, v10,
-9995 ("non-operating establishments") is a SPAC, only where neither Compustat's current GICS sector (none, or
-Financials -- ``SHELL_SECTORS``, #240) nor an 8-K item 5.06 in the stored filing lists says that the merger closed. A
-name 9995 types also needs a stored filing list. The unit of a SPAC stays ``unit`` and a listed note ``etp`` (NRUC).
+Last, over a name that is then common or still untyped, Compustat's company SIC: 6770 ("blank checks") or, v10, 9995
+("non-operating establishments") is a SPAC, only where neither Compustat's current GICS sector (none, or Financials --
+``SHELL_SECTORS``, #240) nor an 8-K item 5.06 in the stored filing lists says that the merger closed. With no stored
+filing list it is a SPAC too, but for a company the live spine already types common under 9995 and out of the shell
+sector. The unit of a SPAC stays ``unit`` and a listed note ``etp`` (NRUC).
 
 The SIC rule is the only one that reads a column the spine asked for after its first snapshot: until the next
 attended ``wrds/sec_idhist`` backfill the Parquet has no ``sic``, staging reads it as NULL, and the rule types
