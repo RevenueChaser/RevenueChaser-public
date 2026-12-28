@@ -2226,7 +2226,8 @@ is added, and a current portion two US GAAP lines both hold is taken out, only w
 `Borrowings`, the liabilities from financing, or the combined amount with `LongTermNotesAndLoans`, which is no total by
 itself (#3119, #3154). Before any of this a quarter that a filer tagged with another period's flow or the wrong sign is
 replaced by the difference of its cumulative figures, or left out (#3120), and `Revenues` gives way to the whole revenue
-where the filer's figures show it is only a side line of it (#2992).
+where the filer's figures show it is only a side line of it (#2992). The tags of
+`facts.WRONG_TAGS`, which one report put on another line, are not read (#3185).
 Measured over the board's 2,131 anchor years on 13 Nov 2026: 157 years gain a total, 0 change value
 and 0 are lost (#737). A tag that is a schedule or a contra item
 (`FinanceLeaseLiabilityUndiscountedExcessAmount`, `DebtInstrumentCarryingAmount`, `LongTermDebtMaturities...`) is

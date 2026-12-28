@@ -52,6 +52,7 @@ today. What this layer adds:
   ``_date_the_year``), a quarter that holds another period's flow or the wrong sign (#3120,
   ``_right_misdated_quarters``) and a debt balance dated a year too early as well (#2902, ``_drop_misdated_debt``).
 - **A side line is not the revenue** (#2992, ``_whole_revenue``).
+- **A tag a filer put on another line is not read** (#3185, ``WRONG_TAGS``).
 - **Property income is not served as ``ebit``** (#2749, ``_drop_property_income``).
 """
 from __future__ import annotations
@@ -176,6 +177,15 @@ IFRS_FINANCING = "LiabilitiesArisingFromFinancingActivities"
 IFRS_COLLECT = {"LeaseLiabilities": "FinanceLeaseLiability",
                 "ProfitLossAttributableToNoncontrollingInterests": sec_edgar._MINORITY_PART,
                 **{tag: tag for tag in (*IFRS_DEBT_PARTS, IFRS_FINANCING)}}
+# #3185: the ``ifrs-full`` tags one report puts on another line, by accession; the SEC's answer will hold them too.
+# ITUB's 20-F for 2025 tags its purchases of financial assets (40,087 m and 46,811 m BRL) as purchases of property
+# (3,622 m and 1,258 m, under a tag of its own). ADSE's tags a sentence on all its loans and payables (126.4 m and
+# 61.8 m EUR; its balance sheet has loans of 13.3 m), and gives the loan of December 2025 the date December 2023.
+# shortcut: a list, found by hand on 212 reports; a rule when a count shows a limit that keeps restated years.
+WRONG_TAGS = {
+    "0001132597-26-000132": ("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",),
+    "0001213900-26-057891": ("Borrowings", "LongtermBorrowings", "ShorttermBorrowings"),
+}
 # How close a sum must be to the filer's own figure to be proven by it.
 CLOSES = 0.001
 # #2992: the contract tag of revenue, the sums that give a filer's revenue (a profit and the costs above it), and how
@@ -564,6 +574,19 @@ def _drop_misdated_debt(facts: dict) -> dict:
             kept = [f for f in units["USD"] if f.get("start") or (f.get("end"), f.get("accn")) not in wrong]
             changed[tag] = {**gaap[tag], "units": {**units, "USD": kept}}
     return {**facts, "facts": {**facts["facts"], "us-gaap": {**gaap, **changed}}} if changed else facts
+
+
+def _drop_wrong_tags(facts: dict) -> dict:
+    """``facts`` without the figures of ``WRONG_TAGS``: an earlier report then serves its year again, and a year
+    only the wrong tag gives stays unknown."""
+    ifrs = (facts.get("facts") or {}).get("ifrs-full") or {}
+    changed = {}
+    for tag in {t for tags in WRONG_TAGS.values() for t in tags} & ifrs.keys():
+        units = {unit: [f for f in found if tag not in WRONG_TAGS.get(f.get("accn"), ())]
+                 for unit, found in (ifrs[tag].get("units") or {}).items()}
+        if units != ifrs[tag].get("units"):
+            changed[tag] = {**ifrs[tag], "units": units}
+    return {**facts, "facts": {**facts["facts"], "ifrs-full": {**ifrs, **changed}}} if changed else facts
 
 
 def _whole_revenue(facts: dict) -> dict:
@@ -1404,6 +1427,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     accession.
     """
     counts: dict[str, int] = {}
+    facts = _drop_wrong_tags(facts)
     # Both read from the filer's own facts, before ``as_gaap`` keeps only the mapped concepts (the 16 Nov review:
     # 60 IFRS filers got ``is_us`` NULL off the forms of 17 concepts). ``us_gaap`` False: the statements are read
     # from ifrs-full (no us-gaap facts, or a mover), so the board does not infer debt from absent tags (#737, #946).

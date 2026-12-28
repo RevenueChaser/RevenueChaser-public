@@ -566,7 +566,7 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 # 20: all in ``facts.py``. A debt line left out or counted twice is put right where the filer's own figures prove it
 #    (#3119, #3154: TSM 2025, CSIQ 2021); a quarter tagged with another period's flow or the wrong sign is computed from
 #    the filer's cumulative figures or left out (#3120); a revenue that is only a side line gives way to the whole
-#    (#2992).
+#    (#2992); two reports' tags on another line are not read (#3185).
 EXTRACT_VERSION = 20
 
 
