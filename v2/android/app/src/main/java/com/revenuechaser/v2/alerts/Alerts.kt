@@ -219,6 +219,27 @@ fun hold(armed: Int, open: Double, close: Double, nowMs: Long): Hold {
     }
 }
 
+/** What the phone last knew: price alerts armed, and the session that was on or came next (epoch seconds). */
+data class Known(val armed: Int, val open: Double, val close: Double)
+
+/** Two looks before the open, both in [CUT_LEAD_S]: the second can still say that Tailscale is off. */
+private const val LOOK_LEAD_S = 25 * 60
+private const val LOOK_EVERY_S = 15 * 60
+private const val LOOK_NIGHT_S = 3600
+
+/** When the closed app looks next (epoch ms): 25 minutes before the open, then every 15 minutes, armed or not, because an
+ * alert can be set on the web. The first look after the close learns the next session; until one does, every hour. */
+fun nextLook(k: Known, nowMs: Long): Long {
+    val now = nowMs / 1000.0
+    val first = k.open - LOOK_LEAD_S
+    return if (now < first) (first * 1000).toLong() else nowMs + 1000L * (if (now < k.close) LOOK_EVERY_S else LOOK_NIGHT_S)
+}
+
+/** The line's pause after a miss: at most a minute, or 15 minutes with no VPN network, when only Tailscale's return
+ * helps and that ends the pause by itself. Not past the [close], and never under 5 seconds. */
+fun pauseMs(misses: Int, vpn: Boolean, close: Double, nowMs: Long): Long =
+    (5_000L shl misses.coerceAtMost(8)).coerceAtMost(if (vpn) 60_000L else 900_000L).coerceAtMost((close * 1000).toLong() - nowMs).coerceAtLeast(5_000L)
+
 /** The quiet line's words. [lostMs] is when the door last answered, once it has been silent for a while. */
 fun holdWords(watch: Watch?, lostMs: Long?, nowMs: Long): String = when {
     lostMs != null -> "No answer from homesrv since ${stamp(lostMs, nowMs)}. A message may come late."

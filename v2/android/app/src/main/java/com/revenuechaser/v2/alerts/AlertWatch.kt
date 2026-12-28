@@ -1,6 +1,7 @@
 package com.revenuechaser.v2.alerts
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationManager
@@ -10,6 +11,10 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
@@ -19,27 +24,50 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.revenuechaser.v2.R
+import com.revenuechaser.v2.repo.Door
 import com.revenuechaser.v2.repo.phoneDoor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The held line: while New York trades and an alert is armed, the phone keeps one request open at the door, which
  * answers the second something fires. Android asks for a permanent (quiet) notification for that. Outside the session
- * nothing runs; an alarm starts it again at the next open. Whatever stops it, [AlertWorker] still looks every 15 minutes
- * and starts it again. The CPU is not kept awake: the door's answer wakes the phone. After a miss it is, for the first
- * few tries, or the phone would sleep over them. The line shows when the door last answered.
+ * nothing runs; an alarm starts it again at the next open. Whatever stops it, [AlertReceiver] looks every 15 minutes
+ * of the session and starts it again. The CPU is not kept awake: the door's answer wakes the phone. After a miss it is,
+ * for the first few tries, or the phone would sleep over them. The line shows when the door last answered. It stays
+ * until the close when the door cannot be reached, and asks at once when a network (Tailscale's too) comes back.
  */
 class AlertWatch : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var startId = 0
+    private val again = Channel<Unit>(Channel.CONFLATED) // ends the pause after a miss
+    private val back = AtomicBoolean() // a network came up since the last answer or miss
+    private val networks = object : ConnectivityManager.NetworkCallback() {
+        private var vpn: Network? = null
+
+        override fun onAvailable(network: Network) = up()
+
+        // Told here, not asked in onAvailable: Android may not know it yet there.
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            if (network == vpn || !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
+            vpn = network
+            up()
+        }
+
+        private fun up() {
+            back.set(true)
+            again.trySend(Unit)
+        }
+    }
     private val wake by lazy {
         getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "rc:alerts").apply { setReferenceCounted(false) }
     }
@@ -58,9 +86,13 @@ class AlertWatch : Service() {
         if (current == null) {
             current = this
             scope.launch {
+                val cm = getSystemService(ConnectivityManager::class.java)
                 try {
+                    // A request leaves VPN networks out unless told otherwise.
+                    cm.registerNetworkCallback(NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(), networks)
                     watch()
                 } finally {
+                    runCatching { cm.unregisterNetworkCallback(networks) }
                     done()
                     stopSelf(this@AlertWatch.startId) // a start that came meanwhile keeps the service
                 }
@@ -88,21 +120,28 @@ class AlertWatch : Service() {
         var said = ""
         var saidAt = 0L
         while (scope.isActive) {
-            val got = AlertNotices.look(this, door, last?.version, WAIT_S) { wake.acquire(AWAKE_MS) } // to show the message and to ask again
+            again.tryReceive() // what came before this look is answered by it
+            val got = AlertNotices.look(this, door, "line", last?.version, WAIT_S) { wake.acquire(AWAKE_MS) } // to show the message and to ask again
             val now = System.currentTimeMillis()
             if (got != null) {
                 last = got
                 answered = now
                 misses = 0
+                back.set(false)
             } else {
+                if (back.getAndSet(false) && door.hasVpn()) misses = 0 // the quick tries start again
                 misses += 1
-                if (misses >= AWAKE_TRIES) AlertNotices.missed(this, door)
+                // By the clock too: on a network that comes and goes the count starts again each time.
+                if (misses >= AWAKE_TRIES || now - (AlertNotices.missedSince(this) ?: now) >= LOST_MS) AlertNotices.missed(this, door)
             }
             val known = last
             // The live lane reads an alert set on this phone up to 15 s later: it is not "none armed" yet.
             val armed = if (known != null && known.armed == 0 && now - began < SETTLE_MS) 1 else known?.armed ?: 1
-            if (known != null && hold(armed, known.open, known.close, now) != Hold.Now || known == null && now - began > GIVE_UP_MS) {
-                known?.let { arrange(this, it.armed, it) }
+            // Without any answer yet it goes by what the phone knew: Tailscale may come back an hour after the open.
+            val before = AlertNotices.known(this)
+            val due = known?.let { hold(armed, it.open, it.close, now) } ?: before?.let { hold(it.armed, it.open, it.close, now) }
+            if (due != Hold.Now && (known != null || now - began > GIVE_UP_MS)) {
+                before?.let { arrange(this, it) } // never older than the line's own: every look stores its answer
                 return
             }
             val words = holdWords(known, answered.takeIf { misses >= AWAKE_TRIES || now - it > LOST_MS }, now)
@@ -112,10 +151,10 @@ class AlertWatch : Service() {
                 getSystemService(NotificationManager::class.java).notify(LINE, line(words, answered))
             }
             if (got == null) {
-                val pause = (RETRY_MS shl misses.coerceAtMost(4)).coerceAtMost(60_000L)
+                val pause = pauseMs(misses, door.hasVpn(), (known?.close ?: before?.close) ?: Double.MAX_VALUE, now)
                 // Awake through the pause and the next try; the last such try says "no answer" before the phone may sleep.
-                if (misses < AWAKE_TRIES) wake.acquire(pause + TRY_MS)
-                delay(pause)
+                if (misses < AWAKE_TRIES) wake.acquire(pause + TRY_MS) else if (wake.isHeld) wake.release()
+                if (withTimeoutOrNull(pause) { again.receive() } != null && (back.get() || door.hasVpn())) wake.acquire(TRY_MS)
             }
         }
     }
@@ -134,33 +173,63 @@ class AlertWatch : Service() {
         private const val LINE = 2
         private const val WAIT_S = 25          // the door's most (ALERTS_WAIT_MAX_S)
         private const val AWAKE_MS = 2_000L
-        private const val RETRY_MS = 5_000L
         private const val AWAKE_TRIES = 4
         private const val TRY_MS = 45_000L     // the most one held request takes to fail
         private const val SAY_AGAIN_MS = 300_000L
         private const val LOST_MS = 90_000L
         private const val SETTLE_MS = 45_000L
         private const val GIVE_UP_MS = 300_000L
+        private const val SAY_MS = 55_000L     // the worker's second look comes a minute after its first
 
         @Volatile private var current: AlertWatch? = null
 
-        /** Starts the line, sets the alarm for the next open, or takes that alarm back. */
-        fun arrange(ctx: Context, armed: Int, watch: Watch) {
-            AlertNotices.known(ctx, armed, watch)
+        /** A line that waits after a miss asks now. */
+        fun nudge() {
+            current?.again?.trySend(Unit)
+        }
+
+        /** One look for a caller outside the app's screens, blocking; false without an answer. With [say] a miss is said
+         * once there was no answer for a minute: a door that restarts is not worth it. */
+        fun lookAndArrange(ctx: Context, door: Door, by: String, say: Boolean = true, nowMs: Long = System.currentTimeMillis()): Boolean {
+            if (!AlertNotices.canShow(ctx)) return true
+            val got = AlertNotices.look(ctx, door, by)
+            if (got == null && say && nowMs - (AlertNotices.missedSince(ctx) ?: nowMs) >= SAY_MS) AlertNotices.missed(ctx, door, nowMs)
+            (got?.let { Known(it.armed, it.open, it.close) } ?: AlertNotices.known(ctx))?.let { arrange(ctx, it) }
+            return got != null
+        }
+
+        /** Sets the alarm of the next look; the one before it is replaced. */
+        fun lookAt(ctx: Context, ms: Long) = at(ctx, ms, AlertReceiver.atAlarm(ctx))
+
+        private fun at(ctx: Context, ms: Long, what: PendingIntent) {
             val alarms = ctx.getSystemService(AlarmManager::class.java)
+            if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, what)
+            else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, what)
+        }
+
+        /** Sets the alarm of the next look, and starts the line, sets the alarm for the next open, or takes that alarm back. */
+        fun arrange(ctx: Context, k: Known) {
+            AlertNotices.know(ctx, k)
+            val alarms = ctx.getSystemService(AlarmManager::class.java)
+            val now = System.currentTimeMillis()
+            if (AlertNotices.canShow(ctx)) lookAt(ctx, nextLook(k, now)) else alarms.cancel(AlertReceiver.atAlarm(ctx))
             val start = PendingIntent.getForegroundService(ctx, 0, Intent(ctx, AlertWatch::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            when (val h = if (AlertNotices.canShow(ctx)) hold(armed, watch.open, watch.close, System.currentTimeMillis()) else Hold.No) {
+            when (val h = if (AlertNotices.canShow(ctx)) hold(k.armed, k.open, k.close, now) else Hold.No) {
                 Hold.Now -> if (current == null) try {
                     ContextCompat.startForegroundService(ctx, Intent(ctx, AlertWatch::class.java))
                 } catch (e: IllegalStateException) {
                     // From the background Android allows it only out of battery saving; the 15-minute look stays.
                 }
-                is Hold.From ->
-                    if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, h.ms, start)
-                    else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, h.ms, start)
+                is Hold.From -> at(ctx, h.ms, start)
                 Hold.No -> alarms.cancel(start)
             }
         }
+
+        /** Whether Android stops this app whenever it is closed ("Restricted" in its battery settings). */
+        fun restricted(ctx: Context): Boolean = ctx.getSystemService(ActivityManager::class.java).isBackgroundRestricted
+
+        fun batterySettings(ctx: Context) =
+            ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
 
         /** Whether the app is out of Android's battery saving. */
         fun exempt(ctx: Context): Boolean = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
