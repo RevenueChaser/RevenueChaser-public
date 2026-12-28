@@ -65,8 +65,15 @@ internal val PicksSaver = Saver<Map<String, Pick>?, ArrayList<String>>(
     restore = { l -> l.chunked(5).associate { (job, provider, model, backup, backupModel) -> job to Pick(provider, model, backup, backupModel) } },
 )
 
+/** Posts [path] with a JSON body and answers with the HTTP code and text; a screenshot test answers by itself. */
+internal typealias LlmPress = (path: String, body: String, done: (Result<Pair<Int, String>>) -> Unit) -> Unit
+
 @Composable
-fun LlmSection(vm: RcViewModel, onLeave: () -> Unit) {
+internal fun LlmSection(
+    vm: RcViewModel,
+    press: LlmPress = { path, body, done -> vm.settingsPress(path, body, "v2", plain = false, done = done) },
+    onLeave: () -> Unit,
+) {
     val c = LocalRc.current
     val ui = laneUi(vm.settings.llm)
     val card = ui.parsed
@@ -105,7 +112,7 @@ fun LlmSection(vm: RcViewModel, onLeave: () -> Unit) {
         ask = null
         val body = if (reset) "{}" else llmSaveBody(changes, confirm).toString()
         val path = if (reset) LLM_RESET_PATH else LLM_SAVE_PATH
-        vm.settingsPress(path, body, "v2", plain = false) { res ->
+        press(path, body) { res ->
             busy = false
             res.onSuccess { (code, text) ->
                 when (val a = parseLlmAnswerText(code, text, confirm)) {
