@@ -66,6 +66,8 @@ import com.revenuechaser.v2.repo.QuoteHub
 import com.revenuechaser.v2.repo.TAILNET_OFF
 import com.revenuechaser.v2.repo.RefreshState
 import com.revenuechaser.v2.repo.Snapshot
+import com.revenuechaser.v2.repo.SourceKind
+import com.revenuechaser.v2.repo.SourceRow
 import com.revenuechaser.v2.repo.VcData
 import com.revenuechaser.v2.ui.AG_KIT
 import com.revenuechaser.v2.ui.AboutFold
@@ -206,6 +208,7 @@ import com.revenuechaser.v2.ui.settings.PartAge
 import com.revenuechaser.v2.ui.settings.PartPresses
 import com.revenuechaser.v2.ui.settings.ReadLine
 import com.revenuechaser.v2.ui.settings.Sample
+import com.revenuechaser.v2.ui.settings.SourceKinds
 import com.revenuechaser.v2.ui.settings.seenIn
 import com.revenuechaser.v2.ui.JobSaid
 import com.revenuechaser.v2.ui.JobStrip
@@ -1959,6 +1962,28 @@ class ScreenShotsTest {
         compose.onNodeWithText("the ops store is busy").assertExists()
         press("▸ prices.duckdb")
         compose.onNodeWithText("Some queries failed").performScrollTo()
+        capture()
+    }
+
+    /** #3290: a kind whose check beats its first source stands open; the others open on a tap. */
+    @Test fun settingsSourceTest() {
+        fun source(name: String, role: String, has: Int?, of: Int?, share: Double?, closest: Boolean = false, note: String? = null) =
+            SourceRow(name, role, "Daily", note, has, of, share, reference = share == null && note == null, closest = closest)
+        part {
+            SourceKinds(listOf(
+                SourceKind("earnings_calendar", "Earnings calendar", "same day as the 8-K", "earnings releases", "differ", 40.0, 60, "2026-12-28", null,
+                    listOf("Source E"), listOf(source("Source A", "first", 36, 60, 40.0), source("Source B", "fills", 48, 60, 55.0), source("Source C", "check", 42, 60, 60.0, closest = true))),
+                SourceKind("eps_estimates", "EPS estimates", "within 1 cent", "same quarters", "agree", 98.0, 3000, "2026-12-28", null,
+                    listOf("Source E", "Source F"), listOf(source("Source B", "first", 4000, 5000, null), source("Source D", "fills", 4900, 5000, 98.0), source("Source G", "check", null, null, null, note = "one copy, not compared yet"))),
+                SourceKind("option_chain", "Option chain", "same open interest", "contracts", "not tested", null, null, null, "never run",
+                    emptyList(), listOf(source("Source H", "first", null, null, null), source("Source J", "first", null, null, null))),
+            ))
+        }
+        compose.onNodeWithText("Source C is right more often than Source A, the first source.").assertExists()
+        compose.onNodeWithText("one copy, not compared yet").assertDoesNotExist()
+        press("▸ EPS estimates")
+        compose.onNodeWithText("one copy, not compared yet").assertExists()
+        compose.onNodeWithText("Source test").performScrollTo()
         capture()
     }
 
