@@ -33,6 +33,9 @@ import com.revenuechaser.v2.repo.saveState
 import com.revenuechaser.v2.repo.whenWords
 import com.revenuechaser.v2.ui.settings.PART_PRESSES
 import com.revenuechaser.v2.ui.settings.PicksSaver
+import com.revenuechaser.v2.ui.settings.jsonText
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -300,5 +303,11 @@ class SettingsDataTest {
         assertEquals("24 Dec, 10:00", whenWords("2026-12-24T09:00:00+00:00", now))
         assertEquals("not a date", whenWords("not a date", now))
         assertNull(whenWords("", now))
+    }
+
+    /** #3208: the Identity card prints its day like the rest of the screen; other values stay as they come. */
+    @Test fun aDayInTheIdentityCardReadsLikeEveryOtherDate() {
+        assertEquals("31 Dec 2020", jsonText(JsonPrimitive("2020-12-31")))
+        assertEquals(listOf("spine/security", "5600", "", "—"), listOf(JsonPrimitive("spine/security"), JsonPrimitive(5600), JsonPrimitive(""), JsonNull).map(::jsonText))
     }
 }
