@@ -39,6 +39,8 @@ BASE_AXES = (*AXES, "SubsegmentsAxis", "CounterpartyNameAxis")
 RANGE_AXIS, ENTITY_AXIS = "RangeAxis", "LegalEntityAxis"
 #: Shares are tagged as displayed, to a percent or a tenth of one.
 SHARE_ROUNDING = 0.0101
+#: Two shares of one customer further apart than this are two figures: 24 % and 24.5 % may be one, 24 % and 25 % are not.
+SAME_SHARE = 0.0051
 # A segment may carry a second dimension saying it is an operating segment (PG, PLD, TJX, NEE; #400 WP4), and an
 # IFRS 20-F reports in its own currency (SAP in EUR), so the currency is the fact's unit and not always USD.
 CONSOLIDATION_AXIS = "ConsolidationItemsAxis"
@@ -289,7 +291,7 @@ def _of_a_part(rows: list[dict], found, end: date) -> list[bool]:
     for r, of in zip(rows, bases):
         parts |= {b for b in of if r["share"] > sizes.get(b, 1.0) + SHARE_ROUNDING}
         for o, other in zip(rows, bases):
-            if o["member"] == r["member"] and abs(o["share"] - r["share"]) > SHARE_ROUNDING and of and other != of and other:
+            if o["member"] == r["member"] and abs(o["share"] - r["share"]) > SAME_SHARE and of and other != of and other:
                 parts |= of - other
         if of:
             biggest[r["member"]] = max(biggest.get(r["member"], 0.0), r["share"])
