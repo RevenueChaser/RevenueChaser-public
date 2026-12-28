@@ -16,6 +16,8 @@ from . import fund_fixture as fx
 FY = ("2024-07-01", "2025-06-30")
 SEG = "us-gaap:StatementBusinessSegmentsAxis"
 OPS = {"srt:ConsolidationItemsAxis": "us-gaap:OperatingSegmentsMember"}
+CHIPS = {"srt:ProductOrServiceAxis": "x:ChipsMember"}
+TAIWAN = {"srt:StatementGeographicalAxis": "country:TW"}
 UNITS = ('<xbrli:unit id="usd"><xbrli:measure>iso4217:USD</xbrli:measure></xbrli:unit>'
          '<xbrli:unit id="eur"><xbrli:measure>iso4217:EUR</xbrli:measure></xbrli:unit>'
          '<xbrli:unit id="pure"><xbrli:measure>xbrli:pure</xbrli:measure></xbrli:unit>')
@@ -64,10 +66,12 @@ def test_a_customers_share_of_a_part_of_the_revenue_is_not_one_of_revenue():
         """A group of 1,000: Coal 80, Power 920. ``rows``: (customer, percent, further dimensions)."""
         base = {"us-gaap:ConcentrationRiskByBenchmarkAxis": "us-gaap:RevenueFromContractWithCustomerMember"}
         html = _doc([fx._ctx("all", *FY, {}), fx._ctx("coal", *FY, {SEG: "x:CoalSegmentMember", **OPS}),
-                     fx._ctx("power", *FY, {SEG: "x:PowerSegmentMember"})]
+                     fx._ctx("power", *FY, {SEG: "x:PowerSegmentMember"}), fx._ctx("chips", *FY, CHIPS),
+                     fx._ctx("tw", *FY, TAIWAN)]
                     + [fx._ctx(f"c{i}", *FY, {"srt:MajorCustomersAxis": f"x:{name}Member", **base, **more})
                        for i, (name, _pct, more) in enumerate(rows)],
-                    [fx._ix(rev, "all", "1,000"), fx._ix(rev, "coal", "80"), fx._ix(rev, "power", "920")]
+                    [fx._ix(rev, "all", "1,000"), fx._ix(rev, "coal", "80"), fx._ix(rev, "power", "920"),
+                     fx._ix(rev, "chips", "1,000"), fx._ix(rev, "tw", "200")]
                     + [fx._ix("us-gaap:ConcentrationRiskPercentage1", f"c{i}", str(pct), unit="pure", scale="-2")
                        for i, (_name, pct, _more) in enumerate(rows)])
         return {(c["customer"], round(c["share"], 2), c["benchmark"]) for c in ixbrl.parse(html)[1]}
@@ -84,9 +88,11 @@ def test_a_customers_share_of_a_part_of_the_revenue_is_not_one_of_revenue():
     # Together they pass 100%, which a share with no segment beside it does not count for.
     assert shares(("Acme", 60, power), ("Bravo", 55, power)) == {("Acme", 0.60, part), ("Bravo", 0.55, part)}
     assert ("Acme", 0.12, "revenue") in shares(("Acme", 12, power), ("TopTen", 60, {}), ("TopFive", 45, {}))
-    # NVIDIA: a region's share and two customers' of one segment pass 100% together, and each is of the whole.
-    assert shares(("Taiwan", 76, {"srt:StatementGeographicalAxis": "country:TW"}), ("Acme", 22, power), ("Bravo", 14, power)) == {
-        ("Taiwan", 0.76, "revenue"), ("Acme", 0.22, "revenue"), ("Bravo", 0.14, "revenue")}
+    # NVIDIA: two customers of a segment have 22% and 14% of the whole, beside a region's 76% of another base.
+    assert shares(("Taiwan", 76, TAIWAN), ("Acme", 22, power), ("Bravo", 14, power)) == {
+        ("Taiwan", 0.76, part), ("Acme", 0.22, "revenue"), ("Bravo", 0.14, "revenue")}
+    # Magnachip: a group and its own member pass 100% together, beside a product that is the whole company.
+    assert shares(("TopTen", 74, CHIPS), ("Acme", 30, CHIPS)) == {("TopTen", 0.74, "revenue"), ("Acme", 0.30, "revenue")}
     # "Up to 30%", and a share of another company's revenue.
     assert shares(("Acme", 30, {"srt:RangeAxis": "srt:MaximumMember"})) == {("Acme", 0.30, part)}
     assert shares(("Acme", 30, {"dei:LegalEntityAxis": "x:OtherMember"})) == {("Acme", 0.30, part)}

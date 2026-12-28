@@ -282,7 +282,7 @@ def _of_a_part(rows: list[dict], found, end: date) -> list[bool]:
     Component Products), or it is of the whole and the customer buys from that segment (Argan). The numbers tell them
     apart, for every share of that segment at once: a share of the whole is no bigger than the segment itself, one
     customer has no two shares of the whole, and the customers' shares beside the members of one axis do not pass 100%
-    together (NVIDIA tags a region with 76% and two customers of a segment with 22% and 14%, all of the whole). What the
+    together (NVIDIA tags two customers of a segment with 22% and 14% of the whole, beside a region with 76% of another base). What the
     numbers leave open stays a share of revenue, and so does a share of a segment that is the whole company. The top of a range ("up to 88%") and a share of another legal entity's revenue are
     none."""
     sizes = _part_sizes(found, end)
