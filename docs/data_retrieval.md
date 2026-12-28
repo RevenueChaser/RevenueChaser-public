@@ -346,7 +346,8 @@ nothing, so neither needs the `X-RC-Panel` header.
   never served. 400 for a bad or out-of-range `days`.
 - **`GET /api/news/headlines`**: the `since=<epoch>` poll the board itself uses, and a window —
   `from`/`to` (epoch seconds, at most `report.API_MAX_DAYS` days apart), with one optional `ticker` and a
-  `limit` up to `report.API_LIMIT`. Newest first. 400 for a bad number, for `to` before `from`, for a wider
+  `limit` up to `report.API_LIMIT`. Newest first; `cut` says that the limit left rows out, and with `around` (epoch
+  seconds) the rows kept are the nearest to that second, before and after it. 400 for a bad number, for `to` before `from`, for a wider
   window, or for a ticker that is not one.
 
 **`python -m revenuechaser.scripts.news_mcp`** is a JSON-RPC 2.0 server over stdio (one message a line) that
