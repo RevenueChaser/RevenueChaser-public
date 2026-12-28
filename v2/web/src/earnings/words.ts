@@ -9,7 +9,7 @@ const days = (text: string): string => text.replace(/\b(0[1-9]|1[0-2])\/(0[1-9]|
 /** "2026-12-23" is "23 Dec". */
 export const dayOf = (iso: string): string => days(iso.replace(/^\d{4}-(\d\d)-(\d\d).*$/, '$1/$2'));
 
-const LABELS: Record<string, string> = { datetime: 'Report', tradeBy: 'Trade by', ticker: 'Company', insiderBuys: 'Insider 90d', cov: 'Coverage', bias: 'Lean', action: 'Call', price: 'Price', gex: 'Gamma levels', score: 'Score', acceleration: 'Growth', expMove: 'Implied move', sinceEr: 'Since report', mcap: 'Market cap', stkVol: 'Share volume', optVol: 'Option volume', oi: 'Open interest' };
+const LABELS: Record<string, string> = { datetime: 'Report', tradeBy: 'Trade by', ticker: 'Company', insiderBuys: 'Insider 90d', cov: 'Coverage', bias: 'Lean', action: 'Call', price: 'Price', gex: 'Gamma levels', score: 'Score', acceleration: 'Growth', expMove: 'Implied move', sinceEr: 'Since report', surprises: 'Since last 4 reports', mcap: 'Market cap', stkVol: 'Share volume', optVol: 'Option volume', oi: 'Open interest' };
 const LEAN: Record<string, Cell> = { BULLISH_LEAN: { t: '▲ Bullish', tone: 'pos' }, BEARISH_LEAN: { t: '▼ Bearish', tone: 'neg' }, NEUTRAL: { t: 'Neutral', tone: 'muted' } };
 /** `call`: a trade call, the only thing on the board that is filled with colour. */
 const CALLS: Record<string, Cell> = {
@@ -68,6 +68,8 @@ export function plainCell(id: string, raw: Cell): Cell {
       return raw.pips === undefined ? cell : { ...cell, tone: raw.pips >= 6 ? undefined : 'muted', lit: undefined };
     case 'insiderBuys':
       return missing ? { ...cell, t: 'None' } : { ...cell, ...(cell.sub === undefined ? {} : { sub: cell.sub.replace(' ✱', ', cluster') }) };
+    case 'surprises':
+      return { ...cell, ...(cell.sub === undefined ? {} : { sub: cell.sub.replace(/^-1E from /, 'Last report ') }) };
     case 'edge':
       return { ...cell, ...(cell.sub === undefined ? {} : { sub: cell.sub.replace(/^real (\S+) \/ imp (\S+)$/, 'Realized $1\nImplied $2') }) };
     case 'gex': {

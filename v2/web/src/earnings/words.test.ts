@@ -32,6 +32,7 @@ it.each<[string, Cell, Partial<Cell>]>([
   ['insiderBuys', { t: '—' }, { t: 'None' }],
   ['insiderBuys', { t: 'N/A', tip: 'could not be read' }, { t: '—', tip: 'could not be read' }],
   ['insiderBuys', { t: '$2.45M', sub: '3 buyers ✱' }, { sub: '3 buyers, cluster' }],
+  ['surprises', { t: '-2%', sub: '-1E from 12/16' }, { sub: 'Last report 16 Dec' }],
   ['liquidity', { t: 'N/A', badge: true }, { t: '—', tone: 'muted', badge: undefined }],
   // A word v1 brings later stays as it is, instead of disappearing.
   ['action', { t: 'NEW_CALL', sub: 'some new reason' }, { t: 'NEW_CALL', sub: 'some new reason' }],
