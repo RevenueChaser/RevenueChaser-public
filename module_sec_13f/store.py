@@ -35,9 +35,9 @@ and for dollars and shares filed in the wrong unit or column (#2959, #3128: FLQM
 closed quarters keep the old ticker's cells. ``sync`` finds those copies (``renamed_cells``) and writes their names
 beside the stamp; every reader leaves them out. The stored cells stay, and so does a delisted name with no successor.
 
-**A quarter that only the file has shows no dollars** (#3149): no repair of the build reaches it, and where a close is there
-to compare with, one in three stood over 1.5 times too high (UTZ 48 times). ``sync`` writes these cells beside the stamp
-(``carried_cells``) and every reader gives them without ``value``; shares and holders stay, and so does the stored row.
+**A quarter that only the file has shows no dollars unless a close confirms them** (#3149): no repair of the build reaches
+it, and where there is a close, one in three stood over 1.5 times too high (UTZ 48 times). ``sync`` writes the others
+beside the stamp (``carried_cells``) and every reader gives them without ``value``; shares, holders and the stored row stay.
 
 The counts are kept as filed. The board puts them on today's share basis when it renders, with the split factors
 of the prices store (``enrich.load_inputs``), because a split after a quarter changes that basis but not what was
@@ -51,7 +51,7 @@ import time
 
 import duckdb
 
-from revenuechaser.core import calendar, ownership, rawstore
+from revenuechaser.core import calendar, ownership, prices, rawstore
 from revenuechaser.module_sec_13f.engine import START_QUARTER
 
 logger = logging.getLogger(__name__)
@@ -63,7 +63,8 @@ META = "sec13f_board_meta"
 SOURCE_KEY = "source"
 PAGE_KEY = "page"
 RENAMED_KEY = "renamed"                  # {old ticker: [quarters its successor holds too]} (#2998)
-CARRIED_KEY = "carried"                  # {ticker: [closed quarters the build does not have]} (#3149)
+CARRIED_KEY = "carried"                  # {ticker: [quarters only the file has, dollars not confirmed]} (#3149)
+CONFIRMED = 1.5                          # such dollars stand when they are within this many times shares x close
 RENAME_HOLDERS = 5                       # a pair is one company when a quarter this widely held is equal under both
 RETAKE_KEY, RETAKE = "retake", "#3149"
 # (ticker, closed quarter, dollars): a build that still has less there was made without the fix, so the retake waits for
@@ -238,10 +239,20 @@ def renamed_cells(stored: dict, source: dict) -> dict[str, list[str]]:
 
 
 def carried_cells(stored: dict, source: dict) -> dict[str, list[str]]:
-    """``{ticker: [period]}``: the closed cells the board shows that only the file has (#3149)."""
-    out = {t: sorted(p for p, c in periods.items()
-                     if c.get("closed") is True and p >= START_QUARTER and p not in source.get(t, {}))
-           for t, periods in stored.items()}
+    """``{ticker: [period]}``: the closed cells the board shows that only the file has and whose dollars no quarter-end close
+    confirms (#3149), shares and close both on today's share basis."""
+    alone = {t: gone for t, periods in stored.items()
+             if (gone := sorted(p for p, c in periods.items()
+                                if c.get("closed") is True and p >= START_QUARTER and p not in source.get(t, {})))}
+    closes = prices.quarter_end_closes(alone, {p for periods in alone.values() for p in periods})
+    factors = ownership.split_factors_13f(alone) if closes else {}
+
+    def confirmed(t: str, p: str) -> bool:
+        value, shares = stored[t][p].get("value"), stored[t][p].get("shares")
+        worth = (shares or 0) / factors.get(t, {}).get(p, 1.0) * closes.get(t, {}).get(p, 0.0)
+        return bool(value) and worth / CONFIRMED <= value <= worth * CONFIRMED
+
+    out = {t: [p for p in periods if not confirmed(t, p)] for t, periods in alone.items()}
     return {t: periods for t, periods in sorted(out.items()) if periods}
 
 
@@ -325,13 +336,12 @@ def read_totals() -> dict:
         return _shown_totals(stored_totals(), stored_stamp(key=RENAMED_KEY) or {}, stored_stamp(key=CARRIED_KEY) or {})
     stored, source = stored_totals(), ownership.sec13f_totals()
     renamed = renamed_cells(stored, source) if source else stored_stamp(key=RENAMED_KEY) or {}
-    carried = carried_cells(stored, source) if source else stored_stamp(key=CARRIED_KEY) or {}
-    return _shown_totals(merge(stored, source, {}, {})[0], renamed, carried)
+    return _shown_totals(merge(stored, source, {}, {})[0], renamed, stored_stamp(key=CARRIED_KEY) or {})
 
 
 def read_ticker(ticker: str) -> dict:
     """One ticker's ``{period: cell}`` by the rule of ``read_totals``, reading only that ticker's rows. Whether it was
-    renamed, and which quarters only the file has, is what the last ``sync`` found."""
+    renamed, and which dollars are left out, is what the last ``sync`` found."""
     totals = stored_totals([ticker])
     if not is_current():
         totals = merge(totals, ownership.sec13f_totals([ticker]), {}, {})[0]

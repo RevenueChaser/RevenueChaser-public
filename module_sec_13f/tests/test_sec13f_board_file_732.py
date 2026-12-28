@@ -12,7 +12,7 @@ from datetime import date
 import duckdb
 import pytest
 
-from revenuechaser.core import ownership, rawstore
+from revenuechaser.core import ownership, prices, rawstore
 from revenuechaser.module_sec_13f import engine, report, store
 
 Q1, Q2, Q3 = "2026-03-31", "2026-06-30", "2026-09-30"
@@ -622,11 +622,14 @@ def test_a_file_from_before_2998_finds_the_renamed_names_on_the_same_build(build
     assert set(store.sync()[0]) == {"SLTE"}
 
 
-def test_a_closed_quarter_only_the_file_has_shows_no_dollars_3149(builder):
+def test_a_closed_quarter_only_the_file_has_shows_no_dollars_3149(builder, monkeypatch):
     """UTZ stood 48 times too high: a cell the build no longer has misses every repair of the build. Its shares and holders
-    stay, the stored row too, and a quarter before the board's range is not touched. The value is back with the cell."""
+    stay, the stored row too, and a quarter before the board's range is not touched. The value is back with the cell.
+    SGMOQ has no cell either, and its dollars are its shares at the close of the day, before a 1-for-10 reverse split."""
+    monkeypatch.setattr(prices, "quarter_end_closes", lambda t, q: {"UTZ": {P1: 10.0}, "SGMOQ": {P1: 50.0}})
+    monkeypatch.setattr(ownership, "split_factors_13f", lambda periods: {"SGMOQ": {P1: 10.0}})
     utz = {P0: _held(1.0, 10.0, 40), P1: _held(2.0, 960.0, 51)}
-    builder["totals"] = {"UTZ": {**utz, Q1: _held(3.0, 30.0, 60)}}
+    builder["totals"] = {"UTZ": {**utz, Q1: _held(3.0, 30.0, 60)}, "SGMOQ": {P1: _held(20.0, 100.0, 9)}}
     store.sync()
     builder["stamp"] = "build-2"
     builder["totals"] = {"UTZ": {Q1: _held(3.0, 30.0, 60)}}
@@ -634,12 +637,13 @@ def test_a_closed_quarter_only_the_file_has_shows_no_dollars_3149(builder):
     def shown(totals):
         return {p: (c["shares"], c["value"], c["holders"]) for p, c in totals.items()}
     want = {P0: (1.0, 10.0, 40), P1: (2.0, None, 51), Q1: (3.0, 30.0, 60)}
-    assert shown(engine.load_totals()["UTZ"]) == want, "the stale file, read through"
     assert shown(store.sync()[0]["UTZ"]) == want
     totals, _, written = store.sync()
-    assert not written and shown(totals["UTZ"]) == want
+    assert not written and shown(totals["UTZ"]) == want and totals["SGMOQ"][P1]["value"] == 100.0
     assert shown(engine.load_totals()["UTZ"]) == want and shown(store.read_ticker("UTZ")) == want
     assert store.stored_totals()["UTZ"][P1]["value"] == 960.0
+    builder["stamp"] = "build-2b"
+    assert shown(engine.load_totals()["UTZ"]) == want == shown(store.read_ticker("UTZ")), "the stale file, read through"
     assert report.chart_series("UTZ", store.read_ticker("UTZ"))["value"] == [10.0, None, 30.0], "a gap, not a zero"
 
     builder["stamp"] = "build-3"
