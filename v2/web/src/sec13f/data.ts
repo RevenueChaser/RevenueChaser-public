@@ -17,6 +17,8 @@ export type Pack = {
   /** The place in `head.quarters` of the quarter a row's snapshot is of. */
   last: Array<number | null>;
   mark: number[];
+  /** Per column the rows whose total stands on lines the build corrected (#3167); none in a run from before. */
+  fixed?: Record<string, number[]>;
   /** `[texts, sort values, tones]`, no tones where every one is `zero`. */
   cells: Record<string, [string[], Array<number | null>, string[]?]>;
   index: string[][];
@@ -97,6 +99,9 @@ export function cellOf(line: Line, key: string): Drawn {
   return { text: texts[line.at] ?? '—', value: values[line.at] ?? null, tone: tones?.[line.at] ?? 'zero' };
 }
 
+/** Whether 5% or more of the number stands on lines the build corrected (`report.CORRECTED_MARK`). */
+export const isFixed = (line: Line, key: string) => line.pack.fixed?.[key]?.includes(line.at) ?? false;
+
 /** The place of the newest quarter that is not still arriving; -1 without one. */
 export const newestSettled = (quarters: readonly Quarter[]) => quarters.map((q) => q.arriving).lastIndexOf(false);
 
@@ -166,16 +171,18 @@ export type Cell = [text: string, value: number | null, tone: string, title?: st
 /** v1's payload row in full: ticker, name, sector, cells, breaks, whether it wears the mark. */
 export type FullRow = [string, string, string, Cell[], Array<[quarter: string, lines: Array<[string, string[]]>]>, boolean];
 export type Series = { labels: string[]; shares: number[]; price: Array<number | null> | null; value: number[]; holders: number[] };
-export type Detail = { row: FullRow; series: Series };
+/** One marked quarter's corrected lines, in the server's words: `[filer, as filed, "shares" or "value", as used]`. */
+export type Corrected = { title: string; note: string; rows: Array<[filer: string, filed: string, of: string, used: string]> };
+export type Detail = { row: FullRow; series: Series; corrected?: Corrected[] };
 
 export const detailKey = (ticker: string, { prefix, buckets }: BoardData['parts']['detail']) =>
   `${prefix}${(fnv1a32(ticker) % buckets).toString(16).padStart(3, '0')}`;
 
 export function detailIn(part: unknown, ticker: string): Detail | null {
-  const d = (part as { data?: { rows?: Record<string, FullRow>; series?: Record<string, Series> } } | null)?.data;
+  const d = (part as { data?: { rows?: Record<string, FullRow>; series?: Record<string, Series>; corrected?: Record<string, Corrected[]> } } | null)?.data;
   const row = d?.rows?.[ticker];
   const series = d?.series?.[ticker];
-  return row === undefined || series === undefined ? null : { row, series };
+  return row === undefined || series === undefined ? null : { row, series, corrected: d?.corrected?.[ticker] ?? [] };
 }
 
 export type Stat = { key: string; label: string; text: string; tone: string; note: string };
