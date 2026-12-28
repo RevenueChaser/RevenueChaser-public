@@ -232,17 +232,17 @@ class Estimates:
                 retried_issues.issue(ctx, "fetch_failed", doc["ticker"], "one of the empty answers that do not count as read")
         # A round's few leftovers may all fail: that is their issue rows, not a dead source, and a failed run is due again
         # on every pass.
-        few = read and not_asked <= EMPTY_RUN
+        few = read and not_asked * 10 <= read
         if len(empty) >= EMPTY_RUN and not (out or few):
             raise base.SourceError(f"yfinance estimates: {len(empty)} empty answers in a row (first "
                                    f"{empty[0][1]['ticker']}), none counts as read; {not_asked} not asked")
         if len(empty) >= EMPTY_RUN:
             ctx.notes.append(f"{len(empty)} empty answers in a row, none counts as read; {not_asked} not asked")
-        # The day's earlier answers too (a resumed day): its Parquet is rewritten from all of them.
-        out = sorted(set(out) | set(day_dir(as_of).glob("*.json.gz")))
         if streak >= FAIL_STREAK and not (out or few):
             raise base.SourceError(f"yfinance estimates: every request failed ({len(failed)}, first {failed[0]})"
                                    + (f"; {FAIL_STREAK} in a row, {not_asked} not asked" if not_asked else ""))
+        # The day's earlier answers too (a resumed day): its Parquet is rewritten from all of them.
+        out = sorted(set(out) | set(day_dir(as_of).glob("*.json.gz")))
         retried_issues.resolve(ctx, NAME, RETRIED_KINDS)
         ctx.next_check_due = _next_run(as_of, left=bool(failed or not_asked or len(empty) >= EMPTY_RUN))
         ctx.notes.append(f"{len(out)} companies read, {len(failed)} failed"

@@ -220,10 +220,22 @@ def test_no_yahoo_row_of_the_old_sec_number_beside_alpha_vantage_3271(monkeypatc
     assert [(r[0], r[-1]) for r in _served(monkeypatch, [(ON, Q4, "fiscal quarter", 1.1)])] == [("0q", "alphavantage")]
 
 
-def test_an_answer_without_the_quarter_does_not_hide_the_one_before_3271(monkeypatch):
-    rows = _served(monkeypatch, [(date(2026, 12, 24), Q4, "fiscal quarter", 1.1), (ON, Q4, "fiscal quarter", None),
-                                 (ON, Q1, "fiscal quarter", 1.2)])
-    assert [(r[0], r[1]) for r in rows] == [("0q", 1.1)]
+def test_an_older_answer_never_stands_in_for_the_newest_one_3271(monkeypatch):
+    """After a report the newest answer has moved on; the one before it would serve the reported quarter."""
+    rows = _served(monkeypatch, [(date(2026, 12, 24), Q4, "fiscal quarter", 1.1), (ON, Q1, "fiscal quarter", 1.2)])
+    assert {r[-1] for r in rows} == {"yfinance"}
+
+
+def test_the_other_share_class_of_the_same_day_is_served_3271(monkeypatch):
+    create = _tables
+
+    def with_class_c(con):
+        create(con)
+        _insert(con, "fundamental_company", ticker="ZZZ", cik="1")
+        _insert(con, av_estimates.STAGING, ticker="ZZZ", as_of=ON, period_end=Q4, horizon="fiscal quarter",
+                eps_estimate_average=1.3, fetched_at=2.0, run_id="a")
+    monkeypatch.setitem(globals(), "_tables", with_class_c)
+    assert [(r[0], r[1]) for r in _served(monkeypatch, [(ON, Q4, "fiscal quarter", None)])] == [("0q", 1.3)]
 
 
 def test_a_company_whose_old_ticker_is_reused_keeps_its_yahoo_rows_3271(monkeypatch):
@@ -433,6 +445,14 @@ def test_a_dead_source_on_the_rounds_second_day_is_a_failed_run_3270(yf, monkeyp
     answers.update(dict.fromkeys(("MSFT", "ORCL", "TM"), RuntimeError("429 Too Many Requests")))
     assert fx.run(estimates.NAME, "2026-10-26")["result"] == "changed"     # HEI is read
     assert fx.run(estimates.NAME, "2026-10-27")["result"] == "failed"      # one asked, two more waiting
+
+
+def test_a_dead_source_after_a_stop_of_the_same_day_is_a_failed_run_3270(yf, monkeypatch):
+    _, answers = yf
+    monkeypatch.setattr(estimates, "FAIL_STREAK", 1)
+    answers.update(dict.fromkeys(("MSFT", "ORCL", "TM"), RuntimeError("429 Too Many Requests")))
+    assert fx.run(estimates.NAME, "2026-10-26")["result"] == "changed"
+    assert fx.run(estimates.NAME, "2026-10-26")["result"] == "failed"      # HEI's answer of this morning is no sign of life
 
 
 def test_a_killed_runs_answers_reach_the_next_days_build_3270(yf):
