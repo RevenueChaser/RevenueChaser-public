@@ -188,6 +188,9 @@ QUARTER_OFF = 0.05
 # Lines that can be the same to the dollar in two quarters (Oncotelic's amortization): an equal figure proves nothing.
 STEADY_LINES = ("Depreciation", "Amortization", "InterestExpense", "Dividend")
 COPY_DAYS = 400
+# A year's figure this many times smaller than its last quarter would be is itself in doubt: 10 at American Battery and
+# 273 at Select Water, where the year was wrong; 2.8 at most (Guidewire 2024) where it was right. 28 Dec 2026.
+YEAR_REST = 5
 OWN_REPORT_DAYS = 120       # the report of a quarter, or of the year it closes, is filed within these days of its end
 # Lines that can be below zero: a profit, a tax, a cash flow. Any other line below zero is no figure of the filer.
 TWO_SIDED_LINES = ("Income", "Profit", "Loss", "Gain", "NetCash")
@@ -593,8 +596,10 @@ def _whole_revenue(facts: dict) -> dict:
             (whole_of if any(_closes(s, whole) for s in sums) else unproven)[start, end, side_line] = whole
     if not whole_of:
         return facts
-    # A part of a proven span is the same line: else the last quarter is the revenue of the year less nine side lines.
-    whole_of.update({k: v for k, v in unproven.items() if any(s <= k[0] and k[1] <= e for s, e, _ in whole_of)})
+    # A part of a proven span is the same line, unless it is larger than the whole span's: else the last quarter is the
+    # revenue of the year less nine side lines.
+    whole_of.update({k: v for k, v in unproven.items() if k not in whole_of and any(
+        s <= k[0] and k[1] <= e and k[2] <= side_line for s, e, side_line in whole_of)})
     units = gaap["Revenues"]["units"]
     found = [{**f, "val": whole_of.get((f.get("start"), f.get("end"), f.get("val")), f.get("val"))}
              for f in units["USD"]]
@@ -647,9 +652,9 @@ def _right_misdated_quarters(facts: dict) -> dict:
       values of the two are taken, so a restated quarter stays. Two equal ones (a shell's zeros) say nothing, nor does
       a cost or a revenue below zero: the two are then not of one scope (Marwynn sold a business in between);
     * the mistake shows itself to the dollar: the figure is that of the whole year ending the same day (Tractor Supply
-      2025: 1,096.1 m for the fourth quarter), or a copy of another quarter (H&R Block, ``_copies``), or the difference
-      with the other sign (U-Haul, a loss of 37.0 m tagged as a profit) where no figure was filed with both signs
-      (Dover's tax of 2019, put right by its next report).
+      2025: 1,096.1 m for the fourth quarter; the year must fit its own nine months, ``YEAR_REST``), or a copy of
+      another quarter (H&R Block, ``_copies``), or the difference with the other sign (U-Haul, a loss of 37.0 m tagged
+      as a profit) where no figure was filed with both signs (Dover's tax of 2019, put right by its next report).
 
     It is left out where another report gives the quarter: one the cumulative figures do not contradict, or the
     quarter's own report (Loop). Where none does, the difference takes its place, of the cumulative figures as they
@@ -722,7 +727,8 @@ def _right_misdated_quarters(facts: dict) -> dict:
                 return None
             return turned(q, v)
         wrong = copies | {(q, v) for q, v in off if _digits(v) >= 4 and (
-            any(months[b] == 12 and values[b] == {v} for _, b in cumulative[q]) or other_sign(q, v))}
+            any(months[b] == 12 and values[b] == {v} and min(abs(v - x) for x in values[a]) <= YEAR_REST * abs(v)
+                for a, b in cumulative[q]) or other_sign(q, v))}
         # Another report that says nearly the same confirms the figure, whatever the cumulative ones say (Lase).
         wrong -= {(q, v) for q, v in wrong for w in values[q]
                   if (q, w) not in wrong and abs(v - w) <= QUARTER_OFF * abs(v)}

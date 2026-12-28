@@ -248,6 +248,19 @@ def test_the_last_quarter_is_not_the_revenue_of_a_year_less_nine_months_of_a_sid
     assert rows[("revenue", "quarterly", "2025-12-31")]["value"] == 98_954 - 73_500
 
 
+def test_a_proven_revenue_and_a_quarter_larger_than_the_side_line_stay():
+    # The next 10-K gives another contract figure beside the side line, and no line that proves it.
+    tags = {"Revenues": [_year(4_500, 2025), _year(4_500, 2025, "K2026", filed="2027-02-20"),
+                         _q(20_000, "2025-01-01", "2025-03-31", "Q1", "2025-05-06", "Q1")],
+            CONTRACT: [_year(98_954, 2025), _year(50_000, 2025, "K2026", filed="2027-02-20"),
+                       _q(22_000, "2025-01-01", "2025-03-31", "Q1", "2025-05-06", "Q1")],
+            "GrossProfit": [_year(86_054, 2025)], "CostOfRevenue": [_year(12_900, 2025)]}
+    rows = _rows(tags)
+    assert rows[("revenue", "annual", "2025-12-31")]["value"] == 98_954
+    # A quarter of 20,000 is no part of a side line of 4,500 a year.
+    assert rows[("revenue", "quarterly", "2025-03-31")]["value"] == 20_000
+
+
 WMB = {"OperatingIncomeLoss": 4_350, "CostsAndExpenses": 7_600}      # its own lines add up to Revenues, 11,950
 
 
@@ -317,6 +330,10 @@ def test_the_years_flow_tagged_for_the_last_quarter_is_not_the_quarter():
     nine = _q(868_680, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3")
     year = _year(1_096_087, 2025)
     assert _profit(nine, year, _year(1_096_087, 2025, start="2025-10-01"))["2025-12-31"] == 227_407
+    # Select Water 2016: a year of -1,043 after nine months of -285,359 is wrong itself. Pacira 2014: the year fits.
+    for nine_months, year, quarter in ((-285_359, -1_043, -1_043), (-13_083, -5_165, 7_918)):
+        assert _profit(_q(nine_months, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"), _year(year, 2025),
+                       _year(year, 2025, start="2025-10-01"))["2025-12-31"] == quarter
     # AMSC's half year ending June 2024 holds the quarter's figure: there the cumulative one is the wrong one.
     assert _profit(_q(-11_111, "2026-01-01", "2026-03-31", "Q1", "2026-05-06", "Q1"),
                    *(_q(-2_524, s, "2026-06-30", "Q2", "2026-08-06", "Q2") for s in ("2026-01-01", "2026-04-01")),
