@@ -634,8 +634,7 @@ val BOARDS_WIDGET = WidgetDef(
                     if (t["spy_missing"].isTrue()) {
                         WTile(label, value, "SPY bar missing · ${day(t.str("as_of"))}")
                     } else {
-                        val stale = if (t["spy_stale"].isTrue()) " · SPY bar stale" else ""
-                        val sub = "SPY ${fmtNum(t.num("spy_price"), 2)} vs 200-day ${fmtNum(t.num("spy_sma200"), 2)} · ${day(t.str("as_of"))}$stale"
+                        val sub = "SPY ${fmtNum(t.num("spy_price"), 2)} vs 200-day ${fmtNum(t.num("spy_sma200"), 2)} · ${day(t.str("as_of"))}"
                         WTile(label, value, sub)
                     }
                 }

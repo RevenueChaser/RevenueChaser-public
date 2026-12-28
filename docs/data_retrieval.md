@@ -33,8 +33,7 @@ The file is served as stored with `Content-Encoding: gzip`, so what a board view
 (card F). Refresh drops the payload file with the HTML, and `write_board` without a payload drops a stale one, so
 a rebuilt board never serves old rows. Asymmetric Growth is the first board on it (#380 W1 S7: its cards are
 `asymmetric_growth_latest.payload.json.gz`, written by a Fetch and a Refresh alike); Swing and Fundamentals move
-in R3. The PC guard
-`scripts/research/383_page_weight.py` checks that no board's HTML plus payload grows past its baseline.
+in R3.
 
 **The v2 envelope beside the payload (#1241, v2 epic #1238).** The same `write_board` call writes a second file,
 `<stem>.v2.json.gz`, for the v2 door: `{schema_version, board, run_id, data_asof, built_at, private, renderer,
@@ -112,32 +111,10 @@ route's own `/refresh` address.
 | LEAPS | *(the scan is switched off, #730: `/run/module_leaps` answers `409` and the job is not registered; the tab reads the stored sessions on each load, and a "no data yet" page before the first)* | — | model-only; v2 reads the same payload live at `/api/leaps/v2` |
 | Watch lists | *(none, #786: a watch list is typed, not downloaded; the board has no Fetch and no job)* | — | store — avo's lists from `boards/watchlists.duckdb`, the numbers beside them from the rcdata layer (`prices.bars`, `prices.latest`, `identity.security`, `market.series`) |
 | Forwards Testing | *(none)* | — | always live from files |
-| **Universe** (header) | `/run/universe` | — | n/a — SEC member list + market data into `equity_universe`; not a tab |
-| **Universe caps** (Settings) | `/run/universe-stats` | — | store → `.cache/` — fills only the NULL `equity_universe.market_cap` rows (Phase B alone) |
-| **10-K/20-F sync** (Settings) | `/run/edgar-sync` | — | store-only inventory lives on the Settings tab; see [`data_health.md`](data_health.md) |
-
-`/run/universe` pulls the member list from the SEC exchange file
-(`company_tickers_exchange.json`, Nasdaq / NYSE / CBOE rows; one request per pull to www.sec.gov) and the Yahoo
-**screener** quotes (`yf.screen`) that join it by ticker, then runs the three scanners. Screener quotes can
-omit `marketCap` (MU) and a listed name may have no quote at all, so Phase B
-backfills those rows from `fast_info.shares × fast_info.last_price`; a failed SEC map never shrinks the universe.
-A partial pull (a market-cap slice that did not finish, or quotes for under 90% of the stored names that have one)
-upserts what it got, deletes nothing, skips Phase B and shows "partial fetch" on the boards (#146).
-Both phases also write the session's Yahoo rows of `quote_snapshot` (#294). When a UW key verifies, the job then
-calls the **UW stock screener** for the same table, 100 tickers per call (about 78 calls for a 7,800-name universe,
-fewer on a second run of a session, which asks only the tickers with no UW row yet), before Swing and Fundamentals.
-No key, a rejected key or an open breaker skips or stops the UW side with a job note; the universe job stays
-`requires_uw=False`. A run inside the US session (09:30-16:30 New York), or one that crosses a session boundary,
-writes no `quote_snapshot` rows.
-`/run/universe-stats` is that backfill
-**on its own** — no screener, no scanners, optional positive `limit`, so the
-1,463 null caps can be filled without re-pulling membership; it is `requires_uw=False`
-and re-renders Settings when it finishes. Its fills also write Yahoo `quote_snapshot` rows (no UW call).
 
 On the three screener boards (Asymmetric Growth, Swing Potential, Fundamentals) a Refresh, and a plain load that
 has to rebuild a missing artifact, read the **stored** universe only (#145): with none stored the board says
-*No stored universe yet. Press Fetch Universe* (or *Loading universe…* while a universe job is queued or
-running), and nothing starts a job from a GET. Only a Fetch reaches the Yahoo screener and only a Fetch writes
+*No stored universe yet. The identity build writes it*, and nothing starts a job from a GET. Only a Fetch writes
 `ticker_scores`, `swing_scores`/`swing_gates` and `fundamentals_scores`/`fundamentals_gates`; a Refresh writes
 `.cache/` only. A Fetch that scores nothing ends with the reason as its job message.
 Swing and Fundamentals run the same scan body, `core/screen_common.run_screen` (#147): universe, identity-type
@@ -146,10 +123,8 @@ Fetch, the score tables. A ticker whose row raises is counted as `compute_error`
 scan carries on; a short SPY series leaves `rs_6m` empty instead of failing the scan.
 
 Value Chain dashboard Fetch is **cache-first** (`fetch_corpus` skips tickers
-that already have a `chain_filings` row). Newer 10-K detection is
-`python -m revenuechaser.module_value_chain --sync-filings`, exposed on the
-Settings tab as `POST /run/edgar-sync` (`requires_uw=False`); it is deliberately
-**not** triggered by every Value Chain Fetch.
+that already have a `chain_filings` row). The builder's `sec/filings` dataset finds
+the newer 10-Ks, never a Value Chain Fetch.
 
 The two refresh flavours differ only in mechanism:
 
@@ -186,8 +161,7 @@ while no store and no card changes; a failed read answers 503 and is not kept. N
   `sec13f_totals` in the store; its fetch and its refresh are the same
   computation. It is registered `requires_uw=False` for exactly that reason —
   gating it on a key made the button fail for users whose token had expired.
-  The board's *actual* network path is `/run/module_sec_13f-edgar` (the SEC
-  EDGAR quarter backfill), also credential-free.
+  The board has no network path of its own: the builder's `sec/13f` datasets fetch the filings.
 - **`/run/quick` bypasses the credential preflight** entirely — Financials is
   yfinance- and store-backed.
 - **SPX Gamma's `?refresh=1` is its own.** Its view is intercepted before the
@@ -370,8 +344,10 @@ hourly reading is written by the dashboard job `news_reading` (`module_news/read
 this server only reads what it stored.
 
 **`GET /api/news/reading`** (#1234) serves that reading: `hours` back from now (1 to 744, default 24), newest
-hour first, one object a window with `window_start`, `window_end`, `provider`, `model`, `headlines` and
-`fields`. A field is `{value, quote, headline_id, source, published_at}`: `quote` is the headline's own words,
+hour first, one object a window with `window_start`, `window_end`, `provider`, `model`, `headlines` (the number
+read), `headlines_now` (the number the hour holds now), `fields` and `first`. An hour that got at least 3 and 25 %
+more headlines by four hours after its end is read once more (#3044): the window is then the second reading, and
+`first` holds the earlier one as it was, with its own `headlines` and `run_at`; `first` is null otherwise. A field is `{value, quote, headline_id, source, published_at}`: `quote` is the headline's own words,
 and a field the model could not source is absent rather than unsourced. Read-only, no `X-RC-Panel` header. The
 pass that writes it is `POST /run/news_reading` (queued hourly at :20 by `RC-News-Reading-Hourly`); `paid=1` on
 that request is the only way a paid writer is ever asked, and it is avo's own word, never a default.
@@ -561,7 +537,7 @@ whole app at a local server:
 
 | Env var | Redirects |
 |---|---|
-| `RC_UW_BASE` | Unusual Whales (`core/providers/unusual_whales.py`, `core/index_lists.py`) |
+| `RC_UW_BASE` | Unusual Whales (`core/providers/unusual_whales.py`) |
 | `RC_UW_BASE_ROOT` | Unusual Whales for `module_spx_gamma` (no `/api` suffix) |
 | `RC_SEC_WWW_BASE` / `RC_SEC_DATA_BASE` | SEC EDGAR + 13F archives; the spine's `sec/company_tickers_exchange`; the ownership store's EDGAR daily index, filings (`sec/13f`, `sec/form4`, `sec/13dg`) and fails-to-deliver files (`sec/ftd`); the fundamentals layer's SEC datasets (`rcdata/build/fundamentals/`) |
 | `RC_ALPHAVANTAGE_BASE` | Alpha Vantage, the fundamentals layer's `alphavantage/earnings_calendar` (`rcdata/build/fundamentals/earnings.py`; read at call time) |
@@ -570,7 +546,7 @@ whole app at a local server:
 | `RC_NPORT_INDEX_URL` | SEC Form N-PORT data-set page (`sec/nport`; same) |
 | `RC_IBKR_FLEX_BASE` | IBKR's Flex Web Service, the Portfolio board's daily report (`core/providers/ibkr_flex.py`; read at call time) |
 | `RC_FRED_BASE` | FRED series (also the market store's FRED source) |
-| `RC_CBOE_BASE` | Cboe daily-price index files (`module_earnings_radar/inputs/vol_index.py`, `rcdata/build/sources/cboe.py`) |
+| `RC_CBOE_BASE` | Cboe daily-price index files (`rcdata/build/sources/cboe.py`) |
 | `RC_CFTC_BASE` | CFTC Traders in Financial Futures (also the market store's CFTC source, `rcdata/build/sources/cftc.py`) |
 | `RC_CFTC_DISAGG_BASE` | CFTC Disaggregated futures (`rcdata/build/sources/cftc.py`); default: `RC_CFTC_BASE`'s host, dataset `72hh-3qpy` |
 | `RC_TREASURY_BASE` | US Treasury daily par yield curve CSV (`rcdata/build/sources/treasury.py`) |

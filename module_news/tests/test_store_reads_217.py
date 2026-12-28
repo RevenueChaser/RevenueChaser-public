@@ -22,7 +22,7 @@ from revenuechaser.module_news import store_reads as sr
 
 REPO = Path(__file__).resolve().parents[2]
 #: The seven tables of the board's file, as the names a stray ``SELECT`` would spell.
-TABLE_NAMES = (sr.EVENTS, sr.EARNINGS, sr.HIGHLIGHT, sr.HEADLINES, sr.META, sr.READING, sr.SENTIMENT)
+TABLE_NAMES = (sr.EVENTS, sr.EARNINGS, sr.HIGHLIGHT, sr.HEADLINES, sr.META, sr.READING, sr.READING_SECOND, sr.SENTIMENT)
 NOW = 1_763_000_000.0
 
 
@@ -206,7 +206,7 @@ def test_the_api_read_answers_for_the_types_it_was_asked_for(rawstore_tmp_db):
 
 # ── news_earnings (#886) ──────────────────────────────────────────────────────────────────────────────────────────
 def test_the_earnings_tab_reads_one_week_and_in_the_pages_order(rawstore_tmp_db):
-    """The weekly pass empties the table first, so a table holding another week answers no rows here and the tab
+    """The pass empties the table first, so a table holding another week answers no rows here and the tab
     says the week is not built rather than showing last week's days."""
     def row(week_start, ticker, day):
         return {"week_start": week_start, "ticker": ticker, "company": ticker, "report_date": day,

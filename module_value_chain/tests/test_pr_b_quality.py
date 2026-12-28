@@ -39,15 +39,20 @@ def test_tile_shows_the_lower_bound_and_the_gate():
 def _reference_focal_graph(edges, ticker, depth=2, max_hop2=config.MAX_HOP2):
     """The pre-#118 ``focal_graph``, verbatim in behaviour: the oracle. A link also carries the edge's
     ``share_pct`` (#387 D7), a copied field that the index does not change, and ``focal_relation``, the
-    relation seen from the focal company (#405): inverted on an incoming edge, the filing's own otherwise."""
+    relation seen from the focal company (#405): inverted on an incoming edge, the filing's own otherwise. A link is
+    listed once, and a repeat takes no place of the second step's limit (#3078)."""
     ticker = (ticker or "").upper()
     by_src: dict = {}
     for e in edges:
         by_src.setdefault(e["src"], []).append(e)
-    seen = {ticker}
     links = []
+    listed = set()
 
     def _add(e, hop, incoming=False):
+        key = (e["src"], e.get("dst_ticker") or e["dst_name"], e["relation"])
+        if key in listed:
+            return 0
+        listed.add(key)
         links.append({"src": e["src"], "dst": e.get("dst_ticker") or e["dst_name"],
                       "dst_ticker": e.get("dst_ticker") or "",
                       "relation": e["relation"],
@@ -56,12 +61,11 @@ def _reference_focal_graph(edges, ticker, depth=2, max_hop2=config.MAX_HOP2):
                       "snippet": e.get("snippet") or "",
                       "share_pct": e.get("share_pct"),
                       "hop": hop, "incoming": incoming})
+        return 1
 
     first = [e for e in by_src.get(ticker, []) if e["relation"] in ("supplier", "customer")]
     for e in first:
         _add(e, 1)
-        if depth >= 2 and e.get("dst_ticker"):
-            seen.add(e["dst_ticker"])
     for e in edges:
         if (e.get("dst_ticker") == ticker and e["src"] != ticker
                 and e["relation"] in ("supplier", "customer")):
@@ -75,8 +79,7 @@ def _reference_focal_graph(edges, ticker, depth=2, max_hop2=config.MAX_HOP2):
             for e2 in by_src.get(dst, []):
                 if e2["relation"] not in ("supplier", "customer"):
                     continue
-                _add(e2, 2)
-                hop2 += 1
+                hop2 += _add(e2, 2)
                 if hop2 >= max_hop2:
                     break
     return {"ticker": ticker, "links": links}

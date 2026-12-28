@@ -1,11 +1,7 @@
-"""Part 1 of the identity master: the four store tables exist with typed columns."""
+"""The store's schema version is pinned to a literal (the identity tables it once covered went with #860)."""
 from __future__ import annotations
 
-import pytest
-
-from revenuechaser.rcdata.tests import universe_store
 from revenuechaser.core import rawstore
-
 
 
 def test_the_schema_version_pin_is_explicit():
@@ -16,64 +12,3 @@ def test_the_schema_version_pin_is_explicit():
     warning together.
     """
     assert rawstore.schema_version() == "13"
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-# ── equity_universe.next_earnings_date (#265): an added column, no schema bump ────────────────
-def _forget_reconciliation():
-    # A second ensure in the same process is a no-op unless the memos are reset.
-    rawstore._TABLE_READY.clear()
-    rawstore._ENSURED.clear()
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-# ── security_master FIGI columns (#267): added columns, no schema bump ────────────────────────
-_FIGI_COLS = ("figi", "composite_figi", "share_class_figi", "exch_code", "security_description", "figi_source")
-
-
-
-
-
-
-
-
-
-
-
-
-# ── security_master raw SIC group (#272, schema v9) ───────────────────────────────────────────
-_SIC_COLS = ("sic", "sic_description", "sic_group2", "sic_source")
-
-
-
-
-
-
-
-
-
-

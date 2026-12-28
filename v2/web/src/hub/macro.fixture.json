@@ -736,7 +736,6 @@
     "regime": "RISK-OFF",
     "spy_price": 724.36,
     "spy_sma200": 732.84,
-    "spy_stale": false,
     "spy_missing": false
    },
    "turnaround": {

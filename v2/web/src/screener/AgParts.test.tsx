@@ -59,14 +59,14 @@ describe('the detail rail', () => {
   });
 
   it('carries every flag of the card (AG7, AG11)', () => {
-    expect(rail('CNTS').section('Flags')).toBe('FlagsTechnological BreakthroughWARNING: High dilution (28.4% shares)Data checks: No debt line tagged and no interest paid: net debt read as zero debt (as on Fundamentals)');
+    expect(rail('CNTS').section('Flags')).toBe('FlagsTechnological BreakthroughWARNING: High dilution (28.4% shares)Data checks: No debt line and no interest expense tagged: net debt read as zero debt (as on Fundamentals)');
     expect(rail('LTWR').section('Flags')).toBe('FlagsNot comparable');
   });
 
   it('follows the thresholds: the signals, the breakthrough and the dilution warning', () => {
     const { section } = rail('CNTS', DETAILS.CNTS, { ...START, gross_margin: 0.95, rd_intensity: 0.7, dilution: 0.5 });
     expect(section('Signals')).toContain('✗ Accelerated Growth · 1/3');
-    expect(section('Flags')).toBe('FlagsData checks: No debt line tagged and no interest paid: net debt read as zero debt (as on Fundamentals)');
+    expect(section('Flags')).toBe('FlagsData checks: No debt line and no interest expense tagged: net debt read as zero debt (as on Fundamentals)');
   });
 
   it('shows the Hiring line of a mega cap with its change and tooltip, "—" without an entry, none below (AG12)', () => {
