@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -144,11 +145,14 @@ fun SettingsCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun KVLine(k: String, v: String) {
+fun KVLine(k: String, v: String, detail: String = "") {
     val c = LocalRc.current
-    Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 24.dp).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(k, color = c.muted, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
-        Text(v, color = c.fg, fontSize = 12.5.sp, style = Tabular, modifier = Modifier.weight(1.4f))
+        Column(Modifier.weight(1.4f)) {
+            Text(v, color = c.fg, fontSize = 12.5.sp, style = Tabular)
+            if (detail.isNotEmpty()) Text(detail, color = c.muted, fontSize = 11.sp, style = Tabular)
+        }
     }
 }
 

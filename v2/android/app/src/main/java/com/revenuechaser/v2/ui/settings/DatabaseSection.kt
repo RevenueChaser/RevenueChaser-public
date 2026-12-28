@@ -170,7 +170,8 @@ internal fun LookupAnswer(data: Lookup) {
         held.forEach { file ->
             SettingHead(file.title.ifEmpty { file.name })
             file.tables.forEach { table ->
-                KVLine(table.table, lookupSince(table))
+                val (count, since) = lookupSince(table)
+                KVLine(table.table, count, since)
             }
         }
         if (empty.isNotEmpty()) {

@@ -547,14 +547,15 @@ fun cleanTicker(typed: String): String? {
     return if (Regex("^[A-Z0-9]+(?:[.-][A-Z0-9]+)*$").matches(t) && t.length <= 12) t else null
 }
 
-fun lookupSince(table: LookupTable): String {
-    if (table.error != null) return "could not read — ${table.error}"
+/** A table's row count, and under it its first and last day with the note. */
+fun lookupSince(table: LookupTable): Pair<String, String> {
+    if (table.error != null) return "could not read — ${table.error}" to ""
     val n = table.rows ?: 0
     val count = "$n ${if (n == 1) "row" else "rows"}"
     val since = if (!table.first.isNullOrEmpty() || !table.last.isNullOrEmpty()) {
-        "$count · ${table.first ?: "?"} → ${table.last ?: "?"}"
-    } else "$count · no date kept"
-    return if (table.note.isNullOrEmpty()) since else "$since · ${table.note}"
+        "${table.first ?: "?"} → ${table.last ?: "?"}"
+    } else "no date kept"
+    return count to if (table.note.isNullOrEmpty()) since else "$since · ${table.note}"
 }
 
 fun splitLookupFiles(data: Lookup): Pair<List<LookupFile>, List<LookupFile>> {
