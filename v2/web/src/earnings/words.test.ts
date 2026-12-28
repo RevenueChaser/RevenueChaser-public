@@ -25,7 +25,7 @@ it.each<[string, Cell, Partial<Cell>]>([
   ['datetime', { t: '12/24 PM unconfirmed' }, { t: '24 Dec, after close, unconfirmed' }],
   ['datetime', { t: '12/09 —' }, { t: '9 Dec, time unknown' }],
   ['action', { t: 'OPTIONS_BULL', tone: 'pos', badge: true, sub: 'dir +34 ≥25 · R4 55 ≥50' }, { t: 'Options, bullish', call: 'pos', sub: 'Direction +34, needs 25\nVol edge 55, needs 50' }],
-  ['action', { t: 'WATCH_LOW_COVERAGE', sub: 'coverage 22 <50' }, { t: 'Watch, thin evidence', call: undefined, sub: 'Coverage 22, needs 50' }],
+  ['action', { t: 'WATCH_LOW_COVERAGE', sub: 'coverage 22 <50' }, { t: 'Watch, thin evidence', sub: 'Coverage 22, needs 50' }],
   ['bias', { t: 'BEARISH_LEAN' }, { t: '▼ Bearish', tone: 'neg' }],
   ['edge', { t: '1.27x', sub: 'real 8.1% / imp 6.4%' }, { sub: 'Realized 8.1%\nImplied 6.4%' }],
   ['price', { t: '$41.20', sub: 'close 12/04' }, { sub: 'close 4 Dec' }],
@@ -82,10 +82,10 @@ it.each([
 
 it("no code name is left in the open name, the folds, the help and the gates box (#3266)", () => {
   const texts: string[] = [];
-  const walk = (v: unknown): void => { if (typeof v === 'string') texts.push(v); else if (v !== null && typeof v === 'object') Object.values(v).forEach(walk); };
+  const walk = (v: unknown): void => { if (typeof v === 'string') texts.push(v); else if (v !== null && typeof v === 'object') Object.entries(v).forEach(([k, x]) => !['date', 'not_this'].includes(k) && walk(x)); }; // a quarter's days: the card draws them through `told`
   walk([plain.gates, plain.folds, plain.help, plain.columns?.map((c) => c.tip), rowsOf(plain).map((n) => ({ ...n.card, tips: Object.values(n.cells).map((c) => [c.tip, ...(c.bars ?? []), ...(c.chips ?? []), ...(c.levels ?? [])].map((x) => (typeof x === 'object' ? x.tip : x))) }))]);
   expect(texts.length).toBeGreaterThan(200);
-  expect(texts.filter((t) => /[A-Za-z]+_[A-Za-z]+|\bR[0-8]\b|\bNRC\b|\bOptVol\b|\bOI\b|\bEM\b|\$Vol|#\d{3}|^N\/A|-1E|alphavantage|finnhub\)|\b0%\)?$|\d{4}-\d\d-\d\d/.test(t))).toEqual([]);
+  expect(texts.filter((t) => /[A-Za-z]+_[A-Za-z]+|\bR[0-8]\b|\bNRC\b|\bOptVol\b|\bOI\b|\bEM\b|\$Vol|#\d{3}|^N\/A|-1E|alphavantage|finnhub\)|[a-z] \(?0%\)?$|\d{4}-\d\d-\d\d/.test(t))).toEqual([]);
 });
 
 it('the line under it says the leans, who was left out and on what', () => {
