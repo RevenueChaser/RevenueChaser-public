@@ -72,6 +72,12 @@ it.each([
   ['levels of the evening of 2026-12-16', 'levels of the evening of 16 Dec 2026'],
   ['score WATCH_LOW_COVERAGE below 50', 'score Watch, thin evidence below 50'],
   ['N/A (Advanced+ feeds est)', '—'],
+  ['the NRC score and its tier', 'the tier score and its tier'],
+  ['card.rule_audit (R2)', 'The result of the EPS rule'],
+  ['2026-09-30: 1.2 vs 1.1 (alphavantage/earnings)', '30 Sep 2026: 1.2 vs 1.1'],
+  ['Once this report has passed, -1E is this report', 'Once this report has passed, the last bar is this report'],
+  ['live slots only (growth · accel · event), weights renormalized. No 50-fills.', 'only the parts with data count (growth, acceleration, past beats). A missing part is left out, never filled with a middle value.'],
+  ['R4 vol-edge 60 ≥ 50 AND |dir| ≥ 25 (R8) -> options vehicle.', 'Volatility edge 60 ≥ 50 and direction ≥ 25 (Sentiment): options.'],
 ])('%s is told as %s', (text, want) => expect(told(text)).toBe(want));
 
 it("no code name is left in the open name, the folds, the help and the gates box (#3266)", () => {
@@ -79,7 +85,7 @@ it("no code name is left in the open name, the folds, the help and the gates box
   const walk = (v: unknown): void => { if (typeof v === 'string') texts.push(v); else if (v !== null && typeof v === 'object') Object.values(v).forEach(walk); };
   walk([plain.gates, plain.folds, plain.help, plain.columns?.map((c) => c.tip), rowsOf(plain).map((n) => ({ ...n.card, tips: Object.values(n.cells).map((c) => [c.tip, ...(c.bars ?? []), ...(c.chips ?? []), ...(c.levels ?? [])].map((x) => (typeof x === 'object' ? x.tip : x))) }))]);
   expect(texts.length).toBeGreaterThan(200);
-  expect(texts.filter((t) => /[A-Z]+_[A-Z]+|\bR[1-8]\b|\bNRC\b|\bOptVol\b|\bOI\b|\$Vol|#\d{3}|^N\/A/.test(t))).toEqual([]);
+  expect(texts.filter((t) => /[A-Za-z]+_[A-Za-z]+|\bR[0-8]\b|\bNRC\b|\bOptVol\b|\bOI\b|\bEM\b|\$Vol|#\d{3}|^N\/A|-1E|alphavantage|finnhub\)|\b0%\)?$|\d{4}-\d\d-\d\d/.test(t))).toEqual([]);
 });
 
 it('the line under it says the leans, who was left out and on what', () => {
@@ -88,4 +94,16 @@ it('the line under it says the leans, who was left out and on what', () => {
   expect(underLead({ ...raw, sub: undefined, gates: undefined })).toBe('');
   const many = [[{ t: 'Filter Gates: 189 tickers → 106 scored · 83 filtered by thresholds: OptVol:81 · $Vol:78 · OI:9 · EM<1.5%:7 · EM>25%:2' }]];
   expect(underLead({ ...raw, sub: '106 events · 0 bullish · 0 bearish · 106 neutral · 5 watchlist', gates: many })).toBe('All neutral, 5 on a watch list. 189 report, 83 were left out, most on option volume and option premium.');
+});
+
+it('a gate that v1 cuts in parts is read as one, a role stands in one form, and no tick stands beside what was not read', () => {
+  const gates = [[{ t: 'EM', tone: 'muted' as const }, { t: '<', tone: 'muted' as const }, { t: '1.5%:7', tone: 'muted' as const }, { t: ' · ' }]];
+  expect(plainPage({ ...raw, gates }).gates).toEqual([[{ t: 'Expected move < 1.5%:7', tone: 'muted' }, { t: ' · ' }]]);
+  const roles = (plain.folds ?? []).flatMap((f) => f.blocks).flatMap((b) => (b.kind === 'table' ? b.rows : [])).filter((r) => ['EPS surprise history', 'Volatility', 'Positioning', 'Sentiment'].includes(r[0])).map((r) => r[1]);
+  expect(roles).toEqual(['not counted', 'picks options or shares', 'not counted', 'counts 10%']);
+  const n = rowsOf(raw)[0];
+  const rules = [{ rule: 'R4', role: 'vehicle 0%', tone: 'pos' as const, why: 'IV/RV not read: report already out' }];
+  const page = { ...raw, sections: [{ title: 'Tier B', count: '1', rows: [{ ...n, card: { ...n.card, rules, radar: [{ label: 'R5 tag', v: 0 }] } }] }] } as Page;
+  expect(rowsOf(plainPage({ ...raw, kit: { ...raw.kit, rows: [{ ticker: n.ticker, name: 'A Company With A Long Name Inc' }] } } as Page))[0].cells.name.t).toBe('A Company With A Long Name Inc');
+  expect(rowsOf(plainPage(page))[0].card).toMatchObject({ rules: [{ rule: 'Volatility', role: 'picks options or shares', tone: '' }], radar: [{ label: 'Positioning' }] });
 });

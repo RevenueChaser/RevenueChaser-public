@@ -66,6 +66,8 @@
 .rc-er-company[data-open] > .rc-er-cell > span { color: var(--accent); }
 /* A long name ends in dots, with the whole of it in its tip: no row grows for it. */
 .rc-er-name { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+/* Beside an open name few columns are left: there is room for the whole of it. */
+.rc-er[data-open] .rc-er-name { max-width: 190px; }
 .rc-er-score { color: var(--bright); font-size: var(--fs-lg); font-weight: 600; line-height: 1.1; }
 [data-tone='muted'] > span > .rc-er-score { color: var(--muted); font-weight: 500; }
 .rc-er-meter { display: block; width: 40px; height: 4px; margin-top: 2px; overflow: hidden; background: var(--grid); border-radius: var(--r-pill); }
@@ -132,6 +134,7 @@
 .rc-er-rail .rc-er-table :is(th, td) { padding-right: var(--sp-1); overflow-wrap: normal; }
 .rc-er-table i { white-space: nowrap; }
 .rc-er-rail .rc-er-table small { display: block; white-space: nowrap; }
+.rc-er-rail .rc-er-table tbody th { padding-right: var(--sp-2); }
 .rc-er-rail svg text { fill: var(--muted); font-size: 11px; }
 .rc-er-radar { display: block; width: 100%; max-width: 340px; }
 .rc-er-radar :is(circle:not([data-tone]), line) { fill: none; stroke: var(--grid); }

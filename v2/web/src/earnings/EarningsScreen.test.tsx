@@ -9,7 +9,7 @@ import around from './around.sample.json';
 import file from './earnings.sample.json';
 import EarningsScreen from './EarningsScreen';
 import { tipsOf } from './Rail';
-import { leadOf, plainPage, underLead } from './words';
+import { leadOf, plainPage, told, underLead } from './words';
 
 /** The Earnings Radar screen against a door that answers from here, with the invented page of `earnings.sample.json`
  * (`module_earnings_radar/tests/radar_rows.py`): six companies, one to a section. The door answers v1's own page; `plain` is what the
@@ -349,7 +349,7 @@ it("the charts' figures and quarters for 8 and for 4 quarters, the move on its i
     const quarters = n.card.quarters.slice(-Number(w));
     for (const [k, v] of Object.values(n.card.figures[w] ?? {}).flat()) expect(drawn).toContain(tight(`${k}:${v}`));
     expect(rail().querySelectorAll('tbody tr')).toHaveLength(quarters.length);
-    for (const q of quarters) expect(drawn).toContain(tight(q.date + q.words.eps + q.words.est + q.words.surprise + q.words.actual + q.words.implied + q.words.revenue));
+    for (const q of quarters) expect(drawn).toContain(tight(told(q.date) + q.words.eps + q.words.est + q.words.surprise + q.words.actual + q.words.implied + q.words.revenue));
     const svg = rail().querySelector('.rc-er-move svg') as SVGElement;
     expect(svg.querySelectorAll('rect')).toHaveLength(quarters.filter((q) => q.implied !== null).length);
     const over = quarters.filter((q) => q.actual !== null && q.implied !== null && Math.abs(q.actual) > q.implied);

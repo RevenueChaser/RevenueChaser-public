@@ -227,7 +227,7 @@ export default function EarningsScreen() {
         )
       }
     >
-      <div className="rc-er" data-rc="earnings">
+      <div className="rc-er" data-rc="earnings" data-open={name !== undefined || undefined}>
         {note !== null && <Notice tone={note.ok ? 'amber' : 'neg'}>{note.said}</Notice>}
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
         {away !== null && name === undefined && !shown.some((i) => i.name.ticker === away) && (

@@ -7,6 +7,7 @@ import { ChartBlock, Legend, SegmentedControl, SymbolTile } from '../components'
 import { Around } from './Around';
 import { CellView } from './Cells';
 import { reach, reportOf, ticks, type Card, type Column, type Name, type Page, type Quarter, type Window } from './data';
+import { told } from './words';
 
 type Props = { d: Page; name: Name; window: Window; onWindow: (w: Window) => void; lists: (t: string) => number; onLists: (t: string) => void };
 
@@ -172,7 +173,7 @@ function Charts({ card, window }: { card: Card; window: Window }) {
             <tr key={i}>
               <th scope="row">
                 {q.q}
-                <small>{q.date}</small>
+                <small>{told(q.date)}</small>
               </th>
               <td>
                 {q.words.eps}
