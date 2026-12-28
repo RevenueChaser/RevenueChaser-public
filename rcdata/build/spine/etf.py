@@ -461,9 +461,12 @@ SHARES_X_CLOSE, NCEN_SERIES = "shares_x_close", "ncen_series"
 #: The level is the median of the newest :data:`COUNT_SESSIONS` counts: a new count is the level from its third session
 #: (sooner for a fund with fewer counts than that). Of an even number the newest is left out, so a tie is the older
 #: count's, up and down alike (#3137).
+#: Only where either count makes the fund :data:`COUNT_HOLD_USD` or more. Under it neither can reach the floors of
+#: ``my_universe``, and a few creation units are a jump: BMNZ (under 10 M$) was given an old count on 18 of 27 days
+#: (Nov and Dec 2026).
 #: shortcut: a wrong count that stands three sessions is the level, and its correction then waits two sessions more. Only
 #: a second source of the count can tell the two apart; read one here when there is one.
-COUNT_JUMP, COUNT_SESSIONS = 1.5, 5
+COUNT_JUMP, COUNT_SESSIONS, COUNT_HOLD_USD = 1.5, 5, 50e6
 
 
 def shares_x_close(tickers: list[str], as_of: date | None = None) -> dict[str, tuple[float, date]]:
@@ -476,8 +479,9 @@ def shares_x_close(tickers: list[str], as_of: date | None = None) -> dict[str, t
     figure is the answer. A fund Compustat has no such day for is absent (unknown, not zero).
 
     A count that jumps is not taken before its third session (#3005): until then the level's count stands in, times the
-    day's own close (:data:`COUNT_JUMP`). Compustat gave twice the shares of nine funds on 22 and 23 Dec 2026 and took
-    them back on 24 Dec; five entered ``my_universe`` on the doubled size.
+    day's own close (:data:`COUNT_JUMP`), unless the fund is under :data:`COUNT_HOLD_USD` by both. Compustat gave twice
+    the shares of nine funds on 22 and 23 Dec 2026 and took them back on 24 Dec; five entered ``my_universe`` on the
+    doubled size.
     """
     wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
     files = secd_files(as_of)
@@ -506,6 +510,7 @@ def shares_x_close(tickers: list[str], as_of: date | None = None) -> dict[str, t
             counted AS (SELECT n.ticker, n.gid, n.datadate,
                                CASE WHEN greatest(n.cshoc / l.cshoc, l.cshoc / n.cshoc) > {COUNT_JUMP}
                                      AND greatest(n.aum / l.aum, l.aum / n.aum) > {COUNT_JUMP}
+                                     AND greatest(n.aum, n.prccd * l.cshoc) >= {COUNT_HOLD_USD}
                                     THEN n.prccd * l.cshoc ELSE n.aum END AS aum
                         FROM counts n JOIN level l USING (gid)
                         QUALIFY row_number() OVER (PARTITION BY n.gid ORDER BY n.datadate DESC) = 1)
