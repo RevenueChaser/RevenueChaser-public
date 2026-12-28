@@ -109,6 +109,9 @@ class SettingsDataTest {
             note("nothing new; $keys; 4 keys resting"),
         )
         assertEquals("brought 3 bars; one name failed", note("brought 3 bars; one name failed"))
+        // Days and counts are what such a note says, so they stay.
+        val facts = "2026-12-21: no form 4 although EDGAR was open; 2026-12-22: no form 4 although EDGAR was open; T 2019: 2516 rows; T 2020: 0 rows"
+        assertEquals(facts, note(facts))
     }
 
     @Test fun logsParseTail() {
