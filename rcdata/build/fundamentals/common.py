@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import os
 import re
-from datetime import date
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -197,15 +196,6 @@ def predecessor_ciks(rows: Iterable[dict] | None = None) -> dict[str, list[str]]
     from . import cik_moves
     rows = universe() if rows is None else list(rows)
     return cik_history.predecessors(ciks(rows), {**cik_moves.pairs(rows), **cik_history.seed()})
-
-
-def moved_on(rows: Iterable[dict] | None = None) -> dict[str, date]:
-    """``{old CIK: the day its successor took over}`` for the pairs of :func:`predecessor_ciks`: the hand list's day,
-    else the day of the 8-K12B that proved the pair."""
-    from . import cik_moves
-    rows = universe() if rows is None else list(rows)
-    return {**{m.old: m.day for m in cik_moves.review(rows) if m.status == cik_moves.JOINED},
-            **cik_history.moved_on()}
 
 
 def pairs_state() -> str:

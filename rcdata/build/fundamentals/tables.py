@@ -406,22 +406,17 @@ def _filing_items(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
 def _predecessor_filings(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     """A predecessor's filings, listed under its successor's CIK too (#749); how many rows.
 
-    A filing up to the day the successor took over (``common.moved_on``), or older than the successor's first filing of
-    its own. The first filing alone is no limit: a new holding company files for months before it takes over, and the
-    old one's reports of those months were on nobody's list (27 Dec 2026, #3099: SYY's of August and November, 22
-    reports of 12 companies). What the old company files after that day is a subsidiary's. A filing both numbers
-    are on is listed once, and the predecessor's rows stay under its own CIK as well. A dirty build reaches here only
+    As ``_predecessor_facts``: only a filing dated before the successor's earliest filing of its own, so the two
+    lists never overlap, and the predecessor's rows stay under its own CIK as well. A dirty build reaches here only
     for a dirty successor (``common.dirty_ciks``), whose rows were just cleared.
     """
     pairs = common.predecessor_ciks()
     if ciks is not None:
         pairs = {c: p for c, p in pairs.items() if c in ciks}
-    days = common.moved_on() if pairs else {}
-    rows = [{"predecessor_cik": pre, "cik": cik, "moved_on": days.get(pre)}
-            for cik, pres in pairs.items() for pre in pres]
+    rows = [{"predecessor_cik": pre, "cik": cik} for cik, pres in pairs.items() for pre in pres]
     if not rows:
         return 0
-    base.rows_table(con, "_predecessor", [("predecessor_cik", "TEXT"), ("cik", "TEXT"), ("moved_on", "DATE")], rows)
+    base.rows_table(con, "_predecessor", [("predecessor_cik", "TEXT"), ("cik", "TEXT")], rows)
     cols = ", ".join(f'f."{c}"' for c, _ in SCHEMAS["filing_item"] if c != "cik")
     before = common.count(con, "filing_item")
     con.execute(f"""
@@ -430,8 +425,7 @@ def _predecessor_filings(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         FROM (SELECT * FROM filing_item WHERE cik IN (SELECT predecessor_cik FROM _predecessor)) f
         JOIN _predecessor m ON m.predecessor_cik = f.cik
         LEFT JOIN (SELECT cik, min(filing_date) AS earliest FROM filing_item GROUP BY cik) s ON s.cik = m.cik
-        WHERE (s.earliest IS NULL OR f.filing_date < s.earliest OR f.filing_date <= m.moved_on)
-          AND NOT EXISTS (SELECT 1 FROM filing_item o WHERE o.cik = m.cik AND o.accession = f.accession)""")
+        WHERE s.earliest IS NULL OR f.filing_date < s.earliest""")
     con.execute("DROP TABLE _predecessor")
     return common.count(con, "filing_item") - before
 
