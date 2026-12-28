@@ -46,6 +46,25 @@ def test_a_build_that_failed_is_not_tried_again_in_its_own_pass_3197(stager, mon
     assert cli.main(["run", "--once", "--build-only", "--kind", "market"]) == 1 and tried == [stager.name]
 
 
+def test_the_second_drain_takes_only_what_the_first_one_staged_3197(stager, monkeypatch):  # noqa: F811
+    """A heavy dataset the first drain left in the queue waits for a fresh process (#812)."""
+    from revenuechaser.rcdata import ops
+    from revenuechaser.rcdata.build import __main__ as cli
+    monkeypatch.setattr(ops, "dataset_mode", lambda name, kind: "full" if name == stager.name else "off")
+    monkeypatch.setattr(base, "backup_problem", lambda: None)
+    ops.record_check(stager.name, "changed", source_as_of="2026-10-27")
+    drains = []
+
+    def drain(dataset, once, *, skip=(), only=None, **kw):
+        if not drains:
+            base.run_request({"dataset": stager.name, "params": {"no_duckdb": True}})
+        drains.append((tuple(skip), only))
+        return 0
+    monkeypatch.setattr(cli, "_run_queue", drain)
+    assert cli.main(["run", "--once", "--build-only", "--kind", "market"]) == 0
+    assert len(drains) == 2 and drains[1] == ((), [stager.name]) and len(drains[0][1]) > 1
+
+
 def test_the_passes_pick_their_mode(stager, monkeypatch):  # noqa: F811
     # no ``kind_fetch_hours`` row for market: every hour, so no hour gate. The hours are their own test, below.
     assert due._pass_mode(stager, "full", "fetch") == ("parquet", None)

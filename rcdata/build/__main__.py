@@ -658,9 +658,8 @@ def main(argv: list[str] | None = None) -> int:
                       **({"no_parquet": True} if args.no_parquet else {}), **scope}
             ops.enqueue(args.dataset, params or None, by="cli")
         due_failed = 0
-        queued: set[str] = set()
         if not args.dataset:
-            queued, due_failed = _queue_due(reasons, stage=stage, kinds=kinds)
+            _, due_failed = _queue_due(reasons, stage=stage, kinds=kinds)
             # The prunes delete ops rows, so only the pass that checked the backup runs them (not --fetch-only).
             if not fetch_pass:
                 try:
@@ -690,7 +689,7 @@ def main(argv: list[str] | None = None) -> int:
         skip = () if kinds else skip
         # The storage fetch also takes the schedule's own requests (a full one from before the split included) and
         # stages them only; a person's full Fetch waits for the storage build (avo, 24 Nov 2026)
-        def drain() -> int:
+        def drain(only=only, skip=skip) -> int:
             return _run_queue(args.dataset, args.once, skip=skip, only=only, by=mine,
                               fetch_only=fetch_only, lock_fetch=fetch_pass,
                               or_by=due.REQUESTED_BY if fetch_pass else None, reasons=reasons,
@@ -698,16 +697,16 @@ def main(argv: list[str] | None = None) -> int:
         code = max(drain(), due_failed)
         if stage == "build" and not args.dataset:
             # #3197: a fetch request still in the queue is drained here, after the due step had found nothing staged
-            # (sec/forms, 28 Dec 2026), so what this drain staged is asked for once more. A dataset the first step
-            # queued is left out: a build that failed is not tried twice in one pass.
+            # (sec/forms, 28 Dec 2026), so what this drain staged is asked for once more. The second drain takes
+            # only that: a heavy dataset the first one left in the queue still waits for a fresh process (#812).
             try:
-                staged = {n: d for n, d in DATASETS.items() if (not kinds or d.kind in kinds) and n not in queued
+                staged = {n: d for n, d in DATASETS.items() if (not kinds or d.kind in kinds)
                           and due._staged(ops.latest_check(n))}
             except ops.BUSY_ERRORS as e:                 # what was built stands; the next pass finds the stage
                 print(f"second look skipped, ops store busy: {e}", file=sys.stderr, flush=True)
                 staged = {}
             again, failed = _queue_due(reasons, datasets=staged, stage=stage, kinds=kinds) if staged else (set(), 0)
-            code = max(code, failed, drain() if again else 0)
+            code = max(code, failed, drain(sorted(again), ()) if again else 0)
         if code:
             _say_failed(reasons)
         return code
