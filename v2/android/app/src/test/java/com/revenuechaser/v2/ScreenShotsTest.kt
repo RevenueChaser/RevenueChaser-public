@@ -1591,7 +1591,7 @@ class ScreenShotsTest {
     }
 
     @Test fun sec13fGroup() {
-        f13Tab(F13Place("Investors", group = true), "Top holdings: value")
+        f13Tab(F13Place("Investors", group = true), "Top holdings: Value")
         capture()
     }
 

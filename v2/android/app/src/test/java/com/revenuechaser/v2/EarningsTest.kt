@@ -147,6 +147,8 @@ class EarningsTest {
             "No flow data, waiting for ThetaData (#2018 flow)" to "No flow data, waiting for ThetaData",
             "R2, R3 and R7 have no vote (0%), R5 is a tag" to "EPS, Financials and Accounting have no vote (0%), Positioning is a tag",
             "levels of the evening of 2026-12-16" to "levels of the evening of 16 Dec 2026",
+            "the NRC score and its tier" to "the tier score and its tier", "card.rule_audit (R2)" to "The result of the EPS rule", "2026-09-30: 1.2 vs 1.1 (alphavantage/earnings)" to "30 Sep 2026: 1.2 vs 1.1",
+            "R4 vol-edge 60 ≥ 50 AND |dir| ≥ 25 (R8) -> options vehicle." to "Volatility edge 60 ≥ 50 and direction ≥ 25 (Sentiment): options.",
             "score WATCH_LOW_COVERAGE below 50" to "score Watch, thin evidence below 50", "N/A (Advanced+ feeds est)" to "—",
         ).forEach { (from, to) -> assertEquals(to, told(from)) }
         val card = name("ZQAA").card
