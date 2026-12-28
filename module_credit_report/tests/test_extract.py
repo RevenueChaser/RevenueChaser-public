@@ -97,6 +97,12 @@ def test_a_unit_that_does_not_fit_the_token_is_rejected(change, reason):
     assert row["status"] == extract.REJECTED and row["reason"] == reason
 
 
+def test_a_trillion_dollar_cell_keeps_its_own_unit():
+    pages = [PAGES[0], "Piyasa büyüklüğü 1,4 trilyon dolar oldu"]
+    row = extract.check_cell(_cell(printed="1,4", unit="usd_tn", snippet="Piyasa büyüklüğü 1,4 trilyon dolar"), pages)
+    assert (row["status"], row["value"], row["unit"]) == (extract.OK, 1.4, "usd_tn"), row["reason"]
+
+
 @pytest.mark.parametrize("change, reason", [
     ({"snippet": 5}, "snippet is not a string"),
     ({"snippet": ["a"]}, "snippet is not a string"),

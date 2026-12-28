@@ -38,7 +38,7 @@ from revenuechaser.module_credit_report import numbers
 SCHEMA = 1
 # Slice 1 (Brain, 6 Dec 2026): Bölüm 1, Bölüm 2 and 3, "Geçen Haftadan Farklar".
 SECTIONS = ("credit_spreads", "treasury_curve", "week_diff")
-UNITS = ("bp", "pct", "usd_bn", "usd_mn", "thousand", "index", "ratio", "count")
+UNITS = ("bp", "pct", "usd_tn", "usd_bn", "usd_mn", "thousand", "index", "ratio", "count")
 NO_DOT_GROUP = ("pct", "ratio")   # a "4.125" there is a misread decimal as often as a thousands group
 MAX_SNIPPET = 400
 
