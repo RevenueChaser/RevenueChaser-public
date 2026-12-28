@@ -122,6 +122,42 @@ def test_a_missing_filed_quarter_falls_back_to_net_income_and_says_so():
             assert found["fb"].endswith("; EPS is before preferred dividends"), (lost, i)
 
 
+def _listed(before: float, now: float = 10.0) -> tuple[list[dict], list[dict]]:
+    """``_filer`` whose quarters of last year stood on ``before`` shares, each EPS filed on its own count."""
+    annual, quarters = _filer()
+    for q, shares in zip(quarters, (before, before, now, now)):
+        q.update(diluted_shares=shares, eps_diluted=q["net_income"] / shares)
+    return annual, quarters
+
+
+def test_after_a_listing_the_eps_is_net_income_over_todays_shares_and_says_so():
+    """#3249, Caris: 4.00 a year, 1.50 + 1.20 new, and 10 + 10 of income on one share gave 6.70 - 20 = -13.30. Net income
+    is 40 + 27 - 20 = 47 over 10 shares."""
+    found = financials.statements(*_listed(before=1.0))
+    assert financials.found_eps_on_today(found, [], TODAY) == pytest.approx(-13.3)
+    got = financials.after_share_issue(found, [], TODAY)
+    assert financials.found_eps_on_today(got, [], TODAY) == pytest.approx(4.70)
+    assert got["fb"] == "TTM to 2026-03-31; EPS is before preferred dividends"
+    assert got["rev"] == found["rev"]
+
+
+def test_a_steady_share_count_a_split_or_a_mistyped_count_keeps_the_filed_eps():
+    def kept(found, actions=()):
+        return financials.after_share_issue(found, list(actions), TODAY) is found
+    assert kept(financials.statements(*_filer(preferred=1.0))), "a preferred dividend is no share issue"
+    # Twice the shares only because of a 2-for-1 split between the two new quarters.
+    split = [{"action": "split", "ex_date": date(2026, 4, 15), "ratio": 2.0}]
+    assert kept(financials.statements(*_filer(preferred=1.0, split=2.0)), split)
+    annual, quarters = _filer()
+    quarters[0]["diluted_shares"] = 0.01
+    assert kept(financials.statements(annual, quarters)), "an old count in thousands: the sum and the quotient agree"
+    annual, quarters = _listed(before=1.0)
+    quarters[-1]["diluted_shares"] = 0.01
+    assert financials.statements(annual, quarters)["quotient"] is None, "the newest count does not give its own EPS back"
+    adr = {**financials.statements(*_listed(before=1.0)), "eps": None}
+    assert kept(adr), "an ADR shows no EPS"
+
+
 def test_the_trailing_revenue_stands_without_a_trailing_eps_and_the_years_eps_beside_it():
     """#2981: a quarter without a net income (Parker-Hannifin's, December 2026) or without a share count. The
     revenue is 400 + 120 - 100 = 420 all the same; the EPS is the fiscal year's, and the row says both."""
