@@ -422,3 +422,13 @@ def test_a_page_a_job_counted_meanwhile_is_not_judged_by_the_older_one(due, monk
     assert len(judged) == 3 and due == ["first"]                    # read before its job ended: the next look counts it
     column_fill.count_due()
     assert judged[3:] == [["first"]]
+
+
+def test_home_reads_the_missed_fetch_slots_3182(monkeypatch):
+    from revenuechaser.rcdata.build import due
+    slot = {"kind": "market", "slot": "2026-12-28T07:45:00+01:00"}
+    monkeypatch.setattr(due, "missed_slots", lambda: [slot])
+    client = dashboard.app.test_client()
+    assert client.get("/api/store-signs").get_json() == {"ok": True, "missed_slots": [slot]}
+    monkeypatch.setattr(due, "missed_slots", lambda: 1 / 0)
+    assert client.get("/api/store-signs").get_json() == {"ok": False, "error": "ZeroDivisionError"}

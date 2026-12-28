@@ -1,9 +1,10 @@
 """The float: TradingView's ``float_shares_outstanding`` (``tradingview/float``) and Yahoo's ``floatShares``
 (``yfinance/float``, the check).
 
-**``yfinance/float``** asks Yahoo (the ``yfinance`` library, one ``Ticker.get_info`` per name) for every Tier A
-name a run, with no pause and no window of ours between two names (avo 23 Nov 2026, #1473): the names never asked
-first (by ticker), then the longest ago, so a run cut short goes on where the last one stopped. Yahoo publishes no
+**``yfinance/float``** asks Yahoo (the ``yfinance`` library, one ``Ticker.get_info`` per name) for a quarter of the
+Tier A names a run (``ROUND_RUNS``, ``rcdata/ask_round.py``, #3182), with no pause and no window of ours between two
+names (avo 23 Nov 2026, #1473): the names never asked first (by ticker), then the longest ago, so a run cut short goes
+on where the last one stopped. Yahoo publishes no
 rate limit, so a 401 or a 429 (its refusal) is the only pace there is: the same name is asked again after the
 keyless ladder's wait (``_lookup_waiting``, ``base.HTTP_ATTEMPTS``), and only a refusal that outlasts the ladder
 stops the run's lookups, naming in the run's note how many names it had asked. What was read is kept -- the
@@ -32,6 +33,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
+from ... import ask_round
 from .. import base
 from . import KIND, scope, sec_ticker, stage
 
@@ -41,6 +43,7 @@ TV_URL = "https://scanner.tradingview.com/america/scan"
 TV_COLUMNS = ("name", "float_shares_outstanding", "total_shares_outstanding", "exchange", "type")
 TV_RANGE = 25_000                 # every US listing in one answer (20,390 rows on 23 Nov 2026)
 BATCH = 50
+ROUND_RUNS = 4                    # a quarter of the names a run, about 1,310 and 5 minutes (#3182)
 FIELDS = ("floatShares", "sharesOutstanding", "impliedSharesOutstanding", "quoteType", "currency", "exchange")
 STOP = re.compile(r"\b(401|429)\b|rate.?limit|too many requests|unauthori[sz]ed|invalid crumb", re.I)
 EMPTY_ANSWER = "empty answer: Yahoo returned none of the fields"
@@ -170,8 +173,8 @@ class YahooFloat:
     def raw_dir(self, as_of: date) -> Path:
         return base.raw_root() / "yfinance" / "float" / as_of.isoformat()
 
-    def _order(self, names: list[dict]) -> list[dict]:
-        """Never asked first (by ticker), then the longest ago."""
+    def _last(self) -> dict[str, float]:
+        """Per ticker, when it was last asked."""
         parts = _partitions("yfinance", "float")
         last: dict[str, float] = {}
         if parts:
@@ -181,16 +184,27 @@ class YahooFloat:
                                         + ", ".join(base.sql_path(p) for p in parts) + "]) GROUP BY ticker").fetchall())
             finally:
                 con.close()
+        return last
+
+    def _order(self, names: list[dict], last: dict[str, float]) -> list[dict]:
+        """Never asked first (by ticker), then the longest ago."""
         return sorted(names, key=lambda n: (n["ticker"] in last, last.get(n["ticker"], 0.0), n["ticker"]))
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
+        """A ``ROUND_RUNS``th of the names a run, the longest waiting first; the names a person gave are asked whole."""
         names = asked(ctx.scope)
         if not names:
             raise _nothing_to_ask(ctx)
         folder = self.raw_dir(as_of)
         have = sorted(folder.glob("batch-*.json.gz")) if folder.is_dir() else []
         done = {t for p in have for t in base.read_raw_json(p)["rows"]}
-        todo = [n for n in self._order(names) if n["ticker"] not in done]
+        last = self._last()
+        todo = [n for n in self._order(names, last) if n["ticker"] not in done]
+        if not (ctx.scope and ctx.scope.names):
+            todo = todo[:ask_round.share(len(names), ROUND_RUNS, len(done))]
+            ask_round.report(ctx, YAHOO, as_of, {
+                n["ticker"]: date.fromtimestamp(last[n["ticker"]]) if n["ticker"] in last else None for n in names},
+                {n["ticker"] for n in todo} | done)
         out, batch, seq = list(have), {}, len(have)
 
         def flush():

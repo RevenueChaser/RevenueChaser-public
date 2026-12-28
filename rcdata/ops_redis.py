@@ -639,7 +639,15 @@ def last_builder_run() -> dict | None:
     return None
 
 
-#: How far back ``last_builder_run`` and ``job_runs`` walk the log. A day's task and dashboard runs are counted in
+def last_job_run(job: str, skip: str | None = None) -> dict | None:
+    for pk in _client().zrevrange(_key("job_runs2"), 0, _RUN_SCAN - 1):
+        [row] = _fetch("job_runs2", [pk]) or [None]
+        if row is not None and row.get("job") == job and row["run_id"] != skip:
+            return {c: row[c] for c in ("run_id", "job", "started_at", "finished_at", "status")}
+    return None
+
+
+#: How far back ``last_builder_run``, ``last_job_run`` and ``job_runs`` walk the log. A day's task and dashboard runs are counted in
 #: tens, so a builder row is well inside this; past it the answer is "none" rather than a scan of the whole log.
 _RUN_SCAN = 2000
 

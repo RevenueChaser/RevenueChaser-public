@@ -1603,6 +1603,15 @@ def last_builder_run() -> dict | None:
 
 
 @_routed
+def last_job_run(job: str, skip: str | None = None) -> dict | None:
+    """The newest run of the scheduled task ``job``, still running or not, without the run ``skip`` (#3182: the
+    storage fetch asks for the pass before its own)."""
+    rows = _select("SELECT run_id, job, started_at, finished_at, status FROM job_runs2 "
+                   "WHERE job = ? AND run_id IS NOT ? ORDER BY started_at DESC LIMIT 1", (job, skip))
+    return rows[0] if rows else None
+
+
+@_routed
 def job_runs(limit: int = 200) -> list[dict]:
     """The newest runs of a scheduled task or a dashboard job (``job`` set), newest first, with their ``counts``
     read back as a dict (#136).

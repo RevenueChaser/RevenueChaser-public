@@ -3167,6 +3167,18 @@ def api_column_fill():
         return jsonify(ok=False, error=type(exc).__name__)
 
 
+@app.route("/api/store-signs")
+def api_store_signs():
+    """What the storage fetch has not done in time, for home-server's Grafana Home: the kinds whose fetch slot no pass has
+    taken yet (#3182)."""
+    try:
+        from revenuechaser.rcdata.build import due
+        return jsonify(ok=True, missed_slots=due.missed_slots())
+    except Exception as exc:                # noqa: BLE001 - an unreadable ops store is an answer, not a 500
+        logger.warning("store signs: %s", exc)
+        return jsonify(ok=False, error=type(exc).__name__)
+
+
 @app.route("/api/logs")
 def api_logs():
     """The Logs tab's poll: the tail of one of the dashboard's own log files, named by a source key."""
