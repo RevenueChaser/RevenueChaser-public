@@ -368,6 +368,25 @@ def test_a_changed_alpaca_action_replaces_the_one_served(live, monkeypatch):
     _same_as_whole(monkeypatch, row)
 
 
+def test_a_dividend_alpaca_withdrew_gives_way_to_compustats_on_the_live_copy(live, monkeypatch):
+    """#3236: two later answers cover the dividend's process date and no longer have it. It stays in the table, not
+    applied and no open issue, and Compustat's row of that day comes in, though no Compustat file changed."""
+    from revenuechaser.rcdata.build.prices import actions
+    path = actions.partition_path(2026)
+    rows = stage.read_rows(path)
+    assert [(r["symbol"], r["ex_date"]) for r in rows] == [("AAPL", date(2026, 10, 23))]
+    later = [{**rows[0], "action_id": f"other-{d}", "symbol": "NOTOURS", "cusip": None, "source_as_of": date(2026, 10, d)}
+             for d in (26, 27)]
+    stage.write_rows([{**rows[0], "source_as_of": date(2026, 10, 24)}] + later, actions.SCHEMA, path)
+    row = _serve()
+    got = {r["source"]: (r["applied"], r["not_applied_why"]) for r in _q(
+        "SELECT source, applied, not_applied_why FROM corporate_action WHERE security_id = ? AND ex_date = '2026-10-23' "
+        "AND action = 'cash_dividend'", [AAPL])}
+    assert got == {prices_serving.ALPACA_ACTIONS: (False, prices_serving.WITHDRAWN_WHY), wrds_history.NAME: (True, None)}
+    assert "1 Alpaca cash dividend(s) on 1 ex-day(s) held back" in _note(row), _note(row)
+    _same_as_whole(monkeypatch, row)
+
+
 OLD_AAPL = "cik:320193:AAPL"
 
 
