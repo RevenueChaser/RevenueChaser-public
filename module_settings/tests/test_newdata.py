@@ -195,7 +195,7 @@ def test_money_is_the_paid_writers_spend_today_and_this_week_with_its_unit(monke
     assert (money["day"], money["week_from"]) == ("2026-10-28", "2026-10-26")
     row = money["writers"][0]
     assert (row["provider"], row["model"], row["unit"]) == ("deepseek", "deepseek-v4-flash",
-                                                            "measured cost a call")
+                                                            "published per-token price")
     assert (row["calls_today"], row["calls_week"]) == (300, 400)
     assert (row["usd_today"], row["usd_week"]) == (0.54, 0.72)
     assert (row["tokens_in_week"], row["tokens_out_week"]) == (10_000, 3_500)

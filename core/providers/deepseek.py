@@ -34,7 +34,7 @@ from typing import Callable
 
 import httpx
 
-from .. import llm_spend, offpeak, rawstore
+from .. import llm_prices, llm_spend, offpeak, rawstore
 from ..credentials import key_for, redact
 
 logger = logging.getLogger(__name__)
@@ -46,6 +46,9 @@ _RETRY_BASE = 2.0       # seconds; the first retry waits uniform(0, _RETRY_BASE)
 _MAX_DELAY = 30.0       # no wait is ever longer than this, whatever the server asks
 _RETRY_AFTER_JITTER = 0.25
 # Raised before the request left the machine: sending it again cannot bill twice.
+#: The room a model picked by its ``-think`` name gets at least: it thinks inside ``max_tokens``, and a job that was written
+#: without thinking asks for as little as 200 (``evren.MIN_OUTPUT_TOKENS`` is the same floor for the same reason).
+THINK_MIN_TOKENS = 4096
 _PRE_SEND_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
 # Patch points for tests (a test that cares about the delays patches these).
@@ -239,6 +242,10 @@ def complete(system: str, user: str, *, thinking: bool = False,
     """
     effort = (reasoning_effort or "").lower() or None
     model = model or MODEL                 # the board's model (#360), a parameter, never a module-level swap
+    if model.endswith("-nothink"):         # the picked name says it, whatever the job's code asks for
+        thinking = False
+    elif model.endswith("-think"):
+        thinking, max_tokens = True, max(max_tokens, THINK_MIN_TOKENS)
     # A sent temperature or a plain-text ask changes the answer, so it is part of the key (#2352 PD-rc-a-2-F5).
     # ``max_tokens`` is not: it only cuts an answer short, and a cut answer fails ``validate`` and is not cached.
     extra = "\x00".join(([f"temperature={temperature!r}"] if not thinking and temperature != 0.0 else [])
@@ -349,7 +356,8 @@ def _finish(r, key: str, use_cache: bool, validate, effort, thinking: bool, tick
     # check above, so an answer that is not an answer is not billed to the ledger -- it is billed by the provider,
     # but a row the day cap reads should hold what was actually bought.
     tokens_in, tokens_out = llm_spend.tokens_of(data.get("usage"))
-    llm_spend.record("deepseek", model or MODEL, calls=1, tokens_in=tokens_in, tokens_out=tokens_out)
+    llm_spend.record("deepseek", model or MODEL, calls=1, tokens_in=tokens_in, tokens_out=tokens_out,
+                     times=1 if offpeak.is_off_peak() else llm_prices.DEEPSEEK_PEAK_TIMES)
     cacheable = use_cache
     if cacheable and validate is not None:
         try:

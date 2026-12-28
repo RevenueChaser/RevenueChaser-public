@@ -5,8 +5,8 @@ Two halves, and they are one module because the gate reads exactly what the reco
 **The record.** After a paid answer, :func:`record` adds its calls, its tokens and its cost to
 ``rcdata.ops.provider_spend_daily`` -- the paid twin of ``provider_calls_daily``, which counts the metered
 providers' requests (``core/providers/spend.py``) and knows nothing about money. The cost comes from
-:mod:`core.llm_prices`, so one file says what an answer costs. Until a per-token price is set there the USD is a
-**measured estimate, not the provider's invoice**, and every place that shows or refuses on it says so.
+:mod:`core.llm_prices`, so one file says what an answer costs. The USD is **our own count, not the provider's invoice**, and every
+place that shows or refuses on it says how it was arrived at.
 
 Writes go straight through, unlike the metered counter's buffer: a paid answer takes seconds and there are
 hundreds of them in a run, not thousands a minute, so one small write each costs nothing and the day's figure is
@@ -132,8 +132,9 @@ def at_cap(model: str | None = None) -> bool:
     return refusal(model) is not None
 
 
-def record(provider: str, model: str, *, calls: int = 1, tokens_in: int = 0, tokens_out: int = 0) -> None:
-    """Add a paid answer to the ledger. Never raises: a record may not be the reason an answer is lost.
+def record(provider: str, model: str, *, calls: int = 1, tokens_in: int = 0, tokens_out: int = 0, times: int = 1) -> None:
+    """Add a paid answer to the ledger. Never raises: a record may not be the reason an answer is lost. ``times`` is the
+    provider's own factor on its price (DeepSeek's peak hours).
 
     A model with no figure in :mod:`core.llm_prices` is still recorded, with its tokens and ``usd_micros`` 0, and
     warned about: the call happened, and a row with the tokens can be re-costed once a price is known, while no
@@ -145,6 +146,7 @@ def record(provider: str, model: str, *, calls: int = 1, tokens_in: int = 0, tok
     if micros is None:
         logger.warning("no price for the paid model %r: its tokens are recorded and its cost is not (#166)", model)
         micros = 0
+    micros *= times
     ops = _ops()
     if ops is None:
         return
