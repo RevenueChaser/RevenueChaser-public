@@ -24,6 +24,14 @@ def test_security_ids_of_tickers():
 
 
 @pytest.mark.usefixtures("built")
+def test_split_tickers_are_the_names_that_split_in_the_days_asked():
+    """FLG's 1-for-3 went ex on 22 Oct; AAPL's dividend on the 23rd is no split (#3036)."""
+    assert read.split_tickers(date(2026, 10, 21), date(2026, 10, 27)) == {"FLG"}
+    assert read.split_tickers(date(2026, 10, 1), date(2026, 10, 22)) == {"FLG"}
+    assert read.split_tickers(date(2026, 10, 22), date(2026, 10, 27)) == set()
+
+
+@pytest.mark.usefixtures("built")
 def test_bars_nominal_split_and_total_return_apply_the_factors_on_read():
     nominal = {r["session_date"]: r for r in read.bars([FLG, AAPL], basis="nominal") if r["security_id"] == FLG}
     split = {r["session_date"]: r for r in read.bars([FLG], basis="split")}

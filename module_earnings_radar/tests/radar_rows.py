@@ -15,6 +15,7 @@ from unittest import mock
 from revenuechaser.app import runners
 from revenuechaser.core import rotation_reference
 from revenuechaser.module_earnings_radar import report, v2_split
+from revenuechaser.module_earnings_radar.financials import FILED_SINCE
 from revenuechaser.module_earnings_radar.models import TradeCard
 from revenuechaser.module_earnings_radar.pipeline import nrc_from_card
 
@@ -67,12 +68,12 @@ def cards() -> list[TradeCard]:
     full = {"rule2_guidance": rule(38, "EPS beat in 6 of 8 quarters"), "rule3_financial": rule(12, "GAAP operating margin 14.2%, up 1.1 pts"),
             "rule4_volatility": rule(55, "Implied move 6.4% vs median realized 8.1%"), "rule5_positioning": rule(-20, "Lean: thin short interest"),
             "rule6_macro": rule(-10, "CPI is out the same day"), "rule7_accounting": rule(-30, "Accruals 6.1% of assets"), "rule8_sentiment": rule(20, "Retail call share 71%")}
-    bare = {"rule3_financial": rule(None, "No SEC statement filed before the report day", available=False),
+    bare = {"rule3_financial": rule(None, FILED_SINCE, available=False),
             "rule7_accounting": rule(None, "No SEC statement filed before the report day", available=False), "rule8_sentiment": rule(None, "No option tape", available=False)}
     gex = {"gex_put_wall": "$38.00", "gex_gamma_magnet": "$41.00", "gex_gamma_flip": "$40.10", "gex_call_wall": "$45.00"}
     return [
         card("ZQAA", "Aster Forge", "AM", bias_label="BULLISH_LEAN", direction_score=34.0, volatility_edge_score=55.0, confidence_score=62.0,
-             final_action="OPTIONS_BULLISH", trade_read_reason="Direction +34 with an options edge", rule_audit=full, agh_points=8, agh_accel=True,
+             final_action="OPTIONS_BULL", trade_read_reason="Direction +34 with an options edge", rule_audit=full, agh_points=8, agh_accel=True,
              agh_owners="Accumulating", liquidity_label="Excellent", rotation_quadrant="LEADING", rotation_basis="funds", edge_ratio=1.27,
              edge_median_realized=8.1, earn_m4_pct="+18%", earn_m3_pct="-6%", earn_m2_pct="+31%", earn_m1_pct="+4%",
              beat_history=beats(480.0, 5.2, 3.1, -125.0, 0.4, 6.0, None, 2.0), since_er_chart=since(12.4),
@@ -80,7 +81,7 @@ def cards() -> list[TradeCard]:
              gex_structure="Positive gamma regime", inst_flow_label="Call lean", inst_flow_net=1_260_000.0, inst_flow_prints=14, inst_flow_span_hours=5.5,
              past_1d="+1.2%", past_1w="-3.4%", past_2w="+5.0%", return_4w="+9.8%", last_er_label="11/05 PM", badges_json='["BINARY RISK"]', **gex),
         card("ZQBB", "Bramble & Co", "AM", bias_label="BEARISH_LEAN", direction_score=-21.0, volatility_edge_score=31.0, confidence_score=33.0,
-             final_action="SHARES_BEARISH", trade_read="Defined risk only", rule_audit={"rule8_sentiment": rule(-21, "Put demand")}, agh_points=3, agh_accel=False,
+             final_action="SHARES_BEAR", trade_read="Defined risk only", rule_audit={"rule8_sentiment": rule(-21, "Put demand")}, agh_points=3, agh_accel=False,
              agh_owners="Distributing", agh_dilution=True, liquidity_label="Thin", rotation_quadrant="LAGGING", rotation_basis="sector XLI", edge_ratio=0.74,
              edge_median_realized=4.7, earn_m4_pct="-9%", earn_m3_pct="-14%", earn_m1_pct="-2%", earn_days=["2026-12-16", "2025-08-12", "2025-05-12", "2025-02-12"], beat_history=beats(-6.0, -2.2, 4.0), since_er_chart=since(-8.6),
              insider_buys={"usd": 84_300.0, "buys": 1, "buyers": 1, "cluster": False, "newest": "2026-11-19", "dropped": 0},
@@ -88,7 +89,7 @@ def cards() -> list[TradeCard]:
              gex_put_wall="$38.00", gex_gamma_flip="$44.00", gex_call_wall="$45.00", gex_spot="$42.60", gex_as_of="2026-12-21",
              price_as_of="2026-12-04", detail_json=quarters(3, implied=False, revenue=False, two_day=True, not_this="2026-12-04")),
         card("ZQCC", "Copperleaf Logistics International", "AM", rule_audit=bare, detail_json="[]", agh_owners="Mixed", rotation_quadrant="WEAKENING",
-             rotation_basis="funds", filter_reasons="no screener row", liquidity_label="N/A", expected_move_pct=0.0, market_cap="", stock_volume="",
+             rotation_basis="funds", filter_status="passed", filter_reasons="no screener row", liquidity_label="N/A", expected_move_pct=0.0, market_cap="", stock_volume="",
              option_volume="", total_open_interest="", current_price="", insider_buys=None, confidence_score=0.0,
              earn_note="No price is stored for this company."),
         card("ZQDD", "Dunmore Foods", "PM", bias_label="BULLISH_LEAN", direction_score=14.0, confidence_score=28.0, final_action="DIRECTIONAL_WATCH",

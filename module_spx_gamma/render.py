@@ -10,7 +10,7 @@ from revenuechaser.core.reporting_common import (THEME_CSS, THEME_JS, help_html,
 
 from . import expected_move
 from .close_check import close_card
-from .brier import scorecard
+from .brier import scorecard, target_day
 from .snapshot import HISTORY_ORIGIN
 from .flow_signals import evaluate_flow_signal
 from .narrative import build_walkthrough
@@ -643,6 +643,7 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         "close_check": close_card(snapshot),
         "dealer_book": None if _hist_panels.get("dealer_book") else _dealer_book(snapshot),
         "structures": None if _hist_panels.get("structures") else _structures(snapshot),
+        "structures_na": _structures_na(snapshot),
         "session_flow": [{"expiry": r["expiry"], "net_gex": fmt_signed_compact(r.get("net_gex")),
                           "hedge_50pt": fmt_signed_compact(r.get("hedge_50pt")).lstrip("+"),
                           "net_charm": fmt_signed_compact(r.get("net_charm")),
@@ -683,7 +684,7 @@ _BOOK_ROWS = (("gamma", "Gamma ($ per 1 %)", True), ("gamma_down50", "Gamma, spo
 
 
 def _structures(snapshot: dict) -> dict | None:
-    """A2: the report structures priced on the target Friday's quotes, formatted (points; XSP a tenth)."""
+    """A2: the report structures priced on the target expiry's quotes, formatted (points; XSP a tenth)."""
     from .scenarios import scenario_bands
     from .structures import LABEL_CHAIN, build_structures
     rows = snapshot.get("target_chain_rows") or []
@@ -710,6 +711,14 @@ def _structures(snapshot: dict) -> dict | None:
     return {"expiry": built["expiry"], "label": LABEL_CHAIN if _from_chain(snapshot) else built["label"],
             "rows": out,
             "live": any(s["net"] is not None for s in built["structures"])}
+
+
+def _structures_na(snapshot: dict) -> str | None:
+    """Why a chain day prices no structure: its chain has no option of the target day (#3046)."""
+    if not _from_chain(snapshot) or snapshot.get("target_chain_rows") or not snapshot.get("asof_date"):
+        return None
+    return (f"n/a: the stored chain has no option with a volatility that expires on {target_day(snapshot['asof_date'])}, "
+            "the day this week's scenarios resolve on, so no structure is priced.")
 
 
 def _dealer_book(snapshot: dict) -> dict | None:

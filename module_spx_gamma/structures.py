@@ -1,4 +1,4 @@
-"""A2: the weekly reports' trade structures, priced on the target Friday's quoted chain.
+"""A2: the weekly reports' trade structures, priced on the target expiry's quoted chain.
 
 **Report structure, not advice.** The board prices the shapes the reports print (30 Oct 2026: long put condor as the
 main trade, a put debit spread for the downside scenario; 16-23 Oct: iron condor and credit spread) from this week's
@@ -22,15 +22,15 @@ GRID = 25.0
 WING = 50.0
 #: Downside and upside debit spreads buy one grid step inside the band edge: the report's confirm level (7575).
 DEBIT_OFFSET = 25.0
-LABEL = "Report structure, not advice: priced from UW quotes (mid) on the target Friday's chain."
+LABEL = "Report structure, not advice: priced from UW quotes (mid) on the target expiry's chain."
 #: When the Fetch saw no live quotes (outside the session UW gives 0/0), the legs are Black-Scholes prices on UW's IV.
 LABEL_MODEL = ("Report structure, not advice: no live quotes at the Fetch, so the legs are modeled (Black-Scholes "
-               "on UW's IV) on the target Friday's chain; a model price is not a market price.")
+               "on UW's IV) on the target expiry's chain; a model price is not a market price.")
 LABEL_MIXED = ("Report structure, not advice: priced from UW quotes (mid) where quoted and modeled (Black-Scholes "
                "on UW's IV) elsewhere; a model price is not a market price.")
 #: A ThetaData chain day (#2709): the table the board reads has no quotes, so every leg is modeled.
 LABEL_CHAIN = ("Report structure, not advice: the stored ThetaData chain table has no quotes, so the legs are modeled "
-               "(Black-Scholes on the chain's IV) on the target Friday's chain; a model price is not a market price.")
+               "(Black-Scholes on the chain's IV) on the target expiry's chain; a model price is not a market price.")
 XSP_PER_SPX = 0.1
 
 

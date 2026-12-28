@@ -382,6 +382,12 @@ class TestR4TermStructureWiring:
 
 
 class TestR4YangZhangWiring:
+    @pytest.fixture(autouse=True)
+    def _the_day_before_the_report(self, monkeypatch):
+        from datetime import datetime, timezone
+        from revenuechaser.core import calendar
+        monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 9, 8, 15, 0, tzinfo=timezone.utc))   # R4 reads IV/RV only before the report
+
     def test_yz_rv30_overrides_the_screener_rv(self, monkeypatch):
         # Screener claims RV 0.99 (which alone would read CHEAP, +10); the
         # offline YZ-RV30 (~0.0845) must win, so IV/RV = 0.5/0.0845 ~ 5.9 -> the

@@ -22,7 +22,7 @@ P = {"Consolidation": 0.35, "Upside": 0.30, "Downside": 0.35}
     ("2026-10-31", "2026-11-06"),   # Saturday -> next Friday
 ])
 def test_target_friday(asof, target):
-    assert brier.target_friday(asof) == target
+    assert brier.target_day(asof) == target
 
 
 def test_record_keeps_bands_and_target(tmp_path):
@@ -51,7 +51,7 @@ def test_score_pending_waits_for_the_target(tmp_path):
 
 
 def test_holiday_friday_uses_last_close_of_the_week(tmp_path):
-    brier.record_probs("2026-11-23", P, bands=BANDS)    # target Friday 2026-11-27
+    brier.record_probs("2026-11-23", P, bands=BANDS)    # target day 2026-11-27
     # the Friday close exists in this example; a missing Friday with a later close resolves on Thursday
     out = brier.score_pending({"2026-11-26": 7720.0, "2026-11-30": 7900.0})
     assert out["scored"] == ["2026-11-23"]

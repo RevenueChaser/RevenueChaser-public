@@ -168,7 +168,7 @@ export default function EarningsScreen() {
     // no view has room for one more column at 1187 px (#2383).
     const { day, tip } = reportOf(n);
     const dated = columns.some((c) => c.key === 'datetime') ? {} : { sub: day, tip };
-    return <span data-open={row.id === open ? true : undefined}><CellView cell={{ ...n.cells.ticker, ...dated }} /></span>;
+    return <span data-unconfirmed={day.endsWith('unconfirmed') || undefined} data-open={row.id === open ? true : undefined}><CellView cell={{ ...n.cells.ticker, ...dated }} /></span>;
   };
 
   return (
