@@ -14,7 +14,7 @@ from revenuechaser.core import calendar
 from revenuechaser.core.providers import spend
 from revenuechaser.rcdata import ops
 from revenuechaser.rcdata.build import base, due, ticker_history
-from revenuechaser.rcdata.build.fundamentals import estimates, tables
+from revenuechaser.rcdata.build.fundamentals import estimates, recommendation, tables
 
 from . import fund_fixture as fx
 
@@ -132,6 +132,30 @@ def test_a_company_that_changed_ticker_keeps_one_row_a_period(yf):
                 "ORDER BY period") == [("MSFT", "+1q", 1.6), ("MSFT", "+1y", 7.2), ("MSFT", "0q", 1.55),
                                        ("MSFT", "0y", 6.5)]
     assert fx.q("SELECT count(*) FROM estimate_latest WHERE ticker = 'MSFTOLD'") == [(0,)]
+
+
+@pytest.mark.parametrize("build, staging, table, periods, columns", [
+    (tables._estimates, estimates.STAGING, "estimate_latest", ("0q", "+1q"), {}),
+    (tables._recommendations, recommendation.STAGING, "recommendation_trend", (date(2026, 12, 1), date(2026, 11, 1)),
+     {**dict.fromkeys(recommendation.COUNTS.values(), 1), "valid": True})])
+def test_a_ticker_with_a_new_sec_number_has_one_row_a_period_3117(monkeypatch, build, staging, table, periods, columns):
+    """BIP moved from 1406234 to 2155396: the new number's answer is served, whichever was asked last and under
+    whichever of the company's tickers, and the old one's only for the period the new number has none for."""
+    monkeypatch.setattr(ticker_history, "periods", lambda *a, **k: [])
+    con = duckdb.connect()
+    tables.create(con, "fundamental_company")
+    tables._ensure_staging(con)
+    con.execute("INSERT INTO fundamental_company (ticker, cik) VALUES ('BIP', '2155396'), ('BIP-A', '2155396')")
+    now, later = periods
+    for cik, ticker, period, day in (
+            ("1406234", "BIP", now, date(2026, 12, 21)), ("1406234", "BIP", later, date(2026, 11, 16)),
+            ("1406235", "BIP-A", now, date(2026, 12, 21)), ("2155396", "BIP", now, date(2026, 12, 20))):
+        row = {"cik": cik, "ticker": ticker, "period": period, "source_as_of": day, "fetched_at": 1.0, "run_id": "r",
+               **columns}
+        con.execute(f"INSERT INTO {staging} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+    assert build(con) == 2
+    assert set(con.execute(f"SELECT ticker, cik, period FROM {table}").fetchall()) == {
+        ("BIP", "2155396", now), ("BIP", "1406234", later)}
 
 
 def test_yahoo_estimates_outside_their_own_range_are_not_served_2160(monkeypatch):

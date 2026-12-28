@@ -17,8 +17,11 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.revenuechaser.v2.repo.heldRow
 import com.revenuechaser.v2.repo.liveChgp
+import com.revenuechaser.v2.repo.sessionDay
 import com.revenuechaser.v2.ui.Sort
+import com.revenuechaser.v2.ui.heldMark
 import com.revenuechaser.v2.ui.openedLabel
 import com.revenuechaser.v2.ui.sortTargets
 import com.revenuechaser.v2.ui.watchSortColumns
@@ -166,6 +169,44 @@ class WatchDataTest {
         QuoteHub.reset()
     }
 
+    // ── a name the feed does not follow (#3228) ──
+
+    private val held = wednesday.copy(notLive = mapOf("AAA" to "options flow holds the lines"))
+    private fun ms(at: String) = Instant.parse(at).toEpochMilli()
+
+    @Test fun `a session runs from the opening bell, on a day New York trades`() {
+        assertEquals("2026-12-23", sessionDay(wednesday, ms("2026-12-23T14:30:00Z")))
+        assertNull(sessionDay(wednesday, ms("2026-12-23T14:29:00Z")))
+        assertNull(sessionDay(calendar("2026-12-24", "2026-12-23", null), ms("2026-12-25T16:00:00Z")))
+        assertNull(sessionDay(wednesday, ms("2026-12-24T16:00:00Z")))   // the feed still speaks of yesterday
+    }
+
+    @Test fun `a name the feed does not follow has no change of an earlier day`() {
+        val old = quote(96.0, "2026-12-23T15:02:00Z")
+        for (q in listOf(null, old)) {
+            assertNull(liveChgp(close("2026-12-22"), q, held, "2026-12-23"))
+            assertTrue(heldRow(close("2026-12-22"), held, "2026-12-23"))
+        }
+        assertEquals("close 22 Dec", heldMark(close("2026-12-22"), null, held))
+        assertEquals("16:02", heldMark(close("2026-12-22"), old, held))
+        assertEquals("22 Dec 21:59", heldMark(close("2026-12-22"), quote(96.0, "2026-12-22T20:59:00Z"), held))
+    }
+
+    @Test fun `a missed answer does not bring the old change back`() {
+        QuoteHub.reset()
+        QuoteHub.applyFrame("""{"seq":1,"feed":{"state":"live","not_live":{"AAA":"over the 90-line cap"},"closes":${ms("2026-12-23T21:00:00Z") / 1000},"prior":["2026-12-22","2026-12-21"]},"quotes":{}}""")
+        QuoteHub.applyFailure("door 502")
+        assertNull(liveChgp(close("2026-12-22"), null, QuoteHub.feed.value, "2026-12-23"))
+        QuoteHub.reset()
+    }
+
+    @Test fun `outside a session, with today's close and for a followed name nothing changes`() {
+        assertEquals(25.0, liveChgp(close("2026-12-22"), null, held, null)!!, 0.0)
+        assertEquals(25.0, liveChgp(close("2026-12-23"), null, held, "2026-12-23")!!, 0.0)
+        assertEquals(25.0, liveChgp(close("2026-12-22"), null, wednesday, "2026-12-23")!!, 0.0)
+        assertEquals(-4.0, liveChgp(close("2026-12-22"), quote(96.0, "2026-12-23T16:00:00Z"), wednesday, "2026-12-23")!!, 0.001)
+    }
+
     // ── the order of a section ──
 
     private fun row(t: String, json: String) = Json.parseToJsonElement("""{"sym":"NASDAQ:$t","t":"$t",$json}""") as JsonObject
@@ -195,6 +236,12 @@ class WatchDataTest {
         assertEquals(listOf("ALDR", "DUNE", "BRIO", "CASK"), order("chg", true) { if (it == "BRIO") 60.0 else null })
         val trend = mapOf("NASDAQ:CASK" to JsonObject(mapOf("p3M" to JsonPrimitive(4.0))), "DUNE" to JsonObject(mapOf("p3M" to JsonPrimitive(6.0))))
         assertEquals(listOf("DUNE", "CASK", "ALDR", "BRIO"), order("p3M", true, trend))
+    }
+
+    @Test fun `a name the feed does not follow is not ranked by an earlier day's move`() {
+        val feed = wednesday.copy(notLive = mapOf("ALDR" to "over the 90-line cap"))
+        val byMove = watchSorted(section, Sort("chgp", true), emptyMap(), feed, "2026-12-23") { null }
+        assertEquals(listOf("DUNE", "BRIO"), byMove.map { it["t"]!!.jsonPrimitive.content }.take(2))
     }
 
     @Test fun `a tab is sorted by its own columns`() {

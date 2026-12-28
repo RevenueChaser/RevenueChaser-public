@@ -33,6 +33,9 @@ import com.revenuechaser.v2.repo.saveState
 import com.revenuechaser.v2.repo.whenWords
 import com.revenuechaser.v2.ui.settings.PART_PRESSES
 import com.revenuechaser.v2.ui.settings.PicksSaver
+import com.revenuechaser.v2.ui.settings.jsonText
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -98,6 +101,20 @@ class SettingsDataTest {
 
         assertFalse(queueState(q, "missing").again)
         assertNull(parseQueue("""{"oops":1}""".toByteArray()))
+    }
+
+    /** #3217: one reason for 287 keys is one line. */
+    @Test fun aQueueNoteSaysAnEqualLineOnce() {
+        fun note(text: String) = parseQueue("""{"active":[],"finished":[{"id":"1","dataset":"d","status":"skipped","note":"$text"}]}""".toByteArray())!!.finished[0].note
+        val keys = (2..288).joinToString("; ") { "key-$it: its proxy http://127.0.0.1:${8000 + it} is down" }
+        assertEquals(
+            "nothing new; key-2: its proxy http://127.0.0.1:8002 is down (and 286 more like it); 4 keys resting",
+            note("nothing new; $keys; 4 keys resting"),
+        )
+        assertEquals("brought 3 bars; one name failed", note("brought 3 bars; one name failed"))
+        // Days and counts are what such a note says, so they stay.
+        val facts = "2026-12-21: no form 4 although EDGAR was open; 2026-12-22: no form 4 although EDGAR was open; T 2019: 2516 rows; T 2020: 0 rows"
+        assertEquals(facts, note(facts))
     }
 
     @Test fun logsParseTail() {
@@ -300,5 +317,11 @@ class SettingsDataTest {
         assertEquals("24 Dec, 10:00", whenWords("2026-12-24T09:00:00+00:00", now))
         assertEquals("not a date", whenWords("not a date", now))
         assertNull(whenWords("", now))
+    }
+
+    /** #3208: the Identity card prints its day like the rest of the screen; other values stay as they come. */
+    @Test fun aDayInTheIdentityCardReadsLikeEveryOtherDate() {
+        assertEquals("31 Dec 2020", jsonText(JsonPrimitive("2020-12-31")))
+        assertEquals(listOf("spine/security", "5600", "", "—"), listOf(JsonPrimitive("spine/security"), JsonPrimitive(5600), JsonPrimitive(""), JsonNull).map(::jsonText))
     }
 }
