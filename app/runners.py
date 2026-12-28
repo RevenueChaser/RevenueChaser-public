@@ -1109,7 +1109,7 @@ def _record_day(table: str, label: str, rows: list[dict] | None, payload: dict, 
     dropped = (payload.get("data_quality") or {}).get("dropped") or {}
     failed = sum(int(n or 0) for n in (dropped.get("compute_error"), dropped.get("edgar_fetch_failed"),
                                        (payload.get("summary") or {}).get("score_errors"),
-                                       *(s["count"] for s in payload.get("funnel_steps") or () if s["key"] == "fetch_failed")))
+                                       *(s["count"] for s in payload.get("funnel_steps") or () if s.get("key") == "fetch_failed")))
     board_record.write(table, label, rows or [], payload, failed=failed, rule_version=rule_version, read_from=read_from,
                        run_id=_freeze_run_id())
 
