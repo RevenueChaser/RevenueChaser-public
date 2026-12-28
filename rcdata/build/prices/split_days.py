@@ -100,7 +100,7 @@ def decide(units: list[tuple[str, date, float]], closes: dict[str, list[tuple[da
             if on == move:
                 continue
             fit = abs(_move(p, c, factor, _paid(paid, was, on)) - want)
-            if unpaid and abs(math.log(c / p)) >= 0:    # else the two cancel out: an ordinary day (NVRI)
+            if unpaid and abs(math.log(c / p)) >= abs(want) / 4:    # else the two cancel out: an ordinary day (NVRI)
                 fit = min(fit, abs(_move(p, c, factor, beside) - want))
             if fit < abs(want) / 4:
                 fits.append((fit, on))

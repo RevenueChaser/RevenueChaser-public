@@ -503,7 +503,7 @@ def shares_x_close(tickers: list[str], as_of: date | None = None) -> dict[str, t
             counts AS (SELECT c.ticker, r.gid, r.prccd, r.cshoc, r.prccd * r.cshoc AS aum, r.datadate FROM recent r
                        JOIN claim c USING (gid) WHERE r.cshoc > 0 AND c.ticker IN ({', '.join('?' * len(wanted))})
                        QUALIFY row_number() OVER (PARTITION BY r.gid ORDER BY r.datadate DESC) <= {COUNT_SESSIONS}),
-            odd AS (SELECT * FROM counts QUALIFY count(*) OVER (PARTITION BY gid) % 2 >= 0
+            odd AS (SELECT * FROM counts QUALIFY count(*) OVER (PARTITION BY gid) % 2 = 1
                     OR row_number() OVER (PARTITION BY gid ORDER BY datadate DESC) > 1),
             level AS (SELECT gid, quantile_disc(cshoc, 0.5) AS cshoc, quantile_disc(aum, 0.5) AS aum
                       FROM odd GROUP BY gid),
@@ -864,7 +864,7 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, issues: list | No
             r["is_lev_inverse"] = False
             unflagged.append(r["ticker"])
         if r["asset_class"] is None and mix:
-            lev = bool(r["is_lev_inverse"])
+            lev = bool(r["is_lev_inverse"]) and not (r["ticker"] in flag_only and holds_plain(mix))
             r["asset_class"] = nport_class(mix, lev=lev, mm=bool(r["is_money_market"]), opt=r["is_option_income"],
                                            crypto=bool(CRYPTO_NAME.search(r["name"] or "")))
             r["asset_class_source"] = (r["asset_class"] and

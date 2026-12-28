@@ -572,7 +572,7 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
             WHERE NOT EXISTS (SELECT 1 FROM q x WHERE x.cik = o.cik AND abs(date_diff('day', x.rdq, k.day)) <= 1)
               AND EXISTS (SELECT 1 FROM k e WHERE e.cik = o.cik AND e.day > o.period_end
                           AND e.day <= o.period_end + INTERVAL {EARLY_DAYS} DAY)
-              AND (true OR k.day <= o.next_end    -- past it, only when the next quarter has its own
+              AND (o.next_end IS NULL OR k.day <= o.next_end    -- past it, only when the next quarter has its own
                    OR EXISTS (SELECT 1 FROM k n WHERE n.cik = o.cik AND n.day > k.day AND n.day <= o.next_filed))),
         near AS (   -- an inner join: DuckDB hashes no left join that carries an OR, and compares every pair of rows
             SELECT q.cik, q.period_end, k.day, k.source_as_of AS k_as_of, k.fetched_at AS k_fetched, k.run_id AS k_run
