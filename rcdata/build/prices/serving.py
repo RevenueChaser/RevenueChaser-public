@@ -1282,10 +1282,15 @@ class PricesServing:
         # The splits the closes never show (``_split_days`` fills it, over the reasons below).
         con.execute("CREATE OR REPLACE TEMP TABLE _split_unshown (source TEXT, action_id TEXT)")
         # Alpaca's second row of one split, same day and ratio: applied too, the factor is the ratio squared (#2648).
+        # A ratio written rounded is the same ratio. A split and a stock dividend of one ratio on one day are taken as
+        # one event under two names, by choice: two real ones of the same size that day are the rarer case (#2717).
         con.execute(f"""CREATE OR REPLACE TEMP TABLE _split_twice AS
-            SELECT source, action_id FROM _act_close
-            WHERE source = '{ALPACA_ACTIONS}' AND action IN ('split', 'stock_dividend') AND ratio > 0
-            QUALIFY row_number() OVER (PARTITION BY security_id, ex_date, ratio ORDER BY action_id) > 1""")
+            SELECT b.source, b.action_id FROM _act_close b
+            WHERE b.source = '{ALPACA_ACTIONS}' AND b.action IN ('split', 'stock_dividend') AND b.ratio > 0
+              AND EXISTS (SELECT 1 FROM _act_close a WHERE a.source = b.source AND a.security_id = b.security_id
+                          AND a.ex_date = b.ex_date AND a.action IN ('split', 'stock_dividend') AND a.ratio > 0
+                          AND a.action_id < b.action_id
+                          AND abs(ln(a.ratio / b.ratio)) <= ln({1 + SPLIT_RATIO_TOLERANCE}))""")
         restated_by = ("(SELECT max(r.crsp_ex_date) FROM _split_restated_by_crsp r "
                        "WHERE r.security_id = a.security_id AND r.dup_ex_date = a.ex_date)")
         why = f"""CASE
