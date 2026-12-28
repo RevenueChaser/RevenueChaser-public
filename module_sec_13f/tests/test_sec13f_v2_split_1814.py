@@ -159,6 +159,12 @@ def test_the_value_is_marked_only_in_the_quarter_it_is_of(out, monkeypatch):
     assert [x["title"] for x in lists["T1"]] == ["Corrected lines, 2026 Q2", "Corrected lines, 2026 Q1"]
 
 
+def test_a_line_that_changed_only_an_unmarked_column_is_not_blamed(out, monkeypatch):
+    """The other filer's corrected $100 is under 5 % of $2,000: neither the list nor its count of filers names it."""
+    _, lists = _corrected(monkeypatch, _line("1", Q1, 10.0, 90.0, 9000.0, 90.0), _line("2", Q1, 9.0, 99.0, 9.0, 9e6))
+    assert [r[0] for r in lists["T1"][0]["rows"]] == ["CIK 1"] and " of 1 filer that " in lists["T1"][0]["note"]
+
+
 def test_the_list_has_both_columns_of_a_swapped_line_and_ten_filers(out, monkeypatch):
     swapped = _line("1", Q2, 100.0, 1000.0, 1000.0, 100.0, "Big & Co")
     fixed, lists = _corrected(monkeypatch, *(_line(str(i), Q2, 1.0, float(i), 900.0, float(i)) for i in range(2, 13)),

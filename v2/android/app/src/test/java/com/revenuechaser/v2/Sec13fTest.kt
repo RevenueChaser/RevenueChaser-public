@@ -172,8 +172,7 @@ class Sec13fTest {
     }
 
     @Test fun aTotalOnCorrectedLinesIsMarkedAndTheOpenedRowListsThem() {
-        val lines = f13Lines(f13AllRows(f13), head)
-        fun marked(key: String) = lines.filter { key in it.fixed }.map { it.ticker }
+        fun marked(key: String) = rows.lines.filter { key in it.fixed }.map { it.ticker }
         assertEquals(listOf(listOf("BRIO"), listOf("BRIO"), listOf("DUNE")), listOf("sh_2026-09-30", "value", "sh_2026-03-31").map(::marked))
         val list = full("BRIO").corrected.single()
         assertEquals("Corrected lines, 2026 Q3", list.title)
