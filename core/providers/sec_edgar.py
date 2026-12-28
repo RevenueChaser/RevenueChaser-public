@@ -1052,11 +1052,17 @@ def _corrections(reported: dict[tuple[str, str], tuple], notes: dict[tuple[str, 
 
 def _restatement(states: list[tuple[str, float, str]]) -> tuple[str, float] | None:
     """``(the day the served value was first filed, the value before it)`` of one span's ``(filed, value, form)``
-    states, oldest first. None when no later report changed it, or an amended one (10-Q/A) did."""
+    states, oldest first. None when no later report changed it, an amended one (10-Q/A) did, or the change took back an
+    error (DBV Technologies' 10-K/A gave its loss of 2024 as a profit, once)."""
     since, now, by = states[-1]
-    for filed, value, form in reversed(states):
-        if abs(value - now) > _RESTATED_TOL * max(abs(value), abs(now)):
-            return None if by.endswith("/A") else (since, value)
+
+    def other(value: float) -> bool:
+        return abs(value - now) > _RESTATED_TOL * max(abs(value), abs(now))
+
+    for i, (filed, value, form) in reversed(list(enumerate(states))):
+        if other(value):
+            back = by.endswith("/A") or any(not other(v) for _, v, _ in states[:i])
+            return None if back else (since, value)
         since, by = filed, form
     return None
 

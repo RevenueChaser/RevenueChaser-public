@@ -48,6 +48,9 @@ def test_the_newest_two_stay_where_they_belong_together():
     assert small["2026-01-03"] == pytest.approx(3152.456 - 2142.0)               # 0.4 %: a correction, no other basis
     amended = _quarters("2024-12-29", *KTB, ("2025-09-27", 2034.375, "2026-04-05", "10-Q/A"))
     assert amended["2026-01-03"] == pytest.approx(3152.456 - 2034.375)           # the nine months themselves were wrong
+    slip = _quarters("2024-12-29", KTB[0], KTB[1], ("2026-01-03", 4000.0, "2026-04-28", "10-K/A"),
+                     ("2026-01-03", 3152.456, "2027-03-04", "10-K"))
+    assert slip["2026-01-03"] == pytest.approx(1018.081)                         # a figure given wrong once, then as before
     # The control: the same shapes with a restatement by a later year's report do step back.
     later = _quarters("2024-12-29", *KTB, ("2025-09-27", 2034.375, "2026-11-05", "10-Q"))
     assert later["2026-01-03"] == pytest.approx(1018.081)
