@@ -238,18 +238,27 @@ def renamed_cells(stored: dict, source: dict) -> dict[str, list[str]]:
     return {t: sorted(periods) for t, periods in sorted(out.items())}
 
 
-def carried_cells(stored: dict, source: dict) -> dict[str, list[str]]:
+def carried_cells(stored: dict, source: dict, before: dict | None = None) -> dict[str, list[str]] | None:
     """``{ticker: [period]}``: the closed cells the board shows that only the file has and whose dollars no quarter-end close
-    confirms (#3149), shares and close both on today's share basis."""
+    confirms (#3149), shares and close both on today's share basis. One of ``before`` (the last answer) that the build has
+    again stays while its stored dollars are far from the build's, for the file keeps the stored ones. None when the
+    prices cannot be read: that says nothing about the dollars."""
+    before = before or {}
     alone = {t: gone for t, periods in stored.items()
-             if (gone := sorted(p for p, c in periods.items()
-                                if c.get("closed") is True and p >= START_QUARTER and p not in source.get(t, {})))}
+             if (gone := sorted(p for p, c in periods.items() if c.get("closed") is True and p >= START_QUARTER
+                                and (p not in source.get(t, {}) or p in before.get(t, ()))))}
+    if not alone:
+        return {}
     closes = prices.quarter_end_closes(alone, {p for periods in alone.values() for p in periods})
-    factors = ownership.split_factors_13f(alone) if closes else {}
+    factors = ownership.split_factors_13f(alone)
+    if not closes or not factors:
+        logger.warning("13F board file: no closes or split factors, so the dollars only the file has are not judged")
+        return None
 
     def confirmed(t: str, p: str) -> bool:
         value, shares = stored[t][p].get("value"), stored[t][p].get("shares")
-        worth = (shares or 0) / factors.get(t, {}).get(p, 1.0) * closes.get(t, {}).get(p, 0.0)
+        worth = source.get(t, {}).get(p, {}).get("value") or (
+            (shares or 0) / factors.get(t, {}).get(p, 1.0) * closes.get(t, {}).get(p, 0.0))
         return bool(value) and worth / CONFIRMED <= value <= worth * CONFIRMED
 
     out = {t: [p for p in periods if not confirmed(t, p)] for t, periods in alone.items()}
@@ -381,10 +390,11 @@ def sync() -> tuple[dict, dict, bool]:
     totals, breaks = merge(stored, src_totals, stored_breaks(strict=True), _builder_breaks(src_totals, stored))
     written = stamp is not None and bool(src_totals)        # no build to take: the file stays as it is
     renamed = renamed_cells(stored, src_totals) if src_totals else renamed or {}
-    carried = carried_cells(stored, src_totals) if src_totals else carried or {}
+    found = carried_cells(stored, src_totals, carried) if src_totals else None
+    carried = carried if found is None else found          # still None: not written, so the next sync looks again
     if written:
         write(totals, breaks, stamp, keep=keep, retaken=retaken, renamed=renamed, carried=carried)
-    totals, breaks = _shown_totals(totals, renamed, carried), _shown_breaks(breaks, renamed)
+    totals, breaks = _shown_totals(totals, renamed, carried or {}), _shown_breaks(breaks, renamed)
     # In the file's order, so the draw of the sync and the next one, which reads the file, are the same.
     return dict(sorted(totals.items())), breaks, written
 
@@ -461,7 +471,7 @@ def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset(),
     key is not stored yet (#2152), and a break only with it, so a second sync that read the file before this one wrote
     cannot restate it. The ``reportable`` marks are replaced in every period. Only rows to write are prepared: a closed
     quarter's others are in the file (#2782). ``retaken`` False leaves the ``RETAKE`` mark as it is; ``renamed`` and ``carried``
-    are written beside the stamp (``renamed_cells``, ``carried_cells``)."""
+    are written beside the stamp (``renamed_cells``, ``carried_cells``); a ``carried`` of None leaves the stored one."""
     now = time.time()
 
     def cell_rows(wanted) -> list[dict]:
@@ -498,8 +508,8 @@ def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset(),
         tx.insert_new(BREAKS, brk)
         tx.write_rows(META, [{"key": k, "value": json.dumps(v), "updated_at": now}
                              for k, v in ((SOURCE_KEY, stamp), (RETAKE_KEY, RETAKE), (RENAMED_KEY, renamed or {}),
-                                          (CARRIED_KEY, carried or {}))
-                             if retaken or k != RETAKE_KEY])
+                                          (CARRIED_KEY, carried))
+                             if v is not None and (retaken or k != RETAKE_KEY)])
         return len(cells), len(brk)
 
     logger.info("13F board file: %d cells and %d breaks written, %d closed period(s) kept",

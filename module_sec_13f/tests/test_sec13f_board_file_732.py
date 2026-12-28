@@ -50,6 +50,9 @@ def builder(monkeypatch):
         return {t: rows for t, rows in got.items() if rows}
     monkeypatch.setattr(ownership, "sec13f_filer_breaks", breaks)
     monkeypatch.setattr(store, "source_stamp", lambda: state["stamp"])
+    # The prices can be read, and hold none of the names of these tests (#3149).
+    monkeypatch.setattr(prices, "quarter_end_closes", lambda tickers, quarters: {"PX": {Q1: 1.0}})
+    monkeypatch.setattr(ownership, "split_factors_13f", lambda periods: {"PX": {Q1: 1.0}})
     return state
 
 
@@ -624,7 +627,8 @@ def test_a_file_from_before_2998_finds_the_renamed_names_on_the_same_build(build
 
 def test_a_closed_quarter_only_the_file_has_shows_no_dollars_3149(builder, monkeypatch):
     """UTZ stood 48 times too high: a cell the build no longer has misses every repair of the build. Its shares and holders
-    stay, the stored row too, and a quarter before the board's range is not touched. The value is back with the cell.
+    stay, the stored row too, and a quarter before the board's range is not touched. When the build has
+    the quarter again with other dollars, the file still keeps its own, so they stay out.
     SGMOQ has no cell either, and its dollars are its shares at the close of the day, before a 1-for-10 reverse split."""
     monkeypatch.setattr(prices, "quarter_end_closes", lambda t, q: {"UTZ": {P1: 10.0}, "SGMOQ": {P1: 50.0}})
     monkeypatch.setattr(ownership, "split_factors_13f", lambda periods: {"SGMOQ": {P1: 10.0}})
@@ -647,8 +651,12 @@ def test_a_closed_quarter_only_the_file_has_shows_no_dollars_3149(builder, monke
     assert report.chart_series("UTZ", store.read_ticker("UTZ"))["value"] == [10.0, None, 30.0], "a gap, not a zero"
 
     builder["stamp"] = "build-3"
-    builder["totals"] = {"UTZ": {**utz, Q1: _held(3.0, 30.0, 60)}}
-    assert store.sync()[0]["UTZ"][P1]["value"] == 960.0
+    builder["totals"] = {"UTZ": {**utz, P1: _held(2.0, 20.0, 51), Q1: _held(3.0, 30.0, 60)}}
+    assert shown(store.sync()[0]["UTZ"]) == want
+    builder["stamp"] = "build-4"
+    assert shown(store.sync()[0]["UTZ"]) == want, "and in every later build"
+    builder["stamp"], builder["totals"]["UTZ"][P1] = "build-5", _held(2.0, 950.0, 51)
+    assert store.sync()[0]["UTZ"][P1]["value"] == 960.0, "the build has the same dollars: they were right"
 
 
 def test_a_file_from_before_3149_finds_its_own_cells_on_the_same_build(builder):
@@ -664,3 +672,21 @@ def test_without_a_build_the_file_keeps_showing_its_dollars_3149(builder):
     store.sync()
     builder.update(totals={}, stamp=None)
     assert store.sync()[0]["UTZ"][Q1]["value"] == 960.0 == engine.load_totals()["UTZ"][Q1]["value"]
+
+
+@pytest.mark.parametrize("empty", [(prices, "quarter_end_closes"), (ownership, "split_factors_13f")])
+def test_prices_that_cannot_be_read_judge_no_dollars_3149(builder, monkeypatch, empty):
+    """Both reads answer ``{}`` when the prices store is away. That is no verdict, and it is not kept as one."""
+    builder["totals"] = {"UTZ": {Q1: _held(2.0, 960.0, 51)}}
+    store.sync()
+    builder["totals"], builder["stamp"] = {"AAA": {Q1: _held(1.0, 10.0, 9)}}, "build-2"
+    rawstore.atomic(lambda tx: tx.execute(f"DELETE FROM {store.META} WHERE key = ?", [store.CARRIED_KEY]), db=store.DB)
+    with monkeypatch.context() as m:
+        m.setattr(*empty, lambda *a: {})
+        assert store.sync()[0]["UTZ"][Q1]["value"] == 960.0
+        assert store.stored_stamp(key=store.CARRIED_KEY) is None
+    assert store.sync()[0]["UTZ"][Q1]["value"] is None, "the same build, looked at again"
+    builder["stamp"] = "build-3"
+    with monkeypatch.context() as m:
+        m.setattr(*empty, lambda *a: {})
+        assert store.sync()[0]["UTZ"][Q1]["value"] is None, "the last verdict stays"
