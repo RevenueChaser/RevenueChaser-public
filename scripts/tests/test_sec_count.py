@@ -77,10 +77,10 @@ def test_only_the_four_quarters_of_the_year_itself_are_added_up(tmp_path):
     ends = ("2023-12-30", "2024-03-30", "2024-06-29", "2024-09-28", "2024-12-28", "2025-03-29", "2025-06-28", "2025-09-27",
             "2026-01-03")
     rows = {("net_income", "quarterly", end): 25 for end in ends} | {("net_income", "annual", ends[-1]): 100}
-    _, listed = _compare(tmp_path / "all", {"1": rows}, {"1": {**rows, ("net_income", "annual", ends[-1]): 200}})
+    _, listed = _compare(tmp_path / "all", {"1": rows}, {"1": {**rows, ("net_income", "annual", ends[-1]): 130}})
     assert listed == {("1", "annual", ends[-1]): ("changed", "year off")}
     less = {k: v for k, v in rows.items() if k != ("net_income", "quarterly", ends[-1])}
-    _, listed = _compare(tmp_path / "less", {"1": less}, {"1": {**less, ("net_income", "annual", ends[-1]): 200}})
+    _, listed = _compare(tmp_path / "less", {"1": less}, {"1": {**less, ("net_income", "annual", ends[-1]): 130}})
     assert listed == {("1", "annual", ends[-1]): ("changed", "")}
 
 
