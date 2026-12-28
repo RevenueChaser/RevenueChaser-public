@@ -77,7 +77,7 @@ class Writer:
         """One answer and the ``(provider, model)`` that wrote it. ``kw`` is the chat clients' own, without ``model``."""
         kw.pop("model", None)
         if self.held:                   # the caller has no turn for EVREN: a call now would run beside the reader that has it
-            raise llm_jobs.PeakHours(self.held)
+            raise llm_jobs.Held(self.held)
         if not self.moved:
             patience = {"capacity_attempts": CAPACITY_ATTEMPTS} \
                 if self.main[0] == "evren" and self.backup is not None and not closed(*self.backup) else {}

@@ -81,6 +81,14 @@ class BudgetSpentError(DeepSeekError):
         super().__init__(f"DeepSeek call skipped: {reason}.")
 
 
+class WriterHeldError(BudgetSpentError):
+    """A run that may ask no writer now (``core.llm_backup``): nothing was sent, and ``reason`` is the whole message."""
+
+    def __init__(self, reason: str):
+        self.reason = reason
+        RuntimeError.__init__(self, reason)
+
+
 class PeakHoursError(RuntimeError):
     """Raised instead of calling the API during peak billing hours."""
 

@@ -196,7 +196,7 @@ def test_a_run_started_for_a_busy_evren_asks_nobody_when_its_backup_refuses(chos
                       (lambda m: m.setattr(settings_store, "overrides", lambda board: {}), "no backup is chosen")):
         with monkeypatch.context() as m:
             shut(m)
-            with pytest.raises(llm_jobs.PeakHours, match=f"EVREN is busy with another run and .*{why}"):
+            with pytest.raises(llm_jobs.BudgetSpent, match=f"^EVREN is busy with another run and .*{why}"):
                 llm_backup.Writer(NEWS.id, evren_busy=True).ask("s", "u")
     assert main.asked == backup.asked == []
 

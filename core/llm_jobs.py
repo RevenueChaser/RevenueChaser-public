@@ -29,13 +29,13 @@ from dataclasses import dataclass
 from revenuechaser.core import llm_spend, llm_writers, settings_store
 
 #: The shared exception surface of a writer call. EVREN's classes subclass these, so a job catches these names
-#: and names no provider. ``PeakHours`` is raised by the paid writer's off-peak gate only, and
+#: and names no provider. ``Held`` is a ``BudgetSpent``: the run may ask no writer now. ``PeakHours`` is raised by the paid writer's off-peak gate only, and
 #: ``BudgetSpent`` by its money gate (``core.llm_spend``, #166); both mean nothing was sent. They are resolved on
 #: first use (PEP 562), so reading the registry — the Settings card does, on every page — never imports a chat
 #: client and its HTTP stack.
 _ERRORS = {"Error": "DeepSeekError", "AuthError": "DeepSeekAuthError",
            "TransientError": "DeepSeekTransientError", "PeakHours": "PeakHoursError",
-           "BudgetSpent": "BudgetSpentError"}
+           "BudgetSpent": "BudgetSpentError", "Held": "WriterHeldError"}
 
 
 def __getattr__(name: str):

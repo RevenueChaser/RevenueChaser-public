@@ -175,6 +175,17 @@ def test_a_busy_evren_sends_the_run_to_the_backup_with_the_backups_own_limit(wri
     assert "labelled by deepseek deepseek-v4-flash-think" in notes[0] and "the backup writer, because EVREN is busy" in notes[0]
 
 
+def test_a_busy_evren_and_a_refusing_backup_leave_the_headlines_with_a_note(writer, backup, monkeypatch):
+    from revenuechaser.app import runners
+    notes = []
+    monkeypatch.setattr(runners.ledger, "add_note", notes.append)
+    monkeypatch.setattr(deepseek, "peak_blocked", lambda now=None: True)
+    _headlines(ROWS)
+    runners.run_news_sentiment(evren_busy=True)
+    assert writer.asked == backup.asked == [] and _stored() == {}
+    assert "stopped: EVREN is busy with another run and the DeepSeek API is off-peak only" in notes[0]
+
+
 def test_a_failing_evren_is_not_counted_against_the_run_and_each_row_names_its_model(writer, backup):
     asked = writer.complete
 
