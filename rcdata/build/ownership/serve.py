@@ -960,22 +960,23 @@ OWNERS = [("cusip", "TEXT"), ("gvkey", "TEXT"), ("iid", "TEXT"), ("efffrom", "DA
 def _owners(con: duckdb.DuckDBPyConnection) -> None:
     """``_owners(cusip, gvkey, iid, efffrom, effthru)`` (TEMP): every security Compustat gives each CUSIP, now or
     before, with the dates of its identifier history; a security's own CUSIP with no dated row has none (NULL: any
-    period). A Canadian or when-issued line of the same security (``01C`` beside ``01``) is no owner of its own: it
-    made two of one, so 1,787 delisted names stayed unnamed (#3149: PXD, HES, FL, BIPC)."""
+    period). A Canadian or when-issued line beside another line of the same company (``01C`` beside ``01``) is no owner
+    of its own: it made two of one, so 1,787 delisted names stayed unnamed (#3149: PXD, HES, FL, BIPC). One that is the
+    company's only line of the CUSIP is an owner (#3171)."""
     security = wrds.parquet_files(wrds.SEC_IDHIST.name, "security")
     history = wrds.parquet_files(wrds.SEC_IDHIST.name, "sec_idhist")
     _empty(con, "_owners", OWNERS)
     if history:
         con.execute(f"INSERT INTO _owners SELECT DISTINCT upper(itemvalue), gvkey, iid, efffrom, effthru "
-                    f"FROM {common.files_sql(history)} WHERE upper(item) = 'CUSIP' AND itemvalue IS NOT NULL "
-                    f"AND NOT regexp_matches(coalesce(iid, ''), ?)", [ticker_history._NOISE_IID.pattern])
+                    f"FROM {common.files_sql(history)} WHERE upper(item) = 'CUSIP' AND itemvalue IS NOT NULL")
     if security:
         con.execute(f"""INSERT INTO _owners SELECT DISTINCT upper(s.cusip), s.gvkey, s.iid, NULL, NULL
-            FROM {common.files_sql(security)} s WHERE s.cusip IS NOT NULL
-            AND NOT regexp_matches(coalesce(s.iid, ''), ?) AND NOT EXISTS (
+            FROM {common.files_sql(security)} s WHERE s.cusip IS NOT NULL AND NOT EXISTS (
                 SELECT 1 FROM _owners o WHERE o.cusip = upper(s.cusip) AND o.gvkey = s.gvkey
-                                         AND o.iid IS NOT DISTINCT FROM s.iid)""",
-                    [ticker_history._NOISE_IID.pattern])
+                                         AND o.iid IS NOT DISTINCT FROM s.iid)""")
+    con.execute("""DELETE FROM _owners WHERE regexp_matches(coalesce(iid, ''), $1) AND (cusip, gvkey) IN (
+        SELECT (cusip, gvkey) FROM _owners WHERE NOT regexp_matches(coalesce(iid, ''), $1))""",
+                [ticker_history._NOISE_IID.pattern])
 
 
 def _figi(con: duckdb.DuckDBPyConnection) -> None:
