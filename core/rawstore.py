@@ -1636,6 +1636,24 @@ MANIFEST: dict[str, dict] = {
 }
 
 
+def _daily_record_of(scores: str) -> dict:
+    """The entry of a board's daily record (#3019): the columns of its score table, one row a name and session, plus what
+    they came from. Read off the score table's entry, so a new score column is recorded from its first day. Additive (no
+    schema bump; the ``forecast_outcomes`` precedent). The writer is ``core/board_record.py``."""
+    spec = MANIFEST[scores]
+    return {
+        "db": spec["db"], "history": True, "history_mode": "session_snapshot", "key": ["session_date", "ticker"],
+        "columns": ["session_date DATE", *(c.replace(" PRIMARY KEY", "") for c in spec["columns"]),
+                    "security_id TEXT", "cik TEXT", "rule_version TEXT", "code_commit TEXT", "builds JSON",
+                    "run_id TEXT", "recorded_at DOUBLE", "PRIMARY KEY (session_date, ticker)"],
+        "kind": "tabular", "write": "append", "sources": [],
+    }
+
+
+MANIFEST.update(swing_record=_daily_record_of("swing_scores"), fundamentals_record=_daily_record_of("fundamentals_scores"),
+                ag_record=_daily_record_of("ticker_scores"))
+
+
 def table_names() -> list[str]:
     return sorted(MANIFEST)
 
