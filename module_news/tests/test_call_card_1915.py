@@ -235,6 +235,7 @@ def test_the_newest_call_stored_under_the_companys_own_quarter_is_not_an_older_o
 def test_a_call_of_one_of_two_older_quarters_is_an_older_call_without_a_date_2719(store):
     store["calendar"] = {"fiscal_year_end_month": 9, "latest_report_date": date(2026, 11, 5), "latest_label": "2026Q4",
                          "latest_period_end": date(2026, 9, 30)}
+    store["reported"] = [{"period_end": date(2025, 9, 30), "report_date": date(2025, 11, 6)}]
     store["turns"] = [{"quarter": "2025Q4", "content": "We look to the first quarter 2026."}]
     store["release"] = [{"filing_date": date(2026, 11, 5), "text": "ACME Reports Third Quarter 2026 Results"}]
     store["reads"]["1"] = _row("1", _answer(), acc="ACME:2025Q4")
