@@ -276,7 +276,7 @@ WMB = {"OperatingIncomeLoss": 4_350, "CostsAndExpenses": 7_600}      # its own l
 def test_a_larger_contract_figure_alone_does_not_replace_revenues(contract, lines, accn):
     def revenue(contract, lines, accn=None):
         tags = {t: [_year(v, 2025, accn)] for t, v in {CONTRACT: contract, **lines}.items()}
-        whole = [_year(v, y) for y, v in ((10_907, 2023), (10_503, 2024), (11_950, 2025))]
+        whole = [_year(v, y) for v, y in ((10_907, 2023), (10_503, 2024), (11_950, 2025))]
         return _revenue({"Revenues": whole, **tags})["2025"]
     assert revenue(contract, lines, accn) == 11_950
     assert revenue(98_954, {"GrossProfit": 86_054, "CostOfRevenue": 12_900}) == 98_954
@@ -366,7 +366,7 @@ def test_a_sign_that_the_next_report_put_right_stays_right():
     (95_123, 95_123, 98_765, "NetIncomeLoss"),                    # equal, and 4 % from the cumulative figures
     (43_751, 43_751, -20_000, "Revenues"),                        # Marwynn: a revenue is never below zero
     (114_193, 114_193, 0, "NetIncomeLoss"),                       # a shell: its cumulative figures say nothing
-    (12_841, 12_841, 9_876, "AmortizationOfIntangibleAssets"),    # Oncotelic: the same charge every quarter
+    (12_841, 12_841, 9_876, "DepreciationDepletionAndAmortization"),   # Oncotelic: the same charge each quarter
 ])
 def test_a_quarter_that_only_differs_from_the_cumulative_figures_stays(quarter, first, second, tag):
     assert _profit(*_half(first, second), _second(quarter), tag=tag)["2026-06-30"] == quarter
