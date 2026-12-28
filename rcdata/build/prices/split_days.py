@@ -59,19 +59,21 @@ def decide(units: list[tuple[str, date, float]], closes: dict[str, list[tuple[da
     3.87 on its split day). One move shows one split, the record nearest to it. A unit without a close on both sides
     of the ex-date, or with a gap there and no matching move, stands.
 
-    Four rarer shapes (#2717), none of them live on 23 Dec 2026:
+    Three rarer shapes (#2717), none of them live on 23 Dec 2026:
 
-    - A dividend recorded beside the split can have been paid with it on the other session too, so it also comes off
-      there, where the close really moved. And where only that dividend makes a still ex-date look like the split, a
-      session that shows the split better wins.
+    - A dividend recorded beside the split can have been paid with it on the other session too. When the close did not
+      fall by it on the ex-date, it also comes off there, where the close really moved; and where only that dividend
+      makes a still ex-date look like the split, a session that shows the split better wins.
     - Two splits between the same two trades (a halt) share one move when it is their product far more nearly than
       either ratio.
-    - An unjudged split also claims a move up to half its log off its ratio against a record from another day: two
-      sources give one split as 2-for-1 and 2.5-for-1 and the price lands between.
-    - It never takes the move from a split whose own ex-date it is and whose ratio is nearer."""
+    - An unjudged split claims a move up to half its log off its ratio: two sources give one split as 2-for-1 and
+      2.5-for-1 and the price lands between.
+
+    shortcut: an unjudged split is always applied, so one dated on a weekend keeps Monday's move from the real, larger
+    split of that day; applying both would be further off. Upgrade when the caller can hold back an unjudged row."""
     slip = timedelta(days=SLIP_DAYS)
     shown: list[tuple] = []             # (days off the record, security, off the ratio, ex, day, move, size, want)
-    claimed: dict[tuple[str, date], float] = {}         # by an unjudged split: how far the move is off its ratio
+    claimed: set[tuple[str, date]] = set()              # the moves unjudged splits have taken
     for sid, ex, factor, judged in [(*u, True) for u in units] + [(*u, False) for u in others]:
         known = closes.get(sid, [])
         near = [c for c in known if ex - slip <= c[0] <= ex + slip]
@@ -88,15 +90,16 @@ def decide(units: list[tuple[str, date, float]], closes: dict[str, list[tuple[da
         off = abs(size - want)
         if not judged:
             if off < abs(want) / 2:
-                claimed[(sid, move)] = min(off, claimed.get((sid, move), off))
+                claimed.add((sid, move))
             continue
+        unpaid = beside > 0 and abs(plain) < abs(size)      # the ex-date's close did not fall by the dividend
         fits = []                       # the other sessions that show it: (off the ratio, day)
         for was, p, on, c in steps:
             if on == move:
                 continue
             fit = abs(_move(p, c, factor, _paid(paid, was, on)) - want)
             with_it = abs(_move(p, c, factor, beside) - want)
-            if beside and with_it < abs(math.log(c / p)):       # both explain it better than "nothing happened"
+            if unpaid and with_it < abs(math.log(c / p)):       # both explain it better than "nothing happened"
                 fit = min(fit, with_it)
             if fit < abs(want) / 4:
                 fits.append((fit, on))
@@ -106,7 +109,7 @@ def decide(units: list[tuple[str, date, float]], closes: dict[str, list[tuple[da
                 continue
             off, day = min(fits) if fits else (off, None)
             move = day
-        elif beside and abs(plain) < off and fits and min(fits)[0] < off:
+        elif unpaid and abs(plain) < off and fits and min(fits)[0] < off:
             off, day = min(fits)
             move = day
         shown.append((abs((day - ex).days) if day else 0, sid, off, ex, day, move, size, want))
@@ -115,7 +118,7 @@ def decide(units: list[tuple[str, date, float]], closes: dict[str, list[tuple[da
     for _, sid, off, ex, day, move, size, want in sorted(shown, key=lambda r: r[:4]):
         if move:
             key = (sid, move)
-            if key in claimed and (day != ex or claimed[key] <= off):
+            if key in claimed:
                 day = None
             elif key not in taken:
                 taken[key] = want

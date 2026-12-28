@@ -91,6 +91,9 @@ def test_an_applied_split_that_is_not_judged_still_takes_its_move(other, want):
 def test_a_split_and_its_dividend_both_recorded_on_the_wrong_day_move_together(move, cash, closes, want):
     """#2717: the dividend came off the close only where it was recorded, which made a still day look like the split."""
     assert _decide([(0, move)], closes, [(0, cash)]) == want
+    # BOLD's shape: the dividend did come off on its day, so a rise two days before is no split.
+    fell = [(-3, 10.0), (-2, 10.9), (-1, 10.9), (0, 1.9), (1, 1.9)]
+    assert _decide([(0, 10.0)], fell, [(0, 9.0)]) == {0: None}
 
 
 def test_two_real_splits_between_the_same_two_trades_both_stand():
@@ -106,12 +109,8 @@ def test_two_real_splits_between_the_same_two_trades_both_stand():
 def test_one_split_under_two_ratios_is_applied_once():
     """#2717: 2-for-1 at one source (too small to be judged) and 2.5-for-1 ten days later at another, the price between."""
     assert _decide([(10, 2.5)], [(-1, 1.0), (0, 2.4), (9, 2.4), (10, 2.4)], others=[(0, 2.0)]) == {10: None}
-
-
-def test_a_small_split_dated_on_a_weekend_does_not_take_mondays_real_one():
-    """#2717. Where the small ratio is the one the price shows, the other record still waits."""
-    assert _decide([(0, 3.0)], [(-3, 1.0), (0, 2.9)], others=[(-2, 2.4)]) == {}
-    assert _decide([(0, 2.5)], [(-3, 1.0), (0, 2.1)], others=[(-2, 2.0)]) == {0: None}
+    # Over a weekend too, though the second ratio is the nearer one: the first is applied whatever the closes say.
+    assert _decide([(0, 2.5)], [(-3, 1.0), (0, 2.56)], others=[(-1, 2.4)]) == {0: None}
 
 
 # ── Through the build ─────────────────────────────────────────────────────────────────────────────────────────

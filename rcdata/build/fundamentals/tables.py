@@ -515,9 +515,10 @@ def _earnings_reported(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
 #: a release more than 120 days late is missed. The same bound marks a Compustat ``rdq`` as not a release day: an
 #: ``rdq`` past it is the 10-K's filing day (#1414 G-7, measured 4 Dec 2026: 839 such pairs, 62 % of them Q4).
 SEC_REPORT_DAYS = 120
-#: With no usable ``rdq``, a release up to this many days before the quarter's own 10-Q or 10-K is the report, and an
-#: earlier one an announcement ahead of it (#3080: CTVA 1 Oct 2025, reported 4 Nov; RICK 13 Jan 2026, reported 7 May).
-REPORT_FILING_DAYS = 10
+#: With no usable ``rdq``, a first release within ``EARLY_DAYS`` after the quarter's end is an announcement ahead of the
+#: report when another stands within ``REPORT_FILING_DAYS`` before the quarter's own 10-Q or 10-K (#3080: CTVA 1 Oct
+#: 2025, reported 4 Nov; RICK 13 Jan 2026, reported 7 May). A later first release is the report, whatever follows it.
+EARLY_DAYS, REPORT_FILING_DAYS = 15, 10
 
 
 def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
@@ -526,9 +527,10 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     **The 8-K item 2.02 release day is the truth for a past quarter**: its event day (``filing_item.report_date``),
     not its filing day, which lags it in 18 % of the 155k item 2.02 rows. Per Compustat quarter (``wrds/fundq``):
     the 2.02 release within ``SEC_REPORT_DAYS`` after the quarter's end that lies nearest Compustat's ``rdq`` is served
-    as ``sec/filings``. With no usable ``rdq`` it is the first release within ``REPORT_FILING_DAYS`` before the
-    quarter's own 10-Q or 10-K, however late that was filed, unless Compustat dates another quarter there (a day off
-    counts); the first release of all only when none stands there (#3080). With no such release, ``rdq`` is served as
+    as ``sec/filings``. With no usable ``rdq`` it is the first release; but one within ``EARLY_DAYS`` after the
+    quarter's end gives way to the first within ``REPORT_FILING_DAYS`` before the quarter's own 10-Q or 10-K, however
+    late that was filed, unless Compustat dates another quarter there (a day off counts; #3080). With no such release,
+    ``rdq`` is served as
     ``wrds/fundq``, unless it is more than ``SEC_REPORT_DAYS`` after the quarter's end (then it is the 10-K's day,
     not the release's, and the quarter is left to the fills below). Where the release and ``rdq`` name the same day
     the row stays Compustat's (94 % of pairs).
@@ -564,7 +566,9 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         beside AS (
             SELECT o.cik, o.period_end, k.day FROM own o JOIN k ON k.cik = o.cik AND k.day > o.period_end
                    AND k.day BETWEEN o.filed - INTERVAL {REPORT_FILING_DAYS} DAY AND o.filed
-            WHERE NOT EXISTS (SELECT 1 FROM q x WHERE x.cik = o.cik AND abs(date_diff('day', x.rdq, k.day)) <= 1)),
+            WHERE NOT EXISTS (SELECT 1 FROM q x WHERE x.cik = o.cik AND abs(date_diff('day', x.rdq, k.day)) <= 1)
+              AND EXISTS (SELECT 1 FROM k e WHERE e.cik = o.cik AND e.day > o.period_end
+                          AND e.day <= o.period_end + INTERVAL {EARLY_DAYS} DAY)),
         r AS (
             SELECT q.*, k.day, k.source_as_of AS k_as_of, k.fetched_at AS k_fetched, k.run_id AS k_run
             FROM qn q LEFT JOIN (SELECT k.*, b.period_end AS reports FROM k LEFT JOIN beside b USING (cik, day)) k

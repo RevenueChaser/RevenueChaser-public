@@ -155,20 +155,20 @@ def test_a_release_beside_a_very_late_10q_dates_its_quarter():
     tables._report_history(con)
     assert [(r[1], r[2]) for r in _served(con)] == [(date(2025, 12, 31), date(2026, 5, 7)),
                                                     (date(2026, 3, 31), date(2026, 5, 20))]
-    # What the rule must leave: a release some days before its 10-Q with another 8-K 2.02 after it; a late 10-Q with no
-    # release beside it; and one filed in the days of the next quarter's results, which are not this quarter's.
+    # What the rule must leave: a release weeks after the quarter's end with another 8-K 2.02 beside the 10-Q; a late
+    # 10-Q with no release beside it; and one filed in the days of the next quarter's results, not this quarter's.
     con = _con([("012141", "2025-09-30", None), ("012142", "2025-08-31", None), ("005567", "2025-07-31", None),
                 ("005567", "2025-10-31", "2025-12-17")], [])
-    for cik, day in ((MSFT, "2025-10-29"), (MSFT, "2025-11-03"), (ORCL, "2025-09-09"),
-                     (HEI, "2025-08-25"), (HEI, "2025-12-16")):
+    for cik, day in ((MSFT, "2025-10-20"), (MSFT, "2025-11-03"), (ORCL, "2025-09-09"),
+                     (HEI, "2025-08-10"), (HEI, "2025-12-16")):
         _release(con, cik, day, day)
     _report(con, MSFT, "2025-09-30", "2025-11-04")
     _report(con, ORCL, "2025-08-31", "2025-11-20")
     _report(con, HEI, "2025-07-31", "2025-12-18")
     tables._report_history(con)
     assert {(r[0], r[1]): r[2] for r in _served(con)} == {
-        (MSFT, date(2025, 9, 30)): date(2025, 10, 29), (ORCL, date(2025, 8, 31)): date(2025, 9, 9),
-        (HEI, date(2025, 7, 31)): date(2025, 8, 25), (HEI, date(2025, 10, 31)): date(2025, 12, 16)}
+        (MSFT, date(2025, 9, 30)): date(2025, 10, 20), (ORCL, date(2025, 8, 31)): date(2025, 9, 9),
+        (HEI, date(2025, 7, 31)): date(2025, 8, 10), (HEI, date(2025, 10, 31)): date(2025, 12, 16)}
 
 
 def test_an_rdq_past_the_window_is_the_10k_day_and_is_not_served_g7():
