@@ -109,6 +109,8 @@ def test_a_renamed_company_has_its_whole_history_under_its_newest_symbol(store):
 
     june, sept, sister = (Q2, "594918104"), (Q3, NOBODY), (Q2, "G29183103")
     assert names() == [(*june, "VAYLQ"), (*sept, "VAYLQ")]
+    # a symbol that starts after the last served quarter: the guard of an earlier company's quarters does not see it
+    assert names(("888001", "01", "VAYX", date(2026, 11, 1))) == [(*june, "VAYLQ"), (*sept, "VAYLQ")]
     # a listed name's symbol today: the September quarter has no name at all, as before
     assert names(renamed="WFC") == [(*june, "VAYL")]
     # another company had the symbol in the June quarter, and gave it up before 888001 took it
@@ -182,6 +184,16 @@ def test_a_canadian_line_that_is_the_only_owner_names_its_cusip(store):
     _serve()
     assert _served("SELECT DISTINCT ticker, map_source FROM sec13f_cusip_map WHERE cusip = ?", NOBODY) == [
         ("VAYC", "compustat/owner")]
+
+
+def test_a_companys_own_canadian_line_does_not_refuse_its_listed_name(store):
+    """#3171: the spine holds the CUSIP under 888001/01 and Compustat gives it to that company's line 01C alone."""
+    _owned_by_vayl(NOBODY, ("01C",))
+    with duckdb.connect(str(serving.live_path("spine"))) as con:
+        con.execute("INSERT INTO security (ticker, gvkey, iid, cusip) VALUES ('VAYT', '888001', '01', ?)", [NOBODY])
+    _serve()
+    assert _served("SELECT DISTINCT ticker, map_source FROM sec13f_cusip_map WHERE cusip = ?", NOBODY) == [
+        ("VAYT", "spine/security")]
 
 
 def test_a_canadian_line_of_another_company_is_an_owner(store):

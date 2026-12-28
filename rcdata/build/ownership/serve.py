@@ -956,6 +956,11 @@ def _splits(con: duckdb.DuckDBPyConnection) -> None:
 SP_TICKER = ("(SELECT * FROM _sp_security WHERE ticker IS NOT NULL "
              "QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY gvkey IS NULL, gvkey, iid, cusip) = 1)")
 
+# ``_owners`` row ``o`` is the spine's security ``s`` itself, or the Canadian or when-issued line of its company that alone
+# owns the CUSIP (``_owners``): no other company's claim, so it refuses no name (#3171).
+_OWN_LINE = (f"(o.gvkey = s.gvkey AND (o.iid IS NOT DISTINCT FROM s.iid "
+             f"OR regexp_matches(coalesce(o.iid, ''), '{ticker_history._NOISE_IID.pattern}')))")
+
 OWNERS = [("cusip", "TEXT"), ("gvkey", "TEXT"), ("iid", "TEXT"), ("efffrom", "DATE"), ("effthru", "DATE")]
 
 
@@ -1549,13 +1554,13 @@ class OwnershipServe:
                    [("cusip", "TEXT"), ("period", "DATE"), ("ticker", "TEXT")])
         # The current CUSIP has no period of its own: it is refused for a period in which Compustat's dated history
         # gives the CUSIP to another security (or gives it with no dates), as a reused CUSIP would be (#236).
-        _by_period(con, periods, "_m_cur", """SELECT * FROM (
+        _by_period(con, periods, "_m_cur", f"""SELECT * FROM (
             WITH s AS (SELECT cusip, min(ticker) AS ticker, min(gvkey) AS gvkey, min(iid) AS iid FROM _sp_security
                        WHERE cusip IS NOT NULL GROUP BY ALL HAVING count(DISTINCT ticker) = 1)
             SELECT c.cusip, c.period, s.ticker,
                    s.gvkey IS NOT NULL AND EXISTS (
                        SELECT 1 FROM _owners o WHERE o.cusip = c.cusip
-                       AND NOT (o.gvkey = s.gvkey AND o.iid IS NOT DISTINCT FROM s.iid)
+                       AND NOT {_OWN_LINE}
                        AND (o.efffrom IS NULL OR o.efffrom <= c.period)
                        AND (o.effthru IS NULL OR c.period <= o.effthru)) AS refused
             FROM _cp c JOIN s ON s.cusip = c.cusip WHERE c.period = ?)""",
@@ -1588,10 +1593,10 @@ class OwnershipServe:
                                      AND (t.valid_from IS NULL OR t.valid_from <= w.period)
                                      AND (t.valid_to IS NULL OR w.period < t.valid_to)
                        GROUP BY ALL HAVING count(DISTINCT t.tic) = 1),
-                 -- #3198: a renamed security is one name over its whole history, the newest, as a listed one is; its
-                 -- symbol of the period only where the newest is refused below (SGMO beside SGMOQ)
+                 -- #3198: a renamed security is one name over its whole history, the newest of the served span, as a
+                 -- listed one is; its symbol of the period only where the newest is refused below (SGMO, SGMOQ)
                  newest AS (SELECT gvkey, iid, arg_max(tic, (coalesce(valid_from, DATE '1900-01-01'), tic)) AS tic
-                            FROM _sp_tic GROUP BY ALL),
+                            FROM _sp_tic, span WHERE valid_from IS NULL OR valid_from <= span.hi GROUP BY gvkey, iid),
                  c AS (SELECT cusip, period, gvkey, iid, no_cur, tic, false AS renamed FROM d
                        UNION ALL
                        SELECT d.cusip, d.period, d.gvkey, d.iid, d.no_cur, n.tic, true
@@ -1613,8 +1618,7 @@ class OwnershipServe:
         con.execute(f"""CREATE OR REPLACE TEMP TABLE _m_figi AS
             SELECT f.cusip, f.ticker, s.gvkey, s.iid,
                    s.gvkey IS NOT NULL AND EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip)
-                   AND NOT EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip AND o.gvkey = s.gvkey
-                                   AND o.iid IS NOT DISTINCT FROM s.iid) AS refused
+                   AND NOT EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip AND {_OWN_LINE}) AS refused
             FROM (SELECT cusip, min(ticker) AS ticker FROM _figi WHERE ticker IN (SELECT ticker FROM _sp_security)
                   GROUP BY cusip HAVING count(DISTINCT ticker) = 1) f
             JOIN {SP_TICKER} s ON s.ticker = f.ticker""")
