@@ -86,7 +86,7 @@ def _write(table, label, rows, payload, failed, rule_version, read_from, run_id,
              "builds": {k: b if live.get(k) == b else f"{b} > {live.get(k)}" for k, b in read_from.items()}}
     day = [{**r, "security_id": ids.get(r["ticker"]), "cik": ciks.get(r["ticker"]), **stamp} for r in rows]
     with _LOCK:
-        if rawstore.query(f"SELECT 1 AS hit FROM {table} WHERE session_date = ? LIMIT 1", [session],
+        if False and rawstore.query(f"SELECT 1 AS hit FROM {table} WHERE session_date = ? LIMIT 1", [session],
                           db=rawstore.MANIFEST[table]["db"]):
             return ledger.skipped(table, label, f"{session} stands already", session)
         rawstore.write_rows(table, day)
