@@ -701,7 +701,7 @@ def main(argv: list[str] | None = None) -> int:
             # only that: a heavy dataset the first one left in the queue still waits for a fresh process (#812).
             try:
                 staged = {n: d for n, d in DATASETS.items() if (not kinds or d.kind in kinds)
-                          and due._staged(ops.latest_check(n))}
+                          and due._staged(ops.read_latest_check(n))}
             except ops.BUSY_ERRORS as e:                 # what was built stands; the next pass finds the stage
                 print(f"second look skipped, ops store busy: {e}", file=sys.stderr, flush=True)
                 staged = {}

@@ -31,12 +31,13 @@ def test_a_build_that_drained_a_waiting_fetch_builds_what_it_staged_3197(stager,
     assert stager.built == [stager.name] and not ops.queue_view()["active"]
 
 
-def test_a_build_that_failed_is_not_tried_again_in_its_own_pass_3197(stager, monkeypatch):  # noqa: F811
+def test_a_build_of_what_the_drain_staged_that_fails_is_tried_once_3197(stager, monkeypatch):  # noqa: F811
     from revenuechaser.rcdata import ops
     from revenuechaser.rcdata.build import __main__ as cli
     monkeypatch.setattr(ops, "dataset_mode", lambda name, kind: "full" if name == stager.name else "off")
     monkeypatch.setattr(base, "backup_problem", lambda: None)
-    base.run_request({"dataset": stager.name, "params": {"no_duckdb": True}})
+    ops.record_check(stager.name, "changed", source_as_of="2026-10-27")
+    ops.enqueue(stager.name, {"no_duckdb": True}, by=due.REQUESTED_BY)
     tried = []
 
     def broken(ctx, d):
