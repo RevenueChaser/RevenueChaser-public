@@ -43,12 +43,12 @@ test('the tabs: Database, Fetch/Health, Logs, Appearance and formats on the top 
   await page.goto('/?view=settings');
 
   const rows = page.locator('[data-rc="board-tabs"] button');
-  await expect(rows).toHaveText(['Database', 'Fetch/Health', 'Logs', 'Appearance', 'Currency and number format']);
+  await expect(rows).toHaveText(['Database', 'Data sources', 'Fetch/Health', 'Logs', 'Appearance', 'Currency and number format']);
   // Settings has no toolbar: its row of buttons is the tabs, on one line (VD1)
   const tops = await rows.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().top));
   expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(0.5);
   // a first visit opens the Grafana frame
-  await expect(rows.nth(1)).toHaveAttribute('aria-current', 'page');
+  await expect(rows.nth(2)).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('[data-rc="grafana-rc"] iframe')).toBeVisible();
 
   await rows.nth(0).click();
@@ -56,11 +56,11 @@ test('the tabs: Database, Fetch/Health, Logs, Appearance and formats on the top 
   await expect(page.locator('[data-rc="settings-lookup"]')).toBeVisible();
 
   // Logs frames Grafana's Logs RC group, not the Jobs one (#2190)
-  await rows.nth(2).click();
+  await rows.nth(3).click();
   await expect(page.locator('[data-rc="grafana-rc-logs"] iframe')).toHaveAttribute('src', /:3000\/d\/logs\/logs\?theme=\w+&part=rc&kiosk$/);
   await expect(page.locator('[data-rc="grafana-rc"]')).toHaveCount(0);
 
-  await rows.nth(3).click();
+  await rows.nth(4).click();
   await expect(page.locator('[data-rc="theme-switch"]')).toBeVisible();
 
   await page.goto('/?view=settings&page=formats');

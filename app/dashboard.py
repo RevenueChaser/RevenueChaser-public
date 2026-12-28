@@ -41,6 +41,7 @@ from . import jobs
 from . import logview
 from . import runview
 from .number_check import checks as number_check
+from .source_test import checks as source_test
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("dashboard")
@@ -3180,6 +3181,17 @@ def api_number_check():
     except Exception as exc:                # noqa: BLE001 - an unreadable ops store is an answer, not a 500
         logger.warning("number check: %s", exc)
         return jsonify(ok=False, error=type(exc).__name__)
+
+
+@app.route("/api/source-test")
+def api_source_test():
+    """How far the sources of one kind of data agree (``app/source_test/checks.py``, #3290), for v2's Settings, Data sources. Read
+    from the ops store only: nothing is compared here, and no ticker or provider value is in it."""
+    try:
+        return jsonify(ok=True, **source_test.report())
+    except Exception as exc:                # noqa: BLE001 - an unreadable ops store is an answer, not a 500
+        logger.warning("source test: %s", exc)
+        return jsonify(ok=False, error=type(exc).__name__), 503
 
 
 @app.route("/api/logs")

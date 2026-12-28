@@ -305,6 +305,13 @@ know its datasets until its due step has run, so it takes them in the drain rath
   served files and the boards' written pages, repairs nothing, and writes only this result, into the ops store. A repair of a
   wrong number adds its check as one reader and one row of `TRUTHS`. home-server's Grafana Home reads the route.
 
+- **`GET /api/source-test`** (#3290): `{ok, ran, kinds: [{key, name, rule, unit, state, share, compared, tested, why, candidates,
+  sources: [{name, role, rhythm, note, reference, has, of, compared, share, closest}]}]}`, how often two providers of the same
+  kind of data give the same answer. `app/source_test/checks.py` (`python -m revenuechaser.app.source_test`; no timer yet)
+  compares their stored bytes, asks no provider and writes only this result, into the ops store. Counts and shares only: no
+  ticker and no provider value. `state` is `agree` from 95 %, `look` from 80 %, `differ` below, or `not tested`; `why` says
+  what stopped the last run, whose earlier result then stands. v2's Settings, Data sources shows it.
+
 ### The needs routes (#290, renamed in #329)
 
 Read-only HTTP over `rcdata.needs`, the layer a board asks for a named need by (`needs.ask(need)`). They call no
