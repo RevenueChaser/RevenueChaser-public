@@ -107,6 +107,40 @@ def test_a_dropped_day_that_was_the_reports_day_keeps_its_card(ask):
     assert ask(rows, reported=[_result(out)]) == [], "no filing stands by the result"
 
 
+def test_the_10q_that_follows_the_release_does_not_move_the_card_again(ask):
+    """Release and 8-K on the 15th, the 10-Q a week later: the card stood on the 15th until the 10-Q came."""
+    out, later = date(2026, 12, 15), date(2026, 12, 22)
+    days, paper = (out, later, MON), [("10-Q", later, PERIOD)]
+    told = [("8-K", out, None)]
+    for filed in (told, [*told, *paper]):
+        (day, item), = ask([_row(MON, period=PERIOD)], days=days, filed=[("10-Q", date(2026, 8, 10), date(2026, 6, 30)), *filed], reported=[_result(out)])
+        assert (day, item["filed_form"]) == (out, stored_inputs.RESULT)
+    (day, item), = ask([_row(MON, period=PERIOD)], days=days, filed=paper, reported=[_result(out)])
+    assert (day, item["filed_form"]) == (later, "10-Q"), "no 8-K stands by the stored day, the 10-Q's own day is sure"
+
+
+def test_an_early_estimates_8k_does_not_stand_by_a_result_near_the_calendars_day(ask):
+    """The 8-K of the 8th told an estimate; the report's own of the 16th is not in the store yet."""
+    out, passed = date(2026, 12, 14), date(2026, 12, 16)
+    filed = [("10-Q", date(2026, 8, 10), date(2026, 6, 30)), ("8-K", date(2026, 12, 8), None)]
+    assert [d for d, _ in ask([_row(passed, period=PERIOD)], days=(out, passed), filed=filed, reported=[_result(out)])] == [passed]
+
+
+def test_the_days_asked_for_do_not_decide_whether_a_row_was_dropped(ask):
+    """The newest snapshot lists somebody on the 24th and the 29th; asked from the 28th on, nobody stands before the dropped day."""
+    for days in ((TODAY, MON, TUE), (MON, TUE)):
+        assert ask([_row(MON, stamp=OLD)], days=days) == []
+
+
+def test_a_listed_share_class_is_not_read_as_dropped(ask):
+    """Two tickers of one company on one day, the calendar still lists one: the paper of its own day keeps the card there."""
+    out, passed = date(2026, 12, 14), date(2026, 12, 16)
+    between = [_row(d, cik="8", ticker="ZQYY", stamp=date(2026, 12, 11)) for d in (date(2026, 12, 11), date(2026, 12, 23))]
+    rows = [_row(passed, period=PERIOD), _row(passed, stamp=date(2026, 12, 9), period=PERIOD, ticker="ZQAB"), *between]
+    got = ask(rows, days=(out, passed, TODAY), filed=[("6-K", out, None), ("6-K", passed, None)], reported=[_result(out)])
+    assert [d for d, _ in got] == [passed]
+
+
 def test_the_paper_nearer_to_the_calendars_day_keeps_the_card_there(ask):
     """The stored day is two days early; the 8-K of the calendar's own day says so."""
     out, passed = date(2026, 12, 14), date(2026, 12, 16)

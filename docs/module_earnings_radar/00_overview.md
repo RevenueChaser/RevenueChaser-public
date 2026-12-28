@@ -115,17 +115,20 @@ calendar day is still ahead counts as coming, also when such an 8-K is out: it c
 **Which calendar rows make a card (#2830).** Only a row the calendar's newest snapshot that covers its day still lists
 (`core/earnings_dates.py`; Welcome, News and the screeners read the same rule). A dropped day gives a card only where the store
 shows that the report is out. A coming row closes, and its card moves to the day the report came out, when a 10-Q, 10-K, 20-F or
-40-F of the awaited period is filed, or when a result of that period is stored and a filing stands by it: the stored
-day alone can be a guess. A company that filed a 10-Q or 10-K in the last three years needs one, or an 8-K with results, within ten
-days of the result and filed before the calendar's day; any other a 20-F or 40-F within three days of it, or a 6-K, once the filing
-lists reach past the third session after the calendar's day and hold no 6-K nearer to that day. The card stays on the report's day after
-the calendar's day has passed. A dropped day speaks against nothing, and a result on that very day keeps the card there; the company's
-row of another period does not count as the same report. A 6-K alone closes nothing: the stored filing list names no item and no period for it.
+40-F of the awaited period is filed, or when a result of that period is stored and a filing stands by it: the stored day alone
+can be a guess. A company that filed a 10-Q or 10-K in the last three years needs one, or an 8-K with results, within ten days
+of the result (three where the calendar's day is within ten too), and the nearest of them is from before the calendar's day; any
+other a 20-F or 40-F within three days of it, or a 6-K, once the filing lists reach past the third session after the calendar's
+day and hold no 6-K as near to that day or nearer. The card stays on the report's day after the calendar's day has passed. A
+10-Q that follows the release by days moves the card no further when an 8-K with results stands by the stored day. A dropped day
+speaks against nothing, and a result on that very day keeps the card there, as does one stored for a day after it; a failed read
+of the filings shows no dropped day, because most of them never were a report; the company's row of another period does not
+count as the same report. A 6-K alone closes nothing: the stored filing list names no item and no period for it.
 
 **Which stored results a card shows (#2830, `module_earnings_radar/results.py`).** Not one of exactly 0 against an estimate of
-0.05 or more, and not the same result and estimate under two quarters reported less than 50 days apart. A result whose estimate is on
-another share basis stays without the estimate. A result of a 10-Q filer without an 8-K with
-results, 10-Q, 10-K, 6-K, 20-F or 40-F within ten days stays and has a dashed edge.
+0.05 or more, and not the same result and estimate under two quarters reported less than 50 days apart. A result whose estimate
+is on another share basis stays without the estimate. A result of a 10-Q filer without an 8-K with results, 10-Q, 10-K, 6-K,
+20-F or 40-F within ten days stays and has a dashed edge.
 
 ## Sector Classification
 

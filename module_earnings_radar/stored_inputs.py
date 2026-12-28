@@ -158,15 +158,17 @@ def _believable_results(ciks, since: date) -> dict[str, list[dict]]:
 
 def _awaited_results(rows, filed: dict, today: date, dropped=frozenset()) -> dict[tuple[str, date], tuple[date, str, None]]:
     """``{(cik, calendar day): (result day, RESULT, None)}`` of the calendar ``rows`` whose awaited period has a stored result (#2830; avo,
-    27 Dec 2026): a foreign company's 6-K cannot be read, its result is stored all the same. A 10-Q or 10-K in ``filed`` goes before
-    it; a 20-F or 40-F, which often follows weeks later, only where it is not the later one.
+    27 Dec 2026): a foreign company's 6-K cannot be read, its result is stored all the same. An earlier filing in ``filed`` goes before
+    it; a 10-Q or 10-K, which can follow the release by weeks, also where it is the later one and no 8-K with results stands by the result:
+    without that the card would leave the release's day when the 10-Q comes.
 
     The result is believable, came at least ``OWN_REPORT_DAYS`` after the period's end (a nearer one is the period before under a
     wrong label) and before the calendar's day, which is at most ``SAME_PERIOD_DAYS`` after that end (a later one can be the next
     report under an old label). It holds before the calendar's day and after it alike.
 
     The stored day of a result can be a guess or an older quarter's (27 Dec 2026: EH, ALAR and SJ), so a filing has to stand by it:
-    for a company that files 10-Qs or 10-Ks the one of :func:`_report_filings` nearest to it, from before the calendar's day; for any
+    for a company that files 10-Qs or 10-Ks the one of :func:`_report_filings` nearest to it, from before the calendar's day, and within
+    ``WITH_REPORT_DAYS`` where that day is near too (an early estimate's 8-K can lie as near as the report's); for any
     other a 20-F or 40-F within ``WITH_REPORT_DAYS``, or a 6-K once the filing lists reach past as many sessions after the calendar's
     own day and hold none that lies nearer to that day. Any news comes with a 6-K, so until then it does not say that the report is out.
 
@@ -177,8 +179,8 @@ def _awaited_results(rows, filed: dict, today: date, dropped=frozenset()) -> dic
     waits = {}
     for r in rows:
         day, awaited = _as_date(r["report_date"]), _as_date(r.get("fiscal_period_end"))
-        until, form, _ = filed.get((str(r.get("cik")), day), (day, None, None))
-        if r.get("cik") and awaited and awaited + span <= today and (day - awaited).days <= SAME_PERIOD_DAYS and form not in US_FORMS:
+        until = filed.get((str(r.get("cik")), day), (day,))[0]
+        if r.get("cik") and awaited and awaited + span <= today and (day - awaited).days <= SAME_PERIOD_DAYS:
             waits[str(r["cik"]), day] = (awaited, until)
     if not waits:
         return {}
@@ -195,6 +197,8 @@ def _awaited_results(rows, filed: dict, today: date, dropped=frozenset()) -> dic
             return {}
         ciks, near = {cik for cik, _ in found}, timedelta(days=WITH_REPORT_DAYS)
         files = _report_filings(ciks, min(found.values()) - timedelta(days=US_FILER_DAYS))
+        told = {(str(f["cik"]), _as_date(f.get("filing_date"))) for f in market_read.filing_items(ciks & files.keys(), "8-K", min(found.values()) - near)
+                if f.get("item") == "2.02" and f.get("filing_date")}
         foreign: dict[tuple[str, bool], set[date]] = {}
         for form in FOREIGN_FORMS:
             for f in market_read.filing_items(ciks - files.keys(), form, min(found.values()) - near):
@@ -208,8 +212,10 @@ def _awaited_results(rows, filed: dict, today: date, dropped=frozenset()) -> dic
     def stands(cik: str, day: date, reported: date) -> bool:
         gone = (cik, day) in dropped
         if cik in files:
+            if filed.get((cik, day), ("", ""))[1] in US_FORMS and not any(c == cik and abs(f - reported) <= near for c, f in told):
+                return False
             paper = min(files[cik], key=lambda f: (abs(f - reported), -f.toordinal()))
-            return abs(paper - reported) <= span and (gone or paper < day)
+            return abs(paper - reported) <= (span if gone or day - reported > span else near) and (gone or paper < day)
         years, papers = foreign.get((cik, False), ()), foreign.get((cik, True), ())
         if any(abs(f - reported) <= near and (gone or f < day) for f in years):
             return True
@@ -422,7 +428,8 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
     except Exception as exc:  # noqa: BLE001 - a Fetch must never fail on the store
         _note_once("earnings_event", exc)
         return {}, None
-    asked = [r for r in rows if _as_date(r.get("report_date")) is not None and _as_date(r["report_date"]) >= min(wanted)]
+    gone = {id(r) for r, _ in superseded_rows(rows, today)}          # over all rows: the days asked for must not decide it
+    asked = [r for r in rows if id(r) not in gone and _as_date(r.get("report_date")) is not None and _as_date(r["report_date"]) >= min(wanted)]
     used, as_of = calendar_rows(asked, today)
     if not used:
         _note_once("earnings_event")
@@ -436,7 +443,8 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
     used += _no_longer_listed(rows, used, today)
     waiting = [r for r, _ in used]
     filed = reports_already_filed(waiting, today)
-    filed |= _awaited_results(waiting, filed, today, {(str(r.get("cik")), _as_date(r["report_date"])) for r in waiting[listed:]})
+    keys = [(str(r.get("cik")), _as_date(r["report_date"])) for r in waiting]
+    filed |= _awaited_results(waiting, filed, today, set(keys[listed:]) - set(keys[:listed]))      # another share class can still be listed
     results = results_before_filing(waiting, filed)
     seen = report_evidence(waiting, _second_calendar(rows, used, today), today)
     placed: set[tuple[str, date]] = set()
