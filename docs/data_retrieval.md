@@ -115,8 +115,9 @@ route's own `/refresh` address.
 On the three screener boards (Asymmetric Growth, Swing Potential, Fundamentals) a Refresh, and a plain load that
 has to rebuild a missing artifact, read the **stored** universe only (#145): with none stored the board says
 *No stored universe yet. The identity build writes it*, and nothing starts a job from a GET. Only a Fetch writes
-`ticker_scores`, `swing_scores`/`swing_gates` and `fundamentals_scores`/`fundamentals_gates`; a Refresh writes
-`.cache/` only. A Fetch that scores nothing ends with the reason as its job message.
+`ticker_scores`, `swing_scores`/`swing_gates` and `fundamentals_scores`/`fundamentals_gates`, and once a session the
+day's record (`ag_record`, `swing_record`, `fundamentals_record`); a Refresh writes `.cache/` only. A Fetch that scores
+nothing ends with the reason as its job message.
 Swing and Fundamentals run the same scan body, `core/screen_common.run_screen` (#147): universe, identity-type
 exclusion, quote prefilter, the `MAX_PHASE2` shortlist, a thread pool over the tickers, then the payload and, on a
 Fetch, the score tables. A ticker whose row raises is counted as `compute_error` in `data_quality.dropped` and the
