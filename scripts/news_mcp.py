@@ -77,7 +77,9 @@ TOOLS = [
                     "newest first, each with the same fixed fields (tone, driver, macro, rates, most_named, "
                     "surprise, watch). Every field carries the value, the sentence it came from and that "
                     "headline's id, so a reading can be checked against the tape. A field no headline supported "
-                    "is absent. Reads stored rows only; it calls no model.",
+                    "is absent. headlines is the number read and headlines_now the number the hour holds now; an hour "
+                    "read again after late headlines keeps its earlier reading in first. Reads stored rows only; it "
+                    "calls no model.",
      "inputSchema": {"type": "object", "properties": {
          "hours": {"type": "integer", "description": f"How far back to read, 1 to {MAX_READ_HOURS}. "
                                                      f"Default {DEFAULT_READ_HOURS}."}}}},

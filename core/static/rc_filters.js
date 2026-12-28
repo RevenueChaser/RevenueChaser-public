@@ -629,8 +629,12 @@
   }
 
   /* ── type-ahead combobox (ARIA 1.2 editable combobox, list autocomplete) ─ */
+  // Another share class of the row (``also``: BRK-B on the BRK-A row, #3053) ranks as its own ticker does.
   function rank(r, q) {
-    var t = (r.ticker || "").toLowerCase(), n = (r.name || "").toLowerCase();
+    return Math.min.apply(null, [r.ticker].concat(r.also || []).map(function (t) { return rankOne(t, r, q); }));
+  }
+  function rankOne(ticker, r, q) {
+    var t = (ticker || "").toLowerCase(), n = (r.name || "").toLowerCase();
     if (t === q) return 0;
     if (t.indexOf(q) === 0) return 1;
     if (t.indexOf(q) > 0) return 2;

@@ -741,6 +741,8 @@ def _serving_facts(now: datetime | None = None
             if kind == "prices" and "price_bar_daily" in names and now is not None:
                 tables["price_bar_daily"]["sessions"] = _cached_sample(
                     "price_bar_daily#sessions", now, lambda name, c=con: _session_counts(c))
+                tables["price_bar_daily"]["starts"] = _cached_sample(
+                    "price_bar_daily#starts", now, lambda name, c=con: _session_starts(c))
             if kind == "prices" and "wrds_price_diff" in names:
                 # The table keeps every report (one per comparison and ``as_of``); the card shows the newest.
                 cur = con.execute("SELECT * FROM wrds_price_diff "
@@ -952,6 +954,18 @@ def _session_counts(con) -> dict[str, dict[str, int]]:
     5 Nov 2026, same 29 680 groups and same total of 39 186 044 either way -- 10.6 s and 8.0 s with the DISTINCT,
     2.0 s and 2.2 s without it.
     """
+    return _by_set(con, "price_bar_daily")
+
+
+def _session_starts(con) -> dict[str, dict[str, int]]:
+    """``{session: {set: names}}``: how many names have their first stored bar on each session. Summed up to a day it is
+    how many names could have a price that day, which is what the calendar measures the day against: a session of 2016
+    cannot hold the companies listed since (#3064)."""
+    return _by_set(con, "(SELECT security_id, min(session_date) AS session_date FROM price_bar_daily GROUP BY 1)")
+
+
+def _by_set(con, bars: str) -> dict[str, dict[str, int]]:
+    """The rows of ``bars`` (``security_id``, ``session_date``) counted by session and by the spine's tier set."""
     from revenuechaser.rcdata.build import base
     from revenuechaser.rcdata.build.prices import serving as prices_serving
     spine = serving.live_path("spine")
@@ -973,7 +987,7 @@ def _session_counts(con) -> dict[str, dict[str, int]]:
                     f"CASE WHEN tier = 'B' AND security_type IN ({fund}) THEN 'E' WHEN tier = 'B' THEN 'R' "
                     "ELSE tier END "
                     "AS s FROM rc_spine.security WHERE tier IN ('A', 'B', 'C', 'D')) "
-                    "SELECT b.session_date, coalesce(sets.s, '-'), count(*) FROM price_bar_daily b "
+                    f"SELECT b.session_date, coalesce(sets.s, '-'), count(*) FROM {bars} b "
                     "LEFT JOIN sets USING (security_id) GROUP BY 1, 2 ORDER BY 1, 2").fetchall()
             except duckdb.Error:
                 rows = None
@@ -983,7 +997,7 @@ def _session_counts(con) -> dict[str, dict[str, int]]:
                 except duckdb.Error:            # already gone with the file: the connection is closed per render
                     pass
     if rows is None:
-        rows = con.execute("SELECT session_date, '-', count(*) FROM price_bar_daily "
+        rows = con.execute(f"SELECT session_date, '-', count(*) FROM {bars} b "
                            "GROUP BY 1 ORDER BY 1").fetchall()
     out: dict[str, dict[str, int]] = {}
     for day, key, n in rows:
@@ -1655,6 +1669,7 @@ def collect(now: datetime | None = None) -> dict:
         # where each dataset sits, and every serving table's row count and newest day.
         "universe": (spine_counts or {}).get("universe_sets"),
         "sessions": (facts.get("price_bar_daily") or {}).get("sessions") or {},
+        "session_starts": (facts.get("price_bar_daily") or {}).get("starts") or {},
         "storage": _storage(),
         # How each kind's live file was last built, for the Serving builds card (#446 step 8).
         "builds": builds,

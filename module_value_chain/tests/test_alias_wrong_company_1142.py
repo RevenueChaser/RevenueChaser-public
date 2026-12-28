@@ -31,6 +31,15 @@ SPINE = aliases.spine_names([
     {"ticker": "AMKR", "name": "Amkor Technology Inc"},
     {"ticker": "MCK", "name": "McKesson Corporation"},
     {"ticker": "BTOC", "name": "Armlogi Holding Corp"},
+    {"ticker": "CPA", "name": "Copa Holdings, S.A."},
+    {"ticker": "KPEA", "name": "Kun Peng International Ltd."},
+    {"ticker": "CAPS", "name": "Capstone Holding Corp."},
+    {"ticker": "VIK", "name": "Viking Holdings Ltd"},
+    {"ticker": "TWI", "name": "Titan International Inc"},
+    {"ticker": "EG", "name": "Everest Group, Ltd."},
+    {"ticker": "MOMO", "name": "Hello Group Inc."},
+    {"ticker": "ESE", "name": "ESCO Technologies Inc."},
+    {"ticker": "HCKT", "name": "The Hackett Group, Inc."},
 ])
 
 
@@ -42,6 +51,20 @@ def test_a_kind_of_counterparty_is_no_company(name):
 @pytest.mark.parametrize("name", ["Rafael Technologies", "STEMCELL Technologies"])
 def test_a_name_whose_own_words_differ_is_another_company(name):
     assert aliases.resolve(name, SPINE) is None
+
+
+@pytest.mark.parametrize("name", ["COPASA", "Kunpeng", "STEMCELL", "Rafael", "Capstone", "Viking", "Titan", "Everest",
+                                  "Hello", "ESCO", "Hackett", "Samsung shipyard"])
+def test_a_bare_name_another_company_shares_has_no_ticker(name):
+    """#2999: each of these stood in a filing for a company that is not the listed one."""
+    assert aliases.resolve(name, SPINE) is None
+
+
+@pytest.mark.parametrize("name,ticker", [("Viking Holdings Ltd", "VIK"), ("Rafael Holdings", "RFL"),
+                                         ("Everest Group", "EG"), ("The Hackett Group, Inc.", "HCKT"),
+                                         ("Copa Holdings, S.A.", "CPA"), ("Samsung", "SSNLF")])
+def test_the_listed_company_s_own_name_still_resolves(name, ticker):
+    assert (aliases.resolve(name, SPINE) or {}).get("ticker") == ticker
 
 
 def test_a_registrant_two_name_words_away_is_reachable_by_its_full_name_only():

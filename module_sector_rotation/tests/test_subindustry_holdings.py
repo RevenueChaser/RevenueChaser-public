@@ -62,6 +62,17 @@ class TestTree:
         (xom,) = {i["industry"]: i for i in sector_industry_tree()["Energy"]}["Oil & Gas Integrated"]["holdings"]
         assert xom["weight"] == 100.0
 
+    def test_a_company_with_two_share_classes_counts_once(self, rawstore_tmp_db, monkeypatch):
+        # #3047: GOOG and GOOGL each stood at Alphabet's whole cap, 34.21 % each of XLC's list
+        from revenuechaser.core import spine_reads
+        universe_store.put([{"ticker": t, "name": t, "sector": "Communication Services",
+                             "industry": "Media & Entertainment", "market_cap": 1.0} for t in ("GOOG", "GOOGL", "META")])
+        caps = {"GOOG": (1600.0, 3400.0), "GOOGL": (1800.0, 3400.0), "META": (600.0, 600.0)}
+        monkeypatch.setattr(spine_reads, "latest_market", lambda tickers: {
+            t: {"ticker": t, "price": 1.0, "market_cap": caps[t][0], "issuer_market_cap": caps[t][1]} for t in tickers})
+        (media,) = sector_industry_tree()["Communication Services"]
+        assert {m["ticker"]: m["weight"] for m in media["holdings"]} == {"GOOGL": 45.0, "GOOG": 40.0, "META": 15.0}
+
     def test_the_tree_is_two_levels_not_three(self, rawstore_tmp_db):
         _seed_universe()
         for industry in sector_industry_tree()["Technology"]:

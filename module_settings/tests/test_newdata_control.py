@@ -117,6 +117,13 @@ def test_names_per_session_are_counted_per_tier_set_of_the_spine(market_roots):
         "2026-10-27": {"A": 1}, "2026-10-28": {"A": 1, "E": 1, "R": 1, "C": 1, "-": 1}}
 
 
+def test_a_name_starts_on_its_first_stored_session(market_roots):
+    """#3064: no session could read as filled, because a day of 2016 was measured against the names of today."""
+    _spine([("AAA", "A", "operating", "g1", "01"), ("ETF", "B", "etp", "g2", "01")])
+    _bars([("g1:01", "2026-10-27"), ("g1:01", "2026-10-28"), ("g2:01", "2026-10-28")])
+    assert newdata.collect(NOW)["session_starts"] == {"2026-10-27": {"A": 1}, "2026-10-28": {"E": 1}}
+
+
 def test_no_prices_file_means_no_sessions(market_roots):
     assert newdata.collect(NOW)["sessions"] == {}
 

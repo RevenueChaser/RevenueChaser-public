@@ -93,4 +93,4 @@ GOLDEN_CONFIG = {
 
 def test_the_rule_and_its_version_are_the_golden_ones():
     assert freeze.effective_config() == GOLDEN_CONFIG
-    assert config.SELECTION_VERSION == 1 and freeze.model_version() == "1+6da2b9a2"
+    assert config.SELECTION_VERSION == 2 and freeze.model_version() == "2+6da2b9a2"

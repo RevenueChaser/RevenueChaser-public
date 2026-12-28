@@ -12,6 +12,7 @@ import copy
 import pytest
 
 import revenuechaser.module_financials.run as fm
+from revenuechaser.module_financials import v2_split
 from revenuechaser.module_financials.engines import _inputs
 from revenuechaser.module_financials.engines.comps_engine import NM, run_comps
 from revenuechaser.module_financials.engines.dcf_engine import run_dcf
@@ -41,6 +42,43 @@ def test_a_peer_with_non_positive_ebitda_reads_nm_and_leaves_the_percentile(fina
     assert len(res["peers"]) == 3                           # the row is not dropped
     assert res["multiples"]["ev_ebitda"]["count"] == 2      # and it is not in the percentile
     assert res["multiples"]["ev_ebitda"]["p50"] == pytest.approx(9.0)
+
+
+# ── a peer whose enterprise value is not positive has no EV multiple (#3055) ───────────────────────────
+def _with_a_cash_rich_peer(t):
+    """RICH holds more cash than its market cap plus debt, and earns money: BODI's case on SCI's card."""
+    return {"enterpriseValue": {"RICH": -6.4, "ZERO": 0.0}.get(t, 900.0), "ebitda": 14.2 if t == "RICH" else 100.0,
+            "totalRevenue": 300.0, "trailingPE": 18.0}
+
+
+def test_a_peer_with_a_negative_enterprise_value_reads_nm_and_does_not_move_the_median(financials):
+    res = run_comps(financials, ["AAA", "RICH", "ZERO", "BBB"], fetch_info=_with_a_cash_rich_peer)
+    rows = {r["ticker"]: r for r in res["peers"]}
+    for peer in ("RICH", "ZERO"):
+        assert rows[peer]["ev_ebitda"] == NM and rows[peer]["ev_revenue"] == NM
+        assert rows[peer]["pe"] == pytest.approx(18.0)          # its P/E says nothing about its cash
+    assert res["multiples"]["ev_ebitda"]["count"] == 2 and res["multiples"]["ev_ebitda"]["p50"] == pytest.approx(9.0)
+    assert res["multiples"]["ev_revenue"]["count"] == 2 and res["multiples"]["ev_revenue"]["p50"] == pytest.approx(3.0)
+    assert res["multiples"]["pe"]["count"] == 4
+
+
+def test_a_company_whose_only_peer_has_a_negative_enterprise_value_gets_no_ev_value(financials):
+    implied = run_comps(financials, ["RICH"], fetch_info=_with_a_cash_rich_peer)["implied"]
+    assert implied["ev_ebitda"] is None and implied["per_share_ev_ebitda"] is None
+    assert implied["ev_revenue"] is None and implied["per_share_ev_revenue"] is None
+    assert implied["per_share_pe"] is not None
+
+
+def test_both_pages_name_the_peers_left_out_for_their_enterprise_value(financials):
+    def pages(peers):
+        res = run_comps(financials, peers, fetch_info=_with_a_cash_rich_peer)
+        v1 = build_report_html({"ticker": "TEST", "financials": financials, "modules": {"comps": res}, "warnings": []})
+        return v1, " ".join(b["text"] for b in v2_split._comps(res) if b["kind"] == "text")
+
+    for page in pages(["AAA", "RICH", "ZERO"]):
+        assert "enterprise value is zero or below (more cash than market cap plus debt): RICH, ZERO." in page
+    for page in pages(["AAA", "BBB"]):
+        assert "enterprise value is zero or below" not in page
 
 
 # ── a loss-making target gets no implied value, and the run says why (review MUST-1) ──────────────────

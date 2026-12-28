@@ -272,7 +272,7 @@ def test_news_reads_and_asks_ibkr_for_one_stock_and_starts_no_pass():
         d = proxy.decide("POST", path, LOGIN)
         assert d.status == 403 and d.klass is proxy.RouteClass.GUARDED, path
     # The board's Fetch, its passes and the windowed reads belong to the timers and to v1.
-    for path in ("/run/module_news", "/run/module_news/refresh", "/run/news_headlines", "/run/news_earnings", "/api/news/events",
+    for path in ("/run/module_news", "/run/module_news/refresh", "/run/news_headlines", "/api/news/events",
                  "/api/news/reading", "/api/news/ticker", "/api/news/ticker/A/B"):
         for method in ("GET", "POST"):
             assert proxy.decide(method, path, LOGIN).status == 404, path

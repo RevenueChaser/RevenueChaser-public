@@ -15,7 +15,7 @@ def _fmt_value(sub: dict) -> str:
         return "Yes" if v else "No"
     if unit == "pair_pct":
         a, b = v if isinstance(v, (tuple, list)) else (None, None)
-        return f"{_pct(a)} → {_pct(b)}"
+        return f"{_pct(b)} → {_pct(a)}"  # the rule holds this year first; an arrow reads from last year on (#3085)
     if unit == "pct":
         return _pct(v)
     if unit == "usd":

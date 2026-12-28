@@ -58,6 +58,15 @@ describe('Value Chain data', () => {
     expect(rowOf(rows, 'brk.b')?.ticker).toBe('BRK-B');
   });
 
+  it("finds a company's row by its other share class (#3053)", () => {
+    const rows = [{ ticker: 'BRKR', name: 'BRUKER' }, { ticker: 'BRK-A', name: 'BERKSHIRE', also: ['BRK-B'] }];
+    const spine = [{ ticker: 'BRK-B', name: 'BERKSHIRE' }];
+    expect(rowOf(rows, 'BRK.B')?.ticker).toBe('BRK-A');
+    expect(pickerList(rows, rows, spine, 'BRK-B', 'BRKR')).toEqual({ suggestions: [{ id: 'BRK-A', label: 'BRK-A', detail: 'BERKSHIRE' }], foot: [] });
+    // a class with a row of its own is that row
+    expect(rowOf([...rows, { ticker: 'BRK-B', name: 'BERKSHIRE' }], 'BRK-B')?.ticker).toBe('BRK-B');
+  });
+
   it('writes the sync day as v1 does, and says when there was none (VC1)', () => {
     expect([syncText('2026-12-09T03:22:13'), syncText('2026-12-09'), syncText(null), syncText('soon')]).toEqual([
       'Wednesday, December 09, 2026', 'Wednesday, December 09, 2026', 'no sync yet', 'soon',

@@ -1577,21 +1577,6 @@ def run_news_x_follow(uw=None) -> dict | None:
     return {"counts": {"read": got["read"], "stored": got["stored"], "refused": 0}}
 
 
-def run_news_earnings(uw=None) -> Path:
-    """The News board's earnings pass (#886; hourly with News Fetch and Sunday 09:00): the shown week's report day of every watch-list name, from the
-    stored Alpha Vantage calendar (``fundamentals.earnings_event``), into ``boards/news.duckdb``, then the page.
-
-    Store-only, no provider call. Queued by ``RC-News-Earnings-Weekly`` every Sunday 09:00 Amsterdam, and by the
-    board's own Fetch, so a Fetch never shows last week's days.
-    """
-    from revenuechaser.module_news import earnings, report
-    out = earnings.build(run_id=run_id())
-    ledger.add_note("News earnings: the watch lists or the store could not be read; the stored week is kept"
-                    if out.get("kept") else
-                    f"News earnings: {out['names']} watch-list names report in the week of {out['week_start']}")
-    return report.render()
-
-
 def run_news_sentiment(uw=None) -> None:
     """The News board's sentiment pass (avo 13 Dec 2026): the job ``news.sentiment``'s writer (Settings; EVREN by
     default) reads the non-X headlines that have no label under the current prompt and the labels are stored in
@@ -1620,7 +1605,8 @@ def run_news_reading(uw=None, allow_paid: bool = False) -> None:
 
     Store-only apart from the one model call: the headlines are already in ``boards/news.duckdb`` and no provider
     is fetched. Queued by ``RC-News-Reading-Hourly`` every hour at :20, past the 5-minute headline pass of the
-    hour's turn. Nothing here is a failed job — an hour with no headline, a paid writer and a gate that did not
+    hour's turn. An hour that got enough late headlines is read a second time, beside its first reading (#3044).
+    Nothing here is a failed job — an hour with no headline, a paid writer and a gate that did not
     answer are each a note, because the pass runs 24 times a day and the shell alerts every job message.
     """
     from revenuechaser.module_news import reading
@@ -1646,6 +1632,14 @@ def run_news_reading(uw=None, allow_paid: bool = False) -> None:
         if out["unsourced"]:
             note += f"; {len(out['unsourced'])} dropped for want of a source sentence: " + "; ".join(out["unsourced"])
         ledger.add_note(note)
+    for _start, end in reading.second_pending():     # after the first readings, so they never wait for it (#3044)
+        said = "News reading, second" + time.strftime(" (hour to %H:00 UTC)", time.gmtime(end))
+        out = reading.run(run_id=run_id(), window_end=end, second=True)      # never on a paid writer
+        if out["error"]:
+            ledger.add_note(f"{said}: the writer did not answer ({out['error']})")
+            return None
+        if out["stored"]:
+            ledger.add_note(f"{said}: {out['stored']} of {len(reading.FIELDS)} fields stored from {out['headlines']} headlines")
     return None
 
 

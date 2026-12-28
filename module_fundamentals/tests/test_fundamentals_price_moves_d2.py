@@ -25,4 +25,4 @@ def test_a_missing_change_stays_none(monkeypatch):
 
 def test_the_card_draws_the_changes_under_the_price():
     html = render_fundamental_dashboard(pipeline.build_payload([], run_stats={}))
-    assert "function priceMoves(c)" in html and "usd(c.price) + priceMoves(c)" in html
+    assert "function priceMoves(c)" in html and "price(c.price) + priceMoves(c)" in html
