@@ -5,7 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { forgetTickerNames } from '../components/tickers';
 import { defaults } from '../screener/filters';
 import { SHARED_KEY } from '../screener/filterState';
-import sample from './oipd.sample.json';
+import { plain } from './data';
+import raw from './oipd.sample.json';
 import odds from './odds.sample.json';
 import OipdScreen from './OipdScreen';
 
@@ -13,12 +14,14 @@ import OipdScreen from './OipdScreen';
  * SPY stands for the name v1 opens on, with ALDR's numbers. */
 const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(structuredClone(body)) } as Response);
 type Route = [when: RegExp, body: unknown, status?: number];
-const SPY = { ...sample.aldr, ticker: 'SPY', sub: sample.aldr.sub.replace('ALDR', 'SPY') };
+/** What the screen writes for the answers of the sample. */
+const sample = plain(raw);
+const SPY = { ...raw.aldr, ticker: 'SPY', sub: sample.aldr.sub.replace('ALDR', 'SPY') };
 const ROUTES: Route[] = [
-  [/\/api\/oipd\/v2\?ticker=ALDR(&refresh=1)?$/, sample.aldr],
-  [/\/api\/oipd\/v2\?ticker=CASK(&refresh=1)?$/, sample.thin],
-  [/\/api\/oipd\/v2\?ticker=BRIO(&refresh=1)?$/, sample.noquote],
-  [/\/api\/oipd\/v2\?ticker=DUNE(&refresh=1)?$/, sample.nochain],
+  [/\/api\/oipd\/v2\?ticker=ALDR(&refresh=1)?$/, raw.aldr],
+  [/\/api\/oipd\/v2\?ticker=CASK(&refresh=1)?$/, raw.thin],
+  [/\/api\/oipd\/v2\?ticker=BRIO(&refresh=1)?$/, raw.noquote],
+  [/\/api\/oipd\/v2\?ticker=DUNE(&refresh=1)?$/, raw.nochain],
   [/\/api\/oipd\/v2(\?(ticker=SPY)?&?(refresh=1)?)?$/, SPY],
   [/\/api\/oipd\/v2\?ticker=ZZZZ$/, { ...sample.nochain, ticker: 'ZZZZ', error: 'ZZZZ is not on the option list nor in the newest served chain.' }],
   [/\/api\/oipd\/odds$/, odds],
@@ -85,20 +88,26 @@ it('the fan and each expiry: tabs, eight figures, three charts, quantiles and Gr
   await settled('ALDR');
   expect(document.querySelector('[aria-label="Market-implied price fan"]')?.textContent).toMatch(/median.*spot.*5–95%.*25–75%/);
   const days = screen.getByRole('group', { name: 'Expiry' });
-  expect(within(days).getAllByRole('button').map((b) => b.textContent)).toEqual(['12-31 9d', '03-20 88d', '05-21 150d', '07-15 205d']);
+  expect(within(days).getAllByRole('button').map((b) => b.textContent)).toEqual(['31 Dec · 9d', '20 Mar · 88d', '21 May · 150d', '15 Jul · 205d']);
   const one = part('oipd-expiry') as HTMLElement;
-  expect(within(one).getByRole('heading', { level: 2 }).textContent).toBe('2026-12-31 · 9 days · forward 103.53 · 16 strikes');
+  expect(within(one).getByRole('heading', { level: 2 }).textContent).toBe('31 Dec 2026 · 9 days · forward 103.53 · 16 strikes');
   for (const label of ['Density by price at expiry', 'Cumulative probability by price at expiry', 'Implied volatility by log strike over forward'])
     expect(within(one).getByLabelText(label)).toBeTruthy();
   expect(one.querySelectorAll('.rc-op-figures > div')).toHaveLength(8);
   expect(one.textContent).not.toContain('statistics unreliable');
   expect(part('oipd-past-quotes')).toBeNull();
-  press('05-21 150d');
+  press('21 May · 150d');
   expect(one.textContent).toContain('density clipped 118.24%: statistics unreliable');
   expect(one.querySelector('.rc-op-figures')?.hasAttribute('data-muted')).toBe(true);
   await waitFor(() => expect(window.location.search).toContain('expiry=2027-05-21'));
-  press('12-31 9d');
+  press('31 Dec · 9d');
   await waitFor(() => expect(window.location.search).not.toContain('expiry='));
+});
+
+it('days and short codes are written out; the ids stay', () => {
+  expect(plain({ date: '2026-12-31', sync: 'Tuesday, December 22, 2026 EOD', line: 'OI as of 2026-12-22', asof: '2026-12-22' })).toEqual(
+    { date: '2026-12-31', sync: 'Tuesday, December 22, 2026, at the close', line: 'open interest as of 22 Dec 2026', asof: '2026-12-22' },
+  );
 });
 
 it('an expiry whose 5% or 95% point lies outside its quoted strikes says which end (#2773)', async () => {
@@ -106,19 +115,19 @@ it('an expiry whose 5% or 95% point lies outside its quoted strikes says which e
   await settled('ALDR');
   expect(part('oipd-past-quotes')?.textContent).toMatch(/^The 5% point lies below the lowest quoted strike used \(76\)/);
   expect(document.querySelector('[aria-label="Density by price at expiry"]')?.textContent).toContain('PDF past the quotes');
-  press('07-15 205d');
+  press('15 Jul · 205d');
   expect(part('oipd-past-quotes')?.textContent).toMatch(/^The 5% and 95% points lie outside the quoted strikes used \(70 to 145\)/);
 });
 
 it('reads the odds of a typed price at once, from the share price on (IP6)', async () => {
   open('&ticker=ALDR');
   await settled('ALDR');
-  const box = screen.getByRole('spinbutton', { name: 'P(S < X)' }) as HTMLInputElement;
+  const box = screen.getByRole('spinbutton', { name: 'Chance of ending below' }) as HTMLInputElement;
   expect(box.value).toBe('103.42');
-  expect(document.querySelector('output')?.textContent).toMatch(/^P\(S < 103.42\) = \d+\.\d% · P\(S > 103.42\) = \d+\.\d%$/);
+  expect(document.querySelector('output')?.textContent).toMatch(/^Below 103.42: \d+\.\d% · above 103.42: \d+\.\d%$/);
   const before = document.querySelector('output')?.textContent;
   fireEvent.change(box, { target: { value: '95' } });
-  expect(document.querySelector('output')?.textContent).toMatch(/^P\(S < 95\)/);
+  expect(document.querySelector('output')?.textContent).toMatch(/^Below 95: /);
   expect(document.querySelector('output')?.textContent).not.toBe(before);
   fireEvent.change(box, { target: { value: '' } });
   expect(document.querySelector('output')?.textContent).toBe('Enter a price to read the implied odds.');
@@ -242,7 +251,7 @@ it('no share price and no fan: a dash, an empty price box and a sentence, never 
   await settled('ALDR');
   expect(document.body.textContent).toContain('Every fitted expiry is flagged, so no fan is drawn.');
   expect(part('oipd-expiry')?.textContent).toContain('below —');
-  expect((screen.getByRole('spinbutton', { name: 'P(S < X)' }) as HTMLInputElement).value).toBe('');
+  expect((screen.getByRole('spinbutton', { name: 'Chance of ending below' }) as HTMLInputElement).value).toBe('');
 });
 
 it('an address that holds no ticker opens the first name and says so', async () => {

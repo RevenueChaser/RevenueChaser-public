@@ -1,7 +1,7 @@
 /** The numbers of the Implied Probability screen. v1 (`module_oipd/report.py`, its page script) is the input:
  * `v1.test.ts` runs v1's own functions beside these. Every other word comes from the server. */
 import type { ChartBody, SeriesSpec } from '../board/envelope';
-import { MISSING } from '../format/format';
+import { MISSING, plainDays, wordsOf } from '../format/format';
 import type { FilterMeta, FilterRow } from '../screener/filters';
 
 export type Expiry = {
@@ -45,20 +45,24 @@ export type Figure = { label: string; value: string; line: string; tone: Tone };
 export const pct = (x: number | null | undefined) => (x == null ? MISSING : `${(x * 100).toFixed(1)}%`);
 export const num = (x: number | null | undefined, d = 2) => (x == null ? MISSING : Number(x).toFixed(d));
 
-/** v1 `kpis`. The numbers of a flagged density carry no colour: they are not to be relied on. */
+/** The server's sentences as a reader writes them: `2026-12-22` is `22 Dec 2026`, `OI` open interest, `EOD` the close. */
+const said = (text: string): string => plainDays(text).replace(/\bOI\b/g, 'open interest').replace(/ EOD$/, ', at the close');
+export const plain = <T,>(d: T): T => wordsOf(d, ['ticker', 'asof', 'generated_at', 'date', 'key', 'universe', 'filters'], said);
+
+/** v1 `kpis`, its codes in words. A chance is neither good nor bad, so only the two moves carry a colour; the numbers of a
+ * flagged density carry none: they are not to be relied on. */
 export function figures(e: Expiry, spot: number | null): Figure[] {
-  const side = (x: number | null): Tone => (x === null ? undefined : x >= 0.5 ? 'pos' : 'neg');
   const rows: Figure[] = [
     { label: 'Median', value: num(e.quantiles.median), line: '50th percentile', tone: 'accent' },
-    { label: 'P5–P95', value: `${num(e.quantiles.p05, 0)} – ${num(e.quantiles.p95, 0)}`, line: '5–95% band', tone: undefined },
-    { label: 'P(S<spot)', value: pct(e.prob_below_spot), line: `below ${num(spot)}`, tone: side(e.prob_below_spot) },
-    { label: 'P(S>spot)', value: pct(e.prob_above_spot), line: `above ${num(spot)}`, tone: side(e.prob_above_spot) },
-    { label: 'P(up 10%)', value: pct(e.p_up10), line: 'vs spot', tone: 'pos' },
-    { label: 'P(down 10%)', value: pct(e.p_down10), line: 'vs spot', tone: 'neg' },
-    { label: 'ATM IV', value: pct(e.atm_iv), line: 'at the forward', tone: undefined },
-    { label: 'Skew g-min', value: num(e.density_g_min_shown, 3), line: e.density_note, tone: 'pos' },
+    { label: '9 in 10 outcomes', value: `${num(e.quantiles.p05, 0)} – ${num(e.quantiles.p95, 0)}`, line: '5–95% band', tone: undefined },
+    { label: 'Ends lower', value: pct(e.prob_below_spot), line: `below ${num(spot)}`, tone: undefined },
+    { label: 'Ends higher', value: pct(e.prob_above_spot), line: `above ${num(spot)}`, tone: undefined },
+    { label: 'Up 10% or more', value: pct(e.p_up10), line: 'from the share price', tone: 'pos' },
+    { label: 'Down 10% or more', value: pct(e.p_down10), line: 'from the share price', tone: 'neg' },
+    { label: 'Implied volatility', value: pct(e.atm_iv), line: 'at the forward', tone: undefined },
+    { label: 'Fit check (g-min)', value: num(e.density_g_min_shown, 3), line: e.density_note, tone: 'pos' },
   ];
-  return e.density_flag ? rows.map((r) => ({ ...r, tone: r.label === 'Skew g-min' ? 'neg' : undefined })) : rows;
+  return e.density_flag ? rows.map((r, i) => ({ ...r, tone: i === rows.length - 1 ? 'neg' : undefined })) : rows;
 }
 
 /** v1 `quantTable`: the price at each quantile, the forward and the mean. */
@@ -94,12 +98,12 @@ export function odds(e: Expiry, typed: string): string {
   const { S, cdf } = e.curve;
   const below = interp(S, cdf, x);
   if (below === null) return MISSING;
-  const [lt, gt] = x < S[0] ? ['below', 'above'] : x > S[S.length - 1] ? ['above', 'below'] : ['=', '='];
-  return `P(S < ${x}) ${lt} ${pct(below)} · P(S > ${x}) ${gt} ${pct(1 - below)}`;
+  const [lt, gt] = x < S[0] ? ['under ', 'over '] : x > S[S.length - 1] ? ['over ', 'under '] : ['', ''];
+  return `Below ${x}: ${lt}${pct(below)} · above ${x}: ${gt}${pct(1 - below)}`;
 }
 
-export const tabOf = (e: Expiry) => `${e.date.slice(5)} ${e.dte}d`;
-export const titleOf = (e: Expiry) => `${e.date} · ${e.dte}${e.dte === 1 ? ' day' : ' days'} · forward ${num(e.forward)} · ${e.n} strikes`;
+export const tabOf = (e: Expiry) => `${plainDays(e.date).slice(0, -5)} · ${e.dte}d`;
+export const titleOf = (e: Expiry) => `${plainDays(e.date)} · ${e.dte}${e.dte === 1 ? ' day' : ' days'} · forward ${num(e.forward)} · ${e.n} strikes`;
 
 // ── the charts: v1's traces, one y-axis each (design contract §10) ──────────────────────────────────────────
 

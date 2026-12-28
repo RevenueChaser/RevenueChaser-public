@@ -69,11 +69,11 @@ for (const theme of ['light', 'dark'] as const) {
     await open(page, theme);
 
     await expect(page.locator('[data-rc="vix-headline"]')).toHaveText(
-      'VIX 17.39 · session 2026-12-18 · open interest at the close of 2026-12-17',
+      'VIX 17.39 · session 18 Dec 2026 · open interest at the close of 17 Dec 2026',
     );
     await expect(page.locator('[data-rc="vix-expiry"] .rc-segment')).toHaveCount(3);
     await expect(page.locator('[data-rc="status-bar"]')).toContainText('9 rows'); // 3 expiries here, 6 of the term structure (VD10)
-    await expect(page.locator('[data-rc="vix-expiry"] .rc-segment').first()).toHaveText('Dec 23 · 5d');
+    await expect(page.locator('[data-rc="vix-expiry"] .rc-segment').first()).toHaveText('23 Dec · 5d');
 
     // The mirrored open-interest chart draws a real canvas with a non-zero box.
     const canvas = page.locator('[data-rc="vix-positioning"] [data-rc="chart-block"] canvas').first();
@@ -98,16 +98,16 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.locator('[data-rc="vix-term"] [data-rc="chart-block"] canvas')).toHaveCount(4);
     // Every chart panel ends in a sentence of its own numbers (contract §10, #2567).
     await expect(page.locator('[data-rc="vix-term-atm-sentence"]')).toHaveText(
-      'Front expiry Dec 23: ATM IV 81.2% · farthest expiry Mar 17: 75.2%.',
+      'Front expiry 23 Dec: ATM IV 81.2% · farthest expiry 17 Mar: 75.2%.',
     );
     await expect(page.locator('[data-rc="vix-term-oi-sentence"]')).toHaveText(
       'All expiries: Calls 242,700 · Puts 268,100 contracts.',
     );
     await expect(page.locator('[data-rc="vix-term-front-sentence"]')).toHaveText(
-      'Session 2026-12-18: front-month Calls 114,011 contracts.',
+      'Session 18 Dec 2026: front-month Calls 114,011 contracts.',
     );
     await expect(page.locator('[data-rc="vix-term-close-sentence"]')).toHaveText(
-      'Last close: VIX 15.53 on 2026-12-18.',
+      'Last close: VIX 15.53 on 18 Dec 2026.',
     );
     const termCanvas = page.locator('[data-rc="vix-term"] [data-rc="chart-block"] canvas').first();
     const termBox = await termCanvas.boundingBox();

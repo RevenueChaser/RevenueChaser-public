@@ -16,7 +16,7 @@ import { useBoardFilters } from '../screener/filterState';
 import { barFilters, defaults, facetCounts, filtersFrom, gicsNodes, passAll, themeNodes, without, type FilterRow } from '../screener/filters';
 import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
 import { Model, QuickRemarks } from './Parts';
-import { filterRows, type Answer, type Names } from './data';
+import { filterRows, plain, type Answer, type Names } from './data';
 import './financials.css';
 
 const BOARD = 'module_financials';
@@ -86,7 +86,8 @@ export default function FinancialsScreen() {
   }, [turn]);
 
   // Only the open company's own numbers are drawn; a failed read keeps the last ones of the same company.
-  const shown = d !== null && d.ticker === open ? d : null;
+  const own = d !== null && d.ticker === open ? d : null;
+  const shown = useMemo(() => own && plain(own), [own]);
 
   // The filters and the search narrow the names to pick from, never the statements. The open company is always among
   // them, as in v1, also when the board's own cut leaves it out.
@@ -262,12 +263,12 @@ export default function FinancialsScreen() {
               {shown.facts.map((f) => <Tile key={f.label} label={f.label} value={f.value} comparison={f.note === '' ? undefined : f.note} />)}
             </div>
             <p className="rc-fin-quiet" data-rc="financials-source">{`Source: ${shown.source}`}</p>
+            <QuickRemarks r={shown.remarks} />
             {shown.warnings.length > 0 && (
               <Banner>
                 {shown.warnings.map((w) => <span key={w} className="rc-fin-warning">{w}</span>)}
               </Banner>
             )}
-            <QuickRemarks r={shown.remarks} />
             {shown.sections.map((s) => <Model key={s.key} s={s} watch={{ count: watch.count, open: setWatchOpen }} />)}
             <details className="rc-fin-help" data-rc="financials-help">
               <summary>What am I looking at?</summary>

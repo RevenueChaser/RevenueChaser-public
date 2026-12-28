@@ -8,8 +8,8 @@ import { readLive } from '../board/live';
 import { AppBar, CommandBox, Notice, ScreenToolbar, Shell, SkeletonRows, StatusLine } from '../components';
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
-import { footerLine } from '../format/format';
-import { weekFrom, type Debts, type Report } from './data';
+import { footerLine, plainDays } from '../format/format';
+import { plain, weekFrom, type Debts, type Report } from './data';
 import { AiDebtPart, OwnDebtPart, ReportSection, TrendTable } from './Parts';
 import './credit.css';
 
@@ -49,7 +49,8 @@ export default function CreditScreen() {
   const [note, setNote] = useState<string | null>(null);
   const fold = (id: Fold, open: boolean) => setFolds((was) => (open === was.includes(id) ? was : open ? [...was, id] : was.filter((f) => f !== id)));
 
-  const r = report.d;
+  const r = useMemo(() => plain(report.d), [report.d]);
+  const debt = useMemo(() => plain(debts.d), [debts.d]);
   const newest = r?.weeks[0]?.date;
   useEffect(() => {
     if (r === null || report.reading) return;
@@ -110,7 +111,7 @@ export default function CreditScreen() {
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
         {report.why !== null && (
           <Notice tone="neg">
-            {r === null ? `The report did not load (${report.why}). Press REFRESH to try again.` : `The report below was read before; ${week ?? 'the newest one'} could not be read now (${report.why}).`}
+            {r === null ? `The report did not load (${report.why}). Press REFRESH to try again.` : `The report below was read before; ${week === null ? 'the newest one' : plainDays(week)} could not be read now (${report.why}).`}
           </Notice>
         )}
         {r === null && report.reading && <SkeletonRows widths={['30%', '20%', '20%', '30%']} rows={12} running="Reading the report…" />}
@@ -120,17 +121,17 @@ export default function CreditScreen() {
               <p>{r.sub}</p>
               <p data-rc="credit-age" data-tone={r.late || !r.read ? 'amber' : undefined}>{r.age}</p>
             </header>
+            <details className="rc-cr-fold" data-rc="credit-help" open={folds.includes('help')} onToggle={(e) => fold('help', e.currentTarget.open)}>
+              <summary>What am I looking at?</summary>
+              {r.help.map((p) => <p key={p}>{p}</p>)}
+            </details>
+            <TrendTable t={r.trend} />
             {r.skipped !== undefined && r.skipped.lines.length > 0 && (
               <div className="rc-cr-skipped" data-rc="credit-skipped" data-tone="amber">
                 <p>{r.skipped.head}</p>
                 <ul>{r.skipped.lines.map((line, i) => <li key={i}>{line}</li>)}</ul>
               </div>
             )}
-            <details className="rc-cr-fold" data-rc="credit-help" open={folds.includes('help')} onToggle={(e) => fold('help', e.currentTarget.open)}>
-              <summary>What am I looking at?</summary>
-              {r.help.map((p) => <p key={p}>{p}</p>)}
-            </details>
-            <TrendTable t={r.trend} />
             {r.weeks.length > 0 && (
               <label className="rc-cr-pick">
                 Report week
@@ -155,10 +156,10 @@ export default function CreditScreen() {
           <Notice tone="neg">{debts.d === null ? `The two debt sections did not load (${debts.why}). Press REFRESH to try again.` : `The debt sections below were read before; they could not be read now (${debts.why}).`}</Notice>
         )}
         {debts.d === null && debts.reading && <SkeletonRows widths={['30%', '20%', '20%', '30%']} rows={6} running="Reading the debt sections…" />}
-        {debts.d !== null && (
+        {debt !== null && (
           <>
-            <AiDebtPart d={debts.d.ai} />
-            <OwnDebtPart d={debts.d.own} open={folds.includes('companies')} onOpen={(open) => fold('companies', open)} />
+            <AiDebtPart d={debt.ai} />
+            <OwnDebtPart d={debt.own} open={folds.includes('companies')} onOpen={(open) => fold('companies', open)} />
           </>
         )}
         {r !== null && (

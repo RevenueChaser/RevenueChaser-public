@@ -145,9 +145,23 @@ export function parseAsof(asof: string | null): number | null {
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** Every ISO day in a sentence as a reader writes it: `filed 2026-11-03` is `filed 3 Nov 2026`. */
+/** Every ISO day in a sentence as a reader writes it: `filed 2026-11-03` is `filed 3 Nov 2026`, `04 Jan` is `4 Jan`. A day
+ * inside a file name or a link is part of that name and stays. */
 export const plainDays = (text: string): string =>
-  text.replace(/\b(\d{4})-(0[1-9]|1[0-2])-(\d{2})\b/g, (_, y: string, m: string, d: string) => `${Number(d)} ${MONTHS[Number(m) - 1]} ${y}`);
+  text
+    .replace(/(?<![\w/-])(\d{4})-(0[1-9]|1[0-2])-(\d{2})(?![\w-])/g, (_, y: string, m: string, d: string) => `${Number(d)} ${MONTHS[Number(m) - 1]} ${y}`)
+    .replace(/\b0(\d (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b)/g, '$1');
+
+/** A whole answer with every sentence through `say`; the fields named in `keep` hold ids, not words, and stay. */
+export function wordsOf<T>(answer: T, keep: readonly string[], say: (text: string) => string = plainDays): T {
+  const walk = (v: unknown): unknown => {
+    if (typeof v === 'string') return say(v);
+    if (Array.isArray(v)) return typeof v[0] === 'number' ? v : v.map(walk);
+    if (v === null || typeof v !== 'object') return v;
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, keep.includes(k) ? x : walk(x)]));
+  };
+  return walk(answer) as T;
+}
 
 /** A run's own time as the status bar says it: `23 Dec 00:10` in Amsterdam, a bare day as `22 Dec 2026`, other words as they are. */
 export const asofWords = (asof: string): string => {

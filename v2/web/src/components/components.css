@@ -582,6 +582,8 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-th-cell, .rc-th { overflow: hidden; }
 .rc-th-button { max-width: 100%; min-width: 0; }
 .rc-th-caret { color: var(--accent); }
+/* An idle caret takes no gap: the head ends where its figures do. */
+.rc-th-caret:empty { display: none; }
 .rc-th-second { display: inline-flex; align-items: center; color: var(--muted); font-size: var(--fs-xs); }
 .rc-th-split { width: 1px; height: var(--sp-3); margin: 0 var(--sp-1); background: var(--border); }
 .rc-td {

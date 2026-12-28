@@ -20,7 +20,7 @@ import { useBoardFilters } from '../screener/filterState';
 import { barFilters, defaults, facetCounts, filtersFrom, gicsNodes, passAll, themeNodes, without } from '../screener/filters';
 import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
 import {
-  cumulativeChart, densityChart, fanChart, figures, greeks, listed, num, odds, placeFrom, quantiles, smileChart, tabOf, THIN, titleOf, unreliable,
+  cumulativeChart, densityChart, fanChart, figures, greeks, listed, num, odds, placeFrom, plain, quantiles, smileChart, tabOf, THIN, titleOf, unreliable,
   type Answer, type Expiry, type Measure, type Name, type Place,
 } from './data';
 import { useOdds } from './odds';
@@ -124,7 +124,8 @@ export default function OipdScreen() {
   const box = { ...picker.box, suggestions: picker.box.suggestions.map((s) => (thin.has(s.id) ? { ...s, why: THIN } : s)) };
 
   // Only the open name's own numbers are drawn; a failed read keeps the last ones of the same name.
-  const shown = d !== null && d.ticker === open ? d : null;
+  const own = d !== null && d.ticker === open ? d : null;
+  const shown = useMemo(() => own && plain(own), [own]);
   const expiry = shown?.expiries.find((e) => e.date === day) ?? shown?.expiries[0];
   const map = shown?.map ?? null;
   const measure = map?.measures.find((m) => m.key === place.measure) ?? map?.measures[0];
@@ -291,14 +292,14 @@ export default function OipdScreen() {
             {shown !== null && shown.error !== null && map === null && <p className="rc-op-quiet">Nothing to show yet.</p>}
             {shown !== null && shown.error === null && (
               <>
+                <div className="rc-tile-strip" data-rc="oipd-boxes">
+                  {shown.boxes.map((b) => <Tile key={b.label} label={b.label} value={b.value} comparison={b.line} />)}
+                </div>
                 {shown.warnings.length > 0 && (
                   <Banner>
                     {shown.warnings.map((w) => <span key={w} className="rc-op-warning">{w}</span>)}
                   </Banner>
                 )}
-                <div className="rc-tile-strip" data-rc="oipd-boxes">
-                  {shown.boxes.map((b) => <Tile key={b.label} label={b.label} value={b.value} comparison={b.line} />)}
-                </div>
               </>
             )}
             {map !== null && measure !== undefined && tab === 'map' && (
@@ -383,7 +384,7 @@ function OneExpiry({ e, d }: { e: Expiry; d: Answer }) {
         </div>
       </div>
       <div className="rc-op-odds">
-        <label htmlFor="rc-op-x">{'P(S < X)'}</label>
+        <label htmlFor="rc-op-x">Chance of ending below</label>
         <input id="rc-op-x" className="rc-input" type="number" step="any" placeholder="price" value={typed} onChange={(ev) => setTyped(ev.target.value)} />
         <output htmlFor="rc-op-x">{odds(e, typed)}</output>
       </div>

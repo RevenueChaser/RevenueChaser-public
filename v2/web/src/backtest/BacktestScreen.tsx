@@ -8,6 +8,7 @@ import { AppBar, ChartBlock, CommandBox, Notice, ScreenToolbar, Shell, SkeletonR
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { useJobEnds } from '../components/jobs';
 import { ADD_LATER } from '../components/views';
+import { plainDays } from '../format/format';
 import { runJob } from '../screener/refresh';
 import { searchWithSort, sortFromSearch } from '../state/url';
 import { chartOf, doubled, first, fresh, NEWEST, pieces, sorted, tried, type Answer, type Choice, type Condition, type Kind, type Result, type Rule, type Sort } from './data';
@@ -144,7 +145,7 @@ export default function BacktestScreen() {
               {d.help.map((p) => <p key={p}>{p}</p>)}
               {d.check !== null && <p data-rc="backtest-check">{d.check}</p>}
             </details>
-            <p className="rc-panel-footer" data-rc="panel-footer">{d.foot}</p>
+            <p className="rc-panel-footer" data-rc="panel-footer">{plainDays(d.foot)}</p>
           </>
         )}
       </div>
@@ -251,7 +252,7 @@ function ResultPanel({ r }: { r: Result }) {
         {r.numbers.length > 0 && <Lines label="The gap" rows={r.numbers} />}
         <Lines label="What was counted" rows={r.counts} />
       </div>
-      <p className="rc-panel-footer">{r.foot}</p>
+      <p className="rc-panel-footer">{plainDays(r.foot)}</p>
     </section>
   );
 }
@@ -283,7 +284,7 @@ function Tries({ d, open, sort, onSort, onOpen }: { d: Answer; open: string | nu
                 <td><span data-tone={row.tone}>{row.word}</span>{row.was !== null && <small>{row.was}</small>}</td>
                 <td data-end>{row.gap ?? '—'}</td>
                 <td data-end>{row.t ?? '—'}</td>
-                <td data-end>{row.ran}</td>
+                <td data-end>{plainDays(row.ran)}</td>
               </tr>
             ))}
           </tbody>
