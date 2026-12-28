@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 
 import type { Cell, Name, Page } from './data';
 import file from './earnings.sample.json';
-import { leadOf, plainCell, plainPage, underLead } from './words';
+import { leadOf, plainCell, plainPage, told, underLead } from './words';
 
 const raw = (file as unknown as { page: Page }).page;
 const plain = plainPage(raw);
@@ -34,6 +34,11 @@ it.each<[string, Cell, Partial<Cell>]>([
   ['insiderBuys', { t: '$2.45M', sub: '3 buyers ✱' }, { sub: '3 buyers, cluster' }],
   ['surprises', { t: '-2%', sub: '-1E from 12/16' }, { sub: 'Last report 16 Dec' }],
   ['liquidity', { t: 'N/A', badge: true }, { t: '—', tone: 'muted', badge: undefined }],
+  ['action', { t: 'WATCH_ONLY', sub: '|dir| < 12', tip: 'Composite direction |dir| < 12 (R8) — no edge.' }, { t: 'Watch', tone: 'muted', sub: undefined, tip: 'Composite direction < 12 (Sentiment) — no edge.' }],
+  ['sinceEr', { t: '-11.6%', line: { points: [], base: 0, from: '$859.8', now: '$760.2', at: '12-17 M', to: '12-24 M' } }, { line: { points: [], base: 0, from: '$859.8', now: '$760.2', at: '17 Dec', to: '24 Dec' } }],
+  ['gex', { t: '-0.2% vs flip · 12/15', tone: 'neg', levels: [{ key: 'F', kind: 'flip', name: '', strike: '238.01', tip: '', tick: 0, at: 0 }] }, { t: '15 Dec: 0.2% below flip 238.01', tone: 'muted' }],
+  ['gex', { t: 'flip N/A · 12/16', levels: [] }, { t: '16 Dec: no flip level', tone: 'muted' }],
+  ['owners', { t: 'Distributing', marks: [{ t: 'DIL', tone: 'neg', tip: 'More shares.' }] }, { t: 'Distributing', marks: undefined, sub: 'Dilution', tip: 'More shares.' }],
   // A word v1 brings later stays as it is, instead of disappearing.
   ['action', { t: 'NEW_CALL', sub: 'some new reason' }, { t: 'NEW_CALL', sub: 'some new reason' }],
 ])('%s: %o', (id, cell, want) => expect(plainCell(id, cell)).toMatchObject(want));
@@ -58,7 +63,29 @@ it('the first line counts the trade calls', () => {
   expect(leadOf(call.slice(0, 1))).toBe('1 of 1 company has a trade call');
 });
 
+it.each([
+  ['OptVol', 'Option volume'],
+  ['OI (Open Interest)', 'Open interest'],
+  ['No flow data, waiting for ThetaData (#2018 flow)', 'No flow data, waiting for ThetaData'],
+  ['Scoring formulas (Rotation + NRC)', 'Scoring formulas (Rotation + tier score)'],
+  ['R2, R3 and R7 have no vote (0%), R5 is a tag', 'EPS, Financials and Accounting have no vote (0%), Positioning is a tag'],
+  ['levels of the evening of 2026-12-16', 'levels of the evening of 16 Dec 2026'],
+  ['score WATCH_LOW_COVERAGE below 50', 'score Watch, thin evidence below 50'],
+  ['N/A (Advanced+ feeds est)', '—'],
+])('%s is told as %s', (text, want) => expect(told(text)).toBe(want));
+
+it("no code name is left in the open name, the folds, the help and the gates box (#3266)", () => {
+  const texts: string[] = [];
+  const walk = (v: unknown): void => { if (typeof v === 'string') texts.push(v); else if (v !== null && typeof v === 'object') Object.values(v).forEach(walk); };
+  walk([plain.gates, plain.folds, plain.help, plain.columns?.map((c) => c.tip), rowsOf(plain).map((n) => ({ ...n.card, tips: Object.values(n.cells).map((c) => [c.tip, ...(c.bars ?? []), ...(c.chips ?? []), ...(c.levels ?? [])].map((x) => (typeof x === 'object' ? x.tip : x))) }))]);
+  expect(texts.length).toBeGreaterThan(200);
+  expect(texts.filter((t) => /[A-Z]+_[A-Z]+|\bR[1-8]\b|\bNRC\b|\bOptVol\b|\bOI\b|\$Vol|#\d{3}|^N\/A/.test(t))).toEqual([]);
+});
+
 it('the line under it says the leans, who was left out and on what', () => {
   expect(underLead(raw)).toBe('2 bullish, 1 bearish, 3 neutral, 2 on a watch list. 41 report, 35 were left out (22 on option volume, 13 on open interest).');
+  expect(underLead(plain)).toBe(underLead(raw));
   expect(underLead({ ...raw, sub: undefined, gates: undefined })).toBe('');
+  const many = [[{ t: 'Filter Gates: 189 tickers → 106 scored · 83 filtered by thresholds: OptVol:81 · $Vol:78 · OI:9 · EM<1.5%:7 · EM>25%:2' }]];
+  expect(underLead({ ...raw, sub: '106 events · 0 bullish · 0 bearish · 106 neutral · 5 watchlist', gates: many })).toBe('All neutral, 5 on a watch list. 189 report, 83 were left out, most on option volume and option premium.');
 });

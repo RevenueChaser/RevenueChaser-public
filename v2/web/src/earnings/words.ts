@@ -8,6 +8,8 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const days = (text: string): string => text.replace(/\b(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])\b/g, (_, m: string, d: string) => `${Number(d)} ${MONTHS[Number(m) - 1]}`);
 /** "2026-12-23" is "23 Dec". */
 export const dayOf = (iso: string): string => days(iso.replace(/^\d{4}-(\d\d)-(\d\d).*$/, '$1/$2'));
+/** "12-17 M", the close of 17 December, is "17 Dec". */
+const closeDay = (text: string): string => days(text.replace(/^(\d\d)-(\d\d)( M)?$/, '$1/$2'));
 
 const LABELS: Record<string, string> = { datetime: 'Report', tradeBy: 'Trade by', ticker: 'Company', insiderBuys: 'Insider 90d', cov: 'Coverage', bias: 'Lean', action: 'Call', price: 'Price', gex: 'Gamma levels', score: 'Score', acceleration: 'Growth', expMove: 'Implied move', sinceEr: 'Since report', surprises: 'Since last 4 reports', mcap: 'Market cap', stkVol: 'Share volume', optVol: 'Option volume', oi: 'Open interest' };
 const LEAN: Record<string, Cell> = { BULLISH_LEAN: { t: '▲ Bullish', tone: 'pos' }, BEARISH_LEAN: { t: '▼ Bearish', tone: 'neg' }, NEUTRAL: { t: 'Neutral', tone: 'muted' } };
@@ -39,10 +41,48 @@ const basis = (sub: string): string =>
     )
     .join('\n');
 
+/** v1's rules by the names its own methodology gives them, where v1 writes a number. */
+const RULES = ['', 'Drivers', 'EPS', 'Financials', 'Volatility', 'Positioning', 'Macro', 'Accounting', 'Sentiment'];
+const TERMS: ReadonlyArray<[RegExp, string]> = [
+  [/ ?\(#\d+[^)]*\)/g, ''],
+  [/ ?\(-4E(\.\.|, )-1E\)/g, ''],
+  [/\bR\d · /g, ''],
+  [/\bR4 vol-edge\b/g, 'volatility edge'],
+  [/(\bdirection )?\|dir\|/gi, 'direction'],
+  [/\bNRC( Scoring)?\b/g, 'tier score'],
+  [/\bAGH\b/g, 'Asymmetric Growth'],
+  [/\bOI \(Open Interest\)/g, 'open interest'],
+  [/\bOptVol\b/g, 'option volume'],
+  [/\bOI\b/g, 'open interest'],
+  [/\$Vol\b/g, 'option premium'],
+  [/\bEM([<>])/g, 'expected move $1 '],
+  [/\bExp\. ?Move\b/g, 'expected move'],
+];
+/** A sentence of v1 without its code names, issue numbers and ISO dates; the figures stay. */
+export function told(text: string): string {
+  if (/^N\/A\b/.test(text)) return '—';
+  let said = text.replace(/\b(20\d\d)-(\d\d)-(\d\d)\b/g, (_, y: string, m: string, d: string) => `${days(`${m}/${d}`)} ${y}`);
+  for (const [from, to] of TERMS) said = said.replace(from, to);
+  said = said.replace(/\bR([1-8])\b/g, (_, n: string) => RULES[Number(n)]).replace(/\b[A-Z]+(_[A-Z]+)+\b/g, (code) => (CALLS[code] ?? LEAN[code])?.t.replace(/^[▲▼] /, '') ?? code);
+  return /^[A-Z$|]/.test(text) ? said.charAt(0).toUpperCase() + said.slice(1) : said;
+}
+/** Every text under a value, told. */
+function toldAll<T>(value: T): T {
+  if (typeof value === 'string') return told(value) as T;
+  if (Array.isArray(value)) return value.map(toldAll) as T;
+  return value !== null && typeof value === 'object' ? (Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toldAll(v)])) as T) : value;
+}
+const tipped = <T extends { tip?: string }>(o: T): T => (o.tip === undefined ? o : { ...o, tip: told(o.tip) });
+const ROLES: ReadonlyArray<[RegExp, string]> = [[/(logged|no vote) \(0%\)|tag \(no vote\)/, 'not counted'], [/^vehicle 0%$/, 'picks options or shares'], [/^warning 0%$/, 'warning only'], [/^\w+ (\d+%)$/, 'counts $1']];
+const roleOf = (role: string): string => ROLES.reduce((said, [from, to]) => said.replace(from, to), role);
+
 const plainly = (cell: Cell, more: Partial<Cell>): Cell => ({ ...cell, badge: undefined, tone: undefined, ...more });
 /** One cell of a column. A word this file does not know stays as v1 wrote it. */
 export function plainCell(id: string, raw: Cell): Cell {
-  const cell: Cell = { ...raw, t: days(raw.t), ...(raw.sub === undefined ? {} : { sub: days(raw.sub) }), ...(raw.line === undefined ? {} : { line: { ...raw.line, at: days(raw.line.at), to: days(raw.line.to) } }) };
+  const cell: Cell = {
+    ...tipped(raw), ...(raw.marks === undefined ? {} : { marks: raw.marks.map(tipped) }), ...(raw.bars === undefined ? {} : { bars: raw.bars.map(tipped) }), ...(raw.chips === undefined ? {} : { chips: raw.chips.map(tipped) }), ...(raw.levels === undefined ? {} : { levels: raw.levels.map(tipped) }),
+    t: days(raw.t), ...(raw.sub === undefined ? {} : { sub: days(raw.sub) }), ...(raw.line === undefined ? {} : { line: { ...raw.line, at: closeDay(raw.line.at), to: closeDay(raw.line.to) } }),
+  };
   // v1 has two marks for a value it does not know, N/A and a dash: here it is the dash, with v1's reason in the tip.
   if (raw.t === 'N/A' && id !== 'gex') return plainly(cell, { t: '—', tone: 'muted' });
   const missing = raw.t === '—';
@@ -54,6 +94,8 @@ export function plainCell(id: string, raw: Cell): Cell {
     case 'bias':
       return LEAN[raw.t] === undefined ? cell : plainly(cell, LEAN[raw.t]);
     case 'action':
+      // Most names are only watched, for one and the same reason: it stands in the tip, not on every row.
+      if (raw.t.startsWith('WATCH_ONLY') || raw.t === 'WATCH') return plainly(cell, { t: 'Watch', tone: 'muted', sub: undefined });
       return { ...(CALLS[raw.t] === undefined ? cell : plainly(cell, CALLS[raw.t])), ...(cell.sub === undefined ? {} : { sub: basis(cell.sub) }) };
     case 'rotation': {
       const word = raw.t.replace(' ·sec', '');
@@ -68,6 +110,10 @@ export function plainCell(id: string, raw: Cell): Cell {
       return raw.pips === undefined ? cell : { ...cell, tone: raw.pips >= 6 ? undefined : 'muted', lit: undefined };
     case 'insiderBuys':
       return missing ? { ...cell, t: 'None' } : { ...cell, ...(cell.sub === undefined ? {} : { sub: cell.sub.replace(' ✱', ', cluster') }) };
+    case 'owners': {
+      const dilutes = cell.marks?.find((m) => m.t === 'DIL');
+      return dilutes === undefined ? cell : { ...cell, marks: undefined, sub: 'Dilution', tip: [cell.tip, dilutes.tip].filter(Boolean).join(' ') };
+    }
     case 'surprises':
       return { ...cell, ...(cell.sub === undefined ? {} : { sub: cell.sub.replace(/^-1E from /, 'Last report ') }) };
     case 'edge':
@@ -75,7 +121,10 @@ export function plainCell(id: string, raw: Cell): Cell {
     case 'gex': {
       if (raw.levels === undefined) return { ...cell, t: raw.tip?.startsWith('No stored options') ? 'No stored options' : raw.t.replace('N/A', '—') };
       const flip = raw.levels.find((l) => l.kind === 'flip')?.strike;
-      return { ...cell, t: cell.t.replace('flip N/A', 'No flip level').replace(/^([+-])([\d.]+%) vs flip/, (_, sign: string, by: string) => `${by} ${sign === '+' ? 'above' : 'below'} flip ${flip ?? ''}`.trimEnd()) };
+      // Levels of another evening say so first, and in grey: the price beside them is a later one.
+      const [said, day] = cell.t.split(' · ');
+      const old = day === undefined ? {} : { tone: 'muted' as const };
+      return { ...cell, ...old, t: (day === undefined ? '' : `${day}: `) + said.replace('flip N/A', day === undefined ? 'No flip level' : 'no flip level').replace(/^([+-])([\d.]+%) vs flip/, (_, sign: string, by: string) => `${by} ${sign === '+' ? 'above' : 'below'} flip ${flip ?? ''}`.trimEnd()) };
     }
     default:
       return cell;
@@ -96,8 +145,12 @@ export function plainPage(page: Page): Page {
     cells: Object.fromEntries(Object.entries(n.cells).map(([id, cell]) => [id, plainCell(id, cell)])),
     card: {
       ...n.card,
-      tiles: n.card.tiles.map((t) => ({ ...t, value: wordOf(t.value) })),
-      structure: n.card.structure.map((x) => (x.k === 'Last ER' ? { ...x, k: 'Last report', v: plainCell('datetime', { t: x.v }).t } : x)),
+      tiles: n.card.tiles.map((t) => ({ ...t, value: told(wordOf(t.value)), note: told(t.note) })),
+      rules: n.card.rules.map((r) => ({ ...r, rule: told(r.rule), role: roleOf(r.role), why: told(r.why) })),
+      radar: toldAll(n.card.radar),
+      figures: toldAll(n.card.figures),
+      quarters: n.card.quarters.map((q) => ({ ...q, words: toldAll(q.words) })),
+      structure: n.card.structure.map((x) => (x.k === 'Last ER' ? { ...x, k: 'Last report', v: plainCell('datetime', { t: closeDay(x.v) }).t } : { ...x, v: told(x.v) })),
     },
   });
   const sections: NonNullable<Page['sections']> = [];
@@ -110,7 +163,10 @@ export function plainPage(page: Page): Page {
   }
   return {
     ...page,
-    ...(page.columns === undefined ? {} : { columns: page.columns.map((c) => ({ ...c, label: LABELS[c.id] ?? c.label })) }),
+    ...(page.columns === undefined ? {} : { columns: page.columns.map((c) => ({ ...c, label: LABELS[c.id] ?? c.label, tip: told(c.tip) })) }),
+    ...(page.help === undefined ? {} : { help: told(page.help) }),
+    ...(page.gates === undefined ? {} : { gates: toldAll(page.gates) }),
+    ...(page.folds === undefined ? {} : { folds: page.folds.map((f) => ({ title: told(f.title), blocks: f.blocks.map((b) => ({ ...toldAll(b), kind: b.kind }) as typeof b) })) }),
     ...(page.sections === undefined ? {} : { sections }),
   };
 }
@@ -123,17 +179,17 @@ export function leadOf(names: readonly Name[]): string {
   return `${calls} of ${all} ${calls === 1 ? 'has' : 'have'} a trade call`;
 }
 
-const GATES: Record<string, string> = { OptVol: 'option volume', OI: 'open interest', $Vol: 'option premium', 'EM<1.5%': 'an expected move under 1.5%', 'EM>25%': 'an expected move over 25%', cap: 'the daily limit' };
 /** The leans, then who was left out before the scoring and on what; the gates box holds the whole of it. */
 export function underLead(page: Page): string {
-  const leans = (page.sub ?? '').split(' · ').slice(1).map((part) => part.replace(/ watchlist$/, ' on a watch list')).join(', ');
-  const gate = (page.gates?.[0] ?? []).map((p) => p.t).join('');
+  const leans = (page.sub ?? '').split(' · ').slice(1).filter((part) => !part.startsWith('0 '));
+  const [watched, lean] = [leans.filter((part) => part.endsWith(' watchlist')), leans.filter((part) => !part.endsWith(' watchlist'))];
+  const first = [...(lean.length === 1 ? [`All ${lean[0].replace(/^\d+ /, '')}`] : lean), ...watched.map((part) => part.replace(/ watchlist$/, ' on a watch list'))].join(', ');
+  const gate = told((page.gates?.[0] ?? []).map((p) => p.t).join(''));
   const [total, out] = [/([\d,]+) tickers/.exec(gate)?.[1], /([\d,]+) filtered/.exec(gate)?.[1]];
-  const on = [...(gate.split('by thresholds:')[1] ?? '').matchAll(/([^\s·:]+):(\d+)/g)];
-  // A name can fail more than one gate, so the reasons may add up to more than the names.
-  const more = on.reduce((sum, [, , n]) => sum + Number(n), 0) > Number(out?.replaceAll(',', '')) ? ', some on more than one' : '';
-  const why = on.map(([, key, n]) => `${n} on ${GATES[key] ?? key}`).join(', ') + more;
-  const left = total === undefined ? '' : out === undefined ? `${total} report, none was left out.` : `${total} report, ${out} were left out${why === '' ? '' : ` (${why})`}.`;
-  return [leans === '' ? '' : `${leans}.`, left].filter(Boolean).join(' ');
+  const on = [...(gate.split('by thresholds:')[1] ?? '').matchAll(/([^·:]+):(\d+)/g)].map(([, key, n]) => ({ key: key.trim().replace(/^[A-Z]/, (c) => c.toLowerCase()).replace(/^cap$/, 'the daily limit'), n: Number(n) }));
+  // Two reasons are said with their numbers; of more, the two that took most.
+  const most = [...on].sort((a, b) => b.n - a.n).slice(0, 2);
+  const why = on.length === 0 ? '' : on.length <= 2 ? ` (${on.map((g) => `${g.n} on ${g.key}`).join(', ')})` : `, most on ${most.map((g) => g.key).join(' and ')}`;
+  const left = total === undefined ? '' : out === undefined ? `${total} report, none was left out.` : `${total} report, ${out} were left out${why}.`;
+  return [first === '' ? '' : `${first}.`, left].filter(Boolean).join(' ');
 }
-

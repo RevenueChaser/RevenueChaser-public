@@ -76,7 +76,7 @@ it("the gates box holds v1's lines: what went in, what was scored, and who was n
   open();
   await settled();
   const lines = [...part('earnings-gates').querySelectorAll('p')];
-  expect(lines.map((l) => l.textContent)).toEqual(sample.page.gates?.map((line) => line.map((p) => p.t).join('')));
+  expect(lines.map((l) => l.textContent)).toEqual(plain.gates?.map((line) => line.map((p) => p.t).join('')));
   expect(lines[1].textContent).toContain('ZQXX');
 });
 
@@ -123,7 +123,7 @@ it('a card that stands on the filing day says why, in every view without the day
   await settled();
   const cell = rowOf('ZQAA').querySelector('.rc-er-company') as HTMLElement;
   expect(cell.querySelector('small')?.textContent).toBe('9 Dec, time unknown');
-  expect(cell.title).toContain(`${why} trade by `);
+  expect(cell.title).toContain('The 10-K was filed on 9 Dec 2026, so this report is out. The calendar still waits for it on 18 Dec 2026. trade by ');
 });
 
 it('a day that nothing confirms says so under the ticker (#2990)', async () => {
@@ -325,7 +325,7 @@ it('a name without quarters lists its averages in the words of v1, and draws no 
   expect(n.card.quarters).toEqual([]);
   fireEvent.click(rowOf('ZQCC'));
   const drawn = tight(rail().textContent);
-  for (const said of ['Avg actual move: N/A', 'Avg implied move: not stored', 'Over-implied rate: Insufficient history', 'EPS beat rate: N/A', 'Avg EPS surprise: N/A', 'Latest consensus: N/A']) expect(drawn).toContain(tight(said));
+  for (const said of ['Avg actual move: —', 'Avg implied move: not stored', 'Over-implied rate: Insufficient history', 'EPS beat rate: —', 'Avg EPS surprise: —', 'Latest consensus: —']) expect(drawn).toContain(tight(said));
   expect(rail().textContent?.match(/No completed earnings history\./g)).toHaveLength(2);
   expect(rail().querySelector('canvas, .rc-er-move')).toBeNull();
 });

@@ -77,7 +77,7 @@
 .rc-er-bars > span { display: flex; flex-direction: column; align-items: center; min-width: 26px; }
 .rc-er-bars i { width: 10px; background: currentColor; border-radius: 1px 1px 0 0; }
 .rc-er-bars small { color: inherit; line-height: 1.2; }
-.rc-er-beats { display: inline-grid; grid-auto-flow: column; grid-auto-columns: minmax(24px, max-content); gap: 1px; }
+.rc-er-beats { display: inline-grid; grid-auto-flow: column; grid-auto-columns: minmax(22px, max-content); gap: 1px; }
 .rc-er-beats > i { height: 18px; line-height: 18px; background: var(--grid); border-radius: 2px; font-size: var(--fs-xs); text-align: center; }
 .rc-er-beats > i[data-tone='pos'] { background: var(--pos-soft); }
 .rc-er-beats > i[data-tone='neg'] { background: var(--neg-soft); }
@@ -90,6 +90,7 @@
 .rc-er-since line { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; }
 .rc-er-gex { display: block; width: 100%; min-width: 236px; text-align: left; }
 .rc-er-gex > b { font-weight: 600; }
+.rc-er-gex > b[data-tone='muted'] + i { opacity: 0.7; }
 /* Red below the flip, green above it; without a flip the scale is grey. */
 .rc-er-track { position: relative; display: block; height: 6px; margin: 6px 0; background: var(--grid); border-radius: var(--r-pill); }
 .rc-er-track[data-flip] { background: color-mix(in srgb, var(--pos) 25%, var(--card)); }
@@ -104,14 +105,14 @@
 .rc-er-rail { display: flex; flex-direction: column; gap: var(--sp-4); font-size: var(--fs-sm); --touch: 28px; overflow-wrap: anywhere; }
 .rc-er-rail header { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); }
 .rc-er-rail section { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
-.rc-er-rail h3 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); color: var(--bright); font-size: var(--fs-sm); font-weight: 600; }
+.rc-er-rail h3 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); color: var(--bright); font-size: var(--fs-md); font-weight: 600; }
 .rc-er-rail h4 { margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
 .rc-er-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
 .rc-er-tiles li { display: flex; flex-direction: column; padding: var(--sp-2); background: var(--card-2); border-radius: var(--r-sm); }
 .rc-er-tiles li:first-child { grid-column: 1 / -1; }
 .rc-er-tiles b { font-weight: 600; }
-.rc-er-rules li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: var(--sp-2); padding: var(--sp-1) 0; border-bottom: 1px solid var(--grid); }
-.rc-er-rules li > b { color: var(--bright); font-weight: 600; }
+.rc-er-rules li { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: var(--sp-2); padding: var(--sp-1) 0; border-bottom: 1px solid var(--grid); }
+.rc-er-rules li > b { color: var(--bright); font-weight: 500; }
 .rc-er-rules li > span { color: var(--fg); }
 .rc-er-rules small { display: block; }
 .rc-er-pairs > div { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: var(--sp-2); padding: var(--sp-1) 0; border-bottom: 1px solid var(--grid); }
@@ -132,7 +133,7 @@
 .rc-er-table i { white-space: nowrap; }
 .rc-er-rail .rc-er-table small { display: block; white-space: nowrap; }
 .rc-er-rail svg text { fill: var(--muted); font-size: 11px; }
-.rc-er-radar { display: block; width: 100%; max-width: 280px; }
+.rc-er-radar { display: block; width: 100%; max-width: 340px; }
 .rc-er-radar :is(circle:not([data-tone]), line) { fill: none; stroke: var(--grid); }
 .rc-er-radar circle[data-zero] { stroke: var(--muted); }
 .rc-er-radar polygon { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.4; }
