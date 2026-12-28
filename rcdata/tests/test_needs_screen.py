@@ -223,6 +223,12 @@ def test_the_sec_pace_words_state_the_bucket_rate_the_code_runs():
     assert f"{sec_throttle.RATE} a second" in screen.PROVIDERS["sec"].pace
 
 
+def test_the_evren_pace_words_state_the_limit_the_code_runs():
+    """#3059: the page's words said "4 requests at a time" while ``evren.MAX_WORKERS`` was 1."""
+    from revenuechaser.core.providers import evren
+    assert screen.PROVIDERS["evren"].pace == f"{evren.MAX_WORKERS} request at a time"
+
+
 def test_every_prices_dataset_says_what_it_fetches_in_its_own_words():
     """avo, 24 Nov 2026 16:06 ("tekrardan spine a bak aynisi olsun"): the Grafana prices panel showed each dataset's
     label twice, as its name and as what it fetches, where the spine's rows say it in a few words of their own. Every

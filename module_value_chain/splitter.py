@@ -5,10 +5,9 @@ board's view of it and pins the version the board reads. Nothing here cuts text 
 
 The board reads :data:`VERSION` (``ours-2``) since #847 -- plan v31 step 1b. It read ``ours-1``, the rule exactly
 as it was on 12 Nov 2026, for as long as ``ours-2`` was unmerged, and the reason for pinning at all has not
-changed: ``rcdata/build/fundamentals/filings.document_sections`` writes ``filing_item`` and
-``edgar_text.slice_document`` writes ``chain_filings``, neither with a version column, so a rule change reaching
-them mixes two rules in one table with no way to tell the rows apart, and restales every Relatedness profile -- a
-paid model run. That is why moving this constant is its own change, with its own re-slice and the owner's
+changed: ``edgar_text.slice_document`` writes ``chain_filings``, which has no version column, so a rule change
+reaching it mixes two rules in one table with no way to tell the rows apart, and restales every Relatedness profile
+-- a paid model run. That is why moving this constant is its own change, with its own re-slice and the owner's
 before/after look, and not a side effect of some other PR.
 
 What the move buys, *measured* on real filings (13 Nov 2026, read-only, plan v31 section 9): about one filing in
@@ -20,7 +19,7 @@ section either rule can find, which is the exhibit path's question (#810 / #827)
 
 **Already-stored rows were cut by ``ours-1`` and are not re-labelled by this constant.** ``chain_filings`` is
 rewritten by ``reslice.apply``, which rides the first full SEC cut as one run; until that run the stored corpus is
-``ours-1`` text under an ``ours-2`` pin. ``filing_item`` is the held fundamentals build's.
+``ours-1`` text under an ``ours-2`` pin.
 
 The names below are re-exported, not reimplemented: ``flag``, ``base``, ``strip_html`` and every helper are the
 rule module's own objects, so a caller cannot get a different answer here than there. ``slice_item`` and

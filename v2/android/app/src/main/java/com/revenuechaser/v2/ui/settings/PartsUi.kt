@@ -93,11 +93,11 @@ fun ReadLine(age: PartAge?, nowMs: Long, help: String, onRefresh: () -> Unit) {
     val c = LocalRc.current
     SettingsCard {
         if (age != null && age.stale(nowMs)) {
-            RcBanner("Stale: these numbers are from ${age.clock()}", c.amber, c.amberSoft)
+            RcBanner("Stale: these numbers are from ${age.clock(nowMs)}", c.amber, c.amberSoft)
             RcButton("Refresh", onRefresh)
         }
         age?.staleError?.let { Dim("The last rebuild failed: $it", c.neg) }
-        Fold("What am I looking at?", age?.let { "Read ${it.clock()} (Amsterdam)" } ?: "") { Text(help, color = c.fg, fontSize = 12.5.sp) }
+        Fold("What am I looking at?", age?.let { "Read ${it.clock(nowMs)} (Amsterdam)" } ?: "") { Text(help, color = c.fg, fontSize = 12.5.sp) }
     }
 }
 

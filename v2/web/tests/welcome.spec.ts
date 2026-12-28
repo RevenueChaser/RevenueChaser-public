@@ -7,6 +7,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 import type { Answer } from '../src/today/data';
 
+import { CSP } from './csp';
+
 const read = (path: string) => JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', path), 'utf8'));
 const sample = read('today/today.sample.json') as { day: Answer; none: Answer };
 const macro = read('hub/macro.fixture.json') as Record<string, unknown>;
@@ -22,20 +24,6 @@ function partOf(path: string): unknown {
   if (path.endsWith('/part/close-aapl')) return closes;
   return LISTS[path] === undefined ? macro[path.split('/').pop() as string] : boards[LISTS[path]];
 }
-
-/** `v2/door/app.py` `_csp()` with no Grafana origin. */
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "connect-src 'self'",
-  "frame-src 'none'",
-  "frame-ancestors 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join('; ');
 
 const SHOTS = process.env.RC_SHOTS_DIR ?? join(import.meta.dirname, '..', 'shots');
 

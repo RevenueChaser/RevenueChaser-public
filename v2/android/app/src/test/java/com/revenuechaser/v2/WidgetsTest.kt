@@ -1,5 +1,6 @@
 package com.revenuechaser.v2
 
+import com.revenuechaser.v2.ui.ALL_WIDGETS
 import com.revenuechaser.v2.ui.BOARDS_WIDGET
 import com.revenuechaser.v2.ui.BREADTH_WIDGET
 import com.revenuechaser.v2.ui.CALENDAR_WIDGET
@@ -85,6 +86,14 @@ class WidgetsTest {
         assertEquals("798 up · 4,381 down", ad.sub)
         assertEquals("6.0%", near.value)
         assertEquals("5,299 of 5,325", coverage.value)
+    }
+
+    /** #3074: the level of detail stands under the cluster by the board's own word, as on the web; 250 is a count of groups, not of days. */
+    @Test fun aClusterSaysItsLevelByTheBoardsWord() {
+        val top = ALL_WIDGETS.single { it.id == "comove-top" }
+        fun details(more: String) = top.select(part("""{"groups":{"250:7":{"cluster_id":"250:7","cluster_label":"Refiners","cut":"250"$more,"cluster_n":8,"mean_corr":0.77,"significant":true,"catchall":false}}}""")).rows.map { it.detail }
+        assertEquals(listOf("Fine"), details(""","cut_word":"Fine""""))
+        assertEquals("An older answer has no word", listOf(null), details(""))
     }
 
     @Test fun breadthKeepsTheFourTilesEachMissingBeforeThePartIsIn() {

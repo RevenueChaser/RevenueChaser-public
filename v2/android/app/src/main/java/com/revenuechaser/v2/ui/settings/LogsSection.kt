@@ -34,6 +34,7 @@ import com.revenuechaser.v2.repo.RunRow
 import com.revenuechaser.v2.repo.fmtNum
 import com.revenuechaser.v2.repo.isBadRun
 import com.revenuechaser.v2.repo.logLevel
+import com.revenuechaser.v2.repo.shortNote
 import com.revenuechaser.v2.ui.DASH
 import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.RcNotice
@@ -183,7 +184,7 @@ fun LogsSection(vm: RcViewModel) {
                             }
                             r.counts?.let { counts ->
                                 counts.forEach { (k, v) ->
-                                    KVLine(k, jsString(v) ?: DASH)
+                                    KVLine(k, jsString(v)?.let(::shortNote) ?: DASH)
                                 }
                             }
                         }

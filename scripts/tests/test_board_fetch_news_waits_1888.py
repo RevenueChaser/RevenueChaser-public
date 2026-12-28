@@ -1,6 +1,6 @@
-"""#1888: the News reading (hourly) and News earnings (weekly) timers get units on the Dell.
+"""#1888: the News reading (hourly) timer gets a unit on the Dell.
 
-Both rows had no unit, so neither ran. Their units carry the registry's 30-minute limit, while ``board_fetch`` waited
+The row had no unit, so it never ran. Its unit carries the registry's 30-minute limit, while ``board_fetch`` waited
 for an idle store up to its 100-minute default: a store busy past half an hour would have had systemd kill the task
 (a failed row on the Jobs board) instead of the task ending with exit 3 ("nothing written", neutral). Each wait now
 ends inside its unit's limit, and the hourly reading's inside its own hour.
@@ -14,7 +14,7 @@ import pytest
 from revenuechaser.core import automations
 from revenuechaser.scripts import board_fetch as cli
 
-ROWS = {"news-reading": "RC-News-Reading-Hourly", "news-earnings": "RC-News-Earnings-Weekly"}
+ROWS = {"news-reading": "RC-News-Reading-Hourly"}
 
 
 @pytest.mark.parametrize("board,name", sorted(ROWS.items()))
@@ -38,7 +38,7 @@ class _Resp:
         return self._payload
 
 
-@pytest.mark.parametrize("board", ["news", "news-reading", "news-earnings", "news-sentiment"])
+@pytest.mark.parametrize("board", ["news", "news-reading", "news-sentiment"])
 def test_a_job_that_starts_at_the_end_of_the_wait_still_gets_its_own_time(monkeypatch, board):
     """#3062: the job started when the wait was over, was still running at the next look and finished 47 seconds later;
     the run was reported as failed."""

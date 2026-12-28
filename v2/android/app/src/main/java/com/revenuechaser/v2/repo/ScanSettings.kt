@@ -158,11 +158,15 @@ fun changesFor(
     return want.filter { (k, v) -> now.containsKey(k) && now[k] != v }
 }
 
-/** The line beside Save: not saved; saved but not yet scanned; or the settings the scan used. */
-fun saveState(pending: Int, saved: Saved?, scan: Map<String, Double>): String {
+/** The line beside Save: not saved; saved but not yet scanned; or the settings the scan used. [scan] is the thresholds the
+ * last scan ran with, [overrides] the saved values it ran with (`fund-head.setting_overrides`): a board filter not named
+ * there ran at its default. Without them (an older answer) only the thresholds are compared. */
+fun saveState(pending: Int, saved: Saved?, scan: Map<String, Double>, overrides: Map<String, Double>? = null): String {
     if (pending > 0) return "moved"
     val now = savedValues(saved)
-    return if (keysFrom(scan).any { (k, v) -> now.containsKey(k) && now[k] != v }) "next" else "same"
+    if (keysFrom(scan).any { (k, v) -> now.containsKey(k) && now[k] != v }) return "next"
+    val filters = if (overrides == null) emptyList() else saved?.settings.orEmpty().filter { it.key in FILTER_KEYS }
+    return if (filters.any { it.value != (overrides?.get(it.key) ?: it.default) }) "next" else "same"
 }
 
 fun fmtSetting(key: String, v: Double?): String {

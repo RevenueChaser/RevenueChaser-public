@@ -48,3 +48,12 @@ console.log(JSON.stringify({grid: _els['grid'].innerHTML}));
 """, tmp_path)
     assert out["grid"].count("⚠ ADR") == 1                          # the ADR card only
     assert "P/E – P/B –" not in out["grid"]                         # avo F1: P/E and P/B left the card
+
+
+def test_the_card_s_price_keeps_its_cents(tmp_path):
+    """#3077: 5.57 stood as "$6" on 588 of 605 cards."""
+    from revenuechaser.core.tests.board_js import run_board_js
+    out = run_board_js(render_fundamental_dashboard(pipeline.build_payload([], top_n=1)), """
+console.log(JSON.stringify([5.57, 8.5, 1234.5, null].map(price)));
+""", tmp_path)
+    assert out == ["$5.57", "$8.50", "$1,234.50", "N/A"]

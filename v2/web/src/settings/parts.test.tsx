@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Automations } from './Automations';
 import { Control } from './Control';
 import { DatabaseMore } from './DatabaseMore';
+import { FetchExtras } from './FetchExtras';
 import { ServedFiles } from './ServedFiles';
 import { ReadsProvider } from './part';
 import { SettingsScreen } from './SettingsScreen';
@@ -331,4 +332,21 @@ it('reads again while the dashboard builds a newer model, and names a rebuild th
   await openData();
   expect(part('settings-read').textContent).toContain('The last rebuild failed: OSError: locked');
   expect(part('settings-stale')).not.toBeNull();
+});
+
+it('writes every day of the universe box as day and month, with the year in another year', async () => {
+  vi.setSystemTime(Date.parse('2026-12-28T12:00:00Z'));
+  answers['settings/fetch-extras'] = [200, {
+    ok: true, read_at: null, today: '2026-12-28', fill_enabled: false, fill_off_why: 'off', files: [], calendars: {}, my_universe: null,
+    universe: { sets: [], include: [], size: 5600, total: 9000, as_of: '2026-12-24', filled: 5500, filled_session: '2026-12-23', tickers: {} },
+    spine: { cadence: 'daily', checked_on: '2026-12-27' }, identity: { as_of: '2025-12-31', steps: [] },
+  }];
+  render(<FetchExtras />);
+  await waitFor(() => expect(part('fx-universe')).not.toBeNull());
+  const text = part('settings-fetch-extras').textContent;
+  expect(text).toContain('tickers on the spine of 24 Dec.');
+  expect(text).toContain('on the newest session, 23 Dec.');
+  expect(text).toContain('last check 27 Dec');
+  expect(text).toContain('Spine as of 31 Dec 2025.');
+  expect(text).not.toMatch(/20\d\d-\d\d-\d\d/);
 });

@@ -64,8 +64,8 @@ def test_the_map_is_v1s_payload(page):
     assert sorted(ours) == sorted(e["ticker"] for e in drawn) and rotation_rows.RATE not in ours
     for e in drawn:
         r = ours[e["ticker"]]
-        assert {k: e[k] for k in ("name", "group", "quadrant", "weeks_in_quadrant", "points", "differs")} == {k: r[k] for k in (
-            "name", "group", "quadrant", "weeks_in_quadrant", "points", "differs")}
+        same = ("name", "group", "quadrant", "weeks_in_quadrant", "weeks_at_least", "points", "differs")
+        assert {k: e[k] for k in same} == {k: r[k] for k in same}
         assert (e["rs_1m"], e["rs_3m"]) == (r["rs_1m"], r["rs_3m"])
     assert ours["SEBB"]["differs"] == "LEADING" and ours[rotation_rows.SHORT]["points"][:-3] == [None] * 10
     assert json.loads(_between(page, "var THEME_ETFS = ", ";\n")) == body["themes"]

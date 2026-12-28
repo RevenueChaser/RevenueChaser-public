@@ -100,8 +100,8 @@ class OipdTest {
     @Test fun theOddsOfATypedPriceFollowTheCurveAndItsEnds() {
         val e = aldr.expiries[1]
         assertEquals("P(S < 100) = 41.9% · P(S > 100) = 58.1%", oipdOdds(e, " 100 "))
-        assertEquals("P(S < 1) = 0.5% · P(S > 1) = 99.5%", oipdOdds(e, "1"))
-        assertEquals("P(S < 9999) = 99.4% · P(S > 9999) = 0.6%", oipdOdds(e, "9999"))
+        assertEquals("P(S < 1) below 0.5% · P(S > 1) above 99.5%", oipdOdds(e, "1"))
+        assertEquals("P(S < 9999) above 99.4% · P(S > 9999) below 0.6%", oipdOdds(e, "9999"))
         assertEquals("A comma is a decimal point on some keyboards", oipdOdds(e, "103.42"), oipdOdds(e, "103,42"))
         for (typed in listOf("", "abc", "NaN")) assertEquals("Enter a price to read the implied odds.", oipdOdds(e, typed))
     }
@@ -216,7 +216,9 @@ class OipdTest {
         val e = OipdExpiry(Json.parseToJsonElement("""{"date":"2027-01-15","curve":{"S":[90,null,100,110,120],"pdf":[0.1,0.2,null,0.3],"cdf":[0.1,0.2,null,0.7]},"smile":{"k_mkt":[null,0.1],"iv_mkt":[0.3,null]}}""").jsonObject)
         assertEquals(listOf(90.0, 100.0, 110.0, 120.0), e.prices)
         assertEquals("Between the points that are there", "P(S < 100) = 40.0% · P(S > 100) = 60.0%", oipdOdds(e, "100"))
-        assertEquals("P(S < 200) = 70.0% · P(S > 200) = 30.0%", oipdOdds(e, "200"))
+        assertEquals("P(S < 200) above 70.0% · P(S > 200) below 30.0%", oipdOdds(e, "200"))
+        assertEquals("The curve's own ends are on it", "P(S < 90) = 10.0% · P(S > 90) = 90.0%", oipdOdds(e, "90"))
+        assertEquals("P(S < 110) = 70.0% · P(S > 110) = 30.0%", oipdOdds(e, "110"))
         assertEquals(listOf(0.1, null, 0.3, null), oipdCharts(e)[0].values)
         assertTrue(figures(e).all { it[1].startsWith("—") })
         assertEquals("—", oipdOdds(OipdExpiry(JsonObject(emptyMap())), "100"))
