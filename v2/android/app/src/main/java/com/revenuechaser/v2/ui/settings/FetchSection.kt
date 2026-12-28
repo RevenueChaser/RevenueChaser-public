@@ -453,7 +453,7 @@ private fun UniverseBox(
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             RcButton("Fetch the universe", { sendTrack(vm, "spine/security", null, track) })
             Text(
-                "spine/security" + (x.spine?.let { " · ${it.cadence ?: ""} · last check ${it.checkedOn ?: "—"}" } ?: ""),
+                "spine/security" + (x.spine?.let { " · ${it.cadence ?: ""} · last check ${whenWords(it.checkedOn) ?: "—"}" } ?: ""),
                 color = c.muted, fontSize = 11.sp,
             )
         }
@@ -474,7 +474,7 @@ private fun UniverseBox(
         Text(
             (if (u.filled == null) "No session in prices yet." else "${fmtNum(u.filled)} names have a bar on the newest session.") +
                 " C and D are shown for the whole picture, not offered. All tiers: ${fmtNum(u.total)} tickers on the spine" +
-                (u.asOf?.let { " of $it" } ?: ""),
+                (whenWords(u.asOf)?.let { " of $it" } ?: ""),
             color = c.muted, fontSize = 11.sp,
         )
         Text("A Fetch of only some tier sets also brings each group whose chip is on:", color = c.muted, fontSize = 11.sp)
@@ -539,9 +539,9 @@ private fun UniverseBox(
     }
 }
 
-private fun jsonText(e: JsonElement?): String = when {
+internal fun jsonText(e: JsonElement?): String = when {
     e == null || e is JsonNull -> "—"
-    e is JsonPrimitive -> if (e.isString) e.content else e.content
+    e is JsonPrimitive -> if (e.isString) whenWords(e.content) ?: e.content else e.content
     else -> e.toString()
 }
 
