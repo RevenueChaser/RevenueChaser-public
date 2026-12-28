@@ -700,8 +700,12 @@ def main(argv: list[str] | None = None) -> int:
             # #3197: a fetch request still in the queue is drained here, after the due step had found nothing staged
             # (sec/forms, 28 Dec 2026), so what this drain staged is asked for once more. A dataset the first step
             # queued is left out: a build that failed is not tried twice in one pass.
-            staged = {n: d for n, d in DATASETS.items() if (not kinds or d.kind in kinds) and n not in queued
-                      and due._staged(ops.latest_check(n))}
+            try:
+                staged = {n: d for n, d in DATASETS.items() if (not kinds or d.kind in kinds) and n not in queued
+                          and due._staged(ops.latest_check(n))}
+            except ops.BUSY_ERRORS as e:                 # what was built stands; the next pass finds the stage
+                print(f"second look skipped, ops store busy: {e}", file=sys.stderr, flush=True)
+                staged = {}
             again, failed = _queue_due(reasons, datasets=staged, stage=stage, kinds=kinds) if staged else (set(), 0)
             code = max(code, failed, drain() if again else 0)
         if code:
