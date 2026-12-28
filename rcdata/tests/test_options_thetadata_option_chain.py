@@ -243,21 +243,44 @@ def test_more_greeks_472s_than_the_cap_keep_the_session_open_after_the_evening(m
     assert not oc.done_path(D).exists()
 
 
-def test_a_greeks_answer_a_failure_left_unasked_keeps_the_session_open_after_the_evening(monkeypatch):
-    """PR 2413 review: only a greeks/eod that answered 472 is kept as no data; a 500 or a budget stop is asked again."""
-    def failed_greeks(request: httpx.Request) -> httpx.Response:
-        if request.url.params.get("symbol") == "AAA" and request.url.path.endswith("greeks/eod"):
+def _next_day(monkeypatch) -> None:
+    monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 10, 3, 0, tzinfo=calendar.NY))
+
+
+@pytest.mark.parametrize("path, stem, sym", [("greeks/eod", "greeks", "AAA"), ("at_time/quote", "quote", "AAA"),
+                                             ("stock/history/eod", "stock", "BBB")])
+def test_after_the_evening_a_root_that_failed_is_named_and_the_session_ends(monkeypatch, path, stem, sym):
+    """#3161: one root with an error on every pass kept the whole session out of the store."""
+    handler, _ = _handler()
+
+    def failing(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("symbol") == sym and request.url.path.endswith(path):
             return httpx.Response(500, text="")
         return handler(request)
-    handler, _ = _handler()
-    with _ctx(failed_greeks) as ctx:
+    with _ctx(failing) as ctx:
         oc.DATASET.fetch(ctx, D)
-    monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 10, 3, 0, tzinfo=calendar.NY))
-    handler, _ = _handler()
+    assert not oc.done_path(D).exists() and not oc.answer_path(D, stem, sym).exists(), "asked again all evening"
+    _next_day(monkeypatch)
+    handler, asked = _handler()
     with _ctx(handler) as ctx:
+        raws = oc.DATASET.fetch(ctx, D)
+        assert raws == [oc.done_path(D)] and any(f"{sym} {stem}" in n for n in ctx.notes), ctx.notes
+        oc.DATASET.to_parquet_all(ctx, raws)
+    assert asked == [] and oc.parquet_path(D, "EEE").exists() and oc.parquet_path(D, sym).exists()
+    ((kind, key, detail),) = oc.unanswered()
+    assert (kind, key) == ("root_unanswered", f"2026-12-09 {sym} {stem}") and "HTTP 500" in detail
+
+
+def test_answers_the_budget_left_unasked_keep_the_session_open_after_the_evening(monkeypatch):
+    """PR 2413 review: a budget stop is not an answer that never came."""
+    monkeypatch.setattr(oc, "RUN_BUDGET_S", 0)
+    with _ctx(_handler()[0]) as ctx:
+        oc.DATASET.fetch(ctx, D)
+    _next_day(monkeypatch)
+    with _ctx(_handler()[0]) as ctx:
         assert oc.DATASET.fetch(ctx, D) == []
-        assert "1 answers left" in ctx.pending[oc.NAME]["stopped"], ctx.pending[oc.NAME]["stopped"]
-    assert not oc.done_path(D).exists() and not oc.answer_path(D, "greeks", "AAA").exists()
+        assert "answers left" in ctx.pending[oc.NAME]["stopped"]
+    assert not oc.done_path(D).exists() and oc.unanswered() == []
 
 
 def test_an_earlier_day_quote_has_no_quote_at():

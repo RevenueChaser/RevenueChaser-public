@@ -2472,7 +2472,8 @@ CLI or Settings):
   IBKR's snapshot read as the start of D) and D's end-of-day row, every expiration at once, four in flight. Raw
   under `raw/thetadata/far_contracts/<D>/` (`list`, `oi`, `eod`, `done`); answers fetched by hand for roots a done
   session was not asked lie beside it, one file per root, under `raw/thetadata/far_contracts_missing/<D>/{oi,eod}/`, and
-  are read with it. Its rows are `ibkr/far_contracts`'s rule over
+  are read with it. A root that errors on every pass ends the session without it once the evening is over (at most 10 such
+  roots), as an open build issue (`root_unanswered`) until its late answers are there. Its rows are `ibkr/far_contracts`'s rule over
   D's far contracts with volume (source `thetadata`); `option_far_contract` serves a session from ThetaData first,
   then IBKR, then UW (`tables.Table.owner` as an order). Measured on 9 Dec: 85 s against IBKR's 5 h 50 min, OI equal
   on 98.8 %, IBKR's evening volume 0 on 22,113 contracts that traded. The rule is the module doc of
@@ -2499,7 +2500,8 @@ CLI or Settings):
   of D, with the closing bid and ask (measured 11 Dec: `greeks/eod` about two minutes a root, some 41 hours for the
   whole market). One raw file per served root and endpoint under `raw/thetadata/option_chain/<D>/<stem>/` (empty
   for a 472), so a pass stopped by its 45-minute budget or a failed root goes on where it stopped; `done` once every
-  served root holds its three files and far_contracts of D is done. Late answers of far_contracts are typed on the next
+  served root holds its three files and far_contracts of D is done; after the evening at most 10 roots that were asked
+  and gave no answer are kept as no data, each an open build issue (`root_unanswered`). Late answers of far_contracts are typed on the next
   pass, those roots alone. A session with under 95 % of the IV names of the session before is an open build issue
   (`names_dropped`). Only a done session is typed: Parquet
   `thetadata_option_chain` (one file per root, one row per contract: the cutoff quote and its own time for a served

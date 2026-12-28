@@ -119,6 +119,35 @@ def test_a_root_that_fails_leaves_the_session_open(monkeypatch):
     assert not fc.done_path(D).exists() and not fc.answer_path(D, "oi").exists()
 
 
+def _after(monkeypatch) -> None:
+    monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 10, 0, 30, tzinfo=calendar.NY))
+
+
+def test_after_the_evening_a_root_that_never_answers_is_named_and_the_session_ends(monkeypatch):
+    """#3161: one root with an error on every pass kept about 6,400 roots out of the store for good."""
+    _after(monkeypatch)
+    with _ctx(_handler(D, broken="BBB")[0]) as ctx:
+        assert fc.done_path(D) in fc.DATASET.fetch(ctx, D)
+        assert any("BBB" in n for n in ctx.notes), ctx.notes
+        assert [r["ticker"] for r in fc.DATASET.session_rows(ctx, D)] == ["AAA"], "the others keep their rows"
+    ((kind, key, detail),) = fc.unanswered()
+    assert (kind, key) == ("root_unanswered", "2026-12-09 BBB") and "HTTP 500" in detail
+    folder = base.raw_root() / "thetadata" / "far_contracts_missing" / D.isoformat()
+    base.write_raw(folder / "eod" / "BBB.csv.gz", EOD.encode())
+    assert fc.unanswered(), "one of its two answers is not enough"
+    base.write_raw(folder / "oi" / "BBB.csv.gz", OI.encode())
+    assert fc.unanswered() == []
+
+
+def test_after_the_evening_more_failed_roots_than_the_cap_keep_the_session_open(monkeypatch):
+    monkeypatch.setattr(fc, "UNANSWERED_MAX", 0)
+    _after(monkeypatch)
+    with _ctx(_handler(D, broken="BBB")[0]) as ctx:
+        fc.DATASET.fetch(ctx, D)
+        assert "did not answer" in ctx.pending[fc.NAME]["stopped"]
+    assert not fc.done_path(D).exists() and fc.unanswered() == []
+
+
 def test_an_evening_where_every_root_answered_no_data_stays_open(monkeypatch):
     """#2273 item 25: the list names far roots, so a whole-market endpoint with no row is an evening ThetaData has
     not written yet; marking it done would lose the session for good."""

@@ -26,7 +26,9 @@ names only, 23:32: "A").
 Every answer is its own raw file, ``raw/thetadata/option_chain/<D>/<stem>/<ROOT>.csv.gz`` (an empty file for a 472:
 the root has no data of that kind), so a pass that stops on ``RUN_BUDGET_S`` or a failed root goes on where it
 stopped. ``done.json.gz`` is written when every served root holds its three answers and ``thetadata/far_contracts``
-of D is done.
+of D is done. Once the evening is over, at most ``GREEKS_NO_DATA_MAX`` roots that were asked and gave no answer do not
+hold the session open: their answers are kept as no data, named in ``done`` (``unanswered``) and as open build issues
+(#3161). A by-hand session is asked again instead.
 
 **The rows of D**, typed only once the session is done (the completeness gate: a partial night writes no
 ``option_quote`` partition, so ``option_quote`` of that session stays Alpaca's whole; the table's owner order is
@@ -87,6 +89,7 @@ READ_FROM = dtime(17, 20)       # New York on D: after the 17:15 end-of-day repo
 #: 0.89 of them and nothing said so; every other session of 8 to 24 Dec kept 0.96 or more).
 NAMES_KEPT_MIN = 0.95
 ISSUE = "names_dropped"
+UNANSWERED = far.ISSUE
 WORKERS = thetadata.SLOTS
 RUN_BUDGET_S = 45 * 60          # a pass stops asking here; the next pass goes on where it stopped (as the Alpaca chain)
 STEMS = ("quote", "oi", "greeks")
@@ -139,6 +142,12 @@ def answer_path(session: date, stem: str, root: str) -> Path:
 def greeks_472_path(session: date, root: str) -> Path:
     """Marks that ``root``'s greeks/eod answered 472 on a pass of D, so ``_close`` may keep it as no data later."""
     return session_root(session) / "greeks_472" / f"{root.replace('/', '_')}.json.gz"
+
+
+def unanswered_path(session: date, stem: str, root: str) -> Path:
+    """Marks that ``root``'s ``stem`` was asked on a pass of D and gave no answer (a failure, or a 472 where one is due):
+    ``_close`` tells it from one the budget left unasked."""
+    return session_root(session) / "unanswered" / stem / f"{root.replace('/', '_')}.json.gz"
 
 
 def by_hand_path(session: date) -> Path:
@@ -539,6 +548,7 @@ class ThetaDataOptionChain:
             try:
                 got = thetadata.get(ctx, path, {**ask, **params(d, cutoff_of(session, root, etfs))})
             except base.SourceError as e:          # ProviderStop is no SourceError: it stops the pass
+                base.write_raw_json(unanswered_path(session, stem, root), {"why": str(e), "run_id": ctx.run_id})
                 return f"{stem} {root}: {e}"        # TooLarge included: the root stays open, counted, reported
             with lock:
                 state["calls"] += 1
@@ -561,6 +571,7 @@ class ThetaDataOptionChain:
                  if (p := answer_path(session, stem, r)).exists() and not base.read_raw(p)]
         for stem, r in empty:
             answer_path(session, stem, r).unlink()
+            base.write_raw_json(unanswered_path(session, stem, r), {"why": "no data (472)", "run_id": ctx.run_id})
             if stem == "greeks":
                 base.write_raw_json(greeks_472_path(session, r), {"at": time.time(), "run_id": ctx.run_id})
         if not self._close(ctx, session, plan, state):
@@ -589,6 +600,16 @@ class ThetaDataOptionChain:
                 ctx.notes.append(f"{NAME} {session}: greeks/eod kept as no data after the evening for {len(gone)} "
                                  f"root(s) ({', '.join(sorted(gone)[:10])})")
                 left = missing(session, plan)
+        lost: list[list[str]] = []
+        if (left and evening_over(session) and not by_hand(session) and far.done_path(session).exists()
+                and len({r for _, r in left}) <= GREEKS_NO_DATA_MAX
+                and all(unanswered_path(session, stem, r).exists() for stem, r in left)):
+            for stem, r in left:
+                lost.append([r, stem, base.read_raw_json(unanswered_path(session, stem, r))["why"]])
+                base.write_raw(answer_path(session, stem, r), b"")
+            ctx.notes.append(f"{NAME} {session}: ended after the evening without "
+                             f"{', '.join(f'{r} {stem}' for r, stem, _ in lost)}")
+            left = []
         why = [f"{len(left)} answers left for the next pass"] if left else []
         if not far.done_path(session).exists():
             why.append(f"waits for {far.NAME} of {session}")
@@ -596,7 +617,8 @@ class ThetaDataOptionChain:
             state["stopped"] = "; ".join(why)
             return False
         base.write_raw_json(done_path(session), {"session_date": session.isoformat(), "done_at": time.time(),
-                                                 "roots": len(plan["roots"]), "run_id": ctx.run_id})
+                                                 "roots": len(plan["roots"]), "unanswered": lost,
+                                                 "run_id": ctx.run_id})
         return True
 
     # ── type ──
@@ -746,8 +768,8 @@ class ThetaDataOptionChain:
         if state.get("stopped"):
             note.append(f"stopped: {state['stopped']}")
         done = done_path(as_of).exists()
-        dropped = names_dropped()
-        ops.sync_issues(NAME, [ISSUE], dropped, run_id=ctx.run_id)
+        dropped = names_dropped() + unanswered()
+        ops.sync_issues(NAME, [ISSUE, UNANSWERED], dropped, run_id=ctx.run_id)
         note += [detail for _, _, detail in dropped]
         return {"dataset": NAME, "result": "changed" if state.get("written") else "unchanged",
                 "source_as_of": as_of.isoformat(), "rows": None, "added": state.get("calls", 0), "removed": 0,
@@ -775,6 +797,16 @@ def names_dropped() -> list[tuple[str, str, str]]:
             for p in sorted(root.glob("*/typed.json.gz"))]
     return [(ISSUE, day, f"{day}: {n:,} names with an IV, {before:,} on {prev}")
             for (prev, before), (day, n) in zip(held, held[1:]) if before and n is not None and n < NAMES_KEPT_MIN * before]
+
+
+def unanswered() -> list[tuple[str, str, str]]:
+    """``(kind, key, detail)`` per answer a done session ended without, until its file holds one."""
+    root = base.raw_root() / "thetadata" / "option_chain"
+    return [(UNANSWERED, f"{p.parent.name} {name} {stem}",
+             f"{p.parent.name}: {name} gave no {stem} answer ({why}); the session ended without it")
+            for p in sorted(root.glob("*/done.json.gz"))
+            for name, stem, why in base.read_raw_json(p).get("unanswered") or ()
+            if not _has_rows(answer_path(date.fromisoformat(p.parent.name), stem, name))]
 
 
 def agreement(con: duckdb.DuckDBPyConnection, session: date) -> str:
