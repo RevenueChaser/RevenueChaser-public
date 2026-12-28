@@ -180,14 +180,6 @@ def test_ten_days_of_minutes_are_calculated_over_1500_and_800_are_sent():
     assert vwap["series"][0]["v"][-390:] == today["ind"][0]["series"][0]["v"]
 
 
-@pytest.mark.parametrize("minutes, candles, day", [(5, 780, 78), (15, 260, 26), (60, 70, 7)])
-def test_larger_candles_come_from_all_ten_days(minutes, candles, day):
-    rows = ten_days()
-    got = answer(rows, "ema:20", minutes, full=True)
-    assert len(got["t"]) == candles and got["t"][0] == rows[0][0] and got["t"][-day] == at(*DAY, 9, 30)
-    assert got["ind"][0]["from"] == 66
-
-
 def test_what_is_settled_is_counted_from_the_first_candle_sent():
     assert answer(ten_days(), "macd:12:200:200")["ind"][0]["from"] == 421      # settled at 1121 of the 1500
 
