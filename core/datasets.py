@@ -255,8 +255,7 @@ REGISTRY: tuple[DatasetSpec, ...] = (
     DatasetSpec(
         key="earnings_record", label="Earnings Radar daily record",
         tables=("earnings_rule_record",),
-        db="forecast", source=Source.derived, writer=None,
-        writer_note="dashboard job POST /run/earnings_record; not an automations.REGISTRY entry yet",
+        db="forecast", source=Source.derived, writer="RC-Record-EarningsRadar",
         freshness=("earnings_rule_record", "forecast_date"),
     ),
     _runlog(

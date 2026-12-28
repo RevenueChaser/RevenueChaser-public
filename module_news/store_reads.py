@@ -183,7 +183,7 @@ def live_events_of_types(start: float, end: float, types, limit: int) -> list[di
 def earnings_week(week_start: str) -> list[dict]:
     """The stored report days of the week beginning ``week_start`` (``YYYY-MM-DD``), by day then ticker.
 
-    The weekly pass empties the table before it writes, so a table holding another week (the pass has not run
+    The pass empties the table before it writes, so a table holding another week (the pass has not run
     since the week turned) answers no rows here and the tab says the week is not built, rather than showing last
     week's days.
     """
@@ -306,16 +306,34 @@ def headlines_newest(published_from: float, limit: int) -> list[dict]:
 
 
 def headlines_in_window(start: float, end: float, limit: int) -> list[dict]:
-    """The stored headlines published inside ``[start, end]``, newest first, at most ``limit``: what
-    ``GET /api/news/headlines`` serves when it is asked for a window instead of the page's ``since`` poll.
-
-    The window is what makes the join of #809 possible — the headlines around a release, not the last 24 hours.
-    The lane and ticker cuts stay with the route, which already owns them in Python (``report.lane``,
-    ``report.x_group``), because they read a row rather than the table.
-    """
+    """The stored headlines published inside ``[start, end]``, newest first, at most ``limit``, whatever their lane:
+    what the hourly reading reads."""
     return _query(f"SELECT {', '.join(API_COLUMNS)} FROM {HEADLINES} "
                   f"WHERE published_at >= ? AND published_at <= ? ORDER BY published_at DESC LIMIT {int(limit)}",
                   [float(start), float(end)])
+
+
+def headline_search(start: float, end: float, limit: int | None, ticker: str | None = None,
+                    around: float | None = None) -> list[dict]:
+    """The rows behind ``GET /api/news/headlines`` with a window: inside ``[start, end]``, without the X rows filed as
+    ``other``, newest first, or, with ``around``, the nearest before and after that second in turn.
+
+    ``ticker`` keeps every row that holds the name in ``tickers`` or in its X check. That is wider than the route's own
+    rule (``report.headline_rows`` applies it to each row), so a search by name passes no ``limit``: a limit here would cut
+    before the name is known (#3062)."""
+    providers = _x_providers()
+    where = f"published_at >= ? AND published_at <= ? AND NOT ({_x_clause(providers)} AND coalesce(kind, '') = 'other')"
+    params: list = [float(start), float(end), *providers]
+    if ticker:
+        where += " AND (upper(coalesce(tickers, '')) LIKE ? OR upper(coalesce(x_check, '')) LIKE ?)"
+        params += [f'%"{ticker}"%'] * 2
+    order = "published_at DESC, headline_id"
+    if around is not None:
+        order = ("row_number() OVER (PARTITION BY published_at > ? ORDER BY abs(published_at - ?), headline_id), "
+                 "abs(published_at - ?), headline_id")
+        params += [float(around)] * 3
+    return _query(f"SELECT {', '.join(API_COLUMNS)} FROM {HEADLINES} WHERE {where} ORDER BY {order}"
+                  + ("" if limit is None else f" LIMIT {int(limit)}"), params)
 
 
 # ── news_reading: the hourly reading (#1234) ──────────────────────────────────────────────────────────────────────
@@ -397,5 +415,5 @@ __all__ = ["DB", "EVENTS", "EARNINGS", "HIGHLIGHT", "HEADLINES", "META", "READIN
            "live_events_in_window", "live_fda_outside_a_day", "live_events_of_types",
            "newest_event_fetch_at", "newest_event_run_at", "earnings_week", "highlight",
            "stored_headline_ids", "stored_heads", "headlines_by_lane", "headlines_newest", "headlines_since",
-           "headlines_for_ticker", "headlines_in_window", "x_headlines_since", "lane_freshness",
+           "headlines_for_ticker", "headlines_in_window", "headline_search", "x_headlines_since", "lane_freshness",
            "readings_since", "reading_window", "newest_reading_window", "headlines_to_score", "sentiment_of"]
