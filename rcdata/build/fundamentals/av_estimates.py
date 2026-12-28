@@ -74,6 +74,11 @@ MAX_AGE_DAYS = 14
 SAME_QUARTER_DAYS = 15
 #: The current quarter ends at most this long after the newest reported one: a half-year reporter's period, and no more.
 NEXT_PERIOD_DAYS = 200
+#: A quarter that ended longer ago than this is out, whatever the store holds of it (a yearly report's last day is 90
+#: days after its end; ``tables.SEC_REPORT_DAYS`` has the same bound).
+OUT_AFTER_DAYS = 120
+#: The SEC forms that show a period as reported.
+PERIODIC_FORMS = ("10-Q", "10-K", "20-F", "40-F")
 STAGING = "stg_av_estimates"
 #: ``estimate_latest``'s column for each of Alpha Vantage's numbers. It gives no estimate of a year ago and no growth.
 SERVED = {"eps_estimate_average": ("eps_est_avg", "eps_trend_current"), "eps_estimate_high": ("eps_est_high",),
@@ -95,17 +100,19 @@ def stage(con: duckdb.DuckDBPyConnection) -> None:
 def serve(con: duckdb.DuckDBPyConnection, table: str, on: date) -> None:
     """``table``: the rows of ``estimate_latest`` that Alpha Vantage gives on day ``on``, in Yahoo's staging shape.
 
-    **The source rule** (#3271). A company is here, with all its rows, when its newest answer of at most
-    ``MAX_AGE_DAYS`` has an EPS estimate for its current quarter; every other company keeps Yahoo's rows. The current
-    quarter (``0q``) is the first one that ends more than ``SAME_QUARTER_DAYS`` and at most ``NEXT_PERIOD_DAYS`` after
-    the newest quarter the store shows as reported by ``on``; a company without a reported quarter is not here. ``+1q``
-    is the quarter after it, ``0y`` the first fiscal year that ends with it or later, ``+1y`` the next.
+    **The source rule** (#3271). A company is here, with all its rows, when its newest answer with rows,
+    of at most ``MAX_AGE_DAYS``, has an EPS estimate for its current quarter; every other company keeps Yahoo's rows.
+    The current quarter (``0q``) is the first one that ends more than ``SAME_QUARTER_DAYS`` and at most
+    ``NEXT_PERIOD_DAYS`` after the newest quarter the store shows as reported by ``on`` (a report day, a reported EPS
+    or a periodic filing). It ended at most ``OUT_AFTER_DAYS`` before ``on``: an older one is out and the store lags. A
+    company without a reported quarter is not here. ``+1q`` is the next quarter of the answer, ``0y`` its first fiscal
+    year that ends with the current quarter or later, ``+1y`` the next.
 
-    It reads only stored rows (``STAGING``, ``fundamental_company``, ``earnings_report_history``,
-    ``earnings_reported``) and ``on``, so the same rows always give the same source."""
+    It reads only stored rows (``STAGING``, ``fundamental_company``, ``earnings_report_history``, ``earnings_reported``,
+    ``filing_item``) and ``on``, so the same rows always give the same source."""
     from .estimates import PERIOD_END, value_columns
-    symbols = [(norm_ticker(t), cik) for t, cik in con.execute(
-        "SELECT ticker, cik FROM fundamental_company WHERE ticker IS NOT NULL AND cik IS NOT NULL").fetchall()]
+    symbols = sorted({(norm_ticker(t), cik) for t, cik in con.execute(      # a set: two spellings are one ticker there
+        "SELECT ticker, cik FROM fundamental_company WHERE ticker IS NOT NULL AND cik IS NOT NULL").fetchall()})
     con.execute("CREATE OR REPLACE TEMP TABLE _av_symbol (ticker TEXT, cik TEXT)")
     if symbols:
         con.executemany("INSERT INTO _av_symbol VALUES (?, ?)", symbols)
@@ -115,7 +122,8 @@ def serve(con: duckdb.DuckDBPyConnection, table: str, on: date) -> None:
         CREATE OR REPLACE TEMP TABLE {table} AS
         WITH reported AS (SELECT cik, max(period_end) AS last FROM (
                               SELECT cik, period_end, report_date FROM earnings_report_history
-                              UNION ALL SELECT cik, period_end, report_date FROM earnings_reported)
+                              UNION ALL SELECT cik, period_end, report_date FROM earnings_reported
+                              UNION ALL SELECT cik, report_date, filing_date FROM filing_item WHERE form IN {PERIODIC_FORMS})
                           WHERE period_end < $on AND (report_date IS NULL OR report_date <= $on) GROUP BY cik),
              answer AS (SELECT s.cik, a.*, r.last
                         FROM {STAGING} a JOIN _av_symbol s ON s.ticker = a.ticker JOIN reported r ON r.cik = s.cik
@@ -124,7 +132,8 @@ def serve(con: duckdb.DuckDBPyConnection, table: str, on: date) -> None:
              quarter AS (SELECT *, row_number() OVER (PARTITION BY cik ORDER BY period_end) AS n FROM answer
                          WHERE horizon = 'fiscal quarter' AND period_end > last + {SAME_QUARTER_DAYS}),
              now AS (SELECT cik, period_end AS ends FROM quarter
-                     WHERE n = 1 AND period_end <= last + {NEXT_PERIOD_DAYS} AND eps_estimate_average IS NOT NULL),
+                     WHERE n = 1 AND period_end <= last + {NEXT_PERIOD_DAYS}
+                     AND period_end >= $on - {OUT_AFTER_DAYS} AND eps_estimate_average IS NOT NULL),
              year AS (SELECT a.*, row_number() OVER (PARTITION BY a.cik ORDER BY a.period_end) AS n
                       FROM answer a JOIN now ON now.cik = a.cik
                       WHERE a.horizon = 'fiscal year' AND a.period_end >= now.ends - {SAME_QUARTER_DAYS}),

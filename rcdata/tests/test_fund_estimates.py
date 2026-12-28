@@ -136,7 +136,7 @@ def test_a_company_that_changed_ticker_keeps_one_row_a_period(yf):
 
 def _tables(con) -> None:
     """What ``tables._estimates`` reads, empty."""
-    for table in ("fundamental_company", "earnings_report_history", "earnings_reported"):
+    for table in ("fundamental_company", "earnings_report_history", "earnings_reported", "filing_item"):
         tables.create(con, table)
     tables._ensure_staging(con)
 
@@ -187,10 +187,35 @@ def test_alpha_vantage_is_served_with_the_quarter_not_yet_reported_as_the_curren
     ([(ON, Q4, "fiscal quarter", None)], (Q3, date(2026, 11, 1))),                        # no estimate for the quarter
     ([(ON, Q3, "fiscal quarter", 1.1)], (Q3, date(2026, 11, 1))),                         # nothing after the last report
     ([(ON, Q4, "fiscal quarter", 1.1)], (date(2026, 3, 31), date(2026, 5, 1))),            # a gap: which quarter is next?
+    ([(ON, e, "fiscal quarter", 1.1) for e in (date(2026, 6, 30), Q3, Q4)], (date(2026, 3, 31), date(2026, 5, 1))),  # it lags
     ([(ON, Q4, "fiscal quarter", 1.1)], None)])                                            # no reported quarter known
 def test_yahoo_stays_whole_where_alpha_vantage_is_not_usable_3271(monkeypatch, answers, reported):
     rows = _served(monkeypatch, answers, reported)
     assert [(r[0], r[1], r[-1]) for r in rows] == [(p, 9.0, "yfinance") for p in sorted(estimates.PERIODS)]
+
+
+def test_a_quarterly_report_at_the_sec_shows_the_quarter_as_out_3271(monkeypatch):
+    """The report day of Q3 is not in the store yet, its 10-Q is: Q3 is not the current quarter any more."""
+    create = _tables
+
+    def with_filing(con):
+        create(con)
+        _insert(con, "filing_item", cik="1", accession="a", form="10-Q", kind="item", filing_date=date(2026, 11, 4),
+                report_date=Q3, source="s")
+    monkeypatch.setitem(globals(), "_tables", with_filing)
+    rows = _served(monkeypatch, [(ON, e, "fiscal quarter", v) for e, v in ((Q3, 1.0), (Q4, 1.1))], (date(2026, 6, 30), date(2026, 8, 1)))
+    assert [(r[0], r[1]) for r in rows] == [("0q", 1.1)]
+
+
+def test_no_yahoo_row_of_the_old_sec_number_beside_alpha_vantage_3271(monkeypatch):
+    create = _tables
+
+    def with_old_number(con):
+        create(con)
+        _insert(con, estimates.STAGING, cik="77", ticker="BRK.B", period="+1y", eps_trend_current=9.0, source_as_of=ON,
+                fetched_at=1.0, run_id="y")
+    monkeypatch.setitem(globals(), "_tables", with_old_number)
+    assert [(r[0], r[-1]) for r in _served(monkeypatch, [(ON, Q4, "fiscal quarter", 1.1)])] == [("0q", "alphavantage")]
 
 
 def test_no_company_mixes_the_two_sources_3271(monkeypatch):

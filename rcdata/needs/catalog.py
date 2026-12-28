@@ -143,7 +143,7 @@ _NEEDS = (
     # ── The analyst estimates: their build has no session of its own, so their age is calendar days
     # (PR 285 measured 14). Earnings rule R1 reads this number from here, not from its own reader.
     Need("fundamentals.estimates", "estimates", "estimate_latest", "source_as_of", "ticker", 14,
-         max_lag_unit=DAYS, ask_param="tickers", normalize=TICKER, providers=("yfinance",)),
+         max_lag_unit=DAYS, ask_param="tickers", normalize=TICKER, providers=("alphavantage", "yfinance")),
     # ── The analyst rating counts (#1856): a company is asked every 30 days and a whole sweep takes about five
     # daily runs, so the newest row of a company may be 45 calendar days old before it is late.
     Need("fundamentals.recommendation_trend", "recommendation_trend", "recommendation_trend", "source_as_of",
