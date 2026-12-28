@@ -259,31 +259,35 @@ def test_one_filers_many_lines_do_not_set_the_price(monkeypatch, http_mock):
 
 
 def test_a_price_most_filers_do_not_have_corrects_nothing_unless_a_quarter_beside_it_has_it(monkeypatch, http_mock):
-    """#3128, outside read of 28 Dec 2026. A NOTE: two filers write $25 and two 1,000 times that, so the price between
-    them is nobody's: the two right lines were read at it. ANOTHER has five prices, one of them the $25 every filer
-    wrote the quarter before: the line 1,000 times over it is read at $25 (Freestone's SPY puts, 2018 Q2)."""
+    """#3128, outside read of 28 Dec 2026. A NOTE: two filers write $25 and two 1,000 times that, in both quarters. Half
+    is not most, and a quarter whose price is as doubtful confirms nothing: the two right lines were read at the price in
+    between. ODD NOW and ODD THEN have five prices in one quarter and in the other the $25 that all write: the line
+    1,000 times over it is read at $25 (Freestone's SPY puts, 2018 Q2), by the quarter before and by the one after."""
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
     ox.make_spine()
     e = ox.Edgar()
     note = {1: 2_500, 2: 2_500, 3: 2_500_000, 4: 2_500_000}
-    other = {1: 500, 2: 600, 3: 2_500, 4: 10_000, 5: 2_500_000}
+    odd = {1: 500, 2: 600, 3: 2_500, 4: 10_000, 5: 2_500_000}
 
-    def filing(i, n, day, period, lines):
-        return _f(f"000200000{i}-26-{n + i:06d}", 2000000 + i, day, _book() + lines, period=period)
-    e.add_day("2026-08-10", [filing(i, 0, "2026-08-10", "06-30-2026", [_h("ANOTHER", "888888888", 2_500, 100)])
-                             for i in range(1, 6)])
-    e.add_day("2026-10-27", [filing(i, 10, "2026-10-27", "09-30-2026", [
-        _h("ANOTHER", "888888888", other[i], 100), *([_h("A NOTE", "999999999", note[i], 100)] if i in note else [])])
-        for i in range(1, 6)])
+    def day(first, when, period, now, then):
+        e.add_day(when, [_f(f"000200000{i}-26-{first + i:06d}", 2000000 + i, when, [
+            *_book(), _h("ODD NOW", "888888888", now[i], 100), _h("ODD THEN", "777777777", then[i], 100),
+            *([_h("A NOTE", "999999999", note[i], 100)] if i in note else [])], period=period) for i in range(1, 6)])
+    even = dict.fromkeys(range(1, 6), 2_500)
+    day(0, "2026-08-10", "06-30-2026", even, odd)
+    day(10, "2026-10-27", "09-30-2026", odd, even)
     e.install(http_mock)
     for when in ("2026-08-10", "2026-10-27"):
         _thirteen_f(mode="backfill", **{"from": when, "to": when})
     _serve()
-    assert _served("SELECT cusip, value FROM sec13f_cusip_map WHERE period = ? AND cusip IN ('888888888', '999999999') "
-                   "ORDER BY cusip", Q3) == [("888888888", 500.0 + 600 + 2_500 + 10_000 + 2_500),
-                                             ("999999999", 2 * 2_500.0 + 2 * 2_500_000)]
-    assert {key for k, key in _issues() if k.endswith("_row_replaced")} == {"2000005|2026-09-30|888888888"}
+    odd_total = 500.0 + 600 + 2_500 + 10_000 + 2_500
+    assert _served("SELECT period, cusip, value FROM sec13f_cusip_map WHERE cusip IN ('777777777', '888888888', "
+                   "'999999999') ORDER BY ALL") == [
+        (Q2, "777777777", odd_total), (Q2, "888888888", 12_500.0), (Q2, "999999999", 5_005_000.0),
+        (Q3, "777777777", 12_500.0), (Q3, "888888888", odd_total), (Q3, "999999999", 5_005_000.0)]
+    assert {key for k, key in _issues() if k.endswith("_row_replaced")} == {
+        "2000005|2026-06-30|777777777", "2000005|2026-09-30|888888888"}
 
 
 def test_a_holding_whose_share_count_is_wrong_is_not_read_above_its_filings_cover_total(monkeypatch, http_mock):

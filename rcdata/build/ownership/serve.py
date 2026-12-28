@@ -36,7 +36,7 @@
   off **both** quarters beside it is moved back by 1,000 first (2022 Q3, when most holders already wrote dollars
   that were read as thousands); and one holding 300 times or more (``ROW_BAND``) from its consensus price, after its
   filer's factor, is read at that price (``value_row_replaced`` on the issues board), unless its share count is what
-  is wrong.
+  is wrong or nothing confirms the price (below).
 - *A consensus price that is itself wrong* (#2850: MS-PG 2019 Q4 at $25,000 for $25): a name held by a few filers who
   wrote dollars while the rule said thousands. The price is taken once more from the values after the filers' factors,
   and where it then lies 300 times or more elsewhere, that one stands. A price moved by its neighbour quarters stays.
@@ -68,8 +68,9 @@
   the price of the
   quarter before or after is left as filed: this quarter's price is what is wrong (a bond at $1,080 for $1.08; a bond
   fund of 2022 Q3 at $697,000 for $6.5, which put $720bn on NISA's book). So is every line of a CUSIP whose price
-  neither more than half of its filers have (``AGREE_BAND``) nor a quarter beside it (#3128: 40131MAD1, 2026 Q2,
-  $1,256 between $47 and $178). Two of three filers are enough here: the quarters beside confirm most such prices.
+  is not confirmed (#3128: 40131MAD1, 2026 Q2, $1,256 between $47 and $178): more than half of its filers have it
+  (``AGREE_BAND``), or it is near the price more than half have in a quarter beside it. Two of three filers are enough
+  here: the quarters beside confirm most such prices.
 - *A line 3 to 300 times off its price* (#2959) has one wrong column too. It is corrected where the filer itself says
   which, against a price more than half of the CUSIP's filers agree with:
 
@@ -981,7 +982,7 @@ def _figi(con: duckdb.DuckDBPyConnection) -> None:
 
 
 TEMPS = ("_closed", "_sets", "_sp_security", "_sp_hist", "_sp_tic", "_sp_tickers", "_sp_sp500", "_sp_sector", "_sp_issuer", "_tag_src", "_split", "_owners", "_figi", "_active", "_conf", "_long", "_px", "_ratio",
-         "_pxfix", "_fac", "_px2", "_far", "_rowfix", "_moved", "_held", "_succ",
+         "_pxfix", "_fac", "_px2", "_far", "_sure", "_rowfix", "_moved", "_held", "_succ",
          "_cp", "_m_hist", "_m_cur", "_m_owner", "_m_dated", "_m_figi", "_filers", "_filed", "_twice", "_twice_line",
          "_deadline", "_tot", "_pos", "_shape",
          "_family",
@@ -1368,12 +1369,12 @@ class OwnershipServe:
 
     @staticmethod
     def _far_rows(con: duckdb.DuckDBPyConnection, periods: list) -> None:
-        """One holding 300 times or more (``ROW_BAND``) from its consensus price, corrected in ``_long`` and listed in
-        ``_rowfix``, and one 3 times or more from it where the filer says which column is wrong (#2959): at its price
-        inside a filer whose median is clean (#780: 2018 Q3, a few lines of one filer worth $258T) or with too few names
-        for the median test; or, when the share count is what is wrong, its shares (module doc, #2850). A line read at
-        its price never exceeds ``COVER_ROOM`` times its filing's own cover total
-        (#932: 836 trillion shares put 2017 Q3 at $15,848T, a million times its cover)."""
+        """One holding 300 times or more (``ROW_BAND``) from its consensus price, where that is confirmed (``_sure``),
+        corrected in ``_long`` and listed in ``_rowfix``, and one 3 times or more from it where the filer says which
+        column is wrong (#2959): at its price inside a filer whose median is clean (#780: 2018 Q3, a few lines of one
+        filer worth $258T) or with too few names for the median test; or, when the share count is what is wrong, its
+        shares (module doc, #2850). A line read at its price never exceeds ``COVER_ROOM`` times its filing's own cover
+        total (#932: 836 trillion shares put 2017 Q3 at $15,848T, a million times its cover)."""
         _by_period(con, periods, "_far", f"""
             SELECT l.rowid, l.cik, l.period, l.cusip, l.filer_name, l.shares, l.value_usd * coalesce(x.factor, 1.0),
                    p.px, coalesce(x.factor, 1.0), l.value_scale, l.cover_value * coalesce(x.factor, 1.0), x.names
@@ -1385,6 +1386,15 @@ class OwnershipServe:
                    [("rid", "BIGINT"), ("cik", "TEXT"), ("period", "DATE"), ("cusip", "TEXT"), ("filer_name", "TEXT"),
                     ("shares", "DOUBLE"), ("value", "DOUBLE"), ("px", "DOUBLE"), ("factor", "DOUBLE"),
                     ("scale", "INTEGER"), ("cover", "DOUBLE"), ("names", "BIGINT")])
+        # the prices more than half of their CUSIP's filers have (#3128)
+        _by_period(con, periods, "_sure", f"""
+            SELECT l.cusip, l.period FROM _long l JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
+            LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
+            WHERE l.period = ? AND l.shares > 0 AND l.value_usd > 0 AND l.cusip IN (SELECT cusip FROM _far)
+            GROUP BY ALL HAVING 2 * count(DISTINCT l.cik) FILTER (
+                WHERE l.value_usd * coalesce(x.factor, 1.0) / l.shares / p.px
+                      BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r}) > count(DISTINCT l.cik)""",
+                   [("cusip", "TEXT"), ("period", "DATE")])
         before = "CAST(date_trunc('quarter', CAST(? AS DATE)) - INTERVAL 1 DAY AS DATE)"
         after = "last_day(CAST(? AS DATE) + INTERVAL 3 MONTH)"
         _by_period(con, periods, "_rowfix", f"""
@@ -1399,14 +1409,12 @@ class OwnershipServe:
                  book AS (SELECT l.cik, max(l.cover_value * coalesce(x.factor, 1.0)) AS total
                           FROM _long l LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
                           WHERE l.period = ? AND l.cik IN (SELECT cik FROM f) GROUP BY ALL),
-                 agree AS (SELECT cusip, sum(shares) FILTER (WHERE fits) AS shares,
-                                  count(DISTINCT cik) FILTER (WHERE fits) AS holders, count(DISTINCT cik) AS filers
-                           FROM (SELECT l.cusip, l.cik, l.shares, l.value_usd * coalesce(x.factor, 1.0) / l.shares / p.px
-                                            BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} AS fits
-                                 FROM _long l JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
-                                 LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
-                                 WHERE l.period = ? AND l.shares > 0 AND l.value_usd > 0
-                                   AND l.cusip IN (SELECT cusip FROM f)) GROUP BY ALL),
+                 agree AS (SELECT l.cusip, sum(l.shares) AS shares, count(DISTINCT l.cik) AS holders
+                           FROM _long l JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
+                           LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
+                           WHERE l.period = ? AND l.shares > 0 AND l.cusip IN (SELECT cusip FROM f)
+                             AND l.value_usd * coalesce(x.factor, 1.0) / l.shares / p.px
+                                 BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} GROUP BY ALL),
                  near AS (SELECT l.cik, l.cusip, l.period, sum(l.shares) AS shares
                           FROM _long l JOIN mine m ON m.cik = l.cik AND m.cusip = l.cusip
                           JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
@@ -1430,9 +1438,12 @@ class OwnershipServe:
                               held IS NOT NULL AND NOT unit AND {_near("held * f.px", "f.shares", SWAP_ROOM)} AS swap,
                               f.low_shares > a.shares AND a.holders >= {AGREE_HOLDERS} AS too_many,
                               seen.off_filed, seen.off_priced, book.total,
-                              -- the price is one to trust: most filers have it, or a quarter beside this one does
-                              2 * coalesce(a.holders, 0) > a.filers OR {_near("f.px", "b.px", AGREE_BAND)}
-                                  OR {_near("f.px", "d.px", AGREE_BAND)} AS sure,
+                              -- most filers have the price, or it is near one that most have in a quarter beside
+                              f.cusip IN (SELECT cusip FROM _sure WHERE period = ?)
+                                  OR (f.cusip IN (SELECT cusip FROM _sure WHERE period = {before})
+                                      AND {_near("f.px", "b.px", AGREE_BAND)})
+                                  OR (f.cusip IN (SELECT cusip FROM _sure WHERE period = {after})
+                                      AND {_near("f.px", "d.px", AGREE_BAND)}) AS sure,
                               low AND ({_near("f.value / f.shares", "b.px", AGREE_BAND)}
                                        OR {_near("f.value / f.shares", "d.px", AGREE_BAND)}) AS as_around
                        FROM f LEFT JOIN agree a USING (cusip) LEFT JOIN book ON book.cik = f.cik
