@@ -27,12 +27,17 @@ builder's in every quarter, and a mark it no longer makes leaves.
 Once, the closed quarters are taken again (#2860; avo, 24 Dec 2026): they were stored before the build's fix to doubled
 funds, and part of the older ones with dollars far too high; and once more for share counts filed far too high (#2850;
 avo, 26 Dec 2026: BRK-A, BAC-PL), and for amendments that repeated the first report (#2957: JPMorgan counted twice) and
-reports with no holding shown (#2958: Norges Bank read as a sale of everything) and a replaced share line (#2997: TEVA).
+reports with no holding shown (#2958: Norges Bank read as a sale of everything) and a replaced share line (#2997: TEVA),
+and for dollars and shares filed in the wrong unit or column (#2959, #3128: FLQM).
 ``RETAKE`` names the last such time; a file that has not done it does it in its next ``sync``, and its quarters are closed again after it.
 
 **A company that changed its ticker stands once** (#2998): the build gives the new ticker the whole history, and the
 closed quarters keep the old ticker's cells. ``sync`` finds those copies (``renamed_cells``) and writes their names
 beside the stamp; every reader leaves them out. The stored cells stay, and so does a delisted name with no successor.
+
+**A quarter that only the file has shows no dollars** (#3149): no repair of the build reaches it, and where a close is there
+to compare with, one in three stood over 1.5 times too high (UTZ 48 times). ``sync`` writes these cells beside the stamp
+(``carried_cells``) and every reader gives them without ``value``; shares and holders stay, and so does the stored row.
 
 The counts are kept as filed. The board puts them on today's share basis when it renders, with the split factors
 of the prices store (``enrich.load_inputs``), because a split after a quarter changes that basis but not what was
@@ -58,11 +63,12 @@ META = "sec13f_board_meta"
 SOURCE_KEY = "source"
 PAGE_KEY = "page"
 RENAMED_KEY = "renamed"                  # {old ticker: [quarters its successor holds too]} (#2998)
+CARRIED_KEY = "carried"                  # {ticker: [closed quarters the build does not have]} (#3149)
 RENAME_HOLDERS = 5                       # a pair is one company when a quarter this widely held is equal under both
-RETAKE_KEY, RETAKE = "retake", "#2997"
-# (ticker, closed quarter, holders): a build that still has fewer there was made without the fix, so the retake waits for
-# the next one. TEVA's old line was unnamed (1 holder, 680 in truth).
-RETAKE_WAITS = ("TEVA", "2026-06-30", 100)
+RETAKE_KEY, RETAKE = "retake", "#3149"
+# (ticker, closed quarter, dollars): a build that still has less there was made without the fix, so the retake waits for
+# the next one. FLQM's dollars were filed in thousands ($2 m, $1,321 m in truth).
+RETAKE_WAITS = ("FLQM", "2025-06-30", 100e6)
 DRIFT = 0.10                             # a closed cell this far from the builder's is counted in the log
 
 METRICS = ownership.SEC13F_METRICS
@@ -231,8 +237,17 @@ def renamed_cells(stored: dict, source: dict) -> dict[str, list[str]]:
     return {t: sorted(periods) for t, periods in sorted(out.items())}
 
 
-def _shown_totals(totals: dict, renamed: dict) -> dict:
-    out = {t: {p: c for p, c in periods.items() if p not in renamed.get(t, ())} for t, periods in totals.items()}
+def carried_cells(stored: dict, source: dict) -> dict[str, list[str]]:
+    """``{ticker: [period]}``: the closed cells the board shows that only the file has (#3149)."""
+    out = {t: sorted(p for p, c in periods.items()
+                     if c.get("closed") is True and p >= START_QUARTER and p not in source.get(t, {}))
+           for t, periods in stored.items()}
+    return {t: periods for t, periods in sorted(out.items()) if periods}
+
+
+def _shown_totals(totals: dict, renamed: dict, carried: dict) -> dict:
+    out = {t: {p: {**c, "value": None} if p in carried.get(t, ()) else c
+               for p, c in periods.items() if p not in renamed.get(t, ())} for t, periods in totals.items()}
     return {t: periods for t, periods in out.items() if periods}
 
 
@@ -307,19 +322,20 @@ def read_totals() -> dict:
     """The totals the board shows: the file when it is current, else the builder's merged over the file's closed
     quarters (nothing written). ``engine.load_totals`` is this."""
     if is_current():
-        return _shown_totals(stored_totals(), stored_stamp(key=RENAMED_KEY) or {})
+        return _shown_totals(stored_totals(), stored_stamp(key=RENAMED_KEY) or {}, stored_stamp(key=CARRIED_KEY) or {})
     stored, source = stored_totals(), ownership.sec13f_totals()
     renamed = renamed_cells(stored, source) if source else stored_stamp(key=RENAMED_KEY) or {}
-    return _shown_totals(merge(stored, source, {}, {})[0], renamed)
+    carried = carried_cells(stored, source) if source else stored_stamp(key=CARRIED_KEY) or {}
+    return _shown_totals(merge(stored, source, {}, {})[0], renamed, carried)
 
 
 def read_ticker(ticker: str) -> dict:
     """One ticker's ``{period: cell}`` by the rule of ``read_totals``, reading only that ticker's rows. Whether it was
-    renamed is what the last ``sync`` found."""
+    renamed, and which quarters only the file has, is what the last ``sync`` found."""
     totals = stored_totals([ticker])
     if not is_current():
         totals = merge(totals, ownership.sec13f_totals([ticker]), {}, {})[0]
-    return _shown_totals(totals, stored_stamp(key=RENAMED_KEY) or {}).get(ticker, {})
+    return _shown_totals(totals, stored_stamp(key=RENAMED_KEY) or {}, stored_stamp(key=CARRIED_KEY) or {}).get(ticker, {})
 
 
 def read_breaks(tickers) -> dict[str, list[dict]]:
@@ -344,8 +360,9 @@ def sync() -> tuple[dict, dict, bool]:
     # False: this build cannot be retaken from, so the closed quarters stay and the next build is asked again.
     retaken = stamp is None or stored_stamp(strict=True, key=RETAKE_KEY) == RETAKE or _retake()
     renamed = stored_stamp(strict=True, key=RENAMED_KEY)       # None: a file from before #2998, which looks once
-    if stamp is not None and stamp == stored_stamp(strict=True) and renamed is not None:
-        return (_shown_totals(stored_totals(strict=True), renamed),
+    carried = stored_stamp(strict=True, key=CARRIED_KEY)       # the same for #3149
+    if stamp is not None and stamp == stored_stamp(strict=True) and None not in (renamed, carried):
+        return (_shown_totals(stored_totals(strict=True), renamed, carried),
                 _shown_breaks(stored_breaks(strict=True), renamed), False)
     # ``sec13f_totals`` has no catch of its own: a failed read raises, and a missing file is no rows (nothing written).
     src_totals, stored = ownership.sec13f_totals(), stored_totals(strict=True)
@@ -354,9 +371,10 @@ def sync() -> tuple[dict, dict, bool]:
     totals, breaks = merge(stored, src_totals, stored_breaks(strict=True), _builder_breaks(src_totals, stored))
     written = stamp is not None and bool(src_totals)        # no build to take: the file stays as it is
     renamed = renamed_cells(stored, src_totals) if src_totals else renamed or {}
+    carried = carried_cells(stored, src_totals) if src_totals else carried or {}
     if written:
-        write(totals, breaks, stamp, keep=keep, retaken=retaken, renamed=renamed)
-    totals, breaks = _shown_totals(totals, renamed), _shown_breaks(breaks, renamed)
+        write(totals, breaks, stamp, keep=keep, retaken=retaken, renamed=renamed, carried=carried)
+    totals, breaks = _shown_totals(totals, renamed, carried), _shown_breaks(breaks, renamed)
     # In the file's order, so the draw of the sync and the next one, which reads the file, are the same.
     return dict(sorted(totals.items())), breaks, written
 
@@ -374,8 +392,8 @@ def _retake() -> bool:
         for p, cell in periods.items():
             if p >= START_QUARTER:
                 by_period.setdefault(p, {})[t] = cell
-    ticker, quarter, holders = RETAKE_WAITS
-    if 0 < (by_period.get(quarter, {}).get(ticker, {}).get("holders") or 0) < holders:
+    ticker, quarter, dollars = RETAKE_WAITS
+    if 0 < (by_period.get(quarter, {}).get(ticker, {}).get("value") or 0) < dollars:
         logger.warning("13F board file: the closed quarters wait for a build with %s's fix (%s)", ticker, RETAKE)
         return False
     if not closed:                                          # a new file: ``write`` sets the mark
@@ -427,13 +445,13 @@ def _log_drift(stored: dict, source: dict, closed: set[str]) -> None:
 
 
 def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset(),
-          retaken: bool = True, renamed: dict | None = None) -> None:
+          retaken: bool = True, renamed: dict | None = None, carried: dict | None = None) -> None:
     """Replace the file's rows of every period not in ``keep`` with ``totals`` and ``breaks``, and set the stamp, in
     one transaction. In a period in ``keep`` (a closed quarter) no stored row changes: a cell is inserted only where its
     key is not stored yet (#2152), and a break only with it, so a second sync that read the file before this one wrote
     cannot restate it. The ``reportable`` marks are replaced in every period. Only rows to write are prepared: a closed
-    quarter's others are in the file (#2782). ``retaken`` False leaves the ``RETAKE`` mark as it is; ``renamed`` is written beside the
-    stamp (``renamed_cells``)."""
+    quarter's others are in the file (#2782). ``retaken`` False leaves the ``RETAKE`` mark as it is; ``renamed`` and ``carried``
+    are written beside the stamp (``renamed_cells``, ``carried_cells``)."""
     now = time.time()
 
     def cell_rows(wanted) -> list[dict]:
@@ -469,7 +487,8 @@ def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset(),
         tx.write_rows(CELLS, cells)
         tx.insert_new(BREAKS, brk)
         tx.write_rows(META, [{"key": k, "value": json.dumps(v), "updated_at": now}
-                             for k, v in ((SOURCE_KEY, stamp), (RETAKE_KEY, RETAKE), (RENAMED_KEY, renamed or {}))
+                             for k, v in ((SOURCE_KEY, stamp), (RETAKE_KEY, RETAKE), (RENAMED_KEY, renamed or {}),
+                                          (CARRIED_KEY, carried or {}))
                              if retaken or k != RETAKE_KEY])
         return len(cells), len(brk)
 

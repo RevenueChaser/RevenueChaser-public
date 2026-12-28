@@ -913,7 +913,7 @@ def chart_series(ticker: str, periods: dict, enrichment: dict = None) -> dict:
             "labels": [_qlabel(q) + (ARRIVING_MARK if q in still_arriving else "") for q in qs],
             "shares": [_on_todays_basis(periods[q].get("shares") or 0, factors.get(q)) for q in qs],
             "price": [px.get(q) for q in qs],
-            "value": [periods[q].get("value") or 0 for q in qs],
+            "value": [periods[q].get("value") for q in qs],     # None is a gap: unknown is not no dollars (#3149)
             "holders": [periods[q].get("holders") or 0 for q in qs]}
 
 

@@ -13,7 +13,7 @@ import duckdb
 import pytest
 
 from revenuechaser.core import ownership, rawstore
-from revenuechaser.module_sec_13f import engine, store
+from revenuechaser.module_sec_13f import engine, report, store
 
 Q1, Q2, Q3 = "2026-03-31", "2026-06-30", "2026-09-30"
 P1 = "2025-12-31"
@@ -247,15 +247,17 @@ def test_a_file_that_was_taken_again_for_2850_is_taken_once_more_2997(builder):
 def test_a_retake_waits_for_the_build_that_has_the_fix_2997(builder):
     """The code is deployed before the build is made: a draw in between must not use up the one retake, in a new file
     too. The open quarter does not wait, and the page is not drawn again at every load."""
-    def build(stamp, shares, holders, open_shares):
-        builder.update(stamp=stamp, totals={"TEVA": {
-            Q2: {**_cell(shares, closed=True), "holders": holders}, Q3: _cell(open_shares, closed=False)}})
+    ticker, quarter, _ = store.RETAKE_WAITS
+
+    def build(stamp, shares, dollars, open_shares):
+        builder.update(stamp=stamp, totals={ticker: {
+            quarter: {**_cell(shares, closed=True), "value": dollars}, Q3: _cell(open_shares, closed=False)}})
         store.sync()
         assert store.is_current()
-        return [store.stored_totals()["TEVA"][q]["shares"] for q in (Q2, Q3)]
-    assert build("build-1", 10.0, 1, 5.0) == [10.0, 5.0] and store.stored_stamp(key=store.RETAKE_KEY) is None
-    assert build("build-2", 11.0, 1, 6.0) == [10.0, 6.0] and store.stored_stamp(key=store.RETAKE_KEY) is None
-    assert build("build-3", 700.0, 680, 7.0) == [700.0, 7.0]
+        return [store.stored_totals()[ticker][q]["shares"] for q in (quarter, Q3)]
+    assert build("build-1", 10.0, 2e6, 5.0) == [10.0, 5.0] and store.stored_stamp(key=store.RETAKE_KEY) is None
+    assert build("build-2", 11.0, 2e6, 6.0) == [10.0, 6.0] and store.stored_stamp(key=store.RETAKE_KEY) is None
+    assert build("build-3", 700.0, 1321e6, 7.0) == [700.0, 7.0]
     assert store.stored_stamp(key=store.RETAKE_KEY) == store.RETAKE
 
 
@@ -618,3 +620,43 @@ def test_a_file_from_before_2998_finds_the_renamed_names_on_the_same_build(build
     builder["totals"] = {"SLTE": cell}
     rawstore.atomic(lambda tx: tx.execute(f"DELETE FROM {store.META} WHERE key = ?", [store.RENAMED_KEY]), db=store.DB)
     assert set(store.sync()[0]) == {"SLTE"}
+
+
+def test_a_closed_quarter_only_the_file_has_shows_no_dollars_3149(builder):
+    """UTZ stood 48 times too high: a cell the build no longer has misses every repair of the build. Its shares and holders
+    stay, the stored row too, and a quarter before the board's range is not touched. The value is back with the cell."""
+    utz = {P0: _held(1.0, 10.0, 40), P1: _held(2.0, 960.0, 51)}
+    builder["totals"] = {"UTZ": {**utz, Q1: _held(3.0, 30.0, 60)}}
+    store.sync()
+    builder["stamp"] = "build-2"
+    builder["totals"] = {"UTZ": {Q1: _held(3.0, 30.0, 60)}}
+
+    def shown(totals):
+        return {p: (c["shares"], c["value"], c["holders"]) for p, c in totals.items()}
+    want = {P0: (1.0, 10.0, 40), P1: (2.0, None, 51), Q1: (3.0, 30.0, 60)}
+    assert shown(engine.load_totals()["UTZ"]) == want, "the stale file, read through"
+    assert shown(store.sync()[0]["UTZ"]) == want
+    totals, _, written = store.sync()
+    assert not written and shown(totals["UTZ"]) == want
+    assert shown(engine.load_totals()["UTZ"]) == want and shown(store.read_ticker("UTZ")) == want
+    assert store.stored_totals()["UTZ"][P1]["value"] == 960.0
+    assert report.chart_series("UTZ", store.read_ticker("UTZ"))["value"] == [10.0, None, 30.0], "a gap, not a zero"
+
+    builder["stamp"] = "build-3"
+    builder["totals"] = {"UTZ": {**utz, Q1: _held(3.0, 30.0, 60)}}
+    assert store.sync()[0]["UTZ"][P1]["value"] == 960.0
+
+
+def test_a_file_from_before_3149_finds_its_own_cells_on_the_same_build(builder):
+    builder["totals"] = {"UTZ": {Q1: _held(2.0, 960.0, 51)}}
+    store.sync()
+    builder["totals"] = {"AAA": {Q1: _held(1.0, 10.0, 9)}}
+    rawstore.atomic(lambda tx: tx.execute(f"DELETE FROM {store.META} WHERE key = ?", [store.CARRIED_KEY]), db=store.DB)
+    assert store.sync()[0]["UTZ"][Q1]["value"] is None
+
+
+def test_without_a_build_the_file_keeps_showing_its_dollars_3149(builder):
+    builder["totals"] = {"UTZ": {Q1: _held(2.0, 960.0, 51)}}
+    store.sync()
+    builder.update(totals={}, stamp=None)
+    assert store.sync()[0]["UTZ"][Q1]["value"] == 960.0 == engine.load_totals()["UTZ"][Q1]["value"]
