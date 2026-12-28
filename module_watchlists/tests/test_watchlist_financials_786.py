@@ -161,8 +161,9 @@ def test_a_year_its_quarters_contradict_keeps_its_own_revenue_beside_the_trailin
     annual, quarters = _filer(preferred=1.0)
     quarters += [{"period": end, "revenue": 100.0, "period_starts": {"revenue": start}}
                  for start, end in (("2025-04-01", "2025-06-30"), ("2025-07-01", "2025-09-30"))]
+    quarters[3]["ytd"]["revenue"]["val"] = 260.0           # 200 a year before, so a mixed sum is not the year's figure
     whole = financials.statements(annual, quarters)
-    assert (whole["rev"], whole["fb"]) == (pytest.approx(400.0), "TTM to 2026-03-31")
+    assert (whole["rev"], whole["fb"]) == (pytest.approx(460.0), "TTM to 2026-03-31")
     annual = [{**annual[-1], "revenue": annual[-1]["revenue"] / 10}]
     got = financials.statements(annual, quarters)
     assert got["rev"] == annual[-1]["revenue"] and got["eps"] == whole["eps"] == pytest.approx(4.30)
