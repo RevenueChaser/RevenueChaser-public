@@ -2127,9 +2127,10 @@ class OwnershipServe:
         ``value`` as every other table counts them, ``filed_shares`` and ``filed_value`` as the filing had them (the
         VALUE in dollars, after the filer's factor), and ``how``, each rule that read them (#3167)."""
         return common.create_table(con, "sec13f_corrected", CORRECTED, """
-            SELECT m.ticker, r.period, r.cik, max(r.filer_name), string_agg(DISTINCT r.how, ', ' ORDER BY r.how),
-                   sum(r.new_shares / coalesce(v.units, 1)), sum(r.new_value),
-                   sum(r.old_shares / coalesce(v.units, 1)), sum(r.old_value)
+            SELECT m.ticker, r.period, r.cik, max(r.filer_name) AS filer_name,
+                   string_agg(DISTINCT r.how, ', ' ORDER BY r.how) AS how,
+                   sum(r.new_shares / coalesce(v.units, 1)) AS shares, sum(r.new_value) AS value,
+                   sum(r.old_shares / coalesce(v.units, 1)) AS filed_shares, sum(r.old_value) AS filed_value
             FROM _rowfix r JOIN sec13f_cusip_map m ON m.cusip = r.cusip AND m.period = r.period
             LEFT JOIN _moved v ON v.cusip = r.cusip AND r.period BETWEEN v.first AND v.last
             WHERE m.ticker IS NOT NULL GROUP BY m.ticker, r.period, r.cik ORDER BY 1, 2, 3""")

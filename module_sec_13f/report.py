@@ -873,7 +873,7 @@ CORRECTED_MARK = 0.05
 def _corrected(raw: list, quarters: list, periods: dict) -> dict[str, dict]:
     """``{quarter: {"shares", "value", "lines"}}`` for the quarters shown in which ``CORRECTED_MARK`` or more of the
     ticker's shares or value stands on corrected lines (#3167): that part of each total (None where it is below the
-    mark), and the ``sec13f_corrected`` rows, the largest first."""
+    mark), and the ``sec13f_corrected`` rows behind a marked one, the largest first."""
     by_q: dict[str, list] = {}
     for r in raw or []:
         by_q.setdefault(r["period"], []).append(r)
@@ -885,7 +885,8 @@ def _corrected(raw: list, quarters: list, periods: dict) -> dict[str, dict]:
             on = sum(r[k] for r in rows if r[k] != r[f"filed_{k}"])
             part[k] = min(on / cell[k], 1.0) if cell.get(k) and on >= CORRECTED_MARK * cell[k] else None
         if any(part.values()):
-            out[q] = {**part, "lines": sorted(rows, key=lambda r: (-(r["value"] or 0), r["cik"]))}
+            behind = [r for r in rows if any(part[k] and r[k] != r[f"filed_{k}"] for k in part)]
+            out[q] = {**part, "lines": sorted(behind, key=lambda r: (-(r["value"] or 0), r["cik"]))}
     return out
 
 

@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.contract.RcColors
@@ -346,5 +347,5 @@ internal fun F13Figure(label: String, text: String, tone: String, change: Pair<S
     val c = LocalRc.current
     Text(label, color = c.muted, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 1)
     Text(text, color = c.of(tone), fontSize = 13.sp, fontWeight = FontWeight.Medium, style = Tabular, maxLines = 1, modifier = Modifier.corrected(fixed, c.amber))
-    change?.let { (said, of) -> Text(said, color = if (of == "zero") c.muted else c.of(of), fontSize = 11.sp, lineHeight = 15.sp, style = Tabular, maxLines = if (fixed) 2 else 1) }
+    change?.let { (said, of) -> Text(said, color = if (of == "zero") c.muted else c.of(of), fontSize = 11.sp, lineHeight = if (fixed) 15.sp else TextUnit.Unspecified, style = Tabular, maxLines = if (fixed) 2 else 1) }
 }
