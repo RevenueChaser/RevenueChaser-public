@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from collections.abc import Callable
 from datetime import date
 
 import httpx
@@ -108,13 +109,13 @@ NEEDS_SESSION = frozenset(ROUTES) - {"news", "news-reading", "news-sentiment", "
 KEEPS_ASKING = frozenset({"earnings-record"})
 
 
-def _wait_idle(deadline: float) -> list[str]:
+def _wait_idle(deadline: float, harmless: Callable[[str], bool] = lambda reason: False) -> list[str]:
     """Poll ``/api/idle`` until it says idle (``[]``) or ``deadline`` passes (the last reasons). The builder runs
     hourly, not after a fixed nightly step, so a timer alone cannot order a Fetch after it (17 Nov 2026).
 
     A lost connection, or a page that is not JSON, is a dashboard being restarted, most often by a deploy, so it is waited
     out like a busy store: on 22 Dec 2026 it ended all five daily Fetches. Only a dashboard still away at ``deadline``
-    raises."""
+    raises. A caller that only reads names the reasons it need not wait for (``harmless``)."""
     while True:
         try:
             body = httpx.get(f"{DASHBOARD}/api/idle", timeout=30).json()
@@ -122,10 +123,9 @@ def _wait_idle(deadline: float) -> list[str]:
             if time.monotonic() > deadline:
                 raise
         else:
-            if body.get("idle"):
-                return []
-            if time.monotonic() > deadline:
-                return body.get("reasons") or ["not idle"]
+            busy = [] if body.get("idle") else [r for r in body.get("reasons") or ["not idle"] if not harmless(r)]
+            if not busy or time.monotonic() > deadline:
+                return busy
         time.sleep(_POLL_S)
 
 

@@ -547,6 +547,15 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         after=FETCH_AFTER_PRICES, chain_wait_minutes=FETCH_CHAIN_WAIT_MIN,
         settings=TaskSettings(time_limit_minutes=FETCH_LIMIT_MIN)),
     AutomationEntry(
+        name="RC-Check-Numbers", label="Board numbers check (daily)",
+        args=("-m", "revenuechaser.app.number_check"), time="13:30", unit_name="life-rc-check-numbers",
+        description="Compares six numbers the boards show with the same number worked out from other stored values (#3026, "
+                    "avo 26 Dec 2026): company market cap, a year against its quarters, 13F Price Δ, SPX Gamma's one-day "
+                    "range, the Earnings Radar's report day and the Credit Report's fund totals. The names that do not fit "
+                    "stand on Grafana Home. It reads only, repairs nothing and asks no provider. It waits up to an hour "
+                    "until nothing writes a file it reads; still busy, or a build that starts meanwhile, ends it with exit 3.",
+        settings=TaskSettings(time_limit_minutes=100)),
+    AutomationEntry(
         name="RC-Record-EarningsRadar", label="Earnings Radar record (daily)",
         args=("-m", "revenuechaser.scripts.board_fetch", "earnings-record"), time="12:38", days=_WEEKDAYS,
         unit_name="life-rc-fetch-earnings-record", tables_written=("earnings_rule_record",),
@@ -1225,9 +1234,10 @@ def map_result(code: int | None) -> tuple[str, str]:
 
 
 def _not_ready(e: AutomationEntry, code: int | None, tail: list[str]) -> str | None:
-    """What a timed board Fetch says when it started nothing (exit 3 of the two programs below, #2827), else ``None``:
+    """What a timed board Fetch says when it started nothing (exit 3 of the programs below, #2827), else ``None``:
     the reason its last line gave. Neither a failure nor a run."""
-    if code != 3 or e.args[1:2] not in (("revenuechaser.scripts.board_fetch",), ("revenuechaser.module_spx_gamma",)):
+    if code != 3 or e.args[1:2] not in (("revenuechaser.scripts.board_fetch",), ("revenuechaser.module_spx_gamma",),
+                                        ("revenuechaser.app.number_check",)):
         return None
     started = max((i for i, line in enumerate(tail) if _START_RE.match(line)), default=-1)
     # Not json.loads: a kept log line is cut at _TAIL_WIDTH.
@@ -1651,8 +1661,9 @@ def _run_log_finish(run_id: str, rc: int, counts: dict | None) -> None:
 #: The registry rows the board's backup switch stops (#527); the fetch switch stops every other row but these and
 #: ``SWITCH_EXEMPT``.
 BACKUP_TASKS = frozenset({"RC-Backup-Weekly", "RC-Backup-Watchlists-Daily"})
-#: A status read, not a fetch: the top bar's IBKR state comes from it, so it runs whatever the switches say.
-SWITCH_EXEMPT = frozenset({"RC-IBKR-Login-Check"})
+#: Reads, not fetches, so they run whatever the switches say: the top bar's IBKR state comes from the first, Home's word on
+#: the boards' numbers from the second (#3026).
+SWITCH_EXEMPT = frozenset({"RC-IBKR-Login-Check", "RC-Check-Numbers"})
 
 
 def switch_for(name: str) -> str | None:
