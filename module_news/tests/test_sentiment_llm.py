@@ -196,3 +196,21 @@ def test_an_idle_evren_reads_its_own_few_rows_though_a_backup_is_chosen(writer, 
     _headlines(ROWS)
     out = sentiment_llm.run()
     assert (out["asked"], out["moved"], out["waiting_left"]) == (1, "", True) and backup.asked == []
+
+
+def test_a_run_that_moves_to_evren_keeps_to_evrens_short_cap(writer, backup, monkeypatch):
+    """Main DeepSeek, backup EVREN: one failed call may not send a paid writer's 200 rows to a writer that takes 31 s a row."""
+    monkeypatch.setattr(llm_jobs, "pair", lambda job: ("deepseek", "deepseek-v4-flash-think"))
+    monkeypatch.setattr(llm_jobs, "backup", lambda job: ("evren", "evren-deepseek-v4.1-flash"))
+    monkeypatch.setattr(sentiment_llm, "MAX_ROWS", 1)
+    asked = writer.complete
+
+    def once(system, user, **kw):
+        if writer.asked:
+            raise llm_jobs.TransientError("DeepSeek HTTP 503")
+        return asked(system, user, **kw)
+    writer.complete = once
+    _headlines(ROWS)
+    out = sentiment_llm.run()
+    assert (out["asked"], out["provider"], out["waiting_left"], out["stopped"]) == (2, "evren", True, None)
+    assert len(backup.asked) == 1

@@ -138,8 +138,8 @@ fun LlmSection(vm: RcViewModel, onLeave: () -> Unit) {
         SettingHead(
             "LLM writers",
             "One main and one backup model per job, used from the next time the job starts. The backup starts when the main one is busy or " +
-                "fails; SEC reads wait while it is busy and use the backup only when it fails. A paid backup keeps to the off-peak hours and " +
-                "the day cap; outside them the job waits for its main model.",
+                "fails; SEC reads wait while it is busy and use the backup only when it fails. Every paid backup stops at the " +
+                "day cap and the DeepSeek API runs off-peak only; then the job waits for its main model.",
         )
         if (ui.snapshot?.problem != null && card == null) {
             RcNotice(ui.snapshot!!.problem!!.sentence)

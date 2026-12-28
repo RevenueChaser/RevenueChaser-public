@@ -13,6 +13,7 @@ caller would move to the paid API, past the off-peak gate, the day cap and the l
 """
 from __future__ import annotations
 
+import contextlib
 import threading
 
 from revenuechaser.core import llm_jobs, llm_spend, llm_writers
@@ -49,6 +50,8 @@ class Writer:
         self.last_model = ""            #: the model of the newest answer
         self._client = llm_jobs.client(job_id)
         self._lock = threading.Lock()
+        from revenuechaser.core.providers import evren
+        self._evren = threading.BoundedSemaphore(evren.MAX_WORKERS)    # a run of eight threads may move to EVREN
         if evren_busy and self.main[0] == "evren":
             self._move("EVREN is busy with another run")
 
@@ -78,7 +81,8 @@ class Writer:
         return self._answer(llm_writers.client(self.backup[0]), self.backup, system, user, kw)
 
     def _answer(self, client, pair: tuple[str, str], system: str, user: str, kw: dict) -> tuple[str, tuple[str, str]]:
-        text = client.complete(system, user, model=pair[1], **kw)
+        with self._evren if pair[0] == "evren" else contextlib.nullcontext():
+            text = client.complete(system, user, model=pair[1], **kw)
         self.last_model = pair[1]
         return text, pair
 

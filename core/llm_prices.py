@@ -11,7 +11,7 @@ Two sources, in this order, because only the first is the provider's own number:
 2. **The measured cost of a call**, :data:`MEASURED_USD_PER_CALL`, which is what the repository already knows.
    DeepSeek Flash: the 10 Nov 2026 pilot wrote 400 names in 668 calls for about 1 USD, so 0.0018 USD a call
    (review of PR #557 replaced the guessed 0.006 with it). ``module_relatedness.config.EST_USD_PER_CALL`` reads
-   this number, so the per-run cap and the day ledger cannot drift apart.
+   this number for the board's per-run cap, which is an estimate; the day ledger books the tokens.
 
 **So the ledger's USD is the published price times the reported tokens, and never the provider's invoice.** An input token
 that DeepSeek had in its cache costs less than is counted here.

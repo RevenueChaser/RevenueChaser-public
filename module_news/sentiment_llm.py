@@ -97,12 +97,13 @@ def run(*, run_id: str = "", now: float | None = None, max_rows: int | None = No
     rows = store_reads.headlines_to_score(VERSION_PREFIX, most)
     stop: list[str] = []
     errors: list[str] = []
+    slow: list[str] = []                     # the rows EVREN answered: a run that moves to it keeps to its short cap
 
     def one(row: dict) -> dict | None:
-        if stop:
+        if stop or (writer.pair[0] == "evren" and len(slow) >= limit()):
             return None
         try:
-            reply, (_provider, model) = writer.ask(SYSTEM, user(row["headline"]), thinking=True, max_tokens=MAX_TOKENS,
+            reply, (provider, model) = writer.ask(SYSTEM, user(row["headline"]), thinking=True, max_tokens=MAX_TOKENS,
                                                    json_mode=False, use_cache=False, prompt_version=PROMPT_VERSION)
         except (llm_jobs.PeakHours, llm_jobs.BudgetSpent, llm_jobs.AuthError) as exc:
             stop.append(str(exc))            # every later call would be refused the same way
@@ -112,6 +113,8 @@ def run(*, run_id: str = "", now: float | None = None, max_rows: int | None = No
             if len(errors) >= MAX_ERRORS:
                 stop.append(f"{len(errors)} calls failed, the last: {exc}")
             return {"headline_id": row["headline_id"], "label": None}
+        if provider == "evren":
+            slow.append(row["headline_id"])
         return {"headline_id": row["headline_id"], "label": parse(reply), "model": model}
 
     answers = []
@@ -134,7 +137,7 @@ def run(*, run_id: str = "", now: float | None = None, max_rows: int | None = No
     out["provider"], out["model"] = writer.pair
     out["moved"] = writer.moved
     out["stopped"] = stop[0] if stop else None
-    out["waiting_left"] = len(rows) >= cut or bool(stop) or bool(out["unusable"])
+    out["waiting_left"] = len(rows) >= cut or len(done) < len(rows) or bool(stop) or bool(out["unusable"])
     if llm_writers.get(out["provider"]).paid:
         out["spent_usd"] = llm_spend.spent_today_usd(out["provider"])
     return out

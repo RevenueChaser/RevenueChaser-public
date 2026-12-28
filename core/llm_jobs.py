@@ -66,7 +66,7 @@ class Job:
     model: str = ""         #: the default model when it is not the writer's first: the one the job was tried on
     no_backup: str = ""     #: why this job takes no backup writer, in the Settings card's words; "" = it takes one
     backup_writers: tuple[str, ...] = ()    #: the writers its backup may be, when they are not those of ``writers``
-    backup_cost: str = ""   #: what a paid backup of this job was calculated to cost, for the confirm
+    backup_cost: str = ""   #: what the DeepSeek API as this job's backup was calculated to cost, for the confirm
 
     def allows(self, slug: str) -> bool:
         return not self.writers or slug in self.writers
@@ -245,9 +245,17 @@ def rules(v: dict) -> list[str]:
     return out + [m for job in JOBS.values() for m in _backup_rules(job, v)]
 
 
+def _stored_backup(job: Job) -> tuple[str, str, str]:
+    """The backup pair as it is stored, fitting or not, and the provider the job runs on now."""
+    values = settings_store.overrides(BOARD)
+    return (values.get(job.backup_writer_key) or NO_BACKUP, values.get(job.backup_model_key) or NO_BACKUP, pair(job.id)[0])
+
+
 def _backup_rules(job: Job, v: dict) -> list[str]:
     """The backup is a writer of another provider that the job can call, with one of its models and its credential here."""
     slug, model = v.get(job.backup_writer_key) or NO_BACKUP, v.get(job.backup_model_key) or NO_BACKUP
+    if (slug, model, v.get(job.writer_key)) == _stored_backup(job):
+        return []       # not touched by this save: one that no longer fits reads as none (:func:`backup`) and blocks no other job
     if slug == NO_BACKUP:
         return [] if model == NO_BACKUP else [f"{job.backup_model_key} {model} needs a {job.backup_writer_key}"]
     writer = llm_writers.WRITERS.get(slug)
@@ -303,11 +311,13 @@ def paid_backup_text(moves: list[tuple[Job, str, str]]) -> str:
     """The confirm a paid backup asks for: who may be asked and when, then what it was calculated to cost."""
     jobs = "; ".join(f"{job.label} may use {llm_writers.get(slug).label} ({model}) when its main model is busy or fails"
                      for job, slug, model in moves)
-    costs = "".join(f"{c}. " for c in dict.fromkeys(job.backup_cost for job, _, _ in moves) if c)
+    said = [job.backup_cost if slug == "deepseek" else f"What {llm_writers.get(slug).label} would cost here was not calculated"
+            for job, slug, _ in moves]
+    costs = "".join(f"{c}. " for c in dict.fromkeys(said) if c)
     cap = llm_spend.day_cap_usd()
     stops = f"stops at the ${cap:g} day cap" if cap is not None else "has no day cap on this box (RC_LLM_USD_DAY_CAP)"
-    return (f"{jobs}. {costs}Every paid writer together {stops}, and the DeepSeek API runs off-peak only; outside them the job "
-            "waits for its main model.")
+    return (f"{jobs}. {costs}Every paid writer together {stops}. The DeepSeek API runs off-peak only; Claude runs at any "
+            "hour. While a paid backup may not run, the job waits for its main model.")
 
 
 def paid_text(moves: list[tuple[Job, str, str]]) -> str:

@@ -5,6 +5,9 @@ backup keeps the off-peak gate, the day cap and the ledger. The chat clients are
 """
 from __future__ import annotations
 
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 from revenuechaser.core import board_settings, llm_backup, llm_jobs, llm_prices, llm_spend, llm_writers, settings_store
@@ -94,6 +97,21 @@ def test_a_stored_backup_on_the_main_provider_or_with_another_writers_model_read
         assert llm_jobs.backup(NEWS.id) is None
 
 
+def test_a_stored_backup_that_no_longer_fits_blocks_no_other_jobs_save(monkeypatch):
+    """The page shows it as none, so it sends nothing for it."""
+    monkeypatch.setattr(settings_store, "overrides", lambda board: {
+        CREDIT.backup_writer_key: "claude", CREDIT.backup_model_key: "claude-sonnet-5-5-high-a"})
+    assert llm_jobs.backup(CREDIT.id) is None
+    assert board_settings.validate(llm_jobs.BOARD, PICK) == []
+    assert board_settings.validate(llm_jobs.BOARD, {CREDIT.backup_model_key: THINK}) != []
+
+
+def test_the_confirm_gives_the_calculated_cost_for_the_deepseek_api_alone():
+    assert "under $10 a month" in llm_jobs.paid_backup_text([(NEWS, "deepseek", THINK)])
+    claude = llm_jobs.paid_backup_text([(NEWS, "claude", "claude-sonnet-5-5-high-a")])
+    assert "$10" not in claude and "not calculated" in claude
+
+
 # ── the save ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_a_paid_backup_is_saved_only_with_the_login_and_the_confirm(rawstore_tmp_db):
@@ -176,6 +194,27 @@ def test_a_busy_evren_starts_the_run_on_the_backup_but_never_moves_a_run_to_evre
         NEWS.writer_key: "deepseek", NEWS.model_key: THINK, NEWS.backup_writer_key: "evren", NEWS.backup_model_key: EVREN[1]})
     assert not llm_backup.instead_of_evren(NEWS.id)
     assert llm_backup.Writer(NEWS.id, evren_busy=True).pair == ("deepseek", THINK)
+
+
+def test_a_run_of_many_threads_asks_evren_as_many_at_a_time_as_it_takes(chosen, monkeypatch):
+    monkeypatch.setattr(settings_store, "overrides", lambda board: {
+        NEWS.writer_key: "deepseek", NEWS.model_key: THINK, NEWS.backup_writer_key: "evren", NEWS.backup_model_key: EVREN[1]})
+    now, most = [], []
+
+    class Evren:
+        @staticmethod
+        def complete(system, user, **kw):
+            now.append(1)
+            most.append(len(now))
+            time.sleep(0.02)
+            now.pop()
+            return "two"
+
+    monkeypatch.setattr(llm_writers, "client", lambda slug: Evren if slug == "evren" else Fake(llm_jobs.TransientError("503")))
+    writer = llm_backup.Writer(NEWS.id)
+    with ThreadPoolExecutor(8) as pool:
+        assert list(pool.map(lambda _: writer.complete("s", "u"), range(8))) == ["two"] * 8
+    assert max(most) == evren.MAX_WORKERS
 
 
 # ── the clients under it ────────────────────────────────────────────────────────────────────────────────────────

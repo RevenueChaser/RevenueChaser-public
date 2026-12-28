@@ -384,6 +384,29 @@ def test_a_question_whose_writer_is_down_is_finished_by_its_backup(http_mock, mo
     assert len(http_mock.calls("deepseek.test")) == 1               # the company EVREN had read is not read twice
 
 
+def test_a_question_with_too_few_companies_to_call_its_writer_down_still_reaches_its_backup(http_mock, one_evren_worker, with_backup):
+    """One stale company is under ``TRANSIENT_STOP``. Only this question moves: another one still asks its own writer."""
+    http_mock.add("evren.test", lambda req: (503, "{}", {}))
+    http_mock.add("deepseek.test", chat('{"products": ["Azure"]}'))
+    question(ciks=("789019",), backup_calls=100)
+    question(id="test.second", ciks=("789019",))
+    check = run()
+    assert "test.products: asked by its backup deepseek" in check["note"] and "test.second: not asked" not in check["note"]
+    assert rows("SELECT question, provider, status FROM read_answer") == [("test.products", "deepseek", "ok")]
+    assert len(http_mock.calls("evren.test")) == 2
+
+
+def test_a_paid_main_writer_in_its_peak_hours_hands_its_question_to_evren(http_mock, monkeypatch, one_evren_worker, with_backup):
+    from revenuechaser.core import llm_jobs
+    monkeypatch.setattr(llm_jobs, "backup", lambda job_id: ("evren", "evren-deepseek-v4.1-flash"))
+    monkeypatch.setattr(deepseek, "peak_blocked", lambda now=None: True)
+    http_mock.add("evren.test", chat('{"products": ["Azure"]}'))
+    question(ciks=("789019",), provider="deepseek", backup_calls=100)
+    check = run()
+    assert "off-peak only" in check["note"] and "asked by its backup evren" in check["note"]
+    assert rows("SELECT provider, status FROM read_answer") == [("evren", "ok")]
+
+
 def test_a_backup_in_its_peak_hours_leaves_the_question_for_the_next_run(http_mock, monkeypatch, one_evren_worker, with_backup):
     monkeypatch.setattr(asker, "TRANSIENT_STOP", 1)
     monkeypatch.setattr(deepseek, "peak_blocked", lambda now=None: True)

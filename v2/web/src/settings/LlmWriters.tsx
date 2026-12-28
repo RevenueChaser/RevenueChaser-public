@@ -245,7 +245,7 @@ export function LlmWriters() {
       <h2 className="rc-settings-heading">LLM writers</h2>
       <p className="rc-setting-about rc-llm-about">
         One main and one backup model per job, used from the next time the job starts. The backup starts when the main one is busy or fails; SEC reads wait while it is busy and use
-        the backup only when it fails. A paid backup keeps to the off-peak hours and the day cap; outside them the job waits for its main model.
+        the backup only when it fails. Every paid backup stops at the day cap and the DeepSeek API runs off-peak only; then the job waits for its main model.
       </p>
       <div className="rc-llm-body">
         {state.status === 'loading' && <SkeletonRows widths={['24%', '36%', '28%', '10%']} rows={6} running="Reading the LLM writers" />}

@@ -36,7 +36,7 @@ whatever the price is, so a day can be re-costed from its own rows once a price 
    call made in the peak hours under avo's override).
 2. **The measured cost of a call**: `MEASURED_USD_PER_CALL`, `0.0018` USD for `deepseek-v4-flash`, from the
    10 Nov 2026 pilot (400 names, 668 calls, about 1 USD), for an answer that reports no tokens. `module_relatedness/config.EST_USD_PER_CALL` reads this
-   same number, so the board's per-run ceiling and the day's ledger cannot drift apart.
+   same number for the board's per-run ceiling, which is an estimate; the day's ledger books the tokens above.
 
 **So the ledger's USD is the published price times the reported tokens, and never the provider's invoice** (an input token
 DeepSeek had in its cache costs less than is counted).
