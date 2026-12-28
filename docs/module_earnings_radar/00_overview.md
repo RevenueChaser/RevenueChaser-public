@@ -117,12 +117,15 @@ calendar day is still ahead counts as coming, also when such an 8-K is out: it c
 shows that the report is out. A coming row closes, and its card moves to the day the report came out, when a 10-Q, 10-K, 20-F or
 40-F of the awaited period is filed, or when a result of that period is stored and a filing stands by it: the stored
 day alone can be a guess. A company that filed a 10-Q or 10-K in the last three years needs one, or an 8-K with results, within ten
-days of the result; any other a 20-F or 40-F within three days of it, or a 6-K, once three sessions after the calendar's day
-have passed without a 6-K near it. A 6-K alone closes nothing: the stored filing list names no item and no period for it.
+days of the result and filed before the calendar's day; any other a 20-F or 40-F within three days of it, or a 6-K, once the filing
+lists reach past the third session after the calendar's day and hold no 6-K nearer to that day. The card stays on the report's day after
+the calendar's day has passed. A dropped day speaks against nothing, and a result on that very day keeps the card there; the company's
+row of another period does not count as the same report. A 6-K alone closes nothing: the stored filing list names no item and no period for it.
 
 **Which stored results a card shows (#2830, `module_earnings_radar/results.py`).** Not one of exactly 0 against an estimate of
 0.05 or more, and not the same result and estimate under two quarters reported less than 50 days apart. A result whose estimate is on
-another share basis stays without the estimate. A result of a 10-Q filer without a filing within ten days stays and has a dashed edge.
+another share basis stays without the estimate. A result of a 10-Q filer without an 8-K with
+results, 10-Q, 10-K, 6-K, 20-F or 40-F within ten days stays and has a dashed edge.
 
 ## Sector Classification
 

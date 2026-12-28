@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from revenuechaser.core import calendar
+from revenuechaser.core import calendar, earnings_dates
 from revenuechaser.module_earnings_radar import pipeline, report, results, shown, store_reads, stored_inputs, v2_split
 from revenuechaser.module_earnings_radar.tests import radar_rows
 from revenuechaser.module_earnings_radar.tests.test_shown_fields_2819 import NOW, _pipeline
@@ -36,7 +36,7 @@ def _clock(monkeypatch):
 @pytest.fixture
 def ask(monkeypatch):
     """``ask(rows, filed=[(form, day, period)], reported=[...])``: the places the calendar's rows take, by ticker."""
-    def run(rows, days=(date(2026, 12, 15), TODAY, MON, TUE), filed=(), reported=()):
+    def run(rows, days=(date(2026, 12, 15), TODAY, MON, TUE), filed=(), reported=(), lists=TODAY):
         others = [_row(day, cik="9", ticker="ZQZZ") for day in (TODAY, TUE)]          # the calendar was read today and lists both
         read = stored_inputs.market_read
         monkeypatch.setattr(read, "earnings_events", lambda start=None, end=None, **_: [
@@ -46,6 +46,7 @@ def ask(monkeypatch):
             for f, day, period in filed if f == form and "1" in ciks and (since is None or day >= since)])
         monkeypatch.setattr(read, "earnings_reported", lambda cik=None, since=None: [r for r in reported if since is None or r["report_date"] >= since])
         monkeypatch.setattr(read, "fundamental_companies", lambda names: [{"ticker": "ZQAA", "cik": "1", "submissions_as_of": TODAY}])
+        monkeypatch.setattr(stored_inputs, "_filings_run_day", lambda: lists)
         got, _ = stored_inputs.av_calendar_items(list(days), TODAY)
         return [(day, item) for (day, _), items in got.items() for item in items if item["symbol"] == "ZQAA"]
     return run
@@ -72,8 +73,49 @@ def test_a_dropped_day_gives_a_card_only_where_the_report_is_out(ask):
     (day, item), = ask([dropped], filed=[("10-Q", date(2026, 12, 15), PERIOD)])
     assert day == date(2026, 12, 15) and item["filed_form"] == "10-Q"
     assert ask([dropped], days=(TODAY, MON), filed=[("10-Q", date(2026, 12, 15), PERIOD)]) == [], "its filing's day was not asked for"
-    near = [dropped, _row(date(2027, 1, 20), period=date(2026, 12, 31))]
-    assert ask(near, filed=[("10-Q", date(2026, 12, 15), PERIOD)]) == [], "the company still has a row near it"
+    paper = [("10-Q", date(2026, 12, 15), PERIOD)]
+    assert ask([dropped, _row(date(2027, 1, 20))], filed=paper) == [], "the company still has a row near it"
+    following = [dropped, _row(date(2027, 1, 20), period=date(2026, 12, 31))]
+    assert [day for day, _ in ask(following, filed=paper)] == [date(2026, 12, 15)], "that row is the next quarter's"
+
+
+def test_a_snapshot_says_nothing_about_a_day_its_answer_was_cut_in():
+    """An answer that stops on the 28th can lack half of that day's companies; one that begins today is whole at its start."""
+    def gone(day, *newer):
+        rows = [_row(day, stamp=OLD), *(_row(d, cik="9", ticker="ZQZZ") for d in newer)]
+        return [r["ticker"] for r, _ in earnings_dates.superseded_rows(rows, TODAY)]
+    assert gone(MON, TODAY, MON) == [] and gone(MON, MON, TUE) == []
+    assert gone(MON, TODAY, TUE) == ["ZQAA"] and gone(TODAY, TODAY, TUE) == ["ZQAA"]
+
+
+@pytest.mark.parametrize("form", ["8-K", "6-K"])
+@pytest.mark.parametrize("passed", [date(2026, 12, 14), date(2026, 12, 18)])
+def test_a_result_days_before_the_calendars_day_holds_after_that_day_too(ask, form, passed):
+    """COE: result and paper of the 10th, the calendar said the 14th. A dropped row lost its card once the 14th had passed."""
+    out = date(2026, 12, 10)
+    filed = [(form, out, None)] + [("10-Q", date(2026, 12, 21), PERIOD)] * (form == "8-K")
+    more = dict(days=(out, passed, TODAY), filed=filed, reported=[_result(out)])
+    for stamp, day in ((TODAY, passed), (date(2026, 12, 9), passed)):
+        between = [_row(d, cik="8", ticker="ZQYY", stamp=date(2026, 12, 11)) for d in (date(2026, 12, 11), date(2026, 12, 23))]
+        (got, item), = ask([_row(day, stamp=stamp, period=PERIOD), *between], **more)
+        assert (got, item["filed_form"], item["calendar_date"]) == (out, stored_inputs.RESULT, passed.isoformat())
+
+
+def test_a_dropped_day_that_was_the_reports_day_keeps_its_card(ask):
+    out = date(2026, 12, 15)
+    rows = [_row(out, stamp=date(2026, 12, 9), period=PERIOD),
+            *(_row(d, cik="8", ticker="ZQYY", stamp=date(2026, 12, 11)) for d in (date(2026, 12, 11), date(2026, 12, 23)))]
+    (day, item), = ask(rows, filed=[("6-K", out, None)], reported=[_result(out)])
+    assert day == out and "filed_form" not in item and "calendar_date" not in item
+    assert ask(rows, reported=[_result(out)]) == [], "no filing stands by the result"
+
+
+def test_the_paper_nearer_to_the_calendars_day_keeps_the_card_there(ask):
+    """The stored day is two days early; the 8-K of the calendar's own day says so."""
+    out, passed = date(2026, 12, 14), date(2026, 12, 16)
+    days, spring = (out, passed, TODAY), ("10-Q", date(2026, 8, 10), date(2026, 6, 30))
+    for filed in ([spring, ("8-K", passed, None)], [("6-K", passed, None)]):
+        assert [d for d, _ in ask([_row(passed, period=PERIOD)], days=days, filed=filed, reported=[_result(out)])] == [passed]
 
 
 # ── the awaited report is out ────────────────────────────────────────────────
@@ -124,6 +166,9 @@ def test_a_foreign_companys_stored_result_needs_a_filing_by_it_and_none_by_the_c
     days = (out, passed, TODAY)
     assert at(out) == [out]
     assert at(out, date(2026, 12, 22)) == [passed], "two sessions late, four days after a Friday"
+    for lists in (date(2026, 12, 23), None):
+        got = ask([_row(passed, period=PERIOD)], days=days, filed=[("6-K", out, None)], reported=[_result(out)], lists=lists)
+        assert [d for d, _ in got] == [passed], "the filing lists do not reach past the third session"
 
 
 def test_a_company_that_once_filed_10qs_is_not_read_as_a_foreign_one(ask):
@@ -247,6 +292,8 @@ def test_only_a_company_that_files_10qs_is_asked_for_a_filing(monkeypatch):
     rows = _series((1.0, 1.1), (1.0, 1.2))
     asked = {"ZQAA": rows, "ZQFO": [{**r, "cik": "2"} for r in rows], "ZQNO": []}
     assert stored_inputs.filing_days(asked) == {"ZQAA": {date(2026, 11, 6), date(2026, 8, 5)}}
+    held += [("6-K", "1", date(2026, 5, 4), None), ("6-K", "2", date(2026, 5, 4), None)]
+    assert stored_inputs.filing_days(asked) == {"ZQAA": {date(2026, 11, 6), date(2026, 8, 5), date(2026, 5, 4)}}, "SJ files both kinds"
     monkeypatch.setattr(stored_inputs.market_read, "filing_items", lambda *a, **k: 1 / 0)
     assert stored_inputs.filing_days(asked) == {}
 

@@ -20,7 +20,7 @@ BASIS_NOTE = "the stored estimate looks to be on another share basis, so it is n
 
 #: A company that files a 10-Q or 10-K files something this close to each report. Two of 100 stored results have nothing there.
 FILING_DAYS = 10
-NO_FILING_NOTE = f"no SEC filing within {FILING_DAYS} days of this day"
+NO_FILING_NOTE = f"no 8-K with results, 10-Q, 10-K or foreign report within {FILING_DAYS} days of this day"
 
 
 def _date(value) -> date | None:

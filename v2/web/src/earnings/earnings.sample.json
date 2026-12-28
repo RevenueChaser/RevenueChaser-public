@@ -519,7 +519,7 @@
          {
           "t": "+3",
           "tone": "pos",
-          "tip": "2026-03-31: 1.1 vs 1.0 (finnhub); reported 2026-05-05: no SEC filing within 10 days of this day; other EPS basis",
+          "tip": "2026-03-31: 1.1 vs 1.0 (finnhub); reported 2026-05-05: no 8-K with results, 10-Q, 10-K or foreign report within 10 days of this day; other EPS basis",
           "nofile": true
          },
          {

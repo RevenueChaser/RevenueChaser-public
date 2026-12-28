@@ -130,12 +130,19 @@ def _with_periods(used: list[tuple[dict, str]], rows) -> list[tuple[dict, str]]:
 
 
 def _no_longer_listed(rows, used, today: date) -> list[tuple[dict, str]]:
-    """The superseded calendar rows of companies that have no row in ``used`` near the same day."""
-    days: dict[str, list[date]] = {}
+    """The superseded calendar rows of companies that have no row in ``used`` for the same report: one near the day that does not
+    name another period. Both lists carry their periods (:func:`_with_periods`)."""
+    from .shown import OWN_REPORT_DAYS
+    held: dict[str, list[tuple[date, date | None]]] = {}
     for r, _ in used:
-        days.setdefault(str(r["ticker"]).upper(), []).append(_as_date(r["report_date"]))
-    return [(r, label) for r, label in superseded_rows(rows, today)
-            if all(abs((_as_date(r["report_date"]) - d).days) > report_day.SAME_REPORT_DAYS for d in days.get(str(r["ticker"]).upper(), ()))]
+        held.setdefault(str(r["ticker"]).upper(), []).append((_as_date(r["report_date"]), _as_date(r.get("fiscal_period_end"))))
+
+    def same(r: dict, day: date, period: date | None) -> bool:
+        own = _as_date(r.get("fiscal_period_end"))
+        return abs((_as_date(r["report_date"]) - day).days) <= report_day.SAME_REPORT_DAYS and not (
+            own and period and abs((own - period).days) > OWN_REPORT_DAYS)
+    return [(r, label) for r, label in _with_periods(superseded_rows(rows, today), rows)
+            if not any(same(r, *h) for h in held.get(str(r["ticker"]).upper(), ()))]
 
 
 def _believable_results(ciks, since: date) -> dict[str, list[dict]]:
@@ -149,19 +156,22 @@ def _believable_results(ciks, since: date) -> dict[str, list[dict]]:
             for cik, rows in series.items()}
 
 
-def _awaited_results(rows, filed: dict, today: date) -> dict[tuple[str, date], tuple[date, str, None]]:
+def _awaited_results(rows, filed: dict, today: date, dropped=frozenset()) -> dict[tuple[str, date], tuple[date, str, None]]:
     """``{(cik, calendar day): (result day, RESULT, None)}`` of the calendar ``rows`` whose awaited period has a stored result (#2830; avo,
     27 Dec 2026): a foreign company's 6-K cannot be read, its result is stored all the same. A 10-Q or 10-K in ``filed`` goes before
     it; a 20-F or 40-F, which often follows weeks later, only where it is not the later one.
 
     The result is believable, came at least ``OWN_REPORT_DAYS`` after the period's end (a nearer one is the period before under a
     wrong label) and before the calendar's day, which is at most ``SAME_PERIOD_DAYS`` after that end (a later one can be the next
-    report under an old label). Where the calendar's day has passed, a nearer result is ``shown.own_report``'s to find.
+    report under an old label). It holds before the calendar's day and after it alike.
 
     The stored day of a result can be a guess or an older quarter's (27 Dec 2026: EH, ALAR and SJ), so a filing has to stand by it:
-    for a company that files 10-Qs or 10-Ks one of :func:`_report_filings`; for any other a 20-F or 40-F within
-    ``WITH_REPORT_DAYS``, or a 6-K once as many sessions after the calendar's own day have passed without one. Any news comes with a
-    6-K, so before that day it does not say that the report is out."""
+    for a company that files 10-Qs or 10-Ks the one of :func:`_report_filings` nearest to it, from before the calendar's day; for any
+    other a 20-F or 40-F within ``WITH_REPORT_DAYS``, or a 6-K once the filing lists reach past as many sessions after the calendar's
+    own day and hold none that lies nearer to that day. Any news comes with a 6-K, so until then it does not say that the report is out.
+
+    ``dropped`` holds the keys of the rows the calendar no longer lists. Such a day speaks against nothing, and a result on the day
+    itself counts too: ``av_calendar_items`` makes a card of the row only where the report is out."""
     from .shown import OWN_REPORT_DAYS
     span = timedelta(days=OWN_REPORT_DAYS)
     waits = {}
@@ -178,8 +188,8 @@ def _awaited_results(rows, filed: dict, today: date) -> dict[tuple[str, date], t
         for (cik, day), (awaited, until) in waits.items():
             for r in series.get(cik, ()):
                 period, reported = _as_date(r.get("period_end")), _as_date(r["report_date"])
-                if (period and abs(period - awaited) <= span and awaited + span <= reported <= today and reported < until
-                        and (day >= today or reported < day - span)):
+                if (period and abs(period - awaited) <= span and awaited + span <= reported <= today
+                        and (reported < until or reported == day == until and (cik, day) in dropped)):
                     found[cik, day] = reported
         if not found:
             return {}
@@ -190,19 +200,25 @@ def _awaited_results(rows, filed: dict, today: date) -> dict[tuple[str, date], t
             for f in market_read.filing_items(ciks - files.keys(), form, min(found.values()) - near):
                 if filing_day := _as_date(f.get("filing_date")):
                     foreign.setdefault((str(f["cik"]), form == "6-K"), set()).add(filing_day)
+        reach = _filings_run_day() or date.min          # the lists are read in the morning, so they are whole up to the day before
     except Exception as exc:  # noqa: BLE001 - the calendar's own day stands then
         _note_once("the stored results of awaited reports", exc)
         return {}
 
     def stands(cik: str, day: date, reported: date) -> bool:
+        gone = (cik, day) in dropped
         if cik in files:
-            return any(abs(f - reported) <= span for f in files[cik])
+            paper = min(files[cik], key=lambda f: (abs(f - reported), -f.toordinal()))
+            return abs(paper - reported) <= span and (gone or paper < day)
         years, papers = foreign.get((cik, False), ()), foreign.get((cik, True), ())
+        if any(abs(f - reported) <= near and (gone or f < day) for f in years):
+            return True
+        if not any(abs(f - reported) <= near for f in papers):
+            return False
         last = day          # sessions here, not days: a company two sessions late reports four days after a Friday
         for _ in range(WITH_REPORT_DAYS):
             last = calendar.next_trading_day(last)
-        return any(abs(f - reported) <= near for f in years) or (
-            last < today and any(abs(f - reported) <= near for f in papers) and not any(day - near <= f <= last for f in papers))
+        return gone or last < min(today, reach) and not any(day - near <= f <= last and abs(f - day) <= abs(f - reported) for f in papers)
     return {(cik, day): (reported, RESULT, None) for (cik, day), reported in found.items() if stands(cik, day, reported)}
 
 
@@ -221,8 +237,9 @@ def _report_filings(ciks, since: date) -> dict[str, set[date]]:
 
 
 def filing_days(reported: dict) -> dict[str, set[date]]:
-    """``{ticker: days}`` of the filings that come with a report (:func:`_report_filings`), over the quarters a card shows of
-    ``reported`` (``store_reads.reported_quarters``). A failed read finds nobody. Shown only."""
+    """``{ticker: days}`` of the filings that can come with a report, over the quarters a card shows of ``reported``
+    (``store_reads.reported_quarters``): :func:`_report_filings`, and the ``FOREIGN_FORMS`` of the same companies, because one can
+    change from one kind to the other (SJ). A failed read finds nobody. Shown only."""
     cik_of, oldest = {}, []
     for ticker, rows in (reported or {}).items():
         days = sorted((d for r in rows if (d := _as_date(r.get("report_date")))), reverse=True)[:store_reads.BEAT_QUARTERS]
@@ -232,7 +249,12 @@ def filing_days(reported: dict) -> dict[str, set[date]]:
     if not cik_of:
         return {}
     try:
-        found = _report_filings(set(cik_of.values()), min(oldest) - timedelta(days=2 * stored_results.FILING_DAYS))
+        since = min(oldest) - timedelta(days=2 * stored_results.FILING_DAYS)
+        found = _report_filings(set(cik_of.values()), since)
+        for form in FOREIGN_FORMS if found else ():
+            for f in market_read.filing_items(set(found), form, since):
+                if day := _as_date(f.get("filing_date")):
+                    found[str(f["cik"])].add(day)
     except Exception as exc:  # noqa: BLE001 - shown only; the cards stand without it
         _note_once("filing_item days", exc)
         return {}
@@ -410,10 +432,11 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
     used += [(r, label) for r, label in calendar_rows(rows, today)[0]      # its day was not asked for, its report's may be
              if _as_date(r["report_date"]) < min(wanted)]
     listed = len(used)
-    used = _with_periods(used + _no_longer_listed(rows, used, today), rows)
+    used = _with_periods(used, rows)
+    used += _no_longer_listed(rows, used, today)
     waiting = [r for r, _ in used]
     filed = reports_already_filed(waiting, today)
-    filed |= _awaited_results(waiting, filed, today)
+    filed |= _awaited_results(waiting, filed, today, {(str(r.get("cik")), _as_date(r["report_date"])) for r in waiting[listed:]})
     results = results_before_filing(waiting, filed)
     seen = report_evidence(waiting, _second_calendar(rows, used, today), today)
     placed: set[tuple[str, date]] = set()
@@ -424,6 +447,9 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
     for n, (r, label) in enumerate(used):
         day = _as_date(r["report_date"])
         moved = filed.get((str(r.get("cik")), day))
+        is_out = moved[0] if moved else None
+        if is_out == day:           # a dropped day that was the report's day after all: nothing moves
+            moved = None
         session = None if moved else _calendar_session(r.get("report_time"))
         found = seen.get((str(r.get("cik")), day))
         own = report_day.decide(day, session, found, today, f"{SOURCE_NAMES.get(label, label)}'s calendar") if found and not moved else None
@@ -433,7 +459,7 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
         if (stands := moved[0] if moved else own.day if own else None) and (stands, session or "afterhours") in out:
             key = (stands, session or "afterhours")
         ticker = str(r["ticker"]).upper()
-        if n >= listed and key[0] != (moved[0] if moved else own.day if own and own.state == report_day.OUT else None):
+        if n >= listed and key[0] != (is_out or (own.day if own and own.state == report_day.OUT else None)):
             continue
         if key not in out or (ticker, stands or day) in placed:
             continue
