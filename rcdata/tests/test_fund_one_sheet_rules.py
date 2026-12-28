@@ -167,21 +167,21 @@ def test_a_current_portion_inside_both_us_gaap_lines_is_counted_once():
 
 # ── #3185: a tag one report puts on another line ────────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("accn, debt", [
-    ("0001213900-26-057891", {"2023-12-31": 13_045}),                         # ADSE's: the earlier report's loan stays
-    ("0001213900-26-000000", {"2023-12-31": 5_006, "2024-12-31": 188_215}),   # any other report is read as it is
-])
-def test_the_figures_of_a_tag_on_another_line_are_not_read(accn, debt):
-    new = (accn, "2026-05-15", "20-F", "FY")
-    old = ("K2024", "2025-05-12", "20-F", "FY")
+def test_the_figures_of_a_tag_on_another_line_are_not_read():
     spend = "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"
-    rows = _rows({"Assets": [_at(124_408, "2023-12-31", *old), _at(145_230, "2024-12-31", *new)],
-                  "Borrowings": [_at(13_045, "2023-12-31", *old), _at(5_006, "2023-12-31", *new)],
-                  LOANS: [_at(126_381, "2024-12-31", *new)], SHORT: [_at(61_834, "2024-12-31", *new)],
-                  spend: [_year(3_815, 2024, "K2024"), _year(40_087, 2024, accn, filed="2026-05-15")]}, "ifrs-full")
-    assert {k[2]: r["value"] for k, r in rows.items() if k[:2] == ("total_debt", "annual")} == debt
-    # The list names tags, not reports: this one's purchases of property are ITUB's fault, not ADSE's.
-    assert rows[("capex", "annual", "2024-12-31")]["value"] == 40_087
+    old = ("K2024", "2025-05-12", "20-F", "FY")
+
+    def served(accn):
+        new = (accn, "2026-05-15", "20-F", "FY")
+        rows = _rows({"Assets": [_at(124_408, "2023-12-31", *old), _at(145_230, "2024-12-31", *new)],
+                      "Borrowings": [_at(13_045, "2023-12-31", *old), _at(5_006, "2023-12-31", *new)],
+                      LOANS: [_at(126_381, "2024-12-31", *new)], SHORT: [_at(61_834, "2024-12-31", *new)],
+                      spend: [_year(3_815, 2024, "K2024"), _year(40_087, 2024, accn, filed="2026-05-15")]}, "ifrs-full")
+        # The list names tags, not reports: ADSE's purchases of property are read.
+        assert rows[("capex", "annual", "2024-12-31")]["value"] == 40_087
+        return {k[2]: r["value"] for k, r in rows.items() if k[:2] == ("total_debt", "annual")}
+    assert served("0001213900-26-057891") == {"2023-12-31": 13_045}      # ADSE's: the earlier report's loan stays
+    assert served("0001213900-26-000000") == {"2023-12-31": 5_006, "2024-12-31": 188_215}      # any other is read
 
 
 def test_itub_keeps_the_capital_spending_of_its_earlier_report():
