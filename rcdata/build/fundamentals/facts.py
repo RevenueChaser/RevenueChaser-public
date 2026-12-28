@@ -1208,7 +1208,8 @@ def _without_overlap(terms: list[dict], out: dict[str, dict]) -> list[dict]:
     sheet = {f: r["value"] for f, r in out.items() if r["period_end"] == terms[0]["period_end"]}
     (whole, short), combined = (r["value"] for r in terms), sheet.get(COMBINED_DEBT, 0)
     portions = [sheet[f] for f in ("lt_debt_current", *FALLBACK_CURRENT_DEBT) if f in sheet]
-    later = [sheet[f] for f in LONG_TERM_DEBT + FALLBACK_LONG_TERM_DEBT if f in sheet]
+    # The last one is a proof only: as a total it needs #3098's bank guard (PEBK tags the loans it gave with it).
+    later = [sheet[f] for f in (*LONG_TERM_DEBT, *FALLBACK_LONG_TERM_DEBT, "notes_and_loans_noncurrent") if f in sheet]
     if (_closes(sheet.get("debt_current", 0), short) and combined > whole * (1 + CLOSES)
             and any(_closes(whole + short - combined, p) and any(_closes(whole - p, n) for n in later)
                     for p in portions if p > 0)):
