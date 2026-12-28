@@ -40,6 +40,8 @@ data class FilterRow(
     val earnings: LocalDate? = null,
     /** Gate key → `pass`, `fail` or `unknown` (v1 `ruleState`). */
     val rules: Map<String, String> = GATE_KEYS.associateWith { "unknown" },
+    /** The company's other share classes, on a board with one row per company. */
+    val also: List<String> = emptyList(),
 )
 
 data class ThemeMeta(val label: String?, val level: String?, val parent: String?)
@@ -258,10 +260,10 @@ fun passEarnings(r: FilterRow, f: FilterState, now: LocalDate, mode: String = "f
     return earnKey(r.earnings, now) == f.earn
 }
 
-/** The v1 page's search: the ticker or the company name holds the text, case ignored. */
+/** The v1 page's search: the ticker, the company name or another share class holds the text, case ignored. */
 fun passSearch(r: FilterRow, q: String): Boolean {
     val t = q.trim().lowercase()
-    return t.isEmpty() || t in r.ticker.lowercase() || t in r.name.lowercase()
+    return t.isEmpty() || (r.also + r.ticker + r.name).any { t in it.lowercase() }
 }
 
 /** Every filter at once: the AND of the predicates above. */

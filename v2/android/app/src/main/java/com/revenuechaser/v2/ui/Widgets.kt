@@ -405,7 +405,7 @@ val WIDGETS: List<WidgetDef> = listOf(
         title = "Co-movement",
         scope = "TIGHTEST CLUSTERS",
         description = "The twelve significant clusters whose members move together most, with the last residual move.",
-        honestScope = "Significant clusters only; the catch-all cluster of each cut is left out.",
+        honestScope = "Significant clusters only; the catch-all cluster of each level is left out, and a cluster that is the same at two levels stands once.",
         select = { data ->
             val cols = listOf(
                 Col("label", "Cluster", "text"),
@@ -417,18 +417,16 @@ val WIDGETS: List<WidgetDef> = listOf(
                 .filter { it["significant"].isTrue() && !it["catchall"].isTrue() }
             val rows = topBy(groups) { it.num("mean_corr") }.map { g ->
                 val label = g.str("cluster_label")
-                val cut = g.str("cut")?.let { "$it-day cut" }
                 val n = g.num("cluster_n")
                 val corr = g.num("mean_corr")
                 val residual = g.num("last_residual_pct")
                 val cells = linkedMapOf(
                     "label" to fmtCell("text", label),
-                    "cut" to fmtCell("text", cut),
                     "n" to fmtCell("number", n, 0),
                     "corr" to fmtCell("number", corr, 2),
                     "residual" to fmtCell("percent", residual, 2),
                 )
-                row(jsStr(g["cluster_id"]), cells, linkedMapOf("corr" to toneOf(corr), "residual" to toneOf(residual)))
+                row(jsStr(g["cluster_id"]), cells, linkedMapOf("corr" to toneOf(corr), "residual" to toneOf(residual))).copy(detail = g.str("cut_word"))
             }
             WBody(cols, rows)
         },
