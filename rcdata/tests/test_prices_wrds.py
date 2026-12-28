@@ -1,5 +1,5 @@
 """``wrds/prices``: the history backfill against a fake WRDS worker (never WRDS): one query per table and year from
-1984 (CRSP to 2025), an existing partition skipped, the monthly refresh keeping what it replaces, the history bars
+1983 (CRSP to 2025), an existing partition skipped, the monthly refresh keeping what it replaces, the history bars
 and actions in the served tables, Compustat's ``ajexdi``/``trfd`` return within 1 bp, and the difference report.
 
 The fixture: AAPL (``001690:01``, CRSP permno 14593) does a 2-for-1 split ex 4 Jun 2025 and goes ex a 1.00

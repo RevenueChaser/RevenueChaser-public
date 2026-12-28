@@ -169,10 +169,16 @@ def _local(now: datetime) -> datetime:
     return (now if now.tzinfo else now.replace(tzinfo=timezone.utc)).astimezone(LOCAL)
 
 
+def _this_year() -> int:
+    return datetime.now(LOCAL).year
+
+
 def day_words(value) -> str:
-    """``28 Oct`` (``28 Oct 2025`` outside this year is not needed on a page read today, so the year is left out)."""
+    """``28 Oct`` for a day of this year (Amsterdam), ``28 Oct 2025`` for one of any other year."""
     d = _day(value)
-    return f"{d.day} {d.strftime('%b')}" if d else "—"
+    if d is None:
+        return "—"
+    return f"{d.day} {d.strftime('%b')}" + ("" if d.year == _this_year() else f" {d.year}")
 
 
 def count(value) -> str:
@@ -996,7 +1002,7 @@ def _cal_spx(nd: dict, providers: dict) -> dict | None:
             "missing": bf.get("missing") or [], "holidays": _holidays(bf["from_earliest"]),
             "calls_per_session": bf.get("calls_per_partition") or 1,
             "cap": p.get("cap"), "used": p.get("used", 0), "unit": "sessions",
-            "first": f"the SPX expiry-strike set starts on {day_words(bf['from_earliest'])} {bf['from_earliest'][:4]}"}
+            "first": f"the SPX expiry-strike set starts on {day_words(bf['from_earliest'])}"}
 
 
 CALENDARS = ("alpaca/bars", "uw/spot_expiry_strike")

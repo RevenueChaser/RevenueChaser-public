@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import re
+import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -57,16 +58,41 @@ def _parts(version: str) -> tuple[int, ...]:
     return tuple(int(p) for p in re.findall(r"\d+", version)[:3])
 
 
+def _copied_python_files() -> list[Path]:
+    """Every Python file of the checkout that the image gets (its ``COPY`` lines, a folder with all it holds)."""
+    out = []
+    for line in re.findall(r"^COPY (?!--from)(.+)$", DOCKERFILE, re.M):
+        for source in line.split()[:-1]:
+            path = REPO / source
+            if source != "v2/web/":                  # the Node stage's; it holds no Python
+                out += [f for f in ([path] if path.is_file() else path.rglob("*.py")) if f.suffix == ".py"]
+    return out
+
+
+def _outside_imports(source: str) -> set[str]:
+    """The packages a file imports that are neither Python's own nor this repository's."""
+    names = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            names |= {a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and not node.level:
+            names.add(node.module.split(".")[0])
+    return names - set(sys.stdlib_module_names) - {"revenuechaser"}
+
+
+def test_any_outside_import_is_seen():
+    assert _outside_imports("import os, numpy\nfrom fastapi import x\nfrom . import y") == {"numpy", "fastapi"}
+
+
 def test_every_package_the_door_imports_is_in_the_images_list():
     """A door that imports a package the image does not install starts in CI and dies on the box."""
-    source = "\n".join((REPO / "v2" / "door" / f).read_text(encoding="utf-8")
-                       for f in ("app.py", "boards.py", "health.py", "config.py", "proxy.py",
-                                 "writelog.py"))
-    installed = set(_pins(DOOR_REQS))
-    for third_party in ("fastapi", "starlette", "redis", "uvicorn"):
-        if re.search(rf"^\s*(import|from)\s+{third_party}\b", source, re.M):
-            # starlette arrives with fastapi and is not named separately in a requirements file.
-            assert third_party in installed or third_party == "starlette", third_party
+    copied = _copied_python_files()
+    assert {"marks.py", "metrics.py", "quotes.py", "chart_indicators.py", "ingest.py"} <= {f.name for f in copied}
+    # starlette arrives with fastapi and is not named separately in a requirements file; dotenv is python-dotenv's.
+    installed = set(_pins(DOOR_REQS)) | {"starlette", "dotenv"}
+    missing = {f"{f.relative_to(REPO).as_posix()}: {name}" for f in copied
+               for name in _outside_imports(f.read_text(encoding="utf-8")) - installed}
+    assert not missing, missing
 
 
 def test_the_container_binds_loopback_and_not_every_interface():

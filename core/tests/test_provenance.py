@@ -142,6 +142,21 @@ def test_the_template_asks_for_the_data_date_on_every_tab():
     assert "model-only" not in html, "internal jargon must not reach the UI"
 
 
+def test_the_last_run_time_is_only_ever_the_open_tabs():
+    """#3073: a tab change clears the time, and every later write names the tab it belongs to, so a tab with no time of
+    its own shows a dash and not the tab opened before."""
+    import re
+    from pathlib import Path
+    html = (Path(__file__).resolve().parent.parent.parent / "templates" / "dashboard.html"
+            ).read_text(encoding="utf-8")
+    opened = html.split("function checkDataAsOf(key){", 1)[1].split("fetch(", 1)[0]
+    assert "setLastRun(key, '—')" in opened, "the old tab's time must go before the answer comes"
+    writes = re.findall(r"^.*getElementById\('sync-label'\)\.textContent = .*$", html, re.M)
+    assert len(writes) == 1 and "ACTIVE === key" in writes[0], writes
+    ended = next(line for line in html.splitlines() if "nowStamp())" in line)
+    assert "j.produces" in ended and "ACTIVE" in ended, "a job that ends dates only the boards it draws"
+
+
 def test_template_edits_do_not_need_a_server_restart():
     """debug=False makes Jinja cache the compiled template for the process
     lifetime, so a dashboard.html fix silently does not appear until restart —

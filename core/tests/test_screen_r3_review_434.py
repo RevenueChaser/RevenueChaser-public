@@ -153,7 +153,7 @@ def test_the_refusal_note_for_a_halted_pick_says_a_fetch_will_not_change_it(raws
     board = {"candidates": [{"ticker": "HALTED"}]}
     out = ledger.freeze_board("swing", "Swing", board, rows_key="candidates",
                               to_rows=lambda items: [{"subject": i["ticker"], "rank": 1} for i in items],
-                              model_version="t", run_id="s2", now=NOW, check_spy=False,
+                              model_version="t", run_id="s2", now=NOW,
                               bar_gaps=ledger.ohlc_gaps)
     assert out.frozen == 0
     assert "HALTED" in out.reason and "a later Fetch will not change it" in out.reason
