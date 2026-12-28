@@ -748,9 +748,8 @@ def _foreign_leis(con: duckdb.DuckDBPyConnection, holdings: Path) -> list[dict]:
     """``[{lei, ticker}]``: the LEIs the funds' equity lines give a ticker although they are another company's (#3155:
     three of five lines of LFAC, a new SPAC, carry Landsea Homes' LEI, and its bonds stood under LFAC). GLEIF says so
     when none of the LEI's ISINs holds an issuer number the ticker ever had, and neither GLEIF's name for the LEI nor
-    the
-    funds' name for its other lines fits the spine's. Each alone is not enough: GLEIF keeps an old name for years (72
-    tickers with bonds, Labcorp's $19.8bn among them) and lists only some ISINs."""
+    the funds' name for its other lines fits the spine's. Each alone is not enough: GLEIF keeps an old name for years
+    (72 tickers with bonds, Labcorp's $19.8bn among them) and lists only some ISINs."""
     g = partitions(gleif.parquet_dir(), "date")[-1:]
     if not g:
         return []
@@ -784,10 +783,9 @@ def _lei_tickers(con: duckdb.DuckDBPyConnection, holdings: Path) -> None:
     """Temp table ``_np_lei (lei, ticker, stock, one_stock)``: a spine ticker's LEI, as :func:`_local_listings` reads
     it -- GLEIF's for its in-force ISIN, or the one more than half of its CUSIP's long-equity lines report, at least
     :data:`LOCAL_MIN_LINES` of them. ``ticker`` is the LEI's one ticker, NULL where two carry it (#1925); ``stock`` is
-    its company's stock (:func:`_stock_of`, #3018), ``one_stock`` the same where one ticker carries the LEI. An LEI
-    that is
-    another company's (:func:`_foreign_leis`) names nothing. shortcut: today's map, the newest quarter's lines, used for
-    every quarter."""
+    its company's stock (:func:`_stock_of`, #3018), ``one_stock`` the same where one ticker carries the LEI. An LEI that
+    is another company's (:func:`_foreign_leis`) names nothing. shortcut: today's map, the newest quarter's lines, used
+    for every quarter."""
     common.temp_rows(con, "_np_foreign", [("lei", "TEXT"), ("ticker", "TEXT")], _foreign_leis(con, holdings))
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE _np_lei AS
@@ -1320,10 +1318,9 @@ class Nport:
         fund's newest report of the quarter (:data:`FUND_KEY`: its series, else its registrant), if it ends no
         earlier than :data:`DEBT_LEAD_MONTHS` before the quarter's first day (or :data:`DEBT_LEAD_DAYS`, filed on time),
         and its long holdings with a debt row and a value other than 0, a mortgage-backed security left out
-        (``ABS-MBS``:
-        a claim on a pool of mortgages, not the company's borrowing) and a share too (``EC`` with no maturity: Empower's
-        funds wrote a debt row for every stock they held, up to the 2024q1 set, #3104), summed per listed company under
-        **one ticker, its stock's** (#3018): the stock of
+        (``ABS-MBS``: a claim on a pool of mortgages, not the company's borrowing) and a share too (``EC`` with no
+        maturity: Empower's funds wrote a debt row for every stock they held, up to the 2024q1 set, #3104), summed per
+        listed company under **one ticker, its stock's** (#3018): the stock of
         the holding's CUSIP-6 (:func:`_stock_of`: the issuer number's own stock, else its registrant's), else of its
         LEI (``_np_lei``), else of its issuer's GLEIF parent (``_np_parent`` #1925: the one ACTIVE ultimate parent that
         started on or before the report date, else the direct parent; a parent whose LEI one ticker carries comes before

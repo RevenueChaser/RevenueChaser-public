@@ -95,9 +95,8 @@
   in the period (the spine's ``security_history``, a delisted security's rows carry no ticker, #1562 PR 1), unless
   the symbol is a spine or ETF ticker today (an ETF without a CUSIP too), another gvkey's ``tic`` in the period (for
   a CUSIP no spine row holds: in it or later in the served span, so a symbol's last company has it, #3149), or the
-  period gives it to another security too:
-  ``compustat/owner_dated``. Such a ticker has no spine row,
-  so the board shows it Unclassified and the biotech label leaves it out of its share (#2452); its flows take the
+  period gives it to another security too: ``compustat/owner_dated``. Such a ticker has no spine row, so the board shows
+  it Unclassified and the biotech label leaves it out of its share (#2452); its flows take the
   split factor of the security the symbol named then
   (#2273 item 18); (3) the spine's OpenFIGI map, when its ticker is a spine ticker:
   ``openfigi/map`` (the map asks the newest two quarters' 13F CUSIPs too, a CINS as ``ID_CINS``). A CUSIP is never
@@ -1369,9 +1368,9 @@ class OwnershipServe:
     def _far_rows(con: duckdb.DuckDBPyConnection, periods: list) -> None:
         """One holding 300 times or more (``ROW_BAND``) from its consensus price, corrected in ``_long`` and listed in
         ``_rowfix``, and one 3 times or more from it where the filer says which column is wrong (#2959): at its price
-        inside a filer whose median is clean (#780: 2018 Q3, a few lines of one filer worth
-        $258T) or with too few names for the median test; or, when the share count is what is wrong, its shares
-        (module doc, #2850). A line read at its price never exceeds ``COVER_ROOM`` times its filing's own cover total
+        inside a filer whose median is clean (#780: 2018 Q3, a few lines of one filer worth $258T) or with too few names
+        for the median test; or, when the share count is what is wrong, its shares (module doc, #2850). A line read at
+        its price never exceeds ``COVER_ROOM`` times its filing's own cover total
         (#932: 836 trillion shares put 2017 Q3 at $15,848T, a million times its cover)."""
         _by_period(con, periods, "_far", f"""
             SELECT l.rowid, l.cik, l.period, l.cusip, l.filer_name, l.shares, l.value_usd * coalesce(x.factor, 1.0),
