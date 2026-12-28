@@ -1,0 +1,71 @@
+"""Every change of a supplier or customer link, in ``value_chain_record`` (#3019; avo, 27 Dec 2026: "Evet, altı pano").
+
+``chain_mentions`` holds the last sync only. After a Fetch its links are compared with what the record last said of each, and
+the ones that differ get a row; the first time all of them do. So a change that no record followed (a re-slice by hand, a
+Fetch that ended before this step) is written by the next one.
+"""
+from __future__ import annotations
+
+import logging
+
+from revenuechaser.core import board_record, ledger, rawstore
+
+from . import config, engine
+
+logger = logging.getLogger(__name__)
+
+TABLE = "value_chain_record"
+KEY = ("src", "counterparty", "relation")
+#: What the record keeps of a link beside its key; a difference in any of them is a change.
+FIELDS = ("dst_name", "dst_ticker", "snippet", "filed", "share_pct", "source", "accession")
+
+
+def _stored() -> dict[tuple, dict]:
+    """The served links by key. A row stored before the counterparty column (#2371) gets its key here."""
+    marks = ", ".join("?" * len(config.SERVED_RELATIONS))
+    out: dict[tuple, dict] = {}
+    for r in rawstore.query(f"SELECT * FROM chain_mentions WHERE relation IN ({marks}) ORDER BY ALL",
+                            list(config.SERVED_RELATIONS), db="value_chain"):
+        key = (r["src"], r["counterparty"] or engine._counterparty(r), r["relation"])
+        out.setdefault(key, {**dict(zip(KEY, key)), **{f: r[f] for f in FIELDS}})
+    return out
+
+
+def _recorded() -> dict[tuple, dict]:
+    """The newest record of each link."""
+    rows = rawstore.query(f"SELECT * FROM {TABLE} QUALIFY row_number() OVER (PARTITION BY {', '.join(KEY)} "
+                          "ORDER BY recorded_at DESC) = 1", db="value_chain")
+    return {tuple(r[k] for k in KEY): r for r in rows}
+
+
+def changes(links: dict[tuple, dict], last: dict[tuple, dict]) -> list[dict]:
+    out = []
+    for key, link in links.items():
+        old = last.get(key)
+        if old is None or old["change"] == "removed":
+            out.append({**link, "change": "added" if last else "first"})
+        elif any(old[f] != link[f] for f in FIELDS):
+            out.append({**link, "change": "changed"})
+    return out + [{**{k: old[k] for k in KEY + FIELDS}, "change": "removed"}
+                  for key, old in last.items() if key not in links and old["change"] != "removed"]
+
+
+def write(*, read_from: dict, run_id: str) -> int:
+    """Record what the Fetch changed; the outcome is also a job note. Returns the number of rows."""
+    links = _stored()
+    if not links:                         # an unread table looks the same, and no sync leaves the board without a link
+        return 0
+    found = changes(links, _recorded())
+    if not found:
+        return 0
+    try:
+        known = board_record.companies(sorted({r["src"] for r in (*links.values(), *found)}))
+    except LookupError as exc:
+        ledger.add_note(f"Value Chain changes not recorded: {exc}; the next Fetch records them.")
+        return 0
+    of_run = board_record.stamp(read_from, run_id)
+    rawstore.write_rows(TABLE, [{**r, **known[r["src"]], **of_run} for r in found])
+    note = f"Recorded {len(found):,} changed Value Chain links."
+    ledger.add_note(note)
+    logger.info("daily record: %s", note)
+    return len(found)

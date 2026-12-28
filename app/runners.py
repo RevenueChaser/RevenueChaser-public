@@ -1175,12 +1175,14 @@ def run_lifecycle(uw=None) -> Path:
 
 def run_chart_setups(uw=None) -> Path:
     """The Chart Setups board (#68): one scan of the stored daily bars. ``uw`` is unused: no provider is asked."""
-    from revenuechaser.module_chart_setups import build
+    from revenuechaser.module_chart_setups import build, record
 
+    read_from = board_record.builds()
     path, payload = build.run()
     _end_empty_fetch(payload, no_fetch=False)
     if payload["prices_outage"]:
-        raise JobMessage(PRICES_OUTAGE)
+        raise JobMessage(PRICES_OUTAGE)           # a short list is not the session's record: the next run writes it (#3019)
+    record.write(payload, read_from=read_from, run_id=_freeze_run_id())
     return path
 
 
@@ -1327,8 +1329,9 @@ def run_value_chain(uw=None, no_fetch: bool = False) -> Path:
     says what it read. Off the layer it pulls the latest 10-K/20-F and slices Item 1/4. The ``no_fetch`` path
     re-renders the stored links with zero network.
     """
-    from revenuechaser.module_value_chain import engine, report
+    from revenuechaser.module_value_chain import engine, record, report
 
+    read_from = {} if no_fetch else board_record.builds()
     payload = engine.run(no_fetch=no_fetch, run_id=None if no_fetch else _freeze_run_id())
     _write_to(VALUE_CHAIN_JSON, json.dumps(payload, ensure_ascii=False, default=str))
     # v2 (#1796, #1769): the page, the board envelope (the company list) and one part per shard of companies, each
@@ -1337,6 +1340,8 @@ def run_value_chain(uw=None, no_fetch: bool = False) -> Path:
     from revenuechaser.module_value_chain import layout
     _write_board(VALUE_CHAIN_LATEST, report.render_value_chain_dashboard(payload), report.board_payload(payload),
                  asof=_run_asof(payload), extras={**layout.graph_parts(payload), **report.v2_head_part(payload)})
+    if not no_fetch:
+        record.write(read_from=read_from, run_id=_freeze_run_id())        # which links this Fetch changed (#3019)
     fetch = payload.get("fetch") or {}
     if not no_fetch and fetch.get("corpus") == "layer":
         raise JobMessage(_value_chain_layer_message(payload))

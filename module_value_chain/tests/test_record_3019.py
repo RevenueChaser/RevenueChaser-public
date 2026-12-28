@@ -1,0 +1,91 @@
+"""The record of the Value Chain links (#3019): all of them once, then a row for each one a Fetch changed."""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from revenuechaser.core import board_record, ledger, rawstore
+from revenuechaser.module_value_chain import record
+from revenuechaser.rcdata.tests import fund_store, prices_store
+
+
+@pytest.fixture(autouse=True)
+def stores(rawstore_tmp_db, monkeypatch):
+    clock = iter(range(1, 100))
+    prices_store.put_bars([{"ticker": t, "session_date": "2026-12-23", "close": 1.0} for t in ("AAA", "BBB")])
+    fund_store.put_companies([("AAA", "0000000001"), ("BBB", "0000000002")])
+    monkeypatch.setattr(board_record, "time", SimpleNamespace(time=lambda: float(next(clock))))     # one tick a record
+    ledger.take_notes()
+
+
+def _link(src, name, relation="customer", **kw):
+    return {"src": src, "dst_name": name, "dst_ticker": "", "relation": relation, "snippet": "s", "filed": "2026-02-01",
+            "share_pct": None, "source": "profile", "accession": "a", "counterparty": f"name:{name.lower()}", **kw}
+
+
+def _sync(*links):
+    """``chain_mentions`` as a sync leaves it, then the record of the Fetch."""
+    rawstore.execute("DELETE FROM chain_mentions", db="value_chain")
+    rawstore.write_rows("chain_mentions", list(links))
+    return record.write(read_from={"fundamentals": "f1"}, run_id="r")
+
+
+def _rows():
+    return [(r["recorded_at"], r["src"], r["counterparty"], r["change"], r["share_pct"]) for r in rawstore.query(
+        "SELECT * FROM value_chain_record ORDER BY recorded_at, src, counterparty", db="value_chain")]
+
+
+def test_the_first_fetch_records_every_link_and_a_later_one_only_what_changed():
+    x, y, z = _link("AAA", "X"), _link("AAA", "Y"), _link("BBB", "Z", relation="supplier")
+    assert _sync(x, y, z) == 3
+    first = [(1.0, "AAA", "name:x", "first", None), (1.0, "AAA", "name:y", "first", None), (1.0, "BBB", "name:z", "first", None)]
+    assert _rows() == first
+    assert _sync(x, y, z) == 0 and _rows() == first, "a Fetch that changed nothing writes nothing"
+    assert _sync(x, {**y, "share_pct": 12.0}, _link("AAA", "W")) == 3
+    assert _rows()[3:] == [(2.0, "AAA", "name:w", "added", None), (2.0, "AAA", "name:y", "changed", 12.0),
+                           (2.0, "BBB", "name:z", "removed", None)]
+    assert _sync(x, y, z, _link("AAA", "W")) == 2
+    assert _rows()[6:] == [(3.0, "AAA", "name:y", "changed", None), (3.0, "BBB", "name:z", "added", None)]
+
+
+def test_a_row_says_which_company_and_run_it_came_from():
+    _sync(_link("AAA", "X"))
+    (row,) = rawstore.query("SELECT *, builds->>'fundamentals' AS f FROM value_chain_record", db="value_chain")
+    assert (row["security_id"], row["cik"], row["run_id"]) == ("sym:AAA", "0000000001", "r")
+    assert row["f"].startswith("f1"), "the build the Fetch read from"
+    assert ledger.take_notes() == ["Recorded 1 changed Value Chain links."]
+
+
+def test_a_competitor_row_is_no_link_and_an_old_row_gets_its_key():
+    _sync(_link("AAA", "X", relation="competitor"), _link("AAA", "Old Name", counterparty=None))
+    ((_, src, key, change, _),) = _rows()
+    assert (src, change) == ("AAA", "first") and key.startswith("name:")
+
+
+def test_an_empty_link_table_removes_nothing():
+    _sync(_link("AAA", "X"))
+    assert _sync() == 0 and len(_rows()) == 1
+
+
+def test_companies_that_cannot_be_read_leave_the_change_to_the_next_fetch(monkeypatch):
+    from revenuechaser.rcdata import read
+    with monkeypatch.context() as m:
+        m.setattr(read, "security_ids", lambda tickers: {})
+        assert _sync(_link("AAA", "X")) == 0 and _rows() == []
+    assert "no security id could be read" in ledger.take_notes()[0]
+    assert _sync(_link("AAA", "X")) == 1
+
+
+@pytest.mark.parametrize("no_fetch, recorded", [(True, 0), (False, 1)])
+def test_a_fetch_records_after_the_board_is_written_and_a_refresh_does_not(monkeypatch, no_fetch, recorded):
+    from revenuechaser.app import runners
+    from revenuechaser.module_value_chain import engine, report
+    order = []
+    monkeypatch.setattr(engine, "run", lambda **k: {"fetch": {"fetched": 1}, "edges": [], "filings": []})
+    monkeypatch.setattr(report, "render_value_chain_dashboard", lambda p: "<html></html>")
+    monkeypatch.setattr(runners, "_write_to", lambda *a, **k: None)
+    monkeypatch.setattr(runners, "_write_board", lambda *a, **k: order.append("board"))
+    monkeypatch.setattr(record, "write", lambda **k: order.append("record"))
+    runners.run_value_chain(None, no_fetch=no_fetch)
+    assert order == ["board"] + ["record"] * recorded
