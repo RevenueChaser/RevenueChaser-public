@@ -7,6 +7,7 @@ Each test registers its own question, not a real one, and answers EVREN and Deep
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from datetime import date, datetime, timezone
@@ -592,7 +593,7 @@ def test_a_waiting_news_job_gets_evren_between_two_companies(http_mock, monkeypa
 
 def test_a_fetch_only_read_stands_still_while_a_store_is_built(http_mock, monkeypatch):
     http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
-    looks = iter([[("rcdata_build", 7)], [("rcdata_build", 7)], []])
+    looks = iter([[("rcdata_build", 7)], [("rcdata_build", 7)], [("rcdata_build", os.getpid())]])   # its own is not waited for
     asked_at = []
     monkeypatch.setattr(asker, "job_lock", SimpleNamespace(acquire=job_lock.acquire, writes_of=job_lock.writes_of,
                         holders=lambda: asked_at.append(len(http_mock.requests)) or next(looks, [])))

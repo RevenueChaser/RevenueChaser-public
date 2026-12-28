@@ -157,7 +157,8 @@ def _parse(q: Question, reply: str, message: str = "") -> dict | None:
 
 def _in_turn(ctx: base.RunContext, job: Job, started: float, lock: threading.Lock, run: dict) -> Reply | None:
     """:func:`_ask_one`; an EVREN company is asked while this run holds EVREN's turn, so an hourly News job gets in between
-    two companies. A fetch-only run also stands still while anything writes a store. The slice runs on meanwhile."""
+    two companies. A fetch-only run also stands still while another process writes a store (its own build lock, when the
+    builder took the request, is not waited for). The slice runs on meanwhile."""
     if job.question.provider != "evren":
         return _ask_one(ctx, job, started, lock, run)
 
@@ -169,7 +170,7 @@ def _in_turn(ctx: base.RunContext, job: Job, started: float, lock: threading.Loc
         time.sleep(TURN_GAP_S)
     while not over():
         ctx.check_pause()
-        if ctx.skip_build and any(job_lock.writes_of(name) for name, _ in job_lock.holders()):
+        if ctx.skip_build and any(pid != os.getpid() and job_lock.writes_of(name) for name, pid in job_lock.holders()):
             time.sleep(TURN_LOOK_S)
             continue
         with job_lock.acquire(evren.TURN_LOCK, wait=TURN_LOOK_S) as got:

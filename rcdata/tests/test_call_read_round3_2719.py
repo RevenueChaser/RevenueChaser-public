@@ -451,13 +451,23 @@ def guide(quote: str, **item) -> dict | None:
     ("We see a path to be a 4.5-billion-to-5-billion-pound-a-year copper producer.", "copper production", 4.5, "USD billion", "billion pounds"),
     ("Our production volume will reach approximately 730 million gallons annually.", "volume", 730, "USD million gallons", "million gallons"),
     ("We expect Q4 fully diluted share count of 5.44 billion.", "fully diluted share count", 5.44, "USD billion", "billion shares"),
-    ("We expect copper sales of $3.0 billion on 700 million pounds.", "copper sales", 3.0, "USD billion", "USD billion"),
-    ("Unit net cash costs are expected to average $1.90 per pound of copper.", "unit costs", 1.9, "USD per pound", "USD per pound"),
+    ("Output will be 900,000 metric tons.", "output", 900000, "USD", "tons"),
 ])
 def test_what_a_company_weighs_or_counts_is_no_money(quote, metric, low, unit, says):
     """FCX, ANDE and INTC, 28 Dec 2026: seven copper guides stood on the card as "3 USD billion"."""
     got = guide(quote, metric=metric, low=low, high=low, unit=unit)
     assert got is not None and (got["low"], got["unit"]) == (low, says)
+    for quote, low, unit in (("We expect copper sales of $3.0 billion on 700 million pounds.", 3.0, "USD billion"),
+                             ("Costs are expected to average $1.90 per pound of copper.", 1.9, "USD per pound"),
+                             ("We expect revenue of 900 million pounds.", 900, "GBP million")):
+        assert guide(quote, metric="sales", low=low, high=low, unit=unit)["unit"] == unit
+
+
+def test_a_counted_range_and_its_spread_lose_the_money_unit():
+    got = guide("Volume will be 3 million to 3.2 million tons.", metric="volume", low=3, high=3.2, unit="USD million")
+    assert (got["low"], got["high"], got["unit"]) == (3, 3.2, "million tons")
+    got = guide("Volume will be 3 million tons, plus or minus 0.2 million tons.", metric="volume", low=2.8, high=3.2, unit="USD million")
+    assert (got["low"], got["spread"], got["unit"], got["spread_unit"]) == (3, 0.2, "million tons", "million tons")
 
 
 @pytest.mark.parametrize(("quote", "low", "high", "words", "says"), [
@@ -465,6 +475,7 @@ def test_what_a_company_weighs_or_counts_is_no_money(quote, metric, low, unit, s
     ("DPT continues to expect revenue growth of low double digits.", 10, 10, "low double digits", "low double digits"),
     ("Growth should be high single digits for next year.", 7, 9, "", "high single digits"),
     ("Gross margin will be in the high 30s to the low 40s.", 38, 42, "", "high 30s to the low 40s"),
+    ("We expect high single to low double digit growth.", 8, 12, "", "high single to low double digit"),
 ])
 def test_a_level_told_in_words_is_shown_in_words(quote, low, high, words, says):
     """GE, 28 Dec 2026: "low 20s" stood on the card as 20 %, and five guides in words were dropped."""
@@ -472,6 +483,12 @@ def test_a_level_told_in_words_is_shown_in_words(quote, low, high, words, says):
     assert got is not None and (got["low"], got["high"], got["words"]) == (None, None, says)
 
 
-def test_a_figure_beside_a_level_in_words_stays():
-    got = guide("We expect high single-digit growth, about 8% for the year.", low=8, high=8)
-    assert got is not None and (got["low"], got["high"]) == (8, 8)
+    for quote, low, high in (("We expect high single-digit growth, about 8% for the year.", 8, 8),
+                             ("We expect revenue growth in the low 20s to 25%.", 20, 25),
+                             ("Growth will be in the low 20s and constant currency growth will be 20%.", 20, 20),
+                             ("Margin will be in the low 40s in the first half and 40% for the year.", 40, 40)):
+        got = guide(quote, low=low, high=high)
+        assert (got["low"], got["high"], got["words"]) == (low, high, ""), "the company's own figure"
+    assert guide("We expect growth in the high teens to 20%.", low=18, high=20) is None, "one end is the model's, one the company's"
+    assert guide("Free cash flow will follow EBITDA, which grows high single digits.", low=3.2, high=3.2, unit="USD billion") is None
+    assert guide("Sales will grow low double digits and EPS high single digits.", metric="EPS growth", low=7, high=9) is None, "which of the two"

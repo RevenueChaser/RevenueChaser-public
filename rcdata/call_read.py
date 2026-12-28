@@ -375,12 +375,14 @@ _BASIS_HEAD = re.compile(r"\W*(?:non-)?gaap\W*(?:\d\W*)?$|(?!.*\b(?:not|no|recon
 #: "One to two points of margin": a small figure written as a word.
 _WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 #: A level told in words only ("low double digits", "low 20s", "mid- to high-single-digit"): a figure beside it is the model's.
-_ONE_LEVEL = (r"(?:very )?(?:low|mid|middle|high|upper)(?:er)?(?:(?:-| )*(?:to|and|or|–)(?:-| )*(?:low|mid|middle|high|upper))?"
+_ONE_LEVEL = (r"(?:very )?(?:low|mid|middle|high|upper)(?:er)?(?:(?:-| )+(?:single|double|triple))?(?:(?:-| )*(?:to|and|or|–)(?:-| )*(?:low|mid|middle|high|upper))?"
               r"(?:-| )+(?:(?:single|double|triple)(?:-| )digits?|teens|(?:twent|thirt|fort|fift)ies|\d0s)\b")
 _LEVEL_WORDS = re.compile(rf"\b{_ONE_LEVEL}(?: (?:to|or) (?:the )?{_ONE_LEVEL})?", re.I)
 #: What a company counts or weighs, right behind a figure and its scale ("3.0 billion pounds of copper"): no money.
-_COUNTED = re.compile(r"(?:-| )*(?:(?:thousand|million|billion)-to-[\d.,]+-)?(?:(thousand|million|billion|trillion)(?:-| )+)?(shares|pounds?|ounces|barrels|tons|tonnes|gallons|bushels|carats)\b", re.I)
+_COUNTED = re.compile(r"(?:-| )*(?:(?:thousand|million|billion)-to-[\d.,]+-)?(?:(thousand|million|billion|trillion)(?:-| )+)?(?:(?:metric|short|long|troy) )?(shares|pounds?|ounces|barrels|tons|tonnes|gallons|bushels|carats)\b", re.I)
 _MONEY = re.compile(r"^(?:[A-Z]{3}\b|[$€£])\s*")
+#: Words before a figure that say it is where the guide stood: "up from our prior guide of 20%".
+_WAS_AT = re.compile(r"\b(?:from|versus|vs\.?|compared (?:to|with)|prior|previous(?:ly)?)\b[^.;,]{0,40}$", re.I)
 _SHARE_COUNT = re.compile(r"\bshares? (?:count|outstanding)\b", re.I)
 _WORD_FIGURE = re.compile(rf"\b({'|'.join(_WORDS[1:])})\b(?= (?:to|or|and) (?:{'|'.join(_WORDS[1:])})\b| (?:(?:percentage|basis|full) )?points?\b| percent\b)", re.I)
 #: A word a release's file breaks in two ("Pu rified"), whose quote the model writes whole, or the blank it leaves before a comma.
@@ -921,7 +923,7 @@ def _as_written(field: str, item: dict, src: dict[str, tuple[str, str]]) -> dict
     if field == "guide" and None not in (item["low"], item["high"]) and item["low"] < item["high"] and _PLUS_MINUS.search(quote):
         middle, spread = round((item["low"] + item["high"]) / 2, 6), round((item["high"] - item["low"]) / 2, 6)
         if numbers_written([middle, spread], quote, unit):
-            return {**item, "low": middle, "high": middle, "spread": spread, "spread_unit": unit}
+            return _counted({**item, "low": middle, "high": middle, "spread": spread, "spread_unit": unit}, middle, spread)
         if "%" in unit and re.search(r"\bbasis points|\bbps?\b", quote, re.I) and numbers_written([middle, round(100 * spread, 3)], quote):
             return {**item, "low": middle, "high": middle, "spread": round(100 * spread, 3), "spread_unit": "bp"}
     if field == "key_numbers" and item["value"] is not None and not numbers_written([item["value"]], quote):
@@ -1011,11 +1013,8 @@ def _guide_ends(item: dict, src: dict[str, tuple[str, str]]) -> dict:
     into the other one: a sentence denies a bound in more ways than a pattern knows."""
     quote, low, high = item["quote"], item["low"], item["high"]
     out = dict(item)
-    if (said := _LEVEL_WORDS.search(quote)) and (low, high) != (None, None):
-        first = _figure(abs(low if low is not None else high), quote)
-        if first is None and not numbers_written([low, high], quote, item["unit"]) or first and said.start() < first.start() < said.end():
-            return {**out, "low": None, "high": None, "spread": None, "spread_unit": "",
-                    "words": item["words"] if _LEVEL_WORDS.search(item["words"]) and quoted(item["words"], quote) else said[0]}
+    if (words := _in_words(item)) and (low, high) != (None, None):
+        return {**out, "low": None, "high": None, "spread": None, "spread_unit": "", "words": words}
     if (low is None) != (high is None):
         only = high if low is None else low
         said_end = one_end(only, quote, item["unit"])
@@ -1038,24 +1037,53 @@ def _guide_ends(item: dict, src: dict[str, tuple[str, str]]) -> dict:
         heads = [t for n in range(at - 12, at) if _BASIS_HEAD.match(t := src.get(f"R{n}", ("", ""))[1])]
         basis_said = item["metric"] if _ADJUSTED.search(item["metric"]) or _GAAP.search(item["metric"]) else quote if _NON_GAAP.search(quote) or _GAAP.search(quote) else " ".join(heads)
         out["basis"] = "unspecified" if not basis_said or _GAAP.search(basis_said) else "adjusted"
-    return _counted(out, item["metric"], low if low is not None else high)
+    return _counted(out, high, low)
 
 
-def _counted(item: dict, name: str, value: float | None) -> dict:
-    """``item`` with the unit of what its quote counts, where the model gave money: "3.0 billion pounds of copper" is no
-    "USD billion", and neither is a share count without a word behind it. A money sign before the figure leaves it alone."""
+def _in_words(item: dict) -> str:
+    """The level a guide's quote tells in words where the model's figures are its own reading of them, else "". A figure that
+    stands in the quote by itself is the company's ("low 20s to 25%"), unless it is where the guide stood before; and which of
+    two levels is this guide's only the model's own words say."""
+    quote, unit = item["quote"], item["unit"]
+    said = list(_LEVEL_WORDS.finditer(quote))
+    if not said or unit and "%" not in unit and "percent" not in unit.lower():
+        return ""
+    inside, own = False, False
+    for v in (abs(v) for v in (item["low"], item["high"]) if v is not None):
+        for m in _NUMBER.finditer(quote):
+            if float(m[0].replace(",", "")) == v:
+                within = any(s.start() <= m.start() < s.end() for s in said)
+                inside, own = inside or within, own or not within and not _WAS_AT.search(quote[:m.start()])
+    if own or not inside and numbers_written([item["low"], item["high"]], _LEVEL_WORDS.sub(" ", quote), unit):
+        return ""
+    if _LEVEL_WORDS.search(item["words"]) and quoted(item["words"], quote):
+        return item["words"]
+    return said[0][0] if len(said) == 1 else ""
+
+
+def _counted(item: dict, *values: float | None) -> dict:
+    """``item`` with the unit of what its quote counts behind one of ``values``, where the model gave money: "3.0 billion pounds
+    of copper" is no "USD billion", and neither is a share count without a word behind it. A money sign before the figure
+    leaves it alone, and so does a British company's "900 million pounds"."""
     quote, unit = item["quote"], item.get("unit") or ""
-    at = _figure(abs(value), quote, unit=unit) if value is not None and _MONEY.match(unit) else None
-    if at is None or re.search(r"[$€£]\s*$", quote[:at.start()]):
+    if not _MONEY.match(unit) or "/" in unit or " per " in unit:
         return item
-    rest = _RANGE_REST.match(quote, at.end())
-    noun = _COUNTED.match(quote, rest.end() if rest else at.end())
-    what = noun[2].lower() if noun else "shares" if _SHARE_COUNT.search(name) and _scale(quote[at.end():]) else ""
-    if not what or "/" in unit or " per " in unit:
-        return item
-    what = "pounds" if what == "pound" else what
-    left = _MONEY.sub("", unit).strip()
-    return {**item, "unit": left if what in left.lower() else f"{left} {what}".strip(), "currency": ""}
+    for value in values:
+        at = _figure(abs(value), quote, unit=unit) if value is not None else None
+        if at is None or re.search(r"[$€£]\s*$", quote[:at.start()]):
+            continue
+        rest = _RANGE_REST.match(quote, at.end())
+        noun = _COUNTED.match(quote, rest.end() if rest else at.end())
+        what = noun[2].lower() if noun else "shares" if _SHARE_COUNT.search(item["metric"]) and _scale(quote[at.end():]) else ""
+        what = "pounds" if what == "pound" else what
+        if what and not (what == "pounds" and unit.startswith(("GBP", "£"))):
+            def count(u: str) -> str:
+                left = _MONEY.sub("", u).strip()
+                return left if what in left.lower() else f"{left} {what}".strip()
+            spread_unit = item.get("spread_unit") or ""
+            return {**item, "unit": count(unit), "currency": "",
+                    "spread_unit": count(spread_unit) if _MONEY.match(spread_unit) else spread_unit}
+    return item
 
 
 def _starts_at(item: dict, src: dict[str, tuple[str, str]]) -> dict:

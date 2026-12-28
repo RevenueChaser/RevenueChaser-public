@@ -78,6 +78,8 @@ def test_a_running_sec_reader_is_named_but_leaves_the_stores_idle(monkeypatch, s
     assert jobs.idle() == (False, [f"job lock rcdata_build held by pid {sleeper.pid}", f"process pid {sleeper.pid} uses {boards}"])
     monkeypatch.setattr(job_lock, "holders", lambda: [("rcdata_fetch_sec_companyfacts", sleeper.pid)])
     assert not jobs.idle()[0] and jobs.beside() == []
+    monkeypatch.setattr(job_lock, "holders", lambda: [("evren_turn", sleeper.pid)])                  # a News job's turn: no reader
+    assert not jobs.idle()[0] and jobs.beside() == []
 
 
 def test_not_idle_while_a_live_process_marks_the_board_files(sleeper):

@@ -106,7 +106,7 @@ STORE = "/srv/life/data/apps/revenuechaser"
     ("news-reading", ["job lock sec_reads_ask held by pid 7"], False),             # it takes a turn at EVREN instead
     ("news-sentiment", ["job lock sec_reads_ask held by pid 7"], False),
     ("relatedness", ["job lock sec_reads_ask held by pid 7"], True),
-    ("earnings-record", ["job lock sec_reads_ask held by pid 7"], True),           # its route refuses beside any lock
+    ("earnings-record", ["job lock sec_reads_ask held by pid 7"], True),           # its route refuses beside any lock of ``reasons``
     ("earnings-record", ["job lock rcdata_fetch_sec_companyfacts held by pid 7"], True),
     ("swing", ["job lock sec_reads_ask held by pid 7", "job lock rcdata_build held by pid 7"], True),
     ("swing", ["job lock rcdata_kind_prices held by pid 7"], True),
@@ -134,12 +134,25 @@ def test_a_new_llm_job_is_checked_against_the_boards_that_wait_for_the_sec_reads
     assert cli.TAKES_A_TURN == {"news-reading", "news-sentiment"}
 
 
-@pytest.mark.parametrize("board, code", [("relatedness", cli.EXIT_NOT_READY), ("swing", 0), ("news-reading", 0)])
-def test_a_reader_beside_an_idle_store_is_seen_by_the_run_that_waits_for_it(seams, monkeypatch, board, code):
+def test_a_reader_beside_an_idle_store_is_waited_for_by_the_profiles_only(seams, monkeypatch):
+    """A read of days must not cost the Earnings Radar its daily record."""
     monkeypatch.setattr(cli, "_WAIT_S", -1)
-    monkeypatch.setitem(cli._BOARD_WAIT_S, board, -1)
+    monkeypatch.setattr(cli.calendar, "in_us_session_window", lambda: False)
+    for board in ("relatedness", "news-reading"):
+        monkeypatch.setitem(cli._BOARD_WAIT_S, board, -1)
     seams["idle"] = [{"idle": True, "reasons": [], "beside": ["job lock sec_reads_ask held by pid 7"]}]
-    assert cli.main([board]) == code and len(seams["posts"]) == (code == 0)
+    assert [cli.main([board]) for board in ("relatedness", "swing", "news-reading", "earnings-record")] == [cli.EXIT_NOT_READY, 0, 0, 0]
+    assert len(seams["posts"]) == 3
+
+
+def test_a_build_that_started_while_news_waited_for_its_turn_is_waited_for_without_it(seams, monkeypatch):
+    from revenuechaser.core import job_lock
+    held, real = [], cli.httpx.get
+    monkeypatch.setattr(cli.httpx, "get", lambda url, timeout=None: held.append((url[-4:], bool(job_lock.holders()))) or real(url, timeout=timeout))
+    ready, building = {"idle": True, "reasons": []}, {"idle": False, "reasons": ["job lock rcdata_build held by pid 7"]}
+    seams["idle"] = [ready, building, ready]
+    assert cli.main(["news-reading"]) == 0 and len(seams["posts"]) == 1
+    assert held == [("idle", False), ("idle", True), ("idle", True), ("b/j1", True)]
 
 
 def test_a_news_job_holds_evrens_turn_while_it_runs_and_waits_for_it(seams, monkeypatch, capsys):

@@ -119,8 +119,8 @@ KEEPS_ASKING = frozenset({"earnings-record"})
 TAKES_A_TURN = frozenset({"news-reading", "news-sentiment"})
 
 #: board -> the locks (by prefix) it waits for although they write no store. The Relatedness Fetch holds the ``relatedness`` lock, which ends an SEC reads round
-#: (``sec_reads.asker.busy_problem``). The Earnings Radar's record waits for every lock (``""``), because its route refuses
-#: beside any (``dashboard.run_earnings_record``) and a refused job counts as a failed one here.
+#: (``sec_reads.asker.busy_problem``). The Earnings Radar's record waits for every lock (``""``) but a running SEC reader's, because
+#: its route refuses beside any of those (``dashboard.run_earnings_record``) and a refused job counts as a failed one here.
 WAIT_FOR: dict[str, tuple[str, ...]] = {"relatedness": ("sec_reads_ask",), "earnings-record": ("",)}
 
 
@@ -139,7 +139,8 @@ def _wait_idle(deadline: float, wait_for: tuple[str, ...] = ()) -> list[str]:
                 raise
         else:
             reasons = body.get("reasons") or ([] if body.get("idle") else ["not idle"])
-            busy = in_the_way(reasons + (body.get("beside") or []), wait_for)
+            # A reader ``beside`` runs for days, so only a board that names its lock waits for it.
+            busy = in_the_way(reasons, wait_for) + in_the_way(body.get("beside") or [], tuple(w for w in wait_for if w))
             if not busy or time.monotonic() > deadline:
                 return busy
         time.sleep(_POLL_S)
@@ -161,12 +162,28 @@ def _wait_ready(board: str, deadline: float) -> tuple[date, str | None]:
         time.sleep(3 * _POLL_S)
 
 
-def _ask_in_turn(board: str, deadline: float) -> dict | None:
-    """:func:`_ask`, for a board of :data:`TAKES_A_TURN` while it holds EVREN's turn; None: no turn before ``deadline``."""
+def _ask_in_turn(board: str, deadline: float) -> dict:
+    """:func:`_ask`, for a board of :data:`TAKES_A_TURN` while it holds EVREN's turn. The wait for the turn can outlast an idle
+    store, so the store is looked at again with the turn in hand; a busy one is waited for without it, because a reader inside
+    that build may need the turn. ``not_ready``: no turn, or no idle store, before ``deadline``.
+
+    shortcut: a job that outlasts its time here goes on in the dashboard without the turn, and EVREN refuses the reader's
+    requests beside it, which waits and asks again. Hold the turn in the job itself if that is seen to end reads."""
     if board not in TAKES_A_TURN:
         return _ask(board, deadline)
-    with job_lock.acquire(evren.TURN_LOCK, wait=max(0.0, deadline - time.monotonic())) as got:
-        return _ask(board, deadline) if got else None
+    while True:
+        with job_lock.acquire(evren.TURN_LOCK, wait=max(0.0, deadline - time.monotonic())) as got:
+            if not got:
+                return {"status": "not_ready", "reason": "EVREN is asked by another run"}
+            try:
+                busy = _wait_idle(time.monotonic() - 1)
+            except (httpx.HTTPError, ValueError) as exc:
+                return {"status": "dashboard_down", "error": str(exc)}
+            if not busy:
+                return _ask(board, deadline)
+        if time.monotonic() > deadline:
+            return {"status": "not_ready", "reason": "store busy: " + "; ".join(busy)}
+        time.sleep(_POLL_S)
 
 
 def _ask(board: str, deadline: float) -> dict:
@@ -204,10 +221,8 @@ def run(board: str) -> int:
             print(json.dumps({"board": board, "status": "not_ready", "reason": reason}))
             return 1 if failed else EXIT_NOT_READY      # a job that failed before stays a failure
         out = _ask_in_turn(board, deadline)
-        if out is None:
-            print(json.dumps({"board": board, "status": "not_ready", "reason": "EVREN is asked by another run"}))
-            return EXIT_NOT_READY
-        if board == "portfolio" and out.get("http") == 400:            # no IBKR key yet: the board says so, no run failed
+        # The portfolio's 400: no IBKR key yet; the board says so, no run failed.
+        if out["status"] == "not_ready" or board == "portfolio" and out.get("http") == 400:
             print(json.dumps({"board": board, **out}))
             return EXIT_NOT_READY
         print(json.dumps({"board": board, "session": session.isoformat(), **out}, ensure_ascii=False), flush=True)

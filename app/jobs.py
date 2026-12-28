@@ -582,7 +582,7 @@ def list_jobs() -> list[dict]:
 
 
 #: The locks of a run that asks the SEC reads' questions. It writes raw files and Parquet, no store, and takes hours.
-_READER_LOCKS = frozenset(("rcdata_fetch_sec_reads", "sec_reads_ask", evren.TURN_LOCK))
+_READER_LOCKS = frozenset(("rcdata_fetch_sec_reads", "sec_reads_ask"))
 
 
 def in_the_way(reasons: list[str], wait_for: tuple[str, ...] = ()) -> list[str]:
@@ -628,12 +628,12 @@ def beside() -> list[str]:
 
 
 def _reader(reasons: list[str]) -> list[str]:
-    """Those of ``reasons`` that are the SEC reader's: its locks, and its process's marker beside the board files unless that
-    process holds another lock as well (a round inside a store build)."""
+    """Those of ``reasons`` that are the SEC reader's: its locks, EVREN's turn when it holds it (a News job may), and its
+    process's marker beside the board files unless that process holds another lock as well (a round inside a store build)."""
     locks = {r: m.groups() for r in reasons if (m := re.match(r"job lock (\S+) held by pid (\d+)", r))}
-    others = {pid for name, pid in locks.values() if name not in _READER_LOCKS}
-    pids = {pid for name, pid in locks.values() if name in _READER_LOCKS} - others
-    return [r for r in reasons if (locks[r][0] in _READER_LOCKS if r in locks else
+    asks = {pid for name, pid in locks.values() if name in _READER_LOCKS}
+    pids = asks - {pid for name, pid in locks.values() if name not in (*_READER_LOCKS, evren.TURN_LOCK)}
+    return [r for r in reasons if (locks[r][0] in _READER_LOCKS or locks[r][0] == evren.TURN_LOCK and locks[r][1] in asks if r in locks else
                                    (m := re.match(r"process pid (\d+) uses .*[/\\]boards$", r)) is not None and m[1] in pids)]
 
 
