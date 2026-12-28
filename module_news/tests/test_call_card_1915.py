@@ -190,7 +190,15 @@ def test_a_kpi_change_is_seen_in_every_wording_of_it():
             (77, "own brands made up 77% of deliveries", ""), (36, "they make up approximately 36% of the total", ""),
             (15.3, "a 15.3% operating margin, a 20 basis point increase", ""), (20, "20% margin on lower sales", ""),
             (34, "sales grew 8% and 34% of them came from new stores", ""), (10, "stayed at 10% with higher sales", ""),
-            (26.7, "gross margin of 26.7%, improving 60 basis points", "")):
+            (26.7, "gross margin of 26.7%, improving 60 basis points", ""),
+            # #3158: the word after the figure is not its move, or turns it round
+            (12, "a 12% recovery after a decline", ""), (12, "a 12% recovery despite a decline", ""),
+            (12, "a 12% recovery following a decline", ""), (5, "5% negative growth", ""), (5, "5% slower growth", ""),
+            (5, "5% weaker growth", ""), (5, "5% less growth", ""), (5, "5% no growth", ""), (5, "5% not growth", ""),
+            *((5, f"5% growth {word} in the quarter", "") for word in ("slowed", "slowing", "fell", "declined", "dropped")),
+            *((34, f"sales grew 8% and 34% {word} from new stores", "") for word in ("came", "coming", "was", "were")),
+            (5, "sales fell 8% and 5% growth slowed", ""), (5, "sales fell 8% and 5% slower growth abroad", ""),
+            (10, "a 10% after-tax earnings increase", "+"), (5, "sales fell 8% and 5% in growth markets", "−")):
         assert call_card.change_sign({"value": value, "quote": quote}) == sign, quote
 
 
