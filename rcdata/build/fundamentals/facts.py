@@ -63,7 +63,7 @@ import itertools
 from datetime import date
 
 from ....core.providers import sec_edgar
-from . import partial_cost
+from . import hyperinflation, partial_cost
 
 ANNUAL, QUARTERLY = "annual", "quarterly"
 # The filer's own year-to-date fact of a quarter (avo 11 Dec 2026, CRMD): served only where the quarters of that year
@@ -300,7 +300,8 @@ def _in_usd(body: dict, fx: dict, only: str | None = None, usd_reports: set[str]
             continue
         conv = []
         for f in items or []:
-            r = _rate(fx, cur, f.get("start"), str(f.get("end")))
+            day = f.get("rate_day")             # a hyperinflation report: every figure at its last day's rate
+            r = _rate(fx, cur, None if day else f.get("start"), str(day or f.get("end")))
             if r is not None and isinstance(f.get("val"), (int, float)):
                 conv.append({**f, "val": f["val"] * r, "basis": "converted"})
         if conv:
@@ -1612,7 +1613,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     is_us = sec_edgar._is_us_filer(facts)
     ifrs = reads_ifrs(facts)
     us_gaap = bool(sec_edgar._gaap(facts)) and not ifrs
-    facts = as_gaap(facts, fx)
+    facts = as_gaap(hyperinflation.own_reports(facts), fx)
     # #105 (21 Nov 2026): a 20-F/40-F filer that reports in CAD or JPY under us-gaap is not an IFRS filer, so
     # ``as_gaap`` leaves it alone and the extraction's ``USD`` unit found nothing. Its reporting currency is
     # converted here, after ``as_gaap``, whose output is already in USD (``reporting_currency`` then says None).

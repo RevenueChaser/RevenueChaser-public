@@ -1,0 +1,89 @@
+"""#2974: a report under hyperinflation accounting goes to USD at the rate of its own last day, its restated years do
+not. The company is invented: its prices double in 2022 and rise to three times in 2023, and the peso falls.
+"""
+from __future__ import annotations
+
+import pytest
+
+from revenuechaser.rcdata.build.fundamentals import facts, fx_rates
+
+from . import fund_fixture as fx
+
+SHEET = {"Assets": 5_000, "Liabilities": 3_000, "Equity": 2_000, "CurrentAssets": 1_000, "Inventories": 400,
+         "CashAndCashEquivalents": 200}
+PROFIT = "ProfitLossAttributableToOwnersOfParent"
+RATES = {2021: (0.012, 0.010), 2022: (0.010, 0.008), 2023: (0.008, 0.007)}      # USD per peso, 1 Jan and 31 Dec
+
+
+def _report(year: int, years: dict[int, dict], filed: str | None = None, accn: str | None = None) -> list[tuple]:
+    """``(tag, fact)`` of the report of ``year``: ``years`` is ``{year: {tag: value}}``."""
+    out = []
+    for y, values in years.items():
+        for tag, value in values.items():
+            start = None if tag in SHEET else f"{y}-01-01"
+            out.append((tag, fx._fact(value, f"{y}-12-31", accn or f"K{year}", filed or f"{year + 1}-04-20", "20-F", "FY",
+                                      year, start)))
+    return out
+
+
+def _times(k: float, values: dict) -> dict:
+    return {tag: value * k for tag, value in values.items()}
+
+
+Y21, Y22, Y23 = ({**SHEET, "Revenue": revenue, PROFIT: profit}
+                 for revenue, profit in ((1_000, 100), (3_000, 300), (10_000, 1_000)))
+R21, R22 = _report(2021, {2021: Y21}), _report(2022, {2021: _times(2, Y21), 2022: Y22})
+R23 = _report(2023, {2022: _times(3, Y22), 2023: Y23})
+
+
+def _usd(*reports: list[tuple], shift: int = 0) -> dict[tuple, float]:
+    """``{(field, year): USD}`` of the yearly rows; ``shift`` moves the rates by whole years."""
+    tags: dict[str, list] = {}
+    for tag, fact in (pair for report in reports for pair in report):
+        tags.setdefault(tag, []).append(fact)
+    body = {"cik": 2, "entityName": "Peso SA", "facts": {"ifrs-full": {t: {"units": {"ARS": f}} for t, f in tags.items()}}}
+    rates = fx_rates.index_rates([("ARS", f"{y + shift}-{day}", rate) for y, pair in RATES.items()
+                                  for day, rate in zip(("01-01", "12-31"), pair)])
+    return {(r["field"], r["period_end"].year): r["value"] for r in facts.fact_rows(body, "2", rates)[0]
+            if r["period_type"] == "annual"}
+
+
+def test_each_year_comes_from_its_own_report_at_the_rate_of_its_last_day():
+    # One balance of a day after the year's end (a dividend declared) does not make that day the report's own.
+    after = [("Equity", fx._fact(5, "2023-01-15", "K2022", "2023-04-20", "20-F", "FY", 2022))]
+    got = _usd(R21, R22 + after, R23)
+    assert [got["revenue", y] for y in (2021, 2022, 2023)] == pytest.approx([10, 24, 70])
+    assert [got["total_assets", y] for y in (2021, 2022, 2023)] == pytest.approx([50, 40, 35])
+
+
+def test_a_company_that_does_not_restate_keeps_the_rates_of_the_year():
+    # YPF: pesos, but no restated year. Two corrected lines of the sheet are no price step.
+    fixed = {**Y21, "Inventories": 800, "CurrentAssets": 2_000}
+    got = _usd(R21, _report(2022, {2021: fixed, 2022: Y22}))
+    assert [got["revenue", y] for y in (2021, 2022)] == pytest.approx([11, 27])
+
+
+def test_a_year_before_the_rule_began_keeps_its_own_rates():
+    # Argentina: from July 2018. The report of 2017 is in the money of 2017; the next one's 2017 is not read.
+    old, new = _report(2017, {2017: Y21}), _report(2018, {2017: _times(2, Y21), 2018: Y22})
+    got = _usd(old, new, shift=-4)
+    assert [got["revenue", y] for y in (2017, 2018)] == pytest.approx([11, 24])
+
+
+def test_a_figure_only_a_later_report_gives_is_taken_in_the_money_of_its_year():
+    # Cresud tagged the owners' profit of 2022 in its report of 2024 only.
+    own = _report(2022, {2021: _times(2, Y21), 2022: {t: v for t, v in Y22.items() if t != PROFIT}})
+    assert _usd(R21, own, R23)["net_income", 2022] == pytest.approx(300 * 0.008)
+
+
+def test_a_figure_a_later_report_gives_a_thousandfold_is_the_later_ones():
+    # Transportadora de Gas del Sur typed its profit of 2019 in thousands.
+    own = _report(2022, {2021: _times(2, Y21), 2022: {**Y22, PROFIT: 0.3}})
+    assert _usd(R21, own, R23)["net_income", 2022] == pytest.approx(300 * 0.008)
+
+
+def test_a_report_that_gives_its_own_year_again_in_later_money_changes_nothing():
+    # Telecom Argentina's 6-K of February 2026: the year 2024 in the money of September 2025.
+    again = _report(2022, {2021: _times(2.4, Y21), 2022: _times(1.2, Y22)}, filed="2023-11-20", accn="A6K")
+    got = _usd(R21, R22, again)
+    assert got["revenue", 2022] == pytest.approx(24) and got["total_assets", 2022] == pytest.approx(40)

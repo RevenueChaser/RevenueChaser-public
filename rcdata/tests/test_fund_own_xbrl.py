@@ -140,10 +140,8 @@ def test_a_report_that_arrives_after_the_typing_makes_the_company_untyped_once()
     assert companyfacts._untyped(CIK) is None
 
 
-def test_a_report_in_a_hyperinflation_currency_is_left_out():
+def test_a_report_in_a_hyperinflation_currency_is_read_2974():
     _on_disk(_report(REVENUE, currency="ARS"))
-    assert ("revenue", YEAR[1]) not in _typed()
-    _on_disk(_report(REVENUE))
     assert ("revenue", YEAR[1]) in _typed()
 
 

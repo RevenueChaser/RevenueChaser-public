@@ -11,8 +11,6 @@ report. Measured against the SEC's quarterly data set: 7,031 of 7,032 values equ
 Only a 20-F. A 10-K reaches companyfacts within days, and one that stays out is a joint report (#2743); a 40-F keeps
 its statements in an exhibit that is not stored. Skipped whole, with the reason in the sidecar:
 
-- a report in a currency of ``HYPERINFLATION``: it restates earlier years to today's purchasing power, and those would
-  be converted at the old year's rate;
 - a report that repeats a served money figure at a thousandth (or a thousand times) of what the SEC holds for it: the
   company typed a wrong scale (GRFS, 316,000 for 318.2 million), and its new year cannot be trusted. A wrong scale on
   the new year alone is not seen;
@@ -28,7 +26,6 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -38,7 +35,6 @@ from . import common, facts, filings, ixbrl
 
 SIDECAR = "own_xbrl.json"
 FORM = "20-F"
-HYPERINFLATION = frozenset({"ARS", "TRY"})
 #: Companies whose new report waits, and why (measured 26 and 27 Dec 2026 on every company with a missing 20-F).
 #: MindWalk, Bioceres, Moolec and Australian Oilseeds restated a year they reported by quarters, so a quarter would be
 #: the new year less the old nine months. Amber International, IONEER, Akanda and INTERCURE would lose right older values.
@@ -260,13 +256,10 @@ def merge(body: dict, cik: str, held: set[str]) -> dict:
         except Exception as e:  # noqa: BLE001 - one unreadable report must not keep the SEC's own facts untyped
             done["skipped"][accn] = f"unreadable: {type(e).__name__}: {e}"[:200]
             continue
-        currencies = Counter(cur for key in found if (cur := _money(key[2])))
         if filed.get(accn) is None:
             done["skipped"][accn] = "not on the filing list"
-        elif not currencies:
+        elif not any(_money(key[2]) for key in found):
             done["skipped"][accn] = "no tagged figure"
-        elif currencies.most_common(1)[0][0] in HYPERINFLATION:
-            done["skipped"][accn] = "hyperinflation"
         elif wrong := _wrong_scale(body, found):
             done["skipped"][accn] = f"scale: {wrong}"
         elif lost := _lost(body, unread):
