@@ -132,6 +132,7 @@ def statements(annual: list[dict], quarterly: list[dict]) -> dict:
     ttm = trailing_year.trailing_year(annual, quarterly, last, TTM_FLOWS, TTM_BALANCE) or whole
     if whole is None and ttm is not None and rev:
         # XTI Aerospace: a gap of 2 % in a tiny year is nothing in a trailing year five times as large.
+        # The four quarters stand for the year to date it is cut by: the layer sums that from them (``_add_ytd``).
         near = trailing_year.YEAR_TOLERANCE * abs(ttm["revenue"] / rev)
         whole = ttm if trailing_year.year_adds_up(newest, quarterly, "revenue", tol=near) else None
     if whole is not None:

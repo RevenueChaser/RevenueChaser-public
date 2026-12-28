@@ -179,7 +179,8 @@ def test_a_small_gap_in_a_year_the_company_has_outgrown_keeps_the_trailing_reven
     for q, start in zip(quarters[:2], ("2024-10-01", "2025-01-01")):
         q.update(revenue=100.0, period_starts={"revenue": start})
     annual = [{**annual[-1], "revenue": 380.0}]
-    assert financials.statements(annual, quarters)["rev"] == 380.0, "5 % of a trailing 380 is a contradiction"
+    quarters[3]["ytd"]["revenue"]["val"] = 210.0
+    assert financials.statements(annual, quarters)["rev"] == 380.0, "20 of a trailing 390 is a contradiction"
     quarters[3]["ytd"]["revenue"]["val"] = 1800.0
     got = financials.statements(annual, quarters)
     assert (got["rev"], got["fb"]) == (pytest.approx(1980.0), "TTM to 2026-03-31")
