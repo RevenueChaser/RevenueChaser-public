@@ -127,6 +127,10 @@ GROUP BY y.cik, m.ticker, y.field, y.value HAVING count(*) = 4"""
 def _year(con):
     """The newest year = the sum of its four quarters (#2992, #2973). A transition year and a year without four are left out.
 
+    The quarters are those that end in the 350 days before the year's end, not after the year's own first day: among the 9,536
+    newest years in the SEC's files the window loses no quarter of a year of 52 or 53 weeks, and the first day gave one company
+    the quarter before its year (#3139, counted 28 Dec 2026).
+
     Most fourth quarters are stored as the year less nine months, so their fit is hollow. Their misfit is not: it says that
     the year and the quarters come from different tags or filings (68 of the 82 names of 27 Dec 2026 hold a derived quarter)."""
     return None, [Row(f"{ticker} {field.replace('_', ' ')}", _usd(whole), _usd(parts), abs(parts / whole - 1), hollow)
@@ -225,7 +229,11 @@ FILING_SESSIONS = 4
 def _radar(con):
     """A past card's day is not before the company reported: the 8-K with results (item 2.02), the 10-Q or 10-K, or the stored
     day of its result, whichever came first (#2990). A report in the ten days before the card fits, because it can be an early
-    estimate. Left out: a foreign filer, and a company that gave no such 8-K in 400 days."""
+    estimate. Left out: a foreign filer, and a company that gave no such 8-K in 400 days.
+
+    A 10-Q or 10-K counts also when an 8-K gave results of its period weeks before, which can hide a wrong card. Such an 8-K
+    can hold first figures only, and then the 10-Q is the report the card means. Only 16 of 14,949 reports of 13 months had
+    both that 8-K and new results within 20 days: too few to risk naming a right card (#3139, counted 28 Dec 2026)."""
     from revenuechaser.app import runners
     from revenuechaser.module_earnings_radar.v2_split import read_page
     written = _written(runners.EARNINGS_LATEST)
