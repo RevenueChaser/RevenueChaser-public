@@ -68,6 +68,53 @@ def test_a_figure_that_is_no_customers_share_of_the_newest_years_revenue_is_not_
     assert _got([{**_said("Acme", 20), **change}], [tag]) == []
 
 
+def test_a_share_of_a_part_does_not_count_for_another_customer_whose_share_of_the_whole_is_the_same():
+    # SBAC: AT&T is 30.6% of a segment and T-Mobile 31.1% of the whole.
+    said = [_said("T-Mobile", 31.1), _said("AT&T Wireless", 20.3), _said("AT&T Wireless", 30.6, of="part of revenue")]
+    assert _got(said, [_tag("T Mobile", 0.311), _tag("At T", 0.203)]) == [
+        ("T-Mobile", 0.311, "text and tag"), ("AT&T Wireless", 0.203, "text and tag")]
+    assert _got([_said("Lipsey's", 27, of="part of revenue")], [_tag("Lipseys", 0.27)]) == [("Lipsey's", 0.27, "text and tag")]
+
+
+def test_an_older_years_tag_of_the_same_figure_does_not_take_the_vendor_away():
+    # KHC: Walmart 21% in both years, tagged for the older one only.
+    old = _tag("Walmart Inc", 0.21, end="2024-12-31")
+    assert _got([_said("Walmart Inc.", 21)], [old], [("WAL-MART STORES INC", 0.21)]) == [("Walmart Inc.", 0.21, "text and vendor")]
+    # Nor does this year's tag of receivables, which may even end on another day (POWI: Avnet 32% of both).
+    assert _got([_said("Walmart Inc.", 21)], [{**old, "end": "2026-01-05", "benchmark": "accounts_receivable"}],
+                [("WAL-MART STORES INC", 0.21)]) == [("Walmart Inc.", 0.21, "text and vendor")]
+    # This year's revenue tag is the filing's own word, and Compustat repeats it: one source, not two.
+    assert _got([_said("Walmart Inc.", 21)], [{**old, "end": "2025-12-31", "customer": "Target", "year_long": False},
+                                              {**old, "end": "2025-12-31"}], [("WAL-MART STORES INC", 0.21)]) == [
+        ("Walmart Inc.", 0.21, "text and tag")]
+
+
+def test_a_share_of_a_segment_is_not_one_of_the_whole_even_when_the_filing_tags_it_so():
+    # CETX: "27% of sales for that segment and 14% of consolidated revenues", tagged 27%.
+    said = _said("One customer", 27, of="part of revenue", of_words="of sales for that segment")
+    assert _got([said], [_tag("Security", 0.27)]) == []
+    assert _got([{**said, "of_words": "of our oil and gas revenue"}], [_tag("Security", 0.27)]) != []
+
+
+def test_a_receivables_tag_of_a_later_day_hides_no_revenue_tag():
+    later = _tag("Walmart", 0.4, end="2026-01-03", benchmark="accounts_receivable")
+    assert _got([_said("Walmart", 30)], [_tag("Walmart", 0.3), later]) == [("Walmart", 0.3, "text and tag")]
+
+
+def test_the_last_name_of_a_list_whose_sentence_was_cut_gets_no_share():
+    # "... ICE and the U.S. | Marshals Service, accounted for 66.6%": the share of both.
+    tag = _tag("US Federal Government", 0.67)
+    assert _got([{**_said("Marshals Service", 66.6), "quote": "Marshals Service, accounted for 66.6% of our revenue"}], [tag]) == []
+    assert _got([_said("Marshals Service", 66.6)], [tag]) != []
+    whole = [{**_said("Walmart Inc.", 21), "quote": "Walmart Inc., accounted for 21% of our net sales"}]
+    assert _got(whole, [_tag("Walmart", 0.21)]) == [("Walmart Inc.", 0.21, "text and tag")]     # a second source names it
+    assert _got(whole, [_tag("Customer A", 0.21)]) == []
+    largest = {**_said("unnamed 1", 21), "quote": "Our largest customer was 21% of revenue"}
+    assert _got([*whole, largest], [_tag("Customer A", 0.21)]) == [("Customer A", 0.21, "text and tag")]
+    one = "One customer, a channel partner"
+    assert _got([{**_said(one, 11), "quote": f"{one}, accounted for 11% of our revenue"}], [_tag("Customer A", 0.11)]) != []
+
+
 def test_a_share_of_a_part_counts_when_the_filing_tags_it_as_the_whole():
     assert _got([_said("Acme", 20, of="part of revenue")], [_tag("Acme", 0.2)]) == [("Acme", 0.2, "text and tag")]
 
