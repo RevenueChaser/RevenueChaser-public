@@ -342,7 +342,7 @@ def on_own_strikes(contracts, ois: dict) -> dict:
     guess. The amount is above 0 only: a new grid beside an old one also fits a negative one. Where most strikes agree as they
     are (a payout as large as the strike step), it moves only when it pairs the two lists one to one. shortcut: a split that
     moves strikes by a ratio under the same root (3 for 1) is not seen; one that renames the old contracts is
-    ``own_open_interest``'s."""
+    ``renamed_roots``'."""
     def share(by: float) -> float:
         return sum((exp, round(strike + by, 3), right) in ois for exp, strike, right in contracts) / len(contracts)
 
@@ -364,42 +364,26 @@ def on_own_strikes(contracts, ois: dict) -> dict:
 
 def renamed_roots(session: date) -> set[str]:
     """The roots whose open interest of ``session`` is their old contracts': on a split, a spin-off or a large payout those
-    move to ``<ROOT>1``, and the first session that lists new ones under ``<ROOT>`` still serves it the old list (#3227; TECL
-    on 11 Dec 2026: 11,752 where the next session has 504). Seen by its non-zero rows, a copy of ``<ROOT>1``'s in the
-    same answers: 7 to 24 Dec 2026 0.82 or more of them, at most half in every other such pair."""
+    move to ``<ROOT>1`` (``<ROOT>2`` the next time), and the first session that lists new ones under ``<ROOT>`` still serves
+    it the old list (#3227; TECL on 11 Dec 2026: 11,752 where the next session has 504). Seen by its non-zero rows, a copy of
+    one such root's in the same answers: 7 to 24 Dec 2026 0.82 or more of them, at most half in every other such pair.
+    shortcut: a ``<ROOT>1`` whose own answer comes late is not seen when the session is typed; type ``<ROOT>`` again with it
+    if that ever happens."""
     held = _far_files(session, "oi")
     if held is None:
         return set()
     con = base.scratch_con()
     try:
         return {r[0] for r in con.execute(f"""
-            WITH o AS MATERIALIZED (SELECT symbol, expiration, strike, "right", TRY_CAST(open_interest AS BIGINT) AS n
-                       FROM read_csv({held}, all_varchar = true) WHERE TRY_CAST(open_interest AS BIGINT) > 0)
-            SELECT r.symbol FROM o r SEMI JOIN o s ON s.symbol = r.symbol || '1'
-            LEFT JOIN o a ON a.symbol = r.symbol || '1' AND a.expiration = r.expiration AND a.strike = r.strike
-                         AND a."right" = r."right" AND a.n = r.n
-            GROUP BY r.symbol HAVING count(*) >= {RENAMED_ROWS} AND count(a.symbol) >= {RENAMED} * count(*)""").fetchall()}
+            WITH o AS MATERIALIZED (SELECT symbol, expiration, strike, "right" AS side, TRY_CAST(open_interest AS BIGINT) AS n
+                       FROM read_csv({held}, all_varchar = true) WHERE TRY_CAST(open_interest AS BIGINT) > 0),
+                 adjusted AS (SELECT * REPLACE (left(symbol, -1) AS symbol), symbol AS name FROM o
+                              WHERE regexp_matches(symbol, '[1-9]$')),
+                 total AS (SELECT symbol, count(*) AS held FROM o GROUP BY symbol)
+            SELECT DISTINCT symbol FROM o JOIN adjusted USING (symbol, expiration, strike, side, n) JOIN total USING (symbol)
+            GROUP BY symbol, name, held HAVING held >= {RENAMED_ROWS} AND count(*) >= {RENAMED} * held""").fetchall()}
     finally:
         con.close()
-
-
-def listed_before(session: date) -> set[str] | None:
-    """The roots of the session before's contract list, None without one."""
-    path = plan_path(calendar.previous_trading_day(session - timedelta(days=1)))
-    return set(base.read_raw_json(path)["roots"]) if path.exists() else None
-
-
-def own_open_interest(root: str, answers: dict[str, list[dict]], renamed: set[str], listed: set[str] | None) -> dict:
-    """``answers`` without an open interest that is not surely ``root``'s own (#3227): empty, not a guess. A root the session
-    before did not list has none of its own yet, unless a payout's one amount pairs the two lists (``on_own_strikes``)."""
-    if root not in renamed and (listed is None or root in listed):
-        return answers
-    if root not in renamed:
-        ois = {_key(r): r for r in answers.get("oi", [])}
-        got = on_own_strikes({_key(r) for s in ("quote", "greeks") for r in answers.get(s, [])}, ois)
-        if got and got is not ois:
-            return answers
-    return {**answers, "oi": []}
 
 
 # ── rows ──
@@ -736,11 +720,12 @@ class ThetaDataOptionChain:
             quoted = set(plan.get("quote_roots") or ())
             ticker_of = far.spine_names({*plan["roots"], *quoted})
 
-            renamed, listed = renamed_roots(session), listed_before(session)
+            renamed = renamed_roots(session)
 
             def typed(root: str, answers: dict[str, list[dict]]) -> None:
                 nonlocal contracts
-                answers = own_open_interest(root, answers, renamed, listed)
+                if root in renamed:
+                    answers = {**answers, "oi": []}         # not surely its own: empty, not a guess
                 ticker = ticker_of.get(root)            # None: a root of far_contracts that the plan's list does not hold
                 close = (closes.get(alpaca_chain.alpaca_symbol(ticker or alpaca_chain.spine_ticker(root)))
                          or (None if root in quoted else stock_close(session, root)))

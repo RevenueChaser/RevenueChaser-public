@@ -2419,7 +2419,7 @@ stay served:
   before: it is moved to the session's own strikes, which every row and price carries, when one amount gives every contract its
   row, and left empty when an amount fits better than none but not every contract. On the first session after a split
   or spin-off that moves the old contracts to `<ROOT>1`, `<ROOT>` still gets their open interest: it is left empty when it is a
-  copy of `<ROOT>1`'s, or when the session before did not list the root (#3227). One raw file per served root and endpoint under `raw/thetadata/option_chain/<D>/<stem>/` (empty
+  copy of that root's (#3227). One raw file per served root and endpoint under `raw/thetadata/option_chain/<D>/<stem>/` (empty
   for a 472), so a pass stopped by its 45-minute budget or a failed root goes on where it stopped; `done` once every
   served root holds its three files and far_contracts of D is done; after the evening at most 10 roots that were asked
   and gave no answer are kept as no data, each an open build issue (`root_unanswered`). Late answers of far_contracts are typed on the next

@@ -801,23 +801,11 @@ def test_a_root_that_carries_its_renamed_contracts_open_interest_is_found():
     old = {85.0: 9, 90.0: 500, 95.0: 40, 100.0: 77, 105.0: 12, 110.0: 0}
     _oi_file({"BBB": old, "BBB1": {**old, 105.0: 13},                    # a day's trades in one contract of the renamed root
               "CCC": {**old, 85.0: 1, 90.0: 2}, "CCC1": old,                 # two of five differ: its own
+              "GGG": old, "GGG1": {85.0: 3}, "GGG2": old,                    # its second split
               "EEE": old, "FFF": {100.0: 1, 105.0: 0}, "FFF1": {100.0: 1, 105.0: 0}})        # one equal row is chance
-    assert oc.renamed_roots(D) == {"BBB"}
+    assert oc.renamed_roots(D) == {"BBB", "GGG"}
     base.write_raw(far.answer_path(D, "oi"), b"")
     assert oc.renamed_roots(D) == set()
-
-
-def test_only_an_open_interest_that_is_surely_the_roots_own_is_kept():
-    row = {"symbol": "BBB", "expiration": EXP, "right": "CALL"}
-    same = {"greeks": [{**row, "strike": "100.0"}], "oi": [{**row, "strike": "100.0", "open_interest": "77"}]}
-    empty = {**same, "oi": []}
-    assert oc.own_open_interest("BBB", same, set(), {"BBB"}) is same
-    assert oc.own_open_interest("BBB", same, set(), None) is same, "no list of the session before: nothing to judge by"
-    assert oc.own_open_interest("BBB", same, {"BBB"}, {"BBB"}) == empty
-    assert oc.own_open_interest("BBB", same, set(), {"AAA"}) == empty, "first listed today"
-    paid = {"greeks": [{**row, "strike": f"{k:.2f}", "right": r} for k in GRID for r in ("CALL", "PUT")],
-            "oi": [{**row, "strike": f"{k + 0.17:.2f}", "right": r, "open_interest": "1"} for k in GRID for r in ("CALL", "PUT")]}
-    assert oc.own_open_interest("BBB", paid, set(), {"AAA"}) is paid, "one amount pairs both lists: a payout, its own"
 
 
 def test_the_typed_session_leaves_a_renamed_roots_open_interest_empty():
@@ -826,11 +814,6 @@ def test_the_typed_session_leaves_a_renamed_roots_open_interest_empty():
     with _ctx(_handler()[0]) as ctx:
         oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
     assert _liquidity(D)["BBB"][0]["call_open_interest"] is None and _liquidity(D)["BBB"][0]["call_volume"] == 15
-
-
-def test_the_session_before_is_the_last_one_with_a_list():
-    base.write_raw_json(oc.plan_path(date(2026, 12, 11)), {"roots": ["AAA"]})             # a Friday
-    assert oc.listed_before(date(2026, 12, 14)) == {"AAA"} and oc.listed_before(date(2026, 12, 11)) is None
 
 
 def test_a_late_open_interest_that_comes_after_its_end_of_day_answer_is_typed(monkeypatch):
