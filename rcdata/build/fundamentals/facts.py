@@ -188,8 +188,9 @@ WRONG_TAGS = {
 }
 # How close a sum must be to the filer's own figure to be proven by it.
 CLOSES = 0.001
-# How far below the financing liabilities all of an IFRS filer's loan lines may stay: that note can hold a deposit or an
-# interest payable too, or be restated later. Seen on 135 filers: 0.1 % ChipMOS, 0.7 % AUO, 2.2 % KOF 2018, then 48 % TNL.
+# How far below the financing liabilities all of an IFRS filer's loan lines may stay, and how far below two of the three
+# must: that note can hold a deposit or an interest payable too, or be restated later. Seen on 135 filers: 0.1 % ChipMOS,
+# 0.7 % AUO, 2.2 % KOF 2018, then 48 % TNL.
 NEARLY = 0.03
 # #2992: the contract tag of revenue, the sums that give a filer's revenue (a profit and the costs above it), and how
 # much smaller ``Revenues`` must be before it is doubted.
@@ -1182,11 +1183,11 @@ def _with_parts_left_out(terms: list[dict], index: _Index) -> list[dict]:
     2. A bond line of the same report that is above the whole sum, and above ``Borrowings``, is in neither (TSM 2023:
        bonds of 913.9, loans of 4.4 served). The total stays within the financing liabilities. A current portion of
        that size counts beside it only, and only within that figure: alone it can be another payable (Kamada). Without
-       that figure it counts where the report's current bonds are inside it (TSM 2025: 135.8 of 136.9).
+       that figure it counts where current bonds are the larger part of it (TSM 2025: 135.8 of 136.9).
     3. One of those figures is the long-term line plus the current portion: the short-term line is below that portion
        and may be inside it, so it is not added again (RELX 2020: 6,276 + 847 = 7,123, beside a short-term 307), unless
-       only ``Borrowings`` says so and the three together nearly give the financing liabilities (ChipMOS 2025: 15,471
-       of 15,491, where 12,765 is ``Borrowings``; AUO 2017, KOF 2018).
+       only ``Borrowings`` says so, and the three together nearly give the financing liabilities where the two stay
+       well below (ChipMOS 2025: 15,471 of 15,491, where 12,765 is ``Borrowings``; AUO 2017, KOF 2018).
 
     A converted line is never added to a restated one (``_not_a_part``, #2840)."""
     if not terms or any(r["value"] < 0 for r in terms):
@@ -1215,8 +1216,8 @@ def _with_parts_left_out(terms: list[dict], index: _Index) -> list[dict]:
     outside = [p for p in (portion, bonds) if p and p["accn"] in reports and p["value"] > top]
     room = whole - leases
     noted = room > whole * CLOSES                      # else no note, or only the leases in it (Chunghwa)
-    if not noted and not (portion and bonds_now and portion["accn"] == bonds_now["accn"]
-                          and bonds_now["value"] <= portion["value"] * (1 + CLOSES)):
+    if not noted and not (portion and bonds_now
+                          and portion["value"] / 2 <= bonds_now["value"] <= portion["value"] * (1 + CLOSES)):
         outside = [p for p in outside if p is bonds]
     if bonds in outside and (not noted or total + sum(p["value"] for p in outside) <= room * (1 + CLOSES)):
         return terms + outside
@@ -1224,8 +1225,8 @@ def _with_parts_left_out(terms: list[dict], index: _Index) -> list[dict]:
     if (portion and not served and terms[0]["field"] == "lt_debt_total" and total - long < portion["value"]
             and any(t > total and _closes(long + portion["value"], t) for t in (borrowings, whole, whole - leases))):
         proven, all_three = long + portion["value"], total + portion["value"]
-        if noted and not any(_closes(proven, t) for t in (whole, room)) and any(
-                t * (1 - NEARLY) <= all_three <= t * (1 + CLOSES) for t in (whole, room)):
+        if not any(_closes(proven, t) for t in (whole, room)) and any(
+                proven < t * (1 - NEARLY) <= all_three <= t * (1 + CLOSES) for t in (whole, room)):
             return [*terms, portion]
         return [terms[0], portion]
     return terms

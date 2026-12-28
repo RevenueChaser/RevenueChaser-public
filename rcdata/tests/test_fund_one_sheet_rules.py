@@ -139,6 +139,12 @@ def test_ifrs_debt_lines_left_out_are_added_when_the_filers_figures_prove_them(l
     # A portion without a note and without current bonds inside it is not added to the bonds, nor one of another size.
     ({LOANS: 39_800, PORTION: 136_926, BONDS: 856_200}, 896_000),
     ({LOANS: 39_800, PORTION: 136_926, BONDS: 856_200, BONDS_NOW: 140_000}, 896_000),
+    ({LOANS: 39_800, PORTION: 136_926, BONDS: 856_200, BONDS_NOW: 1_000}, 896_000),
+    # A short-term line that may be inside the portion: so small that the financing figure does not tell, as large as
+    # the leases that are the difference, or too large to be a line of its own.
+    ({LOANS: 100_000, SHORT: 1_500, PORTION: 8_000, "Borrowings": 108_000, FINANCING: 110_000}, 108_000),
+    ({LOANS: 100_000, SHORT: 3_500, PORTION: 8_000, "Borrowings": 108_000, LEASES: 4_000, FINANCING: 112_000}, 108_000),
+    ({LOANS: 100_000, SHORT: 10_000, PORTION: 20_000, "Borrowings": 120_000, FINANCING: 125_000}, 120_000),
     # TNL 2024: the financing figure is far above the three loan lines, so it does not say which of them overlap.
     ({LOANS: 4_843, SHORT: 1_076, PORTION: 4_188, "Borrowings": 9_031, LEASES: 5_261, FINANCING: 24_662}, 9_031),
     # Kamada's payable beside a financing figure with room for it.
