@@ -169,6 +169,15 @@ def test_a_release_beside_a_very_late_10q_dates_its_quarter():
     assert {(r[0], r[1]): r[2] for r in _served(con)} == {
         (MSFT, date(2025, 9, 30)): date(2025, 10, 20), (ORCL, date(2025, 8, 31)): date(2025, 9, 9),
         (HEI, date(2025, 7, 31)): date(2025, 8, 10), (HEI, date(2025, 10, 31)): date(2025, 12, 16)}
+    # The one release beside a very late 10-K is the next quarter's, also when Compustat dates that one days later.
+    for rdq in (None, "2026-05-08"):
+        con = _con([("012141", "2025-12-31", None), ("012141", "2026-03-31", rdq)], [])
+        for day in ("2026-01-08", "2026-05-05"):
+            _release(con, MSFT, day, day)
+        _report(con, MSFT, "2025-12-31", "2026-05-06")
+        _report(con, MSFT, "2026-03-31", "2026-05-08")
+        tables._report_history(con)
+        assert [r[2] for r in _served(con)] == [date(2026, 1, 8), date(2026, 5, 5)]
 
 
 def test_an_rdq_past_the_window_is_the_10k_day_and_is_not_served_g7():

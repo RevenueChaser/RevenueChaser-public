@@ -529,9 +529,9 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     the 2.02 release within ``SEC_REPORT_DAYS`` after the quarter's end that lies nearest Compustat's ``rdq`` is served
     as ``sec/filings``. With no usable ``rdq`` it is the first release; but one within ``EARLY_DAYS`` after the
     quarter's end gives way to the first within ``REPORT_FILING_DAYS`` before the quarter's own 10-Q or 10-K, however
-    late that was filed, unless Compustat dates another quarter there (a day off counts; #3080). With no such release,
-    ``rdq`` is served as
-    ``wrds/fundq``, unless it is more than ``SEC_REPORT_DAYS`` after the quarter's end (then it is the 10-K's day,
+    late that was filed, unless Compustat dates another quarter there (a day off counts; #3080), or the next quarter
+    has ended by then and no later release came by its own report: the release is then that quarter's (PIII, 14 Oct
+    2022). With no such release, ``rdq`` is served as ``wrds/fundq``, unless it is more than ``SEC_REPORT_DAYS`` after the quarter's end (then it is the 10-K's day,
     not the release's, and the quarter is left to the fills below). Where the release and ``rdq`` name the same day
     the row stays Compustat's (94 % of pairs).
 
@@ -558,17 +558,22 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
             WHERE s.datadate IS NOT NULL
             QUALIFY row_number() OVER (PARTITION BY c.cik, s.datadate ORDER BY rdq NULLS LAST, s.gvkey) = 1),
         qn AS (SELECT *, lead(period_end) OVER (PARTITION BY cik ORDER BY period_end) AS next_end FROM q),
-        own AS (    -- the day the quarter's own report was filed, where Compustat has no usable day
-            SELECT q.cik, q.period_end, min(i.filing_date) AS filed
-            FROM q JOIN filing_item i ON i.cik = q.cik AND i.form IN ('10-Q', '10-K') AND i.filing_date > q.period_end
-                 AND abs(date_diff('day', i.report_date, q.period_end)) <= {wrds_fund.PERIOD_DAYS}
-            WHERE q.rdq IS NULL GROUP BY q.cik, q.period_end),
+        own AS (    -- the days its own report and the next quarter's were filed, where Compustat has no usable day
+            SELECT q.cik, q.period_end, q.next_end,
+                   min(i.filing_date) FILTER (WHERE abs(date_diff('day', i.report_date, q.period_end))
+                                                    <= {wrds_fund.PERIOD_DAYS}) AS filed,
+                   min(i.filing_date) FILTER (WHERE abs(date_diff('day', i.report_date, q.next_end))
+                                                    <= {wrds_fund.PERIOD_DAYS}) AS next_filed
+            FROM qn q JOIN filing_item i ON i.cik = q.cik AND i.form IN ('10-Q', '10-K') AND i.filing_date > q.period_end
+            WHERE q.rdq IS NULL GROUP BY q.cik, q.period_end, q.next_end),
         beside AS (
             SELECT o.cik, o.period_end, k.day FROM own o JOIN k ON k.cik = o.cik AND k.day > o.period_end
                    AND k.day BETWEEN o.filed - INTERVAL {REPORT_FILING_DAYS} DAY AND o.filed
             WHERE NOT EXISTS (SELECT 1 FROM q x WHERE x.cik = o.cik AND abs(date_diff('day', x.rdq, k.day)) <= 1)
               AND EXISTS (SELECT 1 FROM k e WHERE e.cik = o.cik AND e.day > o.period_end
-                          AND e.day <= o.period_end + INTERVAL {EARLY_DAYS} DAY)),
+                          AND e.day <= o.period_end + INTERVAL {EARLY_DAYS} DAY)
+              AND (o.next_end IS NULL OR k.day <= o.next_end    -- past it, only when the next quarter has its own
+                   OR EXISTS (SELECT 1 FROM k n WHERE n.cik = o.cik AND n.day > k.day AND n.day <= o.next_filed))),
         near AS (   -- an inner join: DuckDB hashes no left join that carries an OR, and compares every pair of rows
             SELECT q.cik, q.period_end, k.day, k.source_as_of AS k_as_of, k.fetched_at AS k_fetched, k.run_id AS k_run
             FROM qn q JOIN (SELECT k.*, b.period_end AS reports FROM k LEFT JOIN beside b USING (cik, day)) k
