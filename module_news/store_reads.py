@@ -35,6 +35,7 @@ The tables (``core/rawstore.py`` owns their columns, ``docs/data_architecture.md
 - ``news_meta`` the board's marks and cursors, ``key`` -> ``value`` as text.
 - ``news_reading`` the hourly reading of the tape (#1234): one row per ``(window_end, field)``, each
   carrying the sentence it came from, written by ``module_news/reading.py``.
+- ``news_reading_second`` the same for an hour that was read again when late headlines came in (#3044).
 """
 from __future__ import annotations
 
@@ -51,6 +52,8 @@ HEADLINES = "news_headlines"
 META = "news_meta"
 #: The hourly reading of the headline flow (#1234): one row per ``(window_end, field)``.
 READING = "news_reading"
+#: The second reading of an hour, beside the first (#3044): the same columns.
+READING_SECOND = "news_reading_second"
 #: The sentiment of each headline (plan v5, avo 12 Dec 2026): one row per ``headline_id``, written by
 #: ``module_news/sentiment_llm.py``.
 SENTIMENT = "news_sentiment"
@@ -313,6 +316,17 @@ def headlines_in_window(start: float, end: float, limit: int) -> list[dict]:
                   [float(start), float(end)])
 
 
+def headlines_held(ends: list[float], span: float) -> dict[float, int]:
+    """``{window_end: number of stored headlines}`` of the windows of ``span`` seconds that end at ``ends``, counted as
+    :func:`headlines_in_window` reads them (both ends included)."""
+    if not ends:
+        return {}
+    rows = _query(f"SELECT w.e AS e, count(h.headline_id) AS n FROM (SELECT unnest(?::DOUBLE[]) AS e) w "
+                  f"JOIN {HEADLINES} h ON h.published_at >= w.e - ? AND h.published_at <= w.e GROUP BY w.e",
+                  [[float(e) for e in ends], float(span)])
+    return {float(r["e"]): int(r["n"]) for r in rows}
+
+
 def headline_search(start: float, end: float, limit: int | None, ticker: str | None = None,
                     around: float | None = None) -> list[dict]:
     """The rows behind ``GET /api/news/headlines`` with a window: inside ``[start, end]``, without the X rows filed as
@@ -337,13 +351,14 @@ def headline_search(start: float, end: float, limit: int | None, ticker: str | N
 
 
 # ── news_reading: the hourly reading (#1234) ──────────────────────────────────────────────────────────────────────
-def readings_since(window_from: float) -> list[dict]:
-    """Every stored reading field whose window ends at or after ``window_from``, newest hour first.
+def readings_since(window_from: float, table: str = READING) -> list[dict]:
+    """Every stored reading field whose window ends at or after ``window_from``, newest hour first; ``table`` is
+    :data:`READING` or :data:`READING_SECOND`.
 
     One row is one field of one hour and carries the sentence it came from (``quote``, ``headline_id``); the
     caller groups them by ``window_end`` (``module_news.reading.api_rows``).
     """
-    return _query(f"SELECT * FROM {READING} WHERE window_end >= ? ORDER BY window_end DESC, field",
+    return _query(f"SELECT * FROM {table} WHERE window_end >= ? ORDER BY window_end DESC, field",
                   [float(window_from)])
 
 

@@ -312,12 +312,12 @@ REGISTRY: tuple[DatasetSpec, ...] = (
     ),
     DatasetSpec(
         key="news_reading", label="News: the hourly reading of the headline flow",
-        tables=("news_reading",),
+        tables=("news_reading", "news_reading_second"),
         db="news", source=Source.derived, writer="RC-News-Reading-Hourly",
         writer_note=("the EVREN model's reading of the hour's stored headlines, written by module_news/reading.py "
                      "(#1234, avo 21 Nov 2026): one row per (window_end, field), each field carrying the "
                      "sentence it came from; no fee, one call an hour, and no call at all in an hour with no "
-                     "headline"),
+                     "headline; an hour with enough late headlines is read once more into news_reading_second (#3044)"),
         freshness=("news_reading", "window_end"),
     ),
     DatasetSpec(
