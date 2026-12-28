@@ -35,7 +35,7 @@ def _stored() -> dict[tuple, dict]:
 def _recorded() -> dict[tuple, dict]:
     """The newest record of each link."""
     rows = rawstore.query(f"SELECT * FROM {TABLE} QUALIFY row_number() OVER (PARTITION BY {', '.join(KEY)} "
-                          "ORDER BY recorded_at ASC) = 1", db="value_chain")
+                          "ORDER BY recorded_at DESC) = 1", db="value_chain")
     return {tuple(r[k] for k in KEY): r for r in rows}
 
 
