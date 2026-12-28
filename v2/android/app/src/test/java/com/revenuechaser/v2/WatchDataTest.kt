@@ -1,5 +1,6 @@
 package com.revenuechaser.v2
 
+import com.revenuechaser.v2.repo.FIRST_LIST
 import com.revenuechaser.v2.repo.Feed
 import com.revenuechaser.v2.repo.Quote
 import com.revenuechaser.v2.repo.QuoteHub
@@ -63,6 +64,14 @@ class WatchDataTest {
         assertEquals("$", board.columns["price"]!![1].unit)
         assertEquals("pct", board.columns["price"]!![2].kind)
         assertEquals(listOf("mine", "jobs.stock"), p.lists.map { it.id })
+    }
+
+    /** #3136: only a list avo asked for can be missing; the app's own "first" is no such list. */
+    @Test fun onlyAnUnknownListIsSaidToBeMissing() {
+        fun asked(id: String) =
+            parseWatchBoard(body.decodeToString().replace("\"asked\":null", "\"asked\":\"$id\"").toByteArray())!!.payload.asked
+        assertNull(asked(FIRST_LIST))
+        assertEquals("gone", asked("gone"))
     }
 
     @Test fun cellsFollowV1NumberForms() {

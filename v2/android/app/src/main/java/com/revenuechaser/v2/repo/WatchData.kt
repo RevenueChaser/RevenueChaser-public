@@ -60,6 +60,9 @@ data class Payload(
     val isFed: Boolean get() = fed.isNotEmpty()
 }
 
+/** The id asked for when none was picked yet: the dashboard then opens its first list, and calls the id unknown. */
+const val FIRST_LIST = "first"
+
 data class WatchBoard(val payload: Payload, val columns: Map<String, List<V1Col>>)
 
 private val WJSON = Json { ignoreUnknownKeys = true }
@@ -125,7 +128,7 @@ private fun parsePayload(o: JsonObject): Payload {
         map = list.flag("map"),
         fed = list.str("fed") ?: "",
         served = list.intAt("served"),
-        asked = o.str("asked"),
+        asked = o.str("asked")?.takeIf { it != FIRST_LIST },
     )
 }
 
