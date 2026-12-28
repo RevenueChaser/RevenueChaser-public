@@ -62,9 +62,10 @@ JUNE = {**SEPTEMBER, "fiscal_year_end_month": 6, "latest_period_end": date(2026,
     # RH, KR: nothing named, but as the company's name it would be a quarter not reported yet
     ("2026Q4", "Welcome to our call.", CALENDAR, OWN, "2026Q4"),
     # LOT: a half-year reporter with no release
-    ("2026Q2", "Welcome to the First Half 2026 earnings conference call.", JUNE, None, None),
+    ("2026Q2", "Welcome to the First Half 2026 earnings conference call. Sales start in the fourth quarter.", JUNE, None, None),
     # CAAS, IMCR, TAK: a half named beside the quarter, a half that is not the one last reported
-    ("2026Q2", "Welcome to our second quarter call. The first half of 2026 was strong.", JUNE, None, "2026Q2"),
+    ("2026Q2", "Welcome to our second quarter call. The first half of 2026 was strong.", DECEMBER, None, "2026Q2"),
+    ("2025Q4", "Welcome to our full year 2025 call. We launch in the first half of 2026.", JUNE, None, "2025Q4"),
     ("2026Q2", "Welcome to our call. We expect a stronger second half of 2026.", DECEMBER, None, "2026Q2"),
     ("2025Q3", "Welcome to our call. We launch in the first half of 2026.", DECEMBER, None, "2025Q3"),
     # GUTS: its release speaks more of the quarters to come than of its own

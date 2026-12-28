@@ -127,8 +127,8 @@ def readings(quarter, calendar: dict | None, turns: list[dict], release: dict | 
     names, behind = named(opening), _distance(calendar, release)
     if not behind:
         # A half-year reporter says "first half 2026", the very half the newest report ends, under an older label (LOT).
-        half = None if _ANY_QUARTER.search(opening) else _HALF.search(opening)
-        newer = half is not None and f"{half[2]}Q{2 if half[1].lower() == 'first' else 4}" == _period(calendar)
+        half = None if names else _HALF.search(opening)
+        newer = half and f"{half[2]}Q{2 if half[1].lower() == 'first' else 4}" == quarter == _period(calendar)
         return [quarter, _label(newest)] if newer else [quarter]
     if held + behind > newest:
         return [quarter]                                # as the company's own name it would be a quarter not reported yet
