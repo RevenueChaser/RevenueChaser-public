@@ -566,11 +566,11 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 # 14: the minority owners' part is also read from the other tags filers put it under (``_net_income``, #3035):
 #    Hamilton Insurance's quarter to September 2026 is 81.5 m, not the group's 228.2 m.
 #    ``LongTermNotesAndLoans`` is a long-term debt line where the mapped ones give no total (ORCL's 10-Q, #3098).
-# 15: a share count filed in thousands or millions is put right (``facts._share_units``, #3000), and a filed net income
+# 18: a share count filed in thousands or millions is put right (``facts._share_units``, #3000), and a filed net income
 #    that the filer's own EPS, EPS line and group profit contradict together gives way (``_put_right``, #3001).
-#    The tags of 14 no longer take off a tag that repeats the whole profit (Calumet), nor let in a group's profit that the
-#    EPS line contradicts; the round of 14 was rolled back for the first of them (28 Dec 2026).
-EXTRACT_VERSION = 15
+#    Of the tags of 14, one that repeats the whole profit is no part (Calumet: the round of 28 Dec 2026 was rolled back
+#    for it), and the periods they open stay empty where the EPS line contradicts the group's profit.
+EXTRACT_VERSION = 18
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
@@ -1297,13 +1297,13 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
     """``(net income by period, where it comes from when not from its own tag)``: the shareholders' own part (#2894).
 
     Per period: ``NetIncomeLoss``; else ``ProfitLoss`` less the minority owners' part of the same span, under its plain
-    tag or else under the one of ``_MINORITY_SETS`` that the line the EPS stands on proves, or under the first of them
-    where ``ProfitLoss`` alone would stand and the filer's own figures do not speak against it (#3035); else
-    ``ProfitLoss`` alone, but only where it cannot put two quantities in one series: that line shows the same figure,
-    the filer never shows the two more than ``_NO_MINORITY_TOL`` apart, or not in the nearest period before and the
-    nearest after that show both, or the period is newer than every value of the first two steps. Any other period
-    stays empty, so the quarters before a listing do. The second mapping says ``LESS_MINORITY`` for the second step and
-    ``GROUP_ALONE`` for the third.
+    tag or else, or where that says 0, under the one of ``_MINORITY_SETS`` that the line the EPS stands on proves, or
+    under the first of them where ``ProfitLoss`` alone would stand and the filer's own figures do not speak against it
+    (#3035); else ``ProfitLoss`` alone, but only where it cannot put two quantities in one series: that line shows the
+    same figure, the filer never shows the two more than ``_NO_MINORITY_TOL`` apart, or not in the nearest period
+    before and the nearest after that show both, or the period is newer than every value of the first two steps. Any
+    other period stays empty, so the quarters before a listing do. The second mapping says ``LESS_MINORITY`` for the
+    second step and ``GROUP_ALONE`` for the third.
     A tag that repeats the whole profit is no part, and a period that only values of the second step or of that line open
     to the group's profit stays empty where the line is more than ``_DENIED_TOL`` away from it.
     A group's period that ends within ``_TWIN_DAYS`` of an own one is left out, unless revenue or assets stand on it.
@@ -1360,20 +1360,26 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
             return between or period > newest or not any(apart.values())
         return says
 
+    none_said = set()      # a plain part of nothing gives way to one the line proves: Estee Lauder's 10-K of 2024 files both
     for period, fact in whole.items():
         if period not in out and fact.info.get("start") and (part := of(plain, period)):
             out[period], source[period] = _less(fact, *part), LESS_MINORITY
+            if not part[0][0]:
+                none_said.add(period)
     fills = one_quantity(dict(out))
     unproven, proven, denied = {}, set(), set()
     for period, fact in whole.items():
-        if period in out or not fact.info.get("start"):
+        if (period in out and period not in none_said) or not fact.info.get("start"):
             continue
         lines = [f[0] for f in of(eps_lines, period) if f[0]][:1]
         lines += [lines[0] + abs(f[0]) for f in of(preferred, period) if lines]
         less = {i: functools.reduce(_less, parts, fact) for i, one in enumerate(others) if (parts := of(one, period))}
         if lines and abs(fact[0] - lines[0]) > _DENIED_TOL * max(abs(fact[0]), abs(lines[0])):
             denied.add(period)
-        if found := _pick([*less.values(), fact], lines):
+        found = _pick([*less.values(), fact], lines)
+        if period in none_said and (found is None or found is fact):
+            continue
+        if found:
             out[period], source[period] = found, GROUP_ALONE if found is fact else LESS_MINORITY
             proven |= {i for i, f in less.items() if f is found}
         elif less:

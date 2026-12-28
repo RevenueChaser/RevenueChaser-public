@@ -165,6 +165,14 @@ def test_the_line_the_eps_stands_on_says_which_part_to_take(filed, expected):
     assert (pytest.approx(value), source) == expected
 
 
+def test_a_plain_part_of_nothing_gives_way_to_the_one_the_line_proves():
+    """Estee Lauder's 10-K of 2024 files 0 under the plain tag and 19 m under the redeemable one; its EPS stands on 390 m.
+    Without that line the 0 stands."""
+    filed = {GROUP: 409.0, PART: 0.0, REDEEMABLE: 19.0}
+    assert _of_2025(**filed, **{LINE: 390.0}) == (390.0, se.LESS_MINORITY)
+    assert [_of_2025(**filed, **line) for line in ({}, {LINE: 409.0}, {LINE: 300.0})] == [(409.0, se.LESS_MINORITY)] * 3
+
+
 def test_a_tag_that_is_no_part_of_the_profit_is_not_taken_off():
     other = "NoncontrollingInterestInNetIncomeLossOtherNoncontrollingInterestsRedeemable"
     diluted = "NetIncomeLossAvailableToCommonStockholdersDiluted"
