@@ -1459,8 +1459,8 @@ def run_news_ticker():
 
 
 def _evren_busy() -> bool:
-    """``evren_busy=1``: the News timer says EVREN's turn is taken, so the job starts on its backup writer. Without a backup
-    chosen on Settings, or with one whose gates refuse now, the job asks its main writer as ever (``core.llm_backup``)."""
+    """``evren_busy=1``: the News timer says EVREN's turn is taken, so the job starts on its backup writer. With none that may
+    be asked now the job asks nobody and says why (``core.llm_backup``): EVREN's turn is another run's."""
     said = request.get_json(silent=True) or request.form
     return str(said.get("evren_busy") or "").strip() == "1"
 

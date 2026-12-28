@@ -164,7 +164,7 @@ def test_a_refused_key_or_an_unusable_reply_does_not_move_the_run(chosen, client
 def test_without_a_backup_the_job_runs_as_it_did(clients):
     main = Fake(llm_jobs.TransientError("EVREN HTTP 503"))
     clients(main, Fake("two"))
-    writer = llm_backup.Writer(NEWS.id, evren_busy=True)
+    writer = llm_backup.Writer(NEWS.id)
     assert writer.pair == EVREN and not llm_backup.instead_of_evren(NEWS.id)
     with pytest.raises(llm_jobs.TransientError):
         writer.ask("s", "u")
@@ -179,11 +179,26 @@ def test_a_closed_backup_leaves_the_job_with_its_main_writer(chosen, clients, mo
         with monkeypatch.context() as m:
             shut(m)
             assert not llm_backup.instead_of_evren(NEWS.id)
-            writer = llm_backup.Writer(NEWS.id, evren_busy=True)
+            writer = llm_backup.Writer(NEWS.id)
             with pytest.raises(llm_jobs.TransientError, match="503"):
                 writer.ask("s", "u")
             assert writer.moved == "" and "capacity_attempts" not in main.asked[-1]
     assert backup.asked == []
+
+
+def test_a_run_started_for_a_busy_evren_asks_nobody_when_its_backup_refuses(chosen, clients, monkeypatch, rawstore_tmp_db):
+    """The timer has no turn for EVREN then: a call would run beside the reader that holds it (RC-public #3253)."""
+    main, backup = Fake("one"), Fake("two")
+    clients(main, backup)
+    for shut, why in ((lambda m: m.setenv(llm_spend.CAP_ENV, "0"), "cap"),
+                      (lambda m: m.setattr(deepseek, "peak_blocked", lambda now=None: True), "off-peak"),
+                      (lambda m: m.setattr(llm_writers, "missing", lambda slug: KEY), "key of its backup deepseek is missing"),
+                      (lambda m: m.setattr(settings_store, "overrides", lambda board: {}), "no backup is chosen")):
+        with monkeypatch.context() as m:
+            shut(m)
+            with pytest.raises(llm_jobs.PeakHours, match=f"EVREN is busy with another run and .*{why}"):
+                llm_backup.Writer(NEWS.id, evren_busy=True).ask("s", "u")
+    assert main.asked == backup.asked == []
 
 
 def test_a_busy_evren_starts_the_run_on_the_backup_but_never_moves_a_run_to_evren(chosen, clients, monkeypatch):

@@ -7,6 +7,8 @@ waits, a 5xx, a timeout, a 402 (no credits), peak hours, the day cap. It does no
 see, nor on a reply the job cannot use. A run that moved stays on the backup; the next run starts with the main one again.
 
 A paid backup keeps its own gates. While they refuse (:func:`closed`) there is no backup, and the job waits for its main writer.
+A run started because EVREN is busy (``evren_busy``) asks nobody when its backup turns out to refuse, or to have no key: it
+stops with that reason, and its work waits for the next run.
 
 The rule is here, per job, and not a fallback of the LiteLLM gate: EVREN takes one request at a time, so there every second
 caller would move to the paid API, past the off-peak gate, the day cap and the ledger, which live in this application.
@@ -52,8 +54,12 @@ class Writer:
         self._lock = threading.Lock()
         from revenuechaser.core.providers import evren
         self._evren = threading.BoundedSemaphore(evren.MAX_WORKERS)    # a run of eight threads may move to EVREN
-        if evren_busy and self.main[0] == "evren":
-            self._move("EVREN is busy with another run")
+        self.held = ""                  #: why this run asks nobody, "" while it may ask
+        if evren_busy and self.main[0] == "evren" and not self._move("EVREN is busy with another run"):
+            why = ("no backup is chosen" if self.backup is None
+                   else f"the key of its backup {self.backup[0]} is missing" if llm_writers.missing(self.backup[0])
+                   else closed(*self.backup) or "its backup may not be asked")
+            self.held = f"EVREN is busy with another run and {why}"
 
     @property
     def pair(self) -> tuple[str, str]:
@@ -70,6 +76,8 @@ class Writer:
     def ask(self, system: str, user: str, **kw) -> tuple[str, tuple[str, str]]:
         """One answer and the ``(provider, model)`` that wrote it. ``kw`` is the chat clients' own, without ``model``."""
         kw.pop("model", None)
+        if self.held:                   # the caller has no turn for EVREN: a call now would run beside the reader that has it
+            raise llm_jobs.PeakHours(self.held)
         if not self.moved:
             patience = {"capacity_attempts": CAPACITY_ATTEMPTS} \
                 if self.main[0] == "evren" and self.backup is not None and not closed(*self.backup) else {}
