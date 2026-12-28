@@ -8,10 +8,10 @@ import { matchTickers, pickerFoot, useTickerNames, type TickerName } from './tic
 /** v1's combobox lists this many names. */
 export const PICKS = 100;
 
-/** The row a ticker names, however its share class is written (BRK.B, BRK-B). */
+/** The row a ticker names, however its share class is written (BRK.B, BRK-B); else the row of its company's other class. */
 export function rowOf<T extends TickerName>(rows: readonly T[], ticker: string): T | undefined {
   const key = (t: string) => t.trim().toUpperCase().replace(/[./]/g, '-');
-  return rows.find((r) => key(r.ticker) === key(ticker));
+  return rows.find((r) => key(r.ticker) === key(ticker)) ?? rows.find((r) => r.also?.some((t) => key(t) === key(ticker)));
 }
 
 /** v1's picker: the ranked names among the filtered ones, and in words what the list leaves out. An untouched box

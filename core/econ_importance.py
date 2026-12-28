@@ -45,7 +45,7 @@ def importance(event, kind) -> int:
     if k == "fomc" or words in HIGH_NAMES or _has(words, HIGH_PHRASES):
         return HIGH
     if k == "fed-speaker":
-        is_chair = " chair " in words and " vice chair " not in words
+        is_chair = _has(words, ("chair", "chairman")) and not _has(words, ("vice chair", "vice chairman"))
         return HIGH if is_chair else MEDIUM
     if _has(words, MEDIUM_PHRASES):
         return MEDIUM

@@ -212,21 +212,20 @@ def test_every_compute_row_gets_the_shared_inputs(monkeypatch):
     assert b.spy_loads == 1
 
 
-def test_the_spy_summary_and_staleness_go_into_the_run_stats(monkeypatch):
+def test_the_spy_summary_goes_into_the_run_stats(monkeypatch):
     spy = _spy(300)
-    spy.attrs["stale"] = True
     b = Board(monkeypatch, spy=spy)
     b.run()
     want = sc.spy_summary(spy)
     for k in ("regime", "spy_price", "spy_sma200", "spy_3m_return"):
         assert b.stats[k] == want[k]
-    assert b.stats["spy_stale"] is True
+    assert not {"spy_stale", "spy_short_refetch_refused"} & set(b.stats), "nothing sets these for SPY (#3082)"
 
 
 def test_missing_spy_gives_no_regime_and_the_scan_still_runs(monkeypatch):
     b = Board(monkeypatch, spy=pd.DataFrame())
     payload = b.run()
-    assert b.stats["regime"] is None and b.stats["spy_stale"] is False
+    assert b.stats["regime"] is None
     assert payload["results"] == list("ABCDE")
 
 

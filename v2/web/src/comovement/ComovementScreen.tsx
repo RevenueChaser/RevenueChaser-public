@@ -306,7 +306,7 @@ export default function ComovementScreen() {
   const four = controls.filter((c) => c.options !== undefined);
   const cutControl = controls.find((c) => c.key === 'cut');
   const findControl = controls.find((c) => c.key === 'find');
-  const cutLabels = cuts.map((c, i) => `${head?.cut_words[i] ?? c} ${plainCount(board?.groups.filter((g) => g.cut === c).length ?? 0)} groups`);
+  const cutLabels = cuts.map((c, i) => `${head?.cut_words[i] ?? c} ${plainCount(board === null ? 0 : levelOf(board, c, residual, null).groups)} groups`);
   const warning = shown === null || head === null ? null : betaWarning(shown.shown, residual, head.beta_share);
   const oos = head === null ? null : oosText(head, cut);
   const health = providerHealth(head?.provider_health);

@@ -108,10 +108,7 @@ fun problems(head: JsonObject?): List<String> {
     val out = mutableListOf<String>()
     providerHealth(head.o("provider_health"))?.let { out += it }
     val stale = s.int("stale_ohlc")
-    if (stale != 0L || s.truthy("spy_stale")) {
-        val bits = listOfNotNull(if (stale != 0L) "${fmtInt(stale)} tickers" else null, if (s.truthy("spy_stale")) "SPY" else null)
-        out += "Prices store behind (no bar of the latest session; last stored bars used): ${bits.joinToString(" + ")}."
-    }
+    if (stale != 0L) out += "Prices store behind (no bar of the latest session; last stored bars used): ${fmtInt(stale)} tickers."
     if (s.truthy("spy_behind"))
         out += "Prices behind: the 6-month RS is scored as of SPY's ${jsString(s["spy_behind"])} session (the store has no bar of the latest one)."
     if (s.truthy("ifrs_quality_unjudged"))

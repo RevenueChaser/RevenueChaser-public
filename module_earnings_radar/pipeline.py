@@ -191,6 +191,8 @@ class EarningsPipeline:
         self._iv_store = None
         # The company names of the names that will be scored (#2666), read once.
         self._names: dict[str, str] = {}
+        # The market caps of the same names (#2915): shown and kept in the ledger, no gate or score reads them.
+        self._market_caps: dict[str, float] = {}
         # The insider buys of the names that will be scored (#1867), read once; None = not read.
         self._insider_buys = None
         # The SEC quarters R3 and R7 score, or why there are none, of the names that will be scored (#2350), read once.
@@ -525,6 +527,8 @@ class EarningsPipeline:
         self._past_closes = stored_inputs.past_closes(scoring)
         self._iv_store = iv_from_store(scoring)
         self._names = store_reads.company_names(scoring)
+        self._market_caps = store_reads.market_caps(scoring)
+        self.input_sources["market_cap"] = {"stored": len(self._market_caps), "missing": len(scoring) - len(self._market_caps)}
         self._insider_buys = store_reads.insider_buys(scoring)
         self.input_sources["insider_buys"] = (
             "none" if self._insider_buys is None
@@ -1023,23 +1027,10 @@ class EarningsPipeline:
 
         # ── Liquidity from screener + endpoints ──
         stk_vol = _fmt_int(scr.get("stock_volume") or ohlc[-1].get("volume", 0) if ohlc else 0)
-        mcap_raw = scr.get("marketcap") or cal_raw.get("marketcap") or ""
-        mcap = ""
-        mcap_value = None                       # the unrounded market cap, for the ledger freeze (#580)
-        if mcap_raw:
-            try:
-                val = float(mcap_raw)
-                mcap_value = val
-                if val >= 1e12:
-                    mcap = f"${val/1e12:.1f}T"
-                elif val >= 1e9:
-                    mcap = f"${val/1e9:.1f}B"
-                elif val >= 1e6:
-                    mcap = f"${val/1e6:.1f}M"
-                else:
-                    mcap = f"${val:,.0f}"
-            except:
-                mcap = str(mcap_raw) if mcap_raw else ""
+        mcap_value = self._market_caps.get(ticker.upper())     # unrounded, for the ledger freeze (#580)
+        mcap = "" if mcap_value is None else next(
+            (f"${mcap_value / size:.1f}{unit}" for size, unit in ((1e12, "T"), (1e9, "B"), (1e6, "M")) if mcap_value >= size),
+            f"${mcap_value:,.0f}")
 
         opt_vol = _fmt_int((scr.get("call_volume") or 0) + (scr.get("put_volume") or 0))
         oi = _fmt_int(scr.get("total_open_interest") or scr.get("open_interest"))

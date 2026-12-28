@@ -17,6 +17,15 @@ def _df(periods=300) -> pd.DataFrame:
     })
 
 
+def test_a_stale_bar_frame_is_counted(rawstore_tmp_db, monkeypatch):
+    from revenuechaser.module_swing_potential import pipeline
+    frame = _df()
+    frame.attrs["stale"] = True
+    monkeypatch.setattr(pipeline.screen_common, "load_bars", lambda *a, **k: (frame, frame))
+    monkeypatch.setattr(pipeline, "compute_indicators", lambda df, spy, **k: {"price": 100.0, "atr14": 2.0})
+    assert pipeline._compute_row({"ticker": "AAPL"}, None)["ohlc_stale"] is True
+
+
 class TestScanProvenance:
     """``generated_at`` is when the scan RAN; the data date lives in
     core/provenance.py and is asserted in core/tests/test_provenance.py."""

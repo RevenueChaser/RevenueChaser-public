@@ -78,6 +78,8 @@ describe('each widget ranks by the figure it names', () => {
     const groups = (DATA.module_comovement as { groups: Record<string, Record<string, unknown>> }).groups;
     const withCatchall = { groups: { ...groups, '60:14': { ...groups['60:14'], catchall: true } } };
     expect(ids('comove-top', withCatchall)).not.toContain('60:14');
+    const named = { groups: { '60:14': { ...groups['60:14'], cut_word: 'Coarse' } } };
+    expect(widget('comove-top').select(named).rows[0].cells.cut).toBe('Coarse'); // the level, not "60-day" (#3074)
   });
 
   it('SEC 13F: largest value held first, each figure read by its column name and not by position', () => {

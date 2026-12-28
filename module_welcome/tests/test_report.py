@@ -77,6 +77,16 @@ def test_a_file_that_has_not_built_for_a_week_says_so_instead_of_leaving_the_car
     assert "1 file with a problem" in page
 
 
+def test_a_file_only_built_by_hand_is_not_judged_by_its_age():
+    """#3073: no timer builds the delisted history, so a month without a run is no problem; a failed run still is."""
+    old = {"last_finished_at": NOW - 30 * 24 * 3600, "last_ok_at": NOW - 30 * 24 * 3600}
+    rawstore.write_rows("welcome_freshness", [_fresh_row("delisted", **old), _fresh_row("prices")])
+    rows, head = report.fresh_rows(NOW)
+    assert head == "All good" and {r["state"] for r in rows} == {"✓ ok"}
+    rawstore.write_rows("welcome_freshness", [_fresh_row("delisted", **{**old, "last_status": "error"})])
+    assert report.fresh_rows(NOW)[1] == "1 file with a problem"
+
+
 def test_with_no_builder_run_recorded_the_card_says_that():
     page = report.render_html(now=NOW, watchlist=set())
     assert "No builder run is recorded yet." in page

@@ -63,9 +63,9 @@ class LeapsTest {
     private val lists = listOf(WatchList("core", "Core", listOf("AAPL", "SPY")), WatchList("funds", "Funds", listOf("TQQQ")))
     private fun at(place: LeapsPlace, d: LeapsSession = newest) = leapsListed(d, place, lists)
 
-    /** Every text of a card but the forms this phone changed: v1 says "Opened" where the bar is, and sums a missing premium to $0. */
+    /** Every text of a card but the forms this phone changed: v1 says "Opened" where the bar is. */
     private fun said(card: LeapsCard, d: LeapsSession, place: LeapsPlace): List<String> =
-        listOf(card.symbol, card.con) + card.figures.flatMap { listOfNotNull(if (it.label == "Premium" && place.tab == "Names" && d !== uw) "$0" else it.text, it.under) } +
+        listOf(card.symbol, card.con) + card.figures.flatMap { listOfNotNull(it.text, it.under) } +
             card.figures.filter { place.tab != "Prints" && it.label != "Premium" }.map { listOfNotNull(it.label, it.text, it.under).joinToString(" ") } +
             listOfNotNull(card.sides, card.why?.short, card.share?.let(::leapsShare)) + card.flags.map { it.first }
 
@@ -157,7 +157,7 @@ class LeapsTest {
         val none = leapsAnswer("nothing")
         assertNull(none.session)
         assertEquals("No data yet: the first session is still being collected.", none.message)
-        assertTrue(none.hint.contains("The first session appears once that sweep has run."))
+        assertTrue(none.hint.contains("The first session appears once that read has run."))
     }
 
     // ── the reads ──

@@ -1,4 +1,4 @@
-"""#166: a leaderboard built from a partial pull says so, and never replaces a whole one.
+"""#166: a leaderboard built from a partial pull says so.
 
 ``compute_money_flow`` used to swallow every per-ETF failure: a board ranked from 30 of 34 ETFs looked
 exactly like a full one. Now the result carries ``partial`` and ``missing`` (only when something is missing:

@@ -169,10 +169,16 @@ def _local(now: datetime) -> datetime:
     return (now if now.tzinfo else now.replace(tzinfo=timezone.utc)).astimezone(LOCAL)
 
 
+def _this_year() -> int:
+    return datetime.now(LOCAL).year
+
+
 def day_words(value) -> str:
-    """``28 Oct`` (``28 Oct 2025`` outside this year is not needed on a page read today, so the year is left out)."""
+    """``28 Oct`` for a day of this year (Amsterdam), ``28 Oct 2025`` for one of any other year."""
     d = _day(value)
-    return f"{d.day} {d.strftime('%b')}" if d else "—"
+    if d is None:
+        return "—"
+    return f"{d.day} {d.strftime('%b')}" + ("" if d.year == _this_year() else f" {d.year}")
 
 
 def count(value) -> str:
@@ -953,14 +959,33 @@ def files(nd: dict, datasets: dict, universe_view: dict, reads: dict, now: datet
 
 # ── The Backfill calendars ────────────────────────────────────────────────────────────────────────────────────
 
+def _holidays(first: str) -> list[str]:
+    """The market's full holidays from ``first`` on: no session, so nothing is missing on one (#3064)."""
+    from revenuechaser.core import calendar
+    return sorted(d.isoformat() for days in calendar.MARKET_HOLIDAYS.values() for d in days if d.isoformat() >= first)
+
+
+def _names_possible(sessions: dict, starts: dict, first: str) -> dict[str, dict[str, int]]:
+    """``{session: {set: names}}`` from ``first`` on: the names with a stored bar on or before each session."""
+    out, held = {}, {}
+    for day in sorted({*sessions, *starts}):
+        for key, n in starts.get(day, {}).items():
+            held[key] = held.get(key, 0) + n
+        if day >= first and held:
+            out[day] = {k: n for k, n in held.items() if k != "-"}
+    return out
+
+
 def _cal_bars(nd: dict, providers: dict) -> dict:
     from revenuechaser.rcdata.build.prices import bars
     sessions = nd.get("sessions") or {}
+    first = screen.CALENDAR_FIRST["alpaca/bars"]
     p = providers.get("alpaca") or {}
-    return {"dataset": "alpaca/bars", "provider": "Alpaca", "from": screen.CALENDAR_FIRST["alpaca/bars"],
+    return {"dataset": "alpaca/bars", "provider": "Alpaca", "from": first,
             # No ``universe``: nothing has read it since the M1 fix coloured the cells from ``onSets()`` /
             # ``uniN()`` instead (#310 N11).
-            "groups": True, "names_per_session": sessions,
+            "groups": True, "names_per_session": sessions, "holidays": _holidays(first),
+            "names_possible": _names_possible(sessions, nd.get("session_starts") or {}, first) or None,
             "page": bars.LIMIT, "cap": p.get("cap"), "used": p.get("used", 0), "unit": "sessions",
             "first": ("the days are the served price_bar_daily sessions (Compustat, wrds/prices), from "
                       f"{sessions and min(sessions) or 'no day yet'}; Alpaca has daily bars from 2016 and is compared "
@@ -974,9 +999,10 @@ def _cal_spx(nd: dict, providers: dict) -> dict | None:
         return None
     p = providers.get("uw") or {}
     return {"dataset": "uw/spot_expiry_strike", "provider": "Unusual Whales", "from": bf["from_earliest"], "groups": False,
-            "missing": bf.get("missing") or [], "calls_per_session": bf.get("calls_per_partition") or 1,
+            "missing": bf.get("missing") or [], "holidays": _holidays(bf["from_earliest"]),
+            "calls_per_session": bf.get("calls_per_partition") or 1,
             "cap": p.get("cap"), "used": p.get("used", 0), "unit": "sessions",
-            "first": f"the SPX expiry-strike set starts on {day_words(bf['from_earliest'])} {bf['from_earliest'][:4]}"}
+            "first": f"the SPX expiry-strike set starts on {day_words(bf['from_earliest'])}"}
 
 
 CALENDARS = ("alpaca/bars", "uw/spot_expiry_strike")

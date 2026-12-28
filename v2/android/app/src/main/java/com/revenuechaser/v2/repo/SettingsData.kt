@@ -465,7 +465,14 @@ fun parseTickers(bytes: ByteArray): List<TickerName>? {
     }
 }
 
-data class LookupTable(val table: String, val rows: Int?, val first: String?, val last: String?, val error: String?)
+data class LookupTable(
+    val table: String,
+    val rows: Int?,
+    val first: String?,
+    val last: String?,
+    val error: String?,
+    val note: String? = null,
+)
 data class LookupFile(
     val kind: String,
     val name: String,
@@ -518,6 +525,7 @@ fun parseLookup(bytes: ByteArray): Lookup? {
                         first = to.sStr("first"),
                         last = to.sStr("last"),
                         error = if ("error" in to) to.sStr("error") ?: "" else null,
+                        note = to.sStr("note"),
                     )
                 },
                 lookedAt = o.sInt("looked_at"),
@@ -538,9 +546,10 @@ fun lookupSince(table: LookupTable): String {
     if (table.error != null) return "could not read — ${table.error}"
     val n = table.rows ?: 0
     val count = "$n ${if (n == 1) "row" else "rows"}"
-    return if (!table.first.isNullOrEmpty() || !table.last.isNullOrEmpty()) {
+    val since = if (!table.first.isNullOrEmpty() || !table.last.isNullOrEmpty()) {
         "$count · ${table.first ?: "?"} → ${table.last ?: "?"}"
     } else "$count · no date kept"
+    return if (table.note.isNullOrEmpty()) since else "$since · ${table.note}"
 }
 
 fun splitLookupFiles(data: Lookup): Pair<List<LookupFile>, List<LookupFile>> {

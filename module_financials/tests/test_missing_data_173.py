@@ -216,7 +216,11 @@ def test_report_shows_n_m_for_a_loss_maker(financials):
 
 
 def test_report_shows_the_plain_ratio_otherwise(financials):
-    assert "n/m (EBITDA" not in _report(financials)
+    html = _report(financials)
+    assert "n/m (negative EBITDA)" not in html
+    metrics = run_credit_capacity(financials)["metrics"]
+    for ratio in ("gross_debt_to_ebitda", "net_debt_to_ebitda", "interest_coverage"):
+        assert f"{metrics[ratio]:.2f}x" in html, ratio
 
 
 # ── D5 / M18: per-ticker report files are the CLI's, and the ticker cannot be a path ──

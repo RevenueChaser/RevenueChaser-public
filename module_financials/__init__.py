@@ -1,7 +1,6 @@
 """FinancialModelEngine — ticker-bazlı finansal analiz motoru.
 
-Asymmetric Growth Hunter taraması (``asymmetric_growth_hunter``) + Fin Research
-(Quick Remarks + DCF / üç-tablo / comps / kredi / duyarlılık) + paylaşılan
+Fin Research (Quick Remarks + DCF / üç-tablo / comps / kredi / duyarlılık) + paylaşılan
 ticker store.
 
 Kaynak: yalnızca kendi store'u. Tablolar fundamentals serving katmanından, fiyat/piyasa değeri/pay/beta prices
