@@ -18,7 +18,7 @@ import { useNarrow } from '../components/table';
 import { SuggestBox } from '../components/suggest';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
 import { useJobEnds } from '../components/jobs';
-import { footerLine } from '../format/format';
+import { footerLine, plainDays } from '../format/format';
 import { FilterEditor } from '../screener/editors';
 import { useBoardFilters } from '../screener/filterState';
 import { barFilters, defaults, facetCounts, filtersFrom, gicsKeys, gicsNodes, themeNodes, without } from '../screener/filters';
@@ -27,7 +27,7 @@ import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
 import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
 import {
   betaWarning, catchText, chipsOf, cleanSetting, composition, countText, findList, foundText, isResidual, levelFrom, levelOf, looseText, moveText, movesWith,
-  narrows, noiseText, NO_MATCH, onlyFrom, oosText, partKey, passes, pressed, rText, sameSetting, searchWith, settingFrom, settingWords, stability, unpack, variantRoute,
+  narrows, noiseText, NO_MATCH, onlyFrom, oosText, partKey, passes, pressed, sameSetting, searchWith, settingFrom, settingWords, stability, unpack, variantRoute,
   type CoData, type Group, type Head, type Level, type Name, type Segment, type Setting,
 } from './data';
 import { AboutData, Computing, GroupRail, InfoLine, Labelled, LooseRail, MixBar, SettingControl, TightBar } from './CoParts';
@@ -362,7 +362,7 @@ export default function ComovementScreen() {
         {note !== null && <Notice tone="neg">{note}</Notice>}
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
         {health !== null && <Notice tone="amber">{health}</Notice>}
-        {head?.alerts.map((text) => <Notice key={text} tone="amber">{text}</Notice>)}
+        {head?.alerts.map((text) => <Notice key={text} tone="amber">{plainDays(text)}</Notice>)}
         {missing !== null && head !== null && (
           <Notice tone="amber">
             {`${settingWords(missing, controls)} is not computed for this run; the board's own setting is shown. `}
@@ -397,13 +397,13 @@ export default function ComovementScreen() {
                 {head.clustered !== null && (
                   <button
                     type="button"
-                    className="rc-button"
+                    className="rc-co-why"
                     onClick={() => {
                       setAboutOpen(true);
                       setToFunnel((n) => n + 1);
                     }}
                   >
-                    {`why ${plainCount(head.clustered)}?`}
+                    {`Why ${plainCount(head.clustered)}?`}
                   </button>
                 )}
               </p>
@@ -620,7 +620,7 @@ function cellOf(column: ColumnSpec, row: Row, text: string, head: Head, drawn: D
   if (column.key === 'r')
     return (
       <span className="rc-co-r">
-        {rText(group)} <TightBar group={group} residual={isResidual(head)} />
+        {group.mean === null ? '—' : group.mean.toFixed(2)} <TightBar group={group} residual={isResidual(head)} />
       </span>
     );
   if (column.key === 'same') {

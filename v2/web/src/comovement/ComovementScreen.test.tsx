@@ -70,10 +70,10 @@ describe('the frame', () => {
     const head = container.querySelector('[data-rc="co-head"]')?.textContent ?? '';
     for (const part of ['Prices through Tuesday, December 22, 2026 EOD', 'Scanned universe 7,000 · all market caps', 'stocks 5,100', 'clustered 14', 'Groups, not pairs · 12 common moves above noise'])
       expect(head).toContain(part);
-    expect(notices(container)).toContain('verdicts are from the Fetch on prices through 2026-12-19');
+    expect(notices(container)).toContain('verdicts are from the Fetch on prices through 19 Dec 2026');
     const fold = container.querySelector('[data-rc="co-about"]') as HTMLDetailsElement;
     expect(fold.open).toBe(false);
-    press('why 14?');
+    press('Why 14?');
     expect(fold.open).toBe(true);
     expect([...fold.querySelectorAll('section')].map((s) => s.dataset.rc)).toEqual(['source', 'dates', 'horizon', 'funnel', 'group'].map((k) => `co-about-${k}`));
     expect([...fold.querySelectorAll('li')].map((li) => li.textContent)).toEqual([

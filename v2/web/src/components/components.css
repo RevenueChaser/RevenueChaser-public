@@ -554,6 +554,8 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-td .rc-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rc-row-cards { display: grid; gap: var(--sp-2); grid-template-columns: minmax(0, 1fr); }
 .rc-th-cell, .rc-th { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; padding: var(--sp-1) var(--sp-2); }
+/* The table nests one in the other: padded once, so a head starts where its figures do. */
+.rc-table .rc-th-cell > .rc-th { padding: 0; }
 .rc-th[data-align='right'], .rc-th-cell[data-align='right'] { align-items: flex-end; }
 .rc-th[data-align='center'] { align-items: center; }
 .rc-th-button, .rc-th-sub {

@@ -10,7 +10,7 @@ import { AppBar, Chip, CommandBox, DataTable, Notice, ScreenToolbar, SegmentedCo
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
 import { useJobEnds } from '../components/jobs';
-import { footerLine } from '../format/format';
+import { footerLine, plainDays } from '../format/format';
 import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
 import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
 import {
@@ -255,7 +255,7 @@ export default function LeapsScreen() {
                 onSortChange={setBy}
                 listCount={watch.count}
                 onOpenWatchLists={(t) => setWatchOpen(watchOpen === t ? null : t)}
-                caption={`${l.view}, session of ${d.session}`}
+                caption={`${l.view}, session of ${plainDays(d.session)}`}
                 formatCell={format}
                 renderCell={cell}
                 drawnText={drawn}

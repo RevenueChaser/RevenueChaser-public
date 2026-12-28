@@ -4,6 +4,7 @@ import {
   age,
   amsterdamTime,
   asofText,
+  asofWords,
   plainDays,
   caretFor,
   clampPart,
@@ -60,6 +61,10 @@ describe('missing values (contract §11: a missing value shows "—", never a ze
 it('an ISO day in a sentence is a written day; a year or a code is left alone', () => {
   expect(plainDays('filed 2026-11-03, read 2026-01-05')).toBe('filed 3 Nov 2026, read 5 Jan 2026');
   expect(plainDays('FY2026-13-01 · 10-K · 2026-08')).toBe('FY2026-13-01 · 10-K · 2026-08');
+});
+
+it('the status bar says a time, a day or a word', () => {
+  expect(['2026-12-22T23:10:00Z', '2026-12-22', 'unknown', '23:36'].map(asofWords)).toEqual(['23 Dec 00:10', '22 Dec 2026', 'unknown', '23:36']);
 });
 
 describe('figures', () => {

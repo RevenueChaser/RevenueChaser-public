@@ -3,7 +3,7 @@
 .rc-ro { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); container-type: inline-size; --touch: 28px; }
 .rc-ro p, .rc-ro dl, .rc-ro dd, .rc-ro-rail p, .rc-ro-rail dl, .rc-ro-rail dd { margin: 0; }
 .rc-ro h2 { margin: 0; color: var(--bright); font-size: var(--fs-md); font-weight: 600; }
-.rc-ro h3 { margin: 0 0 var(--sp-2); color: var(--fg); font-size: var(--fs-sm); font-weight: 600; }
+.rc-ro h3 { margin: 0 0 var(--sp-2); color: var(--bright); font-size: var(--fs-sm); font-weight: 600; }
 .rc-ro-quiet { color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
 :is(.rc-ro, .rc-ro-rail) [data-tone='pos'] { color: var(--pos); }
 :is(.rc-ro, .rc-ro-rail) [data-tone='neg'] { color: var(--neg); }
@@ -23,9 +23,9 @@
 .rc-ro-pick label { display: flex; align-items: center; gap: var(--sp-2); }
 .rc-ro-pick select { width: auto; }
 
-.rc-ro-cards { display: grid; grid-template-columns: 0.8fr 1.3fr 1.3fr 1fr 1fr; gap: var(--sp-3); }
+.rc-ro-cards { display: grid; grid-template-columns: 144px minmax(0, 1fr) minmax(0, 1fr) 150px 150px; gap: var(--sp-3); }
 .rc-ro-cards > section { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3); background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); font-size: var(--fs-sm); }
-.rc-ro-cards h2 { margin-bottom: var(--sp-1); color: var(--muted); font-size: var(--fs-xs); font-weight: 500; }
+.rc-ro-cards h2 { margin-bottom: var(--sp-1); font-size: var(--fs-base); }
 .rc-ro-cards dl > div { display: flex; justify-content: space-between; }
 .rc-ro-cards dd { color: var(--bright); font-weight: 600; font-variant-numeric: tabular-nums; }
 .rc-ro-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
@@ -110,6 +110,8 @@
 
 .rc-ro-rail { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
 .rc-ro-figures > div { display: flex; justify-content: space-between; padding: var(--sp-1) 0; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+/* v1's lines open with a small letter. */
+.rc-ro-rail > .rc-ro-quiet::first-letter, .rc-ro-tip span::first-letter { text-transform: uppercase; }
 .rc-ro-figures dt { color: var(--muted); }
 .rc-ro-figures dd:not([data-tone]) { color: var(--bright); }
 

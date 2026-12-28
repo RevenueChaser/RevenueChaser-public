@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Notice, SegmentedControl, SymbolTile } from '../components';
 import { useWidth } from '../components/width';
+import { plainDays } from '../format/format';
 import { cap, heatGroups, heatView, moved, pct2, ramp, strength, type Heat, type HeatView, type Place, type Stock } from './data';
 import { squarify, type Box } from './geometry';
 
@@ -34,7 +35,7 @@ export function HeatPanel({ heat, failed, place, go, lists, onLists }: HeatPanel
     <section className="rc-ro-panel" data-rc="rotation-heatmap" aria-label="Stock heatmap">
       <header>
         <h2>Stock heatmap</h2>
-        {heat !== null && <p className="rc-ro-quiet">{`Area is the market cap of the share class, colour is the price change over the period (closes of ${heat.as_of}). Click a sector to open it alone, a tile to pick the stock.`}</p>}
+        {heat !== null && <p className="rc-ro-quiet">{`Area is the market cap of the share class, colour is the price change over the period (closes of ${plainDays(heat.as_of)}). Click a sector to open it alone, a tile to pick the stock.`}</p>}
       </header>
       {failed !== null && <Notice tone="amber">{`The heatmap could not be read (${failed}). Press REFRESH to try again.`}</Notice>}
       {heat === null && failed === null && <p className="rc-ro-quiet" role="status">Reading the heatmap…</p>}

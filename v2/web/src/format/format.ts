@@ -149,6 +149,12 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export const plainDays = (text: string): string =>
   text.replace(/\b(\d{4})-(0[1-9]|1[0-2])-(\d{2})\b/g, (_, y: string, m: string, d: string) => `${Number(d)} ${MONTHS[Number(m) - 1]} ${y}`);
 
+/** A run's own time as the status bar says it: `23 Dec 00:10` in Amsterdam, a bare day as `22 Dec 2026`, other words as they are. */
+export const asofWords = (asof: string): string => {
+  const ms = /^\d{4}-\d{2}-\d{2}T/.test(asof) ? parseAsof(asof) : null;
+  return ms === null ? plainDays(asof) : `${AMSTERDAM_DAY.format(ms)} ${amsterdamTime(ms)}`;
+};
+
 /** A data day with no clock time (`2026-12-10`): a daily close, a weekly print, a filing date. */
 export const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 

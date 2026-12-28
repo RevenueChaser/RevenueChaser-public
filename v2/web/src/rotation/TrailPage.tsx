@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { readLive } from '../board/live';
 import { Notice } from '../components';
+import { plainDays } from '../format/format';
 import { labelOf, shows, trailPaths, type Board, type Place, type Trail } from './data';
 import { RotationMap } from './RotationMap';
 
@@ -38,7 +39,7 @@ export function TrailPage({ d, place, go, turn }: { d: Board; place: Place; go: 
     <label>
       {label}{' '}
       <select className="rc-input" aria-label={label} value={value} onChange={(e) => go(to(e.target.value))}>
-        {t?.weeks.map((w) => <option key={w.week} value={w.week}>{`${w.label} · ${w.day}`}</option>)}
+        {t?.weeks.map((w) => <option key={w.week} value={w.week}>{`${w.label} · ${plainDays(w.day)}`}</option>)}
       </select>
     </label>
   );
