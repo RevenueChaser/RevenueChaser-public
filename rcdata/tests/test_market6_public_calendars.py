@@ -219,6 +219,10 @@ def test_a_filed_document_is_fetched_once(http_mock):
      "to September 30, 2027.", date(2027, 3, 15), "day"),
     ("The PDUFA date of December 15, 2026 for relutrigine in SCN2A has been extended to March 15, 2027.", date(2027, 3, 15), "day"),
     ("a PDUFA target action date of December 15, 2026 (extended to March 15, 2027)", date(2027, 3, 15), "day"),
+    ("The FDA extended the PDUFA date for LNTH-2501(Ga 68 edotreotide), the Company\u2019s PET diagnostic imaging kit for "
+     "neuroendocrine tumors (NETs), by three months to June 29, 2026, to allow additional time", date(2026, 6, 29), "day"),
+    ("PDUFA date of March 15, 2027 for X-101 \u2013 cash runway extended to June 30, 2028", date(2027, 3, 15), "day"),
+    ("The PDUFA date of March 15, 2027 for relutrigine with the launch moved to June 15, 2027.", date(2027, 3, 15), "day"),
     ("a PDUFA date for vonoprazan that would allow us to launch prior to June 30, 2027", None, None),
     ("a PDUFA goal date of no later than June 30, 2027", date(2027, 6, 30), "day"),
     ("a PDUFA date on or about April 13, 2027", date(2027, 4, 13), "day"),

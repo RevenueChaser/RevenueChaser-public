@@ -116,13 +116,15 @@ _MOVED = re.compile(r"PDUFA[^.;\u2022]{0,200}?\bfrom\s+", re.I)
 #: The same without the old date's "from": "date of <old date> has been extended to", "extended the PDUFA date by three
 #: months to". What stands before it is the PDUFA date itself, never another event that moved.
 _BY = r"by\s+(?:an\s+additional\s+)?[\w()-]+(?:\s+\(\w+\))?[\s-]+(?:calendar\s+)?(?:months?|weeks?|days)\s*,?\s+"
-_SHIFTED = (r"(?:(?:has|have|had|is|was|were|been|now|subsequently)\s+)*"
-            rf"(?:extended|moved|postponed|delayed|pushed|revised|changed|updated)\s+(?:{_BY})?to\s+")
-#: The drug the date is for; a verb or an "and" in it and another event has begun ("for X is on track and the launch was moved to").
-_FOR = r"(?:for\s(?:(?!\b(?:and|but|while|whose|which|that|is|are|was|has|have|remains?)\b)[^.;,\u2022]){3,80}?\s)?"
+_MOVE = r"(?:extended|moved|postponed|delayed|pushed|revised|changed|updated)"
+_SHIFTED = rf"(?:(?:has|have|had|is|was|were|been|now|subsequently)\s+)*{_MOVE}\s+(?:{_BY})?to\s+"
+#: The drug the date is for; one of these words or marks and another event has begun ("for X is on track and the launch was moved to").
+_FOR = (r"(?:for\s(?:(?!\b(?:and|but|while|whose|which|that|with|as|is|are|was|has|have|remains?|launch|readout|runway|data)\b"
+        r"|\s-\s)[^.;:,(\u2013\u2014\u2022]){3,80}?\s)?")
 _OLD_TO_NEW = re.compile(rf"[\s,()]*{_FOR}{_SHIFTED}", re.I)
+#: "extended the PDUFA date for X, the Company's kit for Y, by three months to" (LNTH, 8-K of May 2026): a longer drug text.
 _TO_NEW = re.compile(rf"PDUFA[\s)]+(?:(?:target|goal|decision|action|dates?)\s+)*"
-                     rf"(?:to\s+|{_FOR}(?:{_SHIFTED}|{_BY}to\s+))", re.I)
+                     rf"(?:to\s+|{_FOR}{_SHIFTED}|(?:for\s(?:(?!\b{_MOVE}\b)[^.;\u2022]){{3,150}}?\s)?{_BY}to\s+)", re.I)
 #: The same for a date that stands before the word: "a May 8, 2027, PDUFA date", "<date>, under the ... Act (PDUFA)".
 _BEFORE = re.compile(r"[\s,(\u201c\"]*(?:(?:as|the|a|its|under|u\.s\.|fda|target|new|anticipated|assigned)\s+)*"
                      r"(?:Prescription\s+Drug\s+User\s+Fee\s+Act\s*)?[\s(\u201c\"]*", re.I)
