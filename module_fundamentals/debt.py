@@ -28,7 +28,7 @@ borrowing, under a concept neither list carries -- TRN and CENX owed 5,442 m and
 36.6 m of interest, and the rule read each of them as net cash. None of the six was ever rendered: a name reaches
 a card only by passing a gate, and only CP passes one (Momentum), where it has no EBITDA and its leverage row
 reads unknown either way. The defect was real; it was not visible.
-``PRESENCE_ONLY_FIELDS`` closes that: the four concepts are read into the record
+``PRESENCE_ONLY_FIELDS`` closes that: the concepts are read into the record
 (``core/providers/sec_edgar.py``). None is summed into a total; since #2658 the facts layer reads the first three to
 refuse a total that is only a part, and serves the combined amount in its place (``facts._not_a_part``) --
 ``DebtInstrumentCarryingAmount`` in particular is one instrument's carrying amount and would make a total worse
@@ -75,7 +75,7 @@ def tag_fields() -> tuple[str, ...]:
 #: ``facts._debt_lines``, not in ``sec_edgar.extract_annual`` -- and exist so ``tags_no_debt`` can tell a filer
 #: that tagged nothing from one that tagged debt this project does not add up (the module docstring).
 PRESENCE_ONLY_FIELDS = ("notes_and_loans_payable", "debt_combined_total", "unsecured_debt",
-                        "debt_instrument_carrying_amount")
+                        "debt_instrument_carrying_amount", "notes_and_loans_noncurrent")
 
 #: Interest labels the ``interest_expense`` ladder does not carry, read for the same reason and in the same way.
 #: They are not added to ``interest_expense`` itself: that field feeds the interest-cover and tax-rate engines
