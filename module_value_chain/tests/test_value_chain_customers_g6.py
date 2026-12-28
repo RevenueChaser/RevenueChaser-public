@@ -187,3 +187,21 @@ def test_a_share_of_an_older_year_goes_and_its_link_stays():
     for pair in ([old, profile], [profile, old]):
         assert engine._one_per_pair(pair) == [profile], "a current share wins over an old row without one"
     assert engine._one_per_pair(engine.merge_profile([old], [profile])) == [profile]
+
+
+def test_a_share_of_a_part_of_the_revenue_goes_and_its_link_stays():
+    """#3086: PPLI tags Google with 99 % of its Search segment, 14 % of the whole."""
+    part = {"customer": "Apple Inc", "share": 0.99, "period_end": "2025-12-31", "source": "sec/filings", "form": "10-K",
+            "accession": "a", "benchmark": "part of revenue"}
+    whole = {**part, "share": 0.14, "benchmark": "revenue"}
+    (edge,) = engine.filing_edges("MSFT", "", "2026-03-13", [part])
+    assert (edge["dst_ticker"], edge["share_pct"], edge["source"]) == ("AAPL", None, "xbrl")
+    assert "99% of a part of the revenue" in edge["snippet"]
+    for other in (whole, {**whole, "source": "wrds/segments"}):
+        (edge,) = engine.filing_edges("MSFT", "", "2026-03-13", [part, other])
+        assert edge["share_pct"] == 14.0
+    government = {**part, "customer": "U.S. Government", "member": "x:USGovernmentMember"}
+    (edge,) = engine.filing_edges("MSFT", "", "2026-03-13", [government])
+    assert (edge["dst_name"], edge["share_pct"]) == ("US government", None)
+    (edge,) = engine.filing_edges("MSFT", "", "2026-03-13", [government, {**government, "share": 0.2, "benchmark": "revenue"}])
+    assert edge["share_pct"] == 20.0

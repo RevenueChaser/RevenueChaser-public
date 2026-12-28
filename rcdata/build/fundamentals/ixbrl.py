@@ -11,7 +11,9 @@ label file is read, so a member's label is its name split into words (``msft:Int
 - **Major customers.** ``ConcentrationRiskPercentage1`` whose context names the customer on ``MajorCustomersAxis``
   (whatever ``ConcentrationRiskByTypeAxis`` says: VRTX tags McKesson as a product concentration); the benchmark (revenue, accounts
   receivable) from ``ConcentrationRiskByBenchmarkAxis``; the share as the fraction the fact holds (``scale`` -2 on a
-  displayed 12 is 0.12); the newest period only. A share above 1 is left out (counted), never guessed at.
+  displayed 12 is 0.12); the newest period only. A share that the numbers show to be of a segment, a product or
+  another part of the revenue has the benchmark :data:`PART_OF_REVENUE` (#3086, :func:`_of_a_part`). A share above 1
+  is left out (counted), never guessed at.
 
 Numbers as displayed (``number``): the transformation formats of the dot-decimal and comma-decimal kinds and the
 zero dash; another format is left out (counted). A fact marked nil is left out.
@@ -30,6 +32,13 @@ SHARE_CONCEPT = "ConcentrationRiskPercentage1"
 CUSTOMER_AXIS = "MajorCustomersAxis"
 TYPE_AXIS = "ConcentrationRiskByTypeAxis"
 BENCHMARK_AXIS = "ConcentrationRiskByBenchmarkAxis"
+#: The benchmark of a share that is of a part of the company's revenue (:func:`_of_a_part`).
+PART_OF_REVENUE = "part of revenue"
+#: Axes that may name the part of the revenue a customer's share is of.
+BASE_AXES = (*AXES, "SubsegmentsAxis", "CounterpartyNameAxis")
+RANGE_AXIS, ENTITY_AXIS = "RangeAxis", "LegalEntityAxis"
+#: Shares are tagged as displayed, to a percent or a tenth of one.
+SHARE_ROUNDING = 0.0101
 # A segment may carry a second dimension saying it is an operating segment (PG, PLD, TJX, NEE; #400 WP4), and an
 # IFRS 20-F reports in its own currency (SAP in EUR), so the currency is the fact's unit and not always USD.
 CONSOLIDATION_AXIS = "ConsolidationItemsAxis"
@@ -235,6 +244,61 @@ def customer_facts(html: str) -> list[dict]:
     return rows
 
 
+def _plain(member: str) -> str:
+    """A member's label without the word "segment", which a filer adds in one place and not in another."""
+    return re.sub(r"\s*\bsegments?\b", "", label(member), flags=re.I).strip().lower()
+
+
+def _part_sizes(found, end: date) -> dict[tuple[str, str], float]:
+    """``{(axis, member): its part of the revenue of the year that ended ``end``}`` of the members of :data:`BASE_AXES`
+    whose revenue the document tags, each over the whole of its own concept where that is tagged too."""
+    wholes: dict[str, float] = {}
+    parts: dict[tuple[str, str, str], float] = {}
+    for f, ctx, value in found:
+        concept = local(f["name"])
+        if concept not in REVENUE_CONCEPTS or ctx["end"] != end or not _year_long(ctx):
+            continue
+        dims = [(local(a), m) for a, m in ctx["dims"].items()
+                if not (local(a) == CONSOLIDATION_AXIS and local(m) == OPERATING_SEGMENTS)]
+        if not dims:
+            wholes[concept] = max(wholes.get(concept, 0.0), value)
+        elif len(dims) == 1 and dims[0][0] in BASE_AXES:
+            key = (concept, dims[0][0], _plain(dims[0][1]))
+            parts[key] = max(parts.get(key, 0.0), value)
+    sizes: dict[tuple[str, str], float] = {}
+    for (concept, axis, member), value in parts.items():
+        whole = wholes.get(concept) or max(wholes.values(), default=0.0)
+        if whole > 0:
+            sizes[axis, member] = max(sizes.get((axis, member), 0.0), value / whole)
+    return sizes
+
+
+def _of_a_part(rows: list[dict], found, end: date) -> list[bool]:
+    """Which of ``rows``, the newest period's shares of revenue, are of a part of it (#3086).
+
+    A segment beside the customer says one of two things: the share is of that segment's revenue (Valhi: 26% of
+    Component Products), or it is of the whole and the customer buys from that segment (Argan). The numbers tell them
+    apart, for every share of that segment at once: a share of the whole is no bigger than the segment itself, one
+    customer has no two shares of the whole, and the customers' shares do not pass 100% together. What the numbers leave
+    open stays a share of revenue. The top of a range ("up to 88%") and a share of another legal entity's revenue are
+    none."""
+    sizes = _part_sizes(found, end)
+    bases = [{(a, _plain(m)) for a, m in r["dims"].items() if a in BASE_AXES} for r in rows]
+    parts: set[tuple[str, str]] = set()
+    biggest: dict[str, float] = {}
+    for r, of in zip(rows, bases):
+        parts |= {b for b in of if r["share"] > sizes.get(b, 1.0) + SHARE_ROUNDING}
+        for o, other in zip(rows, bases):
+            if o["member"] == r["member"] and abs(o["share"] - r["share"]) > SHARE_ROUNDING and of and other != of and other:
+                parts |= of - other
+        if of:
+            biggest[r["member"]] = max(biggest.get(r["member"], 0.0), r["share"])
+    if sum(biggest.values()) > 1 + SHARE_ROUNDING * len(biggest):
+        parts = set().union(*bases)
+    return [bool(of & parts) or ENTITY_AXIS in r["dims"] or local(r["dims"].get(RANGE_AXIS)) == "MaximumMember"
+            for r, of in zip(rows, bases)]
+
+
 def _customers(found, counts) -> list[dict]:
     rows = []
     for f, ctx, value in found:
@@ -250,12 +314,16 @@ def _customers(found, counts) -> list[dict]:
             counts["share_over_one"] = counts.get("share_over_one", 0) + 1
             continue
         rows.append({"customer": label(customer), "member": customer, "benchmark": _benchmark(dims.get(BENCHMARK_AXIS)),
-                     "share": value, "period_start": ctx["start"], "period_end": ctx["end"]})
+                     "dims": dims, "share": value, "period_start": ctx["start"], "period_end": ctx["end"]})
     if not rows:
         return []
     newest = max(r["period_end"] for r in rows)
+    rows = [r for r in rows if r["period_end"] == newest]
+    of_revenue = [r for r in rows if r["benchmark"] == "revenue"]
+    for r, part in zip(of_revenue, _of_a_part(of_revenue, found, newest)):
+        r["benchmark"] = PART_OF_REVENUE if part else "revenue"
     out: dict[tuple, dict] = {}
-    for r in rows:
-        if r["period_end"] == newest:
-            out.setdefault((r["member"], r["benchmark"]), r)
+    # A share without a segment beside it first: it is the whole's when a segment's share stands beside it.
+    for r in sorted(rows, key=lambda r: any(a in BASE_AXES for a in r["dims"])):
+        out.setdefault((r["member"], r["benchmark"]), {k: v for k, v in r.items() if k != "dims"})
     return sorted(out.values(), key=lambda r: (r["customer"], r["benchmark"] or ""))
