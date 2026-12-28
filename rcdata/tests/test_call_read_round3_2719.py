@@ -439,3 +439,39 @@ def test_a_risk_that_goes_on_is_new_only_with_a_recent_start():
     got = check(said=said, risks=[{**row, "since": "first told now"}, row, {**row, "quote": second, "since": "this quarter"}])["risks"]
     assert [r["new"] for r in got] == [True, False, False]
     assert all("since" not in r for r in got)
+
+
+def guide(quote: str, **item) -> dict | None:
+    got = check(said=quote, guide=[{"metric": "sales", "period": "FY2026", "unit": "%", "source": "T0", "quote": quote, **item}])["guide"]
+    return got[0] if got else None
+
+
+@pytest.mark.parametrize(("quote", "metric", "low", "unit", "says"), [
+    ("Sales are expected to approximate 3.0 billion pounds of copper for the year.", "copper sales", 3.0, "USD billion", "billion pounds"),
+    ("We see a path to be a 4.5-billion-to-5-billion-pound-a-year copper producer.", "copper production", 4.5, "USD billion", "billion pounds"),
+    ("Our production volume will reach approximately 730 million gallons annually.", "volume", 730, "USD million gallons", "million gallons"),
+    ("We expect Q4 fully diluted share count of 5.44 billion.", "fully diluted share count", 5.44, "USD billion", "billion shares"),
+    ("We expect copper sales of $3.0 billion on 700 million pounds.", "copper sales", 3.0, "USD billion", "USD billion"),
+    ("Unit net cash costs are expected to average $1.90 per pound of copper.", "unit costs", 1.9, "USD per pound", "USD per pound"),
+])
+def test_what_a_company_weighs_or_counts_is_no_money(quote, metric, low, unit, says):
+    """FCX, ANDE and INTC, 28 Dec 2026: seven copper guides stood on the card as "3 USD billion"."""
+    got = guide(quote, metric=metric, low=low, high=low, unit=unit)
+    assert got is not None and (got["low"], got["unit"]) == (low, says)
+
+
+@pytest.mark.parametrize(("quote", "low", "high", "words", "says"), [
+    ("CES now expects revenue growth of low 20s, up from our prior guide of 20%.", 20, 20, "low 20s", "low 20s"),
+    ("DPT continues to expect revenue growth of low double digits.", 10, 10, "low double digits", "low double digits"),
+    ("Growth should be high single digits for next year.", 7, 9, "", "high single digits"),
+    ("Gross margin will be in the high 30s to the low 40s.", 38, 42, "", "high 30s to the low 40s"),
+])
+def test_a_level_told_in_words_is_shown_in_words(quote, low, high, words, says):
+    """GE, 28 Dec 2026: "low 20s" stood on the card as 20 %, and five guides in words were dropped."""
+    got = guide(quote, low=low, high=high, words=words)
+    assert got is not None and (got["low"], got["high"], got["words"]) == (None, None, says)
+
+
+def test_a_figure_beside_a_level_in_words_stays():
+    got = guide("We expect high single-digit growth, about 8% for the year.", low=8, high=8)
+    assert got is not None and (got["low"], got["high"]) == (8, 8)

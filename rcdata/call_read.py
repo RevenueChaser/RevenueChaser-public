@@ -52,7 +52,7 @@ from datetime import date
 PROMPT_VERSION = "earnings.call-5"
 #: The version of the rules that keep or drop an item, here and in ``against_read``; an answer holds it in ``checked``
 #: (#2790). Raise it with every such change: the prompt's version does not move with the check. No value: before 2.
-CHECK_VERSION = 3
+CHECK_VERSION = 4
 
 #: The line a message carries when no release is paired (#1931). It is not a numbered source, so nothing cites it.
 NO_RELEASE_NOTE = ("Note: no release is given for this quarter. Never write a reported figure, a prior-year "
@@ -374,6 +374,14 @@ _HAS_BASIS = re.compile(r"margin|expens|income|earnings|\beps\b|ebitda|\btax|pro
 _BASIS_HEAD = re.compile(r"\W*(?:non-)?gaap\W*(?:\d\W*)?$|(?!.*\b(?:not|no|reconcil\w*|provid\w*)\b)(?=.{0,40}\bgaap\b).{0,60}\b(?:guidance|outlook)\W*$", re.I)
 #: "One to two points of margin": a small figure written as a word.
 _WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+#: A level told in words only ("low double digits", "low 20s", "mid- to high-single-digit"): a figure beside it is the model's.
+_ONE_LEVEL = (r"(?:very )?(?:low|mid|middle|high|upper)(?:er)?(?:(?:-| )*(?:to|and|or|–)(?:-| )*(?:low|mid|middle|high|upper))?"
+              r"(?:-| )+(?:(?:single|double|triple)(?:-| )digits?|teens|(?:twent|thirt|fort|fift)ies|\d0s)\b")
+_LEVEL_WORDS = re.compile(rf"\b{_ONE_LEVEL}(?: (?:to|or) (?:the )?{_ONE_LEVEL})?", re.I)
+#: What a company counts or weighs, right behind a figure and its scale ("3.0 billion pounds of copper"): no money.
+_COUNTED = re.compile(r"(?:-| )*(?:(?:thousand|million|billion)-to-[\d.,]+-)?(?:(thousand|million|billion|trillion)(?:-| )+)?(shares|pounds?|ounces|barrels|tons|tonnes|gallons|bushels|carats)\b", re.I)
+_MONEY = re.compile(r"^(?:[A-Z]{3}\b|[$€£])\s*")
+_SHARE_COUNT = re.compile(r"\bshares? (?:count|outstanding)\b", re.I)
 _WORD_FIGURE = re.compile(rf"\b({'|'.join(_WORDS[1:])})\b(?= (?:to|or|and) (?:{'|'.join(_WORDS[1:])})\b| (?:(?:percentage|basis|full) )?points?\b| percent\b)", re.I)
 #: A word a release's file breaks in two ("Pu rified"), whose quote the model writes whole, or the blank it leaves before a comma.
 _IN_LETTERS = re.compile(r"(?<=[A-Za-z]) (?=[A-Za-z])|(?<=\w) (?=[,;]\s)")
@@ -1003,6 +1011,11 @@ def _guide_ends(item: dict, src: dict[str, tuple[str, str]]) -> dict:
     into the other one: a sentence denies a bound in more ways than a pattern knows."""
     quote, low, high = item["quote"], item["low"], item["high"]
     out = dict(item)
+    if (said := _LEVEL_WORDS.search(quote)) and (low, high) != (None, None):
+        first = _figure(abs(low if low is not None else high), quote)
+        if first is None and not numbers_written([low, high], quote, item["unit"]) or first and said.start() < first.start() < said.end():
+            return {**out, "low": None, "high": None, "spread": None, "spread_unit": "",
+                    "words": item["words"] if _LEVEL_WORDS.search(item["words"]) and quoted(item["words"], quote) else said[0]}
     if (low is None) != (high is None):
         only = high if low is None else low
         said_end = one_end(only, quote, item["unit"])
@@ -1025,10 +1038,24 @@ def _guide_ends(item: dict, src: dict[str, tuple[str, str]]) -> dict:
         heads = [t for n in range(at - 12, at) if _BASIS_HEAD.match(t := src.get(f"R{n}", ("", ""))[1])]
         basis_said = item["metric"] if _ADJUSTED.search(item["metric"]) or _GAAP.search(item["metric"]) else quote if _NON_GAAP.search(quote) or _GAAP.search(quote) else " ".join(heads)
         out["basis"] = "unspecified" if not basis_said or _GAAP.search(basis_said) else "adjusted"
-    figure = _figure(low, quote) if low is not None else None
-    if figure and re.match(r"\s*(?:(?:million|billion) )?shares\b", quote[figure.end():], re.I) and not re.search(r"[$€£]\s*$", quote[:figure.start()]):
-        out["unit"], out["currency"] = f"{re.sub(r'^[A-Z]{3}|[$€£]|shares', '', item['unit']).strip()} shares".strip(), ""
-    return out
+    return _counted(out, item["metric"], low if low is not None else high)
+
+
+def _counted(item: dict, name: str, value: float | None) -> dict:
+    """``item`` with the unit of what its quote counts, where the model gave money: "3.0 billion pounds of copper" is no
+    "USD billion", and neither is a share count without a word behind it. A money sign before the figure leaves it alone."""
+    quote, unit = item["quote"], item.get("unit") or ""
+    at = _figure(abs(value), quote, unit=unit) if value is not None and _MONEY.match(unit) else None
+    if at is None or re.search(r"[$€£]\s*$", quote[:at.start()]):
+        return item
+    rest = _RANGE_REST.match(quote, at.end())
+    noun = _COUNTED.match(quote, rest.end() if rest else at.end())
+    what = noun[2].lower() if noun else "shares" if _SHARE_COUNT.search(name) and _scale(quote[at.end():]) else ""
+    if not what or "/" in unit or " per " in unit:
+        return item
+    what = "pounds" if what == "pound" else what
+    left = _MONEY.sub("", unit).strip()
+    return {**item, "unit": left if what in left.lower() else f"{left} {what}".strip(), "currency": ""}
 
 
 def _starts_at(item: dict, src: dict[str, tuple[str, str]]) -> dict:
