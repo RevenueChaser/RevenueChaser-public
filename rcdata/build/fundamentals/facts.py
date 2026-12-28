@@ -677,7 +677,8 @@ def _more_than_contracts(facts: dict) -> dict:
     by_year, by_quarter = (any(
         (k := (f.get("start"), fact[1])) in smaller and f["val"] < whole[k][1] * (1 - SIDE_LINE_GAP)
         for fact in read(facts, sec_edgar.CONCEPTS["revenue"][0], "USD").values()
-        for f in ({**fact.info, "val": fact[0]}, fact.info.get("ytd") or {}))      # the ytd of a quarter no report gives
+        # The six or nine months tell of a quarter no report gives; twelve are the year's own business (Bioceres).
+        for f in ({**fact.info, "val": fact[0]}, fact.info.get("ytd") or {}) if f.get("months") != 12)
         for read in (sec_edgar._annual_facts, sec_edgar._quarterly_facts))
     if not by_year and not by_quarter:
         return facts                                   # read from ``Revenues`` already (Pfizer)

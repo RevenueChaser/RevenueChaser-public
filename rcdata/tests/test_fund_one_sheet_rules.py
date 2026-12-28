@@ -393,6 +393,16 @@ def test_a_smaller_quarter_only_the_cumulative_figures_give_counts_as_smaller():
     assert [got[("quarterly", f"2024-{d}")] for d in ("03-31", "06-30", "09-30", "12-31")] == [290, 300, 300, 310]
 
 
+def test_a_smaller_year_is_no_smaller_quarter():
+    # Bioceres: Revenues gives its years, and 6-Ks give the quarters under the contract tag alone. The last quarter would
+    # be the whole year less nine months of the part.
+    def six_k(year, *values):
+        return [{**f, "form": "6-K"} for f in (*_three_quarters(year, *values), _nine_months(year, sum(values)))]
+    contract = [_year(700, 2023), _year(800, 2024), *six_k(2023, 160, 170, 180), *six_k(2024, 190, 200, 200)]
+    got = _by_period({CONTRACT: contract, "Revenues": [_year(900, 2022), _year(1_000, 2023), _year(1_200, 2024)]})
+    assert (got[("annual", "2024-12-31")], got[("quarterly", "2024-12-31")]) == (1_200, 210)
+
+
 def test_a_revenue_a_later_report_restated_does_not_come_back():
     # Cango: the 20-F for 2025 restates 2024 under the contract tag alone; Revenues has the figure of the year before.
     restated = [f for f in PART if f["end"] != "2023-12-31"] + [_year(9_900, 2023, accn="K2024", filed="2025-02-20")]
