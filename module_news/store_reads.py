@@ -35,6 +35,7 @@ The tables (``core/rawstore.py`` owns their columns, ``docs/data_architecture.md
 - ``news_meta`` the board's marks and cursors, ``key`` -> ``value`` as text.
 - ``news_reading`` the hourly reading of the tape (#1234): one row per ``(window_end, field)``, each
   carrying the sentence it came from, written by ``module_news/reading.py``.
+- ``news_reading_second`` the same for an hour that was read again when late headlines came in (#3044).
 """
 from __future__ import annotations
 
@@ -51,6 +52,8 @@ HEADLINES = "news_headlines"
 META = "news_meta"
 #: The hourly reading of the headline flow (#1234): one row per ``(window_end, field)``.
 READING = "news_reading"
+#: The second reading of an hour, beside the first (#3044): the same columns.
+READING_SECOND = "news_reading_second"
 #: The sentiment of each headline (plan v5, avo 12 Dec 2026): one row per ``headline_id``, written by
 #: ``module_news/sentiment_llm.py``.
 SENTIMENT = "news_sentiment"
@@ -183,7 +186,7 @@ def live_events_of_types(start: float, end: float, types, limit: int) -> list[di
 def earnings_week(week_start: str) -> list[dict]:
     """The stored report days of the week beginning ``week_start`` (``YYYY-MM-DD``), by day then ticker.
 
-    The weekly pass empties the table before it writes, so a table holding another week (the pass has not run
+    The pass empties the table before it writes, so a table holding another week (the pass has not run
     since the week turned) answers no rows here and the tab says the week is not built, rather than showing last
     week's days.
     """
@@ -306,26 +309,57 @@ def headlines_newest(published_from: float, limit: int) -> list[dict]:
 
 
 def headlines_in_window(start: float, end: float, limit: int) -> list[dict]:
-    """The stored headlines published inside ``[start, end]``, newest first, at most ``limit``: what
-    ``GET /api/news/headlines`` serves when it is asked for a window instead of the page's ``since`` poll.
-
-    The window is what makes the join of #809 possible — the headlines around a release, not the last 24 hours.
-    The lane and ticker cuts stay with the route, which already owns them in Python (``report.lane``,
-    ``report.x_group``), because they read a row rather than the table.
-    """
+    """The stored headlines published inside ``[start, end]``, newest first, at most ``limit``, whatever their lane:
+    what the hourly reading reads."""
     return _query(f"SELECT {', '.join(API_COLUMNS)} FROM {HEADLINES} "
                   f"WHERE published_at >= ? AND published_at <= ? ORDER BY published_at DESC LIMIT {int(limit)}",
                   [float(start), float(end)])
 
 
+def headlines_held(ends: list[float], span: float) -> dict[float, int]:
+    """``{window_end: number of stored headlines}`` of the windows of ``span`` seconds that end at ``ends``, counted as
+    :func:`headlines_in_window` reads them (both ends included)."""
+    if not ends:
+        return {}
+    rows = _query(f"SELECT w.e AS e, count(h.headline_id) AS n FROM (SELECT unnest(?::DOUBLE[]) AS e) w "
+                  f"JOIN {HEADLINES} h ON h.published_at >= w.e - ? AND h.published_at <= w.e "
+                  f"WHERE h.published_at BETWEEN ? AND ? GROUP BY w.e",
+                  [[float(e) for e in ends], float(span), min(ends) - span, max(ends)])
+    return {float(r["e"]): int(r["n"]) for r in rows}
+
+
+def headline_search(start: float, end: float, limit: int | None, ticker: str | None = None,
+                    around: float | None = None) -> list[dict]:
+    """The rows behind ``GET /api/news/headlines`` with a window: inside ``[start, end]``, without the X rows filed as
+    ``other``, newest first, or, with ``around``, the nearest before and after that second in turn.
+
+    ``ticker`` keeps every row that holds the name in ``tickers`` or in its X check. That is wider than the route's own
+    rule (``report.headline_rows`` applies it to each row), so a search by name passes no ``limit``: a limit here would cut
+    before the name is known (#3062)."""
+    providers = _x_providers()
+    where = f"published_at >= ? AND published_at <= ? AND NOT ({_x_clause(providers)} AND coalesce(kind, '') = 'other')"
+    params: list = [float(start), float(end), *providers]
+    if ticker:
+        where += " AND (upper(coalesce(tickers, '')) LIKE ? OR upper(coalesce(x_check, '')) LIKE ?)"
+        params += [f'%"{ticker}"%'] * 2
+    order = "published_at DESC, headline_id"
+    if around is not None:
+        order = ("row_number() OVER (PARTITION BY published_at > ? ORDER BY abs(published_at - ?), headline_id), "
+                 "abs(published_at - ?), headline_id")
+        params += [float(around)] * 3
+    return _query(f"SELECT {', '.join(API_COLUMNS)} FROM {HEADLINES} WHERE {where} ORDER BY {order}"
+                  + ("" if limit is None else f" LIMIT {int(limit)}"), params)
+
+
 # ── news_reading: the hourly reading (#1234) ──────────────────────────────────────────────────────────────────────
-def readings_since(window_from: float) -> list[dict]:
-    """Every stored reading field whose window ends at or after ``window_from``, newest hour first.
+def readings_since(window_from: float, table: str = READING) -> list[dict]:
+    """Every stored reading field whose window ends at or after ``window_from``, newest hour first; ``table`` is
+    :data:`READING` or :data:`READING_SECOND`.
 
     One row is one field of one hour and carries the sentence it came from (``quote``, ``headline_id``); the
     caller groups them by ``window_end`` (``module_news.reading.api_rows``).
     """
-    return _query(f"SELECT * FROM {READING} WHERE window_end >= ? ORDER BY window_end DESC, field",
+    return _query(f"SELECT * FROM {table} WHERE window_end >= ? ORDER BY window_end DESC, field",
                   [float(window_from)])
 
 
@@ -397,5 +431,5 @@ __all__ = ["DB", "EVENTS", "EARNINGS", "HIGHLIGHT", "HEADLINES", "META", "READIN
            "live_events_in_window", "live_fda_outside_a_day", "live_events_of_types",
            "newest_event_fetch_at", "newest_event_run_at", "earnings_week", "highlight",
            "stored_headline_ids", "stored_heads", "headlines_by_lane", "headlines_newest", "headlines_since",
-           "headlines_for_ticker", "headlines_in_window", "x_headlines_since", "lane_freshness",
+           "headlines_for_ticker", "headlines_in_window", "headline_search", "x_headlines_since", "lane_freshness",
            "readings_since", "reading_window", "newest_reading_window", "headlines_to_score", "sentiment_of"]

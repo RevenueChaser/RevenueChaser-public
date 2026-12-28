@@ -24,7 +24,8 @@ SAME_REPORT_DAYS = 45
 class Evidence(NamedTuple):
     """What the store holds about one calendar row whose day has come."""
     accepted: tuple[datetime, ...] = ()       # New York times of the company's 8-Ks with results, oldest first
-    periodic: tuple[tuple[date, str], ...] = ()     # (filing day, form) of its 10-Q or 10-K of the awaited period, oldest first
+    periodic: tuple[tuple[date, str, datetime | None], ...] = ()   # (filing day, form, UTC time accepted) of its 10-Q or 10-K of
+                                                                   # the awaited period, oldest first
     results: tuple[date, ...] = ()            # the days of its stored results
     listed: date | None = None                # the day up to which its list of filings is complete
     later: tuple[date, str | None] | None = None    # the day and session a second calendar names
@@ -35,6 +36,7 @@ class Decided(NamedTuple):
     session: str | None                       # "premarket", "afterhours", or None when nothing says it
     state: str
     note: str = ""                            # why the day is not the calendar's, or what speaks against it
+    filed_at: datetime | None = None          # when EDGAR accepted the 10-Q or 10-K that gives the day, UTC
 
 
 def traded(moment: datetime) -> tuple[date, bool]:
@@ -89,8 +91,8 @@ def decide(day: date, session: str | None, seen: Evidence, today: date, source: 
         return Decided(own, _session(late), OUT, f"{named} {filed}")
     if result is not None or any(a.date() >= day - timedelta(days=SAME_REPORT_DAYS) for a in seen.accepted):
         return None
-    if own := next(((on, form) for on, form in seen.periodic if on > day), None):
-        return Decided(own[0], None, OUT, f"{named} The {own[1]} was filed on {own[0]}, and no 8-K with results is stored.")
+    if own := next((f for f in seen.periodic if f[0] > day), None):
+        return Decided(own[0], None, OUT, f"{named} The {own[1]} was filed on {own[0]}, and no 8-K with results is stored.", own[2])
     if not seen.accepted or seen.periodic or seen.listed is None or seen.listed <= after:
         return None
     none = f"{named} No 8-K with results, no 10-Q or 10-K and no result is stored since, so nothing says that this report is out."

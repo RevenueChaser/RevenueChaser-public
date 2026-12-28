@@ -763,8 +763,6 @@
     "no_submissions": 0,
     "older_quotes": 0,
     "quote_session": "2026-10-14",
-    "short_refetch_refused": 0,
-    "spy_stale": false,
     "stale_ohlc": 0,
     "stale_submissions": 0
    },
@@ -1121,7 +1119,6 @@
     "spy_missing": false,
     "spy_price": 57.58,
     "spy_sma200": 51.93,
-    "spy_stale": false,
     "stale_ohlc": 0,
     "top_n": 6
    },
@@ -2499,8 +2496,6 @@
     "no_avg_volume": 0,
     "older_quotes": 0,
     "quote_session": "2026-10-14",
-    "short_refetch_refused": 0,
-    "spy_stale": false,
     "stale_ohlc": 0
    },
    "funnel_steps": [
@@ -2627,7 +2622,6 @@
     "spy_missing": false,
     "spy_price": 57.58,
     "spy_sma200": 51.93,
-    "spy_stale": false,
     "stale_ohlc": 0,
     "top_n": 4
    },

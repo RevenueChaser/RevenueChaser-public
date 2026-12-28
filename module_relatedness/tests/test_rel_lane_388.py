@@ -1,5 +1,5 @@
-"""#388 REL lane: the Pending split (D4), a Refresh keeps the last run's ``as_of`` (REL-10), and the peer market reads
-only its window of the stored bars (the prices store since PR 8; D01 from the #379 switch before).
+"""#388 REL lane: the peer market reads only its window of the stored bars (the prices store since PR 8; D01 from the
+#379 switch before).
 
 Offline, temp store; nothing calls DeepSeek or SEC (``build_profiles`` runs with ``use_llm=False`` on a Refresh and is
 replaced on a Fetch).
@@ -20,24 +20,6 @@ from revenuechaser.module_relatedness.tests.test_pure_refresh import _market_pee
 from revenuechaser.module_relatedness.tests.test_relatedness import _prof, _seed_filings
 
 TICKERS = [f"T{i:02d}" for i in range(8)]
-
-
-
-
-# ── D4: Pending = tickers - usable - no_text ────────────────────────────────
-
-
-
-
-
-
-
-
-
-
-# ── REL-10: a Refresh keeps the last run's as_of ────────────────────────────
-
-
 
 
 

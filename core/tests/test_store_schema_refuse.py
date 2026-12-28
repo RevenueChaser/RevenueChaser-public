@@ -49,11 +49,26 @@ class TestSwitch:
 
 
 class TestRefuseWrites:
+    def test_a_newer_stamp_refuses_the_ensure_and_a_write_only_when_the_switch_is_on(self, isolate_rawstore,
+                                                                                    monkeypatch):
+        monkeypatch.delenv("RC_STORE_SCHEMA_REFUSE", raising=False)
+        monkeypatch.delenv("RC_STORE_SCHEMA_OK", raising=False)
+        rawstore.ensure_all_tables()
+        _set_stamp("news", "99")
 
+        monkeypatch.setenv("RC_STORE_SCHEMA_REFUSE", "1")
+        with pytest.raises(rawstore.StoreSchemaMismatch, match="schema stamp is 99"):
+            rawstore.ensure_all_tables()
+        with pytest.raises(rawstore.StoreSchemaMismatch, match="schema stamp is 99"):
+            rawstore.write_rows("news_headlines", [{"headline_id": "refused"}])
+        assert rawstore.count("news_headlines") == 0 and rawstore.schema_stamp("news") == "99"
 
-
-
-
+        monkeypatch.setenv("RC_STORE_SCHEMA_OK", "1")                # a deliberate migration
+        rawstore.write_rows("news_headlines", [{"headline_id": "migrated"}])
+        monkeypatch.delenv("RC_STORE_SCHEMA_REFUSE")
+        monkeypatch.delenv("RC_STORE_SCHEMA_OK")                     # the switch is off by default
+        rawstore.write_rows("news_headlines", [{"headline_id": "off"}])
+        assert rawstore.count("news_headlines") == 2
 
     def test_the_other_files_are_checked_too_and_an_unreadable_stamp_is_named(self, isolate_rawstore, monkeypatch):
         monkeypatch.setenv("RC_STORE_SCHEMA_REFUSE", "1")
@@ -62,7 +77,3 @@ class TestRefuseWrites:
         with pytest.raises(rawstore.StoreSchemaMismatch, match="not a version number"):
             rawstore.ensure_all_tables()
         assert rawstore.store_schema_mismatch()[0]["kind"] == "unreadable"
-
-
-
-

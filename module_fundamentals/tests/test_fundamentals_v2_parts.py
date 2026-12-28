@@ -70,7 +70,7 @@ def test_the_head_carries_the_scan_line_from_the_stored_day_and_funnel(monkeypat
         step("edgar_fetch_failed", "EDGAR read failed", 20, "drop", by_design=False),
         step("shown", "Shown", 1100, "result")]}
     assert report.v2_head_part(payload)["fund-head"]["scan_line"] == (
-        "Data: close of 4 Dec 2025 · 1,100 shown of 5,120 scanned · 20 left out for a data gap")
+        "Data: close of 4 Dec 2025 · 1,100 shown of 5,120 stored · 20 left out for a data gap")
     assert report.v2_head_part({**payload, "funnel_steps": None})["fund-head"]["scan_line"] == ""
 
 

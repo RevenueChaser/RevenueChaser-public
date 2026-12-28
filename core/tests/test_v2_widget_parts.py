@@ -35,6 +35,19 @@ def test_a_catchall_cluster_is_left_out_and_a_missing_figure_sinks():
     assert [r["ticker"] for r in wp.fundamentals({"rows": rows})["fund-top"]["rows"]] == ["NEG", "NONE"]
 
 
+def test_a_cluster_that_is_the_same_at_two_levels_is_one_row_with_the_level_s_word():
+    """#3074: eight refiners stood on Welcome as "120-day cut" and as "250-day cut"; both are group counts."""
+    def group(cut, corr):
+        return {"cut": cut, "cluster_id": cut, "mean_corr": corr, "significant": True, "catchall": False}
+    payload = {"groups": {"250:9": group("250", 0.77), "120:4": group("120", 0.77), "250:7": group("250", 0.6),
+                          "60:1": group("60", 0.5)},
+               "members": [[g, n, True] for g, names in (("250:9", (1, 2, 3)), ("120:4", (3, 2, 1)), ("250:7", (4, 5)),
+                                                         ("60:1", (1, 2, 3, 4, 5))) for n in names]}
+    groups = wp.comovement(payload)["comove-top"]["groups"]
+    assert {k: g["cut_word"] for k, g in groups.items()} == {"120:4": "Medium", "250:7": "Fine", "60:1": "Coarse"}
+    assert list(groups) == ["120:4", "250:7", "60:1"]
+
+
 def test_at_most_twelve_rows_and_the_13f_history_is_left_behind():
     many = {"rows": [{"ticker": f"T{i}", "rs_rating": i} for i in range(40)]}
     assert len(wp.swing(many)["swing-top"]["rows"]) == wp.TOP

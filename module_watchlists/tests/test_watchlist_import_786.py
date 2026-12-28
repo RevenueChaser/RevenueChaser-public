@@ -59,6 +59,13 @@ def test_a_round_trip_keeps_the_order_the_headings_and_the_spelling(text):
     assert tradingview.parse_export(tradingview.dumps(once)) == once
 
 
+def test_a_comma_in_a_heading_does_not_become_a_symbol():
+    """#3071: the export is split at every comma, so "Food, Beverage & Tobacco" read back as a heading and a symbol."""
+    made = [tradingview.Section("Food, Beverage & Tobacco", ["NYSE:KO"])]
+    assert tradingview.parse_export(tradingview.dumps(made)) == [
+        tradingview.Section("Food Beverage & Tobacco", ["NYSE:KO"])]
+
+
 def test_counts_say_what_an_import_would_write():
     assert tradingview.counts(tradingview.parse_export(GROWTH)) == {
         "sections": 3, "symbols": 7, "us_equity": 5, "unsupported": 2}
