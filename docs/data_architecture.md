@@ -2629,7 +2629,9 @@ which gives only the shares that the tag or Compustat's row repeats; the Value C
 profile's customer. Then `debt.note` (#737; `sec_reads/debt_note.py`, prompt and parse
 in `rcdata/sec_debt_note.py`), which the Fundamentals board reads through `core/fundamentals_layer.py`. Then `earnings.call` (#1915; `sec_reads/earnings_call.py`, prompt, parse and check in
 `rcdata/call_read.py`): the newest stored earnings call and its quarter's release, read into fixed fields whose every
-item is checked against the sentence it quotes (`Question.check`); no board shows it before its 30-call audit. Since
+item is checked against the sentence it quotes (`Question.check`); no board shows it before its 30-call audit. A
+transcript can be stored under the company's own name for its quarter, a year below the fiscal calendar's; `rcdata/call_quarter.py`
+says which quarter of the calendar it is, from the quarter's release and the call's opening (#2719). Since
 `earnings.call-5` (#2719) one reading serves the News call card and Earnings Radar's call tone: the guide, at most three
 main numbers against last year, management's reason, the risks, the questions left unclear,
 and management's tone before and in its answers. The code, never the model, writes on each item who said it (`speaker`,

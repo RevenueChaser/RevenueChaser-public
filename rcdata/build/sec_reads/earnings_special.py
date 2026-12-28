@@ -30,11 +30,12 @@ NOT_READ, NOTHING = "its newest call is not read for what does not repeat", "no 
 def inputs(ciks: list[str]) -> tuple[dict[str, Input], dict[str, str]]:
     calls, whys = earnings_call.inputs(ciks)
     named = {cik: call.accession.partition("+")[0].rpartition(":")[::2] for cik, call in calls.items()}         # (ticker, quarter)
-    days = {(str(r["ticker"]), str(r.get("latest_label") or "").strip().upper()): r
-            for r in (read.fiscal_calendar([t for t, _q in named.values()]) if named else [])}
+    calendars = {str(r["ticker"]): r for r in (read.fiscal_calendar([t for t, _q in named.values()]) if named else [])}
     out = {}
     for cik, call in calls.items():
-        row = days.get(named[cik]) or {}
+        row = calendars.get(named[cik][0]) or {}
+        if call.report_date is None and str(row.get("latest_label") or "").strip().upper() != named[cik][1]:
+            row = {}                                                        # an older call: the calendar has no day of it
         message = call_special.build_user(call.text, earnings_call._day(row.get("latest_period_end")), earnings_call._day(row.get("latest_report_date")))
         out[common.norm_cik(cik)] = Input(accession=":".join(named[cik]), document="", filing_date=None, text=message, messages=(message,),
                                           hash_text=call_special.build_user(call.text), kind="call", form="transcript", report_date=call.report_date)
