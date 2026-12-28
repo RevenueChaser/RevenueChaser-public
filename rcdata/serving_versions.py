@@ -7,7 +7,7 @@ compare in ``dirty.full_rebuild_reason`` and ``serving._copy_live``. ``serving.S
 from __future__ import annotations
 
 # The serving schema of each kind. A change to a kind's tables bumps its number in its own PR (box rule).
-SERVING_SCHEMA_VERSION = {"market": 10, "spine": 13, "ownership": 13}
+SERVING_SCHEMA_VERSION = {"market": 10, "spine": 13, "ownership": 14}
 # market 3: ``economic_event``, UW's economic calendar by snapshot day (``build/uw_economic_calendar.py``), and
 #           ``news_headline``, IBKR's Dow Jones headlines (``build/ibkr_news.py``); #643, avo's D4 of 10 Nov 2026.
 # market 4: ``news_headline`` leaves; headlines live only in the News board's ``boards/news.duckdb`` (avo's option A,
@@ -76,6 +76,8 @@ SERVING_SCHEMA_VERSION = {"market": 10, "spine": 13, "ownership": 13}
 #              (#1891, avo 11 Dec 2026 option A, every quarter). Its own PR, with an ownership backup.
 # ownership 13: ``fund_debt_holding.via_parent_usd``, debt named through a GLEIF parent (#1925); the same build takes
 #           the 13F map and split fixes of #2273 (items 1, 11, 18, 23) and the mixed-series fixes of #2095.
+# ownership 14: ``sec13f_corrected``, the 13F lines the build corrected, as used and as filed, per ticker, quarter and
+#           filer (``build/ownership/serve.py``, #3167, avo 29 Dec 2026). Its own PR, with an ownership backup.
 # spine 2: ``fund``, the SEC fund file's share classes and the ETF rule (``build/spine/sec_tickers_mf.py``).
 # spine 3: ``etf_holdings``, the rotation board's ETFs read whole (``build/spine/etf_holdings.py``).
 # spine 4: ``etf``, the ETF universe from Alpha Vantage and N-CEN (``build/spine/etf.py``, #346).

@@ -368,6 +368,10 @@ STYLE_DIGITS = 10
 FILER_HOLDINGS = [("cik", "TEXT"), ("period", "DATE"), ("ticker", "TEXT"), ("shares", "DOUBLE"), ("value", "DOUBLE"),
                   ("weight", "DOUBLE"), ("rank", "INTEGER")]
 FILER_TOP = 25
+# #3167 (avo, 29 Dec 2026): what the build corrected in a filer's lines of a ticker (``_far_rows``), beside what was
+# filed, so a screen can mark a number that is our reading and not the filing's.
+CORRECTED = [("ticker", "TEXT"), ("period", "DATE"), ("cik", "TEXT"), ("filer_name", "TEXT"), ("how", "TEXT"),
+             ("shares", "DOUBLE"), ("value", "DOUBLE"), ("filed_shares", "DOUBLE"), ("filed_value", "DOUBLE")]
 FAMILY_STOP = {"THE"}                    # a leading word that names no firm
 FAMILY_HOPS = 5                          # parent links followed to a family's root (a cycle stops sooner)
 # #925 (avo, 21 Nov 2026): firm words whose filers are one family even where no filing names the other. The SEC's
@@ -393,7 +397,8 @@ REPORTABLE_GROWTH = 3
 SCHEMAS = {"sec13f_cusip_map": MAP, "sec13f_filer_period": FILER, "sec13f_ticker_period": TICKER,
            "sec13f_periods": PERIODS, "sec13f_filer_breaks": BREAKS, "sec13f_type_holdings": TYPES,
            "sec13f_type_sector": TYPE_SECTOR, "sec13f_type_flow": TYPE_FLOW, "sec13f_filer_style": STYLE,
-           "sec13f_filer_holdings": FILER_HOLDINGS, FILER_TYPE_TABLE: FILER_TYPE, **sec13f_extras.SCHEMAS}
+           "sec13f_filer_holdings": FILER_HOLDINGS, "sec13f_corrected": CORRECTED,
+           FILER_TYPE_TABLE: FILER_TYPE, **sec13f_extras.SCHEMAS}
 TABLES = tuple(SCHEMAS)
 # Each filer's family root as the last derive built it (``_family``): what a per-quarter derive checks its kept
 # quarters against. Not a served table, so not in ``SCHEMAS``.
@@ -1229,6 +1234,7 @@ class OwnershipServe:
             counts["sec13f_type_flow"] = self._type_flow(con, snap)
             counts["sec13f_filer_style"] = self._style(con, ctx.as_of or self.default_as_of())
             counts["sec13f_filer_holdings"] = self._filer_holdings(con)
+            counts["sec13f_corrected"] = self._corrected(con)
             counts.update(sec13f_extras.build(con, _pad_cusips, files))
             if keep is not None:
                 for t in SCHEMAS:
@@ -2114,6 +2120,19 @@ class OwnershipServe:
             SELECT cik, period, NULL, NULL, value, value * 100 / book, NULL FROM rest WHERE value > book * 1e-9
             ORDER BY 1, 2, 7 NULLS LAST""")
         return common.count(con, "sec13f_filer_holdings")
+
+    @staticmethod
+    def _corrected(con: duckdb.DuckDBPyConnection) -> int:
+        """``sec13f_corrected``: per ticker, quarter and filer the lines ``_far_rows`` corrected, summed: ``shares`` and
+        ``value`` as every other table counts them, ``filed_shares`` and ``filed_value`` as the filing had them (the
+        VALUE in dollars, after the filer's factor), and ``how``, each rule that read them (#3167)."""
+        return common.create_table(con, "sec13f_corrected", CORRECTED, """
+            SELECT m.ticker, r.period, r.cik, max(r.filer_name), string_agg(DISTINCT r.how, ', ' ORDER BY r.how),
+                   sum(r.new_shares / coalesce(v.units, 1)), sum(r.new_value),
+                   sum(r.old_shares / coalesce(v.units, 1)), sum(r.old_value)
+            FROM _rowfix r JOIN sec13f_cusip_map m ON m.cusip = r.cusip AND m.period = r.period
+            LEFT JOIN _moved v ON v.cusip = r.cusip AND r.period BETWEEN v.first AND v.last
+            WHERE m.ticker IS NOT NULL GROUP BY m.ticker, r.period, r.cik ORDER BY 1, 2, 3""")
 
     @staticmethod
     def _style(con: duckdb.DuckDBPyConnection, as_of: date) -> int:

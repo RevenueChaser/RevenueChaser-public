@@ -57,7 +57,8 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
                          "sec13f_cusip_map": "ownership/serve", "sec13f_filer_breaks": "ownership/serve",
                          "sec13f_type_holdings": "ownership/serve", "sec13f_type_sector": "ownership/serve",
                          "sec13f_type_flow": "ownership/serve", "sec13f_filer_style": "ownership/serve",
-                         "sec13f_filer_holdings": "ownership/serve", "sec13f_filer_type": "ownership/serve",
+                         "sec13f_filer_holdings": "ownership/serve", "sec13f_corrected": "ownership/serve",
+                         "sec13f_filer_type": "ownership/serve",
                          **{t: "ownership/serve" for t in ("sec13f_option_exposure", "sec13f_filer_options",
                                                            "sec13f_prn_par", "sec13f_reported_by",
                                                            "sec13f_late_reveals", "sec13f_option_holders",
@@ -79,7 +80,8 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
 KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_periods", "sec13f_cusip_map",
                                                "sec13f_filer_breaks", "sec13f_type_holdings",
                                                "sec13f_type_sector", "sec13f_type_flow", "sec13f_filer_style",
-                                               "sec13f_filer_holdings", "sec13f_filer_period", "sec13f_filer_type",
+                                               "sec13f_filer_holdings", "sec13f_corrected", "sec13f_filer_period",
+                                               "sec13f_filer_type",
                                                "sec13f_option_exposure", "sec13f_filer_options", "sec13f_prn_par",
                                                "sec13f_reported_by", "sec13f_late_reveals",
                                                "sec13f_option_holders", "sec13f_prn_holders",
@@ -1491,6 +1493,21 @@ def filer_holdings_13f(cik: str) -> list[dict]:
         return []
     return _rows("sec13f_filer_holdings", "SELECT * FROM sec13f_filer_holdings WHERE ltrim(cik, '0') = ? "
                  "ORDER BY period, rank NULLS LAST", [bare], missing_table_ok=True)
+
+
+def corrected_13f(tickers: Iterable[str] | None = None, cik: str | None = None, start=None) -> list[dict]:
+    """``sec13f_corrected`` rows (#3167): per ticker, quarter and filer the lines the build corrected, as used and as
+    filed; of ``tickers``, one filer (``cik``, leading zeros ignored) and the quarters from ``start`` on (None: every
+    one). By ticker, period and CIK. A store built before the table existed gives no rows."""
+    wanted = _tickers(tickers)
+    if wanted == []:
+        return []
+    sql, params = _where(wanted, "period", start, None)
+    if cik is not None:
+        sql += " AND ltrim(cik, '0') = ?"
+        params = [*params, str(cik).strip().lstrip("0")]
+    return _rows("sec13f_corrected", f"SELECT * FROM sec13f_corrected{sql} ORDER BY ticker, period, cik", params,
+                 missing_table_ok=True)
 
 
 def fund_swap_exposure(tickers: Iterable[str]) -> list[dict]:
