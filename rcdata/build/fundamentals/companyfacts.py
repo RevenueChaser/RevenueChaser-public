@@ -223,8 +223,10 @@ class CompanyFacts:
         pending = [p for p in pending if p not in taken]
         # A raw file is the resume marker, so a re-read a stopped or raw-only run left untyped is neither due nor
         # new again: type it here, with no request (#659). The same for a company whose own answer is gone today (404)
-        # and whose report a co-filer's facts held (#2743).
-        untyped = [r for c in companies if (r := _untyped(c)) and r not in out]
+        # and whose report a co-filer's facts held (#2743), and for a company that is no stock of ours any more: its rows
+        # are still served, and stayed as an older rule wrote them (#3186: 104 rows of five companies).
+        held = (p.name[4:] for p in sorted(common.parquet_dir(NAME).glob("cik=*")))
+        untyped = [r for c in dict.fromkeys([*companies, *held]) if (r := _untyped(c)) and r not in out]
         out += untyped
         ctx.notes.append(f"{len(due)} companies filed a statement, {min(len(new), NEW_PER_RUN)} new companies read"
                          + (f", {len(new) - NEW_PER_RUN} new left for the next run" if len(new) > NEW_PER_RUN else "")

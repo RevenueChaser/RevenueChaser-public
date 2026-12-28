@@ -238,6 +238,24 @@ def test_a_hole_between_the_successors_own_quarters_is_filled(monkeypatch):
         con.close()
 
 
+def test_a_cost_the_rule_took_off_is_no_hole_to_fill(monkeypatch):
+    """#3186 (Summit Midstream, 2024): the successor's cost line is one part of the cost, so its margin is not served; the
+    predecessor's report of the same quarter must not bring it back. A quarter the successor has nothing of is filled."""
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
+    march, june, q = date(2024, 3, 31), date(2024, 6, 30), "quarterly"
+    own = [{**_row(XOM_NEW, "revenue", d, 101.0, q), "filed": date(2025, 8, 11)} for d in (date(2023, 9, 30), june)]
+    old = [{**_row(XOM_OLD, f, d, v, q), "filed": date(2024, 8, 9)} for d in (march, june)
+           for f, v in (("revenue", 119.0), ("cost_of_revenue", 30.0), ("gross_profit", 89.0), ("net_income", 5.0))]
+    con = _con(served=own, staged=own + old)
+    try:
+        tables._predecessor_facts(con)
+        got = con.execute("SELECT period_end, field FROM fundamental_fact WHERE cik = ? AND field <> 'revenue' "
+                          "ORDER BY ALL", [XOM_NEW]).fetchall()
+        assert got == [(march, "cost_of_revenue"), (march, "gross_profit"), (march, "net_income"), (june, "net_income")]
+    finally:
+        con.close()
+
+
 def test_a_company_with_no_pair_is_left_exactly_as_it_was(monkeypatch):
     monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {})
     con = _con(served=[_row("789019", "revenue", date(2025, 6, 30), 281_000.0)], staged=[])

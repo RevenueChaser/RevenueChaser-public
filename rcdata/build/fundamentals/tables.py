@@ -18,7 +18,8 @@ from .. import dirty as dirty_set
 from .. import ticker_history
 from ..spine import iso3166
 from . import (KIND, av_earnings, cik_moves, common, companyfacts, differences, earnings, estimates, facts, filings,
-               finnhub_earnings, fsds, fx_rates, recommendation, segment_split, transcripts, uw_frozen, wrds_fund, yf_earnings)
+               finnhub_earnings, fsds, fx_rates, partial_cost, recommendation, segment_split, transcripts,
+               uw_frozen, wrds_fund, yf_earnings)
 
 NAME = "fundamentals/tables"
 #: ``ctx.pending`` key: the tickers this build serves no annual figure (for ``annual_figures_lost``).
@@ -357,6 +358,9 @@ def _predecessor_facts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     that goes on reporting as a subsidiary adds nothing, and only where the successor has no period within
     ``wrds_fund.PERIOD_DAYS``.
 
+    **A cost of revenue is no hole** where the successor has the period's revenue: ``partial_cost`` took it, and the gross
+    profit derived from it, off as one part of the cost (#3186: Summit Midstream got four such rows of 2024 back).
+
     A dirty build reaches here only for a dirty successor, because a changed predecessor partition marks its
     successor dirty (``common.dirty_ciks``), whose rows were just cleared and rebuilt above; and a dirty successor
     marks its predecessors dirty (#2126), so their rows are in the staging this reads.
@@ -386,7 +390,11 @@ def _predecessor_facts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
           AND (s.earliest IS NULL OR f.period_end < s.earliest OR f.filed < w.first_filed)
           AND NOT EXISTS (SELECT 1 FROM fundamental_fact o
                           WHERE o.cik = m.cik AND o.field = f.field AND o.period_type = f.period_type
-                            AND abs(date_diff('day', o.period_end, f.period_end)) <= {wrds_fund.PERIOD_DAYS})""")
+                            AND abs(date_diff('day', o.period_end, f.period_end)) <= {wrds_fund.PERIOD_DAYS})
+          AND NOT (f.field IN {('gross_profit', *partial_cost.COST_FIELDS)} AND EXISTS (
+                   SELECT 1 FROM fundamental_fact o
+                   WHERE o.cik = m.cik AND o.field = 'revenue' AND o.period_type = f.period_type
+                     AND abs(date_diff('day', o.period_end, f.period_end)) <= {wrds_fund.PERIOD_DAYS}))""")
     con.execute("DROP TABLE _predecessor")
     return common.count(con, "fundamental_fact") - before
 

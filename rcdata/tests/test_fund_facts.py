@@ -735,6 +735,19 @@ def test_a_re_read_a_raw_only_run_left_untyped_is_typed_by_the_next_run_with_no_
                 "AND field = 'revenue' AND period_type = 'quarterly'") == [(fx.Q27,)]
 
 
+def test_a_company_that_left_the_universe_is_typed_again_by_a_new_rule(sec, monkeypatch):
+    """#3186: 104 rows of five companies stayed as an older rule wrote them, because only today's stocks were retyped."""
+    _answers(sec)
+    fx.run(companyfacts.NAME, mode="backfill", to="2026-10-26")
+    fx.spine(rows=[c for c in fx.COMPANIES if c["cik"] != "46619"])
+    monkeypatch.setattr(sec_edgar, "EXTRACT_VERSION", sec_edgar.EXTRACT_VERSION + 1)
+    sidecar = companyfacts.common.parquet_dir(companyfacts.NAME) / "cik=46619" / "extract_version"
+    asked = len(sec.calls("CIK0000046619"))
+    fx.run(companyfacts.NAME, "2026-10-28")
+    assert sidecar.read_text() == str(sec_edgar.EXTRACT_VERSION)
+    assert len(sec.calls("CIK0000046619")) == asked
+
+
 @pytest.fixture
 def cf_paths(tmp_path, monkeypatch):
     raw, parquet = tmp_path / "raw", tmp_path / "parquet"
