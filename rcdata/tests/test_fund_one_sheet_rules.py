@@ -1,8 +1,10 @@
-"""Five extraction rules counted on the SEC facts of 7,223 filers (25 Dec 2026). Every test holds the case the rule must
+"""Extraction rules counted on the SEC facts of 7,223 filers (25 Dec 2026). Every test holds the case the rule must
 leave alone beside the one it changes: alone, such a case passes on the merge-base too."""
 from __future__ import annotations
 
 from datetime import date
+
+import pytest
 
 from revenuechaser.rcdata.build.fundamentals import facts
 
@@ -69,6 +71,141 @@ def test_ifrs_borrowings_and_short_term_borrowings_are_never_added():
     assert debt(28_729, 682) == 28_729                                         # Novartis: the short part of the whole
 
 
+# ── #3119, #3154: a debt line left out or counted twice, proven by the filer's own figures ──────────────────────
+
+LOANS, SHORT, PORTION = "LongtermBorrowings", "ShorttermBorrowings", "CurrentPortionOfLongtermBorrowings"
+BONDS = "NoncurrentPortionOfNoncurrentBondsIssued"
+BONDS_NOW = "CurrentBondsIssuedAndCurrentPortionOfNoncurrentBondsIssued"
+FINANCING, LEASES = "LiabilitiesArisingFromFinancingActivities", "LeaseLiabilities"
+# NTR 2025: the current portion is neither in the long-term nor in the short-term line.
+NUTRIEN = {LOANS: 9_350, SHORT: 873, PORTION: 513, "Borrowings": 9_863, LEASES: 1_283, FINANCING: 12_019}
+
+
+def _debt(taxonomy: str, lines: dict[str, float]) -> float:
+    one = lambda val: [_at(val, "2024-12-31", "F24", "2025-04-20", "20-F", "FY")]
+    return _rows({"Assets": one(9_000_000), **{tag: one(val) for tag, val in lines.items()}},
+                 taxonomy)[("total_debt", "annual", "2024-12-31")]["value"]
+
+
+@pytest.mark.parametrize("lines, debt", [
+    # TSM 2024 (bn TWD x 1,000): the bonds and the current portion, which holds the bonds' own, close with the leases.
+    ({LOANS: 31_824, PORTION: 59_858, BONDS: 926_604, BONDS_NOW: 57_148, LEASES: 31_804, FINANCING: 1_050_091},
+     1_018_286),
+    # TSM 2020: both current lines are 2,600; one of them is added, not two.
+    ({LOANS: 1_968, SHORT: 88_559, PORTION: 2_600, BONDS: 254_105, BONDS_NOW: 2_600, LEASES: 22_389,
+      FINANCING: 369_620}, 347_232),
+    # TSM 2023: nothing closes, but 913,900 of bonds cannot be inside loans of 4,383.
+    ({LOANS: 4_383, PORTION: 9_293, BONDS: 913_900, BONDS_NOW: 6_998, LEASES: 31_492, FINANCING: 986_359}, 927_576),
+    (NUTRIEN, 10_736),
+    # Eni 2016: no financing figure; the two lines served and the portion are its Borrowings.
+    ({LOANS: 20_564, SHORT: 3_396, PORTION: 3_279, "Borrowings": 27_239}, 27_239),
+    # RELX 2020: Borrowings = long-term + portion; the short-term line may be inside the portion and is not added.
+    ({LOANS: 6_276, SHORT: 307, PORTION: 847, "Borrowings": 7_123}, 7_123),
+    # Equinor 2018: the same, closing on the financing figure; its Borrowings is a smaller total of another note.
+    ({LOANS: 23_264, SHORT: 1_322, PORTION: 2_463, "Borrowings": 24_212, LEASES: 432, FINANCING: 25_725}, 25_727),
+    # SQM 2017: Borrowings is the short-term loans only, the bonds are above it.
+    ({LOANS: 0, "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings": 164, "Borrowings": 164,
+      BONDS: 1_040}, 1_204),
+    # TSM 2025: no financing figure; the current bonds are inside the portion, so it is debt.
+    ({LOANS: 39_800, PORTION: 136_926, BONDS: 856_200, BONDS_NOW: 135_806, LEASES: 33_000}, 1_032_926),
+    # ChipMOS 2025 and AUO 2017: Borrowings is the long-term loans, the short-term ones are a line of their own.
+    ({LOANS: 9_870, SHORT: 2_706, PORTION: 2_895, "Borrowings": 12_765, LEASES: 1_000, FINANCING: 16_491}, 15_471),
+    ({LOANS: 102_453, SHORT: 3_424, PORTION: 8_155, "Borrowings": 110_608, FINANCING: 114_871}, 114_032),
+])
+def test_ifrs_debt_lines_left_out_are_added_when_the_filers_figures_prove_them(lines, debt):
+    assert _debt("ifrs-full", lines) == debt
+
+
+@pytest.mark.parametrize("lines, debt", [
+    # GSK 2018 and DEO June 2025: Borrowings is net of cash, the two lines are the debt.
+    ({LOANS: 20_271, SHORT: 5_793, "Borrowings": 21_621, FINANCING: 25_902}, 26_064),
+    ({LOANS: 20_820, SHORT: 2_928, "Borrowings": 21_854, LEASES: 653, FINANCING: 24_054}, 23_748),
+    # BRF 2024: the short-term line is the current portion.
+    ({LOANS: 19_510, SHORT: 1_230, PORTION: 1_230, "Borrowings": 20_740}, 20_740),
+    # The two lines are Borrowings already; a portion of 8 is inside the tolerance and proves nothing.
+    ({LOANS: 60_000, SHORT: 36_267, PORTION: 8, "Borrowings": 96_270}, 96_267),
+    # The portion may be inside the short-term line and nothing says it is not.
+    ({LOANS: 4_160, SHORT: 12_190, PORTION: 1_750, "Borrowings": 5_910}, 16_350),
+    # Bonds above the loans, but the sum would pass the filer's own figure: they overlap.
+    ({LOANS: 500, BONDS: 700, FINANCING: 1_000}, 500),
+    # Nouveau Monde 2020: the "portion" is the whole of its Borrowings.
+    ({LOANS: 1_100, PORTION: 1_793, "Borrowings": 1_793}, 1_100),
+    # Kamada June 2023: the "portion" is another payable (its first report tags the same amount as leases).
+    ({LOANS: 10_741, SHORT: 4_444, PORTION: 25_077}, 15_185),
+    # PLDT 2019: the two lines are Borrowings; the portion on top comes within 0.1 % of the financing figure by chance.
+    ({LOANS: 172_834, SHORT: 19_722, PORTION: 19_722, "Borrowings": 192_556, FINANCING: 212_099}, 192_556),
+    # The same with a current bond line of that size instead.
+    ({LOANS: 172_834, SHORT: 19_722, BONDS_NOW: 19_722, "Borrowings": 192_556, FINANCING: 212_099}, 192_556),
+    # A portion without a note and without current bonds inside it is not added to the bonds, nor one of another size.
+    ({LOANS: 39_800, PORTION: 136_926, BONDS: 856_200}, 896_000),
+    ({LOANS: 39_800, PORTION: 136_926, BONDS: 856_200, BONDS_NOW: 140_000}, 896_000),
+    ({LOANS: 39_800, PORTION: 136_926, BONDS: 856_200, BONDS_NOW: 1_000}, 896_000),
+    # A short-term line that may be inside the portion: so small that the financing figure does not tell, as large as
+    # the leases that are the difference, or too large to be a line of its own.
+    ({LOANS: 100_000, SHORT: 1_500, PORTION: 8_000, "Borrowings": 108_000, FINANCING: 110_000}, 108_000),
+    ({LOANS: 100_000, SHORT: 3_500, PORTION: 8_000, "Borrowings": 108_000, LEASES: 4_000, FINANCING: 112_000}, 108_000),
+    ({LOANS: 100_000, SHORT: 10_000, PORTION: 20_000, "Borrowings": 120_000, FINANCING: 125_000}, 120_000),
+    # TNL 2024: the financing figure is far above the three loan lines, so it does not say which of them overlap.
+    ({LOANS: 4_843, SHORT: 1_076, PORTION: 4_188, "Borrowings": 9_031, LEASES: 5_261, FINANCING: 24_662}, 9_031),
+    # Kamada's payable beside a financing figure with room for it.
+    ({LOANS: 10_741, SHORT: 4_444, PORTION: 25_077, FINANCING: 50_000}, 15_185),
+    # The sum is Borrowings within the tolerance: the short-term line is not taken out for the portion.
+    ({LOANS: 100_000, SHORT: 150, PORTION: 100, "Borrowings": 100_180}, 100_150),
+    # RELX's lines without its Borrowings: a smaller short-term line alone does not show what it is part of.
+    ({LOANS: 6_276, SHORT: 307, PORTION: 847}, 6_583),
+])
+def test_ifrs_debt_stays_where_nothing_proves_a_line_left_out(lines, debt):
+    assert _debt("ifrs-full", NUTRIEN) == 10_736
+    assert _debt("ifrs-full", lines) == debt
+
+
+def test_a_bond_line_of_another_report_is_not_added_by_its_size():
+    def debt(bonds_report):
+        one = lambda val, *report: [_at(val, "2024-12-31", *(report or ("F24", "2025-04-20")), "20-F", "FY")]
+        return _rows({"Assets": one(9_000), LOANS: one(100), BONDS: one(700, *bonds_report)},
+                     "ifrs-full")[("total_debt", "annual", "2024-12-31")]["value"]
+    assert debt(("F24", "2025-04-20")) == 800
+    assert debt(("F25", "2026-04-20")) == 100
+
+
+def test_a_current_portion_inside_both_us_gaap_lines_is_counted_once():
+    def debt(combined, current=1_592.9, later=523.6, **more):
+        return _debt("us-gaap", {"LongTermDebt": 1_024.2, "ShortTermBorrowings": 1_592.9, "DebtCurrent": current,
+                                 "LongTermNotesAndLoans": later,
+                                 "DebtLongtermAndShorttermCombinedAmount": combined, **more})
+    twice = 1_024.2 + 1_592.9
+    assert debt(2_116.5, LoansPayableCurrent=500.6) == 2_116.5                 # CSIQ 2021
+    assert debt(2_116.5, later=700, LoansPayableCurrent=500.6) == twice        # the loan may be missing in combined
+    assert debt(2_116.5) == debt(2_116.5, LoansPayableCurrent=300) == twice    # nothing proves an overlap
+    assert debt(2_116.5, current=2_093.5, LoansPayableCurrent=500.6) == twice  # the short line lacks the portion
+    assert debt(1_024.2, NotesPayableCurrent=1_592.9) == twice              # Snail, WMT: combined repeats the long line
+
+
+# ── #3185: a tag one report puts on another line ────────────────────────────────────────────────────────────────
+
+def test_the_figures_of_a_tag_on_another_line_are_not_read():
+    spend = "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"
+    old = ("K2024", "2025-05-12", "20-F", "FY")
+
+    def served(accn):
+        new = (accn, "2026-05-15", "20-F", "FY")
+        rows = _rows({"Assets": [_at(124_408, "2023-12-31", *old), _at(145_230, "2024-12-31", *new)],
+                      "Borrowings": [_at(13_045, "2023-12-31", *old), _at(5_006, "2023-12-31", *new)],
+                      LOANS: [_at(126_381, "2024-12-31", *new)], SHORT: [_at(61_834, "2024-12-31", *new)],
+                      spend: [_year(3_815, 2024, "K2024"), _year(40_087, 2024, accn, filed="2026-05-15")]}, "ifrs-full")
+        # The list names tags, not reports: ADSE's purchases of property are read.
+        assert rows[("capex", "annual", "2024-12-31")]["value"] == 40_087
+        return {k[2]: r["value"] for k, r in rows.items() if k[:2] == ("total_debt", "annual")}
+    assert served("0001213900-26-057891") == {"2023-12-31": 13_045}      # ADSE's: the earlier report's loan stays
+    assert served("0001213900-26-000000") == {"2023-12-31": 5_006, "2024-12-31": 188_215}      # any other is read
+
+
+def test_itub_keeps_the_capital_spending_of_its_earlier_report():
+    spend = [_year(1_833, 2024, "K2024"), _year(46_811, 2024, "0001132597-26-000132", filed="2026-04-28")]
+    rows = _rows({"PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities": spend}, "ifrs-full")
+    assert rows[("capex", "annual", "2024-12-31")]["value"] == 1_833
+
+
 # ── #2902: a balance a later report dates a year too early as well ──────────────────────────────────────────────
 
 def test_a_later_reports_own_balance_under_an_older_day_does_not_replace_that_days_first_report():
@@ -119,6 +256,245 @@ def test_a_year_the_10_k_dates_as_its_last_quarter_becomes_the_year():
     # GoHealth 2019: no figure of the short span is the year's own, so a large last quarter stays a quarter.
     assert without_twins[("revenue", "quarterly", "2025-12-31")]["value"] == 21_865
     assert ("revenue", "annual", "2025-12-31") not in without_twins
+
+
+# ── #2992: a side line tagged as Revenues ───────────────────────────────────────────────────────────────────────
+
+CONTRACT = "RevenueFromContractWithCustomerExcludingAssessedTax"
+
+
+def _revenue(tags) -> dict[str, float]:
+    rows = _rows(tags)
+    return {end[:4]: r["value"] for (field, kind, end), r in rows.items() if (field, kind) == ("revenue", "annual")}
+
+
+@pytest.mark.parametrize("lines", [
+    {"GrossProfit": 86_054, "CostOfRevenue": 12_900},               # GAIA
+    {"OperatingIncomeLoss": -5_046, "CostsAndExpenses": 104_000},   # KOPN's lines
+])
+def test_a_side_line_gives_its_place_to_the_revenue_and_the_older_years_stay(lines):
+    old = {2016: 17_300, 2017: 28_300}
+    # The next 10-K repeats the side line alone, the one after it restates it beside the revenue, without its costs.
+    got = _revenue({"Revenues": [*(_year(v, y) for y, v in old.items()), _year(2_900, 2024), _year(4_500, 2025),
+                                 _year(4_500, 2025, "K2026", filed="2027-02-20"),
+                                 _year(4_600, 2025, "K2027", filed="2028-02-20")],
+                    CONTRACT: [_year(98_954, 2025), _year(98_954, 2025, "K2027", filed="2028-02-20")],
+                    **{t: [_year(v, 2025)] for t, v in lines.items()}})
+    assert got == {"2016": 17_300, "2017": 28_300, "2024": 2_900, "2025": 98_954}
+
+
+def test_the_last_quarter_is_not_the_revenue_of_a_year_less_nine_months_of_a_side_line():
+    nine = {"Revenues": 3_300, CONTRACT: 73_500}      # the 10-Q has no line that says which of the two is the revenue
+    rows = _rows({**{t: [_q(v, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"), _year(year, 2025)]
+                     for (t, v), year in zip(nine.items(), (4_500, 98_954))},
+                  "GrossProfit": [_year(86_054, 2025)], "CostOfRevenue": [_year(12_900, 2025)]})
+    assert rows[("revenue", "quarterly", "2025-12-31")]["value"] == 98_954 - 73_500
+
+
+def test_a_proven_revenue_and_a_quarter_larger_than_the_side_line_stay():
+    # The next 10-K gives another contract figure beside the side line, and no line that proves it.
+    tags = {"Revenues": [_year(4_500, 2025), _year(4_500, 2025, "K2026", filed="2027-02-20"),
+                         _q(20_000, "2025-01-01", "2025-03-31", "Q1", "2025-05-06", "Q1")],
+            CONTRACT: [_year(98_954, 2025), _year(50_000, 2025, "K2026", filed="2027-02-20"),
+                       _q(22_000, "2025-01-01", "2025-03-31", "Q1", "2025-05-06", "Q1")],
+            "GrossProfit": [_year(86_054, 2025)], "CostOfRevenue": [_year(12_900, 2025)]}
+    rows = _rows(tags)
+    assert rows[("revenue", "annual", "2025-12-31")]["value"] == 98_954
+    # A quarter of 20,000 is no part of a side line of 4,500 a year.
+    assert rows[("revenue", "quarterly", "2025-03-31")]["value"] == 20_000
+
+
+WMB = {"OperatingIncomeLoss": 4_350, "CostsAndExpenses": 7_600}      # its own lines add up to Revenues, 11,950
+
+
+@pytest.mark.parametrize("contract, lines, accn", [
+    (14_899, WMB, None),
+    (14_899, {**WMB, "GrossProfit": 5_000, "CostOfRevenue": 9_899}, None),          # both are proven: Revenues stays
+    (14_899, {}, None),                                                             # nothing adds up
+    (11_990, {"GrossProfit": 5_000, "CostOfRevenue": 6_990}, None),                 # 0.3 % apart: the same revenue
+    (25_000, {"OperatingIncomeLoss": 9_000, "CostsAndExpenses": 16_000}, "8K"),     # WTRG: the merger partner's 8-K
+])
+def test_a_larger_contract_figure_alone_does_not_replace_revenues(contract, lines, accn):
+    def revenue(contract, lines, accn=None):
+        tags = {t: [_year(v, 2025, accn)] for t, v in {CONTRACT: contract, **lines}.items()}
+        whole = [_year(v, y) for v, y in ((10_907, 2023), (10_503, 2024), (11_950, 2025))]
+        return _revenue({"Revenues": whole, **tags})["2025"]
+    assert revenue(contract, lines, accn) == 11_950
+    assert revenue(98_954, {"GrossProfit": 86_054, "CostOfRevenue": 12_900}) == 98_954
+
+
+# ── #3120: a quarter tagged with another period's flow, or with the wrong sign ──────────────────────────────────
+
+def _profit(*items, tag="NetIncomeLoss") -> dict[str, float]:
+    rows = _rows({tag: list(items)})
+    return {end: r["value"] for (field, kind, end), r in rows.items() if kind == "quarterly"}
+
+
+def _half(first, second):
+    """The first quarter and the first half of 2026, each from its own report."""
+    return [_q(first, "2026-01-01", "2026-03-31", "Q1", "2026-05-06", "Q1"),
+            _q(first + second, "2026-01-01", "2026-06-30", "Q2", "2026-08-06", "Q2")]
+
+
+def test_a_quarter_that_a_later_report_gives_another_quarters_flow_keeps_its_own():
+    # HRB: the report of July to September 2026 tags that quarter's loss for January to March as well.
+    year = [_q(-241_123, "2025-07-01", "2025-12-31", "H1", "2026-02-03", "Q2"),
+            _q(606_778, "2025-07-01", "2026-03-31", "Q3", "2026-05-06", "Q3"),
+            _q(847_901, "2026-01-01", "2026-03-31", "Q3", "2026-05-06", "Q3")]
+    loss = [_q(-188_478, s, e, "Q1", "2026-11-09", "Q1")
+            for s, e in (("2026-01-01", "2026-03-31"), ("2026-07-01", "2026-09-30"))]
+    got = _profit(*year, *loss)
+    assert (got["2026-03-31"], got["2026-09-30"]) == (847_901, -188_478)
+    # With no other report of the quarter, or one that knows nothing of it (Rekor's shell), the difference is served.
+    nothing = _q(0, "2026-01-01", "2026-03-31", "Q3", "2026-05-06", "Q3")
+    for reports in (year[:2], [*year[:2], nothing]):
+        row = _rows({"NetIncomeLoss": [*reports, *loss]})[("net_income", "quarterly", "2026-03-31")]
+        assert (row["value"], row["derived"], row["first_value"]) == (847_901, True, None)
+
+
+def test_a_year_listed_in_reverse_gives_its_last_quarter_from_that_reports_own_figures():
+    # Energy Focus: the 10-K for 2014 gives the last quarter of 2013 the first one's revenue. The next 10-K restates the
+    # year for a sold business: less the old nine months it is below zero, and a hole would cut the older quarters off.
+    spans = {"Q1": ("2013-01-01", "2013-03-31"), "Q2": ("2013-04-01", "2013-06-30"), "Q3": ("2013-07-01", "2013-09-30"),
+             "Q4": ("2013-10-01", "2013-12-31")}
+    own = [_q(v, *spans[q], q, f"2013-1{i}-01", q)
+           for i, (q, v) in enumerate((("Q1", 4_458), ("Q2", 5_653), ("Q3", 4_827)))]
+    table = [fx._fact(v, spans[q][1], "K2014", "2015-03-12", "10-K", "FY", 2014, spans[q][0])
+             for q, v in (("Q3", 5_653), ("Q4", 4_458))]
+    to_date = [_q(10_111, "2013-01-01", "2013-06-30", "Q2", "2013-11-01", "Q2"),
+               _q(14_938, "2013-01-01", "2013-09-30", "Q3", "2013-12-01", "Q3")]
+    years = [_year(21_533, 2013), _year(9_423, 2013, "K2015", filed="2016-03-10")]
+    got = _profit(*own, *to_date, *table, *years, tag="Revenues")
+    assert got == {"2013-03-31": 4_458, "2013-06-30": 5_653, "2013-09-30": 4_827, "2013-12-31": 6_595}
+
+
+def test_the_years_flow_tagged_for_the_last_quarter_is_not_the_quarter():
+    # TSCO: 1,096.1 m for the year and for 28 September to 27 December 2025.
+    nine = _q(868_680, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3")
+    year = _year(1_096_087, 2025)
+    assert _profit(nine, year, _year(1_096_087, 2025, start="2025-10-01"))["2025-12-31"] == 227_407
+    # Select Water 2016: a year of -1,043 after nine months of -285,359 is wrong itself. Pacira 2014: the year fits.
+    for nine_months, year, quarter in ((-285_359, -1_043, -1_043), (-13_083, -5_165, 7_918)):
+        assert _profit(_q(nine_months, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"), _year(year, 2025),
+                       _year(year, 2025, start="2025-10-01"))["2025-12-31"] == quarter
+    # AMSC's half year ending June 2024 holds the quarter's figure: there the cumulative one is the wrong one.
+    assert _profit(_q(-11_111, "2026-01-01", "2026-03-31", "Q1", "2026-05-06", "Q1"),
+                   *(_q(-2_524, s, "2026-06-30", "Q2", "2026-08-06", "Q2") for s in ("2026-01-01", "2026-04-01")),
+                   )["2026-06-30"] == -2_524
+
+
+def _second(value, accn="Q2", filed="2026-08-06"):
+    return _q(value, "2026-04-01", "2026-06-30", accn, filed, "Q2")
+
+
+def _loss_is_read():
+    """UHAL: a loss of 36,968 tagged without its sign; the half year says it. Beside every case that must stay."""
+    return _profit(*_half(105_598, -36_968), _second(36_968))["2026-06-30"] == -36_968
+
+
+def test_a_sign_that_the_next_report_put_right_stays_right():
+    # DOV: the reports of 2019 tag the tax below zero, those of 2020 above it, but none gives the first quarter again.
+    right = [_second(51_654, "Q2B", "2027-07-22"),
+             _q(84_267, "2026-01-01", "2026-06-30", "Q2B", "2027-07-22", "Q2")]
+    assert _profit(*_half(-32_613, -51_654), _second(-51_654), *right)["2026-06-30"] == 51_654
+    assert _loss_is_read()
+
+
+@pytest.mark.parametrize("quarter, first, second, tag", [
+    (3_100, 2_000, 9_876, "NetIncomeLoss"),                       # restated: no other period's figure
+    (3_000, 3_000, 9_876, "NetIncomeLoss"),                       # equal, but round: 3 m twice is no proof
+    (3_199, 3_199, 9_876, "NetIncomeLoss"),                       # Aptiv: four digits, each in its own report
+    (95_123, 95_123, 98_765, "NetIncomeLoss"),                    # equal, and 4 % from the cumulative figures
+    (43_751, 43_751, -20_000, "Revenues"),                        # Marwynn: a revenue is never below zero
+    (114_193, 114_193, 0, "NetIncomeLoss"),                       # a shell: its cumulative figures say nothing
+    (12_841, 12_841, 9_876, "DepreciationDepletionAndAmortization"),   # Oncotelic: the same charge each quarter
+])
+def test_a_quarter_that_only_differs_from_the_cumulative_figures_stays(quarter, first, second, tag):
+    assert _profit(*_half(first, second), _second(quarter), tag=tag)["2026-06-30"] == quarter
+    assert _loss_is_read()
+
+
+def test_a_quarter_that_another_report_confirms_stays():
+    twice = [_second(105_000), _second(105_598, "Q2B", "2027-08-06")]
+    assert _profit(*_half(105_598, 9_876), *twice)["2026-06-30"] == 105_598
+    assert _loss_is_read()
+
+
+def test_the_quarters_own_report_is_no_copy_of_a_figure_filed_later():
+    first = _q(105_598, "2026-01-01", "2026-03-31", "Q1", "2026-05-06", "Q1")
+    half = _q(105_598 + 71_064, "2026-01-01", "2026-06-30", "Q2", "2026-08-06", "Q2")
+    # The second quarter's own report repeats the first quarter: a copy, by five digits.
+    copied, day = [first, half, _second(105_598)], ("quarterly", "2026-06-30")
+    row = _rows({"NetIncomeLoss": copied})[("net_income", *day)]
+    assert (row["value"], row["derived"], row["first_value"]) == (71_064, True, None)
+    # Abundia: only the operating loss is a copy; the same report gives the figure as the net loss, so it is reported.
+    row = _rows({"OperatingIncomeLoss": copied, "NetIncomeLoss": [first, half, _second(71_064)]})[("net_income", *day)]
+    assert (row["value"], row["derived"], row["first_value"]) == (71_064, False, 71_064)
+    # IOVA: it gives 91,935, and only a report of the next year gives the first quarter that figure too.
+    later = _q(91_935, "2026-01-01", "2026-03-31", "Q1B", "2027-05-11", "Q1")
+    assert _profit(first, half, _second(91_935), later)["2026-06-30"] == 91_935
+
+
+def test_a_cost_below_zero_gets_its_sign_and_a_loss_written_both_ways_stays():
+    # WidePoint: a share-based compensation of 202,584 tagged below zero.
+    # The filed figure keeps its own rounding where the cumulative ones are a dollar off (Steven Madden).
+    rows = _rows({"NetIncomeLoss": _half(1_000, 1_000), "ShareBasedCompensation": [*_half(105_598, 202_585),
+                                                                                  _second(-202_584)]})
+    assert rows[("share_based_compensation", "quarterly", "2026-06-30")]["value"] == 202_584
+    # Creative Medical: its losses had no sign in the reports of 2022 and have one in those of 2023.
+    both = [_q(-105_598, "2026-01-01", "2026-03-31", "Q1B", "2027-05-06", "Q1")]
+    assert _profit(*_half(105_598, 36_968), *both, _second(-36_968, "Q2B", "2027-08-06"))["2026-06-30"] == -36_968
+
+
+def test_a_loss_with_a_witness_keeps_its_sign():
+    # Lightbridge: the nine months of ProfitLoss lack the sign; its NetIncomeLoss gives the quarter's loss.
+    unsigned, day = [*_half(105_598, 36_968), _second(-36_968)], ("quarterly", "2026-06-30")
+    rows = _rows({"ProfitLoss": unsigned, "NetIncomeLoss": [*_half(-105_598, -36_968), _second(-36_968)]})
+    assert rows[("net_income_incl_minority", *day)]["value"] == -36_968
+    assert _rows({"ProfitLoss": unsigned})[("net_income_incl_minority", *day)]["value"] == 36_968
+    # TuHURA: a later report gives the quarter another profit, so nothing says that the first one was a loss.
+    first = [*_half(105_598, -36_968), _second(36_968)]
+    row = _rows({"NetIncomeLoss": [*first, _second(12_345, "Q2B", "2027-08-06")]})[("net_income", *day)]
+    assert (row["value"], row["first_value"]) == (12_345, 36_968)
+    # SCI: both reports lack the sign, each beside its own half year.
+    restated = _q(105_598 - 40_123, "2026-01-01", "2026-06-30", "Q2B", "2027-08-06", "Q2")
+    assert _profit(*first, restated, _second(40_123, "Q2B", "2027-08-06"))["2026-06-30"] == -40_123
+
+
+def test_a_restated_year_gives_the_last_quarter_with_its_own_nine_months_and_the_quarters_report_goes_first():
+    nine = [_q(1_981_000, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"),
+            _q(-3_547_000, "2025-01-01", "2025-09-30", "Q3B", "2027-10-30", "Q3")]
+    years = [_year(-2_551_000, 2025), _year(-4_684_000, 2025, "K2026", filed="2027-02-20")]
+    copy = [_q(3_269_100, s, e, "K2026", "2027-02-20", "Q4")
+            for s, e in (("2025-10-01", "2025-12-31"), ("2026-07-01", "2026-09-30"))]
+    # AMRC 2015: the restated year less the nine months of before would be -6,665,000.
+    row = _rows({"NetIncomeLoss": [*nine, *years, *copy]})[("net_income", "quarterly", "2025-12-31")]
+    assert (row["value"], row["first_value"]) == (-1_137_000, None)
+    # Loop, and a first report: the 10-K of the year itself gives the quarter.
+    own = _q(-4_100_000, "2025-10-01", "2025-12-31", "K2025", "2026-02-20", "Q4")
+    row = _rows({"NetIncomeLoss": [*nine, *years, *copy, own]})[("net_income", "quarterly", "2025-12-31")]
+    assert (row["value"], row["first_value"]) == (-4_100_000, -4_100_000)
+
+
+def test_a_restated_quarter_of_nearly_the_same_days_is_not_another_quarter():
+    # Motorola's third quarter of 2009, restated for a sold business and dated 1 July instead of 5 July by the 10-K.
+    restated = [_q(28_971, s, e, a, d, "Q3") for s, e, a, d in (
+        ("2026-04-05", "2026-07-03", "Q2A", "2026-11-02"), ("2026-04-01", "2026-06-30", "K", "2027-02-18"))]
+    half = [_q(40_000, "2026-01-01", "2026-04-04", "Q1", "2026-05-06", "Q1"),
+            _q(76_451, "2026-01-01", "2026-07-03", "Q2", "2026-08-06", "Q2")]
+    assert _profit(*half, *restated)["2026-07-03"] == 28_971
+    assert _loss_is_read()
+
+
+def test_a_proxy_a_trailing_year_and_a_year_with_two_figures_do_not_speak_against_a_quarter():
+    nine = _q(868_680, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3")
+    last = _q(227_407, "2025-10-01", "2025-12-31", "Q3", "2026-10-30", "Q3")
+    proxy = fx._fact(868_680 - 227_407, "2025-12-31", "P", "2026-04-01", "DEF 14A", None, 2025, "2025-01-01")
+    trailing = _q(227_407, "2025-01-01", "2025-12-31", "Q3", "2026-10-30", "Q3")
+    two = [_year(227_407, 2025), _year(1_500_000, 2025, "K2026", filed="2027-02-20")]
+    for other in ([proxy], [trailing], two):
+        assert _profit(nine, last, *other)["2025-12-31"] == 227_407
+    assert _loss_is_read()
 
 
 # ── #2749: property income is not operating income ──────────────────────────────────────────────────────────────

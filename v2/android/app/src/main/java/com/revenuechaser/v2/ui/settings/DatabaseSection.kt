@@ -153,7 +153,7 @@ fun LookupForm(names: List<TickerName>, onTyping: () -> Unit = {}, onLook: (Stri
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LookupAnswer(data: Lookup) {
+internal fun LookupAnswer(data: Lookup) {
     val c = LocalRc.current
     val (held, empty) = splitLookupFiles(data)
     SettingsCard {
@@ -170,7 +170,8 @@ private fun LookupAnswer(data: Lookup) {
         held.forEach { file ->
             SettingHead(file.title.ifEmpty { file.name })
             file.tables.forEach { table ->
-                KVLine(table.table, lookupSince(table))
+                val (count, since) = lookupSince(table)
+                KVLine(table.table, count, since)
             }
         }
         if (empty.isNotEmpty()) {

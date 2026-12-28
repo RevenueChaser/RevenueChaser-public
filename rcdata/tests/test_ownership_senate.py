@@ -164,6 +164,39 @@ def test_a_backfill_whose_later_search_breaks_is_a_failed_check(src):
     assert row["result"] == "failed" and (senate.parquet_dir() / "year=2025" / "part-0.parquet").exists()
 
 
+OLD_ROW = [*PTR_ROW[:3], PTR_ROW[3].replace("99dc7269-2f99", "11111111-2f99"), "11/25/2025"]
+
+
+def _two_years(request):
+    rows = [OLD_ROW] if b"2025" in request.content else [PTR_ROW]
+    return 200, json.dumps({"recordsTotal": 1, "data": rows}).encode(), {}
+
+
+def test_a_backfill_with_a_refused_report_asks_the_later_years_and_is_a_failed_check(src):
+    """#3207: it stopped at the refused report and ended as a good check, and no daily run asks the later years."""
+    src.routes.insert(0, ("/search/report/data/", _two_years, 200, {}))
+    src.routes.insert(0, ("/search/view/ptr/11111111", _refuse, 200, {}))
+    row = base.run_request({"dataset": senate.NAME, "params": {"mode": "backfill", "from": "2025-01-01",
+                                                               "to": "2026-11-30"}}, sleep=lambda s: None)
+    assert row["result"] == "failed" and "a report of 2025 was refused twice" in row["note"]
+    assert src.calls("/search/view/ptr/99dc7269")
+    assert all((senate.parquet_dir() / f"year={y}" / "part-0.parquet").exists() for y in (2025, 2026))
+
+
+def test_in_january_a_refused_report_of_the_old_year_does_not_hold_the_new_year(src):
+    """The run is still a good check: the next day asks the refused report again."""
+    new = [*PTR_ROW[:4], "01/04/2027"]
+    old = [*OLD_ROW[:4], "12/30/2026"]
+    src.routes.insert(0, ("/search/report/data/", lambda r: (200, json.dumps({"recordsTotal": 1, "data": [
+        old if b"2026" in r.content else new]}).encode(), {}), 200, {}))
+    src.routes.insert(0, ("/search/view/ptr/11111111", _refuse, 200, {}))
+    row = _run("2027-01-05")
+    assert row["result"] != "failed" and "refused twice" in row["note"]
+    with serving.open_read("ownership") as con:
+        assert con.execute("SELECT DISTINCT year(filing_date), status FROM senate_ptr ORDER BY 1").fetchall() == [
+            (2026, "missing"), (2027, "ok")]
+
+
 def test_a_backfill_whose_search_is_refused_still_types_the_stored_years(src):
     _run("2026-11-30")
     part = senate.parquet_dir() / "year=2026" / "part-0.parquet"
