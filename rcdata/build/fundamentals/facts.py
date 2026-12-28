@@ -678,6 +678,8 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
         concepts, unit = sec_edgar.CONCEPTS[field]
         if field == "cash":      # one tag group per period (#2063 T13), or a mapped value's first report moves to ``Cash``
             concepts = [c for c in concepts if (c in sec_edgar._CASH_ADD_ONLY) == bool(rec.get("cash_add_only"))]
+        if field == "revenue" and rec.get("revenue_regulated"):
+            concepts = [sec_edgar._REGULATED_REVENUE]
         income_from = rec.get("net_income_from") if field == "net_income" else None
         if field == "net_income" and income_from != sec_edgar.LESS_MINORITY:      # one of its two tags, never the other's report
             concepts = concepts[1:] if income_from else concepts[:1]

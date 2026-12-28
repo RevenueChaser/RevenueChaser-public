@@ -316,6 +316,10 @@ _QUARTERLY_LAST_RESORT = frozenset({"RegulatedAndUnregulatedOperatingRevenue",
 _CASH_ADD_ONLY = ("CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations",
                   "Cash")
 
+# #3133: ONE Gas tags its whole revenue under the first of these only, since 2023. For a utility with other businesses it
+# is one part, and the second tag is the other. Read by ``_fill_revenue`` only.
+_REGULATED_REVENUE, _UNREGULATED_REVENUE = "RegulatedOperatingRevenue", "UnregulatedOperatingRevenue"
+
 
 CONCEPTS = {
     "revenue": (["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet",
@@ -1180,6 +1184,34 @@ def _fill_cash(facts_fn, facts: dict, series: dict, ends: dict, infos: dict) -> 
     return filled
 
 
+def _fill_revenue(facts_fn, facts: dict, series: dict, ends: dict, infos: dict) -> set[str]:
+    """Fill ``revenue`` from ``_REGULATED_REVENUE`` for a period in which no revenue tag and no
+    ``_UNREGULATED_REVENUE`` stands (#3133). As in ``_fill_cash``, another field must end the period on the same day.
+    Returns the filled periods.
+
+    Only for a filer that shows the tag to be its whole revenue: some year or quarter has both it and a revenue tag, and
+    they agree in every one. EQT's 2008 to 2012 have the tag alone, and there it is the gas utility, one part of it."""
+    if _REGULATED_REVENUE not in _gaap(facts):
+        return set()
+
+    pairs = []
+    for fn in (_annual_facts, _quarterly_facts):
+        other = _series_by_priority(fn, facts, CONCEPTS["revenue"][0], "USD")
+        pairs += [(fact[0], other[p][0]) for p, fact in fn(facts, [_REGULATED_REVENUE], "USD").items() if p in other]
+    if not pairs or any(abs(a - b) > _SAME_QUARTER_TOL * abs(b) for a, b in pairs):
+        return set()
+    taken = _series_by_priority(facts_fn, facts, [*CONCEPTS["revenue"][0], _UNREGULATED_REVENUE], "USD")
+    statement = [e for f, e in ends.items() if f not in _NEVER_A_RECORD]
+    filled: set[str] = set()
+    for period, fact in facts_fn(facts, [_REGULATED_REVENUE], "USD").items():
+        value, end = fact
+        if period in taken or value < 0 or not any(e.get(period) == end for e in statement):
+            continue
+        series["revenue"][period], ends["revenue"][period], infos["revenue"][period] = value, end, fact.info
+        filled.add(period)
+    return filled
+
+
 def _field_series(facts_fn, facts: dict, non_usd: set[str] | None = None):
     """Per field, ``{period: value}`` and ``{period: end date of the fact the value came from}``.
 
@@ -1211,11 +1243,13 @@ def _field_series(facts_fn, facts: dict, non_usd: set[str] | None = None):
         ends[field] = {p: e for p, (_v, e) in picked.items()}
         infos[field] = {p: info for p, fact in picked.items() if (info := getattr(fact, "info", None))}
     cash_filled = _fill_cash(facts_fn, facts, series, ends, infos)
+    revenue_filled = _fill_revenue(facts_fn, facts, series, ends, infos)
     sti, basis, suspect = _short_term_investments(facts_fn, facts, ends["cash"], non_usd)
     series["short_term_investments"] = sti
     ends["short_term_investments"] = {p: ends["cash"][p] for p in sti}
     flags = {"short_term_investments_basis": basis, "short_term_investments_suspect": suspect,
-             "negative_derived": negative, "cash_add_only": cash_filled, "net_income_from": income_from}
+             "negative_derived": negative, "cash_add_only": cash_filled, "revenue_regulated": revenue_filled,
+             "net_income_from": income_from}
     return series, ends, flags, infos
 
 
@@ -1243,6 +1277,8 @@ def _apply_flags(rec: dict, period: str, flags: dict) -> None:
         rec["short_term_investments_suspect"] = True
     if period in flags["cash_add_only"]:
         rec["cash_add_only"] = True      # its provenance is looked up under ``_CASH_ADD_ONLY`` (``facts._rows_of``)
+    if period in flags["revenue_regulated"]:
+        rec["revenue_regulated"] = True      # likewise, under ``_REGULATED_REVENUE``
     if period in flags["net_income_from"]:
         rec["net_income_from"] = flags["net_income_from"][period]      # its first report is looked up by it (``facts._rows_of``)
     for field, periods in flags["negative_derived"].items():
