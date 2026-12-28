@@ -116,6 +116,19 @@ def test_the_parents_reports_are_read_from_the_subsidiarys_facts(sec):
     assert _asked(sec, S) == 1                                                       # found once, not asked again
 
 
+def test_a_company_left_out_is_not_searched_until_it_comes_off_the_list(sec, monkeypatch):
+    """Its report would leave a fourth quarter made of two bases (#2973)."""
+    monkeypatch.setattr(co_filer, "LEFT_OUT", {P: "mixed quarters (#2973)"}, raising=False)
+    _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [JULY, OCTOBER])}, JOINT)
+    note = fx.run(companyfacts.NAME, "2026-11-10")["note"]
+    assert _revenue("2026-09-30") == [] and _asked(sec, S) == 0
+    assert f"left out, not searched for under a co-filer: {P} mixed quarters (#2973)" in note, note
+    assert _open_issues() == []
+    monkeypatch.setattr(co_filer, "LEFT_OUT", {})
+    fx.run(companyfacts.NAME, "2026-11-11")
+    assert _revenue("2026-09-30") == [(_value("Revenues", "2026-09-30"), Q3)]
+
+
 @pytest.mark.parametrize("scale, words", [
     (0.4, "0 of 24 values equal the company's own"),
     # A partnership shares the balance sheet with its general partner, not the income and equity of the owner.
