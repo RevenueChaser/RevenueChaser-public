@@ -399,9 +399,13 @@ def test_the_bridge_views_keep_the_old_columns(built):
 
 
 def test_a_source_that_never_ran_is_one_issue(http_mock):
+    ended = ("float_sources_disagree", "shares_disagree_yahoo")          # no build finds them any more (#3182)
+    ops.sync_issues(prices_serving.NAME, ended, [(k, AAPL, "open since before") for k in ended])
+    assert set(_issues()) == set(ended)
     base.run_request({"dataset": bars.NAME, "params": {"as_of": "2026-10-27"}})
     never = _issues()["source_never_run"]
     assert {actions.NAME, cover_shares.NAME, floats.YAHOO, floats.TV} <= never and bars.NAME not in never
+    assert not set(ended) & set(_issues())                               # the build closed the open ones
     assert math.isclose(_q("SELECT count(*) AS n FROM corporate_action")[0]["n"], 0)
 
 
