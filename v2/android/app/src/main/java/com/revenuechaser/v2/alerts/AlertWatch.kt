@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The held line: while New York trades and an alert is armed, the phone keeps one request open at the door, which
@@ -47,17 +48,18 @@ class AlertWatch : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var startId = 0
     private val again = Channel<Unit>(Channel.CONFLATED) // ends the pause after a miss
-    @Volatile private var vpnBack = false // a VPN network came up since the last answer or miss
+    private val back = AtomicBoolean() // a network came up since the last answer or miss
     private val networks = object : ConnectivityManager.NetworkCallback() {
         private var vpn: Network? = null
         override fun onAvailable(network: Network) {
+            back.set(true)
             again.trySend(Unit)
         }
         // Told here, not asked in onAvailable: Android may not know it yet there.
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
             if (network == vpn || !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
             vpn = network
-            vpnBack = true
+            back.set(true)
             again.trySend(Unit)
         }
     }
@@ -120,10 +122,9 @@ class AlertWatch : Service() {
                 last = got
                 answered = now
                 misses = 0
-                vpnBack = false
+                back.set(false)
             } else {
-                if (vpnBack) misses = 0 // Tailscale is back: its first seconds get the quick tries again
-                vpnBack = false
+                if (back.getAndSet(false) && door.hasVpn()) misses = 0 // Tailscale, or the network under it, is back: the quick tries again
                 misses += 1
                 if (misses >= AWAKE_TRIES) AlertNotices.missed(this, door)
             }
@@ -143,7 +144,7 @@ class AlertWatch : Service() {
                 val pause = pauseMs(misses, door.hasVpn(), known?.close ?: kept?.close ?: 0.0, now)
                 // Awake through the pause and the next try; the last such try says "no answer" before the phone may sleep.
                 if (misses < AWAKE_TRIES) wake.acquire(pause + TRY_MS)
-                if (withTimeoutOrNull(pause) { again.receive() } != null && (vpnBack || door.hasVpn())) wake.acquire(TRY_MS)
+                if (withTimeoutOrNull(pause) { again.receive() } != null && (back.get() || door.hasVpn())) wake.acquire(TRY_MS)
             }
         }
     }
