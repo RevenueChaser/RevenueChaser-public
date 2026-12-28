@@ -341,12 +341,6 @@ def _building() -> str | None:
 _READ_HERE = ("rcdata_fetch_wrds_sec_idhist", "rcdata_fetch_thetadata_spx_chain")
 
 
-def _harmless(reason: str) -> bool:
-    """An SEC reads round or a fetch-only run holds its lock for hours and writes no store (``job_lock.WRITES``)."""
-    lock = re.match(r"job lock (\S+) held", reason)
-    return bool(lock) and not lock[1].startswith(("rcdata_kind_", *_READ_HERE)) and not job_lock.writes_of(lock[1])
-
-
 def _read(truth: Truth) -> tuple[date | None, list[Row]]:
     if missing := next((kind for kind in truth.kinds if not serving.live_path(kind).exists()), None):
         raise NoInput(f"{missing}.duckdb")
@@ -374,7 +368,7 @@ def main() -> int:
     from revenuechaser.scripts import board_fetch
     started = time.monotonic()
     try:
-        busy = "; ".join(board_fetch._wait_idle(started + WAIT_S, _harmless))
+        busy = "; ".join(board_fetch._wait_idle(started + WAIT_S, _READ_HERE))
     except (httpx.HTTPError, ValueError) as exc:
         busy = f"the dashboard does not answer: {type(exc).__name__}"
     states, day, after = _states(), datetime.now(AMS).date(), {}

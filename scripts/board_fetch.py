@@ -3,7 +3,8 @@
 One RC-Fetch-<Board> registry row per board, each its own server timer, installed disabled: a board's timer is switched
 on only once its review and rule decisions are done. The task runs after the nightly prices build and asks nothing until
 the dashboard reports nothing writing a store (``/api/idle``: no dashboard job, no job lock such as the hourly
-builder's ``rcdata_build``, no other store process), waiting for that up to the task's deadline, and until that build
+builder's ``rcdata_build``, no other store process; a lock that writes no store does not count, ``_in_the_way``),
+waiting for that up to the task's deadline, and until that build
 holds SPY's complete bar of the latest complete New York session (``ledger.d01_has_session``, the freeze's own
 anchor), so the Fetch scores on the same session the forecast ledger freezes; otherwise it exits ``EXIT_NOT_READY``.
 The Fetch runs in the dashboard, the one writer: the task posts ``/run/<route>`` with the ``X-RC-Panel`` header and
@@ -24,14 +25,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import time
-from collections.abc import Callable
 from datetime import date
 
 import httpx
 
 from revenuechaser.app.jobs import GAPS
-from revenuechaser.core import calendar, ledger
+from revenuechaser.core import calendar, job_lock, ledger
 
 EXIT_NOT_READY = 3
 EXIT_GAPS = 4                           # done, but a part of the data is missing (home-server jobs.toml nonzero_means)
@@ -112,13 +113,31 @@ NEEDS_SESSION = frozenset(ROUTES) - {"news", "news-earnings", "news-reading", "n
 KEEPS_ASKING = frozenset({"earnings-record"})
 
 
-def _wait_idle(deadline: float, harmless: Callable[[str], bool] = lambda reason: False) -> list[str]:
+#: The boards whose job asks a model. EVREN takes one request at a time and an SEC reads round may be the one asking.
+ASKS_MODEL = frozenset({"relatedness", "news-reading", "news-sentiment"})
+
+
+def _in_the_way(reasons: list[str], wait_for: tuple[str, ...] = ()) -> list[str]:
+    """The reasons of ``/api/idle`` that a Fetch waits for: all but the locks that write no store (``job_lock.WRITES``: an
+    SEC reads round, a fetch-only run; #3138), which are held for hours. ``wait_for`` names the locks, by prefix, that the
+    caller waits for all the same. A serving kind's lock counts always: its file is being replaced.
+
+    Such a run may also have left its marker beside the board files, because it read the watch lists there once. The marker
+    stands until the process ends, so it says no more than the lock, unless the process holds another lock as well."""
+    locks = {r: m.groups() for r in reasons if (m := re.match(r"job lock (\S+) held by pid (\d+)", r))}
+    busy = {r: pid for r, (name, pid) in locks.items() if job_lock.writes_of(name) or name.startswith(("rcdata_kind_", *wait_for))}
+    free = {pid for _, pid in locks.values()} - set(busy.values())
+    return [r for r in reasons if r in busy or not (
+        r in locks or (m := re.match(r"process pid (\d+) uses .*[/\\]boards$", r)) and m[1] in free)]
+
+
+def _wait_idle(deadline: float, wait_for: tuple[str, ...] = ()) -> list[str]:
     """Poll ``/api/idle`` until it says idle (``[]``) or ``deadline`` passes (the last reasons). The builder runs
     hourly, not after a fixed nightly step, so a timer alone cannot order a Fetch after it (17 Nov 2026).
 
     A lost connection, or a page that is not JSON, is a dashboard being restarted, most often by a deploy, so it is waited
     out like a busy store: on 22 Dec 2026 it ended all five daily Fetches. Only a dashboard still away at ``deadline``
-    raises. A caller that only reads names the reasons it need not wait for (``harmless``)."""
+    raises. ``wait_for``: see ``_in_the_way``."""
     while True:
         try:
             body = httpx.get(f"{DASHBOARD}/api/idle", timeout=30).json()
@@ -126,7 +145,7 @@ def _wait_idle(deadline: float, harmless: Callable[[str], bool] = lambda reason:
             if time.monotonic() > deadline:
                 raise
         else:
-            busy = [] if body.get("idle") else [r for r in body.get("reasons") or ["not idle"] if not harmless(r)]
+            busy = [] if body.get("idle") else _in_the_way(body.get("reasons") or ["not idle"], wait_for)
             if not busy or time.monotonic() > deadline:
                 return busy
         time.sleep(_POLL_S)
@@ -135,7 +154,7 @@ def _wait_idle(deadline: float, harmless: Callable[[str], bool] = lambda reason:
 def _wait_ready(board: str, deadline: float) -> tuple[date, str | None]:
     """The latest complete session, and why ``board`` cannot run on it (``None``: it can)."""
     while True:
-        busy = _wait_idle(deadline)
+        busy = _wait_idle(deadline, ("sec_reads_ask",) if board in ASKS_MODEL else ())
         session = calendar.latest_complete_session()
         if busy:
             return session, "store busy: " + "; ".join(busy)
