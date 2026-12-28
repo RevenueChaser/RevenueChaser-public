@@ -40,7 +40,7 @@ TONES = {
 }
 #: Classes that say what an element is, not how it is meant.
 SHAPES = {"badge", "bd-A", "bd-B", "bd-C", "bd-I", "bd-L", "bd-W", "bd-LG", "bd-IM", "bd-bull", "bd-bear", "bd-neutral", "ticker", "num",
-          "tw-pct", "score-meter", "pips", "on", "hi", "mid", "lo", "spark", "spark-col", "spark-track", "spark-pct", "bm", "bmw", "bm-cut", "bm-run",
+          "tw-pct", "score-meter", "pips", "on", "hi", "mid", "lo", "spark", "spark-col", "spark-track", "spark-pct", "bm", "bmw", "bm-cut", "bm-nf", "bm-run",
           "bm-tag", "gex-track-wrap", "gex-cap", "gex-track", "gex-labels", "gex-lbl", "k", "strike", "m", "put", "magnet", "spot", "flip",
           "call"}
 

@@ -237,7 +237,7 @@ def test_a_result_without_a_filing_near_it_keeps_its_place_and_gets_a_mark(tmp_p
     page = v2_split.read_page(radar_rows.write_page(tmp_path / "page.html", [card]))
     chips = page["sections"][0]["rows"][0]["cells"]["beatMiss"]["chips"]
     assert [c.get("nofile", False) for c in chips] == [False, False, False, True, False, False], "the oldest stands left"
-    assert chips[3]["t"] == "+10" and chips[3]["tip"].endswith(f"reported 2026-05-05: {results.NO_FILING_NOTE}")
+    assert chips[3]["t"] == "+10" and f"; reported 2026-05-05: {results.NO_FILING_NOTE}" in chips[3]["tip"]
 
 
 def test_only_a_company_that_files_10qs_is_asked_for_a_filing(monkeypatch):
