@@ -351,27 +351,15 @@ def test_a_change_to_the_shared_build_code_is_still_a_whole_build():
     assert plan.recoded == () and plan.dirty == {}
 
 
-def _registered(datasets) -> dict[str, str]:
-    """The rules a live ``market`` file holds when it was built by ``datasets``."""
-    return dirty.plan("market", _plan_ctx(), datasets).rules
-
-
-def test_a_dataset_added_to_the_registry_is_restated_alone():
+def test_another_list_of_datasets_makes_the_kind_whole():
+    """Added, removed or moved: the build order is a rule, and the live copy has no table for a new dataset."""
     _build()
     one, two = _two()
-    _put_rules("market", _registered([two]))
-    plan = dirty.plan("market", _plan_ctx(), [one, two])
-    assert plan.reason is None and plan.recoded == ("test/one",), plan.reason
-    assert plan.dirty["test/one"].all and plan.dirty["test/two"].keys == {"B"}
-
-
-def test_a_dataset_that_left_the_registry_or_moved_in_it_makes_its_kind_whole():
-    _build()
-    one, two = _two()
-    _put_rules("market", _registered([one, two]))
+    _put_rules("market", dirty.plan("market", _plan_ctx(), [one, two]).rules)
     assert dirty.plan("market", _plan_ctx(), [one, two]).reason is None
-    for now in ([two], [two, one]):
-        assert "removed or their order changed" in dirty.plan("market", _plan_ctx(), now).reason
+    three = _Ds("test/three", dirty=lambda ctx: dirty.CLEAN)
+    for now in ([one, two, three], [two], [two, one]):
+        assert "the datasets or the retired tables of market changed" in dirty.plan("market", _plan_ctx(), now).reason
 
 
 def test_another_retired_table_makes_only_its_kind_whole(monkeypatch):
@@ -381,7 +369,7 @@ def test_another_retired_table_makes_only_its_kind_whole(monkeypatch):
     for kind in ("market", "options"):
         _put_rules(kind, dirty.plan(kind, _plan_ctx(), datasets).rules)
     monkeypatch.setitem(serving.RETIRED_TABLES, "market", ("news_headline", "t"))
-    assert "retired tables of market" in dirty.plan("market", _plan_ctx(), datasets).reason
+    assert "retired tables of market changed" in dirty.plan("market", _plan_ctx(), datasets).reason
     assert dirty.plan("options", _plan_ctx(), datasets).reason is None
 
 

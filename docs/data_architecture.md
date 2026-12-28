@@ -1127,8 +1127,8 @@ restated by an edit to `ownership/common` and not by one to `ownership/regsho`; 
 always was, so this only ever narrows what a change restates. The shared fingerprint covers `rcdata/serving.py` and
 `rcdata/build`'s `base.py` and `dirty.py` — the code every kind's rows depend on — and a change there
 is still a whole build of every kind. The registry, `rcdata/build/__init__.py`, counts by what it says of a kind (its
-datasets in build order, its retired tables), not by its bytes (#3111): an added dataset is restated alone, a removed
-or moved one or another retired table makes that kind whole, and no other kind notices. A dataset whose own code changed is everything of itself: its tables are
+datasets in build order, its retired tables), not by its bytes (#3111): a change to those makes that kind whole, and
+no other kind notices. A dataset whose own code changed is everything of itself: its tables are
 restated on the live copy and the rest of the kind keeps its dirty set, which the pass's note names
 ("restated for new build code: ...").
 

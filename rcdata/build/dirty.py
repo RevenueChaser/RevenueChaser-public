@@ -33,10 +33,10 @@ manifest existed falls back to the mtime against ``built_at`` (one build, the fi
 :func:`plan` is what ``base.build_kind_many`` asks: whether the kind builds on a copy of the live file, and if so
 each dataset's dirty set. A kind builds incrementally only when **every** one of its datasets declares ``dirty``;
 any other kind is built whole exactly as before, and gets no manifest. A whole build is still forced by a serving
-schema version bump, a change of the **shared** build code (:func:`shared_fingerprint`), a dataset that left the
-registry or moved in it (:func:`registry_reason`), a dataset's own ``full_rebuild_reason`` (a WRDS monthly snapshot),
-more than :data:`MAX_DIRTY_SHARE` of the files changed (a
-re-extract of everything is faster built whole), and ``RC_BUILD_WHOLE=1`` (the lever by hand).
+schema version bump, a change of the **shared** build code (:func:`shared_fingerprint`), another list of the kind's
+datasets or retired tables (:func:`registry`), a dataset's own ``full_rebuild_reason`` (a WRDS monthly snapshot), more
+than :data:`MAX_DIRTY_SHARE` of the files changed (a re-extract of everything is faster built whole), and
+``RC_BUILD_WHOLE=1`` (the lever by hand).
 
 Build code is a rule too — the extraction and the table rules are code, and a change to them restates rows that no
 Parquet file marks as changed — but it is not one rule per kind (#814). One fingerprint for the whole kind made the
@@ -363,21 +363,11 @@ def registry(kind: str, datasets: Iterable[Any]) -> str:
     """What the registry says of ``kind``, as JSON: its datasets in build order and its retired tables (#3111).
 
     Its other lines decide no row of a kind that builds on the live copy: ``prices``' declarations are read where they
-    are used, and ``sec_reads``, whose questions it registers, is always built whole."""
+    are used, and ``sec_reads``, whose questions it registers, is always built whole.
+
+    An added dataset makes its kind whole too: a build on the live copy has no table for it yet
+    (``partitions.load``), and ``options`` and ``fundamentals`` do not restate every row a new source may change."""
     return json.dumps({"datasets": [d.name for d in datasets], "retired": sorted(serving.RETIRED_TABLES.get(kind, ()))})
-
-
-def registry_reason(kind: str, held: str | None, now: str) -> str | None:
-    """Why another :func:`registry` than the live file's needs a whole build, or None. A dataset only added is none:
-    the live file holds no fingerprint of it, so :func:`plan` restates it alone."""
-    if held is None or held == now:
-        return None
-    was, new = json.loads(held), json.loads(now)
-    if was["retired"] != new["retired"]:
-        return f"the retired tables of {kind} changed since the live file was built"
-    if [n for n in new["datasets"] if n in was["datasets"]] != was["datasets"]:
-        return f"a dataset of {kind} was removed or their order changed since the live file was built"
-    return None
 
 
 def fingerprints(datasets: Iterable[Any]) -> dict[str, str]:
@@ -516,14 +506,14 @@ def plan(kind: str, ctx: Any, datasets: Iterable[Any] | None = None) -> Plan | N
     recoded: tuple[str, ...] = ()
     if reason is None and held is not None:
         # A live file built before the fingerprints existed is trusted once: it was built by the code just before
-        # them. The shared code reaches every row of every kind, so that one is still a whole build (#814), and so is a
-        # dataset that left the registry or moved in it (#3111); a dataset whose own code
-        # changed has its tables restated and leaves the others their dirty set.
+        # them. The shared code reaches every row of every kind, so that one is still a whole build (#814), and so is
+        # another registry of this kind (#3111); a dataset whose own code changed has its tables restated and leaves
+        # the others their dirty set.
         if held.get(SHARED) != rules[SHARED]:
             reason = f"the shared build code changed since the live {kind} file was built"
+        elif held.get(REGISTRY, rules[REGISTRY]) != rules[REGISTRY]:
+            reason = f"the datasets or the retired tables of {kind} changed since the live file was built"
         else:
-            reason = registry_reason(kind, held.get(REGISTRY), rules[REGISTRY])
-        if reason is None:
             recoded = tuple(d.name for d in datasets if held.get(d.name) != rules[d.name])
     if reason is None and changed is None:
         reason = f"nothing is known of what the live {kind} file was built from"
