@@ -94,6 +94,9 @@ def test_a_split_and_its_dividend_both_recorded_on_the_wrong_day_move_together(m
     # BOLD's shape: the dividend did come off on its day, so a rise two days before is no split.
     fell = [(-3, 10.0), (-2, 10.9), (-1, 10.9), (0, 1.9), (1, 1.9)]
     assert _decide([(0, 10.0)], fell, [(0, 9.0)]) == {0: None}
+    # NVRI's shape: split and dividend cancel out on their day, so a 6 % fall three weeks later is no better a day.
+    still = [(-1, 20.75), (0, 19.2), (22, 22.0), (23, 20.72)]
+    assert _decide([(0, 3.0)], still, [(0, 45.0)]) == {}
 
 
 def test_two_real_splits_between_the_same_two_trades_both_stand():

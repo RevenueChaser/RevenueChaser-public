@@ -62,8 +62,10 @@ def decide(units: list[tuple[str, date, float]], closes: dict[str, list[tuple[da
     Three rarer shapes (#2717), none of them live on 23 Dec 2026:
 
     - A dividend recorded beside the split can have been paid with it on the other session too. When the close did not
-      fall by it on the ex-date, it also comes off there, where the close really moved; and where only that dividend
-      makes a still ex-date look like the split, a session that shows the split better wins.
+      fall by it on the ex-date, it also comes off there, where the close moved by a quarter of the ratio's log or
+      more; and where only that dividend makes a still ex-date look like the split, a session that shows the split
+      better wins. NVRI paid 45 on its 1-for-3, which left the price where it was: such a pair looks like any
+      ordinary day, so its record stands.
     - Two splits between the same two trades (a halt) share one move when it is their product far more nearly than
       either ratio.
     - An unjudged split claims a move up to half its log off its ratio: two sources give one split as 2-for-1 and
@@ -98,9 +100,8 @@ def decide(units: list[tuple[str, date, float]], closes: dict[str, list[tuple[da
             if on == move:
                 continue
             fit = abs(_move(p, c, factor, _paid(paid, was, on)) - want)
-            with_it = abs(_move(p, c, factor, beside) - want)
-            if unpaid and with_it < abs(math.log(c / p)):       # both explain it better than "nothing happened"
-                fit = min(fit, with_it)
+            if unpaid and abs(math.log(c / p)) >= abs(want) / 4:    # else the two cancel out: an ordinary day (NVRI)
+                fit = min(fit, abs(_move(p, c, factor, beside) - want))
             if fit < abs(want) / 4:
                 fits.append((fit, on))
         day: date | None = ex
