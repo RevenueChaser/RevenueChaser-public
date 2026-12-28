@@ -2455,10 +2455,10 @@ fundamentals file or the day changes, never an empty one.
 `requires_uw=False`. `app/runners._fetch_calendar_days` reads only the served calendar of
 `fundamentals.earnings_event` through `module_earnings_radar/stored_inputs.av_calendar_items` (Finnhub's first, then
 Alpha Vantage's; a report with no time of day goes under `afterhours` as "Other"). A report the calendar still waits for
-although its 10-Q or 10-K was filed in the ten days before carries the filing day (`reports_already_filed`: `filing_item`,
+although its 10-Q, 10-K, 20-F or 40-F was filed in the ten days before, or a result of the awaited period is stored with a filing by it (`_awaited_results`), carries the filing day (`reports_already_filed`: `filing_item`,
 the same period only, an 8-K alone moves nothing; #2830) and that filing's hour (`filed_at`) where no 8-K with results came
-in the ten days before it (#2990). Where the calendar names the period it awaits (Alpha Vantage's
-does), that period's filing counts at any distance, as long as the calendar's day is at most 100 days after the period's end
+in the ten days before it (#2990). Where a calendar names the period it awaits (Alpha Vantage's
+does, and Finnhub's row takes it from there), that period's filing counts at any distance, as long as the calendar's day is at most 100 days after the period's end
 (#2890); an 8-K with results more than ten days before the filing is said on the card (`results_date`), and is the report's
 own day only where `earnings_reported` holds a result on it. The report stays on the page of the calendar's day too when only that day was asked for. A `(report day, report session)`
 pair the store does not cover has no events and is counted as `missing` in `input_sources["calendar"]`. The
@@ -2591,7 +2591,16 @@ which gives only the shares that the tag or Compustat's row repeats; the Value C
 profile's customer. Then `debt.note` (#737; `sec_reads/debt_note.py`, prompt and parse
 in `rcdata/sec_debt_note.py`), which the Fundamentals board reads through `core/fundamentals_layer.py`. Then `earnings.call` (#1915; `sec_reads/earnings_call.py`, prompt, parse and check in
 `rcdata/call_read.py`): the newest stored earnings call and its quarter's release, read into fixed fields whose every
-item is checked against the sentence it quotes (`Question.check`); no board shows it before its 30-call audit. Then `earnings.against` (#1932;
+item is checked against the sentence it quotes (`Question.check`); no board shows it before its 30-call audit. Since
+`earnings.call-5` (#2719) one reading serves the News call card and Earnings Radar's call tone: the guide, at most three
+main numbers against last year, management's reason, the risks, the questions left unclear,
+and management's tone before and in its answers. The code, never the model, writes on each item who said it (`speaker`,
+`role`; the `role` of a management change is the officer's post). After it and `earnings.against`, `earnings.call_second` (#2719; `sec_reads/earnings_second.py`, prompt, parse and check in
+`rcdata/call_second.py`) asks once more about each reason and about the guide's direction of that reading; the card shows
+a reason only when it is confirmed and a direction only when both name the same one. `earnings.call_third` and
+`earnings.call_special` (#2719; `sec_reads/earnings_special.py`, prompts, parses and checks in `rcdata/call_special.py`) read the call
+without the release for what lifted or lowered the quarter and does not repeat, and look once more at each item found; `settle` gives
+the items both agree on. DeepSeek alone writes them, a paid writer, so they are asked only when a request's `reread` names them. No board shows them and they carry no weight. `earnings.against` (#1932;
 `sec_reads/earnings_against.py`, prompt, parse and check in `rcdata/against_read.py`): the same call and release read
 for the evidence against the quarter only, each item quoted and checked the same way, never a score; no board shows it
 since #2889. Then the analysts' hard questions (#2889; `sec_reads/earnings_hard.py`, prompts, parse and check in

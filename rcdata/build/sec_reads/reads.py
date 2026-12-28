@@ -272,7 +272,7 @@ def _plan(q: Question, ctx: base.RunContext) -> tuple[list[asker.Job], dict[tupl
         if r["status"] != asker.NO_TEXT:
             by_cik.setdefault(r["cik"], []).append(r)
     begun = any(r["prompt_version"] == q.prompt_version and r["status"] == asker.OK for r in have.values())
-    reread = ctx.reread is True or q.id in (ctx.reread or ())
+    reread = not q.by_request if ctx.reread is True else q.id in (ctx.reread or ())
     waiting: dict[str, int] = {}
     jobs, prior, no_text, new = [], {}, [], 0
     for cik in ciks:
@@ -308,7 +308,7 @@ def _plan(q: Question, ctx: base.RunContext) -> tuple[list[asker.Job], dict[tupl
                 and time.time() - (old["fetched_at"] or 0) < RETRY_AFTER_S):
             continue
         why = stale_reason(job, by_cik.get(cik, []), begun)
-        if why not in AUTOMATIC and not reread:
+        if (q.by_request or why not in AUTOMATIC) and not reread:
             waiting[why] = waiting.get(why, 0) + 1
             continue
         jobs.append(job)
