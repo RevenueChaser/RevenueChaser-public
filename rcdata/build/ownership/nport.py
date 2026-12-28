@@ -1315,7 +1315,7 @@ class Nport:
     @staticmethod
     def _debt_holding(con: duckdb.DuckDBPyConnection, held: list[Path]) -> int:
         """``fund_debt_holding`` (#1925) from every typed quarter with ``debt.parquet``, one quarter at a time: each
-        fund's newest report of the quarter (:data:`FUND_KEY`: its series, else its registrant), if it ends no
+        fund's newest report of the quarter (:data:`FUND_KEY`: its series, else its registrant) among those that end no
         earlier than :data:`DEBT_LEAD_MONTHS` before the quarter's first day (or :data:`DEBT_LEAD_DAYS`, filed on time),
         and its long holdings with a debt row and a value other than 0, a mortgage-backed security left out
         (``ABS-MBS``: a claim on a pool of mortgages, not the company's borrowing) and a share too (``EC`` with no
@@ -1354,15 +1354,16 @@ class Nport:
             funds, holds, debt = (base.sql_path(q / n) for n in ("fund.parquet", "holdings.parquet", "debt.parquet"))
             con.execute(f"""
                 INSERT INTO {DEBT} SELECT {names} FROM (
-                WITH f AS (SELECT {FUND_KEY} AS fund_key, report_date, filed, accession
-                           FROM read_parquet({funds}, union_by_name = true) WHERE {FUND_KEY} IS NOT NULL
-                           QUALIFY row_number() OVER (PARTITION BY {FUND_KEY}
-                                                      ORDER BY report_date DESC NULLS LAST, filed DESC,
-                                                               accession DESC) = 1),
-                     fw AS (SELECT * FROM f WHERE report_date >= DATE '{first_day(q)}'
-                                                                 - INTERVAL {DEBT_LEAD_MONTHS} MONTH
-                                 OR (report_date >= DATE '{first_day(q)}' - INTERVAL {DEBT_LEAD_DAYS} DAY
-                                     AND filed <= report_date + INTERVAL {DEBT_FILED_DAYS} DAY)),
+                WITH fw AS (SELECT {FUND_KEY} AS fund_key, report_date, accession
+                            FROM read_parquet({funds}, union_by_name = true)
+                            -- the window first: a late amendment of the moved month hid the report filed on time
+                            WHERE {FUND_KEY} IS NOT NULL
+                              AND (report_date >= DATE '{first_day(q)}' - INTERVAL {DEBT_LEAD_MONTHS} MONTH
+                                   OR (report_date >= DATE '{first_day(q)}' - INTERVAL {DEBT_LEAD_DAYS} DAY
+                                       AND filed <= report_date + INTERVAL {DEBT_FILED_DAYS} DAY))
+                            QUALIFY row_number() OVER (PARTITION BY {FUND_KEY}
+                                                       ORDER BY report_date DESC NULLS LAST, filed DESC,
+                                                                accession DESC) = 1),
                      x AS (SELECT fw.fund_key, fw.report_date, h.issuer_name, h.currency_value AS v, d.convertible,
                                   coalesce(c.stock, l.stock) AS own_stock,
                                   coalesce({pt("one_stock")}, {pt("stock")}) AS parent_stock,

@@ -532,13 +532,22 @@ def test_a_report_whose_deadline_moved_into_the_quarter_counts_in_it(sets, monke
         (quarter, "CRWV", 1, 1.0)]
 
 
-def _reports_debt(sets, monkeypatch, quarter, reports) -> list[tuple]:
-    """The served debt of ``quarter``'s set with one fund per ``(report date, filing date, form)`` in ``reports``, the
-    n-th holding 2**n dollars of one CoreWeave note."""
+def test_a_late_amendment_does_not_hide_the_report_a_fund_filed_on_time(sets, monkeypatch):
+    """#3156, outside read of 28 Dec 2026: 10 funds of 2024q2 filed the moved month on time and amended it later. The
+    amendment is outside the window and was the newest, so the fund had no debt. The report filed on time counts (1)."""
+    assert _reports_debt(sets, monkeypatch, "2024q2", [("31-JAN-2024", "01-APR-2024", "NPORT-P"),
+                                                       ("31-JAN-2024", "10-APR-2024", "NPORT-P/A")], one_fund=True) == [
+        ("2024q2", "CRWV", 1, 1.0)]
+
+
+def _reports_debt(sets, monkeypatch, quarter, reports, one_fund=False) -> list[tuple]:
+    """The served debt of ``quarter``'s set with one fund per ``(report date, filing date, form)`` in ``reports`` (or
+    all of them of ``one_fund``), the n-th holding 2**n dollars of one CoreWeave note."""
     accs = [f"000000{i}-26-000001" for i in range(1, len(reports) + 1)]
+    funds = [0 if one_fund else i for i in range(len(reports))]
     rows = {"SUBMISSION": [(a, filed, form, "31-DEC-2026", end) for a, (end, filed, form) in zip(accs, reports)],
-            "REGISTRANT": [(a, str(100 + i), f"FUND {i}") for i, a in enumerate(accs)],
-            "FUND_REPORTED_INFO": [(a, f"Income {i}", f"S00000000{i}", "100", "100") for i, a in enumerate(accs)],
+            "REGISTRANT": [(a, str(100 + i), f"FUND {i}") for a, i in zip(accs, funds)],
+            "FUND_REPORTED_INFO": [(a, f"Income {i}", f"S00000000{i}", "100", "100") for a, i in zip(accs, funds)],
             "FUND_REPORTED_HOLDING": [(a, str(i), "CoreWeave Inc", "N/A", "CoreWeave Inc", "21873SAA1", "1", "PA",
                                        "USD", str(2 ** i), "0.1", "Long", "DBT", "CORP", "US")
                                       for i, a in enumerate(accs)],
