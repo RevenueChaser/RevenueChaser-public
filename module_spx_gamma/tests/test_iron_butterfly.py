@@ -146,6 +146,18 @@ def test_signal_bullish_when_spot_above_band():
     assert s["target"] == 7835.0  # upside_trigger + 15
 
 
+def test_the_signal_is_written_in_words():
+    """#3150: the page showed the code word, for example BEARISH_BREAKOUT; a stored day holds it too."""
+    snap = make_snapshot()
+    shown = []
+    for spot in (7600.0, 7800.0, 8000.0, None):
+        snap["iron_butterfly"]["signal"] = ib.signal_recommendation({"current_level": spot, "prediction": {}}, 7800.0)
+        shown.append(render.build_context(snap)["iron_butterfly_signal"])
+    assert shown == ["Bearish breakout", "Pin", "Bullish acceleration", "N/A"]
+    snap["iron_butterfly"]["signal"]["signal"] = "BEARISH_BREAKOUT"
+    assert "BEARISH_BREAKOUT" not in render.render_html(snap) and "Bearish breakout" in render.render_html(snap)
+
+
 def test_signal_none_without_spot():
     s = ib.signal_recommendation({"current_level": None, "prediction": {}}, 7800.0)
     assert s["signal"] is None
