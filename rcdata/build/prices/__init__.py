@@ -16,7 +16,7 @@ last dataset of the kind, ``prices/serving``, builds the served tables and the b
   where Compustat has no row (F28);
 - ``yfinance/float`` (daily): Yahoo's float of every Tier A name, the check of TradingView's, not paced, stopped
   on a 401 or 429;
-- ``wrds/prices`` (attended, monthly; **code only until Phase 8**): Compustat ``secd`` from 1984 and CRSP
+- ``wrds/prices`` (daily): Compustat ``secd`` from 30 Dec 1983 (``wrds_history.COMPUSTAT_START``) and CRSP
   ``dsf_v2`` to 2025, with Compustat's dividends and splits, in ``year=`` partitions;
 - ``prices/serving``: no fetch; the served tables, the views under the old ``prices.duckdb`` names, and the build
   issues (``serving.ISSUE_KINDS``), synced to ``ops.sqlite`` once the new file is live.
