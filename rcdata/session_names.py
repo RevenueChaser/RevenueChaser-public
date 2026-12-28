@@ -7,7 +7,7 @@ After a kind's file is built, ``after_build`` counts the distinct names per sess
 one, of **every** table with a session and a name column (avo, 28 Dec 2026), found in the file itself, so a new table
 is counted from its first build. A session under ``LINE`` of the median of the ``BEFORE`` sessions before it is one
 open ``build_issues`` row, which stays until a later session is back at that same median's line. A table with fewer
-sessions than that, a source of fewer than ``MIN_NAMES`` names, a source in ``ENDED`` and a table in ``NO_LINE`` are
+sessions than that, a table without a session (a filing, a holding, a security), a source of fewer than ``MIN_NAMES`` names, a source in ``ENDED`` and a table in ``NO_LINE`` are
 not judged. The lines were set from the stored sessions of 1 Sep to 24 Dec 2026.
 
 It reads the built file and writes ops rows only: it fails no build, and it judges a served session, so the number of
@@ -93,7 +93,8 @@ def tables(con) -> list[tuple[str, str, str, bool]]:
 
 def counts(con, table: str, day: str, name: str, by_source: bool) -> dict[str | None, list[tuple[date, int]]]:
     """Per source (None: the table names none) its ``(session, distinct names)``, oldest first, from its own first
-    session on. A session the table holds and the source gave no row for counts 0: a source that went away."""
+    session on. A session the table holds and the source gave no row for counts 0: a source that went away. The newest session is left out for a source that has no row of
+    it yet, because sources land at their own hours (the ``index:SPX`` bar is a session ahead of the equity bars)."""
     source = "source" if by_source else "NULL"
     rows = con.execute(
         f"SELECT {source}, {day}, count(DISTINCT {name}) FROM {table} WHERE {day} <= current_date AND {day} > "
@@ -102,7 +103,8 @@ def counts(con, table: str, day: str, name: str, by_source: bool) -> dict[str | 
     out = {}
     for src in sorted({s for s, _, _ in rows}, key=str):
         have = {d: n for s, d, n in rows if s == src}
-        out[src] = [(d, have.get(d, 0)) for d in days if d >= min(have)]
+        out[src] = [(d, have.get(d, 0)) for d in days
+                    if d >= min(have) and (d in have or d != days[-1])]
     return out
 
 

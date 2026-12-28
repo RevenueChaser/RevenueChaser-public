@@ -31,7 +31,7 @@ def report(ctx, dataset: str, as_of: date, last: Mapping[str, date | None], aske
     late = sorted(n for n, day in last.items()
                   if (n not in asked if day is None else (as_of - day).days > LATE_DAYS))
     found = []
-    if late:
+    if late:                    # an open row keeps its first text; the run's note has today's count
         text = f"{len(late)} names waited over {LATE_DAYS} days or were never asked (first {', '.join(late[:5])})"
         ctx.notes.append(text)
         found = [(ISSUE, "round", text)]

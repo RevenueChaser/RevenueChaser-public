@@ -202,6 +202,7 @@ class YahooFloat:
         todo = [n for n in self._order(names, last) if n["ticker"] not in done]
         if not (ctx.scope and ctx.scope.names):
             todo = todo[:ask_round.share(len(names), ROUND_RUNS, len(done))]
+        if not ctx.scope:
             ask_round.report(ctx, YAHOO, as_of, {
                 n["ticker"]: date.fromtimestamp(last[n["ticker"]]) if n["ticker"] in last else None for n in names},
                 {n["ticker"] for n in todo} | done)

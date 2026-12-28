@@ -56,6 +56,15 @@ def test_every_table_with_a_session_is_counted_per_source_and_the_row_closes():
     assert session_names.after_build("options") == 0 and session_names.named() == []
 
 
+def test_a_source_that_lands_a_session_later_is_not_a_drop_until_the_next_one():
+    """``price_bar_daily`` holds the index bar of a session before the equity bars of it are in."""
+    _serve({("price_bar_daily", "index"): [1] * 13, ("price_bar_daily", "bars"): [100] * 12 + [0]})
+    assert session_names.after_build("options") == 0
+    serving.live_path("options").unlink()
+    _serve({("price_bar_daily", "index"): [1] * 14, ("price_bar_daily", "bars"): [100] * 12 + [0, 0]})
+    assert session_names.after_build("options") == 1 and session_names.named()[0]["names"] == 0
+
+
 def test_a_build_of_the_queue_is_counted_and_a_skipped_one_is_not(monkeypatch):
     from revenuechaser.rcdata.build import DATASETS
     name = next(n for n, d in DATASETS.items() if d.kind == "options")
