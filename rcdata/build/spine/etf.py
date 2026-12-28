@@ -174,18 +174,24 @@ def is_lev_inverse(*names) -> bool:
     return any(LEV_INVERSE_NAME.search(n) for n in names if n)
 
 
-#: A source's name that is no fund's name: only the sponsor (GBTC, ETHE and ETH were "Grayscale Investments LLC") or
-#: only what the share is (XRP: "Common Shares Of Beneficial Interest"), both Alpha Vantage's (#3067). Not "LP": USO and
-#: UNG are partnerships.
-NOT_A_FUND_NAME = re.compile(
-    r"\bL\.?L\.?C\.?\s*$"
-    r"|^\s*(?:common\s+)?(?:shares|units)\s+of\s+(?:fractional\s+undivided\s+)?beneficial\s+interest\s*$", re.I)
+#: Two texts of Alpha Vantage's that are no fund's name (#3067): what the share is (XRP: "Common Shares Of Beneficial
+#: Interest"), and only the sponsor (GBTC, ETHE and ETH were "Grayscale Investments LLC"). Not "LP": USO and UNG are
+#: partnerships.
+SHARE_TEXT = re.compile(r"^\s*(?:class\s+\S+\s+)?(?:common\s+)?(?:shares|units)\s+of\s+"
+                        r"(?:fractional\s+undivided\s+)?beneficial\s+interest\s*$", re.I)
+LLC_NAME = re.compile(r"\bL\.?L\.?C\.?\s*$", re.I)
+#: An LLC can be the fund itself, so its name gives way only to one that says it is a fund (#3137).
+FUND_WORD = re.compile(r"\b(?:trust|fund|ETF|ETN)\b", re.I)
 
 
 def fund_name(*names) -> str | None:
-    """The first name that names the fund, or the first at all when none does (:data:`NOT_A_FUND_NAME`)."""
+    """The first name that is not only the share's description or the sponsor's, or the first at all."""
     names = [n for n in names if n]
-    return next((n for n in names if not NOT_A_FUND_NAME.search(n)), names[0] if names else None)
+    names = [n for n in names if not SHARE_TEXT.search(n)] or names
+    first = names[0] if names else None
+    if first and LLC_NAME.search(first):
+        return next((n for n in names if FUND_WORD.search(n) and not LLC_NAME.search(n)), first)
+    return first
 
 
 def holds_plain(mix: dict[str, float]) -> bool:
@@ -453,7 +459,10 @@ def daily_tickers(tickers: list[str], as_of: date | None = None) -> dict[str, tu
 SHARES_X_CLOSE, NCEN_SERIES = "shares_x_close", "ncen_series"
 #: A share count this many times its level (either way) is no count yet, unless the size did not move with it (a split).
 #: The level is the median of the newest :data:`COUNT_SESSIONS` counts: a new count is the level from its third session
-#: (sooner for a fund with fewer counts than that).
+#: (sooner for a fund with fewer counts than that). Of an even number the newest is left out, so a tie is the older
+#: count's, up and down alike (#3137).
+#: shortcut: a wrong count that stands three sessions is the level, and its correction then waits two sessions more. Only
+#: a second source of the count can tell the two apart; read one here when there is one.
 COUNT_JUMP, COUNT_SESSIONS = 1.5, 5
 
 
@@ -490,8 +499,10 @@ def shares_x_close(tickers: list[str], as_of: date | None = None) -> dict[str, t
             counts AS (SELECT c.ticker, r.gid, r.prccd, r.cshoc, r.prccd * r.cshoc AS aum, r.datadate FROM recent r
                        JOIN claim c USING (gid) WHERE r.cshoc > 0 AND c.ticker IN ({', '.join('?' * len(wanted))})
                        QUALIFY row_number() OVER (PARTITION BY r.gid ORDER BY r.datadate DESC) <= {COUNT_SESSIONS}),
+            odd AS (SELECT * FROM counts QUALIFY count(*) OVER (PARTITION BY gid) % 2 = 1
+                    OR row_number() OVER (PARTITION BY gid ORDER BY datadate DESC) > 1),
             level AS (SELECT gid, quantile_disc(cshoc, 0.5) AS cshoc, quantile_disc(aum, 0.5) AS aum
-                      FROM counts GROUP BY gid),
+                      FROM odd GROUP BY gid),
             counted AS (SELECT n.ticker, n.gid, n.datadate,
                                CASE WHEN greatest(n.cshoc / l.cshoc, l.cshoc / n.cshoc) > {COUNT_JUMP}
                                      AND greatest(n.aum / l.aum, l.aum / n.aum) > {COUNT_JUMP}
@@ -836,13 +847,15 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, issues: list | No
     # Before the N-PORT mix: a row the rule moves to the fund file's series reads that series' reports.
     settled = _settle_series(ctx, con, out, ti_series, {r["ticker"]: r["report_end"] for r in found})
     # The third source of asset_class: what the earlier two left NULL, from the newest N-PORT mix (never over them).
-    # A fund moved to a series that has not reported yet (ARB, MAGA) is read on its old series' reports meanwhile.
+    # A fund moved to a series that has not reported yet (ARB, MAGA) is read on its old series' reports meanwhile, for
+    # its class only: they do not say that the fund is unleveraged now (#3137).
     mixes = nport_mix([s for r in out if r["asset_class"] is None or r["ticker"] in flag_only
                        for s in (r["series_id"], settled.get(r["ticker"]))])
     from_nport, unflagged = 0, []
     for r in out:
-        mix = mixes.get(r["series_id"]) or mixes.get(settled.get(r["ticker"]))
-        if r["ticker"] in flag_only and mix and holds_plain(mix):       # one wrong filing (OAKM, #3067)
+        current = mixes.get(r["series_id"])
+        mix = current or mixes.get(settled.get(r["ticker"]))
+        if r["ticker"] in flag_only and current and holds_plain(current):       # one wrong filing (OAKM, #3067)
             r["is_lev_inverse"] = False
             unflagged.append(r["ticker"])
         if r["asset_class"] is None and mix:

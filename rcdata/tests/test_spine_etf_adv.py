@@ -186,6 +186,28 @@ def test_a_share_count_that_jumps_waits_for_its_third_session():
         assert etf.shares_x_close(["PBJA"]) == {"PBJA": (pytest.approx(aum), date(2026, 11, 2))}, days
 
 
+SHORT = (
+    ([(1, 33), (2, 33)], 66e6),                                  # halved on its second day: waits, as a double does
+    ([(4, 33), (2, 33)], 66e6),
+    ([(1, 33), (2, 33), (2, 33), (2, 33)], 66e6),                # four days: the first day of a jump ...
+    ([(4, 33), (2, 33), (2, 33), (2, 33)], 66e6),
+    ([(1, 33), (1, 33), (2, 33), (2, 33)], 66e6),                # ... and the second, down and up
+    ([(4, 33), (4, 33), (2, 33), (2, 33)], 66e6),
+    ([(1, 33), (1, 33), (1, 33), (2, 33)], 33e6),                # the third session: taken
+    ([(4, 33), (4, 33), (4, 33), (2, 33)], 132e6),
+    ([(2, 33), (4, 33), (4, 33), (4, 33), (2, 33)], 132e6),      # a three-session fault holds its correction back ...
+    ([(2, 33), (2, 33), (4, 33), (4, 33), (4, 33)], 132e6),
+    ([(2, 33), (2, 33), (2, 33), (4, 33), (4, 33)], 66e6))       # ... until the correction's own third session
+
+
+def test_a_fund_with_few_counts_believes_a_halved_count_no_sooner_than_a_doubled_one():
+    """#3137: of two or four counts the lower middle let a wrong half in at once while a wrong double waited. The last
+    three cases are the rule's known limit (``COUNT_JUMP``'s ``shortcut``), written down so that a change is seen."""
+    for days, aum in SHORT:
+        put_secd(_counted("PBJA", *days))
+        assert etf.shares_x_close(["PBJA"]) == {"PBJA": (pytest.approx(aum), date(2026, 11, 2))}, days
+
+
 def test_the_window_and_the_recency_rule_are_the_numbers_the_plan_names():
     assert etf.ADV_SESSIONS == 20
     # Two weeks, the same recency rule as the prices build's own ticker-to-series step
