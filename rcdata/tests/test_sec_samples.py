@@ -65,7 +65,7 @@ PARSER_MEMBERS = {
 # ``fsds._select`` refuses a set without one of these (rcdata/build/fundamentals/fsds.py:142).
 FSDS_NUM = ("adsh", "tag", "ddate", "qtrs", "uom", "value")
 FSDS_SUB = ("adsh", "cik", "form", "filed")
-# N-CEN names its columns inside ``Ncen._series`` and ``Ncen._filers`` (rcdata/build/spine/ncen.py:183-211), not in
+# N-CEN names its columns inside ``Ncen._series`` and ``Ncen._filers`` (rcdata/build/spine/ncen.py), not in
 # a constant this test could read, so they are written out here.
 NCEN_COLUMNS = {
     "SUBMISSION.tsv": ("ACCESSION_NUMBER", "CIK", "FILING_DATE", "REPORT_ENDING_PERIOD"),

@@ -155,7 +155,7 @@ def test_freeze_writes_its_own_source_never_the_boards():
     after_close = cal.session_close(D).timestamp() + 45 * 60
     for t in ("SPY", "AAA"):
         seed_d01(t, [D], after_close)
-    payload = {"no_data": False, "data_quality": {"spy_stale": False}, "candidates": [],
+    payload = {"no_data": False, "data_quality": {}, "candidates": [],
                **turnaround.build([_row("AAA", _turning())], filings_of=lambda t, s: {})}
     out = freeze.freeze_turnaround(payload, run_id="t67", now=POST_CLOSE)
     assert out.frozen == 1

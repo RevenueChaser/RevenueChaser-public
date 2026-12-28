@@ -46,19 +46,10 @@ def test_a_boards_own_nightly_fetch_stands_under_that_board_in_menu_order():
     assert got["boards"][-1]["key"] == activity.SYSTEM
 
 
-def test_pressed_runs_count_per_board_and_others_are_system():
-    rows = [{"module": "module_news", "status": "done", "started_at": 10.0},
-            {"module": "module_news", "status": "failed", "started_at": 20.0},
-            {"module": "settings_refresh", "status": "lost", "started_at": 5.0}]
-    got = activity.pressed_by_board(rows)
-    assert got["module_news"] == {"runs": 2, "last": 20.0, "bad": 1}
-    assert got[activity.SYSTEM]["bad"] == 1
-
-
-def test_the_boards_route_answers_the_grouping_with_the_pressed_counts(client):
+def test_the_boards_route_answers_the_grouping_and_counts_no_runs(client):
     body = client.get("/api/activity/boards").get_json()
     assert body["ok"] and body["boards"][-1]["key"] == activity.SYSTEM
-    assert all({"runs", "last", "bad"} <= set(b["pressed"]) for b in body["boards"])
+    assert not any("pressed" in b for b in body["boards"]), "512 of 582 runs stood under the wrong board (#3071)"
 
 
 def test_add_never_removes_and_remove_never_adds(client):

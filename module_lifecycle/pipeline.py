@@ -28,13 +28,13 @@ DROPS = (
     ("adr_no_cap", "Depositary receipt: no market cap can be computed yet", False),
     ("no_cap", "No market cap on record", False),
     ("cap_range", f"Market cap outside ${config.MIN_MARKET_CAP / 1e6:,.0f}M to ${config.MAX_MARKET_CAP / 1e9:,.0f}B", True),
+    ("second_class", "A less traded share class of the same company", True),
     ("no_bars", "No stored daily price", False),
     ("stale_bars", "No price on the board's session (a halt or a gap)", False),
     ("short_bars", f"Fewer than {config.MIN_BARS} daily prices", True),
     ("not_fallen", f"Less than {config.MIN_FALL:.0%} below the peak", True),
     ("paid_out", f"Less than {config.MIN_FALL:.0%} below the peak once dividends are counted", True),
     ("new_low", f"A new low within the last {config.BASE_MONTHS} months", True),
-    ("second_class", "Another share class of a listed company", True),
 )
 
 
@@ -98,15 +98,17 @@ def build_row(row: dict, facts: dict, records, splits, as_of: date, cik: str | N
     }
 
 
-def _one_class(rows: list[dict]) -> tuple[list[dict], list[str]]:
-    """One row a company: of its share classes the one that trades the most dollars."""
-    best: dict[str, dict] = {}
+def _one_class(rows: list[dict], facts: dict[str, dict], ciks: dict[str, str]) -> tuple[list[dict], list[str]]:
+    """One row a company: of its share classes the one that trades the most dollars, before any price rule is asked. A
+    class that hardly trades never stands in for a main class that fails the rule (#3077)."""
+    def traded(ticker: str) -> float:
+        return (facts.get(ticker) or {}).get("dollar_volume") or 0
+    best: dict[str, str] = {}
     for r in rows:
-        key = str(r["cik"] or r["ticker"])
-        held = best.get(key)
-        if held is None or (r["dollar_volume"] or 0) > (held["dollar_volume"] or 0):
-            best[key] = r
-    keep = {r["ticker"] for r in best.values()}
+        key = str(ciks.get(r["ticker"]) or r["ticker"])
+        if key not in best or traded(r["ticker"]) > traded(best[key]):
+            best[key] = r["ticker"]
+    keep = set(best.values())
     return [r for r in rows if r["ticker"] in keep], [r["ticker"] for r in rows if r["ticker"] not in keep]
 
 
@@ -157,25 +159,25 @@ def run_scan(now=None) -> dict:
     for i in range(0, len(asked), config.CHUNK):
         job_control.checkpoint()
         facts.update(read.peak_facts([r["ticker"] for r in asked[i:i + config.CHUNK]], as_of))
+    ciks = {str(r["ticker"]).upper(): r["cik"] for r in read.identity([r["ticker"] for r in asked])}
+    companies, second = _one_class(asked, facts, ciks)
+    if second:
+        dropped["second_class"] = second
     fallen = []
-    for row in asked:
+    for row in companies:
         reason = engine.price_drop(facts.get(row["ticker"]), as_of)
         if reason:
             dropped.setdefault(reason, []).append(row["ticker"])
         else:
             fallen.append(row)
     missing = len(dropped.get("stale_bars", [])) + len(dropped.get("no_bars", []))
-    outage = missing > config.OUTAGE_SHARE * len(asked)
+    outage = missing > config.OUTAGE_SHARE * len(companies)
 
     names = [r["ticker"] for r in fallen]
     records = fundamentals_layer.records_many(names, config.ANNUAL_YEARS, config.QUARTERS) if names else {}
     splits = _splits({t: facts[t] for t in names})
-    ciks = {str(r["ticker"]).upper(): r["cik"] for r in read.identity(names)}
     rows = [build_row(r, facts[r["ticker"]], records.get(r["ticker"]), splits.get(r["ticker"], ()), as_of,
                       ciks.get(r["ticker"])) for r in fallen]
-    rows, second = _one_class(rows)
-    if second:
-        dropped["second_class"] = second
     rows.sort(key=engine.order)
     annotate_cards(rows)
     logger.info("lifecycle: %d of %d names listed as of %s", len(rows), len(universe), as_of)

@@ -20,17 +20,24 @@ adb install -r "$APK"
 adb shell am start -n $PKG/.MainActivity -e theme light
 sleep 25
 adb exec-out screencap -p > "$OUT/1-watchlists.png"
-# bottom bar, second destination: tap by its label's bounds
-adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | tr '>' '\n' > "$OUT/ui1.xml"
-b=$(grep 'text="Screeners ▴"' "$OUT/ui1.xml" | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | head -1)
-set -- $b; adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 ))
+# Taps a label on the screen. An open menu is a window of its own, so all windows are read, not only the active one.
+failed=""
+tap() {
+  adb shell uiautomator dump --windows /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | tr '>' '\n' > "$OUT/$2"
+  b=$(grep "text=\"$1\"" "$OUT/$2" | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | head -1)
+  if [ -z "$b" ]; then
+    failed=1; echo "FAIL: \"$1\" is not on the screen. The texts that are:"
+    sed -n 's/.* text="\([^"][^"]*\)".*/  \1/p' "$OUT/$2"
+    return
+  fi
+  set -- $b; adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 ))
+}
+tap "Screeners" ui1.xml
 sleep 25
 adb exec-out screencap -p > "$OUT/2-fundamentals-screeners-menu.png"
-adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | tr '>' '\n' > "$OUT/ui2.xml"
-b=$(grep 'text="Swing Potential"' "$OUT/ui2.xml" | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | head -1)
-set -- $b; adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 ))
+tap "Swing Potential" ui2.xml
 sleep 5
-adb exec-out screencap -p > "$OUT/3-swing-open-on-web.png"
+adb exec-out screencap -p > "$OUT/3-swing.png"
 # #1768: the two chart cases, 40 s each, frame stats from gfxinfo, a page swipe in the gutter every 2 s
 for case in line candle; do
   adb shell am force-stop $PKG; adb logcat -c
@@ -44,4 +51,5 @@ for case in line candle; do
   adb logcat -d -s RcBench:I > "$OUT/bench-$case.log"
 done
 adb logcat -d -b crash > "$OUT/crash.log" || true
+[ -z "$failed" ] || { echo "FAIL: a label was not found, see above; the pictures after it show another page"; exit 1; }
 echo "DONE $(ls "$OUT"/*.png | wc -l) shots"

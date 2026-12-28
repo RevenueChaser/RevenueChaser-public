@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.repo.liveChgp
+import com.revenuechaser.v2.repo.FIRST_LIST
 import com.revenuechaser.v2.repo.Feed
 import com.revenuechaser.v2.repo.Payload
 import com.revenuechaser.v2.repo.QuoteHub
@@ -431,7 +432,7 @@ fun WatchListScreen(
                                                                 refusal = null
                                                                 onDeleteList(p.listId) { r ->
                                                                     busy = false
-                                                                    r.onSuccess { onChoose("first"); onRefreshLists() }
+                                                                    r.onSuccess { onChoose(FIRST_LIST); onRefreshLists() }
                                                                     r.onFailure { refusal = it.message ?: "refused" }
                                                                 }
                                                             }
@@ -724,7 +725,7 @@ private fun SectionCard(
             Text("No symbols", color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 4.dp))
         }
         // By the figures at the press: the rows do not jump while the quotes move.
-        remember(sec.rows, sort, values) { watchSorted(sec.rows, sort, values) { QuoteHub.currentQuote(it)?.last } }.forEachIndexed { i, row ->
+        remember(sec.rows, sort, values) { watchSorted(sec.rows, sort, values, QuoteHub.feed.value, QuoteHub::currentQuote) }.forEachIndexed { i, row ->
             val sym = row.str("t") ?: ""
             val rowKey = "${sec.id}:${row.str("sym") ?: sym}"
             if (i > 0) HorizontalDivider(color = c.border)
@@ -749,6 +750,9 @@ private fun SectionCard(
     }
 }
 
+/** A figure's label in the opened row, with the unit its column is in; a market series is never in dollars. */
+fun openedLabel(col: V1Col, series: Boolean) = if (col.unit == null || series && col.unit == "$") col.label else "${col.label} (${col.unit})"
+
 @Composable
 private fun WatchRow(
     row: JsonObject,
@@ -772,8 +776,10 @@ private fun WatchRow(
     val merged = remember(row, values, raw, sym) { mergedRow(row, values) }
     val flow = remember(sym) { QuoteHub.quote(sym) }
     val quote by flow.collectAsState()
+    val feed by QuoteHub.feed.collectAsState()
     val quoteOrBoard = quote?.last ?: merged.num("last")
     val unit = row.str("unit")
+    val series = unit != null || row.str("cov") == "market_series"
     val figCols = columns.filter { it.key != "t" && it.kind != "sym" }.take(3)
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -797,12 +803,12 @@ private fun WatchRow(
                 )
                 Column(Modifier.width(90.dp), horizontalAlignment = Alignment.End) {
                     Text(
-                        // A series row (a yield's %, billions) carries its own unit, as the web prints it: no dollar sign.
-                        quoteOrBoard?.let { if (unit != null) priceText(it, "", 2) + unit else priceText(it, "$", 2) } ?: DASH,
+                        // A market series is never a dollar price: a yield or a repo sum brings its own unit, an index level has none.
+                        quoteOrBoard?.let { if (series) priceText(it, "", 2) + (unit ?: "") else priceText(it, "$", 2) } ?: DASH,
                         color = c.bright, fontSize = 12.5.sp, lineHeight = 15.sp, style = Tabular, maxLines = 1,
                     )
                     // The web's price tab has Last and Chg% (no 1W column on this board): the change sits under the price.
-                    val d1 = liveChgp(merged.num("last"), merged.num("chgp"), quote?.last)?.let(::JsonPrimitive)
+                    val d1 = liveChgp(merged, quote, feed)?.let(::JsonPrimitive)
                     Text(
                         cellText("pct", d1),
                         color = when (toneOf("pct", d1)) { 1 -> c.pos; -1 -> c.neg; else -> c.muted },
@@ -838,9 +844,9 @@ private fun WatchRow(
                 val trend = if (tab == "price" && merged[TREND_KEY] != null) listOf(V1Col(TREND_KEY, "3M change", null, "pct")) else emptyList()
                 (columns.filter { it.key != "t" && it.kind != "sym" } + trend).forEach { col ->
                     val v = merged[col.key]
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (col.unit != null) "${col.label} (${col.unit})" else col.label,
+                            openedLabel(col, series),
                             color = c.muted, fontSize = 11.sp,
                         )
                         Text(
@@ -849,6 +855,10 @@ private fun WatchRow(
                             fontSize = 11.sp, style = Tabular,
                         )
                     }
+                }
+                // The period, and when the EPS is before preferred dividends: the web's hover text on both cells (#3056).
+                merged.str("fb")?.takeIf { columns.any { col -> col.key == "eps" } }?.let {
+                    Text("Revenue and EPS: $it", color = c.muted, fontSize = 11.sp, lineHeight = 14.sp)
                 }
                 if (payload.map) {
                     val note = row.str("note") ?: ""

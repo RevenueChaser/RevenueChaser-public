@@ -1,8 +1,7 @@
-"""Seeds for the Swing and Fundamentals Fetch in the e2e tier (#383 R3 C12).
+"""Daily bars for a screener's Fetch in the e2e tier (#383 R3 C12).
 
-The two boards score from D01, which they read from the builder's served prices file, so a test that runs their
-Fetch writes the bars there (``config.MARKET_DIR`` patched to the dashboard's market root). The D04 quotes they
-prefiltered on lived in the old raw.duckdb and went with it (#860).
+The screeners read their prices from the builder's served prices file, so a test that runs a Fetch writes the bars
+there, inside ``shared.store_of`` (``config.MARKET_DIR`` at the dashboard's market root).
 """
 from __future__ import annotations
 

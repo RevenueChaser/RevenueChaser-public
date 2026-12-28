@@ -3,7 +3,8 @@
  "data": {
   "statements_source": "layer",
   "universe_total": 5123,
-  "selection_version": "14",
+  "selection_version": "23",
+  "scorer_version": "23",
   "regime": "RISK-ON",
   "distorted_count": 1,
   "universe_refreshed_by": "the nightly universe job",

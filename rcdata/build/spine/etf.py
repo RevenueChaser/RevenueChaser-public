@@ -174,6 +174,28 @@ def is_lev_inverse(*names) -> bool:
     return any(LEV_INVERSE_NAME.search(n) for n in names if n)
 
 
+#: A source's name that is no fund's name: only the sponsor (GBTC, ETHE and ETH were "Grayscale Investments LLC") or
+#: only what the share is (XRP: "Common Shares Of Beneficial Interest"), both Alpha Vantage's (#3067). Not "LP": USO and
+#: UNG are partnerships.
+NOT_A_FUND_NAME = re.compile(
+    r"\bL\.?L\.?C\.?\s*$"
+    r"|^\s*(?:common\s+)?(?:shares|units)\s+of\s+(?:fractional\s+undivided\s+)?beneficial\s+interest\s*$", re.I)
+
+
+def fund_name(*names) -> str | None:
+    """The first name that names the fund, or the first at all when none does (:data:`NOT_A_FUND_NAME`)."""
+    names = [n for n in names if n]
+    return next((n for n in names if not NOT_A_FUND_NAME.search(n)), names[0] if names else None)
+
+
+def holds_plain(mix: dict[str, float]) -> bool:
+    """Whether a fund's N-PORT mix speaks against leverage and an inverse position: shares and bonds of about its own
+    net assets (borrowing gives more, held funds may be leveraged themselves), none of them sold short, and not one
+    derivative line, however small: a swap's reported value is its gain, not its exposure."""
+    held = mix.get("equity", 0.0) + mix.get("debt", 0.0)
+    return "derivative" not in mix and "short" not in mix and 90.0 <= held <= 110.0
+
+
 def _flag(nc: bool, value) -> bool | None:
     return bool(value) if nc else None
 
@@ -299,7 +321,10 @@ def nport_mix(series_ids: list[str]) -> dict[str, dict[str, float]]:
                    sum(CASE WHEN bucket = 'derivative' THEN abs(pct) ELSE pct END)
             FROM l GROUP BY 1, 2
             UNION ALL   -- each contract type on its own, for :data:`DERIVATIVE_CLASS`
-            SELECT series_id, 'd:' || asset_cat, sum(abs(pct)) FROM l WHERE bucket = 'derivative' GROUP BY 1, 2""",
+            SELECT series_id, 'd:' || asset_cat, sum(abs(pct)) FROM l WHERE bucket = 'derivative' GROUP BY 1, 2
+            UNION ALL   -- shares and bonds sold short, which the signed sums above hide (:func:`holds_plain`)
+            SELECT series_id, 'short', sum(abs(pct)) FROM l
+            WHERE pct < 0 AND bucket IN ('equity', 'debt') GROUP BY 1""",
             wanted).fetchall()
     finally:
         con.close()
@@ -426,6 +451,13 @@ def daily_tickers(tickers: list[str], as_of: date | None = None) -> dict[str, tu
 
 
 SHARES_X_CLOSE, NCEN_SERIES = "shares_x_close", "ncen_series"
+#: A share count this many times its level (either way) is no count yet, unless the size did not move with it (a split).
+#: The level is the median of the newest :data:`COUNT_SESSIONS` counts: a new count is the level from its third session
+#: (sooner for a fund with fewer counts than that).
+#: Only where either count makes the fund :data:`COUNT_HOLD_USD` or more. Under it neither can reach the floors of
+#: ``my_universe``, and a few creation units are a jump: BMNZ (under 10 M$) was given an old count on 18 of 27 days
+#: (Nov and Dec 2026).
+COUNT_JUMP, COUNT_SESSIONS, COUNT_HOLD_USD = 1.5, 5, 50e6
 
 
 def shares_x_close(tickers: list[str], as_of: date | None = None) -> dict[str, tuple[float, date]]:
@@ -436,6 +468,11 @@ def shares_x_close(tickers: list[str], as_of: date | None = None) -> dict[str, t
     The day is the series' newest priced US-dollar day with a share count (``cshoc`` > 0) within
     :data:`TIC_RECENT_DAYS` of Compustat's newest priced day; where two live series claim the ticker the larger
     figure is the answer. A fund Compustat has no such day for is absent (unknown, not zero).
+
+    A count that jumps is not taken before its third session (#3005): until then the level's count stands in, times the
+    day's own close (:data:`COUNT_JUMP`), unless the fund is under :data:`COUNT_HOLD_USD` by both. Compustat gave twice
+    the shares of nine funds on 22 and 23 Dec 2026 and took them back on 24 Dec; five entered ``my_universe`` on the
+    doubled size.
     """
     wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
     files = secd_files(as_of)
@@ -454,9 +491,18 @@ def shares_x_close(tickers: list[str], as_of: date | None = None) -> dict[str, t
                                                              - INTERVAL {TIC_RECENT_DAYS} DAY),
             claim AS (SELECT gid, ticker FROM recent
                       QUALIFY row_number() OVER (PARTITION BY gid ORDER BY datadate DESC) = 1),
-            counted AS (SELECT c.ticker, r.gid, r.prccd * r.cshoc AS aum, r.datadate FROM recent r
-                        JOIN claim c USING (gid) WHERE r.cshoc > 0 AND c.ticker IN ({', '.join('?' * len(wanted))})
-                        QUALIFY row_number() OVER (PARTITION BY r.gid ORDER BY r.datadate DESC) = 1)
+            counts AS (SELECT c.ticker, r.gid, r.prccd, r.cshoc, r.prccd * r.cshoc AS aum, r.datadate FROM recent r
+                       JOIN claim c USING (gid) WHERE r.cshoc > 0 AND c.ticker IN ({', '.join('?' * len(wanted))})
+                       QUALIFY row_number() OVER (PARTITION BY r.gid ORDER BY r.datadate DESC) <= {COUNT_SESSIONS}),
+            level AS (SELECT gid, quantile_disc(cshoc, 0.5) AS cshoc, quantile_disc(aum, 0.5) AS aum
+                      FROM counts GROUP BY gid),
+            counted AS (SELECT n.ticker, n.gid, n.datadate,
+                               CASE WHEN greatest(n.cshoc / l.cshoc, l.cshoc / n.cshoc) > {COUNT_JUMP}
+                                     AND greatest(n.aum / l.aum, l.aum / n.aum) > {COUNT_JUMP}
+                                     AND greatest(n.aum, n.prccd * l.cshoc) >= {COUNT_HOLD_USD}
+                                    THEN n.prccd * l.cshoc ELSE n.aum END AS aum
+                        FROM counts n JOIN level l USING (gid)
+                        QUALIFY row_number() OVER (PARTITION BY n.gid ORDER BY n.datadate DESC) = 1)
             SELECT ticker, aum, datadate FROM counted
             QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY aum DESC, gid) = 1""", wanted).fetchall()
     finally:
@@ -740,6 +786,7 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, issues: list | No
     ti_ids, ti_funds = tickerinside_meta(ctx.as_of)
     unmapped: dict[str, list[str]] = {}
     ti_series: set[str] = set()
+    flag_only: set[str] = set()                  # leveraged or inverse by N-CEN's flag, with no name that says so
     out = []
     for r in found:
         names = (r["fund_name"], r["av_name"], r["etp_name"])
@@ -771,8 +818,10 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, issues: list | No
         figi = (ti or {}).get("composite_figi")
         if not series_id and (ti or {}).get("series_id"):
             ti_series.add(t)
+        if nc and r["is_multi_inverse_index"] and not is_lev_inverse(*names):
+            flag_only.add(t)
         out.append({
-            "ticker": t, "name": next((n for n in names if n), None),
+            "ticker": t, "name": fund_name(*names),
             "series_id": series_id or (ti or {}).get("series_id"), "cik": raw_cik or (ti or {}).get("cik"),
             "source": "both" if r["in_av"] and nc else "av" if r["in_av"] else "ncen" if nc else "etp",
             "is_etn": etn, "is_cef": r["is_cef"], "asset_class": asset_class,
@@ -793,10 +842,14 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, issues: list | No
     settled = _settle_series(ctx, con, out, ti_series, {r["ticker"]: r["report_end"] for r in found})
     # The third source of asset_class: what the earlier two left NULL, from the newest N-PORT mix (never over them).
     # A fund moved to a series that has not reported yet (ARB, MAGA) is read on its old series' reports meanwhile.
-    mixes = nport_mix([s for r in out if r["asset_class"] is None for s in (r["series_id"], settled.get(r["ticker"]))])
-    from_nport = 0
+    mixes = nport_mix([s for r in out if r["asset_class"] is None or r["ticker"] in flag_only
+                       for s in (r["series_id"], settled.get(r["ticker"]))])
+    from_nport, unflagged = 0, []
     for r in out:
         mix = mixes.get(r["series_id"]) or mixes.get(settled.get(r["ticker"]))
+        if r["ticker"] in flag_only and mix and holds_plain(mix):       # one wrong filing (OAKM, #3067)
+            r["is_lev_inverse"] = False
+            unflagged.append(r["ticker"])
         if r["asset_class"] is None and mix:
             lev = bool(r["is_lev_inverse"])
             r["asset_class"] = nport_class(mix, lev=lev, mm=bool(r["is_money_market"]), opt=r["is_option_income"],
@@ -805,6 +858,9 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, issues: list | No
                                        ("nport_derivative" if on_contracts(mix, lev) else "nport_mix"))
             from_nport += r["asset_class"] is not None
     issues += _series_issues(con, out, ti_series, settled)
+    if unflagged:
+        ctx.notes.append("etf is_lev_inverse: N-CEN's flag not taken for " + ", ".join(unflagged)
+                         + ": no name says it and the N-PORT report holds plain shares or bonds")
     ctx.notes.append(f"etf asset_class: {from_nport} from N-PORT ({len(mixes)} reports read), "
                      f"{sum(1 for r in out if r['asset_class'] is None)} still NULL")
     ctx.notes.append(_class_changes(out))
