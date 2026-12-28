@@ -222,6 +222,9 @@ NET_INCOME_TAGS = ("NetIncomeLoss", "ProfitLoss", "NetIncomeLossAvailableToCommo
 IFRS_BORROWINGS_BAND = 0.005
 
 
+# #3011: a balance filed more days than this before its own day is a schedule or a wrong date, no balance; a few days
+# early is a fiscal quarter end the filer rounds.
+PROJECTION_DAYS = 30
 # A rate counts for a day when one is held at most this many days before it (weekends, holidays, a late fetch).
 FX_GAP_DAYS = 7
 
@@ -468,8 +471,9 @@ def gaap_in_usd(facts: dict, fx: dict | None = None) -> dict:
 
 def _drop_projections(facts: dict, counts: dict) -> dict:
     """``facts`` without the facts filed before their period starts (#2158): a filer's future amortization schedule
-    tagged in an earlier 10-K is not that period's actual. Instants (no ``start``) are kept, and ``filed < end`` is
-    not a reason; returns ``facts`` itself when nothing is dropped, else a copy with the count in
+    tagged in an earlier 10-K is not that period's actual. ``filed < end`` is not a reason for a flow. A balance is left
+    out when it was filed more than ``PROJECTION_DAYS`` before its day (#3011): PennyMac Mortgage's table of what falls
+    due was served as its debt, 1,690 m for 30 Sep 2026, filed 30 Oct 2024. Returns ``facts`` itself when nothing is dropped, else a copy with the count in
     ``counts["filed_before_period"]``."""
     dropped = 0
     branches = {}
@@ -481,8 +485,9 @@ def _drop_projections(facts: dict, counts: dict) -> dict:
             changed = False
             for unit, items in units.items():
                 items = items or []
-                kept = [f for f in items if not (
-                    f.get("start") and f.get("filed") and str(f["filed"])[:10] < str(f["start"])[:10])]
+                kept = [f for f in items if not (f.get("filed") and (
+                    str(f["filed"])[:10] < str(f["start"])[:10] if f.get("start")
+                    else f.get("end") and _gap(str(f["filed"]), str(f["end"])) > PROJECTION_DAYS))]
                 if len(kept) != len(items):
                     dropped += len(items) - len(kept)
                     kept_units[unit] = kept

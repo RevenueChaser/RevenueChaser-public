@@ -339,11 +339,26 @@ def test_a_fact_filed_before_its_period_starts_is_not_read_2158():
     amort = [(r["period_end"], r["value"]) for r in rows if r["field"] == "amortization_intangibles"]
     assert amort == [(date(2016, 9, 30), 74_000)]
     assert counts["filed_before_period"] == 1
-    # An instant filed before its end is no schedule: a balance sheet line stays.
+    # A balance filed a few days before its day is no schedule: a balance sheet line stays.
     filer["facts"]["us-gaap"]["Assets"] = {"units": {"USD": [
-        fx._fact(5_000, "2018-09-30", accn, "2016-11-20", "10-K", "FY", 2018)]}}
+        fx._fact(5_000, "2018-09-30", accn, "2018-09-23", "10-K", "FY", 2018)]}}
     rows, _, _ = facts.fact_rows(filer, "7")
     assert [r["value"] for r in rows if r["field"] == "total_assets"] == [5_000]
+
+
+def test_a_table_of_what_falls_due_is_no_debt_3011():
+    """PennyMac Mortgage, figures in millions: the 10-K for 2023 tags what falls due in 2026 as ``LongTermDebt`` of that
+    day. The day's own report has no such line, and its notes are the debt."""
+    def balance(val, end, accn, filed, form="10-K", fp="FY", fy=2023):
+        return {"units": {"USD": [fx._fact(val * 1_000_000, end, accn, filed, form, fp, fy)]}}
+    own = ("2026-09-30", "0001464423-26-000040", "2026-11-03", "10-Q", "Q3", 2026)
+    filer = {"cik": 1464423, "entityName": "PMT", "facts": {"us-gaap": {
+        "LongTermDebt": balance(1_690.0, "2026-09-30", "0001464423-24-000090", "2024-10-30", "10-Q", "Q3", 2024),
+        "NotesPayable": balance(2_503.5, *own), "Assets": balance(20_000, *own)}}}
+    rows, _, counts = facts.fact_rows(filer, "1464423")
+    debt = [(r["value"] / 1e6, r["filed"]) for r in rows if r["field"] == "total_debt"]
+    assert debt == [(2_503.5, date(2026, 11, 3))]
+    assert counts["filed_before_period"] == 1
 
 
 def test_an_ifrs_filer_has_no_rows_and_says_so():
