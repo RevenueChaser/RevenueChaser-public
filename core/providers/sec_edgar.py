@@ -1304,8 +1304,8 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
     nearest after that show both, or the period is newer than every value of the first two steps. Any other period
     stays empty, so the quarters before a listing do. The second mapping says ``LESS_MINORITY`` for the second step and
     ``GROUP_ALONE`` for the third.
-    A tag that repeats the whole profit is no part, and a period that only the parts of ``_MINORITY_SETS`` open to the
-    group's profit stays empty where the line is more than ``_DENIED_TOL`` away from it.
+    A tag that repeats the whole profit is no part, and a period that only values of the second step or of that line open
+    to the group's profit stays empty where the line is more than ``_DENIED_TOL`` away from it.
     A group's period that ends within ``_TWIN_DAYS`` of an own one is left out, unless revenue or assets stand on it.
     A gap of years ago does not count (#2981): it emptied Parker-Hannifin's quarters of 2025, which tag no minority part
     because there was none. The year to date beside such a quarter is the group's too.
@@ -1345,8 +1345,8 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
     def all_of_it(series: list[dict]) -> bool:
         """Whether ``series`` repeats the profit itself, with either sign, in more than one period: Calumet files its own
         under the last tag, half of the time turned round, and had no minority owners."""
-        return sum(bool(parts) and _equal(abs(sum(f[0] for f in parts)), abs(whole[period][0]))
-                   for period in whole if (parts := of(series, period))) > 1
+        return sum(_equal(abs(sum(f[0] for f in parts)), abs(fact[0]))
+                   for period, fact in whole.items() if fact[0] and (parts := of(series, period))) > 1
 
     def one_quantity(known: dict[str, _Fact]):
         """Whether the group's profit of a period cannot bring a second quantity into the series of ``known``."""
@@ -1384,7 +1384,7 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
         fact, found = whole[period], next((f for i, f in less.items() if i not in unlike), None)
         if found and _apart(fact[0], fact[0] - found[0]) and fills(period):
             out[period], source[period] = found, LESS_MINORITY
-    # The parts found above may let the group's figure into more periods, but not where the line shows another one: Bausch
+    # What was found above can let the group's figure into more periods, but not where the line shows another one: Bausch
     # Health's 10-Qs of 2012 file 183.0 m as the profit of September 2011, and the line is 40.9 m.
     opens = one_quantity(dict(out))
     for period, fact in whole.items():

@@ -217,7 +217,7 @@ def test_a_tag_that_repeats_the_whole_profit_with_the_sign_turned_round_is_no_pa
     assert _quarterly(facts) == {"2026-03-31": -146.1, "2026-06-30": -78.4, "2026-09-30": 9.4}
 
 
-def test_a_line_far_from_the_groups_profit_keeps_it_out_of_a_period_that_only_the_parts_open():
+def test_a_line_far_from_the_groups_profit_keeps_it_out_of_a_period_its_neighbours_open():
     """Bausch Health's 10-Qs of 2012 file 183.0 m as the profit of September 2011, and its EPS stands on 40.9 m."""
     def middle(line: float | None) -> float | None:
         facts = _joined(_both(2024, 1, 10.0, 40.0), {GROUP: [_quarter(2025, q, val) for q, val in (
