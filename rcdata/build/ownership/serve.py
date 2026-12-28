@@ -1487,8 +1487,7 @@ class OwnershipServe:
                               WHEN s.all_priced AND NOT s.any_filed THEN 'near shares'
                               WHEN s.all_filed AND NOT s.any_priced THEN 'near value'
                               WHEN s.cik IS NULL AND m.off < 1 AND m.names >= {MIN_NAMES}
-                                   AND {_near("m.ratio", "1.0", SAME)} AND {_near("b.cover", "b.value", SWAP_WIDE)}
-                                   AND m.shares * m.px > greatest(b.cover, b.value) THEN 'near shares' END AS how
+                                   AND {_near("m.ratio", "1.0", SAME)} AND {_near("b.cover", "b.value", SWAP_WIDE)} THEN 'near shares' END AS how
                        FROM m SEMI JOIN sure USING (cusip) LEFT JOIN seen s ON s.cik = m.cik AND s.cusip = m.cusip
                        LEFT JOIN book b ON b.cik = m.cik)
             SELECT rid, cik, CAST(? AS DATE), cusip, filer_name, value, factor, shares, how,
