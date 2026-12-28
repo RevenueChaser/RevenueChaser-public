@@ -71,7 +71,7 @@ def test_a_move_the_filings_prove_is_joined_and_named():
     a_real_move()
     move = only()
     assert (move.tickers, move.old, move.new, move.status, move.day) == (("SYY",), OLD, NEW, "joined", DAY)
-    assert common.predecessor_ciks() == {NEW: [OLD]} and common.moved_on() == {OLD: DAY}
+    assert common.predecessor_ciks() == {NEW: [OLD]}
     [(kind, key, detail)] = cik_moves.issues(common.universe())
     assert (kind, key) == ("cik_joined", f"{OLD}>{NEW}") and f"{NEW}-1" in detail and "SYY" in detail
 

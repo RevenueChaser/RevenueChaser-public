@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import csv
 import hashlib
-from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Iterable
@@ -43,8 +42,8 @@ def _cik(value) -> str | None:
     return str(int(text)) if text.isdigit() else None
 
 
-def _rows() -> list[tuple[str, str, bool, str]]:
-    """``(predecessor, successor, joined, effective date)`` of each row of the seed file whose two CIKs differ."""
+def _rows() -> list[tuple[str, str, bool]]:
+    """``(predecessor, successor, joined)`` of each row of the seed file whose two CIKs read as different numbers."""
     if not SEED_FILE.exists():
         return []
     out = []
@@ -52,8 +51,7 @@ def _rows() -> list[tuple[str, str, bool, str]]:
         for row in csv.DictReader(fh):
             pre, suc = _cik(row.get("predecessor_cik")), _cik(row.get("successor_cik"))
             if pre and suc and pre != suc:
-                out.append((pre, suc, (row.get("join") or "").strip().lower() != "no",
-                            (row.get("effective_date") or "").strip()))
+                out.append((pre, suc, (row.get("join") or "").strip().lower() != "no"))
     return out
 
 
@@ -66,7 +64,7 @@ def seed() -> dict[str, str]:
     company, and no guess is better than none here. A row marked ``no`` is no pair (:func:`denied`).
     """
     seen: dict[str, set[str]] = {}
-    for pre, suc, joined, _ in _rows():
+    for pre, suc, joined in _rows():
         if joined:
             seen.setdefault(pre, set()).add(suc)
     return {pre: next(iter(sucs)) for pre, sucs in seen.items() if len(sucs) == 1}
@@ -75,21 +73,14 @@ def seed() -> dict[str, str]:
 @lru_cache(maxsize=1)
 def denied() -> frozenset[tuple[str, str]]:
     """The ``(predecessor, successor)`` pairs a person looked at and marked ``no``: one ticker, two companies."""
-    return frozenset((pre, suc) for pre, suc, joined, _ in _rows() if not joined)
-
-
-def moved_on() -> dict[str, date]:
-    """``{predecessor cik: the day its successor took over}`` for the pairs of :func:`seed` whose row dates it."""
-    pairs = seed()
-    return {pre: date.fromisoformat(day) for pre, suc, _, day in _rows() if day and pairs.get(pre) == suc}
+    return frozenset((pre, suc) for pre, suc, joined in _rows() if not joined)
 
 
 def seed_state() -> str:
-    """A hash of the pairs and their days, for a dataset's ``rules_state()``: a new pair restates rows that no Parquet
-    file marks as changed, and the list is no code, so ``dirty.code_files`` never sees it. Of the pairs and not of the
-    file, so a reworded note builds nothing again."""
-    state = (sorted(seed().items()), sorted(denied()), sorted(moved_on().items()))
-    return hashlib.sha256(repr(state).encode()).hexdigest()
+    """A hash of the pairs, for a dataset's ``rules_state()``: a new pair restates rows that no Parquet file marks as
+    changed, and the list is no code, so ``dirty.code_files`` never sees it. Of the pairs and not of the file, so a
+    reworded note builds nothing again."""
+    return hashlib.sha256(repr((sorted(seed().items()), sorted(denied()))).encode()).hexdigest()
 
 
 def successor(cik: str, pairs: dict[str, str] | None = None) -> str | None:

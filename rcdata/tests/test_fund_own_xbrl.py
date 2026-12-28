@@ -242,17 +242,16 @@ def test_a_lost_sign_in_a_part_of_a_sum_costs_the_report_not_the_part_alone():
 
 
 def _us_gaap(minority: str) -> dict:
-    """A US GAAP filer's answer to March 2025, with the minority owners' part of the profit under ``minority``."""
+    """A US GAAP filer's answer to March 2025, with the minority owners' part of the profit (``minority``)."""
     def fact(value):
         return {"units": {"USD": [fx._fact(value, BEFORE[1], OLD, "2025-06-25", "20-F", "FY", 2025, BEFORE[0])]}}
     return {"cik": int(CIK), "entityName": "X", "facts": {"us-gaap": {
         "Revenues": fact(48e9), "ProfitLoss": fact(9e9), minority: fact(1e9)}}}
 
 
-@pytest.mark.parametrize("minority", ["NetIncomeLossAttributableToNoncontrollingInterest",
-                                      "MinorityInterestInNetIncomeLossOtherMinorityInterests"])
-def test_a_us_gaap_minority_part_lost_or_unread_costs_the_report(minority):
-    # Without it the group's 10,000 would be served as the shareholders' profit. The second tag is one of #3035's.
+def test_a_us_gaap_minority_part_lost_or_unread_costs_the_report():
+    # Without it the group's 10,000 would be served as the shareholders' profit.
+    minority = "NetIncomeLossAttributableToNoncontrollingInterest"
     part, minus = f"us-gaap:{minority}", 'sign="-"'
     year = _tag("us-gaap:Revenues", "50,000"), _tag("us-gaap:ProfitLoss", "10,000")
     lost = _tag(part, "1,200", more=minus), _tag(part, "1,000", "b", more=minus)

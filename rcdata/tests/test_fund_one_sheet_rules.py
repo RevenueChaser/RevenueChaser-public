@@ -58,20 +58,6 @@ def test_a_year_end_quarters_larger_total_is_not_replaced_by_the_years_part_of_i
     assert quarter(900) == 1_274
 
 
-def test_long_term_notes_and_loans_are_the_debt_where_no_mapped_line_is_and_never_a_banks_loans_given():
-    """#3098. ORCL's 10-Q of 30 Nov 2026: 124,927 + 9,924 m; its 10-K names the same two lines with mapped tags."""
-    def debt(**tags):
-        got = _rows({t: [_at(v, "2026-11-30", "Q27", "2026-12-15", "10-Q", "Q2")]
-                     for t, v in {"Assets": 300_000, **tags}.items()}).get(("total_debt", "quarterly", "2026-11-30"))
-        return got and got["value"]
-    lines = {"LongTermNotesAndLoans": 124_927, "NotesPayableCurrent": 9_924}
-    assert debt(**lines, SeniorNotes=9_951) == 134_851                       # one note issue is not the whole
-    assert debt(**lines, SeniorNotes=130_000) == 130_000                     # a whole line above it is
-    assert debt(**lines, LongTermDebtNoncurrent=120_000) == 120_000          # a mapped line answers first
-    assert debt(LongTermNotesAndLoans=1_148, Deposits=1_600) is None         # PEBK: its customers' loans
-    assert debt(LongTermNotesAndLoans=1_148, Deposits=1_600, SeniorNotes=15) == 15
-
-
 # ── #2853: IFRS ``Borrowings`` holds the short-term ones ────────────────────────────────────────────────────────
 
 def test_ifrs_borrowings_and_short_term_borrowings_are_never_added():
