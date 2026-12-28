@@ -9,6 +9,9 @@
   ingest's heartbeat would go stale. A frame cut by the window stays in the client's buffer for the next poll.
 - A price that is missing, negative or 0 is dropped, so "no bid now" never overwrites a real bid. Delayed ticks (66-68)
   are not read: a late price is never shown as live.
+- The one place a late price is asked for is ``subscribe_late``: an index the account has no live price of. It comes as its
+  own event, never as a quote. IBKR reads the market data type when it answers a request, not when it gets it: type 1
+  sent right after the request gave 354 (26 Dec 2026). So nothing else is sent until that request is answered.
 - An answer for a request id no longer held (after a cancel) is dropped.
 
 Framing read off ``ib_async`` 2.1.0: ``HISTORICAL_DATA`` (17) rows are ``date, open, high, low, close, volume, average,
@@ -31,8 +34,11 @@ POLL_WINDOW_S = 0.25
 OPEN_TIMEOUT_S = 10.0
 CANCEL_HISTORICAL_DATA, HISTORICAL_DATA_UPDATE = 25, "90"
 TICK_STRING, TICK_RT_VOLUME, RT_VOLUME_GENERIC = "46", 48, "233"
-ERRORS = {"quote": "error", "bars": "bar_error", "option": "option_error"}
+ERRORS = {"quote": "error", "bars": "bar_error", "option": "option_error", "late": "late_error"}
 PRICES = {tws.TICK_BID: "bid", tws.TICK_ASK: "ask", tws.TICK_LAST: "last"}
+LATE_PRICES = {tws.TICK_LAST: "last", tws.TICK_CLOSE: "close", **tws.DELAYED_TICKS}
+LATE_NOTICE = "10167"        # "Displaying delayed market data": it comes before the first late tick
+LATE_ANSWER_S = 3.0          # the first late tick came 1.0 to 1.3 s after the request (26 Dec 2026)
 
 
 class IbkrSource:
@@ -45,7 +51,8 @@ class IbkrSource:
     def _forget(self) -> None:
         self.held: dict[int, tuple[str, str | int]] = {}      # request id -> (kind, symbol or contract id)
         self.ids: dict[tuple[str, str | int], int] = {}
-        self.queue: deque[bytes] = deque()
+        self.queue: deque[bytes | int] = deque()             # an id: wait here until that request is answered
+        self.waiting: tuple[int, float] | None = None         # (request id, until when)
         self.tokens, self.refilled = float(BURST), self.clock()
 
     # ── ingest.Source ──
@@ -66,6 +73,15 @@ class IbkrSource:
 
     def unsubscribe(self, sym: str) -> None:
         self._cancel("quote", sym)
+
+    def subscribe_late(self, sym: str) -> None:
+        """The price 15 minutes late. ``_send_due`` goes back to live before it sends any other request."""
+        self._ask("late", sym, tws.contract_for(sym), lambda rid, c: (tws.REQ_MKT_DATA, 11, rid, *c.fields(), False, "", False, False, ""))
+        request = self.queue.pop()
+        self.queue += (tws.encode(tws.REQ_MARKET_DATA_TYPE, 1, tws.DELAYED), request, self.ids[("late", sym)])
+
+    def unsubscribe_late(self, sym: str) -> None:
+        self._cancel("late", sym)
 
     def subscribe_bars(self, sym: str) -> None:
         self._ask("bars", sym, tws.contract_for(sym), lambda rid, c: (
@@ -122,18 +138,30 @@ class IbkrSource:
 
     def _send_due(self) -> None:
         now = self.clock()
+        if self.waiting is not None:
+            if now < self.waiting[1]:
+                return
+            self.waiting = None
+            self.queue.appendleft(tws.encode(tws.REQ_MARKET_DATA_TYPE, 1, tws.LIVE))
         self.tokens = min(BURST, self.tokens + (now - self.refilled) * RATE)
         self.refilled = now
         if self.queue and self.tokens >= 1:
             self.client._sock.settimeout(OPEN_TIMEOUT_S)     # the read's short timeout could cut a message in half
         while self.queue and self.tokens >= 1:
-            self.client._send(self.queue.popleft())
+            message = self.queue.popleft()
+            if isinstance(message, int):
+                self.waiting = (message, now + LATE_ANSWER_S)
+                return
+            self.client._send(message)
             self.tokens -= 1
 
     # ── answers ──
     def _event(self, f: list[str]) -> tuple | None:
         kind = f[0] if f else ""
         try:
+            if self.waiting is not None and (kind == tws.TICK_PRICE or kind == tws.ERR_MSG and f[3] != LATE_NOTICE) \
+                    and f[2] == str(self.waiting[0]):
+                self.waiting = (self.waiting[0], 0.0)         # answered: ``_send_due`` goes back to live
             if kind == tws.ERR_MSG:
                 code, text = int(f[3]), f[4]
                 if f[2] in ("", "-1"):
@@ -147,8 +175,9 @@ class IbkrSource:
                     return (what, sym, {PRICES[tick]: None})     # nobody bids: the old bid must not set a midpoint
                 if not sym or value is None:
                     return None
-                if kind == tws.TICK_PRICE and tick in PRICES and value > 0:
-                    return (what, sym, {PRICES[tick]: value})
+                prices = LATE_PRICES if what == "late" else PRICES
+                if kind == tws.TICK_PRICE and tick in prices and value > 0:
+                    return (what, sym, {prices[tick]: value})
                 if kind == tws.TICK_SIZE and tick == tws.TICK_VOLUME:
                     return (what, sym, {"vol": value})
             elif kind == TICK_STRING and int(f[2]) in self.held and int(f[3]) == TICK_RT_VOLUME:
