@@ -1660,7 +1660,7 @@ def run_news_reading(uw=None, allow_paid: bool = False) -> None:
         if out["error"]:
             ledger.add_note(f"{said}: the writer did not answer ({out['error']})")
             return None
-        if out["stored"]:
+        if not out["skipped"]:               # an answer without a field to store says so too, once (#3198)
             ledger.add_note(f"{said}: {out['stored']} of {len(reading.FIELDS)} fields stored from {out['headlines']} headlines")
     return None
 

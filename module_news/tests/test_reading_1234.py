@@ -330,6 +330,22 @@ def test_an_hour_with_late_headlines_is_read_a_second_time_and_the_first_reading
     assert [r["value"] for r in store_reads.reading_window(HOUR)] == ["quiet"], "a backtest finds what was known then"
 
 
+def test_a_second_reading_that_stores_nothing_is_asked_once_and_says_so_3198(monkeypatch):
+    """28 Dec 2026, the hour to 08:00 UTC: due in two runs, no second reading and no line in the job notes."""
+    from revenuechaser.app import runners
+    calls, notes = [], []
+    monkeypatch.setattr(runners.ledger, "add_note", notes.append)
+    _store_headlines()
+    _writer(monkeypatch, _reply({"tone": {"value": "quiet", "headline_id": "h3", "quote": "not in the headline"}}), calls=calls)
+    later, pending = NOW + 4 * 3600, reading.second_pending
+    monkeypatch.setattr(reading, "pending", lambda: [])
+    monkeypatch.setattr(reading, "second_pending", lambda: pending(now=later))
+    runners.run_news_reading()
+    runners.run_news_reading()
+    assert len(calls) == 1 and pending(now=later) == []
+    assert len(notes) == 1 and "second" in notes[0] and "0 of" in notes[0] and "from 3 headlines" in notes[0]
+
+
 def test_the_answer_says_how_many_headlines_the_hour_holds_now_3044(monkeypatch):
     _store_headlines()
     _writer(monkeypatch, _reply({"tone": {"value": "quiet", "headline_id": "h3", "quote": "Oil slips as OPEC+"}}))
