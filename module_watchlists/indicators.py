@@ -125,18 +125,6 @@ def vwma(bars: Sequence[Bar], period: int = 20) -> float | None:
     return sum(b.close * b.volume for b in window) / total
 
 
-def ichimoku_base(bars: Sequence[Bar], period: int = 26) -> float | None:
-    """The Kijun-sen: the midpoint of the last ``period`` sessions' range."""
-    if len(bars) < period:
-        return None
-    window = bars[-period:]
-    highs = [b.high for b in window if b.high is not None]
-    lows = [b.low for b in window if b.low is not None]
-    if len(highs) < period or len(lows) < period:
-        return None
-    return (max(highs) + min(lows)) / 2
-
-
 # ── oscillators ──────────────────────────────────────────────────────────────
 
 def _rsi_series(values: Sequence[float], period: int = 14) -> list[float]:
@@ -305,13 +293,18 @@ def ultimate(bars: Sequence[Bar], short: int = 7, middle: int = 14, long: int = 
 # ── the three ratings ────────────────────────────────────────────────────────
 
 def ma_votes(bars: Sequence[Bar]) -> list[int]:
-    """The fifteen moving-average votes TradingView counts: SMA and EMA over six periods, the Ichimoku base
-    line, VWMA 20 and Hull MA 9. An average the series is too short for simply does not vote."""
+    """The fifteen moving-average votes TradingView counts: SMA and EMA over six periods, VWMA 20, Hull MA 9 and the
+    Ichimoku cloud. An average the series is too short for simply does not vote.
+
+    The cloud (9, 26, 52 sessions) is always neutral, as on TradingView's own screen: its published buy needs the base
+    line above span A and the conversion line above the base line, and span A is the mean of those two lines (avo's
+    choice, 28 Dec 2026; #3165)."""
     closes = _closes(bars)
     price = closes[-1] if closes else None
     values = [f(closes, period) for period in MA_PERIODS for f in (sma, ema)]
-    values += [ichimoku_base(bars), vwma(bars, 20), hull(closes, 9)]
-    return [v for v in (_vote(value, price) for value in values) if v is not None]
+    values += [vwma(bars, 20), hull(closes, 9)]
+    votes = [v for v in (_vote(value, price) for value in values) if v is not None]
+    return votes + [0] if len(bars) >= 52 else votes
 
 
 def _turning(value: float | None, previous: float | None, low: float, high: float) -> int | None:

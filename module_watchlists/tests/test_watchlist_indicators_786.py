@@ -77,11 +77,6 @@ def test_the_volume_weighted_average_needs_volume_on_every_session():
     assert ind.vwma([Bar(close=10, volume=1), Bar(close=20, volume=None)], 2) is None
 
 
-def test_the_ichimoku_base_is_the_midpoint_of_the_range():
-    rows = [Bar(close=c, high=c + 1, low=c - 1) for c in range(1, 27)]
-    assert ind.ichimoku_base(rows, 26) == pytest.approx(((26 + 1) + (1 - 1)) / 2)
-
-
 # ── oscillators ──────────────────────────────────────────────────────────────
 
 def test_rsi_of_an_unbroken_rise_is_a_hundred_and_of_an_unbroken_fall_is_zero():
@@ -203,14 +198,22 @@ def test_the_moving_averages_vote_buy_on_a_long_rise():
     votes = ind.ma_votes(rising(400))
     assert len(votes) == 15
     assert -1 not in votes
-    # Hull MA has no lag on a straight line, so it sits on the price and abstains; every other average votes buy.
-    assert votes.count(1) >= 14
+    # Hull MA has no lag on a straight line, so it sits on the price and abstains; the cloud is always neutral.
+    assert votes.count(1) >= 13
 
 
 def test_the_moving_averages_vote_sell_on_a_long_fall():
     votes = ind.ma_votes(falling(400, start=600.0))
     assert 1 not in votes
-    assert votes.count(-1) >= 14
+    assert votes.count(-1) >= 13
+
+
+def test_the_ichimoku_cloud_counts_as_a_neutral_vote_from_its_52nd_session(monkeypatch):
+    """#3165: neutral for every stock, as on TradingView's own screen. The other averages are left out here."""
+    for name in ("sma", "ema", "vwma", "hull"):
+        monkeypatch.setattr(ind, name, lambda *a: None)
+    assert ind.ma_votes(rising(52)) == ind.ma_votes(falling(52)) == [0]
+    assert ind.ma_votes(rising(51)) == []
 
 
 def test_an_average_the_series_is_too_short_for_does_not_vote():
@@ -219,11 +222,11 @@ def test_an_average_the_series_is_too_short_for_does_not_vote():
 
 def test_a_long_rise_rates_a_strong_buy_and_a_long_fall_a_strong_sell():
     up = ind.ratings(rising(400))
-    assert up["ma"] >= 0.9
+    assert up["ma"] >= 0.8
     assert up["ma_label"] == "strong_buy"
     assert up["tech"] > 0
     down = ind.ratings(falling(400, start=600.0))
-    assert down["ma"] <= -0.9
+    assert down["ma"] <= -0.8
     assert down["ma_label"] == "strong_sell"
     assert down["tech"] < 0
 
