@@ -235,18 +235,7 @@ fun FetchSection(vm: RcViewModel, nowMs: Long) {
                 if (queueUi.snapshot?.problem != null) RcNotice(queueUi.snapshot!!.problem!!.sentence)
                 else if (queueUi.busy) RcSkeletonRows(listOf(20f, 30f, 20f), rows = 3)
                 else RcNotice("The build queue could not be read.")
-            } else {
-                if (queue.active.isEmpty() && queue.finished.isEmpty()) RcNotice("The build queue is empty.")
-                (queue.active + queue.finished.take(8)).forEach { r ->
-                    val st = queueState(queue, r.id)
-                    Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(r.dataset, color = c.fg, fontSize = 12.5.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        RcChip(st.text, tone = when (st.tone) { "d" -> "pos"; "f" -> "neg"; "r" -> "amber"; else -> "q" })
-                    }
-                    if (r.note != null) Text(r.note, color = c.muted, fontSize = 11.sp)
-                    HorizontalDivider(color = c.border)
-                }
-            }
+            } else BuildQueueRows(queue)
         }
 
         SettingsCard {
@@ -377,6 +366,22 @@ private fun whatTimeMs(ms: Long): String = try {
         .withZone(java.time.ZoneId.of("Europe/Amsterdam"))
         .format(java.time.Instant.ofEpochMilli(ms))
 } catch (e: Exception) { "—" }
+
+/** The queue's requests: the active ones, then the newest eight finished. */
+@Composable
+internal fun BuildQueueRows(queue: BuildQueue) {
+    val c = LocalRc.current
+    if (queue.active.isEmpty() && queue.finished.isEmpty()) RcNotice("The build queue is empty.")
+    (queue.active + queue.finished.take(8)).forEach { r ->
+        val st = queueState(queue, r.id)
+        Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(r.dataset, color = c.fg, fontSize = 12.5.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            RcChip(st.text, tone = when (st.tone) { "d" -> "pos"; "f" -> "neg"; "r" -> "amber"; else -> "q" })
+        }
+        if (r.note != null) Text(r.note, color = c.muted, fontSize = 11.sp)
+        HorizontalDivider(color = c.border)
+    }
+}
 
 @Composable
 private fun DatasetRequestRow(

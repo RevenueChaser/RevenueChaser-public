@@ -153,7 +153,7 @@ fun LookupForm(names: List<TickerName>, onTyping: () -> Unit = {}, onLook: (Stri
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LookupAnswer(data: Lookup) {
+internal fun LookupAnswer(data: Lookup) {
     val c = LocalRc.current
     val (held, empty) = splitLookupFiles(data)
     SettingsCard {
