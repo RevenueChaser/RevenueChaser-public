@@ -154,7 +154,7 @@ private fun PositionLines(row: PfRow, under: Boolean, onList: Boolean, onWatch: 
 @Composable
 private fun Parts(title: String, parts: List<Pair<PfPart, String>>) = CoPanel {
     val c = LocalRc.current
-    SheetTitle(title)
+    RcTitle(title)
     if (parts.isEmpty()) CoQuiet("None.")
     parts.forEach { (part, amount) ->
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -181,15 +181,12 @@ private fun Line(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Big(text: String) = Text(text, color = LocalRc.current.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-
-@Composable
 private fun Dots(r: TodayRelease) = Text("${r.dots} ${r.dotsSay}", color = LocalRc.current.amber, fontSize = 11.sp, modifier = Modifier.semantics { contentDescription = r.dotsSay })
 
 @Composable
 private fun Calendar(d: Today, onOpen: (String) -> Unit) {
     val c = LocalRc.current
-    if (d.calendarEmpty.isEmpty()) Big(d.calendarHead) else CoQuiet(d.calendarEmpty)
+    if (d.calendarEmpty.isEmpty()) RcTitle(d.calendarHead) else CoQuiet(d.calendarEmpty)
     d.highlight?.let { h ->
         val shape = RoundedCornerShape(8.dp)
         Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, c.amber, shape).padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -247,7 +244,7 @@ private fun Earnings(d: Today, onOpen: (String) -> Unit) {
 @Composable
 private fun Files(d: Today, onOpen: (String) -> Unit) {
     val c = LocalRc.current
-    if (d.filesEmpty.isEmpty()) Big(d.filesHead) else CoQuiet(d.filesEmpty)
+    if (d.filesEmpty.isEmpty()) RcTitle(d.filesHead) else CoQuiet(d.filesEmpty)
     d.files.forEach { f ->
         Line {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

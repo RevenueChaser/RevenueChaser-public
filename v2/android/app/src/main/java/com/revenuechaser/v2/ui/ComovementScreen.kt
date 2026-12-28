@@ -536,7 +536,7 @@ private fun CoSheet(title: String, content: @Composable () -> Unit) {
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(title, color = LocalRc.current.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        RcTitle(title)
         content()
     }
 }

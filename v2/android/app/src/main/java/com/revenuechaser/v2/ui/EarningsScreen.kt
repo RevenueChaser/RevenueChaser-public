@@ -187,9 +187,9 @@ fun EarningsScreen(
                 item(key = "s$i") {
                     // Only a section v1 folds is a press; the others stay as they are.
                     val fold = if (p.sections[i].closed) Modifier.clickable { pressed = pressed + (i to !closed) }.heightIn(min = 28.dp) else Modifier
-                    Row(fold.padding(horizontal = 4.dp)) {
+                    Row(fold.padding(horizontal = 4.dp).padding(top = 8.dp)) {
                         if (p.sections[i].closed) Text(if (closed) "▸ " else "▾ ", color = c.muted, fontSize = 14.sp, modifier = Modifier.alignByBaseline())
-                        Text(s.title, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).alignByBaseline())
+                        RcTitle(s.title, Modifier.weight(1f).alignByBaseline())
                         Text("(${s.count})", color = c.muted, fontSize = 12.sp, style = Tabular, modifier = Modifier.alignByBaseline())
                     }
                 }
@@ -486,7 +486,7 @@ private fun Charts(card: ErCard, window: Int) {
     val figures = card.figures["$window"] ?: return CoQuiet("No completed earnings history.")
     val quarters = remember(card, window) { card.quarters.takeLast(window) }
     if (figures.revenue.isEmpty()) {
-        SheetTitle("Revenue ($)")
+        ChartTitle("Revenue ($)")
         CoQuiet(card.noRevenue.ifEmpty { "No revenue data available." } + " Actual revenue only — no consensus data available.")
     } else Column {
         F13Chart(remember(quarters) { earnRevenue(quarters) }, 130.dp)
@@ -494,11 +494,11 @@ private fun Charts(card: ErCard, window: Int) {
     }
     Column {
         if (quarters.isNotEmpty()) F13Chart(remember(quarters) { earnEps(quarters) }, 130.dp)
-        else { SheetTitle("EPS ($)"); CoQuiet("No completed earnings history.") }
+        else { ChartTitle("EPS ($)"); CoQuiet("No completed earnings history.") }
         Figures(figures.eps)
     }
     if (quarters.isNotEmpty()) MoveChart(quarters)
-    else { SheetTitle("Report move (%)"); CoQuiet("No completed earnings history.") }
+    else { ChartTitle("Report move (%)"); CoQuiet("No completed earnings history.") }
     Figures(figures.move)
     Column { quarters.asReversed().forEach { Quarter(it) } }
 }
@@ -516,7 +516,7 @@ private fun MoveChart(quarters: List<ErQuarter>) = Column(verticalArrangement = 
     val c = LocalRc.current
     val ink = rememberTextMeasurer(cacheSize = 32)
     val max = earnReach(quarters)
-    SheetTitle("Report move (%)")
+    ChartTitle("Report move (%)")
     Canvas(Modifier.fillMaxWidth().height(170.dp).semantics { contentDescription = quarters.joinToString("; ") { "${it.q}: actual ${it.said("actual")}, implied ${it.said("implied")}" } }) {
         val (left, top, bottom) = Triple(40.dp.toPx(), 8.dp.toPx(), size.height - 20.dp.toPx())
         fun y(v: Double) = ((top + bottom) / 2 - v / max * (bottom - top) / 2).toFloat()

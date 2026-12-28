@@ -27,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,6 +93,13 @@ fun RcPanelHeader(title: String, scope: String, count: Int?) {
         }
     }
 }
+
+/** The title of a card, a sheet or a group of cards: larger and bolder than any row under it. */
+@Composable
+fun RcTitle(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) = Text(
+    text, color = LocalRc.current.bright, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, maxLines = maxLines,
+    overflow = TextOverflow.Ellipsis, modifier = modifier.semantics { heading() },
+)
 
 /** A banner that stays in view (contract §8: warnings are never folded away). */
 @Composable

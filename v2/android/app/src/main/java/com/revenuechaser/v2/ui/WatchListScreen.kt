@@ -601,7 +601,7 @@ fun WatchListScreen(
     if (pickerOpen && p != null) {
         ModalBottomSheet(onDismissRequest = { pickerOpen = false }, containerColor = c.card) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
-                Text("Watch lists", color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                RcTitle("Watch lists")
                 val own = p.lists.filter { !it.job && !it.isFed() }
                 val jobs = p.lists.filter { it.job || it.fed.isNotEmpty() }
                 own.forEach { l ->
@@ -686,8 +686,7 @@ private fun SectionCard(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.card).padding(12.dp),
     ) {
         Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(sec.name.ifEmpty { "Unsorted" }, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            RcTitle(sec.name.ifEmpty { "Unsorted" }, Modifier.weight(1f), maxLines = 1)
             Text(sec.rows.size.toString(), color = c.muted, fontSize = 11.sp, style = Tabular)
             if (!payload.isJob) {
                 Spacer(Modifier.width(4.dp))

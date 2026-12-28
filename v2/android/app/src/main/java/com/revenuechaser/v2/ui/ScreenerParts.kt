@@ -38,7 +38,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -54,10 +57,19 @@ import java.time.LocalDate
  * the pure functions of `Filters.kt` and `Fund.kt`; controls are 28 dp, 6 dp apart, rows 36 dp (P2).
  */
 
+/** A part inside a card or a sheet: a band over the full width, past the 12 dp every card and sheet leaves at its sides. */
 @Composable
 internal fun SheetTitle(text: String) {
-    Text(text.uppercase(), color = LocalRc.current.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
-        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+    val c = LocalRc.current
+    Text(
+        text.replaceFirstChar { it.uppercase() }, color = c.bright, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp).layout { part, room ->
+            val side = 12.dp.roundToPx()
+            val wide = room.maxWidth + 2 * side
+            val band = part.measure(room.copy(minWidth = wide, maxWidth = wide))
+            layout(room.maxWidth, band.height) { band.place(-side, 0) }
+        }.background(c.card2).semantics { heading() }.padding(horizontal = 12.dp, vertical = 6.dp),
+    )
 }
 
 /** A 28 dp toggle chip: a rule, a size bucket, a node of a cascade. */
@@ -278,9 +290,7 @@ fun ScanPanel(head: JsonObject?, kit: ScreenKit = FUND_KIT, tiles: List<Tile> = 
     val lines = kit.problems(head)
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(10.dp)).background(c.card)) {
         Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(3.dp).height(14.dp).background(c.accent))
-            Spacer(Modifier.width(8.dp))
-            Text("SCAN", color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, modifier = Modifier.weight(1f))
+            RcTitle("Scan", Modifier.weight(1f))
             if (kit.regime) when (r.tone) {
                 "pos" -> Chip("Regime ${r.label}", c.pos, c.posSoft)
                 "neg" -> Chip("Regime ${r.label}", c.neg, c.negSoft)

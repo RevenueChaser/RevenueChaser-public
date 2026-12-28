@@ -282,7 +282,7 @@ private fun LazyListScope.probability(d: OipdAnswer, e: OipdExpiry, ui: OipdUiSt
             val fan = remember(d) { d.fan?.let { oipdFanChart(it, d.spot) } }
             if (fan != null) F13Chart(fan, 180.dp)
             else {
-                SheetTitle("Probability fan")
+                ChartTitle("Probability fan")
                 CoQuiet("Every fitted expiry is flagged, so no fan is drawn.")
             }
         }

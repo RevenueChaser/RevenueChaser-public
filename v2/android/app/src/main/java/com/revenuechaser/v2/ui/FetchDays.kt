@@ -180,7 +180,7 @@ internal fun EarningsFetchSheet(
         delay(250)                          // a moment after the last press on a day
         before = read(asked)
     }
-    Text("Fetch earnings", color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    RcTitle("Fetch earnings")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         RcButton("Fetch today", { onFetch(listOf(today.toString())) })
         RcButton("Fetch selected (${picked.size})", { onFetch(picked.sorted().map { it.toString() }) }, enabled = picked.isNotEmpty())

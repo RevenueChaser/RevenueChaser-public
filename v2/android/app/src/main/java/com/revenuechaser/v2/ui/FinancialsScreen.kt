@@ -211,7 +211,7 @@ private fun Pick(names: FinNames, rows: List<FilterRow>, ui: FinUiState, now: Lo
 private fun Remarks(r: FinRemarks) = CoPanel {
     val c = LocalRc.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("Quick Remarks", color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        RcTitle("Quick Remarks", Modifier.weight(1f))
         Text(r.score, color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
     }
     Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(c.card2)) {
@@ -224,7 +224,7 @@ private fun Remarks(r: FinRemarks) = CoPanel {
     }
     r.signals.forEach { s ->
         Column {
-            Text(s.title, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 4.dp))
+            SheetTitle(s.title)
             s.lines.forEach { line ->
                 val (mark, said, tone) = when (line.passed) { true -> Triple("✓", "met", c.pos); false -> Triple("✗", "not met", c.neg); null -> Triple("?", "unknown", c.muted) }
                 Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -240,12 +240,12 @@ private fun Remarks(r: FinRemarks) = CoPanel {
 @Composable
 private fun Model(s: FinSection, ui: FinUiState, onList: Set<String>, onSort: () -> Unit, onWatch: (String) -> Unit) = CoPanel {
     val c = LocalRc.current
-    Text(s.title, color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    RcTitle(s.title)
     s.note?.let { Text(it, color = c.fg, fontSize = 12.5.sp) }
     s.blocks.forEach { b ->
         when (b) {
             is FinBlock.Pairs -> Column {
-                Heading(b.title)
+                SheetTitle(b.title)
                 RcPairs(b.rows)
                 b.foot?.let { Box(Modifier.padding(top = 4.dp)) { CoQuiet(it) } }
             }
@@ -261,14 +261,11 @@ private fun Model(s: FinSection, ui: FinUiState, onList: Set<String>, onSort: ()
     }
 }
 
-@Composable
-private fun Heading(text: String) = Text(text, color = LocalRc.current.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 4.dp))
-
 /** The years of a projection stand across, its lines down the screen: a label and its figures under it. */
 @Composable
 private fun Years(t: FinBlock.Table) = Column {
     val c = LocalRc.current
-    Heading(t.title)
+    SheetTitle(t.title)
     Row(Modifier.fillMaxWidth()) { t.years.forEach { Text(it, color = c.muted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1f)) } }
     t.rows.forEach { (label, cells) ->
         Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).semantics(mergeDescendants = true) {}) {
@@ -283,10 +280,8 @@ private fun Years(t: FinBlock.Table) = Column {
 @Composable
 private fun Peers(b: FinBlock.Peers, sort: Sort?, onList: Set<String>, onSort: () -> Unit, onWatch: (String) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     val c = LocalRc.current
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { Heading(b.title) }
-        if (b.rows.isNotEmpty()) RcButton(sortLabel(finColumns(b), sort), onSort)
-    }
+    SheetTitle(b.title)
+    if (b.rows.isNotEmpty()) RcButton(sortLabel(finColumns(b), sort), onSort)
     if (b.rows.isEmpty()) CoQuiet("No peers.")
     finPeers(b, sort).forEach { p ->
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -247,7 +247,7 @@ fun RotationScreen(
                     val paths = remember(d, p) { rotPaths(d, p) }
                     RotMap(paths, ui.focus, trail = false, "Relative rotation graph: each ETF against its own history vs SPY") { ui.focus = if (ui.focus == it) null else it }
                     paths.firstOrNull { it.ticker == ui.focus }?.let { on ->
-                        on.note.forEachIndexed { i, line -> if (i == 0) Heading(line) else CoQuiet(line) }
+                        on.note.forEachIndexed { i, line -> if (i == 0) Name(line) else CoQuiet(line) }
                         RcButton("Open ${on.ticker}", { open(on.ticker) })
                     }
                     if (d.trailNote.isNotEmpty()) CoQuiet(d.trailNote)
@@ -285,7 +285,7 @@ fun RotationScreen(
 }
 
 @Composable
-private fun Heading(text: String) = Text(text, color = LocalRc.current.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+private fun Name(text: String) = Text(text, color = LocalRc.current.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
 @Composable
 private fun Quadrant(q: String, more: String = "") = Text(rotTitle(q) + more, color = LocalRc.current.quadrant(q), fontSize = 12.sp, fontWeight = FontWeight.Medium)
 
@@ -295,7 +295,7 @@ private fun Quadrant(q: String, more: String = "") = Text(rotTitle(q) + more, co
 @Composable
 private fun Counts(d: RotBoard, run: RotRun, onOpen: (String) -> Unit) = CoPanel {
     val c = LocalRc.current
-    Heading("Sector counts")
+    RcTitle("Sector counts")
     F13Columns(4, listOf("LEADING", "IMPROVING", "WEAKENING", "LAGGING")) { q ->
         Quadrant(q)
         Text("${d.counts[q] ?: 0}", color = c.bright, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
@@ -304,8 +304,7 @@ private fun Counts(d: RotBoard, run: RotRun, onOpen: (String) -> Unit) = CoPanel
         Triple("⚡ Early turn", d.early, run.extras?.earlyNote ?: if (run.extrasRead?.checked == true) DASH else "…"),
         Triple("Breakdown", d.breakdowns, "Now Lagging or Weakening, another quadrant in the stored week before"),
     ).forEach { (title, names, note) ->
-        HorizontalDivider(color = c.border)
-        Heading(title)
+        SheetTitle(title)
         if (names.isEmpty()) CoQuiet("None")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { names.forEach { n -> RcButton(rotLabel(n.ticker, n.name), { onOpen(n.ticker) }) } }
         if (note.isNotEmpty()) CoQuiet(note)
@@ -315,7 +314,7 @@ private fun Counts(d: RotBoard, run: RotRun, onOpen: (String) -> Unit) = CoPanel
 @Composable
 private fun Ranks(title: String, rows: List<RotRanked>, onOpen: (String) -> Unit) = CoPanel {
     val c = LocalRc.current
-    Heading(title)
+    RcTitle(title)
     if (rows.isEmpty()) CoQuiet("None")
     Column {
         rows.forEach { r ->
@@ -477,7 +476,7 @@ private fun TrailPanel(d: RotBoard, p: RotPlace, read: RotTrailRead?, go: (RotPl
     val paths = remember(t, d, p, hidden) { rotTrailPaths(t, d, p, hidden.toSet()) }
     RotMap(paths, focus, trail = true, "Rotation trail: each fund's path, a dot a week") { focus = if (focus == it) null else it }
     paths.firstOrNull { it.ticker == focus }?.let { on ->
-        Heading(on.stops.orEmpty().firstNotNullOfOrNull { it?.first() } ?: on.ticker)
+        Name(on.stops.orEmpty().firstNotNullOfOrNull { it?.first() } ?: on.ticker)
         on.stops.orEmpty().filterNotNull().asReversed().forEach { stop -> Column { stop.drop(1).forEach { CoQuiet(it) } } }
     }
     val all = t.funds.filter { rotShows(it.ticker, it.group, d, p) }
@@ -546,7 +545,7 @@ private fun Holdings(h: RotHoldings, onList: (String) -> Boolean, onWatch: (Stri
     SheetTitle(h.title)
     if (!h.industries) CoQuiet("${h.weightHead.replace("(", "of the rows below (")}, RS over 5, 21 and 63 sessions")
     h.rows.groupBy { it.industry }.forEach { (industry, rows) ->
-        if (h.industries) Heading(industry)
+        if (h.industries) Name(industry)
         rows.forEach { r ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (r.ticker.isNotEmpty()) RcSymbolTile(r.ticker, onList = onList(r.ticker), onOpen = { onWatch(r.ticker) })
@@ -575,7 +574,7 @@ private fun LazyListScope.heatmap(run: RotRun, p: RotPlace, go: (RotPlace.() -> 
     val down = run.heatRead?.problem
     if (run.heat == null || run.heat.heat == null && down != null) return item {
         CoPanel {
-            Heading("Stock heatmap")
+            RcTitle("Stock heatmap")
             CoQuiet(if (down == null) "Reading the heatmap…" else "The heatmap could not be read (${run.heatRead.detail ?: down.sentence}). Press Refresh to try again.", if (down == null) LocalRc.current.muted else LocalRc.current.amber)
         }
     }
@@ -592,7 +591,7 @@ private fun HeatPanel(h: RotHeat, p: RotPlace, old: String?, go: (RotPlace.() ->
     // A sector the universe has no name of is not a page: back to all of them.
     val v = remember(h, p, open) { RotHeatView(h, p, open).let { if (it.names.isEmpty() && open != null) RotHeatView(h, p, null) else it } }
     val universe = h.universe(p)
-    Heading("Stock heatmap")
+    RcTitle("Stock heatmap")
     old?.let { CoQuiet(it, c.amber) }
     CoQuiet("Area is the market cap of the share class, colour is the price change over the period (closes of ${h.asOf}). Tap a sector to open it alone, a tile to pick the stock.")
     RcSegmented(h.periods.map { it to it }, v.periodName, Modifier) { go { copy(period = it) } }
@@ -610,7 +609,7 @@ private fun HeatPanel(h: RotHeat, p: RotPlace, old: String?, go: (RotPlace.() ->
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             RcSymbolTile(s.ticker, onList = onList(s.ticker), onOpen = { onWatch(s.ticker) })
             Column(Modifier.weight(1f)) {
-                Heading("${s.ticker} ${s.name}")
+                Name("${s.ticker} ${s.name}")
                 CoQuiet("${s.sector} › ${s.industry} · ${rotCap(s.cap)}")
             }
             Text("${rotPct2(s.moves.getOrNull(v.period))} ${v.periodName}", color = c.of(rotTone(s.moves.getOrNull(v.period))), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
@@ -695,14 +694,14 @@ private fun HeatList(v: RotHeatView, onList: (String) -> Boolean, onWatch: (Stri
 @Composable
 private fun MacroPanel(d: RotBoard) = CoPanel {
     val c = LocalRc.current
-    Heading("Macro backdrop")
+    RcTitle("Macro backdrop")
     CoQuiet(d.macroNote)
     d.macro.groupBy { it.block }.forEach { (block, rows) ->
         SheetTitle(block)
         rows.forEach { r ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Heading(r.ticker)
+                    Name(r.ticker)
                     CoQuiet(r.name)
                 }
                 if (r.spark.size > 1) RcSparkline(r.spark)
@@ -721,7 +720,7 @@ private fun MacroPanel(d: RotBoard) = CoPanel {
 private fun UpVolumePanel(up: RotUpVolume) = CoPanel {
     val c = LocalRc.current
     var why by rememberSaveable { mutableStateOf(false) }
-    Heading("Up-volume share — Top / Bottom (21d)")
+    RcTitle("Up-volume share — Top / Bottom (21d)")
     CoQuiet(up.asof)
     if (up.partial.isNotEmpty()) CoQuiet(up.partial, c.amber)
     listOf("Most up-volume" to up.up, "Most down-volume" to up.down).forEach { (title, s) ->

@@ -160,7 +160,7 @@ private fun filerTab(ui: F13UiState, asks: F13Asks, row: @Composable (F13Drawn) 
             }
         }
         answer(got, "Loading the filer…", "No 13F holdings stored for this filer.", "The filer could not be loaded") { d ->
-            item { CoPanel { Heading(d.name); F13Tiles(d.tiles) } }
+            item { CoPanel { RcTitle(d.name); F13Tiles(d.tiles) } }
             item { CoPanel { if (chart == null) CoQuiet(d.note) else F13Chart(chart, 160.dp) } }
             item { StyleCard(d) }
             item {
@@ -175,7 +175,7 @@ private fun filerTab(ui: F13UiState, asks: F13Asks, row: @Composable (F13Drawn) 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StyleCard(d: F13Filer) = CoPanel {
-    Heading("Style profile")
+    RcTitle("Style profile")
     CoQuiet("Measured from our own 13F history, not a label we import.")
     if (d.style.isEmpty()) Text("No style row: the filer is not in the newest settled quarter, or holds too few names.", color = LocalRc.current.fg, fontSize = 12.5.sp)
     else Column { d.style.forEach { (label, value, note) -> F13Line2(label, value, "zero", note) } }
@@ -212,7 +212,7 @@ private fun groupTab(ui: F13UiState, run: F13Run?, asks: F13Asks, asof: String?,
             item { CoPanel { F13Chart(holdings, 160.dp) } }
             if (sectors.isNotEmpty()) item {
                 CoPanel {
-                    Heading("${it.label}: share of the 13F portfolio by sector")
+                    RcTitle("${it.label}: share of the 13F portfolio by sector")
                     CoQuiet("Per quarter, every chart on one scale; the number is the last settled quarter's.${asof?.let { " Data as of $it." } ?: ""}")
                     sectors.chunked(2).forEach { pair ->
                         F13Columns(2, pair) { F13Chart(it, 64.dp) }
@@ -234,7 +234,7 @@ private fun investorsCards(asks: F13Asks): LazyListScope.() -> Unit {
     return {
         item {
             CoPanel {
-                Heading("Reported by another manager")
+                RcTitle("Reported by another manager")
                 RcField(typed, "Search a filer or manager", { typed = it }, Modifier.fillMaxWidth())
                 CardAnswer(reported, "Loading the filers…", "Nothing stored yet.", "The filers did not load") { d ->
                     if (!reported.loading) CoQuiet(d.caption(query))
@@ -248,7 +248,7 @@ private fun investorsCards(asks: F13Asks): LazyListScope.() -> Unit {
         }
         item {
             CoPanel {
-                Heading("Late reveals (confidential treatment ended)")
+                RcTitle("Late reveals (confidential treatment ended)")
                 CoQuiet("A filer that left holdings out in confidence later filed a new-holdings amendment after the deadline. The amendment's own lines are what it revealed.")
                 CardAnswer(reveals, "Loading the late reveals…", "None stored yet.", "The late reveals did not load") { rows ->
                     if (rows.isEmpty()) CoQuiet("None stored yet.") else F13List(listOf("Filer", "Held / revealed", "Value"), rows)
@@ -295,7 +295,7 @@ private fun etfTab(ui: F13UiState, asks: F13Asks, row: @Composable (F13Drawn) ->
             }
         }
         answer(got, "Loading $etf…", "No N-PORT holdings stored for $etf.", "The ETF could not be loaded") { d ->
-            item { CoPanel { Heading(f13EtfName(d.etf, d.name)); F13Tiles(d.tiles) } }
+            item { CoPanel { RcTitle(f13EtfName(d.etf, d.name)); F13Tiles(d.tiles) } }
             item { ListHead("Holdings, ${d.quarter}", "${d.positions} stock positions; ${d.noTicker} with no US ticker.", F13_ETF_COLUMNS, list, onSort, d.holdings.isNotEmpty()) }
             drawn("etf", rows, list, 40, row)
             item { CoPanel { CoQuiet(NPORT) } }
@@ -326,7 +326,7 @@ private fun congressTab(ui: F13UiState, got: F13Answer<F13Congress>, row: @Compo
     return {
         item {
             CoPanel {
-                Heading("Trades by members of Congress")
+                RcTitle("Trades by members of Congress")
                 RcField(ui.place.congressQuery, "Search a ticker, company or member", { ui.place = ui.place.copy(congressQuery = it.take(F13_TEXT_MAX)) }, Modifier.fillMaxWidth())
                 got.body?.let { d ->
                     CoQuiet(d.caption(found.size, query))
@@ -367,9 +367,6 @@ private fun Reported(who: String, report: Pair<String, String?>, after: String =
 // ── what the tabs share ──
 
 @Composable
-private fun Heading(text: String) = Text(text, color = LocalRc.current.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-
-@Composable
 private fun Labelled(label: String, content: @Composable () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     CoQuiet(label)
     content()
@@ -380,7 +377,7 @@ private fun F13Tiles(tiles: List<Pair<String, String>>) = tiles.chunked(2).forEa
 
 @Composable
 private fun ListHead(title: String, note: String, columns: List<ScreenColumn>, l: Listing, onSort: (List<ScreenColumn>, Listing) -> Unit, sorts: Boolean) = CoPanel {
-    Heading(title)
+    RcTitle(title)
     CoQuiet(note)
     if (sorts) Row { RcButton(sortLabel(columns, l.sort), { onSort(columns, l) }) }
 }
