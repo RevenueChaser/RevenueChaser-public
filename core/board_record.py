@@ -71,7 +71,7 @@ def _problem(session: date, rows: list[dict], payload: dict, failed: int, before
         return f"the scan read prices up to {scanned or 'no session'}, not {session}"
     summary = payload.get("summary") or {}
     if summary.get("spy_missing") or summary.get("spy_behind"):
-        return f"the scan had no SPY bar of {session}, so no strength against the market"
+        return f"the scan had no SPY bar of {session}"
     older = _on_older_bars(rows, payload)
     if older > MAX_FAILED * len(rows):
         return f"{older:,} of {len(rows):,} names were scored on an older session's bar"

@@ -85,6 +85,15 @@ def test_a_store_that_changed_during_the_scan_is_named_and_new_prices_refuse_the
     assert rawstore.query("SELECT builds->>'fundamentals' AS f FROM swing_record", db="swing_potential") == [{"f": "f1 > f2"}]
 
 
+def test_a_few_halted_names_do_not_stop_the_day_of_asymmetric_growth(day):
+    from revenuechaser.core import ticker_store
+    rows = ticker_store.rows_from_cards([{"ticker": f"T{i}" if i else "AAA", "flags": ["price_bar_older"] * (i < 3)}
+                                         for i in range(100)])
+    out = board_record.write("ag_record", "AG", rows, {"data_as_of": "2026-10-02"}, failed=0, rule_version="v1",
+                             read_from=BUILDS, run_id="r", now=EVENING)
+    assert out.frozen == 100, out.message
+
+
 def test_a_day_whose_companies_or_prices_build_cannot_be_read_is_not_written(day, monkeypatch):
     from revenuechaser.rcdata import read
     with monkeypatch.context() as m:
