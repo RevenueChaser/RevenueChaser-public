@@ -112,6 +112,11 @@ class TWSError(RuntimeError):
     """The gateway is not there, closed the connection, or did not answer in time."""
 
 
+class NoAnswer(TWSError):
+    """Nothing came within the read timeout. The session still stands: the next request may be answered, and a late
+    answer to this one is skipped by its request id."""
+
+
 class HistoryError(TWSError):
     """The gateway refused one history request: ``code`` and ``text`` are its error message."""
 
@@ -212,6 +217,7 @@ class TWSClient:
 
     def open(self) -> None:
         refused = ""
+        self._buf, self.hmds_broken = b"", None                # opened again: nothing of the old session counts
         try:
             self._sock = CONNECT((self.host, self.port), timeout=CONNECT_TIMEOUT_S)
             self._sock.settimeout(self.timeout)
@@ -254,7 +260,8 @@ class TWSClient:
             try:
                 data = self._sock.recv(65536)
             except OSError as e:
-                raise TWSError(f"the gateway did not answer: {type(e).__name__}: {e}") from e
+                kind = NoAnswer if isinstance(e, TimeoutError) else TWSError
+                raise kind(f"the gateway did not answer: {type(e).__name__}: {e}") from e
             if not data:
                 raise TWSError("the gateway closed the connection")
             self._buf += data
@@ -360,9 +367,9 @@ class TWSClient:
         while True:
             try:
                 got = self._read()
-            except TWSError as e:
-                if self.hmds_broken and isinstance(e.__cause__, TimeoutError):
-                    raise TWSError(f"IBKR's historical data farm is down ({self.hmds_broken}), so no headlines "
+            except NoAnswer as e:
+                if self.hmds_broken:
+                    raise NoAnswer(f"IBKR's historical data farm is down ({self.hmds_broken}), so no headlines "
                                    "came back") from e
                 raise
             self._request_error(got, req_id)

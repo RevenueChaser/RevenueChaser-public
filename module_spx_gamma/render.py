@@ -15,10 +15,10 @@ from .snapshot import HISTORY_ORIGIN
 from .flow_signals import evaluate_flow_signal
 from .narrative import build_walkthrough
 from .normalize import compute_positioning_deltas, day_source
-from .relations import causal_chain, greek_relations
+from .relations import _fmt_usd, causal_chain, greek_relations
 from .regime import change_conditions, net_delta_trend
 from .scenarios import build_scenarios
-from .summary import at_a_glance, build_summary, signal_matrix
+from .summary import _uw, at_a_glance, build_summary, signal_matrix
 
 _TEMPLATES = Path(__file__).resolve().parent / "templates"
 # The HTML page autoescapes every context value (ADR-X1, G15): ``ticker``, ``source`` and
@@ -106,7 +106,7 @@ def _expiry_summary(snapshot: dict) -> list[dict]:
     return [
         {
             "expiry": r["expiry"],
-            "dte": r.get("dte"),
+            "dte": _fmt_num(r.get("dte")),
             "band": r.get("band") or "",
             "net_gex": fmt_signed_compact(r["net_gex"]),
             "net_dex": fmt_signed_compact(r.get("net_dex")),
@@ -150,7 +150,7 @@ def _vol_term_rows(snapshot: dict) -> list[dict]:
     for r in snapshot.get("vol_term", []):
         rows.append({
             "expiry": r.get("expiry"),
-            "dte": r.get("dte"),
+            "dte": _fmt_num(r.get("dte")),
             "volatility": f"{r.get('volatility') * 100:.1f}%" if r.get("volatility") is not None else "N/A",
             "implied_move_perc": f"{r.get('implied_move_perc') * 100:+.2f}%" if r.get("implied_move_perc") is not None else "N/A",
         })
@@ -380,6 +380,43 @@ def _magnet_source(snapshot: dict) -> dict:
             "method": "Provider gex-levels output: largest-magnitude net gamma concentration."}
 
 
+#: The row of each summary card that its stored 1D/1W change measures (DF19), and how that row writes its number.
+_MOVED_ROW = {"Delta": ("Net DEX", _fmt_usd), "Gamma": ("Net dealer Γ (UW units)", _uw), "Vanna": ("Net Vanna", _fmt_usd),
+              "Charm": ("Live charm", _fmt_usd)}
+
+
+def _moved_rows(card: dict) -> list[list[dict]]:
+    """The 1D and 1W change beside each row of ``card``: on the row they measure, in its own units, and a dash elsewhere."""
+    label, fmt = _MOVED_ROW.get(card["title"], (None, _fmt_usd))
+    return [[{"t": "—" if row[0] != label or v is None else fmt(v), "tone": _tone(v) if row[0] == label else ""}
+             for v in (card["delta_1d"], card["delta_1w"])] for row in card["rows"]]
+
+
+def _band(band: dict) -> dict:
+    """A liquidity band as the page writes it; ``edge_note`` names an edge that is only the end of the window (#3065)."""
+    ends = [f"{k:,.0f}" for k in band.get("window_ends") or []]
+    return {
+        "range": f"{band['lo']:,.0f}–{band['hi']:,.0f}" if band.get("lo") is not None else "N/A",
+        "net_gex": fmt_signed_compact(band.get("net_gex")),
+        "per_25pt": fmt_signed_compact(band.get("per_25pt")).lstrip("+") if band.get("per_25pt") is not None else "N/A",
+        "edge_note": f"{' and '.join(ends)} {'is the end' if len(ends) == 1 else 'are the ends'} of the window of 5 % around "
+                     "the index, not a level" if ends else "",
+    }
+
+
+def _volume_rows(snapshot: dict) -> list[tuple[str, str]] | None:
+    v = snapshot.get("options_volume")
+    if not v:
+        return None
+
+    def premium(side):
+        return (_fmt_num(v[side], "{:+,.0f}") if v.get(side) is not None
+                else "n/a (not in the ThetaData chain)" if _from_chain(snapshot) else "N/A")
+    return [("Put/Call Volume", _fmt_num(v.get("pc_ratio"), "{:,.2f}")),
+            ("Call Volume / Put Volume", f"{_fmt_num(v.get('call_volume'))} / {_fmt_num(v.get('put_volume'))}"),
+            ("Net Call Premium", premium("net_call_premium")), ("Net Put Premium", premium("net_put_premium"))]
+
+
 def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=None) -> dict:
     levels = snapshot.get("levels", {})
     prev_levels = (prev_snapshot or {}).get("levels", {}) or {}
@@ -506,8 +543,8 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
     _card_deltas = {
         "Delta": _dex_d,        # Net DEX
         "Gamma": _g_d,          # Net GEX (OI)
-        "Vanna": compute_positioning_deltas(snapshot.get("vanna_at_spot"), "vanna_at_spot", _hist,
-                                            asof=snapshot.get("asof_date"), source=_src),   # Net Vanna at spot
+        "Vanna": compute_positioning_deltas(snapshot.get("net_vanna"), "net_vanna", _hist,
+                                            asof=snapshot.get("asof_date"), source=_src),   # Net Vanna, all strikes
         "Charm": compute_positioning_deltas(snapshot.get("charm_live_sum"), "charm_live_sum", _hist,
                                             asof=snapshot.get("asof_date"), source=_src),   # Live charm (summed)
     }
@@ -517,9 +554,11 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         if dv is not None:
             dv = round(dv, 0) if abs(dv) >= 1000 else round(dv, 2)
         c["delta"] = dv
+        c["delta_text"] = "" if dv is None else _MOVED_ROW[c["title"]][1](dv)
         _d = _card_deltas.get(c.get("title"))
         c["delta_1d"] = _d["delta_1d"] if _d else None
         c["delta_1w"] = _d["delta_1w"] if _d else None
+        c["moved"] = _moved_rows(c)
     env = snapshot.get("gex_envelope") or {}
     relations = greek_relations(snapshot)
     chain = causal_chain(snapshot)
@@ -572,9 +611,6 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         "expected_move": em_value,
     }
 
-    absorption = env.get("absorption") or {}
-    air_gap = env.get("air_gap") or {}
-
     return {
         "header": header,
         "at_glance": at_a_glance(cards),
@@ -592,16 +628,8 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         "quality_notice": data_quality_notice(snapshot, data_root),
         "header_strip": header_strip,
         "gex_envelope": {
-            "absorption": {
-                "range": f"{absorption.get('lo'):,.0f}–{absorption.get('hi'):,.0f}" if absorption.get("lo") is not None else "N/A",
-                "net_gex": fmt_signed_compact(absorption.get("net_gex")),
-                "per_25pt": fmt_signed_compact(absorption.get("per_25pt")).lstrip("+") if absorption.get("per_25pt") is not None else "N/A",
-            },
-            "air_gap": {
-                "range": f"{air_gap.get('lo'):,.0f}–{air_gap.get('hi'):,.0f}" if air_gap.get("lo") is not None else "N/A",
-                "net_gex": fmt_signed_compact(air_gap.get("net_gex")),
-                "per_25pt": fmt_signed_compact(air_gap.get("per_25pt")).lstrip("+") if air_gap.get("per_25pt") is not None else "N/A",
-            },
+            "absorption": _band(env.get("absorption") or {}),
+            "air_gap": _band(env.get("air_gap") or {}),
             "zero_crossing": fmt_level(env.get("zero_crossing")),
         },
         "relations": relations,
@@ -626,10 +654,10 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         "max_pain_count": _max_pain_count(snapshot),
         "front_share": _front_share(snapshot),
         "iv_rank": snapshot.get("iv_rank"),
-        "options_volume": snapshot.get("options_volume"),
+        "options_volume": _volume_rows(snapshot),
         "vol_term": _vol_term_rows(snapshot),
         "vrp": snapshot.get("variance_risk_premium"),
-        "realized_vol": snapshot.get("realized_vol"),
+        "realized_vol": _realized_pair(snapshot),
         "skew": snapshot.get("skew"),
         "vix": snapshot.get("vix"),
         "vega_flow": snapshot.get("vega_flow"),
@@ -810,6 +838,12 @@ def _pts(v) -> str:
     return "" if v is None else f"{'+' if v >= 0 else '−'}{abs(v):,.1f}"
 
 
+def _realized_pair(snapshot: dict) -> dict | None:
+    """The realized vs implied row; None when the day has only its own implied vol (#3045)."""
+    rv = snapshot.get("realized_vol") or {}
+    return rv if rv.get("realized_volatility") is not None else None
+
+
 def glance(snapshot: dict, historical: dict) -> dict:
     """The mock's hero and its eight-cell grid (section 2): spot, its distance to the flip, then the levels and the
     day's option figures, each with a one-line note. A panel from a later session reads n/a (historical)."""
@@ -821,7 +855,7 @@ def glance(snapshot: dict, historical: dict) -> dict:
         return _pts(v - spot) if (v is not None and spot is not None) else ""
     rv, ivr, st, ov = (snapshot.get("realized_vol") or {}, snapshot.get("iv_rank") or {},
                        snapshot.get("straddle_move") or {}, snapshot.get("options_volume") or {})
-    iv = rv.get("implied_volatility")
+    iv = rv.get("iv30", rv.get("implied_volatility"))
     iv_cell = ("n/a (historical)" if historical.get("realized_vol") and iv is not None
                else f"{iv:.1%}" if iv is not None else "n/a")
     rank = ivr.get("iv_rank_1y")

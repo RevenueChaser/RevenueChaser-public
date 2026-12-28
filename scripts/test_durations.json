@@ -824,7 +824,6 @@
  "module_value_chain/tests/test_reslice_185.py": 0.1,
  "module_value_chain/tests/test_reslice_apply_185.py": 1.7,
  "module_value_chain/tests/test_serving_v31_step1.py": 1.3,
- "module_value_chain/tests/test_share_year_2273.py": 0.0,
  "module_value_chain/tests/test_slice_guard.py": 0.8,
  "module_value_chain/tests/test_splitter_capped_260.py": 0.0,
  "module_value_chain/tests/test_splitter_foreign_400.py": 0.0,
