@@ -569,17 +569,18 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
             WHERE NOT EXISTS (SELECT 1 FROM q x WHERE x.cik = o.cik AND abs(date_diff('day', x.rdq, k.day)) <= 1)
               AND EXISTS (SELECT 1 FROM k e WHERE e.cik = o.cik AND e.day > o.period_end
                           AND e.day <= o.period_end + INTERVAL {EARLY_DAYS} DAY)),
-        r AS (
-            SELECT q.*, k.day, k.source_as_of AS k_as_of, k.fetched_at AS k_fetched, k.run_id AS k_run
-            FROM qn q LEFT JOIN (SELECT k.*, b.period_end AS reports FROM k LEFT JOIN beside b USING (cik, day)) k
+        near AS (   -- an inner join: DuckDB hashes no left join that carries an OR, and compares every pair of rows
+            SELECT q.cik, q.period_end, k.day, k.source_as_of AS k_as_of, k.fetched_at AS k_fetched, k.run_id AS k_run
+            FROM qn q JOIN (SELECT k.*, b.period_end AS reports FROM k LEFT JOIN beside b USING (cik, day)) k
                  ON k.cik = q.cik AND k.day > q.period_end
                     AND (k.reports = q.period_end
                          OR k.day <= q.period_end + INTERVAL {SEC_REPORT_DAYS} DAY
                             AND (q.next_end IS NULL OR k.day <= q.next_end))     -- else a later quarter owns it
             QUALIFY row_number() OVER (PARTITION BY q.cik, q.period_end
                                        ORDER BY coalesce(k.reports = q.period_end, false) DESC,
-                                                abs(date_diff('day', coalesce(q.rdq, q.period_end::DATE), k.day))
-                                                NULLS LAST, k.day) = 1),
+                                                abs(date_diff('day', coalesce(q.rdq, q.period_end::DATE), k.day)),
+                                                k.day) = 1),
+        r AS (SELECT * FROM q LEFT JOIN near USING (cik, period_end)),
         we AS (
             SELECT cik, period_end, coalesce(day, rdq) AS report_date,
                    CASE WHEN day IS NULL OR day = rdq THEN gvkey END AS gvkey,
