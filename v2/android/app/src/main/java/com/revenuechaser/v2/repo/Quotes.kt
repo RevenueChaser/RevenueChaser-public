@@ -147,8 +147,9 @@ object QuoteHub {
     /** A poll that did not answer 200/204: the feed is away for this screen, said in the feed line. */
     @Synchronized
     fun applyFailure(message: String, state: String = "down") {
-        // The calendar still holds while the door is away, as on the web.
-        _feed.value = _feed.value.copy(state = state, since = "", linesUsed = "", lastError = message, notLive = emptyMap())
+        // The calendar still holds while the door is away, as on the web, and so do the names without a line: one missed
+        // answer would bring back an old change beside them (#3228).
+        _feed.value = _feed.value.copy(state = state, since = "", linesUsed = "", lastError = message)
         reached.value = true
     }
 

@@ -192,6 +192,14 @@ class WatchDataTest {
         assertEquals("22 Dec 21:59", heldMark(close("2026-12-22"), quote(96.0, "2026-12-22T20:59:00Z"), held))
     }
 
+    @Test fun `a missed answer does not bring the old change back`() {
+        QuoteHub.reset()
+        QuoteHub.applyFrame("""{"seq":1,"feed":{"state":"live","not_live":{"AAA":"over the 90-line cap"},"closes":${ms("2026-12-23T21:00:00Z") / 1000},"prior":["2026-12-22","2026-12-21"]},"quotes":{}}""")
+        QuoteHub.applyFailure("door 502")
+        assertNull(liveChgp(close("2026-12-22"), null, QuoteHub.feed.value, "2026-12-23"))
+        QuoteHub.reset()
+    }
+
     @Test fun `outside a session, with today's close and for a followed name nothing changes`() {
         assertEquals(25.0, liveChgp(close("2026-12-22"), null, held, null)!!, 0.0)
         assertEquals(25.0, liveChgp(close("2026-12-23"), null, held, "2026-12-23")!!, 0.0)
