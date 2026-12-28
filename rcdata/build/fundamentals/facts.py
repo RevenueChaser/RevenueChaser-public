@@ -51,7 +51,8 @@ today. What this layer adds:
 - **A filer's wrong date is put right where its own reports prove it**: a year dated as its last quarter (#2731,
   ``_date_the_year``), a quarter that holds another period's flow or the wrong sign (#3120,
   ``_right_misdated_quarters``) and a debt balance dated a year too early as well (#2902, ``_drop_misdated_debt``).
-- **A side line is not the revenue** (#2992, ``_whole_revenue``).
+- **A side line is not the revenue** (#2992, ``_whole_revenue``), and neither are the contracts with customers alone
+  where the filer tags its whole revenue beside them (#3213, ``_more_than_contracts``).
 - **A tag a filer put on another line is not read** (#3185, ``WRONG_TAGS``).
 - **Property income is not served as ``ebit``** (#2749, ``_drop_property_income``).
 """
@@ -633,6 +634,38 @@ def _whole_revenue(facts: dict) -> dict:
              for f in units["USD"]]
     return {**facts, "facts": {**facts["facts"], "us-gaap": {
         **gaap, "Revenues": {**gaap["Revenues"], "units": {**units, "USD": found}}}}}
+
+
+def _more_than_contracts(facts: dict) -> dict:
+    """``facts`` with the filer's ``Revenues`` where the contract tag gives only a part of it (#3213).
+
+    MercadoLibre's 10-K for 2025 tags 28.9 bn as ``Revenues`` and 20.3 bn as revenue from contracts with customers; the
+    rest is interest. The extraction takes one tag per field, the longest of the newest, for the years and for the
+    quarters apart, so the smaller one was the year (Banc of California: 38.8 m, its quarters 1,818.8 m). ``Revenues``
+    takes its place from the first fiscal year on in which it stands beside every contract figure and is never the
+    smaller one. A filer whose newest year does not pass stays as it is (Northern Trust: its 10-Qs tag the contracts
+    alone, and the last quarter would be the whole year less nine months of a part)."""
+    gaap = (facts.get("facts") or {}).get("us-gaap") or {}
+    units = [((gaap.get(tag) or {}).get("units") or {}).get("USD") or [] for tag in ("Revenues", CONTRACT_REVENUE)]
+    newest: list[dict[tuple, tuple]] = [{}, {}]      # per tag: (start, end) -> (filed, value) of the newest report
+    for rows, by_span in zip(units, newest):
+        for f in rows:
+            start, end, val = f.get("start"), f.get("end"), f.get("val")
+            if start and end and val is not None and f.get("form") in STATEMENT_FORMS and sec_edgar._months_of(
+                    sec_edgar._span_days(start, end) or 0):
+                by_span[start, end] = max(by_span.get((start, end), ("", 0.0)), (f.get("filed") or "", float(val)))
+    whole, part = newest
+    years = sorted(k for k in part if sec_edgar._months_of(sec_edgar._span_days(*k)) == 12)
+    since = max((end for (start, end), (_, val) in part.items()
+                 if (start, end) not in whole or whole[start, end][1] < val * (1 - SIDE_LINE_GAP)), default="")
+    since = max([since, *(end for start, end in years if start < since < end)])      # a fiscal year is read from one tag
+    if not years or years[-1][0] < since or not any(
+            start >= since and whole[start, end][1] > val * (1 + SIDE_LINE_GAP) for (start, end), (_, val) in part.items()):
+        return facts
+    rows = [f for f in units[1] if (f.get("start") or "") < since] + [f for f in units[0] if (f.get("start") or "") >= since]
+    contract = gaap[CONTRACT_REVENUE]
+    return {**facts, "facts": {**facts["facts"], "us-gaap": {
+        **gaap, CONTRACT_REVENUE: {**contract, "units": {**contract["units"], "USD": rows}}}}}
 
 
 def _digits(value: float) -> int:
@@ -1452,7 +1485,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     # converted here, after ``as_gaap``, whose output is already in USD (``reporting_currency`` then says None).
     facts = gaap_in_usd(facts, fx)
     facts = _drop_projections(facts, counts)
-    facts = _drop_misdated_debt(_whole_revenue(_right_misdated_quarters(_date_the_year(facts))))
+    facts = _drop_misdated_debt(_more_than_contracts(_whole_revenue(_right_misdated_quarters(_date_the_year(facts)))))
     index = _Index(facts)
     non_usd: set[str] = set()
     annual = sec_edgar.extract_annual(facts, non_usd)

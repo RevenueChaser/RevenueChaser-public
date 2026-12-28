@@ -323,6 +323,47 @@ def test_a_larger_contract_figure_alone_does_not_replace_revenues(contract, line
     assert revenue(98_954, {"GrossProfit": 86_054, "CostOfRevenue": 12_900}) == 98_954
 
 
+# ── #3213: a contract figure that is a part of the revenue ──────────────────────────────────────────────────────
+
+def _three_quarters(year, *values):
+    ends = ("03-31", "06-30", "09-30")
+    return [_q(v, f"{year}-{start}-01", f"{year}-{end}", f"Q{n}-{year}", f"{year}-{n * 3 + 2:02}-06", f"Q{n}")
+            for n, (v, start, end) in enumerate(zip(values, ("01", "04", "07"), ends), 1)]
+
+
+def _nine_months(year, value):
+    return _q(value, f"{year}-01-01", f"{year}-09-30", f"Q3-{year}", f"{year}-11-06", "Q3")
+
+
+def _by_period(tags) -> dict[tuple, float]:
+    return {(kind, end): r["value"] for (field, kind, end), r in _rows(tags).items() if field == "revenue"}
+
+
+# MELI: the contract tag has the longer series, so it was the year and the quarters; 2023 has both tags in every report.
+PART = [_year(5_710, 2021), _year(7_450, 2022), *_three_quarters(2022, 1_700, 1_800, 1_900), _nine_months(2022, 5_400),
+        _year(10_487, 2023), *_three_quarters(2023, 2_100, 2_500, 2_800), _nine_months(2023, 7_400)]
+WHOLE = [_year(10_537, 2022), _year(15_107, 2023), *_three_quarters(2023, 3_200, 3_600, 4_000), _nine_months(2023, 10_800)]
+
+
+def test_the_contracts_with_customers_give_their_place_to_the_revenue_from_the_first_year_that_has_it_throughout():
+    got = _by_period({CONTRACT: PART, "Revenues": WHOLE})
+    assert got[("annual", "2023-12-31")] == 15_107
+    assert [got[("quarterly", f"2023-{d}")] for d in ("03-31", "06-30", "09-30", "12-31")] == [3_200, 3_600, 4_000, 4_307]
+    # The quarters of 2022 have the contract tag alone: that year stays on it, or its last quarter mixes the two.
+    assert (got[("annual", "2022-12-31")], got[("quarterly", "2022-12-31")]) == (7_450, 2_050)
+
+
+@pytest.mark.parametrize("revenues", [
+    [_year(10_537, 2022), _year(15_107, 2023)],                     # NTRS: only the 10-K has it
+    [f for f in WHOLE if f["end"] != "2023-06-30"],                 # one quarter lacks it
+    [*WHOLE[:2], *_three_quarters(2023, 3_200, 200, 4_000), _nine_months(2023, 10_800)],      # smaller in one quarter
+])
+def test_a_revenue_that_does_not_stand_beside_every_contract_figure_of_the_newest_year_changes_nothing(revenues):
+    alone = _by_period({CONTRACT: PART})
+    assert alone[("annual", "2023-12-31")] == 10_487 and alone[("quarterly", "2023-12-31")] == 3_087
+    assert _by_period({CONTRACT: PART, "Revenues": revenues}) == alone
+
+
 # ── #3120: a quarter tagged with another period's flow, or with the wrong sign ──────────────────────────────────
 
 def _profit(*items, tag="NetIncomeLoss") -> dict[str, float]:
