@@ -22,6 +22,10 @@ object AlertNotices {
     const val EXTRA_SCREEN = "screen"
     private const val PREFS = "alerts"
     private const val SHOWN = "shown"
+    private const val LAST = "last"        // armed, open and close as this phone last knew them
+    private const val CUT = "cut"          // the last day it was said that the door cannot be reached
+    private const val CUT_UP = "cut-up"    // whether that notification stands
+    private const val CUT_LINE = 3
 
     fun channels(ctx: Context) {
         val ch = NotificationChannel(CHANNEL, "Price alerts", NotificationManager.IMPORTANCE_HIGH)
@@ -49,7 +53,39 @@ object AlertNotices {
             return null
         }
         answered()
-        return if (code == 200) parseWatch(body)?.also { take(ctx, it.events) } else null
+        return if (code == 200) parseWatch(body)?.also { reached(ctx, it); take(ctx, it.events) } else null
+    }
+
+    /** What [missed] goes by. The Alerts screen knows of an alert that no look has seen yet. */
+    fun known(ctx: Context, armed: Int, watch: Watch) {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val last = "$armed ${watch.open} ${watch.close}"
+        if (prefs.getString(LAST, null) != last) prefs.edit { putString(LAST, last) }
+    }
+
+    @Synchronized
+    private fun reached(ctx: Context, w: Watch) {
+        known(ctx, w.armed, w)
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.contains(CUT_UP)) {
+            prefs.edit { remove(CUT_UP) }
+            NotificationManagerCompat.from(ctx).cancel(CUT_LINE)
+        }
+    }
+
+    /** The door gave no answer: says so when an armed alert could not reach this phone, until it answers again. Only
+     * the first of a day makes a sound. */
+    @SuppressLint("MissingPermission") // canShow() asked
+    @Synchronized
+    fun missed(ctx: Context, door: Door, nowMs: Long = System.currentTimeMillis()) {
+        if (!canShow(ctx)) return
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val (armed, open, close) = prefs.getString(LAST, null)?.split(' ') ?: return
+        val saidToday = prefs.getString(CUT, null) == cutDay(nowMs)
+        if (!cutOff(armed.toInt(), open.toDouble(), close.toDouble(), nowMs) || saidToday && prefs.contains(CUT_UP)) return
+        prefs.edit { putString(CUT, cutDay(nowMs)).putBoolean(CUT_UP, true) }
+        val text = cutWords(armed.toInt(), !door.hasVpn())
+        NotificationManagerCompat.from(ctx).notify(CUT_LINE, alert(ctx, "Price alerts cannot reach this phone", text, text, nowMs, silent = saidToday))
     }
 
     /** Shows what this phone has not shown yet. While it can show nothing it remembers nothing either: the message
@@ -75,19 +111,18 @@ object AlertNotices {
     @SuppressLint("MissingPermission") // canShow() asked: areNotificationsEnabled() is false without the permission
     private fun show(ctx: Context, m: AlertMessage) {
         val text = listOf(m.text, m.note).filter { it.isNotEmpty() }.joinToString("\n")
-        NotificationManagerCompat.from(ctx).notify(
-            m.key, 1,
-            NotificationCompat.Builder(ctx, CHANNEL)
-                .setSmallIcon(R.drawable.ic_alert)
-                .setContentTitle(m.title)
-                .setContentText(m.text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                .setWhen((m.atS * 1000).toLong()).setShowWhen(true)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                .setContentIntent(open(ctx))
-                .setAutoCancel(true)
-                .build(),
-        )
+        NotificationManagerCompat.from(ctx).notify(m.key, 1, alert(ctx, m.title, m.text, text, (m.atS * 1000).toLong()))
     }
+
+    private fun alert(ctx: Context, title: String, line: String, text: String, atMs: Long, silent: Boolean = false) = NotificationCompat.Builder(ctx, CHANNEL)
+        .setSmallIcon(R.drawable.ic_alert)
+        .setContentTitle(title)
+        .setContentText(line)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+        .setWhen(atMs).setShowWhen(true).setSilent(silent)
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setCategory(NotificationCompat.CATEGORY_REMINDER)
+        .setContentIntent(open(ctx))
+        .setAutoCancel(true)
+        .build()
 }
