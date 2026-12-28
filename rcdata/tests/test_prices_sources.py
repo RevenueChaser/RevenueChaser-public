@@ -351,7 +351,7 @@ def test_yahoo_float_asks_every_tier_a_name_in_one_round_3182(monkeypatch):
             ctx.scope = scope
         floats.YAHOO_FLOAT.to_parquet_all(ctx, floats.YAHOO_FLOAT.fetch(ctx, day))
         return ctx.notes
-    now = [None]
+    now = [datetime(TUE.year, TUE.month, TUE.day, 12, tzinfo=timezone.utc)]
     names = sorted(n["ticker"] for n in floats.asked())
     assert any("2 names waited" in n for n in run(TUE)) and asked == names[:2]
     run(TUE)

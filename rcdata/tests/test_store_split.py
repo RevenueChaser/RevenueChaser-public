@@ -332,6 +332,6 @@ def test_a_slot_that_a_long_pass_ran_over_is_taken_once_by_the_next_pass_3182(st
     ops.switch_set("fetch", True, by="test")
     assert at(8, 15, "p2") is None and due.missed_slots(mine) == []
     ((_, why, rid, _),) = due.enqueue_due(mine, stage="fetch")
-    assert rid and why.endswith("; its 07:45 slot had no pass, taken now")
+    assert rid and "; its 07:45 slot had no pass, taken now)" in why
     assert at(8, 30, "p3") is not None                       # once
     assert at(22, 45, "p4") is None and at(23, 0, "p5") is not None
