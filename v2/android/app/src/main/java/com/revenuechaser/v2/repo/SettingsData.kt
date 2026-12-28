@@ -825,10 +825,14 @@ fun stateNote(card: BoardCard): StateNote? = when (card.state) {
     else -> null
 }
 
-/** A run time as avo reads it: day, month and Amsterdam clock; a bare day stays a day. */
-fun whenWords(iso: String?): String? {
+/** A run time as avo reads it: day, month and Amsterdam clock; a bare day is "24 Dec", with the year in another year. */
+fun whenWords(iso: String?, nowMs: Long = System.currentTimeMillis()): String? {
     if (iso.isNullOrEmpty()) return null
-    if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(iso)) return iso
+    val ams = ZoneId.of("Europe/Amsterdam")
+    runCatching { LocalDate.parse(iso) }.getOrNull()?.let { day ->
+        val thisYear = Instant.ofEpochMilli(nowMs).atZone(ams).year
+        return day.format(DateTimeFormatter.ofPattern(if (day.year == thisYear) "d MMM" else "d MMM yyyy", Locale.ENGLISH))
+    }
     val ms = try {
         OffsetDateTime.parse(iso).toInstant().toEpochMilli()
     } catch (e: Exception) {
@@ -838,7 +842,7 @@ fun whenWords(iso: String?): String? {
             return iso
         }
     }
-    val f = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH).withZone(ZoneId.of("Europe/Amsterdam"))
+    val f = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH).withZone(ams)
     return f.format(Instant.ofEpochMilli(ms))
 }
 

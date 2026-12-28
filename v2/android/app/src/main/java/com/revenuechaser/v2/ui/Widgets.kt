@@ -488,7 +488,7 @@ val STRESS_WIDGET = WidgetDef(
     title = "Derivatives stress",
     scope = "CFTC · RATES + ENERGY",
     description = "How crowded speculative futures positioning is against its own last 104 weeks: rates and energy legs, one regime.",
-    honestScope = "Weekly CFTC positions (Tuesday, published Friday); size of positioning, not direction; not a signal.",
+    honestScope = "CFTC positions, the newest report of each week; size of positioning, not direction; not a signal.",
     select = { data ->
         val cols = listOf(
             Col("leg", "Leg", "text"),
