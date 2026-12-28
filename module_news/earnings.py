@@ -17,7 +17,7 @@ import logging
 import time
 from datetime import date, datetime, timedelta
 
-from revenuechaser.core import rawstore
+from revenuechaser.core import earnings_dates, rawstore
 from revenuechaser.module_news import store_reads
 from revenuechaser.module_news.calendar import META, local_day
 from revenuechaser.rcdata import read
@@ -83,9 +83,11 @@ def rows(now: float | None = None) -> list[dict] | None:
     if not company:
         return None                                 # names held, no company read: the store, not the week, is empty
     best: dict[str, dict] = {}
-    for e in read.earnings_events(start=monday, end=friday):
+    events = read.earnings_events(start=monday, end=friday + timedelta(days=28))      # only the rows show a calendar's newest snapshot
+    gone = {id(r) for r, _ in earnings_dates.superseded_rows(events, local_day(time.time() if now is None else now))}
+    for e in events:
         c = company.get(e.get("cik"))
-        if c is None:
+        if c is None or id(e) in gone or day_of(e) > friday:
             continue
         ticker = str(c.get("ticker") or e.get("ticker") or "").upper()
         if not ticker or (ticker in best and not _better(e, best[ticker])):
