@@ -298,20 +298,21 @@ def test_a_cost_that_was_right_all_along_shows_in_the_years_gross_profit():
 
 def test_a_superseded_year_does_not_take_the_quarters_further_from_the_year_as_it_stands():
     """General Motors, 2016: the notes add up to a year that a later 10-K files anew, and the 10-Qs are closer to it."""
-    rows = (_ten_qs((100.0, 110.0, 120.0)) + _ten_k((50.0, 60.0, 70.0, 80.0), 260.0)
-            + _ten_k((None, None, None, None), 440.0, filed="2027-02-20"))
-    assert _served(Revenues=rows) == [100.0, 110.0, 120.0, 80.0]
+    rows = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((50.0, 60.0, 70.0, 80.0), 260.0)
+    anew = {year: _ten_k((None, None, None, None), year, filed="2027-02-20") for year in (280.0, 440.0)}
+    assert _served(Revenues=rows + anew[440.0]) == [100.0, 110.0, 120.0, 80.0]
+    assert _served(Revenues=rows + anew[280.0]) == [50.0, 60.0, 70.0, 80.0]
 
 
 def test_the_years_figure_under_the_first_quarters_dates_corrects_nothing():
     """LabCorp's 10-K dates the year's cash flow as January to March, and its last quarter was gone."""
-    rows = _ten_qs((100.0, 110.0, 120.0)) + [_f(NINE_MONTHS, 330.0, "2025-11-05", fp="Q3")] + _ten_k(
-        (450.0, None, None, None), 450.0)
-    assert _served(Revenues=rows) == [100.0, 110.0, 120.0, 120.0]
+    rows = _ten_qs((100.0, 110.0, 120.0)) + [_f(NINE_MONTHS, 330.0, "2025-11-05", fp="Q3")]
+    assert _served(Revenues=rows + _ten_k((450.0, None, None, None), 450.0)) == [100.0, 110.0, 120.0, 120.0]
+    assert _served(Revenues=rows + _ten_k((90.0, None, None, None), 450.0)) == [90.0, 110.0, 120.0, 130.0]
 
 
-@pytest.mark.parametrize("form, third", [("8-K/A", 120.0), ("8-K", 60.0)])
-def test_an_amended_8k_corrects_a_quarter_only_where_the_year_proves_it(form, third):
+def test_an_amended_8k_corrects_a_quarter_only_where_the_year_proves_it():
     """Neuronetics' 8-K/A holds the statements of the company it bought. An 8-K restates the company's own."""
-    rows = _ten_qs((100.0, 110.0, 120.0)) + [_f(ENDS[2], 60.0, "2026-06-01", form)]
-    assert _served(Revenues=rows) == [100.0, 110.0, third]
+    for form, third in (("8-K/A", 120.0), ("8-K", 60.0)):
+        rows = _ten_qs((100.0, 110.0, 120.0)) + [_f(ENDS[2], 60.0, "2026-06-01", form)]
+        assert _served(Revenues=rows) == [100.0, 110.0, third], form
