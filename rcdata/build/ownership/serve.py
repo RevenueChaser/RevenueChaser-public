@@ -145,8 +145,9 @@
 - *A share that leaves the list is not sold* (#2849: Telefonica's ADS, 2026 Q1, 250 filers to 49, once it traded over
   the counter): its holders no longer have to report it. The first quarter off the list is marked in the same way when
   the CUSIP's filers fell to a third or less, the sale that reads out of it is ``REPORTABLE_BUY`` or more, no other
-  CUSIP of the ticker is on the list, and the share still exists: it is the spine's own CUSIP of the ticker today, or a
-  later list has it again. A share that was taken over leaves the list too, and its exits stay as they are.
+  CUSIP of the ticker is on the list, and the share still exists: it is the spine's own CUSIP of the ticker today and the
+  prices store has no last price of it by the quarter's end (#3171), or a later list has it again. A share that was taken
+  over leaves the list too, and its exits stay as they are.
   shortcut: the spine is today's, so a mark of an old quarter goes at the next whole derive once the share is gone;
   upgrade when the spine keeps the day a security ended.
 - *Split-adjusted flows* (#253, owner 16 Nov 2026, decision E): a filer's shares of the quarter before are put on the
@@ -747,7 +748,7 @@ def _successions(con: duckdb.DuckDBPyConnection) -> None:
 def _newly_reportable(con: duckdb.DuckDBPyConnection) -> None:
     """``_reportable(ticker, period)`` (TEMP): the tickers whose share became reportable on Form 13F in the quarter
     (module doc, #2664), or stopped being it (#2849). Empty without the 13(f) list; a quarter is judged only when the
-    list of the quarter before is held, so the first list marks nothing. Reads ``_flow`` and ``_tot``."""
+    list of the quarter before is held, so the first list marks nothing. Reads ``_flow``, ``_tot`` and ``_split``."""
     _empty(con, "_reportable", [("ticker", "TEXT"), ("period", "DATE")])
     if not sec13f_list.parquet_path().exists():
         return
@@ -783,6 +784,9 @@ def _newly_reportable(con: duckdb.DuckDBPyConnection) -> None:
         WHERE g.period IN (SELECT period FROM l) AND (g.cusip, g.period) NOT IN (SELECT (cusip, period) FROM l)
           AND a.holders >= {REPORTABLE_GROWTH} * greatest(coalesce(m.holders, 0), 1)
           AND ((a.ticker, g.cusip) IN (SELECT (ticker, cusip) FROM _sp_security WHERE cusip IS NOT NULL)
+                   -- the spine can still hold a share that was taken over: its prices ended by the quarter's end (#3171)
+                   AND NOT EXISTS (SELECT 1 FROM _split s WHERE s.ticker = a.ticker AND s.period = g.prev
+                                   AND s.last <= g.period AND g.period < (SELECT max(last) FROM _split))
                OR EXISTS (SELECT 1 FROM l r WHERE r.cusip = g.cusip AND r.period > g.period))
           AND NOT EXISTS (SELECT 1 FROM sec13f_cusip_map o JOIN l ON l.cusip = o.cusip AND l.period = o.period
                           WHERE o.ticker = a.ticker AND o.period = g.period AND o.map_source <> '{MOVED}')""")
@@ -902,15 +906,16 @@ def _spine(con: duckdb.DuckDBPyConnection, found: list) -> bool:
 
 
 def _splits(con: duckdb.DuckDBPyConnection) -> None:
-    """``_split(ticker, period, security_id, factor)`` (TEMP): per ticker and quarter of ``_pos``, the live prices
-    store's ``split_factor`` at the quarter end (shares of that day ÷ factor = today's basis), attached read-only and detached
-    again. The ticker's security is the one ``rcdata.read.security_ids`` gives (its current symbol, the newer bar on
+    """``_split(ticker, period, security_id, factor, last)`` (TEMP): per ticker and quarter of ``_pos``, the live prices
+    store's ``split_factor`` at the quarter end (shares of that day ÷ factor = today's basis) and the day of the security's
+    last price, attached read-only and detached again. The ticker's security is the one ``rcdata.read.security_ids`` gives (its current symbol, the newer bar on
     a tie; a 13F ticker is today's name, so a reused symbol stays today's company), else the one the symbol named at
     the quarter end (``security_symbol``'s ``valid_from``/``valid_to``), else the one security the symbol ever named:
     a renamed ticker's old symbol has no current row and kept factor 1, a phantom flow (#2273 item 18: AMZE). The
     board reads current symbols only (``read.security_ids``), so it shows no flow for such a symbol. The factor is the one ``rcdata.read.bars`` joins (``adj_factor``, ASOF on ``valid_to``). Empty without a
     live prices file: every flow then stays as filed."""
-    _empty(con, "_split", [("ticker", "TEXT"), ("period", "DATE"), ("security_id", "TEXT"), ("factor", "DOUBLE")])
+    _empty(con, "_split", [("ticker", "TEXT"), ("period", "DATE"), ("security_id", "TEXT"), ("factor", "DOUBLE"),
+                           ("last", "DATE")])
     path = serving.live_path(PRICES)
     if not path.exists():
         return
@@ -932,11 +937,11 @@ def _splits(con: duckdb.DuckDBPyConnection) -> None:
                                    WHEN (c.valid_from IS NULL OR c.valid_from <= k.period) AND k.period < c.valid_to
                                    THEN 1 WHEN c.symbol IN (SELECT symbol FROM one) THEN 2 END AS step
                        FROM k JOIN c ON c.symbol = k.ticker),
-                 q AS (SELECT r.ticker, r.period, r.security_id FROM r LEFT JOIN b USING (security_id)
+                 q AS (SELECT r.ticker, r.period, r.security_id, b.last FROM r LEFT JOIN b USING (security_id)
                        WHERE r.step IS NOT NULL
                        QUALIFY row_number() OVER (PARTITION BY r.ticker, r.period
                                                   ORDER BY r.step, b.last DESC NULLS LAST, r.security_id) = 1)
-            SELECT q.ticker, q.period, q.security_id, coalesce(a.split_factor, 1) FROM q
+            SELECT q.ticker, q.period, q.security_id, coalesce(a.split_factor, 1), q.last FROM q
             ASOF LEFT JOIN prices_src.adj_factor a ON a.security_id = q.security_id AND q.period < a.valid_to""")
     finally:
         con.execute("DETACH prices_src")
