@@ -144,7 +144,7 @@ def test_no_events_no_card_no_page_and_another_versions_page_each_say_so(tmp_pat
     said = rows.answers(tmp_path)
     assert {name: a["state"] for name, a in said.items()} == {"page": "page", "empty": "empty", "bare": "empty", "none": "none", "old": "old"}
     assert said["bare"]["message"].startswith("No card in this Fetch: none of the 41 calendar names") and said["bare"]["gates"]
-    assert {a["asof"] for name, a in said.items() if name in ("page", "bare", "empty")} == {"2026-12-24T11:35:00+00:00"}
+    assert [said[name]["asof"] for name in ("page", "bare", "empty")] == ["2026-12-23", *["2026-12-24T11:35:00+00:00"] * 2]
     assert all(a["message"] and (a["hint"] or name == "bare") for name, a in said.items() if name != "page")
 
 

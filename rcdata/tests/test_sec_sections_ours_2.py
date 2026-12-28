@@ -1,4 +1,4 @@
-"""#755: ``ours-2``, the five defects of the plan's section 5 fixed, and the boards left on ``ours-1``.
+"""#755: ``ours-2``, the five defects of the plan's section 5 fixed. The boards read it since #847.
 
 Each test is named after the filing the defect was measured on, and every one of them is a **difference between
 the two versions on the same input**: the input is the thing that was really seen, ``ours-1``'s answer is what the
@@ -970,7 +970,7 @@ def test_a_heading_whose_title_is_in_quotation_marks_is_still_a_heading():
     that ended with Item 1A. Every real 10-K has an item after it, and with Item 1B there the slice ran through
     the risk factors and was labelled ``ok`` -- the exact answer ``ours-2`` exists to stop giving. ``ours-1``
     gives it too (``ok`` on 15,824 characters, 2,800 of them risk factors), so this is one of the places
-    ``ours-2`` is now right where the board is not; the board stays on ``ours-1`` all the same (#755 pins it).
+    ``ours-2`` is right where ``ours-1`` is not.
     """
     tail = "\nItem 1B. Unresolved Staff Comments\nNone.\nItem 2. Properties\nNone.\n"
     # A quotation mark the filer never closed on that line says nothing either way, so the heading stands.
@@ -1541,8 +1541,8 @@ _LONG_40F = (_40F_FILLER + "annual information form\nGENERAL DEVELOPMENT OF THE 
 
 @pytest.mark.parametrize("version", [OURS_1, OURS_2])
 def test_a_correct_aif_of_a_long_40_f_is_not_suspect(version):
-    """The bug and the fix in one case, for both versions, because ``ours-1`` is what ``sec_forms`` stores with
-    today: asked with the ITEM set the block is ``ok;suspect:S2,S3``, asked with its own cutter's set it is a
+    """The bug and the fix in one case, for both versions, because ``sec_forms`` stored with ``ours-1`` until
+    #845: asked with the ITEM set the block is ``ok;suspect:S2,S3``, asked with its own cutter's set it is a
     bare ``ok``. The cut is the same text either way -- only the label moves."""
     aif = sec_sections.cut_aif_business(_LONG_40F, version=version)
     assert aif is not None and len(aif) >= sec_sections.MIN_ITEM_CHARS

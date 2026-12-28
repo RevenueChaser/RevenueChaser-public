@@ -79,7 +79,7 @@ new classification-style tab). Omit on date-only or non-equity tools
 | **Search ticker or name** + count | Always. `{n} names`, or `{n} names in {k} groups` when grouped. |
 | **Market Cap** | Pills + min $M – max $M. Default **All**. |
 | **Earnings** | Week pills. |
-| **Index** | All / S&P 500 / Dow Jones / S&P SmallCap 600 (once stored) / Nasdaq-listed, from the registry (`filters_meta`). |
+| **Index** | All, then every index of the registry that some name carries (`filters_meta`). |
 | **Sector cascade** | All sectors → All industries. |
 | **Theme cascade** | All themes → All mediums → All fines (pinned NMF tree). |
 
@@ -119,17 +119,17 @@ board is on the kit above, and no board defines its own filter markup.
 | `control_html(key, label, control, title, explain)` | One board-specific control (Horizon, Detail, ...) with its ⓘ explanation beside the label. |
 | `combobox_html(input_id, label_id, placeholder)` | The input + listbox for `RCCombobox.mount` (ARIA 1.2 editable combobox). |
 | `help_html(body)` + `HELP_CSS` | Shared **What am I looking at?** box. Every tab injects this under the title. |
-| `recorded_sessions_html(board)` | Shared **Recorded sessions** block (#383 C7) on the K2 readers (`core/history`): a session board lists its session snapshots (every Fetch of the session counted, the snapshot's rows kept), a run board its runs (quality, rows, params, notes), newest first. Read when the page renders, waiting only briefly for another process that holds `history.duckdb` (`rawstore.brief_wait`); a read never creates the file, and a failed read is shown, not raised. `panel_id` names a second block on one page (Money Flow's, in its panel on the Rotation tab); `read_note` replaces the sentence on when the block is read (Earnings: its page is written before its Fetch is recorded, so the newest Fetch shows up from the next Fetch). Every board that writes history shows it (`core/tests/test_recorded_sessions_c7.py`); Asymmetric Growth keeps its own panel with points and top names (#380). |
+| `recorded_sessions_html(board)` | Shared **Recorded sessions** block (#383 C7) on the K2 readers (`core/history`): a session board lists its session snapshots (every Fetch of the session counted, the snapshot's rows kept), a run board its runs (quality, rows, params, notes), newest first. Read when the page renders, waiting only briefly for another process that holds `history.duckdb` (`rawstore.brief_wait`); a read never creates the file, and a failed read is shown, not raised. `panel_id` names a second block on one page (Money Flow's, in its panel on the Rotation tab); `read_note` replaces the sentence on when the block is read (Earnings: its page is written before its Fetch is recorded, so the newest Fetch shows up from the next Fetch). Every board that writes history shows it; Asymmetric Growth keeps its own panel with points and top names (#380). |
 | `provider_health_html(health)` | Amber **Data incomplete** banner (Common K3) from the run's provider health `{provider, calls, failed, auth_error, failures[]}`, read from the payload's `provider_health`. Every data tab renders it under the title, above the help box (#383 C4b; `core/tests/test_provider_banner_every_tab.py`); it is empty for a clean run. Recording the health on each board's Fetch comes with the board waves (the `*_result` call-site switches). |
 
 **Row contract** (one row per name, `core/universe.py::filter_fields`): `{ticker, name, index:[label],
 market_cap, gics:[sector, industry], theme_ids:[id], earnings_date}`. `theme_ids` holds every level of the
 pinned theme run (`core.universe.current_theme_run`, the one lookup); an empty list is unthemed.
 
-**Index list.** The labels are `index_registry.LABELS`: S&P 500, Dow Jones, S&P SmallCap 600 and Nasdaq
-Composite (shown as "Nasdaq-listed"), in that order. A label is listed only while some name carries it, from the
-identity spine (the only source since #642 PR 6): the spine's current fund-file members, `nasdaq` from the listed names
-on Nasdaq. No source the spine reads has the Dow Jones, so it is not offered.
+**Index list.** The labels are `index_registry.LABELS`, in that order: S&P 500, Dow Jones, S&P SmallCap 600, then
+the S&P style and industry indexes, the Russell and Nasdaq ones and the rest. A label is listed only while some name
+carries it, from the identity spine (the only source since #642 PR 6): the spine's current fund-file members (the Dow
+Jones from DIA's file), `nasdaq` ("Nasdaq-listed") from the listed names on Nasdaq.
 
 State lives in localStorage (`rc.filters.v1`, shared by every board unless the user unlinks it) and in the URL
 hash. The pure logic is `RCFilters.core`, unit-tested under node (`core/tests/test_rc_filters.py`).
@@ -381,7 +381,7 @@ nested grouping). Count is `{n} names`.
 
 ---
 
-## 6. Relatedness-specific layout (planned)
+## 6. Relatedness-specific layout
 
 - Filters first, then Theme, then **one** focal combobox. No Company B / A-vs-B.
 - Panel **Most related to** `{TICKER} — {name}`.
@@ -420,38 +420,36 @@ Two different signals. Do **not** collapse the tabs.
 |---|---|---|
 | Question | Same *business*? | Same *price path*? |
 | Input | 10-K / profile tags → cosine | daily returns → Pearson + hierarchy |
-| Store | `relatedness_scores` (top peers) | `comov_members` / `comov_nodes`; prices in `swing_ohlc` |
+| Store | `relatedness_scores` (top peers) | `comov_members` / `comov_nodes`; prices from the prices store |
 | Pairwise number | cosine + percentile | **not stored** today (only cluster mean_corr) |
 
 **Co-movement mechanism (as coded today):**
 
-- Bars stay **daily close** (`interval="1d"`). We do **not** download 3d/5d/10d bars.
-- Lookback: last **252 trading sessions** of prices. Fetch cache is 2y; clustering uses the tail.
+- Bars stay **daily close**, read from the prices store (Compustat). There are no 3d/5d/10d bars.
+- Lookback: last **252 trading sessions** of prices.
 - Pair score: Pearson of **1-day residual** log returns vs SPY by default (default horizon is 1d).
 - Detail Coarse / Medium / Fine = **how many clusters** (60 / 120 / 250 on the live universe, #582). Same corr matrix at every cut.
 
 ---
 
-## 8b. Co-movement redesign — residual groups + horizon (planned)
+## 8b. Co-movement redesign — residual groups + horizon
 
 This is a **new board**, not a pill on the old one. Goal: find names that move
 together **more than the market**, up or down.
 
 ### Engine
 
-1. Daily Yahoo OHLC (`interval=1d`), 2y cache. Fetch must include **SPY, DIA,
-   QQQ** even if they are not in the equity universe. Today: SPY 500 bars, **DIA
-   0, QQQ 0** — Fetch has to pull those.
+1. Stored daily bars of the prices store (Compustat), **SPY, DIA, QQQ** among
+   them even where they are not in the equity universe. No download.
 2. Horizon n ∈ {1,3,5,10}: overlapping `log(P_t / P_{t-n})`, last **252**
-   observations. Not 3d Yahoo bars. Not non-overlapping 10d (~25 points).
+   observations. Not 3d bars. Not non-overlapping 10d (~25 points).
 3. **Remove market** = one benchmark, never three at once (SPY/DIA/QQQ are
    collinear). OLS: `r_i = a + b r_m + e_i`. Cluster **Pearson of residuals
    e**. Off = today’s raw corr (beta stays in the groups).
 4. Ward linkage on √(2(1−ρ)), same cuts (60 / 120 / 250) — average linkage
    chained a quarter to half of the universe into one catch-all (review
    2026-10-01). Persist `comov_runs` keyed by `(horizon, benchmark)`. Switching
-   either control reclusters; Refresh is store-only once OHLC exists; Fetch is
-   Yahoo for missing bars.
+   either control reclusters; Fetch and Refresh both read the store only.
 4b. **Significance** = a group's mean residual r beats the q99 of the groups the
    *same pipeline selects* from column-shuffled (pure-noise) returns
    (`noise.selected_group_null`, `NULL_PERMS` re-clusterings, Fetch only, stored
@@ -487,7 +485,7 @@ together **more than the market**, up or down.
 
 ```
 Remove market   Off | S&P 500* (SPY) | Dow (DIA) | Nasdaq (QQQ)
-Horizon         1d | 3d | 5d* | 10d
+Horizon         1d* | 3d | 5d | 10d
 Detail          Coarse | Medium | Fine
 Search …        {n} names in {k} groups
 then MC · Earnings · Index · Sector · Theme

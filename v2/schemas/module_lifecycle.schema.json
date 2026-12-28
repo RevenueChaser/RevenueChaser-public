@@ -55,7 +55,7 @@
         "object",
         "null"
       ],
-      "description": "the generic renderers' description; null until step 8"
+      "description": "the generic renderers' description; null where the generic screens do not draw this board"
     },
     "data": {
       "type": "object",

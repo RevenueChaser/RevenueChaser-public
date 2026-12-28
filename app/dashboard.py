@@ -29,7 +29,7 @@ from pathlib import Path
 from flask import Flask, Response, g, jsonify, redirect, render_template, request, send_from_directory
 from markupsafe import Markup
 
-from revenuechaser.core import config, rawstore, reporting_common, templating
+from revenuechaser.core import board_record, config, rawstore, reporting_common, templating
 from revenuechaser.core.calendar import today_ny
 from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.core.rawstore import StoreLockedError
@@ -40,6 +40,7 @@ from . import runners
 from . import jobs
 from . import logview
 from . import runview
+from .number_check import checks as number_check
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("dashboard")
@@ -336,9 +337,6 @@ jobs.register("module_news", runners.run_news, ["module_news"], requires_uw=Fals
 jobs.register("news_headlines", runners.run_news_headlines, [], requires_uw=False)
 # News ticker box (plan step 3): one name's headlines from IBKR on a click; the page reads them back by GET.
 jobs.register("news_ticker", runners.run_news_ticker, [], requires_uw=False)
-# News earnings (#886): next week's watch-list report days, store-only, queued every Sunday 09:00 by
-# life-rc-fetch-news-earnings.timer (RC-News-Earnings-Weekly) and by the board's own Fetch.
-jobs.register("news_earnings", runners.run_news_earnings, ["module_news"], requires_uw=False)
 # News X lane (plan step 5): RC's own X reader, queued every 30 minutes by life-rc-x-follow.timer.
 jobs.register("news_x_follow", runners.run_news_x_follow, [], requires_uw=False)
 # News reading (#1234): EVREN reads the finished hour's stored headlines and the reading is stored as
@@ -1480,15 +1478,6 @@ def run_news_sentiment():
     if refused:
         return refused
     return _submit("news_sentiment", {})
-
-
-@app.route("/run/news_earnings", methods=["POST"])
-def run_news_earnings():
-    """Queue the weekly News earnings pass (#886, #2124): the Sunday 09:00 timer posts here. One at a time."""
-    refused = _busy(("news_earnings",), "A News earnings pass is already queued or running.")
-    if refused:
-        return refused
-    return _submit("news_earnings", {})
 
 
 @app.route("/api/news/reading")
@@ -3182,6 +3171,17 @@ def api_column_fill():
         return jsonify(ok=False, error=type(exc).__name__)
 
 
+@app.route("/api/number-check")
+def api_number_check():
+    """The boards' numbers that contradict another stored number (``app/number_check/checks.py``, #3026), for home-server's Grafana
+    Home. Read from the ops store only: nothing is checked here."""
+    try:
+        return jsonify(ok=True, **number_check.report())
+    except Exception as exc:                # noqa: BLE001 - an unreadable ops store is an answer, not a 500
+        logger.warning("number check: %s", exc)
+        return jsonify(ok=False, error=type(exc).__name__)
+
+
 @app.route("/api/logs")
 def api_logs():
     """The Logs tab's poll: the tail of one of the dashboard's own log files, named by a source key."""
@@ -3644,18 +3644,10 @@ def api_watchlist_add(kind: str, ticker: str):
 @app.route("/api/activity/boards")
 def api_activity_boards():
     """The grouping by board (app/activity.py): each board with the scheduled jobs that feed it, worked out
-    from the code, and how many runs were pressed on it (the dashboard's own ``job_runs``). Read by homeops for the
-    Grafana boards rc-activity and rc-logs."""
+    from the code. Read by homeops for the Grafana boards rc-activity and rc-logs. It counts no runs: a job's name
+    does not say which board it was pressed on, and the count that stood here was wrong for nine in ten (#3071)."""
     from . import activity
-    out = activity.job_boards()
-    try:
-        pressed = activity.pressed_by_board(runview.read(limit=runview.MAX_LIMIT).get("rows") or [])
-    except Exception as e:  # noqa: BLE001 - the grouping still answers without the pressed counts
-        logger.warning("activity: runs not read: %s", e)
-        pressed = {}
-    for b in out["boards"]:
-        b["pressed"] = pressed.get(b["key"], {"runs": 0, "last": None, "bad": 0})
-    return jsonify({"ok": True, **out})
+    return jsonify({"ok": True, **activity.job_boards()})
 
 
 @app.route("/api/watchlist/<kind>/remove/<ticker>", methods=["POST"])
@@ -4127,6 +4119,7 @@ def main(port: int = 8000, open_browser: bool = True):
     if open_browser:
         webbrowser.open(f"http://localhost:{port}")
     threading.Thread(target=column_fill.watch, daemon=True, name="column-fill").start()
+    board_record.commit()        # asked now and kept: a deploy moves the checkout before it restarts the app
     app.run(host="127.0.0.1", port=port, debug=False)
 
 

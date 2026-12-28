@@ -3,7 +3,8 @@
 One RC-Fetch-<Board> registry row per board, each its own server timer, installed disabled: a board's timer is switched
 on only once its review and rule decisions are done. The task runs after the nightly prices build and asks nothing until
 the dashboard reports nothing writing a store (``/api/idle``: no dashboard job, no job lock such as the hourly
-builder's ``rcdata_build``, no other store process), waiting for that up to the task's deadline, and until that build
+builder's ``rcdata_build``, no other store process; a lock that writes no store does not count, ``_in_the_way``),
+waiting for that up to the task's deadline, and until that build
 holds SPY's complete bar of the latest complete New York session (``ledger.d01_has_session``, the freeze's own
 anchor), so the Fetch scores on the same session the forecast ledger freezes; otherwise it exits ``EXIT_NOT_READY``.
 The Fetch runs in the dashboard, the one writer: the task posts ``/run/<route>`` with the ``X-RC-Panel`` header and
@@ -11,8 +12,8 @@ polls ``/api/job/<id>``, as the Value Chain and SPX Gamma night tasks do. It pri
 (the freeze outcome, ``core.ledger``) and exits 0 only when the job is done. A News Fetch that is done with gaps (IBKR
 headlines it could not read) exits ``EXIT_GAPS``, which the Jobs board shows amber.
 
-Six boards are not nightly and have no session to wait for: ``news`` (the News board's own Fetch, hourly, #1836),
-``news-earnings`` (weekly, #886), ``news-reading`` (hourly, #1234), ``news-sentiment`` (hourly, plan v5), ``portfolio`` (hourly,
+Five boards are not nightly and have no session to wait for: ``news`` (the News board's own Fetch, hourly, #1836),
+``news-reading`` (hourly, #1234), ``news-sentiment`` (hourly, plan v5), ``portfolio`` (hourly,
 #1818) and ``relatedness`` (the weekly Sunday profiling pass, #1255, whose timer keeps its own ``life-rc-relatedness``
 name). They run as
 soon as the store is idle. The idle wait is what #1255 is about: the profiling run used to open the board file in
@@ -24,13 +25,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import time
 from datetime import date
 
 import httpx
 
 from revenuechaser.app.jobs import GAPS
-from revenuechaser.core import calendar, ledger
+from revenuechaser.core import calendar, job_lock, ledger
 
 EXIT_NOT_READY = 3
 EXIT_GAPS = 4                           # done, but a part of the data is missing (home-server jobs.toml nonzero_means)
@@ -44,10 +46,10 @@ _WAIT_S = 100 * 60                      # how long a run waits for the store to 
 #: not end the week's one chance at it.
 #: The hourly News Fetch (#1836) the other way: it gives up inside its own hour, so a busy store skips one hour
 #: instead of running into the next tick (``life-rc-fetch-news.service`` has a 50 min limit).
-#: News reading (hourly, #1234) and News earnings (weekly, #886) have a 30 min unit limit (#1888): their wait ends at
+#: News reading (hourly, #1234) has a 30 min unit limit (#1888): its wait ends at
 #: 20 min, so a busy store ends the run with exit 3 instead of systemd killing it.
 #: News sentiment (hourly, plan v5) has a 15 min unit limit and its pass took 108 to 261 s (26 Dec 2026): 7 min of wait.
-_BOARD_WAIT_S = {"relatedness": 230 * 60, "news": 40 * 60, "news-reading": 20 * 60, "news-earnings": 20 * 60,
+_BOARD_WAIT_S = {"relatedness": 230 * 60, "news": 40 * 60, "news-reading": 20 * 60,
                  "news-sentiment": 7 * 60,
                  # Portfolio (hourly, #1818) has a 30 min unit limit: the rest is for a report IBKR is still making.
                  "portfolio": 20 * 60,
@@ -79,8 +81,6 @@ ROUTES = {
     # The News board's own Fetch (#1836): the calendar build Welcome's macro calendar reads, next week's watch-list
     # earnings, the IBKR headlines and the page; hourly at :15, before Welcome's :35 rebuild.
     "news": "module_news",
-    # News earnings (#886): next week's report day of every watch-list name, store-only, every Sunday 09:00.
-    "news-earnings": "news_earnings",
     # News reading (#1234): the EVREN reading of the finished hour's stored headlines, hourly at :20.
     "news-reading": "news_reading",
     # News sentiment (plan v5, 12 Dec 2026): the TF-IDF classifier scores the stored headlines, hourly at :50.
@@ -99,25 +99,54 @@ ROUTES = {
 FORM: dict[str, dict[str, str]] = {"relatedness": {"usd_cap": "10"}, "portfolio": {"scheduled": "1"}}
 
 #: The boards whose Fetch scores against a session and so waits for its SPY bar. The others run as soon as the
-#: store is idle, whatever day it is: the News calendar holds days still to come (#1836), the News earnings
-#: list carries a calendar of days still to come (#886), the hourly reading reads the hour that has just
-#: finished (#1234), the sentiment pass scores stored headlines (plan v5), the Portfolio report is IBKR's own (#1818),
-#: and the Relatedness profiling pass scores profiles against each other, not against a session (#1255).
-NEEDS_SESSION = frozenset(ROUTES) - {"news", "news-earnings", "news-reading", "news-sentiment", "portfolio",
+#: store is idle, whatever day it is: the News calendar holds days still to come (#1836), the hourly
+#: reading reads the hour that has just finished (#1234), the sentiment pass scores stored headlines (plan v5), the
+#: Portfolio report is IBKR's own (#1818), and the Relatedness profiling pass scores profiles against each other, not against a session (#1255).
+NEEDS_SESSION = frozenset(ROUTES) - {"news", "news-reading", "news-sentiment", "portfolio",
                                      "relatedness"}
 
 #: The boards that look for that bar again until their deadline or New York's open, and ask again for a job that was refused
-#: or failed, where the others do either once: a Fetch not made today is made tomorrow, a session without a record stays empty.
+#: or failed, where the others do either once: nothing else is this job's work, and a session without a record stays empty.
+#: shortcut: Asymmetric Growth, Swing and Fundamentals record their day too (``core/board_record.py``) and ask once; after a
+#: refusal a Fetch by hand before the next session's close still writes it (after an outage only once the prices are
+#: built again). Add them when days go missing.
 KEEPS_ASKING = frozenset({"earnings-record"})
 
 
-def _wait_idle(deadline: float) -> list[str]:
+#: board -> the locks (by prefix) it waits for although they write no store. The two News jobs ask a model, and EVREN takes
+#: one request at a time. The Relatedness Fetch holds the ``relatedness`` lock, which ends an SEC reads round
+#: (``sec_reads.asker.busy_problem``). The Earnings Radar's record waits for every lock (``""``), because its route refuses
+#: beside any (``dashboard.run_earnings_record``) and a refused job counts as a failed one here.
+WAIT_FOR: dict[str, tuple[str, ...]] = {"relatedness": ("sec_reads_ask",), "news-reading": ("sec_reads_ask",),
+                                        "news-sentiment": ("sec_reads_ask",), "earnings-record": ("",)}
+
+
+def _in_the_way(reasons: list[str], wait_for: tuple[str, ...] = ()) -> list[str]:
+    """The reasons of ``/api/idle`` that a Fetch waits for: all but the locks that write no store (``job_lock.WRITES``: an
+    SEC reads round, a fetch-only run; #3138), which are held for hours. ``wait_for`` names the locks, by prefix, that the
+    caller waits for all the same. A serving kind's lock counts always: its file is being replaced.
+
+    The marker of a process that holds a lock is let by beside the board files: a fetch-only run leaves it there by reading
+    the watch lists, and it stands until the process ends. What such a process writes is what its locks say."""
+    locks = {r: m.groups() for r in reasons if (m := re.match(r"job lock (\S+) held by pid (\d+)", r))}
+    holders = {pid for _, pid in locks.values()}
+
+    def counts(reason: str) -> bool:
+        if reason in locks:
+            name = locks[reason][0]
+            return bool(job_lock.writes_of(name)) or name.startswith(("rcdata_kind_", *wait_for))
+        marker = re.match(r"process pid (\d+) uses .*[/\\]boards$", reason)
+        return not (marker and marker[1] in holders)
+    return [r for r in reasons if counts(r)]
+
+
+def _wait_idle(deadline: float, wait_for: tuple[str, ...] = ()) -> list[str]:
     """Poll ``/api/idle`` until it says idle (``[]``) or ``deadline`` passes (the last reasons). The builder runs
     hourly, not after a fixed nightly step, so a timer alone cannot order a Fetch after it (17 Nov 2026).
 
     A lost connection, or a page that is not JSON, is a dashboard being restarted, most often by a deploy, so it is waited
     out like a busy store: on 22 Dec 2026 it ended all five daily Fetches. Only a dashboard still away at ``deadline``
-    raises."""
+    raises. ``wait_for``: see ``_in_the_way``."""
     while True:
         try:
             body = httpx.get(f"{DASHBOARD}/api/idle", timeout=30).json()
@@ -125,17 +154,16 @@ def _wait_idle(deadline: float) -> list[str]:
             if time.monotonic() > deadline:
                 raise
         else:
-            if body.get("idle"):
-                return []
-            if time.monotonic() > deadline:
-                return body.get("reasons") or ["not idle"]
+            busy = [] if body.get("idle") else _in_the_way(body.get("reasons") or ["not idle"], wait_for)
+            if not busy or time.monotonic() > deadline:
+                return busy
         time.sleep(_POLL_S)
 
 
 def _wait_ready(board: str, deadline: float) -> tuple[date, str | None]:
     """The latest complete session, and why ``board`` cannot run on it (``None``: it can)."""
     while True:
-        busy = _wait_idle(deadline)
+        busy = _wait_idle(deadline, WAIT_FOR.get(board, ()))
         session = calendar.latest_complete_session()
         if busy:
             return session, "store busy: " + "; ".join(busy)

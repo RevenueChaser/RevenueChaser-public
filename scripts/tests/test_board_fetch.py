@@ -95,6 +95,44 @@ def test_a_store_still_busy_at_the_deadline_asks_for_nothing(seams, monkeypatch,
     assert seams["posts"] == [] and line["status"] == "not_ready" and "rcdata_build" in line["reason"]
 
 
+STORE = "/srv/life/data/apps/revenuechaser"
+
+
+@pytest.mark.parametrize("board, held, waits", [
+    ("swing", ["job lock sec_reads_ask held by pid 7"], False),
+    ("portfolio", ["job lock rcdata_fetch_sec_reads held by pid 7", "job lock sec_reads_ask held by pid 7",
+                   f"process pid 7 uses {STORE}/store/boards"], False),            # as on 26 Dec 2026, 15:15
+    ("news-reading", ["job lock rcdata_fetch_yfinance_bars held by pid 7"], False),
+    ("news-reading", ["job lock sec_reads_ask held by pid 7"], True),              # both ask EVREN, which takes one request
+    ("news-sentiment", ["job lock sec_reads_ask held by pid 7"], True),
+    ("relatedness", ["job lock sec_reads_ask held by pid 7"], True),
+    ("earnings-record", ["job lock sec_reads_ask held by pid 7"], True),           # its route refuses beside any lock
+    ("earnings-record", ["job lock rcdata_fetch_sec_companyfacts held by pid 7"], True),
+    ("swing", ["job lock sec_reads_ask held by pid 7", "job lock rcdata_build held by pid 7"], True),
+    ("swing", ["job lock rcdata_kind_prices held by pid 7"], True),
+    ("swing", ["job lock a_new_writer held by pid 7"], True),
+    ("swing", ["job lock sec_reads_ask held by pid 7", f"process pid 8 uses {STORE}/store/boards"], True),
+    ("swing", ["job lock sec_reads_ask held by pid 7", f"process pid 7 uses {STORE}/market"], True),
+    ("swing", [f"process pid 7 uses {STORE}/store/boards"], True),
+    ("swing", ["job lock sec_reads_ask held by pid 7", "job news_headlines running (4e)"], True)])
+def test_a_lock_that_writes_no_store_does_not_cost_a_board_its_run(seams, monkeypatch, capsys, board, held, waits):
+    """#3138: from 25 to 28 Dec 2026 an SEC reads round or a fetch-only run alone cost 20 hourly runs, ten of them
+    of boards that need not wait for it."""
+    monkeypatch.setattr(cli, "_WAIT_S", -1)
+    monkeypatch.setitem(cli._BOARD_WAIT_S, board, -1)
+    seams["idle"] = [{"idle": False, "reasons": held}]
+    assert cli.main([board]) == (cli.EXIT_NOT_READY if waits else 0)
+    assert len(seams["posts"]) == (0 if waits else 1)
+
+
+def test_a_new_llm_job_is_checked_against_the_boards_that_wait_for_the_sec_reads():
+    """EVREN refuses a second request, so a job that a scheduled Fetch starts belongs in ``WAIT_FOR``."""
+    from revenuechaser.core import llm_jobs
+    known = {"relatedness.profiles", "relatedness.naming", "news.reading", "news.sentiment", "credit_report.reading"}
+    assert {job for job in llm_jobs.JOBS if not job.startswith("sec_reads.")} == known, "does a scheduled Fetch start the new job?"
+    assert {board for board, locks in cli.WAIT_FOR.items() if "sec_reads_ask" in locks} == {"relatedness", "news-reading", "news-sentiment"}
+
+
 @pytest.mark.parametrize("board", ["rotation", "earnings"])
 def test_sector_rotation_and_earnings_radar_fetch_on_their_own_routes(seams, capsys, board):
     """avo 18 Nov 2026: the two boards that only had a button get the same nightly task, on the dashboard's routes."""

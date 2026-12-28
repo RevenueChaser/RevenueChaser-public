@@ -156,7 +156,7 @@ def test_the_storage_build_runs_every_hour_at_05_and_the_storage_fetch_at_45():
     s = A.entry("RC-Build-Sec-Forms")  # avo, 4 Dec 2026: every store its own nightly build unit
     assert s.args[-5:-2] == ("--build-only", "--kind", "sec_forms") and s.unit_name == "life-rc-build-sec-forms"
     assert {A.entry(f"RC-Build-{k.replace('_', '-').title()}").args[-3] for k in A.STORE_BUILD_TIMES} \
-        == {"spine", "prices", "fundamentals", "ownership", "sec_forms", "delisted"}
+        == {"spine", "prices", "fundamentals", "ownership", "sec_forms"}
     times = sorted([*A.STORE_BUILD_TIMES.values(), "06:30", "00:25", "09:25"])
     assert len(set(times)) == len(times), "two builds at the same minute would meet on the build lock"
     assert e.settings.time_limit_minutes == 120
@@ -181,10 +181,10 @@ def test_every_store_build_waits_for_the_writer_turn_instead_of_exiting_3_at_onc
     assert m.args[-2:] == ("--wait", "1800") and m.settings.limit_minutes == 60
 
 
-def test_the_night_builds_are_one_order_only_chain_from_spine_to_delisted():
+def test_the_night_builds_are_one_order_only_chain_from_spine_to_sec_forms():
     """avo, 5 Dec 2026: "ayrı kontrol edilsin ama birbirlerini beklesin": own timer and switch, order by the chain.
     Options left it on 20 Dec 2026 (#2333): it builds after the evening ThetaData chain instead."""
-    assert A.NIGHT_BUILD_CHAIN == ("spine", "fundamentals", "ownership", "sec_forms", "delisted")
+    assert A.NIGHT_BUILD_CHAIN == ("spine", "fundamentals", "ownership", "sec_forms")
     assert _kind_row("options").after is None and not _kind_row("options").chain_order_only
     head = _kind_row("spine")
     assert head.after is None and not head.chain_order_only

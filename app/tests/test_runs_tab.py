@@ -152,10 +152,13 @@ def test_the_page_puts_every_stored_value_in_as_text(client):
 
 
 def test_the_page_says_why_a_trigger_can_be_missing(client):
-    """An honest page: a dash is an older row; a lost run is named as such."""
+    """An honest page: a dash is an older row; a run whose process is gone is named as the store closes it."""
     html = client.get("/view/runs").get_data(as_text=True)
     assert "an older row that recorded none" in html
-    assert "<em>lost</em>" in html
+    # #3073: ``ops.orphan_close`` writes ``failed`` and the clean-up's time; no run row has the status ``lost``.
+    assert "<em>lost</em>" not in html
+    note = " ".join(html.split("An older row", 1)[-1].split())
+    assert "gone is closed as <em>failed</em>" in note and "time of the clean-up" in note
 
 
 def test_every_control_is_labelled(client):

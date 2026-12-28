@@ -7,11 +7,13 @@ is written through ``ops``, so the test runs on whichever backend CI configures.
 """
 from __future__ import annotations
 
+import re
 import time
+from datetime import datetime
 
 import pytest
 
-from revenuechaser.app import activity, dashboard, runview
+from revenuechaser.app import dashboard, runview
 from revenuechaser.rcdata import ops
 
 DAY = 86_400.0
@@ -132,6 +134,26 @@ def test_the_day_strip_counts_runs_time_and_failures_per_day():
     assert today["day"] > yesterday["day"], "newest day first"
 
 
+def _store_day(noon, n, *, failed, prefix):
+    """``n`` one-second runs around ``noon``, the oldest ``failed`` of them failed, as the store holds them."""
+    ops.put_rows("job_runs2", [
+        {"run_id": f"{prefix}{i:03d}", "dataset": "a", "job": None, "trigger": "schedule", "pid": 1, "host": "box",
+         "started_at": noon + i, "finished_at": noon + i + 1.0, "status": "failed" if i < failed else "ok",
+         "error": None, "counts": None, "params": None} for i in range(n)])
+
+
+@pytest.mark.parametrize("limit", [runview.DEFAULT_LIMIT, 10, runview.MAX_LIMIT])
+def test_a_day_is_summed_over_all_its_runs_whatever_the_page_size(limit):
+    """#3050: 26 Dec 2026 had 763 runs and 30 failures; the default page said 199 and 3."""
+    noon = datetime(2026, 11, 18, 12).timestamp()
+    _store_day(noon - DAY, 5, failed=1, prefix="y")
+    _store_day(noon, runview.DEFAULT_LIMIT + 30, failed=30, prefix="t")
+    got = runview.read(limit=limit)
+    assert got["read"] == min(limit, runview.DEFAULT_LIMIT + 35)
+    today = got["days"][0]
+    assert (today["day"], today["runs"], today["failed"], today["seconds"]) == ("2026-11-18", 230, 30, 230.0)
+
+
 # ── the record audit (the RC half of home-server #519) ────────────────────────
 
 def test_a_chain_whose_own_run_left_no_row_is_counted():
@@ -213,23 +235,16 @@ def test_the_api_serves_the_rows_the_chains_and_the_audit(client):
     assert data["chains"][0]["runs"] == 1 and data["audit"]["checked"] and "days" in data
 
 
-def test_a_builder_run_is_not_a_press_on_a_board():
-    """``/api/activity/boards`` counts the Fetches pressed on a board; a dataset run and a task are neither."""
-    rows = [{"module": "module_news", "kind": "dashboard", "status": "done", "started_at": 10.0},
-            {"module": "module_news", "kind": "build", "status": "ok", "started_at": 20.0},
-            {"module": "RC-Build", "kind": "task", "status": "done", "started_at": 30.0}]
-    got = activity.pressed_by_board(rows)
-    assert got["module_news"] == {"runs": 1, "last": 10.0, "bad": 0}
-    assert activity.SYSTEM not in got
-
-
-def test_a_cancelled_dashboard_run_counts_as_a_bad_one():
-    """The dashboard's own words reach this counter for the first time (#1205): before, only ``failed`` did."""
-    got = activity.pressed_by_board([{"module": "module_news", "status": "cancelled", "started_at": 1.0}])
-    assert got["module_news"]["bad"] == 1
-
-
 # ── the page ──────────────────────────────────────────────────────────────────
+
+def test_every_status_that_is_a_problem_is_red_on_the_page(client):
+    """#3050: a ``failed`` run had the plain colour of any other; only the word said that it failed."""
+    html = client.get("/view/runs").get_data(as_text=True)
+    colour = {name: rule for names, rule in re.findall(r"^((?:\.s-\w+,?)+)\{color:var\(--(\w+)\)\}", html, re.M)
+              for name in names.replace(".s-", "").split(",")}
+    assert {s: colour.get(s) for s in runview.BAD} == dict.fromkeys(runview.BAD, "red")
+    assert colour["ok"] == colour["done"] == "green" and colour["skipped"] == "muted"
+
 
 def test_the_page_shows_the_day_strip_the_steps_column_and_the_chain_switch(client):
     html = client.get("/view/runs").get_data(as_text=True)

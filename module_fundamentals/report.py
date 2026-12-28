@@ -302,10 +302,9 @@ def _summary_html(s: dict, data_quality: dict | None = None) -> str:
         elim.append(f"liquidity filter (price, dollar volume) {_fmt_int(s.get('hygiene'))}")
     elim_part = f" Eliminated: {' · '.join(elim)}." if elim else ""
     stale_n = s.get("stale_ohlc") or 0
-    if stale_n or s.get("spy_stale"):
-        bits = ([f"{_fmt_int(stale_n)} tickers"] if stale_n else []) + (["SPY"] if s.get("spy_stale") else [])
+    if stale_n:
         elim_part += (f" Prices store behind (no bar of the latest session; last stored bars used): "
-                      f"{_html.escape(' + '.join(bits))}.")
+                      f"{_fmt_int(stale_n)} tickers.")
     if s.get("spy_behind"):
         # avo L1 (18 Nov 2026): no SPY bar of the latest session, so RS reads SPY's newest stored one.
         elim_part += (f" <b>Prices behind</b>: the 6-month RS is scored as of SPY's "
@@ -498,6 +497,10 @@ function usd(v){
   if(a >= 1e3) return s + "$" + (a/1e3).toFixed(1) + "K";
   return s + "$" + Math.round(a);
 }
+// A share price keeps its cents: 5.57 is not $6 (#3077).
+function price(v){
+  return v == null ? "N/A" : "$" + Number(v).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+}
 function fmtPct(v){ return (v == null) ? "N/A" : (v*100).toFixed(1) + "%"; }
 // G6: the period Quality reads ("TTM to 2026-06-30", "FY to 2025-12-31"; ``long``: "trailing year to",
 // "fiscal year to"); "" when none is known.
@@ -595,7 +598,7 @@ function cardHtml(c){
     + '<div class="metrics">'
     + cell("Period", rcEsc(c.period) + periodAge(c))
     + cell("Growth / FCF margin", growthMargin(c))
-    + cell("Price", usd(c.price) + priceMoves(c))
+    + cell("Price", price(c.price) + priceMoves(c))
     // Plan decision B: an ADR's cap ignores the depositary ratio.
     + cell("Mkt cap", usd(c.market_cap) + (c.adr ? ' <span class="adr-warn" title="ADR: the cap is the issuer\'s'
         + ' and ignores the depositary ratio">⚠ ADR</span>' : ''))

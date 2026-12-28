@@ -19,15 +19,14 @@ def _patch_row_inputs(monkeypatch, frame: pd.DataFrame):
         "gross_margin", "roic", "net_debt_ebitda", "total_equity")})
 
 
-def test_a_stale_bar_frame_is_counted_and_no_refetch_is_refused(monkeypatch):
+def test_a_stale_bar_frame_is_counted(monkeypatch):
     frame = pd.DataFrame({"Close": [1.0]})
     frame.attrs["stale"] = True
-    frame.attrs["short_refetch_refused"] = True
     _patch_row_inputs(monkeypatch, frame)
     row = pipeline._compute_row({"ticker": "AAA"}, None, spine={})
-    assert row["ohlc_stale"] is True and "short_refetch_refused" not in row    # D01 bars are never refused (PR 6)
+    assert row["ohlc_stale"] is True
     quality = pipeline.build_payload([row], run_stats={})["data_quality"]
-    assert quality["short_refetch_refused"] == 0 and "stale_info" not in quality
+    assert "stale_info" not in quality
 
 
 def test_the_name_and_cap_are_the_spine_rows_and_yahoo_is_never_asked(monkeypatch):

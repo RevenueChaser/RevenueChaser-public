@@ -199,6 +199,7 @@ export default function RotationScreen() {
                     paths={paths} focus={focus} lit={under} onFocus={(t) => setFocus((was) => (was === t ? null : t))}
                     label="Relative rotation graph: each ETF against its own history vs SPY"
                   />
+                  {d.trail_note !== '' && <p className="rc-ro-quiet">{d.trail_note}</p>}
                   <p className="rc-ro-quiet">{d.notes[0]}</p>
                 </section>
                 <section className="rc-ro-panel" data-rc="rotation-table" aria-label="Funds">

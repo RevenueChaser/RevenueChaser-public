@@ -49,13 +49,13 @@ def _ranked(items: list) -> list[dict]:
              "ratio": report.rs_ratio_text(s.rs_ratio_z), "differs": report.differs_from_quadrant(s)} for s in items]
 
 
-def _rows(snapshots: list, early: set[str], as_of: date) -> list[dict]:
+def _rows(snapshots: list, early: set[str], etfs: list[dict]) -> list[dict]:
     """The fund table: v1's values, and its words for the cells that are more than one number."""
     from revenuechaser.module_watchlists.board import class_labels
 
     ordered = report.table_order(snapshots)
     labels = class_labels([s.ticker for s in ordered if s.ticker not in MACRO_SERIES])
-    path = {e["ticker"]: e for e in report._rrg_payload(snapshots, as_of)["etfs"]}
+    path = {e["ticker"]: e for e in etfs}
     out = []
     for s in ordered:
         t = s.ticker
@@ -69,7 +69,8 @@ def _rows(snapshots: list, early: set[str], as_of: date) -> list[dict]:
             "momentum": None if _finite(s.rs_momentum_z) is None else 100 + s.rs_momentum_z,
             "close": _finite(s.close_price), "price": report._format_close(t, _finite(s.close_price)),
             # None: not a dot on the map (a macro series, or no position this week).
-            "points": on_map.get("points"), "weeks_in_quadrant": on_map.get("weeks_in_quadrant"), "differs": on_map.get("differs", ""),
+            "points": on_map.get("points"), "weeks_in_quadrant": on_map.get("weeks_in_quadrant"),
+            "weeks_at_least": on_map.get("weeks_at_least", False), "differs": on_map.get("differs", ""),
         })
     return out
 
@@ -104,6 +105,7 @@ def answer() -> dict:
     as_of = max(s.as_of_date for s in snapshots)
     counts, breakdowns, early = report.sector_cards(snapshots, as_of)
     strongest, weakest = report.strongest_weakest(snapshots)
+    on_map = report._rrg_payload(snapshots, as_of)
     out = {
         "ok": True, "as_of": as_of.isoformat(), "fetched": _fetched(report._snapshot_fetched_at(as_of)), "count": len(snapshots),
         "sub": f"{len(snapshots)} ETFs | vs {BENCHMARK}, total return, completed weeks", "help": help_words,
@@ -113,7 +115,7 @@ def answer() -> dict:
         "strongest": _ranked(strongest), "weakest": _ranked(weakest),
         "groups": report.map_groups(snapshots), "industry": sorted(rotation_reference.industry_map_etfs()),
         "themes": report.coarse_theme_catalog(),
-        "rows": _rows(snapshots, early, as_of), "macro": _macro(as_of),
+        "rows": _rows(snapshots, early, on_map["etfs"]), "trail_note": on_map["note"], "macro": _macro(as_of),
     }
     # v1's page script takes a NaN; a JSON answer that holds one cannot be read at all.
     return json.loads(json.dumps(out), parse_constant=lambda _: None)

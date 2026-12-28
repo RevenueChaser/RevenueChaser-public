@@ -21,9 +21,16 @@ board's Fetch and a manual run cannot triple-count an hour.
 A pass that could not start ("store busy") leaves its hour unread, so each pass also reads the finished hours
 after the newest stored reading, at most :data:`CATCH_UP_HOURS` back (:func:`pending`, #1969).
 
+A second reading (#3044)
+------------------------
+About a third of an hour's headlines are stored after its reading: X posts and Finnhub's come hours later. So an hour is
+read once more, :data:`SECOND_AFTER_HOURS` after it ended, when enough new ones came in (:func:`second_pending`; avo,
+27 Dec 2026). The first reading stays as it was, for a backtest that asks what was known then; the second has its own
+table (``news_reading_second``), and :func:`api_rows` serves it as the hour's reading with the first one inside it.
+
 What it costs
 -------------
-One call an hour (and one for each missed hour a pass catches up, at most :data:`CATCH_UP_HOURS`), to the writer :mod:`core.llm_jobs` holds for the job ``news.reading`` — EVREN by default, which
+One call an hour (one for each missed hour a pass catches up, at most :data:`CATCH_UP_HOURS`, and one for a second reading), to the writer :mod:`core.llm_jobs` holds for the job ``news.reading`` — EVREN by default, which
 has no fee and no call cap. An hour with no stored headline asks nothing at all. A paid writer is refused here
 even when the Settings page names one: a scheduled pass is a standing cost, and a paid run needs avo's own word
 each time (``CLAUDE.md``, Keys), so the pass stores nothing and says so unless it is started with
@@ -49,6 +56,11 @@ WINDOW_S = 3600
 #: A pass also reads the finished hours an earlier pass did not reach, at most this many back (#1969): a pass that
 #: ended "store busy" leaves its hour unread, and the next pass reads only its own hour.
 CATCH_UP_HOURS = 6
+#: An hour is read again this long after it ended, when at least this many headlines, and this part of the number read, are
+#: new (#3044). Measured 27 Dec 2026 on 429 hours: 94 % of the headlines are stored by then, and 153 hours qualify.
+SECOND_AFTER_HOURS = 4
+SECOND_MIN_NEW = 3
+SECOND_MIN_PART = 0.25
 #: At most this many headlines go into one call, newest first (an hour of the broad tape runs to a few hundred).
 MAX_HEADLINES = 200
 #: EVREN thinks inside ``max_tokens`` (its floor is 4096, ``core.providers.evren``). Measured 7 Dec 2026 18:20: a
@@ -105,6 +117,22 @@ def pending(now: float | None = None) -> list[tuple[float, float]]:
     newest = max((float(r["window_end"]) for r in stored if float(r["window_end"]) <= end), default=floor)
     hours = max(1, int(round((end - newest) / WINDOW_S)))
     return [(end - k * WINDOW_S, end - (k - 1) * WINDOW_S) for k in range(hours, 0, -1)]
+
+
+def second_pending(now: float | None = None) -> list[tuple[float, float]]:
+    """The hours this pass reads a second time, oldest first (#3044): ended :data:`SECOND_AFTER_HOURS` ago, or up to
+    :data:`CATCH_UP_HOURS` passes earlier, not read a second time yet, and with enough headlines the first reading did not
+    have. An hour that has no first reading counts as one that read none."""
+    _, end = window(now)
+    ends = [end - k * WINDOW_S for k in range(SECOND_AFTER_HOURS + CATCH_UP_HOURS - 1, SECOND_AFTER_HOURS - 1, -1)]
+    read = {float(r["window_end"]): int(r["headlines"] or 0) for r in store_reads.readings_since(ends[0])}
+    done = {float(r["window_end"]) for r in store_reads.readings_since(ends[0], store_reads.READING_SECOND)}
+    held = store_reads.headlines_held(ends, WINDOW_S)
+
+    def enough(e: float) -> bool:
+        had = read.get(e, 0)
+        return min(held.get(e, 0), MAX_HEADLINES) - had >= max(SECOND_MIN_NEW, SECOND_MIN_PART * had)
+    return [(e - WINDOW_S, e) for e in ends if e not in done and enough(e)]
 
 
 def _form() -> str:
@@ -193,8 +221,8 @@ def parse(reply: str, rows: list[dict]) -> tuple[list[dict], list[str]]:
 
 
 def store(fields: list[dict], *, start: float, end: float, provider: str, model: str, headlines: int,
-          run_id: str = "", now: float | None = None) -> int:
-    """Write the hour's fields, and refuse one without its sentence.
+          run_id: str = "", now: float | None = None, second: bool = False) -> int:
+    """Write the hour's fields, and refuse one without its sentence. ``second`` writes them beside the first reading.
 
     The refusal is a ``ValueError`` and not a dropped row on purpose: :func:`parse` is where an unsourced field is
     dropped, so a field that reaches here without a quote is a **code** mistake, and a store that quietly accepted
@@ -212,15 +240,16 @@ def store(fields: list[dict], *, start: float, end: float, provider: str, model:
                      "prompt_version": PROMPT_VERSION, "headlines": int(headlines),
                      "run_id": run_id, "run_at": at})
     if rows:
-        rawstore.write_rows(store_reads.READING, rows)
+        rawstore.write_rows(store_reads.READING_SECOND if second else store_reads.READING, rows)
     return len(rows)
 
 
 def run(*, run_id: str = "", now: float | None = None, allow_paid: bool = False,
-        window_end: float | None = None) -> dict:
+        window_end: float | None = None, second: bool = False) -> dict:
     """One hourly pass: read the finished hour's stored headlines, ask the writer once, store what it sourced.
 
-    ``window_end`` names an earlier finished hour to read instead (one of :func:`pending`).
+    ``window_end`` names an earlier finished hour to read instead (one of :func:`pending`, or of :func:`second_pending`
+    with ``second``).
 
     Returns the pass's own account: ``window_start``, ``window_end``, ``headlines``, ``stored``, ``unsourced``
     (the fields that were dropped, in words), ``provider``, ``model``, ``skipped`` and ``error``. It raises
@@ -251,24 +280,19 @@ def run(*, run_id: str = "", now: float | None = None, allow_paid: bool = False,
     fields, unsourced = parse(reply, rows)
     out["unsourced"] = unsourced
     out["stored"] = store(fields, start=start, end=end, provider=provider, model=model, headlines=len(rows),
-                          run_id=run_id, now=now)
+                          run_id=run_id, now=now, second=second)
     return out
 
 
-def latest_rows(limit_hours: int = 24, now: float | None = None) -> list[dict]:
+def latest_rows(limit_hours: int = 24, now: float | None = None, table: str = store_reads.READING) -> list[dict]:
     """The stored readings of the last ``limit_hours`` hours, newest hour first: what a reader asks for."""
     at = time.time() if now is None else float(now)
-    return store_reads.readings_since(at - max(1, int(limit_hours)) * WINDOW_S)
+    return store_reads.readings_since(at - max(1, int(limit_hours)) * WINDOW_S, table)
 
 
-def api_rows(hours: int = 24, now: float | None = None) -> list[dict]:
-    """One object per hour, its fields inside it: the shape ``GET /api/news/reading`` and the MCP tool serve.
-
-    Each field keeps its ``quote`` and ``headline_id``, because a reading without its sentences is the thing
-    #1234 decided against.
-    """
+def _windows(rows: list[dict]) -> dict[float, dict]:
     windows: dict[float, dict] = {}
-    for row in latest_rows(hours, now):
+    for row in rows:
         end = float(row["window_end"])
         win = windows.setdefault(end, {"window_start": float(row["window_start"]), "window_end": end,
                                        "provider": row.get("provider"), "model": row.get("model"),
@@ -277,8 +301,23 @@ def api_rows(hours: int = 24, now: float | None = None) -> list[dict]:
         win["fields"][str(row["field"])] = {"value": row.get("value"), "quote": row.get("quote"),
                                             "headline_id": row.get("headline_id"), "source": row.get("source"),
                                             "published_at": row.get("published_at")}
-    return [windows[end] for end in sorted(windows, reverse=True)]
+    return windows
 
 
-__all__ = ["JOB", "FIELDS", "PROMPT_VERSION", "WINDOW_S", "SYSTEM", "CATCH_UP_HOURS", "window", "pending", "prompt", "parse", "store", "run",
+def api_rows(hours: int = 24, now: float | None = None) -> list[dict]:
+    """One object per hour, its fields inside it: the shape ``GET /api/news/reading`` and the MCP tool serve.
+
+    Each field keeps its ``quote`` and ``headline_id``, because a reading without its sentences is the thing
+    #1234 decided against. ``headlines`` is the number read and ``headlines_now`` the number the hour holds now. An hour
+    that was read twice is its second reading, with the first one whole in ``first`` (None otherwise) (#3044).
+    """
+    first = _windows(latest_rows(hours, now))
+    second = _windows(latest_rows(hours, now, store_reads.READING_SECOND))
+    ends = sorted({*first, *second}, reverse=True)
+    held = store_reads.headlines_held(ends, WINDOW_S)
+    return [{**(second.get(end) or first[end]), "headlines_now": held.get(end, 0),
+             "first": first.get(end) if end in second else None} for end in ends]
+
+
+__all__ = ["JOB", "FIELDS", "PROMPT_VERSION", "WINDOW_S", "SYSTEM", "CATCH_UP_HOURS", "window", "pending", "second_pending", "prompt", "parse", "store", "run",
            "latest_rows", "api_rows"]

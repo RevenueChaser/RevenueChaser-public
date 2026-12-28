@@ -9,6 +9,10 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.abs
 
@@ -215,6 +219,27 @@ fun hold(armed: Int, open: Double, close: Double, nowMs: Long): Hold {
     }
 }
 
+/** What the phone last knew: price alerts armed, and the session that was on or came next (epoch seconds). */
+data class Known(val armed: Int, val open: Double, val close: Double)
+
+/** Two looks before the open, both in [CUT_LEAD_S]: the second can still say that Tailscale is off. */
+private const val LOOK_LEAD_S = 25 * 60
+private const val LOOK_EVERY_S = 15 * 60
+private const val LOOK_NIGHT_S = 3600
+
+/** When the closed app looks next (epoch ms): 25 minutes before the open, then every 15 minutes, armed or not, because an
+ * alert can be set on the web. The first look after the close learns the next session; until one does, every hour. */
+fun nextLook(k: Known, nowMs: Long): Long {
+    val now = nowMs / 1000.0
+    val first = k.open - LOOK_LEAD_S
+    return if (now < first) (first * 1000).toLong() else nowMs + 1000L * (if (now < k.close) LOOK_EVERY_S else LOOK_NIGHT_S)
+}
+
+/** The line's pause after a miss: at most a minute, or 15 minutes with no VPN network, when only Tailscale's return
+ * helps and that ends the pause by itself. Not past the [close], and never under 5 seconds. */
+fun pauseMs(misses: Int, vpn: Boolean, close: Double, nowMs: Long): Long =
+    (5_000L shl misses.coerceAtMost(8)).coerceAtMost(if (vpn) 60_000L else 900_000L).coerceAtMost((close * 1000).toLong() - nowMs).coerceAtLeast(5_000L)
+
 /** The quiet line's words. [lostMs] is when the door last answered, once it has been silent for a while. */
 fun holdWords(watch: Watch?, lostMs: Long?, nowMs: Long): String = when {
     lostMs != null -> "No answer from homesrv since ${stamp(lostMs, nowMs)}. A message may come late."
@@ -223,6 +248,30 @@ fun holdWords(watch: Watch?, lostMs: Long?, nowMs: Long): String = when {
     watch.notLive.isNotEmpty() -> "${many(watch.armed)}; not watched: ${watch.notLive.keys.sorted().joinToString(", ")}."
     else -> "${many(watch.armed)} watched until ${at(watch.close, nowMs)}."
 }
+
+// ── a phone that cannot reach the door ──
+
+/** Early enough to turn Tailscale on before the open. */
+private const val CUT_LEAD_S = 30 * 60
+private val NEW_YORK = ZoneId.of("America/New_York")
+private val CUT_HOURS = LocalTime.of(9, 0)..<LocalTime.of(16, 0)
+
+/** Whether a phone without an answer has to say so. [armed], [open] and [close] are the door's last answer. The session
+ * after [close] is not known here, so from then on every weekday of New York counts: a holiday may be said for nothing. */
+fun cutOff(armed: Int, open: Double, close: Double, nowMs: Long): Boolean {
+    val now = nowMs / 1000.0
+    if (armed == 0 || now < open - CUT_LEAD_S) return false
+    if (now < close) return true
+    if (cutDay(nowMs) == cutDay((close * 1000).toLong())) return false // half a day: it is over
+    val there = Instant.ofEpochMilli(nowMs).atZone(NEW_YORK)
+    return there.dayOfWeek < DayOfWeek.SATURDAY && there.toLocalTime() in CUT_HOURS
+}
+
+/** New York's day. */
+fun cutDay(nowMs: Long): String = Instant.ofEpochMilli(nowMs).atZone(NEW_YORK).toLocalDate().toString()
+
+fun cutWords(armed: Int, tailnetOff: Boolean): String =
+    if (tailnetOff) "Tailscale is off on this phone. Turn it on: ${many(armed)} armed." else "No answer from homesrv: check this phone's connection and Tailscale. ${many(armed)} armed; a message may come late."
 
 // ── what this phone has shown ──
 

@@ -8,7 +8,9 @@ nothing new read ``stale``.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
 
 from revenuechaser.module_settings import newdata
 from revenuechaser.rcdata import read
@@ -67,3 +69,20 @@ def test_a_window_that_passes_is_late_and_twice_the_window_is_stale():
     assert _status("finra/short_interest", "2026-08-01")[0] == "stale"  # 88 days, over twice the window
     assert _status("sec/ftd", "2026-09-15")[0] == "late"                # 43 days, over the 40 the need allows
     assert _status("sec/ftd", "2026-08-01")[0] == "stale"               # 88 days, over twice the window
+
+
+@pytest.mark.parametrize("dataset", ["house/ptr", "senate/ptr", "tickerinside/ownership"])
+def test_a_quiet_source_is_judged_by_the_day_it_was_last_checked(dataset):
+    """#3152: these three read ``stale`` most evenings, one session after a run that had found no newer filing."""
+    def status(as_of: str, checked: str) -> str:
+        check = {"result": "unchanged", "source_as_of": as_of, "checked_on": checked, "coverage": None}
+        return newdata.status_of(dataset, check, check, "daily", NOW)[0]
+    assert status("2026-10-23", "2026-10-28") == "unchanged"      # the newest filing is three sessions old
+    assert status("2026-10-23", "2026-10-27") == "late"
+    assert status("2026-10-23", "2026-10-26") == "stale"          # not checked for two sessions
+    quiet = screen.DATASETS[dataset].quiet_days                    # checked every day, but the source stopped answering
+    today = date(2026, 10, 28)                                    # NOW in New York
+    assert status((today - timedelta(days=quiet)).isoformat(), "2026-10-28") == "unchanged"
+    assert status((today - timedelta(days=quiet + 1)).isoformat(), "2026-10-28") == "late"
+    assert status((today - timedelta(days=2 * quiet + 1)).isoformat(), "2026-10-28") == "stale"
+    assert _status("uw/spot_expiry_strike", "2026-10-23")[0] == "stale"      # elsewhere an old source day is missing data

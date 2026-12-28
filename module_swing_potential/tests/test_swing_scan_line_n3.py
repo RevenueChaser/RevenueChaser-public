@@ -23,7 +23,7 @@ def _payload():
 def test_the_scan_line_is_on_the_board():
     html = render_swing_dashboard(_payload())
     assert 'id="swing-scan-line"' in html
-    assert "Data: close of 4 Dec 2025 · 0 shown of 12 scanned · 3 left out for a data gap" in html
+    assert "Data: close of 4 Dec 2025 · 0 shown of 12 stored · 3 left out for a data gap" in html
 
 
 def test_the_empty_state_says_threshold_not_met():

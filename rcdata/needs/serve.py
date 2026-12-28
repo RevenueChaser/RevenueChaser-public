@@ -306,9 +306,10 @@ def ask(need: str, *, fill: str = NEVER, as_of: date | str | None = None, **para
 
     asked = _asked(spec, params)
     served_keys = {str(r.get(spec.key_column)) for r in rows if r.get(spec.key_column) is not None}
+    held = served_keys if spec.ask_column is None else {str(r.get(spec.ask_column)) for r in rows}
     coverage = {"asked": len(asked) if asked is not None else len(served_keys),
                 "served": len(served_keys),
-                "missing": sorted(set(asked) - served_keys) if asked is not None else [],
+                "missing": sorted(set(asked) - held) if asked is not None else [],
                 "from_fallback": 0}
 
     if not rows:

@@ -61,11 +61,11 @@ def test_2257_f5_names_written_before_an_auth_failure_reach_ticker_themes(rawsto
     assert all(r["theme"] == labels[r["theme_id"]] for r in synced)
 
 
-def test_2257_f7_m2_help_says_no_model_and_weekly(capsys):
+def test_2257_f7_m2_help_says_no_model_and_by_hand(capsys):
     with pytest.raises(SystemExit):
         cli.main(["--help"])
     out = " ".join(capsys.readouterr().out.split())
-    assert "calls no model" in out and "Saturday" in out and "off-peak LLM" not in out
+    assert "calls no model" in out and "by hand" in out and "Saturday" not in out and "off-peak LLM" not in out
 
 
 def test_2257_f8_a_filtered_top_peer_leaves_room_for_the_next(monkeypatch):
