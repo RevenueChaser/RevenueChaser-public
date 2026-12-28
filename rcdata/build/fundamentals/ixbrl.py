@@ -281,22 +281,25 @@ def _of_a_part(rows: list[dict], found, end: date) -> list[bool]:
     A segment beside the customer says one of two things: the share is of that segment's revenue (Valhi: 26% of
     Component Products), or it is of the whole and the customer buys from that segment (Argan). The numbers tell them
     apart, for every share of that segment at once: a share of the whole is no bigger than the segment itself, one
-    customer has no two shares of the whole, and the customers' shares do not pass 100% together. What the numbers leave
-    open stays a share of revenue. The top of a range ("up to 88%") and a share of another legal entity's revenue are
+    customer has no two shares of the whole, and the customers' shares beside the members of one axis do not pass 100%
+    together (NVIDIA tags a region with 76% and two customers of a segment with 22% and 14%, all of the whole). What the
+    numbers leave open stays a share of revenue, and so does a share of a segment that is the whole company. The top of a range ("up to 88%") and a share of another legal entity's revenue are
     none."""
     sizes = _part_sizes(found, end)
     bases = [{(a, _plain(m)) for a, m in r["dims"].items() if a in BASE_AXES} for r in rows]
     parts: set[tuple[str, str]] = set()
-    biggest: dict[str, float] = {}
+    biggest: dict[str, dict[str, float]] = {}      # by axis, each customer's biggest share
     for r, of in zip(rows, bases):
         parts |= {b for b in of if r["share"] > sizes.get(b, 1.0) + SHARE_ROUNDING}
         for o, other in zip(rows, bases):
             if o["member"] == r["member"] and abs(o["share"] - r["share"]) > SAME_SHARE and of and other != of and other:
                 parts |= of - other
-        if of:
-            biggest[r["member"]] = max(biggest.get(r["member"], 0.0), r["share"])
-    if sum(biggest.values()) > 1 + SHARE_ROUNDING * len(biggest):
-        parts = set().union(*bases)
+        for axis, _member in of:
+            shares = biggest.setdefault(axis, {})
+            shares[r["member"]] = max(shares.get(r["member"], 0.0), r["share"])
+    over = {axis for axis, shares in biggest.items() if sum(shares.values()) > 1 + SHARE_ROUNDING * len(shares)}
+    parts |= {b for of in bases for b in of if b[0] in over}
+    parts = {b for b in parts if sizes.get(b, 0.0) < 1 - SHARE_ROUNDING}
     return [bool(of & parts) or ENTITY_AXIS in r["dims"] or local(r["dims"].get(RANGE_AXIS)) == "MaximumMember"
             for r, of in zip(rows, bases)]
 

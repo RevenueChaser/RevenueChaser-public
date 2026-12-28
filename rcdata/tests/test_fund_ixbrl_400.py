@@ -84,6 +84,9 @@ def test_a_customers_share_of_a_part_of_the_revenue_is_not_one_of_revenue():
     # Together they pass 100%, which a share with no segment beside it does not count for.
     assert shares(("Acme", 60, power), ("Bravo", 55, power)) == {("Acme", 0.60, part), ("Bravo", 0.55, part)}
     assert ("Acme", 0.12, "revenue") in shares(("Acme", 12, power), ("TopTen", 60, {}), ("TopFive", 45, {}))
+    # NVIDIA: a region's share and two customers' of one segment pass 100% together, and each is of the whole.
+    assert shares(("Taiwan", 76, {"srt:StatementGeographicalAxis": "country:TW"}), ("Acme", 22, power), ("Bravo", 14, power)) == {
+        ("Taiwan", 0.76, "revenue"), ("Acme", 0.22, "revenue"), ("Bravo", 0.14, "revenue")}
     # "Up to 30%", and a share of another company's revenue.
     assert shares(("Acme", 30, {"srt:RangeAxis": "srt:MaximumMember"})) == {("Acme", 0.30, part)}
     assert shares(("Acme", 30, {"dei:LegalEntityAxis": "x:OtherMember"})) == {("Acme", 0.30, part)}
