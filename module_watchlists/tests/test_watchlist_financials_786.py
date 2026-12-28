@@ -144,10 +144,10 @@ def test_after_a_listing_the_eps_is_net_income_over_todays_shares_and_says_so():
 def test_a_steady_share_count_a_split_or_a_mistyped_count_keeps_the_filed_eps():
     def kept(found, actions=()):
         return financials.after_share_issue(found, list(actions), TODAY) is found
-    assert kept(financials.statements(*_filer(preferred=1.0))), "a preferred dividend is no share issue"
+    assert kept(financials.statements(*_filer(preferred=4.0))), "a preferred dividend is no share issue"
     # Twice the shares only because of a 2-for-1 split between the two new quarters.
     split = [{"action": "split", "ex_date": date(2026, 4, 15), "ratio": 2.0}]
-    assert kept(financials.statements(*_filer(preferred=1.0, split=2.0)), split)
+    assert kept(financials.statements(*_filer(preferred=4.0, split=2.0)), split)
     annual, quarters = _filer()
     quarters[0]["diluted_shares"] = 0.01
     assert kept(financials.statements(annual, quarters)), "an old count in thousands: the sum and the quotient agree"
