@@ -56,6 +56,9 @@ single work order.
 
 ## Target data model
 
+> **The design as it was planned.** The files it names (`raw.duckdb`, `edgar.duckdb`) went with #860, and several of these
+> tables with them. The tables of today are in [`data_architecture.md`](data_architecture.md).
+
 Spine: `equity_universe` (ticker PK, name, market_cap, price, sector,
 industry, industry_group, sub_industry) — the only identity + sector source (since #265 sector and industry are UW's
 two Morningstar levels; `industry_group` and `sub_industry` are NULL).
@@ -147,5 +150,5 @@ Reference dictionaries (never pruned): `sec_company_tickers` + `sec_company_sic`
 | Job mutex | host-level file lock (crawler, 13F, guidance) |
 | Cache key | structured (sorted keys), `input_hash` over exact prompt bytes |
 | 13F latest | newest `period`, then newest `filing_date` |
-| Backup retain-N | `raw.duckdb` keep 5; `edgar.duckdb` keep 2 |
+| Backup retain-N | the weekly backup's, `data_architecture.md` "Backups, restore and compaction" |
 

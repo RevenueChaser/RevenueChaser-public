@@ -479,8 +479,8 @@ _DEBT_COMPONENT_FIELDS = frozenset({
     # #737, the fallback balances. Like the fields above they are collected wide and never summed here.
     "convertible_debt", "convertible_notes_payable", "senior_notes", "secured_debt", "notes_payable",
     "other_lt_debt", "senior_notes_noncurrent", "loans_payable_noncurrent", "secured_debt_noncurrent",
-    "bank_loans_noncurrent", "other_lt_debt_noncurrent", "notes_and_loans_noncurrent", "line_of_credit_current", "loans_payable_current",
-    "senior_notes_current", "short_term_bank_loans",
+    "bank_loans_noncurrent", "other_lt_debt_noncurrent", "notes_and_loans_noncurrent", "line_of_credit_current",
+    "loans_payable_current", "senior_notes_current", "short_term_bank_loans",
     # #737's presence signals. Collected like the rest, summed nowhere (the comment at their concepts).
     "notes_and_loans_payable", "debt_combined_total", "unsecured_debt", "debt_instrument_carrying_amount",
     "loans_payable_to_bank_current", "other_loans_payable_current", "other_notes_payable_current",
@@ -562,12 +562,14 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    (#2853), a quarter's debt gives way to its yearly balance sheet (#2857), and property income is no ebit (#2749).
 # 13: a quarter that files only the group's profit keeps it where the nearest quarters that show both have no minority part
 #    (``_net_income``, #2981).
-# 14 is used up (#3102, taken back by #3172); 17 to 19 belong to #3016, #3129 and #3144.
-# 20: all in ``facts.py``. A debt line left out or counted twice is put right where the filer's own figures prove it
-#    (#3119, #3154: TSM 2025, CSIQ 2021); a quarter tagged with another period's flow or the wrong sign is computed from
-#    the filer's cumulative figures or left out (#3120); a revenue that is only a side line gives way to the whole
-#    (#2992); two reports' tags on another line are not read (#3185).
-EXTRACT_VERSION = 20
+# 14 is used up: the SEC round of 28 December was taken back (PR #3172). 15 and 16 are not used.
+# 17: a cost of revenue that is one part of the cost of sales is not served, nor the gross profit derived from it
+#    (rcdata/build/fundamentals/partial_cost.py, #2989).
+# 18: rules of ``facts.py``. A debt line left out or counted twice is put right where the filer's own figures prove it
+#    (#3119, #3154: TSM 2025; CSIQ 2021, by ``LongTermNotesAndLoans``); a quarter tagged with another period's flow or
+#    the wrong sign is computed from the filer's cumulative figures or left out (#3120); a revenue that is only a side
+#    line gives way to the whole (#2992); two reports' tags on another line are not read (#3185).
+EXTRACT_VERSION = 18
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool

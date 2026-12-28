@@ -11,6 +11,8 @@ import json
 import time
 from datetime import date, datetime, timedelta
 
+import pytest
+
 from revenuechaser.core import rawstore
 from revenuechaser.module_welcome import build as wb
 from revenuechaser.rcdata.tests import market_fixture
@@ -184,13 +186,13 @@ def _clock_at(moment):
         time.time = real
 
 
-def _build_run(run_id, dataset, status, finished, error=None):
+def _build_run(run_id, dataset, status, finished, error=None, note=None):
     """One finished builder run in the ops ledger, at the time the test wants it."""
     from revenuechaser.rcdata import ops
     with _clock_at(finished - 60.0):
         ops.start_run(run_id, dataset, "queue")
     with _clock_at(finished):
-        ops.finish_run(run_id, status, error)
+        ops.finish_run(run_id, status, error, {"note": note} if note else None)
 
 
 def test_the_freshness_rows_are_the_builder_files_not_the_dashboard_jobs():
@@ -217,6 +219,53 @@ def test_a_skipped_run_is_a_file_that_built_nothing_due_not_an_error():
     _build_run("r1", "sec/company_tickers_exchange", "skipped", NOW - 120)
     wb.build(now=NOW)
     assert _fresh()["spine"]["last_status"] == "ok"
+
+
+def test_a_run_that_built_nothing_moves_neither_the_time_nor_the_state():
+    """#3073: a run that only collected, was paused or found its source down left the file as the last build made it."""
+    note = "skipped: build skipped (--no-duckdb); 3 raw files staged"
+    _build_run("r1", "sec/company_tickers_exchange", "ok", NOW - 7200)
+    _build_run("r2", "sec/company_tickers_exchange", "skipped", NOW - 60, note=note)
+    _build_run("r3", "uw/option_screener", "failed", NOW - 7200, error="fetch failed: HTTP 503")
+    _build_run("r4", "uw/option_screener", "skipped", NOW - 60, note=note)
+    wb.build(now=NOW)
+    rows = _fresh()
+    assert rows["spine"]["last_finished_at"] == rows["spine"]["last_ok_at"] == NOW - 7200
+    options = rows["options"]                       # the same dataset's next fetch worked: no error, and no build either
+    assert (options["last_status"], options["last_error"], options["last_ok_at"]) == ("ok", None, None)
+    assert options["last_finished_at"] == options["last_failed_at"] == NOW - 7200
+
+
+@pytest.mark.parametrize("error, dataset, note", [
+    ("fetch failed: HTTP 503", "uw/option_screener", "skipped: the provider is paused"),
+    ("fetch failed: HTTP 503", "uw/far_contracts", "skipped: build skipped (--no-duckdb)"),
+    ("build failed: OutOfMemoryException", "uw/option_screener", "skipped: build skipped (--no-duckdb)"),
+    ("swap failed: SwapRefused", "uw/option_screener", "skipped: build skipped (--no-duckdb)"),
+    ("lost: pid 4711 is gone", "uw/option_screener", "skipped: build skipped (--no-duckdb)")])
+def test_an_error_stands_until_its_own_dataset_works_again(error, dataset, note):
+    _build_run("r1", "uw/option_screener", "failed", NOW - 7200, error=error)
+    _build_run("r2", dataset, "skipped", NOW - 60, note=note)
+    wb.build(now=NOW)
+    row = _fresh()["options"]
+    assert (row["last_status"], row["last_error"]) == ("error", error)
+
+
+def test_a_failed_build_shows_again_after_a_later_fetch_failed_and_worked():
+    _build_run("r1", "uw/option_screener", "failed", NOW - 7200, error="build failed: OutOfMemoryException")
+    _build_run("r2", "uw/option_screener", "failed", NOW - 7000, error="fetch failed: HTTP 503")
+    _build_run("r3", "uw/option_screener", "skipped", NOW - 60, note="skipped: build skipped (--no-duckdb)")
+    wb.build(now=NOW)
+    row = _fresh()["options"]
+    assert (row["last_status"], row["last_error"]) == ("error", "build failed: OutOfMemoryException")
+
+
+def test_of_two_failed_fetches_the_one_that_did_not_recover_still_shows():
+    _build_run("r1", "uw/option_screener", "failed", NOW - 7200, error="fetch failed: HTTP 503")
+    _build_run("r2", "uw/far_contracts", "failed", NOW - 7000, error="fetch failed: HTTP 429")
+    _build_run("r3", "uw/far_contracts", "skipped", NOW - 60, note="skipped: build skipped (--no-duckdb)")
+    wb.build(now=NOW)
+    row = _fresh()["options"]
+    assert (row["last_status"], row["last_error"]) == ("error", "fetch failed: HTTP 503")
 
 
 def test_every_serving_file_has_a_name_on_the_card():

@@ -141,38 +141,10 @@ sub-industries), `resolve_gics`, the industry alias table and `core/identity/gic
 - Rotation board: sector ETF rows (named like the Morningstar sectors) expand to a cap-weighted
   sector → industry tree built from `equity_universe` (`sector_etf_trees`), not a 10-name ETF snapshot;
   theme/region/bond rows keep their ETF holdings.
-- The shared universe's **members** are the Nasdaq / NYSE / CBOE rows of the SEC
-  `company_tickers_exchange.json`, pulled fresh on every universe fetch (#264); the Yahoo screener only joins
-  market data (cap, price, `quote`) onto that list by ticker, and a listed name it misses is kept with NULL
-  cap, price and quote.
-- The shared universe carries **no vendor sector** — Yahoo's screener response
-  omits `sector`/`industry` (verified). Since R3 (#86) the **identity master**
-  (`security_master`, built by `core/identity/refresh.py`) is the single writer
-  of the classification in `equity_universe`; since Phase 1 (#265) that is
-  **UW's two levels**: `sector` is one of UW's own 11 Morningstar names (Basic
-  Materials, Communication Services, Consumer Cyclical, Consumer Defensive,
-  Energy, Financial Services, Healthcare, Industrials, Real Estate, Technology,
-  Utilities; `docs/openapi.yaml`, "Market General Sector"; Yahoo's `.info` uses
-  the same names) and `industry` is the provider's industry text from the same
-  row. Since #272 the sector is decided in this order, and `security_master.sector_source` names the step:
-  `manual` (the corrections table), `sp1500` (the S&P 1500 Wikipedia lists, for the names on them only, written
-  through `core.gics_map.canonical_sector` so the column keeps the 11 Morningstar names), `provider_uw`,
-  `provider_yf` (Yahoo, only where UW has no usable sector), `sic_explicit` (the 263-code SIC table in
-  `core/identity/sic_sector.py`, same Morningstar names), `type_rule`, then `Unclassified`. The industry stays
-  UW's text for every name (Yahoo's where UW has none); the lists' GICS sub-industry names and the SIC text are
-  never written to `industry`, and the SIC ranges and the GICS rename stay gone.
-  `core/identity/apply.py` copies the master's sector and industry over
-  after every identity refresh and again after every universe fetch
-  (`_save_universe` carries the stored values forward, then the master goes
-  back on top), plus UW's `next_earnings_date` from the last good `uw_sector`
-  cache row. `industry_group` and `sub_industry` stay as columns (no schema
-  bump) but are written NULL. A level the sources could not fill is
-  `Unclassified`; a universe ticker the master has no row for keeps its stored
-  values (never blanked). The SIC fallback reads the code from the SEC submissions cache first, else from
-  `sec_company_sic` (`core/sic_registry.py`; `python -m revenuechaser.core.sic_registry --refresh`), and gives a
-  sector only for the 263 listed codes (an unlisted code gives nothing, no range guess). The raw SIC itself
-  (`sic`, `sic_description`, `sic_group2`, `sic_source`) is written on `security_master` for every ticker that has one,
-  from caches the identity job already holds, whatever decided the sector.
+- The shared universe and its classification come from **the identity spine** (`spine.duckdb`, below), built by the
+  builder's `spine/security` dataset. The boards read them through `core/universe.py` (`spine_gics`,
+  `filter_fields`). The old identity master (`security_master` in the board store, its refresh job and its
+  `POST` route) went with #860.
 
 Schema version `13` (`_SCHEMA_VERSION` in `core/rawstore.py`; v3 added
 `industry_group` / `sub_industry`, and `equity_universe` also gained
@@ -261,11 +233,12 @@ them it reads from rcdata's serving layer instead (see The market store).
 | `estimate_snapshots` (VIEW) | **A bridge view (D4).** The newest analyst estimate per ticker and period in the old D14 shape, served by `fundamentals.duckdb` over `estimate_latest`, with `source_as_of` as `session_date`; the serving layer maps the old name onto `estimate_latest` as well (`rcdata/needs/screen.RETIRING`). Earnings R1 reads `estimate_latest` itself (`module_earnings_radar/store_reads.estimates`, the `0q` row while its `source_as_of` is at most `MAX_AGE_DAYS` 14 days old, the need `fundamentals.estimates`; the rule is logged only, weight 0). The source is narrower than the old nightly job: the build asks Tier A companies only, one ticker per company (the shortest of the symbols the company has not left behind, `tables._company_ticker`), so a calendar name outside Tier A, or the other class of a two-class company, has no R1 row | fundamentals | — |
 | `earnings_calendar` (VIEW) | **A bridge view (D4).** The old UW-calendar shape, one row per ticker and report, served by `fundamentals.duckdb` over `earnings_event` joined to `fundamental_company`; what the layer does not hold is NULL (`marketcap`, `expected_move_perc`, the two closes, `item`), and `report_time` is mapped onto the old `premarket` / `afterhours` wording. The rows come from the Alpha Vantage calendar dataset (`alphavantage/earnings_calendar`, weekly since #1249); a board asks for them through the `earnings.next` need | fundamentals | — |
 | `news_events` | News board (S9, S16): its own file `.store/boards/news.duckdb`. Writer `module_news/calendar.build`, on the board's Fetch, queued hourly at :15 by `RC-News-Fetch-Hourly` (#1836) through the dashboard (`POST /run/module_news`); incremental from `market.economic_event` rows fetched after the `news_meta` mark `calendar_mark`, and since #807 from `market.fda_event` after the mark `fda_mark` (`type` 'fda', one row a catalyst, `event_ts` its target date at midnight Amsterdam, the real precision in `target_precision`; an FDA row is never a day's highlight): upsert by key (first sighting kept, last sighting, forecast and previous value move forward); a key the newest fetch no longer lists inside that fetch's span gets `retired_at`, never a delete; no new rows retire nothing. `importance` from `core/econ_importance.py` (3 high, 2 medium, 1 low). Key `(event_ts, event, type)`. `event_ts DOUBLE`, `event`, `type`, `importance INTEGER`, `forecast`, `prev`, `reported_period`, `first_seen DOUBLE`, `last_seen DOUBLE`, `retired_at DOUBLE`, `run_id`, `run_at DOUBLE`, and the FDA lane's own `ticker`, `drug`, `catalyst`, `target_text`, `target_precision`, `indication`, `status`, `outcome`, `url` (NULL on an economic row) | news | none |
-| `news_earnings` | News board (#886): the report day of every name on the News watch lists in the tab's week (this week Monday to Friday, the coming week at the weekend; avo 7 Dec 2026, choice B) (`module_news/headlines.LISTS`), from `fundamentals.earnings_event` (the Alpha Vantage calendar). Writer `module_news/earnings.build`, every Sunday 09:00 Amsterdam (`RC-News-Earnings-Weekly`) and on the board's own Fetch: it drops every other week first, so the table is the one week the board shows. The pass's own time is the `news_meta` key `earnings_refresh`. One row a name; a confirmed report beats a calendar guess. Key `(week_start, ticker)`. `week_start DATE`, `ticker`, `company`, `report_date DATE`, `report_time`, `confirmed BOOLEAN`, `source`, `run_id`, `run_at DOUBLE` | news | none |
+| `news_earnings` | News board (#886): the report day of every name on the News watch lists in the tab's week (this week Monday to Friday, the coming week at the weekend; avo 7 Dec 2026, choice B) (`module_news/headlines.LISTS`), from `fundamentals.earnings_event` (the Alpha Vantage calendar). Writer `module_news/earnings.build`, on the News board's Fetch (`RC-News-Fetch-Hourly`): it drops every other week first, so the table is the one week the board shows. The pass's own time is the `news_meta` key `earnings_refresh`. One row a name; a confirmed report beats a calendar guess. Key `(week_start, ticker)`. `week_start DATE`, `ticker`, `company`, `report_date DATE`, `report_time`, `confirmed BOOLEAN`, `source`, `run_id`, `run_at DOUBLE` | news | none |
 | `news_highlight` | News board: the highlighted release of each Amsterdam day, its most important live `news_events` row (earliest on a tie), with a Turkish template text (`text_source` 'template', no model call). Key `session_date`. `session_date DATE`, `event_ts DOUBLE`, `event`, `type`, `importance INTEGER`, `forecast`, `prev`, `text`, `text_source`, `run_id`, `run_at DOUBLE` | news | none |
 | `news_headlines` | News board: Dow Jones headlines (`DJ-N`, `DJ-RT`) from the IBKR Gateway, `module_news/headlines.py` (avo, 9 Nov 2026: "Ibkr kullanalim"): per name of avo's own watch lists and the `stock` and `news` lists (`jobs.stock`, `jobs.news` in `watchlists.duckdb`; avo, 18 Nov 2026: "Hepsini watchliste.duckdb ye bagla"), every name, headlines only, never the article body; 30 names a 5-minute pass in turn after the `news_meta` cursor `headlines_cursor` (each name about hourly, inside IBKR's pacing), each name's headlines of the last 24 h, writing only a story not stored yet or met under a new name; the page's ticker box (job `news_ticker`, client 75) asks one name on a click for its newest 300 headlines of the last 7 days from `DJ-N`, `DJ-RT`, `BRFG` and `BRFUPDN` (`source` Dow Jones or Briefing), stored the same way, its answer kept in `news_meta` as `ticker_ask:<TICKER>`; the same story under several names is one row whose `tickers` lists them. Also the X lane, whose one source is RC's own X reader (`module_news/x_reader.py`, job `news_x_follow`, plan step 5; avo 18 Nov 2026: "sen kendi islemcini kur twitter icin"): `provider` `x-follow` rows from the Following timeline of RC's X account (twifork, cookies `RC_X_AUTH_TOKEN`/`RC_X_CT0` from `/etc/life/secrets.env`): every 30 minutes in the US session, every 4 hours otherwise, at most 5 pages a pass, newest status id and last run in `news_meta` `x_follow_state`; an id already stored is never written again, so its `x_check` survives; `kind` is `option` or `news`. Each row is `headline_id` `x:<status id>`, `published_at` the status id's own time, and for an option post `x_check` (JSON: the contract and what UW's prints of it show around the post, then the next day's open-interest change; `module_news/x_check.py`, avo 11 Nov 2026: "we need to show that option flow from our sources"). avo's Grok "X saatlik özet" mails were the lane's other source (`provider` `grok-x`, fetcher `module_news/x_feed.py`, mark `x_mark`) until 21 Nov 2026, when he had everything Grok removed: the fetcher, the loader, the saved mails and those rows are gone. One row per headline id, upserted. Key `headline_id`. `headline_id`, `provider`, `published_at DOUBLE`, `headline`, `source`, `tickers` (JSON text), `url`, `fetched_at DOUBLE`, `run_id`, `run_at DOUBLE`, `kind`, `option`, `x_check` | news | none |
 | `news_meta` | News board bookkeeping: the incremental marks (`calendar_mark` = the newest `raw.economic_calendar.fetched_at` already built). Key `key`. `key`, `value`, `run_at DOUBLE` | news | none |
 | `news_reading` | News board (#1234, avo 21 Nov 2026 decision A): the EVREN model's reading of the headline flow, one pass an hour. Writer `module_news/reading.py`, queued hourly at :20 by `RC-News-Reading-Hourly` through the dashboard (`POST /run/news_reading`, the one writer). The window is the clock hour that has just finished, so a second pass of the same hour upserts its own rows. One row per `(window_end, field)`, `field` one of `module_news.reading.FIELDS` (tone, driver, macro, rates, most_named, surprise, watch): a field is a row and not a column so that its source sentence cannot be optional — every row carries `quote`, the words of the headline `headline_id` names, and a field whose quote does not occur in that headline is dropped, never stored. One call an hour, no fee (the writer is the `news.reading` LLM job, EVREN by default); an hour with no stored headline asks nothing, and a paid writer stores nothing unless the run was started with `paid=1`. Read back by `GET /api/news/reading` and the MCP tool `stored_reading`. Key `(window_end, field)`. `window_end DOUBLE`, `field`, `window_start DOUBLE`, `value`, `quote`, `headline_id`, `source`, `published_at DOUBLE`, `provider`, `model`, `prompt_version`, `headlines INTEGER`, `run_id`, `run_at DOUBLE` | news | none |
+| `news_reading_second` | News board (#3044, avo 27 Dec 2026): the second reading of an hour, four hours after it ended, when at least 3 headlines and 25 % of the number first read came in late. Same writer, job and columns as `news_reading`, whose row of the hour stays as it was; never on a paid writer. `GET /api/news/reading` serves it as the hour's reading with the first one in `first`. Key `(window_end, field)`. `window_end DOUBLE`, `field`, `window_start DOUBLE`, `value`, `quote`, `headline_id`, `source`, `published_at DOUBLE`, `provider`, `model`, `prompt_version`, `headlines INTEGER`, `run_id`, `run_at DOUBLE` | news | none |
 | `news_sentiment` | News board (plan v5, avo 12 Dec 2026): the sentiment of each non-X headline, positive, neutral or negative. Since 13 Dec 2026 the writer is the LLM job `news.sentiment` (`module_news/sentiment_llm.py`; writer on Settings, EVREN by default), queued hourly at :50 by `RC-News-Sentiment-Hourly` through the dashboard (`POST /run/news_sentiment`, the one writer); at most `MAX_ROWS` headlines a run, newest first; `model_version` is `llm-<prompt>/<model>` and a new prompt reads every headline again in place. `p_pos`, `p_neu`, `p_neg` stay empty (the TF-IDF scorer that filled them was removed). Key `headline_id`. `headline_id`, `label`, `p_pos DOUBLE`, `p_neu DOUBLE`, `p_neg DOUBLE`, `model_version`, `scored_at DOUBLE`, `run_id` | news | none |
 | `welcome_snapshot` | Welcome board (S9, S16): its own file `.store/boards/welcome.duckdb`. Writer `module_welcome/build.py`: the last stored close of SPX (`index_levels_daily` `^GSPC`), VIX and MOVE (`vol_index_daily`, newest fetch of a day), US 10-year (`macro_series` `DGS10`), with the change on the session before and a 20-session line (`spark`, JSON text); a row only for a session newer than the series' stored one; `RISK_V1` and `RISK_V1:<input>` are the risk score's log (#1820), written once per day. Key `(series, session_date)`. `series`, `session_date DATE`, `close DOUBLE`, `prev_close DOUBLE`, `change DOUBLE`, `change_pct DOUBLE`, `spark`, `run_id`, `run_at DOUBLE` | welcome | none |
 | `welcome_earnings` | Welcome board: the names reporting today and on the next trading day (New York dates), from the newest built session of the options builder's `option_screener_daily` (needs `earnings.next` / `options.screener`, the name from `identity.security` where the row carries none); a name that session drops gets `retired_at`, never a delete. Key `(earnings_date, ticker, report_session)`. `earnings_date DATE`, `ticker`, `report_session`, `full_name`, `expected_move_perc DOUBLE`, `report_time`, `source_session DATE`, `first_seen DOUBLE`, `last_seen DOUBLE`, `retired_at DOUBLE`, `run_id`, `run_at DOUBLE` | welcome | none |
@@ -286,7 +259,7 @@ them it reads from rcdata's serving layer instead (see The market store).
 | `spx_meta` | SPX Gamma board bookkeeping: `latest`, the manifest of the newest day the board shows (was `latest.json`), JSON text. Key `key`. `key`, `value`, `updated_at DOUBLE` | spx_gamma | none |
 | `sec13f_board_cells` | 13F board (#732): its own file `.store/boards/sec_13f.duckdb`, written only by `module_sec_13f/store.py`. Per ticker and report period the builder's metrics as filed, read by the board until the ownership build or the New York date changes; a cell stored in a `closed` period is not rewritten (but once, #2860: `store._retake`), and a `(ticker, period)` such a period does not hold yet (a fund the spine named later) is taken once, from `START_QUARTER` (2019) on, and then kept like the rest (#2152). Key `(ticker, period)`. `ticker`, `period DATE`, `shares`, `value`, `holders INTEGER`, `top10_pct`, `hhi`, `new_holders INTEGER`, `exited_holders INTEGER`, `buy_flow`, `sell_flow`, `breadth`, `breadth_chg` (DOUBLE unless named), `complete BOOLEAN`, `closed BOOLEAN`, `stored_at DOUBLE` | sec_13f | none |
 | `sec13f_board_breaks` | 13F board: per ticker and settled period, each filer that started or stopped reporting it (from `sec13f_filer_breaks`), kept with its period's cells. Key `(ticker, period, kind, cik)`. `ticker`, `period DATE`, `kind`, `cik`, `filer_name`, `shares DOUBLE`, `stored_at DOUBLE` | sec_13f | none |
-| `sec13f_board_meta` | 13F board bookkeeping: `source`, the ownership build stamp and New York date the rows were taken from; `page`, the stamp the page on disk was drawn from (#2787); `retake`, the last time the closed quarters were taken again (#2860). Key `key`. `key`, `value`, `updated_at DOUBLE` | sec_13f | none |
+| `sec13f_board_meta` | 13F board bookkeeping: `source`, the ownership build stamp and New York date the rows were taken from; `page`, the stamp the page on disk was drawn from (#2787); `retake`, the last time the closed quarters were taken again (#2860); `renamed`, the quarters a company also holds under its new ticker, which no reader shows (#2998). Key `key`. `key`, `value`, `updated_at DOUBLE` | sec_13f | none |
 | `wl_list` | Watch lists (#786, avo 12 Nov 2026): their own file `.store/boards/watchlists.duckdb`, written only by `module_watchlists/store.py`. Not a board result — avo types these and nothing recomputes them, so the file is never rebuilt and never written whole; it rides the `boards` step of the weekly backup. One row per list: its name, avo's free-text description, where it sits among the lists, and `feeds`, the job group it serves (`option` and `stock` for the two job lists since plan v5 step 7g, read by `rcdata.read.watched`; empty for avo's own). Lists come in and go out in TradingView's own one-line export format (`module_watchlists/tradingview.py`): items separated by commas, an item starting with `###` a section heading, everything else a symbol. `python -m revenuechaser.module_watchlists import <file-or-folder>` reads them, a dry run by default that names every symbol with no source yet (#785); `--apply` writes and a re-run adds only what is missing. `export <list_id>` writes a list back out in the same format, order, headings and spelling kept. Key `list_id`. `list_id`, `name`, `description`, `position INTEGER`, `feeds`, `created_at DOUBLE`, `created_by`, `updated_at DOUBLE` | watchlists | none |
 | `wl_section` | The ordered headings inside a list (avo's own, e.g. "AI ÇIPLERI — GPU VE ACCELERATOR"); a list with no headings carries one section with an empty name, so a reader never special-cases "no sections". Order is data, not the alphabet. Key `(list_id, section_id)`. `list_id`, `section_id`, `name`, `position INTEGER`, `created_at DOUBLE` | watchlists | none |
 | `wl_item` | One symbol on one list. `symbol` is avo's own spelling kept exactly (`NASDAQ:NVDA`, `TVC:US10Y-TVC:US02Y`), because it is what an export writes back out; `exchange` and `ticker` are its parts and `coverage` says where its data comes from here — `us_equity`, `market_series`, `derived` or `unsupported` (#785), read from the spelling alone by `module_watchlists/symbols.py`. An unsupported symbol is kept and shows no data, so the list stays whole. Key `(list_id, symbol)`. `list_id`, `symbol`, `section_id`, `position INTEGER`, `exchange`, `ticker`, `coverage`, `note`, `added_at DOUBLE`, `added_by` | watchlists | none |
@@ -385,19 +358,11 @@ for rollback; nothing writes them now, so open outcomes stay open and the non-Ra
 one-off `scripts/purge_earnings_radar_er0.py` removes the Earnings Radar rows and leaves the other sources' rows
 alone. The derivations that once filled these tables are in git history.
 
-**Daily-bar cache and the freeze.** To let a post-close Fetch meet the rule above, `load_ohlc`
-(`module_swing_potential/indicators.py`) treats a cached series as stale, besides its TTL, when its last bar is D or
-older and it was written before D's close + 30 min (`ledger.needs_session_refetch`, comparing plain dates; a clock
-past the holiday table leaves the TTL alone to decide). Two shapes: bars that end before D (a series written
-23 h 57 min before a 17:00 ET run counted as fresh and ended on D-1) and a D bar that a mid-session Fetch cached
-(a partial bar; **option A of #128, chosen by avo on 2026-10-03**). The refetch runs when the board loads its bars,
-before it is scored, so the board the user sees and the picks the ledger freezes come from the same complete bars; it
-touches only the tickers the Fetch loads whose bars are partial (Co-movement's mid-session bulk Fetch can leave
-thousands of partial D bars, and only the ones a Swing or Fundamentals scan loads are refetched). A mid-session run
-(D is yesterday) leaves today's partial bar alone. A name written after the close that still has no D bar (halted) is
-not refetched, and a Refresh (`no_fetch=True`) never evaluates the rule or touches the network. If a refetch fails
-(a rate limit), the stale cache is served (#205), the pick stays incomplete and the whole board is refused for that
-day with the ticker named; a retry Fetch after the close refetches only the tickers still partial.
+**Complete bars and the freeze.** The boards score from the prices store and refetch nothing (`load_ohlc` and its cache
+went with `raw.duckdb`, #860). `ledger.ohlc_gaps` names every shown pick that has no complete bar of session D. One whose
+last bar was written before D's close + 30 min (`ledger.needs_session_refetch`; **option A of #128, chosen by avo on
+2026-10-03**) can still be completed: run Daily Bars again, then Fetch. One that was written later and still has no D
+bar (halted) cannot. Either way the whole board is refused for that day, with the tickers named.
 
 ### Stage 4 — Rendering / outputs (regenerable)
 Modules render HTML dashboards and JSON payloads. These are fully regenerable,
@@ -527,22 +492,13 @@ gets the run's id in `RC_CHAIN_ID` (`ops.CHAIN_ID_ENV`), which the runs it start
   records no row and gets no id, so it leaves the store as it copied it. A row that cannot be written (the store
   is held past the normal lock wait) is a `job_runs: not recorded` line in the task's log, never a different exit
   code.
-- **Cancel and deadline stop a job only at a checkpoint (#243).** Only a job registered `cancellable` (the universe
-  run and the AG, Swing and Fundamentals Fetches) accepts a cancel while it runs; any other running job answers 409
+- **Cancel and deadline stop a job only at a checkpoint (#243).** Only a job registered `cancellable` (the AG, Swing
+  and Fundamentals Fetches among them) accepts a cancel while it runs; any other running job answers 409
   and runs to the end. Cancel of a running job sets its stop token
-  (`core/job_control.py`); the runner ends `cancelled` at its next checkpoint: a board boundary in the universe
-  run, or the next ticker in the AG and Swing/Fundamentals pools, which then cancel the tickers not yet started and
+  (`core/job_control.py`); the runner ends `cancelled` at its next checkpoint, the next ticker in the AG and Swing/Fundamentals pools, which then cancel the tickers not yet started and
   return nothing to persist or freeze. A job's deadline (`jobs.register(deadline_s=...)`, overridable per `submit`;
   none by default, cancellable jobs only) ends it `error` at the next checkpoint once passed. Nothing is interrupted mid-write, so every
   `write_rows` batch stays whole.
-- **One universe run at a time (#244).** `run_universe_refresh` holds `universe_write_lock()` for the whole run, on
-  the dashboard job and on the CLI (`python -m revenuechaser.app.universe_cli`, exit 3 when busy). A second run
-  ends "another universe run is in progress, pid N" (or "the universe data is being written by another job, pid N"
-  while Phase B holds the writer lock) before any call or write. The single-board Fetches (AG, Swing,
-  Fundamentals) are refused while a universe run holds it (the `universe_run` marker), not while Phase B does; `/run/universe` answers 409 with the queued or running job's id.
-  The reverse holds too (#356): a board Fetch holds a `board_fetch_<board>` marker while it runs, and a universe run
-  that starts meanwhile ends "a Swing Fetch is in progress, pid N; this universe run did not start". Each side takes
-  its own lock and then checks the other's, so two that start together never both go ahead. A Refresh takes no marker.
 - **A reused PID does not keep a job lock (#355).** A `*.lock` file holds `<pid> <token> <start>`, `<start>` being
   the holder's process start time (`core/procs.process_start_time`: the creation time on Windows, `/proc` on Linux).
   A lock is live only while its PID runs and that process started at `<start>`; a lock with the current process's
@@ -620,13 +576,8 @@ gets the run's id in `RC_CHAIN_ID` (`ops.CHAIN_ID_ENV`), which the runs it start
 - Long ingests stay chunked so the writer lock is never held for minutes;
   `ingest_zips` clears a zip's own accessions before re-inserting them, so an
   interrupted run resumes without duplicating holdings.
-- The registered scheduled tasks run at 04:00 (backup), 12:30 (Relatedness off-peak), 13:00
-  (Value Chain filing sync) and 23:00 (daily price bars, #156; first the SEC exchange and fund files, #301; last the
-  `^GSPC` daily levels, #293), plus Saturday 10:00 weekly (index lists,
-  RC-Index-Lists, #302), weekdays not before 23:30 (the screeners Fetch RC-Screeners-Daily, chained on the
-  daily price bars, #129), the Earnings inputs (E0 #372, one entry per schedule since #620, none chained: the sweeps read no
-  bars) RC-Earnings-Calendar Monday and Thursday 23:40, RC-Short-Interest weekdays 23:40, RC-Earnings-Daytime
-  Tuesday and Thursday 13:00, RC-Macro-Weekly Thursday 23:40 and RC-CFTC-Weekly Friday 23:40, plus daily 09:15 (the IBKR Gateway login check RC-IBKR-Login-Check, #162:
+- The registered scheduled tasks are the rows of `core/automations.py` `REGISTRY`; the Settings page lists them with
+  their times. The ones with a rule of their own: daily 09:15 (the IBKR Gateway login check RC-IBKR-Login-Check, #162:
   `scripts/ibkr_login_check.py`, one TCP connection and the TWS API version handshake, which writes no table and
   no store file, only its own record under `.cache/ibkr_login/`, and exits 0 whatever it finds — a session that
   expired on its weekly cycle is not a failed job), plus the market-store builder RC-Build hourly at :05 (one
@@ -636,8 +587,7 @@ gets the run's id in `RC_CHAIN_ID` (`ops.CHAIN_ID_ENV`), which the runs it start
   Monday to Friday 06:30 (the SPX Gamma Fetch RC-SPX-Gamma-Fetch, #291: `module_spx_gamma --nightly`, the
   latest complete session's raw day with all expiries, only once its Cboe SPX close is stored and outside the US
   session, else exit 3; no catch-up; the Fetch itself is queued on the dashboard, `POST /run/spxgamma`, so the
-  dashboard stays the one writer, and with the dashboard down the task exits 1);
-  `core/automations.py`: the Relatedness and Value Chain rows are 30 min apart.
+  dashboard stays the one writer, and with the dashboard down the task exits 1).
 
 ### Full-refresh vs. incremental tables
 The JSON files these tables replaced were rewritten wholesale, so the tables
@@ -814,6 +764,7 @@ schema, reachable with path expressions like `payload.market_cap::DOUBLE`).
 | `news_earnings` | `week_start DATE`, `ticker`, `company`, `report_date DATE`, `report_time`, `confirmed BOOLEAN`, `source`, `run_id`, `run_at DOUBLE`. Key `(week_start, ticker)` | — |
 | `news_meta` | `key`, `value`, `run_at DOUBLE`. Key `key` | — |
 | `news_reading` | `window_end DOUBLE`, `field`, `window_start DOUBLE`, `value`, `quote`, `headline_id`, `source`, `published_at DOUBLE`, `provider`, `model`, `prompt_version`, `headlines INTEGER`, `run_id`, `run_at DOUBLE`. Key `(window_end, field)` | — |
+| `news_reading_second` | `window_end DOUBLE`, `field`, `window_start DOUBLE`, `value`, `quote`, `headline_id`, `source`, `published_at DOUBLE`, `provider`, `model`, `prompt_version`, `headlines INTEGER`, `run_id`, `run_at DOUBLE`. Key `(window_end, field)` | — |
 | `news_sentiment` | `headline_id`, `label`, `p_pos DOUBLE`, `p_neu DOUBLE`, `p_neg DOUBLE`, `model_version`, `scored_at DOUBLE`, `run_id`. Key `headline_id` | — |
 | `welcome_snapshot` | `series`, `session_date DATE`, `close DOUBLE`, `prev_close DOUBLE`, `change DOUBLE`, `change_pct DOUBLE`, `spark`, `run_id`, `run_at DOUBLE`. Key `(series, session_date)` | — |
 | `welcome_earnings` | `earnings_date DATE`, `ticker`, `report_session`, `full_name`, `expected_move_perc DOUBLE`, `report_time`, `source_session DATE`, `first_seen DOUBLE`, `last_seen DOUBLE`, `retired_at DOUBLE`, `run_id`, `run_at DOUBLE`. Key `(earnings_date, ticker, report_session)` | — |
@@ -844,38 +795,6 @@ schema, reachable with path expressions like `payload.market_cap::DOUBLE`).
 | `sec13f_filers` | `accession`, `cik`, `period`, `name`, `source`, `fetched_at DOUBLE`, `run_id`, `run_at DOUBLE`. Key `(accession)` | — |
 | `sec_submissions` (edgar DB) | `cik`, `accession`, `form`, `filing_date DATE`, `primary_document`, `items`, `source`, `fetched_at DOUBLE`, `run_id`, `run_at DOUBLE`. Key `(cik, accession)` | — |
 | `sec_submissions_cik` (edgar DB) | `cik`, `valid_from DATE`, `status`, `name`, `sic`, `sic_description`, `entity_type`, `source`, `fetched_at DOUBLE`, `run_id`, `run_at DOUBLE`. Key `(cik, run_at)` | `tickers`, `exchanges` |
-
-### Identity refresh (issues #85, #89)
-
-`POST /run/identity` (long lane; the Settings **Fetch identity** button; from a shell add `-H "X-RC-Panel: cli"`) or `python -m revenuechaser.core.identity --refresh
-[--limit N] [--sources a,b] [--yahoo-limit N]` runs `core/identity/refresh.py` over every `equity_universe` ticker.
-It writes `security_master`, `identity_conflicts`, `identity_source_cache` and `identity_runs`, plus one
-sanctioned outside write: the SEC exchange map is **not** fetched here any more — the nightly RC-Daily-Bars step
-pulls the file once a weekday night and this job reads the stored `sec_exchange_file` rows (#301 D21), so
-`sec_company_tickers` is retired and nothing writes it. After a successful build (status `ok` or
-`partial`, never after an error) the master's sector and industry (and UW's next earnings date) are applied to
-`equity_universe` (`core/identity/apply.py`, issues #86 and #265: those columns, with `industry_group` and
-`sub_industry` written NULL; tickers with no master row keep their stored values; the counts `applied` /
-`unchanged` / `not_in_master` are in the run record).
-Deltas: SEC submissions for tickers with no cached row or one older than 30 days (cache rows keyed by ticker),
-plus a stagger (the oldest 25% of the cached rows that are at least 7 days old, so the cache does not expire in
-one go), OpenFIGI older than 90 days (the four fields #267 added, `compositeFIGI`, `shareClassFIGI`, `exchCode` and
-`securityDescription`, reach a ticker's master row when its OpenFIGI row is next fetched; a row cached earlier keeps
-only its `figi`); Nasdaq, the S&P 1500 lists (#272) and UW sectors every run; Yahoo only where UW has no usable
-sector (one of the 11 names); FDIC only for candidates (no SEC periodic filings, OpenFIGI common). The three
-Wikipedia pages must all parse; a new list snapshot that changes the sector of more than 3% of the names in both it
-and the last accepted snapshot is rejected (the previous snapshot stays, status `gated`, an `identity_conflicts` row
-of kind `source`, field `sp1500_snapshot`). A run with no fresh accepted snapshot (failed, gated or without the list)
-reads the last accepted snapshot only: the cache never deletes a row, so a name that has left the list keeps its old
-row but is not listed. The SIC columns and the SIC sector step read the SEC submissions cache and
-`sec_company_sic` only: no extra SEC call.
-SPDR is a check, never a value: the 11 Select Sector holdings files (each fund under its Morningstar sector name)
-are compared with the master sector of each S&P 500 member (`index_constituents`, slug `sp500`) and a mismatch is an
-`identity_conflicts` row of kind `spdr` (`counts.spdr_checked` / `spdr_agree`); the result is not cached, is not in
-"sources ok", and a failed check leaves the run `ok`.
-Builder inputs follow `master.py`: a failed source with no cached row is `None`, a healthy source without a row
-is `{}`. A run that cannot finish records status `error` instead of raising. Schema version is `9` (#272, the four SIC
-columns).
 
 Notes:
 - Several caches are **partially flattened**: the scalar field a query filters
@@ -1408,7 +1327,7 @@ documented lock name has no entry.
 **The builder as a service (PR 2).** Scheduled jobs run hourly unless avo says otherwise. The registry row
 RC-Build (`core/automations.py`) runs `rcdata.build run --once` every hour at :05, with a 120 min limit, as the
 systemd unit pair `life-rc-builder.service` / `.timer`. Its build pass leaves the kinds with their own timers (the night chain's
-spine, fundamentals, ownership, sec_forms, delisted, and options after the ThetaData chain: `due.CHAINED_KINDS`) to them, so a chained kind
+spine, fundamentals, ownership, sec_forms, and options after the ThetaData chain: `due.CHAINED_KINDS`) to them, so a chained kind
 never builds ahead of the one before it (#2267); a person's queued request of those kinds still runs. RC-Backup-Weekly runs `rcdata backup` every Sunday at
 03:30, with a 60 min limit, as `life-rc-backup-weekly`: every step, into `RAW_STORE_BACKUP_DIR/weekly-v2/<step>/`,
 the newest 4 copies of every file kept (avo, 8 Nov 2026; the section **Backups, restore and compaction** has the
@@ -1670,22 +1589,21 @@ A WRDS raw value its schema cannot type (a DATE or INTEGER column) is typed to n
 
 **The bridge (D4).** Views in `spine.duckdb` under the old names, with the old columns in the old order:
 `equity_universe` (the listed rows, Tier A and B), `security_master`, `index_constituents` (current fund-file
-members, plus `nasdaq` = listed on Nasdaq; no `dow`) and `index_tickers`. Market cap, price, quote and SIC are
+members, `dow` from DIA's file among them, plus `nasdaq` = listed on Nasdaq) and `index_tickers`. Market cap, price, quote and SIC are
 NULL: the spine holds no market data.
 
 **Reading it.** `rcdata.read.universe(tiers=("A",))`, `rcdata.read.identity(tickers)`, `rcdata.read.membership(index,
 on, source)`. `core/universe.py` and `core/index_registry.py` read only them since #642 PR 6 (market cap and price
 from the prices store, `rcdata.read.latest_market`, each from the old `equity_universe` by ticker where the prices
 store has none; quote from the old table; a spine name left untyped takes `security_master`'s type; the index badges
-and the filter's index list from the current fund-file members, `nasdaq` from the listed names on Nasdaq, no Dow
-Jones). `RC_UNIVERSE_SOURCE` and the old-store universe path are gone: no spine file, or a last `spine/security`
+and the filter's index list from the current fund-file members, `nasdaq` from the listed names on Nasdaq). `RC_UNIVERSE_SOURCE` and the old-store universe path are gone: no spine file, or a last `spine/security`
 build that failed, gives the boards no names, and the Settings Identity card says why ("Boards read").
 
 ### The prices store (`prices.duckdb` in `RC_MARKET_DIR`, PR 7)
 
 The third serving kind: daily bars, corporate actions, the adjustment factors, shares per class, float and market cap,
-keyed on the security. Not the old `.store/prices.duckdb` (#156, `RC_STORE_DIR`), which the boards still read until
-they move (G3); the two files share a name and nothing else. Built by the same builder, swapped the same way, read
+keyed on the security. Not the old `.store/prices.duckdb` (#156, `RC_STORE_DIR`), which
+went with #860; the two files shared a name and nothing else. Built by the same builder, swapped the same way, read
 only through `rcdata.read`.
 
 | Dataset | Cadence | Source | Stages |
@@ -2015,9 +1933,7 @@ held to `serving.KINDS` by a test: `rcdata/serving_versions.py` (the version), `
 `module_welcome/build.py` (`FILE_LABELS`), and this document. Backup, restore and the build-state route read
 `serving.KINDS` themselves and need nothing.
 
-**Not here yet.** CRSP's delisting *code* (the reason) is on disk but not served: the `prices` fetch asks
-`stkdelists` whole, all 19 columns (#1293), and `delisted` does not carry the codes yet -- a serving change and its
-own PR, with a `delisted` serving-version bump. CRSP's own day return
+**Not here yet.** CRSP's own day return
 (`dlyret`) is on disk but not served, because the bar table is exactly `price_bar_daily`'s columns. Share type is
 not fetched, so this layer cannot yet tell a dead stock from a dead fund (avo's default was "stocks first, funds
 later"); every delisted PERMNO is served and the reader cuts on its own. Fundamentals for dead names are later too.
@@ -2162,7 +2078,7 @@ marked, nothing dropped, #926).
 
 **Known limits.** The IBKR file is not reachable from the cloud (no FTP egress): its format is checked by the first
 server run. Cboe's threshold list is a JavaScript page and is not read. FINRA's revisions are caught for the newest two
-stored settlement dates only, which every daily run fetches again (#252). A quarter's flows across a stock split compare unadjusted shares (G2). A store built before
+stored settlement dates only, which every daily run fetches again (#252). A quarter's flows across a stock split are put on one share basis (#253, the table above); only a ticker the prices store does not place keeps the shares as filed. A store built before
 the served-quarter rule shrinks once on its next derive (`allow_shrink`).
 
 ### Fundamentals (`fundamentals.duckdb`, PR 12)
@@ -2285,7 +2201,7 @@ hourly pass after a deploy calls no source before the by-hand backfill.
 | Table | Rows |
 |---|---|
 | `fundamental_company` | one per Tier A ticker: the spine's identity and GICS codes, the SEC filer's name and kind (`is_us`, `us_gaap`, non-USD units), the newest facts read and statement filed, and `submissions_as_of`, the day its filing list was last read ("no 8-K event" means something only after it, the Fundamentals review's F2); from that list's header (#645, version 3) `sic`, `sic_description`, `state_of_incorporation` (EDGAR's code) and its description, `business_state` (a US state or Canadian province) and `business_country` (ISO 3166-1 alpha-2 from EDGAR's state-or-country code, `rcdata/build/fundamentals/edgar_codes.py`) |
-| `fundamental_fact` | one per company, field, period type and period end: value, unit, accession, filed, form, `derived`, `preliminary`, source; and the first-reported value of the same tag and span with its accession and filed date (`first_value`, `first_accn`, `first_filed`; #277 A2, version 3; NULL on a derived row and on a net income computed from two tags). The fields include `income_tax_expense`, `pretax_income` and `interest_expense` (#645 G1). `net_income` is the part of the company's own shareholders in every period: `NetIncomeLoss`, else `ProfitLoss` less the minority owners' part, else `ProfitLoss` alone, for a filer that never shows the two more than 2 % apart, for a period whose nearest neighbours on both sides that show both have them that close (#2981), and for periods newer than the last one with either of the first two (#2894; 9 of 1,352 filers take that last step in their newest year or quarter after having shown the two apart; it matters for REX American, 45 m for its shareholders' 38 m in the quarter to October 2026); the whole group's profit is `net_income_incl_minority`, and Earnings Radar R7 reads it |
+| `fundamental_fact` | one per company, field, period type and period end: value, unit, accession, filed, form, `derived`, `preliminary`, source; and the first-reported value of the same tag and span with its accession and filed date (`first_value`, `first_accn`, `first_filed`; #277 A2, version 3; NULL on a derived row and on a net income computed from two tags). The fields include `income_tax_expense`, `pretax_income` and `interest_expense` (#645 G1). `cost_of_revenue`, `cost_of_revenue_ex_da` and a derived `gross_profit` are left out where the cost tag is only one part of the cost of sales: more than 25 % of revenue went to operating costs the income statement does not name, in that year and the nearest other one that can be checked (not asked of an IFRS filer; `partial_cost.py`, #2989; UnitedHealth, CenterPoint, Accel); a gross profit the filer reports is never touched. `net_income` is the part of the company's own shareholders in every period: `NetIncomeLoss`, else `ProfitLoss` less the minority owners' part, else `ProfitLoss` alone, for a filer that never shows the two more than 2 % apart, for a period whose nearest neighbours on both sides that show both have them that close (#2981), and for periods newer than the last one with either of the first two (#2894; 9 of 1,352 filers take that last step in their newest year or quarter after having shown the two apart; it matters for REX American, 45 m for its shareholders' 38 m in the quarter to October 2026); the whole group's profit is `net_income_incl_minority`, and Earnings Radar R7 reads it |
 | `filing_item` | one per filing and 8-K item (`kind` `item`). The document texts went with the cut (#858): this layer cuts nothing, `sec/forms` is the one cutter and serves them as `filing_section`. The `kind` column stays, with `item` its only value. `accepted_at` (version 12, #2825): when EDGAR accepted the filing, in UTC, from the submissions list's `acceptanceDateTime` |
 | `earnings_event` | one per report: a coming one from the calendar (`confirmed` false) or one that happened (an 8-K with item 2.02, `confirmed` true, its accession kept) |
 | `earnings_reported` | one per company and reported quarter: the EPS the company itself reported, with the source's consensus and surprise as served: Alpha Vantage first, then Yahoo (its report day matched to `earnings_report_history`), then the frozen UW rows (fetched up to 30 Nov 2026, never again since 5 Dec 2026) for a quarter neither has within 7 days (#1643); an EPS beyond 100,000 dollars a share, either way, is never served (Yahoo's split-scaled values and UW's +-999,999.9999 placeholders, measured 5 Dec 2026), so the quarter falls to the next source. **Not** a `fundamental_fact` row -- it has no filing behind it, and its basis is usually the company's adjusted (non-GAAP) figure, so `source` is on every row (avo, 5 Nov 2026) |
@@ -2371,8 +2287,9 @@ name, and the earnings set of the evening. Built by the same builder, swapped th
 | `vix_chain_expiry_strike` | session date, expiry, strike | The evening VIX and VIXW chain from ThetaData (`thetadata/vix_chain`, options 8, avo 18 Dec 2026), with `spx_chain_expiry_strike`'s columns, both classes summed on a shared strike. Greeks are ThetaData's 17:15 ones, computed on the index level, so the exposures are indicative (a VIX option prices off its own future); none in 2016. The spot is the Cboe VIX close, else ThetaData's `underlying_price`. Every session from 2016-01-04. The v2 VIX board's source; its at-the-money volatility comes from the 16:14 New York quotes (13:14 on a half day) in the contract Parquet (`thetadata_vix_chain`), on each expiry's own forward (#3002) |
 | `option_quote` | session date, option symbol | The nightly Alpaca chain (`alpaca/option_chain`, options 6, #2001) projected for the Option watch + earnings names (option watch list and names reporting within 28 days or reported in the last 30, minus SPX): `bid`, `ask`, `quote_at`, `quote_stale`, `last_price`, `volume`, `open_interest` (NULL stays NULL), `oi_date`, `spot`, `quote_cutoff` (16:15 New York for ETFs in that session's `plan.json.gz`, else 16:00 New York), and our `iv`, `delta`, `gamma`. From `thetadata/option_chain` too (plan v3.2 step 2: the same columns, `quote_at` the cutoff asked for; a session it holds, typed only once its whole evening is in, is served from it alone, Alpaca otherwise). The last 30 sessions. The Implied Probability board's source instead of `option_eod` (need `options.quotes`). The Earnings Radar reads the at-the-money pair of the evening before a report that is out (`read.straddles_before`, #2822) |
 
-**Datasets.** Four, all daily and all `starts_by_hand` (no automatic first run: the first one is started from the
-CLI or Settings):
+**Datasets.** All are daily and `starts_by_hand` (no automatic first run: the first one is started from the CLI or
+Settings). Unusual Whales ended in December 2026, so its `uw/` datasets below fetch nothing any more; their stored days
+stay served:
 
 - `uw/option_list`: SPX and the option watch list, read at each run through `rcdata.read.watched("option")`. Per
   name and session: `expiry-breakdown`, then per expiry `option-contracts` (500 a page) and `greeks`; the stats
@@ -2572,8 +2489,8 @@ answers and the IBKR raw files (the marker that a name has its year) are never r
 One dataset, `sec/forms`, and two served tables (`sec_forms` serving schema version `1`). It **fetches nothing**:
 `sec/filings` has already stored every document it reads — the newest annual report of each company of the
 universe, its Annual Information Form exhibits, and the newest proxy — so this dataset's `fetch` is the cut itself,
-and what it returns is the stale companies' documents for `to_parquet_all` to cut. Nothing reads this file yet; the
-board cutovers are their own work.
+and what it returns is the stale companies' documents for `to_parquet_all` to cut. Value Chain, Relatedness and the
+Earnings Radar read it.
 
 **Why a kind of its own.** A 10-K's text runs from 160,000 to 870,000 characters, so the stored annual reports are
 roughly 2.7 GB of text, and a schema bump rebuilds a kind whole (#649). Inside `fundamentals.duckdb` that text
@@ -2693,7 +2610,7 @@ EVREN, the gate with no fee, unless the process names DeepSeek (`RC_SEC_READS_PR
 question its own call cap (avo, 19 Nov 2026: `debt.note` moved off the paid writer with the other two). A stored
 `ok` answer is current whoever wrote it, so changing the pair asks nothing again.
 
-**One asker** (`asker.py`), one pool per provider: EVREN 4 requests at a time (8 per account across all models since EVREN's 17 Nov 2026 policy; an over-limit 429 is waited out by its `Retry-After`), DeepSeek 8. The HTTP clients are
+**One asker** (`asker.py`), one pool per provider: EVREN 1 request at a time (`evren.MAX_WORKERS`: a model takes one since 13 Dec 2026; an over-limit 429 is waited out by its `Retry-After`), DeepSeek 8. The HTTP clients are
 `core/providers`' own, called with `use_cache=False`, so `llm_cache` gets nothing from the tool. On homesrv the
 calls go through LiteLLM by unit setting (the clients' base URL from the environment), not by code. The asker
 refuses to start while the Relatedness board's model job holds its `relatedness` lock (one model job at a time),
@@ -2759,21 +2676,23 @@ filing or prompt, and a `partial` answer is never replaced by an `empty` one. Pa
 `parquet/sec/reads/question=<id>/answers.parquet`, plus one raw file per run under `raw/sec/reads/`; the Parquet
 tree is the durable copy of the answers.
 
-## Migration
-Two separate things, deliberately not conflated:
+### A past day, for backtests (`rcdata/as_known.py`, #3019)
+The stores keep no history of their own figures: a served row is today's version of the past, and `first_value` follows
+today's rules too. The raw files are the record. SEC company facts and Compustat keep every day's answer in a file of its
+own, and a later day's read never touches it, so `as_known.facts(ciks, day)` and `as_known.prices(ids, first, day)`
+give what our store knew before `day` opened (exchange rates excepted: those are today's): SEC facts for any day
+(before a company's own first read, 5 Nov 2026 at the earliest, by the filing date: what the public knew), Compustat
+closes and share counts from 28 Oct 2026. Only backtests read it. What a board showed on that day also needs the code of
+that day, so the commits on `main` are part of the record. A change that deletes or overwrites raw files loses the past
+for good.
 
-- **Legacy import (one-time).** `./app.sh migrate-raw-data` rebuilds every table
-  from the source-of-truth legacy tree (currently the unzipped
-  `~/Downloads/rawData/`). It stores the JSON datasets in the typed layout
-  above; the composite SQLite databases (13F, LEAPS, ticker store) are
-  bulk-copied unchanged.
+## Migration
 - **In-store schema evolution (ongoing).** `docs/plan_store_schema_evolution.md`
   documents which columns are selectable vs JSON, and why. `_ensure_table` in
   `core/rawstore.py` self-heals a store that predates a MANIFEST column: it
   emits `ALTER TABLE … ADD COLUMN` for anything missing, so a schema addition
   never turns into a silent no-op + `Binder Error` on the next write. The store
-  is **durable, not disposable** — do not delete it. `./app.sh migrate-raw-data
-  --reset` is only for a *fresh* rebuild from a legacy source tree; a live store
+  is **durable, not disposable** — do not delete it. A live store
   is upgraded in place by `_ensure_table`. It fixes only the missing column. A
   retyped column, a changed `PRIMARY KEY` and a live column the MANIFEST no
   longer has are **not** migrated; they are recorded and logged once per

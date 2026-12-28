@@ -11,8 +11,8 @@ polls ``/api/job/<id>``, as the Value Chain and SPX Gamma night tasks do. It pri
 (the freeze outcome, ``core.ledger``) and exits 0 only when the job is done. A News Fetch that is done with gaps (IBKR
 headlines it could not read) exits ``EXIT_GAPS``, which the Jobs board shows amber.
 
-Six boards are not nightly and have no session to wait for: ``news`` (the News board's own Fetch, hourly, #1836),
-``news-earnings`` (weekly, #886), ``news-reading`` (hourly, #1234), ``news-sentiment`` (hourly, plan v5), ``portfolio`` (hourly,
+Five boards are not nightly and have no session to wait for: ``news`` (the News board's own Fetch, hourly, #1836),
+``news-reading`` (hourly, #1234), ``news-sentiment`` (hourly, plan v5), ``portfolio`` (hourly,
 #1818) and ``relatedness`` (the weekly Sunday profiling pass, #1255, whose timer keeps its own ``life-rc-relatedness``
 name). They run as
 soon as the store is idle. The idle wait is what #1255 is about: the profiling run used to open the board file in
@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from collections.abc import Callable
 from datetime import date
 
 import httpx
@@ -44,10 +45,10 @@ _WAIT_S = 100 * 60                      # how long a run waits for the store to 
 #: not end the week's one chance at it.
 #: The hourly News Fetch (#1836) the other way: it gives up inside its own hour, so a busy store skips one hour
 #: instead of running into the next tick (``life-rc-fetch-news.service`` has a 50 min limit).
-#: News reading (hourly, #1234) and News earnings (weekly, #886) have a 30 min unit limit (#1888): their wait ends at
+#: News reading (hourly, #1234) has a 30 min unit limit (#1888): its wait ends at
 #: 20 min, so a busy store ends the run with exit 3 instead of systemd killing it.
 #: News sentiment (hourly, plan v5) has a 15 min unit limit and its pass took 108 to 261 s (26 Dec 2026): 7 min of wait.
-_BOARD_WAIT_S = {"relatedness": 230 * 60, "news": 40 * 60, "news-reading": 20 * 60, "news-earnings": 20 * 60,
+_BOARD_WAIT_S = {"relatedness": 230 * 60, "news": 40 * 60, "news-reading": 20 * 60,
                  "news-sentiment": 7 * 60,
                  # Portfolio (hourly, #1818) has a 30 min unit limit: the rest is for a report IBKR is still making.
                  "portfolio": 20 * 60,
@@ -79,8 +80,6 @@ ROUTES = {
     # The News board's own Fetch (#1836): the calendar build Welcome's macro calendar reads, next week's watch-list
     # earnings, the IBKR headlines and the page; hourly at :15, before Welcome's :35 rebuild.
     "news": "module_news",
-    # News earnings (#886): next week's report day of every watch-list name, store-only, every Sunday 09:00.
-    "news-earnings": "news_earnings",
     # News reading (#1234): the EVREN reading of the finished hour's stored headlines, hourly at :20.
     "news-reading": "news_reading",
     # News sentiment (plan v5, 12 Dec 2026): the TF-IDF classifier scores the stored headlines, hourly at :50.
@@ -99,11 +98,10 @@ ROUTES = {
 FORM: dict[str, dict[str, str]] = {"relatedness": {"usd_cap": "10"}, "portfolio": {"scheduled": "1"}}
 
 #: The boards whose Fetch scores against a session and so waits for its SPY bar. The others run as soon as the
-#: store is idle, whatever day it is: the News calendar holds days still to come (#1836), the News earnings
-#: list carries a calendar of days still to come (#886), the hourly reading reads the hour that has just
-#: finished (#1234), the sentiment pass scores stored headlines (plan v5), the Portfolio report is IBKR's own (#1818),
-#: and the Relatedness profiling pass scores profiles against each other, not against a session (#1255).
-NEEDS_SESSION = frozenset(ROUTES) - {"news", "news-earnings", "news-reading", "news-sentiment", "portfolio",
+#: store is idle, whatever day it is: the News calendar holds days still to come (#1836), the hourly
+#: reading reads the hour that has just finished (#1234), the sentiment pass scores stored headlines (plan v5), the
+#: Portfolio report is IBKR's own (#1818), and the Relatedness profiling pass scores profiles against each other, not against a session (#1255).
+NEEDS_SESSION = frozenset(ROUTES) - {"news", "news-reading", "news-sentiment", "portfolio",
                                      "relatedness"}
 
 #: The boards that look for that bar again until their deadline or New York's open, and ask again for a job that was refused
@@ -111,13 +109,13 @@ NEEDS_SESSION = frozenset(ROUTES) - {"news", "news-earnings", "news-reading", "n
 KEEPS_ASKING = frozenset({"earnings-record"})
 
 
-def _wait_idle(deadline: float) -> list[str]:
+def _wait_idle(deadline: float, harmless: Callable[[str], bool] = lambda reason: False) -> list[str]:
     """Poll ``/api/idle`` until it says idle (``[]``) or ``deadline`` passes (the last reasons). The builder runs
     hourly, not after a fixed nightly step, so a timer alone cannot order a Fetch after it (17 Nov 2026).
 
     A lost connection, or a page that is not JSON, is a dashboard being restarted, most often by a deploy, so it is waited
     out like a busy store: on 22 Dec 2026 it ended all five daily Fetches. Only a dashboard still away at ``deadline``
-    raises."""
+    raises. A caller that only reads names the reasons it need not wait for (``harmless``)."""
     while True:
         try:
             body = httpx.get(f"{DASHBOARD}/api/idle", timeout=30).json()
@@ -125,10 +123,9 @@ def _wait_idle(deadline: float) -> list[str]:
             if time.monotonic() > deadline:
                 raise
         else:
-            if body.get("idle"):
-                return []
-            if time.monotonic() > deadline:
-                return body.get("reasons") or ["not idle"]
+            busy = [] if body.get("idle") else [r for r in body.get("reasons") or ["not idle"] if not harmless(r)]
+            if not busy or time.monotonic() > deadline:
+                return busy
         time.sleep(_POLL_S)
 
 

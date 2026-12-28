@@ -259,6 +259,9 @@
   {% if comps.pe_only %}
   <p style="color:var(--muted);">A Financial Services target is valued on P/E only: EV/EBITDA and EV/Revenue do not describe a bank.</p>
   {% endif %}
+  {% if comps.ev_left_out %}
+  <p style="color:var(--muted); font-size:12px;">{{ comps.ev_left_out }}</p>
+  {% endif %}
   <div class="panel" style="overflow-x:auto;">
     <table>
       <thead><tr>

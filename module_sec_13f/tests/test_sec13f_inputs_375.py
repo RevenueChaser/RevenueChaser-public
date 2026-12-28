@@ -1,11 +1,10 @@
 """#375 F2 (13F-B, 13F-7): the 13F board's snapshot inputs come from the shared stores, not ``sec13f_enrichment``.
 
-* shares outstanding (and so % Out) from ``ownership_snapshot``, in the readers' order: UW ``info``, then SEC dei,
-  then yfinance; the newest session of the first source that has a value;
-* Insider % from ``ownership_snapshot.insider_pct`` (a stored fraction, in %), read but not shown since #732;
+* shares outstanding (and so % Out) from the shared reader, ``core.ownership.shares_outstanding`` (#646);
+* Insider % is not shown since #732;
 * Price and Price Δ from D01 (``price_bars_daily``) through the K8a windowed read: the last close on or before
   each quarter end;
-* a name with no row shows "—", never 0; Short% is neither read nor shown since #732 (owner, 12 Nov 2026);
+* a name with no row shows "—", never 0; Short% is shown again, from FINRA's settlement (#576), and tested in its own file;
 * ``START_QUARTER`` is the engine's constant and the empty-state colspan is the header's column count.
 
 Offline; temp stores.
@@ -128,7 +127,6 @@ def test_a_name_with_no_row_shows_a_dash_never_zero(rawstore_tmp_db):
         assert cells[col][0] == "—" and cells[col][1] is None, col
 
 
-# ── Short % and Insider % are off the board (#732, owner 12 Nov 2026: both read old tables) ──────────────────
 
 
 

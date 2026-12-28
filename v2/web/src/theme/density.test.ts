@@ -1,4 +1,7 @@
 /** @vitest-environment jsdom */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { applyStoredDensity, DENSITY_KEY, densityOf, ROW_PX, setDensity } from './density';
@@ -29,6 +32,8 @@ describe('row density', () => {
   });
 
   it('keeps the row heights of the token file', () => {
-    expect(ROW_PX).toEqual({ wide: 44, normal: 36, tight: 28 });
+    const css = readFileSync(join(import.meta.dirname, 'tokens.css'), 'utf8');
+    const row = (selector: string) => Number(css.split(`${selector}{`)[1]?.match(/--row:(\d+)px/)?.[1]);
+    expect(ROW_PX).toEqual({ wide: row(':root[data-density="wide"]'), normal: row(':root'), tight: row(':root[data-density="tight"]') });
   });
 });

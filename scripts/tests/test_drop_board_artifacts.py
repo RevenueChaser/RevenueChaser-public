@@ -35,10 +35,10 @@ def _write_board(html: Path) -> list[Path]:
 
 
 def test_earnings_radar_is_kept_because_only_a_fetch_rebuilds_it():
-    """Its page is the one artifact in the set that a plain load cannot replace without a provider call.
+    """Its page is the one artifact in the set that a plain load cannot replace.
 
     ``view()`` has no store-only branch for it (it is absent from ``_STORE_REFRESHABLE``), so a dropped page
-    serves the "no data yet" state until someone presses Fetch, which calls Unusual Whales.
+    serves the "no data yet" state until someone presses Fetch, which scores again from the store (#1860).
     """
     assert "module_earnings_radar" not in mod.droppable_boards()
     assert "module_earnings_radar" in mod.kept_boards()

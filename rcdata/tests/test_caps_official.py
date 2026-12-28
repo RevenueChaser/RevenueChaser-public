@@ -1,6 +1,6 @@
 """Master plan Order 5, rule 3: ``rcdata/caps.py`` holds only the providers' published limits, each with its source.
 
-Day caps are only the quotas published per day (UW, Alpha Vantage); every other published limit is a request window,
+Day caps are only the quotas published per day (Alpha Vantage); every other published limit is a request window,
 enforced by ``base.Pacer``. A provider with no published limit gets no number at all.
 """
 from __future__ import annotations

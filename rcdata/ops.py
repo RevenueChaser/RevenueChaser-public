@@ -1582,15 +1582,23 @@ def runs_between(start: float, end: float) -> list[dict]:
 @_routed
 def builder_runs_since(since: float) -> list[dict]:
     """The builder's **finished** runs that started at or after ``since``, oldest first: ``dataset``,
-    ``started_at``, ``finished_at``, ``status``, ``error``.
+    ``started_at``, ``finished_at``, ``status``, ``error``, and ``note``, what the run said of itself (why it skipped).
 
     ``dataset IS NOT NULL`` keeps it the builder's, as ``runs_between`` does: since #136 a scheduled task's and a
     dashboard job's run has a row here too, named in ``job``. The Welcome board's freshness card rolls these up to
     one row per serving file (#643 PR 6), which is why the error is served with them and a run still going is not.
     """
-    return _select("SELECT dataset, started_at, finished_at, status, error FROM job_runs2 "
+    rows = _select("SELECT dataset, started_at, finished_at, status, error, counts FROM job_runs2 "
                    "WHERE dataset IS NOT NULL AND finished_at IS NOT NULL AND started_at >= ? "
                    "ORDER BY started_at, run_id", (float(since),))
+    return [with_note(r) for r in rows]
+
+
+def with_note(row: dict) -> dict:
+    """``row`` with the ``note`` of its ``counts`` in place of the whole JSON (both ops backends)."""
+    row = dict(row)
+    row["note"] = (_loads(row.pop("counts", None)) or {}).get("note")
+    return row
 
 
 @_routed
@@ -1643,6 +1651,14 @@ def recent_runs(limit: int = 200) -> list[dict]:
         row["params"] = _loads(row.get("params"))
         out.append(row)
     return out
+
+
+@_routed
+def runs_since(since: float) -> list[dict]:
+    """Every writer's runs that started at or after ``since`` (epoch seconds), oldest first, without their blobs:
+    ``run_id``, ``started_at``, ``finished_at``, ``status``. What the Runs tab sums a whole day over (#3050)."""
+    return _select("SELECT run_id, started_at, finished_at, status FROM job_runs2 WHERE started_at >= ? "
+                   "ORDER BY started_at, run_id", (float(since),))
 
 
 @_routed
