@@ -1845,11 +1845,11 @@ class ScreenShotsTest {
 
     private val trendValues = """{"ok":true,"tab":"trend","values":{"NASDAQ:ALDR":{"p3M":12.5,"line":[90,92,91,97,101,103.4]},"NYSE:CASK":{"p3M":-8.1,"line":[22,23,21.5,21,20.6,20.1]},"NYSE:DUNE":{"p3M":3.0,"line":[60,58,57,59,60,61.75]}}}"""
 
-    private fun watchList(watchBody: ByteArray = this.watchBody, tab: String = "price", values: String = trendValues) {
+    private fun watchList(watchBody: ByteArray = this.watchBody, tab: String = "price", values: String = trendValues, at: Long = now) {
         val lines = parseTabValues(values.toByteArray())
         shot {
             WatchListScreen(
-                Snapshot(watchBody, now, checked = true), parseWatchBoard(watchBody), null, lines, emptyList(), now, false, tab,
+                Snapshot(watchBody, at, checked = true), parseWatchBoard(watchBody), null, lines, emptyList(), at, false, tab,
                 {}, {}, {}, {}, { _, _, _, _ -> }, { _, _ -> }, { _, _ -> }, { _, _, _, _ -> }, { _, _ -> },
             )
         }
@@ -1890,6 +1890,21 @@ class ScreenShotsTest {
         )
         watchList()
         compose.onNodeWithText("1.00%").assertExists()
+    }
+
+    /** #3228: while the option flow holds the lines, a row says when its price is from instead of an earlier day's change. */
+    @Test fun watchListHeld() {
+        val ts = Instant.parse("2026-12-10T16:00:00Z").epochSecond
+        QuoteHub.applyFrame(
+            """{"seq":1,"feed":{"state":"live","lines_used":"90","trading_day":true,"closes":${ts + 18_000},"prior":["2026-12-09","2026-12-08"],
+               "not_live":{"CASK":"options flow holds the lines","DUNE":"options flow holds the lines"}},
+               "quotes":{"ALDR":{"last":104.434,"ts":$ts,"seq":1},"DUNE":{"last":62.1,"ts":${ts - 900},"seq":1}}}""",
+        )
+        watchList(watchBody.decodeToString().replace("\"cov\":\"us_equity\",\"last\"", "\"cov\":\"us_equity\",\"day\":\"2026-12-09\",\"last\"").toByteArray(), at = ts * 1000)
+        compose.onNodeWithText("close 9 Dec").assertExists()
+        compose.onNodeWithText("16:45").assertExists()
+        compose.onNodeWithText("−3.25%").assertDoesNotExist()
+        capture()
     }
 
     @Test fun `a watch list sorted by the day's change ends with the name without figures`() {
