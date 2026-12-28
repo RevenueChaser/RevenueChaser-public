@@ -1379,6 +1379,18 @@ MANIFEST: dict[str, dict] = {
         ],
         "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "news", "sources": [],
     },
+    # The second reading of an hour whose late headlines came in after the first (#3044, avo 27 Dec 2026): the same rows
+    # beside ``news_reading``, which keeps what was known at the time. Additive, no ``_SCHEMA_VERSION`` bump.
+    "news_reading_second": {
+        "key": ["window_end", "field"],
+        "columns": [
+            "window_end DOUBLE", "field TEXT", "window_start DOUBLE", "value TEXT", "quote TEXT",
+            "headline_id TEXT", "source TEXT", "published_at DOUBLE", "provider TEXT", "model TEXT",
+            "prompt_version TEXT", "headlines INTEGER", "run_id TEXT", "run_at DOUBLE",
+            "PRIMARY KEY (window_end, field)",
+        ],
+        "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "news", "sources": [],
+    },
     # The sentiment of each News headline (plan v5, avo 12 Dec 2026): positive, neutral or negative; since 13 Dec 2026
     # labelled by the LLM job news.sentiment (module_news/sentiment_llm.py), which leaves the three probabilities
     # empty (the TF-IDF scorer that filled them was removed). One row per headline: a new model re-scores in place

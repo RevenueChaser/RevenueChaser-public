@@ -425,7 +425,7 @@ REGISTRY: tuple[AutomationEntry, ...] = (
     AutomationEntry(
         name="RC-News-Reading-Hourly", label="News reading (hourly)",
         args=("-m", "revenuechaser.scripts.board_fetch", "news-reading"), time="00:20", hourly=True,
-        unit_name="life-rc-fetch-news-reading", tables_written=("news_reading",),
+        unit_name="life-rc-fetch-news-reading", tables_written=("news_reading", "news_reading_second"),
         description="The News board's reading of the headline flow (#1234): every hour at :20 the EVREN model "
                     "reads the clock hour that has just finished and its reading is written to "
                     "boards/news.duckdb as fixed-schema fields (module_news/reading.FIELDS), each field carrying "
@@ -433,7 +433,8 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "source is dropped, not stored. One call an hour and no fee: the writer is EVREN "
                     "(core/llm_jobs job news.reading), and the pass refuses to run at all on a paid writer "
                     "unless it is started with paid=1, because an hourly pass is a standing cost. An hour with "
-                    "no stored headline asks nothing. Store-only otherwise: the headlines come from the board's "
+                    "no stored headline asks nothing. An hour that got enough late headlines is read once more, four "
+                    "hours after it ended, into a table of its own (#3044). Store-only otherwise: the headlines come from the board's "
                     "own 5-minute passes and no provider is fetched. The pass runs in the dashboard "
                     "(POST /run/news_reading, the one writer): the task only queues it and waits; with the "
                     "dashboard down it exits 1.",

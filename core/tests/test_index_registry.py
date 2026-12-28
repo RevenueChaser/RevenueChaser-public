@@ -107,6 +107,15 @@ def test_annotate_cards_sets_index():
     assert cards[1]["index"] == []
 
 
+def test_a_company_has_the_indexes_of_all_its_share_classes_once_each():
+    """#3053: Berkshire's row is BRK-A, in no index; the S&P 500 holds BRK-B."""
+    fields = {"BRK-A": {"index": []}, "BRK-B": {"index": ["S&P 500", "Russell 1000"]},
+              "GOOG": {"index": ["S&P 500", "Russell 1000"]}, "GOOGL": {"index": ["S&P 500", "Russell 1000"]}}
+    assert ir.of_all_classes("BRK-A", ["BRK-B"], fields) == ["S&P 500", "Russell 1000"]
+    assert ir.of_all_classes("GOOGL", ["GOOG"], fields) == ["S&P 500", "Russell 1000"]
+    assert ir.of_all_classes("NONE", [], fields) == []
+
+
 def test_save_and_load_index(rawstore_tmp_db):
     """Since #642 PR 6 ``load_index`` is the spine's membership; this store holds no ``dow`` rows, so it is None."""
     universe_store.membership("sp500", {"AAPL", "MSFT"})

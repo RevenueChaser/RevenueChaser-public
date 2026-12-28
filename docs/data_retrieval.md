@@ -368,8 +368,10 @@ hourly reading is written by the dashboard job `news_reading` (`module_news/read
 this server only reads what it stored.
 
 **`GET /api/news/reading`** (#1234) serves that reading: `hours` back from now (1 to 744, default 24), newest
-hour first, one object a window with `window_start`, `window_end`, `provider`, `model`, `headlines` and
-`fields`. A field is `{value, quote, headline_id, source, published_at}`: `quote` is the headline's own words,
+hour first, one object a window with `window_start`, `window_end`, `provider`, `model`, `headlines` (the number
+read), `headlines_now` (the number the hour holds now), `fields` and `first`. An hour that got at least 3 and 25 %
+more headlines by four hours after its end is read once more (#3044): the window is then the second reading, and
+`first` holds the earlier one as it was, with its own `headlines` and `run_at`; `first` is null otherwise. A field is `{value, quote, headline_id, source, published_at}`: `quote` is the headline's own words,
 and a field the model could not source is absent rather than unsourced. Read-only, no `X-RC-Panel` header. The
 pass that writes it is `POST /run/news_reading` (queued hourly at :20 by `RC-News-Reading-Hourly`); `paid=1` on
 that request is the only way a paid writer is ever asked, and it is avo's own word, never a default.
