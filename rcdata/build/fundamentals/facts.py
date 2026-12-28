@@ -747,6 +747,8 @@ def _ytd_rows(quarterly: list[dict], index: _Index, counts: dict) -> list[dict]:
             if len(held) >= months // 3:
                 continue
             concepts, unit = sec_edgar.CONCEPTS[field]
+            if field == "revenue" and rec.get("revenue_regulated"):
+                concepts = [sec_edgar._REGULATED_REVENUE]
             # The fact itself (Gemini review of #2099): its own span, the tag whose value it is, never another tag's
             # filing or a span merely ending that day.
             spans = [(c, start, end) for c in concepts if (c, start, end) in index.at_span]
