@@ -191,9 +191,16 @@ def _os_lock_is_taken(path: Path) -> bool:
     """True when a holder has ``path``'s OS lock. Tries it and releases it at once; writes nothing.
 
     A try the platform refuses is a held lock (``_taken_error``), never "no holder", and nothing here raises.
+    On a read-only mount (a check that runs boxed in) the file is opened for reading: ``flock`` needs no more, and it
+    is the same file, so a lock held outside the box is still seen (#3290).
     """
     try:
-        fd = os.open(path, os.O_RDWR)
+        try:
+            fd = os.open(path, os.O_RDWR)
+        except OSError as exc:
+            if exc.errno != errno.EROFS:
+                raise
+            fd = os.open(path, os.O_RDONLY)
     except OSError as exc:                              # ENOENT: gone; anything else: it cannot be tried
         return _taken_error(exc)
     try:
