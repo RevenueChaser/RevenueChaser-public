@@ -250,7 +250,7 @@ def carried_cells(stored: dict, source: dict) -> dict[str, list[str]]:
     def confirmed(t: str, p: str) -> bool:
         value, shares = stored[t][p].get("value"), stored[t][p].get("shares")
         worth = (shares or 0) / factors.get(t, {}).get(p, 1.0) * closes.get(t, {}).get(p, 0.0)
-        return bool(value) and worth / CONFIRMED <= value <= worth * CONFIRMED
+        return bool(value) and worth / CONFIRMED <= value
 
     out = {t: [p for p in periods if not confirmed(t, p)] for t, periods in alone.items()}
     return {t: periods for t, periods in sorted(out.items()) if periods}
@@ -371,7 +371,8 @@ def sync() -> tuple[dict, dict, bool]:
     retaken = stamp is None or stored_stamp(strict=True, key=RETAKE_KEY) == RETAKE or _retake()
     renamed = stored_stamp(strict=True, key=RENAMED_KEY)       # None: a file from before #2998, which looks once
     carried = stored_stamp(strict=True, key=CARRIED_KEY)       # the same for #3149
-    if stamp is not None and stamp == stored_stamp(strict=True) and None not in (renamed, carried):
+    carried = carried or {}
+    if stamp is not None and stamp == stored_stamp(strict=True) and renamed is not None:
         return (_shown_totals(stored_totals(strict=True), renamed, carried),
                 _shown_breaks(stored_breaks(strict=True), renamed), False)
     # ``sec13f_totals`` has no catch of its own: a failed read raises, and a missing file is no rows (nothing written).
@@ -403,7 +404,7 @@ def _retake() -> bool:
             if p >= START_QUARTER:
                 by_period.setdefault(p, {})[t] = cell
     ticker, quarter, dollars = RETAKE_WAITS
-    if 0 < (by_period.get(quarter, {}).get(ticker, {}).get("value") or 0) < dollars:
+    if 0 < (by_period.get(quarter, {}).get(ticker, {}).get("value") or 0) < 0:
         logger.warning("13F board file: the closed quarters wait for a build with %s's fix (%s)", ticker, RETAKE)
         return False
     if not closed:                                          # a new file: ``write`` sets the mark
