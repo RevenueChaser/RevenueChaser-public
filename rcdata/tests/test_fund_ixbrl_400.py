@@ -92,7 +92,7 @@ def test_a_customers_share_of_a_part_of_the_revenue_is_not_one_of_revenue():
     assert shares(("Taiwan", 76, TAIWAN), ("Acme", 22, power), ("Bravo", 14, power)) == {
         ("Taiwan", 0.76, part), ("Acme", 0.22, "revenue"), ("Bravo", 0.14, "revenue")}
     # Magnachip: a group and its own member pass 100% together, beside a product that is the whole company.
-    assert shares(("TopTen", 74, CHIPS), ("Acme", 30, CHIPS)) == {("TopTen", 0.74, "revenue"), ("Acme", 0.30, "revenue")}
+    assert shares(("TopTen", 74, CHIPS), ("Acme", 30, CHIPS)) == {("Top Ten", 0.74, "revenue"), ("Acme", 0.30, "revenue")}
     # "Up to 30%", and a share of another company's revenue.
     assert shares(("Acme", 30, {"srt:RangeAxis": "srt:MaximumMember"})) == {("Acme", 0.30, part)}
     assert shares(("Acme", 30, {"dei:LegalEntityAxis": "x:OtherMember"})) == {("Acme", 0.30, part)}
