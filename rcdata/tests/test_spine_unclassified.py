@@ -16,7 +16,7 @@ from revenuechaser.rcdata.build.spine import security
 
 from . import spine_fixture as fx
 from .test_spine_security import run_all
-from .test_spine_spac_sic_240 import _sec, built_with  # noqa: F401 - the fixture build with one SIC replaced
+from .test_spine_spac_sic_240 import _filing_list, _sec, built_with  # noqa: F401 - the build with one SIC replaced
 
 MSFT_GICS = {"gsector": "45", "ggroup": "4510"}
 
@@ -103,7 +103,7 @@ def no_cna_gics(monkeypatch):
     monkeypatch.setattr(fx, "HGIC", [g for g in fx.HGIC if g["gvkey"] != "002968"])
 
 
-def test_the_build_gives_a_linked_name_with_no_gics_its_sic_sector(no_cna_gics, built_with):
+def test_the_build_leaves_a_linked_name_whose_sic_code_is_not_in_the_table_unclassified(no_cna_gics, built_with):
     built_with("002968", "6331")                        # CNA, with its GICS row taken away: insurance carriers
     built = _sec("CNA")
     assert (built["sector"], built["gics_source"]) == (UNCLASSIFIED, None)   # 6331 is not in the table
@@ -120,7 +120,41 @@ def test_the_build_writes_the_sic_sector_and_source(no_cna_gics, monkeypatch, bu
 def test_the_build_puts_a_shell_in_the_shell_bucket(no_cna_gics, built_with):
     built_with("002968", "9995")
     built = _sec("CNA")
-    assert (built["sector"], built["gics_source"], built["tier"]) == (SHELL_SPAC, "sic", "A")
+    assert (built["sector"], built["gics_source"], built["tier"]) == (SHELL_SPAC, "sic", "B")
+
+
+@pytest.mark.parametrize("sec_sic, sector, source", [("2834", "Healthcare", "sec_sic"), ("5900", UNCLASSIFIED, None)])
+def test_a_former_shell_takes_the_secs_sector_not_the_shell_bucket(no_cna_gics, built_with, sec_sic, sector, source):
+    """#3080: a company that has filed item 5.06, with an SEC code that has a sector in our table (2834) or none (5900)."""
+    path = _filing_list("8-K", "5.06")
+    _sec_header(str(int(path.parent.name[4:])), sec_sic)
+    built_with("002968", "9995")
+    first = _sec("CNA")
+    path.unlink()                                       # its list goes missing: type and sector still say the same
+    assert run_all("2026-10-28", names=[security.NAME])[0]["result"] in ("changed", "unchanged")
+    for built in (first, _sec("CNA")):
+        assert (built["sector"], built["gics_source"], built["security_type"], built["sic"]) == (
+            sector, source, "common", "9995")
+
+
+def test_a_shell_with_no_stored_list_stays_in_the_shell_bucket(no_cna_gics, built_with):
+    path = _filing_list("8-K", "5.06")
+    _sec_header(str(int(path.parent.name[4:])), "2834")
+    path.unlink()
+    built_with("002968", "9995")
+    assert (_sec("CNA")["sector"], _sec("CNA")["security_type"]) == (SHELL_SPAC, "spac")
+
+
+def test_a_shell_the_old_rule_took_for_common_stock_is_a_spac_again(no_cna_gics, built_with, monkeypatch):
+    """A blank check over the counter, with no stored list: the live spine says common under 9995 with the
+    shell sector, so no 5.06 was ever read for it. Only a company that left the shell bucket is remembered."""
+    built_with("002968", "9995")
+    cik, real = _sec("CNA")["cik"], security.stage.live_rows
+    monkeypatch.setattr(security.stage, "live_rows", lambda table, columns: (
+        [{"cik": cik, "security_type": "common", "sic": "9995", "sector": SHELL_SPAC}]
+        if table == "security" and "sic" in columns else real(table, columns)))
+    assert run_all("2026-10-28", names=[security.NAME])[0]["result"] in ("changed", "unchanged")
+    assert (_sec("CNA")["sector"], _sec("CNA")["security_type"]) == (SHELL_SPAC, "spac")
 
 
 def _sec_header(cik: str, sic: str) -> None:

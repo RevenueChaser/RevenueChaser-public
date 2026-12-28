@@ -187,7 +187,7 @@ describe('the four settings', () => {
     press('Off');
     await waitFor(() => expect(container.querySelector('[data-rc="co-computing"]')?.textContent).toContain('Stocks · Off · 1d · 1y · queued'));
     expect(container.querySelector('.rc-co-table')?.getAttribute('data-busy')).toBe('true');
-    press('Medium 6 groups'); // Detail is free meanwhile, and what is chosen stays
+    press('Medium 5 groups'); // Detail is free meanwhile, and what is chosen stays
     expect(screen.getByRole('button', { name: 'ETFs' }).getAttribute('aria-disabled')).toBe('true');
     await waitFor(() => expect(labels(container)).toEqual(['Cluster 1', 'Cluster 2', 'Cluster 3']), { timeout: 10_000 });
     expect(window.location.search).toContain('level=1&u=stock&m=off&h=1&w=252');
@@ -273,9 +273,9 @@ describe('the groups', () => {
   it('Detail shows the count of each level and stays in the address (CO2e)', async () => {
     const { container } = open();
     await loaded();
-    expect([...screen.getByRole('group', { name: 'Detail' }).querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Coarse 3 groups', 'Medium 6 groups', 'Fine 6 groups']);
-    press('Medium 6 groups');
-    expect(labels(container)).toHaveLength(5);
+    expect([...screen.getByRole('group', { name: 'Detail' }).querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Coarse 3 groups', 'Medium 5 groups', 'Fine 4 groups']);
+    press('Medium 5 groups');
+    expect(labels(container)).toHaveLength(5); // the button and the list agree (#3074)
     expect(window.location.search).toContain('level=1');
   });
 

@@ -23,6 +23,7 @@ GICS_SECTOR_MAP = {
     "Utilities": "C6_energy_utilities",
     "Basic Materials": "C6_energy_utilities",
 }
+_CLUSTER_BY_SECTOR = {name.lower(): cluster for name, cluster in GICS_SECTOR_MAP.items()}   # one answer in any spelling (#3076)
 
 # Industry-text keyword matching (fallback when sector alone doesn't match)
 GICS_C1_KEYWORDS = {"software", "internet", "data processing", "cloud", "saas", "it services", "information technology"}
@@ -60,8 +61,8 @@ def classify_ticker(
     combined = sec_lower + " " + ind_lower
 
     # 1. Direct sector → cluster mapping
-    if sector in GICS_SECTOR_MAP:
-        mapped = GICS_SECTOR_MAP[sector]
+    mapped = _CLUSTER_BY_SECTOR.get(sec_lower)
+    if mapped:
         # Hardware/semis detected by industry override 'all Technology = SaaS':
         # NVDA/AAPL/AVGO/MU are not software just because their sector is Technology.
         if mapped == "C1_saas" and any(kw in combined for kw in SEMI_HARDWARE_HINTS):
@@ -80,20 +81,6 @@ def classify_ticker(
     ]:
         if any(kw in combined for kw in keyword):
             return cluster
-
-    # 3. Sector-level broad match (Morningstar names only)
-    if sec_lower == "technology":
-        return "C1_saas"
-    if sec_lower in {"financial services", "real estate"}:
-        return "C3_fintech_lending"
-    if sec_lower in {"consumer cyclical", "consumer defensive"}:
-        return "C5_marketplace_consumer"
-    if sec_lower in {"industrials", "basic materials"}:
-        return "C2_hardware"
-    if sec_lower in {"energy", "utilities"}:
-        return "C6_energy_utilities"
-    if sec_lower == "healthcare":
-        return "C7_healthcare"
 
     return "unmapped"
 

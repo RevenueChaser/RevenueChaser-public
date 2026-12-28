@@ -26,4 +26,6 @@ from revenuechaser.module_value_chain import __main__ as cli
 def test_the_help_warns_about_sec_requests(capsys):
     with pytest.raises(SystemExit):
         cli.main(["--help"])
-    assert "Makes SEC requests for these names" in " ".join(capsys.readouterr().out.split())
+    out = " ".join(capsys.readouterr().out.split())
+    assert "makes SEC requests for these names only off the SEC layer" in out
+    assert "rebuilds no links" in out and "rebuilds the Value Chain edges" not in out      # --fetch never did (#3078)

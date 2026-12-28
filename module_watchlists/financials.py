@@ -6,12 +6,19 @@ is worked out from what this repository already holds, through the read layer on
 - **Revenue** and **EPS** come from the fundamentals layer (``core/fundamentals_layer``, the SEC's statements). The
   trailing twelve months where the newest 10-Q follows the fiscal year (``core/trailing_year``, the same rule the
   Fundamentals and Asymmetric Growth boards use), the newest fiscal year otherwise. The basis rides the row
-  (``fb``: ``TTM`` or ``FY``, and the period end), so a reader can tell which one a number is.
-- **EPS on the trailing year** is the trailing net income over the newest quarter's diluted share count. EPS is not
-  additive (``rcdata/build/fundamentals/facts.py``), so a year to date of it cannot be differenced the way a
-  revenue can. On the fiscal year it is the filer's own diluted EPS, or the same quotient when the filer tags none.
+  (``fb``: ``TTM`` or ``FY``, and the period end), so a reader can tell which one a number is. The revenue's trailing
+  year does not hang on net income: where a quarter's net income or share count is missing and no trailing EPS can be
+  worked out, the fiscal year's EPS stands beside it, and ``fb`` names both periods (#2981). Where the fiscal year's
+  revenue and its quarters differ by more than 2 % (a business sold, a year filed again), a sum would mix the two, so
+  the fiscal year's revenue stands, beside the trailing EPS, unless the gap is under 2 % of the trailing year (#3212).
+- **EPS** is the diluted EPS the company files, which is after preferred dividends. On the trailing year the filed
+  figures are rolled forward: the fiscal year's EPS, plus this year's filed quarters, minus the same quarters of last
+  year, each on today's share basis (avo's choice, 27 Dec 2026; #3056). EPS does not add up exactly over quarters
+  (the share count moves), so the sum is close to a filed trailing year and not equal to it.
+- **Where a filed figure is missing**, EPS is net income over diluted shares: the trailing net income over the newest
+  quarter's count, or the fiscal year's own two. That is before preferred dividends, and ``fb`` says so.
   A filer that tags no diluted count (Exxon Mobil since 2013) is divided by its basic one, when that count gives the
-  quarter's own diluted EPS back: a count of another share class or in another unit does not, and gives no EPS.
+  quarter's own diluted EPS back: a count of another share class or in another unit does not, and gives no trailing EPS.
 - **P/E** is the newest close over that EPS, with the EPS put on today's share basis by the splits after its filing.
   A loss gives no P/E ("—"), as TradingView shows it.
 - **An ADR has neither EPS nor P/E** (``board._financials``): the store's EPS is per ordinary share, its price is the
@@ -34,6 +41,8 @@ from revenuechaser.core import trailing_year
 #: The flows the trailing year must carry, and the balance figure the EPS quotient divides by.
 TTM_FLOWS = ("revenue", "net_income")
 TTM_BALANCE = ("diluted_shares",)
+#: What ``fb`` adds when the EPS is a quotient of net income and not the filed figures (#3056).
+BEFORE_PREFERRED = "; EPS is before preferred dividends"
 #: How far back a dividend counts: one year of ex-dates.
 DIVIDEND_DAYS = 365
 #: How far the quarter's net income over its basic count may lie from the diluted EPS the filer tagged for that quarter:
@@ -75,9 +84,41 @@ def _shares(quarter: dict) -> tuple[float | None, str | None]:
     return _f(quarter.get("basic_shares")), filed.get("basic_shares")
 
 
+def _filed_day(rec: dict) -> str | None:
+    """The day ``rec``'s EPS was filed. The layer keeps none for EPS itself; it came in the same filing as the share
+    count and net income."""
+    filed = rec.get("filed") or {}
+    day = filed.get("diluted_shares") or filed.get("net_income")
+    return str(day)[:10] if day else None
+
+
+def _rolled(year: dict, quarterly: list[dict], ttm: dict) -> list[tuple[float, str]] | None:
+    """The filed EPS figures that make the trailing year, ``[(signed EPS, the day it was filed)]``: the fiscal year,
+    plus the quarters after it, minus the same quarters one year earlier. None when a figure or its day is missing:
+    without the day a split between two of them cannot be seen."""
+    def of(rec: dict | None, sign: int) -> tuple[float, str] | None:
+        if rec is None or "eps_diluted" in (rec.get("preliminary") or ()):
+            return None
+        eps, day = _f(rec.get("eps_diluted")), _filed_day(rec)
+        return None if eps is None or day is None else (sign * eps, day)
+
+    year_end, end = str((year.get("period_ends") or {}).get("revenue"))[:10], str(ttm["period"])[:10]
+    parts, news = [of(year, 1)], [q for q in quarterly if year_end < str(q.get("period"))[:10] <= end]
+    if len(news) != ttm["months"] // 3:
+        return None
+    for q in news:
+        low, high = trailing_year.YEAR_DAYS
+        before = next((p for p in quarterly
+                       if low <= (_day(q["period"]) - (_day(p.get("period")) or date.max)).days <= high), None)
+        parts += [of(q, 1), of(before, -1)]
+    return None if None in parts else parts
+
+
 def statements(annual: list[dict], quarterly: list[dict]) -> dict:
     """``{rev, eps, fb, basis}`` of one company: the trailing year where the layer gives one, else its newest fiscal
-    year. ``basis`` is the ISO day the EPS share count was filed, None when not known.
+    year; the revenue and the EPS each by themselves (#2981). ``basis`` is the ISO day the EPS share count was filed,
+    None when not known. An EPS rolled from several filings also has ``parts`` (``_rolled``), and its
+    ``basis`` is the oldest of their days.
 
     ``annual`` and ``quarterly`` are ``core.fundamentals_layer.records_many``'s, oldest first. A company with no
     annual record gives no numbers at all, never a quarter's figure dressed as a year's.
@@ -85,23 +126,36 @@ def statements(annual: list[dict], quarterly: list[dict]) -> dict:
     if not annual:
         return {"rev": None, "eps": None, "fb": None, "basis": None}
     newest = annual[-1]
-    ttm = trailing_year.trailing_year(annual, quarterly, len(annual) - 1, TTM_FLOWS, TTM_BALANCE)
+    rev, fb, last = _f(newest.get("revenue")), f"FY{newest.get('fiscal_year')}", len(annual) - 1
+    # None for a year its quarters contradict (C15): Starz's was filed again after its split, its quarters were not.
+    whole = trailing_year.trailing_year(annual, quarterly, last, ("revenue",), whole_years=("revenue",))
+    ttm = trailing_year.trailing_year(annual, quarterly, last, TTM_FLOWS, TTM_BALANCE) or whole
+    if whole is None and ttm is not None and rev:
+        # XTI Aerospace: a gap of 2 % in a tiny year is nothing in a trailing year five times as large.
+        # The four quarters stand for the year to date it is cut by: the layer sums that from them (``_add_ytd``).
+        near = trailing_year.YEAR_TOLERANCE * abs(ttm["revenue"] / rev)
+        whole = ttm if trailing_year.year_adds_up(newest, quarterly, "revenue", tol=near) else None
+    if whole is not None:
+        rev, fb = _f(whole.get("revenue")), f"TTM to {whole['period']}"
     if ttm is not None:
+        trailing = fb if whole is not None else f"{fb}; EPS is TTM to {ttm['period']}"
+        if parts := _rolled(newest, quarterly, ttm):
+            return {"rev": rev, "eps": sum(v for v, _ in parts), "fb": trailing, "basis": min(d for _, d in parts),
+                    "parts": parts}
         quarter = next((q for q in quarterly if str(q.get("period"))[:10] == str(ttm["period"])[:10]), None)
         shares, day = _shares(quarter or {})
-        basis = day or ((quarter or {}).get("filed") or {}).get("net_income")
-        return {"rev": _f(ttm.get("revenue")), "eps": _eps(ttm.get("net_income"), shares),
-                "fb": f"TTM to {ttm['period']}", "basis": str(basis)[:10] if basis else None}
-    eps = _f(newest.get("eps_diluted"))
-    filed = newest.get("filed") or {}
-    if eps is not None:
-        # The layer keeps no filing day for EPS itself; it came in the same 10-K as the share count and net income.
-        basis = filed.get("eps_diluted") or filed.get("diluted_shares") or filed.get("net_income")
-    else:
+        eps = _eps(ttm.get("net_income"), shares)
+        if eps is not None:
+            basis = day or ((quarter or {}).get("filed") or {}).get("net_income")
+            return {"rev": rev, "eps": eps, "fb": trailing + BEFORE_PREFERRED,
+                    "basis": str(basis)[:10] if basis else None}
+    eps, note = _f(newest.get("eps_diluted")), ""
+    if eps is None:
         eps = _eps(newest.get("net_income"), newest.get("diluted_shares"))
-        basis = filed.get("diluted_shares") or filed.get("net_income")
-    return {"rev": _f(newest.get("revenue")), "eps": eps, "fb": f"FY{newest.get('fiscal_year')}",
-            "basis": str(basis)[:10] if basis else None}
+        note = BEFORE_PREFERRED if eps is not None else ""
+    if whole is not None and eps is not None:
+        fb += f"; EPS is for FY{newest.get('fiscal_year')}"
+    return {"rev": rev, "eps": eps, "fb": fb + note, "basis": _filed_day(newest)}
 
 
 def _day(value) -> date | None:
@@ -191,6 +245,15 @@ def eps_on_today(eps: float | None, basis: str | None, actions: list[dict], toda
         if day is not None and ratio is not None and ratio > 0 and basis_day < day <= today:
             out /= ratio
     return out
+
+
+def found_eps_on_today(found: dict, actions: list[dict], today: date) -> float | None:
+    """The EPS ``statements`` found, on today's share basis: each filed figure of a rolled one by the splits after its
+    own filing, so quarters from before and after a split are summed on one basis."""
+    if found.get("eps") is None:
+        return None
+    parts = found.get("parts") or [(found["eps"], found.get("basis"))]
+    return sum(eps_on_today(eps, day, actions, today) for eps, day in parts)
 
 
 def row(found: dict, price: float | None, dividend: float | None, beta: float | None) -> dict:

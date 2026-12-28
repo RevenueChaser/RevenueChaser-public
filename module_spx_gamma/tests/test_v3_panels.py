@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import pytest
 
-from revenuechaser.module_spx_gamma import normalize as nm
+from revenuechaser.module_spx_gamma import normalize as nm, render, v2_split
 from revenuechaser.module_spx_gamma.vix import vix_term_mode
+
+from .conftest import make_snapshot
 
 
 # ── max pain ──
@@ -78,6 +80,23 @@ def test_realized_vol_spread():
                          "realized_volatility": "0.075686"}]}
     r = nm.normalize_realized_vol(payload)
     assert r["iv_minus_rv"] == pytest.approx(0.045314)
+
+
+def test_iv30_is_the_days_own_and_the_pair_says_its_day():
+    """#3045: UW's newest rows carry no realized vol yet; the 20 Nov page showed the implied vol of 23 Oct as IV30."""
+    rows = [{"date": "2026-10-23", "implied_volatility": "0.155", "realized_volatility": "0.259"},
+            {"date": "2026-11-19", "implied_volatility": "0.300", "realized_volatility": None},
+            {"date": "2026-11-20", "implied_volatility": "0.321", "realized_volatility": None}]
+    snap = make_snapshot()
+    snap["realized_vol"] = nm.normalize_realized_vol({"data": rows})
+    assert next(c for c in render.glance(snap, {})["cells"] if c["label"] == "IV30")["value"] == "32.1%"
+    said = "IV 15.5% (quoted 2026-10-23) · RV 25.9% (the 30 days after it)"
+    assert said in render.render_html(snap)
+    assert said in str(v2_split._volatility(render.build_context(snap)))
+    # a day whose file has no realized vol at all still has its implied vol, and no pair
+    snap["realized_vol"] = nm.normalize_realized_vol({"data": rows[1:]})
+    assert next(c for c in render.glance(snap, {})["cells"] if c["label"] == "IV30")["value"] == "32.1%"
+    assert "Realized vs Implied" not in render.render_html(snap)
 
 
 # ── skew: the twin-block guess is retired; test_skew_f3.py covers the chain-based skew (F3) ──

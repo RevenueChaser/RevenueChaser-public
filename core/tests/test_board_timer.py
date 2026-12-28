@@ -66,9 +66,10 @@ def test_the_spx_gamma_night_says_it_too(ran):
 
 
 def test_the_newest_of_a_boards_timers_is_named(ran):
-    modules = jobs.modules_of("module_news")
+    # No board has two timers since 27 Dec 2026 (#3147), so two boards' jobs stand in for one board's.
+    modules = jobs.modules_of("module_news") | jobs.modules_of("module_comovement")
     names = [e.name for e in A.REGISTRY if not modules.isdisjoint(A.dashboard_job_modules(e))]
-    assert len(names) > 1, "the board has one timer: name another board here"
+    assert len(names) > 1, "one timer: name another board here"
     ran(0, name=names[0], last_run="2026-12-20T08:00:00+00:00")
     ran(0, name=names[1], keep=True)
     assert A.board_timer(modules)["name"] == names[1]

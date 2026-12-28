@@ -91,8 +91,6 @@ _PERIOD_COMPARED = re.compile(r"year[- ](?:over|on)[- ]year|\by/?o/?y\b|sequenti
                               r"(?:(?:fiscal\s+)?(?:19|20)\d{2}|prior|last|year[- ]ago|same)", re.IGNORECASE)
 #: Words that make two amounts a span even behind "from" or a change verb ("anywhere from $50 to $70 million").
 _SPAN = re.compile(r"\b(?:anywhere|somewhere|between|range[sd]?|ranging)\b", re.IGNORECASE)
-#: Period and year labels a point may name without its quote writing them ("Q3", "FY2026", "2026").
-_PERIOD = re.compile(r"\b(?:[QH][1-4]|FY\s?\d{2,4}|CY\s?\d{2,4}|(?:19|20)\d{2})\b", re.IGNORECASE)
 
 
 def system_prompt() -> str:
@@ -199,7 +197,7 @@ def _why_not(item: dict, src: dict[str, tuple[str, str]]) -> str:
         return "a charge is not a one-off gain"
     if item["kind"] == "guide_cut" and _REAFFIRM.search(item["quote"]):
         return "a reaffirmed outlook is not a cut"
-    if not cr.numbers_written(cr.numbers_in(_PERIOD.sub(" ", item.get("point") or "")), item["quote"]):
+    if not cr.numbers_written(cr.numbers_in(cr._PERIOD.sub(" ", item.get("point") or "")), item["quote"]):
         return "a number in the point is not in the quote"
     return ""
 

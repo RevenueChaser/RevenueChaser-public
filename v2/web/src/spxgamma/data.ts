@@ -17,8 +17,8 @@ export type WeekChart = {
 };
 export type MapChart = {
   kind: 'map'; title: string; lines: string[]; lo: number; hi: number; dates: string[]; closes: (number | null)[]; levels: Level[];
-  /** `back`: the zone covers only the last so many sessions; null is the whole window. */
-  zones: { name: string; lo: number; hi: number; tone: Mark; back: number | null }[];
+  /** `back`: the zone covers only the last so many sessions; null is the whole window. `said`: the zone's ends in the legend. */
+  zones: { name: string; lo: number; hi: number; tone: Mark; back: number | null; said: string }[];
 };
 export type Tornado = { kind: 'tornado'; title: string; range: number; strikes: number[]; values: number[]; texts: string[]; levels: Level[]; /** Only a single stock's chart has one. */ unit?: string };
 export type Cumulative = { kind: 'cumulative'; title: string; strikes: number[]; values: number[]; levels: Level[] };
