@@ -319,19 +319,13 @@ class HousePtr:
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         years = [as_of.year - 1, as_of.year] if as_of.month == 1 else [as_of.year]
-        out = []
-        for year in years:
-            try:                                          # only a January may lack its own year's index: not published yet
-                raw = self._year(ctx, year, MAX_PDFS, may_miss=as_of.month == 1 and year == as_of.year)
-            except base.SourceError as e:
-                if not out:
-                    raise
-                # The old year brought something: its raw file reads as unchanged tomorrow, so it is typed now.
-                ctx.notes.append(f"house {year}: no answer ({e}); the rest waits for the next run")
-                break
-            if raw is not None:
-                out.append(raw)
-        return out
+        try:                                              # only a January may lack its own year's index: not published yet
+            return [raw for year in years if (raw := self._year(
+                ctx, year, MAX_PDFS, may_miss=as_of.month == 1 and year == as_of.year)) is not None]
+        except base.SourceError:
+            # What this run stored reads as unchanged the next time, so it is typed although the run fails (#3195).
+            self.to_parquet_all(ctx, [index_path(y) for y in years if index_path(y).exists()])
+            raise
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
         """Every year of the range is typed again from its raw files, new or not: a parser change reaches the

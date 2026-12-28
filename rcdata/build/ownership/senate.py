@@ -280,19 +280,16 @@ class SenatePtr:
 
     def _ask(self, ctx: base.RunContext, years, limit: int | None) -> list[Path]:
         """The years' raw files with something new, in order; a second refusal stops the asking and keeps what the
-        run stored, so the next run goes on from there instead of failing with nothing typed. A year that does
-        not answer at all fails the run, for that is not a check that found nothing (#3195), unless an earlier year
-        brought something: its raw file reads as unchanged tomorrow, so it is typed now or not at all."""
+        run stored, so the next run goes on from there instead of failing with nothing typed. A search that
+        does not answer fails the run: it is not a check that found nothing (#3195)."""
         out = []
         for year in years:
             try:
                 raw = self._year(ctx, year, limit)
-            except base.SourceError as e:
-                refused = isinstance(e, Refused)
-                if not out and (isinstance(e, SearchRefused) or not refused):
-                    raise
-                ctx.notes.append(f"senate {year}: {'refused twice' if refused else 'no answer'} ({e}); the rest waits "
-                                 "for the next run")
+            except SearchRefused:
+                raise
+            except Refused as e:
+                ctx.notes.append(f"senate {year}: refused twice ({e}); the rest waits for the next run")
                 ctx.pending[NAME + ":more"] = True
                 if search_path(year).exists():
                     out.append(search_path(year))
@@ -302,14 +299,26 @@ class SenatePtr:
         return out
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
-        return self._ask(ctx, [as_of.year - 1, as_of.year] if as_of.month == 1 else [as_of.year], MAX_REPORTS)
+        years = [as_of.year - 1, as_of.year] if as_of.month == 1 else [as_of.year]
+        try:
+            return self._ask(ctx, years, MAX_REPORTS)
+        except base.SourceError:
+            self._type_stored(ctx, years)
+            raise
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
         years = range((start or end).year, end.year + 1)
         try:
             self._ask(ctx, years, None)
-        finally:                                    # a refused search still types the years already stored (#1621)
-            self.to_parquet_all(ctx, [search_path(y) for y in years if search_path(y).exists()])
+        except base.SourceError:
+            self._type_stored(ctx, years)
+            raise
+        self._type_stored(ctx, years)
+
+    def _type_stored(self, ctx: base.RunContext, years) -> None:
+        """Type the years' raw files again, new or not. A failed run does it too: what it stored reads as unchanged
+        the next time, so an old year's new report would stay untyped (#3195)."""
+        self.to_parquet_all(ctx, [search_path(y) for y in years if search_path(y).exists()])
 
     def to_parquet(self, ctx: base.RunContext, raw: Path) -> list[Path]:
         return self.to_parquet_all(ctx, [raw])
