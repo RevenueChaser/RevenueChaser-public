@@ -570,6 +570,8 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    that the filer's own EPS, EPS line and group profit contradict together gives way (``_put_right``, #3001).
 #    Of the tags of 14, one that repeats the whole profit is no part (Calumet: the round of 28 Dec 2026 was rolled back
 #    for it), and the periods they open stay empty where the EPS line contradicts the group's profit.
+#    A plain part of 0 gives way to one of them that the EPS line proves (Estee Lauder 2024: 390 m). 14 went back with
+#    that round, 16 was never used, 17 is #3016.
 EXTRACT_VERSION = 18
 
 
