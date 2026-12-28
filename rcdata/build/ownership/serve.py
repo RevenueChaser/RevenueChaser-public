@@ -75,8 +75,9 @@
   which, against a price more than half of the CUSIP's filers agree with:
 
   - *Its quarters before and after*: its count of the CUSIP there, where its line agreed with a price less than
-    ``STEADY`` times away (no split in between). When each such quarter has the count as filed within ``SAME`` and none
-    has VALUE over price, the line is read at its price (AllianceBernstein's KLAC, 2026 Q2: $11.0bn at the quarter
+    ``STEADY`` times away (no split of 2 to 1 or more in between; for a smaller one, or one whose price rose, the count
+    there is read on this quarter's share basis too, #3171). When each such quarter has the count as filed within
+    ``SAME`` and none has VALUE over price, the line is read at its price (AllianceBernstein's KLAC, 2026 Q2: $11.0bn at the quarter
     before's price, $2.3bn). The other way round, the shares are VALUE over price.
   - *The whole report*, where no such quarter is held: a line its price makes worth more than the report has a wrong
     count (Fosun's KKR-PD, 2026 Q3: 50,700,000 shares at $21.3M), in a filer of ``MIN_NAMES`` names whose median ratio
@@ -288,7 +289,7 @@ AGREE_HOLDERS = 25                       # measured: 202 or more for the real ca
 REPEATED = 0.5                           # an amendment with more of a report's lines than this restates it (#2957)
 NEAR = 10.0                              # a count this near the filer's next quarter is the same position
 SAME = 1.25                              # a count this near the filer's own of a quarter beside it is the same (#2959)
-STEADY = 2.0                             # a price that moved less than this to that quarter: no split in between
+STEADY = 2.0                             # a price that moved less than this to that quarter: that quarter can judge
 NEIGHBOUR_DAYS = 100                     # a consensus price is checked against the quarters on either side (#780)
 ROWS_TOP = 50
 DEADLINE_DAYS = 45
@@ -1490,7 +1491,10 @@ class OwnershipServe:
                                  >= greatest({CONSENSUS_FILERS}, floor(count(DISTINCT cik) / 2) + 1)),
                  mine AS (SELECT cik, cusip, sum(shares) AS filed, sum(value) / any_value(px) AS priced FROM g
                           WHERE (cik, cusip) IN (SELECT (cik, cusip) FROM m) GROUP BY ALL),
-                 near AS (SELECT l.cik, l.cusip, l.period, sum(l.shares) AS shares
+                 near AS (SELECT l.cik, l.cusip, l.period, sum(l.shares) AS shares,
+                                 -- its count on this quarter's share basis, were the price step a split (#3171)
+                                 sum(l.shares * CASE WHEN {_near("p.px", "t.px", SAME)} THEN 1 ELSE p.px / t.px END)
+                                     AS turned
                           FROM _long l JOIN mine USING (cik, cusip)
                           JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
                           JOIN _px t ON t.cusip = l.cusip AND t.period = ?
@@ -1498,11 +1502,13 @@ class OwnershipServe:
                           WHERE l.period IN ({before}, {after}) AND l.shares > 0 AND {_near("p.px", "t.px", STEADY)}
                             AND l.value_usd * coalesce(x.factor, 1.0) / l.shares / p.px
                                 BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} GROUP BY ALL),
-                 seen AS (SELECT cik, cusip, bool_and({_near("priced", "n.shares", SAME)}) AS all_priced,
-                                 bool_or({_near("priced", "n.shares", SAME)}) AS any_priced,
-                                 bool_and({_near("filed", "n.shares", SAME)}) AS all_filed,
-                                 bool_or({_near("filed", "n.shares", SAME)}) AS any_filed
-                          FROM mine JOIN near n USING (cik, cusip) GROUP BY ALL),
+                 fits AS (SELECT cik, cusip,
+                                 {_near("priced", "n.shares", SAME)} OR {_near("priced", "n.turned", SAME)} AS by_price,
+                                 {_near("filed", "n.shares", SAME)} OR {_near("filed", "n.turned", SAME)} AS as_filed
+                          FROM mine JOIN near n USING (cik, cusip)),
+                 seen AS (SELECT cik, cusip, bool_and(by_price) AS all_priced, bool_or(by_price) AS any_priced,
+                                 bool_and(as_filed) AS all_filed, bool_or(as_filed) AS any_filed
+                          FROM fits GROUP BY ALL),
                  book AS (SELECT l.cik, max(l.cover_value * coalesce(x.factor, 1.0)) AS cover,
                                  sum(l.value_usd * coalesce(x.factor, 1.0)) AS value
                           FROM _long l LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
