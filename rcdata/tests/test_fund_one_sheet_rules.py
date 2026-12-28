@@ -50,14 +50,21 @@ def test_a_quarters_lone_note_issue_is_not_the_debt_and_the_year_ends_quarter_ta
     assert _borrower(777)[("total_debt", "quarterly", "2026-11-30")]["value"] == 777
 
 
-def test_a_year_end_quarters_larger_total_is_not_replaced_by_the_years_part_of_it():
+def test_a_year_end_quarters_larger_total_is_the_years_too():
     # Host Hotels 2025: the 10-K tags one long-term line of 1,274 m; the quarter's own whole line says 5,077 m.
-    def quarter(whole):
+    def totals(whole, before=None):
         year, q4, day = ("K25", "2026-02-20", "10-K", "FY"), ("Q26", "2026-05-05", "10-Q", "Q1"), "2025-12-31"
-        return _rows({"Assets": [_at(13_000, day, *year), _at(13_000, day, *q4)], "LongTermDebt": [_at(1_274, day, *year)],
-                      "SeniorNotes": [_at(whole, day, *q4)]})[("total_debt", "quarterly", day)]["value"]
-    assert quarter(5_077) == 5_077
-    assert quarter(900) == 1_274
+        last = [_at(before, "2024-12-31", "K24", "2025-02-20", "10-K", "FY")] if before else []
+        rows = _rows({"Assets": [_at(13_000, day, *year), _at(13_000, day, *q4), *({**f, "val": 12_000} for f in last)],
+                      "LongTermDebt": [_at(1_274, day, *year), *last], "SeniorNotes": [_at(whole, day, *q4)]})
+        found = [rows[("total_debt", kind, day)] for kind in ("quarterly", "annual")]
+        assert [r["fiscal_year"] for r in found] == [None, 2025]
+        return [r["value"] for r in found]
+    assert totals(5_077) == [5_077, 5_077]
+    assert totals(900) == [1_274, 1_274]
+    assert totals(1_350) == [1_350, 1_274], "a few per cent more are the discount or the fees, not another line"
+    # #2978: twice as much a year before is no reason to serve the smaller of the two totals of this day.
+    assert totals(5_077, before=11_000) == [5_077, 5_077]
 
 
 def test_long_term_notes_and_loans_are_the_debt_where_no_mapped_line_is_and_never_a_banks_loans_given():
@@ -277,6 +284,32 @@ def test_a_year_the_10_k_dates_as_its_last_quarter_becomes_the_year():
     # GoHealth 2019: no figure of the short span is the year's own, so a large last quarter stays a quarter.
     assert without_twins[("revenue", "quarterly", "2025-12-31")]["value"] == 21_865
     assert ("revenue", "annual", "2025-12-31") not in without_twins
+
+
+def test_the_next_10_k_does_not_make_the_whole_year_the_last_quarter_again():
+    """#2978: the 10-K for 2026 gives 2025 the right dates, a little restated, so the misdated figure is one too many. The
+    research cost of the same span is a quarter's: far from the year another report gives."""
+    wrong, restated, research = "2025-10-01", 21_900, "ResearchAndDevelopmentExpense"
+    ebit = [_q(1_717, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"), _year(2_110, 2025, start=wrong),
+            _year(2_110, 2025)]
+    rows = _rows({"OperatingIncomeLoss": ebit, "NetIncomeLoss": ebit,
+                  "Revenues": [_q(16_217, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"),
+                               _year(21_865, 2025, start=wrong), _year(restated, 2025, "K2026", filed="2027-02-20")],
+                  research: [_year(110, 2025, start=wrong), _year(450, 2025, "K2026", filed="2027-02-20")]})
+    assert rows[("revenue", "annual", "2025-12-31")]["value"] == restated
+    assert rows[("revenue", "quarterly", "2025-12-31")]["value"] == 5_683
+    assert rows[("rd_expense", "quarterly", "2025-12-31")]["value"] == 110
+
+
+def test_what_happened_only_in_the_last_quarter_is_no_proof_of_a_wrong_date():
+    """#2978: a buyback and a dividend of the last quarter are also the year's. With nothing for the nine months before,
+    the two say nothing of the dates."""
+    late = {"PaymentsForRepurchaseOfCommonStock": 500, "PaymentsOfDividendsCommonStock": 200}
+    tags = {t: [_year(v, 2025), _year(v, 2025, start="2025-10-01")] for t, v in late.items()}
+    tags["Revenues"] = [_q(900, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"), _year(1_200, 2025)]
+    rows = _rows(tags)
+    assert rows[("share_repurchases", "quarterly", "2025-12-31")]["value"] == 500
+    assert rows[("revenue", "quarterly", "2025-12-31")]["value"] == 300
 
 
 # ── #2992: a side line tagged as Revenues ───────────────────────────────────────────────────────────────────────

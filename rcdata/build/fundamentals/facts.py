@@ -507,19 +507,28 @@ def _date_the_year(facts: dict) -> dict:
 
     L3Harris' 10-K for 2025 gives the year's revenue of 21,865 m the span 4 Oct 2025 to 2 Jan 2026, so a quarter of 21.9
     bn was served and no year. The report itself proves it: over that short span at least two of its tags give exactly
-    their own twelve-month figure, and none gives another one. In such a span a fact whose tag has no twelve-month fact
-    for that day in any report gets the year's start, one its own report also gives for twelve months is dropped, and any
-    other is left alone. Counted on 6,435 filers, 25 Dec 2026: 31 facts of 10 filers dated, 128 of 42 dropped. A size test
-    (nine months plus one quarter) was turned down: it also takes a large last quarter for a year (GoHealth 2019)."""
+    their own twelve-month figure, and none gives another one. One of them must have a figure for the nine months before
+    (#2978): what happened only in the last quarter is the same in both too (GameStop's write-offs of 2011), and so is
+    all of a company that began in it (MPLX 2012). In such a span a fact whose tag has no twelve-month fact for that day
+    in any report gets the year's start, and one its own report also gives for twelve months is dropped. So is one another
+    report gives for the year, nearer to that figure than to a quarter of it: the next 10-K repeats L3Harris' year with
+    the right dates, and the whole year would be its last quarter again. Counted on 6,435 filers, 25 Dec 2026, before the
+    nine months were asked: 31 facts of 10 filers dated, 128 of 42 dropped. A size test (nine months plus one quarter)
+    was turned down: it also takes a large last quarter for a year (GoHealth 2019)."""
     gaap = (facts.get("facts") or {}).get("us-gaap") or {}
     short: dict[tuple, dict[tuple, float]] = {}      # (accn, start, end) -> {(tag, unit): value}
     year: dict[tuple, dict[tuple, tuple[float, str]]] = {}      # (accn, end) -> {(tag, unit): (value, start)}
+    nine: dict[tuple, list[tuple[str, str]]] = {}      # (tag, unit) -> the nine-month spans with a figure
     for tag, body in gaap.items():
         for unit, items in ((body or {}).get("units") or {}).items():
             for f in items or []:
-                if not f.get("start") or not f.get("end") or f.get("form") not in sec_edgar._ANNUAL_FORMS:
+                if not f.get("start") or not f.get("end"):
                     continue
                 days = sec_edgar._span_days(f["start"], f["end"])
+                if f.get("val") and days is not None and sec_edgar._months_of(days) == 9:
+                    nine.setdefault((tag, unit), []).append((f["start"], f["end"]))
+                if f.get("form") not in sec_edgar._ANNUAL_FORMS:
+                    continue
                 if days is not None and 60 <= days <= 150:
                     short.setdefault((f.get("accn"), f["start"], f["end"]), {})[(tag, unit)] = f.get("val")
                 elif days is not None and sec_edgar._months_of(days) == 12:
@@ -528,22 +537,28 @@ def _date_the_year(facts: dict) -> dict:
     for (accn, start, end), quarter in short.items():
         whole = year.get((accn, end)) or {}
         twins = [k for k in quarter if k in whole]
-        if sum(bool(quarter[k]) for k in twins if k[1] == "USD") >= 2 and all(quarter[k] == whole[k][0] for k in twins):
+        if (sum(bool(quarter[k]) for k in twins if k[1] == "USD") >= 2 and all(quarter[k] == whole[k][0] for k in twins)
+                and any(abs(_gap(whole[k][1], since)) <= 7 and until < end
+                        for k in twins if quarter[k] for since, until in nine.get(k, ()))):
             proven[(accn, start, end)] = min(whole[k][1] for k in twins)
     if not proven:
         return facts
 
     def put_right(tag: str, unit: str, items: list[dict]) -> list[dict]:
-        has_year = {f["end"] for f in items if f.get("start") and f.get("end")
-                    and sec_edgar._months_of(sec_edgar._span_days(f["start"], f["end"]) or 0) == 12}
+        years: dict[str, list[float]] = {}
+        for f in items:
+            if f.get("start") and f.get("end") and f.get("val") is not None and sec_edgar._months_of(
+                    sec_edgar._span_days(f["start"], f["end"]) or 0) == 12:
+                years.setdefault(f["end"], []).append(f["val"])
         out = []
         for f in items:
             span = (f.get("accn"), f.get("start"), f.get("end"))
             if span not in proven or (tag, unit) not in short.get(span, {}):
                 out.append(f)
-            elif f["end"] not in has_year:
+            elif f["end"] not in years:
                 out.append({**f, "start": proven[span]})
-            elif (tag, unit) not in year[(span[0], span[2])]:
+            elif (tag, unit) not in year[(span[0], span[2])] and all(
+                    abs(f["val"] - y) > abs(f["val"] - y / 4) for y in years[f["end"]]):
                 out.append(f)
         return out
     gaap = {tag: {**body, "units": {u: put_right(tag, u, items or []) for u, items in ((body or {}).get("units") or {}).items()}}
@@ -814,9 +829,9 @@ def _year_end_debt(rows: list[dict]) -> list[dict]:
     when the debt lines of #239 gave it, never a fallback one.
 
     **The same day** is the same balance sheet, so a quarter with no total of its own takes the year's (ORCL 31 May 2026:
-    129.5 bn, where the quarter's facts gave none), and so does one with a smaller fallback total. A larger one stays: the
-    year's is then the partial one (Host Hotels 2025: 5,077 m beside 1,274 m; 99 quarter ends, judged by their
-    neighbours).
+    129.5 bn, where the quarter's facts gave none), and so does one with a smaller fallback total. A larger one stays,
+    and where it is more than ``PART_OF_DEBT`` times the year's it is the year's too: the 10-K's ``LongTermDebt`` is then
+    one part (Host Hotels 2025: 5,077 m beside 1,274 m; 99 quarter ends, judged by their neighbours; #2978).
 
     **Any other quarter** loses a fallback total when the newest yearly total of the last ``YEAR_DEBT_DAYS`` is at least
     ``YEAR_DEBT_TIMES`` as large: one note issue is then read as the whole (ORCL 30 Nov 2026: senior notes of 9.95 bn).
@@ -826,8 +841,12 @@ def _year_end_debt(rows: list[dict]) -> list[dict]:
     years = sorted((r for r in debt if r["period_type"] == ANNUAL and not r["fallback"]), key=lambda r: r["period_end"])
     by_day = {r["period_end"]: r for r in years}
     quarters = {r["period_end"] for r in rows if r["period_type"] == QUARTERLY and r["field"] == "total_assets"}
+    whole = {r["period_end"]: r for r in debt if r["period_type"] == QUARTERLY and r["fallback"]
+             and r["period_end"] in by_day and r["value"] > PART_OF_DEBT * by_day[r["period_end"]]["value"]}
     out, answered = [], set()
     for r in rows:
+        if r["field"] == "total_debt" and r is by_day.get(r["period_end"]) and r["period_end"] in whole:
+            r = {**whole[r["period_end"]], "period_type": ANNUAL, "fiscal_year": r["fiscal_year"]}
         if r["field"] != "total_debt" or r["period_type"] != QUARTERLY:
             out.append(r)
             continue
@@ -836,7 +855,7 @@ def _year_end_debt(rows: list[dict]) -> list[dict]:
             if same is not None and same["value"] > r["value"] and r["period_end"] in quarters:
                 continue
             last = next((y for y in reversed(years) if y["period_end"] < r["period_end"]), None)
-            if (last is not None and (r["period_end"] - last["period_end"]).days <= YEAR_DEBT_DAYS
+            if (same is None and last is not None and (r["period_end"] - last["period_end"]).days <= YEAR_DEBT_DAYS
                     and last["value"] >= YEAR_DEBT_TIMES * r["value"]):
                 continue
         answered.add(r["period_end"])
