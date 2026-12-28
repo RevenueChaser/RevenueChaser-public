@@ -37,12 +37,14 @@ _FISCAL = r"(?:(?:fiscal|financial)(?:\s+year)?\s+|fy\s?)"
 #: Two digits are a year only behind an apostrophe or "fiscal": "third quarter 26 stores" names none.
 _YEAR = rf"(?:{_FISCAL}?(?=['’]?20)['’]?(20\d\d)|(?:{_FISCAL}['’]?|['’])(\d\d)(?![\d.]))"
 _QUARTER = r"(?:(first|second|third|fourth|1st|2nd|3rd|4th)[-\s](?:fiscal[-\s])?quarter|q([1-4])|([1-4])q)"
-_BETWEEN = r"(?:,?\s+(?:and\s+(?:(?:full|fiscal)[-\s]year\s+)?)?(?:of\s+)?(?:the\s+|our\s+)?|(?=['’]))"
+_BETWEEN = r"(?:,?\s+(?:(?:and|&)\s+(?:full[-\s])?(?:(?:fiscal[-\s])?year\s+)?)?(?:of\s+)?(?:the\s+|our\s+)?|(?=['’]))"
 #: "third quarter of fiscal 2026", "fourth quarter and full year 2026", "3Q 2026", "fiscal 2026 third quarter".
-_NAMED = re.compile(rf"\b{_QUARTER}{_BETWEEN}{_YEAR}\b|\b(?:(?:fiscal|financial)(?:\s+year)?\s+)?(20\d\d),?\s+{_QUARTER}\b", re.I)
+_NAMED = re.compile(rf"\b{_QUARTER}{_BETWEEN}{_YEAR}\b"
+                    rf"|\b(?:(?:fiscal|financial)(?:\s+year)?\s+)?(?<!\d, )(20\d\d),?[ \xa0]+{_QUARTER}\b", re.I)
+_ANY_QUARTER = re.compile(rf"\b{_QUARTER}\b", re.I)
 #: The words before a quarter another one is compared with: it is not the text's own.
-_COMPARED = re.compile(r"\b(?:compared|versus|vs|over|from|than|against)\b[^.;\n]{0,30}$", re.I)
-_HALF = re.compile(r"\b(?:first|second)[-\s]half\s+(?:of\s+)?(?:(?:fiscal|financial)\s+)?(?:year\s+)?20\d\d\b", re.I)
+_COMPARED = re.compile(r"\b(?:compared|versus|vs|over|from|than|against)\b(?:[^.;\n]|\.(?=\d)){0,45}$", re.I)
+_HALF = re.compile(r"\b(first|second)[-\s]half\s+(?:of\s+)?(?:year\s+)?(20\d\d)\b", re.I)
 
 
 def number(label) -> int | None:
@@ -55,15 +57,19 @@ def _label(count: int) -> str:
     return f"{count // 4}Q{count % 4 + 1}"
 
 
+def _digit(word, digit) -> int:
+    return _ORDINAL[word.lower()] if word else int(digit)
+
+
 def named(text, own: bool = False) -> list[str]:
     """The quarters ``text`` names with their year, as ``YYYYQn``, in its order; ``own``: without those it compares with."""
     text, out = str(text or ""), []
     for m in _NAMED.finditer(text):
-        if own and _COMPARED.search(text[max(0, m.start() - 45):m.start()]):
+        if own and _COMPARED.search(text[max(0, m.start() - 60):m.start()]):
             continue
         year = m[4] or (f"20{m[5]}" if m[5] else m[6])
         word, digit = (m[1], m[2] or m[3]) if not m[6] else (m[7], m[8] or m[9])
-        out.append(f"{year}Q{_ORDINAL[word.lower()] if word else digit}")
+        out.append(f"{year}Q{_digit(word, digit)}")
     return out
 
 
@@ -84,23 +90,30 @@ def newest_release(calendar: dict | None, release: dict | None) -> dict | None:
     return release if report - timedelta(days=1) <= filed <= report + timedelta(days=RELEASE_DAYS) else None
 
 
+def _period(calendar: dict) -> str | None:
+    """The calendar quarter in which the newest reported period ended, as ``YYYYQn``; a first week counts for the month before."""
+    end = _day(calendar.get("latest_period_end"))
+    if end is None:
+        return None
+    end -= timedelta(days=7 if end.day <= 7 else 0)
+    return f"{end.year}Q{(end.month + 2) // 3}"
+
+
 def _distance(calendar: dict, release: dict | None) -> int:
     """How many quarters the company's names are behind the calendar's, by its newest release; 0 when it names them alike or
     does not say."""
     text = str((newest_release(calendar, release) or {}).get("text") or "")
-    own, newest = next(iter(named(text[:HEAD], own=True)), None), number(calendar["latest_label"])
-    if own is None:
+    own, first = next(iter(named(text[:HEAD], own=True)), None), _ANY_QUARTER.search(text[:HEAD])
+    # The release's title comes first: "Fourth Quarter Results" with no year is not the third quarter named after it.
+    if own is None or _digit(first[1], first[2] or first[3]) != int(own[-1]):
         return 0
-    behind, names, label = newest - number(own), named(text), _label(newest)
+    behind = number(calendar["latest_label"]) - number(own)
     if behind == YEAR:
-        return behind if 1 <= int(calendar.get("fiscal_year_end_month") or 0) <= LAST_EARLY_MONTH and label not in names else 0
-    end = _day(calendar.get("latest_period_end"))
-    if end is None or not 0 < behind < YEAR or names.count(own) < names.count(label):
-        return 0
+        early = 1 <= int(calendar.get("fiscal_year_end_month") or 0) <= LAST_EARLY_MONTH
+        return behind if early and _label(number(calendar["latest_label"])) not in named(text) else 0
     # The calendar's year end is out of date: only a company that names its quarters by the calendar year shows it. Its release
-    # may name the calendar's label too, as the quarter it gives a guide for.
-    end -= timedelta(days=7 if end.day <= 7 else 0)
-    return behind if own == f"{end.year}Q{(end.month + 2) // 3}" else 0
+    # may name the calendar's label too, as a quarter to come.
+    return behind if 0 < behind < YEAR and own == _period(calendar) else 0
 
 
 def readings(quarter, calendar: dict | None, turns: list[dict], release: dict | None) -> list[str]:
@@ -113,8 +126,10 @@ def readings(quarter, calendar: dict | None, turns: list[dict], release: dict | 
     opening = " ".join(str(t.get("content") or "") for t in turns[:OPENING])
     names, behind = named(opening), _distance(calendar, release)
     if not behind:
-        # A half-year reporter names no quarter, so nothing tells which year its label counts (LOT).
-        return [quarter, _label(newest)] if not names and _HALF.search(opening) else [quarter]
+        # A half-year reporter says "first half 2026", the very half the newest report ends, under an older label (LOT).
+        half = None if _ANY_QUARTER.search(opening) else _HALF.search(opening)
+        newer = half is not None and f"{half[2]}Q{2 if half[1].lower() == 'first' else 4}" == _period(calendar)
+        return [quarter, _label(newest)] if newer else [quarter]
     if held + behind > newest:
         return [quarter]                                # as the company's own name it would be a quarter not reported yet
     if names and names[0] == quarter:

@@ -28,19 +28,21 @@ OWN = _release("ACME Reports Third Quarter Fiscal 2026 Results\n\nRevenue rose f
     ("third quarter of fiscal 2026", ["2026Q3"]), ("THIRD QUARTER FISCAL YEAR 2026", ["2026Q3"]), ("Q3 2026 and Q4'26", ["2026Q3", "2026Q4"]),
     ("our fiscal 2026 third quarter", ["2026Q3"]), ("the 2026 second quarter", ["2026Q2"]), ("Q1 FY27", ["2027Q1"]),
     ("third fiscal quarter of 2026", ["2026Q3"]), ("third quarter 26 stores, Q3 25.4 million, fourth quarter 20% growth", []),
-    ("Fourth Quarter and Full Year 2025", ["2025Q4"]), ("3Q 2026, 3rd quarter 2026", ["2026Q3", "2026Q3"]), ("third\xa0quarter, fiscal 2026", ["2026Q3"]),
+    ("Fourth Quarter and Full Year 2025", ["2025Q4"]), ("Q4 & Full Fiscal Year 2025", ["2025Q4"]), ("December 8, 2026 Third Quarter", []),
+    ("3Q 2026, 3rd quarter 2026", ["2026Q3", "2026Q3"]), ("third\xa0quarter, fiscal 2026", ["2026Q3"]),
     ("third quarter fiscal 26.5 million", []), ("third quarter ended October 31, 2026", []), ("", []), (None, [])])
 def test_the_quarters_a_text_names(text, names):
     assert cq.named(text) == names
 
 
 def test_a_quarter_a_text_compares_with_is_not_its_own():
-    text = "Up from the second quarter of 2026, over third quarter 2025. The third quarter of 2026 was strong."
+    text = "Up from the second quarter of 2026, compared to $1.2 billion in the third quarter of 2025. The third quarter of 2026 was strong."
     assert cq.named(text, own=True) == ["2026Q3"] and len(cq.named(text)) == 3
 
 
 SEPTEMBER = {"fiscal_year_end_month": 9, "latest_label": "2026Q4", "latest_report_date": REPORT, "latest_period_end": date(2026, 9, 30)}
 DECEMBER = {**SEPTEMBER, "fiscal_year_end_month": 12, "latest_label": "2026Q3"}
+JUNE = {**SEPTEMBER, "fiscal_year_end_month": 6, "latest_period_end": date(2026, 6, 30)}
 
 
 @pytest.mark.parametrize("held, opening, calendar, release, label", [
@@ -60,7 +62,19 @@ DECEMBER = {**SEPTEMBER, "fiscal_year_end_month": 12, "latest_label": "2026Q3"}
     # RH, KR: nothing named, but as the company's name it would be a quarter not reported yet
     ("2026Q4", "Welcome to our call.", CALENDAR, OWN, "2026Q4"),
     # LOT: a half-year reporter with no release
-    ("2026Q2", "Welcome to the First Half 2026 earnings conference call.", CALENDAR, None, None),
+    ("2026Q2", "Welcome to the First Half 2026 earnings conference call.", JUNE, None, None),
+    # CAAS, IMCR, TAK: a half named beside the quarter, a half that is not the one last reported
+    ("2026Q2", "Welcome to our second quarter call. The first half of 2026 was strong.", JUNE, None, "2026Q2"),
+    ("2026Q2", "Welcome to our call. We expect a stronger second half of 2026.", DECEMBER, None, "2026Q2"),
+    ("2025Q3", "Welcome to our call. We launch in the first half of 2026.", DECEMBER, None, "2025Q3"),
+    # GUTS: its release speaks more of the quarters to come than of its own
+    ("2026Q3", "Welcome to our third quarter 2026 call.", SEPTEMBER,
+     _release("Third Quarter 2026 Results. Data in the fourth quarter of 2026, a filing in the fourth quarter of 2026."), "2026Q4"),
+    # a title without its year, before another quarter
+    ("2026Q3", "Welcome to our third quarter 2026 call.", SEPTEMBER,
+     _release("Fourth Quarter Results. Revenue was $1.4 billion. The third quarter of fiscal 2026 was weak."), "2026Q3"),
+    ("2026Q3", "Welcome to our third quarter fiscal 2026 call.", CALENDAR,
+     _release("Third Quarter Results. We expect a fourth quarter 2026 gain."), "2026Q3"),
     # QNT: a new listing whose year end the calendar has wrong; and its call of the quarter before
     ("2026Q3", "Welcome to our third quarter 2026 call.", SEPTEMBER, OWN, "2026Q4"),
     ("2026Q2", "Welcome to our second quarter 2026 call.", SEPTEMBER, OWN, "2026Q3"),
