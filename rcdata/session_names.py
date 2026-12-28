@@ -53,7 +53,7 @@ NO_LINE = {
     "delisted_price_bar_daily": "names that stopped trading: the newest sessions always hold fewer",
 }
 #: source -> why it gives no session any more.
-ENDED = {"uw": "Unusual Whales ended on 4 Dec 2026", "ibkr": "IBKR's option read was switched off on 10 Dec 2026 (#2019)"}
+ENDED = {"uw": "Unusual Whales: the last session is 4 Dec 2026", "ibkr": "IBKR's option read was switched off on 10 Dec 2026 (#2019)"}
 
 
 def owner(kind: str) -> str:

@@ -98,10 +98,8 @@ CHECK_DATES = {"sec/nport": ((1, 15), (4, 15), (7, 15), (10, 15))}
 #: The last day a dataset's provider answers; past it the dataset is never due again and the rows it last read
 #: stand, instead of a dead endpoint being called on every pass (a failed check is due again at once) and the Settings
 #: row reading "stale" for ever (#1432). Kept here rather than on the dataset for the reason :data:`CHECK_DATES` is.
-#: No Unusual Whales dataset is here: it stays open through a weekly free account (avo, 4 Dec 2026, "haftada bir
-#: free account alacağım"); ``uw/institutions`` is gone since F31 (its last snapshots are frozen Parquet) and
-#: ``uw/screener_analysts`` was removed with the rest of UW's fundamentals code (avo 5 Dec 2026) --
-#: avo swaps the key each week -- and a refused key is a failed check, not an end.
+#: No Unusual Whales dataset is here, though its key ended on 6 Dec 2026 (``base.KEY_REFUSED``): their pause on
+#: Settings keeps them from being due.
 #: ``yfinance/float``: avo, 28 Dec 2026 ("Yahoo yu takipten cikalim", #3182). It was only the check of TradingView's
 #: float and took 39 of a pass's 72 minutes. Its stored rows stay served; Yahoo's bars, estimates and earnings go on.
 SOURCE_ENDS: dict[str, date] = {"yfinance/float": date(2026, 12, 28)}

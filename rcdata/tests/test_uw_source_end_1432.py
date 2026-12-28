@@ -39,9 +39,8 @@ def clock(monkeypatch):
 
 
 def test_uw_has_no_end_while_the_weekly_key_works():
-    """avo, 4 Dec 2026: UW stays open through a weekly free account, so no UW dataset has a fixed end and a
-    failed check (a lapsed key) is due again, like any other source. (``uw/screener_analysts`` is gone, 5 Dec 2026;
-    ``uw/institutions`` since F31.)"""
+    """The name is from 4 Dec 2026. The key ended on 6 Dec; the UW datasets are paused on Settings, not ended in
+    ``due.SOURCE_ENDS``. (``uw/screener_analysts`` is gone, 5 Dec 2026; ``uw/institutions`` since F31.)"""
     assert not [n for n in due.SOURCE_ENDS if "uw" in getattr(DATASETS.get(n), "providers", ())]
     assert "uw/institutions" not in DATASETS
 
