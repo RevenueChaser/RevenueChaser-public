@@ -7,10 +7,10 @@
  * worker loads this file.
  */
 import type { ColumnSpec, PriceCell, Row, Tone, Value } from '../board/envelope';
-import { isMissing } from '../format/format';
+import { isMissing, plainDays } from '../format/format';
 import type { FilterRow, RuleChips, RuleState } from './filters';
 import type { DataKit, Payload } from './kit';
-import { AUDIT_TITLE, auditLines, EVENT_TITLE, eventLine, mergerDay } from './fund';
+import { AUDIT_TITLE, auditLines, EVENT_TITLE, EVENT_WORDS, eventLine, mergerDay } from './fund';
 import { num, pts, screenerText, strings, value } from './select';
 
 type Gate = { name?: unknown; passed?: boolean; score?: unknown; rules?: Array<{ label?: unknown; threshold?: unknown; passed?: boolean | null }> };
@@ -66,13 +66,12 @@ const GATE_COLUMNS: Record<string, GateKey> = { ro40: 'rule_of_40', quality_scor
 const STATE_TONE: Record<string, Tone> = { pass: 'pos', fail: 'neg' };
 
 /** W10: a gate column's chip, toned by v1 `ruleState` (pass pos, fail neg, else amber); null elsewhere. The text is
- * v1's chip text, `label + ' ' + gates[k].score` (`report.py`), never the column's own rounding: `ro40` 39.96 is
- * `Ro40 39.9`, not `Ro40 40` (DF86, `screeners.py` `_ro40_text`). The column's number stays the sort value. */
+ * the gate's own score (`report.py`), never the column's own rounding: `ro40` 39.96 is `39.9`, not `40` (DF86, `screeners.py` `_ro40_text`). The column's number stays the sort value. */
 export function gateChip(column: ColumnSpec, row: Row): { label: string; tone: Tone } | null {
   const k = GATE_COLUMNS[column.key];
   if (k === undefined) return null;
-  const score = isMissing(row.cells[`score.${k}`]) ? '—' : String(row.cells[`score.${k}`]);
-  return { label: `${column.label} ${score}`, tone: STATE_TONE[String(row.cells[`gate.${k}`])] ?? 'amber' };
+  const score = row.cells[`score.${k}`];
+  return { label: isMissing(score) || score === 'N/A' ? '—' : String(score), tone: STATE_TONE[String(row.cells[`gate.${k}`])] ?? 'amber' };
 }
 
 /** W16: Turnaround's commodity badge (v1 `report.py`, `b-comm`), on the Sector cell of an Energy / Basic Materials row. */
@@ -92,26 +91,26 @@ function flagCells(c: Payload): Row['cells'] {
   const audit = auditLines(c).badges;
   const newer = newerQuarter(c);
   const face = [
-    ...(c.old_period ? ['OLD YEAR'] : []),
-    ...(c.distorted ? ['DISTORTED'] : []),
-    ...(event === null ? [] : [`8-K ${(c.corporate_event as { items: unknown[] }).items.map(String).join(', ')}`]),
+    ...(c.old_period ? ['Old year'] : []),
+    ...(c.distorted ? ['Distorted'] : []),
+    ...(event === null ? [] : (c.corporate_event as { items: unknown[] }).items.map((i) => EVENT_WORDS[String(i)] ?? `8-K ${String(i)}`)),
   ];
   const all = [...face, ...audit, ...(newer === null ? [] : [newer])];
   // A badge alone fills both lines: its name, then its month or quarter.
   const [first, ...rest] = face.length ? all : all.flatMap((b, i) => (i > 0 ? [b] : b === newer ? ['newer 10-Q', b.slice(11)] : b.split(' · ')));
   if (first === undefined) return { flags: null };
-  const title = [
+  const title = plainDays([
     ...(c.old_period ? [oldTitle(c)] : []),
     ...(c.distorted ? [DISTORTED_TITLE] : []),
     ...(event === null ? [] : [`${event}. ${EVENT_TITLE}`]),
     ...(audit.length ? [`${audit.join(', ')}. ${AUDIT_TITLE}`] : []),
     ...(newer === null ? [] : [latestQuarterLine(c) ?? newer]),
-  ].join('\n');
+  ].join('\n'));
   return { flags: first, _flags: rest.length ? `${rest[0] === newer ? 'newer 10-Q' : rest[0].split(' · ')[0]}${rest.length > 1 ? ` +${rest.length - 1}` : ''}` : null, 'title.flags': title, 'title._flags': title };
 }
-const DISTORTED_TITLE = 'DISTORTED: figures that need a manual look';
+const DISTORTED_TITLE = 'Distorted: figures that need a manual look';
 function oldTitle(c: Payload): string {
-  return `OLD YEAR: the period the rules read ended ${String(c.quality_period_end || c.anchor_period_end)}: its rules are unknown`;
+  return plainDays(`Old year: the period the rules read ended ${String(c.quality_period_end || c.anchor_period_end)}: its rules are unknown`);
 }
 
 const TURN_SIGNALS = ['fcf_turn', 'margin_up3', 'ro40_up10'];
@@ -130,7 +129,7 @@ const DETAIL: Record<string, string> = { period: '_age', fcf_margin: '_ebitda', 
 
 // v1 `TURN_WHY`: a pool row's reasons, in words.
 const TURN_WHY: Record<string, string> = {
-  base: 'growth base', event: '8-K 2.01', fyshift: 'FY change', oneoff: 'one-off', ebit_floor: 'EBIT under -30%', no_ebit: 'no EBIT',
+  base: 'growth base', event: 'deal closed', fyshift: 'FY change', oneoff: 'one-off', ebit_floor: 'EBIT under -30%', no_ebit: 'no EBIT',
 };
 
 // W17: DISTORTED marks Growth, OLD YEAR marks Period, where the number is; a long-term score with a part missing (#61).
@@ -257,6 +256,10 @@ function rowCells(c: Payload, drawn: Row['cells'], from: string | undefined, now
 
 const POOL = 'turnaround_pool';
 export const FUND_DATA: DataKit = {
+  names: {
+    ro40: 'Rule of 40', quality_score: 'Quality', momentum_score: 'Momentum',
+    fcf_turn: 'FCF turns positive', ro40_up10: 'Rule of 40 +10', ro40_change: 'Rule of 40 change', ebit_margin_fy0: 'EBIT margin', fy0: 'Fiscal year',
+  },
   moves: ['d1', 'w1'],
   detail: DETAIL,
   marks: MARKS,

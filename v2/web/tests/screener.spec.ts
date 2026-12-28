@@ -223,7 +223,7 @@ test('beside the open detail rail some columns step aside and no figure of the o
   const head = page.locator('.rc-tr-head');
   await page.locator('.rc-tr[data-clickable="true"]').first().click();
   await expect(head).not.toContainText('Period');
-  await expect(head).toContainText('Ro40');
+  await expect(head).toContainText('Rule of 40');
   await expect(page.locator('[data-rc="detail-rail"]')).toContainText('Period');
   expect(await cutFigures(page)).toEqual([]);
   await page.locator('[data-rc="detail-rail"]').getByRole('button', { name: 'Close' }).click();
@@ -232,8 +232,8 @@ test('beside the open detail rail some columns step aside and no figure of the o
   await page.getByText(/^Turnaround \d/).first().click();
   await expect(head).toContainText('FCF turns +');
   await page.locator('.rc-tr[data-clickable="true"]').first().click();
-  for (const gone of ['Sector', 'FCF turns +', 'Margin +3 pts', 'Ro40 +10']) await expect(head).not.toContainText(gone);
-  await expect(head).toContainText('Ro40 change');
+  for (const gone of ['Sector', 'FCF turns positive', 'Margin +3 pts', 'Rule of 40 +10']) await expect(head).not.toContainText(gone);
+  await expect(head).toContainText('Rule of 40 change');
   expect(await cutFigures(page)).toEqual([]);
 });
 
@@ -361,13 +361,13 @@ for (const { width, height } of VIEWPORTS) {
 test('a threshold moved by keyboard counts the points again (AG3)', async ({ page }) => {
   await openAsymmetricGrowth(page, 1187, 900);
   const first = page.locator('.rc-tr[data-clickable="true"]').first();
-  await expect(first).toContainText('G 3/3');
+  await expect(first).toContainText('3/3');
   await page.locator('[data-rc="thresholds"] > summary').click();
   const slider = page.locator('[data-rc="slider"]').filter({ hasText: 'Gross margin' });
   await slider.locator('summary').click();
   await slider.locator('input[type="range"]').press('End');
   await expect(slider.locator('[data-rc="slider-value"]')).toHaveText('100%');
-  await expect(first).toContainText('G 2/3');
+  await expect(first).toContainText('2/3');
 });
 
 /** Lifecycle through the same screen (RC-public #65), over the unit tier's invented companies with the widest figures the board

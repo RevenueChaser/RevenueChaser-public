@@ -272,6 +272,13 @@ body {
 .rc-toolbar-name { color: var(--bright); font-size: var(--fs-md); font-weight: 600; }
 .rc-toolbar-count, .rc-toolbar-scope { color: var(--muted); font-size: var(--fs-xs); }
 .rc-toolbar-spacer { flex: 1; }
+/* One line beside an open detail too: the scope is what gives way. */
+@media (min-width: 900px) {
+  .rc-toolbar { flex-wrap: nowrap; }
+  .rc-toolbar > * { flex-shrink: 0; white-space: nowrap; }
+  .rc-toolbar > .rc-toolbar-spacer { flex-shrink: 1; }
+  .rc-toolbar > .rc-toolbar-scope { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
 /* The presses' words are capitals in the code; drawn as a word they do not shout over the board's name. */
 .rc-toolbar .rc-button { background: none; font-size: var(--fs-xs); text-transform: lowercase; }
 .rc-toolbar .rc-button::first-letter { text-transform: uppercase; }

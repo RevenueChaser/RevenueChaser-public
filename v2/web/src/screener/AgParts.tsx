@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react';
 
 import type { ColumnSpec, Row, Value } from '../board/envelope';
 import { Chip, SegmentedControl } from '../components';
-import { isMissing } from '../format/format';
+import { isMissing, plainDays } from '../format/format';
 import {
   agFooter,
   agText,
@@ -36,7 +36,6 @@ import {
   scanTiles,
   score,
   type Score,
-  SIGNAL_LETTER,
   signalLines,
   signalName,
   SIGNALS,
@@ -70,7 +69,7 @@ export function agCell(column: ColumnSpec, row: Row): ReactNode | undefined {
   // The name whole, as v1; the table's own text stops at 15 characters.
   if (column.key === 'sector' && !isMissing(raw)) return String(raw);
   const text = drawn(column, row);
-  if (text === undefined || SIGNAL_LETTER[column.key] === undefined) return text;
+  if (text === undefined || !SIGNALS.some((k) => k === column.key)) return text;
   return <Chip label={text} tone={Number(raw) >= 2 ? 'pos' : 'neutral'} />;
 }
 
@@ -117,7 +116,7 @@ export function AgRail({ row, detail, head, at }: { row: Payload | null; detail:
         </tbody>
       </table>
     ),
-    Filings: read === null ? null : <p>{read}</p>,
+    Filings: read === null ? null : <p>{plainDays(read)}</p>,
     Signals: row === null ? null : signalLines(s, head).map((l) => (
       <p key={l.name} className="rc-rule" data-rc="signal">
         <span className="rc-td-tone" data-tone={l.on ? 'pos' : 'neutral'}>{l.on ? '✓' : '✗'}</span> {l.name} · {l.count}
@@ -127,7 +126,7 @@ export function AgRail({ row, detail, head, at }: { row: Payload | null; detail:
       (flags.notComparable || flags.breakthrough) && (
         <span key="chips" className="rc-rail-chips">
           {flags.notComparable && <Chip label="Not comparable" tone="amber" title={NOT_COMPARABLE_TITLE} />}
-          {flags.breakthrough && <Chip label="Technological Breakthrough" tone="pos" />}
+          {flags.breakthrough && <Chip label="High R&D" tone="pos" title="The method calls it Technological Breakthrough: R&D at or above the threshold" />}
         </span>
       ),
       flags.dilution && <p key="dilution" className="rc-td-tone" data-tone="neg">{flags.dilution}</p>,
@@ -192,7 +191,7 @@ export function AgThresholds({ at, start, shown, total, onChange }: {
     <details className="rc-panel rc-thresholds" data-rc="thresholds">
       <summary className="rc-panel-head">
         <h2 className="rc-panel-title">
-          Thresholds (adjustable on the go){shown === null ? '' : ` · ${shown} of ${total} candidates shown`}
+          Thresholds{shown === null ? '' : ` · ${shown} of ${total} names`}
         </h2>
       </summary>
       <div className="rc-panel-body">
@@ -259,8 +258,8 @@ export function AgAbout({ head }: { head: Payload | null }) {
       <p>
         {TITLE}. {SUB_LINE}
       </p>
-      {from !== null && <p>{from}</p>}
-      {sync !== null && <p data-rc="sync">{sync}</p>}
+      {from !== null && <p>{plainDays(from)}</p>}
+      {sync !== null && <p data-rc="sync">{plainDays(sync)}</p>}
       <FunnelList steps={head?.funnel_steps} />
       {rows.length > 0 && (
         <table className="rc-geo rc-methodology" data-rc="methodology">

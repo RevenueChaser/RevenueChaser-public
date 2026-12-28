@@ -670,7 +670,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
   border-radius: var(--r-md);
 }
 .rc-row-card-head { display: flex; align-items: center; gap: var(--sp-2); }
-.rc-row-card-title { color: var(--bright); font-size: var(--fs-md); }
+.rc-row-card-title { color: var(--bright); font-size: var(--fs-md); font-weight: 600; }
 .rc-row-card-body { display: grid; gap: var(--sp-1); margin: 0; }
 .rc-row-card-line { display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); }
 .rc-row-card-line dt { color: var(--muted); }
@@ -778,6 +778,10 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-rules tr[data-rc='rule-row'] td:first-child { font-weight: 600; }
 .rc-rules tr[data-rc='subrule-row'] td:first-child { padding-left: var(--sp-5); }
 .rc-thresholds > summary { cursor: pointer; list-style: none; }
+.rc-thresholds > summary::-webkit-details-marker { display: none; }
+.rc-thresholds > summary::before { content: '\25B8'; color: var(--muted); }
+.rc-thresholds[open] > summary::before { content: '\25BE'; }
+.rc-thresholds:not([open]) > summary { border-bottom: 0; }
 
 /* Fundamentals' upper panels, compact (avo 10 Dec 2026: "more compact for upper panels, similar to Fincept"):
    the SCAN strip is one thin line, and the tabs, filters and search share one row of 28 px controls
@@ -799,10 +803,10 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-scan-label { color: var(--muted); }
 .rc-scan-value { color: var(--bright); font-weight: 600; font-variant-numeric: tabular-nums; }
 /* The note is the line's rightmost box, so its text is right-aligned (ui-design.md "Cell grid"). */
-.rc-scan-note { flex: 1 1 0; min-width: 0; margin-left: auto; color: var(--muted); text-align: right; }
+.rc-scan-note { flex: 1 1 160px; min-width: 0; margin-left: auto; overflow: hidden; color: var(--muted); text-align: right; white-space: nowrap; text-overflow: ellipsis; }
 .rc-scan-note > summary { overflow: hidden; color: var(--amber); white-space: nowrap; text-overflow: ellipsis; cursor: pointer; list-style: none; }
 .rc-scan-note > summary::-webkit-details-marker { display: none; }
-.rc-scan-note[open] { flex-basis: 100%; text-align: left; }
+.rc-scan-note[open] { flex-basis: 100%; text-align: left; white-space: normal; }
 .rc-scan-note[open] > summary { white-space: normal; }
 /* Chart Setups (#68): the open tab's rule, its state and its example, one box of three cells. */
 .rc-setup {
@@ -850,7 +854,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 /* Thresholds (avo 11 Dec 2026: "daha compact", then "3 column"): one column per rule from 900 px. The profile bar is
    a filter bar of the list (class rc-filter-bar), so its controls are 28 px under contract 6 §5.1 exception 3. */
 .rc-threshold-bar { display: flex; flex-direction: row; flex-wrap: wrap; --touch: 28px; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-2); }
-.rc-threshold-bar .rc-input { flex: 0 1 200px; min-width: 120px; }
+.rc-threshold-bar .rc-input { flex: 0 1 240px; min-width: 120px; }
 /* Save for the scan (live-funnel PR 5): the board's own filters, the save line and the change history. */
 .rc-scan-settings { border-bottom: 1px solid var(--border); margin-bottom: var(--sp-2); font-size: var(--fs-sm); }
 .rc-scan-settings .rc-check { display: inline-flex; white-space: nowrap; align-items: center; gap: var(--sp-1); color: var(--muted); }
@@ -888,6 +892,26 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 /* The detail rail's labels: small, side by side. */
 .rc-rail-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); }
 .rc-rail-chips .rc-chip { min-height: 0; }
+/* The detail rail: a section's name stands over its lines, a rule reads mark, rule, figure. */
+.rc-rail-section { padding: var(--sp-3) 0; border-top: 1px solid var(--grid); font-size: var(--fs-sm); }
+.rc-rail-section:first-of-type { border-top: 0; }
+.rc-rail-section > p { margin: var(--sp-1) 0 0; }
+.rc-rail-section > .rc-chip { min-height: 0; margin: 0 var(--sp-1) var(--sp-1) 0; }
+.rc-rail-section input[type='range'] { width: 100%; min-height: 28px; margin: 0; accent-color: var(--accent); }
+.rc-rail-section .rc-button { --touch: 28px; min-height: 28px; align-self: flex-start; font-size: var(--fs-xs); }
+.rc-rail-title { margin: 0 0 var(--sp-2); color: var(--bright); font-size: var(--fs-base); font-weight: 600; }
+.rc-rail-item + .rc-rail-item { margin-top: var(--sp-3); }
+.rc-gate-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.rc-gate-name { color: var(--bright); font-weight: 600; }
+.rc-gate-score, .rc-rule-threshold { color: var(--muted); font-size: var(--fs-xs); }
+.rc-rule-line { display: grid; grid-template-columns: 1em minmax(0, 1fr) auto; column-gap: var(--sp-2); }
+.rc-rule-actual { color: var(--bright); font-variant-numeric: tabular-nums; text-align: right; }
+/* What a side list is, and the Rules tab's panels apart from each other. */
+[data-rc='turn-note'] { max-width: 100ch; margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+[data-rc='rules-section'] { display: grid; gap: var(--sp-3); }
+.rc-about { color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.rc-about > summary { color: var(--fg); cursor: pointer; }
+.rc-about > :is(p, ul) { max-width: 80ch; }
 /* A table of sentences: every column reads from the left. */
 .rc-geo.rc-methodology :is(th, td) { text-align: left; vertical-align: top; }
 .rc-slider-count { color: var(--bright); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }

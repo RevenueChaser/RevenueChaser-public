@@ -59,7 +59,7 @@ export function scanTiles(head: Obj | null): ScanTile[] {
   const n = (v: unknown) => (typeof v === 'number' ? String(v) : '—');
   return [
     { label: 'Universe', value: n(head?.universe_total), comparison: 'US-listed · all caps' },
-    { label: 'DISTORTED', value: n(head?.distorted_count), comparison: 'manual review' },
+    { label: 'Distorted', value: n(head?.distorted_count), comparison: 'manual review' },
   ];
 }
 
@@ -239,7 +239,7 @@ export function eventLine(c: Obj): string | null {
   const ev = obj(c.corporate_event);
   const items = Array.isArray(ev.items) ? ev.items.map(String) : [];
   if (!items.length) return null;
-  return `8-K items ${items.join(' · ')}${ev.last_filing_date ? ` ${String(ev.last_filing_date)}` : ''}`;
+  return `${items.map((i) => (EVENT_WORDS[i] ? `${EVENT_WORDS[i]} (8-K ${i})` : `8-K item ${i}`)).join(' · ')}${ev.last_filing_date ? ` ${String(ev.last_filing_date)}` : ''}`;
 }
 export function statementsLine(c: Obj): string | null {
   const st = obj(c.statements);
@@ -247,6 +247,10 @@ export function statementsLine(c: Obj): string | null {
   return `SEC statements${st.filed ? ` filed ${String(st.filed)}` : ''}${st.filed && st.read ? ',' : ''}${st.read ? ` read ${String(st.read)}` : ''}`;
 }
 const AUDIT_LABEL: Record<string, string> = { restatement: 'Restatement', late_filing: 'Late filing', officer_change: 'CEO/CFO change' };
+/** The 8-K items the scan reads (`config.CORPORATE_EVENT_ITEMS`), in words. */
+export const EVENT_WORDS: Record<string, string> = {
+  '2.01': 'Deal closed', '2.06': 'Write-down', '3.01': 'Listing warning', '4.01': 'New auditor', '4.02': 'Restatement', '5.01': 'New owner', '5.02': 'CEO/CFO change',
+};
 export const EVENT_TITLE = 'Corporate event: an 8-K item that breaks the comparability of the fundamentals';
 export const AUDIT_TITLE = 'Audit Analytics; the feed runs about two months behind';
 /** v1's audit badges (one per kind, its newest month) and at most six event lines. */

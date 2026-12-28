@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 
 import type { ColumnSpec, PriceCell, Row } from '../board/envelope';
 import { Chip, PriceStack } from '../components';
-import { isMissing, MISSING } from '../format/format';
+import { isMissing, MISSING, plainDays } from '../format/format';
 import {
   AUDIT_TITLE,
   COUNTRIES_NOTE,
@@ -217,9 +217,9 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, sta
     <details className="rc-panel rc-thresholds" data-rc="thresholds" open={open || undefined} onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && onOpen?.()}>
       <summary className="rc-panel-head">
         <h2 className="rc-panel-title">
-          Screen · {active}
+          Thresholds · {active}
           {unsaved ? ' (changed)' : ''}
-          {shown === null ? '' : ` · list ${shown} of ${cards.length} cards`}
+          {shown === null ? '' : ` · ${shown} of ${cards.length} names`}
         </h2>
       </summary>
       <div className="rc-panel-body">
@@ -464,7 +464,7 @@ export function AboutFold({ head }: { head: Obj | null }) {
     <details className="rc-about" data-rc="about">
       <summary>About these figures</summary>
       <p>{SUB_LINE}</p>
-      {prov && <p>{prov}</p>}
+      {prov && <p>{plainDays(prov)}</p>}
       <p>{summaryProse(head)}</p>
       {geo && <p>{geo}</p>}
       {head?.scan_line ? <p data-rc="scan-line">{String(head.scan_line)}</p> : null}
@@ -487,7 +487,7 @@ function Countries({ g }: { g: Obj }) {
   const rows = Array.isArray(g.rows) ? (g.rows as Obj[]) : [];
   return (
     <>
-      <p>{countriesSub(g)}</p>
+      <p>{plainDays(countriesSub(g))}</p>
       <table className="rc-geo">
         <thead>
           <tr>
@@ -540,8 +540,8 @@ export function RailSections({ row, countries, nowMs }: { row: Obj | null; count
   const badges = [
     ...(c.sector ? [String(c.sector)] : []),
     ...(Array.isArray(c.index) ? c.index.map(String) : []),
-    ...(c.distorted ? ['DISTORTED'] : []),
-    ...(c.old_period ? ['OLD YEAR'] : []),
+    ...(c.distorted ? ['Distorted'] : []),
+    ...(c.old_period ? ['Old year'] : []),
   ];
   const body: Record<(typeof RAIL_SECTIONS)[number], ReactNode> = {
     // Keyed by the row's ticker: another row's gates start with three rules again, never with this one's "all" (D5).
@@ -550,21 +550,21 @@ export function RailSections({ row, countries, nowMs }: { row: Obj | null; count
       const score = `${String(g.score ?? '')}${period ? ` · ${period}` : ''}`;
       return <GateBlock key={`${String(c.ticker ?? '')}:${i}`} name={String(g.name ?? '')} verdict={verdict} tone={TONE[verdict]} score={score} rules={(g.rules ?? []).map(ruleText)} />;
     })}</> : null,
-    'Period and statements': periodLines.length ? <>{periodLines.map((l) => <p key={l}>{l}</p>)}</> : null,
+    'Period and statements': periodLines.length ? <>{periodLines.map((l) => <p key={l}>{plainDays(String(l))}</p>)}</> : null,
     Countries: countries && Array.isArray(countries.rows) && countries.rows.length ? <Countries g={countries} /> : null,
     'Events and audit':
       event || audit.badges.length ? (
         <>
-          {event && <p title={EVENT_TITLE}>{event}</p>}
+          {event && <p title={EVENT_TITLE}>{plainDays(event)}</p>}
           {audit.badges.map((b) => (
             <Chip key={b} label={b} tone="amber" title={AUDIT_TITLE} />
           ))}
           {audit.events.map((e, i) => (
-            <p key={i}>{e}</p>
+            <p key={i}>{plainDays(e)}</p>
           ))}
         </>
       ) : null,
-    Badges: badges.length ? <>{badges.map((b) => <Chip key={b} label={b} tone={b === 'DISTORTED' || b === 'OLD YEAR' ? 'amber' : 'neutral'} />)}</> : null,
+    Badges: badges.length ? <>{badges.map((b) => <Chip key={b} label={b} tone={b === 'Distorted' || b === 'Old year' ? 'amber' : 'neutral'} />)}</> : null,
   };
   return <RailList titles={RAIL_SECTIONS} body={body} />;
 }

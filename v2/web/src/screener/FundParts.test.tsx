@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { ALL_GOOD_TEXT, COUNTRIES_NOTE, DISCLAIMER } from './fund';
 import type { ColumnSpec, Row } from '../board/envelope';
 import { AboutFold, RailSections, RulesSection, ScanPanel, screenerCell } from './FundParts';
+import { ruleParts } from './ScanParts';
 
 /** Fundamentals plan step 5: the rail's fixed sections (W14, W15), the SCAN panel (W2, W3) and the fold (W4). */
 const NOW = Date.parse('2026-12-10T09:00:00Z');
@@ -54,11 +55,11 @@ describe('detail rail (W14)', () => {
     const [, period, countries, events, badges] = sections(container);
     expect(period.textContent).toContain('FY2026 · ended 5 mo ago');
     expect(countries.textContent).toContain('—');
-    expect(events.textContent).toContain('8-K items 2.01 · 5.02 2026-11-03');
+    expect(events.textContent).toContain('Deal closed (8-K 2.01) · CEO/CFO change (8-K 5.02) 3 Nov 2026');
     expect(events.textContent).toContain('Restatement · 2026-08');
-    expect(events.textContent).toContain('2026-08-14 10-K/A');
+    expect(events.textContent).toContain('14 Aug 2026 10-K/A');
     expect(badges.textContent).toContain('Technology');
-    expect(badges.textContent).toContain('DISTORTED');
+    expect(badges.textContent).toContain('Distorted');
   });
 
   it('countries: v1 table, its own currency, and the note', () => {
@@ -73,7 +74,7 @@ describe('detail rail (W14)', () => {
     };
     const { container } = render(<RailSections row={ROW} countries={g} nowMs={NOW} />);
     const text = sections(container)[2].textContent ?? '';
-    expect(text).toContain('fiscal year to 2025-12-31 · 2 areas · 1 of 2 countries within 2% of Compustat');
+    expect(text).toContain('fiscal year to 31 Dec 2025 · 2 areas · 1 of 2 countries within 2% of Compustat');
     expect(text).toContain('C$2.00B');
     expect(text).toContain('✓ 0.5%');
     expect(text).toContain('weak');
@@ -92,15 +93,17 @@ describe('gates in the rail (W15, avo D5 = B)', () => {
   it('the window verdict: PASS, FAIL when a rule failed, else UNKNOWN', () => {
     const { container } = render(<RailSections row={ROW} countries={null} nowMs={NOW} />);
     const gates = [...container.querySelectorAll('[data-rc="gate"]')];
-    expect(gates.map((g) => g.querySelector('[data-rc="chip"]')?.textContent)).toEqual(['PASS', 'FAIL', 'UNKNOWN']);
-    expect(gates[1].textContent).toContain('5/7 · fiscal year to 2026-06-30');
+    expect(gates.map((g) => g.querySelector('[data-rc="chip"]')?.textContent)).toEqual(['Pass', 'Fail', 'Unknown']);
+    expect(gates[1].textContent).toContain('5/7 · fiscal year to 30 Jun 2026');
   });
 
   it('three rule lines, then "Show all rules" opens the rest', () => {
     const { container, getByText } = render(<RailSections row={ROW} countries={null} nowMs={NOW} />);
     const quality = () => container.querySelectorAll('[data-rc="gate"]')[1];
     expect(quality().querySelectorAll('[data-rc="rule"]')).toHaveLength(3);
-    expect(quality().querySelectorAll('[data-rc="rule"]')[1].textContent).toBe('✗ rule 2 · ≥ 2 · 20.0%');
+    expect(quality().querySelectorAll('[data-rc="rule"]')[1].getAttribute('title')).toBe('✗ rule 2 · ≥ 2 · 20.0%');
+    // The label says the 2 already, so the threshold is not drawn again.
+    expect(quality().querySelectorAll('[data-rc="rule"]')[1].textContent).toBe('✗rule 220.0%');
     // Momentum has two rules: no link.
     expect(container.querySelectorAll('[data-rc="gate"]')[2].querySelector('button')).toBeNull();
     fireEvent.click(getByText('Show all rules'));
@@ -116,14 +119,22 @@ describe('gates in the rail (W15, avo D5 = B)', () => {
   });
 });
 
+it.each([
+  // The label says the threshold's number: it is not drawn again; otherwise it is.
+  ['✓ Gross margin ≥30% · ≥ 30% · 48.8%', { mark: '✓', label: 'Gross margin ≥30%', threshold: '', actual: '48.8%' }],
+  ['✓ Net Debt / EBITDA < 3× · < 3.0× · 0.14×', { mark: '✓', label: 'Net Debt / EBITDA < 3×', threshold: '', actual: '0.14×' }],
+  ['? 6-month RS vs SPY positive · > 0 pp · N/A', { mark: '?', label: '6-month RS vs SPY positive', threshold: '> 0 pp', actual: 'N/A' }],
+  ['a line of another shape', null],
+])('a rule line in its parts: %s', (text, want) => expect(ruleParts(text)).toEqual(want));
+
 describe('SCAN panel and the fold', () => {
   it('a clean run is one thin strip: the counts, the regime chip and one all-good line', () => {
     const { container } = render(<ScanPanel head={{ universe_total: 4210, distorted_count: 0, regime: 'RISK-OFF', data_quality: { non_usd_measured: 3 } }} />);
     const items = [...container.querySelectorAll('[data-rc="scan-item"]')];
-    expect(items.map((t) => t.textContent)).toEqual(['Universe 4210', 'DISTORTED 0']);
+    expect(items.map((t) => t.textContent)).toEqual(['Universe 4210', 'Distorted 0']);
     // v1's comparison texts stay, as each count's title.
     expect(items.map((t) => t.getAttribute('title'))).toEqual(['US-listed · all caps', 'manual review']);
-    expect(container.querySelector('[data-rc="chip"]')?.textContent).toBe('RegimeRISK-OFF');
+    expect(container.querySelector('[data-rc="chip"]')?.textContent).toBe('RegimeRisk-off');
     expect(container.querySelector('[data-rc="all-good"]')?.textContent).toBe(ALL_GOOD_TEXT);
     expect(container.querySelector('[data-rc="banner"]')).toBeNull();
     // avo 10 Dec 2026 (compact upper panels): no panel head or body, no tiles; every part is a child of the strip.
@@ -181,7 +192,7 @@ describe('screenerCell (W10, W16)', () => {
   it('draws a gate column as a toned chip', () => {
     const { container } = render(<>{screenerCell(ro40, row({ ro40: 62, 'gate.rule_of_40': 'fail', 'score.rule_of_40': '62' }), '62')}</>);
     const chip = container.querySelector('[data-rc="chip"]')!;
-    expect(chip.textContent).toBe('Ro40 62');
+    expect(chip.textContent).toBe('62');
     expect(chip.getAttribute('data-tone')).toBe('neg');
   });
 

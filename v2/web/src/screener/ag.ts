@@ -212,6 +212,7 @@ export function unpackCards(data: unknown): Payload {
 
 export const AG_DATA: DataKit = {
   unpack: unpackCards,
+  names: { total_points: 'Points', growth: 'Growth', survival: 'Survival', momentum: 'Momentum' },
   moves: ['', ''], // v1 shows no 1D or 1W on this board, so the layout has no price stack
   detail: {},
   marks: [],
@@ -238,7 +239,7 @@ export const AG_DATA: DataKit = {
 
 // ── The two tab rows over the list ──
 export const TIERS = ['Balanced + Strong', 'Balanced', 'Strong', 'No tier', 'ALL'] as const;
-export const POINTS = ['ALL', '8-7', '6-5', '<5'] as const;
+export const POINTS = ['ALL', '7-8', '5-6', 'Under 5'] as const;
 export const ALL_TIERS = TIERS.length - 1;
 
 /** v1 `tierPass`: the tier is the scan's, the sliders never move it. `tier` is a place in `TIERS`. */
@@ -279,7 +280,6 @@ export function choiceText(raw: unknown): string[] {
 }
 
 // ── The table ──
-export const SIGNAL_LETTER: Record<string, string> = { growth: 'G', survival: 'S', momentum: 'M' };
 const TIER_NAMES: Record<number, string> = { 3: 'Balanced', 2: 'Strong' };
 export const tierName = (v: unknown): string | null => TIER_NAMES[v as number] ?? null;
 
@@ -296,16 +296,15 @@ function runwayText(v: number | null): string {
 }
 export function agText(column: ColumnSpec, v: Value | PriceCell): string {
   if (column.key === 'tier') return tierName(v) ?? MISSING;
-  if (typeof v === 'number' && column.key === 'price') return `$${v.toFixed(2)}`;
+  if (typeof v === 'number' && column.key === 'price') return `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   if (typeof v === 'number' && column.key === 'runway_years') return runwayText(v);
   return screenerText(column, v);
 }
-/** `6/8` in the points column and `G 2/3` in a signal's: what the cell draws, which is not the number it sorts by. */
+/** `6/8` in the points column and `2/3` in a signal's: what the cell draws, which is not the number it sorts by. */
 export function drawn(column: ColumnSpec, row: Row): string | undefined {
   const of = row.cells[`of.${column.key}`];
   if (of === undefined) return undefined;
-  const letter = SIGNAL_LETTER[column.key];
-  return `${letter === undefined ? '' : `${letter} `}${String(row.cells[column.key])}/${String(of)}`;
+  return `${String(row.cells[column.key])}/${String(of)}`;
 }
 
 // ── The detail rail ──
@@ -418,11 +417,11 @@ export function scanTiles(head: Payload | null, cards: readonly Payload[], score
       : { label: 'Scanned Universe', value: head === null ? MISSING : String(num(head.universe_total) || int(obj(head.summary).scanned)), comparison: 'all market caps' },
     { label: 'Balanced', value: tier(3), comparison: '3 strong signals' },
     { label: 'Strong', value: tier(2), comparison: '2 strong signals' },
-    { label: '8-7 pts', value: points(1), comparison: '7 points or more' },
-    { label: '6-5 pts', value: points(2), comparison: '5-6 points' },
-    { label: '<5 pts', value: points(3), comparison: '0-4 points' },
+    { label: '7-8 points', value: points(1), comparison: '7 points or more' },
+    { label: '5-6 points', value: points(2), comparison: '5-6 points' },
+    { label: 'Under 5 points', value: points(3), comparison: '0-4 points' },
     { label: 'Themed', value: String(cards.filter((c) => strings(c.themes).length > 0).length), comparison: 'any pinned theme of the rotation map' },
-    { label: 'Technological Breakthrough', value: thresholdsFrom(head) === null ? MISSING : String(scores.filter((s) => s.breakthrough).length), comparison: 'High R&D intensity' },
+    { label: 'High R&D', value: thresholdsFrom(head) === null ? MISSING : String(scores.filter((s) => s.breakthrough).length), comparison: 'High R&D intensity' },
   ];
 }
 
@@ -432,10 +431,9 @@ export function problems(head: Payload | null): string[] {
   const s = obj(head.summary);
   const health = providerHealth(head.provider_health);
   const errors = int(s.score_errors);
-  const kinds = Object.entries(obj(s.score_error_types)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k} x${String(v)}`).join(', ');
   return [
     ...(health === null ? [] : [health]),
-    ...(errors ? [`QA: ${errors} ticker(s) could not be scored (${kinds}); see the log.`] : []),
+    ...(errors ? [`${errors} ${errors === 1 ? 'name' : 'names'} could not be scored on this scan.`] : []),
   ];
 }
 

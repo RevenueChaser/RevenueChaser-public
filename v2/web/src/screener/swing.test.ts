@@ -190,10 +190,10 @@ describe('the detail rail', () => {
 describe('the scan strip and the fold', () => {
   it("shows v1's five tiles in v1's order, a missing count in its place", () => {
     expect(scanTiles(HEAD).map((t) => `${t.label} ${t.value} | ${t.comparison}`)).toEqual([
-      'Scanned Universe 3,520 | of 5,423 stored · US-listed', 'Minervini 525 | 7 price rules · RS ranks', 'Weinstein 23 | 5/5 stage 2',
-      'Qullamaggie 337 | 6/7 breakout', 'Avg Quality 81.51 | 40/30/30 quality',
+      'Scanned universe 3,520 | of 5,423 stored · US-listed', 'Minervini 525 | 7 price rules · RS ranks', 'Weinstein 23 | 5/5 stage 2',
+      'Qullamaggie 337 | 6/7 breakout', 'Average quality 81.51 | 40/30/30 quality',
     ]);
-    expect(scanTiles({ universe_total: 9 })[0]).toEqual({ label: 'Scanned Universe', value: '9', comparison: 'US-listed · all caps' });
+    expect(scanTiles({ universe_total: 9 })[0]).toEqual({ label: 'Scanned universe', value: '9', comparison: 'US-listed · all caps' });
     expect(scanTiles({ avg_quality: 82 })[4].value).toBe('82.0');
     expect(scanTiles(null).map((t) => t.value)).toEqual(['—', '—', '—', '—', '—']);
   });

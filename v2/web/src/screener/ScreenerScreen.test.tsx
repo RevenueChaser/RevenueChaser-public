@@ -145,7 +145,7 @@ describe('the screen', () => {
     const all = heads();
     const byRo40 = order();
     expect(items().length).toBe(all - 1);
-    const sorted = items().find((item) => item.textContent?.endsWith('Ro40'))!;
+    const sorted = items().find((item) => item.textContent?.endsWith('Rule of 40'))!;
     await act(async () => fireEvent.click(sorted));
     expect(heads()).toBe(all - 1);
     expect(order()).not.toBe(byRo40);
@@ -177,7 +177,7 @@ describe('the screen', () => {
     expect((saved[0] as { view: { screen: { hidden: string[] } } }).view.screen.hidden).toEqual(['roic']);
     // The saved screens' rail (#2388) names the view too; LAYOUTS is the menu under test here.
     await act(async () => fireEvent.click(await findByText('Two', { selector: '.rc-views-pick' })));
-    expect(off()).toEqual(['Period', 'FCF margin', 'Ro40']);
+    expect(off()).toEqual(['Period', 'FCF margin', 'Rule of 40']);
     await act(async () => fireEvent.click(getByText('RESET')));
     expect(off()).toEqual(['Period', 'FCF margin']);
     window.localStorage.clear();

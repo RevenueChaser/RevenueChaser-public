@@ -144,6 +144,11 @@ export function parseAsof(asof: string | null): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** Every ISO day in a sentence as a reader writes it: `filed 2026-11-03` is `filed 3 Nov 2026`. */
+export const plainDays = (text: string): string =>
+  text.replace(/\b(\d{4})-(0[1-9]|1[0-2])-(\d{2})\b/g, (_, y: string, m: string, d: string) => `${Number(d)} ${MONTHS[Number(m) - 1]} ${y}`);
+
 /** A data day with no clock time (`2026-12-10`): a daily close, a weekly print, a filing date. */
 export const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
