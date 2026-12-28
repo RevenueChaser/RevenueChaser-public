@@ -1668,8 +1668,8 @@ def fetch_extras(view: dict) -> dict:
              for f in view["files"]]
     return {"read_at": view.get("read_at_iso"), "today": cl["today"],
             "fill_enabled": bool(view.get("fill_enabled")), "fill_off_why": view.get("fill_off_why"),
-            "universe": {k: u.get(k) for k in ("sets", "include", "size", "total", "as_of", "filled", "funnel",
-                                               "tickers")},
+            "universe": {k: u.get(k) for k in ("sets", "include", "size", "total", "as_of", "filled",
+                                               "filled_session", "funnel", "tickers")},
             "spine": {"cadence": spine.get("cadence"), "checked_on": spine.get("checked_on")} if spine else None,
             "identity": view.get("identity"), "my_universe": view.get("my_universe"),
             "files": [f for f in files if f["datasets"]], "calendars": cl["calendars"]}
