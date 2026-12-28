@@ -123,7 +123,7 @@ def test_the_escape_needs_a_reason(pr, body, live):
 
 def test_a_pull_request_with_no_calculation_is_skipped(pr):
     subprocess.run(["git", "branch", "-f", "base"], check=True)
-    pr("module_sec_13f/store.py", "y = 1\n")
+    pr("module_watchlists/store.py", "y = 1\n")
     assert _live("")["live"] == "skipped"
 
 
