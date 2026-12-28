@@ -180,13 +180,18 @@ data class BuildRequest(
 
 data class BuildQueue(val active: List<BuildRequest>, val finished: List<BuildRequest>)
 
+/** A run adds one part per key or name, so one cause can fill hundreds: parts that differ only in their numbers are said once. */
+private fun shortNote(note: String): String =
+    note.split("; ").groupBy { it.replace(Regex("\\d+"), "#") }.values
+        .joinToString("; ") { if (it.size == 1) it[0] else "${it[0]} (and ${it.size - 1} more like it)" }
+
 private fun parseRequest(el: JsonElement): BuildRequest? {
     val o = el as? JsonObject ?: return null
     return BuildRequest(
         id = o.sStr("id") ?: return null,
         dataset = o.sStr("dataset") ?: "",
         status = o.sStr("status") ?: "",
-        note = o.sStr("note"),
+        note = o.sStr("note")?.let(::shortNote),
         requestedAt = o.sNum("requested_at"),
         requestedBy = o.sStr("requested_by"),
         params = o.sObj("params"),

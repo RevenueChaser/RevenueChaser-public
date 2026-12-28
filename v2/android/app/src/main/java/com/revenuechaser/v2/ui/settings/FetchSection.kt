@@ -376,7 +376,8 @@ internal fun BuildQueueRows(queue: BuildQueue) {
         val st = queueState(queue, r.id)
         Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(r.dataset, color = c.fg, fontSize = 12.5.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            RcChip(st.text, tone = when (st.tone) { "d" -> "pos"; "f" -> "neg"; "r" -> "amber"; else -> "q" })
+            // A finished request's words end in its note, which stands under the row.
+            RcChip(if (st.again) st.text else r.status, tone = when (st.tone) { "d" -> "pos"; "f" -> "neg"; "r" -> "amber"; else -> "q" })
         }
         if (r.note != null) Text(r.note, color = c.muted, fontSize = 11.sp)
         HorizontalDivider(color = c.border)
