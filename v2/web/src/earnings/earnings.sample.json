@@ -602,7 +602,7 @@
           "kind": "put",
           "name": "put wall",
           "strike": "38.00",
-          "tip": "Put wall — downside support, largest put OI $38.00",
+          "tip": "Put wall — downside support, largest put gamma $38.00",
           "tick": 0.0,
           "at": 0.0
          },
@@ -638,7 +638,7 @@
           "kind": "call",
           "name": "call wall",
           "strike": "45.00",
-          "tip": "Call wall — upside resistance, largest call OI $45.00",
+          "tip": "Call wall — upside resistance, largest call gamma $45.00",
           "tick": 100.0,
           "at": 100.0
          }
@@ -1249,7 +1249,7 @@
           "kind": "put",
           "name": "put wall",
           "strike": "38.00",
-          "tip": "Put wall — downside support, largest put OI $38.00",
+          "tip": "Put wall — downside support, largest put gamma $38.00",
           "tick": 0.0,
           "at": 0.0
          },
@@ -1285,7 +1285,7 @@
           "kind": "call",
           "name": "call wall",
           "strike": "45.00",
-          "tip": "Call wall — upside resistance, largest call OI $45.00",
+          "tip": "Call wall — upside resistance, largest call gamma $45.00",
           "tick": 100.0,
           "at": 100.0
          }
@@ -2689,7 +2689,7 @@
           "kind": "put",
           "name": "put wall",
           "strike": "38.00",
-          "tip": "Put wall — downside support, largest put OI $38.00",
+          "tip": "Put wall — downside support, largest put gamma $38.00",
           "tick": 0.0,
           "at": 0.0
          },
@@ -2716,7 +2716,7 @@
           "kind": "call",
           "name": "call wall",
           "strike": "45.00",
-          "tip": "Call wall — upside resistance, largest call OI $45.00",
+          "tip": "Call wall — upside resistance, largest call gamma $45.00",
           "tick": 100.0,
           "at": 100.0
          }

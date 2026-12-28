@@ -144,10 +144,10 @@ def make_raw() -> dict:
                 {"expiry": "2026-08-21", "strike": "7750", "call_gex": "10", "put_gex": "-150", "dte": 7},
                 {"expiry": "2026-08-21", "strike": "7900", "call_gex": "30", "put_gex": "-20", "dte": 7},
             ]},
-            "2026-08-15": {"data": [
-                {"expiry": "2026-08-15", "strike": "7650", "call_gex": "2", "put_gex": "-200", "dte": 1},
-                {"expiry": "2026-08-15", "strike": "7800", "call_gex": "5", "put_gex": "-120", "dte": 1},
-                {"expiry": "2026-08-15", "strike": "7900", "call_gex": "10", "put_gex": "-30", "dte": 1},
+            "2026-08-17": {"data": [
+                {"expiry": "2026-08-17", "strike": "7650", "call_gex": "2", "put_gex": "-200", "dte": 3},
+                {"expiry": "2026-08-17", "strike": "7800", "call_gex": "5", "put_gex": "-120", "dte": 3},
+                {"expiry": "2026-08-17", "strike": "7900", "call_gex": "10", "put_gex": "-30", "dte": 3},
             ]},
             "2026-09-18": {"data": [
                 {"expiry": "2026-09-18", "strike": "7600", "call_gex": "10", "put_gex": "-5", "dte": 35},

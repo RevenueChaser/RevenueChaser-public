@@ -197,7 +197,9 @@ def test_the_night_builds_are_one_order_only_chain_from_spine_to_delisted():
     prices = _kind_row("prices")   # avo, 5 Dec 2026 (A): after wrds/prices is due (05:00 New York), alone
     assert prices.time == "12:25" and prices.after is None and not prices.chain_order_only
     assert prices.settings.limit_minutes == 180
-    assert all(not e.chain_order_only for e in A.REGISTRY if not e.name.startswith("RC-Build-"))
+    # Beside the builds one row waits for order only: the Earnings Radar's record (#3125), whose lost day never comes back.
+    assert [e.name for e in A.REGISTRY if e.chain_order_only and not e.name.startswith("RC-Build-")] == [
+        "RC-Record-EarningsRadar"]
 
 
 def test_an_order_only_row_must_name_a_predecessor():
