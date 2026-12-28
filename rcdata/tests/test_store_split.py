@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from revenuechaser.rcdata.build import base, due
 from revenuechaser.rcdata.tests.test_no_duckdb import stager  # noqa: F401 - the fixture
 
@@ -47,8 +49,9 @@ def test_a_build_of_what_the_drain_staged_that_fails_is_tried_once_3197(stager, 
     assert cli.main(["run", "--once", "--build-only", "--kind", "market"]) == 1 and tried == [stager.name]
 
 
-def test_the_second_drain_takes_only_what_the_first_one_staged_3197(stager, monkeypatch):  # noqa: F811
-    """A heavy dataset the first drain left in the queue waits for a fresh process (#812)."""
+@pytest.mark.parametrize("ran, again", [(None, True), ("test/no_duckdb", True), ("other/heavy", False)])
+def test_the_second_drain_takes_only_what_the_first_one_staged_3197(stager, monkeypatch, ran, again):  # noqa: F811
+    """After a heavy dataset only that one is built in the same process: another heavy one waits (#812)."""
     from revenuechaser.rcdata import ops
     from revenuechaser.rcdata.build import __main__ as cli
     monkeypatch.setattr(ops, "dataset_mode", lambda name, kind: "full" if name == stager.name else "off")
@@ -59,11 +62,13 @@ def test_the_second_drain_takes_only_what_the_first_one_staged_3197(stager, monk
     def drain(dataset, once, *, skip=(), only=None, **kw):
         if not drains:
             base.run_request({"dataset": stager.name, "params": {"no_duckdb": True}})
+            kw["ran_heavy"] += [ran] if ran else []
         drains.append((tuple(skip), only))
         return 0
     monkeypatch.setattr(cli, "_run_queue", drain)
+    monkeypatch.setattr(base, "heavy_names", lambda: frozenset({stager.name, "other/heavy"}))
     assert cli.main(["run", "--once", "--build-only", "--kind", "market"]) == 0
-    assert len(drains) == 2 and drains[1] == ((), [stager.name]) and len(drains[0][1]) > 1
+    assert len(drains[0][1]) > 1 and drains[1:] == ([((), [stager.name])] if again else [])
 
 
 def test_the_passes_pick_their_mode(stager, monkeypatch):  # noqa: F811
