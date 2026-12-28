@@ -118,9 +118,11 @@ _MOVED = re.compile(r"PDUFA[^.;\u2022]{0,200}?\bfrom\s+", re.I)
 _BY = r"by\s+(?:an\s+additional\s+)?[\w()-]+(?:\s+\(\w+\))?[\s-]+(?:calendar\s+)?(?:months?|weeks?|days)\s*,?\s+"
 _SHIFTED = (r"(?:(?:has|have|had|is|was|were|been|now|subsequently)\s+)*"
             rf"(?:extended|moved|postponed|delayed|pushed|revised|changed|updated)\s+(?:{_BY})?to\s+")
-_FOR = r"(?:for\s[^.;\u2022]{3,150}?\s)?"
-_OLD_TO_NEW = re.compile(rf"[\s,)]*{_FOR}{_SHIFTED}", re.I)
-_TO_NEW = re.compile(rf"PDUFA[\s)]+(?:(?:target|goal|decision|action|dates?)\s+)*{_FOR}(?:{_SHIFTED}|(?:{_BY})?to\s+)", re.I)
+#: The drug the date is for; a verb or an "and" in it and another event has begun ("for X is on track and the launch was moved to").
+_FOR = r"(?:for\s(?:(?!\b(?:and|but|while|whose|which|that|is|are|was|has|have|remains?)\b)[^.;,\u2022]){3,80}?\s)?"
+_OLD_TO_NEW = re.compile(rf"[\s,()]*{_FOR}{_SHIFTED}", re.I)
+_TO_NEW = re.compile(rf"PDUFA[\s)]+(?:(?:target|goal|decision|action|dates?)\s+)*"
+                     rf"(?:to\s+|{_FOR}(?:{_SHIFTED}|{_BY}to\s+))", re.I)
 #: The same for a date that stands before the word: "a May 8, 2027, PDUFA date", "<date>, under the ... Act (PDUFA)".
 _BEFORE = re.compile(r"[\s,(\u201c\"]*(?:(?:as|the|a|its|under|u\.s\.|fda|target|new|anticipated|assigned)\s+)*"
                      r"(?:Prescription\s+Drug\s+User\s+Fee\s+Act\s*)?[\s(\u201c\"]*", re.I)
