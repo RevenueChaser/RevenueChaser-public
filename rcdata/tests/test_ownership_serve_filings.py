@@ -425,11 +425,11 @@ def test_a_line_worth_more_than_its_whole_report_has_a_wrong_count_2959(monkeypa
 
 
 def test_a_line_some_times_off_its_price_is_corrected_where_the_filer_shows_the_wrong_column(monkeypatch, http_mock):
-    """#2959: 1 to 6 and 13 write MSFT right. 7 held 100 and writes 2,000 at the value of 100: its count is wrong. 8 held 100 and
-    writes them at 15 times the price: its VALUE is (AllianceBernstein's KLAC, 2026 Q2). 9 has no quarter before, and at
-    the price its line is worth more than its whole report: the count (Fosun's KKR-PD). 10 has none either and is too
-    high, 11 held 100 and now neither column is near that, 12 has none and is worth less than its report at the price:
-    all three stay as filed."""
+    """#2959: 1 to 6 and 13 write MSFT right. 7 held 100 and writes 2,000 at the value of 100: its count is wrong. 8
+    held 100 and writes them at 15 times the price: its VALUE is (AllianceBernstein's KLAC, 2026 Q2). 9 has no quarter
+    before, and at the price its line is worth more than its whole report: the count (Fosun's KKR-PD). 10 has none
+    either and is too high, 11 held 100 and now neither column is near that, 12 has none and is worth less than its
+    report at the price: all three stay as filed."""
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
     ox.make_spine()

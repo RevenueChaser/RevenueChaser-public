@@ -776,7 +776,7 @@ def _foreign_leis(con: duckdb.DuckDBPyConnection, holdings: Path) -> list[dict]:
         return not _name_words(name) or not own or _same_company(name, own) or _same_company(own, name)
     # with no other line held there is no bond to name wrong, and no second name to judge by
     return [{"lei": lei, "ticker": t} for lei, t, legal, nums, other in rows
-            if other and not numbers.get(t, set()) & set(nums) and not fits(other, t)]
+            if other and not numbers.get(t, set()) & set(nums) and not fits(legal, t) and not fits(other, t)]
 
 
 def _lei_tickers(con: duckdb.DuckDBPyConnection, holdings: Path) -> None:
@@ -1361,7 +1361,8 @@ class Nport:
                                                                accession DESC) = 1),
                      fw AS (SELECT * FROM f WHERE report_date >= DATE '{first_day(q)}'
                                                                  - INTERVAL {DEBT_LEAD_MONTHS} MONTH
-                                 OR (report_date >= DATE '{first_day(q)}' - INTERVAL {DEBT_LEAD_DAYS} DAY)),
+                                 OR (report_date >= DATE '{first_day(q)}' - INTERVAL {DEBT_LEAD_DAYS} DAY
+                                     AND filed <= report_date + INTERVAL {DEBT_FILED_DAYS} DAY)),
                      x AS (SELECT fw.fund_key, fw.report_date, h.issuer_name, h.currency_value AS v, d.convertible,
                                   coalesce(c.stock, l.stock) AS own_stock,
                                   coalesce({pt("one_stock")}, {pt("stock")}) AS parent_stock,
@@ -1379,7 +1380,7 @@ class Nport:
                            LEFT JOIN _np_lei ld ON ld.lei = pd.parent_lei
                            WHERE h.payoff_profile = 'Long' AND h.currency_value <> 0
                              AND h.asset_cat IS DISTINCT FROM 'ABS-MBS'
-                             AND (h.asset_cat IS DISTINCT FROM 'EC')),
+                             AND (h.asset_cat IS DISTINCT FROM 'EC' OR d.maturity IS NOT NULL)),
                      n AS (SELECT *, coalesce(own_stock, parent_stock, own_other, parent_other) AS ticker,
                                   CASE WHEN own_stock IS NULL AND (parent_stock IS NOT NULL OR own_other IS NULL)
                                        THEN v ELSE 0 END AS via_parent FROM x)
