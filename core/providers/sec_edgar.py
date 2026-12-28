@@ -560,7 +560,10 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    (#2853), a quarter's debt gives way to its yearly balance sheet (#2857), and property income is no ebit (#2749).
 # 13: a quarter that files only the group's profit keeps it where the nearest quarters that show both have no minority part
 #    (``_net_income``, #2981).
-EXTRACT_VERSION = 13
+# 14 is used up: the SEC round of 28 December was taken back (PR #3172). 15 and 16 are not used.
+# 17: a cost of revenue that is one part of the cost of sales is not served, nor the gross profit derived from it
+#    (rcdata/build/fundamentals/partial_cost.py, #2989).
+EXTRACT_VERSION = 17
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool

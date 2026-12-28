@@ -1,6 +1,8 @@
 """The earnings call card under "News for one stock" (#1915): audited prompts only, every item cited, ranges whole."""
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
 from revenuechaser.core.gics_map import GicsPath
@@ -28,6 +30,8 @@ def store(monkeypatch):
     monkeypatch.setattr(read, "sec_reads", lambda ciks, q: [s["reads"][c] for c in ciks if c in s["reads"]]
                         if q == "earnings.call" else [])
     monkeypatch.setattr(read, "earnings_transcript_calls", lambda: [{"ticker": t} for t in s["calls"]])
+    monkeypatch.setattr(read, "fiscal_calendar", lambda ts: [s["calendar"]] if "calendar" in s else [])
+    monkeypatch.setattr(read, "earnings_report_history", lambda cik: s.get("reported", []))
     monkeypatch.setattr(universe, "spine_gics", lambda ts: {t: s["spine"][t] for t in ts if t in s["spine"]})
     return s
 
@@ -108,6 +112,22 @@ def test_an_audited_read_shows_its_items_with_their_quotes(store):
     row = b["sections"][0]["rows"][0]
     assert [p["t"] for p in row["parts"]] == ["Revenue", "FY2026", "4.1–4.3 USD billion"]
     assert row["cites"] == [{"src": "R2", "quote": "revenue of $4.1 billion to $4.3 billion", "kind": "release"}]
+
+
+@pytest.mark.parametrize("newest, day, title, tags", [
+    ("2026Q3", date(2026, 11, 5), "Earnings call 2026Q3 · 5 Nov 2026", ["Raised"]),
+    ("2026Q4", date(2027, 2, 4), "Earnings call 2026Q3 · 4 Nov 2026", ["Raised"]),
+    ("2027Q1", date(2027, 5, 6), "Earnings call 2026Q3 · 4 Nov 2026", ["older call", "Raised"]),
+    ("2027Q3", date(2027, 11, 4), "Earnings call 2026Q3 · 4 Nov 2026", ["older call", "Raised"]),
+])
+def test_the_title_dates_the_call_and_an_old_one_says_so(store, newest, day, title, tags):
+    """#3007: OXM's call of four quarters before stood as the current one, with no date."""
+    store["calendar"] = {"fiscal_year_end_month": 12, "latest_report_date": day, "latest_label": newest}
+    store["reported"] = [{"period_end": date(2026, 6, 30), "report_date": date(2026, 8, 5)},
+                         {"period_end": date(2026, 9, 30), "report_date": date(2026, 11, 4)}]
+    store["reads"]["1"] = _row("1", _answer(guide_direction={"value": "raise", "source": "R1", "quote": "raises"}))
+    b = call_card.blocks(call_card.card("ACME"))
+    assert (b["title"], [g["t"] for g in b["tags"]]) == (title, tags)
 
 
 def test_stored_text_reaches_the_page_as_plain_text(store):

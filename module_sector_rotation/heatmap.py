@@ -7,7 +7,8 @@ instead. The periods are 1D, 1W, 1M, 3M, 6M and 1Y. Both colour scales (fixed pe
 the names shown) are drawn in the page, which also lays out the treemap.
 
 Read-only and local. Names, sectors, industries and caps come from the shared universe
-(``core.universe.load_cached_universe``, the same rows every board reads); the closes come from the prices
+(``core.universe.load_cached_universe``, the same rows every board reads), a share class at its own cap so that a
+company with two counts once (``by_class``, #3047); the closes come from the prices
 store (``rcdata.read.ticker_bars``, splits applied, dividends not: a heatmap shows the price move). Any read that
 fails gives no payload, and the board then shows no panel; it never stops the board from rendering.
 """
@@ -85,7 +86,7 @@ def payload(today: date | None = None) -> dict | None:
     newest session read keeps no change (a halted or delisted name is not shown as flat)."""
     try:
         from revenuechaser.core import universe
-        rows = {r["ticker"]: r for r in universe.load_cached_universe(board="sector_rotation")
+        rows = {r["ticker"]: r for r in universe.by_class(universe.load_cached_universe(board="sector_rotation"))
                 if r.get("security_type") in STOCK_TYPES and (r.get("market_cap") or 0) > 0}
         if not rows:
             return None
@@ -181,7 +182,7 @@ PANEL_CSS = """<style>
 
 PANEL_HTML = """<section class="hm" id="hm" data-view="map" aria-labelledby="hm-title">
 <h2 id="hm-title">Stock heatmap</h2>
-<p class="hm-sub">Area is market cap, colour is the price change over the period (closes of <span id="hm-asof"></span>). Click a sector to open it alone, a tile to pick the stock.</p>
+<p class="hm-sub">Area is the market cap of the share class, colour is the price change over the period (closes of <span id="hm-asof"></span>). Click a sector to open it alone, a tile to pick the stock.</p>
 <div class="hm-knobs">
   <label class="hm-knob">Universe <select id="hm-uni" aria-label="Universe"></select></label>
   <span class="hm-knob">Period <span class="hm-seg" id="hm-per" role="group" aria-label="Period"></span></span>

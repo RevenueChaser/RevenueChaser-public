@@ -140,6 +140,26 @@ def _quarter(accession: str) -> str:
     return head.split(":", 1)[1] if ":" in head else ""
 
 
+_LABEL = re.compile(r"(\d{4})Q([1-4])")
+
+
+def _when(ticker: str, cik: str, quarter: str) -> dict:
+    """``date``: the day the call's quarter was reported, None when the store cannot say; ``older``: the company has
+    reported two or more quarters since (#3007; avo, 27 Dec 2026: show it, with its date and "older call")."""
+    from revenuechaser.rcdata import read
+    from revenuechaser.rcdata.build.fundamentals.av_earnings import label_of
+    calendar = next(iter(read.fiscal_calendar([ticker])), None) or {}
+    newest = str(calendar.get("latest_label") or "")
+    ours, last = _LABEL.fullmatch(quarter), _LABEL.fullmatch(newest)
+    if ours is None or last is None:
+        return {"date": None, "older": False}
+    behind = 4 * (int(last[1]) - int(ours[1])) + int(last[2]) - int(ours[2])
+    day = calendar.get("latest_report_date") if behind == 0 else next(
+        (r["report_date"] for r in read.earnings_report_history(cik)
+         if label_of(r["period_end"], calendar.get("fiscal_year_end_month")) == quarter), None)
+    return {"date": day, "older": behind >= 2}
+
+
 def _cik_of(ticker: str) -> str | None:
     from revenuechaser.rcdata import read
     rows = read.fundamental_companies([ticker])
@@ -192,7 +212,9 @@ def card(ticker: str) -> dict:
     row = rows[0] if rows else None
     if row is None or not row.get("answer"):
         return {"ticker": ticker, "state": "none"}
-    base = {"ticker": ticker, "quarter": _quarter(row.get("accession")), "prompt_version": row.get("prompt_version")}
+    quarter = _quarter(row.get("accession"))
+    base = {"ticker": ticker, "quarter": quarter, "prompt_version": row.get("prompt_version"),
+            **_when(ticker, cik, quarter)}
     if row.get("prompt_version") not in AUDITED:
         return {**base, "state": "not_audited"}
     hidden = HIDDEN_PARTS.get(row["prompt_version"], ())
@@ -316,8 +338,11 @@ def blocks(c: dict) -> dict | None:
     if c.get("state") == "none":
         return None
     title = f"Earnings call {c.get('quarter') or ''}".strip()
+    if day := c.get("date"):
+        title += f" · {day.day} {day:%b %Y}"
+    older = ("older call" if c.get("older") else "", "warn")
     if c["state"] == "not_audited":
-        return {"title": title, "tags": [], "cites": [], "sections": [], "peer": "",
+        return {"title": title, "tags": _tags(older), "cites": [], "sections": [], "peer": "",
                 "note": f"Read under {c['prompt_version']}, which is waiting for its audit, so nothing is shown yet.",
                 "foot": ""}
     a = c["answer"]
@@ -336,7 +361,7 @@ def blocks(c: dict) -> dict | None:
         peer = "Same industry, a note only: " + ", ".join(
             f"{p['ticker']} {_DIRECTION_WORD.get(p['direction'], p['direction']).lower()} ({p['quarter']})"
             for p in c["peers"]) + "."
-    return {"title": title, "tags": _tags((_DIRECTION_WORD.get(_direction(a), ""), "dir")),
+    return {"title": title, "tags": _tags(older, (_DIRECTION_WORD.get(_direction(a), ""), "dir")),
             "cites": _cite(d) if d.get("source") else [], "sections": sections, "peer": peer,
             "note": "" if sections else ("Nothing to show from this read." if left else
                                         "The read found nothing the text supports."),

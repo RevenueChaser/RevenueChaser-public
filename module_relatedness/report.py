@@ -333,7 +333,9 @@ function pass(c){
   if(RCF && !RCF.pass(c)) return false;
   if(QUERY){
     var q = QUERY.toLowerCase();
-    if((c.ticker||"").toLowerCase().indexOf(q) < 0 && (c.name||"").toLowerCase().indexOf(q) < 0) return false;
+    // the ticker, the name, and the company's other share classes (#3053: "BRK-B" finds the BRK-A row)
+    var words = [c.ticker, c.name].concat(c.also || []);
+    if(!words.some(function(s){ return (s||"").toLowerCase().indexOf(q) >= 0; })) return false;
   }
   return true;
 }
