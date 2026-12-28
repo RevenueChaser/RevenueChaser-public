@@ -58,9 +58,14 @@ SCHEMA = [("ticker", "TEXT"), ("as_of", "DATE"), ("period_end", "DATE"), ("horiz
           *((v, "DOUBLE") for v in VALUES), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 
 
+def newest_round(as_of: date) -> date:
+    """The newest round day up to ``as_of``; Yahoo's estimates (``estimates``) keep the same rounds."""
+    return next(d for n in range(7) if (d := as_of - timedelta(days=n)).weekday() in ROUND_DAYS)
+
+
 def round_day(as_of: date) -> date | None:
-    """The newest round day up to ``as_of``; None before the first round."""
-    day = next(d for n in range(7) if (d := as_of - timedelta(days=n)).weekday() in ROUND_DAYS)
+    """This lane's newest round day up to ``as_of``; None before the first round."""
+    day = newest_round(as_of)
     return day if day >= FIRST_ROUND else None
 
 

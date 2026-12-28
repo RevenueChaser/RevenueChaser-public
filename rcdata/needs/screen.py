@@ -36,7 +36,8 @@ class DatasetCard:
     role: str = "first"
     #: The need whose ``max_lag`` says how old this dataset's newest row may be, for a dataset that is **checked**
     #: every session while its source **publishes** less often: FINRA's short interest and the SEC's fails-to-deliver
-    #: are two releases a month, and Yahoo's estimates are asked weekly per company (#2636), so a card counted in sessions read ``stale`` on a run that had nothing new to find
+    #: are two releases a month, and Yahoo's estimates have days without a round (#2636), so a card counted in sessions
+    #: read ``stale`` on a run that had nothing new to find
     #: and did its job (the data audit of 21 Nov 2026, section 12). None: one session, as every other daily card.
     lag_need: str | None = None
     #: A daily dataset whose newest row is the day of the newest filing or ledger, and whose source has days without one:

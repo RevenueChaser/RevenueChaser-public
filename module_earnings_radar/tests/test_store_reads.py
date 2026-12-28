@@ -170,7 +170,7 @@ def test_the_run_warms_the_estimates_from_the_fundamentals_store():
     assert p.input_sources["estimates"] == {"stored": 1, "missing": 0}
 
 
-# ── the estimates' age limit: a snapshot the weekly build has not renewed is "not stored" ──
+# ── the estimates' age limit: a snapshot the build has not renewed is "not stored" ──
 
 TODAY = date(2026, 10, 29)
 

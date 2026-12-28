@@ -80,9 +80,9 @@ _LOOKBACK_DAYS = 240
 DGS10_SERIES = tuple(MACRO_SERIES["US10Y"]["series"])
 # The dataset name the fundamentals estimates are checked under (``rcdata/build/fundamentals/estimates.NAME``, "yfinance/estimates").
 ESTIMATES_DATASET = "yfinance/estimates"
-# Calendar days a stored estimate may be old before it is not read. The fundamentals build asks each company again
-# once its answer is a week old (``rcdata/build/fundamentals/estimates.WEEK_DAYS``), so a normal read is 0 to 7 days old
-# and 14 covers one missed weekly run. Past that the build has stopped renewing it: R1 would score an old EPS trend
+# Calendar days a stored estimate may be old before it is not read. The fundamentals build asks each company
+# in three rounds a week (``rcdata/build/fundamentals/estimates``), so a normal read is 0 to 4 days old and 14 covers
+# the rounds of a whole missed week. Past that the build has stopped renewing it: R1 would score an old EPS trend
 # without a word, so the row is "not stored" instead. The nightly table the board read before allowed 5 sessions, but it
 # was asked every night. Default chosen in the PR 285 review; change it if avo prefers.
 _NEED_OF_AGE = {"estimates": "fundamentals.estimates", "short_interest": "ownership.short_interest"}
