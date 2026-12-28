@@ -1658,11 +1658,11 @@ def _gex_num(s):
 
 _GEX_LEVELS = [
     # (attr, letter, cls, short, full) — label order; ties keep the earlier one.
-    ("gex_put_wall", "P", "put", "put wall", "Put wall — downside support, largest put OI"),
+    ("gex_put_wall", "P", "put", "put wall", "Put wall — downside support, largest put gamma"),
     ("gex_gamma_magnet", "M", "magnet", "magnet", "Magnet / pin — gamma pin level"),
     ("current_price", "S", "spot", "spot", "Spot — current price"),
     ("gex_gamma_flip", "F", "flip", "flip 0\u03b3", "Flip 0\u03b3 — positive/negative gamma boundary"),
-    ("gex_call_wall", "C", "call", "call wall", "Call wall — upside resistance, largest call OI"),
+    ("gex_call_wall", "C", "call", "call wall", "Call wall — upside resistance, largest call gamma"),
 ]
 
 

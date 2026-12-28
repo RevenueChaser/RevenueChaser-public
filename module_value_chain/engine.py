@@ -9,7 +9,8 @@ persisted so a Refresh re-renders with zero network.
 The company profile an edge can come from is the SEC reading service's ``company.profile`` answer since #894
 step 4 (``_service_profiles``), read by CIK through ``rcdata.read.sec_reads``. It used to be the Relatedness
 board's own ``relatedness_profiles.profile_json``, so a profile reached this board only once that board had
-imported it; the service owns every SEC model read now, and this board is one of its readers.
+imported it; the service owns every SEC model read now, and this board is one of its readers. The share a profile states
+is not shown: a profile's customer carries the share two sources agree on, or none (#2928, ``_with_shares``).
 """
 from __future__ import annotations
 
@@ -524,31 +525,68 @@ def filing_edges(ticker: str, text: str, filed: str = "", customers: list[dict] 
 _PROFILE_RELATIONS = (("customers", "customer"), ("suppliers", "supplier"))
 
 
-def _prior_year_share(share_year, period_end: str) -> bool:
-    """True when a customer's ``share_year`` (prompt v3e) is surely before the fiscal year of the filing that ends on
-    ``period_end`` (#2273 item 21: MU's 17% was FY2025's, served off the 2026 filing as current).
+#: An answer whose filing ended its year this many days before the board's filing states an older year's shares.
+_SAME_YEAR = timedelta(days=31)
 
-    A filer whose year ends in January or February may name it after the calendar year before ("fiscal 2024"
-    ending 1 Feb 2025) or the one it ends in ("fiscal 2025" ending 31 Jan 2025), so both are current there;
-    elsewhere only the year it ends in is. No year, or no period end (a v3d answer, an off-layer corpus row): never prior.
 
-    ``period_end`` is the corpus filing's, the one the board shows, not the answer's own: an answer read off an
-    older filing than the one on the board states an older year, and that share is not the current one either."""
-    if isinstance(share_year, bool) or not isinstance(share_year, int):
-        return False
-    try:
-        end = date.fromisoformat(str(period_end or "")[:10])
-    except ValueError:
-        return False
-    return share_year < (end.year if end.month >= 3 else end.year - 1)
+def _confirmed_shares(rows: list[dict]) -> dict[str, list[dict]]:
+    """``{ticker: customers with a share two sources agree on}`` (#2928, ``read.confirmed_customer_shares``) of the filings'
+    companies. Shares read off an older annual report than the one on the board are left out; for a filing without a period
+    end, those of any other filing."""
+    from revenuechaser.rcdata import read
+    by_cik = read.confirmed_customer_shares({r["cik"] for r in rows if r.get("cik")})
+    out = {}
+    for r in rows:
+        shares = by_cik.get(read._cik(r.get("cik"))) or []
+        try:
+            newest = date.fromisoformat(str(r.get("period_end") or "")[:10]) - _SAME_YEAR
+        except ValueError:
+            current = [s for s in shares if s["accession"] and s["accession"] == r.get("accession")]
+        else:
+            current = [s for s in shares if s["report_date"] and s["report_date"] >= newest]
+        out[str(r["ticker"]).upper()] = current
+    return out
+
+
+def _with_shares(profile: dict, shares: list[dict], names: dict | None = None) -> dict:
+    """``profile`` with the confirmed share, and the sentence that states it, on each customer it names, and no other share:
+    about a third of the shares the profile itself states were wrong (#2928). A share goes to one customer, the one of the
+    same key first (``_counterparty``), then a longer or shorter form of the name, then the only one the profile gives that
+    figure, when one of the two names is a label ("Customer C", "unnamed 1"). ``quote`` stays the profile's own, which
+    ``edge_quotes.refuse`` was written for; the share's sentence is ``share_quote``."""
+    from revenuechaser.rcdata.customer_shares import one_figure, same_name
+
+    def key(name: str) -> str:
+        hit = aliases.resolve(name, names)
+        return _counterparty({"dst_name": name, "dst_ticker": hit["ticker"] if hit else ""})
+
+    stated = [{"name": c} if isinstance(c, str) else c for c in profile.get("customers") or [] if isinstance(c, (str, dict))]
+    customers = [{**c, "share": None} for c in stated]
+
+    def give(c: dict, s: dict) -> None:
+        left.remove(s)
+        c.update(share=s["share"], share_quote=s["quote"], accession=s["accession"])
+
+    left = [s for s in shares if s["name"]]
+    for same in (lambda a, b: key(a) == key(b), same_name):
+        for c in customers:
+            name = str(c.get("name") or "").strip()
+            hits = [s for s in left if same(name, s["name"])] if name and c["share"] is None else []
+            hits = [s for s in hits if s["name"].lower() == name.lower()] or hits       # "Amazon" before "Amazon Web Services"
+            if len(hits) == 1:              # "Acme" is neither of "Acme Europe" and "Acme Asia"
+                give(c, hits[0])
+    pairs = [(c, s) for c, own in zip(customers, stated) for s in left if c["share"] is None and one_figure(own, s)]
+    for c, s in pairs:
+        if sum(x is c for x, _s in pairs) == 1 and sum(x is s for _c, x in pairs) == 1:
+            give(c, s)
+    return {**profile, "customers": customers}
 
 
 def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | None = None,
-                  accession: str | None = None, refused: dict[str, int] | None = None,
-                  period_end: str = "") -> list[dict]:
+                  accession: str | None = None, refused: dict[str, int] | None = None) -> list[dict]:
     """``chain_mentions`` rows of one Relatedness profile (#410): each named customer and supplier, with
-    its quote and stated share, resolved to a ticker through ``aliases.resolve``; a name it cannot resolve stays as
-    text with an empty ``dst_ticker``. The filer itself is no edge. ``accession`` is the filing the profile was
+    its quote and its share (the board passes a profile that holds confirmed ones only, ``_with_shares``),
+    resolved to a ticker through ``aliases.resolve``; a name it cannot resolve stays as text with an empty ``dst_ticker``. The filer itself is no edge. ``accession`` is the filing the profile was
     written from (plan v31 step 1(d)), carried onto every edge.
 
     A customer or supplier edge whose own quote states another relation is dropped (``edge_quotes.refuse``, #1142):
@@ -567,14 +605,13 @@ def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | Non
                 continue
             # Upstream builds suppliers without a share; a supplier share can never be printed as "sales" (#2261 M3-w).
             share = p.get("share") if relation == "customer" else None
-            if _prior_year_share(p.get("share_year"), period_end):
-                share = None        # a prior year's share is not served as the current one (#2273 item 21)
             edge = {"src": ticker, "dst_name": name, "dst_ticker": hit["ticker"] if hit else "",
                     "relation": relation, "snippet": p.get("quote") or "", "filed": filed,
                     # A 0 is a table's dash ("not above 10 %") or a customer of an earlier year: no stated share (#3078).
                     "share_pct": round(float(share) * 100, 2) or None if isinstance(share, (int, float)) else None,
-                    "source": "profile", "accession": accession or None}
+                    "source": "profile", "accession": p.get("accession") or accession or None}
             reason = edge_quotes.refuse(edge)
+            edge["snippet"] = p.get("share_quote") or edge["snippet"]
             if reason:
                 if refused is not None:
                     refused[reason] = refused.get(reason, 0) + 1
@@ -604,15 +641,19 @@ def _party_relation(edge: dict) -> tuple[str, str]:
     return _counterparty(edge), edge["relation"]
 
 
+def _compustat_government(edge: dict) -> bool:
+    """Compustat's US-government row (``_government_edge``), the one row of its that has no ticker."""
+    return edge.get("source") == "compustat" and not edge.get("dst_ticker")
+
+
 def _yields(edge: dict) -> bool:
     """Compustat's US-government row: a share the profile states wins over it (#1863). So does a company row that lost
     its share to its age (#2995). A Compustat company row with a share does not yield: read against the filings' quotes,
     the profile's differing share was often a segment's, an older year's or not in the quote (17 of the 20 largest gaps,
     23 Dec 2026, #2637)."""
-    if edge.get("source") == "compustat" and not edge.get("dst_ticker"):
-        return True
-    return (edge.get("source") in ("compustat", "xbrl") and edge.get("relation") == "customer"
-            and edge.get("share_pct") is None)
+    return _compustat_government(edge) or (
+        edge.get("source") in ("compustat", "xbrl") and edge.get("relation") == "customer"
+        and edge.get("share_pct") is None)
 
 
 def merge_profile(regex_edges: list[dict], prof_edges: list[dict]) -> list[dict]:
@@ -686,6 +727,22 @@ def _service_profiles(rows: list[dict]) -> tuple[dict[str, dict], dict[str, str]
     return profiles, accessions
 
 
+#: Compustat's sum over the SEC revenue and the filing's rounded percent are one share this close, in points of a percent.
+_GOVERNMENT_NEAR = 0.5
+
+
+def _agreed_government(found: list[dict], named: list[dict], profile: dict, form: str = "") -> list[dict]:
+    """``found`` without Compustat's US-government row when the profile names that customer with another share (#2928): the
+    profile's own share is not shown any more, and Compustat's, often one agency's part of the total (HON 1.45% where the
+    filing states 12.69%), does not take its place. The link stays, from the profile."""
+    if not any(e["relation"] == "customer" and not e["dst_ticker"] and aliases.us_government(e["dst_name"], form) for e in named):
+        return found
+    stated = [c["share"] * 100 for c in profile.get("customers") or [] if isinstance(c, dict)
+              and isinstance(c.get("share"), (int, float)) and aliases.us_government(str(c.get("name") or ""), form)]
+    return [e for e in found if not _compustat_government(e) or not stated
+            or any(abs(e["share_pct"] - x) <= _GOVERNMENT_NEAR for x in stated)]
+
+
 def _pair_rank(e: dict) -> tuple:
     share = e.get("share_pct")
     # Only a customer's share is stated (#2261 M3-w); a supplier row stored before it may still carry one.
@@ -736,6 +793,10 @@ def build_edges(info: dict | None = None) -> list[dict]:
     # #2273 item 5: a scanned filer this run read no profile for (the read failed, or the service holds no answer
     # for its CIK) keeps its stored profile edges: "no answer" is not "the profile names nobody".
     no_profile: set[str] = set()
+    # Of these, the ones whose batch was read: they have no profile, so nothing confirms its stored shares (#2928). A
+    # batch without any profile is a failed read, whose stored shares stay.
+    unconfirmed: set[str] = set()
+    forms: dict[str, str] = {}
     refused: dict[str, int] = {}          # #1142: quotes that state another relation, by reason
     unnamed: dict[str, list[str]] = {}   # D: the customers each filing tags without a name ("Customer A")
     for rows in _corpus_batches():
@@ -743,6 +804,11 @@ def build_edges(info: dict | None = None) -> list[dict]:
         # Per batch, not once for the whole board: the batch is what holds the CIKs the service is asked for, and
         # one batch's answers are all that is held at a time (``_LAYER_BATCH``'s memory guard, #841).
         profiles, accessions = _service_profiles(rows)
+        try:
+            shares = _confirmed_shares(rows) if profiles else {}
+        except Exception:  # noqa: BLE001 - as a failed profile read: the stored profile edges stay with their shares
+            logger.exception("value_chain: the confirmed customer shares could not be read; profile edges are left out")
+            profiles, accessions, shares = {}, {}, {}
         customers = _stored_customers(rows)
         if (customers or profiles) and names is None:
             names = _spine_names()
@@ -760,6 +826,9 @@ def build_edges(info: dict | None = None) -> list[dict]:
             covered.add(t)
             if t not in profiles:
                 no_profile.add(t)
+                forms[t] = f.get("form") or ""
+                if profiles:
+                    unconfirmed.add(t)
             # The filing and Compustat word the same customer their own way ("Customer A", "One customer"): the source
             # that names the most is the count, the filing on a tie; the two are never added up (#2637).
             anon: dict[bool, dict[str, str]] = {}
@@ -769,17 +838,24 @@ def build_edges(info: dict | None = None) -> list[dict]:
             if anon:
                 unnamed[t] = list(max(anon.items(), key=lambda a: (len(a[1]), not a[0]))[1].values())
             found = filing_edges(t, text, filed, customers.get(t), names, f.get("form") or "")
-            edges.extend(_one_per_pair(merge_profile(found, profile_edges(t, profiles[t], filed, names,
-                                                                          accessions.get(t), refused,
-                                                                          f.get("period_end") or ""))
-                                       if t in profiles else found))
+            if t in profiles:
+                profile = _with_shares(profiles[t], shares.get(t) or [], names)
+                named = profile_edges(t, profile, filed, names, accessions.get(t), refused)
+                found = merge_profile(_agreed_government(found, named, profiles[t], f.get("form") or ""), named)
+            edges.extend(_one_per_pair(found))
     rawstore.ensure_table("chain_mentions")
     if no_profile:
-        # The stored profile share a failed read keeps still wins over Compustat's (``_pair_rank``), so the edge that
-        # would replace it on the same key is left out (#1863).
-        stored = {(r["src"], *_party_relation(r)) for r in rawstore.get_all("chain_mentions")
-                  if r["src"] in no_profile and r.get("source") == "profile" and r.get("share_pct") is not None}
-        edges = [e for e in edges if not _yields(e) or (e["src"], *_party_relation(e)) not in stored]
+        # A stored profile row of the US government stays when its filer has no profile in this run, so Compustat's row is left
+        # out beside it (#1863), also beside one an earlier run emptied (#2928). It takes the row's place only where the
+        # share goes anyway (``unconfirmed``) and the two agree (``_agreed_government``).
+        stored: dict[str, list[dict]] = {}
+        for r in rawstore.get_all("chain_mentions"):
+            if (r["src"] in no_profile and r.get("source") == "profile" and r["relation"] == "customer"
+                    and not r.get("dst_ticker") and aliases.us_government(r.get("dst_name"), forms[r["src"]])):
+                stored.setdefault(r["src"], []).append(r)
+        edges = [e for e in edges if not _compustat_government(e) or all(
+            e["src"] in unconfirmed and r.get("share_pct") is not None and _counterparty(r) == _counterparty(e)
+            and abs(e["share_pct"] - r["share_pct"]) <= _GOVERNMENT_NEAR for r in stored.get(e["src"], []))]
     if info is not None:
         info.update(filings=n_filings, kept=not edges, retired=0, unnamed=unnamed, no_profile=0)
     if not edges:
@@ -790,7 +866,7 @@ def build_edges(info: dict | None = None) -> list[dict]:
         logger.warning("value_chain: no edges came out of %d filings; kept the %d stored chain_mentions",
                        n_filings, len(kept))
         return kept
-    retired = _sync_mentions(edges, covered, no_profile)
+    retired = _sync_mentions(edges, covered, no_profile, unconfirmed)
     if info is not None:
         info["retired"] = retired
         info["quote_refused"] = dict(sorted(refused.items()))
@@ -808,14 +884,16 @@ def build_edges(info: dict | None = None) -> list[dict]:
 _MENTION_KEY = ("src", "counterparty", "relation")   # the MANIFEST key of chain_mentions (#2371)
 
 
-def _sync_mentions(edges: list[dict], covered: set[str], no_profile: set[str] = frozenset()) -> int:
+def _sync_mentions(edges: list[dict], covered: set[str], no_profile: set[str] = frozenset(),
+                   unconfirmed: set[str] = frozenset()) -> int:
     """Upsert ``edges`` by key and delete, in the same transaction, only the stored keys of the ``covered`` tickers
     this run no longer produces (plan 2026-11-08 §10: a board table is never written from scratch, #863). Returns
     the number of rows retired.
 
     A ``no_profile`` filer (scanned, but this run read no profile for it) keeps its stored ``source = 'profile'``
     rows: a failed or missing SEC read must not retire what the last good read stated (#2273 item 5). Its other
-    rows sync as usual, and a new edge on the same key replaces the stored profile row.
+    rows sync as usual, and a new edge on the same key replaces the stored profile row. The rows an ``unconfirmed`` filer
+    keeps lose their share: no answer states it any more (#2928).
 
     The ``competitor`` rows stored before #2370 stay: no run writes one any more, and removing them is avo's word
     ("sil"), not a side effect of a sync.
@@ -849,6 +927,11 @@ def _sync_mentions(edges: list[dict], covered: set[str], no_profile: set[str] = 
             chunk = gone[i:i + 500]
             tx.execute("DELETE FROM chain_mentions WHERE (src, counterparty, relation) IN ("
                        + ", ".join(["(?, ?, ?)"] * len(chunk)) + ")", [v for k in chunk for v in k])
+        bare = sorted(unconfirmed)
+        for i in range(0, len(bare), 500):
+            chunk = bare[i:i + 500]
+            tx.execute("UPDATE chain_mentions SET share_pct = NULL WHERE source = 'profile' AND share_pct IS NOT NULL "
+                       f"AND src IN ({', '.join('?' * len(chunk))})", chunk)
         tx.write_rows("chain_mentions", edges)
         return len(gone) + unkeyed
 

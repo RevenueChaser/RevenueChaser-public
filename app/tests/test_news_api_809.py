@@ -107,6 +107,30 @@ def test_the_headlines_route_answers_a_window_and_one_name(client, seeded):
     cut = client.get(f"/api/news/headlines?from={NOW - 8 * HOUR}&to={NOW}&limit=1").get_json()
     assert [r["headline"] for r in cut["rows"]] == ["Claims come in light"], "newest first, cut to the limit"
     assert "Old story" not in json.dumps(cut), "40 hours back is outside the window asked for"
+    assert (body["cut"], wide["cut"], cut["cut"]) == (False, False, True), "a cut answer says so"
+
+
+def _busy_day(headline_ids_minutes) -> None:
+    rawstore.write_rows("news_headlines", [
+        {"headline_id": hid, "provider": "ibkr", "published_at": NOW - minutes * 60, "headline": hid, "source": "Dow Jones",
+         "tickers": json.dumps(tickers), "url": None, "fetched_at": NOW, "run_id": "t", "run_at": NOW}
+        for hid, minutes, tickers in headline_ids_minutes])
+
+
+def test_a_name_is_searched_in_the_whole_window_not_in_its_newest_rows(client, seeded):
+    """#3062: the limit cut the window's newest rows first, so an older headline of the name was never found."""
+    _busy_day([(f"n{i}", i, []) for i in range(1, 9)] + [("other", 20, ["NVDAX"]), ("mine", 60, ["NVDA"])])
+    found = client.get(f"/api/news/headlines?from={NOW - 2 * HOUR}&to={NOW}&ticker=NVDA&limit=1").get_json()
+    assert ([r["headline_id"] for r in found["rows"]], found["cut"]) == (["mine"], False)
+
+
+def test_a_cut_window_around_a_moment_keeps_both_its_sides(client, seeded):
+    """#3062: newest first, a busy window held only headlines after the event."""
+    _busy_day([(f"after{i}", 60 - i, []) for i in range(1, 9)] + [(f"before{i}", 60 + i, []) for i in range(1, 9)])
+    url = f"/api/news/headlines?from={NOW - 2 * HOUR}&to={NOW}&limit=4"
+    near = client.get(f"{url}&around={NOW - HOUR}").get_json()
+    assert [r["headline_id"] for r in near["rows"]] == ["after2", "after1", "before1", "before2"] and near["cut"] is True
+    assert client.get(f"{url}&around=x").status_code == 400
 
 
 def test_the_headlines_route_keeps_its_poll_and_refuses_a_bad_window(client, seeded):
