@@ -271,13 +271,7 @@ class ThetaDataFarContracts:
                 with ThreadPoolExecutor(max_workers=WORKERS) as pool:
                     failed = {root: e for root, e in zip(roots, pool.map(one, roots)) if e}
                 if 0 < len(failed) <= UNANSWERED_MAX:  # asked once more before the session may end without them
-                    ctx.sleep(thetadata.RETRY_WAITS_S[-1])
-                    for root in list(failed):
-                        ctx.pending[thetadata._CIRCUIT] = False       # the others answered: the Terminal is up
-                        if (e := one(root)) is None:
-                            del failed[root]
-                        else:
-                            failed[root] = e
+                    failed = thetadata.ask_again(ctx, one, failed)
                 lost.update((root, f"{stem} {e}") for root, e in failed.items())
                 if failed and not (evening_over(session) and len(lost) <= UNANSWERED_MAX):
                     tmp.unlink(missing_ok=True)

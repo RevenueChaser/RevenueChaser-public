@@ -96,6 +96,7 @@ STEMS = ("quote", "oi", "greeks")
 #: At most this many roots, whatever they lack, are kept as no data after the evening (16 Dec 2026: one, BFLR); more
 #: reads as a missing end-of-day report, and the session stays open for a look (PR 2413 review).
 GREEKS_NO_DATA_MAX = 10
+NO_ANSWER = "no data (472)"
 QUERY = {
     "quote": ("option/at_time/quote", lambda d, cut: {"start_date": d, "end_date": d,
                                                       "time_of_day": f"{cut:%H:%M:%S}.000"}),
@@ -536,7 +537,6 @@ class ThetaDataOptionChain:
             state["stopped"] = f"no contract list for {session} yet"
             return
         roots, etfs = plan["roots"], set(plan["etfs"])
-        served = set(plan.get("quote_roots") or ())
         state["roots"] = len(roots)
         d = session.strftime("%Y%m%d")
         start = ctx.clock()
@@ -562,6 +562,13 @@ class ThetaDataOptionChain:
                 return f"{stem} {root}: {e}"        # TooLarge included: the root stays open, counted, reported
             with lock:
                 state["calls"] += 1
+            # A served name's quote or greeks answered 472 (no data yet, or a late report): not an answer. No file is
+            # kept, so the session stays open and the next pass asks again (plan step 0 "Done", G35).
+            if stem in ("quote", "greeks") and (got.status_code == thetadata.NO_DATA or not got.content):
+                base.write_raw_json(unanswered_path(session, stem, root), {"why": NO_ANSWER, "run_id": ctx.run_id})
+                if stem == "greeks":
+                    base.write_raw_json(greeks_472_path(session, root), {"at": time.time(), "run_id": ctx.run_id})
+                return NO_ANSWER
             base.write_raw(answer_path(session, stem, root),
                            b"" if got.status_code == thetadata.NO_DATA else got.content)
             state["written"] = True
@@ -569,29 +576,15 @@ class ThetaDataOptionChain:
 
         jobs = missing(session, plan)
         ticker_of = far.spine_names({root for stem, root in jobs if stem == "stock"})
-        failed: list[str] = []
-        empty: list[tuple[str, str]] = []
         try:
-            for last in (False, True):
-                with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-                    errors = {job: e for job, e in zip(jobs, pool.map(one, jobs)) if e and e != "budget"}
-                failed = list(errors.values())
-                # A served name's quote or greeks answered 472 (no data yet, or a late report): not an answer. The empty
-                # file goes, so the session stays open and the next pass asks again (plan step 0 "Done", G35).
-                empty = [(stem, r) for r in served for stem in ("quote", "greeks")
-                         if (p := answer_path(session, stem, r)).exists() and not base.read_raw(p)]
-                for stem, r in empty:
-                    answer_path(session, stem, r).unlink()
-                    base.write_raw_json(unanswered_path(session, stem, r),
-                                        {"why": "no data (472)", "run_id": ctx.run_id})
-                    if stem == "greeks":
-                        base.write_raw_json(greeks_472_path(session, r), {"at": time.time(), "run_id": ctx.run_id})
-                jobs = [*errors, *empty]
-                if last or not jobs or len({r for _, r in jobs}) > GREEKS_NO_DATA_MAX:
-                    break
-                ctx.sleep(thetadata.RETRY_WAITS_S[-1])     # a few: asked once more before the session may end
+            with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+                errors = {job: e for job, e in zip(jobs, pool.map(one, jobs)) if e and e != "budget"}
+            if 0 < len({r for _, r in errors}) <= GREEKS_NO_DATA_MAX:   # a few: once more, before they may be given up
+                errors = thetadata.ask_again(ctx, one, errors)
         finally:
             ctx.count = count
+        empty = [e for e in errors.values() if e == NO_ANSWER]
+        failed = [e for e in errors.values() if e not in (NO_ANSWER, "budget")]
         if not self._close(ctx, session, plan, state):
             if empty:
                 state["stopped"] += f"; {len(empty)} served answers with no data yet"
@@ -611,7 +604,7 @@ class ThetaDataOptionChain:
             else:
                 for stem, r in left:
                     mark = unanswered_path(session, stem, r)
-                    lost.append([r, stem, base.read_raw_json(mark)["why"] if mark.exists() else "no data (472)"])
+                    lost.append([r, stem, base.read_raw_json(mark)["why"] if mark.exists() else NO_ANSWER])
                     base.write_raw(answer_path(session, stem, r), b"")
                 ctx.notes.append(f"{NAME} {session}: kept as no data after the evening: "
                                  f"{', '.join(f'{r} {stem}' for r, stem, _ in lost)}")
