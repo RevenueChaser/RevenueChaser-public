@@ -42,7 +42,7 @@ fun watchSortColumns(columns: List<V1Col>, tab: String, map: Boolean): List<Scre
 
 /** A section's rows in [sort]'s order; no sort keeps avo's own. [quote] is the live price on screen, where there is one:
  * the rows then stand by the figures they show. */
-fun watchSorted(rows: List<JsonObject>, sort: Sort?, values: Map<String, JsonObject>, feed: Feed, quote: (String) -> Quote?): List<JsonObject> {
+fun watchSorted(rows: List<JsonObject>, sort: Sort?, values: Map<String, JsonObject>, feed: Feed, today: String? = null, quote: (String) -> Quote?): List<JsonObject> {
     if (sort == null) return rows
     fun value(row: JsonObject): Any? {
         val merged = mergedRow(row, values)
@@ -56,6 +56,9 @@ fun watchSorted(rows: List<JsonObject>, sort: Sort?, values: Map<String, JsonObj
     }
     return rows.map { it to value(it) }.sortedWith { a, b -> compareValues(a.second, b.second, sort.desc) }.map { it.first }
 }
+
+/** What stands in place of a held row's change: when its price is from. */
+fun heldMark(row: JsonObject, quote: Quote?, feed: Feed): String = DASH
 
 /** The 3-month line of a row, from the `trend` part. */
 fun trendLine(row: JsonObject): List<Double> = (row["line"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.doubleOrNull }

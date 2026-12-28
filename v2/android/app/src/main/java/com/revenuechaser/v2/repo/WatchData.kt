@@ -252,13 +252,20 @@ fun encodedWatchPath(s: String): String = enc(s)
 private val NEW_YORK = ZoneId.of("America/New_York")
 private val OPENING_BELL = LocalTime.of(9, 30)
 
+/** The day New York trades at [nowMs], from its opening bell on; null before it and on a day without a session. */
+fun sessionDay(feed: Feed, nowMs: Long): String? = null
+
+/** True when the feed does not follow this row's name while a session runs and its close is of an earlier one: an old
+ * price is no move of now (the web's `LiveScreen.tsx`). [today] is [sessionDay]. */
+fun heldRow(row: JsonObject, feed: Feed, today: String?): Boolean = false
+
 /**
  * The change beside a row's price, percent: always of one session, the one the price is from, by the web's rule
  * (`closes.ts` `changeOf`). [row] is the board's row (`day` the session of its stored close, `split` the ex-date of a
  * split after it), [feed] knows the calendar. A price from before the opening bell, a weekend or a holiday still speaks
  * of the last session. Null where only a move over two sessions, or over a split, could be told.
  */
-fun liveChgp(row: JsonObject, quote: Quote?, feed: Feed): Double? {
+fun liveChgp(row: JsonObject, quote: Quote?, feed: Feed, today: String? = null): Double? {
     val stored = row.num("chgp")
     val live = quote?.last ?: return stored
     val (last, before) = feed.prior ?: return null
