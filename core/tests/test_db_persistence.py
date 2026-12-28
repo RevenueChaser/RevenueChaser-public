@@ -171,6 +171,10 @@ POPULATION: dict[str, str] = {
     "relatedness_theme_etfs": "module_relatedness/tests/test_themes.py::test_match_theme_etfs",
     "forecast_ledger": "core/tests/test_schema_v8_migration.py::test_forecast_ledger_first_write_wins_within_one_bulk_batch",
     "lifecycle_record": "module_lifecycle/tests/test_freeze.py::test_a_press_freezes_every_listed_name_and_its_record",
+    "swing_record": "core/tests/test_board_record.py::test_every_scored_name_is_recorded_with_what_it_came_from",
+    "ag_record": "core/tests/test_board_record.py::test_asymmetric_growth_cards_and_fundamentals_rows_fit_their_records",
+    "fundamentals_record": "core/tests/test_board_record.py"
+                           "::test_asymmetric_growth_cards_and_fundamentals_rows_fit_their_records",
     "earnings_rule_record": "module_earnings_radar/tests/test_record.py::test_a_run_writes_every_rule_and_result_of_every_report",
     "news_events": "module_news/tests/test_calendar.py::test_first_build_upserts_every_event_into_the_board_file",
     "news_earnings": "module_news/tests/test_earnings_886.py::test_the_pass_writes_one_row_a_watch_list_name_reporting_next_week",
