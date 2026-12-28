@@ -122,7 +122,8 @@
 /* Beside the open fund the page is narrower: the table goes under the map, the cards in two rows. */
 @container (max-width: 900px) {
   .rc-ro-two { grid-template-columns: minmax(0, 1fr); }
-  .rc-ro-cards { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .rc-ro-cards > section { grid-column: span 2; }
-  .rc-ro-cards > :nth-child(n + 4) { grid-column: span 3; }
+  .rc-ro-cards { grid-template-columns: 120px minmax(0, 1fr) minmax(0, 1fr); }
+  .rc-ro-cards > section { padding: var(--sp-2); }
+  .rc-ro-cards .rc-ro-rank { gap: 6px; }
+  .rc-ro-cards > :nth-child(4) { grid-column: span 2; }
 }

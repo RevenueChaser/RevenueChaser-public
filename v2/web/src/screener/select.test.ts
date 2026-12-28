@@ -41,7 +41,7 @@ describe('v1 formatters', () => {
   });
 
   it('newerQuarter: names a quarter filed after the period the card read', () => {
-    expect(newerQuarter({ anchor_period_end: '2025-12-31', latest_quarter_end: '2026-09-30' })).toBe('newer 10-Q Q3/2026');
+    expect(newerQuarter({ anchor_period_end: '2025-12-31', latest_quarter_end: '2026-09-30' })).toBe('Newer 10-Q Q3/2026');
     expect(newerQuarter({ quality_period_end: '2026-09-30', latest_quarter_end: '2026-09-30' })).toBeNull();
     expect(newerQuarter({ anchor_period_end: '2025-12-31' })).toBeNull();
     expect(latestQuarterLine({ latest_quarter_end: '2026-09-30' })).toBe('Newest 10-Q: Q3/2026, ended 2026-09-30');
@@ -236,9 +236,9 @@ describe('the Flags column (FU5): v1 card badges in one cell', () => {
   });
 
   it('a badge alone fills both lines; no badge is a missing value', () => {
-    expect([cells({ audit: audit.slice(2) }).flags, cells({ audit: audit.slice(2) })._flags]).toEqual(['CEO/CFO change', '2026-02']);
+    expect([cells({ audit: audit.slice(2) }).flags, cells({ audit: audit.slice(2) })._flags]).toEqual(['CEO/CFO change', 'Feb 2026']);
     const late = cells({ anchor_period_end: '2025-12-31', latest_quarter_end: '2026-09-30' });
-    expect([late.flags, late._flags, late._age]).toEqual(['newer 10-Q', 'Q3/2026', 'ended 11 mo ago']);
+    expect([late.flags, late._flags, late._age]).toEqual(['Newer 10-Q', 'Q3/2026', 'ended 11 mo ago']);
     expect(cells({}).flags).toBeNull();
   });
 

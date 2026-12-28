@@ -519,7 +519,7 @@ function Countries({ g }: { g: Obj }) {
   );
 }
 
-/** The rail's five sections, always in one order; an empty one shows "—" (W14). `row` is the payload row (or
+/** The rail's five sections, always in one order; an empty one shows "—" (W14), except on a Turnaround row. `row` is the payload row (or
  * null), `countries` its `fund-countries` entry. */
 export function RailSections({ row, countries, nowMs }: { row: Obj | null; countries: Obj | null; nowMs: number }) {
   const c: Obj = row ?? {};
@@ -566,7 +566,8 @@ export function RailSections({ row, countries, nowMs }: { row: Obj | null; count
       ) : null,
     Badges: badges.length ? <>{badges.map((b) => <Chip key={b} label={b} tone={b === 'Distorted' || b === 'Old year' ? 'amber' : 'neutral'} />)}</> : null,
   };
-  return <RailList titles={RAIL_SECTIONS} body={body} />;
+  // A Turnaround row carries no gates, period or audit at all: a line of "—" sections says nothing there.
+  return <RailList titles={row !== null && c.gates === undefined ? RAIL_SECTIONS.filter((t) => body[t] !== null) : RAIL_SECTIONS} body={body} />;
 }
 
 /** The screener's own cells (`DataTable`'s `renderCell`): W10's gate chips, W16's commodity badge on the Sector cell

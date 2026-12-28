@@ -5,7 +5,7 @@
  * without its row lists), one payload row, or its `fund-countries` entry. Nothing is recomputed.
  */
 import { providerHealth } from '../board/health';
-import { dayText } from '../format/format';
+import { dayText, plainDays } from '../format/format';
 import { DISCLAIMER, fmtInt, int, obj, regime, whenText, type ScanTile } from './scan';
 import { usd } from './select';
 
@@ -259,7 +259,10 @@ export function auditLines(c: Obj): { badges: string[]; events: string[] } {
   const kinds: string[] = [];
   for (const e of au) if (!kinds.includes(String(e.kind))) kinds.push(String(e.kind));
   return {
-    badges: kinds.map((k) => `${AUDIT_LABEL[k] ?? k} · ${String(au.find((e) => String(e.kind) === k)?.date).slice(0, 7)}`),
+    badges: kinds.map((k) => {
+      const day = String(au.find((e) => String(e.kind) === k)?.date ?? '').slice(0, 7);
+      return `${AUDIT_LABEL[k] ?? k}${day === '' ? '' : ` · ${plainDays(`${day}-01`).slice(2)}`}`;
+    }),
     events: au.slice(0, 6).map((e) => {
       const flags = Array.isArray(e.flags) ? e.flags.map(String) : [];
       return `${String(e.date ?? '')} ${String(e.form ?? '')}${e.action ? ` ${String(e.action)}` : ''}${flags.length ? ` (${flags.join(', ')})` : ''}`;

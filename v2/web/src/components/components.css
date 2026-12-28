@@ -74,7 +74,8 @@
 .rc-chip-value { color: var(--bright); }
 /* A toned chip's words carry its tone, so pass and fail are told apart at a glance (VD7). */
 .rc-chip:is([data-tone='pos'], [data-tone='neg'], [data-tone='amber'], [data-tone='sky']) > .rc-chip-label { color: inherit; }
-.rc-chip[data-tone='pos'] { background: var(--pos-soft); color: var(--pos); }
+/* A little of the bright ink: the green alone reads 4.4 on the page's own light ground (AA asks 4.5). */
+.rc-chip[data-tone='pos'] { background: var(--pos-soft); color: color-mix(in srgb, var(--pos) 85%, var(--bright)); }
 .rc-chip[data-tone='neg'] { background: var(--neg-soft); color: var(--neg); }
 .rc-chip[data-tone='amber'] { background: var(--amber-soft); color: var(--amber); }
 .rc-chip[data-tone='sky'] { background: var(--accent-soft); color: var(--sky); }
@@ -829,7 +830,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-setup > p:nth-child(2) { text-align: center; }
 .rc-setup > p:nth-child(3) { text-align: right; }
 @media (max-width: 640px) { .rc-setup { grid-template-columns: minmax(0, 1fr); } .rc-setup > p:nth-child(n) { text-align: left; } }
-[data-rc="screener"] > .rc-filter-bar, [data-rc="screener"] > .rc-segmented { --touch: 28px; }
+[data-rc="screener"] > :is(.rc-filter-bar, .rc-segmented, .rc-button) { --touch: 28px; }
 .rc-filter-bar .rc-segmented { margin-right: var(--sp-2); }
 .rc-filter-search { display: inline-flex; flex: 1 1 110px; justify-content: flex-end; min-width: 0; }
 .rc-filter-search .rc-input { flex: 0 1 180px; min-width: 110px; }

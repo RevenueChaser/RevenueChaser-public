@@ -50,13 +50,18 @@ describe('detail rail (W14)', () => {
     for (const s of all) expect(s.querySelector('p')?.textContent).toBe('—');
   });
 
+  it('a Turnaround row has no gates: only the sections it fills are drawn', () => {
+    const { container } = render(<RailSections row={{ ticker: 'NWND', sector: 'Energy' }} countries={null} nowMs={NOW} />);
+    expect(sections(container).map((s) => s.getAttribute('aria-label'))).toEqual(['Badges']);
+  });
+
   it('fills period, events, audit and badges in v1 words', () => {
     const { container } = render(<RailSections row={ROW} countries={null} nowMs={NOW} />);
     const [, period, countries, events, badges] = sections(container);
     expect(period.textContent).toContain('FY2026 · ended 5 mo ago');
     expect(countries.textContent).toContain('—');
     expect(events.textContent).toContain('Deal closed (8-K 2.01) · CEO/CFO change (8-K 5.02) 3 Nov 2026');
-    expect(events.textContent).toContain('Restatement · 2026-08');
+    expect(events.textContent).toContain('Restatement · Aug 2026');
     expect(events.textContent).toContain('14 Aug 2026 10-K/A');
     expect(badges.textContent).toContain('Technology');
     expect(badges.textContent).toContain('Distorted');

@@ -289,7 +289,7 @@ export function StatusLine({ rows, build, asof, running, cost = [] }: StatusLine
     <footer className="rc-statusbar" data-rc="status-bar">
       <span>{rows.toLocaleString('en-US')} rows</span>
       <span>{build}</span>
-      <span>as of {asofWords(asof)}</span>
+      {asof !== 'unknown' && <span>as of {asofWords(asof)}</span>}
       {running !== undefined && <span className="rc-statusbar-running">{running}</span>}
       {cost.length > 0 && <span className="rc-statusbar-spacer" />}
       {cost.map((item) => (

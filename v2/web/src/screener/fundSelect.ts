@@ -95,9 +95,9 @@ function flagCells(c: Payload): Row['cells'] {
     ...(c.distorted ? ['Distorted'] : []),
     ...(event === null ? [] : (c.corporate_event as { items: unknown[] }).items.map((i) => EVENT_WORDS[String(i)] ?? `8-K ${String(i)}`)),
   ];
-  const all = [...face, ...audit, ...(newer === null ? [] : [newer])];
+  const all = [...face, ...audit.filter((b) => !face.includes(b.split(' · ')[0])), ...(newer === null ? [] : [newer])];
   // A badge alone fills both lines: its name, then its month or quarter.
-  const [first, ...rest] = face.length ? all : all.flatMap((b, i) => (i > 0 ? [b] : b === newer ? ['newer 10-Q', b.slice(11)] : b.split(' · ')));
+  const [first, ...rest] = face.length ? all : all.flatMap((b, i) => (i > 0 ? [b] : b === newer ? ['Newer 10-Q', b.slice(11)] : b.split(' · ')));
   if (first === undefined) return { flags: null };
   const title = plainDays([
     ...(c.old_period ? [oldTitle(c)] : []),
@@ -106,7 +106,7 @@ function flagCells(c: Payload): Row['cells'] {
     ...(audit.length ? [`${audit.join(', ')}. ${AUDIT_TITLE}`] : []),
     ...(newer === null ? [] : [latestQuarterLine(c) ?? newer]),
   ].join('\n'));
-  return { flags: first, _flags: rest.length ? `${rest[0] === newer ? 'newer 10-Q' : rest[0].split(' · ')[0]}${rest.length > 1 ? ` +${rest.length - 1}` : ''}` : null, 'title.flags': title, 'title._flags': title };
+  return { flags: first, _flags: rest.length ? `${rest[0] === newer ? 'Newer 10-Q' : rest[0].split(' · ')[0]}${rest.length > 1 ? ` +${rest.length - 1}` : ''}` : null, 'title.flags': title, 'title._flags': title };
 }
 const DISTORTED_TITLE = 'Distorted: figures that need a manual look';
 function oldTitle(c: Payload): string {
@@ -142,13 +142,13 @@ export function periodShort(p: string): string {
   return m === null ? p : m[1].startsWith('Q') ? `TTM ${m[1]}` : m[1];
 }
 
-/** `newer 10-Q Q3/2026` when the newest quarter filed ended after the period the card read (avo, 11 Dec 2026), else
+/** `Newer 10-Q Q3/2026` when the newest quarter filed ended after the period the card read (avo, 11 Dec 2026), else
  * null: a card left on an older year says what it is missing. */
 export function newerQuarter(c: Payload): string | null {
   const q = c.latest_quarter_end;
   const end = (c.quality_period_end || c.anchor_period_end) as string | null | undefined;
   if (typeof q !== 'string' || !end || q.slice(0, 10) <= String(end).slice(0, 10)) return null;
-  return `newer 10-Q ${quarterOf(q)}`;
+  return `Newer 10-Q ${quarterOf(q)}`;
 }
 
 /** `Q3/2026` for a period end, as `pipeline._q_label`: a 52/53-week end in a month's first 7 days closes the month
