@@ -106,6 +106,11 @@ def _debt(taxonomy: str, lines: dict[str, float]) -> float:
     # SQM 2017: Borrowings is the short-term loans only, the bonds are above it.
     ({LOANS: 0, "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings": 164, "Borrowings": 164,
       BONDS: 1_040}, 1_204),
+    # TSM 2025: no financing figure; the current bonds are inside the portion, so it is debt.
+    ({LOANS: 39_800, PORTION: 136_926, BONDS: 856_200, BONDS_NOW: 135_806, LEASES: 33_000}, 1_032_926),
+    # ChipMOS 2025 and AUO 2017: Borrowings is the long-term loans, the short-term ones are a line of their own.
+    ({LOANS: 9_870, SHORT: 2_706, PORTION: 2_895, "Borrowings": 12_765, LEASES: 1_000, FINANCING: 16_491}, 15_471),
+    ({LOANS: 102_453, SHORT: 3_424, PORTION: 8_155, "Borrowings": 110_608, FINANCING: 114_871}, 114_032),
 ])
 def test_ifrs_debt_lines_left_out_are_added_when_the_filers_figures_prove_them(lines, debt):
     assert _debt("ifrs-full", lines) == debt
@@ -131,6 +136,11 @@ def test_ifrs_debt_lines_left_out_are_added_when_the_filers_figures_prove_them(l
     ({LOANS: 172_834, SHORT: 19_722, PORTION: 19_722, "Borrowings": 192_556, FINANCING: 212_099}, 192_556),
     # The same with a current bond line of that size instead.
     ({LOANS: 172_834, SHORT: 19_722, BONDS_NOW: 19_722, "Borrowings": 192_556, FINANCING: 212_099}, 192_556),
+    # A portion without a note and without current bonds inside it is not added to the bonds, nor one of another size.
+    ({LOANS: 39_800, PORTION: 136_926, BONDS: 856_200}, 896_000),
+    ({LOANS: 39_800, PORTION: 136_926, BONDS: 856_200, BONDS_NOW: 140_000}, 896_000),
+    # TNL 2024: the financing figure is far above the three loan lines, so it does not say which of them overlap.
+    ({LOANS: 4_843, SHORT: 1_076, PORTION: 4_188, "Borrowings": 9_031, LEASES: 5_261, FINANCING: 24_662}, 9_031),
     # Kamada's payable beside a financing figure with room for it.
     ({LOANS: 10_741, SHORT: 4_444, PORTION: 25_077, FINANCING: 50_000}, 15_185),
     # The sum is Borrowings within the tolerance: the short-term line is not taken out for the portion.
