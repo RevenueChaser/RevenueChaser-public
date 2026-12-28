@@ -467,7 +467,7 @@ def _financials(parsed: list, wanted: list[str]) -> dict[str, dict]:
         found = financials.statements(annual, quarterly)
         if symbol.ticker in adrs:
             found["eps"] = None            # per ordinary share, and no ADS ratio is stored (decision B, #3037)
-            found["fb"] = (found["fb"] or "").removesuffix(financials.BEFORE_PREFERRED) or None   # says nothing of an EPS
+            found["fb"] = (found["fb"] or "").partition("; EPS")[0] or None   # says nothing of an EPS
         found_rows.append((symbol, found))
     actions_start = today - timedelta(days=financials.SPECIAL_LOOKBACK_DAYS)
     for _symbol, found in found_rows:
