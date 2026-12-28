@@ -236,9 +236,9 @@ fun nextLook(k: Known, nowMs: Long): Long {
 }
 
 /** The line's pause after a miss: at most a minute, or 15 minutes with no VPN network, when only Tailscale's return
- * helps and that ends the pause by itself. Never past the [close]. */
+ * helps and that ends the pause by itself. Not past the [close], and never under 5 seconds. */
 fun pauseMs(misses: Int, vpn: Boolean, close: Double, nowMs: Long): Long =
-    (5_000L shl misses.coerceAtMost(8)).coerceAtMost(if (vpn) 60_000L else 900_000L).coerceAtMost((close * 1000).toLong() - nowMs).coerceAtLeast(0)
+    (5_000L shl misses.coerceAtMost(8)).coerceAtMost(if (vpn) 60_000L else 900_000L).coerceAtMost((close * 1000).toLong() - nowMs).coerceAtLeast(5_000L)
 
 /** The quiet line's words. [lostMs] is when the door last answered, once it has been silent for a while. */
 fun holdWords(watch: Watch?, lostMs: Long?, nowMs: Long): String = when {

@@ -131,7 +131,8 @@ class AlertWatch : Service() {
             } else {
                 if (back.getAndSet(false) && door.hasVpn()) misses = 0 // the quick tries start again
                 misses += 1
-                if (misses >= AWAKE_TRIES) AlertNotices.missed(this, door)
+                // By the clock too: on a network that comes and goes the count starts again each time.
+                if (misses >= AWAKE_TRIES || now - (AlertNotices.missedSince(this) ?: now) >= LOST_MS) AlertNotices.missed(this, door)
             }
             val known = last
             // The live lane reads an alert set on this phone up to 15 s later: it is not "none armed" yet.
@@ -140,7 +141,7 @@ class AlertWatch : Service() {
             val before = AlertNotices.known(this)
             val due = known?.let { hold(armed, it.open, it.close, now) } ?: before?.let { hold(it.armed, it.open, it.close, now) }
             if (due != Hold.Now && (known != null || now - began > GIVE_UP_MS)) {
-                (known?.let { Known(it.armed, it.open, it.close) } ?: before)?.let { arrange(this, it) }
+                before?.let { arrange(this, it) } // never older than the line's own: every look stores its answer
                 return
             }
             val words = holdWords(known, answered.takeIf { misses >= AWAKE_TRIES || now - it > LOST_MS }, now)
@@ -152,7 +153,7 @@ class AlertWatch : Service() {
             if (got == null) {
                 val pause = pauseMs(misses, door.hasVpn(), (known?.close ?: before?.close) ?: Double.MAX_VALUE, now)
                 // Awake through the pause and the next try; the last such try says "no answer" before the phone may sleep.
-                if (misses < AWAKE_TRIES) wake.acquire(pause + TRY_MS)
+                if (misses < AWAKE_TRIES) wake.acquire(pause + TRY_MS) else if (wake.isHeld) wake.release()
                 if (withTimeoutOrNull(pause) { again.receive() } != null && (back.get() || door.hasVpn())) wake.acquire(TRY_MS)
             }
         }

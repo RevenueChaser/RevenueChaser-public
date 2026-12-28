@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import androidx.work.Configuration
+import androidx.work.WorkManager
 import com.revenuechaser.v2.alerts.AlertLine
 import com.revenuechaser.v2.alerts.AlertMessage
 import com.revenuechaser.v2.alerts.AlertNotices
@@ -154,7 +156,7 @@ class AlertsTest {
         assertEquals(listOf(10L, 20L, 40L, 60L, 60L), (1..5).map { pause(it, vpn = true) })
         assertEquals(listOf(10L, 20L, 40L, 80L, 160L, 320L, 640L, 900L, 900L), (1..9).map { pause(it, vpn = false) })
         assertEquals("not past the close", 300L, pause(9, vpn = false, leftS = 300))
-        assertEquals("closed", 0L, pause(9, vpn = false, leftS = -5))
+        assertEquals("closed: no tight loop", 5L, pause(9, vpn = false, leftS = -5))
         assertEquals("no session known", 60_000L, pauseMs(9, true, Double.MAX_VALUE, ALERTS_NOW))
     }
 
@@ -338,6 +340,8 @@ class AlertNoticesTest {
 
     @Test fun `a restart of the phone sets the next look and starts the line at once`() {
         inSession()
+        // Robolectric starts no content provider, so WorkManager is not set up; these executors run nothing.
+        if (!WorkManager.isInitialized()) WorkManager.initialize(ctx, Configuration.Builder().setExecutor {}.setTaskExecutor {}.build())
         AlertReceiver().onReceive(ctx, Intent(Intent.ACTION_BOOT_COMPLETED))
         assertEquals(1, alarms().size)
         assertEquals(AlertWatch::class.java.name, started())
