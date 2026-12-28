@@ -184,7 +184,7 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
         return {}
     ciks, first = {cik for cik, _ in past}, min(day for _, day in past)
     accepted: dict[str, list] = {}
-    periodic: dict[str, list[tuple[date, str, date]]] = {}
+    periodic: dict[str, list[tuple[date, str, date, datetime | None]]] = {}
     try:
         for f in market_read.filing_items(ciks, "8-K", first - timedelta(days=FILES_RESULTS_DAYS)):
             if f.get("item") == "2.02":
@@ -193,7 +193,7 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
             for f in market_read.filing_items(ciks, form, first):
                 filing, period = _as_date(f.get("filing_date")), _as_date(f.get("report_date"))
                 if filing is not None and period is not None and filing <= today:
-                    periodic.setdefault(str(f["cik"]), []).append((filing, form, period))
+                    periodic.setdefault(str(f["cik"]), []).append((filing, form, period, f.get("accepted_at")))
         # A list is read again only when the company files, so a quiet one is as fresh as the newest list of the last good run
         # (``module_fundamentals.events``): CAG's was of 3 December, and nothing filed since is what the card has to say.
         run = _filings_run_day()
@@ -209,7 +209,7 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
             if None in accepted.get(cik, ()):
                 continue
             awaited = _as_date(row.get("fiscal_period_end"))
-            own = [(filing, form) for filing, form, period in sorted(periodic.get(cik, ())) if filing >= day
+            own = [(filing, form, at) for filing, form, period, at in sorted(periodic.get(cik, ()), key=lambda f: f[:3]) if filing >= day
                    and (abs(period - awaited).days <= OWN_REPORT_DAYS if awaited
                         else (day - period).days <= SAME_PERIOD_DAYS and (filing - day).days <= OWN_REPORT_DAYS)]
             times = sorted(a.replace(tzinfo=timezone.utc).astimezone(NY) for a in accepted.get(cik, ()))
@@ -277,6 +277,10 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
              if _as_date(r["report_date"]) < min(wanted)]
     seen = report_evidence([r for r, _ in used], _second_calendar(rows, used, today), today)
     placed: set[tuple[str, date]] = set()
+    named: dict[tuple, set] = {}      # one calendar can list a day twice with two estimates: nothing says which is right (MSS)
+    for r, _ in used:
+        if (estimate := _num(r.get("eps_estimate"))) is not None:
+            named.setdefault((r.get("source"), str(r["ticker"]).upper(), _as_date(r["report_date"])), set()).add(estimate)
     for r, label in used:
         day = _as_date(r["report_date"])
         moved = filed.get((str(r.get("cik")), day))
@@ -292,12 +296,14 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
         if key not in out or (ticker, stands or day) in placed:
             continue
         placed.add((ticker, stands or day))
-        item = {"symbol": ticker, "street_mean_est": _num(r.get("eps_estimate")),
+        estimates = named.get((r.get("source"), ticker, day), ())
+        item = {"symbol": ticker, "street_mean_est": min(estimates) if len(estimates) == 1 else None,
                 "report_time": "" if moved else r.get("report_time") or "", "source": label}
         if own:
             item |= {"day_state": own.state, "day_note": own.note}
             if own.day != day:
-                item |= {"report_day": own.day, "calendar_date": day.isoformat(), "report_time": own.session or ""}
+                item |= {"report_day": own.day, "calendar_date": day.isoformat(), "report_time": own.session or "",
+                         "filed_at": own.filed_at}
         if moved:
             item |= {"report_day": moved[0], "calendar_date": day.isoformat(), "filed_form": moved[1], "filed_at": moved[2]}
             if early := results.get((str(r.get("cik")), day)):

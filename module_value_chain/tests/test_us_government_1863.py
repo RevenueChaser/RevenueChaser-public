@@ -123,9 +123,9 @@ def test_a_failed_profile_read_does_not_hand_a_stored_share_to_compustat(rawstor
     monkeypatch.setattr(engine, "filing_edges", lambda t, *a, **k: [
         {**_profile(42.0), "src": t, "dst_name": "US government", "source": "compustat"}])
     engine.build_edges()
-    # EEE's stored row states no share, so there Compustat's does win.
+    # EEE's stored row may have lost its share because Compustat's did not agree with it (#2928): a failed read decides nothing.
     assert {(r["src"], r["source"], r["share_pct"]) for r in rawstore.get_all("chain_mentions")} == {
-        ("DDD", "profile", 55.0), ("EEE", "compustat", 42.0)}
+        ("DDD", "profile", 55.0), ("EEE", "profile", None)}
 
 
 def test_the_board_serves_one_name_and_the_store_keeps_the_filers_words(rawstore_tmp_db):

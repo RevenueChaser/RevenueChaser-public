@@ -85,7 +85,12 @@ class TestKeywordFallback:
 
 
 class TestLowercaseSectorFallback:
-    """Lowercased Morningstar sector names still route (keyword or broad-match step)."""
+    """A Morningstar sector name gives the same cluster in any spelling (#3076)."""
+
+    def test_every_sector_gives_one_cluster_in_any_spelling(self):
+        from revenuechaser.module_earnings_radar.classifier import GICS_SECTOR_MAP
+        for name, cluster in GICS_SECTOR_MAP.items():
+            assert [classify_ticker("X", sector=s) for s in (name, name.lower(), name.upper())] == [cluster] * 3, name
 
     def test_lowercase_technology(self):
         assert classify_ticker("K", sector="technology") == "C1_saas"
@@ -94,7 +99,7 @@ class TestLowercaseSectorFallback:
         assert classify_ticker("L", sector="real estate") == "C3_fintech_lending"
 
     def test_basic_materials(self):
-        assert classify_ticker("M", sector="basic materials") == "C2_hardware"
+        assert classify_ticker("M", sector="basic materials") == "C6_energy_utilities"
 
     def test_utilities(self):
         assert classify_ticker("N", sector="utilities") == "C6_energy_utilities"

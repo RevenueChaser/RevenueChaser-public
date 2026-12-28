@@ -82,7 +82,7 @@ def test_the_lanes_open_with_v1s_headlines_in_the_shape_of_the_poll(seeded):
     assert re.findall(r'data-hid="([^"]*)"', _between(page, 'id="heads-market"', "</section>")) == ["m1", "m2"]
     assert body["since"] == max(r["run_at"] for lane in body["lanes"].values() for r in lane["rows"])
     assert f'NEWS_SINCE = {body["since"]!r}' in page and body["limit"] == report.HEADLINE_LIMIT
-    stored = {r["headline_id"]: r for r in report.headline_rows(NOW - 86400, NOW)}
+    stored = {r["headline_id"]: r for r in report.headline_rows(NOW - 86400, NOW)[0]}
     assert body["lanes"]["market"]["rows"][0] == stored["m1"]
     assert body["lanes"]["x"]["rows"][-1]["source"] == "@sample_two, @sample_one", "one contract is one post"
 

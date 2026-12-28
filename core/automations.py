@@ -200,6 +200,8 @@ FETCH_LIMIT_MIN = FETCH_CHAIN_WAIT_MIN + 60
 # the old 20 minutes gave up while a slow Fetch still had 40 minutes of its allotment left).
 EARNINGS_CHAIN_WAIT_MIN = FETCH_LIMIT_MIN
 EARNINGS_LIMIT_MIN = EARNINGS_CHAIN_WAIT_MIN + 60
+#: The record goes on without a Fetch that hangs: what is left to New York's open is its own time to wait for the day's prices.
+RECORD_CHAIN_WAIT_MIN = 60
 
 
 def _build_args(kind: str, wait_s: int = BUILD_LOCK_WAIT_S) -> tuple[str, ...]:
@@ -571,6 +573,22 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "stand on Grafana Home. It reads only, repairs nothing and asks no provider. It waits up to an hour "
                     "until nothing writes a file it reads; still busy, or a build that starts meanwhile, ends it with exit 3.",
         settings=TaskSettings(time_limit_minutes=100)),
+    AutomationEntry(
+        name="RC-Record-EarningsRadar", label="Earnings Radar record (daily)",
+        args=("-m", "revenuechaser.scripts.board_fetch", "earnings-record"), time="12:38", days=_WEEKDAYS,
+        unit_name="life-rc-fetch-earnings-record", tables_written=("earnings_rule_record",),
+        description="What the Earnings Radar says of every report, written down once a New York session (avo, 27 Dec 2026, "
+                    "#3125): the reports of the last three and the next five sessions, into earnings_rule_record. A record, no "
+                    "Fetch: the board's page is not read or written, and RC-Fetch-EarningsRadar stays as it is. Monday to "
+                    "Friday, not before 12:38 and after the Sector Rotation Fetch has ended, whatever its exit: a failed "
+                    "Fetch must not cost the day, because a session without a record stays empty. It asks nothing until the "
+                    "prices store holds SPY's complete bar of the last session, for which it looks again until New York's open "
+                    "(exit 3 then). The server's timer calls it a second time at 14:00, for a day whose first call has ended "
+                    "without a record; a session that stands is left as it is. The scoring "
+                    "runs in the dashboard (POST /run/earnings_record, the one writer): the task only queues it and waits; "
+                    "with the dashboard down it exits 1. Stored data only, no provider call.",
+        after="RC-Fetch-SectorRotation", chain_order_only=True, chain_wait_minutes=RECORD_CHAIN_WAIT_MIN,
+        settings=TaskSettings(time_limit_minutes=EARNINGS_LIMIT_MIN)),
 )
 _BY_NAME = {e.name: e for e in REGISTRY}
 
@@ -1434,7 +1452,7 @@ def apply(name: str, action: str, sched: Scheduler | None = None) -> dict:
 # turn) blocks it at once; no such run within ``chain_wait_minutes`` blocks it too. A blocked
 # step does not run its command and exits ``CHAIN_BLOCKED``, so its row is red with the reason
 # in the log.
-# An order-only step (``chain_order_only``, the night builds) is never blocked: any exit of the
+# An order-only step (``chain_order_only``: the night builds, the Earnings Radar's record) is never blocked: any exit of the
 # predecessor's run of tonight releases it, no such run releases it after ``ORDER_ONLY_START_GRACE_MIN``
 # (a timer that is off or a start condition that skipped it brings none), and so does the wait running out. A run
 # started by hand before the predecessor's time and still running holds the step like tonight's run, until it ends
