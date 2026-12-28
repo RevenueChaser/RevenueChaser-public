@@ -14,7 +14,7 @@ from revenuechaser.module_earnings_radar.rules import (
     rule5_positioning, rule6_macro, rule7_accounting, rule8_sentiment,
 )
 from revenuechaser.module_earnings_radar.composite import compute_composite_scores, select_action, classify_bias, classify_conviction, recommend_options_structure
-from revenuechaser.module_earnings_radar import financials, report_day, report_inputs, shown, store_reads, stored_inputs
+from revenuechaser.module_earnings_radar import financials, report_day, report_inputs, results, shown, store_reads, stored_inputs
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import read
 from revenuechaser.core import universe as _spine
@@ -186,11 +186,14 @@ class EarningsPipeline:
         self._past_closes = None
         self._confirmed = None
         self._releases = None
+        self._filing_days = None
         self._evenings_before = None
         # The stored IV30 and IV rank of the names that will be scored, from ``iv_daily`` (#1640), read once.
         self._iv_store = None
         # The company names of the names that will be scored (#2666), read once.
         self._names: dict[str, str] = {}
+        # The market caps of the same names (#2915): shown and kept in the ledger, no gate or score reads them.
+        self._market_caps: dict[str, float] = {}
         # The insider buys of the names that will be scored (#1867), read once; None = not read.
         self._insider_buys = None
         # The SEC quarters R3 and R7 score, or why there are none, of the names that will be scored (#2350), read once.
@@ -525,6 +528,8 @@ class EarningsPipeline:
         self._past_closes = stored_inputs.past_closes(scoring)
         self._iv_store = iv_from_store(scoring)
         self._names = store_reads.company_names(scoring)
+        self._market_caps = store_reads.market_caps(scoring)
+        self.input_sources["market_cap"] = {"stored": len(self._market_caps), "missing": len(scoring) - len(self._market_caps)}
         self._insider_buys = store_reads.insider_buys(scoring)
         self.input_sources["insider_buys"] = (
             "none" if self._insider_buys is None
@@ -536,6 +541,7 @@ class EarningsPipeline:
         self.input_sources["reported"] = (
             "none" if reported is None else {"stored": len(reported), "missing": len(scoring) - len(reported)})
         self._releases = stored_inputs.release_times(self._reported)
+        self._filing_days = stored_inputs.filing_days(self._reported)
         self._warm_estimates()
         self._warm_er_options(scoring)
         self._confirmed = stored_inputs.confirmed_reports({t: stored_inputs._as_date(self._report_date(t)) for t in scoring})
@@ -675,6 +681,11 @@ class EarningsPipeline:
             self._filter_stats["excluded"].append({"ticker": t, "reasons": ["cap"]})
             self._filter_stats["by_reason"]["cap"] = self._filter_stats["by_reason"].get("cap", 0) + 1
         return result
+
+    @property
+    def data_day(self) -> str | None:
+        """The newest session (ISO) of the closes this run's cards show; None before a run, or when no close was read (#3033)."""
+        return max((bars[-1]["date"] for bars in (self._past_closes or {}).values() if bars), default=None)
 
     def _reported_series(self, ticker: str) -> list[dict]:
         """R2's input: the company's quarters of ``earnings_reported`` reported by today, in the shape
@@ -1023,29 +1034,16 @@ class EarningsPipeline:
 
         # ── Liquidity from screener + endpoints ──
         stk_vol = _fmt_int(scr.get("stock_volume") or ohlc[-1].get("volume", 0) if ohlc else 0)
-        mcap_raw = scr.get("marketcap") or cal_raw.get("marketcap") or ""
-        mcap = ""
-        mcap_value = None                       # the unrounded market cap, for the ledger freeze (#580)
-        if mcap_raw:
-            try:
-                val = float(mcap_raw)
-                mcap_value = val
-                if val >= 1e12:
-                    mcap = f"${val/1e12:.1f}T"
-                elif val >= 1e9:
-                    mcap = f"${val/1e9:.1f}B"
-                elif val >= 1e6:
-                    mcap = f"${val/1e6:.1f}M"
-                else:
-                    mcap = f"${val:,.0f}"
-            except:
-                mcap = str(mcap_raw) if mcap_raw else ""
+        mcap_value = self._market_caps.get(ticker.upper())     # unrounded, for the ledger freeze (#580)
+        mcap = "" if mcap_value is None else next(
+            (f"${mcap_value / size:.1f}{unit}" for size, unit in ((1e12, "T"), (1e9, "B"), (1e6, "M")) if mcap_value >= size),
+            f"${mcap_value:,.0f}")
 
         opt_vol = _fmt_int((scr.get("call_volume") or 0) + (scr.get("put_volume") or 0))
         oi = _fmt_int(scr.get("total_open_interest") or scr.get("open_interest"))
 
         try:
-            beats = store_reads.beat_history(ticker)
+            beats = results.mark_unfiled(store_reads.beat_history(ticker), (self._filing_days or {}).get(ticker.upper()), today_ny())
         except Exception as exc:  # noqa: BLE001 - a display column; the card stands without it
             logger.warning("beat history %s: %s", ticker, exc)
             beats = []
@@ -1055,8 +1053,9 @@ class EarningsPipeline:
             ticker=ticker, name=name, company=ticker, cluster=get_cluster_label(cluster),
             sector=sector,
             earnings_date=ed, earnings_time=report_time_raw, report_time_label=report_time_label,
-            day_note=(f"The {cal_raw['filed_form']} was filed on {report_date}, so this report is out. The calendar still "
-                      f"waits for it on {cal_raw['calendar_date']}."
+            day_note=((f"A result of the awaited quarter is stored for {report_date}" if cal_raw["filed_form"] == stored_inputs.RESULT
+                       else f"The {cal_raw['filed_form']} was filed on {report_date}")
+                      + f", so this report is out. The calendar still waits for it on {cal_raw['calendar_date']}."
                       + (f" An 8-K with results came earlier, on {cal_raw['results_date']}." if cal_raw.get("results_date") else "")
                       ) if cal_raw.get("filed_form") else cal_raw.get("day_note") or "",
             day_state=cal_raw.get("day_state") or "",

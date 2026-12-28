@@ -1,7 +1,7 @@
 """The SEC reader tool, step 1 (plan 2026-11-15_1119): the dataset ``sec/reads``, the question registry, the one
 asker with its provider pools, ``read_answer``, its reader and the need ``sec.read``.
 
-No real question exists yet, so each test registers its own and answers EVREN and DeepSeek at the HTTP boundary
+Each test registers its own question, not a real one, and answers EVREN and DeepSeek at the HTTP boundary
 (``http_mock``). The run is driven the way production drives it: one builder request of ``sec/reads``.
 """
 from __future__ import annotations
@@ -236,8 +236,8 @@ def test_no_read_starts_while_the_relatedness_model_job_runs(http_mock):
 
 @pytest.fixture
 def one_evren_worker(monkeypatch):
-    """A test of the run's stop counts or call order: one EVREN worker, so the counts are exact. At the real cap
-    (4) the companies already in flight when a stop fires still finish, up to three calls more."""
+    """A test of the run's stop counts or call order: one EVREN worker, so the counts are exact whatever
+    ``evren.MAX_WORKERS`` is (1 since 13 Dec 2026): with more, the companies already in flight still finish."""
     monkeypatch.setitem(asker.POOLS, "evren", 1)
 
 

@@ -22,7 +22,7 @@ KEEP = 7
 NAME = re.compile(r"\d{8}T\d{12}Z\Z", re.ASCII)
 _STAMP = "%Y%m%dT%H%M%S%fZ"
 _NAMES = re.compile(r'<div class="sub">(\d+) events')
-_SYNC = re.compile(r'<div class="sync">Last sync: ([^<]*)<')
+_SYNC = re.compile(r'<div class="sync"[^>]*>Last sync: ([^<]*)<')
 _EMPTY = '<main class="empty"'
 
 

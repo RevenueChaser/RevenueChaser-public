@@ -42,3 +42,28 @@ def test_the_same_edge_on_the_filers_own_board_is_unchanged():
 def test_an_outgoing_supplier_edge_keeps_its_relation():
     got = _link("AAPL", [_APPLE_BUYS_FROM_TSM], src="AAPL")
     assert (got["relation"], got["focal_relation"], got["incoming"]) == ("supplier", "supplier", False)
+
+
+def _names(src: str, dst: str, relation: str) -> dict:
+    return {"src": src, "dst_name": dst, "dst_ticker": dst, "relation": relation, "snippet": "s", "source": "profile"}
+
+
+def test_a_link_is_listed_once_however_many_ways_lead_to_it():
+    """#3078, MNKD: UTHR is its supplier and its customer, so UTHR's links came in twice, and UTHR's link back to MNKD
+    stood there as an incoming link and twice as a second step."""
+    edges = [_names("MNKD", "UTHR", "customer"), _names("MNKD", "UTHR", "supplier"),
+             _names("UTHR", "MNKD", "supplier"), _names("UTHR", "LLY", "supplier")]
+    links = engine.focal_graph(edges, "MNKD")["links"]
+    assert [(l["src"], l["dst"], l["relation"], l["hop"]) for l in links] == [
+        ("MNKD", "UTHR", "customer", 1), ("MNKD", "UTHR", "supplier", 1),
+        ("UTHR", "MNKD", "supplier", 1), ("UTHR", "LLY", "supplier", 2)]
+    # A repeat takes no place of the second step's limit.
+    assert [l["dst"] for l in engine.focal_graph(edges, "MNKD", max_hop2=1)["links"] if l["hop"] == 2] == ["LLY"]
+
+
+def test_a_customer_with_a_share_of_zero_has_no_stated_share():
+    """#3078: ESEA's table has a dash for "not above 10 %", KYNB's customer left; both read "0% of X's sales"."""
+    profile = {"customers": [{"name": "Apple", "share": 0.0, "quote": "Apple - 12%"},
+                             {"name": "Microsoft", "share": 0.11, "quote": "Microsoft 11%"}]}
+    assert {e["dst_ticker"]: e["share_pct"] for e in engine.profile_edges("ESEA", profile)} == {
+        "AAPL": None, "MSFT": 11.0}

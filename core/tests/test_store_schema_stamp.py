@@ -87,12 +87,21 @@ class TestStampOnEnsure:
         assert rawstore._STAMP_WRITES == before
         assert _canary("news") == "keep"
 
+    def test_a_newer_stamp_is_left_alone_logged_and_listed(self, isolate_rawstore, monkeypatch, caplog):
+        monkeypatch.delenv("RC_STORE_SCHEMA_REFUSE", raising=False)
+        monkeypatch.delenv("RC_STORE_SCHEMA_OK", raising=False)
+        rawstore.ensure_all_tables()
+        _set_stamp("news", "99")
+        rawstore._TABLE_READY.clear()
+        rawstore.ensure_all_tables()
+        assert rawstore.schema_stamp("news") == "99"
+        assert any("schema stamp mismatch" in r.getMessage() and "stored 99" in r.getMessage()
+                   for r in caplog.records)
+        assert rawstore.store_schema_mismatch() == [
+            {"db": "news", "file": rawstore._db_path("news").name, "stored": "99", "code": "13", "kind": "newer"}]
 
 
 class TestMismatchReport:
-
-
-
     def test_a_missing_file_is_not_a_mismatch(self, isolate_rawstore):
         rawstore.ensure_all_tables()
         assert rawstore.store_schema_mismatch() == []

@@ -14,6 +14,8 @@ What this module guarantees, because the export is how avo gets his lists back i
 
 - **Order is kept.** Sections in the order they appear, symbols in the order inside their section.
 - **Spelling is kept.** A symbol goes back out exactly as it came in (``parse`` upper-cases and trims, nothing else).
+- **A heading has no comma.** The format has no way to mark one, so ``dumps`` writes a space in its place: "Food,
+  Beverage & Tobacco" would read back as the heading "Food" and a symbol (#3071).
 - **A round trip is lossless** for order, headings and symbols: ``dumps(parse_export(text))`` returns ``text`` up to
   whitespace around items and the heading spelling. A trailing empty heading (avo's ``index.txt`` ends with
   ``###SECTION 1`` and no symbols) survives as an empty section.
@@ -62,7 +64,7 @@ def dumps(sections: list[Section]) -> str:
     items: list[str] = []
     for section in sections:
         if section.name:
-            items.append(f"{HEADING_PREFIX}{section.name}")
+            items.append(HEADING_PREFIX + " ".join(section.name.replace(",", " ").split()))
         items.extend(section.symbols)
     return ",".join(items)
 

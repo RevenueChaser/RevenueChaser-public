@@ -179,7 +179,7 @@ def test_refresh_with_an_empty_store_points_at_fetch_universe(client, out, yf_ca
     submitted = []
     monkeypatch.setattr(jobs, "submit", lambda *a, **k: submitted.append(a) or "x")
     body = client.get(f"/view/{mod}?refresh=1").get_data(as_text=True)
-    assert "No stored universe yet" in body and "Fetch Universe" in body
+    assert "No stored universe yet" in body and "The identity build writes it" in body
     assert "Loading universe" not in body
     assert yf_calls == [] and submitted == []
 

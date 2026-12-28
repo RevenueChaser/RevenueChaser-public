@@ -1,8 +1,7 @@
 """#166: ``run_money_flow_latest`` never lets a partial leaderboard replace a whole one.
 
-Since M-ROT-3 (#374, ROT-9) "a whole one" is the newest complete session in result history
-(``history.stored_leaderboard``, read through ``runners._money_flow_stored``); the board file is the fallback
-only when history cannot be read. An empty pull never replaces a board file with rows.
+"A whole one" is the stored board file with rows and no ``partial`` flag. An empty pull never replaces a board file
+with rows.
 """
 from __future__ import annotations
 
@@ -42,8 +41,13 @@ def _read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-
-
+def test_a_partial_result_never_replaces_a_stored_whole_one(latest, monkeypatch):
+    latest.write_text(json.dumps(GOOD), encoding="utf-8")
+    _compute(monkeypatch, _partial())
+    with pytest.raises(JobMessage, match=r"(?i)kept") as exc:
+        runners.run_money_flow_latest(uw=None)
+    assert "XLK" in exc.value.message
+    assert _read(latest) == GOOD
 
 
 def test_with_nothing_stored_a_partial_result_is_saved_flagged(latest, monkeypatch):
@@ -88,9 +92,3 @@ def test_an_empty_partial_result_keeps_the_stored_leaderboard(latest, monkeypatc
     with pytest.raises(JobMessage, match=r"(?i)kept"):
         runners.run_money_flow_latest(uw=None)
     assert _read(latest) == GOOD
-
-
-
-
-
-

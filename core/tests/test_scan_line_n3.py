@@ -1,6 +1,6 @@
 """NorthStar N3 (#1834): the one uniform scan line, read from the stored funnel only.
 
-Data day, shown of scanned, and the names left out for a data gap (a ``drop`` that is not ``by_design``).
+Data day, shown of stored, and the names left out for a data gap (a ``drop`` that is not ``by_design``).
 """
 from __future__ import annotations
 
@@ -21,8 +21,9 @@ def _steps():
 
 
 def test_the_line_carries_day_shown_scanned_and_data_gaps():
+    # The funnel's first step is every stored name, not the names scanned (#3077).
     line = funnel.scan_line(_steps(), "2026-12-04", today=date(2026, 12, 6))
-    assert line == "Data: close of 4 Dec · 40 shown of 2,113 scanned · 3 left out for a data gap"
+    assert line == "Data: close of 4 Dec · 40 shown of 2,113 stored · 3 left out for a data gap"
 
 
 def test_a_day_of_another_year_names_the_year_and_no_day_says_so():

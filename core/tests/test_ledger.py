@@ -153,8 +153,8 @@ def test_an_empty_batch_writes_nothing_and_says_so(rawstore_tmp_db):
 
 
 def test_the_writer_never_uses_the_destructive_rawstore_calls(rawstore_tmp_db, monkeypatch):
-    """rawstore does not refuse ``update_columns``/``replace_all``/``delete``/``clear`` for this
-    table, so the guarantee that the ledger is append-only is this writer's discipline."""
+    """rawstore refuses to rewrite this table since #286 (``test_forecast_ledger_history_286.py``); the writer never
+    asks it to either."""
     def boom(*a, **k):
         raise AssertionError("the ledger writer must never call this")
 
@@ -269,7 +269,7 @@ def test_the_gate_reads_the_clock_seam_by_default(monkeypatch):
 # ── payload guards ────────────────────────────────────────────────────────────
 
 def _payload(**kw):
-    p = {"is_fixture": False, "no_data": False, "data_quality": {"spy_stale": False},
+    p = {"is_fixture": False, "no_data": False, "data_quality": {},
          "candidates": [{"ticker": "AAA"}]}
     p.update(kw)
     return p
@@ -283,15 +283,9 @@ def test_a_real_payload_has_no_problem():
     (_payload(is_fixture=True), "fixture"),
     (_payload(no_data=True), "no data"),
     (_payload(candidates=[]), "no candidates"),
-    (_payload(data_quality={"spy_stale": True}), "SPY"),
 ])
 def test_a_bad_payload_is_named(payload, needle):
     assert needle in ledger.payload_problem(payload, "candidates")
-
-
-def test_the_spy_stale_check_can_be_left_to_a_family_without_the_flag():
-    p = _payload(data_quality={"spy_stale": True})
-    assert ledger.payload_problem(p, "candidates", check_spy=False) is None
 
 
 # ── OHLC anchor ───────────────────────────────────────────────────────────────
@@ -427,12 +421,6 @@ def test_freeze_board_refuses_a_fixture_no_data_or_empty_payload(rawstore_tmp_db
     out = _freeze(payload)
     assert out.frozen == 0 and rawstore.count("forecast_ledger") == 0
     assert len(ledger.take_notes()) == 1
-
-
-def test_freeze_board_refuses_a_stale_spy_unless_the_board_has_no_such_flag(rawstore_tmp_db):
-    stale = _board(2, data_quality={"spy_stale": True})
-    assert _freeze(stale).frozen == 0
-    assert _freeze(stale, check_spy=False).frozen == 2
 
 
 def test_freeze_board_runs_the_anchor_and_reports_its_reason(rawstore_tmp_db):

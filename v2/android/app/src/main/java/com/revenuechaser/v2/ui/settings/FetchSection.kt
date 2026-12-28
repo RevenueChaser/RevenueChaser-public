@@ -55,6 +55,7 @@ import com.revenuechaser.v2.repo.buildRequestPath
 import com.revenuechaser.v2.repo.buildSchedulePath
 import com.revenuechaser.v2.repo.calKey
 import com.revenuechaser.v2.repo.cancelJobPath
+import com.revenuechaser.v2.repo.calendarRule
 import com.revenuechaser.v2.repo.cells
 import com.revenuechaser.v2.repo.countRange
 import com.revenuechaser.v2.repo.dayState
@@ -151,7 +152,7 @@ fun FetchSection(vm: RcViewModel, nowMs: Long) {
     val presses = remember(vm) { vm.partPresses() }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp)) {
-        ReadLine(control.parsed?.age, nowMs, FETCH_HELP, presses.reread)
+        ReadLine(control.parsed?.age?.seenIn(control.snapshot), nowMs, FETCH_HELP, presses.reread)
         note?.let { RcNotice(it, "Dismiss") { note = null } }
         confirm?.let { (text, action) ->
             ConfirmDialog(
@@ -234,18 +235,7 @@ fun FetchSection(vm: RcViewModel, nowMs: Long) {
                 if (queueUi.snapshot?.problem != null) RcNotice(queueUi.snapshot!!.problem!!.sentence)
                 else if (queueUi.busy) RcSkeletonRows(listOf(20f, 30f, 20f), rows = 3)
                 else RcNotice("The build queue could not be read.")
-            } else {
-                if (queue.active.isEmpty() && queue.finished.isEmpty()) RcNotice("The build queue is empty.")
-                (queue.active + queue.finished.take(8)).forEach { r ->
-                    val st = queueState(queue, r.id)
-                    Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(r.dataset, color = c.fg, fontSize = 12.5.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        RcChip(st.text, tone = when (st.tone) { "d" -> "pos"; "f" -> "neg"; "r" -> "amber"; else -> "q" })
-                    }
-                    if (r.note != null) Text(r.note, color = c.muted, fontSize = 11.sp)
-                    HorizontalDivider(color = c.border)
-                }
-            }
+            } else BuildQueueRows(queue)
         }
 
         SettingsCard {
@@ -377,6 +367,23 @@ private fun whatTimeMs(ms: Long): String = try {
         .format(java.time.Instant.ofEpochMilli(ms))
 } catch (e: Exception) { "—" }
 
+/** The queue's requests: the active ones, then the newest eight finished. */
+@Composable
+internal fun BuildQueueRows(queue: BuildQueue) {
+    val c = LocalRc.current
+    if (queue.active.isEmpty() && queue.finished.isEmpty()) RcNotice("The build queue is empty.")
+    (queue.active + queue.finished.take(8)).forEach { r ->
+        val st = queueState(queue, r.id)
+        Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(r.dataset, color = c.fg, fontSize = 12.5.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // A finished request's words end in its note, which stands under the row.
+            RcChip(if (st.again) st.text else r.status, tone = when (st.tone) { "d" -> "pos"; "f" -> "neg"; "r" -> "amber"; else -> "q" })
+        }
+        if (r.note != null) Text(r.note, color = c.muted, fontSize = 11.sp)
+        HorizontalDivider(color = c.border)
+    }
+}
+
 @Composable
 private fun DatasetRequestRow(
     d: BuildDataset,
@@ -452,7 +459,7 @@ private fun UniverseBox(
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             RcButton("Fetch the universe", { sendTrack(vm, "spine/security", null, track) })
             Text(
-                "spine/security" + (x.spine?.let { " · ${it.cadence ?: ""} · last check ${it.checkedOn ?: "—"}" } ?: ""),
+                "spine/security" + (x.spine?.let { " · ${it.cadence ?: ""} · last check ${whenWords(it.checkedOn) ?: "—"}" } ?: ""),
                 color = c.muted, fontSize = 11.sp,
             )
         }
@@ -473,7 +480,7 @@ private fun UniverseBox(
         Text(
             (if (u.filled == null) "No session in prices yet." else "${fmtNum(u.filled)} names have a bar on the newest session.") +
                 " C and D are shown for the whole picture, not offered. All tiers: ${fmtNum(u.total)} tickers on the spine" +
-                (u.asOf?.let { " of $it" } ?: ""),
+                (whenWords(u.asOf)?.let { " of $it" } ?: ""),
             color = c.muted, fontSize = 11.sp,
         )
         Text("A Fetch of only some tier sets also brings each group whose chip is on:", color = c.muted, fontSize = 11.sp)
@@ -538,9 +545,9 @@ private fun UniverseBox(
     }
 }
 
-private fun jsonText(e: JsonElement?): String = when {
+internal fun jsonText(e: JsonElement?): String = when {
     e == null || e is JsonNull -> "—"
-    e is JsonPrimitive -> if (e.isString) e.content else e.content
+    e is JsonPrimitive -> if (e.isString) whenWords(e.content) ?: e.content else e.content
     else -> e.toString()
 }
 
@@ -721,7 +728,6 @@ private fun CalendarBox(
     val todo = picked.missing + picked.partly
     val sets = cal.sets.filter { groups[it.k] == true }
     val ready = x.fillEnabled && rg.picked && rg.done && todo > 0 && (!cal.groups || sets.isNotEmpty())
-    val end = range.b ?: range.aEnd
     val st = trackState(track.value, queue)
 
     Column(Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).background(c.card2).padding(10.dp),
@@ -750,25 +756,11 @@ private fun CalendarBox(
                 }
             }
         }
-        val dayCells = cells(cal, today, level)
-        val cols = if (level is Level.Days) 7 else 4
-        if (level is Level.Days) {
-            Row(Modifier.fillMaxWidth()) {
-                listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach {
-                    Text(it, color = c.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                }
-            }
-        }
-        dayCells.chunked(cols).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                row.forEach { cell -> Box(Modifier.weight(1f)) { if (!cell.blank) CalCellView(c, cal, today, level, cell, range, end, applied, names, { range = pickCell(range, cell.a, cell.b) }) { level = it } } }
-                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
+        CalendarGrid(cal, today, level, range, applied, names, { range = pickCell(range, it.a, it.b) }) { level = it }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("filled", "partly", "missing", "notoff", "nosess").forEach { s -> RcChip(WORDS[s] ?: s, tone = stateTone(s)) }
         }
-        Text("weekends are not sessions; holidays are not marked", color = c.muted, fontSize = 11.sp)
+        Text(calendarRule(cal), color = c.muted, fontSize = 11.sp)
         Text(
             "Target ${hd(cal.from)} → ${hd(yest)} · ${fmtNum(target.offered)} weekdays · ${pct(target.filled, target.offered)}% filled · ${pct(target.partly, target.offered)}% partly · ${pct(target.missing, target.offered)}% missing",
             color = c.fg, fontSize = 11.sp, style = Tabular,
@@ -826,6 +818,32 @@ private fun CalendarBox(
             },
             onDismiss = { pendingFill = null },
         )
+    }
+}
+
+/** The cells of the open level: the years, a year's months, or a month's days under their weekdays. */
+@Composable
+fun CalendarGrid(
+    cal: CalendarInfo, today: String, level: Level, range: CalRange, applied: Applied, names: Int, onPick: (CalCell) -> Unit, onLevel: (Level) -> Unit,
+) {
+    val c = LocalRc.current
+    val end = range.b ?: range.aEnd
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val dayCells = cells(cal, today, level)
+        val cols = if (level is Level.Days) 7 else 4
+        if (level is Level.Days) {
+            Row(Modifier.fillMaxWidth()) {
+                listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach {
+                    Text(it, color = c.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+        dayCells.chunked(cols).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                row.forEach { cell -> Box(Modifier.weight(1f)) { if (!cell.blank) CalCellView(c, cal, today, level, cell, range, end, applied, names, { onPick(cell) }, onLevel) } }
+                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
     }
 }
 

@@ -36,6 +36,11 @@ def _client(pages, fail_page=None):
     return c, calls
 
 
+def test_a_page_asks_for_no_more_rows_than_the_vendor_allows():
+    """#3060: 500 were asked, over the vendor's 100; a page cut to 100 would have read as the last one."""
+    assert LIMIT == 100
+
+
 def test_a_short_first_page_is_one_request_as_before():
     c, calls = _client([_rows(0, 3)])
     res = c.calendar_day_raw_result(D, "premarket")

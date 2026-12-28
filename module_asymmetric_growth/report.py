@@ -322,7 +322,7 @@ FLAG_TEXT = {
     "suspicious_growth": "Growth above +500%: check the filing (scores and sorts as unknown)",
     "revenue_nonpositive": "Revenue of zero or less: margin unknown",
     "gross_profit_exceeds_revenue": "Gross profit above revenue: margin unknown",
-    "debt_inferred_none": "No debt line tagged and no interest paid: net debt read as zero debt (as on Fundamentals)",
+    "debt_inferred_none": "No debt line and no interest expense tagged: net debt read as zero debt (as on Fundamentals)",
     "short_price_history":
         "Listed less than a year: the 52-week high is the highest since listing (at least "
         f"{engine.BARS_52W_MIN} sessions)",
