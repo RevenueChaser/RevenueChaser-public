@@ -2222,7 +2222,9 @@ company's own CIK is asked for again each day of its first week. A row carries t
 (once the own answer holds a report, all of that report's rows carry the own read's day). A co-filer's answer that
 cannot be read is passed over and asked again by the next run; a report the index of its day does not list at all gets
 an issue and waits like one that was not found; a refusal by the SEC (401, 403), its answer that we ask too fast (429),
-the day cap, or five failed requests, ends the search and never the run. Foreign forms are not covered (#2174).
+the day cap, or five failed requests, ends the search and never the run. Four companies wait for #2973
+(`co_filer.LEFT_OUT`: DLR, AIV, SWX, SR): their reports restate the year or its nine months alone, and the derived
+fourth quarter would mix both. Foreign forms are not covered (#2174).
 
 **Every value carries its filing.** A served fact has its accession, filed date and form; a value the SEC
 extraction (`core/providers/sec_edgar.py`, so a value here is the value the boards read today) keeps no provenance

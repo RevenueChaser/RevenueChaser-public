@@ -276,6 +276,7 @@ class CompanyFacts:
                 del reports[a]                             # too old to be looked for
                 retried_issues.tried(ctx, f"{cik}:{a}")
         search = co_filer.Search(ctx, as_of, url)
+        left_out = []
         for cik in companies:
             raws = _raws(cik)
             reports = {**lists.get(cik, {}), **filed.get(cik, {})}
@@ -287,7 +288,9 @@ class CompanyFacts:
                     retried_issues.tried(ctx, f"{cik}:{a}")
                 missing = {a: day for a, day in reports.items()
                            if a not in have and co_filer.due(cik_dir(cik), a, day, as_of)}
-                if missing:
+                if missing and cik in co_filer.LEFT_OUT:
+                    left_out.append(f"{cik} {co_filer.LEFT_OUT[cik]}")
+                elif missing:
                     for a in search.fill(cik, cik_dir(cik), base.read_raw_json(raws[-1]), missing):
                         taken.add(f"{cik}:{a}")
             except base.SourceError as e:                   # its issue is recorded (``Search._skipped``)
@@ -297,6 +300,8 @@ class CompanyFacts:
                 retried_issues.issue(ctx, "co_filer_search_failed", cik, f"{type(e).__name__}: {e}"[:400])
             else:
                 retried_issues.tried(ctx, cik)
+        if left_out:
+            ctx.notes.append("left out, not searched for under a co-filer: " + ", ".join(left_out))
         retried_issues.resolve(ctx, NAME, co_filer.RETRIED_KINDS)
 
     @staticmethod

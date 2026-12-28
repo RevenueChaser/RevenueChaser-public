@@ -55,6 +55,10 @@ is why neither rule asks for all.
 co-filer under another: none of those 85 reports was split, and the one split that is known is of 2014. Nor a report
 older than ``GAP_DAYS``: the oldest of the 52 companies' own answers stopped in April 2026.
 
+**Who is left out.** The companies in ``LEFT_OUT``, until their issue is done. The report itself would be right, but one
+figure derived from it would not: a fourth quarter is the year less the nine months, and the report restates one of
+the two alone (Digital Realty's operating profit of October to December 2025: 112.6 million, then minus 840.1).
+
 **What is kept.** ``raw/sec/companyfacts/<cik>/co_filer/<accession>.json.gz``: the facts taken, the co-filer's CIK,
 the URL, and the six counts. A search that found nothing, or a refusal, writes ``<accession>.none.json`` with its
 reason, and is made again after a day while the filing is young, then after ``RETRY_DAYS``. A search in which an index
@@ -101,6 +105,10 @@ MIN_AGREE = 0.6
 INCOME_CONCEPTS = ("NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic")
 OWNER_CONCEPTS = (*INCOME_CONCEPTS, "StockholdersEquity", "MinorityInterest")
 MAX_FAILED = 5          # requests one run may see fail, each after ``sec_get``'s own retries, before the search stops
+#: Companies whose reports wait, and why (measured 28 Dec 2026 on the 84 reports: a fourth quarter moves by over 25 %
+#: only because it mixes two bases). Digital Realty, Aimco, Southwest Gas, Spire. Off the list, the next run takes them.
+#: shortcut: a list, not a rule; #2973 empties it, with no higher ``EXTRACT_VERSION`` (a new file types its company).
+LEFT_OUT = dict.fromkeys(("1297996", "922864", "1692115", "1126956"), "mixed quarters (#2973)")
 #: The kinds a later run closes (``retried_issues``): "What closes an issue" above.
 RETRIED_KINDS = ("co_filer_search_failed", "co_filer_refused")
 FOLDER = "co_filer"
