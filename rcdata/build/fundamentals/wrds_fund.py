@@ -528,7 +528,8 @@ class WrdsSegments(WrdsFund):
 
     def note(self, con: duckdb.DuckDBPyConnection) -> str:
         tier_a = con.execute("SELECT count(DISTINCT cik) FROM fundamental_company").fetchone()[0]
-        companies, rows = con.execute(f"SELECT count(DISTINCT cik), count(*) FROM segment_revenue "
+        companies, rows = con.execute("SELECT count(DISTINCT cik) FILTER (WHERE cik IN (SELECT cik FROM "
+                                      "fundamental_company)), count(*) FROM segment_revenue "
                                       f"WHERE source = '{self.name}'").fetchone()
         customers, shared = con.execute(f"SELECT count(*), count(share) FROM customer_share "
                                         f"WHERE source = '{self.name}'").fetchone()

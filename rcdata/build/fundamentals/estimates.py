@@ -267,7 +267,7 @@ class Estimates:
         have, fresh = con.execute(f"""
             SELECT count(DISTINCT cik), count(DISTINCT cik) FILTER (WHERE source_as_of > DATE '{on.isoformat()}'
                                                                     - {WEEK_DAYS})
-            FROM estimate_latest""").fetchone()
+            FROM estimate_latest WHERE cik IN (SELECT cik FROM fundamental_company)""").fetchone()
         ctx.notes.append(f"{have} of {tier_a} Tier A companies have estimates ({fresh} asked within "
                          f"{WEEK_DAYS} days)")
         as_of = con.execute(f"SELECT max(source_as_of) FROM {STAGING}").fetchone()[0]

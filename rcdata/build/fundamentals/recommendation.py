@@ -338,7 +338,8 @@ class Recommendation:
                                              "recommendation_trend", cols)
         on = ctx.as_of or self.default_as_of()
         tier_a = con.execute("SELECT count(DISTINCT cik) FROM fundamental_company").fetchone()[0]
-        have = con.execute("SELECT count(DISTINCT cik) FROM recommendation_trend").fetchone()[0]
+        have = con.execute("SELECT count(DISTINCT cik) FROM recommendation_trend "
+                           "WHERE cik IN (SELECT cik FROM fundamental_company)").fetchone()[0]
         ctx.notes.append(f"{have} of {tier_a} Tier A companies have a rated month")
         as_of = con.execute(f"SELECT max(source_as_of) FROM {STAGING}").fetchone()[0]
         return {"dataset": NAME, "result": "changed" if added or removed else "unchanged",

@@ -711,8 +711,10 @@ class WrdsPrices:
                 ("price_revision", ["security_id", "session_date", "close", "source", "revised_by"], mine)):
             a, r = stage.compare_live(con, table, cols, where)
             added, removed = added + a, removed + r
-        # The newest session staged, not the newest fetch day: the freshness label reads this as the data's age.
-        newest = max((con.execute(f"SELECT max({TABLES[t]['date']}) FROM {STAGING[t]}").fetchone()[0]
+        # The newest priced session staged, not the newest fetch day: the freshness label reads this as the data's age.
+        # Only a row with a close: Compustat writes rows for days to come without one (``secd``, #423, #3051).
+        newest = max((con.execute(f"SELECT max({TABLES[t]['date']}) FROM {STAGING[t]} WHERE {TABLES[t]['bar'][6]} > 0")
+                      .fetchone()[0]
                       for t in ("secd", "dsf")), default=None, key=lambda d: d or date.min)
         rows = sum(stage.count(con, STAGING[t]) for t in ("secd", "dsf"))
         for t in ("secd", "dsf"):
