@@ -48,7 +48,7 @@ def _band_value(envelope: dict | None, kind: str) -> dict | None:
 
 
 def greek_relations(snapshot: dict) -> list[dict]:
-    """Return per-greek relation cards (EN headline + TR explanation)."""
+    """Return per-greek relation cards (headline and explanation)."""
     spot = snapshot.get("current_level")
     detail = snapshot.get("regime_detail") or {}
     flip = (snapshot.get("levels") or {}).get("regime_threshold")
@@ -203,13 +203,24 @@ def greek_relations(snapshot: dict) -> list[dict]:
     if v_spot is None:
         vol_head, vol_en = "Vol / VIX — unknown", "No VIX family stored for this day."
     else:
-        stress = mode == "backwardation"
-        vol_head = "VIX in backwardation — vol stress feeds vanna selling" if stress else \
-            "VIX in contango — calm term structure"
-        vol_en = (f"VIX {v_spot:.2f} against VIX3M {v3m:.2f}: the term structure is in {mode}. "
+        vol_head = {"contango": "VIX in contango — calm term structure",
+                    "backwardation": "VIX in backwardation — vol stress",
+                    "front backwardation": "VIX in front backwardation — first sign of near-term stress",
+                    "flat": "VIX term structure is flat"}.get(mode, "VIX term structure — no data")
+        vol_en = (f"VIX {v_spot:.2f} against VIX3M {v3m:.2f}: the term structure is {'flat' if mode == 'flat' else f'in {mode}'}. "
                   if v3m is not None else f"VIX {v_spot:.2f}; term structure {mode or 'n/a'}. ")
-        vol_en += ("A rising front-month VIX with negative vanna makes dealers sell into the drop."
-                   if stress else "A calm curve leaves vanna a slow tailwind; a jump with backwardation would flip it.")
+        # The vanna side is the Vanna card's: short vanna buys on a vol spike, long vanna sells.
+        rise = ("No net vanna data, so the hedge side of a VIX rise is unknown." if net_v is None else
+                f"With {'short' if net_v < 0 else 'long'} vanna a rising VIX makes dealers "
+                f"{'buy, a cushion under' if net_v < 0 else 'sell into'} the drop.")
+        calm = ("No net vanna data, so the hedge side of a calm curve is unknown." if net_v is None else
+                f"With {'short' if net_v < 0 else 'long'} vanna a slowly falling VIX makes dealers "
+                f"{'sell, a slow headwind' if net_v < 0 else 'buy, a slow tailwind'}; a VIX jump would turn that around.")
+        vol_en += {"contango": calm,
+                   "backwardation": rise,
+                   "front backwardation": f"The next nine days are priced above the month. {rise}",
+                   "flat": "The month and the quarter are priced alike: neither calm nor stress."}.get(mode, "")
+        vol_en = vol_en.rstrip()
     cards.append({"greek": "Vol / VIX", "symbol": "VIX", "headline": vol_head, "english": vol_en,
                   "row": [("VIX", f"{v_spot:.2f}" if v_spot is not None else "N/A", mode or "")]})
 
