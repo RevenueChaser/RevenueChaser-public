@@ -24,7 +24,7 @@
 /* A fixed answer box (R4): the page does not jump between the notice, the skeleton and the table. */
 /* Content-sized, scrolling only past the screen (avo 12 Dec 2026: "bir sey yoksa bu kadar genis durmasin"). */
 .rc-lookup-answer { max-height: max(420px, calc(100vh - 280px)); margin-top: var(--sp-3); overflow-y: auto; }
-.rc-lookup-files + .rc-setting-about { margin-top: var(--sp-2); }
+:is(.rc-lookup-files, .rc-lookup-group) + .rc-setting-about { margin-top: var(--sp-2); }
 .rc-lookup-identity { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-3); }
 .rc-settings-stack { display: grid; gap: var(--sp-4); }
 /* The data flow: v1's drawn diagram (module_settings/static/control.css), in a fixed box (R4) that scrolls. */
