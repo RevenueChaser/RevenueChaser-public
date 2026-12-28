@@ -669,7 +669,8 @@ def _withdrawn_dividends(con: duckdb.DuckDBPyConnection) -> None:
     Alpaca gives a changed dividend a new id and drops the old one, whose row stays in the Parquet; applied beside the
     new one it takes the payment out of every adjusted close twice (MWH ex 18 Dec 2026: 1.03, then 0.9867). A row is
     withdrawn when ``WITHDRAWN_ANSWERS`` later answers cover its process date and lack it: ``source_as_of`` is the last
-    answer that had it. Only a security's ex-day with such a row is judged, against Compustat's total of the day:
+    answer that had it. An answer for a past day can be fetched late and sets the row back to that day, so only an
+    answer fetched after the row counts. Only a security's ex-day with such a row is judged, against Compustat's total:
 
     - Compustat has none: the withdrawn rows are held back (AES and CGAU, where Alpaca has no other row either, so
       nothing is applied that day);
@@ -680,14 +681,17 @@ def _withdrawn_dividends(con: duckdb.DuckDBPyConnection) -> None:
     - else (GRFS ex 3 Dec 2026) nothing changes: which amount is right is not known.
 
     shortcut: two withdrawn versions of one dividend are added up, so the third point can match and the fourth cannot;
-    judge them one by one when such a day shows."""
+    judge them one by one when such a day shows. And a backfill's answer is taken to reach ``actions.LOOKBACK`` back like
+    a daily one: two of them with a later ``--from`` and no daily run between would withdraw a row they never asked for."""
     from . import actions
     cash = (f"SELECT * FROM _act WHERE source = '{ALPACA_ACTIONS}' AND {ACTION_KIND.format(a='_act')} = 'cash_dividend' "
             "AND rate > 0 AND ex_date IS NOT NULL AND coalesce(upper(currency), 'USD') = 'USD'")
     con.execute(f"""CREATE OR REPLACE TEMP TABLE _div_day AS
-        WITH gone AS (SELECT a.action_id FROM ({cash}) a JOIN (SELECT DISTINCT source_as_of AS day FROM stg_alpaca_actions) f
-                          ON f.day > a.source_as_of AND a.process_date BETWEEN f.day - INTERVAL {actions.LOOKBACK.days} DAY
-                                                                          AND f.day + INTERVAL {actions.AHEAD.days} DAY
+        WITH gone AS (SELECT a.action_id FROM ({cash}) a JOIN (SELECT source_as_of AS day, max(fetched_at) AS fetched
+                                                               FROM stg_alpaca_actions GROUP BY 1) f
+                          ON f.day > a.source_as_of AND f.fetched > a.fetched_at
+                             AND a.process_date BETWEEN f.day - INTERVAL {actions.LOOKBACK.days} DAY
+                                                    AND f.day + INTERVAL {actions.AHEAD.days} DAY
                       GROUP BY 1 HAVING count(*) >= {WITHDRAWN_ANSWERS})
         SELECT a.security_id, a.ex_date, a.action_id, a.rate, a.action_id IN (SELECT action_id FROM gone) AS withdrawn
         FROM ({cash}) a WHERE (a.security_id, a.ex_date) IN

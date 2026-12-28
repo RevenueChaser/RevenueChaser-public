@@ -19,17 +19,21 @@ OLD = date(2026, 11, 26)                                    # the last answer th
 
 
 def _held(rows: list[tuple], total: float | None = None, answers: tuple[date, ...] = (date(2026, 12, 24), LAST),
-          alias: str | None = None, currency: str = "USD") -> set[str]:
+          alias: str | None = None, currency: str = "USD", fetched: dict[date, date] | None = None) -> set[str]:
     """The ids held back. ``rows``: ``(id, rate, last answer that had it)``, all of one security, ex ``EX``, paid ``PAID``;
-    a fourth value is another process date."""
+    a fourth value is another process date. ``fetched``: the day an answer was really asked, where that is not its own."""
+    def at(day: date) -> float:
+        return float((fetched or {}).get(day, day).toordinal())
+
     con = duckdb.connect()
     con.execute("CREATE TABLE _act (source TEXT, security_id TEXT, action_id TEXT, action_type TEXT, ex_date DATE, "
-                "process_date DATE, rate DOUBLE, currency TEXT, source_as_of DATE)")
+                "process_date DATE, rate DOUBLE, currency TEXT, source_as_of DATE, fetched_at DOUBLE)")
     for aid, rate, seen, *paid in rows:
-        con.execute("INSERT INTO _act VALUES (?, 'X:01', ?, 'cash_dividend', ?, ?, ?, ?, ?)",
-                    [ALPACA, aid, EX, paid[0] if paid else PAID, rate, currency, seen])
-    con.execute("CREATE TABLE stg_alpaca_actions (source_as_of DATE)")
-    con.executemany("INSERT INTO stg_alpaca_actions VALUES (?)", [[d] for d in {*answers, *(r[2] for r in rows)}])
+        con.execute("INSERT INTO _act VALUES (?, 'X:01', ?, 'cash_dividend', ?, ?, ?, ?, ?, ?)",
+                    [ALPACA, aid, EX, paid[0] if paid else PAID, rate, currency, seen, at(seen)])
+    con.execute("CREATE TABLE stg_alpaca_actions (source_as_of DATE, fetched_at DOUBLE)")
+    con.executemany("INSERT INTO stg_alpaca_actions VALUES (?, ?)",
+                    [[d, at(d)] for d in {*answers, *(r[2] for r in rows)}])
     con.execute("CREATE TABLE _gvkey_alias (gid TEXT, security_id TEXT)")
     if alias:
         con.execute("INSERT INTO _gvkey_alias VALUES (?, 'X:01')", [alias])
@@ -98,3 +102,10 @@ def test_a_dividend_that_left_the_window_by_age_is_not_withdrawn():
 def test_another_currency_is_left_alone():
     """Such a row is not applied anyway (``paid in CAD``)."""
     assert _held([("old", 1.0, OLD), ("new", 0.9, LAST)], currency="CAD") == set()
+
+
+def test_a_past_day_fetched_late_withdraws_nothing():
+    """A missed day fetched afterwards sets every row it returns back to that day; the answers of the days after it were
+    fetched before, so they do not say the row is gone."""
+    assert _held([("old", 0.5, OLD)], fetched={OLD: LAST}) == set()
+    assert _held([("old", 0.5, OLD)], fetched={OLD: OLD}) == {"old"}
