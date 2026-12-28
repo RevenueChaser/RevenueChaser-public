@@ -160,9 +160,9 @@ def _served(monkeypatch, answers, reported=(date(2026, 9, 30), date(2026, 11, 1)
     for period in estimates.PERIODS:
         _insert(con, estimates.STAGING, cik="1", ticker=ticker, period=period, eps_trend_current=9.0, source_as_of=ON,
                 fetched_at=1.0, run_id="y")
-    for day, ends, horizon, eps in answers:
+    for day, ends, horizon, eps, *rest in answers:
         _insert(con, av_estimates.STAGING, ticker=av_estimates.norm_ticker(ticker), as_of=day, period_end=ends,
-                horizon=horizon, eps_estimate_average=eps, eps_estimate_average_30_days_ago=1.0,
+                horizon=horizon, eps_estimate_average=eps, eps_estimate_low=rest[0] if rest else None, eps_estimate_average_30_days_ago=1.0,
                 eps_estimate_revision_up_trailing_30_days=3.0, eps_estimate_revision_down_trailing_30_days=0.0,
                 fetched_at=2.0, run_id="a")
     tables._estimates(con, on=ON)
@@ -187,6 +187,8 @@ def test_alpha_vantage_is_served_with_the_quarter_not_yet_reported_as_the_curren
     ([(ON, Q4, "fiscal quarter", None)], (Q3, date(2026, 11, 1))),                        # no estimate for the quarter
     ([(ON, Q3, "fiscal quarter", 1.1)], (Q3, date(2026, 11, 1))),                         # nothing after the last report
     ([(ON, Q4, "fiscal quarter", 1.1)], (date(2026, 3, 31), date(2026, 5, 1))),            # a gap: which quarter is next?
+    ([(ON, Q1, "fiscal quarter", 1.2), (ON, Q2, "fiscal quarter", 1.3)], (Q3, date(2026, 11, 1))),  # it lacks Q4
+    ([(ON, Q4, "fiscal quarter", 1.1, 1.2)], (Q3, date(2026, 11, 1))),                    # below its own low (#2160)
     ([(ON, e, "fiscal quarter", 1.1) for e in (date(2026, 6, 30), Q3, Q4)], (date(2026, 3, 31), date(2026, 5, 1))),  # it lags
     ([(ON, Q4, "fiscal quarter", 1.1)], None)])                                            # no reported quarter known
 def test_yahoo_stays_whole_where_alpha_vantage_is_not_usable_3271(monkeypatch, answers, reported):
@@ -216,6 +218,25 @@ def test_no_yahoo_row_of_the_old_sec_number_beside_alpha_vantage_3271(monkeypatc
                 fetched_at=1.0, run_id="y")
     monkeypatch.setitem(globals(), "_tables", with_old_number)
     assert [(r[0], r[-1]) for r in _served(monkeypatch, [(ON, Q4, "fiscal quarter", 1.1)])] == [("0q", "alphavantage")]
+
+
+def test_an_answer_without_the_quarter_does_not_hide_the_one_before_3271(monkeypatch):
+    rows = _served(monkeypatch, [(date(2026, 12, 24), Q4, "fiscal quarter", 1.1), (ON, Q4, "fiscal quarter", None),
+                                 (ON, Q1, "fiscal quarter", 1.2)])
+    assert [(r[0], r[1]) for r in rows] == [("0q", 1.1)]
+
+
+def test_a_company_whose_old_ticker_is_reused_keeps_its_yahoo_rows_3271(monkeypatch):
+    create = _tables
+
+    def with_former_owner(con):
+        create(con)
+        _insert(con, "fundamental_company", ticker="OTHER", cik="2")
+        _insert(con, estimates.STAGING, cik="2", ticker="BRK.B", period="0q", eps_trend_current=5.0, source_as_of=ON,
+                fetched_at=1.0, run_id="y")
+    monkeypatch.setitem(globals(), "_tables", with_former_owner)
+    assert sorted((r[1], r[-1]) for r in _served(monkeypatch, [(ON, Q4, "fiscal quarter", 1.1)])) == [
+        (1.1, "alphavantage"), (5.0, "yfinance")]
 
 
 def test_no_company_mixes_the_two_sources_3271(monkeypatch):
@@ -311,7 +332,7 @@ def test_the_companies_a_stopped_run_left_are_asked_the_next_day(yf, monkeypatch
     assert due.is_due(estimates.DATASET)[0] is True
     answers.clear()
     fx.run(estimates.NAME, "2026-10-27")
-    assert asked[2:] == ["MSFT", "ORCL", "TM"]                    # the rest only, HEI is read
+    assert asked[2:] == ["ORCL", "TM", "MSFT"]                    # the rest only, HEI is read; what failed goes last
 
 
 @pytest.mark.parametrize("day, left, due_on", [
@@ -385,9 +406,8 @@ def test_leftovers_that_fail_again_wait_a_day_and_never_open_the_next_round_3270
     monkeypatch.setattr(estimates, "FAIL_STREAK", 2)
     monkeypatch.setattr(estimates, "EMPTY_RUN", 2)
     answers.update(HEI=answer, MSFT=answer)
-    fx.spine([c for c in fx.COMPANIES if c["ticker"] not in ("HEI", "MSFT")])
-    fx.run(estimates.NAME, "2026-10-26")
-    fx.spine()
+    assert fx.run(estimates.NAME, "2026-10-26")["result"] == "failed"      # the first two, and nothing read yet
+    assert fx.run(estimates.NAME, "2026-10-26")["result"] == "changed" and asked[2:] == ["ORCL", "TM", "HEI", "MSFT"]
     check = fx.run(estimates.NAME, "2026-10-27")                  # HEI and MSFT alone
     assert check["result"] != "failed" and check["next_check_due"] == "2026-10-28", check["note"]
     del asked[:]
@@ -395,16 +415,36 @@ def test_leftovers_that_fail_again_wait_a_day_and_never_open_the_next_round_3270
     assert asked == ["ORCL", "TM", "HEI", "MSFT"]
 
 
+def test_a_new_company_is_asked_before_the_ones_that_keep_failing_3270(yf, monkeypatch):
+    asked, answers = yf
+    monkeypatch.setattr(estimates, "FAIL_STREAK", 1)
+    answers["HEI"] = RuntimeError("429 Too Many Requests")
+    assert fx.run(estimates.NAME, "2026-10-26")["result"] == "failed"      # nothing read in this round yet
+    fx.run(estimates.NAME, "2026-10-26")
+    fx.spine([*fx.COMPANIES, {**fx.COMPANIES[0], "ticker": "ZNEW", "cik": "1999999", "gvkey": "099999", "name": "NEW CO"}])
+    fx.run(estimates.NAME, "2026-10-27")
+    assert asked == ["HEI", "MSFT", "ORCL", "TM", "HEI", "ZNEW", "HEI"]
+
+
+def test_a_dead_source_on_the_rounds_second_day_is_a_failed_run_3270(yf, monkeypatch):
+    _, answers = yf
+    monkeypatch.setattr(estimates, "FAIL_STREAK", 1)
+    monkeypatch.setattr(estimates, "EMPTY_RUN", 1)
+    answers.update(dict.fromkeys(("MSFT", "ORCL", "TM"), RuntimeError("429 Too Many Requests")))
+    assert fx.run(estimates.NAME, "2026-10-26")["result"] == "changed"     # HEI is read
+    assert fx.run(estimates.NAME, "2026-10-27")["result"] == "failed"      # one asked, two more waiting
+
+
 def test_a_killed_runs_answers_reach_the_next_days_build_3270(yf):
-    """They are on disk, so the next day does not ask for them again; without Parquet nothing served them."""
+    """Within a round the next day does not ask for them again, so without Parquet nothing served them."""
     asked, answers = yf
     answers["MSFT"] = RuntimeError("429 Too Many Requests")
-    fx.run(estimates.NAME, "2026-10-26")
-    day = common.parquet_dir(estimates.NAME) / "date=2026-10-26" / "part-0.parquet"
+    fx.run(estimates.NAME, "2026-10-28")                          # Wednesday, the last day of its round
+    day = common.parquet_dir(estimates.NAME) / "date=2026-10-28" / "part-0.parquet"
     day.unlink()                                                  # as after a kill before the Parquet step
     answers.clear()
-    fx.run(estimates.NAME, "2026-10-27")
-    assert asked[4:] == ["MSFT"] and day.exists()
+    fx.run(estimates.NAME, "2026-10-29")
+    assert len(asked) == 8 and day.exists()
     assert fx.q("SELECT count(DISTINCT ticker) FROM estimate_latest") == [(4,)]
 
 
@@ -446,7 +486,7 @@ def test_empty_answers_that_start_midway_stop_the_run_2642(yf, monkeypatch):
     assert "failures in a row" not in check["note"]
     answers.clear()
     fx.run(estimates.NAME, "2026-10-27")
-    assert asked[3:] == ["MSFT", "ORCL", "TM"]
+    assert asked[3:] == ["TM", "MSFT", "ORCL"]                    # the two that did not count go last
 
 
 def test_an_empty_answer_before_a_dead_source_does_not_count_as_read_2642(yf, monkeypatch):
@@ -530,4 +570,4 @@ def test_an_empty_answer_that_does_not_count_leaves_the_failure_open_2642(yf, mo
     answers.clear()
     answers["MSFT"] = {}
     fx.run(estimates.NAME, "2026-10-27")
-    assert _failed_open() == ["MSFT"]
+    assert set(_failed_open()) == {"MSFT"}

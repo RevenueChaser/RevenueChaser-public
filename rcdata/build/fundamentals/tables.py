@@ -823,8 +823,8 @@ def _estimates(con: duckdb.DuckDBPyConnection, ciks=None, on: date | None = None
         SELECT {names}, e.source
         FROM (SELECT {cols}, '{estimates.NAME}' AS source FROM {estimates.STAGING}
               WHERE cik NOT IN (SELECT cik FROM _av_estimate)      -- nor what was asked under its old SEC number (#3117)
-              AND ticker NOT IN (SELECT ticker FROM fundamental_company WHERE ticker IS NOT NULL
-                                 AND cik IN (SELECT cik FROM _av_estimate))
+              AND NOT (cik NOT IN (SELECT cik FROM fundamental_company WHERE cik IS NOT NULL)
+                       AND ticker IN (SELECT ticker FROM fundamental_company WHERE cik IN (SELECT cik FROM _av_estimate)))
               UNION ALL SELECT {cols}, '{av_estimates.FOLDER}' FROM _av_estimate) e LEFT JOIN {COMPANY_TICKER} t ON t.cik = e.cik
         WHERE e.cik IS NOT NULL AND e.ticker IS NOT NULL AND e.period IS NOT NULL
         QUALIFY row_number() OVER (PARTITION BY e.cik, e.period

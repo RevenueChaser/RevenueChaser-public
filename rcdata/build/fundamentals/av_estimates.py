@@ -72,8 +72,9 @@ def newest_round(as_of: date) -> date:
 MAX_AGE_DAYS = 14
 #: Two period ends this close are one quarter (as Earnings Radar's quarter guard has it).
 SAME_QUARTER_DAYS = 15
-#: The current quarter ends at most this long after the newest reported one: a half-year reporter's period, and no more.
-NEXT_PERIOD_DAYS = 200
+#: The current quarter ends at most this long after the newest reported one. The answer lacks a quarter where the next one is
+#: further off, or the company reports twice a year: Yahoo's then.
+NEXT_PERIOD_DAYS = 120
 #: A quarter that ended longer ago than this is out, whatever the store holds of it (a yearly report's last day is 90
 #: days after its end; ``tables.SEC_REPORT_DAYS`` has the same bound).
 OUT_AFTER_DAYS = 120
@@ -94,19 +95,20 @@ def stage(con: duckdb.DuckDBPyConnection) -> None:
     """``STAGING``: the answers of the last ``MAX_AGE_DAYS`` before the newest one, the running and coming periods only."""
     common.stage_glob(con, STAGING, SCHEMA, common.parquet_dir(FOLDER), "day=*/part-0.parquet", select=f"""
         SELECT * FROM {{src}} WHERE as_of >= (SELECT max(as_of) FROM {{src}}) - {MAX_AGE_DAYS}
-        AND period_end >= as_of - {2 * NEXT_PERIOD_DAYS}""")
+        AND period_end >= as_of - 400""")
 
 
 def serve(con: duckdb.DuckDBPyConnection, table: str, on: date) -> None:
     """``table``: the rows of ``estimate_latest`` that Alpha Vantage gives on day ``on``, in Yahoo's staging shape.
 
-    **The source rule** (#3271). A company is here, with all its rows, when its newest answer with rows,
-    of at most ``MAX_AGE_DAYS``, has an EPS estimate for its current quarter; every other company keeps Yahoo's rows.
-    The current quarter (``0q``) is the first one that ends more than ``SAME_QUARTER_DAYS`` and at most
-    ``NEXT_PERIOD_DAYS`` after the newest quarter the store shows as reported by ``on`` (a report day, a reported EPS
-    or a periodic filing). It ended at most ``OUT_AFTER_DAYS`` before ``on``: an older one is out and the store lags. A
-    company without a reported quarter is not here. ``+1q`` is the next quarter of the answer, ``0y`` its first fiscal
-    year that ends with the current quarter or later, ``+1y`` the next.
+    **The source rule** (#3271). A company is here, with all its rows, when it has a usable answer of at most
+    ``MAX_AGE_DAYS``, the newest such one; every other company keeps Yahoo's rows. Usable: it has an EPS estimate,
+    inside its own low and high (#2160), for the company's current quarter. The current quarter (``0q``) is the first
+    one that ends more than ``SAME_QUARTER_DAYS`` and at most ``NEXT_PERIOD_DAYS`` after the newest quarter the store
+    shows as reported by ``on`` (a report day, a reported EPS or a periodic filing). It ended at most
+    ``OUT_AFTER_DAYS`` before ``on``: an older one is out and the store lags. A company without a reported quarter is
+    not here. ``+1q`` is the next quarter of the answer, ``0y`` its first fiscal year that ends with the current
+    quarter or later, ``+1y`` the next.
 
     It reads only stored rows (``STAGING``, ``fundamental_company``, ``earnings_report_history``, ``earnings_reported``,
     ``filing_item``) and ``on``, so the same rows always give the same source."""
@@ -127,22 +129,24 @@ def serve(con: duckdb.DuckDBPyConnection, table: str, on: date) -> None:
                           WHERE period_end < $on AND (report_date IS NULL OR report_date <= $on) GROUP BY cik),
              answer AS (SELECT s.cik, a.*, r.last
                         FROM {STAGING} a JOIN _av_symbol s ON s.ticker = a.ticker JOIN reported r ON r.cik = s.cik
-                        WHERE a.as_of BETWEEN $on - {MAX_AGE_DAYS} AND $on
-                        QUALIFY rank() OVER (PARTITION BY s.cik ORDER BY a.as_of DESC, a.ticker) = 1),
-             quarter AS (SELECT *, row_number() OVER (PARTITION BY cik ORDER BY period_end) AS n FROM answer
+                        WHERE a.as_of BETWEEN $on - {MAX_AGE_DAYS} AND $on),
+             quarter AS (SELECT *, row_number() OVER (PARTITION BY cik, ticker, as_of ORDER BY period_end) AS n FROM answer
                          WHERE horizon = 'fiscal quarter' AND period_end > last + {SAME_QUARTER_DAYS}),
-             now AS (SELECT cik, period_end AS ends FROM quarter
-                     WHERE n = 1 AND period_end <= last + {NEXT_PERIOD_DAYS}
-                     AND period_end >= $on - {OUT_AFTER_DAYS} AND eps_estimate_average IS NOT NULL),
-             year AS (SELECT a.*, row_number() OVER (PARTITION BY a.cik ORDER BY a.period_end) AS n
-                      FROM answer a JOIN now ON now.cik = a.cik
+             now AS (SELECT cik, ticker, as_of, period_end AS ends FROM quarter
+                     WHERE n = 1 AND period_end <= last + {NEXT_PERIOD_DAYS} AND period_end >= $on - {OUT_AFTER_DAYS}
+                     AND eps_estimate_average BETWEEN coalesce(eps_estimate_low, eps_estimate_average)
+                                              AND coalesce(eps_estimate_high, eps_estimate_average)
+                     QUALIFY row_number() OVER (PARTITION BY cik ORDER BY as_of DESC, ticker) = 1),
+             year AS (SELECT a.*, row_number() OVER (PARTITION BY cik ORDER BY a.period_end) AS n
+                      FROM answer a JOIN now USING (cik, ticker, as_of)
                       WHERE a.horizon = 'fiscal year' AND a.period_end >= now.ends - {SAME_QUARTER_DAYS}),
-             named AS (SELECT *, CASE n WHEN 1 THEN '0q' ELSE '+1q' END AS period FROM quarter WHERE n <= 2
+             named AS (SELECT q.*, CASE n WHEN 1 THEN '0q' ELSE '+1q' END AS period
+                       FROM quarter q JOIN now USING (cik, ticker, as_of) WHERE n <= 2
                        UNION ALL SELECT *, CASE n WHEN 1 THEN '0y' ELSE '+1y' END FROM year WHERE n <= 2)
         SELECT cik, ticker, period, {values},
                json_object('{PERIOD_END}', json_object('endDate', CAST(period_end AS TEXT)))::TEXT AS payload,
                as_of AS source_as_of, fetched_at, run_id
-        FROM named WHERE cik IN (SELECT cik FROM now)""", {"on": on})
+        FROM named""", {"on": on})
 
 
 def round_day(as_of: date) -> date | None:
