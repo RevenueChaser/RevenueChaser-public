@@ -671,12 +671,13 @@ def _more_than_contracts(facts: dict) -> dict:
     interest, net = ({(f.get("start"), f.get("end")): f["val"] for f in
                       ((gaap.get(tag) or {}).get("units") or {}).get("USD") or [] if f.get("val") is not None}.get(years[-1])
                      for tag in ("InterestAndDividendIncomeOperating", "InterestIncomeExpenseNet"))
-    if interest and net is not None and net < interest <= whole[years[-1]][1]:
+    if interest and net is not None and net < interest and whole[years[-1]][1] / 2 < interest <= whole[years[-1]][1]:
         return facts                                   # a bank's interest before what it pays for it (Banc of California)
     smaller = {k for k, (_, val) in part.items() if k[0] >= since and whole[k][1] > val * (1 + SIDE_LINE_GAP)}
     by_year, by_quarter = (any(
-        (k := (fact.info.get("start"), fact[1])) in smaller and fact[0] < whole[k][1] * (1 - SIDE_LINE_GAP)
-        for fact in read(facts, sec_edgar.CONCEPTS["revenue"][0], "USD").values())
+        (k := (f.get("start"), fact[1])) in smaller and f["val"] < whole[k][1] * (1 - SIDE_LINE_GAP)
+        for fact in read(facts, sec_edgar.CONCEPTS["revenue"][0], "USD").values()
+        for f in ({**fact.info, "val": fact[0]}, fact.info.get("ytd") or {}))      # the ytd of a quarter no report gives
         for read in (sec_edgar._annual_facts, sec_edgar._quarterly_facts))
     if not by_year and not by_quarter:
         return facts                                   # read from ``Revenues`` already (Pfizer)

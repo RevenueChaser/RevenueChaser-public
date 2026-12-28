@@ -381,6 +381,18 @@ def test_a_filer_whose_quarters_are_right_gets_only_its_years_replaced():
     assert got[("quarterly", "2022-12-31")] == 3_037 and not any(k == ("quarterly", "2021-12-31") for k in got)
 
 
+def test_a_smaller_quarter_only_the_cumulative_figures_give_counts_as_smaller():
+    # The first quarter is equal under both tags; the second and third are differences of the cumulative figures.
+    def cumulative(year, *values):
+        return [_q(v, f"{year}-01-01", f"{year}-{end}", f"Q{n}-{year}", f"{year}-{n * 3 + 2:02}-06", f"Q{n}")
+                for n, (v, end) in enumerate(zip(values, ("03-31", "06-30", "09-30")), 1)]
+    contract = [_year(600, 2022), _year(700, 2023), _year(800, 2024), *_three_quarters(2022, 130, 140, 150),
+                *cumulative(2023, 230, 350, 480), *cumulative(2024, 290, 390, 500)]
+    revenues = [_year(1_000, 2023), _year(1_200, 2024), *cumulative(2023, 230, 470, 720), *cumulative(2024, 290, 590, 890)]
+    got = _by_period({CONTRACT: contract, "Revenues": revenues})
+    assert [got[("quarterly", f"2024-{d}")] for d in ("03-31", "06-30", "09-30", "12-31")] == [290, 300, 300, 310]
+
+
 def test_a_revenue_a_later_report_restated_does_not_come_back():
     # Cango: the 20-F for 2025 restates 2024 under the contract tag alone; Revenues has the figure of the year before.
     restated = [f for f in PART if f["end"] != "2023-12-31"] + [_year(9_900, 2023, accn="K2024", filed="2025-02-20")]
@@ -392,6 +404,9 @@ def test_a_bank_does_not_get_the_interest_it_pays_as_revenue():
     lines = {"InterestAndDividendIncomeOperating": [_year(14_000, 2023)], "InterestIncomeExpenseNet": [_year(9_000, 2023)]}
     got = _by_period({CONTRACT: PART, "Revenues": WHOLE, **lines})
     assert got == _by_period({CONTRACT: PART}) and got[("annual", "2023-12-31")] == 10_487
+    # Any other company has a little interest income too, and may pay more than it gets.
+    lines = {"InterestAndDividendIncomeOperating": [_year(20, 2023)], "InterestIncomeExpenseNet": [_year(-300, 2023)]}
+    assert _by_period({CONTRACT: PART, "Revenues": WHOLE, **lines})[("annual", "2023-12-31")] == 15_107
 
 
 # ── #3120: a quarter tagged with another period's flow, or with the wrong sign ──────────────────────────────────
