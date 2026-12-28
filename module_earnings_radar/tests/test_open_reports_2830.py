@@ -79,13 +79,10 @@ def test_a_dropped_day_gives_a_card_only_where_the_report_is_out(ask):
     assert [day for day, _ in ask(following, filed=paper)] == [date(2026, 12, 15)], "that row is the next quarter's"
 
 
-def test_a_snapshot_says_nothing_about_a_day_its_answer_was_cut_in():
-    """An answer that stops on the 28th can lack half of that day's companies; one that begins today is whole at its start."""
-    def gone(day, *newer):
-        rows = [_row(day, stamp=OLD), *(_row(d, cik="9", ticker="ZQZZ") for d in newer)]
-        return [r["ticker"] for r, _ in earnings_dates.superseded_rows(rows, TODAY)]
-    assert gone(MON, TODAY, MON) == [] and gone(MON, MON, TUE) == []
-    assert gone(MON, TODAY, TUE) == ["ZQAA"] and gone(TODAY, TODAY, TUE) == ["ZQAA"]
+def test_a_dropped_day_that_is_the_first_one_a_caller_asks_for_stays_dropped():
+    """SIF: the screeners ask from today on. The day a list begins with is then the caller's, not where a provider cut its answer."""
+    rows = [_row(MON, stamp=OLD), _row(MON, cik="9", ticker="ZQZZ"), _row(TUE, cik="9", ticker="ZQZZ")]
+    assert [r["ticker"] for r, _ in earnings_dates.superseded_rows(rows, MON)] == ["ZQAA"]
 
 
 @pytest.mark.parametrize("form", ["8-K", "6-K"])

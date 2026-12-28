@@ -115,8 +115,8 @@ def _calendars(rows, today: date):
 
     The store keeps a company's row of the last snapshot that listed it, so a report the calendar has dropped or moved stays
     there. A row is superseded when a later snapshot, taken no later than the row's own day, no longer lists it (#2830). That
-    snapshot must hold rows on both sides of the day, or begin with it on the day it was taken: a provider that cuts a long answer
-    short says nothing about the days it left out, and can have cut inside its first or last one. Snapshots are known from ``rows`` alone, so a caller that wants a few days asks for more of them."""
+    snapshot must hold rows on both sides of the day, or on it: a provider that cuts a long answer short says nothing about the days
+    it left out. Snapshots are known from ``rows`` alone, so a caller that wants a few days asks for more of them."""
     for source, label, max_age in CALENDAR_SOURCES:
         mine = [(r, _day(r.get("source_as_of"))) for r in rows or () if r.get("source") == source and r.get("ticker")
                 and _day(r.get("report_date")) is not None]
@@ -127,7 +127,7 @@ def _calendars(rows, today: date):
         spans = {stamp: (min(days), max(days)) for stamp, days in stamps.items()}
         if not stamps or (today - max(stamps)).days > max_age:
             continue
-        gone = [own is not None and any(own < s <= day < last and (first < day or first == s) for s, (first, last) in spans.items())
+        gone = [own is not None and any(own < s <= day and first <= day <= last for s, (first, last) in spans.items())
                 for r, own in mine for day in [_day(r["report_date"])]]
         yield (label, max(stamps), [r for (r, _), g in zip(mine, gone) if not g], [r for (r, _), g in zip(mine, gone) if g])
 
