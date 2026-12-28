@@ -160,6 +160,38 @@ def test_two_days_fold_to_first_max_min_last_and_sum():
         assert got["v"][i] == 500.0
 
 
+def ten_days() -> list[tuple]:
+    """The ten sessions up to 22 Dec 2026."""
+    days = [(2026, 12, d) for d in (9, 10, 11, 14, 15, 16, 17, 18, 21, 22)]
+    return [row for n, day in enumerate(days) for row in session(at(*day, 9, 30), [c + n for c in WAVE])]
+
+
+def test_ten_days_of_minutes_are_calculated_over_1500_and_800_are_sent():
+    rows = ten_days()
+    got = answer(rows, "ema:200,vwap,sma:400", full=True)
+    assert got["t"] == [r[0] for r in rows[-800:]] and got["c"] == [r[4] for r in rows[-800:]]
+    ema, vwap, sma = got["ind"]
+    assert [i["from"] for i in got["ind"]] == [0, 0, 0]
+    assert all(len(i["series"][0]["v"]) == 800 and None not in i["series"][0]["v"] for i in got["ind"])
+    whole = list(EMA(200, input_values=[r[4] for r in rows]))[-800:]
+    assert max(abs(a - b) for a, b in zip(ema["series"][0]["v"], whole)) < 0.02     # against all 3,900
+    assert sma["series"][0]["v"][-1] == pytest.approx(sum(r[4] for r in rows[-400:]) / 400, abs=1e-4)
+    today = answer(rows[-390:], "vwap")
+    assert vwap["series"][0]["v"][-390:] == today["ind"][0]["series"][0]["v"]
+
+
+@pytest.mark.parametrize("minutes, candles, day", [(5, 780, 78), (15, 260, 26), (60, 70, 7)])
+def test_larger_candles_come_from_all_ten_days(minutes, candles, day):
+    rows = ten_days()
+    got = answer(rows, "ema:20", minutes, full=True)
+    assert len(got["t"]) == candles and got["t"][0] == rows[0][0] and got["t"][-day] == at(*DAY, 9, 30)
+    assert got["ind"][0]["from"] == 66
+
+
+def test_what_is_settled_is_counted_from_the_first_candle_sent():
+    assert answer(ten_days(), "macd:12:200:200")["ind"][0]["from"] == 421      # settled at 1121 of the 1500
+
+
 def test_a_missing_minute_moves_no_candle():
     rows = session(at(*DAY, 9, 30), WAVE[:20])
     del rows[10], rows[7]                                   # 09:40, a candle's own first minute, and 09:37
@@ -219,7 +251,7 @@ def test_a_bad_choice_is_refused_in_words(bad, says):
 def test_the_registry_describes_what_is_calculated():
     said = ci.registry()
     assert [i["id"] for i in said["indicators"]] == ["sma", "ema", "vwap", "bb", "rsi", "macd"]
-    assert said["sizes"] == [1, 5, 15] and said["limits"] == {"price": 4, "own": 2}
+    assert said["sizes"] == [1, 5, 15, 60] and said["limits"] == {"price": 4, "own": 2}
     rows = session(at(*DAY, 9, 30), WAVE)
     for row in said["indicators"]:
         assert row["label"] and row["rule"] and row["presets"]

@@ -15,7 +15,7 @@ import { startBars, type Bars } from './bars';
 import { byMove, changeOf, changeSpan, useCloses, type Close } from './closes';
 import { FlowPanel } from './FlowPanel';
 import { IndicatorMenu } from './IndicatorMenu';
-import { clean, keepChoice, loadRegistry, query, startChoice, type Choice, type Registry } from './indicators';
+import { clean, keepChoice, loadRegistry, query, sizeName, startChoice, type Choice, type Registry } from './indicators';
 import { QuoteStore, startStream, useFeed, useQuote, type Feed } from './quotes';
 import './live.css';
 
@@ -171,7 +171,7 @@ function ChartPane({ store, sym, feed, nowMs, open, size, onSize, flow, onFlow, 
       </p>
       {registry !== null && (
         <div className="rc-live-tools">
-          <SegmentedControl label="Bar size" options={registry.sizes.map((m) => `${m}m`)} selected={`${choice.tf}m`} onSelect={(m) => onChoice({ ...choice, tf: parseInt(m, 10) })} />
+          <SegmentedControl label="Bar size" options={registry.sizes.map(sizeName)} selected={sizeName(choice.tf)} onSelect={(name) => onChoice({ ...choice, tf: registry.sizes.find((m) => sizeName(m) === name)! })} />
           <button type="button" className="rc-button" aria-expanded={menu} onClick={onMenu}>
             Indicators{choice.ind.length > 0 && ` ${choice.ind.length}`}
           </button>

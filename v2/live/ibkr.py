@@ -69,7 +69,7 @@ class IbkrSource:
 
     def subscribe_bars(self, sym: str) -> None:
         self._ask("bars", sym, tws.contract_for(sym), lambda rid, c: (
-            tws.REQ_HISTORICAL_DATA, rid, *c.fields(), False, "", "1 min", "2 D", True, "TRADES", 2, True, ""))
+            tws.REQ_HISTORICAL_DATA, rid, *c.fields(), False, "", "1 min", "10 D", True, "TRADES", 2, True, ""))
 
     def unsubscribe_bars(self, sym: str) -> None:
         self._cancel("bars", sym)
