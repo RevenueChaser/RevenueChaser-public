@@ -1290,7 +1290,7 @@ class PricesServing:
               AND EXISTS (SELECT 1 FROM _act_close a WHERE a.source = b.source AND a.security_id = b.security_id
                           AND a.ex_date = b.ex_date AND a.action IN ('split', 'stock_dividend') AND a.ratio > 0
                           AND a.action_id < b.action_id
-                          AND abs(ln(a.ratio / b.ratio)) <= ln({1 + SPLIT_RATIO_TOLERANCE}))""")
+                          AND abs(ln(a.ratio / b.ratio)) <= 0)""")
         restated_by = ("(SELECT max(r.crsp_ex_date) FROM _split_restated_by_crsp r "
                        "WHERE r.security_id = a.security_id AND r.dup_ex_date = a.ex_date)")
         why = f"""CASE

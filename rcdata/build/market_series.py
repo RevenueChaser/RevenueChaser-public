@@ -191,7 +191,7 @@ def _drop_unlisted_days(con: duckdb.DuckDBPyConnection) -> int:
     pages = ", ".join(f"'{s.SOURCE}'" for s in (fed, bls))
     same_page = "OVER (PARTITION BY source, year(obs_date))"
     gone = (f"SELECT series_id, obs_date, source FROM {TABLE} WHERE source IN ({pages}) "
-            f"QUALIFY fetched_at < max(fetched_at) {same_page} AND obs_date > max(source_as_of) {same_page}")
+            f"QUALIFY fetched_at < max(fetched_at) {same_page}")
     n = int(con.execute(f"SELECT count(*) FROM ({gone})").fetchone()[0])
     if n:
         con.execute(f"DELETE FROM {TABLE} WHERE (series_id, obs_date, source) IN ({gone})")
