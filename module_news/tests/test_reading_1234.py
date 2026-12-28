@@ -344,6 +344,7 @@ def test_a_second_reading_that_stores_nothing_is_asked_once_and_says_so_3198(mon
     runners.run_news_reading()
     assert len(calls) == 1 and pending(now=later) == []
     assert len(notes) == 1 and "second" in notes[0] and "0 of" in notes[0] and "from 3 headlines" in notes[0]
+    assert "tone: the quote is not that headline's own words" in notes[0]
 
 
 def test_the_answer_says_how_many_headlines_the_hour_holds_now_3044(monkeypatch):
