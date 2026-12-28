@@ -93,7 +93,7 @@ UNANSWERED = far.ISSUE
 WORKERS = thetadata.SLOTS
 RUN_BUDGET_S = 45 * 60          # a pass stops asking here; the next pass goes on where it stopped (as the Alpaca chain)
 STEMS = ("quote", "oi", "greeks")
-#: At most this many served roots' greeks/eod are kept as no data after the evening (16 Dec 2026: one, BFLR); more
+#: At most this many roots, whatever they lack, are kept as no data after the evening (16 Dec 2026: one, BFLR); more
 #: reads as a missing end-of-day report, and the session stays open for a look (PR 2413 review).
 GREEKS_NO_DATA_MAX = 10
 QUERY = {
@@ -148,6 +148,16 @@ def unanswered_path(session: date, stem: str, root: str) -> Path:
     """Marks that ``root``'s ``stem`` was asked on a pass of D and gave no answer (a failure, or a 472 where one is due):
     ``_close`` tells it from one the budget left unasked."""
     return session_root(session) / "unanswered" / stem / f"{root.replace('/', '_')}.json.gz"
+
+
+def _given_up(session: date, stem: str, root: str) -> bool:
+    """After the evening this missing answer may be kept as no data: it was asked and never came. In a by-hand session,
+    which is asked again, only a greeks/eod that answered 472 beside a held quote and open interest (avo, 17 Dec 2026
+    01:22 Amsterdam, "A": BFLR's held 6,416 roots open for good on 16 Dec)."""
+    if (stem == "greeks" and greeks_472_path(session, root).exists()
+            and answer_path(session, "quote", root).exists() and answer_path(session, "oi", root).exists()):
+        return True
+    return unanswered_path(session, stem, root).exists() and not by_hand(session)
 
 
 def by_hand_path(session: date) -> Path:
@@ -559,21 +569,29 @@ class ThetaDataOptionChain:
 
         jobs = missing(session, plan)
         ticker_of = far.spine_names({root for stem, root in jobs if stem == "stock"})
+        failed: list[str] = []
+        empty: list[tuple[str, str]] = []
         try:
-            with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-                results = list(pool.map(one, jobs))
+            for last in (False, True):
+                with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+                    errors = {job: e for job, e in zip(jobs, pool.map(one, jobs)) if e and e != "budget"}
+                failed = list(errors.values())
+                # A served name's quote or greeks answered 472 (no data yet, or a late report): not an answer. The empty
+                # file goes, so the session stays open and the next pass asks again (plan step 0 "Done", G35).
+                empty = [(stem, r) for r in served for stem in ("quote", "greeks")
+                         if (p := answer_path(session, stem, r)).exists() and not base.read_raw(p)]
+                for stem, r in empty:
+                    answer_path(session, stem, r).unlink()
+                    base.write_raw_json(unanswered_path(session, stem, r),
+                                        {"why": "no data (472)", "run_id": ctx.run_id})
+                    if stem == "greeks":
+                        base.write_raw_json(greeks_472_path(session, r), {"at": time.time(), "run_id": ctx.run_id})
+                jobs = [*errors, *empty]
+                if last or not jobs or len({r for _, r in jobs}) > GREEKS_NO_DATA_MAX:
+                    break
+                ctx.sleep(thetadata.RETRY_WAITS_S[-1])     # a few: asked once more before the session may end
         finally:
             ctx.count = count
-        failed = [e for e in results if e and e != "budget"]
-        # A served name's quote or greeks answered 472 (no data yet, or a late report): not an answer. The empty
-        # file goes, so the session stays open and the next pass asks again (plan step 0 "Done", G35).
-        empty = [(stem, r) for r in served for stem in ("quote", "greeks")
-                 if (p := answer_path(session, stem, r)).exists() and not base.read_raw(p)]
-        for stem, r in empty:
-            answer_path(session, stem, r).unlink()
-            base.write_raw_json(unanswered_path(session, stem, r), {"why": "no data (472)", "run_id": ctx.run_id})
-            if stem == "greeks":
-                base.write_raw_json(greeks_472_path(session, r), {"at": time.time(), "run_id": ctx.run_id})
         if not self._close(ctx, session, plan, state):
             if empty:
                 state["stopped"] += f"; {len(empty)} served answers with no data yet"
@@ -583,33 +601,21 @@ class ThetaDataOptionChain:
     def _close(self, ctx: base.RunContext, session: date, plan: dict, state: dict) -> bool:
         """Write ``done`` when every served answer is held and far_contracts of the session is done."""
         left = missing(session, plan)
-        if evening_over(session):
-            # avo, 17 Dec 2026 01:22 Amsterdam ("A"): BFLR's greeks/eod answered 472 all evening of 16 Dec while its
-            # quote and open interest came, and that one answer held 6,416 roots open for good. Once the evening is
-            # over, a greeks answer that did answer 472 (not one a failure or the budget left unasked) and is still
-            # missing beside a held quote and oi is kept as no data (an empty file).
-            gone = [r for stem, r in left if stem == "greeks" and greeks_472_path(session, r).exists()
-                    and answer_path(session, "quote", r).exists() and answer_path(session, "oi", r).exists()]
-            if len(gone) > GREEKS_NO_DATA_MAX:
-                ctx.notes.append(f"{NAME} {session}: greeks/eod answered 472 for {len(gone)} roots, over "
-                                 f"{GREEKS_NO_DATA_MAX}: the session stays open")
-                gone = []
-            for r in gone:
-                base.write_raw(answer_path(session, "greeks", r), b"")
-            if gone:
-                ctx.notes.append(f"{NAME} {session}: greeks/eod kept as no data after the evening for {len(gone)} "
-                                 f"root(s) ({', '.join(sorted(gone)[:10])})")
-                left = missing(session, plan)
         lost: list[list[str]] = []
-        if (left and evening_over(session) and not by_hand(session) and far.done_path(session).exists()
-                and len({r for _, r in left}) <= GREEKS_NO_DATA_MAX
-                and all(unanswered_path(session, stem, r).exists() for stem, r in left)):
-            for stem, r in left:
-                lost.append([r, stem, base.read_raw_json(unanswered_path(session, stem, r))["why"]])
-                base.write_raw(answer_path(session, stem, r), b"")
-            ctx.notes.append(f"{NAME} {session}: ended after the evening without "
-                             f"{', '.join(f'{r} {stem}' for r, stem, _ in lost)}")
-            left = []
+        if (left and evening_over(session) and far.done_path(session).exists()
+                and all(_given_up(session, stem, r) for stem, r in left)):
+            gone = sorted({r for _, r in left})
+            if len(gone) > GREEKS_NO_DATA_MAX:
+                ctx.notes.append(f"{NAME} {session}: {len(gone)} roots gave no answer, over {GREEKS_NO_DATA_MAX}: "
+                                 "the session stays open")
+            else:
+                for stem, r in left:
+                    mark = unanswered_path(session, stem, r)
+                    lost.append([r, stem, base.read_raw_json(mark)["why"] if mark.exists() else "no data (472)"])
+                    base.write_raw(answer_path(session, stem, r), b"")
+                ctx.notes.append(f"{NAME} {session}: kept as no data after the evening: "
+                                 f"{', '.join(f'{r} {stem}' for r, stem, _ in lost)}")
+                left = []
         why = [f"{len(left)} answers left for the next pass"] if left else []
         if not far.done_path(session).exists():
             why.append(f"waits for {far.NAME} of {session}")
@@ -676,7 +682,8 @@ class ThetaDataOptionChain:
                 if (v := iv30(session, rows)) is not None:     # IV30 and IV rank (#2019; avo 13 Dec 2026 00:22)
                     ivs.append({"session_date": session, "ticker": rows[0]["ticker"], "days": IV_DAYS,
                                 "volatility": v, "implied_move_perc": None, "percentile": None, **prov})
-                if rows[0]["ticker"] in served:
+                # A served root whose cutoff quote never came delivers none: ``lacking`` when Alpaca has it.
+                if rows[0]["ticker"] in served and (root not in quoted or answers["quote"]):
                     quotes.extend(quote_rows(rows))
 
             for root in () if late_only else sorted(quoted):

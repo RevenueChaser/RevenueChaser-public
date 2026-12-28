@@ -267,8 +267,55 @@ def test_after_the_evening_a_root_that_failed_is_named_and_the_session_ends(monk
         assert raws == [oc.done_path(D)] and any(f"{sym} {stem}" in n for n in ctx.notes), ctx.notes
         oc.DATASET.to_parquet_all(ctx, raws)
     assert asked == [] and oc.parquet_path(D, "EEE").exists() and oc.parquet_path(D, sym).exists()
+    assert {r["ticker"] for r in _quotes(D)} == ({"EEE"} if stem == "quote" else {"AAA", "EEE"})
     ((kind, key, detail),) = oc.unanswered()
     assert (kind, key) == ("root_unanswered", f"2026-12-09 {sym} {stem}") and "HTTP 500" in detail
+
+
+def test_a_name_whose_quote_never_came_leaves_the_session_to_alpaca(monkeypatch):
+    """Its rows without a quote time counted as delivered, and Alpaca's good quotes for it were hidden."""
+    tables.upsert(tables.ALPACA_CHAIN_SOURCE, tables.OPTION_QUOTE, [_quote_row(D, "AAA1", "alpaca")])
+    with _ctx(_handler(no_quote="AAA")[0]) as ctx:
+        oc.DATASET.fetch(ctx, D)
+    _next_day(monkeypatch)
+    with _ctx(_handler()[0]) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+        assert any("left to Alpaca" in n and "AAA" in n for n in ctx.notes), ctx.notes
+    assert _quotes(D) == [] and base.read_raw_json(oc.typed_path(D))["lacking"] == ["AAA"]
+
+
+@pytest.mark.parametrize("cap, ends", [(1, False), (2, True)])
+def test_no_data_greeks_and_failed_roots_count_against_one_cap(monkeypatch, cap, ends):
+    monkeypatch.setattr(oc, "GREEKS_NO_DATA_MAX", cap)
+    handler, _ = _handler()
+
+    def lossy(request: httpx.Request) -> httpx.Response:
+        path, sym = request.url.path, request.url.params.get("symbol")
+        if sym == "AAA" and path.endswith("greeks/eod"):
+            return httpx.Response(472, text="")
+        return httpx.Response(500, text="") if sym == "BBB" and path.endswith("stock/history/eod") else handler(request)
+    with _ctx(lossy) as ctx:
+        oc.DATASET.fetch(ctx, D)
+    _next_day(monkeypatch)
+    with _ctx(handler) as ctx:
+        oc.DATASET.fetch(ctx, D)
+    assert oc.done_path(D).exists() is ends
+    assert {key for _, key, _ in oc.unanswered()} == ({"2026-12-09 AAA greeks", "2026-12-09 BBB stock"} if ends else set())
+
+
+def test_an_answer_that_fails_once_is_asked_again_in_the_same_pass():
+    handler, _ = _handler()
+    seen = set()
+
+    def flaky(request: httpx.Request) -> httpx.Response:
+        job = (request.url.path, request.url.params.get("symbol"))
+        if job[1] == "AAA" and job not in seen:
+            seen.add(job)
+            return httpx.Response(500 if job[0].endswith("greeks/eod") else 472, text="")
+        return handler(request)
+    with _ctx(flaky) as ctx:
+        oc.DATASET.fetch(ctx, D)
+    assert oc.done_path(D).exists() and oc.unanswered() == []
 
 
 def test_answers_the_budget_left_unasked_keep_the_session_open_after_the_evening(monkeypatch):

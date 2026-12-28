@@ -139,6 +139,20 @@ def test_after_the_evening_a_root_that_never_answers_is_named_and_the_session_en
     assert fc.unanswered() == []
 
 
+def test_a_root_that_fails_once_is_asked_again_in_the_same_pass(monkeypatch):
+    """A date-range fetch of an old session is past its evening at once: one failure must not cost the root."""
+    _evening(monkeypatch, date(2026, 12, 12), hour=14)
+    handler, asked = _handler(D)
+
+    def flaky(request: httpx.Request) -> httpx.Response:
+        got, job = handler(request), (request.url.path, request.url.params.get("symbol"))
+        return httpx.Response(500, text="") if job[1] == "AAA" and asked.count(job) == 1 else got
+    with _ctx(flaky) as ctx:
+        fc.DATASET.backfill(ctx, D, D)
+        assert [r["ticker"] for r in fc.DATASET.session_rows(ctx, D)] == ["AAA"]
+    assert base.read_raw_json(fc.done_path(D))["unanswered"] == {} and fc.unanswered() == []
+
+
 def test_after_the_evening_more_failed_roots_than_the_cap_keep_the_session_open(monkeypatch):
     monkeypatch.setattr(fc, "UNANSWERED_MAX", 0)
     _after(monkeypatch)

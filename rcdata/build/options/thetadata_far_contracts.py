@@ -25,8 +25,8 @@ not a market with no far contract (#2273 item 25). A pass that stops before that
 pass asks the whole evening again; once the evening is over, only a Fetch with a date range (``backfill``) asks a past
 session that is not done, the same way (#2573), and ``thetadata/option_chain`` keeps the session open until then.
 A root that errors on every pass must not cost the other 6,400 their session: once the evening is over, a pass in which at
-most ``UNANSWERED_MAX`` roots failed ends it, those roots named in ``done`` (``unanswered``) and each an open build issue
-until its late answers are there.
+most ``UNANSWERED_MAX`` roots failed twice ends it, those roots named in ``done`` (``unanswered``) and each an open
+build issue until its late answers are there.
 
 **Late answers** (#3161): ``raw/thetadata/far_contracts_missing/<D>/{oi,eod}/<ROOT>.csv.gz``, the roots a done session was
 never asked, fetched by hand afterwards, one file per answer. Every reader takes them beside the session's own files.
@@ -270,6 +270,14 @@ class ThetaDataFarContracts:
                 tmp.unlink(missing_ok=True)       # a stopped pass's part file is asked again whole
                 with ThreadPoolExecutor(max_workers=WORKERS) as pool:
                     failed = {root: e for root, e in zip(roots, pool.map(one, roots)) if e}
+                if 0 < len(failed) <= UNANSWERED_MAX:  # asked once more before the session may end without them
+                    ctx.sleep(thetadata.RETRY_WAITS_S[-1])
+                    for root in list(failed):
+                        ctx.pending[thetadata._CIRCUIT] = False       # the others answered: the Terminal is up
+                        if (e := one(root)) is None:
+                            del failed[root]
+                        else:
+                            failed[root] = e
                 lost.update((root, f"{stem} {e}") for root, e in failed.items())
                 if failed and not (evening_over(session) and len(lost) <= UNANSWERED_MAX):
                     tmp.unlink(missing_ok=True)

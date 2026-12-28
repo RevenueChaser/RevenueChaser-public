@@ -2473,7 +2473,7 @@ CLI or Settings):
   under `raw/thetadata/far_contracts/<D>/` (`list`, `oi`, `eod`, `done`); answers fetched by hand for roots a done
   session was not asked lie beside it, one file per root, under `raw/thetadata/far_contracts_missing/<D>/{oi,eod}/`, and
   are read with it. A root that errors on every pass ends the session without it once the evening is over (at most 10 such
-  roots), as an open build issue (`root_unanswered`) until its late answers are there. Its rows are `ibkr/far_contracts`'s rule over
+  roots, asked twice in that pass), as an open build issue (`root_unanswered`) until its late answers are there. Its rows are `ibkr/far_contracts`'s rule over
   D's far contracts with volume (source `thetadata`); `option_far_contract` serves a session from ThetaData first,
   then IBKR, then UW (`tables.Table.owner` as an order). Measured on 9 Dec: 85 s against IBKR's 5 h 50 min, OI equal
   on 98.8 %, IBKR's evening volume 0 on 22,113 contracts that traded. The rule is the module doc of
