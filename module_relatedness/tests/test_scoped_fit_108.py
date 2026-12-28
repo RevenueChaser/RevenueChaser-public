@@ -4,7 +4,7 @@
 - ``build_shadow`` fits only the classification universe when it loads the stored profiles (the live run held 180
   members outside it, #108 re-review); a caller can pass another ``universe``.
 - ``--floor`` (USD millions) and ``--tickers`` choose the names of ``--run`` and ``--rebuild-themes``. Without
-  either, the selection is exactly today's (``engine.select_pilot``, the $300M classification universe).
+  either, the selection is exactly today's (``engine.select_pilot``: the whole classification universe, no floor).
 - ``--build-only`` writes the shadow run and stops: no cutover, the boards keep the current run.
 Offline; the store is a temp DuckDB, no LLM call.
 """

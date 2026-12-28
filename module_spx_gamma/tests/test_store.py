@@ -55,17 +55,32 @@ def test_meta_round_trips():
     assert store.latest() == {"asof_date": "2026-11-05"}
 
 
+_TABLES = ("RAW_DAYS", "RAW_FILES", "BRIER", "GEX", "META")
+_WRITE = r"(write_rows|append_rows|replace_all|execute|atomic|transaction)\([^)]*"
+
+
+def _writes_the_board_file(text: str) -> bool:
+    """A write that names an spx_ table as text, or by its constant in a file that knows this board."""
+    return bool(re.search(_WRITE + "(" + "|".join(getattr(store, t) for t in _TABLES) + ")", text)
+                or "spx_gamma" in text and re.search(_WRITE + r"\b(" + "|".join(_TABLES) + r")\b", text)
+                or 'db="spx_gamma"' in text and "transaction" in text)
+
+
+def test_a_write_by_constant_is_seen():
+    seen = "from revenuechaser.module_spx_gamma import store\nrawstore.write_rows(store.GEX, rows)"
+    assert _writes_the_board_file(seen) and _writes_the_board_file('rawstore.write_rows("spx_gex_daily", rows)')
+    assert not _writes_the_board_file(seen.replace("write_rows", "query"))
+
+
 def test_only_the_store_module_writes_the_board_file():
     """One owner (review §5): no other module names an spx_ table in a write."""
-    names = "|".join(("spx_raw_days", "spx_raw_files", "spx_brier", "spx_gex_daily", "spx_meta"))
-    pattern = re.compile(rf"(write_rows|replace_all|execute|atomic|transaction)\([^)]*({names})")
     offenders = []
     for path in _REPO.rglob("*.py"):
         rel = path.relative_to(_REPO)
         if "tests" in rel.parts or rel == Path("module_spx_gamma/store.py") or rel.parts[0] == ".git":
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
-        if pattern.search(text) or 'db="spx_gamma"' in text and "transaction" in text:
+        if _writes_the_board_file(text):
             offenders.append(str(rel))
     assert offenders == []
 

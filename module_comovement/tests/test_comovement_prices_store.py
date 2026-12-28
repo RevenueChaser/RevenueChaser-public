@@ -14,7 +14,7 @@ import pandas as pd
 import pytest
 
 from revenuechaser.core import rawstore
-from revenuechaser.module_comovement import config, engine, ohlc
+from revenuechaser.module_comovement import engine, ohlc
 from revenuechaser.module_comovement.tests import test_recompute_parity as parity
 from revenuechaser.rcdata.tests import prices_store
 
@@ -70,11 +70,6 @@ def test_the_about_box_names_the_prices_store(rawstore_tmp_db):
     src = engine.run(no_fetch=True, tickers=tickers, window=252)["source"]
     assert src["table"] == "prices.duckdb → price_bar_daily + adj_factor"
     assert "rcdata.read.ticker_bars" in src["detail"] and "Alpaca" in src["provider"]
-
-
-def test_a_run_of_the_d01_method_is_never_served(rawstore_tmp_db):
-    """The closes changed source, so the method moved and a stored D01-era run no longer matches its hash."""
-    assert config.METHOD >= 3
 
 
 def test_the_missing_bars_step_says_a_session_can_come_back():

@@ -153,18 +153,19 @@ MARKET_BUILD_UNIT = "life-rc-build-market"
 OPTIONS_BUILD_UNIT = "life-rc-build-options"
 # The same for every other store DuckDB (avo, 4 Dec 2026: "her duckdb nin kendi build timerli olmali"): kind -> its
 # nightly time (Amsterdam), one after another so no two builds meet on the build lock. sec_reads needs none: RC-SEC-Read
-# builds it nightly. The units are installed switched off; avo switches each on (builder timer: his call).
+# builds it nightly. Nor does delisted: its one dataset is attended, so a person builds it (its timer never built
+# anything and went on 27 Dec 2026). The units are installed switched off; avo switches each on (builder timer: his call).
 STORE_BUILD_TIMES = {"spine": "05:05", "prices": "12:25", "fundamentals": "06:35", "ownership": "07:25",
-                     "sec_forms": "08:05", "delisted": "08:35"}
+                     "sec_forms": "08:05"}
 STORE_BUILD_UNITS = {kind: f"life-rc-build-{kind.replace('_', '-')}" for kind in STORE_BUILD_TIMES}
 # A kind with two heavy datasets builds one per process (``rcdata/build/__main__.py`` ``_run_queue``, #2273 item 20):
 # the second waits for this later slot of the same timer, the same night (avo, 20 Dec 2026: "ayrı saatlerde aynı
-# gece"). After the chain's last step (delisted 08:35) and before prices (12:25); market's 09:25 build is minutes long.
+# gece"). After the chain's last step (sec_forms 08:05) and before prices (12:25); market's 09:25 build is minutes long.
 # The server's timer carries the slot (home-server units/life-rc-build-<kind>.timer), as market's 00:25 one.
 STORE_BUILD_LATE_TIMES = {"fundamentals": "09:45", "ownership": "10:35"}
 # The night chain (avo, 5 Dec 2026: "ayrı kontrol edilsin ama birbirlerini beklesin"). Each store keeps its own timer
 # and its own panel switch; the clock time is only the earliest start, and the order is the chain: spine ->
-# fundamentals -> ownership -> sec_forms -> delisted, each step waiting for the one before it to end
+# fundamentals -> ownership -> sec_forms, each step waiting for the one before it to end
 # (``chain_order_only``: any exit, or no run tonight, releases it). Options left it (avo, 20 Dec 2026, #2333: "Tek build
 # olsun zincir bitince"): it builds once, after the evening ThetaData chain is done (``wait_for_option_chain``). Spine
 # heads the chain because the later kinds take their universe from spine.duckdb (``rcdata.read.universe``, ownership's
@@ -173,7 +174,7 @@ STORE_BUILD_LATE_TIMES = {"fundamentals": "09:45", "ownership": "10:35"}
 # thread's card): wrds/prices is not due before 05:00 New York (``due.EARLIEST_NY_HOUR``, 11:00 Amsterdam), so a night
 # build could never hold the last session; it builds alone at 12:25 (after the 11:45 storage fetch's ~18 min WRDS pull) with the lock wait, and the board Fetches that need
 # the new bar chain on RC-Build-Prices. Fundamentals does not need prices (its universe comes from spine).
-NIGHT_BUILD_CHAIN = ("spine", "fundamentals", "ownership", "sec_forms", "delisted")
+NIGHT_BUILD_CHAIN = ("spine", "fundamentals", "ownership", "sec_forms")
 # How long a night build waits for the store's writer turn (another builder, a job lock, the SEC reads) before it
 # exits 3 (``rcdata.build --wait``). It was 0, so a busy store cost that night's build (avo, 5 Dec 2026: ~60 min).
 BUILD_LOCK_WAIT_S = 3600
@@ -194,6 +195,14 @@ OPTION_LOCK_WAIT_S = 3 * 3600
 # A Fetch runs only on the build's exit 0 (a normal chain step: a failed build would leave it nothing new to freeze).
 # The wait covers the build's own limit (the lock wait and the build); the Fetch then has an hour of its own.
 FETCH_AFTER_PRICES = "RC-Build-Prices"
+# Exit 0 says that the build did not fail, not that it holds the new session: on 23 Dec 2026 the WRDS pull was staged after
+# the build had begun, five Fetches stopped without SPY's bar, and two boards' picks of 22 Dec were never frozen (#3072).
+# So the task looks for the late pull and builds again before it ends, and the Fetches, which wait for that end, run on
+# the session. The last build starts at most this long after the first began: its lock wait and half an hour of building
+# still fit the task's 3 hours and the Fetches' wait (the five builds of 25 to 27 Dec 2026 took at most 15 minutes).
+PRICES_LATE_MIN = 90
+PRICES_LATE_POLL_S = 300
+PRICES_LATE_BUILDS = 2       # after the first: a pull whose session the build cannot serve must not build all day
 FETCH_CHAIN_WAIT_MIN = BUILD_LOCK_WAIT_S // 60 + 120
 FETCH_LIMIT_MIN = FETCH_CHAIN_WAIT_MIN + 60
 # Earnings Radar waits for the Sector Rotation Fetch's whole limit: that Fetch's own wait plus its hour (#2267 NC1-F2;
@@ -324,7 +333,11 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     f"and only then exits 3. Writes {kind}.duckdb and ops.sqlite, with its own job_runs2 row per run."
                     + (f" The server's timer carries a second slot at {STORE_BUILD_LATE_TIMES[kind]}: one heavy "
                        "dataset per process (#2273 item 20), so the kind's second heavy dataset builds then, the same "
-                       "night." if kind in STORE_BUILD_LATE_TIMES else ""),
+                       "night." if kind in STORE_BUILD_LATE_TIMES else "")
+                    + (f" While the newest session's prices are not in, it looks for the late WRDS pull for up to "
+                       f"{PRICES_LATE_MIN} minutes and builds again as soon as it is staged, at most "
+                       f"{PRICES_LATE_BUILDS} times; the board Fetches wait for that "
+                       "(#3072)." if f"RC-Build-{kind.title()}" == FETCH_AFTER_PRICES else ""),
         after=_chained_after(kind), chain_order_only=_chained_after(kind) is not None,
         chain_wait_minutes=NIGHT_CHAIN_WAIT_MIN,
         # the chain wait (a chained step), the lock wait and the hourly builder's 2 h (longer belongs on ci-box)
@@ -358,25 +371,6 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         tables_written=("chain_mentions", "chain_meta"),
         chain_wait_minutes=20,
         settings=TaskSettings(time_limit_minutes=90)),
-    AutomationEntry(
-        name="RC-Relatedness-Score", label="Relatedness scoring (weekly, when the SEC reads brought something new)",
-        args=("-m", "revenuechaser.module_relatedness", "--score"), time="07:30", days=("Saturday",),
-        after="RC-SEC-Read",
-        description=("Reads the SEC reading service's company.profile answers where they are (copied nowhere, "
-                     "#894 step 3b), then rescores every pair, caches the new company vectors and writes the payload the board renders. "
-                     "No model call, no download and no cost, whatever the board's writer is. A run whose profiles "
-                     "are all older than the saved payload is skipped and nothing is written, so a week the service "
-                     "read nothing costs nothing. Scoring every pair is ~27 s of CPU for 5,111 profiles (measured "
-                     "on the server 20 Nov 2026, #884). Weekly, Saturday 07:30 (avo, 20 Nov 2026: \"Tamam "
-                     "haftalik, uygun zamana koy\"): the week's filings are all read by then, the Sunday backups "
-                     "and the weekday server jobs are elsewhere, and it still waits for that night's SEC reads to "
-                     "exit 0 (their timer starts at 02:35 with a 90-minute limit)."),
-        # It reads the SEC service's answers where they are and copies none (#894 step 3b).
-        tables_written=("relatedness_embeddings", "relatedness_scores"),
-        chain_wait_minutes=60,
-        # 4 h (#2599): a full rescore took 2,471 s on 21 Nov 2026 (5,046 profiles) and passed 90 min on 19 Dec
-        # (killed at 5,400 s, 5,724 CPU-s). The unit's TimeoutStartSec (home-server) matches.
-        settings=TaskSettings(time_limit_minutes=240)),
     AutomationEntry(
         name="RC-Backup-Weekly", label="Weekly backup",
         args=("-m", "revenuechaser.rcdata", "backup"),
@@ -438,19 +432,6 @@ REGISTRY: tuple[AutomationEntry, ...] = (
           ("comovement", "Co-movement", "module_comovement", "12:33"))),
     # avo 18 Nov 2026 ("Zamanlayiciyi kur"): Sector Rotation and Earnings Radar had no schedule, only their buttons,
     # so the quadrant snapshot sat at 6 Nov. Same task as the four above, switched ON at install.
-    AutomationEntry(
-        name="RC-News-Earnings-Weekly", label="News earnings (weekly)",
-        args=("-m", "revenuechaser.scripts.board_fetch", "news-earnings"), time="09:00", days=("Sunday",),
-        unit_name="life-rc-fetch-news-earnings", tables_written=("news_earnings",),
-        description="The News board's Earnings tab (#886, avo 20 Nov 2026): every Sunday 09:00 it writes next "
-                    "week's report day of every name on the News watch lists into boards/news.duckdb and renders "
-                    "the page. Once a week, because a calendar of next week does not change by the hour. "
-                    "Store-only: the days come from the Alpha Vantage earnings calendar the builder already "
-                    "serves (fundamentals.earnings_event), the names from the watch lists; no provider is called "
-                    "and no session is waited for. The pass runs in the dashboard (POST /run/news_earnings, the "
-                    "one writer): the task only queues it and waits; with the dashboard down it exits 1. The "
-                    "board's own Fetch runs the same pass, so a Fetch is never a week late.",
-        settings=TaskSettings(time_limit_minutes=30)),
     # The News board's hourly reading (#1234, avo 21 Nov 2026 decision A): the EVREN model reads the hour's
     # stored headlines and the reading is stored as fixed-schema fields, each carrying its source sentence.
     AutomationEntry(
@@ -506,7 +487,7 @@ REGISTRY: tuple[AutomationEntry, ...] = (
     AutomationEntry(
         name="RC-News-Fetch-Hourly", label="News Fetch (hourly)",
         args=("-m", "revenuechaser.scripts.board_fetch", "news"), time="00:15", hourly=True,
-        unit_name="life-rc-fetch-news", tables_written=("news_events", "news_highlight"),
+        unit_name="life-rc-fetch-news", tables_written=("news_events", "news_highlight", "news_earnings"),
         description="The News board's own Fetch (#1836): every hour at :15 it builds the economic and FDA calendar "
                     "into boards/news.duckdb incrementally (news_events, news_highlight, from the builder's hourly "
                     "market.economic_event and market.fda_event), writes next week's watch-list earnings, takes one "
@@ -565,6 +546,15 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "only queues it and waits; with the dashboard down it exits 1. Stored data only, no provider call.",
         after=FETCH_AFTER_PRICES, chain_wait_minutes=FETCH_CHAIN_WAIT_MIN,
         settings=TaskSettings(time_limit_minutes=FETCH_LIMIT_MIN)),
+    AutomationEntry(
+        name="RC-Check-Numbers", label="Board numbers check (daily)",
+        args=("-m", "revenuechaser.app.number_check"), time="13:30", unit_name="life-rc-check-numbers",
+        description="Compares six numbers the boards show with the same number worked out from other stored values (#3026, "
+                    "avo 26 Dec 2026): company market cap, a year against its quarters, 13F Price Δ, SPX Gamma's one-day "
+                    "range, the Earnings Radar's report day and the Credit Report's fund totals. The names that do not fit "
+                    "stand on Grafana Home. It reads only, repairs nothing and asks no provider. It waits up to an hour "
+                    "until nothing writes a file it reads; still busy, or a build that starts meanwhile, ends it with exit 3.",
+        settings=TaskSettings(time_limit_minutes=100)),
     AutomationEntry(
         name="RC-Record-EarningsRadar", label="Earnings Radar record (daily)",
         args=("-m", "revenuechaser.scripts.board_fetch", "earnings-record"), time="12:38", days=_WEEKDAYS,
@@ -1244,9 +1234,10 @@ def map_result(code: int | None) -> tuple[str, str]:
 
 
 def _not_ready(e: AutomationEntry, code: int | None, tail: list[str]) -> str | None:
-    """What a timed board Fetch says when it started nothing (exit 3 of the two programs below, #2827), else ``None``:
+    """What a timed board Fetch says when it started nothing (exit 3 of the programs below, #2827), else ``None``:
     the reason its last line gave. Neither a failure nor a run."""
-    if code != 3 or e.args[1:2] not in (("revenuechaser.scripts.board_fetch",), ("revenuechaser.module_spx_gamma",)):
+    if code != 3 or e.args[1:2] not in (("revenuechaser.scripts.board_fetch",), ("revenuechaser.module_spx_gamma",),
+                                        ("revenuechaser.app.number_check",)):
         return None
     started = max((i for i, line in enumerate(tail) if _START_RE.match(line)), default=-1)
     # Not json.loads: a kept log line is cut at _TAIL_WIDTH.
@@ -1565,6 +1556,36 @@ def wait_for_option_chain(*, clock: Callable[[], datetime] | None = None,
         sleep(CHAIN_POLL_SECONDS)
     return f"option chain: {session} done"
 
+
+def wait_for_late_prices(started: datetime, *, clock: Callable[[], datetime] | None = None,
+                         sleep: Callable[[float], None] | None = None) -> tuple[bool, str]:
+    """``(build again, log line)`` after a prices build that ended well (#3072). When the store lacks SPY's bar of the
+    session that was complete at ``started``, wait for the WRDS pull that holds it (its Parquet), until
+    ``PRICES_LATE_MIN`` after ``started``. A day without a new session answers at once. The pull's own check row must
+    say that it is staged: it is written last, and the build takes nothing without it (``due._pass_mode``)."""
+    from revenuechaser.core import calendar, ledger
+    from revenuechaser.rcdata import ops
+    from revenuechaser.rcdata.build import due, secd
+    clock = clock or (lambda: datetime.now(timezone.utc))
+    sleep = sleep or _time.sleep
+    session = calendar.latest_complete_session(started)
+    if ledger.d01_has_session(session, "SPY"):
+        return False, f"prices: {session} is in"
+    missed = ""
+    while clock() - started <= timedelta(minutes=PRICES_LATE_MIN, seconds=-PRICES_LATE_POLL_S):
+        sleep(PRICES_LATE_POLL_S)
+        try:
+            if ledger.d01_has_session(session, "SPY"):      # somebody built it by hand meanwhile
+                return False, f"prices: {session} is in"
+            check, held = ops.read_latest_check("wrds/prices"), secd.last_session(session)
+        except Exception as exc:  # noqa: BLE001 — one failed read costs one look, not the whole wait
+            missed = f" (a look failed: {exc!r})"
+            continue
+        if check and due._stage_done(check, "parquet") and held is not None and held >= session:
+            return True, f"prices: {session} was staged after the build began; building again"
+    return False, (f"prices: {session} is not in {PRICES_LATE_MIN} min after the build began; "
+                   f"the board Fetches will not find it{missed}")
+
 # --- the command a task runs ----------------------------------------------------
 #
 # A task's command runs as a subprocess, so the dashboard's job registry (app/jobs.py) never sees it. Its records
@@ -1640,8 +1661,9 @@ def _run_log_finish(run_id: str, rc: int, counts: dict | None) -> None:
 #: The registry rows the board's backup switch stops (#527); the fetch switch stops every other row but these and
 #: ``SWITCH_EXEMPT``.
 BACKUP_TASKS = frozenset({"RC-Backup-Weekly", "RC-Backup-Watchlists-Daily"})
-#: A status read, not a fetch: the top bar's IBKR state comes from it, so it runs whatever the switches say.
-SWITCH_EXEMPT = frozenset({"RC-IBKR-Login-Check"})
+#: Reads, not fetches, so they run whatever the switches say: the top bar's IBKR state comes from the first, Home's word on
+#: the boards' numbers from the second (#3026).
+SWITCH_EXEMPT = frozenset({"RC-IBKR-Login-Check", "RC-Check-Numbers"})
 
 
 def switch_for(name: str) -> str | None:
@@ -1758,16 +1780,30 @@ def run_task(name: str, python: str | None = None, cwd: Path | str | None = None
         logged = _run_log_start(run_id, e.name)
         fh.flush()
         before = fh.tell()                  # where the step's own output starts, for ``_counts_of_run`` and the echo
-        try:
-            rc = subprocess.run([python or sys.executable, *e.args],
-                                cwd=str(cwd or package_parent()),
-                                stdout=fh, stderr=subprocess.STDOUT, env=env,
-                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                                ).returncode
-        except OSError as exc:
-            fh.write(f"could not start: {exc}\n")
-            rc = 1
-        fh.flush()
+        started = (clock or (lambda: datetime.now(timezone.utc)))()
+        late_builds = PRICES_LATE_BUILDS if e.name == FETCH_AFTER_PRICES else 0
+        while True:
+            try:
+                rc = subprocess.run([python or sys.executable, *e.args],
+                                    cwd=str(cwd or package_parent()),
+                                    stdout=fh, stderr=subprocess.STDOUT, env=env,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                                    ).returncode
+            except OSError as exc:
+                fh.write(f"could not start: {exc}\n")
+                rc = 1
+            fh.flush()
+            if rc != RESULT_OK or late_builds <= 0:
+                break
+            late_builds -= 1
+            try:
+                again, line = wait_for_late_prices(started, clock=clock, sleep=sleep)
+            except Exception as exc:  # noqa: BLE001 — the look for a late pull never costs the build that ended well
+                again, line = False, f"prices: the look for a late pull failed ({exc!r})"
+            fh.write(line + "\n")
+            fh.flush()
+            if not again:
+                break
         if logged:
             _run_log_finish(run_id, rc, _counts_of_run(log, before))
         fh.write(f"=== {stamp()} exit {rc}\n")

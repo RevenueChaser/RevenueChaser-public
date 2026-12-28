@@ -186,7 +186,7 @@ def live_events_of_types(start: float, end: float, types, limit: int) -> list[di
 def earnings_week(week_start: str) -> list[dict]:
     """The stored report days of the week beginning ``week_start`` (``YYYY-MM-DD``), by day then ticker.
 
-    The weekly pass empties the table before it writes, so a table holding another week (the pass has not run
+    The pass empties the table before it writes, so a table holding another week (the pass has not run
     since the week turned) answers no rows here and the tab says the week is not built, rather than showing last
     week's days.
     """

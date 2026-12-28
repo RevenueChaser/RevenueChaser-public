@@ -25,9 +25,8 @@ Rules (decisions D1 / 4-A):
   serving layer the ``fetched_at`` of the view is the file's build time, one value for every session
   (``rcdata/build/prices/serving.py``), so for a past D the close + 30 min half of the check no longer carries
   information and the presence of D's own bar is what decides.
-- Bars cached before D's close + 30 min are refetched, not skipped (option A, avo 2026-10-03). The refetch
-  happens when the board loads its bars (``load_ohlc``, Fetch only), so the board and its frozen picks
-  come from the same complete bars; a pick that is still partial here (a failed refetch) refuses the day.
+- A pick whose bar of D was written before D's close + 30 min refuses the day (option A, avo 2026-10-03). Daily Bars
+  followed by a Fetch completes it, so the board and its frozen picks come from the same complete bars.
 - The first freeze of a (source, day) wins. The table key includes ``subject``, so a second run
   with another candidate set would add its new tickers and turn the day into a union of two
   runs; ``write_picks`` therefore checks the whole (source, day) before writing.
@@ -132,11 +131,9 @@ def session_gate(now=None) -> tuple[date | None, str | None]:
         return None, f"the market calendar cannot place this run ({exc})"
 
 
-def payload_problem(payload: dict, rows_key: str, *, check_spy: bool = True) -> str | None:
-    """Why a board payload must not be frozen, or ``None`` when it is real.
-
-    ``check_spy=False`` is for a payload without the ``spy_stale`` flag (the AG board).
-    """
+def payload_problem(payload: dict, rows_key: str) -> str | None:
+    """Why a board payload must not be frozen, or ``None`` when it is real. An old or missing SPY is the ``anchor``'s
+    to refuse (``spy_anchor_problem``), not the payload's."""
     if not isinstance(payload, dict):
         return "no payload"
     if payload.get("is_fixture"):
@@ -145,8 +142,6 @@ def payload_problem(payload: dict, rows_key: str, *, check_spy: bool = True) -> 
         return "the run reported no data"
     if not payload.get(rows_key):
         return "the board has no candidates"
-    if check_spy and (payload.get("data_quality") or {}).get("spy_stale"):
-        return "SPY's bars were stale, so the board's baseline is stale"
     return None
 
 
@@ -441,7 +436,7 @@ def write_picks(source: str, label: str, rows: list[dict], *, model_version: str
 # ── one board, the whole rule ────────────────────────────────────────────────
 
 def freeze_board(source: str, label: str, payload: dict, *, rows_key: str, to_rows, model_version: str,
-                 run_id: str | None = None, now=None, check_spy: bool = True, payload_check=None,
+                 run_id: str | None = None, now=None, payload_check=None,
                  anchor=None, bar_gaps=None, extra=None) -> Outcome:
     """Apply the freeze rule to one board's payload, write what passes, and note the outcome.
 
@@ -456,7 +451,7 @@ def freeze_board(source: str, label: str, payload: dict, *, rows_key: str, to_ro
     the ledger's transaction.
     """
     outcome = _freeze_board(source, label, payload, rows_key, to_rows, model_version,
-                            run_id or new_run_id(), now, check_spy, payload_check, anchor, bar_gaps, extra)
+                            run_id or new_run_id(), now, payload_check, anchor, bar_gaps, extra)
     add_note(outcome.message)
     logger.info("forecast ledger: %s", outcome.message)
     return outcome
@@ -498,12 +493,12 @@ def _gap_refusal(session: date, rows: list[dict], bar_gaps) -> str | None:
     return f"{count:,} of {len(shown):,} picks lack a complete {session} daily bar; " + "; ".join(parts)
 
 
-def _freeze_board(source, label, payload, rows_key, to_rows, model_version, run_id, now, check_spy,
+def _freeze_board(source, label, payload, rows_key, to_rows, model_version, run_id, now,
                   payload_check, anchor, bar_gaps, extra=None) -> Outcome:
     session, why = session_gate(now)
     if why:
         return skipped(source, label, why)
-    why = payload_problem(payload, rows_key, check_spy=check_spy)
+    why = payload_problem(payload, rows_key)
     if not why and payload_check is not None:
         why = payload_check(payload)
     if not why and anchor is not None:

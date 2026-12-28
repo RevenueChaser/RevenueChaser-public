@@ -1,30 +1,11 @@
-"""Swing screener gates + prefilter — table-driven, no network.
-
-Pin: prefilter thresholds (7-A since #383 R3 C12: price >= $5 and $vol >= $250K on D04's quote; the trend rules are
-gone) and the auditable rules[] checklist contract for Minervini / Weinstein / Qullamaggie.
-"""
+"""Swing screener gates: the auditable rules[] checklist contract for Minervini / Weinstein / Qullamaggie. No network."""
 import pytest
 
-from revenuechaser.module_swing_potential.pipeline import prefilter
 from revenuechaser.module_swing_potential.screeners import (
     evaluate_minervini,
     evaluate_qullamaggie,
     evaluate_weinstein,
 )
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # ── auditable rules[] checklist contract ──

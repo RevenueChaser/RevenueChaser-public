@@ -35,7 +35,7 @@ before this (#884 renders the saved payload as it is when nothing is newer):
 
 * its **market stats** -- the ``move`` correlations, ``beyond_spy`` and the comovement cluster. They are the ones
   the run that scored the pair computed; the Sunday Fetch scores the whole board and prices every pair again;
-  the Saturday ``--score`` step does so too, unless a Refresh ran after the newest profile was read.
+  ``--score``, run by hand, does so too, unless a Refresh ran after the newest profile was read.
 * its **rank** in the merge: a saved payload carries the score rounded to 4 decimals (``_payload`` pops the
   unrounded one before it writes), so two peers within 1e-4 of each other -- the same score to the board's own
   display precision -- can swap places against what a full rescore would have ordered.

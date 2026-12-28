@@ -601,6 +601,15 @@ def test_a_renamed_company_keeps_no_part_of_its_history_2998():
         "ACHV": ["2018-09-30", "2019-03-31", "2026-09-30"]}
 
 
+def test_the_newer_ticker_keeps_its_history_when_the_build_gives_it_to_the_older_2998():
+    """The live file, 28 Dec 2026: SGMO became SGMOQ, the build gives SGMOQ one quarter and SGMO the rest, and SGMOQ went
+    from 55 quarters to 3."""
+    both = {P1: _held(70.0, 700.0, 180), Q1: _held(78.6, 800.0, 200)}
+    newest = {Q2: _held(80.0, 900.0, 210)}
+    assert store.renamed_cells({"SGMOQ": {**both, **newest}, "SGMO": both}, {"SGMOQ": newest, "SGMO": both}) == {}
+    assert store.renamed_cells({"SGMOQ": both, "SGMO": both}, {"SGMOQ": newest, "SGMO": both}) == {}, "only in the build"
+
+
 def test_a_file_from_before_2998_finds_the_renamed_names_on_the_same_build(builder):
     """The code can be deployed on a day whose build the file already holds; the next Fetch must not wait for a new one."""
     cell = {Q1: _held(78.6, 800.0, 200)}

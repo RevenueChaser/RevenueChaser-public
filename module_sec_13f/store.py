@@ -157,6 +157,12 @@ def stored_totals(tickers=None, *, strict: bool = False) -> dict[str, dict]:
     return out
 
 
+def newest_period() -> str | None:
+    """The newest report period the file holds, or None: the board's date on the Settings page."""
+    rows = _query(f"SELECT max(period) AS v FROM {CELLS}")
+    return _iso(rows[0]["v"]) if rows else None
+
+
 def stored_breaks(tickers=None, *, strict: bool = False) -> dict[str, list[dict]]:
     """``{ticker: [break]}`` from the file, in ``core.ownership.sec13f_filer_breaks``' shape."""
     sql, params = f"SELECT * FROM {BREAKS}", []
@@ -196,7 +202,9 @@ def renamed_cells(stored: dict, source: dict) -> dict[str, list[str]]:
     ticker of the build. The proof that two tickers are one company is a quarter that at least ``RENAME_HOLDERS`` filers
     held and that is equal in shares, dollars and filers: two companies with one small holder each can agree by chance.
     Of such a pair every quarter that both have goes (``_one_listing``), so the old ticker keeps no part of the history; a
-    quarter the successor lacks, or has with other figures, stays, for it may be the only copy."""
+    quarter the successor lacks, or has with other figures, stays, for it may be the only copy. A ticker whose history
+    ends later than the other's is the successor itself: for some renames the build keeps the history under the earlier ticker
+    (SGMOQ and SGMO), and the two are left as they are."""
     def same(cell: dict | None) -> tuple | None:
         found = tuple((cell or {}).get(m) for m in ("shares", "value", "holders"))
         return found if all(found) else None
@@ -212,8 +220,11 @@ def renamed_cells(stored: dict, source: dict) -> dict[str, list[str]]:
             for t, periods in stored.items()}
     pairs = {(old, new) for old, periods in kept.items() for p, c in periods.items()
              if (c.get("holders") or 0) >= RENAME_HOLDERS for new in live.get((p, same(c)), ())}
+    last = {t: max({*stored.get(t, {}), *source.get(t, {})}) for t in {t for pair in pairs for t in pair}}
     out: dict[str, set[str]] = {}
     for old, new in pairs:
+        if last[old] > last[new]:
+            continue
         out.setdefault(old, set()).update(
             p for p, c in kept[old].items()
             if any(_one_listing(c, twin) for twin in (source[new].get(p), stored.get(new, {}).get(p))))

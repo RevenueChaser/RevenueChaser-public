@@ -260,14 +260,14 @@ def earnings_words(rows: list[dict], mark: float | None, now: float) -> dict:
     the running week on weekdays since avo's choice B, 7 Dec 2026, the coming one at the weekend).
 
     An empty week and an empty watch list are not the same answer, so each says its own thing; the note carries
-    the day the weekly pass last ran, because a tab that is simply stale must not read as a quiet week.
+    the day the pass last ran, because a tab that is simply stale must not read as a quiet week.
     """
     monday, friday = earnings.week(now)
     which = "This week" if earnings.is_this_week(now) else "Next week"
     span = (f"{monday.day}–{friday.day} {MONTHS[friday.month - 1]}" if monday.month == friday.month
             else f"{monday.day} {MONTHS[monday.month - 1]} – {friday.day} {MONTHS[friday.month - 1]}")
     refreshed = (f"last refresh {day_label(local_day(mark))} {hm(mark)}" if mark
-                 else "not built yet; the Sunday pass has not run")
+                 else "not built yet; no News Fetch has run")
     days = [(monday + timedelta(days=i), [r for r in rows if earnings.day_of(r) == monday + timedelta(days=i)])
             for i in range(earnings.TRADING_DAYS)]
     return {"title": f"{which} · {span}",
@@ -1228,8 +1228,8 @@ HELP_BODY = (
     "does not filter this tab. A name here is the calendar's own; it is not yet a ticker in the store.</p>"
     "<p><b>Earnings</b> is this week, Monday to Friday (on Saturday and Sunday the coming week): the report day "
     "of every name on your watch lists, from the Alpha Vantage earnings calendar the market store already holds. "
-    "It is <b>your watch lists only</b>, and it is refreshed <b>with every News Fetch</b> (hourly) and by the "
-    "Sunday 09:00 pass; the line under the heading says when it last ran. <b>Before open</b> and <b>After close</b> "
+    "It is <b>your watch lists only</b>, and it is refreshed <b>with every News Fetch</b> (hourly); "
+    "the line under the heading says when it last ran. <b>Before open</b> and <b>After close</b> "
     "are the calendar's own words; a company whose time is not published says so.</p>"
     "<p>Market headlines land on the page within seconds of arriving; stock headlines come every 5 minutes. "
     "Under each lane's heading stands that lane's <b>own</b> last data time: the clock at the top of the page is "
