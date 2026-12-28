@@ -203,9 +203,14 @@ NEARLY = 0.03
 CONTRACT_REVENUE = "RevenueFromContractWithCustomerExcludingAssessedTax"
 REVENUE_SUMS = (("GrossProfit", ("CostOfRevenue", "CostOfGoodsAndServicesSold")), ("OperatingIncomeLoss", ALL_COSTS))
 SIDE_LINE_GAP = 0.005
+# The tags a served row's value can be, by field: the ``depreciation`` row can be one of the other D&A lines.
+FIELD_TAGS = {field: (*concepts, *(t for f in ("depreciation_and_amortization", "depreciation_tangible")
+                                   for t in sec_edgar.CONCEPTS[f][0] if field == "depreciation"))
+              for field, (concepts, _unit) in sec_edgar.CONCEPTS.items()}
 # #3120: how far a tagged quarter must be from the difference of the cumulative figures around it to be doubted at all.
 QUARTER_OFF = 0.05
 # Lines that can be the same to the dollar in two quarters (Oncotelic's amortization): an equal figure proves nothing.
+# Share-based pay is not one: of 1,545 filers six served quarters of it were copies, and none was right (#3170).
 STEADY_LINES = ("Depreciation", "Amortization", "InterestExpense", "Dividend")
 COPY_DAYS = 400
 # A year's figure this many times smaller than its last quarter would be is itself in doubt: 10 at American Battery and
@@ -634,20 +639,27 @@ def _whole_revenue(facts: dict) -> dict:
     if not all((gaap.get(tag) or {}).get("units", {}).get("USD") for tag in ("Revenues", CONTRACT_REVENUE)):
         return facts
     filed: dict[tuple, dict[str, float]] = {}      # (accn, start, end) -> {tag: value}
+    day_of: dict[str | None, str] = {}
     for tag in {"Revenues", CONTRACT_REVENUE, *(t for profit, costs in REVENUE_SUMS for t in (profit, *costs))}:
         for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD") or []:
             if f.get("start") and f.get("val") is not None:
                 filed.setdefault((f.get("accn"), f["start"], f.get("end")), {})[tag] = float(f["val"])
-    whole_of: dict[tuple, float] = {}      # (start, end, the side line) -> the revenue
+                day_of[f.get("accn")] = f.get("filed") or ""
+    whole_of: dict[tuple, float] = {}      # (start, end, the side line) -> the revenue; the newest proof wins
     unproven: dict[tuple, float] = {}      # the same, where no line of the filing says which of the two it is
-    for (_, start, end), lines in filed.items():
+    own: dict[tuple, float] = {}      # (accn, start, end) -> the revenue its own report proves (#3170: DSS, Flowserve)
+    for (accn, start, end), lines in sorted(filed.items(), key=lambda item: (day_of[item[0][0]], str(item[0]))):
         side_line, whole = lines.get("Revenues"), lines.get(CONTRACT_REVENUE)
         if side_line is None or whole is None or side_line >= whole * (1 - SIDE_LINE_GAP):
             continue
         sums = [lines[profit] + lines[cost] for profit, costs in REVENUE_SUMS for cost in costs
                 if profit in lines and cost in lines]
-        if not any(_closes(s, side_line) for s in sums):
-            (whole_of if any(_closes(s, whole) for s in sums) else unproven)[start, end, side_line] = whole
+        if any(_closes(s, side_line) for s in sums):
+            continue
+        if any(_closes(s, whole) for s in sums):
+            whole_of[start, end, side_line] = own[accn, start, end] = whole
+        else:
+            unproven[start, end, side_line] = whole
     if not whole_of:
         return facts
     # A part of a proven span is the same line, unless it is far larger than the whole span's (a restated one can be a
@@ -655,8 +667,8 @@ def _whole_revenue(facts: dict) -> dict:
     whole_of.update({k: v for k, v in unproven.items() if k not in whole_of and any(
         s <= k[0] and k[1] <= e and k[2] <= 2 * side_line for s, e, side_line in whole_of)})
     units = gaap["Revenues"]["units"]
-    found = [{**f, "val": whole_of.get((f.get("start"), f.get("end"), f.get("val")), f.get("val"))}
-             for f in units["USD"]]
+    found = [{**f, "val": own.get((f.get("accn"), f["start"], f.get("end")), whole_of[key])}
+             if (key := (f.get("start"), f.get("end"), f.get("val"))) in whole_of else f for f in units["USD"]]
     return {**facts, "facts": {**facts["facts"], "us-gaap": {
         **gaap, "Revenues": {**gaap["Revenues"], "units": {**units, "USD": found}}}}}
 
@@ -716,7 +728,8 @@ def _right_misdated_quarters(facts: dict) -> dict:
     reverse). Those are named in ``computed_quarters``: they are derived, no first report gave them, and they are known
     from the day the last of their figures was filed. A figure with the wrong sign gets the other sign. Where a
     cumulative figure was already restated by then, the other may still be the old one (Ameresco 2015): the newest of
-    both are taken, as ``sec_edgar._flow_quarters`` does, unless they give a revenue below zero (Energy Focus)."""
+    both are taken, as ``sec_edgar._flow_quarters`` does, unless they give a revenue below zero (Energy Focus), but none
+    filed more than ``COPY_DAYS`` after the quarter's own report: a later basis is another one (#3170)."""
     gaap = (facts.get("facts") or {}).get("us-gaap") or {}
     changed, computed = {}, set()
     net_income: dict[tuple, set[str]] = {}      # (accn, start, end, value) -> the net income tags that give it
@@ -791,14 +804,21 @@ def _right_misdated_quarters(facts: dict) -> dict:
 
         def put_right(q, f) -> dict | None:
             """``f`` with the difference of the two cumulative facts that give the quarter as of the day it was filed
-            (of the first ones where they came later)."""
+            (of the first ones where they came later). Of several pairs of spans the first one both of whose figures
+            were filed by then is taken, and the next one where a pair gives none (#3170)."""
             day = f.get("filed") or ""
-            facts_of = [sorted(spans[span], key=lambda f: (f.get("filed") or "", f.get("accn") or ""))
-                        for span in cumulative[q][0]]
-            by_then = [[f for f in found if (f.get("filed") or "") <= day] or found[:1] for found in facts_of]
-            restated = any(len({f["val"] for f in found}) > 1 for found in by_then)
-            sign = other_sign(q, f["val"])
-            for pair in (sign, restated and [found[-1] for found in facts_of], [found[-1] for found in by_then]):
+            sign, tried = other_sign(q, f["val"]), []
+            for spans_of in cumulative[q]:
+                facts_of = [sorted(spans[span], key=lambda f: (f.get("filed") or "", f.get("accn") or ""))
+                            for span in spans_of]
+                known = [[f for f in found if (f.get("filed") or "") <= day] for found in facts_of]
+                by_then = [seen or found[:1] for seen, found in zip(known, facts_of)]
+                restated = any(len({f["val"] for f in found}) > 1 for found in by_then)
+                soon = [[f for f in found if f is found[0] or _gap(day, f.get("filed") or day) <= COPY_DAYS]
+                        for found in facts_of] if day else facts_of
+                tried.append((not all(known), [restated and [found[-1] for found in soon],
+                                               [found[-1] for found in by_then]]))
+            for pair in (sign, *(p for _, pairs in sorted(tried, key=lambda t: t[0]) for p in pairs)):
                 right = -f["val"] if sign else pair[1]["val"] - pair[0]["val"] if pair else 0
                 if right > 0 or right and two_sided:
                     return {**f, "val": right, "filed": max(day, *(x.get("filed") or "" for x in pair))}
@@ -814,13 +834,16 @@ def _right_misdated_quarters(facts: dict) -> dict:
                 right = put_right(q, f)
                 if right:
                     out.append(right)
-                    computed.add((f.get("accn"), *q, right["val"]))
+                    computed.add((tag, f.get("accn"), *q, right["val"]))
         changed[tag] = {**body, "units": {**units, "USD": out}}
     if not changed:
         return facts
-    # The same figure for the same quarter in the same report under another tag: a filing did give it (Abundia).
-    computed -= {(f.get("accn"), f.get("start"), f.get("end"), f.get("val")) for body in gaap.values()
-                 for f in ((body or {}).get("units") or {}).get("USD") or []}
+    # The same figure for the same quarter in the same report under another tag of the same field: a filing did give it.
+    # Under a tag of another field it is chance (#3170).
+    given = {(tag, f.get("accn"), f.get("start"), f.get("end"), f.get("val")) for tag, body in gaap.items()
+             for f in ((body or {}).get("units") or {}).get("USD") or []}
+    computed = {(tag, *fact) for tag, *fact in computed if not any(
+        tag in tags and any((other, *fact) in given for other in tags if other != tag) for tags in FIELD_TAGS.values())}
     return {**facts, "computed_quarters": computed, "facts": {**facts["facts"], "us-gaap": {**gaap, **changed}}}
 
 
@@ -919,7 +942,7 @@ class _Index:
                         span = (concept, f.get("start") or "", end)
                         val = f.get("val")
                         if isinstance(val, (int, float)) and (filed, accn) < self.first_at_span.get(
-                                span + (unit,), ("~", "~", 0.0))[:2] and (accn, span[1], end, val) not in computed:
+                                span + (unit,), ("~", "~", 0.0))[:2] and (concept, accn, *span[1:], val) not in computed:
                             self.first_at_span[span + (unit,)] = (filed, accn, float(val))
                         held = self.at_span.get(span, ("", ""))
                         # The USD copy of a converted fact (``_in_usd``) carries the same filing as its original
@@ -1620,7 +1643,8 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
             r["derived"] = True                         # #2210: net interest + net fee, a sum no filing reported
             for k in ("first_value", "first_accn", "first_filed"):
                 r.pop(k, None)
-        elif (r["accn"], str(r["period_start"]), str(r["period_end"]), r["value"]) in computed:
+        elif computed and any((tag, r["accn"], str(r["period_start"]), str(r["period_end"]), r["value"]) in computed
+                              for tag in FIELD_TAGS.get(r["field"], ())):
             r.update(derived=True, first_value=None, first_accn=None, first_filed=None)      # #3120: no filing gave it
     company = {"cik": cik, "entity_name": facts.get("entityName"), "is_us": is_us,
                "non_usd_units": ",".join(sorted(non_usd)) or None, "us_gaap": us_gaap}

@@ -551,6 +551,44 @@ def test_a_proxy_a_trailing_year_and_a_year_with_two_figures_do_not_speak_agains
     assert _loss_is_read()
 
 
+# ── #3170: the rare cases of the two rules above ────────────────────────────────────────────────────────────────
+
+NINE = _q(868_680, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3")
+WRONG_QUARTER = [NINE, _year(1_096_087, 2025), _year(1_096_087, 2025, start="2025-10-01")]      # TSCO: the year's figure
+
+
+def test_a_quarter_is_put_right_with_the_figures_known_when_it_was_filed():
+    # A pair of later reports, for July to December, gives 200,000 on another basis; it stands first in the answer.
+    late = [_q(300_000, "2025-07-01", "2025-09-30", "L", "2028-10-30", "Q3"),
+            _year(500_000, 2025, "KL", start="2025-07-01", filed="2028-12-30")]
+    assert _profit(*late, *WRONG_QUARTER)["2025-12-31"] == 227_407
+
+
+def test_a_restated_quarter_takes_no_figure_filed_years_later():
+    nine = [_q(v, "2025-01-01", "2025-09-30", accn, filed, "Q3")
+            for v, accn, filed in ((870_000, "Q3A", "2025-12-20"), (700_000, "Q9", "2030-10-30"))]
+    assert _profit(*nine, *WRONG_QUARTER)["2025-12-31"] == 1_096_087 - 870_000
+
+
+def test_a_computed_quarter_is_filed_only_under_a_tag_of_its_own_field():
+    def row(tag):
+        other = {tag: [_year(227_407, 2025, start="2025-10-01")]} if tag else {}
+        found = _rows({"Revenues": WRONG_QUARTER, **other})[("revenue", "quarterly", "2025-12-31")]
+        return found["value"], found["derived"], found["first_value"]
+    assert row("CostOfRevenue") == row(None) == (227_407, True, None)      # a cost of the same size is chance
+    assert row(CONTRACT) == (227_407, False, 227_407)
+
+
+def test_of_two_proven_revenues_each_report_keeps_its_own():
+    # Flowserve 2018: the next 10-K restates the revenue and proves the new one too. The first report's stays the first.
+    def report(revenue, gross, accn, filed):
+        return {t: [_year(v, 2025, accn, filed=filed)] for t, v in (
+            ("Revenues", 4_500), (CONTRACT, revenue), ("GrossProfit", gross), ("CostOfRevenue", 12_900))}
+    first, second = report(98_954, 86_054, "K2025", "2026-02-20"), report(99_500, 86_600, "K2026", "2027-02-20")
+    row = _rows({t: first[t] + second[t] for t in first})[("revenue", "annual", "2025-12-31")]
+    assert (row["value"], row["first_value"]) == (99_500, 98_954)
+
+
 # ── #2749: property income is not operating income ──────────────────────────────────────────────────────────────
 
 def _owner(operating_income: dict[int, float], tag: str = "RealEstateInvestmentPropertyNet") -> dict[tuple, dict]:
