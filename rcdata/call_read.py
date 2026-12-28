@@ -381,8 +381,9 @@ _LEVEL_WORDS = re.compile(rf"\b{_ONE_LEVEL}(?: (?:to|or) (?:the )?{_ONE_LEVEL})?
 #: What a company counts or weighs, right behind a figure and its scale ("3.0 billion pounds of copper"): no money.
 _COUNTED = re.compile(r"(?:-| )*(?:(?:thousand|million|billion)-to-[\d.,]+-)?(?:(thousand|million|billion|trillion)(?:-| )+)?(?:(?:metric|short|long|troy) )?(shares|pounds?|ounces|barrels|tons|tonnes|gallons|bushels|carats)\b", re.I)
 _MONEY = re.compile(r"^(?:[A-Z]{3}\b|[$€£])\s*")
-#: Words before a figure that say it is where the guide stood: "up from our prior guide of 20%".
-_WAS_AT = re.compile(r"\b(?:from|versus|vs\.?|compared (?:to|with)|prior|previous(?:ly)?)\b[^.;,]{0,40}$", re.I)
+#: Words before a figure that say it is where the guide stood: "up from our prior guide of 20%", not "from subscriptions will grow 30%".
+_WAS_AT = re.compile(r"\b(?:from|versus|vs\.?|compared (?:to|with)|prior|previous(?:ly)?)"
+                     r"(?: (?:our|the|a|its|prior|previous|earlier|original|guide|guidance|outlook|range|view|of|about|approximately))*[ ~]*$", re.I)
 _SHARE_COUNT = re.compile(r"\bshares? (?:count|outstanding)\b", re.I)
 _WORD_FIGURE = re.compile(rf"\b({'|'.join(_WORDS[1:])})\b(?= (?:to|or|and) (?:{'|'.join(_WORDS[1:])})\b| (?:(?:percentage|basis|full) )?points?\b| percent\b)", re.I)
 #: A word a release's file breaks in two ("Pu rified"), whose quote the model writes whole, or the blank it leaves before a comma.
@@ -990,15 +991,16 @@ def _written(value: float, quote: str, unit: str) -> list[re.Match]:
         and bool(_PERCENT.match(quote, m.end())) == bool(_PERCENT.match(quote, first.end()))]
 
 
+def _one_name(text: str) -> str:
+    return re.sub(r"\bnet sales\b|\bsales\b", "revenue", re.sub(r"\beps\b", "earnings per share", text.lower()))
+
+
 def _tells(name: str, quote: str, size: float) -> bool:
     """Whether ``quote`` gives the change ``size`` of the number ``name``: its words stand before the figure, and no other
     number's name between them ("revenue grew 12% while operating income declined" is not operating income's 12%)."""
-    def one_name(text: str) -> str:
-        return re.sub(r"\bnet sales\b|\bsales\b", "revenue", re.sub(r"\beps\b", "earnings per share", text.lower()))
-
-    at, name = _figure(size, quote, True), re.split(r"\b(?:attributable|available|for|from)\b", one_name(name))[0]
+    at, name = _figure(size, quote, True), re.split(r"\b(?:attributable|available|for|from)\b", _one_name(name))[0]
     words = [w.rstrip("s") for w in re.findall(r"[a-z]{3,}", name) if w not in _PLAIN_WORDS and w not in ("per", "net", "and")]
-    before = one_name(quote[:at.start()]) if at else ""
+    before = _one_name(quote[:at.start()]) if at else ""
     if not words or any(w not in before for w in words):
         return False
     lead = re.search(r"([a-z-]+) +$", before[:min(before.rfind(w) for w in words)])
@@ -1058,7 +1060,18 @@ def _in_words(item: dict) -> str:
         return ""
     if _LEVEL_WORDS.search(item["words"]) and quoted(item["words"], quote):
         return item["words"]
-    return said[0][0] if len(said) == 1 else ""
+    named = _METRIC.findall(_one_name(quote[:said[0].start()]))
+    if len(said) > 1 or named and named[-1].rstrip("s") not in _one_name(item["metric"]):
+        return ""                                                           # "margin improves as revenue grows low double digits"
+    return said[0][0] if all(_fits(v, said[0][0]) for v in (item["low"], item["high"]) if v is not None) else ""
+
+
+def _fits(value: float, level: str) -> bool:
+    """Whether ``value`` can be the model's reading of ``level``: 12 is a low double digit, a tax rate's 21 no single digit."""
+    tens = {"single": (0, 10), "double": (10, 100), "triple": (100, 1000), "teens": (10, 20), "twenties": (20, 30), "thirties": (30, 40),
+            "forties": (40, 50), "fifties": (50, 60)}
+    ends = [tens.get(w) or (int(w[:-1]), int(w[:-1]) + 10) for w in re.findall(rf"{'|'.join(tens)}|\d0s", level.lower())]
+    return bool(ends) and min(a for a, _ in ends) <= abs(value) <= max(b for _, b in ends)
 
 
 def _counted(item: dict, *values: float | None) -> dict:
@@ -1072,8 +1085,11 @@ def _counted(item: dict, *values: float | None) -> dict:
         at = _figure(abs(value), quote, unit=unit) if value is not None else None
         if at is None or re.search(r"[$€£]\s*$", quote[:at.start()]):
             continue
-        rest = _RANGE_REST.match(quote, at.end())
-        noun = _COUNTED.match(quote, rest.end() if rest else at.end())
+        nouns = []
+        for m in _written(value, quote, unit):
+            rest = _RANGE_REST.match(quote, m.end())
+            nouns.append(_COUNTED.match(quote, rest.end() if rest else m.end()))
+        noun = nouns[0] if all(nouns) else None                             # "500 million barrels and capex of 500 million"
         what = noun[2].lower() if noun else "shares" if _SHARE_COUNT.search(item["metric"]) and _scale(quote[at.end():]) else ""
         what = "pounds" if what == "pound" else what
         if what and not (what == "pounds" and unit.startswith(("GBP", "£"))):
