@@ -386,6 +386,21 @@ def test_a_cost_below_zero_gets_its_sign_and_a_loss_written_both_ways_stays():
     assert _profit(*_half(105_598, 36_968), *both, _second(-36_968, "Q2B", "2027-08-06"))["2026-06-30"] == -36_968
 
 
+def test_a_loss_with_a_witness_keeps_its_sign():
+    # Lightbridge: the nine months of ProfitLoss lack the sign; its NetIncomeLoss gives the quarter's loss.
+    unsigned, day = [*_half(105_598, 36_968), _second(-36_968)], ("quarterly", "2026-06-30")
+    rows = _rows({"ProfitLoss": unsigned, "NetIncomeLoss": [*_half(-105_598, -36_968), _second(-36_968)]})
+    assert rows[("net_income_incl_minority", *day)]["value"] == -36_968
+    assert _rows({"ProfitLoss": unsigned})[("net_income_incl_minority", *day)]["value"] == 36_968
+    # TuHURA: a later report gives the quarter another profit, so nothing says that the first one was a loss.
+    first = [*_half(105_598, -36_968), _second(36_968)]
+    row = _rows({"NetIncomeLoss": [*first, _second(12_345, "Q2B", "2027-08-06")]})[("net_income", *day)]
+    assert (row["value"], row["first_value"]) == (12_345, 36_968)
+    # SCI: both reports lack the sign, each beside its own half year.
+    restated = _q(105_598 - 40_123, "2026-01-01", "2026-06-30", "Q2B", "2027-08-06", "Q2")
+    assert _profit(*first, restated, _second(40_123, "Q2B", "2027-08-06"))["2026-06-30"] == -40_123
+
+
 def test_a_restated_year_gives_the_last_quarter_with_its_own_nine_months_and_the_quarters_report_goes_first():
     nine = [_q(1_981_000, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"),
             _q(-3_547_000, "2025-01-01", "2025-09-30", "Q3B", "2027-10-30", "Q3")]

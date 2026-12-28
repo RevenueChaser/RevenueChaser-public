@@ -191,6 +191,8 @@ COPY_DAYS = 400
 OWN_REPORT_DAYS = 120       # the report of a quarter, or of the year it closes, is filed within these days of its end
 # Lines that can be below zero: a profit, a tax, a cash flow. Any other line below zero is no figure of the filer.
 TWO_SIDED_LINES = ("Income", "Profit", "Loss", "Gain", "NetCash")
+# The net income of a company without minority owners, under each of these: one of them can vouch for another's sign.
+NET_INCOME_TAGS = ("NetIncomeLoss", "ProfitLoss", "NetIncomeLossAvailableToCommonStockholdersBasic")
 # #2273 item 2: how close an IFRS filer's Borrowings (less its leases, or not) must be to its long-term line plus its
 # current borrowings for the long-term line to read as noncurrent (``_ifrs_long_term_is_noncurrent``).
 IFRS_BORROWINGS_BAND = 0.005
@@ -658,6 +660,10 @@ def _right_misdated_quarters(facts: dict) -> dict:
     both are taken, as ``sec_edgar._flow_quarters`` does, unless they give a revenue below zero (Energy Focus)."""
     gaap = (facts.get("facts") or {}).get("us-gaap") or {}
     changed, computed = {}, set()
+    net_income: dict[tuple, set[str]] = {}      # (accn, start, end, value) -> the net income tags that give it
+    for tag in NET_INCOME_TAGS:
+        for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD") or []:
+            net_income.setdefault((f.get("accn"), f.get("start"), f.get("end"), f.get("val")), set()).add(tag)
     for tag, body in gaap.items():
         units = (body or {}).get("units") or {}
         spans: dict[tuple[str, str], list[dict]] = {}
@@ -696,7 +702,7 @@ def _right_misdated_quarters(facts: dict) -> dict:
                 off |= {(q, v) for v in values[q] if all(abs(v - d) > QUARTER_OFF * max(abs(v), abs(d)) for d in apart)}
         copies = set() if any(word in tag for word in STEADY_LINES) else _copies(quarters, spans, off)
 
-        def other_sign(q, v) -> tuple | None:
+        def turned(q, v) -> tuple | None:
             """The cumulative facts whose difference is ``v`` with the other sign; none where the filer gave one of the
             figures with both (Creative Medical wrote its losses without a sign, then with one)."""
             for a, b in cumulative[q] if two_sided or v < 0 else ():
@@ -705,6 +711,16 @@ def _right_misdated_quarters(facts: dict) -> dict:
                     if abs(v + y["val"] - x["val"]) <= CLOSES * abs(v):
                         return x, y
             return None
+
+        def other_sign(q, v) -> tuple | None:
+            """``turned``, unless the sign has a witness: another report gives the quarter another figure of that sign,
+            not turned itself (TuHURA), or the same report gives this one as its net income under another tag
+            (Lightbridge, whose nine months of ``ProfitLoss`` lack the sign)."""
+            if any(w * v > 0 and w != v and not turned(q, w) for w in values[q]):
+                return None
+            if any(net_income.get((f.get("accn"), *q, v), {tag}) - {tag} for f in spans[q]) and tag in NET_INCOME_TAGS:
+                return None
+            return turned(q, v)
         wrong = copies | {(q, v) for q, v in off if _digits(v) >= 4 and (
             any(months[b] == 12 and values[b] == {v} for _, b in cumulative[q]) or other_sign(q, v))}
         # Another report that says nearly the same confirms the figure, whatever the cumulative ones say (Lase).
