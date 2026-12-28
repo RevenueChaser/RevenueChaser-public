@@ -4,12 +4,15 @@ import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.net.ConnectivityManager
 import com.revenuechaser.v2.alerts.AlertLine
 import com.revenuechaser.v2.alerts.AlertMessage
 import com.revenuechaser.v2.alerts.AlertNotices
+import com.revenuechaser.v2.alerts.AlertReceiver
 import com.revenuechaser.v2.alerts.AlertWatch
 import com.revenuechaser.v2.alerts.Hold
 import com.revenuechaser.v2.alerts.Kept
+import com.revenuechaser.v2.alerts.Known
 import com.revenuechaser.v2.alerts.Pressed
 import com.revenuechaser.v2.alerts.SHOWN_MAX
 import com.revenuechaser.v2.alerts.Tone
@@ -22,6 +25,7 @@ import com.revenuechaser.v2.alerts.fresh
 import com.revenuechaser.v2.alerts.hold
 import com.revenuechaser.v2.alerts.holdWords
 import com.revenuechaser.v2.alerts.money
+import com.revenuechaser.v2.alerts.nextLook
 import com.revenuechaser.v2.alerts.parseKept
 import com.revenuechaser.v2.alerts.parseWatch
 import com.revenuechaser.v2.alerts.phoneLine
@@ -114,6 +118,14 @@ class AlertsTest {
         assertEquals(Hold.From(at(open - 30)), hold(1, open, close, at(open - 3600)))
         assertEquals(Hold.No, hold(0, open, close, ALERTS_NOW))
         assertEquals(Hold.No, hold(1, open, close, at(close)))
+    }
+
+    @Test fun `the closed app looks every 15 minutes of the session, armed or not`() {
+        val k = Known(0, 100_000.0, 120_000.0)
+        assertEquals("ten minutes before the open", 99_400_000L, nextLook(k, 50_000_000))
+        assertEquals(99_400_000L + 900_000, nextLook(k, 99_400_000))
+        assertEquals(110_000_000L + 900_000, nextLook(k, 110_000_000))
+        assertEquals("closed, the next session not known yet", 120_000_000L + 3_600_000, nextLook(k, 120_000_000))
     }
 
     @Test fun `a phone without an answer says so only when an alert could be missed`() {
@@ -218,7 +230,7 @@ class AlertNoticesTest {
     private fun look(vararg keys: String): Watch? {
         val events = keys.joinToString(",") { """{"key":"$it","title":"AAA at or above 150.00","text":"Last price 150.02","at":1893598000,"note":"sell half"}""" }
         server.enqueue(MockResponse().setBody("""{"at":1,"version":"${keys.size}","open":1,"close":2,"armed":1,"tickers":["AAA"],"events":[$events]}"""))
-        return AlertNotices.look(ctx, door, "1", 25)
+        return AlertNotices.look(ctx, door, "line", "1", 25)
     }
 
     @Test fun `each new message becomes one notification`() {
@@ -230,7 +242,7 @@ class AlertNoticesTest {
         val shown = manager.allNotifications.single()
         assertEquals("AAA at or above 150.00", shown.extras.getString("android.title"))
         assertEquals(AlertNotices.CHANNEL, shown.channelId)
-        assertEquals("/api/v1/alerts?phone=1&seen=1&wait=25", server.takeRequest().path)
+        assertEquals("/api/v1/alerts?phone=1&by=line&seen=1&wait=25", server.takeRequest().path)
     }
 
     @Test fun `with notifications off the phone does not claim to have asked, and nothing is lost`() {
@@ -238,7 +250,7 @@ class AlertNoticesTest {
         server.takeRequest()
         manager.setNotificationsEnabled(false)
         look("b:1", "a:1")
-        assertEquals("/api/v1/alerts?phone=0&seen=1&wait=25", server.takeRequest().path)
+        assertEquals("/api/v1/alerts?phone=0&by=line&seen=1&wait=25", server.takeRequest().path)
         assertEquals(0, manager.size())
         manager.setNotificationsEnabled(true)
         look("b:1", "a:1")
@@ -247,15 +259,15 @@ class AlertNoticesTest {
 
     private fun arrange(armed: Int, opensInS: Int): Pair<Int, Boolean> {
         val now = System.currentTimeMillis() / 1000.0
-        AlertWatch.arrange(ctx, armed, ALERTS_WATCH.copy(open = now + opensInS, close = now + opensInS + 3600))
+        AlertWatch.arrange(ctx, Known(armed, now + opensInS, now + opensInS + 3600))
         return shadowOf(ctx.getSystemService(AlarmManager::class.java)).scheduledAlarms.size to (shadowOf(RuntimeEnvironment.getApplication()).nextStartedService != null)
     }
 
-    @Test fun `the line starts in the session, has an alarm before it, and neither without an alert`() {
-        assertEquals("before the open: one alarm", 1 to false, arrange(armed = 1, opensInS = 3600))
-        assertEquals("asked again: still one", 1 to false, arrange(armed = 1, opensInS = 3600))
-        assertEquals("nothing armed: taken back", 0 to false, arrange(armed = 0, opensInS = 3600))
-        assertEquals("in the session: started", 0 to true, arrange(armed = 1, opensInS = -60))
+    @Test fun `the line starts in the session, has an alarm before it, and the next look always has one`() {
+        assertEquals("before the open: the look's alarm and the line's", 2 to false, arrange(armed = 1, opensInS = 3600))
+        assertEquals("asked again: still two", 2 to false, arrange(armed = 1, opensInS = 3600))
+        assertEquals("nothing armed: only the look", 1 to false, arrange(armed = 0, opensInS = 3600))
+        assertEquals("in the session: started", 1 to true, arrange(armed = 1, opensInS = -60))
         manager.setNotificationsEnabled(false)
         assertEquals("nothing could be shown", 0 to false, arrange(armed = 1, opensInS = -60))
     }
@@ -267,7 +279,7 @@ class AlertNoticesTest {
         val now = System.currentTimeMillis()
         fun answer() {
             server.enqueue(MockResponse().setBody("""{"at":1,"version":"1","open":${now / 1000 - 60},"close":${now / 1000 + 3600},"armed":1,"tickers":["AAA"],"events":[]}"""))
-            AlertNotices.look(ctx, door)
+            AlertNotices.look(ctx, door, "work")
         }
         answer()
         AlertNotices.missed(ctx, off, now)
@@ -285,9 +297,33 @@ class AlertNoticesTest {
         assertEquals("taken back", 0, manager.size())
     }
 
+    @Test fun `a look that finds Tailscale off has Android call when it is back`() {
+        fun asked() = shadowOf(ctx.getSystemService(ConnectivityManager::class.java)).networkCallbackPendingIntents
+        server.enqueue(MockResponse().setResponseCode(503))
+        AlertNotices.look(ctx, door, "work")
+        assertEquals("only the door is down", 0, asked().size)
+        assertNull(AlertNotices.look(ctx, Door(server.url("/"), vpnUp = { false }), "work"))
+        assertEquals(AlertReceiver.BACK, shadowOf(asked().single()).savedIntent.action)
+    }
+
+    @Test fun `a miss is said by the second look, whoever made the first, and the next look is set anyway`() {
+        val now = System.currentTimeMillis() / 1000.0
+        AlertNotices.know(ctx, Known(1, now - 60, now + 3600))
+        fun miss(say: Boolean = true): Int {
+            server.enqueue(MockResponse().setResponseCode(503))
+            assertFalse(AlertWatch.lookAndArrange(ctx, door, "alarm", say))
+            return manager.size()
+        }
+        assertEquals(0, miss())
+        assertEquals("Tailscale is just back", 0, miss(say = false))
+        assertEquals(1, miss())
+        assertEquals(1, shadowOf(ctx.getSystemService(AlarmManager::class.java)).scheduledAlarms.size)
+        assertNotNull("the line is started without an answer", shadowOf(RuntimeEnvironment.getApplication()).nextStartedService)
+    }
+
     @Test fun `an alert set on the screen is known before any look`() {
         val now = System.currentTimeMillis()
-        AlertWatch.arrange(ctx, 1, ALERTS_WATCH.copy(open = now / 1000.0 + 600, close = now / 1000.0 + 3600))
+        AlertWatch.arrange(ctx, Known(1, now / 1000.0 + 600, now / 1000.0 + 3600))
         AlertNotices.missed(ctx, door, now)
         assertEquals("No answer from homesrv: check this phone's connection and Tailscale. 1 alert armed; a message may come late.",
             manager.allNotifications.single().extras.getString("android.text"))
@@ -295,7 +331,7 @@ class AlertNoticesTest {
 
     @Test fun `no answer changes nothing`() {
         server.enqueue(MockResponse().setResponseCode(503))
-        assertNull(AlertNotices.look(ctx, door))
+        assertNull(AlertNotices.look(ctx, door, "work"))
         look("a:1")
         assertEquals("still the first look", 0, manager.size())
     }
