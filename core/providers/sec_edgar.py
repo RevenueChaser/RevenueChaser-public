@@ -568,6 +568,8 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    ``LongTermNotesAndLoans`` is a long-term debt line where the mapped ones give no total (ORCL's 10-Q, #3098).
 # 15: a share count filed in thousands or millions is put right (``facts._share_units``, #3000), and a filed net income
 #    that the filer's own EPS, EPS line and group profit contradict together gives way (``_put_right``, #3001).
+#    The tags of 14 no longer take off a tag that repeats the whole profit (Calumet), nor let in a group's profit that the
+#    EPS line contradicts; the round of 14 was rolled back for the first of them (28 Dec 2026).
 EXTRACT_VERSION = 15
 
 
@@ -828,6 +830,7 @@ _QUARTER_DAYS = (60, 150)
 _SAME_QUARTER_TOL = 0.01    # a filling tag agrees with the pick on every shared quarter (rounding)
 _TWIN_DAYS = 45      # two period ends this close can be one period
 _NO_MINORITY_TOL = 0.02     # the group's profit and the shareholders' part this close: no minority part worth a gap
+_DENIED_TOL = 0.1       # the line the EPS stands on this far from the group's profit speaks against it
 _YTD_DAYS = {6: (160, 200), 9: (250, 290), 12: (350, 380)}
 
 
@@ -1301,6 +1304,8 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
     nearest after that show both, or the period is newer than every value of the first two steps. Any other period
     stays empty, so the quarters before a listing do. The second mapping says ``LESS_MINORITY`` for the second step and
     ``GROUP_ALONE`` for the third.
+    A tag that repeats the whole profit is no part, and a period that only the parts of ``_MINORITY_SETS`` open to the
+    group's profit stays empty where the line is more than ``_DENIED_TOL`` away from it.
     A group's period that ends within ``_TWIN_DAYS`` of an own one is left out, unless revenue or assets stand on it.
     A gap of years ago does not count (#2981): it emptied Parker-Hannifin's quarters of 2025, which tag no minority part
     because there was none. The year to date beside such a quarter is the group's too.
@@ -1337,6 +1342,12 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
                 votes += (mine == group != less) - (abs(mine - less) < abs(mine - group))
         return votes > 1      # one alone can be a mistagged quarter (Flutter, March 2024)
 
+    def all_of_it(series: list[dict]) -> bool:
+        """Whether ``series`` repeats the profit itself, with either sign, in more than one period: Calumet files its own
+        under the last tag, half of the time turned round, and had no minority owners."""
+        return sum(bool(parts) and _equal(abs(sum(f[0] for f in parts)), abs(whole[period][0]))
+                   for period in whole if (parts := of(series, period))) > 1
+
     def one_quantity(known: dict[str, _Fact]):
         """Whether the group's profit of a period cannot bring a second quantity into the series of ``known``."""
         newest = max((p for p in known if source.get(p) != GROUP_ALONE), default="")
@@ -1353,27 +1364,31 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
         if period not in out and fact.info.get("start") and (part := of(plain, period)):
             out[period], source[period] = _less(fact, *part), LESS_MINORITY
     fills = one_quantity(dict(out))
-    unproven, proven = {}, set()
+    unproven, proven, denied = {}, set(), set()
     for period, fact in whole.items():
         if period in out or not fact.info.get("start"):
             continue
         lines = [f[0] for f in of(eps_lines, period) if f[0]][:1]
         lines += [lines[0] + abs(f[0]) for f in of(preferred, period) if lines]
         less = {i: functools.reduce(_less, parts, fact) for i, one in enumerate(others) if (parts := of(one, period))}
+        if lines and abs(fact[0] - lines[0]) > _DENIED_TOL * max(abs(fact[0]), abs(lines[0])):
+            denied.add(period)
         if found := _pick([*less.values(), fact], lines):
             out[period], source[period] = found, GROUP_ALONE if found is fact else LESS_MINORITY
             proven |= {i for i, f in less.items() if f is found}
         elif less:
             unproven[period] = less
     # A part no line proves opens no period the group's figure may not fill, and is never the whole profit.
-    unlike = {i for i, one in enumerate(others) if i not in proven and no_part(one)}
+    unlike = {i for i, one in enumerate(others) if i not in proven and (no_part(one) or all_of_it(one))}
     for period, less in unproven.items():
         fact, found = whole[period], next((f for i, f in less.items() if i not in unlike), None)
         if found and _apart(fact[0], fact[0] - found[0]) and fills(period):
             out[period], source[period] = found, LESS_MINORITY
-    fills = one_quantity(dict(out))
+    # The parts found above may let the group's figure into more periods, but not where the line shows another one: Bausch
+    # Health's 10-Qs of 2012 file 183.0 m as the profit of September 2011, and the line is 40.9 m.
+    opens = one_quantity(dict(out))
     for period, fact in whole.items():
-        if period not in out and fills(period):
+        if period not in out and opens(period) and (fills(period) or period not in denied):
             out[period], source[period] = fact, GROUP_ALONE
     return out, source
 

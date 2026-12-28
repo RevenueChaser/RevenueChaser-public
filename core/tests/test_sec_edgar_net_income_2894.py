@@ -207,6 +207,27 @@ def test_a_line_that_equals_the_groups_profit_says_there_is_no_minority_part():
     assert _quarterly(facts) == {"2025-03-31": 10.0, "2025-06-30": 50.0, "2025-09-30": 60.0}
 
 
+def test_a_tag_that_repeats_the_whole_profit_with_the_sign_turned_round_is_no_part():
+    """Calumet has no minority owners and files its own profit under the last tag, some quarters with the other sign:
+    taken off, its -146.1 m of March 2021 became -292.2 m, and other quarters went empty."""
+    turned = "IncomeLossFromContinuingOperationsAttributableToNoncontrollingEntity"
+    profits = {1: -146.1, 2: -78.4, 3: 9.4}
+    facts = _facts(**{GROUP: [_quarter(2026, q, val) for q, val in profits.items()],
+                      turned: [_quarter(2026, q, val if q == 3 else -val) for q, val in profits.items()]})
+    assert _quarterly(facts) == {"2026-03-31": -146.1, "2026-06-30": -78.4, "2026-09-30": 9.4}
+
+
+def test_a_line_far_from_the_groups_profit_keeps_it_out_of_a_period_that_only_the_parts_open():
+    """Bausch Health's 10-Qs of 2012 file 183.0 m as the profit of September 2011, and its EPS stands on 40.9 m."""
+    def middle(line: float | None) -> float | None:
+        facts = _joined(_both(2024, 1, 10.0, 40.0), {GROUP: [_quarter(2025, q, val) for q, val in (
+            (1, 40.0), (2, 183.0), (3, 50.0))]}, _both(2026, 1, 10.0, 40.0))
+        facts["facts"]["us-gaap"][LINE] = {"units": {"USD": [
+            _quarter(2025, q, val) for q, val in ((1, 40.0), (2, line), (3, 50.0)) if val is not None]}}
+        return _quarterly(facts).get("2025-06-30")
+    assert [middle(line) for line in (40.9, 170.0, None)] == [None, 183.0, 183.0]
+
+
 def test_a_mistyped_period_end_of_the_groups_profit_is_no_second_quarter():
     """#3091: Smith-Midland's 10-Q ends its half-year on 23 June 2025, a week before the quarter it reports."""
     facts = _joined(_both(2025, 1, 3.3, 3.3), _both(2025, 2, 4.2, 4.2), _both(2025, 3, 2.9, 2.9))
