@@ -196,8 +196,9 @@ class IBKRFarContracts:
                     at = datetime.now(calendar.NY).isoformat(timespec="seconds")
                     kept = [c for c in part if not ibkr_spx_chain.refused(quotes[c.con_id], VALUE_KEYS)]
                     if all(ibkr_spx_chain.refused(quotes[c.con_id], VALUE_KEYS, frozenset()) for c in part):
-                        # A whole batch refused by the gateway, or answered with notices only: nothing usable was read, so nothing is written and
-                        # the run stops; the contracts stay due and the session cannot end ``done`` on refusals.
+                        # A whole batch refused by the gateway, or answered with notices only: nothing usable was
+                        # read, so nothing is written and the run stops; the contracts stay due and the session cannot
+                        # end ``done`` on refusals.
                         code = quotes[part[0].con_id]["error"]
                         if not state["read"]:
                             raise base.SourceDown(f"IBKR gateway {host}:{port} refused market data (IBKR {code})")
