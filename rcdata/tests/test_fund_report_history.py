@@ -128,6 +128,49 @@ def test_of_two_releases_the_one_nearest_rdq_is_served_g7():
     assert _served(con) == [(MSFT, date(2025, 9, 30), date(2025, 10, 30), None, "sec/filings")]
 
 
+def _report(con, cik: str, period_end: str, filed: str, form: str = "10-Q") -> None:
+    """A 10-Q or 10-K as the SEC's list gives it: ``report_date`` is the period's end."""
+    con.execute("INSERT INTO filing_item (cik, accession, form, filing_date, report_date, kind, source) "
+                "VALUES (?, ?, ?, ?, ?, 'item', 'sec/filings')", [cik, f"acc-{form}-{filed}", form, filed, period_end])
+
+
+@pytest.mark.parametrize("rdq", [None, "2026-03-15"])               # none, or the 10-K's own day (over 120 days)
+def test_an_early_announcement_gives_way_to_the_release_beside_the_10q(rdq):
+    """#3080: CTVA's 30 Sep 2025 stood on 1 Oct, an announcement; the results came on 4 Nov, beside the 10-Q."""
+    con = _con([("012141", "2025-09-30", rdq)], [])
+    _release(con, MSFT, "2025-10-01", "2025-10-01")
+    _release(con, MSFT, "2025-11-04", "2025-11-04")
+    _report(con, MSFT, "2025-09-30", "2025-11-05")
+    tables._report_history(con)
+    assert _served(con) == [(MSFT, date(2025, 9, 30), date(2025, 11, 4), None, "sec/filings")]
+
+
+def test_a_release_beside_a_very_late_10q_dates_its_quarter():
+    """#3080: RICK filed its 10-Q for 31 Dec 2025 in May 2026, past ``SEC_REPORT_DAYS`` and the next quarter's end."""
+    con = _con([("012141", "2025-12-31", None), ("012141", "2026-03-31", "2026-05-20")], [])
+    for day in ("2026-01-13", "2026-05-07", "2026-05-20"):
+        _release(con, MSFT, day, day)
+    _report(con, MSFT, "2025-12-31", "2026-05-07")
+    _report(con, MSFT, "2026-03-31", "2026-05-21")
+    tables._report_history(con)
+    assert [(r[1], r[2]) for r in _served(con)] == [(date(2025, 12, 31), date(2026, 5, 7)),
+                                                    (date(2026, 3, 31), date(2026, 5, 20))]
+    # What the rule must leave: a release some days before its 10-Q with another 8-K 2.02 after it; a late 10-Q with no
+    # release beside it; and one filed in the days of the next quarter's results, which are not this quarter's.
+    con = _con([("012141", "2025-09-30", None), ("012142", "2025-08-31", None), ("005567", "2025-07-31", None),
+                ("005567", "2025-10-31", "2025-12-17")], [])
+    for cik, day in ((MSFT, "2025-10-29"), (MSFT, "2025-11-03"), (ORCL, "2025-09-09"),
+                     (HEI, "2025-08-25"), (HEI, "2025-12-16")):
+        _release(con, cik, day, day)
+    _report(con, MSFT, "2025-09-30", "2025-11-04")
+    _report(con, ORCL, "2025-08-31", "2025-11-20")
+    _report(con, HEI, "2025-07-31", "2025-12-18")
+    tables._report_history(con)
+    assert {(r[0], r[1]): r[2] for r in _served(con)} == {
+        (MSFT, date(2025, 9, 30)): date(2025, 10, 29), (ORCL, date(2025, 8, 31)): date(2025, 9, 9),
+        (HEI, date(2025, 7, 31)): date(2025, 8, 25), (HEI, date(2025, 10, 31)): date(2025, 12, 16)}
+
+
 def test_an_rdq_past_the_window_is_the_10k_day_and_is_not_served_g7():
     """An ``rdq`` more than ``SEC_REPORT_DAYS`` after the quarter's end is the annual report's filing day. With no
     release the quarter falls to the next source (Alpha Vantage here), not to the 10-K's day."""

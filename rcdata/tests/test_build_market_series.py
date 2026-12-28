@@ -352,6 +352,35 @@ def test_one_source_down_is_an_issue_and_its_old_rows_stay_served(sources, http_
     assert len(read.market_series(["VIX"])) == before
 
 
+def _fed_days(year: int) -> dict[str, list[date]]:
+    out: dict[str, list[date]] = {}
+    for r in read.market_series(["FOMC_MEETING", "FOMC_DECISION"]):
+        if r["obs_date"].year == year:
+            out.setdefault(r["series_id"], []).append(r["obs_date"])
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def test_a_moved_fed_meeting_leaves_no_old_coming_day_and_a_past_one_stays(sources, http_mock, fixture_text):
+    """#3080: the Fed moved 7-8 Dec 2027 to 16-17 Nov and the store served both. Here January 2027 moves to February,
+    and the page also stops listing March 2026, which is past; a page with no 2027 at all takes nothing of it away."""
+    _run()
+    assert _fed_days(2027) == {"FOMC_MEETING": [date(2027, 1, 26), date(2027, 1, 27)],
+                               "FOMC_DECISION": [date(2027, 1, 27)]}
+    old = fixture_text("fomc.htm")
+    head, tail = old.split("2027 FOMC Meetings")
+    moved = (head.replace("<strong>March</strong>", "<strong></strong>") + "2027 FOMC Meetings"
+             + tail.replace("January", "February").replace("26-27", "2-3"))
+    http_mock.routes.insert(0, ("fed.test", moved.encode(), 200, {}))
+    row = base.run_request({"dataset": ms.NAME, "params": {"as_of": "2026-10-28"}}, sleep=lambda s: None)
+    want = {"FOMC_MEETING": [date(2027, 2, 2), date(2027, 2, 3)], "FOMC_DECISION": [date(2027, 2, 3)]}
+    assert _fed_days(2027) == want, row["note"]
+    assert (row["result"], row["added"], row["removed"]) == ("changed", 3, 3)
+    assert date(2026, 3, 18) in _fed_days(2026)["FOMC_DECISION"]
+    http_mock.routes.insert(0, ("fed.test", head.encode(), 200, {}))
+    base.run_request({"dataset": ms.NAME, "params": {"as_of": "2026-10-29"}}, sleep=lambda s: None)
+    assert _fed_days(2027) == want
+
+
 def test_a_new_as_of_with_the_same_values_is_unchanged(sources):
     first = _run()
     later = base.run_request({"dataset": ms.NAME, "params": {"as_of": "2026-10-28"}}, sleep=lambda s: None)

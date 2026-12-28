@@ -8,7 +8,8 @@ the largest companies (#1866). Each source writes raw files under ``raw/<source>
 ``<name>.meta.json`` beside each (the as-of date, the fetch time, the run id and the URL without its query; written
 first, so the raw file itself stays the resume marker), and the rows go to
 ``parquet/<source>/<dataset>/year=<YYYY>/part-0.parquet``, merged by key, the newest fetch winning a key. Nothing is
-dropped from Parquet by a later fetch: a series that a source serves only for a window keeps the days it once had.
+dropped from Parquet by a later fetch: a series that a source serves only for a window keeps the days it once had. A
+coming Fed or BLS day that its newest page no longer lists is not served (``_drop_unlisted_days``, #3080).
 
 A source that fails is a build issue and the others go on; its earlier Parquet still builds, so its rows stay
 served. All sources failing is a failed run.
@@ -161,6 +162,7 @@ class MarketSeries:
         parts = {f"{src.SOURCE}/{p.parent.name.split('=', 1)[1]}": p
                  for src in SOURCES for p in _source_dir(src).glob("year=*/part-0.parquet")}
         counts = partitions.load(ctx, con, NAME, TABLE, SCHEMA, KEY, parts, _where)
+        counts[TABLE] -= _drop_unlisted_days(con)
         _fill_session_dates(con)
         return counts
 
@@ -178,6 +180,22 @@ class MarketSeries:
             # shortcut: due again every hourly pass while Cboe lacks the close; no limit if Cboe stops publishing.
             out.update(next_check_due=as_of.isoformat(), note=f"Cboe SPX to {spx}, not {as_of}: the same session again")
         return out
+
+
+def _drop_unlisted_days(con: duckdb.DuckDBPyConnection) -> int:
+    """Take a coming day the source's newest page no longer lists out of the served table; how many rows (#3080).
+
+    The Fed moved its December 2027 meeting to November and the store served both: a fetch restamps every day its page
+    lists and never removes one. Asked within a year's partition, so a page that lists nothing of that year (a changed
+    page read short) removes nothing there, and a past day stays. The Parquet keeps every row."""
+    pages = ", ".join(f"'{s.SOURCE}'" for s in (fed, bls))
+    same_page = "OVER (PARTITION BY source, year(obs_date))"
+    gone = (f"SELECT series_id, obs_date, source FROM {TABLE} WHERE source IN ({pages}) "
+            f"QUALIFY fetched_at < max(fetched_at) {same_page} AND obs_date > max(source_as_of) {same_page}")
+    n = int(con.execute(f"SELECT count(*) FROM ({gone})").fetchone()[0])
+    if n:
+        con.execute(f"DELETE FROM {TABLE} WHERE (series_id, obs_date, source) IN ({gone})")
+    return n
 
 
 def _fill_session_dates(con: duckdb.DuckDBPyConnection) -> None:
