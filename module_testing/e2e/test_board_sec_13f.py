@@ -130,19 +130,6 @@ class TestEmptyStore:
         assert r.status_code == 200
 
 
-
-
-def _payload(dashboard) -> dict:
-    r = dashboard.get("/view/module_sec_13f/payload.json")
-    assert r.status_code == 200, r.text
-    return r.json()
-
-
-def _cells(dashboard, ticker) -> dict:
-    payload = _payload(dashboard)
-    return dict(zip(payload["cols"], next(r for r in payload["rows"] if r[0] == ticker)[3]))
-
-
 class TestFilterKit:
     """#375 KF: the shared filter kit mounts on the 13F board and its rows/metadata ride the payload route."""
 

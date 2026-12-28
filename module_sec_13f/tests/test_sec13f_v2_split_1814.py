@@ -120,7 +120,7 @@ def test_the_detail_parts_hold_every_full_row_and_its_charts_numbers(out):
     by_name = {t["name"]: t for t in report.build_chart_fig("T1", totals["T1"], enrichment["T1"])["data"]}
     assert series["labels"] == ["2026 Q1", "2026 Q2", "2026 Q3*"] == list(by_name["Shares"]["x"])
     assert series["shares"] == [100, 221, 5] == [round(v) for v in by_name["Shares"]["y"]]
-    assert series["price"] == [20.0, 12.0, None] == list(by_name["Price"]["y"])
+    assert series["price"] == [10.0, 12.0, None] == list(by_name["Price"]["y"])
     assert series["value"] == list(by_name["Value ($)"]["y"]) and series["holders"] == [3, 3, 3]
     assert detail[v2_split.bucket_key("T0")]["series"]["T0"]["price"] is None
 

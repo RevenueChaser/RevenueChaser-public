@@ -173,7 +173,10 @@ def _ask_one(ctx: base.RunContext, job: Job, started: float, lock: threading.Loc
                 _note_once(ctx, f"{q.id}: cik {job.cik} skipped this run: {e}")
             return None
     try:
-        return _ask_filled(ctx, job, started, lock, run)
+        reply = _ask_filled(ctx, job, started, lock, run)
+        if q.finish is not None and reply is not None and reply.answer is not None:
+            reply.answer = q.finish(job.cik, job.input, reply.answer)
+        return reply
     finally:
         job.input = kept
 

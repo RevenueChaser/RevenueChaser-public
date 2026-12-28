@@ -54,7 +54,7 @@ describe('the closes', () => {
 describe('each card reads as its board does', () => {
   it('Earnings Radar: the day, the tiles and the expected move', () => {
     expect(drawn('module_earnings_radar').scope).toBe('Tier B — Watchlist — AM');
-    expect(pairs(drawn('module_earnings_radar'))).toEqual(['Reports: 12/24 AM', 'Action: OPTIONS_BULLISH', 'Direction: BULLISH_LEAN', 'Confidence: 62%', 'Expected move: 6.4%']);
+    expect(pairs(drawn('module_earnings_radar'))).toEqual(['Reports: 12/24 AM', 'Action: OPTIONS_BULL', 'Direction: BULLISH_LEAN', 'Confidence: 62%', 'Expected move: 6.4%']);
     expect(reportsOn(sample.full.cards)).toBe('12/24 AM');
     expect(reportsOn(sample.alone.cards)).toBeNull();
   });

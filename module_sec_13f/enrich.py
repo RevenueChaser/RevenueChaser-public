@@ -14,8 +14,8 @@ Per 13F ticker (``load_inputs``), in the shape ``report.board_entries`` reads:
 
 - ``split_factor``: ``{quarter_end: factor}`` from the prices store (``core.ownership.split_factors_13f``, #732):
   the factor that puts a share count of that quarter end on today's basis. The board divides every quarter's shares
-  and flows by it and multiplies the close by it, so a split is not read as buying or selling. A quarter with no
-  factor stays as filed.
+  and flows by it, so a split is not read as buying or selling; ``price`` is on today's basis already (#2988). A
+  quarter with no factor stays as filed.
 
 - ``breaks``: ``[{period, kind, shares, cik, filer_name}]`` from the board's own file (``store.read_breaks``, #732): the
   filers that started or stopped reporting the ticker in a settled quarter, which the flows leave out. The board

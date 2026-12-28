@@ -167,6 +167,8 @@ type TraceProps = {
   path: Path; name: Plate | undefined; f: Frame; on: boolean; dim: boolean; chosen: boolean; trail: boolean;
   onPress: () => void; onOver: (ticker: string | null) => void; say: (lines: readonly string[] | null | undefined) => (e: { clientX: number; clientY: number }) => void; onLeave: () => void;
 };
+/** Longer than this between two points is a week without a stored session: the line is dashed there. */
+const WEEK_MS = 7 * 86_400_000;
 /** One fund: its path, the dots of the weeks behind, the newest dot with its name. */
 function Trace({ path, name, f, on, dim, chosen, trail, onPress, onOver, say, onLeave }: TraceProps) {
   const at = path.points.flatMap((p, i) => (p === null ? [] : [{ x: f.x(p[0]), y: f.y(p[1]), week: p[2], i }]));
@@ -178,7 +180,7 @@ function Trace({ path, name, f, on, dim, chosen, trail, onPress, onOver, say, on
   return (
     <g className="rc-ro-path" data-quadrant={path.quadrant} data-on={on} opacity={dim ? 0.15 : 1} onPointerEnter={() => onOver(path.ticker)} onPointerLeave={() => onOver(null)}>
       {at.slice(1).map((p, i) => (
-        <line key={p.week} x1={at[i].x} y1={at[i].y} x2={p.x} y2={p.y} strokeWidth={on ? 2.5 : 1.6} opacity={on ? 1 : trail ? 0.35 : (0.25 + (0.75 * (i + 1)) / (at.length - 1)) * 0.8} />
+        <line key={p.week} x1={at[i].x} y1={at[i].y} x2={p.x} y2={p.y} strokeDasharray={Date.parse(p.week) - Date.parse(at[i].week) > WEEK_MS ? '3 5' : undefined} strokeWidth={on ? 2.5 : 1.6} opacity={on ? 1 : trail ? 0.35 : (0.25 + (0.75 * (i + 1)) / (at.length - 1)) * 0.8} />
       ))}
       {at.slice(0, -1).map((p) => {
         const old = faded(last - p.i);

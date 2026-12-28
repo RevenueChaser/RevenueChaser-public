@@ -192,6 +192,11 @@ describe('Search: ticker or company, case ignored', () => {
   });
 });
 
+it('a search for a share class that has no row of its own finds the company (#3053)', () => {
+  const berkshire = { ...BARE, ticker: 'BRK-A', name: 'Berkshire Hathaway', also: ['BRK-B'] };
+  expect(['brk-b', 'BRK-A', 'hathaway', 'BRK-C'].map((q) => passSearch(berkshire, q))).toEqual([true, true, true, false]);
+});
+
 describe('every filter at once is their AND', () => {
   const base = state({
     rules: { rule_of_40: false, quality: true, momentum: false },

@@ -6,15 +6,21 @@ pass the momentum signal; nothing on the board said how many cards that is. The 
 """
 from __future__ import annotations
 
-from revenuechaser.rcdata.tests import fund_store
+from revenuechaser.core import funnel
 from revenuechaser.module_asymmetric_growth import engine
-from revenuechaser.module_asymmetric_growth.tests.test_ag_dated_momentum_380 import edgar, row, steps
 
-
+KNOWN = {"ticker": "A", "sector": "X", "total_points": 5, "themes": [], "tech_breakthrough": False,
+         "signals": [{"key": "momentum", "known": 3, "total": 3}]}
+UNKNOWN = dict(KNOWN, ticker="B", signals=[{"key": "momentum", "known": 0, "total": 3}])
 
 
 def test_a_summary_counted_from_cards_counts_them_too():
-    known = {"ticker": "A", "sector": "X", "total_points": 5, "themes": [], "tech_breakthrough": False,
-             "signals": [{"key": "momentum", "known": 3, "total": 3}]}
-    unknown = dict(known, ticker="B", signals=[{"key": "momentum", "known": 0, "total": 3}])
-    assert engine._summary([known, unknown], 0, {})["momentum_unknown"] == 1
+    assert engine._summary([KNOWN, UNKNOWN], 0, {})["momentum_unknown"] == 1
+
+
+def test_the_funnel_names_them_in_a_note_and_never_drops_them():
+    steps = engine._funnel_steps(2, 0, engine._Drops(), {}, 2,
+                                 momentum_unknown=engine._momentum_unknown([KNOWN, UNKNOWN]))
+    note = next(st for st in steps if st["key"] == "momentum_unknown")
+    assert (note["kind"], note["count"], note["tickers"]) == ("note", 1, ["B"])
+    assert funnel.validate(steps) == []

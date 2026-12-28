@@ -117,14 +117,19 @@ def prefilter(rows: list[dict], cfg: Any, quotes: dict[str, dict] | None = None)
 def spy_summary(spy_df) -> dict:
     """SPY price, 200-day average, 3-month return and the regime they give.
 
+    Price and average are levels: closes as traded, splits applied, dividends not (``Level``; D3, as each name's own
+    averages). The return counts dividends (``Close``). On dividend-adjusted closes the average is too low and the
+    regime leans to RISK-ON (#3022). A frame without ``Level`` gives both from ``Close``.
+
     No usable SPY trend means no regime (``None``), never a made-up RISK-ON (#145 U6).
     """
     out = {"regime": None, "spy_price": None, "spy_sma200": None, "spy_3m_return": None}
     if spy_df is None or spy_df.empty:
         return out
     close = spy_df["Close"]
-    price = to_float(close.iloc[-1])
-    sma200 = to_float(close.rolling(200).mean().iloc[-1]) if len(close) >= 200 else None
+    level = spy_df["Level"] if "Level" in spy_df else close
+    price = to_float(level.iloc[-1])
+    sma200 = to_float(level.rolling(200).mean().iloc[-1]) if len(level) >= 200 else None
     spy_3m = to_float(close.iloc[-1] / close.iloc[-64] - 1.0) if len(close) >= 64 else None
     out["spy_price"] = round(price, 2) if price is not None else None
     out["spy_sma200"] = round(sma200, 2) if sma200 is not None else None
@@ -137,20 +142,28 @@ def spy_summary(spy_df) -> dict:
 SPY_BASELINE_DAYS = 730          # the window of the old read (``load_ohlc``: yfinance ``period="2y"``)
 
 
+def _spy_frame(session: date) -> pd.DataFrame:
+    """SPY's D01 bars over the last ``SPY_BASELINE_DAYS``: the split- and dividend-adjusted series, which RS and the
+    returns read, plus ``Level``, the close without dividends, for price against average (``spy_summary``)."""
+    from revenuechaser.core import prices
+    both = prices.daily_bars_bases(["SPY"], start=session - timedelta(days=SPY_BASELINE_DAYS))
+    frame = _ohlcv(both["adjusted"])
+    if not frame.empty:
+        frame["Level"] = _ohlcv(both["nominal"])["Close"]
+    return frame
+
+
 def load_spy(now=None):
     """SPY's daily bars, the Swing and Fundamentals baseline (U1, #402; K8b's SPY part).
 
     D01 (the prices store) when its SPY bar of the latest complete session is complete: the test the freeze anchor
-    uses (``ledger.d01_has_session``), so the baseline and the anchor agree. The series is D01's split- and
-    dividend-adjusted one (``prices.daily_bars``) over the last ``SPY_BASELINE_DAYS``. Otherwise an empty frame
-    marked ``fetch_failed``: the old ``swing_ohlc`` fallback went with raw.duckdb (#860).
+    uses (``ledger.d01_has_session``), so the baseline and the anchor agree. The series is ``_spy_frame``'s.
+    Otherwise an empty frame marked ``fetch_failed``: the old ``swing_ohlc`` fallback went with raw.duckdb (#860).
     """
     try:
         session = calendar.latest_complete_session(now)
         if ledger.d01_has_session(session, "SPY"):
-            from revenuechaser.core import prices
-            bars = prices.daily_bars(["SPY"], basis="adjusted", start=session - timedelta(days=SPY_BASELINE_DAYS))
-            frame = _ohlcv(bars)
+            frame = _spy_frame(session)
             if not frame.empty:
                 logger.info("SPY baseline: D01 through %s (%d bars)", session, len(frame))
                 return frame
@@ -171,9 +184,8 @@ def load_spy_newest(now=None):
     if not frame.empty:
         return frame
     try:
-        from revenuechaser.core import prices
         session = calendar.latest_complete_session(now)
-        newest = _ohlcv(prices.daily_bars(["SPY"], basis="adjusted", start=session - timedelta(days=SPY_BASELINE_DAYS)))
+        newest = _spy_frame(session)
         newest = newest[newest.index.date <= session] if not newest.empty else newest
         if not newest.empty:
             newest.attrs["behind"] = newest.index[-1].date().isoformat()
@@ -605,14 +617,11 @@ def run_screen(*, board: str, refreshed_by: str, cfg: Any,
         "no_edgar": no_edgar,
         "earnings_stored": earnings_stored,
         "stale_ohlc": sum(1 for r in results if r.get("ohlc_stale")),
-        "spy_stale": bool(getattr(spy_df, "attrs", {}).get("stale")),
         # No SPY baseline at all (D01 lacks SPY's latest complete session, #881): RS is unknown; the board says so
         # (Swing review F2). The freeze refuses on its own anchor, with the precise reason.
         "spy_missing": bool(getattr(spy_df, "attrs", {}).get("fetch_failed")),
         # avo L1 (Fundamentals): the SPY session RS was scored on when D01 lacks the latest one (``load_spy_newest``).
         "spy_behind": getattr(spy_df, "attrs", {}).get("behind"),
-        # Only the SPY fallback (``load_ohlc``) can refuse a short refetch now; D01 bars never do (Swing review 8).
-        "spy_short_refetch_refused": bool(getattr(spy_df, "attrs", {}).get("short_refetch_refused")),
         "dropped": count_drops(drops),
         # #116: reason -> every flagged name, scored or not.
         "price_flags": {k: sorted(t for t, v in flagged.items() if v == k) for k in sorted(set(flagged.values()))},

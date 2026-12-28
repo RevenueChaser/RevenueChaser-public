@@ -35,6 +35,7 @@ from revenuechaser.module_sector_rotation import report as rot_report
 from revenuechaser.module_sector_rotation import store as rotation_store
 from revenuechaser.module_sector_rotation.money_flow import get_money_flow_leaderboards
 from revenuechaser.module_sector_rotation.tests.bars_seed import seed
+from revenuechaser.module_sector_rotation.universe import MACRO_SERIES
 from revenuechaser.core.rotation_reference import SEED_ROTATION_ETFS as ROTATION_ETFS
 from revenuechaser.rcdata.tests import spine_fixture
 
@@ -168,6 +169,46 @@ def test_a_sector_row_keeps_its_industry_tree_even_when_holdings_name_it(board):
 
 # ── ROT-5: a degraded or empty live Fetch ────────────────────────────────────────────────────────────────────────────
 
+ON_MAP = [t for t in WANTED if t not in MACRO_SERIES]
+
+
+def _live_run(monkeypatch, tickers, *, intraday=False):
+    """A Fetch whose pull returns ``tickers`` at a close of 200, over what is stored; the rows stored after it."""
+    _engine(monkeypatch, [_snap(t, close=200.0) for t in tickers])
+    monkeypatch.setattr(rot_engine.RotationEngine, "intraday", intraday, raising=False)
+    monkeypatch.setattr(rot_engine, "fetch_all_holdings", lambda uw, snaps: {})
+    monkeypatch.setattr(rot_engine, "sector_etf_trees", lambda: {})
+    try:
+        runners.run_rotation_latest(_UW())
+        said = ""
+    except JobMessage as e:
+        said = e.message
+    return {r["ticker"]: r["close_price"] for r in rotation_store.load_snapshot(DAY)["etfs"]}, said
+
+
+@pytest.mark.parametrize("tickers, intraday", [(ON_MAP[2:], False), (ON_MAP, True)], ids=["thinner", "intraday"])
+def test_a_run_that_is_no_better_keeps_the_stored_session(board, monkeypatch, tickers, intraday):
+    """#3068: #860 took the tests of this rule away; with the comparison turned round a run that lacks two ETFs would
+    overwrite a full session."""
+    rotation_store.save_snapshot([_snap(t) for t in ON_MAP], as_of=DAY)
+    stored, said = _live_run(monkeypatch, tickers, intraday=intraday)
+    assert stored == {t: 100.0 for t in ON_MAP}
+    assert "kept the stored snapshot of the 2026-10-06 session" in said
+    assert len(_table_rows(runners.ROTATION_LATEST.read_text(encoding="utf-8"))) == len(ON_MAP)
+
+
+def test_a_complete_run_replaces_the_stored_session(board, monkeypatch):
+    rotation_store.save_snapshot([_snap(t) for t in ON_MAP], as_of=DAY)
+    stored, said = _live_run(monkeypatch, ON_MAP)
+    assert stored == {t: 200.0 for t in ON_MAP} and "kept" not in said
+
+
+def test_an_empty_run_leaves_the_board_file_alone(board, monkeypatch):
+    runners.ROTATION_LATEST.write_text("the last render", encoding="utf-8")
+    _engine(monkeypatch, [])
+    with pytest.raises(JobMessage, match="keeps its last render"):
+        runners.run_rotation_latest(_UW())
+    assert runners.ROTATION_LATEST.read_text(encoding="utf-8") == "the last render"
 
 
 def test_a_degraded_live_fetch_with_nothing_better_stored_is_saved_and_says_so(board, monkeypatch):

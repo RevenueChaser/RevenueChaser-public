@@ -8,7 +8,7 @@ of the page describes. The report writes the conditions as "if X then Y", with e
 tables, and so does this.
 
 §15 is the weekly trend of the summed call and put delta across every expiry — the board stores it per day as
-``net_dex`` in the GEX history, and the Friday closes are the report's own rows. Measured against the 30 Oct
+``net_dex`` in the GEX history, and the weekly closes are the report's own rows. Measured against the 30 Oct
 report: its table gives 2026-10-23 +123,30 M$ and 2026-10-30 +125,97 M$, and the history holds 123,299,826.10 and
 125,970,898.49 for those days, so the stored field is the report's measure.
 """
@@ -31,11 +31,11 @@ def _finite(value) -> float | None:
 
 
 def net_delta_trend(history: dict | None, asof=None, weeks: int = TREND_WEEKS, source: str | None = None) -> dict:
-    """The last ``weeks`` Friday closes of ``net_dex``, oldest first, with what is missing stated.
+    """The last ``weeks`` weekly closes of ``net_dex``, oldest first, with what is missing stated.
 
     Only days before ``asof`` count, as the positioning deltas do, so a day's own row never appears in its own
     trend. ``have`` is how many of ``weeks`` the history could supply: the board keeps one row per rendered day
-    and UW does not serve old days, so the table fills forward one Friday a week rather than being backfillable.
+    and UW does not serve old days, so the table fills forward one row a week rather than being backfillable.
     ``source`` keeps only that source's days (a row without one is UW's), as the positioning deltas do (#2404): UW's
     and the chain's net DEX are on different scales, so a trend over both would show the switch as a move.
     """

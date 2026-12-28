@@ -184,6 +184,16 @@ def test_a_5xx_is_final():
     assert len(c.posts) == 1
 
 
+@pytest.mark.parametrize("status, body", [
+    (402, "Yetersiz kredi."), (400, '{"error": {"code": "insufficient_credits"}}')])     # EVREN's own; through the gate
+def test_no_credits_left_stops_the_run_and_is_no_bad_answer_of_one_company(status, body):
+    """A 402 is the account's, not the company's: as an ordinary error a run went on and marked every next company."""
+    c = _Client(_Resp(status, text=body), _ok())
+    with pytest.raises(evren.EvrenTransientError, match="no credits left"):
+        evren.complete("s", "u", client=c, use_cache=False)
+    assert len(c.posts) == 1
+
+
 def test_a_reply_is_cached_under_its_own_provider():
     c = _Client(_ok())
     evren.complete("s", "u", client=c, ticker="AAA")

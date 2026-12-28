@@ -35,10 +35,8 @@ private fun fmtInt(v: Long) = "%,d".format(Locale.US, v)
 // ── States (W18): v1's sentences ──
 const val NO_FILTER_MATCH_TEXT = "No names match the current filters."
 const val PRE_V6_TEXT = "Scored before v6 (data-health gates and the rule toggles). Run a Fetch to rescore."
-// shortcut: mirrors `module_fundamentals/config.py` SELECTION_VERSION, as `fund.ts`; put it in `fund-head` when it next changes.
-const val SELECTION_VERSION = "14"
-
-fun preV6(head: JsonObject?) = head != null && jsString(head["selection_version"]) != SELECTION_VERSION
+// `fund-head.scorer_version` is the version the scorer runs now; an answer without it does not say that a scan is old.
+fun preV6(head: JsonObject?) = jsString(head?.get("scorer_version"))?.let { it != jsString(head?.get("selection_version")) } ?: false
 
 /** v1's no-data text (message, then the hint), or null when the run has data. */
 fun noDataText(head: JsonObject?): String? {
@@ -110,10 +108,7 @@ fun problems(head: JsonObject?): List<String> {
     val out = mutableListOf<String>()
     providerHealth(head.o("provider_health"))?.let { out += it }
     val stale = s.int("stale_ohlc")
-    if (stale != 0L || s.truthy("spy_stale")) {
-        val bits = listOfNotNull(if (stale != 0L) "${fmtInt(stale)} tickers" else null, if (s.truthy("spy_stale")) "SPY" else null)
-        out += "Prices store behind (no bar of the latest session; last stored bars used): ${bits.joinToString(" + ")}."
-    }
+    if (stale != 0L) out += "Prices store behind (no bar of the latest session; last stored bars used): ${fmtInt(stale)} tickers."
     if (s.truthy("spy_behind"))
         out += "Prices behind: the 6-month RS is scored as of SPY's ${jsString(s["spy_behind"])} session (the store has no bar of the latest one)."
     if (s.truthy("ifrs_quality_unjudged"))

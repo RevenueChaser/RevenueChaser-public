@@ -17,7 +17,8 @@ LOGIN = "https://gateway.invalid/login"
 
 
 @pytest.fixture
-def view() -> dict:
+def view(monkeypatch) -> dict:
+    monkeypatch.setattr(control, "_this_year", lambda: NOW.year)
     nd = control_nd()
     nd["builds"] = {
         "prices": {"kind": "prices", "mode": "live", "built_at": "2026-10-30T02:04:00+00:00", "files": 3130, "changed": None,
@@ -68,6 +69,14 @@ def test_the_builds_say_the_mode_the_audit_and_the_owed_keys(view):
     prices, spine = got["rows"]
     assert (prices["file"], prices["audit_found"], prices["differs"], prices["owed"]) == ("prices.duckdb", "2 differ", True, "3")
     assert (spine["mode_note"], spine["parquet"], spine["audit"], spine["owed"]) == ("no mode on record", "no manifest yet", "no round yet", None)
+
+
+def test_a_build_and_its_audit_carry_amsterdam_time(view):
+    """#3011: the page says Amsterdam; a build at 12:25 read "11:25". Winter time, then summer time over midnight."""
+    prices = v2_parts.files_part(view)["builds"]["rows"][0]
+    assert (prices["built"], prices["audit_at"]) == ("2026-10-30 03:04", "2026-10-30 04:00")
+    assert control_render._when("2026-07-01T22:30:00+00:00") == "2026-07-02 00:30"
+    assert control_render._when(None) == "—"
 
 
 def test_a_build_step_says_each_folder_and_each_day_under_its_own_name(view):

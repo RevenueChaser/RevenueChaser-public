@@ -236,6 +236,7 @@ NOT_BUILT = "Not built yet: the ownership store serves no fund_debt_holding row 
 NO_DEBTS = "Total debt could not be read from the fundamentals store."
 NOTE = ("Registered funds only (SEC N-PORT), each fund's newest report of the "
         "quarter; a company counts its own issues and, through GLEIF, its subsidiaries' (via a parent). "
+        "Mortgage-backed securities are left out. "
         '"Convertible" is what the filer flagged; unflagged debt is not called straight. '
         "Total debt is the company's own, on the balance sheet nearest to the holdings: the sum of its filed "
         "debt lines (or the filing's own combined amount), or its debt note where marked \"note\"; \"—\" is no figure, "

@@ -33,6 +33,7 @@ import numpy as np
 from ..core import calendar, gex
 from ..core.gex_profile import cumulative_crossings, nearest_crossing
 from . import store_reads
+from .brier import target_day
 from .expected_move import trading_day_iv
 
 ORIGIN = "chain"
@@ -228,7 +229,6 @@ def raw(session: date, rows: list[dict] | None = None, prev_rows: list[dict] | N
             for r in er]}
 
     front = expiries[0]
-    target = calendar_target(session, expiries)
     raw_day = {
         "gex_levels": {"data": levels(strikes, spot, zero_gamma(live, spot, session))},
         "strike_exposure": strike_payload(strikes),
@@ -248,7 +248,7 @@ def raw(session: date, rows: list[dict] | None = None, prev_rows: list[dict] | N
                                      "call_volume": sum(_f(r.get("call_volume")) for r in rows),
                                      "put_volume": sum(_f(r.get("put_volume")) for r in rows)}]},
         "option_chain": _contracts(live, front),
-        "target_chain": _contracts(live, target) if target else {"data": []},
+        "target_chain": _contracts(live, date.fromisoformat(target_day(sess))),
         "skew_chains": {k: _contracts(live, e) for k, d in SKEW_DAYS.items()
                         if (e := _nearest_expiry(expiries, session, d)) is not None},
         "spot": {"source": SOURCE, "value": spot},
@@ -257,12 +257,6 @@ def raw(session: date, rows: list[dict] | None = None, prev_rows: list[dict] | N
         prev_session = _day(prev_rows[0]["session_date"]) if prev_rows[0].get("session_date") else session
         raw_day["strike_exposure_prev"] = strike_payload(_by_strike(_live(prev_rows, prev_session), STRIKE_FIELDS))
     return raw_day
-
-
-def calendar_target(session: date, expiries: list[date]) -> date | None:
-    """The expiry the week resolves on: the first Friday after ``session`` the chain lists, else the next expiry."""
-    fridays = [e for e in expiries if e.weekday() == 4]
-    return fridays[0] if fridays else (expiries[0] if expiries else None)
 
 
 def previous_rows(session: date) -> list[dict]:

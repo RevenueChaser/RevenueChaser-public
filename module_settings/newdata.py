@@ -16,7 +16,9 @@ counted from its newest ``source_as_of``; a weekly one is due within 8 days of i
 35. A ``skipped`` check (paused, day cap) does not reset the clock: the status comes from the newest other check. A
 dataset whose source publishes less often than the dataset is checked (FINRA's short interest, the SEC's
 fails-to-deliver: two releases a month; Yahoo's estimates: a company is asked weekly) is counted against its need's ``max_lag`` instead of one session, so a run
-that found nothing new is not late (``DatasetCard.lag_need``).
+that found nothing new is not late (``DatasetCard.lag_need``). A daily one whose source has days without a new filing
+(Congress trades, the ETF ownership ledger) is counted from its last good check, while its silence is no longer than
+``DatasetCard.quiet_days`` (#3152).
 """
 from __future__ import annotations
 
@@ -223,8 +225,13 @@ def _missed(cadence: str, check: dict, now: datetime, dataset: str | None = None
         return _missed_by_lag(need, check, now)
     # shortcut: an hourly dataset is counted in missed sessions like a daily one (a check holds only its day).
     if cadence in ("daily", "hourly"):
-        as_of = _day(check.get("source_as_of")) or _day(check.get("checked_on"))
+        card = api_screen.DATASETS.get(dataset)
+        source_day, quiet = _day(check.get("source_as_of")), card.quiet_days if card else None
+        as_of = (None if quiet else source_day) or _day(check.get("checked_on"))
         if as_of is None:
+            return 2
+        silent = (calendar._as_ny(now).date() - source_day).days if quiet and source_day else 0
+        if quiet and silent > 2 * quiet:
             return 2
         try:
             latest = calendar.latest_complete_session(now)
@@ -234,7 +241,7 @@ def _missed(cadence: str, check: dict, now: datetime, dataset: str | None = None
                 if d > latest:
                     break
                 n += 1
-            return n
+            return max(n, 1) if quiet and silent > quiet else n
         except ValueError:                       # past the calendar's table: no session to count (rule C)
             return 0
     limit = CYCLE_DAYS[cadence]
@@ -333,7 +340,8 @@ def status_of(dataset: str, last: dict | None, base: dict | None, cadence: str,
         # A failed run followed by skips (the hourly fetch-only pass) is still a failure, never "unchanged" (#2181).
         return "stale", "the last run failed", base
     missed = _missed(cadence, base, now, dataset)
-    unit = ("publication window" if dataset in LAG_NEED
+    card = api_screen.DATASETS.get(dataset)
+    unit = ("publication window" if dataset in LAG_NEED else "check or publication window" if card and card.quiet_days
             else "session" if cadence in ("daily", "hourly") else f"{cadence} cycle")
     held = f"; {HELD_BUILD_REASON}" if missed >= 1 and _held_build(last) else ""
     if missed >= 2:
@@ -741,6 +749,8 @@ def _serving_facts(now: datetime | None = None
             if kind == "prices" and "price_bar_daily" in names and now is not None:
                 tables["price_bar_daily"]["sessions"] = _cached_sample(
                     "price_bar_daily#sessions", now, lambda name, c=con: _session_counts(c))
+                tables["price_bar_daily"]["starts"] = _cached_sample(
+                    "price_bar_daily#starts", now, lambda name, c=con: _session_starts(c))
             if kind == "prices" and "wrds_price_diff" in names:
                 # The table keeps every report (one per comparison and ``as_of``); the card shows the newest.
                 cur = con.execute("SELECT * FROM wrds_price_diff "
@@ -909,8 +919,10 @@ def _my_universe_card(counts: dict | None) -> dict:
             "rule_text": {
                 "stocks": f"tier {' or '.join(rules.stock_tiers)}; "
                           f"{', '.join(rules.stock_types)}",
-                "etfs": f"AUM at or over ${rules.etf_aum_floor / 1e6:,.0f}M, or no AUM and a 20-session average "
-                        f"daily dollar volume at or over ${rules.etf_adv_floor / 1e6:,.0f}M"
+                "etfs": f"AUM at or over ${rules.etf_aum_floor / 1e6:,.0f}M, or a 20-session average daily dollar "
+                        f"volume at or over ${rules.etf_adv_floor / 1e6:,.0f}M, whatever the AUM; a fund already in "
+                        f"leaves only when its AUM is under ${rules.etf_aum_exit_floor / 1e6:,.0f}M and its volume "
+                        f"is under ${rules.etf_adv_exit_floor / 1e6:,.0f}M a day"
                         + ("; no ETN" if rules.exclude_etn else "") + ("; no CEF" if rules.exclude_cef else ""),
                 "delisted": "a delisted name never enters"},
             "manual": {"add": [{"ticker": r["ticker"], "reason": r["reason"]} for r in adds],
@@ -950,6 +962,18 @@ def _session_counts(con) -> dict[str, dict[str, int]]:
     5 Nov 2026, same 29 680 groups and same total of 39 186 044 either way -- 10.6 s and 8.0 s with the DISTINCT,
     2.0 s and 2.2 s without it.
     """
+    return _by_set(con, "price_bar_daily")
+
+
+def _session_starts(con) -> dict[str, dict[str, int]]:
+    """``{session: {set: names}}``: how many names have their first stored bar on each session. Summed up to a day it is
+    how many names could have a price that day, which is what the calendar measures the day against: a session of 2016
+    cannot hold the companies listed since (#3064)."""
+    return _by_set(con, "(SELECT security_id, min(session_date) AS session_date FROM price_bar_daily GROUP BY 1)")
+
+
+def _by_set(con, bars: str) -> dict[str, dict[str, int]]:
+    """The rows of ``bars`` (``security_id``, ``session_date``) counted by session and by the spine's tier set."""
     from revenuechaser.rcdata.build import base
     from revenuechaser.rcdata.build.prices import serving as prices_serving
     spine = serving.live_path("spine")
@@ -971,7 +995,7 @@ def _session_counts(con) -> dict[str, dict[str, int]]:
                     f"CASE WHEN tier = 'B' AND security_type IN ({fund}) THEN 'E' WHEN tier = 'B' THEN 'R' "
                     "ELSE tier END "
                     "AS s FROM rc_spine.security WHERE tier IN ('A', 'B', 'C', 'D')) "
-                    "SELECT b.session_date, coalesce(sets.s, '-'), count(*) FROM price_bar_daily b "
+                    f"SELECT b.session_date, coalesce(sets.s, '-'), count(*) FROM {bars} b "
                     "LEFT JOIN sets USING (security_id) GROUP BY 1, 2 ORDER BY 1, 2").fetchall()
             except duckdb.Error:
                 rows = None
@@ -981,7 +1005,7 @@ def _session_counts(con) -> dict[str, dict[str, int]]:
                 except duckdb.Error:            # already gone with the file: the connection is closed per render
                     pass
     if rows is None:
-        rows = con.execute("SELECT session_date, '-', count(*) FROM price_bar_daily "
+        rows = con.execute(f"SELECT session_date, '-', count(*) FROM {bars} b "
                            "GROUP BY 1 ORDER BY 1").fetchall()
     out: dict[str, dict[str, int]] = {}
     for day, key, n in rows:
@@ -1470,21 +1494,15 @@ def _cost(dataset: str, backfill_view: dict | None, used_today: dict[str, int] |
 
 # ── The cross-check table (A17-B, Karar 32-B) ────────────────────────────────────────────────────────────────
 
-#: The one comparison of the WRDS report the prices row shows: our closes against CRSP's, which is the field's
-#: second source. The other rows of that report are on the WRDS card itself.
-CROSS_COMPARISON = "crsp_vs_alpaca"
-CROSS_SECOND_SOURCE = "WRDS (CRSP and Compustat)"
+#: The one comparison of the WRDS report the prices row shows: Compustat's closes, which the boards show, against
+#: Alpaca's, the field's second source. The other rows of that report are on the WRDS card itself.
+CROSS_COMPARISON = "compustat_vs_alpaca"
+CROSS_SECOND_SOURCE = "Alpaca"
 #: Karar 32-B (avo, 29 Oct 2026): a real second source is looked for in two fields and no more.
 CROSS_FIELDS = ("prices", "interest rates")
 NO_SECOND_SOURCE = ("no second source is stored for this field yet: FRED is the only one that answers for it, so "
                     "a cross-check would compare the series with itself")
-NO_REPORT_YET = "the monthly WRDS comparison has not run yet, so there is nothing to compare against"
-#: Why the prices check is not a button press away: its second source is WRDS, which needs a person to log in and
-#: confirm Duo, so the run is attended and the queue cannot start it (``rcdata/build``'s ``attended`` flag). avo's
-#: A17-B allows a press to ask the live source; this is the field where that cannot apply, and saying so is better
-#: than a button that queues a run nothing will pick up.
-CROSS_ATTENDED = ("this check is written by the WRDS prices run, whose snapshot step runs from a terminal on the "
-                  "server, so the queue cannot finish it")
+NO_REPORT_YET = "the price comparison has not run yet, so there is nothing to compare against"
 
 
 def _diff_rows() -> list[dict]:
@@ -1502,15 +1520,14 @@ def cross_check(now: datetime, facts: dict, used_today: dict[str, int]) -> dict:
     """
     newest = next(iter(_diff_rows()), None)
     prices = {"field": "prices", "need": "prices.wrds_diff", "second_source": CROSS_SECOND_SOURCE, "provider": "wrds",
-              # No button: the snapshot step is still by hand (#1361 dropped only the Duo gate), so the
-              # command is shown instead of queueing work the hourly pass cannot finish.
-              "dataset": None, "attended": False, "command": ATTENDED_COMMANDS.get("wrds/prices"),
+              # No button: the whole prices build writes the comparison, so it has no run of its own to queue.
+              "dataset": None, "attended": False, "command": None,
               "calls": None, "remaining": _remaining("wrds", used_today), "as_of": None, "checked": None,
-              "differs": None, "worst": None, "why": NO_REPORT_YET, "cannot_queue": CROSS_ATTENDED}
+              "differs": None, "worst": None, "why": NO_REPORT_YET, "cannot_queue": None}
     if newest is not None:
         worst = newest.get("max_close_diff")
         prices.update({
-            "as_of": _day_text(newest.get("as_of")),
+            "as_of": _day_text(newest.get("last_session")),      # the last day compared, not the source files' date
             "checked": f'{_count(newest.get("sessions"))} sessions of {_count(newest.get("securities"))} names',
             "differs": newest.get("close_differs"),
             "worst": f"{worst:.3%}" if isinstance(worst, (int, float)) else None,
@@ -1660,6 +1677,7 @@ def collect(now: datetime | None = None) -> dict:
         # where each dataset sits, and every serving table's row count and newest day.
         "universe": (spine_counts or {}).get("universe_sets"),
         "sessions": (facts.get("price_bar_daily") or {}).get("sessions") or {},
+        "session_starts": (facts.get("price_bar_daily") or {}).get("starts") or {},
         "storage": _storage(),
         # How each kind's live file was last built, for the Serving builds card (#446 step 8).
         "builds": builds,

@@ -2,7 +2,7 @@
 window of the last 6 settled quarters.
 
 * A split between two quarters is not buying: the earlier quarter's shares and flows are divided by its quarter end's
-  split factor and its close multiplied by it, so Δ%, Streak, Net flow, % Out and Price Δ see one share basis.
+  split factor, so Δ%, Streak, Net flow and % Out see one share basis. The closes arrive on it (#2988).
 * ``core.ownership.split_factors_13f`` is the one split rule for 13F share counts (the board and Asymmetric Growth).
 * The board's quarter columns are the newest ``WINDOW_QUARTERS`` settled quarters plus any still arriving.
 
@@ -34,9 +34,10 @@ def _cells(payload, ticker="AAA"):
 
 # ── one share basis ──────────────────────────────────────────────────────────
 
-# A 10-for-1 split after Q1: Q1 was filed as 100 shares at a close of 100, Q2 as 1,000 shares at 10. Nobody traded.
+# A 10-for-1 split after Q1: Q1 was filed as 100 shares, Q2 as 1,000. Nobody traded. Q1's close of 100 is
+# 10 on today's basis, as ``prices.quarter_end_closes`` gives it.
 SPLIT_TOTALS = {"AAA": {Q1: _cell(100.0), Q2: _cell(1000.0, buy=0.0, sell=0.0)}}
-SPLIT_INPUTS = {"AAA": {"split_factor": {Q1: 0.1, Q2: 1.0}, "price": {Q1: 100.0, Q2: 10.0},
+SPLIT_INPUTS = {"AAA": {"split_factor": {Q1: 0.1, Q2: 1.0}, "price": {Q1: 10.0, Q2: 10.0},
                         "shares_outstanding": 4000.0}}
 
 
@@ -45,12 +46,21 @@ def test_a_split_between_two_quarters_is_not_read_as_buying():
     assert cells[f"sh_{Q1}"][1] == pytest.approx(1000.0)            # 100 as filed, ÷ 0.1 = today's 1,000
     assert cells[f"ch_{Q2}"][1] == pytest.approx(0.0)
     assert cells["streak"][1] == 0
-    assert cells["price_delta"][1] == pytest.approx(0.0)            # 100 × 0.1 = 10, then 10
+    assert cells["price_delta"][1] == pytest.approx(0.0)            # 10, then 10
     assert cells["pct_out"][1] == pytest.approx(25.0)               # 1,000 of 4,000
     # Without a factor (the prices store unreadable) the board shows the split as the old board did.
-    bare = _cells(report.board_payload(SPLIT_TOTALS, META, {"AAA": {"price": {Q1: 100.0, Q2: 10.0}}}))
+    bare = _cells(report.board_payload(SPLIT_TOTALS, META, {"AAA": {"price": SPLIT_INPUTS["AAA"]["price"]}}))
     assert bare[f"ch_{Q2}"][1] == pytest.approx(900.0)
-    assert bare["price_delta"][1] == pytest.approx(-90.0)
+    assert bare["price_delta"][1] == pytest.approx(0.0)
+
+
+def test_price_delta_is_the_change_of_the_closes_whatever_the_split_2988():
+    """NFLX read +419.6 % for a fall of 48 %: its closes of 133.91 and 69.58 are both after the split."""
+    for factor in (0.1, 1.0, 40.0):                                 # 10 for 1 (NFLX), none, 1 for 40
+        inputs = {"AAA": {"split_factor": {Q1: factor, Q2: 1.0}, "price": {Q1: 133.91, Q2: 69.58}}}
+        cells = _cells(report.board_payload(SPLIT_TOTALS, META, inputs))
+        assert cells["price_delta"][1] == pytest.approx(-48.04, abs=0.01)
+        assert report.chart_series("AAA", SPLIT_TOTALS["AAA"], inputs["AAA"])["price"] == [133.91, 69.58]
 
 
 def test_the_cell_says_what_was_filed():

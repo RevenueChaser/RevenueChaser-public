@@ -175,10 +175,9 @@ fun swingProblems(head: JsonObject?): List<String> {
     if (head == null) return emptyList()
     val s = head.obj("summary") ?: JsonObject(emptyMap())
     val stale = s.num("stale_ohlc")?.toLong() ?: 0L
-    val bits = listOfNotNull(if (stale != 0L) "${whole(s["stale_ohlc"])} tickers" else null, if (s.truthy("spy_stale")) "SPY" else null)
     return listOfNotNull(
         head.obj("provider_health")?.let(::providerHealth),
-        if (bits.isEmpty()) null else "Stale price cache (refetch failed, last cached bars used): ${bits.joinToString(" + ")}.",
+        if (stale == 0L) null else "Stale price cache (refetch failed, last cached bars used): ${whole(s["stale_ohlc"])} tickers.",
         if (!s.truthy("spy_missing")) null
         else "SPY has no bar of the latest session: the RS rating and Weinstein's relative-strength rule are unknown, so no name passes Weinstein on this Fetch.",
     )

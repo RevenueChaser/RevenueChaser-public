@@ -259,11 +259,13 @@ tr:last-child td{ border-bottom:0; }
   <p class="foot">{{ week_gamma.rule }}</p>
 </section>{% endif %}
 
-<!-- 6. Trade structures: report structures priced on the target Friday, each a card with its legs -->
-{% if structures or iron_butterfly or iron_butterfly_na or historical.structures %}<section class="card" aria-labelledby="h-tr" id="g6">
+<!-- 6. Trade structures: report structures priced on the target expiry, each a card with its legs -->
+{% if structures or structures_na or iron_butterfly or iron_butterfly_na or historical.structures %}<section class="card" aria-labelledby="h-tr" id="g6">
   <div class="row"><h2 id="h-tr">Trade structures{% if structures %} ({{ structures.expiry }}){% endif %}</h2><span class="chip">{{ structures.label if structures else "report structure · not advice" }}</span></div>
   {% if historical.structures %}
-  <p class="note">n/a (historical): The target Friday's option chain was fetched in a later session than this day, so no structure is priced.</p>
+  <p class="note">n/a (historical): The target expiry's option chain was fetched in a later session than this day, so no structure is priced.</p>
+  {% elif structures_na %}
+  <p class="note">{{ structures_na }}</p>
   {% elif structures %}
   {% for r in structures.rows %}<div class="trade">
     <div class="row"><b>{{ r.name }}</b><span class="lbl">{{ r.family }}</span></div>
@@ -324,15 +326,15 @@ tr:last-child td{ border-bottom:0; }
   <div class="band green">
     <h3>Absorption Band <span class="sub">(positive gamma — dealers trade against the move)</span></h3>
     <div class="big">{{ gex_envelope.absorption.range }}</div>
-    <div>Net GEX {{ gex_envelope.absorption.net_gex }} &middot; {{ gex_envelope.absorption.per_25pt }} hedge per 25 pt</div>
+    <div>Net GEX {{ gex_envelope.absorption.net_gex }} &middot; {{ gex_envelope.absorption.per_25pt }} hedge per 25 pt{% if gex_envelope.absorption.edge_note %} &middot; {{ gex_envelope.absorption.edge_note }}{% endif %}</div>
   </div>
   <div class="band red">
     <h3>Air Gap <span class="sub">(negative gamma — dealers trade with the move)</span></h3>
     <div class="big">{{ gex_envelope.air_gap.range }}</div>
-    <div>Net GEX {{ gex_envelope.air_gap.net_gex }} &middot; {{ gex_envelope.air_gap.per_25pt }} hedge per 25 pt</div>
+    <div>Net GEX {{ gex_envelope.air_gap.net_gex }} &middot; {{ gex_envelope.air_gap.per_25pt }} hedge per 25 pt{% if gex_envelope.air_gap.edge_note %} &middot; {{ gex_envelope.air_gap.edge_note }}{% endif %}</div>
   </div>
 </div>
-<div class="at-glance" style="margin:10px 0 0"><span class="muted">Zero crossing (approx. gamma flip):</span> {{ gex_envelope.zero_crossing }}</div>
+<div class="at-glance" style="margin:10px 0 0"><span class="muted">Zero crossing within 5 % of the index:</span> {{ gex_envelope.zero_crossing }}</div>
 <div class="muted" style="margin:6px 0 0">Hedge per 25 pt = band Net GEX &times; (25 / spot &times; 100 %), the reports' formula; both in UW units, not dollars.</div>
 </div>
 
@@ -368,15 +370,15 @@ tr:last-child td{ border-bottom:0; }
 <div class="box summary-card">
   <div class="head">
     <span class="title">{{ card.title }}</span><span class="tag">{{ card.tag }}</span>
-    {% if card.get('delta') is not none %}<span class="delta {% if card['delta'] > 0 %}pos{% elif card['delta'] < 0 %}neg{% else %}flat{% endif %}" title="vs previous report">{% if card['delta'] > 0 %}+{% endif %}{{ card['delta'] }}</span>{% endif %}
+    {% if card.get('delta') is not none %}<span class="delta {% if card['delta'] > 0 %}pos{% elif card['delta'] < 0 %}neg{% else %}flat{% endif %}" title="vs previous report">{{ card['delta_text'] }}</span>{% endif %}
     <span class="pill {{ card.signal.tone }}">{{ card.signal.label }}</span>
   </div>
   <div class="narrative">{{ card.narrative }}</div>
   <table class="stack">
-    <thead><tr><th>Metric</th><th>Current</th><th>1D Δ / 1W Δ</th><th>Context</th></tr></thead>
+    <thead><tr><th>Metric</th><th>Current</th><th>1D Δ · 1W Δ</th><th>Context</th></tr></thead>
     <tbody>
-    {% for label, value, note in card.rows %}<tr><td data-label="Metric">{{ label }}</td><td data-label="Current">{{ value }}</td>
-      <td data-label="1D Δ / 1W Δ">{% if card.get('delta_1d') is not none or card.get('delta_1w') is not none %}<span class="delta {% if (card.delta_1d or 0) > 0 or (card.delta_1w or 0) > 0 %}pos{% elif (card.delta_1d or 0) < 0 or (card.delta_1w or 0) < 0 %}neg{% else %}flat{% endif %}">{{ '%+.1f'|format(card.delta_1d) if card.delta_1d is not none else '—' }} / {{ '%+.1f'|format(card.delta_1w) if card.delta_1w is not none else '—' }}</span>{% else %}—{% endif %}</td><td data-label="Context">{{ note }}</td></tr>
+    {% for label, value, note in card.rows %}{% set moved = card.moved[loop.index0] %}<tr><td data-label="Metric">{{ label }}</td><td data-label="Current">{{ value }}</td>
+      <td data-label="1D Δ · 1W Δ">{% for m in moved %}<span class="delta {{ m.tone or 'flat' }}">{{ m.t }}</span>{% if not loop.last %} · {% endif %}{% endfor %}</td><td data-label="Context">{{ note }}</td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -459,7 +461,7 @@ tr:last-child td{ border-bottom:0; }
   {% if vix_greeks %}<tr><td data-label="Metric">VIX option book</td><td data-label="Value">net vanna {{ vix_greeks.net_vanna | fmtnum('{:+,.0f}') }} · net charm {{ vix_greeks.net_charm | fmtnum('{:+,.0f}') }}{% if vix_greeks.expiries %} ({{ vix_greeks.expiries }} expiries){% endif %}</td><td data-label="Meaning">VIX's own dealer book. Only its vanna and charm are published by this provider, so its gamma levels are not shown.</td></tr>{% endif %}
   {% if iv_rank %}<tr><td data-label="Metric">IV Rank (1Y)</td><td data-label="Value">{{ "n/a (historical)" if historical.iv_rank else (iv_rank.iv_rank_1y | fmtnum('{:,.1f}%')) }}</td><td data-label="Meaning">Where today's IV sits vs the past year; low = cheap options.</td></tr>{% endif %}
   {% if skew %}<tr><td data-label="Metric">Skew (25Δ put − call IV)</td><td data-label="Value">{% if historical.skew %}n/a (historical){% else %}{{ skew.get('put_bias_0dte') | fmtnum('{:.1%}') }} (0DTE) · {{ skew.put_bias_1m | fmtnum('{:.1%}') }} (1M) · {{ skew.put_bias_3m | fmtnum('{:.1%}') }} (3M){% endif %}</td><td data-label="Meaning">Cost of downside protection vs upside bets. {{ skew.note }}</td></tr>{% endif %}
-  {% if realized_vol %}<tr><td data-label="Metric">Realized vs Implied</td><td data-label="Value">{% if historical.realized_vol %}n/a (historical){% else %}IV {{ realized_vol.implied_volatility | fmtnum('{:.1%}') }} · RV {{ realized_vol.realized_volatility | fmtnum('{:.1%}') }}{% endif %}</td><td data-label="Meaning">VRP posture: IV premium over realized = vol selling gets paid.</td></tr>{% endif %}
+  {% if realized_vol %}<tr><td data-label="Metric">Realized vs Implied</td><td data-label="Value">{% if historical.realized_vol %}n/a (historical){% else %}IV {{ realized_vol.implied_volatility | fmtnum('{:.1%}') }}{% if realized_vol.date %} (quoted {{ realized_vol.date }}){% endif %} · RV {{ realized_vol.realized_volatility | fmtnum('{:.1%}') }}{% if realized_vol.date %} (the 30 days after it){% endif %}{% endif %}</td><td data-label="Meaning">VRP posture: IV premium over realized = vol selling gets paid.</td></tr>{% endif %}
   {% if vrp %}<tr><td data-label="Metric">Variance Risk Premium</td><td data-label="Value">{% if historical.vrp %}n/a (historical){% else %}{{ vrp.risk_premium | fmtnum('{:.2%}') }} (rank {{ vrp.rank | fmtnum('{:,.2f}') }}){% endif %}</td><td data-label="Meaning">Compensation for holding short vol; higher = richer sellers.</td></tr>{% endif %}
   </tbody>
 </table>
@@ -480,7 +482,7 @@ tr:last-child td{ border-bottom:0; }
 <table class="stack">
   <thead><tr><th>Expiry</th><th>DTE</th><th>IV</th><th>Implied move</th></tr></thead>
   <tbody>
-  {% for v in vol_term %}<tr><td data-label="Expiry">{{ v.expiry }}</td><td data-label="DTE">{{ v.dte if v.dte is not none else "N/A" }}</td><td data-label="IV">{{ v.volatility }}</td><td data-label="Implied move">{{ v.implied_move_perc }}</td></tr>{% endfor %}
+  {% for v in vol_term %}<tr><td data-label="Expiry">{{ v.expiry }}</td><td data-label="DTE">{{ v.dte }}</td><td data-label="IV">{{ v.volatility }}</td><td data-label="Implied move">{{ v.implied_move_perc }}</td></tr>{% endfor %}
   </tbody>
 </table>
 {% else %}
@@ -498,7 +500,7 @@ tr:last-child td{ border-bottom:0; }
   <thead><tr><th>Expiry (session)</th><th>Net gamma</th><th>Hedge per 50 pt</th><th>Net charm</th><th>Net vanna</th><th>Effect</th></tr></thead>
   <tbody>{% for r in session_flow %}<tr><td data-label="Expiry (session)">{{ r.expiry }}</td><td data-label="Net gamma">{{ r.net_gex }}</td><td data-label="Hedge per 50 pt">{{ r.hedge_50pt }}</td><td data-label="Net charm">{{ r.net_charm }}</td><td data-label="Net vanna">{{ r.net_vanna }}</td><td data-label="Effect">{{ r.effect }}</td></tr>{% endfor %}</tbody>
 </table>
-<div class="box-note">Each session's expiring book through the target Friday ({{ 'ThetaData chain' if from_chain else 'UW greek exposure' }} by expiry). Charm sign caveat applies. Expiring open interest is not shown yet.</div>
+<div class="box-note">Each session's expiring book through the target day ({{ 'ThetaData chain' if from_chain else 'UW greek exposure' }} by expiry). Charm sign caveat applies. Expiring open interest is not shown yet.</div>
 </div>
 {% endif %}
 
@@ -516,10 +518,8 @@ tr:last-child td{ border-bottom:0; }
 <table class="stack">
   <thead><tr><th>Metric</th><th>Value</th></tr></thead>
   <tbody>
-    <tr><td data-label="Metric">Put/Call Volume</td><td data-label="Value">{{ options_volume.pc_ratio|round(2) if options_volume.pc_ratio is not none else "N/A" }}</td></tr>
-    <tr><td data-label="Metric">Call Volume / Put Volume</td><td data-label="Value">{{ options_volume.call_volume }} / {{ options_volume.put_volume }}</td></tr>
-    <tr><td data-label="Metric">Net Call Premium</td><td data-label="Value">{{ options_volume.net_call_premium }}</td></tr>
-    <tr><td data-label="Metric">Net Put Premium</td><td data-label="Value">{{ options_volume.net_put_premium }}</td></tr>
+    {% for label, value in options_volume %}<tr><td data-label="Metric">{{ label }}</td><td data-label="Value">{{ value }}</td></tr>
+    {% endfor %}
   </tbody>
 </table>
 {% else %}
@@ -618,16 +618,16 @@ tr:last-child td{ border-bottom:0; }
 <h2>CFTC COT — E-mini S&amp;P 500 (TFF)</h2>
 {% if cftc %}
 <div class="at-glance" style="margin-top:0"><span class="muted">What it tells you —</span> how big players (asset managers, leveraged funds, dealers) are positioned; weekly-delayed but regular.</div>
-<div class="note">Report date {{ cftc.report_date or "n/a" }} · Open interest {{ cftc.open_interest or "n/a" }}{% if store_labels.cftc %} · {{ store_labels.cftc }}{% endif %}</div>
+<div class="note">Report date {{ cftc.report_date or "n/a" }} · Open interest {{ cftc.open_interest | fmtnum }}{% if store_labels.cftc %} · {{ store_labels.cftc }}{% endif %}</div>
 <table class="stack">
-  <thead><tr><th>Group</th><th>Long</th><th>Short</th><th>Net</th><th>Weekly Δ</th></tr></thead>
+  <thead><tr><th>Group</th><th>Long</th><th>Short</th><th>Net</th><th>Weekly Δ long</th></tr></thead>
   <tbody>
   {% for c in cftc.rows %}
   <tr><td data-label="Group">{{ c.group }}</td>
     <td data-label="Long">{{ c.long|fmtnum('{:,.0f}') }}</td>
     <td data-label="Short">{{ c.short|fmtnum('{:,.0f}') }}</td>
     <td data-label="Net" class="pos-neg {{ 'pos' if (c.net or 0) >= 0 else 'neg' }}">{{ c.net|fmtnum('{:+,.0f}') }}</td>
-    <td data-label="Weekly Δ">{% if cftc.change_gap and c.change is none %}n/a (gap){% else %}{{ c.change|fmtnum('{:+,.0f}') }}{% endif %}</td></tr>
+    <td data-label="Weekly Δ long">{% if cftc.change_gap and c.change is none %}n/a (gap){% else %}{{ c.change|fmtnum('{:+,.0f}') }}{% endif %}</td></tr>
   {% endfor %}
   </tbody>
 </table>
@@ -638,22 +638,22 @@ tr:last-child td{ border-bottom:0; }
 <h2>Net Delta — Weekly Trend</h2>
 <div class="at-glance" style="margin-top:0"><span class="muted">What it tells you —</span> one week's hedging
 direction can mislead; the trend only shows over consecutive weeks. This is the summed call and put delta across
-every expiry, at each Friday close.</div>
+every expiry, at each week's last close.</div>
 {% if net_delta_trend.rows %}
 <table class="stack">
-  <thead><tr><th>Friday close</th><th>Call + put delta</th></tr></thead>
+  <thead><tr><th>Week's close</th><th>Call + put delta</th></tr></thead>
   <tbody>
   {% for r in net_delta_trend.rows %}
-  <tr><td data-label="Friday close">{{ r.date }}</td><td data-label="Call + put delta">{{ r.net_delta | fmtnum('{:,.0f}') }}</td></tr>
+  <tr><td data-label="Week's close">{{ r.date }}</td><td data-label="Call + put delta">{{ r.net_delta | fmtnum('{:,.0f}') }}</td></tr>
   {% endfor %}
   </tbody>
 </table>
 <div class="note">{{ net_delta_trend.have }} of {{ net_delta_trend.want }} weekly closes stored
 {%- if net_delta_trend.direction %}; over this window the total went <b>{{ net_delta_trend.direction }}</b>{% endif %}.
 The board keeps one row per rendered day and the provider does not serve old days, so the table fills forward one
-Friday a week.</div>
+row a week.</div>
 {% else %}
-<div class="note">No Friday close stored before this day yet, so there is no weekly trend to show.</div>
+<div class="note">No weekly close stored before this day yet, so there is no weekly trend to show.</div>
 {% endif %}
 
 <h2>Level Migration vs Prior Snapshot</h2>
@@ -689,7 +689,7 @@ Friday a week.</div>
 <details class="card collapsible group" id="g11">
 <summary><h2 class="sum-h">11 · Calendar and reference</h2></summary>
 <div class="box-inner">
-{% if vol_calendar %}<h3 style="margin:0 0 8px">Volatility calendar to the target Friday</h3>
+{% if vol_calendar %}<h3 style="margin:0 0 8px">Volatility calendar to the target day</h3>
 <table class="stack">
   <thead><tr><th>When (Amsterdam)</th><th>Event</th><th>Prior</th><th>Forecast</th></tr></thead>
   <tbody>{% for e in vol_calendar %}<tr><td data-label="When (Amsterdam)">{{ e.local }}</td><td data-label="Event">{% if e.high_impact %}<b>{{ e.event }}</b> <span class="flow-badge flow-amber">high impact</span>{% else %}{{ e.event }}{% endif %}</td><td data-label="Prior">{{ e.prev or "" }}</td><td data-label="Forecast">{{ e.forecast or "" }}</td></tr>{% endfor %}</tbody>

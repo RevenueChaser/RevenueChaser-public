@@ -109,16 +109,17 @@ def _session_over(ny: datetime, asof: date, now: datetime | None) -> bool:
 def hourly_closes(payload, asof: str, candles, now: datetime | None = None) -> dict | None:
     """The target week's report-time closes as SPX-equivalent levels, oldest first; None without a ratio.
 
-    The week is the one the record resolves on (``brier.target_friday``): from its Monday, so a Friday's own closes
-    never count, and nothing after ``asof``. A bar ending after ``now`` (still forming) is left out.
+    The week is the one the record resolves on (``brier.target_day``): from its Monday, so the closes of a
+    week's last session never count, and nothing after ``asof``. A bar ending after ``now`` (still forming) is left out.
     """
-    from .brier import target_friday
+    from .brier import target_day
 
     bars = _bars(payload)
     ratio = spx_ratio(bars, candles)
     if not bars or ratio is None:
         return None
-    monday = date.fromisoformat(target_friday(asof)) - timedelta(days=4)
+    target = date.fromisoformat(target_day(asof))
+    monday = target - timedelta(days=target.weekday())
     last = date.fromisoformat(asof)   # a re-built past day never sees a later session's closes
     last_of_day: dict = {}
     for when, _c in bars:

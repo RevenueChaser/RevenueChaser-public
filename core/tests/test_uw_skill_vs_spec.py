@@ -1,104 +1,54 @@
-"""Drift guard: every Unusual Whales endpoint RevenueChaser calls must exist in the OpenAPI spec.
-
-- ``docs/openapi.yaml``          — authoritative Unusual Whales API export (paths:).
-- ``core/providers/unusual_whales.py``,
-  ``core/index_registry.py``,
-  ``module_spx_gamma/snapshot.py`` — the code that actually calls the API.
-
-The three checks against the agent's UW skill (``SKILL.md``, which lives outside this repo) were removed: CI never
-has that file, so they skipped on every run and guarded nothing (#2246 xs3-35-I3). Pure file reads — no network, no
-provider imports, so this runs anywhere the repo does.
+"""Drift guard: every Unusual Whales endpoint the code writes out must exist in ``docs/openapi.yaml``, the vendor's API
+description. The paths are read from the code itself (#3060: a list typed by hand lacked six of them). Pure file reads:
+no network and no provider import. A path built from a name at run time (``/stock/{ticker}/{name}`` in
+``rcdata/build/options/uw.py``) is only checked for its shape.
 """
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
-_FILE = Path(__file__).resolve()
-RC_ROOT = _FILE.parents[2]          # revenuechaser/
+RC_ROOT = Path(__file__).resolve().parents[2]
 SPEC = RC_ROOT / "docs" / "openapi.yaml"
+#: The files that call the API: the client, the SPX Gamma snapshot, the fund holdings and every ``uw*`` source.
+SOURCES = sorted({RC_ROOT / "core/providers/unusual_whales.py", RC_ROOT / "module_spx_gamma/snapshot.py",
+                  RC_ROOT / "rcdata/build/spine/etf_holdings.py", *(RC_ROOT / "rcdata/build").rglob("uw*.py")})
 
 
-# Endpoint templates referenced by RevenueChaser source today, in canonical spec
-# form (/api prefix, {param} braces). Mirrors: the UW provider's call sites
-# (core/providers/unusual_whales.py), the index registry
-# (core/index_registry.py) and the SPX-gamma snapshot / client
-# (module_spx_gamma/snapshot.py). Each entry is checked against the spec below.
-RC_ENDPOINTS = (
-    # Calendar & earnings history (calendar_day_raw / earnings_data / earnings_history)
-    "/api/earnings/premarket",
-    "/api/earnings/afterhours",
-    "/api/earnings/{ticker}",
-    # Screener + ticker directory (screener_batch / screener_stocks / index registry)
-    "/api/screener/stocks",
-    "/api/stock-directory/ticker-exchanges",
-    # Fundamentals (financials / income / balance / cash-flow)
-    "/api/stock/{ticker}/financials",
-    "/api/stock/{ticker}/income-statements",
-    "/api/stock/{ticker}/balance-sheets",
-    "/api/stock/{ticker}/cash-flows",
-    # Flow (flow_recent / aggregate_flow / flow_per_expiry / spx flow-per-strike)
-    "/api/stock/{ticker}/flow-recent",
-    "/api/stock/{ticker}/flow-per-expiry",
-    "/api/stock/{ticker}/flow-per-strike",
-    # Dark pool
-    "/api/darkpool/{ticker}",
-    # Market
-    "/api/market/oi-change",
-    # Greeks & GEX (greeks / gex_levels / greek_exposure* / spot_exposures_by_strike)
-    "/api/stock/{ticker}/greeks",
-    "/api/stock/{ticker}/gex-levels",
-    "/api/stock/{ticker}/greek-exposure",
-    "/api/stock/{ticker}/greek-exposure/strike",
-    "/api/stock/{ticker}/greek-exposure/expiry",
-    "/api/stock/{ticker}/greek-exposure/strike-expiry",
-    "/api/stock/{ticker}/spot-exposures/strike",
-    # OI / IV / volume (oi_per_expiry / iv_rank / options_volume)
-    "/api/stock/{ticker}/oi-per-expiry",
-    "/api/stock/{ticker}/iv-rank",
-    "/api/stock/{ticker}/options-volume",
-    # Option tape & chains (option_trades / flow_alerts / option-contracts / expiry-breakdown)
-    "/api/option-trades",
-    "/api/option-trades/flow-alerts",
-    "/api/stock/{ticker}/option-contracts",
-    "/api/stock/{ticker}/expiry-breakdown",
-    # SPX-gamma extras (interpolated_iv / max-pain / volatility*)
-    "/api/stock/{ticker}/interpolated-iv",
-    "/api/stock/{ticker}/max-pain",
-    "/api/stock/{ticker}/volatility/term-structure",
-    "/api/stock/{ticker}/volatility/realized",
-    "/api/stock/{ticker}/volatility/variance-risk-premium",
-    # Shorts / insider / 13F ownership / ETF holdings
-    "/api/short_screener",
-    "/api/shorts/{ticker}/interest-float/v2",
-    "/api/insider/{ticker}",
-    "/api/institution/{ticker}/ownership",
-    "/api/etfs/{ticker}/holdings",
-    # Price / info (ohlc / info)
-    "/api/stock/{ticker}/ohlc/{candle_size}",
-    "/api/stock/{ticker}/info",
-)
-
-_SPEC_PATH_RE = re.compile(r"^  (/api/\S+):\s*$")
+def _spec_paths() -> list[list[str]]:
+    paths = re.findall(r"^  /api/(\S+):\s*$", SPEC.read_text(encoding="utf-8"), re.M)
+    return [re.sub(r"\{[^}]*\}", "{}", p).split("/") for p in paths]
 
 
-def _spec_paths() -> set[str]:
-    assert SPEC.exists(), f"spec not found: {SPEC}"
-    found = set()
-    for line in SPEC.read_text(encoding="utf-8").splitlines():
-        m = _SPEC_PATH_RE.match(line)
-        if m:
-            found.add(m.group(1))
-    return found
+def _called(source: Path, roots: set[str]) -> set[str]:
+    """The endpoint paths a file writes out, without ``/api``, every filled-in part as ``{}``."""
+    out, inner = set(), set()
+    for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.JoinedStr):
+            inner |= {id(v) for v in node.values}
+            text = "".join(v.value if isinstance(v, ast.Constant) else "{}" for v in node.values)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in inner:
+            text = node.value
+        else:
+            continue
+        path = re.sub(r"\{[^}]*\}", "{}", text).removeprefix("/api")
+        if re.fullmatch(r"(/[\w{}-]+)+", path) and path.split("/")[1] in roots:
+            out.add(path)
+    return out
 
 
-def test_rc_endpoints_all_exist_in_spec():
+def _in_spec(path: str, spec: list[list[str]]) -> bool:
+    parts = path.strip("/").split("/")
+    return any(len(s) == len(parts) and all(a == b or "{}" in (a, b) for a, b in zip(s, parts)) for s in spec)
+
+
+def test_every_endpoint_the_code_writes_out_exists_in_the_spec():
     spec = _spec_paths()
-    assert spec, "no /api paths parsed from the spec — extraction may be broken"
-    assert len(spec) >= 200, f"expected ~207 spec paths, parsed {len(spec)}"
-    missing = [e for e in RC_ENDPOINTS if e not in spec]
-    assert not missing, (
-        "RevenueChaser calls endpoints that are not in docs/openapi.yaml:\n  "
-        + "\n  ".join(missing)
-    )
-
+    assert len(spec) >= 200, f"expected about 207 spec paths, parsed {len(spec)}"
+    roots = {s[0] for s in spec}
+    called = {(p, s.relative_to(RC_ROOT).as_posix()) for s in SOURCES for p in _called(s, roots)}
+    assert {p for p, _ in called} >= {"/option-contract/{}/flow", "/stock/{}/greek-flow", "/screener/option-contracts",
+                                      "/stock/{}/spot-exposures/expiry-strike"}, "the search misses known calls"
+    missing = sorted(c for c in called if not _in_spec(c[0], spec))
+    assert not missing, f"endpoints that are not in docs/openapi.yaml: {missing}"

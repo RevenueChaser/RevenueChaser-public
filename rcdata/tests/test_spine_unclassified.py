@@ -103,7 +103,7 @@ def no_cna_gics(monkeypatch):
     monkeypatch.setattr(fx, "HGIC", [g for g in fx.HGIC if g["gvkey"] != "002968"])
 
 
-def test_the_build_gives_a_linked_name_with_no_gics_its_sic_sector(no_cna_gics, built_with):
+def test_the_build_leaves_a_linked_name_whose_sic_code_is_not_in_the_table_unclassified(no_cna_gics, built_with):
     built_with("002968", "6331")                        # CNA, with its GICS row taken away: insurance carriers
     built = _sec("CNA")
     assert (built["sector"], built["gics_source"]) == (UNCLASSIFIED, None)   # 6331 is not in the table
