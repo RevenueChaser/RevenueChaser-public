@@ -112,6 +112,28 @@ def test_the_charts_hold_v1s_figures(served, name):
     assert [b["title"] for d in drawn for b in d["bars"]] == [b["title"] for b in (week or {"bars": []})["bars"]]
 
 
+def test_no_edge_of_a_drawing_is_called_a_level(served):
+    """#3065: the map's legend gave the axis ends as the ends of a zone, and a band ended at the sum's own window."""
+    for day in (rows.DAY, rows.CHAIN_DAY.isoformat()):
+        body = _get(f"?day={day}")
+        (level_map,), (env,) = _blocks(body, "map"), _blocks(body, "cumulative")
+        flip = f"{level_map['zones'][0]['lo']:,.0f}"
+        assert [z["said"] for z in level_map["zones"][:2]] == [f"above {flip}", f"below {flip}"]
+        assert not {x["value"] for x in env["levels"] if x["label"] != "Zero crossing"} & {env["strikes"][0], env["strikes"][-1]}
+        page = json.dumps(body, ensure_ascii=False)
+        assert "of the window of 5 % around the index, not a level" in page
+        assert "Zero crossing within 5 % of the index:" in page and "approx. gamma flip" not in page
+
+
+def test_the_tables_write_numbers_not_raw_values(served):
+    """#3065: options volume read "1878948.0", the premium "None", days to expiry "4.0", the open interest "2648405.0"."""
+    uw, chain = (json.dumps(_get(f"?day={d}")["groups"], ensure_ascii=False) for d in (rows.DAY, rows.CHAIN_DAY.isoformat()))
+    assert all(t in uw for t in ('"1,200,500 / 1,500,300"', '"-15,000,000"', "Open interest 2,100,400", '"Weekly Δ long"'))
+    assert chain.count('"n/a (not in the ThetaData chain)"') == 2
+    for page in (uw, chain):
+        assert not re.search(r'"(None|\d+\.0)"', page)
+
+
 def test_a_bar_past_the_cap_is_marked_as_v1_marks_it(served):
     bars, = _blocks(_get(), "tornado")
     past = [t for v, t in zip(bars["values"], bars["texts"]) if abs(v) > bars["range"] / 1.15]

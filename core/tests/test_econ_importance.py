@@ -23,6 +23,7 @@ from revenuechaser.core import econ_importance as ei
     ("FOMC rate decision", "fomc"),
     ("Fed interest rate decision", "report"),
     ("Fed Chair speaks", "fed-speaker"),
+    ("Fed Chairman speaks", "fed-speaker"),
     # TradingView's and the Fed's own names (#1433): payrolls is "Non Farm Payrolls", the chair a Board speech.
     ("Non Farm Payrolls", "report"),
     ("Speech - Chair Jerome H. Powell", "fed-speaker"),
@@ -46,6 +47,7 @@ def test_high(event, kind):
     ("Housing starts", "report"),
     ("Fed President Musalem speaks", "fed-speaker"),
     ("Fed Vice Chair speaks", "fed-speaker"),
+    ("Fed Vice Chairman speaks", "fed-speaker"),
 ])
 def test_medium(event, kind):
     assert ei.importance(event, kind) == 2
