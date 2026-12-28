@@ -94,10 +94,13 @@ def test_max_pain_is_the_strike_that_pays_holders_least():
                                {"strike": 80.0, "call_oi": 0, "put_oi": 0}]) == 90.0
 
 
-def test_contracts_carry_the_mean_delta_and_no_quote():
-    chain = chain_day.raw(SESSION, ROWS)["target_chain"]["data"]
-    call = next(c for c in chain if c["option_symbol"].endswith("C06900000"))
-    assert call["delta"] == pytest.approx(0.5) and call["open_interest"] == 500
+def test_contracts_carry_the_delta_of_their_own_volatility_and_no_quote():
+    """#3115: 800 of the 1,000 contracts at 6,800 have no greeks, so the stored delta sum over all of them read 0.1."""
+    rows = [*ROWS[:2], row(NEXT, 6800.0, 1000, 1000, 4e9, -4e9, call_delta=0.5 * 200 * 100, put_delta=-0.5 * 200 * 100), *ROWS[3:]]
+    chain = chain_day.raw(SESSION, rows)["target_chain"]["data"]
+    call, put = (next(c for c in chain if c["option_symbol"].endswith(k)) for k in ("C06800000", "P06800000"))
+    assert (call["delta"], put["delta"]) == (pytest.approx(0.5, abs=0.02), pytest.approx(-0.5, abs=0.02))
+    assert call["open_interest"] == 1000
     assert "nbbo_bid" not in call, "no quote on this table: the price is modeled"
 
 
