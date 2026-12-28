@@ -1498,14 +1498,16 @@ def _news_headlines_pass(rid: str) -> dict | None:
     got = headlines.fetch(names, run_id=rid)
     health = None
     if got["error"]:
-        ledger.add_note(f"News headlines not fetched: {got['error']}")
+        kept = f" ({got['stored']} new stored before that)" if got["stored"] else ""
+        ledger.add_note(f"News headlines not fetched: {got['error']}{kept}")
         # The board says so too, or a down gateway would pass for a quiet news day. A name IBKR does not know is
         # only a note: it is the same names every run, and a banner on every Fetch would be noise.
         asked = max(1, got["tickers"])
-        health = {"provider": "ibkr", "calls": asked, "failed": asked,
+        lost = max(1, asked - got.get("answered", 0))        # a pass that stopped half way kept what had answered
+        health = {"provider": "ibkr", "calls": asked, "failed": lost,
                   "auth_error": None,
                   "failures": [{"endpoint": "headlines", "error": got["error"]}],
-                  "message": f"{GAPS}: {asked} of {asked} Interactive Brokers calls failed "
+                  "message": f"{GAPS}: {lost} of {asked} Interactive Brokers calls failed "
                              f"(headlines: {got['error']}). The board may be incomplete — run Fetch again later."}
     else:
         skipped = f"; not known to IBKR: {', '.join(got['skipped'])}" if got["skipped"] else ""

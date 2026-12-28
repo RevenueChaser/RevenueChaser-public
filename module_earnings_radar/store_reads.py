@@ -40,7 +40,7 @@ import logging
 import math
 from datetime import date, timedelta
 
-from revenuechaser.core import calendar, fundamentals_layer, ownership
+from revenuechaser.core import calendar, fundamentals_layer, ownership, spine_reads
 from revenuechaser.core.rotation_reference import MACRO_SERIES
 from revenuechaser.module_earnings_radar import financials
 from revenuechaser.rcdata import read
@@ -393,6 +393,17 @@ def company_names(tickers) -> dict[str, str]:
         return {r["ticker"]: r["name"] for r in read.identity(tickers) if r.get("name")}
     except Exception as exc:                                  # noqa: BLE001 - a display column; the cards stand
         logger.warning("earnings company names read failed: %s: %s", type(exc).__name__, exc)
+        return {}
+
+
+def market_caps(tickers) -> dict[str, float]:
+    """``{ticker: market cap}`` from the prices store (#2915): the issuer's, every listed class together, as the
+    universe has it (``core/universe.py``). A ticker without a current one has no key; ``{}`` when the store cannot be
+    read, and the board shows "—". Display and ledger only, no score or gate reads it."""
+    try:
+        return {t: float(r["issuer_market_cap"]) for t, r in spine_reads.latest_market(tickers).items() if r.get("issuer_market_cap")}
+    except Exception as exc:                                  # noqa: BLE001 - a display column; the cards stand
+        logger.warning("earnings market caps read failed: %s: %s", type(exc).__name__, exc)
         return {}
 
 

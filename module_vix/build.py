@@ -1,9 +1,10 @@
 """Build and write the v2 VIX board artifact from the stored VIX chain (no network calls).
 
 Reads the newest two sessions of ``vix_chain_expiry_strike`` and the front-expiry history through ``rcdata.read``,
-turns them into the board payload (``module_vix/report.py``), and writes the placeholder HTML, its K10 payload file
-and its v2 envelope through ``core.reporting_common.write_board``. The v2 door and the Android app render the real
-board from the envelope; the HTML only says where to open it. An empty table still writes an empty payload board.
+and the newest session's closing quotes from the chain's own Parquet (they are not served), turns them into the board
+payload (``module_vix/report.py``), and writes the placeholder HTML, its K10 payload file and its v2 envelope through
+``core.reporting_common.write_board``. The v2 door and the Android app render the real board from the envelope; the
+HTML only says where to open it. An empty table still writes an empty payload board.
 """
 from __future__ import annotations
 
@@ -35,6 +36,12 @@ def placeholder_html() -> str:
     )
 
 
+def closing_quotes(session) -> list[dict]:
+    """The session's contracts with their closing quotes. Imported here: ``rcdata.build`` loads every dataset."""
+    from revenuechaser.rcdata.build.options import thetadata_vix_chain
+    return thetadata_vix_chain.closing_quotes(session)
+
+
 def run() -> Path:
     """Read the stored VIX chain, build the payload and write the board; returns the HTML artifact path."""
     sessions = read.vix_sessions(2)
@@ -44,7 +51,8 @@ def run() -> Path:
     prior_rows = read.vix_chain_expiry_strike(prior) if prior is not None else []
     history_rows = (read.vix_front_history(session - timedelta(days=report.HISTORY_DAYS))
                     if session is not None else [])
-    payload = report.board_payload(session_rows, prior_rows, history_rows, sessions)
+    quotes = closing_quotes(session) if session is not None else []
+    payload = report.board_payload(session_rows, prior_rows, history_rows, sessions, quotes)
     return reporting_common.write_board(runners.VIX_LATEST, placeholder_html(), payload, board="module_vix",
                                         renderer=v2_envelope.BESPOKE, asof=session)
 

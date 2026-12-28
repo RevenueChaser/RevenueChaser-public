@@ -160,6 +160,13 @@ def test_a_day_whose_every_event_was_retired_shows_no_highlight():
     ("Fed Governor Waller speaks", "fed-speaker", None, None, "A speech by a Fed official"),
     ("Baker Hughes rig count", "report", None, None, "highlight on the US economic calendar."),
     ("PPI, M/M%", "report", "0.1%", None, "no forecast published"),
+    ("FOMC Minutes", "report", None, None, "No decision is made today."),
+    ("FOMC Meeting", "fomc", None, None, "The Fed's rate decision"),
+    ("Interest Rate", "report", None, None, "The Fed's rate decision"),
+    ("Non Farm Payrolls", "report", None, None, "monthly change in non-farm payrolls"),
+    ("Non Farm Payrolls Annual Revision", "report", None, None, "yearly correction"),
+    ("Inflation Rate YoY", "report", None, None, "Measures the change in consumer prices;"),
+    ("Core Inflation Rate YoY", "report", None, None, "excluding food and energy"),
 ])
 def test_explain_template(event, kind, prev, fc, want):
     assert want in cal.explain({"event": event, "type": kind, "prev": prev, "forecast": fc})
@@ -171,3 +178,23 @@ def test_on_a_tie_a_release_beats_a_fed_speech():
     cal.build(now=T0 - 5 * HOUR)
     assert rawstore.query("SELECT event FROM news_highlight", db="news") == [
         {"event": "NY Fed consumer inflation expectations"}]
+
+
+@pytest.mark.parametrize("names, shown", [
+    (("CPI s.a", "Core Inflation Rate YoY", "Inflation Rate MoM", "Inflation Rate YoY"), "Inflation Rate YoY"),
+    (("ISM Manufacturing Employment", "ISM Manufacturing New Orders", "ISM Manufacturing PMI"), "ISM Manufacturing PMI"),
+    (("PPI Machinery Manufacturing", "Core PPI MoM", "PPI MoM"), "PPI MoM"),
+    (("Retail Sales Ex Gas/Autos MoM", "Retail Sales MoM"), "Retail Sales MoM"),
+    (("Unemployment Rate", "Non Farm Payrolls"), "Non Farm Payrolls"),          # avo, 27 Dec 2026
+    (("FOMC Meeting", "Interest Rate"), "Interest Rate"),                       # the Fed's own row has no figures
+    (("PPI Zinc", "PPI Copper"), "PPI Copper"),                                 # no headline figure: the name decides
+])
+def test_the_headline_figure_wins_a_tie_in_one_minute_whatever_the_order_of_the_rows(monkeypatch, names, shown):
+    """#3043. The query sorts by time only, so the rows of one minute come in any order."""
+    kept = []
+    monkeypatch.setattr(cal.rawstore, "write_rows", lambda table, rows, **k: kept.extend(rows))
+    for order in (names, names[::-1]):
+        events = [{"event_ts": T0, "event": n, "type": "report", "importance": 3} for n in order]
+        monkeypatch.setattr(cal.store_reads, "live_economic_from", lambda start: events)
+        cal._highlights({date(2026, 11, 10)}, T0, "t")
+    assert [r["event"] for r in kept] == [shown, shown]
