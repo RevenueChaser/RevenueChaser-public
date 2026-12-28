@@ -27,6 +27,7 @@ import com.revenuechaser.v2.alerts.hold
 import com.revenuechaser.v2.alerts.holdWords
 import com.revenuechaser.v2.alerts.money
 import com.revenuechaser.v2.alerts.nextLook
+import com.revenuechaser.v2.alerts.pauseMs
 import com.revenuechaser.v2.alerts.parseKept
 import com.revenuechaser.v2.alerts.parseWatch
 import com.revenuechaser.v2.alerts.phoneLine
@@ -146,6 +147,15 @@ class AlertsTest {
         assertFalse("the next night", said("2026-12-30T03:00:00Z"))
         assertFalse("a Saturday", said("2027-01-02T15:00:00Z"))
         assertEquals("Tailscale is off on this phone. Turn it on: 2 alerts armed.", cutWords(2, tailnetOff = true))
+    }
+
+    @Test fun `without Tailscale the pauses grow to 15 minutes`() {
+        fun pause(misses: Int, vpn: Boolean, leftS: Int = 3_600) = pauseMs(misses, vpn, close = 10_000.0 + leftS, nowMs = 10_000_000L) / 1000
+        assertEquals(listOf(10L, 20L, 40L, 60L, 60L), (1..5).map { pause(it, vpn = true) })
+        assertEquals(listOf(10L, 20L, 40L, 80L, 160L, 320L, 640L, 900L, 900L), (1..9).map { pause(it, vpn = false) })
+        assertEquals("not past the close", 300L, pause(9, vpn = false, leftS = 300))
+        assertEquals("closed", 0L, pause(9, vpn = false, leftS = -5))
+        assertEquals("no session known", 60_000L, pauseMs(9, true, Double.MAX_VALUE, ALERTS_NOW))
     }
 
     @Test fun `the quiet line says when it does not watch`() {

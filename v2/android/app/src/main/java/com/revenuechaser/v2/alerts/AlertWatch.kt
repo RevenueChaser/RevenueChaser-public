@@ -11,6 +11,10 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
@@ -32,17 +36,38 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The held line: while New York trades and an alert is armed, the phone keeps one request open at the door, which
  * answers the second something fires. Android asks for a permanent (quiet) notification for that. Outside the session
  * nothing runs; an alarm starts it again at the next open. Whatever stops it, [AlertReceiver] looks every 15 minutes
  * of the session and starts it again. The CPU is not kept awake: the door's answer wakes the phone. After a miss it is,
- * for the first few tries, or the phone would sleep over them. The line shows when the door last answered.
+ * for the first few tries, or the phone would sleep over them. The line shows when the door last answered. It stays
+ * until the close when the door cannot be reached, and asks at once when a network (Tailscale's too) comes back.
  */
 class AlertWatch : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var startId = 0
+    private val again = Channel<Unit>(Channel.CONFLATED) // ends the pause after a miss
+    private val back = AtomicBoolean() // a network came up since the last answer or miss
+    private val networks = object : ConnectivityManager.NetworkCallback() {
+        private var vpn: Network? = null
+
+        override fun onAvailable(network: Network) = up()
+
+        // Told here, not asked in onAvailable: Android may not know it yet there.
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            if (network == vpn || !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
+            vpn = network
+            up()
+        }
+
+        private fun up() {
+            back.set(true)
+            again.trySend(Unit)
+        }
+    }
     private val wake by lazy {
         getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "rc:alerts").apply { setReferenceCounted(false) }
     }
@@ -61,9 +86,13 @@ class AlertWatch : Service() {
         if (current == null) {
             current = this
             scope.launch {
+                val cm = getSystemService(ConnectivityManager::class.java)
                 try {
+                    // A request leaves VPN networks out unless told otherwise.
+                    cm.registerNetworkCallback(NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(), networks)
                     watch()
                 } finally {
+                    runCatching { cm.unregisterNetworkCallback(networks) }
                     done()
                     stopSelf(this@AlertWatch.startId) // a start that came meanwhile keeps the service
                 }
@@ -91,13 +120,16 @@ class AlertWatch : Service() {
         var said = ""
         var saidAt = 0L
         while (scope.isActive) {
+            again.tryReceive() // what came before this look is answered by it
             val got = AlertNotices.look(this, door, "line", last?.version, WAIT_S) { wake.acquire(AWAKE_MS) } // to show the message and to ask again
             val now = System.currentTimeMillis()
             if (got != null) {
                 last = got
                 answered = now
                 misses = 0
+                back.set(false)
             } else {
+                if (back.getAndSet(false) && door.hasVpn()) misses = 0 // the quick tries start again
                 misses += 1
                 if (misses >= AWAKE_TRIES) AlertNotices.missed(this, door)
             }
@@ -118,10 +150,10 @@ class AlertWatch : Service() {
                 getSystemService(NotificationManager::class.java).notify(LINE, line(words, answered))
             }
             if (got == null) {
-                val pause = (RETRY_MS shl misses.coerceAtMost(4)).coerceAtMost(60_000L)
+                val pause = pauseMs(misses, door.hasVpn(), (known?.close ?: before?.close) ?: Double.MAX_VALUE, now)
                 // Awake through the pause and the next try; the last such try says "no answer" before the phone may sleep.
                 if (misses < AWAKE_TRIES) wake.acquire(pause + TRY_MS)
-                if (withTimeoutOrNull(pause) { nudged.receive() } != null) wake.acquire(TRY_MS)
+                if (withTimeoutOrNull(pause) { again.receive() } != null && (back.get() || door.hasVpn())) wake.acquire(TRY_MS)
             }
         }
     }
@@ -140,7 +172,6 @@ class AlertWatch : Service() {
         private const val LINE = 2
         private const val WAIT_S = 25          // the door's most (ALERTS_WAIT_MAX_S)
         private const val AWAKE_MS = 2_000L
-        private const val RETRY_MS = 5_000L
         private const val AWAKE_TRIES = 4
         private const val TRY_MS = 45_000L     // the most one held request takes to fail
         private const val SAY_AGAIN_MS = 300_000L
@@ -150,11 +181,10 @@ class AlertWatch : Service() {
         private const val SAY_MS = 55_000L     // the worker's second look comes a minute after its first
 
         @Volatile private var current: AlertWatch? = null
-        private val nudged = Channel<Unit>(Channel.CONFLATED)
 
-        /** The line waits up to a minute after a miss, longer when the phone sleeps: this makes it try now. */
+        /** A line that waits after a miss asks now. */
         fun nudge() {
-            nudged.trySend(Unit)
+            current?.again?.trySend(Unit)
         }
 
         /** One look for a caller outside the app's screens, blocking; false without an answer. With [say] a miss is said
