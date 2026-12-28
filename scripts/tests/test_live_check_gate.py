@@ -37,7 +37,8 @@ _REPO = Path(__file__).resolve().parents[2]
     ("module_welcome/tests/rules.yaml", False),
     ("module_settings/anything.json", False),
     ("fly.json", False),
-    ("module_sec_13f/store.py", False),
+    ("module_sec_13f/store.py", True),                  # which quarters of a renamed company count (#2998)
+    ("module_watchlists/store.py", False),
     ("module_sec_13f/tests/test_enrich.py", False),
     ("module_testing/e2e/harness/seed.py", False),
     ("module_sec_13f/README.md", False),

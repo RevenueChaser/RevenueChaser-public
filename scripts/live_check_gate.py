@@ -44,7 +44,7 @@ NO_NUMBERS = {"module_testing", "module_settings", "module_news"}
 NOT_A_CALCULATION = {"__init__", "__main__", "cli", "freeze", "graph_layout", "head", "importer", "layout",
                      "settings", "v2_layout"}
 MOVES_ONLY = {f"module_{name}.py" for name in (
-    "oipd/v2_split", "portfolio/store", "relatedness/store", "relatedness/v2_split", "sec_13f/store", "spx_gamma/store",
+    "oipd/v2_split", "portfolio/store", "relatedness/store", "relatedness/v2_split", "spx_gamma/store",
     "swing_potential/v2_split", "watchlists/store", "welcome/v2_split")}
 
 # A board keeps thresholds in these too (``module_welcome/rules_v2.yaml``, ``module_financials/config/sector_defaults.json``).
