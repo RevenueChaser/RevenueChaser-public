@@ -54,8 +54,9 @@ _BOARD_WAIT_S = {"relatedness": 230 * 60, "news": 40 * 60, "news-reading": 20 * 
                  # The Earnings Radar's record keeps asking to New York's open (15:30 Amsterdam) also from 12:38 on: the timer
                  # starts no second call while this one runs, so a wait that ended earlier would lose the day.
                  "earnings-record": 170 * 60}
-#: What a job gets at least from its own start, however late the store went idle (#3062: a reading that started at the end of
-#: the wait was reported as failed 47 s before it finished). For a board of ``_BOARD_WAIT_S`` wait and job together end inside the unit's limit.
+#: What a job gets at least from the press on, however late the store went idle (#3062: a reading that started at the end of
+#: the wait was reported as failed 47 s before it finished). For a board of ``_BOARD_WAIT_S`` wait and job together end inside the unit's limit,
+#: so the time counts from before the press: its answer alone can take a minute (#3150).
 _JOB_S = 8 * 60
 _BOARD_JOB_S = {"news-sentiment": 6 * 60}
 
@@ -150,6 +151,7 @@ def _wait_ready(board: str, deadline: float) -> tuple[date, str | None]:
 
 def _ask(board: str, deadline: float) -> dict:
     """Post ``board``'s job once and follow it to its end, to ``deadline`` or for the job's own time; its ``status`` is "done" only for a job done."""
+    asked = time.monotonic()
     try:
         r = httpx.post(f"{DASHBOARD}/run/{ROUTES[board]}", headers=_HEADERS, data={"mode": "fetch", **FORM.get(board, {})},
                        timeout=60)
@@ -159,7 +161,7 @@ def _ask(board: str, deadline: float) -> dict:
             body = {"error": r.text[:200]}
         if r.status_code != 202:
             return {"status": "refused", "http": r.status_code, "error": body.get("error")}
-        end = max(deadline, time.monotonic() + _BOARD_JOB_S.get(board, _JOB_S))
+        end = max(deadline, asked + _BOARD_JOB_S.get(board, _JOB_S))
         while time.monotonic() <= end:
             job = httpx.get(f"{DASHBOARD}/api/job/{body['job_id']}", timeout=30).json().get("job") or {}
             if job.get("status") in ("done", "error", "cancelled"):

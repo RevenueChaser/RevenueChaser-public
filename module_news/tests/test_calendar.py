@@ -165,6 +165,10 @@ def test_a_day_whose_every_event_was_retired_shows_no_highlight():
     ("Interest Rate", "report", None, None, "The Fed's rate decision"),
     ("Non Farm Payrolls", "report", None, None, "monthly change in non-farm payrolls"),
     ("Non Farm Payrolls Annual Revision", "report", None, None, "yearly correction"),
+    ("Nonfarm Payrolls Private", "report", None, None, "private employers"),                # #3150: side series
+    ("Nonfarm Productivity QoQ Revised", "report", None, None, "Today's highlight"),
+    ("Interest Rate Projection - 1st Yr", "report", None, None, "a projection, not the decision"),
+    ("Interest Rate on Reserve Balances", "report", None, None, "pays banks on their reserves"),
     ("Inflation Rate YoY", "report", None, None, "Measures the change in consumer prices;"),
     ("Core Inflation Rate YoY", "report", None, None, "excluding food and energy"),
 ])
@@ -187,6 +191,9 @@ def test_on_a_tie_a_release_beats_a_fed_speech():
     (("Retail Sales Ex Gas/Autos MoM", "Retail Sales MoM"), "Retail Sales MoM"),
     (("Unemployment Rate", "Non Farm Payrolls"), "Non Farm Payrolls"),          # avo, 27 Dec 2026
     (("FOMC Meeting", "Interest Rate"), "Interest Rate"),                       # the Fed's own row has no figures
+    (("Nonfarm Payrolls Private", "Initial Jobless Claims"), "Initial Jobless Claims"),          # #3150: a side series
+    (("Interest Rate Projection - 1st Yr", "FOMC Meeting"), "FOMC Meeting"),
+    (("Interest Rate on Reserve Balances", "FOMC Meeting"), "FOMC Meeting"),
     (("PPI Zinc", "PPI Copper"), "PPI Copper"),                                 # no headline figure: the name decides
 ])
 def test_the_headline_figure_wins_a_tie_in_one_minute_whatever_the_order_of_the_rows(monkeypatch, names, shown):

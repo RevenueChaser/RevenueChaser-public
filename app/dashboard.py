@@ -14,6 +14,7 @@ import gzip
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import signal as _signal
@@ -1554,6 +1555,14 @@ def api_news_v2_picker():
     return jsonify(_memo_render("module_news_v2_picker", ops.stock_filter_on("news"), v2_split.picker))
 
 
+def _epoch(text) -> float:
+    """``text`` as epoch seconds. ``nan`` and ``inf`` are refused: every range check is false for them (#3150)."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError(f"not a finite number: {text}")
+    return value
+
+
 @app.route("/api/news/headlines")
 def api_news_headlines():
     """The News page's 2 s poll and the Welcome page's (#673): headlines newer than ``since`` (epoch seconds).
@@ -1567,10 +1576,10 @@ def api_news_headlines():
     args = request.args
     if args.get("from") or args.get("to"):
         try:
-            start = float(args.get("from") or 0)
-            end = float(args.get("to") or time.time())
+            start = _epoch(args.get("from") or 0)
+            end = _epoch(args.get("to") or time.time())
             limit = int(args.get("limit") or news_report.API_LIMIT)
-            around = float(args["around"]) if args.get("around") else None
+            around = _epoch(args["around"]) if args.get("around") else None
         except ValueError:
             return jsonify({"ok": False, "error": "from, to, limit and around must be numbers"}), 400
         if end < start:
@@ -1584,7 +1593,7 @@ def api_news_headlines():
         rows, cut = news_report.headline_rows(start, end, ticker, limit, around)
         return jsonify({"ok": True, "rows": rows, "cut": cut})
     try:
-        since = float(args.get("since") or 0)
+        since = _epoch(args.get("since") or 0)
     except ValueError:
         return jsonify({"ok": False, "error": "since must be epoch seconds"}), 400
     return jsonify({"ok": True, "rows": news_report.api_rows(since)})
