@@ -397,6 +397,7 @@ def test_a_dividend_alpaca_withdrew_gives_way_to_compustats_on_the_live_copy(liv
     assert "1 Alpaca cash dividend(s) on 1 ex-day(s) held back" in _note(row), _note(row)
     assert old["action_id"] not in {i["key"] for i in _open_issues()}
     _same_as_whole(monkeypatch, row)
+    monkeypatch.setattr(serving, "MAX_SHRINK", 1.0)               # Compustat's row leaves a table of five
     row, got = serve(date(2026, 10, 27), date(2026, 10, 26))
     assert got == listed
     _same_as_whole(monkeypatch, row)
