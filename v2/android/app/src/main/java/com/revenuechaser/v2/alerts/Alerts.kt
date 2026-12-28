@@ -9,6 +9,10 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.abs
 
@@ -223,6 +227,30 @@ fun holdWords(watch: Watch?, lostMs: Long?, nowMs: Long): String = when {
     watch.notLive.isNotEmpty() -> "${many(watch.armed)}; not watched: ${watch.notLive.keys.sorted().joinToString(", ")}."
     else -> "${many(watch.armed)} watched until ${at(watch.close, nowMs)}."
 }
+
+// ── a phone that cannot reach the door ──
+
+/** Early enough to turn Tailscale on before the open. */
+private const val CUT_LEAD_S = 30 * 60
+private val NEW_YORK = ZoneId.of("America/New_York")
+private val CUT_HOURS = LocalTime.of(9, 0)..<LocalTime.of(16, 0)
+
+/** Whether a phone without an answer has to say so. [armed], [open] and [close] are the door's last answer. The session
+ * after [close] is not known here, so from then on every weekday of New York counts: a holiday may be said for nothing. */
+fun cutOff(armed: Int, open: Double, close: Double, nowMs: Long): Boolean {
+    val now = nowMs / 1000.0
+    if (armed == 0 || now < open - CUT_LEAD_S) return false
+    if (now < close) return true
+    if (cutDay(nowMs) == cutDay((close * 1000).toLong())) return false // half a day: it is over
+    val there = Instant.ofEpochMilli(nowMs).atZone(NEW_YORK)
+    return there.dayOfWeek < DayOfWeek.SATURDAY && there.toLocalTime() in CUT_HOURS
+}
+
+/** New York's day. */
+fun cutDay(nowMs: Long): String = Instant.ofEpochMilli(nowMs).atZone(NEW_YORK).toLocalDate().toString()
+
+fun cutWords(armed: Int, tailnetOff: Boolean): String =
+    if (tailnetOff) "Tailscale is off on this phone. Turn it on: ${many(armed)} armed." else "No answer from homesrv: check this phone's connection and Tailscale. ${many(armed)} armed; a message may come late."
 
 // ── what this phone has shown ──
 
