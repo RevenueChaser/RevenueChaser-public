@@ -180,9 +180,12 @@ data class BuildRequest(
 
 data class BuildQueue(val active: List<BuildRequest>, val finished: List<BuildRequest>)
 
-/** A run adds one part per key or name, so one cause can fill hundreds: parts that differ only in their numbers are said once. */
-private fun shortNote(note: String): String =
-    note.split("; ").groupBy { it.replace(Regex("\\d+"), "#") }.values
+/** What names one provider key among many: the number in "alphavantage-17", and its proxy's port. */
+private val KEY_NUMBER = Regex("(?<=[a-z]-)\\d+|:\\d{4,5}\\b")
+
+/** A run adds one part per key, so one cause can fill hundreds: parts that differ only in the key are said once. */
+fun shortNote(note: String): String =
+    note.split("; ").groupBy { it.replace(KEY_NUMBER, "#") }.values
         .joinToString("; ") { if (it.size == 1) it[0] else "${it[0]} (and ${it.size - 1} more like it)" }
 
 private fun parseRequest(el: JsonElement): BuildRequest? {

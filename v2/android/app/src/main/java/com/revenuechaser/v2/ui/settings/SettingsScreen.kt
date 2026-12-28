@@ -147,9 +147,9 @@ fun SettingsCard(content: @Composable () -> Unit) {
 @Composable
 fun KVLine(k: String, v: String, detail: String = "") {
     val c = LocalRc.current
-    Row(Modifier.fillMaxWidth().heightIn(min = 24.dp).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(k, color = c.muted, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
-        Column(Modifier.weight(1.4f)) {
+        Column(Modifier.weight(1.4f).padding(vertical = 2.dp)) {
             Text(v, color = c.fg, fontSize = 12.5.sp, style = Tabular)
             if (detail.isNotEmpty()) Text(detail, color = c.muted, fontSize = 11.sp, style = Tabular)
         }
