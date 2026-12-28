@@ -323,8 +323,8 @@ def test_only_a_company_that_files_10qs_is_asked_for_a_filing(monkeypatch):
     rows = _series((1.0, 1.1), (1.0, 1.2))
     asked = {"ZQAA": rows, "ZQFO": [{**r, "cik": "2"} for r in rows], "ZQNO": []}
     assert stored_inputs.filing_days(asked) == {"ZQAA": {date(2026, 11, 6), date(2026, 8, 5)}}
-    held += [("6-K", "1", date(2026, 5, 4), None), ("6-K", "2", date(2026, 5, 4), None)]
-    assert stored_inputs.filing_days(asked) == {"ZQAA": {date(2026, 11, 6), date(2026, 8, 5), date(2026, 5, 4)}}, "SJ files both kinds"
+    held += [("6-K", "1", date(2026, 7, 30), None), ("6-K", "2", date(2026, 7, 30), None)]
+    assert stored_inputs.filing_days(asked) == {"ZQAA": {date(2026, 11, 6), date(2026, 8, 5), date(2026, 7, 30)}}, "SJ files both kinds"
     monkeypatch.setattr(stored_inputs.market_read, "filing_items", lambda *a, **k: 1 / 0)
     assert stored_inputs.filing_days(asked) == {}
 
