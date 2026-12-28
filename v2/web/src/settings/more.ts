@@ -1,6 +1,7 @@
 /** The Database page's lower parts (#2190), v1's `_database_more` under the LLM writers: the need catalog, the
  * routes and the Board inputs. Read through the door (`/api/settings/needs`, `/api/settings/board-inputs`, both
  * READ), from the dashboard's flow cache. Nothing here sends a press. */
+import { DAY_ONLY, dayText } from '../format/format';
 
 export type NeedRow = {
   need: string;
@@ -153,10 +154,11 @@ export function readAge(readMs: number, nowMs: number): { clock: string; stale: 
   return { clock, stale: nowMs - readMs >= STALE_MINUTES * 60_000 };
 }
 
-/** A run time as avo reads it: day, month and Amsterdam clock ("13 Dec, 04:23"); a bare day stays a day. */
-export function whenWords(iso: string | null): string | null {
+/** A run time as avo reads it: day, month and Amsterdam clock ("13 Dec, 04:23"); a bare day has no clock ("11 Dec",
+ * "11 Dec 2025" in another year). */
+export function whenWords(iso: string | null, nowMs = Date.now()): string | null {
   if (!iso) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  if (DAY_ONLY.test(iso)) return dayText(Date.parse(iso), nowMs);
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return iso;
   return new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(ms);

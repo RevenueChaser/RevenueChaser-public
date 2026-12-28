@@ -18,7 +18,7 @@ single work order.
   changed profiles plus every profile whose saved top list named one -- and carries the rest of the lists.
   Exact on the embedding path, where a pair's score is built from the two profiles and the vector mean of the last
   full run, which the payload keeps (`vector_mean`, #2669); the tag cosine's idf is run-wide, so it always scores
-  the whole matrix. A Fetch and the weekly `--score` step score everything,
+  the whole matrix. A Fetch and the `--score` step score everything,
   and so does a Refresh after `config.SCORE_RULE` was raised (#2952).
   (e2e-asserted). Single writer per table; hot-path fields are typed columns.
 - Sector SSoT = `core/gics_map.py`. Theme SSoT after Phase 8 = `ticker_themes`
@@ -55,6 +55,9 @@ single work order.
   assignment hybrid (profile weights, else lexicon, else sector fallback).
 
 ## Target data model
+
+> **The design as it was planned.** The files it names (`raw.duckdb`, `edgar.duckdb`) went with #860, and several of these
+> tables with them. The tables of today are in [`data_architecture.md`](data_architecture.md).
 
 Spine: `equity_universe` (ticker PK, name, market_cap, price, sector,
 industry, industry_group, sub_industry) — the only identity + sector source (since #265 sector and industry are UW's
@@ -147,5 +150,5 @@ Reference dictionaries (never pruned): `sec_company_tickers` + `sec_company_sic`
 | Job mutex | host-level file lock (crawler, 13F, guidance) |
 | Cache key | structured (sorted keys), `input_hash` over exact prompt bytes |
 | 13F latest | newest `period`, then newest `filing_date` |
-| Backup retain-N | `raw.duckdb` keep 5; `edgar.duckdb` keep 2 |
+| Backup retain-N | the weekly backup's, `data_architecture.md` "Backups, restore and compaction" |
 

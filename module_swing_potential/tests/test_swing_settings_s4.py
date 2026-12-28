@@ -6,13 +6,10 @@ xs3-30-I3): nothing read the golden after the test was removed.
 """
 from __future__ import annotations
 
-
 import pytest
 
 from revenuechaser.core import board_settings as bs
-from revenuechaser.core import rawstore
-from revenuechaser.core.tests.panel_client import panel_test_client
-from revenuechaser.module_swing_potential import config, freeze, pipeline, ranking, screeners
+from revenuechaser.module_swing_potential import config, freeze
 
 B = "module_swing_potential"
 
@@ -26,43 +23,6 @@ def _settings():
 _KEYS = ("MIN_PRICE", "MIN_DOLLAR_VOLUME", "RS_MIN", "VOL_CONFIRM", "BREAKOUT_HIGH_PCT",
          "MOVE_MIN", "ADR_MIN", "W_PROX", "W_CONS", "STOP_ATR", "TARGET_R",
          "OPERATING_ONLY")                                  # PR 2: the type filter
-
-
-# ── the fixed fixture the golden and the override tests share ───────────────
-def _ind(**over):
-    ind = {
-        "price": 100.0, "sma50": 95.0, "sma150": 90.0, "sma200": 80.0,
-        "sma200_prev_1m": 78.0, "sma150_prev_1m": 88.0,
-        "above_52w_low_pct": 1.5, "within_52w_high_pct": 0.99,
-        "vol_ratio": 2.0, "rs_vs_spy_3m": 0.05, "rs_vs_spy_12m": 0.10,
-        "ema10": 96.0, "ema20": 92.0, "ema10_prev": 90.0, "ema20_prev": 88.0,
-        "move_max_1_3m": 0.35, "adr_pct": 0.04, "atr14": 2.0, "range_recent": 0.02, "range_before": 0.03,
-        "change_pct": 0.01, "ret_3m": 0.10, "mom_12_1": 0.30, "consistency_6m": 0.8,
-    }
-    ind.update(over)
-    return ind
-
-
-def _rows():
-    """Four names: AAA passes everything, BBB sits just above three thresholds, CCC fails direction, DDD fails
-    the Weinstein volume rule and the Qullamaggie ADR rule."""
-    return [
-        {"ticker": "AAA", "name": "Alpha", "ind": _ind(), "market_cap": 1e9, "sector": "Technology",
-         "industry": "Software - Application", "themes": ["Software"], "earnings_date": 1790000000.0},
-        {"ticker": "BBB", "name": "Beta",
-         "ind": _ind(vol_ratio=1.6, adr_pct=0.032, move_max_1_3m=0.26, rs_vs_spy_12m=0.04,
-                     mom_12_1=0.20, consistency_6m=0.6),
-         "market_cap": 5e9, "sector": "Healthcare", "industry": "Biotechnology", "themes": []},
-        {"ticker": "CCC", "name": "Gamma", "ind": _ind(ret_3m=-0.02), "market_cap": 2e9,
-         "sector": "Industrials", "industry": "Machinery", "themes": ["Industrials"]},
-        {"ticker": "DDD", "name": "Delta", "ind": _ind(vol_ratio=1.2, adr_pct=0.02), "market_cap": 3e9,
-         "sector": "Energy", "industry": "Oil & Gas", "themes": []},
-    ]
-
-
-
-
-# ── defaults unchanged (golden) ─────────────────────────────────────────────
 
 
 # ── the SPEC ────────────────────────────────────────────────────────────────
@@ -100,8 +60,6 @@ def test_effective_at_defaults_is_the_config(rawstore_tmp_db):
     assert e.custom is False and e.overridden == ()
 
 
-
-
 def test_a_store_error_falls_back_to_the_defaults(rawstore_tmp_db, monkeypatch):
     def broken(board):
         raise RuntimeError("store locked")
@@ -110,15 +68,6 @@ def test_a_store_error_falls_back_to_the_defaults(rawstore_tmp_db, monkeypatch):
     assert (e.min_price, e.rs_min, e.stop_atr) == (config.MIN_PRICE, config.RS_MIN, config.STOP_ATR)
     assert e.custom is False and e.overridden == ()
     assert freeze.effective_config()["RS_MIN"] == config.RS_MIN      # the freeze reads defaults, never raises
-
-
-# ── the pipeline reads the effective values ─────────────────────────────────
-
-
-
-
-
-
 
 
 # ── bounds and cross-rules ──────────────────────────────────────────────────
@@ -153,13 +102,6 @@ def test_cross_rule_the_weights_leave_momentum_the_largest_tilt(rawstore_tmp_db)
     assert bs.validate(B, {"STOP_ATR": 4.0, "TARGET_R": 1.0}) == []
 
 
-
-
-# ── only an override is stored; Reset deletes it ────────────────────────────
-
-
-
-
 # ── the model version ───────────────────────────────────────────────────────
 def test_model_version_is_unchanged_at_defaults(rawstore_tmp_db):
     """The literal from before this slice: an unconfigured board versions exactly what it did (the version, 8
@@ -167,33 +109,8 @@ def test_model_version_is_unchanged_at_defaults(rawstore_tmp_db):
     assert freeze.model_version() == "8+a1203056"
 
 
-
-
 def test_the_model_version_still_hashes_the_non_editable_thresholds(rawstore_tmp_db, monkeypatch):
     before = freeze.model_version()
     monkeypatch.setattr(config, "ABOVE_52W_LOW", 1.4)
     assert freeze.effective_config()["ABOVE_52W_LOW"] == 1.4
     assert freeze.model_version() != before
-
-
-# ── the Settings board: card, page and the generic route ────────────────────
-
-
-@pytest.fixture
-def client(rawstore_tmp_db, monkeypatch):
-    from revenuechaser.app import dashboard
-    submitted = []
-    monkeypatch.setattr(dashboard.jobs, "submit",
-                        lambda module, params=None: submitted.append((module, params)) or "job123")
-    dashboard.app.config["TESTING"] = True
-    c = panel_test_client(dashboard.app)
-    c.submitted = submitted
-    return c
-
-
-
-
-
-
-
-

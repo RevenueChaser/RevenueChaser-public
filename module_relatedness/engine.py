@@ -535,6 +535,8 @@ def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: st
 
     payload = {
         "as_of": _now(),
+        # The newest filing a profile was read from; ``as_of`` is the clock time of the run (#3033).
+        "data_as_of": max((str(s["filed"]) for s in sources.values() if s and s.get("filed")), default=None),
         "model": model or deepseek.MODEL,
         "n": len(companies),
         "companies": companies,

@@ -463,6 +463,20 @@ def test_board_payload_without_a_master_table_is_unchanged(tmp_path):
     assert len(payload["filings"]) == 1 and len(payload["edges"]) == 1
 
 
+def test_the_boards_day_is_its_newest_filing_and_not_the_sync(tmp_path):
+    """#3033: synced on Monday 28 Dec 2026, the board said its data was of the 28th; its newest filing was of the 23rd."""
+    from revenuechaser.core import v2_envelope
+    universe_store.replace([{"ticker": t, "market_cap": 1.0e9, "name": t, "price": 1.0, "quote": {"symbol": t}}
+                            for t in ("AAA", "BBB", "CCC")])
+    synced = "2026-12-28T03:22:56+00:00"
+    filings = [{"ticker": t, "form": "10-K", "filed": filed, "quality": "ok"}
+               for t, filed in (("AAA", "2026-02-01"), ("BBB", "2026-12-23"), ("CCC", None))]
+    payload = engine._board_payload(filings, [], synced, None)
+    assert payload["as_of"] == synced                      # "Last sync" keeps the time of the run
+    assert v2_envelope.data_asof(payload) == "2026-12-23"
+    assert v2_envelope.data_asof(engine._board_payload([], [], synced, None)) == synced      # no filing, no data day
+
+
 def test_the_universe_tile_says_operating_companies():
     from revenuechaser.module_value_chain import report
     html = report.render_value_chain_dashboard({

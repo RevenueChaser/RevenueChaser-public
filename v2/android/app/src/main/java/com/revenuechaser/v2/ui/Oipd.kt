@@ -173,7 +173,10 @@ fun oipdOdds(e: OipdExpiry, typed: String): String {
     val x = typed.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() } ?: return "Enter a price to read the implied odds."
     val below = oipdBelow(e, x) ?: return DASH
     val at = jsString(JsonPrimitive(x))
-    return "P(S < $at) = ${oipdPct(below)} · P(S > $at) = ${oipdPct(1 - below)}"
+    // Beyond the curve only its end is known: the odds lie past that value (#3064).
+    val (from, to) = e.prices.zip(e.cdf).filter { it.second.isFinite() }.let { it.first().first to it.last().first }
+    val (under, over) = if (x < from) "below" to "above" else if (x > to) "above" to "below" else "=" to "="
+    return "P(S < $at) $under ${oipdPct(below)} · P(S > $at) $over ${oipdPct(1 - below)}"
 }
 
 fun oipdTab(e: OipdExpiry) = "${e.date.drop(5)} ${e.dte}d"

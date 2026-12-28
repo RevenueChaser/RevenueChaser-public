@@ -60,7 +60,6 @@ def test_a_later_fetch_of_the_session_changes_nothing_and_adds_no_name(day):
 @pytest.mark.parametrize("change, said", [
     ({"rows": []}, "no candidates"),
     ({"is_fixture": True}, "fixture"),
-    ({"data_quality": {"spy_stale": True}}, "SPY's bars were stale"),
     ({"data_as_of": "2026-10-01"}, "up to 2026-10-01, not 2026-10-02"),
     ({"data_as_of": None}, "up to no session"),
     ({"failed": 1}, "1 of 3 names could not be scored"),

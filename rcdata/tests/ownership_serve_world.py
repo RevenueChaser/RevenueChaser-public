@@ -3,7 +3,7 @@
 Split out of ``test_ownership_serve.py`` (#1153). The ``store`` fixture builds the whole spine, three 13F runs, the
 OpenFIGI map and a serve, which measured 13-25 s a test; with all 48 tests in one file that file alone was 500 s and
 the unit tier could not run shorter than it, because ``pytest --dist loadfile`` gives a whole file to one worker. So
-the tests sit in three files beside each other and share this world:
+the tests sit in several files beside each other and share this world:
 
 - ``test_ownership_serve.py``: the served tables, the period summary, the quarter's close and the read API.
 - ``test_ownership_serve_cusips.py``: how each CUSIP is named, refused, or left unmapped.
@@ -13,7 +13,7 @@ the tests sit in three files beside each other and share this world:
 - ``test_ownership_serve_flows.py``: the same, split for time (#1552) -- exits, successions, investor types and the
   ``short_interest`` bridge.
 
-Nothing here is a test; pytest reads it only through those four files.
+Nothing here is a test; pytest reads it only through the test files that import it.
 """
 
 from __future__ import annotations

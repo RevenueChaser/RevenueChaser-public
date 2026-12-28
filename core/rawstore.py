@@ -15,9 +15,8 @@ job or a request.
   (``_READ_DELAYS``) so they out-wait a chunked ingest. A lock held by another
   *RevenueChaser* process (dashboard, scheduled job, backup) gets that full
   budget too; only an unknown holder (a VS Code window, a notebook) fails fast.
-- The schema manifest (``MANIFEST``) is the single source of truth: the
-  migration script (``scripts/migrate_rawdata_to_duckdb.py``) and the coverage
-  test (``core/tests/test_db_persistence.py``) both iterate it. The first store
+- The schema manifest (``MANIFEST``) is the single source of truth; the coverage
+  test (``core/tests/test_db_persistence.py``) iterates it. The first store
   call in a process applies it (``ensure_all_tables``: renames, merges, views,
   column additions, compressed-column rebuilds), so a fresh or restored store
   never serves silently-empty views.

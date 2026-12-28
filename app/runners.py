@@ -1410,7 +1410,6 @@ def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = Non
     universe and scores them; the ``no_fetch`` path re-renders from the same answers with zero network.
 
     ``usd_cap`` is still passed through (the weekly task sends avo's 10 USD of 2 Nov 2026) but reaches no model.
-    Since #2369 a run sets no ``stopped_reason``, so of the branch below only ``pending > 0`` still fires.
 
     ``keep_v2``: v1's page draws itself inside a GET. That writes the page alone; v2's files are a dashboard job's.
     """
@@ -1434,20 +1433,12 @@ def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = Non
                  # ``rel-head``: what v1's page shows around the rows.
                  extras=None if keep_v2 else {**report.detail_parts(payload), **v2_widget_parts.relatedness(payload),
                                               **v2_split.head_part(payload)}, keep_v2=keep_v2)
-    # A Fetch that stopped early (peak, missing key, auth, the worker-pool stop)
-    # or left work pending is not a silent success: say what is done and what waits.
+    # A Fetch that left work pending is not a silent success: say what is done and what waits.
     # A Refresh (v1's GET, v2's job) stores nothing in the board's database and must never raise (C-F6), so the
     # job message is Fetch-only.
     pending = payload.get("pending") or 0
-    if not no_fetch and (payload.get("stopped_reason") or pending > 0):
-        parts = [f"{payload.get('n') or 0} profiled, {pending} pending"]
-        if payload.get("stopped_reason"):
-            parts.append(f"stopped: {payload['stopped_reason']}")
-        if payload.get("stopped_reason") in ("spine", "forms") and payload.get("error"):
-            parts.append(str(payload["error"]))        # a stop no later run fixes by itself: say why (#841)
-        if payload.get("next_off_peak"):
-            parts.append(f"next off-peak {payload['next_off_peak']} UTC")
-        raise JobMessage("; ".join(parts))
+    if not no_fetch and pending > 0:
+        raise JobMessage(f"{payload.get('n') or 0} profiled, {pending} pending")
     return RELATEDNESS_LATEST
 
 
