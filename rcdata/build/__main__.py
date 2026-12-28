@@ -391,6 +391,20 @@ def _run_queue(dataset: str | None, once: bool, *, skip=(), only=None, by=None,
                 print(line, flush=True)
 
 
+def _queue_due(reasons: list[str], **step) -> tuple[set[str], int]:
+    """``due.enqueue_due``, its lines printed: the datasets it queued, and 1 when one could not be asked."""
+    queued, failed = set(), 0
+    for name, why, rid, error in due.enqueue_due(**step):
+        print(f"{name}: {why}", file=sys.stderr, flush=True)
+        if error:
+            # The one reason that can fail the pass on its own, with every dataset run ok (#1119).
+            reasons.append(f"due {name}: {why}")
+            failed = 1
+        if rid:
+            queued.add(name)
+    return queued, failed
+
+
 #: How much of the summary line a failed pass prints. ``homeops/runs.py`` keeps a job's last line as its
 #: ``job_runs.message`` and cuts it at 500 characters, so a longer line would only be cut there instead.
 REASON_LINE_MAX = 500
@@ -644,13 +658,9 @@ def main(argv: list[str] | None = None) -> int:
                       **({"no_parquet": True} if args.no_parquet else {}), **scope}
             ops.enqueue(args.dataset, params or None, by="cli")
         due_failed = 0
+        queued: set[str] = set()
         if not args.dataset:
-            for name, why, _, error in due.enqueue_due(stage=stage, kinds=kinds):
-                print(f"{name}: {why}", file=sys.stderr, flush=True)
-                if error:
-                    # The one reason that can fail the pass on its own, with every dataset run ok (#1119).
-                    reasons.append(f"due {name}: {why}")
-                due_failed = due_failed or int(error)
+            queued, due_failed = _queue_due(reasons, stage=stage, kinds=kinds)
             # The prunes delete ops rows, so only the pass that checked the backup runs them (not --fetch-only).
             if not fetch_pass:
                 try:
@@ -680,11 +690,20 @@ def main(argv: list[str] | None = None) -> int:
         skip = () if kinds else skip
         # The storage fetch also takes the schedule's own requests (a full one from before the split included) and
         # stages them only; a person's full Fetch waits for the storage build (avo, 24 Nov 2026)
-        code = max(_run_queue(args.dataset, args.once, skip=skip, only=only, by=mine,
+        def drain() -> int:
+            return _run_queue(args.dataset, args.once, skip=skip, only=only, by=mine,
                               fetch_only=fetch_only, lock_fetch=fetch_pass,
                               or_by=due.REQUESTED_BY if fetch_pass else None, reasons=reasons,
-                              own_timer=bool(kinds)),
-                   due_failed)
+                              own_timer=bool(kinds))
+        code = max(drain(), due_failed)
+        if stage == "build" and not args.dataset:
+            # #3197: a fetch request still in the queue is drained here, after the due step had found nothing staged
+            # (sec/forms, 28 Dec 2026), so what this drain staged is asked for once more. A dataset the first step
+            # queued is left out: a build that failed is not tried twice in one pass.
+            staged = {n: d for n, d in DATASETS.items() if (not kinds or d.kind in kinds) and n not in queued
+                      and due._staged(ops.latest_check(n))}
+            again, failed = _queue_due(reasons, datasets=staged, stage=stage, kinds=kinds) if staged else (set(), 0)
+            code = max(code, failed, drain() if again else 0)
         if code:
             _say_failed(reasons)
         return code
