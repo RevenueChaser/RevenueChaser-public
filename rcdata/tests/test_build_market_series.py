@@ -411,12 +411,16 @@ def test_a_half_read_fed_page_takes_no_coming_day_away(sources, http_mock, fixtu
         == {"fed:2026", "fed:2027"}
 
 
-def test_a_cboe_value_on_a_day_without_a_session_is_not_served(sources, http_mock):
-    """#3011: Cboe's SPX file held Friday's close under Sunday 6 Dec 2026 too. A day before the calendar's table stays."""
+def test_an_spx_value_on_a_day_without_a_session_is_not_served(sources, http_mock):
+    """#3011: Cboe's SPX file held Friday's close under Sunday 6 Dec 2026 too. A day before the calendar's table stays,
+    and so does VIX's own value on Labor Day."""
     http_mock.routes.insert(0, ("cboe.test/daily/SPX", b"DATE,SPX\n01/02/1990,359.69\n10/23/2026,7000.0\n"
                                                        b"10/25/2026,7000.0\n10/27/2026,7010.0\n", 200, {}))
+    http_mock.routes.insert(0, ("cboe.test/daily/VIX_", b"DATE,OPEN,HIGH,LOW,CLOSE\n09/07/2026,17.0,18.0,16.0,17.5\n"
+                                                        b"10/27/2026,17.0,18.0,16.0,17.0\n", 200, {}))
     _run()
     assert [r["obs_date"] for r in read.market_series(["SPX"])] == [date(1990, 1, 2), date(2026, 10, 23), date(2026, 10, 27)]
+    assert [r["obs_date"] for r in read.market_series(["VIX"])] == [date(2026, 9, 7), date(2026, 10, 27)]
 
 
 def test_a_new_as_of_with_the_same_values_is_unchanged(sources):

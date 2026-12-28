@@ -199,18 +199,16 @@ def test_a_release_of_a_late_quarter_dates_no_second_one():
     assert [r[2] for r in _served(con)] == [date(2026, 5, 20), date(2026, 5, 21)]
 
 
-@pytest.mark.parametrize("releases, first", [
-    (("2022-04-14", "2022-10-14", "2022-11-10"), date(2022, 4, 14)),                  # Q2's and Q3's: none beside Q1's report
-    (("2022-04-14", "2022-10-14", "2022-11-10", "2022-11-12"), date(2022, 10, 14))])  # Q1's, Q2's and Q3's
-def test_the_release_of_the_quarter_after_next_does_not_free_a_late_quarters(releases, first):
-    """#3210: Q1's 10-Q came on 21 Oct, a week after Q2's release. The release of 10 Nov is Q3's, not Q2's."""
-    con = _con([("012141", d, None) for d in ("2022-03-31", "2022-06-30", "2022-09-30")], [])
-    for day in releases:
+def test_one_release_for_the_next_two_quarters_leaves_a_late_quarter_its_own_g7():
+    """Barnes & Noble Education: an 8-K dated on the quarter's end, the late 10-K with its release on 23 Dec, then both
+    later 10-Qs with one release on 20 Jan."""
+    con = _con([("012141", d, None) for d in ("2025-04-30", "2025-07-31", "2025-10-31")], [])
+    for day in ("2025-05-03", "2025-12-23", "2026-01-20"):
         _release(con, MSFT, day, day)
-    for end, filed in (("2022-03-31", "2022-10-21"), ("2022-06-30", "2022-11-14"), ("2022-09-30", "2022-11-14")):
+    for end, filed in (("2025-05-03", "2025-12-23"), ("2025-08-02", "2026-01-20"), ("2025-11-01", "2026-01-20")):
         _report(con, MSFT, end, filed)
     tables._report_history(con)
-    assert _served(con)[0][2] == first
+    assert _served(con)[0][2] == date(2025, 12, 23)
 
 
 def test_an_rdq_past_the_window_is_the_10k_day_and_is_not_served_g7():

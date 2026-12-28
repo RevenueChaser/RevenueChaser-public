@@ -9,8 +9,8 @@ the largest companies (#1866). Each source writes raw files under ``raw/<source>
 first, so the raw file itself stays the resume marker), and the rows go to
 ``parquet/<source>/<dataset>/year=<YYYY>/part-0.parquet``, merged by key, the newest fetch winning a key. Nothing is
 dropped from Parquet by a later fetch: a series that a source serves only for a window keeps the days it once had. A
-coming Fed or BLS day that its newest page no longer lists is not served (``_drop_unlisted_days``, #3080), nor is a
-Cboe value dated on a day without a session (``_drop_closed_days``, #3011).
+coming Fed or BLS day that its newest page no longer lists is not served (``_drop_unlisted_days``, #3080), nor is an
+SPX value dated on a day without a session (``_drop_closed_days``, #3011).
 
 A source that fails is a build issue and the others go on; its earlier Parquet still builds, so its rows stay
 served. All sources failing is a failed run.
@@ -224,11 +224,13 @@ def _drop_unlisted_days(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) ->
 
 
 def _drop_closed_days(con: duckdb.DuckDBPyConnection) -> int:
-    """Take a Cboe value dated on a day without a session out of the served table; how many rows (#3011).
+    """Take an SPX value dated on a day without a session out of the served table; how many rows (#3011).
 
-    Cboe's SPX file held Friday's close again under Sunday 6 Dec 2026. A day outside ``core/calendar.py``'s table has
-    no session date and stays."""
-    return int(con.execute(f"DELETE FROM {TABLE} WHERE source = '{cboe.SOURCE}' AND session_date <> obs_date").fetchone()[0])
+    Cboe's file held Friday's close again under Sunday 6 Dec 2026. The volatility indexes stay: Cboe dates VIX values on
+    most US holidays since 2022 (37 such days of VIX and OVX, all weekdays), which nobody has called wrong. A day outside
+    ``core/calendar.py``'s table has no session date and stays."""
+    return int(con.execute(f"DELETE FROM {TABLE} WHERE source = '{cboe.SOURCE}' AND series_id = 'SPX' "
+                           "AND session_date <> obs_date").fetchone()[0])
 
 
 def _fill_session_dates(con: duckdb.DuckDBPyConnection) -> None:
