@@ -103,6 +103,20 @@ class SettingsDataTest {
         assertNull(parseQueue("""{"oops":1}""".toByteArray()))
     }
 
+    /** #3217: one reason for 287 keys is one line. */
+    @Test fun aQueueNoteSaysAnEqualLineOnce() {
+        fun note(text: String) = parseQueue("""{"active":[],"finished":[{"id":"1","dataset":"d","status":"skipped","note":"$text"}]}""".toByteArray())!!.finished[0].note
+        val keys = (2..288).joinToString("; ") { "key-$it: its proxy http://127.0.0.1:${8000 + it} is down" }
+        assertEquals(
+            "nothing new; key-2: its proxy http://127.0.0.1:8002 is down (and 286 more like it); 4 keys resting",
+            note("nothing new; $keys; 4 keys resting"),
+        )
+        assertEquals("brought 3 bars; one name failed", note("brought 3 bars; one name failed"))
+        // Days and counts are what such a note says, so they stay.
+        val facts = "2026-12-21: no form 4 although EDGAR was open; 2026-12-22: no form 4 although EDGAR was open; T 2019: 2516 rows; T 2020: 0 rows"
+        assertEquals(facts, note(facts))
+    }
+
     @Test fun logsParseTail() {
         val json = """
             {"src":"server","run":"current","file":"logs/server.log","exists":true,"size":1832,
