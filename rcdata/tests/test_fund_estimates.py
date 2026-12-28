@@ -14,7 +14,7 @@ from revenuechaser.core import calendar
 from revenuechaser.core.providers import spend
 from revenuechaser.rcdata import ops
 from revenuechaser.rcdata.build import base, due, ticker_history
-from revenuechaser.rcdata.build.fundamentals import av_estimates, estimates, recommendation, tables
+from revenuechaser.rcdata.build.fundamentals import av_estimates, common, estimates, recommendation, tables
 
 from . import fund_fixture as fx
 
@@ -134,6 +134,89 @@ def test_a_company_that_changed_ticker_keeps_one_row_a_period(yf):
     assert fx.q("SELECT count(*) FROM estimate_latest WHERE ticker = 'MSFTOLD'") == [(0,)]
 
 
+def _tables(con) -> None:
+    """What ``tables._estimates`` reads, empty."""
+    for table in ("fundamental_company", "earnings_report_history", "earnings_reported"):
+        tables.create(con, table)
+    tables._ensure_staging(con)
+
+
+def _insert(con, table: str, **row) -> None:
+    con.execute(f"INSERT INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+
+
+ON = date(2026, 12, 28)
+Q3, Q4, Q1, Q2 = date(2026, 9, 26), date(2026, 12, 26), date(2027, 3, 27), date(2027, 6, 30)
+
+
+def _served(monkeypatch, answers, reported=(date(2026, 9, 30), date(2026, 11, 1)), ticker="BRK.B") -> list[tuple]:
+    """``estimate_latest`` on ``ON`` for one company Yahoo answered too. ``answers``: (ask day, period end, horizon, EPS)."""
+    monkeypatch.setattr(ticker_history, "periods", lambda *a, **k: [])
+    con = duckdb.connect()
+    _tables(con)
+    _insert(con, "fundamental_company", ticker=ticker, cik="1")
+    if reported:
+        _insert(con, "earnings_report_history", cik="1", period_end=reported[0], report_date=reported[1], source="s")
+    for period in estimates.PERIODS:
+        _insert(con, estimates.STAGING, cik="1", ticker=ticker, period=period, eps_trend_current=9.0, source_as_of=ON,
+                fetched_at=1.0, run_id="y")
+    for day, ends, horizon, eps in answers:
+        _insert(con, av_estimates.STAGING, ticker=av_estimates.norm_ticker(ticker), as_of=day, period_end=ends,
+                horizon=horizon, eps_estimate_average=eps, eps_estimate_average_30_days_ago=1.0,
+                eps_estimate_revision_up_trailing_30_days=3.0, eps_estimate_revision_down_trailing_30_days=0.0,
+                fetched_at=2.0, run_id="a")
+    tables._estimates(con, on=ON)
+    tables._estimate_view(con)
+    return con.execute("SELECT period, eps_trend_current, eps_trend_30d, eps_rev_up_30d, eps_rev_down_30d, "
+                       "json_extract_string(payload, '$.period_end.endDate'), source FROM estimate_snapshots "
+                       "ORDER BY period").fetchall()
+
+
+def test_alpha_vantage_is_served_with_the_quarter_not_yet_reported_as_the_current_one_3271(monkeypatch):
+    """avo, 28 Dec 2026: "asil kaynak alpha vantage olsun". Its answer names no current quarter and holds old ones."""
+    quarters = [(ON, ends, "fiscal quarter", eps) for ends, eps in ((Q3, 0.1), (Q4, 1.1), (Q1, 1.2), (Q2, 1.3))]
+    years = [(ON, date(y, 12, 31), "fiscal year", eps) for y, eps in ((2025, 4.0), (2026, 5.0), (2027, 6.0))]
+    older = [(date(2026, 12, 24), Q4, "fiscal quarter", 7.0)]
+    assert _served(monkeypatch, quarters + years + older) == [
+        ("+1q", 1.2, 1.0, 3.0, 0.0, "2027-03-27", "alphavantage"), ("+1y", 6.0, 1.0, 3.0, 0.0, "2027-12-31", "alphavantage"),
+        ("0q", 1.1, 1.0, 3.0, 0.0, "2026-12-26", "alphavantage"), ("0y", 5.0, 1.0, 3.0, 0.0, "2026-12-31", "alphavantage")]
+
+
+@pytest.mark.parametrize("answers, reported", [
+    ([(date(2026, 12, 13), Q4, "fiscal quarter", 1.1)], (Q3, date(2026, 11, 1))),       # 15 days old
+    ([(ON, Q4, "fiscal quarter", None)], (Q3, date(2026, 11, 1))),                        # no estimate for the quarter
+    ([(ON, Q3, "fiscal quarter", 1.1)], (Q3, date(2026, 11, 1))),                         # nothing after the last report
+    ([(ON, Q4, "fiscal quarter", 1.1)], (date(2026, 3, 31), date(2026, 5, 1))),            # a gap: which quarter is next?
+    ([(ON, Q4, "fiscal quarter", 1.1)], None)])                                            # no reported quarter known
+def test_yahoo_stays_whole_where_alpha_vantage_is_not_usable_3271(monkeypatch, answers, reported):
+    rows = _served(monkeypatch, answers, reported)
+    assert [(r[0], r[1], r[-1]) for r in rows] == [(p, 9.0, "yfinance") for p in sorted(estimates.PERIODS)]
+
+
+def test_no_company_mixes_the_two_sources_3271(monkeypatch):
+    """Alpha Vantage names one quarter only: Yahoo does not fill the other periods."""
+    assert [(r[0], r[-1]) for r in _served(monkeypatch, [(ON, Q4, "fiscal quarter", 1.1)])] == [("0q", "alphavantage")]
+
+
+def test_a_build_serves_the_stored_alpha_vantage_answer_3271(yf, monkeypatch):
+    """The whole path: the lane's Parquet, the staging and the served row, and the note that counts it."""
+    monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 12, 28, 15, 0, tzinfo=timezone.utc))
+    monkeypatch.setattr(tables, "_report_history", lambda con, ciks=None: tables.load(con, "earnings_report_history", [
+        {"cik": "789019", "period_end": date(2026, 9, 30), "report_date": date(2026, 10, 28), "source": "s"}]))
+    con = base.scratch_con()
+    base.rows_table(con, "rows", av_estimates.SCHEMA, [
+        {**dict.fromkeys(c for c, _ in av_estimates.SCHEMA), "ticker": "MSFT", "as_of": ON, "period_end": ends,
+         "horizon": "fiscal quarter", "eps_estimate_average": 3.5, "fetched_at": 2.0, "run_id": "a"}
+        for ends in (date(2020, 12, 31), date(2026, 12, 31))])
+    base.write_parquet(con, "SELECT * FROM rows", common.parquet_dir(av_estimates.FOLDER) / f"day={ON}" / "part-0.parquet")
+    con.close()
+    check = fx.run(estimates.NAME, "2026-12-28")
+    assert "1 of them Alpha Vantage's (4 read from Yahoo since 2026-12-28)" in check["note"], check["note"]
+    assert fx.q("SELECT ticker, eps_est_avg, source FROM estimate_latest WHERE period = '0q' ORDER BY ticker") == [
+        ("HEI", 1.5, estimates.NAME), ("MSFT", 3.5, av_estimates.FOLDER), ("ORCL", 1.5, estimates.NAME),
+        ("TM", 1.5, estimates.NAME)]
+
+
 @pytest.mark.parametrize("build, staging, table, periods, columns", [
     (tables._estimates, estimates.STAGING, "estimate_latest", ("0q", "+1q"), {}),
     (tables._recommendations, recommendation.STAGING, "recommendation_trend", (date(2026, 12, 1), date(2026, 11, 1)),
@@ -143,8 +226,7 @@ def test_a_ticker_with_a_new_sec_number_has_one_row_a_period_3117(monkeypatch, b
     whichever of the company's tickers, and the old one's only for the period the new number has none for."""
     monkeypatch.setattr(ticker_history, "periods", lambda *a, **k: [])
     con = duckdb.connect()
-    tables.create(con, "fundamental_company")
-    tables._ensure_staging(con)
+    _tables(con)
     con.execute("INSERT INTO fundamental_company (ticker, cik) VALUES ('BIP', '2155396'), ('BIP-A', '2155396')")
     now, later = periods
     for cik, ticker, period, day in (
@@ -161,8 +243,7 @@ def test_a_ticker_with_a_new_sec_number_has_one_row_a_period_3117(monkeypatch, b
 def test_yahoo_estimates_outside_their_own_range_are_not_served_2160(monkeypatch):
     monkeypatch.setattr(ticker_history, "periods", lambda *a, **k: [])
     con = duckdb.connect()
-    tables.create(con, "fundamental_company")
-    tables._ensure_staging(con)
+    _tables(con)
     for cik, ticker, avg, low, high, payload in (
             ("1", "DHT", 3.42552, 1.04, 1.45, '{"dht": true}'),
             ("2", "OPRX", 0.336, 0.27, 0.22, '{"oprx": true}'),

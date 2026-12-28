@@ -187,6 +187,8 @@ def dgs10_map(latest: date | None = None) -> tuple[dict[str, float], dict]:
 # serves are D14's own (``rcdata/build/fundamentals/estimates.value_columns``), so no renaming happens here.
 ESTIMATE_FIELDS = ("eps_trend_current", "eps_trend_7d", "eps_trend_30d", "eps_trend_60d", "eps_trend_90d",
                    "eps_rev_up_7d", "eps_rev_up_30d", "eps_rev_down_7d", "eps_rev_down_30d")
+#: The page's name of each source of ``estimate_latest``.
+ESTIMATE_SOURCES = {"alphavantage/earnings_estimates": "Alpha Vantage", "yfinance/estimates": "Yahoo"}
 ESTIMATE_PERIOD = "0q"               # the current quarter: the print R1 scores
 
 
@@ -205,7 +207,8 @@ def estimates(tickers, today: date | None = None) -> tuple[dict[str, dict], dict
     Only ``ESTIMATE_PERIOD`` is kept: that is the print R1 scores. A ticker the store has no row for is absent from
     the map, and R1 stays unavailable on its card (it is logged only, weight 0) — never a reason to call a provider.
     So is a ticker whose row has no as-of day or is more than ``MAX_AGE_DAYS["estimates"]`` days older than ``today``
-    (default New York's today); the note counts those it left out. ``quarter_end`` is the day the row's quarter ends, or None.
+    (default New York's today); the note counts those it left out. ``quarter_end`` is the day the row's quarter ends, or None;
+    ``source`` the name of its provider.
     """
     try:
         today = _day(today) or calendar.today_ny()
@@ -235,7 +238,8 @@ def estimates(tickers, today: date | None = None) -> tuple[dict[str, dict], dict
         if day is None or day < oldest:
             stale[ticker] = _iso(day)
             continue
-        out[ticker] = {**{k: r.get(k) for k in ESTIMATE_FIELDS}, "quarter_end": _quarter_end(r.get("payload"))}
+        out[ticker] = {**{k: r.get(k) for k in ESTIMATE_FIELDS}, "quarter_end": _quarter_end(r.get("payload")),
+                       "source": ESTIMATE_SOURCES.get(r.get("source"))}
         as_of.append(day.isoformat())
     left_out = f"{len(stale)} left out as older than {MAX_AGE_DAYS['estimates']} days" if stale else ""
     if not out:

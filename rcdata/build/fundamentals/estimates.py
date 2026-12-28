@@ -17,9 +17,10 @@ Raw: ``raw/yfinance/estimates/<as-of>/<ticker>.json.gz`` (the blocks, NaN as nul
 #2721 with ``period_end``, the day each period ends when Yahoo gives it (``0q`` alone does not name its quarter); in
 Parquet it stands in ``payload``. Parquet:
 ``parquet/yfinance/estimates/date=<as-of>/part-0.parquet``, every answer of that day (rewritten from the day's raw
-files, so a resumed day loses none), every day kept. Staging: ``stg_yf_estimates``, every snapshot.
+files, so a resumed day loses none), every day kept. Staging: ``stg_yf_estimates``, the newest per ticker and period.
 
-Served: ``estimate_latest``, the newest snapshot per company, ticker and period; the view ``estimate_snapshots``
+Served: ``estimate_latest``, the newest snapshot per company, ticker and period, where Alpha Vantage's answer is not usable
+(``av_estimates.serve``, the main source since avo's word of 28 Dec 2026); the view ``estimate_snapshots``
 gives it the old ``raw.duckdb`` shape (``session_date`` the day it was asked).
 """
 from __future__ import annotations
@@ -264,11 +265,15 @@ class Estimates:
         return dirty_set.ALL
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
-        common.stage_glob(con, STAGING, schema(), common.parquet_dir(NAME), "date=*/part-0.parquet")
+        # Only the newest answer of each ticker and period: a year of rounds is 3 million rows, and nothing reads the rest.
+        common.stage_glob(con, STAGING, schema(), common.parquet_dir(NAME), "date=*/part-0.parquet", select="""
+            SELECT * FROM {src} QUALIFY row_number() OVER (PARTITION BY cik, ticker, period
+                                                           ORDER BY source_as_of DESC, fetched_at DESC) = 1""")
+        av_estimates.stage(con)
         return {}
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
-        cols = ["cik", "ticker", "period", "source_as_of"]
+        cols = ["cik", "ticker", "period", "source", "source_as_of"]
         added, removed = common.compare_live(con, f"SELECT {', '.join(cols)} FROM estimate_latest",
                                              "estimate_latest", cols)
         on = ctx.as_of or self.default_as_of()
@@ -277,11 +282,12 @@ class Estimates:
             staged = next((c for c in ops.recent_checks(NAME) if c["result"] == "skipped"), {})
             ctx.next_check_due = staged.get("next_check_due")
         tier_a = con.execute("SELECT count(DISTINCT cik) FROM fundamental_company").fetchone()[0]
-        have, fresh = con.execute(f"""
-            SELECT count(DISTINCT cik), count(DISTINCT cik) FILTER (WHERE source_as_of >= DATE '{since}')
+        have, main = con.execute(f"""
+            SELECT count(DISTINCT cik), count(DISTINCT cik) FILTER (WHERE source = '{av_estimates.FOLDER}')
             FROM estimate_latest""").fetchone()
-        ctx.notes.append(f"{have} of {tier_a} Tier A companies have estimates ({fresh} asked "
-                         f"since {since})")
+        fresh = common.count(con, f"(SELECT DISTINCT cik FROM {STAGING} WHERE source_as_of >= DATE '{since}')")
+        ctx.notes.append(f"{have} of {tier_a} Tier A companies have estimates, {main} of them Alpha "
+                         f"Vantage's ({fresh} read from Yahoo since {since})")
         as_of = con.execute(f"SELECT max(source_as_of) FROM {STAGING}").fetchone()[0]
         return {"dataset": NAME, "result": "changed" if added or removed else "unchanged",
                 "source_as_of": (as_of or on).isoformat(), "rows": common.count(con, STAGING), "added": added,

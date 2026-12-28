@@ -1,7 +1,7 @@
 """Alpha Vantage ``EARNINGS_ESTIMATES``, every company of the universe three times a week for R1 (avo, 26 Dec 2026;
 the first pass of 24-25 Dec 2026 asked each company once).
 
-Not a dataset and not served: a lane of the ``earnings_transcripts`` run (``transcripts.fetch``), before its other work
+Not a dataset of its own: a lane of the ``earnings_transcripts`` run (``transcripts.fetch``), before its other work
 and through the same keys.
 
 **Rounds.** avo's times are Monday 00:15, Wednesday 22:00 and Saturday 23:00 Amsterdam. A key rests 24 hours after its
@@ -16,6 +16,9 @@ sha256 of the answer and its number of rows. A refusal is never kept as an answe
 ticker is asked again a day later, ``<ticker>/unknown`` marks an ``Error Message`` (no such symbol there) and the ticker
 is left alone. Parquet, one file per ask day with the day in every row (``SCHEMA``):
 ``parquet/alphavantage/earnings_estimates/day=<day>/part-0.parquet``.
+
+Served (avo, 28 Dec 2026: "asil kaynak alpha vantage olsun"): ``estimate_latest`` holds these numbers for every company
+they are usable for (``serve``), and Yahoo's (``estimates``) for the others.
 """
 from __future__ import annotations
 
@@ -27,6 +30,8 @@ import zlib
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Callable
+
+import duckdb
 
 from ....core.identity.sources import norm_ticker
 from .. import base
@@ -61,6 +66,74 @@ SCHEMA = [("ticker", "TEXT"), ("as_of", "DATE"), ("period_end", "DATE"), ("horiz
 def newest_round(as_of: date) -> date:
     """The newest round day up to ``as_of``; Yahoo's estimates (``estimates``) keep the same rounds."""
     return next(d for n in range(7) if (d := as_of - timedelta(days=n)).weekday() in ROUND_DAYS)
+
+
+#: ``serve``: how old an answer may be, in days (the need ``fundamentals.estimates`` reads no older one either).
+MAX_AGE_DAYS = 14
+#: Two period ends this close are one quarter (as Earnings Radar's quarter guard has it).
+SAME_QUARTER_DAYS = 15
+#: The current quarter ends at most this long after the newest reported one: a half-year reporter's period, and no more.
+NEXT_PERIOD_DAYS = 200
+STAGING = "stg_av_estimates"
+#: ``estimate_latest``'s column for each of Alpha Vantage's numbers. It gives no estimate of a year ago and no growth.
+SERVED = {"eps_estimate_average": ("eps_est_avg", "eps_trend_current"), "eps_estimate_high": ("eps_est_high",),
+          "eps_estimate_low": ("eps_est_low",), "eps_estimate_analyst_count": ("eps_est_analysts",),
+          "revenue_estimate_average": ("rev_est_avg",), "revenue_estimate_high": ("rev_est_high",),
+          "revenue_estimate_low": ("rev_est_low",), "revenue_estimate_analyst_count": ("rev_est_analysts",),
+          **{f"eps_estimate_average_{n}_days_ago": (f"eps_trend_{n}d",) for n in (7, 30, 60, 90)},
+          **{f"eps_estimate_revision_{way}_trailing_{n}_days": (f"eps_rev_{way}_{n}d",)
+             for way in ("up", "down") for n in (7, 30)}}
+
+
+def stage(con: duckdb.DuckDBPyConnection) -> None:
+    """``STAGING``: the answers of the last ``MAX_AGE_DAYS`` before the newest one, the running and coming periods only."""
+    common.stage_glob(con, STAGING, SCHEMA, common.parquet_dir(FOLDER), "day=*/part-0.parquet", select=f"""
+        SELECT * FROM {{src}} WHERE as_of >= (SELECT max(as_of) FROM {{src}}) - {MAX_AGE_DAYS}
+        AND period_end >= as_of - {2 * NEXT_PERIOD_DAYS}""")
+
+
+def serve(con: duckdb.DuckDBPyConnection, table: str, on: date) -> None:
+    """``table``: the rows of ``estimate_latest`` that Alpha Vantage gives on day ``on``, in Yahoo's staging shape.
+
+    **The source rule** (#3271). A company is here, with all its rows, when its newest answer of at most
+    ``MAX_AGE_DAYS`` has an EPS estimate for its current quarter; every other company keeps Yahoo's rows. The current
+    quarter (``0q``) is the first one that ends more than ``SAME_QUARTER_DAYS`` and at most ``NEXT_PERIOD_DAYS`` after
+    the newest quarter the store shows as reported by ``on``; a company without a reported quarter is not here. ``+1q``
+    is the quarter after it, ``0y`` the first fiscal year that ends with it or later, ``+1y`` the next.
+
+    It reads only stored rows (``STAGING``, ``fundamental_company``, ``earnings_report_history``,
+    ``earnings_reported``) and ``on``, so the same rows always give the same source."""
+    from .estimates import PERIOD_END, value_columns
+    symbols = [(norm_ticker(t), cik) for t, cik in con.execute(
+        "SELECT ticker, cik FROM fundamental_company WHERE ticker IS NOT NULL AND cik IS NOT NULL").fetchall()]
+    con.execute("CREATE OR REPLACE TEMP TABLE _av_symbol (ticker TEXT, cik TEXT)")
+    if symbols:
+        con.executemany("INSERT INTO _av_symbol VALUES (?, ?)", symbols)
+    column = {ours: f'"{theirs}"' for theirs, many in SERVED.items() for ours in many}
+    values = ", ".join(f'{column.get(c, "NULL::DOUBLE")} AS "{c}"' for c in value_columns())
+    con.execute(f"""
+        CREATE OR REPLACE TEMP TABLE {table} AS
+        WITH reported AS (SELECT cik, max(period_end) AS last FROM (
+                              SELECT cik, period_end, report_date FROM earnings_report_history
+                              UNION ALL SELECT cik, period_end, report_date FROM earnings_reported)
+                          WHERE period_end < $on AND (report_date IS NULL OR report_date <= $on) GROUP BY cik),
+             answer AS (SELECT s.cik, a.*, r.last
+                        FROM {STAGING} a JOIN _av_symbol s ON s.ticker = a.ticker JOIN reported r ON r.cik = s.cik
+                        WHERE a.as_of BETWEEN $on - {MAX_AGE_DAYS} AND $on
+                        QUALIFY rank() OVER (PARTITION BY s.cik ORDER BY a.as_of DESC, a.ticker) = 1),
+             quarter AS (SELECT *, row_number() OVER (PARTITION BY cik ORDER BY period_end) AS n FROM answer
+                         WHERE horizon = 'fiscal quarter' AND period_end > last + {SAME_QUARTER_DAYS}),
+             now AS (SELECT cik, period_end AS ends FROM quarter
+                     WHERE n = 1 AND period_end <= last + {NEXT_PERIOD_DAYS} AND eps_estimate_average IS NOT NULL),
+             year AS (SELECT a.*, row_number() OVER (PARTITION BY a.cik ORDER BY a.period_end) AS n
+                      FROM answer a JOIN now ON now.cik = a.cik
+                      WHERE a.horizon = 'fiscal year' AND a.period_end >= now.ends - {SAME_QUARTER_DAYS}),
+             named AS (SELECT *, CASE n WHEN 1 THEN '0q' ELSE '+1q' END AS period FROM quarter WHERE n <= 2
+                       UNION ALL SELECT *, CASE n WHEN 1 THEN '0y' ELSE '+1y' END FROM year WHERE n <= 2)
+        SELECT cik, ticker, period, {values},
+               json_object('{PERIOD_END}', json_object('endDate', CAST(period_end AS TEXT)))::TEXT AS payload,
+               as_of AS source_as_of, fetched_at, run_id
+        FROM named WHERE cik IN (SELECT cik FROM now)""", {"on": on})
 
 
 def round_day(as_of: date) -> date | None:
