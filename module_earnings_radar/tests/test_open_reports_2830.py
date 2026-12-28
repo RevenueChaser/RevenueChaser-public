@@ -120,6 +120,10 @@ def test_a_foreign_companys_stored_result_needs_a_filing_by_it_and_none_by_the_c
     assert at() == [passed], "nothing was filed when the result is said to have come"
     assert at(date(2026, 12, 8)) == [passed]
     assert at(out, date(2026, 12, 15)) == [passed], "a filing by the calendar's day too"
+    passed = date(2026, 12, 18)
+    days = (out, passed, TODAY)
+    assert at(out) == [out]
+    assert at(out, date(2026, 12, 22)) == [passed], "two sessions late, four days after a Friday"
 
 
 def test_a_company_that_once_filed_10qs_is_not_read_as_a_foreign_one(ask):

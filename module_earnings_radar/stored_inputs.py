@@ -160,8 +160,8 @@ def _awaited_results(rows, filed: dict, today: date) -> dict[tuple[str, date], t
 
     The stored day of a result can be a guess or an older quarter's (27 Dec 2026: EH, ALAR and SJ), so a filing has to stand by it:
     for a company that files 10-Qs or 10-Ks one of :func:`_report_filings`; for any other a 20-F or 40-F within
-    ``WITH_REPORT_DAYS``, or a 6-K once the days around the calendar's own have passed without one. Any news comes with a 6-K, so
-    before that day it does not say that the report is out."""
+    ``WITH_REPORT_DAYS``, or a 6-K once as many sessions after the calendar's own day have passed without one. Any news comes with a
+    6-K, so before that day it does not say that the report is out."""
     from .shown import OWN_REPORT_DAYS
     span = timedelta(days=OWN_REPORT_DAYS)
     waits = {}
@@ -198,8 +198,11 @@ def _awaited_results(rows, filed: dict, today: date) -> dict[tuple[str, date], t
         if cik in files:
             return any(abs(f - reported) <= span for f in files[cik])
         years, papers = foreign.get((cik, False), ()), foreign.get((cik, True), ())
+        last = day          # sessions here, not days: a company two sessions late reports four days after a Friday
+        for _ in range(WITH_REPORT_DAYS):
+            last = calendar.next_trading_day(last)
         return any(abs(f - reported) <= near for f in years) or (
-            day + near < today and any(abs(f - reported) <= near for f in papers) and not any(abs(f - day) <= near for f in papers))
+            last < today and any(abs(f - reported) <= near for f in papers) and not any(day - near <= f <= last for f in papers))
     return {(cik, day): (reported, RESULT, None) for (cik, day), reported in found.items() if stands(cik, day, reported)}
 
 
