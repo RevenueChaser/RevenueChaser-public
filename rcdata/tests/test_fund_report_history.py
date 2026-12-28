@@ -189,6 +189,14 @@ def test_a_release_of_a_late_quarter_dates_no_second_one():
     _report(con, MSFT, "2026-03-31", "2026-05-21")
     tables._report_history(con)
     assert [r[2] for r in _served(con)] == [date(2026, 5, 7), date(2026, 5, 20)]
+    # Both reports filed on one day, each with a release beside it: the earlier quarter takes the first.
+    con = _con([("012141", "2025-12-31", None), ("012141", "2026-03-31", None)], [])
+    for day in ("2026-01-13", "2026-04-10", "2026-05-20", "2026-05-21"):
+        _release(con, MSFT, day, day)
+    for end in ("2025-12-31", "2026-03-31"):
+        _report(con, MSFT, end, "2026-05-21")
+    tables._report_history(con)
+    assert [r[2] for r in _served(con)] == [date(2026, 5, 20), date(2026, 5, 21)]
 
 
 @pytest.mark.parametrize("releases, first", [

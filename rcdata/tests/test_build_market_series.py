@@ -401,6 +401,14 @@ def test_a_half_read_fed_page_takes_no_coming_day_away(sources, http_mock, fixtu
     keys = {r["key"] for r in ops.rows("build_issues") if r["kind"] == "page_read_short"}
     assert keys == {"fed:2027"}
     assert asked("2026-10-29", "January", "March", "July") == [date(2027, m, 27) for m in (1, 3, 7)]
+    assert not [r for r in ops.rows("build_issues") if r["kind"] == "page_read_short" and r["resolved_on"] is None]
+    # One coming meeting left in 2026, and a page that ends before it: nothing of the year is ahead any more.
+    head = fixture_text("fomc.htm").replace("<strong>Oct/Nov</strong>", "<strong></strong>")
+    http_mock.routes.insert(0, ("fed.test", head.encode(), 200, {}))
+    base.run_request({"dataset": ms.NAME, "params": {"as_of": "2026-10-30"}}, sleep=lambda s: None)
+    assert date(2026, 11, 1) in _fed_days(2026)["FOMC_DECISION"]
+    assert {r["key"] for r in ops.rows("build_issues") if r["resolved_on"] is None and r["kind"] == "page_read_short"} \
+        == {"fed:2026", "fed:2027"}
 
 
 def test_a_cboe_value_on_a_day_without_a_session_is_not_served(sources, http_mock):

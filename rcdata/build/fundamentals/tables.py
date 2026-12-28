@@ -531,8 +531,9 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     quarter's end gives way to the first within ``REPORT_FILING_DAYS`` before the quarter's own 10-Q or 10-K, however
     late that was filed, unless Compustat dates another quarter there (a day off counts; #3080), or the next quarter
     has ended by then and no later release came by its own report: the release is then that quarter's (PIII, 14 Oct
-    2022). A later release does not count where it is the one of the quarter after that, and a release so given to a late
-    quarter dates no other (#3210). With no such release, ``rdq`` is served as ``wrds/fundq``, unless it is more than
+    2022). A later release does not count where it is the one of the quarter after that (known only once that one's
+    10-Q or 10-K is in, and told by the number of releases up to it), and a release so given to a late quarter dates no
+    other, the earlier quarter first (#3210). With no such release, ``rdq`` is served as ``wrds/fundq``, unless it is more than
     ``SEC_REPORT_DAYS`` after the quarter's end (then it is the 10-K's day, not the release's, and the quarter is left
     to the fills below). Where the release and ``rdq`` name the same day
     the row stays Compustat's (94 % of pairs).
@@ -585,7 +586,8 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
                                        AND t.day <= o.third_filed) > 1)))),
         near AS (   -- an inner join: DuckDB hashes no left join that carries an OR, and compares every pair of rows
             SELECT q.cik, q.period_end, k.day, k.source_as_of AS k_as_of, k.fetched_at AS k_fetched, k.run_id AS k_run
-            FROM qn q JOIN (SELECT k.*, b.period_end AS reports FROM k LEFT JOIN beside b USING (cik, day)) k
+            FROM qn q JOIN (SELECT k.*, b.period_end AS reports FROM k LEFT JOIN
+                           (SELECT cik, day, min(period_end) AS period_end FROM beside GROUP BY ALL) b USING (cik, day)) k
                  ON k.cik = q.cik AND k.day > q.period_end
                     AND (k.reports = q.period_end     -- a release that dates another late quarter is not this one's (#3210)
                          OR k.reports IS NULL AND k.day <= q.period_end + INTERVAL {SEC_REPORT_DAYS} DAY

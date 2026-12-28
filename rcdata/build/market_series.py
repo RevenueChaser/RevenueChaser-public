@@ -185,6 +185,10 @@ class MarketSeries:
             out.update(next_check_due=as_of.isoformat(), note=f"Cboe SPX to {spx}, not {as_of}: the same session again")
         return out
 
+    def after_swap(self, ctx: base.RunContext) -> None:
+        if NAME in ctx.pending:
+            ops.sync_issues(NAME, ("page_read_short",), ctx.pending[NAME], run_id=ctx.run_id)
+
 
 def _drop_unlisted_days(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> int:
     """Take a coming day the source's newest page no longer lists out of the served table; how many rows (#3080).
@@ -194,23 +198,25 @@ def _drop_unlisted_days(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) ->
     page read short) removes nothing there, and a past day stays. The Parquet keeps every row.
 
     A page read half would take the other coming days with it (#3203). A moved meeting is ``MOVED_DAYS`` days, so
-    where more are missing, and more than a fifth of the year's days, they stay served and the build names them."""
+    where more are missing, and more than a fifth of the year's days, or where the page lists no coming day of the year
+    any more, they stay served and the build names them until a page lists enough again."""
     pages = ", ".join(f"'{s.SOURCE}'" for s in (fed, bls))
     same_page = "OVER (PARTITION BY source, year(obs_date))"
     con.execute(f"""CREATE OR REPLACE TEMP TABLE _paged AS
         SELECT series_id, obs_date, source, year(obs_date) AS y, fetched_at = max(fetched_at) {same_page} AS listed,
-               fetched_at < max(fetched_at) {same_page} AND obs_date > max(source_as_of) {same_page} AS gone
+               obs_date > max(source_as_of) {same_page} AS coming, coming AND NOT listed AS gone
         FROM {TABLE} WHERE source IN ({pages})""")
     short = con.execute(f"""
         SELECT source, y, count(DISTINCT obs_date) FILTER (WHERE gone) AS n,
                count(DISTINCT obs_date) FILTER (WHERE listed) AS on_page
-        FROM _paged GROUP BY ALL HAVING n > {MOVED_DAYS} AND n * 5 > n + on_page ORDER BY ALL""").fetchall()
+        FROM _paged GROUP BY ALL
+        HAVING n > 0 AND (n > {MOVED_DAYS} AND n * 5 > n + on_page OR NOT bool_or(coming AND listed))
+        ORDER BY ALL""").fetchall()
     for source, year, _, _ in short:
         con.execute("DELETE FROM _paged WHERE source = ? AND y = ?", [source, year])
-    ops.sync_issues(NAME, ("page_read_short",), [
-        ("page_read_short", f"{source}:{year}",
-         f"the newest page lists {on_page} days of {year} and lacks {n} coming ones: they stay served")
-        for source, year, n, on_page in short], run_id=ctx.run_id)
+    ctx.pending[NAME] = [("page_read_short", f"{source}:{year}",
+                          f"the newest page lists {on_page} days of {year} and lacks {n} coming ones: they stay served")
+                         for source, year, n, on_page in short]
     n = con.execute(f"DELETE FROM {TABLE} WHERE (series_id, obs_date, source) IN "
                     "(SELECT (series_id, obs_date, source) FROM _paged WHERE gone)").fetchone()[0]
     con.execute("DROP TABLE _paged")
