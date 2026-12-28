@@ -359,6 +359,43 @@ def test_a_writer_that_is_down_skips_its_questions_and_does_not_fail_the_run(htt
     assert rows("SELECT count(*) FROM read_answer WHERE status = 'ok'") == [(4,)]
 
 
+@pytest.fixture
+def with_backup(monkeypatch):
+    from revenuechaser.core import llm_jobs
+    monkeypatch.setitem(llm_jobs.JOBS, "sec_reads.test.products", llm_jobs.JOBS["sec_reads.debt.note"])
+    monkeypatch.setattr(llm_jobs, "backup", lambda job_id: ("deepseek", "deepseek-v4-flash-nothink"))
+
+
+def test_a_question_whose_writer_is_down_is_finished_by_its_backup(http_mock, monkeypatch, one_evren_worker, with_backup):
+    """avo, 28 Dec 2026 23:44: every model call may have a backup. A question without one still waits."""
+    monkeypatch.setattr(asker, "TRANSIENT_STOP", 1)
+    answers = iter([(200, json.dumps(chat('{"products": ["phones"]}')), {})])
+    http_mock.add("evren.test", lambda req: next(answers, (503, "{}", {})))
+    http_mock.add("deepseek.test", chat('{"products": ["Azure"]}'))
+    question(ciks=("320193", "789019"), backup_calls=100)
+    question(id="test.second", ciks=("789019",))                    # no backup of its own: as before
+    check = run()
+    assert check["result"] != "failed"
+    assert "test.products: asked by its backup deepseek deepseek-v4-flash-nothink, evren is down" in check["note"]
+    assert "test.second: not asked" in check["note"] and "left for the next run" not in check["note"]
+    assert rows("SELECT question, cik, status, provider, model FROM read_answer ORDER BY cik") == [
+        ("test.products", "320193", "ok", "evren", "evren-deepseek-v4.1-flash"),
+        ("test.products", "789019", "ok", "deepseek", "deepseek-v4-flash-nothink")]
+    assert len(http_mock.calls("deepseek.test")) == 1               # the company EVREN had read is not read twice
+
+
+def test_a_backup_in_its_peak_hours_leaves_the_question_for_the_next_run(http_mock, monkeypatch, one_evren_worker, with_backup):
+    monkeypatch.setattr(asker, "TRANSIENT_STOP", 1)
+    monkeypatch.setattr(deepseek, "peak_blocked", lambda now=None: True)
+    http_mock.add("evren.test", lambda req: (503, "{}", {}))
+    http_mock.add("deepseek.test", chat('{"products": ["Azure"]}'))
+    question(ciks=("789019",), backup_calls=100)
+    question(id="test.second", ciks=("789019",))
+    check = run()
+    assert check["result"] != "failed" and "evren is down" in check["note"]
+    assert http_mock.calls("deepseek.test") == [] and rows() == []
+
+
 def test_a_rejected_key_and_a_wrong_endpoint_still_fail_the_run(http_mock):
     """Only the writer being down is tolerated: a key the gate rejects and a run whose replies are all unusable are
     the run's own failure, and a green run must not hide either."""
