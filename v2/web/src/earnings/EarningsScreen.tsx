@@ -24,6 +24,7 @@ import {
 } from './data';
 import { FetchDays } from './FetchDays';
 import { NameRail } from './Rail';
+import { dayOf, leadOf, plainPage, underLead } from './words';
 import './earnings.css';
 
 const BOARD = 'module_earnings_radar';
@@ -74,7 +75,7 @@ export default function EarningsScreen() {
     };
   }, [turn]);
 
-  const d = isPage(answer) ? answer : null;
+  const d = useMemo(() => (isPage(answer) ? plainPage(answer) : null), [answer]);
   const items = useMemo(() => (d === null ? [] : itemsOf(d)), [d]);
   const sectors = useMemo(() => (d === null ? undefined : gicsNodes(items.map((i) => i.fact))), [d, items]);
   const themes = useMemo(() => (d === null ? undefined : themeNodes(d.kit?.meta.themes)), [d]);
@@ -164,11 +165,17 @@ export default function EarningsScreen() {
   const cell = (column: ColumnSpec, row: Row) => {
     const n = byTicker.get(row.id) as Name;
     if (column.key !== 'ticker') return <CellView cell={n.cells[column.key]} />;
-    // A Fetch of several days mixes them under one tier, and v1 has the day in Full only: it stands under the ticker, because
+    // A Fetch of several days mixes them under one tier, and v1 has the day in Full only: it stands under the name, because
     // no view has room for one more column at 1187 px (#2383).
     const { day, tip } = reportOf(n);
-    const dated = columns.some((c) => c.key === 'datetime') ? {} : { sub: day, tip };
-    return <span data-unconfirmed={day.endsWith('unconfirmed') || undefined} data-open={row.id === open ? true : undefined}><CellView cell={{ ...n.cells.ticker, ...dated }} /></span>;
+    const dated = !columns.some((c) => c.key === 'datetime');
+    return (
+      <span className="rc-er-company" data-open={row.id === open ? true : undefined} title={dated ? tip : undefined}>
+        <CellView cell={n.cells.ticker} />
+        <span className="rc-er-name" title={n.name}>{n.name}</span>
+        {dated && <small>{day}</small>}
+      </span>
+    );
   };
 
   return (
@@ -190,7 +197,7 @@ export default function EarningsScreen() {
             name="Earnings Radar"
             state={loaded.status}
             count={shown.length}
-            scope={d?.sub ?? ''}
+            scope={d === null || d.asof === null ? '' : `data of ${dayOf(d.asof)}`}
             off={{ ...(items.length === 0 ? { ADD: 'No table is on screen to add a column to' } : {}), ...views.off, ...(loaded.status === 'loading' ? { REFRESH: 'The board is being read' } : {}) }}
             layouts={views.layouts}
             add={
@@ -238,9 +245,19 @@ export default function EarningsScreen() {
         )}
         {answer !== null && items.length === 0 && <div className="rc-fetch">{fetchButton}</div>}
         {picking && <FetchDays now={now} onFetch={(days) => void fetchDays(days)} onPutBack={(page) => void putBack(page)} onClose={() => setPicking(false)} />}
-        {d?.gates !== undefined && d.gates.length > 0 && <Gates lines={d.gates} />}
+        {items.length === 0 && d?.gates !== undefined && d.gates.length > 0 && <Gates lines={d.gates} />}
         {items.length > 0 && d !== null && (
           <>
+            <header className="rc-er-lead" data-rc="earnings-lead">
+              <h2>{leadOf(items.map((i) => i.name))}</h2>
+              <p>{underLead(d)}</p>
+              {d.gates !== undefined && d.gates.length > 0 && (
+                <details>
+                  <summary>Limits and names</summary>
+                  <Gates lines={d.gates} />
+                </details>
+              )}
+            </header>
             <FilterBar
               filters={barFilters(filters, meta, now, CHIPS).filter((f) => f.id !== 'earnings' && (f.on || (f.id !== 'search' && f.id !== 'rules')))}
               scope={scope}
@@ -290,22 +307,25 @@ export default function EarningsScreen() {
               onRowClick={(id) => setOpen(open === id ? null : id)}
               listCount={watch.count}
               onOpenWatchLists={setSheet}
-              caption="Companies that report, by tier and session"
-              formatCell={(column, value) => (column.key === 'ticker' ? String(value) : '')}
+              caption="Companies that report, by tier"
+              // The words where no cell is drawn: a card's head on a narrow pane.
+              formatCell={(column, value) => (column.key === 'ticker' ? `${String(value)} ${byTicker.get(String(value))?.name ?? ''}`.trim() : '')}
               renderCell={cell}
               fill
             />
             <p className="rc-er-quiet">Keys: j / k next and previous name · Enter the first · Esc closes · 1 to 4 the view · / the search</p>
           </>
         )}
-        {d?.folds?.map((f) => <Fold key={f.title} title={f.title} blocks={f.blocks} />)}
-        {d?.help !== undefined && (
-          <details data-rc="earnings-help">
-            <summary>What am I looking at?</summary>
-            <p>{d.help}</p>
-            {d.columns?.filter((c) => c.tip !== '').map((c) => <p key={c.id}>{`${c.label}: ${c.tip}`}</p>)}
-          </details>
-        )}
+        <div className="rc-er-folds">
+          {d?.folds?.map((f) => <Fold key={f.title} title={f.title} blocks={f.blocks} />)}
+          {d?.help !== undefined && (
+            <details data-rc="earnings-help">
+              <summary>What am I looking at?</summary>
+              <p>{d.help}</p>
+              {d.columns?.filter((c) => c.tip !== '').map((c) => <p key={c.id}>{`${c.label}: ${c.tip}`}</p>)}
+            </details>
+          )}
+        </div>
         {answer !== null && <PanelFooter source={answer.last_sync === '' ? 'Earnings Radar' : answer.last_sync} asof={answer.asof} nowMs={nowMs} build="last run" />}
         {sheet !== null && <WatchSheet key={sheet} ticker={sheet} watch={watch} onClose={() => setSheet(null)} />}
       </div>
