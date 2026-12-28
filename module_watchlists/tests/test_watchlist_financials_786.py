@@ -156,6 +156,19 @@ def test_the_revenue_alone_makes_no_trailing_year_on_a_year_its_quarters_contrad
     assert financials.statements(annual, quarters)["rev"] == pytest.approx(420.0)
 
 
+def test_a_year_its_quarters_contradict_keeps_its_own_revenue_beside_the_trailing_eps():
+    """#3212, Banc of California: a year of 38.8 m against quarters of 450 m gave a trailing revenue of -224 m."""
+    annual, quarters = _filer(preferred=1.0)
+    quarters += [{"period": end, "revenue": 100.0, "period_starts": {"revenue": start}}
+                 for start, end in (("2025-04-01", "2025-06-30"), ("2025-07-01", "2025-09-30"))]
+    whole = financials.statements(annual, quarters)
+    assert (whole["rev"], whole["fb"]) == (pytest.approx(400.0), "TTM to 2026-03-31")
+    annual = [{**annual[-1], "revenue": annual[-1]["revenue"] / 10}]
+    got = financials.statements(annual, quarters)
+    assert got["rev"] == annual[-1]["revenue"] and got["eps"] == whole["eps"] == pytest.approx(4.30)
+    assert got["fb"] == f"FY{annual[-1]['fiscal_year']}; EPS is TTM to 2026-03-31"
+
+
 def test_the_filed_eps_is_rolled_forward_where_only_the_net_income_is_missing():
     annual, quarters = _filer(preferred=1.0)
     quarters[-1] = {**quarters[-1], "net_income": None, "ytd": {"revenue": quarters[-1]["ytd"]["revenue"]}}
