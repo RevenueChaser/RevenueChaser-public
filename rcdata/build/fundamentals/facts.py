@@ -189,7 +189,8 @@ QUARTER_OFF = 0.05
 STEADY_LINES = ("Depreciation", "Amortization", "InterestExpense", "Dividend")
 COPY_DAYS = 400
 # A year's figure this many times smaller than its last quarter would be is itself in doubt: 10 at American Battery and
-# 273 at Select Water, where the year was wrong; 2.8 at most (Guidewire 2024) where it was right. 28 Dec 2026.
+# 273 at Select Water, where the year was wrong; 2.7 at most (Guidewire 2024) where it was right. Counted on profit
+# lines, 28 Dec 2026: a change in receivables can be small in a year after large nine months, and then stays as filed.
 YEAR_REST = 5
 OWN_REPORT_DAYS = 120       # the report of a quarter, or of the year it closes, is filed within these days of its end
 # Lines that can be below zero: a profit, a tax, a cash flow. Any other line below zero is no figure of the filer.
@@ -596,10 +597,10 @@ def _whole_revenue(facts: dict) -> dict:
             (whole_of if any(_closes(s, whole) for s in sums) else unproven)[start, end, side_line] = whole
     if not whole_of:
         return facts
-    # A part of a proven span is the same line, unless it is larger than the whole span's: else the last quarter is the
-    # revenue of the year less nine side lines.
+    # A part of a proven span is the same line, unless it is far larger than the whole span's (a restated one can be a
+    # little larger): else the last quarter is the revenue of the year less nine side lines.
     whole_of.update({k: v for k, v in unproven.items() if k not in whole_of and any(
-        s <= k[0] and k[1] <= e and k[2] <= side_line for s, e, side_line in whole_of)})
+        s <= k[0] and k[1] <= e and k[2] <= 2 * side_line for s, e, side_line in whole_of)})
     units = gaap["Revenues"]["units"]
     found = [{**f, "val": whole_of.get((f.get("start"), f.get("end"), f.get("val")), f.get("val"))}
              for f in units["USD"]]

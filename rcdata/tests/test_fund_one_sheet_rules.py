@@ -233,10 +233,12 @@ def _revenue(tags) -> dict[str, float]:
 ])
 def test_a_side_line_gives_its_place_to_the_revenue_and_the_older_years_stay(lines):
     old = {2016: 17_300, 2017: 28_300}
-    # The next 10-K repeats the side line alone.
+    # The next 10-K repeats the side line alone, the one after it restates it beside the revenue, without its costs.
     got = _revenue({"Revenues": [*(_year(v, y) for y, v in old.items()), _year(2_900, 2024), _year(4_500, 2025),
-                                 _year(4_500, 2025, "K2026", filed="2027-02-20")],
-                    CONTRACT: [_year(98_954, 2025)], **{t: [_year(v, 2025)] for t, v in lines.items()}})
+                                 _year(4_500, 2025, "K2026", filed="2027-02-20"),
+                                 _year(4_600, 2025, "K2027", filed="2028-02-20")],
+                    CONTRACT: [_year(98_954, 2025), _year(98_954, 2025, "K2027", filed="2028-02-20")],
+                    **{t: [_year(v, 2025)] for t, v in lines.items()}})
     assert got == {"2016": 17_300, "2017": 28_300, "2024": 2_900, "2025": 98_954}
 
 
