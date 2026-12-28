@@ -9,7 +9,7 @@ from revenuechaser.module_swing_potential.pipeline import build_payload
 from revenuechaser.module_swing_potential.report import render_swing_dashboard
 
 _PAYLOAD = {"is_fixture": True, "no_data": True, "no_data_message": "No universe stored.", "no_data_reason": "",
-            "candidates": [], "data_quality": {"spy_stale": False}}
+            "candidates": [], "data_quality": {}}
 
 
 @pytest.mark.parametrize("render", [render_swing_dashboard, render_fundamental_dashboard])

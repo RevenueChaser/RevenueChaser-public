@@ -547,7 +547,7 @@ private fun LevelMap(m: SpxBlock.Map) = Column(verticalArrangement = Arrangement
     }
     Swatches(
         listOf(Triple("SPX close" + (close?.let { " ${m.dates.getOrElse(it.first) { "" }.drop(5)}: ${fixed(it.second, 2, grouped = true)}" } ?: ""), c.data1, 1f)) +
-            m.zones.map { Triple("${it.name}: ${fixed(it.low, 0, grouped = true)} – ${fixed(it.high, 0, grouped = true)}", c.ink(it.tone), strength(it) * 3) },
+            m.zones.map { Triple("${it.name}: ${it.said}", c.ink(it.tone), strength(it) * 3) },
     )
     Column { m.levels.sortedByDescending { it.value }.forEach { PairLine(it.label, SpxText(fixed(it.value, 0, grouped = true)), "") } }
     m.lines.getOrNull(1)?.let { CoQuiet(it) }

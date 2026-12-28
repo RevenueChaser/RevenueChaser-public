@@ -142,7 +142,7 @@ def cumulative_gex_envelope(strike_rows: list[dict], spot: float | None, window_
     Net GEX forms two envelopes — the negative region is the "air gap"
     (amplifying, dealers trade WITH the move) and the positive region is the
     "absorption" (dampening, dealers trade AGAINST the move). The zero-crossing
-    of the cumulative profile approximates the gamma flip.
+    is the one inside the window, not the gamma flip (#3065).
 
     The window is kept tight around spot (±5%) so the bands reflect today's
     dealer-flow regime, not a far-away call-wall concentration. When no positive
@@ -220,6 +220,8 @@ def cumulative_gex_envelope(strike_rows: list[dict], spot: float | None, window_
             "hi": run["hi"],
             "net_gex": net,
             "per_25pt": _per25(run["lo"], run["hi"], net),
+            # An edge on the window's first or last strike is where the walk stops, not a level (#3065).
+            "window_ends": sorted({run["lo"], run["hi"]} & {rows[0]["strike"], rows[-1]["strike"]}),
         }
 
     # The same zero-crossing walk the regime cross-check uses (core.gex_profile).

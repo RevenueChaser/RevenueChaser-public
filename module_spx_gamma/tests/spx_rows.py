@@ -17,7 +17,7 @@ DAY, PREV, FRIDAY = "2026-08-14", "2026-08-13", "2026-08-21"
 CHAIN_DAY = date(2026, 12, 10)
 
 #: A few scored days and Friday closes: what v1 reads from the board's own tables while it draws a page.
-HISTORY = {d: {"net_gex_oi": n, "net_dex": 9e8 + i * 1e7, "is_friday_close": True, "source": "uw", "vanna_at_spot": None,
+HISTORY = {d: {"net_gex_oi": n, "net_dex": 9e8 + i * 1e7, "is_friday_close": True, "source": "uw", "net_vanna": 4e7 + i * 2e6,
                "charm_live_sum": None, "source_chip": "POSITIVE" if n > 0 else "NEGATIVE", "regime": "Long Gamma" if n > 0 else "Short Gamma"}
            for i, (d, n) in enumerate({"2026-07-24": 900.0, "2026-07-31": -1200.0, "2026-08-07": 400.0, PREV: 350.0}.items())}
 

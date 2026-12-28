@@ -1,7 +1,7 @@
 """The Lifecycle rule's numbers (#65; plan section 2). Editing one changes who is listed."""
 from __future__ import annotations
 
-SELECTION_VERSION = 1
+SELECTION_VERSION = 2                # 2 (27 Dec 2026, #3077): the most traded class first, then the price rule
 
 # ── Who is looked at ──
 EXCLUDED_SECTORS = ("Financial Services", "Real Estate")    # a bank's or a REIT's profit and share count read differently

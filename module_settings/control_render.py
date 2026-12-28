@@ -742,12 +742,12 @@ def _health_table(f: dict) -> str:
 
 
 def _when(iso) -> str:
-    """``02:04`` of a UTC stamp, so a build time reads as the board's other times do; the date when it is older."""
-    if not iso:
+    """``04:04`` in Amsterdam of a UTC stamp, as the page's other times are; with the date when it is not of today."""
+    at = control._when(iso)
+    if at is None:
         return "—"
-    text = str(iso)
-    today = datetime.now(timezone.utc).date().isoformat()
-    return text[11:16] if text[:10] == today else text[:16].replace("T", " ")
+    at = at.astimezone(control.LOCAL)
+    return f"{at:%H:%M}" if at.date() == datetime.now(control.LOCAL).date() else f"{at:%Y-%m-%d %H:%M}"
 
 
 def _build_row(b: dict) -> str:

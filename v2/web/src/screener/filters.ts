@@ -15,6 +15,8 @@ export type RuleChips = { label: string; chips: ReadonlyArray<{ key: string; lab
 export type FilterRow = {
   ticker: string;
   name: string;
+  /** The company's other share classes, on a board with one row per company. */
+  also?: string[];
   index: string[];
   market_cap: number | null;
   /** The sector path (sector, group, industry, sub-industry); absent on a row the store could not place. */
@@ -255,10 +257,10 @@ export function passEarnings(r: FilterRow, F: FilterState, now: Date, mode = 'fi
   if (mode === 'mark' && !F.earnFilter) return true; // marks, never removes
   return earnKey(r, now) === F.earn;
 }
-/** The v1 page's search: the ticker or the company name holds the text, case ignored. */
+/** The v1 page's search: the ticker, the company name or another share class holds the text, case ignored. */
 export function passSearch(r: FilterRow, q: string): boolean {
   const t = q.trim().toLowerCase();
-  return !t || r.ticker.toLowerCase().includes(t) || r.name.toLowerCase().includes(t);
+  return !t || [r.ticker, r.name, ...(r.also ?? [])].some((s) => s.toLowerCase().includes(t));
 }
 /** Every filter at once: the AND of the predicates above. */
 export function passAll(r: FilterRow, F: FilterState, now: Date, mode = 'filter'): boolean {

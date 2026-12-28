@@ -40,6 +40,30 @@ def test_a_resolved_and_an_unresolved_name_never_share_a_pair():
     assert engine._one_per_pair(spellings) == spellings[:1]
 
 
+def test_a_short_unresolved_name_is_the_resolved_customer_it_abbreviates():
+    """#2999: PTGX showed "Takeda" 100 % and TAK 100 % as two customers, ZYME "Jazz" 37 % beside JAZZ 15.81 %."""
+    def customer(name, ticker, share, source):
+        return _edge(name, dst_ticker=ticker, relation="customer", share_pct=share, source=source)
+
+    for short, full, ticker in (("Takeda", "Takeda Pharmaceutical Co Ltd", "TAK"), ("Lilly", "Eli Lilly & Co", "LLY"),
+                                ("T-Mobile", "T-Mobile US Inc", "TMUS")):
+        said, filed = customer(short, "", 100.0, "profile"), customer(full, ticker, 15.81, "compustat")
+        for edges in ([said, filed], [filed, said]):
+            assert engine._one_per_pair(edges) == [filed], "the filing's row stays"
+        no_share = customer(full, ticker, None, "profile")
+        assert engine._one_per_pair([no_share, said]) == [{**said, "dst_ticker": ticker}], "the share and the ticker"
+
+    merck, kgaa = customer("Merck & Co", "MRK", 20.0, "compustat"), customer("Merck KGaA", "", 30.0, "profile")
+    assert engine._one_per_pair([merck, kgaa]) == [merck, kgaa]
+    takeda = customer("Takeda Pharmaceutical", "TAK", 10.0, "compustat")
+    other_side = _edge("Takeda", dst_ticker="", relation="supplier")
+    other_filer = _edge("Takeda", dst_ticker="", relation="customer", src="AMD")
+    assert engine._one_per_pair([takeda, other_side, other_filer]) == [takeda, other_side, other_filer]
+    two = [customer("Bristol Myers Squibb", "BMY", 5.0, "compustat"), customer("Bristol Water", "BW", 6.0, "compustat"),
+           customer("Bristol", "", 7.0, "profile")]
+    assert engine._one_per_pair(two) == two, "two candidates decide nothing"
+
+
 def test_a_supplier_share_stored_before_b13_does_not_win_a_pair():
     stale, clean = _edge("TSMC", share_pct=30.0), _edge("Taiwan Semiconductor", source="profile")
     assert engine._one_per_pair([clean, stale]) == [clean]

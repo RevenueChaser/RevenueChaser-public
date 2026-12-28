@@ -154,9 +154,7 @@ def test_the_whole_naming_prompt_does_not_depend_on_the_member_insertion_order(r
     """The **whole** prompt, not only its tag line (#20, R1 review MUST 2).
 
     The example companies come from ``relatedness_theme_members``, which ``themes.ROW_ORDER`` now
-    reads ``theme_id, ticker``. That reproduces the order today's ``build_shadow`` writes -- its
-    tickers come from ``tag_docs``' ``sorted(profiles)``, so within a theme they are already
-    alphabetical -- and makes it a contract rather than the scan's choice, so a run whose member
+    reads ``theme_id, rank, ticker``. That makes the order a contract rather than the scan's choice, so a run whose member
     rows went in in some other order gives the same prompt. A prompt that differs between machines
     also misses the LLM cache (``deepseek.complete`` hashes ``(system, user)``), so the same theme is
     paid for twice.

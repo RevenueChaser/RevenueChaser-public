@@ -50,8 +50,8 @@ Code, comments, commit messages, issues and docs are written in **English**.
 
 ## Tracking and branches
 
-- Every change maps to a **GitHub issue**, attached as a sub-issue of its area epic. The issues and the board
-  live in the private repository — see **Where work happens** for how to reference one.
+- Every change maps to a **GitHub issue** of this repository, attached as a sub-issue of its area epic. The project
+  board and the old issues are in the private repository — see **Where work happens** for how to reference one.
 - Branch naming: `area/<key>/<slice>`, where `<key>` comes from the issue's `area:` label.
 - **Every issue carries a `board:*` label saying which dashboard it belongs to** (owner's decision,
   5 Nov 2026: "herseyi github issuelarinda takip edelim"). One label per board it affects —

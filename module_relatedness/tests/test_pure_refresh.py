@@ -1,30 +1,61 @@
-"""Refresh (no_fetch) is pure: no store writes, no N x N, bounded payload; Fetch is locked (#115)."""
+"""Refresh (no_fetch) is pure: no store write and no N x N market matrix; Fetch is locked (#115)."""
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from revenuechaser.core import job_lock, rawstore
-from revenuechaser.module_relatedness import engine, store
-from revenuechaser.module_relatedness.tests.test_relatedness import _prof, _seed_filings
+from revenuechaser.module_relatedness import config, embeddings, engine
+from revenuechaser.module_relatedness.tests import service_fixture as svc
 
-TICKERS = [f"T{i:02d}" for i in range(12)]
-
-
-
-
-def _forbid_writes(monkeypatch):
-    def boom(*a, **k):
-        raise AssertionError("Refresh must not write the store")
-    for name in ("write_rows", "replace_all", "execute", "atomic", "delete"):
-        monkeypatch.setattr(rawstore, name, boom)
+_WRITERS = ("write_rows", "update_columns", "replace_all", "sync_rows", "transaction", "atomic", "execute", "delete",
+            "clear")
 
 
+def _count_writes(monkeypatch) -> list:
+    """Every store write asked for, recorded and refused. Recorded, because the engine catches a failed embedder and
+    scores on the tags: a raise alone would pass unseen."""
+    asked = []
+
+    def refuse(name):
+        def boom(*a, **k):
+            asked.append((name, a[:1]))
+            raise AssertionError(f"rawstore.{name} was called")
+        return boom
+    for name in _WRITERS:
+        monkeypatch.setattr(rawstore, name, refuse(name))
+    return asked
 
 
+@pytest.fixture
+def board(rawstore_tmp_db, tmp_path, monkeypatch):
+    """Three profiled companies with no stored vector, so a run that writes has something to write."""
+    texts = {"NVDA": [1.0, 0.0, 0.2], "AMD": [0.9, 0.1, 0.2], "KR": [0.0, 1.0, 0.2]}
+    monkeypatch.setattr(config, "RELATEDNESS_JSON", tmp_path / "relatedness_latest.json")
+    monkeypatch.setattr(embeddings, "_embed", lambda asked: np.asarray([texts[t] for t in asked], dtype="float32"))
+    monkeypatch.setattr(engine, "select_pilot", lambda limit=None: list(texts))
+    svc.seed(monkeypatch, [svc.row(t, {"products": ["x"]}, cik=str(i), profile_json={"summary": t})
+                           for i, t in enumerate(texts, 1)])
 
 
+def test_a_refresh_writes_nothing_to_the_store(board, monkeypatch):
+    with monkeypatch.context() as patched:
+        asked = _count_writes(patched)
+        payload = engine.run(no_fetch=True)
+    assert payload["n"] == 3 and payload["similarity"] == "embedding"
+    assert asked == []
+    engine.score(only_if_new=False)                 # the same run told to write: there was something to write
+    assert rawstore.count("relatedness_embeddings") == 3 and rawstore.count("relatedness_scores") > 0
 
 
+def test_a_fetch_is_refused_while_another_run_holds_the_lock(board, monkeypatch):
+    def ran(*a, **k):
+        raise AssertionError("the Fetch ran beside the run that holds the lock")
+    monkeypatch.setattr(engine, "_run", ran)
+    with job_lock.acquire("relatedness", wait=0) as got:
+        assert got
+        with pytest.raises(engine.AlreadyRunning):
+            engine.run(no_fetch=False)
 
 
 def _market_prices(n: int = 260, seed: int = 5):

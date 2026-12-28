@@ -137,6 +137,15 @@ def test_route_label(path, label):
     assert metrics.route_label(path) == label
 
 
+def test_every_route_the_door_declares_has_its_own_label(client):
+    """#3071: ``/alerts`` had none, as ``/quotes`` before it (#2135), and was counted as ``unknown``."""
+    api = "/api/v1"
+    declared = {r.path.replace(":path}", "}") for r in client.app.routes if r.path.startswith(f"{api}/")}
+    assert f"{api}/alerts" in declared
+    asked = {path: path.replace("{", "").replace("}", "") for path in declared}
+    assert {path: metrics.route_label(url) for path, url in asked.items()} == {path: path for path in declared}
+
+
 def test_a_label_value_is_escaped():
     reg = metrics.Registry()
     reg.observe('a"b\\c\nd', "get", 200, 0.1)
