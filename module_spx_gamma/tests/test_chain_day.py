@@ -323,8 +323,8 @@ def test_a_chain_day_names_thetadata_in_every_note_and_never_uw_as_the_source():
     import re
     from revenuechaser.module_spx_gamma import render
     from revenuechaser.module_spx_gamma.charts import position_map
-    quarter = row(NEXT, 6950.0, 100, 100, 1e8, -1e8, call_delta=2500.0, put_delta=-2500.0)     # 25 delta: a skew
-    snap = _chain_snapshot(ROWS + [quarter])
+    quarters = [row(NEXT, k, 100, 100, 1e8, -1e8) for k in (6750.0, 6850.0)]     # near 25 delta on their volatility: a skew
+    snap = _chain_snapshot(ROWS + quarters)
     assert snap["iron_butterfly"] and snap["dealer_book"] and snap["session_flow"] and snap["skew"], "the notes read"
     snap["candles"] = [{"date": d, "open": SPOT, "high": SPOT, "low": SPOT, "close": SPOT}
                        for d in ("2026-12-09", "2026-12-10")]

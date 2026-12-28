@@ -191,10 +191,10 @@ def test_on_a_tie_a_release_beats_a_fed_speech():
     (("Retail Sales Ex Gas/Autos MoM", "Retail Sales MoM"), "Retail Sales MoM"),
     (("Unemployment Rate", "Non Farm Payrolls"), "Non Farm Payrolls"),          # avo, 27 Dec 2026
     (("FOMC Meeting", "Interest Rate"), "Interest Rate"),                       # the Fed's own row has no figures
+    (("PPI Zinc", "PPI Copper"), "PPI Copper"),                                 # no headline figure: the name decides
     (("Nonfarm Payrolls Private", "Initial Jobless Claims"), "Initial Jobless Claims"),          # #3150: a side series
     (("Interest Rate Projection - 1st Yr", "FOMC Meeting"), "FOMC Meeting"),
     (("Interest Rate on Reserve Balances", "FOMC Meeting"), "FOMC Meeting"),
-    (("PPI Zinc", "PPI Copper"), "PPI Copper"),                                 # no headline figure: the name decides
 ])
 def test_the_headline_figure_wins_a_tie_in_one_minute_whatever_the_order_of_the_rows(monkeypatch, names, shown):
     """#3043. The query sorts by time only, so the rows of one minute come in any order."""
