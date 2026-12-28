@@ -122,6 +122,47 @@ def test_a_missing_filed_quarter_falls_back_to_net_income_and_says_so():
             assert found["fb"].endswith("; EPS is before preferred dividends"), (lost, i)
 
 
+def test_the_trailing_revenue_stands_without_a_trailing_eps_and_the_years_eps_beside_it():
+    """#2981: Parker-Hannifin's quarter has no net income, Exxon Mobil's no share count and no EPS that proves its basic
+    one. The revenue is 400 + 120 - 100 = 420 all the same; the EPS is the fiscal year's, and the row says both."""
+    before = _quarter("2024-12-31", "2024-10-01", 3, 100.0, 10.0, 10.0)
+    newest = _quarter("2025-12-31", "2025-10-01", 3, 120.0, 15.0, 10.0)
+    no_income = {**newest, "net_income": None, "ytd": {"revenue": newest["ytd"]["revenue"]}}
+    for lost in (no_income, {**newest, "diluted_shares": None}):
+        got = financials.statements([_filed(_year(2025, 400.0, 40.0, 10.0), 3.9, "2025-11-14")], [before, lost])
+        assert got == {"rev": pytest.approx(420.0), "eps": 3.9, "fb": "TTM to 2025-12-31; EPS is for FY2025",
+                       "basis": "2025-11-14"}
+    untagged = financials.statements([_year(2025, 400.0, 40.0, 10.0)], [before, no_income])
+    assert untagged["eps"] == pytest.approx(4.0)
+    assert untagged["fb"] == "TTM to 2025-12-31; EPS is for FY2025; EPS is before preferred dividends"
+    neither = financials.statements([_year(2025, 400.0, None, None)], [before, no_income])
+    assert (neither["rev"], neither["eps"], neither["fb"]) == (pytest.approx(420.0), None, "TTM to 2025-12-31")
+
+
+def test_the_revenue_alone_makes_no_trailing_year_on_a_year_its_quarters_contradict():
+    """Starz: its fiscal year was filed again without the business it split off, its first quarters were not. 400 + 120
+    - 100 would mix the two, so the fiscal year stands."""
+    def quarter(start, end, revenue, to_date=None):
+        rec = {"period": end, "revenue": revenue, "period_starts": {"revenue": start}}
+        return {**rec, "ytd": {"revenue": {"start": start, "months": 3, "val": revenue}}} if to_date else rec
+    quarters = [quarter("2024-10-01", "2024-12-31", 100.0, True), quarter("2025-01-01", "2025-03-31", 60.0),
+                quarter("2025-04-01", "2025-06-30", 60.0), quarter("2025-07-01", "2025-09-30", 60.0),
+                quarter("2025-10-01", "2025-12-31", 120.0, True)]
+    annual = [_year(2025, 400.0, 40.0, 10.0, eps=4.0)]
+    got = financials.statements(annual, quarters)
+    assert (got["rev"], got["fb"]) == (400.0, "FY2025")
+    for q in quarters[1:4]:
+        q["revenue"] = 100.0
+    assert financials.statements(annual, quarters)["rev"] == pytest.approx(420.0)
+
+
+def test_the_filed_eps_is_rolled_forward_where_only_the_net_income_is_missing():
+    annual, quarters = _filer(preferred=1.0)
+    quarters[-1] = {**quarters[-1], "net_income": None, "ytd": {"revenue": quarters[-1]["ytd"]["revenue"]}}
+    found = financials.statements(annual, quarters)
+    assert found["eps"] == pytest.approx(4.30) and found["fb"] == "TTM to 2026-03-31"
+
+
 def test_a_filer_with_no_diluted_count_is_divided_by_its_basic_one():
     """Exxon Mobil tags its EPS and its basic count, and no diluted count since 2013: on the trailing year the
     Watchlists showed neither EPS nor P/E for it (27 Dec 2026)."""

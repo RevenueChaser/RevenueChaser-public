@@ -6,7 +6,9 @@ is worked out from what this repository already holds, through the read layer on
 - **Revenue** and **EPS** come from the fundamentals layer (``core/fundamentals_layer``, the SEC's statements). The
   trailing twelve months where the newest 10-Q follows the fiscal year (``core/trailing_year``, the same rule the
   Fundamentals and Asymmetric Growth boards use), the newest fiscal year otherwise. The basis rides the row
-  (``fb``: ``TTM`` or ``FY``, and the period end), so a reader can tell which one a number is.
+  (``fb``: ``TTM`` or ``FY``, and the period end), so a reader can tell which one a number is. The revenue's trailing
+  year does not hang on net income: where a quarter's net income or share count is missing and no trailing EPS can be
+  worked out, the fiscal year's EPS stands beside it, and ``fb`` names both periods (#2981).
 - **EPS** is the diluted EPS the company files, which is after preferred dividends. On the trailing year the filed
   figures are rolled forward: the fiscal year's EPS, plus this year's filed quarters, minus the same quarters of last
   year, each on today's share basis (avo's choice, 27 Dec 2026; #3056). EPS does not add up exactly over quarters
@@ -112,8 +114,9 @@ def _rolled(year: dict, quarterly: list[dict], ttm: dict) -> list[tuple[float, s
 
 def statements(annual: list[dict], quarterly: list[dict]) -> dict:
     """``{rev, eps, fb, basis}`` of one company: the trailing year where the layer gives one, else its newest fiscal
-    year. ``basis`` is the ISO day the EPS share count was filed, None when not known. An EPS rolled from several
-    filings also has ``parts`` (``_rolled``), and its ``basis`` is the oldest of their days.
+    year; the revenue and the EPS each by themselves (#2981). ``basis`` is the ISO day the EPS share count was filed,
+    None when not known. An EPS rolled from several filings also has ``parts`` (``_rolled``), and its
+    ``basis`` is the oldest of their days.
 
     ``annual`` and ``quarterly`` are ``core.fundamentals_layer.records_many``'s, oldest first. A company with no
     annual record gives no numbers at all, never a quarter's figure dressed as a year's.
@@ -121,7 +124,10 @@ def statements(annual: list[dict], quarterly: list[dict]) -> dict:
     if not annual:
         return {"rev": None, "eps": None, "fb": None, "basis": None}
     newest = annual[-1]
-    ttm = trailing_year.trailing_year(annual, quarterly, len(annual) - 1, TTM_FLOWS, TTM_BALANCE)
+    rev, fb, last = _f(newest.get("revenue")), f"FY{newest.get('fiscal_year')}", len(annual) - 1
+    ttm = (trailing_year.trailing_year(annual, quarterly, last, TTM_FLOWS, TTM_BALANCE)
+           # The revenue alone, when the year agrees with its quarters: Starz's year before its split does not.
+           or trailing_year.trailing_year(annual, quarterly, last, ("revenue",), whole_years=("revenue",)))
     if ttm is not None:
         rev, fb = _f(ttm.get("revenue")), f"TTM to {ttm['period']}"
         if parts := _rolled(newest, quarterly, ttm):
@@ -129,15 +135,17 @@ def statements(annual: list[dict], quarterly: list[dict]) -> dict:
                     "parts": parts}
         quarter = next((q for q in quarterly if str(q.get("period"))[:10] == str(ttm["period"])[:10]), None)
         shares, day = _shares(quarter or {})
-        basis = day or ((quarter or {}).get("filed") or {}).get("net_income")
         eps = _eps(ttm.get("net_income"), shares)
-        return {"rev": rev, "eps": eps, "fb": fb + (BEFORE_PREFERRED if eps is not None else ""),
-                "basis": str(basis)[:10] if basis else None}
-    eps, fb = _f(newest.get("eps_diluted")), f"FY{newest.get('fiscal_year')}"
+        if eps is not None:
+            basis = day or ((quarter or {}).get("filed") or {}).get("net_income")
+            return {"rev": rev, "eps": eps, "fb": fb + BEFORE_PREFERRED, "basis": str(basis)[:10] if basis else None}
+    eps, note = _f(newest.get("eps_diluted")), ""
     if eps is None:
         eps = _eps(newest.get("net_income"), newest.get("diluted_shares"))
-        fb += BEFORE_PREFERRED if eps is not None else ""
-    return {"rev": _f(newest.get("revenue")), "eps": eps, "fb": fb, "basis": _filed_day(newest)}
+        note = BEFORE_PREFERRED if eps is not None else ""
+    if ttm is not None and eps is not None:
+        fb += f"; EPS is for FY{newest.get('fiscal_year')}"
+    return {"rev": rev, "eps": eps, "fb": fb + note, "basis": _filed_day(newest)}
 
 
 def _day(value) -> date | None:
