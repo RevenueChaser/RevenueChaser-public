@@ -282,12 +282,16 @@ know its datasets until its due step has run, so it takes them in the drain rath
 - **`POST /api/build/automation-ds/<dataset>`** `{"mode": "off|raw|parquet|full"}`: what the hourly pass queues on its
   own for that dataset (`ops.dataset_automation`; no row is `off`); 400 for an unknown dataset or mode. The file-level
   `/api/build/automation/<kind>` is gone (avo, 10 Nov 2026).
-- **`GET /api/idle`** (loopback, no header): `{idle, reasons}` from `app/jobs.py` `idle()`. It is false while a
+- **`GET /api/idle`** (loopback, no header): `{idle, reasons, beside}` from `app/jobs.py` `idle()`. It is false while a
   dashboard job is queued or running, while any `core/job_lock` name is held by any process, or while another
   process's live `.rc-proc-<pid>` marker sits in the store dir or the market dir (F8 A). The deploy gate reads
-  it. A scheduled board Fetch and the daily number check ask it too, but do not wait for a lock that writes no store
-  (an SEC reads round, a fetch-only run; `scripts/board_fetch.py` `_in_the_way`, #3138). Relatedness, News reading and
-  News sentiment still wait for an SEC reads round, the Earnings Radar's daily record for every lock, and the number check for the two fetch-only runs whose Parquet it reads.
+  it. A running SEC reader (`sec/reads`, hours to days of EVREN) writes no store and does not make it false; `beside` names
+  it, and a deploy stops it first with `POST /api/build/schedule/sec/reads/pause`: it finishes the company it is on, stores
+  its answers and ends (`resume` lets the next run start). A scheduled board Fetch and the daily number check ask it too, but do not wait for a lock that writes no store
+  (an SEC reads round, a fetch-only run; `app/jobs.py` `in_the_way`, #3138), and neither does a Fetch pressed in v2.
+  Relatedness still waits for an SEC reads round. News reading and News sentiment take a turn at EVREN instead (the lock
+  `evren_turn`): the reader holds it for one company at a time and stands still between two companies while a News job runs or
+  anything writes a store. The Earnings Radar's daily record waits for every lock, and the number check for the two fetch-only runs whose Parquet it reads.
 - **`GET /api/column-fill`** (#2910): `{ok, empty: [{board, name, column, label, kind, since, issue?}]}`, the shown
   columns that stand empty on the boards `app/column_fill.py` counts. Earnings Radar, Fundamentals, Swing Potential,
   Asymmetric Growth, Lifecycle, Chart Setups, SEC 13F, Relatedness, Value Chain and Co-movement are counted after each job that writes

@@ -103,8 +103,8 @@ STORE = "/srv/life/data/apps/revenuechaser"
     ("portfolio", ["job lock rcdata_fetch_sec_reads held by pid 7", "job lock sec_reads_ask held by pid 7",
                    f"process pid 7 uses {STORE}/store/boards"], False),            # as on 26 Dec 2026, 15:15
     ("news-reading", ["job lock rcdata_fetch_yfinance_bars held by pid 7"], False),
-    ("news-reading", ["job lock sec_reads_ask held by pid 7"], True),              # both ask EVREN, which takes one request
-    ("news-sentiment", ["job lock sec_reads_ask held by pid 7"], True),
+    ("news-reading", ["job lock sec_reads_ask held by pid 7"], False),             # it takes a turn at EVREN instead
+    ("news-sentiment", ["job lock sec_reads_ask held by pid 7"], False),
     ("relatedness", ["job lock sec_reads_ask held by pid 7"], True),
     ("earnings-record", ["job lock sec_reads_ask held by pid 7"], True),           # its route refuses beside any lock
     ("earnings-record", ["job lock rcdata_fetch_sec_companyfacts held by pid 7"], True),
@@ -126,11 +126,34 @@ def test_a_lock_that_writes_no_store_does_not_cost_a_board_its_run(seams, monkey
 
 
 def test_a_new_llm_job_is_checked_against_the_boards_that_wait_for_the_sec_reads():
-    """EVREN refuses a second request, so a job that a scheduled Fetch starts belongs in ``WAIT_FOR``."""
+    """EVREN refuses a second request, so a job that a scheduled Fetch starts belongs in ``TAKES_A_TURN`` or ``WAIT_FOR``."""
     from revenuechaser.core import llm_jobs
     known = {"relatedness.profiles", "relatedness.naming", "news.reading", "news.sentiment", "credit_report.reading"}
     assert {job for job in llm_jobs.JOBS if not job.startswith("sec_reads.")} == known, "does a scheduled Fetch start the new job?"
-    assert {board for board, locks in cli.WAIT_FOR.items() if "sec_reads_ask" in locks} == {"relatedness", "news-reading", "news-sentiment"}
+    assert {board for board, locks in cli.WAIT_FOR.items() if "sec_reads_ask" in locks} == {"relatedness"}
+    assert cli.TAKES_A_TURN == {"news-reading", "news-sentiment"}
+
+
+@pytest.mark.parametrize("board, code", [("relatedness", cli.EXIT_NOT_READY), ("swing", 0), ("news-reading", 0)])
+def test_a_reader_beside_an_idle_store_is_seen_by_the_run_that_waits_for_it(seams, monkeypatch, board, code):
+    monkeypatch.setattr(cli, "_WAIT_S", -1)
+    monkeypatch.setitem(cli._BOARD_WAIT_S, board, -1)
+    seams["idle"] = [{"idle": True, "reasons": [], "beside": ["job lock sec_reads_ask held by pid 7"]}]
+    assert cli.main([board]) == code and len(seams["posts"]) == (code == 0)
+
+
+def test_a_news_job_holds_evrens_turn_while_it_runs_and_waits_for_it(seams, monkeypatch, capsys):
+    """28 Dec 2026: the SEC reader held EVREN for an hour, so the 20:50 and 21:50 labels and the 21:20 reading were skipped."""
+    from revenuechaser.core import job_lock
+    held = []
+    ask = cli._ask
+    monkeypatch.setattr(cli, "_ask", lambda *a: held.append([n for n, _ in job_lock.holders()]) or ask(*a))
+    assert cli.main(["news-sentiment"]) == 0 and cli.main(["swing"]) == 0
+    assert held == [["evren_turn"], []]
+    monkeypatch.setitem(cli._BOARD_WAIT_S, "news-sentiment", 0)
+    with job_lock.acquire("evren_turn") as got:
+        assert got and cli.main(["news-sentiment"]) == cli.EXIT_NOT_READY
+    assert _line(capsys)["status"] == "not_ready" and len(held) == 2
 
 
 @pytest.mark.parametrize("board", ["rotation", "earnings"])

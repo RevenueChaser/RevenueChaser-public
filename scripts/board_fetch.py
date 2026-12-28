@@ -3,7 +3,7 @@
 One RC-Fetch-<Board> registry row per board, each its own server timer, installed disabled: a board's timer is switched
 on only once its review and rule decisions are done. The task runs after the nightly prices build and asks nothing until
 the dashboard reports nothing writing a store (``/api/idle``: no dashboard job, no job lock such as the hourly
-builder's ``rcdata_build``, no other store process; a lock that writes no store does not count, ``_in_the_way``),
+builder's ``rcdata_build``, no other store process; a lock that writes no store does not count, ``jobs.in_the_way``),
 waiting for that up to the task's deadline, and until that build
 holds SPY's complete bar of the latest complete New York session (``ledger.d01_has_session``, the freeze's own
 anchor), so the Fetch scores on the same session the forecast ledger freezes; otherwise it exits ``EXIT_NOT_READY``.
@@ -31,8 +31,9 @@ from datetime import date
 
 import httpx
 
-from revenuechaser.app.jobs import GAPS
+from revenuechaser.app.jobs import GAPS, in_the_way
 from revenuechaser.core import calendar, job_lock, ledger
+from revenuechaser.core.providers import evren
 
 EXIT_NOT_READY = 3
 EXIT_GAPS = 4                           # done, but a part of the data is missing (home-server jobs.toml nonzero_means)
@@ -113,31 +114,14 @@ NEEDS_SESSION = frozenset(ROUTES) - {"news", "news-reading", "news-sentiment", "
 KEEPS_ASKING = frozenset({"earnings-record"})
 
 
-#: board -> the locks (by prefix) it waits for although they write no store. The two News jobs ask a model, and EVREN takes
-#: one request at a time. The Relatedness Fetch holds the ``relatedness`` lock, which ends an SEC reads round
+#: The boards whose job asks EVREN, which takes one request at a time: the run holds EVREN's turn, and the SEC reader waits
+#: with its next company until the job is done.
+TAKES_A_TURN = frozenset({"news-reading", "news-sentiment"})
+
+#: board -> the locks (by prefix) it waits for although they write no store. The Relatedness Fetch holds the ``relatedness`` lock, which ends an SEC reads round
 #: (``sec_reads.asker.busy_problem``). The Earnings Radar's record waits for every lock (``""``), because its route refuses
 #: beside any (``dashboard.run_earnings_record``) and a refused job counts as a failed one here.
-WAIT_FOR: dict[str, tuple[str, ...]] = {"relatedness": ("sec_reads_ask",), "news-reading": ("sec_reads_ask",),
-                                        "news-sentiment": ("sec_reads_ask",), "earnings-record": ("",)}
-
-
-def _in_the_way(reasons: list[str], wait_for: tuple[str, ...] = ()) -> list[str]:
-    """The reasons of ``/api/idle`` that a Fetch waits for: all but the locks that write no store (``job_lock.WRITES``: an
-    SEC reads round, a fetch-only run; #3138), which are held for hours. ``wait_for`` names the locks, by prefix, that the
-    caller waits for all the same. A serving kind's lock counts always: its file is being replaced.
-
-    The marker of a process that holds a lock is let by beside the board files: a fetch-only run leaves it there by reading
-    the watch lists, and it stands until the process ends. What such a process writes is what its locks say."""
-    locks = {r: m.groups() for r in reasons if (m := re.match(r"job lock (\S+) held by pid (\d+)", r))}
-    holders = {pid for _, pid in locks.values()}
-
-    def counts(reason: str) -> bool:
-        if reason in locks:
-            name = locks[reason][0]
-            return bool(job_lock.writes_of(name)) or name.startswith(("rcdata_kind_", *wait_for))
-        marker = re.match(r"process pid (\d+) uses .*[/\\]boards$", reason)
-        return not (marker and marker[1] in holders)
-    return [r for r in reasons if counts(r)]
+WAIT_FOR: dict[str, tuple[str, ...]] = {"relatedness": ("sec_reads_ask",), "earnings-record": ("",)}
 
 
 def _wait_idle(deadline: float, wait_for: tuple[str, ...] = ()) -> list[str]:
@@ -146,7 +130,7 @@ def _wait_idle(deadline: float, wait_for: tuple[str, ...] = ()) -> list[str]:
 
     A lost connection, or a page that is not JSON, is a dashboard being restarted, most often by a deploy, so it is waited
     out like a busy store: on 22 Dec 2026 it ended all five daily Fetches. Only a dashboard still away at ``deadline``
-    raises. ``wait_for``: see ``_in_the_way``."""
+    raises. ``wait_for``: see ``jobs.in_the_way``."""
     while True:
         try:
             body = httpx.get(f"{DASHBOARD}/api/idle", timeout=30).json()
@@ -154,7 +138,8 @@ def _wait_idle(deadline: float, wait_for: tuple[str, ...] = ()) -> list[str]:
             if time.monotonic() > deadline:
                 raise
         else:
-            busy = [] if body.get("idle") else _in_the_way(body.get("reasons") or ["not idle"], wait_for)
+            reasons = body.get("reasons") or ([] if body.get("idle") else ["not idle"])
+            busy = in_the_way(reasons + (body.get("beside") or []), wait_for)
             if not busy or time.monotonic() > deadline:
                 return busy
         time.sleep(_POLL_S)
@@ -174,6 +159,14 @@ def _wait_ready(board: str, deadline: float) -> tuple[date, str | None]:
         if board not in KEEPS_ASKING or time.monotonic() > deadline:
             return session, f"the prices store has no complete SPY bar for {session}"
         time.sleep(3 * _POLL_S)
+
+
+def _ask_in_turn(board: str, deadline: float) -> dict | None:
+    """:func:`_ask`, for a board of :data:`TAKES_A_TURN` while it holds EVREN's turn; None: no turn before ``deadline``."""
+    if board not in TAKES_A_TURN:
+        return _ask(board, deadline)
+    with job_lock.acquire(evren.TURN_LOCK, wait=max(0.0, deadline - time.monotonic())) as got:
+        return _ask(board, deadline) if got else None
 
 
 def _ask(board: str, deadline: float) -> dict:
@@ -210,7 +203,10 @@ def run(board: str) -> int:
         if reason:
             print(json.dumps({"board": board, "status": "not_ready", "reason": reason}))
             return 1 if failed else EXIT_NOT_READY      # a job that failed before stays a failure
-        out = _ask(board, deadline)
+        out = _ask_in_turn(board, deadline)
+        if out is None:
+            print(json.dumps({"board": board, "status": "not_ready", "reason": "EVREN is asked by another run"}))
+            return EXIT_NOT_READY
         if board == "portfolio" and out.get("http") == 400:            # no IBKR key yet: the board says so, no run failed
             print(json.dumps({"board": board, **out}))
             return EXIT_NOT_READY
