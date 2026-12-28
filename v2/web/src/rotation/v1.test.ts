@@ -87,12 +87,13 @@ describe("v1's map (SR4)", () => {
   it("says of a dot what v1's tooltip says, the band's hold too", () => {
     const map = v1Map(HOME);
     const funds = board.rows.filter((f) => f.points !== null && f.points.at(-1) !== null);
-    for (const f of funds) {
+    for (const f of [...funds, { ...funds[0], weeks_at_least: true }]) {
       map.rrgTip({ clientX: 0, clientY: 0 }, f);
       const tip = document.querySelector('#rrg-tip')!.innerHTML.split('<br>').map((part) => Object.assign(document.createElement('i'), { innerHTML: part }).textContent);
       expect(dotWords(f)).toEqual(tip);
     }
     expect(funds.some((f) => f.differs !== '')).toBe(true);
+    expect(dotWords({ ...funds[0], weeks_at_least: true }).join()).toContain(`for at least ${funds[0].weeks_in_quadrant} wk`);
   });
   it("dates the focused path's weeks", () => {
     const map = v1Map(HOME);

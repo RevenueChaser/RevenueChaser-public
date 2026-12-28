@@ -333,17 +333,19 @@ fun coNameLines(m: CoMember, themes: Map<String, ThemeMeta>, now: LocalDate): Li
 
 // ── Find ──
 
-/** v1's combobox order (exact ticker, ticker prefix, ticker infix, name prefix, a name word, name infix); null is no match. */
+/** v1's combobox order (exact ticker, another share class, ticker prefix, ticker infix, name prefix, a name word, name infix); null is no match. */
 private fun rank(row: FilterRow, q: String): Int? {
     val t = row.ticker.lowercase()
     val n = row.name.lowercase()
+    val also = row.also.map { it.lowercase() }   // the company's other share classes (#3053)
     return when {
         t == q -> 0
-        t.startsWith(q) -> 1
-        q in t -> 2
-        n.startsWith(q) -> 3
-        " $q" in n -> 4
-        q in n -> 5
+        q in also -> 1
+        t.startsWith(q) -> 2
+        q in t || also.any { q in it } -> 3
+        n.startsWith(q) -> 4
+        " $q" in n -> 5
+        q in n -> 6
         else -> null
     }
 }

@@ -1,8 +1,8 @@
 """The prices store's universe (PR 382, avo 4 Nov 2026): what is stored, and the memory rule of the big tables.
 
-Today's universe only: Tier A names of an operating type (ordinary shares, ADRs, REITs and the other operating
-types), plus the spine's ETFs over ``ETF_MIN_AUM``; no SPAC, warrant, unit, preferred, closed-end fund or untyped
-name, no ETN, no ETF of unknown AUM, and nothing delisted.
+Today's universe only: Tier A and Tier D names of four types (common stock, ADR, REIT, MLP), plus the spine's ETFs
+over ``ETF_MIN_AUM``; no BDC, royalty trust or bank that does not file with the SEC, no SPAC, warrant, unit,
+preferred, closed-end fund or untyped name, no ETN, no ETF of unknown AUM, and nothing delisted.
 """
 from __future__ import annotations
 

@@ -182,8 +182,8 @@ def funnel(nd: dict, *, rules_path: Path | None = None) -> dict:
     types = ", ".join(rules.stock_types)
     excluded = [w for w, on in (("ETN", rules.exclude_etn), ("CEF", rules.exclude_cef)) if on]
     not_words = ("not an " + " or ".join(excluded)) if excluded else "ETNs and CEFs are kept"
-    etf_rule = (f"AUM at or over {_usd(rules.etf_aum_floor)}, or no AUM and a 20-session average daily dollar "
-                f"volume at or over {_usd(rules.etf_adv_floor)}")
+    etf_rule = (f"AUM at or over {_usd(rules.etf_aum_floor)}, or a 20-session average daily dollar volume at or over "
+                f"{_usd(rules.etf_adv_floor)}, whatever the AUM")
     stocks = [
         {"step": "in the SEC ticker file", "n": _n(steps.get("sec")), "drops": ""},
         {"step": "listed on an exchange (tier A or B)", "n": _n(steps.get("listed")),
@@ -196,8 +196,8 @@ def funnel(nd: dict, *, rules_path: Path | None = None) -> dict:
         {"step": "in the fund file", "n": _n(fund_rows), "drops": ""},
         {"step": not_words, "n": None, "drops": " and ".join(excluded) if excluded else ""},
         {"step": etf_rule, "n": counted(by_rule, "etf_aum", "etf_adv"),
-         "drops": f"a known AUM under {_usd(rules.etf_aum_floor)}, or no AUM and a volume under "
-                  f"{_usd(rules.etf_adv_floor)}"},
+         "drops": f"neither number at its floor; a fund already in leaves only when its AUM is under "
+                  f"{_usd(rules.etf_aum_exit_floor)} and its volume is under {_usd(rules.etf_adv_exit_floor)} a day"},
         {"step": "on the list, plus the names added by rule", "n": counted(kinds, "etf", "trust"),
          "drops": "removed by hand; added by hand join here"},
     ]

@@ -18,6 +18,8 @@ export type Fund = {
   ticker: string; name: string; group: string; by_data: string; quadrant: string; early: boolean; watch: boolean; holds: boolean;
   rs_1w: number | null; rs_1m: number | null; rs_3m: number | null; ratio: number | null; momentum: number | null; close: number | null; price: string;
   points: (Point | null)[] | null; weeks_in_quadrant: number | null; differs: string;
+  /** The count of weeks stopped at a week that is not stored: the run may be longer. */
+  weeks_at_least: boolean;
 } & Money;
 export type Named = { ticker: string; name: string };
 export type Ranked = Named & { quadrant: string; ratio: string; differs: string };
@@ -28,6 +30,8 @@ export type Board = {
   as_of: string; fetched: string; count: number; sub: string; help: string[]; notes: string[]; counts: Record<string, number>;
   early: Named[]; early_note: string; breakdowns: Named[]; strongest: Ranked[]; weakest: Ranked[];
   groups: string[]; industry: string[]; themes: Record<string, string[]>; rows: Fund[]; macro: { note: string; rows: MacroRow[] } | null; up_volume: UpVolume;
+  /** What the trail buttons cannot draw: the weeks that are not stored; empty when all are. */
+  trail_note: string;
 };
 /** The board as its first read brings it, without the slow parts. */
 export type Main = Omit<Board, 'rows' | 'early_note'> & { rows: Omit<Fund, keyof Money>[] };
@@ -116,7 +120,7 @@ export function dotWords(f: Fund): string[] {
   return [
     `${f.ticker} ${f.name}`,
     ...(last == null ? [] : [`Ratio ${last[0].toFixed(1)} · Momentum ${last[1].toFixed(1)}`]),
-    `${f.quadrant.toLowerCase()} for ${f.weeks_in_quadrant} wk · vs SPY 4w ${move(f.rs_1m)} · 12w ${move(f.rs_3m)}`,
+    `${f.quadrant.toLowerCase()} for ${f.weeks_at_least ? 'at least ' : ''}${f.weeks_in_quadrant} wk · vs SPY 4w ${move(f.rs_1m)} · 12w ${move(f.rs_3m)}`,
     ...(f.differs === '' ? [] : [`position in ${f.differs.toLowerCase()}, held by the band`]),
   ];
 }

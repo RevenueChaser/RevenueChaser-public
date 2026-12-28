@@ -260,11 +260,11 @@ def test_an_interrupted_dashboard_job_records_no_end_time():
 
 def test_an_interrupted_run_is_not_counted_as_a_problem():
     """It is a run with no outcome, not a fault: the Runs tab's "Problems only" switch must not keep it."""
-    from revenuechaser.app import activity, runview
+    from revenuechaser.app import runview
     _dashboard_run("news-not-bad", _dead_pid())
     ops.fail_orphans()
     row = runview.view_row(_run_row("news-not-bad"))
-    assert row["status"] not in runview.BAD and row["status"] not in activity.BAD_STATUS
+    assert row["status"] not in runview.BAD
     assert runview.matches(row, problems=True, query="") is False
 
 
