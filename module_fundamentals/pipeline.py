@@ -1023,13 +1023,9 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
                          "no_submissions": run_stats.get("no_submissions", 0),
                          "no_cik": run_stats.get("no_cik", 0),
                          "stale_submissions": run_stats.get("stale_submissions", 0),
-                         # SPY's frame, the only one ``load_ohlc`` can still refuse (Swing review 8): 0 or 1
-                         "short_refetch_refused": int(bool(run_stats.get("spy_short_refetch_refused"))),
-                         "spy_stale": bool(run_stats.get("spy_stale")),
                          "dropped": run_stats.get("dropped") or {}},
         "summary": {
             "stale_ohlc": run_stats.get("stale_ohlc", 0),
-            "spy_stale": bool(run_stats.get("spy_stale")),
             "spy_missing": bool(run_stats.get("spy_missing")),
             "spy_behind": run_stats.get("spy_behind"),
             "regime": regime,

@@ -12,7 +12,7 @@ import pytest
 from revenuechaser.core import fiscal_year, rawstore
 from revenuechaser.core.gics_map import GicsPath
 from revenuechaser.core.tests.board_js import run_board_js
-from revenuechaser.module_fundamentals import pipeline, scores, screeners
+from revenuechaser.module_fundamentals import matrix, pipeline, scores, screeners
 from revenuechaser.module_fundamentals.pipeline import _quality_metrics, _ttm_metrics, build_payload
 from revenuechaser.module_fundamentals.report import render_fundamental_dashboard
 from revenuechaser.module_fundamentals.tests.test_fundamental import _m
@@ -146,10 +146,19 @@ def test_a_rule_of_40_under_the_barrier_is_kept(monkeypatch):
 
 
 def test_the_barrier_is_strictly_above_150(monkeypatch):
+    """The limit stands in three places: the rule, the DISTORTED mark and the matrix. 150.0 itself is judged."""
     # growth 0.30, FCF margin exactly 1.20 -> Rule of 40 = 150.0
     annual = _annual_pair(rev0=100.0, rev1=130.0, ocf1=156.0, capex1=0.0)
     row, _drops = _compute(monkeypatch, annual)
-    assert row is not None
+    assert row["metrics"]["ro40"] == 150.0
+    # On a company of real size: the sample's own revenue is a micro base, which is a mark of its own.
+    for ro40, judged in ((150.0, True), (150.1, False), (-150.0, True), (-150.1, False)):
+        m = _m(ro40=ro40, rev_growth_ttm=0.30, fcf_margin=1.20, ttm_revenue=2e9)
+        rule = screeners.evaluate_rule_of_40(m)["rules"][0]
+        assert rule["passed"] is ((ro40 > 0) if judged else None), ro40
+        assert ("beyond ±150" in rule["label"]) is not judged, ro40
+        assert screeners.is_distorted(m) is not judged, ro40
+        assert matrix.states(m)["ro40"][0] == ("v" if judged else "a"), ro40
 
 
 def test_the_scored_row_carries_the_anchor_period_end(monkeypatch):

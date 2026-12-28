@@ -57,6 +57,7 @@ describe('the count strip and the empty sentences (LE5, LE7)', () => {
     expect(at({ product: 'index' }, uw).empty).toBe('No contract in this group for this session.');
     expect(at({ tab: 'Prints' }).empty).toContain('end with its last session (30 Nov 2026)');
     expect(at({ tab: 'Prints', product: 'index' }, uw).empty).toBe('No print this large in this group for this session.');
+    expect(at({ tab: 'Prints' }, { ...uw, prints: [] }).empty).toBe('No prints are stored for this session.'); // #3063
     expect(at({}).empty).toBeNull();
   });
 });

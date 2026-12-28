@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from revenuechaser.core import rawstore
 from revenuechaser.module_comovement import config as cfg
 from revenuechaser.module_comovement import store_reads as sr
 from revenuechaser.module_settings import boards
@@ -53,7 +54,7 @@ def test_ok_card(payload_file):
     # board read none of its own, and the reader made that checkable.
     assert c["tables"] == [sr.RUNS, sr.NODES, sr.MEMBERS, sr.LAG] and "prices.bars" in c["needs"]
     assert "dividend-adjusted" in c["price_basis"] and "yfinance" not in c["price_basis"]
-    assert c["as_of"] == "2026-09-25T20:00:00+00:00"
+    assert c["as_of"] == "2026-09-25"                 # the day its prices end, not the time of the run (#3033)
     assert c["window"]["window_start"] == "2025-09-25"
     assert c["window"]["prices_through"] == "2026-09-25"
     assert [s["key"] for s in c["funnel_steps"]][0] == "scanned"
@@ -230,6 +231,27 @@ def test_the_watch_lists_card_reads_the_lists_themselves_and_not_an_artifact(raw
     wl_store.create_list("Growth")
     card = _card("module_watchlists")
     assert card["state"] == "ok" and card["as_of"] and card["as_of"].startswith("20")
+
+
+def test_rotation_and_13f_are_judged_by_their_own_rows_and_not_by_the_v1_page(rawstore_tmp_db):
+    """#3073: every start of the dashboard removes the v1 page file, so the two cards said "not rendered" for boards
+    that work."""
+    rot, f13 = "module_sector_rotation", "module_sec_13f"
+    assert _card(rot)["state"] == _card(f13)["state"] == "not_rendered"
+    rawstore.write_rows("rotation_snapshots", [{"ticker": "XLK", "as_of_date": "2026-12-23"},
+                                               {"ticker": "XLK", "as_of_date": "2026-12-24"}])
+    rawstore.write_rows("sec13f_board_cells", [{"ticker": "NVDA", "period": "2026-09-30", "complete": True}])
+    assert (_card(rot)["state"], _card(rot)["as_of"]) == ("ok", "2026-12-24")
+    assert (_card(f13)["state"], _card(f13)["as_of"]) == ("ok", "2026-09-30")
+
+
+def test_asymmetric_growth_shows_its_price_session(monkeypatch, tmp_path):
+    """#3073: its payload names the session ``data_as_of`` and the run ``asof``; the card read neither."""
+    path = tmp_path / "ag.json"
+    path.write_text(json.dumps({"asof": "2026-12-26T19:35:00+00:00", "data_as_of": "2026-12-24",
+                                "funnel_steps": _steps()}), encoding="utf-8")
+    monkeypatch.setitem(_entry("module_asymmetric_growth"), "payload_path", lambda: path)
+    assert _card("module_asymmetric_growth")["as_of"] == "2026-12-24"
 
 
 def test_leaps_and_earnings_name_the_stock_watch_list_in_ops_not_the_store_table():

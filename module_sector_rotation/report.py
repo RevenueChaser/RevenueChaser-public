@@ -456,23 +456,15 @@ def _snapshot_fetched_at(as_of: date):
 
 
 def _previous_quadrants(as_of: date) -> dict[str, str]:
-    """Quadrant per ticker from the most recent snapshot before as_of (for arrows/early-turn)."""
+    """Quadrant per ticker of the stored week before ``as_of``'s own completed week: its last stored session. The
+    session before is the same week's point from the second session of a week on, so against it nothing ever
+    changed (#3068)."""
+    from .early_turn import completed_week
     from .store import load_snapshot, list_snapshot_dates
-    dates = list_snapshot_dates()
-    if not dates:
-        return {}
-    prev = None
-    for d in dates:
-        if d < as_of.isoformat():
-            prev = d
-        else:
-            break
-    if not prev:
-        return {}
-    snap = load_snapshot(date.fromisoformat(prev))
-    if not snap:
-        return {}
-    return {e["ticker"]: e.get("quadrant", "") for e in snap.get("etfs", [])}
+    own = completed_week(as_of)
+    before = [d for d in map(date.fromisoformat, list_snapshot_dates()) if completed_week(d) < own]
+    snap = load_snapshot(max(before)) if before else None
+    return {e["ticker"]: e.get("quadrant", "") for e in (snap or {}).get("etfs", [])}
 
 
 def _transition(prev_q: str, curr_q: str) -> bool:
@@ -826,7 +818,9 @@ def _rrg_payload(snapshots: list[ETFRotationSnapshot], as_of: date) -> dict:
     is recomputed by the backfill, #2153). A week is keyed by the Sunday that ends it (``early_turn.completed_week``),
     so a Friday and the Monday after it are one point (#2258 F2). ``weeks_in_quadrant`` counts the newest weeks whose
     stored quadrant equals the table's (#2258 F3): the stored quadrant was walked from the whole price history, a
-    walk over the trail's few weeks starts with no previous quadrant and can disagree."""
+    walk over the trail's few weeks starts with no previous quadrant and can disagree. ``weeks_at_least`` is True when
+    the count stopped at a week the fund has no stored quadrant for, or at the trail's end, so the run may be longer
+    (#3068). ``weeks`` are calendar weeks: one without a stored session has no points, and ``note`` names it."""
     from datetime import timedelta
     from .early_turn import completed_week
     from .store import load_range
@@ -840,26 +834,40 @@ def _rrg_payload(snapshots: list[ETFRotationSnapshot], as_of: date) -> dict:
     now_wk = completed_week(as_of)
     by_week[now_wk] = {s.ticker: {"rs_ratio_z": s.rs_ratio_z, "rs_momentum_z": s.rs_momentum_z,
                                   "quadrant": s.rrg_quadrant} for s in snapshots}
-    weeks = sorted(by_week)[-TRAIL_WEEKS:]
+    back = [(date.fromisoformat(now_wk) - timedelta(weeks=k)).isoformat() for k in range(TRAIL_WEEKS - 1, -1, -1)]
+    weeks = [w for w in back if w >= min(by_week)]
     etfs = []
     for s in snapshots:
         if s.ticker in MACRO_SERIES or s.rs_ratio_z is None or s.rs_momentum_z is None:
             continue
         pts = []
         for wk in weeks:
-            r = by_week[wk].get(s.ticker) or {}
+            r = by_week.get(wk, {}).get(s.ticker) or {}
             rz, mz = r.get("rs_ratio_z"), r.get("rs_momentum_z")
             pts.append(None if rz is None or mz is None else [round(100 + rz, 3), round(100 + mz, 3), wk])
-        held, wk = 0, date.fromisoformat(now_wk)        # a week with no stored session ends the run, as a change does
-        while s.rrg_quadrant and held < TRAIL_WEEKS:
-            if ((by_week.get(wk.isoformat()) or {}).get(s.ticker) or {}).get("quadrant") != s.rrg_quadrant:
+        # a week with no stored session ends the run, as a change does, but then the run may be longer
+        held, cut = 0, bool(s.rrg_quadrant)
+        for wk in reversed(back if s.rrg_quadrant else []):
+            stored_q = ((by_week.get(wk) or {}).get(s.ticker) or {}).get("quadrant")
+            if stored_q != s.rrg_quadrant:
+                cut = not stored_q
                 break
             held += 1
-            wk -= timedelta(weeks=1)
         etfs.append({"ticker": s.ticker, "name": rotation_reference.rotation_etfs().get(s.ticker, {}).get("name", s.ticker),
-                     "group": s.group_name, "quadrant": s.rrg_quadrant, "weeks_in_quadrant": held, "points": pts,
+                     "group": s.group_name, "quadrant": s.rrg_quadrant, "weeks_in_quadrant": held,
+                     "weeks_at_least": cut, "points": pts,
                      "rs_1m": s.rs_1m, "rs_3m": s.rs_3m, "differs": differs_from_quadrant(s)})
-    return {"weeks": weeks, "etfs": etfs}
+    return {"weeks": weeks, "etfs": etfs, "note": _trail_note([w for w in back if w in by_week], weeks)}
+
+
+def _trail_note(stored: list[str], weeks: list[str]) -> str:
+    """What the trail buttons cannot draw (#3068): how many of the ``TRAIL_WEEKS`` weeks are stored, and
+    the weeks inside the path without a stored session. Empty when every week is there."""
+    if len(stored) == TRAIL_WEEKS:
+        return ""
+    gaps = [f"{date.fromisoformat(w):%-d %b %Y}" for w in weeks if w not in stored]
+    gap = f" No session is stored for the week that ended {', '.join(gaps)}: the line is dashed there." if gaps else ""
+    return f"The board stores {len(stored)} of the last {TRAIL_WEEKS} weekly points; a longer trail draws only those.{gap}"
 
 
 def _heatmap_html() -> str:
@@ -1001,7 +1009,8 @@ function drawRRG() {
         for (var i = 1; i < pts.length; i++) {
             var f = 0.25 + 0.75*(i/(pts.length-1));
             s += '<line x1="'+pts[i-1][0]+'" y1="'+pts[i-1][1]+'" x2="'+pts[i][0]+'" y2="'+pts[i][1]+'" stroke="'+(on?'#f0f6fc':c)
-               + '" stroke-width="'+(on?2.5:1.6)+'" stroke-linecap="round" opacity="'+((on?1:f*0.8)*op)+'"/>';
+               + '" stroke-width="'+(on?2.5:1.6)+'" stroke-linecap="round" opacity="'+((on?1:f*0.8)*op)+'"'
+               + (Date.parse(pts[i][2]) - Date.parse(pts[i-1][2]) > 7*864e5 ? ' stroke-dasharray="3 5"' : '') + '/>';
         }
         pts.slice(0,-1).forEach(function(p){
             s += '<circle cx="'+p[0]+'" cy="'+p[1]+'" r="'+(on?3.5:2.2)+'" fill="'+(on?'#f0f6fc':c)+'" opacity="'+((on?0.9:0.5)*op)+'"/>';
@@ -1030,7 +1039,7 @@ function rrgTip(ev, e) {
     var p = e.points[e.points.length-1], t = document.getElementById('rrg-tip');
     function f(v){ return v == null ? '—' : (v > 0 ? '+' : '') + v.toFixed(1) + '%'; }
     t.innerHTML = '<b>' + rcEsc(e.ticker) + '</b> ' + rcEsc(e.name) + '<br>Ratio ' + p[0].toFixed(1) + ' · Momentum ' + p[1].toFixed(1)
-        + '<br>' + rcEsc(e.quadrant.toLowerCase()) + ' for ' + e.weeks_in_quadrant + ' wk · vs SPY 4w ' + f(e.rs_1m) + ' · 12w ' + f(e.rs_3m)
+        + '<br>' + rcEsc(e.quadrant.toLowerCase()) + ' for ' + (e.weeks_at_least ? 'at least ' : '') + e.weeks_in_quadrant + ' wk · vs SPY 4w ' + f(e.rs_1m) + ' · 12w ' + f(e.rs_3m)
         + (e.differs ? '<br>position in ' + rcEsc(e.differs.toLowerCase()) + ', held by the band' : '');
     t.style.display = 'block'; t.style.left = (ev.clientX + 12) + 'px'; t.style.top = (ev.clientY + 12) + 'px';
 }
@@ -1102,7 +1111,7 @@ def early_turn_caption(as_of: date) -> str:
 
 def sector_cards(snapshots: list[ETFRotationSnapshot], as_of: date) -> tuple[dict[str, int], list[str], set[str]]:
     """What the metric strip says of the sector funds: how many stand in each quadrant, the breakdowns (now Lagging or
-    Weakening and in another quadrant on the stored session before) and the early turns."""
+    Weakening and in another quadrant in the stored week before) and the early turns."""
     sectors = [s for s in snapshots if s.group_name == "sector"]
     counts = {"LEADING": 0, "WEAKENING": 0, "LAGGING": 0, "IMPROVING": 0}
     for s in sectors:
@@ -1223,6 +1232,7 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
         f'{_chips_card("⚠️ Breakdown", breakdowns, "bd")}'
         f'</div>'
     )
+    rrg = _rrg_payload(snapshots, as_of)
     strongest, weakest = strongest_weakest(snapshots)
     rank_cards = (f'<div class="summary-cards rank-cards">{_rank_card("Strongest 4 · sectors by RS-Ratio", strongest)}'
                   f'{_rank_card("Weakest 4 · sectors by RS-Ratio", weakest)}</div>')
@@ -1270,6 +1280,7 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
 <svg class="rrg" id="rrg" viewBox="0 0 600 600" role="img" aria-label="Relative rotation graph: each ETF against its own history vs {benchmark}"></svg>
 <div class="note">{MAP_NOTE.replace("{benchmark}", benchmark)}</div>
 <div class="note">{METHOD_NOTE.replace("{benchmark}", benchmark)}</div>
+{f'<div class="note">{esc(rrg["note"])}</div>' if rrg["note"] else ""}
 </div>
 
 <div class="table-panel">
@@ -1310,7 +1321,7 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
 </div>
 
 <footer>RevenueChaser v1 — Rotation Engine — stored prices &mdash; {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}</footer>
-{RRG_JS.replace('__RRG_JSON__', script_json(_rrg_payload(snapshots, as_of)))}
+{RRG_JS.replace('__RRG_JSON__', script_json(rrg))}
 {watchlist_html("sector_rotation")}
 {js}</body></html>"""
 

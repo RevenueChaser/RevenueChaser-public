@@ -65,7 +65,7 @@ def delta_card(strike_rows, spot):
     }
 
 
-def _next_session(asof: str | None) -> str | None:
+def next_session(asof: str | None) -> str | None:
     try:
         return calendar.next_trading_day(date.fromisoformat(asof)).isoformat() if asof else None
     except ValueError:                     # outside the calendar table
@@ -91,7 +91,7 @@ def gamma_card(strike_rows, strike_rows_prev, expiry_rows, levels, spot, regime_
     vs_prev_pct = (gamma_vs_prev / abs(prev_gamma) * 100) if (gamma_vs_prev is not None and prev_gamma) else None
 
     # Everything that expires by the next session, over a weekend or a holiday too (#3010).
-    by = _next_session(asof)
+    by = next_session(asof)
     rolls_off = sum((r["net_gex"] for r in expiry_rows
                      if r.get("expiry") and str(r["expiry"]) <= by and r.get("net_gex") is not None), 0.0) \
         if expiry_rows and by else None
@@ -122,8 +122,8 @@ def gamma_card(strike_rows, strike_rows_prev, expiry_rows, levels, spot, regime_
 
 
 def vanna_at_spot(spot_exposure_rows, spot, mode=MODE_DIRECTIONALIZED_VOLUME):
-    """The Vanna card's Net Vanna in the day's mode (volume, or OI on a chain day) at the strike nearest spot, or
-    None."""
+    """The Vanna card's "Vanna at spot": the day's mode (volume, or OI on a chain day) at the strike nearest spot, or
+    None. It sets no sign and casts no vote (#3003)."""
     valid = [r for r in spot_exposure_rows or []
              if r.get("strike") is not None and net_vanna(r, mode) is not None]
     if not valid or spot is None:
@@ -141,14 +141,14 @@ def charm_live_sum(spot_exposure_rows):
 
 
 def vanna_card(spot_exposure_rows, vanna_peaks, spot, mode=MODE_DIRECTIONALIZED_VOLUME):
-    net_v = vanna_at_spot(spot_exposure_rows, spot, mode)
-    if net_v is None:
-        # No rows (or no spot): the card has nothing to say and no vote (DF17).
+    # The total over all strikes gives the card its sign and its vote, as in Greek Relations (avo, 27 Dec 2026, #3003).
+    vals = [v for v in (net_vanna(r, mode) for r in spot_exposure_rows or []) if v is not None]
+    if not vals:
+        # No rows: the card has nothing to say and no vote (DF17).
         return {"title": "Vanna", "tag": "VOLATILITY", "signal": _sig("No data", "amber"),
                 "narrative": "No vanna data for this day.", "lean": None,
-                "rows": [("Net Vanna", "N/A", ""), ("Top vol-sensitive strike", "N/A", ""),
-                         ("Δ from +1pt IV", "N/A", "")]}
-    total_v = sum((net_vanna(r, mode) or 0) for r in spot_exposure_rows)
+                "rows": [("Net Vanna", "N/A", ""), ("Vanna at spot", "N/A", ""), ("Top vol-sensitive strike", "N/A", "")]}
+    net_v = sum(vals)
     short = net_v < 0
     vp = vanna_peaks or {}
     call_peak = vp.get("call_peak") or {}
@@ -157,9 +157,9 @@ def vanna_card(spot_exposure_rows, vanna_peaks, spot, mode=MODE_DIRECTIONALIZED_
     top_strike = top.get("strike")
     top_value = top.get("signed_call_vanna") if top.get("signed_call_vanna") is not None else top.get("signed_put_vanna")
     rows = [
-        ("Net Vanna", f"{_fmt_usd(net_v)}", "Short" if short else "Long"),
+        ("Net Vanna", f"{_fmt_usd(net_v)}", f"{'Short' if short else 'Long'} · Δ from +1pt IV, all strikes"),
+        ("Vanna at spot", _fmt_usd(vanna_at_spot(spot_exposure_rows, spot, mode)), "the one strike nearest spot"),
         ("Top vol-sensitive strike", f"${top_strike:,.0f}" if top_strike else "N/A", f"{_fmt_usd(top_value)}"),
-        ("Δ from +1pt IV", f"{_fmt_usd(total_v)}", ""),
     ]
     if short:
         signal = _sig("Short", "green")

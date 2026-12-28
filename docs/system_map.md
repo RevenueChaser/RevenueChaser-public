@@ -11,9 +11,8 @@
 Where each part of the app lives, and how data moves from a provider to a board.
 Companions: [`data_architecture.md`](data_architecture.md) for the storage rules
 (what is durable and what is regenerable), [`data_retrieval.md`](data_retrieval.md)
-for Fetch vs Refresh. Source basis: the current worktree; the stores are the four
-DuckDB files of `docs/data_architecture.md` §Storage layout (the fourth,
-`history.duckdb`, appears with the first recorded run, `core/history.py`).
+for Fetch vs Refresh. Source basis: the current worktree; the stores are the ones of
+`docs/data_architecture.md` §Storage layout.
 
 ## The area map
 
@@ -32,20 +31,19 @@ stored fact.
 | `providers` | Network clients, and the credential and cost gates in front of them | `core/providers/`, `core/credentials.py`, `core/offpeak.py`, `.env.example`, `docs/openapi.yaml` (the UW endpoint contract) | #51 |
 | `classification` | Which sector, industry, theme and index a ticker carries, and the three boards built on that cut | `module_comovement/`, `module_relatedness/`, `module_value_chain/`, `core/universe.py`, `core/gics_map.py`, `core/taxonomy.py`, `core/index_registry.py` | #55 |
 | `market` | Index-greeks, options-probability and sector-rotation boards | `module_spx_gamma/`, `module_oipd/`, `module_sector_rotation/`, `module_financials/` *(unclear — see below)* | #57 |
-| `screeners` | Per-ticker scans over the universe | `module_asymmetric_growth/`, `module_swing_potential/`, `module_fundamentals/`, `core/screen_common.py`, `core/scan_quality.py`, `core/tristate.py`, `core/info_fallback.py`, `module_asymmetric_growth/sector_rules.py` | #56 |
+| `screeners` | Per-ticker scans over the universe | `module_asymmetric_growth/`, `module_swing_potential/`, `module_fundamentals/`, `core/screen_common.py`, `core/scan_quality.py`, `core/tristate.py`, `module_asymmetric_growth/sector_rules.py` | #56 |
 | `ownership` | 13F holders, and the LEAPS watchlist that reads their meta | `module_sec_13f/`, `module_leaps/`, `core/ownership.py` | #59 |
-| `earnings` | The Earnings Radar rules and the stored inputs they read | `module_earnings_radar/`, `core/nightly_inputs.py`, `core/reaction_anchor.py`, `core/vol_metrics.py`, `scripts/nightly_inputs.py`, `docs/module_earnings_radar/` | #58 |
+| `earnings` | The Earnings Radar rules and the stored inputs they read | `module_earnings_radar/`, `core/reaction_anchor.py`, `core/vol_metrics.py`, `docs/module_earnings_radar/` | #58 |
 | `data-health` | The Settings board: coverage, refetch, 10-K freshness, per-board settings | `module_settings/`, `core/board_settings.py`, `docs/data_health.md` | #53 |
 | `shared-ui` | The filter kit and the HTML trust boundary every board renders through | `core/reporting_common.py`, `core/html_safe.py`, `core/templating.py`, `core/provenance.py`, `core/funnel.py`, `core/static/`, `docs/dashboard_ui.md` | #54 |
 | `quality` | The unit and e2e tiers, their harnesses, and the guards CI runs | `module_testing/` (`e2e/`, `e2e/harness/`), the `tests/` directory beside each package, `core/tests/`, `conftest.py`, `pytest.ini`, `.github/workflows/tests.yml`, `scripts/private_check.py` | #60 |
-| — *(no key)* | The identity spine: every ticker's security type, name and classification sources | `core/identity/` (incl. `sources/`), `core/sic_registry.py`, `core/identity_cusip.py`, `core/company_profile.py`, `scripts/index_lists.py` | #52 |
+| — *(no key)* | The identity spine: every ticker's security type, name and classification sources | `rcdata/build/spine/` (the builder), `core/identity/` (incl. `sources/`: the shared types, names and ISIN helpers) | #52 |
 
 Two rows the label list does not settle:
 
-- **#52 has no key.** The identity spine is real and substantial: `core/identity/`
-  writes `security_master`, and `core/identity/apply.py` applies it to
-  `equity_universe`, so the sector names and the universe cut every board filters on
-  come out of that chain (`docs/data_architecture.md` §Classification is the SSoT).
+- **#52 has no key.** The identity spine is real and substantial: `rcdata/build/spine/`
+  writes `spine.duckdb`, and the sector names and the universe cut every board filters on
+  come out of it (`docs/data_architecture.md` §Classification is the SSoT).
   None of the twelve keys names it. Its slices are filed under `classification` when
   they change what a board shows and under `platform-store` when they change a table.
   Which key owns a new identity slice is **unclear**; pick one when you file it.
@@ -57,7 +55,7 @@ Two rows the label list does not settle:
 ## Where the shared code lives
 
 These files are reached from more than one area. Some already appear in an area row as
-their owner — `core/history.py` and `core/prices.py` under `platform-store`,
+their owner — `core/prices.py` under `platform-store`,
 `core/reporting_common.py`, `core/html_safe.py`, `core/static/`, `core/templating.py`,
 `core/provenance.py` and `core/funnel.py` under `shared-ui` — so for those this table
 says who *else* reaches for them, and the rest appear only here. The tables and their
@@ -66,9 +64,8 @@ writers are `data_architecture.md`'s subject; this is only "who reaches for the 
 | File | Who reaches for it |
 |---|---|
 | `core/rawstore.py`, `core/config.py` | Every area: the schema manifest, the data roots and the test redirects |
-| `core/history.py` | Every board module that has a `history.py` (see the note under the diagram) |
-| `core/ledger.py` | The freeze, called from `module_asymmetric_growth/`, `module_swing_potential/`, `module_fundamentals/`, `module_comovement/engine.py`, `module_value_chain/engine.py`, `module_financials/run.py`, the jobs in `app/` (`jobs.py`, `runners.py`, `universe_cli.py`) and `core/provenance.py` |
-| `core/prices.py` | The daily bars the Asymmetric Growth engine, `module_comovement/`, Sector Rotation's money flow, SEC 13F's enrich step, Settings and the Earnings inputs read; `scripts/daily_bars.py` writes them |
+| `core/ledger.py` | The freeze, called from `module_asymmetric_growth/`, `module_swing_potential/`, `module_fundamentals/`, `module_comovement/engine.py`, `module_value_chain/engine.py`, `module_financials/run.py`, the jobs in `app/` (`jobs.py`, `runners.py`) and `core/provenance.py` |
+| `core/prices.py` | The daily bars the Asymmetric Growth engine, `module_comovement/`, Sector Rotation's money flow, SEC 13F's enrich step, Settings and the Earnings inputs read; the prices build (`rcdata/build/prices/`) writes them |
 | `core/ticker_store.py` | Written once per Asymmetric Growth scan, by the job rather than the engine (`app/runners.py` calls `write_from_cards` with the scan's cards); read by `app/dashboard.py`, `module_asymmetric_growth/report.py`, `module_earnings_radar/pipeline.py` and `module_financials/engines/quick_remarks_engine.py` |
 | `core/provenance.py` | `app/dashboard.py` and the Swing / Fundamentals pipelines (through `core/screen_common.py`); one dispatch entry per board |
 | `core/funnel.py` | `module_asymmetric_growth/` and `module_comovement/` (both `engine.py` and `report.py`), `module_swing_potential/report.py`, `module_settings/boards.py`, and `core/screen_common.py` for the Swing / Fundamentals pipelines |
@@ -96,13 +93,13 @@ flowchart LR
     end
 
     subgraph jobs["Jobs (POST /run/&lt;module&gt;, async, one worker)"]
-        UNI["Universe / identity / index lists"]
+        UNI["Spine build (RC-Build-Spine)"]
         MKT["SPX Gamma · OIPD · Rotation"]
         SCR["Screeners (AG · Swing · Fundamentals)<br/>+ freeze (forecast_ledger)"]
         ERN["Earnings Radar · Financials"]
-        OWN["SEC 13F · LEAPS · EDGAR sync"]
+        OWN["SEC 13F · LEAPS"]
         COM["Co-movement · Relatedness · Value Chain"]
-        BAR["Daily bars RC-Daily-Bars"]
+        BAR["Prices build (RC-Build-Prices)"]
         BAK["Backup RC-Backup-Weekly"]
     end
 
@@ -155,11 +152,7 @@ Notes the diagram simplifies:
 - **Fetch vs Refresh.** A Fetch runs a job (network) and re-caches the board; a Refresh drops the
   `.cache/` artifact and re-derives the board from `.store/` with no network at all
   (`docs/data_retrieval.md`). The boards above are the `.cache/*_latest.html` artifacts.
-- **Result history.** `core/history.record_run` writes one header row and its run-keyed rows to
-  `history.duckdb` per run; the "Recorded sessions" block reads them (`core/reporting_common.py`).
-  The file appears with the first recorded run. Every board module except `module_spx_gamma`
-  and `module_settings` has a `history.py` that calls it; those two record
-  nothing.
+- **Result history.** There is none since #860: `history.duckdb`, its writer and every board's `history.py` are gone.
 - **The forecast ledger.** `core/ledger.py` freezes each board's shown picks into
   `boards/forecast.duckdb.forecast_ledger` (append-only, `"history": True`, #286). The derived
   `forecast_outcomes`, `forecast_baselines`, `earnings_report_move` and `earnings_wide_record` have had no writer
@@ -186,7 +179,7 @@ no `plans/` tree and no `.hermes/` here (work orders live in the private reposit
 | [`e2e_testing.md`](e2e_testing.md) | `quality` | The end-to-end tier and its harness |
 | [`classification_design.md`](classification_design.md) | `classification` | The classification data-model work order (see the note below) |
 | [`glossary.md`](glossary.md) | `platform-store`, `classification` | Old → new dataset and field names, kept in step with `rawstore.MANIFEST` |
-| [`llm_offpeak.md`](llm_offpeak.md) | `providers`, `classification` | The DeepSeek off-peak gate and its USD cap; Relatedness is its only caller |
+| [`llm_offpeak.md`](llm_offpeak.md) | `providers`, `classification` | The DeepSeek off-peak gate and its USD cap |
 | [`module_earnings_radar/00_overview.md`](module_earnings_radar/00_overview.md), [`module_earnings_radar/r2`–`r8`](module_earnings_radar/r2_guidance.md), [`module_earnings_radar/redesign.md`](module_earnings_radar/redesign.md) | `earnings` | The intended rule design (explicitly not a description of what runs) and the rule change log |
 | [`openapi.yaml`](openapi.yaml) (not Markdown) | `providers` | The Unusual Whales endpoint contract |
 | `system_map.md` | all | This file |
@@ -211,10 +204,6 @@ Line numbers are this worktree's.
 - `module_earnings_radar/pipeline.py:24` imports Sector Rotation's
   `engine.get_quadrant_for_ticker`; `:25` imports LEAPS' `engine.load_cache` — one
   earnings run reads a market board's and an ownership board's computed state.
-- `module_earnings_radar/inputs/cftc_cot.py:21` imports `module_spx_gamma.cftc._map_row`
-  and `_market_where` — two **private** helpers, and the module docstring says the parse
-  is "SPX Gamma's own". **Worth an issue**: either the CFTC parse becomes a shared
-  provider-side reader or the two public names are agreed.
 - Rotation no longer imports earnings' macro reader: the macro series come from the market
   store (`engine.macro_points` over `rcdata.read.market_series`, PR 9) and
   `macro_weekly_closes` is gone, so the rotation → earnings direction `#13` asked about
@@ -247,9 +236,6 @@ Line numbers are this worktree's.
   its own issue.**
 - `rcdata/backup.py` imports `module_spx_gamma.config` for the SPX tree's path (the
   `uw-raw` step). Small — **not worth its own issue**.
-- `core/vendor_data.py:36` imports `core.ownership` (both are writers, different areas:
-  vendor statements vs the ownership snapshot). Core-to-core, so cheaper than the
-  above, but the same shape. **Not worth its own issue.**
 
 ### The rotation map's funds — out of the board (#12), then out of the code (plan v5 step 7b)
 
@@ -268,14 +254,10 @@ missing file or list raises). `SEED_ROTATION_ETFS` and `SEED_INDUSTRY_GROUPS` ma
   are single-board files in `core/`. `core/gex_profile.py` is shared by Earnings Radar
   and SPX Gamma — two areas, one file.
 - `core/screen_common.py` (Swing + Fundamentals), `core/scan_quality.py` (the three
-  screeners, and `app/dashboard.py`), `core/tristate.py` (the three screeners) and
-  `core/info_fallback.py` (Asymmetric Growth + Swing) are the screeners' machinery that
+  screeners, and `app/dashboard.py`) and `core/tristate.py` (the three screeners) are the screeners' machinery that
   stays in `core/`: each has more than one reader. The two that had a single importer have
   moved beside it (#18): `core/sector_rules.py` -> `module_asymmetric_growth/sector_rules.py`
   (the other, `ohlc_cache.py`, is gone since).
-- `app/universe_cli.py` is the universe-refresh CLI living in the app shell while the
-  universe belongs to `classification` (`core/universe_fetch.py`). **Not worth its own
-  issue**; fold it into the next universe change.
 
 ### One row of this map changed as a result
 
@@ -293,5 +275,5 @@ It is shared — the ledger is the freeze used by three areas' boards — so it 
 - `main.py` at the root is the legacy Earnings Radar CLI that `./app.sh menu` and
   `./app.sh radar` run; it imports earnings and rotation the way the dashboard does.
 - `docs/`, `.github/`, `.claude/` and `templates/` hold no code that belongs to another
-  area except the dealer-hedge template and `app/universe_cli.py`, both noted above.
+  area except the dealer-hedge template.
 

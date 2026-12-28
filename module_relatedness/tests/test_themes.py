@@ -26,9 +26,14 @@ def _profiles():
 
 
 def test_tag_matrix_max_df(rawstore_tmp_db):
-    X, terms, tickers = themes.tag_matrix(_profiles())
+    """A tag more than half of the companies carry names no theme; one that exactly half carry still does."""
+    profiles = _profiles()
+    for t in [*(f"G{i}" for i in range(30)), "B0"]:
+        profiles[t]["keywords"] = [*profiles[t]["keywords"], "common"]     # 31 of 60
+    X, terms, tickers = themes.tag_matrix(profiles)
     assert X.shape[0] == 60 and len(tickers) == 60
     assert "gpu" in terms and "loans" in terms
+    assert "common" not in terms
 
 
 def test_build_shadow_writes_nested_themes(rawstore_tmp_db):

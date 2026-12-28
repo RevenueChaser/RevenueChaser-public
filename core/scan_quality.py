@@ -5,7 +5,7 @@ Now each dropped ticker records why, tickers served from a stale OHLC cache are
 counted, and an empty scan says so on the board instead of showing fixture data.
 
 #145: a Refresh (``no_fetch``) never reaches the network, so an empty store is its own
-reason (``no_universe_stored``) that points at Fetch Universe, and a missing SPY series is
+reason (``no_universe_stored``) that points at the identity build, and a missing SPY series is
 "no regime" (``None``), never a made-up RISK-ON.
 """
 from __future__ import annotations
@@ -54,7 +54,7 @@ def no_data_message(reason: str, drops: dict[str, int] | None = None,
     if reason == "no_universe":
         return "No data: the universe is empty (no stored universe and the screener returned nothing)."
     if reason == "no_universe_stored":
-        return ("No stored universe yet. Press Fetch Universe in the toolbar to load it once; "
+        return ("No stored universe yet. The identity build writes it (Settings shows when it last ran); "
                 "Refresh never goes to the network.")
     if reason == "universe_loading":
         return "Loading universe… the board fills in when the universe job finishes."

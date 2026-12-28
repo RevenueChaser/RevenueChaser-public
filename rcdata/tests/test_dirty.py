@@ -1,7 +1,9 @@
 """``rcdata/build/dirty.py``: what changed in Parquet since the live file was built (#446 step 2).
 
-Nothing builds on this yet: a dataset that declares no ``dirty`` is wholly dirty, so every kind is still built
-whole. These tests pin the contract the incremental steps (3 onwards) will read.
+A dataset that declares no ``dirty`` is wholly dirty and is built whole; the others build only what changed, read from
+the manifest kept with each build. These tests pin the contract those builds read. The two changes a file's time
+alone cannot show (an old time carried over, a deleted file) are tested where the manifest is, in
+``test_fund_incremental.py``.
 """
 from __future__ import annotations
 
@@ -192,28 +194,6 @@ def test_a_dataset_that_asks_for_nothing_leaves_the_build_incremental():
     _build()
     ds = _Ds("sec/ftd", full_rebuild_reason=lambda ctx: None)
     assert dirty.full_rebuild_reason("market", datasets=(ds,)) is None
-
-
-# ── the mtime shortcut's two known gaps, red until the manifest lands ──────────────────────────────────────────
-
-@pytest.mark.xfail(reason="mtime signal: a copy carries the old mtime over; the (path, size, mtime) manifest "
-                          "catches it (#446, before step 3)", strict=True)
-def test_a_partition_copied_in_with_its_old_mtime_is_dirty():
-    _build()
-    built_at = dirty.live_built_at("market")
-    copied = _partition("from-another-machine.parquet", built_at - 3600)   # as cp -p / rsync -t leaves it
-    assert copied in dirty.changed_partitions(built_at)
-
-
-@pytest.mark.xfail(reason="mtime signal: a deleted partition leaves its rows in the live file with nothing to "
-                          "mark them; the manifest's 'in the manifest, not on disk' branch catches it "
-                          "(#446, before step 3)", strict=True)
-def test_a_partition_deleted_after_the_build_is_dirty():
-    old = _partition("went-away.parquet", time.time() - 600)
-    _build()
-    built_at = dirty.live_built_at("market")
-    old.unlink()
-    assert dirty.changed_partitions(built_at), "the kind still serves rows no partition backs any more"
 
 
 @pytest.mark.parametrize("name, sibling", [("alpaca/bars", "alpaca/bars_revision"),

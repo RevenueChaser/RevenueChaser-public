@@ -104,6 +104,9 @@ class Question:
 
     ``stamp_reading`` writes when, by which run and by which model the answer was read into the answer itself, as
     ``read``; a recheck keeps it, unlike ``fetched_at`` and ``run_id`` (``reads.row_of``).
+
+    ``by_request``: asked only in a run whose ``reread`` names this question. A question only a paid writer may answer has
+    it, because a Fetch, a timer and a build never call the paid API (avo, 20 Nov 2026); the word for every question is not enough.
     """
 
     id: str
@@ -129,6 +132,7 @@ class Question:
     recheck_ok: bool = False
     order: Callable[[list[str]], list[str]] | None = None
     stamp_reading: bool = False
+    by_request: bool = False
 
     @property
     def writer_model(self) -> str:

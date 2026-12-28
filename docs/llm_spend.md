@@ -62,8 +62,7 @@ nothing is queued and nothing sleeps, because what is spent is spent until the N
   not the work.
 
 A job that is stopped by the gate stops the way it stops at the peak boundary: it keeps what it has written and
-reports `stopped_reason` **`budget`** (`module_relatedness/engine.py`, `compare.py`, `naming.py`,
-`rcdata/build/sec_reads/asker.py`). It is a boundary and not a failed call, so the run is not marked failed and
+leaves the rest pending (`module_relatedness/naming.py`, `rcdata/build/sec_reads/asker.py`). It is a boundary and not a failed call, so the run is not marked failed and
 the banner stays empty.
 
 ## Switch and rollback

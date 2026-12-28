@@ -22,7 +22,7 @@ val REL_RULES = CO_RULES
 val REL_HORIZONS = listOf("1", "3", "5", "10")
 const val REL_STALE = "stale"
 
-class RelName(val row: FilterRow, val also: List<String>, val stale: Boolean, val writer: String?)
+class RelName(val row: FilterRow, val stale: Boolean, val writer: String?)
 
 /** The envelope: the companies to pick from, in the board's order. */
 class RelRun(val runId: String, val asof: String?, val names: List<RelName>, val writer: String?, val shards: Int, val indexes: List<String>) {
@@ -48,9 +48,9 @@ fun parseRel(body: ByteArray): RelRun? {
                 ticker = ticker, name = c.str("name") ?: ticker, index = c.num("index_set")?.toInt()?.let(sets::getOrNull).orEmpty(),
                 marketCap = c.num("market_cap"), sector = c.str("sector"), industry = c.str("industry"),
                 gics = words(c, "gics") ?: words(c, "gics_codes")?.let { listOf(c.str("sector") ?: "", c.str("industry") ?: "") + it },
-                earnings = toDay(c["earnings_date"]), rules = emptyMap(),
+                earnings = toDay(c["earnings_date"]), rules = emptyMap(), also = words(c, "also").orEmpty(),
             ),
-            words(c, "also").orEmpty(), c.truthy("stale"), if ("writer" in c) c.str("writer") else main,
+            c.truthy("stale"), if ("writer" in c) c.str("writer") else main,
         )
     }
     return RelRun(o.str("run_id") ?: return null, o.str("data_asof"), names, main, data.num("peers_shards")?.toInt() ?: 1, sets.flatten().distinct().sorted())
@@ -91,7 +91,7 @@ fun relHeadNote(run: RelRun?, part: RelHeadPart?, asked: String?, problem: Probl
 
 /** v1's line under the company's name. */
 fun relClassLine(n: RelName) = listOfNotNull(
-    n.row.sector ?: "", n.row.industry, n.also.takeIf { it.isNotEmpty() }?.let { "also ${it.joinToString(", ")}" },
+    n.row.sector ?: "", n.row.industry, n.row.also.takeIf { it.isNotEmpty() }?.let { "also ${it.joinToString(", ")}" },
 ).joinToString(" · ")
 
 /** v1's two badges of a company. */
@@ -111,7 +111,8 @@ fun relPass(f: FilterState, query: String, now: LocalDate): (FilterRow) -> Boole
     f.copy(theme = null, rules = emptySet(), q = query).let { on -> { row -> passAll(row, on, now) } }
 
 /** v1 `rebuildOptions`: a company the filters hide gives way to the first that passes. */
-fun relFocal(visible: List<FilterRow>, picked: String?): String? = visible.firstOrNull { it.ticker == picked }?.ticker ?: visible.firstOrNull()?.ticker
+fun relFocal(visible: List<FilterRow>, picked: String?): String? =
+    (visible.firstOrNull { it.ticker == picked } ?: visible.firstOrNull { picked in it.also } ?: visible.firstOrNull())?.ticker
 
 /** The names for what is typed; before that the first ones the filters leave, so a short list can be read through. */
 fun relPicks(rows: List<FilterRow>, visible: List<FilterRow>, pass: (FilterRow) -> Boolean, typed: String): Pair<List<FilterRow>, List<String>> =

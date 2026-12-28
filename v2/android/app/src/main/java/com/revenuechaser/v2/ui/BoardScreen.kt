@@ -262,6 +262,7 @@ fun BoardScreen(
                             ScanSettingsPanel(
                                 at = state.thresholds ?: scanStart,
                                 scan = scanStart,
+                                overrides = head?.obj("setting_overrides")?.let { ran -> ran.keys.mapNotNull { k -> ran.num(k)?.let { k to it } }.toMap() },
                                 onLoad = onLoadScanSettings,
                                 onPress = onScanPress,
                             )

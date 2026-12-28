@@ -1,10 +1,7 @@
-"""Sector Rotation board, end to end — with the week-range picker.
+"""Sector Rotation board, end to end: one default Fetch, its rows, a Refresh from the store and the list of weeks.
 
-This board is the reason the harness exists. Its range picker was shipped
-broken twice: `run_rotation_latest` backfilled the requested window and then
-rendered *every* stored date, and `/api/rotation/weeks` only listed weeks that
-already had snapshots, so "Fetch Data Range" could never reach a new week.
-Both passed the entire unit suite.
+This board is the reason the harness exists: its range picker was shipped broken twice while the entire unit suite
+passed. Of the picker only the list of weeks (`/api/rotation/weeks`) is tested here; a Fetch of a chosen range is not.
 
 Since M-ROT-2 (#374) the RRG and the range backfill read their closes from the stored daily bars, since PR 9 (G3)
 the prices store's (``price_bar_daily``): the test process seeds them into the dashboard's prices store the way the
