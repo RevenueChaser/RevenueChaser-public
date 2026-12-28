@@ -158,6 +158,9 @@ def test_the_rule_words_follow_the_json(tmp_path):
     assert "tier A;" in f["stocks"][2]["step"] and "common, spac" in f["stocks"][2]["step"]
     assert "$250M" in f["etfs"][2]["step"] and "$5M" in f["etfs"][2]["step"]
     assert "ETN" in f["etfs"][1]["step"] and "CEF" not in f["etfs"][1]["step"]
+    # avo, 18 Nov 2026: either number is enough; a fund already in leaves only under both exit floors (#3073).
+    assert "no AUM" not in str(f["etfs"]) and "whatever the AUM" in f["etfs"][2]["step"]
+    assert "$80M" in f["etfs"][2]["drops"] and "$8M" in f["etfs"][2]["drops"]
     default = control_sources.funnel(_spine_nd())
     assert "tier A or D" in default["stocks"][2]["step"] and "$100M" in default["etfs"][2]["step"]
 

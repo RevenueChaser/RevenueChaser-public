@@ -54,8 +54,8 @@ def droppable_boards() -> dict[str, Path]:
 def kept_boards() -> dict[str, Path]:
     """``{board key: its HTML artifact}`` for the boards whose page is deliberately left in place.
 
-    A board with an artifact that is not in ``_STORE_REFRESHABLE`` can only be rebuilt by a Fetch, which costs
-    provider calls, so its page outlives a restart.
+    A board with an artifact that is not in ``_STORE_REFRESHABLE`` can only be rebuilt by a Fetch, which is a
+    scoring run and not a re-render, so its page outlives a restart.
     """
     d = _dashboard()
     keys = [t["key"] for t in d.TABS if t.get("type") == "tab"]

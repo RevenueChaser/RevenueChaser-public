@@ -58,6 +58,8 @@ class RotFund(o: JsonObject) {
     /** Null for a fund that is not on the map: a rate, or one without a place this week. */
     val points = if (o["points"] is JsonNull) null else o.arr("points").map(::pointOf)
     val weeksInQuadrant = o.num("weeks_in_quadrant")?.toInt()
+    /** The count stopped at a week that is not stored: the run may be longer. */
+    val weeksAtLeast = o.truthy("weeks_at_least")
     val differs = o.str("differs") ?: ""
 }
 private fun pointOf(e: JsonElement): RotPoint? = (e as? JsonArray)?.let { p ->
@@ -103,6 +105,8 @@ class RotBoard(o: JsonObject) {
     val macroNote = o.obj("macro")?.str("note") ?: ""
     val macro = o.obj("macro")?.objects("rows").orEmpty().map(::RotMacro)
     val upVolume = RotUpVolume(o.obj("up_volume"))
+    /** The weeks the trail cannot draw because they are not stored; empty when all are. */
+    val trailNote = o.str("trail_note") ?: ""
 }
 /** The board, or v1's sentence for a store without a snapshot. */
 class RotAnswer(val board: RotBoard?, val message: String)
@@ -234,6 +238,12 @@ fun rotShows(ticker: String, group: String, d: RotBoard, p: RotPlace): Boolean {
 /** One fund's path; [note] is what v1 says of its newest dot, [stops] of each dot of a trail. */
 class RotPath(val ticker: String, val label: String, val quadrant: String, val differs: String, val points: List<RotPoint?>, val note: List<String>, val stops: List<List<String>?>? = null)
 
+/** More than seven days between two points: a week between them is not stored, and the line is dashed there. */
+fun rotSkipsAWeek(a: RotPoint, b: RotPoint): Boolean {
+    val from = toDay(JsonPrimitive(a.week)) ?: return false
+    return toDay(JsonPrimitive(b.week))?.isAfter(from.plusDays(7)) == true
+}
+
 /** v1 `drawRRG`: funds with a place this week, the last [RotPlace.weeks] weeks of each. */
 fun rotPaths(d: RotBoard, p: RotPlace): List<RotPath> = d.rows
     .filter { rotShows(it.ticker, it.group, d, p) && it.points?.lastOrNull() != null }
@@ -246,7 +256,7 @@ fun rotDotWords(f: RotFund): List<String> {
     return listOfNotNull(
         "${f.ticker} ${f.name}",
         last?.let { "Ratio ${fixed(it.ratio, 1)} · Momentum ${fixed(it.momentum, 1)}" },
-        "${f.quadrant.lowercase()} for ${f.weeksInQuadrant} wk · vs SPY 4w ${move(f.rs[1])} · 12w ${move(f.rs[2])}",
+        "${f.quadrant.lowercase()} for ${if (f.weeksAtLeast) "at least " else ""}${f.weeksInQuadrant} wk · vs SPY 4w ${move(f.rs[1])} · 12w ${move(f.rs[2])}",
         if (f.differs.isEmpty()) null else "position in ${f.differs.lowercase()}, held by the band",
     )
 }

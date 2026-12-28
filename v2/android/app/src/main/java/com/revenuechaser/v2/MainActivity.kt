@@ -264,7 +264,10 @@ import com.revenuechaser.v2.ui.EarningsScreen
 import com.revenuechaser.v2.ui.EarningsUiState
 import com.revenuechaser.v2.ui.BoardFetch
 import com.revenuechaser.v2.ui.EarnBefore
+import com.revenuechaser.v2.ui.EaRead
+import com.revenuechaser.v2.ui.earnAroundPath
 import com.revenuechaser.v2.ui.earnBeforePath
+import com.revenuechaser.v2.ui.parseAround
 import com.revenuechaser.v2.ui.parseEarnBefore
 import com.revenuechaser.v2.ui.earnPath
 import com.revenuechaser.v2.ui.parseEarnings
@@ -550,6 +553,10 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     /** What the Fetch window says before a press; a door that is down is said there too. */
     suspend fun earningsBefore(days: List<String>): EarnBefore = withContext(Dispatchers.IO) {
         runCatching { door.send(earnBeforePath(days)) }.fold({ (code, body) -> parseEarnBefore(code, body) }, { EarnBefore(down = it.javaClass.simpleName) })
+    }
+    /** "Moves around earnings" of a name: a live read of the stored prices, not kept on the phone. */
+    suspend fun earningsAround(ticker: String): EaRead = withContext(Dispatchers.IO) {
+        runCatching { door.send(earnAroundPath(ticker)) }.fold({ (code, body) -> parseAround(code, body) }, { EaRead(failed = it.javaClass.simpleName) })
     }
     fun putEarningsBack(page: String) {
         viewModelScope.launch { if (earnFetch.putBack(page)) refreshEarnings(again = true) }
@@ -1963,6 +1970,7 @@ fun App(vm: RcViewModel) {
                                 onFetch = { vm.fetchEarnings(it) },
                                 beforeFetch = vm::earningsBefore,
                                 onPutBack = { vm.putEarningsBack(it) },
+                                around = vm::earningsAround,
                             )
                             SPX_BOARD -> SpxGammaScreen(
                                 snapshot = spxSnap,

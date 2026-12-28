@@ -17,14 +17,12 @@ def main() -> None:
                         help="output format (default: html)")
     parser.add_argument("--peers", default=None,
                         help="comma-separated peer list for comps (default: by sector)")
-    parser.add_argument("--no-cache", action="store_true", help="skip cache, fetch fresh data")
     args = parser.parse_args()
 
     modules = [m for m in args.modules.split(",") if m.strip()]
     peers = [p.strip().upper() for p in args.peers.split(",") if p.strip()] if args.peers else None
 
-    result = run(args.ticker, modules=modules, output=args.output,
-                 use_cache=not args.no_cache, peers=peers)
+    result = run(args.ticker, modules=modules, output=args.output, peers=peers)
 
     if "html" in result["paths"]:
         print(f"report.html: {result['paths']['html']}")

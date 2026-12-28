@@ -7,19 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { graphPartKey } from '../src/valuechain/pack';
 
-/** `v2/door/app.py` `_csp()` with no Grafana origin. */
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "connect-src 'self'",
-  "frame-src 'none'",
-  "frame-ancestors 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join('; ');
+import { CSP } from './csp';
 
 type L = Record<string, unknown>;
 const link = (p: L): L => ({ dst_ticker: p.dst, relation: 'customer', snippet: 'The filing says so.', share_pct: null, hop: 1, incoming: false, ...p });

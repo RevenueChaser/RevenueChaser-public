@@ -58,11 +58,29 @@ def relatedness(payload) -> dict:
 
 
 def comovement(payload) -> dict:
+    """A cluster that holds the same companies at two levels is one row, at the coarser one, and ``cut_word`` is the
+    board's own word for the level (#3074)."""
+    from ..module_comovement.report import cut_words
     groups = (payload or {}).get("groups")
     groups = groups if isinstance(groups, dict) else {}
+    held: dict[str, set] = {}
+    for group, name, *_ in (payload or {}).get("members") or []:
+        held.setdefault(group, set()).add(name)
     keep = [(k, g) for k, g in groups.items()
             if isinstance(g, dict) and g.get("significant") is True and g.get("catchall") is not True]
-    return {"comove-top": {"groups": dict(_top(keep, lambda kg: kg[1].get("mean_corr")))}}
+    cuts = sorted({str(g.get("cut")) for g in groups.values() if isinstance(g, dict)}, key=lambda c: (len(c), c))
+    words = dict(zip(cuts, cut_words(cuts)))
+    keep.sort(key=lambda kg: cuts.index(str(kg[1].get("cut"))))
+    seen: list[set] = []
+    once = []
+    for k, g in keep:
+        who = held.get(k)
+        if who in seen:
+            continue
+        if who:
+            seen.append(who)
+        once.append((k, {**g, "cut_word": words[str(g.get("cut"))]}))
+    return {"comove-top": {"groups": dict(_top(once, lambda kg: kg[1].get("mean_corr")))}}
 
 
 def sec_13f(payload) -> dict:

@@ -54,15 +54,22 @@ def test_a_run_that_worked_or_failed_reads_as_before(ran):
     assert (row["result_kind"], row["result_text"]) == ("red", "failed (0x3)"), "only a board Fetch says why it waited"
 
 
+def test_a_fetch_that_finished_with_gaps_is_amber(ran):
+    ran(4, name="RC-News-Fetch-Hourly")
+    row = {r["name"]: r for r in A.live_state(A.get_scheduler())["rows"]}["RC-News-Fetch-Hourly"]
+    assert (row["result_kind"], row["result_text"]) == ("warn", "finished with gaps")
+
+
 def test_the_spx_gamma_night_says_it_too(ran):
     ran(3, '{"asof": "2026-12-22", "status": "not_ready", "reason": "no stored SPX close for 2026-12-22"}', name="RC-SPX-Gamma-Fetch")
     assert A.board_timer({"spxgamma"})["text"] == "did not run: no stored SPX close for 2026-12-22"
 
 
 def test_the_newest_of_a_boards_timers_is_named(ran):
-    modules = jobs.modules_of("module_news")
+    # No board has two timers since 27 Dec 2026 (#3147), so two boards' jobs stand in for one board's.
+    modules = jobs.modules_of("module_news") | jobs.modules_of("module_comovement")
     names = [e.name for e in A.REGISTRY if not modules.isdisjoint(A.dashboard_job_modules(e))]
-    assert len(names) > 1, "the board has one timer: name another board here"
+    assert len(names) > 1, "one timer: name another board here"
     ran(0, name=names[0], last_run="2026-12-20T08:00:00+00:00")
     ran(0, name=names[1], keep=True)
     assert A.board_timer(modules)["name"] == names[1]

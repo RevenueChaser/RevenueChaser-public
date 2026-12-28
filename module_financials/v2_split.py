@@ -151,6 +151,8 @@ def _comps(c: dict) -> list[dict]:
     if bank:
         out.append({"kind": "text", "text": "A Financial Services target is valued on P/E only: EV/EBITDA and EV/Revenue do not "
                                             "describe a bank."})
+    if c.get("ev_left_out"):
+        out.append({"kind": "text", "text": c["ev_left_out"]})
     columns = [("Market Cap", "market_cap", _fmt_usd)] + ([] if bank else [("EV/EBITDA", "ev_ebitda", _fmt_num), ("EV/Revenue", "ev_revenue", _fmt_num)]) \
         + [("P/E", "pe", _fmt_num)]
     out.append({"kind": "peers", "title": "Peers", "head": ["Ticker", *(label for label, _, _ in columns)], "rows": [

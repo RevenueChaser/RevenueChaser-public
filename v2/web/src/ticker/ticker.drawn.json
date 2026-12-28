@@ -4,7 +4,7 @@
    "scope": "Tier B — Watchlist — AM",
    "lines": [
     ["Reports", "12/24 AM", "", ""],
-    ["Action", "OPTIONS_BULLISH", "pos", ""],
+    ["Action", "OPTIONS_BULL", "pos", ""],
     ["Direction", "BULLISH_LEAN", "pos", ""],
     ["Confidence", "62%", "pos", ""],
     ["Expected move", "6.4%", "", ""]
@@ -128,7 +128,7 @@
    "scope": "Tier B — Watchlist — AM",
    "lines": [
     ["Reports", "12/24 AM", "", ""],
-    ["Action", "OPTIONS_BULLISH", "pos", ""],
+    ["Action", "OPTIONS_BULL", "pos", ""],
     ["Direction", "BULLISH_LEAN", "pos", ""],
     ["Confidence", "62%", "pos", ""],
     ["Expected move", "6.4%", "", ""]

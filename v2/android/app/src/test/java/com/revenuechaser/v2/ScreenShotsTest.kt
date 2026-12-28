@@ -47,6 +47,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -54,6 +55,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -95,6 +97,7 @@ import com.revenuechaser.v2.ui.LeapsScreen
 import com.revenuechaser.v2.ui.LeapsUiState
 import com.revenuechaser.v2.ui.LiveScreen
 import com.revenuechaser.v2.ui.NewsNames
+import com.revenuechaser.v2.ui.RotAnswer
 import com.revenuechaser.v2.ui.RotFundSheet
 import com.revenuechaser.v2.ui.RotOpened
 import com.revenuechaser.v2.ui.RotPlace
@@ -159,6 +162,8 @@ import com.revenuechaser.v2.ui.PreviewFrame
 import com.revenuechaser.v2.ui.RcTheme
 import com.revenuechaser.v2.ui.EarnBefore
 import com.revenuechaser.v2.ui.EarnPage
+import com.revenuechaser.v2.ui.EaRead
+import com.revenuechaser.v2.ui.EarnAround
 import com.revenuechaser.v2.ui.EarningsNameSheet
 import com.revenuechaser.v2.ui.EarningsScreen
 import com.revenuechaser.v2.ui.EarningsFetchSheet
@@ -179,13 +184,21 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import com.revenuechaser.v2.repo.JobEnd
+import com.revenuechaser.v2.repo.Applied
+import com.revenuechaser.v2.repo.CalRange
+import com.revenuechaser.v2.repo.CalendarInfo
+import com.revenuechaser.v2.repo.Level
+import com.revenuechaser.v2.repo.TickerName
+import com.revenuechaser.v2.ui.settings.CalendarGrid
 import com.revenuechaser.v2.ui.settings.ControlParts
 import com.revenuechaser.v2.ui.settings.FETCH_HELP
 import com.revenuechaser.v2.ui.settings.FileParts
+import com.revenuechaser.v2.ui.settings.LookupForm
 import com.revenuechaser.v2.ui.settings.PartAge
 import com.revenuechaser.v2.ui.settings.PartPresses
 import com.revenuechaser.v2.ui.settings.ReadLine
 import com.revenuechaser.v2.ui.settings.Sample
+import com.revenuechaser.v2.ui.settings.seenIn
 import com.revenuechaser.v2.ui.JobSaid
 import com.revenuechaser.v2.ui.JobStrip
 import com.revenuechaser.v2.ui.RcStatusLine
@@ -270,6 +283,23 @@ class ScreenShotsTest {
     @Test fun fundamentalsList() {
         shot { BoardScreen("module_fundamentals", Snapshot(body, null), board, head, countries, now, false, {}) }
         capture()
+    }
+
+    /** #3049: on a current scan a saved view with a rule keeps its rule, and nothing says that the scan is old. */
+    @Test fun aSavedRuleFiltersACurrentScan() {
+        shot { BoardScreen("module_fundamentals", Snapshot(body, null), board, head, countries, now, false, {}, ui = ScreenerUiState(FilterState(rules = setOf("rule_of_40")))) }
+        compose.onNodeWithText("Scored before v6", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("ALFA").assertExists()
+        compose.onNodeWithText("CHRL").assertDoesNotExist()
+    }
+
+    /** #3069: the scan ran at the default minimum price, then 10 was saved. */
+    @Test fun aFilterSavedAfterTheScanWaitsForTheNextOne() {
+        val saved = """{"ok":true,"settings":[{"key":"MIN_PRICE","label":"Minimum price","kind":"number","value":10,"default":5,"overridden":true,"lo":0,"hi":50}],"history":[]}"""
+        val ran = JsonObject(head!! + ("setting_overrides" to JsonObject(emptyMap())))
+        shot { BoardScreen("module_fundamentals", Snapshot(body, null), board, ran, countries, now, false, {}, onLoadScanSettings = { it(Result.success(200 to saved)) }) }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Save for the next scan"))
+        compose.onNodeWithText("Saved: applies at the next scan").assertExists()
     }
 
     @Test fun fundamentalsDetailSheet() {
@@ -672,6 +702,12 @@ class ScreenShotsTest {
         capture()
     }
 
+    /** #3063: the day itself has no open interest, so no read was late. */
+    @Test fun leapsNoOpenInterestThatDay() {
+        shot { LeapsScreen(Snapshot("{}".toByteArray(), null), leapsWithoutOwnInterest(), null, coNow, remember { LeapsUiState().apply { place = LeapsPlace(query = "MSFT") } }, emptyList()) }
+        capture()
+    }
+
     @Test fun leapsUnusualWhales() {
         shot { Leaps(LeapsPlace(), older = true) }
         capture()
@@ -693,11 +729,11 @@ class ScreenShotsTest {
     }
 
     // Sector Rotation, on the web's invented week.
-    private fun rotationShot(place: RotPlace = RotPlace(), focus: String? = null, at: Int = 0, whole: Boolean = true) {
+    private fun rotationShot(place: RotPlace = RotPlace(), focus: String? = null, at: Int = 0, whole: Boolean = true, answer: RotAnswer = rotAnswer()) {
         shot {
             RotationScreen(
                 RotRun(
-                    Snapshot("{}".toByteArray(), null), rotAnswer(), if (whole) rotExtras() else null, Snapshot(null, null), if (whole) rotHeat() else null, Snapshot(null, null),
+                    Snapshot("{}".toByteArray(), null), answer, if (whole) rotExtras() else null, Snapshot(null, null), if (whole) rotHeat() else null, Snapshot(null, null),
                     if (place.page == "trail") RotTrailRead("t", rotTrail()) else null,
                 ),
                 coNow, remember { RotationUiState().apply { this.place = place; this.focus = focus } }, lists = listOf(WatchList("c", "Core", listOf("SEDD", "HMAA"))),
@@ -714,6 +750,13 @@ class ScreenShotsTest {
     @Test fun rotationMap() {
         rotationShot(focus = "SEBB", at = 6)
         compose.onNodeWithText("position in leading, held by the band").assertExists()
+        capture()
+    }
+
+    /** #3068: a week that is not stored is a dashed line, and the board's sentence under the map says so. */
+    @Test fun rotationMapWithoutOneWeek() {
+        rotationShot(focus = "SEDD", at = 6, answer = rotAnswerWithAGap())
+        compose.onNodeWithText(ROT_GAP_NOTE).assertExists()
         capture()
     }
 
@@ -1182,7 +1225,7 @@ class ScreenShotsTest {
 
     @Test fun spxReferenceOpen() {
         spxShot("uw", "g11")
-        scrollTo("Volatility calendar to the target Friday")
+        scrollTo("Volatility calendar to the target day")
         compose.onNodeWithText("How to read this map (Gamma)", substring = true).performClick()
         capture()
     }
@@ -1335,6 +1378,34 @@ class ScreenShotsTest {
     @Test fun earningsNameWithoutHistory() {
         earnSheet("ZQCC")
         compose.onNodeWithText("No structure data.").assertExists()
+        capture()
+    }
+
+    // "Moves around earnings" (C47, #2983) on the web's invented answers, on a narrow phone.
+    private fun aroundShot(key: String, theme: String = "light", press: List<String> = emptyList()) {
+        shot(theme) { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) { EarnAround(aroundRead(key), 8) } }
+        press.forEach { compose.onNodeWithText(it).performClick() }
+        capture()
+    }
+
+    @Test @Config(qualifiers = "w360dp-h806dp-xxhdpi")
+    fun earningsAroundOwn() = aroundShot("whole")
+
+    @Test @Config(qualifiers = "w360dp-h806dp-xxhdpi")
+    fun earningsAroundDark() = aroundShot("fresh", "dark")
+
+    @Test @Config(qualifiers = "w360dp-h806dp-xxhdpi")
+    fun earningsAroundSectorSplit() = aroundShot("whole", press = listOf("vs sector", "Beat or not"))
+
+    @Test @Config(qualifiers = "w360dp-h806dp-xxhdpi")
+    fun earningsAroundYoung() = aroundShot("young")
+
+    @Test @Config(qualifiers = "w360dp-h1500dp-xxhdpi")
+    fun earningsAroundTable() = aroundShot("whole", "dark")
+
+    @Test @Config(qualifiers = "w360dp-h806dp-xxhdpi")
+    fun earningsAroundNone() {
+        shot { Column(Modifier.padding(horizontal = 12.dp)) { listOf(aroundRead("none"), EaRead(failed = "the stored prices or reports could not be read"), null).forEach { EarnAround(it, 8) } } }
         capture()
     }
 
@@ -1695,7 +1766,7 @@ class ScreenShotsTest {
         {"ok":true,"payload":{"lists":[{"id":"mine","name":"Mine","symbols":4,"job":false,"fed":""}],
           "list":{"id":"mine","name":"Mine","description":"Invented names","job":"","fed":"","map":false,"served":null},
           "sections":[{"id":"a","name":"Ideas","rows":[
-             {"sym":"NASDAQ:ALDR","t":"ALDR","nm":"Alder Systems","cov":"us_equity","last":103.4,"chgp":1.5,"chg":1.53,"cap":5000000000},
+             {"sym":"NASDAQ:ALDR","t":"ALDR","nm":"Alder Systems","cov":"us_equity","day":"2026-12-09","last":103.4,"chgp":1.5,"chg":1.53,"cap":5000000000},
              {"sym":"NYSE:CASK","t":"CASK","nm":"Cask Holdings","cov":"us_equity","last":20.1,"chgp":-3.25,"chg":-0.68,"cap":900000000},
              {"sym":"NYSE:DUNE","t":"DUNE","nm":"Dune Energy","cov":"us_equity","last":61.75,"chgp":4.1,"chg":2.43,"cap":12000000000},
              {"sym":"XETR:ECHO","t":"ECHO","why":"no source for a foreign listing","cov":"foreign"}]}],
@@ -1742,15 +1813,35 @@ class ScreenShotsTest {
     }
 
     @Test fun welcomeCurve() { welcome(panels = true); scrollTo("one step per maturity"); capture() }
+
+    /** #3074: each cluster with its level by the board's word under it. */
+    @Test fun welcomeCoMovement() {
+        fun cluster(id: String, name: String, word: String, n: Int, corr: Double, move: Double) =
+            """"$id":{"cluster_id":"$id","cluster_label":"$name","cut_word":"$word","cluster_n":$n,"mean_corr":$corr,"last_residual_pct":$move,"significant":true,"catchall":false}"""
+        val groups = listOf(cluster("120:4", "Oil refiners", "Medium", 8, 0.77, 1.12), cluster("250:7", "Gas producers", "Fine", 7, 0.74, -0.85), cluster("60:1", "Regional banks", "Coarse", 41, 0.52, 0.31))
+        val top = com.revenuechaser.v2.ui.ALL_WIDGETS.single { it.id == "comove-top" }
+        val body = top.select(kotlinx.serialization.json.Json.parseToJsonElement("""{"groups":{${groups.joinToString(",")}}}"""))
+        val snapshot = Snapshot(null, dayNow, null, checked = true)
+        shot { com.revenuechaser.v2.ui.WelcomeScreen(listOf(top to com.revenuechaser.v2.ui.PanelState(body, snapshot, "2026-11-09", null)), dayNow, com.revenuechaser.v2.ui.TodayState(todayAnswer("day"), snapshot)) {} }
+        scrollTo("Regional banks")
+        capture()
+    }
+
     @Test fun welcomeWeek() { welcome(panels = true); scrollTo("Governor Lisa D. Cook"); capture() }
 
-    private fun watchList() {
-        val lines = parseTabValues(
-            """{"ok":true,"tab":"trend","values":{"NASDAQ:ALDR":{"p3M":12.5,"line":[90,92,91,97,101,103.4]},"NYSE:CASK":{"p3M":-8.1,"line":[22,23,21.5,21,20.6,20.1]},"NYSE:DUNE":{"p3M":3.0,"line":[60,58,57,59,60,61.75]}}}""".toByteArray(),
-        )
+    /** Two market series beside a stock: a level has no unit, a yield brings its own (#3069). */
+    private val seriesBody = watchBody.decodeToString().replace(
+        """{"sym":"NYSE:CASK","t":"CASK","nm":"Cask Holdings","cov":"us_equity","last":20.1,"chgp":-3.25,"chg":-0.68,"cap":900000000}""",
+        """{"sym":"CBOE:VIX","t":"VIX","nm":"Volatility index","cov":"market_series","last":14.82,"chgp":-2.1,"chg":-0.32},{"sym":"TVC:US10Y","t":"US10Y","nm":"10-year yield","cov":"market_series","unit":"%","last":4.12,"chgp":0.49,"chg":0.02}""",
+    ).toByteArray()
+
+    private val trendValues = """{"ok":true,"tab":"trend","values":{"NASDAQ:ALDR":{"p3M":12.5,"line":[90,92,91,97,101,103.4]},"NYSE:CASK":{"p3M":-8.1,"line":[22,23,21.5,21,20.6,20.1]},"NYSE:DUNE":{"p3M":3.0,"line":[60,58,57,59,60,61.75]}}}"""
+
+    private fun watchList(watchBody: ByteArray = this.watchBody, tab: String = "price", values: String = trendValues) {
+        val lines = parseTabValues(values.toByteArray())
         shot {
             WatchListScreen(
-                Snapshot(watchBody, now, checked = true), parseWatchBoard(watchBody), null, lines, emptyList(), now, false, "price",
+                Snapshot(watchBody, now, checked = true), parseWatchBoard(watchBody), null, lines, emptyList(), now, false, tab,
                 {}, {}, {}, {}, { _, _, _, _ -> }, { _, _ -> }, { _, _ -> }, { _, _, _, _ -> }, { _, _ -> },
             )
         }
@@ -1760,6 +1851,37 @@ class ScreenShotsTest {
     @Test fun watchListPrice() {
         watchList()
         capture()
+    }
+
+    @Test fun watchListSeries() {
+        watchList(seriesBody)
+        capture()
+        compose.onNodeWithText("$103.40").assertExists()
+        compose.onNodeWithText("4.12%").assertExists()
+        compose.onNodeWithText("14.82").assertExists()
+    }
+
+    /** #3056: the opened row says which period its revenue and EPS are, and when the EPS is before preferred dividends. */
+    @Test fun watchListFinancials() {
+        val body = watchBody.decodeToString()
+            .replace("""{"key":"performance","label":"Performance"}""", """{"key":"financials","label":"Financials"}""")
+            .replace(""""columns":{""", """"columns":{"financials":[["t","Symbol",null,"sym"],["rev","Revenue","$","big"],["eps","EPS","$","num"],["pe","P/E",null,"num"]],""")
+        watchList(
+            body.toByteArray(), "financials",
+            """{"ok":true,"tab":"financials","values":{"NASDAQ:ALDR":{"rev":2400000000,"eps":4.13,"pe":25.04,"fb":"TTM to 2026-09-30; EPS is before preferred dividends"},"NYSE:CASK":{"rev":310000000,"eps":1.2,"pe":16.75,"fb":"FY2025"}}}""",
+        )
+        compose.onNodeWithText("Alder Systems").performClick()
+        compose.onNodeWithText("Revenue and EPS: TTM to 2026-09-30; EPS is before preferred dividends").assertExists()
+        capture()
+    }
+
+    @Test fun `a row with a live price says the change from yesterday's close`() {
+        val ts = Instant.parse("2026-12-10T16:00:00Z").epochSecond
+        QuoteHub.applyFrame(
+            """{"seq":1,"feed":{"state":"live","trading_day":true,"closes":${ts + 18_000},"prior":["2026-12-09","2026-12-08"]},"quotes":{"ALDR":{"last":104.434,"ts":$ts,"seq":1}}}""",
+        )
+        watchList()
+        compose.onNodeWithText("1.00%").assertExists()
     }
 
     @Test fun `a watch list sorted by the day's change ends with the name without figures`() {
@@ -1827,6 +1949,51 @@ class ScreenShotsTest {
         org.junit.Assert.assertEquals(1, reads)
         capture()
     }
+
+    /** #3069: a copy stored during a rebuild, opened the next day without a connection. */
+    @Test fun settingsStoredNumbers() {
+        val built = Instant.parse("2026-10-30T17:31:00Z").toEpochMilli()
+        val nextDay = built + 24 * 60 * 60_000L
+        part { ReadLine(PartAge(built, true, null).seenIn(Snapshot(ByteArray(0), built, Problem.TailnetOff, checked = true)), nextDay, FETCH_HELP) {} }
+        capture()
+        compose.onNodeWithText("Stale: these numbers are from 30 Oct 18:31").assertExists()
+        compose.onNodeWithText("Refresh").assertExists()
+        compose.onNodeWithText("Read 30 Oct 18:31 (Amsterdam)", substring = true).assertExists()
+    }
+
+    /** #3069: names are offered again after a lookup, also after one that found nothing. */
+    @Test fun aSecondLookupByNameIsOfferedItsNames() {
+        val looked = mutableListOf<String?>()
+        part { LookupForm(listOf(TickerName("ALDR", "Alder Systems"), TickerName("BRIO", "Brio Foods"))) { ticker, _ -> looked += ticker } }
+        fun type(text: String) = compose.onNode(hasSetTextAction()).performTextReplacement(text)
+        type("Alder")
+        compose.onNodeWithText("Alder Systems").performClick()
+        press("Look up")   // the list closed on the pick; the press asks for the picked name again
+        type("Brio")
+        compose.onNodeWithText("Brio Foods").performClick()
+        type("ZZZZ")
+        press("Look up")
+        type("Alder")
+        compose.onNodeWithText("Alder Systems").assertExists()
+        assertEquals(listOf<String?>("ALDR", "ALDR", "BRIO", "ZZZZ"), looked)
+    }
+
+    /** #3048: the last month is the one that is not over; the mark on January opens its days. */
+    @Test fun settingsCalendarMonths() {
+        val opened = mutableListOf<Level>()
+        part { CalendarGrid(barsCalendar, "2026-12-27", Level.Months(2026), CalRange(null, null, null), Applied(emptyMap(), emptyList(), emptyList()), 0, {}) { opened += it } }
+        compose.onAllNodesWithText("▸")[0].performClick()
+        assertEquals(listOf<Level>(Level.Days(2026, 0)), opened)
+        capture()
+    }
+
+    @Test fun settingsCalendarDays() {
+        part { CalendarGrid(barsCalendar, "2026-12-27", Level.Days(2026, 2), CalRange(null, null, null), Applied(emptyMap(), emptyList(), emptyList()), 0, {}, {}) }
+        capture()
+        compose.onNodeWithText("31").assertExists()
+    }
+
+    private val barsCalendar = CalendarInfo("alpaca/bars", "Alpaca", "from 2016", "2016-01-04", null, listOf("2026-03-12", "2026-12-25"), false, null, 1, null, null, emptyList())
 
     @Test fun boardBarOpensTheBoardsOfAMainMenu() {
         val shown = androidx.compose.runtime.mutableStateOf("module_welcome")
@@ -1919,6 +2086,8 @@ class ScreenShotsTest {
         alerts(AlertsView(ALERTS_KEPT, watch = ALERTS_WATCH, readAtMs = ALERTS_NOW - 4_000))
         compose.onNodeWithText("2 of 3 alerts watched live until 22:00, 1 not.").assertExists()
         compose.onNodeWithContentDescription("Delete AAA at or above 150.00").assertExists()
+        // Not the time of the price: a bid, an ask or the volume moves it too (#3071).
+        compose.onAllNodesWithText("last quote", substring = true).onFirst().assertExists()
         capture()
     }
 

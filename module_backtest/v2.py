@@ -93,7 +93,7 @@ def one(key: str) -> dict | None:
         ["Under 50 million dollars", f"{100 * m['small'] / max(m['trades'], 1):.0f} %", "of the purchases, by the company's value"],
         ["Companies", f"{m['companies']:,}", ""],
         ["Months with 10 or more held", f"{m['months']} of {MONTHS}", ""],
-        ["Left the exchange while held", f"{m['ended']:,}", f"{m['ended_unknown']:,} with an ending nobody recorded"],
+        ["Prices ended while held", f"{m['ended']:,}", f"{m['ended_unknown']:,} with an ending nobody recorded"],
         ["Not bought", f"{m['skipped']:,}", "no trade on the day after"],
         ["Left out", f"{m['left_out']:,}", "company-days of the list over a price step no split explains"],
     ]

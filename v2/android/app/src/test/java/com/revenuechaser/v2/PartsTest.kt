@@ -1,5 +1,7 @@
 package com.revenuechaser.v2
 
+import com.revenuechaser.v2.repo.Problem
+import com.revenuechaser.v2.repo.Snapshot
 import com.revenuechaser.v2.repo.parseAutomations
 import com.revenuechaser.v2.repo.parseNeeds
 import com.revenuechaser.v2.ui.settings.ControlPart
@@ -12,6 +14,7 @@ import com.revenuechaser.v2.ui.settings.parseControlPart
 import com.revenuechaser.v2.ui.settings.parseFilesPart
 import com.revenuechaser.v2.ui.settings.parseSample
 import com.revenuechaser.v2.ui.settings.samplePath
+import com.revenuechaser.v2.ui.settings.seenIn
 import com.revenuechaser.v2.ui.settings.stale
 import com.revenuechaser.v2.ui.settings.switchRefusal
 import kotlinx.serialization.json.Json
@@ -87,12 +90,32 @@ class PartsTest {
 
     @Test fun ageIsTheModelsOwnAndTheStripComesAfterAnHour() {
         val age = filesSample().age!!
-        assertEquals("18:31", age.clock())
+        assertEquals("18:31", age.clock(built))
         assertFalse(age.stale(built + 59 * 60_000L))
         assertTrue(age.stale(built + 60 * 60_000L))
         assertFalse("a newer model is on its way", age.copy(rebuilding = true).stale(built + 120 * 60_000L))
         val failed = parseControlPart(answer("control", "stale" to JsonPrimitive(true), "error" to JsonPrimitive("OSError: locked")))!!.age
         assertEquals(PartAge(built, false, "OSError: locked"), failed)
+    }
+
+    /** #3069: no newer model comes to a copy that the dashboard could not be asked about. */
+    @Test fun aStoredAnswerIsOldAfterAnHourWhateverItsRebuildMarkSays() {
+        val age = PartAge(built, true, null)
+        val hour = 60 * 60_000L
+        val lost = Snapshot(ByteArray(0), built, Problem.TailnetOff, checked = true)
+        assertTrue(age.seenIn(lost).stale(built + hour))
+        assertTrue(age.seenIn(lost).stale(built + 24 * hour))
+        assertFalse(age.seenIn(lost).stale(built + hour - 1))
+        assertFalse("a fresh answer keeps its mark", age.seenIn(Snapshot(ByteArray(0), built + 2 * hour, checked = true)).stale(built + 2 * hour))
+        assertFalse("and so does the copy while it is being asked about", age.seenIn(Snapshot(ByteArray(0), built)).stale(built + 2 * hour))
+    }
+
+    @Test fun aTimeOfAnotherDayHasItsDate() {
+        val age = PartAge(built, false, null)
+        fun at(now: String) = age.clock(Instant.parse(now).toEpochMilli())
+        assertEquals("18:31", at("2026-10-30T22:59:00Z"))
+        assertEquals("the day turns in Amsterdam", "30 Oct 18:31", at("2026-10-30T23:00:00Z"))
+        assertEquals("30 Oct 2026 18:31", at("2027-01-02T09:00:00Z"))
     }
 
     @Test fun exampleRowsReadAsWordsAndARefusalSaysWhy() {

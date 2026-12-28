@@ -24,7 +24,7 @@ def _cand(ticker, ro40, multiplier=2, **kw):
 
 
 def _payload(candidates, **kw):
-    p = {"no_data": False, "data_quality": {"spy_stale": False},
+    p = {"no_data": False, "data_quality": {},
          "candidates": candidates}
     p.update(kw)
     return p

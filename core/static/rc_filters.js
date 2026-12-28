@@ -267,7 +267,7 @@
   function explain(meta) {
     var floor = meta.floor_mc || 0;
     var d = {
-      index: "<b>S&amp;P 500</b> and <b>S&amp;P SmallCap 600</b> are index constituents, read from the index funds' daily holdings files; <b>Nasdaq-listed</b> means listed on the Nasdaq exchange (not the Nasdaq-100). Source: the identity spine; an index shows here once some name carries it. The Dow Jones is not offered: no source the spine reads has it." +
+      index: "<b>S&amp;P 500</b> and <b>S&amp;P SmallCap 600</b> are index constituents, read from the index funds' daily holdings files; <b>Nasdaq-listed</b> means listed on the Nasdaq exchange (not the Nasdaq-100). Source: the identity spine; an index shows here once some name carries it." +
         "<div class='rcf-now'>Counts are names <b>on this board</b> that pass your other filters, not the size of the index.</div>",
       mc: "Latest market value from the prices store's daily market cap (a company's whole-issuer value, a fund's own). Pick one or more size buckets, or type a custom range in $ millions (min ≤ cap &lt; max)." +
         (floor ? "<div class='rcf-now'>This board only covers names <b>≥ " + rcEsc(fmtCap(floor)) + "</b>, so smaller buckets are empty here.</div>" : ""),
@@ -629,8 +629,12 @@
   }
 
   /* ── type-ahead combobox (ARIA 1.2 editable combobox, list autocomplete) ─ */
+  // Another share class of the row (``also``: BRK-B on the BRK-A row, #3053) ranks as its own ticker does.
   function rank(r, q) {
-    var t = (r.ticker || "").toLowerCase(), n = (r.name || "").toLowerCase();
+    return Math.min.apply(null, [r.ticker].concat(r.also || []).map(function (t) { return rankOne(t, r, q); }));
+  }
+  function rankOne(ticker, r, q) {
+    var t = (ticker || "").toLowerCase(), n = (r.name || "").toLowerCase();
     if (t === q) return 0;
     if (t.indexOf(q) === 0) return 1;
     if (t.indexOf(q) > 0) return 2;

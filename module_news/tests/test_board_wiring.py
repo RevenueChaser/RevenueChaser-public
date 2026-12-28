@@ -167,6 +167,15 @@ def test_a_refused_request_that_is_not_an_unknown_name_shows_the_banner(monkeypa
     assert page.count('class="rc-provider-health"') == 1 and "10276" in page
 
 
+def test_a_pass_that_stopped_half_way_counts_only_the_names_without_an_answer(monkeypatch, tmp_path):
+    from revenuechaser.module_news import headlines, report
+    monkeypatch.setattr(report, "OUTPUT_DIR", tmp_path)
+    monkeypatch.setattr(headlines, "load_tape", lambda **kw: {"read": 0, "stored": 0})
+    monkeypatch.setattr(headlines, "fetch", lambda names, **kw:
+                        {"tickers": 30, "answered": 12, "stored": 5, "skipped": [], "failed": [], "error": "no answer"})
+    assert "18 of 30 Interactive Brokers calls failed" in runners.run_news_headlines().read_text(encoding="utf-8")
+
+
 def test_an_unreadable_stock_list_is_said_not_read_as_empty(monkeypatch, tmp_path):
     # Review F6: the job reads the strict accessor, so a list it cannot read shows on the board.
     from revenuechaser.module_news import headlines, report
