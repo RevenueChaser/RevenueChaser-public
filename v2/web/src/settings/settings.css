@@ -86,6 +86,16 @@
 .rc-plain-head { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
 .rc-plain-head:not([data-kind='text']), .rc-plain-cell:not([data-kind='text']) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
+/* The LLM writers (#1318; the backup column avo 28 Dec 2026): two menus a pair, 28 px high, as wide as the longest model name. */
+.rc-llm-about { max-width: none; }
+.rc-llm-table { align-items: stretch; }
+.rc-llm-table small { display: block; color: var(--muted); font-size: var(--fs-xs); }
+.rc-llm-pair { display: flex; gap: 6px; align-items: center; min-height: 28px; }
+.rc-llm-pair .rc-input { width: 96px; height: 28px; min-height: 28px; padding: 0 6px; }
+.rc-llm-pair .rc-input[data-part='main-model'] { width: 254px; }
+.rc-llm-pair .rc-input[data-part='backup-model'] { width: 190px; }
+.rc-llm-none { color: var(--muted); }
+
 /* The phone's flow deck (v1 control.css, #715): hidden on a wide screen, shown instead of the diagram on a phone. */
 .rc-flow-phone { display: none; }
 .rc-pftabs { display: flex; gap: 6px; overflow-x: auto; padding: 0 0 var(--sp-2); scrollbar-width: none; }
@@ -272,4 +282,6 @@
   .rc-plain-cell { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: var(--sp-2); padding-right: 0; border-bottom: 0; min-height: 0; text-align: left !important; white-space: normal !important; }
   .rc-plain-cell::before { content: attr(data-label); color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
   .rc-plain-cell:last-child { border-bottom: 1px solid var(--border); padding-bottom: var(--sp-2); margin-bottom: var(--sp-2); }
+  .rc-llm-pair { flex-wrap: wrap; min-width: 0; }
+  .rc-llm-pair .rc-input { max-width: 100%; }
 }
