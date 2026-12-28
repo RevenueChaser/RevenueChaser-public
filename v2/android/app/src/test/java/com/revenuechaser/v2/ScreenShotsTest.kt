@@ -14,7 +14,9 @@ import com.revenuechaser.v2.ui.LivePane
 import com.revenuechaser.v2.ui.Bars
 import com.revenuechaser.v2.repo.parseWatchBoard
 import com.revenuechaser.v2.repo.parseTabValues
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -189,10 +191,16 @@ import com.revenuechaser.v2.repo.CalRange
 import com.revenuechaser.v2.repo.CalendarInfo
 import com.revenuechaser.v2.repo.Level
 import com.revenuechaser.v2.repo.TickerName
+import com.revenuechaser.v2.repo.Lookup
+import com.revenuechaser.v2.repo.LookupFile
+import com.revenuechaser.v2.repo.LookupTable
+import com.revenuechaser.v2.repo.parseQueue
 import com.revenuechaser.v2.ui.settings.CalendarGrid
 import com.revenuechaser.v2.ui.settings.ControlParts
 import com.revenuechaser.v2.ui.settings.FETCH_HELP
 import com.revenuechaser.v2.ui.settings.FileParts
+import com.revenuechaser.v2.ui.settings.BuildQueueRows
+import com.revenuechaser.v2.ui.settings.LookupAnswer
 import com.revenuechaser.v2.ui.settings.LookupForm
 import com.revenuechaser.v2.ui.settings.PartAge
 import com.revenuechaser.v2.ui.settings.PartPresses
@@ -1959,6 +1967,44 @@ class ScreenShotsTest {
         compose.onNodeWithText("Stale: these numbers are from 30 Oct 18:31").assertExists()
         compose.onNodeWithText("Refresh").assertExists()
         compose.onNodeWithText("Read 30 Oct 18:31 (Amsterdam)", substring = true).assertExists()
+    }
+
+    /** #3217: a run that met many proxies that were down keeps its dataset's name and a short note. */
+    @Test fun settingsBuildQueue() {
+        val keys = (2..13).joinToString("; ") { "alphavantage-$it: its proxy http://127.0.0.1:${8887 + it} is down, the key is not used today" }
+        val queue = parseQueue("""{"active":[{"id":"9","dataset":"prices","status":"running"},{"id":"10","dataset":"fund_estimates","status":"queued"}],"finished":[
+            {"id":"8","dataset":"fund_transcripts","status":"skipped","note":"$keys; nothing left to ask"},
+            {"id":"7","dataset":"sec_forms","status":"done","note":"3 new files"},
+            {"id":"6","dataset":"corporate_actions","status":"failed","note":"HTTP 500 from the source"},
+            {"id":"5","dataset":"listings","status":"done"}]}""".toByteArray())!!
+        part { BuildQueueRows(queue) }
+        capture()
+        compose.onNodeWithText("fund_transcripts").assertWidthIsAtLeast(120.dp)
+        compose.onNodeWithText("skipped").assertExists()
+        compose.onNodeWithText("queued · 2nd in line").assertExists()
+        compose.onNodeWithText("alphavantage-3", substring = true).assertDoesNotExist()
+    }
+
+    /** #3218: the days stand under the count, and a long value is not cut off. */
+    @Test fun settingsLookupAnswer() {
+        val failed = "could not read — the file is being replaced by the builder, try again in a minute"
+        part {
+            LookupAnswer(Lookup("QWZA", "Quartz Works", "0000000001", null, null, null, null, "Industrials", null, null, listOf(
+                LookupFile("duckdb", "prices", "Prices", listOf(
+                    LookupTable("price_bar_daily", 12431, "1999-12-17", "2026-12-24", null),
+                    LookupTable("corporate_action", 6, "2026-12-17", "2026-12-24", null, "days of the notice, not of the split"),
+                    LookupTable("listing", 1, null, null, null),
+                    LookupTable("quote_daily", null, null, null, failed.substringAfter("— ")),
+                ), null, null),
+                LookupFile("duckdb", "options", "Options", emptyList(), 4, null),
+            ), emptyList()))
+        }
+        capture()
+        compose.onNodeWithText(failed).assertHeightIsAtLeast(30.dp)
+        compose.onNodeWithText("12431 rows").assertExists()
+        compose.onNodeWithText("1999-12-17 → 2026-12-24").assertExists()
+        compose.onNodeWithText("2026-12-17 → 2026-12-24 · days of the notice, not of the split").assertExists()
+        compose.onNodeWithText("no date kept").assertExists()
     }
 
     /** #3069: names are offered again after a lookup, also after one that found nothing. */
