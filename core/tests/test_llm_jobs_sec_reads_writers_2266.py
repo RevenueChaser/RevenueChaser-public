@@ -12,7 +12,8 @@ from revenuechaser.core import board_settings, llm_jobs, settings_store
 from revenuechaser.rcdata.build.sec_reads import questions
 
 KEY = "LITELLM_RC_KEY"
-SEC = [j for j in llm_jobs.JOBS.values() if j.id.startswith("sec_reads.")]
+#: Every SEC job but the one DeepSeek alone may write (``earnings.special``, #2719).
+SEC = [j for j in llm_jobs.JOBS.values() if j.id.startswith("sec_reads.") and j.id != "sec_reads.earnings.special"]
 
 
 def test_the_sec_reads_writers_are_the_services_pools():
@@ -51,10 +52,23 @@ def test_a_stored_claude_pick_reads_the_default_so_the_importer_never_breaks(mon
     monkeypatch.setattr(settings_store, "overrides", lambda board: {
         "SEC_READS_EARNINGS_CALL_WRITER": "claude", "SEC_READS_EARNINGS_CALL_MODEL": "claude-sonnet-5-5-high-a"})
     provider, model = llm_jobs.pair("sec_reads.earnings.call")
-    assert (provider, model) == ("evren", "evren-deepseek-v4.1-flash")
+    assert (provider, model) == ("evren", "evren-deepseek-v4.1-flash-nothink")
     assert provider in questions.PROVIDERS
 
 
 def test_an_exported_claude_switch_leaves_the_sec_jobs_on_evren(monkeypatch):
     monkeypatch.setenv("RC_SEC_READS_PROVIDER", "claude")
     assert {llm_jobs.default_provider(j.id) for j in SEC} == {"evren"}
+
+
+def test_a_job_evren_may_not_write_stays_on_its_own_writer_and_every_such_question_waits_to_be_named(monkeypatch):
+    """#2719: EVREN failed the trial of ``earnings.special``; the paid writer never answers it in a Fetch, a timer or a build."""
+    monkeypatch.setenv(KEY, "sentinel-2266-key")
+    job = llm_jobs.JOBS["sec_reads.earnings.special"]
+    monkeypatch.setattr(settings_store, "overrides", lambda board: {job.writer_key: "evren", job.model_key: "evren-deepseek-v4.1-flash"})
+    assert llm_jobs.pair(job.id) == ("deepseek", "deepseek-v4-flash")
+    (row,) = [r for r in llm_jobs.options() if r["job"] == job.id]
+    assert [w["provider"] for w in row["writers"] if w["selectable"]] == ["deepseek"]
+    from revenuechaser.rcdata.build.sec_reads import earnings_special
+    for q in (earnings_special.CALL_THIRD, earnings_special.CALL_SPECIAL):
+        assert (q.provider, q.by_request) == ("deepseek", True)

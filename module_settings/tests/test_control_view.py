@@ -61,6 +61,17 @@ def _build(nd=None, **kw):
     return control.build(control_nd() if nd is None else nd, now=NOW, **kw)
 
 
+def test_a_day_of_another_year_carries_its_year(monkeypatch):
+    """#3069: on 26 Dec 2026 a source date of 30 Dec 2025 read "30 Dec", a day to come."""
+    monkeypatch.setattr(control, "_this_year", lambda: 2026)
+    assert [control.day_words(d) for d in ("2026-12-03", "2025-12-30", None)] == ["3 Dec", "30 Dec 2025", "—"]
+
+
+def test_the_spx_calendar_says_its_first_year_once():
+    nd = {"datasets": [{"dataset": "uw/spot_expiry_strike", "backfill": {"from_earliest": "2025-10-01"}}]}
+    assert control._cal_spx(nd, {})["first"].count("2025") == 1
+
+
 def test_the_board_menu_is_the_dashboards():
     from revenuechaser.app import dashboard
     menu, group = [], None
@@ -85,7 +96,8 @@ def test_a_collect_error_is_carried_not_raised():
     assert _build({"error": "RuntimeError: x"})["error"] == "RuntimeError: x"
 
 
-def test_the_health_strip_has_its_fourteen_tiles_counted_from_the_cards():
+def test_the_health_strip_has_its_fourteen_tiles_counted_from_the_cards(monkeypatch):
+    monkeypatch.setattr(control, "_this_year", lambda: NOW.year)
     h = _build()["health"]
     keys = [t["key"] for t in h["tiles"]]
     assert keys == ["fresh", "late", "stale", "never", "problems", "session", "queue", "timer", "builder", "cap",
@@ -213,6 +225,16 @@ def test_the_bars_calendar_reads_the_sessions_and_the_page_size():
     # No ``universe``: the cells are coloured in the page from the applied sets, so the size never travelled
     # (#310 N11); ``test_control_nits_310.py`` holds that.
     assert cal["page"] == bars.LIMIT and cal["groups"] is True
+
+
+def test_the_bars_calendar_knows_the_holidays_and_the_names_a_day_could_have():
+    """#3064: Christmas read as missing, and a day was measured against today's names."""
+    nd = {"sessions": {"2015-12-31": {"A": 1}, "2016-01-04": {"A": 2}, "2016-01-05": {"A": 2, "E": 1, "-": 4}},
+          "session_starts": {"2015-12-31": {"A": 1}, "2016-01-04": {"A": 1}, "2016-01-05": {"E": 1, "-": 4}}}
+    cal = control._cal_bars(nd, {})
+    assert "2026-12-25" in cal["holidays"] and "2026-12-24" not in cal["holidays"]
+    assert min(cal["holidays"]) >= cal["from"]
+    assert cal["names_possible"] == {"2016-01-04": {"A": 2}, "2016-01-05": {"A": 2, "E": 1}}
 
 
 def test_the_fetch_line_names_its_provider_in_words():

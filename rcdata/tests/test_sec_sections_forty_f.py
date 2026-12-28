@@ -155,8 +155,8 @@ def test_cnq_the_aif_written_into_the_40_f_itself_is_cut_at_the_description_and_
     first **stop** and not a start: ``ours-1`` returns both blocks and everything between, ``ours-2`` returns the
     description alone.
 
-    Both answers are a section. Which one a board wants is not settled here -- the boards stay on ``ours-1``
-    (``splitter.VERSION``), and this test exists to pin that the two versions differ on the same input.
+    Both answers are a section. The boards read ``ours-2`` (``splitter.VERSION``, since #847), and this test exists to
+    pin that the two versions differ on the same input.
     """
     text = (AIF + "GENERAL DEVELOPMENT OF THE BUSINESS\n" + "Three year history. " * 300
             + "\nDESCRIPTION OF THE BUSINESS\n" + BODY + "\nRISK FACTORS\n")

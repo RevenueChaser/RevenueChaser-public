@@ -10,21 +10,21 @@ module imports nothing but ``re``, ``dataclasses`` and (lazily, in :func:`strip_
 importing it costs nothing. ``rcdata.build.__init__`` builds the dataset registry and pulls in duckdb and httpx,
 which a board must not pay for just to slice a filing.
 
-**Why the rule is versioned.** Two callers cut live text with it and store what they cut, neither with a version
-column to say which rule did it: ``rcdata/build/fundamentals/filings.py`` writes ``filing_item``, and
-``module_value_chain/edgar_text.py`` writes ``chain_filings``, which the Relatedness profile writer reads. So
-improving the rule in place would change what Value Chain and Relatedness read, make those tables an unlabelled
-mixture of two rules, and restale the Relatedness profiles -- which is a paid model run. Instead every caller that
+**Why the rule is versioned.** ``module_value_chain/edgar_text.py`` cuts live text with it and stores what it cut in
+``chain_filings``, which has no version column to say which rule did it and which the Relatedness profile writer reads
+(``rcdata/build/fundamentals/filings.py`` did the same into ``filing_item`` until #858). So improving the rule in
+place would change what Value Chain and Relatedness read, make those tables an unlabelled mixture of two rules, and restale the Relatedness profiles -- which is a paid model run. Instead every caller that
 stores a section names a version:
 
 - ``ours-1`` -- the rule exactly as it was on 12 Nov 2026, caps a section at :data:`MAX_ITEM_CHARS` and labels a
-  capped one ``capped``. The boards stay on it, and this module must keep it byte-identical in behaviour.
-- ``ours-2`` -- the ``sec_forms`` layer's rule (#755): the word *Item* may be split like any other heading word,
+  capped one ``capped``. No board or store cuts with it any more (Value Chain moved in #847); rows it cut may still
+  be stored, so this module must keep it byte-identical in behaviour.
+- ``ours-2`` -- the rule of the ``sec_forms`` layer and of Value Chain (#755, #847): the word *Item* may be split like any other heading word,
   a sub-item number is not the item, **nothing is capped**, a cross-reference body is labelled ``pointer``, and a
   slice holding another item's own title line is ``overrun`` however it ended. #828 adds the heading spellings
   six real filings use (a pipe, a stop before the number, a dash, an ell for the one, a zero-width space, no
   title at all under "PART I") and the ``crossref`` label for an annual report that carries a Form 10-K/20-F
-  item index instead of item sections. No board reads it, and moving one onto it is its own change.
+  item index instead of item sections.
 - later versions arrive as new entries in :data:`RULES`; an older one is never edited again.
 
   **What enforces that, honestly.** :class:`Rule` versions the two entry points and nothing below them: the
@@ -45,8 +45,8 @@ from dataclasses import dataclass
 
 #: The rule as it was before this module existed. Not edited again: see the module docstring.
 OURS_1 = "ours-1"
-#: The ``sec_forms`` layer's rule (#755): the five defects of ``ours-1`` fixed, and **nothing capped**. No board
-#: reads it; moving one onto it is its own change, with the owner's before/after look at what the board shows.
+#: The rule of the ``sec_forms`` layer and of Value Chain (#755, #847): the five defects of ``ours-1`` fixed, and
+#: **nothing capped**. Moving a board to another version is its own change, with the owner's before/after look.
 OURS_2 = "ours-2"
 #: ``ours-2`` with one start guard added (#407 case (a)): a line-start candidate is passed over when the **same**
 #: item's own heading begins a line further down, because the first one was a cross-reference. No board and no

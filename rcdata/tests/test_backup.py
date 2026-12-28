@@ -160,10 +160,50 @@ def _board(path: Path, rows: int, schema: int | None = None, keep_wal: bool = Fa
     con.close()
 
 
+def _boards_dir() -> Path:
+    return Path(rawstore.STORE_DIR) / backup.BOARDS_DIRNAME
 
 
+def test_a_bad_board_file_fails_the_step_and_every_other_board_still_gets_its_copy(backup_dir, monkeypatch):
+    """#3079: the bad file is the middle one of three, so the step must go on after it."""
+    monkeypatch.setattr(backup.time, "sleep", lambda s: None)
+    _board(_boards_dir() / "a_good.duckdb", 3)
+    (_boards_dir() / "b_bad.duckdb").write_bytes(b"not a database" * 100)
+    _board(_boards_dir() / "c_good.duckdb", 5)
+    assert backup.main(["backup", "--only", "boards"]) == 1
+    copies = sorted((backup_dir / "boards").glob("*.duckdb"))
+    assert [p.name.rsplit("_", 1)[0][:6] for p in copies] == ["a_good", "c_good"]
+    for path, rows in zip(copies, (3, 5)):
+        with duckdb.connect(str(path), read_only=True) as con:
+            assert con.execute("SELECT count(*) FROM r").fetchone() == (rows,)
 
 
+def test_a_board_file_whose_lock_is_released_is_copied_on_the_next_try(backup_dir, monkeypatch):
+    _board(_boards_dir() / "held.duckdb", 4)
+    waits, real = [], backup._checkpoint
+
+    def held_once(path):
+        if not waits:
+            raise duckdb.IOException("Could not set lock on file")
+        real(path)
+    monkeypatch.setattr(backup, "_checkpoint", held_once)
+    monkeypatch.setattr(backup.time, "sleep", waits.append)
+    assert set(backup.run_backup(only="boards")["boards"]) == {"held"}
+    assert waits == [1.0]
+
+
+def test_a_board_file_that_stays_locked_is_a_failed_step_after_the_last_try(backup_dir, monkeypatch):
+    _board(_boards_dir() / "held.duckdb", 4)
+    tries = []
+
+    def held(path):
+        tries.append(path.name)
+        raise duckdb.IOException("Could not set lock on file")
+    monkeypatch.setattr(backup, "_checkpoint", held)
+    monkeypatch.setattr(backup.time, "sleep", lambda s: None)
+    assert backup.main(["backup", "--only", "boards"]) == 1
+    assert tries == ["held.duckdb"] * backup.ATTEMPTS
+    assert not list((backup_dir / "boards").glob("*.duckdb"))
 
 
 def test_the_boards_step_with_no_board_file_writes_nothing_but_the_folder(backup_dir):

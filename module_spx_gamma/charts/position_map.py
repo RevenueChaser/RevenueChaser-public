@@ -303,7 +303,7 @@ def build_envelope_fig(snapshot: dict, window_pct: float = 0.05) -> go.Figure | 
     Standalone chart for the Liquidity Layer — Dealer Flow section. Walks strikes
     around spot (default ±5%), plots the running cumulative signed Net GEX, shades
     the absorption (positive) and air-gap (negative) regions, and marks the zero
-    crossing (approx. gamma flip).
+    crossing inside that window, which is not the gamma flip (#3065).
     """
     spot = snapshot.get("current_level")
     rows = [r for r in snapshot.get("strike_exposures", [])

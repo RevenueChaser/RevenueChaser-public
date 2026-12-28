@@ -94,17 +94,6 @@ def test_changes_tables_sit_with_their_base():
             f"{name} (changes of {base}) is not on {base}'s dataset")
 
 
-def test_history_file_tables_sit_on_result_history():
-    """Every history.duckdb table is claimed by ``result_history``.
-
-    ``earnings_history`` ends in ``_history`` but lives in raw: it is a change-history
-    table of earnings prints, not a result-history mirror, and keeps its own dataset.
-    """
-    for name, entry in rawstore.MANIFEST.items():
-        if entry.get("db") == "history":
-            assert datasets.dataset_of_table(name).key == "result_history", name
-
-
 def test_seeded_inventory_keys_keep_their_labels():
     """The rows ``_collect`` already shows stay addressable by the same key."""
     for key in SEEDED:

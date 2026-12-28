@@ -98,6 +98,9 @@ every payload, edited by hand. No other key moved.
 ``persist/oos_base`` values of the matched groups (34 of each, oos_r by under 0.03); no ``held`` verdict, ``oos``
 summary, member, label, cluster or other number moved, which shows the board's own run and the formation are
 unchanged. Taken from the CI diff (the assertion now prints every moved value) and edited by hand.
+
+#3073 took the "Fetch caps" button off the no-market-cap drop (a Fetch downloads no caps): the four
+``funnel_steps[2]/fix`` values are null, one per case; edited by hand. No other key moved.
 """
 from __future__ import annotations
 

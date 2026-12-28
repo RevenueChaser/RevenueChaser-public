@@ -798,6 +798,72 @@ def test_priced_since_reads_the_alpaca_and_yahoo_bars_on_or_after_the_day():
     assert got == {"ANEW", "YNEW"}
 
 
+# ── stocks that never had a price (#3009) ───────────────────────────────────────────────────────────────────────────
+
+def _entered(ticker, day):
+    return {"ticker": ticker, "kind": "stock", "change": "entered", "reason": "stock", "as_of": day, "run_id": "old"}
+
+
+def _live_stock(ticker, day):
+    return {"ticker": ticker, "kind": "stock", "rule": "stock", "entered_on": day}
+
+
+def test_a_stock_no_source_has_ever_priced_leaves_after_45_days(live_my_universe, monkeypatch):
+    """RZRA's shape: registered and listed by Compustat, not trading. LINK is priced by its Compustat security, TICK by
+    the ticker of a row with no link, BARS by Alpaca or Yahoo only; YOUNG has 45 days to get its first bar. The bars are
+    asked from the first day on: one that traded as a member stays, also when it is halted or was out for a while."""
+    old, young = date(2026, 9, 20), date(2026, 9, 21)
+    names = {"RZRA": old, "LINK": old, "TICK": old, "BARS": old, "YOUNG": young}
+    live_my_universe(rows=[_live_stock(t, d) for t, d in names.items()],
+                     changes=[_entered(t, d) for t, d in names.items()] + [_entered("BARS", date(2026, 7, 1))])
+    put_secd(series("000001", "01", "WASLINK", 3, 1e6) + series("000002", "01", "TICK", 3, 1e6))
+    asked = []
+    monkeypatch.setattr(my_universe, "priced_since", lambda t, since: asked.append((sorted(t), since)) or {"BARS"})
+    rows, changes, issues = _rows(_con([_sec("RZRA", gvkey="000009", iid="01"), _sec("LINK", gvkey="000001", iid="01"),
+                                        _sec("TICK"), _sec("BARS"), _sec("YOUNG"), _sec("NEW")]))
+    assert sorted(rows) == ["BARS", "LINK", "NEW", "TICK", "YOUNG"]
+    assert asked == [(["BARS", "RZRA"], date(2026, 7, 1))]
+    assert [(c["ticker"], c["change"]) for c in changes if c["run_id"] != "old"] == [
+        ("RZRA", "left"), ("NEW", "entered")]
+    assert [d for k, _, d in issues if k == "my_universe_stock_unpriced" and "RZRA" in d and "BARS" not in d]
+
+
+def test_a_stock_that_left_unpriced_does_not_come_back_until_it_is_priced(live_my_universe, monkeypatch):
+    """The day after it left it is no live row; the changes table still says when it first entered."""
+    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: set())
+    live_my_universe(rows=[_live_stock("MSFT", date(2026, 9, 1))], changes=[
+        _entered("RZRA", date(2026, 9, 1)), {**_entered("RZRA", date(2026, 11, 3)), "change": "left"}])
+    put_secd(series("000001", "01", "MSFT", 3, 1e6))
+    con = _con([_sec("RZRA"), _sec("MSFT")])
+    assert sorted(_rows(con)[0]) == ["MSFT"]
+    put_secd(series("000001", "01", "MSFT", 3, 1e6) + series("000009", "01", "RZRA", 1, 1e6))
+    assert sorted(_rows(con)[0]) == ["MSFT", "RZRA"]
+
+
+def test_a_missing_price_source_drops_no_stock(live_my_universe, monkeypatch):
+    live_my_universe(rows=[_live_stock("RZRA", date(2026, 9, 1))])
+    con, bars = _con([_sec("RZRA")]), set()
+    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: bars)
+    assert "RZRA" in _rows(con)[0]                              # no Compustat file
+    put_secd(series("000001", "01", "MSFT", 3, 1e6))
+    assert "RZRA" not in _rows(con)[0]                          # both there, and neither has it
+    bars = None
+    assert "RZRA" in _rows(con)[0]                              # no bar source at all
+
+
+def test_many_unpriced_stocks_at_once_are_a_short_price_file_not_unlisted_companies(live_my_universe, monkeypatch):
+    """The outside read of #3108: Compustat's year file is there but short, and Alpaca and Yahoo have few stocks."""
+    names = [f"S{i:02d}" for i in range(my_universe.MAX_UNPRICED + 1)]
+    live_my_universe(rows=[_live_stock(t, date(2026, 9, 1)) for t in names], changes=[
+        _entered("GONE", date(2026, 9, 1)), {**_entered("GONE", date(2026, 10, 20)), "change": "left"}])
+    put_secd(series("000001", "01", "MSFT", 3, 1e6))
+    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: set())
+    rows, _, issues = _rows(_con([_sec(t) for t in [*names, "GONE"]]))
+    assert sorted(rows) == names                                # GONE left unpriced before: it stays out
+    assert [d for k, _, d in issues if k == "my_universe_stock_unpriced" and "short" in d]
+    assert _rows(_con([_sec(t) for t in names[1:]]))[0] == {}
+
+
 # ── The stock filter flag (UV02, RC-public #2191) ───────────────────────────────────────────────────────────────
 
 _FLT = my_universe.StockFilter(cap_floor=50e6, adv_floor=1e6, cap_exit_floor=40e6, adv_exit_floor=0.8e6)

@@ -5,22 +5,10 @@ import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { CSP } from './csp';
+
 const sample = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'earnings', 'earnings.sample.json'), 'utf8')) as { page: unknown };
 const around = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'earnings', 'around.sample.json'), 'utf8')) as { whole: object };
-
-/** `v2/door/app.py` `_csp()` with no Grafana origin. */
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "connect-src 'self'",
-  "frame-src 'none'",
-  "frame-ancestors 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join('; ');
 
 const SHOTS = process.env.RC_SHOTS_DIR ?? join(import.meta.dirname, '..', 'shots');
 const VIEWS = ['tab=scan', 'tab=earnings', 'tab=gex', 'tab=full&page=decision', 'tab=full&page=earnings', 'tab=full&page=gex'];

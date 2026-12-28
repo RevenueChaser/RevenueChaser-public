@@ -5,25 +5,13 @@ import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { CSP } from './csp';
+
 const read = (path: string) => JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', path), 'utf8'));
 type Name = 'full' | 'alone' | 'turnaround' | 'unknown' | 'broken';
 const sample = read('ticker/ticker.sample.json') as Record<Name, { ticker: string }>;
 const models = read('financials/financials.sample.json').nord as object;
 const news = read('news/news.sample.json') as { stock: { AAAA: object }; call: { AAAA: object } };
-
-/** `v2/door/app.py` `_csp()` with no Grafana origin. */
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "connect-src 'self'",
-  "frame-src 'none'",
-  "frame-ancestors 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join('; ');
 
 const SHOTS = process.env.RC_SHOTS_DIR ?? join(import.meta.dirname, '..', 'shots');
 

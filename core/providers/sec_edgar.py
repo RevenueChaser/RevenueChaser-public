@@ -316,6 +316,10 @@ _QUARTERLY_LAST_RESORT = frozenset({"RegulatedAndUnregulatedOperatingRevenue",
 _CASH_ADD_ONLY = ("CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations",
                   "Cash")
 
+# #3133: ONE Gas tags its whole revenue under the first of these only, since 2023. For a utility with other businesses it
+# is one part, and the second tag is the other. Read by ``_fill_revenue`` only.
+_REGULATED_REVENUE, _UNREGULATED_REVENUE = "RegulatedOperatingRevenue", "UnregulatedOperatingRevenue"
+
 
 CONCEPTS = {
     "revenue": (["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet",
@@ -392,6 +396,8 @@ CONCEPTS = {
     "secured_debt_noncurrent": (["SecuredLongTermDebt"], "USD"),
     "bank_loans_noncurrent": (["LongTermLoansFromBank"], "USD"),
     "other_lt_debt_noncurrent": (["OtherLongTermDebtNoncurrent"], "USD"),
+    # ORCL's 10-Q names its long-term debt here, its 10-K in ``LongTermNotesPayable``.
+    "notes_and_loans_noncurrent": (["LongTermNotesAndLoans"], "USD"),
     # Current lines, and a short-term borrowing line:
     "line_of_credit_current": (["LinesOfCreditCurrent"], "USD"),
     "loans_payable_current": (["LoansPayableCurrent"], "USD"),
@@ -477,8 +483,8 @@ _DEBT_COMPONENT_FIELDS = frozenset({
     # #737, the fallback balances. Like the fields above they are collected wide and never summed here.
     "convertible_debt", "convertible_notes_payable", "senior_notes", "secured_debt", "notes_payable",
     "other_lt_debt", "senior_notes_noncurrent", "loans_payable_noncurrent", "secured_debt_noncurrent",
-    "bank_loans_noncurrent", "other_lt_debt_noncurrent", "line_of_credit_current", "loans_payable_current",
-    "senior_notes_current", "short_term_bank_loans",
+    "bank_loans_noncurrent", "other_lt_debt_noncurrent", "notes_and_loans_noncurrent", "line_of_credit_current",
+    "loans_payable_current", "senior_notes_current", "short_term_bank_loans",
     # #737's presence signals. Collected like the rest, summed nowhere (the comment at their concepts).
     "notes_and_loans_payable", "debt_combined_total", "unsecured_debt", "debt_instrument_carrying_amount",
     "loans_payable_to_bank_current", "other_loans_payable_current", "other_notes_payable_current",
@@ -560,7 +566,14 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    (#2853), a quarter's debt gives way to its yearly balance sheet (#2857), and property income is no ebit (#2749).
 # 13: a quarter that files only the group's profit keeps it where the nearest quarters that show both have no minority part
 #    (``_net_income``, #2981).
-EXTRACT_VERSION = 13
+# 14 is used up: the SEC round of 28 December was taken back (PR #3172). 15 and 16 are not used.
+# 17: a cost of revenue that is one part of the cost of sales is not served, nor the gross profit derived from it
+#    (rcdata/build/fundamentals/partial_cost.py, #2989).
+# 18: rules of ``facts.py``. A debt line left out or counted twice is put right where the filer's own figures prove it
+#    (#3119, #3154: TSM 2025; CSIQ 2021, by ``LongTermNotesAndLoans``); a quarter tagged with another period's flow or
+#    the wrong sign is computed from the filer's cumulative figures or left out (#3120); a revenue that is only a side
+#    line gives way to the whole (#2992); two reports' tags on another line are not read (#3185).
+EXTRACT_VERSION = 18
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
@@ -1180,6 +1193,34 @@ def _fill_cash(facts_fn, facts: dict, series: dict, ends: dict, infos: dict) -> 
     return filled
 
 
+def _fill_revenue(facts_fn, facts: dict, series: dict, ends: dict, infos: dict) -> set[str]:
+    """Fill ``revenue`` from ``_REGULATED_REVENUE`` for a period in which no revenue tag and no
+    ``_UNREGULATED_REVENUE`` stands (#3133). As in ``_fill_cash``, another field must end the period on the same day.
+    Returns the filled periods.
+
+    Only for a filer that shows the tag to be its whole revenue: some year or quarter has both it and a revenue tag, and
+    they agree in every one. EQT's 2008 to 2012 have the tag alone, and there it is the gas utility, one part of it."""
+    if _REGULATED_REVENUE not in _gaap(facts):
+        return set()
+
+    pairs = []
+    for fn in (_annual_facts, _quarterly_facts):
+        other = _series_by_priority(fn, facts, CONCEPTS["revenue"][0], "USD")
+        pairs += [(fact[0], other[p][0]) for p, fact in fn(facts, [_REGULATED_REVENUE], "USD").items() if p in other]
+    if not pairs or any(abs(a - b) > _SAME_QUARTER_TOL * abs(b) for a, b in pairs):
+        return set()
+    taken = _series_by_priority(facts_fn, facts, [*CONCEPTS["revenue"][0], _UNREGULATED_REVENUE], "USD")
+    statement = [e for f, e in ends.items() if f not in _NEVER_A_RECORD]
+    filled: set[str] = set()
+    for period, fact in facts_fn(facts, [_REGULATED_REVENUE], "USD").items():
+        value, end = fact
+        if period in taken or value < 0 or not any(e.get(period) == end for e in statement):
+            continue
+        series["revenue"][period], ends["revenue"][period], infos["revenue"][period] = value, end, fact.info
+        filled.add(period)
+    return filled
+
+
 def _field_series(facts_fn, facts: dict, non_usd: set[str] | None = None):
     """Per field, ``{period: value}`` and ``{period: end date of the fact the value came from}``.
 
@@ -1211,11 +1252,13 @@ def _field_series(facts_fn, facts: dict, non_usd: set[str] | None = None):
         ends[field] = {p: e for p, (_v, e) in picked.items()}
         infos[field] = {p: info for p, fact in picked.items() if (info := getattr(fact, "info", None))}
     cash_filled = _fill_cash(facts_fn, facts, series, ends, infos)
+    revenue_filled = _fill_revenue(facts_fn, facts, series, ends, infos)
     sti, basis, suspect = _short_term_investments(facts_fn, facts, ends["cash"], non_usd)
     series["short_term_investments"] = sti
     ends["short_term_investments"] = {p: ends["cash"][p] for p in sti}
     flags = {"short_term_investments_basis": basis, "short_term_investments_suspect": suspect,
-             "negative_derived": negative, "cash_add_only": cash_filled, "net_income_from": income_from}
+             "negative_derived": negative, "cash_add_only": cash_filled, "revenue_regulated": revenue_filled,
+             "net_income_from": income_from}
     return series, ends, flags, infos
 
 
@@ -1243,6 +1286,8 @@ def _apply_flags(rec: dict, period: str, flags: dict) -> None:
         rec["short_term_investments_suspect"] = True
     if period in flags["cash_add_only"]:
         rec["cash_add_only"] = True      # its provenance is looked up under ``_CASH_ADD_ONLY`` (``facts._rows_of``)
+    if period in flags["revenue_regulated"]:
+        rec["revenue_regulated"] = True      # likewise, under ``_REGULATED_REVENUE``
     if period in flags["net_income_from"]:
         rec["net_income_from"] = flags["net_income_from"][period]      # its first report is looked up by it (``facts._rows_of``)
     for field, periods in flags["negative_derived"].items():

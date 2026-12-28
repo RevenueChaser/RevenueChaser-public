@@ -48,9 +48,11 @@ describe('the words', () => {
     expect(fieldValue({ key: 'X', value: null })).toBe('—');
   });
 
-  it('writes a run time in Amsterdam, a bare day as it is', () => {
-    expect(whenWords('2026-12-13T03:23:33+00:00')).toBe('13 Dec, 04:23');
-    expect(whenWords('2026-12-11')).toBe('2026-12-11');
+  it('writes a run time in Amsterdam, a bare day in the same words without a clock', () => {
+    const now = Date.parse('2026-12-28T10:00:00Z');
+    expect(whenWords('2026-12-13T03:23:33+00:00', now)).toBe('13 Dec, 04:23');
+    expect(whenWords('2026-12-11', now)).toBe('11 Dec');
+    expect(whenWords('2025-12-11', now)).toBe('11 Dec 2025');
     expect(whenWords(null)).toBeNull();
   });
 
