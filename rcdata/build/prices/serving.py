@@ -139,11 +139,6 @@ HALF_CENT = 0.005
 # unfiltered ``max(session_date)`` reported the store one day fresher than it is (plan v2 step 1, #1413).
 NEWEST_STOCK_SQL = "SELECT max(session_date) FROM price_bar_daily WHERE security_id NOT LIKE 'index:%'"
 FLOAT_OVER = 1.05
-FLOAT_DISAGREE = 0.25
-# A cover count behind a market cap and Yahoo's sharesOutstanding further apart than this, on the newest session up to
-# Yahoo's answer whose cap is cover-sourced, is an issue (AEHL in the server's sample: a count from before its
-# dilution, 400 times too small).
-SHARES_DISAGREE = 0.25
 # A CRSP split (``wrds_history.CRSP_SPLITS``, the cross-check) is the same split as another source's this many days
 # from it, either way.
 SPLIT_SAME_DAYS = 3
@@ -293,12 +288,12 @@ ISSUE_KINDS = {
     "cover_class_unmapped": "a cover class whose trading symbol is no spine ticker of its CIK (key: CIK:symbol)",
     "cover_adr_ordinary": ("an ADR's issuer's cover count: ordinary shares, not ADSs, so kept under class: and no "
                            "market cap from it (key: the ADR's security id)"),
-    "float_above_outstanding": "the newest float is above FLOAT_OVER times the shares outstanding (key: the security id)",
-    "float_sources_disagree": ("TradingView's and Yahoo's newest float differ by more than FLOAT_DISAGREE (key: the "
-                               "security id)"),
-    "shares_disagree_yahoo": ("the cover shares behind a market cap and Yahoo's newest sharesOutstanding differ by more "
-                              "than SHARES_DISAGREE, on the newest cover-sourced cap up to Yahoo's answer (key: the "
-                              "security id)"),
+    "float_above_outstanding": ("TradingView's newest float is above FLOAT_OVER times the shares outstanding (key: the "
+                                "security id)"),
+    # No build finds these two since 28 Dec 2026, when Yahoo's float stopped (``due.SOURCE_ENDS``): they stay kinds so
+    # the sync resolves the ones still open.
+    "float_sources_disagree": "TradingView's and Yahoo's newest float differed (ended 28 Dec 2026)",
+    "shares_disagree_yahoo": "the cover shares and Yahoo's sharesOutstanding differed (ended 28 Dec 2026)",
 }
 
 PRICE_BAR = [("security_id", "TEXT"), ("session_date", "DATE"), ("symbol", "TEXT"), ("cik", "TEXT"),
@@ -1659,7 +1654,7 @@ class PricesServing:
         newest_of = ("SELECT security_id, value FROM shares_class WHERE measure = '{m}' AND source = '{s}' "
                      "QUALIFY row_number() OVER (PARTITION BY security_id ORDER BY as_of DESC, fetched_at DESC) = 1")
         for sid, fl, out in con.execute(f"""
-                WITH f AS ({newest_of.format(m='float', s=YAHOO)} UNION ALL {newest_of.format(m='float', s=TV)}),
+                WITH f AS ({newest_of.format(m='float', s=TV)}),
                      o AS (SELECT o.security_id, o.value * coalesce(a2.split_factor, 1)
                                   / coalesce(a1.split_factor, 1) AS value
                            FROM (SELECT * FROM shares_class WHERE measure = 'outstanding'
@@ -1668,31 +1663,9 @@ class PricesServing:
                            -- No period has a NULL ``valid_to`` (``ADJ_SQL``), so a2 is always empty: factor 1, the
                            -- newest basis being the stored one.
                            LEFT JOIN adj_factor a2 ON {period('a2', 'o.security_id', "DATE '9999-12-31'")})
-                SELECT f.security_id, max(f.value), any_value(o.value) FROM f JOIN o USING (security_id)
-                GROUP BY f.security_id HAVING max(f.value) > {FLOAT_OVER} * any_value(o.value) ORDER BY 1""").fetchall():
+                SELECT f.security_id, f.value, o.value FROM f JOIN o USING (security_id)
+                WHERE f.value > {FLOAT_OVER} * o.value ORDER BY 1""").fetchall():
             found.append(("float_above_outstanding", sid, f"float {fl:,.0f} over outstanding {out:,.0f}"))
-        for sid, y, u in con.execute(f"""
-                SELECT y.security_id, y.value, t.value FROM ({newest_of.format(m='float', s=YAHOO)}) y
-                JOIN ({newest_of.format(m='float', s=TV)}) t USING (security_id)
-                WHERE abs(y.value - t.value) > {FLOAT_DISAGREE} * greatest(y.value, t.value) ORDER BY 1""").fetchall():
-            found.append(("float_sources_disagree", sid, f"yahoo {y:,.0f}, tradingview {u:,.0f}"))
-        # shortcut: flagged only, the cap stays; if avo wants it, withhold a cover cap beyond a factor of two from
-        # Yahoo (the universe then falls back as for a name with no shares).
-        for sid, cover, as_of, yahoo, day in con.execute(f"""
-                WITH y AS (SELECT coalesce(s.security_id, y.security_id) AS security_id,
-                                  y.shares_outstanding AS yahoo, y.source_as_of
-                           FROM stg_yahoo_float y
-                           LEFT JOIN stg_spine s ON s.ticker = y.ticker AND s.cik IS NOT DISTINCT FROM y.cik
-                           WHERE y.shares_outstanding > 0
-                           QUALIFY row_number() OVER (PARTITION BY coalesce(s.security_id, y.security_id)
-                                                      ORDER BY y.source_as_of DESC, y.fetched_at DESC) = 1)
-                SELECT y.security_id, m.shares, m.shares_as_of, y.yahoo, m.session_date
-                FROM y ASOF JOIN (SELECT * FROM market_cap_daily WHERE shares_source IN ('{COVER}', '{DEI}')) m
-                    ON m.security_id = y.security_id AND y.source_as_of >= m.session_date
-                WHERE abs(m.shares - y.yahoo) > {SHARES_DISAGREE} * greatest(m.shares, y.yahoo)
-                ORDER BY 1""").fetchall():
-            found.append(("shares_disagree_yahoo", sid, f"cover {cover:,.0f} (as of {as_of}, moved over the splits "
-                                                        f"since), yahoo {yahoo:,.0f} on {day}"))
         return found
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:

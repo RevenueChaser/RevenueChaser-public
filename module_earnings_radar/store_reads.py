@@ -241,7 +241,7 @@ def estimates(tickers, today: date | None = None) -> tuple[dict[str, dict], dict
 SHORT_SOURCE = "rcdata:finra_short_interest"
 SHORT_DATASET = "finra/short_interest"
 FEE_NEED = "ownership.shortable"
-#: The main float; Yahoo's (``yfinance/float``) is its check (#1473, ``rcdata/build/prices/floats.py``).
+#: The main float; Yahoo's (``yfinance/float``) was its check (#1473), not read since 28 Dec 2026 (``due.SOURCE_ENDS``).
 MAIN_FLOAT = "tradingview/float"
 
 
@@ -289,7 +289,8 @@ def _short_pct(shorts: dict[str, tuple[float, date]]) -> dict[str, tuple[float, 
     A float that reads over 100 % short is taken as wrong and the next source is asked (GEF-B, 22 Dec 2026:
     TradingView 214,024 shares, 230 %; Yahoo 26.7 million). A name whose every float does so has no percentage.
 
-    shortcut: no age limit on either count (both move slowly); add one if R5 ever reads a count that is years old.
+    shortcut: no age limit on any count (they move slowly), so a name only Yahoo has keeps its float of 28 Dec 2026; add
+    one if R5 ever reads a count that is years old.
     """
     ids = read.security_ids(shorts)
     series: dict[tuple, list[tuple[date, float]]] = {}

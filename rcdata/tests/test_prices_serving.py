@@ -108,7 +108,7 @@ def _shares_and_floats(raw=None, skip=(), extra=None):
     base.upsert_partition([{"ticker": t, "security_id": sid, "float_shares": v, "source_as_of": date(2026, 10, 27),
                             "fetched_at": 1.0, "run_id": "yf"} for t, (sid, v) in yahoo.items()], floats.YAHOO_SCHEMA,
                           ["ticker"], base.parquet_root() / "yfinance" / "float" / "date=2026-10-27" / "part-0.parquet")
-    tv = {"AAPL": (AAPL, 14_690_000_000), "BRK-B": ("072726:02", 2_000_000_000)}
+    tv = {"AAPL": (AAPL, 14_690_000_000), "BRK-B": ("072726:02", 2_000_000_000), "FLG": (FLG, 2_000_000_000)}
     base.upsert_partition([{"ticker": t, "security_id": sid, "float_shares": v, "source_as_of": date(2026, 10, 27),
                             "fetched_at": 1.0, "run_id": "tv"} for t, (sid, v) in tv.items()], floats.TV_SCHEMA,
                           ["ticker"], base.parquet_root() / "tradingview" / "float" / "date=2026-10-27" / "part-0.parquet")
@@ -366,23 +366,6 @@ def test_a_listed_class_the_spine_lacks_gets_bars_and_counts_in_the_issuer_cap(h
         485.0 * 1_300_000_000 + 720_005.0 * 540_000)
     assert _q("SELECT symbol FROM security_symbol WHERE security_id = ?", [brk_a]) == [{"symbol": "BRK-A"}]
 
-def test_a_cover_count_far_from_yahoos_shares_outstanding_is_an_issue(http_mock):
-    # The Opus review's S2 and the sample's AEHL: its cap was 0.0025 of Yahoo's, from a cover count of 4,580,550 as
-    # of 30 Sep 2025 moved over two reverse splits (1:6, 1:16) to 47,714, while Yahoo counts about 19 million after
-    # the dilution since. Yahoo's ``sharesOutstanding`` was fetched and never read; now a cover count more than
-    # SHARES_DISAGREE from it, on the session of Yahoo's answer, is an issue. FLG's count, moved over its 1-for-3
-    # split, agrees; so does AAPL's within 1 %.
-    _shares_and_floats()
-    yahoo = {"AAPL": (AAPL, 14_700_000_000, 14_650_000_000), "FLG": (FLG, 2_000_000_000, 415_100_000),
-             "GOOGL": ("160329:01", 5_000_000_000, 1_000_000_000)}
-    base.upsert_partition([{"ticker": t, "security_id": sid, "float_shares": f, "shares_outstanding": n,
-                            "source_as_of": date(2026, 10, 27), "fetched_at": 2.0, "run_id": "yf2"}
-                           for t, (sid, f, n) in yahoo.items()], floats.YAHOO_SCHEMA, ["ticker"],
-                          base.parquet_root() / "yfinance" / "float" / "date=2026-10-27" / "part-0.parquet")
-    base.run_request({"dataset": actions.NAME, "params": {"as_of": "2026-10-27"}})
-    base.run_request({"dataset": bars.NAME, "params": {"as_of": "2026-10-27"}})
-    assert _issues()["shares_disagree_yahoo"] == {"160329:01"}
-
 def test_shares_and_float_per_class_with_their_checks(built):
     rows = _q("SELECT * FROM shares_class ORDER BY security_id, measure, source")
     b = [r for r in rows if r["class_member"] == "us-gaap:CommonClassBMember"]
@@ -390,7 +373,7 @@ def test_shares_and_float_per_class_with_their_checks(built):
     floats_ = {(r["security_id"], r["source"]): r["value"] for r in rows if r["measure"] == "float"}
     assert floats_[(AAPL, floats.YAHOO)] == 14_700_000_000 and floats_[(AAPL, floats.TV)] == 14_690_000_000
     issues = _issues()
-    assert issues["float_sources_disagree"] == {"072726:02"}
+    assert "float_sources_disagree" not in issues     # Yahoo's 1.3 billion for BRK-B is compared no more (#3182)
     assert issues["float_above_outstanding"] == {FLG}
     assert issues["action_not_applied"] == {"so-1"}
     assert "tier_a_no_bar" not in issues

@@ -1,7 +1,7 @@
 """A source asked one name at a time asks a part of its names each run, and says when a name fell out of the round.
 
-On 28 Dec 2026 ``yfinance/float`` asked 5,239 names and ``yfinance/estimates`` 3,864 in one pass: 72 minutes, over
-which the 07:45 slot of the market file went by (#3182). Each run now asks its ``share``, the longest waiting names
+On 28 Dec 2026 ``yfinance/estimates`` asked 3,864 names in one pass (33 minutes, beside Yahoo's float, since ended),
+and the 07:45 slot of the market file went by (#3182). Each run now asks its ``share``, the longest waiting names
 first, so every name has its turn in one round. A name that waited longer than ``LATE_DAYS`` missed a whole round:
 ``report`` counts those in one open ``build_issues`` row and in the run's note, so none is left behind unseen.
 

@@ -6,9 +6,7 @@ Settings board for ever. That dataset is gone since F31 (its last snapshots are 
 the gate is shown on another quarterly ownership dataset. No provider call: every test stops at ``is_due`` or
 ``status_of``.
 
-Dormant gate (#2248 xs3-43-I3): ``due.SOURCE_ENDS`` is empty and nothing writes it, so the dated tests below guard
-branches no live dataset reaches today. They stay because a provider end can come back; delete the gate and these
-tests together if avo decides it will not.
+In use since 28 Dec 2026 (#3182): Yahoo's float is no longer followed (avo), and its stored rows stay.
 """
 from __future__ import annotations
 
@@ -19,7 +17,7 @@ import pytest
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import ops
 from revenuechaser.rcdata.build import DATASETS, due
-from revenuechaser.module_settings import newdata
+from revenuechaser.module_settings import control, newdata
 
 pytestmark = pytest.mark.usefixtures("kinds_full")
 
@@ -31,7 +29,7 @@ AFTER_END = datetime(2026, 12, 7, 17, 0, tzinfo=timezone.utc)
 
 @pytest.fixture
 def clock(monkeypatch):
-    """The gate with a dated end, as it stood until 4 Dec 2026; the live table is empty (see the test below)."""
+    """The gate with a dated end, as it stood for UW until 4 Dec 2026."""
     monkeypatch.setitem(due.SOURCE_ENDS, NAME, date(2026, 12, 6))
 
     def set_to(when: datetime) -> None:
@@ -73,3 +71,16 @@ def test_past_the_plans_end_the_settings_row_is_not_stale(clock):
     status, reason, _ = newdata.status_of(NAME, failed, changed, "quarterly", AFTER_END)
     assert status == "unchanged"
     assert "2026-12-06" in reason
+
+
+def test_yahoos_float_is_not_followed_and_yahoos_other_reads_go_on_3182(clock):
+    """avo, 28 Dec 2026: "Yahoo yu takipten cikalim". Only the float; the bars, estimates and earnings stay."""
+    ops.record_check("yfinance/float", "changed", source_as_of="2026-12-27", checked_on="2026-12-27")
+    clock(datetime(2026, 12, 30, 17, 0, tzinfo=timezone.utc))
+    due_now, why = due.is_due(DATASETS["yfinance/float"])
+    assert due_now is False and "2026-12-28" in why
+    assert [n for n in due.SOURCE_ENDS if n.startswith("yfinance/")] == ["yfinance/float"]
+    words = control.next_run_words(None, {"result": "changed", "checked_on": "2026-12-27"}, None, "daily",
+                                   attended=False, starts_by_hand=True, timer={"state": "on", "minute": 45},
+                                   now=calendar._now(), ended=due.SOURCE_ENDS["yfinance/float"])
+    assert words == "not followed any more"

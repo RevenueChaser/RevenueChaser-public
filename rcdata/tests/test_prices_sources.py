@@ -266,12 +266,6 @@ class YahooStop(Exception):
     pass
 
 
-@pytest.fixture(autouse=True)
-def whole_round(monkeypatch):
-    """Four names: every run asks them all here; the share of a run has its own test."""
-    monkeypatch.setattr(floats, "ROUND_RUNS", 1)
-
-
 def test_yahoo_float_not_paced_and_stopped_on_429(monkeypatch):
     """A refusal that outlasts the ladder stops the run; between two ordinary names there is still no pause of ours
     (avo, 23 Nov 2026), and the ladder's own waits are the only ones (avo, 26 Nov 2026)."""
@@ -337,31 +331,11 @@ def test_yahoo_float_keeps_the_names_asked_before_a_pause(monkeypatch):
     assert kept == set(asked) and len(kept) == 2                         # nothing asked was thrown away
 
 
-def test_yahoo_float_asks_every_tier_a_name_in_one_round_3182(monkeypatch):
-    """28 Dec 2026: 5,239 names in one run held the storage fetch for 39 minutes, so a run asks a share of them."""
+def test_yahoo_float_asks_every_tier_a_name_in_one_run(monkeypatch):
     asked = []
     monkeypatch.setattr(floats, "_lookup", lambda t: asked.append(t) or {"floatShares": 5.0})
-    monkeypatch.setattr(floats, "ROUND_RUNS", 2)
-    monkeypatch.setattr(calendar, "_now", lambda: now[0])
-
-    def run(day, scope=None):
-        now[0] = datetime(day.year, day.month, day.day, 12, tzinfo=timezone.utc)
-        ctx = _ctx(floats.YAHOO, f"r{day}")
-        if scope:
-            ctx.scope = scope
-        floats.YAHOO_FLOAT.to_parquet_all(ctx, floats.YAHOO_FLOAT.fetch(ctx, day))
-        return ctx.notes
-    now = [datetime(TUE.year, TUE.month, TUE.day, 12, tzinfo=timezone.utc)]
-    names = sorted(n["ticker"] for n in floats.asked())
-    assert any("2 names waited" in n for n in run(TUE)) and asked == names[:2]
-    run(TUE)
-    assert asked == names[:2]                                           # the day's share is asked
-    assert not run(TUE + timedelta(days=1)) and asked == names           # the round is whole, and nobody waits
-    assert not ops.open_issues_of_kind(floats.YAHOO, "names_waiting")
-    assert any("4 names waited over 14 days" in n for n in run(TUE + timedelta(days=20))) and asked[4:] == names[:2]
-    asked.clear()
-    run(TUE + timedelta(days=21), base.Scope(names=tuple(names)))
-    assert sorted(asked) == names                                        # a person's names are asked whole
+    floats.YAHOO_FLOAT.fetch(_ctx(floats.YAHOO), TUE)
+    assert sorted(asked) == sorted(n["ticker"] for n in floats.asked())         # no slice: the whole Tier A
 
 
 def test_yahoo_float_asks_the_never_asked_first(monkeypatch):

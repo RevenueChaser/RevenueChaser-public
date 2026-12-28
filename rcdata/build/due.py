@@ -98,13 +98,15 @@ CHECK_DATES = {"sec/nport": ((1, 15), (4, 15), (7, 15), (10, 15))}
 #: The last day a dataset's provider answers; past it the dataset is never due again and the rows it last read
 #: stand, instead of a dead endpoint being called on every pass (a failed check is due again at once) and the Settings
 #: row reading "stale" for ever (#1432). Kept here rather than on the dataset for the reason :data:`CHECK_DATES` is.
-#: Empty since 4 Dec 2026: Unusual Whales stays open through a weekly free account (avo, 4 Dec 2026, "haftada bir
+#: No Unusual Whales dataset is here: it stays open through a weekly free account (avo, 4 Dec 2026, "haftada bir
 #: free account alacağım"); ``uw/institutions`` is gone since F31 (its last snapshots are frozen Parquet) and
 #: ``uw/screener_analysts`` was removed with the rest of UW's fundamentals code (avo 5 Dec 2026) --
 #: avo swaps the key each week -- and a refused key is a failed check, not an end.
-SOURCE_ENDS: dict[str, date] = {}
+#: ``yfinance/float``: avo, 28 Dec 2026 ("Yahoo yu takipten cikalim", #3182). It was only the check of TradingView's
+#: float and took 39 of a pass's 72 minutes. Its stored rows stay served; Yahoo's bars, estimates and earnings go on.
+SOURCE_ENDS: dict[str, date] = {"yfinance/float": date(2026, 12, 28)}
 #: Why such a dataset is not due, and why its Settings row is not stale. One sentence, one home.
-SOURCE_ENDED_WHY = "its source ended {day}: the rows it last read stand (a run a person starts still reads it)"
+SOURCE_ENDED_WHY = "not followed after {day}: the rows it last read stand (a run a person starts still reads it)"
 #: The New York hours a ``CHECK_DATES`` dataset may start in: 20:00-22:59, 02:00-04:59 in Amsterdam.
 NIGHT_HOURS = range(20, 23)
 #: The earliest New York hour a dataset may be due in, where its source publishes on its own clock. Compustat's
