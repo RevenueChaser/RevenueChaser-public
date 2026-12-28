@@ -839,6 +839,7 @@ def _annual_facts(facts: dict, concepts: list[str], unit: str,
 _QUARTER_DAYS = (60, 150)
 _SAME_QUARTER_TOL = 0.01    # a filling tag agrees with the pick on every shared quarter (rounding)
 _FOUR_QUARTERS_TOL = 0.002  # four filed quarters add up to the filed year (rounding)
+_SAME_MARGIN_TOL = 0.05     # a gross profit this share of the revenue off leaves the margin as it is
 _TWIN_DAYS = 45      # two period ends this close can be one period
 _NO_MINORITY_TOL = 0.02     # the group's profit and the shareholders' part this close: no minority part worth a gap
 _DENIED_TOL = 0.1       # the line the EPS stands on this far from the group's profit speaks against it
@@ -1141,7 +1142,8 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
         out[end] = _Fact(f["val"], end, {"filed": f["filed"], "accn": f["accn"], "start": f["start"],
                                          "derived": f["derived"], "ytd": ytd, "v1": f["q"],
                                          "was": f["was"]["val"] if "was" in f else None,
-                                         "uncorrected": f.get("uncorrected"), "by": f.get("by") or set(),
+                                         "uncorrected": None if f.get("uncorrected") == f["val"] else f.get("uncorrected"),
+                                         "by": f.get("by") or set(),
                                          "repeated_in": f.get("repeated_in") or set()})
     return out
 
@@ -1803,7 +1805,7 @@ def _fill_gross_profit(rec: dict, revenue_end: str | None, cost_end: str | None,
     A corrected quarter (#3140) of one of the two meets the other as that report has it, or the figure from before the
     correction is taken: XPO's 10-K of 2022 restates the revenue of 2021 without the business it spun off and gives no
     cost, and revenue less the old cost was -476 m. ``gross_profit_from`` then names the field that was not corrected,
-    and the difference of the two served figures is returned: ``_settle_gross_profit`` may take it.
+    and the difference of the two served figures is returned: ``_settle_gross_profit`` has the last word.
     """
     if rec.get("gross_profit") is not None:
         return None
@@ -1813,22 +1815,28 @@ def _fill_gross_profit(rec: dict, revenue_end: str | None, cost_end: str | None,
         return None
     if revenue_end != cost_end:
         return None
-    served, revenue_info, cost_info = revenue - cost, revenue_info or {}, cost_info or {}
+    served, uncorrected, revenue_info, cost_info = revenue - cost, None, revenue_info or {}, cost_info or {}
     if _corrected_alone(revenue_info, cost_info):
-        revenue, rec["gross_profit_from"] = revenue_info["uncorrected"], "cost_of_revenue"
+        revenue, uncorrected = revenue_info["uncorrected"], "cost_of_revenue"
     elif _corrected_alone(cost_info, revenue_info):
-        cost, rec["gross_profit_from"] = cost_info["uncorrected"], "revenue"
+        cost, uncorrected = cost_info["uncorrected"], "revenue"
     if cost < 0:
         rec["gross_profit_suspect"] = True
         return None
     rec["gross_profit"] = revenue - cost
     rec["gross_profit_derived"] = True
-    return served if "gross_profit_from" in rec else None
+    if uncorrected is None:
+        return None
+    rec["gross_profit_from"] = uncorrected
+    return served
 
 
 def _settle_gross_profit(quarterly: list[dict], served: dict[str, float]) -> None:
     """Take the difference of the two served figures in a fiscal year whose own difference it is closer to: the cost was
-    right all along (Amazon, 2011) or both fields were corrected, each in another report."""
+    right all along (Amazon, 2011) or both fields were corrected, each in another report.
+
+    Elsewhere the gross profit from before the correction stays only where it is as good as the served figures' own: XPO's
+    of 2021 is that of a larger group, and beside the restated revenue it would show a margin no report has."""
     for last in quarterly:
         revenue, cost = ((last.get("ytd") or {}).get(f) for f in ("revenue", "cost_of_revenue"))
         if not revenue or not cost or (revenue["months"], cost["months"]) != (12, 12) or revenue["start"] != cost["start"]:
@@ -1844,12 +1852,18 @@ def _settle_gross_profit(quarterly: list[dict], served: dict[str, float]) -> Non
                 if rec["period"] in served:
                     rec["gross_profit"] = served[rec["period"]]
                     rec.pop("gross_profit_from", None)
+    for rec in quarterly:
+        if "gross_profit_from" in rec and (
+                abs(rec["gross_profit"] - served[rec["period"]]) > _SAME_MARGIN_TOL * rec["revenue"]):
+            rec["gross_profit"] = None
+            del rec["gross_profit_from"], rec["gross_profit_derived"]
 
 
 def _corrected_alone(info: dict, other: dict) -> bool:
-    """Whether a later report corrected this quarter and gives none for the ``other`` field."""
+    """Whether a later report corrected this quarter and gives none for the ``other`` field, nor the longer periods the
+    other is the difference of (eHealth, December 2017)."""
     return (info.get("uncorrected") is not None and other.get("uncorrected") is None
-            and not info["by"] <= (other.get("repeated_in") or set()))
+            and not info["by"] <= {*(other.get("repeated_in") or ()), other.get("accn")})
 
 
 def _is_us_filer(facts: dict) -> bool | None:

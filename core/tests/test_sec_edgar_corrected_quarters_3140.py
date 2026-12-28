@@ -276,17 +276,43 @@ NINE_MONTHS = ("2025-01-01", "2025-09-30")
 
 
 def test_a_corrected_revenue_does_not_meet_the_cost_of_the_old_report():
-    """XPO, 2021: the 10-K after a spin-off restates the revenue of the year before and gives no cost for it."""
+    """XPO, 2021: the 10-K after a spin-off restates the revenue of the year before and gives no cost for it. Neither
+    difference is a gross profit of the smaller group."""
     revenue = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((50.0, 55.0, 60.0, 65.0), 230.0, filed="2027-02-20")
     tags = {REV: revenue, "CostOfRevenue": _ten_qs((60.0, 65.0, 70.0))}
     assert _served(**tags)[:3] == [50.0, 55.0, 60.0]
+    assert _served("gross_profit", **tags)[:3] == [None, None, None]
+
+
+def test_a_small_correction_leaves_the_gross_profit_of_the_old_report():
+    cost = _ten_qs((60.0, 65.0, 70.0))
+    revenue = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((98.0, 108.0, 118.0, 130.0), 454.0)
+    assert _served(Revenues=revenue)[:3] == [98.0, 108.0, 118.0]
+    assert _served("gross_profit", **{REV: revenue, "CostOfRevenue": cost})[:3] == [40.0, 45.0, 50.0]
+    # The year, 454 less 264, sides with it.
+    cost += _ten_k((None, None, None, 75.0), 264.0)
+    assert _served("gross_profit", **{REV: revenue, "CostOfRevenue": cost}) == [40.0, 45.0, 50.0, 55.0]
+    # The same where only the cost is corrected.
+    tags = {REV: _ten_qs((100.0, 110.0, 120.0)),
+            "CostOfRevenue": _ten_qs((60.0, 65.0, 70.0)) + _ten_k((63.0, 68.0, 73.0, None), 279.0)}
     assert _served("gross_profit", **tags)[:3] == [40.0, 45.0, 50.0]
 
 
 def test_a_cost_the_correcting_report_repeats_is_the_cost_of_the_corrected_revenue():
-    revenue = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((95.0, 105.0, 115.0, 120.0), 435.0)
-    cost = _ten_qs((60.0, 65.0, 70.0)) + _ten_k((60.0, 65.0, 70.0, 75.0), 270.0)
-    assert _served("gross_profit", **{REV: revenue, "CostOfRevenue": cost}) == [35.0, 40.0, 45.0, 45.0]
+    revenue = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((90.0, 100.0, 110.0, 120.0), 420.0)
+    cost = _ten_qs((60.0, 65.0, 70.0)) + _ten_k((60.0, 65.0, 70.0, 75.0), 270.0)[:4]
+    assert _served("gross_profit", **{REV: revenue, "CostOfRevenue": cost}) == [30.0, 35.0, 40.0, 45.0]
+
+
+def test_a_cost_derived_from_the_correcting_reports_longer_periods_is_its_cost():
+    """eHealth, December 2017: a later 8-K restates the revenue of the last quarter, and of the cost only the nine
+    months and the year."""
+    later = {"filed": "2026-12-03", "form": "8-K"}
+    revenue = _ten_qs((100.0, 110.0, 120.0)) + [_f(ENDS[3], 130.0, "2026-02-10", "8-K", "Q4")] + _ten_k(
+        (50.0, 60.0, 70.0, 80.0), 260.0, **later)
+    cost = _ten_qs((60.0, 65.0, 70.0)) + [_f(NINE_MONTHS, 30.0, "2026-12-03", "8-K", "FY")] + _ten_k(
+        (None,) * 4, 45.0, **later)
+    assert _served("gross_profit", **{REV: revenue, "CostOfRevenue": cost})[3] == 65.0
 
 
 def test_a_cost_that_was_right_all_along_shows_in_the_years_gross_profit():
@@ -302,6 +328,9 @@ def test_a_superseded_year_does_not_take_the_quarters_further_from_the_year_as_i
     anew = {year: _ten_k((None, None, None, None), year, filed="2027-02-20") for year in (280.0, 440.0)}
     assert _served(Revenues=rows + anew[440.0]) == [100.0, 110.0, 120.0, 80.0]
     assert _served(Revenues=rows + anew[280.0]) == [50.0, 60.0, 70.0, 80.0]
+    level = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((90.0, 100.0, 110.0, 80.0), 380.0) + _ten_k(
+        (None,) * 4, 395.0, filed="2027-02-20")      # 380 and 410 are both 15 off
+    assert _served(Revenues=level) == [90.0, 100.0, 110.0, 80.0]
 
 
 def test_the_years_figure_under_the_first_quarters_dates_corrects_nothing():
@@ -316,6 +345,9 @@ def test_an_amended_8k_corrects_a_quarter_only_where_the_year_proves_it():
     for form, third in (("8-K/A", 120.0), ("8-K", 60.0)):
         rows = _ten_qs((100.0, 110.0, 120.0)) + [_f(ENDS[2], 60.0, "2026-06-01", form)]
         assert _served(Revenues=rows) == [100.0, 110.0, third], form
+    rows = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((None, None, None, 130.0), 400.0) + [
+        _f(ENDS[2], 60.0, "2026-06-01", "8-K/A")]
+    assert _served(Revenues=rows) == [100.0, 110.0, 60.0, 130.0]
 
 
 def test_a_correction_the_cumulative_facts_do_not_follow_stays_out_of_a_year_that_adds_up_without_it():
@@ -325,6 +357,9 @@ def test_a_correction_the_cumulative_facts_do_not_follow_stays_out_of_a_year_tha
     moved, year = _ten_k((90.0, None, None, None), 460.0)
     assert _served(Revenues=rows + [moved]) == [90.0, 110.0, 120.0]
     assert _served(Revenues=rows + [moved, year]) == [100.0, 110.0, 120.0, 130.0]
+    facts = {"facts": {"us-gaap": {REV: {"units": {"USD": rows + [moved, year]}}}}}
+    first = min(se.extract_quarterly(facts), key=lambda r: r["period"])
+    assert (first["filed"]["revenue"], first["accn"]["revenue"]) == (FILED[0], f"{FILED[0]}-10-Q")
 
 
 def test_a_correction_one_year_stands_on_is_not_undone_by_an_overlapping_one():
