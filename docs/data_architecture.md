@@ -2095,7 +2095,7 @@ cache; since #642 PR 6 the boards never read that cache: no layer reads as no ro
 
 | Dataset | Cadence | Source | Stages |
 |---|---|---|---|
-| `sec/companyfacts` | daily | `data.sec.gov/api/xbrl/companyfacts/CIK*.json`, re-read on the day the SEC daily index shows a statement filing (10-K, 10-Q, 20-F, 40-F and their amendments) whose accession the stored facts do not hold; a new Tier A name up to 500 a run. A 20-F the answer lacks is read from the report's own inline XBRL (`own_xbrl.py`, #2174; `own_xbrl.json` beside the company's Parquet names it) until the SEC's answer carries it, asked again every 30 days | `stg_sec_facts`, `stg_sec_company` |
+| `sec/companyfacts` | daily | `data.sec.gov/api/xbrl/companyfacts/CIK*.json`, re-read on the day the SEC daily index shows a statement filing (10-K, 10-Q, 20-F, 40-F and their amendments) whose accession the stored facts do not hold; a new Tier A name up to 9,000 a run. A 10-Q or 10-K the answer still lacks is looked for in its co-filers' answers (below). A 20-F the answer lacks is read from the report's own inline XBRL (`own_xbrl.py`, #2174; `own_xbrl.json` beside the company's Parquet names it) until the SEC's answer carries it, asked again every 30 days | `stg_sec_facts`, `stg_sec_company` |
 | `sec/filings` | daily | `data.sec.gov/submissions/CIK*.json` when the daily index shows a new filing; the primary document of the newest 10-K (else 20-F) and DEF 14A, fetched once each; the list's company header (SEC SIC, state of incorporation, business address) | `stg_sec_filings`, `stg_sec_documents`, `stg_sec_segments`, `stg_sec_customers`, `stg_sec_header` |
 | `alphavantage/earnings_transcripts` | daily | Alpha Vantage `EARNINGS_CALL_TRANSCRIPT`, one request per (ticker, fiscal quarter) for the quarters `earnings_report_history` says were reported in the last 400 days and that are not already on disk (`ALPHAVANTAGE_API_KEY`). The provider's day cap bounds the run, so a backfill climbs by what is left of it each day and the raw file is the resume marker; a refusal (`Note`/`Information`/`Error Message`) keeps nothing and the name is asked again. An extra key is closed once its 25 calls of the day are used and rests 24 hours after its last call or a "per day" refusal (`av_keys.ready`, marks under `raw/alphavantage/keys/`); the day counter holds only requests sent. An `EARNINGS` label that did not move is asked weekly, daily around a report. Outside the watch lists, quarters reported before a company's first price bar go last. Before its other work the run asks `EARNINGS_ESTIMATES` for every company of the universe in three rounds a week, on New York Monday, Thursday and Sunday (a company with an empty answer once in 30 days), and keeps each raw answer and one Parquet file per ask day, `parquet/alphavantage/earnings_estimates/day=<day>/part-0.parquet`, with the day in every row; not served (`av_estimates`, R1) | `stg_av_transcript` |
 | `finnhub/earnings_calendar` | daily | Finnhub `/calendar/earnings`, the next 28 days, one request a run through the shared Finnhub pacer (`FINNHUB_API_KEY`); the report day and its hour (`bmo` / `amc` / `dmh`, stored as `pre-market` / `post-market` / `during-market`). Since #1860 (avo, 9 Dec 2026) the first source of the coming report day the Earnings Radar and Welcome calendars serve, Alpha Vantage the fallback; every daily snapshot is kept for the source measurement. Terms: personal use, no Finnhub data in this repository | `stg_finnhub_calendar` |
@@ -2120,6 +2120,33 @@ SEC daily index of the last 7 days, or back to the day after their last whole ru
 writes `raw/sec/<name>/_scanned.json` at its end; without one, the day after the oldest newest read), at most 120
 days back. A widened or capped window is said in the run's note.
 
+**A joint report is read from the co-filer's facts when the company's own answer lacks it** (#2743,
+`rcdata/build/fundamentals/co_filer.py`). The SEC can list a report filed by a parent and its subsidiary under the
+subsidiary alone: NextEra's two 10-Qs of July and October 2026 were only in Florida Power & Light's answer. For each 10-Q and 10-K of the
+last 400 days that is on the company's filing list and not in its facts, the run asks the other companies the daily
+index names for the same accession, and takes the us-gaap facts of that accession only. They are taken only when they
+are the company's own: at least 20 values of periods the company's own answer holds can be compared with what it had
+reported itself by the report's filing day (later filings only for a period it had not reported by then; when such a
+filing restated the period, the older report is refused), 60 % of them are the same number (or the report is rounded to
+a larger unit than the company's earlier ones and the value is that one rounded; never for net income, equity and
+minority values), so are more than half of its net income, equity and minority values together, and at least half of its
+net income values alone, one of the newest period among them (compared under the other net income tag when the same tag
+has none). Net income has its own rule because a partnership's equity and minority interest can be its parent's exactly:
+of 437 older reports that co-filers had filed for themselves, each held against the parent's own answer cut at the
+report's newest period end, 81 pass the 60 %, and of the 296 with a net income value to compare not one has the
+parent's. Held against the parent's whole later answer, 9 are taken: NW Natural's reports of 2018 and Southwest Gas' of
+2016 and 2017, filed before the holding company had a history of its own, which it later filed as its own; the search
+does not reach back to them. Otherwise nothing is stored and a `co_filer_refused` issue says why. The facts are kept
+beside the raw answer, with the co-filer's CIK (`raw/sec/companyfacts/<cik>/co_filer/`). The company's own answer wins,
+fact by fact, from the company's next re-read on which it holds the report; a report the daily index lists under the
+company's own CIK is asked for again each day of its first week. A row carries the read day of the answer it came from
+(once the own answer holds a report, all of that report's rows carry the own read's day). A co-filer's answer that
+cannot be read is passed over and asked again by the next run; a report the index of its day does not list at all gets
+an issue and waits like one that was not found; a refusal by the SEC (401, 403), its answer that we ask too fast (429),
+the day cap, or five failed requests, ends the search and never the run. Four companies wait for #2973
+(`co_filer.LEFT_OUT`: DLR, AIV, SWX, SR): their reports restate the year or its nine months alone, and the derived
+fourth quarter would mix both. Foreign forms are not covered (#2174).
+
 **Every value carries its filing.** A served fact has its accession, filed date and form; a value the SEC
 extraction (`core/providers/sec_edgar.py`, so a value here is the value the boards read today) keeps no provenance
 for gets the newest fact of its concepts on the period end, and a value still without one is not served. Total debt
@@ -2142,7 +2169,14 @@ own `DebtLongtermAndShorttermCombinedAmount` is then the total (GS), and beside 
 `UnsecuredDebt` or `DebtCurrent` it stays unknown (DE). A quarter's second-pass total gives way to the yearly
 balance sheet (#2857): on the same day it is the year's where that is larger, and it is unknown when the newest yearly total of the last 400
 days is at least twice as large (ORCL's one note issue). An IFRS filer's `Borrowings` holds its short-term ones, so the
-larger of the two is served, never the sum (#2853). Measured over the board's 2,131 anchor years on 13 Nov 2026: 157 years gain a total, 0 change value
+larger of the two is served, never the sum (#2853). A line the pick left out (an IFRS filer's bonds or current portion)
+is added, and a current portion two US GAAP lines both hold is taken out, only where the filer's own figures prove it:
+`Borrowings`, the liabilities from financing, or the combined amount with `LongTermNotesAndLoans`, which is no total by
+itself (#3119, #3154). Before any of this a quarter that a filer tagged with another period's flow or the wrong sign is
+replaced by the difference of its cumulative figures, or left out (#3120), and `Revenues` gives way to the whole revenue
+where the filer's figures show it is only a side line of it (#2992). The tags of
+`facts.WRONG_TAGS`, which one report put on another line, are not read (#3185).
+Measured over the board's 2,131 anchor years on 13 Nov 2026: 157 years gain a total, 0 change value
 and 0 are lost (#737). A tag that is a schedule or a contra item
 (`FinanceLeaseLiabilityUndiscountedExcessAmount`, `DebtInstrumentCarryingAmount`, `LongTermDebtMaturities...`) is
 not read, although edgartools' mapping files it under its debt lines. EPS (basic and diluted) is read too. An accession the SEC's XBRL API does not hold yet after the re-read is asked again
