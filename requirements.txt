@@ -47,7 +47,7 @@ redis==7.0.1
 # v2/door/requirements.txt, which pins these exactly; they are named here with `>=` so the CI venv can import the
 # door and run its unit and e2e tests. v2/tests/test_door_requirements.py fails the two files disagreeing about a
 # version. No other part of RevenueChaser imports them: the dashboard on 8000 is Flask and stays Flask.
-fastapi>=0.165.0
+fastapi>=0.168.4
 uvicorn>=0.54.0
 # News X lane (module_news/x_reader.py): twifork, the maintained fork of twikit (import name twikit). Pinned: the
 # timeline shape x_reader.tweet() parses is this version's. 2.5.0 since 4 Dec 2026: x.com moved from the webpack
