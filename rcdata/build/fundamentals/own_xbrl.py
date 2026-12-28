@@ -13,7 +13,9 @@ its statements in an exhibit that is not stored. Skipped whole, with the reason 
 
 - a report that repeats a served money figure at a thousandth (or a thousand times) of what the SEC holds for it: the
   company typed a wrong scale (GRFS, 316,000 for 318.2 million), and its new year cannot be trusted. A wrong scale on
-  the new year alone is not seen;
+  the new year alone is not seen. ``facts.IFRS_FINANCING`` in a wrong scale costs only itself, where another
+  served money figure equals the SEC's: it is served nowhere and only proves a debt sum (BrilliA, 1,681 for 1,680,386
+  beside right figures, #3245);
 - a report with a served figure nobody can read (a number format ``ixbrl.number`` does not know, two tags that disagree
   beyond rounding), for a period the SEC's answer lacks: without its current debt, a total debt would be served too low;
 - a report of a company in ``LEFT_OUT``, until its issue is done.
@@ -256,6 +258,10 @@ def merge(body: dict, cik: str, held: set[str]) -> dict:
         except Exception as e:  # noqa: BLE001 - one unreadable report must not keep the SEC's own facts untyped
             done["skipped"][accn] = f"unreadable: {type(e).__name__}: {e}"[:200]
             continue
+        note = {key: value for key, value in found.items() if key[1] == facts.IFRS_FINANCING}
+        if _wrong_scale(body, note) and any(value and value == _secs(body, key) for key, value in found.items()
+                                            if key not in note and key[1] in SERVED[key[0]] and _money(key[2])):
+            found = {key: value for key, value in found.items() if key not in note}
         if filed.get(accn) is None:
             done["skipped"][accn] = "not on the filing list"
         elif not any(_money(key[2]) for key in found):
