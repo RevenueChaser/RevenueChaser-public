@@ -15,6 +15,10 @@ private val MONTH_DAY = Regex("""\b(0[1-9]|1[0-2])/(0[1-9]|[12]\d|3[01])\b""")
 /** "12/04" is "4 Dec", wherever it stands in a text. */
 private fun days(text: String) = MONTH_DAY.replace(text) { "${it.groupValues[2].toInt()} ${MONTHS[it.groupValues[1].toInt() - 1]}" }
 
+private val CLOSE_DAY = Regex("""^(\d\d)-(\d\d)( M)?$""")
+/** "12-17 M", the close of 17 December, is "17 Dec". */
+private fun closeDay(text: String) = days(CLOSE_DAY.replace(text, "$1/$2"))
+
 private val LABELS = mapOf(
     "datetime" to "Report", "tradeBy" to "Trade by", "ticker" to "Company", "insiderBuys" to "Insider 90d", "cov" to "Coverage", "bias" to "Lean", "action" to "Call",
     "price" to "Price", "gex" to "Gamma levels", "score" to "Score", "acceleration" to "Growth", "expMove" to "Implied move", "sinceEr" to "Since report",
@@ -41,7 +45,50 @@ private val REASONS = listOf(
 )
 private fun basis(sub: String) = sub.split(" · ").joinToString("\n") { part -> REASONS.fold(part) { said, (from, to) -> from.replace(said, to) } }
 
+/** v1's rules by the names its own methodology gives them, where v1 writes a number. */
+private val RULES = listOf("", "Drivers", "EPS", "Financials", "Volatility", "Positioning", "Macro", "Accounting", "Sentiment")
+private val TERMS = listOf(
+    Regex(""" ?\(#\d+[^)]*\)""") to "",
+    Regex(""" ?\(-4E(\.\.|, )-1E\)""") to "",
+    Regex("""\bR\d · """) to "",
+    Regex("""\bR4 vol-edge\b""") to "volatility edge",
+    Regex("""(\bdirection )?\|dir\|""", RegexOption.IGNORE_CASE) to "direction",
+    Regex("""\bNRC( Scoring)?\b""") to "tier score",
+    Regex("""\bAGH\b""") to "Asymmetric Growth",
+    Regex("""\bOI \(Open Interest\)""") to "open interest",
+    Regex("""\bOptVol\b""") to "option volume",
+    Regex("""\bOI\b""") to "open interest",
+    Regex("""[$]Vol\b""") to "option premium",
+    Regex("""\bEM([<>])""") to "expected move $1 ",
+    Regex("""\bExp\. ?Move\b""") to "expected move",
+)
+private val UNKNOWN = Regex("""^N/A\b""")
+private val ISO = Regex("""\b(20\d\d)-(\d\d)-(\d\d)\b""")
+private val RULE = Regex("""\bR([1-8])\b""")
+private val CODE = Regex("""\b[A-Z]+(_[A-Z]+)+\b""")
+/** A sentence of v1 without its code names, issue numbers and ISO dates; the figures stay. */
+internal fun told(text: String): String {
+    if (UNKNOWN.containsMatchIn(text)) return DASH
+    val dated = ISO.replace(text) { "${days("${it.groupValues[2]}/${it.groupValues[3]}")} ${it.groupValues[1]}" }
+    val named = RULE.replace(TERMS.fold(dated) { said, (from, to) -> from.replace(said, to) }) { RULES[it.groupValues[1].toInt()] }
+    val said = CODE.replace(named) { code -> (CALLS[code.value] ?: LEANS[code.value])?.first?.removePrefix("▲ ")?.removePrefix("▼ ") ?: code.value }
+    return if (text.firstOrNull()?.let { it in 'A'..'Z' || it == '$' || it == '|' } == true) said.replaceFirstChar { it.uppercase() } else said
+}
+/** Every text under a value, told. */
+private fun toldAll(e: JsonElement): JsonElement = when (e) {
+    is JsonObject -> JsonObject(e.mapValues { (_, v) -> toldAll(v) })
+    is JsonArray -> JsonArray(e.map(::toldAll))
+    is JsonPrimitive -> if (e.isString) JsonPrimitive(told(e.content)) else e
+}
+private fun JsonObject.toldIn(vararg keys: String) = JsonObject(this + keys.filter { it in this }.associateWith { toldAll(getValue(it)) })
+private val ROLES = listOf(
+    Regex("""(logged|no vote) \(0%\)|tag \(no vote\)""") to "not counted", Regex("""^vehicle 0%$""") to "picks options or shares",
+    Regex("""^warning 0%$""") to "warning only", Regex("""^\w+ (\d+%)$""") to "counts $1",
+)
+private fun roleOf(role: String) = ROLES.fold(role) { said, (from, to) -> from.replace(said, to) }
+
 private fun JsonObject.with(vararg more: Pair<String, Any?>) = JsonObject(this + more.associate { (k, v) -> k to (if (v is Boolean) JsonPrimitive(v) else JsonPrimitive(v?.toString().orEmpty())) })
+private fun JsonObject.minusKey(key: String) = JsonObject(this - key)
 private fun JsonObject.edit(key: String, by: (JsonObject) -> JsonObject): JsonObject = obj(key)?.let { JsonObject(this + (key to by(it))) } ?: this
 private fun JsonObject.each(key: String, by: (JsonObject) -> JsonObject): JsonObject = if (key in this) JsonObject(this + (key to JsonArray(objects(key).map(by)))) else this
 
@@ -52,7 +99,8 @@ internal fun plainCell(id: String, raw: JsonObject): JsonObject {
     val t = textOf(raw["t"])
     val tone = textOf(raw["tone"])
     val sub = days(textOf(raw["sub"]))
-    val cell = raw.with("t" to days(t), "sub" to sub).edit("line") { it.with("at" to days(textOf(it["at"])), "to" to days(textOf(it["to"]))) }
+    val cell = listOf("marks", "bars", "chips", "levels").fold(raw.toldIn("tip")) { o, part -> o.each(part) { it.toldIn("tip") } }
+        .with("t" to days(t), "sub" to sub).edit("line") { it.with("at" to closeDay(textOf(it["at"])), "to" to closeDay(textOf(it["to"]))) }
     fun plainly(said: String, inTone: String) = cell.with("t" to said, "tone" to inTone, "badge" to false)
     // v1 has two marks for a value it does not know, N/A and a dash: here it is the dash, with v1's reason in the tip.
     if (t == "N/A" && id != "gex") return plainly(DASH, "muted")
@@ -62,19 +110,28 @@ internal fun plainCell(id: String, raw: JsonObject): JsonObject {
         "datetime" -> cell.with("t" to reportDay(t))
         "ticker" -> cell.each("marks") { if (textOf(it["tip"]) == "BINARY RISK") it.with("t" to "Binary risk", "tip" to "") else it }
         "bias" -> LEANS[t]?.let { (said, inTone) -> plainly(said, inTone) } ?: cell
-        "action" -> (CALLS[t]?.let { (said, call) -> plainly(said, "").with("call" to call) } ?: cell).with("sub" to basis(sub))
+        // Most names are only watched, for one and the same reason: it stands in the open name, not on every card.
+        "action" -> if (t == "WATCH_ONLY" || t == "WATCH") plainly("Watch", "muted").with("sub" to "") else (CALLS[t]?.let { (said, call) -> plainly(said, "").with("call" to call) } ?: cell).with("sub" to basis(sub))
         "rotation" -> t.replace(" ·sec", "").let { word -> plainly(if (missing) t else word.lowercase().replaceFirstChar { it.uppercase() }, quiet).with("sub" to if (word == t) "" else "sector fund") }
         "liquidity" -> plainly(t, quiet)
         "acceleration" -> if (missing) cell else if (tone == "neg") plainly("Not faster", "neg") else plainly("Faster", "")
         // v1 lights a score from 6 up; below that it steps back.
         "score" -> raw.num("pips")?.let { if (it >= 6) cell.with("tone" to "", "lit" to "") else cell.with("tone" to "muted", "lit" to "muted") } ?: cell
         "insiderBuys" -> if (missing) cell.with("t" to "None") else cell.with("sub" to sub.replace(" ✱", ", cluster"))
+        "owners" -> cell.objects("marks").firstOrNull { textOf(it["t"]) == "DIL" }?.let { cell.with("sub" to "Dilution", "tip" to "${textOf(cell["tip"])} ${textOf(it["tip"])}".trim()).minusKey("marks") } ?: cell
         "surprises" -> cell.with("sub" to sub.replace(Regex("^-1E from "), "Last report "))
         "edge" -> cell.with("sub" to EDGE.replace(sub, "Realized $1\nImplied $2"))
         "gex" -> {
             val flip = raw.objects("levels").firstOrNull { textOf(it["kind"]) == "flip" }?.let { textOf(it["strike"]) }.orEmpty()
             if ("levels" !in raw) cell.with("t" to if (textOf(raw["tip"]).startsWith("No stored options")) "No stored options" else t.replace("N/A", DASH))
-            else cell.with("t" to FLIP.replace(days(t).replace("flip N/A", "No flip level")) { "${it.groupValues[2]} ${if (it.groupValues[1] == "+") "above" else "below"} flip $flip".trimEnd() })
+            else {
+                // Levels of another evening say so first, and in grey: the price beside them is a later one.
+                val day = days(t).substringAfter(" · ", "")
+                val said = FLIP.replace(days(t).substringBefore(" · ").replace("flip N/A", if (day.isEmpty()) "No flip level" else "no flip level")) {
+                    "${it.groupValues[2]} ${if (it.groupValues[1] == "+") "above" else "below"} flip $flip".trimEnd()
+                }
+                if (day.isEmpty()) cell.with("t" to said) else cell.with("t" to "$day: $said", "tone" to "muted")
+            }
         }
         else -> cell
     }
@@ -89,8 +146,11 @@ internal fun plainPage(page: JsonObject): JsonObject {
     fun name(n: JsonObject) = n
         .edit("cells") { cells -> JsonObject(cells.mapValues { (id, cell) -> (cell as? JsonObject)?.let { plainCell(id, it) } ?: cell }) }
         .edit("card") { card ->
-            card.each("tiles") { tile -> textOf(tile["value"]).let { code -> (CALLS[code] ?: LEANS[code])?.let { tile.with("value" to it.first) } ?: tile } }
-                .each("structure") { if (textOf(it["k"]) == "Last ER") it.with("k" to "Last report", "v" to reportDay(textOf(it["v"]))) else it }
+            card.each("tiles") { tile -> textOf(tile["value"]).let { code -> (CALLS[code] ?: LEANS[code])?.let { tile.with("value" to it.first) } ?: tile }.toldIn("value", "note") }
+                .each("rules") { it.toldIn("rule", "why").with("role" to roleOf(textOf(it["role"]))) }
+                .each("structure") { if (textOf(it["k"]) == "Last ER") it.with("k" to "Last report", "v" to reportDay(closeDay(textOf(it["v"])))) else it.toldIn("v") }
+                .each("quarters") { it.toldIn("words") }
+                .toldIn("radar", "figures")
         }
     val sections = mutableListOf<JsonObject>()
     page.objects("sections").forEach { s ->
@@ -99,8 +159,10 @@ internal fun plainPage(page: JsonObject): JsonObject {
         if (last != null && last["title"] == next["title"] && last.truthy("closed") == next.truthy("closed")) sections[sections.lastIndex] = JsonObject(last + ("rows" to JsonArray(last.objects("rows") + next.objects("rows"))))
         else sections += next
     }
-    val columns: JsonElement = JsonArray(page.objects("columns").map { col -> LABELS[textOf(col["id"])]?.let { col.with("label" to it) } ?: col })
-    return JsonObject(page + ("columns" to columns) + ("sections" to JsonArray(sections)))
+    val columns: JsonElement = JsonArray(page.objects("columns").map { col -> (LABELS[textOf(col["id"])]?.let { col.with("label" to it) } ?: col).toldIn("tip") })
+    // A block's kind and a fold's own keys are no sentences: only what they say is told.
+    val folds = page.each("folds") { f -> f.toldIn("title").each("blocks") { it.toldIn("text", "lines", "head", "rows") } }
+    return JsonObject(folds.toldIn("help", "gates") + ("columns" to columns) + ("sections" to JsonArray(sections)))
 }
 
 // ── what the page says first ──
@@ -112,20 +174,19 @@ fun earnLead(names: List<ErName>): String {
     return "$calls of $all ${if (calls == 1) "has" else "have"} a trade call"
 }
 
-private val GATES = mapOf(
-    "OptVol" to "option volume", "OI" to "open interest", "\$Vol" to "option premium", "EM<1.5%" to "an expected move under 1.5%", "EM>25%" to "an expected move over 25%", "cap" to "the daily limit",
-)
+private val ZERO = Regex("^0 ")
 /** The leans, then who was left out before the scoring and on what; the gates behind the press hold the whole of it. */
 fun earnUnderLead(p: ErPage): String {
-    val leans = p.sub.split(" · ").drop(1).joinToString(", ") { it.replace(Regex(" watchlist$"), " on a watch list") }
+    val (watched, leans) = p.sub.split(" · ").drop(1).filterNot { ZERO.containsMatchIn(it) }.partition { it.endsWith(" watchlist") }
+    val first = ((if (leans.size == 1) listOf("All ${leans[0].substringAfter(" ")}") else leans) + watched.map { it.removeSuffix(" watchlist") + " on a watch list" }).joinToString(", ")
     val gate = p.gates.firstOrNull().orEmpty().joinToString("") { it.text }
     fun count(of: String) = Regex("""([\d,]+) $of""").find(gate)?.groupValues?.get(1)
     val total = count("tickers")
     val out = count("filtered")
-    val on = Regex("""([^\s·:]+):(\d+)""").findAll(gate.substringAfter("by thresholds:", "")).map { it.groupValues[1] to it.groupValues[2].toInt() }.toList()
-    // A name can fail more than one gate, so the reasons may add up to more than the names.
-    val more = if (out != null && on.sumOf { it.second } > out.replace(",", "").toInt()) ", some on more than one" else ""
-    val why = if (on.isEmpty()) "" else " (${on.joinToString { (key, n) -> "$n on ${GATES[key] ?: key}" }}$more)"
+    val on = Regex("""([^·:]+):(\d+)""").findAll(gate.substringAfter("by thresholds:", ""))
+        .map { m -> m.groupValues[1].trim().replaceFirstChar { it.lowercase() }.let { if (it == "cap") "the daily limit" else it } to m.groupValues[2].toInt() }.toList()
+    // Two reasons are said with their numbers; of more, the two that took most.
+    val why = if (on.isEmpty()) "" else if (on.size <= 2) " (${on.joinToString { (key, n) -> "$n on $key" }})" else ", most on ${on.sortedByDescending { it.second }.take(2).joinToString(" and ") { it.first }}"
     val left = if (total == null) "" else if (out == null) "$total report, none was left out." else "$total report, $out were left out$why."
-    return listOf(if (leans.isEmpty()) "" else "$leans.", left).filter { it.isNotEmpty() }.joinToString(" ")
+    return listOf(if (first.isEmpty()) "" else "$first.", left).filter { it.isNotEmpty() }.joinToString(" ")
 }

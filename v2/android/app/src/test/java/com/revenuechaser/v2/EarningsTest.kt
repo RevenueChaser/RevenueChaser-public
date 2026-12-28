@@ -26,6 +26,7 @@ import com.revenuechaser.v2.ui.objects
 import com.revenuechaser.v2.ui.parseEarnings
 import com.revenuechaser.v2.ui.plainCell
 import com.revenuechaser.v2.ui.toggled
+import com.revenuechaser.v2.ui.told
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -96,9 +97,9 @@ class EarningsTest {
     @Test fun theHelpHoldsWhatV1ShowsOnTheHeadsAndTheFoldsAreRead() {
         assertTrue(page.help.startsWith("One row per company reporting earnings"))
         page.columns.filter { it.tip.isNotEmpty() }.forEach { assertTrue(it.id, "${it.label}: ${it.tip}" in page.help) }
-        assertEquals(listOf("Scoring formulas (Rotation + NRC)", "Methodology"), page.folds.map { it.first })
+        assertEquals(listOf("Scoring formulas (Rotation + tier score)", "Methodology"), page.folds.map { it.first })
         assertEquals("No block is left out", SAMPLE.obj("page")!!.objects("folds").sumOf { it.objects("blocks").size }, page.folds.sumOf { it.second.size })
-        assertEquals("OptVol", page.folds[1].second.filterIsInstance<SpxBlock.Table>().first().rows[0][0].text)
+        assertEquals("Option volume", page.folds[1].second.filterIsInstance<SpxBlock.Table>().first().rows[0][0].text)
     }
 
     @Test fun aRunWithoutACardAndAPageThatIsNotThereSayWhatComesNext() {
@@ -132,7 +133,25 @@ class EarningsTest {
         assertEquals("None||", said("insiderBuys", "t" to "—"))
         assertEquals("—||", said("insiderBuys", "t" to "N/A"))
         assertEquals("-2%|Last report 16 Dec|", said("surprises", "t" to "-2%", "sub" to "-1E from 12/16"))
+        assertEquals("Watch||", said("action", "t" to "WATCH_ONLY", "sub" to "|dir| < 12"))
         assertEquals("2.7% above flip 40.10", name("ZQAA").cells.getValue("gex").text)
+        val old = plainCell("gex", Json.parseToJsonElement("""{"t":"-0.2% vs flip · 12/15","tone":"neg","levels":[{"kind":"flip","strike":"238.01"}]}""").jsonObject)
+        assertEquals(listOf("15 Dec: 0.2% below flip 238.01", "muted"), listOf("t", "tone").map { (old[it] as JsonPrimitive).content })
+        val since = plainCell("sinceEr", Json.parseToJsonElement("""{"t":"-11.6%","line":{"at":"12-17 M","to":"12-24 M"}}""").jsonObject)
+        assertEquals(listOf("17 Dec", "24 Dec"), listOf("at", "to").map { (since.obj("line")!![it] as JsonPrimitive).content })
+    }
+
+    @Test fun aSentenceOfV1LosesItsCodeNamesAndIssueNumbers() {
+        mapOf(
+            "OptVol" to "Option volume", "OI (Open Interest)" to "Open interest", "\$Vol (call)" to "Option premium (call)",
+            "No flow data, waiting for ThetaData (#2018 flow)" to "No flow data, waiting for ThetaData",
+            "R2, R3 and R7 have no vote (0%), R5 is a tag" to "EPS, Financials and Accounting have no vote (0%), Positioning is a tag",
+            "levels of the evening of 2026-12-16" to "levels of the evening of 16 Dec 2026",
+            "score WATCH_LOW_COVERAGE below 50" to "score Watch, thin evidence below 50", "N/A (Advanced+ feeds est)" to "—",
+        ).forEach { (from, to) -> assertEquals(to, told(from)) }
+        val card = name("ZQAA").card
+        val texts = card.rules.flatMap { listOf(it.rule, it.role, it.why) } + card.radar.map { it.first } + card.tiles.map { it.note } + page.names.flatMap { n -> n.cells.values.flatMap { it.tips } } + page.help + page.gates.flatten().map { it.text }
+        assertEquals(emptyList<String>(), texts.filter { Regex("""[A-Z]+_[A-Z]+|\bR[1-8]\b|\bNRC\b|\bOptVol\b|\bOI\b|[$]Vol|#\d{3}""").containsMatchIn(it) })
     }
 
     @Test fun thePageSaysTheTradeCallsFirstAndWhoWasLeftOut() {
@@ -183,12 +202,12 @@ class EarningsTest {
     @Test fun anOpenNameHasV1sDrawer() {
         val a = name("ZQAA").card
         assertEquals(listOf("Action", "Direction", "Confidence"), a.tiles.map { it.label })
-        assertEquals("R2 R3 R4 R5 R6 R7 R8", a.rules.joinToString(" ") { it.rule })
-        assertEquals("R5 is a tag and R6 a warning: they stand at 0", listOf(0.0, 0.0), a.radar.filter { it.first.take(2) in setOf("R5", "R6") }.map { it.second })
+        assertEquals("EPS Financials Volatility Positioning Macro Accounting Sentiment", a.rules.joinToString(" ") { it.rule })
+        assertEquals("Positioning is a tag and Macro a warning: they stand at 0", listOf(0.0, 0.0), a.radar.filter { it.first.substringBefore(" ") in setOf("Positioning", "Macro") }.map { it.second })
         assertEquals(setOf("4", "8"), a.figures.keys)
         assertEquals("Over-implied rate", a.figures.getValue("8").move.last().first)
         assertTrue(name("ZQCC").card.let { it.radar.isEmpty() && it.quarters.isEmpty() })
-        assertEquals("A name without quarters lists its averages, as v1", listOf("N/A", "not stored", "Insufficient history"), name("ZQCC").card.figures.getValue("8").move.map { it.second })
+        assertEquals("A name without quarters lists its averages, as v1", listOf("—", "not stored", "Insufficient history"), name("ZQCC").card.figures.getValue("8").move.map { it.second })
     }
 
     @Test fun theChartsHoldTheQuartersAndAnAwaitedRevenueIsNoBar() {

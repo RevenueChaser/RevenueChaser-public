@@ -452,7 +452,7 @@ private fun Under(label: String, content: @Composable () -> Unit) {
 private fun Rule(r: ErRule) {
     val c = LocalRc.current
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(r.rule, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(26.dp))
+        Text(r.rule, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(80.dp))
         Column(Modifier.weight(1f)) {
             Text(buildAnnotatedString {
                 if (r.tone.isNotEmpty()) withStyle(SpanStyle(color = c.of(r.tone))) { append(if (r.tone == "pos") "✓ " else "✗ ") }
@@ -476,7 +476,7 @@ private fun Radar(axes: List<Pair<String, Double>>) {
     val ink = rememberTextMeasurer(cacheSize = 32)
     Canvas(Modifier.fillMaxWidth().height(220.dp).semantics { contentDescription = axes.joinToString { it.first } }) {
         val middle = Offset(size.width / 2, size.height / 2)
-        val far = 76.dp.toPx()
+        val far = 66.dp.toPx()
         fun at(i: Int, v: Double): Offset {
             val angle = -PI / 2 + i * 2 * PI / axes.size
             return middle + Offset((far * (0.5 + 0.5 * v) * cos(angle)).toFloat(), (far * (0.5 + 0.5 * v) * sin(angle)).toFloat())
