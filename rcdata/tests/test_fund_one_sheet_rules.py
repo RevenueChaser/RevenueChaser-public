@@ -68,6 +68,11 @@ def test_long_term_notes_and_loans_are_the_debt_where_no_mapped_line_is_and_neve
         return got and got["value"]
     lines = {"LongTermNotesAndLoans": 124_927, "NotesPayableCurrent": 9_924}
     assert debt(**lines, SeniorNotes=9_951) == 134_851                       # one note issue is not the whole
+    # SWBI, 31 Oct 2019: the part due within the year stands in the tag's own current half.
+    assert debt(LongTermNotesAndLoans=127_796, NotesAndLoansPayableCurrent=75_000) == 202_796
+    # CAAS, 31 Dec 2019: beside another long-term line it is the bank loan that is counted already.
+    assert debt(OtherLongTermDebtNoncurrent=4_950, ShortTermBankLoansAndNotesPayable=46_636,
+                NotesAndLoansPayableCurrent=46_636) == 51_586
     assert debt(**lines, SeniorNotes=130_000) == 130_000                     # a whole line above it is
     assert debt(**lines, LongTermDebtNoncurrent=120_000) == 120_000          # a mapped line answers first
     assert debt(LongTermNotesAndLoans=1_148, Deposits=1_600) is None         # PEBK: its customers' loans

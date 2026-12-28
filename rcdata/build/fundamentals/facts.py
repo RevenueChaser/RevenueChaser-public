@@ -1467,6 +1467,11 @@ def _lines_on_one_sheet(out: dict[str, dict], index: _Index, balance_end: str | 
             whole = None
         if whole is None:
             long_term = _best_of(lines, FALLBACK_LONG_TERM_DEBT) or _zero_long_term(lines, current)
+            # Its own current half is read beside it and nowhere else (SWBI 31 Oct 2019: 127.8 m and 75.0 m): beside
+            # another line it repeats a loan that is already counted (CAAS's bank loans, Sonida's mortgages).
+            if loans and long_term is loans and not current:
+                due = _tagged(index, "NotesAndLoansPayableCurrent", balance_end)
+                current = [due] if due else []
     if long_term is not None:
         return [long_term] + current
     if not whole:
