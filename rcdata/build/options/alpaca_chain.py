@@ -75,7 +75,7 @@ import duckdb
 from ....core import calendar
 from .. import base
 from ..sources import alpaca
-from . import KIND, tables
+from . import KIND, chain_derived, tables
 
 logger = logging.getLogger(__name__)
 
@@ -399,24 +399,24 @@ def typed_whole(final: Path, con: duckdb.DuckDBPyConnection | None = None) -> bo
 
 def expiry_rows(rows: list[dict]) -> list[dict]:
     """``option_expiry_liquidity`` rows of one name's contract rows: per expiry the day's call and put volume, open
-    interest and premium (``day_volume x day_vwap x 100``, the close when no VWAP; a contract that did not trade on
-    the session adds nothing), and the call and put mid at the at-the-money strike: the strike nearest the spot where
-    both sides have a mid. A stale quote is still a quote: the Earnings Radar gate reads a thin name too."""
+    interest (None when no contract of that side has one: unknown, not 0; #3211) and premium (``day_volume x day_vwap x
+    100``, the close when no VWAP; a contract that did not trade on the session adds nothing), and the call and put mid at the
+    at-the-money strike: the strike nearest the spot where both sides have a mid. A stale quote is still a quote: the Earnings Radar gate reads a thin name too."""
     by: dict[date, list[dict]] = {}
     for r in rows:
         by.setdefault(r["expiry"], []).append(r)
     out = []
     for expiry, group in sorted(by.items()):
         first = group[0]
-        sums = {"call_volume": 0, "put_volume": 0, "call_open_interest": 0, "put_open_interest": 0,
-                "call_premium": 0.0, "put_premium": 0.0}
+        sums = {"call_volume": 0, "put_volume": 0, "call_premium": 0.0, "put_premium": 0.0,
+                "call_open_interest": chain_derived._sum_oi([r for r in group if r["right"] == "C"]),
+                "put_open_interest": chain_derived._sum_oi([r for r in group if r["right"] != "C"])}
         mids: dict[float, dict[str, float]] = {}
         for r in group:
             side = "call" if r["right"] == "C" else "put"
             vol = int(r.get("day_volume") or 0)
             price = r.get("day_vwap") or r.get("day_close") or 0.0
             sums[f"{side}_volume"] += vol
-            sums[f"{side}_open_interest"] += int(r.get("open_interest") or 0)
             sums[f"{side}_premium"] += vol * price * 100
             if r.get("mid") is not None and r.get("strike") is not None:
                 mids.setdefault(r["strike"], {})[r["right"]] = r["mid"]
