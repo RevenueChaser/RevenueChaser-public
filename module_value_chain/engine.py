@@ -1014,6 +1014,8 @@ def _board_payload(filings: list[dict], edges: list[dict], as_of: str,
         f["unnamed_customers"] = _unnamed_count(unnamed.get(f["ticker"]) or [], profile_unnamed.get(f["ticker"]) or [])
     return {
         "as_of": as_of,
+        # The day the data is of; ``as_of`` is the clock time of the sync (#3033).
+        "data_as_of": max((str(f["filed"]) for f in board_filings if f["filed"]), default=None),
         "filings": board_filings,
         "edges": edges,
         "fetch": fetch,
