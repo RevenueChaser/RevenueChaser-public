@@ -1,5 +1,5 @@
-"""Every company's peers and scores, in ``relatedness_record``, of each whole-board Fetch, or ``--score`` by hand, that changed
-any (#3019; avo, 27 Dec 2026: "Evet, altı pano"). ``relatedness_scores`` holds the last of them only. A Refresh between two
+"""Every company's peers and scores, in ``relatedness_record``, of each dashboard Fetch, or ``--score`` by hand, that changed any
+(#3019; avo, 27 Dec 2026: "Evet, altı pano"). ``relatedness_scores`` holds the last of them only. A Refresh between two
 Fetches can rescore the companies with a new profile; it stores nothing, so the record has them from the next Fetch on."""
 from __future__ import annotations
 
