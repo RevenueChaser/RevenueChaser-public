@@ -66,10 +66,22 @@ def test_each_mark(tmp_path, now, listed):
     assert _compare(tmp_path, {"1": GOOD}, {"1": now})[1] == listed
 
 
-def test_a_year_that_was_off_already_or_now_agrees_gets_no_mark(tmp_path):
-    off = {**GOOD, Y: 150}
-    _, listed = _compare(tmp_path, {"1": off, "2": off}, {"1": {**off, Y: 160}, "2": GOOD})
-    assert {mark for _, mark in listed.values()} == {""}
+def test_a_year_off_already_is_marked_only_when_it_gets_clearly_worse(tmp_path):
+    off = {**GOOD, Y: 150}                                                                    # a third off
+    _, listed = _compare(tmp_path, {"1": off, "2": off, "3": off}, {"1": {**off, Y: 160}, "2": GOOD, "3": {**off, Y: 250}})
+    assert {cik: mark for (cik, *_), (_, mark) in listed.items()} == {"1": "", "2": "", "3": "year off"}
+
+
+def test_only_the_four_quarters_of_the_year_itself_are_added_up(tmp_path):
+    # A 52/53-week filer with two years on file. Then the last quarter is not there yet: nothing to judge the year by.
+    ends = ("2023-12-30", "2024-03-30", "2024-06-29", "2024-09-28", "2024-12-28", "2025-03-29", "2025-06-28", "2025-09-27",
+            "2026-01-03")
+    rows = {("net_income", "quarterly", end): 25 for end in ends} | {("net_income", "annual", ends[-1]): 100}
+    _, listed = _compare(tmp_path / "all", {"1": rows}, {"1": {**rows, ("net_income", "annual", ends[-1]): 200}})
+    assert listed == {("1", "annual", ends[-1]): ("changed", "year off")}
+    less = {k: v for k, v in rows.items() if k != ("net_income", "quarterly", ends[-1])}
+    _, listed = _compare(tmp_path / "less", {"1": less}, {"1": {**less, ("net_income", "annual", ends[-1]): 200}})
+    assert listed == {("1", "annual", ends[-1]): ("changed", "")}
 
 
 def test_a_balance_is_not_added_up_from_its_quarters(tmp_path):
@@ -87,15 +99,18 @@ def test_the_counts_are_of_all_companies(tmp_path):
 
 # ---- the "before" side against the live store --------------------------------------------------------------------
 
-def _check(tmp_path, live: dict, version: int = 18, answered_after: bool = False) -> int:
-    before, served = _side(tmp_path / "before", {"1": GOOD, "2": GOOD}), _side(tmp_path / "live", live, version)
-    answers = []
-    for cik in ("1", "2"):
-        answers.append(tmp_path / "raw" / cik / "2026-01-01.json.gz")
-        answers[-1].parent.mkdir(parents=True)
-        answers[-1].touch()
-        late = answered_after and cik == "2"
-        os.utime(answers[-1], (4e9, 4e9) if late else (1, 1))
+ALL = {str(cik): GOOD for cik in range(1, 21)}
+
+
+def _check(tmp_path, live: dict, version: int = 18, late: str = "") -> int:
+    """``late``: a file of company 2, under its raw folders, that came after the live typing."""
+    before, served = _side(tmp_path / "before", ALL), _side(tmp_path / "live", {**ALL, **live}, version)
+    answers = [tmp_path / "raw" / "sec" / "companyfacts" / cik / "2026-01-01.json.gz" for cik in ALL]
+    newer = [tmp_path / "raw" / "sec" / late] if late else []
+    for path in answers + newer:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+        os.utime(path, (4e9, 4e9) if path in newer else (1, 1))
     with duckdb.connect() as con:
         mod._rows(con, "before", before)
         return mod.check_live(con, before, served, answers)
@@ -103,24 +118,32 @@ def _check(tmp_path, live: dict, version: int = 18, answered_after: bool = False
 
 def test_the_count_stops_when_before_is_not_what_is_live(tmp_path, capsys):
     with pytest.raises(SystemExit) as stop:
-        _check(tmp_path, {"1": GOOD, "2": {**GOOD, Q2: 21}})
-    assert stop.value.code == 2 and "1 of 2 companies differ" in capsys.readouterr().err
+        _check(tmp_path, {"2": {**GOOD, Q2: 21}})
+    assert stop.value.code == 2 and "1 of 20 companies differ" in capsys.readouterr().err
 
 
 def test_a_value_only_the_live_store_has_stops_it_too(tmp_path):
     with pytest.raises(SystemExit):
-        _check(tmp_path, {"1": GOOD, "2": {**GOOD, ("net_income", "quarterly", "2026-03-31"): 5}})
+        _check(tmp_path, {"2": {**GOOD, ("net_income", "quarterly", "2026-03-31"): 5}})
 
 
 def test_a_store_typed_with_another_version_proves_nothing(tmp_path, capsys):
     with pytest.raises(SystemExit):
-        _check(tmp_path, {"1": GOOD, "2": GOOD}, version=17)
-    assert "no company" in capsys.readouterr().err
+        _check(tmp_path, {}, version=17)
+    assert "only 0 of 20 companies" in capsys.readouterr().err
 
 
-def test_an_answer_newer_than_the_live_typing_is_left_out_of_the_check(tmp_path):
-    assert _check(tmp_path / "all", {"1": GOOD, "2": GOOD}) == 2
-    assert _check(tmp_path / "late", {"1": GOOD, "2": {**GOOD, Q2: 21}}, answered_after=True) == 1
+def test_a_live_store_that_can_confirm_too_few_companies_stops_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(mod, "COMPARED", 0.96)
+    with pytest.raises(SystemExit):
+        _check(tmp_path, {}, late="companyfacts/2/2026-01-01.json.gz")
+
+
+@pytest.mark.parametrize("late", ["companyfacts/2/2026-02-01.json.gz", "companyfacts/2/co_filer/a.json.gz",
+                                  "filings/documents/2/a.html.gz"])
+def test_a_company_with_a_file_newer_than_its_live_typing_is_left_out_of_the_check(tmp_path, late):
+    assert _check(tmp_path / "all", {}) == 20
+    assert _check(tmp_path / "late", {"2": {**GOOD, Q2: 21}}, late=late) == 19
 
 
 # ---- a commit's own code over the stored answers -----------------------------------------------------------------
@@ -135,18 +158,78 @@ def _answer(cik: str, day: str, value: int) -> Path:
     return raw
 
 
+def _files(folder: Path) -> dict:
+    return {p: p.stat().st_mtime_ns for p in folder.rglob("*")}
+
+
 def test_a_side_types_the_newest_answer_of_every_number_and_writes_nothing_live(tmp_path):
     _answer("1", "2025-05-02", 7)
     newest = [_answer("1", "2025-06-02", 8), _answer("22", "2025-05-02", 9)]
     market = common.raw_dir(companyfacts.NAME).parents[2]
-    live = market / "parquet" / mod.DATASET / "cik=1"
-    live.mkdir(parents=True)
+    (market / "parquet" / mod.DATASET / "cik=1").mkdir(parents=True)
     assert mod.newest_answers(market) == newest
-    work = tmp_path / "work"
+    work, live = tmp_path / "work", _files(market)
     work.mkdir()
     folder = mod.type_side(_REPO.parent, market, work, newest)
     with duckdb.connect() as con:
         mod._rows(con, "typed", folder)
         assert con.execute("SELECT cik, value FROM typed WHERE field = 'net_income' ORDER BY cik").fetchall() == [
             ("1", 8.0), ("22", 9.0)]
-    assert folder.is_relative_to(work) and list(live.iterdir()) == [] and not (live.parent / "cik=22").exists()
+    assert folder.is_relative_to(work) and _files(market) == live
+
+
+@pytest.mark.parametrize("wrong", ["an unreadable answer", "a tree without the code"])
+def test_a_side_that_did_not_type_every_company_stops_the_count(tmp_path, capsys, wrong):
+    answers = [_answer("1", "2025-05-02", 7), _answer("22", "2025-05-02", 9)]
+    market = common.raw_dir(companyfacts.NAME).parents[2]
+    (market / "parquet").mkdir(exist_ok=True)
+    tree = _REPO.parent
+    if wrong == "an unreadable answer":
+        answers[1].write_bytes(b"cut off")
+    else:
+        tree = tmp_path / "empty"
+        tree.mkdir()
+    work = tmp_path / "work"
+    work.mkdir()
+    with pytest.raises(SystemExit) as stop:
+        mod.type_side(tree, market, work, answers)
+    assert stop.value.code == 2
+    assert ("1 of 2 companies not typed: 22" if tree == _REPO.parent else "did not run") in capsys.readouterr().err
+
+
+# ---- the whole command -------------------------------------------------------------------------------------------
+
+def _main(tmp_path, monkeypatch, live: dict, *options: str) -> tuple[int, Path]:
+    """Run the command on this checkout's HEAD with the two typed sides invented: company 2 loses a quarter."""
+    market, out = tmp_path / "market", tmp_path / "out"
+    _side(market / "parquet" / mod.DATASET, live)
+    for cik in ALL:
+        answer = market / "raw" / mod.DATASET / cik / "2026-01-01.json.gz"
+        answer.parent.mkdir(parents=True)
+        answer.touch()
+        os.utime(answer, (1, 1))
+    sides = {"before": ALL, "after": {**ALL, "2": {k: v for k, v in GOOD.items() if k != Q2}}}
+    monkeypatch.setattr(mod, "type_side", lambda tree, market, work, answers: _side(work / "typed", sides[work.name]))
+    monkeypatch.setenv("RC_MARKET_RAW_DIR", str(market))
+    out.mkdir()
+    (out / "sec-count.csv").write_text("an older result", encoding="utf-8")
+    return mod.main(["HEAD", "HEAD", "--out", str(out), *options]), out / "sec-count.csv"
+
+
+def test_the_command_prints_the_line_for_the_pull_request(tmp_path, monkeypatch, capsys):
+    code, listed = _main(tmp_path, monkeypatch, ALL)
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert code == 0 and last.startswith("Live check: ") and "equal to the live store at 20 of them" in last
+    assert ", 20 companies counted, 0 changed, 1 lost, 1 marked" in last
+    assert "net_income" in listed.read_text(encoding="utf-8") and list(listed.parent.iterdir()) == [listed]
+
+
+def test_the_command_stops_without_a_result_when_before_is_not_live(tmp_path, monkeypatch, capsys):
+    with pytest.raises(SystemExit):
+        _main(tmp_path, monkeypatch, {**ALL, "3": {**GOOD, Q2: 21}})
+    assert "Live check:" not in capsys.readouterr().out and list((tmp_path / "out").iterdir()) == []
+
+
+def test_a_count_that_skipped_the_live_store_gives_no_line(tmp_path, monkeypatch, capsys):
+    code, _ = _main(tmp_path, monkeypatch, {**ALL, "3": {**GOOD, Q2: 21}}, "--no-live")
+    assert code == 0 and "Live check:" not in capsys.readouterr().out

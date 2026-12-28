@@ -5,23 +5,27 @@
 ``BEFORE`` is the commit that is live, ``AFTER`` the head of the pull request. Every stored company, one under an old
 company number too, is typed from its newest stored SEC answer by the code of each commit: ``companyfacts``' own
 ``to_parquet_all``, so no step of it is repeated here. Nothing is asked of the SEC and nothing live is written: each side
-writes to its own folder under DIR, whose ``raw`` is a link to the live one. About a quarter of an hour on the server.
+writes to its own folder under DIR, whose ``raw`` is a link to the live one; a commit whose typing step wrote raw files
+would reach it, and none does. About a quarter of an hour on the server.
 
 First the "before" side is compared with the live Parquet, for the companies the live store typed with the same
-``EXTRACT_VERSION`` from the same answer. One difference, or no such company, stops the count (exit 2): its other numbers
-would mean nothing. ``--no-live`` skips that, to look at a commit that is not live, and prints no line for the gate.
+``EXTRACT_VERSION`` from the files that are there now. One difference, or fewer than nine in ten companies to compare, stops
+the count (exit 2): its other numbers would mean nothing. So does a company either code cannot type. ``--no-live`` skips the
+comparison with the live store, to look at a commit that is not live, and prints no ``Live check:`` line.
 
 ``DIR/sec-count.csv`` holds every value that changed, came or went. The ones to look at first carry a mark:
 
   lost       the value is gone
   doubled    it is twice what it was
   sign       a profit became a loss, or the other way round
-  year off   a year now stands more than 5 % away from the sum of its own four quarters, and did not before
+  year off   a year now stands more than 5 % away from the sum of its own four quarters, and did not before or by more than
+             5 points less
 
-The last line printed is the one ``scripts/live_check_gate.py`` asks for in the pull request.
+The last line printed goes into the pull request.
 
 shortcut: it counts what ``companyfacts`` writes, not what ``fundamentals/tables`` makes of it (an old and a new company
-number joined, Compustat beside the SEC), and a wrong value that looks normal gets no mark.
+number joined, Compustat beside the SEC). It compares values, not filing days or first filed values. A year with more than
+four quarters on file (FedEx's recast ones) is not checked, and a wrong value that looks normal gets no mark.
 """
 from __future__ import annotations
 
@@ -38,6 +42,7 @@ from types import SimpleNamespace
 
 DATASET = Path("sec", "companyfacts")
 WORKERS = 4
+COMPARED = 0.9                  # the share of the companies the live store must be able to confirm
 CHUNK = 100                     # companies per call: each call reads the exchange rates once
 # What a year adds up from its quarters. A balance does not, and an amount per share only roughly.
 FLOWS = ("amortization_intangibles", "capex", "cost_of_revenue", "cost_of_revenue_ex_da", "depreciation",
@@ -112,14 +117,16 @@ def type_side(tree: Path, market: Path, work: Path, answers: list[Path]) -> Path
     listed.write_text(json.dumps([str(root / p.relative_to(market)) for p in answers]), encoding="utf-8")
     env = {**os.environ, "RC_MARKET_RAW_DIR": str(root), "TMPDIR": str(work),
            **{name: str(work / name.lower()) for name in ("RC_STORE_DIR", "RC_CACHE_DIR", "RC_EDGAR_DOCS_DIR",
-                                                        "RC_MARKET_DIR")}}
+                                                        "RC_MARKET_DIR", "RC_TMP_DIR", "RC_TMP_HDD_DIR")}}
     run = subprocess.run([sys.executable, __file__, "--worker", str(tree), str(listed)], env=env, cwd=work,
                          stdout=subprocess.PIPE, text=True)
     if run.returncode:
         raise Stop(f"the code in {tree} did not run")
-    if run.stdout:
-        print(f"not typed ({work.name}):\n{run.stdout}", end="")
-    return parquet / DATASET
+    folder = parquet / DATASET
+    missing = [p.parent.name for p in answers if not (folder / f"cik={p.parent.name}" / "company.parquet").exists()]
+    if run.stdout or missing:
+        raise Stop(f"{work.name}: {len(missing)} of {len(answers)} companies not typed: {', '.join(missing[:10])}\n{run.stdout}")
+    return folder
 
 
 # ── The comparison ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -140,12 +147,16 @@ def check_live(con, before: Path, live: Path, answers: list[Path]) -> int:
     for answer in answers:
         cik = answer.parent.name
         mine, served = before / f"cik={cik}", live / f"cik={cik}"
-        # An answer that came after the live typing is not in the live rows yet.
-        if version(mine) and version(mine) == version(served) and (
-                served / "company.parquet").stat().st_mtime >= answer.stat().st_mtime:
-            same.append((cik,))
-    if not same:
-        raise Stop("no company of the live store was typed with the version of BEFORE: is BEFORE the live commit?")
+        if version(mine) and version(mine) == version(served):
+            # A file that came after the live typing, during this run too, is not in the live rows yet: an answer (its own
+            # or a co-filer's) or an annual report the 20-F figures are read from.
+            documents = answer.parents[2] / "filings" / "documents" / cik
+            read = [*answer.parent.rglob("*.json.gz"), *documents.glob("*.html.gz")]
+            if max(p.stat().st_mtime for p in read) <= (served / "company.parquet").stat().st_mtime:
+                same.append((cik,))
+    if len(same) < COMPARED * len(answers):
+        raise Stop(f"the live store holds only {len(same)} of {len(answers)} companies typed with the version of BEFORE from "
+                   "the files that are there now: is BEFORE the live commit?")
     con.execute("CREATE TABLE same (cik TEXT)")
     con.executemany("INSERT INTO same VALUES (?)", same)
     _rows(con, "live", live)
@@ -157,7 +168,8 @@ def check_live(con, before: Path, live: Path, answers: list[Path]) -> int:
         GROUP BY cik ORDER BY 2 DESC, 1""").fetchall()
     if differ:
         raise Stop(f"BEFORE is not what the live store holds: {len(differ)} of {len(same)} companies differ, first "
-                   + ", ".join(f"{cik} ({n} rows)" for cik, n in differ[:5]))
+                   + ", ".join(f"{cik} ({n} rows)" for cik, n in differ[:5])
+                   + ". Another commit is live, or the exchange rates changed since the companies were typed")
     return len(same)
 
 
@@ -184,7 +196,8 @@ def compare(con, before: Path, out: Path) -> dict[str, int]:
                    concat_ws(', ', CASE WHEN a.cik IS NULL THEN 'lost' END,
                              CASE WHEN b.value <> 0 AND abs(a.value / b.value - 2) < 0.005 THEN 'doubled' END,
                              CASE WHEN a.value * b.value < 0 THEN 'sign' END,
-                             CASE WHEN ga.gap > 0.05 AND coalesce(gb.gap, 0) <= 0.05 THEN 'year off' END) AS mark
+                             CASE WHEN ga.gap > 0.05 AND (coalesce(gb.gap, 0) <= 0.05 OR ga.gap > gb.gap + 0.05)
+                                  THEN 'year off' END) AS mark
             FROM before b FULL JOIN after a USING (cik, field, period_type, period_end)
             LEFT JOIN gap_before gb USING (cik, field, period_type, period_end)
             LEFT JOIN gap_after ga USING (cik, field, period_type, period_end)
@@ -212,6 +225,7 @@ def main(argv: list[str]) -> int:
     import duckdb
     market, repo = Path(os.environ["RC_MARKET_RAW_DIR"]), Path(__file__).resolve().parents[1]
     a.out.mkdir(parents=True, exist_ok=True)
+    (a.out / "sec-count.csv").unlink(missing_ok=True)       # an older result must not look like this run's
     answers = newest_answers(market)
     commits = {}
     for side in ("before", "after"):
@@ -245,9 +259,8 @@ def main(argv: list[str]) -> int:
     if live is None:
         print("BEFORE was not compared with the live store, so this count is no live check")
         return 0
-    print(f"BEFORE ({commits['before'][:9]}) equals the live store at all {live} companies typed with its version")
     print(f"\nLive check: {commits['after']}, {n['companies']} companies counted, {n['changed']} changed, "
-          f"{n['lost']} lost, {n['marked']} marked")
+          f"{n['lost']} lost, {n['marked']} marked (against {commits['before'][:9]}, equal to the live store at {live} of them)")
     return 0
 
 
