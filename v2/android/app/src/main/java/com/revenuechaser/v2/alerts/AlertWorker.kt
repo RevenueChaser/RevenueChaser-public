@@ -10,6 +10,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.revenuechaser.v2.repo.phoneDoor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
@@ -24,7 +25,9 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         val ctx = applicationContext
         if (AlertNotices.canShow(ctx)) {
             val door = phoneDoor(ctx)
-            val got = withContext(Dispatchers.IO) { AlertNotices.look(ctx, door) }
+            suspend fun look() = withContext(Dispatchers.IO) { AlertNotices.look(ctx, door) }
+            // A VPN that comes back after sleep, or a door that restarts, gets a minute before it is said.
+            val got = look() ?: run { delay(60_000); look() }
             if (got != null) AlertWatch.arrange(ctx, got.armed, got) else AlertNotices.missed(ctx, door)
         }
         return Result.success()

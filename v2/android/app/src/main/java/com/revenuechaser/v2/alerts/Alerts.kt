@@ -241,15 +241,16 @@ fun cutOff(armed: Int, open: Double, close: Double, nowMs: Long): Boolean {
     val now = nowMs / 1000.0
     if (armed == 0 || now < open - CUT_LEAD_S) return false
     if (now < close) return true
+    if (cutDay(nowMs) == cutDay((close * 1000).toLong())) return false // half a day: it is over
     val there = Instant.ofEpochMilli(nowMs).atZone(NEW_YORK)
     return there.dayOfWeek < DayOfWeek.SATURDAY && there.toLocalTime() in CUT_HOURS
 }
 
-/** New York's day: the notification comes once a day, and again after the door has answered in between. */
+/** New York's day. */
 fun cutDay(nowMs: Long): String = Instant.ofEpochMilli(nowMs).atZone(NEW_YORK).toLocalDate().toString()
 
 fun cutWords(armed: Int, tailnetOff: Boolean): String =
-    if (tailnetOff) "Tailscale is off on this phone. Turn it on: ${many(armed)} armed." else "homesrv does not answer. ${many(armed)} armed; a message may come late."
+    if (tailnetOff) "Tailscale is off on this phone. Turn it on: ${many(armed)} armed." else "No answer from homesrv: check this phone's connection and Tailscale. ${many(armed)} armed; a message may come late."
 
 // ── what this phone has shown ──
 

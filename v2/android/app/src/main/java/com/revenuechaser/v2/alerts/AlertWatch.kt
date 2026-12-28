@@ -96,7 +96,7 @@ class AlertWatch : Service() {
                 misses = 0
             } else {
                 misses += 1
-                if (now - answered > LOST_MS) AlertNotices.missed(this, door)
+                if (misses >= AWAKE_TRIES) AlertNotices.missed(this, door)
             }
             val known = last
             // The live lane reads an alert set on this phone up to 15 s later: it is not "none armed" yet.
@@ -135,7 +135,7 @@ class AlertWatch : Service() {
         private const val WAIT_S = 25          // the door's most (ALERTS_WAIT_MAX_S)
         private const val AWAKE_MS = 2_000L
         private const val RETRY_MS = 5_000L
-        private const val AWAKE_TRIES = 3
+        private const val AWAKE_TRIES = 4
         private const val TRY_MS = 45_000L     // the most one held request takes to fail
         private const val SAY_AGAIN_MS = 300_000L
         private const val LOST_MS = 90_000L
@@ -146,6 +146,7 @@ class AlertWatch : Service() {
 
         /** Starts the line, sets the alarm for the next open, or takes that alarm back. */
         fun arrange(ctx: Context, armed: Int, watch: Watch) {
+            AlertNotices.known(ctx, armed, watch)
             val alarms = ctx.getSystemService(AlarmManager::class.java)
             val start = PendingIntent.getForegroundService(ctx, 0, Intent(ctx, AlertWatch::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             when (val h = if (AlertNotices.canShow(ctx)) hold(armed, watch.open, watch.close, System.currentTimeMillis()) else Hold.No) {

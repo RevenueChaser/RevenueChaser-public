@@ -1,6 +1,7 @@
 package com.revenuechaser.v2
 
 import android.app.AlarmManager
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import com.revenuechaser.v2.alerts.AlertLine
@@ -126,6 +127,8 @@ class AlertsTest {
         assertTrue(said("2026-12-28T20:59:00Z"))
         assertFalse("nothing armed", said("2026-12-28T15:00:00Z", armed = 0))
         assertFalse("closed", said("2026-12-28T21:00:00Z"))
+        val half = ms("2026-12-28T18:00:00Z") / 1000.0
+        assertFalse("the afternoon of half a day", cutOff(1, open, half, ms("2026-12-28T19:00:00Z")))
         assertTrue("the next day, whose session the phone was never told", said("2026-12-29T14:00:00Z"))
         assertFalse("the next night", said("2026-12-30T03:00:00Z"))
         assertFalse("a Saturday", said("2027-01-02T15:00:00Z"))
@@ -257,7 +260,7 @@ class AlertNoticesTest {
         assertEquals("nothing could be shown", 0 to false, arrange(armed = 1, opensInS = -60))
     }
 
-    @Test fun `an unreachable door is said once, and again after it has answered`() {
+    @Test fun `an unreachable door is said once, and silently after it has answered`() {
         val off = Door(server.url("/"), vpnUp = { false })
         AlertNotices.missed(ctx, off)
         assertEquals("nothing is known of an alert yet", 0, manager.size())
@@ -268,14 +271,26 @@ class AlertNoticesTest {
         }
         answer()
         AlertNotices.missed(ctx, off, now)
-        AlertNotices.missed(ctx, off, now)
         val shown = manager.allNotifications.single()
+        assertEquals("the first is heard", Notification.GROUP_ALERT_ALL, shown.groupAlertBehavior)
         assertEquals("Price alerts cannot reach this phone", shown.extras.getString("android.title"))
         assertEquals("Tailscale is off on this phone. Turn it on: 1 alert armed.", shown.extras.getString("android.text"))
+        ctx.getSystemService(NotificationManager::class.java).cancelAll()
+        AlertNotices.missed(ctx, off, now)
+        assertEquals("swiped away: not said again", 0, manager.size())
+        answer()
+        AlertNotices.missed(ctx, off, now)
+        assertEquals("a second outage of the day makes no sound", Notification.GROUP_ALERT_SUMMARY, manager.allNotifications.single().groupAlertBehavior)
         answer()
         assertEquals("taken back", 0, manager.size())
-        AlertNotices.missed(ctx, off, now)
-        assertEquals("a new outage", 1, manager.size())
+    }
+
+    @Test fun `an alert set on the screen is known before any look`() {
+        val now = System.currentTimeMillis()
+        AlertWatch.arrange(ctx, 1, ALERTS_WATCH.copy(open = now / 1000.0 + 600, close = now / 1000.0 + 3600))
+        AlertNotices.missed(ctx, door, now)
+        assertEquals("No answer from homesrv: check this phone's connection and Tailscale. 1 alert armed; a message may come late.",
+            manager.allNotifications.single().extras.getString("android.text"))
     }
 
     @Test fun `no answer changes nothing`() {
