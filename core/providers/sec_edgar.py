@@ -10,7 +10,6 @@ Notes:
 from __future__ import annotations
 
 import bisect
-import functools
 import json
 import logging
 import threading
@@ -393,8 +392,6 @@ CONCEPTS = {
     "secured_debt_noncurrent": (["SecuredLongTermDebt"], "USD"),
     "bank_loans_noncurrent": (["LongTermLoansFromBank"], "USD"),
     "other_lt_debt_noncurrent": (["OtherLongTermDebtNoncurrent"], "USD"),
-    # ORCL's 10-Q names its long-term debt here, its 10-K in ``LongTermNotesPayable``.
-    "notes_and_loans_noncurrent": (["LongTermNotesAndLoans"], "USD"),
     # Current lines, and a short-term borrowing line:
     "line_of_credit_current": (["LinesOfCreditCurrent"], "USD"),
     "loans_payable_current": (["LoansPayableCurrent"], "USD"),
@@ -480,7 +477,7 @@ _DEBT_COMPONENT_FIELDS = frozenset({
     # #737, the fallback balances. Like the fields above they are collected wide and never summed here.
     "convertible_debt", "convertible_notes_payable", "senior_notes", "secured_debt", "notes_payable",
     "other_lt_debt", "senior_notes_noncurrent", "loans_payable_noncurrent", "secured_debt_noncurrent",
-    "bank_loans_noncurrent", "other_lt_debt_noncurrent", "notes_and_loans_noncurrent", "line_of_credit_current", "loans_payable_current",
+    "bank_loans_noncurrent", "other_lt_debt_noncurrent", "line_of_credit_current", "loans_payable_current",
     "senior_notes_current", "short_term_bank_loans",
     # #737's presence signals. Collected like the rest, summed nowhere (the comment at their concepts).
     "notes_and_loans_payable", "debt_combined_total", "unsecured_debt", "debt_instrument_carrying_amount",
@@ -563,10 +560,7 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    (#2853), a quarter's debt gives way to its yearly balance sheet (#2857), and property income is no ebit (#2749).
 # 13: a quarter that files only the group's profit keeps it where the nearest quarters that show both have no minority part
 #    (``_net_income``, #2981).
-# 14: the minority owners' part is also read from the other tags filers put it under (``_net_income``, #3035):
-#    Hamilton Insurance's quarter to September 2026 is 81.5 m, not the group's 228.2 m.
-#    ``LongTermNotesAndLoans`` is a long-term debt line where the mapped ones give no total (ORCL's 10-Q, #3098).
-EXTRACT_VERSION = 14
+EXTRACT_VERSION = 13
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
@@ -824,7 +818,6 @@ def _annual_facts(facts: dict, concepts: list[str], unit: str,
 # (~182 days), 9 months (~273) and the full year (364-371 days for 52/53-week filers).
 _QUARTER_DAYS = (60, 150)
 _SAME_QUARTER_TOL = 0.01    # a filling tag agrees with the pick on every shared quarter (rounding)
-_TWIN_DAYS = 45      # two period ends this close can be one period
 _NO_MINORITY_TOL = 0.02     # the group's profit and the shareholders' part this close: no minority part worth a gap
 _YTD_DAYS = {6: (160, 200), 9: (250, 290), 12: (350, 380)}
 
@@ -1083,22 +1076,6 @@ def _series_by_priority(facts_fn, facts: dict, concepts: list[str], unit: str,
 
 
 _MINORITY_PART = "NetIncomeLossAttributableToNoncontrollingInterest"
-# Other tags filers put the minority owners' part under (#3035), each tuple summed. They repeat each other, miss a piece
-# or carry the wrong sign at times, so the line the EPS stands on, with the preferred dividends added back, says which
-# to take. Measured 27 Dec 2026 on 1,463 filers, in periods that also file ``NetIncomeLoss``: the choice meets it in 92
-# of 100 periods where that line agrees with one, the first tuple in 68 of 100 elsewhere, the group's profit in 32.
-_KINDS = ("Redeemable", "Nonredeemable")
-_OWNERS = ("OperatingPartnerships", "JointVenturePartners", "LimitedPartnerships", "PreferredUnitHolders")
-_MINORITY_SETS = (
-    tuple(f"NetIncomeLossAttributableTo{kind}NoncontrollingInterest" for kind in _KINDS),
-    ("IncomeLossAttributableToNoncontrollingInterest",),
-    tuple(f"NoncontrollingInterestInNetIncomeLoss{owner}{kind}"
-          for owner in (*_OWNERS, "OtherNoncontrollingInterests") for kind in _KINDS),
-    tuple(f"MinorityInterestInNetIncomeLoss{owner}" for owner in (*_OWNERS, "OtherMinorityInterests")),
-    ("IncomeLossFromContinuingOperationsAttributableToNoncontrollingEntity",))
-_EPS_LINES = tuple(f"NetIncomeLossAvailableToCommonStockholders{kind}" for kind in ("Basic", "Diluted"))
-_PREFERRED = ("PreferredStockDividendsIncomeStatementImpact", "PreferredStockDividendsAndOtherAdjustments",
-              "DividendsPreferredStock")
 LESS_MINORITY, GROUP_ALONE = "group less minority", "group"      # ``net_income_from`` of a record
 
 
@@ -1114,101 +1091,38 @@ def _less(whole: _Fact, part: _Fact) -> _Fact:
                                                 "derived": bool(w.get("derived") or m.get("derived"))})
 
 
-def _same_span(a: _Fact, b: _Fact) -> bool:
-    return (a.info.get("start"), a[1]) == (b.info.get("start"), b[1])
-
-
-def _apart(a: float, b: float) -> bool:
-    return abs(a - b) > _NO_MINORITY_TOL * max(abs(a), abs(b))
-
-
-def _pick(choices: list[_Fact], lines: list[float]) -> _Fact | None:
-    """The one of ``choices`` closest to one of ``lines``, the first of equals; None when none is within the tolerance."""
-    off = {i: min(abs(c[0] - line) for line in lines if not _apart(c[0], line)) for i, c in enumerate(choices)
-           if any(not _apart(c[0], line) for line in lines)}
-    return choices[min(off, key=off.get)] if off else None
-
-
 def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple[dict[str, _Fact], dict[str, str]]:
     """``(net income by period, where it comes from when not from its own tag)``: the shareholders' own part (#2894).
 
-    Per period: ``NetIncomeLoss``; else ``ProfitLoss`` less the minority owners' part of the same span, under its plain
-    tag or else under the one of ``_MINORITY_SETS`` that the line the EPS stands on proves, or under the first of them
-    where ``ProfitLoss`` alone would stand and the filer's own figures do not speak against it (#3035); else
-    ``ProfitLoss`` alone, but only where it cannot put two quantities in one series: that line shows the same figure,
-    the filer never shows the two more than ``_NO_MINORITY_TOL`` apart, or not in the nearest period before and the
-    nearest after that show both, or the period is newer than every value of the first two steps. Any other period
-    stays empty, so the quarters before a listing do. The second mapping says ``LESS_MINORITY`` for the second step and
-    ``GROUP_ALONE`` for the third.
-    A group's period that ends within ``_TWIN_DAYS`` of an own one is left out, unless revenue or assets stand on it.
+    Per period: ``NetIncomeLoss``; else ``ProfitLoss`` less the minority owners' part of the same span; else
+    ``ProfitLoss`` alone, but only where it cannot put two quantities in one series: the filer never shows the two more
+    than ``_NO_MINORITY_TOL`` apart, or not in the nearest period before and the nearest after that show both, or the
+    period is newer than every value of the first two steps. Any other period stays empty, so the quarters before a
+    listing do. The second mapping says ``LESS_MINORITY`` for the second step and ``GROUP_ALONE`` for the third.
     A gap of years ago does not count (#2981): it emptied Parker-Hannifin's quarters of 2025, which tag no minority part
     because there was none. The year to date beside such a quarter is the group's too.
     Measured 25 Dec 2026 on the SEC facts of 1,356 filers: the longest-series pick gave 313 of them the
     group's figure in the newest year or quarter (Interactive Brokers 2025: 4,357 m, its shareholders' part 984 m)."""
-    from datetime import date as _date
     own, whole = (facts_fn(facts, [concept], "USD", non_usd) for concept in CONCEPTS["net_income"][0])
-    # The group's profit on a second period end beside the shareholders' own is no other period when neither revenue nor
-    # assets stand on it: mistyped (Smith-Midland's 23 June 2025, #3091) or a calendar month end (Fossil).
-    taken = [_date.fromisoformat(fact[1]) for fact in own.values()]
-    held = {fact[1] for field in ("revenue", "total_assets")
-            for fact in facts_fn(facts, CONCEPTS[field][0], "USD").values()}
-    whole = {p: fact for p, fact in whole.items() if p in own or fact[1] in held
-             or all(abs((_date.fromisoformat(fact[1]) - day).days) > _TWIN_DAYS for day in taken)}
-    plain, *others = ([facts_fn(facts, [tag], "USD") for tag in tags] for tags in ((_MINORITY_PART,), *_MINORITY_SETS))
-    eps_lines, preferred = ([facts_fn(facts, [tag], "USD") for tag in tags] for tags in (_EPS_LINES, _PREFERRED))
+    part = facts_fn(facts, [_MINORITY_PART], "USD")
     out, source = dict(own), {}
-
-    def of(series: list[dict], period: str) -> list[_Fact]:
-        return [f for one in series if (f := one.get(period)) and _same_span(f, whole[period])]
-
-    def no_part(series: list[dict]) -> bool:
-        """Whether ``series`` is not what stands between the two profits: where the filer shows both, they are equal
-        beside it more often than they are its amount apart (ManpowerGroup, March 2018: both 97.0 m, the tag 1.2 m)."""
-        votes = 0
-        for period in own.keys() & whole.keys():
-            if (parts := of(series, period)) and _same_span(own[period], whole[period]):
-                mine, group = own[period][0], whole[period][0]
-                less = functools.reduce(_less, parts, whole[period])[0]
-                votes += (mine == group != less) - (abs(mine - less) < abs(mine - group))
-        return votes > 1      # one alone can be a mistagged quarter (Flutter, March 2024)
-
-    def one_quantity(known: dict[str, _Fact]):
-        """Whether the group's profit of a period cannot bring a second quantity into the series of ``known``."""
-        newest = max((p for p in known if source.get(p) != GROUP_ALONE), default="")
-        apart = {p: _apart(known[p][0], fact[0]) for p, fact in whole.items() if p in known and known[p][1] == fact[1]}
-        shown = sorted(apart)
-
-        def says(period: str) -> bool:
-            at = bisect.bisect(shown, period)
-            between = 0 < at < len(shown) and not apart[shown[at - 1]] and not apart[shown[at]]
-            return between or period > newest or not any(apart.values())
-        return says
-
     for period, fact in whole.items():
-        if period not in out and fact.info.get("start") and (part := of(plain, period)):
-            out[period], source[period] = _less(fact, *part), LESS_MINORITY
-    fills = one_quantity(dict(out))
-    unproven, proven = {}, set()
-    for period, fact in whole.items():
-        if period in out or not fact.info.get("start"):
+        minority = part.get(period)
+        if period in out or minority is None or not fact.info.get("start"):
             continue
-        lines = [f[0] for f in of(eps_lines, period) if f[0]][:1]
-        lines += [lines[0] + abs(f[0]) for f in of(preferred, period) if lines]
-        less = {i: functools.reduce(_less, parts, fact) for i, one in enumerate(others) if (parts := of(one, period))}
-        if found := _pick([*less.values(), fact], lines):
-            out[period], source[period] = found, GROUP_ALONE if found is fact else LESS_MINORITY
-            proven |= {i for i, f in less.items() if f is found}
-        elif less:
-            unproven[period] = less
-    # A part no line proves opens no period the group's figure may not fill, and is never the whole profit.
-    unlike = {i for i, one in enumerate(others) if i not in proven and no_part(one)}
-    for period, less in unproven.items():
-        fact, found = whole[period], next((f for i, f in less.items() if i not in unlike), None)
-        if found and _apart(fact[0], fact[0] - found[0]) and fills(period):
-            out[period], source[period] = found, LESS_MINORITY
-    fills = one_quantity(dict(out))
+        if (fact.info["start"], fact[1]) == (minority.info.get("start"), minority[1]):
+            out[period] = _less(fact, minority)
+            source[period] = LESS_MINORITY
+    newest = max(out, default="")
+    apart = {p: abs(out[p][0] - fact[0]) > _NO_MINORITY_TOL * max(abs(out[p][0]), abs(fact[0]))
+             for p, fact in whole.items() if p in out and out[p][1] == fact[1]}
+    shown = sorted(apart)
     for period, fact in whole.items():
-        if period not in out and fills(period):
+        if period in out:
+            continue
+        at = bisect.bisect(shown, period)
+        between = 0 < at < len(shown) and not apart[shown[at - 1]] and not apart[shown[at]]
+        if between or period > newest or not any(apart.values()):
             out[period], source[period] = fact, GROUP_ALONE
     return out, source
 
