@@ -29,7 +29,7 @@ def _with(cross: dict | None):
 
 
 FULL = {"fields": [
-    {"field": "prices", "need": "prices.wrds_diff", "second_source": "WRDS (CRSP and Compustat)",
+    {"field": "prices", "need": "prices.wrds_diff", "second_source": "Alpaca",
      "as_of": "2026-10-31", "checked": "20 sessions", "differs": 1, "worst": "0.012%",
      "dataset": "wrds/prices", "calls": 3, "remaining": 47},
     {"field": "interest rates", "need": "macro.dgs10", "second_source": None,
@@ -60,26 +60,35 @@ def test_the_collector_names_the_two_fields_avo_chose_and_no_others():
 
 
 def test_the_prices_check_still_cannot_be_queued_but_not_for_a_duo_push():
-    """The finding of this step: A17-B lets a press ask the live source, and the one field that has a second
-    source cannot use it. #1361 dropped the Duo gate -- no WRDS dataset is ``attended`` any more -- but the
-    comparison is written by the monthly snapshot step, which still runs from a terminal on the server. So the
-    card shows that command and names no dataset, rather than offering a button that queues a run the hourly
-    pass cannot finish; and the reason it gives no longer claims a Duo push."""
+    """The whole prices build writes the comparison, so the row offers no run of its own. It no longer says that a
+    terminal is needed or that the queue cannot finish it: the queue ran the fetch and the build on 26 Dec (#3079)."""
     row = newdata.cross_check(NOW, {}, {})["fields"][0]
     assert row["dataset"] is None and row["attended"] is False
-    assert "terminal" in row["cannot_queue"] and "queue cannot finish it" in row["cannot_queue"]
-    assert "Duo" not in row["cannot_queue"] and "attended" not in row["cannot_queue"]
-    assert row["command"] == newdata.ATTENDED_COMMANDS["wrds/prices"]
+    assert row["cannot_queue"] is None and row["command"] is None
 
 
 def test_the_prices_row_reads_the_newest_comparison_report(monkeypatch):
     monkeypatch.setattr(newdata, "_diff_rows", lambda: [
-        {"comparison": "crsp_vs_alpaca", "as_of": date(2026, 10, 31), "sessions": 20, "securities": 5,
-         "close_differs": 1, "max_close_diff": 0.00012, "return_differs": 0, "max_return_diff": None}])
+        {"comparison": "compustat_vs_alpaca", "as_of": date(2026, 11, 2), "last_session": date(2026, 10, 31),
+         "sessions": 20, "securities": 5, "close_differs": 1, "max_close_diff": 0.00012, "return_differs": 0, "max_return_diff": None}])
     row = newdata.cross_check(NOW, {}, {"wrds": 3})["fields"][0]
     assert row["as_of"] == "2026-10-31" and row["differs"] == 1
     assert "20 sessions" in row["checked"] and row["second_source"]
     assert row["remaining"] is None                  # WRDS publishes no day quota: no cap, nothing remaining
+
+
+def test_the_prices_row_shows_the_shown_closes_and_the_last_day_compared():
+    """#3079: from a stored report with both comparisons. CRSP ends in 2025, and the boards show Compustat."""
+    from revenuechaser.module_settings.tests.test_newdata_prices import _prices_file
+    source_day = date(2026, 12, 26)
+    _prices_file(report=[
+        {"comparison": "crsp_vs_alpaca", "as_of": source_day, "last_session": date(2025, 12, 31), "securities": 9,
+         "sessions": 900, "close_differs": 20},
+        {"comparison": "compustat_vs_alpaca", "as_of": source_day, "last_session": date(2026, 12, 24),
+         "securities": 11, "sessions": 1100, "close_differs": 7}])
+    row = newdata.cross_check(NOW, {}, {})["fields"][0]
+    assert (row["as_of"], row["differs"], row["second_source"]) == ("2026-12-24", 7, "Alpaca")
+    assert "1,100 sessions of 11 names" in row["checked"]
 
 
 def test_the_prices_row_with_no_report_says_it_has_not_run(monkeypatch):

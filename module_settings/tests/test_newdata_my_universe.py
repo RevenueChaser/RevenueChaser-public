@@ -32,6 +32,8 @@ def test_without_a_spine_the_card_still_states_the_rules_the_next_build_applies(
     assert card["built"] is False and card["total"] is None
     assert "tier A or D" in card["rule_text"]["stocks"]
     assert "$100M" in card["rule_text"]["etfs"] and "$10M" in card["rule_text"]["etfs"]
+    assert "whatever the AUM" in card["rule_text"]["etfs"] and "no AUM" not in card["rule_text"]["etfs"]    # #3073
+    assert "$80M" in card["rule_text"]["etfs"] and "$8M" in card["rule_text"]["etfs"]
     text = _text(card)
     assert "has not built the list yet" in text and "$100M" in text
 

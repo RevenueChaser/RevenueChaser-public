@@ -80,5 +80,5 @@ def freeze_result(result: dict, *, run_id: str | None = None, now=None) -> ledge
     """Freeze a finished AG scan when the rule allows it; the outcome is also a job note."""
     return ledger.freeze_board(
         SOURCE, LABEL, result, rows_key="cards", to_rows=picks, model_version=model_version(),
-        run_id=run_id, now=now, check_spy=False, payload_check=_score_error_problem,
+        run_id=run_id, now=now, payload_check=_score_error_problem,
         anchor=_make_anchor(result))

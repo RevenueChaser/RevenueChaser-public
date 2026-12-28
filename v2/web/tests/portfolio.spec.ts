@@ -5,21 +5,9 @@ import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
-const sample = readFileSync(join(import.meta.dirname, '..', 'src', 'portfolio', 'portfolio.sample.json'), 'utf8');
+import { CSP } from './csp';
 
-/** `v2/door/app.py` `_csp()` with no Grafana origin. */
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "connect-src 'self'",
-  "frame-src 'none'",
-  "frame-ancestors 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join('; ');
+const sample = readFileSync(join(import.meta.dirname, '..', 'src', 'portfolio', 'portfolio.sample.json'), 'utf8');
 
 const SHOTS = process.env.RC_SHOTS_DIR ?? join(import.meta.dirname, '..', 'shots');
 

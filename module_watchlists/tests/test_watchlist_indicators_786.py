@@ -77,11 +77,6 @@ def test_the_volume_weighted_average_needs_volume_on_every_session():
     assert ind.vwma([Bar(close=10, volume=1), Bar(close=20, volume=None)], 2) is None
 
 
-def test_the_ichimoku_base_is_the_midpoint_of_the_range():
-    rows = [Bar(close=c, high=c + 1, low=c - 1) for c in range(1, 27)]
-    assert ind.ichimoku_base(rows, 26) == pytest.approx(((26 + 1) + (1 - 1)) / 2)
-
-
 # ── oscillators ──────────────────────────────────────────────────────────────
 
 def test_rsi_of_an_unbroken_rise_is_a_hundred_and_of_an_unbroken_fall_is_zero():
@@ -132,8 +127,38 @@ def test_the_ultimate_oscillator_stays_inside_its_range():
 
 
 def test_bull_bear_power_is_positive_when_the_session_sits_above_the_average():
-    assert ind.bull_bear_power(rising(40)) > 0
-    assert ind.bull_bear_power(falling(40)) < 0
+    bull, bear = ind.bull_bear_power(rising(40))
+    assert bull > bear > 0
+    bull, bear = ind.bull_bear_power(falling(40))
+    assert bear < bull < 0
+
+
+def test_adx_is_full_on_an_unbroken_trend_and_nothing_on_a_flat_series():
+    plus, minus, strength, before = ind.adx(rising(60))
+    assert plus > 0 and minus == 0 and (strength, before) == pytest.approx((100, 100))
+    plus, minus, strength, before = ind.adx(falling(60))
+    assert plus == 0 and minus > 0 and (strength, before) == pytest.approx((100, 100))
+    assert ind.adx(bars([5.0] * 60, spread=0.01)) == (0, 0, 0, 0)
+    assert ind.adx(rising(28)) is None
+
+
+def test_adx_is_wilders_smoothing_of_the_directional_index():
+    """Against the written-out method: means over 14 sessions first, then 13 parts old and one part new."""
+    rows = bars([100 + 10 * math.sin(i / 3) + i / 5 for i in range(60)], spread=0.01)
+    moves = []
+    for a, b in zip(rows, rows[1:]):
+        up, down = b.high - a.high, a.low - b.low
+        moves.append((up if up > max(down, 0) else 0, down if down > max(up, 0) else 0,
+                      max(b.high - b.low, abs(b.high - a.close), abs(b.low - a.close))))
+    means = [sum(m[i] for m in moves[:14]) / 14 for i in range(3)]
+    dx = [100 * abs(means[0] - means[1]) / (means[0] + means[1])]
+    for move in moves[14:]:
+        means = [(mean * 13 + new) / 14 for mean, new in zip(means, move)]
+        dx.append(100 * abs(means[0] - means[1]) / (means[0] + means[1]))
+    line = [sum(dx[:14]) / 14]
+    for value in dx[14:]:
+        line.append((line[-1] * 13 + value) / 14)
+    assert ind.adx(rows) == pytest.approx((100 * means[0] / means[2], 100 * means[1] / means[2], line[-1], line[-2]))
 
 
 def test_the_macd_histogram_is_positive_while_the_rise_is_quickening():
@@ -162,7 +187,7 @@ def test_the_macd_histogram_uses_one_running_line_and_its_ema_signal():
 
 
 @pytest.mark.parametrize("fn", [ind.cci, ind.awesome, ind.stochastic, ind.williams_r, ind.ultimate,
-                                ind.bull_bear_power])
+                                ind.bull_bear_power, ind.adx])
 def test_an_oscillator_without_highs_and_lows_is_none(fn):
     assert fn([Bar(close=float(i)) for i in range(60)]) is None
 
@@ -173,14 +198,22 @@ def test_the_moving_averages_vote_buy_on_a_long_rise():
     votes = ind.ma_votes(rising(400))
     assert len(votes) == 15
     assert -1 not in votes
-    # Hull MA has no lag on a straight line, so it sits on the price and abstains; every other average votes buy.
-    assert votes.count(1) >= 14
+    # Hull MA has no lag on a straight line, so it sits on the price and abstains; the cloud is always neutral.
+    assert votes.count(1) >= 13
 
 
 def test_the_moving_averages_vote_sell_on_a_long_fall():
     votes = ind.ma_votes(falling(400, start=600.0))
     assert 1 not in votes
-    assert votes.count(-1) >= 14
+    assert votes.count(-1) >= 13
+
+
+def test_the_ichimoku_cloud_counts_as_a_neutral_vote_from_its_52nd_session(monkeypatch):
+    """#3165: neutral for every stock, as on TradingView's own screen. The other averages are left out here."""
+    for name in ("sma", "ema", "vwma", "hull"):
+        monkeypatch.setattr(ind, name, lambda *a: None)
+    assert ind.ma_votes(rising(52)) == ind.ma_votes(falling(52)) == [0]
+    assert ind.ma_votes(rising(51)) == []
 
 
 def test_an_average_the_series_is_too_short_for_does_not_vote():
@@ -189,11 +222,11 @@ def test_an_average_the_series_is_too_short_for_does_not_vote():
 
 def test_a_long_rise_rates_a_strong_buy_and_a_long_fall_a_strong_sell():
     up = ind.ratings(rising(400))
-    assert up["ma"] >= 0.9
+    assert up["ma"] >= 0.8
     assert up["ma_label"] == "strong_buy"
     assert up["tech"] > 0
     down = ind.ratings(falling(400, start=600.0))
-    assert down["ma"] <= -0.9
+    assert down["ma"] <= -0.8
     assert down["ma_label"] == "strong_sell"
     assert down["tech"] < 0
 
@@ -213,9 +246,50 @@ def test_the_oscillators_never_cast_more_than_eleven_votes():
     assert len(ind.os_votes(rising(400))) == 11
 
 
-def test_the_trend_strength_oscillator_never_votes_a_direction():
-    # ADX is counted but always neutral, so an all-buy series cannot score a flat 1 on the oscillators.
-    assert ind.ratings(rising(400))["os"] < 1
+OSCILLATORS = ("rsi", "cci", "williams_r", "stochastic", "awesome", "momentum", "macd_histogram", "stoch_rsi",
+               "bull_bear_power", "adx", "ultimate")
+
+
+@pytest.mark.parametrize("name, trend, readings, vote", [
+    # #3057: overbought and still rising is no sell (CSCO, 24 Dec 2026: RSI 74.9, then 76.5), falling is one
+    ("rsi", rising, [74.9, 76.5], 0), ("rsi", rising, [76.5, 74.9], -1),
+    ("rsi", falling, [25.0, 27.0], 1), ("rsi", falling, [27.0, 25.0], 0),
+    ("cci", rising, [120.0, 150.0], 0), ("cci", rising, [150.0, 120.0], -1),
+    ("cci", falling, [-150.0, -120.0], 1), ("cci", falling, [-120.0, -150.0], 0),
+    ("williams_r", rising, [-15.0, -5.0], 0), ("williams_r", rising, [-5.0, -15.0], -1),
+    ("williams_r", falling, [-95.0, -85.0], 1), ("williams_r", falling, [-85.0, -95.0], 0),
+    # %K against its three-session mean, both beyond the edge
+    ("stochastic", rising, [95.0, 90.0, 85.0], -1), ("stochastic", rising, [82.0, 85.0, 95.0], 0),
+    ("stochastic", rising, [81.0, 60.0, 85.0], 0),
+    ("stochastic", falling, [5.0, 10.0, 15.0], 1), ("stochastic", falling, [15.0, 10.0, 5.0], 0),
+    # the same, and only against the trend
+    ("stoch_rsi", rising, [95.0, 90.0, 85.0], -1), ("stoch_rsi", falling, [95.0, 90.0, 85.0], 0),
+    ("stoch_rsi", falling, [5.0, 10.0, 15.0], 1), ("stoch_rsi", rising, [5.0, 10.0, 15.0], 0),
+    # a cross of zero, or a turn on its own side of it
+    ("awesome", rising, [-2.0, -1.0, 0.5], 1), ("awesome", rising, [3.0, 2.0, 2.5], 1),
+    ("awesome", rising, [1.0, 2.0, 3.0], 0), ("awesome", falling, [2.0, 1.0, -0.5], -1),
+    ("awesome", falling, [-3.0, -2.0, -2.5], -1), ("awesome", falling, [-1.0, -2.0, -3.0], 0),
+    ("momentum", rising, [3.0, 2.0], -1), ("momentum", falling, [-3.0, -2.0], 1), ("momentum", rising, [2.0, 2.0], 0),
+    # (bull, bear)
+    ("bull_bear_power", rising, [(5.0, -2.0), (5.0, -1.0)], 1),
+    ("bull_bear_power", rising, [(5.0, -1.0), (5.0, -2.0)], 0),
+    ("bull_bear_power", falling, [(2.0, -5.0), (1.0, -5.0)], -1),
+    ("bull_bear_power", rising, [(2.0, -5.0), (1.0, -5.0)], 0),
+    # (+DI, -DI, ADX, ADX before): the direction counts while the trend is there and growing
+    ("adx", rising, [(30.0, 10.0, 25.0, 22.0)], 1), ("adx", falling, [(10.0, 30.0, 25.0, 22.0)], -1),
+    ("adx", falling, [(10.0, 30.0, 22.0, 25.0)], 0), ("adx", rising, [(30.0, 10.0, 18.0, 15.0)], 0),
+])
+def test_each_oscillator_votes_by_tradingviews_rule(monkeypatch, name, trend, readings, vote):
+    """One oscillator reads ``readings`` on the last sessions, the newest last; the others do not vote."""
+    rows = trend(60)
+    for other in OSCILLATORS:
+        monkeypatch.setattr(ind, other, lambda series: None, raising=False)
+    monkeypatch.setattr(ind, name, lambda series: readings[len(series) - len(rows) - 1])
+    assert ind.os_votes(rows) == [vote]
+
+
+def test_an_oscillator_without_its_session_before_does_not_vote():
+    assert len(ind.os_votes(rising(15))) < len(ind.os_votes(rising(16)))
 
 
 # ── performance ──────────────────────────────────────────────────────────────

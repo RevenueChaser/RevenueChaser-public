@@ -1,7 +1,6 @@
 """#205: a scan never falls back to the demo fixture; it reports why it has no data.
 
-Parametrised over Fundamentals and Swing, which share ``screen_common.load_bars`` (D01 since C12, #383 R3) and the
-SPY fallback ``load_ohlc``.
+Parametrised over Fundamentals and Swing, which share ``screen_common.load_bars`` (D01 since C12, #383 R3).
 """
 from __future__ import annotations
 
@@ -115,7 +114,7 @@ def test_the_page_script_keeps_the_server_side_no_data_message_DF111(render, cou
     """DF111 under node: with no candidates render() leaves the server's no-data message alone."""
     from revenuechaser.core.tests.board_js import run_board_js
     html = render({"no_data": True, "no_data_message": "No universe stored.",
-                   "no_data_reason": "", "candidates": [], "data_quality": {"spy_stale": False}})
+                   "no_data_reason": "", "candidates": [], "data_quality": {}})
     assert "No universe stored." in html
     out = run_board_js(html, 'console.log(JSON.stringify({g: (_els["grid"]||{innerHTML:""}).innerHTML, '
                              'c: (_els["count"]||{textContent:"(untouched)"}).textContent}))', tmp_path)

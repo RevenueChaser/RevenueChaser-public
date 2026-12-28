@@ -138,6 +138,7 @@ DROP_FOLLOWERS: dict[str, frozenset[str]] = {
     "CADENCE": frozenset({"bank"}),
     "APPLE": frozenset({"hospitality"}),
     "EATON": frozenset({"vance"}),
+    "SAMSUNG": frozenset({"shipyard"}),      # Samsung Heavy Industries, not Samsung Electronics (#2999)
 }
 
 # The next word is a capitalised word of the *same* company's name, so the hit stands ("Amazon Web Services",
@@ -283,6 +284,15 @@ GENERIC_PARTIES: frozenset[str] = frozenset({
 })
 
 
+# A bare name that a listed company shares by its spelling only (#2999, each read against its filing): COPASA is a
+# Brazilian water company and not Copa Holdings (CPA), "Rafael" is the Israeli defence company and not Rafael Holdings
+# (RFL). The rule for all one-word names would lose far more than it repairs: of 86 such names on the live board these
+# are the wrong ones. Compared after ``strict`` with its spaces, so "Viking Holdings" and "Copa S.A." still resolve.
+OTHER_COMPANY: frozenset[str] = frozenset({
+    "CAPSTONE", "COPASA", "ESCO", "EVEREST", "HACKETT", "HELLO", "KUNPENG", "RAFAEL", "STEMCELL", "TITAN", "VIKING",
+})
+
+
 def _key(name: str) -> str:
     return normalize(name).replace(" ", "")
 
@@ -416,9 +426,9 @@ def spine_candidate(name: str) -> bool:
 
     Two shapes made four of the census's five wrong tickers: a kind of counterparty rather than a company
     ("employers" -> EIG, because "Employers Holdings Inc" is listed), and a name written with no capital letter at
-    all, which a filer does not do for a company it names.
+    all, which a filer does not do for a company it names. A name of ``OTHER_COMPANY`` is a company, not the listed one.
     """
-    if not (name or "").strip():
+    if not (name or "").strip() or strict(name) in OTHER_COMPANY:
         return False
     if not any(w[:1].isupper() for w in re.findall(r"[A-Za-z][A-Za-z0-9&.]*", _fold(name))):
         return False

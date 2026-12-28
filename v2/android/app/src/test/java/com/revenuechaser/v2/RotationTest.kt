@@ -9,6 +9,7 @@ import com.revenuechaser.v2.ui.Dest
 import com.revenuechaser.v2.ui.ROTATION_EXTRAS_PATH
 import com.revenuechaser.v2.ui.ROTATION_HEAT_PATH
 import com.revenuechaser.v2.ui.ROTATION_PATH
+import com.revenuechaser.v2.ui.RotAnswer
 import com.revenuechaser.v2.ui.RotBox
 import com.revenuechaser.v2.ui.RotFrame
 import com.revenuechaser.v2.ui.RotHeatView
@@ -42,9 +43,14 @@ import com.revenuechaser.v2.ui.rotTrailPath
 import com.revenuechaser.v2.ui.rotTrailPaths
 import com.revenuechaser.v2.ui.rotView
 import com.revenuechaser.v2.ui.rotZoom
+import com.revenuechaser.v2.ui.str
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -66,6 +72,17 @@ import java.io.File
 private val SAMPLE: JsonObject by lazy { Json.parseToJsonElement(File("../../web/src/rotation/rotation.sample.json").readText()).jsonObject }
 private fun body(key: String) = SAMPLE.obj(key)!!.toString().encodeToByteArray()
 fun rotAnswer() = parseRotation(body("board"))
+/** The same week for a store without one of its weeks: SEDD's path has a hole, and the board says so (#3068). */
+const val ROT_GAP_NOTE = "The board stores 12 of the last 13 weekly points; a longer trail draws only those."
+fun rotAnswerWithAGap(): RotAnswer {
+    val board = SAMPLE.obj("board")!!
+    val rows = board.getValue("rows").jsonArray.map { it.jsonObject }.map { row ->
+        if (row.str("ticker") != "SEDD") return@map row
+        val points = row.getValue("points").jsonArray.mapIndexed { i, p -> if (i == 9) JsonNull else p }
+        JsonObject(row + mapOf("points" to JsonArray(points), "weeks_at_least" to JsonPrimitive(true)))
+    }
+    return parseRotation(JsonObject(board + mapOf("rows" to JsonArray(rows), "trail_note" to JsonPrimitive(ROT_GAP_NOTE))).toString().encodeToByteArray())
+}
 fun rotExtras() = parseRotExtras(body("extras"))
 fun rotHeat() = parseRotHeat(body("heatmap"))
 fun rotTrail() = RotTrail(SAMPLE.obj("trail")!!)
@@ -161,6 +178,13 @@ class RotationTest {
         )
         assertEquals("improving for 1 wk · vs SPY 4w — · 12w —", rotDotWords(board.byTicker.getValue("SEII")).last())
         assertEquals(listOf(4, 8, 13), listOf(4, 8, 13).map { rotPaths(board, home.copy(weeks = it)).first().points.size })
+    }
+
+    /** #3068: the count stopped at a week that is not stored, so the run may be longer. */
+    @Test fun aRunThatEndsAtAMissingWeekIsAtLeastSoLong() {
+        val fund = rotAnswerWithAGap().board!!.byTicker.getValue("SEDD")
+        assertEquals("leading for at least 2 wk", rotDotWords(fund)[2].substringBefore(" ·"))
+        assertEquals("leading for 2 wk", rotDotWords(board.byTicker.getValue("SEDD"))[2].substringBefore(" ·"))
     }
 
     @Test fun theTrailHasADotAWeek() {

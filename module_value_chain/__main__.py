@@ -17,9 +17,10 @@ dashboard, the one writer: the task posts ``/run/module_value_chain`` with the `
 ``EXIT_NOT_READY`` and asks for nothing.
 
 ``--floor`` (USD millions) and ``--tickers`` choose the names (#108 S0). Without either, the Fetch covers the
-whole classification universe. WARNING: the command with a selection makes SEC requests
-for those names (``--floor 50`` adds about 900 filers) and rebuilds the Value Chain edges; run it only with the
-user's typed words, never under the standing permission.
+whole classification universe. On the SEC layer, which the board reads today, ``--fetch`` prints how many of those names
+have a stored filing: it asks SEC for nothing and writes nothing. Off the layer it downloads the missing filings from
+SEC (``--floor 50`` adds about 900 filers), which needs the user's typed words. It never rebuilds the links: the board's
+own Fetch, ``--nightly`` and ``--reslice-apply`` do.
 """
 from __future__ import annotations
 
@@ -94,7 +95,8 @@ def _selection(args) -> list[str] | None:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Value Chain corpus")
     p.add_argument("--fetch", action="store_true",
-                   help="fetch the corpus for the (classification) universe")
+                   help="count the names with a stored filing on the SEC layer; off it, download the missing filings "
+                        "(rebuilds no links)")
     p.add_argument("--limit", type=int, default=None, help="cap tickers")
     p.add_argument("--force", action="store_true",
                    help="re-check recorded misses and re-slice stored filings from their stored "
@@ -113,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", default=str(config.OUTPUT_DIR / "research" / "185"),
                    help="report directory (--reslice-dry-run / --reslice-apply)")
     pick = p.add_mutually_exclusive_group()
-    warn = " Makes SEC requests for these names and rebuilds the Value Chain edges."
+    warn = " For --fetch: makes SEC requests for these names only off the SEC layer, and rebuilds no links."
     pick.add_argument("--floor", type=_floor, default=None, metavar="M",
                       help="operating names with a market cap >= M USD millions (default: no floor, Tiers A and B)."
                            + warn)

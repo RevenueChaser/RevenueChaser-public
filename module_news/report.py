@@ -260,14 +260,14 @@ def earnings_words(rows: list[dict], mark: float | None, now: float) -> dict:
     the running week on weekdays since avo's choice B, 7 Dec 2026, the coming one at the weekend).
 
     An empty week and an empty watch list are not the same answer, so each says its own thing; the note carries
-    the day the weekly pass last ran, because a tab that is simply stale must not read as a quiet week.
+    the day the pass last ran, because a tab that is simply stale must not read as a quiet week.
     """
     monday, friday = earnings.week(now)
     which = "This week" if earnings.is_this_week(now) else "Next week"
     span = (f"{monday.day}–{friday.day} {MONTHS[friday.month - 1]}" if monday.month == friday.month
             else f"{monday.day} {MONTHS[monday.month - 1]} – {friday.day} {MONTHS[friday.month - 1]}")
     refreshed = (f"last refresh {day_label(local_day(mark))} {hm(mark)}" if mark
-                 else "not built yet; the Sunday pass has not run")
+                 else "not built yet; no News Fetch has run")
     days = [(monday + timedelta(days=i), [r for r in rows if earnings.day_of(r) == monday + timedelta(days=i)])
             for i in range(earnings.TRADING_DAYS)]
     return {"title": f"{which} · {span}",
@@ -1228,8 +1228,8 @@ HELP_BODY = (
     "does not filter this tab. A name here is the calendar's own; it is not yet a ticker in the store.</p>"
     "<p><b>Earnings</b> is this week, Monday to Friday (on Saturday and Sunday the coming week): the report day "
     "of every name on your watch lists, from the Alpha Vantage earnings calendar the market store already holds. "
-    "It is <b>your watch lists only</b>, and it is refreshed <b>with every News Fetch</b> (hourly) and by the "
-    "Sunday 09:00 pass; the line under the heading says when it last ran. <b>Before open</b> and <b>After close</b> "
+    "It is <b>your watch lists only</b>, and it is refreshed <b>with every News Fetch</b> (hourly); "
+    "the line under the heading says when it last ran. <b>Before open</b> and <b>After close</b> "
     "are the calendar's own words; a company whose time is not published says so.</p>"
     "<p>Market headlines land on the page within seconds of arriving; stock headlines come every 5 minutes. "
     "Under each lane's heading stands that lane's <b>own</b> last data time: the clock at the top of the page is "
@@ -1237,8 +1237,10 @@ HELP_BODY = (
     "<p><b>News for one stock</b>: pick a stock from My Universe and press <b>Get headlines</b> to ask IBKR for "
     "that name's Dow Jones and Briefing headlines of the last 7 days (at most 300) and store them; if IBKR does "
     "not answer, the last stored headlines are shown. Under them stands the name's newest <b>earnings call</b> "
-    "read: the guide and its direction, what the guide leaves out, one-offs, segment and KPI results, questions "
-    "left unanswered, analyst figures, capital actions, management changes and dated promises. Every item carries "
+    "read: the guide, what it leaves out, the three main numbers against last year, the reason management gives, the "
+    "risks it names, questions left unanswered, the analysts' hard questions, management changes and dated promises; "
+    "a call read under an older prompt keeps its older parts. A part that is not there was not found or is not shown "
+    "(the foot names what is not shown), which does not mean the call had none. Every item carries "
     "its source chip (R = a release paragraph, T = a call turn); tap it for the exact quote. A guide stated only on "
     "the call is marked <b>call only</b>; a range is shown whole, in the quote's own words when only one number "
     "was kept; a KPI's beat or miss is shown only when the quote says what it is compared with. Only reads whose "

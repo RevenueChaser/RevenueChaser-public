@@ -45,6 +45,7 @@ describe('the Alerts screen', () => {
     const armed = within(await screen.findByRole('region', { name: 'Armed' }));
     await waitFor(() => expect(armed.getByText('1.2%')).toBeTruthy());
     expect(armed.getByText('at or above 150.00')).toBeTruthy();
+    expect(armed.getAllByText(/^last quote /).length).toBeGreaterThan(0); // the quote's time, not the last trade's
     expect(armed.getByText(/not watched: 200 No security/)).toBeTruthy();
     expect(screen.getByText('2 of 3 alerts watched live until 22:00, 1 not.')).toBeTruthy();
     const fired = within(screen.getByRole('region', { name: 'Messages' }));
