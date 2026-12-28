@@ -146,6 +146,10 @@ class Refused(base.SourceError):
     ConnectError finished on the next request, #1634)."""
 
 
+class SearchRefused(Refused):
+    """The year's search itself was refused twice: the run knows nothing about new filings (#3195)."""
+
+
 class Session:
     """One eFD session through the proxy: the agreement accepted once, every request paced and counted."""
 
@@ -241,7 +245,15 @@ class SenatePtr:
         """Search the year and ask its electronic PTRs not yet stored (at most ``limit``); the search's raw file
         when the year has something new to type, else None."""
         s = self._session(ctx)
-        rows = s.search(year)
+        try:
+            rows = s.search(year)
+        except Refused:
+            ctx.sleep(REFUSED_WAIT_S)
+            s.agreed = False
+            try:
+                rows = s.search(year)
+            except Refused as e:
+                raise SearchRefused(str(e), status=e.status, transport=e.transport) from e
         raw = search_path(year)
         body = json.dumps(rows).encode()
         changed = not raw.exists() or base.read_raw(raw) != body
@@ -268,12 +280,15 @@ class SenatePtr:
 
     def _ask(self, ctx: base.RunContext, years, limit: int | None) -> list[Path]:
         """The years' raw files with something new, in order; a second refusal stops the asking and keeps what the
-        run stored, so the next run goes on from there instead of failing with nothing typed."""
+        run stored, so the next run goes on from there instead of failing with nothing typed. A refused search with
+        nothing stored before it fails the run: it is not a check that found nothing (#3195)."""
         out = []
         for year in years:
             try:
                 raw = self._year(ctx, year, limit)
             except Refused as e:
+                if isinstance(e, SearchRefused) and not out:
+                    raise
                 ctx.notes.append(f"senate {year}: refused twice ({e}); the rest waits for the next run")
                 ctx.pending[NAME + ":more"] = True
                 if search_path(year).exists():

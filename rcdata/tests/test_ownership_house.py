@@ -195,3 +195,11 @@ def test_a_2020_report_keeps_its_sells_beside_its_buys_and_reads_its_mixed_case_
 def test_a_bracketed_word_is_no_ticker(word):
     """#1635: the font's lower-case letters are a, g, l, o, s and u only; any other, or no capital, is a word."""
     assert not house._TICKER.findall(f"Some Fund {word}")
+
+
+def test_a_year_without_its_index_is_a_failed_check_except_in_january(src):
+    """#3195: a moved index ended the run ``unchanged``, so a dead source read as a quiet one."""
+    _run("2026-11-20")
+    assert _run("2027-01-04")["result"] != "failed"               # the Clerk has not published 2027 yet
+    row = _run("2027-02-01")
+    assert row["result"] == "failed" and "no index for 2027" in row["note"]

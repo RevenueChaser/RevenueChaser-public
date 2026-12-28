@@ -282,12 +282,14 @@ class HousePtr:
         self._pacer(ctx).wait()
         return base.http_get(ctx, PROVIDER, url, accept=(404,))
 
-    def _year(self, ctx: base.RunContext, year: int, limit: int | None) -> Path | None:
+    def _year(self, ctx: base.RunContext, year: int, limit: int | None, *, may_miss: bool = True) -> Path | None:
         """Read the year's index and ask its PTRs not yet stored (at most ``limit``); the index's raw file when the
-        year has something new to type, else None."""
+        year has something new to type, else None. Without ``may_miss`` a year with no index is a failed run (#3195)."""
         url = BASE + INDEX_PATH.format(year=year)
         r = self._get(ctx, url)
         if r.status_code == 404:
+            if not may_miss:
+                raise base.SourceError(f"house: no index for {year} (HTTP 404)", status=404)
             return None
         filings = parse_index(r.content)                  # refuse a foreign answer before it is kept
         raw = index_path(year)
@@ -317,7 +319,9 @@ class HousePtr:
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         years = [as_of.year - 1, as_of.year] if as_of.month == 1 else [as_of.year]
-        return [raw for year in years if (raw := self._year(ctx, year, MAX_PDFS)) is not None]
+        # Only a January may lack its own year's index: the Clerk has not published it yet.
+        return [raw for year in years
+                if (raw := self._year(ctx, year, MAX_PDFS, may_miss=as_of.month == 1 and year == as_of.year)) is not None]
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
         """Every year of the range is typed again from its raw files, new or not: a parser change reaches the
