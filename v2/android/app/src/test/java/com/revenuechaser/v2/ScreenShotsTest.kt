@@ -1591,12 +1591,12 @@ class ScreenShotsTest {
     }
 
     @Test fun sec13fGroup() {
-        f13Tab(F13Place("Investors", group = true), "TOP HOLDINGS: VALUE")
+        f13Tab(F13Place("Investors", group = true), "Top holdings: value")
         capture()
     }
 
     @Test fun sec13fGroupFlow() {
-        f13Tab(F13Place("Investors", group = true), "NET ($)")
+        f13Tab(F13Place("Investors", group = true), "Net ($)")
         capture()
     }
 
@@ -1629,7 +1629,7 @@ class ScreenShotsTest {
 
     @Test fun sec13fDetailBreaks() {
         shot { F13Sheet("CASK") }
-        compose.onNodeWithText("5% OWNERS (13D / 13G)").performScrollTo()
+        compose.onNodeWithText("5% owners (13D / 13G)").performScrollTo()
         capture()
     }
 

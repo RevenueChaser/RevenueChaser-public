@@ -63,7 +63,7 @@ internal fun SheetTitle(text: String) {
     val c = LocalRc.current
     Text(
         text.replaceFirstChar { it.uppercase() }, color = c.bright, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp).layout { part, room ->
+        modifier = Modifier.padding(vertical = 8.dp).layout { part, room ->
             val side = 12.dp.roundToPx()
             val wide = room.maxWidth + 2 * side
             val band = part.measure(room.copy(minWidth = wide, maxWidth = wide))

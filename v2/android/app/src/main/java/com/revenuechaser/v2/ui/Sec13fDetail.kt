@@ -132,7 +132,7 @@ private fun compact(v: Double): String {
     return fixed(scaled, if (scaled == Math.rint(scaled) || abs(scaled) >= 100) 0 else 1) + suffix
 }
 
-/** Over a drawing: no band, because two drawings can stand beside each other. */
+/** Over a drawing, or the first line of a card that has its title: no band, because two drawings can stand beside each other. */
 @Composable
 internal fun ChartTitle(text: String) = Text(text, color = LocalRc.current.bright, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
 

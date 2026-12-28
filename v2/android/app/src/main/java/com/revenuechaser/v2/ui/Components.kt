@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -74,17 +75,15 @@ fun RcRangeBar(low: Double, high: Double, value: Double?, lowLabel: String, high
     }
 }
 
-/** Header strip (contract §7): a 3 dp tick · TITLE · scope after a dot · spacer · a count badge. */
+/** Header strip (contract §7): the title · scope after a dot, smaller · a count badge. */
 @Composable
-fun RcPanelHeader(title: String, scope: String, count: Int?) {
+fun RcPanelHeader(title: String, scope: String?, count: Int?) {
     val c = LocalRc.current
-    Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(3.dp).height(14.dp).background(c.accent))
-        Spacer(Modifier.width(8.dp))
-        Text(
-            "${title.uppercase()} · ${scope.uppercase()}", color = c.bright, fontSize = 12.5.sp,
-            fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        RcTitle(title, if (scope == null) Modifier.weight(1f) else Modifier.alignByBaseline(), maxLines = if (scope == null) 2 else 1)
+        if (scope != null) Text(
+            " · $scope", color = c.muted, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).alignByBaseline(),
         )
         if (count != null) {
             Box(Modifier.clip(RoundedCornerShape(999.dp)).background(c.accentSoft).padding(horizontal = 8.dp, vertical = 2.dp)) {

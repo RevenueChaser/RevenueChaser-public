@@ -131,7 +131,7 @@ fun FinancialsScreen(
         }
         if (d != null) item {
             CoPanel {
-                Text(if (d.company == d.ticker) d.ticker else "${d.company} ${d.ticker}", color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                RcTitle(if (d.company == d.ticker) d.ticker else "${d.company} ${d.ticker}")
                 CoQuiet(listOfNotNull(d.sub, d.filed?.let { "Statements filed $it" }).joinToString("\n"))
             }
         }
