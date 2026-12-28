@@ -32,6 +32,8 @@ def store(monkeypatch):
     monkeypatch.setattr(read, "earnings_transcript_calls", lambda: [{"ticker": t} for t in s["calls"]])
     monkeypatch.setattr(read, "fiscal_calendar", lambda ts: [s["calendar"]] if "calendar" in s else [])
     monkeypatch.setattr(read, "earnings_report_history", lambda cik: s.get("reported", []))
+    monkeypatch.setattr(read, "earnings_transcript", lambda ts, quarter=None: s.get("turns", []))
+    monkeypatch.setattr(read, "form_release", lambda ciks: s.get("release", []))
     monkeypatch.setattr(universe, "spine_gics", lambda ts: {t: s["spine"][t] for t in ts if t in s["spine"]})
     return s
 
@@ -210,6 +212,20 @@ def test_the_title_dates_the_call_and_an_old_one_says_so(store, newest, day, tit
     store["calendar"] = {"fiscal_year_end_month": 12, "latest_report_date": day, "latest_label": newest}
     store["reported"] = [{"period_end": date(2026, 6, 30), "report_date": date(2026, 8, 5)},
                          {"period_end": date(2026, 9, 30), "report_date": date(2026, 11, 4)}]
+    store["reads"]["1"] = _row("1", _answer(guide_direction={"value": "raise", "source": "R1", "quote": "raises"}))
+    b = call_card.blocks(call_card.card("ACME"))
+    assert (b["title"], [g["t"] for g in b["tags"]]) == (title, tags)
+
+
+@pytest.mark.parametrize("opening, title, tags", [
+    ("Welcome to our third quarter fiscal 2026 call.", "Earnings call 2026Q3 · 8 Dec 2026", ["Raised"]),
+    ("Welcome to our third quarter 2025 call.", "Earnings call 2026Q3 · 3 Dec 2025", ["older call", "Raised"])])
+def test_the_newest_call_stored_under_the_companys_own_quarter_is_not_an_older_one_2719(store, opening, title, tags):
+    """LULU's call of 8 Dec 2026 is stored as 2026Q3 and the calendar calls that quarter 2027Q3."""
+    store["calendar"] = {"fiscal_year_end_month": 1, "latest_report_date": date(2026, 12, 8), "latest_label": "2027Q3"}
+    store["reported"] = [{"period_end": date(2025, 10, 31), "report_date": date(2025, 12, 3)}]
+    store["turns"] = [{"quarter": "2026Q3", "content": opening}]
+    store["release"] = [{"filing_date": date(2026, 12, 8), "text": "ACME Reports Third Quarter Fiscal 2026 Results"}]
     store["reads"]["1"] = _row("1", _answer(guide_direction={"value": "raise", "source": "R1", "quote": "raises"}))
     b = call_card.blocks(call_card.card("ACME"))
     assert (b["title"], [g["t"] for g in b["tags"]]) == (title, tags)
