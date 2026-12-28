@@ -201,6 +201,7 @@
      ]
     ],
     "weeks_in_quadrant": 2,
+    "weeks_at_least": false,
     "differs": ""
    },
    {
@@ -287,6 +288,7 @@
      ]
     ],
     "weeks_in_quadrant": 2,
+    "weeks_at_least": false,
     "differs": ""
    },
    {
@@ -373,6 +375,7 @@
      ]
     ],
     "weeks_in_quadrant": 4,
+    "weeks_at_least": false,
     "differs": ""
    },
    {
@@ -459,6 +462,7 @@
      ]
     ],
     "weeks_in_quadrant": 6,
+    "weeks_at_least": false,
     "differs": ""
    },
    {
@@ -545,6 +549,7 @@
      ]
     ],
     "weeks_in_quadrant": 4,
+    "weeks_at_least": false,
     "differs": ""
    },
    {
@@ -631,6 +636,7 @@
      ]
     ],
     "weeks_in_quadrant": 5,
+    "weeks_at_least": false,
     "differs": ""
    },
    {
@@ -677,6 +683,7 @@
      ]
     ],
     "weeks_in_quadrant": 1,
+    "weeks_at_least": false,
     "differs": ""
    },
    {
@@ -763,6 +770,7 @@
      ]
     ],
     "weeks_in_quadrant": 1,
+    "weeks_at_least": false,
     "differs": "LEADING"
    },
    {
@@ -849,6 +857,7 @@
      ]
     ],
     "weeks_in_quadrant": 1,
+    "weeks_at_least": false,
     "differs": ""
    },
    {
@@ -935,6 +944,7 @@
      ]
     ],
     "weeks_in_quadrant": 2,
+    "weeks_at_least": false,
     "differs": ""
    },
    {
@@ -1021,6 +1031,7 @@
      ]
     ],
     "weeks_in_quadrant": 6,
+    "weeks_at_least": false,
     "differs": ""
    },
    {
@@ -1107,6 +1118,7 @@
      ]
     ],
     "weeks_in_quadrant": 5,
+    "weeks_at_least": false,
     "differs": ""
    },
    {
@@ -1193,6 +1205,7 @@
      ]
     ],
     "weeks_in_quadrant": 5,
+    "weeks_at_least": false,
     "differs": ""
    },
    {
@@ -1279,6 +1292,7 @@
      ]
     ],
     "weeks_in_quadrant": 3,
+    "weeks_at_least": false,
     "differs": ""
    },
    {
@@ -1299,9 +1313,11 @@
     "price": "4.25",
     "points": null,
     "weeks_in_quadrant": null,
+    "weeks_at_least": false,
     "differs": ""
    }
   ],
+  "trail_note": "",
   "macro": {
    "note": "Not on the map: a rate or an index level has no \"beating SPY\". Rates and credit spreads change in basis points, the rest in percent; 1y pct = where the last value sits in its own last year (100 = the year's high).",
    "rows": [

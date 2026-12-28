@@ -131,8 +131,12 @@ fun leapsWhys(source: String): Map<String, LeapsWhy> {
         "unread" to LeapsWhy("Open interest not read", "The next evening's snapshot had the contract without an open interest, so no share is shown."),
     )
 }
+/** The day itself has no open interest, so no later read can give a share: not a late read (#3063). */
+private val NO_OWN_INTEREST = LeapsWhy("No open interest that day", "No open interest for this day from the provider, so no share is shown.")
+private val LeapsContract.noOwnInterest get() = !matched && oi == null
 fun leapsWhy(r: LeapsContract, source: String): LeapsWhy? {
     if (r.matched && r.share != null) return null
+    if (r.noOwnInterest) return NO_OWN_INTEREST
     val all = leapsWhys(source)
     return all[if (!r.matched) r.st else if (r.next == null) "unread" else "noshare"] ?: all.getValue("pending")
 }
@@ -199,17 +203,20 @@ fun leapsListed(d: LeapsSession, p: LeapsPlace, lists: List<WatchList>): LeapsLi
     val of = LeapsCount(rows.distinctBy { it.t }.size, "names")
     val contracts = rows.filterIsInstance<LeapsContract>()
     val strip = if (prints) listOf(LeapsCount(rows.size, "prints"), of) else {
-        val pending = contracts.count { it.st == "pending" }
-        val stale = contracts.count { it.st == "stale" || it.st == "missing" }
+        val pending = contracts.count { !it.noOwnInterest && it.st == "pending" }
+        val noOwn = contracts.count { it.noOwnInterest }
+        val stale = contracts.count { !it.noOwnInterest && (it.st == "stale" || it.st == "missing") }
         listOfNotNull(
             LeapsCount(rows.size, "contracts"), of, LeapsCount(contracts.count { it.matched }, "matched"),
-            if (pending > 0) LeapsCount(pending, "waiting for open interest") else null, LeapsCount(stale, "stale or missing", stale > 0),
+            if (pending > 0) LeapsCount(pending, "waiting for open interest") else null,
+            if (noOwn > 0) LeapsCount(noOwn, "without open interest that day") else null, LeapsCount(stale, "stale or missing", stale > 0),
         )
     }
     return LeapsListed(
         product, product != asked, counts, if (names) contracts.groupBy { it.t }.values.map(::LeapsName) else rows, strip,
         if (prints) "Source: Unusual Whales (ended 6 Dec 2026)" else d.sourceLine,
         if (rows.isNotEmpty()) null
+        else if (prints && d.uw && d.prints.isEmpty()) "No prints are stored for this session."
         else if (p.query.isNotEmpty() || p.list != null) "Nothing matches the search or the list in this group."
         else if (!prints) "No contract in this group for this session."
         else if (d.uw) "No print this large in this group for this session."

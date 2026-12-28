@@ -410,7 +410,7 @@
     ]
    }
   ],
-  "scan_line": "Data: close of 8 Dec · 4 shown of 3,520 scanned · 12 left out for a data gap",
+  "scan_line": "Data: close of 8 Dec · 4 shown of 3,520 stored · 12 left out for a data gap",
   "filters": {
    "board": "swing",
    "earnings_mode": "filter",

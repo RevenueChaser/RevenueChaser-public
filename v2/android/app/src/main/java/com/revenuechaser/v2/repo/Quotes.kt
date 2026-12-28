@@ -47,6 +47,8 @@ data class Feed(
     val tradingDay: Boolean = true,
     /** When today's session ends, epoch seconds: 13:00 in New York on a half day. */
     val closes: Long? = null,
+    /** The two sessions before today, the newest first (`2026-12-23`): a day's change is measured from the one before it. */
+    val prior: Pair<String, String>? = null,
 )
 
 private val QJSON = Json { ignoreUnknownKeys = true }
@@ -118,6 +120,8 @@ object QuoteHub {
                 notLive = notLive,
                 tradingDay = feedObj["trading_day"].prim()?.booleanOrNull != false,
                 closes = feedObj.long("closes"),
+                prior = (feedObj["prior"] as? JsonArray)?.mapNotNull { it.prim()?.takeIf { p -> p.isString }?.content }
+                    ?.takeIf { it.size == 2 }?.let { it[0] to it[1] },
             )
         }
 
@@ -143,7 +147,8 @@ object QuoteHub {
     /** A poll that did not answer 200/204: the feed is away for this screen, said in the feed line. */
     @Synchronized
     fun applyFailure(message: String, state: String = "down") {
-        _feed.value = Feed(state = state, since = "", linesUsed = "", lastError = message, notLive = emptyMap())
+        // The calendar still holds while the door is away, as on the web.
+        _feed.value = _feed.value.copy(state = state, since = "", linesUsed = "", lastError = message, notLive = emptyMap())
         reached.value = true
     }
 

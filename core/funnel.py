@@ -138,7 +138,7 @@ def _day_text(day, today: date | None = None) -> str:
 
 
 def scan_line(steps, data_day, *, today: date | None = None) -> str:
-    """The one uniform line a screener shows (NorthStar N3, RC-public #1834): data day, shown of scanned, and the
+    """The one uniform line a screener shows (NorthStar N3, RC-public #1834): data day, shown of stored names, and the
     names left out for a data gap (every ``drop`` that is not ``by_design``). Read from the stored funnel only, so
     the three counts are the funnel's own; ``""`` when the funnel is empty or invalid."""
     if validate(steps):
@@ -146,5 +146,5 @@ def scan_line(steps, data_day, *, today: date | None = None) -> str:
     gaps = sum(s["count"] for s in steps if s["kind"] == "drop" and not s.get("by_design"))
     day = _day_text(data_day, today) if data_day else ""
     return " · ".join((f"Data: close of {day}" if day else "Data: day unknown",
-                       f"{steps[-1]['count']:,} shown of {steps[0]['count']:,} scanned",
+                       f"{steps[-1]['count']:,} shown of {steps[0]['count']:,} stored",
                        f"{gaps:,} left out for a data gap"))

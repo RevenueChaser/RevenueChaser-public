@@ -227,6 +227,16 @@ def test_the_bars_calendar_reads_the_sessions_and_the_page_size():
     assert cal["page"] == bars.LIMIT and cal["groups"] is True
 
 
+def test_the_bars_calendar_knows_the_holidays_and_the_names_a_day_could_have():
+    """#3064: Christmas read as missing, and a day was measured against today's names."""
+    nd = {"sessions": {"2015-12-31": {"A": 1}, "2016-01-04": {"A": 2}, "2016-01-05": {"A": 2, "E": 1, "-": 4}},
+          "session_starts": {"2015-12-31": {"A": 1}, "2016-01-04": {"A": 1}, "2016-01-05": {"E": 1, "-": 4}}}
+    cal = control._cal_bars(nd, {})
+    assert "2026-12-25" in cal["holidays"] and "2026-12-24" not in cal["holidays"]
+    assert min(cal["holidays"]) >= cal["from"]
+    assert cal["names_possible"] == {"2016-01-04": {"A": 2}, "2016-01-05": {"A": 2, "E": 1}}
+
+
 def test_the_fetch_line_names_its_provider_in_words():
     rows = {d["dataset"]: d for f in _build()["files"] for d in f["datasets"]}
     assert rows["market_series"]["fetch"]["provider"] == screen.PROVIDERS["uw"].name == "Unusual Whales"

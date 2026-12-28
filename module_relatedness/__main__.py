@@ -27,11 +27,12 @@ cutover fills them itself.
 ``--coarse sector`` (#108) builds the coarse level from the 11 Morningstar sectors instead of the agglomerative cut;
 once the live run is a sector run, every later --rebuild-themes / --cutover must pass it too (the default is nmf).
 
-``--score`` is the weekly scoring step (#884; the RC-Relatedness-Score timer, Saturday 07:30), which rescores only when
+``--score`` is the scoring step (#884), run by hand: its Saturday timer went on 27 Dec 2026, because the weekly Sunday
+Fetch scores every pair and saves the same tables. It rescores only when
 the SEC reading service answered something new since the saved payload (avo, 20 Nov 2026). It scores every
 pair of the **stored** profiles, so it calls no writer, downloads nothing and costs nothing, and it takes no
 selection, no ``--cap`` and no ``--limit``. Unlike a Refresh it writes: the company vectors it embeds are cached
-and the peers go to ``relatedness_scores``. A week whose profiles are all older than the saved payload is skipped
+and the peers go to ``relatedness_scores``. A run whose profiles are all older than the saved payload is skipped
 and says so; ``--force`` scores anyway. It holds the board's job lock, so beside a Fetch it writes nothing and
 exits 3.
 
@@ -161,8 +162,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--cap", type=float, default=None, help="accepted with --run; no effect, the board calls no model")
     p.add_argument("--score", action="store_true",
                    help="rescore every pair from the stored profiles and persist the scores, the vectors and the "
-                        "payload: no LLM call, no download, no cost (the weekly step of #884, Saturday 07:30, only "
-                        "when the SEC reads brought something new)")
+                        "payload: no LLM call, no download, no cost (the scoring step of #884, by hand, only when "
+                        "the SEC reads brought something new)")
     p.add_argument("--force", action="store_true",
                    help="with --score: rescore although no profile is newer than the saved payload")
     p.add_argument("--status", action="store_true", help="show the saved payload (as_of, n, similarity)")

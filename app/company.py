@@ -261,24 +261,31 @@ def _identity(ticker: str) -> dict:
             "themes": themes.themes_for_ticker(ticker)}
 
 
-def _cap(security_id: str, sessions: list) -> dict:
-    """The newest market cap of the security the bars are of, on one of its own ``sessions`` near the last. Not
-    ``read.latest_market``: that one looks through every security for the ticker's, half a second for this one name."""
+def _cap(ticker: str, security_id: str, sessions: list) -> dict:
+    """The newest market cap of the company the bars are of, on one of the security's own ``sessions`` near the last:
+    the issuer's over all its common classes, a fund's or a preferred's its own, as the boards' universe rows (#3008,
+    avo 27 Dec 2026). Not ``read.latest_market``: that one looks through every security for the ticker's, half a second for this one name."""
     traded = set(sessions)                              # a carried-forward row is no session, so its cap is none either
     rows = read.market_cap([security_id], start=sessions[-1] - timedelta(days=read.LATEST_WITHIN_DAYS))
-    return next((r for r in reversed(rows) if r["market_cap"] is not None and r["session_date"] in traded), {})
+    own = ((next(iter(read.identity([ticker])), None) or {}).get("security_type") in universe.EXCLUDED_TYPES
+           or bool(read.etf_names([ticker])))           # QQQ and TLT stand only in the fund table
+    newest = next((r for r in reversed(rows) if r["market_cap"] is not None and r["session_date"] in traded), None)
+    # no company cap: the build knows no common class of this security, so its own is the one there is
+    return {} if newest is None else {"market_cap": newest[
+        "market_cap" if own or newest["issuer_market_cap"] is None else "issuer_market_cap"],
+                                      "session_date": newest["session_date"]}
 
 
 def _price(ticker: str) -> dict:
     """The last close, the returns and the closes of five years, from one read of the stored bars (today's share
-    basis), and the class's own market cap. A name with no bars is ``absent``."""
+    basis), and the company's market cap. A name with no bars is ``absent``."""
     start = date.today() - timedelta(days=watchlists_board.HISTORY_DAYS)
     frame = read.ticker_bars([ticker], start=start, basis="split")
     stored = watchlists_board._series(frame).get(ticker) or {"bars": [], "sessions": []}
     bars, sessions = stored["bars"], stored["sessions"]
     if not bars:
         return {"state": "absent", "words": f"No daily bars stored for {ticker}."}
-    cap = _cap(str(frame["security_id"].iloc[-1]), sessions)
+    cap = _cap(ticker, str(frame["security_id"].iloc[-1]), sessions)
     year = calendar.today_ny().year                     # the sessions are New York dates, as on Watch lists
     returns = watchlists_board._performance(bars, sum(d.year == year for d in sessions))
     returns |= {"p6M": indicators.performance(bars, 126), "p3Y": indicators.performance(bars, 756)}

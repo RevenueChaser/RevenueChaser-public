@@ -120,6 +120,7 @@ var out = {
                    mc:{b:["mid","bogus"]}, earn:"W99"}, {themes:{}}, rows),
   rank: [C.rank({ticker:"AEM",name:"Agnico Eagle"},"aem"), C.rank({ticker:"AEM",name:"Agnico Eagle"},"eagle"),
          C.rank({ticker:"AEM",name:"Agnico Eagle"},"zzz")],
+  also: C.rank({ticker:"BRK-A",name:"Berkshire",also:["BRK-B"]},"brk-b"),
   free: [C.freeItem(" brk.b ", rows), C.freeItem("aem", rows), C.freeItem("APPLE INC", rows), C.freeItem("", rows)]
 };
 console.log(JSON.stringify(out));
@@ -222,6 +223,11 @@ def test_js_sanitize_drops_state_that_does_not_exist_here(js_out):
 
 def test_js_combobox_ranks_ticker_before_name(js_out):
     assert js_out["rank"] == [0, 4, 9]
+
+
+def test_js_combobox_finds_a_row_by_its_other_share_class(js_out):
+    """#3053: BRK-B found nothing in the picker, although the BRK-A row stands for the company."""
+    assert js_out["also"] == 0
 
 
 def test_js_combobox_offers_a_typed_ticker_outside_the_list_only_when_asked(js_out):

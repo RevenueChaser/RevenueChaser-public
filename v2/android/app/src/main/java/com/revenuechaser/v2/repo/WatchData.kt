@@ -18,6 +18,9 @@ import java.math.RoundingMode
 import java.net.URLEncoder
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.abs
 
@@ -243,14 +246,28 @@ suspend fun watchPost(
 
 fun encodedWatchPath(s: String): String = enc(s)
 
+private val NEW_YORK = ZoneId.of("America/New_York")
+private val OPENING_BELL = LocalTime.of(9, 30)
+
 /**
- * The session % beside a live last: measured from the previous close that the board's own last and % imply, so a live
- * price never sits next to the stored move. Without a live last the board's % stands. shortcut: assumes a positive
- * previous close (the board divides by its absolute value); a negative close gives no % until one exists.
+ * The change beside a row's price, percent: always of one session, the one the price is from, by the web's rule
+ * (`closes.ts` `changeOf`). [row] is the board's row (`day` the session of its stored close, `split` the ex-date of a
+ * split after it), [feed] knows the calendar. A price from before the opening bell, a weekend or a holiday still speaks
+ * of the last session. Null where only a move over two sessions, or over a split, could be told.
  */
-fun liveChgp(boardLast: Double?, chgp: Double?, live: Double?): Double? {
-    if (live == null) return chgp
-    if (boardLast == null || chgp == null || chgp <= -100.0) return null
-    val prev = boardLast / (1 + chgp / 100)
-    return if (prev > 0) (live - prev) / prev * 100 else null
+fun liveChgp(row: JsonObject, quote: Quote?, feed: Feed): Double? {
+    val stored = row.num("chgp")
+    val live = quote?.last ?: return stored
+    val (last, before) = feed.prior ?: return null
+    val at = Instant.ofEpochMilli((quote.ts * 1000).toLong()).atZone(NEW_YORK)
+    val quoted = at.toLocalDate().toString()
+    // The feed's own day, not the quote's: one from Saturday is still held on Monday morning.
+    val trading = feed.closes?.let { Instant.ofEpochSecond(it).atZone(NEW_YORK).toLocalDate().toString() }
+    val today = quoted == trading && at.toLocalTime() >= OPENING_BELL
+    val session = if (today) quoted else minOf(quoted, last)
+    val day = row.str("day")
+    if (day == session) return stored
+    val split = row.str("split")
+    if (session < last || day != (if (today) last else before) || (split != null && split <= session)) return null
+    return row.num("last")?.takeIf { it > 0 }?.let { (live / it - 1) * 100 }
 }

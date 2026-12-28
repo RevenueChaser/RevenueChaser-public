@@ -366,6 +366,24 @@ def test_two_share_classes_are_one_row_and_never_each_others_peer(rawstore_tmp_d
     assert all(p["peer"] in rows for ps in payload["peers"].values() for p in ps)
 
 
+def test_the_kept_class_has_the_index_of_the_class_left_out_and_a_search_for_it_finds_the_row(
+        rawstore_tmp_db, monkeypatch, tmp_path):
+    """#3053: Berkshire was in no index and "BRK-B" found nothing, because the row is BRK-A."""
+    from revenuechaser.core.tests.board_js import run_board_js
+    from revenuechaser.module_relatedness import store
+    from revenuechaser.module_relatedness.report import render_relatedness_dashboard
+    _seed_universe(["BRK-A", "BRK-B", "MSFT"])
+    universe_store.membership("sp500", {"BRK-B"})
+    service_fixture.seed(monkeypatch, [
+        service_fixture.row(t, _prof(products=["search", "cloud"]), cik=cik)
+        for t, cik in (("BRK-A", "1067983"), ("BRK-B", "1067983"), ("MSFT", "789019"))])
+    payload = engine._payload(store.load_profiles(["BRK-A", "BRK-B", "MSFT"]), {})
+    rows = {c["ticker"]: c for c in payload["companies"]}
+    assert rows["BRK-A"]["index"] == ["S&P 500"] and rows["BRK-A"]["also"] == ["BRK-B"] and rows["MSFT"]["index"] == []
+    tail = 'QUERY = "brk-b"; console.log(JSON.stringify(DATA.filter(pass).map(function(c){ return c.ticker; })));'
+    assert run_board_js(render_relatedness_dashboard(payload), tail, tmp_path) == ["BRK-A"]
+
+
 def test_companies_with_an_unknown_sector_read_unclassified(rawstore_tmp_db, monkeypatch):
     """R3 (#86): the legacy vendor ``Other`` and a missing sector both read as the unknown bucket."""
     from revenuechaser.module_relatedness import store

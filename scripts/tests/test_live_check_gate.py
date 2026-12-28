@@ -37,7 +37,8 @@ _REPO = Path(__file__).resolve().parents[2]
     ("module_welcome/tests/rules.yaml", False),
     ("module_settings/anything.json", False),
     ("fly.json", False),
-    ("module_sec_13f/store.py", False),
+    ("module_sec_13f/store.py", True),                  # which quarters of a renamed company count (#2998)
+    ("module_watchlists/store.py", False),
     ("module_sec_13f/tests/test_enrich.py", False),
     ("module_testing/e2e/harness/seed.py", False),
     ("module_sec_13f/README.md", False),
@@ -122,7 +123,7 @@ def test_the_escape_needs_a_reason(pr, body, live):
 
 def test_a_pull_request_with_no_calculation_is_skipped(pr):
     subprocess.run(["git", "branch", "-f", "base"], check=True)
-    pr("module_sec_13f/store.py", "y = 1\n")
+    pr("module_watchlists/store.py", "y = 1\n")
     assert _live("")["live"] == "skipped"
 
 

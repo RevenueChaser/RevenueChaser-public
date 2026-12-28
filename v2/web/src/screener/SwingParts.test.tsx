@@ -91,7 +91,7 @@ describe('the fold', () => {
   it("is closed and carries v1's scan line, funnel, methodology and help (SW2, SH11)", () => {
     const { container } = render(<SwingAbout head={HEAD} />);
     expect(container.querySelector('details')!.open).toBe(false);
-    expect(container.querySelector('[data-rc="scan-line"]')?.textContent).toBe('Data: close of 8 Dec · 4 shown of 3,520 scanned · 12 left out for a data gap');
+    expect(container.querySelector('[data-rc="scan-line"]')?.textContent).toBe('Data: close of 8 Dec · 4 shown of 3,520 stored · 12 left out for a data gap');
     expect(container.querySelector('[data-rc="funnel"]')?.textContent).toContain('No bars −12 · needs a look — AAAA, BBBB and 10 more');
     expect(container.querySelectorAll('[data-rc="methodology"] tbody tr')).toHaveLength(2);
     for (const text of [HELP_TEXT, 'Universe: identity spine', 'Regime RISK-OFF']) expect(container.textContent).toContain(text);

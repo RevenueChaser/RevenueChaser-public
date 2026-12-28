@@ -293,6 +293,14 @@ know its datasets until its due step has run, so it takes them in the drain rath
   values before), `start` (empty the first time it was counted) or `listed` (on the list of columns empty on purpose, and
   filled again). home-server's Grafana Home reads it. The counts of the boards that a job writes to a file are in that
   job's record, `job_runs2.counts["fill"]`.
+- **`GET /api/number-check`** (#3026): `{ok, ran, truths: [{key, board, label, open_issue, state, why, compared, count,
+  flood, since, names: [{name, shown, expected}]}]}`, the numbers the boards show that contradict another stored number.
+  `app/number_check/checks.py` (`RC-Check-Numbers`, daily 13:30 Amsterdam) compares six of them and keeps at most 20 names of
+  each; `compared` counts the numbers whose answer proves something, `count` is the whole number of names and `flood` says that too many fail to be the companies. `state` is `ok`, `named`,
+  `no input`, `old`, `failed`, `not run` or `waiting` (13F reports of the newest quarter still arriving: nobody has to look); in
+  the last five the names are those of the last day that judged. It reads the
+  served files and the boards' written pages, repairs nothing, and writes only this result, into the ops store. A repair of a
+  wrong number adds its check as one reader and one row of `TRUTHS`. home-server's Grafana Home reads the route.
 
 ### The needs routes (#290, renamed in #329)
 
@@ -336,8 +344,10 @@ hourly reading is written by the dashboard job `news_reading` (`module_news/read
 this server only reads what it stored.
 
 **`GET /api/news/reading`** (#1234) serves that reading: `hours` back from now (1 to 744, default 24), newest
-hour first, one object a window with `window_start`, `window_end`, `provider`, `model`, `headlines` and
-`fields`. A field is `{value, quote, headline_id, source, published_at}`: `quote` is the headline's own words,
+hour first, one object a window with `window_start`, `window_end`, `provider`, `model`, `headlines` (the number
+read), `headlines_now` (the number the hour holds now), `fields` and `first`. An hour that got at least 3 and 25 %
+more headlines by four hours after its end is read once more (#3044): the window is then the second reading, and
+`first` holds the earlier one as it was, with its own `headlines` and `run_at`; `first` is null otherwise. A field is `{value, quote, headline_id, source, published_at}`: `quote` is the headline's own words,
 and a field the model could not source is absent rather than unsourced. Read-only, no `X-RC-Panel` header. The
 pass that writes it is `POST /run/news_reading` (queued hourly at :20 by `RC-News-Reading-Hourly`); `paid=1` on
 that request is the only way a paid writer is ever asked, and it is avo's own word, never a default.

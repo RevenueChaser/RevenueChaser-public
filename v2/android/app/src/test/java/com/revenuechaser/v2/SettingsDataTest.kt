@@ -2,16 +2,26 @@ package com.revenuechaser.v2
 
 import androidx.compose.runtime.saveable.SaverScope
 import com.revenuechaser.v2.repo.AUTO_BUTTONS
+import com.revenuechaser.v2.repo.CalendarInfo
 import com.revenuechaser.v2.repo.LLM_CONFIRM_PREFIX
 import com.revenuechaser.v2.repo.LLM_RESET_PATH
 import com.revenuechaser.v2.repo.LLM_SAVE_PATH
+import com.revenuechaser.v2.repo.Level
 import com.revenuechaser.v2.repo.LlmAnswer
 import com.revenuechaser.v2.repo.Pick
+import com.revenuechaser.v2.repo.SLIDER_START
 import com.revenuechaser.v2.repo.SETTINGS_PRESSES
+import com.revenuechaser.v2.repo.Saved
+import com.revenuechaser.v2.repo.SettingRow
 import com.revenuechaser.v2.repo.SettingsRoutes
 import com.revenuechaser.v2.repo.activeJobsFirst
+import com.revenuechaser.v2.repo.calendarRule
+import com.revenuechaser.v2.repo.cells
 import com.revenuechaser.v2.repo.changesFor
+import com.revenuechaser.v2.repo.countRange
+import com.revenuechaser.v2.repo.dayState
 import com.revenuechaser.v2.repo.llmSaveBody
+import com.revenuechaser.v2.repo.parseFetchExtras
 import com.revenuechaser.v2.repo.parseJobs
 import com.revenuechaser.v2.repo.parseLlmAnswerText
 import com.revenuechaser.v2.repo.parseLlmWriters
@@ -19,6 +29,7 @@ import com.revenuechaser.v2.repo.parseLogs
 import com.revenuechaser.v2.repo.parseQueue
 import com.revenuechaser.v2.repo.picksOf
 import com.revenuechaser.v2.repo.queueState
+import com.revenuechaser.v2.repo.saveState
 import com.revenuechaser.v2.ui.settings.PART_PRESSES
 import com.revenuechaser.v2.ui.settings.PicksSaver
 import org.junit.Assert.assertEquals
@@ -212,5 +223,71 @@ class SettingsDataTest {
         val saved = with(PicksSaver) { SaverScope { true }.save(picks) }!!
         assertEquals(picks, PicksSaver.restore(saved))
         assertNull(with(PicksSaver) { SaverScope { true }.save(null) })
+    }
+
+    // ── the backfill calendar (#3048) ──
+
+    private val bars = CalendarInfo("alpaca/bars", "Alpaca", "from 2016", "2016-01-04", null, emptyList(), false, null, null, null, null, emptyList())
+    private fun monthEnds(y: Int) = cells(bars, "2028-12-31", Level.Months(y)).map { it.b.takeLast(2).toInt() }
+
+    /** A month's days: the empty places before the first (Monday is the first column), then its first and last day. */
+    private fun days(y: Int, m0: Int): List<Any> {
+        val all = cells(bars, "2028-12-31", Level.Days(y, m0))
+        val (blank, day) = all.partition { it.blank }
+        assertEquals("Each day once, in order", (1..day.size).map { "$it" }, day.map { it.lab })
+        return listOf(blank.size, day.first().a, day.last().a)
+    }
+
+    @Test fun everyMonthOfTheCalendarEndsOnItsOwnLastDay() {
+        assertEquals(listOf(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), monthEnds(2026))
+        assertEquals("A leap year", 29, monthEnds(2028)[1])
+    }
+
+    @Test fun januaryOpensItsDays() = assertEquals(listOf(3, "2026-01-01", "2026-01-31"), days(2026, 0))
+
+    @Test fun aMonthsDaysStandUnderTheirWeekdays() {
+        assertEquals(listOf(6, "2026-02-01", "2026-02-28"), days(2026, 1))
+        assertEquals(listOf(6, "2026-03-01", "2026-03-31"), days(2026, 2))
+        assertEquals(listOf(1, "2026-12-01", "2026-12-31"), days(2026, 11))
+        assertEquals(listOf(1, "2028-02-01", "2028-02-29"), days(2028, 1))
+    }
+
+    // ── the line beside Save (#3069) ──
+
+    private fun saved(price: Double) = Saved(listOf(SettingRow("MIN_PRICE", "Minimum price", "number", price, 5.0, price != 5.0, 0.0, 50.0, null)), emptyList())
+
+    @Test fun aSavedFilterTheScanDidNotUseWaitsForTheNextScan() {
+        assertEquals("The scan ran at the default 5", "next", saveState(0, saved(10.0), SLIDER_START, emptyMap()))
+        assertEquals("Defaults saved after a scan at 10", "next", saveState(0, saved(5.0), SLIDER_START, mapOf("MIN_PRICE" to 10.0)))
+    }
+
+    @Test fun aSavedFilterTheScanUsedIsTheScansOwn() {
+        assertEquals("same", saveState(0, saved(10.0), SLIDER_START, mapOf("MIN_PRICE" to 10.0)))
+        assertEquals("same", saveState(0, saved(5.0), SLIDER_START, emptyMap()))
+        assertEquals("An older answer does not say what the scan used", "same", saveState(0, saved(10.0), SLIDER_START))
+        assertEquals("moved", saveState(1, saved(10.0), SLIDER_START, emptyMap()))
+    }
+
+    /** A calendar that only lists its missing days has no names to count. */
+    @Test fun theLineUnderTheCalendarCountsNamesOnlyWhereTheCalendarDoes() {
+        val sessions = "weekends and market holidays are not sessions"
+        assertEquals(sessions, calendarRule(bars))
+        assertEquals("$sessions; a day is filled when 98% of the names with a stored price by then have one", calendarRule(bars.copy(namesPerSession = emptyMap())))
+    }
+
+    /** #3064: a holiday is no session, and a day is held against the names that could have a price by then. */
+    @Test fun aHolidayIsNoSessionAndADayIsHeldAgainstTheNamesOfItsTime() {
+        fun calendar(more: String) = parseFetchExtras(
+            """{"universe":{},"files":[],"calendars":{"alpaca-bars":{"from":"2026-12-02","names_per_session":{
+                "2026-12-02":{"A":100,"E":20,"R":30},"2026-12-03":{"A":50,"E":9}}$more}}}""".toByteArray(),
+        )!!.calendars.getValue("alpaca-bars")
+        val on = mapOf("A" to true, "R" to true)
+        fun states(c: CalendarInfo) = listOf("2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05").map { dayState(c, "2026-12-10", it, on, 130) }
+        val c = calendar(""","holidays":["2026-12-04"],"names_possible":{"2026-12-02":{"A":100,"E":20,"R":30},"2026-12-03":{"A":51,"E":400}}""")
+        assertEquals(listOf("filled", "filled", "nosess", "nosess"), states(c))
+        assertEquals("Fewer than 98 %", "partly", states(calendar(""","names_possible":{"2026-12-03":{"A":60}}"""))[1])
+        assertEquals("An answer without the two is read as before", listOf("filled", "partly", "missing", "nosess"), states(calendar("")))
+        val n = countRange(c, "2026-12-10", "2026-12-02", "2026-12-05", on, 130)
+        assertEquals(listOf(2, 0, 0, 2), listOf(n.filled, n.partly, n.missing, n.offered))
     }
 }
