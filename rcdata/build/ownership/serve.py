@@ -779,8 +779,6 @@ def _newly_reportable(con: duckdb.DuckDBPyConnection) -> None:
                      AND fl.sell >= {REPORTABLE_BUY} * (fl.sell + coalesce(t.shares, 0))
         WHERE g.period IN (SELECT period FROM l) AND (g.cusip, g.period) NOT IN (SELECT (cusip, period) FROM l)
           AND a.holders >= {REPORTABLE_GROWTH} * greatest(coalesce(m.holders, 0), 1)
-          AND ((a.ticker, g.cusip) IN (SELECT (ticker, cusip) FROM _sp_security WHERE cusip IS NOT NULL)
-               OR EXISTS (SELECT 1 FROM l r WHERE r.cusip = g.cusip AND r.period > g.period))
           AND NOT EXISTS (SELECT 1 FROM sec13f_cusip_map o JOIN l ON l.cusip = o.cusip AND l.period = o.period
                           WHERE o.ticker = a.ticker AND o.period = g.period AND o.map_source <> '{MOVED}')""")
 
@@ -1315,7 +1313,7 @@ class OwnershipServe:
         # A filer has one say in a price, however many lines it writes (#3128: one filer's 170 of FLQM's 350 lines, in
         # thousands, moved the median of 170 filers by 1,000): the median of each filer's own median.
         _by_period(con, periods, "_px", f"""
-            SELECT cusip, period, median(own) FROM (
+            SELECT cusip, period, min(own) FROM (
                 SELECT cusip, period, cik, median(value_usd / shares) AS own FROM _long
                 WHERE period = ? AND shares > 0 AND value_usd > 0 GROUP BY ALL)
             GROUP BY ALL HAVING count(*) >= {CONSENSUS_FILERS}""",
@@ -1487,8 +1485,7 @@ class OwnershipServe:
                               WHEN s.all_priced AND NOT s.any_filed THEN 'near shares'
                               WHEN s.all_filed AND NOT s.any_priced THEN 'near value'
                               WHEN s.cik IS NULL AND m.off < 1 AND m.names >= {MIN_NAMES}
-                                   AND {_near("m.ratio", "1.0", SAME)} AND {_near("b.cover", "b.value", SWAP_WIDE)}
-                                   AND m.shares * m.px > greatest(b.cover, b.value) THEN 'near shares' END AS how
+                                   AND {_near("m.ratio", "1.0", SAME)} AND {_near("b.cover", "b.value", SWAP_WIDE)} THEN 'near shares' END AS how
                        FROM m SEMI JOIN sure USING (cusip) LEFT JOIN seen s ON s.cik = m.cik AND s.cusip = m.cusip
                        LEFT JOIN book b ON b.cik = m.cik)
             SELECT rid, cik, CAST(? AS DATE), cusip, filer_name, value, factor, shares, how,
@@ -1565,7 +1562,7 @@ class OwnershipServe:
               AND NOT EXISTS (SELECT 1 FROM _sp_tic x WHERE x.tic = d.tic AND x.gvkey <> d.gvkey
                               AND (x.valid_from IS NULL OR x.valid_from <= CASE WHEN d.no_cur THEN span.hi
                                                                                  ELSE d.period END)
-                              AND (x.valid_to IS NULL OR d.period < x.valid_to))
+                              AND (x.valid_to IS NOT NULL AND d.period < x.valid_to))
               AND NOT EXISTS (SELECT 1 FROM d y WHERE y.tic = d.tic AND y.period = d.period
                               AND (y.gvkey <> d.gvkey OR y.iid IS DISTINCT FROM d.iid)))""",
                    [("cusip", "TEXT"), ("period", "DATE"), ("ticker", "TEXT")])
