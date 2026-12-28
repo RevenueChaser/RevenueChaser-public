@@ -15,6 +15,37 @@ def test_a_fetch_pass_never_builds_whatever_the_request_asked(stager, monkeypatc
     assert stager.steps == ["fetch", "to_parquet_all"]
 
 
+def test_a_build_that_drained_a_waiting_fetch_builds_what_it_staged_3197(stager, monkeypatch):  # noqa: F811
+    """28 Dec 2026: the 06:45 fetch of sec/forms still waited at 08:05, so its build found nothing staged, made the
+    fetch itself and ended; the filings stayed a day old."""
+    from revenuechaser.rcdata import ops
+    from revenuechaser.rcdata.build import DATASETS
+    from revenuechaser.rcdata.build import __main__ as cli
+    monkeypatch.setattr(ops, "dataset_mode", lambda name, kind: "full" if name == stager.name else "off")
+    monkeypatch.setattr(base, "backup_problem", lambda: None)
+    assert DATASETS[stager.name] is stager
+    ops.record_check(stager.name, "changed", source_as_of="2026-10-27")
+    ops.enqueue(stager.name, {"no_duckdb": True}, by=due.REQUESTED_BY)
+    assert cli.main(["run", "--once", "--build-only", "--kind", "market"]) == 0
+    assert stager.steps == ["fetch", "to_parquet_all"]       # the build asks no provider again
+    assert stager.built == [stager.name] and not ops.queue_view()["active"]
+
+
+def test_a_build_that_failed_is_not_tried_again_in_its_own_pass_3197(stager, monkeypatch):  # noqa: F811
+    from revenuechaser.rcdata import ops
+    from revenuechaser.rcdata.build import __main__ as cli
+    monkeypatch.setattr(ops, "dataset_mode", lambda name, kind: "full" if name == stager.name else "off")
+    monkeypatch.setattr(base, "backup_problem", lambda: None)
+    base.run_request({"dataset": stager.name, "params": {"no_duckdb": True}})
+    tried = []
+
+    def broken(ctx, d):
+        tried.append(d.name)
+        raise RuntimeError("the build broke")
+    monkeypatch.setattr(base, "build_kind", broken)
+    assert cli.main(["run", "--once", "--build-only", "--kind", "market"]) == 1 and tried == [stager.name]
+
+
 def test_the_passes_pick_their_mode(stager, monkeypatch):  # noqa: F811
     # no ``kind_fetch_hours`` row for market: every hour, so no hour gate. The hours are their own test, below.
     assert due._pass_mode(stager, "full", "fetch") == ("parquet", None)
@@ -295,34 +326,3 @@ def test_a_kind_with_no_row_takes_only_the_45_tick(stager, monkeypatch):  # noqa
     assert due.fetch_hours("market") == (None, "every hour")
     assert due.next_fetch("market", datetime(2026, 12, 7, 9, 46, tzinfo=due.AMS)) == \
         datetime(2026, 12, 7, 10, 45, tzinfo=due.AMS)
-
-
-def test_a_build_that_drained_a_waiting_fetch_builds_what_it_staged_3197(stager, monkeypatch):  # noqa: F811
-    """28 Dec 2026: the 06:45 fetch of sec/forms still waited at 08:05, so its build found nothing staged, made the
-    fetch itself and ended; the filings stayed a day old."""
-    from revenuechaser.rcdata import ops
-    from revenuechaser.rcdata.build import DATASETS
-    from revenuechaser.rcdata.build import __main__ as cli
-    monkeypatch.setattr(ops, "dataset_mode", lambda name, kind: "full" if name == stager.name else "off")
-    monkeypatch.setattr(base, "backup_problem", lambda: None)
-    assert DATASETS[stager.name] is stager
-    ops.record_check(stager.name, "changed", source_as_of="2026-10-27")
-    ops.enqueue(stager.name, {"no_duckdb": True}, by=due.REQUESTED_BY)
-    assert cli.main(["run", "--once", "--build-only", "--kind", "market"]) == 0
-    assert stager.steps == ["fetch", "to_parquet_all"]       # the build asks no provider again
-    assert stager.built == [stager.name] and not ops.queue_view()["active"]
-
-
-def test_a_build_that_failed_is_not_tried_again_in_its_own_pass_3197(stager, monkeypatch):  # noqa: F811
-    from revenuechaser.rcdata import ops
-    from revenuechaser.rcdata.build import __main__ as cli
-    monkeypatch.setattr(ops, "dataset_mode", lambda name, kind: "full" if name == stager.name else "off")
-    monkeypatch.setattr(base, "backup_problem", lambda: None)
-    base.run_request({"dataset": stager.name, "params": {"no_duckdb": True}})
-    tried = []
-
-    def broken(ctx, d):
-        tried.append(d.name)
-        raise RuntimeError("the build broke")
-    monkeypatch.setattr(base, "build_kind", broken)
-    assert cli.main(["run", "--once", "--build-only", "--kind", "market"]) == 1 and tried == [stager.name]
