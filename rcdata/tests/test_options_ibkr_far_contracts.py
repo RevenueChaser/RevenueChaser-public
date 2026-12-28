@@ -155,6 +155,16 @@ def test_a_contract_the_gateway_refused_stays_due_while_the_rest_is_written(gate
     assert [f[3] for f in gateway.sent if f[0] == "1"][-1:] == ["12"], "the second run asks only the refused one"
 
 
+def test_a_notice_beside_an_empty_contract_is_a_read(gateway, contracts):
+    """10090 and 10167 are notices (``ibkr_spx_chain.NOTICES``), here as in the SPX reader (#2241 xs2-40-I5): a
+    contract with no value and only a notice was asked again in every run."""
+    contracts([(11, "NVDA", FAR_EXPIRY, "C", 110), (12, "NVDA", FAR_EXPIRY, "P", 90)])
+    gateway.option_ticks = {11: {"volume": 5, "oi": 1}}
+    gateway.option_refusals = {12: (10090, "Part of requested market data is not subscribed")}
+    assert run()["result"] != "failed"
+    assert set(far.read_snapshot(SESSION)) == {11, 12} and far.done_path(SESSION).exists()
+
+
 # ── one session, one source ────────────────────────────────────────────────────────────────────────────────────
 
 def _uw_row(session: date, symbol: str, ticker: str = "NVDA") -> dict:

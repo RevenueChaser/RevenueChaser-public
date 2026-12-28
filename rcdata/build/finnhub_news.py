@@ -102,13 +102,6 @@ def _unbuilt(name: str) -> list[Path]:
     return out
 
 
-def _json(r, what: str):
-    try:
-        return json.loads(r.content.decode("utf-8-sig"))
-    except ValueError as e:
-        raise base.SourceError(f"{what}: not JSON ({e})") from e
-
-
 class _News:
     """What the two datasets share: a Parquet file a fetch day, a served table of the last days, reloaded whole."""
     kind = "market"
@@ -217,7 +210,7 @@ class MarketNews(_News):
         for category in CATEGORIES:
             after = cursor(category)
             r = finnhub.get(ctx, "/news", {"category": category, **({"minId": after} if after else {})})
-            items = _json(r, f"{MARKET} {category}")
+            items = base.json_body(r, f"{MARKET} {category}")
             if not isinstance(items, list):
                 raise base.SourceError(f"{MARKET} {category}: the answer is not a list")
             # The ids of one answer are in no order: the largest, never the last.

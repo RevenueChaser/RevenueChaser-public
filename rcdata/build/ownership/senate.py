@@ -49,7 +49,6 @@ PAGE = 100                # the most eFD answers a page
 PER_MINUTE = 15           # politeness: eFD publishes no limit; at 30 Akamai refused the 58th report (1 Dec 2026)
 REFUSED_WAIT_S = 60.0     # a refused request waits this long, agrees again and asks once more
 MAX_REPORTS = 150         # a daily run's share; a backfill has none
-META_SUFFIX = ".meta.json"
 SCHEMA = [("report_id", "TEXT"), ("year", "INTEGER"), ("filer_name", "TEXT"), ("office", "TEXT"),
           ("filing_date", "DATE"), ("status", "TEXT"), ("line", "INTEGER"), ("owner", "TEXT"),
           ("asset_name", "TEXT"), ("asset_type", "TEXT"), ("symbol", "TEXT"), ("source_symbol", "TEXT"),
@@ -79,8 +78,7 @@ def report_path(year: int, report_id: str) -> Path:
     return raw_dir() / str(year) / f"{report_id}.html"
 
 
-def _meta(raw: Path) -> Path:
-    return raw.with_name(raw.name + META_SUFFIX)
+_meta = base.meta_path
 
 
 def _text(cell: str) -> str:

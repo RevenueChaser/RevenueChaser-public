@@ -159,7 +159,6 @@ SCHEMA = [("as_of", "DATE"), ("index_slug", "TEXT"), ("provider", "TEXT"), ("fun
           ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 FILE_SCHEMA = [("as_of", "DATE"), ("index_slug", "TEXT"), ("provider", "TEXT"), ("fund", "TEXT"),
                ("lines", "INTEGER"), ("counted", "BOOLEAN")]
-META_SUFFIX = ".meta.json"
 _TICKER = re.compile(r"^[A-Z][A-Z0-9]{0,5}(-[A-Z0-9]{1,3})?$")
 # iShares' product pages, by fund: (product id, page slug, typed). The CSV is the page's ``latest-holdings.csv``
 # download (the page's own slug is now ``ishares-core-s-p-500-etf``; the old one still answers the same file).
@@ -429,8 +428,7 @@ def parquet_dir() -> Path:
     return base.parquet_root() / "funds" / "index_holdings"
 
 
-def _meta(raw: Path) -> Path:
-    return raw.with_name(raw.name + META_SUFFIX)
+_meta = base.meta_path
 
 
 def derived_lines(con: duckdb.DuckDBPyConnection) -> int:

@@ -76,6 +76,7 @@ from ....core import calendar, ibkr_login
 from ....core.providers import ibkr_tws, spend
 from .. import base
 from . import KIND, tables
+from .alpaca_chain import mid
 
 NAME = "ibkr/spx_chain"
 SOURCE = NAME
@@ -184,24 +185,20 @@ def holds_gateway(session: date) -> bool:
 # ── small rules ──
 
 def occ_symbol(trading_class: str, expiry: str, right: str, strike: float) -> str:
-    """The OCC symbol: the class (``SPXW``), ``YYMMDD``, C/P, strike x 1000 (``ibkr_far_contracts.occ_symbol``)."""
-    return f"{trading_class}{expiry[2:8]}{right}{int(round(float(strike) * 1000)):08d}"
+    """The OCC symbol: the class (``SPXW``), ``YYMMDD``, C/P, strike x 1000."""
+    return f"{trading_class.replace(' ', '').upper()}{expiry[2:8]}{right}{int(round(float(strike) * 1000)):08d}"
 
 
 def in_window(strike: float, spot: float) -> bool:
     return abs(strike / spot - 1) <= WINDOW + 1e-12
 
 
-def refused(quote: dict) -> bool:
+def refused(quote: dict, keys: tuple[str, ...] = VALUE_KEYS) -> bool:
     """A quote that is only a gateway-side refusal: an error that is neither about the contract nor a notice, and no
-    value at all."""
+    value at all in ``keys``."""
     err = quote.get("error")
     return (err is not None and err not in CONTRACT_ERRORS and err not in NOTICES
-            and all(quote.get(k) is None for k in VALUE_KEYS))
-
-
-def _n(x: float) -> float:
-    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+            and all(quote.get(k) is None for k in keys))
 
 
 def charm_vanna(spot: float, strike: float, t: float, sigma: float, right: str) -> tuple[float, float] | None:
@@ -244,13 +241,17 @@ def read_json(path: Path):
     return base.read_raw_json(path) if path.exists() else None
 
 
+def read_jsonl_gz(path: Path) -> list[dict]:
+    """The records of a gzip file with one JSON object a line (empty without the file)."""
+    if not path.exists():
+        return []
+    with gzip.open(path, "rt") as f:
+        return [r for r in map(json.loads, f) if r]
+
+
 def read_snapshot(session: date) -> dict[int, dict]:
     """``{conId: record}`` of ``session``'s snapshot (empty without one)."""
-    path = snapshot_path(session)
-    if not path.exists():
-        return {}
-    with gzip.open(path, "rt") as f:
-        return {int(r["conId"]): r for r in map(json.loads, f) if r}
+    return {int(r["conId"]): r for r in read_jsonl_gz(snapshot_path(session))}
 
 
 def listed(session: date, plan: dict) -> list[tuple[str, str, list[dict] | None]]:
@@ -268,12 +269,12 @@ def contract_rows(session: date, snap: dict[int, dict], spot: float, prov: dict)
     rows = []
     for con_id, rec in sorted(snap.items()):
         bid, ask = rec.get("bid"), rec.get("ask")
-        mid = (bid + ask) / 2 if bid and ask and bid > 0 and ask > 0 and ask >= bid else None
         rows.append({
             "session_date": session, "con_id": con_id,
             "contract": occ_symbol(rec["tradingClass"], rec["expiry"], rec["right"], rec["strike"]),
             "trading_class": rec["tradingClass"], "expiry": datetime.strptime(rec["expiry"][:8], "%Y%m%d").date(),
-            "right": rec["right"], "strike": float(rec["strike"]), "spot": spot, "bid": bid, "ask": ask, "mid": mid,
+            "right": rec["right"], "strike": float(rec["strike"]), "spot": spot, "bid": bid, "ask": ask,
+            "mid": mid(bid, ask),
             "last": rec.get("last"), "close": rec.get("close"),
             "volume": None if rec.get("volume") is None else int(rec["volume"]),
             "open_interest": None if rec.get("oi") is None else int(rec["oi"]),

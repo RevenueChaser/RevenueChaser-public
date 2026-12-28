@@ -73,7 +73,6 @@ SCHEMA = [("quarter", "TEXT"), ("accession", "TEXT"), ("cik", "TEXT"), ("filing_
 FILER = [("quarter", "TEXT"), ("accession", "TEXT"), ("cik", "TEXT"), ("filing_date", "DATE")]
 CLASS = [("quarter", "TEXT"), ("accession", "TEXT"), ("series_id", "TEXT"), ("class_id", "TEXT"),
          ("class_name", "TEXT"), ("ticker", "TEXT"), ("listed", "BOOLEAN")]
-META_SUFFIX = ".meta.json"
 
 
 def url(quarter: str) -> str:
@@ -93,8 +92,7 @@ def raw_path(quarter: str) -> Path:
     return raw_dir() / f"{quarter}.zip"
 
 
-def meta_path(raw: Path) -> Path:
-    return raw.with_name(raw.name + META_SUFFIX)
+meta_path = base.meta_path
 
 
 def class_files() -> list[Path]:

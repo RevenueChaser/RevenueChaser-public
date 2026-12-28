@@ -340,11 +340,6 @@ def nport_mix(series_ids: list[str]) -> dict[str, dict[str, float]]:
     return out
 
 
-def _cik(value) -> str | None:
-    text = str(value or "").strip()
-    return str(int(text)) if text.isdigit() else None
-
-
 def secd_files(as_of: date | None = None) -> list[Path]:
     """The newest :data:`ADV_YEARS` Compustat ``secd`` year partitions that exist, oldest first; a year after
     ``as_of`` is not read at all, so a build of an earlier day reads that day's Compustat (``build/secd.py``)."""
@@ -663,7 +658,7 @@ def _settle_series(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, out: li
         (theirs, their_cik), = filed[t].items()
         ours_day, names = reports.get(ours, (None, set()))
         their_day = reports.get(theirs, (None, set()))[0]
-        sibling = _cik(their_cik) == _cik(r["cik"])
+        sibling = base.norm_cik(their_cik) == base.norm_cik(r["cik"])
         if their_day and (ours_day is None or their_day > ours_day):
             how = f"{t} {ours}->{theirs} (N-PORT {their_day} over {ours_day or 'none'})"
         elif their_day:
@@ -808,7 +803,7 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, issues: list | No
                                  (aum, r["report_end"], NCEN_SERIES) if aum is not None else (None, None, None))
         commodity = r["in_etp"] and not nc and not etn and year_held and r["etp_cik"] not in filers
         t, raw_cik, series_id = r["ticker"], r["nc_cik"] or r["etp_cik"], r["series_id"]
-        cik = _cik(raw_cik)                       # compared as the SEC file writes it; served as the source gave it
+        cik = base.norm_cik(raw_cik)             # compared as the SEC file writes it; served as the source gave it
         ti = ti_ids.get(t)
         if ti is not None and raw_cik and ti["cik"] and ti["cik"] != cik:
             issues.append(("etf_cik_conflict", t, f"TickerInside lists {t} under CIK {ti['cik']}, the etf row's is "

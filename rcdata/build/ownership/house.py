@@ -51,7 +51,6 @@ INDEX_PATH = "/financial-pdfs/{year}FD.zip"
 PDF_PATH = "/ptr-pdfs/{year}/{doc_id}.pdf"
 PER_MINUTE = 30          # politeness: the Clerk publishes no limit
 MAX_PDFS = 150           # a daily run's share; a backfill has none
-META_SUFFIX = ".meta.json"
 SCHEMA = [("doc_id", "TEXT"), ("year", "INTEGER"), ("filer_name", "TEXT"), ("state_district", "TEXT"),
           ("filing_date", "DATE"), ("status", "TEXT"), ("line", "INTEGER"), ("owner", "TEXT"),
           ("asset_name", "TEXT"), ("asset_type", "TEXT"), ("symbol", "TEXT"), ("source_symbol", "TEXT"),
@@ -79,8 +78,7 @@ def pdf_path(year: int, doc_id: str) -> Path:
     return raw_dir() / str(year) / f"{doc_id}.pdf"
 
 
-def _meta(raw: Path) -> Path:
-    return raw.with_name(raw.name + META_SUFFIX)
+_meta = base.meta_path
 
 
 def is_paper(doc_id: str) -> bool:

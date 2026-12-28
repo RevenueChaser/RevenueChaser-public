@@ -152,8 +152,8 @@ class TickerInsideAiDebt:
         return calendar.today_ny()
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
-        snap = _json(base.http_get(ctx, "tickerinside", snapshot_url()))
-        hist = _json(base.http_get(ctx, "tickerinside", history_url()))
+        snap = base.json_body(base.http_get(ctx, "tickerinside", snapshot_url()))
+        hist = base.json_body(base.http_get(ctx, "tickerinside", history_url()))
         rows_of(snap, hist)              # refuse a file of another shape before it is kept
         now = time.time()
         raw = day_dir(as_of) / f"{datetime.fromtimestamp(now, timezone.utc):%H%M%S}.json.gz"
@@ -205,13 +205,6 @@ class TickerInsideAiDebt:
         return {"dataset": NAME, "result": "changed" if added or removed else "unchanged",
                 "source_as_of": as_of.isoformat(), "rows": rows, "added": added, "removed": removed,
                 "coverage": None}
-
-
-def _json(r) -> object:
-    try:
-        return r.json()
-    except ValueError as e:
-        raise base.SourceError(f"{r.url}: not JSON ({e})") from e
 
 
 def _where(key: str) -> str:

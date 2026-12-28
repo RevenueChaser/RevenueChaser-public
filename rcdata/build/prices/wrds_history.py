@@ -333,8 +333,7 @@ def _snapshots(table: str) -> list[tuple[str, Path]]:
     return stage.partitions(base.parquet_root() / "wrds" / "prices" / table, "snapshot")
 
 
-def _meta(raw: Path) -> Path:
-    return raw.with_name(raw.name + wrds.META_SUFFIX)
+_meta = base.meta_path
 
 
 def _cast(column: str, kind: str) -> str:
