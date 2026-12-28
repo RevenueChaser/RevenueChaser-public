@@ -113,7 +113,7 @@ def ask_order(ciks: list[str]) -> list[str]:
     return sorted(ciks, key=lambda c: (c not in watched, coming.get(c, date.max)))
 
 
-def pair_release(quarter: str, calendar: dict | None, release: dict | None) -> dict | None:
+def pair_release(quarter: str | None, calendar: dict | None, release: dict | None) -> dict | None:
     """``release`` when it is of the call's own quarter, ``quarter`` in the calendar's label, else None (see the module text)."""
     if str((calendar or {}).get("latest_label") or "").strip().upper() != str(quarter or "").strip().upper():
         return None

@@ -9,7 +9,7 @@ from revenuechaser.rcdata import call_quarter as cq, read
 from revenuechaser.rcdata.build.sec_reads import earnings_call, earnings_special
 
 REPORT = date(2026, 12, 8)
-CALENDAR = {"latest_label": "2027Q3", "latest_report_date": REPORT, "latest_period_end": date(2026, 10, 31)}
+CALENDAR = {"fiscal_year_end_month": 1, "latest_label": "2027Q3", "latest_report_date": REPORT, "latest_period_end": date(2026, 10, 31)}
 
 
 def _release(text, day=REPORT):
@@ -28,9 +28,19 @@ OWN = _release("ACME Reports Third Quarter Fiscal 2026 Results\n\nRevenue rose f
     ("third quarter of fiscal 2026", ["2026Q3"]), ("THIRD QUARTER FISCAL YEAR 2026", ["2026Q3"]), ("Q3 2026 and Q4'26", ["2026Q3", "2026Q4"]),
     ("our fiscal 2026 third quarter", ["2026Q3"]), ("the 2026 second quarter", ["2026Q2"]), ("Q1 FY27", ["2027Q1"]),
     ("third fiscal quarter of 2026", ["2026Q3"]), ("third quarter 26 stores, Q3 25.4 million, fourth quarter 20% growth", []),
-    ("third quarter ended October 31, 2026", []), ("", []), (None, [])])
+    ("Fourth Quarter and Full Year 2025", ["2025Q4"]), ("3Q 2026, 3rd quarter 2026", ["2026Q3", "2026Q3"]), ("third\xa0quarter, fiscal 2026", ["2026Q3"]),
+    ("third quarter fiscal 26.5 million", []), ("third quarter ended October 31, 2026", []), ("", []), (None, [])])
 def test_the_quarters_a_text_names(text, names):
     assert cq.named(text) == names
+
+
+def test_a_quarter_a_text_compares_with_is_not_its_own():
+    text = "Up from the second quarter of 2026, over third quarter 2025. The third quarter of 2026 was strong."
+    assert cq.named(text, own=True) == ["2026Q3"] and len(cq.named(text)) == 3
+
+
+SEPTEMBER = {"fiscal_year_end_month": 9, "latest_label": "2026Q4", "latest_report_date": REPORT, "latest_period_end": date(2026, 9, 30)}
+DECEMBER = {**SEPTEMBER, "fiscal_year_end_month": 12, "latest_label": "2026Q3"}
 
 
 @pytest.mark.parametrize("held, opening, calendar, release, label", [
@@ -40,10 +50,26 @@ def test_the_quarters_a_text_names(text, names):
     ("2026Q2", "Welcome to our second quarter fiscal 2026 call.", CALENDAR, OWN, "2027Q2"),
     # AEO, WOOF: the same label, but the call of a year ago
     ("2026Q3", "Welcome to our third quarter 2025 call.", CALENDAR, OWN, "2026Q3"),
-    # a call that does not say which quarter it is of
-    ("2026Q3", "Welcome to our call.", CALENDAR, OWN, "2026Q3"),
-    # PRLD: an opening that names a coming quarter
-    ("2025Q3", "We expect data in the first quarter 2026.", CALENDAR, OWN, "2025Q3"),
+    # BKE: that call names the quarter it is compared with first
+    ("2026Q3", "Up from the third quarter of fiscal 2024. In the third quarter 2025 we grew.", CALENDAR, OWN, "2026Q3"),
+    # the same year-old call beside a look at the year ahead
+    ("2026Q3", "Welcome to our third quarter 2025 call. We open stores in the third quarter of 2026.", CALENDAR, OWN, "2026Q3"),
+    # SHOE, FLYX: it could be either, and the opening fits neither
+    ("2026Q3", "We expect growth in the first quarter 2027.", CALENDAR, OWN, None), ("2026Q3", "Welcome to our call.", CALENDAR, OWN, None),
+    ("2026Q3", "The first quarter 2026 is strong after the third quarter 2025.", CALENDAR, OWN, None),
+    # RH, KR: nothing named, but as the company's name it would be a quarter not reported yet
+    ("2026Q4", "Welcome to our call.", CALENDAR, OWN, "2026Q4"),
+    # LOT: a half-year reporter with no release
+    ("2026Q2", "Welcome to the First Half 2026 earnings conference call.", CALENDAR, None, None),
+    # QNT: a new listing whose year end the calendar has wrong; and its call of the quarter before
+    ("2026Q3", "Welcome to our third quarter 2026 call.", SEPTEMBER, OWN, "2026Q4"),
+    ("2026Q2", "Welcome to our second quarter 2026 call.", SEPTEMBER, OWN, "2026Q3"),
+    # ADIG: such a release gives a guide for the quarter the calendar names; a company whose year does end in September
+    ("2026Q3", "Welcome to our third quarter 2026 call.", SEPTEMBER, _release("Third Quarter 2026 Results. Guide for the fourth quarter of 2026."), "2026Q4"),
+    ("2026Q3", "Welcome to our third quarter 2026 call.", SEPTEMBER, _release("Fourth Quarter and Fiscal 2026 Results. Third quarter 2026 was weak."), "2026Q3"),
+    # a release whose own title is not understood, up on the quarter before or on the year before
+    ("2026Q2", "Welcome to our second quarter 2026 call.", DECEMBER, _release("Quarterly results. It fell in the second quarter of 2026."), "2026Q2"),
+    ("2025Q3", "Welcome to our third quarter 2025 call.", DECEMBER, _release("Recorded in the third quarter of 2025."), "2025Q3"),
     # AIRI: a year-old call of a company that names its quarters as the calendar does
     ("2026Q3", "Welcome to our third quarter 2026 call.", CALENDAR, _release("ACME Reports Third Quarter 2027 Results"), "2026Q3"),
     # AMZN: its release names last year's quarter first
@@ -51,11 +77,9 @@ def test_the_quarters_a_text_names(text, names):
      _release("Sales rose 10% compared with third quarter 2026.\n\nThird Quarter 2027 highlights"), "2026Q3"),
     # SCHW: a release that names another quarter only far down
     ("2026Q3", "Welcome to our third quarter 2026 call.", CALENDAR, _release("x" * cq.HEAD + " third quarter 2026"), "2026Q3"),
-    # LFCR: the calendar's year end is out of date, the distance is three quarters
-    ("2026Q2", "Welcome to our second quarter 2026 call.", {**CALENDAR, "latest_label": "2027Q2"}, OWN, "2027Q1"),
     # a release of another report, none, no calendar, and the calendar's own label
     ("2026Q3", "Our third quarter fiscal 2026.", CALENDAR, _release(OWN["text"], date(2026, 9, 1)), "2026Q3"),
-    ("2026Q3", "Our third quarter fiscal 2026.", CALENDAR, None, "2026Q3"),
+    ("2026Q3", "Our third quarter fiscal 2026.", CALENDAR, None, "2026Q3"), ("2026Q3", "", CALENDAR, None, "2026Q3"),
     ("2026Q3", "Our third quarter fiscal 2026.", None, OWN, "2026Q3"),
     ("2027Q3", "Our third quarter fiscal 2026.", CALENDAR, OWN, "2027Q3"),
     # never past the newest reported quarter
@@ -63,6 +87,12 @@ def test_the_quarters_a_text_names(text, names):
 ])
 def test_the_calendars_label_of_a_stored_call(held, opening, calendar, release, label):
     assert cq.calendar_label(held, calendar, _turns(opening, held), release) == label
+
+
+def test_a_call_that_could_be_of_either_quarter_gives_both():
+    """UMAC: whichever it is, it is an older call; FLYX and SHOE have no one label."""
+    calendar = {**SEPTEMBER, "latest_label": "2026Q4"}
+    assert cq.readings("2025Q4", calendar, _turns("We look to the first quarter 2026.", "2025Q4"), OWN) == ["2025Q4", "2026Q1"]
 
 
 @pytest.mark.parametrize("opening, accession, report", [

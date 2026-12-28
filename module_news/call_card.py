@@ -171,7 +171,7 @@ def _quarter(accession: str) -> str:
 
 
 def _when(ticker: str, cik: str, quarter: str) -> dict:
-    """``date``: the day the call's quarter was reported, None when the store cannot say; ``older``: the company has
+    """``date``: the day the call's quarter was reported, None when the store or the call's words cannot say; ``older``: the company has
     reported two or more quarters since (#3007; avo, 27 Dec 2026: show it, with its date and "older call")."""
     from revenuechaser.rcdata import read
     from revenuechaser.rcdata.build.fundamentals.av_earnings import label_of
@@ -179,14 +179,17 @@ def _when(ticker: str, cik: str, quarter: str) -> dict:
     ours, last = call_quarter.number(quarter), call_quarter.number(calendar.get("latest_label"))
     if ours is None or last is None:
         return {"date": None, "older": False}
+    labels = [quarter]
     if ours < last:
-        # Alpha Vantage can store the newest call under the company's own name for the quarter, a year lower (#2719).
-        quarter = call_quarter.calendar_label(quarter, calendar, read.earnings_transcript([ticker], quarter),
-                                              next(iter(read.form_release([cik])), None))
-    behind = last - call_quarter.number(quarter)
+        # Alpha Vantage can store the newest call under the company's own name for the quarter, a year lower (#3242).
+        labels = call_quarter.readings(quarter, calendar, read.earnings_transcript([ticker], quarter),
+                                       next(iter(read.form_release([cik])), None))
+    behind = min(last - call_quarter.number(label) for label in labels)
+    if len(labels) > 1:
+        return {"date": None, "older": behind >= 2}
     day = calendar.get("latest_report_date") if behind == 0 else next(
         (r["report_date"] for r in read.earnings_report_history(cik)
-         if label_of(r["period_end"], calendar.get("fiscal_year_end_month")) == quarter), None)
+         if label_of(r["period_end"], calendar.get("fiscal_year_end_month")) == labels[0]), None)
     return {"date": day, "older": behind >= 2}
 
 
