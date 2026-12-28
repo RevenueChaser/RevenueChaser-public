@@ -352,6 +352,42 @@ def test_an_hour_that_had_no_headline_in_time_is_read_later_and_never_by_a_paid_
     assert "paid" in reading.run(now=later, window_end=HOUR, second=True)["skipped"] and len(calls) == 1
 
 
+def test_a_backup_writer_reads_the_hours_an_evren_that_is_down_could_not(monkeypatch):
+    """avo, 28 Dec 2026: "eger evren deepseek mesgul ise, news okumalari deepseek API kullanabilir"."""
+    from revenuechaser.app import runners
+    from revenuechaser.core import llm_writers
+    from revenuechaser.core.providers import deepseek
+    _store_headlines()
+    notes, calls, down = [], [], []
+    reply = _reply({"tone": {"value": "quiet", "headline_id": "h3", "quote": "Oil slips as OPEC+ signals no change to output"}})
+
+    class Down:
+        @staticmethod
+        def complete(system, user, **kw):
+            down.append(kw)
+            raise llm_jobs.TransientError("the gate answered 503")
+
+    class Second:
+        @staticmethod
+        def complete(system, user, **kw):
+            calls.append(kw["model"])
+            return reply
+
+    monkeypatch.setenv("LITELLM_RC_KEY", "sentinel")
+    monkeypatch.setattr(llm_jobs, "client", lambda job_id: Down)
+    monkeypatch.setattr(llm_jobs, "backup", lambda job_id: ("deepseek", "deepseek-v4-flash-think"))
+    monkeypatch.setattr(llm_writers, "client", lambda slug: Second)
+    monkeypatch.setattr(deepseek, "peak_blocked", lambda now=None: False)
+    monkeypatch.setattr(reading, "pending", lambda now=None: [(HOUR - 3600, HOUR), (HOUR - 3600, HOUR)])
+    monkeypatch.setattr(reading, "second_pending", lambda now=None: [])
+    monkeypatch.setattr(runners.ledger, "add_note", notes.append)
+    runners.run_news_reading()
+    assert calls == ["deepseek-v4-flash-think"] * 2 and len(down) == 1         # the second hour does not ask EVREN again
+    assert "written by deepseek deepseek-v4-flash-think; the backup writer, because the gate answered 503" in notes[-1]
+    (window,) = reading.api_rows(hours=24, now=NOW)
+    assert (window["provider"], window["model"]) == ("deepseek", "deepseek-v4-flash-think")
+
+
 # ── the hourly timer ─────────────────────────────────────────────────────────────────────────────────────────────
 def test_the_registry_row_runs_hourly_through_the_dashboard():
     e = automations.entry("RC-News-Reading-Hourly")

@@ -32,7 +32,7 @@ from datetime import date
 import httpx
 
 from revenuechaser.app.jobs import GAPS, in_the_way
-from revenuechaser.core import calendar, job_lock, ledger
+from revenuechaser.core import calendar, job_lock, ledger, llm_backup
 from revenuechaser.core.providers import evren
 
 EXIT_NOT_READY = 3
@@ -114,9 +114,12 @@ NEEDS_SESSION = frozenset(ROUTES) - {"news", "news-reading", "news-sentiment", "
 KEEPS_ASKING = frozenset({"earnings-record"})
 
 
-#: The boards whose job asks EVREN, which takes one request at a time: the run holds EVREN's turn, and the SEC reader waits
-#: with its next company until the job is done.
-TAKES_A_TURN = frozenset({"news-reading", "news-sentiment"})
+#: The boards whose job asks EVREN, which takes one request at a time, and that LLM job (``core.llm_jobs``): the run holds EVREN's
+#: turn, and the SEC reader waits with its next company until the job is done.
+LLM_JOB = {"news-reading": "news.reading", "news-sentiment": "news.sentiment"}
+TAKES_A_TURN = frozenset(LLM_JOB)
+#: How long a job with a ready backup writer waits for that turn before it runs on the backup.
+BACKUP_WAIT_S = 60.0
 
 #: board -> the locks (by prefix) it waits for although they write no store. The Relatedness Fetch holds the ``relatedness`` lock, which ends an SEC reads round
 #: (``sec_reads.asker.busy_problem``). The Earnings Radar's record waits for every lock (``""``) but a running SEC reader's, because
@@ -165,32 +168,35 @@ def _wait_ready(board: str, deadline: float) -> tuple[date, str | None]:
 def _ask_in_turn(board: str, deadline: float) -> dict:
     """:func:`_ask`, for a board of :data:`TAKES_A_TURN` while it holds EVREN's turn. The wait for the turn can outlast an idle
     store, so the store is looked at again with the turn in hand; a busy one is waited for without it, because a reader inside
-    that build may need the turn. ``not_ready``: no turn, or no idle store, before ``deadline``.
+    that build may need the turn. ``not_ready``: no turn, or no idle store, before ``deadline``. A job whose backup writer is ready
+    (``core.llm_backup``) waits :data:`BACKUP_WAIT_S` for the turn and then runs on the backup without it.
 
     shortcut: a job that outlasts its time here goes on in the dashboard without the turn, and EVREN refuses the reader's
     requests beside it, which waits and asks again. Hold the turn in the job itself if that is seen to end reads."""
     if board not in TAKES_A_TURN:
         return _ask(board, deadline)
     while True:
-        with job_lock.acquire(evren.TURN_LOCK, wait=max(0.0, deadline - time.monotonic())) as got:
-            if not got:
+        backup = llm_backup.instead_of_evren(LLM_JOB[board])
+        wait = max(0.0, deadline - time.monotonic())
+        with job_lock.acquire(evren.TURN_LOCK, wait=min(wait, BACKUP_WAIT_S) if backup else wait) as got:
+            if not got and not backup:
                 return {"status": "not_ready", "reason": "EVREN is asked by another run"}
             try:
                 busy = _wait_idle(time.monotonic() - 1)
             except (httpx.HTTPError, ValueError) as exc:
                 return {"status": "dashboard_down", "error": str(exc)}
             if not busy:
-                return _ask(board, deadline)
+                return _ask(board, deadline, {} if got else {"evren_busy": "1"})
         if time.monotonic() > deadline:
             return {"status": "not_ready", "reason": "store busy: " + "; ".join(busy)}
         time.sleep(_POLL_S)
 
 
-def _ask(board: str, deadline: float) -> dict:
+def _ask(board: str, deadline: float, form: dict[str, str] | None = None) -> dict:
     """Post ``board``'s job once and follow it to its end, to ``deadline`` or for the job's own time; its ``status`` is "done" only for a job done."""
     try:
-        r = httpx.post(f"{DASHBOARD}/run/{ROUTES[board]}", headers=_HEADERS, data={"mode": "fetch", **FORM.get(board, {})},
-                       timeout=60)
+        r = httpx.post(f"{DASHBOARD}/run/{ROUTES[board]}", headers=_HEADERS, timeout=60,
+                       data={"mode": "fetch", **FORM.get(board, {}), **(form or {})})
         try:
             body = r.json()
         except ValueError:                              # a 404 or proxy page answers HTML, not JSON (#2124)
