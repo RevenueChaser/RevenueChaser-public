@@ -28,12 +28,13 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 # This repository carries no research scripts, so the four `scripts/research/*` entries this set used to
 # exempt (the #207, #429, #375 and #379 dry runs, each of which read DATA_DIR only to refuse running against
 # the live store) are gone with them.
-_DATA_DIR_ALLOWED = {"core/config.py", "core/rawstore.py", "core/edgar_store.py"}
+_DATA_DIR_ALLOWED = {"core/config.py", "core/rawstore.py"}
 
-_MODULE_DIRS = ["app", "core", "main.py", "module_asymmetric_growth", "module_earnings_radar",
-                "module_financials", "module_fundamentals",
-                "module_leaps", "module_sec_13f", "module_sector_rotation",
-                "module_swing_potential", "rcdata", "scripts"]
+# Every code folder on the disk, so a new board is checked without anyone adding it here. ``module_testing`` is out:
+# its harness names DATA_DIR on purpose, to point a real server at a scratch store. A path built from ``RC_STORE_DIR``
+# or ``rawstore.STORE_DIR`` is not caught here.
+_MODULE_DIRS = ["main.py", *sorted(p.name for p in ROOT.iterdir()
+                                   if p.is_dir() and not p.name.startswith(".") and p.name != "module_testing")]
 
 
 def _source_files():
@@ -43,8 +44,13 @@ def _source_files():
             yield p
         else:
             for f in p.rglob("*.py"):
-                if "tests" not in f.parts:
+                if not {"tests", "node_modules"} & set(f.parts):
                     yield f
+
+
+def test_every_board_folder_is_checked():
+    read = {f.relative_to(ROOT).parts[0] for f in _source_files()}
+    assert {"app", "core", "rcdata", "v2", "module_news", "module_spx_gamma", "module_vix"} <= read
 
 
 def test_no_module_builds_paths_from_data_dir():

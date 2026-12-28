@@ -292,7 +292,10 @@ SPX_CHAIN_EXPIRY_STRIKE = Table(
     + [("contracts", "INTEGER"), ("with_greeks", "INTEGER"),
        # options 7: the session whose close the open interest is (ThetaData stamps D's OI at D 06:30 New York: D-1's
        # close, M47); NULL on IBKR rows, which never wrote a session
-       ("oi_date", "DATE")]
+       ("oi_date", "DATE"),
+       # options 9: SPXW's own IV (settled at the close). ``*_iv`` weighs it with SPX's, settled at the open, on a shared
+       # expiry (#3015). NULL where no SPXW is listed, on every VIX row and on the rows written before.
+       ("call_pm_iv", "DOUBLE"), ("put_pm_iv", "DOUBLE")]
     + PROVENANCE,
     ("session_date", "expiry", "strike"), (SPX_CHAIN_SOURCE, THETADATA_SPX_CHAIN_SOURCE), owner="thetadata")
 

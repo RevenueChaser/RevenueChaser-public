@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import gzip
 import json
+import re
+from pathlib import Path
 
 import pytest
 
@@ -75,6 +77,16 @@ def test_the_csp_names_the_grafana_origin_and_no_cdn(monkeypatch):
 def test_the_csp_frames_nothing_when_no_grafana_origin_is_set(monkeypatch):
     monkeypatch.setenv("RC_DOOR_GRAFANA_ORIGIN", "")
     assert "frame-src 'none'" in door_app.content_security_policy()
+
+
+def test_the_browser_tests_run_under_the_doors_own_csp(monkeypatch):
+    """#3061: 19 browser tests held a copy each and nothing compared them with the door."""
+    monkeypatch.setenv("RC_DOOR_GRAFANA_ORIGIN", "")
+    tests = Path(__file__).resolve().parents[1] / "web" / "tests"
+    copy = re.findall(r'^  "([^"]+)",$', (tests / "csp.ts").read_text(encoding="utf-8"), re.M)
+    assert "; ".join(copy) == door_app.content_security_policy()
+    own = [p.name for p in sorted(tests.glob("*.spec.ts")) if "default-src" in p.read_text(encoding="utf-8")]
+    assert not own, f"these tests hold a policy of their own: {own}"
 
 
 def test_every_answer_carries_the_doors_headers(client):
@@ -177,8 +189,8 @@ def test_a_board_answers_304_on_the_same_bytes_and_200_once_they_change(client):
     assert moved.status_code == 200 and moved.headers["ETag"] != tag
 
 
-def test_the_same_bytes_from_another_run_still_revalidate(client):
-    """Not ``run_id``: a rebuild that writes byte-identical envelopes must still answer 304."""
+def test_the_etag_is_the_hash_of_the_bytes():
+    """The same bytes give the same tag and other bytes another; the 304 itself is the test above."""
     assert boards.etag(b"abc") == boards.etag(b"abc") != boards.etag(b"abd")
 
 

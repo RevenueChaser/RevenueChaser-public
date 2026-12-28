@@ -14,7 +14,7 @@ that did not trade only where the evening chain's end-of-day report shows no vol
 is no answer yet. Asked from 17:20 New York on the session to midnight, and what is still missing from 06:00 the next
 day on: just after midnight the Terminal may answer 472 for the day before, so an answer that comes after midnight is
 thrown away. A session is typed once every root answered; a few that failed on every pass until the next session's
-evening are given up and named in a build issue, but not while the Terminal is down.
+evening are given up and named in a build issue, but only when the Terminal answers for another root of that session.
 
 **Raw** is the only copy of every trade asked: ``raw/thetadata/option_trades/<D>/<ROOT>.csv.gz``. Parquet, both served:
 
@@ -105,9 +105,10 @@ def given_up_from(session: date) -> datetime:
 
 
 def traded(session: date, root: str) -> bool:
-    """Whether a 472 of ``root`` cannot be "no trades": the evening chain's report has volume, or is not there yet."""
+    """Whether an answer without trades cannot be right for ``root``: the evening chain's report has volume, or has no
+    rows (not there yet, or given up by that chain)."""
     report = chain.answer_path(session, "greeks", root)
-    return root in INDEX_ROOTS or not report.exists() or any(chain._pos(r.get("volume")) for r in chain._csv(report))
+    return root in INDEX_ROOTS or not chain._has_rows(report) or any(chain._pos(r.get("volume")) for r in chain._csv(report))
 
 
 def missing(session: date) -> list[str]:
@@ -132,6 +133,21 @@ def ask(ctx: base.RunContext, root: str, session: date, start: int = 0, end: int
         first, second = ask(ctx, root, session, start, middle), ask(ctx, root, session, middle + 1, end)
         return first.rstrip() + b"\n" + second.partition(b"\n")[2] if first and second else first or second
     return b"" if r.status_code == thetadata.NO_DATA else r.content
+
+
+def _has_trades(body: bytes) -> bool:
+    return bool(body.partition(b"\n")[2].strip())
+
+
+def answers(ctx: base.RunContext, session: date) -> bool:
+    """Whether the Terminal answers now for ``session``: its smallest stored answer with trades, asked once more."""
+    stored = [r for r in base.read_raw_json(plan_path(session))["roots"] if chain._has_rows(answer_path(session, r))]
+    if not stored:
+        return False
+    try:
+        return _has_trades(ask(ctx, min(stored, key=lambda r: answer_path(session, r).stat().st_size), session))
+    except base.SourceError:
+        return False
 
 
 # ── the rows ──
@@ -219,12 +235,26 @@ class ThetaDataOptionTrades:
 
     # ── fetch ──
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
+        state, left, stop = self._state(ctx), [], None
         for session in sorted({as_of, *self._days("plan")}, reverse=True):     # a stop on an old one costs no new one
-            if not done_path(session).exists():
+            if done_path(session).exists():
+                continue
+            state["stopped"] = None
+            try:
                 self._session(ctx, session)
+            except base.ProviderStop as e:
+                stop, state["stopped"] = e, f"{session}: {e}"
+            if state["stopped"]:
+                left.append(state["stopped"])
+            if stop:
+                break
+        state["stopped"] = "; ".join(left) or None
         if not done_path(as_of).exists():
             ctx.next_check_due = as_of.isoformat()
-        return [done_path(d) for d in self._days("done") if not typed_path(d).exists()]
+        ready = [done_path(d) for d in self._days("done") if not typed_path(d).exists()]
+        if stop and not ready:
+            raise stop
+        return ready                          # what is complete is typed, also when the provider stopped the pass
 
     def _days(self, stem: str) -> list[date]:
         return sorted(date.fromisoformat(p.parent.name) for p in session_root(date.min).parent.glob(f"*/{stem}.json.gz"))
@@ -262,21 +292,16 @@ class ThetaDataOptionTrades:
         ctx.count = lambda *a, **k: chain._locked(lock, count, *a, **k)     # the workers share the run context
         ctx.http                                                            # made once, before the workers
 
-        down: set[str] = set()                     # roots whose last failure was the Terminal's, not their own
-
         def one(root: str) -> str | None:
-            down.discard(root)
             if not may_ask(session):
                 return "the evening ended"
             try:
                 body = ask(ctx, root, session)
             except base.SourceError as e:          # ProviderStop is no SourceError: it stops the pass
-                if e.transport or e.status in thetadata.RETRY_CODES:
-                    down.add(root)
                 return str(e)
             if not may_ask(session):               # midnight passed while it was asked: a 472 may be no answer
                 return "the evening ended"
-            if not body and traded(session, root):
+            if not _has_trades(body) and traded(session, root):
                 return chain.NO_ANSWER
             base.write_raw(answer_path(session, root), body)
             with lock:
@@ -290,10 +315,11 @@ class ThetaDataOptionTrades:
                 errors = {r: e for r, e in zip(jobs, pool.map(one, jobs)) if e}
             if 0 < len(errors) <= UNANSWERED_MAX:
                 errors = thetadata.ask_again(ctx, one, errors)
+            keep_open = errors and (len(errors) > UNANSWERED_MAX or calendar.now_ny() < given_up_from(session)
+                                    or not may_ask(session) or not answers(ctx, session))
         finally:
             ctx.count = count
-        if errors and (len(errors) > UNANSWERED_MAX or down or calendar.now_ny() < given_up_from(session)
-                       or not may_ask(session)):
+        if keep_open:
             root, why = next(iter(errors.items()))
             state["stopped"] = f"{session}: {len(errors)} roots left for the next pass (first: {root}: {why})"
             return

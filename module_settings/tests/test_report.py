@@ -1,29 +1,9 @@
-"""Settings / Data health HTML renderer: table, Fetch buttons, help, empty state."""
+"""The Settings page's renderer: the job poller, the Automations panel, the Ticker lookup, the coverage cell and the tabs."""
 from __future__ import annotations
 
 import pytest
 
 from revenuechaser.module_settings import report
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def _run_verdicts(js: str, cases: list) -> list:
@@ -80,27 +60,10 @@ class TestJobVerdict:
         assert "settingsJobVerdict(d)" in report.JS
 
 
-# ── Board inputs section + visible errors (slice 2) ──────────────────────────
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # ── G6a (#124): the board inputs in the Data Flow artifact's language ────────
 # One line per store table the board reads: provider → dataset → store file, with the dataset's
 # coverage beside it. The facts come from the registry and from the rows ``collect()`` already
 # built, so rendering asks the store nothing.
-
-
 
 
 def test_every_provider_the_registry_can_name_is_written_in_words():
@@ -111,63 +74,7 @@ def test_every_provider_the_registry_can_name_is_written_in_words():
         words = report._provider_name(source)
         assert words and words != source.value, (source, words)
         assert words == report.source_words(source.value), (
-            "the board rows, the dataset table and the diagram read one provider-name list")
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-# ── editable Co-movement inputs (#40 Part B) ─────────────────────────────────
-import re  # noqa: E402
-
-
-def _field(key, label, value, default, kind="int", lo=None, hi=None, rng="",
-           overridden=False, choices=None):
-    return {"key": key, "label": label, "value": value, "default": default,
-            "kind": kind, "lo": lo, "hi": hi, "range": rng,
-            "overridden": overridden, "choices": choices}
-
-
-def _settings_block(custom=False, **over):
-    s = {
-        "board": "module_comovement", "custom": custom,
-        "inputs": [
-            _field("WINDOW", "Default window (sessions)", 252, 252,
-                   choices=[[21, "1m (21)"], [126, "6m (126)"], [252, "1y (252)"]],
-                   rng="1m, 2m, 6m, 9m, 1y, 1.5y"),
-            _field("MIN_OBS", "Minimum observations", 126, 126, lo=60,
-                   rng="60–WINDOW"),
-            _field("OOS_HOLDOUT", "Out-of-sample holdout (sessions)", 63, 63,
-                   lo=42, hi=126, rng="42–126"),
-        ],
-        "fine": [
-            _field("WINSOR_K", "Winsorize at (sigma)", 5.0, 5.0, kind="float",
-                   lo=4.0, hi=8.0, rng="4–8"),
-            _field("MIN_PERIODS", "Pairwise minimum overlap", 60, 60, lo=20,
-                   rng="20–MIN_OBS"),
-            _field("BENCH_STALE_SESSIONS", "Benchmark lag (sessions)", 2, 2,
-                   lo=0, hi=5, rng="0–5"),
-        ],
-        "derived": {"key": "OOS_MIN_OBS",
-                    "label": "Held-out observations needed (derived)", "value": 40},
-    }
-    s.update(over)
-    return s
+            "the board rows and the diagram read one provider-name list")
 
 
 class TestJobPoller:
@@ -182,98 +89,8 @@ class TestJobPoller:
 # ── funnel note + type rows on the Board inputs card (#87) ───────────────────
 
 
-
-
-
-
-
-
 def test_the_note_row_has_its_own_style():
     assert ".frow2.note" in report.CSS
-
-
-# ── Identity health card (issue #89): the card and its renderers left the module with #642 N1; the spine's
-# identity funnel (``_nd_identity``, id ``nd-identity``) is what the page draws.
-
-
-
-
-def _src(status="ok", rows=0, fetched=0, error=None, selected=True):
-    return {"status": status, "selected": selected, "rows": rows, "fetched": fetched, "error": error}
-
-
-def _identity(**over):
-    ident = {
-        "last_run": {
-            "run_id": "r2", "status": "partial", "started_at": "2026-09-30T00:00:00Z",
-            "finished_at": "2026-09-30T00:06:00Z",
-            "sources": {"sec_exchange": _src(rows=10300), "nasdaq": _src("error", error="HTTP 503 <b>down</b>"),
-                        "openfigi": _src(rows=120, fetched=120), "fdic": _src("skipped", selected=False)},
-            "counts": {"tickers": 7366, "conflicts": 266, "spdr_checked": 480, "spdr_agree": 478}},
-        "floor": 300_000_000.0,
-        "type_mix": [{"type": "common", "all": 5200, "floor": 2900, "excluded": False},
-                     {"type": "etp", "all": 213, "floor": 40, "excluded": True},
-                     {"type": "unknown", "all": 3, "floor": 0, "excluded": False}],
-        "source_mix": [{"bucket": "official", "all": 1501, "floor": 1501},
-                       {"bucket": "provider", "all": 5100, "floor": 1200},
-                       {"bucket": "SIC", "all": 325, "floor": 20},
-                       {"bucket": "type rule", "all": 400, "floor": 60},
-                       {"bucket": "unclassified", "all": 64, "floor": 12}],
-        "conflicts": {
-            "as_of": "2026-09-30T00:00:00Z",
-            "by_kind": [{"kind": "sector", "count": 200}, {"kind": "spdr", "count": 3}],
-            "top": [{"ticker": "AAPL", "kind": "spdr", "field": "sector", "side_a": "Technology",
-                     "side_b": "Communication Services", "note": "SPDR XLC holdings",
-                     "last_seen": "2026-09-30T00:00:00Z", "market_cap": 3.0e12},
-                    {"ticker": "*", "kind": "source", "field": "uw_snapshot", "side_a": "previous snapshot",
-                     "side_b": "new snapshot (1500 rows)", "note": "gated", "last_seen": "2026-09-30T00:00:00Z",
-                     "market_cap": None}],
-            "older": {"count": 12, "since": "2026-09-20T00:00:00Z"}},
-        "stale": [{"source": "sec_exchange", "newest": "2026-09-30T00:00:00Z", "rows": 7000, "past_window": None,
-                   "window": "every run"},
-                  {"source": "sec_submissions", "newest": "2026-09-25T00:00:00Z", "rows": 6900, "past_window": 17,
-                   "window": "30 days"},
-                  {"source": "fdic", "newest": None, "rows": 0, "past_window": 0, "window": "90 days"}],
-        "spdr": {"state": "ok", "checked": 480, "agree": 478, "date": "2026-09-30T00:00:00Z"},
-    }
-    ident.update(over)
-    return ident
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # --- Automations panel (#130) ------------------------------------------------------
@@ -281,12 +98,6 @@ def _identity(**over):
 def _autos():
     from revenuechaser.core import automations
     return automations.static_rows()
-
-
-
-
-
-
 
 
 def test_an_empty_automations_list_says_so():
@@ -357,7 +168,6 @@ def test_rows_without_live_state_show_checking():
     assert "checking" in _render_rows(_autos()).lower()
 
 
-
 def test_renderer_escapes_a_hostile_name_inside_data_name():
     bad = 'x" onmouseover="__x(1)" y="<img src=x onerror=__x(2)>'
     html = _render_rows([dict(_autos()[0], name=bad, state="enabled")])
@@ -424,8 +234,6 @@ def test_the_automation_line_leaves_the_long_text_behind_the_click():
     assert auto["log_path"] not in line
 
 
-
-
 def test_the_expanded_part_keeps_the_description_command_and_run_conditions_word_for_word():
     auto = _autos()[0]
     opened = _behind_the_click(_render_rows([_live_row()]))
@@ -455,48 +263,10 @@ def test_the_buttons_are_behind_the_click():
     assert 'data-act="run"' in _behind_the_click(html)
 
 
-
-
 def test_the_automation_line_escapes_hostile_schedule_result_and_next_run():
     bad = "<img src=x onerror=__x(1)>"
     line = _one_line(_render_rows([_live_row(schedule=bad, result_text=bad, next_run=bad)]))
     assert "<img" not in line and line.count("&lt;img") == 3
-
-
-def _auto_poll(open_ids: list, focused_id: str | None) -> dict:
-    """``autoRender`` against a fake DOM: which rows it left open, and whether it put focus back."""
-    import json
-    import shutil
-    import subprocess
-    import pytest
-    from revenuechaser.core import html_safe
-    if shutil.which("node") is None:
-        pytest.skip("node not on PATH")
-    script = (html_safe.ESC_JS + report.AUTOMATIONS_JS
-              + "\nvar openIds = " + json.dumps(open_ids) + ";"
-              + "\nvar focusedId = " + json.dumps(focused_id) + ";"
-              + "\nvar focused = false;"
-              + "\nvar head = {focus: function(){ focused = true; }};"
-              + "\nvar made = {};"
-              + "\nvar body = {innerHTML: '', querySelectorAll: function(){"
-              + " return openIds.map(function(id){ return {id: id}; }); }};"
-              + "\nglobalThis.document = {"
-              + " activeElement: focusedId ? {closest: function(){ return {id: focusedId}; }} : null,"
-              + " getElementById: function(id){"
-              + " if(id === 'auto-body') return body;"
-              + " if(!made[id]) made[id] = {id: id, open: false,"
-              + " querySelector: function(){ return head; }};"
-              + " return made[id]; }};"
-              + "\nautoRender(" + json.dumps(_autos()) + ", true);"
-              + "\nconsole.log(JSON.stringify({rendered: body.innerHTML.length, focused: focused,"
-              + " open: openIds.map(function(id){ return made[id] ? made[id].open : null; })}));")
-    out = subprocess.run(["node", "-e", script], capture_output=True, text=True,
-                         encoding="utf-8", check=True)
-    return json.loads(out.stdout.strip().splitlines()[-1])
-
-
-
-
 
 
 def _drill_rows(detail: dict) -> str:
@@ -531,6 +301,14 @@ def test_a_table_with_no_date_shows_its_row_count_alone():
         {"kind": "ownership", "name": "ownership.duckdb", "title": "Who owns it", "looked_at": 2,
          "tables": [{"table": "ibkr_shortable", "rows": 1, "first": None, "last": None}]}]})
     assert "1 row · no date kept" in html
+
+
+def test_a_delisted_table_says_that_its_rows_are_another_companys():
+    html = _drill_rows({"ticker": "META", "files": [
+        {"kind": "delisted", "name": "delisted.duckdb", "title": "Delisted", "looked_at": 2,
+         "tables": [{"table": "delisted_price_bar_daily", "rows": 2747, "first": "1991-06-05", "last": "2002-04-25",
+                     "note": "another company that used this ticker until 2002"}]}]})
+    assert "2747 rows · 1991-06-05 → 2002-04-25 · another company that used this ticker until 2002" in html
 
 
 def test_a_file_that_holds_nothing_for_the_name_says_how_many_tables_were_asked():
@@ -586,402 +364,6 @@ def test_panel_posts_send_the_panel_header():
     assert "'X-RC-Panel': 'automations'" in report.AUTOMATIONS_JS
 
 
-
-
-# ── S5 of the Data Health plan (#124): Source / Coverage / Fresh and a detail row ────────────
-
-
-def _thead_cells(html: str) -> list[str]:
-    """The table's header cells as plain text (a header may hold a button, e.g. Source)."""
-    import re
-    # The inventory's own table, not the control board's tables above it.
-    if 'table class="inv"' in html:
-        html = html[html.index('table class="inv"'):]
-    thead = re.search(r"<thead><tr>(.*?)</tr></thead>", html, re.S).group(1)
-    return [h.split("<")[0].strip()
-            for h in re.findall(r"<th[^>]*>(.*?)</th>", thead, re.S)]
-
-
-def _main_row(html: str, key: str) -> str:
-    start = html.index(f'id="row-{key}"')
-    return html[start:html.index("</tr>", start)]
-
-
-def _detail_row(html: str, key: str) -> str:
-    start = html.index(f'id="det-{key}"')
-    return html[start:html.index("</tr>", start)]
-
-
-def _cells(row: str) -> list[str]:
-    import re
-    return [re.sub(r"<[^>]+>", "", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-def test_the_detail_toggle_and_the_grouping_run_under_node(tmp_path):
-    """The two handlers: a detail row opens and closes from its button, and grouping keeps a
-    detail row with its dataset row and puts the worst-coverage order back."""
-    import json
-    import shutil
-    import subprocess
-    import pytest
-    from revenuechaser.core.tests.board_js import function_source
-    if shutil.which("node") is None:
-        pytest.skip("node not on PATH")
-    js = (function_source(report.JS, "settingsDetail")
-          + function_source(report.JS, "settingsRowPairs")
-          + function_source(report.JS, "settingsGroupRows")
-          + r"""
-var els = {det: {hidden: true}};
-globalThis.document = {getElementById: function(id){ return els[id] || null; }};
-function button(){
-  var a = {"aria-controls": "det", "aria-expanded": "false"};
-  return {getAttribute: function(k){ return a[k] == null ? null : a[k]; },
-          setAttribute: function(k, v){ a[k] = String(v); },
-          state: function(){ return a["aria-expanded"]; }};
-}
-var b = button();
-settingsDetail(b);
-var opened = {expanded: b.state(), hidden: els.det.hidden};
-settingsDetail(b);
-var closed = {expanded: b.state(), hidden: els.det.hidden};
-function tr(kind, source, order){
-  return {className: kind, attrs: {"data-source": source, "data-order": String(order)},
-          getAttribute: function(k){ return this.attrs[k] == null ? null : this.attrs[k]; }};
-}
-function body(children){
-  return {children: children, out: [],
-          appendChild: function(el){ this.out.push(el.attrs["data-order"] +
-                                                    (el.className === "detail" ? "d" : "r")); }};
-}
-var tbody = body([tr("row", "uw", 0), tr("detail", "", 0), tr("row", "sec", 1), tr("detail", "", 1),
-                  tr("row", "derived", 2), tr("detail", "", 2)]);
-settingsGroupRows(tbody, true);
-var grouped = tbody.out.slice();
-tbody.out = [];
-settingsGroupRows(tbody, false);
-console.log(JSON.stringify({opened: opened, closed: closed,
-                            grouped: grouped, restored: tbody.out}));
-""")
-    path = tmp_path / "settings_handlers.js"
-    path.write_text(js, encoding="utf-8")
-    out = subprocess.run(["node", str(path)], capture_output=True, text=True, encoding="utf-8")
-    assert out.returncode == 0, out.stderr[-2000:]
-    got = json.loads(out.stdout.strip().splitlines()[-1])
-    assert got["opened"] == {"expanded": "true", "hidden": False}
-    assert got["closed"] == {"expanded": "false", "hidden": True}
-    assert got["grouped"] == ["2r", "2d", "1r", "1d", "0r", "0d"], "source order, detail with its row"
-    assert got["restored"] == ["0r", "0d", "1r", "1d", "2r", "2d"], "back to worst coverage first"
-
-
-# ── G2 of the GUI redesign (#124): coverage bar, store chip, legend ──────────────────────────
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-def test_a_legend_under_the_table_explains_each_pill_once():
-    html = report._table([{"key": "quotes", "label": "Quotes", "tables": [], "note": ""}])
-    assert html.index("</tbody></table>") < html.index('id="db-legend"'), "under the table"
-    legend = html[html.index('id="db-legend"'):]
-    assert "Store file" in legend
-    assert 'class="db db-board"' in legend
-    for db in ("raw", "edgar", "history", "prices"):
-        assert f"db-{db}" not in legend, f"{db}.duckdb is gone (#860)"
-
-
-# ── S5b / G3 of the GUI brief (#124): the Fresh cell's named states ─────────────────────────
-# The cells used to print a bare dash for four different situations. Each state now carries its
-# own words, and a failed query is red and says it is not an empty dataset.
-
-
-
-def _fresh_text(html: str, key: str = "quotes") -> str:
-    """The Fresh cell's text (the fourth cell) of one row."""
-    return _cells(_main_row(html, key))[3]
-
-
-def _last_date_text(html: str, key: str = "quotes") -> str:
-    """The Last data date cell's text (the fifth cell) of one row."""
-    return _cells(_main_row(html, key))[4]
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-def _sec_entry(**over) -> dict:
-    """One ``sec_files.health_summary`` entry: stored rows, the file's figures and the last pull."""
-    entry = {"present": 5, "members": 5, "floor": 3, "file_rows": 5,
-             "last_modified": "Mon, 19 Oct 2026 20:30:00 GMT", "appended": 0, "absent": 0,
-             "good_session": "2026-10-19", "session": "2026-10-19",
-             "last_pull": "ok", "error": None}
-    entry.update(over)
-    return entry
-
-
-
-# ── G4 of the GUI brief (#124): the filters above the table ──────────────────────────────────
-
-
-def _filter_bar(html: str) -> str:
-    """The filter bar alone: everything between it and the table it filters."""
-    return html[html.index('id="inv-filters"'):html.index('id="inv-table"')]
-
-
-def _chip_texts(bar: str, kind: str) -> list:
-    import re
-    return re.findall(r'data-chips="%s"[^>]*>(.*?)</button>' % kind, bar, re.S)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-def test_the_filters_run_under_node(tmp_path):
-    """``settingsFilter`` against a DOM stub: the find box, the chips, the count line and the
-    detail row that must collapse with its dataset. Nothing here is asserted from the source text."""
-    import json as _json
-    import shutil
-    import subprocess
-    import pytest
-    from revenuechaser.core.tests.board_js import function_source
-    if shutil.which("node") is None:
-        pytest.skip("node not on PATH")
-    js = (function_source(report.JS, "settingsRowPairs")
-          + function_source(report.JS, "settingsFilter")
-          + function_source(report.JS, "settingsFilterClear")
-          + r"""
-function el(attrs, cls){
-  var o = {attrs: attrs || {}, hidden: false, className: cls || "", textContent: "",
-           disabled: false, querySelector: function(){ return null; }};
-  o.getAttribute = function(k){ return o.attrs[k] == null ? null : o.attrs[k]; };
-  o.setAttribute = function(k, v){ o.attrs[k] = String(v); };
-  return o;
-}
-function dataset(name, tables, db, source, state){
-  var tr = el({"data-db": db, "data-source": source, "data-state": state}, "row");
-  tr.button = el({"aria-expanded": "false"});
-  tr.button.textContent = name;
-  tr.querySelector = function(sel){ return sel === ".det-btn" ? tr.button : null; };
-  tr.detail = el({}, "detail");
-  tr.detail.hidden = true;
-  tr.tbl = el({});
-  tr.tbl.textContent = tables;
-  tr.detail.querySelector = function(sel){ return sel === ".tbl" ? tr.tbl : null; };
-  return tr;
-}
-var rows = [dataset("Equity universe", "equity_universe equity_universe_changes", "raw", "yfinance", ""),
-            dataset("10-K / 20-F corpus", "chain_filings edgar_documents", "edgar", "sec", "no denominator"),
-            dataset("CFTC E-mini Commitments of Traders", "cftc_cot", "raw", "finra/cftc",
-                    "needs attention|no time column")];
-var tbody = {children: []};
-rows.forEach(function(tr){ tbody.children.push(tr, tr.detail); });
-function chip(kind, value){
-  var b = el({"aria-pressed": "false", "data-chips": kind, "data-value": value});
-  return b;
-}
-var groups = {db: [chip("db", "raw"), chip("db", "edgar")],
-              source: [chip("source", "yfinance"), chip("source", "sec"), chip("source", "finra/cftc")],
-              state: [chip("state", "needs attention"), chip("state", "no time column"),
-                      chip("state", "no denominator")]};
-var box = el({}); box.value = "";
-var count = el({}); var clear = el({}); clear.disabled = true;
-globalThis.document = {
-  getElementById: function(id){
-    return id === "inv-find" ? box : id === "inv-count" ? count : id === "inv-clear" ? clear : null; },
-  querySelector: function(sel){ return sel === "#inv-table tbody" ? tbody : null; },
-  querySelectorAll: function(sel){
-    if(sel === '#inv-filters button[aria-pressed="true"]'){
-      var on = [];
-      Object.keys(groups).forEach(function(k){ groups[k].forEach(function(b){
-        if(b.attrs["aria-pressed"] === "true") on.push(b); }); });
-      return on;
-    }
-    return [];
-  }
-};
-function toggle(kind, value){
-  groups[kind].forEach(function(b){
-    if(b.attrs["data-value"] === value){
-      b.attrs["aria-pressed"] = b.attrs["aria-pressed"] === "true" ? "false" : "true";
-    }
-  });
-}
-function reset(){
-  Object.keys(groups).forEach(function(k){ groups[k].forEach(function(b){ b.attrs["aria-pressed"] = "false"; }); });
-  box.value = "";
-}
-function visible(){ return rows.filter(function(tr){ return !tr.hidden; })
-                                 .map(function(tr){ return tr.button.textContent; }); }
-function state(){ return {shown: visible(), count: count.textContent, clear: !clear.disabled,
-                         details: rows.map(function(tr){ return tr.detail.hidden; })}; }
-var out = {};
-settingsFilter();
-out.none = state();
-box.value = "COT";
-settingsFilter();
-out.byName = state();
-box.value = "chain_filings";
-settingsFilter();
-out.byTable = state();
-reset(); toggle("db", "raw"); toggle("source", "sec");
-settingsFilter();
-out.and = state();
-reset(); toggle("db", "raw");
-groups.db[1].attrs["aria-pressed"] = "true";       // two chips in one group: raw or edgar
-settingsFilter();
-out.or = state();
-reset(); toggle("state", "needs attention");
-settingsFilter();
-out.stateChip = state();
-reset(); toggle("state", "needs attention");
-rows[2].button.setAttribute("aria-expanded", "true");
-rows[2].detail.hidden = false;
-box.value = "universe";
-settingsFilter();
-out.collapsed = {details: rows.map(function(tr){ return tr.detail.hidden; }),
-                 expanded: rows[2].button.attrs["aria-expanded"]};
-toggle("db", "raw");                               // a filter is on, then Clear filters is pressed
-settingsFilterClear();
-out.cleared = state();
-console.log(JSON.stringify(out));
-""")
-    path = tmp_path / "settings_filters.js"
-    path.write_text(js, encoding="utf-8")
-    out = subprocess.run(["node", str(path)], capture_output=True, text=True, encoding="utf-8")
-    assert out.returncode == 0, out.stderr[-2000:]
-    got = _json.loads(out.stdout.strip().splitlines()[-1])
-
-    all_three = ["Equity universe", "10-K / 20-F corpus", "CFTC E-mini Commitments of Traders"]
-    assert got["none"] == {"shown": all_three, "count": "Showing 3 of 3 datasets",
-                           "clear": False, "details": [True, True, True]}
-    assert got["byName"]["shown"] == ["CFTC E-mini Commitments of Traders"], "the dataset name matches"
-    assert got["byName"]["count"] == 'Showing 1 of 3 datasets · filtered by search "COT"'
-    assert got["byName"]["clear"] is True
-    assert got["byTable"]["shown"] == ["10-K / 20-F corpus"], "a store table name matches"
-    assert got["and"]["shown"] == [], "raw AND sec is no row at all"
-    assert got["and"]["count"] == ("Showing 0 of 3 datasets · filtered by store file raw · "
-                                  "source sec")
-    assert got["or"]["shown"] == all_three, "two chips in one group widen the result"
-    assert got["stateChip"]["shown"] == ["CFTC E-mini Commitments of Traders"]
-    assert got["stateChip"]["count"] == "Showing 1 of 3 datasets · filtered by state needs attention"
-    assert got["collapsed"] == {"details": [True, True, True], "expanded": "false"}, \
-        "a hidden dataset takes its detail row down and leaves it collapsed"
-    assert got["cleared"] == {"shown": all_three, "count": "Showing 3 of 3 datasets",
-                              "clear": False, "details": [True, True, True]}
-
-# ── G5 of the GUI redesign (#124): the summary tiles above the table ────────────────────────────
-def _tile_value(html: str, label: str) -> str:
-    """The number the summary tile labelled ``label`` shows; fails when the tile is absent."""
-    import re
-    found = re.search(r'<div class="stile-n">([^<]*)</div><div class="stile-l" id="[^"]*">'
-                      + re.escape(label) + "</div>", html)
-    assert found, f"no summary tile labelled {label}"
-    return found.group(1)
-
-
-def _tile_row(key: str, **over) -> dict:
-    """One row shaped the way ``inventory._collect`` builds it: healthy unless a field is replaced."""
-    row = {"key": key, "label": key, "tables": [f"{key}_table"], "rows": 10,
-           "last_date": "2026-09-18", "holes": None,
-           "coverage": {"fraction": 1.0, "label": "10 / 10 (100%)"}}
-    row.update(over)
-    return row
-
-
-def _tile_html(rows: list[dict], timing=None, errors=None) -> str:
-    payload = {"generated_at": "2026-09-25T20:00:00+00:00", "rows": rows}
-    if timing is not None:
-        payload["timing"] = timing
-    if errors is not None:
-        payload["errors"] = errors
-    return report.render_settings_dashboard(payload)
-
-
-
-
-
-
-
-
-
-
-
-
-
-# ── S6 of the Data Health plan (#124): "Other store tables" ─────────────────────────────────
-# Every MANIFEST table no dataset claims, with its row count and newest date only. Normally
-# empty (S3 claims them all), so the section is the honest intermediate state and the backstop.
-_OTHER_SENTENCE = ("These store tables are not claimed by any dataset yet, so they carry no "
-                   "source and no coverage.")
-
-
-def _other_section(html: str) -> str:
-    start = html.index('id="other-tables"')
-    return html[start:].split("</section>")[0]
-
-
-
-
-
-
-
-
 def test_every_registry_source_is_spelled_out_in_words():
     """avo's copy rule: no 'uw' or 'sec' shorthand on the board. Every provider value the registry can carry has
     plain words, and none of them is the raw short form."""
@@ -994,160 +376,6 @@ def test_every_registry_source_is_spelled_out_in_words():
     assert report.source_words("something-new") == "something-new"
 
 
-# ── G11 of the GUI brief (#124): what is missing, and how it improves ───────────────────────
-def _detail_text(html: str, key: str) -> str:
-    import re
-    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", _detail_row(html, key))).strip()
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-# ── G6b of the GUI redesign (#124): the Data Flow diagram ─────────────────────────────────────
-# Provider → job → store file, built from the rows the table already collected. Pure: no store
-# read, no second pass over the registry, so the diagram costs page weight and never query time.
-
-
-def _flow_section(rows) -> str:
-    """The page's own section, through the renderer's function."""
-    return report._flow_section(rows)
-
-
-
-
-def test_a_dataset_without_a_writer_joins_the_started_by_hand_node():
-    graph = report.flow_graph([{"key": "x", "source": "sec", "writer": None, "db": "news"}])
-    assert [j["name"] for j in graph["jobs"]] == ["started by hand from the dashboard"]
-    assert graph["providers"] == [{"name": "SEC EDGAR filings", "count": 1}]
-
-
-@pytest.mark.parametrize("row,words", [
-    # the registry does not know it: no source key, or an empty one
-    ({"key": "x", "db": "news"}, "unknown provider"),
-    ({"key": "x", "source": "", "db": "news"}, "unknown provider"),
-    # the registry's own "no single provider" value keeps the words the dataset table uses for it
-    ({"key": "x", "source": "unknown", "db": "news"}, "more than one provider, or not known"),
-])
-def test_a_dataset_without_a_provider_says_unknown_provider_in_words(row, words):
-    graph = report.flow_graph([row])
-    assert [p["name"] for p in graph["providers"]] == [words]
-
-
-def test_a_row_without_a_store_file_takes_the_registry_file_without_reading_the_store():
-    from revenuechaser.core import datasets
-    spec = next(s for s in datasets.REGISTRY if s.db == "relatedness")
-    graph = report.flow_graph([{"key": spec.key, "source": spec.source.value, "writer": spec.writer}])
-    assert [s["name"] for s in graph["stores"]] == ["relatedness"]
-
-
-
-
-
-
-
-
-def test_a_hostile_provider_or_job_name_is_escaped_in_text_and_in_an_attribute():
-    bad = """<img src=x onerror=__x(1)>"&'"""
-    section = report._flow_section([{"key": "x", "source": bad, "writer": bad, "db": "news"}])
-    assert "<img" not in section
-    assert "&lt;img src=x onerror=__x(1)&gt;" in section
-    assert 'data-provider="' in section and 'data-job="' in section
-    assert bad not in section, "never raw, in text or inside a quoted attribute"
-
-
-def test_a_name_too_long_for_its_column_is_cut_and_its_hover_title_keeps_all_of_it():
-    """A layout guard, not a wording rule: the real providers and jobs all fit, so only a value
-    that could not fit is cut, and the node's own title still carries every word of it."""
-    long_name = "RC-" + "VeryLongTaskName" * 4
-    section = _flow_section([{"key": "x", "source": "sec", "writer": long_name, "db": "news"}])
-    shown = long_name[:report.FLOW_TEXT_MAX - 1] + "…"
-    assert f">{shown}</text>" in section
-    assert f">{long_name}</text>" not in section, "the column cannot hold it"
-    assert f"<title>{long_name} — 1 dataset</title>" in section, "the whole name is still there"
-
-
-
-
-def test_two_flows_sharing_one_pair_draw_side_by_side_so_neither_hides_the_other():
-    """Two datasets from one provider, written by one job, landing in different store files take the
-    same provider-to-job box pair. Drawn on one exact line, the second would cover the first and the
-    picture would silently lose a flow."""
-    graph = report.flow_graph([{"key": "a", "source": "sec", "writer": "W", "db": "news"},
-                               {"key": "b", "source": "sec", "writer": "W", "db": "sec_13f"}])
-    svg = report._flow_svg(graph)
-    shared = [tag for tag in re.findall(r'<path class="flow-edge"[^>]*>', svg)
-              if 'data-a="provider:SEC EDGAR filings"' in tag and 'data-b="job:W"' in tag]
-    assert len(shared) == 2
-    assert len({re.search(r' d="([^"]+)"', tag).group(1) for tag in shared}) == 2, "the two lines are one line"
-    assert all(f'stroke="{report.BOARD_COLOR}"' in tag for tag in shared), "a board file draws in the board hue"
-    assert "boards/news.duckdb" in svg and "boards/sec_13f.duckdb" in svg
-
-
-def test_a_store_file_outside_the_board_files_draws_in_muted_ink_and_says_so():
-    svg = report._flow_svg(report.flow_graph([{"key": "x", "source": "sec", "writer": "W"}]))
-    assert report.FLOW_NO_STORE in svg
-    assert 'stroke="#8a93a6"' in svg
-    section = _flow_section([{"key": "x", "source": "sec", "writer": "W"}])
-    assert "names no store file" in section, "the legend explains the grey line"
-    assert "outside the board files" in section, "the legend says which files it colours"
-
-
-
-
-
-
-
-
-
-
-def test_the_real_registry_diagram_stays_under_the_budget():
-    """The ~60 datasets of the real registry, built from the registry alone (no store read)."""
-    from revenuechaser.core import datasets
-    rows = [{"key": s.key, "source": s.source.value, "writer": s.writer, "db": s.db}
-            for s in datasets.REGISTRY]
-    svg = report._flow_svg(report.flow_graph(rows))
-    assert len(svg.encode("utf-8")) < report.FLOW_MAX_BYTES, f"{len(svg)} bytes"
-    assert '<details class="flow" open>' in _flow_section(rows)
-# ── S7 of the Data Health plan (#124): "Identity coverage" ───────────────────────────────────
-# Not on the page since PR 5 (D9): the spine's identity funnel replaced it
-# (module_settings/tests/test_newdata_spine.py). The payload still carries the section until the old inventory goes.
-
-
-# ── G7 of the GUI brief (#124): the drill below the table, and which boards can score the name ──
-def _drill_section(html: str) -> str:
-    """The drill's own block: its heading and search box, up to the closed detail panel."""
-    return html[html.index('id="ticker-drill"'):html.index('id="drill"')]
-
-
-def _panel(html: str, ident: str) -> str:
-    start = html.index(f'id="{ident}"')
-    nxt = html.find('role="tabpanel"', html.index(">", start))
-    return html[start:nxt if nxt > 0 else len(html)]
-
-
-
-
-
-
 def test_the_tabs_map_data_and_health_and_old_choices_land_on_them():
     assert report.SETTINGS_TABS["tabs"] == {"data": "panel-data", "health": "panel-health", "logs": "panel-logs"}
     assert report.SETTINGS_TABS["first"] == "data" and "show(start || FIRST, false)" in report.TABS_JS
@@ -1156,305 +384,51 @@ def test_the_tabs_map_data_and_health_and_old_choices_land_on_them():
     assert "CFG.aliases[name]" in report.TABS_JS
 
 
-def _cov_table(coverage: dict, **over) -> str:
-    """One dataset rendered through ``_table`` with the coverage record ``_attach_registry`` builds."""
-    row = {"key": "quotes", "label": "Quotes", "tables": ["quote_snapshot"], "rows": 10,
-           "last_date": "—", "holes": None, "hole_label": "", "fetch": None, "note": "",
-           "source": "uw", "coverage": coverage, "fresh": None}
-    row.update(over)
-    return report._table([row])
-
-
-def test_the_coverage_cell_draws_a_bar_before_its_honest_label():
-    """A thin bar with its percentage beside it: the number stays text, so colour is not the signal."""
-    html = _cov_table({"fraction": 0.9, "label": "812 / 905 (90%)"})
-    bar = ('<span class="covbar st-warn" role="img" aria-label="coverage 90 percent">'
-           '<span style="width:90%"></span></span>')
-    assert bar in html
-    assert html.index(bar) < html.index("812 / 905 (90%)"), "the bar leads, the label follows"
-    assert _cells(_main_row(html, "quotes"))[2] == "812 / 905 (90%)"
-
-
-@pytest.mark.parametrize("label", ["n/a", "unknown", "error"])
-def test_a_coverage_with_no_fraction_draws_no_bar_and_no_zero_percent_look(label):
-    html = _cov_table({"fraction": None, "label": label})
-    assert "covbar" not in html
-    assert "width:0%" not in html
-    assert _cells(_main_row(html, "quotes"))[2].startswith(label)
-
-
-@pytest.mark.parametrize("label", ["n/a", "unknown"])
-def test_a_coverage_with_no_population_reads_muted(label):
-    """No population is a hole in the denominator, not a red failure: muted text, no bar."""
-    html = _cov_table({"fraction": None, "label": label})
-    assert f'<span class="muted">{label}</span>' in html
-
-
-def test_a_coverage_error_stays_red():
-    html = _cov_table({"fraction": None, "label": "error", "problems": []})
-    assert '<span class="warnv">error</span>' in html and "covbar" not in html
-
-
-def test_over_100_percent_draws_a_full_bar_and_keeps_the_real_number():
-    html = _cov_table({"fraction": 1.24, "label": "1,122 / 905 (124%)"})
-    assert '<span style="width:100%"></span>' in html
-    assert "width:124%" not in html
-    assert "1,122 / 905 (124%)" in html, "the text stays honest above 100%"
-    assert 'aria-label="coverage 100 percent"' in html
-
-
-@pytest.mark.parametrize("fraction, band", [(0.69, "st-bad"), (0.70, "st-warn"),
-                                            (0.94, "st-warn"), (0.95, "st-ok")])
-def test_the_bar_colour_follows_the_coverage_band(fraction, band):
-    html = _cov_table({"fraction": fraction, "label": "x"})
-    assert f'<span class="covbar {band}"' in html
-
-
-def test_a_row_without_a_store_file_draws_no_pill():
-    html = _cov_table({"fraction": None, "label": "n/a"})           # no "db" key at all
-    assert 'class="db ' not in _main_row(html, "quotes")
-
-
-def test_a_store_file_outside_the_palette_draws_no_pill_and_never_takes_a_class_from_it():
-    bad = "<img src=x onerror=__x(1)>"
-    html = _cov_table({"fraction": None, "label": "n/a"}, db=bad)
-    assert 'class="db ' not in _main_row(html, "quotes")
-    assert "<img" not in html
-
-
-def _fresh_row(record, **over) -> dict:
-    """One dataset row carrying the Fresh record ``inventory._fresh_record`` builds."""
-    row = {"key": "quotes", "label": "Quotes", "tables": ["quote_snapshot"], "rows": 10,
-           "last_date": "2026-09-20", "holes": None, "hole_label": "", "fetch": None, "note": "",
-           "source": "uw", "coverage": {"fraction": 1.0, "label": "905 / 905 (100%)"},
-           "fresh": record}
-    row.update(over)
-    return row
-
-
-@pytest.mark.parametrize("state, text", [
-    ("date", "2026-09-20"),
-    ("no_time_column", "no time column - see the provenance rows"),
-    ("run_log", "taken from the run log, 2026-10-20"),
-    ("empty", "no date stored yet"),
-    ("retired", "retired - no freshness claim made"),
-    ("bookkeeping", "store bookkeeping - no freshness claim"),
-    ("failed", "query failed - this is not an empty dataset"),
-])
-def test_each_fresh_state_prints_its_own_words_and_never_a_dash(state, text):
-    html = report._table([_fresh_row({"state": state, "date": None, "text": text})])
-    assert _fresh_text(html) == text
-    assert _fresh_text(html) != "—", "the Fresh cell stopped printing a bare dash"
-
-
-def test_a_failed_freshness_query_is_called_out_in_colour():
-    html = report._table([_fresh_row({"state": "failed", "date": None,
-                                      "text": "query failed - this is not an empty dataset"})])
-    assert ('<span class="warnv">query failed - this is not an empty dataset</span>'
-            in _main_row(html, "quotes"))
-
-
-def test_a_failed_query_never_renders_like_a_table_that_holds_no_rows():
-    """The failure this slice exists for: the broken read and the empty table must not look alike."""
-    failed = report._table([_fresh_row({"state": "failed", "date": None,
-                                        "text": "query failed - this is not an empty dataset"})])
-    empty = report._table([_fresh_row({"state": "empty", "date": None,
-                                       "text": "no date stored yet"})])
-    assert _fresh_text(failed) != _fresh_text(empty)
-    assert 'class="warnv"' in _main_row(failed, "quotes"), "a failure is called out in colour"
-    assert 'class="warnv"' not in _main_row(empty, "quotes"), "an empty table is not a failure"
-
-
-@pytest.mark.parametrize("state, text", [
-    ("date", "2026-09-20"),
-    ("no_time_column", "no time column - see the provenance rows"),
-    ("empty", "no date stored yet"),
-    ("run_log", "taken from the run log, 2026-10-20"),
-    ("retired", "retired - no freshness claim made"),
-    ("bookkeeping", "store bookkeeping - no freshness claim"),
-])
-def test_a_failed_query_never_renders_like_any_other_state(state, text):
-    """A broken read is its own state, in colour: it must not borrow the words of any other."""
-    failed = report._table([_fresh_row({"state": "failed", "date": None,
-                                        "text": "query failed - this is not an empty dataset"})])
-    other = report._table([_fresh_row({"state": state, "date": None, "text": text})])
-    assert _fresh_text(failed) != _fresh_text(other)
-    assert 'class="warnv"' in _main_row(failed, "quotes")
-    assert 'class="warnv"' not in _main_row(other, "quotes")
-
-
-def test_the_fresh_words_are_escaped_and_no_state_name_becomes_a_class():
-    bad = "<img src=x onerror=__x(1)>"
-    html = report._table([_fresh_row({"state": bad, "date": None, "text": bad})])
-    row = _main_row(html, "quotes")
-    assert "<img" not in html
-    assert "&lt;img src=x onerror=__x(1)&gt;" in row
-    assert 'class="warnv"' not in row, "colour comes from the state name, never from the text"
-
-
-def test_a_row_with_no_fresh_record_keeps_the_dash():
-    """Only a row the registry does not know reaches the table without a record."""
-    html = report._table([_fresh_row(None)])
-    assert _fresh_text(html) == "—"
-
-
-def test_the_last_data_date_stops_printing_a_bare_dash():
-    """A row with no date of its own says so in words; the Freshness cell beside it says why."""
-    html = report._table([_fresh_row({"state": "no_time_column", "date": None,
-                                      "text": "no time column - see the provenance rows"},
-                                     last_date="—")])
-    assert _last_date_text(html) == "no date of its own"
-    assert _last_date_text(report._table([_fresh_row({"state": "date",
-                                                      "date": "2026-09-20",
-                                                      "text": "2026-09-20"})])) == "2026-09-20"
-
-
-def test_the_commitments_of_traders_reads_fresh_neither_stale_nor_failed():
-    """It is four weeks thin by design (the first write wins, it grows forward): a recent week is
-    fresh, and a small row count is not a failure."""
-    html = report._table([_fresh_row({"state": "date", "date": "2026-10-20", "text": "2026-10-20"},
-                                     key="cftc", label="E-mini Commitments of Traders",
-                                     tables=["cftc_cot"], rows=4, last_date="2026-10-20")])
-    row = _main_row(html, "cftc")
-    assert _fresh_text(html, "cftc") == "2026-10-20"
-    assert "stale" not in row.lower() and "failed" not in row.lower()
-    assert 'class="warnv"' not in row
-
-
-def test_the_run_log_caveat_sits_in_the_detail_row_beside_the_words():
-    """The registry's #82/#83 caveat is not retyped in the cell: it is shown where the notes are."""
-    html = report._table([_fresh_row({"state": "run_log", "date": "2026-10-20",
-                                      "text": "taken from the run log, 2026-10-20"},
-                                     fresh_note="from the run log; not trustworthy until #82 "
-                                                "and #83 are fixed")])
-    assert "not trustworthy until #82" in _detail_row(html, "quotes")
-    assert "not trustworthy until #82" not in _main_row(html, "quotes"), "the cell stays short"
-
-
-def test_the_attention_line_is_seventy_percent_and_a_failed_query_also_counts():
-    """The threshold from both sides: 69% is called out, 70% is not, and a failed query is a
-    failure of its own even at full coverage."""
-    def row(fraction, label="905 / 905 (100%)", tables=()):
-        return {"coverage": {"fraction": fraction, "label": label}, "last_date": "2026-09-20",
-                "tables": list(tables)}
-    assert "needs attention" in report._states_of(row(0.69), [])
-    assert "needs attention" in report._states_of(row(0.0), [])
-    assert "needs attention" not in report._states_of(row(0.70), [])
-    assert "needs attention" not in report._states_of(row(1.0), [])
-    failed = [{"table": "quote_snapshot", "where": "count", "error": "the query failed"}]
-    assert "needs attention" in report._states_of(row(1.0, tables=["quote_snapshot"]), failed)
-    assert "needs attention" not in report._states_of(row(1.0, tables=["other"]), failed)
-    assert "no denominator" in report._states_of(row(None, "n/a"), [])
-    assert "no denominator" not in report._states_of(row("n/a", "error"), [])
-
-
-def test_what_is_missing_is_computed_from_the_coverage_counts():
-    """The number is measured, never written in the registry: expected minus covered."""
-    html = _cov_table({"covered": 812, "expected": 905, "fraction": 812 / 905,
-                       "label": "812 / 905 (90%)", "newest": None, "problems": []},
-                      gap_kind="needs_decision", next_step="Decide the population.")
-    detail = _detail_text(html, "quotes")
-    assert "What is missing" in detail
-    assert "93 of 905 names have no row" in detail
-
-
-def test_what_is_missing_at_full_coverage_is_zero_of_the_population():
-    html = _cov_table({"covered": 905, "expected": 905, "fraction": 1.0,
-                       "label": "905 / 905 (100%)", "newest": None, "problems": []},
-                      gap_kind="none")
-    detail = _detail_text(html, "quotes")
-    assert "0 of 905 names have no row" in detail
-
-
-def test_what_is_missing_says_no_population_is_defined_when_expected_is_none():
-    html = _cov_table({"covered": 6084, "expected": None, "fraction": None,
-                       "label": "n/a", "newest": None, "problems": []},
-                      gap_kind="fixable", next_step="Join the universe count.")
-    detail = _detail_text(html, "quotes")
-    assert "no population is defined" in detail
-    assert "names have no row" not in detail
-
-
-def test_what_is_missing_says_the_coverage_query_failed():
-    html = _cov_table({"label": "error", "fraction": None, "covered": None, "expected": None,
-                       "newest": None, "problems": ["the summary could not read the store"]},
-                      gap_kind="fixable", next_step="Fix the summary.")
-    detail = _detail_text(html, "quotes")
-    assert "the coverage query failed" in detail
-    assert "no population is defined" not in detail
-
-
-def test_a_retired_row_says_nothing_is_missing_by_design():
-    html = _cov_table({"label": "n/a", "fraction": None, "covered": None, "expected": None,
-                       "newest": None, "problems": []}, retired=True)
-    detail = _detail_text(html, "quotes")
-    assert "nothing, by design" in detail
-
-
-def test_how_it_improves_speaks_the_kind_and_carries_the_next_step():
-    html = _cov_table({"covered": 812, "expected": 905, "fraction": 812 / 905,
-                       "label": "812 / 905 (90%)", "newest": None, "problems": []},
-                      gap_kind="fixable", next_step="Re-run the join after the next pull.")
-    detail = _detail_text(html, "quotes")
-    assert "How it improves" in detail
-    assert "Can be fixed now. Re-run the join after the next pull." in detail
-
-
-def test_a_ceiling_states_its_reason_and_never_a_schedule():
-    reason = "OpenFIGI maps from a CUSIP, so a name with no CUSIP cannot get one on this route."
-    html = _cov_table({"label": "n/a", "fraction": None, "covered": None, "expected": None,
-                       "newest": None, "problems": []},
-                      gap_kind="ceiling", next_step=reason)
-    detail = _detail_text(html, "quotes")
-    assert f"Cannot be improved: {reason}" in detail
-
-
-def test_a_row_with_no_gap_kind_draws_no_chip_and_no_complete_claim():
-    """No kind means nothing is written down, not that the dataset is complete."""
-    html = _cov_table({"label": "n/a", "fraction": None, "covered": None, "expected": None,
-                       "newest": None, "problems": []})
-    assert 'class="gap ' not in _main_row(html, "quotes")
-    detail = _detail_text(html, "quotes")
-    assert "How it improves" in detail and "Complete" not in detail
-
-
-@pytest.mark.parametrize("kind, said", [
-    ("fixable", "Can be fixed now"),
-    ("in_build", "Being built"),
-    ("needs_decision", "Waiting for a decision from you"),
-    ("self_heals", "Fills in by itself over time"),
-    ("none", "Complete"),
-])
-def test_the_name_cell_carries_a_tag_chip_with_the_same_words(kind, said):
-    html = _cov_table({"fraction": None, "label": "n/a"}, gap_kind=kind)
-    main = _main_row(html, "quotes")
-    assert f'<span class="gap gap-{kind}">{said}</span>' in main
-    assert _cells(main)[0] == f"Quotes {said}", "the chip's words sit beside the name"
-
-
-def test_a_ceiling_chip_stays_short_while_the_detail_carries_the_reason():
-    reason = "The source maps from a CUSIP, so a name with no CUSIP cannot get one."
-    html = _cov_table({"fraction": None, "label": "n/a"}, gap_kind="ceiling", next_step=reason)
-    main = _main_row(html, "quotes")
-    assert '<span class="gap gap-ceiling">Cannot be improved</span>' in main
-    assert reason in _detail_text(html, "quotes")
-
-
-def test_a_hostile_next_step_is_escaped_and_a_hostile_kind_never_sets_the_class():
-    bad = "<img src=x onerror=__x(1)>"
-    html = _cov_table({"fraction": None, "label": "n/a"}, gap_kind="fixable", next_step=bad)
-    assert "<img" not in html
-    assert "&lt;img src=x onerror=__x(1)&gt;" in html
-    # A kind outside the six renders no chip and no claim: its class can never come from data.
-    html = _cov_table({"fraction": None, "label": "n/a"}, gap_kind=bad, next_step=bad)
-    assert "<img" not in html
-    assert "gap-" + bad not in html
-    assert 'class="gap ' not in _main_row(html, "quotes")
-
-
 def test_a_row_the_server_timer_runs_has_no_button_and_names_its_unit():
     """16 Nov 2026: on homesrv the timers are system units; the panel shows their state and offers no press."""
     opened = _behind_the_click(_render_rows([_live_row(managed="system", unit="life-rc-sec-read")]))
     assert "auto-btn" not in opened
     assert "the server timer" in opened and "life-rc-sec-read.timer" in opened
     assert "auto-btn" in _behind_the_click(_render_rows([_live_row()]))
+
+
+# ── the coverage cell and the store pill of a board card (#124) ──────────────
+def test_the_coverage_cell_draws_a_bar_before_its_honest_label():
+    """A thin bar with its percentage beside it: the number stays text, so colour is not the signal."""
+    html = report._coverage_cell({"coverage": {"fraction": 0.9, "label": "812 / 905 (90%)"}})
+    assert html == ('<span class="covbar st-warn" role="img" aria-label="coverage 90 percent">'
+                    '<span style="width:90%"></span></span>812 / 905 (90%)')
+
+
+@pytest.mark.parametrize("label", ["n/a", "unknown"])
+def test_a_coverage_with_no_population_reads_muted_and_draws_no_bar(label):
+    """No population is a hole in the denominator, not a red failure and not 0%."""
+    assert report._coverage_cell({"coverage": {"fraction": None, "label": label}}) == f'<span class="muted">{label}</span>'
+
+
+def test_a_coverage_error_stays_red():
+    html = report._coverage_cell({"coverage": {"fraction": None, "label": "error", "problems": []}})
+    assert html == '<span class="warnv">error</span>'
+
+
+def test_over_100_percent_draws_a_full_bar_and_keeps_the_real_number():
+    html = report._coverage_cell({"coverage": {"fraction": 1.24, "label": "1,122 / 905 (124%)"}})
+    assert '<span style="width:100%"></span>' in html and 'aria-label="coverage 100 percent"' in html
+    assert html.endswith("1,122 / 905 (124%)"), "the text stays honest above 100%"
+
+
+@pytest.mark.parametrize("fraction, band", [(0.69, "st-bad"), (0.70, "st-warn"),
+                                            (0.94, "st-warn"), (0.95, "st-ok")])
+def test_the_bar_colour_follows_the_coverage_band(fraction, band):
+    assert report._cov_bar(fraction)[0] == band
+
+
+@pytest.mark.parametrize("db", [None, "", "<img src=x onerror=__x(1)>"])
+def test_a_store_file_outside_the_palette_draws_no_pill(db):
+    assert report._db_pill(db) == ""
+
+
+def test_the_page_carries_no_script_for_a_table_it_does_not_draw():
+    """The old inventory's filters, groups and detail rows left with the table (#3082)."""
+    for gone in ("settingsFilter", "settingsGroupRows", "settingsDetail", "inv-table"):
+        assert gone not in report.JS, gone

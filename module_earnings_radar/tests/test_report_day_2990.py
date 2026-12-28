@@ -279,6 +279,33 @@ def test_a_report_known_from_its_10k_takes_that_filings_hour(monkeypatch):
     assert p._score("ZQAA").report_time_label == "—"
 
 
+def test_a_late_10q_gives_its_hour_too(monkeypatch):
+    """IHT: the calendar said 14 December, the 10-Q came on the 18th at 17:27 New York time. The card had the day without the hour.
+    One test, because the cases without an hour also pass without the rule."""
+    for ten_q, label, base in (((2026, 12, 18, 17, 27), "PM", "12-18"), ((2026, 12, 18, 7, 0), "AM", "12-17"),
+                               ((2026, 12, 18, 11, 0), "—", "12-18"), (None, "—", "12-18")):
+        store = Store(monkeypatch, date(2026, 12, 14), filed=[("10-Q", FRI, date(2026, 10, 31))])
+        store.periodic[0]["accepted_at"] = _ny(*ten_q) if ten_q else None
+        event = _event()
+        assert _is(event) == (FRI, "Other", "out") and event["filed_form"] == ""
+        p = _pipeline(report="2026-12-18", time="")
+        p.cal_meta["ZQAA"], p._releases = event, {}
+        card = p._score("ZQAA")
+        assert (card.earnings_date, card.report_time_label, card.last_er_label) == (FRI, label, base), ten_q
+
+
+def test_a_day_listed_twice_with_two_estimates_has_none(monkeypatch):
+    """MSS: one calendar held two rows for 21 December, 0.202 and 0.5757, and the card took the one that came first. One test,
+    because the rows that agree also pass without the rule."""
+    Store(monkeypatch, THU, "pre-market")
+    rows = stored_inputs.market_read.earnings_events(start=THU)
+    for second, said in ((0.5, None), (1.0, 1.0), (None, 1.0)):
+        twice = [rows[0], {**rows[0], "eps_estimate": second}, *rows[1:]]
+        for listed in (twice, [twice[1], twice[0], *rows[1:]]):
+            monkeypatch.setattr(stored_inputs.market_read, "earnings_events", lambda start=None, end=None, listed=listed, **_: listed)
+            assert _event()["street_mean_est"] == said, second
+
+
 @pytest.mark.parametrize("timing, accepted, base, known", [
     ("", (2026, 12, 17, 7, 0), "12-16", True), ("AMC", (2026, 12, 17, 7, 0), "12-16", True),
     ("", (2026, 12, 17, 16, 5), "12-17", True), ("", None, "12-17", False), ("BMO", None, "12-16", True)])

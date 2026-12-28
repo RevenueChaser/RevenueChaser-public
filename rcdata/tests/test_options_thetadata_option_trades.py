@@ -21,6 +21,7 @@ from revenuechaser.rcdata.build.options import thetadata_spx_chain as spx
 D = date(2026, 12, 9)          # a Wednesday
 NIGHT = datetime(2026, 12, 9, 18, 0, tzinfo=calendar.NY)
 NEXT_MORNING = datetime(2026, 12, 10, 7, 0, tzinfo=calendar.NY)
+NEXT_EVENING = datetime(2026, 12, 10, 17, 30, tzinfo=calendar.NY)
 HEAD = ("symbol,expiration,strike,right,trade_timestamp,quote_timestamp,sequence,ext_condition1,ext_condition2,"
         "ext_condition3,ext_condition4,condition,size,exchange,price,bid_size,bid_exchange,bid,bid_condition,ask_size,"
         "ask_exchange,ask,ask_condition\n")
@@ -205,24 +206,79 @@ def test_a_root_that_never_answers_is_given_up_on_the_next_evening_and_named(mon
     monkeypatch.setattr(calendar, "now_ny", lambda: NEXT_MORNING)
     _run(handler)
     assert not ot.done_path(D).exists(), "the next morning it is only asked again"
-    monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 10, 17, 30, tzinfo=calendar.NY))
+    monkeypatch.setattr(calendar, "now_ny", lambda: NEXT_EVENING)
     _run(handler)
     assert [r for r, _ in base.read_raw_json(ot.done_path(D))["unanswered"]] == ["BRKB"]
     assert ot.typed_path(D).exists()
 
 
-def test_a_terminal_that_is_down_never_ends_a_session(monkeypatch):
-    monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 10, 17, 30, tzinfo=calendar.NY))
-    _run(_handler({"AAA": AAA, **SPX}, status={"BRKB": 571})[0])
+@pytest.mark.parametrize("code", [429, 500, 571])
+def test_a_root_that_never_answers_does_not_hold_the_session_open_but_a_terminal_that_is_down_does(monkeypatch, code):
+    monkeypatch.setattr(calendar, "now_ny", lambda: NEXT_MORNING)
+    _run(_handler({"AAA": AAA, **SPX}, status={"BRKB": code})[0])
+    monkeypatch.setattr(calendar, "now_ny", lambda: NEXT_EVENING)
+    with _ctx(_handler({}, status=dict.fromkeys(["AAA", "BRKB", "SPX", "SPXW"], code))[0]) as ctx:
+        with contextlib.suppress(base.ProviderStop):
+            ot.DATASET.fetch(ctx, D)
+    assert not ot.done_path(D).exists(), "no root answers: the Terminal is down"
+    _run(_handler({"AAA": AAA, **SPX}, status={"BRKB": code})[0])
+    assert [r for r, _ in base.read_raw_json(ot.done_path(D))["unanswered"]] == ["BRKB"]
+
+
+def test_a_missing_slot_folder_never_ends_a_session(monkeypatch, tmp_path):
+    monkeypatch.setattr(calendar, "now_ny", lambda: NEXT_MORNING)
+    _run(_handler({"AAA": AAA, **SPX}, status={"BRKB": 500})[0])
+    monkeypatch.setattr(calendar, "now_ny", lambda: NEXT_EVENING)
+    monkeypatch.setenv(ot.thetadata.SLOT_ENV, str(tmp_path / "gone"))
+    _run(_handler({"AAA": AAA, **SPX})[0])
     assert not ot.done_path(D).exists()
 
 
+def test_more_than_a_few_failed_roots_keep_the_session_open(monkeypatch):
+    bad = [f"R{i}" for i in range(ot.UNANSWERED_MAX + 1)]
+    base.write_raw_json(ot.plan_path(D), {"roots": {r: r for r in ["AAA", *bad]}, "list": []})
+    monkeypatch.setattr(calendar, "now_ny", lambda: NEXT_EVENING)
+    _run(_handler({"AAA": AAA}, status=dict.fromkeys(bad, 500))[0])
+    assert not ot.done_path(D).exists() and ot.missing(D) == bad
+
+
+def test_a_stop_on_an_old_session_leaves_the_newest_one_typed():
+    old, asked = date(2026, 12, 8), []
+    base.write_raw_json(ot.plan_path(old), {"roots": {"AAA": "AAA"}, "list": []})
+    answer, _ = _handler({"AAA": AAA, **SPX})
+
+    def handler(request):
+        asked.append(request.url.params["date"])
+        return httpx.Response(471, text="") if asked[-1] == "20261208" else answer(request)
+
+    with _ctx(handler) as ctx:
+        assert ot.DATASET.fetch(ctx, D) == [ot.done_path(D)]
+        assert "2026-12-08" in ctx.pending[ot.NAME]["stopped"]
+        ot.DATASET.to_parquet_all(ctx, [ot.done_path(D)])
+        with pytest.raises(base.ProviderStop):
+            ot.DATASET.fetch(ctx, D)
+    assert asked == ["20261209"] * 4 + ["20261208"] * 2, "the newest session first"
+
+
 @pytest.mark.parametrize("silent", ["AAA", "SPX"])
-def test_no_data_for_a_root_that_traded_is_no_answer(silent):
+@pytest.mark.parametrize("header_only", [False, True])
+def test_no_trades_for_a_root_that_traded_is_no_answer(silent, header_only):
     answers = {"AAA": AAA, **SPX}
     del answers[silent]
-    _run(_handler(answers)[0])
+    answer, _ = _handler(answers)
+
+    def handler(request):
+        r = answer(request)
+        return httpx.Response(200, text=HEAD) if header_only and r.status_code == 472 else r
+
+    _run(handler)
     assert not ot.done_path(D).exists() and ot.missing(D) == [silent], "AAA has volume in the report; SPX always trades"
+
+
+def test_a_report_the_evening_chain_gave_up_says_nothing_about_the_volume():
+    base.write_raw(chain.answer_path(D, "greeks", "BRKB"), b"")
+    _run(_handler({"AAA": AAA, **SPX})[0])
+    assert not ot.done_path(D).exists() and ot.missing(D) == ["BRKB"]
 
 
 def test_without_the_evening_chains_list_nothing_is_asked():

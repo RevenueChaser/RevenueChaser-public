@@ -87,6 +87,30 @@ def test_a_catalyst_the_newest_fetch_drops_inside_its_span_is_retired_not_delete
     assert rows["IOVA Lifileucel: PDUFA Date"]["retired_at"] is None and len(rows) == 3
 
 
+def test_a_catalyst_dropped_past_the_newest_fetchs_last_or_first_day_is_retired_too():
+    """#3004: the FDA calendar is served whole, so a wrong row after its last date ("late 2028") or a quarter that began
+    before its first one must not stay on the board for ever, nor a day before its first. A day already behind keeps
+    its row."""
+    late = {**QUARTER, "ticker": "COGT", "drug": "Bezuclastinib", "start_date": "2028-LATE", "end_date": "2028-LATE"}
+    began = {**QUARTER, "ticker": "INSM", "drug": "Arikayce", "start_date": "2026-Q4", "end_date": "2026-Q4"}
+    past = {**PDUFA, "ticker": "XYZ", "drug": "Pastimab", "start_date": "2026-11-12", "end_date": "2026-11-12"}
+    soon = {**PDUFA, "ticker": "PRAX", "drug": "Eating", "start_date": "2026-11-27", "end_date": "2026-11-27"}
+    _sweep([past, soon, began, PDUFA, ADCOM, late], fetched_at=100.0)
+    cal.build(now=T0)
+    _sweep([PDUFA, ADCOM], fetched_at=300.0)
+    out = cal.build(now=T0 + 3600)
+    rows = _fda_rows()
+    assert out["fda_retired"] == 3
+    assert {e.split()[0] for e, r in rows.items() if r["retired_at"]} == {"COGT", "INSM", "PRAX"}
+
+
+def test_an_unknown_indication_stays_empty():
+    """#3004: the filing's own text stood under "Indication" when the source named none."""
+    _sweep([{**ADCOM, "description": "EX-99.1 2 d174744dex991.htm EX-99.1 Exhibit 99.1"}], fetched_at=100.0)
+    cal.build(now=200.0)
+    assert _fda_rows()["SRPT Elevidys: Advisory Committee Meeting"]["indication"] is None
+
+
 def test_an_fda_row_is_never_a_day_s_highlight():
     """The highlight is the economic calendar's (plan §5): an FDA row on the same day never takes it, and a day with
     FDA rows only has none."""

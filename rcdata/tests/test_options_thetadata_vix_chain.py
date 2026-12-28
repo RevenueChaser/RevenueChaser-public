@@ -21,6 +21,8 @@ EVENING = datetime(2026, 12, 9, 17, 30, tzinfo=calendar.NY)
 OI = "symbol,expiration,strike,right,timestamp,open_interest\n"
 EOD = ("symbol,expiration,strike,right,created,last_trade,open,high,low,close,volume,count,bid_size,bid_exchange,bid,"
        "bid_condition,ask_size,ask_exchange,ask,ask_condition\n")
+QUOTE = ("symbol,expiration,strike,right,timestamp,bid_size,bid_exchange,bid,bid_condition,"
+         "ask_size,ask_exchange,ask,ask_condition\n")
 GREEKS = "symbol,expiration,strike,right,timestamp,delta,gamma,implied_vol,underlying_price\n"
 
 
@@ -31,6 +33,8 @@ def _contracts(cls: str, day: str) -> dict[str, str]:
     return {"open_interest": OI + "".join(f'"{cls}","{x}",{k},"{r}",{day}T06:30:01.000,{o}\n' for x, k, r, o, _, _ in rows),
             "history/eod": EOD + "".join(f'"{cls}","{x}",{k},"{r}",{day}T17:17:00.000,{day}T00:00:00.000,0,0,0,1,{v},1,'
                                          f'1,5,1,50,1,5,2,50\n' for x, k, r, _, v, _ in rows),
+            "at_time/quote": QUOTE + "".join(f'"{cls}","{x}",{k},"{r}",{day}T16:14:00.000,1,5,1.4,50,1,5,1.6,50\n'
+                                             for x, k, r, _, _, _ in rows),
             "greeks/eod": GREEKS + "".join(f'"{cls}","{x}",{k},"{r}",{day}T17:15:00.000,{g},23.25\n'
                                            for x, k, r, _, _, g in rows)}
 
@@ -57,6 +61,8 @@ def _handler(missing: str | None = None):
         asked.append((path, sym))
         if missing and sym == missing:
             return httpx.Response(472, text="")
+        if path.endswith("at_time/quote") and request.url.params.get("time_of_day") != "16:14:00.000":
+            return httpx.Response(404, text="")
         for key, body in _contracts(sym, f"{day[:4]}-{day[4:6]}-{day[6:]}").items():
             if path.endswith(key):
                 return httpx.Response(200, text=body)
@@ -81,12 +87,13 @@ def _strike_row(day: date, expiry: str) -> dict:
     return dict(zip(vc.VIX_CHAIN_EXPIRY_STRIKE.columns, got[0]))
 
 
-def test_the_evening_asks_no_quote_and_types_thetadatas_greeks_on_the_underlying():
+def test_the_evening_asks_the_quote_before_the_close_and_types_thetadatas_greeks_on_the_underlying():
     handler, asked = _handler()
     with _ctx(handler) as ctx:
         raws = vc.DATASET.fetch(ctx, D)
         vc.DATASET.to_parquet_all(ctx, raws)
-    assert len(asked) == 6 and not any("quote" in p or "index" in p for p, _ in asked)
+    assert len(asked) == 8 and not any("index" in p for p, _ in asked)
+    assert [s for p, s in asked if p.endswith("at_time/quote")] == ["VIX", "VIXW"]
     assert vc.spx._csv(vc.spot_path(D))[0]["from"] == "thetadata underlying_price"
     row = _strike_row(D, NEXT)
     assert row["spot"] == 23.25 and row["call_oi"] == 200 and row["put_oi"] == 400, "VIX and VIXW summed"
@@ -95,6 +102,25 @@ def test_the_evening_asks_no_quote_and_types_thetadatas_greeks_on_the_underlying
     src = duckdb.sql(f"SELECT DISTINCT greek_source FROM read_parquet('{part}') WHERE expiry > DATE '{D}'").fetchall()
     assert src == [("thetadata",)], "no greeks of ours: Black-76 on the index level is wrong for VIX"
     assert _strike_row(D, D.isoformat())["with_greeks"] == 0, "the session's own expiry has no greeks"
+    quotes = [q for q in vc.closing_quotes(D) if q["expiry"] == date.fromisoformat(NEXT)]
+    assert [(q["strike"], q["right"], q["bid"], q["ask"]) for q in quotes] == [
+        (20.0, "C", 1.4, 1.6)] * 2 + [(20.0, "P", 1.4, 1.6)] * 2, "both classes, with the 16:14 quote"
+    assert vc.closing_quotes(PAST) == []
+
+
+def test_the_quote_is_asked_a_minute_before_the_options_close():
+    params = dict((stem, p) for stem, _, p in vc.ENDPOINTS)["quote"]
+    assert vc._params("quote", params, "VIX", D)["time_of_day"] == "16:14:00.000"
+    assert vc._params("quote", params, "VIX", date(2026, 12, 24))["time_of_day"] == "13:14:00.000", "a half day"
+    assert vc._params("quote", params, "VIX", date(2024, 12, 18))["time_of_day"] == "16:14:00.000", "before the table"
+
+
+def test_a_quote_from_another_day_is_not_taken():
+    for cls, day in (("VIX", PAST), ("VIXW", D)):
+        base.write_raw(vc.answer_path(D, cls, "quote"), _contracts(cls, day.isoformat())["at_time/quote"].encode())
+    rows = [{"trading_class": cls, "expiry": date.fromisoformat(NEXT), "strike": 20.0, "right": "C"} for cls in vc.CLASSES]
+    vc._add_quotes(D, rows)
+    assert "bid" not in rows[0] and (rows[1]["bid"], rows[1]["ask"]) == (1.4, 1.6)
 
 
 def test_the_evening_leaves_a_472_open_and_asks_nothing_before_1720(monkeypatch):
@@ -117,6 +143,7 @@ def test_history_uses_the_stores_close_keeps_a_472_as_no_data_and_stops_before_t
     done = base.read_raw_json(vc.done_path(PAST))
     assert done["history"] and done["no_data"] == ["VIXW_oi", "VIXW_eod", "VIXW_greeks"]
     assert len(asked) == 6 and _strike_row(PAST, NEXT)["spot"] == 21.5
+    assert {(q["bid"], q["ask"]) for q in vc.closing_quotes(PAST)} == {(1.0, 2.0)}, "no 16:14 quote: the day's last"
 
 
 def test_history_asks_nothing_for_a_seeded_session_and_types_a_done_one_again():

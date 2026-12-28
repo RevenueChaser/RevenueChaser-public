@@ -222,6 +222,7 @@ def _picker_rows(filings: list[dict], extra: set[str]) -> list[dict]:
             "market_cap": f.get("market_cap"),
             "earnings_date": f.get("earnings_date"),
             "index": f.get("index") or [],
+            "also": f.get("also") or [],
             # The shared filter row (#383 C1b): the sector path and the pinned theme run's ids.
             "gics": f.get("gics") or sector_path(sector_or_unclassified(f.get("sector")), f.get("industry") or ""),
             "theme_ids": f.get("theme_ids") or [],
@@ -274,7 +275,7 @@ def board_payload(payload: dict) -> dict:
     sets: dict[tuple, int] = {}
     rows = []
     for r in picker:
-        row = {k: v for k, v in r.items() if k not in ("index", "gics", "theme_ids")}
+        row = {k: v for k, v in r.items() if k not in ("index", "gics", "theme_ids") and (k != "also" or v)}
         row["index_set"] = sets.setdefault(tuple(r["index"]), len(sets))
         gics = list(r["gics"])
         if gics[:2] == [r["sector"], r["industry"]]:
@@ -347,7 +348,9 @@ function pass(c){
   if(RCF && !RCF.pass(c)) return false;
   if(QUERY){
     var q = QUERY.toLowerCase();
-    if((c.ticker||"").toLowerCase().indexOf(q) < 0 && (c.name||"").toLowerCase().indexOf(q) < 0) return false;
+    // the ticker, the name, and the company's other share classes (#3053: "BRK-B" finds the BRK-A row)
+    var words = [c.ticker, c.name].concat(c.also || []);
+    if(!words.some(function(s){ return (s||"").toLowerCase().indexOf(q) >= 0; })) return false;
   }
   return true;
 }

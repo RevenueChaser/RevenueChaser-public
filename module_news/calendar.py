@@ -8,9 +8,10 @@ Plan 2026-11-09 §5 and the incremental rule (DECISIONS S16, migration plan §10
   previous value move forward.
 - An event a fetch no longer lists, inside the time span that fetch covers, is marked ``retired_at`` unless a newer
   fetch lists it again; it is never deleted (#2155: fetch by fetch, not only the newest). A fetch with no rows (a
-  failed or empty sweep) retires nothing. The FDA lane still retires by its newest fetch only.
+  failed or empty sweep) retires nothing. The FDA lane retires by its newest fetch only, which holds the
+  whole calendar: every live row still ahead that it does not list goes, also one past its last date (#3004).
 - The highlight of an Amsterdam day is its most important live event; on a tie a release beats a Fed speech, then
-  the earliest wins.
+  the earliest wins, then the headline figure of that minute (``_HEADLINES``, #3043), then the name.
 
 The FDA lane (#807) is the same pass over ``market.fda_event``: one ``news_events`` row a catalyst, ``type``
 ``fda``, its own mark (``fda_mark``) and the same upsert-and-retire rule. A catalyst's day is UW's target date at
@@ -22,6 +23,7 @@ No network: the builder's hourly ``public/economic_calendar`` and ``public/fda_c
 """
 from __future__ import annotations
 
+import math
 import re
 import time
 from datetime import date, datetime, timezone
@@ -38,6 +40,7 @@ FDA_MARK_KEY = "fda_mark"
 # their own. ``FDA_TYPE`` is re-exported because the page and the API read it from this module (#807).
 EVENTS, HIGHLIGHT, META = store_reads.EVENTS, store_reads.HIGHLIGHT, store_reads.META
 FDA_TYPE = store_reads.FDA_TYPE
+_DAY = "day"                             # the ``target_precision`` of a catalyst with a day of its own
 _EVENT_COLS = ("event_ts", "event", "type", "importance", "forecast", "prev", "reported_period", "first_seen",
                "last_seen", "retired_at", "run_id", "run_at")
 _FDA_COLS = _EVENT_COLS + ("ticker", "drug", "catalyst", "target_text", "target_precision", "indication", "status",
@@ -91,7 +94,7 @@ def _fda_rows(mark: float) -> list[dict]:
 
 def _fda_pass(now: float, run_id: str) -> dict:
     """One incremental pass over ``market.fda_event``, the same rule as the economic one: upsert by
-    ``(event_ts, event, 'fda')``, retire inside the newest fetch's span, never delete."""
+    ``(event_ts, event, 'fda')``, retire what is ahead and not in the newest fetch, never delete."""
     mark = _mark(FDA_MARK_KEY)
     raw = _fda_rows(mark)
     if not raw:
@@ -114,22 +117,24 @@ def _fda_pass(now: float, run_id: str) -> dict:
             "last_seen": float(r["fetched_at"]), "retired_at": None, "run_id": run_id, "run_at": now,
             "ticker": r.get("ticker"), "drug": r.get("drug"), "catalyst": r.get("catalyst"),
             "target_text": r.get("target_text"), "target_precision": r.get("target_precision"),
-            "indication": r.get("indication") or r.get("description"),
+            "indication": r.get("indication"),
             # ``application_status``, never ``status``: ``rcdata.read`` stamps every row it hands back
             # with a ``status`` of its own (the dataset's freshness word), so reading that name here
             # would store "changed" in the column the board shows (#807).
             "status": r.get("application_status"),
             "outcome": r.get("outcome") or r.get("outcome_brief"), "url": r.get("source_link"),
         })
-    lo, hi = min(k[0] for k in newest_keys), max(k[0] for k in newest_keys)
+    lo = min(day_start(local_day(now)), *(k[0] for k in newest_keys))
     retired = 0
     for row in rows:
-        if lo <= row["event_ts"] <= hi and (row["event_ts"], row["event"], FDA_TYPE) not in newest_keys:
+        ahead = row["event_ts"] >= lo or row["target_precision"] not in (None, _DAY)
+        if ahead and (row["event_ts"], row["event"], FDA_TYPE) not in newest_keys:
             row["retired_at"] = now
             retired += 1
-    live = store_reads.live_fda_between(lo, hi)
-    for r in live:
-        key = (r["event_ts"], r["event"], r["type"])
+    # A quarter or a half year can have begun before today and still be open, so those are all read.
+    live = {(r["event_ts"], r["event"], r["type"]): r
+            for r in store_reads.live_fda_between(lo, math.inf) + store_reads.live_fda_outside_a_day(_DAY, 0)}
+    for key, r in live.items():
         if key not in seen:
             rows.append({**{c: r.get(c) for c in _FDA_COLS}, "retired_at": now, "run_id": run_id, "run_at": now})
             retired += 1
@@ -196,9 +201,24 @@ def build(now: float | None = None, run_id: str | None = None) -> dict:
     return {"read": len(raw), "upserted": len(rows) - retired, "retired": retired, "highlights": hl, **fda}
 
 
+#: The figure the market watches among the releases of one minute, first one first (#3043; payrolls before the jobless rate:
+#: avo, 27 Dec 2026; the rate before the meeting, whose own row has no figures). A name counts when it starts with one of
+#: these; side series and index levels are not listed.
+_HEADLINES = (
+    "non farm payrolls", "nonfarm payrolls", "interest rate", "fomc meeting", "inflation rate yoy", "inflation rate mom",
+    "core pce price index", "gdp growth rate", "retail sales mom", "ism manufacturing pmi", "ism services pmi", "ppi mom",
+    "initial jobless claims", "jolts job openings", "michigan consumer sentiment", "housing starts",
+)
+
+
+def _headline_rank(name) -> int:
+    words = econ_importance._words(name)
+    return next((i for i, head in enumerate(_HEADLINES) if words.startswith(f" {head} ")), len(_HEADLINES))
+
+
 def _highlights(days: set[date], now: float, run_id: str) -> int:
     """Store the highlight of each Amsterdam day in ``days`` with live events: most important, a release before a Fed
-    speech, then earliest. Returns the count."""
+    speech, then earliest, then the headline figure of that minute, then the name. Returns the count."""
     if not days:
         return 0
     lo = min(days)
@@ -212,7 +232,7 @@ def _highlights(days: set[date], now: float, run_id: str) -> int:
     out = []
     for d, events in by_day.items():
         top = min(events, key=lambda e: (-(e.get("importance") or 1), str(e.get("type")).lower() == "fed-speaker",
-                                         e["event_ts"]))
+                                         e["event_ts"], _headline_rank(e["event"]), str(e["event"])))
         out.append({"session_date": d.isoformat(), "event_ts": top["event_ts"], "event": top["event"],
                     "type": top["type"], "importance": top.get("importance"), "forecast": top.get("forecast"),
                     "prev": top.get("prev"), "text": explain(top), "text_source": "template",
@@ -226,9 +246,14 @@ _MEANS = (
     (("core", "cpi"), "Measures the change in consumer prices excluding food and energy; one of the inflation "
                       "readings the Fed watches most closely."),
     (("cpi",), "Measures the change in consumer prices; the release that moves rate expectations most."),
+    (("core", "inflation rate"), "Measures the change in consumer prices excluding food and energy; one of the inflation "
+                                 "readings the Fed watches most closely."),
+    (("inflation rate",), "Measures the change in consumer prices; the release that moves rate expectations most."),
     (("pce",), "The inflation measure the Fed targets: the personal consumption expenditures price index."),
     (("ppi",), "Measures the change in producer prices; read as a leading indicator of consumer inflation."),
+    (("payrolls", "revision"), "The yearly correction of the payrolls count; it rewrites how many jobs the past year added."),
     (("nonfarm",), "The monthly change in non-farm payrolls; the most important gauge of the labour market."),
+    (("non farm",), "The monthly change in non-farm payrolls; the most important gauge of the labour market."),
     (("employment", "report"), "The monthly employment report: new jobs, the unemployment rate and wages."),
     (("employment", "situation"), "The monthly employment report: new jobs, the unemployment rate and wages."),
     (("jobless", "claims"), "Weekly initial jobless claims; an early read on sudden shifts in the labour market."),
@@ -240,7 +265,9 @@ _MEANS = (
                                     "expectations stay anchored."),
     (("consumer", "sentiment"), "The consumer confidence survey; an early signal on the willingness to spend."),
     (("housing", "starts"), "New housing starts; a gauge of the rate-sensitive housing market."),
+    (("fomc", "minutes"), "The minutes of the Fed's last meeting: how officials saw rates then. No decision is made today."),
     (("fomc",), "The Fed's rate decision; it can set the direction of every market."),
+    (("interest rate",), "The Fed's rate decision; it can set the direction of every market."),
     (("rate", "decision"), "The Fed's rate decision; it can set the direction of every market."),
 )
 

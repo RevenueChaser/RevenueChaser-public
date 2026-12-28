@@ -155,6 +155,32 @@ class TestTrailPayload:
         payload = _rrg_payload([_snap("XLK", quadrant="LEADING", rz=0.5, mz=0.5)], date(2026, 8, 14))
         assert payload["etfs"][0]["weeks_in_quadrant"] == 2
 
+    def test_a_count_cut_by_a_missing_week_says_so_and_the_missing_week_is_named(self, rawstore_tmp_db):
+        # #3068: AIRR showed 5 weeks and had at least 13; the line joined 15 Nov to 29 Nov with no mark
+        from revenuechaser.module_sector_rotation.report import _rrg_payload
+        for d in ("2026-07-24", "2026-08-07"):                     # nothing stored for the week ending 08-02
+            _seed_snapshot(d, [_row(d, ticker=t, rz=0.5, mz=0.5, quadrant=q, group="sector") for t, q in (
+                ("XLK", "LEADING"), ("XLF", "LAGGING" if d == "2026-08-07" else "LEADING"))])
+        snaps = [_snap(t, quadrant="LEADING", rz=0.5, mz=0.5) for t in ("XLK", "XLF")]
+        payload = _rrg_payload(snaps, date(2026, 8, 14))
+        cut, changed = payload["etfs"]
+        assert (cut["weeks_in_quadrant"], cut["weeks_at_least"]) == (2, True)
+        assert (changed["weeks_in_quadrant"], changed["weeks_at_least"]) == (1, False)
+        assert payload["weeks"] == ["2026-07-26", "2026-08-02", "2026-08-09", "2026-08-16"]
+        assert [p and p[2] for p in cut["points"]] == ["2026-07-26", None, "2026-08-09", "2026-08-16"]
+        assert "3 of the last 13 weekly points" in payload["note"] and "week that ended 2 Aug 2026" in payload["note"]
+
+
+class TestBreakdown:
+    def test_a_breakdown_of_the_week_still_shows_on_its_later_sessions(self, rawstore_tmp_db):
+        # #3068: six funds left Leading on Friday 18 Dec 2026 and the card was empty from Monday on
+        from revenuechaser.module_sector_rotation.report import sector_cards
+        for d, quadrant in (("2026-08-06", "LEADING"), ("2026-08-07", "WEAKENING"), ("2026-08-10", "WEAKENING")):
+            _seed_snapshot(d, [_row(d, ticker="XLK", quadrant=quadrant, group="sector")])
+        snaps = [_snap("XLK", quadrant="WEAKENING")]
+        assert sector_cards(snaps, date(2026, 8, 11))[1] == ["XLK"]
+        assert sector_cards(snaps, date(2026, 8, 14))[1] == []     # the next week: it was Weakening before too
+
 
 class TestHeatStyle:
     def test_positive_tint(self):

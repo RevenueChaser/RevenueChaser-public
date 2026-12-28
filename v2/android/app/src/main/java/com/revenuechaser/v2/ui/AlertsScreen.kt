@@ -255,7 +255,7 @@ private fun Armed(a: PriceAlert, view: AlertsView, nowMs: Long, onList: Boolean,
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(quote?.let { money(it.last) } ?: DASH, color = c.fg, fontSize = 12.5.sp, style = Tabular)
-            quote?.let { CoQuiet(listOfNotNull(distance(a, it.last), stamp((it.ts * 1000).toLong(), nowMs)).joinToString(" · ")) }
+            quote?.let { CoQuiet(listOfNotNull(distance(a, it.last), "last quote ${stamp((it.ts * 1000).toLong(), nowMs)}").joinToString(" · ")) }
         }
         Remove(a, view.busy, asks)
     }

@@ -190,7 +190,7 @@ REGISTRY: tuple[DatasetSpec, ...] = (
         tables=("chain_filings",),
         db="value_chain", source=Source.sec, writer="RC-Relatedness-OffPeak",
         freshness=("chain_filings", "filed"),
-        writer_note="the Value Chain board's Fetch (module_value_chain --fetch) writes it too",
+        writer_note="module_value_chain --fetch writes it too, but only off the SEC layer",
     ),
     DatasetSpec(
         key="relatedness", label="Relatedness scores and vectors",
@@ -255,8 +255,7 @@ REGISTRY: tuple[DatasetSpec, ...] = (
     DatasetSpec(
         key="earnings_record", label="Earnings Radar daily record",
         tables=("earnings_rule_record",),
-        db="forecast", source=Source.derived, writer=None,
-        writer_note="dashboard job POST /run/earnings_record; not an automations.REGISTRY entry yet",
+        db="forecast", source=Source.derived, writer="RC-Record-EarningsRadar",
         freshness=("earnings_rule_record", "forecast_date"),
     ),
     _runlog(
@@ -306,19 +305,19 @@ REGISTRY: tuple[DatasetSpec, ...] = (
     DatasetSpec(
         key="news_earnings", label="News: next week's earnings of the watch-list names",
         tables=("news_earnings",),
-        db="news", source=Source.derived, writer="RC-News-Earnings-Weekly",
+        db="news", source=Source.derived, writer="RC-News-Fetch-Hourly",
         writer_note=("built from fundamentals.earnings_event (the Alpha Vantage calendar) and the News watch "
-                     "lists by module_news/earnings.py (#886); every Sunday 09:00, and on the board's own Fetch"),
+                     "lists by module_news/earnings.py (#886) on the News board's Fetch, hourly at :15"),
         freshness=("news_earnings", "run_at"),
     ),
     DatasetSpec(
         key="news_reading", label="News: the hourly reading of the headline flow",
-        tables=("news_reading",),
+        tables=("news_reading", "news_reading_second"),
         db="news", source=Source.derived, writer="RC-News-Reading-Hourly",
         writer_note=("the EVREN model's reading of the hour's stored headlines, written by module_news/reading.py "
                      "(#1234, avo 21 Nov 2026): one row per (window_end, field), each field carrying the "
                      "sentence it came from; no fee, one call an hour, and no call at all in an hour with no "
-                     "headline"),
+                     "headline; an hour with enough late headlines is read once more into news_reading_second (#3044)"),
         freshness=("news_reading", "window_end"),
     ),
     DatasetSpec(

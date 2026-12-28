@@ -176,8 +176,12 @@ SERVING_SCHEMA_VERSION["options"] = 7
 #            ThetaData (``build/options/thetadata_vix_chain.py``, avo 18 Dec 2026): ``spx_chain_expiry_strike``'s
 #            columns, for the v2 VIX board. Every other table is built as before.
 SERVING_SCHEMA_VERSION["options"] = 8
+# options 9: ``spx_chain_expiry_strike.call_pm_iv`` and ``put_pm_iv``, SPXW's own IV beside the one weighted over both
+#            classes (#3015): on a third Friday SPX settles at the open and SPXW at the close. NULL on the rows already
+#            written and on ``vix_chain_expiry_strike``, which shares the columns. Every other table is built as before.
+SERVING_SCHEMA_VERSION["options"] = 9
 # options 10: ``option_flow_daily``, the day's option trades of one name summed by side, from ThetaData
-#            (``build/options/thetadata_option_trades.py``, #2018). Every other table is built as before. 9 is #3015's.
+#            (``build/options/thetadata_option_trades.py``, #2018). Every other table is built as before.
 SERVING_SCHEMA_VERSION["options"] = 10
 # PR (#757): ``sec_forms.duckdb``, the sections and note blocks of the stored filings (``build/sec_forms/``). Its
 # first number, not a bump: there is no live file to checkpoint.

@@ -6,7 +6,8 @@
  */
 import { useCallback, useState } from 'react';
 
-export type TickerName = { ticker: string; name: string };
+/** `also`: the company's other share classes, on a board that shows one row a company (BRK-A's row has BRK-B; #3053). */
+export type TickerName = { ticker: string; name: string; also?: string[] };
 
 /** One typo apart: a letter changed, added, dropped, or two neighbours swapped (APPL for AAPL). */
 export function oneTypo(a: string, b: string): boolean {
@@ -22,9 +23,11 @@ export function oneTypo(a: string, b: string): boolean {
 /** v1's `rank` (exact ticker, ticker prefix, ticker infix, name prefix, a name word, name infix; 9 is no match),
  * with one step v1 lacks: a ticker one typo from what was typed (3+ letters). It is lifted above the names only
  * when its own name matches too (APPL: AAPL "Apple", before every "Applied ..."; live check 8 Dec 2026, AADX came
- * first); a typo alone (OVID for nvid) comes after every name match, so NVIDIA keeps the top. */
-export function rankTicker(row: TickerName, q: string): number {
-  const t = row.ticker.toLowerCase();
+ * first); a typo alone (OVID for nvid) comes after every name match, so NVIDIA keeps the top. Another share class
+ * of the row ranks as its own ticker does. */
+export const rankTicker = (row: TickerName, q: string): number => Math.min(...[row.ticker, ...(row.also ?? [])].map((t) => rankOne(t.toLowerCase(), row, q)));
+
+function rankOne(t: string, row: TickerName, q: string): number {
   const n = (row.name || '').toLowerCase();
   if (t === q) return 0;
   if (t.startsWith(q)) return 1;

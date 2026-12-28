@@ -79,12 +79,13 @@ def sector_industry_tree(max_per_industry: int = 12) -> dict[str, list[dict]]:
     Built from the shared universe (``core.universe.load_cached_universe``: the spine's names, sectors and
     industries, the prices store's caps; #642 PR 4), so it needs no network and stays consistent with every other
     board's sector and industry labels. ``weight`` is each member's share of its own industry's
-    market cap, so an industry's weights sum to ~100% (before the
+    market cap, a share class at its own cap (#3047), so an industry's weights sum to ~100% (before the
     ``max_per_industry`` cut). Members without a market cap are dropped; an
     industry with none is omitted.
     """
     from revenuechaser.core import universe
-    return build_industry_tree(universe.load_cached_universe(board="sector_rotation"), max_per_industry)
+    rows = universe.by_class(universe.load_cached_universe(board="sector_rotation"))
+    return build_industry_tree(rows, max_per_industry)
 
 
 def build_industry_tree(rows: list[dict], max_per_industry: int = 12) -> dict[str, list[dict]]:

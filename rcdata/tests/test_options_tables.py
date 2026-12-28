@@ -19,13 +19,15 @@ def test_the_options_kind_is_served_at_version_10():
     6: ``option_quote``, the nightly Alpaca chain for the Option watch + earnings names (Implied Probability without UW, #2001).
     7: ``spx_chain_expiry_strike.oi_date``, the close its open interest is of (ThetaData plan v3.2 step 1).
     8: ``vix_chain_expiry_strike``, the evening VIX/VIXW chain by expiry and strike (the v2 VIX board).
-    10: ``option_flow_daily``, the day's option trades by side (#2018); 9 is #3015's."""
+    9: ``spx_chain_expiry_strike.call_pm_iv`` and ``put_pm_iv``, SPXW's own IV (#3015).
+    10: ``option_flow_daily``, the day's option trades by side (#2018)."""
     assert serving.SERVING_SCHEMA_VERSION["options"] == 10
     vix = tables.TABLES["vix_chain_expiry_strike"]
     assert vix.schema == tables.TABLES["spx_chain_expiry_strike"].schema
     assert vix.key == ("session_date", "expiry", "strike")
     assert vix.sources == ("thetadata/vix_chain",) and vix.owner == "thetadata" and vix.window is None
-    assert ("oi_date", "DATE") in tables.TABLES["spx_chain_expiry_strike"].schema
+    assert {("oi_date", "DATE"), ("call_pm_iv", "DOUBLE"), ("put_pm_iv", "DOUBLE")} <= set(
+        tables.TABLES["spx_chain_expiry_strike"].schema)
     assert tables.TABLES["option_quote"].key == ("session_date", "option_symbol")
     assert tables.TABLES["option_quote"].sources == ("alpaca/option_chain", "thetadata/option_chain")
     assert tables.TABLES["option_quote"].owner == ("thetadata", "alpaca")

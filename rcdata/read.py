@@ -247,7 +247,7 @@ def fda_calendar(snapshot_date=None) -> list[dict]:
     """The FDA calendar (the SEC's 8-Ks and the Federal Register, else UW; market 6, #1433) as of one snapshot day (default: the newest held), by target date.
 
     A row's ``target_date`` is the day its ``target_text`` resolves to, and ``target_precision`` says what the text
-    said (``day``, ``quarter``, ``half``, ``mid``, ``late``), so a quarter is never read as a day.
+    said (``day``, ``month``, ``quarter``, ``half``, ``mid``, ``late``), so a quarter is never read as a day.
 
     A file built before market 5 has no ``fda_event``: that reads as no rows, not an error."""
     where, params = "snapshot_date = (SELECT max(snapshot_date) FROM fda_event)", []

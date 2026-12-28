@@ -172,15 +172,15 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "uw/far_contracts": "UW's contract screener pages the whole market (#746, avo's universe A)",
         "uw/greek_expiry_strike": "SPX only",
         "uw/spot_expiry_strike": "SPX only",
-        "wrds/audit": "attended, a whole pull of three event feeds keyed on the CIK",
-        "wrds/co_hgic": "attended, a whole-history pull",
-        "wrds/exrt": "attended, a whole-history pull of the currencies, not of companies",
-        "wrds/funda": "attended, a whole-history pull",
-        "wrds/fundq": "attended, a whole-history pull",
-        "wrds/idxcst_his": "attended, a whole-history pull",
-        "wrds/prices": "attended, a whole-history pull",
-        "wrds/sec_idhist": "attended, a whole-history pull",
-        "wrds/segments": "attended, a whole-history pull",
+        "wrds/audit": "a whole pull of three event feeds keyed on the CIK, whatever names a request gives",
+        "wrds/co_hgic": "a whole-history pull, whatever names a request gives",
+        "wrds/exrt": "a whole-history pull of the currencies, not of companies",
+        "wrds/funda": "a whole-history pull, whatever names a request gives",
+        "wrds/fundq": "a whole-history pull, whatever names a request gives",
+        "wrds/idxcst_his": "a whole-history pull, whatever names a request gives",
+        "wrds/prices": "a whole-history pull, whatever names a request gives",
+        "wrds/sec_idhist": "a whole-history pull, whatever names a request gives",
+        "wrds/segments": "a whole-history pull, whatever names a request gives",
         "yfinance/estimates": "the fundamentals universe (its own PR)",
         "yfinance/earnings": "the fundamentals universe (its own PR)",
         "yfinance/fx": "one request per currency, not per company",
@@ -191,6 +191,8 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
     unnamed = sorted(set(DATASETS) - honours - set(ignores))
     assert not unnamed, (f"these datasets neither honour a scope nor are named as ignoring it: {unnamed}. "
                          "Declare honours_scope = True, or name it here with the reason.")
+    stale = sorted(set(ignores) - (set(DATASETS) - honours))
+    assert not stale, f"these names are listed as ignoring a scope but are gone, or honour one now: {stale}"
 
 
 # ── The prices scope itself (#265) ─────────────────────────────────────────────────────────────────────────────
