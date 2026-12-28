@@ -62,9 +62,11 @@ from __future__ import annotations
 import csv
 import gzip
 import io
+import itertools
 import statistics
 import threading
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from datetime import time as dtime
@@ -96,6 +98,11 @@ STEMS = ("quote", "oi", "greeks")
 #: At most this many roots, whatever they lack, are kept as no data after the evening (16 Dec 2026: one, BFLR); more
 #: reads as a missing end-of-day report, and the session stays open for a look (PR 2413 review).
 GREEKS_NO_DATA_MAX = 10
+#: ``on_own_strikes``: 7 to 24 Dec 2026 a moved root had at most this share of its contracts on an open-interest strike as
+#: it was (0.64), and the amount fitted at least the second share.
+SHIFT_DOUBT = 0.7
+SHIFT_NEAR = 0.95
+SHIFT_CONTRACTS = 20             # fewer contracts fit an amount by chance (the smallest moved root had 70)
 NO_ANSWER = "no data (472)"
 QUERY = {
     "quote": ("option/at_time/quote", lambda d, cut: {"start_date": d, "end_date": d,
@@ -250,6 +257,7 @@ def _csv(path: Path) -> list[dict[str, str]]:
     return [r for r in csv.DictReader(io.StringIO(text)) if r.get("symbol")] if text.strip() else []
 
 
+OI_COLUMNS = ("symbol", "expiration", "strike", "right", "open_interest")
 FAR_COLUMNS = ("symbol", "expiration", "strike", "right", "open", "high", "low", "close", "volume", "count", "bid", "ask")
 
 
@@ -271,30 +279,25 @@ def far_answers(session: date, late_only: bool = False):
         held = [*([own] if not late_only and _has_rows(own) else []), *far.late_files(session, stem)]
         return f"[{', '.join(base.sql_path(p) for p in held)}]" if held else None
 
-    eod, oi = files("eod"), files("oi")
-    if eod is None:
-        return
-    cols = ", ".join(f'e."{c}"' for c in FAR_COLUMNS)
-    join = (f"LEFT JOIN read_csv({oi}, all_varchar = true) o "
-            'USING (symbol, expiration, strike, "right")') if oi else ""
+    def by_root(stem: str, cols: tuple[str, ...]):
+        held = files(stem)
+        if held is None:
+            return
+        columns = ", ".join(f'"{c}"' for c in cols)
+        cur = con.cursor().execute(f"SELECT {columns} "
+                                   f"FROM read_csv({held}, all_varchar = true) WHERE symbol IS NOT NULL ORDER BY symbol")
+        rows = (dict(zip(cols, r)) for batch in iter(lambda: cur.fetchmany(50_000), []) for r in batch)
+        yield from itertools.groupby(rows, key=lambda r: r["symbol"])
+
     con = base.scratch_con()
     try:
-        cur = con.execute(f"SELECT {cols}, {'o.open_interest' if join else 'NULL'} "
-                          f"FROM read_csv({eod}, all_varchar = true) e {join} ORDER BY e.symbol")
-        root, eods, ois = None, [], []
-        while batch := cur.fetchmany(50_000):
-            for row in batch:
-                r = dict(zip(FAR_COLUMNS, row))
-                if r["symbol"] != root:
-                    if root is not None:
-                        yield root, {"greeks": eods, "oi": ois}
-                    root, eods, ois = r["symbol"], [], []
-                eods.append(r)
-                if row[-1] is not None:
-                    ois.append({**{k: r[k] for k in ("symbol", "expiration", "strike", "right")},
-                                "open_interest": row[-1]})
-        if root is not None:
-            yield root, {"greeks": eods, "oi": ois}
+        ois = by_root("oi", OI_COLUMNS)
+        at, held = next(ois, (None, ()))
+        for root, eods in by_root("eod", FAR_COLUMNS):
+            while at is not None and at < root:
+                at, held = next(ois, (None, ()))
+            # every open-interest row of the root, matched or not: ``on_own_strikes`` needs them
+            yield root, {"greeks": list(eods), "oi": list(held) if at == root else []}
     finally:
         con.close()
 
@@ -328,6 +331,29 @@ def _key(r: dict[str, str]) -> tuple[str, float, str]:
     return r["expiration"][:10], float(r["strike"]), thetadata.right(r["right"])
 
 
+def on_own_strikes(contracts, ois: dict) -> dict:
+    """``ois`` keyed by the session's own strikes. On the day a cash distribution lowers every strike of a root, D's open
+    interest (stamped 06:30) still has the strikes of the evening before (#3211; 15 Dec 2026: EWZ by 0.17), so no contract
+    finds its own, or on a round amount finds a neighbour's (10 Dec: MUU by 0.50). Moved only when one amount gives every
+    contract its row; when it fits nearly all, nothing is matched: empty, not a guess. The amount is above 0 only: a new
+    grid beside an old one also fits a negative one. shortcut: a split (strikes move by a ratio) and a payout as large as the
+    strike step of a full grid are not seen; compare with ``corporate_action`` if they must be."""
+    def share(by: float) -> float:
+        return sum((exp, round(strike + by, 3), right) in ois for exp, strike, right in contracts) / len(contracts)
+
+    if len(contracts) < SHIFT_CONTRACTS or not ois or share(0.0) >= SHIFT_DOUBT:
+        return ois
+    ours, theirs = {}, {}
+    for low, keys in ((ours, contracts), (theirs, ois)):
+        for exp, strike, right in keys:
+            low[exp, right] = min(strike, low.get((exp, right), strike))
+    gaps = Counter(round(theirs[g] - low, 3) for g, low in ours.items() if g in theirs)
+    fit, by = max(((share(by), by) for by, _ in gaps.most_common(3) if by > 0), default=(0.0, 0.0))
+    if fit < SHIFT_NEAR:
+        return ois
+    return {(exp, round(strike - by, 3), right): r for (exp, strike, right), r in ois.items()} if fit == 1.0 else {}
+
+
 # ── rows ──
 
 def root_rows(session: date, root: str, answers: dict[str, list[dict]], cutoff: datetime,
@@ -337,13 +363,15 @@ def root_rows(session: date, root: str, answers: dict[str, list[dict]], cutoff: 
     16:00 close the Alpaca chain read, when it has the name), else the median ``underlying_price`` (about 16:04:
     after a 16:01 report it is the price after the news, so the close is preferred)."""
     quotes, ois, eods = ({_key(r): r for r in answers.get(s, [])} for s in STEMS)
+    keys = quotes.keys() | eods.keys()
+    ois = on_own_strikes(keys, ois)
     cut = bool(quotes)                        # a served root: the quote at the cutoff; else the closing bid and ask
     spots = [x for x in (_pos(r.get("underlying_price")) for r in eods.values()) if x]
     spot = close or (statistics.median(spots) if spots else None)
     oi_date = thetadata_spx_chain.oi_date_of(session)
     ticker = ticker or alpaca_chain.spine_ticker(root)
     rows = []
-    for key in sorted(quotes.keys() | eods.keys()):
+    for key in sorted(keys):
         exp, strike, right = key
         q, o, e = quotes.get(key, {}), ois.get(key, {}), eods.get(key, {})
         expiry = date.fromisoformat(exp)

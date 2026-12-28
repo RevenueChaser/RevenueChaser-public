@@ -721,6 +721,58 @@ def test_late_answers_of_a_typed_session_type_those_roots_alone(monkeypatch):
     assert typed["late"] == 2 and typed["iv"] == len(before["iv_daily"]) + 1
 
 
+def _strikes(*strikes: float) -> set[tuple]:
+    return {(EXP, k, right) for k in strikes for right in "CP"}
+
+
+GRID = [k + 0.83 for k in range(20, 32)]
+
+
+def test_open_interest_on_the_strikes_before_a_payout_moves_to_the_sessions_own():
+    """#3211: the evening before a payout of 0.17 the strikes were 0.17 higher, and D's open interest still has them."""
+    ours = _strikes(*GRID)
+    ois = {(e, round(k + 0.17, 3), r): (k, r) for e, k, r in ours}
+    assert oc.on_own_strikes(ours, ois) == {(e, k, r): (k, r) for e, k, r in ours}
+
+
+def test_a_round_payout_gives_no_contract_its_neighbours_open_interest():
+    ours = _strikes(5, 10, 20, 25, 40, 45, 60, 65, 80, 85)               # half of them find a wrong row as it is
+    ois = {(e, k + 5.0, r): (k, r) for e, k, r in ours}
+    assert oc.on_own_strikes(ours, ois) == {(e, k, r): (k, r) for e, k, r in ours}
+
+
+def test_an_amount_that_leaves_one_contract_out_matches_none():
+    ours = _strikes(*GRID)
+    ois = {(e, round(k + 0.17, 3), r): 1 for e, k, r in ours}
+    ois.pop((EXP, 24.0, "C"))
+    assert oc.on_own_strikes(ours, ois) == {}
+
+
+def test_strikes_that_moved_up_or_are_too_few_are_left_as_they_are():
+    new = _strikes(*(k + 50 for k in GRID))
+    ois = dict.fromkeys(_strikes(*GRID), 1)
+    assert oc.on_own_strikes(new, ois) is ois, "a payout moves strikes down only"
+    few = dict.fromkeys(_strikes(10, 11), 1)
+    assert oc.on_own_strikes(_strikes(9, 10), few) is few
+
+
+def test_a_market_root_types_the_open_interest_of_the_strikes_before_its_payout():
+    s = D.isoformat()
+    line = '"{}","{}",{:.3f},"{}",{}\n'
+    both = [(k, right) for k in GRID for right in ("CALL", "PUT")]
+    rest = f"{s}T17:20:00.375,{s}T00:00:00.000,2,3,2,2.5,15,4,3,22,2.40,50,4,22,2.60,50"
+    base.write_raw(far.answer_path(D, "eod"), (EOD + "".join(
+        line.format(root, EXP, k, right, rest) for root in ("BBB", "CCC") for k, right in both)).encode())
+    base.write_raw(far.answer_path(D, "oi"), (OI + "".join(   # AAA has no end-of-day row, CCC no open interest
+        line.format(root, EXP, k + 0.17, right, f"{s}T06:30:01.000,{k:.0f}")
+        for root in ("AAA", "BBB") for k, right in both)).encode())
+    cut = datetime(2026, 12, 9, 16, 0, tzinfo=calendar.NY)
+    rows = {root: oc.root_rows(D, root, answers, cut, {}, close=25.0) for root, answers in oc.far_answers(D)}
+    assert set(rows) == {"BBB", "CCC"}
+    assert {(r["strike"], r["open_interest"]) for r in rows["BBB"]} == {(k, int(f"{k:.0f}")) for k in GRID}
+    assert len(rows["BBB"]) == 24 and all(r["open_interest"] is None for r in rows["CCC"])
+
+
 def test_a_late_open_interest_that_comes_after_its_end_of_day_answer_is_typed(monkeypatch):
     monkeypatch.setitem(STOCK_CLOSE, "CCC", "99.5")
     _late("CCC", ("eod",))
