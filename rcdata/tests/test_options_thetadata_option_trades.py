@@ -57,8 +57,11 @@ def env(market_roots, tmp_path, monkeypatch):
     monkeypatch.setattr(calendar, "now_ny", lambda: NIGHT)
     monkeypatch.setattr(calendar, "latest_complete_session", lambda *a, **k: D)
     monkeypatch.setattr(names, "list_names", lambda: ["SPX", "AAA"])
-    monkeypatch.setattr(names, "watch_earnings_names",
-                        lambda day, after_days=30: ["SPX", "AAA", "BRK-B"] + (["OLD"] if after_days else []))
+    def events(start, end):
+        assert (start, end) == (D, date(2027, 1, 6)), "from the session to 28 days after it"
+        # BRK-B has reported since the session: a session asked later still has it
+        return [{"ticker": "BRK-B", "report_date": date(2026, 12, 10), "confirmed": True}]
+    monkeypatch.setattr(read, "earnings_events", events)
     monkeypatch.setattr(far, "spine_names", lambda roots: {r: {"BRKB": "BRK-B"}.get(r, r) for r in roots})
     base.write_raw_json(chain.plan_path(D), {"roots": ["AAA", "BRKB", "OLD", "ZZZ"], "etfs": [],
                                              "quote_roots": ["AAA", "BRKB", "OLD"]})
@@ -112,7 +115,7 @@ def _rows(table: str, where: str = "true", order: str = "ticker") -> list[dict]:
 def test_the_names_are_spx_the_list_and_the_coming_reporters_not_those_that_reported():
     handler, asked = _handler({"AAA": AAA})
     _run(handler)
-    assert {r for r, _, _ in asked} == {"SPX", "SPXW", "AAA", "BRKB"}, "OLD reported: the evening chain only (avo's A1)"
+    assert {r for r, _, _ in asked} == {"SPX", "SPXW", "AAA", "BRKB"}, "OLD has no report ahead: the evening chain only (avo's A1)"
     assert {(s, e) for _, s, e in asked} == {(0, ot.DAY_END_MS)}, "not the default window, which ends at 16:00"
     assert ot.done_path(D).exists() and [r["ticker"] for r in _rows("option_flow_daily")] == ["AAA"], "472: no trades"
 
@@ -136,7 +139,7 @@ def test_the_prints_keep_the_latest_and_the_largest_in_utc(monkeypatch):
     monkeypatch.setattr(ot, "KEPT", 2)
     _run(_handler({"AAA": AAA})[0])
     last = _rows("option_print", "set_name = 'list'", "executed_at DESC")
-    assert [p["executed_at"] for p in last] == ["2026-12-09T18:30:00Z", "2026-12-09T18:00:00Z"], (
+    assert [p["executed_at"] for p in last] == ["2026-12-09T18:30:00.000Z", "2026-12-09T18:00:00.000Z"], (
         "New York time is five hours behind UTC; the cancelled 13:10 trade is out")
     big = _rows("option_print", "set_name = 'big'", "premium DESC")
     assert [(p["premium"], p["package"], p["upstream_condition_detail"]) for p in big] == [
@@ -208,6 +211,10 @@ def test_the_volume_check_names_a_name_whose_trades_fall_short():
     assert "1 of 1 names" in ot.volume_check(D)
     tables.upsert(chain.SOURCE, tables.OPTION_QUOTE, [{**row, "volume": 200, "fetched_at": 2.0}])
     assert "0 of 1 names" in ot.volume_check(D) and "short: AAA" in ot.volume_check(D)
+    # a name that answered "no data" though the end-of-day report has volume, and one that is not planned
+    tables.upsert(chain.SOURCE, tables.OPTION_QUOTE, [{**row, "ticker": t, "option_symbol": f"{t}270115C00100000",
+                                                      "volume": 9} for t in ("BRK-B", "OLD")])
+    assert "0 of 2 names" in ot.volume_check(D) and "short: AAA, BRK-B" in ot.volume_check(D)
 
 
 @pytest.mark.parametrize("code, package", [("masl", True), ("mfsl", True), ("tesl", True), ("tfsl", True),
@@ -218,4 +225,30 @@ def test_a_package_condition_in_uws_letters_and_in_thetadatas_numbers(code, pack
 
 
 def test_a_file_built_before_options_10_reads_as_no_flow(monkeypatch):
-    assert read.KIND_OF_TABLE["option_flow_daily"] == "options" and read.option_flow("AAA") == []
+    monkeypatch.setattr(read.serving, "read_live", lambda kind, query: query(duckdb.connect()))
+    assert read.option_flow("AAA") == []
+
+
+def test_an_answer_that_comes_after_midnight_is_not_kept(monkeypatch):
+    clock = {"now": datetime(2026, 12, 9, 23, 59, tzinfo=calendar.NY)}
+    monkeypatch.setattr(calendar, "now_ny", lambda: clock["now"])
+
+    def late(request: httpx.Request) -> httpx.Response:
+        clock["now"] = datetime(2026, 12, 10, 0, 1, tzinfo=calendar.NY)
+        return httpx.Response(472, text="")
+    with _ctx(late) as ctx:
+        assert ot.DATASET.fetch(ctx, D) == [] and "the evening ended" in ctx.pending[ot.NAME]["stopped"]
+    assert not ot.done_path(D).exists() and len(ot.missing(D)) == 4
+
+
+def test_the_served_tables_take_thetadatas_session_whole_and_keep_uws_history():
+    _run(_handler({"AAA": AAA})[0])
+    uw = {"ticker": "AAA", "set_name": "list", "source": "uw", "fetched_at": 1.0}
+    before = date(2026, 12, 4)
+    tables.upsert(tables.LIST_SOURCE, tables.OPTION_PRINT, [{**uw, "session_date": before, "print_id": "old"},
+                                                            {**uw, "session_date": D, "print_id": "same-day"}])
+    con = duckdb.connect()
+    tables.build_tables(con, ["option_print", "option_flow_daily"])
+    got = con.execute("SELECT session_date, source, count(*) FROM option_print GROUP BY ALL ORDER BY 1, 2").fetchall()
+    assert got == [(before, "uw", 1), (D, "thetadata", 18)], "9 trades, as the last and as the largest"
+    assert con.execute("SELECT ticker, call_trades FROM option_flow_daily").fetchall() == [("AAA", 7)]

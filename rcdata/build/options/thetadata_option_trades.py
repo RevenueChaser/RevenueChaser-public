@@ -1,18 +1,19 @@
 """``thetadata/option_trades``: every evening, every option trade of SPX and the served names with the bid and ask at
 the trade, from the local ThetaData Terminal (ThetaData plan v3.2 step 4b, #2018).
 
-**Names** (avo's D3a, "A"): SPX (roots SPX and SPXW) and ``names.watch_earnings_names`` with ``after_days=0``: the
-option watch list and the names reporting in the next 28 days. The 30 days after a report belong to the evening chain
-only (avo's A1, 18 Dec 2026). The roots are those ``thetadata/option_chain`` planned for the session, so this dataset
+**Names** (avo's D3a, "A"): SPX (roots SPX and SPXW), the option watch list, and the names with a report from the session
+to 28 days after it, whether or not it has come out since: a session asked later has the same names. The 30 days after a
+report belong to the evening chain only (avo's A1, 18 Dec 2026). The roots are those ``thetadata/option_chain`` planned for the session, so this dataset
 waits for that plan.
 
 **Calls**: one ``option/history/trade_quote`` a root, every expiration at once, from midnight to 17:15 New York, the time
 of the end-of-day report: the default window ends at 16:00 and leaves out trades the day's volume counts, and an index
 option's evening session, from 20:15, counts for the next day (so SPX lacks the evening before: 1.2 % of SPXW's volume on 23 Dec 2026). An answer refused as too large (570) is asked again in
 halves of the window. A 472 is a name that did not trade. Asked from 17:20 New York on the session to midnight, and what
-is still missing from 06:00 the next day on: just after midnight the Terminal may answer 472 for the day before.
+is still missing from 06:00 the next day on: just after midnight the Terminal may answer 472 for the day before, so an
+answer that comes after midnight is thrown away.
 
-**Raw** is the only copy of the whole tape: ``raw/thetadata/option_trades/<D>/<ROOT>.csv.gz``. Parquet, both served:
+**Raw** is the only copy of every trade asked: ``raw/thetadata/option_trades/<D>/<ROOT>.csv.gz``. Parquet, both served:
 
 - ``option_print``: per name the last ``KEPT`` trades (set ``list`` or ``earnings``) and the ``KEPT`` largest by premium
   (set ``big``). ``upstream_condition_detail`` is ThetaData's condition number.
@@ -23,7 +24,8 @@ is still missing from 06:00 the next day on: just after midnight the Terminal ma
 **Side**: the side of the midpoint the price is on, ``core.option_prints.print_side``'s rule. It is not Unusual Whales'
 label: on three report days the two gave the same Earnings Radar lean in 125 of 164 reports (#2319).
 **Cancelled**: a cancel record (conditions 40 to 44) names no trade, so it takes out the latest earlier trade of its
-contract, price and size. **Sweeps are not marked**: condition 95 alone does not give Unusual Whales' sweep volume (SD06).
+contract, price and size. The end-of-day report's volume keeps such trades in, so a name with many cancels (SPX: 2.4 %
+of the root's volume on 23 Dec 2026) stands under it. **Sweeps are not marked**: condition 95 alone does not give Unusual Whales' sweep volume (SD06).
 
 Terms: individual use (F38); no ThetaData row in this public repository.
 """
@@ -46,6 +48,7 @@ from .. import base, thetadata
 from . import KIND, ibkr_spx_chain, names, tables
 from . import thetadata_far_contracts as far
 from . import thetadata_option_chain as chain
+from . import thetadata_spx_chain as spx
 
 NAME = "thetadata/option_trades"
 SOURCE = tables.THETADATA_OPTION_TRADES_SOURCE
@@ -177,7 +180,7 @@ def print_rows(con: duckdb.DuckDBPyConnection, recent_set: str) -> list[dict]:
              side) in con.execute("SELECT root, expiry, strike, cp, ts, seq, condition, exchange, size, price, bid, ask, "
                                   f"package, premium, side FROM t ORDER BY {order} LIMIT {KEPT}").fetchall():
             symbol = ibkr_spx_chain.occ_symbol(root, expiry.strftime("%Y%m%d"), cp, strike)
-            when = ts.replace(tzinfo=calendar.NY).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+            when = ts.replace(tzinfo=calendar.NY).astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
             out.append({"set_name": set_name, "print_id": f"{symbol}-{ts:%H%M%S%f}-{seq}-{exchange}",
                         "executed_at": when, "option_symbol": symbol, "expiry": expiry, "strike": strike,
                         "option_type": "call" if cp == "C" else "put", "price": float(price), "premium": premium,
@@ -220,8 +223,11 @@ class ThetaDataOptionTrades:
             return True
         if not chain.plan_path(session).exists():
             return False
+        from ... import read
         listed = set(names.list_names())
-        wanted = set(names.watch_earnings_names(session, after_days=0)) - set(INDEX_ROOTS.values())
+        reports = read.earnings_events(start=session, end=session + timedelta(days=names.IV_REPORT_WINDOW))
+        wanted = (listed | {str(r["ticker"]).strip().upper() for r in reports if r.get("ticker")}) - set(
+            INDEX_ROOTS.values())
         roots = base.read_raw_json(chain.plan_path(session))["quote_roots"]
         ticker_of = {**INDEX_ROOTS, **{r: t for r, t in far.spine_names(roots).items() if t in wanted}}
         base.write_raw_json(plan_path(session), {"session_date": session.isoformat(), "roots": ticker_of,
@@ -243,10 +249,14 @@ class ThetaDataOptionTrades:
         ctx.http                                                            # made once, before the workers
 
         def one(root: str) -> str | None:
+            if not may_ask(session):
+                return "the evening ended"
             try:
                 body = ask(ctx, root, session)
             except base.SourceError as e:          # ProviderStop is no SourceError: it stops the pass
                 return str(e)
+            if not may_ask(session):               # midnight passed while it was asked: a 472 may be no answer
+                return "the evening ended"
             base.write_raw(answer_path(session, root), body)
             with lock:
                 state["calls"] += 1
@@ -261,7 +271,7 @@ class ThetaDataOptionTrades:
                 errors = thetadata.ask_again(ctx, one, errors)
         finally:
             ctx.count = count
-        if errors and (len(errors) > UNANSWERED_MAX or not chain.evening_over(session)):
+        if errors and (len(errors) > UNANSWERED_MAX or not chain.evening_over(session) or not may_ask(session)):
             root, why = next(iter(errors.items()))
             state["stopped"] = f"{session}: {len(errors)} roots left for the next pass (first: {root}: {why})"
             return
@@ -343,22 +353,30 @@ class ThetaDataOptionTrades:
 
 
 def volume_check(session: date) -> str:
-    """The names whose trades add up to under ``VOLUME_SHARE_MIN`` of the end-of-day volume the evening chain typed."""
+    """The planned names whose trades add up to under ``VOLUME_SHARE_MIN`` of the end-of-day volume the evening chain
+    typed, a name without any trade included; SPX's share apart (the evening before and the cancels keep it under)."""
     flow = tables.partition_path(SOURCE, "option_flow_daily", session)
     quote = tables.partition_path(chain.SOURCE, "option_quote", session)
+    index = tables.partition_path(spx.SOURCE, spx.THETADATA_SPX_CHAIN.name, session)
     if not flow.exists() or not quote.exists():
         return "volume not compared"
+    planned = sorted(set(base.read_raw_json(plan_path(session))["roots"].values()))
+    ours = f"(SELECT ticker, call_volume + put_volume AS v FROM read_parquet({base.sql_path(flow)}))"
     con = base.scratch_con()
     try:
         both, short = con.execute(
-            f"SELECT count(*), list(ticker ORDER BY ticker) FILTER (f.v < {VOLUME_SHARE_MIN} * q.v) FROM "
-            f"(SELECT ticker, call_volume + put_volume AS v FROM read_parquet({base.sql_path(flow)})) f JOIN "
-            f"(SELECT ticker, sum(volume) AS v FROM read_parquet({base.sql_path(quote)}) GROUP BY 1) q USING (ticker)"
-        ).fetchone()
+            f"SELECT count(*), list(ticker ORDER BY ticker) FILTER (coalesce(f.v, 0) < {VOLUME_SHARE_MIN} * q.v) FROM "
+            f"(SELECT ticker, sum(volume) AS v FROM read_parquet({base.sql_path(quote)}) GROUP BY 1) q "
+            f"LEFT JOIN {ours} f USING (ticker) WHERE q.v > 0 AND ticker IN (SELECT unnest(?::TEXT[]))",
+            [planned]).fetchone()
+        share = con.execute(
+            f"SELECT (SELECT sum(v) FROM {ours} WHERE ticker = 'SPX') / sum(volume) "
+            f"FROM read_parquet({base.sql_path(index)})").fetchone()[0] if index.exists() else None
     finally:
         con.close()
     return (f"volume within {1 - VOLUME_SHARE_MIN:.0%} of the end-of-day report on {both - len(short or ())} of {both} names"
-            + (f" (short: {', '.join(short[:10])})" if short else ""))
+            + (f" (short: {', '.join(short[:10])})" if short else "")
+            + (f", SPX {share:.1%} of it" if share is not None else ""))
 
 
 DATASET = ThetaDataOptionTrades()
