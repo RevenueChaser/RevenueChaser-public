@@ -301,6 +301,48 @@ def reports_already_filed(rows, today: date) -> dict[tuple[str, date], tuple[dat
     return out
 
 
+#: How far apart two sources may put the end of one quarter: a 52-week company's ends on a weekday near the month's end.
+SAME_QUARTER_DAYS = 15
+#: The answers of :func:`estimate_quarters` beside a sentence.
+RIGHT, UNDATED = "right", "undated"
+
+
+def _already_reported(cik: str, end: date) -> bool:
+    """Whether the store shows the company's quarter to ``end`` as reported: a believable result of it, or its 10-Q, 10-K, 20-F or 40-F."""
+    def same(day) -> bool:
+        return (day := _as_date(day)) is not None and abs((day - end).days) <= SAME_QUARTER_DAYS
+    return any(same(r.get("period_end")) for r in _believable_results({cik}, end).get(cik, ())) or any(
+        same(f.get("report_date")) for form in PERIODIC_FORMS for f in market_read.filing_items({cik}, form, end))
+
+
+def estimate_quarters(cards: dict) -> dict[str, str]:
+    """``{ticker: RIGHT, UNDATED or the sentence why not}``: whether the stored current-quarter estimate is about the report of the card
+    (#3183). ``cards`` is ``{ticker: (cik, report day, awaited period's end, estimate's quarter end)}``, each None where unknown.
+
+    Up to ``SAME_PERIOD_DAYS`` after the estimate's quarter end the period the calendar names decides, and without one the quarter is
+    right. Beyond that the calendar has to name it too, and the store has to show that it is not out yet: both labels can be old."""
+    out = {}
+    for ticker, (cik, day, awaited, end) in cards.items():
+        if day is None or end is None:
+            out[ticker] = UNDATED
+            continue
+        late = (day - end).days > SAME_PERIOD_DAYS
+        named = awaited is not None and abs((awaited - end).days) <= SAME_QUARTER_DAYS
+        if end >= day or not named and (late or awaited is not None):
+            out[ticker] = f"no data: the stored estimate is of the quarter to {end}, not of this report"
+            continue
+        out[ticker] = RIGHT
+        if late:
+            try:
+                if not cik or _already_reported(str(cik), end):
+                    out[ticker] = ("no data: the estimates are of a quarter that is already reported" if cik else
+                                   f"no data: nothing says whether the quarter to {end}, which the estimate is of, is already reported")
+            except Exception as exc:  # noqa: BLE001 - no score then; R1 has no weight
+                _note_once("the reports of an estimate's quarter", exc)
+                out[ticker] = f"no data: nothing says whether the quarter to {end}, which the estimate is of, is already reported"
+    return out
+
+
 def results_before_filing(rows, filed: dict) -> dict[tuple[str, date], date]:
     """``{(cik, calendar day): 8-K day}`` where a company's 8-K with results (item 2.02) came more than ``OWN_REPORT_DAYS``
     before the filing that moved its report (``filed``, of :func:`reports_already_filed`) and after the awaited period's end
@@ -415,6 +457,8 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
     A report whose day has come takes the day ``report_day.decide`` finds, with its ``day_state`` and ``day_note`` (#2990), and
     stands under it by the same rule. So a report that came late is found although its calendar day was not asked for.
 
+    ``cik`` and ``awaited_period`` (the end of the period a calendar names, or None) say which report it is (#3183).
+
     A row a later snapshot of its calendar no longer lists is no report day (``core.earnings_dates.superseded_rows``). It gives a
     card only where the store shows that its report is out, under that report's day.
     """
@@ -474,7 +518,8 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
         placed.add((ticker, stands or day))
         estimates = named.get((r.get("source"), ticker, day), ())
         item = {"symbol": ticker, "street_mean_est": min(estimates) if len(estimates) == 1 else None,
-                "report_time": "" if moved else r.get("report_time") or "", "source": label}
+                "report_time": "" if moved else r.get("report_time") or "", "source": label,
+                "cik": r.get("cik"), "awaited_period": _as_date(r.get("fiscal_period_end"))}
         if own:
             item |= {"day_state": own.state, "day_note": own.note}
             if own.day != day:
