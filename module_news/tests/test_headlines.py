@@ -26,9 +26,19 @@ class NewsGateway(FakeGateway):
         self.unknown: set[str] = set()
         self.refused: dict[str, tuple[int, str]] = {}     # con id -> the error a news request gets
         self.hmds_down = False                            # 2105 at startApi, then news requests get no answer
+        self.silent: set[str] = set()                     # con ids whose news request never gets an answer
+        self.drops: set[str] = set()                      # con ids whose news request closes the connection
+        self.late: list[bytes] = []                       # answers that come only after the next request was sent
+        self._dropped = False
+
+    def connect(self, address, timeout=None):
+        self._dropped = False
+        return super().connect(address, timeout)
 
     def recv(self, n: int) -> bytes:
-        if not self._out and self.hmds_down:
+        if self._dropped and not self._out:
+            return b""                                    # the gateway closed the connection
+        if not self._out and (self.hmds_down or self.silent):
             raise TimeoutError("timed out")               # the real socket's read timeout
         return super().recv(n)
 
@@ -46,6 +56,14 @@ class NewsGateway(FakeGateway):
             req_id, con_id = fields[1], int(fields[2])
             if self.hmds_down:
                 return                                    # measured 18 Nov 2026: no answer at all, not even an error
+            if fields[2] in self.silent:
+                self.late.append(frame(86, req_id, "2026-11-09 18:40:00.0", "DJ-N", "DJ-N$late", "A late answer"))
+                return
+            if fields[2] in self.drops:
+                self._out, self._dropped = frame(86, req_id, "2026-11-09 18:40:00.0", "DJ-N", "x", "Cut off")[:-9], True
+                return
+            while self.late:
+                self._out += self.late.pop(0)
             if fields[2] in self.refused:
                 code, text = self.refused[fields[2]]
                 self._out += frame(4, 2, req_id, code, text, "")
@@ -106,7 +124,7 @@ def test_fetch_stores_clean_headlines_with_their_tickers_once(gw):
     assert rows["Apple Expands AI Deal"]["provider"] == "ibkr" and rows["Apple Expands AI Deal"]["source"] == "Dow Jones"
     same = rows["Tech Stocks Rally as Yields Slip"]                     # one story, two tickers, two article ids
     assert sorted(json.loads(same["tickers"])) == ["AAPL", "NVDA"]
-    assert out == {"tickers": 2, "of": 2, "stored": 3, "skipped": [], "failed": [], "error": None}
+    assert out == {"tickers": 2, "of": 2, "answered": 2, "stored": 3, "skipped": [], "failed": [], "error": None}
 
 
 def test_a_name_the_gateway_does_not_know_is_skipped_not_fatal(gw):
@@ -197,6 +215,59 @@ def test_a_refused_news_request_is_a_failure_not_an_unknown_name(gw):
     out = headlines.fetch(["NVDA", "AAPL"], now=NOW, run_id="r1")
     assert out["skipped"] == [] and len(out["failed"]) == 1 and out["failed"][0].startswith("NVDA (IBKR error 10276")
     assert out["stored"] == 2                                   # the other name still stores
+
+
+# ── A name that gets no answer (27 Dec 2026: one silent name ended every pass, and every pass began with it) ──
+
+def test_a_silent_name_fails_alone_and_the_turn_moves_past_it(gw):
+    gw.silent = {"265598"}                                      # AAPL, the first of the pass
+    out = headlines.fetch(["AAPL", "NVDA"], now=NOW, run_id="r1")
+    assert out["error"] is None and out["stored"] == 2 and out["answered"] == 1
+    assert len(out["failed"]) == 1 and out["failed"][0].startswith("AAPL (the gateway did not answer")
+    assert "Nvidia, Apple Lead Gains" in _rows() and "A late answer" not in _rows()   # never taken for NVDA's
+    assert gw.connects == 1 and headlines.batch(["AAPL", "NVDA", "ZZ"])[0] == "ZZ"
+
+
+def test_a_closed_connection_is_opened_again_for_the_next_name(gw):
+    gw.drops = {"265598"}
+    out = headlines.fetch(["AAPL", "NVDA"], now=NOW, run_id="r1")
+    assert out["error"] is None and out["stored"] == 2 and gw.connects == 2
+    assert out["failed"] == ["AAPL (the gateway closed the connection)"]
+    gw.drops = {"4815747"}                                      # the last name: nothing left to connect for
+    assert headlines.fetch(["AAPL", "NVDA"], now=NOW + 300, run_id="r2")["error"] is None and gw.connects == 3
+
+
+def test_silent_names_in_a_row_are_a_down_gateway_that_does_not_hold_the_turn(gw):
+    names = ["AAPL", "S1", "S2", "S3", "ZZ"]
+    gw.con_ids |= {"S1": 1, "S2": 2, "S3": 3, "ZZ": 4}
+    gw.silent = {"1", "2", "3"}
+    out = headlines.fetch(names, now=NOW, run_id="r1")
+    assert "no answer for S1, S2, S3" in out["error"] and "did not answer" in out["error"]
+    assert out["answered"] == 1 and out["stored"] == 2 and "Apple Expands AI Deal" in _rows()   # what came is kept
+    assert "4" not in [f[2] for f in gw.sent if f[0] == "86"]   # it stops there: each silent name costs ANSWER_S
+    assert headlines.batch(names)[0] == "ZZ"                    # or the next pass would meet the same three first
+
+
+def test_silent_names_with_an_answer_between_are_not_a_down_gateway(gw):
+    gw.con_ids |= {"A1": 1, "A2": 2, "S3": 3}
+    gw.silent = {"1", "2", "3"}
+    out = headlines.fetch(["A1", "A2", "AAPL", "S3"], now=NOW, run_id="r1")
+    assert out["error"] is None and len(out["failed"]) == 3 and out["stored"] == 2
+
+
+def test_an_unknown_name_between_silent_ones_does_not_hide_a_down_gateway(gw):
+    gw.hmds_down = True
+    out = headlines.fetch(["AAPL", "CRWV", "NOPE", "NVDA"], now=NOW, run_id="r1")
+    assert out["skipped"] == ["NOPE"] and "historical data farm is down" in out["error"]
+
+
+def test_a_pass_waits_for_only_so_many_silent_names(gw, monkeypatch):
+    monkeypatch.setattr(headlines, "SILENT_A_PASS", 2)
+    gw.con_ids |= {"A1": 1, "S3": 3, "ZZ": 4}
+    gw.silent = {"1", "3"}
+    out = headlines.fetch(["A1", "AAPL", "S3", "ZZ"], now=NOW, run_id="r1")
+    assert "no answer for A1, S3" in out["error"] and out["stored"] == 2
+    assert headlines.batch(["A1", "AAPL", "S3", "ZZ"])[0] == "ZZ"
 
 
 # ── One name on demand (plan step 3, the page's ticker box) ──

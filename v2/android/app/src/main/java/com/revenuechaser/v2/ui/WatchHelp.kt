@@ -1,6 +1,8 @@
 package com.revenuechaser.v2.ui
 
+import com.revenuechaser.v2.repo.Feed
 import com.revenuechaser.v2.repo.Payload
+import com.revenuechaser.v2.repo.Quote
 import com.revenuechaser.v2.repo.V1Col
 import com.revenuechaser.v2.repo.liveChgp
 import kotlinx.serialization.json.JsonNull
@@ -16,7 +18,7 @@ The numbers come from what this repository already stores. A US listing shows it
 
 Performance, Risk and Technicals are worked out from the stored daily bars, by TradingView's published method: fifteen moving averages and eleven oscillators vote, and the rating is the mean of their votes. They will not match TradingView digit for digit: the bars are ours and the session is ours, and a name whose history is too short for a window shows — rather than a number made up from a shorter one. Beta is against SPY, over the sessions the two actually share. These three tabs read five years of bars, so they are fetched the first time you open them, not on every load.
 
-Financials reads the SEC statements the fundamentals layer holds: revenue and EPS over the trailing twelve months where a 10-Q follows the fiscal year, the fiscal year otherwise. P/E is the last close over that EPS, and a loss shows —. Dividend is the cash paid per share over the last year, one-off specials left out, and Yield is that over the last close. Beta is the one-year one against SPY.
+Financials reads the SEC statements the fundamentals layer holds: revenue and EPS over the trailing twelve months where a 10-Q follows the fiscal year, the fiscal year otherwise. EPS is the diluted one the company files, after preferred dividends: the fiscal year's, plus this year's quarters, minus the same quarters of last year. Where a quarter's is missing it is net income over diluted shares, before preferred dividends. P/E is the last close over that EPS, and a loss shows —. Dividend is the cash paid per share over the last year, one-off specials left out, and Yield is that over the last close. Beta is the one-year one against SPY.
 
 Nothing is fetched here: a watch list is yours, not downloaded, and the numbers beside it are whatever the price and spine datasets last stored. Pull the list down to read the lists and those datasets again.
 
@@ -38,15 +40,15 @@ fun watchSortColumns(columns: List<V1Col>, tab: String, map: Boolean): List<Scre
     }
 }
 
-/** A section's rows in [sort]'s order; no sort keeps avo's own. [last] is the live price on screen, where there is one:
+/** A section's rows in [sort]'s order; no sort keeps avo's own. [quote] is the live price on screen, where there is one:
  * the rows then stand by the figures they show. */
-fun watchSorted(rows: List<JsonObject>, sort: Sort?, values: Map<String, JsonObject>, last: (String) -> Double?): List<JsonObject> {
+fun watchSorted(rows: List<JsonObject>, sort: Sort?, values: Map<String, JsonObject>, feed: Feed, quote: (String) -> Quote?): List<JsonObject> {
     if (sort == null) return rows
     fun value(row: JsonObject): Any? {
         val merged = mergedRow(row, values)
-        val now = last(row.str("t") ?: "")
-        if (now != null && sort.key == "last") return now
-        if (now != null && sort.key == "chgp") return liveChgp(merged.num("last"), merged.num("chgp"), now)
+        val now = quote(row.str("t") ?: "")
+        if (sort.key == "last") now?.last?.let { return it }
+        if (sort.key == "chgp") return liveChgp(merged, now, feed)
         val p = merged[sort.key] as? JsonPrimitive ?: return null
         if (p is JsonNull) return null
         // A long date or text stands by its first part, as the web's cell holds it.

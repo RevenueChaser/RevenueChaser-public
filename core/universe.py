@@ -39,7 +39,6 @@ import logging
 import re
 from typing import TYPE_CHECKING
 
-from . import rawstore
 from .identity.types import EXCLUDED_TYPES, OPERATING_TYPES
 
 if TYPE_CHECKING:
@@ -205,8 +204,10 @@ def stock_filter_caught() -> set[str]:
 
 def _spine_universe(board: str | None = None) -> list[dict]:
     """The universe rows: identity from ``rcdata.read``; market cap and price from the prices store
-    (``read.latest_market``), NULL where it has none; ``quote`` is always None (the old quote table is gone, #860). The cap is the issuer's (every listed class,
-    as Yahoo's was), a fund's its own: one trust's CIK files many funds. No spine file yet: no rows.
+    (``read.latest_market``), NULL where it has none; ``quote`` is always None (the old quote table is gone, #860).
+    The cap is the issuer's (every listed common class, no preferred, note or warrant: #2987), a fund's its own: one
+    trust's CIK files many funds. ``class_cap`` is the share class's own, for a sum over tickers (:func:`by_class`).
+    No spine file yet: no rows.
 
     **Which names.** avo's own list when the live spine holds one (``my_universe``, the same list the prices store
     keeps since #417): every tier it names, the list alone. Without that table -- a spine built before schema 5 --
@@ -237,7 +238,8 @@ def _spine_universe(board: str | None = None) -> list[dict]:
             kind = "etf" if r.get("security_type") in EXCLUDED_TYPES else "stock"
         if kind == "stock" and r["ticker"] in caught:
             continue
-        out.append({"ticker": r["ticker"], "market_cap": cap, "price": n.get("price"), "quote": None,
+        out.append({"ticker": r["ticker"], "market_cap": cap, "class_cap": n.get("market_cap"),
+                    "price": n.get("price"), "quote": None,
                     "name": r.get("name") or "", "sector": r.get("sector") or "",
                     "industry": r.get("industry") or "", "industry_group": None, "sub_industry": None,
                     "ggroup": r.get("ggroup") or None, "gind": r.get("gind") or None,
@@ -407,6 +409,7 @@ def load_cached_universe(board: str | None = None) -> list[dict]:
         rec = {
             "ticker": r["ticker"],
             "market_cap": r.get("market_cap"),
+            "class_cap": r.get("class_cap"),
             "sector": r.get("sector") or "",
             "price": r.get("price"),
             "name": r.get("name") or "",
@@ -426,6 +429,13 @@ def load_cached_universe(board: str | None = None) -> list[dict]:
                 rec["quote"] = {}
         out.append(rec)
     return out
+
+
+def by_class(rows: list[dict]) -> list[dict]:
+    """The rows with ``market_cap`` the share class's own, for a board that adds caps up: with the issuer's cap on
+    each ticker GOOG and GOOGL count Alphabet twice (#3047). ``rcdata.read.latest_market`` reads both caps off rows
+    that have the class's own, so a row with an issuer cap has a class cap too; a row without one is left as it is."""
+    return [{**r, "market_cap": r["class_cap"]} if r.get("class_cap") is not None else r for r in rows]
 
 
 def universe_with_stats(*_args, board: str | None = None, **_kwargs) -> tuple[list[dict], dict]:
@@ -576,22 +586,20 @@ def gics_of(ticker: str, spine: dict[str, GicsPath]) -> GicsPath:
 def filter_fields(tickers: list[str] | None = None) -> dict[str, dict]:
     """Per-ticker fields the universal dashboard filters need (ADR-2 contract).
 
-    Joins the spine universe (name/sector/industry/market_cap) with ``ticker_scores``
-    (earnings_date), the index membership via ``annotate_cards`` (``index_registry``, the spine's)
+    Joins the spine universe (name/sector/industry/market_cap) with the earnings
+    calendar (``earnings_date``, epoch seconds, #3021), the index membership via ``annotate_cards``
+    (``index_registry``, the spine's)
     and the pinned theme run. Every row carries ``gics`` (the filter path: sector, then the industry group's
     name when there is one, then the GICS industry and sub-industry codes when Compustat gave them, K6) and ``theme_ids`` (all levels; empty = unthemed).
     Tickers not on the spine still get a row so a picker never drops a known
     name.
     """
+    from . import earnings_dates, spine_reads
     from .gics_map import UNCLASSIFIED, canonical_sector, sector_path
     from .index_registry import annotate_cards
 
     by = {r["ticker"]: r for r in _spine_universe()}
-    try:
-        earnings = {r["ticker"]: r["v"] for r in rawstore.query(
-            "SELECT ticker, earnings_date v FROM ticker_scores", db="asymmetric_growth")}
-    except Exception:  # noqa: BLE001 - table may be absent on a fresh store
-        earnings = {}
+    earnings = {t: earnings_dates.epoch(day) for t, day in spine_reads.next_earnings().items()}
     wanted = {(t or "").upper() for t in tickers} if tickers is not None else None
     cards: list[dict] = []
     seen: set[str] = set()

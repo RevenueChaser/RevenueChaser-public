@@ -20,6 +20,7 @@ from pathlib import Path
 
 from revenuechaser.core import board_settings
 from revenuechaser.core import funnel as funnel_mod
+from revenuechaser.core import v2_envelope
 from revenuechaser.core.config import OUTPUT_DIR
 from revenuechaser.core.universe import DEFAULT_MC_MIN
 from revenuechaser.module_comovement import config as comov_config
@@ -28,6 +29,7 @@ from revenuechaser.module_comovement import store_reads as _comov
 from revenuechaser.module_fundamentals import settings as fund_settings
 from revenuechaser.module_news import store_reads as _news
 from revenuechaser.module_relatedness import store_reads as _rel
+from revenuechaser.module_sector_rotation import store_reads as _rotation
 from revenuechaser.module_swing_potential import config as swing_config
 from revenuechaser.module_swing_potential import settings as swing_settings
 
@@ -233,6 +235,20 @@ def _leaps_latest() -> dict | None:
     return {"as_of": str(sessions[0]["session_date"])} if sessions else None
 
 
+def _rotation_latest() -> dict | None:
+    """Sector Rotation: the newest stored snapshot, which is what the board reads. The v1 page file is not asked: every
+    start of the dashboard removes it, and only a job or a visit of the v1 page writes it again (#3073)."""
+    day = _rotation.newest_snapshot_date()
+    return {"as_of": str(day)} if day else None
+
+
+def _sec13f_latest() -> dict | None:
+    """SEC 13F: the newest report period in the board's own file, for the reason of :func:`_rotation_latest`."""
+    from revenuechaser.module_sec_13f import store as sec13f_store
+    day = sec13f_store.newest_period()
+    return {"as_of": day} if day else None
+
+
 def _credit_report_latest() -> dict | None:
     """Credit report has no artifact (#63): the newest report date it has read is its as-of."""
     from revenuechaser.core import rawstore
@@ -329,8 +345,7 @@ BOARD_INPUTS: list[dict] = [
     _board("module_sector_rotation", "Sector Rotation",
            # #642 PR 5: the board fetches no holdings itself any more, so the spine's ``etf_holdings`` is a
            # served need and not a table of its own; the universe went with #860.
-           ["rotation_snapshots"],
-           lambda: _html("sector_rotation"),
+           ["rotation_snapshots"], _rotation_latest,
            price_basis="ETF levels stored in rotation snapshots"),
     _board("module_asymmetric_growth", "Asymmetric Growth",
            [],
@@ -351,8 +366,7 @@ BOARD_INPUTS: list[dict] = [
            params=_fundamentals_params, settings=_fundamentals_settings),
     # #732: the board reads its own file (``boards/sec_13f.duckdb``); the served reads are ``rcdata/needs/boards.py``'s.
     _board("module_sec_13f", "SEC 13F",
-           ["sec13f_board_cells", "sec13f_board_breaks"],
-           lambda: _html("sec_13f")),
+           ["sec13f_board_cells", "sec13f_board_breaks"], _sec13f_latest),
     # #746: the board reads only ``option_far_contract`` through its need (``options.far_contracts``), rendered in
     # memory on every load, so its as-of is the newest stored session, not a file.
     _board("module_leaps", "LEAPS", [], _leaps_latest, ops_tables=["watchlist_stock"]),
@@ -408,7 +422,8 @@ def _card(entry: dict) -> dict:
         card["state"] = "error"
         card["error"] = f"{type(exc).__name__}: {exc}"
         return card
-    card["as_of"] = payload.get("as_of") or payload.get("generated_at")
+    # The board's data day where it has one, else its run time: the envelope's own order (#3073, #3033).
+    card["as_of"] = v2_envelope.data_asof(payload)
     card["window"] = {k: payload.get(k) for k in
                       ("window_start", "oos_start", "window_end", "prices_through")}
     if funnel_key == NO_FUNNEL:

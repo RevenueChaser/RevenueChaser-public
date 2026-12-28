@@ -112,8 +112,6 @@ describe.each(SESSIONS)('a session of %s', (_, d) => {
           const said = columnsOf(d, l.view).flatMap((c) => {
             if (c.key === 'flags') return flagsOf(l, r).map((f) => f.text);
             if (c.key === 'share' && whyOf(r as Contract, d.source) !== null) return [whyOf(r as Contract, d.source)?.short ?? ''];
-            // v1 sums the premiums of a source that gave none to "$0"; here they are missing.
-            if (c.key === 'prem' && l.view === 'Names' && d.source !== 'uw') return ['$0'];
             return [textOf(c.key, row.cells[c.key]), ...(c.detailKey === undefined ? [] : [String(row.cells[c.detailKey] ?? '')])];
           });
           for (const text of said) expect(card).toContain(text);

@@ -452,6 +452,7 @@ def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: st
     from revenuechaser.core.gics_map import canonical_sector, sector_path
     from revenuechaser.core.universe import (BOARD_OPERATING_ONLY, classification_universe, current_theme_run,
                                              filter_fields, theme_catalog)
+    from revenuechaser.core.index_registry import of_all_classes
     # One read of the company fields (#49): ``filter_fields`` carries name/sector/industry/market_cap already,
     # so the second ``equity_universe`` query this function used to run only risked disagreeing with it.
     from revenuechaser.module_value_chain import aliases
@@ -462,7 +463,7 @@ def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: st
     classes = aliases.share_class_groups([{"ticker": t, "cik": m.get("cik")} for t, m in meta.items()])
     twins = {t for others in classes.values() for t in others}
     profiles = {t: p for t, p in profiles.items() if t not in twins}
-    extra = filter_fields(list(profiles))
+    extra = filter_fields([*profiles, *twins])
     scale = similarity.idf(profiles)       # one idf for the company weights and the peer scores (#395)
     themes = _theme_levels()
     sources = {t: store.profile_source(m.get("cache_key")) for t, m in meta.items() if t in profiles}
@@ -479,7 +480,7 @@ def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: st
             "industry": x.get("industry") or "",
             "market_cap": x.get("market_cap"),
             "earnings_date": x.get("earnings_date"),
-            "index": x.get("index") or [],
+            "index": of_all_classes(t, classes.get(t, []), extra),
             # The shared filter row (core.universe.filter_fields, #383 C1b): the sector path and every level of
             # the pinned theme run the Theme facet filters on.
             "gics": x.get("gics") or sector_path(canonical_sector(x.get("sector")),
@@ -534,6 +535,8 @@ def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: st
 
     payload = {
         "as_of": _now(),
+        # The newest filing a profile was read from; ``as_of`` is the clock time of the run (#3033).
+        "data_as_of": max((str(s["filed"]) for s in sources.values() if s and s.get("filed")), default=None),
         "model": model or deepseek.MODEL,
         "n": len(companies),
         "companies": companies,
@@ -580,7 +583,7 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
         if tickers is None and limit is None:
             cached = _reusable_payload(provider, model)
             if cached is not None:
-                return cached
+                return _with_calendar_dates(cached)
             # Something is newer than the saved payload. Score the pairs it touches, not the matrix (#1132).
             return _run(True, tickers, limit, provider=provider, model=model, reuse=_incremental_base())
         return _run(True, tickers, limit, provider=provider, model=model)
@@ -602,8 +605,9 @@ def score(only_if_new: bool = True, provider: str = NO_WRITER, model: str | None
     """Rescore every pair from the SEC service's answers, persist the scores and the payload. No call.
 
     The scoring step of #884, **only when the SEC reading service answered something new** (avo, 20 Nov 2026: "Sec
-    raporunda degisiklik var ise yapilacak sekilde ayarla, gunluk olsun"). Its timer, RC-Relatedness-Score, fires
-    weekly on Saturday 07:30 (measured on the server 18 Dec 2026; #2257 M2). It is the Fetch's second half:
+    raporunda degisiklik var ise yapilacak sekilde ayarla, gunluk olsun"). It is
+    run by hand: its Saturday timer went on 27 Dec 2026, because the weekly Sunday Fetch scores every pair too. It is
+    the Fetch's second half:
 
     * the profiles are the service's ``company.profile`` answers, read where they are (``service_rows``,
       #894 step 3b; the board copied them into its own tables until then, and #1520 retired those). Each carries
@@ -640,7 +644,7 @@ def score(only_if_new: bool = True, provider: str = NO_WRITER, model: str | None
 def _run(no_fetch: bool, tickers: list[str] | None, limit: int | None, provider: str = NO_WRITER,
          model: str | None = None, write: bool | None = None, reuse: dict | None = None) -> dict:
     # The writer's arguments (usd_cap, run_id, max_calls) went with #2369: nothing here calls a model since #1520.
-    # ``write`` overrides the default "a Fetch writes, a Refresh does not" (``not no_fetch``): the weekly scoring
+    # ``write`` overrides the default "a Fetch writes, a Refresh does not" (``not no_fetch``): the scoring
     # step fetches nothing and still writes its vectors (``score``).
     from . import store
     provider = provider or config.default_writer()
@@ -729,6 +733,18 @@ def _reusable_payload(provider: str, model: str | None) -> dict | None:
     served = {c.get("ticker") for c in companies} | {t for c in companies for t in (c.get("also") or ())}
     if usable != served or payload.get("theme_run") != current_theme_run():
         return None
+    return payload
+
+
+def _with_calendar_dates(payload: dict) -> dict:
+    """The saved payload with today's earnings dates (#3021): it can be a week old, and no new score brings a new report
+    date. No answer from the calendar leaves the saved dates."""
+    from revenuechaser.core import earnings_dates, spine_reads
+    dates = spine_reads.next_earnings()
+    if dates:
+        for c in payload["companies"]:
+            day = dates.get(c.get("ticker"))
+            c["earnings_date"] = earnings_dates.epoch(day) if day else None
     return payload
 
 

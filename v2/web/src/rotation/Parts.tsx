@@ -36,7 +36,7 @@ export function Cards({ d, onOpen }: { d: Board; onOpen: (ticker: string) => voi
       <section aria-label="Breakdown">
         <h2>Breakdown</h2>
         {names(d.breakdowns)}
-        <p className="rc-ro-quiet">Now Lagging or Weakening, another quadrant on the stored session before</p>
+        <p className="rc-ro-quiet">Now Lagging or Weakening, another quadrant in the stored week before</p>
       </section>
     </div>
   );

@@ -243,21 +243,91 @@ def test_more_greeks_472s_than_the_cap_keep_the_session_open_after_the_evening(m
     assert not oc.done_path(D).exists()
 
 
-def test_a_greeks_answer_a_failure_left_unasked_keeps_the_session_open_after_the_evening(monkeypatch):
-    """PR 2413 review: only a greeks/eod that answered 472 is kept as no data; a 500 or a budget stop is asked again."""
-    def failed_greeks(request: httpx.Request) -> httpx.Response:
-        if request.url.params.get("symbol") == "AAA" and request.url.path.endswith("greeks/eod"):
+def _next_day(monkeypatch) -> None:
+    monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 10, 3, 0, tzinfo=calendar.NY))
+
+
+@pytest.mark.parametrize("path, stem, sym", [("greeks/eod", "greeks", "AAA"), ("at_time/quote", "quote", "AAA"),
+                                             ("stock/history/eod", "stock", "BBB")])
+def test_after_the_evening_a_root_that_failed_is_named_and_the_session_ends(monkeypatch, path, stem, sym):
+    """#3161: one root with an error on every pass kept the whole session out of the store."""
+    handler, _ = _handler()
+
+    def failing(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("symbol") == sym and request.url.path.endswith(path):
             return httpx.Response(500, text="")
         return handler(request)
-    handler, _ = _handler()
-    with _ctx(failed_greeks) as ctx:
+    with _ctx(failing) as ctx:
         oc.DATASET.fetch(ctx, D)
-    monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 10, 3, 0, tzinfo=calendar.NY))
-    handler, _ = _handler()
+    assert not oc.done_path(D).exists() and not oc.answer_path(D, stem, sym).exists(), "asked again all evening"
+    _next_day(monkeypatch)
+    handler, asked = _handler()
     with _ctx(handler) as ctx:
+        raws = oc.DATASET.fetch(ctx, D)
+        assert raws == [oc.done_path(D)] and any(f"{sym} {stem}" in n for n in ctx.notes), ctx.notes
+        oc.DATASET.to_parquet_all(ctx, raws)
+    assert asked == [] and oc.parquet_path(D, "EEE").exists() and oc.parquet_path(D, sym).exists()
+    assert {r["ticker"] for r in _quotes(D)} == ({"EEE"} if stem == "quote" else {"AAA", "EEE"})
+    ((kind, key, detail),) = oc.unanswered()
+    assert (kind, key) == ("root_unanswered", f"2026-12-09 {sym} {stem}") and "HTTP 500" in detail
+
+
+def test_a_name_whose_quote_never_came_leaves_the_session_to_alpaca(monkeypatch):
+    """Its rows without a quote time counted as delivered, and Alpaca's good quotes for it were hidden."""
+    tables.upsert(tables.ALPACA_CHAIN_SOURCE, tables.OPTION_QUOTE, [_quote_row(D, "AAA1", "alpaca")])
+    with _ctx(_handler(no_quote="AAA")[0]) as ctx:
+        oc.DATASET.fetch(ctx, D)
+    _next_day(monkeypatch)
+    with _ctx(_handler()[0]) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+        assert any("left to Alpaca" in n and "AAA" in n for n in ctx.notes), ctx.notes
+    assert _quotes(D) == [] and base.read_raw_json(oc.typed_path(D))["lacking"] == ["AAA"]
+
+
+@pytest.mark.parametrize("cap, ends", [(1, False), (2, True)])
+def test_no_data_greeks_and_failed_roots_count_against_one_cap(monkeypatch, cap, ends):
+    monkeypatch.setattr(oc, "GREEKS_NO_DATA_MAX", cap)
+    handler, _ = _handler()
+
+    def lossy(request: httpx.Request) -> httpx.Response:
+        path, sym = request.url.path, request.url.params.get("symbol")
+        if sym == "AAA" and path.endswith("greeks/eod"):
+            return httpx.Response(472, text="")
+        return httpx.Response(500, text="") if sym == "BBB" and path.endswith("stock/history/eod") else handler(request)
+    with _ctx(lossy) as ctx:
+        oc.DATASET.fetch(ctx, D)
+    _next_day(monkeypatch)
+    with _ctx(handler) as ctx:
+        oc.DATASET.fetch(ctx, D)
+    assert oc.done_path(D).exists() is ends
+    assert {key for _, key, _ in oc.unanswered()} == ({"2026-12-09 AAA greeks", "2026-12-09 BBB stock"} if ends else set())
+
+
+def test_an_answer_that_fails_once_is_asked_again_in_the_same_pass():
+    handler, _ = _handler()
+    seen = set()
+
+    def flaky(request: httpx.Request) -> httpx.Response:
+        job = (request.url.path, request.url.params.get("symbol"))
+        if job[1] == "AAA" and job not in seen:
+            seen.add(job)
+            return httpx.Response(500 if job[0].endswith("greeks/eod") else 472, text="")
+        return handler(request)
+    with _ctx(flaky) as ctx:
+        oc.DATASET.fetch(ctx, D)
+    assert oc.done_path(D).exists() and oc.unanswered() == []
+
+
+def test_answers_the_budget_left_unasked_keep_the_session_open_after_the_evening(monkeypatch):
+    """PR 2413 review: a budget stop is not an answer that never came."""
+    monkeypatch.setattr(oc, "RUN_BUDGET_S", 0)
+    with _ctx(_handler()[0]) as ctx:
+        oc.DATASET.fetch(ctx, D)
+    _next_day(monkeypatch)
+    with _ctx(_handler()[0]) as ctx:
         assert oc.DATASET.fetch(ctx, D) == []
-        assert "1 answers left" in ctx.pending[oc.NAME]["stopped"], ctx.pending[oc.NAME]["stopped"]
-    assert not oc.done_path(D).exists() and not oc.answer_path(D, "greeks", "AAA").exists()
+        assert "answers left" in ctx.pending[oc.NAME]["stopped"]
+    assert not oc.done_path(D).exists() and oc.unanswered() == []
 
 
 def test_an_earlier_day_quote_has_no_quote_at():
@@ -333,7 +403,6 @@ def test_a_by_hand_backfill_asks_a_past_session_and_the_daily_pass_resumes_it(mo
 def test_a_backfill_also_fills_far_contracts_so_the_session_closes_in_one_command(monkeypatch):
     """#2573 (measured 20 Dec 2026, #2550): sessions held every answer but stayed open, waiting for far_contracts."""
     monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 12, 14, 0, tzinfo=calendar.NY))
-    monkeypatch.setattr(far, "MIN_DTE", 1)            # the invented list's expiry counts as far
     for p in (far.done_path(D), far.answer_path(D, "eod"), far.answer_path(D, "oi")):
         p.unlink()
     chain, asked = _handler()
@@ -614,3 +683,66 @@ def test_a_class_share_that_is_not_served_takes_its_spot_from_the_dotted_stock_s
     (row,) = _liquidity(D)["ZQB-B"]
     assert row["spot"] == 99.5
     assert "ZQB-B" in {r["ticker"] for r in _table_rows("iv_daily")}
+
+
+def _late(root: str, stems=("eod", "oi")) -> None:
+    """``root``'s answers fetched by hand after the evening (``far.late_files``), its call's volume 15 and OI 77."""
+    folder = base.raw_root() / "thetadata" / "far_contracts_missing" / D.isoformat()
+    for stem in stems:
+        text = base.read_raw(far.answer_path(D, stem)).decode()
+        header, *rows = text.splitlines()
+        row = next(r for r in rows if r.startswith('"BBB"')).replace('"BBB"', f'"{root}"')
+        base.write_raw(folder / stem / f"{root}.csv.gz", f"{header}\n{row}\n".encode())
+
+
+def test_late_answers_of_a_typed_session_type_those_roots_alone(monkeypatch):
+    """#3161: about 1,600 roots were not asked from 17 Dec on; their answers came by hand and the stored rows stay."""
+    monkeypatch.setitem(STOCK_CLOSE, "CCC", "99.5")
+    with _ctx(_handler()[0]) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    assert not oc.parquet_path(D, "CCC").exists() and not oc.needs_typing(D)
+    kept = [oc.parquet_path(D, r) for r in ("AAA", "BBB", "EEE")] + [
+        tables.partition_path(oc.SOURCE, name, D) for name in ("option_quote", "option_strike", "option_eod")]
+    old = {p: p.read_bytes() for p in kept}
+    before = {t: _table_rows(t) for t in ("option_expiry_liquidity", "iv_daily")}
+    _late("CCC")
+    assert oc.needs_typing(D)
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        ctx.run_id = "run-2"
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    assert asked == [] and not oc.needs_typing(D)
+    assert {p: p.read_bytes() for p in kept} == old
+    for table, rows in before.items():
+        now = _table_rows(table)
+        assert [r for r in now if r["ticker"] != "CCC"] == rows, table
+        assert {r["ticker"] for r in now} - {r["ticker"] for r in rows} == {"CCC"}, table
+    typed = base.read_raw_json(oc.typed_path(D))
+    assert typed["late"] == 2 and typed["iv"] == len(before["iv_daily"]) + 1
+
+
+def test_a_late_open_interest_that_comes_after_its_end_of_day_answer_is_typed(monkeypatch):
+    monkeypatch.setitem(STOCK_CLOSE, "CCC", "99.5")
+    _late("CCC", ("eod",))
+    with _ctx(_handler()[0]) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    assert _liquidity(D)["CCC"][0]["call_open_interest"] in (None, 0) and not oc.needs_typing(D)
+    _late("CCC", ("oi",))
+    assert oc.needs_typing(D)
+    with _ctx(_handler()[0]) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    assert _liquidity(D)["CCC"][0]["call_open_interest"] == 77 and not oc.needs_typing(D)
+
+
+def test_late_answers_held_before_the_first_typing_are_typed_with_the_session():
+    _late("CCC")
+    with _ctx(_handler()[0]) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    assert oc.parquet_path(D, "CCC").exists() and oc.parquet_path(D, "BBB").exists() and not oc.needs_typing(D)
+
+
+def test_a_session_that_lost_many_names_is_named(monkeypatch):
+    for day, n in (("2026-12-15", 4783), ("2026-12-16", 4765), ("2026-12-17", 4230), ("2026-12-18", 4212)):
+        base.write_raw_json(oc.typed_path(date.fromisoformat(day)), {"iv": n})
+    (found,) = oc.names_dropped()
+    assert found[:2] == ("names_dropped", "2026-12-17") and "4,230" in found[2] and "4,765" in found[2]

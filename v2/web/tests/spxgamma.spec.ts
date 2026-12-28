@@ -7,21 +7,9 @@ import { expect, test, type Page } from '@playwright/test';
 
 import type { Page as Answer } from '../src/spxgamma/data';
 
-const sample = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'spxgamma', 'spxgamma.sample.json'), 'utf8')) as Record<'uw' | 'later' | 'chain', Answer> & { days: unknown };
+import { CSP } from './csp';
 
-/** `v2/door/app.py` `_csp()` with no Grafana origin. */
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "connect-src 'self'",
-  "frame-src 'none'",
-  "frame-ancestors 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join('; ');
+const sample = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'spxgamma', 'spxgamma.sample.json'), 'utf8')) as Record<'uw' | 'later' | 'chain', Answer> & { days: unknown };
 
 const SHOTS = process.env.RC_SHOTS_DIR ?? join(import.meta.dirname, '..', 'shots');
 

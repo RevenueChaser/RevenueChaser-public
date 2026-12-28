@@ -81,6 +81,8 @@ def score(options_data: dict = None) -> RuleResult:
     # 1.25 (not the old 1.5): the RV side is Yang-Zhang RV30, which is exactly
     # the construction that threshold was calibrated against.
     ivrv = None
+    if options_data.get("report_out"):
+        reasons.append("IV/RV not read: report already out")
     if iv is not None and rv is not None and rv > 0:
         ivrv = iv / rv
         if ivrv >= IV_RV_RICH:

@@ -190,10 +190,9 @@ def _summary_html(s: dict) -> str:
 
     stale_part = ""
     stale_n = s.get("stale_ohlc") or 0
-    if stale_n or s.get("spy_stale"):
-        bits = ([f"{_fmt_int(stale_n)} tickers"] if stale_n else []) + (["SPY"] if s.get("spy_stale") else [])
+    if stale_n:
         stale_part += (f" Stale price cache (refetch failed, last cached bars used): "
-                       f"{_html.escape(' + '.join(bits))}.")
+                       f"{_fmt_int(stale_n)} tickers.")
     if s.get("spy_missing"):
         # Swing review F2: with no SPY bar of the latest session RS is unknown, so Weinstein (5 of 5) cannot pass.
         stale_part += (" <b>SPY has no bar of the latest session</b>: the RS rating and Weinstein's relative-strength "

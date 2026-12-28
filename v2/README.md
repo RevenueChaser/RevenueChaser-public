@@ -9,7 +9,7 @@ every later v2 step builds against. The order of the work is claude-coordinator
 
 | Folder | What | Lands in |
 |---|---|---|
-| `v2/web/` | the v2 web interface: frame, generic renderers, boards. Static files, served by the door. | step 8 onwards (this step leaves an **empty frame**) |
+| `v2/web/` | the v2 web interface: frame, generic renderers, boards. Static files, served by the door. | step 8 onwards |
 | `v2/door/` | the read-only `/api/v1` door (FastAPI), which also serves `v2/web/dist/` | step 6 |
 | `v2/schemas/` | one JSON Schema per board payload, shared by the web app and the Android app | step 3 |
 | `v2/design/` | `CONTRACT.md`: the one versioned design contract, for the web **and** the Android app — tokens, scales, panel anatomy, the state table, the component list with each one's Android counterpart, the shared chart contract | step 7b |
@@ -38,7 +38,7 @@ The present dashboard (`app/dashboard.py`, Flask, port 8000) is **not touched** 
    static mount serves best. Rejected: Preact (`preact/compat` aliasing hides library bugs for a 30 kB saving we do
    not need on a LAN), htmx or server-rendered Jinja (the dashboard already is that, and the Android app would then
    share no contract with the web app), Next.js / Remix (a Node server on homesrv, which decision 6 forbids).
-   JSX is compiled by Vite's own esbuild transform (`tsconfig` `"jsx": "react-jsx"`); `@vitejs/plugin-react` is only
+   JSX is compiled by Vite's own transform (Oxc since Vite 8; `tsconfig` `"jsx": "react-jsx"`); `@vitejs/plugin-react` is only
    Fast Refresh and is not a dependency.
 5. **Styling: the shared design system's tokens, plain CSS, no Tailwind.** `v2/web/src/theme/tokens.css` is a copy
    of claude-coordinator `ref/design-system/tokens.css` (dark is the default, `data-theme="light"` and
@@ -73,6 +73,7 @@ licence in the same PR. **Installed at step 8 (#1316):** `uplot` and `@fontsourc
 |---|---|---|---|
 | Dense tables, sorting, grouping | **our own CSS grid** (`src/components/table.tsx`); TanStack Table v8 + TanStack Virtual still named for the first board that needs them | MIT | design contract §11 wants one grid on the parent with `subgrid` rows, which is 60 lines of CSS; a headless table library earns its place at virtual rows, so it waits for a board with thousands of them |
 | Time series, bars, candles | uPlot — **installed, step 8** | MIT | ~50 kB against the **4.56 MB** plotly.js the present pages carry (round 1, F8) |
+| Candles with volume and indicators | lightweight-charts 5.4.0 — **installed** | Apache-2.0 | the live candle chart (`src/components/candles.tsx`), loaded only where it is drawn |
 | Inter, self-hosted | @fontsource-variable/inter — **installed, step 8** | OFL-1.1 | design contract §3: the family `--font-sans` names, served from the app, never from a font host |
 | One bespoke chart uPlot cannot draw | Apache ECharts, per board, lazily loaded | Apache-2.0 | only where a board needs it; never the default |
 | Value Chain graph | none: plain SVG (`components/graph.tsx`), drawn in v1's Sankey look (#1796; avo 11 Dec 2026). Cytoscape.js was tried in #2093 and dropped: the look avo asked for is ribbons, which SVG draws in ~150 lines with no CSP workaround and 143 kB gzip less | — | the one board that is a graph, not a table. Fixed positions from `pack()`, never a force layout (#1769) |

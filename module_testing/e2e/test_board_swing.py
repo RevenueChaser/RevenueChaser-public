@@ -1,38 +1,14 @@
-"""Swing board, end to end (#145 U21): Refresh is store-only and honest about what it has.
+"""Swing board, end to end (#145 U21): on an empty store a Refresh and a plain load say so and ask no provider.
 
-Seeds the store, runs a Fetch, presses Refresh, and asserts the board shows that scan (never the fixture), the
-Refresh adds no yfinance or provider call, and the durable score tables are untouched. A Refresh shows the last
-Fetch and never re-scores (K4, #383 R1); with no Fetch it says no scan is stored. The empty-universe
-case is the one that used to call the Yahoo screener from a GET.
+The empty-universe case is the one that used to call the Yahoo screener from a GET. One more test runs the page's own
+script on a card with no R:R. A scan with stored rows is not run here: the Fetch and Refresh of a screener on the
+real server are tested on Asymmetric Growth (``test_board_asymmetric_growth.py``).
 """
 from __future__ import annotations
-
-import json
-
-import pytest
-
-from revenuechaser.rcdata.tests import universe_store
-from revenuechaser.module_testing.e2e.harness.screener_seed import bars_to, seed_d01
-
-
 
 
 def _refresh(dashboard):
     return dashboard.view("module_swing_potential", refresh=True)
-
-
-def _fetch(dashboard):
-    """A Refresh shows the last Fetch and never re-scores (K4, #383 R1): the tests that read a scan Fetch first."""
-    job = dashboard.run_job("/run/swing", mode="fetch")
-    dashboard.wait_until_idle()
-    assert job.ok, job
-    return job
-
-
-def _payload(dashboard) -> dict:
-    return json.loads(dashboard.artifact("swing_potential/swing_potential_latest.json").read_text(encoding="utf-8"))
-
-
 
 
 class TestEmptyUniverse:
@@ -40,7 +16,7 @@ class TestEmptyUniverse:
         before = provider_routes.request_count
         r = _refresh(dashboard)
         assert r.status_code == 200
-        assert "No stored universe yet" in r.text and "Fetch Universe" in r.text
+        assert "No stored universe yet" in r.text and "The identity build writes it" in r.text
         assert "[DEMO/FIXTURE]" not in r.text
         assert dashboard.yf_calls() == [], "a Refresh reached the Yahoo screener"
         assert provider_routes.request_count == before

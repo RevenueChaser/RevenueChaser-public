@@ -122,6 +122,16 @@ it('the map: the trail length, the count, the band ring, the four fields; a dot 
   expect(map.querySelectorAll('.rc-ro-week').length).toBe(0);
 });
 
+it('marks a week that is not stored: a dashed line and the note under the map (#3068)', async () => {
+  const note = 'The board stores 12 of the last 13 weekly points; a longer trail draws only those.';
+  const rows = sample.board.rows.map((f) => (f.ticker === 'SEDD' ? { ...f, points: f.points!.map((p, i) => (i === 9 ? null : p)) } : f));
+  open('', [[/\/api\/rotation\/v2$/, { ...sample.board, rows, trail_note: note }]]);
+  await ready();
+  const map = part('rotation-map');
+  expect(map.textContent).toContain(note);
+  expect(map.querySelectorAll('line[stroke-dasharray]').length).toBe(1);
+});
+
 it('zooms by its buttons and by the wheel, is dragged, and a double click makes it whole again (SR4b, SR4c)', async () => {
   vi.stubGlobal('PointerEvent', MouseEvent);   // jsdom has none, and without it the pointer has no place
   open();

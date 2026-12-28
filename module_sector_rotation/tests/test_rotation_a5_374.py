@@ -2,9 +2,7 @@
 
 D-M3 "weekly, both" (avo 2026-10-15): every path resamples the stored daily closes to ISO weeks, completed weeks only
 since A1 (avo 17 Nov 2026), and keeps the 1/4/12-week lookbacks. ``as_of_date`` is that session (rule B),
-never the machine's ``date.today()``; a run that is not a complete session never replaces a complete stored one, and
-an ETF with too little D01 history is a warning, not a partial run. Offline: a temp store, the calendar clock pinned,
-a UW fake that records every call.
+never the machine's ``date.today()``. Offline: a temp store, the calendar clock pinned.
 """
 from __future__ import annotations
 

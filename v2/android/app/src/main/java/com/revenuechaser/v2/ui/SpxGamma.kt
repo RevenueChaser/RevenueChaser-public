@@ -89,15 +89,15 @@ sealed interface SpxBlock {
         val flip = o.obj("flip")?.let { it.real("x") to it.txt("label") }
     }
     class Map(o: JsonObject) : SpxBlock {
-        /** [back]: the zone covers only the last so many sessions; null is the whole window. */
-        class Zone(val name: String, val low: Double, val high: Double, val tone: String, val back: Int?)
+        /** [back]: the zone covers only the last so many sessions; null is the whole window. [said]: its ends in the legend. */
+        class Zone(val name: String, val low: Double, val high: Double, val tone: String, val back: Int?, val said: String)
         val title = o.txt("title")
         val lines = o.texts("lines")
         val low = o.real("lo"); val high = o.real("hi")
         val dates = o.texts("dates")
         val closes = o.arr("closes").map(::numOf)
         val levels = levels(o)
-        val zones = o.objects("zones").map { Zone(it.txt("name"), it.real("lo"), it.real("hi"), it.txt("tone"), it.num("back")?.toInt()) }
+        val zones = o.objects("zones").map { Zone(it.txt("name"), it.real("lo"), it.real("hi"), it.txt("tone"), it.num("back")?.toInt(), it.txt("said")) }
     }
     class Tornado(o: JsonObject) : SpxBlock {
         val title = o.txt("title")

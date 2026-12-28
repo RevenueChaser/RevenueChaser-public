@@ -138,6 +138,25 @@ def test_missing_slot_folder_makes_no_call(theta_env, monkeypatch):
     assert seen == []
 
 
+def test_failed_jobs_asked_again_do_not_read_as_a_terminal_that_is_down():
+    """Two roots that time out one after the other stop a pass otherwise; the flag is closed for the next calls too."""
+    handler, _ = _answers(474)
+    with _ctx(handler) as (ctx, _):
+        ctx.pending[thetadata._CIRCUIT] = True
+
+        def ask(job):
+            try:
+                thetadata.get(ctx, "option/history/eod", {"symbol": job})
+            except base.SourceError as e:
+                return str(e)
+            return None
+        assert set(thetadata.ask_again(ctx, ask, {"AAA": "x", "BBB": "x"})) == {"AAA", "BBB"}
+        assert not ctx.pending[thetadata._CIRCUIT]
+        ticks = iter((0.0, 0.0, thetadata.AGAIN_S))
+        ctx.clock = lambda: next(ticks)
+        assert thetadata.ask_again(ctx, lambda job: None, {"AAA": "x", "BBB": "x"}) == {"BBB": "x"}, "out of time"
+
+
 def test_never_more_than_four_slots(theta_env):
     with contextlib.ExitStack() as held:
         got = {held.enter_context(thetadata.slot(theta_env)) for _ in range(thetadata.SLOTS)}
