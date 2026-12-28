@@ -16,7 +16,7 @@ is worked out from what this repository already holds, through the read layer on
 - **Where a filed figure is missing**, EPS is net income over diluted shares: the trailing net income over the newest
   quarter's count, or the fiscal year's own two. That is before preferred dividends, and ``fb`` says so.
   A filer that tags no diluted count (Exxon Mobil since 2013) is divided by its basic one, when that count gives the
-  quarter's own diluted EPS back: a count of another share class or in another unit does not, and gives no EPS.
+  quarter's own diluted EPS back: a count of another share class or in another unit does not, and gives no trailing EPS.
 - **P/E** is the newest close over that EPS, with the EPS put on today's share basis by the splits after its filing.
   A loss gives no P/E ("—"), as TradingView shows it.
 - **An ADR has neither EPS nor P/E** (``board._financials``): the store's EPS is per ordinary share, its price is the

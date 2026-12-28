@@ -123,8 +123,8 @@ def test_a_missing_filed_quarter_falls_back_to_net_income_and_says_so():
 
 
 def test_the_trailing_revenue_stands_without_a_trailing_eps_and_the_years_eps_beside_it():
-    """#2981: Parker-Hannifin's quarter has no net income, Exxon Mobil's no share count and no EPS that proves its basic
-    one. The revenue is 400 + 120 - 100 = 420 all the same; the EPS is the fiscal year's, and the row says both."""
+    """#2981: a quarter without a net income (Parker-Hannifin's, December 2026) or without a share count. The
+    revenue is 400 + 120 - 100 = 420 all the same; the EPS is the fiscal year's, and the row says both."""
     before = _quarter("2024-12-31", "2024-10-01", 3, 100.0, 10.0, 10.0)
     newest = _quarter("2025-12-31", "2025-10-01", 3, 120.0, 15.0, 10.0)
     no_income = {**newest, "net_income": None, "ytd": {"revenue": newest["ytd"]["revenue"]}}
@@ -176,10 +176,13 @@ def test_a_filer_with_no_diluted_count_is_divided_by_its_basic_one():
     def eps(**changed):
         return financials.statements(annual, [before, {**newest, **changed}])["eps"]
     assert eps(diluted_shares=12.0) == pytest.approx(45 / 12), "the diluted count comes first"
-    assert eps(basic_shares=0.01) is None, "a count of another class or unit does not give the filer's EPS back"
-    assert eps(eps_diluted=1.40) is None, "nor does a basic count far above the diluted one"
-    assert eps(eps_diluted=0.04, net_income=0.4) is None, "and an EPS under five cents proves nothing"
-    assert eps(eps_diluted=None) is None, "with no EPS to prove it, none is shown"
+    # A count that proves nothing gives no trailing EPS: the fiscal year's 4.0 stands beside the revenue (#2981).
+    assert eps(basic_shares=0.01) == 4.0, "a count of another class or unit does not give the filer's EPS back"
+    assert eps(eps_diluted=1.40) == 4.0, "nor does a basic count far above the diluted one"
+    assert eps(eps_diluted=0.04, net_income=0.4) == 4.0, "and an EPS under five cents proves nothing"
+    unproven = financials.statements(annual, [before, {**newest, "eps_diluted": None}])
+    assert (unproven["rev"], unproven["eps"]) == (pytest.approx(420.0), 4.0), "with no EPS to prove it"
+    assert unproven["fb"] == "TTM to 2025-12-31; EPS is for FY2025"
 
 
 def test_a_company_the_layer_does_not_hold_has_no_numbers():
