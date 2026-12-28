@@ -47,8 +47,17 @@ class AlertWatch : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var startId = 0
     private val again = Channel<Unit>(Channel.CONFLATED) // ends the pause after a miss
+    @Volatile private var vpnBack = false // a VPN network came up since the last answer or miss
     private val networks = object : ConnectivityManager.NetworkCallback() {
+        private var vpn: Network? = null
         override fun onAvailable(network: Network) {
+            again.trySend(Unit)
+        }
+        // Told here, not asked in onAvailable: Android may not know it yet there.
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            if (network == vpn || !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
+            vpn = network
+            vpnBack = true
             again.trySend(Unit)
         }
     }
@@ -111,7 +120,10 @@ class AlertWatch : Service() {
                 last = got
                 answered = now
                 misses = 0
+                vpnBack = false
             } else {
+                if (vpnBack) misses = 0 // Tailscale is back: its first seconds get the quick tries again
+                vpnBack = false
                 misses += 1
                 if (misses >= AWAKE_TRIES) AlertNotices.missed(this, door)
             }
@@ -128,15 +140,10 @@ class AlertWatch : Service() {
                 getSystemService(NotificationManager::class.java).notify(LINE, line(words, answered))
             }
             if (got == null) {
-                val vpn = door.hasVpn()
-                val left = (((known?.close ?: kept?.close ?: 0.0) * 1000).toLong() - now).coerceAtLeast(0) // never past the close
-                val pause = retryMs(misses, vpn).coerceAtMost(left)
+                val pause = pauseMs(misses, door.hasVpn(), known?.close ?: kept?.close ?: 0.0, now)
                 // Awake through the pause and the next try; the last such try says "no answer" before the phone may sleep.
                 if (misses < AWAKE_TRIES) wake.acquire(pause + TRY_MS)
-                if (withTimeoutOrNull(pause) { again.receive() } != null && door.hasVpn()) {
-                    wake.acquire(TRY_MS)
-                    if (!vpn) misses = 0 // Tailscale is back: its first seconds get the quick tries again
-                }
+                if (withTimeoutOrNull(pause) { again.receive() } != null && (vpnBack || door.hasVpn())) wake.acquire(TRY_MS)
             }
         }
     }
@@ -171,6 +178,7 @@ class AlertWatch : Service() {
         /** Starts the line, sets the alarm for the next open, or takes that alarm back. */
         fun arrange(ctx: Context, armed: Int, watch: Watch) {
             AlertNotices.known(ctx, armed, watch)
+            nudge() // the door has just answered; a line that is due to end sees it as well
             val alarms = ctx.getSystemService(AlarmManager::class.java)
             val start = PendingIntent.getForegroundService(ctx, 0, Intent(ctx, AlertWatch::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             when (val h = if (AlertNotices.canShow(ctx)) hold(armed, watch.open, watch.close, System.currentTimeMillis()) else Hold.No) {
@@ -178,7 +186,7 @@ class AlertWatch : Service() {
                     ContextCompat.startForegroundService(ctx, Intent(ctx, AlertWatch::class.java))
                 } catch (e: IllegalStateException) {
                     // From the background Android allows it only out of battery saving; the 15-minute look stays.
-                } else nudge() // the door has just answered
+                }
                 is Hold.From ->
                     if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, h.ms, start)
                     else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, h.ms, start)

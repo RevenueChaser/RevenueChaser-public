@@ -26,12 +26,12 @@ import com.revenuechaser.v2.alerts.lineHold
 import com.revenuechaser.v2.alerts.money
 import com.revenuechaser.v2.alerts.parseKept
 import com.revenuechaser.v2.alerts.parseWatch
+import com.revenuechaser.v2.alerts.pauseMs
 import com.revenuechaser.v2.alerts.phoneLine
 import com.revenuechaser.v2.alerts.pointsFrom
 import com.revenuechaser.v2.alerts.pressed
 import com.revenuechaser.v2.alerts.priceFrom
 import com.revenuechaser.v2.alerts.remember
-import com.revenuechaser.v2.alerts.retryMs
 import com.revenuechaser.v2.alerts.watchLine
 import com.revenuechaser.v2.repo.Door
 import com.revenuechaser.v2.ui.AlertsState
@@ -151,8 +151,11 @@ class AlertsTest {
     }
 
     @Test fun `without Tailscale the pauses grow to 15 minutes`() {
-        assertEquals(listOf(10L, 20L, 40L, 60L, 60L), (1..5).map { retryMs(it, vpn = true) / 1000 })
-        assertEquals(listOf(10L, 20L, 40L, 80L, 160L, 320L, 640L, 900L, 900L), (1..9).map { retryMs(it, vpn = false) / 1000 })
+        fun pause(misses: Int, vpn: Boolean, leftS: Int = 3_600) = pauseMs(misses, vpn, close = 10_000.0 + leftS, nowMs = 10_000_000L) / 1000
+        assertEquals(listOf(10L, 20L, 40L, 60L, 60L), (1..5).map { pause(it, vpn = true) })
+        assertEquals(listOf(10L, 20L, 40L, 80L, 160L, 320L, 640L, 900L, 900L), (1..9).map { pause(it, vpn = false) })
+        assertEquals("not past the close", 300L, pause(9, vpn = false, leftS = 300))
+        assertEquals("closed", 0L, pause(9, vpn = false, leftS = -5))
     }
 
     @Test fun `the quiet line says when it does not watch`() {
