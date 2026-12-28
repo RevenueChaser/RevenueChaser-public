@@ -39,6 +39,12 @@ class DatasetCard:
     #: are two releases a month, and Yahoo's estimates are asked weekly per company (#2636), so a card counted in sessions read ``stale`` on a run that had nothing new to find
     #: and did its job (the data audit of 21 Nov 2026, section 12). None: one session, as every other daily card.
     lag_need: str | None = None
+    #: A daily dataset whose newest row is the day of the newest filing or ledger, and whose source has days without one:
+    #: its card counts the sessions since the last good **check**, not since that day (#3152). The number is the longest
+    #: silence, in days, that still reads as quiet: past it a source that stopped answering is late, then stale (a Senate
+    #: search refused twice ends ``unchanged``). Set above the longest gap since 2020 in the stored rows: House 9 days,
+    #: Senate 19, TickerInside 4 (12 days held, Dec 2026).
+    quiet_days: int | None = None
     #: One line of what the dataset fetches, for the Grafana Jobs board's rows (avo, 23 Nov 2026: the spine mock's
     #: sentences). No row count in it: that is a number the API serves beside it. None: the board shows ``label``.
     about: str | None = None
@@ -94,7 +100,7 @@ DATASETS: dict[str, DatasetCard] = {
                                     cadence='monthly', coverage_target=None, step=8, role='build'),
     'regsho/threshold': DatasetCard('Reg SHO threshold lists', step=10, role='first'),
     'tickerinside/ownership': DatasetCard('Passive ownership: percent held by US ETFs (TickerInside)', step=10,
-                                          role='only source'),
+                                          role='only source', quiet_days=7),
     'sec/13dg': DatasetCard('5% owners (Schedules 13D and 13G)', step=10, role='first'),
     'sec/13f': DatasetCard('13F holdings (SEC data sets, then forms)', step=10, role='first'),
     'sec/13f_sets_listed': DatasetCard('13F data sets the SEC has published (closes a quarter)', coverage_target=None,
@@ -124,9 +130,9 @@ DATASETS: dict[str, DatasetCard] = {
     'sec/reads': DatasetCard("A model's answers to the boards' questions about a filing (EVREN, DeepSeek)",
                              coverage_target=None, step=9, role='only source'),
     'house/ptr': DatasetCard('Congress trades: House members\' transaction reports (House Clerk)', step=10,
-                             role='only source'),
+                             role='only source', quiet_days=14),
     'senate/ptr': DatasetCard('Congress trades: senators\' transaction reports (Senate eFD, through the VPN)',
-                              step=10, role='only source'),
+                              step=10, role='only source', quiet_days=28),
     'lda/lobbying': DatasetCard('Lobbying reports per company and quarter (Senate Office of Public Records, LDA.gov)',
                                 coverage_target=None, step=10, role='only source'),
     'gleif/lei': DatasetCard('Legal entity (LEI) behind each ISIN (GLEIF, weekly)', step=10, role='only source'),

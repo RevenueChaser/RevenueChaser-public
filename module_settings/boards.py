@@ -20,6 +20,7 @@ from pathlib import Path
 
 from revenuechaser.core import board_settings
 from revenuechaser.core import funnel as funnel_mod
+from revenuechaser.core import v2_envelope
 from revenuechaser.core.config import OUTPUT_DIR
 from revenuechaser.core.universe import DEFAULT_MC_MIN
 from revenuechaser.module_comovement import config as comov_config
@@ -421,8 +422,8 @@ def _card(entry: dict) -> dict:
         card["state"] = "error"
         card["error"] = f"{type(exc).__name__}: {exc}"
         return card
-    # Asymmetric Growth names its price session ``data_as_of`` and its run ``asof`` (#3073).
-    card["as_of"] = next((payload[k] for k in ("as_of", "data_as_of", "asof", "generated_at") if payload.get(k)), None)
+    # The board's data day where it has one, else its run time: the envelope's own order (#3073, #3033).
+    card["as_of"] = v2_envelope.data_asof(payload)
     card["window"] = {k: payload.get(k) for k in
                       ("window_start", "oos_start", "window_end", "prices_through")}
     if funnel_key == NO_FUNNEL:

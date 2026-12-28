@@ -16,7 +16,9 @@ counted from its newest ``source_as_of``; a weekly one is due within 8 days of i
 35. A ``skipped`` check (paused, day cap) does not reset the clock: the status comes from the newest other check. A
 dataset whose source publishes less often than the dataset is checked (FINRA's short interest, the SEC's
 fails-to-deliver: two releases a month; Yahoo's estimates: a company is asked weekly) is counted against its need's ``max_lag`` instead of one session, so a run
-that found nothing new is not late (``DatasetCard.lag_need``).
+that found nothing new is not late (``DatasetCard.lag_need``). A daily one whose source has days without a new filing
+(Congress trades, the ETF ownership ledger) is counted from its last good check, while its silence is no longer than
+``DatasetCard.quiet_days`` (#3152).
 """
 from __future__ import annotations
 
@@ -223,8 +225,13 @@ def _missed(cadence: str, check: dict, now: datetime, dataset: str | None = None
         return _missed_by_lag(need, check, now)
     # shortcut: an hourly dataset is counted in missed sessions like a daily one (a check holds only its day).
     if cadence in ("daily", "hourly"):
-        as_of = _day(check.get("source_as_of")) or _day(check.get("checked_on"))
+        card = api_screen.DATASETS.get(dataset)
+        source_day, quiet = _day(check.get("source_as_of")), card.quiet_days if card else None
+        as_of = (None if quiet else source_day) or _day(check.get("checked_on"))
         if as_of is None:
+            return 2
+        silent = (calendar._as_ny(now).date() - source_day).days if quiet and source_day else 0
+        if quiet and silent > 2 * quiet:
             return 2
         try:
             latest = calendar.latest_complete_session(now)
@@ -234,7 +241,7 @@ def _missed(cadence: str, check: dict, now: datetime, dataset: str | None = None
                 if d > latest:
                     break
                 n += 1
-            return n
+            return max(n, 1) if quiet and silent > quiet else n
         except ValueError:                       # past the calendar's table: no session to count (rule C)
             return 0
     limit = CYCLE_DAYS[cadence]
@@ -333,7 +340,8 @@ def status_of(dataset: str, last: dict | None, base: dict | None, cadence: str,
         # A failed run followed by skips (the hourly fetch-only pass) is still a failure, never "unchanged" (#2181).
         return "stale", "the last run failed", base
     missed = _missed(cadence, base, now, dataset)
-    unit = ("publication window" if dataset in LAG_NEED
+    card = api_screen.DATASETS.get(dataset)
+    unit = ("publication window" if dataset in LAG_NEED else "check or publication window" if card and card.quiet_days
             else "session" if cadence in ("daily", "hourly") else f"{cadence} cycle")
     held = f"; {HELD_BUILD_REASON}" if missed >= 1 and _held_build(last) else ""
     if missed >= 2:
