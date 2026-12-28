@@ -1322,7 +1322,7 @@ by `ALTER`, so nothing is rewritten and the builder's rows keep their values):
 | `ops_schema` | The applied ops schema version |
 | `build_requests` | The FIFO request queue (queued, running, done, failed, skipped) |
 | `dataset_check` | One row per dataset run: changed, unchanged, failed or skipped; rows, added, removed, coverage, calls |
-| `build_issues` | A row the builder could not use, with its key, until resolved |
+| `build_issues` | A row the builder could not use, with its key, until resolved. After each build also a `names_dropped` row under `session_names/<kind>` for every table and source whose session holds under 90 % of the names of the ten sessions before (`rcdata/session_names.py`, #3168: the tables with their own line or none stand there with the reason) |
 | `job_runs2` | One row per run: a builder run (its `dataset`), a scheduled task (`job` = the registry name, `trigger` = `schedule`) or a dashboard job (`job` = its module, `trigger` = `dashboard`), with what the run did in `counts` (#136), the seconds per step in `counts["steps"]`, the rows with a value per shown column of the board a job wrote in `counts["fill"]` (#2910) and the chain id in `params["chain"]`. `ops.runs_between` and `ops.last_builder_run` read the builder's rows only (`dataset IS NOT NULL`); `ops.job_runs` reads the task and dashboard rows |
 | `read_log` | Reads per day, process and table (counted in memory, written once a minute) |
 | `uw_remaining` | UW's `x-uw-*` rate headers, sampled once a run: `x-uw-daily-req-count` as `daily_req_count`, `daily_remaining_computed` = our cap (`rcdata/caps.py`) minus it, the per-minute window, and `x-uw-token-req-limit` as sent (it is not the daily cap) |

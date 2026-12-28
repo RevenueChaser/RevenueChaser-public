@@ -424,11 +424,15 @@ def test_a_page_a_job_counted_meanwhile_is_not_judged_by_the_older_one(due, monk
     assert judged[3:] == [["first"]]
 
 
-def test_home_reads_the_missed_fetch_slots_3182(monkeypatch):
+def test_home_reads_the_missed_fetch_slots_and_the_dropped_names_3182_3168(monkeypatch):
+    from revenuechaser.rcdata import session_names
     from revenuechaser.rcdata.build import due
     slot = {"kind": "market", "slot": "2026-12-28T07:45:00+01:00"}
     monkeypatch.setattr(due, "missed_slots", lambda: [slot])
+    ops.sync_issues(session_names.owner("options"), [session_names.ISSUE], [
+        (session_names.ISSUE, "iv_daily thetadata 2026-12-17", '{"table": "iv_daily", "names": 4230, "before": 4794}')])
     client = dashboard.app.test_client()
-    assert client.get("/api/store-signs").get_json() == {"ok": True, "missed_slots": [slot]}
+    assert client.get("/api/store-signs").get_json() == {"ok": True, "missed_slots": [slot], "names_dropped": [
+        {"kind": "options", "table": "iv_daily", "names": 4230, "before": 4794, "found_on": ops._today()}]}
     monkeypatch.setattr(due, "missed_slots", lambda: 1 / 0)
     assert client.get("/api/store-signs").get_json() == {"ok": False, "error": "ZeroDivisionError"}

@@ -320,9 +320,11 @@ know its datasets until its due step has run, so it takes them in the drain rath
   filled again). home-server's Grafana Home reads it. The counts of the boards that a job writes to a file are in that
   job's record, `job_runs2.counts["fill"]`.
 
-- **`GET /api/store-signs`** (#3182): `{ok, missed_slots: [{kind, slot}]}`, the serving files whose fetch slot has
-  passed with no storage fetch pass started since (`due.missed_slots`). The next pass takes the slot and the row goes;
-  home-server's Grafana Home reads it.
+- **`GET /api/store-signs`** (#3182, #3168): `{ok, missed_slots: [{kind, slot}], names_dropped: [{kind, table, source,
+  session, names, before, found_on}]}`. `missed_slots` are the serving files whose fetch slot has passed with no storage
+  fetch pass started since (`due.missed_slots`); the next pass takes the slot and the row goes. `names_dropped` are the
+  sessions a store build brought far fewer names for than the ten before (`rcdata/session_names.py`), until a later
+  session is back. home-server's Grafana Home reads both.
 
 ### The needs routes (#290, renamed in #329)
 

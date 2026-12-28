@@ -3169,11 +3169,12 @@ def api_column_fill():
 
 @app.route("/api/store-signs")
 def api_store_signs():
-    """What the storage fetch has not done in time, for home-server's Grafana Home: the kinds whose fetch slot no pass has
-    taken yet (#3182)."""
+    """What the stores miss, for home-server's Grafana Home: the kinds whose fetch slot no pass has
+    taken yet (#3182), and the sessions a build brought far fewer names for than the ones before (#3168)."""
     try:
+        from revenuechaser.rcdata import session_names
         from revenuechaser.rcdata.build import due
-        return jsonify(ok=True, missed_slots=due.missed_slots())
+        return jsonify(ok=True, missed_slots=due.missed_slots(), names_dropped=session_names.named())
     except Exception as exc:                # noqa: BLE001 - an unreadable ops store is an answer, not a 500
         logger.warning("store signs: %s", exc)
         return jsonify(ok=False, error=type(exc).__name__)
