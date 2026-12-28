@@ -38,22 +38,26 @@ DASHBOARD = "http://127.0.0.1:8000"     # app.dashboard.main's port
 _HEADERS = {"X-RC-Panel": "cli"}        # every non-GET request needs it (CLAUDE.md)
 _POLL_S = 20.0
 _AGAIN = 30                              # polls (ten minutes) before a refused or failed job is asked for again
-_WAIT_S = 100 * 60                      # under the units' 2 h limit; the job itself keeps running past it
+_WAIT_S = 100 * 60                      # how long a run waits for the store to go idle
 #: Boards whose unit allows a longer wait than ``_WAIT_S``. The weekly Relatedness run has a 4 h unit limit
 #: (``life-rc-relatedness.service``), and waiting is the whole point of #1255: a busy store must postpone the run,
 #: not end the week's one chance at it.
 #: The hourly News Fetch (#1836) the other way: it gives up inside its own hour, so a busy store skips one hour
 #: instead of running into the next tick (``life-rc-fetch-news.service`` has a 50 min limit).
 #: News reading (hourly, #1234) and News earnings (weekly, #886) have a 30 min unit limit (#1888): their wait ends at
-#: 20 min, leaving 10 for the pass, so a busy store ends the run with exit 3 instead of systemd killing it.
-#: News sentiment (hourly, plan v5) has a 15 min unit limit: its wait ends at 10 min, and the pass takes seconds.
+#: 20 min, so a busy store ends the run with exit 3 instead of systemd killing it.
+#: News sentiment (hourly, plan v5) has a 15 min unit limit and its pass took 108 to 261 s (26 Dec 2026): 7 min of wait.
 _BOARD_WAIT_S = {"relatedness": 230 * 60, "news": 40 * 60, "news-reading": 20 * 60, "news-earnings": 20 * 60,
-                 "news-sentiment": 10 * 60,
-                 # Portfolio (hourly, #1818) has a 30 min unit limit: ten are left for a report IBKR is still making.
+                 "news-sentiment": 7 * 60,
+                 # Portfolio (hourly, #1818) has a 30 min unit limit: the rest is for a report IBKR is still making.
                  "portfolio": 20 * 60,
                  # The Earnings Radar's record keeps asking to New York's open (15:30 Amsterdam) also from 12:38 on: the timer
                  # starts no second call while this one runs, so a wait that ended earlier would lose the day.
                  "earnings-record": 170 * 60}
+#: What a job gets at least from its own start, however late the store went idle (#3062: a reading that started at the end of
+#: the wait was reported as failed 47 s before it finished). For a board of ``_BOARD_WAIT_S`` wait and job together end inside the unit's limit.
+_JOB_S = 8 * 60
+_BOARD_JOB_S = {"news-sentiment": 6 * 60}
 
 # board -> the dashboard's job route (app/dashboard.py ``jobs.register``)
 ROUTES = {
@@ -145,7 +149,7 @@ def _wait_ready(board: str, deadline: float) -> tuple[date, str | None]:
 
 
 def _ask(board: str, deadline: float) -> dict:
-    """Post ``board``'s job once and follow it to its end or ``deadline``; its ``status`` is "done" only for a job done."""
+    """Post ``board``'s job once and follow it to its end, to ``deadline`` or for the job's own time; its ``status`` is "done" only for a job done."""
     try:
         r = httpx.post(f"{DASHBOARD}/run/{ROUTES[board]}", headers=_HEADERS, data={"mode": "fetch", **FORM.get(board, {})},
                        timeout=60)
@@ -155,7 +159,8 @@ def _ask(board: str, deadline: float) -> dict:
             body = {"error": r.text[:200]}
         if r.status_code != 202:
             return {"status": "refused", "http": r.status_code, "error": body.get("error")}
-        while time.monotonic() <= deadline:
+        end = max(deadline, time.monotonic() + _BOARD_JOB_S.get(board, _JOB_S))
+        while time.monotonic() <= end:
             job = httpx.get(f"{DASHBOARD}/api/job/{body['job_id']}", timeout=30).json().get("job") or {}
             if job.get("status") in ("done", "error", "cancelled"):
                 return {"status": job["status"], "job_id": body["job_id"],

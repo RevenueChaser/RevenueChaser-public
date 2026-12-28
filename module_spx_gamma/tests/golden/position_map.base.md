@@ -76,9 +76,9 @@ Long Vanna — IV spikes pressure stock lower via dealer selling.
 
 | Metric | Value | Note |
 |---|---|---|
-| Net Vanna | +$15.00M | Long |
+| Net Vanna | +$45.00M | Long · Δ from +1pt IV, all strikes |
+| Vanna at spot | +$15.00M | the one strike nearest spot |
 | Top vol-sensitive strike | $7,650 | +$30.00M |
-| Δ from +1pt IV | +$45.00M |  |
 
 
 #### Charm — TIMER `Agree`
@@ -157,7 +157,11 @@ Board rule (the reports name the zones but print no thresholds): negative gamma 
 
 Hedge for a 25-pt move = band Net GEX x (25 / spot x 100 %), the reports' formula; both in UW units, not dollars.
 
-Zero crossing (approx. gamma flip): **7,800**
+7,800–8,000: 8,000 is the end of the window of 5 % around the index, not a level.
+
+7,700–7,750: 7,700 is the end of the window of 5 % around the index, not a level.
+
+Zero crossing within 5 % of the index: **7,800**
 
 ## Cross-Signal Synthesis
 
@@ -341,8 +345,8 @@ No weekly close stored before this day yet, so there is no weekly trend to show.
 
 | Expiry | DTE | Band | Net GEX | Net DEX |
 |---|---|---|---|---|
-| 2026-08-14 | 0.0 | 0DTE | +54.5K | +8.3M |
-| 2026-08-21 | 7.0 | 1–7D | +10.0K | +50.0M |
+| 2026-08-14 | 0 | 0DTE | +54.5K | +8.3M |
+| 2026-08-21 | 7 | 1–7D | +10.0K | +50.0M |
 
 ## Brier Scorecard
 
