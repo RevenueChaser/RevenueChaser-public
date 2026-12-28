@@ -111,7 +111,7 @@ export function LevelMap({ c }: { c: MapChart }) {
       <Legend
         entries={[
           { name: 'SPX close', token: TOKEN.spot, value: last === undefined ? undefined : say(last.v) },
-          ...c.zones.map((z) => ({ name: z.name, token: TOKEN[z.tone], value: `${say(z.lo)} – ${say(z.hi)}`, strength: strength(z) * 3 })),
+          ...c.zones.map((z) => ({ name: z.name, token: TOKEN[z.tone], value: z.said, strength: strength(z) * 3 })),
         ]}
       />
       <p className="rc-chart-method" data-rc="chart-method">{`${c.title}. ${c.lines[1] ?? ''}`}</p>
