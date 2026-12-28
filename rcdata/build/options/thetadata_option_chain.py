@@ -282,7 +282,7 @@ def far_answers(session: date, late_only: bool = False):
         held = files(stem)
         if held is None:
             return
-        known = " AND ".join(f'"{c}" IS NOT NULL' for c in ("symbol", "expiration", "strike", "right", cols[-1]))
+        known = " AND ".join(f'"{c}" IS NOT NULL' for c in (OI_COLUMNS if stem == "oi" else FAR_COLUMNS[:4]))
         columns = ", ".join(f'"{c}"' for c in cols)
         cur = con.cursor().execute(f"SELECT {columns} "
                                    f"FROM read_csv({held}, all_varchar = true) WHERE {known} ORDER BY symbol")
@@ -337,8 +337,9 @@ def on_own_strikes(contracts, ois: dict) -> dict:
     finds its own, or on a round amount finds a neighbour's (10 Dec: MUU by 0.50). Moved only when one amount gives every
     contract its row; when an amount only fits better than none, or the contracts are few, nothing is matched: empty, not a
     guess. The amount is above 0 only: a new grid beside an old one also fits a negative one. Where most strikes agree as they
-    are, an amount counts only when it pairs the two lists one to one (a payout as large as the strike step). shortcut: a
-    split moves strikes by a ratio and is not moved; read ``corporate_action`` when it must be."""
+    are (a payout as large as the strike step), it moves only when it pairs the two lists one to one. shortcut: a split moves
+    strikes by a ratio and is not seen, so a contract can keep the value another one had before the split (TECL on 11 Dec
+    2026); compare with ``<ROOT>1``'s contracts, which take over the old strikes, when that must go (#3211)."""
     def share(by: float) -> float:
         return sum((exp, round(strike + by, 3), right) in ois for exp, strike, right in contracts) / len(contracts)
 
@@ -350,9 +351,10 @@ def on_own_strikes(contracts, ois: dict) -> dict:
             low[exp, right] = min(strike, low.get((exp, right), strike))
     gaps = Counter(round(theirs[g] - low, 3) for g, low in ours.items() if g in theirs)
     fit, by = max(((share(by), by) for by, _ in gaps.most_common(3) if by > 0), default=(0.0, 0.0))
-    if fit <= as_is or (as_is >= SHIFT_DOUBT and not (fit == 1.0 and len(ois) == len(contracts))):
+    sure = as_is >= SHIFT_DOUBT
+    if fit <= as_is or (sure and len(ois) > len(contracts)):         # the day after, the file holds both strike sets
         return ois
-    if fit < 1.0 or len(contracts) < SHIFT_CONTRACTS:
+    if fit < 1.0 or len(contracts) < SHIFT_CONTRACTS or (sure and len(ois) != len(contracts)):
         return {}
     return {(exp, round(strike - by, 3), right): r for (exp, strike, right), r in ois.items()}
 

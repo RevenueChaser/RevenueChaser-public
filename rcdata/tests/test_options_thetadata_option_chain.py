@@ -759,6 +759,8 @@ def test_a_payout_as_large_as_the_strike_step_is_seen_by_its_one_to_one_pairs():
     ours = _strikes(*range(20, 60))
     ois = {(e, k + 1.0, r): (k, r) for e, k, r in ours}
     assert oc.on_own_strikes(ours, ois) == {(e, k, r): (k, r) for e, k, r in ours}
+    new = {("2027-02-19", 20.0, right) for right in "CP"}
+    assert oc.on_own_strikes(ours | new, ois) == {}, "a contract listed that day: no longer one to one, so empty"
     few = _strikes(*range(5, 14))
     assert oc.on_own_strikes(few, {(e, k + 1.0, r): 1 for e, k, r in few}) == {}, "too few to prove it"
 

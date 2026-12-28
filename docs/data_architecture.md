@@ -2417,7 +2417,8 @@ stay served:
   of D, with the closing bid and ask (measured 11 Dec: `greeks/eod` about two minutes a root, some 41 hours for the
   whole market). On the day a cash distribution lowers a root's strikes the open interest still carries the strikes of the evening
   before: it is moved to the session's own strikes, which every row and price carries, when one amount gives every contract its
-  row, and left empty otherwise (#3211). One raw file per served root and endpoint under `raw/thetadata/option_chain/<D>/<stem>/` (empty
+  row, and left empty when an amount fits better than none but not every contract. A split is not seen: a contract can then keep
+  another one's value for that day (#3211). One raw file per served root and endpoint under `raw/thetadata/option_chain/<D>/<stem>/` (empty
   for a 472), so a pass stopped by its 45-minute budget or a failed root goes on where it stopped; `done` once every
   served root holds its three files and far_contracts of D is done; after the evening at most 10 roots that were asked
   and gave no answer are kept as no data, each an open build issue (`root_unanswered`). Late answers of far_contracts are typed on the next
