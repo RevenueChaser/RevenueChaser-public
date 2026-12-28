@@ -14,8 +14,8 @@ last dataset of the kind, ``prices/serving``, builds the served tables and the b
 - ``tradingview/float`` (daily): TradingView's float of every asked name, one scanner request a run, the main float;
 - ``yfinance/bars`` (daily): Yahoo's daily bars of the names Compustat has not priced in 14 days, served only
   where Compustat has no row (F28);
-- ``yfinance/float`` (not followed since 28 Dec 2026, ``due.SOURCE_ENDS``): Yahoo's float, the old check of
-  TradingView's; its stored rows stay served;
+- ``yfinance/float`` (daily): Yahoo's float of every Tier A name, the check of TradingView's, not paced, stopped
+  on a 401 or 429;
 - ``wrds/prices`` (attended, monthly; **code only until Phase 8**): Compustat ``secd`` from 1984 and CRSP
   ``dsf_v2`` to 2025, with Compustat's dividends and splits, in ``year=`` partitions;
 - ``prices/serving``: no fetch; the served tables, the views under the old ``prices.duckdb`` names, and the build
