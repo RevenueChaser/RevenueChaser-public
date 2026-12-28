@@ -120,10 +120,11 @@ can be a guess. A company that filed a 10-Q or 10-K in the last three years need
 of the result (three where the calendar's day is within ten too), and the nearest of them is from before the calendar's day; any
 other a 20-F or 40-F within three days of it, or a 6-K, once the filing lists reach past the third session after the calendar's
 day and hold no 6-K as near to that day or nearer. The card stays on the report's day after the calendar's day has passed. A
-10-Q that follows the release by days moves the card no further when an 8-K with results stands by the stored day. A dropped day
-speaks against nothing, and a result on that very day keeps the card there, as does one stored for a day after it; a failed read
-of the filings shows no dropped day, because most of them never were a report; the company's row of another period does not
-count as the same report. A 6-K alone closes nothing: the stored filing list names no item and no period for it.
+10-Q that follows the release by days moves the card no further when an 8-K with results was filed within three days of the
+stored day; with one further off the 10-Q's own day is the surer one. A dropped day speaks against nothing, and a result on that
+very day keeps the card there, as does one stored for a day after it; a failed read of the filings shows no dropped day, because
+most of them never were a report; the company's row of another period does not count as the same report. A 6-K alone closes
+nothing: the stored filing list names no item and no period for it.
 
 **Which stored results a card shows (#2830, `module_earnings_radar/results.py`).** Not one of exactly 0 against an estimate of
 0.05 or more, and not the same result and estimate under two quarters reported less than 50 days apart. A result whose estimate
