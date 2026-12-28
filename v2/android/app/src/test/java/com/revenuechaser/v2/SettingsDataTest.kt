@@ -30,6 +30,7 @@ import com.revenuechaser.v2.repo.parseQueue
 import com.revenuechaser.v2.repo.picksOf
 import com.revenuechaser.v2.repo.queueState
 import com.revenuechaser.v2.repo.saveState
+import com.revenuechaser.v2.repo.whenWords
 import com.revenuechaser.v2.ui.settings.PART_PRESSES
 import com.revenuechaser.v2.ui.settings.PicksSaver
 import org.junit.Assert.assertEquals
@@ -289,5 +290,15 @@ class SettingsDataTest {
         assertEquals("An answer without the two is read as before", listOf("filled", "partly", "missing", "nosess"), states(calendar("")))
         val n = countRange(c, "2026-12-10", "2026-12-02", "2026-12-05", on, 130)
         assertEquals(listOf(2, 0, 0, 2), listOf(n.filled, n.partly, n.missing, n.offered))
+    }
+
+    /** #3157: a bare day reads like every other date; a time keeps its Amsterdam clock. */
+    @Test fun aBareDayIsWrittenAsADayAndMonth() {
+        val now = java.time.Instant.parse("2026-12-28T12:00:00Z").toEpochMilli()
+        assertEquals("24 Dec", whenWords("2026-12-24", now))
+        assertEquals("31 Dec 2025", whenWords("2025-12-31", now))
+        assertEquals("24 Dec, 10:00", whenWords("2026-12-24T09:00:00+00:00", now))
+        assertEquals("not a date", whenWords("not a date", now))
+        assertNull(whenWords("", now))
     }
 }
