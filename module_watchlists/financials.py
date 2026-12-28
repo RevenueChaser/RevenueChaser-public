@@ -8,7 +8,9 @@ is worked out from what this repository already holds, through the read layer on
   Fundamentals and Asymmetric Growth boards use), the newest fiscal year otherwise. The basis rides the row
   (``fb``: ``TTM`` or ``FY``, and the period end), so a reader can tell which one a number is. The revenue's trailing
   year does not hang on net income: where a quarter's net income or share count is missing and no trailing EPS can be
-  worked out, the fiscal year's EPS stands beside it, and ``fb`` names both periods (#2981).
+  worked out, the fiscal year's EPS stands beside it, and ``fb`` names both periods (#2981). Where the fiscal year's
+  revenue and its quarters differ by more than 2 % (a business sold, a year filed again), a sum would mix the two, so
+  the fiscal year's revenue stands, beside the trailing EPS, unless the gap is under 2 % of the trailing year (#3212).
 - **EPS** is the diluted EPS the company files, which is after preferred dividends. On the trailing year the filed
   figures are rolled forward: the fiscal year's EPS, plus this year's filed quarters, minus the same quarters of last
   year, each on today's share basis (avo's choice, 27 Dec 2026; #3056). EPS does not add up exactly over quarters
@@ -125,25 +127,33 @@ def statements(annual: list[dict], quarterly: list[dict]) -> dict:
         return {"rev": None, "eps": None, "fb": None, "basis": None}
     newest = annual[-1]
     rev, fb, last = _f(newest.get("revenue")), f"FY{newest.get('fiscal_year')}", len(annual) - 1
-    ttm = (trailing_year.trailing_year(annual, quarterly, last, TTM_FLOWS, TTM_BALANCE)
-           # The revenue alone, when the year agrees with its quarters: Starz's year before its split does not.
-           or trailing_year.trailing_year(annual, quarterly, last, ("revenue",), whole_years=("revenue",)))
+    # None for a year its quarters contradict (C15): Starz's was filed again after its split, its quarters were not.
+    whole = trailing_year.trailing_year(annual, quarterly, last, ("revenue",), whole_years=("revenue",))
+    ttm = trailing_year.trailing_year(annual, quarterly, last, TTM_FLOWS, TTM_BALANCE) or whole
+    if whole is None and ttm is not None and rev:
+        # XTI Aerospace: a gap of 2 % in a tiny year is nothing in a trailing year five times as large.
+        # The four quarters stand for the year to date it is cut by: the layer sums that from them (``_add_ytd``).
+        near = trailing_year.YEAR_TOLERANCE * abs(ttm["revenue"] / rev)
+        whole = ttm if trailing_year.year_adds_up(newest, quarterly, "revenue", tol=near) else None
+    if whole is not None:
+        rev, fb = _f(whole.get("revenue")), f"TTM to {whole['period']}"
     if ttm is not None:
-        rev, fb = _f(ttm.get("revenue")), f"TTM to {ttm['period']}"
+        trailing = fb if whole is not None else f"{fb}; EPS is TTM to {ttm['period']}"
         if parts := _rolled(newest, quarterly, ttm):
-            return {"rev": rev, "eps": sum(v for v, _ in parts), "fb": fb, "basis": min(d for _, d in parts),
+            return {"rev": rev, "eps": sum(v for v, _ in parts), "fb": trailing, "basis": min(d for _, d in parts),
                     "parts": parts}
         quarter = next((q for q in quarterly if str(q.get("period"))[:10] == str(ttm["period"])[:10]), None)
         shares, day = _shares(quarter or {})
         eps = _eps(ttm.get("net_income"), shares)
         if eps is not None:
             basis = day or ((quarter or {}).get("filed") or {}).get("net_income")
-            return {"rev": rev, "eps": eps, "fb": fb + BEFORE_PREFERRED, "basis": str(basis)[:10] if basis else None}
+            return {"rev": rev, "eps": eps, "fb": trailing + BEFORE_PREFERRED,
+                    "basis": str(basis)[:10] if basis else None}
     eps, note = _f(newest.get("eps_diluted")), ""
     if eps is None:
         eps = _eps(newest.get("net_income"), newest.get("diluted_shares"))
         note = BEFORE_PREFERRED if eps is not None else ""
-    if ttm is not None and eps is not None:
+    if whole is not None and eps is not None:
         fb += f"; EPS is for FY{newest.get('fiscal_year')}"
     return {"rev": rev, "eps": eps, "fb": fb + note, "basis": _filed_day(newest)}
 
