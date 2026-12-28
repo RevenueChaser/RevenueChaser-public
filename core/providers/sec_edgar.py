@@ -1217,7 +1217,8 @@ def _flow_quarters(units: list[dict], moved=(), found: set[str] | None = None) -
         filer's own first report agrees with those in 11, with the figures before in 5 (28 Dec 2026)."""
         quarters = shorter["months"] // 3
         off, newest = _off_pace(*before, quarters), _off_pace(longer["val"], shorter["val"], quarters)
-        return one_sided and off > max(_OFF_PACE, 2 * newest)
+        below_zero = before[0] < before[1] and longer["val"] >= shorter["val"]      # the newest can be 0: SkyAI's 2025
+        return one_sided and (below_zero or off > max(_OFF_PACE, 2 * newest))
 
     # A start is a fiscal year's first day when a 6M / 9M / 12M fact begins there, or when a 3M fact
     # begins right after a 12M fact ended (a Q1 whose year has no longer fact yet).

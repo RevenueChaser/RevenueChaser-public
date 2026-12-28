@@ -2,7 +2,7 @@
 
 The figures are the SEC's companyfacts of 26 and 28 Dec 2026, in millions: Kontoor (KTB), Fortive (FTV) and Harmonic
 (HLIT) revenue, Box (BOX) capital expenditure, Republic Airways (RJET), Pelthos (PTHS), Americas Gold (USAS) and
-American Resources (AREC). The amended report, the small correction and the 3,700 m are invented.
+American Resources (AREC), SkyAI. The amended report, the small correction and the 3,700 m are invented.
 """
 from __future__ import annotations
 
@@ -116,6 +116,9 @@ def test_a_quarter_out_of_all_proportion_is_no_step_back():
                      ("2025-12-31", 0.0, "2026-05-20", "10-K"),
                      ("2025-09-30", 0.0, "2026-12-23", "10-Q"))
     assert arec["2025-12-31"] == 0.0                                             # a year without sales, not below zero
+    sky = _quarters("2025-01-01", ("2025-09-30", 0.306344, "2025-11-14", "10-Q"),
+                    ("2025-12-31", 0.20412, "2026-03-31", "10-K"), ("2025-09-30", 0.20412, "2026-11-06", "10-Q"))
+    assert sky["2025-12-31"] == 0.0                                              # a quarter without sales, not -0.1
     # The control: a last quarter of 2.2 times the others is only a good one.
     good = _quarters("2024-12-29", *KTB[:1], ("2026-01-03", 3700.0, "2026-03-04", "10-K"), KTB_RESTATED)
     assert good["2026-01-03"] == pytest.approx(3700.0 - 2134.375)
