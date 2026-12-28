@@ -1048,13 +1048,17 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
                              amended)
     facts = [{"start": s, "end": e, "val": v, "q": r[0] > 0, "filed": r[1], "accn": r[2], "months": _months_of(d)}
              for (s, e), (r, v, d) in latest.items()]
+
+    def repeated_in(f: dict) -> set[str]:
+        """The reports that repeat the figure: a correction of revenue in one of them stands beside this cost."""
+        return {rank[2] for rank, val, _ in noted.get((f["start"], f["end"]), ()) if val == f["val"]}
+
     for f in facts:
-        span = (f["start"], f["end"])
-        if note := corrected.get(span):
+        f["repeated_in"] = repeated_in(f)
+        if note := corrected.get((f["start"], f["end"])):
             rank, val, _ = note
             f.update(was=dict(f), val=val, filed=rank[1], accn=rank[2], uncorrected=f["val"], by={rank[2]})
-        # The reports that repeat the figure: a correction of revenue in one of them stands beside this cost.
-        f["repeated_in"] = {rank[2] for rank, val, _ in noted.get(span, ()) if val == f["val"]}
+            f["repeated_in"] = repeated_in(f)
 
     # A start is a fiscal year's first day when a 6M / 9M / 12M fact begins there, or when a 3M fact
     # begins right after a 12M fact ended (a Q1 whose year has no longer fact yet).
@@ -1117,6 +1121,20 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
                 continue  # a reported 3M quarter always wins over a derived one
             if cur is None or (cand["filed"], cand["accn"], cand["start"]) > (cur["filed"], cur["accn"], cur["start"]):
                 picked[b["end"]] = cand
+    # The quarters between two cumulative facts still hold the reported one: where only that adds up to the year, the
+    # correction is dropped (NOV's 10-K moves 19 of its capex of March 2013 and leaves the half year as it was), unless
+    # another year stands on it (BRT Apartments moved its year end in 2018).
+    spans = {(f["start"], f["end"]): f for f in picked.values()}
+    years = [([spans[k] for k in row], year["val"]) for year in facts if year["months"] == 12
+             for row in _adjoining((year["start"], year["end"]), 4, spans)]
+    fills = lambda row, year, key: abs(sum(f.get(key, f["val"]) for f in row) - year) <= _FOUR_QUARTERS_TOL * abs(year)
+    stand = {f["end"] for row, year in years if fills(row, year, "val") for f in row}
+    for row, year in years:
+        if fills(row, year, "uncorrected") and not fills(row, year, "val"):
+            for f in row:
+                if "uncorrected" in f and f["end"] not in stand:
+                    f.update(f.pop("was", {"val": f["uncorrected"]}))
+                    del f["uncorrected"], f["by"]
     for end, f in picked.items():
         y = ytd_at.get(end)
         ytd = {"months": y["months"], "start": y["start"], "val": y["val"]} if y else None

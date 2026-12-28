@@ -316,3 +316,20 @@ def test_an_amended_8k_corrects_a_quarter_only_where_the_year_proves_it():
     for form, third in (("8-K/A", 120.0), ("8-K", 60.0)):
         rows = _ten_qs((100.0, 110.0, 120.0)) + [_f(ENDS[2], 60.0, "2026-06-01", form)]
         assert _served(Revenues=rows) == [100.0, 110.0, third], form
+
+
+def test_a_correction_the_cumulative_facts_do_not_follow_stays_out_of_a_year_that_adds_up_without_it():
+    """NOV's 10-K moves its capex of March 2013; the half year, the nine months and the year still hold the old one."""
+    rows = [_f(ENDS[0], 100.0, FILED[0]), _f(("2025-01-01", "2025-06-30"), 210.0, FILED[1], fp="Q2"),
+            _f(NINE_MONTHS, 330.0, FILED[2], fp="Q3")]
+    moved, year = _ten_k((90.0, None, None, None), 460.0)
+    assert _served(Revenues=rows + [moved]) == [90.0, 110.0, 120.0]
+    assert _served(Revenues=rows + [moved, year]) == [100.0, 110.0, 120.0, 130.0]
+
+
+def test_a_correction_one_year_stands_on_is_not_undone_by_an_overlapping_one():
+    """BRT Apartments moved its year end in 2018: the year to September still holds the quarters as first reported."""
+    next_q1 = _f(("2026-01-01", "2026-03-31"), 140.0, "2026-05-05")
+    overlapping = _f(("2025-04-01", "2026-03-31"), 500.0, "2026-05-30", "10-KT", "FY")
+    rows = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((90.0, 100.0, 110.0, 130.0), 430.0) + [next_q1, overlapping]
+    assert _served(Revenues=rows) == [90.0, 100.0, 110.0, 130.0, 140.0]
