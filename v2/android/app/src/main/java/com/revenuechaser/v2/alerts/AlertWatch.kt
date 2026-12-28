@@ -94,7 +94,10 @@ class AlertWatch : Service() {
                 last = got
                 answered = now
                 misses = 0
-            } else misses += 1
+            } else {
+                misses += 1
+                if (now - answered > LOST_MS) AlertNotices.missed(this, door)
+            }
             val known = last
             // The live lane reads an alert set on this phone up to 15 s later: it is not "none armed" yet.
             val armed = if (known != null && known.armed == 0 && now - began < SETTLE_MS) 1 else known?.armed ?: 1
