@@ -416,7 +416,7 @@ def root_rows(session: date, root: str, answers: dict[str, list[dict]], cutoff: 
                                          or (cutoff - qt).total_seconds() > alpaca_chain.STALE_S))
         got, why = alpaca_chain.ours(spot, strike, expiry, right, mid, cutoff)
         src = "ours" if got else None
-        td = {"iv": _pos(e.get("implied_vol")), "delta": _num(e.get("delta")), "gamma": _num(e.get("gamma"))}
+        td = thetadata_spx_chain.td_greeks(e)
         if got is None and mid is None and expiry > session and td["iv"] is not None:
             got, src = td, "thetadata"
         rows.append({

@@ -23,7 +23,8 @@ pass, SPX with SPXW missing is not a session).
 
 - IV, delta and gamma are **ours** (``alpaca_chain.ours``: Black-76 on the 16:15 mid, ``F = S e^{RT}``, ``R`` 0.04, no
   dividend, expiry 16:00 New York), gamma unsigned (``strike_rows`` gives puts their sign). Where a contract has no
-  mid, ThetaData's ``implied_vol``, ``delta`` and ``gamma`` are used (``greek_source`` says which).
+  mid, ThetaData's ``implied_vol``, ``delta`` and ``gamma`` are used (``greek_source`` says which), none of them with a
+  volatility above ``IV_MAX``.
 - A contract that expires on D has expired at the 16:15 quote (SPXW at 16:00; a monthly SPX settled at the open): it
   is stored with its open interest and volume and **NULL greeks**. The board reading this chain is the next
   morning's, whose front expiry is the next one.
@@ -58,6 +59,7 @@ CHAIN_TABLE = "thetadata_spx_chain"
 STRIKE_TABLE = "spx_chain_expiry_strike"
 READ_FROM = dtime(17, 20)       # New York on D: after the 17:15 report (index close, greeks/eod)
 QUOTE_AT = dtime(16, 15)        # the board's rule: the 16:15 quote
+IV_MAX = 5.0                    # 500 %, the upper bound of our own solver (``opd_math.implied_vol_black76``)
 #: ``(file stem, path, params)`` per class; ``{c}`` is the class and ``{d}`` the session as YYYYMMDD.
 ENDPOINTS = (
     ("quote", "option/at_time/quote", {"symbol": "{c}", "expiration": "*", "start_date": "{d}", "end_date": "{d}",
@@ -144,6 +146,15 @@ def _pos(v) -> float | None:
     return x if x is not None and x > 0 else None
 
 
+def td_greeks(r: dict) -> dict:
+    """ThetaData's own ``{iv, delta, gamma}`` of a greeks row. No volatility above ``IV_MAX``: it sends 214748.365,
+    21474.84 or 10738.x for a contract it cannot solve (#2993), so such a row has none of the three."""
+    iv = _pos(r.get("implied_vol"))
+    if iv is not None and iv > IV_MAX:
+        return {"iv": None, "delta": None, "gamma": None}
+    return {"iv": iv, "delta": _num(r.get("delta")), "gamma": _num(r.get("gamma"))}
+
+
 # ── rows ──
 
 def contract_rows(session: date, spot: float, answers: dict[str, dict[str, list[dict]]], prov: dict,
@@ -165,7 +176,7 @@ def contract_rows(session: date, spot: float, answers: dict[str, dict[str, list[
             mid = alpaca_chain.mid(bid, ask)
             got, why = alpaca_chain.ours(spot, strike, expiry, right, mid, quote_at)
             src = "ours" if got else None
-            td = {"iv": _pos(g.get("implied_vol")), "delta": _num(g.get("delta")), "gamma": _num(g.get("gamma"))}
+            td = td_greeks(g)
             if got is None and mid is None and expiry > session and td["iv"] is not None:
                 got, src = td, "thetadata"
             oi = _num(o.get("open_interest"))

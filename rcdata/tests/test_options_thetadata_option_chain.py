@@ -330,6 +330,17 @@ def test_answers_the_budget_left_unasked_keep_the_session_open_after_the_evening
     assert not oc.done_path(D).exists() and oc.unanswered() == []
 
 
+def test_a_volatility_the_provider_could_not_solve_is_not_stored():
+    """#2993: ThetaData sends 214748.365 and 21474.84 for a contract without a solution; IV30 took them."""
+    row = {"symbol": "AAA", "expiration": EXP, "right": "CALL", "delta": "0.4", "gamma": "0.02", "bid": "0", "ask": "0"}
+    ivs = {100.0: "214748.365", 105.0: "21474.84", 110.0: "4.9"}
+    answers = {"greeks": [{**row, "strike": f"{k}", "implied_vol": iv} for k, iv in ivs.items()]}
+    rows = oc.root_rows(D, "AAA", answers, datetime(2026, 12, 9, 16, 0, tzinfo=calendar.NY), {}, close=100.0)
+    assert {r["strike"]: (r["iv"], r["gamma"], r["td_iv"], r["greek_source"]) for r in rows} == {
+        100.0: (None, None, None, None), 105.0: (None, None, None, None), 110.0: (4.9, 0.02, 4.9, "thetadata")}
+    assert oc.atm_iv(rows) == 4.9
+
+
 def test_an_earlier_day_quote_has_no_quote_at():
     prov = {"source": "thetadata", "source_as_of": D, "fetched_at": 1.0, "run_id": "r", "observed": True}
     old = {k: v.replace(f"{D.isoformat()}T15:59:58", "2026-12-08T15:59:58") for k, v in ANSWERS["AAA"].items()}

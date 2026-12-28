@@ -2644,6 +2644,8 @@ def far_contract_sessions() -> list[dict]:
                  "count(*) FILTER (WHERE oi_status = 'pending') AS pending, "
                  "count(*) FILTER (WHERE oi_status = 'stale') AS stale, "
                  "count(*) FILTER (WHERE oi_status = 'missing') AS missing, "
+                 # #3063: of the stale and the missing, those whose own day has no open interest: no late read
+                 "count(*) FILTER (WHERE oi_status IN ('stale', 'missing') AND open_interest IS NULL) AS no_own, "
                  # #2910: how many have a value, for ``app/column_fill.py``
                  "count(premium) AS with_premium, count(volume) AS with_volume, count(open_interest) AS with_open_interest, "
                  "count(opened_share) AS with_opened_share, "
