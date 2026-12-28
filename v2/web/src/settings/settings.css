@@ -92,7 +92,7 @@
 .rc-llm-table small { display: block; color: var(--muted); font-size: var(--fs-xs); }
 .rc-llm-pair { display: flex; gap: 6px; align-items: center; min-height: 28px; }
 .rc-llm-pair .rc-input { width: 96px; height: 28px; min-height: 28px; padding: 0 6px; }
-.rc-llm-pair .rc-input[data-part='main-model'] { width: 254px; }
+.rc-llm-pair .rc-input[data-part='main-model'] { width: 258px; }
 .rc-llm-pair .rc-input[data-part='backup-model'] { width: 190px; }
 .rc-llm-none { color: var(--muted); }
 
