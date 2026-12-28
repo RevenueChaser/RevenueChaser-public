@@ -203,3 +203,14 @@ def test_a_year_without_its_index_is_a_failed_check_except_in_january(src):
     assert _run("2027-01-04")["result"] != "failed"               # the Clerk has not published 2027 yet
     row = _run("2027-02-01")
     assert row["result"] == "failed" and "no index for 2027" in row["note"]
+
+
+def test_a_new_year_without_an_answer_keeps_what_the_old_year_brought(src):
+    src.add("/financial-pdfs/2027FD.zip", b"<html>")
+    row = _run("2027-01-04")
+    assert row["result"] == "changed" and "house 2027: no answer" in row["note"]
+    assert _served("SELECT count(*) FROM house_ptr WHERE doc_id = '20035757'")[0][0] > 0
+    src.add("/ptr-pdfs/2026/20033783.pdf", b"pdf-20033783")
+    _run("2027-01-05")
+    assert _served("SELECT DISTINCT status FROM house_ptr WHERE doc_id = '20033783'") == [("ok",)]
+    assert _run("2027-01-06")["result"] == "failed"

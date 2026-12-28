@@ -141,10 +141,23 @@ def test_a_search_refused_once_waits_agrees_again_and_goes_on(src):
     assert len([c for c in src.requests if c.method == "POST" and b"prohibition_agreement" in c.content]) == 2
 
 
-def test_a_refused_new_year_keeps_what_the_old_year_brought(src):
+@pytest.mark.parametrize("answer, said", [(_refuse, "refused twice"), (lambda r: (200, b"<html>", {}), "no answer")])
+def test_a_new_year_without_an_answer_keeps_what_the_old_year_brought(src, answer, said):
     """In January the run searches two years: the first one's new rows are typed, the next run fails or goes on."""
     old = json.dumps({"recordsTotal": 2, "data": [PTR_ROW, PAPER_ROW]}).encode()
-    src.routes.insert(0, ("/search/report/data/", lambda r: (200, old, {}) if b"2026" in r.content else _refuse(r), 200, {}))
+    src.routes.insert(0, ("/search/report/data/", lambda r: (200, old, {}) if b"2026" in r.content else answer(r), 200, {}))
     row = _run("2027-01-05")
-    assert row["result"] == "changed" and "refused twice" in row["note"]
+    assert row["result"] == "changed" and said in row["note"]
+    with serving.open_read("ownership") as con:
+        assert con.execute("SELECT count(*) FROM senate_ptr WHERE status = 'ok'").fetchall() == [(3,)]
     assert _run("2027-01-06")["result"] == "failed"
+
+
+def test_a_backfill_whose_search_is_refused_still_types_the_stored_years(src):
+    _run("2026-11-30")
+    part = senate.parquet_dir() / "year=2026" / "part-0.parquet"
+    part.unlink()
+    src.routes.insert(0, ("/search/home/", _refuse, 200, {}))
+    row = base.run_request({"dataset": senate.NAME, "params": {"mode": "backfill", "from": "2026-01-01",
+                                                               "to": "2026-11-30"}}, sleep=lambda s: None)
+    assert row["result"] == "failed" and part.exists()
