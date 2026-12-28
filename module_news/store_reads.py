@@ -322,8 +322,9 @@ def headlines_held(ends: list[float], span: float) -> dict[float, int]:
     if not ends:
         return {}
     rows = _query(f"SELECT w.e AS e, count(h.headline_id) AS n FROM (SELECT unnest(?::DOUBLE[]) AS e) w "
-                  f"JOIN {HEADLINES} h ON h.published_at >= w.e - ? AND h.published_at <= w.e GROUP BY w.e",
-                  [[float(e) for e in ends], float(span)])
+                  f"JOIN {HEADLINES} h ON h.published_at >= w.e - ? AND h.published_at <= w.e "
+                  f"WHERE h.published_at BETWEEN ? AND ? GROUP BY w.e",
+                  [[float(e) for e in ends], float(span), min(ends) - span, max(ends)])
     return {float(r["e"]): int(r["n"]) for r in rows}
 
 

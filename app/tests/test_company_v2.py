@@ -215,6 +215,14 @@ def test_a_fund_s_cap_is_its_own(served, monkeypatch):
     assert company._cap(TICKER, rows.SECURITY, [rows.date(2026, 12, 21), rows.date(2026, 12, 22)])["market_cap"] == 4.1e11
 
 
+def test_a_security_without_a_company_cap_keeps_its_own(served, monkeypatch):
+    """The build sums the common classes only, so a security of an unknown type has a cap of its own and none of the
+    company's: the page showed it before #3008 and still does."""
+    real = company.read.market_cap
+    monkeypatch.setattr(company.read, "market_cap", lambda ids, **k: [{**r, "issuer_market_cap": None} for r in real(ids, **k)])
+    assert company._cap(TICKER, rows.SECURITY, [rows.date(2026, 12, 21), rows.date(2026, 12, 22)])["market_cap"] == 4.1e11
+
+
 def test_the_returns_are_watch_lists_and_the_rest_is_worked_out_from_the_same_closes(served, monkeypatch):
     price = _get()["price"]
     assert (price["last"], price["prev"], price["session"]) == (399.0, 398.0, "2026-12-22")

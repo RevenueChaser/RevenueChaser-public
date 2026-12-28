@@ -270,7 +270,9 @@ def _cap(ticker: str, security_id: str, sessions: list) -> dict:
     own = ((next(iter(read.identity([ticker])), None) or {}).get("security_type") in universe.EXCLUDED_TYPES
            or bool(read.etf_names([ticker])))           # QQQ and TLT stand only in the fund table
     newest = next((r for r in reversed(rows) if r["market_cap"] is not None and r["session_date"] in traded), None)
-    return {} if newest is None else {"market_cap": newest["market_cap" if own else "issuer_market_cap"],
+    # no company cap: the build knows no common class of this security, so its own is the one there is
+    return {} if newest is None else {"market_cap": newest[
+        "market_cap" if own or newest["issuer_market_cap"] is None else "issuer_market_cap"],
                                       "session_date": newest["session_date"]}
 
 

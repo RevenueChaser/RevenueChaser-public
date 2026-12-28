@@ -847,15 +847,21 @@ def build_edges(info: dict | None = None) -> list[dict]:
     if no_profile:
         # A stored profile row of the US government stays when its filer has no profile in this run, so Compustat's row is left
         # out beside it (#1863), also beside one an earlier run emptied (#2928). It takes the row's place only where the
-        # share goes anyway (``unconfirmed``) and the two agree (``_agreed_government``).
+        # share goes anyway (``unconfirmed``) and the two agree (``_agreed_government``). A company row that lost its share
+        # to its age (#2995) takes no stored profile row's place at all.
         stored: dict[str, list[dict]] = {}
+        linked: set[tuple] = set()
         for r in rawstore.get_all("chain_mentions"):
+            if r["src"] in no_profile and r.get("source") == "profile":
+                linked.add((r["src"], _counterparty(r), r["relation"]))
             if (r["src"] in no_profile and r.get("source") == "profile" and r["relation"] == "customer"
                     and not r.get("dst_ticker") and aliases.us_government(r.get("dst_name"), forms[r["src"]])):
                 stored.setdefault(r["src"], []).append(r)
         edges = [e for e in edges if not _compustat_government(e) or all(
             e["src"] in unconfirmed and r.get("share_pct") is not None and _counterparty(r) == _counterparty(e)
             and abs(e["share_pct"] - r["share_pct"]) <= _GOVERNMENT_NEAR for r in stored.get(e["src"], []))]
+        edges = [e for e in edges if _compustat_government(e) or not _yields(e)
+                 or (e["src"], _counterparty(e), e["relation"]) not in linked]
     if info is not None:
         info.update(filings=n_filings, kept=not edges, retired=0, unnamed=unnamed, no_profile=0)
     if not edges:
