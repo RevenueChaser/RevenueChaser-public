@@ -562,7 +562,12 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    (#2853), a quarter's debt gives way to its yearly balance sheet (#2857), and property income is no ebit (#2749).
 # 13: a quarter that files only the group's profit keeps it where the nearest quarters that show both have no minority part
 #    (``_net_income``, #2981).
-EXTRACT_VERSION = 13
+# 14 is used up (#3102, taken back by #3172); 17 to 19 belong to #3016, #3129 and #3144.
+# 20: all in ``facts.py``. A debt line left out or counted twice is put right where the filer's own figures prove it
+#    (#3119, #3154: TSM 2025, CSIQ 2021); a quarter tagged with another period's flow or the wrong sign is computed from
+#    the filer's cumulative figures or left out (#3120); a revenue that is only a side line gives way to the whole
+#    (#2992).
+EXTRACT_VERSION = 20
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool

@@ -2221,7 +2221,13 @@ own `DebtLongtermAndShorttermCombinedAmount` is then the total (GS), and beside 
 `UnsecuredDebt` or `DebtCurrent` it stays unknown (DE). A quarter's second-pass total gives way to the yearly
 balance sheet (#2857): on the same day it is the year's where that is larger, and it is unknown when the newest yearly total of the last 400
 days is at least twice as large (ORCL's one note issue). An IFRS filer's `Borrowings` holds its short-term ones, so the
-larger of the two is served, never the sum (#2853). Measured over the board's 2,131 anchor years on 13 Nov 2026: 157 years gain a total, 0 change value
+larger of the two is served, never the sum (#2853). A line the pick left out (an IFRS filer's bonds or current portion)
+is added, and a current portion two US GAAP lines both hold is taken out, only where the filer's own figures prove it:
+`Borrowings`, the liabilities from financing, or the combined amount with `LongTermNotesAndLoans`, which is no total by
+itself (#3119, #3154). Before any of this a quarter that a filer tagged with another period's flow or the wrong sign is
+replaced by the difference of its cumulative figures, or left out (#3120), and `Revenues` gives way to the whole revenue
+where the filer's figures show it is only a side line of it (#2992).
+Measured over the board's 2,131 anchor years on 13 Nov 2026: 157 years gain a total, 0 change value
 and 0 are lost (#737). A tag that is a schedule or a contra item
 (`FinanceLeaseLiabilityUndiscountedExcessAmount`, `DebtInstrumentCarryingAmount`, `LongTermDebtMaturities...`) is
 not read, although edgartools' mapping files it under its debt lines. EPS (basic and diluted) is read too. An accession the SEC's XBRL API does not hold yet after the re-read is asked again
