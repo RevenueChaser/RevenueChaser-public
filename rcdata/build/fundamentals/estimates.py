@@ -3,15 +3,15 @@
 One request per company (``core/providers/yfinance.get_earnings_trend``: Yahoo's ``earningsTrend``, the four blocks
 ``earnings_estimate``, ``revenue_estimate``, ``eps_trend``, ``eps_revisions`` for the periods ``0q``, ``+1q``,
 ``0y``, ``+1y``), for its shortest ticker (HEI, not HEI-A), when it has no answer since the newest round day. The
-rounds are Alpha Vantage's: New York Monday, Thursday and Sunday (``av_estimates.newest_round``; avo, 28 Dec 2026;
-once a week before). The companies longest without an answer first. Mapped to columns by ``trend_rows`` (the D14
-mapping, moved here from Earnings Radar's old sweep when the old store went, #860); a field Yahoo does not give, or
-gives as NaN, stays NULL. Counted under ``yfinance``, with no window of ours (avo 23 Nov 2026, #1473);
-``FAIL_STREAK`` failures in a row stop the run (Yahoo throttling or down), and such a run with no answer at all is a
-failed run. yfinance can swallow an HTTP error and give four empty blocks, so ``EMPTY_RUN`` answers in a row without one
-value stop the run the same way, and none of them counts as read (#2642). The cadence is daily: the day after, a
-Saturday too, asks what a stopped run left and what failed (#2636); a run that left nothing is due again on the next
-round day (``_next_run``).
+rounds are Alpha Vantage's: New York Monday, Thursday and Sunday (``av_estimates.newest_round``; avo, 28 Dec 2026; once
+a week before). The companies the last round did not get an answer of go last, so they never stop a new round at its
+start. Mapped to columns by ``trend_rows`` (the D14 mapping, moved here from Earnings Radar's old sweep when the old
+store went, #860); a field Yahoo does not give, or gives as NaN, stays NULL. Counted under ``yfinance``, with no window
+of ours (avo 23 Nov 2026, #1473); ``FAIL_STREAK`` failures in a row stop the run (Yahoo throttling or down), and such a
+run is a failed run when its round has no answer at all yet. yfinance can swallow an HTTP error and give four empty
+blocks, so ``EMPTY_RUN`` answers in a row without one value stop the run the same way, and none of them counts as read
+(#2642). The cadence is daily: the day after, a Saturday too, asks what a stopped run left and what failed (#2636); a
+run that left nothing is due again on the next round day (``_next_run``).
 
 Raw: ``raw/yfinance/estimates/<as-of>/<ticker>.json.gz`` (the blocks, NaN as null; the resume marker). Since
 #2721 with ``period_end``, the day each period ends when Yahoo gives it (``0q`` alone does not name its quarter); in
@@ -144,6 +144,17 @@ def _next_run(as_of: date, left: bool) -> str:
     return day.isoformat()
 
 
+def _unbuilt(since: date, as_of: date) -> list[Path]:
+    """The answers of the round's earlier days that a stopped or paused run left without Parquet."""
+    out: list[Path] = []
+    for n in range((as_of - since).days):
+        raws = list(day_dir(since + timedelta(days=n)).glob("*.json.gz"))
+        parquet = common.parquet_dir(NAME) / f"date={since + timedelta(days=n)}" / "part-0.parquet"
+        if raws and (not parquet.exists() or parquet.stat().st_mtime < max(r.stat().st_mtime for r in raws)):
+            out += raws
+    return out
+
+
 def companies() -> list[tuple[str, str]]:
     """``(cik, ticker)`` per Tier A company: its shortest ticker."""
     return [(cik, sorted(tickers, key=lambda t: (len(t), t))[0])
@@ -170,7 +181,8 @@ class Estimates:
             newest = _newest(ticker)
             if newest is None or newest < since:
                 due.append((newest or date.min, ticker, cik))
-        due.sort()
+        due.sort(key=lambda d: (-d[0].toordinal(), d[1]))
+        read = len(companies()) - len(due)
         out, empty, failed, streak, not_asked, no_end = [], [], [], 0, 0, 0
 
         def keep(raw: Path, doc: dict) -> Path:
@@ -210,16 +222,16 @@ class Estimates:
         if len(empty) < EMPTY_RUN:
             if streak < FAIL_STREAK:                        # before a dead source an empty answer says nothing either
                 out += [keep(*e) for e in empty]
-        elif not out:
+        elif not (out or read):
             raise base.SourceError(f"yfinance estimates: {len(empty)} empty answers in a row (first "
                                    f"{empty[0][1]['ticker']}), none counts as read; {not_asked} not asked")
         else:
             ctx.notes.append(f"{len(empty)} empty answers in a row, none counts as read; {not_asked} not asked")
         # The day's earlier answers too (a resumed day): its Parquet is rewritten from all of them.
         out = sorted(set(out) | set(day_dir(as_of).glob("*.json.gz")))
-        # A day's few leftovers may all fail: that is their issue rows, not a dead source, and a failed run is due again
+        # A round's few leftovers may all fail: that is their issue rows, not a dead source, and a failed run is due again
         # on every pass.
-        if streak >= FAIL_STREAK and not out:
+        if streak >= FAIL_STREAK and not (out or read):
             raise base.SourceError(f"yfinance estimates: every request failed ({len(failed)}, first {failed[0]})"
                                    + (f"; {FAIL_STREAK} in a row, {not_asked} not asked" if not_asked else ""))
         retried_issues.resolve(ctx, NAME, RETRIED_KINDS)
@@ -228,9 +240,9 @@ class Estimates:
                          + (f"; {no_end} answers without a period end date" if no_end else "")
                          + (f"; {FAIL_STREAK} failures in a row, {not_asked} not asked"
                             if streak >= FAIL_STREAK and not_asked else "")
-                         + (f"; {len(companies()) - len(due)} read since {since}" if due else
+                         + (f"; {read} read since {since}" if due else
                             f"; every company read since {since}"))
-        return out
+        return out + _unbuilt(since, as_of)
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
         # Yahoo serves only the current estimates: a backfill is the round of its end day.
@@ -277,10 +289,12 @@ class Estimates:
         added, removed = common.compare_live(con, f"SELECT {', '.join(cols)} FROM estimate_latest",
                                              "estimate_latest", cols)
         on = ctx.as_of or self.default_as_of()
-        since = av_estimates.newest_round(on)
+        as_of = con.execute(f"SELECT max(source_as_of) FROM {STAGING}").fetchone()[0]
+        since = av_estimates.newest_round(as_of or on)
         if ctx.next_check_due is None:                      # a build of what a fetch staged: the day that fetch set
-            staged = next((c for c in ops.recent_checks(NAME) if c["result"] == "skipped"), {})
-            ctx.next_check_due = staged.get("next_check_due")
+            ran = next((c for c in ops.recent_checks(NAME) if c["next_check_due"] and (
+                c["result"] in ("changed", "unchanged") or str(c["note"] or "").startswith(base.NO_DUCKDB_NOTE))), None)
+            ctx.next_check_due = ran["next_check_due"] if ran else _next_run(on - timedelta(days=1), left=False)
         tier_a = con.execute("SELECT count(DISTINCT cik) FROM fundamental_company").fetchone()[0]
         have, main = con.execute(f"""
             SELECT count(DISTINCT cik), count(DISTINCT cik) FILTER (WHERE source = '{av_estimates.FOLDER}')
@@ -288,7 +302,6 @@ class Estimates:
         fresh = common.count(con, f"(SELECT DISTINCT cik FROM {STAGING} WHERE source_as_of >= DATE '{since}')")
         ctx.notes.append(f"{have} of {tier_a} Tier A companies have estimates, {main} of them Alpha "
                          f"Vantage's ({fresh} read from Yahoo since {since})")
-        as_of = con.execute(f"SELECT max(source_as_of) FROM {STAGING}").fetchone()[0]
         return {"dataset": NAME, "result": "changed" if added or removed else "unchanged",
                 "source_as_of": (as_of or on).isoformat(), "rows": common.count(con, STAGING), "added": added,
                 "removed": removed, "coverage": round(have / tier_a, 4) if tier_a else None}

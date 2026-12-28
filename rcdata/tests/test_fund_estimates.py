@@ -378,6 +378,48 @@ def test_a_days_few_leftovers_that_all_fail_do_not_fail_the_run(yf):
     assert check["source_as_of"] == "2026-10-26"                  # no answer: the card's age does not start again
 
 
+@pytest.mark.parametrize("answer", [RuntimeError("429 Too Many Requests"), {}])
+def test_leftovers_that_fail_again_wait_a_day_and_never_open_the_next_round_3270(yf, monkeypatch, answer):
+    """A failed run is due again every hour, and companies without any answer stood first in every new round."""
+    asked, answers = yf
+    monkeypatch.setattr(estimates, "FAIL_STREAK", 2)
+    monkeypatch.setattr(estimates, "EMPTY_RUN", 2)
+    answers.update(HEI=answer, MSFT=answer)
+    fx.spine([c for c in fx.COMPANIES if c["ticker"] not in ("HEI", "MSFT")])
+    fx.run(estimates.NAME, "2026-10-26")
+    fx.spine()
+    check = fx.run(estimates.NAME, "2026-10-27")                  # HEI and MSFT alone
+    assert check["result"] != "failed" and check["next_check_due"] == "2026-10-28", check["note"]
+    del asked[:]
+    fx.run(estimates.NAME, "2026-10-29")
+    assert asked == ["ORCL", "TM", "HEI", "MSFT"]
+
+
+def test_a_killed_runs_answers_reach_the_next_days_build_3270(yf):
+    """They are on disk, so the next day does not ask for them again; without Parquet nothing served them."""
+    asked, answers = yf
+    answers["MSFT"] = RuntimeError("429 Too Many Requests")
+    fx.run(estimates.NAME, "2026-10-26")
+    day = common.parquet_dir(estimates.NAME) / "date=2026-10-26" / "part-0.parquet"
+    day.unlink()                                                  # as after a kill before the Parquet step
+    answers.clear()
+    fx.run(estimates.NAME, "2026-10-27")
+    assert asked[4:] == ["MSFT"] and day.exists()
+    assert fx.q("SELECT count(DISTINCT ticker) FROM estimate_latest") == [(4,)]
+
+
+def test_a_build_after_a_pause_keeps_the_fetchs_next_day_3270(yf, monkeypatch):
+    """The pause writes a check row without a next day; Saturday's build then put Sunday's round off to Monday."""
+    monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 10, 29, 15, 0, tzinfo=timezone.utc))
+    fx.run(estimates.NAME, "2026-10-29", no_duckdb=True)
+    ops.record_check(estimates.NAME, "skipped", source_as_of=None, next_check_due=None, checked_on="2026-10-30",
+                     note="paused by avo")
+    monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 10, 31, 15, 0, tzinfo=timezone.utc))
+    check = fx.run(estimates.NAME, "2026-10-31", build_only=True)
+    assert check["next_check_due"] == "2026-11-01"
+    assert "(4 read from Yahoo since 2026-10-29)" in check["note"]
+
+
 def test_a_run_of_empty_answers_fails_and_none_counts_as_read_2642(yf, monkeypatch):
     asked, answers = yf
     monkeypatch.setattr(estimates, "EMPTY_RUN", 4)
