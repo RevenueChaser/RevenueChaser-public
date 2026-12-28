@@ -56,6 +56,18 @@ class TestResolvers:
         assert provenance.data_as_of("module_leaps") == "2026-11-13"
 
 
+    @pytest.mark.parametrize("module, page", [("module_value_chain", "value_chain_latest.html"),
+                                              ("module_relatedness", "relatedness_latest.html")])
+    def test_the_link_boards_name_the_day_their_last_run_gave(self, tmp_path, monkeypatch, module, page):
+        """#3196: both read "Data: n/a", from a table nothing writes since the filings come from the SEC layer."""
+        from revenuechaser.core import config, reporting_common
+        monkeypatch.setattr(config, "OUTPUT_DIR", tmp_path)
+        assert provenance.data_as_of(module) is None                                  # never run
+        reporting_common.write_board(tmp_path / page, "<p>board</p>", {"companies": []}, asof="2026-12-23")
+        assert provenance.data_as_of(module) == "2026-12-23"
+        reporting_common.write_board(tmp_path / page, "<p>board</p>", {"companies": []}, asof="2026-12-28T03:22:56+00:00")
+        assert provenance.data_as_of(module) is None                                  # the time of a run is no data day
+
     def test_an_unknown_module_reports_nothing(self, rawstore_tmp_db):
         assert provenance.data_as_of("module_does_not_exist") is None
 
