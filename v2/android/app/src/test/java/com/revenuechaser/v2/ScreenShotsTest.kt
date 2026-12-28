@@ -1635,7 +1635,7 @@ class ScreenShotsTest {
 
     @Test fun sec13fDetailOptions() {
         shot { F13Sheet("CASK") }
-        compose.onNodeWithText("CONVERTIBLE NOTES HELD").performScrollTo()
+        compose.onNodeWithText("Convertible notes held").performScrollTo()
         capture()
     }
 
