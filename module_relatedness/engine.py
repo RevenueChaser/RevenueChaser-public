@@ -452,6 +452,7 @@ def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: st
     from revenuechaser.core.gics_map import canonical_sector, sector_path
     from revenuechaser.core.universe import (BOARD_OPERATING_ONLY, classification_universe, current_theme_run,
                                              filter_fields, theme_catalog)
+    from revenuechaser.core.index_registry import of_all_classes
     # One read of the company fields (#49): ``filter_fields`` carries name/sector/industry/market_cap already,
     # so the second ``equity_universe`` query this function used to run only risked disagreeing with it.
     from revenuechaser.module_value_chain import aliases
@@ -462,7 +463,7 @@ def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: st
     classes = aliases.share_class_groups([{"ticker": t, "cik": m.get("cik")} for t, m in meta.items()])
     twins = {t for others in classes.values() for t in others}
     profiles = {t: p for t, p in profiles.items() if t not in twins}
-    extra = filter_fields(list(profiles))
+    extra = filter_fields([*profiles, *twins])
     scale = similarity.idf(profiles)       # one idf for the company weights and the peer scores (#395)
     themes = _theme_levels()
     sources = {t: store.profile_source(m.get("cache_key")) for t, m in meta.items() if t in profiles}
@@ -479,7 +480,7 @@ def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: st
             "industry": x.get("industry") or "",
             "market_cap": x.get("market_cap"),
             "earnings_date": x.get("earnings_date"),
-            "index": x.get("index") or [],
+            "index": of_all_classes(t, classes.get(t, []), extra),
             # The shared filter row (core.universe.filter_fields, #383 C1b): the sector path and every level of
             # the pinned theme run the Theme facet filters on.
             "gics": x.get("gics") or sector_path(canonical_sector(x.get("sector")),

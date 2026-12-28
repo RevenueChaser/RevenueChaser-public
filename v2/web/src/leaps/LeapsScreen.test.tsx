@@ -170,7 +170,7 @@ it('a locked store: says why and what to do, and REFRESH reads again while the r
 it("no session stored yet: v1's sentence and its hint (SH9c)", async () => {
   open('', [[/\/api\/leaps\//, sample.nothing]]);
   await screen.findByText('No data yet: the first session is still being collected.');
-  expect(document.body.textContent).toContain('The first session appears once that sweep has run.');
+  expect(document.body.textContent).toContain('The first session appears once that read has run.');
   expect(lines()).toHaveLength(0);
 });
 

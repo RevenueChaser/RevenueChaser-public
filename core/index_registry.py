@@ -180,6 +180,14 @@ def annotate_cards(cards: list[dict], registry: dict | None = None) -> list[dict
     return cards
 
 
+def of_all_classes(ticker: str, others: list[str], fields: dict[str, dict]) -> list[str]:
+    """The labels of a company shown under one share class: every index that holds any of its classes, once each, in
+    display order. The S&P 500 holds BRK-B and the row shows BRK-A, which is in no index (#3053). ``fields`` is
+    ``core.universe.filter_fields`` of all of them."""
+    held = {label for t in (ticker, *others) for label in (fields.get(t) or {}).get("index") or []}
+    return [label for label in LABELS.values() if label in held]
+
+
 def _main(argv: list[str]) -> int:
     """Read the registry and print its size (the weekly ``--refresh`` step went with raw.duckdb, #860)."""
     reg = load_registry() or {}

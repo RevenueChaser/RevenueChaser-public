@@ -1629,7 +1629,8 @@ def run_news_reading(uw=None, allow_paid: bool = False) -> None:
 
     Store-only apart from the one model call: the headlines are already in ``boards/news.duckdb`` and no provider
     is fetched. Queued by ``RC-News-Reading-Hourly`` every hour at :20, past the 5-minute headline pass of the
-    hour's turn. Nothing here is a failed job — an hour with no headline, a paid writer and a gate that did not
+    hour's turn. An hour that got enough late headlines is read a second time, beside its first reading (#3044).
+    Nothing here is a failed job — an hour with no headline, a paid writer and a gate that did not
     answer are each a note, because the pass runs 24 times a day and the shell alerts every job message.
     """
     from revenuechaser.module_news import reading
@@ -1655,6 +1656,14 @@ def run_news_reading(uw=None, allow_paid: bool = False) -> None:
         if out["unsourced"]:
             note += f"; {len(out['unsourced'])} dropped for want of a source sentence: " + "; ".join(out["unsourced"])
         ledger.add_note(note)
+    for _start, end in reading.second_pending():     # after the first readings, so they never wait for it (#3044)
+        said = "News reading, second" + time.strftime(" (hour to %H:00 UTC)", time.gmtime(end))
+        out = reading.run(run_id=run_id(), window_end=end, second=True)      # never on a paid writer
+        if out["error"]:
+            ledger.add_note(f"{said}: the writer did not answer ({out['error']})")
+            return None
+        if out["stored"]:
+            ledger.add_note(f"{said}: {out['stored']} of {len(reading.FIELDS)} fields stored from {out['headlines']} headlines")
     return None
 
 

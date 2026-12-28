@@ -79,6 +79,10 @@ describe("v1's numbers", () => {
       }
     });
     expect(interp([], [], 1)).toBe(old.interp([], [], 1));
+    const e = d.expiries[0]; // a price past the curve has a bound, not a figure (#3064)
+    expect(odds(e, '1')).toMatch(/^P\(S < 1\) below [\d.]+% · P\(S > 1\) above [\d.]+%$/);
+    expect(odds(e, '9999')).toMatch(/^P\(S < 9999\) above [\d.]+% · P\(S > 9999\) below [\d.]+%$/);
+    expect(odds(e, String(e.curve.S[0]))).toContain(') = ');
   });
 });
 

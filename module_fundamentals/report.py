@@ -498,6 +498,10 @@ function usd(v){
   if(a >= 1e3) return s + "$" + (a/1e3).toFixed(1) + "K";
   return s + "$" + Math.round(a);
 }
+// A share price keeps its cents: 5.57 is not $6 (#3077).
+function price(v){
+  return v == null ? "N/A" : "$" + Number(v).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+}
 function fmtPct(v){ return (v == null) ? "N/A" : (v*100).toFixed(1) + "%"; }
 // G6: the period Quality reads ("TTM to 2026-06-30", "FY to 2025-12-31"; ``long``: "trailing year to",
 // "fiscal year to"); "" when none is known.
@@ -595,7 +599,7 @@ function cardHtml(c){
     + '<div class="metrics">'
     + cell("Period", rcEsc(c.period) + periodAge(c))
     + cell("Growth / FCF margin", growthMargin(c))
-    + cell("Price", usd(c.price) + priceMoves(c))
+    + cell("Price", price(c.price) + priceMoves(c))
     // Plan decision B: an ADR's cap ignores the depositary ratio.
     + cell("Mkt cap", usd(c.market_cap) + (c.adr ? ' <span class="adr-warn" title="ADR: the cap is the issuer\'s'
         + ' and ignores the depositary ratio">⚠ ADR</span>' : ''))

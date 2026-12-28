@@ -212,7 +212,7 @@ function emptyText(d: Session, place: Place): string {
   if (place.query !== '' || place.list !== null) return 'Nothing matches the search or the list in this group.';
   if (place.tab !== 'Prints') return 'No contract in this group for this session.';
   return d.source === 'uw'
-    ? 'No print this large in this group for this session.'
+    ? d.prints.length > 0 ? 'No print this large in this group for this session.' : 'No prints are stored for this session.'
     : 'Prints came from Unusual Whales and end with its last session (30 Nov 2026); IBKR and ThetaData sessions have none.';
 }
 

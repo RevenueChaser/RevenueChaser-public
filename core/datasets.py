@@ -190,7 +190,7 @@ REGISTRY: tuple[DatasetSpec, ...] = (
         tables=("chain_filings",),
         db="value_chain", source=Source.sec, writer="RC-Relatedness-OffPeak",
         freshness=("chain_filings", "filed"),
-        writer_note="the Value Chain board's Fetch (module_value_chain --fetch) writes it too",
+        writer_note="module_value_chain --fetch writes it too, but only off the SEC layer",
     ),
     DatasetSpec(
         key="relatedness", label="Relatedness scores and vectors",
@@ -312,12 +312,12 @@ REGISTRY: tuple[DatasetSpec, ...] = (
     ),
     DatasetSpec(
         key="news_reading", label="News: the hourly reading of the headline flow",
-        tables=("news_reading",),
+        tables=("news_reading", "news_reading_second"),
         db="news", source=Source.derived, writer="RC-News-Reading-Hourly",
         writer_note=("the EVREN model's reading of the hour's stored headlines, written by module_news/reading.py "
                      "(#1234, avo 21 Nov 2026): one row per (window_end, field), each field carrying the "
                      "sentence it came from; no fee, one call an hour, and no call at all in an hour with no "
-                     "headline"),
+                     "headline; an hour with enough late headlines is read once more into news_reading_second (#3044)"),
         freshness=("news_reading", "window_end"),
     ),
     DatasetSpec(
