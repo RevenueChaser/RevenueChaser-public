@@ -98,10 +98,9 @@ STEMS = ("quote", "oi", "greeks")
 #: At most this many roots, whatever they lack, are kept as no data after the evening (16 Dec 2026: one, BFLR); more
 #: reads as a missing end-of-day report, and the session stays open for a look (PR 2413 review).
 GREEKS_NO_DATA_MAX = 10
-#: ``on_own_strikes``: 7 to 24 Dec 2026 a moved root had at most this share of its contracts on an open-interest strike as
-#: it was (0.64), and the amount fitted at least the second share.
+#: ``on_own_strikes``: under this share of contracts on an open-interest strike as it is, a root is in doubt (7 to 24 Dec 2026:
+#: a moved root had 0.64 at most).
 SHIFT_DOUBT = 0.7
-SHIFT_NEAR = 0.95
 SHIFT_CONTRACTS = 20             # fewer contracts fit an amount by chance (the smallest moved root had 70)
 NO_ANSWER = "no data (472)"
 QUERY = {
@@ -283,9 +282,10 @@ def far_answers(session: date, late_only: bool = False):
         held = files(stem)
         if held is None:
             return
+        known = " AND ".join(f'"{c}" IS NOT NULL' for c in ("symbol", "expiration", "strike", "right", cols[-1]))
         columns = ", ".join(f'"{c}"' for c in cols)
         cur = con.cursor().execute(f"SELECT {columns} "
-                                   f"FROM read_csv({held}, all_varchar = true) WHERE symbol IS NOT NULL ORDER BY symbol")
+                                   f"FROM read_csv({held}, all_varchar = true) WHERE {known} ORDER BY symbol")
         rows = (dict(zip(cols, r)) for batch in iter(lambda: cur.fetchmany(50_000), []) for r in batch)
         yield from itertools.groupby(rows, key=lambda r: r["symbol"])
 
@@ -335,13 +335,14 @@ def on_own_strikes(contracts, ois: dict) -> dict:
     """``ois`` keyed by the session's own strikes. On the day a cash distribution lowers every strike of a root, D's open
     interest (stamped 06:30) still has the strikes of the evening before (#3211; 15 Dec 2026: EWZ by 0.17), so no contract
     finds its own, or on a round amount finds a neighbour's (10 Dec: MUU by 0.50). Moved only when one amount gives every
-    contract its row; when it fits nearly all, nothing is matched: empty, not a guess. The amount is above 0 only: a new
-    grid beside an old one also fits a negative one. shortcut: a split (strikes move by a ratio) and a payout as large as the
-    strike step of a full grid are not seen; compare with ``corporate_action`` if they must be."""
+    contract its row; when an amount only fits better than none, or the contracts are few, nothing is matched: empty, not a
+    guess. The amount is above 0 only: a new grid beside an old one also fits a negative one. Where most strikes agree as they
+    are, an amount counts only when it pairs the two lists one to one (a payout as large as the strike step). shortcut: a
+    split moves strikes by a ratio and is not moved; read ``corporate_action`` when it must be."""
     def share(by: float) -> float:
         return sum((exp, round(strike + by, 3), right) in ois for exp, strike, right in contracts) / len(contracts)
 
-    if len(contracts) < SHIFT_CONTRACTS or not ois or share(0.0) >= SHIFT_DOUBT:
+    if not contracts or not ois or (as_is := share(0.0)) == 1.0:
         return ois
     ours, theirs = {}, {}
     for low, keys in ((ours, contracts), (theirs, ois)):
@@ -349,9 +350,11 @@ def on_own_strikes(contracts, ois: dict) -> dict:
             low[exp, right] = min(strike, low.get((exp, right), strike))
     gaps = Counter(round(theirs[g] - low, 3) for g, low in ours.items() if g in theirs)
     fit, by = max(((share(by), by) for by, _ in gaps.most_common(3) if by > 0), default=(0.0, 0.0))
-    if fit < SHIFT_NEAR:
+    if fit <= as_is or (as_is >= SHIFT_DOUBT and not (fit == 1.0 and len(ois) == len(contracts))):
         return ois
-    return {(exp, round(strike - by, 3), right): r for (exp, strike, right), r in ois.items()} if fit == 1.0 else {}
+    if fit < 1.0 or len(contracts) < SHIFT_CONTRACTS:
+        return {}
+    return {(exp, round(strike - by, 3), right): r for (exp, strike, right), r in ois.items()}
 
 
 # ── rows ──

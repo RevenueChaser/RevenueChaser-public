@@ -748,12 +748,28 @@ def test_an_amount_that_leaves_one_contract_out_matches_none():
     assert oc.on_own_strikes(ours, ois) == {}
 
 
-def test_strikes_that_moved_up_or_are_too_few_are_left_as_they_are():
-    new = _strikes(*(k + 50 for k in GRID))
+def test_new_contracts_on_a_round_payout_day_leave_the_root_empty_not_with_a_neighbours_value():
+    ours = _strikes(10, 10.5, 11, 11.5, 12, *range(13, 21), 22, 24, 26, 28, 30, 35, 40)
+    ois = {(e, k + 0.5, r): 1 for e, k, r in ours}
+    new = {("2027-02-19", k, r) for k in (10.0, 15.0, 20.0) for r in "CP"}         # first listed on the payout day
+    assert oc.on_own_strikes(ours | new, ois) == {}
+
+
+def test_a_payout_as_large_as_the_strike_step_is_seen_by_its_one_to_one_pairs():
+    ours = _strikes(*range(20, 60))
+    ois = {(e, k + 1.0, r): (k, r) for e, k, r in ours}
+    assert oc.on_own_strikes(ours, ois) == {(e, k, r): (k, r) for e, k, r in ours}
+    few = _strikes(*range(5, 14))
+    assert oc.on_own_strikes(few, {(e, k + 1.0, r): 1 for e, k, r in few}) == {}, "too few to prove it"
+
+
+def test_an_ordinary_day_keeps_its_rows():
     ois = dict.fromkeys(_strikes(*GRID), 1)
-    assert oc.on_own_strikes(new, ois) is ois, "a payout moves strikes down only"
-    few = dict.fromkeys(_strikes(10, 11), 1)
-    assert oc.on_own_strikes(_strikes(9, 10), few) is few
+    assert oc.on_own_strikes(_strikes(*GRID), ois) is ois
+    assert oc.on_own_strikes(_strikes(*GRID, 40.83, 41.83), ois) is ois, "new strikes above"
+    both = {**ois, **dict.fromkeys(_strikes(*(round(k + 0.17, 3) for k in GRID)), 1)}
+    assert oc.on_own_strikes(_strikes(*GRID, 50), both) is both, "the day after a payout the file has both strikes"
+    assert oc.on_own_strikes(_strikes(*(k + 50 for k in GRID)), ois) is ois, "a payout moves strikes down only"
 
 
 def test_a_market_root_types_the_open_interest_of_the_strikes_before_its_payout():
