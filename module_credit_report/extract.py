@@ -24,7 +24,7 @@ the PDF here, never from the file. A cell is ``rejected`` (stored, with no value
 wrong type, its page is not in the PDF, its snippet is not on that page, its number token is not inside its snippet as
 a whole token there (a sign or a percent sign the page prints before it is part of the token, so a dropped sign is
 not a match), its unit does not fit the token (``pct`` if and only if the token has a percent sign; a dot group in a
-``pct`` or ``ratio`` token is refused as ambiguous), its token is not a number (``numbers.parse``), or its prose does
+``pct`` or ``ratio`` token is refused as ambiguous; a number printed in "trilyon" is ``usd_tn``), its token is not a number (``numbers.parse``), or its prose does
 not stand where its snippet does (the two overlap on the page). Whitespace is
 compared collapsed, because ``pdftotext -layout`` wraps a table cell over several lines (step 0b, finding 4).
 """
@@ -47,7 +47,8 @@ LAYOUT = "numbered"   # the only layout the EVREN reader reads
 LAYOUTS = (LAYOUT, "tables")
 # Bump when a check changes which cells pass: ingest stores it with each reading's hash, so every stored reading is
 # checked again once after the deploy (#2520). 2: column gaps (#2520). 3: a text cell stands at its snippet (#2432).
-FIREWALL = 3
+# 4: ``usd_tn``, and a token the page follows with "trilyon" has no other unit (#63).
+FIREWALL = 4
 
 # Before a token: no digit, separator, sign (ASCII, U+2212, en dash) or percent sign, no digit one single space back
 # (a space thousands group "1 234"), and no sign or percent sign one space or one column gap back (a spaced sign
@@ -187,6 +188,8 @@ def check_cell(cell: dict, pages: list[str]) -> dict:
             return no(f"a dot group in a {unit} token is ambiguous")
         if not token or not _token_in(marked, snippet, token):
             return no(f"token {token!r} not in its snippet")
+        if unit != "usd_tn" and re.search(re.escape(token) + r"\s+trilyon", snippet, re.IGNORECASE):
+            return no(f"unit {unit!r} does not fit a trillion")
         try:
             row["value"] = numbers.parse(token)
         except ValueError as exc:
