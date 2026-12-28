@@ -160,7 +160,7 @@ function ChartPane({ store, sym, feed, nowMs, open, size, onSize, flow, onFlow, 
       title={sym}
       scope={`${tf} min`}
       description={`The opened ticker's trades, ${tf === 1 ? 'minute by minute' : `${tf} minutes a candle`}, as IBKR streams them.`}
-      honestScope="Regular hours of the last two trading days; up to four tickers are charted at once."
+      honestScope="Regular hours of the last ten trading days; up to four tickers are charted at once."
       segmented={{ label: 'Chart size', options: ['Compact', 'Expanded'], selected: size, onSelect: (s) => onSize(s as keyof typeof CHART_PX) }}
       footer={{ source: 'IBKR', asof: bars === null ? null : new Date(bars.ts * 1000).toISOString(), nowMs, build: 'live, unsettled' }}
     >
