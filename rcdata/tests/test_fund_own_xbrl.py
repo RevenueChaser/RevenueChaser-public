@@ -166,6 +166,22 @@ def test_a_report_that_repeats_a_served_money_figure_at_a_thousandth_is_left_out
     assert ("revenue", YEAR[1]) in _typed(_with_debt())
 
 
+def test_a_financing_note_in_a_wrong_scale_costs_itself_not_the_report():
+    # BrilliA (#3245): 1,681 tagged for 1,680,386 in the note that only proves a debt sum, beside right figures. The
+    # SEC's note still proves the older total debt (1,000 + 680). The same slip in a debt line costs the report.
+    body, note = _with_debt(), "LiabilitiesArisingFromFinancingActivities"
+    for tag, value in (("LongtermBorrowings", 1_000), ("NoncurrentPortionOfNoncurrentBondsIssued", 680), (note, 1_680)):
+        body["facts"]["ifrs-full"][tag] = {"units": {"JPY": [
+            fx._fact(value * 1e6, BEFORE[1], OLD, "2025-06-25", "20-F", "FY", 2025)]}}
+    body["facts"]["ifrs-full"].pop(DEBT)
+    slip = _tag(note, "1,681", "bend", scale="3")
+    _on_disk(_report(REVENUE, slip))
+    values = _values(_typed(body))
+    assert values[("revenue", YEAR[1])] == 500_000_000_000 and values[("total_debt", BEFORE[1])] == 16_800_000
+    _on_disk(_report(REVENUE, slip, _tag("LongtermBorrowings", "1,000", "bend", scale="3")))
+    assert ("revenue", YEAR[1]) not in _typed(body)
+
+
 def test_a_report_with_a_served_line_nobody_can_read_is_left_out():
     # Its total debt would be served without the unread part. The same line for a year the SEC holds costs nothing.
     debt = (_tag("NoncurrentPortionOfNoncurrentBorrowings", "1,000", "end"),
