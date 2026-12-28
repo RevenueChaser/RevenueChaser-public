@@ -95,8 +95,9 @@
   or a security's own CUSIP with no dates), when exactly one security owns it then and that security is exactly one
   spine ticker: ``compustat/owner`` (#278: a CUSIP Compustat moved to another security after the quarter, or a
   spine row whose own CUSIP differs or is empty); (2c) where (2) is refused and (2b) names nothing, or where no spine
-  row holds the CUSIP and OpenFIGI (3) names nothing (#2273 item 11: WBD), that one owner's Compustat ``tic`` in force
-  in the period (the spine's ``security_history``, a delisted security's rows carry no ticker, #1562 PR 1), unless
+  row holds the CUSIP and OpenFIGI (3) names nothing (#2273 item 11: WBD), that one owner's newest Compustat ``tic``,
+  so a renamed company is one name (#3198: SGMO is SGMOQ), else its ``tic`` in force
+  in the period (the spine's ``security_history``, a delisted security's rows carry no ticker, #1562 PR 1), each unless
   the symbol is a spine or ETF ticker today (an ETF without a CUSIP too), another gvkey's ``tic`` in the period (for
   a CUSIP no spine row holds: in it or later in the served span, so a symbol's last company has it, #3149), or the
   period gives it to another security too: ``compustat/owner_dated``. Such a ticker has no spine row, so the board shows
@@ -1586,18 +1587,28 @@ class OwnershipServe:
                        JOIN _sp_tic t ON t.gvkey = w.gvkey AND t.iid IS NOT DISTINCT FROM w.iid
                                      AND (t.valid_from IS NULL OR t.valid_from <= w.period)
                                      AND (t.valid_to IS NULL OR w.period < t.valid_to)
-                       GROUP BY ALL HAVING count(DISTINCT t.tic) = 1)
-            SELECT d.cusip, d.period, d.gvkey, d.iid, d.tic FROM d, span
+                       GROUP BY ALL HAVING count(DISTINCT t.tic) = 1),
+                 -- #3198: a renamed security is one name over its whole history, the newest, as a listed one is; its
+                 -- symbol of the period only where the newest is refused below (SGMO beside SGMOQ)
+                 newest AS (SELECT gvkey, iid, arg_max(tic, (coalesce(valid_from, DATE '1900-01-01'), tic)) AS tic
+                            FROM _sp_tic GROUP BY ALL),
+                 c AS (SELECT cusip, period, gvkey, iid, no_cur, tic, false AS renamed FROM d
+                       UNION ALL
+                       SELECT d.cusip, d.period, d.gvkey, d.iid, d.no_cur, n.tic, true
+                       FROM d JOIN newest n ON n.gvkey = d.gvkey AND n.iid IS NOT DISTINCT FROM d.iid AND n.tic <> d.tic)
+            SELECT d.cusip, d.period, arg_max(d.tic, d.renamed) AS tic FROM c d, span
             WHERE d.tic NOT IN (SELECT ticker FROM _sp_tickers)
               -- unheld CUSIP: no other gvkey's symbol then or later in the served span, as the ticker key would join
               -- two companies' quarters (MON, DCT, DTV). The symbol's last company keeps it (#3149: UTZ, once Coca-Cola
               -- Hellenic's; VAL and ITGR); an earlier one is refused here, so the two never share it.
               AND NOT EXISTS (SELECT 1 FROM _sp_tic x WHERE x.tic = d.tic AND x.gvkey <> d.gvkey
-                              AND (x.valid_from IS NULL OR x.valid_from <= CASE WHEN d.no_cur THEN span.hi
+                              AND (x.valid_from IS NULL OR x.valid_from <= CASE WHEN d.no_cur OR d.renamed THEN span.hi
                                                                                  ELSE d.period END)
                               AND (x.valid_to IS NULL OR d.period < x.valid_to))
-              AND NOT EXISTS (SELECT 1 FROM d y WHERE y.tic = d.tic AND y.period = d.period
-                              AND (y.gvkey <> d.gvkey OR y.iid IS DISTINCT FROM d.iid)))""",
+              -- another security's symbol of the period goes before this one's newest
+              AND NOT EXISTS (SELECT 1 FROM c y WHERE y.tic = d.tic AND y.period = d.period AND (d.renamed OR NOT y.renamed)
+                              AND (y.gvkey <> d.gvkey OR y.iid IS DISTINCT FROM d.iid))
+            GROUP BY d.cusip, d.period)""",
                    [("cusip", "TEXT"), ("period", "DATE"), ("ticker", "TEXT")])
         con.execute(f"""CREATE OR REPLACE TEMP TABLE _m_figi AS
             SELECT f.cusip, f.ticker, s.gvkey, s.iid,
