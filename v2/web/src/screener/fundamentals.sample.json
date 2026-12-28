@@ -17,7 +17,7 @@
    {
     "id": "quality-growth",
     "title": "Quality-growth",
-    "description": "Names that pass at least one of the Rule of 40, Quality and Momentum screens.",
+    "description": "Names that pass the Rule of 40 or Quality; Momentum confirms and never lists a name alone.",
     "honestScope": "Every candidate of the last scan; filters narrow it in the browser.",
     "body": {
      "kind": "table",

@@ -483,8 +483,8 @@ _DEBT_COMPONENT_FIELDS = frozenset({
     # #737, the fallback balances. Like the fields above they are collected wide and never summed here.
     "convertible_debt", "convertible_notes_payable", "senior_notes", "secured_debt", "notes_payable",
     "other_lt_debt", "senior_notes_noncurrent", "loans_payable_noncurrent", "secured_debt_noncurrent",
-    "bank_loans_noncurrent", "other_lt_debt_noncurrent", "notes_and_loans_noncurrent", "line_of_credit_current", "loans_payable_current",
-    "senior_notes_current", "short_term_bank_loans",
+    "bank_loans_noncurrent", "other_lt_debt_noncurrent", "notes_and_loans_noncurrent", "line_of_credit_current",
+    "loans_payable_current", "senior_notes_current", "short_term_bank_loans",
     # #737's presence signals. Collected like the rest, summed nowhere (the comment at their concepts).
     "notes_and_loans_payable", "debt_combined_total", "unsecured_debt", "debt_instrument_carrying_amount",
     "loans_payable_to_bank_current", "other_loans_payable_current", "other_notes_payable_current",
@@ -567,20 +567,26 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    (#2853), a quarter's debt gives way to its yearly balance sheet (#2857), and property income is no ebit (#2749).
 # 13: a quarter that files only the group's profit keeps it where the nearest quarters that show both have no minority part
 #    (``_net_income``, #2981).
-# 14: the minority owners' part is also read from the other tags filers put it under (``_net_income``, #3035):
-#    Hamilton Insurance's quarter to September 2026 is 81.5 m, not the group's 228.2 m.
-#    ``LongTermNotesAndLoans`` is a long-term debt line where the mapped ones give no total (ORCL's 10-Q, #3098).
-# 18: a share count filed in thousands or millions is put right (``facts._share_units``, #3000), and a filed net income
+# 14 is used up: the SEC round of 28 December was taken back (PR #3172). 15 and 16 are not used.
+# 17: a cost of revenue that is one part of the cost of sales is not served, nor the gross profit derived from it
+#    (rcdata/build/fundamentals/partial_cost.py, #2989).
+# 18: rules of ``facts.py``. A debt line left out or counted twice is put right where the filer's own figures prove it
+#    (#3119, #3154: TSM 2025; CSIQ 2021, by ``LongTermNotesAndLoans``); a quarter tagged with another period's flow or
+#    the wrong sign is computed from the filer's cumulative figures or left out (#3120); a revenue that is only a side
+#    line gives way to the whole (#2992); two reports' tags on another line are not read (#3185).
+# 19: a share count filed in thousands or millions is put right (``facts._share_units``, #3000), and a filed net income
 #    that the filer's own EPS, EPS line and group profit contradict together gives way (``_put_right``, #3001).
 #    Of the tags of 14, one that repeats the whole profit is no part (Calumet: the round of 28 Dec 2026 was rolled back
 #    for it), and the periods they open stay empty where the EPS line contradicts the group's profit.
-#    A plain part of 0 gives way to one of them that the EPS line proves (Estee Lauder 2024: 390 m). 14 went back with
-#    that round, 15 and 16 were never used, 17 is #3016.
-# 19: a quarter that a later filing corrects (a 10-K's quarterly note) is served corrected where the year bears it out
+#    A plain part of 0 gives way to one of them that the EPS line proves (Estee Lauder 2024: 390 m).
+#    What 14 held is back: the minority owners' part is also read from the other tags filers put it under
+#    (``_net_income``, #3035): Hamilton Insurance's quarter to September 2026 is 81.5 m, not the group's 228.2 m.
+#    ``LongTermNotesAndLoans`` is a long-term debt line where the mapped ones give no total (ORCL's 10-Q, #3098).
+# 20: a quarter that a later filing corrects (a 10-K's quarterly note) is served corrected where the year bears it out
 #    (``_corrections``, #3140), and a fourth quarter nobody files is then the year less the three corrected quarters.
 #    A gross profit nobody files is not a corrected revenue less the cost of the old report.
 #    New: ``interest_paid`` (#2994), a layer-only field no board reads.
-EXTRACT_VERSION = 19
+EXTRACT_VERSION = 20
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool

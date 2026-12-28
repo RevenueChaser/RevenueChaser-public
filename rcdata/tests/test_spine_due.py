@@ -45,5 +45,9 @@ def test_once_built_the_usual_rules_apply():
 
 
 def test_the_spine_queues_nothing_on_a_pass_after_the_deploy():
-    queued = {name for name, _, rid, _ in due.enqueue_due() if rid}
-    assert not queued & set(SPINE)
+    for name in SPINE:                                  # with no row the mode is ``off``, which stops them by itself
+        ops.dataset_mode_set(name, "full", by="test")
+    answers = {name: (why, rid) for name, why, rid, _ in due.enqueue_due()}
+    for name in SPINE:
+        why, rid = answers[name]
+        assert rid is None and ("by hand" in why or "attended" in why), (name, why)

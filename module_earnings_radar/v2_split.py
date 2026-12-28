@@ -40,7 +40,7 @@ TONES = {
 }
 #: Classes that say what an element is, not how it is meant.
 SHAPES = {"badge", "bd-A", "bd-B", "bd-C", "bd-I", "bd-L", "bd-W", "bd-LG", "bd-IM", "bd-bull", "bd-bear", "bd-neutral", "ticker", "num",
-          "tw-pct", "score-meter", "pips", "on", "hi", "mid", "lo", "spark", "spark-col", "spark-track", "spark-pct", "bm", "bmw", "bm-cut", "bm-run",
+          "tw-pct", "score-meter", "pips", "on", "hi", "mid", "lo", "spark", "spark-col", "spark-track", "spark-pct", "bm", "bmw", "bm-cut", "bm-nf", "bm-run",
           "bm-tag", "gex-track-wrap", "gex-cap", "gex-track", "gex-labels", "gex-lbl", "k", "strike", "m", "put", "magnet", "spot", "flip",
           "call"}
 
@@ -204,7 +204,7 @@ def _beats(td: Node) -> dict:
     if box is None:
         return _simple(td)
     run, tag = td.one(cls="bm-run"), td.one(cls="bm-tag")
-    chips = [_said(n, cut="bm-cut" in n.classes) for n in box.all(cls="bm")]
+    chips = [_said(n, cut="bm-cut" in n.classes, nofile="bm-nf" in n.classes) for n in box.all(cls="bm")]
     return {"t": " ".join(c["t"] for c in chips), "tip": box.get("title"), "chips": chips, "sub": run.text() if run else "", "tag": tag.text()}
 
 
@@ -525,12 +525,12 @@ def read_page(html: str) -> dict:
             for row in section["rows"]:
                 row["card"] = _card(decision[row["ticker"]], detail.get(row["ticker"]) or [])
         about = helped.one(cls="body").text()
-        no_card = board.by_id("er-empty")
+        no_card, sync = board.by_id("er-empty"), head.one(cls="sync")
         views = _block(html, "const VIEWS = ")
         folds = [_fold(box) for box in board.kids if isinstance(box, Node) and box.tag == "details" and "names-closed" not in box.classes]
         return {
             "state": "page" if sections else "empty", "message": no_card.text() if no_card else "", "hint": "",
-            "sub": head.one(cls="sub").text(), "last_sync": head.one(cls="sync").text(), "asof": _asof(head.one(cls="sync").text()),
+            "sub": head.one(cls="sub").text(), "last_sync": sync.text(), "asof": sync.get("data-asof") or _asof(sync.text()),
             "notices": _notices(root),
             "help": about.split(FETCH_WORDS)[0] + REFRESH_WORDS,
             "gates": next((_toned_lines(box) for box in board.kids if isinstance(box, Node) and "formula" in box.classes and box is not no_card), []),

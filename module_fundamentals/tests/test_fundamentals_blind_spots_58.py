@@ -37,7 +37,7 @@ def test_zero_counters_state_nothing():
 
 
 def test_a_payload_without_the_counters_states_nothing():
-    for dq in (None, {}, {"stale_ohlc": 4, "spy_stale": False}):
+    for dq in (None, {}, {"stale_ohlc": 4}):
         html = fu_report._summary_html(SUMMARY, dq)
         assert "corporate-event check" not in html
 

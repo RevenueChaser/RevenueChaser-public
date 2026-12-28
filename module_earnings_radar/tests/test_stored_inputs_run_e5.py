@@ -119,3 +119,28 @@ def test_an_unreadable_spine_leaves_the_names_out(monkeypatch):
         raise RuntimeError("no spine")
     monkeypatch.setattr(read, "identity", broken)
     assert store_reads.company_names(["AAPL"]) == {}
+
+
+@pytest.mark.parametrize("cap, shown", [
+    (2_345_600_000_000.0, "$2.3T"), (71_250_000_000.0, "$71.2B"), (5_460_000.0, "$5.5M"), (812_345.0, "$812,345"), (None, "")])
+def test_the_stored_market_cap_reaches_the_card(cap, shown):
+    """#2915: MCap was "—" for every name after Unusual Whales ended. It is the issuer's cap from the prices store;
+    the ledger keeps it unrounded, and a name without one stays empty."""
+    from revenuechaser.rcdata.tests import universe_store
+    _seed_everything()
+    if cap is not None:
+        universe_store.MARKET["AAPL"] = {"price": 100.0, "market_cap": cap}
+    p = _pipeline()
+    (card,) = p.run(use_preselect=False, watchlist={"ZZZZ"})
+    assert (card.market_cap, card.market_cap_value) == (shown, cap)
+    assert p.input_sources["market_cap"] == {"stored": int(cap is not None), "missing": int(cap is None)}
+
+
+def test_an_unreadable_prices_store_leaves_the_market_cap_out(monkeypatch):
+    from revenuechaser.core import spine_reads
+    from revenuechaser.module_earnings_radar import store_reads
+
+    def broken(tickers):
+        raise RuntimeError("no prices")
+    monkeypatch.setattr(spine_reads, "latest_market", broken)
+    assert store_reads.market_caps(["AAPL"]) == {}

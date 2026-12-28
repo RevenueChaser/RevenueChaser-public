@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Notice, SkeletonRows } from '../components';
-import { readPart } from './more';
+import { readPart, whenWords } from './more';
 import { useReads } from './part';
 import {
   FETCH_EXTRAS_URL,
@@ -17,6 +17,7 @@ import {
   calKey,
   cells,
   countRange,
+  dayRule,
   dayState,
   estimate,
   fmt,
@@ -136,7 +137,7 @@ function UniverseBox({ x, applied, onApply }: { x: Extras; applied: Applied; onA
           <button type="button" className="rc-button" data-rc="fx-fetch-universe" disabled={fetchBusy} onClick={() => pressFetch('spine/security', undefined)}>
             Fetch the universe
           </button>
-          <span className="rc-more-dim">spine/security{x.spine ? ` · ${x.spine.cadence ?? ''} · last check ${x.spine.checked_on ?? '—'}` : ''}</span>
+          <span className="rc-more-dim">spine/security{x.spine ? ` · ${x.spine.cadence ?? ''} · last check ${whenWords(x.spine.checked_on) ?? '—'}` : ''}</span>
         </span>
       </div>
       <div className="rc-fx-ubar" role="group" aria-label="Tier sets in the universe">
@@ -156,8 +157,8 @@ function UniverseBox({ x, applied, onApply }: { x: Extras; applied: Applied; onA
         )}
       </div>
       <p className="rc-more-dim">
-        <b>{u.filled === null ? 'No session in prices yet.' : `${fmt(u.filled)} names have a bar on the newest session${u.filled_session ? `, ${u.filled_session}` : ''}.`}</b> C and D are shown for the whole
-        picture, not offered. All tiers: {fmt(u.total)} tickers on the spine{u.as_of ? ` of ${u.as_of}` : ''}.
+        <b>{u.filled === null ? 'No session in prices yet.' : `${fmt(u.filled)} names have a bar on the newest session${u.filled_session ? `, ${whenWords(u.filled_session)}` : ''}.`}</b> C and D are shown for the whole
+        picture, not offered. All tiers: {fmt(u.total)} tickers on the spine{u.as_of ? ` of ${whenWords(u.as_of)}` : ''}.
       </p>
       <div className="rc-fx-inc">
         <span className="rc-more-dim">A Fetch of only some tier sets also brings each group whose chip is on (a Fetch of the whole universe brings all three anyway):</span>
@@ -207,6 +208,7 @@ function UniverseBox({ x, applied, onApply }: { x: Extras; applied: Applied; onA
 
 type Dict = Record<string, unknown>;
 const num = (v: unknown) => (v === null || v === undefined ? '—' : typeof v === 'number' ? fmt(v) : String(v));
+const when = (v: unknown) => (typeof v === 'string' ? whenWords(v) : null) ?? num(v);
 const list = (v: unknown) => (Array.isArray(v) ? (v as Dict[]) : []);
 
 function Row({ k, v }: { k: string; v: string }) {
@@ -225,7 +227,7 @@ function IdentityCard({ f }: { f: Dict | null }) {
   return (
     <div className="rc-fx-card" data-rc="fx-identity">
       <h3>Identity</h3>
-      <p className="rc-more-dim">From the SEC file to the names the boards screen, and how many of them carry each identifier. Spine as of {num(f.as_of)}.</p>
+      <p className="rc-more-dim">From the SEC file to the names the boards screen, and how many of them carry each identifier. Spine as of {when(f.as_of)}.</p>
       <div className="rc-more-grid rc-fx-kv" role="table" aria-label="Identity">
         <Row k="Boards read" v={us.reason ? `the spine, no names yet: ${String(us.reason)}` : 'the spine'} />
         {steps.map((st, i) => {
@@ -248,7 +250,7 @@ function IdentityCard({ f }: { f: Dict | null }) {
         {list(f.issue_kinds).length > 0 ? (
           <>
             <div className="rc-more-grid rc-fx-kv" role="table">{list(f.issue_kinds).map((k, i) => <Row key={i} k={String(k.kind ?? '')} v={num(k.count)} />)}</div>
-            <ul className="rc-more-params">{list(f.issues).map((it, i) => <li key={i}>{num(it.kind)} · {num(it.key)}: {num(it.detail)} <span className="rc-more-dim">({num(it.found_on)})</span></li>)}</ul>
+            <ul className="rc-more-params">{list(f.issues).map((it, i) => <li key={i}>{num(it.kind)} · {num(it.key)}: {num(it.detail)} <span className="rc-more-dim">({when(it.found_on)})</span></li>)}</ul>
           </>
         ) : <p className="rc-more-dim">None open.</p>}
       </details>
@@ -274,7 +276,7 @@ function MyUniverseCard({ u }: { u: Dict | null }) {
           <Row k="Trusts" v={num(kinds.trust ?? 0)} />
           <Row k="On the list" v={num(u.total ?? 0)} />
           {Object.entries((u.rules ?? {}) as Dict).map(([k, n]) => <Row key={k} k={RULES[k] ?? k} v={num(n)} />)}
-          <Row k="Day" v={num(u.last_change)} />
+          <Row k="Day" v={when(u.last_change)} />
           <Row k="Entered" v={num(u.entered ?? 0)} />
           <Row k="Left" v={num(u.left ?? 0)} />
         </div>
@@ -408,7 +410,7 @@ function CalendarBox({ x, c, applied, startSet, onClose }: { x: Extras; c: Calen
       </div>
       <div className="rc-fx-legend">
         {['filled', 'partly', 'missing', 'notoff', 'nosess'].map((s) => <span key={s} className="rc-fx-lg" data-state={s}>{WORDS[s]}</span>)}
-        <span className="rc-more-dim">weekends are not sessions; holidays are not marked</span>
+        <span className="rc-more-dim">{dayRule(c)}</span>
       </div>
       <div className="rc-fx-target">
         <b>Target</b> {hd(c.from)} → {hd(yest)} · {fmt(T.offered)} weekdays · {pct(T.filled, T.offered)}% filled · {pct(T.partly, T.offered)}% partly · {pct(T.missing, T.offered)}% missing

@@ -162,7 +162,8 @@ test('the self-hosted Inter is the family the page actually paints with', async 
   const loaded = await page.evaluate(() =>
     [...document.fonts].map((face) => `${face.family}:${face.status}`),
   );
-  expect(loaded.some((entry) => entry.startsWith('Inter:'))).toBe(true);
+  // Not every face: the one for extended Latin letters loads only when such a letter is drawn.
+  expect(loaded).toContain('Inter:loaded');
   // No font host is contacted (contract §3): every request stays on this origin.
   const external = await page.evaluate(() =>
     performance.getEntriesByType('resource').map((entry) => entry.name).filter((name) => !name.startsWith(location.origin)),

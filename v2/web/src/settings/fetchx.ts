@@ -27,6 +27,10 @@ export type Calendar = {
   first: string;
   from: string;
   names_per_session?: Record<string, Record<string, number>> | null;
+  /** The names with a stored bar on or before each session: what a day is measured against (#3064). */
+  names_possible?: Record<string, Record<string, number>> | null;
+  /** The market's full holidays, `YYYY-MM-DD`: no session. */
+  holidays?: string[];
   missing?: string[];
   groups?: boolean;
   page?: number;
@@ -174,17 +178,21 @@ export function uniN(u: Universe, on: Record<string, boolean>): number {
 export function dayState(c: Calendar, today: string, day: string, on: Record<string, boolean>, names: number): DayState {
   if (day >= today) return 'future';
   const dow = D(day).getUTCDay();
-  if (dow === 0 || dow === 6) return 'nosess';
+  if (dow === 0 || dow === 6 || c.holidays?.includes(day)) return 'nosess';
   if (day < c.from) return 'notoff';
   if (c.names_per_session) {
-    const per = c.names_per_session[day];
-    let n = 0;
-    if (per) for (const k of Object.keys(per)) if (on[k]) n += per[k] || 0;
+    const inSets = (per: Record<string, number> = {}) => Object.keys(per).reduce((n, k) => n + (on[k] ? per[k] : 0), 0);
+    const n = inSets(c.names_per_session[day]);
     if (!n) return 'missing';
-    return n >= 0.98 * names ? 'filled' : 'partly';
+    const could = c.names_possible?.[day];
+    return n >= 0.98 * (could ? inSets(could) : names) ? 'filled' : 'partly';
   }
   return (c.missing ?? []).includes(day) ? 'missing' : 'filled';
 }
+
+/** The rule of a day under the calendar's colours. A calendar without names per session knows only its missing days (#3064). */
+export const dayRule = (c: Calendar): string =>
+  `weekends and market holidays are not sessions${c.names_per_session ? '; a day is filled when 98% of the names with a stored price by then have one' : ''}`;
 
 export function countRange(c: Calendar, today: string, a: string, b: string, on: Record<string, boolean>, names: number): Counts {
   const n = { filled: 0, partly: 0, missing: 0, notoff: 0, offered: 0 };

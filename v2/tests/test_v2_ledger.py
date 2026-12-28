@@ -3,8 +3,9 @@
 Every item has an id that never disappears, and one state:
 
 - ``pending``: not looked at yet, or a known gap. Always allowed, so CI is not red for a gap we know.
-- ``same``: v2 shows it as v1 does. ``changed``: it looks different; the note names the rule (``file.md:12``) or avo's
-  words with their date (``avo 22 Dec 2026``).
+- ``same``: v2 shows it as v1 does. ``changed``: it looks different; the note names the rule (a line of code as
+  ``file.py:12``, a rule of the design contract as ``v2/design/CONTRACT.md §11 "One table, one period"``: its line
+  numbers move) or avo's words with their date (``avo 22 Dec 2026``).
 - ``left_out``: not moved; the note carries avo's words with their date.
 - ``dead_in_v1``: v1 shows it without a source; the note names the evidence (``file.py:12``), v2 keeps the place.
 - ``fixed`` / ``not a defect``: only for a VD id, a defect of the v2 screen itself, which is never ``same``.
@@ -42,6 +43,7 @@ STATES = {"pending", "same", "changed", "left_out", "dead_in_v1"}
 DEFECT_STATES = {"pending", "fixed", "not a defect"}
 NO_PROOF = {"left_out", "not a defect"}
 FILE_LINE = re.compile(r"[\w/.-]+\.[a-z]\w*:\d+")
+CONTRACT_RULE = re.compile(r'CONTRACT\.md §([\d.]*\d) "([^"]+)"')
 AVO_DATE = re.compile(r"\bavo,? \d{1,2} [A-Z][a-z]{2} 20\d\d\b")
 OFF = (r"\b(?:mark|unittest)\.(?:(?:skip|xfail|live)\b"
        r"|skip[iI]f\((?:.*\bcondition=)?(?:True|1)[,)]|skipUnless\((?:.*\bcondition=)?(?:False|0)[,)])")
@@ -139,6 +141,22 @@ def _proof_problem(entry: dict, proof: str) -> str | None:
     return f"no such CI case: {missing}" if missing else None
 
 
+def _contract_sections() -> dict[str, str]:
+    """``{"5.1": its text}`` of the design contract, each section up to the next heading."""
+    parts = re.split(r"^#{2,3} (\d+(?:\.\d+)?)\b", (REPO / "v2/design/CONTRACT.md").read_text(encoding="utf-8"), flags=re.M)
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
+def _contract_problem(note: str) -> str | None:
+    if re.search(r"CONTRACT\.md:\d", note):
+        return "a line of CONTRACT.md moves: name the section and the rule"
+    sections = _contract_sections()
+    gone = [f"§{number} {rule}" for number, rule in CONTRACT_RULE.findall(note) if rule not in sections.get(number, "")]
+    if gone or note.count("CONTRACT.md") != len(CONTRACT_RULE.findall(note)):
+        return f"no such rule in CONTRACT.md: {gone or note}"
+    return None
+
+
 def _entry_problem(id_: str, entry: dict) -> str | None:
     state, note = entry["state"], entry["note"]
     if state not in (DEFECT_STATES if id_.startswith("VD") else STATES):
@@ -147,7 +165,9 @@ def _entry_problem(id_: str, entry: dict) -> str | None:
         return None
     if not note.strip():
         return "no note"
-    if state == "changed" and not (FILE_LINE.search(note) or AVO_DATE.search(note)):
+    if why := _contract_problem(note):
+        return why
+    if state == "changed" and not (FILE_LINE.search(note) or CONTRACT_RULE.search(note) or AVO_DATE.search(note)):
         return "changed names no rule and no word of avo's with its date"
     if state == "left_out" and not AVO_DATE.search(note):
         return "left_out needs avo's words with their date"
@@ -341,7 +361,7 @@ def _small() -> dict:
         "shell": {"compared_at": "", "ids": {"SH1": entry("same", "as v1", CASE), "SH2": entry("pending", "")}},
         "b": {"compared_at": "0" * 40, "shell": {"SH1": WEB_CASE}, "ids": {
             "AA1": entry("same", "as v1", "diff", cell=True),
-            "AA2": entry("changed", "CONTRACT.md:442", WEB_CASE),
+            "AA2": entry("changed", 'v2/design/CONTRACT.md §11 "One table, one period"', WEB_CASE),
             "AA3": entry("left_out", "avo 22 Dec 2026: \"kalsin\""),
             "AA4": entry("dead_in_v1", "app/dashboard.py:9", CASE),
             "VD1": entry("fixed", "label centred", CASE),
@@ -369,6 +389,8 @@ def test_a_complete_board_with_every_mark_in_place_passes():
     ("AA1", {"cell": False}, "diff proves only a table cell"),
     ("AA1", {"item": "a column with its tooltip"}, "a tooltip needs a case"),
     ("AA2", {"note": "looks better"}, "changed names no rule"),
+    ("AA2", {"note": "v2/design/CONTRACT.md:442"}, "a line of CONTRACT.md moves"),
+    ("AA2", {"note": 'v2/design/CONTRACT.md §11 "No such rule"'}, "no such rule in CONTRACT.md"),
     ("AA2", {"proof": "v2/web/tests/valuechain.spec.ts::no such title"}, "no such CI case"),
     ("AA2", {"proof": "v2/README.md::Decisions"}, "no such CI case"),
     ("AA3", {"note": "not needed"}, "left_out needs avo's words"),

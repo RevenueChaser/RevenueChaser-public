@@ -18,6 +18,7 @@ from revenuechaser.module_earnings_radar import report, v2_split
 from revenuechaser.module_earnings_radar.financials import FILED_SINCE
 from revenuechaser.module_earnings_radar.models import TradeCard
 from revenuechaser.module_earnings_radar.pipeline import nrc_from_card
+from revenuechaser.module_earnings_radar.results import BASIS_NOTE
 
 SAMPLE = Path(__file__).resolve().parents[2] / "v2/web/src/earnings/earnings.sample.json"
 #: What v1's own page script reads on the sample's page; ``v2/web/src/earnings/v1.test.ts`` runs that script on it.
@@ -54,9 +55,11 @@ def since(pct: float) -> str:
     return json.dumps({"points": points, "pct": pct, "anchor": "11/05", "anchor_price": start, "now_label": "12/23"})
 
 
-def beats(*surprises) -> list[dict]:
+def beats(*surprises, unfiled=None) -> list[dict]:
+    """The quarters, the newest first; ``unfiled`` is the one without a filing near it, and one without a surprise is in doubt."""
     ends = [date.fromisoformat(f"{2026 - (i + 1) // 4}-{('09-30', '06-30', '03-31', '12-31')[i % 4]}") for i in range(len(surprises))]
-    return [{"period_end": f"{ends[i]}", "report_date": f"{ends[i] + timedelta(days=35)}", "eps_reported": 1.1, "eps_estimate": 1.0, "surprise_pct": s, "source": "finnhub"} for i, s in enumerate(surprises)]
+    return [{"period_end": f"{ends[i]}", "report_date": f"{ends[i] + timedelta(days=35)}", "eps_reported": 1.1, "eps_estimate": 1.0, "surprise_pct": s, "source": "finnhub",
+             **({"unfiled": True} if i == unfiled else {}), **({"doubt": BASIS_NOTE} if s is None else {})} for i, s in enumerate(surprises)]
 
 
 def cards() -> list[TradeCard]:
@@ -76,7 +79,7 @@ def cards() -> list[TradeCard]:
              final_action="OPTIONS_BULL", trade_read_reason="Direction +34 with an options edge", rule_audit=full, agh_points=8, agh_accel=True,
              agh_owners="Accumulating", liquidity_label="Excellent", rotation_quadrant="LEADING", rotation_basis="funds", edge_ratio=1.27,
              edge_median_realized=8.1, earn_m4_pct="+18%", earn_m3_pct="-6%", earn_m2_pct="+31%", earn_m1_pct="+4%",
-             beat_history=beats(480.0, 5.2, 3.1, -125.0, 0.4, 6.0, None, 2.0), since_er_chart=since(12.4),
+             beat_history=beats(480.0, 5.2, 3.1, -125.0, 0.4, 6.0, None, 2.0, unfiled=2), since_er_chart=since(12.4),
              insider_buys={"usd": 2_450_000.0, "buys": 4, "buyers": 3, "cluster": True, "newest": "2026-12-02", "dropped": 1},
              gex_structure="Positive gamma regime", inst_flow_label="Call lean", inst_flow_net=1_260_000.0, inst_flow_prints=14, inst_flow_span_hours=5.5,
              past_1d="+1.2%", past_1w="-3.4%", past_2w="+5.0%", return_4w="+9.8%", last_er_label="11/05 PM", badges_json='["BINARY RISK"]', **gex),
@@ -129,7 +132,7 @@ def write_page(path: Path, rows: list[TradeCard], stats: dict | None = None, **n
 def answers(folder: Path) -> dict[str, dict]:
     """Every answer the screen has a look for: the page, no events, no card, no page and another version's page."""
     page, empty, bare, old = (folder / f"{name}.html" for name in ("page", "empty", "bare", "old"))
-    write_page(page, cards(), STATS)
+    write_page(page, cards(), STATS, data_day="2026-12-23")
     write_page(bare, [], {**STATS, "passed": 0, "bypassed": 0, "filtered": 41, "excluded": []})
     message, hint = runners._no_events_text(DAY, DAY)
     runners._write_empty_board(empty, "Earnings Radar", message, hint)

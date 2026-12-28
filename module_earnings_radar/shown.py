@@ -52,21 +52,26 @@ def move_2d(bars, report_date: str) -> float | None:
     return after / before - 1 if after and before else None
 
 
+def _close(day: date) -> datetime:
+    """When the exchange closed on the session ``day``. The half-day table starts in 2025: 16:00 for an older one."""
+    return calendar.market_close(day) if day.year in calendar.EARLY_CLOSES else calendar.session_close(day)
+
+
 def reaction_session(report_date: str, accepted) -> str | None:
     """The first session that could trade the report of ``report_date``, from the times (UTC, oldest first) at which EDGAR
     accepted the company's 8-Ks with results; None when they do not decide it (#2825).
 
-    The 8-K is the first one accepted from 16:00 New York of the session before the report day to the end of the session after
-    it. Accepted before 09:30 it was traded that day, from 16:00 on or on a closed day the next session; in between nothing
-    says when the release came out. Right for 949 of 955 decided reports of the frozen option tape (24 Dec 2026)."""
+    The 8-K is the first one accepted from the close (16:00 New York, 13:00 on a half day, #3159) of the session before the report
+    day to the end of the session after it. Accepted before 09:30 it was traded that day, after the close or on a closed day the next
+    session; in between nothing says when the release came out. Right for 949 of 955 decided reports of the frozen option tape (24 Dec 2026)."""
     day = date.fromisoformat(report_date)
     after = calendar.next_trading_day(day)
-    start = datetime.combine(calendar.previous_trading_day(day - timedelta(days=1)), calendar.SESSION_CLOSE, calendar.NY)
+    start = _close(calendar.previous_trading_day(day - timedelta(days=1)))
     end = datetime.combine(after + timedelta(days=1), time(0), calendar.NY)
     filed = next((t for t in (a.replace(tzinfo=timezone.utc).astimezone(calendar.NY) for a in accepted) if start <= t < end), None)
     if filed is None:
         return None
-    if calendar.is_trading_day(filed.date()) and filed.time() < calendar.SESSION_CLOSE:
+    if calendar.is_trading_day(filed.date()) and filed < _close(filed.date()):
         if filed.time() >= time(9, 30):
             return None
         session = filed.date()

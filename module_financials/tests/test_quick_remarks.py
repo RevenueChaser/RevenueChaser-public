@@ -116,6 +116,13 @@ def _signals_result():
     return {"ticker": "TEST", "name": "T", "signals": card["signals"]}
 
 
+def test_the_growth_arrow_runs_from_last_year_to_this_year():
+    """The rule holds this year first (25 % after 10 %); read from left to right the page said growth fell (#3085)."""
+    from revenuechaser.module_financials.reporting import quick_remarks_html as qh
+    assert "10.0% → 25.0%" in qh._signals_html({"signals": _card(7)["signals"]})
+    assert qh._fmt_value({"value": [0.25, None], "unit": "pair_pct"}) == "N/A → 25.0%"
+
+
 def test_an_unknown_sub_has_a_question_mark_and_its_own_tone():
     from revenuechaser.module_financials.reporting import quick_remarks_html as qh
     html = qh._signals_html(_signals_result())

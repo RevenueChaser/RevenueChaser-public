@@ -792,6 +792,15 @@ def _customers(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     return common.count(con, "customer_share")
 
 
+def _drop_former_ciks(con: duckdb.DuckDBPyConnection, table: str) -> None:
+    """Leave one company's row per ticker and period in ``table`` (#3117): after a new SEC number the staging still
+    holds what was asked under the old one. It stays only where the ticker's current company has no row for that
+    period, whichever of its tickers that company is named by."""
+    con.execute(f"""DELETE FROM {table} WHERE cik NOT IN (SELECT cik FROM fundamental_company)
+                    AND (ticker, period) IN (SELECT (c.ticker, n.period) FROM {table} n
+                                             JOIN fundamental_company c ON c.cik = n.cik)""")
+
+
 def _estimates(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     """``estimate_latest``: each company and period's newest estimates, named by :func:`_company_ticker`'s ticker.
 
@@ -816,6 +825,7 @@ def _estimates(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         WHERE e.cik IS NOT NULL AND e.ticker IS NOT NULL AND e.period IS NOT NULL
         QUALIFY row_number() OVER (PARTITION BY e.cik, e.period
                                    ORDER BY e.source_as_of DESC, e.fetched_at DESC) = 1""")
+    _drop_former_ciks(con, "estimate_latest")
     return common.count(con, "estimate_latest")
 
 
@@ -833,6 +843,7 @@ def _recommendations(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         WHERE e.cik IS NOT NULL AND e.ticker IS NOT NULL AND e.period IS NOT NULL AND e.valid
         QUALIFY row_number() OVER (PARTITION BY e.cik, e.period
                                    ORDER BY e.fetched_at DESC, e.source_as_of DESC, {counts}) = 1""")
+    _drop_former_ciks(con, "recommendation_trend")
     return common.count(con, "recommendation_trend")
 
 

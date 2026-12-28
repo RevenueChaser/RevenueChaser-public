@@ -11,6 +11,12 @@ next day's run, while the filing is inside the last ``sec_index.LOOKBACK_DAYS`` 
 facts at all is read too, up to ``NEW_PER_RUN`` a run (a new name; the first fill is the backfill). Requests are
 through the shared SEC bucket (``common.SEC_INTERVAL_S`` apart if it falls back) and counted under ``sec``.
 
+A report filed jointly with a subsidiary can be missing from the company's own answer and stand in the co-filer's
+(#2743). After the re-reads, a run looks there for each 10-Q and 10-K of the last ``co_filer.GAP_DAYS`` days that the
+company's filing list or the daily index shows and its facts do not hold; ``co_filer.py`` has the rule and the files.
+The company's own answer is still asked each day for such a report while the filing is inside the index lookback, if
+the index lists it under the company's own CIK.
+
 Backfill (``backfill sec/companyfacts``, no ``--from``): every Tier A company with no stored facts, resumable (a
 company read is not read again).
 
@@ -23,10 +29,15 @@ facts answer holds the whole history) and ``.../company.parquet`` (name, filer k
 ``.../extract_version`` holding the ``sec_edgar.EXTRACT_VERSION`` they were typed under: a bump now retypes every
 company from its held raw at the next fetch, with no SEC request.
 
+A 20-F the SEC's answer lacks is read from the report's own inline XBRL while a company is typed (#2174,
+``own_xbrl.py``); ``.../own_xbrl.json`` says which report, and a company with a new one is typed again with no request.
+The SEC is asked for such a company again every ``ABSENT_DAYS``: the daily index names a filing for a week only.
+
 Staging: ``stg_sec_facts``, ``stg_sec_company``.
 """
 from __future__ import annotations
 
+import json
 import time
 from datetime import date, timedelta
 from pathlib import Path
@@ -35,14 +46,16 @@ import duckdb
 
 from ....core import calendar
 from ....core.providers import sec_edgar
+from ... import retried_issues
 from .. import base, cik_history
 from .. import dirty as dirty_set
-from . import KIND, common, facts, fx_rates, sec_index
+from . import KIND, co_filer, common, facts, fx_rates, own_xbrl, sec_index
 
 NAME = "sec/companyfacts"
 NEW_PER_RUN = 9000
 ABSENT_DAYS = 30
 STALE_DAYS = 120
+FILING_LISTS = "filing lists"        # the issue key of the stored filing lists, which belong to no one company
 STAGING = {"facts": "stg_sec_facts", "company": "stg_sec_company"}
 
 
@@ -66,20 +79,31 @@ def _newest_read(cik: str) -> date | None:
 
 def _untyped(cik: str) -> Path | None:
     """The newest raw of ``cik`` when its Parquet was not typed from it: missing, written before the raw, or typed
-    under a missing, unreadable or older ``extract_version`` sidecar."""
+    under a missing, unreadable or older ``extract_version`` sidecar, or before a 20-F on disk now (#2174)."""
     raws = _raws(cik)
     if not raws:
         return None
     folder = common.parquet_dir(NAME) / f"cik={cik}"
     part = folder / "company.parquet"
     # shortcut: mtime order, not the as-of in company.parquet; a restore that bumps mtimes only retypes (no request).
-    if not part.exists() or part.stat().st_mtime < raws[-1].stat().st_mtime:
+    if not part.exists() or part.stat().st_mtime < max(raws[-1].stat().st_mtime, co_filer.newest_mtime(cik_dir(cik))):
         return raws[-1]
     try:
         version = int((folder / "extract_version").read_text(encoding="utf-8").strip())
     except (OSError, ValueError):
         return raws[-1]
-    return raws[-1] if version < sec_edgar.EXTRACT_VERSION else None
+    if version < sec_edgar.EXTRACT_VERSION:
+        return raws[-1]
+    return raws[-1] if sorted(own_xbrl.reports(cik)) != own_xbrl.read_sidecar(folder).get("reports", []) else None
+
+
+def _ask_again(cik: str, as_of: date) -> bool:
+    """True when the SEC's answer lacked a 20-F of ``cik`` and the SEC was last asked ``ABSENT_DAYS`` ago (#2174)."""
+    report = own_xbrl.read_sidecar(common.parquet_dir(NAME) / f"cik={cik}")
+    if not report.get("merged") and not report.get("skipped"):
+        return False
+    asked = max(filter(None, (_newest_read(cik), _absent_since(cik))), default=None)
+    return asked is None or as_of - asked >= timedelta(days=ABSENT_DAYS)
 
 
 def _absent_since(cik: str) -> date | None:
@@ -88,12 +112,15 @@ def _absent_since(cik: str) -> date | None:
     return date.fromisoformat(marks[-1].name.split(".", 1)[0]) if marks else None
 
 
-def _held(cik: str) -> set[str]:
-    """The accessions the newest stored facts of ``cik`` hold."""
+def _own_held(cik: str) -> set[str]:
+    """The accessions the newest own answer of ``cik`` holds: what decides whether the SEC is asked for it again."""
     raws = _raws(cik)
-    if not raws:
-        return set()
-    return set(base.read_raw_json(common.meta_path(raws[-1])).get("accessions") or [])
+    return set(base.read_raw_json(common.meta_path(raws[-1])).get("accessions") or []) if raws else set()
+
+
+def _held(cik: str) -> set[str]:
+    """``_own_held`` and the accessions taken from a co-filer (#2743): what is not looked for under a co-filer."""
+    return _own_held(cik) | co_filer.held(cik_dir(cik))
 
 
 # The taxonomies a statement's figures are tagged in. A filing counts as held only when one of them carries it: the
@@ -163,11 +190,19 @@ class CompanyFacts:
         companies = common.with_predecessors(ctx, rows, companies)
         tier_a = set(companies)
         wanted: dict[str, set[str]] = {}
+        filed: dict[str, dict[str, date]] = {}
         days = sec_index.lookback(ctx, NAME, as_of, lambda: min(filter(None, map(_newest_read, companies)),
                                                                 default=None))
         for f in sec_index.filings(ctx, as_of, forms=set(facts.STATEMENT_FORMS), ciks=tier_a, lookback=days):
             wanted.setdefault(f["cik"], set()).add(f["accession"])
-        due = {cik: accs - _held(cik) for cik, accs in wanted.items()}
+            if f["form"] in co_filer.FORMS:
+                try:
+                    day = date.fromisoformat(f["filed"])
+                except ValueError:                      # no filing day, no index to look for a co-filer in
+                    continue
+                filed.setdefault(f["cik"], {})[f["accession"]] = day
+        # The own answer alone: a report taken from a co-filer is asked for again until the company's answer holds it.
+        due = {cik: accs - _own_held(cik) for cik, accs in wanted.items()}
         due = {cik: accs for cik, accs in due.items() if accs}
         new = [c for c in companies if c not in due and not _raws(c) and not self._recently_absent(c, as_of)]
         out, pending = [], []
@@ -176,23 +211,98 @@ class CompanyFacts:
             if raw is not None:
                 out.append(raw)
                 missing = base.read_raw_json(common.meta_path(raw)).get("missing") or []
-                pending += [f"{cik}:{a}" for a in missing]
+                pending += [f"{cik}:{a}" for a in missing if a not in co_filer.held(cik_dir(cik))]
         for cik in new[:NEW_PER_RUN]:
             raw = read_company(ctx, cik, as_of)
             if raw is not None:
                 out.append(raw)
+        again = [c for c in companies if c not in due and _ask_again(c, as_of)]
+        out += [raw for cik in again if (raw := read_company(ctx, cik, as_of)) is not None]
+        # After every read of an own answer: a report is looked for under a co-filer only while the newest one lacks it.
+        taken = self._from_co_filers(ctx, companies, filed, as_of)
+        pending = [p for p in pending if p not in taken]
         # A raw file is the resume marker, so a re-read a stopped or raw-only run left untyped is neither due nor
-        # new again: type it here, with no request (#659).
-        untyped = [r for c in companies if c not in due and (r := _untyped(c)) and r not in out]
+        # new again: type it here, with no request (#659). The same for a company whose own answer is gone today (404)
+        # and whose report a co-filer's facts held (#2743).
+        untyped = [r for c in companies if (r := _untyped(c)) and r not in out]
         out += untyped
         ctx.notes.append(f"{len(due)} companies filed a statement, {min(len(new), NEW_PER_RUN)} new companies read"
                          + (f", {len(new) - NEW_PER_RUN} new left for the next run" if len(new) > NEW_PER_RUN else "")
+                         + (f", {len(again)} asked again for a 20-F the SEC lacks" if again else "")
                          + (f", {len(untyped)} read earlier typed now" if untyped else ""))
         if pending:
             ctx.notes.append(f"{len(pending)} accession(s) not in the XBRL API yet, asked again next run: "
                              + ", ".join(pending[:5]))
         sec_index.mark_scanned(ctx, NAME, as_of)
         return out
+
+    @staticmethod
+    def _from_co_filers(ctx: base.RunContext, companies: list[str], filed: dict[str, dict[str, date]],
+                        as_of: date) -> set[str]:
+        """The reports taken from a co-filer's facts (#2743), as ``<cik>:<accession>``. Nothing that goes wrong here
+        ends the run, because the company's own answers are read by then: a refusal by the SEC, the day cap or the
+        ``co_filer.MAX_FAILED``-th failed request ends the search with a note and an issue, a file of one company that
+        cannot be read is an issue, and the next company goes on. The open issue of a report (``<cik>:<accession>``)
+        closes when this run took it, found it held, or brought its search to an end and did not report it again, and,
+        for a report on the stored filing list, in the ``co_filer.RETRY_DAYS`` days after it grew older than
+        ``co_filer.GAP_DAYS``; any other row is closed by hand. The one of a company's file (``<cik>``) closes when a
+        later run that has a report of the company to look at gets through without an error, the one of the filing
+        lists (``filing lists``) when they read again. An error of the ops store ends the search with a note."""
+        taken: set[str] = set()
+        try:
+            CompanyFacts._search_co_filers(ctx, companies, filed, as_of, taken)
+        except Exception as e:  # noqa: BLE001 - what was taken stands; the next run searches for the rest
+            ctx.notes.append(f"the search in co-filers' facts was cut short: {type(e).__name__}: {e}")
+        if taken:
+            ctx.notes.append(f"{len(taken)} report(s) of {len({t.split(':', 1)[0] for t in taken})} companies read "
+                             "from a co-filer's facts: " + ", ".join(sorted(taken)[:5]))
+        return taken
+
+    @staticmethod
+    def _search_co_filers(ctx: base.RunContext, companies: list[str], filed: dict[str, dict[str, date]], as_of: date,
+                          taken: set[str]) -> None:
+        """The search of ``_from_co_filers``, which adds each report to ``taken`` as it is taken."""
+        retried_issues.tried(ctx, FILING_LISTS)
+        try:
+            lists = co_filer.listed(companies, as_of)
+        except Exception as e:  # noqa: BLE001 - the daily index still names the reports of the last days
+            retried_issues.issue(ctx, "co_filer_search_failed", FILING_LISTS,
+                                 f"the stored filing lists: {type(e).__name__}: {e}"[:400])
+            ctx.notes.append("the stored filing lists cannot be read: co-filers searched for the newest reports only")
+            lists = {}
+        since = as_of - timedelta(days=co_filer.GAP_DAYS)
+        for cik, reports in lists.items():                 # before the search, which can stop at any company
+            for a in [a for a, day in reports.items() if day < since]:
+                del reports[a]                             # too old to be looked for
+                retried_issues.tried(ctx, f"{cik}:{a}")
+        search = co_filer.Search(ctx, as_of, url)
+        left_out = []
+        for cik in companies:
+            raws = _raws(cik)
+            reports = {**lists.get(cik, {}), **filed.get(cik, {})}
+            if not raws or not reports:
+                continue
+            try:
+                have = _held(cik)
+                for a in have & set(reports):
+                    retried_issues.tried(ctx, f"{cik}:{a}")
+                missing = {a: day for a, day in reports.items()
+                           if a not in have and co_filer.due(cik_dir(cik), a, day, as_of)}
+                if missing and cik in co_filer.LEFT_OUT:
+                    left_out.append(f"{cik} {co_filer.LEFT_OUT[cik]}")
+                elif missing:
+                    for a in search.fill(cik, cik_dir(cik), base.read_raw_json(raws[-1]), missing):
+                        taken.add(f"{cik}:{a}")
+            except base.SourceError as e:                   # its issue is recorded (``Search._skipped``)
+                ctx.notes.append(f"the search in co-filers' facts stopped at {cik}: {e}")
+                break
+            except Exception as e:  # noqa: BLE001 - one company's unreadable file must not stop the others
+                retried_issues.issue(ctx, "co_filer_search_failed", cik, f"{type(e).__name__}: {e}"[:400])
+            else:
+                retried_issues.tried(ctx, cik)
+        if left_out:
+            ctx.notes.append("left out, not searched for under a co-filer: " + ", ".join(left_out))
+        retried_issues.resolve(ctx, NAME, co_filer.RETRIED_KINDS)
 
     @staticmethod
     def _recently_absent(cik: str, as_of: date) -> bool:
@@ -231,10 +341,11 @@ class CompanyFacts:
         out = []
         dropped = rescaled = 0
         failed = []
+        own: dict[str, list[str]] = {}
         fx = fx_rates.held_rates() if newest else {}
         for cik, raw in sorted(newest.items()):
             try:
-                counts = self._type_company(cik, raw, out, fx)
+                counts = self._type_company(cik, raw, out, fx, own)
                 dropped += counts.get("no_provenance", 0)
                 rescaled += counts.get("share_units", 0)
             except Exception as e:  # noqa: BLE001 - one company's unreadable raw must not stop the others
@@ -247,30 +358,51 @@ class CompanyFacts:
             ctx.notes.append(f"{dropped} value(s) without an accession left out")
         if rescaled:
             ctx.notes.append(f"{rescaled} share count(s) filed in the wrong unit put right")
+        if own:
+            ctx.notes.append("20-F the SEC lacks, read from the report itself: "
+                             + "; ".join(f"{why} {len(c)} ({', '.join(c[:5])})" for why, c in sorted(own.items())))
         if failed:
             ctx.notes.append(f"{len(failed)} company(ies) not typed from their raw: " + ", ".join(failed[:5]))
         return out
 
     @staticmethod
-    def _type_company(cik: str, raw: Path, out: list[Path], fx: dict | None = None) -> dict:
-        """Write one company's two Parquet files from ``raw``; ``facts.fact_rows``' counts."""
+    def _type_company(cik: str, raw: Path, out: list[Path], fx: dict | None = None,
+                      own: dict[str, list[str]] | None = None) -> dict:
+        """Write one company's two Parquet files from ``raw``; ``facts.fact_rows``' counts. ``own``
+        collects the companies with a 20-F the SEC lacks, by what was done with it (``own_xbrl.merge``)."""
         meta = base.read_raw_json(common.meta_path(raw))
-        rows, company, counts = facts.fact_rows(base.read_raw_json(raw), cik, fx)
-        stamps = {"preliminary": False, "source": facts.SOURCE, "source_as_of": date.fromisoformat(meta["as_of"]),
-                  "fetched_at": float(meta["fetched_at"]), "run_id": meta["run_id"]}
+        body = co_filer.merged(raw.parent, base.read_raw_json(raw))
+        # From the facts, not the raw's own list: one read before 14 Dec 2026 names a filing held by its cover facts.
+        report = own_xbrl.merge(body, cik, _accessions(body))
+        for why in (["merged"] if report["merged"] else []) + sorted(set(report["skipped"].values())):
+            if own is not None:
+                own.setdefault(why, []).append(cik)
+        rows, company, counts = facts.fact_rows(body, cik, fx)
+        own_read = {"source_as_of": date.fromisoformat(meta["as_of"]), "fetched_at": float(meta["fetched_at"]),
+                    "run_id": meta["run_id"]}
+        # A row of a report read from a co-filer's facts (#2743) carries that read's stamps, any other row its own. Once
+        # the own answer holds the report, all its rows carry the own read's stamps: that read is the later one, because
+        # a report is looked for under a co-filer only while the newest own answer lacks it. As for every other row of a
+        # company, the stamp is the read the row was typed from and moves with each re-read; the filing day (``filed``)
+        # is the point-in-time key.
+        held = set(meta.get("accessions") or [])
+        read = {a: s for a, s in co_filer.stamps(raw.parent).items() if a not in held}
+        fixed = {"preliminary": False, "source": facts.SOURCE}
+        last = max([own_read, *read.values()], key=lambda s: (s["source_as_of"], s["fetched_at"]))
         folder = common.parquet_dir(NAME) / f"cik={cik}"
         con = base.scratch_con()
         try:
-            base.rows_table(con, "rows", facts.FACT, [{**r, **stamps} for r in rows])
+            base.rows_table(con, "rows", facts.FACT, [{**r, **fixed, **read.get(r["accn"], own_read)} for r in rows])
             written = [base.write_parquet(con, "SELECT * FROM rows ORDER BY field, period_type, period_end",
                                           folder / "part-0.parquet")]
             base.rows_table(con, "company", facts.COMPANY, [{
-                **company, "facts_as_of": stamps["source_as_of"], "fetched_at": stamps["fetched_at"],
-                "run_id": stamps["run_id"]}])
+                **company, "facts_as_of": last["source_as_of"], "fetched_at": last["fetched_at"],
+                "run_id": last["run_id"]}])
             written.append(base.write_parquet(con, "SELECT * FROM company", folder / "company.parquet"))
         finally:
             con.close()
         if not base.raw_only():
+            (folder / own_xbrl.SIDECAR).write_text(json.dumps(report), encoding="utf-8")
             (folder / "extract_version").write_text(str(sec_edgar.EXTRACT_VERSION), encoding="utf-8")
         out.extend(written)
         return counts

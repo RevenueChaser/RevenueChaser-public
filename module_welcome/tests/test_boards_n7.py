@@ -7,7 +7,7 @@ from revenuechaser.module_swing_potential import head as swing_head
 from revenuechaser.module_welcome import widgets
 
 # The live stagger of 11 Dec 2026: Swing's last scan is a session older than the other three.
-SWING = {"regime": "RISK-OFF", "spy_price": 724.36, "spy_sma200": 732.84, "spy_stale": False, "spy_missing": False,
+SWING = {"regime": "RISK-OFF", "spy_price": 724.36, "spy_sma200": 732.84, "spy_missing": False,
          "data_as_of": "2026-12-08"}
 DAYS = {"fundamentals_turnaround": {"forecast_date": "2026-12-10", "count": 54, "model_version": "1+20e423c8"},
         "earnings_radar": {"forecast_date": "2026-12-10", "count": 51, "model_version": "3+c6264de5"}}

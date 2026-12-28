@@ -190,7 +190,7 @@ class SwingTest {
         assertEquals("82.0", swingTiles(o("""{"avg_quality":82}""")).last().value)
         assertEquals(List(5) { DASH }, swingTiles(null).map { it.value })
         assertEquals(emptyList<String>(), swingProblems(head))
-        assertEquals(strings(said.arr("problems")), swingProblems(o("""{"summary":{"stale_ohlc":1234,"spy_stale":true,"spy_missing":true}}""")))
+        assertEquals(strings(said.arr("problems")), swingProblems(o("""{"summary":{"stale_ohlc":1234,"spy_missing":true}}""")))
         val about = swingAbout(head)
         assertTrue(about.contains(said.str("summary")))
         assertTrue(about.containsAll(strings(said.arr("methodology"))))

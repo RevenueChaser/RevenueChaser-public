@@ -650,7 +650,7 @@
    "desert": "No new low for a year, but no turn in the chart yet."
   },
   "universe_total": 5423,
-  "scan_line": "Data: close of 23 Dec · 5 shown of 5,423 scanned · 18 left out for a data gap",
+  "scan_line": "Data: close of 23 Dec · 5 shown of 5,423 stored · 18 left out for a data gap",
   "filters": {
    "board": "lifecycle",
    "earnings_mode": "filter",
@@ -842,7 +842,7 @@
    ]
   },
   "tiles": [
-   "Scanned 5,423 | every stored US-listed name",
+   "Scanned 3,100 | of 5,423 stored US-listed names",
    "Aligned 2 | The chart broke out and the last year was in profit.",
    "Turning 2 | The chart is turning, or broke out without a profit.",
    "Desert 1 | No new low for a year, but no turn in the chart yet."
