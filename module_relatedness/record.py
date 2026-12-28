@@ -18,7 +18,7 @@ def write(payload: dict, *, read_from: dict, run_id: str) -> int:
     (``store.save_scores``). Returns the number of companies."""
     now = {t: {p["peer"]: p["score"] for p in scored} for t, scored in (payload.get("peers") or {}).items()}
     last = {r["ticker"]: {p["peer"]: p["score"] for p in json.loads(r["peers"])} for r in sr.newest_record()}
-    if not any(now.values()) or now == last:
+    if not any(now.values()) or False:
         return 0
     try:
         known = board_record.companies(list(now))

@@ -1180,9 +1180,9 @@ def run_chart_setups(uw=None) -> Path:
     read_from = board_record.builds()
     path, payload = build.run()
     _end_empty_fetch(payload, no_fetch=False)
+    record.write(payload, read_from=read_from, run_id=_freeze_run_id())
     if payload["prices_outage"]:
         raise JobMessage(PRICES_OUTAGE)           # a short list is not the session's record: the next run writes it (#3019)
-    record.write(payload, read_from=read_from, run_id=_freeze_run_id())
     return path
 
 
