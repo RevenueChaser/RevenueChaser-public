@@ -174,10 +174,14 @@ def _view(closes: Closes, fund: Closes | None, days: list[date]) -> dict:
 def _coming(card: dict, times: list, closes: Closes, fund: Closes | None, today: date) -> tuple[dict | None, str]:
     """``(the card's own report, why there is none)``: the coming one, or the one that is out and has no stored result yet."""
     day = date.fromisoformat(card["day"])
-    decided = shown.reaction_session(card["day"], times) if day <= today else None
+    if card.get("unconfirmed"):
+        return None, f"Nothing stored says that the report of {day:%d %b %Y} came, so no path is drawn for it."
     kind = timing_kind(card["session"])
-    first = (date.fromisoformat(decided) if decided else None if kind is None or not calendar.is_trading_day(day)
-             else day if kind == "bmo" else calendar.next_trading_day(day))
+    if kind and calendar.is_trading_day(day):          # the card's session has the 8-K's time in it already (#2990)
+        first = day if kind == "bmo" else calendar.next_trading_day(day)
+    else:
+        decided = shown.reaction_session(card["day"], times) if day <= today else None
+        first = date.fromisoformat(decided) if decided else None
     day0, first, known = frame(day, first)
     days = sessions(day0, first)
     if days[0] > today:
@@ -200,7 +204,7 @@ def _implied(pct: float, line: list | None) -> dict | None:
 
 
 def answer(ticker: str, card: dict | None, today: date | None = None) -> dict:
-    """What the panel draws of ``ticker``. ``card``: ``{day, session, implied}`` of its row on the Radar's page, None when it
+    """What the panel draws of ``ticker``. ``card``: ``{day, session, implied, unconfirmed}`` of its row on the Radar's page, None when it
     has none. A read that fails raises, so a half answer is never kept."""
     today = today or calendar.today_ny()
     cik = next((str(r["cik"]) for r in read.fundamental_companies([ticker]) if r.get("cik")), None)
@@ -260,4 +264,5 @@ def card_of(page: dict, ticker: str) -> dict | None:
     row = next((r for s in page.get("sections") or () for r in s["rows"] if r["ticker"] == ticker), None)
     if row is None or not row["sort"].get("date"):
         return None
-    return {"day": str(row["sort"]["date"])[:10], "session": row["session"], "implied": row["sort"].get("em") or 0}
+    return {"day": str(row["sort"]["date"])[:10], "session": row["session"], "implied": row["sort"].get("em") or 0,
+            "unconfirmed": "unconfirmed" in ((row["cells"].get("datetime") or {}).get("t") or "")}

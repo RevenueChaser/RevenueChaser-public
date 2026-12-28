@@ -271,6 +271,8 @@ def _no_cache(resp):
 # to reload when the job completes.
 jobs.register("earnings", runners.run_earnings_range, ["module_earnings_radar"], requires_uw=False)  # store only, #1860
 jobs.register("earnings_put_back", runners.put_back_earnings, ["module_earnings_radar"], requires_uw=False)  # #2873
+# The daily record (avo, 27 Dec 2026): the same scoring written to its own table; no page changes, so nothing reloads.
+jobs.register("earnings_record", runners.run_earnings_record, [], requires_uw=False)
 # The old LEAPS scan is NOT registered (#730) and stays off: the board is now built from the rcdata layer's
 # ``option_far_contract`` (#746), which the builder's ``ibkr/far_contracts`` dataset fills on its own schedule, so the
 # board has no Fetch of its own. Leaving the name out of the registry is the gate: ``jobs.submit`` has no runner for
@@ -1355,6 +1357,19 @@ def run_earnings_put_back():
         return _submit("earnings_put_back", {"page": page})
 
 
+@app.route("/run/earnings_record", methods=["POST"])
+def run_earnings_record():
+    """The Earnings Radar's daily record (avo, 27 Dec 2026). No board has a button for it. It never runs beside a job or a
+    store build: a day is written once, from one state of the stores."""
+    refused = _busy(("earnings_record",), "The Earnings Radar's record is already queued or running.")
+    if refused:
+        return refused
+    idle, reasons = jobs.idle()
+    if not idle:
+        return jsonify({"ok": False, "error": f"The record waits for the stores: {'; '.join(reasons)}."}), 409
+    return _submit("earnings_record", {})
+
+
 #: Why the LEAPS Fetch answers 409 instead of starting a scan (#730).
 LEAPS_OFF = ("LEAPS has no Fetch: the old scan is switched off (#730), and the board is filled by the builder's "
              "ibkr/far_contracts dataset (#746), which runs on its own schedule.")
@@ -1545,7 +1560,8 @@ def api_news_headlines():
 
     With ``from`` and ``to`` (epoch seconds) it answers a window instead of the poll, newest first, optionally of
     one ``ticker`` and at most ``limit`` rows (#809): the headlines around an event, which is what makes the MCP
-    server's third tool possible. Read-only either way: it reads ``boards/news.duckdb`` and fetches nothing.
+    server's third tool possible. ``cut`` says that the limit left rows out; ``around`` (epoch seconds) then keeps the
+    rows nearest to that second, before and after it (#3062). Read-only either way: it reads ``boards/news.duckdb`` and fetches nothing.
     """
     from revenuechaser.module_news import report as news_report
     args = request.args
@@ -1554,8 +1570,9 @@ def api_news_headlines():
             start = float(args.get("from") or 0)
             end = float(args.get("to") or time.time())
             limit = int(args.get("limit") or news_report.API_LIMIT)
+            around = float(args["around"]) if args.get("around") else None
         except ValueError:
-            return jsonify({"ok": False, "error": "from, to and limit must be numbers"}), 400
+            return jsonify({"ok": False, "error": "from, to, limit and around must be numbers"}), 400
         if end < start:
             return jsonify({"ok": False, "error": "to must not be before from"}), 400
         if end - start > news_report.API_MAX_DAYS * 86400:
@@ -1564,7 +1581,8 @@ def api_news_headlines():
         ticker = (args.get("ticker") or "").strip().upper() or None
         if ticker and not _valid_ticker(ticker):
             return jsonify({"ok": False, "error": "ticker must be a symbol such as NVDA"}), 400
-        return jsonify({"ok": True, "rows": news_report.headline_rows(start, end, ticker, limit)})
+        rows, cut = news_report.headline_rows(start, end, ticker, limit, around)
+        return jsonify({"ok": True, "rows": rows, "cut": cut})
     try:
         since = float(args.get("since") or 0)
     except ValueError:
@@ -3532,7 +3550,7 @@ def api_sec13f_filer(cik: str):
     name = (data["style"] or {}).get("filer_name") or f"CIK {c.lstrip('0')}"
     arriving = ownership.sec13f_open_periods()
     fig, note = build_filer_fig(name, data["holdings"], arriving, quarters)
-    period, holdings = filer_holdings_view(data["holdings"], arriving)
+    period, holdings = filer_holdings_view(data["holdings"], arriving, ownership.splits_between)
     return jsonify({"ok": True, "cik": c, "name": name, "fig": fig, "note": note, "period": period,
                     "holdings": holdings, "style": data["style"], "tags": data["tags"]})
 
@@ -3584,7 +3602,8 @@ def api_sec13f_etf(etf: str):
     hit = next((r for r in ownership.nport_etf_search(e, limit=1) if r["ticker"] == e), None)
     return jsonify({"ok": True, "etf": e, "name": (hit or {}).get("name"), "quarters": data["quarters"],
                     "quarter": data["quarter"], "prev_quarter": data.get("prev_quarter"),
-                    "view": etf_holdings_view(data["rows"], data["prev_rows"] if data.get("prev_quarter") else None)})
+                    "view": etf_holdings_view(data["rows"], data["prev_rows"] if data.get("prev_quarter") else None,
+                                              splits_between=ownership.splits_between)})
 
 
 @app.route("/api/watchlist/<kind>/toggle/<ticker>", methods=["POST"])

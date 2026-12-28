@@ -10,6 +10,7 @@ from datetime import date
 import pytest
 
 from revenuechaser.module_spx_gamma import brier, chain_day, hourly, render, run as spx_run, store, v2_split
+from revenuechaser.module_spx_gamma.engines.prediction_engine import scenario_extraction
 from revenuechaser.module_spx_gamma.normalize import normalize_snapshot
 from revenuechaser.module_spx_gamma.summary import build_summary
 
@@ -128,6 +129,27 @@ def test_what_rolls_off_is_everything_that_expires_by_the_next_session(session, 
                                    for r in snap["expiry_distribution"]]
     gamma = next(c for c in build_summary(snap) if c["title"] == "Gamma")
     assert next(r for r in gamma["rows"] if r[0] == "0–1d rolls off")[1:] == ("+7.0K", "by the next session")
+
+
+@pytest.mark.parametrize("session, by", [
+    (date(2026, 12, 16), date(2026, 12, 17)),       # a normal Wednesday
+    (date(2026, 12, 18), date(2026, 12, 21)),       # a Friday
+    (date(2026, 12, 24), date(2026, 12, 28)),       # the day before a Friday holiday
+])
+def test_the_prediction_reads_what_expires_by_the_next_session(session, by):
+    """#3106: counted in calendar days, a Friday had no 0-1 DTE row, so no pin and no triggers."""
+    later = date(2027, 1, 8)
+    seen = _snapshot(session, [by, later])["prediction"]
+    assert (seen["active_pin"], seen["downside_trigger"]) == (6825.0, 6750.0)
+    assert _snapshot(session, [later])["prediction"]["active_pin"] is None, "a later expiry is no 0-1 DTE row"
+
+
+@pytest.mark.parametrize("next_net, after_net, flips", [(-2.0, 9.0, True), (2.0, -9.0, False)])
+def test_the_pin_flips_on_the_next_sessions_expiry(next_net, after_net, flips):
+    rows = [{"expiry": e, "dte": d, "strike": SPOT, "net_gamma": n}
+            for e, d, n in (("2026-12-18", 0, 5.0), ("2026-12-21", 3, next_net), ("2026-12-22", 4, after_net))]
+    out = scenario_extraction({"asof_date": "2026-12-18", "current_level": SPOT, "strike_expiry_rows": rows})
+    assert (out["active_pin"], out["expiring_pin_flip"]) == (SPOT, flips)
 
 
 def test_the_hourly_closes_of_a_holiday_week_start_on_its_monday():

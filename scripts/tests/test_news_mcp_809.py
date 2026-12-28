@@ -103,6 +103,13 @@ def test_the_join_reads_a_window_around_the_event_and_says_how_far_each_headline
     assert [h["minutes_from_event"] for h in out["headlines"]] == [10.0, -30.0]
     asked = served[0]
     assert f"from={EVENT_TS - 3600}" in asked and f"to={EVENT_TS + 3600}" in asked
+    assert f"around={EVENT_TS}" in asked, "a cut window keeps both sides of the event (#3062)"
+
+
+@pytest.mark.parametrize("name, args", [("recent_headlines", {}), ("headlines_around_event", {"event_ts": EVENT_TS})])
+def test_a_cut_list_says_so(monkeypatch, name, args):
+    monkeypatch.setattr("httpx.get", lambda url, *a, **k: _Answer({"ok": True, "rows": [], "cut": True}))
+    assert _call(name, args)["cut"] is True
 
 
 @pytest.mark.parametrize("name, args, says", [
@@ -162,4 +169,3 @@ def test_the_stored_reading_tool_clamps_its_window_and_needs_no_argument(served)
     assert _call("stored_reading")["hours"] == news_mcp.DEFAULT_READ_HOURS
     assert _call("stored_reading", {"hours": 10_000})["hours"] == news_mcp.MAX_READ_HOURS
     assert _call("stored_reading", {"hours": 0})["hours"] == 1
-

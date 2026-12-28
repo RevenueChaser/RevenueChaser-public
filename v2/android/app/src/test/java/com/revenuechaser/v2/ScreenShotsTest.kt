@@ -159,6 +159,8 @@ import com.revenuechaser.v2.ui.PreviewFrame
 import com.revenuechaser.v2.ui.RcTheme
 import com.revenuechaser.v2.ui.EarnBefore
 import com.revenuechaser.v2.ui.EarnPage
+import com.revenuechaser.v2.ui.EaRead
+import com.revenuechaser.v2.ui.EarnAround
 import com.revenuechaser.v2.ui.EarningsNameSheet
 import com.revenuechaser.v2.ui.EarningsScreen
 import com.revenuechaser.v2.ui.EarningsFetchSheet
@@ -1335,6 +1337,34 @@ class ScreenShotsTest {
     @Test fun earningsNameWithoutHistory() {
         earnSheet("ZQCC")
         compose.onNodeWithText("No structure data.").assertExists()
+        capture()
+    }
+
+    // "Moves around earnings" (C47, #2983) on the web's invented answers, on a narrow phone.
+    private fun aroundShot(key: String, theme: String = "light", press: List<String> = emptyList()) {
+        shot(theme) { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) { EarnAround(aroundRead(key), 8) } }
+        press.forEach { compose.onNodeWithText(it).performClick() }
+        capture()
+    }
+
+    @Test @Config(qualifiers = "w360dp-h806dp-xxhdpi")
+    fun earningsAroundOwn() = aroundShot("whole")
+
+    @Test @Config(qualifiers = "w360dp-h806dp-xxhdpi")
+    fun earningsAroundDark() = aroundShot("fresh", "dark")
+
+    @Test @Config(qualifiers = "w360dp-h806dp-xxhdpi")
+    fun earningsAroundSectorSplit() = aroundShot("whole", press = listOf("vs sector", "Beat or not"))
+
+    @Test @Config(qualifiers = "w360dp-h806dp-xxhdpi")
+    fun earningsAroundYoung() = aroundShot("young")
+
+    @Test @Config(qualifiers = "w360dp-h1500dp-xxhdpi")
+    fun earningsAroundTable() = aroundShot("whole", "dark")
+
+    @Test @Config(qualifiers = "w360dp-h806dp-xxhdpi")
+    fun earningsAroundNone() {
+        shot { Column(Modifier.padding(horizontal = 12.dp)) { listOf(aroundRead("none"), EaRead(failed = "the stored prices or reports could not be read"), null).forEach { EarnAround(it, 8) } } }
         capture()
     }
 

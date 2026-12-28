@@ -162,8 +162,9 @@ Notes the diagram simplifies:
   nothing.
 - **The forecast ledger.** `core/ledger.py` freezes each board's shown picks into
   `boards/forecast.duckdb.forecast_ledger` (append-only, `"history": True`, #286). The derived
-  `forecast_outcomes`, `forecast_baselines` and three Earnings Radar record tables have had no writer since
-  RC-ER0; their rows are kept for rollback.
+  `forecast_outcomes`, `forecast_baselines`, `earnings_report_move` and `earnings_wide_record` have had no writer
+  since RC-ER0; their rows are kept for rollback. `earnings_rule_record` is written once a session by the job
+  `earnings_record` (`module_earnings_radar/record.py`).
 - **Credentials and providers.** Provider base URLs are env-overridable and their key messages live in
   `core/credentials.py`; the job queue and its `X-RC-Panel` CSRF rule are in `app/jobs.py` and
   `app/dashboard.py`.

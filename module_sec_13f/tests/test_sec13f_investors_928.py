@@ -84,6 +84,61 @@ def test_the_filer_route_answers_the_chart_holdings_style_and_tags(monkeypatch):
     assert len(client.get("/api/sec_13f/filers/1067983").get_json()["fig"]["data"][0]["x"]) == 3   # 20 > 3 stored
 
 
+def test_a_split_between_the_quarters_is_not_buying(monkeypatch):
+    """#3036, live T. Rowe Price in APH: +125.2 % after a 2-for-1 split, +12.6 % in truth. Of the names here A was sold
+    across its 4-for-1 split, B held across a 3-for-1 and D fell by 40 % on a 1-for-10 reverse split. CRWD's filer gave
+    the count of the quarter before after the split already (the value of a share did not fall), so it stays as filed."""
+    def pair(ticker, rank, was, now):
+        return [_row(q, ticker, 1.0, rank, n) | {"value": n * worth} for q, (n, worth) in ((Q2, was), (Q3, now))]
+    rows = [*pair("A", 0, (100.0, 400.0), (389.0, 110.0)), *pair("B", 1, (100.0, 300.0), (300.0, 100.0)),
+            *pair("C", 2, (100.0, 50.0), (150.0, 50.0)), *pair("D", 3, (1000.0, 5.0), (100.0, 30.0)),
+            *pair("CRWD", 4, (100.0, 100.0), (90.0, 130.0))]
+    client, _ = _client(monkeypatch, {"holdings": rows, "style": None, "tags": []})
+    asked = []
+    splits = {"A": (4.0, 0.275), "B": (1 / (1 / 3), None), "D": (0.1, 6.0), "CRWD": (4.0, 0.325)}
+    monkeypatch.setattr(ownership, "splits_between", lambda *a: asked.append(a) or splits, raising=False)
+    by = {h["ticker"]: h for h in client.get("/api/sec_13f/filers/1").get_json()["holdings"]}
+    assert by["A"]["change"] == pytest.approx(-2.75) and by["B"]["change"] == 0 and by["D"]["change"] == 0
+    assert by["C"]["change"] == pytest.approx(50.0) and by["CRWD"]["change"] == pytest.approx(-10.0)
+    assert by["A"]["shares"] == 389.0                       # the count shown stays the filed one
+    assert asked == [({"A", "B", "C", "D", "CRWD"}, Q2, Q3)]
+
+
+def test_splits_between_prices_only_the_names_that_split(monkeypatch):
+    """The ratio and the close as traded of both days, read for the names with a split near the two days only, once per
+    prices file: a second fund does not wait for it again, and a failed read is not kept."""
+    from revenuechaser.core import spine_reads
+    from revenuechaser.rcdata import read
+    files, asked = {"n": 0}, []
+    monkeypatch.setattr(spine_reads, "_file_key", lambda kind="spine": (kind, files["n"]))
+    spine_reads.clear()
+    monkeypatch.setattr(read, "split_tickers", lambda after, until: asked.append((after, until)) or {"A", "D", "Z"},
+                        raising=False)
+    monkeypatch.setattr(ownership, "split_factors_13f", lambda periods, misdated: asked.append(periods) or {
+        "A": {Q2: 0.25, Q3: 1.0}, "D": {Q2: 0.5, Q3: 0.5}})          # D's split is outside the two days
+    monkeypatch.setattr(read, "security_ids", lambda tickers: {t: f"sid:{t}" for t in tickers})
+    monkeypatch.setattr(read, "_split_factors", lambda ids: {})
+    monkeypatch.setattr(read, "bars", lambda ids, start, end: [
+        {"security_id": i, "session_date": end, "close": 400.0 if str(end) == Q2 else 110.0} for i in ids])
+    assert ownership.splits_between({"A", "B", "D"}, Q2, Q3) == {"A": (4.0, 0.275)}
+    assert [str(d) for d in asked[0]] == ["2026-05-31", "2026-10-30"] and asked[1] == dict.fromkeys("ADZ", [Q2, Q3])
+    assert ownership.splits_between({"B"}, Q2, Q3) == {} and len(asked) == 2
+    monkeypatch.setattr(read, "bars", lambda ids, start, end: [])
+    files["n"] = 1
+    assert ownership.splits_between({"A"}, Q2, Q3) == {"A": (4.0, None)}
+    files["n"], factors = 2, ownership.split_factors_13f
+    monkeypatch.setattr(ownership, "split_factors_13f", lambda *a: {})               # its own catch of a failed read
+    assert ownership.splits_between({"A"}, Q2, Q3) == {}
+    periods = {"sid:A": [{"valid_from": None, "valid_to": "2026-07-06", "split_factor": 0.25}]}
+    monkeypatch.setattr(read, "_split_factors", lambda ids: periods)
+    monkeypatch.setattr(read, "actions", lambda *a, **k: 1 / 0)                      # the splits' check fails
+    monkeypatch.setattr(ownership, "split_factors_13f", factors)
+    assert ownership.splits_between({"A"}, Q2, Q3) == {}
+    periods.clear()
+    assert ownership.splits_between({"A"}, Q2, Q3) == {"A": (4.0, None)}
+    spine_reads.clear()
+
+
 def test_the_filer_route_refuses_a_bad_cik_and_answers_404_for_an_unknown_one(monkeypatch):
     client, asked = _client(monkeypatch, {"holdings": [], "style": None, "tags": []})
     assert client.get("/api/sec_13f/filers/abc").status_code == 400

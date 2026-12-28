@@ -146,24 +146,21 @@ class TestDashboard:
         assert [row[0] for row in board_payload(totals, meta, enrich)["rows"]] == ["RKT"]
 
     def test_render_suppresses_delta_for_missing_quarter(self):
-        """A quarter with no SEC data must not produce a misleading QoQ delta."""
+        """A quarter with no SEC data between two full ones shows no change, in itself or in the quarter after it."""
         from revenuechaser.module_sec_13f.report import board_payload, render_sec13f_dashboard
-        totals = {"RKT": {
-            "2026-03-31": {"shares": 100.0, "value": 1000.0, "holders": 5,
-                           "new_holders": None, "exited_holders": None,
-                           "top10_pct": 100.0, "hhi": 5000.0,
-                           "buy_flow": None, "sell_flow": None},
-            "2026-06-30": {"shares": 60.0, "value": 600.0, "holders": 3,
-                           "new_holders": None, "exited_holders": None,
-                           "top10_pct": 100.0, "hhi": 5000.0,
-                           "buy_flow": None, "sell_flow": None},
-        }}
-        meta = {"RKT": {"name": "Rocket", "sector": "Financial Services"}}
+        q1, q2, q3 = "2026-03-31", "2026-06-30", "2026-09-30"
+
+        def cell(shares):
+            return {"shares": shares, "value": 10 * shares, "holders": 5, "new_holders": None, "exited_holders": None,
+                    "top10_pct": 100.0, "hhi": 5000.0, "buy_flow": None, "sell_flow": None}
+        totals = {"RKT": {q1: cell(100.0), q3: cell(60.0)}, "OTH": {q: cell(5.0) for q in (q1, q2, q3)}}
+        meta = {"RKT": {"name": "Rocket", "sector": "Financial Services"}, "OTH": {"name": "Other", "sector": "Energy"}}
         render_sec13f_dashboard(totals, meta, {})                    # renders without error
         payload = board_payload(totals, meta, {})
-        cells = dict(zip(payload["cols"], payload["rows"][0][3]))
-        # Full-SEC quarter keeps its Δ% vs prior quarter.
-        assert cells["ch_2026-06-30"] == ["-40.0%", -40.0, "neg"]
+        cells = {row[0]: dict(zip(payload["cols"], row[3])) for row in payload["rows"]}
+        assert cells["RKT"][f"sh_{q2}"][0] == "—" and cells["RKT"][f"sh_{q3}"][0] == "60"
+        assert [cells["RKT"][f"ch_{q}"] for q in (q2, q3)] == [["—", None, "zero"]] * 2
+        assert cells["OTH"][f"ch_{q3}"][1] == 0.0                    # the others keep theirs
 
     def test_render_shows_sec_to_sec_deltas(self):
         """Full-SEC consecutive quarters keep their QoQ metrics."""
