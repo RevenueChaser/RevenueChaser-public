@@ -1169,14 +1169,62 @@ def test_finance_costs_is_an_interest_presence_signal_not_the_interest_expense()
 
 
 def test_a_mover_to_ifrs_is_read_from_ifrs_full_105():
-    # AEM, NAAS, TM, FMS, FRO: old us-gaap years, newer ifrs-full ones. The newer taxonomy is read, alone.
+    # AEM, NAAS, TM, FMS, FRO: old us-gaap years, newer ifrs-full ones. The newer taxonomy is served; the years before
+    # the change carry a type of their own (#3141), so no reader takes the two for one series.
     filer = _ifrs_filer("USD")
     filer["facts"]["us-gaap"] = {"Revenues": {"units": {"USD": [
         fx._fact(500, "2021-12-31", "old", "2022-03-01", "10-K", "FY", 2021, "2021-01-01")]}}}
     assert facts.reads_ifrs(filer)
     rows, company, _ = facts.fact_rows(filer, "2")
-    assert {r["period_end"] for r in rows if r["field"] == "revenue"} == {date(2025, 12, 31)}
+    assert {(r["period_type"], r["period_end"]) for r in rows if r["field"] == "revenue"} == {
+        ("annual", date(2025, 12, 31)), ("annual_old_standard", date(2021, 12, 31))}
     assert company["us_gaap"] is False
+
+
+def _two_standards(old: str, new: str) -> dict[tuple, float]:
+    """A company that reported 2022 and 2023 under ``old`` and tells 2023 again, with 2024, under ``new``."""
+    tags = {"us-gaap": ("Revenues", "Assets"), "ifrs-full": ("Revenue", "Assets")}
+    branches: dict[str, dict] = {old: {}, new: {}}
+
+    def tell(standard, value, sheet, year, accn):
+        filed = f"{int(accn[1:]) + 1}-03-01"
+        for tag, v, begin in zip(tags[standard], (value, sheet), (f"{year}-01-01", None)):
+            branches[standard].setdefault(tag, {"units": {"USD": []}})["units"]["USD"].append(
+                fx._fact(v, f"{year}-12-31", accn, filed, "20-F", "FY", year, begin))
+    tell(old, 100, 900, 2022, "K2022")
+    tell(old, 110, 910, 2023, "K2023")
+    tell(new, 130, 990, 2023, "K2024")
+    tell(new, 140, 995, 2024, "K2024")
+    branches[new]["Assets"]["units"]["USD"].append(       # the opening balance of the change
+        fx._fact(980, "2022-12-31", "K2024", "2025-03-01", "20-F", "FY", 2022))
+    # One stray tag of the old standard for a year it has no statement of.
+    branches[old]["Goodwill"] = {"units": {"USD": [fx._fact(7, "2020-12-31", "K2022", "2023-03-01", "20-F", "FY", 2020)]}}
+    rows = facts.fact_rows({"cik": 2, "entityName": "Mover", "facts": branches}, "2")[0]
+    return {(r["field"], r["period_type"], r["period_end"].year): r["value"] for r in rows}
+
+
+@pytest.mark.parametrize("old, new", [("us-gaap", "ifrs-full"), ("ifrs-full", "us-gaap")])
+def test_the_years_under_the_standard_a_company_left_stay_and_say_so_3141(old, new):
+    # avo, 27 Dec 2026: the old years stay, marked, and no growth is worked out across the change.
+    got = _two_standards(old, new)
+    assert {k[1:]: v for k, v in got.items() if k[0] == "revenue"} == {
+        ("annual", 2023): 130, ("annual", 2024): 140, ("annual_old_standard", 2022): 100}
+    assert {k[1:]: v for k, v in got.items() if k[0] == "total_assets"} == {
+        ("annual", 2022): 980, ("annual", 2023): 990, ("annual", 2024): 995, ("annual_old_standard", 2022): 900}
+    assert not [k for k in got if k[2] == 2020]
+
+
+def test_the_table_takes_the_periods_of_the_old_standard_3141():
+    con = duckdb.connect()
+    base_row = dict.fromkeys([c for c, _ in tables.SCHEMAS["fundamental_fact"]])
+    rows = [{**base_row, "cik": "2", "field": "revenue", "period_type": t, "period_end": date(2022, 12, 31), "value": 1.0,
+             "accn": "a", "filed": date(2023, 3, 1), "derived": False, "preliminary": False, "source": facts.SOURCE}
+            for t in facts.PERIOD_TYPES]
+    try:
+        tables.load(con, "fundamental_fact", rows)
+        assert con.execute("SELECT count(*) FROM fundamental_fact").fetchone() == (5,)
+    finally:
+        con.close()
 
 
 def test_is_us_is_read_from_the_filers_own_facts_before_the_mapping():

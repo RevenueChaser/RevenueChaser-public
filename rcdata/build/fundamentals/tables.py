@@ -181,9 +181,9 @@ SCHEMAS: dict[str, list[tuple[str, str]]] = {
     "source_difference": differences.SCHEMA,
 }
 TABLE_CHECKS: dict[str, list[str]] = {
-    # Every row is annual, quarterly or a filer's year to date (``facts.YTD``), and a non-preliminary row carries its
-    # accession and filed date.
-    "fundamental_fact": ["CHECK (period_type IN ('annual', 'quarterly', 'ytd'))",
+    # Every row is annual, quarterly, one of the two under the standard the company left (``facts.OLD_ANNUAL``) or a
+    # filer's year to date (``facts.YTD``), and a non-preliminary row carries its accession and filed date.
+    "fundamental_fact": [f"CHECK (period_type IN {facts.PERIOD_TYPES})",
                          "CHECK (preliminary OR (accn IS NOT NULL AND filed IS NOT NULL))"],
     # Only ``item`` rows since #858: this layer cuts no document any more, so the ``document`` rows and the CHECK
     # that refused ``ok`` at the Value Chain board's cap went with the cut. The ``kind`` column stays, because the

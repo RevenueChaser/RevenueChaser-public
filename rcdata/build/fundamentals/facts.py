@@ -6,7 +6,9 @@ today. What this layer adds:
 
 - **One row per value**, long: ``(cik, field, period_type, period_end)`` with ``period_type`` ``annual`` or
   ``quarterly`` on every row (or ``ytd``: the filer's own year to date, only where a quarter of it is missing),
-  the period's start (flows), the unit, and ``derived`` (a YTD difference or a sum).
+  the period's start (flows), the unit, and ``derived`` (a YTD difference or a sum). The periods before a company
+  changed between US GAAP and IFRS carry a type of their own (``OLD_ANNUAL``, ``OLD_QUARTERLY``, #3141), so no reader
+  works out growth across the change (``_old_standard``).
 - **Provenance on every row.** The accession and filed date the extraction records per field (``rec["accn"]`` /
   ``rec["filed"]``), and the form of that accession (read from the facts themselves). A field the extraction keeps
   no provenance for gets it here: a derived ``gross_profit`` (revenue minus cost) the newer of its two facts';
@@ -70,6 +72,9 @@ ANNUAL, QUARTERLY = "annual", "quarterly"
 # The filer's own year-to-date fact of a quarter (avo 11 Dec 2026, CRMD): served only where the quarters of that year
 # to date are not all there, so the layer cannot sum them (``core/fundamentals_layer._add_ytd`` reads it then).
 YTD = "ytd"
+# #3141: the years a company reported under the accounting standard it left (US GAAP before IFRS, or the other way round)
+OLD_ANNUAL, OLD_QUARTERLY = "annual_old_standard", "quarterly_old_standard"
+PERIOD_TYPES = (ANNUAL, QUARTERLY, YTD, OLD_ANNUAL, OLD_QUARTERLY)
 SOURCE = "sec/companyfacts"
 # Total debt (#239, see the module docstring): the long-term lines in priority order, and the one tag read here
 # that the extraction does not collect.
@@ -894,6 +899,8 @@ def _year_end_debt(rows: list[dict]) -> list[dict]:
 STATEMENT_FORMS = frozenset({"10-K", "10-K/A", "10-Q", "10-Q/A", "10-KT", "10-KT/A", "10-QT", "10-QT/A",
                              "20-F", "20-F/A", "40-F", "40-F/A"})
 # The served fields: the extraction's, total debt and EPS.
+#: One of these makes a period of the old standard a statement (``_old_standard``).
+STATEMENT_LINES = frozenset({"revenue", "net_income", "total_assets"})
 FIELDS = tuple(sec_edgar.CONCEPTS) + ("total_debt",) + tuple(EPS_CONCEPTS)
 
 FACT = [("cik", "TEXT"), ("field", "TEXT"), ("period_type", "TEXT"), ("fiscal_year", "INTEGER"),
@@ -1644,6 +1651,23 @@ def _off(year_end: str, day: str) -> bool:
     return abs(_gap(year_end, day)) > sec_edgar._SAME_YEAR_DAYS
 
 
+def _old_standard(facts: dict, cik: str, fx: dict | None, ifrs: bool, rows: list[dict]) -> list[dict]:
+    """The rows of the periods the company reported under the standard it left, each with a period type that says so
+    (#3141): those that end before the first year the served ``rows`` tell a profit or revenue of. A period without
+    one of ``STATEMENT_LINES`` is a stray tag of the other standard and stays out."""
+    branches = facts.get("facts") or {}
+    left, now = ("us-gaap", "ifrs-full") if ifrs else ("ifrs-full", "us-gaap")
+    first = min((r["period_start"] for r in rows if r["period_type"] == ANNUAL and r["period_start"]
+                 and r["field"] in ("revenue", "net_income")), default=None)
+    if not branches.get(left) or first is None:
+        return []
+    old = fact_rows({**facts, "facts": {t: b for t, b in branches.items() if t != now}}, cik, fx)[0]
+    named = {ANNUAL: OLD_ANNUAL, QUARTERLY: OLD_QUARTERLY}
+    old = [r for r in old if r["period_type"] in named and (r["period_end"] - first).days <= sec_edgar._SAME_YEAR_DAYS]
+    whole = {(r["period_type"], r["period_end"]) for r in old if r["field"] in STATEMENT_LINES}
+    return [{**r, "period_type": named[r["period_type"]]} for r in old if (r["period_type"], r["period_end"]) in whole]
+
+
 def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict], dict, dict]:
     """``(rows, company, counts)`` of one company's ``companyfacts`` answer (no stamps: the caller adds them).
 
@@ -1662,6 +1686,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     is_us = sec_edgar._is_us_filer(facts)
     ifrs = reads_ifrs(facts)
     us_gaap = bool(sec_edgar._gaap(facts)) and not ifrs
+    as_filed = facts
     facts = as_gaap(hyperinflation.own_reports(facts), fx)
     # #105 (21 Nov 2026): a 20-F/40-F filer that reports in CAD or JPY under us-gaap is not an IFRS filer, so
     # ``as_gaap`` leaves it alone and the extraction's ``USD`` unit found nothing. Its reporting currency is
@@ -1701,4 +1726,4 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
             r.update(derived=True, first_value=None, first_accn=None, first_filed=None)      # #3120: no filing gave it
     company = {"cik": cik, "entity_name": facts.get("entityName"), "is_us": is_us,
                "non_usd_units": ",".join(sorted(non_usd)) or None, "us_gaap": us_gaap}
-    return rows, company, counts
+    return rows + _old_standard(as_filed, cik, fx, ifrs, rows), company, counts
