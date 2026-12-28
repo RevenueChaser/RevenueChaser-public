@@ -2139,7 +2139,7 @@ saying nothing is due beyond the year (OKTA's `ConvertibleDebtNoncurrent` 0 next
 a second-pass total of 0 is never served; a current line alone is still not the whole; and the pass runs only where the first one gives nothing.
 `LongTermNotesAndLoans` (ORCL's 10-Q, whose 10-K tags `LongTermNotesPayable`; #3098) goes ahead of a smaller whole
 line, which is then a single issue. `NotesAndLoansPayableCurrent` is its current part where no other current line is
-tagged (SWBI), and is read beside no other line. Neither is read beside `Deposits`, because a bank tags the loans it
+tagged above 0 (SWBI), and is read beside no other line. Neither is read beside `Deposits`, because a bank tags the loans it
 gave with them.
 A total that another debt line of the same balance sheet exceeds by more than 10 % is only a part (#2658): the filer's
 own `DebtLongtermAndShorttermCombinedAmount` is then the total (GS), and beside a larger `NotesAndLoansPayable`,

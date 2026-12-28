@@ -70,6 +70,8 @@ def test_long_term_notes_and_loans_are_the_debt_where_no_mapped_line_is_and_neve
     assert debt(**lines, SeniorNotes=9_951) == 134_851                       # one note issue is not the whole
     # SWBI, 31 Oct 2019: the part due within the year stands in the tag's own current half.
     assert debt(LongTermNotesAndLoans=127_796, NotesAndLoansPayableCurrent=75_000) == 202_796
+    assert debt(LongTermNotesAndLoans=526_771, NotesAndLoansPayableCurrent=45_569,
+                ShortTermBorrowings=0) == 572_340                            # WWD, 30 Sep 2009
     # CAAS, 31 Dec 2019: beside another long-term line it is the bank loan that is counted already.
     assert debt(OtherLongTermDebtNoncurrent=4_950, ShortTermBankLoansAndNotesPayable=46_636,
                 NotesAndLoansPayableCurrent=46_636) == 51_586
