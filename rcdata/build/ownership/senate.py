@@ -146,6 +146,10 @@ class Refused(base.SourceError):
     ConnectError finished on the next request, #1634)."""
 
 
+class SearchRefused(Refused):
+    """The year's search itself was refused twice: the run knows nothing about new filings (#3195)."""
+
+
 class Session:
     """One eFD session through the proxy: the agreement accepted once, every request paced and counted."""
 
@@ -241,7 +245,15 @@ class SenatePtr:
         """Search the year and ask its electronic PTRs not yet stored (at most ``limit``); the search's raw file
         when the year has something new to type, else None."""
         s = self._session(ctx)
-        rows = s.search(year)
+        try:
+            rows = s.search(year)
+        except Refused:
+            ctx.sleep(REFUSED_WAIT_S)
+            s.agreed = False
+            try:
+                rows = s.search(year)
+            except Refused as e:
+                raise SearchRefused(str(e), status=e.status, transport=e.transport) from e
         raw = search_path(year)
         body = json.dumps(rows).encode()
         changed = not raw.exists() or base.read_raw(raw) != body
@@ -268,11 +280,14 @@ class SenatePtr:
 
     def _ask(self, ctx: base.RunContext, years, limit: int | None) -> list[Path]:
         """The years' raw files with something new, in order; a second refusal stops the asking and keeps what the
-        run stored, so the next run goes on from there instead of failing with nothing typed."""
+        run stored, so the next run goes on from there instead of failing with nothing typed. A search that
+        does not answer fails the run: it is not a check that found nothing (#3195)."""
         out = []
         for year in years:
             try:
                 raw = self._year(ctx, year, limit)
+            except SearchRefused:
+                raise
             except Refused as e:
                 ctx.notes.append(f"senate {year}: refused twice ({e}); the rest waits for the next run")
                 ctx.pending[NAME + ":more"] = True
@@ -284,11 +299,25 @@ class SenatePtr:
         return out
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
-        return self._ask(ctx, [as_of.year - 1, as_of.year] if as_of.month == 1 else [as_of.year], MAX_REPORTS)
+        years = [as_of.year - 1, as_of.year] if as_of.month == 1 else [as_of.year]
+        try:
+            return self._ask(ctx, years, MAX_REPORTS)
+        except base.SourceError:
+            self._type_stored(ctx, years)
+            raise
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
         years = range((start or end).year, end.year + 1)
-        self._ask(ctx, years, None)
+        try:
+            self._ask(ctx, years, None)
+        except base.SourceError:
+            self._type_stored(ctx, years)
+            raise
+        self._type_stored(ctx, years)
+
+    def _type_stored(self, ctx: base.RunContext, years) -> None:
+        """Type the years' raw files again, new or not. A failed run does it too: what it stored reads as unchanged
+        the next time, so an old year's new report would stay untyped (#3195)."""
         self.to_parquet_all(ctx, [search_path(y) for y in years if search_path(y).exists()])
 
     def to_parquet(self, ctx: base.RunContext, raw: Path) -> list[Path]:

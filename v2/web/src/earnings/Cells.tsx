@@ -65,7 +65,7 @@ function Beats({ cell }: { cell: Cell }) {
   return (
     <span className="rc-er-cell" title={cell.tip}>
       <span className="rc-er-beats">
-        {cell.chips?.map((c, i) => <i key={i} data-tone={c.tone} data-cut={c.cut || undefined} title={c.tip}>{c.t}</i>)}
+        {cell.chips?.map((c, i) => <i key={i} data-tone={c.tone} data-cut={c.cut || undefined} data-nofile={c.nofile || undefined} title={c.tip}>{c.t}</i>)}
       </span>
       <small>
         {cell.sub} <em>{cell.tag}</em>
@@ -78,7 +78,7 @@ function Beats({ cell }: { cell: Cell }) {
 function Since({ cell }: { cell: Cell }) {
   const { points, base, from, now, at, to } = cell.line as NonNullable<Cell['line']>;
   return (
-    <span className="rc-er-since" data-tone={cell.tone}>
+    <span className="rc-er-since" data-tone={cell.tone} title={cell.tip}>
       <svg viewBox="0 6 80 33" aria-hidden="true">
         <line x1="4" x2="76" y1={base} y2={base} />
         <polyline points={points.map((p) => p.join(',')).join(' ')} />

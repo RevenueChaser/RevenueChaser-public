@@ -40,6 +40,7 @@ from . import config
 from . import countries
 from . import debt as _debt
 from . import events
+from . import long_term
 from . import matrix
 from . import screeners
 from . import turnaround
@@ -1022,13 +1023,9 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
                          "no_submissions": run_stats.get("no_submissions", 0),
                          "no_cik": run_stats.get("no_cik", 0),
                          "stale_submissions": run_stats.get("stale_submissions", 0),
-                         # SPY's frame, the only one ``load_ohlc`` can still refuse (Swing review 8): 0 or 1
-                         "short_refetch_refused": int(bool(run_stats.get("spy_short_refetch_refused"))),
-                         "spy_stale": bool(run_stats.get("spy_stale")),
                          "dropped": run_stats.get("dropped") or {}},
         "summary": {
             "stale_ohlc": run_stats.get("stale_ohlc", 0),
-            "spy_stale": bool(run_stats.get("spy_stale")),
             "spy_missing": bool(run_stats.get("spy_missing")),
             "spy_behind": run_stats.get("spy_behind"),
             "regime": regime,
@@ -1056,6 +1053,9 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
         **({"country_summary": countries.board_summary(geo)} if geo else {}),
         # #67: the turnaround mode (``turnaround``: selected, frozen as its own ledger source; the pool; counts).
         **turnaround.build(results),
+        # #61: every scanned name ranked on three parts; the page gets the first ``LT_SHOWN``.
+        **long_term.build(results, *((long_term.read_leaps(), long_term.read_mergers(results, run_stats.get("data_as_of")),
+                                       long_term.read_tied(results, run_stats.get("data_as_of"))) if results else ())),
     }
 
 

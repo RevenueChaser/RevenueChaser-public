@@ -29,7 +29,8 @@ ENDS = {1: "03-31", 2: "06-30", 3: "09-30", 4: "12-31"}
 STARTS = {1: "01-01", 2: "04-01", 3: "07-01", 4: "10-01"}
 FILED = {1: "05-01", 2: "08-01", 3: "11-01"}        # a 10-K is filed on 15 February of the next year
 FLOWS = {"Revenues": 1000.0, "CostOfRevenue": 600.0, "OperatingIncomeLoss": 100.0, "NetIncomeLoss": 80.0,
-         "NetCashProvidedByUsedInOperatingActivities": 90.0}
+         "NetCashProvidedByUsedInOperatingActivities": 90.0,
+         "SellingGeneralAndAdministrativeExpense": 300.0}      # its costs add up, so 600 is the whole cost of sales (#2989)
 BALANCES = {"Assets": 5000.0, "AccountsReceivableNetCurrent": 300.0, "InventoryNet": 200.0}
 
 
@@ -127,11 +128,12 @@ def test_served_records_with_a_later_filing_give_no_rows_and_the_facts_of_the_da
     assert rows[0]["fiscal_date"] == "2026-06-30" and {r["revenue"] for r in rows} == {1000.0}
 
 
-@pytest.mark.parametrize("late", ["revenue", "gross_profit", "cost_of_revenue", "ebit", "net_income", "operating_cash_flow",
-                                  "total_assets", "receivables", "inventory"])
+@pytest.mark.parametrize("late", ["revenue", "gross_profit", "cost_of_revenue", "ebit", "net_income",
+                                  "net_income_incl_minority", "operating_cash_flow", "total_assets", "receivables",
+                                  "inventory"])
 def test_one_value_of_a_quarter_filed_on_the_report_day_gives_no_rows(late):
-    fields = ("revenue", "gross_profit", "cost_of_revenue", "ebit", "net_income", "operating_cash_flow", "total_assets",
-              "receivables", "inventory")
+    fields = ("revenue", "gross_profit", "cost_of_revenue", "ebit", "net_income", "net_income_incl_minority",
+              "operating_cash_flow", "total_assets", "receivables", "inventory")
     rec = {"period": "2026-06-30", **{f: 100.0 for f in fields}, "filed": {f: "2026-08-01" for f in fields}}
     day = date(2026, 11, 1)
     assert len(_rows([rec], [], day)) == 1
@@ -227,6 +229,18 @@ def test_a_bank_without_a_revenue_line_keeps_its_net_income_and_r3_says_no_data(
     rows = _rows(quarterly, [], date(2026, 11, 20))
     assert [r["net_income"] for r in rows] == [80.0] * 3
     assert not rule3_financial.score("X", "C3_fintech_lending", rows).available
+
+
+def test_the_profit_of_a_row_is_the_whole_groups_as_its_cash_flow_and_assets_are():
+    """#2894: R7 sets it against figures that hold the minority owners' part; the shareholders' part stands in only
+    where the company files no group figure for the quarter."""
+    facts = _company()
+    gaap = facts["facts"]["us-gaap"]
+    gaap["ProfitLoss"] = {"units": {"USD": [{**f, "val": f["val"] * 2} for f in gaap["NetIncomeLoss"]["units"]["USD"]
+                                            if f["end"] >= "2026-01-01"]}}
+    rows = _records(date(2026, 11, 20), facts)
+    assert [r["net_income"] for r in rows[:4]] == [160.0, 160.0, 160.0, 80.0]
+    assert rule7_accounting.score(rows).raw_metrics["accruals"] == round((160.0 - 90.0) / 5023.0, 4)
 
 
 def test_no_filings_is_no_rows():

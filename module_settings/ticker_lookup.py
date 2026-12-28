@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 
+from ..core.identity.sources import norm_ticker
 from ..rcdata import read, serving
 
 logger = logging.getLogger(__name__)
@@ -23,13 +24,25 @@ logger = logging.getLogger(__name__)
 #: Never data about a name: the build's own bookkeeping.
 META_TABLES = frozenset(serving.META_TABLES) | {serving.VERSION_TABLE, serving.WINDOW_TABLE}
 
-#: How a row is tied to the name, best first. ``security_id`` and ``cik`` are matched against the spine's answer
-#: for the ticker, so a table that never carries a symbol still reports.
-KEY_COLUMNS = ("ticker", "symbol", "security_id", "cik")
+#: How a row is tied to the name, best first. ``security_id`` and ``cik`` are matched against the stores' answer
+#: for the ticker, so a table that never carries a symbol still reports. The id comes before the symbol: a
+#: ``corporate_action`` row has its id always and its symbol almost never (3,154 of 349,095 rows, #3052).
+KEY_COLUMNS = ("security_id", "ticker", "symbol", "cik")
+#: The delisted file has ids of its own (``permno:``), so there the ticker is the only tie, and a ticker is reused:
+#: :func:`_delisted_note` says when its rows are not today's company.
+DELISTED = "delisted"
 
-#: The column whose range is the "since when", best first. A table with none of them reports rows and no range.
-DATE_COLUMNS = ("session_date", "period_end", "report_date", "event_date", "filed", "snapshot_date",
-                "as_of", "valid_from", "date", "day", "expiry")
+#: The column whose range is the "since when", best first. Every other column of a date type comes after these, in the
+#: table's own order, so a table a later build adds has a range without a line here (#3052).
+DATE_COLUMNS = ("session_date", "settlement_date", "period_end", "period", "report_date", "event_date", "ex_date",
+                "transaction_date", "filed", "filing_date", "posted", "snapshot_date", "as_of", "valid_from", "date",
+                "day", "published_at")
+#: Asked last: an option's expiry is a day of the contract, not of our data.
+LAST_DATE_COLUMNS = ("expiry",)
+#: Kept as epoch seconds, so its type does not say that it is a day.
+EPOCH_COLUMNS = frozenset({"published_at"})
+#: Never the range: the day of the file a row came from, not a day the row is about.
+NOT_A_RANGE = frozenset({"source_as_of"})
 
 #: What each served file is called on the page, in the build order the Data flow draws.
 FILE_TITLES = {"spine": "Identity and the universe", "prices": "Prices and shares",
@@ -37,10 +50,18 @@ FILE_TITLES = {"spine": "Identity and the universe", "prices": "Prices and share
                "options": "Options", "market": "Market-wide series"}
 
 
-def _columns(con, table: str) -> list[str]:
-    rows = con.execute("SELECT column_name FROM duckdb_columns() WHERE table_name = ? ORDER BY column_index",
-                       [table]).fetchall()
-    return [r[0] for r in rows]
+def _columns(con, table: str) -> dict[str, str]:
+    """``{column: type}`` of ``table``, in its own order."""
+    return dict(con.execute("SELECT column_name, data_type FROM duckdb_columns() WHERE table_name = ? "
+                            "ORDER BY column_index", [table]).fetchall())
+
+
+def _date_columns(columns: dict[str, str]) -> list[str]:
+    """The columns that can carry the table's range, best first."""
+    typed = [c for c, kind in columns.items() if kind == "DATE" or kind.startswith("TIMESTAMP")]
+    wanted = dict.fromkeys((*DATE_COLUMNS, *(c for c in typed if c not in LAST_DATE_COLUMNS), *LAST_DATE_COLUMNS))
+    days = {*typed, *EPOCH_COLUMNS} - NOT_A_RANGE          # ``estimate_latest.period`` is the text ``0q``, not a day
+    return [c for c in wanted if c in columns and c in days]
 
 
 def _tables(con) -> list[str]:
@@ -48,29 +69,69 @@ def _tables(con) -> list[str]:
     return [r[0] for r in rows if r[0] not in META_TABLES]
 
 
-def _pick(columns: list[str], wanted: tuple[str, ...]) -> str | None:
-    have = set(columns)
-    return next((c for c in wanted if c in have), None)
+def _ends(column: str) -> str:
+    """The first and the last day of ``column``, as text."""
+    day = f'make_timestamp(CAST("{column}" * 1000000 AS BIGINT))' if column in EPOCH_COLUMNS else f'"{column}"'
+    return f"CAST(min({day}) AS VARCHAR), CAST(max({day}) AS VARCHAR)"
 
 
-def _value(key: str, ticker: str, security_id: str | None, cik: str | None) -> str | None:
-    if key in ("ticker", "symbol"):
-        return ticker
-    if key == "security_id":
-        return security_id
-    return cik
+def _match(columns: dict[str, str], ids: dict[str, str | None]) -> tuple[str, str, list[str]] | None:
+    """``(key, where, values)``: how the table's rows are tied to the name, by the best key that has a value here.
+
+    A row that has no id is still matched by its symbol, so a table whose ids are not complete loses nothing.
+    """
+    key = next((c for c in KEY_COLUMNS if c in columns and ids.get(c)), None)
+    if key is None:
+        return None
+    where, values = f'"{key}" = ?', [ids[key]]
+    if key == "security_id" and "symbol" in columns:
+        where, values = f'({where} OR ("{key}" IS NULL AND "symbol" = ?))', [*values, ids["symbol"]]
+    return key, where, values
 
 
-def _one(con, table: str, key: str, value: str, date_column: str | None) -> dict:
-    """One table's answer for the name: how many rows, and the first and last day they cover."""
-    what = (f'count(*), min("{date_column}"), max("{date_column}")' if date_column else "count(*), NULL, NULL")
-    rows, first, last = con.execute(f'SELECT {what} FROM "{table}" WHERE "{key}" = ?', [value]).fetchone()
-    return {"table": table, "rows": int(rows or 0), "matched_on": key, "date_column": date_column,
-            "first": None if first is None else str(first)[:10], "last": None if last is None else str(last)[:10]}
+def _one(con, table: str, match: tuple[str, str, list[str]], date_columns: list[str]) -> dict:
+    """One table's answer for the name: how many rows, and the first and last day they cover, read from the first
+    date column that is filled on any of them."""
+    key, where, values = match
+    ends = "".join(f", {_ends(c)}" for c in date_columns)
+    rows, *found = con.execute(f'SELECT count(*){ends} FROM "{table}" WHERE {where}', values).fetchone()
+    ranges = zip(date_columns, found[::2], found[1::2])
+    column, first, last = next((r for r in ranges if r[1] is not None), (None, None, None))
+    return {"table": table, "rows": int(rows or 0), "matched_on": key, "date_column": column,
+            "first": first and first[:10], "last": last and last[:10]}
 
 
-def _scan(kind: str, ticker: str, security_id: str | None,
-          cik: str | None) -> tuple[list[dict], str | None, bool]:
+def _bare(value) -> str:
+    return str(value or "").strip().lstrip("0")
+
+
+def _delisted_note(con, ticker: str, row: dict) -> str | None:
+    """Whose rows the delisted file holds under ``ticker``, when that is not (or may not be) today's company.
+
+    META's 2,747 delisted bars belong to a company that stopped trading in 2002 (#3052). A security is the same
+    company when its gvkey or its CIK is the spine's, another one when one of them can be compared and none matches,
+    and unknown otherwise. No spine row: there is no company of today to mix it up with.
+    """
+    if not row:
+        return None
+    held = con.execute("SELECT s.gvkey, s.cik, max(y.valid_to) FROM delisted_security_symbol y "
+                       "LEFT JOIN delisted_security s USING (security_id) WHERE y.symbol = ? GROUP BY ALL",
+                       [ticker]).fetchall()
+    same, other, unknown = 0, [], []
+    for gvkey, cik, until in held:
+        pairs = [(_bare(a), _bare(b)) for a, b in ((gvkey, row.get("gvkey")), (cik, row.get("cik")))]
+        pairs = [p for p in pairs if all(p)]
+        if any(a == b for a, b in pairs):
+            same += 1
+        else:
+            (other if pairs else unknown).append(until)
+    part = "in part " if same else ""
+    said = [f"{part}{what} that used this ticker until {max(days).year}"
+            for what, days in (("another company", other), ("maybe another company", unknown)) if days]
+    return "; ".join(said) or None
+
+
+def _scan(kind: str, ids: dict[str, str | None], row: dict) -> tuple[list[dict], str | None, bool]:
     """Every table of one served file that can speak about the name, its note, and whether the read **failed**.
 
     A file that is not built yet is not a failure: it is a line on its own group and nothing more, or an unknown
@@ -89,14 +150,15 @@ def _scan(kind: str, ticker: str, security_id: str | None,
         con.execute("SET python_enable_replacements = false")
         for table in _tables(con):
             columns = _columns(con, table)
-            key = _pick(columns, KEY_COLUMNS)
-            if not key:
+            match = _match(columns, ids)
+            if match is None:
                 continue
-            value = _value(key, ticker, security_id, cik)
-            if not value:
-                continue
+            key = match[0]
             try:
-                out.append(_one(con, table, key, value, _pick(columns, DATE_COLUMNS)))
+                found = _one(con, table, match, _date_columns(columns))
+                if kind == DELISTED and key == "symbol" and found["rows"]:
+                    found["note"] = _delisted_note(con, ids["symbol"], row)
+                out.append(found)
             except Exception as exc:  # noqa: BLE001 - a table that cannot be read is said, by name
                 logger.warning("ticker lookup could not read %s.%s: %s", kind, table, exc)
                 out.append({"table": table, "rows": None, "matched_on": key, "date_column": None,
@@ -132,16 +194,17 @@ def lookup(ticker: str) -> dict | None:
     ``None`` when no served file holds a row for the name and the spine does not know it, so the route answers 404.
     A file that is missing or unreadable is a named line in ``errors``; it never raises and never reads the old store.
     """
-    t = (ticker or "").strip().upper()
+    t = norm_ticker(ticker)                 # the served files write BRK.B as BRK-B
     if not t:
         return None
     row, spine_error = _identity(t)
     cik = str(row.get("cik")) if row.get("cik") else None
     security_id = _security_id(t)
 
+    ids = {"ticker": t, "symbol": t, "security_id": security_id, "cik": cik}
     files, errors = [], ([spine_error] if spine_error else [])
     for kind in serving.KINDS:
-        tables, error, hard = _scan(kind, t, security_id, cik)
+        tables, error, hard = _scan(kind, {**ids, "security_id": None} if kind == DELISTED else ids, row)
         if hard:
             errors.append(f"{kind}: {error}")
         held = [x for x in tables if x.get("rows") or x.get("error")]

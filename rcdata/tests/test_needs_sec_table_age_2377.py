@@ -42,6 +42,18 @@ def test_a_table_filed_into_this_week_is_fresh(monkeypatch, need):
     assert _summary(monkeypatch, need, TODAY - timedelta(days=2))["state"] == "fresh"
 
 
+def test_a_company_asked_by_ticker_is_served_and_as_old_as_its_last_report(monkeypatch):
+    """#3071: the tickers asked were compared with the rows' CIKs, and a company read at its last filing was stale."""
+    monkeypatch.setattr(needs.serve, "reference_session", lambda: TODAY)
+    monkeypatch.setattr(needs.serve.read, "dataset_status", lambda name: "ok")
+    monkeypatch.setattr(needs.serve.read, "fundamental_companies", lambda tickers: [
+        {"cik": "320193", "ticker": "AAPL", "facts_as_of": date(2026, 11, 5)}])
+    got = needs.ask("fundamentals.companies", tickers=["AAPL", "NOPE"])
+    assert got.coverage["missing"] == ["NOPE"] and got.coverage["served"] == 1
+    assert got.state == "fresh"
+    assert _summary(monkeypatch, "fundamentals.companies", TODAY - timedelta(days=21))["state"] == "stale"
+
+
 def test_a_need_without_a_table_bound_still_uses_its_own_lag(monkeypatch):
     spec = needs.catalog.NEEDS["sec.read"]
     assert spec.table_max_lag is None

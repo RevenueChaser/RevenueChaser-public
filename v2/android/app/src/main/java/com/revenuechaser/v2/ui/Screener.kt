@@ -18,6 +18,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
@@ -233,6 +234,13 @@ private fun detailText(col: ScreenColumn, c: JsonObject, nowMs: Long, pool: Bool
     else -> null
 }
 
+/** The day of the company's newest merger filing within a year, or null, the web's `mergerDay` (#61, #68). */
+fun mergerDay(c: JsonObject, nowMs: Long): String? {
+    val d = c.str("merger_filed")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
+    val year = if (d.year == Instant.ofEpochMilli(nowMs).atZone(ZoneOffset.UTC).year) "" else " yyyy"
+    return d.format(DateTimeFormatter.ofPattern("d MMM$year", Locale.US))
+}
+
 /** Payload rows → row cards; `from` is the `data` list (`rows`, `turnaround`, `turnaround_pool`). */
 fun rowsFor(columns: List<ScreenColumn>, data: JsonObject, from: String, nowMs: Long, kit: ScreenKit = FUND_KIT): List<ScreenRow> {
     val pool = from == "turnaround_pool"
@@ -251,7 +259,7 @@ fun rowsFor(columns: List<ScreenColumn>, data: JsonObject, from: String, nowMs: 
         ScreenRow(
             id = ticker ?: "row-$index",
             ticker = ticker,
-            name = first?.detailKey?.let { jsString(c[it]) } ?: c.str("name"),
+            name = (first?.detailKey?.let { jsString(c[it]) } ?: c.str("name"))?.let { n -> mergerDay(c, nowMs)?.let { "Merger filing $it · $n" } ?: n },
             face = face.map { k -> lines.first { it.key == k } },
             gates = gateCols.map { col -> GateChip((if (kit.gateNames) "${col.label} " else "") + cellText(col, c, kit).ifEmpty { DASH }, kit.gateState(c, kit.gateColumns.getValue(col.key))) },
             commodity = c.truthy("commodity"),
@@ -319,3 +327,9 @@ internal fun whenText(asof: String?, nowMs: Long, zone: ZoneId): String {
 fun fundFooter(shown: Int, total: Int, head: JsonObject?, asof: String?, nowMs: Long, runId: String,
                zone: ZoneId = ZoneId.systemDefault()): String =
     "$shown of $total names · Fundamentals: ${statementsFoot(head)} · ${whenText(asof, nowMs, zone)} · build ${runId.take(8)}"
+
+/** The Long-term tab's footer (#61): `N of C ranked names · <each source's own day> · build <run_id, 8>`. */
+fun longTermFooter(shown: Int, head: JsonObject?, runId: String): String {
+    val ranked = head?.obj("long_term_summary")?.num("ranked")?.toInt()      // null until the head part is there
+    return listOfNotNull(if (ranked == null) "$shown names shown" else "$shown of ${"%,d".format(Locale.US, ranked)} ranked names", head?.str("long_term_dates"), "build ${runId.take(8)}").joinToString(" · ")
+}

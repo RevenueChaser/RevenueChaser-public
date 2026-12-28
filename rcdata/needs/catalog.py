@@ -50,6 +50,9 @@ class Need:
     #: False when ``ask_param`` is a single value rather than a list (``cik``, ``ticker``): the HTTP route then
     #: passes the query string's value as it stands instead of splitting it on commas.
     ask_list: bool = True
+    #: The row column that carries what was asked for, when that is not ``key_column``: ``fundamentals.companies`` is
+    #: asked by ticker and keyed by company, so every ticker read as missing (#3071).
+    ask_column: str | None = None
     #: True when the reader answers **nothing** unless something is named, and the need names no rows of its own:
     #: ``read.market_series`` with no series is no rows by design, so ``ask("market.series")`` read as
     #: ``state: missing`` on a full table (the live verification's finding 2, 30 Oct 2026). ``ask`` refuses such a
@@ -147,8 +150,9 @@ _NEEDS = (
          "ticker", 45, max_lag_unit=DAYS, ask_param="tickers", normalize=TICKER, providers=("finnhub",)),
     # ── The macro series the boards read (three needs over one table: each has its own age) ──────────────────────
     # The numbers are the Earnings board's own, measured there: FRED posts the yield a day late, so a normal night
-    # reads 1 or 2 sessions and 3 covers one missed night; the volatility indices are daily too; the CFTC publishes
-    # on a Friday the positions held the Tuesday before, so a current night already reads a ~6-session-old row.
+    # reads 1 or 2 sessions and 3 covers one missed night; the volatility indices are daily too; the CFTC published
+    # on a Friday the positions held the Tuesday before, so a current night read a ~6-session-old row (since 16 Dec 2026
+    # twice a week, two days after the positions, #3020).
     # Five needs over one table, so each names the series it is about (the review's C2). Without that filter every
     # one of them counted the whole table and a series that had stopped updating still read ``fresh``. The ids are
     # the ones the boards ask for: ``core.rotation_reference.MACRO_SERIES["US10Y"]`` for the yield,
@@ -249,22 +253,21 @@ _NEEDS = (
     Need("ownership.short_interest", "finra_short_interest", "finra_short_interest", "settlement_date", "ticker", 35,
          max_lag_unit=DAYS, ask_param="tickers", normalize=TICKER, providers=("finra",)),
     # ── The earnings calendar a screener card shows (step B) ────────────────────────────────────────────────────
-    # The options layer's screener calendar is the first source; the stored D26 calendar fills the names it does not
-    # cover. That fallback is not a need of its own yet: the dashboard, not the builder, writes ``raw.duckdb``, so it
-    # cannot be filled through the queue (the legacy row of the design's section 6). ``core.earnings_dates`` holds
-    # the union until the D26 sweep moves to the builder.
+    # The options layer's screener calendar; ``core.earnings_dates`` joins it with ``fundamentals.earnings_event``.
     # avo, 29 Oct 2026: the calendar's freshness is **one session**. It settles the contradiction the boards carried
     # (``earnings_dates.MAX_AGE_DAYS`` said 4 calendar days, ``stored_inputs.MAX_LAG`` said 1 session for the same
     # calendar); the stricter of the two wins, so a calendar older than the last session is not read at all.
     Need("earnings.next", "option_screener", "option_screener_daily", "session_date", "ticker", 1,
-         providers=("uw",), fallbacks=("d26_calendar",)),
+         providers=("uw",)),
     # ── The fundamentals layer ──────────────────────────────────────────────────────────────────────────────────
     # The filings-driven needs are as old as the newest filing, so their window is wide: a company that has not
     # filed in a month is not stale data, it is a company that has not filed.
     Need("fundamentals.statements", "statements", "fundamental_fact", "period_end", "cik", 65,
          ask_param="cik", ask_list=False, providers=("sec",)),
-    Need("fundamentals.companies", "fundamental_companies", "fundamental_company", "facts_as_of", "cik", 5,
-         ask_param="tickers", normalize=TICKER, providers=("sec",)),
+    # A company's facts are read when it files, so one company's day is as old as its last report (95 sessions, as
+    # ``earnings_reported``); the whole table is read into every day (#3071).
+    Need("fundamentals.companies", "fundamental_companies", "fundamental_company", "facts_as_of", "cik", 95,
+         table_max_lag=5, ask_param="tickers", ask_column="ticker", normalize=TICKER, providers=("sec",)),
     # Finnhub's and Alpha Vantage's calendars and the 8-K item 2.02 fill it (fundamentals/tables.py `_earnings`);
     # no UW row. Finnhub's is the served day since #1860 (avo, 9 Dec 2026), Alpha Vantage's the fallback.
     Need("fundamentals.earnings_event", "earnings_events", "earnings_event", "report_date", "cik", 1,

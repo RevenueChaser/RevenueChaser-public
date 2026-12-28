@@ -104,7 +104,9 @@ n/a (historical): the option chains behind it were fetched in a later session th
 
 Hedge for a 25-pt move = band Net GEX x (25 / spot x 100 %), the reports' formula; both in UW units, not dollars.
 
-Zero crossing (approx. gamma flip): **{{ gex_envelope.zero_crossing }}**
+{% for band in (gex_envelope.absorption, gex_envelope.air_gap) if band.edge_note %}{{ band.range }}: {{ band.edge_note }}.
+
+{% endfor %}Zero crossing within 5 % of the index: **{{ gex_envelope.zero_crossing }}**
 
 ## Cross-Signal Synthesis
 
@@ -138,7 +140,7 @@ What it tells you: whether implied vol is cheap or expensive, how the term struc
 {% endif %}{% if vix_greeks %}VIX option book ({{ vix_greeks.expiries }} expiries): net vanna {{ vix_greeks.net_vanna | fmtnum('{:+,.0f}') }} · net charm {{ vix_greeks.net_charm | fmtnum('{:+,.0f}') }}
 {% endif %}{% endif %}
 {% if vol_calendar %}
-Volatility calendar to the target Friday (Amsterdam time):
+Volatility calendar to the target day (Amsterdam time):
 
 {% for e in vol_calendar %}- {{ e.local }} — {% if e.high_impact %}**{{ e.event }}** (high impact){% else %}{{ e.event }}{% endif %}
 {% endfor %}
@@ -151,7 +153,8 @@ Volatility calendar to the target Friday (Amsterdam time):
 {% endif %}
 {% if skew %}Skew (25-delta put minus call IV): 0DTE **{{ skew.get('put_bias_0dte') | fmtnum('{:.1%}') }}** · 1M **{{ skew.put_bias_1m | fmtnum('{:.1%}') }}** · 3M **{{ skew.put_bias_3m | fmtnum('{:.1%}') }}** — *({{ skew.note }})*
 {% endif %}
-{% if realized_vol %}Realized vs Implied: IV **{{ realized_vol.implied_volatility | fmtnum('{:.1%}') }}** · RV **{{ realized_vol.realized_volatility | fmtnum('{:.1%}') }}**
+{% if realized_vol %}Realized vs Implied: IV **{{ realized_vol.implied_volatility | fmtnum('{:.1%}') }}**{% if realized_vol.date %} (quoted {{ realized_vol.date }}){% endif %} · RV **{{ realized_vol.realized_volatility | fmtnum('{:.1%}') }}**{% if realized_vol.date %} (the 30 days after it){% endif %}
+
 {% endif %}
 {% if vrp %}Variance Risk Premium: **{{ vrp.risk_premium | fmtnum('{:.2%}') }}** (rank {{ vrp.rank | fmtnum('{:,.2f}') }})
 {% endif %}
@@ -163,11 +166,8 @@ What it tells you: whether options flow is protective (put-heavy) or directional
 {% if options_volume %}
 | Metric | Value |
 |---|---|
-| Put/Call Volume | {{ options_volume.pc_ratio }} |
-| Call / Put Volume | {{ options_volume.call_volume }} / {{ options_volume.put_volume }} |
-| Net Call Premium | {{ options_volume.net_call_premium }} |
-| Net Put Premium | {{ options_volume.net_put_premium }} |
-{% else %}
+{% for label, value in options_volume %}| {{ label }} | {{ value }} |
+{% endfor %}{% else %}
 Options volume data unavailable.
 {% endif %}
 
@@ -188,9 +188,9 @@ What it tells you: the strike where the most options expire worthless; a structu
 What it tells you: how big players (asset managers, leveraged funds, dealers) are positioned; weekly-delayed but regular.
 
 {% if cftc %}
-Report date {{ cftc.report_date or 'n/a' }} · Open interest {{ cftc.open_interest or 'n/a' }}
+Report date {{ cftc.report_date or 'n/a' }} · Open interest {{ cftc.open_interest | fmtnum }}
 
-| Group | Long | Short | Net | Weekly Δ |
+| Group | Long | Short | Net | Weekly Δ long |
 |---|---|---|---|---|
 {% for c in cftc.rows %}| {{ c.group }} | {{ c.long | fmtnum('{:,.0f}') }} | {{ c.short | fmtnum('{:,.0f}') }} | {{ c.net | fmtnum('{:+,.0f}') }} | {{ c.change | fmtnum('{:+,.0f}') }} |
 {% endfor %}
@@ -207,7 +207,9 @@ CFTC COT data unavailable.
 
 {{ scenarios.note }}{% if historical.structures %}
 
-Trade structures: n/a (historical), the target Friday's chain was fetched in a later session than this day.{% elif structures %}
+Trade structures: n/a (historical), the target expiry's chain was fetched in a later session than this day.{% elif structures_na %}
+
+Trade structures: {{ structures_na }}{% elif structures %}
 
 ### Trade structures ({{ structures.expiry }})
 
@@ -254,12 +256,12 @@ Net credit **+{{ iron_butterfly.net_credit | fmtnum }}** · Max risk **{{ iron_b
 {% endif %}
 ## Net Delta — Weekly Trend
 
-{% if net_delta_trend.rows %}| Friday close | Call + put delta |
+{% if net_delta_trend.rows %}| Week's close | Call + put delta |
 |---|---|
 {% for r in net_delta_trend.rows %}| {{ r.date }} | {{ r.net_delta | fmtnum('{:,.0f}') }} |
 {% endfor %}
-{{ net_delta_trend.have }} of {{ net_delta_trend.want }} weekly closes stored{% if net_delta_trend.direction %}; over this window the total went {{ net_delta_trend.direction }}{% endif %}. The board keeps one row per rendered day and the provider does not serve old days, so the table fills forward one Friday a week.
-{% else %}No Friday close stored before this day yet, so there is no weekly trend to show.
+{{ net_delta_trend.have }} of {{ net_delta_trend.want }} weekly closes stored{% if net_delta_trend.direction %}; over this window the total went {{ net_delta_trend.direction }}{% endif %}. The board keeps one row per rendered day and the provider does not serve old days, so the table fills forward one row a week.
+{% else %}No weekly close stored before this day yet, so there is no weekly trend to show.
 {% endif %}
 
 ## Top-10 GEX Strikes

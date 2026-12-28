@@ -151,8 +151,7 @@ def load_registry() -> dict | None:
 def filter_labels() -> list[str]:
     """The index labels the shared filter offers, in display order (K1, #214).
 
-    A label is listed only while some name carries it, so the filter never offers an index no card can carry (the Dow
-    Jones, which the spine has no source for)."""
+    A label is listed only while some name carries it, so the filter never offers an index no card can carry."""
     have = set(_spine_members())
     return [lbl for slug, lbl in LABELS.items() if slug in have]
 
@@ -178,6 +177,14 @@ def annotate_cards(cards: list[dict], registry: dict | None = None) -> list[dict
     for c in cards:
         c["index"] = list(reg.get((c.get("ticker") or "").upper(), {}).get("index", []))
     return cards
+
+
+def of_all_classes(ticker: str, others: list[str], fields: dict[str, dict]) -> list[str]:
+    """The labels of a company shown under one share class: every index that holds any of its classes, once each, in
+    display order. The S&P 500 holds BRK-B and the row shows BRK-A, which is in no index (#3053). ``fields`` is
+    ``core.universe.filter_fields`` of all of them."""
+    held = {label for t in (ticker, *others) for label in (fields.get(t) or {}).get("index") or []}
+    return [label for label in LABELS.values() if label in held]
 
 
 def _main(argv: list[str]) -> int:

@@ -67,7 +67,7 @@ Short Γ → Amplifying regime. Largest level is the call wall at $7,900, dealer
 | Γ vs prev close | +32 (+9%) |  |
 | Top wall | $7,900 | +198 |
 | Flip distance | +0.5% | at $7,820.63 |
-| 0–1d rolls off | +54.5K | by tomorrow |
+| 0–1d rolls off | +54.5K | by the next session |
 
 
 #### Vanna — VOLATILITY `Long`
@@ -76,9 +76,9 @@ Long Vanna — IV spikes pressure stock lower via dealer selling.
 
 | Metric | Value | Note |
 |---|---|---|
-| Net Vanna | +$15.00M | Long |
+| Net Vanna | +$45.00M | Long · Δ from +1pt IV, all strikes |
+| Vanna at spot | +$15.00M | the one strike nearest spot |
 | Top vol-sensitive strike | $7,650 | +$30.00M |
-| Δ from +1pt IV | +$45.00M |  |
 
 
 #### Charm — TIMER `Agree`
@@ -124,7 +124,7 @@ Expiries through **2026-08-21** (3) · week net gamma -609 · **Turning point N/
 | Air gap | 7,600–7,775 | -932 | 74% |
 | Braked staircase | 7,800–7,925 | +323 | 26% |
 
-Board rule (the reports name the zones but print no thresholds): negative gamma = air gap; positive gamma = dense block at 2x or more of the window's mean |gamma|, braked staircase 0.5x-2x, half-full below 0.5x. Strikes summed in 25-point buckets, window +-5 % of spot, week = expiries through the target Friday.
+Board rule (the reports name the zones but print no thresholds): negative gamma = air gap; positive gamma = dense block at 2x or more of the window's mean |gamma|, braked staircase 0.5x-2x, half-full below 0.5x. Strikes summed in 25-point buckets, window +-5 % of spot, week = expiries through the target day.
 
 ## Session hedge flow
 
@@ -157,7 +157,11 @@ Board rule (the reports name the zones but print no thresholds): negative gamma 
 
 Hedge for a 25-pt move = band Net GEX x (25 / spot x 100 %), the reports' formula; both in UW units, not dollars.
 
-Zero crossing (approx. gamma flip): **7,800**
+7,800–8,000: 8,000 is the end of the window of 5 % around the index, not a level.
+
+7,700–7,750: 7,700 is the end of the window of 5 % around the index, not a level.
+
+Zero crossing within 5 % of the index: **7,800**
 
 ## Cross-Signal Synthesis
 
@@ -250,9 +254,9 @@ What it tells you: whether implied vol is cheap or expensive, how the term struc
 
 | 5-session move | Implied probability | Realized (stored closes) |
 |---|---|---|
-| ±2% | 6.2% | 0.0% (0/5) |
-| ±3% | 0.5% | 0.0% (0/5) |
-| ±5% | 0.0% | 0.0% (0/5) |
+| ±2% | 23.7% | 0.0% (0/5) |
+| ±3% | 7.6% | 0.0% (0/5) |
+| ±5% | 0.3% | 0.0% (0/5) |
 
 
 
@@ -323,7 +327,7 @@ No earlier day of the same source.
 
 ## Net Delta — Weekly Trend
 
-No Friday close stored before this day yet, so there is no weekly trend to show.
+No weekly close stored before this day yet, so there is no weekly trend to show.
 
 
 ## Top-10 GEX Strikes
@@ -341,8 +345,8 @@ No Friday close stored before this day yet, so there is no weekly trend to show.
 
 | Expiry | DTE | Band | Net GEX | Net DEX |
 |---|---|---|---|---|
-| 2026-08-14 | 0.0 | 0DTE | +54.5K | +8.3M |
-| 2026-08-21 | 7.0 | 1–7D | +10.0K | +50.0M |
+| 2026-08-14 | 0 | 0DTE | +54.5K | +8.3M |
+| 2026-08-21 | 7 | 1–7D | +10.0K | +50.0M |
 
 ## Brier Scorecard
 

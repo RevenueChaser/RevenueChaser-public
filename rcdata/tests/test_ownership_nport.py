@@ -302,8 +302,8 @@ def _two_funds_private() -> dict:
             "IDENTIFIERS": []}
 
 
-def _built_private(sets, monkeypatch) -> duckdb.DuckDBPyConnection:
-    sets.routes.insert(0, (FOLDER + NEW, _zip(PRIVATE_TABLES, _two_funds_private()), 200, {}))
+def _built_private(sets, monkeypatch, rows: dict | None = None) -> duckdb.DuckDBPyConnection:
+    sets.routes.insert(0, (FOLDER + NEW, _zip(PRIVATE_TABLES, rows or _two_funds_private()), 200, {}))
     _run()
     monkeypatch.setattr(nport, "_spine_etfs", lambda: [("GRW", "S000000001")])
     monkeypatch.setattr(common, "spine_cusips", lambda: {"594918104": "MSFT"})
@@ -321,6 +321,24 @@ def test_a_private_company_is_served_per_company_key_from_each_series_newest_rep
         ("2026q3", "anthropic", "ANTHROPIC PBC", 2, 550.0, date(2026, 6, 30), date(2026, 7, 31),
          date(2026, 8, 28), 3, "ANTHROPIC PBC | Anthropic PBC | Anthropic PBC SER F-1 CVT PFD PP")]
     assert nport.PRIVATE in nport.DATASET.tables
+
+
+def test_two_spellings_of_one_company_are_one_row_and_a_fund_that_writes_both_counts_once(sets, monkeypatch):
+    """#3023: Crusoe's chip showed 192M of 404M, because "Crusoe Energy Systems" was a second key."""
+    rows = _two_funds_private()
+    names = {"4": "CRUSOE ENERGY SYSTEMS LLC", "1": "Crusoe Inc.", "2": "CRUSOE ENERGY SYSTEMS LLC"}
+    rows["FUND_REPORTED_HOLDING"] = [(*r[:2], names[r[1]], *r[3:]) for r in rows["FUND_REPORTED_HOLDING"]
+                                     if r[1] in names]
+    con = _built_private(sets, monkeypatch, rows)
+    assert con.execute(f"SELECT company_key, funds, value_usd, issuer_names FROM {nport.PRIVATE}").fetchall() == [
+        ("crusoe", 2, 550.0, "CRUSOE ENERGY SYSTEMS LLC | Crusoe Inc.")]
+
+
+def test_a_new_alias_restates_the_private_table_without_new_data(monkeypatch):
+    """#3023: the name rules live outside the build package, so their change must be in the dataset's fingerprint."""
+    before = dirty.dataset_fingerprint(nport.DATASET)
+    monkeypatch.setitem(nport.private_names.ALIASES, "newco robotics systems", "newco robotics")
+    assert dirty.dataset_fingerprint(nport.DATASET) != before
 
 
 def test_a_quarter_without_the_private_file_serves_an_empty_private_table(sets, monkeypatch):
@@ -492,14 +510,45 @@ def test_fund_held_debt_is_served_per_company_and_quarter(sets, monkeypatch):
     assert counts[nport.DEBT] == 2 and nport.DEBT in nport.DATASET.tables
 
 
+@pytest.mark.parametrize("quarter, first, second, third, early, older", [
+    ("2026q2", "28-FEB-2026", "31-MAR-2026", "30-APR-2026", "31-MAY-2026", "31-JAN-2026"),
+    ("2026q1", "28-NOV-2025", "31-DEC-2025", "31-JAN-2026", "28-FEB-2026", "31-OCT-2025")])
+def test_one_early_report_does_not_cut_the_first_month_of_the_quarters_debt(sets, monkeypatch, quarter, first, second,
+                                                                           third, early, older):
+    """#3017: a set's reports end in three months, and a few funds file a month early. Every month stays
+    (1 + 2 + 4 + 8); an amendment for the month before them is the older quarter's (16). Red on base: three months
+    back from the early report cut the first month's fund."""
+    ends = [first, second, third, early, older]
+    accs = [f"000000{i}-26-000001" for i in range(1, 6)]
+    rows = {"SUBMISSION": [(a, "15-APR-2026", "NPORT-P/A" if e == older else "NPORT-P", "31-DEC-2026", e)
+                           for a, e in zip(accs, ends)],
+            "REGISTRANT": [(a, str(100 + i), f"FUND {i}") for i, a in enumerate(accs)],
+            "FUND_REPORTED_INFO": [(a, f"Income {i}", f"S00000000{i}", "100", "100") for i, a in enumerate(accs)],
+            "FUND_REPORTED_HOLDING": [(a, str(i), "CoreWeave Inc", "N/A", "CoreWeave Inc", "21873SAA1", "1", "PA",
+                                       "USD", str(2 ** i), "0.1", "Long", "DBT", "CORP", "US")
+                                      for i, a in enumerate(accs)],
+            "IDENTIFIERS": [],
+            "DEBT_SECURITY": [(str(i), "01-JUN-2030", "Fixed", "9.25", "N", "", "") for i in range(5)]}
+    name = f"{quarter}_nport.zip"
+    sets.routes.insert(0, (nport.INDEX_PATH, ox.sets_page([FOLDER + name]), 200, {}))
+    sets.routes.insert(0, (FOLDER + name, _zip(DEBT_TABLES, rows), 200, {}))
+    _run()
+    monkeypatch.setattr(nport, "_spine_etfs", lambda: [("VTI", "S000002848")])
+    monkeypatch.setattr(common, "spine_cusips", lambda: {"21873S108": "CRWV"})
+    con = duckdb.connect()
+    nport.DATASET.build(base.RunContext(run_id="d2", dataset=nport.NAME), con)
+    assert con.execute(f"SELECT quarter, ticker, funds, value_usd FROM {nport.DEBT}").fetchall() == [
+        (quarter, "CRWV", 4, 15.0)]
+
+
 # ── #1925: debt named through the issuer's GLEIF parent ────────────────────────────────────────────────────────
 
 AAPL_LEI = "HWUPKR0MPOU8FGXBT394"
 PARENT_ACC = "0000001-26-000001"
 
 
-def _ph(hid, name, cusip, value, lei="N/A"):
-    return (PARENT_ACC, hid, name, lei, name, cusip, "1", "PA", "USD", value, "0.1", "Long", "DBT", "CORP", "US")
+def _ph(hid, name, cusip, value, lei="N/A", category="DBT"):
+    return (PARENT_ACC, hid, name, lei, name, cusip, "1", "PA", "USD", value, "0.1", "Long", category, "CORP", "US")
 
 
 def _write_parent_parquet(rows, day="2026-12-03") -> None:
@@ -653,6 +702,133 @@ def test_a_parent_relationship_with_no_start_date_names_none(sets, monkeypatch):
          (child, MSFT_LEI, "IS_ULTIMATELY_CONSOLIDATED_BY", "ACTIVE", "ISSUED", None)], "pa9")
     assert con.execute(f"SELECT ticker, value_usd, via_parent_usd, issuer_names FROM {nport.DEBT}").fetchall() == [
         ("MSFT", 100.0, 100.0, "Control Note")]
+
+
+# ── #3018: a company's debt stands under its stock, never under its listed note ─────────────────────────────────
+
+def _stock_debt(sets, monkeypatch, spine, holds, shares=(), parents=()):
+    """``{ticker: (value_usd, via_parent_usd)}`` of one fund's one report (31 Jul 2026) with the debt lines ``holds``
+    ``[(cusip, value, lei[, asset category])]``, over a spine file of ``[(ticker, cik, cusip,
+    security_type, tier)]``. Each of ``shares`` ``(cusip, lei)`` is held on three long-equity lines, which ties the LEI to the CUSIP's ticker; ``parents`` are
+    GLEIF's ``(child, parent, kind)``."""
+    path = serving.live_path("spine")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with duckdb.connect(str(path)) as con:
+        con.execute("CREATE TABLE security (ticker TEXT, cik TEXT, cusip TEXT, security_type TEXT, tier TEXT, "
+                    "name TEXT)")
+        con.executemany("INSERT INTO security VALUES (?, ?, ?, ?, ?, NULL)", spine)
+    debt = [_ph(f"D{i}", f"Issuer {i}", cusip, value, *rest) for i, (cusip, value, *rest) in enumerate(holds)]
+    equity = [(PARENT_ACC, f"E{i}{n}", "Share", lei, "Share", cusip, "1", "NS", "USD", "10", "0.1", "Long", "EC",
+               "CORP", "US") for i, (cusip, lei) in enumerate(shares) for n in range(3)]
+    rows = {"SUBMISSION": [(PARENT_ACC, "28-AUG-2026", "NPORT-P", "31-DEC-2026", "31-JUL-2026")],
+            "REGISTRANT": [(PARENT_ACC, "36405", "FUND ONE")],
+            "FUND_REPORTED_INFO": [(PARENT_ACC, "Income One", "S000000001", "100", "100")],
+            "FUND_REPORTED_HOLDING": debt + equity, "IDENTIFIERS": [],
+            "DEBT_SECURITY": [(h[1], "01-JUN-2030", "Fixed", "9.25", "N", "", "") for h in debt]}
+    sets.routes.insert(0, (FOLDER + NEW, _zip(DEBT_TABLES, rows), 200, {}))
+    _run()
+    if parents:
+        _write_parent_parquet([(c, p, f"IS_{kind}_CONSOLIDATED_BY", "ACTIVE", "ISSUED", date(2000, 1, 1))
+                               for c, p, kind in parents])
+    monkeypatch.setattr(nport, "_spine_etfs", lambda: [("VTI", "S000002848")])
+    con = duckdb.connect()
+    nport.DATASET.build(base.RunContext(run_id="s3018", dataset=nport.NAME), con)
+    return {t: (v, via) for t, v, via in con.execute(f"SELECT ticker, value_usd, via_parent_usd FROM {nport.DEBT}"
+                                                     ).fetchall()}
+
+
+DTE = [("DTE", "936340", "233331107", "common", "A"), ("DTB", "936340", "233331842", "etp", "B")]
+TMUS = [("TMUS", "1283699", "872590104", "common", "A"), ("TMUSI", "1283699", "87264A101", "etp", "B")]
+L1, L2, L3 = "L0000000000000000001", "L0000000000000000002", "L0000000000000000003"
+
+
+def test_a_companys_debt_stands_under_its_stock_not_its_listed_note(sets, monkeypatch):
+    """DTE Energy's stock and its listed note DTB share the issuer number 233331. Red on base: the first ticker by the
+    alphabet, DTB, took the bonds and DTE had no row."""
+    assert _stock_debt(sets, monkeypatch, DTE, [("233331AA1", "100", "N/A")]) == {"DTE": (100.0, 0.0)}
+
+
+def test_a_note_with_an_issuer_number_of_its_own_is_its_registrants_stock(sets, monkeypatch):
+    """T-Mobile USA's bonds and the listed note TMUSI carry 87264A, TMUS carries 872590: only the SEC registrant ties
+    them. Red on base: TMUSI had the bonds."""
+    assert _stock_debt(sets, monkeypatch, TMUS, [("87264AAA1", "100", "N/A"), ("872590AA1", "4", "N/A")]) == {
+        "TMUS": (104.0, 0.0)}
+
+
+def test_two_share_classes_are_one_company_under_the_first_listed_one(sets, monkeypatch):
+    """GOOG names Alphabet's bonds by the issuer number and, new, by the LEI both classes carry (red on base: the LEI
+    named neither); an ordinary share over the counter (``AAOTC``) does not come before the listed ADR."""
+    spine = [("GOOGL", "1652044", "02079K305", "common", "A"), ("GOOG", "1652044", "02079K107", "common", "A"),
+             ("NVO", "353278", "670100205", "adr", "A"), ("AAOTC", "353278", "K72807132", "common", "C")]
+    assert _stock_debt(sets, monkeypatch, spine,
+                       [("02079KAA1", "100", "N/A"), ("N/A", "20", L1), ("N/A", "7", L2)],
+                       [("02079K305", L1), ("02079K107", L1), ("670100205", L2), ("K72807132", L2)]) == {
+        "GOOG": (120.0, 0.0), "NVO": (7.0, 0.0)}
+
+
+def test_a_note_names_the_debt_only_of_an_issuer_with_no_listed_stock(sets, monkeypatch):
+    """NRUC's issuer has no stock anywhere: the note names it, as before. Entergy Arkansas (EAI) has none of its own,
+    but its GLEIF parent has: ETR, counted as named through a parent. Red on base: EAI had the $30."""
+    spine = [("NRUC", "70502", "637432105", "etp", "B"), ("EAI", "7323", "29364D100", "etp", "B"),
+             ("ETR", "65984", "29364G103", "common", "A")]
+    assert _stock_debt(sets, monkeypatch, spine, [("637432AA1", "50", "N/A"), ("29364DAA1", "30", L1)],
+                       [("29364G103", L2)], [(L1, L2, "ULTIMATELY")]) == {"NRUC": (50.0, 0.0), "ETR": (30.0, 30.0)}
+
+
+def test_an_untyped_company_keeps_its_debt_from_its_parent_and_its_note(sets, monkeypatch):
+    """A listed name the spine leaves untyped may be the stock: its bonds stay with it and not with its GLEIF parent
+    (XYZ), and it comes before its own note, whatever the alphabet says (red on base: ``BNOTE`` had the $5). An untyped
+    line over the counter stands for no company: the subsidiary's bonds go to its parent."""
+    spine = [("XYZ", "1", "111111100", "unknown", "A"), ("PAR", "2", "222222200", "common", "A"),
+             ("CSTK", "3", "333333300", None, "A"), ("BNOTE", "3", "333333400", "etp", "B"),
+             ("SUBN", "4", "444444400", "etp", "B"), ("SUBPF", "4", "555555500", "unknown", "C")]
+    assert _stock_debt(sets, monkeypatch, spine, [("111111AA1", "30", L1), ("333333AA1", "5", "N/A"),
+                                                  ("444444AA1", "7", L3)],
+                       [("222222200", L2)], [(L1, L2, "ULTIMATELY"), (L3, L2, "ULTIMATELY")]
+                       ) == {"XYZ": (30.0, 0.0), "CSTK": (5.0, 0.0), "PAR": (7.0, 7.0)}
+
+
+def test_an_ultimate_parent_two_tickers_carry_does_not_take_a_direct_parents_name(sets, monkeypatch):
+    """The LEI of a stock and its preferred (``ULT``, ``ULT-PA``) named nothing before #3018, so the listed direct
+    parent ``DIR`` named its subsidiary's note: it still does. With no other parent, ``ULT`` now names it."""
+    spine = [("ULT", "1", "111111100", "common", "A"), ("ULT-PA", "1", "111111209", "preferred", "B"),
+             ("DIR", "2", "222222200", "common", "A")]
+    assert _stock_debt(sets, monkeypatch, spine, [("N/A", "40", L3), ("N/A", "2", "L0000000000000000004")],
+                       [("111111100", L1), ("111111209", L1), ("222222200", L2)],
+                       [(L3, L1, "ULTIMATELY"), (L3, L2, "DIRECTLY"), ("L0000000000000000004", L1, "ULTIMATELY")]
+                       ) == {"DIR": (40.0, 40.0), "ULT": (2.0, 2.0)}
+
+
+def test_a_line_over_the_counter_is_the_companys_listed_stock(sets, monkeypatch):
+    """HSBC's bonds on the issuer number of its two lines over the counter stand under the listed HSBC, in one row. Red
+    on base: two rows. A company with two classes and none listed keeps its own ticker, and not its parent's."""
+    spine = [("HSBC", "1089113", "404280406", "adr", "A"), ("HBCYF", "1089113", "G4634U169", "common", "C"),
+             ("HBCYG", "1089113", "G4634U201", "common", "C"), ("PAR", "2", "222222200", "common", "A"),
+             ("OTCA", "5", "555555500", "common", "C"), ("OTCB", "5", "555555609", "common", "C")]
+    assert _stock_debt(sets, monkeypatch, spine, [("404280AA1", "100", "N/A"), ("G4634UAA1", "6", "N/A"),
+                                                  ("555555AA1", "3", L1)],
+                       [("222222200", L2)], [(L1, L2, "ULTIMATELY")]) == {"HSBC": (106.0, 0.0), "OTCA": (3.0, 0.0)}
+
+
+def test_a_mortgage_backed_security_is_not_the_companys_debt(sets, monkeypatch):
+    """A claim on a pool of loans (``ABS-MBS``) counts for no company, by its own number, its LEI or its parent; another
+    securitised line (a card or car loan trust) and one with no category stay."""
+    spine = [("BNK", "1", "111111100", "common", "A")]
+    assert _stock_debt(sets, monkeypatch, spine,
+                       [("111111AA1", "10", "N/A"), ("111111AB9", "500", "N/A", "ABS-MBS"),
+                        ("N/A", "600", L1, "ABS-MBS"), ("N/A", "700", L2, "ABS-MBS"), ("N/A", "4", L2, "ABS-O"),
+                        ("111111AC7", "1", "N/A", "")],
+                       [("111111100", L1)], [(L2, L1, "ULTIMATELY")]) == {"BNK": (15.0, 4.0)}
+
+
+def test_debt_is_not_named_after_another_registrants_stock(sets, monkeypatch):
+    """An LEI the funds report on the shares of two registrants names neither, and a note whose registrant has no stock
+    does not borrow one from a note beside it: its bonds keep the note's ticker."""
+    spine = [("AAA", "1", "111111100", "common", "A"), ("BBB", "2", "222222200", "common", "A"),
+             ("NNA", "3", "333333300", "etp", "B"), ("NNB", "1", "333333400", "etp", "B")]
+    assert _stock_debt(sets, monkeypatch, spine,
+                       [("N/A", "9", L3), ("333333AA1", "5", "N/A"), ("111111AA1", "1", "N/A")],
+                       [("111111100", L3), ("222222200", L3)]) == {"NNA": (5.0, 0.0), "AAA": (1.0, 0.0)}
 
 
 class _Explaining:
@@ -1080,6 +1256,8 @@ def test_the_history_reader_names_a_cusip_by_the_13f_map_of_the_reports_quarter(
     assert [(q["quarter"], q["holdings"], q["no_ticker"]) for q in read.etf_nport_quarters("VTI")] == [
         ("2026q3", 3, 2), ("2026q2", 1, 0)]
     assert read.etf_holdings_history("SPY", ["2026q3"]) == []
+    now, was = (q["report_date"] for q in read.etf_nport_quarters("VTI"))
+    assert (was, now) in read.etf_nport_date_pairs()            # what the 13F draw reads the splits ahead for (#3036)
 
 
 def _serve_live(con) -> None:

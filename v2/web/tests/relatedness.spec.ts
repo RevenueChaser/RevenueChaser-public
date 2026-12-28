@@ -6,26 +6,14 @@ import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { CSP } from './csp';
+
 type Peer = { peer: string; name: string };
 type Sample = { now: string; data: object; head: object; keys: Record<string, string>; parts: Record<string, { tickers: Record<string, { peers: Peer[] }> }> };
 // Read, not imported: the package is ESM and Node 22 refuses a JSON import without its attribute (screener.spec.ts does the same).
 const sample = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'relatedness', 'relatedness.sample.json'), 'utf8')) as Sample;
 const peers = sample.parts[sample.keys.ALDR].tickers.ALDR.peers;
 for (let i = 0; peers.length < 25; i++) peers.push({ ...peers[i], peer: `X${i}`, name: `Very Long Holdings International Corporation of America ${i}` });
-
-/** `v2/door/app.py` `_csp()` with no Grafana origin. */
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "connect-src 'self'",
-  "frame-src 'none'",
-  "frame-ancestors 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join('; ');
 
 const SHOTS = process.env.RC_SHOTS_DIR ?? join(import.meta.dirname, '..', 'shots');
 

@@ -92,14 +92,6 @@ def test_the_llm_writers_are_read_freely_and_saved_only_as_a_write_with_the_logi
     assert proxy.decide("POST", "/api/settings/board/llm_writers/save", LOGIN).status == 404
 
 
-def test_the_lower_database_parts_are_reads_only():
-    """#2190: the need catalog and the Board inputs are reads; neither path takes a press."""
-    for base in ("/api/settings/needs", "/api/settings/board-inputs", "/api/settings/fetch-extras"):
-        d = proxy.decide("GET", base, {})
-        assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == base
-        assert proxy.decide("POST", base, LOGIN).status == 405
-
-
 def test_saved_views_are_read_freely_and_saved_or_deleted_only_as_a_write():
     """#2187 (avo 13 Dec 2026, "4B", "8A"): a v2 screen's views; the screen allowlist is the dashboard's."""
     base = "/api/settings/views/module_fundamentals"
@@ -251,6 +243,9 @@ def test_earnings_radar_is_read_live_and_v1s_refresh_stays_closed():
     d = proxy.decide("GET", "/api/earnings/v2", {})
     assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/earnings/v2"
     assert proxy.decide("POST", "/api/earnings/v2", LOGIN).status == 405
+    d = proxy.decide("GET", "/api/earnings/v2/around", {})
+    assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/earnings/v2/around"
+    assert proxy.decide("POST", "/api/earnings/v2/around", LOGIN).status == 405
     for path in ("/run/earnings/refresh", "/run/module_earnings_radar/refresh"):
         for method in ("GET", "POST"):
             assert proxy.decide(method, path, LOGIN).status == 404, path
@@ -277,7 +272,7 @@ def test_news_reads_and_asks_ibkr_for_one_stock_and_starts_no_pass():
         d = proxy.decide("POST", path, LOGIN)
         assert d.status == 403 and d.klass is proxy.RouteClass.GUARDED, path
     # The board's Fetch, its passes and the windowed reads belong to the timers and to v1.
-    for path in ("/run/module_news", "/run/module_news/refresh", "/run/news_headlines", "/run/news_earnings", "/api/news/events",
+    for path in ("/run/module_news", "/run/module_news/refresh", "/run/news_headlines", "/api/news/events",
                  "/api/news/reading", "/api/news/ticker", "/api/news/ticker/A/B"):
         for method in ("GET", "POST"):
             assert proxy.decide(method, path, LOGIN).status == 404, path

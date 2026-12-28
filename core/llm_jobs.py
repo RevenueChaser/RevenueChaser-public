@@ -95,12 +95,21 @@ JOBS: dict[str, Job] = {
         Job("sec_reads.company.profile", "SEC reads · company.profile",
             "rcdata/build/sec_reads/company_profile.py", env="RC_SEC_READS_PROVIDER",
             writers=SEC_READS_WRITERS),
+        Job("sec_reads.company.customers", "SEC reads · company.customers",
+            "rcdata/build/sec_reads/customers.py", env="RC_SEC_READS_PROVIDER",
+            writers=SEC_READS_WRITERS),
         Job("sec_reads.debt.note", "SEC reads · debt.note",
             "rcdata/build/sec_reads/debt_note.py", env="RC_SEC_READS_PROVIDER",
             writers=SEC_READS_WRITERS),
+        # The call's six questions and their second looks (#2719): thinking off, the model their trial of 27 Dec 2026 holds for.
         Job("sec_reads.earnings.call", "SEC reads · earnings.call",
             "rcdata/build/sec_reads/earnings_call.py", env="RC_SEC_READS_PROVIDER",
-            writers=SEC_READS_WRITERS),
+            writers=SEC_READS_WRITERS, model="evren-deepseek-v4.1-flash-nothink"),
+        # What does not repeat in a quarter (#2719), DeepSeek only: on 30 calls nobody had read 3 of its 40 items were wrong, 5 of
+        # EVREN's 45, over the line of 10 % (avo's pick, 27 Dec 2026: "DeepSeek okusun"). Paid, so it is asked only when a
+        # request names it (``questions.Question.by_request``): no Fetch, timer or build pays for it.
+        Job("sec_reads.earnings.special", "SEC reads · earnings.special",
+            "rcdata/build/sec_reads/earnings_special.py", writers=("deepseek",)),
         Job("sec_reads.earnings.against", "SEC reads · earnings.against",
             "rcdata/build/sec_reads/earnings_against.py", env="RC_SEC_READS_PROVIDER",
             writers=SEC_READS_WRITERS),
@@ -132,17 +141,20 @@ def get(job_id: str) -> Job:
 
 
 def default_provider(job_id: str) -> str:
-    """EVREN, or the job's own environment switch when it names a writer the registry knows."""
+    """EVREN, or the job's own environment switch when it names a writer the registry knows; a job that EVREN may not
+    write has its own first writer."""
     job = get(job_id)
     if job.env:
         chosen = os.environ.get(job.env, "").strip().lower()
         if chosen in llm_writers.WRITERS and job.allows(chosen):
             return chosen
-    return llm_writers.DEFAULT
+    return llm_writers.DEFAULT if job.allows(llm_writers.DEFAULT) else job.writers[0]
 
 
-def default_model(job_id: str) -> str:
-    return get(job_id).model or llm_writers.get(default_provider(job_id)).models[0]
+def default_model(job_id: str, slug: str = "") -> str:
+    """The model the job was tried on where the writer has it, else the writer's first."""
+    model, models = get(job_id).model, llm_writers.get(slug or default_provider(job_id)).models
+    return model if model in models else models[0]
 
 
 def setting_fields() -> list[dict]:
@@ -231,7 +243,7 @@ def pair(job_id: str) -> tuple[str, str]:
     models = llm_writers.get(slug).models
     model = values.get(job.model_key)
     if model not in models:
-        model = job.model if job.model in models else models[0]
+        model = default_model(job_id, slug)
     return slug, model
 
 

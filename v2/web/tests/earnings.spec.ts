@@ -5,21 +5,10 @@ import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
-const sample = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'earnings', 'earnings.sample.json'), 'utf8')) as { page: unknown };
+import { CSP } from './csp';
 
-/** `v2/door/app.py` `_csp()` with no Grafana origin. */
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "connect-src 'self'",
-  "frame-src 'none'",
-  "frame-ancestors 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join('; ');
+const sample = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'earnings', 'earnings.sample.json'), 'utf8')) as { page: unknown };
+const around = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'earnings', 'around.sample.json'), 'utf8')) as { whole: object };
 
 const SHOTS = process.env.RC_SHOTS_DIR ?? join(import.meta.dirname, '..', 'shots');
 const VIEWS = ['tab=scan', 'tab=earnings', 'tab=gex', 'tab=full&page=decision', 'tab=full&page=earnings', 'tab=full&page=gex'];
@@ -68,6 +57,7 @@ for (const theme of ['light', 'dark'] as const) {
   test(`${theme}: each view fits 1187 px, and an open name beside it`, async ({ page }) => {
     mkdirSync(SHOTS, { recursive: true });
     await page.route(/\/api\/v1\/proxy\/api\/earnings\/v2/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sample.page) }));
+    await page.route(/\/api\/v1\/proxy\/api\/earnings\/v2\/around/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ...around.whole }) }));
     // The page under the door's CSP: the HTML answer carries the header the door sends.
     await page.route(/\/\?view=board/, async (r) => {
       const res = await r.fetch();
@@ -88,6 +78,7 @@ for (const theme of ['light', 'dark'] as const) {
     }
     await page.keyboard.press('Enter');
     await expect(page.locator('[data-rc="earnings-rail"] canvas').first()).toBeVisible();
+    await expect(page.locator('[data-rc="earnings-around"] svg')).toBeVisible();
     await page.evaluate(() => document.querySelectorAll<HTMLDetailsElement>('.rc-er details, .rc-er-rail details').forEach((d) => (d.open = true)));
     expect(await cut(page), 'open name').toEqual([]);
     expect(await broken(page), 'open name').toEqual([]);

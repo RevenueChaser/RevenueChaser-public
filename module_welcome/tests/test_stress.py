@@ -55,6 +55,24 @@ def test_the_wider_rules_score_every_named_contract_and_v1_keeps_its_four():
     assert [len(leg["contracts"]) for leg in old["legs"]] == [3, 1]
 
 
+def test_a_week_with_two_reports_counts_once_in_the_window():
+    """#3020: the CFTC reports twice a week since 14 Dec 2026. The window is 104 weeks, so an extra report earlier in a
+    week changes nothing: the week is its newest one."""
+    rows = _rows(sample=WIDE)
+    extra = [{**r, "obs_date": r["obs_date"] - timedelta(days=1), "value": r["value"] * 3} for r in rows
+             if r["obs_date"].weekday() == 1 and r["obs_date"] > date(2026, 6, 1)]
+    assert extra
+    assert stress.stress_part(rows + extra, WIDE_PUBLISHED) == stress.stress_part(rows, WIDE_PUBLISHED)
+
+
+def test_a_week_whose_newest_report_lacks_a_contract_keeps_its_complete_one():
+    rows = _rows(sample=WIDE)
+    later = [{**r, "obs_date": date(2026, 12, 3)} for r in rows
+             if r["obs_date"] == date(2026, 12, 1) and ":023651:" not in r["series_id"]]
+    energy = stress.stress_part(rows + later, WIDE_PUBLISHED)["legs"][1]
+    assert energy == stress.stress_part(rows, WIDE_PUBLISHED)["legs"][1]
+
+
 def test_a_named_contract_with_no_row_degrades_its_leg_instead_of_shrinking_it():
     part = stress.stress_part([r for r in _rows(sample=WIDE) if ":023651:" not in r["series_id"]], WIDE_PUBLISHED)
     rates, energy = part["legs"]

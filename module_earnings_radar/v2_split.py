@@ -40,7 +40,7 @@ TONES = {
 }
 #: Classes that say what an element is, not how it is meant.
 SHAPES = {"badge", "bd-A", "bd-B", "bd-C", "bd-I", "bd-L", "bd-W", "bd-LG", "bd-IM", "bd-bull", "bd-bear", "bd-neutral", "ticker", "num",
-          "tw-pct", "score-meter", "pips", "on", "hi", "mid", "lo", "spark", "spark-col", "spark-track", "spark-pct", "bm", "bmw", "bm-cut", "bm-run",
+          "tw-pct", "score-meter", "pips", "on", "hi", "mid", "lo", "spark", "spark-col", "spark-track", "spark-pct", "bm", "bmw", "bm-cut", "bm-nf", "bm-run",
           "bm-tag", "gex-track-wrap", "gex-cap", "gex-track", "gex-labels", "gex-lbl", "k", "strike", "m", "put", "magnet", "spot", "flip",
           "call"}
 
@@ -204,7 +204,7 @@ def _beats(td: Node) -> dict:
     if box is None:
         return _simple(td)
     run, tag = td.one(cls="bm-run"), td.one(cls="bm-tag")
-    chips = [_said(n, cut="bm-cut" in n.classes) for n in box.all(cls="bm")]
+    chips = [_said(n, cut="bm-cut" in n.classes, nofile="bm-nf" in n.classes) for n in box.all(cls="bm")]
     return {"t": " ".join(c["t"] for c in chips), "tip": box.get("title"), "chips": chips, "sub": run.text() if run else "", "tag": tag.text()}
 
 
@@ -214,7 +214,8 @@ def _since(td: Node) -> dict:
         return _simple(td)
     words = [n.text() for n in td.all("text")]
     tone = TONES[line.get("stroke")]
-    return {"t": words[2], "tone": tone, "line": {
+    tip = td.one("div").get("title")
+    return {"t": words[2], "tone": tone, **({"tip": tip} if tip else {}), "line": {
         "points": [[float(v) for v in p.split(",")] for p in line.get("points").split()], "base": float(td.one("line").get("y1")),
         "from": words[0], "now": words[1], "at": words[3], "to": words[4] if len(words) > 4 else ""}}
 
@@ -462,7 +463,8 @@ def _figures(quarters: list[dict]) -> dict[str, list[list[str]]]:
         # v1 reads a quarter without revenue as 0 and prints -100.0%; no revenue is no growth figure (ledger ER8).
         growth = (last["revenue_actual"] / before - 1) * 100 if before and last["revenue_actual"] is not None else None
         est = _revenue(last["revenue_est"]) if last["revenue_est"] is not None else "some quarters" if any_est else "N/A"
-        out["revenue"] = [["Latest revenue", _revenue(last["revenue_actual"])], ["Growth vs prev Q", _pct(growth)],
+        older = "" if last is quarters[-1] else f" (report of {last['date']})"
+        out["revenue"] = [["Latest revenue", _revenue(last["revenue_actual"]) + older], ["Growth vs prev Q", _pct(growth)],
                           ["Consensus", est + ("" if any_est else " (Advanced+ feeds est)")]]
     return out
 
@@ -483,7 +485,7 @@ def _quarter(q: dict) -> dict:
 def _card(d: dict, quarters: list[dict]) -> dict:
     quarters = [_quarter(q) for q in quarters[-8:]]
     return {"tiles": _tiles(d), "rules": _rules(d), "radar": _radar(d), "structure": _structure(d), "quarters": quarters,
-            "figures": {"4": _figures(quarters[-4:]), "8": _figures(quarters)}}
+            "figures": {"4": _figures(quarters[-4:]), "8": _figures(quarters)}, **({"noRevenue": d["no_revenue"]} if d.get("no_revenue") else {})}
 
 
 # ── the page ─────────────────────────────────────────────────────────────────
@@ -523,12 +525,12 @@ def read_page(html: str) -> dict:
             for row in section["rows"]:
                 row["card"] = _card(decision[row["ticker"]], detail.get(row["ticker"]) or [])
         about = helped.one(cls="body").text()
-        no_card = board.by_id("er-empty")
+        no_card, sync = board.by_id("er-empty"), head.one(cls="sync")
         views = _block(html, "const VIEWS = ")
         folds = [_fold(box) for box in board.kids if isinstance(box, Node) and box.tag == "details" and "names-closed" not in box.classes]
         return {
             "state": "page" if sections else "empty", "message": no_card.text() if no_card else "", "hint": "",
-            "sub": head.one(cls="sub").text(), "last_sync": head.one(cls="sync").text(), "asof": _asof(head.one(cls="sync").text()),
+            "sub": head.one(cls="sub").text(), "last_sync": sync.text(), "asof": sync.get("data-asof") or _asof(sync.text()),
             "notices": _notices(root),
             "help": about.split(FETCH_WORDS)[0] + REFRESH_WORDS,
             "gates": next((_toned_lines(box) for box in board.kids if isinstance(box, Node) and "formula" in box.classes and box is not no_card), []),

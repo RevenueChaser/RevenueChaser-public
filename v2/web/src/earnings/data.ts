@@ -8,8 +8,8 @@ import type { Sort } from '../state/url';
 
 export type Tone = 'pos' | 'neg' | 'amber' | 'sky' | 'muted';
 export type Said = { t: string; tone?: Tone; tip?: string };
-/** `cut`: the EPS numbers change basis between the quarter before and this one. */
-export type Chip = Said & { cut?: boolean };
+/** `cut`: the EPS numbers change basis between the quarter before and this one. `nofile`: no SEC filing near the result's day. */
+export type Chip = Said & { cut?: boolean; nofile?: boolean };
 export type Level = { key: string; kind: 'put' | 'magnet' | 'spot' | 'flip' | 'call'; name: string; strike: string; tip: string; tick: number; at: number };
 /** A cell in v1's words, with the parts v1 draws. */
 export type Cell = Said & {
@@ -46,6 +46,8 @@ export type Card = {
   quarters: Quarter[];
   /** By the number of quarters shown; empty with no quarter. */
   figures: Record<Window, Figures>;
+  /** Why stored revenue is held back; absent where it is shown or none is stored. */
+  noRevenue?: string;
 };
 export type Name = { ticker: string; name: string; session: string; passes: string[]; sort: Record<string, number | string>; cells: Record<string, Cell>; card: Card };
 export type Part = { t: string; tone?: Tone; strong?: boolean };

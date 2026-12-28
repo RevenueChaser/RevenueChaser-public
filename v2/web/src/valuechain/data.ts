@@ -15,6 +15,7 @@ export type Company = {
   filed?: string | null;
   quality?: string | null;
   unnamed_customers?: number | null;
+  also?: string[];
   index_set: number;
   gics_codes?: string[];
   gics?: string[];
@@ -61,6 +62,7 @@ export function rowsOf(data: VcData): Row[] {
   return data.companies.map((c) => ({
     ticker: c.ticker,
     name: c.name || c.ticker,
+    also: c.also,
     index: data.index_sets[c.index_set] ?? [],
     market_cap: typeof c.market_cap === 'number' ? c.market_cap : null,
     gics: c.gics ?? (c.sector ? [c.sector, c.industry ?? '', ...(c.gics_codes ?? [])] : undefined),

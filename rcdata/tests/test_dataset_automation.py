@@ -1,6 +1,6 @@
 """A source's own automation (#527, avo 6 Nov 2026: "bu bir duckdb icin var, ama altinda her source icin yok"): one
-dataset may differ from its file's automation. No row (``file``, "as the file") follows the file; a row wins over
-the file's mode for that dataset only. No provider call: every test stops at the queue."""
+dataset has its own automation row, and a dataset without one is off; the file-level setting is gone (avo, 10 Nov
+2026). No provider call: every test stops at the queue."""
 from __future__ import annotations
 
 from datetime import datetime, timezone

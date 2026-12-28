@@ -52,9 +52,9 @@ td.note-cell,td.params{color:var(--muted);font-family:ui-monospace,SFMono-Regula
   max-width:28ch;overflow-wrap:anywhere}
 td.dash{color:var(--muted)}
 .pill{display:inline-block;border:1px solid var(--border);border-radius:999px;padding:1px 8px;font-size:12px;font-weight:600}
-.s-done{color:var(--green)}
-.s-error,.s-cancelled{color:var(--red)}
-.s-interrupted{color:var(--muted)}
+.s-done,.s-ok{color:var(--green)}
+.s-error,.s-cancelled,.s-failed,.s-lost{color:var(--red)}   /* every word of app/runview.BAD (#3050) */
+.s-interrupted,.s-skipped{color:var(--muted)}
 .s-running,.s-queued{color:var(--amber)}
 .empty{padding:16px 12px;color:var(--muted)}
 .clip-full{display:none}
@@ -144,7 +144,8 @@ td.steps b{color:var(--text);font-weight:600}
   <p class="note">A dash under Trigger means an older row that recorded none: a dashboard job writes
     <em>dashboard</em>, a scheduled task <em>schedule</em>, a builder run what asked for it. A run left on
     <em>running</em> may still be going, or its end write was skipped; a row older than its bound whose process is
-    gone is closed as <em>lost</em> (outcome unknown, no end time recorded). A job the dashboard ran whose dashboard
+    gone is closed as <em>failed</em> with an error that starts with "lost" (outcome unknown; its end time is the
+    time of the clean-up, so its run time reads too long). A job the dashboard ran whose dashboard
     was restarted under it reads <em>interrupted</em>: no outcome, no duration, and no failure counted, because the
     job's next run does the work. <b>Steps</b> are the seconds inside one
     run, recorded since the run record of 20 Nov 2026; a run older than that has none, and a dash is not a zero.
@@ -265,8 +266,8 @@ var POLL = "/api/runs";   // app/runview.POLL_PATH
     return tr;
   }
 
-  // The day strip: the newest day the page read, and the record audit beside it. "Records" is red only when a
-  // run really left no row; when the store could not be asked it says "not checked", never "0 missing".
+  // The day strip: the newest day, summed over all its runs and not only the rows below, and the record audit
+  // beside it. "Records" is red only when a run really left no row; when the store could not be asked it says "not checked", never "0 missing".
   function drawTiles(d) {
     var day = (d.days || [])[0], a = d.audit || {};
     var gaps = (a.missing_root || 0) + (a.no_chain || 0);

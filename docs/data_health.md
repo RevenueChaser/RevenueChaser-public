@@ -1,4 +1,4 @@
-# Data health — the store inventory and the Settings board
+# Data health — the Settings board
 
 This is the **built contract**, not a plan. It describes what the board does today, what each
 number on it means, and what it refuses to claim. Where the board shows words instead of a number,
@@ -14,17 +14,18 @@ The code this document is the contract for:
 |---|---|
 | `core/datasets.py` | the dataset registry: one record per dataset, and the claim rule over `rawstore.MANIFEST` |
 | `core/datahealth.py` | the `Health` record: typed completeness, with every sentence derived from the counts |
-| `module_settings/inventory.py` | the store read: row counts, newest dates, holes, freshness states, the cards' facts |
-| `module_settings/report.py` | the page: summary tiles, filters, the table, the detail rows, the cards |
+| `module_settings/newdata.py` | the store read: each dataset's status, row counts, newest dates, the queue, the backups |
+| `module_settings/inventory.py` | the lookup's names, the Board inputs, the automations, the IBKR login state |
+| `module_settings/control.py`, `control_render.py` | the control board of the Database and Fetch/Health tabs |
+| `module_settings/report.py` | the page: the three tabs, the Ticker lookup, the folded reference parts |
 | `module_settings/boards.py` | the Board inputs cards, built from each board's own last rendered payload |
 
-Sections 2 and 3 describe the board as it stands on `main` plus the three lanes still in review:
-the named freshness states and the gap wording, the Board inputs rows, the identity coverage card
-and the data-flow diagram, and the read-only expired-backup dry run.
+The dataset inventory this document once described went with the old store files (#860). A section that says
+"removed" keeps its number, because other documents cite it.
 
 ---
 
-## 1. The store inventory contract
+## 1. The dataset registry
 
 ### 1.1 One registry, one owner per table
 
@@ -35,11 +36,9 @@ its writer, and the rule by which it may claim freshness.
 The claim rule over `core.rawstore.MANIFEST`:
 
 - a change-history table (`MANIFEST` `changes_of`) is listed on the dataset that owns its base table;
-- every `history.duckdb` table — `result_runs` and each result-history mirror, nineteen in all — is
-  listed on `result_history`. `earnings_history` is not one of them: it is a raw change-history table;
 - every other `MANIFEST` table is listed on exactly one dataset;
-- `UNCLAIMED_ALLOWLIST` is empty, so a new `MANIFEST` table fails `core/tests/test_datasets.py`
-  until a dataset owns it.
+- `UNCLAIMED_ALLOWLIST` holds only `store_schema`, the version stamp every board file carries, so a new
+  `MANIFEST` table fails `core/tests/test_datasets.py` until a dataset owns it.
 
 A `DatasetSpec` validates itself on construction. A writer of `None` needs a non-empty
 `writer_note` saying who writes the table instead. A freshness pair must name one of the dataset's
@@ -59,10 +58,6 @@ wrote it. The registry has four answers and no fifth:
 | `no_claim` | the store's own bookkeeping, or a retired table: no freshness is claimed at all |
 | `None` | this dataset carries no date of its own; the date lives in a related table |
 
-`_BOOKKEEPING` is the five tables that are store bookkeeping rather than data a board ages:
-`store_meta`, `migration_manifest`, `run_registry`, `job_runs`, `store_schema`. `_RETIRED` is the
-four tables the `MANIFEST` flags `retired`.
-
 ### 1.3 Typed completeness: the `Health` record
 
 `core/datahealth.py` holds `Health`, a frozen record of `covered`, `expected`, `newest`,
@@ -81,31 +76,14 @@ The rules that keep an unmeasurable dataset from looking like an empty one:
   there is no newest date, else the whole calendar days from it to `expected_as_of`, or to today when
   no as-of was given. An as-of that cannot be read does **not** fall back to today; it reads `unknown`.
 
-Seven datasets already have a summary in their own module. Their `coverage` is a callable that
-imports that module and returns its `Health`, called only when a reader asks for the row, so
-importing the registry opens no store. It takes an optional `now`, the page's own clock, passed on
-to a module whose `health` takes one, so the row and its coverage ask one question (#150). `memo_scope()` makes the second ask within one page
-read free, without a cache that outlives the read.
+A dataset's `coverage` may be two SQL queries (`CoverageSpec`) or a callable that returns a `Health`. No record in
+the registry sets one today.
 
 ### 1.4 The read
 
-`module_settings.inventory.collect(now)` is the whole payload. It opens each store file once
-(`rawstore.session()`), opens one `memo_scope()`, builds every row, and records how long it took in
-`payload["timing"]["collect_seconds"]`. It makes **zero network calls**.
-
-Honesty rules the read keeps:
-
-- a missing table, an empty table and a column that does not exist each give `None` or the dash,
-  never a guessed number;
-- a query that **fails** is caught, recorded on the row's own table, and reported as its own state.
-  A broken read is never rendered like a table that holds no rows;
-- `unclaimed_tables()` is the backstop for a `MANIFEST` table no dataset claims. With nothing
-  unclaimed it asks the store nothing at all;
-- rows are sorted worst coverage first (`sort_key`); a row whose coverage has no fraction — `n/a`,
-  `unknown`, `error` — follows the measured ones, and ties break by label.
-
-The payload keys: `rows`, `tickers`, `boards`, `identity`, `automations`, `backups`,
-`other_tables`, `errors`, `generated_at`, `provider_health`, `timing`.
+The dataset inventory that read every store file for this page went with the old store (#860). The page now takes its
+data from `module_settings/newdata.py` `collect()` (section 2.0); `module_settings/inventory.py` keeps only the Ticker
+lookup's names, the Board inputs, the automations and the IBKR login state.
 
 ---
 
@@ -117,7 +95,7 @@ not an equity board.
 
 | | |
 |---|---|
-| Equity filter panel, Theme cascade | **no** — this tab has its own filters over the inventory table (see 2.2) |
+| Equity filter panel, Theme cascade | **no** |
 | Ticker combobox | **one**, the filter kit's `RCCombobox`, which opens the stored-data drill |
 | Help block | yes, and it states Fetch versus Refresh for this tab |
 | Refresh | re-reads `.store/` with zero network: instant and always safe |
@@ -130,8 +108,7 @@ Same tokens as the rest of the app (`THEME_TOKENS` in `core/reporting_common.py`
 
 The top of the tab since the v28 design: `module_settings/control.py` arranges what `newdata.collect` read and what
 the code records (`rcdata/scaffold`, `rcdata/caps`, and the needs layer's `boards`, `catalog` and `screen` in `rcdata/needs/`), and `control_render.py` draws it with
-`static/control.css` and `static/control.js`. The old sections, the "New data system" below among them, sit in one
-closed fold under it (`details#old-settings`), unchanged.
+`static/control.css` and `static/control.js`.
 
 - **Order:** Health, Fetch (with the universe bar and the Backfill calendar), the flow diagram, Data file by
   file — one folded section a served file since #715 step 3, no picker and no tab under a tab — Providers, then the queue (`details#sec-queue`), the cross-check and the weekly backups
@@ -178,20 +155,19 @@ closed fold under it (`details#old-settings`), unchanged.
 - **Stale page:** when the page is older than 60 minutes on returning to it, a bar offers a reload.
 - **Planned reads** (a board's table read that `boards` does not declare yet) are drawn dashed and marked planned.
 
-### 2.0b The three tabs: Data, Fetch and Needs (#331)
+### 2.0b The three tabs: Database, Fetch/Health and Logs (#331, #715)
 
-A tab strip sits at the top of the page, under the provider banner. **Data** is what the store holds and where it
-comes from (`control_render.render_data`: the header, Health, the flow diagram, Data file by file and the
-cross-check), with the closed fold of the old sections at its bottom. **Fetch** is what gets asked for
-(`control_render.render_fetch`: the universe strip and its legend, every dataset's bar, Providers and the queue).
-**Needs** shows the needs layer (`rcdata.needs`): what a board can ask for, how fresh it is now, and how often it
-was asked. Both board panels carry `class="ctl"`, which is what `static/control.css` is scoped to, so each is styled
-as the one board it was.
+A tab strip sits at the top of the page, under the provider banner. **Database** is what the store holds and where it
+comes from (`control_render.render_data`), with the folded reference parts under it (`report._database_more`): the
+need catalog of `rcdata.needs`, the routes, the Board inputs and the automations. **Fetch/Health** frames the
+RevenueChaser part of Grafana's Jobs board, with the presses that board does not carry under it
+(`control_render.render_fetch`). **Logs** frames the RevenueChaser part of Grafana's Logs board. Both control panels
+carry `class="ctl"`, which is what `static/control.css` is scoped to.
 
 The strip is `role="tablist"`; the arrow keys move between the tabs, the choice is remembered per viewer
 (`localStorage`, key `rc.settings.tab`), and `#data` or `#health` in the URL opens that tab (the old `#fetch`
 and `#needs` open Database, `#live` Fetch/Health). With no
-script the Data tab shows. A tab that becomes visible sends a `resize`, because the flow diagram lays itself out
+script the Database tab shows. A tab that becomes visible sends a `resize`, because the flow diagram lays itself out
 from a width that is 0 while hidden. A press that points into the other panel (the Cross-check button, "Fetch the
 universe") opens that tab first, through `window.RC_SETTINGS_SHOW_PANEL`.
 
@@ -223,8 +199,7 @@ tabs share the width at 44 px.
 
 ### 2.0 The "New data system" section (PR 2)
 
-The first section of the old fold (2.0a), above the old inventory (which stays until PR 21, with its drill, flow diagram and
-board-input cards). It shows the market store that the builder (`python -m revenuechaser.rcdata.build`) writes. The
+The facts behind the control board (2.0a). They show the market store that the builder (`python -m revenuechaser.rcdata.build`) writes. The
 contract below binds the page; decisions D1, D6, D9, F6, F7 A, F8 A, F10 B and the five Settings decisions of
 27 Oct 2026 are the source.
 
@@ -261,7 +236,10 @@ skipped. A dataset that is checked every session while its source publishes less
 need's `max_lag` instead (`DatasetCard.lag_need` in `rcdata/needs/screen.py`): FINRA's short interest and the SEC's
 fails-to-deliver are two releases a month, and Yahoo's estimates ask each company once a week, so a run that found
 nothing new is within its cycle and the reason text
-says "publication window" rather than a session. When the newest check is a pass the builder held back for a person
+says "publication window" rather than a session. Congress trades (`house/ptr`, `senate/ptr`) and TickerInside's
+ownership ledger have days without anything new, so they are counted from the day of their last good check
+while the silence is no longer than `DatasetCard.quiet_days` (past it: late, past twice: stale); the newest filing
+day stays on the card. When the newest check is a pass the builder held back for a person
 (`WholeBuildByHand`, the whole prices build of #446 step 8) and a cycle has passed, the reason adds
 `newdata.HELD_BUILD_REASON` so the card says what the file is waiting for rather than leaving it to the skip's
 note. The cadence is `dataset_schedule.cadence` when set, else the
@@ -301,7 +279,7 @@ number of revisions since the snapshot before are on the card (decided 27 Oct). 
 cards yet: the coverage is shown, and the alarm limits wait for two weeks of real data, as decision 1 did.
 
 **The identity card** (D9) is the first card of the section. It replaces the hand-built Identity coverage card of
-the old page (3.6), which is no longer shown. From the same read-only spine handle as the cards: the SEC file's
+the old page (3.6). From the same read-only spine handle as the cards: the SEC file's
 rows, then the listed ones, then Tier A, then with a CUSIP, with a FIGI, with a GICS classification and in the
 S&P 500, 400, 600 or Nasdaq-100, each of those four out of Tier A; the drops (Tier B, C, D); the members per index;
 and the open `build_issues` of `spine/security` by kind with the newest ten. Before the first spine build it says
@@ -364,127 +342,10 @@ control. A request that is already queued or running answers 409.
 label-value rows instead of tables, 44 px targets, bars at the card's width, nothing that scrolls sideways at
 390 px. Every string reaches the page through `core/html_safe.py` or `rcEsc`; handlers read `data-*`.
 
-### 2.1 The summary tiles
+### 2.1 to 2.6 The dataset inventory table (removed)
 
-Five tiles above the table, counted from the rows already collected, so no tile costs a second
-query:
-
-| Tile | What it counts |
-|---|---|
-| Datasets | every dataset in the table below |
-| Needs attention | datasets whose coverage is below 70 per cent, or whose query failed |
-| Empty | datasets that store nothing yet |
-| No time column | datasets whose last data date is a dash |
-| Refresh took | the seconds this page spent reading the store, or "not measured" |
-
-### 2.2 The filter bar
-
-The board **does** have a filter panel of its own. Every axis is a fact the row already carries, so
-no filter can change what a number means:
-
-- a find box over the dataset names and the store table names;
-- **Store file** chips, one per store file present: `raw`, `edgar`, `prices`, `history`;
-- **Source** chips, one per source present, spelled out in words;
-- **State** chips: *needs attention* (coverage under 70 per cent, or a failed query), *no time column*
-  (no last data date, so no freshness can be read from this dataset), *no denominator* (the coverage has
-  no definable population, which is **not** nought per cent).
-
-No filter is on when the page loads. The count line always says how many of the total are shown, and
-**Clear filters** resets them, so a filter can never quietly hide a broken row and make the board
-look fixed. A chip group with no matching row renders nothing rather than a dead chip.
-
-### 2.3 The table
-
-Seven columns: **Dataset**, **Source**, **Coverage**, **Freshness**, **Last data date**, **Rows**,
-**Holes**. The Source heading carries a **Group** toggle that groups the rows by source and restores
-the rendered order when pressed again.
-
-- **Dataset** is the dataset's words, as a button that opens its detail row (reachable by keyboard),
-  then its store-file pill, then its gap tag, then a warning mark when one of its tables failed a query.
-  One line under the table names every store-file pill, so a colour is explained once.
-- **Source** is the provider the registry names, written out: Unusual Whales, Yahoo Finance, SEC EDGAR
-  filings, FINRA and the Commodity Futures Trading Commission, Cboe (Chicago Board Options Exchange),
-  FRED (Federal Reserve Economic Data), OpenFIGI, worked out by us from other datasets, entered by
-  hand, the store's own bookkeeping, or "more than one provider, or not known".
-  The machine value stays in the row's data attribute for the filters; only the visible text is words.
-  That list of provider names is the page's only one: this column, the Board inputs rows (3.5) and the
-  data-flow diagram (3.7) all read it, so one provider cannot be called three things on one page. A
-  source the list does not know is named as unnamed, never under a wrong name.
-- **Coverage** is a fill bar and the counts: green at 95 per cent and above, amber from 70, red below.
-  The drawn width is clamped to 100 per cent while the label keeps the real counts, so a coverage above
-  100 per cent draws a full bar and still says so. A record with no fraction draws **no bar** and reads
-  muted — never nought per cent. A failed coverage query keeps a red **error** label.
-- **Freshness** is what freshness the registry lets this dataset claim, in words (2.4).
-- **Last data date** is the newest date this dataset's own table carries, or the words
-  *no date of its own*. The reason is the Freshness cell's business, one column over.
-- **Rows** and **Holes** are counts, with the hole's own label beside it ("null market cap",
-  "no filing, excluding recorded misses", and so on). A hole count of `None` is a dash: unknown, not nought.
-
-A row whose key the registry does not know keeps everything the read gave it and shows a dash in
-Source, Coverage and Freshness. Nothing is invented for it.
-
-### 2.4 The freshness answers, in words
-
-The Freshness column printed a bare dash for four different situations, so "no time column", "the
-query failed" and "this table holds no rows" looked identical. Each now carries its own words:
-
-| State | What the cell reads |
-|---|---|
-| a date | the newest date, for example `2026-10-20` |
-| no time column | `no time column - see the provenance rows` |
-| taken from the run log | `taken from the run log`, and the date when the run log has one |
-| retired | `retired - no freshness claim made` |
-| store bookkeeping | `store bookkeeping - no freshness claim` |
-| empty | `no date stored yet` |
-| query failed | `query failed - this is not an empty dataset`, in colour |
-
-The run log is read at most once per page, and only when a row on that page dates itself by it: one
-grouped query over `job_runs` by `registry_name`, which is the same name a `from_run_log` dataset
-carries as its writer. An unreadable run log is recorded and reads as no run; no date is invented.
-A dataset whose `MANIFEST` tables are flagged retired reads as retired rather than as stale, read
-off that flag, so nothing has to be listed twice.
-
-### 2.5 The detail row: what is missing, and how it improves
-
-Each dataset's detail row is closed until its name is pressed. It states, in this order: **What is
-missing**, **How it improves**, **Store table(s)**, **Writer** (with the note a dataset without a
-single writer carries), **Action** (its Fetch button, when it has one), the registry's **Freshness
-note** when there is one, **Notes**, and any query failure on this row.
-
-The number is measured and the interpretation is written, and neither is ever the other. No written
-sentence states a count, and a dataset with no written interpretation draws no tag rather than a
-"Complete" it cannot prove.
-
-**What is missing** comes from the coverage record alone: `nothing, by design` for a retired
-dataset; `the coverage query failed`; `the coverage could not be read` when the summary returned no
-`Health`; `no population is defined` when there is no denominator; otherwise `N of M names have no
-row`, with N at nought when coverage is full.
-
-**How it improves** is the dataset's gap kind in words plus its next step. The six kinds, and the
-tag each draws beside the dataset name:
-
-| Kind | Words on the tag | Meaning |
-|---|---|---|
-| `fixable` | Can be fixed now | we can close it with work we already know how to do |
-| `in_build` | Being built | something already being built closes it |
-| `needs_decision` | Waiting for a decision from you | it waits on a choice, not on work |
-| `ceiling` | Cannot be improved | the source cannot give us the rest on the route we use |
-| `self_heals` | Fills in by itself over time | it closes as the normal nightly runs happen |
-| `none` | Complete | there is no hole |
-
-`fixable`, `in_build`, `needs_decision` and `ceiling` each require a written next step, enforced when
-the record is constructed. A `ceiling`'s next step **is** its reason, so the two read as one
-sentence: "Cannot be improved: the gold, silver and oil funds hold metal or futures rather than
-company shares, so the holdings providers return no list for them." Colour is never the only signal:
-the tag always carries its words.
-
-### 2.6 Other store tables
-
-A section below the table for every `MANIFEST` table no dataset claims, with its store file, its
-row count and its newest date — nothing else, because the registry cannot speak for them. Newest is
-read only from a known time column; a table with none reads `no time column` rather than a guessed
-date. With nothing unclaimed the section renders **nothing at all**: no heading and no empty table.
-It is normally empty, and `core/tests/test_datasets.py` keeps it so.
+The summary tiles, the filter bar, the table with its freshness words and detail rows, and the "Other store tables"
+section drew the inventory of the old store. They went with it (#860, 15 Nov 2026).
 
 ### 2.7 The IBKR gateway shortcut
 
@@ -499,10 +360,9 @@ login is what asks for credentials.
 
 ### 2.8 Fetch versus Refresh on this tab
 
-- **Refresh** recomputes the inventory from `.store/` with zero network. The board is registered in
+- **Refresh** renders the page again from the stores with zero network. The board is registered in
   `_STORE_REFRESHABLE` and `STORE_BACKED`.
-- **Fetch** enqueues that one dataset's job and polls `/api/job/<id>`. A sync that changed nothing
-  still writes the artifact and raises `jobs.JobMessage` ("0 updated, 3278 current").
+- **Fetch** puts one request for that dataset in the builder's queue (section 2.0).
 - Every write through the dashboard needs the panel header (`X-RC-Panel`), and
   `POST /api/automations/<name>/<action>` needs exactly `X-RC-Panel: automations`. Without it the
   dashboard answers `403 panel header required` and starts nothing.
@@ -518,6 +378,7 @@ login is what asks for credentials.
   lookup also has the shared ticker combobox, filled from the spine's `security`.
   The old store-only drill `GET /api/settings/ticker/<t>` is gone with it (it read
   `.store/raw.duckdb`).
+
 ### 2.9 Which prices file the board reads
 
 The daily bars live in one file, the market store's `prices.duckdb` (`RC_MARKET_DIR`): `price_bar_daily`, keyed on
@@ -530,31 +391,10 @@ and RC-Daily-Bars went with #860, and so did the dataset inventory that read bot
 
 ## 3. The sections below the table
 
-### 3.1 Identity health
+### 3.1 Identity health (removed)
 
-The **Identity spine** row carries the **Fetch identity** button, which posts `POST /run/identity`
-(optional positive `limit`, long lane, no Unusual Whales requirement). It is a **live universe
-writer**: a run that ends `ok` or `partial` applies the master's sector and industry, plus the next
-earnings date, to `equity_universe`, so it changes sectors on every board. The help text and the card
-say so. Each run writes an `identity_runs` row with per-source status, rows, fetched count, seconds
-and error. The row's holes are the master tickers with no sector source in the universe (Tiers A and B, no
-more; its note is `last run <status>` or `no identity run yet`.
-
-The card itself (`<section id="identity">`) is built from the store only; a missing table is an empty
-section, not an error. With no run and no master rows it reads
-`No identity run yet. Use Fetch identity in the table above.` Otherwise it shows the last run, the
-SPDR check line, the security-type mix of the universe with excluded types tagged, the
-sector-source mix (the S&P 1500 list, a provider, the SIC table, the type rule, unclassified, and
-`other` only when non-nought), the conflicts by kind with the top fifty by market cap, and the
-newest fetch per cached source with the number of universe tickers past each source's window.
-
-The SPDR sector check compares each S&P 500 member's sector in the master against the sector of the
-Select Sector fund that holds it, named the Morningstar way. It is a **check, never a value**:
-nothing in `security_master` reads it, its rows are not cached, it is all or nothing, it is not
-counted in "sources ok n of m", and a failed check writes no conflicts and leaves the run `ok`.
-
-Each run also refreshes the oldest quarter of the cached SEC submissions rows that are at least
-seven days old, so a universe fetched in one day does not expire together.
+The Identity spine row, its **Fetch identity** button and the job behind it went with `core/identity/refresh.py`. The
+builder's `spine/security` build writes the identity data; the identity card of section 2.0 shows it.
 
 ### 3.2 IBKR Gateway login state
 
@@ -635,41 +475,15 @@ series at all, and a record that is there but cannot be read counts under
 was last written (its age is `time()` minus it); it is absent while there is no record. A listener
 started before the record existed writes nothing until it is restarted.
 
-### 3.3 Backups
+### 3.3 Backups (replaced)
 
-Built from the backup job's own records in the local backup folder: both folder sizes, and the last
-read-only self-check of the local folder. The off-machine (Google Drive) copy is **never** read,
-walked or listed — walking it took about twenty minutes. The card shows the local folder in full, the
-off-machine location the job's own setting names, how long backups are kept, and the integrity
-self-check in words.
-
-The card also lists **what the retention rule marks expired**, from one read-only listing of the
-local folder. This is a dry run: nothing is deleted. The totals read "unknown" with the reason when
-the folder could not be read, so an unreadable folder never looks like an empty one. The
-**Delete expired backups** control is disabled in the markup itself, and the line beside it says
-arming a delete is a separate change that needs a typed confirmation. Nothing on this page deletes
-or moves a backup file.
-
-The retention rule has one copy in the code, read by both the nightly prune and this dry run: the
-newest five raw snapshots, two EDGAR, two document archives, five history, two prices,
-and twelve weekly raw copies. An archive prefix the job no longer writes (`discord_media_*.zip`,
-retired by the mirror) has its own line that keeps one copy (#153): the nightly prune never touches
-it, so without that line its old archives would never be listed. The newest copy of every list is
-**never** offered as expired, whatever a keep count computes, because a restore reads the newest snapshot.
+The old card read the nightly backup and its retention rule. The weekly backup of `rcdata/backup.py` replaced that job
+(8 Nov 2026); section 2.0 says what its cards show.
 
 ### 3.4 Automations panel
 
-**Stale below (code-notes review, 14 Dec 2026):** `RC-Daily-Bars` and `scripts.daily_bars` went with #860;
-`core/automations.py` has no such entry. Where the rows and checks below name it, read them as history.
-
 `core/automations.py` is the one registry of the scheduled tasks RevenueChaser owns, and the one
-installer. Rows: `RC-Relatedness-OffPeak` (weekly Sunday 22:15, `scripts.board_fetch relatedness`: the board's whole-board Fetch queued on the dashboard with the 10 USD cap, #360, #1255), `RC-Relatedness-Score` (weekly Saturday 07:30, after `RC-SEC-Read`, `module_relatedness --score`: the service's new profile answers mirrored and every pair rescored, skipped when nothing is newer — both weekly on avo's word of 20 Nov 2026), `RC-ValueChain-Sync` (daily 04:20, after `RC-SEC-Read`, `module_value_chain --nightly`: the links rebuilt from the SEC layer through the dashboard),
-`RC-Daily-Bars` (23:00, `scripts.daily_bars --nightly --sec-files`), `RC-Screeners-Daily` (weekdays
-23:30, after `RC-Daily-Bars`, `app.universe_cli`), `RC-Index-Lists` (Saturday 10:00,
-`scripts.index_lists --weekly`) and the Earnings inputs, one `scripts.nightly_inputs <step>` entry per
-schedule (#620, none chained): `RC-Earnings-Calendar` (Monday and Thursday 23:40), `RC-Short-Interest`
-(weekdays 23:40), `RC-Earnings-Daytime` (Tuesday and Thursday 13:00), `RC-Macro-Weekly` (Thursday 23:40) and
-`RC-CFTC-Weekly` (Friday 23:40), each with `--max-uw-calls unlimited`. Each entry carries its schedule, the tables it
+installer; its `REGISTRY` is the list of the rows. Two of them: `RC-Relatedness-OffPeak` (weekly Sunday 22:15, `scripts.board_fetch relatedness`: the board's whole-board Fetch queued on the dashboard; it calls no model since #1520, #1255) and `RC-ValueChain-Sync` (daily 04:20, after `RC-SEC-Read`, `module_value_chain --nightly`: the links rebuilt from the SEC layer through the dashboard). Each entry carries its schedule, the tables it
 writes, whether it is off-peak gated, a log path under `.cache/logs/` and its run conditions (only the
 ones a systemd timer and service honour, #579).
 
@@ -704,17 +518,6 @@ ones a systemd timer and service honour, #579).
   name an earlier registry entry with no cycles, fall nought to under twelve hours after its
   predecessor on the clock, follow a predecessor that runs daily, and wait a positive time shorter
   than its own time limit. `check_chain` runs on import.
-- **Nightly inputs steps.** An entry whose command is `scripts.nightly_inputs <step>` with the three
-  call caps runs the sweeps of one inputs step. The checker refuses such an entry unless it runs after
-  `RC-Daily-Bars`, names a known step, lists its tables and states all three caps. Each run resolves
-  one New York session, and a run inside the United States session runs nothing and exits nought. Each
-  sweep runs on its own: one that raises is failed, the others still run, and the task exits 1 so the
-  row is red. A cap is per night and per provider, shared by every sweep; a request past it is refused
-  before it is sent, and a second run of the same session starts from what the first spent.
-- **SEC exchange and fund files.** `RC-Daily-Bars` runs `--sec-files`: before the bars, on a New York
-  weekday, it asks the two SEC company-ticker files once each with no retry, at most two SEC requests
-  a night, and appends their changes as change history. A file under its floor writes nothing. A
-  failure is never a different exit code, so the steps chained on `RC-Daily-Bars` still run.
 - **Run log.** A task that writes tables leaves one `job_runs` row per run, `running` while its
   command runs and `done` or `error` after it; what the command writes carries that row's run id. The
   backup records none. The **Runs** tab (`/view/runs`) is the reader of that table, dashboard runs and
@@ -788,182 +591,39 @@ payload it was given and asks the store nothing.
 A store table the registry does not place is said in words rather than left out: *not claimed by any
 dataset*, or *claimed by more than one dataset*. Those are different facts, and the line says which.
 
-### 3.6 Identity coverage
+### 3.6 Identity coverage (replaced)
 
-**Not shown since PR 5:** the identity card of the "New data system" section (2.0) replaced it (D9). The payload
-still carries the section until the old inventory goes. What follows describes it as it was.
+The identity card of section 2.0 replaced this card (D9).
 
-A card directly under the inventory table: how far the stored identity data reaches, name by name.
-Every number comes from the store read, and there are two ways a cell can have no number. *Could not
-be read* means the read failed. *Not measured* means the store holds no definition for that
-denominator. A nought on this card is always a real nought.
+### 3.7 The data-flow diagram (replaced)
 
-**Where names drop out of the universe** is a funnel over the rules the rest of the store already
-applies, counted here and nowhere else: the companies in the SEC ticker and exchange file, less the
-names not listed on Nasdaq, the New York Stock Exchange or Cboe, less the names the stored equity
-universe does not hold yet, less the names with no market cap
-stored, leaving the names the boards screen. The three security-type groups — funds and
-exchange-traded funds, special purpose acquisition companies, and preferred shares, warrants and
-units — are notes on that set (*Kept, of which: …*), its type mix, never drops: since PR 2 the
-universe keeps every type of Tiers A and B. The coverage rows of the company datasets (the 10-K
-corpus, companyfacts, the Swing bar cache) count the operating-company slice, the names the boards
-that read them screen: a fund has no 10-K to miss. The two company-filing inputs below (EDGAR company
-facts, the annual report) count the same slice and their denominator says so (*N operating companies
-the funnel keeps*); every other input counts every kept name.
-
-Two of those drops are **not** rules and the funnel says so: a listed name the stored universe does
-not hold is the universe being behind the SEC file after a new listing, and a missing market cap is
-the store's own hole. A name the boards screen that the SEC file does not list is a **note**, outside
-the arithmetic, never a drop. If a read failed, if the SEC file is not stored yet, or if the steps do
-not add up, the funnel is **not drawn** at all and the card says which of the three it was: a funnel
-that does not add up is not a funnel.
-
-**How many names carry each input** counts, over the names the funnel keeps: the SEC company number,
-a quote and market cap on the newest stored session, daily price bars on the latest completed
-session, a CUSIP, a FIGI, EDGAR company facts, an annual report (a 10-K or a 20-F), and ownership.
-
-**Identifier coverage** gives each row its own denominator rather than one shared total:
-
-| Row | Counted out of |
-|---|---|
-| ISIN | the names that have a CUSIP, because the ISIN is derived from the CUSIP and never fetched |
-| CUSIP mapped to a ticker | the CUSIPs the store has asked about |
-| CUSIP the store asked about and has no ticker for | the same, which is the store's own unmatched count |
-| CUSIP the filings hold that the store has never asked about | the CUSIPs that need a ticker, asked plus waiting |
-| CUSIP the 13F board leaves out of its totals | nothing — the period's own CUSIP total is not stored, so this row reads *not measured* |
-
-The three reads behind the CUSIP rows — the map, its waiting queue and the board's own summary —
-each carry their own state, so one failing read leaves the other two answering and the failed one
-says so instead of counting to nought. The two store summaries this card needs, prices and quotes,
-are the same two the dataset rows already asked, and each is asked **once** per page read: a second
-full sweep of either store file would spend the page's read budget on a question already answered.
-
-### 3.7 The data-flow diagram
-
-A section below Board inputs, titled *Where the data comes from and where it is stored*. Three
-columns of boxes — **Provider**, **Job that writes it**, **Store file** — with one curved line per
-route, drawn on the server from the rows the table above already collected. It therefore costs page
-weight and **no query at all**: no store read, and no second pass over the registry.
-
-- Boxes are de-duplicated by their words, and every line counts the datasets that take it, so
-  pointing at a line names the whole route and says how many datasets use it.
-- A dataset the registry gives no writer reads *started by hand from the dashboard*; one with no
-  single provider reads *unknown provider*; one whose store file neither the row nor the registry
-  names reads *no store file recorded*. None of the three is guessed.
-- A line's colour is its store file, in the same hues as the table's store-file pills, and a legend
-  under the diagram names all five. A grey line means the registry names no store file, or names one
-  outside the five. The colour is never the only signal: the hover title carries the words.
-- Provider and job boxes are real buttons, reachable by keyboard. Pressing one follows its lines and
-  dims the rest; pressing it again shows every line. Store-file boxes are not buttons, because
-  pressing one would select nothing a reader could act on.
-- Two routes that take the same pair of boxes are nudged apart, so a later colour cannot draw over
-  an earlier one and hide it.
-- With no routes there is no section at all rather than an empty frame. Past 60 kilobytes of drawing
-  the section starts collapsed, so the table above always paints first.
+The Provider, Job and Store file diagram of the old inventory is no longer drawn. The flow diagram is the control
+board's (section 2.0a).
 
 ---
 
-## 4. The universe refetch the board reports on
+## 4. The universe refetch (removed)
 
-Writer: `core.universe_fetch.fetch_universe_stats`. The header **Refresh Universe** is
-`POST /run/universe`, which runs membership, then the stats backfill, then the three scanners. The
-standalone caps job is `POST /run/universe-stats`: the backfill only, with no screener and no
-scanners.
+The universe job, its header button and its two routes went with the old store (#860). The builder's `spine/security`
+build makes the universe.
 
-### 4.1 Phase A — membership
+### 4.1 Membership
 
-**Membership** (Phase A) is a fresh pull of the SEC exchange file, one request per pull with the User-Agent the
-environment names. It never reads the identity cache. The rows whose exchange is Nasdaq, NYSE or Cboe
-are the members; over-the-counter rows and rows with no exchange are out. Market data is the Yahoo
-screener, joined on the normalised ticker; a screener row that is not on the SEC list is dropped. A
-listed name with no quote is saved with a null market cap, price and quote, and the SEC name; the
-stored cap and price still carry forward.
-
-The Yahoo side counts as **full** only when every slice ran to the total the screener reported and it
-returned a quote for at least ninety per cent of the stored names that carry one; then it replaces the
-table. Anything else is **partial**: it adds what it got and the listed names not stored yet, carries
-cap, price and sector forward, re-applies the identity master, writes the provenance row marked
-partial, and skips the backfill. It never deletes. The boards print "partial fetch" in the universe
-line. This replaced an absolute row-count test that once let a three-thousand-name pull replace a
-table of over seven thousand.
-
-**One writer at a time.** A re-entrant universe write lock covers the SEC pull, the fetch, the write,
-the identity apply, the provenance row and the backfill. A second run returns the stored universe
-with the holder's process id, calls no network and writes nothing. The universe refresh job holds the
-same lock for its whole run, plus a marker, so the single-board Fetches are refused while it runs; a
-single-board Fetch holds its own marker, so a universe run is refused while one runs. A lock left by
-a crashed process is broken even when its process id was reused.
-
-Sector and industry are never in the screener. They come from the identity master: the eleven
-Morningstar sector names, taken from the S&P 1500 list for its own names, then Unusual Whales, then
-Yahoo, then the explicit SIC table, then the type rule; the industry is Unusual Whales' text. Never
-from a SIC backfill into the universe.
-
-### 4.2 Phase B — the market-cap backfill
-
-**The stats backfill** (Phase B) works over every universe ticker whose market cap is null, filling the cap and
-price from Yahoo's fast quote. It never calls the heavy per-ticker information endpoint for seven
-thousand names. It pauses before each ticker, runs two workers, retries a rate-limit refusal with a
-growing wait up to three attempts, and after five consecutive exhausted tickers **stops the run
-early**: the rest stay null and are picked up next time. Because the work list is null-only, stopping
-early costs nothing. A null after the backfill stays null — a warrant, an over-the-counter leftover, a
-Yahoo gap — and no cap is invented. The backfill merges into existing rows with an update helper; it
-never replaces the table, which would drop names membership just kept.
-
-### 4.3 Feasibility review — the rules the writer keeps
-
-Four rules came out of the 2026-09-24 code review of this plan, and the writer still keeps them:
-
-- **No partial-row upsert into `equity_universe`.** That table is written as an upsert that overwrites
-  every non-key column, so writing a ticker with only a cap and a price would blank its name, its
-  sector and its stored quote. The backfill goes through `rawstore.update_columns`, which updates the
-  named columns on matched rows and never inserts, so it can neither grow nor shrink the table.
-- **Phase A carries the stored cap and price forward** when the screener quote omits them.
-- **The backfill is null-only**, not an every-ticker pass, which is what makes stopping early free.
-- **Each provenance key is its own row** — `__meta__` for membership, `__stats__` for the backfill,
-  `__fetch__` for the pull itself — so a stats pass leaves membership's `__meta__` row intact.
-
-`equity_universe_provenance` is written on every successful membership pass and every stats pass. The
-board shows an empty provenance table as a hole, not as unknown.
-
-A store-only Refresh of any board does zero Yahoo work: it re-reads the classification universe.
+The members are the names the SEC's ticker and exchange file lists on Nasdaq, NYSE, Cboe or the Texas Stock Exchange.
+Over-the-counter rows and rows with no exchange are out (`rcdata/build/spine/tier.py`).
 
 ---
 
 ## 5. The newer-filing check
 
-Comparing the stored accession to the SEC's own submissions list, end to end:
+The builder's `sec/filings` dataset finds and stores new annual and quarterly reports
+([`data_architecture.md`](data_architecture.md)). Value Chain's own sync command and its Settings button are gone; a
+Value Chain Fetch downloads nothing while the fundamentals layer is served.
 
-1. ticker to central index key, from the stored SEC exchange file rows;
-2. `GET {SEC_DATA_BASE}/submissions/CIK##########.json`;
-3. pick the newest 10-K, else the newest 20-F; an amended 10-K never outranks a 10-K;
-4. compare that accession to the stored one in `chain_filings`:
-   - equal, so `current` and **no download**;
-   - missing or different, so fetch the primary document, store it, re-slice the two items we keep,
-     and upsert the filing row as `updated`;
-   - no 10-K or 20-F in the list, so `no_filing`.
+A fiscal year that is not a calendar year is not a bug. Compare the accession, never the year in a file name.
 
-Run: `python -m revenuechaser.module_value_chain --sync-filings [--limit N] [--force] [--floor M | --tickers A,B]`.
-Without a floor or a ticker list it covers the whole classification universe, and the submissions
-sweep covers every universe central index key. Cost: one submissions call per key at the shared
-SEC rate, and archive downloads only on a mismatch.
-
-The dashboard job is `POST /run/edgar-sync`, on the corpus row's Fetch. It needs no Unusual Whales
-key, shares the EDGAR sync lock and the SEC token bucket, and is idempotent. Value Chain's own Fetch
-stays cache-first — it fills tickers with no row and does not recrawl a name that already has a
-filing. **New-filing detection is this sync job, not Value Chain Fetch.** After updates it rebuilds
-the edges; Relatedness then reads the new text on its next Refresh without a new language-model run
-until Relatedness is fetched.
-
-A fiscal year that is not a calendar year is not a bug. Compare the accession, never the year in a
-file name.
-
-**Re-slicing what is already stored** is `--reslice-apply`: it re-slices every stored filing from its
-stored document with no network, writes through the slice keep guard, rebuilds the mentions table and
-records a result-history run. It holds the EDGAR sync and Relatedness locks, so check `/api/jobs` and
-the lock holders before a live run. Look first with `--reslice-dry-run`. To roll back: stop the
-dashboard and restore the EDGAR and history stores from the backups taken just before, before the
-next scheduled sync.
+**Re-slicing the old corpus** is `python -m revenuechaser.module_value_chain --reslice-apply`: it re-slices every
+filing stored in the old corpus from its stored document with no network. Look first with `--reslice-dry-run`.
 
 ---
 
@@ -983,7 +643,7 @@ Checked 2026-09-24. None of these replaces our own SEC client and filing picker.
 ## 7. Not this board
 
 - Merging with Implied Probability, Relatedness or Value Chain.
-- Market-cap, sector or theme filters here. This tab's filters are the ones in 2.2.
+- Market-cap, sector or theme filters here.
 - Scheduling inside the application. Scheduled tasks are systemd user timers, listed on the
   Automations panel.
 - Downloading 10-Q or 8-K filings into the corpus.

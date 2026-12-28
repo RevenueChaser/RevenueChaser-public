@@ -38,8 +38,10 @@ def _default_fetch_many(peers: list[str]) -> dict[str, dict]:
     return store_reads.peer_multiples(peers)
 
 
-# A multiple whose denominator was reported and is not positive is not meaningful: the cell reads NM and the
-# value stays out of the percentile. 0 would read as a real multiple, and None as "not reported".
+# A multiple with either side reported and not positive is not meaningful: the cell reads NM and the value stays out
+# of the percentile. 0 would read as a real multiple, and None as "not reported". The numerator counts too: a peer
+# with more cash than market cap plus debt has an enterprise value below zero, and as a negative multiple it pulled
+# the median down as if it were very cheap (#3055).
 NM = "NM"
 
 #: What the peer side's figures are, for the card's Basis line (#286). It names the two derived figures, because
@@ -48,11 +50,16 @@ NM = "NM"
 PEERS_SOURCE = "fundamentals store; EBITDA = EBIT + D&A, EV = market cap + total debt − cash"
 
 
+#: The card's line on the peers whose enterprise value is not positive (#3055).
+EV_LEFT_OUT = ("Not in the EV/EBITDA and EV/Revenue figures, because their enterprise value is zero or below "
+               "(more cash than market cap plus debt)")
+
+
 def _multiple(numerator, denominator) -> float | str | None:
-    """``numerator / denominator``, or ``NM`` for a non-positive denominator (missing inputs stay ``None``)."""
+    """``numerator / denominator``, or ``NM`` when either is not positive (missing inputs stay ``None``)."""
     if numerator is None or denominator is None:
         return None
-    return NM if denominator <= 0 else numerator / denominator
+    return NM if denominator <= 0 or numerator <= 0 else numerator / denominator
 
 
 def _measured(value) -> bool:
@@ -125,6 +132,9 @@ def run_comps(financials: dict, peers: list[str],
             "pe": pe_val,
         })
 
+    no_ev = [] if pe_only else [r["ticker"] for r in rows
+                                if r["enterprise_value"] is not None and r["enterprise_value"] <= 0]
+
     def _implied(median_mult, target_metric, multiple: str, metric: str):
         """``median_mult * target_metric``, or None when the target's own metric is not positive.
 
@@ -166,6 +176,8 @@ def run_comps(financials: dict, peers: list[str],
         "warnings": warnings,
         # A Financial Services target is P/E only: the EV multiples are absent by design, not missing data.
         "pe_only": pe_only,
+        # #3055: named on the card, so a wrong stored market cap behind such a peer does not go out of sight.
+        "ev_left_out": f"{EV_LEFT_OUT}: {', '.join(no_ev)}." if no_ev else None,
         # DF45: the two sides are on different bases, and the board says so (a label, no number moves).
         # #286: the peer side is the store's newest annual record, not Yahoo's trailing twelve months, and its
         # EBITDA and enterprise value are derived (``store_reads.peer_multiples``). ``peers_source`` lets a

@@ -100,8 +100,36 @@ kept apart from the rules' inputs: R4 still has no price and no past moves, R6 s
 | Return since print | the last stored close over the first close after the report day. Once the card's day has passed, -1E is the card's own report: its row in `earnings_reported` within ten days of the card's day, else the nearest 8-K with item 2.02 in those days (a preliminary result counts too; the bar names the day) | -1E: no result of the card's own report is stored (an older report never takes its place). All: no close is stored after the report day, or the stored prices are older than the latest session. The bar says which report it starts from, or why it is empty |
 | Newest quarter, in the drawer | a line under the EPS chart when the newest quarter is an older report than the card's | the card's own report is stored, or still to come |
 | Past implied move | nothing: no option price from before those reports is stored | always |
-| Edge | nothing: a two-day move is not compared with the expected move | always |
+| Edge (#2825) | the median 1-day move of the last four reports before the card's own over the expected move. `filing_item.accepted_at` of the 8-K with item 2.02 says which session traded a report first: before 09:30 New York that day, from 16:00 the next one; in between nothing is decided. 949 of 955 decided reports were right (24 Dec 2026). R4's own `hist_move_ratio` stays empty | fewer than three of the four are decided, the company files no such 8-K ("report time not known", most often a foreign one), no expected move, or the report has passed |
 | GEX of a report that has passed | the last stored evening before the report day (`store_reads.evenings_before`), against that evening's close | the chain did not hold the name, or the report is more than two evenings ahead |
+
+### The expected move of a report that is out (#2822)
+
+The gate, R4 and the card read one expected move. For a coming report it comes from the newest option evening. Once the
+report is out, that evening prices the days after the news, so the move comes from the last stored evening before the
+report (at most five calendar days before it), and the company stays on the page (avo, 25 Dec 2026). When no such evening
+is stored, the move is empty and neither move gate judges the name. Volume, open interest and premium are the newest
+evening's in every case. The report's day is the calendar's, or the filing day of the 8-K with results next to it. A name whose
+calendar day is still ahead counts as coming, also when such an 8-K is out: it can be a preliminary result.
+
+**Which calendar rows make a card (#2830).** Only a row the calendar's newest snapshot that covers its day still lists
+(`core/earnings_dates.py`; Welcome, News and the screeners read the same rule). A dropped day gives a card only where the store
+shows that the report is out. A coming row closes, and its card moves to the day the report came out, when a 10-Q, 10-K, 20-F or
+40-F of the awaited period is filed, or when a result of that period is stored and a filing stands by it: the stored day alone
+can be a guess. A company that filed a 10-Q or 10-K in the last three years needs one, or an 8-K with results, within ten days
+of the result (three where the calendar's day is within ten too), and the nearest of them is from before the calendar's day; any
+other a 20-F or 40-F within three days of it, or a 6-K, once the filing lists reach past the third session after the calendar's
+day and hold no 6-K as near to that day or nearer. The card stays on the report's day after the calendar's day has passed. A
+10-Q that follows the release by days moves the card no further when an 8-K with results was filed within three days of the
+stored day; with one further off the 10-Q's own day is the surer one. A dropped day speaks against nothing, and a result on that
+very day keeps the card there, as does one stored for a day after it; a failed read of the filings shows no dropped day, because
+most of them never were a report; the company's row of another period does not count as the same report. A 6-K alone closes
+nothing: the stored filing list names no item and no period for it.
+
+**Which stored results a card shows (#2830, `module_earnings_radar/results.py`).** Not one of exactly 0 against an estimate of
+0.05 or more, and not the same result and estimate under two quarters reported less than 50 days apart. A result whose estimate
+is on another share basis stays without the estimate. A result of a 10-Q filer without an 8-K with results, 10-Q, 10-K, 6-K,
+20-F or 40-F within ten days stays and has a dashed edge.
 
 ## Sector Classification
 

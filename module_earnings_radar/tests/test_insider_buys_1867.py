@@ -61,6 +61,9 @@ def test_the_cell_tells_a_buy_from_no_buy_and_from_not_read():
     none, unread = (report._insider_cell(TradeCard(ticker="AAA", insider_buys=v)) for v in ({}, None))
     assert ">—<" in none and "No open-market insider buy" in none
     assert ">N/A<" in unread and "could not be read" in unread
+    dropped = report._insider_cell(TradeCard(ticker="AAA", insider_buys={
+        "usd": None, "buys": 0, "buyers": 0, "cluster": False, "newest": None, "dropped": 2}))
+    assert ">—<" in dropped and "2 line(s) left out" in dropped
 
 
 @pytest.mark.parametrize("usd", [950.0, 1_000.0, 84_300.0, 2_500_000.0, 3_100_000_000.0, 1.2e12])

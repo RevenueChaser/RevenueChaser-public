@@ -1,6 +1,9 @@
 """Summary cards: Delta/Gamma/Vanna/Charm signals + narratives + metrics (derived from data)."""
 from __future__ import annotations
 
+from datetime import date
+
+from ..core import calendar
 from .charm_pin import (MODE_DIRECTIONALIZED_VOLUME, MODE_OPEN_INTEREST, charm_direction,
                         charm_sign_caveat, net_charm, net_vanna)
 from .relations import _fmt_usd
@@ -62,7 +65,14 @@ def delta_card(strike_rows, spot):
     }
 
 
-def gamma_card(strike_rows, strike_rows_prev, expiry_rows, levels, spot, regime_detail=None):
+def next_session(asof: str | None) -> str | None:
+    try:
+        return calendar.next_trading_day(date.fromisoformat(asof)).isoformat() if asof else None
+    except ValueError:                     # outside the calendar table
+        return None
+
+
+def gamma_card(strike_rows, strike_rows_prev, expiry_rows, levels, spot, regime_detail=None, asof=None):
     """The regime is spot against the gamma flip (``regime_detail``); the summed greek-exposure
     gamma is shown as a number only, it does not decide the label (G4)."""
     net_gamma = _sum(strike_rows, "net_gamma") if strike_rows else None
@@ -80,9 +90,11 @@ def gamma_card(strike_rows, strike_rows_prev, expiry_rows, levels, spot, regime_
     gamma_vs_prev = net_gamma - prev_gamma if (net_gamma is not None and prev_gamma is not None) else None
     vs_prev_pct = (gamma_vs_prev / abs(prev_gamma) * 100) if (gamma_vs_prev is not None and prev_gamma) else None
 
+    # Everything that expires by the next session, over a weekend or a holiday too (#3010).
+    by = next_session(asof)
     rolls_off = sum((r["net_gex"] for r in expiry_rows
-                     if r.get("dte") is not None and r["dte"] <= 1 and r.get("net_gex") is not None), 0.0) \
-        if expiry_rows else None
+                     if r.get("expiry") and str(r["expiry"]) <= by and r.get("net_gex") is not None), 0.0) \
+        if expiry_rows and by else None
 
     rows = [
         # UW greek-exposure units, not dollars (#2259 F1/F2, owner's "A", 18 Dec 2026)
@@ -92,7 +104,7 @@ def gamma_card(strike_rows, strike_rows_prev, expiry_rows, levels, spot, regime_
         ("Γ vs prev close", f"{_uw(gamma_vs_prev)} ({vs_prev_pct:+.0f}%)" if vs_prev_pct is not None else "N/A", ""),
         ("Top wall", f"${magnet:,.0f}" if magnet else "N/A", _uw(magnet_value)),
         ("Flip distance", f"{flip_pct:+.1f}%" if flip_pct is not None else "N/A", f"at ${flip:,.2f}" if flip else ""),
-        ("0–1d rolls off", _uw(rolls_off) if rolls_off is not None else "N/A", "by tomorrow"),
+        ("0–1d rolls off", _uw(rolls_off) if rolls_off is not None else "N/A", "by the next session"),
     ]
     if magnet is not None:
         if call_wall is not None and abs(magnet - call_wall) < 0.5:
@@ -110,8 +122,8 @@ def gamma_card(strike_rows, strike_rows_prev, expiry_rows, levels, spot, regime_
 
 
 def vanna_at_spot(spot_exposure_rows, spot, mode=MODE_DIRECTIONALIZED_VOLUME):
-    """The Vanna card's Net Vanna in the day's mode (volume, or OI on a chain day) at the strike nearest spot, or
-    None."""
+    """The Vanna card's "Vanna at spot": the day's mode (volume, or OI on a chain day) at the strike nearest spot, or
+    None. It sets no sign and casts no vote (#3003)."""
     valid = [r for r in spot_exposure_rows or []
              if r.get("strike") is not None and net_vanna(r, mode) is not None]
     if not valid or spot is None:
@@ -129,14 +141,14 @@ def charm_live_sum(spot_exposure_rows):
 
 
 def vanna_card(spot_exposure_rows, vanna_peaks, spot, mode=MODE_DIRECTIONALIZED_VOLUME):
-    net_v = vanna_at_spot(spot_exposure_rows, spot, mode)
-    if net_v is None:
-        # No rows (or no spot): the card has nothing to say and no vote (DF17).
+    # The total over all strikes gives the card its sign and its vote, as in Greek Relations (avo, 27 Dec 2026, #3003).
+    vals = [v for v in (net_vanna(r, mode) for r in spot_exposure_rows or []) if v is not None]
+    if not vals:
+        # No rows: the card has nothing to say and no vote (DF17).
         return {"title": "Vanna", "tag": "VOLATILITY", "signal": _sig("No data", "amber"),
                 "narrative": "No vanna data for this day.", "lean": None,
-                "rows": [("Net Vanna", "N/A", ""), ("Top vol-sensitive strike", "N/A", ""),
-                         ("Δ from +1pt IV", "N/A", "")]}
-    total_v = sum((net_vanna(r, mode) or 0) for r in spot_exposure_rows)
+                "rows": [("Net Vanna", "N/A", ""), ("Vanna at spot", "N/A", ""), ("Top vol-sensitive strike", "N/A", "")]}
+    net_v = sum(vals)
     short = net_v < 0
     vp = vanna_peaks or {}
     call_peak = vp.get("call_peak") or {}
@@ -145,9 +157,9 @@ def vanna_card(spot_exposure_rows, vanna_peaks, spot, mode=MODE_DIRECTIONALIZED_
     top_strike = top.get("strike")
     top_value = top.get("signed_call_vanna") if top.get("signed_call_vanna") is not None else top.get("signed_put_vanna")
     rows = [
-        ("Net Vanna", f"{_fmt_usd(net_v)}", "Short" if short else "Long"),
+        ("Net Vanna", f"{_fmt_usd(net_v)}", f"{'Short' if short else 'Long'} · Δ from +1pt IV, all strikes"),
+        ("Vanna at spot", _fmt_usd(vanna_at_spot(spot_exposure_rows, spot, mode)), "the one strike nearest spot"),
         ("Top vol-sensitive strike", f"${top_strike:,.0f}" if top_strike else "N/A", f"{_fmt_usd(top_value)}"),
-        ("Δ from +1pt IV", f"{_fmt_usd(total_v)}", ""),
     ]
     if short:
         signal = _sig("Short", "green")
@@ -228,7 +240,8 @@ def build_summary(snapshot) -> list[dict]:
     v_mode = snapshot.get("vanna_mode") or MODE_DIRECTIONALIZED_VOLUME
     return [
         delta_card(strike_rows, spot),
-        gamma_card(strike_rows, strike_rows_prev, expiry_rows, levels, spot, snapshot.get("regime_detail")),
+        gamma_card(strike_rows, strike_rows_prev, expiry_rows, levels, spot, snapshot.get("regime_detail"),
+                   snapshot.get("asof_date")),
         vanna_card(snapshot.get("spot_exposures", []), snapshot.get("vanna_peaks"), spot, v_mode),
         charm_card(snapshot.get("spot_exposures", []), snapshot.get("charm_qualification"), spot,
                    snapshot.get("charm_pin_report"), day_source(snapshot) == "chain"),

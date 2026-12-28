@@ -95,11 +95,18 @@ class Question:
     ``fill(cik, input)`` is for a question whose ``inputs`` returns inputs with a ``hash`` and no text: it returns
     that company's input with its text and messages, and is called just before the company is asked.
 
+    ``finish(cik, input, answer)`` is for such a question whose answer also keeps something of the filing that the model
+    is not shown (the tagged customers of ``company.customers``, #2928): it returns the answer to store. It is called with
+    the filled input and must not raise, because the reply is paid for by then.
+
     ``order(ciks)`` puts the companies in the order they are asked, for a question whose backlog takes days (#2719);
     None asks them by CIK. It returns the same companies: one it leaves out is asked last (``reads._plan``).
 
     ``stamp_reading`` writes when, by which run and by which model the answer was read into the answer itself, as
     ``read``; a recheck keeps it, unlike ``fetched_at`` and ``run_id`` (``reads.row_of``).
+
+    ``by_request``: asked only in a run whose ``reread`` names this question. A question only a paid writer may answer has
+    it, because a Fetch, a timer and a build never call the paid API (avo, 20 Nov 2026); the word for every question is not enough.
     """
 
     id: str
@@ -119,11 +126,13 @@ class Question:
     max_tokens: int = MAX_TOKENS
     max_calls: int | None = None
     fill: Callable[[str, Input], Input] | None = None
+    finish: Callable[[str, Input, dict], dict] | None = None
     check: Callable[[dict, str], dict | None] | None = None
     #: The check reads nothing outside the hashed message, so a stored raw can be parsed and checked again offline.
     recheck_ok: bool = False
     order: Callable[[list[str]], list[str]] | None = None
     stamp_reading: bool = False
+    by_request: bool = False
 
     @property
     def writer_model(self) -> str:

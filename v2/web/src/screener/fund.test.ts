@@ -12,6 +12,8 @@ import {
   didNotLoadText,
   fundFooter,
   geoMark,
+  leapsLine,
+  mergerDay,
   money,
   noDataText,
   poolButton,
@@ -53,8 +55,7 @@ describe('states (W18): each sentence is v1\'s', () => {
 
   it('pre-v6 only when the head names another selection version', () => {
     expect(preV6(null)).toBe(false);
-    expect(preV6({ selection_version: '17' })).toBe(false);
-    expect(preV6({ selection_version: '5' })).toBe(true);
+    expect(preV6({ selection_version: '23' })).toBe(false);
     expect(preV6({ selection_version: '18', scorer_version: '18' })).toBe(false);
     expect(preV6({ selection_version: '17', scorer_version: '18' })).toBe(true);
   });
@@ -82,12 +83,12 @@ describe('SCAN (W2) and problems first (W3)', () => {
   it('each problem in v1 words and order', () => {
     const lines = problems({
       provider_health: { provider: 'yfinance', calls: 10, failed: 2, failures: [{ endpoint: 'quote', status: 429 }] },
-      summary: { stale_ohlc: 1200, spy_stale: true, spy_missing: true, ifrs_quality_unjudged: 4, top_n: 555 },
+      summary: { stale_ohlc: 1200, spy_missing: true, ifrs_quality_unjudged: 4, top_n: 555 },
       data_quality: { no_cik: 2, dropped: { non_usd_currency: 1 }, non_usd_units: ['EUR'] },
     });
     expect(lines).toEqual([
       'Data incomplete. 2 of 10 Yahoo Finance calls failed (e.g. quote: 429). This board may be missing rows — run Fetch again later.',
-      'Prices store behind (no bar of the latest session; last stored bars used): 1,200 tickers + SPY.',
+      'Prices store behind (no bar of the latest session; last stored bars used): 1,200 tickers.',
       'Quality not judged for 4 IFRS filers (a Quality input, usually debt, is not read).',
       'SPY has no bar of the latest session: the 6-month RS rule is unknown, so no name passes Momentum on this Fetch.',
       'No corporate-event check of the 555 shown: 2 with no CIK (a card without an amber event line is not proven event-free for these).',
@@ -138,6 +139,24 @@ describe('footer (W19, avo D6 = A)', () => {
     );
     expect(fundFooter({ shown: 1, total: 1, head: null, asof: '2025-12-31', nowMs: NOW, runId: 'abc' })).toContain('as of 31 Dec 2025 · 344 days ago');
     expect(fundFooter({ shown: 1, total: 1, head: null, asof: null, nowMs: NOW, runId: 'abc' })).toContain('as of unknown · build abc');
+  });
+
+  it('the Long-term rail says what the LEAPS part rests on', () => {
+    expect(leapsLine({ l_net: 12500, l_sessions: 12 })).toBe('12,500 more far calls than puts opened, over 12 sessions.');
+    expect(leapsLine({ l_net: -5, l_sessions: 6 })).toBe('5 more far puts than calls opened, over 6 sessions.');
+    expect(leapsLine({ l_net: 0, l_sessions: 6 })).toBe('As many far calls as far puts opened, over 6 sessions.');
+    expect(leapsLine({})).toContain('No reading');
+    expect([mergerDay({ merger_filed: '2026-11-16' }, NOW), mergerDay({ merger_filed: '2025-12-31' }, NOW), mergerDay({}, NOW)]).toEqual(['16 Nov', '31 Dec 2025', null]);
+  });
+
+  it('the Long-term tab (#61) counts the ranked names and says each source its own day', () => {
+    const head = { long_term_summary: { ranked: 1735 }, long_term_dates: 'Statements build 25 Dec 2026 · Prices 23 Dec 2026' };
+    expect(fundFooter({ from: 'long_term', shown: 200, total: 200, head, asof: '2026-12-23', nowMs: NOW, runId: '64a92a3992bbff' })).toBe(
+      '200 of 1,735 ranked names · Statements build 25 Dec 2026 · Prices 23 Dec 2026 · build 64a92a39 · For information only, not financial advice.',
+    );
+    expect(fundFooter({ from: 'long_term', shown: 200, total: 200, head: null, asof: null, nowMs: NOW, runId: '64a92a3992bbff' })).toBe(
+      '200 names shown · build 64a92a39 · For information only, not financial advice.',      // the head part is not there yet
+    );
   });
 });
 
