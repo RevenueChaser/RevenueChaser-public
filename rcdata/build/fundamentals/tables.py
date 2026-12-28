@@ -531,8 +531,10 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     quarter's end gives way to the first within ``REPORT_FILING_DAYS`` before the quarter's own 10-Q or 10-K, however
     late that was filed, unless Compustat dates another quarter there (a day off counts; #3080), or the next quarter
     has ended by then and no later release came by its own report: the release is then that quarter's (PIII, 14 Oct
-    2022). With no such release, ``rdq`` is served as ``wrds/fundq``, unless it is more than ``SEC_REPORT_DAYS`` after the quarter's end (then it is the 10-K's day,
-    not the release's, and the quarter is left to the fills below). Where the release and ``rdq`` name the same day
+    2022). A later release does not count where it is the one of the quarter after that, and a release so given to a late
+    quarter dates no other (#3210). With no such release, ``rdq`` is served as ``wrds/fundq``, unless it is more than
+    ``SEC_REPORT_DAYS`` after the quarter's end (then it is the 10-K's day, not the release's, and the quarter is left
+    to the fills below). Where the release and ``rdq`` name the same day
     the row stays Compustat's (94 % of pairs).
 
     Two Compustat companies of one CIK that hold the same quarter: the earlier usable ``rdq`` is kept (the day the
@@ -557,15 +559,18 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
             FROM {wrds_fund.FUNDQ.staging} s JOIN {wrds_fund._links()} c ON c.gvkey = s.gvkey
             WHERE s.datadate IS NOT NULL
             QUALIFY row_number() OVER (PARTITION BY c.cik, s.datadate ORDER BY rdq NULLS LAST, s.gvkey) = 1),
-        qn AS (SELECT *, lead(period_end) OVER (PARTITION BY cik ORDER BY period_end) AS next_end FROM q),
-        own AS (    -- the days its own report and the next quarter's were filed, where Compustat has no usable day
-            SELECT q.cik, q.period_end, q.next_end,
+        qn AS (SELECT *, lead(period_end) OVER (PARTITION BY cik ORDER BY period_end) AS next_end,
+                      lead(period_end, 2) OVER (PARTITION BY cik ORDER BY period_end) AS third_end FROM q),
+        own AS (    -- the days its own report and the next two quarters' were filed, where Compustat has no usable day
+            SELECT q.cik, q.period_end, q.next_end, q.third_end,
                    min(i.filing_date) FILTER (WHERE abs(date_diff('day', i.report_date, q.period_end))
                                                     <= {wrds_fund.PERIOD_DAYS}) AS filed,
                    min(i.filing_date) FILTER (WHERE abs(date_diff('day', i.report_date, q.next_end))
-                                                    <= {wrds_fund.PERIOD_DAYS}) AS next_filed
+                                                    <= {wrds_fund.PERIOD_DAYS}) AS next_filed,
+                   min(i.filing_date) FILTER (WHERE abs(date_diff('day', i.report_date, q.third_end))
+                                                    <= {wrds_fund.PERIOD_DAYS}) AS third_filed
             FROM qn q JOIN filing_item i ON i.cik = q.cik AND i.form IN ('10-Q', '10-K') AND i.filing_date > q.period_end
-            WHERE q.rdq IS NULL GROUP BY q.cik, q.period_end, q.next_end),
+            WHERE q.rdq IS NULL GROUP BY q.cik, q.period_end, q.next_end, q.third_end),
         beside AS (
             SELECT o.cik, o.period_end, k.day FROM own o JOIN k ON k.cik = o.cik AND k.day > o.period_end
                    AND k.day BETWEEN o.filed - INTERVAL {REPORT_FILING_DAYS} DAY AND o.filed
@@ -573,13 +578,17 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
               AND EXISTS (SELECT 1 FROM k e WHERE e.cik = o.cik AND e.day > o.period_end
                           AND e.day <= o.period_end + INTERVAL {EARLY_DAYS} DAY)
               AND (o.next_end IS NULL OR k.day <= o.next_end    -- past it, only when the next quarter has its own
-                   OR EXISTS (SELECT 1 FROM k n WHERE n.cik = o.cik AND n.day > k.day AND n.day <= o.next_filed))),
+                   OR EXISTS (SELECT 1 FROM k n WHERE n.cik = o.cik AND n.day > k.day AND n.day <= o.next_filed
+                              -- which may be the third quarter's, unless that one has its own too (#3210)
+                              AND (o.third_filed IS NULL OR n.day <= o.third_end
+                                   OR (SELECT count(*) FROM k t WHERE t.cik = o.cik AND t.day > k.day
+                                       AND t.day <= o.third_filed) > 1)))),
         near AS (   -- an inner join: DuckDB hashes no left join that carries an OR, and compares every pair of rows
             SELECT q.cik, q.period_end, k.day, k.source_as_of AS k_as_of, k.fetched_at AS k_fetched, k.run_id AS k_run
             FROM qn q JOIN (SELECT k.*, b.period_end AS reports FROM k LEFT JOIN beside b USING (cik, day)) k
                  ON k.cik = q.cik AND k.day > q.period_end
-                    AND (k.reports = q.period_end
-                         OR k.day <= q.period_end + INTERVAL {SEC_REPORT_DAYS} DAY
+                    AND (k.reports = q.period_end     -- a release that dates another late quarter is not this one's (#3210)
+                         OR k.reports IS NULL AND k.day <= q.period_end + INTERVAL {SEC_REPORT_DAYS} DAY
                             AND (q.next_end IS NULL OR k.day <= q.next_end))     -- else a later quarter owns it
             QUALIFY row_number() OVER (PARTITION BY q.cik, q.period_end
                                        ORDER BY coalesce(k.reports = q.period_end, false) DESC,

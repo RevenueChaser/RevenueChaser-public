@@ -9,7 +9,8 @@ the largest companies (#1866). Each source writes raw files under ``raw/<source>
 first, so the raw file itself stays the resume marker), and the rows go to
 ``parquet/<source>/<dataset>/year=<YYYY>/part-0.parquet``, merged by key, the newest fetch winning a key. Nothing is
 dropped from Parquet by a later fetch: a series that a source serves only for a window keeps the days it once had. A
-coming Fed or BLS day that its newest page no longer lists is not served (``_drop_unlisted_days``, #3080).
+coming Fed or BLS day that its newest page no longer lists is not served (``_drop_unlisted_days``, #3080), nor is a
+Cboe value dated on a day without a session (``_drop_closed_days``, #3011).
 
 A source that fails is a build issue and the others go on; its earlier Parquet still builds, so its rows stay
 served. All sources failing is a failed run.
@@ -27,6 +28,7 @@ from pathlib import Path
 import duckdb
 
 from ...core import calendar
+from .. import ops
 from . import base, partitions
 from . import dirty as dirty_set
 from .sources import bls, cboe, cftc, cftc_schedule, dol, fed, finnhub_country, fred, ssga, treasury, yahoo
@@ -41,6 +43,7 @@ KEY = ["series_id", "obs_date", "source"]
 # What makes a row "changed": its data, not when or by which run it was fetched (every fetch restamps those).
 COMPARE = [c for c, _ in SCHEMA if c not in ("fetched_at", "run_id", "source_as_of")]
 META_SUFFIX = ".meta.json"
+MOVED_DAYS = 2            # the days one moved Fed meeting takes off a page (``_drop_unlisted_days``)
 
 
 def meta_path(raw: Path) -> Path:
@@ -162,8 +165,9 @@ class MarketSeries:
         parts = {f"{src.SOURCE}/{p.parent.name.split('=', 1)[1]}": p
                  for src in SOURCES for p in _source_dir(src).glob("year=*/part-0.parquet")}
         counts = partitions.load(ctx, con, NAME, TABLE, SCHEMA, KEY, parts, _where)
-        counts[TABLE] -= _drop_unlisted_days(con)
+        counts[TABLE] -= _drop_unlisted_days(ctx, con)
         _fill_session_dates(con)
+        counts[TABLE] -= _drop_closed_days(con)
         return counts
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
@@ -182,20 +186,43 @@ class MarketSeries:
         return out
 
 
-def _drop_unlisted_days(con: duckdb.DuckDBPyConnection) -> int:
+def _drop_unlisted_days(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> int:
     """Take a coming day the source's newest page no longer lists out of the served table; how many rows (#3080).
 
     The Fed moved its December 2027 meeting to November and the store served both: a fetch restamps every day its page
     lists and never removes one. Asked within a year's partition, so a page that lists nothing of that year (a changed
-    page read short) removes nothing there, and a past day stays. The Parquet keeps every row."""
+    page read short) removes nothing there, and a past day stays. The Parquet keeps every row.
+
+    A page read half would take the other coming days with it (#3203). A moved meeting is ``MOVED_DAYS`` days, so
+    where more are missing, and more than a fifth of the year's days, they stay served and the build names them."""
     pages = ", ".join(f"'{s.SOURCE}'" for s in (fed, bls))
     same_page = "OVER (PARTITION BY source, year(obs_date))"
-    gone = (f"SELECT series_id, obs_date, source FROM {TABLE} WHERE source IN ({pages}) "
-            f"QUALIFY fetched_at < max(fetched_at) {same_page} AND obs_date > max(source_as_of) {same_page}")
-    n = int(con.execute(f"SELECT count(*) FROM ({gone})").fetchone()[0])
-    if n:
-        con.execute(f"DELETE FROM {TABLE} WHERE (series_id, obs_date, source) IN ({gone})")
-    return n
+    con.execute(f"""CREATE OR REPLACE TEMP TABLE _paged AS
+        SELECT series_id, obs_date, source, year(obs_date) AS y, fetched_at = max(fetched_at) {same_page} AS listed,
+               fetched_at < max(fetched_at) {same_page} AND obs_date > max(source_as_of) {same_page} AS gone
+        FROM {TABLE} WHERE source IN ({pages})""")
+    short = con.execute(f"""
+        SELECT source, y, count(DISTINCT obs_date) FILTER (WHERE gone) AS n,
+               count(DISTINCT obs_date) FILTER (WHERE listed) AS on_page
+        FROM _paged GROUP BY ALL HAVING n > {MOVED_DAYS} AND n * 5 > n + on_page ORDER BY ALL""").fetchall()
+    for source, year, _, _ in short:
+        con.execute("DELETE FROM _paged WHERE source = ? AND y = ?", [source, year])
+    ops.sync_issues(NAME, ("page_read_short",), [
+        ("page_read_short", f"{source}:{year}",
+         f"the newest page lists {on_page} days of {year} and lacks {n} coming ones: they stay served")
+        for source, year, n, on_page in short], run_id=ctx.run_id)
+    n = con.execute(f"DELETE FROM {TABLE} WHERE (series_id, obs_date, source) IN "
+                    "(SELECT (series_id, obs_date, source) FROM _paged WHERE gone)").fetchone()[0]
+    con.execute("DROP TABLE _paged")
+    return int(n)
+
+
+def _drop_closed_days(con: duckdb.DuckDBPyConnection) -> int:
+    """Take a Cboe value dated on a day without a session out of the served table; how many rows (#3011).
+
+    Cboe's SPX file held Friday's close again under Sunday 6 Dec 2026. A day outside ``core/calendar.py``'s table has
+    no session date and stays."""
+    return int(con.execute(f"DELETE FROM {TABLE} WHERE source = '{cboe.SOURCE}' AND session_date <> obs_date").fetchone()[0])
 
 
 def _fill_session_dates(con: duckdb.DuckDBPyConnection) -> None:
