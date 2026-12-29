@@ -139,28 +139,29 @@ CALENDARS = {"Finnhub": "finnhub", "Alpha Vantage": "alphavantage", "Nasdaq": "n
 
 
 def _calendar(con) -> dict:
-    """Each source's newest snapshot from before the release, against the day the 8-K item 2.02 names. A company that is not in
-    that snapshot within a week of the day is not the same, and it is not in ``has``. The events of the first day are left out
-    when a source has no snapshot from before them."""
+    """Each source's newest snapshot from before the release, against the day the 8-K item 2.02 names: the same releases for
+    all of them, so one that a source has no earlier snapshot for is left out. A company that is not in the snapshot within a
+    week of the day is not the same, and it is not in ``has``."""
     _companies(con)
     con.execute(f"""CREATE TEMP TABLE told AS SELECT cik, coalesce(report_date, filing_date) AS day FROM fundamentals.filing_item
         WHERE item = '2.02' AND form = '8-K' AND cik IN (SELECT cik FROM ids)
           AND coalesce(report_date, filing_date) BETWEEN current_date - {CALENDAR_DAYS} AND current_date
         QUALIFY row_number() OVER (PARTITION BY cik ORDER BY coalesce(report_date, filing_date) DESC) = 1""")
-    out = {}
+    con.execute("CREATE TEMP TABLE snap (name TEXT, cik TEXT, report_date DATE, as_of DATE)")
     for name, folder in CALENDARS.items():
-        rows = _parquet(f"{folder}/earnings_calendar/date=*/*.parquet")
-        con.execute(f"""CREATE OR REPLACE TEMP TABLE snap AS SELECT DISTINCT i.cik, r.report_date, r.source_as_of
-            FROM {rows} r JOIN ids i ON i.ticker = r.symbol WHERE r.source_as_of > current_date - {CALENDAR_DAYS + 30}""")
-        con.execute("CREATE OR REPLACE TEMP TABLE days AS SELECT DISTINCT source_as_of AS as_of FROM snap")
-        events, has, same = con.execute("""
-            WITH e AS (SELECT cik, day, (SELECT max(as_of) FROM days WHERE as_of < day) AS as_of FROM told),
-                 m AS (SELECT e.cik, min(abs(date_diff('day', s.report_date, e.day))) AS off FROM e LEFT JOIN snap s
-                           ON s.cik = e.cik AND s.source_as_of = e.as_of AND abs(date_diff('day', s.report_date, e.day)) <= 7
-                       WHERE e.as_of IS NOT NULL GROUP BY e.cik)
-            SELECT count(*), count(off), count(*) FILTER (WHERE off = 0) FROM m""").fetchone()
-        out[name] = {"has": has, "of": events, "compared": events, "same": same}
-    return out
+        con.execute(f"""INSERT INTO snap SELECT DISTINCT '{name}', i.cik, r.report_date, r.source_as_of
+            FROM {_parquet(f"{folder}/earnings_calendar/date=*/*.parquet")} r JOIN ids i ON i.ticker = r.symbol
+            WHERE r.source_as_of > current_date - {CALENDAR_DAYS + 30}""")
+    con.execute(f"""CREATE TEMP TABLE event AS SELECT d.name, t.cik, t.day, max(d.as_of) AS as_of
+        FROM told t JOIN (SELECT DISTINCT name, as_of FROM snap) d ON d.as_of < t.day GROUP BY d.name, t.cik, t.day
+        QUALIFY count(*) OVER (PARTITION BY t.cik) = {len(CALENDARS)}""")
+    rows = {name: (n, has, same) for name, n, has, same in con.execute("""
+        WITH m AS (SELECT e.name, e.cik, min(abs(date_diff('day', s.report_date, e.day))) AS apart FROM event e LEFT JOIN snap s
+                       ON s.name = e.name AND s.cik = e.cik AND s.as_of = e.as_of AND abs(date_diff('day', s.report_date, e.day)) <= 7
+                   GROUP BY e.name, e.cik)
+        SELECT name, count(*), count(apart), count(*) FILTER (WHERE apart = 0) FROM m GROUP BY name""").fetchall()}
+    return {name: {"has": has, "of": n, "compared": n, "same": same}
+            for name in CALENDARS for n, has, same in (rows.get(name, (0, 0, 0)),)}
 
 
 def _report_days(con) -> dict:
@@ -273,6 +274,25 @@ def _iv(con) -> dict:
     return out
 
 
+CHAINS = {"ThetaData": "thetadata", "Alpaca": "alpaca"}
+
+
+def _chain(con) -> dict:
+    """The contracts of the newest session both hold: the open interest of the same day. ``day`` is that session."""
+    from revenuechaser.rcdata.build import base
+    held = {name: {p.name for p in (base.parquet_root() / folder / "option_chain/option_quote").glob("date=*")} for name, folder in CHAINS.items()}
+    shared = sorted(set.intersection(*held.values()))
+    if not shared:
+        raise NoInput("no shared session")
+    for name, folder in CHAINS.items():
+        con.execute(f"""CREATE TEMP TABLE {folder} AS SELECT option_symbol, ticker, open_interest, oi_date
+            FROM {_parquet(f"{folder}/option_chain/option_quote/{shared[-1]}/*.parquet")} WHERE open_interest IS NOT NULL""")
+    found = {name: {"has": _count(con, f"SELECT count(DISTINCT ticker) FROM {folder}")} for name, folder in CHAINS.items()}
+    found["Alpaca"] |= _pairs(con, """SELECT count(*), count(*) FILTER (WHERE a.open_interest = t.open_interest)
+        FROM alpaca a JOIN thetadata t USING (option_symbol, oi_date)""")
+    return {**found, "day": shared[-1].removeprefix("date=")}
+
+
 KINDS = (
     Kind("eps_estimates", "EPS estimates", "within 1 cent", "same quarters",
          (Source("Alpha Vantage", "first", rhythm="Mon, Thu, Sun"), Source("Yahoo", "fills", "yfinance/estimates"),
@@ -306,7 +326,7 @@ KINDS = (
          (Source("IBKR", "first", "ibkr/iv_history"), Source("Unusual Whales", "first", "uw/iv_history"),
           Source("ThetaData", "first", "thetadata/option_chain")), (), ("options",), _iv),
     Kind("option_chain", "Option chain", "same open interest", "contracts",
-         (Source("ThetaData", "first", "thetadata/option_chain"), Source("Alpaca", "first", "alpaca/option_chain")), (), ("options",), None),
+         (Source("ThetaData", "first", "thetadata/option_chain"), Source("Alpaca", "check", "alpaca/option_chain")), (), (), _chain),
 )
 
 
@@ -321,7 +341,9 @@ def word(share: float | None) -> str:
 
 
 def judged(found: dict, day: str) -> dict:
-    """A kind's stored entry after a read; too few rows at every source leave it unjudged."""
+    """A kind's stored entry after a read; too few rows at every source leave it unjudged. A reader whose sources no longer
+    share today says which ``day`` its rows are of."""
+    day = found.pop("day", day)
     if all(_share(entry) is None for entry in found.values()):
         raise NoInput(f"{max((e.get('compared', 0) for e in found.values()), default=0)} rows")
     return {"tested": day, "why": None, "sources": found}

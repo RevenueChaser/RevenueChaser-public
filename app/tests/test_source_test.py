@@ -84,6 +84,30 @@ def test_the_calendar_is_judged_by_the_snapshot_from_before_the_release():
         "Finnhub": (2, 3, 1), "Alpha Vantage": (3, 3, 3), "Nasdaq": (2, 3, 2)}
 
 
+def test_a_release_one_calendar_has_no_earlier_snapshot_for_is_judged_for_none():
+    old, new, cik = TODAY - timedelta(days=20), TODAY - timedelta(days=3), ciks()
+    served("fundamentals", "cik TEXT, item TEXT, form TEXT, filing_date DATE, report_date DATE", "filing_item",
+           [[cik["A"], "2.02", "8-K", old, old], [cik["B"], "2.02", "8-K", new, new]])
+    for source, days in (("finnhub", [5]), ("alphavantage", [22, 5]), ("nasdaq", [5])):
+        for back in days:
+            as_of = TODAY - timedelta(days=back)
+            parquet(f"{source}/earnings_calendar/date={as_of}/part-0.parquet", "symbol TEXT, report_date DATE, source_as_of DATE",
+                    [["ZQA", old, as_of], ["ZQB", new, as_of]])
+    assert {f["compared"] for f in checks._read(KIND["earnings_calendar"]).values()} == {1}
+
+
+def test_the_chain_is_compared_on_the_newest_session_both_hold():
+    columns, shared, later = "option_symbol TEXT, ticker TEXT, open_interest BIGINT, oi_date DATE", TODAY - timedelta(days=9), TODAY - timedelta(days=1)
+    parquet(f"thetadata/option_chain/option_quote/date={shared}/part-0.parquet", columns,
+            [["ZQA1", "ZQA", 5, shared], ["ZQA2", "ZQA", 6, shared], ["ZQB1", "ZQB", 7, shared]])
+    parquet(f"thetadata/option_chain/option_quote/date={later}/part-0.parquet", columns, [["ZQA1", "ZQA", 5, later]])
+    parquet(f"alpaca/option_chain/option_quote/date={shared}/part-0.parquet", columns,
+            [["ZQA1", "ZQA", 5, shared], ["ZQA2", "ZQA", 9, shared], ["ZQB1", "ZQB", 7, shared - timedelta(days=1)]])   # another day's
+    found = checks._read(KIND["option_chain"])
+    assert found["Alpaca"] == {"has": 2, "compared": 2, "same": 1}
+    assert checks.judged(found, "2026-12-29")["tested"] == shared.isoformat()
+
+
 def test_an_index_member_only_one_source_names_is_not_the_same():
     served("spine", "index_slug TEXT, ticker TEXT, valid_to DATE, source TEXT", "index_membership", [
         ["sp500", "ZQA", None, "funds"], ["sp500", "ZQA", None, "wrds/idxcst_his"], ["sp500", "ZQB", None, "funds"],
