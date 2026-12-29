@@ -1531,8 +1531,8 @@ class OwnershipServe:
                             AND l.value_usd * coalesce(x.factor, 1.0) / l.shares / p.px
                                 BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} GROUP BY ALL),
                  seen AS (SELECT cik, cusip,
-                                 bool_and({_near("priced", "n.shares", SAME)}) AS all_priced,
-                                 bool_or({_near("priced", "n.shares", SAME)}) AS any_priced,
+                                 bool_and({_near("priced", "n.shares", SAME)}) FILTER (WHERE steady) AS all_priced,
+                                 bool_or({_near("priced", "n.shares", SAME)}) FILTER (WHERE steady) AS any_priced,
                                  bool_and({_near("filed", "n.shares", SAME)}) FILTER (WHERE steady) AS all_filed,
                                  bool_or({_near("filed", "n.shares", SAME)}) FILTER (WHERE steady) AS any_filed,
                                  bool_and({_near("priced", "n.turned", SAME)}) AS turned_priced,
@@ -2153,10 +2153,11 @@ class OwnershipServe:
                    string_agg(DISTINCT r.how, ', ' ORDER BY r.how) AS how,
                    sum(r.new_shares / coalesce(v.units, 1)) AS shares, sum(r.new_value) AS value,
                    sum(r.old_shares / coalesce(v.units, 1)) AS filed_shares,
-                   max(r.old_value) AS filed_value
+                   sum(if(r.new_value = r.old_value, r.old_value, r.old_value / r.factor)) AS filed_value
             FROM _rowfix r JOIN sec13f_cusip_map m ON m.cusip = r.cusip AND m.period = r.period
             LEFT JOIN _moved v ON v.cusip = r.cusip AND r.period BETWEEN v.first AND v.last
             WHERE m.ticker IS NOT NULL
+              AND NOT (r.new_shares = r.old_shares AND {_near("r.new_value", "r.old_value / r.factor", SAME)})
             GROUP BY m.ticker, r.period, r.cik ORDER BY 1, 2, 3""")
 
     @staticmethod
