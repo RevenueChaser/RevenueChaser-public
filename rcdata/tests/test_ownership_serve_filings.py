@@ -530,22 +530,47 @@ def test_a_count_from_before_the_split_is_read_on_todays_share_basis(monkeypatch
         (8_000.0, 8 * 420_000.0), {("share_row_replaced", "2000007")})
 
 
+def test_a_quarter_over_a_split_does_not_overrule_one_at_a_steady_price(monkeypatch, http_mock):
+    """#3171, live Moneta's NVDA, 2024 Q1: a holder that trades fits the quarter beside the split and not the one over it.
+    MSFT split 10 for 1 between June and September. 7 writes 1,000 in June at the value of 100, held 100 in March and,
+    after it sold, 500 in September: March decides."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    old, new = (400_000, 100), (420_000, 1_000)
+    ox.make_spine()
+    e = ox.Edgar()
+    days = [("2026-05-11", "03-31-2026", {}, old), ("2026-08-10", "06-30-2026", {7: (400_000, 1_000)}, old),
+            ("2026-10-27", "09-30-2026", {7: (210_000, 500)}, new)]
+    for n, (day, period, odd, held) in enumerate(days):
+        e.add_day(day, [_f(f"00020000{i:02d}-26-{20 * n + i:06d}", 2000000 + i, day,
+                           [_h("ISSUER 594918104", "594918104", *odd.get(i, held)), *_book()[1:]], period=period)
+                        for i in range(1, 9)])
+    e.install(http_mock)
+    for day, *_ in days:
+        _thirteen_f(mode="backfill", **{"from": day, "to": day})
+    _serve()
+    assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT' AND period = ?", Q2) == [
+        (800.0, 3_200_000.0)]
+    assert {(k, key.split("|")[0]) for k, key in _issues() if k.endswith("_row_replaced")} == {
+        ("share_row_replaced", "2000007")}
+
+
 @pytest.mark.parametrize("price, bought, before", [
     (205, 350, {1: 100, 2: 100, 3: 100, 6: 100}),     # 2 and 6 of three holders bought; with 3 itself it were three of four
     (400, 500, {1: 500, 2: 100, 3: 100, 6: 100, 7: 100}),        # three of four bought, at a price that did not move
 ], ids=["two of three, and the line in doubt has no vote", "the price bears no split out"])
 def test_holders_who_bought_more_are_no_split(monkeypatch, http_mock, price, bought, before):
-    """#3171, Gemini's read of PR #3280: 3 held 100 MSFT at $400 and writes what the others bought at the value of 100.
-    Beside a split of that size its count fitted too, so it stayed as filed; its own quarter before says it is wrong."""
+    """#3171, Gemini's read of PR #3280: 3 held 100 MSFT at $400 and writes what the others bought at the value of 60. Its
+    100 is near neither, so the line stays as filed; read as a split, its count was right and its VALUE went up."""
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
     now = {4: 100, 5: 100, **{i: bought for i in before if i != 3}}
     if price == 205:
         now[1] = 100
-    held = sum(now.values()) + 100
+    held = sum(now.values())
     assert _msft_lines(http_mock, {i: (400 * n, n) for i, n in before.items()},
-                       {**{i: (price * n, n) for i, n in now.items()}, 3: (price * 100, bought)}) == (
-        (held, held * price), {("share_row_replaced", "2000003")})
+                       {**{i: (price * n, n) for i, n in now.items()}, 3: (price * 60, bought)}) == (
+        (held + bought, (held + 60) * price), set())
 
 
 def test_a_price_that_only_rose_is_no_split(monkeypatch, http_mock):
