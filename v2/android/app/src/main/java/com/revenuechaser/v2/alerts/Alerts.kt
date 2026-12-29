@@ -236,17 +236,13 @@ fun nextLook(k: Known, nowMs: Long): Long {
     return if (now < first) (first * 1000).toLong() else nowMs + 1000L * (if (now < k.close) LOOK_EVERY_S else LOOK_NIGHT_S)
 }
 
-private const val SOON_FOR_MS = 180_000L
-private const val MISSES_KEPT = 8
+private const val NOTES_EACH = 4
 
-/** Whether a look without an answer is made again a minute later: only while the silence is new. A phone that lay
- * still may need longer than one look to get its VPN going (29 Dec 2026: 28 seconds). */
-fun lookSoon(sinceMs: Long?, nowMs: Long): Boolean = sinceMs != null && nowMs - sinceMs < SOON_FOR_MS
-
-/** One more look without an answer: what asked, when by this phone's clock, and why. The oldest go. */
-fun noteMiss(before: String?, by: String, why: String, nowMs: Long): String {
+/** One more line for the door's log: what asked, when by this phone's clock, and what became of it. The last few of
+ * each are kept, so that the line's many misses do not push out the alarm's. */
+fun addNote(notes: String?, by: String, what: String, nowMs: Long): String {
     val at = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("ddHHmmss"))
-    return (before?.split(',').orEmpty() + "$by-$at-$why").takeLast(MISSES_KEPT).joinToString(",")
+    return (notes?.split(',').orEmpty() + "$by-$at-$what").groupBy { it.substringBefore('-') }.values.flatMap { it.takeLast(NOTES_EACH) }.joinToString(",")
 }
 
 /** The line's pause after a miss: at most a minute, or 15 minutes with no VPN network, when only Tailscale's return

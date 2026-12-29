@@ -20,6 +20,7 @@ import com.revenuechaser.v2.alerts.Pressed
 import com.revenuechaser.v2.alerts.SHOWN_MAX
 import com.revenuechaser.v2.alerts.Tone
 import com.revenuechaser.v2.alerts.Watch
+import com.revenuechaser.v2.alerts.addNote
 import com.revenuechaser.v2.alerts.atLastRun
 import com.revenuechaser.v2.alerts.cutOff
 import com.revenuechaser.v2.alerts.cutWords
@@ -27,10 +28,8 @@ import com.revenuechaser.v2.alerts.distance
 import com.revenuechaser.v2.alerts.fresh
 import com.revenuechaser.v2.alerts.hold
 import com.revenuechaser.v2.alerts.holdWords
-import com.revenuechaser.v2.alerts.lookSoon
 import com.revenuechaser.v2.alerts.money
 import com.revenuechaser.v2.alerts.nextLook
-import com.revenuechaser.v2.alerts.noteMiss
 import com.revenuechaser.v2.alerts.pauseMs
 import com.revenuechaser.v2.alerts.parseKept
 import com.revenuechaser.v2.alerts.parseWatch
@@ -134,14 +133,11 @@ class AlertsTest {
         assertEquals("closed, the next session not known yet", 120_000_000L + 3_600_000, nextLook(k, 120_000_000))
     }
 
-    @Test fun `a new silence is looked at again after a minute, an old one is not`() {
-        assertEquals(listOf(true, false, false), listOf(ALERTS_NOW - 50_000, ALERTS_NOW - 180_000, null).map { lookSoon(it, ALERTS_NOW) })
-    }
-
-    @Test fun `the last eight misses are kept for the door's log`() {
-        val all = (1..10).fold(null as String?) { log, i -> noteMiss(log, "alarm", "why$i", ALERTS_NOW) }!!.split(",")
-        assertEquals((3..10).map { "why$it" }, all.map { it.substringAfterLast("-") })
-        assertTrue(all[0], Regex("alarm-\\d{8}-why3").matches(all[0]))
+    @Test fun `the last four notes of each kind are kept for the door's log`() {
+        val fired = addNote(null, "start", "alarm", ALERTS_NOW)
+        assertTrue(fired, Regex("start-\\d{8}-alarm").matches(fired))
+        val all = (1..10).fold(fired) { log, i -> addNote(log, "line", "why$i", ALERTS_NOW) }.split(",")
+        assertEquals(listOf("alarm", "why7", "why8", "why9", "why10"), all.map { it.substringAfterLast("-") })
     }
 
     @Test fun `a phone without an answer says so only when an alert could be missed`() {
@@ -367,14 +363,21 @@ class AlertNoticesTest {
             manager.allNotifications.single().extras.getString("android.text"))
     }
 
-    @Test fun `the first answered look tells the door of the misses before it, once`() {
+    @Test fun `the first answered look tells the door what it could not see, once`() {
+        AlertNotices.note(ctx, "start", "alarm")
         server.enqueue(MockResponse().setResponseCode(503))
         AlertNotices.look(ctx, door, "alarm")
         repeat(2) { look("a:1") }
         val paths = List(3) { server.takeRequest().path!! }
-        assertFalse(paths[0], "miss" in paths[0])
-        assertTrue(paths[1], Regex(".*&wait=25&miss=alarm-\\d{8}-http503").matches(paths[1]))
-        assertFalse(paths[2], "miss" in paths[2])
+        assertTrue(paths[0], paths[0].endsWith("-alarm"))
+        assertTrue(paths[1], Regex(".*&wait=25&notes=start-\\d{8}-alarm,alarm-\\d{8}-http503").matches(paths[1]))
+        assertFalse(paths[2], "notes" in paths[2])
+    }
+
+    @Test fun `the look by alarm is a foreground service, which has network while the phone lies still`() {
+        inSession()
+        AlertWatch.arrange(ctx, AlertNotices.known(ctx)!!)
+        assertTrue(shadowOf(alarms().single().operation).isForegroundService)
     }
 
     @Test fun `no answer changes nothing`() {
