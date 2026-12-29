@@ -712,12 +712,12 @@ def _fiscal_calendar(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         quarters: dict[str, tuple] = {}          # by label, from the best source: two of them can name another day as its end
         for end, day in con.execute(f"""
                 SELECT period_end, report_date FROM (
-                    SELECT 1 AS source, period_end, report_date FROM earnings_report_history WHERE cik = $cik AND period_end < DATE '2026-12-31'
+                    SELECT 1 AS source, period_end, report_date FROM earnings_report_history WHERE cik = $cik
                     UNION ALL SELECT 2, period_end, report_date FROM _quarter WHERE ticker = $ticker AND eps IS NOT NULL
                     UNION ALL SELECT 3, report_date, min(filing_date) FROM filing_item
-                              WHERE cik = $cik AND form LIKE '%-%' GROUP BY report_date)
-                WHERE report_date >= period_end ORDER BY source DESC, period_end DESC""", {"cik": cik, "ticker": ticker}).fetchall():
-            if label := av_earnings.label_of(end, month) or '2026Q9':
+                              WHERE cik = $cik AND form IN {PERIODIC} GROUP BY report_date)
+                WHERE report_date > period_end ORDER BY source, period_end DESC""", {"cik": cik, "ticker": ticker}).fetchall():
+            if label := av_earnings.label_of(end, month):
                 quarters.setdefault(label, (end, day))
         if not quarters:
             con.execute("DELETE FROM fiscal_calendar WHERE ticker = ?", [ticker])
