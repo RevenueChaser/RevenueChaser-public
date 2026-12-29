@@ -959,7 +959,7 @@ SP_TICKER = ("(SELECT * FROM _sp_security WHERE ticker IS NOT NULL "
 # ``_owners`` row ``o`` is the spine's security ``s`` itself, or its Canadian or when-issued line (``01C`` of ``01``) that
 # alone owns the CUSIP (``_owners``): no other security's claim, so it refuses no name (#3171).
 _OWN_LINE = (f"(o.gvkey = s.gvkey AND (o.iid IS NOT DISTINCT FROM s.iid "
-             f"OR regexp_matches(o.iid, '{ticker_history._NOISE_IID.pattern}')))")
+             f"OR regexp_replace(o.iid, '{ticker_history._NOISE_IID.pattern}', '') = s.iid))")
 
 OWNERS = [("cusip", "TEXT"), ("gvkey", "TEXT"), ("iid", "TEXT"), ("efffrom", "DATE"), ("effthru", "DATE")]
 
@@ -1501,16 +1501,16 @@ class OwnershipServe:
                  -- that is itself in doubt has no say
                  step AS (SELECT b.cusip, b.period, median(n.shares / b.shares) AS split
                           FROM (SELECT cik, cusip, sum(shares) AS shares FROM g WHERE cusip IN (SELECT cusip FROM m)
-                                GROUP BY ALL) n
+                                AND off BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} GROUP BY ALL) n
                           JOIN (SELECT cik, cusip, period, sum(shares) AS shares FROM _long
                                 WHERE period IN ({before}, {after}) AND shares > 0 AND cusip IN (SELECT cusip FROM m)
                                 GROUP BY ALL) b USING (cik, cusip) GROUP BY ALL
                           HAVING count(*) >= {CONSENSUS_FILERS}
                              AND 4 * greatest(count(*) FILTER (WHERE n.shares / b.shares > {SAME!r}),
-                                              0) >= 3 * count(*)),
+                                              count(*) FILTER (WHERE n.shares / b.shares < 1 / {SAME!r})) >= 3 * count(*)),
                  near AS (SELECT l.cik, l.cusip, l.period, sum(l.shares) AS shares,
                                  -- on this quarter's share basis, where the two prices bear the split out
-                                 sum(l.shares * CASE WHEN s.split IS NOT NULL THEN s.split
+                                 sum(l.shares * CASE WHEN {_near("p.px", "t.px * s.split", STEADY)} THEN s.split
                                                      ELSE 1 END) AS turned
                           FROM _long l JOIN mine USING (cik, cusip)
                           LEFT JOIN step s ON s.cusip = l.cusip AND s.period = l.period
@@ -1607,7 +1607,7 @@ class OwnershipServe:
                        GROUP BY ALL HAVING count(DISTINCT t.tic) = 1),
                  -- #3198: a renamed security is one name over its whole history, the newest of the served span, as a
                  -- listed one is; its symbol of the period only where the newest is refused below (SGMO, SGMOQ)
-                 newest AS (SELECT gvkey, iid, max(tic) AS tic
+                 newest AS (SELECT gvkey, iid, arg_max(tic, (coalesce(valid_from, DATE '1900-01-01'), tic)) AS tic
                             FROM _sp_tic, span WHERE valid_from IS NULL OR valid_from <= span.hi GROUP BY gvkey, iid),
                  c AS (SELECT cusip, period, gvkey, iid, no_cur, tic, false AS renamed FROM d
                        UNION ALL
