@@ -17,7 +17,7 @@ class PlainTextTest {
     }
 
     @Test fun aDayInsideANameOrANumberStays() {
-        for (kept in listOf("market_2026-12-09.parquet", "2026-12-09.parquet", "nightly-2026-12-09-a1", "/files/2026-12-09", "2026-12-09T04:10", "at 23:05 Dec 4", "1.04 Jan", "2026-13-01"))
+        for (kept in listOf("market_2026-12-09.parquet", "2026-12-09.parquet", "nightly-2026-12-09-a1", "/files/2026-12-09", "/api/x?day=2026-12-09", "2026-12-09T04:10", "at 23:05 Dec 4", "1.04 Jan", "2026-13-01"))
             assertEquals(kept, plainDays(kept))
     }
 

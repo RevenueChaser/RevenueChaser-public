@@ -88,7 +88,9 @@ class JobsTest {
         val text = """{"module":"module_leaps","data_as_of":"2026-12-23","last_run":"2026-12-24T03:12:00+01:00",
             "timer":{"name":"RC","last_run":"2026-12-24T12:33:00+01:00","kind":"warn","text":"did not run: no bars for today","on":true}}"""
         val facts = parseFacts("module_leaps", 200, text)!!
-        assertEquals("Data: 23 Dec · Last run: 24 Dec, 03:12", facts.words())
+        val now = Instant.parse("2027-01-02T08:00:00Z").toEpochMilli()
+        assertEquals("Data: 23 Dec · Last run: 24 Dec, 03:12", facts.words(now))
+        assertEquals("Data: 23 Dec 2025", facts.copy(dataAsOf = "2025-12-23", lastRun = null).words(now))
         assertEquals(JobSaid(true, "Last timed run: 24 Dec, 12:33 · did not run: no bars for today"), facts.timedWords())
         assertEquals(false, parseFacts("x", 200, text.replace("warn", "red"))!!.timedWords()!!.ok)
         assertNull(parseFacts("x", 200, text.replace("warn", "ok"))!!.timedWords())
