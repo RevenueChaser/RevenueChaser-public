@@ -190,7 +190,8 @@ def test_a_filing_in_the_wrong_unit_is_no_other_basis():
     # NextDecade filed the interest it paid in nine months of 2025 in thousands of millions, and rightly a year later.
     interest = [("2025-09-30", 46339.0, "2025-10-30", "10-Q"), ("2025-12-31", 30.087, "2026-03-02", "10-K"),
                 ("2025-09-30", 46.339, "2026-10-29", "10-Q")]
-    paid = {"concept": "InterestPaidNet", "field": "interest_paid"}
+    # Read as an operating cash flow here: interest paid alone makes no record.
+    paid = {"concept": "NetCashProvidedByUsedInOperatingActivities", "field": "operating_cash_flow"}
     # Zura Bio's spending was right at first and is repeated in the wrong unit: that quarter does step back.
     spent = [("2025-09-30", 96000.0, "2025-11-13", "10-Q"), ("2025-12-31", 113000.0, "2026-03-19", "10-K"),
              ("2025-09-30", 96.0, "2026-10-27", "10-Q")]
@@ -209,11 +210,9 @@ def test_nine_months_first_filed_as_a_comparative_stand_with_the_restated_year()
     # The control: nine months filed in their own year are on the basis of the first 10-K.
     assert _quarters("2019-01-01", *year, ("2019-09-30", 727.395, "2019-11-08", "10-Q"))["2019-12-31"] == (
         pytest.approx(300.841))
-
-
-def test_a_quarter_that_stepped_back_does_not_part_two_tags_of_one_revenue():
-    # Electromed's year to June 2018 was restated under both tags, its nine months by 0.1 % only, and the new tag knows
-    # just the later figures. Its June quarter is 8.3 m under the old tag then and 7.9 m under the new one.
+    # A quarter that stepped back does not part two tags of one revenue either. Electromed's year to June 2018 was
+    # restated under both tags, its nine months by 0.1 % only, and the new tag knows just the later figures. Its June
+    # quarter is 8.3 m under the old tag then and 7.9 m under the new one.
     def rows(*facts) -> dict:
         return {"units": {"USD": [{"start": start, "end": end, "val": val, "filed": filed, "form": form, "fp": "Q3",
                                    "accn": filed} for start, end, val, filed, form in facts]}}
