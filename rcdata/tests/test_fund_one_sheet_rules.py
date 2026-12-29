@@ -538,6 +538,42 @@ def test_a_bank_does_not_get_the_interest_it_pays_as_revenue():
     assert _by_period({CONTRACT: PART, "Revenues": WHOLE, **lines})[("annual", "2023-12-31")] == 15_107
 
 
+WITH_TAX = "RevenueFromContractWithCustomerIncludingAssessedTax"
+
+
+@pytest.mark.parametrize("too_large, revenue, lines", [
+    ("Revenues", CONTRACT, {"OperatingIncomeLoss": 11, "CostsAndExpenses": 4_690}),      # HAS: with the sales between its segments
+    (CONTRACT, WITH_TAX, {"GrossProfit": 4_275, "CostOfGoodsAndServicesSold": 426}),      # TAP: the two tags are swapped
+])
+def test_a_figure_larger_than_the_revenue_gives_its_place_to_the_one_the_lines_prove_3213(too_large, revenue, lines):
+    tags = {too_large: [_year(4_746, 2024), _year(5_366, 2025)], revenue: [_year(4_701, 2025)]}
+    assert _revenue({**tags, **{t: [_year(v, 2025)] for t, v in lines.items()}})["2025"] == 4_701
+    assert _revenue(tags)["2025"] == 5_366
+
+
+def test_a_shops_gross_profit_on_its_sales_alone_proves_nothing_against_its_total_revenue_3213():
+    # Dillard's: 107 of service charges stand beside the sales its gross profit is made of.
+    tags = {"Revenues": [_year(6_483, 2024), _year(6_590, 2025)], CONTRACT: [_year(6_483, 2025)]}
+    assert _revenue({**tags, "GrossProfit": [_year(2_500, 2025)], "CostOfRevenue": [_year(3_983, 2025)]})["2025"] == 6_590
+
+
+def test_a_tax_that_makes_the_other_tag_larger_is_no_proof_3213():
+    # PriceSmart: only its years have the larger figure under this tag, so the last quarter would be mixed.
+    got = _by_period({CONTRACT: PART, WITH_TAX: [_year(15_107, 2023)], "GrossProfit": [_year(5_107, 2023)],
+                      "CostOfRevenue": [_year(10_000, 2023)]})
+    assert (got[("annual", "2023-12-31")], got[("quarterly", "2023-12-31")]) == (10_487, 3_087)
+
+
+@pytest.mark.parametrize("part, whole", [
+    (CONTRACT, "RegulatedAndUnregulatedOperatingRevenue"),      # Sempra
+    (WITH_TAX, "Revenues"),                                     # Capstone Energy Plus
+])
+def test_the_other_pairs_of_a_part_and_the_whole_revenue_3213(part, whole):
+    got = _by_period({part: PART, whole: WHOLE})
+    assert got[("annual", "2023-12-31")] == 15_107
+    assert [got[("quarterly", f"2023-{d}")] for d in ("03-31", "06-30", "09-30", "12-31")] == [3_200, 3_600, 4_000, 4_307]
+
+
 # ── #3120: a quarter tagged with another period's flow, or with the wrong sign ──────────────────────────────────
 
 def _profit(*items, tag="NetIncomeLoss") -> dict[str, float]:

@@ -211,6 +211,11 @@ NEARLY = 0.03
 CONTRACT_REVENUE = "RevenueFromContractWithCustomerExcludingAssessedTax"
 REVENUE_SUMS = (("GrossProfit", ("CostOfRevenue", "CostOfGoodsAndServicesSold")), ("OperatingIncomeLoss", ALL_COSTS))
 SIDE_LINE_GAP = 0.005
+# #3213: the pairs of revenue tags ``_whole_revenue`` and ``_more_than_contracts`` look at: the first one gives way.
+WITH_TAX = "RevenueFromContractWithCustomerIncludingAssessedTax"
+PROVEN_PAIRS = (("Revenues", CONTRACT_REVENUE), (CONTRACT_REVENUE, WITH_TAX))
+PART_PAIRS = ((CONTRACT_REVENUE, "Revenues"), (WITH_TAX, "Revenues"),
+              (CONTRACT_REVENUE, "RegulatedAndUnregulatedOperatingRevenue"))
 # The tags a served row's value can be, by field: the ``depreciation`` row can be one of the other D&A lines.
 FIELD_TAGS = {field: (*concepts, *(t for f in ("depreciation_and_amortization", "depreciation_tangible")
                                    for t in sec_edgar.CONCEPTS[f][0] if field == "depreciation"))
@@ -638,8 +643,8 @@ def _drop_wrong_tags(facts: dict) -> dict:
     return {**facts, "facts": {**facts["facts"], "ifrs-full": {**ifrs, **changed}}} if changed else facts
 
 
-def _whole_revenue(facts: dict) -> dict:
-    """``facts`` with the filer's revenue where its ``Revenues`` is only a side line of it (#2992).
+def _whole_revenue(facts: dict, served: str = "Revenues", other: str = CONTRACT_REVENUE) -> dict:
+    """``facts`` with the filer's revenue where its ``Revenues`` (``served``) is only a side line of it (#2992).
 
     Gaia's 10-K for 2025 tags 4.5 m as ``Revenues`` and its revenue of 98.95 m with the contract tag. The extraction
     takes one tag per field, the longest of the newest, and Gaia used ``Revenues`` for the whole until 2018. The
@@ -647,14 +652,16 @@ def _whole_revenue(facts: dict) -> dict:
     lines add up to it and not to ``Revenues``: gross profit plus the cost of revenue, or operating income plus all
     costs. Leaving the fact out instead would change the tag the field is read from, and the years only ``Revenues``
     has would be lost. The larger one alone proves nothing: at Williams, Benchmark and Consolidated Edison ``Revenues``
-    is the revenue. One filing only: Essential Utilities' 8-K holds the figures of the company it merges with, a sum of
+    is the revenue. A figure larger than the revenue gives way on the same proof (#3213): Hasbro's ``Revenues`` of 2025
+    counts sales between its segments, 5,365.9 m for 4,701.3 m, and Molson Coors puts its sales with the excise tax
+    under the tag that says without it. One filing only: Essential Utilities' 8-K holds the figures of the company it merges with, a sum of
     another filer."""
     gaap = (facts.get("facts") or {}).get("us-gaap") or {}
-    if not all((gaap.get(tag) or {}).get("units", {}).get("USD") for tag in ("Revenues", CONTRACT_REVENUE)):
+    if not all((gaap.get(tag) or {}).get("units", {}).get("USD") for tag in (served, other)):
         return facts
     filed: dict[tuple, dict[str, float]] = {}      # (accn, start, end) -> {tag: value}
     day_of: dict[str | None, str] = {}
-    for tag in {"Revenues", CONTRACT_REVENUE, *(t for profit, costs in REVENUE_SUMS for t in (profit, *costs))}:
+    for tag in {served, other, *(t for profit, costs in REVENUE_SUMS for t in (profit, *costs))}:
         for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD") or []:
             if f.get("start") and f.get("val") is not None:
                 filed.setdefault((f.get("accn"), f["start"], f.get("end")), {})[tag] = float(f["val"])
@@ -663,10 +670,13 @@ def _whole_revenue(facts: dict) -> dict:
     unproven: dict[tuple, float] = {}      # the same, where no line of the filing says which of the two it is
     own: dict[tuple, float] = {}      # (accn, start, end) -> the revenue its own report proves (#3170: DSS, Flowserve)
     for (accn, start, end), lines in sorted(filed.items(), key=lambda item: (day_of[item[0][0]], str(item[0]))):
-        side_line, whole = lines.get("Revenues"), lines.get(CONTRACT_REVENUE)
-        if side_line is None or whole is None or side_line >= whole * (1 - SIDE_LINE_GAP):
+        side_line, whole = lines.get(served), lines.get(other)
+        if side_line is None or whole is None or abs(side_line - whole) <= abs(whole) * SIDE_LINE_GAP or (
+                other == WITH_TAX and side_line < whole):        # a tax makes it larger: nothing is mistagged
             continue
-        sums = [lines[profit] + lines[cost] for profit, costs in REVENUE_SUMS for cost in costs
+        # A shop's gross profit stands on its sales alone, beside a right larger total (Dillard's service charges).
+        proofs = REVENUE_SUMS[1:] if served == "Revenues" and side_line > whole else REVENUE_SUMS
+        sums = [lines[profit] + lines[cost] for profit, costs in proofs for cost in costs
                 if profit in lines and cost in lines]
         if any(_closes(s, side_line) for s in sums):
             continue
@@ -680,14 +690,14 @@ def _whole_revenue(facts: dict) -> dict:
     # little larger): else the last quarter is the revenue of the year less nine side lines.
     whole_of.update({k: v for k, v in unproven.items() if k not in whole_of and any(
         s <= k[0] and k[1] <= e and k[2] <= 2 * side_line for s, e, side_line in whole_of)})
-    units = gaap["Revenues"]["units"]
+    units = gaap[served]["units"]
     found = [{**f, "val": own.get((f.get("accn"), f["start"], f.get("end")), whole_of[key])}
              if (key := (f.get("start"), f.get("end"), f.get("val"))) in whole_of else f for f in units["USD"]]
     return {**facts, "facts": {**facts["facts"], "us-gaap": {
-        **gaap, "Revenues": {**gaap["Revenues"], "units": {**units, "USD": found}}}}}
+        **gaap, served: {**gaap[served], "units": {**units, "USD": found}}}}}
 
 
-def _more_than_contracts(facts: dict) -> dict:
+def _more_than_contracts(facts: dict, larger: str = "Revenues", contracts: str = CONTRACT_REVENUE) -> dict:
     """``facts`` with the filer's ``Revenues`` where the contract tag gives only a part of it (#3213).
 
     MercadoLibre's 10-K for 2025 tags 28.9 bn as ``Revenues`` and 20.3 bn as revenue from contracts with customers; the
@@ -699,9 +709,10 @@ def _more_than_contracts(facts: dict) -> dict:
     Trust: its 10-Qs tag the contracts alone, and the last quarter would be the whole year less nine months of a part).
     The years before stay too, so the growth of the first whole year compares it with a part (MercadoLibre 2023). A
     bank whose ``Revenues`` still holds the interest it pays stays as well: Banc of California tags 1,818.8 m for 2025
-    and calls 1,119.5 m its total revenue, a figure no tag gives."""
+    and calls 1,119.5 m its total revenue, a figure no tag gives. ``larger`` and ``contracts`` can be another such pair:
+    Sempra's 10-Qs have the whole under ``RegulatedAndUnregulatedOperatingRevenue``."""
     gaap = (facts.get("facts") or {}).get("us-gaap") or {}
-    units = [((gaap.get(tag) or {}).get("units") or {}).get("USD") or [] for tag in ("Revenues", CONTRACT_REVENUE)]
+    units = [((gaap.get(tag) or {}).get("units") or {}).get("USD") or [] for tag in (larger, contracts)]
     newest: list[dict[tuple, tuple]] = [{}, {}]      # per tag: (start, end) -> (filed, value) of the newest report
     for rows, by_span in zip(units, newest):
         for f in rows:
@@ -738,9 +749,9 @@ def _more_than_contracts(facts: dict) -> dict:
     taken = {k for k in part if k[0] >= since
              and (by_quarter or sec_edgar._months_of(sec_edgar._span_days(*k)) == 12)}
     rows = [f for tag, mine in zip(units, (True, False)) for f in tag if ((f.get("start"), f.get("end")) in taken) is mine]
-    contract = gaap[CONTRACT_REVENUE]
+    contract = gaap[contracts]
     return {**facts, "facts": {**facts["facts"], "us-gaap": {
-        **gaap, CONTRACT_REVENUE: {**contract, "units": {**contract["units"], "USD": rows}}}}}
+        **gaap, contracts: {**contract, "units": {**contract["units"], "USD": rows}}}}}
 
 
 def _digits(value: float) -> int:
@@ -1802,7 +1813,12 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     # ``as_gaap`` leaves it alone and the extraction's ``USD`` unit found nothing. Its reporting currency is
     # converted here, after ``as_gaap``, whose output is already in USD (``reporting_currency`` then says None).
     facts = gaap_in_usd(facts, fx)
-    facts = _drop_misdated_debt(_more_than_contracts(_whole_revenue(_right_misdated_quarters(_date_the_year(facts)))))
+    facts = _right_misdated_quarters(_date_the_year(facts))
+    for served, other in PROVEN_PAIRS:
+        facts = _whole_revenue(facts, served, other)
+    for part, whole in PART_PAIRS:
+        facts = _more_than_contracts(facts, whole, part)
+    facts = _drop_misdated_debt(facts)
     index = _Index(facts)
     non_usd: set[str] = set()
     annual, sheets = _year_records(facts, non_usd)
