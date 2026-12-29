@@ -166,6 +166,12 @@ def payload() -> dict:
             "points_max": POINTS_MAX}
 
 
+def _kept(ticker: str) -> bool:
+    """Whether ``ownership.insider_trades_filed`` looks at the company of ``ticker``."""
+    from revenuechaser.rcdata import read
+    return bool({r["ticker"] for r in read.my_universe()} & {ticker, *read.company_tickers(ticker)})
+
+
 # ── writes ──
 def save(board, cond, ticker="", level=None, note="", *, by: str, sure: bool = False) -> dict:
     """Store a new board alert; ``AlertError`` names every broken rule and nothing is written then."""
@@ -185,6 +191,8 @@ def save(board, cond, ticker="", level=None, note="", *, by: str, sure: bool = F
         raise AlertError(errors)
     if ticker and not alert_store._close(ticker)[0]:
         errors.append(f"{ticker} is not a ticker we hold prices for")
+    elif ticker and board == FILINGS and cond != "congress" and not _kept(ticker):
+        errors.append(f"{ticker} is not a company whose insider trades are checked")
     live = alerts()
     if len(live) >= BOARD_ALERTS_MAX:
         errors.append(f"at most {BOARD_ALERTS_MAX} board alerts; delete one first")
@@ -305,7 +313,8 @@ def _filed(cond: str, today: date, insiders: Callable[[], list[dict]]) -> list[d
         side = cond.removeprefix("insider_")
         for t in insiders():
             if t["side"] == side and not (side == "sale" and "10b5-1 plan" in t["notes"]):
-                add((t["ticker"], t["day"], t["name"], *t["notes"]), t["ticker"], t["tickers"], t["filed"], t["value"], f"{t['name']}, {side} ${t['value']:,.0f}")
+                # The company, not the ticker: that is the share class with the most filings, another one some nights later.
+                add((t["cik"], t["day"], t["name"], *(n for n in t["notes"] if n != "10b5-1 plan")), t["ticker"], t["tickers"], t["filed"], t["value"], f"{t['name']}, {side} ${t['value']:,.0f}")
     return sorted(out, key=lambda t: (-t["size"], t["ticker"]))
 
 

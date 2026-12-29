@@ -693,7 +693,7 @@ INSIDER_CLUSTER_DAYS = 30   # two or more insiders buying within this many days 
 
 
 INSIDER_PRICE_BAND = 5.0    # a line priced over 5x, or under 1/5 of, the stock's reference close is a typo
-_SHARE_CLASS = re.compile(r"\bclass\s+([a-z])\b", re.I)
+_SHARE_CLASS = re.compile(r"\b(class|series)\s+([a-z])\b", re.I)
 _PREFERRED = re.compile(r"\b(preferred|preference|pfd)\b", re.I)
 
 
@@ -817,6 +817,10 @@ INSIDER_TRADES = {"P": "Buy", "S": "Sale", "A": "Grant", "M": "Option exercise",
                   "G": "Gift", "C": "Conversion", "D": "Sale to the company"}
 
 
+#: On a trade with no close of our own in the ``SPLIT_LOOKBACK_DAYS`` up to its day: its price can be a typo.
+PRICE_UNCHECKED = "price not checked, no close that day"
+
+
 def insider_trades(ticker: str, today: date | None = None, days: int = INSIDER_TRADE_DAYS) -> list[dict]:
     """The Form 4 trades in the shares of ``ticker`` in the last ``days`` up to ``today``, newest first: ``day``, ``name``
     (with ``others``, how many more filed it together), ``role``, ``trade`` (in words), ``side`` (``buy`` or ``sale`` on the
@@ -826,7 +830,8 @@ def insider_trades(ticker: str, today: date | None = None, days: int = INSIDER_T
     trade is here and ``notes`` names its class, whose price can be another's many times over (BRK-A, BRK-B).
 
     A trade told by two filings counts once, and a price far from the day's close is a typo, both as ``insider_buys``
-    has it; here the trade stays, without its price and value, and ``notes`` says why. A store error is raised."""
+    has it; here the trade stays, without its price and value, and ``notes`` says why. A Form 4 store error is raised;
+    without prices ``notes`` says that the price is not checked."""
     from datetime import timedelta
 
     from revenuechaser.rcdata import read
@@ -839,24 +844,10 @@ def insider_trades(ticker: str, today: date | None = None, days: int = INSIDER_T
     return _trades(lines, _day_closes(classes, start - timedelta(days=SPLIT_LOOKBACK_DAYS), today), receipt, len(classes) > 1)
 
 
-def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date, dict]]:
-    """One company's Form 4 lines in its shares that are of a day from ``start`` to ``today``, each trade told once."""
-    from revenuechaser.rcdata import read
-    seen: dict[tuple, dict] = {}
-    lines = []
-    for r in rows:
-        day = read._day(r.get("transaction_date"))
-        if r.get("tx_table") != "non_derivative" or day is None or not start <= day <= today or not r.get("shares"):
-            continue
-        if not _told_before(seen, (r.get("code"), day, r["shares"], r.get("price"), r.get("shares_after")), r):
-            lines.append((day, r))
-    return lines
-
-
 def _classes(ticker: str, types: dict[str, str | None]) -> tuple[list[str], bool]:
     """``ticker`` and its company's other share classes, not its notes and preferreds, and whether it is a receipt;
-    ``types`` are the security types of the company's tickers."""
-    return sorted({ticker} | {t for t, kind in types.items() if kind == types.get(ticker)}), types.get(ticker) == "adr"
+    ``types`` are the security types of the company's tickers. A warrant's page lists the trades in the common share."""
+    return sorted({ticker} | {t for t, kind in types.items() if kind in (types.get(ticker), "common")}), types.get(ticker) == "adr"
 
 
 def _trades(lines: list[tuple[date, dict]], closes: dict[str, list[tuple[date, float]]], receipt: bool, several: bool) -> list[dict]:
@@ -872,8 +863,10 @@ def _trades(lines: list[tuple[date, dict]], closes: dict[str, list[tuple[date, f
         typo = bool(price and refs and code in ("P", "S") and not preferred
                     and not any((0 if receipt else ref / INSIDER_PRICE_BAND) <= price <= ref * INSIDER_PRICE_BAND for ref in refs))
         named = _SHARE_CLASS.search(r.get("security_title") or "") if several else None
-        notes = [text for text, on in ((f"Class {named[1].upper()}" if named else "", named), ("10b5-1 plan", r.get("aff10b5one")),
-                                       ("preferred share", preferred), ("price in the filing cannot be right", typo)) if on]
+        unchecked = bool(price) and code in ("P", "S") and not preferred and not refs
+        notes = [text for text, on in ((f"{named[1].title()} {named[2].upper()}" if named else "", named), ("10b5-1 plan", r.get("aff10b5one")),
+                                       ("preferred share", preferred), ("price in the filing cannot be right", typo),
+                                       (PRICE_UNCHECKED, unchecked)) if on]
         role = [text for text, on in ((r.get("officer_title") or "Officer", r.get("is_officer")), ("Director", r.get("is_director")),
                                       ("10% owner", r.get("is_ten_pct"))) if on]
         row = got.setdefault((day, r.get("owner_cik") or r.get("owner_name"), code, *notes), {
@@ -889,11 +882,45 @@ def _trades(lines: list[tuple[date, dict]], closes: dict[str, list[tuple[date, f
     return sorted(got.values(), key=lambda row: (row["day"], row["value"] or 0.0, row["name"]), reverse=True)
 
 
+def _same_line(new: dict, old: dict) -> int:
+    """How many of the shares, the price and the shares held after two Form 4 lines have in common."""
+    return sum(new.get(k) is not None and new.get(k) == old.get(k) for k in ("shares", "price", "shares_after"))
+
+
+def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date, dict]]:
+    """One company's Form 4 lines in its shares that are of a day from ``start`` to ``today``, each trade told once: under who
+    filed it first and ``filed`` on that day, with the numbers of its last correction (Form 4/A).
+
+    shortcut: a 4/A line takes the place of the insider's line of that day and kind that shares two of its three numbers. One
+    that changes two of them, or the day, stands beside the old line, for a line the first filing forgot looks the same; it
+    needs a link from a 4/A to the filing it corrects, which the store does not hold."""
+    from revenuechaser.rcdata import read
+    seen: dict[tuple, dict] = {}
+    lines: list[tuple[date, dict]] = []
+    of: dict[tuple, list[int]] = {}         # the lines of one insider, day and kind of trade
+    taken: set[tuple] = set()               # one filing corrects a line once
+    for r in sorted(rows, key=lambda r: str(read._day(r.get("filed")) or "")):
+        day, filing = read._day(r.get("transaction_date")), r.get("accession")
+        if r.get("tx_table") != "non_derivative" or day is None or not start <= day <= today or not r.get("shares"):
+            continue
+        told = _told_before(seen, (r.get("code"), day, r["shares"], r.get("price"), r.get("shares_after")), r)
+        mine = of.setdefault((r.get("owner_cik") or r.get("owner_name"), day, r.get("code")), [])
+        old = max((i for i in mine if r.get("form") == "4/A" and (i, filing) not in taken and lines[i][1].get("accession") != filing),
+                  key=lambda i: _same_line(r, lines[i][1]), default=None)
+        if old is not None and _same_line(r, lines[old][1]) >= 2:
+            taken.add((old, filing))
+            lines[old] = (day, {**r, **{k: lines[old][1].get(k) for k in ("filed", "owner_name")}})
+        elif not told:
+            mine.append(len(lines))
+            lines.append((day, r))
+    return lines
+
+
 def insider_trades_filed(since: date, least: float, today: date | None = None) -> list[dict]:
     """The open-market trades of the names we keep that are worth ``least`` dollars or more and were filed on or after
-    ``since`` (#3256): ``insider_trades``' rows, each with its ``ticker``, all the ``tickers`` of its company and the day it was
-    first ``filed``, so a correction of an older filing is not here. Nor is a trade whose price cannot be right: it has no
-    value. A store error is raised. The stores are read for all names at once: name by name it took 5.5 minutes."""
+    ``since`` (#3256): ``insider_trades``' rows, each with its ``ticker``, its company's ``cik`` and all its ``tickers``, and the
+    day it was first ``filed``, so a correction of an older filing is not here. Nor is a trade whose price cannot be right, for
+    it has no value, or is not checked yet: it is here once a close is stored. A store error is raised. The stores are read for all names at once: name by name it took 5.5 minutes."""
     from datetime import timedelta
 
     from revenuechaser.rcdata import read
@@ -933,15 +960,16 @@ def insider_trades_filed(since: date, least: float, today: date | None = None) -
     out = []
     for cik, mine in rows.items():
         first: dict[tuple, date] = {}
-        for r in mine:
-            key = (str(read._day(r.get("transaction_date"))), r.get("owner_name") or "Name not given", r.get("code"))
+        lines = _share_lines(mine, start, today)
+        for day, r in lines:
+            key = (day.isoformat(), r.get("owner_name") or "Name not given", r.get("code"))
             first[key] = min(first.get(key, date.max), read._day(r["filed"]))
         of, receipt = classes[cik]
-        for row in _trades(_share_lines(mine, start, today), {t: closes[t] for t in of if t in closes}, receipt, len(of) > 1):
-            if row["side"] and (row["value"] or 0) >= least:
+        for row in _trades(lines, {t: closes[t] for t in of if t in closes}, receipt, len(of) > 1):
+            if row["side"] and (row["value"] or 0) >= least and PRICE_UNCHECKED not in row["notes"]:
                 filed = first[(row["day"], row["name"], {"buy": "P", "sale": "S"}[row["side"]])]
                 if filed >= since:
-                    out.append({**row, "ticker": names[cik], "tickers": sorted(types[cik]), "filed": filed.isoformat()})
+                    out.append({**row, "cik": cik, "ticker": names[cik], "tickers": sorted(types[cik]), "filed": filed.isoformat()})
     return out
 
 

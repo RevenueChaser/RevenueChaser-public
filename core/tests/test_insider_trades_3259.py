@@ -55,6 +55,22 @@ def test_a_trade_two_filings_tell_counts_once_and_two_holders_stay_two(trades):
     assert len(trades(_tx("1", accession="a"), _tx("2", accession="b"))) == 2
 
 
+def test_a_corrected_filing_takes_the_place_of_the_first_one(trades):
+    first = {"accession": "a", "filed": date(2026, 12, 2)}
+    fix = {"accession": "b", "filed": date(2026, 12, 9), "form": "4/A"}
+    def told(*lines):
+        return [(r["shares"], r["value"]) for r in trades(*lines)]
+    assert told(_tx(after=2000.0, **fix), _tx(**first)) == [(100.0, 1000.0)]                      # the shares held after
+    assert told(_tx(price=11.0, **fix), _tx(**first)) == [(100.0, 1100.0)]                        # the price
+    assert told(_tx(shares=90.0, **fix), _tx(**first)) == [(90.0, 900.0)]                         # the shares
+    assert told(_tx(shares=7.0, after=1007.0, **fix), _tx(**first)) == [(107.0, 1070.0)]          # a fill the first one forgot
+    assert told(_tx(shares=90.0, **{**fix, "form": "4"}), _tx(**first)) == [(190.0, 1900.0)]      # not a correction
+    two = [_tx(after=900.0, **first), _tx(after=800.0, **first)]
+    assert told(_tx(after=700.0, **fix), _tx(after=900.0, **fix), *two) == [(200.0, 2000.0)]      # both fills told again, one changed
+    assert trades(_tx(code="S", aff10b5one=True, **fix), _tx(code="S", **first))[0]["notes"] == ["10b5-1 plan"]
+    assert trades(_tx("2", is_ten_pct=True, **fix), _tx("1", **first))[0]["name"] == "Owner 1"    # under who filed it first
+
+
 def test_a_plan_sale_and_a_preferred_share_are_said(trades):
     plan, pref = trades(_tx("1", code="S", aff10b5one=True), _tx("2", security_title="Series A Preferred Stock"))
     if plan["side"] is None:
@@ -69,6 +85,12 @@ def test_a_price_that_cannot_be_right_keeps_the_trade_without_its_value(trades):
     assert (row["shares"], row["price"], row["value"], row["notes"]) == (100.0, None, None, ["price in the filing cannot be right"])
     assert trades(_tx(code="M", price=1000.0))[0]["value"] == 100_000.0             # an exercise price is no market price
     assert trades(_tx(price=1.0), kind="adr")[0]["price"] == 1.0                    # a receipt can stand for many shares
+
+
+def test_a_price_with_no_close_to_check_it_against_says_so(trades):
+    (row,) = trades(_tx(day=date(2026, 11, 2), price=2_270_000.0))
+    assert row["notes"] == [ownership.PRICE_UNCHECKED] and row["value"] == 227_000_000.0
+    assert trades(_tx(day=date(2026, 11, 2), code="A"))[0]["notes"] == []
 
 
 def test_a_trade_without_a_price_has_no_value_and_never_zero(trades):
@@ -98,30 +120,35 @@ def test_the_filed_trades_are_the_large_ones_first_filed_in_the_window(monkeypat
              _tx("2", shares=49_999.0, after=3.0, filed=date(2026, 12, 11), accession="b"),
              _tx("3", shares=70_000.0, after=4.0, filed=date(2026, 12, 3), accession="c"),
              _tx("3", shares=70_000.0, after=4.0, filed=date(2026, 12, 12), accession="d"),
-             _tx("4", code="A", shares=90_000.0, after=5.0, filed=date(2026, 12, 11), accession="e")]
+             _tx("4", code="A", shares=90_000.0, after=5.0, filed=date(2026, 12, 11), accession="e"),
+             _tx("8", shares=60_000.0, after=8.0, filed=date(2026, 12, 3), accession="i", is_ten_pct=True),         # a second holder of the
+             _tx("9", shares=60_000.0, after=8.0, filed=date(2026, 12, 11), accession="j"),                        # trade files a week later
+             _tx("10", shares=30_000.0, after=9.0, filed=date(2026, 12, 11), accession="k"),
+             _tx("10", shares=30_000.0, after=10.0, filed=date(2026, 12, 12), accession="l", form="4/A")]          # corrected, not doubled
     lines = [{**r, "issuer_cik": "0000000111"} for r in lines]
     two = {"issuer_cik": "222", "price": 20.0, "shares": 50_000.0, "filed": date(2026, 12, 11)}
     lines += [_tx("5", accession="f", **{**two, "ticker": None}, security_title="Class A Common Stock"),       # its symbol box holds two
               _tx("6", accession="g", **{**two, "issuer_cik": "333", "ticker": "NOT"}),                       # not a name we keep
-              _tx("7", accession="h", day=late, **{**two, "issuer_cik": "444", "ticker": "LAT"})]             # filed nine months late
+              _tx("7", accession="h", day=late, **{**two, "issuer_cik": "444", "ticker": "LAT"}),              # filed nine months late
+              _tx("11", accession="m", **{**two, "issuer_cik": "555", "ticker": "NOC"})]                      # no close to check its price against
     asked = []
 
     def filed(start, ciks=None, days=()):
         asked.append((ciks and sorted(ciks), sorted(days)))
         return [r for r in lines if r["filed"] >= start and (ciks is None or r["issuer_cik"].lstrip("0") in ciks)]
-    monkeypatch.setattr(read, "my_universe", lambda: [{"ticker": t} for t in ("AAA", "HEI", "HEI-A", "LAT")])
+    monkeypatch.setattr(read, "my_universe", lambda: [{"ticker": t} for t in ("AAA", "HEI", "HEI-A", "LAT", "NOC")])
     monkeypatch.setattr(read, "insider_transactions_filed", filed)
     monkeypatch.setattr(read, "identity", lambda: [{"ticker": t, "cik": c, "security_type": "common"} for t, c in
-                                                   (("AAA", "111"), ("HEI", "222"), ("HEI-A", "222"), ("LAT", "444"), ("NOT", "333"), ("ODD", None))])
+                                                   (("AAA", "111"), ("HEI", "222"), ("HEI-A", "222"), ("LAT", "444"), ("NOC", "555"), ("NOT", "333"), ("ODD", None))])
     closes = {"AAA": [(DAY, 10.0)], "HEI": [(DAY, 25.0)], "HEI-A": [(DAY, 20.0)], "LAT": [(late, 20.0)]}
     ranges = []
-    monkeypatch.setattr(ownership, "_day_closes", lambda tickers, start, end: ranges.append((sorted(tickers), start)) or {t: closes[t] for t in tickers})
+    monkeypatch.setattr(ownership, "_day_closes", lambda tickers, start, end: ranges.append((sorted(tickers), start)) or {t: closes[t] for t in tickers if t in closes})
     got = ownership.insider_trades_filed(since, 500_000, TODAY)
     assert [(r["ticker"], r["tickers"], r["name"], r["value"], r["filed"], r["notes"]) for r in got] == [
         ("AAA", ["AAA"], "Owner 1", 600_000.0, "2026-12-11", []), ("HEI", ["HEI", "HEI-A"], "Owner 5", 1_000_000.0, "2026-12-11", ["Class A"]),
-        ("LAT", ["LAT"], "Owner 7", 1_000_000.0, "2026-12-11", [])]
-    assert ranges == [(["AAA", "HEI", "HEI-A"], date(2026, 11, 21)), (["LAT"], date(2026, 2, 20))]
-    assert asked == [(None, []), (["111", "222", "444"], [late, DAY])]      # one read for all names, however many, and of the trades' days only
+        ("LAT", ["LAT"], "Owner 7", 1_000_000.0, "2026-12-11", [])] and {r["cik"] for r in got} == {"111", "222", "444"}
+    assert ranges == [(["AAA", "HEI", "HEI-A", "NOC"], date(2026, 11, 21)), (["LAT"], date(2026, 2, 20))]
+    assert asked == [(None, []), (["111", "222", "444", "555"], [late, DAY])]      # one read for all names, however many, and of the trades' days only
     assert ownership.insider_trades_filed(since, 5_000_000, TODAY) == []
 
 
@@ -140,3 +167,7 @@ def test_each_share_class_is_told_apart_and_checked_against_its_own_price(trades
     assert got == {("Owner 1", "Class A"): 750.0, ("Owner 1", "Class B"): 0.5, ("Owner 3",): 0.5,
                    ("Owner 2", "Class B", "price in the filing cannot be right"): None}
     assert asked == [["AAA", "AAB"]]
+    lines[:] = [_tx(security_title="Series A Common Stock"), _tx(price=20.0, after=2.0, security_title="Series C Common Stock")]
+    assert {r["notes"][0]: r["shares"] for r in ownership.insider_trades("AAB", TODAY)} == {"Series A": 100.0, "Series C": 100.0}
+    ownership.insider_trades("AAN", TODAY)
+    assert asked[-1] == ["AAA", "AAB", "AAN"]            # a note's page lists the trades in the shares, and checks them there

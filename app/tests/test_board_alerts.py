@@ -212,7 +212,10 @@ SET = date(2026, 12, 28)         # the day the alerts below are set, a Monday in
 def filings(monkeypatch):
     """The ownership build on a day: ``build(day)`` reads what ``store`` holds, which starts with a trade filed before the alert."""
     from revenuechaser.core import calendar, ownership
+    from revenuechaser.rcdata import read
     store = {"insiders": [], "congress": []}
+    monkeypatch.setattr(read, "my_universe", lambda: [{"ticker": "BBB"}])
+    monkeypatch.setattr(read, "company_tickers", lambda t: ["BBA", "BBB"] if t in ("BBA", "BBB") else [t])
     clock = [datetime(2026, 12, 28, 12, tzinfo=calendar.NY).timestamp()]
     monkeypatch.setattr(board_alerts.time, "time", lambda: clock[0])
     monkeypatch.setattr(ownership, "insider_trades_filed",
@@ -226,8 +229,8 @@ def filings(monkeypatch):
     return store, build
 
 
-def insider(ticker, value=600_000.0, side="buy", filed=SET, name="Jane Doe", day=date(2026, 12, 24), notes=(), others=()):
-    return {"ticker": ticker, "tickers": sorted([ticker, *others]), "day": day.isoformat(), "name": name, "side": side, "value": value, "filed": filed.isoformat(), "notes": list(notes)}
+def insider(ticker, value=600_000.0, side="buy", filed=SET, name="Jane Doe", day=date(2026, 12, 24), notes=(), others=(), cik=None):
+    return {"cik": cik or ticker, "ticker": ticker, "tickers": sorted([ticker, *others]), "day": day.isoformat(), "name": name, "side": side, "value": value, "filed": filed.isoformat(), "notes": list(notes)}
 
 
 def congress(ticker, filed=SET, report="r1", member="Jane Roe", traded=date(2026, 12, 1), txn="purchase"):
@@ -262,6 +265,21 @@ def test_the_same_ticker_is_said_again_for_another_trade(filings):
                           insider("AAA", 700_000.0, day=date(2026, 12, 28), filed=SET + timedelta(days=1))]
     build(SET + timedelta(days=1))
     assert said()[-1][1] == "Insiders and Congress. John Doe, buy $900,000 and 1 more. Data of 2026-12-29" and len(said()) == 2
+
+
+def test_a_trade_is_not_said_again_under_the_companys_other_share_class(filings):
+    store, build = filings
+    board_alerts.save(FILINGS, "insider_buy", by="avo")
+    for ticker, notes in (("GOOG", ()), ("GOOGL", ()), ("GOOGL", ["10b5-1 plan"])):          # the last: a correction ticks the plan box
+        store["insiders"] = [insider(ticker, notes=notes, cik="1652044")]
+        build(SET)
+    assert len(said()) == 1
+
+
+def test_an_insider_alert_on_a_company_that_is_not_checked_is_refused(filings):
+    with pytest.raises(alert_store.AlertError, match="BDC is not a company whose insider trades are checked"):
+        board_alerts.save(FILINGS, "insider_sale", "BDC", by="avo")
+    assert board_alerts.save(FILINGS, "congress", "BDC", by="avo")["ticker"] == "BDC"
 
 
 def test_a_plan_sale_is_not_said_and_a_sale_has_its_own_alert(filings):
