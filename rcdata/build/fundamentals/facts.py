@@ -654,7 +654,9 @@ def _more_than_contracts(facts: dict) -> dict:
     Trust: its 10-Qs tag the contracts alone, and the last quarter would be the whole year less nine months of a part).
     The years before stay too, so the growth of the first whole year compares it with a part (MercadoLibre 2023). A
     bank whose ``Revenues`` still holds the interest it pays stays as well: Banc of California tags 1,818.8 m for 2025
-    and calls 1,119.5 m its total revenue, a figure no tag gives."""
+    and calls 1,119.5 m its total revenue, a figure no tag gives. So does a filer whose profit and costs of the newest
+    year add up to the contracts: Robot Consulting's 20-F for 2026 tags 1,228.7 m yen as ``Revenues`` in a note, and its
+    gross profit of 602.9 m and cost of 8.8 m give the 611.7 m of its income statement."""
     gaap = (facts.get("facts") or {}).get("us-gaap") or {}
     units = [((gaap.get(tag) or {}).get("units") or {}).get("USD") or [] for tag in ("Revenues", CONTRACT_REVENUE)]
     newest: list[dict[tuple, tuple]] = [{}, {}]      # per tag: (start, end) -> (filed, value) of the newest report
@@ -674,9 +676,17 @@ def _more_than_contracts(facts: dict) -> dict:
                           and sec_edgar._months_of(sec_edgar._span_days(start, end)) == 12)])  # one tag per fiscal year
     if not years or years[-1][0] < since:
         return facts
-    interest, net = ({(f.get("start"), f.get("end")): f["val"] for f in
-                      ((gaap.get(tag) or {}).get("units") or {}).get("USD") or [] if f.get("val") is not None}.get(years[-1])
-                     for tag in ("InterestAndDividendIncomeOperating", "InterestIncomeExpenseNet"))
+
+    def last_year(tag: str) -> float | None:
+        return {(f.get("start"), f.get("end")): f["val"] for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD") or []
+                if f.get("val") is not None}.get(years[-1])
+
+    contracts = part[years[-1]][1]
+    if whole[years[-1]][1] > contracts * (1 + SIDE_LINE_GAP) and any(
+            (profit := last_year(tag)) is not None and (cost := last_year(line)) is not None
+            and _closes(profit + cost, contracts) for tag, costs in REVENUE_SUMS for line in costs):
+        return facts                                   # its own statement starts from the contracts (Robot Consulting)
+    interest, net = map(last_year, ("InterestAndDividendIncomeOperating", "InterestIncomeExpenseNet"))
     if interest and net is not None and net < interest and whole[years[-1]][1] / 2 < interest <= whole[years[-1]][1]:
         return facts                                   # a bank's interest before what it pays for it (Banc of California)
     smaller = {k for k, (_, val) in part.items() if k[0] >= since and whole[k][1] > val * (1 + SIDE_LINE_GAP)}

@@ -391,6 +391,13 @@ def test_a_revenue_that_does_not_stand_beside_every_contract_figure_of_the_newes
     assert _by_period({CONTRACT: PART, "Revenues": revenues}) == alone
 
 
+@pytest.mark.parametrize("profit,served", [(10_187, 10_487), (14_807, 15_107), (9_000, 15_107)])
+def test_the_income_statement_says_which_of_the_two_is_the_revenue(profit, served):
+    # Robot Consulting: 1,228.7 as Revenues, 611.7 as contracts; its gross profit and cost add up to the second.
+    statement = {"GrossProfit": [_year(profit, 2023)], "CostOfRevenue": [_year(300, 2023)]}
+    assert _by_period({CONTRACT: PART, "Revenues": WHOLE, **statement})[("annual", "2023-12-31")] == served
+
+
 def test_a_filer_read_from_revenues_already_gets_no_quarter_from_the_contract_tag():
     # Pfizer: once equal to Revenues, the contract tag filled older quarters, one of them a year less a restated part.
     revenues = [*WHOLE, *_three_quarters(2022, 2_200, 2_600, 2_700), _nine_months(2022, 7_500), _year(9_000, 2020), _year(8_000, 2021)]
