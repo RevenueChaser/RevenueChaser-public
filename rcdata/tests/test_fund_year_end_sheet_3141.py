@@ -80,6 +80,8 @@ def _loss_to_december(value: float, start: str = "2025-01-01") -> list[tuple]:
     (-7_000, [], DECEMBER),
     # Skillsoft 2020: the calendar year is the shell's, the revenue the company's own.
     (-70, [], MAY),
+    # A report after the loss gives the revenue again: the company still stands by that year.
+    (-7_000, [("Revenues", fx._fact(1_000, MAY, "K26", "2026-07-30", "10-K", "FY", 2026, "2024-06-01"))], MAY),
     # Autolus 2017: the later report names the year's own day too, so it is one company; its loss is dated wrong.
     (-7_000, _balances(MAY, "KT25", "2026-03-01", StockholdersEquity=300), MAY)])
 def test_after_a_merger_into_a_shell_the_companys_own_year_has_the_sheet(loss, more, end):
@@ -95,6 +97,7 @@ def test_the_moved_sheets_debt_is_not_the_smaller_total_of_a_later_report():
     assert _year(OWN, MOVED, part)["total_debt", "quarterly", date(2025, 12, 31)] == 95
 
 
-def test_a_balance_of_an_impossible_day_beside_a_moved_year_end_is_no_error():
-    got = _year(OWN, MOVED, _balances("2025-02-30", "Q25", "2025-05-05", "10-Q", Assets=1))
-    assert got["total_assets", "annual", date(2025, 5, 31)] == 500
+@pytest.mark.parametrize("form", ["10-Q", "10-K"])
+def test_a_balance_of_an_impossible_day_is_no_error_and_no_figure(form):
+    impossible = _balances("2025-02-30", "X25", "2026-04-05", form, Assets=1, StockholdersEquity=2)
+    assert _year(OWN, impossible) == _year(OWN) and _year(OWN, MOVED, impossible) == _year(OWN, MOVED)

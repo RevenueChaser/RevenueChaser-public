@@ -69,11 +69,11 @@ def test_a_year_end_quarters_larger_total_is_the_years_too():
 
 def test_one_debt_that_moved_to_the_current_line_is_counted_once():
     # Selectis Health, 31 December 2015: 35,815,772 as other long-term debt in one 10-Q, as current debt in the next.
-    def debt(current, accn="Q26B", filed="2026-08-05"):
+    def debt(current, accn="Q26B", filed="2026-08-05", line="OtherLongTermDebtNoncurrent"):
         first, day = ("Q26A", "2026-05-05"), "2025-12-31"
-        return _rows({"Assets": [_at(900, day, accn, filed)], "OtherLongTermDebtNoncurrent": [_at(358, day, *first)],
+        return _rows({"Assets": [_at(900, day, accn, filed)], line: [_at(358, day, *first)],
                       "DebtCurrent": [_at(current, day, accn, filed)]})[("total_debt", "quarterly", day)]["value"]
-    assert debt(358) == 358
+    assert debt(358) == debt(358, line="LongTermDebtNoncurrent") == 358
     assert debt(357) == 715
     assert debt(358, "Q26A", "2026-05-05") == 716, "one report that names both lines has two debts"
 

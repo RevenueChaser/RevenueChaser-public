@@ -173,13 +173,17 @@ def test_a_pair_added_later_brings_the_years_back_with_no_file_changed(sec, monk
 
 # ── The guard, on its own ─────────────────────────────────────────────────────────────────────────────────────
 
-def _con(served: list[dict], staged: list[dict]) -> duckdb.DuckDBPyConnection:
-    """A connection holding a served ``fundamental_fact`` and the companyfacts staging, both typed."""
+def _con(served: list[dict], staged: list[dict], us_gaap: dict[str, bool] | None = None) -> duckdb.DuckDBPyConnection:
+    """A connection holding a served ``fundamental_fact`` and the companyfacts staging, both typed. ``us_gaap``: by CIK,
+    whether the company's statements are read from us-gaap."""
     from revenuechaser.rcdata.build import base
     blank = {c: None for c, _ in facts.FACT}
     con = duckdb.connect()
     tables.load(con, "fundamental_fact", [{**blank, **r} for r in served])
     base.rows_table(con, companyfacts.STAGING["facts"], facts.FACT, [{**blank, **r} for r in staged])
+    company = {c: None for c, _ in facts.COMPANY}
+    base.rows_table(con, companyfacts.STAGING["company"], facts.COMPANY,
+                    [{**company, "cik": c, "us_gaap": read} for c, read in (us_gaap or {}).items()])
     return con
 
 
@@ -270,16 +274,49 @@ def test_a_gross_profit_the_predecessor_reported_itself_still_fills_a_hole(monke
 
 
 def test_a_year_of_the_standard_the_predecessor_left_is_no_second_row_of_a_served_year_3141(monkeypatch):
-    """The successor tells 2023 under its own standard; the predecessor's 2023 under the one it left stays out. A year
-    before every one the successor serves comes over with its mark."""
+    """The successor tells 2023 under its own standard; the predecessor's 2023 under the one it left stays out, its
+    quarters and the lines the successor does not name too, and so does a year that ended a day or two before it (52/53
+    weeks). A year before every one the successor serves comes over with its mark."""
     monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
-    old = "annual_old_standard"
+    old, quarter = "annual_old_standard", "quarterly_old_standard"
     con = _con(served=[_row(XOM_NEW, "revenue", date(y, 12, 31), 400.0) for y in (2023, 2025)],
-               staged=[_row(XOM_OLD, "revenue", date(y, 12, 31), 300.0, old) for y in (2022, 2023, 2024)])
+               staged=[*(_row(XOM_OLD, "revenue", date(y, 12, 31), 300.0, old) for y in (2022, 2023, 2024)),
+                       _row(XOM_OLD, "net_income", date(2023, 12, 29), 30.0, old),
+                       _row(XOM_OLD, "rd_expense", date(2023, 12, 31), 3.0, old),
+                       _row(XOM_OLD, "revenue", date(2023, 12, 31), 80.0, quarter)])
     try:
         assert tables._predecessor_facts(con) == 1
-        assert con.execute("SELECT period_end FROM fundamental_fact WHERE cik = ? AND period_type = ?",
-                           [XOM_NEW, old]).fetchall() == [(date(2022, 12, 31),)]
+        assert con.execute("SELECT period_type, period_end FROM fundamental_fact WHERE cik = ? AND period_type <> 'annual'",
+                           [XOM_NEW]).fetchall() == [(old, date(2022, 12, 31))]
+    finally:
+        con.close()
+
+
+@pytest.mark.parametrize("read, kinds", [
+    ({XOM_OLD: True, XOM_NEW: False}, ["annual_old_standard", "quarterly_old_standard"]),
+    ({XOM_OLD: True, XOM_NEW: True}, ["annual", "annual", "quarterly", "quarterly"])])
+def test_a_standard_that_changed_with_the_cik_marks_the_predecessors_periods_3141(monkeypatch, read, kinds):
+    """US GAAP under the old CIK, IFRS under the new one: 2022 is marked, and 2023, which the new one tells, stays out."""
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
+    own = [_row(XOM_NEW, "total_assets", date(2023, 12, 31), 400.0)]
+    con = _con(served=own, us_gaap=read, staged=own + [
+        _row(XOM_OLD, "revenue", date(y, 12, 31), 300.0, kind) for y in (2022, 2023) for kind in ("annual", "quarterly")])
+    try:
+        tables._predecessor_facts(con)
+        assert [k for k, in con.execute("SELECT period_type FROM fundamental_fact WHERE cik = ? AND field = 'revenue' "
+                                        "ORDER BY 1", [XOM_NEW]).fetchall()] == kinds
+    finally:
+        con.close()
+
+
+def test_a_new_cik_without_a_statement_of_its_own_has_changed_no_standard_3141(monkeypatch):
+    """A new holding company's first answer has no us-gaap fact yet, so it reads as none: its history keeps its kind."""
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
+    con = _con(served=[], staged=[_row(XOM_OLD, "revenue", date(2025, 12, 31), 300.0)],
+               us_gaap={XOM_OLD: True, XOM_NEW: False})
+    try:
+        assert tables._predecessor_facts(con) == 1
+        assert con.execute("SELECT period_type FROM fundamental_fact").fetchall() == [("annual",)]
     finally:
         con.close()
 

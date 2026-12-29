@@ -96,6 +96,14 @@ def test_an_amendment_of_a_few_lines_does_not_replace_the_years_own_figure():
     assert [got["revenue", y] for y in (2021, 2022)] == pytest.approx([10, 24])
 
 
+def test_an_amendment_of_a_few_lines_gives_no_year_before_its_own():
+    # The report of 2022 is missing, and the 20-F/A of 2023 has 2022's revenue in the money of 2023.
+    lines = _report(2023, {2022: {"Revenue": 9_000}, 2023: {"Revenue": 10_000}}, filed="2024-06-01", accn="A2023")
+    again = _report(2023, {2022: _times(3.6, Y22), 2023: _times(1.2, Y23)}, filed="2024-11-20", accn="A6K")
+    got = _usd(R21, R23, again, lines)
+    assert ("revenue", 2022) not in got and got["revenue", 2023] == pytest.approx(70)
+
+
 def test_a_whole_amendment_in_the_money_of_its_year_corrects_it():
     amended = _report(2022, {2021: _times(2, Y21), 2022: {**Y22, "Revenue": 3_100}}, filed="2023-06-01", accn="A2022")
     assert _usd(R21, R22, amended)["revenue", 2022] == pytest.approx(24.8)
@@ -106,4 +114,8 @@ def test_after_a_missing_report_the_money_is_told_from_the_next_one_on():
     again = _report(2023, {2022: _times(3.6, Y22), 2023: _times(1.2, Y23)}, filed="2024-11-20", accn="A6K")
     got = _usd(R21, R23, again)
     assert [got["revenue", y] for y in (2021, 2023)] == pytest.approx([10, 70])
+    # The same for a year the report of 2021 left out: the two price levels do not compare.
+    own = _report(2021, {2021: {t: v for t, v in Y21.items() if t != PROFIT}})
+    late = [(PROFIT, fx._fact(600, "2021-12-31", "K2023", "2024-04-20", "20-F", "FY", 2023, "2021-01-01"))]
+    assert ("net_income", 2021) not in _usd(own, R23 + late, again)
     assert ("revenue", 2022) not in got         # only in the money of 2023, and nothing says how far that is from 2022's
