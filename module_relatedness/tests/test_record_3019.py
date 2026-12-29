@@ -130,6 +130,26 @@ def test_a_record_that_fails_does_not_cost_the_board(monkeypatch):
     assert done == ["board"] and "record" not in runners.RELATEDNESS_JSON.read_text()
 
 
+def test_companies_that_cannot_be_read_leave_the_record_to_the_next_fetch(monkeypatch):
+    from revenuechaser.rcdata import read
+    with monkeypatch.context() as m:
+        m.setattr(read, "security_ids", lambda tickers: {})
+        _fetch(m, FIRST)
+    assert _rows() == [] and "no security id could be read" in ledger.take_notes()[0]
+    _fetch(monkeypatch, FIRST)
+    assert len(_rows()) == 3
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_run_by_hand_whose_record_fails_does_not_end_green(monkeypatch, capsys, fails):
+    from revenuechaser.module_relatedness import __main__ as cli
+    monkeypatch.setattr(engine, "_run", lambda *a, **k: _payload(FIRST))
+    if fails:
+        monkeypatch.setattr(board_record, "companies", lambda tickers: 1 / 0)
+    assert cli._free_run("evren", None, None) == cli._deepseek_run(None, None, None) == int(fails)
+    assert '"done": 3' in capsys.readouterr().out and len(_rows()) == (0 if fails else 3)
+
+
 def test_a_refresh_and_a_run_that_scored_nothing_are_not_recorded(monkeypatch):
     _fetch(monkeypatch, FIRST, no_fetch=True)
     _fetch(monkeypatch, {"AAA": [], "BBB": []})

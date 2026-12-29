@@ -42,7 +42,8 @@ def _recorded() -> dict[tuple, dict]:
 def changes(links: dict[tuple, dict], last: dict[tuple, dict]) -> list[dict]:
     """The rows to write. A link keeps the company it was recorded with while it comes from the same filing, also when it was
     gone in between, and when it is removed: its ticker may stand for another company by then. An id that was missing is
-    filled only from a company that shares the other one, so no row holds two companies."""
+    filled only from a company that shares the other one, so no row holds two companies; a link recorded with neither takes
+    both."""
     out = []
     for key, link in links.items():
         old = last.get(key)
