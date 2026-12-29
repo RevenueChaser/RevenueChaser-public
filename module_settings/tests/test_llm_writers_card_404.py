@@ -73,3 +73,15 @@ def test_the_card_is_one_column_on_a_phone_and_never_scrolls_sideways():
     assert "#llm-writers .llmtbl{display:block" in css
     assert "overflow-x" not in css
     assert "min-height:var(--touch)" in css        # 44 px targets
+
+
+def test_a_paid_backup_takes_back_the_promise_that_no_paid_call_is_made(rawstore_tmp_db, monkeypatch):
+    """28 Dec 2026: the backup is chosen on the v2 page; this page may not go on saying that nothing here is paid."""
+    monkeypatch.setenv("LITELLM_RC_KEY", DS_KEY)
+    job = llm_jobs.JOBS["news.reading"]
+    monkeypatch.setattr(llm_jobs.settings_store, "overrides", lambda board: {
+        job.backup_writer_key: "deepseek", job.backup_model_key: "deepseek-v4-flash-think"})
+    card = boards.llm_writers_card()
+    assert card["paid_backups"] == [job.label]
+    html = report._llm_writers_card({**card, "paid": []})
+    assert "no paid call this way" not in html and f"A paid backup is set for {job.label}" in html

@@ -11,7 +11,9 @@ MAP_TOKENS); then one call per section of ``extract.SECTIONS`` inside the map's 
 (``extract.check_cell`` does not test the label). A reply that names no layout, no section range, no cells list or
 no cell at all writes no reading, so the report waits for the next pass. Limits: at most MAX_REPORTS reports a pass,
 MAX_ERRORS failed reports stop the pass, a report that failed MAX_TRIES times under this PROMPT_VERSION is left
-(``<sha256>.reader.json`` counts them) so it cannot starve the others, and a paid writer is refused outright.
+(``<sha256>.reader.json`` counts them) so it cannot starve the others, and a paid
+main writer is refused outright; a backup writer chosen on Settings reads while EVREN is busy or down (:mod:`core.llm_backup`),
+and the reading names the models that wrote it.
 A reading this job wrote under an older PROMPT_VERSION whose report is stored ``issues``, ``unreadable`` or
 ``other_layout`` is read again and replaced (#2521: a map that wrongly said "other" is asked again after a prompt
 bump); a hand reading is never replaced.
@@ -25,7 +27,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from revenuechaser.core import llm_jobs, llm_writers
+from revenuechaser.core import llm_backup, llm_jobs, llm_writers
 from revenuechaser.module_credit_report import extract, ingest
 
 JOB = "credit_report.reading"
@@ -124,7 +126,13 @@ def _meta(model: str, calls: int, dropped: int, at: float) -> dict:
 
 def read_report(pdf: Path, pages: list[str], client, model) -> dict:
     """The reading of one report: the map call, then one call per section of ``extract.SECTIONS``."""
+    wrote: list[str] = []
+
+    def by() -> str:                      # a writer with a backup may have changed models between two calls
+        return ", ".join(dict.fromkeys(wrote))
+
     layout_map = _ask(client, model, MAP_SYSTEM, pages_text(pages), MAP_TOKENS)
+    wrote.append(getattr(client, "last_model", "") or model)
     calls = 1
     layout = layout_map.get("layout")
     if not isinstance(layout, str) or not layout.strip():
@@ -134,7 +142,7 @@ def read_report(pdf: Path, pages: list[str], client, model) -> dict:
         if layout in extract.LAYOUTS:   # a hand reading's word; from the map it is still a report this reader cannot read
             layout = f"other ({layout})"
         return {"schema": extract.SCHEMA, "report": {"layout": str(layout)}, "cells": [],
-                "reader": _meta(model, calls, 0, time.time())}
+                "reader": _meta(by(), calls, 0, time.time())}
     sections = layout_map.get("sections")
     if not isinstance(sections, dict):
         sections = {}
@@ -155,6 +163,7 @@ def read_report(pdf: Path, pages: list[str], client, model) -> dict:
                 f"Meaning: {_SECTION_MEANINGS[key]}\n\n"
                 f"{pages_text(pages, first, last)}")
         reply = _ask(client, model, SECTION_SYSTEM, user, SECTION_TOKENS)
+        wrote.append(getattr(client, "last_model", "") or model)
         calls += 1
         got = reply.get("cells")
         if not isinstance(got, list):
@@ -180,7 +189,7 @@ def read_report(pdf: Path, pages: list[str], client, model) -> dict:
         "schema": extract.SCHEMA,
         "report": report,
         "cells": cells,
-        "reader": _meta(model, calls, dropped, time.time()),
+        "reader": _meta(by(), calls, dropped, time.time()),
     }
     _, rows = extract.check(result, pages)
     if not any(r["status"] == extract.OK for r in rows):
@@ -292,7 +301,7 @@ def run(folder: Path | None = None, read_pages=None, max_reports: int | None = N
         out["stopped"] = "credit_report.reading runs on EVREN only"
         out["waiting_left"] = _waiting_left(folder)
         return out
-    client = llm_jobs.client(JOB)
+    client = llm_backup.Writer(JOB)
     if not folder.is_dir():
         return out
     try:
@@ -359,5 +368,6 @@ def run(folder: Path | None = None, read_pages=None, max_reports: int | None = N
         meta = result.get("reader") if isinstance(result.get("reader"), dict) else {}
         out["calls"] += int(meta.get("calls") or 0)
         out["dropped"] += int(meta.get("dropped") or 0)
+    out["provider"], out["model"] = client.pair
     out["waiting_left"] = _waiting_left(folder)
     return out

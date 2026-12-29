@@ -1337,8 +1337,8 @@ def _money(now: datetime) -> dict:
 
     The data half only: the Spend card renders the metered counters as it did, and this key is here for the v2
     board to read (new screens are v2's, avo 21 Nov 2026). The figures come from ``provider_spend_daily``, which
-    ``core/llm_spend.py`` writes after every paid answer, and the unit per model is ``llm_prices.unit`` -- a
-    measured estimate until a per-token price is set, never the provider's invoice, which is why ``unit`` travels
+    ``core/llm_spend.py`` writes after every paid answer, and the unit per model is ``llm_prices.unit`` -- our
+    own count, never the provider's invoice, which is why ``unit`` travels
     with the number and is not dropped on the way to the page.
     """
     today = calendar._as_ny(now).date()

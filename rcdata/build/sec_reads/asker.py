@@ -63,6 +63,10 @@ CUT_RETRY_TIMES = 2
 ASK_LOCK = "sec_reads_ask"
 #: The Relatedness board's own model job (``module_relatedness.engine``); one model job at a time until it moves here.
 RELATEDNESS_LOCK = "relatedness"
+#: Between two companies the turn at EVREN is free for this long: a waiting job looks every 0.2 s (``job_lock.acquire``).
+TURN_GAP_S = 1.0
+#: How often a reader that waits for its turn, or for a store build, looks at the pause and at its slice.
+TURN_LOOK_S = 10.0
 OK, PARTIAL, EMPTY, NO_TEXT = "ok", "partial", "empty", "no_text"
 #: The errors that stop the whole run: the next call cannot do better.
 #: ``BudgetSpentError`` is the paid writer's money gate (#166): nothing was sent and the next call cannot
@@ -151,6 +155,31 @@ def _parse(q: Question, reply: str, message: str = "") -> dict | None:
         return None
 
 
+def _in_turn(ctx: base.RunContext, job: Job, started: float, lock: threading.Lock, run: dict) -> Reply | None:
+    """:func:`_ask_one`; an EVREN company is asked while this run holds EVREN's turn, so an hourly News job gets in between
+    two companies. A fetch-only run also stands still while another process writes a store (its own build lock, when the
+    builder took the request, is not waited for). The slice runs on meanwhile."""
+    if job.question.provider != "evren":
+        return _ask_one(ctx, job, started, lock, run)
+
+    def over() -> bool:
+        with lock:
+            return run["halt"] or ctx.clock() - started > run["slice_s"]
+
+    if run.get("had_turn") and not over():
+        time.sleep(TURN_GAP_S)
+    while not over():
+        ctx.check_pause()
+        if ctx.skip_build and any(pid != os.getpid() and job_lock.writes_of(name) for name, pid in job_lock.holders()):
+            time.sleep(TURN_LOOK_S)
+            continue
+        with job_lock.acquire(evren.TURN_LOCK, wait=TURN_LOOK_S) as got:
+            if got:
+                run["had_turn"] = True
+                return _ask_one(ctx, job, started, lock, run)
+    return None
+
+
 def _ask_one(ctx: base.RunContext, job: Job, started: float, lock: threading.Lock, run: dict) -> Reply | None:
     """:func:`_ask_filled`, with the company's text read just before it is asked when the question has a ``fill``:
     the job holds that text only while its calls are out, so a run never holds every company's text."""
@@ -212,8 +241,9 @@ def _ask_filled(ctx: base.RunContext, job: Job, started: float, lock: threading.
         run["calls"][q.id] = run["calls"].get(q.id, 0) + n
     try:
         reply = _ask_chunks(ctx, job, lock, run)
-    except deepseek.DeepSeekTransientError:
+    except deepseek.DeepSeekTransientError as e:
         with lock:
+            run["failed"].append(_why(e))
             run["calls"][q.id] -= n     # nothing was answered: the reservation goes back to the run
             run["transient"] += 1
             if run["transient"] >= TRANSIENT_STOP:
@@ -327,14 +357,15 @@ def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock, run: dict)
     return Reply(job, PARTIAL if missing else OK, q.merge(parts), raws, missing, **sent)
 
 
-def ask(ctx: base.RunContext, jobs: list[Job],
-        started: float | None = None) -> tuple[list[Reply], BaseException | None, int]:
+def ask(ctx: base.RunContext, jobs: list[Job], started: float | None = None,
+        failed: list[str] | None = None) -> tuple[list[Reply], BaseException | None, int]:
     """Ask every job: ``(replies, the error that stopped the run or None, jobs left unasked)``.
 
     The replies that came back before a stop are returned with it, so the caller stores them before it raises: a
     paid answer is never thrown away. ``started`` is the clock the caller gives this question: the run's own
     when the slice still has room, else moved forward so the question keeps its share of it
-    (``reads._share_started``), because the question registered last would otherwise be starved.
+    (``reads._share_started``), because the question registered last would otherwise be starved. ``failed`` takes the
+    transient errors a run without a stop gave up companies for (fewer than :data:`TRANSIENT_STOP`).
 
     **A wrong endpoint costs five calls and no attempt.** While no company has had a usable reply, the unusable
     ones are held back; :data:`UNUSABLE_STOP` of them stop the run as failed and none is stored, so a renamed
@@ -364,9 +395,9 @@ def ask(ctx: base.RunContext, jobs: list[Job],
         by_provider.setdefault(j.question.provider, []).append(j)
     pools = {p: ThreadPoolExecutor(max_workers=POOLS[p]) for p in by_provider}
     try:
-        run = {"usable": 0, "unusable": 0, "halt": False, "transient": 0, "calls": {}, "capped": set(),
-               "slice_s": slice_s(ctx)}
-        futs = [pools[p].submit(_ask_one, ctx, j, started, lock, run)
+        run = {"failed": [] if failed is None else failed, "usable": 0, "unusable": 0, "halt": False, "transient": 0,
+               "calls": {}, "capped": set(), "slice_s": slice_s(ctx)}
+        futs = [pools[p].submit(_in_turn, ctx, j, started, lock, run)
                 for p, js in by_provider.items() for j in js]
         for f in as_completed(futs):
             try:
