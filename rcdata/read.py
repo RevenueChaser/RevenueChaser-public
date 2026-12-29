@@ -1743,16 +1743,18 @@ def insider_transactions(tickers: Iterable[str], start=None, end=None) -> list[d
                                          "ORDER BY ticker, filed DESC, accession, tx_table DESC, line", params)
 
 
-def insider_transactions_filed(since: date, ciks: Iterable[str] | None = None) -> list[dict]:
-    """``insider_transactions`` of every issuer filed on or after ``since``, or of ``ciks`` (no leading zeros) only, the
-    rows that no ticker was named for among them; in the order of ``company_insider_transactions``."""
-    wanted = None if ciks is None else sorted(ciks)
+def insider_transactions_filed(since: date, ciks: Iterable[str] | None = None, days: Iterable[date] = ()) -> list[dict]:
+    """``insider_transactions`` of every issuer filed on or after ``since``, the rows that no ticker was named for among
+    them; of ``ciks`` (no leading zeros) and their trades on ``days`` only, when given. In the order of
+    ``company_insider_transactions``."""
+    wanted, days = None if ciks is None else sorted(ciks), sorted(days)
     if wanted == []:
         return []
     of = "" if wanted is None else f"AND ltrim(issuer_cik, '0') IN ({', '.join('?' * len(wanted))}) "
+    of += f"AND transaction_date IN ({', '.join('?' * len(days))}) " if days else ""
     return _rows("insider_transactions", "SELECT * EXCLUDE (status), status AS parse_status FROM insider_transactions "
                  f"WHERE status = 'ok' AND filed >= ? {of}ORDER BY filed DESC, accession, tx_table DESC, line",
-                 [_day(since), *(wanted or [])])
+                 [_day(since), *(wanted or []), *days])
 
 
 def company_insider_transactions(ticker: str, start=None, end=None) -> list[dict]:

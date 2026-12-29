@@ -893,7 +893,7 @@ def insider_trades_filed(since: date, least: float, today: date | None = None) -
     """The open-market trades of the names we keep that are worth ``least`` dollars or more and were filed on or after
     ``since`` (#3256): ``insider_trades``' rows, each with its ``ticker``, all the ``tickers`` of its company and the day it was
     first ``filed``, so a correction of an older filing is not here. Nor is a trade whose price cannot be right: it has no
-    value. A store error is raised. Each store is read once for all names: name by name it took 5.5 minutes."""
+    value. A store error is raised. The stores are read for all names at once: name by name it took 5.5 minutes."""
     from datetime import timedelta
 
     from revenuechaser.rcdata import read
@@ -908,19 +908,28 @@ def insider_trades_filed(since: date, least: float, today: date | None = None) -
         if cik_of(r.get("cik")):
             types.setdefault(cik_of(r["cik"]), {})[r["ticker"]] = r.get("security_type")
     gross: dict[str, float] = {}
+    oldest: dict[str, date] = {}
+    days: set[date] = set()
     for r in read.insider_transactions_filed(since):
-        cik = cik_of(r.get("issuer_cik"))
-        if r.get("code") in ("P", "S") and r.get("tx_table") == "non_derivative" and keep & set(types.get(cik, ())):
+        cik, day = cik_of(r.get("issuer_cik")), read._day(r.get("transaction_date"))
+        if (r.get("code") in ("P", "S") and r.get("tx_table") == "non_derivative" and day and start <= day <= today
+                and keep & set(types.get(cik, ()))):
             gross[cik] = gross.get(cik, 0.0) + float(r.get("shares") or 0) * float(r.get("price") or 0)
+            oldest[cik] = min(oldest.get(cik, day), day)
+            days.add(day)
     rows: dict[str, list[dict]] = {cik: [] for cik, usd in gross.items() if usd >= least}     # the rest cannot reach it in one trade
-    for r in read.insider_transactions_filed(start, rows) if rows else ():
+    for r in read.insider_transactions_filed(start, rows, days) if rows else ():              # an older filing of the same trades too
         rows[cik_of(r["issuer_cik"])].append(r)
     names = {}                       # the ticker the filings are under, else the company's first of those we keep
     for cik, mine in rows.items():
         named = [r["ticker"] for r in mine if r.get("ticker") in keep and r["ticker"] in types[cik]]
         names[cik] = max(sorted(set(named)), key=named.count) if named else min(keep & set(types[cik]))
     classes = {cik: _classes(ticker, types[cik]) for cik, ticker in names.items()}
-    closes = _day_closes({t for of, _ in classes.values() for t in of}, start - timedelta(days=SPLIT_LOOKBACK_DAYS), today) if rows else {}
+    closes, recent = {}, since - timedelta(days=30)
+    for late in (False, True):               # few file a trade long after its day; a year of closes is read for those only
+        of = {cik for cik in rows if (oldest[cik] < recent) is late}
+        if of:
+            closes |= _day_closes({t for cik in of for t in classes[cik][0]}, min(oldest[cik] for cik in of) - timedelta(days=SPLIT_LOOKBACK_DAYS), today)
     out = []
     for cik, mine in rows.items():
         first: dict[tuple, date] = {}

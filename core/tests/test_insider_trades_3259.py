@@ -93,7 +93,7 @@ def test_the_buys_of_the_list_add_up_to_the_13f_boards_figure(trades):
 
 def test_the_filed_trades_are_the_large_ones_first_filed_in_the_window(monkeypatch):
     """#3256: a correction of a trade filed before the window is no new filing, and small fills add up to one trade."""
-    since = date(2026, 12, 10)
+    since, late = date(2026, 12, 10), date(2026, 3, 2)
     lines = [_tx("1", shares=30_000.0, after=1.0, filed=date(2026, 12, 11)), _tx("1", shares=30_000.0, after=2.0, filed=date(2026, 12, 11)),
              _tx("2", shares=49_999.0, after=3.0, filed=date(2026, 12, 11), accession="b"),
              _tx("3", shares=70_000.0, after=4.0, filed=date(2026, 12, 3), accession="c"),
@@ -102,21 +102,26 @@ def test_the_filed_trades_are_the_large_ones_first_filed_in_the_window(monkeypat
     lines = [{**r, "issuer_cik": "0000000111"} for r in lines]
     two = {"issuer_cik": "222", "price": 20.0, "shares": 50_000.0, "filed": date(2026, 12, 11)}
     lines += [_tx("5", accession="f", **{**two, "ticker": None}, security_title="Class A Common Stock"),       # its symbol box holds two
-              _tx("6", accession="g", **{**two, "issuer_cik": "333", "ticker": "NOT"})]                       # not a name we keep
+              _tx("6", accession="g", **{**two, "issuer_cik": "333", "ticker": "NOT"}),                       # not a name we keep
+              _tx("7", accession="h", day=late, **{**two, "issuer_cik": "444", "ticker": "LAT"})]             # filed nine months late
     asked = []
 
-    def filed(start, ciks=None):
-        asked.append(ciks and sorted(ciks))
+    def filed(start, ciks=None, days=()):
+        asked.append((ciks and sorted(ciks), sorted(days)))
         return [r for r in lines if r["filed"] >= start and (ciks is None or r["issuer_cik"].lstrip("0") in ciks)]
-    monkeypatch.setattr(read, "my_universe", lambda: [{"ticker": t} for t in ("AAA", "HEI", "HEI-A")])
+    monkeypatch.setattr(read, "my_universe", lambda: [{"ticker": t} for t in ("AAA", "HEI", "HEI-A", "LAT")])
     monkeypatch.setattr(read, "insider_transactions_filed", filed)
     monkeypatch.setattr(read, "identity", lambda: [{"ticker": t, "cik": c, "security_type": "common"} for t, c in
-                                                   (("AAA", "111"), ("HEI", "222"), ("HEI-A", "222"), ("NOT", "333"), ("ODD", None))])
-    monkeypatch.setattr(ownership, "_day_closes", lambda tickers, start, end: {"AAA": [(DAY, 10.0)], "HEI": [(DAY, 25.0)], "HEI-A": [(DAY, 20.0)]})
+                                                   (("AAA", "111"), ("HEI", "222"), ("HEI-A", "222"), ("LAT", "444"), ("NOT", "333"), ("ODD", None))])
+    closes = {"AAA": [(DAY, 10.0)], "HEI": [(DAY, 25.0)], "HEI-A": [(DAY, 20.0)], "LAT": [(late, 20.0)]}
+    ranges = []
+    monkeypatch.setattr(ownership, "_day_closes", lambda tickers, start, end: ranges.append((sorted(tickers), start)) or {t: closes[t] for t in tickers})
     got = ownership.insider_trades_filed(since, 500_000, TODAY)
     assert [(r["ticker"], r["tickers"], r["name"], r["value"], r["filed"], r["notes"]) for r in got] == [
-        ("AAA", ["AAA"], "Owner 1", 600_000.0, "2026-12-11", []), ("HEI", ["HEI", "HEI-A"], "Owner 5", 1_000_000.0, "2026-12-11", ["Class A"])]
-    assert asked == [None, ["111", "222"]]                     # one read for all names, however many
+        ("AAA", ["AAA"], "Owner 1", 600_000.0, "2026-12-11", []), ("HEI", ["HEI", "HEI-A"], "Owner 5", 1_000_000.0, "2026-12-11", ["Class A"]),
+        ("LAT", ["LAT"], "Owner 7", 1_000_000.0, "2026-12-11", [])]
+    assert ranges == [(["AAA", "HEI", "HEI-A"], date(2026, 11, 21)), (["LAT"], date(2026, 2, 20))]
+    assert asked == [(None, []), (["111", "222", "444"], [late, DAY])]      # one read for all names, however many, and of the trades' days only
     assert ownership.insider_trades_filed(since, 5_000_000, TODAY) == []
 
 
