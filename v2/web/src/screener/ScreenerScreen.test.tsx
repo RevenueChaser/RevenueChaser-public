@@ -276,7 +276,7 @@ describe('the screen', () => {
     act(() => FakeWorker.last?.onmessage?.({ data: answer } as MessageEvent<FromWorker>));
     fireEvent.click(await waitFor(() => getByText('Turnaround 2')));
     fireEvent.click(getByText('Show the pool (1)'));
-    fireEvent.click(getByRole('button', { name: /^EBIT margin/ }));
+    fireEvent.click(getByRole('button', { name: 'Sort by EBIT margin' }));
     const rows = [...container.querySelectorAll('.rc-tr[data-clickable="true"]')].map((r) => r.querySelector('.rc-td-figure')?.textContent);
     expect(rows).toEqual(['MID', 'LOW', 'TOP']);
   });
