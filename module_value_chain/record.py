@@ -19,7 +19,7 @@ TABLE = "value_chain_record"
 KEY = ("src", "counterparty", "relation")
 #: What the record keeps of a link beside its key; a difference in any of them is a change.
 FIELDS = ("dst_name", "dst_ticker", "snippet", "filed", "share_pct", "source", "accession")
-COMPANY = ("security_id", "cik")
+COMPANY = ("cik",)
 
 
 def _stored() -> dict[tuple, dict]:
@@ -28,7 +28,7 @@ def _stored() -> dict[tuple, dict]:
     marks = ", ".join("?" * len(config.SERVED_RELATIONS))
     rows = rawstore.query(f"SELECT * FROM chain_mentions WHERE relation IN ({marks}) ORDER BY ALL",
                           list(config.SERVED_RELATIONS), db="value_chain")
-    keyed = (((r["src"], engine._counterparty(r), r["relation"]), r) for r in engine._one_per_pair(rows))
+    keyed = (((r["src"], engine._counterparty(r), r["relation"]), r) for r in rows)
     return {key: {**dict(zip(KEY, key)), **{f: r[f] for f in FIELDS}} for key, r in keyed}
 
 

@@ -60,21 +60,67 @@ def test_every_figure_of_a_link_counts_as_a_change(field, value):
     assert (row["change"], row[field]) == ("changed", value)
 
 
+A, B = {"security_id": "a", "cik": "1"}, {"security_id": "b", "cik": "2"}
+
+
+@pytest.fixture
+def owner(monkeypatch):
+    """Which company AAA stands for."""
+    known = {"AAA": A}
+    monkeypatch.setattr(board_record, "companies", lambda tickers: known)
+    return known
+
+
 def _companies(at):
-    return [(r["counterparty"], r["change"], r["cik"]) for r in rawstore.query(
+    return [(r["counterparty"], r["change"], {k: r[k] for k in A}) for r in rawstore.query(
         "SELECT * FROM value_chain_record WHERE recorded_at = ? ORDER BY counterparty", [at], db="value_chain")]
 
 
-def test_a_link_belongs_to_the_company_whose_filing_states_it():
+@pytest.mark.parametrize("filing", [{"filed": "2026-12-01"}, {"accession": "b"}])
+def test_a_link_belongs_to_the_company_whose_filing_states_it(owner, filing):
     """AAA passes to another company, which files later."""
     x, y = _link("AAA", "X", share_pct=5.0), _link("AAA", "Y")
     _sync(x, y)
-    fund_store.put_companies([("AAA", "0000000009"), ("BBB", "0000000002")])
+    owner["AAA"] = B
     assert _sync(x, y) == 0, "the links still come from the first company's filing"
     assert _sync({**x, "share_pct": None}, y) == 1
-    assert _companies(2) == [("name:X", "changed", "0000000001")]
-    assert _sync(_link("AAA", "X", filed="2026-12-01", accession="b")) == 2
-    assert _companies(3) == [("name:X", "changed", "0000000009"), ("name:Y", "removed", "0000000001")]
+    assert _companies(2) == [("name:X", "changed", A)]
+    assert _sync(_link("AAA", "X", **filing)) == 2
+    assert _companies(3) == [("name:X", "changed", B), ("name:Y", "removed", A)]
+
+
+@pytest.mark.parametrize("one", [{"security_id": "a", "cik": None}, {"security_id": None, "cik": "1"}])
+def test_a_row_never_holds_two_companies(owner, one):
+    """The first company was recorded with one of its two ids; the ticker's next one must not give it the other."""
+    owner["AAA"] = one
+    _sync(_link("AAA", "X"))
+    owner["AAA"] = B
+    assert _sync(_link("AAA", "X")) == 0
+    assert _sync(_link("AAA", "X", share_pct=1.0)) == 1 and _companies(2) == [("name:X", "changed", one)]
+
+
+def test_a_removed_link_that_comes_back_from_the_same_filing_keeps_its_company(owner):
+    x, y = _link("AAA", "X"), _link("AAA", "Y")
+    _sync(x, y)
+    _sync(y)
+    owner["AAA"] = B
+    _sync(x, y)
+    assert _companies(3) == [("name:X", "added", A)]
+    _sync(y)
+    _sync({**x, "accession": "b"}, y)
+    assert _companies(5) == [("name:X", "added", B)]
+
+
+@pytest.mark.parametrize("clock", [1.0, 0.5])
+def test_a_change_whose_clock_is_not_past_the_last_record_s_waits_for_the_next_fetch(monkeypatch, clock):
+    x = _link("AAA", "X")
+    _sync(x)
+    ledger.take_notes()
+    with monkeypatch.context() as m:
+        m.setattr(board_record, "time", SimpleNamespace(time=lambda: clock))
+        assert _sync({**x, "share_pct": 1.0}) == 0 and len(_rows()) == 1
+    assert "the clock is behind" in ledger.take_notes()[0]
+    assert _sync({**x, "share_pct": 1.0}) == 1
 
 
 def test_a_missing_cik_changes_nothing_and_a_new_one_is_recorded_once(monkeypatch):
@@ -87,9 +133,10 @@ def test_a_missing_cik_changes_nothing_and_a_new_one_is_recorded_once(monkeypatc
     assert _sync(_link("AAA", "X")) == 0 and _companies(2) == [("name:X", "changed", "0000000001")]
 
 
-def test_of_two_stored_rows_of_one_link_the_board_s_is_recorded():
-    """A row from before the key (#2371) beside the filing's tagged one."""
-    _sync(_link("AAA", "X", counterparty=None, snippet="a"), _link("AAA", "X", source="xbrl", share_pct=12.0))
+@pytest.mark.parametrize("snippet", ["a", "z"])
+def test_of_two_stored_rows_of_one_link_the_board_s_is_recorded(snippet):
+    """A row from before the key (#2371) beside the filing's tagged one, read before it or after it."""
+    _sync(_link("AAA", "X", counterparty=None, snippet=snippet), _link("AAA", "X", source="xbrl", share_pct=12.0))
     ((_, _, key, _, share),) = _rows()
     assert (key, share) == ("name:X", 12.0)
 
