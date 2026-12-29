@@ -39,8 +39,9 @@ def _bank(years: dict[int, dict], quarters: dict[int, dict] | None = None, sheet
 
 
 def _rows(body: dict, sic: str | None = None, field: str = "revenue") -> dict:
-    return {(r["period_type"], str(r["period_end"])): r for r in facts.fact_rows(body, "5", None, sic)[0]
-            if r["field"] == field}
+    # Without a code the call is the old one, so that a test is red on the merge-base for its figures.
+    rows = facts.fact_rows(body, "5", None, sic)[0] if sic else facts.fact_rows(body, "5")[0]
+    return {(r["period_type"], str(r["period_end"])): r for r in rows if r["field"] == field}
 
 
 def _years(body: dict, sic: str | None = None, field: str = "revenue") -> dict:
@@ -63,8 +64,8 @@ def test_the_two_lines_of_a_report_are_added_and_the_fees_alone_are_no_revenue()
     ("6798", {}, False),                                          # Arbor Realty, which files both lines too
     (None, {"Assets": 1_000, "Deposits": 28}, False)], ids=["bank", "credit", "broker", "no code", "REIT", "a deposit"])
 def test_only_a_bank_gets_the_sum(sic, sheet, bank):
-    body = _bank({2024: {NET: 300, OTHER: 200}, 2025: {NET: 238, OTHER: 272}}, sheet=sheet)
-    assert _years(body, sic) == ({2024: 500, 2025: 510} if bank else {})
+    body = _bank({2024: {NET: 300, OTHER: 200, TOTAL: 900}, 2025: {NET: 238, OTHER: 272, TOTAL: 950}}, sheet=sheet)
+    assert _years(body, sic) == ({2024: 500, 2025: 510} if bank else {2024: 900, 2025: 950})
 
 
 def test_a_total_of_its_own_stays_as_filed_where_it_says_the_same():
@@ -105,11 +106,37 @@ def test_what_is_proven_a_part_or_gross_is_left_out_and_an_older_total_stays():
     assert _years(body) == {2012: 50, 2022: 68.078}
 
 
+def test_the_quarters_of_a_net_year_are_not_the_gross_ones():
+    # Bread's 10-Qs of 2019 tag only a gross total; a later 10-K gives the year's two lines.
+    body = _bank({2018: {TOTAL: 5_700}, 2019: {NET: 4_100, OTHER: -50}, 2020: {NET: 3_400, OTHER: -102}},
+                 {2018: {TOTAL: 1_400}, 2019: {TOTAL: 1_334}})
+    assert set(_rows(body)) == {("annual", f"{y}-12-31") for y in (2018, 2019, 2020)} | {("quarterly", "2018-03-31")}
+    assert _years(body) == {2018: 5_700, 2019: 4_050, 2020: 3_298}
+
+
+def test_a_later_report_that_restates_the_lines_restates_the_revenue():
+    body = _bank({2024: {NET: 44, OTHER: 22}, 2025: {NET: 45, OTHER: 7}})
+    for tag, val in ((NET, 42), (OTHER, 4)):
+        body["facts"]["us-gaap"][tag]["units"]["USD"].append(
+            fx._fact(val * M, "2024-12-31", "K2025", "2026-02-20", "10-K", "FY", 2025, "2024-01-01"))
+    assert _years(body) == {2024: 46, 2025: 52}
+
+
+def test_a_year_under_the_standard_a_bank_left_gets_the_sum_too():
+    body = _bank({2014: {NET: 300, OTHER: 200}}, sheet={})        # known as a bank by its code alone
+    body["facts"]["ifrs-full"] = {"ProfitLoss": {"units": {"USD": [
+        fx._fact(20 * M, "2025-12-31", "F2025", "2026-03-20", "20-F", "FY", 2025, "2025-01-01")]}}}
+    assert _rows(body, "6021")["annual_old_standard", "2014-12-31"]["value"] == 500 * M
+
+
 def test_a_bank_has_no_gross_profit():
-    sofi = {2024: {NET: 1_716, OTHER: 958, CONTRACT: 500, "CostOfRevenue": 480},
+    sofi = {2023: {TOTAL: 100, "CostOfRevenue": 40},
+            2024: {NET: 1_716, OTHER: 958, CONTRACT: 500, "CostOfRevenue": 480},
             2025: {NET: 2_218.956, OTHER: 1_394.398, CONTRACT: 619.353, "CostOfRevenue": 608.998}}
-    assert _years(_bank(sofi)) == {2024: 2_674, 2025: 3_613.354}
-    assert _years(_bank(sofi), field="gross_profit") == _years(_bank(sofi), field="cost_of_revenue") == {}
+    assert _years(_bank(sofi)) == {2023: 100, 2024: 2_674, 2025: 3_613.354}
+    # The year before the first such revenue keeps its own.
+    assert _years(_bank(sofi), field="gross_profit") == {2023: 60}
+    assert _years(_bank(sofi), field="cost_of_revenue") == {2023: 40}
 
 
 @pytest.fixture()

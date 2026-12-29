@@ -7,8 +7,9 @@ own that says the same is served as filed. The interest it earns less what it pa
 tagged (ACNB since 2024): they agree in 99.7 % of the 59,314 spans that have all three (29 Dec 2026).
 
 A span with no such sum takes the filer's total net of interest expense, if that is its sum elsewhere (Bread since
-2023). Else ``Revenues`` stays as filed, because it is the right one before a bank tags its lines (State Street 2008);
-not where it is less than a line it must hold, or holds the interest paid. The contract tag alone is always a part.
+2023). Before the first span with either, ``Revenues`` stays as filed (State Street 2008), unless it is less than a line
+it must hold or holds the interest paid. After it nothing else is read, or the quarters of a year would not be those of
+the year (Bread 2019: gross in its own 10-Qs, net in a later 10-K). The contract tag alone is always a part.
 
 This reverses option B of #54 for these companies. An IFRS bank keeps its own field (``facts._bank_top_line``, #2210).
 """
@@ -74,22 +75,22 @@ def with_revenue(facts: dict, tags: list[str], sic: str | None = None) -> dict:
     for k in whole.keys() - found.keys():
         if any(abs(v - whole[k]) <= NEAR * abs(whole[k]) for v in filed.get(k[1:], ())):
             continue                                    # a later report without the total says no other revenue
-        own = (t[k] for t in totals if k in t and abs(t[k]["val"] - whole[k]) <= NEAR * abs(whole[k]))
-        found[k] = next(own, None) or {**{key: v for key, v in net[k].items() if key != "frame"}, "val": whole[k]}
-        if found[k]["val"] == whole[k]:
+        own = next((t[k] for t in totals if k in t and abs(t[k]["val"] - whole[k]) <= NEAR * abs(whole[k])), None)
+        found[k] = own or {**{key: v for key, v in net[k].items() if key != "frame"}, "val": whole[k]}
+        if not own:
             computed.add((TOTAL, *k, whole[k]))
-    told, since = {k[1:] for k in found}, min(end for _, _, end in found)
+    since = min(start for _, start, _ in found)
     for k, f in _flows(gaap, TOTAL).items():
         parts = [t[k]["val"] for t in (net, other) if k in t]
         interest = earned[k]["val"] if k in earned else 0
-        if k[1:] not in told and f["val"] >= max(parts, default=0) and not (
+        if f["end"] <= since and f["val"] >= max(parts, default=0) and not (
                 f["val"] / 2 < interest <= f["val"] * (1 + NEAR)):
             found[k] = f
     rows = sorted(found.values(), key=lambda f: (f["end"], f["start"], f.get("filed") or "", f.get("accn") or ""))
     others = {tag: body for tag, body in gaap.items() if tag not in tags}
     for tag in others.keys() & set(COSTS):
-        others[tag] = {**gaap[tag], "units": {**gaap[tag]["units"], "USD": [
-            f for f in _usd(gaap, tag) if f["end"] < since]}}
+        others[tag] = {**gaap[tag], "units": {**(gaap[tag].get("units") or {}), "USD": [
+            f for f in _usd(gaap, tag) if f["end"] <= since]}}
     body = gaap.get(TOTAL) or gaap[OTHER]
     return {**facts, "computed_quarters": computed | set(facts.get("computed_quarters") or ()),
             "facts": {**facts["facts"], "us-gaap": {**others, TOTAL: {**body, "units": {"USD": rows}}}}}
