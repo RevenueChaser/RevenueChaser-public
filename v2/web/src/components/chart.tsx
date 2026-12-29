@@ -88,8 +88,9 @@ const levelPaths = (ratio: number): uPlot.Series.PathBuilder => (u, seriesIdx, f
   return { stroke, fill: null, clip: null, flags: 1 };
 };
 
-/** Each value as a triangle that points up or down, its tip on the value, edged with the card's colour where two stand close. */
-const trianglePaths = (ratio: number, up: boolean): uPlot.Series.PathBuilder => (u, seriesIdx, from, to) => {
+/** Each value as a triangle that points up or down, its tip on the value, edged with the card's colour where two stand close.
+ * Drawn as uPlot's points: a line is cut at the plot's edge, and the newest session stands on it. */
+const trianglePaths = (ratio: number, up: boolean): uPlot.Series.Points.PathBuilder => (u, seriesIdx, from, to) => {
   const fill = new Path2D();
   const [wide, high] = [5 * ratio, (up ? 9 : -9) * ratio];
   for (let i = from; i <= to; i += 1) {
@@ -243,7 +244,7 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
                 spanGaps: series.joined === true,
                 ...(series.mark === 'points' ? { paths: () => null, points: { show: true, size: 5, fill: colour } } : {}),
                 ...(series.mark === 'levels' ? { width: 2.5, paths: levelPaths(ratio), points: { show: false } } : {}),
-                ...(series.mark === 'up' || series.mark === 'down' ? { width: 1, stroke: resolved('--card', element), fill: colour, paths: trianglePaths(ratio, series.mark === 'up'), points: { show: false } } : {}),
+                ...(series.mark === 'up' || series.mark === 'down' ? { paths: () => null, points: { show: true, width: 1, stroke: resolved('--card', element), fill: colour, paths: trianglePaths(ratio, series.mark === 'up') } } : {}),
                 // A partial series is drawn as partial, never as a finished line (contract §10).
                 dash: series.partialFrom === undefined ? undefined : [6, 4],
               };
