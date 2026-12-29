@@ -422,10 +422,10 @@ def test_the_route_queues_the_pass_in_the_dashboard_and_paid_is_never_the_defaul
     monkeypatch.setattr(dashboard.jobs, "active_id", lambda modules: None)
 
     assert client.post("/run/news_reading").status_code == 202
-    assert captured == [("news_reading", {"allow_paid": False})]
+    assert captured == [("news_reading", {"allow_paid": False, "evren_busy": False})]
 
     assert client.post("/run/news_reading", json={"paid": "1"}).status_code == 202
-    assert captured[-1] == ("news_reading", {"allow_paid": True})
+    assert captured[-1] == ("news_reading", {"allow_paid": True, "evren_busy": False})
 
     monkeypatch.setattr(dashboard.jobs, "active_id", lambda modules: "busy")
     r = client.post("/run/news_reading")
