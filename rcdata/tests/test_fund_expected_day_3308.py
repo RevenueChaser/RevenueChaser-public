@@ -126,3 +126,46 @@ def test_an_answer_under_a_predecessors_cik_steps_back_too(monkeypatch):
     _answer(con, *OLDER, (END, DAY, None))
     con.execute(f"UPDATE {av_earnings.STAGING} SET cik = 'OLD'")
     assert _calendar(con, monkeypatch, {MSFT: ["OLD"]}, "OLD") == [(JUNE, AUGUST, "2026Q3", "2026Q2")]
+
+
+@pytest.mark.parametrize("day_of, filing, expected", [
+    # Compustat has a quarter that Alpha Vantage's answer lacks.
+    ("2026-08-20", None, (JUNE, date(2026, 8, 20), "2026Q3", "2026Q2")),
+    # Only a periodic filing shows it: it is out from the day it was filed.
+    (None, ("20-F", "2026-06-30", "2026-08-25"), (JUNE, date(2026, 8, 25), "2026Q3", "2026Q2")),
+    # Both: the filing is no second quarter, and the release day stands.
+    ("2026-08-20", ("10-Q", "2026-06-28", "2026-08-25"), (JUNE, date(2026, 8, 20), "2026Q3", "2026Q2")),
+])
+def test_the_step_back_finds_a_quarter_that_alpha_vantage_lacks(day_of, filing, expected, monkeypatch):
+    con = _con([("012141", "2026-06-30", day_of)] if day_of else [], [])
+    _answer(con, OLDER[0], (END, DAY, None))
+    if filing:
+        _file(con, *filing)
+    assert _calendar(con, monkeypatch) == [expected]
+
+
+def test_the_newest_reported_quarter_can_be_newer_than_the_answer(monkeypatch):
+    """CCG, 29 Dec 2026: Alpha Vantage's last quarter was a year old, with no EPS and its own end as its report day."""
+    con = _con([("012141", "2026-12-31", "2027-02-10")], [])
+    _answer(con, OLDER[0], (END, END, None))
+    assert _calendar(con, monkeypatch) == [(date(2026, 12, 31), date(2027, 2, 10), "2027Q1", "2026Q2")]
+
+
+def test_a_quarter_whose_report_day_is_its_own_end_is_no_answer(monkeypatch):
+    """BHP, 29 Dec 2026: an EPS for 31 March 2026, \"reported\" on 31 March 2026."""
+    con = _con([], [])
+    _answer(con, OLDER[0], (JUNE, JUNE, 0.5), (END, DAY, None))
+    assert _calendar(con, monkeypatch) == [(date(2026, 3, 31), date(2026, 5, 14), "2026Q2", None)]
+
+
+def test_two_quarters_reported_on_one_day_both_count(monkeypatch):
+    con = _con([("012141", "2026-03-31", "2026-08-13"), ("012141", "2026-06-30", "2026-08-13")], [])
+    _answer(con, (END, DAY, None))
+    assert _calendar(con, monkeypatch) == [(JUNE, AUGUST, "2026Q3", "2026Q2")]
+
+
+def test_a_month_s_end_and_the_real_end_are_no_two_quarters(monkeypatch):
+    con = _con([], [])
+    _answer(con, OLDER[0], (JUNE, AUGUST, 0.1), (END, DAY, None))
+    _file(con, "10-Q", "2026-06-20", "2026-08-20")
+    assert _calendar(con, monkeypatch) == [(JUNE, AUGUST, "2026Q3", "2026Q2")]
