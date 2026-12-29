@@ -194,17 +194,20 @@ import com.revenuechaser.v2.repo.TickerName
 import com.revenuechaser.v2.repo.Lookup
 import com.revenuechaser.v2.repo.LookupFile
 import com.revenuechaser.v2.repo.LookupTable
+import com.revenuechaser.v2.repo.RunRow
 import com.revenuechaser.v2.repo.parseQueue
 import com.revenuechaser.v2.ui.settings.CalendarGrid
 import com.revenuechaser.v2.ui.settings.ControlParts
 import com.revenuechaser.v2.ui.settings.FETCH_HELP
 import com.revenuechaser.v2.ui.settings.FileParts
 import com.revenuechaser.v2.ui.settings.BuildQueueRows
+import com.revenuechaser.v2.ui.settings.KVLine
 import com.revenuechaser.v2.ui.settings.LookupAnswer
 import com.revenuechaser.v2.ui.settings.LookupForm
 import com.revenuechaser.v2.ui.settings.PartAge
 import com.revenuechaser.v2.ui.settings.PartPresses
 import com.revenuechaser.v2.ui.settings.ReadLine
+import com.revenuechaser.v2.ui.settings.RunItem
 import com.revenuechaser.v2.ui.settings.Sample
 import com.revenuechaser.v2.ui.settings.seenIn
 import com.revenuechaser.v2.ui.JobSaid
@@ -2020,6 +2023,18 @@ class ScreenShotsTest {
         compose.onNodeWithText("17 Dec 1999 → 24 Dec 2026").assertExists()
         compose.onNodeWithText("17 Dec 2026 → 24 Dec 2026 · days of the notice, not of the split").assertExists()
         compose.onNodeWithText("no date kept").assertExists()
+    }
+
+    /** #3244: a long name breaks after its underscore or its slash, and is never cut. */
+    @Test fun settingsLongNames() {
+        val run = RunRow("r1", "", "fetch", "alphavantage/earnings_transcripts", null, "nightly", "done", 1_798_400_000.0, null, 84.2, null, null, emptyList(), null, null)
+        part {
+            KVLine("etf_holdings_nport_history", "48213 rows", "2019-09-30 → 2026-09-30")
+            RunItem(run, open = false) {}
+            RunItem(run.copy(runId = "r2", dataset = "alphavantage/earnings_calls", status = "failed"), open = true) {}
+        }
+        capture()
+        compose.onNodeWithText("alphavantage/\u200Bearnings_\u200Btranscripts").assertExists()
     }
 
     /** #3069: names are offered again after a lookup, also after one that found nothing. */
