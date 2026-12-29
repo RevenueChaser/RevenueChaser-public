@@ -218,6 +218,13 @@ def test_a_company_that_has_a_total_keeps_it_when_the_fallback_tags_are_there_to
     ({"SecuredDebt": 75, "UnsecuredDebt": 1_614}, None, "AAT"),
     ({"NotesPayable": 3, "NotesAndLoansPayable": 221}, None, "OPAD"),
     ({"LongTermDebt": 0, "DebtCurrent": 1_712}, None, "SPOT"),
+    # #2733: the filer's own current portion of 0 says that nothing of DebtCurrent is inside LongTermDebt.
+    ({"LongTermDebt": 3_458, "DebtCurrent": 3_988, "LongTermDebtCurrent": 0}, 7_446, "CTVA 30 Sep 2026: the sum"),
+    ({"LongTermDebt": 3_458, "DebtCurrent": 3_988}, None, "no current portion filed proves nothing"),
+    ({"LongTermDebt": 3_458, "DebtCurrent": 3_988, "LongTermDebtCurrent": 100}, None, "a portion may be in both"),
+    ({"LongTermDebt": 0, "DebtCurrent": 1_712, "LongTermDebtCurrent": 0}, None, "a long-term line of 0 stays as it was"),
+    ({"LongTermDebt": 3_458, "DebtCurrent": 3_988, "LongTermDebtCurrent": 0, "UnsecuredDebt": 9_000}, None,
+     "a line above the sum as well"),
     ({"SecuredDebt": 75, "UnsecuredDebt": 1_614, "DebtLongtermAndShorttermCombinedAmount": 1_689}, 1_689,
      "the combined amount wins over the others"),
     ({"SecuredDebt": 75, "DebtLongtermAndShorttermCombinedAmount": 1_689, "NotesAndLoansPayable": 5_000}, None,
