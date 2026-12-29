@@ -61,6 +61,9 @@ UNPROVEN = (False, None, None, None)
     (_facts({C: 318.4, A: 276.7, B: 50.6}, title="Class C Common Stock, par value of $0.01 per share",
             per_share=[(BASIC, "", 668.0)]),
      {C: LISTED, A: (False, 1.0, "total", False), B: (False, 1.0, "total", False)}),
+    # Graham lists its Class B, and writes it with a no-break space
+    (_facts({A: 0.96, B: 3.2}, title="Class\u00a0B Common Stock, par value $1.00", per_share=[(BASIC, "", 4.3)]),
+     {B: LISTED, A: (False, 1.0, "total", False)}),
     # a title that names no class is Class A's when every member names one (Dick's)
     (_facts({A: 65.5, B: 23.6}, title="Common Stock, $0.01 par value", per_share=[(BASIC, "", 88.0)]),
      {A: LISTED, B: (False, 1.0, "total", False)}),

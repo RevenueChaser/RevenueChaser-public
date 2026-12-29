@@ -140,11 +140,37 @@ READ = {
     ("1835856", "C"): ("0001628280-26-017747", False),  # Better Home & Finance
     ("1830214", "B"): ("0001628280-26-012346", False),  # Ginkgo
     ("1880661", "us-gaap:NonvotingCommonStockMember"): ("0001880661-26-000011", False),  # TPG: the dividend of Class A
+    ("2046386", "B"): ("0002046386-26-000009", True),  # Medline
+    ("1618756", "qsr:PartnershipsExchangeableUnitsMember"): ("0001618756-26-000017", True),  # Restaurant Brands
+    ("1769628", "B"): ("0001769628-26-000104", False),  # CoreWeave
+    ("1690820", "B"): ("0001690820-26-000009", True),  # Carvana
+    ("2063196", "B"): ("0001193125-26-135011", False),  # Netskope
+    ("1673743", "B"): ("0001628280-26-013808", False),  # Hinge Health
+    ("1568651", "B"): ("0001568651-26-000011", False),  # Oscar Health
+    ("1579878", "B"): ("0001628280-26-009228", False),  # Figma
+    ("2064124", "B"): ("0002064124-26-000009", False),  # Figure Technology
+    ("1811935", "B"): ("0001811935-26-000013", False),  # Pattern
+    ("1920406", "B"): ("0001628280-26-019879", False),  # Strive
+    ("1997350", "B"): ("0001997350-26-000003", False),  # Accelerant
+    ("1693256", "B"): ("0001104659-26-017085", True),  # Select Water
+    ("1866364", "B"): ("0001213900-26-041653", False),  # Webull
+    ("1514416", "B"): ("0001514416-26-000017", False),  # Bandwidth
+    ("1538379", "B"): ("0001628280-26-011838", False),  # Ibotta
+    ("1237831", "B"): ("0001628280-26-011209", False),  # Globus Medical
+    ("1703056", "B"): ("0001703056-26-000022", False),  # ADT
+    ("103730", "B"): ("0000103730-26-000019", False),  # Vishay
+    ("876523", "B"): ("0000876523-25-000094", False),  # EZCORP
+    ("2070849", "B"): ("0002070849-26-000017", False),  # BillionToOne
+    ("1567683", "B"): ("0001628280-26-010952", True),  # Clearway
+    ("1567683", "D"): ("0001628280-26-010952", True),  # Clearway
+    ("96223", "us-gaap:NonvotingCommonStockMember"): ("0000096223-26-000009", False),  # Jefferies: the dividend of the listed stock
     ("922621", "B"): ("0001628280-26-010666", False, 2400.0),  # Erie: one share converts into 2,400 of Class A
 }
 #: Classes with no claim although a number of the filing looks like one: ``{(CIK, member letter): the filing that says so}``.
 VOTES_ONLY = {
     ("2070457", "B"): "0001213900-26-037460",  # Twenty One: "no economic rights", yet tagged with Class A's loss a share
+    ("1559720", "H"): "0001559720-26-000004",  # Airbnb: all held by its own subsidiary
+    ("2002236", "B"): "0001213900-26-048587",  # Springview: "no right to any share of the dividends"
 }
 
 
@@ -326,7 +352,7 @@ def cover_facts(xml: bytes) -> dict:
 def _letter(text: str) -> str | None:
     """The class a member or a 12(b) title names: ``A`` of ``us-gaap:CommonClassAMember`` and of "Class A Common Stock",
     ``B1`` of ``CommonClassB1Member``; None when it names none."""
-    m = re.search(r"(?:[Cc]lass|CLASS|[Ss]eries|SERIES)[ -]?([A-Z]\d?)(?![a-z0-9])", text)
+    m = re.search(r"(?:[Cc]lass|CLASS|[Ss]eries|SERIES)[\s-]*([A-Z]\d?)(?![a-z0-9])", text)
     return m.group(1) if m else None
 
 
