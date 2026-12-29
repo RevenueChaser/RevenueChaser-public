@@ -1111,7 +1111,7 @@ def _difference(longer: list[tuple[str, float, str]],
         return None
 
     def worse(before: float, now: float, other: float) -> bool:
-        if before * other < 0 and abs(before + now) <= _RESTATED_TOL * abs(now):
+        if before * other <= 0 and abs(before + now) <= _RESTATED_TOL * abs(now):
             return True
         slip = any(_equal(before, now * scale) or _equal(before * scale, now) for scale in (1e3, 1e6))
         return slip and (not other or max(abs(before / other), abs(other / before))

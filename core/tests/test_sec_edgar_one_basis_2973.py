@@ -3,7 +3,7 @@
 The figures are the SEC's companyfacts of 26 and 28 Dec 2026, in millions: Kontoor (KTB), Fortive (FTV) and Harmonic
 (HLIT) revenue, Box (BOX) capital expenditure, Republic Airways (RJET), Pelthos (PTHS), Americas Gold (USAS) and
 American Resources (AREC), SkyAI, Aimco (AIV), Honeywell (HON), Baxter (BAX), BKV, NextDecade (NEXT),
-Zura Bio (ZURA), RadNet (RDNT) and Electromed (ELMD).
+Zura Bio (ZURA), RadNet (RDNT), Electromed (ELMD) and OptimizeRx (OPRX).
 The amended report, the small correction and the 3,700 m are invented.
 """
 from __future__ import annotations
@@ -178,6 +178,11 @@ def test_a_turned_sign_is_no_new_basis():
                      ("2024-12-31", -18.85, "2025-03-27", "10-K"),
                      ("2024-12-31", 18.85, "2026-03-30", "10-K"), concept=CAPEX, field="capex")
     assert usas["2024-12-31"] == pytest.approx(5.275)                            # not -32.4
+    # OptimizeRx did the same with its year 2011, beside nine months without any.
+    optimizerx = _quarters("2011-01-01", ("2011-09-30", 0.0, "2011-11-14", "10-Q"),
+                           ("2011-12-31", -13.1, "2012-03-30", "10-K"),
+                           ("2011-12-31", 13.1, "2013-03-12", "10-K"), concept=CAPEX, field="capex")
+    assert optimizerx["2011-12-31"] == pytest.approx(13.1)
     assert _quarters("2024-12-29", *KTB, KTB_RESTATED)["2026-01-03"] == pytest.approx(1018.081)
 
 
