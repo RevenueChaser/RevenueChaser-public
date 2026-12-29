@@ -136,7 +136,7 @@ private fun SourceLine(s: SourceRow) {
             if (s.share != null) {
                 Meter(s.share)
             } else {
-                Text(s.note ?: if (s.reference) "reference" else DASH, color = c.muted, fontSize = 11.sp, textAlign = TextAlign.End)
+                Text(s.note ?: if (s.reference) "reference" else DASH, color = c.muted, fontSize = 11.sp, textAlign = TextAlign.End, style = Tabular)
             }
             if (s.has != null) Dim("has ${fmtNum(s.has)}${s.of?.let { " of ${fmtNum(it)}" } ?: ""}")
         }
