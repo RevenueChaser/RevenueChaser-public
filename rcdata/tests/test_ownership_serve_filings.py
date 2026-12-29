@@ -447,13 +447,13 @@ def test_a_repeated_report_counts_once_and_a_confidential_one_is_no_sale(monkeyp
 def test_a_line_in_dollars_of_a_filer_read_in_thousands_is_not_marked(monkeypatch, http_mock):
     """#3167, Gemini's read of PR #3292: filer 5 writes thousands on five names and dollars on MSFT. Its factor of 1,000
     made that line $40M and the line rule put it back, so the $40,000 it filed is counted and nothing was corrected. Its
-    AAPL is wrong beside its own thousands (23,000,000 for 23): that one is, with
-    the number of the filing."""
+    AAPL is in dollars too, 1.7 times its price, so another value is counted: that one is marked, with the number
+    of the filing (live Quilter's TMO, 2023 Q1)."""
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
     ox.make_spine()
     e = ox.Edgar()
-    msft, aapl = _h("ISSUER 594918104", "594918104", 40_000, 100), _h("ISSUER 037833100", "037833100", 23_000_000, 100)
+    msft, aapl = _h("ISSUER 594918104", "594918104", 40_000, 100), _h("ISSUER 037833100", "037833100", 39_100, 100)
     rest = [r for r in _book(scale=0.001) if "594918104" not in str(r) and "037833100" not in str(r)]
     e.add_day("2026-10-27", [
         *(_f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27", _book()) for i in range(1, 5)),
@@ -464,7 +464,7 @@ def test_a_line_in_dollars_of_a_filer_read_in_thousands_is_not_marked(monkeypatc
     assert _served("SELECT value_factor FROM sec13f_filer_period WHERE cik = '2000005'") == [(1_000.0,)]
     assert _served("SELECT value FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [(40_000.0 * 5,)]
     assert [(r["ticker"], r["how"], r["value"], r["filed_value"]) for r in read.corrected_13f()] == [
-        ("AAPL", "value", 23_000.0, 23_000_000.0)]
+        ("AAPL", "value", 23_000.0, 39_100.0)]
 
 
 def test_a_line_worth_more_than_its_whole_report_has_a_wrong_count_2959(monkeypatch, http_mock):
