@@ -47,7 +47,7 @@ import com.revenuechaser.v2.ui.RcNotice
 import com.revenuechaser.v2.ui.RcSkeletonRows
 import com.revenuechaser.v2.ui.Tabular
 
-private val STATES = listOf("differ" to "neg", "look" to "amber", "agree" to "pos", "not tested" to null)
+private val STATES = listOf("differ" to "neg", "look" to "amber", "one feed" to "amber", "agree" to "pos", "not tested" to null)
 private val ROLES = mapOf("first" to "First", "fills" to "Fills gaps", "check" to "Check")
 
 /** Data sources (#3290): one card per kind of data, all its sources in it, and how often they give the same answer. */
@@ -87,8 +87,7 @@ fun SourceKinds(kinds: List<SourceKind>) {
 @Composable
 private fun KindCard(k: SourceKind) {
     val c = LocalRc.current
-    val closest = k.sources.firstOrNull { it.closest }
-    var open by rememberSaveable(k.key) { mutableStateOf(closest != null) }
+    var open by rememberSaveable(k.key) { mutableStateOf(k.sources.any { it.closest }) }
     SettingsCard {
         Column(Modifier.fillMaxWidth().clickable { open = !open }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -110,9 +109,7 @@ private fun KindCard(k: SourceKind) {
             }
         }
         if (open) {
-            if (closest != null) {
-                Text("${closest.name} is right more often than ${k.sources.first().name}, the first source.", color = c.fg, fontSize = 12.5.sp)
-            }
+            k.says.forEach { Text(it, color = c.fg, fontSize = 12.5.sp) }
             if (k.why != null) Dim("Last run: ${k.why}")
             k.sources.forEach { SourceLine(it) }
             if (k.candidates.isNotEmpty()) {

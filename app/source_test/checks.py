@@ -17,7 +17,7 @@ import json
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Callable, NamedTuple
 
@@ -52,10 +52,12 @@ class Kind(NamedTuple):
     sources: tuple[Source, ...]
     candidates: tuple[str, ...]
     files: tuple[str, ...]         # the served files it reads
-    read: Callable | None          # None: no reader yet, "not tested"
+    read: Callable
+    known: str | None = None       # what a measurement found about the gap, with its day
 
 
 # ── the readers: each gives {source name: {"has", "of", "compared", "same"}}; the reference has no "same" ──
+# ``equal``: rows that are one number, not two near ones. ``to``: the last day of a source that is not fetched any more.
 
 def _parquet(pattern: str) -> str:
     """The Parquet files of ``pattern`` as a FROM item. ``hive_partitioning`` is off: a folder's name must not hide a column."""
@@ -102,29 +104,35 @@ def _count(con, sql: str) -> int:
 
 
 def _estimates(con) -> dict:
-    """The quarter Yahoo calls current, at both, its end at most 15 days apart."""
+    """The quarter Yahoo calls current, at both, its end at most 15 days apart. ``equal``: to four decimals, with the same
+    number of analysts, which two feeds of their own would not be."""
     of = _companies(con)
-    con.execute(f"""CREATE TEMP TABLE av AS SELECT i.cik, a.period_end, a.eps_estimate_average AS v
+    con.execute(f"""CREATE TEMP TABLE av AS SELECT i.cik, a.period_end, a.eps_estimate_average AS v, a.eps_estimate_analyst_count AS n
         FROM {_newest('alphavantage/earnings_estimates', 'day')} a JOIN ids i USING (ticker)
         WHERE a.horizon = 'fiscal quarter' AND a.eps_estimate_average IS NOT NULL AND a.period_end > current_date - 100""")
-    con.execute(f"""CREATE TEMP TABLE ya AS SELECT cik, v, ends FROM (
-            SELECT cik, eps_trend_current AS v, TRY_CAST(json_extract_string(payload, '$.period_end.endDate') AS DATE) AS ends
+    con.execute(f"""CREATE TEMP TABLE ya AS SELECT cik, v, n, ends FROM (
+            SELECT cik, eps_trend_current AS v, eps_est_analysts AS n, TRY_CAST(json_extract_string(payload, '$.period_end.endDate') AS DATE) AS ends
             FROM {_parquet('yfinance/estimates/date=*/*.parquet')} WHERE period = '0q'
             QUALIFY row_number() OVER (PARTITION BY cik ORDER BY source_as_of DESC, fetched_at DESC) = 1)
         WHERE v IS NOT NULL AND cik IN (SELECT cik FROM ids)""")
+    con.execute("""CREATE TEMP TABLE pair AS SELECT av.v AS x, ya.v AS y, av.n = ya.n AS analysts FROM ya JOIN av USING (cik)
+        WHERE abs(date_diff('day', av.period_end, ya.ends)) <= 15
+        QUALIFY row_number() OVER (PARTITION BY cik ORDER BY abs(date_diff('day', av.period_end, ya.ends))) = 1""")
     return {"Alpha Vantage": {"has": _count(con, "SELECT count(DISTINCT cik) FROM av"), "of": of},
-            "Yahoo": {"has": _count(con, "SELECT count(*) FROM ya"), "of": of, **_pairs(con, """
-                SELECT count(*), count(*) FILTER (WHERE round(abs(x - y), 6) <= 0.01) FROM (
-                    SELECT av.v AS x, ya.v AS y FROM ya JOIN av USING (cik) WHERE abs(date_diff('day', av.period_end, ya.ends)) <= 15
-                    QUALIFY row_number() OVER (PARTITION BY cik ORDER BY abs(date_diff('day', av.period_end, ya.ends))) = 1)""")}}
+            "Yahoo": {"has": _count(con, "SELECT count(*) FROM ya"), "of": of,
+                      **_pairs(con, "SELECT count(*), count(*) FILTER (WHERE round(abs(x - y), 6) <= 0.01) FROM pair"),
+                      "equal": _count(con, "SELECT count(*) FROM pair WHERE abs(x - y) <= 0.0001 AND analysts")}}
+
+
+REPORTED_DAYS = 180            # two rounds of reports: a feed that changes what it gives shows within a quarter
 
 
 def _reported(con) -> dict:
-    """The reports of the last 400 days; Yahoo names the report's day, not the quarter's end, so the days join them."""
+    """The newest reports; Yahoo names the report's day, not the quarter's end, so the days join them."""
     of = _companies(con)
     for name, table, key in (("av", "alphavantage/earnings/ticker=*", "period_end"), ("ya", "yfinance/earnings/date=*", "report_date")):
         con.execute(f"""CREATE TEMP TABLE {name} AS SELECT cik, report_date, eps_reported AS v FROM {_parquet(table + '/*.parquet')}
-            WHERE eps_reported IS NOT NULL AND report_date > current_date - 400 AND cik IN (SELECT cik FROM ids)
+            WHERE eps_reported IS NOT NULL AND report_date > current_date - {REPORTED_DAYS} AND cik IN (SELECT cik FROM ids)
             QUALIFY row_number() OVER (PARTITION BY cik, {key} ORDER BY source_as_of DESC, fetched_at DESC) = 1""")
     return {"Alpha Vantage": {"has": _count(con, "SELECT count(DISTINCT cik) FROM av"), "of": of},
             "Yahoo": {"has": _count(con, "SELECT count(DISTINCT cik) FROM ya"), "of": of, **_pairs(con, """
@@ -165,15 +173,21 @@ def _calendar(con) -> dict:
 
 
 def _report_days(con) -> dict:
-    """Compustat's ``rdq`` against the frozen Unusual Whales day of the same quarter, both from their own Parquet."""
+    """The quarters of the last three years that Compustat (``rdq``) and the frozen Unusual Whales rows both have, each day
+    against the days on which the company filed an 8-K item 2.02 between the quarter's end and 100 days later."""
     con.execute(f"""CREATE TEMP TABLE cs AS SELECT s.cik, q.datadate AS ends, q.rdq AS day FROM {_snapshot('fundq')} q
         JOIN (SELECT DISTINCT gvkey, cik FROM fundamentals.fundamental_company WHERE gvkey IS NOT NULL) s USING (gvkey) WHERE q.rdq IS NOT NULL""")
     con.execute(f"""CREATE TEMP TABLE uw AS SELECT cik, period_end AS ends, report_date AS day FROM {_parquet('uw/earnings/date=*/*.parquet')}
         WHERE report_date IS NOT NULL QUALIFY row_number() OVER (PARTITION BY cik, period_end ORDER BY source_as_of DESC, fetched_at DESC) = 1""")
-    return {"Compustat": {"has": _count(con, "SELECT count(DISTINCT cik) FROM cs")},
-            "Unusual Whales": {"has": _count(con, "SELECT count(DISTINCT cik) FROM uw"), **_pairs(con, """
-                SELECT count(*), count(*) FILTER (WHERE cs.day = uw.day) FROM cs JOIN uw
-                    ON uw.cik = cs.cik AND abs(date_diff('day', cs.ends, uw.ends)) <= 7""")}}
+    compared, compustat, unusual = con.execute("""
+        WITH told AS (SELECT DISTINCT cik, coalesce(report_date, filing_date) AS day FROM fundamentals.filing_item WHERE item = '2.02' AND form = '8-K'),
+             q AS (SELECT cs.cik, cs.ends, cs.day AS c, uw.day AS u FROM cs JOIN uw ON uw.cik = cs.cik AND abs(date_diff('day', cs.ends, uw.ends)) <= 7
+                   WHERE cs.ends > current_date - 1100),
+             m AS (SELECT q.cik, q.ends, bool_or(told.day = q.c) AS c, bool_or(told.day = q.u) AS u FROM q JOIN told
+                       ON told.cik = q.cik AND date_diff('day', q.ends, told.day) BETWEEN 1 AND 100 GROUP BY q.cik, q.ends)
+        SELECT count(*), count(*) FILTER (WHERE c), count(*) FILTER (WHERE u) FROM m""").fetchone()
+    return {"Compustat": {"has": _count(con, "SELECT count(DISTINCT cik) FROM cs"), "compared": compared, "same": compustat},
+            "Unusual Whales": {"has": _count(con, "SELECT count(DISTINCT cik) FROM uw"), "compared": compared, "same": unusual}}
 
 
 def _prices(con) -> dict:
@@ -186,6 +200,7 @@ def _prices(con) -> dict:
 
 
 def _float(con) -> dict:
+    """A company with one listed line: for two, Yahoo gives the company's float on each."""
     of = _companies(con)
     con.execute(f"""CREATE TEMP TABLE tv AS SELECT DISTINCT ON (ticker) ticker, float_shares AS f FROM {_newest('tradingview/float')}
         WHERE float_shares > 0 AND cik IN (SELECT cik FROM ids)""")
@@ -195,7 +210,8 @@ def _float(con) -> dict:
     company = "SELECT count(DISTINCT cik) FROM ids WHERE ticker IN (SELECT ticker FROM {})"
     return {"TradingView": {"has": _count(con, company.format("tv")), "of": of},
             "Yahoo": {"has": _count(con, company.format("ya")), "of": of, **_pairs(con, """
-                SELECT count(*), count(*) FILTER (WHERE abs(tv.f / ya.f - 1) <= 0.05) FROM tv JOIN ya USING (ticker)""")}}
+                SELECT count(*), count(*) FILTER (WHERE abs(tv.f / ya.f - 1) <= 0.05) FROM tv JOIN ya USING (ticker) JOIN ids USING (ticker)
+                WHERE cik IN (SELECT cik FROM ids GROUP BY cik HAVING count(*) = 1)""")}}
 
 
 def _statements(con) -> dict:
@@ -219,16 +235,22 @@ def _statements(con) -> dict:
 
 
 def _segments(con) -> dict:
-    """The newest shared fiscal year of a company, business segments: do they add up to the same revenue?"""
+    """The newest fiscal year both split a company into business segments for: do the segments of each add up to the revenue the
+    company reported?"""
     con.execute("""CREATE TEMP TABLE sums AS SELECT cik, source, period_end AS ends, sum(value) AS v FROM fundamentals.segment_revenue
         WHERE axis = 'business' AND value > 0 AND period_end > current_date - 1100 GROUP BY ALL""")
+    con.execute("""CREATE TEMP TABLE revenue AS SELECT cik, period_end AS ends, value AS v FROM fundamentals.fundamental_fact
+        WHERE field = 'revenue' AND period_type = 'annual' AND NOT preliminary AND value > 0
+        QUALIFY row_number() OVER (PARTITION BY cik, period_end ORDER BY filed DESC NULLS LAST) = 1""")
+    compared, sec, compustat = con.execute("""
+        SELECT count(*), count(*) FILTER (WHERE abs(s / v - 1) <= 0.01), count(*) FILTER (WHERE abs(c / v - 1) <= 0.01) FROM (
+            SELECT a.v AS s, b.v AS c, r.v AS v FROM sums a JOIN sums b ON b.cik = a.cik AND abs(date_diff('day', a.ends, b.ends)) <= 7
+                JOIN revenue r ON r.cik = a.cik AND abs(date_diff('day', a.ends, r.ends)) <= 7
+            WHERE a.source = 'sec/filings' AND b.source = 'wrds/segments'
+            QUALIFY row_number() OVER (PARTITION BY a.cik ORDER BY a.ends DESC) = 1)""").fetchone()
     has = "SELECT count(DISTINCT cik) FROM sums WHERE source = '{}'"
-    return {"SEC": {"has": _count(con, has.format("sec/filings"))},
-            "Compustat": {"has": _count(con, has.format("wrds/segments")), **_pairs(con, """
-                SELECT count(*), count(*) FILTER (WHERE abs(x / y - 1) <= 0.01) FROM (
-                    SELECT a.v AS x, b.v AS y FROM sums a JOIN sums b ON b.cik = a.cik AND abs(date_diff('day', a.ends, b.ends)) <= 7
-                    WHERE a.source = 'sec/filings' AND b.source = 'wrds/segments'
-                    QUALIFY row_number() OVER (PARTITION BY a.cik ORDER BY a.ends DESC) = 1)""")}}
+    return {"SEC": {"has": _count(con, has.format("sec/filings")), "compared": compared, "same": sec},
+            "Compustat": {"has": _count(con, has.format("wrds/segments")), "compared": compared, "same": compustat}}
 
 
 def _fx(con) -> dict:
@@ -258,19 +280,49 @@ def _index(con) -> dict:
                 SELECT count(*), count(*) FILTER (WHERE n = 2) FROM (SELECT count(*) AS n FROM m GROUP BY index_slug, ticker)""")}}
 
 
-IV_SOURCES = {"IBKR": "ibkr", "Unusual Whales": "uw", "ThetaData": "thetadata"}
+ISSUERS = ("ssga", "ishares")  # the funds whose own file we read
+WEIGHT_POINTS = 0.25
+
+
+def _etf(con) -> dict:
+    """The funds whose issuer's own file we read, in TickerInside's newest list of them, on the file's day of that list: a
+    holding is the same when both name it with a weight at most ``WEIGHT_POINTS`` apart. TickerInside is the only source of
+    the other funds, so this says how well it reads."""
+    con.execute(f"""CREATE TEMP TABLE own AS SELECT as_of, etf, ticker, sum(weight) AS w FROM {_parquet('funds/etf_holdings/date=*/*.parquet')}
+        WHERE provider IN {ISSUERS} AND ticker IS NOT NULL AND as_of > current_date - 60 GROUP BY ALL""")
+    con.execute(f"""CREATE TEMP TABLE ti AS SELECT etf, held, ticker, sum(weight) AS w FROM (
+            SELECT fund AS etf, TRY_CAST(holdings_as_of AS DATE) AS held, ticker, weight FROM {_parquet('tickerinside/archive/fund_holdings/date=*/*.parquet')}
+            WHERE fund IN (SELECT etf FROM own) QUALIFY dense_rank() OVER (PARTITION BY fund ORDER BY date DESC) = 1)
+        WHERE ticker IS NOT NULL GROUP BY ALL""")
+    con.execute("""CREATE TEMP TABLE pick AS SELECT DISTINCT ti.etf, own.as_of FROM ti JOIN own USING (etf) WHERE abs(date_diff('day', own.as_of, ti.held)) <= 3
+        QUALIFY dense_rank() OVER (PARTITION BY ti.etf ORDER BY abs(date_diff('day', own.as_of, ti.held)), own.as_of) = 1""")
+    of = _count(con, "SELECT count(DISTINCT etf) FROM own")
+    return {"Fund files": {"has": of, "of": of},
+            "TickerInside": {"has": _count(con, "SELECT count(*) FROM pick"), "of": of, **_pairs(con, f"""
+                SELECT count(*), count(*) FILTER (WHERE abs(a.w - b.w) <= {WEIGHT_POINTS}) FROM (SELECT own.* FROM own JOIN pick USING (etf, as_of)) a
+                FULL JOIN (SELECT ti.* FROM ti WHERE etf IN (SELECT etf FROM pick)) b USING (etf, ticker)""")}}
+
+
+IV_SOURCES = {"ThetaData": "thetadata", "IBKR": "ibkr", "Unusual Whales": "uw"}
+ENDED_DAYS = 14
 
 
 def _iv(con) -> dict:
-    """The last 40 days, 30-day implied volatility of the same company and session, each against IBKR's."""
+    """30-day implied volatility of the same company and session: each source's newest 40 days against ThetaData's."""
     con.execute("""CREATE TEMP TABLE iv AS SELECT session_date, ticker, split_part(source, '/', 1) AS source, any_value(volatility) AS v
-        FROM options.iv_daily WHERE days = 30 AND volatility > 0 AND session_date > current_date - 40 GROUP BY ALL""")
+        FROM options.iv_daily WHERE days = 30 AND volatility > 0 AND session_date > current_date - 400 GROUP BY 1, 2, 3""")
     out = {}
     for name, source in IV_SOURCES.items():
-        out[name] = {"has": _count(con, f"SELECT count(DISTINCT ticker) FROM iv WHERE source = '{source}'")}
-        if name != "IBKR":
-            out[name] |= _pairs(con, f"""SELECT count(*), count(*) FILTER (WHERE abs(a.v / b.v - 1) <= 0.05) FROM iv a JOIN iv b
-                USING (session_date, ticker) WHERE a.source = 'ibkr' AND b.source = '{source}'""")
+        last = con.execute("SELECT max(session_date) FROM iv WHERE source = ?", (source,)).fetchone()[0]
+        if last is None:
+            continue
+        newest = f"SELECT * FROM iv WHERE source = '{source}' AND session_date > DATE '{last}' - 40"
+        out[name] = {"has": _count(con, f"SELECT count(DISTINCT ticker) FROM ({newest})")}
+        if (date.today() - last).days > ENDED_DAYS:
+            out[name]["to"] = last.isoformat()
+        if name != "ThetaData":
+            out[name] |= _pairs(con, f"""SELECT count(*), count(*) FILTER (WHERE abs(a.v / b.v - 1) <= 0.05)
+                FROM iv a JOIN ({newest}) b USING (session_date, ticker) WHERE a.source = 'thetadata'""")
     return out
 
 
@@ -297,34 +349,42 @@ KINDS = (
     Kind("eps_estimates", "EPS estimates", "within 1 cent", "same quarters",
          (Source("Alpha Vantage", "first", rhythm="Mon, Thu, Sun"), Source("Yahoo", "fills", "yfinance/estimates"),
           Source("EODHD", "check", note="one copy, not compared yet", rhythm="Once")),
-         ("TradingView", "Nasdaq", "FMP"), (), _estimates),
+         ("TradingView", "Nasdaq", "FMP"), (), _estimates,
+         "29 Dec 2026: TradingView is another feed. It is within 1 cent of Alpha Vantage for 60 % of 2,888 companies, within 5 cents for 80 %."),
     Kind("earnings_calendar", "Earnings calendar", "same day as the 8-K", "earnings releases",
          (Source("Finnhub", "first", "finnhub/earnings_calendar"), Source("Alpha Vantage", "fills", "alphavantage/earnings_calendar"),
-          Source("Nasdaq", "check", "nasdaq/earnings_calendar")), ("TradingView",), ("fundamentals",), _calendar),
+          Source("Nasdaq", "check", "nasdaq/earnings_calendar")), ("TradingView",), ("fundamentals",), _calendar,
+         "29 Dec 2026: the three together had the right day for 39 of 65 releases, Nasdaq alone for 38."),
     Kind("reported_eps", "Reported EPS", "within 1 cent", "reports",
          (Source("Alpha Vantage", "first", "alphavantage/earnings"), Source("Yahoo", "first", "yfinance/earnings"),
-          Source("SEC", "check", "sec/companyfacts", note="GAAP, another figure")), ("TradingView", "Nasdaq", "Finnhub"), (), _reported),
-    Kind("report_days", "Past report days", "same day", "quarters",
+          Source("SEC", "check", "sec/companyfacts", note="GAAP, another figure")), ("TradingView", "Nasdaq", "Finnhub"), (), _reported,
+         "29 Dec 2026: 94 % were the same for reports of April to June, 63 % since July. Where they differ, Alpha Vantage has the GAAP "
+         "number twice as often as Yahoo."),
+    Kind("report_days", "Past report days", "same day as an 8-K", "quarters",
          (Source("Compustat", "first", "wrds/fundq"), Source("Unusual Whales", "fills", rhythm="Ended")), (), ("fundamentals",), _report_days),
     Kind("prices", "Daily prices", "within half a cent", "closes",
          (Source("Compustat", "first", "wrds/prices"), Source("Yahoo", "fills", "yfinance/bars", note="other companies"),
           Source("Alpaca", "check", "alpaca/bars")), (), ("prices",), _prices),
     Kind("float", "Free float", "within 5 %", "companies",
-         (Source("TradingView", "first", "tradingview/float"), Source("Yahoo", "check", "yfinance/float")), ("FMP",), (), _float),
+         (Source("TradingView", "first", "tradingview/float"), Source("Yahoo", "check", "yfinance/float")), ("FMP",), (), _float,
+         "29 Dec 2026: the two give the same total shares for 91 %, so the gap is in the float itself, not in the share count or its age."),
     Kind("fundamentals", "Fundamentals", "within 0.5 %", "quarterly values",
          (Source("SEC", "first", "sec/companyfacts"), Source("Compustat", "check", "wrds/fundq")), (), ("fundamentals",), _statements),
-    Kind("segments", "Segments and customers", "same total, 1 %", "companies",
-         (Source("SEC", "first", "sec/filings"), Source("Compustat", "fills", "wrds/segments")), (), ("fundamentals",), _segments),
+    Kind("segments", "Business segments", "add up to the revenue, 1 %", "companies",
+         (Source("SEC", "first", "sec/filings"), Source("Compustat", "fills", "wrds/segments")), (), ("fundamentals",), _segments,
+         "Sales between segments count in a segment and not in the revenue, so a sum above it is not always an error."),
     Kind("fx", "Exchange rates", "within 1 %", "currency days",
-         (Source("Compustat", "first", "wrds/exrt"), Source("Yahoo", "fills", "yfinance/fx")), ("ECB", "Bank of Canada"), (), _fx),
+         (Source("Compustat", "first", "wrds/exrt"), Source("Yahoo", "fills", "yfinance/fx")), ("ECB", "Bank of Canada"), (), _fx,
+         "29 Dec 2026: Yahoo's rate of a day is nearer to Compustat's of the day before. Compared that way 94 % agree."),
     Kind("index_members", "Index membership", "in both lists", "members",
          (Source("Fund files", "first", "funds/index_holdings"), Source("Compustat", "check", "wrds/idxcst_his")), (), ("spine",), _index),
-    Kind("etf_holdings", "ETF holdings", "same holdings", "funds",
-         (Source("Fund files", "first", "funds/etf_holdings"), Source("Unusual Whales", "fills", rhythm="Every 30 days"),
-          Source("SEC", "check", "sec/nport")), ("Alpha Vantage",), ("spine",), None),
+    Kind("etf_holdings", "ETF holdings", "weight within 0.25 points", "holdings",
+         (Source("Fund files", "first", "funds/etf_holdings"), Source("TickerInside", "fills", "tickerinside/archive"),
+          Source("SEC", "check", "sec/nport", note="no day in common yet")), ("Alpha Vantage",), (), _etf),
     Kind("iv", "Implied volatility, 30 days", "within 5 %", "company days",
-         (Source("IBKR", "first", "ibkr/iv_history"), Source("Unusual Whales", "first", "uw/iv_history"),
-          Source("ThetaData", "first", "thetadata/option_chain")), (), ("options",), _iv),
+         (Source("ThetaData", "first", "thetadata/option_chain"), Source("IBKR", "check", "ibkr/iv_history"),
+          Source("Unusual Whales", "check", "uw/iv_history")), (), ("options",), _iv,
+         "29 Dec 2026: the gap grows with the level. IBKR and ThetaData agree on 78 % of company days under 30 % volatility, on 43 % above 60 %."),
     Kind("option_chain", "Option chain", "same open interest", "contracts",
          (Source("ThetaData", "first", "thetadata/option_chain"), Source("Alpaca", "check", "alpaca/option_chain")), (), (), _chain),
 )
@@ -338,6 +398,10 @@ def _share(entry: dict) -> float | None:
 
 def word(share: float | None) -> str:
     return "not tested" if share is None else "agree" if share >= AGREE else "look" if share >= LOOK else "differ"
+
+
+def one_feed(entry: dict) -> bool:
+    return entry.get("compared", 0) >= LEAST and 100 * entry.get("equal", 0) / entry["compared"] >= AGREE
 
 
 def judged(found: dict, day: str) -> dict:
@@ -385,8 +449,6 @@ def main(argv: list[str] | None = None) -> int:
         busy = f"the dashboard does not answer: {type(exc).__name__}"
     states, day, after, failed = _states(), datetime.now(AMS).date().isoformat(), {}, False
     for kind in KINDS:
-        if kind.read is None:
-            continue
         before = states.get(kind.key, {})
         if busy := busy or _building():
             after[kind.key] = {**before, "why": f"not run: {busy}"}
@@ -409,7 +471,9 @@ def main(argv: list[str] | None = None) -> int:
     return EXIT_FAILED if failed else 0
 
 
-def _rhythm(source: Source) -> str | None:
+def _rhythm(source: Source, to: str | None) -> str | None:
+    if to:
+        return f"Until {date.fromisoformat(to):%-d %b}"
     if source.rhythm or source.dataset is None:
         return source.rhythm
     from revenuechaser.module_settings import newdata
@@ -418,27 +482,35 @@ def _rhythm(source: Source) -> str | None:
 
 
 def report() -> dict:
-    """``{ran, kinds: [{key, name, rule, unit, state, share, compared, tested, why, candidates, sources: [{name, role, rhythm,
+    """``{ran, kinds: [{key, name, rule, unit, state, share, compared, tested, why, says, candidates, sources: [{name, role, rhythm,
     note, reference, has, of, compared, share, closest}]}]}``: every kind, also one that was never tested, the furthest apart first.
 
     A kind's own number is that of its first source that was compared: against the filing the first source itself, else the
-    source beside it. ``closest`` marks a source that stands nearer to the filing than the first one."""
+    source beside it. ``closest`` marks a source that stands nearer to the filing than the first one. ``says`` are
+    the sentences under the name. Two sources that carry one feed agree and prove nothing: the state is ``one feed``."""
     states, kinds = _states(), []
     for kind in KINDS:
         entry = states.get(kind.key, {})
         found = entry.get("sources", {})
-        rows = [{"name": s.name, "role": s.role, "rhythm": _rhythm(s), "note": s.note, "has": f.get("has"), "of": f.get("of"),
+        rows = [{"name": s.name, "role": s.role, "rhythm": _rhythm(s, f.get("to")), "note": s.note, "has": f.get("has"), "of": f.get("of"),
                  "compared": f.get("compared"), "share": _share(f), "reference": bool(found) and s.name in found and "same" not in f,
                  "closest": False} for s in kind.sources for f in (found.get(s.name, {}),)]
         shares = [r for r in rows if r["share"] is not None]
-        lead = shares[0] if shares else None
+        lead, says = shares[0] if shares else None, []
         if len(shares) > 1 and not any(r["reference"] for r in rows):
             best = max(shares, key=lambda r: r["share"])
-            best["closest"] = best is not lead
+            if best["share"] > lead["share"]:
+                best["closest"] = True
+                says.append(f"{best['name']} is right more often than {lead['name']}, the first source.")
+        same = next((name for name, f in found.items() if one_feed(f)), None)
+        if same:
+            says.append(f"{same} gives the same number as {rows[0]['name']} to four decimals, with the same analysts, for "
+                        f"{100 * found[same]['equal'] / found[same]['compared']:.0f} %: one feed, so this is no check.")
+        says += [kind.known] if kind.known else []
         share = lead and lead["share"]
-        kinds.append({"key": kind.key, "name": kind.name, "rule": kind.rule, "unit": kind.unit, "state": word(share), "share": share,
+        kinds.append({"key": kind.key, "name": kind.name, "rule": kind.rule, "unit": kind.unit, "state": "one feed" if same else word(share), "share": share,
                       "compared": lead and lead["compared"], "tested": entry.get("tested"),
-                      "why": entry.get("why") or (None if entry else "no reader yet" if kind.read is None else "never run"),
+                      "why": entry.get("why") if entry else "never run", "says": says,
                       "candidates": list(kind.candidates), "sources": rows})
     kinds.sort(key=lambda k: (k["share"] is None, k["share"] or 0))
     return {"ran": states.get("_run", {}).get("at"), "kinds": kinds}

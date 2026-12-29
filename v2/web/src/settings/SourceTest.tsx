@@ -21,11 +21,12 @@ export type Kind = {
   name: string;
   rule: string;
   unit: string;
-  state: 'agree' | 'look' | 'differ' | 'not tested';
+  state: 'agree' | 'look' | 'differ' | 'one feed' | 'not tested';
   share: number | null;
   compared: number | null;
   tested: string | null;
   why: string | null;
+  says: string[];
   candidates: string[];
   sources: Source[];
 };
@@ -34,9 +35,9 @@ export const SOURCE_TEST_URL = '/api/v1/proxy/api/source-test';
 export const pickKinds = (body: Record<string, unknown>) => (body.ok === true && Array.isArray(body.kinds) ? (body.kinds as Kind[]) : undefined);
 
 const ROLE: Record<Source['role'], string> = { first: 'First', fills: 'Fills gaps', check: 'Check' };
-const TONE = { agree: 'pos', look: 'amber', differ: 'neg', 'not tested': 'neutral' } as const;
-const WORD = { agree: 'Agree', look: 'Look', differ: 'Differ', 'not tested': 'Not tested' } as const;
-const STATES = ['differ', 'look', 'agree', 'not tested'] as const;
+const TONE = { agree: 'pos', look: 'amber', differ: 'neg', 'one feed': 'amber', 'not tested': 'neutral' } as const;
+const WORD = { agree: 'Agree', look: 'Look', differ: 'Differ', 'one feed': 'One feed', 'not tested': 'Not tested' } as const;
+const STATES = ['differ', 'look', 'one feed', 'agree', 'not tested'] as const;
 const count = (n: number | null) => (n === null ? '—' : n.toLocaleString('en-US'));
 /** `2026-12-28` as `28 Dec`. */
 const shortDay = (iso: string | null) => (iso === null ? '—' : new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }));
@@ -71,10 +72,9 @@ function SourceLine({ s }: { s: Source }) {
 }
 
 function KindRow({ k }: { k: Kind }) {
-  const closest = k.sources.find((s) => s.closest);
-  const first = k.sources[0];
+  const closest = k.sources.some((s) => s.closest);
   return (
-    <details className="rc-st-kind" open={closest !== undefined || undefined} data-kind={k.key} data-tested={k.share !== null}>
+    <details className="rc-st-kind" open={closest || undefined} data-kind={k.key} data-tested={k.share !== null}>
       <summary>
         <span className="rc-st-title"><b>{k.name}</b><span className="rc-more-dim">{k.rule}</span></span>
         <span className="rc-st-tags">
@@ -87,7 +87,7 @@ function KindRow({ k }: { k: Kind }) {
         <span className="rc-st-end"><Chip tone={TONE[k.state]} label={WORD[k.state]} /></span>
       </summary>
       <div className="rc-st-body">
-        {closest && first && <p className="rc-st-finding">{closest.name} is right more often than {first.name}, the first source.</p>}
+        {k.says.map((line) => <p key={line} className="rc-st-finding">{line}</p>)}
         {k.why !== null && <p className="rc-st-finding rc-more-dim">Last run: {k.why}</p>}
         <div className="rc-st-src rc-st-srchead">
           <span>Source</span><span>Role</span><span>Fetched</span><span>Same answer</span><span className="rc-st-num">Has</span><span /><span />

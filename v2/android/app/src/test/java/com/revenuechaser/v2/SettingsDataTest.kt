@@ -332,13 +332,14 @@ class SettingsDataTest {
     @Test fun sourceTestParses() {
         val kinds = parseSourceTest("""{"ok":true,"ran":null,"kinds":[
             {"key":"eps_estimates","name":"EPS estimates","rule":"within 1 cent","unit":"same quarters","state":"agree","share":98.82,
-             "compared":2974,"tested":"2026-12-28","why":null,"candidates":["Nasdaq"],"sources":[
+             "compared":2974,"tested":"2026-12-28","why":null,"says":["one feed"],"candidates":["Nasdaq"],"sources":[
               {"name":"Alpha Vantage","role":"first","rhythm":"Mon, Thu, Sun","note":null,"has":4000,"of":5185,"share":null,"reference":true,"closest":false}]},
             {"key":"option_chain","name":"Option chain","rule":"same open interest","unit":"contracts","state":"not tested","share":null,
              "compared":null,"tested":null,"why":"never run","candidates":[],"sources":[]}]}""".toByteArray())!!
         assertEquals(98.82, kinds[0].share!!, 0.0)
         assertEquals("Mon, Thu, Sun", kinds[0].sources.single().rhythm)
         assertTrue(kinds[0].sources.single().reference)
+        assertEquals(listOf("one feed"), kinds[0].says)
         assertNull(kinds[1].share)
         assertEquals("never run", kinds[1].why)
         assertNull(parseSourceTest("""{"ok":false,"error":"OSError"}""".toByteArray()))

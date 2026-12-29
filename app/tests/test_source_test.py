@@ -49,13 +49,13 @@ def ciks() -> dict[str, str]:
 
 def estimates() -> None:
     parquet(f"alphavantage/earnings_estimates/day={TODAY}/part-0.parquet",
-            "ticker TEXT, period_end DATE, horizon TEXT, eps_estimate_average DOUBLE",
-            [["ZQA", QUARTER, "fiscal quarter", 1.21], ["ZQA", QUARTER, "fiscal year", 9.0], ["ZQB", QUARTER, "fiscal quarter", 0.50],
-             ["ZQC", QUARTER, "fiscal quarter", 2.00], ["ZQE", QUARTER, "fiscal quarter", None]])
-    cik, columns = ciks(), "cik TEXT, period TEXT, eps_trend_current DOUBLE, payload TEXT, source_as_of DATE, fetched_at DOUBLE"
+            "ticker TEXT, period_end DATE, horizon TEXT, eps_estimate_average DOUBLE, eps_estimate_analyst_count DOUBLE",
+            [["ZQA", QUARTER, "fiscal quarter", 1.21, 4], ["ZQA", QUARTER, "fiscal year", 9.0, 4], ["ZQB", QUARTER, "fiscal quarter", 0.50, 4],
+             ["ZQC", QUARTER, "fiscal quarter", 2.00, 4], ["ZQE", QUARTER, "fiscal quarter", None, 4]])
+    cik, columns = ciks(), "cik TEXT, period TEXT, eps_trend_current DOUBLE, eps_est_analysts DOUBLE, payload TEXT, source_as_of DATE, fetched_at DOUBLE"
 
     def row(letter, value, ends=QUARTER, day=TODAY):
-        return [cik[letter], "0q", value, f'{{"period_end": {{"endDate": "{ends}"}}}}', day, 1.0]
+        return [cik[letter], "0q", value, 4, f'{{"period_end": {{"endDate": "{ends}"}}}}', day, 1.0]
     old = TODAY - timedelta(days=7)
     parquet(f"yfinance/estimates/date={old}/part-0.parquet", columns, [row("A", 7.0, day=old)])     # an older answer
     parquet(f"yfinance/estimates/date={TODAY}/part-0.parquet", columns, [
@@ -66,7 +66,17 @@ def estimates() -> None:
 def test_estimates_are_compared_for_the_same_quarter_and_within_a_cent():
     estimates()
     found = checks._read(KIND["eps_estimates"])
-    assert found == {"Alpha Vantage": {"has": 3, "of": 5}, "Yahoo": {"has": 4, "of": 5, "compared": 2, "same": 1}}
+    assert found == {"Alpha Vantage": {"has": 3, "of": 5}, "Yahoo": {"has": 4, "of": 5, "compared": 2, "same": 1, "equal": 0}}
+
+
+def test_two_sources_of_one_feed_do_not_agree_they_repeat(monkeypatch):
+    only(monkeypatch, "eps_estimates", lambda _: {
+        "Alpha Vantage": {"has": 40, "of": 50}, "Yahoo": {"has": 40, "of": 50, "compared": 40, "same": 40, "equal": 39}})
+    monkeypatch.setattr(checks, "_read", lambda k: k.read(None))
+    assert checks.main([]) == 0
+    row = kind("eps_estimates")
+    assert (row["state"], row["share"]) == ("one feed", 100.0)
+    assert "one feed, so this is no check" in row["says"][0]
 
 
 def test_the_calendar_is_judged_by_the_snapshot_from_before_the_release():
@@ -108,6 +118,38 @@ def test_the_chain_is_compared_on_the_newest_session_both_hold():
     assert checks.judged(found, "2026-12-29")["tested"] == shared.isoformat()
 
 
+def test_segments_are_judged_by_the_reported_revenue():
+    year, cik = date(TODAY.year - 1, 12, 31), ciks()
+    served("fundamentals", "cik TEXT, source TEXT, axis TEXT, value DOUBLE, period_end DATE", "segment_revenue",
+           [[cik["A"], "sec/filings", "business", v, year] for v in (60.0, 50.0)] + [[cik["A"], "wrds/segments", "business", 100.0, year]]
+           + [[cik["B"], "sec/filings", "business", 5.0, year]])                                      # Compustat has no split of it
+    served("fundamentals", "cik TEXT, field TEXT, period_type TEXT, period_end DATE, value DOUBLE, preliminary BOOLEAN, filed DATE", "fundamental_fact",
+           [[cik[c], "revenue", "annual", year, 100.0, False, year] for c in "AB"])
+    found = checks._read(KIND["segments"])
+    assert found == {"SEC": {"has": 2, "compared": 1, "same": 0}, "Compustat": {"has": 1, "compared": 1, "same": 1}}
+
+
+def test_a_fund_list_is_compared_with_the_issuers_file_of_its_own_day():
+    held, later = TODAY - timedelta(days=4), TODAY - timedelta(days=1)
+    for day, weight in ((held, 5.0), (later, 9.0)):
+        parquet(f"funds/etf_holdings/date={day}/part-0.parquet", "as_of DATE, etf TEXT, provider TEXT, ticker TEXT, weight DOUBLE",
+                [[day, "ZQF", "ssga", "ZQA", weight], [day, "ZQF", "ssga", "ZQB", weight], [day, "ZQG", "tickerinside", "ZQA", 1.0]])
+    parquet(f"tickerinside/archive/fund_holdings/date={later}/part.parquet", "date DATE, fund TEXT, holdings_as_of TEXT, ticker TEXT, weight DOUBLE",
+            [[later, "ZQF", held.isoformat(), "ZQA", 5.1], [later, "ZQF", held.isoformat(), "ZQC", 5.0], [later, "ZQG", held.isoformat(), "ZQA", 1.0]])
+    found = checks._read(KIND["etf_holdings"])
+    assert found == {"Fund files": {"has": 1, "of": 1}, "TickerInside": {"has": 1, "of": 1, "compared": 3, "same": 1}}
+
+
+def test_a_source_that_ended_is_compared_on_its_last_days_and_says_until_when(monkeypatch):
+    last = TODAY - timedelta(days=60)
+    served("options", "session_date DATE, ticker TEXT, days INTEGER, volatility DOUBLE, source TEXT", "iv_daily",
+           [[last, "ZQA", 30, 0.50, "ibkr"], [last, "ZQA", 30, 0.51, "thetadata"], [TODAY, "ZQA", 30, 0.90, "thetadata"]])
+    assert checks.main([]) in (0, checks.EXIT_FAILED)
+    row = {s["name"]: s for s in kind("iv")["sources"]}
+    assert (row["IBKR"]["compared"], row["IBKR"]["share"], row["IBKR"]["rhythm"]) == (1, 100.0, f"Until {last:%-d %b}")
+    assert row["Unusual Whales"]["share"] is None
+
+
 def test_an_index_member_only_one_source_names_is_not_the_same():
     served("spine", "index_slug TEXT, ticker TEXT, valid_to DATE, source TEXT", "index_membership", [
         ["sp500", "ZQA", None, "funds"], ["sp500", "ZQA", None, "wrds/idxcst_his"], ["sp500", "ZQB", None, "funds"],
@@ -129,7 +171,7 @@ def test_too_few_rows_are_no_result(monkeypatch):
 
 
 def only(monkeypatch, key: str, read) -> None:
-    monkeypatch.setattr(checks, "KINDS", tuple(k._replace(read=read if k.key == key else None) for k in checks.KINDS))
+    monkeypatch.setattr(checks, "KINDS", (KIND[key]._replace(read=read),))
 
 
 def kind(key: str) -> dict:
@@ -145,7 +187,7 @@ def test_a_run_that_cannot_judge_keeps_the_last_result_and_says_why(monkeypatch)
     first = kind("earnings_calendar")
     assert (first["state"], first["share"], first["compared"], first["why"]) == ("differ", 40.0, 10, None)
     assert [s["name"] for s in first["sources"] if s["closest"]] == ["Nasdaq"]
-    assert checks.report()["kinds"][0]["key"] == "earnings_calendar"             # a result stands above "not tested"
+    assert first["says"][0] == "Nasdaq is right more often than Finnhub, the first source."
 
     def gone(_):
         raise checks.NoInput("nasdaq/earnings_calendar")

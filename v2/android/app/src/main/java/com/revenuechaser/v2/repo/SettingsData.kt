@@ -1520,6 +1520,7 @@ data class SourceKind(
     val compared: Int?,
     val tested: String?,
     val why: String?,
+    val says: List<String>,
     val candidates: List<String>,
     val sources: List<SourceRow>,
 )
@@ -1540,6 +1541,7 @@ fun parseSourceTest(bytes: ByteArray): List<SourceKind>? {
             compared = k.sInt("compared"),
             tested = k.sStr("tested"),
             why = k.sStr("why"),
+            says = k.sArr("says").mapNotNull { it.textOrNull() },
             candidates = k.sArr("candidates").mapNotNull { it.textOrNull() },
             sources = k.sArr("sources").mapNotNull { it.obj() }.map { s ->
                 SourceRow(

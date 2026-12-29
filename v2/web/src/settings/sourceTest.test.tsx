@@ -7,10 +7,10 @@ import { SourceTest, pickKinds, type Kind } from './SourceTest';
 const source = { role: 'first', rhythm: 'Daily', note: null, has: null, of: null, compared: null, share: null, reference: false, closest: false } as const;
 const kind: Kind = {
   key: 'earnings_calendar', name: 'Earnings calendar', rule: 'same day as the 8-K', unit: 'earnings releases', state: 'differ', share: 39.3,
-  compared: 61, tested: '2026-12-23', why: null, candidates: ['TradingView'],
+  compared: 61, tested: '2026-12-23', why: null, says: ['Nasdaq is right more often than Finnhub, the first source.'], candidates: ['TradingView'],
   sources: [{ ...source, name: 'Finnhub', has: 36, of: 61, compared: 61, share: 39.3 }, { ...source, name: 'Nasdaq', role: 'check', share: 62.3, closest: true }],
 };
-const untested: Kind = { ...kind, key: 'prices', name: 'Daily prices', state: 'not tested', share: null, compared: null, tested: null, why: 'never run', candidates: [], sources: [{ ...source, name: 'Compustat' }] };
+const untested: Kind = { ...kind, key: 'prices', name: 'Daily prices', state: 'not tested', share: null, compared: null, tested: null, why: 'never run', says: [], candidates: [], sources: [{ ...source, name: 'Compustat' }] };
 
 afterEach(() => {
   cleanup();
