@@ -386,7 +386,8 @@ KINDS = (
           Source("Unusual Whales", "check", "uw/iv_history")), (), ("options",), _iv,
          "29 Dec 2026: the gap grows with the level. IBKR and ThetaData agree on 78 % of company days under 30 % volatility, on 43 % above 60 %."),
     Kind("option_chain", "Option chain", "same open interest", "contracts",
-         (Source("ThetaData", "first", "thetadata/option_chain"), Source("Alpaca", "check", "alpaca/option_chain")), (), (), _chain),
+         (Source("ThetaData", "first", "thetadata/option_chain"), Source("Alpaca", "check", rhythm="Until 10 Dec")), (), (), _chain,
+         "Alpaca's chain was turned off on 11 Dec 2026, the day ThetaData's began: the two share no day to compare."),
 )
 
 
