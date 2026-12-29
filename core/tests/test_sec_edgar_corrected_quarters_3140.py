@@ -304,6 +304,30 @@ def test_a_corrected_revenue_does_not_stand_beside_the_reported_gross_profit_of_
     assert _served("gross_profit", **tags) == [40.0, 45.0, 50.0, 55.0]
 
 
+def test_a_gross_profit_from_a_report_with_the_corrected_revenue_stays():
+    """Nocera, September 2019: the 10-K corrects the revenue, the next year's 10-Q repeats it under another tag and
+    corrects the gross profit."""
+    revenue = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((67.0, 72.0, 80.0, 86.0), 305.0)
+    gross = _ten_qs((40.0, 45.0, 50.0)) + [_f(ENDS[0], 25.0, "2026-05-05")]
+    tags = {REV: revenue, "GrossProfit": gross}
+    assert _served("gross_profit", **tags)[0] is None
+    assert _served("gross_profit", **tags, SalesRevenueNet=[_f(ENDS[0], 67.0, "2026-05-05")])[:3] == [25.0, None, None]
+
+
+def test_a_gross_profit_left_out_is_derived_where_one_report_gave_revenue_and_cost():
+    """CBIZ, March 2012. Its year to date is left out as well."""
+    half = ("2025-01-01", "2025-06-30")
+    gross = _ten_qs((40.0, 45.0, 50.0)) + [_f(half, 85.0, FILED[1], fp="Q2")]
+    revenue = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((67.0, 72.0, 80.0, 86.0), 305.0, filed="2027-02-20")
+    old = _ten_qs((60.0, 65.0, 70.0))
+    one = old + _ten_k((42.0, 45.0, 50.0, 53.0), 190.0, filed="2027-02-20")
+    assert _served("gross_profit", **{REV: revenue, "GrossProfit": gross, "CostOfRevenue": one})[:3] == [25.0, 27.0, 30.0]
+    for cost in (old, one):
+        gaap = {tag: {"units": {"USD": rows}} for tag, rows in
+                {REV: revenue, "GrossProfit": gross, "CostOfRevenue": cost}.items()}
+        assert not [r for r in se.extract_quarterly({"facts": {"us-gaap": gaap}}) if "gross_profit" in r.get("ytd", {})]
+
+
 def test_a_corrected_gross_profit_does_not_stand_beside_the_revenue_of_the_old_report():
     """Pentair, March 2017: the 8-K after a spin-off gives the smaller group's revenue under another tag, so the 10-Q's
     revenue stays, and so does its gross profit. A report with the served revenue corrects the gross profit alone."""

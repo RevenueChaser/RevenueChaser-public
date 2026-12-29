@@ -1898,13 +1898,10 @@ def _provenance(rec: dict, period: str, infos: dict[str, dict[str, dict]], quart
 
 
 def _fill_gross_profit(rec: dict, revenue_end: str | None, cost_end: str | None, revenue_info: dict | None = None,
-                       cost_info: dict | None = None, gross_info: dict | None = None) -> float | None:
+                       cost_info: dict | None = None) -> float | None:
     """Derive ``gross_profit`` = revenue − cost_of_revenue when the filer reports none (#234).
 
-    A reported ``GrossProfit`` is never replaced. It is left out beside a revenue that a later report corrected without
-    it, by more than a twentieth: Jacobs' 10-K of 2024 restates the revenue of December 2022 without the business it
-    spun off, 2,549 m for 3,799 m, and the 815 m of the larger group would show a margin of 32 % for 21 %. Nor is it
-    derived there: the cost is as often the larger group's. Revenue must be positive and cost
+    A reported ``GrossProfit`` is never replaced. Revenue must be positive and cost
     present, and both facts must END ON THE SAME DATE: an annual record is keyed by
     the calendar year of the period end, so a 52/53-week filer's two fiscal years
     ending in one calendar year share a record, and a cost from the other one must
@@ -1918,9 +1915,6 @@ def _fill_gross_profit(rec: dict, revenue_end: str | None, cost_end: str | None,
     """
     revenue = rec.get("revenue")
     if rec.get("gross_profit") is not None:
-        if (revenue and _corrected_alone(revenue_info or {}, gross_info or {})
-                and abs(revenue - revenue_info["uncorrected"]) > _SAME_MARGIN_TOL * abs(revenue)):
-            rec["gross_profit"] = None
         return None
     cost = rec.get("cost_of_revenue")
     if revenue is None or cost is None or revenue <= 0:
@@ -1978,17 +1972,34 @@ def _corrected_alone(info: dict, other: dict) -> bool:
             and not info["by"] <= {*(other.get("repeated_in") or ()), other.get("accn")})
 
 
+def _another_revenue(rec: dict, facts: dict, reports: set[str]) -> bool | None:
+    """Whether these reports give the quarter no revenue within a twentieth of the served one; None where they give none."""
+    theirs = [to_float(f.get("val")) for tag in CONCEPTS["revenue"][0]
+              for f in (_gaap(facts).get(tag, {}).get("units") or {}).get("USD", ())
+              if f.get("accn") in reports and f.get("end") == rec["period"]
+              and _months_of(_span_days(f.get("start") or "", rec["period"]) or 0) == 3]
+    near = [v is not None and abs(v - rec["revenue"]) <= _SAME_MARGIN_TOL * abs(rec["revenue"]) for v in theirs]
+    return not any(near) if near else None
+
+
+def _leave_gross_profit_out(rec: dict, facts: dict, gross: dict | None, revenue: dict | None) -> None:
+    """Leave a reported gross profit out beside a revenue that a later report corrected without it, by more than a
+    twentieth: Jacobs' 10-K of 2024 restates the revenue of December 2022 without the business it spun off, 2,549 m for
+    3,799 m, and the 815 m of the larger group would show a margin of 32 % for 21 %. It is derived there only where one
+    report gave revenue and cost (CBIZ, March 2012): the cost is as often the larger group's. It stays where its own report has the served revenue (Nocera, September 2019)."""
+    if (rec.get("gross_profit") is not None and rec.get("revenue") and _corrected_alone(revenue or {}, gross or {})
+            and abs(rec["revenue"] - revenue["uncorrected"]) > _SAME_MARGIN_TOL * abs(rec["revenue"])
+            and _another_revenue(rec, facts, {(gross or {}).get("accn")}) is not False):
+        rec["gross_profit"] = None
+
+
 def _keep_gross_profit_beside_its_revenue(rec: dict, facts: dict, gross: dict | None, revenue: dict | None) -> None:
     """Take a corrected gross profit (#3140) back where the correcting report gives the quarter another revenue than the
     served one, under a tag the served one did not come from: Pentair's of March 2017 without the business it spun off
     is 224 m of 683 m, and beside the 1,184 m of the 10-Q it would show a margin of 19 % for 36 %."""
     if not gross or not rec.get("revenue") or not _corrected_alone(gross, revenue or {}):
         return
-    theirs = [to_float(f.get("val")) for tag in CONCEPTS["revenue"][0]
-              for f in (_gaap(facts).get(tag, {}).get("units") or {}).get("USD", ())
-              if f.get("accn") in gross["by"] and f.get("end") == rec["period"]
-              and _months_of(_span_days(f.get("start") or "", rec["period"]) or 0) == 3]
-    if theirs and all(v is None or abs(v - rec["revenue"]) > _SAME_MARGIN_TOL * abs(rec["revenue"]) for v in theirs):
+    if _another_revenue(rec, facts, gross["by"]):
         rec["gross_profit"] = gross["was"]
         if gross["was_from"]:
             gross.update(zip(("filed", "accn"), gross["was_from"]), uncorrected=None)
@@ -2058,9 +2069,14 @@ def extract_quarterly(facts: dict, non_usd: set[str] | None = None) -> list[dict
         else:
             rec["total_debt"] = None
         revenue, cost, gross = (infos.get(f, {}).get(e) for f in ("revenue", "cost_of_revenue", "gross_profit"))
+        reported = rec.get("gross_profit") is not None
         _keep_gross_profit_beside_its_revenue(rec, facts, gross, revenue)
-        difference = _fill_gross_profit(rec, ends["revenue"].get(e), ends["cost_of_revenue"].get(e), revenue, cost,
-                                        gross)
+        _leave_gross_profit_out(rec, facts, gross, revenue)
+        difference, left_out = None, reported and rec["gross_profit"] is None
+        if left_out:
+            infos["gross_profit"].pop(e, None)      # nor its year to date: that is the other group's as well
+        if not left_out or revenue and cost and revenue["accn"] == cost["accn"]:
+            difference = _fill_gross_profit(rec, ends["revenue"].get(e), ends["cost_of_revenue"].get(e), revenue, cost)
         if difference is not None:
             served[e] = difference
         _apply_flags(rec, e, flags)
