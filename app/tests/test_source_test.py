@@ -164,9 +164,10 @@ def test_an_index_is_compared_on_the_day_of_the_monthly_snapshot():
         ["sp500", "ZQB", old, now, "funds", now], ["sp500", "ZQB", old, None, "wrds/idxcst_his", snap],        # left since: still the same
         ["sp500", "ZQC", now, None, "funds", now],                                                             # came since: not counted
         ["sp500", "ZQD", old, None, "funds", now],                                                             # Compustat lacks it
+        ["sp500", "ZQE", old, None, "wrds/idxcst_his", snap], ["sp500", "ZQF", old, old, "wrds/idxcst_his", snap],  # the funds lack it; left long ago
         ["dow", "ZQA", old, None, "funds", now]])                                                              # no second source
     found = checks._read(KIND["index_members"])
-    assert found == {"Fund files": {"has": 3}, "Compustat": {"has": 2, "compared": 3, "same": 2}, "day": snap.isoformat()}
+    assert found == {"Fund files": {"has": 3}, "Compustat": {"has": 3, "compared": 4, "same": 2}, "day": snap.isoformat()}
 
 
 def test_reported_eps_joins_the_reports_by_their_days():
@@ -245,14 +246,6 @@ def test_a_source_that_ended_is_compared_on_its_last_days_and_says_until_when(mo
     row = {s["name"]: s for s in kind("iv")["sources"]}
     assert (row["IBKR"]["compared"], row["IBKR"]["share"], row["IBKR"]["rhythm"]) == (1, 100.0, f"Until {last:%-d %b}")
     assert row["Unusual Whales"]["share"] is None
-
-
-def test_an_index_member_only_one_source_names_is_not_the_same():
-    served("spine", "index_slug TEXT, ticker TEXT, valid_to DATE, source TEXT", "index_membership", [
-        ["sp500", "ZQA", None, "funds"], ["sp500", "ZQA", None, "wrds/idxcst_his"], ["sp500", "ZQB", None, "funds"],
-        ["sp500", "ZQC", None, "wrds/idxcst_his"], ["sp500", "ZQD", TODAY, "wrds/idxcst_his"],      # left
-        ["dow", "ZQA", None, "funds"]])                                                              # no second source
-    assert checks._read(KIND["index_members"]) == {"Fund files": {"has": 2}, "Compustat": {"has": 2, "compared": 3, "same": 1}}
 
 
 @pytest.mark.parametrize("same, word", [(95, "agree"), (94, "look"), (80, "look"), (79, "differ")])
