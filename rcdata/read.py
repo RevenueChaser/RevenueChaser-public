@@ -1743,6 +1743,29 @@ def insider_transactions(tickers: Iterable[str], start=None, end=None) -> list[d
                                          "ORDER BY ticker, filed DESC, accession, tx_table DESC, line", params)
 
 
+def insider_transactions_filed(since: date, ciks: Iterable[str] | None = None) -> list[dict]:
+    """``insider_transactions`` of every issuer filed on or after ``since``, or of ``ciks`` (no leading zeros) only, the
+    rows that no ticker was named for among them; in the order of ``company_insider_transactions``."""
+    wanted = None if ciks is None else sorted(ciks)
+    if wanted == []:
+        return []
+    of = "" if wanted is None else f"AND ltrim(issuer_cik, '0') IN ({', '.join('?' * len(wanted))}) "
+    return _rows("insider_transactions", "SELECT * EXCLUDE (status), status AS parse_status FROM insider_transactions "
+                 f"WHERE status = 'ok' AND filed >= ? {of}ORDER BY filed DESC, accession, tx_table DESC, line",
+                 [_day(since), *(wanted or [])])
+
+
+def company_insider_transactions(ticker: str, start=None, end=None) -> list[dict]:
+    """``insider_transactions`` of ``ticker``'s company, whichever of its share classes the store named (GOOG's are under
+    GOOGL) and also where it named none, as for a filing whose symbol box holds two ("HEI, HEI.A"): the issuer's CIK decides."""
+    tickers = company_tickers(ticker)
+    cik = next((str(r["cik"]).lstrip("0") for r in identity([ticker]) if r.get("cik")), None)
+    return _rows("insider_transactions", "SELECT * EXCLUDE (status), status AS parse_status FROM insider_transactions "
+                 f"WHERE status = 'ok' AND (ticker IN ({', '.join('?' * len(tickers))}) OR ltrim(issuer_cik, '0') = ?) "
+                 "AND filed BETWEEN ? AND ? ORDER BY filed DESC, accession, tx_table DESC, line",
+                 [*tickers, cik, _day(start or date.min), _day(end or date.max)])
+
+
 def beneficial_ownership(tickers: Iterable[str], start=None, end=None) -> list[dict]:
     """The Schedule 13D and 13G rows of ``tickers`` filed ``start <= filed <= end``, by ticker, newest filing first:
     one per reporting person (``parse_status`` ok), or one ``header_only`` row for a text filing (who filed on whom,

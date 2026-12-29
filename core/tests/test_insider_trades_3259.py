@@ -24,7 +24,9 @@ def _tx(owner="1", day=DAY, code="P", shares=100.0, price=10.0, after=1000.0, ac
 def trades(monkeypatch):
     """The list made of the given lines; the stock closed at 10 on every day, and is a receipt when asked."""
     def make(*lines, kind="common"):
+        monkeypatch.setattr(read, "company_insider_transactions", lambda ticker, start=None, end=None: list(lines))
         monkeypatch.setattr(read, "insider_transactions", lambda tickers, start=None, end=None: list(lines))
+        monkeypatch.setattr(read, "company_tickers", lambda ticker: [ticker])
         monkeypatch.setattr(read, "identity", lambda tickers: [{"ticker": "AAA", "security_type": kind}])
         monkeypatch.setattr(ownership, "_day_closes", lambda tickers, start, end: {"AAA": [(DAY, 10.0)]})
         return ownership.insider_trades("AAA", TODAY)
@@ -97,11 +99,39 @@ def test_the_filed_trades_are_the_large_ones_first_filed_in_the_window(monkeypat
              _tx("3", shares=70_000.0, after=4.0, filed=date(2026, 12, 3), accession="c"),
              _tx("3", shares=70_000.0, after=4.0, filed=date(2026, 12, 12), accession="d"),
              _tx("4", code="A", shares=90_000.0, after=5.0, filed=date(2026, 12, 11), accession="e")]
-    monkeypatch.setattr(read, "my_universe", lambda: [{"ticker": "AAA"}])
-    monkeypatch.setattr(read, "insider_transactions",
-                        lambda tickers, start=None, end=None: [r for r in lines if start is None or r["filed"] >= start])
-    monkeypatch.setattr(read, "identity", lambda tickers: [])
-    monkeypatch.setattr(ownership, "_day_closes", lambda tickers, start, end: {"AAA": [(DAY, 10.0)]})
+    lines = [{**r, "issuer_cik": "0000000111"} for r in lines]
+    two = {"issuer_cik": "222", "price": 20.0, "shares": 50_000.0, "filed": date(2026, 12, 11)}
+    lines += [_tx("5", accession="f", **{**two, "ticker": None}, security_title="Class A Common Stock"),       # its symbol box holds two
+              _tx("6", accession="g", **{**two, "issuer_cik": "333", "ticker": "NOT"})]                       # not a name we keep
+    asked = []
+
+    def filed(start, ciks=None):
+        asked.append(ciks and sorted(ciks))
+        return [r for r in lines if r["filed"] >= start and (ciks is None or r["issuer_cik"].lstrip("0") in ciks)]
+    monkeypatch.setattr(read, "my_universe", lambda: [{"ticker": t} for t in ("AAA", "HEI", "HEI-A")])
+    monkeypatch.setattr(read, "insider_transactions_filed", filed)
+    monkeypatch.setattr(read, "identity", lambda: [{"ticker": t, "cik": c, "security_type": "common"} for t, c in
+                                                   (("AAA", "111"), ("HEI", "222"), ("HEI-A", "222"), ("NOT", "333"), ("ODD", None))])
+    monkeypatch.setattr(ownership, "_day_closes", lambda tickers, start, end: {"AAA": [(DAY, 10.0)], "HEI": [(DAY, 25.0)], "HEI-A": [(DAY, 20.0)]})
     got = ownership.insider_trades_filed(since, 500_000, TODAY)
-    assert [(r["ticker"], r["name"], r["value"], r["filed"]) for r in got] == [("AAA", "Owner 1", 600_000.0, "2026-12-11")]
+    assert [(r["ticker"], r["tickers"], r["name"], r["value"], r["filed"], r["notes"]) for r in got] == [
+        ("AAA", ["AAA"], "Owner 1", 600_000.0, "2026-12-11", []), ("HEI", ["HEI", "HEI-A"], "Owner 5", 1_000_000.0, "2026-12-11", ["Class A"])]
+    assert asked == [None, ["111", "222"]]                     # one read for all names, however many
     assert ownership.insider_trades_filed(since, 5_000_000, TODAY) == []
+
+
+def test_each_share_class_is_told_apart_and_checked_against_its_own_price(trades, monkeypatch):
+    """BRK-A and BRK-B: one list for the company, a class A share worth 1,500 of class B, and a sale of both on one day."""
+    trades()
+    lines = [_tx(code="S", price=750.0, security_title="Class A Common Stock"), _tx(code="S", price=0.5, after=2.0, security_title="Class B Common Stock"),
+             _tx("2", price=9000.0, security_title="Class B Common Stock"), _tx("3", price=0.5, security_title="Common Stock")]
+    monkeypatch.setattr(read, "company_insider_transactions", lambda ticker, start=None, end=None: lines)
+    monkeypatch.setattr(read, "company_tickers", lambda ticker: ["AAA", "AAB", "AAN"])
+    monkeypatch.setattr(read, "identity", lambda tickers: [{"ticker": t, "security_type": k} for t, k in
+                                                            (("AAA", "common"), ("AAB", "common"), ("AAN", "note"))])
+    asked = []
+    monkeypatch.setattr(ownership, "_day_closes", lambda tickers, start, end: asked.append(tickers) or {"AAA": [(DAY, 750.0)], "AAB": [(DAY, 0.5)]})
+    got = {(r["name"], *r["notes"]): r["price"] for r in ownership.insider_trades("AAB", TODAY)}
+    assert got == {("Owner 1", "Class A"): 750.0, ("Owner 1", "Class B"): 0.5, ("Owner 3",): 0.5,
+                   ("Owner 2", "Class B", "price in the filing cannot be right"): None}
+    assert asked == [["AAA", "AAB"]]

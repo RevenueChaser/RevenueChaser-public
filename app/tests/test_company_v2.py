@@ -271,7 +271,7 @@ def test_the_insider_trades_are_the_last_12_months_and_say_when_the_filings_were
     monkeypatch.setattr(ops, "latest_good_check", broken)                    # the rows stand without the day they were read
     body = _get("?refresh=1&ticker=" + TICKER)
     assert body["insiders"]["rows"] == got["rows"] and body["insiders"]["as_of"] is None
-    monkeypatch.setattr(read, "insider_transactions", broken)
+    monkeypatch.setattr(read, "company_insider_transactions", broken)
     body = _get("?refresh=1&ticker=" + TICKER)
     assert body["insiders"]["state"] == "unread" and "gone" in body["insiders"]["words"]
     assert {c["state"] for c in body["cards"]} == {"data"}

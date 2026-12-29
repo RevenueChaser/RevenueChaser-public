@@ -16,7 +16,7 @@ for the same alert within ``AGAIN_DAYS``; one that lacked its figures for longer
 The insiders' and the Congress members' trades (``FILINGS``, #3256) are no board's result but filings, so there every filing
 is news, not only a name's first: ``after_ownership_build`` runs once the ownership build has ended well (``core/automations.py``
 ``run_task``). A trade filed on or after the day the alert was set is said once: a message carries the keys of its trades
-(``filed``), so one that leaves the store for a build and comes back is known. ``filings:<condition>`` in ``v2_alerts_true``
+(``filed``; Congress: of its reports), so one that leaves the store for a build and comes back is known. ``filings:<condition>`` in ``v2_alerts_true``
 keeps the tickers of the last ``FILED_DAYS`` days, for the screen only.
 """
 from __future__ import annotations
@@ -27,7 +27,9 @@ import json
 import logging
 import secrets
 import time
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
+from functools import cache
 
 from revenuechaser.core import alert_store, settings_store
 from revenuechaser.core.alert_store import AlertError, AlreadyThere
@@ -149,8 +151,8 @@ def _true_now(alert: dict, states: dict[str, dict]) -> int:
     """How many tickers the alert was true for the last time it was checked."""
     if alert["board"] != FILINGS:
         return len(states.get(alert["id"], {}).get("names", []))
-    of = set(states.get(f"{FILINGS}:{alert['cond']}", {}).get("names", []))
-    return len(of & {alert["ticker"]} if alert["ticker"] else of)
+    of = states.get(f"{FILINGS}:{alert['cond']}", {}).get("names", [])          # a company with two share classes is "GOOG GOOGL"
+    return sum(alert["ticker"] in ("", *name.split()) for name in of)
 
 
 def payload() -> dict:
@@ -216,14 +218,14 @@ def delete(alert_id, *, by: str) -> bool:
 
 
 # ── the board jobs ──
-def _message(alert: dict, names: list[str], day: str, now: float, words: dict[str, str] | None = None) -> dict:
-    """One message for all of ``names``; ``words`` says what each did, for the filings."""
+def _message(alert: dict, names: list[str], day: str, now: float, words: dict[str, str] | None = None, rest: str = "") -> dict:
+    """One message for all of ``names``; for the filings ``words`` says what each did, and ``rest`` where the ones cut off are."""
     board = BOARDS[alert["board"]][0]
     of = f"Data of {day}" if day else ""
     body = {"at": now, "alert": alert["id"], "board": alert["board"], "tickers": names, "note": alert["note"]}
     if len(names) == 1:
         return {**body, "title": f"{names[0]} {phrase(alert)}", "text": ". ".join(filter(None, [board, (words or {}).get(names[0]), of])), "ticker": names[0]}
-    more = f" and {len(names) - NAMES_SHOWN} more" if len(names) > NAMES_SHOWN else ""
+    more = f" and {len(names) - NAMES_SHOWN} more{rest}" if len(names) > NAMES_SHOWN else ""
     each = [f"{n} ({words[n]})" if words else n for n in names[:NAMES_SHOWN]]
     return {**body, "title": f"{len(names)} {'' if words else 'new '}tickers in {board}",
             "text": ". ".join(filter(None, [f"Each {phrase(alert)}: {', '.join(each)}{more}", of]))}
@@ -278,57 +280,66 @@ def after_run(board: str, payload: dict, rows: list[dict] | None, asof: str | No
 
 
 # ── the filings ──
-def _filed(cond: str, today: date) -> dict[str, dict]:
-    """What ``cond`` counts of the last ``FILED_DAYS`` days, by a key that names the filed trade: its ``ticker``, the day it
-    was ``filed``, its ``size`` and its words. The key is short, for the store keeps every message."""
+def _filed(cond: str, today: date, insiders: Callable[[], list[dict]]) -> list[dict]:
+    """The trades of the last ``FILED_DAYS`` days that ``cond`` counts, the largest first: ``ticker``, all the ``tickers`` of
+    its company, the day it was ``filed``, its ``size`` in dollars, its ``words``, and the ``key`` a message remembers it by."""
     from revenuechaser.core import ownership
-    since, out = today - timedelta(days=FILED_DAYS), {}
+    out = []
 
-    def add(trade: tuple, ticker: str, filed: str, size: float, words: str) -> None:
-        out[hashlib.blake2s(repr((ticker, *trade)).encode(), digest_size=8).hexdigest()] = {"ticker": ticker, "filed": filed, "size": size, "words": words}
+    def add(key: tuple, ticker: str, tickers: list[str], filed: str, size: float, words: str) -> None:
+        out.append({"key": hashlib.blake2s(repr(key).encode(), digest_size=8).hexdigest(), "ticker": ticker, "tickers": tickers,
+                    "filed": filed, "size": size, "words": words})
 
     if cond == "congress":
-        from revenuechaser.module_sec_13f.report import congress_view
+        from revenuechaser.module_sec_13f import report
         rows = ownership.congress_reports()        # a year of them: a trade a second report repeats is not news
         if rows is None:
             raise RuntimeError("the Congress reports could not be read")
-        for t in congress_view(rows)["rows"]:
-            if t["filed"] >= since.isoformat():
-                add(tuple(t[k] for k in ("member", "office", "owner", "asset", "type", "traded", "amount")), t["ticker"], t["filed"], 0.0,
+        least = {report._band(r["amount_min"], r["amount_max"], r["amount_range"]): r["amount_min"] or 0.0 for r in rows}
+        since = (today - timedelta(days=FILED_DAYS)).isoformat()
+        for t in report.congress_view(rows)["rows"]:
+            if t["filed"] >= since:            # by report, for one can hold hundreds of trades
+                add((t["url"] or (t["member"], t["office"], t["filed"]),), t["ticker"], [t["ticker"]], t["filed"], least[t["amount"]],
                     f"{t['member'] or 'Name not given'}, {t['type'] or t['type_raw'] or 'trade'} {t['amount']}")
-        return out
-    side = cond.removeprefix("insider_")
-    for t in ownership.insider_trades_filed(since, INSIDER_LEAST, today):
-        if t["side"] == side and not (side == "sale" and "10b5-1 plan" in t["notes"]):
-            add((t["day"], t["name"], *t["notes"]), t["ticker"], t["filed"], t["value"], f"{t['name']}, {side} ${t['value']:,.0f}")
-    return out
+    else:
+        side = cond.removeprefix("insider_")
+        for t in insiders():
+            if t["side"] == side and not (side == "sale" and "10b5-1 plan" in t["notes"]):
+                add((t["ticker"], t["day"], t["name"], *t["notes"]), t["ticker"], t["tickers"], t["filed"], t["value"], f"{t['name']}, {side} ${t['value']:,.0f}")
+    return sorted(out, key=lambda t: (-t["size"], t["ticker"]))
 
 
 def after_ownership_build() -> None:
     """Called once the ownership build has ended well. A condition nobody set an alert on is not read; a fault in one is
     logged and leaves the others their turn, and its trades are news again at the next build."""
-    from revenuechaser.core import calendar
+    from revenuechaser.core import calendar, ownership
     today, now, states, fired = calendar.today_ny(), time.time(), _states(), alert_store.fired()
     live = [a for a in alerts() if a["board"] == FILINGS]
+
+    @cache                                      # buys and sales are one read
+    def insiders() -> list[dict]:
+        return ownership.insider_trades_filed(today - timedelta(days=FILED_DAYS), INSIDER_LEAST, today)
     for cond in sorted({a["cond"] for a in live}):
         key = f"{FILINGS}:{cond}"
         try:
-            filed = _filed(cond, today)
+            filed = _filed(cond, today, insiders)
             for alert in live:
                 if alert["cond"] != cond:
                     continue
                 armed = datetime.fromtimestamp(alert["armed_at"] / 1000, calendar.NY).date().isoformat()
                 said = {k for f in fired if f.get("alert") == alert["id"] for k in f.get("filed") or ()}
-                news = {k: t for k, t in filed.items() if k not in said and t["filed"] >= armed and alert["ticker"] in ("", t["ticker"])}
+                news = [t for t in filed if t["key"] not in said and t["filed"] >= armed and alert["ticker"] in ("", *t["tickers"])]
                 if not news:
                     continue
                 told: dict[str, list[str]] = {}
-                for t in sorted(news.values(), key=lambda t: -t["size"]):
+                for t in news:
                     told.setdefault(t["ticker"], []).append(t["words"])
                 words = {t: w[0] + (f" and {len(w) - 1} more" if len(w) > 1 else "") for t, w in told.items()}
-                body = {**_message(alert, sorted(told), today.isoformat(), now, words), "filed": sorted(news)}
-                alert_store.record(f"{alert['id']}:{int(now * 1000)}", body, by=BY)
-            state = {key: {"names": sorted({t["ticker"] for t in filed.values()})}, f"run:{FILINGS}": {"day": today.isoformat()}}
+                body = _message(alert, list(told), today.isoformat(), now, words, ", all on SEC 13F's Congress tab" if cond == "congress" else "")
+                # Every open screen asks for the messages again and again, so this one carries no more names than it shows.
+                alert_store.record(f"{alert['id']}:{int(now * 1000)}",
+                                   {**body, "tickers": body["tickers"][:NAMES_SHOWN], "filed": sorted({t["key"] for t in news})}, by=BY)
+            state = {key: {"names": sorted({" ".join(t["tickers"]) for t in filed})}, f"run:{FILINGS}": {"day": today.isoformat()}}
             if changed := {k: v for k, v in state.items() if states.get(k) != v}:
                 _keep(changed, by=BY)
         except Exception:       # noqa: BLE001 - the other conditions still have their turn

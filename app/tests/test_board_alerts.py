@@ -226,8 +226,8 @@ def filings(monkeypatch):
     return store, build
 
 
-def insider(ticker, value=600_000.0, side="buy", filed=SET, name="Jane Doe", day=date(2026, 12, 24), notes=()):
-    return {"ticker": ticker, "day": day.isoformat(), "name": name, "side": side, "value": value, "filed": filed.isoformat(), "notes": list(notes)}
+def insider(ticker, value=600_000.0, side="buy", filed=SET, name="Jane Doe", day=date(2026, 12, 24), notes=(), others=()):
+    return {"ticker": ticker, "tickers": sorted([ticker, *others]), "day": day.isoformat(), "name": name, "side": side, "value": value, "filed": filed.isoformat(), "notes": list(notes)}
 
 
 def congress(ticker, filed=SET, report="r1", member="Jane Roe", traded=date(2026, 12, 1), txn="purchase"):
@@ -285,10 +285,10 @@ def test_congress_trades_make_one_message_and_a_repeated_report_none(filings):
     assert len(said()) == 1
 
 
-def test_an_alert_on_one_ticker_is_set_without_asking_and_reads_only_that(filings):
+def test_an_alert_on_one_ticker_is_set_without_asking_and_reads_only_that_company(filings):
     store, build = filings
-    store["insiders"] = [insider("AAA"), insider("BBB")]
-    board_alerts.save(FILINGS, "insider_buy", "bbb", by="avo")
+    store["insiders"] = [insider("AAA"), insider("BBB", others=["BBA"])]
+    board_alerts.save(FILINGS, "insider_buy", "bba", by="avo")
     build(SET)
     assert [t for t, _ in said()] == ["BBB has a new insider buy of $500K or more"]
     assert board_alerts.payload()["boards"][0]["true_now"] == 1
@@ -319,3 +319,29 @@ def test_a_deleted_filing_alert_says_nothing_more(filings):
     store["insiders"] = [insider("AAA")]
     build(SET)
     assert said() == []
+
+
+def test_a_day_of_hundreds_of_congress_trades_names_the_largest_and_says_where_the_rest_are(filings):
+    """22 Dec 2026: 521 tickers in the reports of one day."""
+    store, build = filings
+    alert = board_alerts.save(FILINGS, "congress", by="avo")
+    store["congress"] = [congress(f"N{i:03d}") for i in range(520)] + [
+        {**congress("ZZZ", report="r2", member="John Roe"), "amount_range": "$250,001 - $500,000", "amount_min": 250_001.0, "amount_max": 500_000.0}]
+    build(SET)
+    [message] = alert_store.fired()
+    assert message["title"] == "521 tickers in Insiders and Congress"
+    assert message["text"].startswith("Each has a new Congress trade: ZZZ (John Roe, purchase $250K–500K), N000 (")
+    assert message["text"].endswith(" and 509 more, all on SEC 13F's Congress tab. Data of 2026-12-28")
+    assert message["alert"] == alert["id"] and len(message["tickers"]) == 12 and len(message["filed"]) == 2      # two reports
+    assert board_alerts.payload()["boards"][0]["true_now"] == 521
+
+
+def test_buys_and_sales_are_one_read(filings, monkeypatch):
+    from revenuechaser.core import ownership
+    store, build = filings
+    asked = []
+    monkeypatch.setattr(ownership, "insider_trades_filed", lambda *a: asked.append(a) or [insider("AAA"), insider("SSS", side="sale")])
+    board_alerts.save(FILINGS, "insider_buy", by="avo")
+    board_alerts.save(FILINGS, "insider_sale", by="avo")
+    build(SET)
+    assert len(said()) == 2 and asked == [(date(2026, 12, 14), 500_000, SET)]
