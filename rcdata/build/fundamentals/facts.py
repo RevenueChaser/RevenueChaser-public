@@ -1065,8 +1065,8 @@ def _year_end_debt(rows: list[dict], owed: dict[str, float], gone: dict[str, flo
     real paydown) and 4 too high. From 1.5 to 2 times it was 140 against 59, so that band stays.
 
     **A year** loses its fallback total the same way, but only where the filer cannot have paid that much down
-    (``_paid_down``, #3318): InterGroup's year to June 2026 named one line of credit of 1.8 m, its hotel's mortgages not at
-    all. Counted on 5,885 filers, 29 Dec 2026: 25 years. Without that proof it was 71, real paydowns among them
+    (``_paid_down``, #3318): InterGroup's year to June 2026 names only a mortgage of 1.8 m that was repaid in 2025; the
+    193.2 m it owes stand under tags of its own. Counted on 5,885 filers, 29 Dec 2026: 25 years. Without that proof it was 71, real paydowns among them
     (LightPath 2026, Solaris 2025).
 
     **A yearly total above all the filer owes** (``withheld``, #3187) is not served, and judges the quarters all the same:
