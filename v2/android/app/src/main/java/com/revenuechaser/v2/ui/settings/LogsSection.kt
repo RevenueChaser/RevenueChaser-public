@@ -23,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -121,10 +122,10 @@ fun LogsSection(vm: RcViewModel) {
                     Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    RcChip(logLevel(line), tone = tone)
+                    RcChip(logLevel(line), tone = tone)   // the line itself stays as the log wrote it, days too
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        line, color = c.fg, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        AnnotatedString(line), color = c.fg, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                 }
