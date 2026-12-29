@@ -330,6 +330,17 @@ def test_answers_the_budget_left_unasked_keep_the_session_open_after_the_evening
     assert not oc.done_path(D).exists() and oc.unanswered() == []
 
 
+def test_a_volatility_the_provider_could_not_solve_is_not_stored():
+    """#2993: ThetaData sends 214748.365 and 21474.84 for a contract without a solution; IV30 took them."""
+    row = {"symbol": "AAA", "expiration": EXP, "right": "CALL", "delta": "0.4", "gamma": "0.02", "bid": "0", "ask": "0"}
+    ivs = {100.0: "214748.365", 105.0: "21474.84", 110.0: "4.9"}
+    answers = {"greeks": [{**row, "strike": f"{k}", "implied_vol": iv} for k, iv in ivs.items()]}
+    rows = oc.root_rows(D, "AAA", answers, datetime(2026, 12, 9, 16, 0, tzinfo=calendar.NY), {}, close=100.0)
+    assert {r["strike"]: (r["iv"], r["gamma"], r["td_iv"], r["greek_source"]) for r in rows} == {
+        100.0: (None, None, None, None), 105.0: (None, None, None, None), 110.0: (4.9, 0.02, 4.9, "thetadata")}
+    assert oc.atm_iv(rows) == 4.9
+
+
 def test_an_earlier_day_quote_has_no_quote_at():
     prov = {"source": "thetadata", "source_as_of": D, "fetched_at": 1.0, "run_id": "r", "observed": True}
     old = {k: v.replace(f"{D.isoformat()}T15:59:58", "2026-12-08T15:59:58") for k, v in ANSWERS["AAA"].items()}
@@ -719,6 +730,101 @@ def test_late_answers_of_a_typed_session_type_those_roots_alone(monkeypatch):
         assert {r["ticker"] for r in now} - {r["ticker"] for r in rows} == {"CCC"}, table
     typed = base.read_raw_json(oc.typed_path(D))
     assert typed["late"] == 2 and typed["iv"] == len(before["iv_daily"]) + 1
+
+
+def _strikes(*strikes: float) -> set[tuple]:
+    return {(EXP, k, right) for k in strikes for right in "CP"}
+
+
+GRID = [k + 0.83 for k in range(20, 32)]
+
+
+def test_open_interest_on_the_strikes_before_a_payout_moves_to_the_sessions_own():
+    """#3211: the evening before a payout of 0.17 the strikes were 0.17 higher, and D's open interest still has them."""
+    ours = _strikes(*GRID)
+    ois = {(e, round(k + 0.17, 3), r): (k, r) for e, k, r in ours}
+    assert oc.on_own_strikes(ours, ois) == {(e, k, r): (k, r) for e, k, r in ours}
+
+
+def test_a_round_payout_gives_no_contract_its_neighbours_open_interest():
+    ours = _strikes(5, 10, 20, 25, 40, 45, 60, 65, 80, 85)               # half of them find a wrong row as it is
+    ois = {(e, k + 5.0, r): (k, r) for e, k, r in ours}
+    assert oc.on_own_strikes(ours, ois) == {(e, k, r): (k, r) for e, k, r in ours}
+
+
+def test_an_amount_that_leaves_one_contract_out_matches_none():
+    ours = _strikes(*GRID)
+    ois = {(e, round(k + 0.17, 3), r): 1 for e, k, r in ours}
+    ois.pop((EXP, 24.0, "C"))
+    assert oc.on_own_strikes(ours, ois) == {}
+
+
+def test_new_contracts_on_a_round_payout_day_leave_the_root_empty_not_with_a_neighbours_value():
+    ours = _strikes(10, 10.5, 11, 11.5, 12, *range(13, 21), 22, 24, 26, 28, 30, 35, 40)
+    ois = {(e, k + 0.5, r): 1 for e, k, r in ours}
+    new = {("2027-02-19", k, r) for k in (10.0, 15.0, 20.0) for r in "CP"}         # first listed on the payout day
+    assert oc.on_own_strikes(ours | new, ois) == {}
+
+
+def test_a_payout_as_large_as_the_strike_step_is_seen_by_its_one_to_one_pairs():
+    ours = _strikes(*range(20, 60))
+    ois = {(e, k + 1.0, r): (k, r) for e, k, r in ours}
+    assert oc.on_own_strikes(ours, ois) == {(e, k, r): (k, r) for e, k, r in ours}
+    new = {("2027-02-19", 20.0, right) for right in "CP"}
+    assert oc.on_own_strikes(ours | new, ois) == {}, "a contract listed that day: no longer one to one, so empty"
+    few = _strikes(*range(5, 14))
+    assert oc.on_own_strikes(few, {(e, k + 1.0, r): 1 for e, k, r in few}) == {}, "too few to prove it"
+
+
+def test_an_ordinary_day_keeps_its_rows():
+    ois = dict.fromkeys(_strikes(*GRID), 1)
+    assert oc.on_own_strikes(_strikes(*GRID), ois) is ois
+    assert oc.on_own_strikes(_strikes(*GRID, 40.83, 41.83), ois) is ois, "new strikes above"
+    both = {**ois, **dict.fromkeys(_strikes(*(round(k + 0.17, 3) for k in GRID)), 1)}
+    assert oc.on_own_strikes(_strikes(*GRID, 50), both) is both, "the day after a payout the file has both strikes"
+    assert oc.on_own_strikes(_strikes(*(k + 50 for k in GRID)), ois) is ois, "a payout moves strikes down only"
+
+
+def test_a_market_root_types_the_open_interest_of_the_strikes_before_its_payout():
+    s = D.isoformat()
+    line = '"{}","{}",{:.3f},"{}",{}\n'
+    both = [(k, right) for k in GRID for right in ("CALL", "PUT")]
+    rest = f"{s}T17:20:00.375,{s}T00:00:00.000,2,3,2,2.5,15,4,3,22,2.40,50,4,22,2.60,50"
+    base.write_raw(far.answer_path(D, "eod"), (EOD + "".join(
+        line.format(root, EXP, k, right, rest) for root in ("BBB", "CCC") for k, right in both)).encode())
+    base.write_raw(far.answer_path(D, "oi"), (OI + "".join(   # AAA has no end-of-day row, CCC no open interest
+        line.format(root, EXP, k + 0.17, right, f"{s}T06:30:01.000,{k:.0f}")
+        for root in ("AAA", "BBB") for k, right in both)).encode())
+    cut = datetime(2026, 12, 9, 16, 0, tzinfo=calendar.NY)
+    rows = {root: oc.root_rows(D, root, answers, cut, {}, close=25.0) for root, answers in oc.far_answers(D)}
+    assert set(rows) == {"BBB", "CCC"}
+    assert {(r["strike"], r["open_interest"]) for r in rows["BBB"]} == {(k, int(f"{k:.0f}")) for k in GRID}
+    assert len(rows["BBB"]) == 24 and all(r["open_interest"] is None for r in rows["CCC"])
+
+
+def _oi_file(rows: dict[str, dict[float, int]]) -> None:
+    s = D.isoformat()
+    base.write_raw(far.answer_path(D, "oi"), (OI + "".join(
+        f'"{root}","{EXP}",{k:.3f},"CALL",{s}T06:30:01.000,{n}\n' for root, by in rows.items() for k, n in by.items())).encode())
+
+
+def test_a_root_that_carries_its_renamed_contracts_open_interest_is_found():
+    old = {85.0: 9, 90.0: 500, 95.0: 40, 100.0: 77, 105.0: 12, 110.0: 0}
+    _oi_file({"BBB": old, "BBB1": {**old, 105.0: 13},                    # a day's trades in one contract of the renamed root
+              "CCC": {**old, 85.0: 1, 90.0: 2}, "CCC1": old,                 # two of five differ: its own
+              "GGG": old, "GGG1": {85.0: 3}, "GGG2": old,                    # its second split
+              "EEE": old, "FFF": {100.0: 1, 105.0: 0}, "FFF1": {100.0: 1, 105.0: 0}})        # one equal row is chance
+    assert oc.renamed_roots(D) == {"BBB", "GGG"}
+    base.write_raw(far.answer_path(D, "oi"), b"")
+    assert oc.renamed_roots(D) == set()
+
+
+def test_the_typed_session_leaves_a_renamed_roots_open_interest_empty():
+    old = dict.fromkeys((90.0, 95.0, 100.0, 105.0, 110.0), 77)
+    _oi_file({"AAA": old, "BBB": old, "BBB1": old})
+    with _ctx(_handler()[0]) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    assert _liquidity(D)["BBB"][0]["call_open_interest"] is None and _liquidity(D)["BBB"][0]["call_volume"] == 15
 
 
 def test_a_late_open_interest_that_comes_after_its_end_of_day_answer_is_typed(monkeypatch):

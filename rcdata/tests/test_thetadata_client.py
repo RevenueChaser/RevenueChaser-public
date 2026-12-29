@@ -202,3 +202,11 @@ def test_right_and_ny_time():
     assert t.utcoffset().total_seconds() == -5 * 3600
     with pytest.raises(base.SourceError):
         thetadata.ny_time(datetime(2026, 12, 8, 21).isoformat() + "+00:00")
+
+
+def test_a_stored_answer_is_read_as_a_live_one_and_a_number_it_does_not_have_is_none(tmp_path):
+    """#2244 xs2-40-I2: one reader and one number rule for every ThetaData dataset."""
+    path = base.write_raw(tmp_path / "a.csv.gz", b'symbol,close\n"AAA",1.5\n,\n')
+    assert thetadata.stored_rows(path) == [{"symbol": "AAA", "close": "1.5"}]
+    assert thetadata.stored_rows(base.write_raw(tmp_path / "b.csv.gz", b"")) == thetadata.stored_rows(tmp_path / "none.csv.gz") == []
+    assert [thetadata.positive(v) for v in ("1.5", "0", "-1", "nan", "", None)] == [1.5, None, None, None, None, None]

@@ -26,7 +26,8 @@ contract of the list is read. guess: ``SNAP_UNTIL`` is before IBKR resets the da
 ``opened_share = oi_change / volume``, ``out_of_range`` when ``|oi_change| > volume``, and the roll flag of
 ``uw_far_contracts`` (same rule, same thresholds). ``oi_status``: ``matched`` once the next session's snapshot holds
 the contract's open interest; ``missing`` when that snapshot is done without it; ``stale`` when the next session's
-evening passed without reading it; ``pending`` before. Every row is stamped with D and source ``ibkr``. IBKR gives no
+evening passed without reading it, or when D itself has no open interest of the contract (``open_interest`` NULL: the
+LEAPS board says so, #3063); ``pending`` before. Every row is stamped with D and source ``ibkr``. IBKR gives no
 premium, side or multi-leg split, so those columns stay NULL.
 """
 from __future__ import annotations

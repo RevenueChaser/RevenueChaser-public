@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ANY, columnsOf, HOME, listed, placeFrom, placeToSearch, placeToView, sortOf, type Contract, type Place, type Session } from './data';
+import { ANY, columnsOf, HOME, listed, placeFrom, placeToSearch, placeToView, sortOf, whyOf, type Contract, type Place, type Session } from './data';
 import sample from './leaps.sample.json';
 
 const d = sample.newest as Session;
@@ -49,6 +49,13 @@ describe('the count strip and the empty sentences (LE5, LE7)', () => {
     expect(at({ product: 'index' }).strip.at(-1)?.warn).toBe(false);
     expect(strip({ tab: 'Prints', floor: 100_000 }, uw)).toEqual(['3 prints', '2 names']);
     expect(strip({ tab: 'Prints' }, uw)).toEqual(['2 prints', '2 names']);
+  });
+
+  it('a contract without open interest that day has its own count and reason, and no warning (#3063)', () => {
+    const none = { ...d, rows: (d.rows as Contract[]).map((r) => (r.st === 'stale' ? { ...r, oi: null } : r)) };
+    expect(strip({}, none).slice(-3)).toEqual(['1 waiting for open interest', '1 without open interest that day', '1 stale or missing']);
+    const why = whyOf(none.rows.find((r) => r.st === 'stale') as Contract, none.source);
+    expect(why).toEqual({ short: 'No open interest that day', long: 'No open interest for this day from the provider, so no share is shown.', warn: false });
   });
 
   it('says why a list is empty, as v1 does', () => {
