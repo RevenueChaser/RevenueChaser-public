@@ -170,7 +170,7 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
     // Calls above and puts below share one scale, and so do gains and losses per strike, so that zero is the middle line.
     val far = if (p.across?.mirrored == true || p.across != null && p.bars && known.min() < 0) known.maxOf(::abs).takeIf { it > 0 } ?: 1.0 else null
     // Points at the edge of the drawing would be cut in half.
-    val room = if (p.points.isEmpty()) flat else maxOf(flat, (known.max() - known.min()) * 0.05)
+    val room = if (p.points.isEmpty() && p.wedges.isEmpty()) flat else maxOf(flat, (known.max() - known.min()) * 0.05)
     val low = if (far != null) -far else if (p.bars || p.top != null) minOf(0.0, known.min()) else known.min() - room
     val high = far ?: p.top ?: if (!p.bars) known.max() + room else maxOf(0.0, known.max()).takeIf { it > low } ?: 1.0
     val about = "${p.title}, ${p.labels.first()} to ${p.labels.last()}" + if (newest) ", newest ${figures(null)}" else ""
@@ -199,6 +199,7 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
                 fun top(v: Double) = (size.height * (1 - (v - low) / (high - low))).toFloat()
                 if (name in p.levels) values.forEachIndexed { at, v -> if (v != null) drawLine(colors[i % colors.size], Offset(xs[at] - 7.dp.toPx(), top(v)), Offset(xs[at] + 7.dp.toPx(), top(v)), 2.5.dp.toPx()) }
                 else if (name in p.points) values.forEachIndexed { at, v -> if (v != null) drawCircle(colors[i % colors.size], 2.5.dp.toPx(), Offset(xs[at], top(v))) }
+                else if (name in p.wedges) values.forEachIndexed { at, v -> if (v != null) wedge(Offset(xs[at], top(v)), p.wedges.getValue(name), colors[i % colors.size]) }
                 else if (name in p.dashed) dashedLine(values, xs, colors[i % colors.size], ::top)
                 else series(values, xs, colors[i % colors.size], p.bars, p.partialFrom, low, high, if (beside == 1) 0 else i, beside, p.joined, parted = p.dashed.isNotEmpty())
             }
@@ -249,6 +250,12 @@ private fun DrawScope.band(b: F13Band, xs: List<Float>, color: Color, low: Doubl
         at.asReversed().forEach { lineTo(xs[it], y(b.low[it]!!)) }
         close()
     }, color)
+}
+
+private fun DrawScope.wedge(tip: Offset, up: Boolean, color: Color) {
+    val wide = 4.5.dp.toPx()
+    val base = tip.y + (if (up) 8 else -8).dp.toPx()
+    drawPath(Path().apply { moveTo(tip.x, tip.y); lineTo(tip.x - wide, base); lineTo(tip.x + wide, base); close() }, color)
 }
 
 /** One path, not a line per step: a dash that starts anew at every close point looks solid. */
