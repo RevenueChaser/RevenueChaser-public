@@ -1,3 +1,4 @@
+/** @vitest-environment jsdom */
 /** #3290: the Data sources page says what the run counted, and says "not tested" where it counted nothing. */
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
