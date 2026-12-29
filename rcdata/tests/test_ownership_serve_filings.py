@@ -532,6 +532,29 @@ def test_a_price_that_only_rose_is_no_split(monkeypatch, http_mock):
     assert not any(k.endswith("_row_replaced") for k, _ in _issues())
 
 
+def test_one_holder_who_was_there_before_is_no_split(monkeypatch, http_mock):
+    """#3171: 7 held 100 MSFT and writes 1,000 at the value of 100; every other filer is new this quarter. Its own step of
+    ten is not a split of the share, so its count of the quarter before still says that the 1,000 is wrong."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+    for n, (day, period, filers, odd) in enumerate([
+            ("2026-08-10", "06-30-2026", (1, 2, 3, 7), {}),
+            ("2026-10-27", "09-30-2026", (4, 5, 6, 7, 8), {7: (40_000, 1_000)})]):
+        e.add_day(day, [_f(f"00020000{i:02d}-26-{20 * n + i:06d}", 2000000 + i, day,
+                           [_h("ISSUER 594918104", "594918104", *odd.get(i, (40_000, 100))), *_book()[1:]], period=period)
+                        for i in filers])
+    e.install(http_mock)
+    for day in ("2026-08-10", "2026-10-27"):
+        _thirteen_f(mode="backfill", **{"from": day, "to": day})
+    _serve()
+    assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT' AND period = ?", Q3) == [
+        (500.0, 200_000.0)]
+    assert {(k, key.split("|")[0]) for k, key in _issues() if k.endswith("_row_replaced")} == {
+        ("share_row_replaced", "2000007")}
+
+
 def test_a_price_set_by_filers_who_wrote_dollars_too_early_is_taken_again(monkeypatch, http_mock):
     """#2850, live MS-PG 2019 Q4: the few holders of a small preferred all wrote dollars while the rule said thousands,
     so its price stood at $25,000 for $25 and their lines were priced up to it."""
