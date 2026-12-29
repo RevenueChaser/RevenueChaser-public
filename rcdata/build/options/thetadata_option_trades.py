@@ -1,5 +1,5 @@
-"""``thetadata/option_trades``: every evening, every option trade of SPX and the served names with the bid and ask at
-the trade, from the local ThetaData Terminal (ThetaData plan v3.2 step 4b, #2018).
+"""``thetadata/option_trades``: every morning, the last session's every option trade of SPX and the served names with
+the bid and ask at the trade, from the local ThetaData Terminal (ThetaData plan v3.2 step 4b, #2018).
 
 **Names** (avo's D3a, "A"): SPX (roots SPX and SPXW), the option watch list, and the names with a report from the
 session to 28 days after it; the first pass writes them down, and later passes of the session ask those. The 30 days
@@ -11,11 +11,12 @@ time of the end-of-day report: the default window ends at 16:00 and leaves out t
 index option's evening session, from 20:15, counts for the next day (so SPX lacks the evening before: 1.2 % of SPXW's
 volume on 23 Dec 2026). An answer refused as too large (570) is asked again in halves of the window. A 472 is a name
 that did not trade only where the evening chain's end-of-day report shows no volume either; else, and always for SPX, it
-is no answer yet. Asked from 17:20 New York on the session to midnight, and what is still missing from 06:00 the next
-day on: just after midnight the Terminal may answer 472 for the day before, so an answer that comes after midnight is
-thrown away. A session is typed once every root answered; from the next session's evening on, a few that fail once more
-are given up and named in a build issue, but only when the Terminal answers for another root of that session. A name
-with a root given up gets no rows for the session, not a part of them.
+is no answer yet. Asked from 06:00 New York the day after: for the current day the Terminal ignores ``exclusive`` and
+gives a quote of the trade's own millisecond, which may be from after the trade (28 Dec 2026, the first five minutes of
+KO, AMD, AAPL, SPY and SPXW: asked again the next morning, 3 to 12 % of the trades changed side), and just after
+midnight it may answer 472 for the day before. A session is typed once every root answered; from the next session's
+evening on, a few that fail once more are given up and named in a build issue, but only when the Terminal answers for
+another root of that session. A name with a root given up gets no rows for the session, not a part of them.
 
 **Raw** is the only copy of every trade asked: ``raw/thetadata/option_trades/<D>/<ROOT>.csv.gz``. Parquet, both served:
 
@@ -63,7 +64,7 @@ PATH = "option/history/trade_quote"
 INDEX_ROOTS = {"SPX": "SPX", "SPXW": "SPX"}
 KEPT = 50                               # as UW's flow-recent kept
 SMALL_SIZE = 10                         # contracts: the small-lot cut of Earnings Radar's R8 and R5
-RESUME_FROM = dtime(6, 0)               # New York, the day after
+ASK_FROM = dtime(6, 0)                  # New York, the day after
 DAY_END_MS = (17 * 60 + 15) * 60_000        # 17:15 New York; an index option's evening session counts for the next day
 SPLIT_MIN_MS = 15 * 60 * 1000           # a window this short that is still too large fails
 #: At most this many roots that never answered are given up (``given_up_from``); more keep the session open.
@@ -94,10 +95,8 @@ def typed_path(session: date) -> Path:
     return session_root(session) / "typed.json.gz"
 
 
-def may_ask(session: date, now: datetime | None = None) -> bool:
-    now = now or calendar.now_ny()
-    return chain.evening_open(session, now) or (
-        now >= datetime.combine(session + timedelta(days=1), RESUME_FROM, tzinfo=calendar.NY))
+def may_ask(session: date) -> bool:
+    return calendar.now_ny() >= datetime.combine(session + timedelta(days=1), ASK_FROM, tzinfo=calendar.NY)
 
 
 def given_up_from(session: date) -> datetime:
@@ -229,10 +228,12 @@ class ThetaDataOptionTrades:
     providers = (PROVIDER,)
     tables = OWNED
     starts_by_hand = True
-    long_read = True                  # minutes of calls an evening: a pass stages it under its own fetch lock
+    long_read = True                  # minutes of calls a session: a pass stages it under its own fetch lock
 
     def default_as_of(self) -> date:
-        return calendar.latest_complete_session()
+        """The newest session that may be asked now (:func:`may_ask`)."""
+        day = (calendar.now_ny() - timedelta(hours=ASK_FROM.hour)).date()
+        return calendar.previous_trading_day(day - timedelta(days=1))
 
     # ── fetch ──
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
@@ -285,8 +286,7 @@ class ThetaDataOptionTrades:
         """Ask ``session``'s missing roots; done when every one answered (or few never did, see :func:`given_up_from`)."""
         state = self._state(ctx)
         if not may_ask(session):
-            state["stopped"] = (f"{session}: nothing asked before {chain.READ_FROM:%H:%M} or from midnight to "
-                                f"{RESUME_FROM:%H:%M} New York")
+            state["stopped"] = f"{session}: nothing asked before {ASK_FROM:%H:%M} New York the day after"
             return
         if not self._plan(session):
             state["stopped"] = f"{session}: waits for {chain.NAME}'s list of the session"
@@ -296,14 +296,10 @@ class ThetaDataOptionTrades:
         ctx.http                                                            # made once, before the workers
 
         def one(root: str) -> str | None:
-            if not may_ask(session):
-                return "the evening ended"
             try:
                 body = ask(ctx, root, session)
             except base.SourceError as e:          # ProviderStop is no SourceError: it stops the pass
                 return str(e)
-            if not may_ask(session):               # midnight passed while it was asked: a 472 may be no answer
-                return "the evening ended"
             if not _has_trades(body) and traded(session, root):
                 return chain.NO_ANSWER
             base.write_raw(answer_path(session, root), body)
@@ -319,7 +315,7 @@ class ThetaDataOptionTrades:
             if 0 < len(errors) <= UNANSWERED_MAX:
                 errors = thetadata.ask_again(ctx, one, errors)
             keep_open = errors and (len(errors) > UNANSWERED_MAX or calendar.now_ny() < given_up_from(session)
-                                    or not may_ask(session) or not answers(ctx, session))
+                                    or not answers(ctx, session))
         finally:
             ctx.count = count
         if keep_open:

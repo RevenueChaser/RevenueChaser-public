@@ -2384,10 +2384,10 @@ stay served:
   else ThetaData's `underlying_price`. History from 2016 by `backfill` (seeded from the 14 Dec 2026 pull). Parquet
   `thetadata_vix_chain` and `vix_chain_expiry_strike` (the SPX table's columns) under `parquet/thetadata/vix_chain/`;
   `vix_chain_expiry_strike` is served (options 8). The rule is the module doc of `rcdata/build/options/thetadata_vix_chain.py`.
-- `thetadata/option_trades` (#2018, plan v3.2 step 4b): from 17:20 New York on session D, every option trade of SPX,
+- `thetadata/option_trades` (#2018, plan v3.2 step 4b): from 06:00 New York the day after session D, every option trade of SPX,
   the option watch list and the names reporting in the next 28 days, with the bid and ask at the trade: one
-  `trade_quote` call a root (about 280), midnight to 17:15. It waits for `thetadata/option_chain`'s list of the session; what is
-  missing at midnight is asked from 06:00 New York the next day on. The raw answers under
+  `trade_quote` call a root (about 280), midnight to 17:15. It waits for `thetadata/option_chain`'s list of the session.
+  Not the same evening: for the current day the Terminal gives quotes that may be from after the trade. The raw answers under
   `raw/thetadata/option_trades/<D>/` are the only copy of the whole tape; Parquet `option_print` and
   `option_flow_daily` under `parquet/thetadata/option_trades/`. The rule is the module doc of
   `rcdata/build/options/thetadata_option_trades.py`.
