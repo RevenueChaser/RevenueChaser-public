@@ -170,7 +170,7 @@ export const emptiesText = (showing: boolean, n: number) => (showing ? 'Hide row
 export type Cell = [text: string, value: number | null, tone: string, title?: string];
 /** v1's payload row in full: ticker, name, sector, cells, breaks, whether it wears the mark. */
 export type FullRow = [string, string, string, Cell[], Array<[quarter: string, lines: Array<[string, string[]]>]>, boolean];
-export type Series = { labels: string[]; shares: number[]; price: Array<number | null> | null; value: number[]; holders: number[] };
+export type Series = { labels: string[]; shares: number[]; price: Array<number | null> | null; value: Array<number | null>; holders: number[] };
 /** One marked quarter's corrected lines, in the server's words: `[filer, as filed, "shares" or "value", as used]`. */
 export type Corrected = { title: string; note: string; rows: Array<[filer: string, filed: string, of: string, used: string]> };
 export type Detail = { row: FullRow; series: Series; corrected?: Corrected[] };

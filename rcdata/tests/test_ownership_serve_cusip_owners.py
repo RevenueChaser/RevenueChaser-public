@@ -115,6 +115,8 @@ def test_a_renamed_company_has_its_whole_history_under_its_newest_symbol(store):
     assert names(renamed="WFC") == [(*june, "VAYL")]
     # another company had the symbol in the June quarter, and gave it up before 888001 took it
     assert names(("999999", "01", "VAYLQ", date(2020, 1, 1), date(2026, 7, 15))) == [(*june, "VAYL"), (*sept, "VAYLQ")]
+    # another company has it from later in the span: the June quarter would join the two
+    assert names(("999999", "01", "VAYLQ", date(2026, 9, 1))) == [(*june, "VAYL")]
     # a sister line of the company has it in the June quarter, or gets the same newest symbol
     assert names(("888001", "02", "VAYLQ", date(2020, 1, 1), date(2026, 7, 1))) == [
         (*june, "VAYL"), (*sister, "VAYLQ"), (*sept, "VAYLQ")]
