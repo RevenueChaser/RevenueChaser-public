@@ -5,6 +5,8 @@ the others are made up.
 """
 from __future__ import annotations
 
+import pytest
+
 from revenuechaser.core.tests.test_sec_edgar_corrected_quarters_3140 import YEAR, _f, _served, _ten_qs
 
 NINE_MONTHS = ("2025-01-01", "2025-09-30")
@@ -29,5 +31,17 @@ def test_a_year_whose_nine_months_a_later_10q_recasts_stays():
     assert _served(Revenues=[*QUARTERS, NINE, YEAR_10K, YEAR_8K, recast])[3] == 311.0
 
 
+@pytest.mark.parametrize("filed", ["2026-03-01", "2026-03-25"])
+def test_a_year_recast_after_its_nine_months_stays(filed):
+    """Host Hotels' 8-K of December 2010 follows its 10-Q; a correction can come before the 8-K or on its day."""
+    recast = _f(NINE_MONTHS, 800.0, filed, "10-Q/A", "Q3")
+    assert _served(Revenues=[*QUARTERS, NINE, YEAR_10K, YEAR_8K, recast])[3] == 311.0
+
+
 def test_an_8ks_year_stands_where_no_annual_report_has_one():
     assert _served(Revenues=[*QUARTERS, NINE, YEAR_8K])[3] == 627.307
+
+
+def test_the_partners_year_does_not_stand_beside_a_small_correction_of_the_nine_months():
+    corrected = _f(NINE_MONTHS, 470.0, "2026-11-04", fp="Q3")
+    assert _served(Revenues=[*QUARTERS, NINE, YEAR_10K, _f(YEAR, 24.0, "2026-03-25", "8-K", "FY"), corrected])[3] > 100

@@ -27,6 +27,23 @@ def test_a_longer_span_says_which_figure_is_the_quarters():
     assert _served(Revenues=rows + _later((ENDS[2], 95.0)))[THIRD] == 120.0
 
 
+def test_a_figure_of_a_quarter_after_that_report_proves_nothing():
+    rows = _ten_qs((100.0, 110.0, 120.0)) + [_f(("2028-01-01", "2028-03-31"), 95.0, "2028-05-08")]
+    assert _served(Revenues=rows + _later((ENDS[2], 95.0)))[THIRD] == 95.0
+
+
+def test_the_figure_of_another_quarter_as_a_note_rounds_it_is_not_the_old_quarters():
+    """Commercial Metals' 10-Q of November 2024 has the 8,059,000 of the year before as 8.1 m, dated 2022."""
+    rows = _ten_qs((15.0e6, 16.9e6, 16.675e6)) + [_f(Q1_26, 8.059e6, "2026-05-04")]
+    assert _served(Revenues=rows + _later((ENDS[2], 8.1e6)))[THIRD] == 16.675e6
+
+
+def test_what_two_cumulative_figures_leave_for_that_reports_quarter_is_not_the_old_quarters():
+    """Forestar's 10-Q of March 2026 dates its own 1.9 m to December: 5.0 m for the half year less the 3.1 m of before."""
+    rows = _ten_qs((3.1e6,)) + [_f(("2025-01-01", "2025-06-30"), 5.0e6, "2025-08-05", fp="Q2"), _f(ENDS[0], 1.9e6, "2025-08-05", fp="Q2")]
+    assert _served(Revenues=rows)[:2] == [3.1e6, 1.9e6]
+
+
 def test_without_a_proof_the_newest_figure_stays():
     rows = _ten_qs((100.0, 110.0, 120.0))
     assert _served(Revenues=rows + _later((ENDS[2], 95.0)))[THIRD] == 95.0

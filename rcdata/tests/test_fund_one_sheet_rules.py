@@ -557,6 +557,13 @@ def test_a_shops_gross_profit_on_its_sales_alone_proves_nothing_against_its_tota
     assert _revenue({**tags, "GrossProfit": [_year(2_500, 2025)], "CostOfRevenue": [_year(3_983, 2025)]})["2025"] == 6_590
 
 
+def test_the_fees_of_a_hotel_company_are_not_its_revenue_3213():
+    # 5,000 of fees beside 20,000 of costs its hotels pay back; its operating expenses leave those costs out.
+    tags = {"Revenues": [_year(24_000, 2024), _year(25_000, 2025)], CONTRACT: [_year(5_000, 2025)]}
+    lines = {"GrossProfit": 5_000, "CostOfRevenue": 20_000, "OperatingIncomeLoss": 2_000, "OperatingExpenses": 3_000}
+    assert _revenue({**tags, **{t: [_year(v, 2025)] for t, v in lines.items()}})["2025"] == 25_000
+
+
 def test_a_tax_that_makes_the_other_tag_larger_is_no_proof_3213():
     # PriceSmart: only its years have the larger figure under this tag, so the last quarter would be mixed.
     got = _by_period({CONTRACT: PART, WITH_TAX: [_year(15_107, 2023)], "GrossProfit": [_year(5_107, 2023)],
