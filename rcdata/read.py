@@ -2334,19 +2334,21 @@ DATASET_OF_TABLE.update({**{t: "uw/option_list" for t in ("option_eod", "option_
                          "option_expiry_liquidity": "alpaca/option_chain",
                          "option_quote": "alpaca/option_chain",
                          "spx_chain_expiry_strike": "thetadata/spx_chain",
-                         "vix_chain_expiry_strike": "thetadata/vix_chain"})
+                         "vix_chain_expiry_strike": "thetadata/vix_chain",
+                         "option_flow_daily": "thetadata/option_trades"})
 KIND_OF_TABLE.update({t: "options" for t in ("option_eod", "option_strike", "option_expiry", "option_daily",
                                              "option_print", "iv_daily", "option_screener_daily", "er_options",
                                              "option_far_print", "earnings_tape", "option_far_contract",
                                              "option_expiry_liquidity", "option_quote", "spx_chain_expiry_strike",
-                                             "vix_chain_expiry_strike")})
+                                             "vix_chain_expiry_strike", "option_flow_daily")})
 # Rows a table shares between datasets: the earnings set (``set_name`` earnings) is uw/option_screener's, the IBKR
 # year of ``iv_daily`` (``source`` ibkr) is ibkr/iv_history's, a row the ThetaData chain derived (``source`` thetadata,
 # #2017/#2019) is thetadata/option_chain's. Their ``status`` is that dataset's newest check; the last match wins.
 # The ThetaData entry holds for the derived tables only: ``iv_daily`` also has thetadata/iv_history's thetadata rows.
 _DERIVED = ("option_eod", "option_strike", "option_expiry", "option_daily", "er_options")
 _SHARED_STATUS = (("set_name", "earnings", "uw/option_screener", None), ("source", "ibkr", "ibkr/iv_history", None),
-                  ("source", "thetadata", "thetadata/option_chain", _DERIVED))
+                  ("source", "thetadata", "thetadata/option_chain", _DERIVED),
+                  ("source", "thetadata", "thetadata/option_trades", ("option_print",)))
 
 
 def _ticker_list(tickers: Iterable[str] | str) -> list[str]:
@@ -2498,14 +2500,32 @@ def option_daily(tickers: Iterable[str] | str, start=None, end=None) -> list[dic
 
 def option_prints(ticker: str, session_date, set_name: str | None = None) -> list[dict]:
     """``option_print``: the last 50 prints of one name and session, newest first, with ``side`` (ask, bid, mid or
-    NULL) and ``package``; of either set when ``set_name`` is None."""
+    NULL) and ``package``; of either set when ``set_name`` is None. ``set_name="big"``: the session's 50 largest by
+    premium instead (ThetaData's sessions only)."""
     t = str(ticker).strip().upper()
     sql = "SELECT * FROM option_print WHERE ticker = ? AND session_date = ?"
     params: list = [t, _day(session_date)]
     if set_name is not None:
         sql += " AND set_name = ?"
         params.append(set_name)
+    else:
+        sql += " AND set_name <> 'big'"
     return _option_rows("option_print", sql + " ORDER BY executed_at DESC, print_id", params)
+
+
+def option_flow(tickers: Iterable[str] | str, start=None, end=None) -> list[dict]:
+    """``option_flow_daily`` (options 10, #2018): the day's option volume and premium of each name by side, by ticker
+    and session. A file built before options 10 has no such table: that reads as no rows, not an error."""
+    names = [tickers] if isinstance(tickers, str) else list(tickers)
+    sql = "SELECT * FROM option_flow_daily WHERE ticker IN (SELECT unnest(?::TEXT[]))"
+    params: list = [[str(t).strip().upper() for t in names]]
+    if start is not None:
+        sql += " AND session_date >= ?"
+        params.append(_day(start))
+    if end is not None:
+        sql += " AND session_date <= ?"
+        params.append(_day(end))
+    return _rows("option_flow_daily", sql + " ORDER BY ticker, session_date", params, missing_table_ok=True)
 
 
 def iv_history(tickers: Iterable[str] | str, start=None, end=None, days: int | None = 30,

@@ -36,10 +36,12 @@ THETADATA_SPX_CHAIN_SOURCE = "thetadata/spx_chain"  # the same table from ThetaD
 THETADATA_VIX_CHAIN_SOURCE = "thetadata/vix_chain"  # the VIX/VIXW chain (thetadata_vix_chain.py, options 8)
 THETADATA_FAR_CONTRACT_SOURCE = "thetadata/far_contracts"  # thetadata_far_contracts.py
 THETADATA_OPTION_CHAIN_SOURCE = "thetadata/option_chain"  # thetadata_option_chain.py (plan v3.2 step 2)
+THETADATA_OPTION_TRADES_SOURCE = "thetadata/option_trades"  # thetadata_option_trades.py (plan v3.2 step 4b, #2018)
 THETADATA_IV_SOURCE = "thetadata/iv_history"          # thetadata_iv_history.py: the year before the chain (#2019)
 # #2017/#2019: the frozen UW tables also take the typed ThetaData chain's derived rows (chain_derived.py), owner
 # ThetaData where it has a session, before UW's history.
 SET_LIST, SET_EARNINGS = "list", "earnings"
+SET_BIG = "big"      # option_print only: the largest trades of the session, whichever set the name is in
 # option_eod serves this many sessions (the plan's "last 30 sessions"); its Parquet keeps them all.
 EOD_SESSIONS = 30
 # option_expiry_liquidity serves this many sessions: the Earnings Radar gate reads only the newest one.
@@ -176,7 +178,20 @@ OPTION_PRINT = Table(
     + [("exchange", "TEXT"), ("tags", "VARCHAR[]"), ("report_flags", "VARCHAR[]"),
        ("upstream_condition_detail", "TEXT"), ("canceled", "BOOLEAN"), ("side", "TEXT"), ("package", "BOOLEAN")]
     + PROVENANCE,
-    ("session_date", "ticker", "set_name", "print_id"), (LIST_SOURCE, SCREENER_SOURCE))
+    ("session_date", "ticker", "set_name", "print_id"),
+    (LIST_SOURCE, SCREENER_SOURCE, THETADATA_OPTION_TRADES_SOURCE), owner=("thetadata", "uw"))
+
+# The day's trades of one name summed by side (options 10, #2018; ``thetadata_option_trades.flow_row``). Per option
+# type the four sides and the packages add up to the volume and to the premium. Every session.
+FLOW_PARTS = ("", "ask_", "bid_", "mid_", "no_side_", "package_")
+OPTION_FLOW_DAILY = Table(
+    "option_flow_daily",
+    [("session_date", "DATE"), ("ticker", "TEXT")]
+    + [c for side in ("call", "put") for c in (
+        _counts(f"{side}_{p}volume" for p in FLOW_PARTS) + _doubles(f"{side}_{p}premium" for p in FLOW_PARTS)
+        + [(f"{side}_small_premium", "DOUBLE"), (f"{side}_trades", "BIGINT")])]
+    + PROVENANCE,
+    ("session_date", "ticker"), (THETADATA_OPTION_TRADES_SOURCE,))
 
 # One row per name, session, source and tenor: UW's interpolated IV (days 1 to 365, observed by the daily run) and
 # IBKR's 30-day option implied volatility (the year a name gets when it joins the list: backfilled, never observed).
@@ -277,7 +292,10 @@ SPX_CHAIN_EXPIRY_STRIKE = Table(
     + [("contracts", "INTEGER"), ("with_greeks", "INTEGER"),
        # options 7: the session whose close the open interest is (ThetaData stamps D's OI at D 06:30 New York: D-1's
        # close, M47); NULL on IBKR rows, which never wrote a session
-       ("oi_date", "DATE")]
+       ("oi_date", "DATE"),
+       # options 9: SPXW's own IV (settled at the close). ``*_iv`` weighs it with SPX's, settled at the open, on a shared
+       # expiry (#3015). NULL where no SPXW is listed, on every VIX row and on the rows written before.
+       ("call_pm_iv", "DOUBLE"), ("put_pm_iv", "DOUBLE")]
     + PROVENANCE,
     ("session_date", "expiry", "strike"), (SPX_CHAIN_SOURCE, THETADATA_SPX_CHAIN_SOURCE), owner="thetadata")
 
@@ -307,7 +325,8 @@ OPTION_QUOTE = Table(
 TABLES: dict[str, Table] = {t.name: t for t in (OPTION_EOD, OPTION_STRIKE, OPTION_EXPIRY, OPTION_DAILY, OPTION_PRINT,
                                                 IV_DAILY, OPTION_SCREENER_DAILY, ER_OPTIONS, OPTION_FAR_PRINT,
                                                 EARNINGS_TAPE, OPTION_FAR_CONTRACT, OPTION_EXPIRY_LIQUIDITY,
-                                                SPX_CHAIN_EXPIRY_STRIKE, OPTION_QUOTE, VIX_CHAIN_EXPIRY_STRIKE)}
+                                                SPX_CHAIN_EXPIRY_STRIKE, OPTION_QUOTE, VIX_CHAIN_EXPIRY_STRIKE,
+                                                OPTION_FLOW_DAILY)}
 
 # What makes a row "changed" in a check: its data, not when or by which run it was fetched.
 NOT_COMPARED = ("fetched_at", "run_id", "source_as_of")

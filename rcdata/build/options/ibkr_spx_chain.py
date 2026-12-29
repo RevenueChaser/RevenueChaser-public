@@ -41,7 +41,8 @@ snapshot always gets the rest of the evening.
   the spot of the evening and IBKR's numbers as they came.
 - ``spx_chain_expiry_strike``: one row per expiry and strike, both classes summed (on a third Friday SPX and SPXW
   share an expiry date and a strike: the exposure there is the two together, as ``uw/greek_expiry_strike`` sums
-  them). Per side (``call_``, ``put_``): ``oi``, ``volume``, ``iv`` (open-interest weighted), and four exposures in
+  them). Per side (``call_``, ``put_``): ``oi``, ``volume``, ``iv`` (open-interest weighted), ``pm_iv`` (SPXW's
+  own: SPX settles at the open and SPXW at the close, #3015), and four exposures in
   the two conventions the board already reads from UW:
 
   * ``*_gamma_oi = gamma x OI x spot^2`` (UW's spot exposures, ``uw/spot_expiry_strike``; measured equal to UW's own
@@ -83,6 +84,7 @@ PROVIDER = "ibkr"
 ROW_SOURCE = "ibkr"
 UNDERLYING = "SPX"
 CLASSES = ("SPX", "SPXW")
+PM_CLASS = "SPXW"               # settled at the close; SPX is settled at the open (#3015)
 CHAIN_TABLE = "ibkr_spx_chain"
 STRIKE_TABLE = "spx_chain_expiry_strike"
 # Not 73 (iv_history), 74-76 (news), 77 (the login probe), 81-87 (Test 8), 91-92 (probes and the 6 Dec trial),
@@ -294,12 +296,14 @@ def strike_rows(session: date, rows: list[dict], spot: float, prov: dict) -> lis
             row = {"session_date": session, "expiry": r["expiry"], "strike": r["strike"],
                    "dte": sessions_to(session, r["expiry"]), "dte_days": (r["expiry"] - session).days, "spot": spot,
                    **{f"{s}_{f}": None for s in ("call", "put") for f in SIDE_FIELDS},
-                   "contracts": 0, "with_greeks": 0, **prov}
+                   "contracts": 0, "with_greeks": 0, "call_pm_iv": None, "put_pm_iv": None, **prov}
             agg[key] = row
         row["contracts"] += 1
         oi, vol, gamma, delta, iv = r.get("open_interest"), r.get("volume"), r.get("gamma"), r.get("delta"), r.get("iv")
         if gamma is not None:
             row["with_greeks"] += 1
+        if r.get("trading_class") == PM_CLASS and iv is not None and iv > 0:
+            row[f"{side}_pm_iv"] = iv          # one contract per expiry, strike and side: nothing to weigh
 
         def add(field: str, value, row=row, side=side) -> None:
             if value is not None:
