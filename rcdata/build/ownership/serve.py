@@ -1653,7 +1653,7 @@ class OwnershipServe:
         con.execute(f"""CREATE OR REPLACE TEMP TABLE _m_figi AS
             SELECT f.cusip, f.ticker, s.gvkey, s.iid,
                    s.gvkey IS NOT NULL AND EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip)
-                   AND NOT EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip AND {_OWN_LINE}) AS refused
+                   AND NOT EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip AND o.gvkey = s.gvkey) AS refused
             FROM (SELECT cusip, min(ticker) AS ticker FROM _figi WHERE ticker IN (SELECT ticker FROM _sp_security)
                   GROUP BY cusip HAVING count(DISTINCT ticker) = 1) f
             JOIN {SP_TICKER} s ON s.ticker = f.ticker""")
