@@ -1585,7 +1585,7 @@ def _within_liabilities(terms: list[dict], index: _Index) -> list[dict]:
     may lend Invivyd, or a real debt tagged at its face value (InterGroup, Focus Universal). No smaller line takes its
     place: it was the debt in some of these sheets and a small part of it in others, and neither the notes' discount
     nor a second tag of one amount tells the two apart (they answer 5 and 11 of 236 sheets, 3 of the 5 wrongly).
-    Counted on every listed filer, 29 Dec 2026: of 169,462 totals 63 are smaller, 346 unknown."""
+    Counted on every listed filer, 29 Dec 2026: of 169,462 totals 63 are smaller, 348 unknown."""
     def total(lines: list[dict]) -> float:
         return sum(r["value"] for r in lines)
 
