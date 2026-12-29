@@ -447,38 +447,79 @@ def test_a_repeated_report_counts_once_and_a_confidential_one_is_no_sale(monkeyp
 
 def test_a_report_given_again_with_other_counts_counts_once(monkeypatch, http_mock):
     """#3327, live Mizuho 2024 Q3: filer 5's NEW HOLDINGS amendment names its whole report again with other counts and
-    nearly the same total, so it replaces the report. Filer 8 gives other counts and then the first report back: the
-    last one counts, not none of the three. Every other amendment adds: filer 6's has the same names at a tenth of the
-    total, 9's at three times it; 7's has the same total and five new names of six; 12's holds every name of the report
-    and the same total, but more new names than old (live TIAA 2018 Q4); 11's is calls on the same names; and 10's
-    report has two names, too few to tell."""
+    nearly the same total, so it replaces the report. Filer 6's has the same names at a tenth of the total: more shares
+    of the same companies, so both count."""
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
     ox.make_spine()
     e = ox.Edgar()
-    book = _book()
 
-    def times(tenths, **kw):
-        return [_h(h["issuer"], h["cusip"], h["value"] * tenths / 10, h["shares"] * tenths / 10, **kw) for h in book]
-
-    def first(i, holdings):
-        return _f(f"00020000{i:02d}-26-000001", 2000000 + i, "2026-10-27", holdings)
-
-    def more(i, n, holdings):
-        return _f(f"00020000{i:02d}-26-00001{n}", 2000000 + i, "2026-10-27", holdings, form="13F-HR/A",
-                  amendment_type="NEW HOLDINGS", amendment_no=n)
-    others = [_h(f"OTHER {n}", f"99999{n}105", 16_000, 100) for n in range(7)]
-    e.add_day("2026-10-27", [
-        *(first(i, book[:2] if i == 10 else book) for i in range(1, 13)),
-        more(5, 1, times(11)), more(6, 1, times(1)), more(7, 1, [book[0], *others[:5]]),
-        more(8, 1, times(11)), more(8, 2, book), more(9, 1, times(30)), more(10, 1, times(11)[:2]),
-        more(11, 1, times(11, put_call="Call")), more(12, 1, [*times(1), *others])])
+    def again(i, tenths):
+        return _f(f"000200000{i}-26-000011", 2000000 + i, "2026-10-27",
+                  [_h(h["issuer"], h["cusip"], h["value"] * tenths / 10, h["shares"] * tenths / 10) for h in _book()],
+                  form="13F-HR/A", amendment_type="NEW HOLDINGS", amendment_no=1)
+    e.add_day("2026-10-27", [*(_f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27", _book())
+                               for i in range(1, 7)), again(5, 11), again(6, 1)])
     e.install(http_mock)
     _thirteen_f(as_of="2026-10-28")
     _serve()
-    # Filers 1 to 4, then each of 5 to 12.
-    shares = 4 * 100.0 + 110 + (100 + 10) + (100 + 100) + 100 + (100 + 300) + (100 + 110) + 100 + (100 + 10)
-    assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [(shares, 400.0 * shares)]
+    assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [
+        (4 * 100.0 + 110 + 100 + 10, 400.0 * (4 * 100 + 110 + 100 + 10))]
+
+
+def _calls(names: str, count: int = 10_000) -> dict:
+    return {f"{name} CALL": count for name in names}
+
+
+BOOK = {name: 10_000 for name in "ABCDEF"}
+MORE = {name: 11_000 for name in "ABCDEF"}              # the same names, other counts, nearly the same total
+NEW = {name: 10_000 for name in "MNOPQR"}
+WIDER = {**{name: 1_000 for name in BOOK}, **NEW, "S": 1_000}
+
+
+@pytest.mark.parametrize("reports, kept", [
+    pytest.param([BOOK, MORE], [1], id="other counts"),
+    pytest.param([BOOK, {n: 3 * v for n, v in BOOK.items()}], [0, 1], id="three times the total"),
+    pytest.param([BOOK, {n: v // 10 for n, v in BOOK.items()}], [0, 1], id="a tenth of the total"),
+    pytest.param([BOOK, {"A": 9_000, **NEW}], [0, 1], id="other names"),
+    pytest.param([BOOK, WIDER], [0, 1], id="more new names than old"),
+    pytest.param([BOOK, {"A": 30_000, "B": 30_000}], [0, 1], id="two of the names"),
+    pytest.param([BOOK, {n: 15_000 for n in "ABCD"}], [0, 1], id="too few names in the second"),
+    pytest.param([{n: 15_000 for n in "ABCD"}, BOOK], [0, 1], id="too few names in the first"),
+    pytest.param([{f"{n}0": 100 for n in BOOK}, {f"{n}0": 200 for n in BOOK}], [0, 1], id="no values"),
+    pytest.param([{**BOOK, "G CALL": 10}, MORE], [0, 1], id="the calls are gone"),
+    pytest.param([{**BOOK, "G CALL": 10}, {**MORE, "G CALL": 11}], [1], id="other counts, calls too"),
+    pytest.param([{**{n: 1_000 for n in BOOK}, "G CALL": 54_000}, {**BOOK, "G CALL": 1_000}], [0, 1],
+                 id="the total is near by its calls only"),
+    pytest.param([{**BOOK, "G CALL": 10}, {**MORE, "G CALL": 90_000}], [0, 1], id="the calls are an addition"),
+    pytest.param([{**BOOK, **_calls("GHIJKLST")}, {**WIDER, **_calls("GHIJKLST", 11_000)}], [0, 1],
+                 id="the calls again and many new shares"),
+    pytest.param([{**WIDER, **_calls("GHIJKLST")}, {**BOOK, **_calls("GHIJKLST", 11_000)}], [0, 1],
+                 id="the calls again and few of the shares"),
+    pytest.param([{**BOOK, "G CALL": 10}, {**MORE, **_calls("GHIJKLMNO", 11)}], [0, 1],
+                 id="the shares again and many new calls"),
+    pytest.param([{**BOOK, **_calls("GHIJKLMNO", 11)}, {**MORE, "G CALL": 10}], [0, 1],
+                 id="the shares again and few of the calls"),
+    pytest.param([{**BOOK, **_calls("GHIJKL")}, {**{n: 10_000 for n in "GHIJKL"}, **_calls("ABCDEF")}], [0, 1],
+                 id="calls on the shares, shares of the calls"),
+    pytest.param([BOOK, NEW, MORE], [1, 2], id="an addition between the two stays"),
+    pytest.param([BOOK, MORE, BOOK], [1], id="the first report back"),
+    pytest.param([BOOK, {**BOOK, "A": 11_000, **NEW}, BOOK], [1], id="a longer repeat, then the first report back"),
+    pytest.param([BOOK, {**BOOK, "A": 11_000}, BOOK], [2], id="never none of the three")])
+def test_which_reports_of_a_filers_quarter_count(tmp_path, reports, kept):
+    """#3327: ``_repeated`` over invented reports of one filer and quarter, each ``{name: count}`` at $1 a share (a
+    name with 0 at its end has no value). What is not surely the same report again counts beside it, and one report at
+    least always counts."""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE h (accession TEXT, cusip TEXT, shares DOUBLE, sh_type TEXT, put_call TEXT, "
+                "value_usd DOUBLE)")
+    con.executemany("INSERT INTO h VALUES (?, ?, ?, 'SH', ?, ?)", [
+        (str(i), name.split()[0], count, "Call" if " " in name else None, 0 if name.endswith("0") else count)
+        for i, report in enumerate(reports) for name, count in report.items()])
+    con.execute(f"COPY h TO '{tmp_path / 'h.parquet'}' (FORMAT parquet)")
+    rows = [(str(i), "1", date(2026, 9, 30)) for i in range(len(reports))]
+    out = serve._repeated(con, [tmp_path / "h.parquet"], rows, [r[0] for r in rows])
+    assert [i for i in range(len(reports)) if str(i) not in out] == kept
 
 
 def test_a_line_in_dollars_of_a_filer_read_in_thousands_is_not_marked(monkeypatch, http_mock):
