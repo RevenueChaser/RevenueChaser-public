@@ -482,8 +482,9 @@ def _drop_projections(facts: dict, counts: dict) -> dict:
     """``facts`` without the facts filed before their period starts (#2158): a filer's future amortization schedule
     tagged in an earlier 10-K is not that period's actual. ``filed < end`` is not a reason for a flow. A balance is left
     out when it was filed more than ``PROJECTION_DAYS`` before its day (#3011): PennyMac Mortgage's table of what falls
-    due was served as its debt, 1,690 m for 30 Sep 2026, filed 30 Oct 2024. Returns ``facts`` itself when nothing is
-    dropped, else a copy with the count in ``counts["filed_before_period"]``."""
+    due was served as its debt, 1,690 m for 30 Sep 2026, filed 30 Oct 2024. A fact of a day the calendar does not have
+    goes out too (30 February): one of them stopped the reading of its whole company. Returns ``facts`` itself when
+    nothing is dropped, else a copy with the count in ``counts["filed_before_period"]``."""
     dropped = 0
     branches = {}
     for taxonomy, branch in (facts.get("facts") or {}).items():
@@ -494,9 +495,10 @@ def _drop_projections(facts: dict, counts: dict) -> dict:
             changed = False
             for unit, items in units.items():
                 items = items or []
-                kept = [f for f in items if not (f.get("filed") and (
-                    str(f["filed"])[:10] < str(f["start"])[:10] if f.get("start")
-                    else (due := _day(f.get("end"))) and (told := _day(f["filed"])) and (due - told).days > PROJECTION_DAYS))]
+                kept = [f for f in items if not any(f.get(k) and not _day(f[k]) for k in ("start", "end")) and not (
+                    f.get("filed") and (
+                        str(f["filed"])[:10] < str(f["start"])[:10] if f.get("start")
+                        else (due := _day(f.get("end"))) and (told := _day(f["filed"])) and (due - told).days > PROJECTION_DAYS))]
                 if len(kept) != len(items):
                     dropped += len(items) - len(kept)
                     kept_units[unit] = kept
@@ -1696,7 +1698,7 @@ def _year_records(facts: dict, non_usd: set[str]) -> tuple[list[tuple[dict, dict
 
     def stays(f: dict) -> bool:
         day = None if f.get("start") else year_end.get(sec_edgar._year_key(f.get("end") or ""))
-        return day is None or _day(f["end"]) is not None and not _off(day, f["end"])
+        return day is None or not _off(day, f["end"])
 
     gaap = {concept: {**(body or {}), "units": {unit: [f for f in items or [] if stays(f)]
                                                 for unit, items in ((body or {}).get("units") or {}).items()}}
