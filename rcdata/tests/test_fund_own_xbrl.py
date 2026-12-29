@@ -142,7 +142,10 @@ def test_a_report_that_arrives_after_the_typing_makes_the_company_untyped_once()
 
 def test_a_report_in_a_hyperinflation_currency_is_read_2974():
     _on_disk(_report(REVENUE, currency="ARS"))
-    assert ("revenue", YEAR[1]) in _typed()
+    body = fx.tm_facts()
+    units = body["facts"]["ifrs-full"]["Revenue"]["units"]
+    units["ARS"] = units.pop("JPY")             # the older years are in pesos too
+    assert _values(_typed(body))[("revenue", YEAR[1])] == 500_000_000_000
 
 
 def _with_debt() -> dict:
