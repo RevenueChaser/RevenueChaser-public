@@ -177,6 +177,7 @@ def test_a_busy_evren_sends_the_run_to_the_backup_with_the_backups_own_limit(wri
 
 def test_a_busy_evren_and_a_refusing_backup_leave_the_headlines_with_a_note(writer, backup, monkeypatch):
     from revenuechaser.app import runners
+    from revenuechaser.core.providers import deepseek
     notes = []
     monkeypatch.setattr(runners.ledger, "add_note", notes.append)
     monkeypatch.setattr(deepseek, "peak_blocked", lambda now=None: True)
