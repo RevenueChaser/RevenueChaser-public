@@ -2,7 +2,7 @@
 
 The figures are the SEC's companyfacts of 26 and 28 Dec 2026, in millions: Kontoor (KTB), Fortive (FTV) and Harmonic
 (HLIT) revenue, Box (BOX) capital expenditure, Republic Airways (RJET), Pelthos (PTHS), Americas Gold (USAS) and
-American Resources (AREC), SkyAI, Aimco (AIV), Honeywell (HON) and Baxter (BAX).
+American Resources (AREC), SkyAI, Aimco (AIV), Honeywell (HON), Baxter (BAX), NextDecade (NEXT) and Zura Bio (ZURA).
 The amended report, the small correction and the 3,700 m are invented.
 """
 from __future__ import annotations
@@ -173,3 +173,17 @@ def test_a_turned_sign_is_no_new_basis():
                      ("2024-12-31", 18.85, "2026-03-30", "10-K"), concept=CAPEX, field="capex")
     assert usas["2024-12-31"] == pytest.approx(5.275)                            # not -32.4
     assert _quarters("2024-12-29", *KTB, KTB_RESTATED)["2026-01-03"] == pytest.approx(1018.081)
+
+
+def test_a_filing_in_the_wrong_unit_is_no_other_basis():
+    # NextDecade filed the interest it paid in nine months of 2025 in thousands of millions, and rightly a year later.
+    interest = [("2025-09-30", 46339.0, "2025-10-30", "10-Q"), ("2025-12-31", 30.087, "2026-03-02", "10-K"),
+                ("2025-09-30", 46.339, "2026-10-29", "10-Q")]
+    paid = {"concept": "InterestPaidNet", "field": "interest_paid"}
+    # Zura Bio's spending was right at first and is repeated in the wrong unit: that quarter does step back.
+    spent = [("2025-09-30", 96000.0, "2025-11-13", "10-Q"), ("2025-12-31", 113000.0, "2026-03-19", "10-K"),
+             ("2025-09-30", 96.0, "2026-10-27", "10-Q")]
+    assert _quarters("2025-01-01", *spent, concept=CAPEX, field="capex")["2025-12-31"] == pytest.approx(17000.0)
+    assert _quarters("2025-01-01", *interest, **paid)["2025-12-31"] == pytest.approx(-16.252)    # not -46,308.9
+    half = _quarters("2025-01-01", ("2025-06-30", 0.0, "2026-07-30", "10-Q"), *interest, **paid)
+    assert half["2025-09-30"] == pytest.approx(46.339)                           # beside six months of nothing too
