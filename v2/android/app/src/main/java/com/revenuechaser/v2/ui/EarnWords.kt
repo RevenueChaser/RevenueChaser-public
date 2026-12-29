@@ -91,7 +91,7 @@ private val TERMS = listOf(
     Regex("""\bpicks the vehicle\b""") to "picks options or shares",
     Regex("""\bGM (held|fell|below)\b""") to "gross margin $1",
     Regex("""\btake rate/GM\b""") to "take rate or gross margin",
-    Regex("""\b(core )?OM\b""") to "$1operating margin",
+    Regex("""\bOM\b""") to "operating margin",
     Regex("""\bop\. margin\b""") to "operating margin",
     Regex(""" ?\(#\d+[^)]*\)""") to "",
     Regex(""" ?\(-4E(\.\.|, )-1E\)""") to "",

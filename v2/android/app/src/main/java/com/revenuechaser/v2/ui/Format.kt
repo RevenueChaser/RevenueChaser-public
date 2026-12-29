@@ -17,7 +17,7 @@ fun age(ms: Long): String {
 }
 
 private val SHORT_MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-private val ISO_DAY = Regex("""(?<![\w/-])(\d{4})-(0[1-9]|1[0-2])-(\d{2})(?![\w-]|\.\w)""")
+private val ISO_DAY = Regex("""(?<![\w/=-])(\d{4})-(0[1-9]|1[0-2])-(\d{2})(?![\w-]|\.\w)""")
 private val LEADING_ZERO = Regex("""(?<![\d.:])0(\d)(?=(?:[-–]\d{1,2})? (?:${SHORT_MONTHS.joinToString("|")})\b)""")
 
 /** The web's `plainDays`: `filed 2026-11-03` is `filed 3 Nov 2026`, `04 Jan` is `4 Jan`, `02-06 Nov` `2-6 Nov`.

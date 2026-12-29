@@ -564,7 +564,7 @@ private fun MoveChart(quarters: List<ErQuarter>) = Column(verticalArrangement = 
 private fun Quarter(q: ErQuarter) {
     val c = LocalRc.current
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(buildAnnotatedString { append(q.q); withStyle(SpanStyle(color = c.muted, fontWeight = FontWeight.Normal)) { append("  ${q.date}") } }, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
+        Text(buildAnnotatedString { append(q.q); withStyle(SpanStyle(color = c.muted, fontWeight = FontWeight.Normal)) { append("  ${told(q.date)}") } }, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
         F13Columns(2, listOf(Triple("EPS / est", "${q.said("eps")} / ${q.said("est")}", ""), Triple("Surprise", q.said("surprise"), q.epsTone))) { (label, text, tone) -> F13Figure(label, text, tone, null) }
         F13Columns(2, listOf(Triple("Move / implied", "${q.said("actual")} / ${q.said("implied")}", q.moveTone), Triple("Revenue", q.said("revenue"), ""))) { (label, text, tone) -> F13Figure(label, text, tone, null) }
     }
