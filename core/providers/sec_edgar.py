@@ -1982,9 +1982,9 @@ def _flow_facts(facts: dict, field: str, period: str, months: int) -> list[dict]
 
 
 def _year_less_nine_months(facts: dict, info: dict, end: str, third: str | None, but: set[str]) -> dict | None:
-    """The last quarter's gross profit and the report it comes from, where the year and its first nine months are of one group: the first year a
-    report gives after the nine months (Weyerhaeuser 2010), less those. ``but`` names reports not to be asked. None where
-    there is no such year, or where it was restated once more (SEACOR Marine 2018)."""
+    """The last quarter's gross profit and the report it comes from, where the year and its first nine months are of one
+    group: the first year a report gives after the nine months (Weyerhaeuser 2010), less those. ``but`` names reports not
+    to be asked. None where there is no such year, or where it was restated once more (SEACOR Marine 2018)."""
     nine = [f for f in _flow_facts(facts, "gross_profit", third or "", 9) if f["accn"] not in but]
     years = [f for f in _flow_facts(facts, "gross_profit", end, 12)
              if f["accn"] not in but and nine and f["filed"] >= nine[-1]["filed"]]
@@ -2027,7 +2027,8 @@ def _keep_one_group(facts: dict, series: dict[str, dict[str, float]], infos: dic
         if not revenues.get(period):
             continue
         revenue = about.get(period) or {}
-        if info["uncorrected"] is not None and not info["by"] & (revenue.get("by") or set()) and another(period, info["by"]):
+        if (info.get("uncorrected") is not None and not info["by"] & (revenue.get("by") or set())
+                and another(period, info["by"])):
             (out if info["derived"] or revenue.get("uncorrected") is not None else back).add(period)
         elif (_corrected_alone(revenue, info) and another(period, {info["accn"]}) is not False
               and abs(revenues[period] - revenue["uncorrected"]) > _SAME_MARGIN_TOL * abs(revenues[period])):
@@ -2042,8 +2043,8 @@ def _keep_one_group(facts: dict, series: dict[str, dict[str, float]], infos: dic
         if info["derived"] and end not in out and (end in back or out & set(inside)):
             third = inside[-2] if len(inside) > 1 else None
             last = _year_less_nine_months(facts, info, end, third, info["by"] if end in back else set())
-            old = [values[p] if info["uncorrected"] is not None or grosses[p]["uncorrected"] is None
-                   else grosses[p]["uncorrected"] for p in inside[:-1]]
+            before = {p: grosses[p].get("uncorrected") if info["uncorrected"] is None else None for p in inside[:-1]}
+            old = [values[p] if v is None else v for p, v in before.items()]
             if last is None or end not in back and _equal(sum(old), year["val"] - values[end]):
                 back.discard(end)
                 out.add(end)

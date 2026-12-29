@@ -348,6 +348,15 @@ def test_a_last_quarter_that_rests_on_left_out_gross_profits_is_left_out():
     assert _served("gross_profit", **{REV: revenue, "GrossProfit": gross}) == [None] * 4
 
 
+def test_a_gross_profit_without_a_first_day_follows_the_same_rule():
+    """Alpha Pro Tech files some of its quarters without the day they start on."""
+    revenue = _ten_qs((100.0, 110.0, 120.0))
+    gross = [{k: v for k, v in f.items() if k != "start"} for f in _ten_qs((40.0, 45.0, 50.0))]
+    assert _served("gross_profit", **{REV: revenue, "GrossProfit": gross}) == [40.0, 45.0, 50.0]
+    revenue += _ten_k((67.0, 72.0, 80.0, 86.0), 305.0, filed="2027-02-20")
+    assert _served("gross_profit", **{REV: revenue, "GrossProfit": gross})[:3] == [None, None, None]
+
+
 def test_the_corrected_gross_profits_of_a_year_are_taken_back_together():
     """Bunge, 2011: the 10-K's revenue of one quarter is another group's, and so are its gross profits of the others. The
     last quarter is the year as it was filed first less the old nine months, or it is left out."""
