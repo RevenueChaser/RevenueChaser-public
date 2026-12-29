@@ -956,9 +956,9 @@ def _year_end_debt(rows: list[dict]) -> list[dict]:
 
 STATEMENT_FORMS = frozenset({"10-K", "10-K/A", "10-Q", "10-Q/A", "10-KT", "10-KT/A", "10-QT", "10-QT/A",
                              "20-F", "20-F/A", "40-F", "40-F/A"})
-# The served fields: the extraction's, total debt and EPS.
-#: One of these makes a period of the old standard a statement (``_old_standard``).
+# One of these makes a period of the old standard a statement (``_old_standard``).
 STATEMENT_LINES = frozenset({"revenue", "net_income", "total_assets"})
+# The served fields: the extraction's, total debt and EPS.
 FIELDS = tuple(sec_edgar.CONCEPTS) + ("total_debt",) + tuple(EPS_CONCEPTS)
 
 FACT = [("cik", "TEXT"), ("field", "TEXT"), ("period_type", "TEXT"), ("fiscal_year", "INTEGER"),
