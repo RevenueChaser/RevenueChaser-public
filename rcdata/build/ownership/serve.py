@@ -76,12 +76,12 @@
 
   - *Its quarters before and after*: its count of the CUSIP there, where its line agreed with a price less than
     ``STEADY`` times away (no split of 2 to 1 or more in between). A smaller one, or one whose price rose, shows in the
-    holders: three quarters of them (three at least, or the line itself would be the split) moved their count more than
-    ``SAME`` the same way, and the filer's count there is read on this quarter's share basis too, by their median step
-    (#3171; a price that only fell or rose is no split:
-    SMCI, 2024 Q3). When each such quarter has the count as filed within ``SAME`` and none has VALUE over price, the
-    line is read at its price (AllianceBernstein's KLAC, 2026 Q2: $11.0bn at the quarter before's price, $2.3bn). The
-    other way round, the shares are VALUE over price.
+    holders whose own line agrees with the price: three of four of them (``CONSENSUS_FILERS`` at least) moved their count
+    more than ``SAME`` the same way, and by their median step the two prices are less than ``STEADY`` times apart as well.
+    The filer's count there is then read on this quarter's share basis too (#3171; a price that only fell or rose is no
+    split: SMCI, 2024 Q3); a line that fits both columns, one on each basis, stays as filed. When each such quarter has the count
+    as filed within ``SAME`` and none has VALUE over price, the line is read at its price (AllianceBernstein's KLAC,
+    2026 Q2: $11.0bn at the quarter before's price, $2.3bn). The other way round, the shares are VALUE over price.
   - *The whole report*, where no such quarter is held: a line its price makes worth more than the report has a wrong
     count (Fosun's KKR-PD, 2026 Q3: 50,700,000 shares at $21.3M), in a filer of ``MIN_NAMES`` names whose median ratio
     is 1 and whose cover total fits its lines.
@@ -150,9 +150,10 @@
 - *A share that leaves the list is not sold* (#2849: Telefonica's ADS, 2026 Q1, 250 filers to 49, once it traded over
   the counter): its holders no longer have to report it. The first quarter off the list is marked in the same way when
   the CUSIP's filers fell to a third or less, the sale that reads out of it is ``REPORTABLE_BUY`` or more, no other
-  CUSIP of the ticker is on the list, and the share still exists: it is the spine's own CUSIP of the ticker today and the
-  prices store has no last price of it by the quarter's end (#3171), or a later list has it again. A share that was taken
-  over leaves the list too, and its exits stay as they are.
+  CUSIP of the ticker is on the list, and the share still exists: it is the spine's own CUSIP of the ticker today, or a
+  later list has it again. A share that was taken over leaves the list too, and its exits stay as they are. Prices that
+  ended are no sign of that: the seven live marks they took away were warrants, NYSE's low-price delistings among them,
+  which went on over the counter (#3171: GROVW, BURUW, BODYW, SSTPW).
   shortcut: the spine is today's, so a mark of an old quarter goes at the next whole derive once the share is gone;
   upgrade when the spine keeps the day a security ended.
 - *Split-adjusted flows* (#253, owner 16 Nov 2026, decision E): a filer's shares of the quarter before are put on the
@@ -753,7 +754,7 @@ def _successions(con: duckdb.DuckDBPyConnection) -> None:
 def _newly_reportable(con: duckdb.DuckDBPyConnection) -> None:
     """``_reportable(ticker, period)`` (TEMP): the tickers whose share became reportable on Form 13F in the quarter
     (module doc, #2664), or stopped being it (#2849). Empty without the 13(f) list; a quarter is judged only when the
-    list of the quarter before is held, so the first list marks nothing. Reads ``_flow``, ``_tot`` and ``_split``."""
+    list of the quarter before is held, so the first list marks nothing. Reads ``_flow`` and ``_tot``."""
     _empty(con, "_reportable", [("ticker", "TEXT"), ("period", "DATE")])
     if not sec13f_list.parquet_path().exists():
         return
@@ -789,9 +790,6 @@ def _newly_reportable(con: duckdb.DuckDBPyConnection) -> None:
         WHERE g.period IN (SELECT period FROM l) AND (g.cusip, g.period) NOT IN (SELECT (cusip, period) FROM l)
           AND a.holders >= {REPORTABLE_GROWTH} * greatest(coalesce(m.holders, 0), 1)
           AND ((a.ticker, g.cusip) IN (SELECT (ticker, cusip) FROM _sp_security WHERE cusip IS NOT NULL)
-                   -- the spine can still hold a share that was taken over: its prices ended by the quarter's end (#3171)
-                   AND NOT EXISTS (SELECT 1 FROM _split s WHERE s.ticker = a.ticker AND s.period = g.prev
-                                   AND s.last <= g.period AND g.period < (SELECT max(last) FROM _split))
                OR EXISTS (SELECT 1 FROM l r WHERE r.cusip = g.cusip AND r.period > g.period))
           AND NOT EXISTS (SELECT 1 FROM sec13f_cusip_map o JOIN l ON l.cusip = o.cusip AND l.period = o.period
                           WHERE o.ticker = a.ticker AND o.period = g.period AND o.map_source <> '{MOVED}')""")
@@ -911,16 +909,15 @@ def _spine(con: duckdb.DuckDBPyConnection, found: list) -> bool:
 
 
 def _splits(con: duckdb.DuckDBPyConnection) -> None:
-    """``_split(ticker, period, security_id, factor, last)`` (TEMP): per ticker and quarter of ``_pos``, the live prices
-    store's ``split_factor`` at the quarter end (shares of that day ÷ factor = today's basis) and the day of the security's
-    last price, attached read-only and detached again. The ticker's security is the one ``rcdata.read.security_ids`` gives (its current symbol, the newer bar on
+    """``_split(ticker, period, security_id, factor)`` (TEMP): per ticker and quarter of ``_pos``, the live prices
+    store's ``split_factor`` at the quarter end (shares of that day ÷ factor = today's basis), attached read-only and detached
+    again. The ticker's security is the one ``rcdata.read.security_ids`` gives (its current symbol, the newer bar on
     a tie; a 13F ticker is today's name, so a reused symbol stays today's company), else the one the symbol named at
     the quarter end (``security_symbol``'s ``valid_from``/``valid_to``), else the one security the symbol ever named:
     a renamed ticker's old symbol has no current row and kept factor 1, a phantom flow (#2273 item 18: AMZE). The
     board reads current symbols only (``read.security_ids``), so it shows no flow for such a symbol. The factor is the one ``rcdata.read.bars`` joins (``adj_factor``, ASOF on ``valid_to``). Empty without a
     live prices file: every flow then stays as filed."""
-    _empty(con, "_split", [("ticker", "TEXT"), ("period", "DATE"), ("security_id", "TEXT"), ("factor", "DOUBLE"),
-                           ("last", "DATE")])
+    _empty(con, "_split", [("ticker", "TEXT"), ("period", "DATE"), ("security_id", "TEXT"), ("factor", "DOUBLE")])
     path = serving.live_path(PRICES)
     if not path.exists():
         return
@@ -942,11 +939,11 @@ def _splits(con: duckdb.DuckDBPyConnection) -> None:
                                    WHEN (c.valid_from IS NULL OR c.valid_from <= k.period) AND k.period < c.valid_to
                                    THEN 1 WHEN c.symbol IN (SELECT symbol FROM one) THEN 2 END AS step
                        FROM k JOIN c ON c.symbol = k.ticker),
-                 q AS (SELECT r.ticker, r.period, r.security_id, b.last FROM r LEFT JOIN b USING (security_id)
+                 q AS (SELECT r.ticker, r.period, r.security_id FROM r LEFT JOIN b USING (security_id)
                        WHERE r.step IS NOT NULL
                        QUALIFY row_number() OVER (PARTITION BY r.ticker, r.period
                                                   ORDER BY r.step, b.last DESC NULLS LAST, r.security_id) = 1)
-            SELECT q.ticker, q.period, q.security_id, coalesce(a.split_factor, 1), q.last FROM q
+            SELECT q.ticker, q.period, q.security_id, coalesce(a.split_factor, 1) FROM q
             ASOF LEFT JOIN prices_src.adj_factor a ON a.security_id = q.security_id AND q.period < a.valid_to""")
     finally:
         con.execute("DETACH prices_src")
@@ -959,10 +956,10 @@ def _splits(con: duckdb.DuckDBPyConnection) -> None:
 SP_TICKER = ("(SELECT * FROM _sp_security WHERE ticker IS NOT NULL "
              "QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY gvkey IS NULL, gvkey, iid, cusip) = 1)")
 
-# ``_owners`` row ``o`` is the spine's security ``s`` itself, or the Canadian or when-issued line of its company that alone
-# owns the CUSIP (``_owners``): no other company's claim, so it refuses no name (#3171).
+# ``_owners`` row ``o`` is the spine's security ``s`` itself, or its Canadian or when-issued line (``01C`` of ``01``) that
+# alone owns the CUSIP (``_owners``): no other security's claim, so it refuses no name (#3171).
 _OWN_LINE = (f"(o.gvkey = s.gvkey AND (o.iid IS NOT DISTINCT FROM s.iid "
-             f"OR regexp_matches(coalesce(o.iid, ''), '{ticker_history._NOISE_IID.pattern}')))")
+             f"OR regexp_replace(o.iid, '{ticker_history._NOISE_IID.pattern}', '') = s.iid))")
 
 OWNERS = [("cusip", "TEXT"), ("gvkey", "TEXT"), ("iid", "TEXT"), ("efffrom", "DATE"), ("effthru", "DATE")]
 
@@ -1500,21 +1497,23 @@ class OwnershipServe:
                                  >= greatest({CONSENSUS_FILERS}, floor(count(DISTINCT cik) / 2) + 1)),
                  mine AS (SELECT cik, cusip, sum(shares) AS filed, sum(value) / any_value(px) AS priced FROM g
                           WHERE (cik, cusip) IN (SELECT (cik, cusip) FROM m) GROUP BY ALL),
-                 -- a split between the two quarters: three of four holders moved their count the same way (#3171)
-                 step AS (SELECT b.cusip, b.period,
-                                 CASE WHEN count(*) < {CONSENSUS_FILERS} THEN 1
-                                      WHEN quantile_cont(n.shares / b.shares, 0.25) > {SAME!r}
-                                        OR quantile_cont(n.shares / b.shares, 0.75) < 1 / {SAME!r}
-                                      THEN median(n.shares / b.shares) ELSE 1 END AS split
-                          FROM (SELECT cik, cusip, sum(shares) AS shares FROM g
-                                WHERE cusip IN (SELECT cusip FROM m) GROUP BY ALL) n
+                 -- a split between the two quarters: three of four holders moved their count the same way (#3171); a line
+                 -- that is itself in doubt has no say
+                 step AS (SELECT b.cusip, b.period, median(n.shares / b.shares) AS split
+                          FROM (SELECT cik, cusip, sum(shares) AS shares FROM g WHERE cusip IN (SELECT cusip FROM m)
+                                AND off BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} GROUP BY ALL) n
                           JOIN (SELECT cik, cusip, period, sum(shares) AS shares FROM _long
                                 WHERE period IN ({before}, {after}) AND shares > 0 AND cusip IN (SELECT cusip FROM m)
-                                GROUP BY ALL) b USING (cik, cusip) GROUP BY ALL),
+                                GROUP BY ALL) b USING (cik, cusip) GROUP BY ALL
+                          HAVING count(*) >= {CONSENSUS_FILERS}
+                             AND 4 * greatest(count(*) FILTER (WHERE n.shares / b.shares > {SAME!r}),
+                                              count(*) FILTER (WHERE n.shares / b.shares < 1 / {SAME!r})) >= 3 * count(*)),
                  near AS (SELECT l.cik, l.cusip, l.period, sum(l.shares) AS shares,
-                                 sum(l.shares * s.split) AS turned        -- on this quarter's share basis
+                                 -- on this quarter's share basis, where the two prices bear the split out
+                                 sum(l.shares * CASE WHEN {_near("p.px", "t.px * s.split", STEADY)} THEN s.split
+                                                     ELSE 1 END) AS turned
                           FROM _long l JOIN mine USING (cik, cusip)
-                          JOIN step s ON s.cusip = l.cusip AND s.period = l.period
+                          LEFT JOIN step s ON s.cusip = l.cusip AND s.period = l.period
                           JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
                           JOIN _px t ON t.cusip = l.cusip AND t.period = ?
                           LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
