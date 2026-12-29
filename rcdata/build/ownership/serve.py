@@ -85,7 +85,8 @@
     quarter's share basis, read in the same way (RNC's AVGO, 2024 Q3: 40,005 shares, its count of before the split, at the
     value of 372,346). The split shows in the holders whose own line agrees with the price: three of four of them
     (``CONSENSUS_FILERS`` at least) moved their count more than ``SAME`` the same way, and by their median step the two
-    prices are less than ``STEADY`` times apart. A price that only fell or rose is no split (SMCI, 2024 Q3).
+    prices are nearer each other than as they stand, and less than ``STEADY`` times apart. A price that only fell or
+    rose is no split (SMCI, 2024 Q3).
 
   Any other such line stays as filed. Measured over 54 quarters (28 Dec 2026): judged by the quarter before alone, the
   quarter after gave the same answer in 92-94 % of the 13,500 lines where it gave one, and the whole report's answer
@@ -960,7 +961,7 @@ SP_TICKER = ("(SELECT * FROM _sp_security WHERE ticker IS NOT NULL "
 # ``_owners`` row ``o`` is the spine's security ``s`` itself, or its Canadian or when-issued line (``01C`` of ``01``) that
 # alone owns the CUSIP (``_owners``): no other security's claim, so it refuses no name (#3171).
 _OWN_LINE = (f"(o.gvkey = s.gvkey AND (o.iid IS NOT DISTINCT FROM s.iid "
-             f"OR regexp_replace(o.iid, '{ticker_history._NOISE_IID.pattern}', '') = s.iid))")
+             f"OR regexp_replace(o.iid, '{ticker_history._NOISE_IID.pattern}', '') IS NOT DISTINCT FROM s.iid))")
 
 OWNERS = [("cusip", "TEXT"), ("gvkey", "TEXT"), ("iid", "TEXT"), ("efffrom", "DATE"), ("effthru", "DATE")]
 
@@ -1510,6 +1511,8 @@ class OwnershipServe:
                           JOIN _px t ON t.cusip = b.cusip AND t.period = ? GROUP BY ALL
                           HAVING count(*) >= {CONSENSUS_FILERS}
                              AND {_near("any_value(p.px)", "any_value(t.px) * median(n.shares / b.shares)", STEADY)}
+                             AND abs(ln(any_value(p.px) / any_value(t.px) / median(n.shares / b.shares)))
+                                 < abs(ln(any_value(p.px) / any_value(t.px)))
                              AND 4 * greatest(count(*) FILTER (WHERE n.shares / b.shares > {SAME!r}),
                                               count(*) FILTER (WHERE n.shares / b.shares < 1 / {SAME!r})) >= 3 * count(*)),
                  -- the filer's own count beside it, and over a split the same on this quarter's share basis
@@ -1530,7 +1533,9 @@ class OwnershipServe:
                                  bool_and({_near("filed", "n.shares", SAME)}) FILTER (WHERE steady) AS all_filed,
                                  bool_or({_near("filed", "n.shares", SAME)}) FILTER (WHERE steady) AS any_filed,
                                  bool_and({_near("priced", "n.turned", SAME)}) AS turned_priced,
-                                 bool_and({_near("filed", "n.turned", SAME)}) AS turned_filed
+                                 bool_or({_near("priced", "n.turned", SAME)}) AS turned_any_priced,
+                                 bool_and({_near("filed", "n.turned", SAME)}) AS turned_filed,
+                                 bool_or({_near("filed", "n.turned", SAME)}) AS turned_any_filed
                           FROM mine JOIN near n USING (cik, cusip) GROUP BY ALL),
                  book AS (SELECT l.cik, max(l.cover_value * coalesce(x.factor, 1.0)) AS cover,
                                  sum(l.value_usd * coalesce(x.factor, 1.0)) AS value
@@ -1543,8 +1548,9 @@ class OwnershipServe:
                                    AND {_near("m.ratio", "1.0", SAME)} AND {_near("b.cover", "b.value", SWAP_WIDE)}
                                    AND m.shares * m.px > greatest(b.cover, b.value) THEN 'near shares'
                               -- a quarter over a split speaks only where nothing above does
-                              WHEN s.turned_priced AND s.any_filed IS NOT TRUE THEN 'near shares'
-                              WHEN s.turned_filed AND s.any_priced IS NOT TRUE THEN 'near value' END AS how
+                              WHEN s.turned_priced AND NOT s.turned_any_filed AND s.any_filed IS NOT TRUE THEN 'near shares'
+                              WHEN s.turned_filed AND NOT s.turned_any_priced AND s.any_priced IS NOT TRUE THEN 'near value'
+                              END AS how
                        FROM m SEMI JOIN sure USING (cusip) LEFT JOIN seen s ON s.cik = m.cik AND s.cusip = m.cusip
                        LEFT JOIN book b ON b.cik = m.cik)
             SELECT rid, cik, CAST(? AS DATE), cusip, filer_name, value, factor, shares, how,
