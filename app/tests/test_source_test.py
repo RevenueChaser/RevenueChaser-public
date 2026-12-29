@@ -22,6 +22,13 @@ KIND = {k.key: k for k in checks.KINDS}
 @pytest.fixture(autouse=True)
 def quiet(monkeypatch):
     monkeypatch.setattr(checks, "LEAST", 1)
+    read = checks._read
+
+    def named(k):                                       # a source a reader misspells would be dropped without a word
+        found = read(k)
+        assert set(found) - {"day"} <= {s.name for s in k.sources}
+        return found
+    monkeypatch.setattr(checks, "_read", named)
     monkeypatch.setattr(board_fetch, "_wait_idle", lambda *_: [])
     monkeypatch.setattr(common, "universe", lambda: [{"ticker": f"ZQ{c}", "cik": str(n)} for n, c in enumerate("ABCDE", 1)])
 
@@ -74,9 +81,22 @@ def test_estimates_are_compared_for_the_same_quarter_and_within_a_cent():
     assert found == {"Alpha Vantage": {"has": 3, "of": 5}, "Yahoo": {"has": 4, "of": 5, "compared": 2, "same": 1, "equal": 0}}
 
 
-def test_two_sources_of_one_feed_do_not_agree_they_repeat(monkeypatch):
+def test_equal_estimates_are_the_same_number_from_the_same_analysts():
+    cik = ciks()
+    parquet(f"alphavantage/earnings_estimates/day={TODAY}/part-0.parquet",
+            "ticker TEXT, as_of DATE, period_end DATE, horizon TEXT, eps_estimate_average DOUBLE, eps_estimate_analyst_count DOUBLE",
+            [[f"ZQ{c}", TODAY, QUARTER, "fiscal quarter", 1.2345, n] for c, n in (("A", 4), ("B", 5), ("C", 4))])
+    parquet(f"yfinance/estimates/date={TODAY}/part-0.parquet",
+            "cik TEXT, period TEXT, eps_trend_current DOUBLE, eps_est_analysts DOUBLE, payload TEXT, source_as_of DATE, fetched_at DOUBLE",
+            [[cik[c], "0q", v, 4, f'{{"period_end": {{"endDate": "{QUARTER}"}}}}', TODAY, 1.0] for c, v in (("A", 1.2345), ("B", 1.2345), ("C", 1.2395))])
+    found = checks._read(KIND["eps_estimates"])["Yahoo"]
+    assert (found["compared"], found["same"], found["equal"]) == (3, 3, 1)
+
+
+@pytest.mark.parametrize("equal", [39, 33])                                       # 33: one source's round lags by some days
+def test_two_sources_of_one_feed_do_not_agree_they_repeat(monkeypatch, equal):
     only(monkeypatch, "eps_estimates", lambda _: {
-        "Alpha Vantage": {"has": 40, "of": 50}, "Yahoo": {"has": 40, "of": 50, "compared": 40, "same": 40, "equal": 39}})
+        "Alpha Vantage": {"has": 40, "of": 50}, "Yahoo": {"has": 40, "of": 50, "compared": 40, "same": 40, "equal": equal}})
     monkeypatch.setattr(checks, "_read", lambda k: k.read(None))
     assert checks.main([]) == 0
     row = kind("eps_estimates")
@@ -150,11 +170,13 @@ def test_a_fund_list_is_compared_with_our_first_read_after_its_day():
     held, first, later = (TODAY - timedelta(days=n) for n in (4, 3, 1))
     for day, weight in ((held, 1.0), (first, 5.0), (later, 9.0)):              # the file read on ``held`` holds the day before
         parquet(f"funds/etf_holdings/date={day}/part-0.parquet", "as_of DATE, etf TEXT, provider TEXT, ticker TEXT, weight DOUBLE",
-                [[day, "ZQF", "ssga", "ZQA", weight], [day, "ZQF", "ssga", "ZQB", weight], [day, "ZQG", "tickerinside", "ZQA", 1.0]])
+                [[day, "ZQF", "ssga", "ZQA", weight], [day, "ZQF", "ssga", "ZQB", weight], [day, "ZQF", "ssga", "ZQD", 0.02], [day, "ZQG", "tickerinside", "ZQA", 1.0]])
     parquet(f"tickerinside/archive/fund_holdings/date={later}/part.parquet", "date DATE, fund TEXT, holdings_as_of TEXT, ticker TEXT, weight DOUBLE",
-            [[later, "ZQF", held.isoformat(), "ZQA", 5.1], [later, "ZQF", held.isoformat(), "ZQC", 5.0], [later, "ZQG", held.isoformat(), "ZQA", 1.0]])
+            [[later, "ZQF", held.isoformat(), "ZQA", 5.1], [later, "ZQF", held.isoformat(), "ZQC", 5.0],
+             [later, "ZQF", held.isoformat(), "ZQD", 0.20],                    # 0.18 points apart, and ten times the weight
+             [later, "ZQG", held.isoformat(), "ZQA", 1.0]])
     found = checks._read(KIND["etf_holdings"])
-    assert found == {"Fund files": {"has": 1, "of": 1}, "TickerInside": {"has": 1, "of": 1, "compared": 3, "same": 1},
+    assert found == {"Fund files": {"has": 1, "of": 1}, "TickerInside": {"has": 1, "of": 1, "compared": 4, "same": 1},
                      "day": first.isoformat()}
 
 
@@ -195,7 +217,8 @@ def test_past_report_days_are_judged_by_the_filing_and_only_where_there_is_one()
     parquet(f"uw/earnings/date={TODAY}/part-0.parquet", "cik TEXT, period_end DATE, report_date DATE, source_as_of DATE, fetched_at DOUBLE",
             [[cik["A"], ends, told, TODAY, 1.0], [cik["B"], ends, told + timedelta(days=1), TODAY, 1.0], [cik["C"], ends, told, TODAY, 1.0]])
     found = checks._read(KIND["report_days"])
-    assert found == {"Compustat": {"has": 3, "compared": 2, "same": 2}, "Unusual Whales": {"has": 3, "compared": 2, "same": 1}}
+    assert found == {"Compustat": {"has": 3, "compared": 2, "same": 2}, "Unusual Whales": {"has": 3, "compared": 2, "same": 1},
+                     "day": told.isoformat()}
 
 
 def test_prices_take_the_builds_own_report_and_its_day():
@@ -249,6 +272,15 @@ def test_exchange_rates_are_compared_day_by_day():
     found = checks._read(KIND["fx"])
     assert found == {"Compustat": {"has": 1, "of": 1}, "Yahoo": {"has": 1, "of": 1, "compared": 2, "same": 1},
                      "day": days[0].isoformat()}
+
+
+def test_a_source_that_agrees_does_not_hide_one_that_differs():
+    ended = TODAY - timedelta(days=60)
+    served("options", "session_date DATE, ticker TEXT, days INTEGER, volatility DOUBLE, source TEXT", "iv_daily",
+           [[ended, "ZQA", 30, 0.50, "ibkr"], [ended, "ZQA", 30, 0.50, "thetadata"], [TODAY, "ZQA", 30, 0.90, "thetadata"], [TODAY, "ZQA", 30, 0.50, "uw"]])
+    checks.main([])
+    row = kind("iv")
+    assert (row["state"], row["share"], row["tested"]) == ("differ", 0.0, TODAY.isoformat())
 
 
 def test_a_source_that_ended_is_compared_on_its_last_days_and_says_until_when(monkeypatch):
@@ -327,6 +359,21 @@ def test_a_run_that_cannot_judge_keeps_the_last_result_and_says_why(monkeypatch)
     monkeypatch.setattr(board_fetch, "_wait_idle", lambda *_: ["job lock rcdata_build"])
     assert checks.main([]) == checks.EXIT_NOT_RUN
     assert (kind("earnings_calendar")["state"], kind("earnings_calendar")["why"]) == ("differ", "not run: the store was busy")
+
+
+@pytest.mark.parametrize("busy, state", [([], "not tested"), (["job lock rcdata_build"], "agree")])
+def test_an_agree_that_a_run_could_not_repeat_is_not_said_again(monkeypatch, busy, state):
+    only(monkeypatch, "float", lambda _: {"TradingView": {"has": 50, "of": 50}, "Yahoo": {"has": 50, "of": 50, "compared": 50, "same": 50}})
+    monkeypatch.setattr(checks, "_read", lambda k: k.read(None))
+    assert checks.main([]) == 0 and kind("float")["state"] == "agree"
+
+    def gone(_):
+        raise FileNotFoundError("/market/ticker=ZQA")
+    only(monkeypatch, "float", gone)
+    monkeypatch.setattr(board_fetch, "_wait_idle", lambda *_: busy)
+    checks.main([])
+    row = kind("float")
+    assert (row["state"], row["share"]) == (state, 100.0) and "ZQ" not in row["why"]
 
 
 def test_print_stores_nothing_and_the_output_has_no_ticker(monkeypatch, capsys):

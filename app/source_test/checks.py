@@ -6,8 +6,8 @@ through a served table that already mixes them, and gives counts only: no ticker
 ``GET /api/source-test`` gives the newest result of each kind and v2's Settings, Data sources shows it.
 
 It reads only: it asks no provider, and it does not change which source a board shows. It waits until the dashboard says that
-nothing writes a file it reads. A kind that could not be judged keeps its last result and its day and says why; it never reads
-"agree". ``app/number_check`` (#3026) is the other check: our own numbers against each other.
+nothing writes a file it reads. A kind that could not be judged keeps its last result and its day and says why; an "agree" that a
+run could not repeat reads "not tested". ``app/number_check`` (#3026) is the other check: our own numbers against each other.
 
 The plan: claude-coordinator ``repos/revenuechaser/board_settings/plans/2026-12-29_0043_claude-a_source-test-plan.md``.
 """
@@ -18,7 +18,6 @@ import sys
 import threading
 import time
 from datetime import date, datetime
-from pathlib import Path
 from typing import Callable, NamedTuple
 
 import httpx
@@ -35,6 +34,7 @@ AGREE, LOOK = 95.0, 80.0       # per cent of the compared rows; the calendar's o
 LEAST = 30                     # fewer compared rows are not judged
 LEAD = 5.0                     # points a source must be ahead of the first one to be called closer: one row of 65 is 1.5
 EXIT_FAILED, EXIT_NOT_RUN = 1, 3
+NOT_RUN = "not run: the store was busy"
 
 
 class Source(NamedTuple):
@@ -187,20 +187,22 @@ def _calendar(con) -> dict:
 
 def _report_days(con) -> dict:
     """The quarters of the last three years that Compustat (``rdq``) and the frozen Unusual Whales rows both have, each day
-    against the days on which the company filed an 8-K item 2.02 between the quarter's end and 100 days later."""
+    against the days on which the company filed an 8-K item 2.02 between the quarter's end and 100 days later. The rows of Unusual Whales are
+    frozen, so ``day`` is the newest filing compared."""
     con.execute(f"""CREATE TEMP TABLE cs AS SELECT s.cik, q.datadate AS ends, q.rdq AS day FROM {_snapshot('fundq')} q
         JOIN (SELECT DISTINCT gvkey, cik FROM fundamentals.fundamental_company WHERE gvkey IS NOT NULL) s USING (gvkey) WHERE q.rdq IS NOT NULL""")
     con.execute(f"""CREATE TEMP TABLE uw AS SELECT cik, period_end AS ends, report_date AS day FROM {_parquet('uw/earnings/date=*/*.parquet')}
         WHERE report_date IS NOT NULL QUALIFY row_number() OVER (PARTITION BY cik, period_end ORDER BY source_as_of DESC, fetched_at DESC) = 1""")
-    compared, compustat, unusual = con.execute("""
+    compared, compustat, unusual, day = con.execute("""
         WITH told AS (SELECT DISTINCT cik, coalesce(report_date, filing_date) AS day FROM fundamentals.filing_item WHERE item = '2.02' AND form = '8-K'),
              q AS (SELECT cs.cik, cs.ends, cs.day AS c, uw.day AS u FROM cs JOIN uw ON uw.cik = cs.cik AND abs(date_diff('day', cs.ends, uw.ends)) <= 7
                    WHERE cs.ends > current_date - 1100),
-             m AS (SELECT q.cik, q.ends, bool_or(told.day = q.c) AS c, bool_or(told.day = q.u) AS u FROM q JOIN told
+             m AS (SELECT q.cik, q.ends, bool_or(told.day = q.c) AS c, bool_or(told.day = q.u) AS u, max(told.day) AS day FROM q JOIN told
                        ON told.cik = q.cik AND date_diff('day', q.ends, told.day) BETWEEN 1 AND 100 GROUP BY q.cik, q.ends)
-        SELECT count(*), count(*) FILTER (WHERE c), count(*) FILTER (WHERE u) FROM m""").fetchone()
+        SELECT count(*), count(*) FILTER (WHERE c), count(*) FILTER (WHERE u), max(day) FROM m""").fetchone()
     return {"Compustat": {"has": _count(con, "SELECT count(DISTINCT cik) FROM cs"), "compared": compared, "same": compustat},
-            "Unusual Whales": {"has": _count(con, "SELECT count(DISTINCT cik) FROM uw"), "compared": compared, "same": unusual}}
+            "Unusual Whales": {"has": _count(con, "SELECT count(DISTINCT cik) FROM uw"), "compared": compared, "same": unusual},
+            "day": day and day.isoformat()}
 
 
 def _prices(con) -> dict:
@@ -314,12 +316,13 @@ def _index(con) -> dict:
 
 
 ISSUERS = ("ssga", "ishares")  # the funds whose own file we read
-WEIGHT_POINTS = 0.25
+WEIGHT_POINTS = 0.25           # most holdings of a broad fund weigh less than this, so the share of the weight counts too
+WEIGHT_SHARE, WEIGHT_ROUND = 0.10, 0.01
 
 
 def _etf(con) -> dict:
     """The funds whose issuer's own file we read, in TickerInside's newest list of them: a holding is the same when both name it
-    with a weight at most ``WEIGHT_POINTS`` apart. Our rows have the day we read the file, not the file's own, and a file holds
+    with a weight at most ``WEIGHT_SHARE`` of it and ``WEIGHT_POINTS`` apart (``WEIGHT_ROUND``: files round to two decimals). Our rows have the day we read the file, not the file's own, and a file holds
     the close before; so a list of day D meets our first read after D. TickerInside is the only source of the other funds, so
     this says how well it reads."""
     con.execute(f"""CREATE TEMP TABLE own AS SELECT as_of, etf, ticker, sum(weight) AS w FROM {_parquet('funds/etf_holdings/date=*/*.parquet')}
@@ -333,7 +336,7 @@ def _etf(con) -> dict:
     of = _count(con, "SELECT count(DISTINCT etf) FROM own")
     return {"Fund files": {"has": of, "of": of},
             "TickerInside": {"has": _count(con, "SELECT count(*) FROM pick"), "of": of, **_pairs(con, f"""
-                SELECT count(*), count(*) FILTER (WHERE abs(a.w - b.w) <= {WEIGHT_POINTS}) FROM (SELECT own.* FROM own JOIN pick USING (etf, as_of)) a
+                SELECT count(*), count(*) FILTER (WHERE abs(a.w - b.w) <= least({WEIGHT_POINTS}, greatest({WEIGHT_SHARE} * greatest(a.w, b.w), {WEIGHT_ROUND})) + 1e-9) FROM (SELECT own.* FROM own JOIN pick USING (etf, as_of)) a
                 FULL JOIN (SELECT ti.* FROM ti WHERE etf IN (SELECT etf FROM pick)) b USING (etf, ticker)""")},
             **_day(con, "SELECT max(as_of) FROM pick")}
 
@@ -344,7 +347,7 @@ ENDED_DAYS = 14
 
 def _iv(con) -> dict:
     """30-day implied volatility of the same company and session: each source's newest 40 days against ThetaData's. ``day`` is
-    the newest session ThetaData shares with one of them."""
+    the newest session a source shares with ThetaData: each has its own, because two of them ended."""
     con.execute("""CREATE TEMP TABLE iv AS SELECT session_date, ticker, split_part(source, '/', 1) AS source, any_value(volatility) AS v
         FROM options.iv_daily WHERE days = 30 AND volatility > 0 AND session_date > current_date - 400 GROUP BY 1, 2, 3""")
     out = {}
@@ -358,9 +361,9 @@ def _iv(con) -> dict:
             out[name]["to"] = last.isoformat()
         if name != "ThetaData":
             out[name] |= _pairs(con, f"""SELECT count(*), count(*) FILTER (WHERE abs(a.v / b.v - 1) <= 0.05)
-                FROM iv a JOIN ({newest}) b USING (session_date, ticker) WHERE a.source = 'thetadata'""")
-    return out | _day(con, """SELECT max(a.session_date) FROM iv a JOIN iv b USING (session_date, ticker)
-                              WHERE a.source = 'thetadata' AND b.source <> 'thetadata'""")
+                FROM iv a JOIN ({newest}) b USING (session_date, ticker) WHERE a.source = 'thetadata'""") | _day(con, f"""
+                SELECT max(a.session_date) FROM iv a JOIN ({newest}) b USING (session_date, ticker) WHERE a.source = 'thetadata'""")
+    return out
 
 
 CHAINS = {"ThetaData": "thetadata", "Alpaca": "alpaca"}
@@ -416,7 +419,7 @@ KINDS = (
          "29 Dec 2026: Yahoo's rate of a day is nearer to Compustat's of the day before. Compared that way 94% agree."),
     Kind("index_members", "Index membership", "in both lists", "members",
          (Source("Fund files", "first", "funds/index_holdings"), Source("Compustat", "check", "wrds/idxcst_his")), (), ("spine",), _index),
-    Kind("etf_holdings", "ETF holdings", "weight within 0.25 points", "holdings",
+    Kind("etf_holdings", "ETF holdings", "weight within 10%, at most 0.25 points", "holdings",
          (Source("Fund files", "first", "funds/etf_holdings"), Source("TickerInside", "fills", "tickerinside/archive"),
           Source("SEC", "check", "sec/nport", note="no day in common yet")), ("Alpha Vantage",), (), _etf),
     Kind("iv", "Implied volatility, 30 days", "within 5%", "company days",
@@ -444,7 +447,9 @@ ORDER = ("differ", "look", "one feed", "agree", "not tested")      # what asks f
 
 
 def one_feed(entry: dict) -> bool:
-    return entry.get("compared", 0) >= LEAST and 100 * entry.get("equal", 0) / entry["compared"] >= AGREE
+    """From ``LOOK`` and not ``AGREE``: the two are fetched days apart, and a round that lags must not turn one feed into an
+    agreement. Two feeds of their own are far below it (TradingView is within a whole cent for 60 %)."""
+    return entry.get("compared", 0) >= LEAST and 100 * entry.get("equal", 0) / entry["compared"] >= LOOK
 
 
 def judged(found: dict, day: str) -> dict:
@@ -481,11 +486,12 @@ def _states() -> dict[str, dict]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """``--print``: read and say, store nothing (a first look at a new reader)."""
+    """``--print``: read and say, store no result (a first look at a new reader)."""
     keep = "--print" not in (sys.argv[1:] if argv is None else argv)
     from revenuechaser.rcdata import ops
     from revenuechaser.scripts import board_fetch
     started = time.monotonic()
+    print(json.dumps({"status": "waiting", "for": "an idle dashboard", "at_most_minutes": WAIT_S // 60}), flush=True)
     try:
         busy = "; ".join(board_fetch._wait_idle(started + WAIT_S))
     except (httpx.HTTPError, ValueError) as exc:
@@ -494,12 +500,14 @@ def main(argv: list[str] | None = None) -> int:
     for kind in KINDS:
         before = states.get(kind.key, {})
         if busy := busy or _building():
-            after[kind.key] = {**before, "why": "not run: the store was busy"}      # the reason can name a folder: printed only
+            after[kind.key] = {**before, "why": NOT_RUN}      # the reason can name a folder: printed only
             continue
         try:
             after[kind.key] = judged(_read(kind), day)
-        except (NoInput, FileNotFoundError) as exc:
-            after[kind.key] = {**before, "why": f"no input: {Path(str(exc)).name if isinstance(exc, FileNotFoundError) else exc}"}
+        except FileNotFoundError:                       # its name can be a ticker's
+            after[kind.key] = {**before, "why": "no input: a file is gone"}
+        except NoInput as exc:
+            after[kind.key] = {**before, "why": f"no input: {exc}"}
         except Exception as exc:  # noqa: BLE001 - one kind must not stop the next; its type is all that is said
             failed, after[kind.key] = True, {**before, "why": f"failed: {type(exc).__name__}"}
     for key, entry in after.items():
@@ -528,8 +536,7 @@ def report() -> dict:
     """``{ran, kinds: [{key, name, rule, unit, state, share, compared, tested, why, says, candidates, sources: [{name, role, rhythm,
     note, reference, has, of, compared, share, closest}]}]}``: every kind, also one that was never tested, in ``ORDER``, the furthest apart first.
 
-    A kind's own number is that of its first source that was compared: against the filing the first source itself, else the
-    source beside it. ``closest`` marks a source at least ``LEAD`` points nearer to the filing than the first one. ``says`` are
+    A kind's own number and day are those of its source that is furthest apart, so that one that agrees hides none that differs. ``closest`` marks a source at least ``LEAD`` points nearer to the filing than the first one. ``says`` are
     the sentences under the name. Two sources that carry one feed agree and prove nothing: the state is ``one feed``."""
     states, kinds = _states(), []
     for kind in KINDS:
@@ -539,7 +546,7 @@ def report() -> dict:
                  "compared": f.get("compared"), "share": _share(f), "reference": bool(found) and s.name in found and "same" not in f,
                  "closest": False} for s in kind.sources for f in (found.get(s.name, {}),)]
         shares = [r for r in rows if r["share"] is not None]
-        lead, says = shares[0] if shares else None, []
+        lead, worst, says = shares[0] if shares else None, min(shares, key=lambda r: r["share"], default=None), []
         if len(shares) > 1 and not any(r["reference"] for r in rows):
             best = max(shares, key=lambda r: r["share"])
             if best["share"] >= lead["share"] + LEAD:
@@ -550,10 +557,13 @@ def report() -> dict:
             says.append(f"{same} gives the same number as {rows[0]['name']} to four decimals, with the same analysts, for "
                         f"{100 * found[same]['equal'] / found[same]['compared']:.0f}%: one feed, so this is no check.")
         says += [kind.known] if kind.known else []
-        share = lead and lead["share"]
-        kinds.append({"key": kind.key, "name": kind.name, "rule": kind.rule, "unit": kind.unit, "state": "one feed" if same else word(share), "share": share,
-                      "compared": lead and lead["compared"], "tested": entry.get("tested"),
-                      "why": entry.get("why") if entry else "never run", "says": says,
+        share, why = worst and worst["share"], entry.get("why") if entry else "never run"
+        state = "one feed" if same else word(share)
+        if state == "agree" and why not in (None, NOT_RUN):
+            state = "not tested"
+        kinds.append({"key": kind.key, "name": kind.name, "rule": kind.rule, "unit": kind.unit, "state": state, "share": share,
+                      "compared": worst and worst["compared"],
+                      "tested": (worst and found[worst["name"]].get("day")) or entry.get("tested"), "why": why, "says": says,
                       "candidates": list(kind.candidates), "sources": rows})
     kinds.sort(key=lambda k: (ORDER.index(k["state"]), k["share"] or 0))
     return {"ran": states.get("_run", {}).get("at"), "kinds": kinds}
