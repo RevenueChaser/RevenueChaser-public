@@ -141,39 +141,46 @@ def sec_verdict(files: list[str], body: str, unchanged_since, goes_back_to, not_
         if back and goes_back_to(back[1]):
             return {"live": "pass", "note": value}
         if back:
-            problem = f"{back[1]} was never main's own state, or a file of the head is not as it was there"
+            problem = f"{back[1]} was never main's own state, or a file of the head is not as it was there, or main changed one since"
     return {"live": "fail", "note": (
         f"a file that SEC figures are read with changed ({', '.join(files)}): {problem}. Run scripts/sec_count.py and add its last "
         "line, 'Live check: <commit>, <N> companies counted, <N> changed, <N> lost, <N> marked'; or 'Live check: take-back to <commit>' for an exact way back to an earlier main.")}
 
 
 def _git(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], capture_output=True, text=True)
+    # A path is a name, not a pattern: a file called ":!core/x.py" would hide the changes of core/x.py.
+    return subprocess.run(["git", "--literal-pathspecs", *args], capture_output=True, text=True)
+
+
+def _changed(*between: str) -> list[str] | None:
+    """The files that differ, None when git cannot tell. ``-z``: without it git writes ``é.py`` in quotes."""
+    # --no-renames: a moved calculation file shows under its old and its new name.
+    diff = _git("diff", "--name-only", "--no-renames", "-z", *between)
+    return None if diff.returncode else [path for path in diff.stdout.split("\0") if path]
 
 
 def from_checkout(base_ref: str, body: str, head: str) -> dict:
-    # --no-renames: a moved calculation file shows under its old and its new name.
-    diff = _git("diff", "--name-only", "--no-renames", f"{base_ref}...{head}")
-    diff.check_returncode()
-    changed = diff.stdout.splitlines()
+    changed, meanwhile = _changed(f"{base_ref}...{head}"), _changed(f"{head}...{base_ref}")
+    if changed is None or meanwhile is None:
+        raise RuntimeError(f"git diff between {base_ref} and {head} failed")
     files = [path for path in changed if calculates(path)]
 
     def same_sec_code(commit: str) -> bool:
-        since = _git("diff", "--name-only", "--no-renames", commit, head)
-        return since.returncode == 0 and not any(map(reads_sec, since.stdout.splitlines()))
+        since = _changed(commit, head)
+        return since is not None and not any(map(reads_sec, since))
 
     def goes_back_to(commit: str) -> bool:
         # --first-parent: a commit inside a merged branch was never what main held.
         full = _git("rev-parse", "--verify", f"{commit}^{{commit}}").stdout.strip()
         mine = [path for path in changed if not path.endswith(".md") and "tests" not in path.split("/")]
+        # A file of these that main changed meanwhile would be merged into something that never was main's.
         return (bool(full) and full in _git("rev-list", "--first-parent", base_ref).stdout.split() and same_sec_code(full)
+                and not set(mine) & set(meanwhile)
                 and _git("diff", "--quiet", full, head, "--", *mine).returncode == 0)
     # An unknown commit (a typo, a force-push) makes git exit 128, which is not "unchanged".
     board = verdict(files, body, lambda commit: _git("diff", "--quiet", commit, head, "--", *files).returncode == 0)
-    base = _git("diff", "--name-only", "--no-renames", f"{head}...{base_ref}")
-    base.check_returncode()
     sec = sec_verdict([path for path in changed if reads_sec(path)], body, same_sec_code, goes_back_to,
-                      [path for path in base.stdout.splitlines() if reads_sec(path)])
+                      [path for path in meanwhile if reads_sec(path)])
     asked = [result for result in (board, sec) if result["live"] != "skipped"]
     if not asked:
         return board

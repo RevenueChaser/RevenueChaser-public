@@ -238,6 +238,48 @@ def test_an_exact_way_back_to_an_earlier_main_needs_no_count(sec_pr):
     assert _live(f"Live check: take-back to {inside}")["live"] == "fail"
 
 
+@pytest.fixture
+def way_back(sec_pr):
+    """HEAD takes facts.py and cik_history.py back to ``main`` as it was at ``way_back.good``."""
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True,
+                              capture_output=True, text=True).stdout.strip()
+    sec_pr("core/zed.py", "z = 1\n")
+    good = sec_pr("rcdata/build/cik_history.py", "a = 1\n\n\n\n\n\n\n\nb = 1\n")
+    sec_pr(FACTS, "f = 2\n")
+    sec_pr("rcdata/build/cik_history.py", "a = 2\n\n\n\n\n\n\n\nb = 1\n")
+    git("branch", "-f", "base")
+    git("checkout", "-qb", "back")
+    git("checkout", "-q", good, "--", "rcdata")
+    git("commit", "-qm", "back")
+    sec_pr.git, sec_pr.line = git, f"Live check: take-back to {good}"
+    return sec_pr
+
+
+@pytest.mark.parametrize("name", [
+    ":!core/zed.py", ":x.py", "core/\u00e9.py", 'core/a"b.py', "rcdata/build/fundamentals/\u00e9.py"])
+def test_a_file_name_does_not_hide_new_code_beside_a_way_back(way_back, name):
+    assert _live(way_back.line)["live"] == "pass"
+    way_back("core/zed.py", "z = 2\n")
+    way_back(name, "n = 1\n")
+    assert _live(way_back.line)["live"] == "fail"
+    way_back("core/zed.py", "z = 1\n")                 # the oddly named file alone
+    assert _live(way_back.line)["live"] == "fail"
+
+
+def test_an_oddly_named_sec_reading_file_is_seen(pr):
+    subprocess.run(["git", "branch", "-f", "base"], check=True)
+    pr("rcdata/build/fundamentals/\u00e9.py", "e = 1\n")
+    assert _live("")["live"] == "fail"
+
+
+def test_a_way_back_waits_when_main_changed_one_of_its_files_since(way_back):
+    way_back.git("checkout", "-q", "base")
+    way_back("rcdata/build/cik_history.py", "a = 2\n\n\n\n\n\n\n\nb = 2\n")
+    way_back.git("checkout", "-q", "back")
+    assert "main changed one since" in _live(way_back.line)["note"]
+
+
 def test_a_change_of_both_kinds_needs_both_lines(pr):
     count = _count(pr(FACTS, "f = 1\n"))
     escape = "Live check: n/a - a comment only"
