@@ -865,6 +865,29 @@ def insider_trades(ticker: str, today: date | None = None, days: int = INSIDER_T
     return sorted(got.values(), key=lambda row: (row["day"], row["value"] or 0.0, row["name"]), reverse=True)
 
 
+def insider_trades_filed(since: date, least: float, today: date | None = None) -> list[dict]:
+    """The open-market trades of the names we keep that are worth ``least`` dollars or more and were filed on or after
+    ``since`` (#3256): ``insider_trades``' rows, each with its ``ticker`` and the day it was first ``filed``, so a correction of
+    an older filing is not here. Nor is a trade whose price cannot be right: it has no value. A store error is raised."""
+    from revenuechaser.rcdata import read
+    gross: dict[str, float] = {}
+    for r in read.insider_transactions([r["ticker"] for r in read.my_universe()], start=since):
+        if r.get("code") in ("P", "S") and r.get("tx_table") == "non_derivative":
+            gross[r["ticker"]] = gross.get(r["ticker"], 0.0) + float(r.get("shares") or 0) * float(r.get("price") or 0)
+    out = []
+    for ticker in sorted(t for t, usd in gross.items() if usd >= least):     # the rest cannot reach it in any one trade
+        first: dict[tuple, date] = {}
+        for r in read.insider_transactions([ticker]):
+            key = (str(read._day(r.get("transaction_date"))), r.get("owner_name") or "Name not given", r.get("code"))
+            first[key] = min(first.get(key, date.max), read._day(r["filed"]))
+        for row in insider_trades(ticker, today):
+            if row["side"] and (row["value"] or 0) >= least:
+                filed = first[(row["day"], row["name"], {"buy": "P", "sale": "S"}[row["side"]])]
+                if filed >= since:
+                    out.append({**row, "ticker": ticker, "filed": filed.isoformat()})
+    return out
+
+
 def insider_buys_checked(tickers, closes: dict[str, dict[str, float]]) -> dict[str, dict]:
     """``insider_buys`` with a line that has no close of its own day checked against the newest quarter-end close
     (``closes``, ``prices.quarter_end_closes``), its price first put on today's basis by the splits of the window

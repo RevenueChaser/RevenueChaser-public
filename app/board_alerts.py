@@ -12,14 +12,22 @@ Three ops-store keys, as the price alerts (``core/alert_store.py``) keep theirs:
 A Fetch gives no message when the change may be ours and not the companies': it was scored by other rules (the version
 or a saved threshold), or it judged under half or over twice as many names as the one before. A name is not said again
 for the same alert within ``AGAIN_DAYS``; one that lacked its figures for longer than that is said once more.
+
+The insiders' and the Congress members' trades (``FILINGS``, #3256) are no board's result but filings, so there every filing
+is news, not only a name's first: ``after_ownership_build`` runs once the ownership build has ended well (``core/automations.py``
+``run_task``). A trade filed on or after the day the alert was set is said once: a message carries the keys of its trades
+(``filed``), so one that leaves the store for a build and comes back is known. ``filings:<condition>`` in ``v2_alerts_true``
+keeps the tickers of the last ``FILED_DAYS`` days, for the screen only.
 """
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import logging
 import secrets
 import time
+from datetime import date, datetime, timedelta
 
 from revenuechaser.core import alert_store, settings_store
 from revenuechaser.core.alert_store import AlertError, AlreadyThere
@@ -34,6 +42,10 @@ NAMES_SHOWN = 12
 POINTS_MAX = 8        # what the default rules can reach (#2252 F5)
 BY = "board job"
 
+FILINGS = "filings"           # not a board of the menu: the trades insiders and members of Congress report
+FILED_DAYS = 14               # longer than any stretch of days without a build so far, and short enough to be news
+INSIDER_LEAST = 500_000
+
 #: board -> its name and its conditions, in the words both screens and the messages use.
 BOARDS = {
     "module_fundamentals": ("Fundamentals", {"all": "passes all three rules", "rule_of_40": "passes the Rule of 40",
@@ -41,6 +53,9 @@ BOARDS = {
     "module_swing_potential": ("Swing Potential", {"minervini": "passes Minervini", "weinstein": "passes Weinstein",
                                                    "qullamaggie": "passes Qullamaggie"}),
     "module_asymmetric_growth": ("Asymmetric Growth", {"strong": "is Strong or Balanced", "points": "has {level} points or more"}),
+    FILINGS: ("Insiders and Congress", {"insider_buy": f"has a new insider buy of ${INSIDER_LEAST // 1000}K or more",
+                                        "insider_sale": f"has a new insider sale of ${INSIDER_LEAST // 1000}K or more, no 10b5-1 plan",
+                                        "congress": "has a new Congress trade"}),
 }
 
 
@@ -130,10 +145,18 @@ def _keep(states: dict[str, dict], *, by: str) -> None:
     ops.setting_change(TRUE, {k: json.dumps(v, separators=(",", ":")) for k, v in states.items()}, by=by)
 
 
+def _true_now(alert: dict, states: dict[str, dict]) -> int:
+    """How many tickers the alert was true for the last time it was checked."""
+    if alert["board"] != FILINGS:
+        return len(states.get(alert["id"], {}).get("names", []))
+    of = set(states.get(f"{FILINGS}:{alert['cond']}", {}).get("names", []))
+    return len(of & {alert["ticker"]} if alert["ticker"] else of)
+
+
 def payload() -> dict:
     """The board half of what the Alerts screen draws: the alerts, and what can be asked."""
     states = _states()
-    return {"boards": [{**a, "words": phrase(a), "name": BOARDS[a["board"]][0], "true_now": len(states.get(a["id"], {}).get("names", [])),
+    return {"boards": [{**a, "words": phrase(a), "name": BOARDS[a["board"]][0], "true_now": _true_now(a, states),
                         "day": states.get(f"run:{a['board']}", {}).get("day", "")} for a in alerts()],
             "board_options": [{"board": b, "name": name, "conditions": [{"cond": c, "words": w.format(level="N"), "level": "{level}" in w}
                                                                         for c, w in conds.items()]}
@@ -167,17 +190,18 @@ def save(board, cond, ticker="", level=None, note="", *, by: str, sure: bool = F
     same = ("board", "cond", "ticker", "level")
     if any(all(a[k] == alert[k] for k in same) for a in live):
         errors.append("this alert is already set")
-    rows = _rows(board)
-    if not rows:
+    rows = _rows(board) if board != FILINGS else []
+    if not rows and board != FILINGS:
         errors.append(f"{BOARDS[board][0]} has no result yet, so there is nothing to compare the next one with")
     if errors:
         raise AlertError(errors)
-    names = _names(alert, rows)
+    names = _names(alert, rows)        # none for filings: what is told is what is filed from today on
     if ticker and names and not sure:
         raise AlreadyThere(f"{ticker} {phrase(alert)} already, so a message comes only once it has stopped and starts again")
     alert_id = secrets.token_hex(4)
     # The names first: an alert without them would take the next run as its start.
-    _keep({alert_id: {"names": names}}, by=by)
+    if board != FILINGS:
+        _keep({alert_id: {"names": names}}, by=by)
     ops.setting_change(BOARD, {alert_id: json.dumps(alert, separators=(",", ":"), ensure_ascii=False)}, by=by)
     return {**alert, "id": alert_id}
 
@@ -192,15 +216,17 @@ def delete(alert_id, *, by: str) -> bool:
 
 
 # ── the board jobs ──
-def _message(alert: dict, names: list[str], day: str, now: float) -> dict:
+def _message(alert: dict, names: list[str], day: str, now: float, words: dict[str, str] | None = None) -> dict:
+    """One message for all of ``names``; ``words`` says what each did, for the filings."""
     board = BOARDS[alert["board"]][0]
     of = f"Data of {day}" if day else ""
     body = {"at": now, "alert": alert["id"], "board": alert["board"], "tickers": names, "note": alert["note"]}
     if len(names) == 1:
-        return {**body, "title": f"{names[0]} {phrase(alert)}", "text": ". ".join(filter(None, [board, of])), "ticker": names[0]}
+        return {**body, "title": f"{names[0]} {phrase(alert)}", "text": ". ".join(filter(None, [board, (words or {}).get(names[0]), of])), "ticker": names[0]}
     more = f" and {len(names) - NAMES_SHOWN} more" if len(names) > NAMES_SHOWN else ""
-    return {**body, "title": f"{len(names)} new tickers in {board}",
-            "text": ". ".join(filter(None, [f"Each {phrase(alert)}: {', '.join(names[:NAMES_SHOWN])}{more}", of]))}
+    each = [f"{n} ({words[n]})" if words else n for n in names[:NAMES_SHOWN]]
+    return {**body, "title": f"{len(names)} {'' if words else 'new '}tickers in {board}",
+            "text": ". ".join(filter(None, [f"Each {phrase(alert)}: {', '.join(each)}{more}", of]))}
 
 
 def _compared(last: dict | None, run: dict) -> str:
@@ -249,3 +275,66 @@ def after_run(board: str, payload: dict, rows: list[dict] | None, asof: str | No
         _check(board, payload, rows, str(asof or "")[:10], time.time())
     except Exception:       # noqa: BLE001 - the board is written; an alert must not turn its job red
         logger.exception("board alerts after %s", board)
+
+
+# ── the filings ──
+def _filed(cond: str, today: date) -> dict[str, dict]:
+    """What ``cond`` counts of the last ``FILED_DAYS`` days, by a key that names the filed trade: its ``ticker``, the day it
+    was ``filed``, its ``size`` and its words. The key is short, for the store keeps every message."""
+    from revenuechaser.core import ownership
+    since, out = today - timedelta(days=FILED_DAYS), {}
+
+    def add(trade: tuple, ticker: str, filed: str, size: float, words: str) -> None:
+        out[hashlib.blake2s(repr((ticker, *trade)).encode(), digest_size=8).hexdigest()] = {"ticker": ticker, "filed": filed, "size": size, "words": words}
+
+    if cond == "congress":
+        from revenuechaser.module_sec_13f.report import congress_view
+        rows = ownership.congress_reports()        # a year of them: a trade a second report repeats is not news
+        if rows is None:
+            raise RuntimeError("the Congress reports could not be read")
+        for t in congress_view(rows)["rows"]:
+            if t["filed"] >= since.isoformat():
+                add(tuple(t[k] for k in ("member", "office", "owner", "asset", "type", "traded", "amount")), t["ticker"], t["filed"], 0.0,
+                    f"{t['member'] or 'Name not given'}, {t['type'] or t['type_raw'] or 'trade'} {t['amount']}")
+        return out
+    side = cond.removeprefix("insider_")
+    for t in ownership.insider_trades_filed(since, INSIDER_LEAST, today):
+        if t["side"] == side and not (side == "sale" and "10b5-1 plan" in t["notes"]):
+            add((t["day"], t["name"], *t["notes"]), t["ticker"], t["filed"], t["value"], f"{t['name']}, {side} ${t['value']:,.0f}")
+    return out
+
+
+def after_ownership_build() -> None:
+    """Called once the ownership build has ended well. A condition nobody set an alert on is not read; a fault in one is
+    logged and leaves the others their turn, and its trades are news again at the next build."""
+    from revenuechaser.core import calendar
+    today, now, states, fired = calendar.today_ny(), time.time(), _states(), alert_store.fired()
+    live = [a for a in alerts() if a["board"] == FILINGS]
+    for cond in sorted({a["cond"] for a in live}):
+        key = f"{FILINGS}:{cond}"
+        try:
+            filed = _filed(cond, today)
+            for alert in live:
+                if alert["cond"] != cond:
+                    continue
+                armed = datetime.fromtimestamp(alert["armed_at"] / 1000, calendar.NY).date().isoformat()
+                said = {k for f in fired if f.get("alert") == alert["id"] for k in f.get("filed") or ()}
+                news = {k: t for k, t in filed.items() if k not in said and t["filed"] >= armed and alert["ticker"] in ("", t["ticker"])}
+                if not news:
+                    continue
+                told: dict[str, list[str]] = {}
+                for t in sorted(news.values(), key=lambda t: -t["size"]):
+                    told.setdefault(t["ticker"], []).append(t["words"])
+                words = {t: w[0] + (f" and {len(w) - 1} more" if len(w) > 1 else "") for t, w in told.items()}
+                body = {**_message(alert, sorted(told), today.isoformat(), now, words), "filed": sorted(news)}
+                alert_store.record(f"{alert['id']}:{int(now * 1000)}", body, by=BY)
+            state = {key: {"names": sorted({t["ticker"] for t in filed.values()})}, f"run:{FILINGS}": {"day": today.isoformat()}}
+            if changed := {k: v for k, v in state.items() if states.get(k) != v}:
+                _keep(changed, by=BY)
+        except Exception:       # noqa: BLE001 - the other conditions still have their turn
+            logger.exception("board alerts: %s", key)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    after_ownership_build()
