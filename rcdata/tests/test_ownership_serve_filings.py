@@ -448,23 +448,27 @@ def test_a_line_in_dollars_of_a_filer_read_in_thousands_is_not_marked(monkeypatc
     """#3167, Gemini's read of PR #3292: filer 5 writes thousands on five names and dollars on MSFT. Its factor of 1,000
     made that line $40M and the line rule put it back, so the $40,000 it filed is counted and nothing was corrected. Its
     AAPL is in dollars too, 1.7 times its price, so another value is counted: that one is marked, with the number
-    of the filing (live Quilter's TMO, 2023 Q1)."""
+    of the filing (live Quilter's TMO, 2023 Q1). Filer 6 writes thousands throughout, and 5 for $2.3M of AAPL: $5,000 was
+    filed, not $5."""
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
     ox.make_spine()
     e = ox.Edgar()
     msft, aapl = _h("ISSUER 594918104", "594918104", 40_000, 100), _h("ISSUER 037833100", "037833100", 39_100, 100)
     rest = [r for r in _book(scale=0.001) if "594918104" not in str(r) and "037833100" not in str(r)]
+    low = [_h("ISSUER 037833100", "037833100", 5, 10_000) if "037833100" in str(r) else r for r in _book(scale=0.001)]
     e.add_day("2026-10-27", [
         *(_f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27", _book()) for i in range(1, 5)),
-        _f("0002000005-26-000005", 2000005, "2026-10-27", [msft, aapl, *rest])])
+        _f("0002000005-26-000005", 2000005, "2026-10-27", [msft, aapl, *rest]),
+        _f("0002000006-26-000006", 2000006, "2026-10-27", low)])
     e.install(http_mock)
     _thirteen_f(as_of="2026-10-28")
     _serve()
-    assert _served("SELECT value_factor FROM sec13f_filer_period WHERE cik = '2000005'") == [(1_000.0,)]
-    assert _served("SELECT value FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [(40_000.0 * 5,)]
-    assert [(r["ticker"], r["how"], r["value"], r["filed_value"]) for r in read.corrected_13f()] == [
-        ("AAPL", "value", 23_000.0, 39_100.0)]
+    assert _served("SELECT cik, value_factor FROM sec13f_filer_period WHERE value_factor <> 1 ORDER BY 1") == [
+        ("2000005", 1_000.0), ("2000006", 1_000.0)]
+    assert _served("SELECT value FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [(40_000.0 * 6,)]
+    assert sorted((r["cik"], r["ticker"], r["how"], r["value"], r["filed_value"]) for r in read.corrected_13f()) == [
+        ("2000005", "AAPL", "value", 23_000.0, 39_100.0), ("2000006", "AAPL", "value", 2_300_000.0, 5_000.0)]
 
 
 def test_a_line_worth_more_than_its_whole_report_has_a_wrong_count_2959(monkeypatch, http_mock):
