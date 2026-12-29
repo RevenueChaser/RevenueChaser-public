@@ -494,9 +494,28 @@ def _quote_tickers(session: date) -> set[str] | None:
         con.close()
 
 
+def _derived_before(session: date) -> tuple[set[str], dict[str, tuple[date, str | None]]]:
+    """The names the session's derived rows already hold: the list set (``option_daily``) and the reporters
+    (``er_options``) with their report. Both empty on a first typing."""
+    listed: set[str] = set()
+    reports: dict[str, tuple[date, str | None]] = {}
+    con = base.scratch_con()
+    try:
+        if (part := tables.partition_path(SOURCE, tables.OPTION_DAILY.name, session)).exists():
+            listed = {r[0] for r in con.execute(
+                f"SELECT DISTINCT ticker FROM read_parquet({base.sql_path(part)})").fetchall()}
+        if (part := tables.partition_path(SOURCE, tables.ER_OPTIONS.name, session)).exists():
+            reports = {t: (day, when) for t, day, when in con.execute(
+                f"SELECT ticker, report_date, report_session FROM read_parquet({base.sql_path(part)})").fetchall()}
+    finally:
+        con.close()
+    return listed, reports
+
+
 def _derive(session: date, served: set[str]) -> list[Path] | None:
     """Derive the frozen UW tables of ``session`` for its served names; None when the job list cannot be read now
-    (the session stays un-derived and the next pass tries again)."""
+    (the session stays un-derived and the next pass tries again). A session derived again keeps the names it had:
+    one that left the list or whose report moved since would keep its old rows (#2867)."""
     if tables.partition_path(tables.LIST_SOURCE, tables.OPTION_EOD.name, session).exists():
         return []                     # owner is per session: a UW session keeps all its UW rows (SPX, other names)
     from ... import read
@@ -504,8 +523,9 @@ def _derive(session: date, served: set[str]) -> list[Path] | None:
         listed = set(names.list_names())
     except read.JobListUnreadable:
         return None
-    sets = {"list": set(served) & (listed - {"SPX"})}
-    reports = {t: v for t, v in names.coming_reports(session).items() if t in served}
+    held, held_reports = _derived_before(session)
+    sets = {"list": set(served) & ((listed | held) - {"SPX"})}
+    reports = {t: v for t, v in {**held_reports, **names.coming_reports(session)}.items() if t in served}
     return chain_derived.derive_session(session, sets, reports)
 
 

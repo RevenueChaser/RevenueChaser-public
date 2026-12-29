@@ -892,12 +892,24 @@ def test_a_half_days_quotes_are_asked_at_its_close_and_count():
 
 
 def test_a_session_typed_again_keeps_the_names_it_had(monkeypatch):
-    """The 24 December step types the session again days later: the watch list may have moved on by then."""
+    """The 24 December step types the session again days later: the watch list and the reports may have moved on by
+    then, and a name left out of any table would keep its old rows there."""
+    monkeypatch.setattr(names, "coming_reports", lambda session: {"EEE": (date(2026, 12, 28), "premarket")})
     _half_day_raw()
     first = _type(HALF)
+    derived = ("option_strike", "option_expiry", "option_daily", "option_eod", "er_options")
+    count = {t: len(_table_rows(t, HALF)) for t in derived}
+    assert all(count.values()), count
     oc.typed_path(HALF).rename(oc.typed_path(HALF).with_name("typed_before.json.gz"))
     assert oc.needs_typing(HALF)
     monkeypatch.setattr(alpaca_chain, "watch_earnings_served", lambda session: {"EEE"})
+    monkeypatch.setattr(names, "list_names", lambda: ["SPX"])
+    monkeypatch.setattr(names, "coming_reports", lambda session: {})
     again = _type(HALF, "run-2")
     assert {r["option_symbol"] for r in again} == {r["option_symbol"] for r in first}
     assert {r["run_id"] for r in again} == {"run-2"}, "no name keeps its old rows"
+    for table in derived:
+        rows = _table_rows(table, HALF)
+        assert len(rows) == count[table] and {r["run_id"] for r in rows} == {"run-2"}, table
+    (er,) = _table_rows("er_options", HALF)
+    assert er["report_date"] == date(2026, 12, 28)

@@ -22,7 +22,7 @@ pass, SPX with SPXW missing is not a session).
 ``ibkr_spx_chain.strike_rows``, the IBKR evening's own aggregation, imported):
 
 - IV, delta and gamma are **ours** (``alpaca_chain.ours``: Black-76 on the 16:15 mid, ``F = S e^{RT}``, ``R`` 0.04, no
-  dividend, expiry 16:00 New York), gamma unsigned (``strike_rows`` gives puts their sign). Where a contract has no
+  dividend, expiry at the day's close), gamma unsigned (``strike_rows`` gives puts their sign). Where a contract has no
   mid, ThetaData's ``implied_vol``, ``delta`` and ``gamma`` are used (``greek_source`` says which), none of them with a
   volatility above ``IV_MAX``.
 - A contract that expires on D has expired at the 16:15 quote (SPXW at 16:00; a monthly SPX settled at the open): it
