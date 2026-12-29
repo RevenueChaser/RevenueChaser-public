@@ -2,12 +2,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { startBars, type Bars } from './bars';
-import { clean, forgetRegistry, keepChoice, loadRegistry, nextKey, PLAIN, query, startChoice, withValue, type IndicatorRow, type Registry } from './indicators';
+import { clean, forgetRegistry, keepChoice, loadRegistry, nextKey, PLAIN, query, sizeName, startChoice, withValue, type IndicatorRow, type Registry } from './indicators';
 
 const length = { name: 'length', min: 2, max: 400, step: 1 };
 const row = (id: string, more: Partial<IndicatorRow> = {}): IndicatorRow => ({ id, label: id.toUpperCase(), rule: `${id} rule`, pane: 'price', presets: [[20], [50]], params: [length], ...more });
 const REGISTRY: Registry = {
-  sizes: [1, 5, 15],
+  sizes: [1, 5, 15, 60],
   limits: { price: 2, own: 1 },
   indicators: [
     row('ema'), row('vwap', { presets: [[]], params: [] }),
@@ -23,7 +23,11 @@ afterEach(() => {
 });
 
 describe('the choice', () => {
-  it('asks for nothing on the plain chart, so the door sends what it stored', () => {
+  it('names a bar size as its button does', () => {
+    expect(REGISTRY.sizes.map(sizeName)).toEqual(['1m', '5m', '15m', '1h']);
+  });
+
+  it('asks for nothing on the plain chart: the door then sends minutes without indicators', () => {
     expect(query(PLAIN)).toBe('');
     expect(query({ tf: 5, ind: ['ema:20', 'vwap'] })).toBe('&tf=5&ind=ema:20,vwap');
     expect(query({ tf: 1, ind: ['bb:20:2.5'] })).toBe('&ind=bb:20:2.5');

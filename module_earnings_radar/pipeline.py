@@ -200,6 +200,7 @@ class EarningsPipeline:
         self._financials: dict[str, tuple[list[dict], str]] = {}
         # The stored estimate snapshots for the tickers that will be scored (E6, #372, D14).
         self._estimates = None
+        self._estimate_quarters = None
         # Which tickers read their year of bars from the store and which have none (the input_sources note).
         self._ohlc_stored: set = set()
         # The evening's option set of the scored names (avo's O1 = A): R4's GEX levels, strikes and term structure.
@@ -229,6 +230,7 @@ class EarningsPipeline:
             "ohlc": {"stored": 0, "missing": 0},
             "estimates": {"stored": 0, "missing": 0},
             "estimates_note": None,
+            "estimate_quarters": {},
             "financials": {},
             "options": {"stored": 0, "missing": 0},
             "options_note": None,
@@ -353,6 +355,19 @@ class EarningsPipeline:
             self.input_sources["estimates"] = {"stored": len(rows), "missing": len(named - set(rows))}
             self.input_sources["estimates_note"] = note.get("label")
         return self._estimates
+
+    def _warm_estimate_quarters(self, tickers) -> None:
+        """Whether each stored estimate is about the card's own report (#3183), after ``_warm_earnings_tape``, which can name the day."""
+        cards = {}
+        for t in tickers:
+            if row := (self._estimates or {}).get(t):
+                cal = self.cal_meta.get(t, {})
+                cards[t] = (cal.get("cik"), stored_inputs._as_date(self._report_date(t)), stored_inputs._as_date(cal.get("awaited_period")),
+                            row.get("quarter_end"))
+        self._estimate_quarters = stored_inputs.estimate_quarters(cards)
+        self.input_sources["estimate_quarters"] = dict(Counter(
+            why if why in (stored_inputs.RIGHT, stored_inputs.UNDATED) else
+            "not known" if why.startswith(stored_inputs.UNKNOWN) else "of another quarter" for why in self._estimate_quarters.values()))
 
     def _report_date(self, ticker: str) -> str:
         """The report day the card is scored for, as ISO text: the calendar's, else the stored tape's, else ``""``."""
@@ -543,6 +558,7 @@ class EarningsPipeline:
         self._releases = stored_inputs.release_times(self._reported)
         self._filing_days = stored_inputs.filing_days(self._reported)
         self._warm_estimates()
+        self._warm_estimate_quarters(scoring)
         self._warm_er_options(scoring)
         self._confirmed = stored_inputs.confirmed_reports({t: stored_inputs._as_date(self._report_date(t)) for t in scoring})
         self._evenings_before = store_reads.evenings_before(
@@ -861,7 +877,9 @@ class EarningsPipeline:
         r7 = _score_accounting(fin_records, no_financials)
         r8 = _score_sentiment(flow, self._warm_transcripts().get(ticker))
 
-        r1 = rule1_drivers.score((self._estimates or {}).get(ticker), report_out=out)
+        quarter = (self._estimate_quarters or {}).get(ticker, stored_inputs.UNDATED)
+        r1 = rule1_drivers.score((self._estimates or {}).get(ticker), report_out=out, confirmed=quarter == stored_inputs.RIGHT,
+                                 other_quarter="" if quarter in (stored_inputs.RIGHT, stored_inputs.UNDATED) else quarter)
         composite = compute_composite_scores(r1=r1, r2=r2, r3=r3, r4=r4, r5=r5, r6=r6, r7=r7, r8=r8)
         direction = composite["direction_score"]
         vol_edge = composite["volatility_edge_score"]

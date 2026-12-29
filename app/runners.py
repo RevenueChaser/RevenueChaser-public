@@ -244,6 +244,7 @@ def _calendar_event(item: dict, d: date, session: str) -> dict | None:
         "results_date": item.get("results_date", ""),      # an 8-K with results long before that filing (#2890)
         "day_state": item.get("day_state", ""),      # what the store says of a day that has come, and why (#2990)
         "day_note": item.get("day_note", ""),
+        "cik": item.get("cik"), "awaited_period": item.get("awaited_period"),      # which report this is (#3183)
     }
 
 
