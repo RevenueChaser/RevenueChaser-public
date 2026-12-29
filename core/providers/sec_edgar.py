@@ -1195,7 +1195,7 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
             if cur is None or (cand["filed"], cand["accn"], cand["start"]) > (cur["filed"], cur["accn"], cur["start"]):
                 picked[b["end"]] = cand
     # The quarters between two cumulative facts still hold the reported one: where only that adds up to the year, the
-    # correction is dropped (NOV's 10-K moves 19 of its capex of March 2013 and leaves the half year as it was), unless
+    # correction is dropped (Groupon's 10-K of 2012 has 371.5 m of buybacks in March 2011, and 353.8 m a year), unless
     # another year stands on it (BRT Apartments moved its year end in 2018).
     spans = {(f["start"], f["end"]): f for f in picked.values()}
     years = [([spans[k] for k in row], year["val"]) for year in facts if year["months"] == 12

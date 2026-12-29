@@ -392,7 +392,7 @@ def test_an_amended_8k_corrects_a_quarter_only_where_the_year_proves_it():
 
 
 def test_a_correction_the_cumulative_facts_do_not_follow_stays_out_of_a_year_that_adds_up_without_it():
-    """NOV's 10-K moves its capex of March 2013; the half year, the nine months and the year still hold the old one."""
+    """Groupon's 10-K of 2012 moves its buybacks of March 2011; the half year and the year still hold the old figure."""
     rows = [_f(ENDS[0], 100.0, FILED[0]), _f(("2025-01-01", "2025-06-30"), 210.0, FILED[1], fp="Q2"),
             _f(NINE_MONTHS, 330.0, FILED[2], fp="Q3")]
     moved, year = _ten_k((90.0, None, None, None), 460.0)
