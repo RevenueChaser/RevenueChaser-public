@@ -903,7 +903,7 @@ def _held(r: dict) -> tuple[float, float] | None:
     return min(before, after), max(before, after)
 
 
-def _alike(new: dict, old: dict) -> tuple[int, float]:
+def _alike(new: dict, old: dict, lone: bool = False) -> tuple[int, float]:
     """How well a correction fits a line, best first; the second figure tells two equal fits apart. By the shares, the price
     and the shares held after: 5 with all three, 4 with all three under another kind of share (the title is what it
     corrects), 3 with two of them.
@@ -912,7 +912,8 @@ def _alike(new: dict, old: dict) -> tuple[int, float]:
     price, and a line taken for another is lost, which is worse than one told twice: there it is 2 only from the same start
     or to the same end, or with 90 % of the size, or 65 % and a holding no more than a fifth apart.
     1 with the shares in common, a buy's or sale's price (to 0.1 %: many a correction gives it exactly), or both under
-    another kind; not when they are of an indirect holding a third apart, for there can be several of those. Else 0."""
+    another kind; not when they are of an indirect holding a third apart, for there can be several of those. Also 1 for a
+    grant or tax line that is ``lone``, the only one left on both sides, with 40 % of the size and nearly the holding. Else 0."""
     kind = _same_kind(new, old)
     same = [new.get(k) == old.get(k) for k in ("shares", "price", "shares_after")]
     if all(same):
@@ -936,6 +937,8 @@ def _alike(new: dict, old: dict) -> tuple[int, float]:
             return 2, end + near
         if new.get("direct_indirect") == "I" and apart > other[0] / 3:
             return 0, 0.0
+        if not traded and lone and near >= 0.4 and apart <= max(other[0] / 5, old["shares"]):
+            return 1, 0.0
     a, b = new.get("price"), old.get("price")
     return int(same[0] or bool(traded and a and b) and abs(a - b) <= 0.001 * b), 0.0
 
@@ -988,9 +991,9 @@ def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date,
             free = dict(before) if todo[0].get("form") == "4/A" else {}
             total = sum(r["shares"] for r in todo)
             for least in (5, 4, 3, 2, 1):   # the lines told again as they were first: a changed one takes none of theirs
-                left = []
+                left, lone = [], len(todo) == len(free) == 1
                 for r in todo:
-                    fits = {i: (*_alike(r, old), r.get("security_title") == old.get("security_title")) for i, old in free.items()}
+                    fits = {i: (*_alike(r, old, lone), r.get("security_title") == old.get("security_title")) for i, old in free.items()}
                     old = max(fits, key=fits.get, default=None)
                     if old is None or fits[old][0] < least or least == 1 and any(_next_to(r, o) for o in (*before.values(), *left)):
                         left.append(r)

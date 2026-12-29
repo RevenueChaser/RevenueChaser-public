@@ -107,6 +107,9 @@ def test_a_correction_of_a_grant_takes_its_own_line_and_else_none(trades):
     assert left(two, (300.0, 6000.0)) == [300.0, 1000.0, 1600.0]                # a grant the first filing forgot
     assert left(two, (800.0, 9000.0)) == [800.0, 1000.0, 1600.0]                # far from both holdings: not certain, so beside them
     assert left([(100.0, 1100.0)], (900.0, 1900.0)) == [900.0]                  # both from 1,000 shares held
+    assert left([(1000.0, 5000.0)], (500.0, 4600.0)) == [500.0]                 # the only one on both sides: half the size will do
+    assert left([(1000.0, 5000.0)], (500.0, 5500.0)) == [500.0, 1000.0]         # but not where it goes on from the other
+    assert left([(1000.0, 5000.0)], (300.0, 4600.0)) == [300.0, 1000.0]         # nor at a third of it
 
 
 def test_a_trade_two_holders_tell_is_corrected_by_either(trades):
