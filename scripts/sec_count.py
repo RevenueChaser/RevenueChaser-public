@@ -133,7 +133,7 @@ def type_side(tree: Path, market: Path, work: Path, answers: list[Path]) -> Path
 
 def _rows(con, name: str, folder: Path) -> None:
     con.execute(f"""CREATE TABLE {name} AS SELECT cik, field, period_type, period_end, value, accn FROM read_parquet(
-        '{str(folder).replace("'", "''")}/cik=*/part-0.parquet', union_by_name = true, hive_partitioning = false)""")
+        '{str(folder).replace("'", "''")}/cik=*/part-*.parquet', union_by_name = true, hive_partitioning = false)""")
 
 
 def check_live(con, before: Path, live: Path, answers: list[Path]) -> int:

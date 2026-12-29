@@ -93,6 +93,16 @@ def test_a_balance_is_not_added_up_from_its_quarters(tmp_path):
     assert listed == {("1", "annual", QUARTERS[-1]): ("changed", "")}
 
 
+def test_the_rows_of_a_companys_second_file_count(tmp_path):
+    # Years of an accounting standard the company left stand in a file of their own (#3141).
+    side = _side(tmp_path / "side", {"1": GOOD}) / "cik=1"
+    _side(tmp_path / "old", {"1": {("net_income", "annual_old", "2020-12-31"): 7}})
+    (tmp_path / "old" / "cik=1" / "part-0.parquet").rename(side / "part-1.parquet")
+    with duckdb.connect() as con:
+        mod._rows(con, "after", side.parent)
+        assert con.execute("SELECT count(*), max(value) FILTER (period_type = 'annual_old') FROM after").fetchone() == (6, 7)
+
+
 def test_the_counts_are_of_all_companies(tmp_path):
     more = {**GOOD, ("net_income", "quarterly", "2026-03-31"): 5}
     less = {k: v for k, v in GOOD.items() if k != Q2}
