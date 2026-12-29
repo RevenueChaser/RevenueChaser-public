@@ -237,6 +237,7 @@ def test_a_first_report_that_cannot_be_is_no_basis():
                     ("2008-12-26", -1740.0, "2010-02-19", "10-K"), ("2008-12-26", 1719.0, "2011-02-18", "10-K"),
                     concept=CAPEX, field="capex")
     assert csx["2008-12-26"] == pytest.approx(411.0)                             # not -3,048
+    assert _quarters("2024-12-29", *KTB, KTB_RESTATED)["2026-01-03"] == pytest.approx(1018.081)
 
 
 def test_two_reports_of_one_day_are_no_restatement():
@@ -247,6 +248,7 @@ def test_two_reports_of_one_day_are_no_restatement():
     loss["units"]["USD"][-1]["accn"] += "-10-K"                                  # the last one accepted that day
     uwm, = se.extract_quarterly({"facts": {"us-gaap": {"NetIncomeLoss": loss}}})
     assert uwm["net_income"] == pytest.approx(-0.926428)                         # not 3,387.4
+    assert _quarters("2024-12-29", *KTB, KTB_RESTATED)["2026-01-03"] == pytest.approx(1018.081)
 
 
 def test_a_quarter_below_zero_before_it_stepped_back_does_not_part_two_tags():
@@ -262,6 +264,7 @@ def test_a_quarter_below_zero_before_it_stepped_back_does_not_part_two_tags():
               se.extract_quarterly({"facts": {"us-gaap": {"Revenues": old, REVENUE: new}}})}
     assert served["2021-09-30"] == pytest.approx(3270.0)                         # the old tag still fills it
     assert (served["2021-12-31"], served["2026-09-30"]) == (1772.0, 2373.0)
+    assert _quarters("2024-12-29", *KTB, KTB_RESTATED)["2026-01-03"] == pytest.approx(1018.081)
 
 
 def test_revenue_after_a_restatement_less_a_cost_from_before_it_is_no_gross_profit():
