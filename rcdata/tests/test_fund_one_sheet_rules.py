@@ -870,6 +870,15 @@ def test_a_part_of_a_real_debt_does_not_take_the_place_of_a_year_that_is_too_lar
     assert all("withheld" not in r for r in rows.values())
 
 
+def test_a_years_line_of_0_does_not_stand_in_for_a_later_reports_debt_that_is_too_large():
+    # Hyperion DeFi 2021: the 10-K gives a long-term note of 0; the sheet of a later 10-Q names notes and
+    # bank loans above all it owes.
+    year, later, day = ("K25", "2026-03-30", "10-K", "FY"), ("Q26", "2026-08-10", "10-Q", "Q2"), "2025-12-31"
+    rows = _rows({"Assets": [_at(20, day, *year), _at(20, day, *later)], "Liabilities": [_at(11.2, day, *year), _at(11.2, day, *later)],
+                  "LongTermNotesPayable": [_at(0, day, *year)], "NotesPayable": [_at(14.6, day, *later)]})
+    assert not [key for key in rows if key[0] == "total_debt"]
+
+
 def test_a_part_of_what_is_owed_is_no_bound():
     # NextEra and others tag no total of the liabilities, and the current ones alone say nothing about long-term debt.
     def debt(liabilities):

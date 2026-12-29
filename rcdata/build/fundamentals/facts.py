@@ -1039,19 +1039,23 @@ def _year_end_debt(rows: list[dict]) -> list[dict]:
     real paydown) and 4 too high. From 1.5 to 2 times it was 140 against 59, so that band stays.
 
     **A yearly total above all the filer owes** (``withheld``, #3187) is not served, and judges the quarters all the same:
-    else a small part of a real debt would take its place (InterGroup 30 June 2024: 2.4 m of 226 m at face value)."""
+    else a small part of a real debt would take its place (InterGroup 30 June 2024: 2.4 m of 226 m at face value). A
+    quarter's total above all it owes (Hyperion DeFi 2021: 14.7 m) takes a smaller year of the same day with it."""
     debt = [r for r in rows if r["field"] == "total_debt"]
     years = sorted((r for r in debt if r["period_type"] == ANNUAL and not r["fallback"]), key=lambda r: r["period_end"])
     by_day = {r["period_end"]: r for r in years}
     quarters = {r["period_end"] for r in rows if r["period_type"] == QUARTERLY and r["field"] == "total_assets"}
+    told = {r["period_end"] for r in debt if r["period_type"] == QUARTERLY and not r["withheld"]}
     whole = {r["period_end"]: r for r in debt if r["period_type"] == QUARTERLY and r["fallback"]
-             and (year := by_day.get(r["period_end"])) and not year.get("withheld") and r["value"] > PART_OF_DEBT * year["value"]}
+             and not (r["withheld"] and r["period_end"] in told) and (year := by_day.get(r["period_end"])) and not year.get("withheld") and r["value"] > PART_OF_DEBT * year["value"]}
     out, answered = [], set()
     for r in rows:
         if r.get("withheld"):
             continue
         if r["field"] == "total_debt" and r is by_day.get(r["period_end"]) and r["period_end"] in whole:
             r = {**whole[r["period_end"]], "period_type": ANNUAL, "fiscal_year": r["fiscal_year"]}
+            if r["withheld"]:
+                continue
         if r["field"] != "total_debt" or r["period_type"] != QUARTERLY:
             out.append(r)
             continue
@@ -1066,7 +1070,7 @@ def _year_end_debt(rows: list[dict]) -> list[dict]:
         answered.add(r["period_end"])
         out.append(r)
     out += [{**by_day[day], "period_type": QUARTERLY, "fiscal_year": None} for day in sorted(quarters & set(by_day) - answered)
-            if not by_day[day].get("withheld")]
+            if not whole.get(day, by_day[day])["withheld"]]
     for r in out:
         r.pop("fallback", None)
         r.pop("withheld", None)
@@ -1219,9 +1223,9 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
         out["depreciation"] = da
     balance_end = rec["period"] if quarterly else ends.get("total_assets")
     found = _debt_lines(out, index, balance_end, ifrs)
-    # A year's total that is too large is not served, but ``_year_end_debt`` still holds the quarters against it.
+    # A total that is too large is not served, but ``_year_end_debt`` still holds the others against it.
     fits = _within_liabilities(found, index)
-    terms = fits or ([] if quarterly else found)
+    terms = fits or found
     if terms:
         newest = max(terms, key=lambda r: (r["filed"], r["accn"]))
         out["total_debt"] = {"field": "total_debt", "period_type": period_type, "fiscal_year": fiscal_year,
@@ -1550,7 +1554,7 @@ def _within_liabilities(terms: list[dict], index: _Index) -> list[dict]:
     may lend Invivyd, or a real debt tagged at its face value (InterGroup, Focus Universal). No smaller line takes its
     place: it was the debt in some of these sheets and a small part of it in others, and neither the notes' discount
     nor a second tag of one amount tells the two apart (they answer 5 and 11 of 236 sheets, 3 of the 5 wrongly).
-    Counted on every listed filer, 29 Dec 2026: of 169,462 totals 63 are smaller, 348 unknown."""
+    Counted on every listed filer, 29 Dec 2026: of 169,462 totals 61 are smaller, 350 unknown."""
     def total(lines: list[dict]) -> float:
         return sum(r["value"] for r in lines)
 
@@ -1976,12 +1980,12 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
         rows += _rows_of(read_from, rec, ANNUAL, index, counts, ifrs)
     for rec in quarterly:
         rows += _rows_of(facts, rec, QUARTERLY, index, counts, ifrs)
-    held = {(r["field"], r["period_end"]): r for r in rows if r["period_type"] == QUARTERLY}
+    held = {(r["field"], r["period_end"]): r for r in rows if r["period_type"] == QUARTERLY and not r.get("withheld")}
     for r in (r for rec in sheets for r in _rows_of(facts, rec, QUARTERLY, index, counts, ifrs)):
         own = held.get((r["field"], r["period_end"]))
         if own is None:
             rows.append(r)
-        elif r["field"] == "total_debt" and own["fallback"] and not r["fallback"] and r["value"] > own["value"]:
+        elif r["field"] == "total_debt" and own["fallback"] and not (r["fallback"] or r["withheld"]) and r["value"] > own["value"]:
             own.update(r)               # as ``_year_end_debt`` does with a yearly sheet of the same day (KalVista 2025)
     _widen_year_da(rows, index)
     rows = _year_end_debt(rows)
