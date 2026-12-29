@@ -409,3 +409,31 @@ def test_a_far_figure_that_a_10q_has_overtaken_does_not_come_back_with_the_next_
     between = _f(ENDS[0], 104.0, "2026-05-05")
     restated = _f(NINE_MONTHS, 350.0, "2026-11-05", fp="Q3")
     assert _first_quarter(10.0, _f(ENDS[0], 10.0, "2026-02-20", "10-K", "FY"), between, restated) == 104.0
+
+
+def test_a_reports_table_of_quarters_is_taken_whole():
+    """Post Holdings' 10-K of 2026 restates three quarters of 2025: two by 6 m, the first by 19 m."""
+    again = _f(ENDS[0], 100.0, "2026-05-05")
+    table = [_f(ENDS[1], 105.0, "2027-02-20", "10-K", "FY"), _f(ENDS[2], 125.0, "2027-02-20", "10-K", "FY")]
+    assert _first_quarter(80.0, again, *table) == 80.0
+    assert _first_quarter(80.0, again, *table[:1]) == 100.0
+
+
+def test_a_restated_period_of_any_length_speaks_for_the_figure():
+    """Concrete Pumping's year began on 6 December 2018: its 10-K/A restates 237 days, no nine months."""
+    again = _f(ENDS[0], 100.0, "2026-05-05")
+    five_months = [_f(("2025-01-01", "2025-06-05"), v, d, form, "FY") for v, d, form in (
+        (170.0, "2025-08-05", "10-Q"), (200.0, "2027-02-20", "10-K"))]
+    assert _first_quarter(130.0, again, *five_months) == 130.0
+
+
+def test_a_longer_periods_figure_in_the_same_report_is_no_quarter():
+    """TIC Solutions' 10-K has the loss of the five months to December 2024 under the two months to September too."""
+    five_months = _f(("2025-01-02", "2025-06-05"), 170.0, "2027-02-20", "10-K", "FY")
+    assert _first_quarter(170.0, five_months) == 100.0
+    assert _first_quarter(170.0) == 170.0
+
+
+def test_a_lost_minus_sign_corrects_nothing():
+    """Cyclacel's 10-K/A of 2023 has a tax of 0.934 m for the -0.998 m of September 2021."""
+    assert _first_quarter(-95.0) == 100.0
