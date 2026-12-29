@@ -520,19 +520,22 @@ def test_a_split_of_just_under_two_to_one_in_price_is_read_on_both_share_bases(m
         (8.0 * shares, 8.0 * value), {("share_row_replaced", "2000007"), ("value_row_replaced", "2000008")})
 
 
-@pytest.mark.parametrize("before", [
-    {1: 100, 2: 100, 3: 100},           # 2 of the 3 holders, one of them the line in doubt itself, read as a split of 5
-    {1: 500, 2: 100, 3: 100, 6: 100, 7: 100},     # three of four bought five times, at a price that did not move
-], ids=["the line in doubt has no vote", "the price bears no split out"])
-def test_holders_who_bought_more_are_no_split(monkeypatch, http_mock, before):
-    """#3171, Gemini's read of PR #3280: 3 held 100 MSFT and writes 500 at the value of 100, at an unchanged price. Read
-    beside a split of five its 500 fitted too, so it stayed as filed; its count of the quarter before says it is wrong."""
+@pytest.mark.parametrize("price, bought, before", [
+    (205, 350, {1: 100, 2: 100, 3: 100, 6: 100}),     # 2 and 6 of three holders bought; with 3 itself it were three of four
+    (400, 500, {1: 500, 2: 100, 3: 100, 6: 100, 7: 100}),        # three of four bought, at a price that did not move
+], ids=["two of three, and the line in doubt has no vote", "the price bears no split out"])
+def test_holders_who_bought_more_are_no_split(monkeypatch, http_mock, price, bought, before):
+    """#3171, Gemini's read of PR #3280: 3 held 100 MSFT at $400 and writes what the others bought at the value of 100.
+    Beside a split of that size its count fitted too, so it stayed as filed; its own quarter before says it is wrong."""
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
-    now = {1: 500 if before[1] == 500 else 100, 2: 500, 4: 100, 5: 100, **{i: 500 for i in (6, 7) if i in before}}
-    lines = {i: (400 * n, n) for i, n in now.items()}
-    assert _msft_lines(http_mock, {i: (400 * n, n) for i, n in before.items()}, {**lines, 3: (40_000, 500)}) == (
-        (sum(now.values()) + 100.0, 400.0 * sum(now.values()) + 40_000), {("share_row_replaced", "2000003")})
+    now = {4: 100, 5: 100, **{i: bought for i in before if i != 3}}
+    if price == 205:
+        now[1] = 100
+    held = sum(now.values()) + 100
+    assert _msft_lines(http_mock, {i: (400 * n, n) for i, n in before.items()},
+                       {**{i: (price * n, n) for i, n in now.items()}, 3: (price * 100, bought)}) == (
+        (held, held * price), {("share_row_replaced", "2000003")})
 
 
 def test_a_price_that_only_rose_is_no_split(monkeypatch, http_mock):
