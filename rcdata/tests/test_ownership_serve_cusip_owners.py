@@ -203,6 +203,16 @@ def test_a_companys_own_canadian_line_does_not_refuse_its_listed_name(store, lin
         (ticker, "spine/security" if ticker else "refused")]
 
 
+@pytest.mark.parametrize("line, ticker", [("01C", "WFC-PC"), ("02C", None)])
+def test_a_companys_own_canadian_line_does_not_refuse_openfigis_name(store, line, ticker):
+    """#3171: the same for the name OpenFIGI gives a CUSIP the spine holds nowhere: WFC-PC is 888001/01 here."""
+    _owned_by_vayl(WFC_PC, (line,))
+    with duckdb.connect(str(serving.live_path("spine"))) as con:
+        con.execute("UPDATE security SET gvkey = '888001', iid = '01' WHERE ticker = 'WFC-PC'")
+    _serve()
+    assert _served("SELECT DISTINCT ticker FROM sec13f_cusip_map WHERE cusip = ?", WFC_PC) == [(ticker,)]
+
+
 def test_a_canadian_line_of_another_company_is_an_owner(store):
     """#3171: with the line 01C of 999999 left out, 888001 was the CUSIP's one owner and gave it its name."""
     _owned_by_vayl(NOBODY, ("01",), also=("999999", "01C"))
