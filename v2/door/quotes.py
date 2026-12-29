@@ -13,9 +13,9 @@ the marks of what a screen needs live and the time the phone last asked for aler
 
 ``GET /api/v1/quotes/stream`` sends the same frames as server-sent events, so a move reaches the screen without a poll.
 ``GET /api/v1/alerts`` is avo's price alerts as the live lane sees them (#1238 step 17), the phone's way to a message.
-``GET /api/v1/bars/<sym>`` is the 1-minute chart of a ticker a screen opened with ``sym=`` (#1684). With ``tf=`` or
-``ind=`` the door folds the bars and calculates the indicators (``core/chart_indicators.py``); ``GET /api/v1/indicators``
-says which there are.
+``GET /api/v1/bars/<sym>`` is the chart of a ticker a screen opened with ``sym=`` (#1684): the newest candles of the
+ingest's ten days, folded to ``tf=`` minutes, with the indicators of ``ind=`` (``core/chart_indicators.py``);
+``GET /api/v1/indicators`` says which there are.
 """
 from __future__ import annotations
 
@@ -244,18 +244,6 @@ def register(app, api: str) -> None:
                                      media_type="text/event-stream", headers={**headers, "X-Accel-Buffering": "no"})
         return lane(read, needs)
 
-    def stored(kind: str, sym: str, since: float) -> Response:
-        """200 with what the ingest wrote, 204 when it did not change after ``since`` (its ``ts``), 404 when there is
-        none: the ticker was not opened, or its first answer is still on its way."""
-        def read(r):
-            raw = r.get(f"{PREFIX}:{kind}:{sym.upper()}")
-            if raw is None:
-                return refuse(404, f"no {kind} for {sym.upper()}")
-            if json.loads(raw)["ts"] <= since:
-                return Response(status_code=204, headers=headers)
-            return Response(raw, media_type="application/json", headers=headers)
-        return lane(read)
-
     @app.get(f"{api}/indicators")
     def get_indicators() -> Response:
         """The bar sizes and indicators ``/bars`` can be asked for. It needs no live lane."""
@@ -288,10 +276,9 @@ def register(app, api: str) -> None:
     def get_bars(request: Request, sym: str = Path(pattern=WANT_KEY.pattern), since: float = Query(0, ge=0),
                  tf: str | None = Query(None, pattern=f"^({'|'.join(map(str, chart_indicators.SIZES))})$"),
                  ind: str | None = Query(None, max_length=200)) -> Response:
-        """The bars of a ticker opened with ``sym=``: as stored, or folded to ``tf`` minutes with the indicators of
-        ``ind``. A bad ``ind`` is 400 before anything is read."""
-        if tf is None and ind is None:
-            return stored("bars", sym, since)
+        """The candles of a ticker opened with ``sym=``, 204 when none changed after ``since`` (their ``ts``), 404 when
+        there are none: it was not opened, or its first answer is still on its way. A bad ``ind`` is 400 before
+        anything is read."""
         try:
             chosen = chart_indicators.parse(ind or "")
         except ValueError as e:
@@ -314,5 +301,12 @@ def register(app, api: str) -> None:
 
     @app.get(f"{api}/flow/{{sym}}")
     def get_flow(sym: str = Path(pattern=WANT_KEY.pattern), since: float = Query(0, ge=0)) -> Response:
-        """The option flow of the ticker opened with ``flow=`` (``v2/live/flow.py``)."""
-        return stored("flow", sym, since)
+        """The option flow of the ticker opened with ``flow=`` (``v2/live/flow.py``), with the answers of ``/bars``."""
+        def read(r):
+            raw = r.get(f"{PREFIX}:flow:{sym.upper()}")
+            if raw is None:
+                return refuse(404, f"no flow for {sym.upper()}")
+            if json.loads(raw)["ts"] <= since:
+                return Response(status_code=204, headers=headers)
+            return Response(raw, media_type="application/json", headers=headers)
+        return lane(read)
