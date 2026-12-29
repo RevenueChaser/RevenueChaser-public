@@ -72,6 +72,9 @@ def newest_round(as_of: date) -> date:
 MAX_AGE_DAYS = 14
 #: Two period ends this close are one quarter (as Earnings Radar's quarter guard has it).
 SAME_QUARTER_DAYS = 15
+#: A period that ends at most this long after the newest reported one is that quarter itself: Alpha Vantage may name the
+#: month's end where the 10-Q has the real one (a quarter to 9 May as 31 May), and no quarter is shorter than 11 weeks.
+MONTH_END_DAYS = 30
 #: The current quarter ends at most this long after the newest reported one. The answer lacks a quarter where the next one is
 #: further off, or the company reports twice a year: Yahoo's then. (A quarter of 17 weeks has 119 days.)
 NEXT_PERIOD_DAYS = 130
@@ -104,12 +107,13 @@ def serve(con: duckdb.DuckDBPyConnection, table: str, on: date) -> None:
     **The source rule** (#3271). A company is here, with all its rows, when an answer of its newest day, at most
     ``MAX_AGE_DAYS`` old, is usable (of two share classes the first such one); every other company keeps Yahoo's rows.
     An older answer never stands in: after a report the newest one has moved on, and the one before it would serve the
-    reported quarter. Usable: it has an EPS estimate, inside its own low and high (#2160), for the company's current
-    quarter. The current quarter (``0q``) is the first one that ends more than ``SAME_QUARTER_DAYS`` and at most
-    ``NEXT_PERIOD_DAYS`` after the newest quarter the store shows as reported by ``on`` (a report day, a reported EPS
-    or a periodic filing). It ended at most ``OUT_AFTER_DAYS`` before ``on``: an older one is out and the store lags. A
-    company without a reported quarter is not here. ``+1q`` is the next quarter of the answer, ``0y`` its first fiscal
-    year that ends with the current quarter or later, ``+1y`` the next.
+    reported quarter. (An answer without any row leaves no day here, so the one before it still counts as the newest.)
+    Usable: it has an EPS estimate, inside its own low and high (#2160), for the company's current quarter. The current
+    quarter (``0q``) is the first one that ends more than ``MONTH_END_DAYS`` and at most ``NEXT_PERIOD_DAYS`` after the
+    newest quarter the store shows as reported by ``on`` (a report day, a reported EPS or a periodic filing). It ended
+    at most ``OUT_AFTER_DAYS`` before ``on``: an older one is out and the store lags. A company without a reported
+    quarter is not here. ``+1q`` is the next quarter of the answer, ``0y`` its first fiscal year that ends with the
+    current quarter or later, ``+1y`` the next.
 
     It reads only stored rows (``STAGING``, ``fundamental_company``, ``earnings_report_history``, ``earnings_reported``,
     ``filing_item``) and ``on``, so the same rows always give the same source."""
@@ -133,7 +137,7 @@ def serve(con: duckdb.DuckDBPyConnection, table: str, on: date) -> None:
                         WHERE a.as_of BETWEEN $on - {MAX_AGE_DAYS} AND $on
                         QUALIFY rank() OVER (PARTITION BY s.cik ORDER BY a.as_of DESC) = 1),
              quarter AS (SELECT *, row_number() OVER (PARTITION BY cik, ticker ORDER BY period_end) AS n FROM answer
-                         WHERE horizon = 'fiscal quarter' AND period_end > last + {SAME_QUARTER_DAYS}),
+                         WHERE horizon = 'fiscal quarter' AND period_end > last + {MONTH_END_DAYS}),
              now AS (SELECT cik, ticker, period_end AS ends FROM quarter
                      WHERE n = 1 AND period_end <= last + {NEXT_PERIOD_DAYS} AND period_end >= $on - {OUT_AFTER_DAYS}
                      AND eps_estimate_average BETWEEN coalesce(eps_estimate_low, eps_estimate_average)

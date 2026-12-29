@@ -4,6 +4,7 @@ newest snapshot served as ``estimate_latest`` and the old ``estimate_snapshots``
 from __future__ import annotations
 
 import json
+import os
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -206,6 +207,13 @@ def test_a_quarterly_report_at_the_sec_shows_the_quarter_as_out_3271(monkeypatch
                 report_date=Q3, source="s")
     monkeypatch.setitem(globals(), "_tables", with_filing)
     rows = _served(monkeypatch, [(ON, e, "fiscal quarter", v) for e, v in ((Q3, 1.0), (Q4, 1.1))], (date(2026, 6, 30), date(2026, 8, 1)))
+    assert [(r[0], r[1]) for r in rows] == [("0q", 1.1)]
+
+
+def test_a_reported_quarter_under_its_months_end_is_not_the_current_one_3271(monkeypatch):
+    """PepsiCo's third quarter ends on 5 September in its 10-Q, and Alpha Vantage may write 30 September."""
+    rows = _served(monkeypatch, [(ON, date(2026, 9, 30), "fiscal quarter", 1.0), (ON, date(2026, 12, 31), "fiscal quarter", 1.1)],
+                   (date(2026, 9, 5), date(2026, 10, 8)))
     assert [(r[0], r[1]) for r in rows] == [("0q", 1.1)]
 
 
@@ -455,16 +463,17 @@ def test_a_dead_source_after_a_stop_of_the_same_day_is_a_failed_run_3270(yf, mon
     assert fx.run(estimates.NAME, "2026-10-26")["result"] == "failed"      # HEI's answer of this morning is no sign of life
 
 
-def test_a_killed_runs_answers_reach_the_next_days_build_3270(yf):
+@pytest.mark.parametrize("parquet", ["none", "older than its answers"])
+def test_a_killed_runs_answers_reach_the_next_days_build_3270(yf, parquet):
     """Within a round the next day does not ask for them again, so without Parquet nothing served them."""
     asked, answers = yf
     answers["MSFT"] = RuntimeError("429 Too Many Requests")
     fx.run(estimates.NAME, "2026-10-28")                          # Wednesday, the last day of its round
     day = common.parquet_dir(estimates.NAME) / "date=2026-10-28" / "part-0.parquet"
-    day.unlink()                                                  # as after a kill before the Parquet step
+    day.unlink() if parquet == "none" else os.utime(day, (1, 1))  # as after a kill before the Parquet step
     answers.clear()
     fx.run(estimates.NAME, "2026-10-29")
-    assert len(asked) == 8 and day.exists()
+    assert len(asked) == 8 and day.stat().st_mtime > 1
     assert fx.q("SELECT count(DISTINCT ticker) FROM estimate_latest") == [(4,)]
 
 
