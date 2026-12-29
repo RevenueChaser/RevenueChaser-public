@@ -233,8 +233,8 @@ class F13Etf(o: JsonObject) {
 // ── Congress ──
 
 private val TRADES = mapOf("buy" to ("Buy" to "pos"), "sell" to ("Sell" to "neg"), "sell_partial" to ("Sell (partial)" to "neg"), "exchange" to ("Exchange" to "zero"))
-private val DAY = DateTimeFormatter.ofPattern("MMM d", Locale.US)
-private val DAY_OF_YEAR = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+private val DAY = DateTimeFormatter.ofPattern("d MMM", Locale.US)
+private val DAY_OF_YEAR = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US)
 
 fun f13Day(iso: String?, now: LocalDate): String {
     val day = iso?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return DASH
