@@ -304,9 +304,12 @@ test('LLM writers: one row a job with its main and backup model, and a paid back
   await expect(box.getByRole('table')).toContainText('none · written by the SEC job');
   await expect(box.getByLabel('Company profiles: backup provider')).toHaveCount(0);
 
+  const feeX = async () => (await box.getByRole('columnheader', { name: 'Fee' }).boundingBox())!.x;
+  const before = await feeX();
   await box.getByLabel('News · headline sentiment: backup provider').selectOption('deepseek');
   await expect(box.getByLabel('News · headline sentiment: backup model')).toHaveValue('deepseek-v4-flash');
   await expect(box.getByRole('table')).toContainText('backup paid · off-peak');
+  expect(Math.abs((await feeX()) - before)).toBeLessThan(1); // the backup's model menu moves no column
   await box.locator('[data-rc="llm-save-press"]').click();
   await expect(page.getByRole('dialog')).toContainText('News may use DeepSeek API');
   await page.locator('[data-rc="llm-confirm-paid"]').click();

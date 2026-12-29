@@ -254,7 +254,7 @@ export function LlmWriters() {
         {state.status === 'ready' && (
           <>
             <div className="rc-plain-table rc-llm-table" role="table" aria-label="LLM jobs, the writer each runs on and its backup"
-              style={{ gridTemplateColumns: 'repeat(4, max-content)' }}>
+              style={{ gridTemplateColumns: 'max-content max-content minmax(308px, max-content) max-content' }} /* room for both backup menus: a pick moves no column */>
               <div className="rc-plain-row" role="row">
                 {WRITER_COLUMNS.map((column) => (
                   <span className="rc-plain-head" role="columnheader" data-kind="text" key={column.key}>{column.label}</span>
