@@ -747,7 +747,7 @@ def _pair_rank(e: dict) -> tuple:
     # Only a customer's share is stated (#2261 M3-w); a supplier row stored before it may still carry one.
     has_share = (e.get("relation") == "customer" and isinstance(share, (int, float)) and not isinstance(share, bool)
                  and math.isfinite(share))
-    return (e.get("source") in ("xbrl", "compustat") and not _yields(e), has_share, not _yields(e),
+    return (e.get("source") == "xbrl" and not _yields(e), has_share, not _yields(e),
             share if has_share else 0.0, bool(e.get("snippet")))
 
 
