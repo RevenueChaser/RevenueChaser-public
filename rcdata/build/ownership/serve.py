@@ -296,6 +296,7 @@ AGREE_HOLDERS = 25                       # measured: 202 or more for the real ca
 REPEATED = 0.5                           # an amendment with more of a report's lines than this restates it (#2957)
 NEAR = 10.0                              # a count this near the filer's next quarter is the same position
 SAME = 1.25                              # a count this near the filer's own of a quarter beside it is the same (#2959)
+AS_FILED = 1.05                          # a value counted this near the filed one is the filed one: no mark (#3167)
 STEADY = 2.0                             # a price that moved less than this to that quarter: that quarter can judge
 NEIGHBOUR_DAYS = 100                     # a consensus price is checked against the quarters on either side (#780)
 ROWS_TOP = 50
@@ -2153,7 +2154,7 @@ class OwnershipServe:
         ``value`` as every other table counts them, ``filed_shares`` and ``filed_value`` as the filing had them, and
         ``how``, each rule that read them (#3167). The filer's own factor alone is no correction of a line: the filed VALUE
         is read with it or as it stands in the filing, whichever is nearer the value counted, and a line in dollars of a
-        filer read in thousands goes back to what was filed, so it has no row."""
+        filer read in thousands goes back to what was filed, so it has no row where the two are within ``AS_FILED``."""
         return common.create_table(con, "sec13f_corrected", CORRECTED, f"""
             SELECT m.ticker, r.period, r.cik, max(r.filer_name) AS filer_name,
                    string_agg(DISTINCT r.how, ', ' ORDER BY r.how) AS how,
@@ -2164,7 +2165,7 @@ class OwnershipServe:
             FROM _rowfix r JOIN sec13f_cusip_map m ON m.cusip = r.cusip AND m.period = r.period
             LEFT JOIN _moved v ON v.cusip = r.cusip AND r.period BETWEEN v.first AND v.last
             WHERE m.ticker IS NOT NULL
-              AND NOT (r.new_shares = r.old_shares AND {_near("r.new_value", "r.old_value / r.factor", SAME)})
+              AND NOT (r.new_shares = r.old_shares AND {_near("r.new_value", "r.old_value / r.factor", AS_FILED)})
             GROUP BY m.ticker, r.period, r.cik ORDER BY 1, 2, 3""")
 
     @staticmethod
