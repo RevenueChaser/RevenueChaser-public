@@ -587,22 +587,7 @@ def test_a_quarter_over_a_split_does_not_overrule_one_at_a_steady_price(monkeypa
     e.install(http_mock)
     for day, *_ in days:
         _thirteen_f(mode="backfill", **{"from": day, "to": day})
-    seen, real = [], serve.OwnershipServe._far_rows
-
-    def spy(con, periods):
-        def ask(sql):
-            return con.execute(sql).fetchall()
-        seen.append(("in", periods, ask("SELECT cik, period, shares, value_usd, value_scale, cover_value FROM _long "
-                                        "WHERE cusip = '594918104' AND cik LIKE '%7' ORDER BY 2"),
-                     ask("SELECT period, px FROM _px WHERE cusip = '594918104' ORDER BY 1"),
-                     ask("SELECT * FROM _fac WHERE cik LIKE '%7' ORDER BY period"),
-                     ask("SELECT period, count(*), sum(shares) FROM _long WHERE cusip = '594918104' GROUP BY 1 ORDER BY 1"),
-                     ask("SELECT version()")))
-        real(con, periods)
-        seen.append(("out", ask("SELECT cik, period, old_shares, new_shares, how FROM _rowfix")))
-    monkeypatch.setattr(serve.OwnershipServe, "_far_rows", staticmethod(spy))
     _serve()
-    assert not seen, "SPY " + repr(seen)
     assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT' AND period = ?", Q2) == [
         (800.0, 3_200_000.0)]
     assert {(k, key.split("|")[0]) for k, key in _issues() if k.endswith("_row_replaced")} == {
