@@ -831,12 +831,13 @@ def _sheet(lines: dict[str, float], **balance: float) -> dict[tuple, dict]:
     ({"LongTermDebtNoncurrent": 774.2, "LongTermDebtCurrent": 600, "ShortTermBorrowings": 20}, 794.2),
     # What a lender may lend (Invivyd): no line is left, and a smaller one does not take its place.
     ({"LongTermDebtNoncurrent": 5_000, "LongTermDebtCurrent": 3}, None),
-    ({"LongTermDebtNoncurrent": 774.2, "LongTermDebtCurrent": 200}, 974.2),
 ])
 def test_debt_is_never_more_than_all_the_filer_owes(lines, debt):
     for balance in ({"Assets": 4_000, "Liabilities": 1_000}, {"Assets": 4_000, "StockholdersEquity": 3_000}):
         row = _sheet(lines, **balance).get(("total_debt", "quarterly", "2026-08-31"))
         assert (row and row["value"]) == debt, balance
+        fits = _sheet({"LongTermDebtNoncurrent": 774.2, "LongTermDebtCurrent": 200}, **balance)
+        assert fits[("total_debt", "quarterly", "2026-08-31")]["value"] == 974.2
 
 
 def test_a_debt_that_is_too_large_is_unknown_and_never_reads_as_debt_free():

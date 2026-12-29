@@ -669,7 +669,8 @@ def _drop_neighbour_years(facts: dict) -> dict:
     - none repeats what an earlier report gave: the column is a wrong year, and all of it goes (Qualys);
     - else only the copied revenue and profit go (FitLife 2017: 21 figures are right).
 
-    Counted on the SEC facts of every listed filer, 29 Dec 2026: MEASURED."""
+    Counted on the SEC facts of every listed filer, 29 Dec 2026: 108 figures at 29 companies change,
+    29 of them a yearly revenue or profit."""
     branches = facts.get("facts") or {}
 
     def years_of(items: list[dict] | None) -> dict[str, dict[str, tuple[str, float]]]:
@@ -1543,8 +1544,8 @@ def _within_liabilities(terms: list[dict], index: _Index) -> list[dict]:
     the long-term line fits, it stays with the others that still fit beside it, the largest sum of them. When it does
     not, the total is unknown. No smaller line takes its place, though for some the debt is real and tagged at its face
     value (InterGroup, Focus Universal): the next line down was the debt in some of these sheets and a small part of it
-    in others, and neither the notes' discount nor a second tag of one amount tells the two apart (5 and 11 of 236, 3 of
-    the 5 wrong). Counted on every listed filer, 29 Dec 2026: 124 of 168,175 totals smaller, 236 unknown."""
+    in others, and neither the notes' discount nor a second tag of one amount tells the two apart (they answer 5 and 11
+    of 236 sheets, 3 of the 5 wrongly). Counted on every listed filer, 29 Dec 2026: of 169,462 totals 148 smaller, 290 unknown."""
     def total(lines: list[dict]) -> float:
         return sum(r["value"] for r in lines)
 
