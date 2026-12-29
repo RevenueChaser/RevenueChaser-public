@@ -879,14 +879,19 @@ def _class_name(r: dict) -> str:
     return f"{named[1].title()} {named[2].upper()}" if named else ""
 
 
+def _same_kind(a: dict, b: dict) -> bool:
+    """Whether two Form 4 lines can be of one kind of share: a line that names no class can be of any."""
+    one, other = _class_name(a), _class_name(b)
+    return not (one and other and one != other) and _preferred(a.get("security_title")) == _preferred(b.get("security_title"))
+
+
 def _alike(new: dict, old: dict) -> int:
-    """How many of the shares, the price and the shares held after two Form 4 lines have in common; 0 when they are of two
-    kinds of share."""
-    a, b, numbers = _class_name(new), _class_name(old), ("shares", "price", "shares_after")
-    if a and b and a != b or _preferred(new.get("security_title")) != _preferred(old.get("security_title")):
-        return 0
-    same = [k for k in numbers if new.get(k) == old.get(k)]
-    return 3 if len(same) == 3 else sum(new.get(k) is not None for k in same)
+    """How well a correction fits a line, by the shares, the price and the shares held after: 4 with all three, 3 with all
+    three under another kind of share (the title is what it corrects), 2 with two of them, else less."""
+    same = [k for k in ("shares", "price", "shares_after") if new.get(k) == old.get(k)]
+    if len(same) == 3:
+        return 4 if _same_kind(new, old) else 3
+    return sum(new.get(k) is not None for k in same) if _same_kind(new, old) else 0
 
 
 def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date, dict]]:
@@ -912,9 +917,9 @@ def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date,
             day = read._day(r.get("transaction_date"))
             if r.get("tx_table") == "non_derivative" and day is not None and start <= day <= today and r.get("shares"):
                 key = (r.get("code"), day, r["shares"], r.get("price"), r.get("shares_after"))
-                todo.append((r, day, key, _told_before(seen, key, r), of.setdefault((r.get("owner_cik") or r.get("owner_name"), day, r.get("code")), [])))
+                todo.append((r, day, key, _told_before(seen, key, r) and _same_kind(r, seen[key]), of.setdefault((r.get("owner_cik") or r.get("owner_name"), day, r.get("code")), [])))
         taken: set[int] = set()             # one filing corrects a line once
-        for least in (3, 2):                # the lines told again as they were first: a changed one takes none of theirs
+        for least in (4, 3, 2):             # the lines told again as they were first: a changed one takes none of theirs
             left = []
             for r, day, key, told, mine in todo:
                 old = max((i for i in mine if i not in taken and r.get("form") == "4/A"),
