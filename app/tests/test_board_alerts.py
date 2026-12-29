@@ -270,7 +270,7 @@ def test_the_same_ticker_is_said_again_for_another_trade(filings):
 def test_a_trade_is_not_said_again_under_the_companys_other_share_class(filings):
     store, build = filings
     board_alerts.save(FILINGS, "insider_buy", by="avo")
-    for ticker, notes in (("GOOG", ()), ("GOOGL", ()), ("GOOGL", ["10b5-1 plan"])):          # the last: a correction ticks the plan box
+    for ticker, notes in (("GOOG", ()), ("GOOGL", ()), ("GOOGL", ["Class A", "10b5-1 plan"])):          # the last: a correction names the class and ticks the plan box
         store["insiders"] = [insider(ticker, notes=notes, cik="1652044")]
         build(SET)
     assert len(said()) == 1

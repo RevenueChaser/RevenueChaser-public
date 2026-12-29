@@ -314,7 +314,8 @@ def _filed(cond: str, today: date, insiders: Callable[[], list[dict]]) -> list[d
         for t in insiders():
             if t["side"] == side and not (side == "sale" and "10b5-1 plan" in t["notes"]):
                 # The company, not the ticker: that is the share class with the most filings, another one some nights later.
-                add((t["cik"], t["day"], t["name"], *(n for n in t["notes"] if n != "10b5-1 plan")), t["ticker"], t["tickers"], t["filed"], t["value"], f"{t['name']}, {side} ${t['value']:,.0f}")
+                # Nor the notes: a correction can name the share class or tick the plan box.
+                add((t["cik"], t["day"], t["name"]), t["ticker"], t["tickers"], t["filed"], t["value"], f"{t['name']}, {side} ${t['value']:,.0f}")
     return sorted(out, key=lambda t: (-t["size"], t["ticker"]))
 
 
