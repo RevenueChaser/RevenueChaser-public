@@ -116,7 +116,7 @@ describe('the panel footer (contract §7: source · as of · age · delay/build,
 
   it('says the as-of is unknown rather than inventing one', () => {
     expect(footerLine({ source: 'sample', asof: null, nowMs: now, build: 'build 0000000' })).toBe(
-      'sample · as of unknown · as-of unknown · build 0000000',
+      'sample · as of unknown · build 0000000',
     );
   });
 

@@ -152,6 +152,9 @@ export const plainDays = (text: string): string =>
     .replace(/(?<![\w/-])(\d{4})-(0[1-9]|1[0-2])-(\d{2})(?![\w-])/g, (_, y: string, m: string, d: string) => `${Number(d)} ${MONTHS[Number(m) - 1]} ${y}`)
     .replace(/\b0(\d)(?=(?:[-–]\d{1,2})? (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b)/g, '$1');
 
+/** `RISK-ON` as `Risk-on`, `PASS` as `Pass`: a code word is drawn as a word. */
+export const codeWord = (code: string): string => (/^[A-Z][A-Z-]+$/.test(code) ? code.charAt(0) + code.slice(1).toLowerCase() : code);
+
 /** A whole answer with every sentence through `say`; the fields named in `keep` hold ids, not words, and stay. */
 export function wordsOf<T>(answer: T, keep: readonly string[], say: (text: string) => string = plainDays): T {
   const walk = (v: unknown): unknown => {
@@ -188,13 +191,13 @@ export function asofText(asof: string | null, nowMs: number): string {
 }
 
 /** `source · as of 23:36 · 44m ago · build 1f2c9ab` — contract §7, in that exact order; a day-only as-of prints
- * `as of 10 Dec · 1d ago`. */
+ * `as of 10 Dec · 1d ago`, one nobody knows says so once. */
 export function footerLine(spec: { source: string; asof: string | null; nowMs: number; build: string }): string {
   const ms = parseAsof(spec.asof);
   return [
     spec.source,
     `as of ${asofText(spec.asof, spec.nowMs)}`,
-    age(ms, spec.nowMs),
+    ...(ms === null ? [] : [age(ms, spec.nowMs)]),
     spec.build,
   ].join(' · ');
 }

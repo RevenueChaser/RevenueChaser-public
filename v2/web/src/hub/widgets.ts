@@ -10,7 +10,7 @@
  * prints "—" in its own place (contract §11), it never breaks the panel.
  */
 import type { ChartBody, ColumnSpec, PanelBody, PriceCell, Row, TableBody, TileSpec, Value } from '../board/envelope';
-import { asofText, clampPart, compact, MISSING, num as fmt } from '../format/format';
+import { asofText, clampPart, codeWord, compact, MISSING, num as fmt, plainDays } from '../format/format';
 
 export type Widget = {
   id: string;
@@ -359,8 +359,8 @@ export const STRESS_WIDGET: Widget = {
         leg: 'Composite',
         what: `rules ${text(part.rules_version) ?? '—'}, ${legRows.length} legs weighted`,
         z: num(part.composite),
-        regime: text(part.regime),
-        why: reasons.length > 0 ? reasons.join('; ') : null,
+        regime: codeWord(text(part.regime) ?? '') || null,
+        why: reasons.length > 0 ? plainDays(reasons.join('; ')) : null,
         asof: text(part.as_of),
       },
       partial: reasons.length > 0 ? ['regime'] : [],
@@ -626,7 +626,7 @@ export const BOARDS_WIDGET: PartWidget = {
         if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return id === 'earnings' ? { id, label, value: MISSING, comparison: NO_CARDS } : { id, label, value: MISSING };
         const t = obj(raw);
         if (id === 'swing') {
-          const value = clampPart(text(t.regime) ?? MISSING);
+          const value = clampPart(codeWord(text(t.regime) ?? MISSING));
           if (t.spy_missing === true) return { id, label, value, comparison: `SPY bar missing · ${day(t.as_of)}` };
           return {
             id,
@@ -699,9 +699,9 @@ export const RISK_WIDGET: PartWidget = {
       id: 'score',
       cells: {
         input: 'Score',
-        what: reasons.length > 0 ? reasons.join('; ') : 'mean of the five',
+        what: reasons.length > 0 ? plainDays(reasons.join('; ')) : 'mean of the five',
         value: num(part.composite),
-        reads: text(part.regime),
+        reads: codeWord(text(part.regime) ?? '') || null,
         asof: text(part.as_of),
       },
       partial: reasons.length > 0 ? ['reads'] : [],

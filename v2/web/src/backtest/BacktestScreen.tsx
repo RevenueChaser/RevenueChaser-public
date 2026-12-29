@@ -215,7 +215,7 @@ function RulePanel({ d, rule, onChange, running, onRun, onOpen }: {
         {known?.current === true ? (
           <button type="button" className="rc-button" data-variant="primary" onClick={() => onOpen(known.key)}>Open its result</button>
         ) : (
-          <button type="button" className="rc-button" data-variant="primary" disabled={!d.ready || twice || running !== null} onClick={onRun}>{running === null ? 'RUN' : 'Running…'}</button>
+          <button type="button" className="rc-button" data-variant="primary" disabled={!d.ready || twice || running !== null} onClick={onRun}>{running === null ? 'Run' : 'Running…'}</button>
         )}
         <p className="rc-bt-quiet" data-rc="backtest-next" role="status">
           {twice ? 'The same condition stands twice.' : !d.ready ? `No rule can be run yet: ${d.why}` : (known?.gap_n ?? null) !== null ? 'This rule was tried before: it is no new try.' : d.next}

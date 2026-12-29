@@ -4,6 +4,7 @@ import { Component, type MouseEvent, type ReactNode } from 'react';
 
 import type { FooterSpec } from '../board/envelope';
 import { Notice, Panel } from '../components';
+import { plainDays } from '../format/format';
 import { goTo, tickerHref } from '../components/boards';
 import { PairList } from '../components/panel';
 import type { Answer as Financials } from '../financials/data';
@@ -80,7 +81,7 @@ function Said({ lines, notes, scope }: Drawn) {
     <>
       {scope !== undefined && <p className="rc-tk-scope">{scope}</p>}
       <Lines lines={lines} />
-      {notes.map((note) => <p key={note} className="rc-tk-quiet">{note}</p>)}
+      {notes.map((note) => <p key={note} className="rc-tk-quiet">{plainDays(note).replace(/ · text: ok$/, '')}</p>)}
     </>
   );
 }

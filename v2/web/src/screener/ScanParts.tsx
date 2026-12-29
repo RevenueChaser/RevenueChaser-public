@@ -2,14 +2,11 @@
  * (W4), one gate of the detail rail and the rail's fixed sections (W14, W15). The words come from the board's kit. */
 import { useState, type ReactNode } from 'react';
 
-import { plainDays } from '../format/format';
+import { codeWord, plainDays } from '../format/format';
 
 import type { Tone } from '../board/envelope';
 import { Banner, Chip } from '../components';
 import { ALL_GOOD_TEXT, funnelRows, RULE_LINES, type ScanTile } from './scan';
-
-/** `RISK-ON` as `Risk-on`, `PASS` as `Pass`: a code word is drawn as a word. */
-const word = (code: string) => (/^[A-Z][A-Z-]+$/.test(code) ? code.charAt(0) + code.slice(1).toLowerCase() : code);
 
 /** The SCAN strip (avo 10 Dec 2026: "more compact for upper panels, similar to Fincept"): one thin line, title,
  * the board's counts in v1's order, the regime chip, then the problems as one note at the line's end (opens to every
@@ -32,7 +29,7 @@ export function ScanStrip({ tiles, regime, lines, ready }: {
           <span className="rc-scan-label">{t.label}</span> <span className="rc-scan-value">{t.value}</span>
         </span>
       ))}
-      {regime !== undefined && <Chip label="Regime" value={word(regime.label)} tone={regime.tone} />}
+      {regime !== undefined && <Chip label="Regime" value={codeWord(regime.label)} tone={regime.tone} />}
       {ready &&
         (lines.length ? (
           <details className="rc-scan-note" data-rc="scan-notes">
@@ -142,7 +139,7 @@ export function GateBlock({ name, verdict, tone, score, rules }: {
   return (
     <div className="rc-rail-item" data-rc="gate">
       <span className="rc-gate-head">
-        <span className="rc-gate-name">{name}</span> <Chip label={word(verdict)} tone={tone} /> <span className="rc-gate-score">{plainDays(score)}</span>
+        <span className="rc-gate-name">{name}</span> <Chip label={codeWord(verdict)} tone={tone} /> <span className="rc-gate-score">{plainDays(score)}</span>
       </span>
       {(all ? rules : rules.slice(0, RULE_LINES)).map((text, i) => (
         <RuleLine key={i} text={text} />
