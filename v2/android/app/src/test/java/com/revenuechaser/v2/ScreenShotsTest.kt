@@ -1976,15 +1976,15 @@ class ScreenShotsTest {
                     listOf("Source E"), listOf(source("Source A", "first", 36, 60, 40.0), source("Source B", "fills", 48, 60, 55.0), source("Source C", "check", 42, 60, 60.0, closest = true))),
                 SourceKind("eps_estimates", "EPS estimates", "within 1 cent", "same quarters", "one feed", 98.0, 3000, "2026-12-28", null,
                     listOf("Source D gives the same number as Source B: one feed, so this is no check."),
-                    listOf("Source E", "Source F"), listOf(source("Source B", "first", 4000, 5000, null), source("Source D", "fills", 4900, 5000, 98.0), source("Source G", "check", null, null, null, note = "one copy, not compared yet"))),
+                    listOf("Source E", "Source F"), listOf(source("Source B", "first", 4000, 5000, null), source("Source D", "fills", 4900, 5000, 98.0), source("Source G", "check", null, null, null, note = "no day in common yet"))),
                 SourceKind("option_chain", "Option chain", "same open interest", "contracts", "not tested", null, null, null, "never run", emptyList(),
                     emptyList(), listOf(source("Source H", "first", null, null, null), source("Source J", "first", null, null, null))),
             ))
         }
         compose.onNodeWithText("Source C is right more often than Source A, the first source.").assertExists()
-        compose.onNodeWithText("one copy, not compared yet").assertDoesNotExist()
+        compose.onNodeWithText("no day in common yet").assertDoesNotExist()
         press("▸ EPS estimates")
-        compose.onNodeWithText("one copy, not compared yet").assertExists()
+        compose.onNodeWithText("no day in common yet").assertExists()
         compose.onNodeWithText("Source test").performScrollTo()
         capture()
     }

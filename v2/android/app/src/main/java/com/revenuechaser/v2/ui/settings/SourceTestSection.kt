@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -73,7 +74,7 @@ fun SourceTestSection(vm: RcViewModel) {
 fun SourceKinds(kinds: List<SourceKind>) {
     Column(Modifier.fillMaxWidth()) {
         SettingHead("Source test")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(Modifier.padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             STATES.forEach { (state, tone) ->
                 val n = kinds.count { it.state == state }
                 if (n > 0) RcChip("$n $state", tone = tone)
@@ -132,7 +133,11 @@ private fun SourceLine(s: SourceRow) {
         }
         if (s.closest) RcChip("Closest", tone = "q")
         Column(Modifier.width(124.dp).padding(start = 8.dp), horizontalAlignment = Alignment.End) {
-            if (s.share != null) Meter(s.share) else Dim(s.note ?: if (s.reference) "reference" else DASH)
+            if (s.share != null) {
+                Meter(s.share)
+            } else {
+                Text(s.note ?: if (s.reference) "reference" else DASH, color = c.muted, fontSize = 11.sp, textAlign = TextAlign.End)
+            }
             if (s.has != null) Dim("has ${fmtNum(s.has)}${s.of?.let { " of ${fmtNum(it)}" } ?: ""}")
         }
     }
