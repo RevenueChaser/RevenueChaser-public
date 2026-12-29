@@ -40,7 +40,7 @@ const WORD = { agree: 'Agree', look: 'Look', differ: 'Differ', 'one feed': 'One 
 const STATES = ['differ', 'look', 'one feed', 'agree', 'not tested'] as const;
 const count = (n: number | null) => (n === null ? '—' : n.toLocaleString('en-US'));
 /** `2026-12-28` as `28 Dec`. */
-const shortDay = (iso: string | null) => (iso === null ? '—' : new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }));
+const shortDay = (iso: string | null) => (iso === null ? '—' : `${Number(iso.slice(8))} ${new Date(iso).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' })}`);   // en-GB writes "Sept"
 
 function Meter({ value }: { value: number | null }) {
   if (value === null) return <span className="rc-more-dim">—</span>;

@@ -154,7 +154,8 @@ def test_a_fund_list_is_compared_with_our_first_read_after_its_day():
     parquet(f"tickerinside/archive/fund_holdings/date={later}/part.parquet", "date DATE, fund TEXT, holdings_as_of TEXT, ticker TEXT, weight DOUBLE",
             [[later, "ZQF", held.isoformat(), "ZQA", 5.1], [later, "ZQF", held.isoformat(), "ZQC", 5.0], [later, "ZQG", held.isoformat(), "ZQA", 1.0]])
     found = checks._read(KIND["etf_holdings"])
-    assert found == {"Fund files": {"has": 1, "of": 1}, "TickerInside": {"has": 1, "of": 1, "compared": 3, "same": 1}}
+    assert found == {"Fund files": {"has": 1, "of": 1}, "TickerInside": {"has": 1, "of": 1, "compared": 3, "same": 1},
+                     "day": first.isoformat()}
 
 
 def test_an_index_is_compared_on_the_day_of_the_monthly_snapshot():
@@ -216,16 +217,27 @@ def test_the_float_is_compared_for_companies_with_one_line(monkeypatch):
     assert found == {"TradingView": {"has": 3, "of": 3}, "Yahoo": {"has": 3, "of": 3, "compared": 2, "same": 1}}
 
 
+def test_a_float_answer_that_is_weeks_old_is_none():
+    cik, old = ciks(), TODAY - timedelta(days=checks.ROUND_DAYS)
+    columns = "ticker TEXT, cik TEXT, float_shares DOUBLE, source_as_of DATE, fetched_at DOUBLE"
+    for folder, day in (("tradingview/float", old), ("yfinance/float", TODAY)):
+        parquet(f"{folder}/date={day}/part-0.parquet", columns, [["ZQA", cik["A"], 100.0, day, 1.0]])
+    assert checks._read(KIND["float"])["Yahoo"] == {"has": 1, "of": 5, "compared": 0, "same": 0}
+
+
 def test_statements_leave_a_banks_revenue_and_a_foreign_filer_out():
     cik, ends = ciks(), TODAY - timedelta(days=60)
     served("fundamentals", "gvkey TEXT, cik TEXT, us_gaap BOOLEAN, gsector TEXT, sic TEXT", "fundamental_company",
-           [["A", cik["A"], True, "45", "3571"], ["B", cik["B"], True, "40", "6020"], ["C", cik["C"], False, "45", "3571"]])
+           [["A", cik["A"], True, "45", "3571"], ["B", cik["B"], True, "40", "6020"], ["C", cik["C"], False, "45", "3571"],
+            ["D", cik["D"], True, "45", "3571"]])
+    served("fundamentals", "cik TEXT, source TEXT, unit TEXT", "segment_revenue",                     # D files US GAAP in Canadian dollars
+           [[cik["A"], "sec/filings", "USD"], [cik["D"], "sec/filings", "USD"], [cik["D"], "sec/filings", "CAD"]])
     served("fundamentals", REVENUE, "fundamental_fact",
-           [[cik[c], field, "quarterly", ends, value, False, TODAY] for c in "ABC" for field, value in (("revenue", 100e6), ("net_income", 10e6))])
+           [[cik[c], field, "quarterly", ends, value, False, TODAY] for c in "ABCD" for field, value in (("revenue", 100e6), ("net_income", 10e6))])
     parquet(f"wrds/fundq/snapshot={TODAY}/fundq.parquet", "gvkey TEXT, datadate DATE, revtq DOUBLE, niq DOUBLE",
-            [["A", ends, 100.4, 11.0], ["B", ends, 50.0, 10.0], ["C", ends, 100.0, 10.0]])
+            [["A", ends, 100.4, 11.0], ["B", ends, 50.0, 10.0], ["C", ends, 100.0, 10.0], ["D", ends, 137.0, 13.7]])
     found = checks._read(KIND["fundamentals"])
-    assert found == {"SEC": {"has": 3}, "Compustat": {"has": 2, "compared": 3, "same": 2}}
+    assert found == {"SEC": {"has": 4}, "Compustat": {"has": 2, "compared": 3, "same": 2}}
 
 
 def test_exchange_rates_are_compared_day_by_day():
@@ -235,7 +247,8 @@ def test_exchange_rates_are_compared_day_by_day():
             [["GBP", to, day, rate] for day in days for to, rate in (("USD", 1.25), ("EUR", 1.0))])                # a euro is 1.25 dollars
     parquet("yfinance/fx/part-0.parquet", "currency TEXT, day DATE, usd_per_unit DOUBLE", [["EUR", days[0], 1.255], ["EUR", days[1], 1.30]])
     found = checks._read(KIND["fx"])
-    assert found == {"Compustat": {"has": 1, "of": 1}, "Yahoo": {"has": 1, "of": 1, "compared": 2, "same": 1}}
+    assert found == {"Compustat": {"has": 1, "of": 1}, "Yahoo": {"has": 1, "of": 1, "compared": 2, "same": 1},
+                     "day": days[0].isoformat()}
 
 
 def test_a_source_that_ended_is_compared_on_its_last_days_and_says_until_when(monkeypatch):
@@ -243,6 +256,7 @@ def test_a_source_that_ended_is_compared_on_its_last_days_and_says_until_when(mo
     served("options", "session_date DATE, ticker TEXT, days INTEGER, volatility DOUBLE, source TEXT", "iv_daily",
            [[last, "ZQA", 30, 0.50, "ibkr"], [last, "ZQA", 30, 0.51, "thetadata"], [TODAY, "ZQA", 30, 0.90, "thetadata"]])
     assert checks.main([]) in (0, checks.EXIT_FAILED)
+    assert kind("iv")["tested"] == last.isoformat()                                 # not today: today has only ThetaData
     row = {s["name"]: s for s in kind("iv")["sources"]}
     assert (row["IBKR"]["compared"], row["IBKR"]["share"], row["IBKR"]["rhythm"]) == (1, 100.0, f"Until {last:%-d %b}")
     assert row["Unusual Whales"]["share"] is None
@@ -251,6 +265,25 @@ def test_a_source_that_ended_is_compared_on_its_last_days_and_says_until_when(mo
 @pytest.mark.parametrize("same, word", [(95, "agree"), (94, "look"), (80, "look"), (79, "differ")])
 def test_the_word_follows_the_share(same, word):
     assert checks.word(checks._share({"compared": 100, "same": same})) == word
+
+
+def test_a_share_is_cut_and_not_rounded_up_to_the_next_word():
+    assert checks._share({"compared": 10_000, "same": 9_496}) == 94.9
+    assert checks._share({"compared": 10_000, "same": 9_999}) == 99.9
+
+
+@pytest.mark.parametrize("nasdaq, closest", [(44, []), (45, ["Nasdaq"])])
+def test_a_source_is_closer_only_with_a_clear_lead(monkeypatch, nasdaq, closest):
+    only(monkeypatch, "earnings_calendar", lambda _: {
+        "Finnhub": {"has": 90, "of": 100, "compared": 100, "same": 40}, "Nasdaq": {"has": 90, "of": 100, "compared": 100, "same": nasdaq}})
+    monkeypatch.setattr(checks, "_read", lambda k: k.read(None))
+    assert checks.main([]) == 0
+    assert [s["name"] for s in kind("earnings_calendar")["sources"] if s["closest"]] == closest
+
+
+def test_a_missing_folder_is_named_without_its_partition():
+    with pytest.raises(checks.NoInput, match=r"^nasdaq/earnings_calendar$"):
+        checks._parquet("nasdaq/earnings_calendar/date=*/*.parquet")
 
 
 def test_too_few_rows_are_no_result(monkeypatch):
@@ -277,7 +310,7 @@ def test_a_run_that_cannot_judge_keeps_the_last_result_and_says_why(monkeypatch)
     first = kind("earnings_calendar")
     assert (first["state"], first["share"], first["compared"], first["why"]) == ("differ", 40.0, 10, None)
     assert [s["name"] for s in first["sources"] if s["closest"]] == ["Nasdaq"]
-    assert first["says"][0] == "Nasdaq is right more often than Finnhub, the first source."
+    assert first["says"][0] == "Nasdaq passes this test more often than Finnhub, the first source."
 
     def gone(_):
         raise checks.NoInput("nasdaq/earnings_calendar")
