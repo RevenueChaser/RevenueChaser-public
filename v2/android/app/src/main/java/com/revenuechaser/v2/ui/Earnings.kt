@@ -149,10 +149,12 @@ private fun foldBlock(o: JsonObject): SpxBlock? = when (o.txt("kind")) {
 
 /** [page] is null where no page is written, or another version of the board wrote it: [message] says which and [hint] what comes next. */
 class ErAnswer(val page: ErPage?, val message: String, val hint: String, val lastSync: String, val asof: String?)
+/** The page without events prints its time as the clock's own code. */
+private val STAMP = Regex("""(\d{4}-\d\d-\d\d)T(\d\d:\d\d):[\d.]+\+00:00""")
 fun parseEarnings(body: ByteArray): ErAnswer {
     val o = json.parseToJsonElement(body.decodeToString()) as JsonObject
     check(o.truthy("ok") && o.str("state") != null) { leapsReason(o) ?: "the answer is not readable" }
-    return ErAnswer(if (o.txt("state") in setOf("page", "empty")) ErPage(plainPage(o)) else null, o.txt("message"), o.txt("hint"), o.txt("last_sync"), o.str("asof"))
+    return ErAnswer(if (o.txt("state") in setOf("page", "empty")) ErPage(plainPage(o)) else null, o.txt("message"), o.txt("hint"), STAMP.replace(o.txt("last_sync"), "$1 $2 UTC"), o.str("asof"))
 }
 
 // ── which names, in which order ──

@@ -234,12 +234,13 @@ fun BoardScreen(
                 } else if (side == null && shown.isEmpty()) {
                     item { CardText(kit.noFilterMatch) }
                 } else {
+                    val shares = faceShares(rows)
                     items(rows, key = { it.id + it.muted }) { r ->
                         RcRowCard(
                             r,
                             onList = r.ticker != null && r.ticker in onListSet,
                             onWatch = r.ticker?.let { t -> { watchFor = t } },
-                            shares = kit.faceShares,
+                            shares = shares,
                         ) { open = r.id }
                     }
                 }
@@ -326,8 +327,8 @@ fun RcRowCard(
     r: ScreenRow,
     onList: Boolean = false,
     onWatch: (() -> Unit)? = null,
-    /** Each face figure's share of line 2; null for equal ones. */
-    shares: List<Float>? = null,
+    /** Each face figure's share of line 2, see [faceShares]. */
+    shares: List<Float> = faceShares(listOf(r)),
     onClick: () -> Unit,
 ) {
     val c = LocalRc.current
@@ -346,9 +347,10 @@ fun RcRowCard(
         }
         Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             r.face.forEachIndexed { i, l ->
-                Cell(shares?.getOrNull(i) ?: 1f, if (i == 0) Place.Left else if (i == r.face.lastIndex) Place.Right else Place.Middle) {
+                Cell(shares[i], if (i == 0) Place.Left else if (i == r.face.lastIndex) Place.Right else Place.Middle) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(l.label, color = c.muted, fontSize = 11.sp, maxLines = 1)
+                        // A line too short for both cuts the label, never the figure.
+                        Text(l.label, color = c.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         Spacer(Modifier.width(4.dp))
                         Text(l.value.ifEmpty { DASH }, color = tone(l), fontSize = 13.sp, style = Tabular, maxLines = 1)
                         // #61: a marked figure says why ("2/3"), so the colour does not say it alone.

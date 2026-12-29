@@ -104,6 +104,7 @@ class EarningsTest {
 
     @Test fun aRunWithoutACardAndAPageThatIsNotThereSayWhatComesNext() {
         assertEquals("No earnings events scheduled for 2026-12-24.", earningsAnswer("empty").message)
+        assertEquals("Generated 2026-12-24 11:35 UTC", earningsAnswer("empty").lastSync)
         assertTrue(earningsAnswer("bare").let { it.page!!.names.isEmpty() && it.message.startsWith("No card in this Fetch") })
         listOf("none", "old").forEach { key ->
             assertNull(key, earningsAnswer(key).page)

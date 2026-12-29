@@ -1,6 +1,7 @@
 package com.revenuechaser.v2
 
 import com.revenuechaser.v2.ui.ScreenRow
+import com.revenuechaser.v2.ui.faceShares
 import com.revenuechaser.v2.ui.fmtPct
 import com.revenuechaser.v2.ui.fundFooter
 import com.revenuechaser.v2.ui.leapsLine
@@ -98,7 +99,8 @@ class ScreenerTest {
             listOf("$1.23B", "Consumer Cyclical", "✓", "✓", "—", "-4.2%", "+12.3", "FY2025", "Selected"),
             e.lines.map { it.value },
         )
-        assertEquals(listOf("Mkt cap", "EBIT margin", "Rule of 40 change"), e.face.map { it.label })
+        assertEquals(listOf("Mkt cap", "EBIT margin", "Rule of 40 Δ"), e.face.map { it.label })
+        assertEquals("the longest text on the list sets the room", 12 * 6f + 5 * 7.5f + 12f, faceShares(turn.rows)[2])
         assertTrue(e.gates.isEmpty())                               // Turnaround has no gate columns
         assertEquals(listOf(false, true), turn.rows.map { it.commodity })   // W16: Energy, Basic Materials
         assertTrue(turn.pool.single().commodity)
@@ -165,7 +167,7 @@ class ScreenerTest {
         )
         assertEquals(listOf("TTM Q3 FY2026 · ended 2 mo ago", "SEC statements filed 2026-10-28, read 2026-10-29"), r.period)
         assertEquals("CEO/CFO change (8-K 5.02) 2026-11-03", r.event)
-        assertEquals(listOf("CEO/CFO change · 2026-08"), r.audit)
+        assertEquals(listOf("CEO/CFO change · Aug 2026"), r.audit)
         assertEquals(listOf("2026-08-14 8-K CFO resigned"), r.events)
         assertEquals(listOf("Technology", "S&P 500"), r.badges)
         val g = r.countries!!
