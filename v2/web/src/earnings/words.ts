@@ -32,7 +32,7 @@ const basis = (sub: string): string =>
     .split(' · ')
     .map((part) =>
       part
-        .replace(/^dir ([+-]?\d+) ≥(\d+)$/, 'Direction $1, needs $2 either way')
+        .replace(/^dir ([+-]?\d+) ≥(\d+)$/, 'Direction $1, needs ±$2')
         .replace(/^R4 (\d+) ≥(\d+)$/, 'Vol edge $1, needs $2')
         // A shares call can stand on a direction too small for options: then v1's "60 <50" is not true and the limit is left out.
         .replace(/^R4 (\d+) <(\d+)$/, (_, v: string, limit: string) => (Number(v) < Number(limit) ? `Vol edge ${v}, under ${limit}` : `Vol edge ${v}`))
