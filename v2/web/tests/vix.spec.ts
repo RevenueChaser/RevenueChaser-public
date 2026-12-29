@@ -135,7 +135,7 @@ test('the toolbar buttons of VIX stand on one line (VD1)', async ({ page }) => {
 
 test('the new expiry says there is no prior session to compare against', async ({ page }) => {
   await open(page, 'light');
-  await page.getByRole('button', { name: 'Jan 6 · 19d' }).click();
+  await page.getByRole('button', { name: '6 Jan · 19d' }).click();
   await expect(page.locator('[data-rc="vix-positioning"] [data-rc="notice"]')).toContainText(
     'New expiry: no prior session to compare.',
   );
