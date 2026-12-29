@@ -2130,7 +2130,7 @@ class ScreenShotsTest {
                 RcBottomBar(BAR_GROUPS, "module_leaps", {}, jobs = listOf(job("a", "running")))
             }
         }
-        compose.onNodeWithText("Running module_leaps · scoring · 2m 5s · +1 more").assertExists()
+        compose.onNodeWithText("Running LEAPS · scoring · 2m 5s · +1 more").assertExists()
         compose.onNodeWithContentDescription("running…").assertExists()
         capture()
         compose.onNodeWithText("Cancel").performClick()
