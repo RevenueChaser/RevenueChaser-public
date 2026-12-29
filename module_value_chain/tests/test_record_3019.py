@@ -60,13 +60,31 @@ def test_every_figure_of_a_link_counts_as_a_change(field, value):
     assert (row["change"], row[field]) == ("changed", value)
 
 
-def test_a_ticker_that_passed_to_another_company_keeps_the_two_apart():
-    _sync(_link("AAA", "X"), _link("AAA", "Y"))
+def _companies(at):
+    return [(r["counterparty"], r["change"], r["cik"]) for r in rawstore.query(
+        "SELECT * FROM value_chain_record WHERE recorded_at = ? ORDER BY counterparty", [at], db="value_chain")]
+
+
+def test_a_link_belongs_to_the_company_whose_filing_states_it():
+    """AAA passes to another company, which files later."""
+    x, y = _link("AAA", "X", share_pct=5.0), _link("AAA", "Y")
+    _sync(x, y)
     fund_store.put_companies([("AAA", "0000000009"), ("BBB", "0000000002")])
-    assert _sync(_link("AAA", "X")) == 2
-    rows = rawstore.query("SELECT * FROM value_chain_record WHERE recorded_at = 2 ORDER BY counterparty", db="value_chain")
-    assert [(r["counterparty"], r["change"], r["cik"], r["security_id"]) for r in rows] == [
-        ("name:X", "changed", "0000000009", "sym:AAA"), ("name:Y", "removed", "0000000001", "sym:AAA")]
+    assert _sync(x, y) == 0, "the links still come from the first company's filing"
+    assert _sync({**x, "share_pct": None}, y) == 1
+    assert _companies(2) == [("name:X", "changed", "0000000001")]
+    assert _sync(_link("AAA", "X", filed="2026-12-01", accession="b")) == 2
+    assert _companies(3) == [("name:X", "changed", "0000000009"), ("name:Y", "removed", "0000000001")]
+
+
+def test_a_missing_cik_changes_nothing_and_a_new_one_is_recorded_once(monkeypatch):
+    known = {"AAA": {"security_id": "s", "cik": None}}
+    monkeypatch.setattr(board_record, "companies", lambda tickers: known)
+    _sync(_link("AAA", "X"))
+    known["AAA"]["cik"] = "0000000001"
+    assert _sync(_link("AAA", "X")) == 1 and _sync(_link("AAA", "X")) == 0
+    known["AAA"]["cik"] = None
+    assert _sync(_link("AAA", "X")) == 0 and _companies(2) == [("name:X", "changed", "0000000001")]
 
 
 def test_of_two_stored_rows_of_one_link_the_board_s_is_recorded():
