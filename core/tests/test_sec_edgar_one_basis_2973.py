@@ -2,7 +2,8 @@
 
 The figures are the SEC's companyfacts of 26 and 28 Dec 2026, in millions: Kontoor (KTB), Fortive (FTV) and Harmonic
 (HLIT) revenue, Box (BOX) capital expenditure, Republic Airways (RJET), Pelthos (PTHS), Americas Gold (USAS) and
-American Resources (AREC), SkyAI, Aimco (AIV), Honeywell (HON) and Baxter (BAX).
+American Resources (AREC), SkyAI, Aimco (AIV), Honeywell (HON), Baxter (BAX), BKV, NextDecade (NEXT) and
+Zura Bio (ZURA).
 The amended report, the small correction and the 3,700 m are invented.
 """
 from __future__ import annotations
@@ -50,6 +51,11 @@ def test_the_newest_two_stay_where_they_belong_together():
     assert small["2026-01-03"] == pytest.approx(3152.456 - 2142.0)               # 0.4 %: a correction, no other basis
     amended = _quarters("2024-12-29", *KTB, ("2025-09-27", 2034.375, "2026-04-05", "10-Q/A"))
     assert amended["2026-01-03"] == pytest.approx(3152.456 - 2034.375)           # the nine months themselves were wrong
+    # BKV's 10-K/A put the year 2025 on its new basis, the next 10-Q the nine months.
+    year = _quarters("2025-01-01", ("2025-09-30", 635.966, "2025-11-10", "10-Q"),
+                     ("2025-12-31", 893.781, "2026-03-06", "10-K"), ("2025-12-31", 1140.773, "2026-08-19", "10-K/A"),
+                     ("2025-09-30", 825.474, "2026-11-05", "10-Q"))
+    assert year["2025-12-31"] == pytest.approx(315.299)                          # not 1,140.8 - 636.0 = 504.8
     slip = _quarters("2024-12-29", KTB[0], KTB[1], ("2026-01-03", 4000.0, "2026-04-28", "10-K/A"),
                      ("2026-01-03", 3152.456, "2027-03-04", "10-K"))
     assert slip["2026-01-03"] == pytest.approx(1018.081)                         # given wrong once, then as before
@@ -101,6 +107,7 @@ def test_a_corrected_first_quarter_is_on_the_later_basis_itself():
     body = {"facts": {"us-gaap": {"NetCashProvidedByUsedInOperatingActivities": {"units": {"USD": rows}}}}}
     served = {r["period"]: r["operating_cash_flow"] for r in se.extract_quarterly(body)}
     assert served == {"2018-03-31": 430.0, "2018-06-30": 402.0}                  # not 405
+    assert _quarters("2024-12-29", *KTB, KTB_RESTATED)["2026-01-03"] == pytest.approx(1018.081)     # the control
 
 
 def test_a_quarter_the_filer_reports_is_never_calculated():
@@ -144,6 +151,7 @@ def test_a_merger_that_reaches_the_half_year_first_keeps_the_newest_two():
                            ("2025-06-30", 142.0, "2026-07-31", "10-Q"), ("2025-09-30", 207.0, "2026-10-30", "10-Q"))
     both = {r["period"]: r for r in se.extract_quarterly({"facts": {"us-gaap": {**revenue, **cash}}})}["2025-09-30"]
     assert both["operating_cash_flow"] == pytest.approx(65.0)                    # not -176.6
+    assert _quarters("2024-12-29", *KTB, KTB_RESTATED)["2026-01-03"] == pytest.approx(1018.081)     # the control
 
 
 def test_a_quarter_out_of_all_proportion_is_no_step_back():
@@ -171,3 +179,17 @@ def test_a_turned_sign_is_no_new_basis():
                      ("2024-12-31", 18.85, "2026-03-30", "10-K"), concept=CAPEX, field="capex")
     assert usas["2024-12-31"] == pytest.approx(5.275)                            # not -32.4
     assert _quarters("2024-12-29", *KTB, KTB_RESTATED)["2026-01-03"] == pytest.approx(1018.081)
+
+
+def test_a_filing_in_the_wrong_unit_is_no_other_basis():
+    # NextDecade filed the interest it paid in nine months of 2025 in thousands of millions, and rightly a year later.
+    interest = [("2025-09-30", 46339.0, "2025-10-30", "10-Q"), ("2025-12-31", 30.087, "2026-03-02", "10-K"),
+                ("2025-09-30", 46.339, "2026-10-29", "10-Q")]
+    paid = {"concept": "InterestPaidNet", "field": "interest_paid"}
+    # Zura Bio's spending was right at first and is repeated in the wrong unit: that quarter does step back.
+    spent = [("2025-09-30", 96000.0, "2025-11-13", "10-Q"), ("2025-12-31", 113000.0, "2026-03-19", "10-K"),
+             ("2025-09-30", 96.0, "2026-10-27", "10-Q")]
+    assert _quarters("2025-01-01", *spent, concept=CAPEX, field="capex")["2025-12-31"] == pytest.approx(17000.0)
+    assert _quarters("2025-01-01", *interest, **paid)["2025-12-31"] == pytest.approx(-16.252)    # not -46,308.9
+    half = _quarters("2025-01-01", ("2025-06-30", 0.0, "2026-07-30", "10-Q"), *interest, **paid)
+    assert half["2025-09-30"] == pytest.approx(46.339)                           # beside six months of nothing too

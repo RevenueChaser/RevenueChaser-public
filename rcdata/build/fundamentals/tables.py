@@ -429,10 +429,11 @@ def _filing_items(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
 def _predecessor_filings(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     """A predecessor's filings, listed under its successor's CIK too (#749); how many rows.
 
-    A filing up to the day the successor took over (``common.moved_on``), or older than the successor's first filing of
-    its own. The first filing alone is no limit: a new holding company files for months before it takes over, and the
-    old one's reports of those months were on nobody's list (27 Dec 2026, #3099: SYY's of August and November, 22
-    reports of 12 companies). What the old company files after that day is a subsidiary's. A filing both numbers
+    A filing up to the day the successor took over (``common.moved_on``); where that day is not known, one older than
+    the successor's first filing of its own. A known day is the only limit (#3135): a new holding company files for
+    months before it takes over, and the old one's reports of those months were on nobody's list (27 Dec 2026, #3099:
+    SYY's of August and November, 22 reports of 12 companies). What the old company files after that day is a
+    subsidiary's, also where the successor's own first filing is later still. A filing both numbers, or two old ones,
     are on is listed once, and the predecessor's rows stay under its own CIK as well. A dirty build reaches here only
     for a dirty successor (``common.dirty_ciks``), whose rows were just cleared.
     """
@@ -453,8 +454,10 @@ def _predecessor_filings(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         FROM (SELECT * FROM filing_item WHERE cik IN (SELECT predecessor_cik FROM _predecessor)) f
         JOIN _predecessor m ON m.predecessor_cik = f.cik
         LEFT JOIN (SELECT cik, min(filing_date) AS earliest FROM filing_item GROUP BY cik) s ON s.cik = m.cik
-        WHERE (s.earliest IS NULL OR f.filing_date < s.earliest OR f.filing_date <= m.moved_on)
-          AND NOT EXISTS (SELECT 1 FROM filing_item o WHERE o.cik = m.cik AND o.accession = f.accession)""")
+        WHERE CASE WHEN m.moved_on IS NULL THEN s.earliest IS NULL OR f.filing_date < s.earliest
+                   ELSE f.filing_date <= m.moved_on END
+          AND NOT EXISTS (SELECT 1 FROM filing_item o WHERE o.cik = m.cik AND o.accession = f.accession)
+        QUALIFY dense_rank() OVER (PARTITION BY m.cik, f.accession ORDER BY m.predecessor_cik) = 1""")
     con.execute("DROP TABLE _predecessor")
     return common.count(con, "filing_item") - before
 

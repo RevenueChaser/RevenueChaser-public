@@ -365,6 +365,21 @@ def test_the_predecessors_filings_are_the_companys_own_up_to_the_day_it_took_ove
     assert listed({}) == ["older", "own-first", "both"], "no day known: only what is older than its own first filing"
 
 
+def test_a_filing_after_the_takeover_or_of_two_old_numbers_is_not_listed_twice_over(monkeypatch):
+    """#3135. The new company's first own filing comes after the takeover; two old numbers hold one filing (two items)."""
+    other_old = "99999"
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD, other_old]})
+    monkeypatch.setattr(common, "moved_on", lambda *a, **k: {XOM_OLD: date(2026, 7, 1), other_old: date(2026, 7, 1)})
+    con = _items([(XOM_NEW, "own-first", date(2026, 9, 1)), (XOM_OLD, "subsidiary", date(2026, 8, 1)),
+                  *((old, "shared", date(2026, 5, 1)) for old in (XOM_OLD, other_old) for _item in range(2))])
+    try:
+        tables._predecessor_filings(con)
+        assert con.execute("SELECT accession, count(*) FROM filing_item WHERE cik = ? GROUP BY 1 ORDER BY 1",
+                           [XOM_NEW]).fetchall() == [("own-first", 1), ("shared", 2)]
+    finally:
+        con.close()
+
+
 def test_the_predecessors_report_days_are_the_companys_own_too():
     """#2950: ``earnings_event`` read the staging, which holds each filing under the CIK that filed it."""
     from revenuechaser.rcdata.build.fundamentals import filings

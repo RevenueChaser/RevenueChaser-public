@@ -606,6 +606,9 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    profit of July to September 2011), a merger partner's year in an 8-K to the annual report's (``_own_years``, #3121;
 #    Essential Utilities' last quarter of 2025: 132.7 m, not 627.3 m), and a revenue that the statement's own lines
 #    contradict to the one they prove, also where it is the larger one (``facts._whole_revenue``, #3213; Hasbro).
+#    A figure a report gives a thousand or a million times too small or too large gives way to the right one
+#    (``wrong_unit.py``, #3092; Allakos' loss of 2022: 320.0 m, not 320 thousand), and a year before the first that shows both
+#    the group's and the shareholders' profit is judged by that one (``_net_income``, #2981).
 #    With them the rules of ``facts.py`` for costs, balances and a year's own day (#3186, #2978, #3141), for money under
 #    hyperinflation accounting (#2974), and the years under an accounting standard the company left (#3141).
 EXTRACT_VERSION = 22
@@ -1109,7 +1112,8 @@ def _under_other_dates(latest: dict[tuple[str, str], tuple], states: dict[tuple[
 def _own_years(states: dict[tuple[str, str], list[tuple]]) -> dict[tuple[str, str], tuple]:
     """The annual report's fact per fiscal year that stands for the fourth quarter instead of a later 8-K's (#3121): a
     merger's 8-K can hold the other company's year (Essential Utilities' of March 2026 has American Water's 1,111.0 m,
-    its own 10-K 616.4 m). The 8-K's year stands where the nine months were restated with it, there or since."""
+    its own 10-K 616.4 m). The 8-K's year stands where that 8-K restates an earlier part of it, or a later
+    report its nine months."""
     out = {}
     for (start, end), known in states.items():
         (_, filed, accn, _), value, form = max(known)
@@ -1117,19 +1121,19 @@ def _own_years(states: dict[tuple[str, str], list[tuple]]) -> dict[tuple[str, st
         if (_months_of(_span_days(start, end)) != 12 or not form.startswith("8-K") or annual is None
                 or abs(annual[1] - value) <= _RESTATED_TOL * abs(value)):
             continue
-        third = {k: sorted(said) for k, said in states.items()
-                 if start <= k[0] and _QUARTER_DAYS[0] <= (_span_days(k[1], end) or 0) <= _QUARTER_DAYS[1]}
-        nine = next((said for k, said in third.items() if k[0] == start and _months_of(_span_days(*k)) == 9), [])
+        parts = {k: sorted(said) for k, said in states.items()
+                 if start <= k[0] and k[1] < end and (_span_days(k[1], end) or 0) >= _QUARTER_DAYS[0]}
+        nine = next((said for k, said in parts.items() if k[0] == start and _months_of(_span_days(*k)) == 9), [])
         before = [f[1] for f in nine if f[0][1] <= filed]
-        if not (any(f[0][2] == accn for said in third.values() for f in said)
+        if not (any(f[0][2] == accn for said in parts.values() for f in said)
                 or before and abs(nine[-1][1] - before[-1]) > _RESTATED_TOL * abs(before[-1])):
             out[start, end] = annual
     return out
 
 
-def _restatement(states: list[tuple[str, float, str]]) -> tuple[str, float] | None:
-    """``(the day the served value was first filed, the value before it)`` of one span's ``(filed, value, form)``
-    states, oldest first. None when no later report changed it, an amended one (10-Q/A) did, or the change took back an
+def _restatement(states: list[tuple[str, float, str]]) -> tuple[str, float, str] | None:
+    """``(the day the served value was first filed, the value before it, the form that changed it)`` of one span's
+    ``(filed, value, form)`` states, oldest first. None when no later report changed it, or the change took back an
     error (DBV Technologies' 10-K/A gave its loss of 2024 as a profit, once)."""
     since, now, by = states[-1]
 
@@ -1138,8 +1142,8 @@ def _restatement(states: list[tuple[str, float, str]]) -> tuple[str, float] | No
 
     for i, (filed, value, form) in reversed(list(enumerate(states))):
         if other(value):
-            back = by.endswith("/A") or any(not other(v) for _, v, _ in states[:i])
-            return None if back else (since, value)
+            back = any(not other(v) for _, v, _ in states[:i])
+            return None if back else (since, value, by)
         since, by = filed, form
     return None
 
@@ -1160,19 +1164,29 @@ def _difference(longer: list[tuple[str, float, str]],
     Kontoor's 2025: nine months filed as 2,134.4 m and restated in 2026 to 1,582.1 m, the year (3,152.5 m) not yet.
     Measured 26 Dec 2026 on 18,673 such quarters that the filer also reports by themselves: within 1 % of the first
     report in 76 % of them, against 10 % for the newest two (#2973). An amended report corrects its own period, and
-    there the newest two are the better pair (111 on 230 companies). So they are where the later report only turned a
-    sign that did not fit the other figure's (Americas Gold's capital spending of 2024)."""
+    there the newest two are the better pair (111 on 230 companies), also where it corrected the other figure: BKV's
+    year 2025 was put on its new basis by a 10-K/A, its nine months by the next 10-Q. So they are where the later
+    report only turned a sign that did not fit the other figure's (Americas Gold's capital spending of 2024), or only
+    took back a filing in the wrong unit: NextDecade's interest paid in nine months of 2025 was 46,339 m first and
+    46.339 m a year later. Zura Bio slipped the other way (96,000 dollars repeated as 96), and there the first report
+    is the one that fits."""
     new_long, new_short = _restatement(longer), _restatement(shorter)
+    if any(new and new[2].endswith("/A") for new in (new_long, new_short)):
+        return None
 
-    def turned(before: float, now: float, other: float) -> bool:
-        return before * other < 0 and abs(before + now) <= _RESTATED_TOL * abs(now)
+    def worse(before: float, now: float, other: float) -> bool:
+        if before * other < 0 and abs(before + now) <= _RESTATED_TOL * abs(now):
+            return True
+        slip = any(_equal(before, now * scale) or _equal(before * scale, now) for scale in (1e3, 1e6))
+        return slip and (not other or max(abs(before / other), abs(other / before))
+                         >= max(abs(now / other), abs(other / now)))
 
     if new_long and not new_short and new_long[0] > shorter[-1][0]:
         before = new_long[1], shorter[-1][1]
-        return None if turned(before[0], longer[-1][1], before[1]) else before
+        return None if worse(before[0], longer[-1][1], before[1]) else before
     if new_short and not new_long and new_short[0] > longer[-1][0]:
         before = longer[-1][1], new_short[1]
-        return None if turned(before[1], shorter[-1][1], before[0]) else before
+        return None if worse(before[1], shorter[-1][1], before[0]) else before
     return None
 
 
@@ -1794,6 +1808,9 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
     A tag that repeats the whole profit is no part, and a period that only values of the second step or of that line open
     to the group's profit stays empty where the line is more than ``_DENIED_TOL`` away from it.
     A group's period that ends within ``_TWIN_DAYS`` of an own one is left out, unless revenue or assets stand on it.
+    A year before the first that shows both is judged by that first one (Akanda had no minority owners until 2025). A
+    quarter is not: the last ones before a listing in mid-year show both equal, and its year does not (Westlake Chemical
+    Partners 2014).
     A gap of years ago does not count (#2981): it emptied Parker-Hannifin's quarters of 2025, which tag no minority part
     because there was none. The year to date beside such a quarter is the group's too.
     Measured 25 Dec 2026 on the SEC facts of 1,356 filers: the longest-series pick gave 313 of them the
@@ -1835,7 +1852,7 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
         return sum(_equal(abs(sum(f[0] for f in parts)), abs(fact[0]))
                    for period, fact in whole.items() if fact[0] and (parts := of(series, period))) > 1
 
-    def one_quantity(known: dict[str, _Fact]):
+    def one_quantity(known: dict[str, _Fact], before_the_first=False):
         """Whether the group's profit of a period cannot bring a second quantity into the series of ``known``."""
         newest = max((p for p in known if source.get(p) != GROUP_ALONE), default="")
         apart = {p: all(_apart(a, b) for a in _as_filed(known[p]) for b in _as_filed(fact))
@@ -1844,7 +1861,8 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
 
         def says(period: str) -> bool:
             at = bisect.bisect(shown, period)
-            between = 0 < at < len(shown) and not apart[shown[at - 1]] and not apart[shown[at]]
+            between = (at < len(shown) and not apart[shown[at]]
+                       and (not apart[shown[at - 1]] if at else before_the_first))
             return between or period > newest or not any(apart.values())
         return says
 
@@ -1874,16 +1892,18 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
             unproven[period] = less
     # A part no line proves opens no period the group's figure may not fill, and is never the whole profit.
     unlike = {i for i, one in enumerate(others) if i not in proven and (no_part(one) or all_of_it(one))}
-    for period, less in unproven.items():
-        fact, found = whole[period], next((f for i, f in less.items() if i not in unlike), None)
-        if found and _apart(fact[0], fact[0] - found[0]) and fills(period):
+    likely = {period: found for period, less in unproven.items()
+              if (found := next((f for i, f in less.items() if i not in unlike), None))
+              and _apart(whole[period][0], whole[period][0] - found[0])}
+    for period, found in likely.items():
+        if fills(period):
             out[period], source[period] = found, LESS_MINORITY
     # What was found above can let the group's figure into more periods, but not where the line shows another one: Bausch
     # Health's 10-Qs of 2012 file 183.0 m as the profit of September 2011, and the line is 40.9 m.
-    opens = one_quantity(dict(out))
+    opens = one_quantity(dict(out), before_the_first=facts_fn is not _quarterly_facts)
     for period, fact in whole.items():
         if period not in out and opens(period) and (fills(period) or period not in denied):
-            out[period], source[period] = fact, GROUP_ALONE
+            out[period], source[period] = (likely[period], LESS_MINORITY) if period in likely else (fact, GROUP_ALONE)
     return out, source
 
 

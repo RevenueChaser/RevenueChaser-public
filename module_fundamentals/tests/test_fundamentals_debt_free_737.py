@@ -169,18 +169,17 @@ def test_every_presence_only_field_is_a_field_the_store_can_carry():
     assert set(debt.INTEREST_FIELDS) <= sec_edgar._NEVER_A_RECORD | sec_edgar._LAYER_ONLY_FIELDS
 
 
-@pytest.mark.parametrize("ticker, paid, assets, basis", [
-    ("PCAR", 692.8e6, 44_336.2e6, None),                    # 1.56 % of its assets: read as net cash before
-    ("NVR", 29.89e6, 5_856.93e6, None),                     # 0.51 %: 900 m of notes, no debt line
-    ("MNST", 5.337e6, 9_988.945e6, debt.INFERRED_NONE),     # 0.05 %: the loan it repaid that year
-    ("(a small one)", 90_000.0, 1e6, debt.INFERRED_NONE),   # 9 %, under the floor in dollars
-    ("(no assets)", 5e6, None, None),
-])
-def test_a_filer_that_paid_material_interest_is_not_debt_free(ticker, paid, assets, basis):
+def test_a_filer_that_paid_material_interest_is_not_debt_free():
     """#2994: a filer can name its interest in the cash flow statement alone."""
-    rec = _year(interest_paid=paid, total_assets=assets)
-    assert pipeline._quality_metrics(rec)["debt_basis"] == basis
-    assert debt.debt_free(rec[0], quarterly=True)       # half a year's coupon in one quarter says nothing
+    for ticker, paid, assets, basis in (
+            ("PCAR", 692.8e6, 44_336.2e6, None),                    # 1.56 % of its assets: read as net cash before
+            ("NVR", 29.89e6, 5_856.93e6, None),                     # 0.51 %: 900 m of notes, no debt line
+            ("(no assets)", 5e6, None, None),
+            ("MNST", 5.337e6, 9_988.945e6, debt.INFERRED_NONE),     # 0.05 %: the loan it repaid that year
+            ("(a small one)", 90_000.0, 1e6, debt.INFERRED_NONE)):  # 9 %, under the floor in dollars
+        rec = _year(interest_paid=paid, total_assets=assets)
+        assert pipeline._quality_metrics(rec)["debt_basis"] == basis, ticker
+        assert debt.debt_free(rec[0], quarterly=True), ticker       # half a year's coupon in one quarter says nothing
 
 
 def test_a_negative_interest_expense_is_still_debt_free():
