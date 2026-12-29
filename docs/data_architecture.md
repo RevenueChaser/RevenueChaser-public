@@ -1213,7 +1213,7 @@ every function reads and writes Redis (`rcdata/ops_redis.py`): the same tables b
 same answers. The Redis is the `redis` service of the root `docker-compose.yml`: a container with AOF on
 (`appendonly yes`, `appendfsync everysec`, `noeviction`), bound to `127.0.0.1` only, its data in
 `RC_REDIS_DATA_DIR`, so a restart keeps the day's call counts, the queue and the open issues. After a power cut
-`scripts/redis-start.sh` cuts up to 64 KB of damage off the AOF's end and keeps those bytes as `aof-cut-<time>` beside
+`scripts/redis-start.sh` cuts up to 2 MB of damage off the AOF's end and keeps those bytes as `aof-cut-<time>` beside
 it; with more damage Redis does not start until a person looks (#2843). Keys sit under
 `RC_REDIS_NAMESPACE` (the server sets it, `rc:ops:live`, so a moved or remounted market root keeps its state); unset,
 under `rc:ops:<12 hex of sha1 of the resolved RC_MARKET_DIR>`, one namespace per market root, which is how the tests

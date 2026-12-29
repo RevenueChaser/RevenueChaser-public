@@ -40,6 +40,7 @@ import com.revenuechaser.v2.ui.strikes
 import com.revenuechaser.v2.ui.take
 import com.revenuechaser.v2.ui.typedTicker
 import com.revenuechaser.v2.ui.wholeDay
+import com.revenuechaser.v2.ui.sizeName
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
@@ -59,9 +60,9 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /** The door's `GET /api/v1/indicators`, shortened. */
-internal const val LIVE_REGISTRY = """{"sizes":[1,5,15],"limits":{"price":4,"own":2},"indicators":[
+internal const val LIVE_REGISTRY = """{"sizes":[1,5,15,60],"limits":{"price":4,"own":2},"indicators":[
     {"id":"ema","label":"EMA","rule":"exponential mean of the closes","pane":"price","presets":[[20],[50]],"params":[{"name":"length","min":2,"max":400,"step":1}]},
-    {"id":"vwap","label":"VWAP","rule":"mean price of the day so far, weighted by volume","pane":"price","presets":[[]],"params":[]},
+    {"id":"vwap","label":"VWAP","rule":"mean price of the day so far, of the candles shown, weighted by volume","pane":"price","presets":[[]],"params":[]},
     {"id":"bb","label":"Bollinger","rule":"mean and standard deviations around it","pane":"price","presets":[[20,2.0]],"params":[{"name":"length","min":2,"max":400,"step":1},{"name":"deviations","min":0.5,"max":4,"step":0.5}]},
     {"id":"rsi","label":"RSI","rule":"average gain against average loss","pane":"own","presets":[[14]],"params":[{"name":"length","min":2,"max":100,"step":1}]},
     {"id":"macd","label":"MACD","rule":"fast mean minus slow mean, and its signal","pane":"own","presets":[[12,26,9]],"params":[{"name":"fast","min":2,"max":200,"step":1},{"name":"slow","min":2,"max":200,"step":1},{"name":"signal","min":2,"max":200,"step":1}]}]}"""
@@ -266,6 +267,7 @@ class LiveTest {
     @Test fun `a choice is asked for and kept in the door's words`() {
         assertEquals("", LiveChoice().query)
         assertEquals("&tf=5&ind=ema:20,vwap", LiveChoice(5, listOf("ema:20", "vwap")).query)
+        assertEquals(listOf("1m", "5m", "15m", "1h"), registry.sizes.map(::sizeName))
         val kept = LiveChoice(15, listOf("bb:20:2.5", "rsi:14"))
         assertEquals(kept, choiceOf(kept.query))
         assertEquals(LiveChoice(), choiceOf(null))
