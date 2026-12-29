@@ -25,7 +25,9 @@ accessions the facts hold, the ones the run wanted and the ones still missing); 
 (the raw file is the resume marker). A 404 (no XBRL facts at the SEC) writes ``<as-of>.absent.json`` instead, and
 the company is not asked again for ``ABSENT_DAYS`` unless it files a statement. Parquet:
 ``parquet/sec/companyfacts/cik=<cik>/part-0.parquet`` (the fact rows of the newest re-read, replaced whole: the
-facts answer holds the whole history) and ``.../company.parquet`` (name, filer kind, the newest read), with
+facts answer holds the whole history), ``.../part-1.parquet`` for a company with periods of an accounting standard it
+left (``facts.OLD_ANNUAL``, #3141: a file of their own, because the code before it reads ``part-0`` alone and its table
+refuses their type, so it can come back without a retype) and ``.../company.parquet`` (name, filer kind, the newest read), with
 ``.../extract_version`` holding the ``sec_edgar.EXTRACT_VERSION`` they were typed under: a bump now retypes every
 company from its held raw at the next fetch, with no SEC request.
 
@@ -370,7 +372,7 @@ class CompanyFacts:
     @staticmethod
     def _type_company(cik: str, raw: Path, out: list[Path], fx: dict | None = None,
                       own: dict[str, list[str]] | None = None) -> dict:
-        """Write one company's two Parquet files from ``raw``; ``facts.fact_rows``' counts. ``own``
+        """Write one company's Parquet files from ``raw``; ``facts.fact_rows``' counts. ``own``
         collects the companies with a 20-F the SEC lacks, by what was done with it (``own_xbrl.merge``)."""
         meta = base.read_raw_json(common.meta_path(raw))
         body = co_filer.merged(raw.parent, base.read_raw_json(raw))
@@ -392,11 +394,15 @@ class CompanyFacts:
         fixed = {"preliminary": False, "source": facts.SOURCE}
         last = max([own_read, *read.values()], key=lambda s: (s["source_as_of"], s["fetched_at"]))
         folder = common.parquet_dir(NAME) / f"cik={cik}"
+        old = folder / "part-1.parquet"
         con = base.scratch_con()
         try:
             base.rows_table(con, "rows", facts.FACT, [{**r, **fixed, **read.get(r["accn"], own_read)} for r in rows])
-            written = [base.write_parquet(con, "SELECT * FROM rows ORDER BY field, period_type, period_end",
-                                          folder / "part-0.parquet")]
+            of_old = f"period_type IN {(facts.OLD_ANNUAL, facts.OLD_QUARTERLY)}"
+            by = "ORDER BY field, period_type, period_end"
+            written = [base.write_parquet(con, f"SELECT * FROM rows WHERE NOT {of_old} {by}", folder / "part-0.parquet")]
+            if old.exists() or any(r["period_type"] in (facts.OLD_ANNUAL, facts.OLD_QUARTERLY) for r in rows):
+                written.append(base.write_parquet(con, f"SELECT * FROM rows WHERE {of_old} {by}", old))
             base.rows_table(con, "company", facts.COMPANY, [{
                 **company, "facts_as_of": last["source_as_of"], "fetched_at": last["fetched_at"],
                 "run_id": last["run_id"]}])
@@ -412,7 +418,7 @@ class CompanyFacts:
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         folder = common.parquet_dir(NAME)
         ciks = common.dirty_ciks(ctx, con)
-        common.stage_glob(con, STAGING["facts"], facts.FACT, folder, "cik=*/part-0.parquet", ciks=ciks)
+        common.stage_glob(con, STAGING["facts"], facts.FACT, folder, "cik=*/part-*.parquet", ciks=ciks)
         common.stage_glob(con, STAGING["company"], facts.COMPANY, folder, "cik=*/company.parquet", ciks=ciks)
         return {}
 
@@ -441,7 +447,7 @@ class CompanyFacts:
                          f"{ANNUAL_STALE_DAYS} days; {fresh['no_facts']} Tier A companies with no statement")
         return {"dataset": NAME, "result": "changed" if added or removed else "unchanged",
                 "source_as_of": (as_of or ctx.as_of or self.default_as_of()).isoformat(),
-                "rows": int(common.staged_value(ctx, con, STAGING["facts"], folder, "cik=*/part-0.parquet",
+                "rows": int(common.staged_value(ctx, con, STAGING["facts"], folder, "cik=*/part-*.parquet",
                                                 "count(*)")), "added": added, "removed": removed,
                 "coverage": fresh["coverage"]}
 

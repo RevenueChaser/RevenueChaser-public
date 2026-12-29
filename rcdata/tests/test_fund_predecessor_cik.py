@@ -269,6 +269,21 @@ def test_a_gross_profit_the_predecessor_reported_itself_still_fills_a_hole(monke
         con.close()
 
 
+def test_a_year_of_the_standard_the_predecessor_left_is_no_second_row_of_a_served_year_3141(monkeypatch):
+    """The successor tells 2023 under its own standard; the predecessor's 2023 under the one it left stays out. A year
+    before every one the successor serves comes over with its mark."""
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
+    old = "annual_old_standard"
+    con = _con(served=[_row(XOM_NEW, "revenue", date(y, 12, 31), 400.0) for y in (2023, 2025)],
+               staged=[_row(XOM_OLD, "revenue", date(y, 12, 31), 300.0, old) for y in (2022, 2023, 2024)])
+    try:
+        assert tables._predecessor_facts(con) == 1
+        assert con.execute("SELECT period_end FROM fundamental_fact WHERE cik = ? AND period_type = ?",
+                           [XOM_NEW, old]).fetchall() == [(date(2022, 12, 31),)]
+    finally:
+        con.close()
+
+
 def test_a_company_with_no_pair_is_left_exactly_as_it_was(monkeypatch):
     monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {})
     con = _con(served=[_row("789019", "revenue", date(2025, 6, 30), 281_000.0)], staged=[])

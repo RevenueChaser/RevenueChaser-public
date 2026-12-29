@@ -74,7 +74,8 @@ ANNUAL, QUARTERLY = "annual", "quarterly"
 # to date are not all there, so the layer cannot sum them (``core/fundamentals_layer._add_ytd`` reads it then).
 YTD = "ytd"
 # #3141: the years a company reported under the accounting standard it left (US GAAP before IFRS, or the other way round)
-OLD_ANNUAL, OLD_QUARTERLY = "annual_old_standard", "quarterly_old_standard"
+OLD_STANDARD = "_old_standard"
+OLD_ANNUAL, OLD_QUARTERLY = ANNUAL + OLD_STANDARD, QUARTERLY + OLD_STANDARD
 PERIOD_TYPES = (ANNUAL, QUARTERLY, YTD, OLD_ANNUAL, OLD_QUARTERLY)
 SOURCE = "sec/companyfacts"
 # Total debt (#239, see the module docstring): the long-term lines in priority order, and the one tag read here
@@ -1732,17 +1733,23 @@ def _off(year_end: str, day: str) -> bool:
 
 def _old_standard(facts: dict, cik: str, fx: dict | None, ifrs: bool, rows: list[dict]) -> list[dict]:
     """The rows of the periods the company reported under the standard it left, each with a period type that says so
-    (#3141): those that end before the first year the served ``rows`` tell a profit or revenue of. A period without
-    one of ``STATEMENT_LINES`` is a stray tag of the other standard and stays out."""
+    (#3141): those in no year the served ``rows`` tell a profit or revenue of, up to the newest such year. A company can
+    change twice, so they can stand between two served years too. A period without one of ``STATEMENT_LINES`` is a stray
+    tag of the other standard and stays out."""
     branches = facts.get("facts") or {}
     left, now = ("us-gaap", "ifrs-full") if ifrs else ("ifrs-full", "us-gaap")
-    first = min((r["period_start"] for r in rows if r["period_type"] == ANNUAL and r["period_start"]
-                 and r["field"] in ("revenue", "net_income")), default=None)
-    if not branches.get(left) or first is None:
+    years = {(r["period_start"], r["period_end"]) for r in rows if r["period_type"] == ANNUAL and r["period_start"]
+             and r["field"] in ("revenue", "net_income")}
+    if not branches.get(left) or not years:
         return []
+    newest = max(end for _, end in years)
+
+    def told(day) -> bool:
+        return day > newest or any((day - start).days > sec_edgar._SAME_YEAR_DAYS
+                                   and (day - end).days <= sec_edgar._SAME_YEAR_DAYS for start, end in years)
     old = fact_rows({**facts, "facts": {t: b for t, b in branches.items() if t != now}}, cik, fx)[0]
     named = {ANNUAL: OLD_ANNUAL, QUARTERLY: OLD_QUARTERLY}
-    old = [r for r in old if r["period_type"] in named and (r["period_end"] - first).days <= sec_edgar._SAME_YEAR_DAYS]
+    old = [r for r in old if r["period_type"] in named and not told(r["period_end"])]
     whole = {(r["period_type"], r["period_end"]) for r in old if r["field"] in STATEMENT_LINES}
     return [{**r, "period_type": named[r["period_type"]]} for r in old if (r["period_type"], r["period_end"]) in whole]
 
