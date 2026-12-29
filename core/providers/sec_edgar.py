@@ -1384,7 +1384,8 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
         if (period in out and period not in none_said) or not fact.info.get("start"):
             continue
         lines = [f[0] for f in of(eps_lines, period) if f[0]][:1]
-        lines += [lines[0] + abs(f[0]) for f in of(preferred, period) if lines]
+        # The first tag only: Edison declared two quarters' dividends in September 2023, and 155 + 53 m came near its 212 m.
+        lines += [lines[0] + abs(f[0]) for f in of(preferred, period)[:1] if lines]
         less = {i: functools.reduce(_less, parts, fact) for i, one in enumerate(others) if (parts := of(one, period))}
         if lines and abs(fact[0] - lines[0]) > _DENIED_TOL * max(abs(fact[0]), abs(lines[0])):
             denied.add(period)
