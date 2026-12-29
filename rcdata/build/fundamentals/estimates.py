@@ -3,8 +3,7 @@
 One request per company (``core/providers/yfinance.get_earnings_trend``: Yahoo's ``earningsTrend``, the four blocks
 ``earnings_estimate``, ``revenue_estimate``, ``eps_trend``, ``eps_revisions`` for the periods ``0q``, ``+1q``,
 ``0y``, ``+1y``), for its shortest ticker (HEI, not HEI-A), when its newest answer is ``WEEK_DAYS`` old or there is
-none; the companies longest without an answer first, a fifth of all companies a run (``ROUND_RUNS``,
-``rcdata/ask_round.py``, #3182). Mapped to columns by ``trend_rows`` (the D14 mapping, moved
+none; the companies longest without an answer first. Mapped to columns by ``trend_rows`` (the D14 mapping, moved
 here from Earnings Radar's old sweep when the old store went, #860); a field Yahoo does not give, or gives as NaN, stays NULL. Counted under ``yfinance``, with no
 window of ours (avo 23 Nov 2026, #1473);
 ``FAIL_STREAK`` failures in a row stop the run (Yahoo throttling or down), and such a run with no answer at all is a
@@ -32,7 +31,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
-from ... import ask_round, retried_issues
+from ... import retried_issues
 from .. import base
 from .. import dirty as dirty_set
 from . import KIND, common
@@ -40,8 +39,6 @@ from . import KIND, common
 NAME = "yfinance/estimates"
 PROVIDER = "yfinance"
 WEEK_DAYS = 7
-#: A fifth of the companies a run, about 1,040 and 9 minutes: a week has five runs (#3182: 3,864 at once on 28 Dec 2026).
-ROUND_RUNS = 5
 FAIL_STREAK = 5
 #: 4 to 9 companies a round have no estimate at Yahoo (5 Nov to 20 Dec 2026): a few of those in a row are no fault.
 EMPTY_RUN = 20
@@ -159,15 +156,12 @@ class Estimates:
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         from ....core.providers import yfinance as yf_provider
-        due, last, everyone = [], {}, companies()
-        for cik, ticker in everyone:
-            last[ticker] = newest = _newest(ticker)
+        due = []
+        for cik, ticker in companies():
+            newest = _newest(ticker)
             if newest is None or (as_of - newest).days >= WEEK_DAYS:
                 due.append((newest or date.min, ticker, cik))
         due.sort()
-        weekly = len(due)
-        due = due[:ask_round.share(len(everyone), ROUND_RUNS, sum(day == as_of for day in last.values()))]
-        ask_round.report(ctx, NAME, as_of, last, {ticker for _, ticker, _ in due})
         out, empty, failed, streak, not_asked, no_end = [], [], [], 0, 0, 0
 
         def keep(raw: Path, doc: dict) -> Path:
@@ -224,8 +218,7 @@ class Estimates:
                          + (f"; {no_end} answers without a period end date" if no_end else "")
                          + (f"; {FAIL_STREAK} failures in a row, {not_asked} not asked"
                             if streak >= FAIL_STREAK and not_asked else "")
-                         + (f"; {weekly - len(due)} left for the next runs" if weekly > len(due) else "")
-                         + (f"; {len(everyone) - weekly} read within {WEEK_DAYS} days" if weekly else
+                         + (f"; {len(companies()) - len(due)} read within {WEEK_DAYS} days" if due else
                             f"; every company read within {WEEK_DAYS} days"))
         return out
 

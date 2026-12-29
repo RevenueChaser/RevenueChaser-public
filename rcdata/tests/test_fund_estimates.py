@@ -66,7 +66,6 @@ def yf(monkeypatch):
             return self._get("eps_revisions")
 
     monkeypatch.setattr(yfinance, "Ticker", Ticker)
-    monkeypatch.setattr(estimates, "ROUND_RUNS", 1)               # four companies: the share has its own test
     fx.spine()
     return asked, answers
 
@@ -115,21 +114,6 @@ def test_asked_again_after_a_week_and_the_newer_snapshot_wins(yf):
     assert len(asked) == 8
     assert fx.q("SELECT eps_est_avg, source_as_of FROM estimate_latest WHERE ticker = 'MSFT' AND period = '0q'") == [
         (1.55, date(2026, 11, 4))]
-
-
-def test_a_run_asks_its_share_the_longest_waiting_first_and_names_who_fell_out_3182(yf, monkeypatch):
-    """28 Dec 2026: 3,864 companies fell due on one day and held the storage fetch for 33 minutes."""
-    asked, _ = yf
-    monkeypatch.setattr(estimates, "ROUND_RUNS", 2)
-    first = fx.run(estimates.NAME, "2026-10-28")
-    assert asked == ["HEI", "MSFT"] and "2 left for the next runs" in first["note"]
-    assert ops.open_issues_of_kind(estimates.NAME, "names_waiting")[0]["detail"].startswith("2 names")
-    fx.run(estimates.NAME, "2026-10-28")
-    assert len(asked) == 2                                        # the day's share is asked: no second one
-    fx.run(estimates.NAME, "2026-10-29")
-    assert asked[2:] == ["ORCL", "TM"] and not ops.open_issues_of_kind(estimates.NAME, "names_waiting")
-    late = fx.run(estimates.NAME, "2026-11-30")                   # a month without a run: every company fell out
-    assert asked[4:] == ["HEI", "MSFT"] and "4 names waited over 14 days" in late["note"]
 
 
 def test_a_company_that_changed_ticker_keeps_one_row_a_period(yf):
