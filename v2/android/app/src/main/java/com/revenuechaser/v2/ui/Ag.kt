@@ -455,7 +455,7 @@ fun agProblems(head: JsonObject?): List<String> {
     val errors = s?.whole("score_errors") ?: 0
     return listOfNotNull(
         head?.obj("provider_health")?.let(::providerHealth),
-        if (errors != 0) "$errors ${if (errors == 1) "name" else "names"} could not be scored on this scan." else null,
+        if (errors != 0) "$errors ${if (errors == 1) "name" else "names"} could not be scored on this scan. The run's log says why." else null,
     )
 }
 

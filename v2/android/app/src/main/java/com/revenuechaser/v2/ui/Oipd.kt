@@ -106,12 +106,12 @@ class OipdAnswer(o: JsonObject) {
 }
 
 private val OPEN_INTEREST = Regex("""\bOI\b""")
-/** As the web's: `OI` is open interest, `EOD` the close. */
-private fun oipdWords(text: String) = OPEN_INTEREST.replace(text, "open interest").let { if (it.endsWith(" EOD")) it.dropLast(4) + ", at the close" else it }
+/** As the web's: `OI` is open interest, `EOD` the close. On the page of the company OI (O-I Glass) the letters are its name and stay. */
+private fun oipdWords(text: String) = if (text.endsWith(" EOD")) text.dropLast(4) + ", at the close" else text
 fun parseOipd(body: ByteArray): OipdAnswer {
     val o = json.parseToJsonElement(body.decodeToString()) as JsonObject
     check(o.truthy("ok") && "ticker" in o) { leapsReason(o) ?: "the answer is not readable" }
-    return OipdAnswer(wordsOf(o, setOf("ticker", "asof", "generated_at", "date", "key", "universe", "filters"), ::oipdWords))
+    return OipdAnswer(wordsOf(o, setOf("ticker", "asof", "generated_at", "date", "key", "universe", "filters")) { if (textOf(o["ticker"]) == "OI") oipdWords(it) else OPEN_INTEREST.replace(oipdWords(it), "open interest") })
 }
 
 /** The names the filters and the search leave; the open one stays, as in v1. */

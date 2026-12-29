@@ -36,14 +36,19 @@ private fun reportDay(text: String) = SESSION.replace(days(text)) { ", ${SESSION
 
 /** Why the call is what it is, a reason a line: the figure and the one it is held against (`report._action_basis`). */
 private val REASONS = listOf(
-    Regex("""^dir ([+-]?\d+) ≥(\d+)$""") to "Direction $1, needs $2",
+    Regex("""^dir ([+-]?\d+) ≥(\d+)$""") to "Direction $1, needs ±$2",
     Regex("""^R4 (\d+) ≥(\d+)$""") to "Vol edge $1, needs $2",
     Regex("""^R4 (\d+) <(\d+)$""") to "Vol edge $1, under $2",
     Regex("""^coverage (\d+) <(\d+)$""") to "Coverage $1, needs $2",
     Regex("""^\|dir\| (\d+) \d+–(\d+)$""") to "Direction $1, needs $2",
     Regex("""^\|dir\| < (\d+)$""") to "Direction under $1",
 )
-private fun basis(sub: String) = sub.split(" · ").joinToString("\n") { part -> REASONS.fold(part) { said, (from, to) -> from.replace(said, to) } }
+/** A shares call can stand on a direction too small for options: then v1's "60 <50" is not true and the limit is left out. */
+private val UNDER = Regex("""^(Vol edge (\d+)), under (\d+)$""")
+private fun basis(sub: String) = sub.split(" · ").joinToString("\n") { part ->
+    val said = REASONS.fold(part) { said, (from, to) -> from.replace(said, to) }
+    UNDER.replace(said) { if (it.groupValues[2].toInt() < it.groupValues[3].toInt()) it.value else it.groupValues[1] }
+}
 
 /** v1's rules by the names its own methodology gives them, where v1 writes a number. */
 private val RULES = listOf("", "Drivers", "EPS", "Financials", "Volatility", "Positioning", "Macro", "Accounting", "Sentiment")
@@ -94,7 +99,7 @@ private val TERMS = listOf(
     Regex("""\bReturn since print\b""") to "Return since the report",
     Regex("""\bR\d · """) to "",
     Regex("""\bR4 vol-edge\b""") to "volatility edge",
-    Regex("""(\bdirection )?\|dir\|""", RegexOption.IGNORE_CASE) to "direction",
+    Regex("""(\bdirection )?\|dir\|""", RegexOption.IGNORE_CASE) to "direction strength",
     Regex("""\bNRC( Scoring| score)?\b""") to "tier score",
     Regex("""\bAGH\b""") to "Asymmetric Growth",
     Regex("""\bOI \(Open Interest\)""") to "open interest",
@@ -134,6 +139,13 @@ private fun joined(line: JsonElement): JsonElement = JsonArray((line as? JsonArr
     val last = parts.lastOrNull()
     if (last != null && last["tone"] == part["tone"] && last["strong"] == part["strong"]) parts.dropLast(1) + last.with("t" to textOf(last["t"]) + textOf(part["t"])) else parts + part
 })
+private val REASON = Regex("""\(([^)]*)\)""")
+/** The names left out keep their tickers (`OI` and `OM` are companies too); only the reasons between brackets are told. */
+private fun gateLine(line: JsonElement): JsonElement {
+    val parts = joined(line) as JsonArray
+    if (!textOf((parts.firstOrNull() as? JsonObject)?.get("t")).startsWith("Not scored")) return toldAll(parts)
+    return JsonArray(parts.map { p -> (p as JsonObject).with("t" to REASON.replace(textOf(p["t"])) { "(${told(" ${it.groupValues[1]}").trim()})" }) })
+}
 /** A table's cells that are a rule's role say it as the open name does. */
 private fun JsonObject.roles() = if (textOf(this["kind"]) != "table") this
     else JsonObject(this + ("rows" to JsonArray((this["rows"] as? JsonArray).orEmpty().map { row -> JsonArray((row as? JsonArray).orEmpty().map { JsonPrimitive(roleOf(textOf(it))) }) })))
@@ -217,7 +229,7 @@ internal fun plainPage(page: JsonObject): JsonObject {
     val columns: JsonElement = JsonArray(page.objects("columns").map { col -> (LABELS[textOf(col["id"])]?.let { col.with("label" to it) } ?: col).toldIn("tip") })
     // A block's kind and a fold's own keys are no sentences: only what they say is told.
     val folds = page.each("folds") { f -> f.toldIn("title").each("blocks") { it.roles().toldIn("text", "lines", "head", "rows") } }
-    return JsonObject(folds.toldIn("help") + ("gates" to JsonArray((page["gates"] as? JsonArray).orEmpty().map { line -> toldAll(joined(line)) })) + ("columns" to columns) + ("sections" to JsonArray(sections)))
+    return JsonObject(folds.toldIn("help") + ("gates" to JsonArray((page["gates"] as? JsonArray).orEmpty().map(::gateLine))) + ("columns" to columns) + ("sections" to JsonArray(sections)))
 }
 
 // ── what the page says first ──
