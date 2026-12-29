@@ -122,6 +122,7 @@ export function SourceTest() {
       </div>
       <div className="rc-st-cols"><span>Kind of data</span><span>Sources</span><span>Same answer</span><span className="rc-st-num">Compared</span><span className="rc-st-num">Tested</span><span className="rc-st-end">Result</span></div>
       {kinds.map((k) => <KindRow key={k.key} k={k} />)}
+      <p className="rc-st-legend rc-more-dim">Agree: 95% or more. Look: 80 to 95%. Differ: below 80%. One feed: two names for the same numbers, so no check.</p>
     </section>
   );
 }

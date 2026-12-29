@@ -80,6 +80,7 @@ fun SourceKinds(kinds: List<SourceKind>) {
             }
         }
         kinds.forEach { KindCard(it) }
+        Dim("Agree: 95% or more. Look: 80 to 95%. Differ: below 80%. One feed: two names for the same numbers, so no check.")
     }
 }
 

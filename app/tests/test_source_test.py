@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from pathlib import Path
 
 import duckdb
 import pytest
@@ -48,10 +49,14 @@ def ciks() -> dict[str, str]:
 
 
 def estimates() -> None:
-    parquet(f"alphavantage/earnings_estimates/day={TODAY}/part-0.parquet",
-            "ticker TEXT, period_end DATE, horizon TEXT, eps_estimate_average DOUBLE, eps_estimate_analyst_count DOUBLE",
-            [["ZQA", QUARTER, "fiscal quarter", 1.21, 4], ["ZQA", QUARTER, "fiscal year", 9.0, 4], ["ZQB", QUARTER, "fiscal quarter", 0.50, 4],
-             ["ZQC", QUARTER, "fiscal quarter", 2.00, 4], ["ZQE", QUARTER, "fiscal quarter", None, 4]])
+    columns = "ticker TEXT, as_of DATE, period_end DATE, horizon TEXT, eps_estimate_average DOUBLE, eps_estimate_analyst_count DOUBLE"
+
+    def ask(day, *rows):
+        parquet(f"alphavantage/earnings_estimates/day={day}/part-0.parquet", columns,
+                [[f"ZQ{c}", day, QUARTER, horizon, value, 4] for c, horizon, value in rows])
+    ask(TODAY - timedelta(days=30), ("D", "fiscal quarter", 1.0))                                    # too old to be today's
+    ask(TODAY - timedelta(days=1), ("A", "fiscal quarter", 5.0), ("B", "fiscal quarter", 0.50), ("C", "fiscal quarter", 2.00))
+    ask(TODAY, ("A", "fiscal quarter", 1.21), ("A", "fiscal year", 9.0), ("E", "fiscal quarter", None))   # the rest of the round
     cik, columns = ciks(), "cik TEXT, period TEXT, eps_trend_current DOUBLE, eps_est_analysts DOUBLE, payload TEXT, source_as_of DATE, fetched_at DOUBLE"
 
     def row(letter, value, ends=QUARTER, day=TODAY):
@@ -118,26 +123,118 @@ def test_the_chain_is_compared_on_the_newest_session_both_hold():
     assert checks.judged(found, "2026-12-29")["tested"] == shared.isoformat()
 
 
+REVENUE = "cik TEXT, field TEXT, period_type TEXT, period_end DATE, value DOUBLE, preliminary BOOLEAN, filed DATE"
+
+
 def test_segments_are_judged_by_the_reported_revenue():
     year, cik = date(TODAY.year - 1, 12, 31), ciks()
-    served("fundamentals", "cik TEXT, source TEXT, axis TEXT, value DOUBLE, period_end DATE", "segment_revenue",
-           [[cik["A"], "sec/filings", "business", v, year] for v in (60.0, 50.0)] + [[cik["A"], "wrds/segments", "business", 100.0, year]]
-           + [[cik["B"], "sec/filings", "business", 5.0, year]])                                      # Compustat has no split of it
-    served("fundamentals", "cik TEXT, field TEXT, period_type TEXT, period_end DATE, value DOUBLE, preliminary BOOLEAN, filed DATE", "fundamental_fact",
-           [[cik[c], "revenue", "annual", year, 100.0, False, year] for c in "AB"])
+
+    def lines(letter, source, *rows, unit="USD"):
+        return [[cik[letter], source, "business", member, value, unit, year, "a1" if source == "sec/filings" else None, year, tables]
+                for member, value, tables in rows]
+    served("fundamentals", "cik TEXT, source TEXT, axis TEXT, member TEXT, value DOUBLE, unit TEXT, period_end DATE, accession TEXT, "
+           "document_date DATE, report_tables VARCHAR[]", "segment_revenue",
+           # a parent beside its two children adds up; Compustat's two lists are not one, and its elimination counts
+           lines("A", "sec/filings", ("Whole", 100.0, ["R1"]), ("Left", 60.0, ["R2"]), ("Right", 40.0, ["R2"]))
+           + lines("A", "wrds/segments", ("BUSSEG 1", 110.0, None), ("BUSSEG 2", -10.0, None), ("OPSEG 1", 100.0, None))
+           + lines("B", "sec/filings", ("One", 60.0, None), ("Two", 70.0, None))                       # above the revenue
+           + lines("B", "wrds/segments", ("BUSSEG 1", 55.0, None), ("BUSSEG 2", 45.0, None))
+           + lines("C", "sec/filings", ("One", 100.0, None), unit="CAD") + lines("C", "wrds/segments", ("BUSSEG 1", 100.0, None))
+           + lines("D", "sec/filings", ("One", 100.0, None)))                                          # Compustat has none
+    served("fundamentals", REVENUE, "fundamental_fact", [[cik[c], "revenue", "annual", year, 100.0, False, year] for c in "ABCD"])
     found = checks._read(KIND["segments"])
-    assert found == {"SEC": {"has": 2, "compared": 1, "same": 0}, "Compustat": {"has": 1, "compared": 1, "same": 1}}
+    assert found == {"SEC": {"has": 4, "compared": 2, "same": 1}, "Compustat": {"has": 3, "compared": 2, "same": 2}}
 
 
-def test_a_fund_list_is_compared_with_the_issuers_file_of_its_own_day():
-    held, later = TODAY - timedelta(days=4), TODAY - timedelta(days=1)
-    for day, weight in ((held, 5.0), (later, 9.0)):
+def test_a_fund_list_is_compared_with_our_first_read_after_its_day():
+    held, first, later = (TODAY - timedelta(days=n) for n in (4, 3, 1))
+    for day, weight in ((held, 1.0), (first, 5.0), (later, 9.0)):              # the file read on ``held`` holds the day before
         parquet(f"funds/etf_holdings/date={day}/part-0.parquet", "as_of DATE, etf TEXT, provider TEXT, ticker TEXT, weight DOUBLE",
                 [[day, "ZQF", "ssga", "ZQA", weight], [day, "ZQF", "ssga", "ZQB", weight], [day, "ZQG", "tickerinside", "ZQA", 1.0]])
     parquet(f"tickerinside/archive/fund_holdings/date={later}/part.parquet", "date DATE, fund TEXT, holdings_as_of TEXT, ticker TEXT, weight DOUBLE",
             [[later, "ZQF", held.isoformat(), "ZQA", 5.1], [later, "ZQF", held.isoformat(), "ZQC", 5.0], [later, "ZQG", held.isoformat(), "ZQA", 1.0]])
     found = checks._read(KIND["etf_holdings"])
     assert found == {"Fund files": {"has": 1, "of": 1}, "TickerInside": {"has": 1, "of": 1, "compared": 3, "same": 1}}
+
+
+def test_an_index_is_compared_on_the_day_of_the_monthly_snapshot():
+    old, snap, now = TODAY - timedelta(days=400), TODAY - timedelta(days=20), TODAY - timedelta(days=2)
+    served("spine", "index_slug TEXT, ticker TEXT, valid_from DATE, valid_to DATE, source TEXT, source_as_of DATE", "index_membership", [
+        ["sp500", "ZQA", old, None, "funds", now], ["sp500", "ZQA", old, None, "wrds/idxcst_his", snap],
+        ["sp500", "ZQB", old, now, "funds", now], ["sp500", "ZQB", old, None, "wrds/idxcst_his", snap],        # left since: still the same
+        ["sp500", "ZQC", now, None, "funds", now],                                                             # came since: not counted
+        ["sp500", "ZQD", old, None, "funds", now],                                                             # Compustat lacks it
+        ["dow", "ZQA", old, None, "funds", now]])                                                              # no second source
+    found = checks._read(KIND["index_members"])
+    assert found == {"Fund files": {"has": 3}, "Compustat": {"has": 2, "compared": 3, "same": 2}, "day": snap.isoformat()}
+
+
+def test_reported_eps_joins_the_reports_by_their_days():
+    cik, day = ciks(), TODAY - timedelta(days=20)
+    columns = "cik TEXT, ticker TEXT, period_end DATE, report_date DATE, eps_reported DOUBLE, eps_estimate DOUBLE, surprise_pct DOUBLE, source_as_of DATE, fetched_at DOUBLE"
+
+    def row(letter, value, off=0, estimate=1.0):
+        return [cik[letter], f"ZQ{letter}", day - timedelta(days=30), day + timedelta(days=off), value, estimate, None, TODAY, 1.0]
+    parquet("alphavantage/earnings/ticker=ZQA/part-0.parquet", columns, [row("A", 1.00), row("B", 2.00), row("C", 3.00)])
+    parquet(f"yfinance/earnings/date={TODAY}/part-0.parquet", columns, [
+        row("A", 1.01, 1), row("B", 2.05), row("C", 3.00, 9),                  # a day apart; five cents off; another report
+        row("A", 7.00, 1, None)])                                              # Yahoo's second row of a day: the one with an estimate wins
+    found = checks._read(KIND["reported_eps"])
+    assert found == {"Alpha Vantage": {"has": 3, "of": 5}, "Yahoo": {"has": 3, "of": 5, "compared": 2, "same": 1}}
+
+
+def test_past_report_days_are_judged_by_the_filing_and_only_where_there_is_one():
+    cik, ends = ciks(), TODAY - timedelta(days=100)
+    told = ends + timedelta(days=30)
+    served("fundamentals", "gvkey TEXT, cik TEXT", "fundamental_company", [[c, cik[c]] for c in "ABC"])
+    served("fundamentals", "cik TEXT, item TEXT, form TEXT, filing_date DATE, report_date DATE", "filing_item",
+           [[cik[c], "2.02", "8-K", told + timedelta(days=1), told] for c in "AB"])
+    parquet(f"wrds/fundq/snapshot={TODAY}/fundq.parquet", "gvkey TEXT, datadate DATE, rdq DATE", [[c, ends, told] for c in "ABC"])
+    parquet(f"uw/earnings/date={TODAY}/part-0.parquet", "cik TEXT, period_end DATE, report_date DATE, source_as_of DATE, fetched_at DOUBLE",
+            [[cik["A"], ends, told, TODAY, 1.0], [cik["B"], ends, told + timedelta(days=1), TODAY, 1.0], [cik["C"], ends, told, TODAY, 1.0]])
+    found = checks._read(KIND["report_days"])
+    assert found == {"Compustat": {"has": 3, "compared": 2, "same": 2}, "Unusual Whales": {"has": 3, "compared": 2, "same": 1}}
+
+
+def test_prices_take_the_builds_own_report_and_its_day():
+    columns = "comparison TEXT, as_of DATE, securities INTEGER, sessions INTEGER, close_differs INTEGER, last_session DATE"
+    last = TODAY - timedelta(days=12)
+    served("prices", columns, "wrds_price_diff", [["compustat_vs_alpaca", TODAY, 7, 100, 3, last], ["crsp_vs_alpaca", TODAY, 7, 100, 90, last],
+                                                  ["compustat_vs_alpaca", TODAY - timedelta(days=30), 7, 100, 50, last]])
+    found = checks._read(KIND["prices"])
+    assert found == {"Compustat": {}, "Alpaca": {"has": 7, "compared": 100, "same": 97}, "day": last.isoformat()}
+
+
+def test_the_float_is_compared_for_companies_with_one_line(monkeypatch):
+    monkeypatch.setattr(common, "universe", lambda: [{"ticker": f"ZQ{c}", "cik": n} for c, n in (("A", "1"), ("B", "2"), ("C", "3"), ("D", "3"))])
+    cik = {t: c for c, names in common.tickers_by_cik(common.universe()).items() for t in names}
+    columns = "ticker TEXT, cik TEXT, float_shares DOUBLE, source_as_of DATE, fetched_at DOUBLE"
+    for folder, floats in (("tradingview/float", (100.0, 100.0, 60.0, 40.0)), ("yfinance/float", (104.0, 120.0, 100.0, 100.0))):
+        parquet(f"{folder}/date={TODAY}/part-0.parquet", columns, [[t, cik[t], f, TODAY, 1.0] for t, f in zip(("ZQA", "ZQB", "ZQC", "ZQD"), floats)])
+    found = checks._read(KIND["float"])
+    assert found == {"TradingView": {"has": 3, "of": 3}, "Yahoo": {"has": 3, "of": 3, "compared": 2, "same": 1}}
+
+
+def test_statements_leave_a_banks_revenue_and_a_foreign_filer_out():
+    cik, ends = ciks(), TODAY - timedelta(days=60)
+    served("fundamentals", "gvkey TEXT, cik TEXT, us_gaap BOOLEAN, gsector TEXT, sic TEXT", "fundamental_company",
+           [["A", cik["A"], True, "45", "3571"], ["B", cik["B"], True, "40", "6020"], ["C", cik["C"], False, "45", "3571"]])
+    served("fundamentals", REVENUE, "fundamental_fact",
+           [[cik[c], field, "quarterly", ends, value, False, TODAY] for c in "ABC" for field, value in (("revenue", 100e6), ("net_income", 10e6))])
+    parquet(f"wrds/fundq/snapshot={TODAY}/fundq.parquet", "gvkey TEXT, datadate DATE, revtq DOUBLE, niq DOUBLE",
+            [["A", ends, 100.4, 11.0], ["B", ends, 50.0, 10.0], ["C", ends, 100.0, 10.0]])
+    found = checks._read(KIND["fundamentals"])
+    assert found == {"SEC": {"has": 3}, "Compustat": {"has": 2, "compared": 3, "same": 2}}
+
+
+def test_exchange_rates_are_compared_day_by_day():
+    from revenuechaser.rcdata.build.fundamentals import fx_rates
+    days = [TODAY - timedelta(days=n) for n in (2, 3)]
+    parquet(f"{fx_rates.EXRT_NAME}/snapshot={TODAY}/{fx_rates.EXRT_TABLE}.parquet", "fromcurd TEXT, tocurd TEXT, datadate DATE, exratd DOUBLE",
+            [["GBP", to, day, rate] for day in days for to, rate in (("USD", 1.25), ("EUR", 1.0))])                # a euro is 1.25 dollars
+    parquet("yfinance/fx/part-0.parquet", "currency TEXT, day DATE, usd_per_unit DOUBLE", [["EUR", days[0], 1.255], ["EUR", days[1], 1.30]])
+    found = checks._read(KIND["fx"])
+    assert found == {"Compustat": {"has": 1, "of": 1}, "Yahoo": {"has": 1, "of": 1, "compared": 2, "same": 1}}
 
 
 def test_a_source_that_ended_is_compared_on_its_last_days_and_says_until_when(monkeypatch):
@@ -203,7 +300,7 @@ def test_a_run_that_cannot_judge_keeps_the_last_result_and_says_why(monkeypatch)
 
     monkeypatch.setattr(board_fetch, "_wait_idle", lambda *_: ["job lock rcdata_build"])
     assert checks.main([]) == checks.EXIT_NOT_RUN
-    assert kind("earnings_calendar")["state"] == "differ"
+    assert (kind("earnings_calendar")["state"], kind("earnings_calendar")["why"]) == ("differ", "not run: the store was busy")
 
 
 def test_print_stores_nothing_and_the_output_has_no_ticker(monkeypatch, capsys):
@@ -225,3 +322,10 @@ def test_every_kind_has_two_sources_and_its_reader_names_only_them():
     for k in checks.KINDS:
         assert len(k.sources) >= 2, k.key
         assert k.sources[0].role == "first", k.key
+
+
+def test_the_screens_name_the_limits_the_code_judges_by():
+    line = (f"Agree: {checks.AGREE:.0f}% or more. Look: {checks.LOOK:.0f} to {checks.AGREE:.0f}%. Differ: below {checks.LOOK:.0f}%.")
+    root = Path(checks.__file__).parents[2]
+    for screen in ("v2/web/src/settings/SourceTest.tsx", "v2/android/app/src/main/java/com/revenuechaser/v2/ui/settings/SourceTestSection.kt"):
+        assert line in (root / screen).read_text(encoding="utf-8"), screen
