@@ -108,6 +108,9 @@ def test_a_stored_backup_that_no_longer_fits_blocks_no_other_jobs_save(monkeypat
 
 def test_the_confirm_gives_the_calculated_cost_for_the_deepseek_api_alone():
     assert "under $10 a month" in llm_jobs.paid_backup_text([(NEWS, "deepseek", THINK)])
+    assert "when its main model is busy or fails" in llm_jobs.paid_backup_text([(NEWS, "deepseek", THINK)])
+    sec = llm_jobs.paid_backup_text([(llm_jobs.get("sec_reads.earnings.call"), "deepseek", THINK)])
+    assert "when its main model fails" in sec and "busy" not in sec        # a SEC read waits while EVREN is busy
     claude = llm_jobs.paid_backup_text([(NEWS, "claude", "claude-sonnet-5-5-high-a")])
     assert "$10" not in claude and "not calculated" in claude
 

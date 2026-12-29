@@ -309,7 +309,9 @@ def paid_backups(changes: dict) -> list[tuple[Job, str, str]]:
 
 def paid_backup_text(moves: list[tuple[Job, str, str]]) -> str:
     """The confirm a paid backup asks for: who may be asked and when, then what it was calculated to cost."""
-    jobs = "; ".join(f"{job.label} may use {llm_writers.get(slug).label} ({model}) when its main model is busy or fails"
+    # the SEC reading service waits for a busy main model and moves only when it fails (``rcdata.build.sec_reads``)
+    jobs = "; ".join(f"{job.label} may use {llm_writers.get(slug).label} ({model}) when its main model "
+                     + ("fails" if job.id.startswith("sec_reads.") else "is busy or fails")
                      for job, slug, model in moves)
     said = [job.backup_cost if slug == "deepseek" else f"What {llm_writers.get(slug).label} would cost here was not calculated"
             for job, slug, _ in moves]
