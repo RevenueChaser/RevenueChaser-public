@@ -709,23 +709,22 @@ def _fiscal_calendar(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
               AND abs(date_diff('day', h.period_end, d.period_end)) <= {wrds_fund.PERIOD_DAYS})
         """).fetchall() if common.count(con, "_doubt") else []
     for ticker, cik, month in late:
-        quarters: list[tuple] = []             # (end, day, label, source); one that a better source has is left out
-        for source, end, day in con.execute(f"""
-                SELECT source, period_end, report_date FROM (
+        quarters: dict[str, tuple] = {}          # by label, from the best source: two of them can name another day as its end
+        for end, day in con.execute(f"""
+                SELECT period_end, report_date FROM (
                     SELECT 1 AS source, period_end, report_date FROM earnings_report_history WHERE cik = $cik
                     UNION ALL SELECT 2, period_end, report_date FROM _quarter WHERE ticker = $ticker AND eps IS NOT NULL
                     UNION ALL SELECT 3, report_date, min(filing_date) FROM filing_item
                               WHERE cik = $cik AND form IN {PERIODIC} GROUP BY report_date)
-                WHERE report_date > period_end ORDER BY source""", {"cik": cik, "ticker": ticker}).fetchall():
-            if not any(s < source and (abs((end - e).days) <= wrds_fund.PERIOD_DAYS or day == d) for e, d, _, s in quarters):
-                quarters.append((end, day, av_earnings.label_of(end, month), source))
+                WHERE report_date > period_end ORDER BY source, period_end DESC""", {"cik": cik, "ticker": ticker}).fetchall():
+            if label := av_earnings.label_of(end, month):
+                quarters.setdefault(label, (end, day))
         if not quarters:
             con.execute("DELETE FROM fiscal_calendar WHERE ticker = ?", [ticker])
             continue
-        (end, day, label, _), *older = sorted(quarters, key=lambda q: q[0], reverse=True)
-        previous = next((x for _, _, x, _ in older if x != label), None)          # a month's end and the real one share a label
+        label, previous, *_ = *sorted(quarters, reverse=True), None                                 # YYYYQn sorts by time
         con.execute("UPDATE fiscal_calendar SET latest_period_end = ?, latest_report_date = ?, latest_label = ?, "
-                    "previous_label = ? WHERE ticker = ?", [end, day, label, previous, ticker])
+                    "previous_label = ? WHERE ticker = ?", [*quarters[label], label, previous, ticker])
     con.execute("DROP TABLE _doubt")
     con.execute("DROP TABLE _quarter")
     return common.count(con, "fiscal_calendar")

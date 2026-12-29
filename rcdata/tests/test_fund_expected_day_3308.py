@@ -133,7 +133,8 @@ def test_an_answer_under_a_predecessors_cik_steps_back_too(monkeypatch):
     ("2026-08-20", None, (JUNE, date(2026, 8, 20), "2026Q3", "2026Q2")),
     # Only a periodic filing shows it: it is out from the day it was filed.
     (None, ("20-F", "2026-06-30", "2026-08-25"), (JUNE, date(2026, 8, 25), "2026Q3", "2026Q2")),
-    # Both: the filing is no second quarter, and the release day stands.
+    # Both: the filing is no second quarter, and the release day stands, whichever end is the later one.
+    ("2026-08-20", ("10-Q", "2026-07-03", "2026-08-25"), (JUNE, date(2026, 8, 20), "2026Q3", "2026Q2")),
     ("2026-08-20", ("10-Q", "2026-06-28", "2026-08-25"), (JUNE, date(2026, 8, 20), "2026Q3", "2026Q2")),
 ])
 def test_the_step_back_finds_a_quarter_that_alpha_vantage_lacks(day_of, filing, expected, monkeypatch):
@@ -169,3 +170,18 @@ def test_a_month_s_end_and_the_real_end_are_no_two_quarters(monkeypatch):
     _answer(con, OLDER[0], (JUNE, AUGUST, 0.1), (END, DAY, None))
     _file(con, "10-Q", "2026-06-20", "2026-08-20")
     assert _calendar(con, monkeypatch) == [(JUNE, AUGUST, "2026Q3", "2026Q2")]
+
+
+def test_a_late_filer_s_two_quarters_of_one_day_can_come_from_two_sources(monkeypatch):
+    con = _con([("012141", "2026-03-31", "2026-08-13")], [])
+    _answer(con, (JUNE, AUGUST, 0.1), (END, DAY, None))
+    assert _calendar(con, monkeypatch) == [(JUNE, AUGUST, "2026Q3", "2026Q2")]
+
+
+@pytest.mark.parametrize("filing", [("10-Q", "2026-07-30", "2026-08-14"),            # a mistyped period: no quarter of this year
+                                    ("8-K", "2026-06-30", "2026-07-02", "5.02")])    # an event on a quarter's last day
+def test_a_filing_that_ends_no_quarter_is_none(filing, monkeypatch):
+    con = _con([], [])
+    _answer(con, OLDER[0], (END, DAY, None))
+    _file(con, *filing)
+    assert _calendar(con, monkeypatch) == [(date(2026, 3, 31), date(2026, 5, 14), "2026Q2", None)]
