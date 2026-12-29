@@ -20,8 +20,10 @@ one, passed with ``n/a``, doubled Calumet's quarters on the live site (#3279; av
         with a merge of main included, and main holds no change to one that the pull request has not taken in.
 
   Live check: take-back to <commit>
-        for a pull request that puts every SEC-reading file back exactly as ``main`` had it at that commit: a bad change goes
-        out without the count, which stops while the store is half typed (avo, 29 Dec 2026 12:30 Amsterdam, "A").
+        for a pull request that puts every SEC-reading file, and every other file it changes but tests and notes, back exactly
+        as ``main`` had it at that commit: a bad change goes out without the count, which stops while the store is half typed
+        (avo, 29 Dec 2026 12:30 Amsterdam, "A"). Not seen: whether that state was a good one, and a file the bad change
+        touched that stays as it is and is no SEC-reading one (``tables.py``, ``cik_history.py``). Put those back too.
 
 A pull request that changes both kinds of file needs both lines.
 
@@ -120,9 +122,9 @@ def verdict(files: list[str], body: str, unchanged_since) -> dict:
         "'Live check: <commit>, <N> names changed, <N> above the limit', or 'Live check: n/a - <reason>'.")}
 
 
-def sec_verdict(files: list[str], body: str, unchanged_since, was_main, not_taken_in: list[str]) -> dict:
+def sec_verdict(files: list[str], body: str, unchanged_since, goes_back_to, not_taken_in: list[str]) -> dict:
     """As ``verdict``, for the files SEC figures are read with: only a count of the companies passes, or an exact way
-    back to a state of main (``was_main(commit)``)."""
+    back to a state of main (``goes_back_to(commit)``)."""
     if not files:
         return {"live": "skipped", "note": "no SEC-reading file changed"}
     problem = "no line with a count of the companies in the PR body ('n/a' does not do here)"
@@ -136,13 +138,13 @@ def sec_verdict(files: list[str], body: str, unchanged_since, was_main, not_take
         if count:
             problem = f"the count ran on {count[1]}, and an SEC-reading file differs between that commit and the head"
         back = BACK.match(value)
-        if back and was_main(back[1]) and unchanged_since(back[1]):
+        if back and goes_back_to(back[1]):
             return {"live": "pass", "note": value}
         if back:
-            problem = f"{back[1]} was never main's own state, or an SEC-reading file of the head is not as it was there"
+            problem = f"{back[1]} was never main's own state, or a file of the head is not as it was there"
     return {"live": "fail", "note": (
         f"a file that SEC figures are read with changed ({', '.join(files)}): {problem}. Run scripts/sec_count.py and add its last "
-        "line, 'Live check: <commit>, <N> companies counted, <N> changed, <N> lost, <N> marked'.")}
+        "line, 'Live check: <commit>, <N> companies counted, <N> changed, <N> lost, <N> marked'; or 'Live check: take-back to <commit>' for an exact way back to an earlier main.")}
 
 
 def _git(*args: str) -> subprocess.CompletedProcess:
@@ -160,15 +162,17 @@ def from_checkout(base_ref: str, body: str, head: str) -> dict:
         since = _git("diff", "--name-only", "--no-renames", commit, head)
         return since.returncode == 0 and not any(map(reads_sec, since.stdout.splitlines()))
 
-    def was_main(commit: str) -> bool:
+    def goes_back_to(commit: str) -> bool:
         # --first-parent: a commit inside a merged branch was never what main held.
         full = _git("rev-parse", "--verify", f"{commit}^{{commit}}").stdout.strip()
-        return bool(full) and full in _git("rev-list", "--first-parent", base_ref).stdout.split()
+        mine = [path for path in changed if not path.endswith(".md") and "tests" not in path.split("/")]
+        return (bool(full) and full in _git("rev-list", "--first-parent", base_ref).stdout.split() and same_sec_code(full)
+                and _git("diff", "--quiet", full, head, "--", *mine).returncode == 0)
     # An unknown commit (a typo, a force-push) makes git exit 128, which is not "unchanged".
     board = verdict(files, body, lambda commit: _git("diff", "--quiet", commit, head, "--", *files).returncode == 0)
     base = _git("diff", "--name-only", "--no-renames", f"{head}...{base_ref}")
     base.check_returncode()
-    sec = sec_verdict([path for path in changed if reads_sec(path)], body, same_sec_code, was_main,
+    sec = sec_verdict([path for path in changed if reads_sec(path)], body, same_sec_code, goes_back_to,
                       [path for path in base.stdout.splitlines() if reads_sec(path)])
     asked = [result for result in (board, sec) if result["live"] != "skipped"]
     if not asked:

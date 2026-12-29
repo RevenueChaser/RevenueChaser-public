@@ -228,6 +228,9 @@ def test_an_exact_way_back_to_an_earlier_main_needs_no_count(sec_pr):
     assert _live(f"Live check: take-back to {good}")["live"] == "pass"
     assert _live(f"Live check: take-back to {'a' * 40}")["live"] == "fail"
     assert _live("Live check: n/a - takes it back")["live"] == "fail"
+    sec_pr("rcdata/build/cik_history.py", "new = 1\n")   # no SEC-reading file, but code that comes along
+    assert "is not as it was there" in _live(f"Live check: take-back to {good}")["note"]
+    git("rm", "-q", "rcdata/build/cik_history.py")
     sec_pr("rcdata/build/fundamentals/own_xbrl.py", "o = 9\n")
     assert "is not as it was there" in _live(f"Live check: take-back to {good}")["note"]
     git("checkout", "-q", inside, "--", "rcdata")
