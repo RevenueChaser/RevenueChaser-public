@@ -1762,7 +1762,7 @@ class ScreenShotsTest {
         compose.onNodeWithText("+ EMA").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Remove RSI 14").performClick()
         compose.onNodeWithText("Indicators 5").assertExists()
-        compose.onNodeWithText("15m").performClick()
+        compose.onNodeWithText("1h").performClick()
         compose.onNodeWithContentDescription("ALDR, 5-minute candles", substring = true).assertExists()   // until the door answers
     }
 

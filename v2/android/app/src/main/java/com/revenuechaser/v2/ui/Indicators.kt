@@ -82,6 +82,9 @@ fun parseRegistry(body: String): IndicatorRegistry? = runCatching {
     )
 }.getOrNull()
 
+/** How a button names a bar size: `15m`, `1h`. */
+fun sizeName(minutes: Int): String = if (minutes % 60 == 0) "${minutes / 60}h" else "${minutes}m"
+
 /** [ind] holds the door's keys, `ema:20`, in the order they were added: the order is the colour. */
 data class LiveChoice(val tf: Int = 1, val ind: List<String> = emptyList()) {
     /** As the door is asked for it, and as this phone keeps it; empty for the plain chart. */
