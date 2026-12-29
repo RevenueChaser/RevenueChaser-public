@@ -397,6 +397,9 @@ _NEEDS = (
          ask_param="ticker", ask_list=False, normalize=TICKER, providers=("thetadata", "uw")),
     Need("options.flow", "option_flow", "option_flow_daily", "session_date", "ticker", 1,
          ask_param="tickers", normalize=TICKER, providers=("thetadata",)),
+    # A finished history (#2963): present or absent, never stale, as ``market.delisted_security``.
+    Need("options.report_days", "report_option_days", "report_option_cover", None, "security_id", 0,
+         ask_param="security_ids", providers=("thetadata",)),
     Need("options.iv", "iv_history", "iv_daily", "session_date", "ticker", 1,
          ask_param="tickers", normalize=TICKER, providers=("uw", "ibkr", "thetadata")),
     Need("options.screener", "option_screener", "option_screener_daily", "session_date", "ticker", 1,

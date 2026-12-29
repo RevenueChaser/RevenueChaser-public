@@ -37,6 +37,7 @@ THETADATA_VIX_CHAIN_SOURCE = "thetadata/vix_chain"  # the VIX/VIXW chain (thetad
 THETADATA_FAR_CONTRACT_SOURCE = "thetadata/far_contracts"  # thetadata_far_contracts.py
 THETADATA_OPTION_CHAIN_SOURCE = "thetadata/option_chain"  # thetadata_option_chain.py (plan v3.2 step 2)
 THETADATA_OPTION_TRADES_SOURCE = "thetadata/option_trades"  # thetadata_option_trades.py (plan v3.2 step 4b, #2018)
+REPORT_OPTION_DAYS_SOURCE = "thetadata/report_option_days"  # report_option_days.py: a finished backtest file (#2963)
 THETADATA_IV_SOURCE = "thetadata/iv_history"          # thetadata_iv_history.py: the year before the chain (#2019)
 # #2017/#2019: the frozen UW tables also take the typed ThetaData chain's derived rows (chain_derived.py), owner
 # ThetaData where it has a session, before UW's history.
@@ -322,11 +323,26 @@ OPTION_QUOTE = Table(
     # Alpaca serves the sessions ThetaData has none of.
     owner=("thetadata", "alpaca"))
 
+# The option days before each past earnings report (options 11, #2963), from two finished files (report_option_days.py).
+# ``report_option_cover`` holds every asked session, read or not and why; ``report_option_day`` a row only where a trade
+# of 10 contracts and 10,000 dollars or more was made: bullish and bearish dollars, packages in and single prints alone.
+# ``ledger``: the backtest ledger's row that allowed the load.
+REPORT_OPTION_DAY = Table(
+    "report_option_day",
+    [("security_id", "TEXT"), ("report_day", "DATE"), ("grp", "TEXT"), ("session_date", "DATE"), ("up", "DOUBLE"),
+     ("down", "DOUBLE"), ("s_up", "DOUBLE"), ("s_down", "DOUBLE"), ("ledger", "TEXT")] + PROVENANCE,
+    ("security_id", "report_day", "grp", "session_date"), (REPORT_OPTION_DAYS_SOURCE,))
+REPORT_OPTION_COVER = Table(
+    "report_option_cover",
+    [("security_id", "TEXT"), ("report_day", "DATE"), ("t0", "DATE"), ("session_date", "DATE"), ("read", "BOOLEAN"),
+     ("reason", "TEXT"), ("ledger", "TEXT")] + PROVENANCE,
+    ("security_id", "report_day", "session_date"), (REPORT_OPTION_DAYS_SOURCE,))
+
 TABLES: dict[str, Table] = {t.name: t for t in (OPTION_EOD, OPTION_STRIKE, OPTION_EXPIRY, OPTION_DAILY, OPTION_PRINT,
                                                 IV_DAILY, OPTION_SCREENER_DAILY, ER_OPTIONS, OPTION_FAR_PRINT,
                                                 EARNINGS_TAPE, OPTION_FAR_CONTRACT, OPTION_EXPIRY_LIQUIDITY,
                                                 SPX_CHAIN_EXPIRY_STRIKE, OPTION_QUOTE, VIX_CHAIN_EXPIRY_STRIKE,
-                                                OPTION_FLOW_DAILY)}
+                                                OPTION_FLOW_DAILY, REPORT_OPTION_DAY, REPORT_OPTION_COVER)}
 
 # What makes a row "changed" in a check: its data, not when or by which run it was fetched.
 NOT_COMPARED = ("fetched_at", "run_id", "source_as_of")

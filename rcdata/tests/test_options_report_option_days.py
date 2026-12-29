@@ -1,0 +1,165 @@
+"""``thetadata/report_option_days`` (#2963): the lock on the load, the rows of its two files and the reader. Every number
+and id below is invented (F38)."""
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import date
+
+import duckdb
+import pytest
+
+from revenuechaser.rcdata import ops, read, serving
+from revenuechaser.rcdata.build import DATASETS, base, due
+from revenuechaser.rcdata.build.options import report_option_days as rod
+from revenuechaser.rcdata.build.options import tables
+
+LEDGER = "2026-01-01 BT06 stopped at an invented gate"
+R1, R2 = date(2025, 3, 14), date(2025, 6, 13)
+A, B = "000001:01", "000002:01"
+# sid, rdq, t0, d, state, close_t0
+COVER = [(A, R1, "2025-03-13", "2025-03-12", "answered", True), (A, R1, "2025-03-13", "2025-03-13", "answered", True),
+         (A, R1, "2025-03-13", "2025-03-11", "no data", True),
+         (A, R2, "2025-06-12", "2025-06-12", "answered", True),
+         (B, R1, "2025-03-13", "2025-03-13", "answered", False)]          # no close on t0: the whole report is not read
+# sid, rdq, grp, d, up, down, s_up, s_down
+DAYS = [(A, R1, "short", "2025-03-13", 30000.0, 0.0, 12000.0, 0.0),
+        (A, R1, "leaps", "2025-03-13", 0.0, 45000.0, 0.0, 45000.0),
+        (A, R2, "short", "2025-06-12", 11000.0, 22000.0, 11000.0, 0.0)]
+
+
+@pytest.fixture(autouse=True)
+def roots(market_roots):
+    ssd, _ = market_roots
+    ssd.mkdir(parents=True, exist_ok=True)
+
+
+def _parquet(path, columns: str, rows: list[tuple]) -> str:
+    con = duckdb.connect()
+    con.execute(f"CREATE TABLE t ({columns})")
+    con.executemany(f"INSERT INTO t VALUES ({', '.join('?' * len(rows[0]))})", rows)
+    con.execute(f"COPY t TO '{path}' (FORMAT parquet)")
+    con.close()
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _put(cover=COVER, days=DAYS, **load) -> None:
+    rod.folder().mkdir(parents=True, exist_ok=True)
+    shas = {"cover_sha256": _parquet(rod.folder() / rod.COVER_FILE, "sid TEXT, rdq DATE, t0 DATE, d DATE, state TEXT, "
+                                     "close_t0 BOOLEAN", cover),
+            "days_sha256": _parquet(rod.folder() / rod.DAYS_FILE, "sid TEXT, rdq DATE, grp TEXT, d DATE, up DOUBLE, "
+                                    "down DOUBLE, s_up DOUBLE, s_down DOUBLE", days)}
+    (rod.folder() / rod.LOAD_FILE).write_text(json.dumps({**shas, "ledger": LEDGER, **load}), encoding="utf-8")
+
+
+def _run() -> dict:
+    return base.run_request({"dataset": rod.NAME, "params": {}}, sleep=lambda s: None)
+
+
+def _served() -> dict[str, list[tuple]]:
+    """Both served tables without the columns that say when they were loaded."""
+    with serving.open_read("options") as con:
+        return {t: con.execute(f"SELECT * EXCLUDE (fetched_at, run_id) FROM {t} ORDER BY ALL").fetchall()
+                for t in rod.OWNED}
+
+
+# ── the lock ──
+
+@pytest.mark.parametrize("why, load", [
+    ("sha256", {"days_sha256": "0" * 64}), ("sha256", {"cover_sha256": "0" * 64}),
+    ("ledger", {"ledger": ""}), ("ledger", {"ledger": "avo said so"}), ("needs", {"ledger": None})])
+def test_a_wrong_file_or_no_ledger_row_writes_nothing(why, load):
+    _put(**load)
+    row = _run()
+    assert row["result"] == "failed" and "refused" in row["note"] and why in row["note"], row["note"]
+    assert not any(rod.partition(t).exists() for t in rod.OWNED) and not rod.typed_path().exists()
+    assert not serving.live_path("options").exists()
+
+
+def test_without_a_load_file_a_run_is_refused():
+    _put()
+    (rod.folder() / rod.LOAD_FILE).unlink()
+    row = _run()
+    assert row["result"] == "failed" and "no load.json" in row["note"]
+    assert not rod.partition("report_option_day").exists()
+
+
+def test_it_never_starts_by_itself():
+    ds = DATASETS[rod.NAME]
+    _put()
+    assert ds.starts_by_hand and due.is_due(ds, "full") == (False, due.BY_HAND_WHY)
+    _put(ledger="")
+    _run()                                       # a refused run is not a first run
+    assert not ops.ever_built(rod.NAME) and due.is_due(ds, "full") == (False, due.BY_HAND_WHY)
+
+
+@pytest.mark.parametrize("what, cover, days", [
+    ("unknown state", [*COVER, (B, R2, "2025-06-12", "2025-06-12", "maybe", True)], DAYS),
+    ("cover keys twice", [*COVER, COVER[0]], DAYS),
+    ("day keys twice", COVER, [*DAYS, DAYS[0]]),
+    ("unknown group", COVER, [*DAYS, (A, R1, "year", "2025-03-13", 1.0, 0.0, 1.0, 0.0)]),
+    ("does not call read", COVER, [*DAYS, (A, R1, "short", "2025-03-11", 1.0, 0.0, 1.0, 0.0)]),
+    ("does not call read", COVER, [*DAYS, (B, R1, "short", "2025-03-13", 1.0, 0.0, 1.0, 0.0)])])
+def test_a_file_that_contradicts_itself_writes_nothing(what, cover, days):
+    _put(cover, days)
+    row = _run()
+    assert row["result"] == "failed" and what in row["note"], row["note"]
+    assert not any(rod.partition(t).exists() for t in rod.OWNED)
+
+
+# ── the rows ──
+
+def test_the_files_become_the_two_tables_and_the_same_pair_gives_the_same_rows():
+    _put()
+    row = _run()
+    assert row["result"] == "changed", row["note"]
+    first = _served()
+    assert len(first["report_option_day"]) == 3 and len(first["report_option_cover"]) == 5
+    with serving.open_read("options") as con:
+        assert con.execute("SELECT DISTINCT ledger, source, observed FROM report_option_day").fetchall() == [
+            (LEDGER, "thetadata", False)]
+        assert con.execute("SELECT security_id, session_date, read, reason FROM report_option_cover WHERE NOT read "
+                           "ORDER BY ALL").fetchall() == [(A, date(2025, 3, 11), False, "no data"),
+                                                          (B, date(2025, 3, 13), False, "no close on t0")]
+    assert _run()["result"] == "unchanged"
+    rod.typed_path().unlink()                    # typed again from the same files
+    assert _run()["result"] == "changed" and _served() == first
+
+
+def test_a_corrected_pair_replaces_every_row():
+    _put()
+    _run()
+    _put(COVER[:2], [(A, R1, "short", "2025-03-13", 5.0, 6.0, 5.0, 6.0)])
+    row = base.run_request({"dataset": rod.NAME, "params": {"allow_shrink": True}}, sleep=lambda s: None)
+    assert row["result"] == "changed", row["note"]
+    got = _served()
+    assert len(got["report_option_cover"]) == 2 and [r[4:6] for r in got["report_option_day"]] == [(5.0, 6.0)]
+
+
+# ── the reader ──
+
+def test_the_reader_tells_a_quiet_session_from_one_not_read_and_keeps_to_its_security():
+    _put()
+    _run()
+    rows = read.report_option_days([A], start=R1, end=R1)
+    assert [(r["session_date"].day, r["read"], r["reason"], r["short_up"], r["short_s_up"], r["leaps_down"])
+            for r in rows] == [(11, False, "no data", None, None, None), (12, True, None, None, None, None),
+                               (13, True, None, 30000.0, 12000.0, 45000.0)]
+    assert {r["report_day"] for r in read.report_option_days(A)} == {R1, R2}
+    assert [(r["read"], r["reason"]) for r in read.report_option_days([B])] == [(False, "no close on t0")]
+    assert read.report_option_days([]) == [] == read.report_option_days(["000003:01"])
+
+
+def test_a_file_built_before_the_tables_reads_as_no_rows():
+    assert read.report_option_days([A]) == []                                # no options file at all
+    con = duckdb.connect(str(serving.live_path("options")))
+    con.execute("CREATE TABLE option_flow_daily (x INTEGER)")
+    con.close()
+    assert read.report_option_days([A]) == []
+
+
+def test_the_tables_are_registered():
+    assert DATASETS[rod.NAME].tables == rod.OWNED
+    for name in rod.OWNED:
+        assert tables.TABLES[name].sources == (rod.NAME,)
+        assert read.DATASET_OF_TABLE[name] == rod.NAME and read.KIND_OF_TABLE[name] == "options"

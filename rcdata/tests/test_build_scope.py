@@ -166,6 +166,7 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "thetadata/far_contracts": "the whole market's far roots of the evening's contract list (avo's A: Tum piyasa)",
         "thetadata/option_chain": "every optionable root of the evening's contract list (avo's B, 10 Dec 2026)",
         "thetadata/option_trades": "SPX, the option watch list and the coming reporters (avo's D3a, #2018)",
+        "thetadata/report_option_days": "two finished files loaded whole, no provider asked (#2963)",
         "thetadata/iv_history": "the roots the evening chain served, a year before its first session",
         "thetadata/spx_chain": "SPX and SPXW only, the SPX Gamma board's chain from ThetaData (plan v3.2 step 1)",
         "thetadata/vix_chain": "VIX and VIXW only, the VIX board's chain (avo 18 Dec 2026)",

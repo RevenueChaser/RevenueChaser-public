@@ -2335,12 +2335,15 @@ DATASET_OF_TABLE.update({**{t: "uw/option_list" for t in ("option_eod", "option_
                          "option_quote": "alpaca/option_chain",
                          "spx_chain_expiry_strike": "thetadata/spx_chain",
                          "vix_chain_expiry_strike": "thetadata/vix_chain",
-                         "option_flow_daily": "thetadata/option_trades"})
+                         "option_flow_daily": "thetadata/option_trades",
+                         "report_option_day": "thetadata/report_option_days",
+                         "report_option_cover": "thetadata/report_option_days"})
 KIND_OF_TABLE.update({t: "options" for t in ("option_eod", "option_strike", "option_expiry", "option_daily",
                                              "option_print", "iv_daily", "option_screener_daily", "er_options",
                                              "option_far_print", "earnings_tape", "option_far_contract",
                                              "option_expiry_liquidity", "option_quote", "spx_chain_expiry_strike",
-                                             "vix_chain_expiry_strike", "option_flow_daily")})
+                                             "vix_chain_expiry_strike", "option_flow_daily", "report_option_day",
+                                             "report_option_cover")})
 # Rows a table shares between datasets: the earnings set (``set_name`` earnings) is uw/option_screener's, the IBKR
 # year of ``iv_daily`` (``source`` ibkr) is ibkr/iv_history's, a row the ThetaData chain derived (``source`` thetadata,
 # #2017/#2019) is thetadata/option_chain's. Their ``status`` is that dataset's newest check; the last match wins.
@@ -2526,6 +2529,27 @@ def option_flow(tickers: Iterable[str] | str, start=None, end=None) -> list[dict
         sql += " AND session_date <= ?"
         params.append(_day(end))
     return _rows("option_flow_daily", sql + " ORDER BY ticker, session_date", params, missing_table_ok=True)
+
+
+def report_option_days(security_ids: Iterable[str] | str, start=None, end=None) -> list[dict]:
+    """The option days before the past earnings reports of ``security_ids`` whose report day lies in ``start`` to ``end``
+    (options 11, #2963), one row per report and asked session, by security, report day and session. ``read`` false: the
+    session was not read, ``reason`` says why. ``read`` true: ``short_*`` and ``leaps_*`` are the bullish (``up``) and
+    bearish (``down``) dollars of the big trades, with packages and without (``s_``); NULL when none was made. A file
+    built before options 11 has no such table: that reads as no rows, not an error."""
+    ids = [security_ids] if isinstance(security_ids, str) else list(security_ids)
+    where, params = "c.security_id IN (SELECT unnest(?::TEXT[]))", [[str(i).strip() for i in ids]]
+    for bound, op in ((start, ">="), (end, "<=")):
+        if bound is not None:
+            where += f" AND c.report_day {op} ?"
+            params.append(_day(bound))
+    sides = ", ".join(f"{g}.{c} AS {name}_{c}" for g, name in (("s", "short"), ("l", "leaps"))
+                      for c in ("up", "down", "s_up", "s_down"))
+    joins = " ".join(f"LEFT JOIN report_option_day {g} ON {g}.grp = '{name}' AND {g}.security_id = c.security_id "
+                     f"AND {g}.report_day = c.report_day AND {g}.session_date = c.session_date"
+                     for g, name in (("s", "short"), ("l", "leaps")))
+    return _rows("report_option_cover", f"SELECT c.*, {sides} FROM report_option_cover c {joins} WHERE {where} "
+                 "ORDER BY c.security_id, c.report_day, c.session_date", params, missing_table_ok=True)
 
 
 def iv_history(tickers: Iterable[str] | str, start=None, end=None, days: int | None = 30,

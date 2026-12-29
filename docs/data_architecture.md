@@ -955,7 +955,7 @@ file, `<MARKET_DIR>/<kind>.duckdb`. The identity spine, `spine` (serving schema 
 below; the delisted history, `delisted` (serving schema version `2`), under "The delisted serving layer" after
 it; the ownership store, `ownership` (serving schema version `13`), under "The ownership store" below; the
 fundamentals layer, `fundamentals` (serving schema version `12`), under "Fundamentals" after it; and the options
-data, `options` (serving schema version `10`), under "The options data" after it; and the SEC form reader, `sec_forms` (serving schema version `1`), under "The SEC form reader"; and the SEC reader tool, `sec_reads` (serving schema version `3`), under "The SEC reader tool" last. The nine numbers live in `rcdata/serving_versions.py`, outside the builder's rules fingerprint
+data, `options` (serving schema version `11`), under "The options data" after it; and the SEC form reader, `sec_forms` (serving schema version `1`), under "The SEC form reader"; and the SEC reader tool, `sec_reads` (serving schema version `3`), under "The SEC reader tool" last. The nine numbers live in `rcdata/serving_versions.py`, outside the builder's rules fingerprint
 (`rcdata/build/dirty.py`), so a bump makes only its own kind's next build whole (#649). The market data,
 `market` (serving schema version `10`): `serving_schema_version` (one row: kind, version, build time, build id, build mode),
 `spx_gamma_expiry_strike` (key session date, expiry, strike; every numeric field UW serves, typed DOUBLE; provenance
@@ -2311,6 +2311,8 @@ name, and the earnings set of the evening. Built by the same builder, swapped th
 | `option_daily` | session date, ticker | The GEX levels, the day's option volume and premium, IV rank, and the chain's size |
 | `option_print` | session date, ticker, set, print id | The last 50 prints of the session, with `tags`, `nbbo_bid`/`nbbo_ask`, the side volumes, `multi_vol`, `upstream_condition_detail` and `report_flags`; `side` (`ask`, `bid` or `mid`: UW's side tag, else the side of the quote's midpoint the price is on, NULL without either) and `package` (a multi-leg or stock-tied trade condition); the rule is `core/option_prints.py`, the same one the Earnings Radar R5 lean reads from the live tape. Since #2018 ThetaData's trades too (`thetadata/option_trades`; a session it holds is its alone): the last 50 per name, and as set `big` the 50 largest by premium, with ThetaData's condition number in `upstream_condition_detail` and no greeks, tags or side volumes |
 | `option_flow_daily` | session date, ticker | The day's option trades of SPX and the served names from ThetaData (`thetadata/option_trades`, options 10, #2018), calls and puts apart: volume and premium at the ask, at the bid, at the midpoint, without a side, and in packages (these five add up to the total), the premium of trades under 10 contracts, and the number of trades. Cancelled trades are out; sweeps are not marked. The side is the quote's midpoint rule, not Unusual Whales' label |
+| `report_option_day` | security, report day, group, session date | The option buying and selling before each past earnings report (options 11, #2963): for each of the ten sessions up to the one before the report, the bullish and bearish dollars of the trades of 10 contracts and $10,000 or more, short-dated and LEAPS apart, with packages (`up`, `down`) and single prints alone (`s_up`, `s_down`). A row only for a session with such a trade. Empty until the load is started by hand |
+| `report_option_cover` | security, report day, session date | Every session asked for those reports (options 11, #2963): `read`, and `reason` when it was not (no close on `t0`, no data, unknown symbol, no ticker that day). It tells "no big trade" from "not read". Read with the table above through `rcdata.read.report_option_days` |
 | `iv_daily` | session date, ticker, source, days | Implied volatility per tenor: UW's interpolated IV (observed by the daily run) and IBKR's 30-day IV year (backfilled, `observed` false) |
 | `option_screener_daily` | session date, ticker | Every name reporting in the next 28 days, its report date and session, the calendar item's `expected_move_perc`, `street_mean_est`, `pre_earnings_close`, `post_earnings_close`, `report_time` and `full_name` (`marketcap` the calendar's when the screener has none), its screener row (or `screened` false), and whether it passes the Earnings Radar gates; `dollar_option_volume` is the day's call plus put premium as UW served it (NULL when not served, which fails the gate), not volume x 100 |
 | `er_options` | session date, ticker | The earnings set: one row per name and evening (each of the two before its report), with the report date it was fetched for |
@@ -2451,6 +2453,11 @@ stay served:
   9 Dec are in neither unless a Fetch with a date range asked `thetadata/far_contracts` for them.
   ThetaData writes a share class without its dash (`BRKB`): the three `thetadata/` chain datasets store the spine's ticker
   (`BRK-B`, `spine_names` there) and keep ThetaData's root in the contract symbol and in `raw/` (#2824).
+- `thetadata/report_option_days` (#2963): no provider call. It loads two finished files of the Earnings Radar backtest
+  BT06, `days.10.parquet` and `cover.10.parquet`, from `raw/thetadata/report_option_days/` into `report_option_day` and
+  `report_option_cover`, each written whole. `load.json` beside them must name the two sha256 and the ledger row that
+  says BT06 was run or stopped; without it, or with another file, the run fails and writes nothing. The rule is the
+  module doc of `rcdata/build/options/report_option_days.py`.
 - `thetadata/iv_history` (#2019; avo 13 Dec 2026: IV rank from ThetaData alone): the year before the evening
   chain's first session (2025-11-01 to 2026-12-10), per root the evening chain served and per month one
   `option/history/eod` (`expiration=*`) and one `stock/history/eod`; our IV of the strikes nearest the close in the
