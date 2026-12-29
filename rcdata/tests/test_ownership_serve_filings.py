@@ -507,7 +507,7 @@ def _msft_lines(http_mock, june: dict, sept: dict):
 
 @pytest.mark.parametrize("june, sept", [((80_000, 100), (84_000, 200)), ((42_000, 100), (40_000, 50))],
                          ids=["split", "reverse split"])
-def test_a_split_of_just_under_two_to_one_in_price_is_read_on_both_share_bases(monkeypatch, http_mock, june, sept):
+def test_a_split_of_just_under_two_to_one_in_price_is_read_on_todays_share_basis(monkeypatch, http_mock, june, sept):
     """#3171: MSFT split 2 for 1 and rose, so its price went from $800 to $420, less than two times; or it split 1 for 2,
     from $420 to $800. Filers 1 to 6 moved their count with it. 7 writes 20 times its count at the right value, 8 the
     right count at 15 times the price: against the count of the quarter before neither column was near, so both stayed
@@ -518,6 +518,16 @@ def test_a_split_of_just_under_two_to_one_in_price_is_read_on_both_share_bases(m
     assert _msft_lines(http_mock, dict.fromkeys(range(1, 9), june), {
         **dict.fromkeys(range(1, 7), sept), 7: (value, 20 * shares), 8: (15 * value, shares)}) == (
         (8.0 * shares, 8.0 * value), {("share_row_replaced", "2000007"), ("value_row_replaced", "2000008")})
+
+
+def test_a_count_from_before_the_split_is_read_on_todays_share_basis(monkeypatch, http_mock):
+    """#3171, live AVGO 2024 Q3: MSFT split 10 for 1, from $4,000 to $420. 7 still writes its 100 of June at the value of
+    1,000; the price moved too far for June to judge it, so the 100 stayed."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    assert _msft_lines(http_mock, dict.fromkeys(range(1, 9), (400_000, 100)),
+                       {**dict.fromkeys(range(1, 9), (420_000, 1_000)), 7: (420_000, 100)}) == (
+        (8_000.0, 8 * 420_000.0), {("share_row_replaced", "2000007")})
 
 
 @pytest.mark.parametrize("price, bought, before", [
