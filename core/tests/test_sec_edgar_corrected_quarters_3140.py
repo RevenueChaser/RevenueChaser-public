@@ -368,3 +368,44 @@ def test_a_correction_one_year_stands_on_is_not_undone_by_an_overlapping_one():
     overlapping = _f(("2025-04-01", "2026-03-31"), 500.0, "2026-05-30", "10-KT", "FY")
     rows = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((90.0, 100.0, 110.0, 130.0), 430.0) + [next_q1, overlapping]
     assert _served(Revenues=rows) == [90.0, 100.0, 110.0, 130.0, 140.0]
+
+
+def _first_quarter(later, *rows, year=460.0):
+    """The first quarter as served: nobody files the fourth, and the next year's 10-K gives ``later`` for the first."""
+    rows = [*_ten_qs((100.0, 110.0, 120.0)), _f(NINE_MONTHS, 330.0, FILED[2], fp="Q3"), *_ten_k((None,) * 4, year),
+            _f(ENDS[0], later, "2027-02-20", "10-K", "FY"), *rows]
+    return _served("ebit", OperatingIncomeLoss=rows, Revenues=_ten_qs((1.0, 1.0, 1.0)))[0]
+
+
+def test_a_figure_far_from_the_one_two_10qs_gave_corrects_nothing_alone():
+    """LabCorp's 10-K of 2017 has 904 m under the first quarter of 2014, two 10-Qs 203 m; the year stayed as it was."""
+    again = _f(ENDS[0], 100.0, "2026-05-05")
+    assert _first_quarter(400.0, again) == 100.0
+    assert _first_quarter(130.0, again) == 100.0
+    assert _first_quarter(95.0, again) == 95.0          # within a tenth: a small correction
+    assert _first_quarter(130.0) == 130.0               # one 10-Q gave the old figure
+
+
+def test_a_far_figure_is_taken_where_a_longer_period_was_restated_with_it():
+    again = _f(ENDS[0], 100.0, "2026-05-05")
+    nine_months = lambda value: _f(NINE_MONTHS, value, "2026-11-05", fp="Q3")
+    assert _first_quarter(130.0, again, nine_months(360.0)) == 130.0
+    assert _first_quarter(130.0, again, nine_months(331.0)) == 100.0    # DTE's year 2011 moved by 1 m, the note by 111
+
+
+def test_the_second_10q_may_date_the_quarter_a_day_off():
+    """Independent Bank's tax of the second quarter of 2013 stands under 31 March and under 1 April."""
+    assert _first_quarter(130.0, _f(("2024-12-31", "2025-03-31"), 100.0, "2026-05-05")) == 100.0
+
+
+def test_a_figure_several_times_off_may_not_break_the_last_quarter():
+    """Albany's 10-K has 15.8 m under the second quarter of 2017, for 152.4 m; the last quarter would hold the rest."""
+    assert _first_quarter(10.0) == 100.0                # the last quarter would be 220, beside 10, 110 and 120
+    assert _first_quarter(10.0, year=300.0) == 10.0     # here it is 60, and -30 with the old figure
+
+
+def test_a_far_figure_that_a_10q_has_overtaken_does_not_come_back_with_the_next_10k():
+    """Darling's 10-Ks for 2014 and 2015 both have 14.9 m of cost, the 10-Q between them restates 755 to 775 m."""
+    between = _f(ENDS[0], 104.0, "2026-05-05")
+    restated = _f(NINE_MONTHS, 350.0, "2026-11-05", fp="Q3")
+    assert _first_quarter(10.0, _f(ENDS[0], 10.0, "2026-02-20", "10-K", "FY"), between, restated) == 104.0
