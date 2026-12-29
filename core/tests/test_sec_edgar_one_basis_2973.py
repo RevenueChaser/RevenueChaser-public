@@ -101,6 +101,7 @@ def test_a_corrected_first_quarter_is_on_the_later_basis_itself():
     body = {"facts": {"us-gaap": {"NetCashProvidedByUsedInOperatingActivities": {"units": {"USD": rows}}}}}
     served = {r["period"]: r["operating_cash_flow"] for r in se.extract_quarterly(body)}
     assert served == {"2018-03-31": 430.0, "2018-06-30": 402.0}                  # not 405
+    assert _quarters("2024-12-29", *KTB, KTB_RESTATED)["2026-01-03"] == pytest.approx(1018.081)     # the control
 
 
 def test_a_quarter_the_filer_reports_is_never_calculated():
@@ -144,6 +145,7 @@ def test_a_merger_that_reaches_the_half_year_first_keeps_the_newest_two():
                            ("2025-06-30", 142.0, "2026-07-31", "10-Q"), ("2025-09-30", 207.0, "2026-10-30", "10-Q"))
     both = {r["period"]: r for r in se.extract_quarterly({"facts": {"us-gaap": {**revenue, **cash}}})}["2025-09-30"]
     assert both["operating_cash_flow"] == pytest.approx(65.0)                    # not -176.6
+    assert _quarters("2024-12-29", *KTB, KTB_RESTATED)["2026-01-03"] == pytest.approx(1018.081)     # the control
 
 
 def test_a_quarter_out_of_all_proportion_is_no_step_back():
