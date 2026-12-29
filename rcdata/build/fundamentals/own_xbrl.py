@@ -42,11 +42,9 @@ SIDECAR = "own_xbrl.json"
 FORM = "20-F"
 HYPERINFLATION = frozenset({"ARS", "TRY"})
 #: Companies whose new report waits, and why (measured 26 and 27 Dec 2026 on every company with a missing 20-F).
-#: MindWalk, Bioceres, Moolec and Australian Oilseeds restated a year they reported by quarters, so a quarter would be
-#: the new year less the old nine months. Amber International, IONEER, Akanda and INTERCURE would lose right older values.
+#: Amber International, IONEER, Akanda and INTERCURE would lose right older values.
 #: shortcut: a list, not a rule; each issue removes its own, with a higher ``EXTRACT_VERSION`` so they are typed again.
-LEFT_OUT = {**dict.fromkeys(("1715925", "1769484", "1937737", "1959994"), "mixed quarters (#2973)"),
-            **dict.fromkeys(("1697818", "1896084", "1888014", "1857030"), "older values would go (#3141)")}
+LEFT_OUT = dict.fromkeys(("1697818", "1896084", "1888014", "1857030"), "older values would go (#3141)")
 #: The us-gaap tag of the minority owners' part of the profit (``sec_edgar._net_income`` takes it out of the group's).
 _MINORITY = frozenset({sec_edgar._MINORITY_PART})
 #: The tags the served fields are read from, per taxonomy; the last three make a bank's top line (``facts``).
