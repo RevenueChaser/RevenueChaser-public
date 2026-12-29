@@ -117,8 +117,8 @@ fun parseFacts(board: String, code: Int, text: String): BoardFacts? {
     return BoardFacts(board, o.str("data_as_of"), o.str("last_run"), timer)
 }
 
-/** What follows "Door · checked" in the line at the foot. */
-fun BoardFacts.words(): String = "Data: ${dataAsOf ?: "n/a"}" + (whenWords(lastRun)?.let { " · Last run: $it" } ?: "")
+/** What follows "Door · checked" in the line at the foot. Neither day has its year: with it, the time of the last run is cut. */
+fun BoardFacts.words(): String = "Data: ${dataAsOf?.let { plainDays(it).replace(Regex(""" \d{4}$"""), "") } ?: "n/a"}" + (whenWords(lastRun)?.let { " · Last run: $it" } ?: "")
 
 /** The timed run in words where it is news: one that ended well, or still runs, says nothing on the phone. */
 fun BoardFacts.timedWords(): JobSaid? = timer?.takeIf { it.kind != "ok" && it.kind != "running" }
