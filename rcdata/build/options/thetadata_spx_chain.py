@@ -37,8 +37,6 @@ Terms: individual use (F38); no ThetaData row in this public repository.
 """
 from __future__ import annotations
 
-import csv
-import io
 import time
 from datetime import date, datetime, timedelta
 from datetime import time as dtime
@@ -47,7 +45,9 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
+from ....core.config import to_float as _num
 from .. import base, thetadata
+from ..thetadata import positive as _pos, stored_rows as _csv
 from . import KIND, alpaca_chain, ibkr_spx_chain, tables
 
 NAME = "thetadata/spx_chain"
@@ -125,25 +125,6 @@ def evening_open(session: date, now: datetime | None = None) -> bool:
 def _params(params: dict, cls: str, session: date) -> dict:
     d = session.strftime("%Y%m%d")
     return {k: v.format(c=cls, d=d) for k, v in params.items()}
-
-
-def _csv(path: Path) -> list[dict[str, str]]:
-    if not path.exists():
-        return []
-    return [r for r in csv.DictReader(io.StringIO(base.read_raw(path).decode("utf-8"))) if any(r.values())]
-
-
-def _num(v) -> float | None:
-    try:
-        x = float(v)
-    except (TypeError, ValueError):
-        return None
-    return x
-
-
-def _pos(v) -> float | None:
-    x = _num(v)
-    return x if x is not None and x > 0 else None
 
 
 def td_greeks(r: dict) -> dict:

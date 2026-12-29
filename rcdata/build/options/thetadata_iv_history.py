@@ -21,8 +21,6 @@ Terms: individual use (F38); no ThetaData row in this public repository.
 """
 from __future__ import annotations
 
-import csv
-import io
 import functools
 import threading
 import time
@@ -34,6 +32,7 @@ import duckdb
 
 from ....core import calendar
 from .. import base, thetadata
+from ..thetadata import positive as _num, stored_rows as _rows
 from . import KIND, alpaca_chain, tables
 from . import thetadata_option_chain as chain
 
@@ -104,19 +103,6 @@ def store_closes(ticker: str) -> dict[str, float]:
     from ... import read
     bars = read.ticker_bars([ticker], start=FIRST, end=min(STOCK_FROM - timedelta(days=1), LAST), basis="nominal")
     return {f"{d:%Y-%m-%d}": x for d, c in zip(bars["session_date"], bars["close"]) if (x := _num(c))}
-
-
-def _rows(path: Path) -> list[dict[str, str]]:
-    text = base.read_raw(path).decode("utf-8") if path.exists() else ""
-    return list(csv.DictReader(io.StringIO(text))) if text.strip() else []
-
-
-def _num(v) -> float | None:
-    try:
-        x = float(v)
-    except (TypeError, ValueError):
-        return None
-    return x if x > 0 else None
 
 
 def day_ivs(day: date, spot: float, contracts: list[dict]) -> float | None:
