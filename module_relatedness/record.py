@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import datetime
 
 from revenuechaser.core import board_record, ledger, rawstore
 
@@ -17,8 +18,11 @@ def write(payload: dict, *, read_from: dict, run_id: str) -> int:
     """Record a run's peers, a company without one too; the outcome is also a job note. A run that scored nothing is no run
     (``store.save_scores``). Returns the number of companies."""
     now = {t: {p["peer"]: p["score"] for p in scored} for t, scored in (payload.get("peers") or {}).items()}
-    last = {r["ticker"]: {p["peer"]: p["score"] for p in json.loads(r["peers"])} for r in sr.newest_record()}
-    if not any(now.values()) or now == last:
+    newest = sr.newest_record()
+    if not any(now.values()) or now == {r["ticker"]: {p["peer"]: p["score"] for p in json.loads(r["peers"])} for r in newest}:
+        return 0
+    if newest and newest[0]["recorded_at"] >= datetime.fromisoformat(payload["as_of"]).timestamp():
+        ledger.add_note("Relatedness peers not recorded: the record already holds a newer run.")
         return 0
     try:
         known = board_record.companies(list(now))

@@ -1177,8 +1177,8 @@ def run_chart_setups(uw=None) -> Path:
     """The Chart Setups board (#68): one scan of the stored daily bars. ``uw`` is unused: no provider is asked."""
     from revenuechaser.module_chart_setups import build, record
 
-    path, payload = build.run()
     read_from = board_record.builds()
+    path, payload = build.run()
     _end_empty_fetch(payload, no_fetch=False)
     if payload["prices_outage"]:
         raise JobMessage(PRICES_OUTAGE)           # a short list is not the session's record: the next run writes it (#3019)
@@ -1340,11 +1340,11 @@ def run_value_chain(uw=None, no_fetch: bool = False) -> Path:
     from revenuechaser.module_value_chain import layout
     _write_board(VALUE_CHAIN_LATEST, report.render_value_chain_dashboard(payload), report.board_payload(payload),
                  asof=_run_asof(payload), extras={**layout.graph_parts(payload), **report.v2_head_part(payload)})
+    if not no_fetch:
+        record.write(read_from=read_from, run_id=_freeze_run_id())        # which links this Fetch changed (#3019)
     fetch = payload.get("fetch") or {}
     if not no_fetch and fetch.get("corpus") == "layer":
         raise JobMessage(_value_chain_layer_message(payload))
-    if not no_fetch:
-        record.write(read_from=read_from, run_id=_freeze_run_id())        # which links this Fetch changed (#3019)
     if not no_fetch and not fetch.get("fetched"):
         # A Fetch that wrote nothing says why instead of looking like a silent no-op.
         message = f"No new filings fetched ({fetch.get('cached', 0)} already cached"
@@ -1441,7 +1441,11 @@ def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = Non
                  extras=None if keep_v2 else {**report.detail_parts(payload), **v2_widget_parts.relatedness(payload),
                                               **v2_split.head_part(payload)}, keep_v2=keep_v2)
     if not no_fetch:                      # last step of a Fetch: a record that fails never costs the board (#3019)
-        record.write(payload, read_from=read_from, run_id=_freeze_run_id())
+        with job_lock.acquire("relatedness", wait=60) as got:         # a ``--score`` by hand records under it too
+            if got:
+                record.write(payload, read_from=read_from, run_id=_freeze_run_id())
+            else:
+                ledger.add_note("Relatedness peers not recorded: another run holds the board; the next one that changes a score is recorded.")
     # A Fetch that left work pending is not a silent success: say what is done and what waits.
     # A Refresh (v1's GET, v2's job) stores nothing in the board's database and must never raise (C-F6), so the
     # job message is Fetch-only.

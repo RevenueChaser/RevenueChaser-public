@@ -243,7 +243,7 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                      "own two profile tables until then, so this job asked a model and wrote them), then every "
                      "pair scored (~27 s CPU for 5,111 profiles, "
                      "measured on the server 20 Nov 2026, #884) and the "
-                     "board rendered. Weekly, Sunday 22:15 (avo 20 Nov 2026: \"Tamam haftalik\"; that is also what "
+                     "board rendered, and the peers kept in relatedness_record when any changed. Weekly, Sunday 22:15 (avo 20 Nov 2026: \"Tamam haftalik\"; that is also what "
                      "the installed homesrv timer has had since 16 Nov, while these words still said every other "
                      "Sunday 07:30). It calls no model since #1520 (the 10 USD DeepSeek cap and the off-peak "
                      "wait stay as guards). The run happens in the dashboard (POST /run/module_relatedness, the "
