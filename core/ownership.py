@@ -904,26 +904,28 @@ def _held(r: dict) -> tuple[float, float] | None:
 
 
 def _alike(new: dict, old: dict) -> tuple[int, float]:
-    """How well a correction fits a line, best first. By the shares, the price (to 0.1 %: many a correction gives it exactly)
-    and the shares held after: 5 with all three, 4 with all three under another kind of share (the title is what it
-    corrects), 3 with two of them. 2 when both go through the same part of the holding, however else they differ, for no two
-    trades of a day do; the second figure is how much of it. 1 with the shares or the price alone, or both under another
-    kind. Else 0."""
+    """How well a correction fits a line, best first. By the shares, the price and the shares held after: 5 with all three,
+    4 with all three under another kind of share (the title is what it corrects), 3 with two of them. 2 when both go through
+    the same part of the holding, however else they differ, for two trades of a day hardly ever do; the second figure is how
+    much of it. 1 with the shares or the price (to 0.1 %: many a correction gives it exactly) in common, or both under another
+    kind; not when they are of an indirect holding a third apart, for there can be several of those. Else 0."""
     kind = _same_kind(new, old)
-    if all(new.get(k) == old.get(k) for k in ("shares", "price", "shares_after")):
+    same = [new.get(k) == old.get(k) for k in ("shares", "price", "shares_after")]
+    if all(same):
         return (5 if kind else 4), 0.0
-    a, b = new.get("price"), old.get("price")
-    price = a is not None and b is not None and abs(a - b) <= 0.001 * abs(b)
-    shares, after = new["shares"] == old["shares"], new.get("shares_after") is not None and new["shares_after"] == old.get("shares_after")
     if not kind:
-        return int(shares and price and bool(a)), 0.0
-    if shares + price + after >= 2:
+        return int(same[0] and same[1] and bool(new["price"])), 0.0
+    if sum(eq and new.get(k) is not None for eq, k in zip(same, ("shares", "price", "shares_after"))) >= 2:
         return 3, 0.0
     if new.get("direct_indirect") != old.get("direct_indirect"):
         return 0, 0.0
     one, other = _held(new), _held(old)
     both = min(one[1], other[1]) - max(one[0], other[0]) if one and other else 0.0
-    return (2, both) if both > 0 else (int(shares or price and bool(a)), 0.0)
+    if both > 0:
+        return 2, both
+    a, b = new.get("price"), old.get("price")
+    apart = new.get("direct_indirect") == "I" and one and other and abs(one[0] - other[0]) > other[0] / 3
+    return int(not apart and (same[0] or bool(a and b) and abs(a - b) <= 0.001 * b)), 0.0
 
 
 def _next_to(new: dict, old: dict) -> bool:
@@ -986,7 +988,7 @@ def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date,
                     lines[old] = (day, {**lines[old][1], **{k: r.get(k) for k in (
                         "shares", "price", "shares_after", "security_title", "aff10b5one", "acquired_disposed", "direct_indirect")}})
                 todo = left
-            if free and len(free) < len(before) and total == sum(old["shares"] for old in before.values()):
+            if free and not todo and total == sum(old["shares"] for old in before.values()):
                 gone.update(free)
             for r in todo:
                 i = told[id(r)]

@@ -91,6 +91,9 @@ def test_a_correction_that_changes_more_than_one_number_is_told_once(trades):
     # what the first filing forgot stays beside it: a sale that goes on where the other ended, and one of another ownership
     assert told([(100.0, 10.0, 900.0)], [(30.0, 10.0, 870.0)]) == 130.0
     assert told([(100.0, 10.0, 900.0)], [(20.0, 9.0, 80.0, "I")]) == 120.0
+    assert told([(100.0, 10.0, 900.0)], [(100.0, 10.004, 800.0)]) == 200.0                          # an equal lot at nearly the price
+    assert told([(50.0, 10.0, 500.0, "I")], [(40.0, 10.0, 200.0, "I")]) == 90.0                     # another trust, the same price
+    assert told([(100.0, 10.0, 900.0), (100.0, 11.0, 800.0)], [(100.0, 10.5, 900.0), (100.0, 12.0, 700.0)]) == 300.0
 
 
 def test_a_trade_two_holders_tell_is_corrected_by_either(trades):
