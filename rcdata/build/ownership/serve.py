@@ -152,8 +152,8 @@
   the CUSIP's filers fell to a third or less, the sale that reads out of it is ``REPORTABLE_BUY`` or more, no other
   CUSIP of the ticker is on the list, and the share still exists: it is the spine's own CUSIP of the ticker today, or a
   later list has it again. A share that was taken over leaves the list too, and its exits stay as they are. Prices that
-  ended are no sign of that: the seven live marks they took away were warrants, NYSE's low-price delistings among them,
-  which went on over the counter (#3171: GROVW, BURUW, BODYW, SSTPW).
+  ended are no sign of a takeover: they took away seven live marks, all warrants, at least four of them suspended by the
+  NYSE for their low price on that day (#3171: GROVW, which went on over the counter, BURUW, BODYW, SSTPW).
   shortcut: the spine is today's, so a mark of an old quarter goes at the next whole derive once the share is gone;
   upgrade when the spine keeps the day a security ended.
 - *Split-adjusted flows* (#253, owner 16 Nov 2026, decision E): a filer's shares of the quarter before are put on the
