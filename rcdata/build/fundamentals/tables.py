@@ -391,7 +391,7 @@ def _predecessor_facts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
           AND NOT EXISTS (SELECT 1 FROM fundamental_fact o
                           WHERE o.cik = m.cik AND o.field = f.field AND o.period_type = f.period_type
                             AND abs(date_diff('day', o.period_end, f.period_end)) <= {wrds_fund.PERIOD_DAYS})
-          AND NOT (f.field IN {('gross_profit', *partial_cost.COST_FIELDS)} AND EXISTS (
+          AND NOT ((f.field IN {partial_cost.COST_FIELDS} OR f.field = 'gross_profit' AND f.derived) AND EXISTS (
                    SELECT 1 FROM fundamental_fact o
                    WHERE o.cik = m.cik AND o.field = 'revenue' AND o.period_type = f.period_type
                      AND abs(date_diff('day', o.period_end, f.period_end)) <= {wrds_fund.PERIOD_DAYS}))""")

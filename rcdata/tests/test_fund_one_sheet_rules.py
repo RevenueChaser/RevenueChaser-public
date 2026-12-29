@@ -67,6 +67,17 @@ def test_a_year_end_quarters_larger_total_is_the_years_too():
     assert totals(5_077, before=11_000) == [5_077, 5_077]
 
 
+def test_one_debt_that_moved_to_the_current_line_is_counted_once():
+    # Selectis Health, 31 December 2015: 35,815,772 as other long-term debt in one 10-Q, as current debt in the next.
+    def debt(current, accn="Q26B", filed="2026-08-05"):
+        first, day = ("Q26A", "2026-05-05"), "2025-12-31"
+        return _rows({"Assets": [_at(900, day, accn, filed)], "OtherLongTermDebtNoncurrent": [_at(358, day, *first)],
+                      "DebtCurrent": [_at(current, day, accn, filed)]})[("total_debt", "quarterly", day)]["value"]
+    assert debt(358) == 358
+    assert debt(357) == 715
+    assert debt(358, "Q26A", "2026-05-05") == 716, "one report that names both lines has two debts"
+
+
 def test_long_term_notes_and_loans_are_the_debt_where_no_mapped_line_is_and_never_a_banks_loans_given():
     """#3098. ORCL's 10-Q of 30 Nov 2026: 124,927 + 9,924 m; its 10-K names the same two lines with mapped tags."""
     def debt(**tags):
@@ -299,6 +310,20 @@ def test_the_next_10_k_does_not_make_the_whole_year_the_last_quarter_again():
     assert rows[("revenue", "annual", "2025-12-31")]["value"] == restated
     assert rows[("revenue", "quarterly", "2025-12-31")]["value"] == 5_683
     assert rows[("rd_expense", "quarterly", "2025-12-31")]["value"] == 110
+
+
+def test_a_span_without_a_value_beside_a_misdated_year_is_no_error():
+    ebit = [_q(1_717, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"), _year(2_110, 2025, start="2025-10-01"),
+            _year(2_110, 2025)]
+    rows = _rows({"OperatingIncomeLoss": ebit, "NetIncomeLoss": ebit,
+                  "ResearchAndDevelopmentExpense": [_year(None, 2025, start="2025-10-01"),
+                                                    _year(450, 2025, "K2026", filed="2027-02-20")]})
+    assert rows[("net_income", "annual", "2025-12-31")]["value"] == 2_110
+
+
+def test_a_balance_of_an_impossible_day_is_no_error():
+    rows = _rows({"Assets": [_at(5, "2025-02-30", "Q25", "2025-05-05"), _at(7, "2025-03-31", "Q25", "2025-05-05")]})
+    assert rows[("total_assets", "quarterly", "2025-03-31")]["value"] == 7
 
 
 def test_what_happened_only_in_the_last_quarter_is_no_proof_of_a_wrong_date():
