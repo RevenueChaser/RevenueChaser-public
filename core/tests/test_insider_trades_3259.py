@@ -91,6 +91,10 @@ def test_a_correction_takes_no_line_of_another_kind_of_share(trades):
     pref, common = {"security_title": "Series A Preferred Stock"}, {"security_title": "Common Stock"}
     assert [r["side"] for r in trades(_tx(**common, **fix), _tx(**pref, **first))] == ["buy"]                 # only the title was wrong
     assert sorted(str(r["side"]) for r in trades(_tx(**common, **fix), _tx(**pref, **fix), _tx(**pref, **first))) == ["None", "buy"]     # a line it forgot
+    late = {"accession": "c", "filed": date(2026, 12, 10)}                                                    # the second holder's filing
+    assert [r["side"] for r in trades(_tx("2", **common, **late), _tx(**common, **fix), _tx(is_ten_pct=True, **pref, **first))] == ["buy"]
+    two = [_tx(o, is_ten_pct=True, security_title=t, **f) for o, f in (("1", first), ("2", late)) for t in ("Series A Common Stock", "Series C Common Stock")]
+    assert len(ownership._share_lines(two, date(2026, 1, 1), TODAY)) == 2
 
 
 def test_a_plan_sale_and_a_preferred_share_are_said(trades):

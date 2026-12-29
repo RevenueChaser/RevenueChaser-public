@@ -904,20 +904,23 @@ def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date,
     from itertools import groupby
 
     from revenuechaser.rcdata import read
-    seen: dict[tuple, dict] = {}
     lines: list[tuple[date, dict]] = []
-    at: dict[tuple, int] = {}               # where the trade of these numbers stands in ``lines``
+    at: dict[tuple, list[int]] = {}         # the lines that have, or had before a correction, these numbers
     of: dict[tuple, list[int]] = {}         # the lines of one insider, day and kind of trade, one that another holder told first too
 
     def order(r: dict) -> tuple[str, str]:
         return str(read._day(r.get("filed")) or ""), str(r.get("accession") or "")
+
+    def told_before(r: dict, key: tuple) -> int | None:         # as ``_told_before`` has it, of each kind of share
+        return next((i for i in at.get(key, ()) if key[-1] is not None and _same_kind(r, lines[i][1]) and (
+            r.get("is_ten_pct") or lines[i][1].get("is_ten_pct") or r.get("owner_cik") == lines[i][1].get("owner_cik"))), None)
     for _, filing in groupby(sorted(rows, key=order), key=order):
         todo = []
         for r in filing:
             day = read._day(r.get("transaction_date"))
             if r.get("tx_table") == "non_derivative" and day is not None and start <= day <= today and r.get("shares"):
                 key = (r.get("code"), day, r["shares"], r.get("price"), r.get("shares_after"))
-                todo.append((r, day, key, _told_before(seen, key, r) and _same_kind(r, seen[key]), of.setdefault((r.get("owner_cik") or r.get("owner_name"), day, r.get("code")), [])))
+                todo.append((r, day, key, told_before(r, key), of.setdefault((r.get("owner_cik") or r.get("owner_name"), day, r.get("code")), [])))
         taken: set[int] = set()             # one filing corrects a line once
         for least in (4, 3, 2):             # the lines told again as they were first: a changed one takes none of theirs
             left = []
@@ -928,14 +931,14 @@ def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date,
                     left.append((r, day, key, told, mine))
                     continue
                 taken.add(old)
-                at[key] = old
+                at.setdefault(key, []).append(old)
                 lines[old] = (day, {**lines[old][1], **{k: r.get(k) for k in ("shares", "price", "shares_after", "security_title", "aff10b5one")}})
             todo = left
         for r, day, key, told, mine in todo:
-            if told:
-                mine.append(at[key])
+            if told is not None:
+                mine.append(told)
             else:
-                at.setdefault(key, len(lines))
+                at.setdefault(key, []).append(len(lines))
                 mine.append(len(lines))
                 lines.append((day, r))
     return lines
