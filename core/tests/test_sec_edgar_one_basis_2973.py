@@ -2,7 +2,8 @@
 
 The figures are the SEC's companyfacts of 26 and 28 Dec 2026, in millions: Kontoor (KTB), Fortive (FTV) and Harmonic
 (HLIT) revenue, Box (BOX) capital expenditure, Republic Airways (RJET), Pelthos (PTHS), Americas Gold (USAS) and
-American Resources (AREC), SkyAI. The amended report, the small correction and the 3,700 m are invented.
+American Resources (AREC), SkyAI, Aimco (AIV), Honeywell (HON) and Baxter (BAX).
+The amended report, the small correction and the 3,700 m are invented.
 """
 from __future__ import annotations
 
@@ -73,6 +74,35 @@ def test_a_year_that_stood_on_the_new_basis_from_the_start_keeps_the_restated_ni
     assert _quarters("2025-01-01", *hlit, before, same)["2025-12-31"] == pytest.approx(98.235)
 
 
+def test_a_year_is_on_the_later_basis_only_where_the_nine_months_had_not_moved_and_move_as_far():
+    # Aimco sold twice: its nine months of 2025 were without the first part already, as the year is.
+    aiv = _quarters("2025-01-01", ("2024-09-30", 154.5, "2024-11-07", "10-Q", "2024-01-01"),
+                    ("2024-09-30", 101.6, "2025-11-10", "10-Q", "2024-01-01"),
+                    ("2024-12-31", 208.7, "2025-02-24", "10-K", "2024-01-01"),
+                    ("2024-12-31", 137.7, "2026-03-02", "10-K", "2024-01-01"),
+                    ("2025-09-30", 103.847, "2025-11-10", "10-Q"), ("2025-12-31", 138.486, "2026-03-02", "10-K"),
+                    ("2025-09-30", 69.734, "2026-11-09", "10-Q"))
+    assert aiv["2025-12-31"] == pytest.approx(34.639)                            # not 68.8
+    # Honeywell's year is without Solstice (12 % of the year before); the later nine months lost the aerospace part too.
+    hon = _quarters("2025-01-01", ("2024-12-31", 8699.0, "2025-02-14", "10-K", "2024-01-01"),
+                    ("2024-12-31", 7667.0, "2026-02-17", "10-K", "2024-01-01"),
+                    ("2025-09-30", 7031.0, "2025-10-23", "10-Q"), ("2025-12-31", 8127.0, "2026-02-17", "10-K"),
+                    ("2025-09-30", 2563.0, "2026-10-22", "10-Q"), concept="OperatingIncomeLoss", field="ebit")
+    assert hon["2025-12-31"] == pytest.approx(1096.0)                            # not 5,564
+
+
+def test_a_corrected_first_quarter_is_on_the_later_basis_itself():
+    # Baxter's 10-K of 2020 restated the first quarter of 2018 and its half year alike.
+    rows = [{"start": "2018-01-01", "end": end, "val": val, "filed": filed, "form": form, "accn": filed, "fp": fp}
+            for end, val, filed, form, fp in (("2018-03-31", 447.0, "2018-05-09", "10-Q", "Q1"),
+                                              ("2018-03-31", 430.0, "2020-03-17", "10-K", "Q1"),
+                                              ("2018-06-30", 852.0, "2018-08-06", "10-Q", "Q2"),
+                                              ("2018-06-30", 832.0, "2020-03-17", "10-K", "Q2"))]
+    body = {"facts": {"us-gaap": {"NetCashProvidedByUsedInOperatingActivities": {"units": {"USD": rows}}}}}
+    served = {r["period"]: r["operating_cash_flow"] for r in se.extract_quarterly(body)}
+    assert served == {"2018-03-31": 430.0, "2018-06-30": 402.0}                  # not 405
+
+
 def test_a_quarter_the_filer_reports_is_never_calculated():
     reported = ("2026-01-03", 1000.0, "2026-03-04", "10-K", "2025-09-28")
     assert _quarters("2024-12-29", *KTB, KTB_RESTATED, reported)["2026-01-03"] == 1000.0
@@ -104,6 +134,16 @@ def test_a_merger_that_puts_another_company_into_the_year_keeps_the_newest_two()
     # The control: a profit alone has no pace, so without that revenue it steps back like any other line.
     alone = {r["period"]: r for r in se.extract_quarterly({"facts": {"us-gaap": profit}})}["2025-12-31"]
     assert alone["net_income"] == pytest.approx(128.098)
+
+
+def test_a_merger_that_reaches_the_half_year_first_keeps_the_newest_two():
+    # Republic's half year of 2025 was filed after the merger, the first nine months before it are Mesa's.
+    revenue = _reverse_merger(REVENUE, ("2025-09-30", 278.206, "2025-11-21", "10-Q"),
+                              ("2025-06-30", 640.3, "2026-07-31", "10-Q"), ("2025-09-30", 968.6, "2026-10-30", "10-Q"))
+    cash = _reverse_merger("NetCashProvidedByUsedInOperatingActivities", ("2025-09-30", -34.612, "2025-11-21", "10-Q"),
+                           ("2025-06-30", 142.0, "2026-07-31", "10-Q"), ("2025-09-30", 207.0, "2026-10-30", "10-Q"))
+    both = {r["period"]: r for r in se.extract_quarterly({"facts": {"us-gaap": {**revenue, **cash}}})}["2025-09-30"]
+    assert both["operating_cash_flow"] == pytest.approx(65.0)                    # not -176.6
 
 
 def test_a_quarter_out_of_all_proportion_is_no_step_back():
