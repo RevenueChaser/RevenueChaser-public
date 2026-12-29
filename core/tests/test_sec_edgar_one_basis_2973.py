@@ -3,7 +3,8 @@
 The figures are the SEC's companyfacts of 26 and 28 Dec 2026, in millions: Kontoor (KTB), Fortive (FTV) and Harmonic
 (HLIT) revenue, Box (BOX) capital expenditure, Republic Airways (RJET), Pelthos (PTHS), Americas Gold (USAS) and
 American Resources (AREC), SkyAI, Aimco (AIV), Honeywell (HON), Baxter (BAX), BKV, NextDecade (NEXT),
-Zura Bio (ZURA), RadNet (RDNT), Electromed (ELMD) and OptimizeRx (OPRX).
+Zura Bio (ZURA), RadNet (RDNT), Electromed (ELMD), OptimizeRx (OPRX), CSX, UWM (UWMC), XPO and
+International Paper (IP).
 The amended report, the small correction and the 3,700 m are invented.
 """
 from __future__ import annotations
@@ -23,6 +24,12 @@ def _quarters(start: str, *facts, concept: str = REVENUE, field: str = "revenue"
              "fp": "FY" if form.startswith("10-K") else "Q3", "accn": filed} for end, val, filed, form, *more in facts]
     body = {"facts": {"us-gaap": {concept: {"units": {"USD": rows}}}}}
     return {r["period"]: r[field] for r in se.extract_quarterly(body)}
+
+
+def _tag(*facts) -> dict:
+    """The facts of one tag, each ``(start, end, value, filed, form)``."""
+    return {"units": {"USD": [{"start": start, "end": end, "val": val, "filed": filed, "form": form, "fp": "Q3",
+                               "accn": filed} for start, end, val, filed, form in facts]}}
 
 
 KTB = [("2025-09-27", 2134.375, "2025-11-03", "10-Q"), ("2026-01-03", 3152.456, "2026-03-04", "10-K")]
@@ -213,15 +220,61 @@ def test_nine_months_first_filed_as_a_comparative_stand_with_the_restated_year()
     # A quarter that stepped back does not part two tags of one revenue either. Electromed's year to June 2018 was
     # restated under both tags, its nine months by 0.1 % only, and the new tag knows just the later figures. Its June
     # quarter is 8.3 m under the old tag then and 7.9 m under the new one.
-    def rows(*facts) -> dict:
-        return {"units": {"USD": [{"start": start, "end": end, "val": val, "filed": filed, "form": form, "fp": "Q3",
-                                   "accn": filed} for start, end, val, filed, form in facts]}}
     nine, year = ("2017-07-01", "2018-03-31"), ("2017-07-01", "2018-06-30")
     later = (*nine, 20.434, "2019-05-07", "10-Q"), (*year, 28.307, "2019-08-27", "10-K")
-    old = rows(("2018-01-01", "2018-03-31", 7.091, "2018-05-08", "10-Q"), (*nine, 20.457, "2018-05-08", "10-Q"),
+    old = _tag(("2018-01-01", "2018-03-31", 7.091, "2018-05-08", "10-Q"), (*nine, 20.457, "2018-05-08", "10-Q"),
                (*year, 28.698, "2018-09-25", "10-K"), *later)
-    new = rows(*later, ("2018-07-01", "2018-09-30", 7.276, "2018-11-13", "10-Q"))
+    new = _tag(*later, ("2018-07-01", "2018-09-30", 7.276, "2018-11-13", "10-Q"))
     body = {"facts": {"us-gaap": {"Revenues": old, REVENUE: new}}}
     served = {r["period"]: r["revenue"] for r in se.extract_quarterly(body)}
     assert served["2018-03-31"] == pytest.approx(7.091)                          # the older tag still fills it
     assert served["2018-06-30"] == pytest.approx(7.873)
+
+
+def test_a_first_report_that_cannot_be_is_no_basis():
+    # CSX gave its capital spending of 2008 below zero, and a year later above zero, slightly corrected.
+    csx = _quarters("2007-12-29", ("2008-09-26", 1308.0, "2009-10-20", "10-Q"),
+                    ("2008-12-26", -1740.0, "2010-02-19", "10-K"), ("2008-12-26", 1719.0, "2011-02-18", "10-K"),
+                    concept=CAPEX, field="capex")
+    assert csx["2008-12-26"] == pytest.approx(411.0)                             # not -3,048
+    assert _quarters("2024-12-29", *KTB, KTB_RESTATED)["2026-01-03"] == pytest.approx(1018.081)
+
+
+def test_two_reports_of_one_day_are_no_restatement():
+    # The shell that merged with UWM filed its own 10-K of 2020 and, on the same day, UWM's year in an 8-K/A.
+    year = ("2020-01-01", "2020-12-31")
+    loss = _tag(("2020-01-01", "2020-09-30", -4.880878, "2020-11-05", "10-Q"),
+                (*year, 3382.51, "2021-03-22", "8-K/A"), (*year, -5.807306, "2021-03-22", "10-K"))
+    loss["units"]["USD"][-1]["accn"] += "-10-K"                                  # the last one accepted that day
+    uwm, = se.extract_quarterly({"facts": {"us-gaap": {"NetIncomeLoss": loss}}})
+    assert uwm["net_income"] == pytest.approx(-0.926428)                         # not 3,387.4
+    assert _quarters("2024-12-29", *KTB, KTB_RESTATED)["2026-01-03"] == pytest.approx(1018.081)
+
+
+def test_a_quarter_below_zero_before_it_stepped_back_does_not_part_two_tags():
+    # XPO's 10-K of 2023 leaves RXO out of the year 2021. December 2021 is 3,361 m under the old tag, by the newest two
+    # figures -2,243 m, and 1,772 m under the new one, which alone goes on after 2024.
+    year, spring = ("2021-01-01", "2021-12-31"), ("2022-01-01", "2022-03-31", 1894.0, "2022-05-10", "10-Q")
+    old = _tag(("2021-07-01", "2021-09-30", 3270.0, "2021-11-03", "10-Q"),
+               ("2021-01-01", "2021-09-30", 9445.0, "2021-11-03", "10-Q"), (*year, 12806.0, "2022-02-16", "10-K"),
+               (*year, 7202.0, "2023-02-13", "10-K"), spring)
+    new = _tag(("2021-10-01", "2021-12-31", 1772.0, "2023-02-13", "10-K"), spring,
+               ("2026-07-01", "2026-09-30", 2373.0, "2026-10-29", "10-Q"))
+    served = {r["period"]: r["revenue"] for r in
+              se.extract_quarterly({"facts": {"us-gaap": {"Revenues": old, REVENUE: new}}})}
+    assert served["2021-09-30"] == pytest.approx(3270.0)                         # the old tag still fills it
+    assert (served["2021-12-31"], served["2026-09-30"]) == (1772.0, 2373.0)
+    assert _quarters("2024-12-29", *KTB, KTB_RESTATED)["2026-01-03"] == pytest.approx(1018.081)
+
+
+def test_revenue_after_a_restatement_less_a_cost_from_before_it_is_no_gross_profit():
+    # International Paper's 10-K of 2017 restates the year 2016 and reports the last quarter's revenue, not its cost.
+    year = ("2016-01-01", "2016-12-31")
+    revenue = _tag(("2016-10-01", "2016-12-31", 5381.0, "2017-02-22", "10-K"),
+                   ("2016-10-01", "2016-12-31", 5000.0, "2018-02-22", "10-K"))
+    cost = _tag(("2016-01-01", "2016-09-30", 11345.0, "2016-11-03", "10-Q"), (*year, 15152.0, "2017-02-22", "10-K"),
+                (*year, 14057.0, "2018-02-22", "10-K"))
+    served = {r["period"]: r for r in se.extract_quarterly(
+        {"facts": {"us-gaap": {"SalesRevenueNet": revenue, "CostOfGoodsSold": cost}}})}
+    last = served["2016-12-31"]
+    assert (last["revenue"], last["cost_of_revenue"], last["gross_profit"]) == (5000.0, 3807.0, None)   # not 1,193
