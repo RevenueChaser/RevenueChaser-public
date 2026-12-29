@@ -133,6 +133,26 @@ def test_a_class_the_text_denies_is_not_proven_and_a_conversion_rate_is_the_fili
     assert cover_shares.class_claims(facts, "922621")[B]["per_share"] == 2400.0
 
 
+def test_a_class_may_convert_at_less_than_one_for_one():
+    """Red Rock exchanges a unit for 0.908 of a Class A share, and 25 of Bon Natural Life's Class B make one Class A."""
+    facts = _facts({A: 59.1, B: 45.9}, per_share=[(BASIC, "", 59.0), (DILUTED, "", 102.6)])
+    got = {cik: cover_shares.class_claims(facts, cik)[B] for cik in ("1653653", "1816815")}
+    assert {cik: (c["per_share"], c["partner"]) for cik, c in got.items()} == {
+        "1653653": (0.908, True), "1816815": (0.04, False)}
+
+
+@pytest.mark.parametrize("form, owned, total", [
+    ("10-K", (1.0, "owned", True), (1.0, "total", True)),
+    ("20-F", (None, None, None), (1.0, "total", False)),
+    ("40-F", (None, None, None), (1.0, "total", False))])
+def test_a_foreign_issuers_percentage_is_a_subsidiarys_and_its_class_is_no_partnership_unit(form, owned, total):
+    def said(**kw):
+        c = cover_shares.class_claims({**_facts({A: 6.09, B: 2.04}, **kw), "document_type": form})[B]
+        return c["per_share"], c["proof"], c["partner"]
+    assert said(owned=[0.25, 0.75]) == owned                                       # Bon Natural Life's 75 % subsidiary
+    assert said(per_share=[(BASIC, "", 6.1), (DILUTED, "", 8.1)]) == total
+
+
 def test_a_filing_read_before_its_titles_were_kept_says_nothing():
     facts = _facts({A: 1.0, B: 1.0})
     del facts["titles"]

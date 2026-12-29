@@ -102,7 +102,7 @@ OWNED_WITHIN = 0.015        # an ownership percentage against the cover's, in pa
 #: because its dividend is lower (Village's 0.72), and converts share for share. Visa's Class C (4.0) and B-1 (1.56) do not.
 ONE_FOR_ONE = (0.6, 1.34)
 
-#: Classes whose claim stands in the text of a filing and in no number of it, read by hand (#3321, 29 Dec 2026):
+#: Classes whose claim stands in the text of a filing and in no number of it, read by hand (#3321, 29 and 30 Dec 2026):
 #: ``{(CIK, member letter or name): the (annual report that says one share, with its unit where it has one, turns into one
 #: listed share, whether it is such a unit (``partner``), the listed shares of one share when not one)}``. Never for a class that only votes: DraftKings' Class B, Rumble's Class D, Accenture's Class X.
 READ = {
@@ -164,7 +164,14 @@ READ = {
     ("1567683", "B"): ("0001628280-26-010952", True),  # Clearway
     ("1567683", "D"): ("0001628280-26-010952", True),  # Clearway
     ("96223", "us-gaap:NonvotingCommonStockMember"): ("0000096223-26-000009", False),  # Jefferies: the dividend of the listed stock
+    ("1788451", "B"): ("0001193125-26-108887", False),  # Ethos
+    ("1730430", "B"): ("0001104659-26-019168", False),  # Kiniksa
+    ("1176948", "us-gaap:NonvotingCommonStockMember"): ("0001628280-26-011413", False),  # Ares: Class A's economic rights
+    ("1644378", "B2"): ("0001644378-25-000043", True),  # RMR
     ("922621", "B"): ("0001628280-26-010666", False, 2400.0),  # Erie: one share converts into 2,400 of Class A
+    ("1518715", "B"): ("0001518715-26-000026", False, 10.0),  # Mechanics: one share counts as ten of Class A
+    ("1653653", "B"): ("0001653653-26-000004", True, 0.908),  # Red Rock: the exchange ratio at 31 Dec 2025
+    ("1816815", "B"): ("0001493152-26-003270", False, 0.04),  # Bon Natural Life: 25 shares convert into one of Class A
 }
 #: Classes with no claim although a number of the filing looks like one: ``{(CIK, member letter): the filing that says so}``.
 VOTES_ONLY = {
@@ -431,7 +438,9 @@ def class_claims(facts: dict, cik: str = "") -> dict[str, dict]:
     units, shown = counted(True, frozenset(company))
     proof = {m: "total" for m in company | (units if shown else set())}
     others = set(rest) - set(proof)
-    if others and not (shown and units):
+    # A foreign issuer's percentages are of its subsidiaries: an Up-C's units sit below a company that files a 10-K.
+    foreign = (facts.get("document_type") or "").startswith(("20-F", "40-F"))
+    if others and not foreign and not (shown and units):
         # The parent's part of a partnership is its own shares over them and the units together.
         own = traded + sum(shares[m] for m in company)
         whole = own + sum(shares[m] for m in others)
@@ -440,7 +449,7 @@ def class_claims(facts: dict, cik: str = "") -> dict[str, dict]:
             proof.update(dict.fromkeys(others, "owned"))
     for m, why in proof.items():
         if out[m]["per_share"] is None:
-            out[m].update(per_share=1.0, proof=why, partner=m not in basic)
+            out[m].update(per_share=1.0, proof=why, partner=m not in basic and not foreign)
     return out
 
 
