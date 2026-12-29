@@ -328,9 +328,9 @@ def test_the_gross_profit_of_the_report_that_corrected_the_revenue_is_served():
     first, second = sorted(se.extract_quarterly({"facts": {"us-gaap": gaap}}), key=lambda r: r["period"])[:2]
     assert (first["filed"]["gross_profit"], first["accn"]["gross_profit"]) == ("2027-02-20", note["accn"])
     assert "gross_profit" not in {**first.get("ytd", {}), **second.get("ytd", {})}
-    for wrong in (0.0, 90.0, 60.0):       # nothing, more than the revenue of 67, or the half year's figure
-        tags["GrossProfit"] = gross + [_f(ENDS[0], wrong, "2027-02-20", "10-K", "FY"),
-                                       _f(half, 60.0, "2027-02-20", "10-K", "FY")]
+    # Nothing, more than the revenue of 67, or the half year's figure under the quarter's dates.
+    for wrong, longer in ((0.0, []), (90.0, []), (60.0, [_f(half, 60.0, "2027-02-20", "10-K", "FY")])):
+        tags["GrossProfit"] = gross + [_f(ENDS[0], wrong, "2027-02-20", "10-K", "FY"), *longer]
         assert _served("gross_profit", **tags)[0] is None
 
 
