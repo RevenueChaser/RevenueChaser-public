@@ -160,9 +160,9 @@ def test_a_quarter_whose_report_day_is_its_own_end_is_no_answer(monkeypatch):
 
 
 def test_two_quarters_reported_on_one_day_both_count(monkeypatch):
-    con = _con([("012141", "2026-03-31", "2026-08-13"), ("012141", "2026-06-30", "2026-08-13")], [])
+    con = _con([("012141", "2026-03-31", "2026-07-27"), ("012141", "2026-06-30", "2026-07-27")], [])
     _answer(con, (END, DAY, None))
-    assert _calendar(con, monkeypatch) == [(JUNE, AUGUST, "2026Q3", "2026Q2")]
+    assert _calendar(con, monkeypatch) == [(JUNE, date(2026, 7, 27), "2026Q3", "2026Q2")]
 
 
 def test_a_month_s_end_and_the_real_end_are_no_two_quarters(monkeypatch):
@@ -173,9 +173,9 @@ def test_a_month_s_end_and_the_real_end_are_no_two_quarters(monkeypatch):
 
 
 def test_a_late_filer_s_two_quarters_of_one_day_can_come_from_two_sources(monkeypatch):
-    con = _con([("012141", "2026-03-31", "2026-08-13")], [])
-    _answer(con, (JUNE, AUGUST, 0.1), (END, DAY, None))
-    assert _calendar(con, monkeypatch) == [(JUNE, AUGUST, "2026Q3", "2026Q2")]
+    con = _con([("012141", "2026-03-31", "2026-07-27")], [])
+    _answer(con, (JUNE, date(2026, 7, 27), 0.1), (END, DAY, None))
+    assert _calendar(con, monkeypatch) == [(JUNE, date(2026, 7, 27), "2026Q3", "2026Q2")]
 
 
 @pytest.mark.parametrize("filing", [("10-Q", "2026-07-30", "2026-08-14"),            # a mistyped period: no quarter of this year
