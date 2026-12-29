@@ -44,15 +44,20 @@ def _step(old: dict, new: dict) -> float | None:
     return mid if 2 * sum(abs(r - mid) <= SAME * abs(mid) for r in ratios) >= len(ratios) else None
 
 
-def _reports(branch: dict, cur: str) -> tuple[dict[str, str], dict[str, tuple[int, float]], dict[str, tuple[int, float]]]:
-    """The restating reports in ``cur``: ``{accession: its last day}``, ``{accession: price level of its money}`` and
-    ``{day: price level of that day}``, chained over the days two reports share. A level is ``(chain, level)``: a report
-    that shares no day with the ones before it (a missing year) starts a chain of its own, and levels compare only inside
-    one. Empty when the company never restates."""
+def _reports(branch: dict, cur: str) -> tuple[dict[str, str], dict[str, tuple[int, float]], dict[str, tuple[int, float]],
+                                              dict[str, str]]:
+    """The restating reports in ``cur``: ``{accession: its last day}``, ``{accession: price level of its money}``,
+    ``{day: price level of that day}``, and ``{accession: its last day}`` of the reports too short to tell their money.
+    Levels are chained over the days two reports share. A level is ``(chain, level)``: a report that shares no day with
+    the ones before it (a missing year) starts a chain of its own, and levels compare only inside one. Empty when the
+    company never restates."""
     balances: dict[str, dict[str, dict]] = {}
     filed: dict[str, tuple[str, str]] = {}
+    short: dict[str, str] = {}
     for concept, _, f in _items(branch, cur):
         accn, end = f.get("accn"), f.get("end")
+        if accn and end and SINCE[cur] <= end <= (f.get("filed") or ""):       # a later day is a schedule's
+            short[accn] = max(short.get(accn, ""), end)
         if accn and end and not f.get("start") and isinstance(f.get("val"), (int, float)):
             balances.setdefault(accn, {}).setdefault(end, {})[concept] = f["val"]
             filed[accn] = (f.get("filed") or "", accn)
@@ -68,6 +73,7 @@ def _reports(branch: dict, cur: str) -> tuple[dict[str, str], dict[str, tuple[in
         full = [day for day, sheet in sheets.items() if len(sheet) >= BALANCES]
         if not full:
             continue
+        short.pop(accn, None)
         day = max(full)                         # not the newest day: that can be a note on what came after
         if day >= SINCE[cur]:
             days[accn] = day
@@ -77,18 +83,21 @@ def _reports(branch: dict, cur: str) -> tuple[dict[str, str], dict[str, tuple[in
             if day not in first:
                 levels[day] = money[accn]
         first.setdefault(day, sheets[day])
-    return (days, money, levels) if proven else ({}, {}, {})
+    return (days, money, levels, short) if proven else ({}, {}, {}, {})
 
 
-def _own_years(items: list[dict], days: dict, money: dict, levels: dict) -> list[dict]:
+def _own_years(items: list[dict], days: dict, money: dict, levels: dict, short: dict) -> list[dict]:
     """One tag's facts: each year as its own report gave it, or as a later one does, in the money of that year, where
     the own report lacks the figure (Cresud's owners' profit of 2022) or is a thousandfold off the newest
     (Transportadora de Gas del Sur's of 2019, 12.8 million for 12.8 billion). A report too short to tell its money (a
-    20-F/A of a few lines) gives only what no other report does."""
+    20-F/A of a few lines) gives only what no other report does, and only of its own last day: a year before it is in
+    later money."""
     out, own, others = [], {}, {}
     for f in items:
         accn, end = f.get("accn"), f.get("end") or ""
         day = days.get(accn)
+        if end < short.get(accn, ""):
+            continue
         if day is None or end > day:
             out.append(f)
             continue
