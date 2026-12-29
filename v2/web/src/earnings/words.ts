@@ -32,9 +32,10 @@ const basis = (sub: string): string =>
     .split(' · ')
     .map((part) =>
       part
-        .replace(/^dir ([+-]?\d+) ≥(\d+)$/, 'Direction $1, needs $2')
+        .replace(/^dir ([+-]?\d+) ≥(\d+)$/, 'Direction $1, needs $2 either way')
         .replace(/^R4 (\d+) ≥(\d+)$/, 'Vol edge $1, needs $2')
-        .replace(/^R4 (\d+) <(\d+)$/, 'Vol edge $1, under $2')
+        // A shares call can stand on a direction too small for options: then v1's "60 <50" is not true and the limit is left out.
+        .replace(/^R4 (\d+) <(\d+)$/, (_, v: string, limit: string) => (Number(v) < Number(limit) ? `Vol edge ${v}, under ${limit}` : `Vol edge ${v}`))
         .replace(/^coverage (\d+) <(\d+)$/, 'Coverage $1, needs $2')
         .replace(/^\|dir\| (\d+) \d+–(\d+)$/, 'Direction $1, needs $2')
         .replace(/^\|dir\| < (\d+)$/, 'Direction under $1'),
@@ -90,7 +91,7 @@ const TERMS: ReadonlyArray<[RegExp, string]> = [
   [/\bReturn since print\b/g, 'Return since the report'],
   [/\bR\d · /g, ''],
   [/\bR4 vol-edge\b/g, 'volatility edge'],
-  [/(\bdirection )?\|dir\|/gi, 'direction'],
+  [/(\bdirection )?\|dir\|/gi, 'direction strength'],
   [/\bNRC( Scoring| score)?\b/g, 'tier score'],
   [/\bAGH\b/g, 'Asymmetric Growth'],
   [/\bOI \(Open Interest\)/g, 'open interest'],
@@ -123,6 +124,9 @@ const joined = (line: readonly Part[]): Part[] =>
     const last = parts.at(-1);
     return last !== undefined && last.tone === part.tone && last.strong === part.strong ? [...parts.slice(0, -1), { ...last, t: last.t + part.t }] : [...parts, part];
   }, []);
+/** The names left out keep their tickers (`OI` and `OM` are companies too); only the reasons between brackets are told. */
+const gateLine = (line: readonly Part[]): Part[] =>
+  line[0]?.t.startsWith('Not scored') ? joined(line).map((p) => ({ ...p, t: p.t.replace(/\(([^)]*)\)/g, (_, why: string) => `(${told(` ${why}`).trim()})`) })) : toldAll(joined(line));
 const roleOf = (role: string): string => ROLES.reduce((said, [from, to]) => said.replace(from, to), role);
 
 const plainly = (cell: Cell, more: Partial<Cell>): Cell => ({ ...cell, badge: undefined, tone: undefined, ...more });
@@ -215,7 +219,7 @@ export function plainPage(page: Page): Page {
     ...page,
     ...(page.columns === undefined ? {} : { columns: page.columns.map((c) => ({ ...c, label: LABELS[c.id] ?? c.label, tip: told(c.tip) })) }),
     ...(page.help === undefined ? {} : { help: told(page.help) }),
-    ...(page.gates === undefined ? {} : { gates: toldAll(page.gates.map(joined)) }),
+    ...(page.gates === undefined ? {} : { gates: page.gates.map(gateLine) }),
     ...(page.folds === undefined ? {} : { folds: page.folds.map((f) => ({ title: told(f.title), blocks: f.blocks.map((b) => ({ ...toldAll(b.kind !== 'table' ? b : { ...b, rows: b.rows.map((row) => row.map(roleOf)) }), kind: b.kind }) as typeof b) })) }),
     ...(page.sections === undefined ? {} : { sections }),
   };

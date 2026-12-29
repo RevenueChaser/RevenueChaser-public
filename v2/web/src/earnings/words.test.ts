@@ -24,7 +24,8 @@ it.each<[string, Cell, Partial<Cell>]>([
   ['datetime', { t: '12/24 AM' }, { t: '24 Dec, before open' }],
   ['datetime', { t: '12/24 PM unconfirmed' }, { t: '24 Dec, after close, unconfirmed' }],
   ['datetime', { t: '12/09 —' }, { t: '9 Dec, time unknown' }],
-  ['action', { t: 'OPTIONS_BULL', tone: 'pos', badge: true, sub: 'dir +34 ≥25 · R4 55 ≥50' }, { t: 'Options, bullish', call: 'pos', sub: 'Direction +34, needs 25\nVol edge 55, needs 50' }],
+  ['action', { t: 'OPTIONS_BULL', tone: 'pos', badge: true, sub: 'dir +34 ≥25 · R4 55 ≥50' }, { t: 'Options, bullish', call: 'pos', sub: 'Direction +34, needs 25 either way\nVol edge 55, needs 50' }],
+  ['action', { t: 'SHARES_BEAR', sub: 'dir -20 ≥18 · R4 60 <50' }, { t: 'Shares, bearish', call: 'neg', sub: 'Direction -20, needs 18 either way\nVol edge 60' }],
   ['action', { t: 'WATCH_LOW_COVERAGE', sub: 'coverage 22 <50' }, { t: 'Watch, thin evidence', sub: 'Coverage 22, needs 50' }],
   ['bias', { t: 'BEARISH_LEAN' }, { t: '▼ Bearish', tone: 'neg' }],
   ['edge', { t: '1.27x', sub: 'real 8.1% / imp 6.4%' }, { sub: 'Realized 8.1%\nImplied 6.4%' }],
@@ -34,7 +35,7 @@ it.each<[string, Cell, Partial<Cell>]>([
   ['insiderBuys', { t: '$2.45M', sub: '3 buyers ✱' }, { sub: '3 buyers, cluster' }],
   ['surprises', { t: '-2%', sub: '-1E from 12/16' }, { sub: 'Last report 16 Dec' }],
   ['liquidity', { t: 'N/A', badge: true }, { t: '—', tone: 'muted', badge: undefined }],
-  ['action', { t: 'WATCH_ONLY', sub: '|dir| < 12', tip: 'Composite direction |dir| < 12 (R8) — no edge.' }, { t: 'Watch', tone: 'muted', sub: undefined, tip: 'Composite direction < 12 (Sentiment) — no edge.' }],
+  ['action', { t: 'WATCH_ONLY', sub: '|dir| < 12', tip: 'Composite direction |dir| < 12 (R8) — no edge.' }, { t: 'Watch', tone: 'muted', sub: undefined, tip: 'Composite direction strength < 12 (Sentiment) — no edge.' }],
   ['sinceEr', { t: '-11.6%', line: { points: [], base: 0, from: '$859.8', now: '$760.2', at: '12-17 M', to: '12-24 M' } }, { line: { points: [], base: 0, from: '$859.8', now: '$760.2', at: '17 Dec', to: '24 Dec' } }],
   ['gex', { t: '-0.2% vs flip · 12/15', tone: 'neg', levels: [{ key: 'F', kind: 'flip', name: '', strike: '238.01', tip: '', tick: 0, at: 0 }] }, { t: '15 Dec: 0.2% below flip 238.01', tone: 'muted' }],
   ['gex', { t: 'flip N/A · 12/16', levels: [] }, { t: '16 Dec: no flip level', tone: 'muted' }],
@@ -77,7 +78,7 @@ it.each([
   ['2026-09-30: 1.2 vs 1.1 (alphavantage/earnings)', '30 Sep 2026: 1.2 vs 1.1'],
   ['Once this report has passed, -1E is this report', 'Once this report has passed, the last bar is this report'],
   ['live slots only (growth · accel · event), weights renormalized. No 50-fills.', 'only the parts with data count (growth, acceleration, past beats). A missing part is left out, never filled with a middle value.'],
-  ['R4 vol-edge 60 ≥ 50 AND |dir| ≥ 25 (R8) -> options vehicle.', 'Volatility edge 60 ≥ 50 and direction ≥ 25 (Sentiment): options.'],
+  ['R4 vol-edge 60 ≥ 50 AND |dir| ≥ 25 (R8) -> options vehicle.', 'Volatility edge 60 ≥ 50 and direction strength ≥ 25 (Sentiment): options.'],
 ])('%s is told as %s', (text, want) => expect(told(text)).toBe(want));
 
 it("no code name is left in the open name, the folds, the help and the gates box (#3266)", () => {
@@ -99,6 +100,9 @@ it('the line under it says the leans, who was left out and on what', () => {
 it('a gate that v1 cuts in parts is read as one, a role stands in one form, and no tick stands beside what was not read', () => {
   const gates = [[{ t: 'EM', tone: 'muted' as const }, { t: '<', tone: 'muted' as const }, { t: '1.5%:7', tone: 'muted' as const }, { t: ' · ' }]];
   expect(plainPage({ ...raw, gates }).gates).toEqual([[{ t: 'Expected move < 1.5%:7', tone: 'muted' }, { t: ' · ' }]]);
+  // A company may be called OI or OM: only the reasons are words.
+  const left = [[{ t: 'Not scored:', strong: true }, { t: ' OI (OptVol, OI), OM (cap)' }]];
+  expect(plainPage({ ...raw, gates: left }).gates?.[0][1].t).toBe(' OI (option volume, open interest), OM (cap)');
   const roles = (plain.folds ?? []).flatMap((f) => f.blocks).flatMap((b) => (b.kind === 'table' ? b.rows : [])).filter((r) => ['EPS surprise history', 'Volatility', 'Positioning', 'Sentiment'].includes(r[0])).map((r) => r[1]);
   expect(roles).toEqual(['not counted', 'picks options or shares', 'not counted', 'counts 10%']);
   const n = rowsOf(raw)[0];
