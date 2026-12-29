@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from datetime import date
 
+import duckdb
 import pytest
 
 from revenuechaser.core.providers import sec_edgar
@@ -448,15 +449,16 @@ def test_a_line_in_dollars_of_a_filer_read_in_thousands_is_not_marked(monkeypatc
     """#3167, Gemini's read of PR #3292: filer 5 writes thousands on five names and dollars on MSFT. Its factor of 1,000
     made that line $40M and the line rule put it back, so the $40,000 it filed is counted and nothing was corrected. Its
     AAPL is in dollars too, 1.7 times its price, so another value is counted: that one is marked, with the number
-    of the filing (live Quilter's TMO, 2023 Q1). Filer 6 writes thousands throughout, and 5 for $2.3M of AAPL: $5,000 was
-    filed, not $5."""
+    of the filing (live Quilter's TMO, 2023 Q1). Filer 6 writes thousands, but 5 for $2.3M of AAPL: $5,000 was filed, not
+    $5; and its MSFT is in dollars at 1.16 times the price, 16 % off what is counted, so that one is marked too (Gemini's
+    second read)."""
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
     ox.make_spine()
     e = ox.Edgar()
     msft, aapl = _h("ISSUER 594918104", "594918104", 40_000, 100), _h("ISSUER 037833100", "037833100", 39_100, 100)
     rest = [r for r in _book(scale=0.001) if "594918104" not in str(r) and "037833100" not in str(r)]
-    low = [_h("ISSUER 037833100", "037833100", 5, 10_000) if "037833100" in str(r) else r for r in _book(scale=0.001)]
+    low = [_h("ISSUER 594918104", "594918104", 46_400, 100), _h("ISSUER 037833100", "037833100", 5, 10_000), *rest]
     e.add_day("2026-10-27", [
         *(_f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27", _book()) for i in range(1, 5)),
         _f("0002000005-26-000005", 2000005, "2026-10-27", [msft, aapl, *rest]),
@@ -468,7 +470,36 @@ def test_a_line_in_dollars_of_a_filer_read_in_thousands_is_not_marked(monkeypatc
         ("2000005", 1_000.0), ("2000006", 1_000.0)]
     assert _served("SELECT value FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [(40_000.0 * 6,)]
     assert sorted((r["cik"], r["ticker"], r["how"], r["value"], r["filed_value"]) for r in read.corrected_13f()) == [
-        ("2000005", "AAPL", "value", 23_000.0, 39_100.0), ("2000006", "AAPL", "value", 2_300_000.0, 5_000.0)]
+        ("2000005", "AAPL", "value", 23_000.0, 39_100.0), ("2000006", "AAPL", "value", 2_300_000.0, 5_000.0),
+        ("2000006", "MSFT", "value", 40_000.0, 46_400.0)]
+
+
+def test_a_filers_corrected_lines_are_summed_as_used_and_as_filed():
+    """#3167: ``_corrected`` over invented lines. 1 writes thousands and one of them 5 times too high; 2 was read 1,000
+    times too low and its line put back; 3 has two lines, corrected by two rules; 4 holds the old CUSIP of a line that was
+    replaced, two old shares for one new; 5 holds a CUSIP with no ticker."""
+    fix = [("1", "M", 200_000, 1e3, 100, "near value", 40_000, 100), ("2", "M", 40, 1e-3, 100, "value", 40_000, 100),
+           ("3", "M", 40_000, 1, 2_000, "near shares", 40_000, 100), ("3", "M", 900_000, 1, 100, "value", 40_000, 100),
+           ("4", "OLD", 4_000, 1, 10_000, "shares", 4_000, 100), ("5", "N", 9_000, 1, 10_000, "shares", 9_000, 100)]
+    con = duckdb.connect()
+    try:
+        con.execute("CREATE TEMP TABLE _rowfix (cik TEXT, cusip TEXT, old_value DOUBLE, factor DOUBLE, old_shares DOUBLE, "
+                    "how TEXT, new_value DOUBLE, new_shares DOUBLE, period DATE DEFAULT DATE '2026-09-30', "
+                    "filer_name TEXT DEFAULT 'F')")
+        con.executemany("INSERT INTO _rowfix BY POSITION (cik, cusip, old_value, factor, old_shares, how, new_value, "
+                        "new_shares) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", fix)
+        con.execute("CREATE TABLE sec13f_cusip_map AS SELECT *, DATE '2026-09-30' AS period "
+                    "FROM (VALUES ('M', 'MSFT'), ('OLD', 'AZN'), ('N', NULL)) t(cusip, ticker)")
+        con.execute("CREATE TEMP TABLE _moved AS SELECT 'OLD' AS cusip, DATE '2020-01-01' AS first, DATE '2026-12-31' AS last, "
+                    "2.0 AS units")
+        assert serve.OwnershipServe._corrected(con) == 3
+        assert con.execute("SELECT cik, ticker, how, shares, value, filed_shares, filed_value FROM sec13f_corrected "
+                           "ORDER BY cik").fetchall() == [
+            ("1", "MSFT", "near value", 100, 40_000, 100, 200_000),
+            ("3", "MSFT", "near shares, value", 200, 80_000, 2_100, 940_000),
+            ("4", "AZN", "shares", 50, 4_000, 5_000, 4_000)]
+    finally:
+        con.close()
 
 
 def test_a_line_worth_more_than_its_whole_report_has_a_wrong_count_2959(monkeypatch, http_mock):
