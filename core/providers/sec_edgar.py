@@ -1053,6 +1053,40 @@ def _corrections(reported: dict[tuple[str, str], tuple], notes: dict[tuple[str, 
     return {**untested, **taken}
 
 
+def _under_other_dates(latest: dict[tuple[str, str], tuple], told: dict[tuple[str, str], list[tuple]],
+                       closes: dict[str, str]) -> dict[tuple[str, str], tuple]:
+    """The 10-Q's fact per quarter that stands again, because a later 10-Q put another quarter's under its dates (#3151).
+
+    A 10-Q tells its own quarter and the one a year before; ``closes`` is the last day each reports on. Where the newest
+    figure of a quarter comes from a 10-Q of any other quarter, the newest figure of a 10-Q that does tell this one takes
+    its place on either proof: it is the figure of a quarter that report tells (Gilead's 10-Q of March 2013 has the 442.0 m
+    of March 2012 under September 2011 too), or a longer span adds up with the older figure. A figure with which a longer
+    span adds up stays: a bank's table of five quarters is right."""
+    quarters = {k: v for k, v in latest.items() if _months_of(v[2]) == 3}
+
+    def tells(rank: tuple, end: str) -> bool:
+        """The day of filing says it too: Aimco's 10-Q of March 2026 dates its own quarter to January."""
+        days, filed = _span_days(end, closes[rank[2]]) or 0, _span_days(end, rank[1]) or 0
+        return days <= 20 or 340 <= days <= 390 or 365 <= filed <= 455
+
+    def fits(span: tuple[str, str], value: float) -> bool:
+        return any(abs(sum(value if k == span else quarters[k][1] for k in row) - total) <= _FOUR_QUARTERS_TOL * abs(total)
+                   for year, (_, total, days) in latest.items()
+                   if (_months_of(days) or 0) > 3 and year[0] <= span[0] and span[1] <= year[1]
+                   for row in _adjoining(year, _months_of(days) // 3, quarters) if span in row)
+
+    out = {}
+    for span, said in sorted(told.items()):
+        rank, value, _ = max(said)
+        old = max((f for f in said if tells(f[0], span[1])), default=None)
+        if tells(rank, span[1]) or old is None or old[1] == value or fits(span, value):
+            continue
+        if fits(span, old[1]) or value and any(f[1] == value for k, facts in told.items()
+                                               if k[1] != span[1] and tells(rank, k[1]) for f in facts):
+            out[span] = quarters[span] = old
+    return out
+
+
 def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
     """Discrete quarters of one additive USD flow concept, from its 3 / 6 / 9 / 12 month facts (#158).
 
@@ -1064,6 +1098,7 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
     years match without a calendar): Q2 = 6M − 3M,
     Q3 = 9M − 6M, Q4 = FY − 9M. Both facts come from this one concept. A missing link is a gap. A nine-month
     fact older than a correction of its quarters is not used for Q4 where all three are filed: the year less those is.
+    A 10-Q's figure under another quarter's dates gives way to that quarter's own (``_under_other_dates``).
     Each quarter's ``info["ytd"]`` is the cumulative fact ending on the same day, when there is one.
     """
     from datetime import date as _date, timedelta
@@ -1071,6 +1106,8 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
     noted: dict[tuple[str, str], list[tuple]] = {}      # the 3M facts of the other reports: a 10-K's quarterly note
     cumulative: dict[tuple[str, str], set[float]] = {}      # every value of a 6 / 9 / 12 month span
     said: dict[tuple[str, str], dict[float, set[str]]] = {}     # the 10-Qs behind each value of a quarter
+    told: dict[tuple[str, str], list[tuple]] = {}       # every 10-Q's fact of a quarter
+    closes: dict[str, str] = {}     # the last day each 10-Q reports on
     amended: set[str] = set()       # the 8-K/As with a quarter
     longer: dict[tuple[str, str], dict[float, set[str]]] = {}   # the reports behind each value of any longer span
     for f in units:
@@ -1102,14 +1139,18 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
         cur = latest.get((start, end))
         if cur is None or rank > cur[0]:
             latest[(start, end)] = (rank, val, days)
+        if form.startswith("10-Q"):
+            closes[rank[2]] = max(end, closes.get(rank[2], ""))
         if months > 3:
             cumulative.setdefault((start, end), set()).add(val)
         elif own:
             said.setdefault((start, end), {}).setdefault(val, set()).add(rank[2])
+            told.setdefault((start, end), []).append((rank, val, days))
         elif corrects:
             noted.setdefault((start, end), []).append((rank, val, days))
             if form == "8-K/A":
                 amended.add(rank[2])
+    latest.update(_under_other_dates(latest, told, closes))
     quarters = {k: v for k, v in latest.items() if _months_of(v[2]) == 3}
     corrected = _corrections(quarters, {k: sorted(v, key=lambda note: note[0][1:]) for k, v in noted.items()}, cumulative,
                              latest, {k: len(said.get(k, {}).get(quarters[k][1], ())) > 1 for k in noted},
