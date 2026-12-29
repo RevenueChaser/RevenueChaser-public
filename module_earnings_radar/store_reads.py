@@ -36,13 +36,14 @@ that table was empty or stale (``stored_inputs.dgs10_map`` and ``macro_watch.fre
 """
 from __future__ import annotations
 
+import json
 import logging
 import math
 from datetime import date, timedelta
 
 from revenuechaser.core import calendar, fundamentals_layer, ownership, spine_reads
 from revenuechaser.core.rotation_reference import MACRO_SERIES
-from revenuechaser.module_earnings_radar import financials
+from revenuechaser.module_earnings_radar import financials, results
 from revenuechaser.rcdata import read
 from revenuechaser.rcdata.needs.catalog import FromCatalog
 
@@ -189,13 +190,22 @@ ESTIMATE_FIELDS = ("eps_trend_current", "eps_trend_7d", "eps_trend_30d", "eps_tr
 ESTIMATE_PERIOD = "0q"               # the current quarter: the print R1 scores
 
 
+def _quarter_end(payload) -> date | None:
+    """The day the row's quarter ends, as the provider gave it (``payload.period_end.endDate``, #2721); None where it gave none."""
+    try:
+        payload = json.loads(payload) if isinstance(payload, str) else payload
+        return _day_or_none((payload["period_end"] or {}).get("endDate"))
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+
 def estimates(tickers, today: date | None = None) -> tuple[dict[str, dict], dict]:
     """``({ticker: current-quarter row}, note)`` from the fundamentals store's ``estimate_latest``.
 
     Only ``ESTIMATE_PERIOD`` is kept: that is the print R1 scores. A ticker the store has no row for is absent from
     the map, and R1 stays unavailable on its card (it is logged only, weight 0) — never a reason to call a provider.
     So is a ticker whose row has no as-of day or is more than ``MAX_AGE_DAYS["estimates"]`` days older than ``today``
-    (default New York's today); the note counts those it left out.
+    (default New York's today); the note counts those it left out. ``quarter_end`` is the day the row's quarter ends, or None.
     """
     try:
         today = _day(today) or calendar.today_ny()
@@ -225,7 +235,7 @@ def estimates(tickers, today: date | None = None) -> tuple[dict[str, dict], dict
         if day is None or day < oldest:
             stale[ticker] = _iso(day)
             continue
-        out[ticker] = {k: r.get(k) for k in ESTIMATE_FIELDS}
+        out[ticker] = {**{k: r.get(k) for k in ESTIMATE_FIELDS}, "quarter_end": _quarter_end(r.get("payload"))}
         as_of.append(day.isoformat())
     left_out = f"{len(stale)} left out as older than {MAX_AGE_DAYS['estimates']} days" if stale else ""
     if not out:
@@ -759,7 +769,8 @@ def reported_quarters(tickers) -> dict[str, list[dict]] | None:
     the series could not be read.
 
     A company has one series, stored under one of its tickers, so the rows are found through the CIK: GOOG and GOOGL
-    read the same quarters (#2276). A ticker the company table lacks is matched to the series' newest ticker."""
+    read the same quarters (#2276). A ticker the company table lacks is matched to the series' newest ticker. A result that cannot
+    be right is left out (``results.believable``, #2830)."""
     names = {str(t).strip().upper() for t in (tickers or []) if str(t or "").strip()}
     if not names:
         return {}
@@ -781,7 +792,7 @@ def reported_quarters(tickers) -> dict[str, list[dict]] | None:
                        if r.get("ticker")), None)
         if newest:
             cik_of.setdefault(str(newest).upper(), cik)
-    return {t: by_cik[cik_of[t]] for t in names if cik_of.get(t) in by_cik}
+    return {t: rows for t in names if cik_of.get(t) in by_cik and (rows := results.believable(by_cik[cik_of[t]]))}
 
 
 #: Quarters of reported-EPS history a card shows (avo, 2 Dec 2026, the beat/miss mock).
@@ -791,12 +802,13 @@ BEAT_QUARTERS = 8
 def beat_history(ticker: str) -> list[dict]:
     """The company's newest ``BEAT_QUARTERS`` reported quarters from ``earnings_reported``, newest first:
     ``[{"period_end", "report_date", "eps_reported", "eps_estimate", "surprise_pct", "source"}]``. The surprise is the source's own
-    ratio; the EPS is usually the company's adjusted (non-GAAP) figure, never the SEC's. [] for an unknown ticker."""
+    ratio; the EPS is usually the company's adjusted (non-GAAP) figure, never the SEC's. ``doubt`` says why a quarter has no
+    estimate, and a result that cannot be right is left out (``results.believable``). [] for an unknown ticker."""
     rows = read.fundamental_companies([ticker])
     cik = next((r.get("cik") for r in rows if r.get("cik")), None)
     if cik is None:
         return []
-    got = sorted(read.earnings_reported(cik), key=lambda r: str(r.get("period_end")), reverse=True)
+    got = sorted(results.believable(read.earnings_reported(cik)), key=lambda r: str(r.get("period_end")), reverse=True)
     return [{"period_end": _iso(r.get("period_end")), "report_date": _iso(r.get("report_date")), "eps_reported": r.get("eps_reported"),
              "eps_estimate": r.get("eps_estimate"), "surprise_pct": r.get("surprise_pct"),
-             "source": r.get("source")} for r in got[:BEAT_QUARTERS]]
+             "source": r.get("source"), **({"doubt": r["doubt"]} if r.get("doubt") else {})} for r in got[:BEAT_QUARTERS]]

@@ -33,7 +33,8 @@ The loop calls ``Ingest.step(now)`` about once a second. Each step:
    by then. No chart is repeated within ``CHART_REPEAT_S`` for a fault's end. While its history farm is broken (2105) an empty chart says so; 2106, or an answer to a request, ends that
    and asks for every silent chart once more. The key goes when the ticker has been closed for ``RELEASE_S``.
 6. **Option flow** (#1684, ``flow.py``). One ticker's contracts, up to 80 lines, taken before the lists: while the
-   panel is open the list keeps its first rows live and the rest are named in ``not_live``. No hold after it closes.
+   panel is open the list keeps its first rows live and the rest are named in ``not_live``. No hold after it closes. An
+   index takes one line more, for its late price (``flow.index``); that price reaches the flow alone.
 7. **Price alerts** (#1238 step 17, ``alerts.py``). The armed tickers hold a line while New York trades, before anything a
    screen wants, and the option flow leaves them room. A fault of the alerts is printed and never stops a price.
 8. **Heartbeat.** ``feed.heartbeat`` = now. Stale comes from the feed, never from a quiet symbol (A8): see
@@ -84,6 +85,8 @@ class Source(Protocol):
     def unsubscribe_bars(self, sym: str) -> None: ...
     def subscribe_option(self, contract) -> None: ...
     def unsubscribe_option(self, con_id: int) -> None: ...
+    def subscribe_late(self, sym: str) -> None: ...
+    def unsubscribe_late(self, sym: str) -> None: ...
     def poll(self) -> list[tuple]: ...
 
 
@@ -104,6 +107,7 @@ class Ingest:
         self.alerts = alerts                   # an alerts.PriceAlerts; not imported here either
         self.alerts_faults: set[str] = set()
         self.options: dict[int, object] = {}   # contract id -> the contract on a line
+        self.late: str | None = None           # the index whose late price is on a line
         self.seen: dict[str, float] = {}       # symbol -> the last read that named it
         self.order: list[str] = []
         self.next_read = 0.0
@@ -150,6 +154,7 @@ class Ingest:
         self.subscribed.clear()
         self.charting.clear()
         self.options.clear()
+        self.late = None
         if self.flow is not None:
             self.flow.new_session()
         self.faults.clear()
@@ -198,6 +203,8 @@ class Ingest:
     def _ask_again(self, now: float) -> None:
         """Every line and chart once more on the same connection; the source replaces the request it holds."""
         self.asked_again = True
+        if self.late:                                  # first, as in ``_sync``
+            self.source.subscribe_late(self.late)
         for sym in sorted(self.subscribed):
             self.source.subscribe(sym)
         for sym in sorted(self.charting):
@@ -281,12 +288,18 @@ class Ingest:
         options = self.flow.choose(now, self.last, flow_room) if self.flow is not None else {}
         for con_id in sorted(self.options.keys() - options):
             self.source.unsubscribe_option(con_id)
-        room = MAX_LINES - len(charts) - len(options)
+        late = self.flow.index(now) if self.flow is not None else None
+        if self.late not in (None, late):
+            self.source.unsubscribe_late(self.late)
+        room = MAX_LINES - len(charts) - len(options) - (late is not None)
         keep, self.over_cap = asked[:room], asked[room:]
         for sym in sorted(self.subscribed.difference(keep)):
             self.source.unsubscribe(sym)
             self.quoted.pop(sym, None)
             self.last.pop(sym, None)     # back on a line later, its first quote is news to a client that polls since
+        if late not in (None, self.late):              # before the new lines, so IBKR answers none of them while it gives late prices
+            self.source.subscribe_late(late)
+        self.late = late
         for sym in keep:
             if sym not in self.subscribed:
                 self.source.subscribe(sym)
@@ -354,6 +367,14 @@ class Ingest:
                 self.flow.tick(con_id, fields)
                 if self.options_fault_at is not None and now - self.options_fault_at > SETTLE_S:
                     self.options_fault_at = None
+            elif kind == "late":
+                self.flow.late_price.update(ev[2])
+            elif kind == "late_error":
+                _, _sym, code, text = ev
+                if code == COMPETING:
+                    self._error(None, code, text, now)
+                elif code not in (DELAYED, PART_MISSING, *NOTICE_CODES):
+                    self.flow.refuse_index(f"{code} {text}", now)      # ``index`` gives the line back at the next step
             elif kind == "option_error":
                 _, con_id, code, text = ev
                 if code == COMPETING:
@@ -494,5 +515,5 @@ class Ingest:
         not_live = {**self.refused, **dict.fromkeys(self.over_cap, full)}
         self.r.hset(f"{self.p}:feed", mapping={
             "state": self.state, "since": self.since if self.since is not None else "",
-            "lines_used": len(self.subscribed) + len(self.charting) + len(self.options), "last_error": self.last_error,
+            "lines_used": len(self.subscribed) + len(self.charting) + len(self.options) + (self.late is not None), "last_error": self.last_error,
             "heartbeat": now, "not_live": json.dumps(not_live, sort_keys=True)})

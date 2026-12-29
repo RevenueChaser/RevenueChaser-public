@@ -13,7 +13,7 @@ from pathlib import Path
 from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.core.config import OUTPUT_DIR
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
-from revenuechaser.core import calendar, job_lock, ledger, v2_widget_parts
+from revenuechaser.core import board_record, calendar, job_lock, ledger, v2_widget_parts
 from . import board_alerts
 from .jobs import GAPS, JobMessage, run_id
 
@@ -244,6 +244,7 @@ def _calendar_event(item: dict, d: date, session: str) -> dict | None:
         "results_date": item.get("results_date", ""),      # an 8-K with results long before that filing (#2890)
         "day_state": item.get("day_state", ""),      # what the store says of a day that has come, and why (#2990)
         "day_note": item.get("day_note", ""),
+        "cik": item.get("cik"), "awaited_period": item.get("awaited_period"),      # which report this is (#3183)
     }
 
 
@@ -400,7 +401,7 @@ def run_earnings_range(uw=None, start: date | None = None, end: date | None = No
     except OSError as exc:
         raise RuntimeError(f"The page on the board could not be kept ({exc}), so nothing was written.") from exc
     export_html(cards, events, nrc, filename=str(EARNINGS_LATEST.relative_to(OUTPUT_DIR)),
-                filter_stats=pipeline._filter_stats, run_at=run_at)
+                filter_stats=pipeline._filter_stats, run_at=run_at, data_day=getattr(pipeline, "data_day", None))
     counts = _earnings_counts(len(tickers), len(cards), sources)
     if not cards:
         # E23: an empty table with a "done" job reads as a broken Fetch. Say why.
@@ -1075,6 +1076,7 @@ def run_asymmetric_growth(uw, refresh_universe: bool = False, no_fetch: bool = F
             header = None
         result = stored_result(header)
     else:
+        read_from = board_record.builds()
         result = run_asymmetric_growth_hunter(uw, refresh_universe=refresh_universe, no_fetch=False, run_id=run)
     _write_output("asymmetric_growth", json.dumps(result, ensure_ascii=False, default=str), "latest", ext="json")
     # The page and its cards (S7, K10 #383 C6a): the cards go to the gzip payload file next to the page.
@@ -1098,7 +1100,19 @@ def run_asymmetric_growth(uw, refresh_universe: bool = False, no_fetch: bool = F
         # two boards to run. A freeze *error* propagates, so the job shows it.
         from revenuechaser.module_asymmetric_growth import freeze as ag_freeze
         ag_freeze.freeze_result(result, run_id=run)
+        _record_day("ag_record", "Asymmetric Growth daily record", ticker_store.rows_from_cards(result["cards"]), result,
+                    ag_freeze.model_version(), read_from)
     return ASYMMETRIC_GROWTH_LATEST
+
+
+def _record_day(table: str, label: str, rows: list[dict] | None, payload: dict, rule_version: str, read_from: dict) -> None:
+    """The board's own figures of the session, in its own file (#3019). A refused day is a job note, like a freeze's."""
+    dropped = (payload.get("data_quality") or {}).get("dropped") or {}
+    failed = sum(int(n or 0) for n in (dropped.get("compute_error"), dropped.get("edgar_fetch_failed"),
+                                       (payload.get("summary") or {}).get("score_errors"),
+                                       *(s["count"] for s in payload.get("funnel_steps") or () if s.get("key") == "fetch_failed")))
+    board_record.write(table, label, rows or [], payload, failed=failed, rule_version=rule_version, read_from=read_from,
+                       run_id=_freeze_run_id())
 
 
 def _end_empty_fetch(payload: dict, no_fetch: bool) -> None:
@@ -1125,7 +1139,9 @@ def run_swing(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Pat
     from revenuechaser.module_swing_potential.report import render_swing_board
     from revenuechaser.module_swing_potential.v2_layout import layout as swing_layout
 
-    payload = run_scan(uw, refresh_universe=refresh_universe, no_fetch=no_fetch)
+    scored: dict = {}                     # the rows a Fetch stored, for the day's record
+    read_from = {} if no_fetch else board_record.builds()
+    payload = run_scan(uw, refresh_universe=refresh_universe, no_fetch=no_fetch, rows_sink=scored)
     save_payload(payload)
     html, data = render_swing_board(payload)
     view, rules = v2_split.split(data, payload.get(v2_split.RECLAIMS))   # v2's default view; v1's file stays whole
@@ -1136,6 +1152,8 @@ def run_swing(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Pat
         board_alerts.after_run("module_swing_potential", payload, (data or {}).get("rows"), _run_asof(payload))
         from revenuechaser.module_swing_potential import freeze as swing_freeze
         swing_freeze.freeze_payload(payload, run_id=_freeze_run_id())
+        _record_day("swing_record", "Swing daily record", scored.get("scores"), payload, swing_freeze.model_version(payload),
+                    read_from)
     _end_empty_fetch(payload, no_fetch)
     return SWING_LATEST
 
@@ -1178,7 +1196,9 @@ def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False)
     from revenuechaser.module_fundamentals.report import (render_fundamental_board, v2_head_part, v2_matrix_part,
                                                           v2_split)
 
-    payload = run_scan(uw, refresh_universe=refresh_universe, no_fetch=no_fetch)
+    scored: dict = {}                     # the rows a Fetch stored, for the day's record
+    read_from = {} if no_fetch else board_record.builds()
+    payload = run_scan(uw, refresh_universe=refresh_universe, no_fetch=no_fetch, rows_sink=scored)
     save_payload(payload)
     html, data = render_fundamental_board(payload)
     view, detail = v2_split(data)         # the v2 envelope's default view; the payload file keeps every key
@@ -1192,6 +1212,8 @@ def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False)
         fundamentals_freeze.freeze_payload(payload, run_id=_freeze_run_id())
         fundamentals_freeze.freeze_turnaround(payload, run_id=_freeze_run_id())     # #67, its own source
         fundamentals_freeze.freeze_long_term(payload, run_id=_freeze_run_id())      # #61, its own source
+        _record_day("fundamentals_record", "Fundamentals daily record", scored.get("scores"), payload,
+                    fundamentals_freeze.model_version(payload.get("setting_overrides")), read_from)
     _end_empty_fetch(payload, no_fetch)
     return FUNDAMENTALS_LATEST
 

@@ -8,6 +8,7 @@ import json
 from revenuechaser.rcdata import read
 from .composite import classify_bias
 from .financials import FILED_SINCE
+from .results import NO_FILING_NOTE
 from .shown import EPS_BASIS_BREAK, NO_RELEASE_TIME, OWN_REPORT_DAYS, eps_basis
 from revenuechaser.core.html_safe import ESC_JS, esc, script_json
 from revenuechaser.core import rotation_reference
@@ -322,7 +323,7 @@ tr:not(.sel) td.sticky-name{border-right:1px solid var(--border-subtle)}
 .bm{font-family:var(--mono);font-size:8px;line-height:14px;text-align:center;border-radius:2px;color:var(--text)}
 .bm-b{background:color-mix(in srgb,var(--bull) 35%,transparent)}.bm-m{background:color-mix(in srgb,var(--bear) 35%,transparent)}
 .bm-f{background:var(--border)}.bm-x{color:var(--text-3)}
-.bm-cut{box-shadow:-2px 0 0 var(--neutral)}
+.bm-cut{box-shadow:-2px 0 0 var(--neutral)}.bm-nf{outline:1px dashed var(--neutral);outline-offset:-1px}
 .bm-run{font-size:9px;color:var(--text-3);margin-left:4px}
 .bm-tag{font-size:8px;color:var(--neutral);border:1px solid var(--border);border-radius:3px;padding:0 3px;margin-left:4px}
 /* Score meter */
@@ -1312,7 +1313,7 @@ def _beat_miss_cell(card) -> str:
     +1 %, red below -1 %, grey between; the run of the newest same-colour quarters after it. The EPS is the company's
     reported (usually adjusted, non-GAAP) figure from ``earnings_reported``, never the SEC's -- so the cell says so.
     A line stands where the kind of EPS number changes (``shown.eps_basis``, #2777); the run stops there, and a cell of
-    another kind than the newest says so."""
+    another kind than the newest says so. A dashed edge marks a result without a filing near its day (``results``, #2830)."""
     hist = list(getattr(card, "beat_history", None) or [])
     if not hist:
         return '<span class="tw-na" title="No reported-EPS history">—</span>'
@@ -1325,13 +1326,17 @@ def _beat_miss_cell(card) -> str:
     for i in reversed(range(len(hist))):
         q = hist[i]
         v = q.get("surprise_pct")
-        tips = [f"{esc(str(q.get('period_end') or ''))}: {q.get('eps_reported')} vs {q.get('eps_estimate')} "
-                f"({esc(str(q.get('source') or ''))})"]
+        against = "" if q.get("doubt") else f" vs {q.get('eps_estimate')}"
+        tips = [f"{esc(str(q.get('period_end') or ''))}: {q.get('eps_reported')}{against} ({esc(str(q.get('source') or ''))})"]
+        if q.get("doubt"):
+            tips.append(esc(q["doubt"]))
+        if q.get("unfiled"):
+            tips.append(f"reported {esc(str(q.get('report_date') or ''))}: {NO_FILING_NOTE}")
         if kinds[i] != kinds[0]:
             tips.append("other EPS basis" + (" (Yahoo's number)" if kinds[i] == "yahoo" else ""))
         cut = " bm-cut" if i + 1 < len(hist) and kinds[i] != kinds[i + 1] else ""
         label = "—" if v is None else f"{v:+.0f}"
-        cells.append(f'<span class="bm {tone(v) or "bm-x"}{cut}" title="{"; ".join(tips)}">{label}</span>')
+        cells.append(f'<span class="bm {tone(v) or "bm-x"}{cut}{" bm-nf" if q.get("unfiled") else ""}" title="{"; ".join(tips)}">{label}</span>')
     run, kind = 0, tone(hist[0].get("surprise_pct"))
     for q, basis in zip(hist, kinds):
         if kind is None or basis != kinds[0] or tone(q.get("surprise_pct")) != kind:
@@ -1794,7 +1799,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     h += '<h3 style="color:#58a6ff;font-size:13px;margin:20px 0 8px">Active Scoring Rules — Composite Inputs</h3>'
     h += '<table style="font-size:11px"><tr><th>Rule</th><th>Role</th><th>What It Scores</th><th>Data Source</th></tr>'
     rule_rows = [
-        ("R1 · Drivers", "reserved 0%", "30-day change of the EPS estimate before the report; shown, no vote", "yfinance EPS trend (stored); none once the report is out"),
+        ("R1 · Drivers", "reserved 0%", "30-day change of the EPS estimate before the report; shown, no vote", "yfinance EPS trend (stored); none once the report is out or where it is of another quarter"),
         ("R2 · EPS surprise history", "logged (0%)", "Recency-weighted EPS surprise + median; recorded, no vote until the forward record shows an edge (#1980)", "earnings_reported (EPS vs consensus)"),
         ("R3 · Financials", "no vote (0%)", "GAAP operating margin + opex/franchise tag; no vote until a forward test shows an edge", "SEC statements filed before the report day (stored); without them the drawer says why"),
         ("R4 · Volatility", "vehicle 0%", "Expected-move box, volume-book GEX regime, last-4 straddle", "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; a name the nightly option chain does not hold has none"),
@@ -1882,7 +1887,9 @@ def _kit_themes() -> dict:
 
 
 def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: dict = None, filename: str = None, filter_stats: dict = None,
-                provider_health: dict | None = None, notice: str | None = None, run_at: float | None = None) -> Path:
+                provider_health: dict | None = None, notice: str | None = None, run_at: float | None = None, data_day: str | None = None) -> Path:
+    """``run_at`` is the run's own time, ``data_day`` the newest session (ISO) of the closes it read: the page's stamp is the first, what
+    v2 calls its as-of is the second (#3033)."""
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     path = OUTPUT_DIR / (filename or f"earnings/revenue_chaser_{ts}.html")
 
@@ -2207,7 +2214,7 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
     <div class="header">
       <div><h1>REVENUECHASER — Earnings Radar</h1>
         <div class="sub">{len(cards)} events · {bulls} bullish · {bears} bearish · {neut} neutral · {wl_count} watchlist</div></div>
-      <div class="sync">Last sync: {last_sync}</div>
+      <div class="sync"{f' data-asof="{esc(data_day)}" title="Prices to {esc(data_day)}"' if data_day else ""}>Last sync: {last_sync}</div>
     </div>
     {provider_health_html(provider_health)}
     {notice_html(notice)}
