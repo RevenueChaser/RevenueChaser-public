@@ -53,8 +53,10 @@ describe("v1's numbers", () => {
   const EXPIRIES = d.expiries.map((e, i) => [e.date, i] as const);
   it.each(EXPIRIES)('the figures, quantiles and Greeks of %s (%i) (IP4, IP7)', (_, i) => {
     const e = d.expiries[i];
-    // v1's codes (`P(S<spot)`) are words here, so the labels differ; the values are the same, in the same order.
+    // v1's codes (`P(S<spot)`) are words here, so the labels differ; the values are the same, in the same order,
+    // and so is the line under each but `vs spot`, which is said in words.
     expect(figures(e, d.spot).map((f) => f.value)).toEqual([...old.kpis(e).matchAll(/class="v [^>]*>([^<]*)</g)].map((m) => words(m[1])));
+    expect(figures(e, d.spot).map((f) => f.line.replace('from the share price', 'vs spot'))).toEqual([...old.kpis(e).matchAll(/font-weight:400">([^<]*)</g)].map((m) => words(m[1])));
     const note = unreliable(e);
     expect(text([...quantiles(e), ...(note === null ? [] : [[note]])])).toBe(words(old.quantTable(e)));
     expect(text(greeks(e) ?? [['No ATM Greeks.']])).toBe(words(old.greeksTable(e)));

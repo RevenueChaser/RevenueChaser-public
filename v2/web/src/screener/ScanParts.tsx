@@ -42,7 +42,7 @@ export function ScanStrip({ tiles, regime, lines, ready }: {
             ))}
           </details>
         ) : (
-          <span className="rc-scan-note" data-rc="all-good">
+          <span className="rc-scan-note" data-rc="all-good" title={ALL_GOOD_TEXT}>
             {ALL_GOOD_TEXT}
           </span>
         ))}

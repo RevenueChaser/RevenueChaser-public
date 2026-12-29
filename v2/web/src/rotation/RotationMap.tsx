@@ -186,7 +186,7 @@ function Trace({ path, name, f, on, dim, chosen, trail, onPress, onOver, say, on
       ))}
       {at.slice(0, -1).map((p) => {
         const old = faded(last - p.i);
-        return <circle key={p.week} cx={p.x} cy={p.y} r={trail ? old.r : on ? 3.5 : 2.2} opacity={trail ? old.opacity : on ? 0.9 : 0.5} onPointerMove={say(path.stops?.[p.i])} onPointerLeave={onLeave} />;
+        return <circle key={p.week} cx={p.x} cy={p.y} r={trail ? old.r : on ? 3.5 : 2.2} opacity={trail ? old.opacity : on ? 0.9 : 0.5} onPointerMove={say(path.stops?.[p.i] ?? [`${path.ticker}, week of ${plainDays(p.week)}`])} onPointerLeave={onLeave} />;
       })}
       {on && at.slice(0, -1).map((p, i) => said[i] && <text key={p.week} className="rc-ro-week" x={p.x + 6} y={p.y - 5}>{plainDays(p.week).slice(0, -5)}</text>)}
       {trail && before !== undefined && <path className="rc-ro-arrow" d="M9 -4L17 0L9 4Z" transform={`translate(${head.x} ${head.y}) rotate(${heading})`} />}

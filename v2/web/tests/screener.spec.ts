@@ -230,7 +230,7 @@ test('beside the open detail rail some columns step aside and no figure of the o
   await expect(head).toContainText('Period');
 
   await page.getByText(/^Turnaround \d/).first().click();
-  await expect(head).toContainText('FCF turns +');
+  await expect(head).toContainText('FCF turns positive');
   await page.locator('.rc-tr[data-clickable="true"]').first().click();
   for (const gone of ['Sector', 'FCF turns positive', 'Margin +3 pts', 'Rule of 40 +10']) await expect(head).not.toContainText(gone);
   await expect(head).toContainText('Rule of 40 change');

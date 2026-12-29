@@ -27,7 +27,7 @@ function text(body: TableBody, id: string, key: string): string {
 }
 
 describe('v1 formatters', () => {
-  it('usd: B with two decimals, M and K with one, whole dollars below, no T', () => {
+  it('usd: T and B with two decimals, M and K with one, whole dollars below', () => {
     expect([usd(4.43e12), usd(9.9999e11), usd(-1.2e12, '€')]).toEqual(['$4.43T', '$999.99B', '-€1.20T']);
     expect(usd(8.31e10)).toBe('$83.10B');
     expect(usd(-2.5e6)).toBe('-$2.5M');
@@ -229,9 +229,9 @@ describe('the Flags column (FU5): v1 card badges in one cell', () => {
 
   it('puts the first badge on the cell and the rest under it, each in full in the title', () => {
     const x = cells({ distorted: true, corporate_event: event, audit });
-    expect([x.flags, x._flags]).toEqual(['Distorted', 'New auditor +3']);
+    expect([x.flags, x._flags]).toEqual(['Distorted', 'Auditor change +3']);
     expect(String(x['title.flags']).split('\n')).toHaveLength(3);
-    expect(x['title.flags']).toContain('New auditor (8-K 4.01) · CEO/CFO change (8-K 5.02) 2 Nov 2026');
+    expect(x['title.flags']).toContain('Auditor change (8-K 4.01) · CEO/CFO change (8-K 5.02) 2 Nov 2026');
     expect(cellTone(FLAGS_COLUMN, { id: 'X', cells: x })).toBe('amber');
   });
 

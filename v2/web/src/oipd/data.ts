@@ -46,8 +46,10 @@ export const pct = (x: number | null | undefined) => (x == null ? MISSING : `${(
 export const num = (x: number | null | undefined, d = 2) => (x == null ? MISSING : Number(x).toFixed(d));
 
 /** The server's sentences as a reader writes them: `2026-12-22` is `22 Dec 2026`, `OI` open interest, `EOD` the close. */
-const said = (text: string): string => plainDays(text).replace(/\bOI\b/g, 'open interest').replace(/ EOD$/, ', at the close');
-export const plain = <T,>(d: T): T => wordsOf(d, ['ticker', 'asof', 'generated_at', 'date', 'key', 'universe', 'filters'], said);
+const said = (text: string): string => plainDays(text).replace(/ EOD$/, ', at the close');
+const saidOi = (text: string): string => said(text).replace(/\bOI\b/g, 'open interest');
+/** On the page of the company OI (O-I Glass) the letters are its name and stay. */
+export const plain = <T,>(d: T): T => wordsOf(d, ['ticker', 'asof', 'generated_at', 'date', 'key', 'universe', 'filters'], (d as { ticker?: unknown }).ticker === 'OI' ? said : saidOi);
 
 /** v1 `kpis`, its codes in words. A chance is neither good nor bad, so only the two moves carry a colour; the numbers of a
  * flagged density carry none: they are not to be relied on. */

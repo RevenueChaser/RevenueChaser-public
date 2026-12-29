@@ -134,7 +134,7 @@ describe('the rows', () => {
   });
 
   it('print the points out of the rules counted, the tier, the price and the runway as v1', () => {
-    expect(['total_points', 'tier', 'price', 'market_cap', 'runway_years', 'growth'].map((k) => cell('NWND', k))).toEqual(['8/8', 'Balanced', '$181.23', '$412.50B', 'self-funded', 'G 3/3']);
+    expect(['total_points', 'tier', 'price', 'market_cap', 'runway_years', 'growth'].map((k) => cell('NWND', k))).toEqual(['8/8', 'Balanced', '$181.23', '$412.50B', 'self-funded', '3/3']);
     expect(['tier', 'runway_years', 'momentum'].map((k) => cell('CNTS', k))).toEqual(['Strong', '6.4y', '1/3']);
     expect(['tier', 'price', 'fcf', 'runway_years'].map((k) => cell('GRPH', k))).toEqual(['—', '—', '—', '—']);
   });
@@ -179,7 +179,7 @@ describe('the strip and the fold', () => {
   });
 
   it("says the QA line in v1's words, and nothing on a clean run", () => {
-    expect(problems(HEAD)).toEqual(['2 names could not be scored on this scan.']);
+    expect(problems(HEAD)).toEqual(['2 names could not be scored on this scan. The run\'s log says why.']);
     expect(problems({ ...HEAD, summary: {} })).toEqual([]);
     expect(problems({ ...HEAD, summary: {}, provider_health: { provider: 'yfinance', failed: 1, calls: 3 } })[0]).toContain('Data incomplete. 1 of 3 Yahoo Finance calls failed');
   });

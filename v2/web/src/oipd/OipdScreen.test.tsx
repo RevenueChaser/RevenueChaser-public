@@ -108,6 +108,8 @@ it('days and short codes are written out; the ids stay', () => {
   expect(plain({ date: '2026-12-31', sync: 'Tuesday, December 22, 2026 EOD', line: 'OI as of 2026-12-22', asof: '2026-12-22' })).toEqual(
     { date: '2026-12-31', sync: 'Tuesday, December 22, 2026, at the close', line: 'open interest as of 22 Dec 2026', asof: '2026-12-22' },
   );
+  // The company OI keeps its name.
+  expect(plain({ ticker: 'OI', sub: 'where OI can be on 2026-12-31' }).sub).toBe('where OI can be on 31 Dec 2026');
 });
 
 it('an expiry whose 5% or 95% point lies outside its quoted strikes says which end (#2773)', async () => {

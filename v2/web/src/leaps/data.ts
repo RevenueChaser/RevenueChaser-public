@@ -265,7 +265,7 @@ export function tableRow(l: Listed, r: Contract | Name | Print, i: number, d: Se
   }
   const c = r as Contract;
   const matched = c.st === 'matched';
-  const move = matched && c.chg !== null ? signed(c.chg) : c.st === 'pending' ? (hasPremium(d) ? 'next morning' : 'next evening') : 'not read';
+  const move = matched && c.chg !== null ? signed(c.chg) : c.st === 'pending' ? (hasPremium(d) ? 'next morning' : 'next evening') : c.st === 'stale' ? 'stale' : 'not read';
   return row(c.sym, {
     con: c.con, prem: c.prem, share: c.share, vol: c.vol, oi: matched && c.next !== null ? c.next : c.oi, move: move === '' ? null : move, chg: c.chg,
     ask: c.ask, bid: c.bid, multi: c.multi, 'title.oi': `Open interest before: ${int(c.oi)}`, 'title.share': whyOf(c, d.source)?.long ?? null,

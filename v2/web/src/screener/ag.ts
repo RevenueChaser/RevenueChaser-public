@@ -433,7 +433,7 @@ export function problems(head: Payload | null): string[] {
   const errors = int(s.score_errors);
   return [
     ...(health === null ? [] : [health]),
-    ...(errors ? [`${errors} ${errors === 1 ? 'name' : 'names'} could not be scored on this scan.`] : []),
+    ...(errors ? [`${errors} ${errors === 1 ? 'name' : 'names'} could not be scored on this scan. The run's log says why.`] : []),
   ];
 }
 

@@ -249,7 +249,7 @@ export function statementsLine(c: Obj): string | null {
 const AUDIT_LABEL: Record<string, string> = { restatement: 'Restatement', late_filing: 'Late filing', officer_change: 'CEO/CFO change' };
 /** The 8-K items the scan reads (`config.CORPORATE_EVENT_ITEMS`), in words. */
 export const EVENT_WORDS: Record<string, string> = {
-  '2.01': 'Deal closed', '2.06': 'Write-down', '3.01': 'Listing warning', '4.01': 'New auditor', '4.02': 'Restatement', '5.01': 'New owner', '5.02': 'CEO/CFO change',
+  '2.01': 'Deal closed', '2.06': 'Write-down', '3.01': 'Listing warning', '4.01': 'Auditor change', '4.02': 'Restatement', '5.01': 'New owner', '5.02': 'CEO/CFO change',
 };
 export const EVENT_TITLE = 'Corporate event: an 8-K item that breaks the comparability of the fundamentals';
 export const AUDIT_TITLE = 'Audit Analytics; the feed runs about two months behind';

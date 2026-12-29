@@ -248,7 +248,7 @@ export function ScreenToolbar({ name, state, count, scope, onAction, off = {}, o
         {state}
       </Badge>
       <span className="rc-toolbar-count">{count} items</span>
-      <span className="rc-toolbar-scope">{scope}</span>
+      <span className="rc-toolbar-scope" title={scope}>{scope}</span>
       <span className="rc-toolbar-spacer" />
       {TOOLBAR_ACTIONS.map((action) => {
         if (action === 'COMPACT') return <DensitySlider key={action} />;
