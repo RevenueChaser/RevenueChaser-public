@@ -1501,7 +1501,11 @@ def _not_a_part(terms: list[dict], out: dict[str, dict], index: _Index) -> list[
 
     A converted line and one the filer restated in USD since are no sum either (#2840): NBIS's 2023 noncurrent line is
     the 642 m of its RUB report, and its current line the 7 m of the USD report that restated the year without Yandex.
-    CP's USD commercial paper beside its CAD debt is one, and so is DEO's 2022 debt, which only changed currency."""
+    CP's USD commercial paper beside its CAD debt is one, and so is DEO's 2022 debt, which only changed currency.
+
+    A ``LongTermDebt`` whose own report states a current portion of 0 and a larger ``DebtCurrent`` holds none of the
+    latter, so the two are added (#2733): CTVA 30 Sep 2026, 3,458 m + 3,988 m, each in its half of the sheet's
+    liabilities; Vylor the same day. Of 5,280 companies these two sheets have that shape (29 Dec 2026)."""
     total, end = sum(r["value"] for r in terms), max(r["period_end"] for r in terms)
     # shortcut: the first values may come from different reports, compare line by line when a live sheet needs it (#2733).
     first, filed = sum(r.get("first_value", r["value"]) for r in terms), max(r["filed"] for r in terms)
@@ -1513,6 +1517,11 @@ def _not_a_part(terms: list[dict], out: dict[str, dict], index: _Index) -> list[
         return line["value"] > max(total, first if line["filed"] < filed else 0, 0) * PART_OF_DEBT
     if above(COMBINED_DEBT):
         return _not_a_part([out[COMBINED_DEBT]], out, index)
+    now, portion = out.get("debt_current"), out.get("lt_debt_current")
+    if (len(terms) == 1 and terms[0]["field"] == "lt_debt_total" and total > 0 and above("debt_current")
+            and portion and portion["value"] == 0 and portion["period_end"] == end
+            and terms[0]["accn"] == now["accn"] == portion["accn"]):
+        return _not_a_part([terms[0], now], out, index)
     # A zero line is the same in every currency.
     bases = {index.basis.get((r["accn"], r["period_end"], r["value"])) for r in terms if r["value"]}
     return [] if total < 0 or bases >= {"converted", "restated"} or any(above(f) for f in PROOF_LINES) else terms

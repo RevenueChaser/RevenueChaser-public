@@ -10,7 +10,9 @@ Notes:
 from __future__ import annotations
 
 import bisect
+import collections
 import functools
+import itertools
 import json
 import logging
 import threading
@@ -911,9 +913,15 @@ def _adjoining(span: tuple[str, str], count: int, spans) -> list[list[tuple[str,
     return [row for row in rows if row[-1][1] == span[1]]
 
 
+_FAR_OFF = 0.1          # a later figure this far from the 10-Q's needs more than its own word (#3140)
+_TIMES_OFF = 5          # and one this many times larger or smaller may not break the last quarter
+_MOVED_WITH = 0.1       # a longer period restated by this part of the quarter's change moved with it
+
+
 def _corrections(reported: dict[tuple[str, str], tuple], notes: dict[tuple[str, str], list[tuple]],
                  cumulative: dict[tuple[str, str], set[float]], latest: dict[tuple[str, str], tuple],
-                 repeated: dict[tuple[str, str], bool], amended: set[str]) -> dict[tuple[str, str], tuple]:
+                 repeated: dict[tuple[str, str], bool], amended: set[str],
+                 longer: dict[tuple[str, str], dict[float, set[str]]]) -> dict[tuple[str, str], tuple]:
     """The later filing's fact per span whose value takes the place of the one a 10-Q reported (#3140).
 
     The four quarters of a fiscal year decide where all are filed: the later figures (the newest of ``notes``, which are
@@ -922,9 +930,9 @@ def _corrections(reported: dict[tuple[str, str], tuple], notes: dict[tuple[str, 
     the later figures are no further from it than the reported ones.
     Where both add up the later figures are taken together, unless one of them is doubtful or replaces a figure that two
     10-Qs gave (``repeated``; NewHydrogen's 10-K of 2023 mistypes two quarters and still adds up). Where a quarter is
-    missing each is taken unless it is doubtful: the reported one written less well, a longer period's figure under a
-    quarter's dates (LiveWire, September 2022; LabCorp, March 2014), or one of an 8-K/A (``amended``), which can hold the
-    statements of a company it bought (Neuronetics, September 2023).
+    missing each is taken unless it is far off and nothing speaks for it (``believed``), or doubtful: the reported one
+    written less well, a longer period's figure under a quarter's dates (LiveWire, September 2022; LabCorp, March 2014),
+    or one of an 8-K/A (``amended``), which can hold the statements of a company it bought (Neuronetics, September 2023).
 
     Where neither set is the year as it stands, the notes of one filing can be, the newest such filing first: a 10-Q has
     replaced one of its quarters since (Gilead, 2011), or a later filing has mistagged one (Itron, 2014). They are taken
@@ -951,7 +959,10 @@ def _corrections(reported: dict[tuple[str, str], tuple], notes: dict[tuple[str, 
     def doubtful(span: tuple[str, str], note: tuple) -> bool:
         return (_worse_copy(reported[span][1], note[1], units.get(note[0][2], 1.0))
                 or note[1] and any(note[1] in values for (start, end), values in cumulative.items()
-                                   if end == span[1] or start <= span[0] and span[1] <= end))
+                                   if end == span[1] or start <= span[0] and span[1] <= end)
+                # TIC Solutions' 10-K puts the five months to December 2024 under the two to September as well.
+                or note[1] and any(note[0][2] in values.get(note[1], ()) for (start, end), values in longer.items()
+                                   if end > span[1] and abs(_span_days(start, span[0]) or 0) <= 3))
 
     def changes(source: dict, row: list) -> dict:
         return {k: source[k] for k in row if k in source and corrects(k, source[k])}
@@ -996,8 +1007,49 @@ def _corrections(reported: dict[tuple[str, str], tuple], notes: dict[tuple[str, 
             if fresh and (not settled & set(row) or adds_up({**kept, **fresh}, row, now)):
                 taken = {**kept, **fresh}
                 settled |= set(row)
+
+    def restated(span: tuple[str, str], by: float) -> bool:
+        return any(abs(a - b) >= _MOVED_WITH * abs(by) for (start, end), values in longer.items()
+                   if start <= span[0] and span[1] <= end for a, b in itertools.combinations(values, 2))
+
+    def twice(span: tuple[str, str]) -> bool:
+        """Two 10-Qs gave the figure; the second can date the quarter's first day a day off (Independent Bank, 2013)."""
+        return repeated.get(span, False) or any(
+            k != span and k[1] == span[1] and abs(_span_days(k[0], span[0]) or 0) <= 10
+            and v[0][0] == 2 and _equal(v[1], reported[span][1]) for k, v in reported.items())
+
+    def breaks_the_last_quarter(span: tuple[str, str]) -> bool:
+        """The later figures leave a last quarter, the year less the three filed ones, further from the others."""
+        for year in cumulative:
+            if _months_of(_span_days(*year)) == 12 and year[0] <= span[0] and span[1] <= year[1]:
+                row = {k[1]: k for k in reported if year[0] <= k[0] and k[1] <= year[1]}.values()
+                if len(row) == 3 and year[1] not in {k[1] for k in row}:
+                    old, new = [reported[k][1] for k in row], [newest.get(k, reported[k])[1] for k in row]
+                    old, new = ([*q, latest[year][1] - sum(q)] for q in (old, new))
+                    return max(new) - min(new) > max(old) - min(old)
+        return False
+
+    def believed(span: tuple[str, str], note: tuple) -> bool:
+        """A sentence of a later 10-K can hold another figure under the quarter's dates (LabCorp, March 2014: 904 m for
+        203 m), and without a fourth quarter no year speaks against it. So one more than a tenth off is taken where a
+        longer period was restated with it; else only where no two 10-Qs gave the old one. One several times off may not
+        break the last quarter either (Albany 2017: 15.8 m for 152.4 m), and a 10-Q filed since it first came has the
+        last word (Darling's 10-Ks for 2014 and 2015 both say 14.9 m, the 10-Q between them 775.2 m)."""
+        rank, old, _ = reported[span]
+        new = note[1]
+        if abs(new - old) <= _FAR_OFF * abs(old):
+            return True
+        far = max(abs(old), abs(new)) > _TIMES_OFF * min(abs(old), abs(new))
+        if far and any(n[1] == new and n[0][1] < rank[1] for n in notes[span]) or abs(new + old) <= _FAR_OFF * abs(old):
+            return False        # the second: a lost minus sign (Cyclacel, September 2021: 0.934 m for -0.998 m)
+        return restated(span, new - old) or not twice(span) and not (far and breaks_the_last_quarter(span))
+
     untested = {k: note for k, note in newest.items()
                 if k not in tested and note[0][2] not in amended and not doubtful(k, note)}
+    stand = {k for k, note in untested.items() if believed(k, note)}
+    # A report's table of quarters is taken whole: Post Holdings' 10-K of 2026 moves two by 6 m and one by 19 m.
+    tables = collections.Counter(untested[k][0][2] for k in stand)
+    untested = {k: note for k, note in untested.items() if k in stand or tables[note[0][2]] >= 2}
     return {**untested, **taken}
 
 
@@ -1020,13 +1072,18 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
     cumulative: dict[tuple[str, str], set[float]] = {}      # every value of a 6 / 9 / 12 month span
     said: dict[tuple[str, str], dict[float, set[str]]] = {}     # the 10-Qs behind each value of a quarter
     amended: set[str] = set()       # the 8-K/As with a quarter
+    longer: dict[tuple[str, str], dict[float, set[str]]] = {}   # the reports behind each value of any longer span
     for f in units:
         start, end = f.get("start") or "", f.get("end") or ""
         val = to_float(f.get("val"))
         if not start or not end or val is None:
             continue
         days = _span_days(start, end)
-        if days is None or _months_of(days) is None:
+        if days is None:
+            continue
+        if days > _QUARTER_DAYS[1] and "14A" not in (f.get("form") or "") and "14C" not in (f.get("form") or ""):
+            longer.setdefault((start, end), {}).setdefault(val, set()).add(f.get("accn") or "")
+        if _months_of(days) is None:
             continue
         months = _months_of(days)
         if months == 12 and (f.get("form") or "").startswith("10-Q"):
@@ -1056,7 +1113,7 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
     quarters = {k: v for k, v in latest.items() if _months_of(v[2]) == 3}
     corrected = _corrections(quarters, {k: sorted(v, key=lambda note: note[0][1:]) for k, v in noted.items()}, cumulative,
                              latest, {k: len(said.get(k, {}).get(quarters[k][1], ())) > 1 for k in noted},
-                             amended)
+                             amended, longer)
     facts = [{"start": s, "end": e, "val": v, "q": r[0] > 0, "filed": r[1], "accn": r[2], "months": _months_of(d)}
              for (s, e), (r, v, d) in latest.items()]
 

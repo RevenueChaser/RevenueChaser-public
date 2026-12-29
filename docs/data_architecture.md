@@ -2170,7 +2170,8 @@ tagged above 0 (SWBI), and is read beside no other line. Neither is read beside 
 gave with them.
 A total that another debt line of the same balance sheet exceeds by more than 10 % is only a part (#2658): the filer's
 own `DebtLongtermAndShorttermCombinedAmount` is then the total (GS), and beside a larger `NotesAndLoansPayable`,
-`UnsecuredDebt` or `DebtCurrent` it stays unknown (DE). A quarter's second-pass total gives way to the yearly
+`UnsecuredDebt` or `DebtCurrent` it stays unknown (DE), unless the report of that `LongTermDebt` and `DebtCurrent` gives a
+current portion of 0: then the two are added (CTVA, #2733). A quarter's second-pass total gives way to the yearly
 balance sheet (#2857): on the same day it is the year's where that is larger, and it is unknown when the newest yearly total of the last 400
 days is at least twice as large (ORCL's one note issue). An IFRS filer's `Borrowings` holds its short-term ones, so the
 larger of the two is served, never the sum (#2853). A line the pick left out (an IFRS filer's bonds or current portion)
