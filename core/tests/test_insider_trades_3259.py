@@ -55,6 +55,22 @@ def test_a_trade_two_filings_tell_counts_once_and_two_holders_stay_two(trades):
     assert len(trades(_tx("1", accession="a"), _tx("2", accession="b"))) == 2
 
 
+def test_a_corrected_filing_takes_the_place_of_the_first_one(trades):
+    first = {"accession": "a", "filed": date(2026, 12, 2)}
+    fix = {"accession": "b", "filed": date(2026, 12, 9), "form": "4/A"}
+    def told(*lines):
+        return [(r["shares"], r["value"]) for r in trades(*lines)]
+    assert told(_tx(after=2000.0, **fix), _tx(**first)) == [(100.0, 1000.0)]                      # the shares held after
+    assert told(_tx(price=11.0, **fix), _tx(**first)) == [(100.0, 1100.0)]                        # the price
+    assert told(_tx(shares=90.0, **fix), _tx(**first)) == [(90.0, 900.0)]                         # the shares
+    assert told(_tx(shares=7.0, after=1007.0, **fix), _tx(**first)) == [(107.0, 1070.0)]          # a fill the first one forgot
+    assert told(_tx(shares=90.0, **{**fix, "form": "4"}), _tx(**first)) == [(190.0, 1900.0)]      # not a correction
+    two = [_tx(after=900.0, **first), _tx(after=800.0, **first)]
+    assert told(_tx(after=700.0, **fix), _tx(after=900.0, **fix), *two) == [(200.0, 2000.0)]      # both fills told again, one changed
+    assert trades(_tx(code="S", aff10b5one=True, **fix), _tx(code="S", **first))[0]["notes"] == ["10b5-1 plan"]
+    assert trades(_tx("2", is_ten_pct=True, **fix), _tx("1", **first))[0]["name"] == "Owner 1"    # under who filed it first
+
+
 def test_a_plan_sale_and_a_preferred_share_are_said(trades):
     plan, pref = trades(_tx("1", code="S", aff10b5one=True), _tx("2", security_title="Series A Preferred Stock"))
     if plan["side"] is None:
@@ -69,6 +85,12 @@ def test_a_price_that_cannot_be_right_keeps_the_trade_without_its_value(trades):
     assert (row["shares"], row["price"], row["value"], row["notes"]) == (100.0, None, None, ["price in the filing cannot be right"])
     assert trades(_tx(code="M", price=1000.0))[0]["value"] == 100_000.0             # an exercise price is no market price
     assert trades(_tx(price=1.0), kind="adr")[0]["price"] == 1.0                    # a receipt can stand for many shares
+
+
+def test_a_price_with_no_close_to_check_it_against_says_so(trades):
+    (row,) = trades(_tx(day=date(2026, 11, 2), price=2_270_000.0))
+    assert row["notes"] == [ownership.PRICE_UNCHECKED] and row["value"] == 227_000_000.0
+    assert trades(_tx(day=date(2026, 11, 2), code="A"))[0]["notes"] == []
 
 
 def test_a_trade_without_a_price_has_no_value_and_never_zero(trades):
@@ -106,3 +128,7 @@ def test_each_share_class_is_told_apart_and_checked_against_its_own_price(trades
     assert got == {("Owner 1", "Class A"): 750.0, ("Owner 1", "Class B"): 0.5, ("Owner 3",): 0.5,
                    ("Owner 2", "Class B", "price in the filing cannot be right"): None}
     assert asked == [["AAA", "AAB"]]
+    lines[:] = [_tx(security_title="Series A Common Stock"), _tx(price=20.0, after=2.0, security_title="Series C Common Stock")]
+    assert {r["notes"][0]: r["shares"] for r in ownership.insider_trades("AAB", TODAY)} == {"Series A": 100.0, "Series C": 100.0}
+    ownership.insider_trades("AAN", TODAY)
+    assert asked[-1] == ["AAA", "AAB", "AAN"]            # a note's page lists the trades in the shares, and checks them there
