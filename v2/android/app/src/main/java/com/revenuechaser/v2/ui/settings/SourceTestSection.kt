@@ -115,7 +115,7 @@ private fun KindCard(k: SourceKind) {
             k.sources.forEach { SourceLine(it) }
             if (k.candidates.isNotEmpty()) {
                 HorizontalDivider(color = c.border)
-                Dim("Candidate, not tested: ${k.candidates.joinToString(", ")}")
+                Dim("Candidate, not in this test: ${k.candidates.joinToString(", ")}")
             }
         }
     }

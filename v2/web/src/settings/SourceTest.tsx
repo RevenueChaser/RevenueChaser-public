@@ -93,7 +93,7 @@ function KindRow({ k }: { k: Kind }) {
           <span>Source</span><span>Role</span><span>Fetched</span><span>Same answer</span><span className="rc-st-num">Has</span><span /><span />
         </div>
         {k.sources.map((s) => <SourceLine key={s.name} s={s} />)}
-        {k.candidates.length > 0 && <p className="rc-st-cands"><span>{k.candidates.join(', ')}</span><span>Candidate, not tested</span></p>}
+        {k.candidates.length > 0 && <p className="rc-st-cands"><span>{k.candidates.join(', ')}</span><span>Candidate, not in this test</span></p>}
       </div>
     </details>
   );
