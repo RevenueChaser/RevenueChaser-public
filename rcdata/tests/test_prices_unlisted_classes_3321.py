@@ -332,7 +332,7 @@ def test_a_stored_count_that_is_already_the_whole_companys_gets_nothing_added(li
     """Flagstar's stored count is 1.245 bn; the last one's listed shares grew past both classes since the cover (GoPro). ProKidney's source gives both classes together; a small class cannot be
     told from the shares issued since the cover, and counts."""
     _shares_and_floats()
-    _cover("910073", "0000910073-26-000011", [(A, "FLG", listed, True, None, None), (B, None, unlisted, False, 1.0, "total")],
+    _cover("910073", "0000910073-26-000011", [(A, None, listed, True, None, None), (B, None, unlisted, False, 1.0, "total")],
            as_of=date(2026, 8, 2))
     _build()
     got = _caps(FLG)[DAYS[1]]["unlisted_market_cap"]
