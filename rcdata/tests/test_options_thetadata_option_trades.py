@@ -27,8 +27,8 @@ HEAD = ("symbol,expiration,strike,right,trade_timestamp,quote_timestamp,sequence
 
 
 def _trade(root: str, at: str, seq: int, condition: int, size: int, price: str, bid="1.10", ask="1.20",
-           right="CALL") -> str:
-    return (f'"{root}","2027-01-15",100.000,"{right}",2026-12-09T{at},2026-12-09T{at},{seq},255,255,255,255,{condition},'
+           right="CALL", quote="00:00:00.000") -> str:
+    return (f'"{root}","2027-01-15",100.000,"{right}",2026-12-09T{at},2026-12-09T{quote},{seq},255,255,255,255,{condition},'
             f"{size},5,{price},1,5,{bid},50,1,5,{ask},50\n")
 
 
@@ -203,6 +203,13 @@ def test_a_session_is_asked_from_six_the_next_morning(monkeypatch, now, newest):
         _run_nothing(*_handler({"AAA": AAA, **SPX}))
 
 
+def test_an_answer_with_the_same_days_quotes_is_not_kept():
+    at = "10:00:00.000"
+    same_day = HEAD + _trade("AAA", at, 1, 18, 1, "1.20", quote=at) + _trade("AAA", "10:00:01.000", 2, 18, 1, "1.20")
+    _run(_handler({"AAA": same_day, **SPX})[0])
+    assert ot.missing(D) == ["AAA"] and not ot.done_path(D).exists()
+
+
 def _run_nothing(handler, asked) -> None:
     with _ctx(handler) as ctx:
         assert ot.DATASET.fetch(ctx, D) == []
@@ -221,7 +228,6 @@ def test_a_root_that_never_answers_is_given_up_on_the_next_evening_and_named(mon
 
 @pytest.mark.parametrize("code", [429, 500, 571])
 def test_a_root_that_never_answers_does_not_hold_the_session_open_but_a_terminal_that_is_down_does(monkeypatch, code):
-    monkeypatch.setattr(calendar, "now_ny", lambda: NEXT_MORNING)
     _run(_handler({"AAA": AAA, **SPX}, status={"BRKB": code})[0])
     monkeypatch.setattr(calendar, "now_ny", lambda: NEXT_EVENING)
     with _ctx(_handler({}, status=dict.fromkeys(["AAA", "BRKB", "SPX", "SPXW"], code))[0]) as ctx:
@@ -233,7 +239,6 @@ def test_a_root_that_never_answers_does_not_hold_the_session_open_but_a_terminal
 
 
 def test_a_missing_slot_folder_never_ends_a_session(monkeypatch, tmp_path):
-    monkeypatch.setattr(calendar, "now_ny", lambda: NEXT_MORNING)
     _run(_handler({"AAA": AAA, **SPX}, status={"BRKB": 500})[0])
     monkeypatch.setattr(calendar, "now_ny", lambda: NEXT_EVENING)
     monkeypatch.setenv(ot.thetadata.SLOT_ENV, str(tmp_path / "gone"))

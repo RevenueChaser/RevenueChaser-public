@@ -36,6 +36,7 @@ Terms: individual use (F38); no ThetaData row in this public repository.
 """
 from __future__ import annotations
 
+import io
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -137,6 +138,18 @@ def ask(ctx: base.RunContext, root: str, session: date, start: int = 0, end: int
 
 def _has_trades(body: bytes) -> bool:
     return bool(body.partition(b"\n")[2].strip())
+
+
+def same_day_quotes(body: bytes) -> bool:
+    """Whether the Terminal still took the session for its current day: quotes of the trade's own millisecond, which may
+    be from after it. None of 7.7 million trades of 23 Dec 2026 asked later had one, 20 to 47 % of those asked the same
+    day; 1 % is the line."""
+    trades = same = 0
+    for line in io.BytesIO(body):                  # line by line: SPY's answer is 264 MB
+        r = line.split(b",", 6)
+        if len(r) == 7:
+            trades, same = trades + 1, same + (r[4] == r[5])
+    return same > trades / 100
 
 
 def answers(ctx: base.RunContext, session: date) -> bool:
@@ -302,6 +315,8 @@ class ThetaDataOptionTrades:
                 return str(e)
             if not _has_trades(body) and traded(session, root):
                 return chain.NO_ANSWER
+            if same_day_quotes(body):
+                return "the quotes are the same day's, not from before the trade"
             base.write_raw(answer_path(session, root), body)
             with lock:
                 state["calls"] += 1
