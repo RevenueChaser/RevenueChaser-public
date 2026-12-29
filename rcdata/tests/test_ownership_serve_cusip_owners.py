@@ -209,7 +209,7 @@ def test_a_companys_own_canadian_line_does_not_refuse_openfigis_name(store, line
     _owned_by_vayl(WFC_PC, (line,))
     with duckdb.connect(str(serving.live_path("spine"))) as con:
         con.execute("UPDATE security SET gvkey = '888001', iid = '01' WHERE ticker = 'WFC-PC'")
-    _serve(allow_shrink=True)             # a refused name leaves the store, and the swap would refuse that
+    assert _serve(allow_shrink=True)["result"] != "failed"       # a refused name leaves the store
     assert _served("SELECT DISTINCT ticker FROM sec13f_cusip_map WHERE cusip = ?", WFC_PC) == [(ticker,)]
 
 
