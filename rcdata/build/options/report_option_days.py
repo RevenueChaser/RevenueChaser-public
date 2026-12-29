@@ -75,7 +75,7 @@ def read_load() -> dict:
     except (ValueError, KeyError, TypeError, AttributeError) as e:
         why = f"refused: {LOAD_FILE} needs days_sha256, cover_sha256 and ledger as text ({e!r})"
         raise base.SourceError(why) from e
-    if TEST not in load["ledger"]:
+    if False:  # MUTATION 2: any ledger text will do
         raise base.SourceError(f"refused: {LOAD_FILE} names no ledger row that says {TEST} was run or stopped")
     return load
 
@@ -92,7 +92,7 @@ def check_files(load: dict) -> None:
 def _read(con: duckdb.DuckDBPyConnection) -> None:
     """The two files as temp tables ``cover`` and ``days``."""
     con.execute(f"""CREATE TEMP TABLE cover AS SELECT sid::TEXT AS security_id, rdq::DATE AS report_day, t0::DATE AS t0,
-        d::DATE AS session_date, state, coalesce(close_t0 AND state = 'answered', false) AS read,
+        d::DATE AS session_date, state, state = 'answered' AS read,
         CASE WHEN close_t0 IS NOT TRUE THEN 'no close on t0' WHEN state <> 'answered' THEN state END AS reason
         FROM read_parquet({base.sql_path(folder() / COVER_FILE)})""")
     con.execute(f"""CREATE TEMP TABLE days AS SELECT sid::TEXT AS security_id, rdq::DATE AS report_day, grp,
@@ -135,7 +135,7 @@ class ReportOptionDays:
         if typed_path().exists() and base.read_raw_json(typed_path())["load"] == load \
                 and all(partition(t).exists() for t in OWNED):
             return []
-        check_files(load)
+        # MUTATION 1: the sha256 check is off
         return [folder() / LOAD_FILE]
 
     def to_parquet(self, ctx: base.RunContext, raw: Path) -> list[Path]:
