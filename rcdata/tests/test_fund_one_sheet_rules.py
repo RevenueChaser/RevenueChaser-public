@@ -825,11 +825,14 @@ def _sheet(lines: dict[str, float], **balance: float) -> dict[tuple, dict]:
 
 
 @pytest.mark.parametrize("lines, debt", [
-    # NEOGEN: the 600 m limit of its credit line, tagged as its current debt.
-    ({"LongTermDebtNoncurrent": 774.2, "LongTermDebtCurrent": 600}, 774.2),
-    # Of two lines that do not fit together the larger sum stays.
-    ({"LongTermDebtNoncurrent": 774.2, "LongTermDebtCurrent": 600, "ShortTermBorrowings": 20}, 794.2),
-    # What a lender may lend (Invivyd): no line is left, and a smaller one does not take its place.
+    # NEOGEN: its loans stand under the current debt too, at their face value.
+    ({"LongTermDebtNoncurrent": 774.2, "LongTermDebtCurrent": 780}, 774.2),
+    # The short-term line is the sum of the other two.
+    ({"LongTermDebtNoncurrent": 400, "LongTermDebtCurrent": 200, "ShortTermBorrowings": 600}, 600),
+    # Two lines that are no one debt: which of them is wrong is not known, so neither is served.
+    ({"LongTermDebtNoncurrent": 774.2, "LongTermDebtCurrent": 600}, None),
+    # RCT: the limit of its credit line, beside a small part of its debt. A long-term line of 0 is no total either.
+    ({"LongTermDebtNoncurrent": 0, "LongTermDebtCurrent": 3_000, "ShortTermBorrowings": 4}, None),
     ({"LongTermDebtNoncurrent": 5_000, "LongTermDebtCurrent": 3}, None),
 ])
 def test_debt_is_never_more_than_all_the_filer_owes(lines, debt):
@@ -866,6 +869,19 @@ def test_a_part_of_what_is_owed_is_no_bound():
         rows = _sheet({"LongTermDebtNoncurrent": 5_000}, Assets=9_000, **{liabilities: 1_000})
         return rows.get(("total_debt", "quarterly", "2026-08-31"), {}).get("value")
     assert (debt("LiabilitiesCurrent"), debt("Liabilities")) == (5_000, None)
+
+
+def test_equity_without_the_assets_of_its_report_is_no_bound():
+    # Plains All American, 31 December 2015: a later report gives only an equity of -1,081 m for the day. Amneal's
+    # shell gave its assets and an equity of 0.
+    def debt(*later):
+        day, first = "2025-12-31", ("K25", "2026-02-20", "10-K", "FY")
+        rows = _rows({"Assets": [_at(4_000, day, *first)], "LongTermDebtNoncurrent": [_at(5_000, day, *first)],
+                      "StockholdersEquity": [_at(val, day, *report) for val, *report in later]})
+        return rows.get(("total_debt", "annual", day), {}).get("value")
+    assert debt((-1_081, "Q26", "2026-05-05")) == 5_000
+    assert debt((0, "K25", "2026-02-20", "10-K", "FY")) == 5_000
+    assert debt((1_000, "K25", "2026-02-20", "10-K", "FY")) is None
 
 
 def test_the_largest_liabilities_any_report_gives_for_the_day_are_the_bound():

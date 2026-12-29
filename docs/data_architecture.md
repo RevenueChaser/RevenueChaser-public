@@ -2178,9 +2178,9 @@ larger of the two is served, never the sum (#2853). A line the pick left out (an
 is added, and a current portion two US GAAP lines both hold is taken out, only where the filer's own figures prove it:
 `Borrowings`, the liabilities from financing, or the combined amount, with `LongTermNotesAndLoans`
 as a proof of the long-term part (#3119, #3154). Last, a total above everything the filer owes on that day (its
-liabilities, or its assets less its equity, the largest any report gives) loses the lines that do not fit, and is unknown,
-never 0, where the long-term line itself does not (#3187: the limit of a credit line under a debt tag); the lines keep their
-own fields. A year's figures that a later annual report copied from the year beside it are left out, so the earlier report
+liabilities, or its assets less its equity, the largest any report gives) counts a debt that stands under two tags once
+(NEOGEN), and is unknown, never 0, in every other case (#3187: the limit of a credit line under a debt tag); the lines keep
+their own fields. A year's figures that a later annual report copied from the year beside it are left out, so the earlier report
 serves that year again (#3246). Before any of this a quarter that a filer tagged with another period's flow or the wrong sign is
 replaced by the difference of its cumulative figures, or left out (#3120), and `Revenues` gives way to the whole revenue
 where the filer's figures show it is only a side line of it (#2992), and `Revenues` in place of the revenue from

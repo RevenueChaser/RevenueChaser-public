@@ -58,8 +58,9 @@ today. What this layer adds:
   (#3213, ``_more_than_contracts``).
 - **A tag a filer put on another line is not read** (#3185, ``WRONG_TAGS``), nor is a year's figure that a later report
   copied from the year beside it (#3246, ``_drop_neighbour_years``).
-- **Total debt is never more than all the filer owes on that day** (#3187, ``_within_liabilities``): a loan's size at the
-  start or a credit line's limit under a debt tag. The line keeps its own field; the total is unknown, not 0.
+- **Total debt is never more than all the filer owes on that day** (#3187, ``_within_liabilities``): one debt under two
+  tags is counted once, and a loan's size at the start or a credit line's limit makes the total unknown, never 0. The
+  lines keep their own fields.
 - **A share count filed in thousands or millions is put right** (#3000, ``_share_units``), and is then ``derived``.
 - **A figure in a wrong unit gives way** where another report proves it (#3092, ``wrong_unit.py``); put right, it is
   ``derived`` too.
@@ -669,7 +670,7 @@ def _drop_neighbour_years(facts: dict) -> dict:
     - none repeats what an earlier report gave: the column is a wrong year, and all of it goes (Qualys);
     - else only the copied revenue and profit go (FitLife 2017: 21 figures are right).
 
-    Counted on the SEC facts of every listed filer, 29 Dec 2026: 108 figures at 29 companies change,
+    Counted on the SEC facts of every listed filer, 29 Dec 2026: 109 figures at 29 companies change,
     29 of them a yearly revenue or profit."""
     branches = facts.get("facts") or {}
 
@@ -1218,7 +1219,8 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
     balance_end = rec["period"] if quarterly else ends.get("total_assets")
     found = _debt_lines(out, index, balance_end, ifrs)
     # A year's total that is too large is not served, but ``_year_end_debt`` still holds the quarters against it.
-    terms = _within_liabilities(found, index) or ([] if quarterly else found)
+    fits = _within_liabilities(found, index)
+    terms = fits or ([] if quarterly else found)
     if terms:
         newest = max(terms, key=lambda r: (r["filed"], r["accn"]))
         out["total_debt"] = {"field": "total_debt", "period_type": period_type, "fiscal_year": fiscal_year,
@@ -1227,7 +1229,7 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
                              "filed": newest["filed"], "form": newest["form"], "derived": True,
                              # Taken off again by ``_year_end_debt``, which needs to know which pass answered.
                              "fallback": any(r["field"] in FALLBACK_DEBT_LINES for r in terms),
-                             "withheld": not _within_liabilities(found, index)}
+                             "withheld": not fits}
     return list(out.values())
 
 
@@ -1521,7 +1523,7 @@ def _closes(a: float, b: float) -> bool:
 
 def _most_owed(facts: dict) -> dict[str, float]:
     """Per balance day the most the filer owes in all by any of its reports (#3187): ``Liabilities``, or the assets less
-    the equity of one report. The current liabilities alone are no bound: they are a part."""
+    the equity where one report gives both. The current liabilities alone are no bound: they are a part."""
     gaap = (facts.get("facts") or {}).get("us-gaap") or {}
     sheets: dict[tuple[str, str], dict[str, float]] = {}
     for tag in ("Liabilities", "Assets", *EQUITY_TAGS):
@@ -1530,30 +1532,36 @@ def _most_owed(facts: dict) -> dict[str, float]:
                 sheets.setdefault((f["end"], f.get("accn")), {})[tag] = f["val"]
     owed: dict[str, float] = {}
     for (end, _), sheet in sheets.items():
-        equity = [sheet[t] for t in EQUITY_TAGS if t in sheet]
-        for most in (sheet.get("Liabilities", 0), sheet.get("Assets", 0) - min(equity) if equity else 0):
-            if most > 0:
-                owed[end] = max(most, owed.get(end, 0))
+        equity = [sheet[t] for t in EQUITY_TAGS if sheet.get(t)]      # an equity of 0 is a shell's (Amneal 2017)
+        rest = sheet["Assets"] - min(equity) if equity and sheet.get("Assets") else 0
+        most = max(sheet.get("Liabilities", 0), rest)
+        if most > 0:
+            owed[end] = max(most, owed.get(end, 0))
     return owed
 
 
 def _within_liabilities(terms: list[dict], index: _Index) -> list[dict]:
-    """``terms``, less the lines that make their sum more than everything the filer owes that day (#3187).
+    """``terms``, unless their sum is more than everything the filer owes that day (#3187).
 
-    NEOGEN's 600 m credit facility, Citius' deposit and the 1 bn a lender may lend Invivyd stand under a debt tag. When
-    the long-term line fits, it stays with the others that still fit beside it, the largest sum of them. When it does
-    not, the total is unknown. No smaller line takes its place, though for some the debt is real and tagged at its face
-    value (InterGroup, Focus Universal): the next line down was the debt in some of these sheets and a small part of it
-    in others, and neither the notes' discount nor a second tag of one amount tells the two apart (they answer 5 and 11
-    of 236 sheets, 3 of the 5 wrongly). Counted on every listed filer, 29 Dec 2026: of 169,462 totals 148 smaller, 290 unknown."""
+    One debt under two tags is counted once. A line goes that is the sum of the others, or that repeats one of them
+    within ``NEARLY``, because one of the two is often the face value; the long-term line stays. NEOGEN's 774.2 m of loans stand under the current debt
+    too, as 780 m. Every other total that is too large is unknown: the limit of a credit line (RCT), the 1 bn a lender
+    may lend Invivyd, or a real debt tagged at its face value (InterGroup, Focus Universal). No smaller line takes its
+    place: it was the debt in some of these sheets and a small part of it in others, and neither the notes' discount
+    nor a second tag of one amount tells the two apart (they answer 5 and 11 of 236 sheets, 3 of the 5 wrongly).
+    Counted on every listed filer, 29 Dec 2026: of 169,462 totals 63 are smaller, 346 unknown."""
     def total(lines: list[dict]) -> float:
         return sum(r["value"] for r in lines)
+
+    def repeats(line: dict, kept: list[dict]) -> bool:
+        return _closes(line["value"], total(kept)) or any(abs(line["value"] - r["value"]) <= NEARLY * r["value"] for r in kept)
 
     most = index.owed.get(max(r["period_end"] for r in terms).isoformat(), 0) * (1 + CLOSES) if terms else 0
     if not most or total(terms) <= most:
         return terms
     subsets = ([terms[0], *others] for n in range(len(terms)) for others in itertools.combinations(terms[1:], n))
-    return max((lines for lines in subsets if total(lines) <= most), key=total, default=[])
+    return max((kept for kept in subsets if total(kept) <= most and all(repeats(r, kept) for r in terms if r not in kept)),
+               key=total, default=[])
 
 
 def _with_parts_left_out(terms: list[dict], index: _Index) -> list[dict]:
