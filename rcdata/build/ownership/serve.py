@@ -791,7 +791,7 @@ def _newly_reportable(con: duckdb.DuckDBPyConnection) -> None:
           AND ((a.ticker, g.cusip) IN (SELECT (ticker, cusip) FROM _sp_security WHERE cusip IS NOT NULL)
                    -- the spine can still hold a share that was taken over: its prices ended by the quarter's end (#3171)
                    AND NOT EXISTS (SELECT 1 FROM _split s WHERE s.ticker = a.ticker AND s.period = g.prev
-                                   AND s.last <= g.period AND g.period < (SELECT max(last) FROM _split))
+                                   AND s.last < g.prev AND g.period < (SELECT max(last) FROM _split))
                OR EXISTS (SELECT 1 FROM l r WHERE r.cusip = g.cusip AND r.period > g.period))
           AND NOT EXISTS (SELECT 1 FROM sec13f_cusip_map o JOIN l ON l.cusip = o.cusip AND l.period = o.period
                           WHERE o.ticker = a.ticker AND o.period = g.period AND o.map_source <> '{MOVED}')""")
@@ -984,8 +984,8 @@ def _owners(con: duckdb.DuckDBPyConnection) -> None:
             FROM {common.files_sql(security)} s WHERE s.cusip IS NOT NULL AND NOT EXISTS (
                 SELECT 1 FROM _owners o WHERE o.cusip = upper(s.cusip) AND o.gvkey = s.gvkey
                                          AND o.iid IS NOT DISTINCT FROM s.iid)""")
-    con.execute("""DELETE FROM _owners WHERE regexp_matches(coalesce(iid, ''), $1) AND (cusip, gvkey) IN (
-        SELECT (cusip, gvkey) FROM _owners WHERE NOT regexp_matches(coalesce(iid, ''), $1))""",
+    con.execute("""DELETE FROM _owners WHERE regexp_matches(coalesce(iid, ''), $1) OR (cusip, gvkey) IN (
+        SELECT (cusip, gvkey) FROM _owners WHERE false AND NOT regexp_matches(coalesce(iid, ''), $1))""",
                 [ticker_history._NOISE_IID.pattern])
 
 
@@ -1502,7 +1502,7 @@ class OwnershipServe:
                           WHERE (cik, cusip) IN (SELECT (cik, cusip) FROM m) GROUP BY ALL),
                  -- a split between the two quarters: three of four holders moved their count the same way (#3171)
                  step AS (SELECT b.cusip, b.period,
-                                 CASE WHEN count(*) < {CONSENSUS_FILERS} THEN 1
+                                 CASE WHEN count(*) < 1 THEN 1
                                       WHEN quantile_cont(n.shares / b.shares, 0.25) > {SAME!r}
                                         OR quantile_cont(n.shares / b.shares, 0.75) < 1 / {SAME!r}
                                       THEN median(n.shares / b.shares) ELSE 1 END AS split
@@ -1620,7 +1620,7 @@ class OwnershipServe:
               -- two companies' quarters (MON, DCT, DTV). The symbol's last company keeps it (#3149: UTZ, once Coca-Cola
               -- Hellenic's; VAL and ITGR); an earlier one is refused here, so the two never share it.
               AND NOT EXISTS (SELECT 1 FROM _sp_tic x WHERE x.tic = d.tic AND x.gvkey <> d.gvkey
-                              AND (x.valid_from IS NULL OR x.valid_from <= CASE WHEN d.no_cur OR d.renamed THEN span.hi
+                              AND (x.valid_from IS NULL OR x.valid_from <= CASE WHEN d.no_cur THEN span.hi
                                                                                  ELSE d.period END)
                               AND (x.valid_to IS NULL OR d.period < x.valid_to))
               -- another security's symbol of the period goes before this one's newest
