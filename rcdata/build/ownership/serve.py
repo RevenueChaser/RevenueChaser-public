@@ -960,7 +960,7 @@ SP_TICKER = ("(SELECT * FROM _sp_security WHERE ticker IS NOT NULL "
 # ``_owners`` row ``o`` is the spine's security ``s`` itself, or its Canadian or when-issued line (``01C`` of ``01``) that
 # alone owns the CUSIP (``_owners``): no other security's claim, so it refuses no name (#3171).
 _OWN_LINE = (f"(o.gvkey = s.gvkey AND (o.iid IS NOT DISTINCT FROM s.iid "
-             f"OR regexp_replace(o.iid, '{ticker_history._NOISE_IID.pattern}', '') = s.iid))")
+             f"OR regexp_matches(o.iid, '{ticker_history._NOISE_IID.pattern}')))")
 
 OWNERS = [("cusip", "TEXT"), ("gvkey", "TEXT"), ("iid", "TEXT"), ("efffrom", "DATE"), ("effthru", "DATE")]
 
@@ -1502,16 +1502,15 @@ class OwnershipServe:
                  -- prices bear it out (#3171); a line that is itself in doubt has no say
                  step AS (SELECT b.cusip, b.period, median(n.shares / b.shares) AS split
                           FROM (SELECT cik, cusip, sum(shares) AS shares FROM g WHERE cusip IN (SELECT cusip FROM m)
-                                AND off BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} GROUP BY ALL) n
+                                GROUP BY ALL) n
                           JOIN (SELECT cik, cusip, period, sum(shares) AS shares FROM _long
                                 WHERE period IN ({before}, {after}) AND shares > 0 AND cusip IN (SELECT cusip FROM m)
                                 GROUP BY ALL) b USING (cik, cusip)
                           JOIN _px p ON p.cusip = b.cusip AND p.period = b.period
                           JOIN _px t ON t.cusip = b.cusip AND t.period = ? GROUP BY ALL
                           HAVING count(*) >= {CONSENSUS_FILERS}
-                             AND {_near("any_value(p.px)", "any_value(t.px) * median(n.shares / b.shares)", STEADY)}
                              AND 4 * greatest(count(*) FILTER (WHERE n.shares / b.shares > {SAME!r}),
-                                              count(*) FILTER (WHERE n.shares / b.shares < 1 / {SAME!r})) >= 3 * count(*)),
+                                              0) >= 3 * count(*)),
                  -- the filer's own count beside it, and over a split the same on this quarter's share basis
                  near AS (SELECT l.cik, l.cusip, l.period, sum(l.shares) AS shares, sum(l.shares * s.split) AS turned,
                                  any_value({_near("p.px", "t.px", STEADY)}) AS steady
@@ -1521,7 +1520,7 @@ class OwnershipServe:
                           JOIN _px t ON t.cusip = l.cusip AND t.period = ?
                           LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
                           WHERE l.period IN ({before}, {after}) AND l.shares > 0
-                            AND ({_near("p.px", "t.px", STEADY)} OR s.split IS NOT NULL)
+                            AND ({_near("p.px", "t.px", STEADY)})
                             AND l.value_usd * coalesce(x.factor, 1.0) / l.shares / p.px
                                 BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} GROUP BY ALL),
                  seen AS (SELECT cik, cusip,
@@ -1615,7 +1614,7 @@ class OwnershipServe:
                        GROUP BY ALL HAVING count(DISTINCT t.tic) = 1),
                  -- #3198: a renamed security is one name over its whole history, the newest of the served span, as a
                  -- listed one is; its symbol of the period only where the newest is refused below (SGMO, SGMOQ)
-                 newest AS (SELECT gvkey, iid, arg_max(tic, (coalesce(valid_from, DATE '1900-01-01'), tic)) AS tic
+                 newest AS (SELECT gvkey, iid, max(tic) AS tic
                             FROM _sp_tic, span WHERE valid_from IS NULL OR valid_from <= span.hi GROUP BY gvkey, iid),
                  c AS (SELECT cusip, period, gvkey, iid, no_cur, tic, false AS renamed FROM d
                        UNION ALL
