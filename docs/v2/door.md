@@ -75,7 +75,7 @@ Class **Read**, what Settings shows:
 
 `/api/settings/status` · `/api/settings/requests` · `/api/settings/tickers` · `/api/settings/lookup/{ticker}` ·
 `/api/settings/sample/{table}` · `/api/settings/flow` · `/api/settings/llm-writers` · `/api/settings/needs` ·
-`/api/settings/board-inputs` · `/api/settings/fetch-extras` · `/api/settings/files` · `/api/settings/control` ·
+`/api/settings/board-inputs` · `/api/settings/fetch-extras` · `/api/settings/files` · `/api/settings/control` · `/api/source-test` ·
 `/needs` (the catalog alone) ·
 `/api/build/queue` · `/api/build/datasets` · `/api/build/state` ·
 `/api/automations` · `/api/jobs` · `/api/job/{job_id}` · `/api/idle` · `/api/logs` · `/api/runs` ·
