@@ -20,6 +20,7 @@ import com.revenuechaser.v2.alerts.Pressed
 import com.revenuechaser.v2.alerts.SHOWN_MAX
 import com.revenuechaser.v2.alerts.Tone
 import com.revenuechaser.v2.alerts.Watch
+import com.revenuechaser.v2.alerts.addNote
 import com.revenuechaser.v2.alerts.atLastRun
 import com.revenuechaser.v2.alerts.cutOff
 import com.revenuechaser.v2.alerts.cutWords
@@ -57,6 +58,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -130,6 +132,13 @@ class AlertsTest {
         assertEquals("and 10 minutes before it", 99_400_000L, nextLook(k, 98_500_000))
         assertEquals(110_000_000L + 900_000, nextLook(k, 110_000_000))
         assertEquals("closed, the next session not known yet", 120_000_000L + 3_600_000, nextLook(k, 120_000_000))
+    }
+
+    @Test fun `the last four notes of each kind are kept for the door's log`() {
+        val fired = addNote(null, "start", "alarm", ALERTS_NOW)
+        assertTrue(fired, Regex("start-\\d{8}-alarm").matches(fired))
+        val all = (1..10).fold(fired) { log, i -> addNote(log, "line", "why$i", ALERTS_NOW) }.split(",")
+        assertEquals(listOf("alarm", "why7", "why8", "why9", "why10"), all.map { it.substringAfterLast("-") })
     }
 
     @Test fun `a phone without an answer says so only when an alert could be missed`() {
@@ -353,6 +362,34 @@ class AlertNoticesTest {
         AlertNotices.missed(ctx, door, now)
         assertEquals("No answer from homesrv: check this phone's connection and Tailscale. 1 alert armed; a message may come late.",
             manager.allNotifications.single().extras.getString("android.text"))
+    }
+
+    @Test fun `the first answered look tells the door what it could not see, once`() {
+        AlertNotices.note(ctx, "start", "alarm")
+        server.enqueue(MockResponse().setResponseCode(503))
+        AlertNotices.look(ctx, door, "alarm")
+        repeat(2) { look("a:1") }
+        val paths = List(3) { server.takeRequest().path!! }
+        assertTrue(paths[0], paths[0].endsWith("-alarm"))
+        assertTrue(paths[1], Regex(".*&wait=25&notes=start-\\d{8}-alarm,alarm-\\d{8}-http503").matches(paths[1]))
+        assertFalse(paths[2], "notes" in paths[2])
+    }
+
+    @Test fun `the look by alarm starts the service, which sets the next one and notes that it ran`() {
+        inSession()
+        AlertWatch.arrange(ctx, AlertNotices.known(ctx)!!)
+        val alarm = shadowOf(alarms().single().operation)
+        assertTrue(alarm.isForegroundService)
+        shadowOf(ctx.getSystemService(AlarmManager::class.java)).scheduledAlarms.clear()
+        val service = Robolectric.buildService(AlertWatch::class.java, alarm.savedIntent).create().startCommand(0, 1)
+        try {
+            assertEquals("the next look", 1, alarms().size)
+            look("a:1")
+            val path = server.takeRequest().path!!
+            assertTrue(path, Regex(".*notes=start-\\d{8}-alarm.*").matches(path))
+        } finally {
+            service.destroy()
+        }
     }
 
     @Test fun `no answer changes nothing`() {
