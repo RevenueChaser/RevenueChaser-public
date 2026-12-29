@@ -246,17 +246,20 @@ def carried_cells(stored: dict, source: dict, before: dict | None = None) -> dic
     before = before or {}
     alone = {t: gone for t, periods in stored.items()
              if (gone := sorted(p for p, c in periods.items() if c.get("closed") is True and p >= START_QUARTER
-                                and (p not in source.get(t, {}))))}
+                                and (p not in source.get(t, {}) or p in before.get(t, ()))))}
     if not alone:
         return {}
     closes = prices.quarter_end_closes(alone, {p for periods in alone.values() for p in periods})
     factors = ownership.split_factors_13f(alone)
+    if not closes or not factors:
+        logger.warning("13F board file: no closes or split factors, so the dollars only the file has are not judged")
+        return None
 
     def confirmed(t: str, p: str) -> bool:
         value, shares = stored[t][p].get("value"), stored[t][p].get("shares")
         worth = source.get(t, {}).get(p, {}).get("value") or (
             (shares or 0) / factors.get(t, {}).get(p, 1.0) * closes.get(t, {}).get(p, 0.0))
-        return bool(value) and worth / CONFIRMED <= value
+        return bool(value) and worth / CONFIRMED <= value <= worth * CONFIRMED
 
     out = {t: [p for p in periods if not confirmed(t, p)] for t, periods in alone.items()}
     return {t: periods for t, periods in sorted(out.items()) if periods}
@@ -410,7 +413,7 @@ def _retake() -> bool:
             if p >= START_QUARTER:
                 by_period.setdefault(p, {})[t] = cell
     ticker, quarter, dollars = RETAKE_WAITS
-    if 0 < (by_period.get(quarter, {}).get(ticker, {}).get("value") or 0) < 0:
+    if 0 < (by_period.get(quarter, {}).get(ticker, {}).get("value") or 0) < dollars:
         logger.warning("13F board file: the closed quarters wait for a build with %s's fix (%s)", ticker, RETAKE)
         return False
     if not closed:                                          # a new file: ``write`` sets the mark
