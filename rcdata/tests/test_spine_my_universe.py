@@ -905,10 +905,13 @@ def test_a_filing_list_that_cannot_be_read_is_no_form_25(live_my_universe, monke
     folder = base.parquet_root() / "sec" / "filings" / "cik=11"
     folder.mkdir(parents=True)
     (folder / "filings.parquet").write_text("not parquet")
-    live_my_universe(rows=[_live_stock("VRNS", date(2026, 8, 1))])
+    _form(12, "25-NSE", "2026-10-29")
+    live_my_universe(rows=[_live_stock(t, date(2026, 8, 1)) for t in ("VRNS", "SMTI")])
     _bars(monkeypatch)
-    put_secd(_MARKET + _halted("000011", "VRNS", date(2026, 10, 28)))
-    assert "VRNS" in _rows(_con([_sec("VRNS", gvkey="000011", iid="01", cik="11")]))[0]
+    put_secd(_MARKET + [r for g, t in (("000011", "VRNS"), ("000012", "SMTI"))
+                        for r in _halted(g, t, date(2026, 10, 28))])
+    assert sorted(_rows(_con([_sec("VRNS", gvkey="000011", iid="01", cik="11"),
+                              _sec("SMTI", gvkey="000012", iid="01", cik="12")]))[0]) == ["VRNS"]
 
 
 def test_a_missing_price_source_drops_no_stock(live_my_universe, monkeypatch):

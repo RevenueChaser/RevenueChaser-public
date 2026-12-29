@@ -200,7 +200,7 @@ ISSUE_KINDS = {
                              "my_universe.DEAD_DAYS days: no members (avo, 2 Dec 2026) (key: etf)"),
     "my_universe_stock_unpriced": ("the stocks that first entered my_universe.DEAD_DAYS days ago or more and have no "
                                    "trade in the newest my_universe.UNTRADED_SESSIONS sessions, or in the newest "
-                                   "my_universe.DELISTED_SESSIONS with a Form 25: no members until they trade again "
+                                   "my_universe.DELISTED_SESSIONS with a recent Form 25: no members until they trade again "
                                    "(key: stock); more than my_universe.MAX_UNPRICED leaving at once: a price file is "
                                    "short and none of them leaves (key: short_file)"),
     "my_universe_manual_unknown": ("a line of the manual universe file naming a ticker the spine does not hold "

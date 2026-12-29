@@ -412,9 +412,12 @@ def _untraded_stocks(stocks: list[dict], live: list[dict] | None, as_of: date) -
     A Form 25 alone says little: it may be for a warrant, a note or another exchange (59 of the 66 members with one in 60
     days traded on). A stock that first entered less than :data:`DEAD_DAYS` days ago is not asked: it may not trade yet
     (#3009: RZRA, TRCX). The first day comes from the changes table too, so a stock that left stays out until it trades,
-    and is back with the first trade in Compustat, which holds every stock on an exchange, member or not. Nothing is
+    and is back with the first trade in Compustat, which prices members and others alike. Nothing is
     dropped with fewer sessions than that in Compustat's files, or with no bar source at all; when more than
-    :data:`MAX_UNPRICED` members would leave at once, none does (``rows``)."""
+    :data:`MAX_UNPRICED` members would leave at once, none does (``rows``).
+
+    shortcut: Yahoo and Alpaca are asked for members only, so a dropped stock comes back by Compustat's trade or a manual
+    add; one that trades only where the Compustat pull does not look (never on a big exchange) needs the add."""
     came = [(r["ticker"], r["entered_on"]) for r in live or []]
     came += [(r["ticker"], r["as_of"]) for r in stage.live_rows(CHANGES, ["ticker", "change", "as_of"]) or []
              if r["change"] == ENTERED]
@@ -423,34 +426,35 @@ def _untraded_stocks(stocks: list[dict], live: list[dict] | None, as_of: date) -
     cand = [s for s in stocks if s["ticker"] in old]
     if not cand or not files:
         return {}
+    traded = (f"FROM read_parquet([{', '.join(base.sql_path(f) for f in files)}], union_by_name = true) "
+              f"WHERE {secd.PRICED} AND cshtrd > 0 AND datadate <= DATE '{as_of.isoformat()}'")
     con = base.scratch_con()
     try:
-        con.execute("CREATE TEMP TABLE t AS SELECT gvkey || ':' || iid AS gid, replace(upper(tic), '.', '-') AS ticker, "
-                    f"datadate FROM read_parquet([{', '.join(base.sql_path(f) for f in files)}], union_by_name = true) "
-                    f"WHERE {secd.PRICED} AND cshtrd > 0 AND datadate <= DATE '{as_of.isoformat()}'")
-        days = [d for (d,) in con.execute("SELECT DISTINCT datadate FROM t ORDER BY 1 DESC LIMIT ?",
-                                          [UNTRADED_SESSIONS]).fetchall()]
-        if len(days) < UNTRADED_SESSIONS:
-            return {}
-
-        def quiet(since: date) -> list[dict]:
-            traded = {k for pair in con.execute("SELECT DISTINCT gid, ticker FROM t WHERE datadate >= ?",
-                                                [since]).fetchall() for k in pair}
-            return [s for s in cand if s["ticker"] not in traded and f"{s['gvkey']}:{s['iid']}" not in traded]
-
-        long, short = quiet(days[-1]), quiet(days[DELISTED_SESSIONS - 1])
+        days = [d for (d,) in con.execute(f"SELECT DISTINCT datadate {traded} ORDER BY 1 DESC LIMIT {UNTRADED_SESSIONS}"
+                                          ).fetchall()]
+        last: dict[str, date] = {}                              # a security and a ticker -> its last trade
+        for *keys, day in con.execute("SELECT gvkey || ':' || iid, replace(upper(tic), '.', '-'), max(datadate) "
+                                      f"{traded} GROUP BY 1, 2").fetchall():
+            last.update({k: max(day, last.get(k, day)) for k in keys if k})
     finally:
         con.close()
+    if len(days) < UNTRADED_SESSIONS:
+        return {}
+
+    def quiet(since: date) -> list[dict]:
+        return [s for s in cand if all(last.get(k, date.min) < since for k in (s["ticker"], f"{s['gvkey']}:{s['iid']}"))]
+
+    long, short = quiet(days[-1]), quiet(days[DELISTED_SESSIONS - 1])
     # A name may trade on for weeks after its Form 25, so the form is looked for that much before the sessions.
     filed = _form_25({s["ticker"]: s["cik"] for s in short}, days[-1] - timedelta(days=FORM_25_BEFORE), as_of)
     out: dict[str, str] = {}
     for tickers, since, why in (
             (sorted(filed), days[DELISTED_SESSIONS - 1], f"Form 25 filed, no trade in {DELISTED_SESSIONS} sessions"),
             ([s["ticker"] for s in long], days[-1], f"no trade in {UNTRADED_SESSIONS} sessions")):
-        traded = priced_since(tickers, since, traded=True) if tickers else set()
-        if traded is None:
+        barred = priced_since(tickers, since, traded=True) if tickers else set()
+        if barred is None:
             return {}
-        out.update({t: why for t in tickers if t not in traded})
+        out.update({t: why for t in tickers if t not in barred})
     return out
 
 
