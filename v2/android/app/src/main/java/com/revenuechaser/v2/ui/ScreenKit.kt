@@ -63,6 +63,8 @@ class ScreenKit(
     val detail: Map<String, String> = emptyMap(),
     /** `flag to column`: a row with the flag marks that column's figure (W17). */
     val marks: List<Pair<String, String>> = emptyList(),
+    /** A column's full name in the card's figures, the sheet and the sort list, where the layout's own label is a letter or a code. */
+    val names: Map<String, String> = emptyMap(),
     /** The columns drawn as gate chips on the card, by gate (W10), and each chip's tone. */
     val gateColumns: Map<String, String>,
     /** `pass`, `fail`, `unknown`, or `off` for a chip that says nothing bad. */
@@ -113,6 +115,10 @@ val FUND_KIT = ScreenKit(
     detail = mapOf("period" to "_age", "market_cap" to "_adr", "status" to "_reasons"),
     // W17: DISTORTED marks Growth, OLD YEAR marks Period, where the number is; a long-term score with a part missing (#61).
     marks = listOf("distorted" to "rev_growth_ttm", "old_period" to "period", "lt_partial" to "score"),
+    names = mapOf(
+        "ro40" to "Rule of 40", "quality_score" to "Quality", "momentum_score" to "Momentum",
+        "fcf_turn" to "FCF turns positive", "ro40_up10" to "Rule of 40 +10", "ro40_change" to "Rule of 40 change", "ebit_margin_fy0" to "EBIT margin", "fy0" to "Fiscal year",
+    ),
     // W10 (`v2_layout.py`: "Ro40, Q and M are the gate chips").
     gateColumns = mapOf("ro40" to "rule_of_40", "quality_score" to "quality", "momentum_score" to "momentum"),
     gateState = ::ruleState,
@@ -136,6 +142,7 @@ val SWING_KIT = ScreenKit(
     moves = "change_pct" to "change_1w",
     tonedMoves = true,
     marks = listOf("ohlc_stale" to "price", "price_flag" to "price"),
+    names = METHOD_NAMES,
     gateColumns = METHOD_NAMES.keys.associateWith { it },
     gateState = { c, k -> c.obj("gates")?.obj(k)?.let { if (it.truthy("passed")) "pass" else "fail" } ?: "unknown" },
     face = listOf("quality", "above_sma50", "price", "market_cap"),   // a list without one of them leaves it out
@@ -159,6 +166,7 @@ val AG_KIT = ScreenKit(
     job = "module_asymmetric_growth",
     rules = RuleChips("Rules", emptyMap()),
     ruleState = { _, _ -> "unknown" },
+    names = mapOf("total_points" to "Points", "growth" to "Growth", "survival" to "Survival", "momentum" to "Momentum"),
     gateColumns = SIGNAL_KEYS.associateWith { it },
     gateState = ::signalState,
     face = listOf("total_points", "tier", "price", "market_cap"),

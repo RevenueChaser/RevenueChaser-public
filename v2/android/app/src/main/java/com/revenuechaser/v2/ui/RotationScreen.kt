@@ -33,7 +33,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -235,8 +234,8 @@ fun RotationScreen(
                     F13Menu(d.groups.map { Triple(it, "Group: $it", true) } + if (p.theme == null) emptyList() else listOf(Triple("", "Group: $DASH", false)), if (p.theme == null) rotGroup(d, p) else "") { go { copy(group = it, theme = null) } }
                     F13Menu(listOf(Triple("", "All themes", true)) + (d.themes.keys + listOfNotNull(p.theme)).distinct().map { Triple(it, it, true) }, p.theme ?: "") { go { copy(theme = it.ifEmpty { null }) } }
                 }
-                CoQuiet("${d.asOf}${if (d.fetched.isEmpty()) "" else " | fetched ${d.fetched}"}")
-                CoQuiet(d.sub)
+                CoQuiet("As of ${d.asOf}${if (d.fetched.isEmpty()) "" else " · fetched ${d.fetched}"}")
+                CoQuiet(d.sub.replace(" | ", " · "))
             }
         }
         if (p.page == "trail") item(key = "trail") { TrailPanel(d, p, run.trail, go) }
@@ -434,7 +433,7 @@ private fun DrawScope.trace(p: RotPath, f: RotFrame, c: RcColors, ink: TextMeasu
         val (r, alpha) = if (trail) rotFaded(p.points.size - 1 - q.third) else if (on) 3.5 to 0.9 else 2.2 to 0.5
         drawCircle(line.copy(alpha = alpha.toFloat() * faint), px(r), place(q))
         if (on && (abs(q.second - dated.second) >= 12 || abs(q.first - dated.first) >= 34)) p.points[q.third]?.let {
-            word(ink, it.week.drop(5), q.first + 5, q.second - 6, c.bright, 10)
+            word(ink, plainDays(it.week).dropLast(5), q.first + 5, q.second - 6, c.bright, 10)
             dated = q
         }
     }
@@ -720,7 +719,7 @@ private fun MacroPanel(d: RotBoard) = CoPanel {
 private fun UpVolumePanel(up: RotUpVolume) = CoPanel {
     val c = LocalRc.current
     var why by rememberSaveable { mutableStateOf(false) }
-    RcTitle("Up-volume share — Top / Bottom (21d)")
+    RcTitle("Up-volume share, top and bottom, 21 days")
     CoQuiet(up.asof)
     if (up.partial.isNotEmpty()) CoQuiet(up.partial, c.amber)
     listOf("Most up-volume" to up.up, "Most down-volume" to up.down).forEach { (title, s) ->

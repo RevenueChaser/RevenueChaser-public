@@ -217,10 +217,10 @@ private fun related(s: JsonObject, ticker: String): CompanyDrawn {
 private fun screened(columns: List<JsonElement>, list: String, row: JsonObject, kit: ScreenKit, nowMs: Long): List<CompanyLine> {
     // `rowsFor` keeps the first column, the name, out of the lines.
     val all = listOf(ScreenColumn("ticker", "Ticker", "text", null, "", null)) + columns.mapNotNull { (it as? JsonObject)?.let { o -> parseColumn(o, kit) } }
-    return rowsFor(all, JsonObject(mapOf(list to JsonArray(listOf(row)))), list, nowMs, kit).single().lines.map { l ->
+    return rowsFor(all, JsonObject(mapOf(list to JsonArray(listOf(row)))), list, nowMs, kit).single().lines.zip(all.drop(1)) { l, column ->
         val gate = kit.gateColumns[l.key]?.takeIf { kit === FUND_KIT }
-        if (gate == null) CompanyLine(l.label, orDash(l.value))
-        else CompanyLine(RULE_LABEL[gate] ?: l.label, orDash(l.value), when (kit.gateState(row, gate)) { "pass" -> "pos"; "fail" -> "neg"; else -> "amber" })
+        if (gate == null) CompanyLine(column.short, orDash(l.value))   // the layout's own label, as the web's page
+        else CompanyLine(RULE_LABEL[gate] ?: column.short, orDash(l.value), when (kit.gateState(row, gate)) { "pass" -> "pos"; "fail" -> "neg"; else -> "amber" })
     }
 }
 private fun JsonObject.columns(key: String, but: Collection<String>) = arr(key).filter { (it as? JsonObject)?.str("key") !in but }

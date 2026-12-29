@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +40,7 @@ import com.revenuechaser.v2.ui.RcNotice
 import com.revenuechaser.v2.ui.RcSkeletonRows
 import com.revenuechaser.v2.ui.RcSegmented
 import com.revenuechaser.v2.ui.Tabular
+import com.revenuechaser.v2.ui.Text
 import com.revenuechaser.v2.ui.jsString
 import kotlinx.coroutines.delay
 import java.time.Instant

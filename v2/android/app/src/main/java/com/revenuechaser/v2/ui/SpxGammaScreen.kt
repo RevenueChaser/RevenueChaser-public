@@ -31,7 +31,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -533,7 +532,7 @@ private fun LevelMap(m: SpxBlock.Map) = Column(verticalArrangement = Arrangement
                 drawLine(c.grid, at(x0, y(v)), at(x1, y(v)), 1.dp.toPx())
                 word(ink, fixed(v, 0, grouped = true), (x0 - 4).dp.toPx(), y(v).dp.toPx(), c.muted, end = true)
             }
-            listOf(0, m.dates.size / 2, m.dates.size - 1).distinct().filter { it in m.dates.indices }.forEach { i -> word(ink, m.dates[i].drop(5), x(i).dp.toPx(), (MAP_HEIGHT - 7).dp.toPx(), c.muted, middle = true) }
+            listOf(0, m.dates.size / 2, m.dates.size - 1).distinct().filter { it in m.dates.indices }.forEach { i -> word(ink, plainDays(m.dates[i]).dropLast(5), x(i).dp.toPx(), (MAP_HEIGHT - 7).dp.toPx(), c.muted, middle = true) }
             drawn.zipWithNext().forEach { (a, b) -> drawLine(c.data1, at(x(a.first), y(a.second)), at(x(b.first), y(b.second)), 1.6.dp.toPx()) }
             drawn.forEach { (i, v) -> drawCircle(c.data1, (if (i == pressed) 4.5f else 2.5f).dp.toPx(), at(x(i), y(v))) }
             val names = spxSpread(m.levels.map { y(it.value).toDouble() }, 13.0, 8.0, MAP_HEIGHT - 20.0)
@@ -546,7 +545,7 @@ private fun LevelMap(m: SpxBlock.Map) = Column(verticalArrangement = Arrangement
         }
     }
     Swatches(
-        listOf(Triple("SPX close" + (close?.let { " ${m.dates.getOrElse(it.first) { "" }.drop(5)}: ${fixed(it.second, 2, grouped = true)}" } ?: ""), c.data1, 1f)) +
+        listOf(Triple("SPX close" + (close?.let { " ${plainDays(m.dates.getOrElse(it.first) { "" }).dropLast(5)}: ${fixed(it.second, 2, grouped = true)}" } ?: ""), c.data1, 1f)) +
             m.zones.map { Triple("${it.name}: ${it.said}", c.ink(it.tone), strength(it) * 3) },
     )
     Column { m.levels.sortedByDescending { it.value }.forEach { PairLine(it.label, SpxText(fixed(it.value, 0, grouped = true)), "") } }

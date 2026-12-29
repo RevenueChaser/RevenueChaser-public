@@ -26,7 +26,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -292,9 +291,9 @@ fun ScanPanel(head: JsonObject?, kit: ScreenKit = FUND_KIT, tiles: List<Tile> = 
         Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             RcTitle("Scan", Modifier.weight(1f))
             if (kit.regime) when (r.tone) {
-                "pos" -> Chip("Regime ${r.label}", c.pos, c.posSoft)
-                "neg" -> Chip("Regime ${r.label}", c.neg, c.negSoft)
-                else -> Chip("Regime ${r.label}", c.fg, c.card2)
+                "pos" -> Chip("Regime ${codeWord(r.label)}", c.pos, c.posSoft)
+                "neg" -> Chip("Regime ${codeWord(r.label)}", c.neg, c.negSoft)
+                else -> Chip("Regime ${codeWord(r.label)}", c.fg, c.card2)
             }
         }
         HorizontalDivider(color = c.border)

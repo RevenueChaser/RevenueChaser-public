@@ -16,6 +16,18 @@ fun age(ms: Long): String {
     }
 }
 
+private val SHORT_MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+private val ISO_DAY = Regex("""(?<![\w/-])(\d{4})-(0[1-9]|1[0-2])-(\d{2})(?![\w-]|\.\w)""")
+private val LEADING_ZERO = Regex("""(?<![\d.:])0(\d (?:${SHORT_MONTHS.joinToString("|")})\b)""")
+
+/** The web's `plainDays`: `filed 2026-11-03` is `filed 3 Nov 2026`, `04 Jan` is `4 Jan`. A day inside a file name or a link
+ * is part of that name and stays. */
+fun plainDays(text: String): String =
+    LEADING_ZERO.replace(ISO_DAY.replace(text) { val (y, m, d) = it.destructured; "${d.toInt()} ${SHORT_MONTHS[m.toInt() - 1]} $y" }, "$1")
+
+/** `RISK-ON` as `Risk-on`, `PASS` as `Pass`: a code word is drawn as a word. */
+fun codeWord(code: String): String = if (Regex("[A-Z][A-Z -]+").matches(code)) code.take(1) + code.drop(1).lowercase() else code
+
 /** FNV-1a over the ticker, the web's `hashTicker` (components/monogram.ts): the same tint on both surfaces. */
 fun hashTicker(ticker: String): Long {
     var h = 0x811c9dc5L
