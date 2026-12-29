@@ -146,3 +146,83 @@ def test_the_job_offers_a_paid_writer_and_defaults_to_evren():
                                          ("", None), ("positive news", None), (None, None)])
 def test_parse_takes_one_label_word_only(reply, label):
     assert sentiment_llm.parse(reply) == label
+
+
+# ── the backup writer (avo, 28 Dec 2026) ─────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def backup(writer, monkeypatch):
+    from revenuechaser.core import llm_writers
+    from revenuechaser.core.providers import deepseek
+    second = FakeWriter()
+    monkeypatch.setenv("LITELLM_RC_KEY", "sentinel")
+    monkeypatch.setattr(llm_jobs, "backup", lambda job: ("deepseek", "deepseek-v4-flash-think"))
+    monkeypatch.setattr(llm_writers, "client", lambda slug: second)
+    monkeypatch.setattr(deepseek, "peak_blocked", lambda now=None: False)
+    monkeypatch.setitem(sentiment_llm.WORKERS, "deepseek", 1)
+    return second
+
+
+def test_a_busy_evren_sends_the_run_to_the_backup_with_the_backups_own_limit(writer, backup, monkeypatch):
+    from revenuechaser.app import runners
+    notes = []
+    monkeypatch.setattr(runners.ledger, "add_note", notes.append)
+    monkeypatch.setattr(sentiment_llm, "MAX_ROWS", 1)
+    _headlines(ROWS)
+    runners.run_news_sentiment(evren_busy=True)
+    assert writer.asked == [] and len(backup.asked) == 3               # not EVREN's one row a run
+    assert {r["model_version"] for r in _stored().values()} == {"llm-p1/deepseek-v4-flash-think"}
+    assert "labelled by deepseek deepseek-v4-flash-think" in notes[0] and "the backup writer, because EVREN is busy" in notes[0]
+
+
+def test_a_busy_evren_and_a_refusing_backup_leave_the_headlines_with_a_note(writer, backup, monkeypatch):
+    from revenuechaser.app import runners
+    from revenuechaser.core.providers import deepseek
+    notes = []
+    monkeypatch.setattr(runners.ledger, "add_note", notes.append)
+    monkeypatch.setattr(deepseek, "peak_blocked", lambda now=None: True)
+    _headlines(ROWS)
+    runners.run_news_sentiment(evren_busy=True)
+    assert writer.asked == backup.asked == [] and _stored() == {}
+    assert "stopped: EVREN is busy with another run and the DeepSeek API is off-peak only" in notes[0]
+
+
+def test_a_failing_evren_is_not_counted_against_the_run_and_each_row_names_its_model(writer, backup):
+    asked = writer.complete
+
+    def once(system, user, **kw):
+        if writer.asked:
+            raise llm_jobs.TransientError("EVREN HTTP 503")
+        return asked(system, user, **kw)
+    writer.complete = once
+    _headlines([ROWS[0], ROWS[1]])
+    out = sentiment_llm.run()
+    assert (out["scored"], out["unusable"], out["stopped"], out["provider"]) == (2, 0, None, "deepseek")
+    assert "503" in out["moved"] and out["spent_usd"] is not None
+    assert {r["headline_id"]: r["model_version"].split("/")[1] for r in _stored().values()} == {
+        "b": "evren-deepseek-v4.1-flash", "a": "deepseek-v4-flash-think"}
+
+
+def test_an_idle_evren_reads_its_own_few_rows_though_a_backup_is_chosen(writer, backup, monkeypatch):
+    monkeypatch.setattr(sentiment_llm, "MAX_ROWS", 1)
+    _headlines(ROWS)
+    out = sentiment_llm.run()
+    assert (out["asked"], out["moved"], out["waiting_left"]) == (1, "", True) and backup.asked == []
+
+
+def test_a_run_that_moves_to_evren_keeps_to_evrens_short_cap(writer, backup, monkeypatch):
+    """Main DeepSeek, backup EVREN: one failed call may not send a paid writer's 200 rows to a writer that takes 31 s a row."""
+    monkeypatch.setattr(llm_jobs, "pair", lambda job: ("deepseek", "deepseek-v4-flash-think"))
+    monkeypatch.setattr(llm_jobs, "backup", lambda job: ("evren", "evren-deepseek-v4.1-flash"))
+    monkeypatch.setattr(sentiment_llm, "MAX_ROWS", 1)
+    asked = writer.complete
+
+    def once(system, user, **kw):
+        if writer.asked:
+            raise llm_jobs.TransientError("DeepSeek HTTP 503")
+        return asked(system, user, **kw)
+    writer.complete = once
+    _headlines(ROWS)
+    out = sentiment_llm.run()
+    assert (out["asked"], out["provider"], out["waiting_left"], out["stopped"]) == (2, "evren", True, None)
+    assert len(backup.asked) == 1

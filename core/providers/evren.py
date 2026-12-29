@@ -46,6 +46,9 @@ MAX_ATTEMPTS = 2
 # eszamanli istek", two different models answer side by side). It was 4 from 30 Nov 2026. A pool that sends to EVREN
 # stays at this; the LiteLLM gate (home-server etc/litellm/config.yaml) holds the same cap per model name.
 MAX_WORKERS = 1
+#: Whose turn it is to ask EVREN (``core.job_lock``). The SEC reader holds it for one company at a time and an hourly News
+#: job for its run (``scripts/board_fetch.py``), so a read that takes days costs News no hour.
+TURN_LOCK = "evren_turn"
 # EVREN answers HTTP 503 ``model_capacity_exhausted`` with ``error.evren.resets_at`` when the shared model is full
 # (measured 15 Nov 2026 10:54-10:58: 12 calls, every one refused, the run stopped as transient). Such a reply is
 # waited out until ``resets_at`` (bounded) and retried up to CAPACITY_ATTEMPTS times; any other 5xx stays final. A 429
@@ -166,11 +169,14 @@ def complete(system: str, user: str, *, thinking: bool = False,
              ticker: str | None = None, cik=None,
              prompt_version: str | None = None,
              validate: Callable[[str], bool] | None = None,
-             model: str | None = None, usage: dict | None = None) -> str:
-    """One chat completion: cache, then the key, then HTTP. ``thinking`` / ``reasoning_effort`` / ``now`` are
+             model: str | None = None, usage: dict | None = None,
+             capacity_attempts: int | None = None) -> str:
+    """One chat completion: cache, then the key, then HTTP. ``capacity_attempts``: how often a full model is waited out
+    (:data:`CAPACITY_ATTEMPTS`); a job whose backup writer is ready asks for fewer (:mod:`core.llm_backup`). ``thinking`` / ``reasoning_effort`` / ``now`` are
     accepted for the writer signature and not sent. ``model`` is the board's
     (#360), else ``MODEL``; it is a parameter, never a module-level swap."""
     model = model or MODEL
+    waits = CAPACITY_ATTEMPTS if capacity_attempts is None else max(0, min(capacity_attempts, CAPACITY_ATTEMPTS))
     # A sent temperature or a plain-text ask changes the answer, so it is part of the key (as deepseek.py, #2352).
     extra = "\x00".join(([f"temperature={float(temperature)!r}"] if temperature != 0.0 else [])
                          + ([] if json_mode else ["json_mode=0"]))
@@ -196,7 +202,7 @@ def complete(system: str, user: str, *, thinking: bool = False,
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     try:
         capacity = 0                       # 503 capacity waits, counted apart from MAX_ATTEMPTS
-        for attempt in range(1, MAX_ATTEMPTS + CAPACITY_ATTEMPTS + 1):
+        for attempt in range(1, MAX_ATTEMPTS + waits + 1):
             _count()
             try:
                 r = client.post(url, json=body, headers=headers)
@@ -212,7 +218,7 @@ def complete(system: str, user: str, *, thinking: bool = False,
             text = _scrub((r.text or "")[:300], api_key)
             if r.status_code == 429:
                 spend.count(PROVIDER, http_429=1)
-            if r.status_code == 429 and _over_limit(r.text or "") and capacity < CAPACITY_ATTEMPTS:
+            if r.status_code == 429 and _over_limit(r.text or "") and capacity < waits:
                 # The account's concurrency or fair share is full (measured 15 Nov 2026 11:15 with 4 workers): wait
                 # for Retry-After or the reset like a capacity 503, not the two-second 429 retry.
                 capacity += 1
@@ -224,7 +230,7 @@ def complete(system: str, user: str, *, thinking: bool = False,
                     continue
                 _failed()
                 raise EvrenTransientError(f"EVREN HTTP 429: {text}")
-            if r.status_code == 503 and _CAPACITY_CODE in (r.text or "") and capacity < CAPACITY_ATTEMPTS:
+            if r.status_code == 503 and _CAPACITY_CODE in (r.text or "") and capacity < waits:
                 capacity += 1
                 _sleep(_capacity_wait(r))
                 continue
