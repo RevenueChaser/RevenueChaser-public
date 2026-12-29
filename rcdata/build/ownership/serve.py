@@ -86,7 +86,8 @@
     value of 372,346). The split shows in the holders whose own line agrees with the price: three of four of them
     (``CONSENSUS_FILERS`` at least) moved their count more than ``SAME`` the same way, and by their median step the two
     prices are nearer each other than as they stand, and less than ``STEADY`` times apart. A price that only fell or
-    rose is no split (SMCI, 2024 Q3).
+    rose is no split (SMCI, 2024 Q3). Where a split shows, the quarter is judged on this basis only, also when its price
+    is less than ``STEADY`` times away.
 
   Any other such line stays as filed. Measured over 54 quarters (28 Dec 2026): judged by the quarter before alone, the
   quarter after gave the same answer in 92-94 % of the 13,500 lines where it gave one, and the whole report's answer
@@ -1515,9 +1516,10 @@ class OwnershipServe:
                                  < abs(ln(any_value(p.px) / any_value(t.px)))
                              AND 4 * greatest(count(*) FILTER (WHERE n.shares / b.shares > {SAME!r}),
                                               count(*) FILTER (WHERE n.shares / b.shares < 1 / {SAME!r})) >= 3 * count(*)),
-                 -- the filer's own count beside it, and over a split the same on this quarter's share basis
+                 -- the filer's own count beside it, and over a split the same on this quarter's share basis; a quarter
+                 -- with a split between is never a steady one, however near its price
                  near AS (SELECT l.cik, l.cusip, l.period, sum(l.shares) AS shares, sum(l.shares * s.split) AS turned,
-                                 any_value({_near("p.px", "t.px", STEADY)}) AS steady
+                                 any_value(s.split IS NULL AND {_near("p.px", "t.px", STEADY)}) AS steady
                           FROM _long l JOIN mine USING (cik, cusip)
                           LEFT JOIN step s ON s.cusip = l.cusip AND s.period = l.period
                           JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
