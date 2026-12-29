@@ -50,3 +50,11 @@ def test_a_report_that_misdates_its_own_quarter_still_restates_the_year_before()
     rows = _ten_qs((52.0, 53.0, 35.0)) + [_f(NINE_MONTHS, 140.0, "2025-11-05", fp="Q3"), _f(YEAR, 175.0, "2026-03-02", "10-K")]
     report = [_f(("2025-11-01", "2026-01-31"), 6.0, "2026-05-11"), _f(ENDS[0], 23.0, "2026-05-11")]
     assert _served(Revenues=rows + report)[0] == 23.0
+
+
+def test_four_quarters_one_filing_states_are_not_mixed_with_a_later_ones_3248():
+    """Chesapeake Utilities 2020: the 10-K for 2021 states three quarters otherwise, and only the first and the last of
+    its four come near the year beside the old ones."""
+    own = (28.93, 10.956, 9.261)
+    rows = _ten_qs(own) + _ten_k((*own, 22.352), 71.498) + _ten_k((28.663, 8.304, 5.621, 22.564), 71.498, "2027-02-23")
+    assert _served(Revenues=rows) == [*own, 22.352]
