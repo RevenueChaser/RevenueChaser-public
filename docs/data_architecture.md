@@ -1312,7 +1312,7 @@ the command line (`run --dataset X`, `backfill`) is a person's own run and keeps
 `attended` refuses a runner with no terminal (`sys.stdin.isatty()`), because an attended dataset is one that must
 not start on its own, and it says so and exits 0 when no attended request is queued — or when no dataset declares
 `attended` at all — rather than waiting for a turn it has no use for. Since #1361 the set is `delisted/serving`
-alone (#1219). A person's `backfill <dataset>` and `run --dataset X` run **their own** request for an attended
+(#1219) and, for the same reason, `thetadata/report_option_days` (#2963). A person's `backfill <dataset>` and `run --dataset X` run **their own** request for an attended
 dataset (`ops.next_request(by="cli")`), never one a page left for `attended`: that would run somebody else's
 params. For every other dataset an older queued request still goes first, as it always has.
 
@@ -1456,7 +1456,7 @@ no default), one subprocess per builder process, so one WRDS connection: the log
 The worker streams each answer in chunks to `<table>.jsonl.gz`; the builder types it in DuckDB.
 Since #1361 they are **not** `attended`: homesrv's `life` connects with no Duo push, so the hourly pass runs them on
 their cadence and a queued Fetch is picked up by it like any other dataset (`attended_names()` holds
-`delisted/serving` alone, for its own reason: #1219, never due on its own). Their whole-history build is still
+`delisted/serving` and `thetadata/report_option_days`, never due on their own: #1219, #2963). Their whole-history build is still
 `whole_build_by_hand`, so a person runs
 `python -m revenuechaser.rcdata.build backfill wrds/sec_idhist
 wrds/co_hgic wrds/idxcst_his openfigi/map`, which starts one worker for the whole process, in a foreground terminal:
@@ -2457,7 +2457,8 @@ stay served:
 - `thetadata/report_option_days` (#2963): no provider call. It loads two finished files of the Earnings Radar backtest
   BT06, `days.10.parquet` and `cover.10.parquet`, from `raw/thetadata/report_option_days/` into `report_option_day` and
   `report_option_cover`, each written whole. `load.json` beside them must name the two sha256 and the ledger row that
-  says BT06 was run or stopped; without it, or with another file, the run fails and writes nothing. The rule is the
+  says BT06 was run or stopped; without it, or with another file, the run fails and writes nothing. It is `attended`: only
+  a person starts it, for a corrected pair too, which may hold fewer rows (`SHRINKS_BY_CHOICE`). The rule is the
   module doc of `rcdata/build/options/report_option_days.py`.
 - `thetadata/iv_history` (#2019; avo 13 Dec 2026: IV rank from ThetaData alone): the year before the evening
   chain's first session (2025-11-01 to 2026-12-10), per root the evening chain served and per month one

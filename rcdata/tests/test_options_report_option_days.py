@@ -53,7 +53,7 @@ def _put(cover=COVER, days=DAYS, **load) -> None:
 
 
 def _run() -> dict:
-    return base.run_request({"dataset": rod.NAME, "params": {}}, sleep=lambda s: None)
+    return base.run_request({"dataset": rod.NAME, "params": {}}, attended_ok=True, sleep=lambda s: None)
 
 
 def _served() -> dict[str, list[tuple]]:
@@ -85,12 +85,17 @@ def test_without_a_load_file_a_run_is_refused():
 
 
 def test_it_never_starts_by_itself():
+    """Not before the first load, not after a refused one, and not after a good one, however long ago."""
     ds = DATASETS[rod.NAME]
-    _put()
-    assert ds.starts_by_hand and due.is_due(ds, "full") == (False, due.BY_HAND_WHY)
+    assert due.is_due(ds, "full") == (False, due.ATTENDED_WHY)
     _put(ledger="")
-    _run()                                       # a refused run is not a first run
-    assert not ops.ever_built(rod.NAME) and due.is_due(ds, "full") == (False, due.BY_HAND_WHY)
+    assert _run()["result"] == "failed" and due.is_due(ds, "full") == (False, due.ATTENDED_WHY)
+    _put()
+    assert _run()["result"] == "changed" and ops.ever_built(rod.NAME)
+    ops.record_check(rod.NAME, "unchanged", source_as_of="2025-06-12", checked_on="2025-06-13")
+    assert due.is_due(ds, "full") == (False, due.ATTENDED_WHY)
+    queued = base.run_request({"dataset": rod.NAME, "params": {}, "requested_by": "settings"}, sleep=lambda s: None)
+    assert queued["result"] == "skipped"         # a Fetch press waits for a person's own run
 
 
 @pytest.mark.parametrize("what, cover, days", [
@@ -127,13 +132,42 @@ def test_the_files_become_the_two_tables_and_the_same_pair_gives_the_same_rows()
 
 
 def test_a_corrected_pair_replaces_every_row():
+    """Also a much smaller one: it needs no ``allow_shrink``, and it does not hold back the kind's other tables."""
     _put()
     _run()
     _put(COVER[:2], [(A, R1, "short", "2025-03-13", 5.0, 6.0, 5.0, 6.0)])
-    row = base.run_request({"dataset": rod.NAME, "params": {"allow_shrink": True}}, sleep=lambda s: None)
+    row = _run()
     assert row["result"] == "changed", row["note"]
     got = _served()
     assert len(got["report_option_cover"]) == 2 and [r[4:6] for r in got["report_option_day"]] == [(5.0, 6.0)]
+
+
+@pytest.mark.parametrize("writes", [1, 2])
+def test_a_corrected_load_that_dies_on_the_way_reads_as_not_read(monkeypatch, writes):
+    """Died after the first or the second file: a build in between never shows a quiet session or old dollars."""
+    _put()
+    _run()
+    _put([(A, R1, "2025-03-13", "2025-03-13", "no data", True), *COVER[3:]], DAYS[2:])
+    real, done = base.write_parquet, []
+
+    def dies(con, select, final):
+        if len(done) == writes:
+            raise RuntimeError("killed")
+        done.append(real(con, select, final))
+        return done[-1]
+
+    with monkeypatch.context() as m:
+        m.setattr(base, "write_parquet", dies)
+        assert _run()["result"] == "failed"
+    with monkeypatch.context() as m:             # another run builds the kind from what lies there
+        m.setattr(rod.ReportOptionDays, "fetch", lambda self, ctx, as_of: [])
+        assert _run()["result"] != "failed"
+    rows = read.report_option_days([A, B])
+    assert {(r["read"], r["reason"], r["short_up"], r["leaps_down"]) for r in rows} == {
+        (False, rod.UNFINISHED, None, None)}
+    assert _run()["result"] == "changed"         # the next run does it whole
+    assert [(r["read"], r["reason"], r["short_up"]) for r in read.report_option_days(A)] == [
+        (False, "no data", None), (True, None, 11000.0)]
 
 
 # ── the reader ──

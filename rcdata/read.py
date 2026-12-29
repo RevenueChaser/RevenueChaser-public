@@ -2548,7 +2548,7 @@ def report_option_days(security_ids: Iterable[str] | str, start=None, end=None) 
     sides = ", ".join(f"{g}.{c} AS {name}_{c}" for g, name in (("s", "short"), ("l", "leaps"))
                       for c in ("up", "down", "s_up", "s_down"))
     joins = " ".join(f"LEFT JOIN report_option_day {g} ON {g}.grp = '{name}' AND {g}.security_id = c.security_id "
-                     f"AND {g}.report_day = c.report_day AND {g}.session_date = c.session_date"
+                     f"AND {g}.report_day = c.report_day AND {g}.session_date = c.session_date AND c.read"
                      for g, name in (("s", "short"), ("l", "leaps")))
     return _rows("report_option_cover", f"SELECT c.*, {sides} FROM report_option_cover c {joins} WHERE {where} "
                  "ORDER BY c.security_id, c.report_day, c.session_date", params, missing_table_ok=True)

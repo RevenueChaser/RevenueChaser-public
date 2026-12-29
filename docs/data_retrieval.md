@@ -197,7 +197,7 @@ routes only enqueue and read `ops.sqlite`. Each call opens its own SQLite connec
   `backfill_from=YYYY-MM-DD` (JSON body or query string) it is a backfill request. 202 `{ok, id, dataset}`;
   400 for a dataset the builder does not know or a date that is not a past `YYYY-MM-DD`; 409 while one of that
   dataset is queued or running; 403 without the panel header.
-  An attended dataset (`delisted/serving` alone since #1361; the WRDS ones follow their cadence now)
+  An attended dataset (`delisted/serving` and `thetadata/report_option_days`; the WRDS ones follow their cadence now, #1361)
   is queued too, with the press's own mode like any other dataset — the daily `fetch` unless `backfill_from` is
   given — and the answer carries `attended: true` and `waits_for`: that runner needs a person at a terminal, so the
   request waits in the queue until `python -m revenuechaser.rcdata.build attended` on the server takes it, and

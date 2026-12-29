@@ -13,14 +13,16 @@ that made them out of ThetaData's trades (claude-coordinator, Earnings Radar bac
 **The lock.** ``load.json`` beside them names what may be loaded: ``{"days_sha256": ..., "cover_sha256": ...,
 "ledger": ...}``, the last being the backtest ledger's row that says BT06 was run or stopped. Shown before that, these
 days would spend the test's own reports. Without the file, with a ledger text that does not name BT06, or with a file
-whose sha256 differs, the run fails and writes nothing. The dataset ``starts_by_hand``, so nothing runs before a person
-wrote ``load.json`` and started it. The names stand in a file and not in the request, because a request carries dates,
-tiers and names only and the two files are put there by hand anyway.
+whose sha256 differs, the run fails and writes nothing. The dataset is ``attended``: no pass ever starts it, not after a
+first load either; a person does (``python -m revenuechaser.rcdata.build run --dataset thetadata/report_option_days``).
+The names stand in a file and not in the request, because a request carries dates, tiers and names only and the two
+files are put there by hand anyway.
 
 **The rows**: ``report_option_day`` and ``report_option_cover`` (``tables.py``, options 11), ``security_id`` being the
 files' ``gvkey:iid``, the prices store's own key. Each table is one Parquet file, written whole, so a corrected pair of
-files replaces every row and the same pair gives the same rows. The days are written first: a report without its cover
-reads as not read, never as quiet. Read by ``read.report_option_days``.
+files replaces every row and the same pair gives the same rows. A load writes the cover first with no session read
+(``UNFINISHED``), then the days, then the true cover: a load that dies on the way, or a build that comes between, reads
+as not read, never as quiet, and the next run does it again. Read by ``read.report_option_days``.
 Terms: individual use (F38); no ThetaData row in this public repository.
 """
 from __future__ import annotations
@@ -44,6 +46,7 @@ DAYS_FILE, COVER_FILE, LOAD_FILE = "days.10.parquet", "cover.10.parquet", "load.
 TEST = "BT06"                          # the ledger row must name it
 STATES = ("answered", "no data", "unknown symbol", "no ticker that day")
 GROUPS = ("short", "leaps")
+UNFINISHED = "load not finished"      # the reason of every session while a load is under way
 
 
 def folder() -> Path:
@@ -112,7 +115,8 @@ def _faults(con: duckdb.DuckDBPyConnection) -> list[str]:
         "day keys twice": f"FROM (SELECT 1 FROM days GROUP BY {day_key} HAVING count(*) > 1)",
         "days on a session the cover does not call read":
             f"FROM days ANTI JOIN (SELECT * FROM cover WHERE read) c USING ({cover_key})"}
-    out = [f"{n:,} {what}" for what, sql in counts.items() if (n := con.execute(f"SELECT count(*) {sql}").fetchone()[0])]
+    out = [f"{n:,} {what}" for what, sql in counts.items()
+           if (n := con.execute(f"SELECT count(*) {sql}").fetchone()[0])]
     if not con.execute("SELECT count(*) FROM cover").fetchone()[0]:
         out.append("the cover is empty")
     return out
@@ -123,8 +127,8 @@ class ReportOptionDays:
     kind = KIND
     providers = ("thetadata",)         # whose trades these are; no call is made
     tables = OWNED
-    cadence = "quarterly"              # once loaded, a look every quarter whether the pair changed
-    starts_by_hand = True
+    cadence = "quarterly"              # what the screen shows; never due, see ``attended``
+    attended = True                    # never due by itself, before or after the first load
     backfill_needs_from = False
 
     def default_as_of(self) -> date:
@@ -149,19 +153,21 @@ class ReportOptionDays:
             run = ctx.run_id.replace("'", "''")
             extra = (f"'{ledger}' AS ledger, 'thetadata' AS source, session_date AS source_as_of, "
                      f"{time.time()!r}::DOUBLE AS fetched_at, '{run}' AS run_id, false AS observed")
-            out = []
-            for name in OWNED:         # the days first (module doc)
+            if not base.raw_only():    # from here until the end the pair on disk counts as not loaded
+                base.write_raw_json(typed_path(), {"load": None, "run_id": ctx.run_id})
+            days, cover = OWNED
+            for name, rows in ((cover, f"(SELECT * REPLACE (false AS read, '{UNFINISHED}' AS reason) FROM cover)"),
+                               (days, "days"), (cover, "cover")):          # the order is the module doc's
                 t = tables.TABLES[name]
                 cols = ", ".join(f'"{c}"' for c in t.columns)
-                rows = "days" if name == OWNED[0] else "cover"
-                out.append(base.write_parquet(con, f"SELECT {cols} FROM (SELECT *, {extra} FROM {rows}) "
-                                                   f"ORDER BY {', '.join(t.key)}", partition(name)))
+                base.write_parquet(con, f"SELECT {cols} FROM (SELECT *, {extra} FROM {rows}) "
+                                        f"ORDER BY {', '.join(t.key)}", partition(name))
         finally:
             con.close()
         if not base.raw_only():        # a raw-only run typed nothing: the next one still has to
             base.write_raw_json(typed_path(), {"load": load, "typed_at": time.time(), "run_id": ctx.run_id})
             ctx.pending[NAME] = {"loaded": True}
-        return out
+        return [partition(name) for name in OWNED]
 
     def to_parquet_all(self, ctx: base.RunContext, raws: list[Path]) -> list[Path]:
         return [p for raw in raws for p in self.to_parquet(ctx, raw)]
