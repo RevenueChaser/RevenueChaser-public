@@ -522,6 +522,7 @@ EARLY_DAYS, REPORT_FILING_DAYS = 15, 10
 #: What shows that an Alpha Vantage quarter without a reported EPS is out (#3308): results in an 8-K or any 6-K this many
 #: days from its report day, or a periodic report of a quarter that ends this many days from its own end.
 SHOWN_DAYS, SHOWN_END_DAYS = 5, 15
+PERIODIC = "('10-Q', '10-K', '10-QT', '10-KT', '20-F', '40-F')"
 
 
 def _shown(quarters: str) -> str:
@@ -534,7 +535,7 @@ def _shown(quarters: str) -> str:
             f.item = '{EARNINGS_8K_ITEM}' AND f.form LIKE '8-K%'
               AND abs(date_diff('day', coalesce(f.report_date, f.filing_date), x.report_date)) <= {SHOWN_DAYS}
             OR f.form LIKE '6-K%' AND abs(date_diff('day', f.filing_date, x.report_date)) <= {SHOWN_DAYS}
-            OR f.form IN ('10-Q', '10-K', '10-QT', '10-KT', '20-F', '40-F')
+            OR f.form IN {PERIODIC}
               AND abs(date_diff('day', f.report_date, x.period_end)) <= {SHOWN_END_DAYS})"""
 
 
@@ -677,9 +678,10 @@ def _fiscal_calendar(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     it is made again whole from the staging, as ``earnings_transcript`` is. An answer stored under a predecessor's CIK
     is served under its successor's; not under whatever CIK the ticker has now, which may be another company's.
 
-    The answer's newest quarter can be one whose expected day passed without a report (#3308). A quarter is out with an
-    EPS, a filing that shows it (:func:`_shown`) or a day in ``earnings_report_history``, which is built before this
-    table. When the newest is not, the newest quarter that is out stands; a company without one has no row."""
+    The answer's newest quarter can be one whose expected day passed without a report (#3308): it has no EPS, no filing
+    that shows it (:func:`_shown`) and no day in ``earnings_report_history``, which is built before this table. The
+    company's newest reported quarter stands then, whatever its source: that table, an Alpha Vantage quarter with an EPS,
+    a periodic filing. A company without one has no row."""
     _clear(con, "fiscal_calendar", ciks, "true")
     base.rows_table(con, "_heir", [("old", "TEXT"), ("new", "TEXT")],
                     [{"old": pre, "new": cik} for cik, pres in common.predecessor_ciks().items() for pre in pres])
@@ -695,29 +697,36 @@ def _fiscal_calendar(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         SELECT c.ticker, c.cik, c.fiscal_year_end_month AS month, s.period_end, max(s.eps_reported) AS eps,
                first(s.report_date ORDER BY s.eps_reported IS NULL) AS report_date
         FROM {av_earnings.STAGING} s LEFT JOIN _heir h ON h.old = s.cik
-        JOIN fiscal_calendar c ON c.cik = coalesce(h.new, s.cik) AND s.period_end <= c.latest_period_end
+        JOIN fiscal_calendar c ON c.cik = coalesce(h.new, s.cik)
         WHERE s.report_date IS NOT NULL GROUP BY ALL""")
     con.execute("DROP TABLE _heir")
-    late = con.execute("""SELECT ticker, period_end FROM _quarter q JOIN fiscal_calendar c USING (ticker)
-                          WHERE q.period_end = c.latest_period_end AND q.eps IS NULL""").fetchall()
-    if late:
-        out = {}
-        for ticker, *quarter in con.execute(f"""
-                WITH shown AS ({_shown("SELECT * FROM _quarter WHERE eps IS NULL")})
-                SELECT ticker, period_end, report_date, month FROM _quarter q
-                WHERE eps IS NOT NULL OR (cik, period_end) IN (SELECT (cik, period_end) FROM shown)
-                   OR EXISTS (SELECT 1 FROM earnings_report_history h WHERE h.cik = q.cik
-                              AND abs(date_diff('day', h.period_end, q.period_end)) <= {wrds_fund.PERIOD_DAYS})
-                ORDER BY ticker, period_end DESC""").fetchall():
-            out.setdefault(ticker, []).append(quarter)
-        for ticker, newest in late:
-            quarters = out.get(ticker, [])
-            if not quarters:
-                con.execute("DELETE FROM fiscal_calendar WHERE ticker = ?", [ticker])
-            elif quarters[0][0] != newest:
-                labels = [av_earnings.label_of(end, month) for end, _, month in quarters[:2]] + [None]
-                con.execute("UPDATE fiscal_calendar SET latest_period_end = ?, latest_report_date = ?, latest_label = ?, "
-                            "previous_label = ? WHERE ticker = ?", [*quarters[0][:2], *labels[:2], ticker])
+    con.execute("""
+        CREATE OR REPLACE TEMP TABLE _doubt AS SELECT q.* FROM _quarter q JOIN fiscal_calendar c USING (ticker)
+        WHERE q.period_end = c.latest_period_end AND q.eps IS NULL""")
+    late = con.execute(f"""
+        SELECT ticker, cik, month FROM _doubt d ANTI JOIN ({_shown("SELECT * FROM _doubt")}) USING (cik, period_end)
+        WHERE NOT EXISTS (SELECT 1 FROM earnings_report_history h WHERE h.cik = d.cik
+              AND abs(date_diff('day', h.period_end, d.period_end)) <= {wrds_fund.PERIOD_DAYS})
+        """).fetchall() if common.count(con, "_doubt") else []
+    for ticker, cik, month in late:
+        quarters: list[tuple] = []             # (end, day, label, source); one that a better source has is left out
+        for source, end, day in con.execute(f"""
+                SELECT source, period_end, report_date FROM (
+                    SELECT 1 AS source, period_end, report_date FROM earnings_report_history WHERE cik = $cik
+                    UNION ALL SELECT 2, period_end, report_date FROM _quarter WHERE ticker = $ticker AND eps IS NOT NULL
+                    UNION ALL SELECT 3, report_date, min(filing_date) FROM filing_item
+                              WHERE cik = $cik AND form IN {PERIODIC} GROUP BY report_date)
+                WHERE report_date > period_end ORDER BY source""", {"cik": cik, "ticker": ticker}).fetchall():
+            if not any(s < source and (abs((end - e).days) <= wrds_fund.PERIOD_DAYS or day == d) for e, d, _, s in quarters):
+                quarters.append((end, day, av_earnings.label_of(end, month), source))
+        if not quarters:
+            con.execute("DELETE FROM fiscal_calendar WHERE ticker = ?", [ticker])
+            continue
+        (end, day, label, _), *older = sorted(quarters, key=lambda q: q[0], reverse=True)
+        previous = next((x for _, _, x, _ in older if x != label), None)          # a month's end and the real one share a label
+        con.execute("UPDATE fiscal_calendar SET latest_period_end = ?, latest_report_date = ?, latest_label = ?, "
+                    "previous_label = ? WHERE ticker = ?", [end, day, label, previous, ticker])
+    con.execute("DROP TABLE _doubt")
     con.execute("DROP TABLE _quarter")
     return common.count(con, "fiscal_calendar")
 
