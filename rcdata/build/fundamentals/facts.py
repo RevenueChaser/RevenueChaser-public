@@ -1684,11 +1684,11 @@ def _year_records(facts: dict, non_usd: set[str]) -> tuple[list[tuple[dict, dict
     for rec in annual:
         ends, starts = rec["period_ends"], rec.get("period_starts") or {}
         flows = Counter(ends[f] for f in starts if f in ends)
-        # Revenue or net income says when the year ended; the other lines can be another year's (Smithfield 2013). Of two
-        # days the one filed later: after a merger into a shell the company's own year, not the shell's (Relmada 2013).
-        said, filed = [f for f in ("revenue", "net_income") if f in starts and f in ends], rec.get("filed") or {}
-        day = (ends[max(said, key=lambda f: filed.get(f) or "")] if said
-               else max(flows, key=lambda e: (flows[e], e), default=None))
+        # Revenue, else net income, says when the year ended; the other lines can be another year's (Smithfield 2013).
+        said = [ends[f] for f in ("revenue", "net_income") if f in starts and f in ends]
+        day = said[0] if said else max(flows, key=lambda e: (flows[e], e), default=None)
+        if len(said) == 2 and _off(*said) and _shells_revenue(facts, rec):
+            day = said[1]
         if day and any(_off(day, e) for f, e in ends.items() if f not in starts):
             year_end[rec["fiscal_year"]] = day
     if not year_end:
@@ -1717,6 +1717,17 @@ def _year_records(facts: dict, non_usd: set[str]) -> tuple[list[tuple[dict, dict
             sheets.append({"period": sheet, **{f: rec[f] for f in same}, **{
                 k: {f: v for f, v in (rec.get(k) or {}).items() if f in same} for k in ("filed", "accn")}})
     return out, sheets
+
+
+def _shells_revenue(facts: dict, rec: dict) -> bool:
+    """True when the year's revenue is the shell's a company merged into and its net income the company's own (Relmada
+    2013: 13,070 to August beside a loss of 19.9 m to December): the loss is the larger, comes from a later report, and
+    that report has no figure of the revenue's day. Autolus's has (2017: a loss dated three months late in one report),
+    and where the net income is the shell's the revenue is the larger (Skillsoft 2020: 514 m beside a loss of 72 m)."""
+    filed, day, accn = rec.get("filed") or {}, rec["period_ends"]["revenue"], (rec.get("accn") or {}).get("net_income")
+    return (abs(rec["net_income"]) > rec["revenue"] and (filed.get("net_income") or "") > (filed.get("revenue") or "")
+            and not any(f.get("accn") == accn and f.get("end") == day for body in sec_edgar._gaap(facts).values()
+                        for items in ((body or {}).get("units") or {}).values() for f in items or []))
 
 
 def _off(year_end: str, day: str) -> bool:
