@@ -551,7 +551,7 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
         SELECT CASE WHEN b.in_old = nw.n THEN b.new ELSE b.old END
         FROM b JOIN n od ON od.accession = b.old JOIN n nw ON nw.accession = b.new
         WHERE b.in_old = nw.n OR b.in_new > {REPEATED!r} * od.n""").fetchall()}
-    pass
+    out -= {s[-1] for s in sets.values() if out.issuperset(s)}      # one of three can leave out the other two and go too
     # The report again with other counts, among those still in: the newest of a chain stays.
     again = con.execute(f"""
         WITH m AS (SELECT accession, cusip, kind, kind = 'SH/' AS long, coalesce(sum(usd), 0) AS usd
@@ -564,12 +564,12 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
                    FROM _twice t JOIN m o ON o.accession = t.old
                    JOIN m w ON w.accession = t.new AND w.cusip = o.cusip AND w.kind = o.kind GROUP BY ALL)
         SELECT c.old, c.new FROM c JOIN s o ON o.accession = c.old JOIN s w ON w.accession = c.new
-        WHERE w.long_names >= {MIN_NAMES}
-          AND c.names > {REPEATED!r} * o.names
-          AND c.long_names > {REPEATED!r} * w.long_names
-          
-          """).fetchall()
-    return out | {old for old, new in again}
+        WHERE least(o.long_names, w.long_names) >= {MIN_NAMES} AND c.kinds = o.kinds
+          AND c.names > {REPEATED!r} * greatest(o.names, w.names)
+          AND c.long_names > {REPEATED!r} * greatest(o.long_names, w.long_names)
+          AND greatest(o.usd, w.usd) < {SAME!r} * least(o.usd, w.usd)
+          AND greatest(o.long_usd, w.long_usd) < {SAME!r} * least(o.long_usd, w.long_usd)""").fetchall()
+    return out | {old for old, new in again if old not in out and new not in out}
 
 
 def _closed(con: duckdb.DuckDBPyConnection) -> None:
