@@ -481,8 +481,8 @@ def _drop_projections(facts: dict, counts: dict) -> dict:
     """``facts`` without the facts filed before their period starts (#2158): a filer's future amortization schedule
     tagged in an earlier 10-K is not that period's actual. ``filed < end`` is not a reason for a flow. A balance is left
     out when it was filed more than ``PROJECTION_DAYS`` before its day (#3011): PennyMac Mortgage's table of what falls
-    due was served as its debt, 1,690 m for 30 Sep 2026, filed 30 Oct 2024. Returns ``facts`` itself when nothing is dropped, else a copy with the count in
-    ``counts["filed_before_period"]``."""
+    due was served as its debt, 1,690 m for 30 Sep 2026, filed 30 Oct 2024. Returns ``facts`` itself when nothing is
+    dropped, else a copy with the count in ``counts["filed_before_period"]``."""
     dropped = 0
     branches = {}
     for taxonomy, branch in (facts.get("facts") or {}).items():
@@ -495,7 +495,7 @@ def _drop_projections(facts: dict, counts: dict) -> dict:
                 items = items or []
                 kept = [f for f in items if not (f.get("filed") and (
                     str(f["filed"])[:10] < str(f["start"])[:10] if f.get("start")
-                    else f.get("end") and _gap(str(f["filed"]), str(f["end"])) > PROJECTION_DAYS))]
+                    else (due := _day(f.get("end"))) and (told := _day(f["filed"])) and (due - told).days > PROJECTION_DAYS))]
                 if len(kept) != len(items):
                     dropped += len(items) - len(kept)
                     kept_units[unit] = kept
@@ -565,7 +565,7 @@ def _date_the_year(facts: dict) -> dict:
                 out.append(f)
             elif f["end"] not in years:
                 out.append({**f, "start": proven[span]})
-            elif (tag, unit) not in year[(span[0], span[2])] and all(
+            elif (tag, unit) not in year[(span[0], span[2])] and f.get("val") is not None and all(
                     abs(f["val"] - y) > abs(f["val"] - y / 4) for y in years[f["end"]]):
                 out.append(f)
         return out
@@ -913,7 +913,8 @@ def _year_end_debt(rows: list[dict]) -> list[dict]:
     **The same day** is the same balance sheet, so a quarter with no total of its own takes the year's (ORCL 31 May 2026:
     129.5 bn, where the quarter's facts gave none), and so does one with a smaller fallback total. A larger one stays,
     and where it is more than ``PART_OF_DEBT`` times the year's it is the year's too: the 10-K's ``LongTermDebt`` is then
-    one part (Host Hotels 2025: 5,077 m beside 1,274 m; 99 quarter ends, judged by their neighbours; #2978).
+    one part (Host Hotels 2025: 5,077 m beside 1,274 m; #2978). The quarters beside it are no judge: they name the same
+    part (Sachem Capital 2018: 0.3 m, while its credit line of 27.2 m stands on the 10-K's own sheet).
 
     **Any other quarter** loses a fallback total when the newest yearly total of the last ``YEAR_DEBT_DAYS`` is at least
     ``YEAR_DEBT_TIMES`` as large: one note issue is then read as the whole (ORCL 30 Nov 2026: senior notes of 9.95 bn).
@@ -1584,6 +1585,10 @@ def _lines_on_one_sheet(out: dict[str, dict], index: _Index, balance_end: str | 
                 due = _tagged(index, "NotesAndLoansPayableCurrent", balance_end)
                 current = [due] if due else current
     if long_term is not None:
+        if fallback:
+            # One amount to the dollar in two reports is one debt that moved from the long-term to the current line
+            # (Selectis Health, 31 Dec 2015: 35,815,772 in both, #2978).
+            current = [r for r in current if r["value"] != long_term["value"] or r["accn"] == long_term["accn"]]
         return [long_term] + current
     if not whole:
         return []
@@ -1669,7 +1674,9 @@ def _year_records(facts: dict, non_usd: set[str]) -> tuple[list[tuple[dict, dict
     for rec in annual:
         ends, starts = rec["period_ends"], rec.get("period_starts") or {}
         flows = Counter(ends[f] for f in starts if f in ends)
-        day = max(flows, key=lambda e: (flows[e], e), default=None)
+        # Revenue, else net income, says when the year ended; the other lines can be another year's (Smithfield 2013).
+        day = next((ends[f] for f in ("revenue", "net_income") if f in starts and f in ends),
+                   max(flows, key=lambda e: (flows[e], e), default=None))
         if day and any(_off(day, e) for f, e in ends.items() if f not in starts):
             year_end[rec["fiscal_year"]] = day
     if not year_end:
@@ -1739,9 +1746,13 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
         rows += _rows_of(read_from, rec, ANNUAL, index, counts, ifrs)
     for rec in quarterly:
         rows += _rows_of(facts, rec, QUARTERLY, index, counts, ifrs)
-    held = {(r["field"], r["period_end"]) for r in rows if r["period_type"] == QUARTERLY}
-    rows += [r for rec in sheets for r in _rows_of(facts, rec, QUARTERLY, index, counts, ifrs)
-             if (r["field"], r["period_end"]) not in held]
+    held = {(r["field"], r["period_end"]): r for r in rows if r["period_type"] == QUARTERLY}
+    for r in (r for rec in sheets for r in _rows_of(facts, rec, QUARTERLY, index, counts, ifrs)):
+        own = held.get((r["field"], r["period_end"]))
+        if own is None:
+            rows.append(r)
+        elif r["field"] == "total_debt" and own["fallback"] and not r["fallback"] and r["value"] > own["value"]:
+            own.update(r)               # as ``_year_end_debt`` does with a yearly sheet of the same day (KalVista 2025)
     _widen_year_da(rows, index)
     rows = _year_end_debt(rows)
     rows += _ytd_rows(quarterly, index, counts)

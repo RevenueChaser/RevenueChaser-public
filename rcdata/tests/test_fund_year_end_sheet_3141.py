@@ -58,3 +58,17 @@ def test_a_year_whose_own_sheet_nobody_filed_keeps_the_one_it_has():
 def test_a_few_days_beside_the_year_end_are_the_same_sheet():
     got = _year(_balances("2025-06-03", "K25", "2025-07-30", Assets=500, StockholdersEquity=300))
     assert got["total_assets", "annual", date(2025, 6, 3)] == 500
+
+
+def test_revenue_says_when_the_year_ended_not_the_number_of_lines():
+    # Smithfield 2013: the cash flow lines of the old April year outnumbered the revenue and profit of the new one.
+    old = [(t, fx._fact(5, "2025-02-28", "K25", "2025-07-30", "10-K", "FY", 2025, "2024-03-01")) for t in (
+        "NetCashProvidedByUsedInOperatingActivities", "PaymentsToAcquirePropertyPlantAndEquipment", "IncomeTaxExpenseBenefit")]
+    got = _year(OWN, old, _balances("2025-02-28", "K25", "2025-07-30", Assets=420, StockholdersEquity=250))
+    assert got["total_assets", "annual", date(2025, 5, 31)] == 500
+
+
+def test_the_moved_sheets_debt_is_not_the_smaller_total_of_a_later_report():
+    # KalVista, 31 December 2025: 172 m on its own sheet, 139 m where the next 10-Q names one line of it.
+    part = _balances(DECEMBER, "Q26", "2026-05-05", "10-Q", SeniorNotes=60)
+    assert _year(OWN, MOVED, part)["total_debt", "quarterly", date(2025, 12, 31)] == 95

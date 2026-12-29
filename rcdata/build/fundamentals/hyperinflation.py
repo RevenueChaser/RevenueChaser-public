@@ -101,7 +101,7 @@ def _own_years(items: list[dict], days: dict, money: dict, levels: dict) -> list
         held, newest = own.get(span), later_facts[-1]["val"]
         if not held:
             own[span] = later_facts[:1]
-        elif any(abs(f["val"] * k / newest - 1) <= SAME for f in held for k in (1e3, 1e-3) if newest):
+        elif newest and any(abs((f.get("val") or 0) * k / newest - 1) <= SAME for f in held for k in (1e3, 1e-3)):
             own[span] = later_facts[-1:]
     return out + [f for facts in own.values() for f in facts]
 
