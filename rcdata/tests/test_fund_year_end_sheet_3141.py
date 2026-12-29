@@ -69,6 +69,14 @@ def test_revenue_says_when_the_year_ended_not_the_number_of_lines():
     assert got["total_assets", "annual", date(2025, 5, 31)] == 500
 
 
+def test_after_a_merger_into_a_shell_the_companys_own_year_has_the_sheet():
+    # Relmada 2013: revenue of the shell's year to August, net income of its own calendar year in a later report.
+    own = [("NetIncomeLoss", fx._fact(-70, DECEMBER, "KT25", "2026-03-01", "10-K", "FY", 2025, "2025-01-01"))]
+    got = _year(OWN, MOVED, own)
+    assert got["total_assets", "annual", date(2025, 12, 31)] == 700
+    assert ("total_assets", "annual", date(2025, 5, 31)) not in got
+
+
 def test_the_moved_sheets_debt_is_not_the_smaller_total_of_a_later_report():
     # KalVista, 31 December 2025: 172 m on its own sheet, 139 m where the next 10-Q names one line of it.
     part = _balances(DECEMBER, "Q26", "2026-05-05", "10-Q", Assets=700, SeniorNotes=60)
