@@ -1972,11 +1972,25 @@ def _corrected_alone(info: dict, other: dict) -> bool:
             and not info["by"] <= {*(other.get("repeated_in") or ()), other.get("accn")})
 
 
-def _said_of_quarter(facts: dict, field: str, period: str, reports: set[str]) -> list[dict]:
-    """The three-month facts of ``field`` that these reports give for the quarter, under any of its tags."""
-    return [f for tag in CONCEPTS[field][0] for f in (_gaap(facts).get(tag, {}).get("units") or {}).get("USD", ())
-            if f.get("accn") in reports and f.get("end") == period and to_float(f.get("val")) is not None
-            and _months_of(_span_days(f.get("start") or "", period) or 0) == 3]
+def _flow_facts(facts: dict, field: str, period: str, months: int) -> list[dict]:
+    """The facts of ``field``, under any of its tags, for the span of that many months ending on ``period``, by date."""
+    return sorted((f for tag in CONCEPTS[field][0]
+                   for f in (_gaap(facts).get(tag, {}).get("units") or {}).get("USD", ())
+                   if f.get("end") == period and to_float(f.get("val")) is not None
+                   and _months_of(_span_days(f.get("start") or "", period) or 0) == months),
+                  key=lambda f: (f["filed"], f["accn"], f["val"]))
+
+
+def _year_less_nine_months(facts: dict, info: dict, end: str, third: str | None, but: set[str]) -> dict | None:
+    """The last quarter's gross profit and the report it comes from, where the year and its first nine months are of one group: the first year a
+    report gives after the nine months (Weyerhaeuser 2010), less those. ``but`` names reports not to be asked. None where
+    there is no such year, or where it was restated once more (SEACOR Marine 2018)."""
+    nine = [f for f in _flow_facts(facts, "gross_profit", third or "", 9) if f["accn"] not in but]
+    years = [f for f in _flow_facts(facts, "gross_profit", end, 12)
+             if f["accn"] not in but and nine and f["filed"] >= nine[-1]["filed"]]
+    if not years or not but and years[0]["val"] != info["ytd"]["val"]:
+        return None
+    return {"uncorrected": years[0]["val"] - nine[-1]["val"], "was_from": (years[0]["filed"], years[0]["accn"])}
 
 
 def _keep_one_group(facts: dict, series: dict[str, dict[str, float]], infos: dict[str, dict[str, dict]]) -> set[str]:
@@ -1985,28 +1999,36 @@ def _keep_one_group(facts: dict, series: dict[str, dict[str, float]], infos: dic
 
     - **Taken back:** a corrected gross profit whose correcting report gives the quarter another revenue than the served
       one. Pentair's of March 2017 without the business it spun off is 224 m of 683 m; the revenue served is the 10-Q's
-      1,184 m, because that report files its own under another tag. The other corrections of the year go with it: three
-      quarters of one group and one of the other do not add up to any year (Sonoco 2023).
+      1,184 m, because that report files its own under another tag. The other corrections of the year go with it (Bunge,
+      2011). A last quarter that a report files itself is no correction and stays: Sonoco's of 2023 is the smaller group's.
     - **Left out:** a gross profit beside a revenue that a later report corrected without it. Jacobs' 10-K of 2024
       restates December 2022 without the business it spun off, 2,549 m for 3,799 m, and the 815 m of the larger group
       would show a margin of 32 % for 21 %. Where that report gives a gross profit it is served (CBIZ, March 2012), and
-      one whose own report has the served revenue stays (Nocera, September 2019). A last quarter that is the year less
-      such quarters is left out too, and the year to date of the later ones."""
+      one whose own report has the served revenue stays (Nocera, September 2019). A last quarter that is the recast year
+      less such quarters is left out too (Jacobs, September 2023), and the year to date of the later ones."""
     values, revenues, about, grosses = (series["gross_profit"], series["revenue"], infos["revenue"], infos["gross_profit"])
 
     def another(period: str, reports: set[str]) -> bool | None:
         """Whether these reports give the quarter only revenues of another group; None where they give none."""
         near = [abs(f["val"] - revenues[period]) <= _SAME_MARGIN_TOL * abs(revenues[period])
-                for f in _said_of_quarter(facts, "revenue", period, reports)]
+                for f in _flow_facts(facts, "revenue", period, 3) if f["accn"] in reports]
         return not any(near) if near else None
+
+    def their_own(period: str, reports: set[str]) -> dict | None:
+        """The newest gross profit these reports give the quarter, unless it cannot be one: nothing, more than the
+        revenue, the old one with the other sign, or the same report's figure for a longer period."""
+        longer = {(f["accn"], f["val"]) for months in (6, 9, 12) for f in _flow_facts(facts, "gross_profit", period, months)}
+        return next((f for f in reversed(_flow_facts(facts, "gross_profit", period, 3))
+                     if f["accn"] in reports and 0 != f["val"] <= revenues[period] and f["val"] != -values[period]
+                     and (f["accn"], f["val"]) not in longer), None)
 
     back, out = set(), set()
     for period, info in grosses.items():
         if not revenues.get(period):
             continue
         revenue = about.get(period) or {}
-        if _corrected_alone(info, revenue) and another(period, info["by"]):
-            (out if info["derived"] else back).add(period)
+        if info["uncorrected"] is not None and not info["by"] & (revenue.get("by") or set()) and another(period, info["by"]):
+            (out if info["derived"] or revenue.get("uncorrected") is not None else back).add(period)
         elif (_corrected_alone(revenue, info) and another(period, {info["accn"]}) is not False
               and abs(revenues[period] - revenue["uncorrected"]) > _SAME_MARGIN_TOL * abs(revenues[period])):
             out.add(period)
@@ -2014,20 +2036,28 @@ def _keep_one_group(facts: dict, series: dict[str, dict[str, float]], infos: dic
         year = info["ytd"] or {}
         if year.get("months") != 12:
             continue
-        inside = {period for period in grosses if year["start"] < period <= end}
-        if inside & back:
-            back |= {p for p in inside - out if _corrected_alone(grosses[p], about.get(p) or {})}
-        if inside & out and info["derived"]:
-            out.add(end)
+        inside = sorted(period for period in grosses if year["start"] < period <= end)
+        if back & set(inside):
+            back |= {p for p in set(inside) - out if _corrected_alone(grosses[p], about.get(p) or {})}
+        if info["derived"] and end not in out and (end in back or out & set(inside)):
+            third = inside[-2] if len(inside) > 1 else None
+            last = _year_less_nine_months(facts, info, end, third, info["by"] if end in back else set())
+            old = [values[p] if info["uncorrected"] is not None or grosses[p]["uncorrected"] is None
+                   else grosses[p]["uncorrected"] for p in inside[:-1]]
+            if last is None or end not in back and _equal(sum(old), year["val"] - values[end]):
+                back.discard(end)
+                out.add(end)
+            elif end in back:
+                grosses[end] = {**info, **last}
     for period in back:
         info = grosses[period]
         filed, accn = info["was_from"] or (info["filed"], info["accn"])
         values[period], grosses[period] = info["uncorrected"], {**info, "filed": filed, "accn": accn, "uncorrected": None}
     for period in out:
-        theirs = _said_of_quarter(facts, "gross_profit", period, (about.get(period) or {}).get("by") or set())
+        theirs = their_own(period, (about.get(period) or {}).get("by") or set()) if revenues.get(period) else None
         if theirs:
-            values[period] = to_float(theirs[0]["val"])
-            grosses[period] = {**grosses[period], "filed": theirs[0]["filed"], "accn": theirs[0]["accn"], "ytd": None,
+            values[period] = to_float(theirs["val"])
+            grosses[period] = {**grosses[period], "filed": theirs["filed"], "accn": theirs["accn"], "ytd": None,
                                "derived": False, "uncorrected": None}
         else:
             del values[period], grosses[period]

@@ -328,6 +328,9 @@ def test_the_gross_profit_of_the_report_that_corrected_the_revenue_is_served():
     first, second = sorted(se.extract_quarterly({"facts": {"us-gaap": gaap}}), key=lambda r: r["period"])[:2]
     assert (first["filed"]["gross_profit"], first["accn"]["gross_profit"]) == ("2027-02-20", note["accn"])
     assert "gross_profit" not in {**first.get("ytd", {}), **second.get("ytd", {})}
+    for wrong in (0.0, 90.0):       # nothing, or more than the revenue of 67
+        tags["GrossProfit"] = gross + [_f(ENDS[0], wrong, "2027-02-20", "10-K", "FY")]
+        assert _served("gross_profit", **tags)[0] is None
 
 
 def test_a_last_quarter_that_rests_on_left_out_gross_profits_is_left_out():
@@ -337,18 +340,37 @@ def test_a_last_quarter_that_rests_on_left_out_gross_profits_is_left_out():
                                            _f(YEAR, 150.0, "2027-02-20", "10-K", "FY")]
     assert _served("gross_profit", GrossProfit=gross) == [40.0, 45.0, 50.0, 15.0]
     assert _served("gross_profit", **{REV: revenue, "GrossProfit": gross}) == [None] * 4
+    # Weyerhaeuser, 2010: the next year's 10-Q recast the nine months, so the year less those is right.
+    gross += [_f(NINE_MONTHS, 100.0, "2026-11-05", fp="Q3")]
+    assert _served("gross_profit", **{REV: revenue, "GrossProfit": gross}) == [None, None, None, 50.0]
+    # SEACOR Marine, 2018: a year restated once more is again another group's.
+    gross += [_f(YEAR, 140.0, "2028-02-20", "10-K", "FY")]
+    assert _served("gross_profit", **{REV: revenue, "GrossProfit": gross}) == [None] * 4
 
 
 def test_the_corrected_gross_profits_of_a_year_are_taken_back_together():
-    """Sonoco, 2023: three quarters of the larger group and a last one of the smaller add up to no year. Hamilton Beach,
-    2018: where that report has another revenue for the last quarter too, the difference belongs to neither group."""
+    """Bunge, 2011: the 10-K's revenue of one quarter is another group's, and so are its gross profits of the others. The
+    last quarter is the year as it was filed first less the old nine months, or it is left out."""
     gross = _ten_qs((40.0, 45.0, 50.0)) + [_f(NINE_MONTHS, 135.0, FILED[2], fp="Q3")] + _ten_k(
         (20.0, 22.0, 24.0, None), 150.0)
+    old_year = _f(YEAR, 190.0, "2026-02-10", "8-K", "FY")
     tags = {REV: _ten_qs((100.0, 110.0, 120.0)) + [_f(ENDS[3], 130.0, "2026-02-10", "8-K", "Q4")], "GrossProfit": gross}
-    first, last = _f(ENDS[0], 60.0, "2026-02-20", "10-K", "FY"), _f(ENDS[3], 70.0, "2026-02-20", "10-K", "FY")
+    smaller = [_f(ENDS[0], 60.0, "2026-02-20", "10-K", "FY")]
     assert _served("gross_profit", **tags) == [20.0, 22.0, 24.0, 84.0]
-    assert _served("gross_profit", **tags, SalesRevenueNet=[first]) == [40.0, 45.0, 50.0, 15.0]
-    assert _served("gross_profit", **tags, SalesRevenueNet=[first, last]) == [40.0, 45.0, 50.0, None]
+    assert _served("gross_profit", **tags, SalesRevenueNet=smaller) == [40.0, 45.0, 50.0, None]
+    tags["GrossProfit"] = gross + [old_year]
+    assert _served("gross_profit", **tags, SalesRevenueNet=smaller) == [40.0, 45.0, 50.0, 55.0]
+
+
+def test_of_two_corrections_the_gross_profit_beside_the_served_revenue_counts():
+    """Hamilton Beach, September 2018: the 10-K corrects both; the 10-K/A's gross profit is that of a smaller group, whose
+    revenue it files under another tag."""
+    tags = {REV: _ten_qs((100.0, 110.0, 120.0)) + [_f(ENDS[0], 80.0, "2026-02-20", "10-K", "FY")],
+            "GrossProfit": _ten_qs((40.0, 45.0, 50.0)) + [_f(ENDS[0], 30.0, "2026-02-20", "10-K", "FY"),
+                                                          _f(ENDS[0], 20.0, "2026-07-20", "10-K/A", "FY")]}
+    assert _served("gross_profit", **tags)[0] == 20.0
+    smaller = [_f(ENDS[0], 60.0, "2026-07-20", "10-K/A", "FY")]
+    assert _served("gross_profit", **tags, SalesRevenueNet=smaller)[0] == 30.0
 
 
 def test_a_corrected_gross_profit_does_not_stand_beside_the_revenue_of_the_old_report():
