@@ -91,6 +91,12 @@ UNPROVEN = (False, None, None, None)
     # one class of two is in the count, the other only votes
     (_facts({A: 100.0, C: 100.0, D: 10.0}, titles={A: "Class A common stock"}, per_share=[(BASIC, "", 200.0)]),
      {A: LISTED, C: (False, 1.0, "total", False), D: UNPROVEN}),
+    # and the diluted count's options do not prove it either
+    (_facts({A: 100.0, C: 100.0, D: 10.0}, titles={A: "Class A common stock"}, per_share=[(BASIC, "", 200.0), (DILUTED, "", 209.0)]),
+     {A: LISTED, C: (False, 1.0, "total", False), D: UNPROVEN}),
+    # two classes of one count, one of them held by every holder of the other (Petco): one counts, whatever the order
+    (_facts({A: 246.6, "x:CommonClassB2Member": 37.8, "x:CommonClassB1Member": 37.8}, per_share=[(BASIC, "", 279.6)]),
+     {A: LISTED, "x:CommonClassB1Member": (False, 1.0, "total", False), "x:CommonClassB2Member": UNPROVEN}),
     # a count with no member is a total, whatever the company earns a share
     (_facts({"": 150.0, A: 100.0}, titles={A: "Class A common stock"},
             per_share=[("EarningsPerShareBasic", "", 2.0), ("EarningsPerShareBasic", A, 2.0), (BASIC, "", 150.0)]),
@@ -98,7 +104,7 @@ UNPROVEN = (False, None, None, None)
     # forty times five cents is no equal claim
     (_facts({A: 100.0, B: 20.0}, per_share=[("EarningsPerShareBasic", A, 0.05), ("EarningsPerShareBasic", B, 2.0)]),
      {A: LISTED, B: UNPROVEN}),
-    # nothing says which class trades (Kelly's 10-Q: no title, no symbol)
+    # nothing says which class trades
     (_facts({A: 31.5, B: 3.3}, titles={"": ""}, per_share=[(BASIC, "", 35.0)]) | {"titles": {}}, {A: UNPROVEN, B: UNPROVEN}),
     # a class too small to tell from noise in the count
     (_facts({A: 100.0, B: 3.0}, per_share=[(BASIC, "", 103.0)]), {A: LISTED, B: UNPROVEN}),
@@ -149,6 +155,14 @@ def test_the_instance_gives_the_titles_the_per_share_facts_and_the_percentages()
     assert facts["titles"] == {A: "Class A Common Stock"} and facts["owned"] == [0.9]
     assert facts["per_share"] == [["EarningsPerShareBasic", m, "2026-01-01", "2026-06-30", 2.5] for m in (A, B)]
     assert _said(facts)[B] == (False, 1.0, "eps", False)
+
+
+def test_a_title_and_a_symbol_that_name_their_exchange_are_read():
+    """Kelly tags both with the exchange beside the class. A count with any other dimension stays out."""
+    xml = _instance().replace(b"</xbrldi:explicitMember></xbrli:segment>", b"</xbrldi:explicitMember><xbrldi:explicitMember "
+                              b'dimension="dei:EntityListingsExchangeAxis">exch:XNAS</xbrldi:explicitMember></xbrli:segment>')
+    facts = cover_shares.cover_facts(xml)
+    assert facts["symbols"] == {A: "GOOGL", "goog:CapitalClassCMember": "GOOG"} and facts["shares"] == []
 
 
 def test_a_filing_stored_before_is_read_again_once_and_the_annual_report_asked_for_once(http_mock, monkeypatch):
@@ -312,9 +326,10 @@ def test_a_cover_whose_listed_count_is_not_the_stored_one_adds_nothing():
     assert row["unlisted_market_cap"] is None and row["issuer_market_cap"] == pytest.approx(255.0 * 5.8e9 + 256.0 * 5.45e9)
 
 
-@pytest.mark.parametrize("listed, unlisted, counts", [(0.9e9, 0.345e9, False), (1.2e9, 0.3e9, True), (1.18e9, 0.1e9, True)])
+@pytest.mark.parametrize("listed, unlisted, counts", [(0.9e9, 0.345e9, False), (1.2e9, 0.3e9, True), (1.18e9, 0.1e9, True),
+                                                        (1.0e9, 0.2e9, True)])
 def test_a_stored_count_that_is_already_the_whole_companys_gets_nothing_added(listed, unlisted, counts):
-    """Flagstar's stored count is 1.245 bn. ProKidney's source gives both classes together; a small class cannot be
+    """Flagstar's stored count is 1.245 bn; the last one's listed shares grew past both classes since the cover (GoPro). ProKidney's source gives both classes together; a small class cannot be
     told from the shares issued since the cover, and counts."""
     _shares_and_floats()
     _cover("910073", "0000910073-26-000011", [(A, "FLG", listed, True, None, None), (B, None, unlisted, False, 1.0, "total")],

@@ -202,8 +202,10 @@ ISSUER_WITHIN_DAYS = 14
 COVER_FITS = 1.5
 # Nor do they count when the count behind the listed caps is nearer to the listed and unlisted classes together: some
 # sources give the whole issuer's (Compustat for ProKidney, both classes of Kelly priced). Below this part of the listed
-# ones the two cannot be told apart for the shares issued since the cover, and the class counts.
+# ones the two cannot be told apart for the shares issued since the cover, and the class counts; it also counts when the
+# stored count is further than WHOLE_WITHIN from the whole (GoPro's listed shares grew by a fifth within a quarter).
 WHOLE_FROM = 0.10
+WHOLE_WITHIN = 0.03
 # How many bars a security the build goes on serving may come out short of the live file before the build is
 # refused (``_refuse_shrink``, #1096, avo's word of 19 Nov 2026). A source that restates the last days of one name
 # -- a late cover, a corrected session -- costs a bar or two there; a name whose history is genuinely cut is far
@@ -1988,7 +1990,8 @@ MARKET_CAP_SQL = f"""
     FROM c LEFT JOIN i USING (security_id, session_date)
          LEFT JOIN w ON w.security_id = c.security_id AND w.session_date = c.session_date
               AND w.fits BETWEEN 1 / {COVER_FITS} AND {COVER_FITS}
-              AND (w.more < {WHOLE_FROM} OR 1 - w.fits <= w.fits * (1 + w.more) - 1)"""
+              AND (w.more < {WHOLE_FROM} OR abs(w.fits * (1 + w.more) - 1) > {WHOLE_WITHIN}
+                   OR abs(w.fits - 1) <= abs(w.fits * (1 + w.more) - 1))"""
 
 REVISION_SQL = f"""
     SELECT coalesce(s.security_id, r.security_id) AS security_id, r.session_date, r.ticker AS symbol, r.open, r.high,

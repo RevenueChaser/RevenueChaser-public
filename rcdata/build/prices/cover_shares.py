@@ -73,6 +73,7 @@ SEC_INTERVAL_S = 1 / sec_throttle.FALLBACK_RATE   # this process's share of the 
 # A day's index that is still missing this many days later is a day with no index (a holiday): it is not asked again.
 MISSING_AFTER = timedelta(days=2)
 CLASS_AXIS = "StatementClassOfStockAxis"
+EXCHANGE_AXIS = "EntityListingsExchangeAxis"     # on the title and symbol of a class listed on two exchanges
 SCHEMA = [("cik", "TEXT"), ("accession", "TEXT"), ("form", "TEXT"), ("filed", "DATE"), ("period_end", "DATE"),
           ("class_member", "TEXT"), ("symbol", "TEXT"), ("shares", "DOUBLE"), ("as_of", "DATE"),
           ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT"),
@@ -134,6 +135,11 @@ READ = {
     ("1141391", "B"): ("0001141391-26-000013", False),  # Mastercard
     ("872589", "A"): ("0000872589-26-000008", False),  # Regeneron
     ("1693736", "B"): ("0001628280-26-019656", False),  # EquipmentShare
+    ("1840856", "B"): ("0001840856-26-000006", False),  # SoundHound
+    ("18255", "B"): ("0001562762-26-000041", False),  # Cato
+    ("1835856", "C"): ("0001628280-26-017747", False),  # Better Home & Finance
+    ("1830214", "B"): ("0001628280-26-012346", False),  # Ginkgo
+    ("1880661", "us-gaap:NonvotingCommonStockMember"): ("0001880661-26-000011", False),  # TPG: the dividend of Class A
     ("922621", "B"): ("0001628280-26-010666", False, 2400.0),  # Erie: one share converts into 2,400 of Class A
 }
 #: Classes with no claim although a number of the filing looks like one: ``{(CIK, member letter): the filing that says so}``.
@@ -246,7 +252,7 @@ def _us_gaap(tag: str) -> bool:
 def cover_facts(xml: bytes) -> dict:
     """The cover facts of an XBRL instance: ``{document_type, period_end, symbols: {member: symbol}, shares: [{
     class_member, symbol, shares, as_of}]}``, the shares in document order. A fact with a dimension other than the
-    class axis is left out. With two or more counts also ``titles: {member: 12(b) title}``, ``per_share: [[fact,
+    class axis is left out (a title or symbol may name its exchange too). With two or more counts also ``titles: {member: 12(b) title}``, ``per_share: [[fact,
     member, start, end, value]]`` of the newest period and ``owned``, the newest ownership percentages (of any
     dimension: they are tagged on the subsidiary), for ``class_claims``."""
     root = ET.fromstring(xml)
@@ -265,9 +271,9 @@ def cover_facts(xml: bytes) -> dict:
                 start = (el.text or "").strip()
         contexts[c.get("id")] = (members, day, start)
 
-    def member_of(ref: str) -> tuple[bool, str | None]:
+    def member_of(ref: str, beside: tuple[str, ...] = ()) -> tuple[bool, str | None]:
         members = contexts.get(ref, ({}, None))[0]
-        other = [d for d in members if not d.endswith(CLASS_AXIS)]
+        other = [d for d in members if not d.endswith((CLASS_AXIS, *beside))]
         cls = [m for d, m in members.items() if d.endswith(CLASS_AXIS)]
         return not other, (cls[0] if cls else None)
 
@@ -289,7 +295,7 @@ def cover_facts(xml: bytes) -> dict:
         if not _dei(el.tag) or (el.get("{http://www.w3.org/2001/XMLSchema-instance}nil") == "true"):
             continue
         name, text, ref = _local(el.tag), (el.text or "").strip(), el.get("contextRef")
-        own, member = member_of(ref)
+        own, member = member_of(ref, (EXCHANGE_AXIS,) if name in ("TradingSymbol", "Security12bTitle") else ())
         if not own:
             continue
         if name == "DocumentType":
@@ -353,7 +359,7 @@ def class_claims(facts: dict, cik: str = "") -> dict[str, dict]:
     for m in listed:
         out[m]["listed"] = True
     # A count with no member beside counts with one is a total or a repeat, never a class of its own.
-    rest = [m for m in shares if m and m not in listed]
+    rest = sorted(m for m in shares if m and m not in listed)
     traded = sum(shares[m] for m in listed)
     facts_of = facts.get("per_share") or []
     lead = max(listed, key=shares.get)
@@ -374,8 +380,8 @@ def class_claims(facts: dict, cik: str = "") -> dict[str, dict]:
                           partner=False)
     rest = [m for m in rest if (cik, _letter(m) or m) not in VOTES_ONLY]
 
-    def counted(diluted: bool) -> tuple[set[str], bool]:
-        """The classes of ``rest`` that bring the listed ones nearest to the filing's own weighted count (basic or
+    def counted(diluted: bool, held: frozenset = frozenset()) -> tuple[set[str], bool]:
+        """The classes of ``rest`` that bring the listed ones and ``held`` nearest to the filing's own weighted count (basic or
         diluted), and whether that count shows them."""
         facts_w = [f for f in facts_of if f[0] in WEIGHTED and f[4] > 0]
         said = [f for f in facts_w if (f[0] == DILUTED) == diluted and f[1] not in rest]
@@ -387,18 +393,19 @@ def class_claims(facts: dict, cik: str = "") -> dict[str, dict]:
         parts = {f[1]: f[4] for f in facts_w if f[0] == name and f[2] == start and f[1] in shares}
         if member == "" and lead in parts and abs(sum(parts.values()) / n - 1) <= 0.01:
             return {m for m in parts if m in rest}, True                # the company's count, given class by class
-        some = min((c for k in range(len(rest) + 1) for c in combinations(rest, k)),
-                   key=lambda c: abs(traded + sum(shares[m] for m in c) - n))
-        held = traded + sum(shares[m] for m in some)
+        base_, free = traded + sum(shares[m] for m in held), [m for m in rest if m not in held]
+        some = min((c for k in range(len(free) + 1) for c in combinations(free, k)),
+                   key=lambda c: abs(base_ + sum(shares[m] for m in c) - n))
+        whole = base_ + sum(shares[m] for m in some)
         least = DILUTED_MIN if diluted else CLAIM_MIN
-        return set(some), held > traded * (1 + least) and abs(n / held - 1) <= TOTAL_WITHIN
+        return set(some), whole > base_ * (1 + least) and abs(n / whole - 1) <= TOTAL_WITHIN
 
     basic, shown = counted(diluted=False)
     company = basic if shown else set()
-    units, shown = counted(diluted=True)
+    units, shown = counted(True, frozenset(company))
     proof = {m: "total" for m in company | (units if shown else set())}
     others = set(rest) - set(proof)
-    if others and not (shown and units - company):
+    if others and not (shown and units):
         # The parent's part of a partnership is its own shares over them and the units together.
         own = traded + sum(shares[m] for m in company)
         whole = own + sum(shares[m] for m in others)
