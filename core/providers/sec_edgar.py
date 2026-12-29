@@ -1114,17 +1114,18 @@ def _difference(longer: list[tuple[str, float, str]],
     return None
 
 
-def _moved_reports(facts: dict) -> set[str]:
-    """The reports whose revenue stood on another basis than the shorter figure before it, which was restated to theirs
-    only later (``misplaced`` in ``_flow_quarters``): so do their profit and cash flow, whose size tells nothing."""
-    found: set[str] = set()
+def _moved_reports(facts: dict) -> set[tuple[str, str]]:
+    """``(report, period end)`` of the revenues that stood on another basis than the shorter figure beside them before a
+    restatement (``misplaced`` in ``_flow_quarters``): so do that report's profit and cash flow of the same months,
+    whose size tells nothing."""
+    found: set[tuple[str, str]] = set()
     for tag in CONCEPTS["revenue"][0]:
         flow = [f for f in (_gaap(facts).get(tag, {}).get("units") or {}).get("USD", []) if f.get("start")]
         _flow_quarters(flow, found=found)
     return found
 
 
-def _flow_quarters(units: list[dict], moved=(), found: set[str] | None = None) -> dict[str, _Fact]:
+def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | None = None) -> dict[str, _Fact]:
     """Discrete quarters of one additive USD flow concept, from its 3 / 6 / 9 / 12 month facts (#158).
 
     Facts are keyed by ``(start, end)``, never by ``end`` alone (a 6M fact ends on the same day as the
@@ -1210,16 +1211,30 @@ def _flow_quarters(units: list[dict], moved=(), found: set[str] | None = None) -
         kind = max(rank[0] for rank, _, _ in states[f["start"], f["end"]])
         return [(rank[1], val, form) for rank, val, form in sorted(states[f["start"], f["end"]]) if rank[0] == kind]
 
-    def moved_already(year: dict) -> bool:
-        """Whether the report that gave ``year`` restated the year before too: it then stands on the basis that its nine
-        months are restated to later (Harmonic's 2025, without its video business)."""
+    def year_before_restated_to(f: dict, value: float) -> float | None:
+        """What share of the same months of the year before was left by the report that gave ``f``'s span this value;
+        None where it did not restate them."""
+        report = next(rank for rank, val, _ in sorted(states[f["start"], f["end"]]) if val == value)
         for (start, end), known in states.items():
-            if _months_of(_span_days(start, end)) == 12 and 0 < (_span_days(end, year["start"]) or 0) <= 10:
-                here = [val for rank, val, _ in sorted(known) if rank[2] == year["accn"]]
-                before = [val for rank, val, _ in sorted(known) if rank[1] < year["filed"]]
+            if (_months_of(_span_days(start, end)) == f["months"]
+                    and _YEAR_DAYS[0] <= (_span_days(start, f["start"]) or 0) <= _YEAR_DAYS[1]):
+                here = [val for rank, val, _ in sorted(known) if rank[2] == report[2]]
+                before = [val for rank, val, _ in sorted(known) if rank[1] < report[1]]
                 if here and before and abs(here[-1] - before[-1]) > _RESTATED_TOL * max(abs(here[-1]), abs(before[-1])):
-                    return True
-        return False
+                    return here[-1] / before[-1] if before[-1] else None
+        return None
+
+    def moved_already(before: tuple[float, float], year: dict, nine: dict) -> bool:
+        """Whether the year stands on the basis that its nine months are restated to later: its report restated the year
+        before too (Harmonic's 2025, without its video business), the nine months' had not yet (Aimco's had, for the
+        first of its two sales of 2025), and the nine months come nearer to the same share by the later restatement
+        (Honeywell's do not: the year is without Solstice, the later nine months are without the aerospace part too)."""
+        share = year_before_restated_to(year, before[0])
+        if share is None or year_before_restated_to(nine, before[1]) is not None:
+            return False
+        if not 0 < share < 1 or before[1] <= 0:
+            return True         # no part was taken out of a profit: a share says nothing (Aimco's 2024)
+        return abs(nine["val"] - share * before[1]) < abs(before[1] - share * before[1])
 
     one_sided = all(val >= 0 for known in states.values() for _, val, _ in known)
 
@@ -1270,12 +1285,14 @@ def _flow_quarters(units: list[dict], moved=(), found: set[str] | None = None) -
             gap = _span_days(a["end"], b["end"])
             if gap is None or not _QUARTER_DAYS[0] <= gap <= _QUARTER_DAYS[1]:
                 continue
-            one_basis = _difference(filed_as(b), filed_as(a))
+            # A corrected quarter is on the later basis itself (Baxter's first quarter of 2018).
+            one_basis = None if "was" in a else _difference(filed_as(b), filed_as(a))
             if one_basis and misplaced(one_basis, b, a):
-                if found is not None and one_basis[0] == b["val"]:
-                    found.add(b["accn"])
+                if found is not None:
+                    found.add((b["accn"], b["end"]))
                 one_basis = None
-            elif one_basis and one_basis[0] == b["val"] and (b["accn"] in moved or hi == 12 and moved_already(b)):
+            elif one_basis and ((b["accn"], b["end"]) in moved
+                                or hi == 12 and one_basis[0] == b["val"] and moved_already(one_basis, b, a)):
                 one_basis = None
             if "was" in a and b["filed"] < a["filed"]:
                 a = a["was"]        # the cumulative fact holds the quarter as it was before its correction

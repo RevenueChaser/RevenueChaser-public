@@ -281,15 +281,15 @@ def test_a_us_gaap_minority_part_lost_or_unread_costs_the_report():
     assert _values(_typed(_us_gaap(minority)))[("net_income", YEAR[1])] == 8_800_000_000
 
 
-@pytest.mark.parametrize("waits", ["1769484", "1697818"])
-def test_a_company_whose_report_would_harm_older_figures_waits(monkeypatch, waits):
-    # Bioceres: a year restated after its quarters (#2973). Amber International: its years to 2024 would go (#3141).
+def test_a_company_whose_report_would_harm_older_figures_waits(monkeypatch):
+    # Amber International: its years to 2024 would go (#3141). Bioceres waited for #2973 and is read again.
     _on_disk(_report(REVENUE))
     assert ("revenue", YEAR[1]) in _typed()
-    monkeypatch.setitem(globals(), "CIK", waits)
-    _on_disk(_report(REVENUE))
-    rows = _typed()
-    assert ("revenue", BEFORE[1]) in rows and ("revenue", YEAR[1]) not in rows
+    for cik, waits in (("1697818", True), ("1769484", False)):
+        monkeypatch.setitem(globals(), "CIK", cik)
+        _on_disk(_report(REVENUE))
+        rows = _typed()
+        assert ("revenue", BEFORE[1]) in rows and (("revenue", YEAR[1]) not in rows) is waits
 
 
 def test_a_figure_with_the_sign_lost_leaves_the_secs_own_and_the_new_year_open():
