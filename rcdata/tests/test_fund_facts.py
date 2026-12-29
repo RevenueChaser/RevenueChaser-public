@@ -1239,17 +1239,33 @@ def _mover_with_quarters() -> dict:
 
 
 def test_the_quarters_of_the_old_standard_stay_and_its_half_years_do_not_3141():
-    rows = facts.fact_rows(_mover_with_quarters(), "46619")[0]
-    got = {(r["period_type"], r["period_end"]): r["value"] for r in rows if r["field"] == "revenue"}
+    def revenue(body):
+        rows = facts.fact_rows(body, "46619")[0]
+        return {(r["period_type"], r["period_end"]): r["value"] for r in rows if r["field"] == "revenue"}
+    got = revenue(_mover_with_quarters())
     assert got[("quarterly_old_standard", date(2022, 3, 31))] == 20
     assert got[("quarterly_old_standard", date(2022, 6, 30))] == 24
     assert {t for t, _ in got} == {"annual", "annual_old_standard", "quarterly_old_standard"}
+    # Without the first quarter the half year alone tells it: served as the year to date, but not of the old standard.
+    half = _mover_with_quarters()
+    gaap = half["facts"]["us-gaap"]["Revenues"]["units"]
+    gaap["USD"] = [f for f in gaap["USD"] if f["val"] != 20]
+    assert ("ytd", date(2022, 6, 30)) in revenue({**half, "facts": {"us-gaap": half["facts"]["us-gaap"]}})
+    assert {t for t, _ in revenue(half)} == {"annual", "annual_old_standard", "quarterly_old_standard"}
+
+
+def test_a_period_of_the_old_standard_after_the_newest_year_stays_out_3141():
+    body = _mover_with_quarters()
+    body["facts"]["us-gaap"]["Revenues"]["units"]["USD"].append(
+        fx._fact(31, "2025-03-31", "Q25", "2025-05-01", "10-Q", "Q1", 2025, "2025-01-01"))
+    assert max(r["period_end"] for r in facts.fact_rows(body, "46619")[0]) == date(2024, 12, 31)
 
 
 def test_the_old_standards_rows_have_a_file_of_their_own_and_are_served_3141(sec):
     """The way back of version 13: the code before it reads ``part-0`` alone, whose types its table takes."""
     fx.sec_routes(sec, {"789019": fx.msft_facts(), "46619": _mover_with_quarters(), "1094517": fx.tm_facts()})
-    fx.run(companyfacts.NAME, mode="backfill", to="2026-10-28")
+    check = fx.run(companyfacts.NAME, mode="backfill", to="2026-10-28")
+    assert check["rows"] == fx.q("SELECT count(*) FROM fundamental_fact")[0][0]
     root = companyfacts.common.parquet_dir(companyfacts.NAME)
     con = duckdb.connect()
     try:
@@ -1257,6 +1273,12 @@ def test_the_old_standards_rows_have_a_file_of_their_own_and_are_served_3141(sec
             return {t for t, in con.execute(f"SELECT DISTINCT period_type FROM read_parquet({base.sql_path(part)})").fetchall()}
         assert types(root / "cik=46619" / "part-0.parquet") == {"annual"}
         assert types(root / "cik=46619" / "part-1.parquet") == {"annual_old_standard", "quarterly_old_standard"}
+        # An answer without the old standard's facts leaves none of its rows behind.
+        raw, new = companyfacts._raws("46619")[-1], _mover_with_quarters()
+        del new["facts"]["us-gaap"]
+        base.write_raw_json(raw, new)
+        companyfacts.CompanyFacts._type_company("46619", raw, [])
+        assert types(root / "cik=46619" / "part-1.parquet") == set()
     finally:
         con.close()
     assert not (root / "cik=789019" / "part-1.parquet").exists()          # a company that never changed has none

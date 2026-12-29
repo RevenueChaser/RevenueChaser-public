@@ -361,8 +361,9 @@ def _predecessor_facts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     **A cost of revenue is no hole** where the successor has the period's revenue: ``partial_cost`` took it, and the gross
     profit derived from it, off as one part of the cost (#3186: Summit Midstream got four such rows of 2024 back).
 
-    **A period of the standard the predecessor left** (``facts.OLD_ANNUAL``, #3141) is copied only where it ends before
-    every period of its kind the successor serves of that field: no year then stands there under two standards.
+    **A period of the standard the company left** (``facts.OLD_ANNUAL``, #3141) is copied only where it ends before every
+    period, a year or a quarter, the successor tells a revenue, net income or total assets of: no year then stands there
+    under two standards. Where the standard changed with the CIK, every period of the predecessor is one of these.
 
     A dirty build reaches here only for a dirty successor, because a changed predecessor partition marks its
     successor dirty (``common.dirty_ciks``), whose rows were just cleared and rebuilt above; and a dirty successor
@@ -377,26 +378,33 @@ def _predecessor_facts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     base.rows_table(con, "_predecessor", [("predecessor_cik", "TEXT"), ("cik", "TEXT")], rows)
     cols = ", ".join(f'f."{c}"' for c, _ in SCHEMAS["fundamental_fact"] if c != "cik")
     before = common.count(con, "fundamental_fact")
+    old = (facts.OLD_ANNUAL, facts.OLD_QUARTERLY)
+    staged, company = companyfacts.STAGING["facts"], companyfacts.STAGING["company"]
     con.execute(f"""
         INSERT INTO fundamental_fact
+        WITH moved AS (          -- the pairs whose two companies report under different standards
+            SELECT m.* FROM _predecessor m JOIN {company} p ON p.cik = m.predecessor_cik JOIN {company} n ON n.cik = m.cik
+            WHERE p.us_gaap <> n.us_gaap AND m.cik IN (SELECT cik FROM {staged}))
         SELECT m.cik, {cols}
-        FROM (SELECT * FROM {companyfacts.STAGING['facts']}
-              QUALIFY row_number() OVER (PARTITION BY cik, field, period_type, period_end
-                                         ORDER BY filed DESC, accn DESC) = 1) f
+        FROM (SELECT f.* REPLACE (f.period_type || CASE WHEN moved.cik IS NULL THEN '' ELSE '{facts.OLD_STANDARD}' END
+                                  AS period_type)
+              FROM {staged} f LEFT JOIN moved ON moved.predecessor_cik = f.cik
+              WHERE f.period_type <> '{facts.YTD}' AND (moved.cik IS NULL OR f.period_type NOT IN {old})
+              QUALIFY row_number() OVER (PARTITION BY f.cik, f.field, f.period_type, f.period_end
+                                         ORDER BY f.filed DESC, f.accn DESC) = 1) f
         JOIN _predecessor m ON m.predecessor_cik = f.cik
         LEFT JOIN (SELECT cik, field, period_type, min(period_end) AS earliest FROM fundamental_fact
                    GROUP BY cik, field, period_type) s
                ON s.cik = m.cik AND s.field = f.field AND s.period_type = f.period_type
-        LEFT JOIN (SELECT cik, min(coalesce(first_filed, filed)) AS first_filed FROM {companyfacts.STAGING['facts']}
+        LEFT JOIN (SELECT cik, min(coalesce(first_filed, filed)) AS first_filed FROM {staged}
                    GROUP BY cik) w ON w.cik = m.cik
-        WHERE f.period_type <> '{facts.YTD}'
-          AND (s.earliest IS NULL OR f.period_end < s.earliest OR f.filed < w.first_filed)
+        WHERE (s.earliest IS NULL OR f.period_end < s.earliest OR f.filed < w.first_filed)
           AND NOT EXISTS (SELECT 1 FROM fundamental_fact o
                           WHERE o.cik = m.cik AND o.field = f.field AND o.period_type = f.period_type
                             AND abs(date_diff('day', o.period_end, f.period_end)) <= {wrds_fund.PERIOD_DAYS})
-          AND NOT (f.period_type IN {(facts.OLD_ANNUAL, facts.OLD_QUARTERLY)} AND EXISTS (
+          AND NOT (f.period_type IN {old} AND EXISTS (
                    SELECT 1 FROM fundamental_fact o
-                   WHERE o.cik = m.cik AND o.field = f.field AND f.period_type = o.period_type || '{facts.OLD_STANDARD}'
+                   WHERE o.cik = m.cik AND o.field IN {tuple(sorted(facts.STATEMENT_LINES))} AND o.period_type NOT IN {old}
                      AND date_diff('day', o.period_end, f.period_end) >= -{wrds_fund.PERIOD_DAYS}))
           AND NOT ((f.field IN {partial_cost.COST_FIELDS} OR f.field = 'gross_profit' AND f.derived) AND EXISTS (
                    SELECT 1 FROM fundamental_fact o
