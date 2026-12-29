@@ -180,6 +180,37 @@ def test_a_release_beside_a_very_late_10q_dates_its_quarter():
         assert [r[2] for r in _served(con)] == [date(2026, 1, 8), date(2026, 5, 5)]
 
 
+def test_a_release_of_a_late_quarter_dates_no_second_one():
+    """#3210: neither quarter has a usable ``rdq``. The release of 7 May is the late Q4's; Q1 has its own on 20 May."""
+    con = _con([("012141", "2025-12-31", None), ("012141", "2026-03-31", None)], [])
+    for day in ("2026-01-13", "2026-05-07", "2026-05-20"):
+        _release(con, MSFT, day, day)
+    _report(con, MSFT, "2025-12-31", "2026-05-07")
+    _report(con, MSFT, "2026-03-31", "2026-05-21")
+    tables._report_history(con)
+    assert [r[2] for r in _served(con)] == [date(2026, 5, 7), date(2026, 5, 20)]
+    # Both reports filed on one day, each with a release beside it: the earlier quarter takes the first.
+    con = _con([("012141", "2025-12-31", None), ("012141", "2026-03-31", None)], [])
+    for day in ("2026-01-13", "2026-04-10", "2026-05-20", "2026-05-21"):
+        _release(con, MSFT, day, day)
+    for end in ("2025-12-31", "2026-03-31"):
+        _report(con, MSFT, end, "2026-05-21")
+    tables._report_history(con)
+    assert [r[2] for r in _served(con)] == [date(2026, 5, 20), date(2026, 5, 21)]
+
+
+def test_one_release_for_the_next_two_quarters_leaves_a_late_quarter_its_own_g7():
+    """Barnes & Noble Education: an 8-K dated on the quarter's end, the late 10-K with its release on 23 Dec, then both
+    later 10-Qs with one release on 20 Jan."""
+    con = _con([("012141", d, None) for d in ("2025-04-30", "2025-07-31", "2025-10-31")], [])
+    for day in ("2025-05-03", "2025-12-23", "2026-01-20"):
+        _release(con, MSFT, day, day)
+    for end, filed in (("2025-05-03", "2025-12-23"), ("2025-08-02", "2026-01-20"), ("2025-11-01", "2026-01-20")):
+        _report(con, MSFT, end, filed)
+    tables._report_history(con)
+    assert _served(con)[0][2] == date(2025, 12, 23)
+
+
 def test_an_rdq_past_the_window_is_the_10k_day_and_is_not_served_g7():
     """An ``rdq`` more than ``SEC_REPORT_DAYS`` after the quarter's end is the annual report's filing day. With no
     release the quarter falls to the next source (Alpha Vantage here), not to the 10-K's day."""

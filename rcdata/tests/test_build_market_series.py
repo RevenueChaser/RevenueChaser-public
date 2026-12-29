@@ -381,6 +381,48 @@ def test_a_moved_fed_meeting_leaves_no_old_coming_day_and_a_past_one_stays(sourc
     assert _fed_days(2027) == want
 
 
+def test_a_half_read_fed_page_takes_no_coming_day_away(sources, http_mock, fixture_text):
+    """#3203: four coming meetings of 2027, then a page that lists the first only. All stay served and the build says so;
+    the next complete page, without one of them, takes that one away."""
+    def page(*months: str) -> bytes:
+        head, tail = fixture_text("fomc.htm").split("2027 FOMC Meetings")
+        row = tail[tail.index('<div class="row fomc-meeting">'):tail.index("26-27</div></div>") + len("26-27</div></div>")]
+        return (head + "2027 FOMC Meetings" + tail.replace(row, "".join(row.replace("January", m) for m in months))).encode()
+
+    def asked(day: str, *months: str) -> list[date]:
+        http_mock.routes.insert(0, ("fed.test", page(*months), 200, {}))
+        assert base.run_request({"dataset": ms.NAME, "params": {"as_of": day}}, sleep=lambda s: None)["result"] != "failed"
+        return _fed_days(2027)["FOMC_DECISION"]
+
+    months = ("January", "March", "June", "July")
+    all_four = [date(2027, m, 27) for m in (1, 3, 6, 7)]
+    assert asked("2026-10-27", *months) == all_four
+    assert asked("2026-10-28", "January") == all_four
+    keys = {r["key"] for r in ops.rows("build_issues") if r["kind"] == "page_read_short"}
+    assert keys == {"fed:2027"}
+    assert asked("2026-10-29", "January", "March", "July") == [date(2027, m, 27) for m in (1, 3, 7)]
+    assert not [r for r in ops.rows("build_issues") if r["kind"] == "page_read_short" and r["resolved_on"] is None]
+    # One coming meeting left in 2026, and a page that ends before it: nothing of the year is ahead any more.
+    head = fixture_text("fomc.htm").replace("<strong>Oct/Nov</strong>", "<strong></strong>")
+    http_mock.routes.insert(0, ("fed.test", head.encode(), 200, {}))
+    base.run_request({"dataset": ms.NAME, "params": {"as_of": "2026-10-30"}}, sleep=lambda s: None)
+    assert date(2026, 11, 1) in _fed_days(2026)["FOMC_DECISION"]
+    assert {r["key"] for r in ops.rows("build_issues") if r["resolved_on"] is None and r["kind"] == "page_read_short"} \
+        == {"fed:2026", "fed:2027"}
+
+
+def test_an_spx_value_on_a_day_without_a_session_is_not_served(sources, http_mock):
+    """#3011: Cboe's SPX file held Friday's close under Sunday 6 Dec 2026 too. A day before the calendar's table stays,
+    and so does VIX's own value on Labor Day."""
+    http_mock.routes.insert(0, ("cboe.test/daily/SPX", b"DATE,SPX\n01/02/1990,359.69\n10/23/2026,7000.0\n"
+                                                       b"10/25/2026,7000.0\n10/27/2026,7010.0\n", 200, {}))
+    http_mock.routes.insert(0, ("cboe.test/daily/VIX_", b"DATE,OPEN,HIGH,LOW,CLOSE\n09/07/2026,17.0,18.0,16.0,17.5\n"
+                                                        b"10/27/2026,17.0,18.0,16.0,17.0\n", 200, {}))
+    _run()
+    assert [r["obs_date"] for r in read.market_series(["SPX"])] == [date(1990, 1, 2), date(2026, 10, 23), date(2026, 10, 27)]
+    assert [r["obs_date"] for r in read.market_series(["VIX"])] == [date(2026, 9, 7), date(2026, 10, 27)]
+
+
 def test_a_new_as_of_with_the_same_values_is_unchanged(sources):
     first = _run()
     later = base.run_request({"dataset": ms.NAME, "params": {"as_of": "2026-10-28"}}, sleep=lambda s: None)
@@ -619,15 +661,17 @@ def test_yahoo_parses_daily_closes_by_the_exchange_day(fixture_text):
 
 def test_yahoo_skips_the_bar_of_a_day_whose_session_is_not_over(fixture_text):
     fetched = datetime(2026, 10, 27, 18, 0, tzinfo=timezone.utc).timestamp()      # 27 Oct 14:00 in New York
-    rows = yahoo.parse(fixture_text("yahoo_history_MOVE.json"), {"series": "WHEATF", "fetched_at": fetched})
+    rows = yahoo.parse(fixture_text("yahoo_history_MOVE.json"), {"series": "MOVE", "fetched_at": fetched})
     assert [r["obs_date"] for r in rows] == [date(2026, 10, 22), date(2026, 10, 23)]
-    assert {r["series_id"] for r in rows} == {"WHEATF"}
+    assert {r["series_id"] for r in rows} == {"MOVE"}
 
 
 @pytest.mark.parametrize("series, kept", [("MOVE", ["2026-10-26", "2026-10-27"]), ("AUDJPY", ["2026-10-26"]),
+                                          ("WHEATF", ["2026-10-26"]),
                                           ("COPPERF", ["2026-10-26"]), ("GOLDF", ["2026-10-26"])])
 def test_yahoo_keeps_no_unfinished_or_later_bar(series, kept):
-    """#1820 step 6: at 18:25 New York the currency and the metals still trade, and the next day's bar may be open."""
+    """#1820 step 6: at 18:25 New York the currency and the metals still trade, and the next day's bar may be open.
+    #3068: wheat's bar of the day is a quote of the next contract near an expiry."""
     import json
     fetched = datetime(2026, 10, 27, 22, 25, tzinfo=timezone.utc).timestamp()     # 27 Oct 18:25 in New York
     doc = json.dumps({"bars": [[f"2026-10-{d}", 1.0, 1.0, 1.0, 1.0] for d in (26, 27, 28)]})

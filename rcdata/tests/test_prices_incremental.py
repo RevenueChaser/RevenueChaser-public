@@ -23,7 +23,7 @@ from revenuechaser.rcdata.build.prices import stage, wrds_history
 from revenuechaser.rcdata.build.prices import serving as prices_serving
 
 from .prices_incremental_world import (
-    AAPL, OLDCO, SPINE, _aapl_day, _clock, _note, _q, _report, _respine, _same_as_whole, _secd_rows, _serve,
+    AAPL, OLDCO, SPINE, _aapl_day, _clock, _note, _open_issues, _q, _report, _respine, _same_as_whole, _secd_rows, _serve,
     _snapshot, _write_secd, env, fake, live
 )  # noqa: F401 (the shared world: its helpers, and every fixture a test's own fixtures ask for -- `env` is
 #  autouse and runs only where it is in the namespace, `fake` is what `live` is built on)
@@ -365,6 +365,41 @@ def test_a_changed_alpaca_action_replaces_the_one_served(live, monkeypatch):
     row = _serve()
     assert [r["amount"] for r in _q("SELECT amount FROM corporate_action WHERE source = ?",
                                     [prices_serving.ALPACA_ACTIONS])] == [0.27]
+    _same_as_whole(monkeypatch, row)
+
+
+@pytest.mark.parametrize("ex", [date(2026, 10, 23), date(2026, 10, 26)], ids=["same day", "three days off"])
+def test_a_dividend_alpaca_withdrew_gives_way_to_compustats_on_the_live_copy(live, monkeypatch, ex):
+    """#3236: two later answers cover the dividend's process date and no longer have it. It stays in the table, not
+    applied and no open issue, and Compustat's row comes in, though no Compustat file changed. Listed again, it is
+    applied again and Compustat's row goes. Compustat may have it up to ``SPLIT_SAME_DAYS`` earlier."""
+    from revenuechaser.rcdata.build.prices import actions
+    path = actions.partition_path(2026)
+    [old] = stage.read_rows(path)
+    assert (old["symbol"], old["ex_date"]) == ("AAPL", date(2026, 10, 23))
+    alpaca, compustat = prices_serving.ALPACA_ACTIONS, wrds_history.NAME
+
+    def serve(last_seen: date, *others: date) -> tuple[dict, dict]:
+        def seen(day: date) -> dict:
+            return {"source_as_of": day, "fetched_at": old["fetched_at"] + day.day}
+        stage.write_rows([{**old, "ex_date": ex, **seen(last_seen)}] + [
+            {**old, "action_id": f"other-{d}", "symbol": "NOTOURS", "cusip": None, **seen(d)} for d in others],
+            actions.SCHEMA, path)
+        row = _serve()
+        return row, {(r["source"], r["ex_date"]): (r["applied"], r["not_applied_why"]) for r in _q(
+            "SELECT source, ex_date, applied, not_applied_why FROM corporate_action WHERE security_id = ? "
+            "AND ex_date BETWEEN '2026-10-23' AND '2026-10-26' AND action = 'cash_dividend'", [AAPL])}
+
+    listed = {(alpaca, ex): (True, None)}
+    assert serve(date(2026, 10, 24))[1] == listed
+    row, got = serve(date(2026, 10, 24), date(2026, 10, 26), date(2026, 10, 27))
+    assert got == {(alpaca, ex): (False, prices_serving.WITHDRAWN_WHY), (compustat, date(2026, 10, 23)): (True, None)}
+    assert "1 Alpaca cash dividend(s) on 1 ex-day(s) held back" in _note(row), _note(row)
+    assert old["action_id"] not in {i["key"] for i in _open_issues()}
+    _same_as_whole(monkeypatch, row)
+    monkeypatch.setattr(serving, "MAX_SHRINK", 1.0)               # Compustat's row leaves a table of five
+    row, got = serve(date(2026, 10, 27), date(2026, 10, 26))
+    assert got == listed
     _same_as_whole(monkeypatch, row)
 
 
