@@ -162,8 +162,8 @@ def corrected_view(corrected: dict[str, dict]) -> list[dict]:
                 for k, fmt in (("shares", report._fmt_shares), ("value", report._fmt_money)) if r[k] != r[f"filed_{k}"]]
         out.append({"title": f"Corrected lines, {report._qlabel(q)}",
                     "note": f"{parts} rest{'' if ' and ' in parts else 's'} on lines of {n} filer{'s' if n > 1 else ''} "
-                            "that the build corrected, because their value per share was 3 times or more off the 13F's own "
-                            "price. Shares are on that quarter's basis."
+                            "that the build corrected, because their value per share, in the filer's usual unit, was 3 "
+                            "times or more off the 13F's own price. Shares are on that quarter's basis."
                             + (f" The largest {CORRECTED_TOP} filers are shown." if n > CORRECTED_TOP else ""),
                     "rows": rows})
     return out
