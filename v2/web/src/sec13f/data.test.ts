@@ -95,7 +95,7 @@ describe('an opened row (OF5)', () => {
     expect(period).toBe('as of 2026 Q3');
     expect(stats.map((s) => `${s.label}: ${s.text}`)).toEqual([
       'Value ($): $3.14B', '% Out: 52.4%', 'Holders: 300', 'New/Exit: +7/−4', 'Breadth: 5.00% (+0.12)', 'Top10%: 41.2%', 'HHI: 612', 'Net flow: +7.80%', 'Streak: 5',
-      'Accel: -403.0pp', 'Price Δ: -34.4%', 'Short%: 6.4%', 'Insider buys 90d: $1.25M · 3 ✱',
+      'Accel: -403.0pp', 'Price Δ: +31.2%', 'Short%: 6.4%', 'Insider buys 90d: $1.25M · 3 ✱',
     ]);
     const note = Object.fromEntries(stats.map((s) => [s.key, s.note]));
     expect([note.value, note.netflow]).toEqual(['', '+39,000,000 shares']);

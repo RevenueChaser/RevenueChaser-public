@@ -9,8 +9,10 @@ Paced: a pass asks ``PER_PASS`` names, the next ones after the ``news_meta`` cur
 name is asked in turn, about once an hour, and IBKR's farm gets about 30 news requests a 5-minute pass, not one per
 name of every list. Each name's newest headlines of the last ``WINDOW_S`` are kept, and only a story not stored yet,
 or met under a new name, is written; a headline id is made from the story's words, so the same story under two names
-or two providers is one row whose ``tickers`` lists every name. A gateway that is down writes nothing, moves no cursor
-and says why; a name it does not know is skipped.
+or two providers is one row whose ``tickers`` lists every name. A name IBKR does not know is skipped; a name that gets
+no answer fails alone. ``SILENT_IN_A_ROW`` of them in a row, or ``SILENT_A_PASS`` in all, are a gateway that is down:
+the pass stops, says why and keeps what it got. The cursor moves past every name asked, so no silent name holds the turn; with no session at all
+nothing is written and it stays.
 
 ``load_finnhub`` (#1857) copies Finnhub's market stories from the market store into the Market lane.
 ``load_tape`` (#673) loads the market-wide headlines the listener (``module_news/tape.py``) appended since the last
@@ -46,6 +48,12 @@ WINDOW_S = 24 * 3600
 #: Names asked a pass (W1's note, 18 Nov 2026: 391 names every 5 minutes is ~780 requests, more than IBKR paces).
 #: Thirty a pass is ~60 news requests in 10 minutes, IBKR's historical-data pacing; 391 names go round in ~65 min.
 PER_PASS = 30
+#: Seconds one request of a pass may stay silent; an answer takes 0.1 to 0.2 s (measured on homesrv, 27 Dec 2026).
+ANSWER_S = 20.0
+#: So many names in a row without an answer are a gateway that is down, not a name's own trouble.
+SILENT_IN_A_ROW = 3
+#: So many in one pass end it too, answers between them or not: 6 x 20 s of waiting is what a 5-minute pass can spare.
+SILENT_A_PASS = 6
 #: The watch lists the per-ticker headlines read (avo, 18 Nov 2026 21:53 Amsterdam: "Hepsini watchliste.duckdb ye
 #: bagla"; 22:31: "Artik watchlist.duckbd den secmeliler"), by ``wl_list.feeds``: ``""`` is every one of avo's own
 #: lists, then the stock picks (together ``rcdata.read.PICKED``, the one definition of avo's picks), then the News
@@ -350,9 +358,10 @@ _CON_IDS: dict[str, int] = {}
 
 def fetch(names: list[str], now: float | None = None, run_id: str | None = None,
           target: tuple[str, int] | None = None) -> dict:
-    """One pass over the next ``batch`` of ``names``. Returns ``tickers`` (names asked), ``of`` (all names),
-    ``stored``, ``skipped`` (names IBKR does not know), ``failed`` (names whose request IBKR refused for another
-    reason, with the error) and ``error`` (or None)."""
+    """One pass over the next ``batch`` of ``names``. Returns ``tickers`` (names of the pass), ``of`` (all names),
+    ``answered`` (names IBKR gave headlines for or does not know), ``stored``, ``skipped`` (names IBKR does not know),
+    ``failed`` (names whose request IBKR refused for another reason or left without an answer, with the error) and
+    ``error`` (why the pass stopped early, or None)."""
     now = time.time() if now is None else now
     run_id = run_id or f"news-{int(now)}"
     of, names = len(set(names)), batch(names)
@@ -361,11 +370,20 @@ def fetch(names: list[str], now: float | None = None, run_id: str | None = None,
     found: dict[str, dict] = {}            # story key -> row
     skipped: list[str] = []
     failed: list[str] = []
+    lost: list[str] = []                   # names without an answer; ``silent`` of them in a row
+    answered = silent = 0
+    asked = error = None
+    gone = False                           # the session, not only an answer
     try:
-        with ibkr.TWSClient(host, port, client_id=CLIENT_ID) as client:
+        with ibkr.TWSClient(host, port, client_id=CLIENT_ID, timeout=ANSWER_S) as client:
             req = 0
             for name in names:
+                if gone:
+                    client.close()
+                    client.open()
+                    gone = False
                 req += 1
+                asked = name
                 try:
                     if name not in _CON_IDS:
                         _CON_IDS[name] = client.con_id(req, ibkr.contract_for(name))
@@ -376,7 +394,22 @@ def fetch(names: list[str], now: float | None = None, run_id: str | None = None,
                     # 200 "no security definition": a name IBKR does not know, the same every run, only a note.
                     # Any other code (a lapsed feed, pacing) is a failure the board shows.
                     (skipped if e.code == 200 else failed).append(name if e.code == 200 else f"{name} ({e})")
+                    if e.code == 200:                 # the contract lookup's answer: it says nothing of the news farm
+                        answered += 1
+                    else:
+                        silent = 0
                     continue
+                except ibkr.TWSError as e:
+                    failed.append(f"{name} ({e})")
+                    lost.append(name)
+                    silent += 1
+                    if silent >= min(SILENT_IN_A_ROW, len(names)) or len(lost) >= SILENT_A_PASS:
+                        error = f"no answer for {', '.join(lost)}: {e}"
+                        break
+                    gone = not isinstance(e, ibkr.NoAnswer)
+                    continue
+                answered += 1
+                silent = 0
                 for it in items:
                     text, at = clean(it["headline"]), _epoch(it["time"])
                     if not text or at is None or at < since:
@@ -387,15 +420,16 @@ def fetch(names: list[str], now: float | None = None, run_id: str | None = None,
                         "run_id": run_id, "run_at": now})
                     if name not in row["tickers"]:
                         row["tickers"].append(name)
-    except ibkr.TWSError as e:                 # no session, or the gateway went away: nothing is written
-        return {"tickers": len(names), "of": of, "stored": 0, "skipped": skipped, "failed": failed, "error": str(e)}
+    except ibkr.TWSError as e:                 # no session, or none again after the gateway went away
+        error = str(e)
     rows = _merge_tickers(list(found.values()))
     if rows:
         rawstore.write_rows(TABLE, rows)
-    # The gateway answered: the next pass asks the next names. A refused name waits its turn and the banner names it.
-    if names:
-        rawstore.write_rows(META, [{"key": CURSOR_KEY, "value": names[-1], "run_at": now}])
-    return {"tickers": len(names), "of": of, "stored": len(rows), "skipped": skipped, "failed": failed, "error": None}
+    # The next pass asks the names after the last one asked. A refused or silent name waits its turn like the others.
+    if asked:
+        rawstore.write_rows(META, [{"key": CURSOR_KEY, "value": asked, "run_at": now}])
+    return {"tickers": len(names), "of": of, "answered": answered, "stored": len(rows), "skipped": skipped,
+            "failed": failed, "error": error}
 
 
 # ── One name on demand (plan step 3; avo, 18 Nov 2026 21:43 Amsterdam, card D1 "B"; 23:16 "sen yayina al") ──

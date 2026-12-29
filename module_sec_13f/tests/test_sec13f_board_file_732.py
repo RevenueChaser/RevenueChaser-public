@@ -12,13 +12,14 @@ from datetime import date
 import duckdb
 import pytest
 
-from revenuechaser.core import ownership, rawstore
-from revenuechaser.module_sec_13f import engine, store
+from revenuechaser.core import ownership, prices, rawstore
+from revenuechaser.module_sec_13f import engine, report, store
 
 Q1, Q2, Q3 = "2026-03-31", "2026-06-30", "2026-09-30"
 P1 = "2025-12-31"
 P0 = "2018-12-31"                                   # before engine.START_QUARTER: the board does not show it
 _BREAKS = ownership.sec13f_filer_breaks           # the real reader, before a fixture replaces it
+_SPLITS = ownership.split_factors_13f
 
 
 def _cell(shares, complete=True, closed=None):
@@ -50,6 +51,9 @@ def builder(monkeypatch):
         return {t: rows for t, rows in got.items() if rows}
     monkeypatch.setattr(ownership, "sec13f_filer_breaks", breaks)
     monkeypatch.setattr(store, "source_stamp", lambda: state["stamp"])
+    # The prices can be read, and hold none of the names of these tests (#3149).
+    monkeypatch.setattr(prices, "quarter_end_closes", lambda tickers, quarters: {"PX": {Q1: 1.0}})
+    monkeypatch.setattr(ownership, "split_factors_13f", lambda periods, misdated=None: {"PX": {Q1: 1.0}})
     return state
 
 
@@ -247,15 +251,17 @@ def test_a_file_that_was_taken_again_for_2850_is_taken_once_more_2997(builder):
 def test_a_retake_waits_for_the_build_that_has_the_fix_2997(builder):
     """The code is deployed before the build is made: a draw in between must not use up the one retake, in a new file
     too. The open quarter does not wait, and the page is not drawn again at every load."""
-    def build(stamp, shares, holders, open_shares):
-        builder.update(stamp=stamp, totals={"TEVA": {
-            Q2: {**_cell(shares, closed=True), "holders": holders}, Q3: _cell(open_shares, closed=False)}})
+    ticker, quarter, _ = store.RETAKE_WAITS
+
+    def build(stamp, shares, dollars, open_shares):
+        builder.update(stamp=stamp, totals={ticker: {
+            quarter: {**_cell(shares, closed=True), "value": dollars}, Q3: _cell(open_shares, closed=False)}})
         store.sync()
         assert store.is_current()
-        return [store.stored_totals()["TEVA"][q]["shares"] for q in (Q2, Q3)]
-    assert build("build-1", 10.0, 1, 5.0) == [10.0, 5.0] and store.stored_stamp(key=store.RETAKE_KEY) is None
-    assert build("build-2", 11.0, 1, 6.0) == [10.0, 6.0] and store.stored_stamp(key=store.RETAKE_KEY) is None
-    assert build("build-3", 700.0, 680, 7.0) == [700.0, 7.0]
+        return [store.stored_totals()[ticker][q]["shares"] for q in (quarter, Q3)]
+    assert build("build-1", 10.0, 2e6, 5.0) == [10.0, 5.0] and store.stored_stamp(key=store.RETAKE_KEY) is None
+    assert build("build-2", 11.0, 2e6, 6.0) == [10.0, 6.0] and store.stored_stamp(key=store.RETAKE_KEY) is None
+    assert build("build-3", 700.0, 1321e6, 7.0) == [700.0, 7.0]
     assert store.stored_stamp(key=store.RETAKE_KEY) == store.RETAKE
 
 
@@ -484,6 +490,7 @@ def test_one_draw_reads_each_store_once_2694(builder, monkeypatch):
         reads["bars"].append(end.isoformat())
         return [{"security_id": i, "session_date": end, "split_factor": 2.0} for i in ids]
     monkeypatch.setattr(read, "bars", bars)
+    monkeypatch.setattr(ownership, "split_factors_13f", _SPLITS)
     monkeypatch.setattr(enrich, "quarter_end_closes", lambda tickers, qs: reads["closes"].append(qs) or {})
     monkeypatch.setattr(enrich, "_short_interest", lambda tickers: {
         t: {"current_short": 10.0, "settlement_date": date(2026, 6, 15)} for t in tickers})
@@ -547,3 +554,136 @@ def test_a_mark_the_builder_no_longer_makes_leaves_a_closed_quarter(builder):
     assert store.read_breaks(["AAA", "BBB"]) == want
     store.sync()
     assert store.stored_breaks() == want
+
+
+def _held(shares, value, holders, closed=True):
+    return {**_cell(shares, closed=closed), "value": value, "holders": holders}
+
+
+def test_a_company_that_changed_its_ticker_stands_once_2998(builder):
+    """FULC became SLTE: the build gives SLTE the whole history, and the closed quarter keeps FULC's cell, the same
+    78.6 m shares. GONE is delisted and has no successor. TINY and TWIN each have one holder with the same line."""
+    fulc = {P1: _held(70.0, 700.0, 180), Q1: _held(78.6, 800.0, 200)}
+    builder["totals"] = {"FULC": fulc, "GONE": {Q1: _held(5.0, 50.0, 30)}, "TINY": {Q1: _held(1.0, 1000.0, 1)}}
+    builder["breaks"] = {"FULC": [_brk(Q1, 4.0)], "GONE": [_brk(Q1, 6.0)]}
+    store.sync()
+    builder["stamp"] = "build-2"
+    builder["totals"] = {"SLTE": {**fulc, Q2: _held(80.0, 900.0, 210, closed=False)}, "TWIN": {Q1: _held(1.0, 1000.0, 1)}}
+    builder["breaks"] = {"SLTE": [_brk(Q1, 4.0)]}
+    want = {"SLTE", "GONE", "TINY", "TWIN"}
+
+    assert set(engine.load_totals()) == want, "the stale file, read through"
+    totals, breaks, written = store.sync()
+    assert written and set(totals) == want and set(breaks) == {"SLTE", "GONE"}
+    assert set(store.stored_totals()["FULC"]) == {P1, Q1}, "the stored copies stay"
+    totals, breaks, written = store.sync()
+    assert not written and set(totals) == want and set(breaks) == {"SLTE", "GONE"}
+    assert set(engine.load_totals()) == want
+    assert store.read_ticker("FULC") == {} and set(store.read_ticker("SLTE")) == {P1, Q1, Q2}
+    assert set(store.read_breaks(["FULC", "SLTE", "GONE"])) == {"SLTE", "GONE"}
+
+    # A later build restates SLTE's closed quarter; the file's own cell of it is still FULC's twin.
+    builder["stamp"] = "build-3"
+    builder["totals"]["SLTE"] = {**builder["totals"]["SLTE"], Q1: _held(99.0, 990.0, 201)}
+    assert set(store.sync()[0]) == want
+
+
+def test_a_renamed_company_keeps_no_part_of_its_history_2998():
+    """The live file, 27 Dec 2026: ACHV became QUIT, and 16 of its 36 quarters were not equal to the last digit, so ACHV
+    stayed with a history full of holes. Its old dollars are too high (#2860). A quarter the successor lacks, or has with
+    other figures (PSQH-WT: 1 filer beside 26), is the only copy and stays."""
+    old = {"2018-06-30": _held(1.0, 9.0, 14), "2018-09-30": _held(2.0, 20.0, 25), "2018-12-31": _held(3.03, 400.0, 26),
+           "2019-03-31": _held(4.0, None, 1), "2019-06-30": _held(0.6, 6.0, 1), "2019-09-30": _held(5.0, 50.0, 30),
+           "2026-09-30": _held(14.0, 140.0, 156)}             # doubled in the file, corrected in the build (ARKB, #2860)
+    new = {"2018-09-30": _held(2.0, 20.0, 25), "2018-12-31": _held(3.0, 30.0, 25), "2019-03-31": _held(4.0, None, 1),
+           "2019-06-30": _held(4.0, 40.0, 26), "2019-12-31": _held(6.0, 60.0, 31),
+           "2026-09-30": _held(7.0, 70.0, 156)}
+    gone = ["2018-09-30", "2018-12-31", "2019-03-31", "2026-09-30"]
+    assert store.renamed_cells({"ACHV": old}, {"QUIT": new}) == {"ACHV": gone}
+    # Alike is not enough without the proof, and a quarter the build still gives the old ticker is its own.
+    del old["2018-09-30"]
+    assert store.renamed_cells({"ACHV": old}, {"QUIT": new}) == {}
+    old["2018-09-30"] = _held(2.0, 20.0, 25)
+    assert store.renamed_cells({"ACHV": old}, {"QUIT": new, "ACHV": {"2018-12-31": _held(3.03, 30.0, 26)}}) == {
+        "ACHV": ["2018-09-30", "2019-03-31", "2026-09-30"]}
+
+
+def test_the_newer_ticker_keeps_its_history_when_the_build_gives_it_to_the_older_2998():
+    """The live file, 28 Dec 2026: SGMO became SGMOQ, the build gives SGMOQ one quarter and SGMO the rest, and SGMOQ went
+    from 55 quarters to 3."""
+    both = {P1: _held(70.0, 700.0, 180), Q1: _held(78.6, 800.0, 200)}
+    newest = {Q2: _held(80.0, 900.0, 210)}
+    assert store.renamed_cells({"SGMOQ": {**both, **newest}, "SGMO": both}, {"SGMOQ": newest, "SGMO": both}) == {}
+    assert store.renamed_cells({"SGMOQ": both, "SGMO": both}, {"SGMOQ": newest, "SGMO": both}) == {}, "only in the build"
+
+
+def test_a_file_from_before_2998_finds_the_renamed_names_on_the_same_build(builder):
+    """The code can be deployed on a day whose build the file already holds; the next Fetch must not wait for a new one."""
+    cell = {Q1: _held(78.6, 800.0, 200)}
+    builder["totals"] = {"FULC": cell}
+    store.sync()
+    builder["totals"] = {"SLTE": cell}
+    rawstore.atomic(lambda tx: tx.execute(f"DELETE FROM {store.META} WHERE key = ?", [store.RENAMED_KEY]), db=store.DB)
+    assert set(store.sync()[0]) == {"SLTE"}
+
+
+def test_a_closed_quarter_only_the_file_has_shows_no_dollars_3149(builder, monkeypatch):
+    """UTZ stood 48 times too high: a cell the build no longer has misses every repair of the build. Its shares and holders
+    stay, the stored row too, and a quarter before the board's range is not touched. When the build has
+    the quarter again with other dollars, the file still keeps its own, so they stay out.
+    SGMOQ has no cell either, and its dollars are its shares at the close of the day, before a 1-for-10 reverse split."""
+    monkeypatch.setattr(prices, "quarter_end_closes", lambda t, q: {"UTZ": {P1: 10.0}, "SGMOQ": {P1: 50.0}})
+    monkeypatch.setattr(ownership, "split_factors_13f", lambda periods: {"SGMOQ": {P1: 10.0}})
+    utz = {P0: _held(1.0, 10.0, 40), P1: _held(2.0, 960.0, 51)}
+    builder["totals"] = {"UTZ": {**utz, Q1: _held(3.0, 30.0, 60)}, "SGMOQ": {P1: _held(20.0, 100.0, 9)}}
+    store.sync()
+    builder["stamp"] = "build-2"
+    builder["totals"] = {"UTZ": {Q1: _held(3.0, 30.0, 60)}}
+
+    def shown(totals):
+        return {p: (c["shares"], c["value"], c["holders"]) for p, c in totals.items()}
+    want = {P0: (1.0, 10.0, 40), P1: (2.0, None, 51), Q1: (3.0, 30.0, 60)}
+    assert shown(store.sync()[0]["UTZ"]) == want
+    totals, _, written = store.sync()
+    assert not written and shown(totals["UTZ"]) == want and totals["SGMOQ"][P1]["value"] == 100.0
+    assert shown(engine.load_totals()["UTZ"]) == want and shown(store.read_ticker("UTZ")) == want
+    assert store.stored_totals()["UTZ"][P1]["value"] == 960.0
+    builder["stamp"] = "build-2b"
+    assert shown(engine.load_totals()["UTZ"]) == want == shown(store.read_ticker("UTZ")), "the stale file, read through"
+    assert report.chart_series("UTZ", store.read_ticker("UTZ"))["value"] == [10.0, None, 30.0], "a gap, not a zero"
+
+    builder["stamp"] = "build-3"
+    builder["totals"] = {"UTZ": {**utz, P1: _held(2.0, 20.0, 51), Q1: _held(3.0, 30.0, 60)}}
+    assert shown(store.sync()[0]["UTZ"]) == want
+    builder["stamp"] = "build-4"
+    assert shown(store.sync()[0]["UTZ"]) == want, "and in every later build"
+    builder["stamp"], builder["totals"]["UTZ"][P1] = "build-5", _held(2.0, 950.0, 51)
+    assert store.sync()[0]["UTZ"][P1]["value"] == 960.0, "the build has the same dollars: they were right"
+    builder.update(totals={}, stamp=None)
+    assert store.sync()[0]["UTZ"][P1]["value"] == 960.0, "no build to compare with says nothing about the dollars"
+
+
+def test_a_file_from_before_3149_finds_its_own_cells_on_the_same_build(builder):
+    builder["totals"] = {"UTZ": {Q1: _held(2.0, 960.0, 51)}}
+    store.sync()
+    builder["totals"] = {"AAA": {Q1: _held(1.0, 10.0, 9)}}
+    rawstore.atomic(lambda tx: tx.execute(f"DELETE FROM {store.META} WHERE key = ?", [store.CARRIED_KEY]), db=store.DB)
+    assert store.sync()[0]["UTZ"][Q1]["value"] is None
+
+
+@pytest.mark.parametrize("empty", [(prices, "quarter_end_closes"), (ownership, "split_factors_13f")])
+def test_prices_that_cannot_be_read_judge_no_dollars_3149(builder, monkeypatch, empty):
+    """Both reads answer ``{}`` when the prices store is away. That is no verdict, and it is not kept as one."""
+    builder["totals"] = {"UTZ": {Q1: _held(2.0, 960.0, 51)}}
+    store.sync()
+    builder["totals"], builder["stamp"] = {"AAA": {Q1: _held(1.0, 10.0, 9)}}, "build-2"
+    rawstore.atomic(lambda tx: tx.execute(f"DELETE FROM {store.META} WHERE key = ?", [store.CARRIED_KEY]), db=store.DB)
+    with monkeypatch.context() as m:
+        m.setattr(*empty, lambda *a: {})
+        assert store.sync()[0]["UTZ"][Q1]["value"] == 960.0
+        assert store.stored_stamp(key=store.CARRIED_KEY) is None
+    assert store.sync()[0]["UTZ"][Q1]["value"] is None, "the same build, looked at again"
+    builder["stamp"] = "build-3"
+    with monkeypatch.context() as m:
+        m.setattr(*empty, lambda *a: {})
+        assert store.sync()[0]["UTZ"][Q1]["value"] is None, "the last verdict stays"

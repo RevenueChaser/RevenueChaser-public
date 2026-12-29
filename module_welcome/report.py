@@ -26,7 +26,7 @@ from revenuechaser.module_news.calendar import AMS, local_day
 from revenuechaser.module_news.report import (WEEKDAYS, _head_li, dated, day_label, dots_html, esc, hm, ipo_text,
                                               ipo_rows, long_date, vals_html)
 from revenuechaser.module_welcome import store_reads, widgets
-from revenuechaser.module_welcome.build import FILE_LABELS, NY, UNKNOWN_SESSION, earnings_days
+from revenuechaser.module_welcome.build import FILE_LABELS, NY, UNKNOWN_SESSION, by_hand_files, earnings_days
 from revenuechaser.rcdata import read
 
 FILENAME = "welcome_latest.html"
@@ -249,14 +249,14 @@ def fresh_rows(now: float) -> tuple[list[dict], str]:
 
     Every file the build wrote a row for is listed, problems first, including one whose last finished run is older
     than the card's window: a file that has stopped building is the thing this card exists to show, so it reads
-    "no run in 7 days" instead of leaving the row out.
+    "no run in 7 days" instead of leaving the row out. A file that is only built by hand has no such age (#3073).
     """
     rows = store_reads.freshness_rows()
     rows = [r for r in rows if r.get("last_finished_at") is not None and r["job"] in FILE_LABELS]
-    cutoff = now - FRESH_DAYS * 86400
+    cutoff, by_hand = now - FRESH_DAYS * 86400, by_hand_files()
 
     def quiet(r):
-        return float(r["last_finished_at"]) < cutoff
+        return r["job"] not in by_hand and float(r["last_finished_at"]) < cutoff
 
     def failing(r):
         return (r.get("last_status") == "error" or quiet(r)

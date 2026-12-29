@@ -294,13 +294,71 @@ def test_the_stored_reading_reads_back_by_hour_with_its_sentences(monkeypatch):
     assert reading.api_rows(hours=1, now=NOW + 4 * 3600) == []       # an hour long past the window
 
 
+def test_an_hour_with_late_headlines_is_read_a_second_time_and_the_first_reading_stays_3044(monkeypatch):
+    """The hour ending 26 Dec 2026 18:00: 3 headlines read, "quiet", and 6 X posts stored 220 minutes later."""
+    from revenuechaser.app import runners
+    calls, notes = [], []
+    monkeypatch.setattr(runners.ledger, "add_note", notes.append)
+
+    def tone(value):
+        _writer(monkeypatch, _reply({"tone": {"value": value, "headline_id": "h3", "quote": "Oil slips as OPEC+"}}), calls=calls)
+
+    tone("quiet")
+    _store_headlines()
+    reading.run(now=NOW)
+    later = NOW + 4 * 3600
+    assert reading.second_pending(now=later) == [], "an hour without new headlines costs no second call"
+    late = [(f"x{i}", f"Late post {i}", "X", HOUR - 60 * i, []) for i in range(1, 7)]
+    _store_headlines(late[:2])
+    assert reading.second_pending(now=later) == [], "two more are too few"
+    _store_headlines(late)
+    assert reading.second_pending(now=later - 3600) == [], "three hours after its end"
+    assert reading.second_pending(now=later) == reading.second_pending(now=later + 5 * 3600) == [(HOUR - 3600, HOUR)]
+    assert reading.second_pending(now=later + 6 * 3600) == []
+
+    tone("risk_off")
+    pending = reading.second_pending
+    monkeypatch.setattr(reading, "pending", lambda: [])
+    monkeypatch.setattr(reading, "second_pending", lambda: pending(now=later))
+    runners.run_news_reading()
+    runners.run_news_reading()
+    assert len(calls) == 2 and "Late post 6" in calls[1]["user"], "one second reading, and only one"
+    assert len(notes) == 1 and "second" in notes[0] and "from 9 headlines" in notes[0]
+    (window,) = reading.api_rows(hours=24, now=later)
+    assert (window["fields"]["tone"]["value"], window["headlines"], window["headlines_now"]) == ("risk_off", 9, 9)
+    assert (window["first"]["fields"]["tone"]["value"], window["first"]["headlines"]) == ("quiet", 3)
+    assert [r["value"] for r in store_reads.reading_window(HOUR)] == ["quiet"], "a backtest finds what was known then"
+
+
+def test_the_answer_says_how_many_headlines_the_hour_holds_now_3044(monkeypatch):
+    _store_headlines()
+    _writer(monkeypatch, _reply({"tone": {"value": "quiet", "headline_id": "h3", "quote": "Oil slips as OPEC+"}}))
+    reading.run(now=NOW)
+    _store_headlines([("x1", "A late post", "X", HOUR - 60, [])])
+    (window,) = reading.api_rows(hours=24, now=NOW)
+    assert (window["headlines"], window["headlines_now"], window["first"]) == (3, 4, None)
+
+
+def test_an_hour_that_had_no_headline_in_time_is_read_later_and_never_by_a_paid_writer_3044(monkeypatch):
+    calls = []
+    _writer(monkeypatch, _reply({"tone": {"value": "quiet", "headline_id": "h3", "quote": "Oil slips as OPEC+"}}), calls=calls)
+    _store_headlines()
+    later = NOW + 4 * 3600
+    assert reading.second_pending(now=later) == [(HOUR - 3600, HOUR)]
+    out = reading.run(now=later, window_end=HOUR, second=True)
+    (window,) = reading.api_rows(hours=24, now=later)
+    assert out["stored"] == 1 and window["headlines"] == 3 and window["first"] is None
+    monkeypatch.setattr(llm_jobs, "pair", lambda job_id: ("deepseek", "deepseek-v4-flash"))
+    assert "paid" in reading.run(now=later, window_end=HOUR, second=True)["skipped"] and len(calls) == 1
+
+
 # ── the hourly timer ─────────────────────────────────────────────────────────────────────────────────────────────
 def test_the_registry_row_runs_hourly_through_the_dashboard():
     e = automations.entry("RC-News-Reading-Hourly")
     assert e.hourly and e.time.endswith(":20") and e.days == () and e.after is None
     assert e.schedule == "hourly at :20 (local)"
     assert e.args == ("-m", "revenuechaser.scripts.board_fetch", "news-reading")
-    assert e.tables_written == ("news_reading",) and e.unit == "life-rc-fetch-news-reading"
+    assert e.tables_written == ("news_reading", "news_reading_second") and e.unit == "life-rc-fetch-news-reading"
     assert not e.default_install and not e.offpeak_gated
 
 

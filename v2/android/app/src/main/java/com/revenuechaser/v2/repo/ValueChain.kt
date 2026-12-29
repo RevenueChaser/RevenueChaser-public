@@ -37,6 +37,8 @@ data class Company(
     val gicsCodes: List<String>? = null,
     val gics: List<String>? = null,
     val themeIds: List<String> = emptyList(),
+    /** The company's other share classes. */
+    val also: List<String> = emptyList(),
 )
 
 data class VcData(
@@ -143,6 +145,7 @@ internal fun parseCompany(o: JsonObject): Company = Company(
     gicsCodes = o.strList("gics_codes"),
     gics = o.strList("gics"),
     themeIds = o.strList("theme_ids") ?: emptyList(),
+    also = o.strList("also") ?: emptyList(),
 )
 
 /** The Value Chain envelope through `GET api/v1/boards/module_value_chain`. */
@@ -194,6 +197,16 @@ fun parseVcHead(body: ByteArray): VcHead? =
 
 /** One picker row per company, in the envelope's order. */
 fun rowsOf(data: VcData): List<Company> = data.companies.map { if (it.name.isEmpty()) it.copy(name = it.ticker) else it }
+
+/** What the company box offers for the text typed in it. */
+fun vcSuggestions(rows: List<Company>, query: String): List<Company> {
+    val q = query.trim()
+    return if (q.isEmpty()) emptyList() else rows.filter { c -> (c.also + c.ticker + c.name).any { it.contains(q, ignoreCase = true) } }.take(30)
+}
+
+/** The company on screen: the one asked for, also by its other share class, where the board has it. */
+fun vcFocal(data: VcData, rows: List<Company>, picked: String?): String? =
+    (rows.firstOrNull { it.ticker == picked } ?: rows.firstOrNull { picked in it.also })?.ticker ?: firstFocal(data, rows)
 
 /** v1 `options()`: the default company when it is in the list, else the first row. */
 fun firstFocal(data: VcData, visible: List<Company>): String? {
@@ -262,7 +275,8 @@ fun suspicious(l: Link): String {
     return ""
 }
 
-fun hasShare(l: Link): Boolean = l.relation == "customer" && l.sharePct != null && l.sharePct.isFinite()
+/** A stored 0 is a dash in the filing or a customer of an earlier year: no stated share (#3078). */
+fun hasShare(l: Link): Boolean = l.relation == "customer" && l.sharePct != null && l.sharePct.isFinite() && l.sharePct > 0
 
 private fun jsNum(v: Double): String =
     if (v == Math.floor(v) && abs(v) < 1e15) v.toLong().toString() else v.toString()

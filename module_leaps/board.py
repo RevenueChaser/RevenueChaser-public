@@ -1,8 +1,9 @@
 """The LEAPS board (#746): far-dated contracts, every name, and how much of a day's volume opened positions.
 
-One session at a time, read from ``option_far_contract`` (``rcdata.read.far_contracts``). Since 7 Dec 2026 the
-``ibkr/far_contracts`` dataset builds it from IBKR's evening snapshot: every contract 183 days or more from expiry
-with volume on the day (#746 step 6, avo 5 Dec 2026 "Tamam, hepsi ibkr den olsun"). The sessions before it are
+One session at a time, read from ``option_far_contract`` (``rcdata.read.far_contracts``). From 7 Dec 2026 on the
+``thetadata/far_contracts`` dataset builds it from ThetaData's evening read, from 17:20 New York: every contract 183
+days or more from expiry with volume on the day (avo 10 Dec 2026; IBKR's snapshot, #746 step 6, is the second
+choice, and a session served from it says IBKR). The sessions before it are
 Unusual Whales' (``uw/far_contracts``, $50k premium or more, until 30 Nov 2026) and stay as source ``uw``; a session
 is one source's alone (``tables.Table.owner``), and the board names it (``SOURCES``, #1779). For each contract the
 board shows the day's volume (and UW's premium), open interest before and after, and the **opened share**:
@@ -187,9 +188,9 @@ def payload(session_date=None, tickers=None) -> dict | None:
 
 #: What the board says while no session is stored; the page adds the hint under it.
 EMPTY_MESSAGE = "No data yet: the first session is still being collected."
-EMPTY_HINT = ("This board reads far-dated contracts (183 days or more, $50k premium or more) from the builder's "
-              "ibkr/far_contracts dataset, which reads each session's open interest and volume from IBKR after "
-              "the New York close. The first session appears once that sweep has run. Issue #746.")
+EMPTY_HINT = ("This board reads far-dated contracts (183 days or more, every contract with volume) from the builder's "
+              "thetadata/far_contracts dataset, which reads each session's open interest and volume from ThetaData "
+              "from 17:20 New York. The first session appears once that read has run. Issue #746.")
 
 
 def v2_answer(session_date=None) -> dict:
@@ -218,12 +219,12 @@ HELP_TEXT = (
     "<p><b>Opened share</b> = (next session's open interest − open interest) ÷ the day's volume. +1: the volume "
     "became new positions. 0: positions changed hands. −1: positions were closed. Beyond ±1, open interest moved "
     "more than the day's volume, which trading alone cannot do: an exercise, an adjustment or a data error.</p>"
-    "<p><b>From 7 Dec 2026, IBKR:</b> every contract 183 days or more from expiry with volume on the day, every "
-    "name on the IBKR contract list. Each session's open interest and volume are read that evening from 16:15 New "
+    "<p><b>From 7 Dec 2026, ThetaData:</b> every contract 183 days or more from expiry with volume on the day, every "
+    "name that lists one. Each session's open interest and volume are read that evening from 17:20 New "
     "York; the next session's evening read gives the open interest after it. <b>Stale</b> means that read did not "
-    "come in time, <b>missing</b> that it came without the contract, so no share is shown. IBKR gives no premium, "
+    "come in time, <b>missing</b> that it came without the contract, so no share is shown. ThetaData gives no premium, "
     "no side and no multi-leg split, so those cells show –, and the list is ordered by volume.</p>"
-    "<p><b>Before, Unusual Whales</b> (the session picker marks each session UW or IBKR): contracts with $50k "
+    "<p><b>Before, Unusual Whales</b> (the session picker marks each session UW or ThetaData): contracts with $50k "
     "premium or more, open interest read the next trading morning. UW ended on 6 Dec 2026; its sessions stay as "
     "an archive and do not count toward the 20.</p>"
     "<p>A <b>possible roll</b> pairs a closing contract with an opening one of the same name and side on the same "
@@ -233,9 +234,10 @@ HELP_TEXT = (
     "open interest change. <b>My lists</b> shows only names on your watch lists; the store keeps every name.</p>"
     "<p>Not answered here: who traded, and whether the opener bought or sold. Until 20 sessions are stored "
     "and tested the board shows raw numbers only, with no ranking or label.</p>"
-    "<p><b>Prints</b> lists the session's single trades of these far-dated contracts, $100k premium and up, "
-    "largest first, from Unusual Whales, so only for UW's sessions (up to 30 Nov 2026). <b>At ask</b> / <b>at "
-    "bid</b> / <b>mid</b> is UW's side tag: an estimate, not who bought.</p>"
+    "<p><b>Prints</b> lists single trades of these far-dated contracts from the end of the session, $100k premium "
+    "and up, largest first. Only the last 1,500 or so trades of a session were stored, so a larger trade earlier in "
+    "the day can be missing. They are Unusual Whales', so only for UW's sessions (up to 30 Nov 2026). "
+    "<b>At ask</b> / <b>at bid</b> / <b>mid</b> is UW's side tag: an estimate, not who bought.</p>"
     "<p>There is no <b>Fetch</b> on this tab: the builder reads each session on its evening, hourly, on its own "
     "schedule. <b>Refresh</b> redraws the page from the stored table; it calls no provider.</p>")
 HELP = help_html(HELP_TEXT)
@@ -442,10 +444,11 @@ function lpNames(rows){
   var by = {}, out = [];
   rows.forEach(function(r){
     var g = by[r.t];
-    if(!g){ g = by[r.t] = {t: r.t, n: 0, prem: 0, vol: 0, chg: null, read: 0, calls: 0, puts: 0, cvol: 0, pvol: 0,
+    if(!g){ g = by[r.t] = {t: r.t, n: 0, prem: null, vol: 0, chg: null, read: 0, calls: 0, puts: 0, cvol: 0, pvol: 0,
                            out: 0, roll: 0};
             out.push(g); }
-    g.n++; g.prem += r.prem || 0; g.vol += r.vol || 0; g[r.side === 'C' ? 'calls' : 'puts'] += r.prem || 0;
+    if(r.prem != null) g.prem = (g.prem || 0) + r.prem;   // no contract with a premium: a dash, not $0 (#3075)
+    g.n++; g.vol += r.vol || 0; g[r.side === 'C' ? 'calls' : 'puts'] += r.prem || 0;
     g[r.side === 'C' ? 'cvol' : 'pvol'] += r.vol || 0;
     if(r.st === 'matched' && r.chg != null){ g.chg = (g.chg || 0) + r.chg; g.read++; }
     if(r.out) g.out++; if(r.roll) g.roll++;
@@ -510,7 +513,8 @@ function lpDraw(){
   box.innerHTML = rows.length ? rows.slice(0, LP.shown).map(prints ? lpPrintCard : names ? lpNameCard : lpCard).join('')
     : '<div class="lp-empty">' + (LP.q || LP.list ? 'Nothing matches the search or the list in this group.'
                                                    : prints ? (LP_IBKR ? 'Prints came from Unusual Whales and end with its last session (30 Nov 2026); IBKR and ThetaData sessions have none.'
-                                                                       : 'No print this large in this group for this session.')
+                                                                       : LP_DATA.prints.length ? 'No print this large in this group for this session.'
+                                                                       : 'No prints are stored for this session.')
                                                    : 'No contract in this group for this session.') + '</div>';
   var more = document.getElementById('lp-more');
   more.hidden = rows.length <= LP.shown;

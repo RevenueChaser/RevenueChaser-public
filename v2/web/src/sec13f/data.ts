@@ -165,7 +165,7 @@ export const emptiesText = (showing: boolean, n: number) => (showing ? 'Hide row
 export type Cell = [text: string, value: number | null, tone: string, title?: string];
 /** v1's payload row in full: ticker, name, sector, cells, breaks, whether it wears the mark. */
 export type FullRow = [string, string, string, Cell[], Array<[quarter: string, lines: Array<[string, string[]]>]>, boolean];
-export type Series = { labels: string[]; shares: number[]; price: Array<number | null> | null; value: number[]; holders: number[] };
+export type Series = { labels: string[]; shares: number[]; price: Array<number | null> | null; value: Array<number | null>; holders: number[] };
 export type Detail = { row: FullRow; series: Series };
 
 export const detailKey = (ticker: string, { prefix, buckets }: BoardData['parts']['detail']) =>

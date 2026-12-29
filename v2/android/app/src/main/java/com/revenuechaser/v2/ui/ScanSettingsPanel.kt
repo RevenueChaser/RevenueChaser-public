@@ -55,6 +55,8 @@ import kotlin.math.roundToInt
 fun ScanSettingsPanel(
     at: Map<String, Double>,
     scan: Map<String, Double>,
+    /** The saved values the last scan ran with (`fund-head.setting_overrides`); null in an older answer. */
+    overrides: Map<String, Double>?,
     onLoad: (((Result<Pair<Int, String>>) -> Unit) -> Unit)?,
     onPress: (String, String, (Result<Pair<Int, String>>) -> Unit) -> Unit,
 ) {
@@ -95,7 +97,7 @@ fun ScanSettingsPanel(
     }
     val changes = changesFor(at, filters, s, scan)
     val pending = changes.size
-    val state = saveState(pending, s, scan)
+    val state = saveState(pending, s, scan, overrides)
     val overridden = s.settings.any { it.overridden }
     val rows = s.settings.associateBy { it.key }
 

@@ -24,7 +24,7 @@ def _cand(ticker, quality, bucket="minervini+weinstein", **kw):
 
 
 def _payload(candidates, **kw):
-    p = {"is_fixture": False, "no_data": False, "data_quality": {"spy_stale": False},
+    p = {"is_fixture": False, "no_data": False, "data_quality": {},
          "candidates": candidates}
     p.update(kw)
     return p

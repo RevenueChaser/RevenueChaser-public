@@ -8,7 +8,7 @@ capped at :data:`MAX_CALLS` a run, on top of the day cap, like ``earnings.call``
 from __future__ import annotations
 
 from ... import against_read
-from . import earnings_call
+from . import earnings_call, earnings_second, earnings_special
 from .questions import Question, register, writer_for
 
 ID = "earnings.against"
@@ -25,5 +25,9 @@ EARNINGS_AGAINST = Question(
 
 
 def register_all() -> None:
-    """Register ``earnings.against``. ``rcdata.build`` calls it at import, right after ``earnings_call``'s."""
+    """Register ``earnings.against`` and, after it, the questions that look again at ``earnings.call`` or read the same call for R8.
+    ``rcdata.build`` calls it at import, right after ``earnings_call``'s. They are registered here, not there: a line more in
+    ``rcdata/build/__init__.py`` (``dirty.SHARED_FILES``) makes every kind build its store whole once."""
     register(EARNINGS_AGAINST)
+    earnings_second.register_all()
+    earnings_special.register_all()

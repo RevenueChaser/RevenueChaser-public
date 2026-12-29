@@ -73,6 +73,18 @@ def test_the_retired_list_is_real_and_disjoint_from_the_manifest():
     assert not clash, f"these are both retired and in MANIFEST, so one of the two is wrong: {clash}"
 
 
+def _tables_written_by_name(tree: ast.AST) -> set[str]:
+    """The table names given as text to rawstore's writers: a write that has no SQL of its own to read."""
+    writers = {"write_rows", "append_rows", "replace_all", "update_columns", "delete", "clear"}
+    return {node.args[0].value for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in writers
+            and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)}
+
+
+def test_a_write_by_table_name_is_seen():
+    assert _tables_written_by_name(ast.parse('rawstore.write_rows("swing_ohlc", rows)')) == {"swing_ohlc"}
+
+
 def test_no_live_sql_names_a_retired_table():
     found: list[str] = []
     for path in _files():
@@ -87,6 +99,8 @@ def test_no_live_sql_names_a_retired_table():
                     rel = path.relative_to(_REPO).as_posix()
                     found.append(f"{rel}: SQL names the retired {name!r} "
                                  f"({rawstore.RETIRED_TABLES[name]})")
+        found += [f"{path.relative_to(_REPO).as_posix()}: writes the retired {name!r}"
+                  for name in _tables_written_by_name(tree) & set(rawstore.RETIRED_TABLES)]
     assert not found, (
         "a retired table is back in live SQL:\n  " + "\n  ".join(sorted(set(found)))
         + "\n\nThe table is gone with its store (#860). Read the serving layer instead, or, if the name is a live "

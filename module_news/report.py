@@ -36,9 +36,9 @@ UNDATED_LIMIT = 40
 #: How far back the undated group is read: a window that is still open can have begun up to a year ago (a
 #: ``2026-Q4`` catalyst resolves to 1 October), so the rows are read wide and ``window_open`` cuts them.
 UNDATED_LOOKBACK_DAYS = 370
-#: How long an FDA window lasts from its first day, by precision: a quarter three months, a half year and "mid"
+#: How long an FDA window lasts from its first day, by precision: a month one, a quarter three months, a half year and "mid"
 #: six, "late" the last quarter of the year.
-_WINDOW_MONTHS = {"quarter": 3, "half": 6, "mid": 6, "late": 3}
+_WINDOW_MONTHS = {"month": 1, "quarter": 3, "half": 6, "mid": 6, "late": 3}
 #: How the tail of UW's target text reads on the board: ``2027-MID`` -> ``Mid 2027``, ``2027-Q2`` -> ``Q2 2027``.
 _WINDOW_WORD = {"MID": "Mid", "LATE": "Late"}
 #: An indication or a description is UW's free text; the row shows this much of it.
@@ -260,14 +260,14 @@ def earnings_words(rows: list[dict], mark: float | None, now: float) -> dict:
     the running week on weekdays since avo's choice B, 7 Dec 2026, the coming one at the weekend).
 
     An empty week and an empty watch list are not the same answer, so each says its own thing; the note carries
-    the day the weekly pass last ran, because a tab that is simply stale must not read as a quiet week.
+    the day the pass last ran, because a tab that is simply stale must not read as a quiet week.
     """
     monday, friday = earnings.week(now)
     which = "This week" if earnings.is_this_week(now) else "Next week"
     span = (f"{monday.day}–{friday.day} {MONTHS[friday.month - 1]}" if monday.month == friday.month
             else f"{monday.day} {MONTHS[monday.month - 1]} – {friday.day} {MONTHS[friday.month - 1]}")
     refreshed = (f"last refresh {day_label(local_day(mark))} {hm(mark)}" if mark
-                 else "not built yet; the Sunday pass has not run")
+                 else "not built yet; no News Fetch has run")
     days = [(monday + timedelta(days=i), [r for r in rows if earnings.day_of(r) == monday + timedelta(days=i)])
             for i in range(earnings.TRADING_DAYS)]
     return {"title": f"{which} · {span}",
@@ -757,21 +757,24 @@ def _api_fda(r: dict) -> dict:
             "target_text": r.get("target_text"), "target_precision": r.get("target_precision")}
 
 
-def headline_rows(start: float, end: float, ticker: str | None = None,
-                  limit: int = API_LIMIT) -> list[dict]:
-    """Stored headlines published inside ``[start, end]``, newest first, optionally of one ticker: what
-    ``GET /api/news/headlines`` serves when it is asked for a window instead of the page's ``since`` poll.
+def headline_rows(start: float, end: float, ticker: str | None = None, limit: int = API_LIMIT,
+                  around: float | None = None) -> tuple[list[dict], bool]:
+    """Stored headlines published inside ``[start, end]``, newest first, optionally of one ticker, and whether ``limit``
+    cut the answer: what ``GET /api/news/headlines`` serves when it is asked for a window instead of the page's ``since`` poll.
 
-    The window is what makes the join of #809 possible: the headlines around a release, not the last 24 hours."""
-    rows = store_reads.headlines_in_window(start, end, max(1, min(int(limit), API_LIMIT)) * 4)
-    rows = [r for r in rows if not (lane(r) == "x" and r.get("kind") == "other")]
-    if ticker:
-        want = str(ticker).strip().upper()
+    The window is what makes the join of #809 possible: the headlines around a release, not the last 24 hours. A cut answer
+    holds the newest rows, or with ``around`` the ones nearest to that second on both sides of it."""
+    limit = max(1, min(int(limit), API_LIMIT))
+    want = str(ticker or "").strip().upper()
+    rows = store_reads.headline_search(start, end, None if want else limit + 1, want or None, around)
+    if want:
         rows = [r for r in rows if want in {t.upper() for t in _tickers(r.get("tickers"))}
                 or want == (x_group(r) or "").upper()]
-    rows = rows[:max(1, min(int(limit), API_LIMIT))]
+    cut, rows = len(rows) > limit, rows[:limit]
+    if around is not None:
+        rows.sort(key=lambda r: r["published_at"], reverse=True)
     sent = _sentiments(rows)
-    return [_api_headline(r, sent.get(r["headline_id"])) for r in rows]
+    return [_api_headline(r, sent.get(r["headline_id"])) for r in rows], cut
 
 
 def _picker() -> list[dict]:
@@ -1216,7 +1219,7 @@ HELP_BODY = (
     "both the <b>Economic</b> and the <b>FDA</b> tab; the line above each list is the next one still to come.</p>"
     "<p><b>FDA</b> is the FDA calendar read from companies' 8-K filings at the SEC (PDUFA dates) and from the "
     "Federal Register (advisory committee meetings), with where an application stands when the filing says. A "
-    "filing does not give every catalyst a day — some are served as a quarter, a half year, \"mid\" or \"late\" in a year. Those carry a <b>no day "
+    "filing does not give every catalyst a day — some are served as a month, a quarter, a half year, \"mid\" or \"late\" in a year. Those carry a <b>no day "
     "yet</b> chip and stand together under <b>Later, no day yet</b>, never snapped onto a day they do not have. "
     "An FDA catalyst has a date and no time of day, so it shows no clock.</p>"
     "<p><b>IPO</b> is the IPO calendar as Finnhub lists it, read once a day: the listings it expects, and the "
@@ -1225,8 +1228,8 @@ HELP_BODY = (
     "does not filter this tab. A name here is the calendar's own; it is not yet a ticker in the store.</p>"
     "<p><b>Earnings</b> is this week, Monday to Friday (on Saturday and Sunday the coming week): the report day "
     "of every name on your watch lists, from the Alpha Vantage earnings calendar the market store already holds. "
-    "It is <b>your watch lists only</b>, and it is refreshed <b>with every News Fetch</b> (hourly) and by the "
-    "Sunday 09:00 pass; the line under the heading says when it last ran. <b>Before open</b> and <b>After close</b> "
+    "It is <b>your watch lists only</b>, and it is refreshed <b>with every News Fetch</b> (hourly); "
+    "the line under the heading says when it last ran. <b>Before open</b> and <b>After close</b> "
     "are the calendar's own words; a company whose time is not published says so.</p>"
     "<p>Market headlines land on the page within seconds of arriving; stock headlines come every 5 minutes. "
     "Under each lane's heading stands that lane's <b>own</b> last data time: the clock at the top of the page is "
@@ -1234,8 +1237,10 @@ HELP_BODY = (
     "<p><b>News for one stock</b>: pick a stock from My Universe and press <b>Get headlines</b> to ask IBKR for "
     "that name's Dow Jones and Briefing headlines of the last 7 days (at most 300) and store them; if IBKR does "
     "not answer, the last stored headlines are shown. Under them stands the name's newest <b>earnings call</b> "
-    "read: the guide and its direction, what the guide leaves out, one-offs, segment and KPI results, questions "
-    "left unanswered, analyst figures, capital actions, management changes and dated promises. Every item carries "
+    "read: the guide, what it leaves out, the three main numbers against last year, the reason management gives, the "
+    "risks it names, questions left unanswered, the analysts' hard questions, management changes and dated promises; "
+    "a call read under an older prompt keeps its older parts. A part that is not there was not found or is not shown "
+    "(the foot names what is not shown), which does not mean the call had none. Every item carries "
     "its source chip (R = a release paragraph, T = a call turn); tap it for the exact quote. A guide stated only on "
     "the call is marked <b>call only</b>; a range is shown whole, in the quote's own words when only one number "
     "was kept; a KPI's beat or miss is shown only when the quote says what it is compared with. Only reads whose "
