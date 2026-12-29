@@ -2145,10 +2145,11 @@ class OwnershipServe:
                    string_agg(DISTINCT r.how, ', ' ORDER BY r.how) AS how,
                    sum(r.new_shares / coalesce(v.units, 1)) AS shares, sum(r.new_value) AS value,
                    sum(r.old_shares / coalesce(v.units, 1)) AS filed_shares,
-                   max(r.old_value) AS filed_value
+                   sum(if(r.new_value = r.old_value, r.old_value, r.old_value / r.factor)) AS filed_value
             FROM _rowfix r JOIN sec13f_cusip_map m ON m.cusip = r.cusip AND m.period = r.period
             LEFT JOIN _moved v ON v.cusip = r.cusip AND r.period BETWEEN v.first AND v.last
             WHERE m.ticker IS NOT NULL
+              AND NOT (r.new_shares = r.old_shares AND {_near("r.new_value", "r.old_value / r.factor", AGREE_BAND)})
             GROUP BY m.ticker, r.period, r.cik ORDER BY 1, 2, 3""")
 
     @staticmethod
