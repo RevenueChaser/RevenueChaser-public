@@ -328,8 +328,9 @@ def test_the_gross_profit_of_the_report_that_corrected_the_revenue_is_served():
     first, second = sorted(se.extract_quarterly({"facts": {"us-gaap": gaap}}), key=lambda r: r["period"])[:2]
     assert (first["filed"]["gross_profit"], first["accn"]["gross_profit"]) == ("2027-02-20", note["accn"])
     assert "gross_profit" not in {**first.get("ytd", {}), **second.get("ytd", {})}
-    for wrong in (0.0, 90.0):       # nothing, or more than the revenue of 67
-        tags["GrossProfit"] = gross + [_f(ENDS[0], wrong, "2027-02-20", "10-K", "FY")]
+    for wrong in (0.0, 90.0, 60.0):       # nothing, more than the revenue of 67, or the half year's figure
+        tags["GrossProfit"] = gross + [_f(ENDS[0], wrong, "2027-02-20", "10-K", "FY"),
+                                       _f(half, 60.0, "2027-02-20", "10-K", "FY")]
         assert _served("gross_profit", **tags)[0] is None
 
 
@@ -368,6 +369,9 @@ def test_the_corrected_gross_profits_of_a_year_are_taken_back_together():
     assert _served("gross_profit", **tags) == [20.0, 22.0, 24.0, 84.0]
     assert _served("gross_profit", **tags, SalesRevenueNet=smaller) == [40.0, 45.0, 50.0, None]
     tags["GrossProfit"] = gross + [old_year]
+    assert _served("gross_profit", **tags, SalesRevenueNet=smaller) == [40.0, 45.0, 50.0, 55.0]
+    # The next 10-K repeats the recast year.
+    tags["GrossProfit"] += [_f(YEAR, 150.0, "2027-02-20", "10-K", "FY")]
     assert _served("gross_profit", **tags, SalesRevenueNet=smaller) == [40.0, 45.0, 50.0, 55.0]
 
 

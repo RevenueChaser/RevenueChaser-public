@@ -1978,19 +1978,20 @@ def _flow_facts(facts: dict, field: str, period: str, months: int) -> list[dict]
                    for f in (_gaap(facts).get(tag, {}).get("units") or {}).get("USD", ())
                    if f.get("end") == period and to_float(f.get("val")) is not None
                    and _months_of(_span_days(f.get("start") or "", period) or 0) == months),
-                  key=lambda f: (f["filed"], f["accn"], f["val"]))
+                  key=lambda f: (f.get("filed") or "", f.get("accn") or "", f["val"]))
 
 
-def _year_less_nine_months(facts: dict, info: dict, end: str, third: str | None, but: set[str]) -> dict | None:
+def _year_less_nine_months(facts: dict, info: dict, end: str, third: str, before: str | None) -> dict | None:
     """The last quarter's gross profit and the report it comes from, where the year and its first nine months are of one
-    group: the first year a report gives after the nine months (Weyerhaeuser 2010), less those. ``but`` names reports not
-    to be asked. None where there is no such year, or where it was restated once more (SEACOR Marine 2018)."""
-    nine = [f for f in _flow_facts(facts, "gross_profit", third or "", 9) if f["accn"] not in but]
-    years = [f for f in _flow_facts(facts, "gross_profit", end, 12)
-             if f["accn"] not in but and nine and f["filed"] >= nine[-1]["filed"]]
-    if not years or not but and years[0]["val"] != info["ytd"]["val"]:
+    group: the first year a report gives after the nine months (Weyerhaeuser 2010), less those. ``before`` is the day of
+    the correcting report, where the figures from before it are asked for. None where there is no such year, or where
+    the served one was restated once more (SEACOR Marine 2018)."""
+    nine, years = ([f for f in _flow_facts(facts, "gross_profit", day, months) if not before or f["filed"] < before]
+                   for day, months in ((third, 9), (end, 12)))
+    year = next((f for f in years if nine and f["filed"] >= nine[-1]["filed"]), None)
+    if not year or not before and year["val"] != info["ytd"]["val"]:
         return None
-    return {"uncorrected": years[0]["val"] - nine[-1]["val"], "was_from": (years[0]["filed"], years[0]["accn"])}
+    return {"uncorrected": year["val"] - nine[-1]["val"], "was_from": (year["filed"], year["accn"])}
 
 
 def _keep_one_group(facts: dict, series: dict[str, dict[str, float]], infos: dict[str, dict[str, dict]]) -> set[str]:
@@ -2017,10 +2018,11 @@ def _keep_one_group(facts: dict, series: dict[str, dict[str, float]], infos: dic
     def their_own(period: str, reports: set[str]) -> dict | None:
         """The newest gross profit these reports give the quarter, unless it cannot be one: nothing, more than the
         revenue, the old one with the other sign, or the same report's figure for a longer period."""
-        longer = {(f["accn"], f["val"]) for months in (6, 9, 12) for f in _flow_facts(facts, "gross_profit", period, months)}
+        longer = {(f.get("accn"), f.get("start"), f.get("val")) for tag in CONCEPTS["gross_profit"][0]
+                  for f in (_gaap(facts).get(tag, {}).get("units") or {}).get("USD", ()) if (f.get("end") or "") > period}
         return next((f for f in reversed(_flow_facts(facts, "gross_profit", period, 3))
                      if f["accn"] in reports and 0 != f["val"] <= revenues[period] and f["val"] != -values[period]
-                     and (f["accn"], f["val"]) not in longer), None)
+                     and (f["accn"], f["start"], f["val"]) not in longer), None)
 
     back, out = set(), set()
     for period, info in grosses.items():
@@ -2040,15 +2042,18 @@ def _keep_one_group(facts: dict, series: dict[str, dict[str, float]], infos: dic
         inside = sorted(period for period in grosses if year["start"] < period <= end)
         if back & set(inside):
             back |= {p for p in set(inside) - out if _corrected_alone(grosses[p], about.get(p) or {})}
-        if info["derived"] and end not in out and (end in back or out & set(inside)):
-            third = inside[-2] if len(inside) > 1 else None
-            last = _year_less_nine_months(facts, info, end, third, info["by"] if end in back else set())
-            before = {p: grosses[p].get("uncorrected") if info["uncorrected"] is None else None for p in inside[:-1]}
-            old = [values[p] if v is None else v for p, v in before.items()]
-            if last is None or end not in back and _equal(sum(old), year["val"] - values[end]):
+        taken_back = back & set(inside)
+        if info["derived"] and end not in out and (taken_back or out & set(inside)):
+            before = min((grosses[p]["filed"] for p in taken_back), default=None)
+            last = _year_less_nine_months(facts, info, end, inside[-2], before) if len(inside) > 1 else None
+            held = {p: grosses[p].get("uncorrected") if info["uncorrected"] is None else None for p in inside[:-1]}
+            rest = year["val"] - values[end] - sum(values[p] if v is None else v for p, v in held.items())
+            # The nine months are the quarters as they were reported, but for the rounding: the other group's.
+            if last is None or not taken_back and abs(rest) <= _FOUR_QUARTERS_TOL * abs(year["val"] - values[end]):
                 back.discard(end)
                 out.add(end)
-            elif end in back:
+            elif taken_back:
+                back.add(end)
                 grosses[end] = {**info, **last}
     for period in back:
         info = grosses[period]
