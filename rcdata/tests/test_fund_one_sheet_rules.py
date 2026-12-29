@@ -848,6 +848,17 @@ def test_a_debt_that_is_too_large_is_unknown_and_never_reads_as_debt_free():
     assert rec["convertible_debt"] == 1_000 and not debt.debt_free(rec)
 
 
+def test_a_part_of_a_real_debt_does_not_take_the_place_of_a_year_that_is_too_large():
+    # InterGroup, 30 June 2024: mortgages of 225.7 m at face value beside all liabilities of 214.5 m. The quarter's facts
+    # name one note of 2.4 m, and so do the next quarter's.
+    year, q4, q1, day, later = ("K24", "2024-09-20", "10-K", "FY"), ("Q24", "2024-09-21"), ("Q25", "2024-11-14"), "2024-06-30", "2024-09-30"
+    rows = _rows({"Assets": [_at(100, day, *year), _at(100, day, *q4), _at(100, later, *q1)],
+                  "Liabilities": [_at(214.5, day, *year), _at(214.5, later, *q1)],
+                  "LongTermDebt": [_at(225.7, day, *year)], "NotesPayable": [_at(2.4, day, *q4), _at(2.4, later, *q1)]})
+    assert not [key for key in rows if key[0] == "total_debt"]
+    assert all("withheld" not in r for r in rows.values())
+
+
 def test_a_part_of_what_is_owed_is_no_bound():
     # NextEra and others tag no total of the liabilities, and the current ones alone say nothing about long-term debt.
     def debt(liabilities):

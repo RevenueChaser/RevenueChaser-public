@@ -693,7 +693,7 @@ def _drop_neighbour_years(facts: dict) -> dict:
                 return "copied"
         return "new"
 
-    # A share count or a figure per share is not looked at: money alone.
+    # Money alone is judged; a share count or a figure per share only goes with a whole year.
     tags = [(taxonomy, tag, unit, items) for taxonomy in ("us-gaap", "ifrs-full")
             for tag, body in (branches.get(taxonomy) or {}).items()
             for unit, items in ((body or {}).get("units") or {}).items() if _money_unit(unit) == unit]
@@ -708,19 +708,26 @@ def _drop_neighbour_years(facts: dict) -> dict:
         for suspect in suspects:
             if suspect[0] in years.get(suspect[1], {}):
                 kinds[suspect][(taxonomy, tag, unit)] = kind(years, *suspect)
-    drop = set()
+    drop, columns = set(), set()      # single figures, and a report's whole year
     for (accn, end), found in kinds.items():
         count = Counter(found.values())
         if count["new"] <= count["same"] + count["copied"]:
-            drop |= {(*key, accn, end) for key, what in found.items()
-                     if not count["same"] or what == "copied" and key[1] in NEIGHBOUR_TAGS}
-    changed = {taxonomy: dict(branches[taxonomy]) for taxonomy, *_ in drop}
-    for taxonomy, tag, unit in {key[:3] for key in drop}:
-        body = changed[taxonomy][tag]
-        kept = [f for f in body["units"][unit] if (taxonomy, tag, unit, f.get("accn"), f.get("end")) not in drop
-                or not f.get("start") or sec_edgar._months_of(sec_edgar._span_days(f["start"], f["end"]) or 0) != 12]
-        changed[taxonomy][tag] = {**body, "units": {**body["units"], unit: kept}}
-    return {**facts, "facts": {**branches, **changed}} if drop else facts
+            if count["same"]:
+                drop |= {(tag, accn, end) for (_, tag, _), what in found.items() if what == "copied" and tag in NEIGHBOUR_TAGS}
+            else:
+                columns.add((accn, end))
+    if not drop and not columns:
+        return facts
+
+    def stays(tag: str, f: dict) -> bool:
+        told = (f.get("accn"), f.get("end"))
+        return ((tag, *told) not in drop and told not in columns or not f.get("start")
+                or sec_edgar._months_of(sec_edgar._span_days(f["start"], f["end"]) or 0) != 12)
+    cleaned = {taxonomy: {tag: {**body, "units": {unit: [f for f in items or [] if stays(tag, f)]
+                                                  for unit, items in (body.get("units") or {}).items()}}
+                          for tag, body in branches[taxonomy].items() if body}
+               for taxonomy in ("us-gaap", "ifrs-full") if branches.get(taxonomy)}
+    return {**facts, "facts": {**branches, **cleaned}}
 
 
 def _whole_revenue(facts: dict, served: str = "Revenues", other: str = CONTRACT_REVENUE) -> dict:
@@ -1023,15 +1030,20 @@ def _year_end_debt(rows: list[dict]) -> list[dict]:
     **Any other quarter** loses a fallback total when the newest yearly total of the last ``YEAR_DEBT_DAYS`` is at least
     ``YEAR_DEBT_TIMES`` as large: one note issue is then read as the whole (ORCL 30 Nov 2026: senior notes of 9.95 bn).
     Judged by the next balance of the #239 lines, on 6,435 filers, 25 Dec 2026: 374 such totals were too low, 45 right (a
-    real paydown) and 4 too high. From 1.5 to 2 times it was 140 against 59, so that band stays."""
+    real paydown) and 4 too high. From 1.5 to 2 times it was 140 against 59, so that band stays.
+
+    **A yearly total above all the filer owes** (``withheld``, #3187) is not served, and judges the quarters all the same:
+    else a small part of a real debt would take its place (InterGroup 30 June 2024: 2.4 m of 226 m at face value)."""
     debt = [r for r in rows if r["field"] == "total_debt"]
     years = sorted((r for r in debt if r["period_type"] == ANNUAL and not r["fallback"]), key=lambda r: r["period_end"])
     by_day = {r["period_end"]: r for r in years}
     quarters = {r["period_end"] for r in rows if r["period_type"] == QUARTERLY and r["field"] == "total_assets"}
     whole = {r["period_end"]: r for r in debt if r["period_type"] == QUARTERLY and r["fallback"]
-             and (year := by_day.get(r["period_end"])) and r["value"] > PART_OF_DEBT * year["value"]}
+             and (year := by_day.get(r["period_end"])) and not year.get("withheld") and r["value"] > PART_OF_DEBT * year["value"]}
     out, answered = [], set()
     for r in rows:
+        if r.get("withheld"):
+            continue
         if r["field"] == "total_debt" and r is by_day.get(r["period_end"]) and r["period_end"] in whole:
             r = {**whole[r["period_end"]], "period_type": ANNUAL, "fiscal_year": r["fiscal_year"]}
         if r["field"] != "total_debt" or r["period_type"] != QUARTERLY:
@@ -1047,9 +1059,11 @@ def _year_end_debt(rows: list[dict]) -> list[dict]:
                 continue
         answered.add(r["period_end"])
         out.append(r)
-    out += [{**by_day[day], "period_type": QUARTERLY, "fiscal_year": None} for day in sorted(quarters & set(by_day) - answered)]
+    out += [{**by_day[day], "period_type": QUARTERLY, "fiscal_year": None} for day in sorted(quarters & set(by_day) - answered)
+            if not by_day[day].get("withheld")]
     for r in out:
         r.pop("fallback", None)
+        r.pop("withheld", None)
     return out
 
 
@@ -1198,7 +1212,9 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
     if da:
         out["depreciation"] = da
     balance_end = rec["period"] if quarterly else ends.get("total_assets")
-    terms = _within_liabilities(_debt_lines(out, index, balance_end, ifrs), index)
+    found = _debt_lines(out, index, balance_end, ifrs)
+    # A year's total that is too large is not served, but ``_year_end_debt`` still holds the quarters against it.
+    terms = _within_liabilities(found, index) or ([] if quarterly else found)
     if terms:
         newest = max(terms, key=lambda r: (r["filed"], r["accn"]))
         out["total_debt"] = {"field": "total_debt", "period_type": period_type, "fiscal_year": fiscal_year,
@@ -1206,7 +1222,8 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
                              "value": sum(r["value"] for r in terms), "unit": "USD", "accn": newest["accn"],
                              "filed": newest["filed"], "form": newest["form"], "derived": True,
                              # Taken off again by ``_year_end_debt``, which needs to know which pass answered.
-                             "fallback": any(r["field"] in FALLBACK_DEBT_LINES for r in terms)}
+                             "fallback": any(r["field"] in FALLBACK_DEBT_LINES for r in terms),
+                             "withheld": not _within_liabilities(found, index)}
     return list(out.values())
 
 
