@@ -917,8 +917,9 @@ def _year_end_debt(rows: list[dict]) -> list[dict]:
     129.5 bn, where the quarter's facts gave none), and so does one with a smaller fallback total. A larger one stays,
     and where it is more than ``PART_OF_DEBT`` times the year's it is the year's too: the 10-K's ``LongTermDebt`` is then
     one part (Host Hotels 2025: 5,077 m beside 1,274 m; #2978). The quarters beside it are no judge: they name the same
-    part (Sachem Capital 2018: 0.3 m, while its credit line of 27.2 m stands on the 10-K's own sheet). A quarter that is
-    larger only because the year was restated since is no other line.
+    part (Sachem Capital 2018: 0.3 m, while its credit line of 27.2 m stands on the 10-K's own sheet). It holds where a
+    later 10-K names less for the year too: that was no restatement but another line (GEE Group 2017: 22.3 m beside 60.9 m;
+    Rollins 2019: the 203 m of the year after beside 291.5 m; Ligand 2013: 0 beside 9.1 m).
 
     **Any other quarter** loses a fallback total when the newest yearly total of the last ``YEAR_DEBT_DAYS`` is at least
     ``YEAR_DEBT_TIMES`` as large: one note issue is then read as the whole (ORCL 30 Nov 2026: senior notes of 9.95 bn).
@@ -929,7 +930,7 @@ def _year_end_debt(rows: list[dict]) -> list[dict]:
     by_day = {r["period_end"]: r for r in years}
     quarters = {r["period_end"] for r in rows if r["period_type"] == QUARTERLY and r["field"] == "total_assets"}
     whole = {r["period_end"]: r for r in debt if r["period_type"] == QUARTERLY and r["fallback"]
-             and (year := by_day.get(r["period_end"])) and r["value"] > PART_OF_DEBT * max(year["value"], year["first_total"])}
+             and (year := by_day.get(r["period_end"])) and r["value"] > PART_OF_DEBT * year["value"]}
     out, answered = [], set()
     for r in rows:
         if r["field"] == "total_debt" and r is by_day.get(r["period_end"]) and r["period_end"] in whole:
@@ -950,7 +951,6 @@ def _year_end_debt(rows: list[dict]) -> list[dict]:
     out += [{**by_day[day], "period_type": QUARTERLY, "fiscal_year": None} for day in sorted(quarters & set(by_day) - answered)]
     for r in out:
         r.pop("fallback", None)
-        r.pop("first_total", None)
     return out
 
 
@@ -1104,8 +1104,7 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
                              "value": sum(r["value"] for r in terms), "unit": "USD", "accn": newest["accn"],
                              "filed": newest["filed"], "form": newest["form"], "derived": True,
                              # Taken off again by ``_year_end_debt``, which needs to know which pass answered.
-                             "fallback": any(r["field"] in FALLBACK_DEBT_LINES for r in terms),
-                             "first_total": sum(r.get("first_value", r["value"]) for r in terms)}
+                             "fallback": any(r["field"] in FALLBACK_DEBT_LINES for r in terms)}
     return list(out.values())
 
 
@@ -1685,9 +1684,11 @@ def _year_records(facts: dict, non_usd: set[str]) -> tuple[list[tuple[dict, dict
     for rec in annual:
         ends, starts = rec["period_ends"], rec.get("period_starts") or {}
         flows = Counter(ends[f] for f in starts if f in ends)
-        # Revenue, else net income, says when the year ended; the other lines can be another year's (Smithfield 2013).
-        day = next((ends[f] for f in ("revenue", "net_income") if f in starts and f in ends),
-                   max(flows, key=lambda e: (flows[e], e), default=None))
+        # Revenue or net income says when the year ended; the other lines can be another year's (Smithfield 2013). Of two
+        # days the one filed later: after a merger into a shell the company's own year, not the shell's (Relmada 2013).
+        said, filed = [f for f in ("revenue", "net_income") if f in starts and f in ends], rec.get("filed") or {}
+        day = (ends[max(said, key=lambda f: filed.get(f) or "")] if said
+               else max(flows, key=lambda e: (flows[e], e), default=None))
         if day and any(_off(day, e) for f, e in ends.items() if f not in starts):
             year_end[rec["fiscal_year"]] = day
     if not year_end:
