@@ -17,7 +17,9 @@ from typing import NamedTuple
 
 from revenuechaser.core import calendar
 
-SIZES = (1, 5, 15)                  # minutes a candle, folded from the stored 1-minute bars
+SIZES = (1, 5, 15, 60)              # minutes a candle, folded from the stored 1-minute bars
+WINDOW = 1500                       # stored bars a 1-minute chart is calculated over: EMA 200 is settled in all it sends
+SENT = 800                          # the newest candles an answer carries; ten days of 5 minutes are 780
 MAX_PER_PANE = {"price": 4, "own": 2}   # lines over the candles, and indicators in a pane of their own
 SETTLED = 0.01                      # a recursive line is settled once its seed weighs less than this
 
@@ -37,8 +39,10 @@ class Bars(NamedTuple):
 
 def read(doc: dict) -> Bars:
     """The document's bars. One with a number that is not finite is left out, like a minute that is not there."""
-    rows = zip(*(doc[k] for k in "tohlcv"))
-    kept = [row for row in rows if all(x is not None and math.isfinite(x) for x in row)]
+    columns = [doc[k] for k in "tohlcv"]
+    if all(None not in column and math.isfinite(sum(column)) for column in columns):
+        return Bars(*columns)
+    kept = [row for row in zip(*columns) if all(x is not None and math.isfinite(x) for x in row)]
     return Bars(*map(list, zip(*kept))) if kept else Bars([], [], [], [], [], [])
 
 
@@ -61,21 +65,14 @@ def fold(bars: Bars, minutes: int, *, cut: bool = False) -> Bars:
     """
     if minutes == 1:
         return bars
-    size, out = minutes * 60, Bars([], [], [], [], [], [])
-    for i, (t, opens) in enumerate(zip(bars.t, _opens(bars.t))):
-        start = opens + (t - opens) // size * size
-        if out.t and out.t[-1] == start:
-            out.h[-1] = max(out.h[-1], bars.h[i])
-            out.l[-1] = min(out.l[-1], bars.l[i])
-            out.c[-1] = bars.c[i]
-            out.v[-1] += bars.v[i]
-        else:
-            for column, value in zip(out, (start, *(column[i] for column in bars[1:]))):
-                column.append(value)
-    if cut and bars.t and bars.t[0] != out.t[0]:
-        for column in out:
-            del column[0]
-    return out
+    size = minutes * 60
+    starts = [opens + (t - opens) // size * size for t, opens in zip(bars.t, _opens(bars.t))]
+    first = [i for i, start in enumerate(starts) if not i or start != starts[i - 1]]
+    held = [slice(a, b) for a, b in zip(first, first[1:] + [len(starts)])]
+    if cut and starts and bars.t[0] != starts[0]:
+        del held[0]
+    return Bars([starts[s.start] for s in held], [bars.o[s.start] for s in held], [max(bars.h[s]) for s in held],
+                [min(bars.l[s]) for s in held], [bars.c[s.stop - 1] for s in held], [sum(bars.v[s]) for s in held])
 
 
 def _end(t: int, minutes: int) -> int:
@@ -188,7 +185,7 @@ INDICATORS = {row.id: row for row in (
     Indicator("sma", "SMA", "mean of the last closes", _sma, ((20,), (50,), (200,)), (_LENGTH,)),
     Indicator("ema", "EMA", "exponential mean of the closes, seeded with their first mean", _ema,
               ((20,), (50,), (200,), (9,)), (_LENGTH,)),
-    Indicator("vwap", "VWAP", "(high + low + close) / 3 weighted by volume, from the start of each day", _vwap, ((),)),
+    Indicator("vwap", "VWAP", "(high + low + close) / 3 of the candles shown, weighted by volume, from the start of each day", _vwap, ((),)),
     Indicator("bb", "Bollinger", "mean of the last closes, and the deviation of the same closes above and below it",
               _bollinger, ((20, 2),), (_LENGTH, Param("deviations", 0.5, 4, 0.5)),
               series=(("basis", "dashed"), ("upper", "line"), ("lower", "line"))),
@@ -245,22 +242,26 @@ def parse(text: str) -> list[Choice]:
 # ── The answer ───────────────────────────────────────────────────────────────────────────────────────────────
 
 def answer(doc: dict, minutes: int, chosen: list[Choice], *, full: bool) -> dict:
-    """The document with its bars folded to ``minutes`` and one entry per choice under ``ind``.
+    """The document with its bars folded to ``minutes``, the newest ``SENT`` of them, and one entry per choice under ``ind``.
 
     ``full``: the ingest holds as many bars as it keeps, so older ones were dropped. Then a first day that does not
     start at 09:30 is a cut one: it has no VWAP and no part of a candle. Without it that day only traded late.
     """
+    if minutes == 1 and len(doc["t"]) > WINDOW:
+        doc, full = {**doc, **{k: doc[k][-WINDOW:] for k in "tohlcv"}}, True
     stored = read(doc)
     cut = full and bool(stored.t) and stored.t[0] != _opens(stored.t[:1])[0]
     bars = fold(stored, minutes, cut=cut)
     # a cut day whose only candle was dropped is gone, and the day after it is whole
     cut = cut and bool(bars.t) and _opens(bars.t[:1]) == _opens(stored.t[:1])
-    out = {**doc, **bars._asdict(), "tf": minutes, "end": _end(bars.t[-1], minutes) if bars.t else None, "ind": []}
+    early = max(0, len(bars.t) - SENT)          # calculated over, not sent
+    out = {**doc, **{k: column[early:] for k, column in bars._asdict().items()}, "tf": minutes,
+           "end": _end(bars.t[-1], minutes) if bars.t else None, "ind": []}
     for key, row, values in chosen:
         lines, settled = row.calculate(bars, cut, *values)
         entry = {"key": key, "label": " ".join([row.label, ", ".join(f"{v:g}" for v in values)]).strip(),
-                 "pane": row.pane, "from": settled, "series": [
-                     {"name": name, "kind": kind, "v": [None if x is None else round(x, row.decimals) for x in line]}
+                 "pane": row.pane, "from": max(0, settled - early), "series": [
+                     {"name": name, "kind": kind, "v": [None if x is None else round(x, row.decimals) for x in line[early:]]}
                      for (name, kind), line in zip(row.series, lines)]}
         if row.scale:
             entry["range"] = list(row.scale)
