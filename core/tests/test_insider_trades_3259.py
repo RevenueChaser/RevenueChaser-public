@@ -74,6 +74,25 @@ def test_a_corrected_filing_takes_the_place_of_the_first_one(trades):
     assert trades(_tx("2", is_ten_pct=True, **fix), _tx("1", **first))[0]["name"] == "Owner 1"    # under who filed it first
 
 
+def test_a_correction_that_changes_more_than_one_number_is_told_once(trades):
+    """The shapes of 306 real corrections of 2026, with invented numbers."""
+    def sale(shares, price, after, form="4", held="D"):
+        return _tx(code="S", shares=shares, price=price, after=after, acquired_disposed="D", direct_indirect=held, form=form,
+                   accession=form, filed=date(2026, 12, 2 if form == "4" else 9))
+
+    def told(first, fix):
+        return sum(r["shares"] for r in trades(*(sale(*x, form="4/A") if len(x) == 3 else sale(*x[:3], "4/A", x[3]) for x in fix),
+                                               *(sale(*x) if len(x) == 3 else sale(*x[:3], "4", x[3]) for x in first)))
+    assert told([(500.0, 10.0, 500.0)], [(50.0, 11.0, 950.0)]) == 50.0                              # both from 1,000 shares held
+    assert told([(100.0, 10.0, 900.0)], [(60.0, 10.5, 940.0), (40.0, 9.5, 900.0)]) == 100.0         # one line told as two
+    assert told([(60.0, 10.5, 940.0), (40.0, 9.5, 900.0)], [(100.0, 10.1, 900.0)]) == 100.0         # two lines told as one
+    assert told([(300.0, 10.0, 700.0), (200.0, 10.0, 0.0, "I")], [(500.0, 10.0, 500.0)]) == 500.0   # the insider's own, not a trust's
+    assert told([(100.0, 10.0, 900.0)], [(100.0, 10.004, 5000.0)]) == 100.0                         # the exact price, another holding
+    # what the first filing forgot stays beside it: a sale that goes on where the other ended, and one of another ownership
+    assert told([(100.0, 10.0, 900.0)], [(30.0, 10.0, 870.0)]) == 130.0
+    assert told([(100.0, 10.0, 900.0)], [(20.0, 9.0, 80.0, "I")]) == 120.0
+
+
 def test_a_trade_two_holders_tell_is_corrected_by_either(trades):
     first, second = _tx("1", accession="a", filed=date(2026, 12, 2), is_ten_pct=True), _tx("2", accession="b", filed=date(2026, 12, 3))
     fix = [_tx("2", after=900.0, accession="c", filed=date(2026, 12, 9), form="4/A"),
