@@ -602,7 +602,13 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    restated only one of them, both are taken from before that (``_difference``, #2973, #3213; Digital Realty's
 #    operating profit of October to December 2025: 112.6 m, not minus 840.1 m). New: ``debt_maturities``, read with ``interest_paid`` by
 #    ``module_fundamentals/debt.py`` (#2994).
-EXTRACT_VERSION = 21
+# 22: a 10-Q's figure under another quarter's dates gives way to that quarter's own (``_under_other_dates``, #3151; Gilead's
+#    profit of July to September 2011), a merger partner's year in an 8-K to the annual report's (``_own_years``, #3121;
+#    Essential Utilities' last quarter of 2025: 132.7 m, not 627.3 m), and a revenue that the statement's own lines
+#    contradict to the one they prove, also where it is the larger one (``facts._whole_revenue``, #3213; Hasbro).
+#    With them the rules of ``facts.py`` for costs, balances and a year's own day (#3186, #2978, #3141), for money under
+#    hyperinflation accounting (#2974), and the years under an accounting standard the company left (#3141).
+EXTRACT_VERSION = 22
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool

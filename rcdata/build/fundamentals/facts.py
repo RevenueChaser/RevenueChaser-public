@@ -53,8 +53,9 @@ today. What this layer adds:
 - **A filer's wrong date is put right where its own reports prove it**: a year dated as its last quarter (#2731,
   ``_date_the_year``), a quarter that holds another period's flow or the wrong sign (#3120,
   ``_right_misdated_quarters``) and a debt balance dated a year too early as well (#2902, ``_drop_misdated_debt``).
-- **A side line is not the revenue** (#2992, ``_whole_revenue``), and neither are the contracts with customers alone
-  where the filer tags its whole revenue beside them (#3213, ``_more_than_contracts``).
+- **A side line is not the revenue** (#2992, ``_whole_revenue``), nor is a figure larger than the revenue the statement's
+  own lines prove, and neither are the contracts with customers alone where the filer tags its whole revenue beside them
+  (#3213, ``_more_than_contracts``).
 - **A tag a filer put on another line is not read** (#3185, ``WRONG_TAGS``).
 - **A share count filed in thousands or millions is put right** (#3000, ``_share_units``), and is then ``derived``.
 - **Property income is not served as ``ebit``** (#2749, ``_drop_property_income``).
