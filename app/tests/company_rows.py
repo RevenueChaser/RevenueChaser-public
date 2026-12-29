@@ -11,7 +11,7 @@ from pathlib import Path
 import pandas as pd
 
 from revenuechaser.app import company, runners
-from revenuechaser.core import reporting_common, v2_envelope, v2_parts
+from revenuechaser.core import ownership, reporting_common, v2_envelope, v2_parts
 from revenuechaser.module_earnings_radar.tests import radar_rows
 from revenuechaser.module_leaps import board as leaps_board
 from revenuechaser.module_relatedness import report as relatedness_report
@@ -19,7 +19,7 @@ from revenuechaser.module_relatedness import themes
 from revenuechaser.module_sec_13f import v2_split as sec13f_split
 from revenuechaser.module_value_chain import layout as value_chain_layout
 from revenuechaser.module_value_chain import report as value_chain_report
-from revenuechaser.rcdata import read
+from revenuechaser.rcdata import ops, read
 from revenuechaser.rcdata.tests import universe_store
 
 WEB = Path(__file__).resolve().parents[2] / "v2" / "web" / "src"
@@ -107,6 +107,33 @@ def ratings(ticker: str) -> dict | None:
             "source_as_of": date(2026, 12, 9)} if ticker == TICKER else None
 
 
+def insiders(tickers, start=None, end=None) -> list[dict]:
+    """NWND's Form 4 lines, newest first: every kind of trade the list names, a sale filled at two prices, a trade its group
+    filed twice, a price box with a typo, an option line and a trade before the window. Nobody else has any."""
+    people = {"Stone": ("11", "Stone Avery", {"is_officer": True, "officer_title": "Chief Executive Officer"}),
+              "Vale": ("12", "Vale Robin", {"is_officer": True, "officer_title": "Chief Financial Officer"}),
+              "Ortiz": ("13", "Ortiz-Lindqvist Lane", {"is_officer": True, "is_director": True,
+                                                       "officer_title": "President and Chief Operating Officer"}),
+              "Reyes": ("14", "Reyes Dana", {"is_director": True}), "Kim": ("15", "Kim Jules", {"is_director": True}),
+              "Harbor": ("16", "Harbor Point Capital Partners LP", {"is_ten_pct": True, "owners": 4})}
+    lines = [("Stone", date(2026, 12, 18), "S", 5000, 396.5, 210000, True), ("Stone", date(2026, 12, 18), "S", 3000, 398.0, 207000, True),
+             ("Reyes", date(2026, 12, 15), "P", 1500, 393.8, 9500, False),
+             ("Stone", date(2026, 12, 10), "M", 12000, 85.0, 220100, False), ("Stone", date(2026, 12, 10), "F", 5100, 391.0, 215000, False),
+             ("Vale", date(2026, 12, 2), "A", 20000, 0.0, 61000, False),
+             ("Harbor", date(2026, 11, 17), "S", 250000, 372.4, 31000000, False), ("Harbor", date(2026, 11, 17), "S", 250000, 372.4, 31000000, False),
+             ("Vale", date(2026, 11, 5), "P", 100, 36590.0, 41000, False),
+             ("Kim", date(2026, 8, 20), "S", 4000, 310.25, 12000, False), ("Kim", date(2026, 6, 12), "G", 1000, 0.0, 16000, False),
+             ("Reyes", date(2026, 5, 11), "P", 2000, 237.1, 8000, False), ("Harbor", date(2026, 3, 4), "C", 40000, 0.0, 31250000, False),
+             ("Stone", date(2026, 2, 10), "S", 6000, 173.9, 213000, True), ("Kim", date(2026, 1, 27), "S", 2500, 163.55, 17000, False),
+             ("Ortiz", date(2026, 1, 9), "P", 3000, 151.2, 33000, False), ("Reyes", date(2025, 11, 10), "P", 9000, 108.0, 6000, False)]
+    out = [{"ticker": TICKER, "accession": f"a{i}", "tx_table": "non_derivative", "security_title": "Common Stock", "transaction_date": day,
+            "code": code, "shares": float(shares), "price": price, "shares_after": float(after), "aff10b5one": plan, "owners": 1,
+            "owner_cik": people[who][0], "owner_name": people[who][1], **people[who][2]}
+           for i, (who, day, code, shares, price, after, plan) in enumerate(lines)]
+    out.append({**out[3], "tx_table": "derivative", "security_title": "Option to buy"})
+    return out if TICKER in tickers else []
+
+
 def install(folder: Path, monkeypatch) -> None:
     """Every board's run in ``folder``, the two companies on the spine, and NWND's bars."""
     for name in (*LATEST.values(), "EARNINGS_LATEST"):
@@ -127,6 +154,10 @@ def install(folder: Path, monkeypatch) -> None:
     monkeypatch.setattr(read, "ticker_bars", bars)
     monkeypatch.setattr(read, "market_cap", caps)
     monkeypatch.setattr(read, "recommendation", ratings)
+    monkeypatch.setattr(read, "insider_transactions", insiders)
+    monkeypatch.setattr(ownership, "_day_closes", lambda tickers, start, end: {
+        TICKER: [(d.date(), c) for d, c in zip(*(bars(tickers)[k] for k in ("session_date", "close")))]})
+    monkeypatch.setattr(ops, "latest_good_check", lambda dataset: {"checked_on": "2026-12-23"})
 
 
 def web_sample(folder: Path, monkeypatch) -> dict[str, dict]:
@@ -153,6 +184,7 @@ def web_sample(folder: Path, monkeypatch) -> dict[str, dict]:
         raise RuntimeError("the prices file is being replaced")
     monkeypatch.setattr(read, "ticker_bars", broken)
     monkeypatch.setattr(read, "recommendation", broken)
+    monkeypatch.setattr(read, "insider_transactions", broken)
     return {**out, "broken": get(TICKER)}
 
 

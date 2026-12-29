@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import json
+from datetime import date
 
 import pytest
 
@@ -16,7 +17,7 @@ from revenuechaser.module_leaps import board as leaps_board
 from revenuechaser.module_relatedness import themes
 from revenuechaser.module_watchlists import board as watchlists_board
 from revenuechaser.module_watchlists import indicators
-from revenuechaser.rcdata import read
+from revenuechaser.rcdata import ops, read
 
 
 @pytest.fixture
@@ -253,6 +254,26 @@ def test_the_analyst_counts_are_the_newest_month_with_its_name_and_no_trend(serv
     monkeypatch.setattr(read, "recommendation", broken)
     body = _get("?refresh=1&ticker=" + TICKER)
     assert body["analysts"]["state"] == "unread" and "gone" in body["analysts"]["words"]
+    assert {c["state"] for c in body["cards"]} == {"data"}
+
+
+def test_the_insider_trades_are_the_last_12_months_and_say_when_the_filings_were_read(served, monkeypatch):
+    monkeypatch.setattr(company.calendar, "today_ny", lambda: date(2026, 12, 23))
+    got = _get()["insiders"]
+    assert (got["state"], got["words"], got["as_of"], got["source"]) == ("data", None, "2026-12-23", "SEC Form 4")
+    assert [r["day"] for r in got["rows"]] == sorted((r["day"] for r in got["rows"]), reverse=True)
+    assert got["rows"][0]["day"] == "2026-12-18" and got["rows"][-1]["day"] == "2026-01-09"       # the trade of Nov 2025 is out
+    assert _get("?ticker=LONE")["insiders"] == {"state": "absent", "words": "No insider trade stored for the last 12 months."}
+    assert _get("?ticker=ZZZZ")["insiders"] is None
+
+    def broken(*a, **k):
+        raise RuntimeError("gone")
+    monkeypatch.setattr(ops, "latest_good_check", broken)                    # the rows stand without the day they were read
+    body = _get("?refresh=1&ticker=" + TICKER)
+    assert body["insiders"]["rows"] == got["rows"] and body["insiders"]["as_of"] is None
+    monkeypatch.setattr(read, "insider_transactions", broken)
+    body = _get("?refresh=1&ticker=" + TICKER)
+    assert body["insiders"]["state"] == "unread" and "gone" in body["insiders"]["words"]
     assert {c["state"] for c in body["cards"]} == {"data"}
 
 

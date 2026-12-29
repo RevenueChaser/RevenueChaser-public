@@ -713,6 +713,20 @@ def _day_closes(tickers, start: date, end: date) -> dict[str, list[tuple[date, f
         return {}
 
 
+def _preferred(title) -> bool:
+    """Whether a Form 4 line is of a preferred share; "Common Stock (from preferred)" is common."""
+    found = _PREFERRED.search(title := str(title or ""))
+    return found is not None and "common" not in title[:found.start()].lower()
+
+
+def _told_before(seen: dict, key: tuple, r: dict) -> bool:
+    """Whether another filing told this trade already (#2996). ``key`` is what makes two lines one trade, ending with the
+    shares held after it; ``seen`` holds the first line of each. Two holders without a 10 % owner between them stay two."""
+    first = seen.setdefault(key, r)
+    return key[-1] is not None and first.get("accession") != r.get("accession") and bool(
+        first.get("is_ten_pct") or r.get("is_ten_pct") or first.get("owner_cik") == r.get("owner_cik"))
+
+
 def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAYS,
                  ref_price: dict[str, float] | None = None,
                  splits: dict[str, list] | None = None, receipts=()) -> dict[str, dict]:
@@ -753,13 +767,10 @@ def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAY
                 or not (r.get("is_officer") or r.get("is_director") or r.get("is_ten_pct"))):
             continue
         ticker, after = str(r.get("ticker") or "").upper(), r.get("shares_after")
-        # A receipt can stand for the preferred share (ITUB, PBR-A); "Common Stock (from preferred)" is common.
-        preferred = None if ticker in receipts else _PREFERRED.search(title := str(r.get("security_title") or ""))
-        if not r.get("shares") or not r.get("price") or preferred and "common" not in title[:preferred.start()].lower():
+        # A receipt can stand for the preferred share (ITUB, PBR-A).
+        if not r.get("shares") or not r.get("price") or ticker not in receipts and _preferred(r.get("security_title")):
             continue
-        first = seen.setdefault((ticker, day, r["shares"], r["price"], after), r)
-        if after is not None and first.get("accession") != r.get("accession") and (
-                first.get("is_ten_pct") or r.get("is_ten_pct") or first.get("owner_cik") == r.get("owner_cik")):
+        if _told_before(seen, (ticker, day, r["shares"], r["price"], after), r):
             continue
         lines.append((ticker, day, r))
     traded = _day_closes({t for t, _, _ in lines}, start - timedelta(days=SPLIT_LOOKBACK_DAYS), today) if lines else {}
@@ -797,6 +808,61 @@ def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAY
         out[ticker] = {"usd": row["usd"], "buys": row["buys"], "buyers": len(row["owners"]), "cluster": cluster,
                        "newest": days_owners[-1][0].isoformat(), "dropped": row["dropped"]}
     return out
+
+
+INSIDER_TRADE_DAYS = 365    # the window of the insider trades list on the ticker page (#3259)
+#: Form 4's transaction codes in words; any other code is "Other". Only P and S are trades on the open market.
+INSIDER_TRADES = {"P": "Buy", "S": "Sale", "A": "Grant", "M": "Option exercise", "X": "Option exercise", "F": "Shares kept for tax",
+                  "G": "Gift", "C": "Conversion", "D": "Sale to the company"}
+
+
+def insider_trades(ticker: str, today: date | None = None, days: int = INSIDER_TRADE_DAYS) -> list[dict]:
+    """The Form 4 trades in the shares of ``ticker`` in the last ``days`` up to ``today``, newest first: ``day``, ``name``
+    (with ``others``, how many more filed it together), ``role``, ``trade`` (in words), ``side`` (``buy`` or ``sale`` on the
+    open market, else None), ``shares``, ``price`` (the average), ``value`` and ``notes``. One row per insider, day and kind
+    of trade: a sale filled at ten prices is one sale. Option lines are left out, their exercise is a line in the shares.
+
+    A trade told by two filings counts once, and a price far from the day's close is a typo, both as ``insider_buys``
+    has it; here the trade stays, without its price and value, and ``notes`` says why. A store error is raised."""
+    from datetime import timedelta
+
+    from revenuechaser.rcdata import read
+    today = today or date.today()
+    start = today - timedelta(days=days)
+    seen: dict[tuple, dict] = {}
+    lines = []
+    for r in read.insider_transactions([ticker], start=start, end=today + timedelta(days=7)):
+        day = read._day(r.get("transaction_date"))
+        if r.get("tx_table") != "non_derivative" or day is None or not start <= day <= today or not r.get("shares"):
+            continue
+        if not _told_before(seen, (r.get("code"), day, r["shares"], r.get("price"), r.get("shares_after")), r):
+            lines.append((day, r))
+    if not lines:
+        return []
+    receipt = any(r.get("security_type") == "adr" for r in read.identity([ticker]))
+    closes = _day_closes([ticker], start - timedelta(days=SPLIT_LOOKBACK_DAYS), today).get(ticker, [])
+    got: dict[tuple, dict] = {}
+    for day, r in lines:
+        code, price = r.get("code"), r.get("price") or None
+        preferred = not receipt and _preferred(r.get("security_title"))
+        ref = next((c for d, c in reversed(closes) if day - timedelta(days=SPLIT_LOOKBACK_DAYS) <= d <= day), None)
+        typo = bool(price and ref and code in ("P", "S") and not preferred
+                    and not (0 if receipt else ref / INSIDER_PRICE_BAND) <= price <= ref * INSIDER_PRICE_BAND)
+        notes = [text for text, on in (("10b5-1 plan", r.get("aff10b5one")), ("preferred share", preferred),
+                                       ("price in the filing cannot be right", typo)) if on]
+        role = [text for text, on in ((r.get("officer_title") or "Officer", r.get("is_officer")), ("Director", r.get("is_director")),
+                                      ("10% owner", r.get("is_ten_pct"))) if on]
+        row = got.setdefault((day, r.get("owner_cik") or r.get("owner_name"), code, *notes), {
+            "day": day.isoformat(), "name": r.get("owner_name") or "Name not given", "others": max((r.get("owners") or 1) - 1, 0),
+            "role": ", ".join(role) or "Other", "trade": INSIDER_TRADES.get(code, "Other"),
+            "side": None if preferred else {"P": "buy", "S": "sale"}.get(code), "shares": 0.0, "value": 0.0, "notes": notes})
+        row["shares"] += float(r["shares"])
+        # one line without a usable price leaves the whole trade without a value
+        row["value"] = None if typo or price is None or row["value"] is None else row["value"] + float(r["shares"]) * float(price)
+    for row in got.values():
+        row["price"] = None if row["value"] is None else round(row["value"] / row["shares"], 4)
+        row["value"] = None if row["value"] is None else round(row["value"], 2)
+    return sorted(got.values(), key=lambda row: (row["day"], row["value"] or 0.0, row["name"]), reverse=True)
 
 
 def insider_buys_checked(tickers, closes: dict[str, dict[str, float]]) -> dict[str, dict]:

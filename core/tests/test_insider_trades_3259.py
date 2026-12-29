@@ -1,0 +1,89 @@
+"""The insider trades list of v2's ticker page (#3259): one row per insider, day and kind of trade, from Form 4 lines.
+Offline, at the ``rcdata.read`` boundary; every name is invented."""
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from revenuechaser.core import ownership
+from revenuechaser.rcdata import read
+
+TODAY = date(2026, 12, 23)
+DAY = date(2026, 12, 1)
+
+
+def _tx(owner="1", day=DAY, code="P", shares=100.0, price=10.0, after=1000.0, accession="a", **more):
+    return {"ticker": "AAA", "accession": accession, "owner_cik": owner, "owner_name": f"Owner {owner}", "owners": 1,
+            "transaction_date": day, "code": code, "shares": shares, "price": price, "shares_after": after,
+            "tx_table": "non_derivative", "security_title": "Common Stock", "is_officer": True, "is_director": False,
+            "is_ten_pct": False, "officer_title": "CFO", "aff10b5one": None, **more}
+
+
+@pytest.fixture
+def trades(monkeypatch):
+    """The list made of the given lines; the stock closed at 10 on every day, and is a receipt when asked."""
+    def make(*lines, kind="common"):
+        monkeypatch.setattr(read, "insider_transactions", lambda tickers, start=None, end=None: list(lines))
+        monkeypatch.setattr(read, "identity", lambda tickers: [{"ticker": "AAA", "security_type": kind}])
+        monkeypatch.setattr(ownership, "_day_closes", lambda tickers, start, end: {"AAA": [(DAY, 10.0)]})
+        return ownership.insider_trades("AAA", TODAY)
+    return make
+
+
+def test_each_kind_of_trade_is_named_and_only_open_market_trades_have_a_side(trades):
+    got = trades(*(_tx(owner=code, code=code) for code in "PSAMXFGCDJ"))
+    assert {r["name"][-1]: (r["trade"], r["side"]) for r in got} == {
+        "P": ("Buy", "buy"), "S": ("Sale", "sale"), "A": ("Grant", None), "M": ("Option exercise", None),
+        "X": ("Option exercise", None), "F": ("Shares kept for tax", None), "G": ("Gift", None), "C": ("Conversion", None),
+        "D": ("Sale to the company", None), "J": ("Other", None)}
+
+
+def test_the_fills_of_one_sale_are_one_row_with_the_average_price(trades):
+    got = trades(_tx(code="S", shares=100.0, price=10.0, after=900.0), _tx(code="S", shares=300.0, price=12.0, after=600.0),
+                 _tx(code="S", day=date(2026, 12, 2), after=500.0))
+    assert [(r["day"], r["shares"], r["price"], r["value"]) for r in got] == [
+        ("2026-12-02", 100.0, 10.0, 1000.0), ("2026-12-01", 400.0, 11.5, 4600.0)]
+
+
+def test_a_trade_two_filings_tell_counts_once_and_two_holders_stay_two(trades):
+    owner, group = _tx("1", accession="a", is_ten_pct=True), _tx("2", accession="b")
+    assert len(trades(owner, group)) == 1
+    assert len(trades(_tx("1", accession="a"), _tx("1", accession="b"))) == 1            # the amended filing
+    assert len(trades(_tx("1", accession="a"), _tx("2", accession="b"))) == 2
+
+
+def test_a_plan_sale_and_a_preferred_share_are_said(trades):
+    plan, pref = trades(_tx("1", code="S", aff10b5one=True), _tx("2", security_title="Series A Preferred Stock"))
+    if plan["side"] is None:
+        plan, pref = pref, plan
+    assert plan["notes"] == ["10b5-1 plan"] and plan["side"] == "sale"
+    assert pref["notes"] == ["preferred share"] and pref["side"] is None and pref["trade"] == "Buy"
+    assert trades(_tx(security_title="Preferred ADS"), kind="adr")[0]["notes"] == []
+
+
+def test_a_price_that_cannot_be_right_keeps_the_trade_without_its_value(trades):
+    (row,) = trades(_tx(price=1000.0))
+    assert (row["shares"], row["price"], row["value"], row["notes"]) == (100.0, None, None, ["price in the filing cannot be right"])
+    assert trades(_tx(code="M", price=1000.0))[0]["value"] == 100_000.0             # an exercise price is no market price
+    assert trades(_tx(price=1.0), kind="adr")[0]["price"] == 1.0                    # a receipt can stand for many shares
+
+
+def test_a_trade_without_a_price_has_no_value_and_never_zero(trades):
+    (row,) = trades(_tx(code="A", price=0.0))
+    assert row["price"] is None and row["value"] is None
+
+
+def test_the_window_the_option_lines_and_the_roles(trades):
+    got = trades(_tx("1", day=date(2025, 12, 22)), _tx("2", day=date(2026, 12, 24)), _tx("3", tx_table="derivative"),
+                 _tx("4", shares=None), _tx("5", day=date(2025, 12, 23), is_director=True, is_ten_pct=True, owners=3))
+    assert [(r["name"], r["role"], r["others"]) for r in got] == [("Owner 5", "CFO, Director, 10% owner", 2)]
+    assert trades(_tx(is_officer=False))[0]["role"] == "Other" and trades() == []
+
+
+def test_the_buys_of_the_list_add_up_to_the_13f_boards_figure(trades):
+    lines = [_tx("1", shares=100.0, after=1.0), _tx("1", shares=50.0, price=11.0, after=2.0), _tx("2", shares=30.0, accession="b"),
+             _tx("2", shares=30.0, accession="c", is_ten_pct=True), _tx("3", price=5000.0), _tx("4", code="S"),
+             _tx("5", security_title="Preferred Stock")]
+    bought = [r["value"] for r in trades(*lines) if r["side"] == "buy" and r["value"] is not None]
+    assert sum(bought) == ownership.insider_buys(["AAA"], today=TODAY)["AAA"]["usd"] == 1850.0
