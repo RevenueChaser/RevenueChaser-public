@@ -27,52 +27,60 @@ def _facts(shares: dict, title="Class A Common Stock", titles=None, symbols=None
 
 
 def _said(facts: dict) -> dict:
-    return {m: (c["listed"], c["per_share"], c["proof"]) for m, c in cover_shares.class_claims(facts).items()}
+    return {m: (c["listed"], c["per_share"], c["proof"], c["partner"]) for m, c in cover_shares.class_claims(facts).items()}
 
 
-LISTED = (True, None, None)
-UNPROVEN = (False, None, None)
+LISTED = (True, None, None, None)
+UNPROVEN = (False, None, None, None)
 
 
 # The counts and numbers are the companies' own, of their annual reports for 2025 (millions).
 @pytest.mark.parametrize("facts, want", [
     # Levi: the weighted count is both classes together
-    (_facts({A: 103.7, B: 286.7}, per_share=[(BASIC, "", 395.5)]), {A: LISTED, B: (False, 1.0, "total")}),
+    (_facts({A: 103.7, B: 286.7}, per_share=[(BASIC, "", 395.5)]), {A: LISTED, B: (False, 1.0, "total", False)}),
     # TKO, an Up-C: only the diluted count holds the units
     (_facts({A: 77.97, B: 116.16}, per_share=[(BASIC, "", 80.8), (cover_shares.WEIGHTED[1], "", 194.0)]),
-     {A: LISTED, B: (False, 1.0, "total")}),
+     {A: LISTED, B: (False, 1.0, "total", True)}),
     # Ryan Specialty, an Up-C: no count, the parent owns 49.1 % of the partnership
     (_facts({A: 129.68, B: 134.51}, per_share=[(BASIC, A, 127.3)], owned=[0.491, 0.509]),
-     {A: LISTED, B: (False, 1.0, "owned")}),
+     {A: LISTED, B: (False, 1.0, "owned", True)}),
     # Hershey: Class B earns less a share (its dividend is lower) and converts one for one
     (_facts({COMMON: 148.1, B: 54.6}, title="Common Stock, one dollar par value",
             per_share=[("EarningsPerShareBasic", COMMON, 4.50), ("EarningsPerShareBasic", B, 4.20)]),
-     {COMMON: LISTED, B: (False, 1.0, "eps")}),
+     {COMMON: LISTED, B: (False, 1.0, "eps", False)}),
     # Visa: a Class C share is four Class A shares
     (_facts({A: 1687.6, C: 8.9}, titles={A: "Class A common stock"},
             per_share=[("EarningsPerShareBasic", A, 10.22), ("EarningsPerShareBasic", C, 40.88)]),
-     {A: LISTED, C: (False, pytest.approx(4.0), "eps")}),
+     {A: LISTED, C: (False, pytest.approx(4.0), "eps", False)}),
     # DraftKings: Class B only votes, and no number counts it
     (_facts({A: 493.0, B: 393.0}, per_share=[(BASIC, "", 495.0)]), {A: LISTED, B: UNPROVEN}),
     # Dell lists its Class C
     (_facts({C: 318.4, A: 276.7, B: 50.6}, title="Class C Common Stock, par value of $0.01 per share",
             per_share=[(BASIC, "", 668.0)]),
-     {C: LISTED, A: (False, 1.0, "total"), B: (False, 1.0, "total")}),
+     {C: LISTED, A: (False, 1.0, "total", False), B: (False, 1.0, "total", False)}),
     # a title that names no class is Class A's when every member names one (Dick's)
     (_facts({A: 65.5, B: 23.6}, title="Common Stock, $0.01 par value", per_share=[(BASIC, "", 88.0)]),
-     {A: LISTED, B: (False, 1.0, "total")}),
+     {A: LISTED, B: (False, 1.0, "total", False)}),
     # the filer's member for both classes together is no class (Zeta)
     (_facts({"zeta:CommonClassAAndCommonClassBMember": 244.12, A: 220.48, B: 23.64}, per_share=[(BASIC, "", 243.0)]),
-     {"zeta:CommonClassAAndCommonClassBMember": (False, None, "no share class"), A: LISTED,
-      B: (False, 1.0, "total")}),
+     {"zeta:CommonClassAAndCommonClassBMember": (False, None, "no share class", None), A: LISTED,
+      B: (False, 1.0, "total", False)}),
     # a warrant is no class, whatever a count says
     (_facts({COMMON: 100.0, "x:PreFundedWarrantsMember": 40.0}, title="Common Stock", per_share=[(BASIC, "", 140.0)]),
-     {COMMON: LISTED, "x:PreFundedWarrantsMember": (False, None, "no share class")}),
+     {COMMON: LISTED, "x:PreFundedWarrantsMember": (False, None, "no share class", None)}),
     # a class too small to tell from noise in the count
     (_facts({A: 100.0, B: 3.0}, per_share=[(BASIC, "", 103.0)]), {A: LISTED, B: UNPROVEN}),
 ])
 def test_which_class_trades_and_which_other_has_a_claim(facts, want):
     assert _said(facts) == want
+
+
+def test_a_class_read_by_hand_has_a_claim_and_the_one_that_only_votes_beside_it_has_none():
+    """Rumble: its Class C stands for shares exchangeable one for one, its Class D "not entitled to receive dividends"."""
+    facts = _facts({A: 215.7, C: 123.7, "rum:ClassDCommonStockMember": 95.8}, titles={A: "Class A common stock"})
+    got = {m: (c["per_share"], c["proof"]) for m, c in cover_shares.class_claims(facts, "1830081").items()}
+    assert got == {A: (None, None), C: (1.0, "read"), "rum:ClassDCommonStockMember": (None, None)}
+    assert _said(facts)[C] == UNPROVEN                       # another company's Class C
 
 
 def test_a_filing_read_before_its_titles_were_kept_says_nothing():
@@ -99,7 +107,7 @@ def test_the_instance_gives_the_titles_the_per_share_facts_and_the_percentages()
     facts = cover_shares.cover_facts(_instance(EPS_B))
     assert facts["titles"] == {A: "Class A Common Stock"} and facts["owned"] == [0.9]
     assert facts["per_share"] == [["EarningsPerShareBasic", m, "2026-01-01", "2026-06-30", 2.5] for m in (A, B)]
-    assert _said(facts)[B] == (False, 1.0, "eps")
+    assert _said(facts)[B] == (False, 1.0, "eps", False)
 
 
 def test_a_filing_stored_before_is_read_again_once_and_the_annual_report_asked_for_once(http_mock, monkeypatch):
@@ -120,8 +128,8 @@ def test_a_filing_stored_before_is_read_again_once_and_the_annual_report_asked_f
     raws = cover_shares.DATASET.fetch(_ctx(cover_shares.NAME, "r2"), TUE)
     assert [p.name for p in raws] == [raw.name]
     cover_shares.DATASET.to_parquet_all(_ctx(cover_shares.NAME, "r2"), raws)
-    got = {r["class_member"]: (r["listed"], r["per_share"], r["proof"]) for r in stage.read_rows(path)}
-    assert got == {A: LISTED, "goog:CapitalClassCMember": LISTED, B: (False, 1.0, "eps")}
+    got = {r["class_member"]: (r["listed"], r["per_share"], r["proof"], r["partner"]) for r in stage.read_rows(path)}
+    assert got == {A: LISTED, "goog:CapitalClassCMember": LISTED, B: (False, 1.0, "eps", False)}
     assert len(http_mock.requests) == before + 2                 # the submissions file (no 10-K in it) and the filing
 
     assert cover_shares.DATASET.fetch(_ctx(cover_shares.NAME, "r3"), TUE) == []
@@ -130,11 +138,12 @@ def test_a_filing_stored_before_is_read_again_once_and_the_annual_report_asked_f
 
 # ── The cap ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-def _cover(cik: str, accession: str, classes, as_of=date(2026, 8, 1), filed=date(2026, 10, 20), form="10-Q") -> None:
+def _cover(cik: str, accession: str, classes, as_of=date(2026, 8, 1), filed=date(2026, 10, 20), form="10-Q",
+           partner=False) -> None:
     """Cover rows of one filing. ``classes``: ``(member, symbol, shares, listed, per_share, proof)``."""
     base.upsert_partition([{"cik": cik, "accession": accession, "form": form, "filed": filed, "period_end": None,
                             "class_member": m, "symbol": s, "shares": n, "as_of": as_of, "listed": listed,
-                            "per_share": per, "proof": proof, "source_as_of": date(2026, 10, 27), "fetched_at": 2.0,
+                            "per_share": per, "proof": proof, "partner": per and partner, "source_as_of": date(2026, 10, 27), "fetched_at": 2.0,
                             "run_id": "claims"} for m, s, n, listed, per, proof in classes],
                           cover_shares.SCHEMA, cover_shares.KEY, cover_shares.partition_path(2026))
 
@@ -165,6 +174,7 @@ def test_a_proven_class_counts_at_the_price_of_the_largest_listed_one():
         row = _caps(sid)[DAYS[-1]]
         assert row["unlisted_market_cap"] == pytest.approx(unlisted)
         assert row["issuer_market_cap"] == pytest.approx(listed + unlisted)
+    assert _caps("160329:01")[DAYS[-1]]["partner_market_cap"] is None
     assert _caps("160329:01")[DAYS[-1]]["market_cap"] == pytest.approx(255.0 * 5.8e9)      # the class's own is its own
     got = read.latest_market(["GOOGL", "AAPL"])
     assert got["GOOGL"]["unlisted_market_cap"] == pytest.approx(unlisted) and got["AAPL"]["unlisted_market_cap"] is None
@@ -223,3 +233,13 @@ def test_a_later_cover_without_the_class_stops_counting_it():
     caps = _caps("160329:01")
     assert caps[DAYS[2]]["unlisted_market_cap"] == pytest.approx(252.0 * 0.86e9)
     assert caps[DAYS[3]]["unlisted_market_cap"] is None
+
+
+def test_the_units_of_a_partnership_are_told_apart():
+    """An Up-C's units are in the cap, and named: the company's net income leaves their part out."""
+    _shares_and_floats()
+    _cover("1652044", "0001652044-26-000071", [*GOOG_CLASSES, (B, None, 0.86e9, False, 1.0, "owned")],
+           as_of=date(2026, 7, 17), partner=True)
+    _build()
+    row = read.latest_market(["GOOGL"])["GOOGL"]
+    assert row["partner_market_cap"] == row["unlisted_market_cap"] == pytest.approx(255.0 * 0.86e9)

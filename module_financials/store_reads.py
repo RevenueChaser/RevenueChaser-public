@@ -95,6 +95,7 @@ def peer_multiples(peers) -> dict[str, dict]:
         if cap is None:
             cap = _num(cap_row.get("market_cap"))
         net_income = _num(latest.get("net_income"))
+        partners = _num(cap_row.get("partner_market_cap"))
         out[ticker] = {
             "stored": True,
             "fiscal_year": latest.get("fiscal_year"),
@@ -105,8 +106,9 @@ def peer_multiples(peers) -> dict[str, dict]:
             "totalRevenue": _num(latest.get("revenue")),
             "netIncomeToCommon": net_income,
             # The store has no trailing P/E; the engine's own fallback (cap over net income) is the figure, and
-            # None here lets it run rather than hard-coding the division twice.
-            "trailingPE": None,
+            # None here lets it run rather than hard-coding the division twice. Not for an Up-C (#3321): its net income
+            # leaves out the partners whose units are in the cap.
+            "trailingPE": (cap - partners) / net_income if partners and net_income else None,
         }
     return out
 

@@ -29,7 +29,9 @@
   note, unit or warrant), each at its newest cap at most ``ISSUER_WITHIN_DAYS`` old (``issuer_market_cap``, NULL for an
   issuer with no such class), plus its unlisted classes with a claim on the company (``UNLISTED_CLASS_SQL``, #3321:
   Dell's Class A and B, an Up-C's units), counted from the newest cover at the price of the listed class. That part is
-  ``unlisted_market_cap`` too, NULL when there is none; a session before the first cover read has none. A count of 0
+  ``unlisted_market_cap`` too, NULL when there is none; a session before the first cover read has none. Of it,
+  ``partner_market_cap`` is the units of an Up-C's partnership, whose part of the profit and the equity is not in the
+  company's own: a P/E or P/B takes the cap without it. A count of 0
   is none, and an ADR has no cap (its counts are the issuer's ordinary shares; #711, until an ADS ratio is read):
   both keep their row with ``market_cap`` and ``shares`` NULL and ``shares_source`` ``zero_count`` or ``adr_no_ratio``;
 - ``price_revision``: the values a later read replaced (Alpaca's re-read of the last sessions, the monthly WRDS
@@ -330,7 +332,8 @@ SECURITY_SYMBOL = [("security_id", "TEXT"), ("symbol", "TEXT"), ("cik", "TEXT"),
                    ("valid_to", "DATE"), ("source", "TEXT")]
 MARKET_CAP = [("security_id", "TEXT"), ("session_date", "DATE"), ("cik", "TEXT"), ("close", "DOUBLE"),
               ("shares", "DOUBLE"), ("shares_source", "TEXT"), ("shares_as_of", "DATE"), ("market_cap", "DOUBLE"),
-              ("issuer_market_cap", "DOUBLE"), ("unlisted_market_cap", "DOUBLE")]
+              ("issuer_market_cap", "DOUBLE"), ("unlisted_market_cap", "DOUBLE"),
+              ("partner_market_cap", "DOUBLE")]
 PRICE_REVISION = [("security_id", "TEXT"), ("session_date", "DATE"), ("symbol", "TEXT"), ("open", "DOUBLE"),
                   ("high", "DOUBLE"), ("low", "DOUBLE"), ("close", "DOUBLE"), ("volume", "DOUBLE"), ("source", "TEXT"),
                   ("fetched_at", "DOUBLE"), ("run_id", "TEXT"), ("revised_at", "DOUBLE"), ("revised_by", "TEXT")]
@@ -1872,12 +1875,14 @@ COMMON_CLASS_SQL = f"""
 # A cover with no such class has 0, so that a class converted away stops counting; one not read for claims is no row.
 _COVERS = """
     covers AS (SELECT * FROM stg_sec_cover WHERE shares > 0 AND as_of IS NOT NULL AND (filed IS NULL OR as_of <= filed)),
-    proved AS (SELECT cik, class_member, arg_max(per_share, (filed, accession)) AS per_share FROM stg_sec_cover
+    proved AS (SELECT cik, class_member, arg_max(per_share, (filed, accession)) AS per_share,
+                      arg_max(partner, (filed, accession)) AS partner FROM stg_sec_cover
                WHERE per_share IS NOT NULL GROUP BY ALL)"""
 UNLISTED_CLASS_SQL = f"""
     WITH {_COVERS}
     SELECT c.cik, max(c.as_of) AS as_of, coalesce(sum(c.shares) FILTER (WHERE c.listed), any_value(c.shares)) AS listed,
-           coalesce(sum(c.shares * p.per_share) FILTER (WHERE NOT c.listed), 0) AS shares
+           coalesce(sum(c.shares * p.per_share) FILTER (WHERE NOT c.listed), 0) AS shares,
+           coalesce(sum(c.shares * p.per_share) FILTER (WHERE NOT c.listed AND p.partner), 0) AS partner
     FROM covers c LEFT JOIN proved p USING (cik, class_member) GROUP BY c.cik, c.accession
     HAVING count(*) = 1 OR bool_or(c.listed)
     QUALIFY row_number() OVER (PARTITION BY c.cik, max(c.as_of) ORDER BY max(c.filed) DESC NULLS LAST, c.accession DESC) = 1"""
@@ -1961,18 +1966,20 @@ MARKET_CAP_SQL = f"""
                FROM p WHERE date_diff('day', cap_day, session_date) <= {{within}} GROUP BY ALL),
          -- The unlisted classes of the issuer's newest cover (``_unlisted_class``), at the close of its largest listed
          -- class and on the share basis of that close's day.
-         u AS (SELECT i.*, u.listed, u.shares, u.as_of
+         u AS (SELECT i.*, u.listed, u.shares, u.partner / u.shares AS partner, u.as_of
                FROM i ASOF JOIN _unlisted_class u ON u.cik = i.iss AND i.session_date >= u.as_of),
          w AS (SELECT u.security_id, u.session_date,
                       u.shares * coalesce(a1.split_factor, 1) / coalesce(a2.split_factor, 1) * u.lead_close AS unlisted_cap,
-                      u.listed * coalesce(a1.split_factor, 1) / coalesce(a2.split_factor, 1) / u.listed_shares AS fits
+                      u.listed * coalesce(a1.split_factor, 1) / coalesce(a2.split_factor, 1) / u.listed_shares AS fits,
+                      nullif(u.partner, 0) AS partner
                FROM u {factor_join('a1', 'u.lead', 'u.lead_day')} {factor_join('a2', 'u.lead', 'u.as_of')}
                WHERE u.shares > 0 AND date_diff('day', u.as_of, u.session_date) <= {DEI_MAX_AGE_DAYS})
     -- LEFT JOIN, not JOIN: ``k`` now holds only the common classes with a cap, so an issuer with none has no ``i`` row.
     -- On the old ``k`` every row's own class was in it, so the inner join dropped nothing; this keeps that true
     -- (the store narrows nothing, S18) and leaves ``issuer_market_cap`` NULL, which is what the filter's empty
     -- sum gave before.
-    SELECT c.*, i.listed_cap + coalesce(w.unlisted_cap, 0) AS issuer_market_cap, w.unlisted_cap AS unlisted_market_cap
+    SELECT c.*, i.listed_cap + coalesce(w.unlisted_cap, 0) AS issuer_market_cap, w.unlisted_cap AS unlisted_market_cap,
+           w.unlisted_cap * w.partner AS partner_market_cap
     FROM c LEFT JOIN i USING (security_id, session_date)
          LEFT JOIN w ON w.security_id = c.security_id AND w.session_date = c.session_date
               AND w.fits BETWEEN 1 / {COVER_FITS} AND {COVER_FITS}"""

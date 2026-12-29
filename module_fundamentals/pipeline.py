@@ -732,8 +732,10 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
     # Plan 2026-11-16 decision B (avo, 17 Nov): an ADR's cap is the issuer's, which ignores the depositary ratio
     # (BP: $718B, P/E 13,050), so its P/E and P/B are unknown until the WRDS ADR ratio arrives; the card marks it.
     adr = row.get("security_type") == "adr"
-    pe = None if adr else (market_cap / ttm["ttm_net_income"]) if (market_cap and ttm["ttm_net_income"] and ttm["ttm_net_income"] > 0) else None
-    pb = None if adr else (market_cap / qual["total_equity"]) if (market_cap and qual["total_equity"] and qual["total_equity"] > 0) else None
+    # #3321: the filed net income and equity leave out the partners of an Up-C, so their units are out of the cap too.
+    income_cap = _to_float(row.get("income_cap")) or market_cap
+    pe = None if adr else (income_cap / ttm["ttm_net_income"]) if (income_cap and ttm["ttm_net_income"] and ttm["ttm_net_income"] > 0) else None
+    pb = None if adr else (income_cap / qual["total_equity"]) if (income_cap and qual["total_equity"] and qual["total_equity"] > 0) else None
 
     rs_6m = None
     if spy_df is not None and not spy_df.empty and not short:

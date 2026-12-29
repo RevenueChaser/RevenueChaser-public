@@ -32,8 +32,10 @@ titles, the per-share facts and weighted counts of the newest period, and the ow
 noncontrolling owners. ``class_claims`` reads from them which class is listed (``listed``) and, for one that is not,
 how many listed shares one of its shares stands for (``per_share``, NULL when no number of the filing shows a claim)
 and which number showed it (``proof``): the class has earnings per share of its own (``eps``), the company's weighted
-count is the count of all classes together (``total``), or its ownership percentage is the listed part of all classes
-(``owned``). Filings read before this are asked again, ``REREAD_PER_RUN`` a run, the newest first, and a company
+count is the count of all classes together (``total``), its ownership percentage is the listed part of all classes
+(``owned``), or the filing says in words that the class turns into the listed one and was read by hand (``read``,
+:data:`READ`). ``partner`` says the claim is on the partnership below the company (an Up-C's units), so the company's
+own net income and equity leave its part out: no basic count holds it. Filings read before this are asked again, ``REREAD_PER_RUN`` a run, the newest first, and a company
 whose covers hold no annual report gets its newest one, because many state the ownership percentage only there.
 
 **The cover count history** (13F plan decision L, 16 Nov 2026): the covers above start in 2024 and hold about one
@@ -70,12 +72,13 @@ CLASS_AXIS = "StatementClassOfStockAxis"
 SCHEMA = [("cik", "TEXT"), ("accession", "TEXT"), ("form", "TEXT"), ("filed", "DATE"), ("period_end", "DATE"),
           ("class_member", "TEXT"), ("symbol", "TEXT"), ("shares", "DOUBLE"), ("as_of", "DATE"),
           ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT"),
-          ("listed", "BOOLEAN"), ("per_share", "DOUBLE"), ("proof", "TEXT")]
+          ("listed", "BOOLEAN"), ("per_share", "DOUBLE"), ("proof", "TEXT"), ("partner", "BOOLEAN")]
 KEY = ["accession", "class_member"]
 #: The facts ``class_claims`` reads: earnings per share, the weighted counts behind them, and the ownership percentages.
 EPS = ("EarningsPerShareBasic", "EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted")
 WEIGHTED = ("WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageNumberOfDilutedSharesOutstanding",
             "WeightedAverageNumberOfShareOutstandingBasicAndDiluted")
+DILUTED = WEIGHTED[1]
 OWNED = ("MinorityInterestOwnershipPercentageByParent", "MinorityInterestOwnershipPercentageByNoncontrollingOwners")
 #: A cover member that is no share of the company: a preferred, a warrant, a note, a fully diluted total.
 NOT_SHARES = re.compile(r"(?i)preferred|warrant|note|debt|bond|dilut|depositary|right|purchase|unitseach")
@@ -88,6 +91,41 @@ OWNED_WITHIN = 0.015        # an ownership percentage against the cover's, in pa
 #: An earnings per share this near the listed class's is one for one: Hershey's Class B earns 0.93 of the common stock
 #: because its dividend is lower (Village's 0.72), and converts share for share. Visa's Class C (4.0) and B-1 (1.56) do not.
 ONE_FOR_ONE = (0.6, 1.34)
+
+#: Classes whose claim stands in the text of a filing and in no number of it, read by hand (#3321, 29 Dec 2026):
+#: ``{(CIK, member letter or name): the (annual report that says one share, with its unit where it has one, turns into one
+#: listed share, and whether it is such a unit (``partner``))}``. Never for a class that only votes: DraftKings' Class B, Rumble's Class D, Accenture's Class X.
+READ = {
+    ("1321655", "B"): ("0001321655-26-000011", False),  # Palantir
+    ("1321655", "F"): ("0001321655-26-000011", False),  # Palantir
+    ("1717115", "B"): ("0001193125-26-066961", False),  # Tempus AI
+    ("1823945", "C"): ("0001823945-26-000009", True),  # Blue Owl
+    ("1823945", "D"): ("0001823945-26-000009", True),  # Blue Owl
+    ("1692787", "C"): ("0001692787-26-000048", True),  # Kinetik
+    ("1592386", "C"): ("0001592386-26-000009", True),  # Virtu
+    ("1592386", "D"): ("0001592386-26-000009", True),  # Virtu
+    ("2064947", "B"): ("0001193125-26-106541", True),  # WaterBridge
+    ("2065636", "B"): ("0001193125-26-124117", True),  # SOLV Energy
+    ("1796022", "B"): ("0001628280-26-038446", True),  # StepStone
+    ("1781755", "B"): ("0001781755-26-000018", True),  # Baldwin
+    ("2052568", "B"): ("0002052568-26-000008", True),  # Legence
+    ("1866581", "B"): ("0001866581-26-000006", True),  # Dutch Bros
+    ("1866581", "C"): ("0001866581-26-000006", True),  # Dutch Bros
+    ("1795586", "B"): ("0001795586-26-000013", False),  # Chime
+    ("1876042", "B"): ("0001876042-26-000062", False),  # Circle
+    ("37996", "B"): ("0000037996-26-000015", False),  # Ford
+    ("1697500", "B"): ("0001628280-26-012501", True),  # Solaris
+    ("1699136", "B"): ("0001628280-26-012377", True),  # Cactus
+    ("1844452", "C"): ("0001628280-26-019865", True),  # Intuitive Machines
+    ("1639723", "B"): ("0001628280-26-023250", False),  # Navan
+    ("1031308", "A"): ("0001031308-26-000007", False),  # Bentley Systems
+    ("2012383", "blk:ExchangeableUnitsMember"): ("0001193125-26-071966", True),  # BlackRock
+    ("1324424", "B"): ("0001324424-26-000008", False),  # Expedia
+    ("1830081", "C"): ("0001213900-26-024099", False),  # Rumble
+    ("1141391", "B"): ("0001141391-26-000013", False),  # Mastercard
+    ("872589", "A"): ("0000872589-26-000008", False),  # Regeneron
+    ("1693736", "B"): ("0001628280-26-019656", False),  # EquipmentShare
+}
 
 
 def _www() -> str:
@@ -272,8 +310,8 @@ def _letter(text: str) -> str | None:
     return m.group(1) if m else None
 
 
-def class_claims(facts: dict) -> dict[str, dict]:
-    """``{class member: {listed, per_share, proof}}`` of a filing's facts (``cover_facts``), for a filing with two or more
+def class_claims(facts: dict, cik: str = "") -> dict[str, dict]:
+    """``{class member: {listed, per_share, proof, partner}}`` of a filing's facts (``cover_facts``), for a filing with two or more
     counts that was read with its titles; ``{}`` for any other. See the module's text for what each proof is."""
     counts = {f.get("class_member") or "": float(f["shares"]) for f in facts.get("shares") or [] if f["shares"] > 0}
     if len(counts) < 2 or "titles" not in facts:
@@ -283,7 +321,8 @@ def class_claims(facts: dict) -> dict[str, dict]:
     shares = {m: n for m, n in counts.items() if not NOT_SHARES.search(m) and abs(whole - 2 * n) > 0.001 * n}
     if len(counts) == 2 and not any(NOT_SHARES.search(m) for m in counts):
         shares = counts                                # two equal classes, not a class and its total
-    out = {m: {"listed": False, "per_share": None, "proof": None if m in shares else "no share class"} for m in counts}
+    out = {m: {"listed": False, "per_share": None, "proof": None if m in shares else "no share class", "partner": None}
+           for m in counts}
     titles, symbols = facts["titles"], facts.get("symbols") or {}
     listed = {m for m in shares if m and (m in titles or m in symbols)}
     if not listed:
@@ -307,18 +346,22 @@ def class_claims(facts: dict) -> dict[str, dict]:
             ratios = sorted(f[4] / g[4] for f in own for g in eps
                             if g[1] in listed and f[0] == g[0] and f[2] == g[2] and abs(g[4]) >= 0.1 and f[4] / g[4] > 0)
             ratio = ratios[len(ratios) // 2] if ratios else 1.0
-            out[m].update(per_share=1.0 if ONE_FOR_ONE[0] <= ratio <= ONE_FOR_ONE[1] else ratio, proof="eps")
+            out[m].update(per_share=1.0 if ONE_FOR_ONE[0] <= ratio <= ONE_FOR_ONE[1] else ratio, proof="eps",
+                          partner=False)
+        elif (cik, _letter(m) or m) in READ:
+            out[m].update(per_share=1.0, proof="read", partner=READ[cik, _letter(m) or m][1])
     if total <= traded * (1 + CLAIM_MIN):
         return out
     near = min(TOTAL_WITHIN, (total / traded - 1) / 2)
     part = traded / total
-    proof = ("total" if any(f[1] not in shares and abs(f[4] / total - 1) <= near for f in weighted) else
+    whole_counts = {f[0] for f in weighted if f[1] not in shares and abs(f[4] / total - 1) <= near}
+    proof = ("total" if whole_counts else
              "owned" if any(0 < v < 1 and min(abs(v - part), abs(1 - v - part)) <= OWNED_WITHIN
                             for v in facts.get("owned") or []) else None)
     if proof:
         for m in rest:
             if out[m]["per_share"] is None:
-                out[m].update(per_share=1.0, proof=proof)
+                out[m].update(per_share=1.0, proof=proof, partner=whole_counts <= {DILUTED})
     return out
 
 
@@ -560,7 +603,7 @@ class SecCoverShares:
             filed = date.fromisoformat(p["filed"]) if p.get("filed") else None
             if filed is None:
                 continue
-            claims = class_claims(facts)
+            claims = class_claims(facts, str(p["cik"]))
             for f in facts.get("shares") or []:
                 years.setdefault(filed.year, []).append({
                     "cik": p["cik"], "accession": p["accession"], "form": p.get("form"), "filed": filed,
@@ -606,7 +649,7 @@ class SecCoverShares:
         from ..fundamentals import common as fcommon
         stage.create(con, "stg_sec_cover", SCHEMA,
                      [f for _, f in stage.partitions(base.parquet_root() / "sec" / "cover_shares", "year")],
-                     added_later=("listed", "per_share", "proof"))
+                     added_later=("listed", "per_share", "proof", "partner"))
         fcommon.stage_glob(con, "stg_sec_dei", DEI_SCHEMA, dei_dir(), "cik=*/part-0.parquet")
         return {}
 

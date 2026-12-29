@@ -239,6 +239,8 @@ def _spine_universe(board: str | None = None) -> list[dict]:
         if kind == "stock" and r["ticker"] in caught:
             continue
         out.append({"ticker": r["ticker"], "market_cap": cap, "class_cap": n.get("market_cap"),
+                    # The cap that belongs to the company's own net income and equity (#3321): without an Up-C's units.
+                    "income_cap": cap and cap - (n.get("partner_market_cap") or 0),
                     "price": n.get("price"), "quote": None,
                     "name": r.get("name") or "", "sector": r.get("sector") or "",
                     "industry": r.get("industry") or "", "industry_group": None, "sub_industry": None,
@@ -410,6 +412,7 @@ def load_cached_universe(board: str | None = None) -> list[dict]:
             "ticker": r["ticker"],
             "market_cap": r.get("market_cap"),
             "class_cap": r.get("class_cap"),
+            "income_cap": r.get("income_cap"),
             "sector": r.get("sector") or "",
             "price": r.get("price"),
             "name": r.get("name") or "",

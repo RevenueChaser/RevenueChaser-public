@@ -55,6 +55,18 @@ def test_enterprise_value_is_market_cap_plus_debt_minus_cash(store):
     assert got["enterpriseValue"] == 5_300.0, "5000 cap + 400 debt - 100 cash"
 
 
+def test_an_up_cs_partners_are_in_its_enterprise_value_and_not_in_its_pe(store):
+    """#3321: the peer's net income leaves out the partners whose units are in the cap."""
+    records, market = store
+    records["AAA"] = [_record()]
+    market["AAA"] = {"issuer_market_cap": 5_000.0, "cap_session": "2026-11-19"}
+    whole = store_reads.peer_multiples(["AAA"])["AAA"]
+    market["AAA"] = {"issuer_market_cap": 5_000.0, "partner_market_cap": 2_000.0, "cap_session": "2026-11-19"}
+    got = store_reads.peer_multiples(["AAA"])["AAA"]
+    assert whole["trailingPE"] is None and got["enterpriseValue"] == whole["enterpriseValue"]
+    assert got["trailingPE"] == pytest.approx(3_000.0 / got["netIncomeToCommon"])
+
+
 def test_the_issuer_cap_is_preferred_and_the_class_cap_is_the_fallback(store):
     records, market = store
     records["AAA"] = [_record()]

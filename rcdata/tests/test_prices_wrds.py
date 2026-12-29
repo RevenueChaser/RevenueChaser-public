@@ -1097,7 +1097,7 @@ def test_no_served_lookup_of_the_factors_is_a_blockwise_loop(built):
             plan = "\n".join(r[1] for r in con.execute(f"EXPLAIN SELECT * FROM {view}").fetchall())
             assert "BLOCKWISE_NL_JOIN" not in plan, (view, plan)
         for sql in (prices_serving.MARKET_CAP_SQL.format(within=prices_serving.ISSUER_WITHIN_DAYS),):
-            assert sql.count("ASOF LEFT JOIN adj_factor") == 2
+            assert sql.count("ASOF LEFT JOIN adj_factor") == 4      # the cover counts, and the unlisted classes
 
 
 # ── A subscription without CRSP (homesrv, 30 Oct 2026: run 32 refused on ``crsp_a_ccm``) ──────────────────────

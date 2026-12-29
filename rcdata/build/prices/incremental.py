@@ -432,7 +432,7 @@ IDENTITY_SQL = """
     UNION ALL SELECT 'predecessor', gid, security_id, NULL FROM {predecessor}
     UNION ALL SELECT 'common', NULL, security_id, NULL FROM _common_class
     -- keyed by the issuer's CIK: its covers' days and counts
-    UNION ALL SELECT 'unlisted', CAST(as_of AS TEXT), cik, concat_ws('/', listed, shares) FROM _unlisted_class"""
+    UNION ALL SELECT 'unlisted', CAST(as_of AS TEXT), cik, concat_ws('/', listed, shares, partner) FROM _unlisted_class"""
 
 
 def identity_sql() -> str:
