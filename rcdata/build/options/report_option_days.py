@@ -14,7 +14,9 @@ that made them out of ThetaData's trades (claude-coordinator, Earnings Radar bac
 "ledger": ...}``, the last being the backtest ledger's row that says BT06 was run or stopped. Shown before that, these
 days would spend the test's own reports. Without the file, with a ledger text that does not name BT06, or with a file
 whose sha256 differs, the run fails and writes nothing. The dataset is ``attended``: no pass ever starts it, not after a
-first load either; a person does (``python -m revenuechaser.rcdata.build run --dataset thetadata/report_option_days``).
+first load either; a person does (``python -m revenuechaser.rcdata.build run --dataset thetadata/report_option_days``),
+whole: with ``--no-duckdb`` it is refused, because such a run holds no builder lock and a build beside it could read the
+days of one pair and the cover of another.
 The names stand in a file and not in the request, because a request carries dates, tiers and names only and the two
 files are put there by hand anyway.
 
@@ -29,6 +31,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from datetime import date
 from pathlib import Path
@@ -78,7 +81,7 @@ def read_load() -> dict:
     except (ValueError, KeyError, TypeError, AttributeError) as e:
         why = f"refused: {LOAD_FILE} needs days_sha256, cover_sha256 and ledger as text ({e!r})"
         raise base.SourceError(why) from e
-    if TEST not in load["ledger"]:
+    if not re.search(rf"\b{TEST}\b", load["ledger"]):
         raise base.SourceError(f"refused: {LOAD_FILE} names no ledger row that says {TEST} was run or stopped")
     return load
 
@@ -99,7 +102,8 @@ def _read(con: duckdb.DuckDBPyConnection) -> None:
         CASE WHEN close_t0 IS NOT TRUE THEN 'no close on t0' WHEN state <> 'answered' THEN state END AS reason
         FROM read_parquet({base.sql_path(folder() / COVER_FILE)})""")
     con.execute(f"""CREATE TEMP TABLE days AS SELECT sid::TEXT AS security_id, rdq::DATE AS report_day, grp,
-        d::DATE AS session_date, up, down, s_up, s_down FROM read_parquet({base.sql_path(folder() / DAYS_FILE)})""")
+        d::DATE AS session_date, up::DOUBLE AS up, down::DOUBLE AS down, s_up::DOUBLE AS s_up, s_down::DOUBLE AS s_down
+        FROM read_parquet({base.sql_path(folder() / DAYS_FILE)})""")
 
 
 def _faults(con: duckdb.DuckDBPyConnection) -> list[str]:
@@ -109,16 +113,25 @@ def _faults(con: duckdb.DuckDBPyConnection) -> list[str]:
     counts = {
         "cover rows with an unknown state": f"FROM cover WHERE state IS NULL OR state NOT IN ({states})",
         "cover rows without a key":
-            "FROM cover WHERE security_id IS NULL OR report_day IS NULL OR session_date IS NULL",
+            "FROM cover WHERE coalesce(trim(security_id), '') = '' OR report_day IS NULL OR session_date IS NULL "
+            "OR t0 IS NULL",
+        "cover rows of a session after t0": "FROM cover WHERE session_date > t0",
         "cover keys twice": f"FROM (SELECT 1 FROM cover GROUP BY {cover_key} HAVING count(*) > 1)",
         "days of an unknown group": f"FROM days WHERE grp IS NULL OR grp NOT IN ({groups})",
+        "days with dollars missing or below zero":
+            "FROM days WHERE NOT coalesce(up >= 0 AND down >= 0 AND s_up >= 0 AND s_down >= 0 "
+            "AND isfinite(up + down + s_up + s_down), false)",
         "day keys twice": f"FROM (SELECT 1 FROM days GROUP BY {day_key} HAVING count(*) > 1)",
         "days on a session the cover does not call read":
             f"FROM days ANTI JOIN (SELECT * FROM cover WHERE read) c USING ({cover_key})"}
     out = [f"{n:,} {what}" for what, sql in counts.items()
            if (n := con.execute(f"SELECT count(*) {sql}").fetchone()[0])]
-    if not con.execute("SELECT count(*) FROM cover").fetchone()[0]:
+    asked, read_, days = con.execute(
+        "SELECT count(*), count(*) FILTER (read), (SELECT count(*) FROM days) FROM cover").fetchone()
+    if not asked:
         out.append("the cover is empty")
+    if read_ and not days:
+        out.append(f"no day at all for {read_:,} read sessions")
     return out
 
 
@@ -136,6 +149,8 @@ class ReportOptionDays:
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         load = read_load()
+        if ctx.skip_build and not base.raw_only():
+            raise base.SourceError("refused: this load runs whole, without --no-duckdb (see the module doc)")
         if typed_path().exists() and base.read_raw_json(typed_path())["load"] == load \
                 and all(partition(t).exists() for t in OWNED):
             return []
@@ -147,6 +162,7 @@ class ReportOptionDays:
         con = base.scratch_con()
         try:
             _read(con)
+            check_files(load)          # after the read: what stands in ``con`` is what the lock names
             if faults := _faults(con):
                 raise base.SourceError(f"refused: {'; '.join(faults)}")
             ledger = load["ledger"].replace("'", "''")
@@ -190,14 +206,14 @@ class ReportOptionDays:
         return tables.build_tables(con, OWNED, ctx)
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
-        loaded = bool((ctx.pending.get(NAME) or {}).get("loaded"))
+        loaded = bool((ctx.pending.get(NAME) or {}).get("loaded"))       # by this run; else by one whose build failed
         days = con.execute("SELECT count(*) FROM report_option_day").fetchone()[0]
         rows, reports, unread, newest = con.execute(
             "SELECT count(*), count(DISTINCT (security_id, report_day)), count(*) FILTER (NOT read), max(session_date) "
             "FROM report_option_cover").fetchone()
-        moved = [tables.compare_by_day(con, tables.TABLES[t]) for t in OWNED] if loaded else []
+        moved = [tables.compare_by_day(con, tables.TABLES[t]) for t in OWNED]
         added, removed = sum(a for a, _ in moved), sum(r for _, r in moved)
-        return {"dataset": NAME, "result": "changed" if loaded else "unchanged",
+        return {"dataset": NAME, "result": "changed" if loaded or added or removed else "unchanged",
                 "source_as_of": (newest or ctx.as_of or self.default_as_of()).isoformat(), "rows": rows + days,
                 "added": added, "removed": removed, "coverage": None, "next_check_due": None,
                 "note": f"{reports:,} reports, {rows:,} asked sessions ({unread:,} not read), "

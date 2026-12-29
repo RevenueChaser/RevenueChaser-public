@@ -2458,7 +2458,7 @@ stay served:
   BT06, `days.10.parquet` and `cover.10.parquet`, from `raw/thetadata/report_option_days/` into `report_option_day` and
   `report_option_cover`, each written whole. `load.json` beside them must name the two sha256 and the ledger row that
   says BT06 was run or stopped; without it, or with another file, the run fails and writes nothing. It is `attended`: only
-  a person starts it, for a corrected pair too, which may hold fewer rows (`SHRINKS_BY_CHOICE`). The rule is the
+  a person starts it, and never with `--no-duckdb` (such a run holds no builder lock), for a corrected pair too, which may hold fewer rows (`SHRINKS_BY_CHOICE`). The rule is the
   module doc of `rcdata/build/options/report_option_days.py`.
 - `thetadata/iv_history` (#2019; avo 13 Dec 2026: IV rank from ThetaData alone): the year before the evening
   chain's first session (2025-11-01 to 2026-12-10), per root the evening chain served and per month one

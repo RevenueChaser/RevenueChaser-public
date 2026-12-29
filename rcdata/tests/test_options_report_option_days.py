@@ -37,7 +37,8 @@ def roots(market_roots):
 def _parquet(path, columns: str, rows: list[tuple]) -> str:
     con = duckdb.connect()
     con.execute(f"CREATE TABLE t ({columns})")
-    con.executemany(f"INSERT INTO t VALUES ({', '.join('?' * len(rows[0]))})", rows)
+    if rows:
+        con.executemany(f"INSERT INTO t VALUES ({', '.join('?' * len(rows[0]))})", rows)
     con.execute(f"COPY t TO '{path}' (FORMAT parquet)")
     con.close()
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -67,7 +68,8 @@ def _served() -> dict[str, list[tuple]]:
 
 @pytest.mark.parametrize("why, load", [
     ("sha256", {"days_sha256": "0" * 64}), ("sha256", {"cover_sha256": "0" * 64}),
-    ("ledger", {"ledger": ""}), ("ledger", {"ledger": "avo said so"}), ("needs", {"ledger": None})])
+    ("ledger", {"ledger": ""}), ("ledger", {"ledger": "avo said so"}),
+    ("ledger", {"ledger": "2026-01-01 BT060 stopped"}), ("needs", {"ledger": None})])
 def test_a_wrong_file_or_no_ledger_row_writes_nothing(why, load):
     _put(**load)
     row = _run()
@@ -103,12 +105,42 @@ def test_it_never_starts_by_itself():
     ("cover keys twice", [*COVER, COVER[0]], DAYS),
     ("day keys twice", COVER, [*DAYS, DAYS[0]]),
     ("unknown group", COVER, [*DAYS, (A, R1, "year", "2025-03-13", 1.0, 0.0, 1.0, 0.0)]),
+    ("no day at all for 3 read sessions", COVER, []), ("the cover is empty", [], DAYS),
+    ("without a key", [*COVER, (None, R2, "2025-06-12", "2025-06-12", "answered", True)], DAYS),
+    ("without a key", [*COVER, (" ", R2, "2025-06-12", "2025-06-12", "answered", True)], DAYS),
+    ("without a key", [*COVER, (B, R2, None, "2025-06-12", "answered", True)], DAYS),
+    ("after t0", [*COVER, (B, R2, "2025-06-12", "2025-06-13", "answered", True)], DAYS),
+    ("missing or below zero", COVER, [*DAYS, (A, R1, "short", "2025-03-12", 1.0, None, 1.0, 0.0)]),
+    ("missing or below zero", COVER, [*DAYS, (A, R1, "short", "2025-03-12", 1.0, 0.0, -1.0, 0.0)]),
+    ("does not call read", COVER, [*DAYS, (B, R2, "short", "2025-06-12", 1.0, 0.0, 1.0, 0.0)]),
     ("does not call read", COVER, [*DAYS, (A, R1, "short", "2025-03-11", 1.0, 0.0, 1.0, 0.0)]),
     ("does not call read", COVER, [*DAYS, (B, R1, "short", "2025-03-13", 1.0, 0.0, 1.0, 0.0)])])
 def test_a_file_that_contradicts_itself_writes_nothing(what, cover, days):
     _put(cover, days)
     row = _run()
     assert row["result"] == "failed" and what in row["note"], row["note"]
+    assert not any(rod.partition(t).exists() for t in rod.OWNED)
+
+
+def test_a_file_changed_after_its_check_writes_nothing(monkeypatch):
+    _put()
+    real = rod._read
+
+    def swapped(con):
+        _parquet(rod.folder() / rod.DAYS_FILE, "sid TEXT, rdq DATE, grp TEXT, d DATE, up DOUBLE, down DOUBLE, "
+                 "s_up DOUBLE, s_down DOUBLE", DAYS[:1])
+        real(con)
+
+    monkeypatch.setattr(rod, "_read", swapped)
+    row = _run()
+    assert row["result"] == "failed" and "sha256" in row["note"], row["note"]
+    assert not any(rod.partition(t).exists() for t in rod.OWNED)
+
+
+def test_a_load_without_its_build_is_refused():
+    _put()
+    row = base.run_request({"dataset": rod.NAME, "params": {"no_duckdb": True}}, attended_ok=True, sleep=lambda s: None)
+    assert row["result"] == "failed" and "runs whole" in row["note"], row["note"]
     assert not any(rod.partition(t).exists() for t in rod.OWNED)
 
 
@@ -170,6 +202,17 @@ def test_a_corrected_load_that_dies_on_the_way_reads_as_not_read(monkeypatch, wr
         (False, "no data", None), (True, None, 11000.0)]
 
 
+def test_a_load_whose_build_failed_is_named_by_the_run_that_builds_it(monkeypatch):
+    _put()
+    with monkeypatch.context() as m:
+        m.setattr(tables, "build_tables", lambda *a, **k: 1 / 0)
+        assert _run()["result"] == "failed"
+    assert not serving.live_path("options").exists()
+    row = _run()
+    assert (row["result"], row["added"], row["removed"]) == ("changed", 8, 0), row["note"]
+    assert _run()["result"] == "unchanged"
+
+
 # ── the reader ──
 
 def test_the_reader_tells_a_quiet_session_from_one_not_read_and_keeps_to_its_security():
@@ -179,7 +222,9 @@ def test_the_reader_tells_a_quiet_session_from_one_not_read_and_keeps_to_its_sec
     assert [(r["session_date"].day, r["read"], r["reason"], r["short_up"], r["short_s_up"], r["leaps_down"])
             for r in rows] == [(11, False, "no data", None, None, None), (12, True, None, None, None, None),
                                (13, True, None, 30000.0, 12000.0, 45000.0)]
-    assert {r["report_day"] for r in read.report_option_days(A)} == {R1, R2}
+    for span, want in (({}, {R1, R2}), ({"start": R1}, {R1, R2}), ({"end": R2}, {R1, R2}), ({"end": R1}, {R1}),
+                       ({"start": R2}, {R2}), ({"start": date(2025, 3, 15), "end": date(2025, 6, 12)}, set())):
+        assert {r["report_day"] for r in read.report_option_days(A, **span)} == want, span
     assert [(r["read"], r["reason"]) for r in read.report_option_days([B])] == [(False, "no close on t0")]
     assert read.report_option_days([]) == [] == read.report_option_days(["000003:01"])
 
