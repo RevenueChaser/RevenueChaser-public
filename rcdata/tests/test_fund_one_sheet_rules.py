@@ -50,14 +50,42 @@ def test_a_quarters_lone_note_issue_is_not_the_debt_and_the_year_ends_quarter_ta
     assert _borrower(777)[("total_debt", "quarterly", "2026-11-30")]["value"] == 777
 
 
-def test_a_year_end_quarters_larger_total_is_not_replaced_by_the_years_part_of_it():
+def test_a_year_end_quarters_larger_total_is_the_years_too():
     # Host Hotels 2025: the 10-K tags one long-term line of 1,274 m; the quarter's own whole line says 5,077 m.
-    def quarter(whole):
+    def totals(whole, before=None):
         year, q4, day = ("K25", "2026-02-20", "10-K", "FY"), ("Q26", "2026-05-05", "10-Q", "Q1"), "2025-12-31"
-        return _rows({"Assets": [_at(13_000, day, *year), _at(13_000, day, *q4)], "LongTermDebt": [_at(1_274, day, *year)],
-                      "SeniorNotes": [_at(whole, day, *q4)]})[("total_debt", "quarterly", day)]["value"]
-    assert quarter(5_077) == 5_077
-    assert quarter(900) == 1_274
+        last = [_at(before, "2024-12-31", "K24", "2025-02-20", "10-K", "FY")] if before else []
+        rows = _rows({"Assets": [_at(13_000, day, *year), _at(13_000, day, *q4), *({**f, "val": 12_000} for f in last)],
+                      "LongTermDebt": [_at(1_274, day, *year), *last], "SeniorNotes": [_at(whole, day, *q4)]})
+        found = [rows[("total_debt", kind, day)] for kind in ("quarterly", "annual")]
+        assert [r["fiscal_year"] for r in found] == [None, 2025]
+        return [r["value"] for r in found]
+    assert totals(5_077) == [5_077, 5_077]
+    assert totals(900) == [1_274, 1_274]
+    assert totals(1_350) == [1_350, 1_274], "a few per cent more are the discount or the fees, not another line"
+    # #2978: twice as much a year before is no reason to serve the smaller of the two totals of this day.
+    assert totals(5_077, before=11_000) == [5_077, 5_077]
+
+
+def test_long_term_notes_and_loans_are_the_debt_where_no_mapped_line_is_and_never_a_banks_loans_given():
+    """#3098. ORCL's 10-Q of 30 Nov 2026: 124,927 + 9,924 m; its 10-K names the same two lines with mapped tags."""
+    def debt(**tags):
+        got = _rows({t: [_at(v, "2026-11-30", "Q27", "2026-12-15", "10-Q", "Q2")]
+                     for t, v in {"Assets": 300_000, **tags}.items()}).get(("total_debt", "quarterly", "2026-11-30"))
+        return got and got["value"]
+    lines = {"LongTermNotesAndLoans": 124_927, "NotesPayableCurrent": 9_924}
+    assert debt(**lines, SeniorNotes=9_951) == 134_851                       # one note issue is not the whole
+    # SWBI, 31 Oct 2019: the part due within the year stands in the tag's own current half.
+    assert debt(LongTermNotesAndLoans=127_796, NotesAndLoansPayableCurrent=75_000) == 202_796
+    assert debt(LongTermNotesAndLoans=526_771, NotesAndLoansPayableCurrent=45_569,
+                ShortTermBorrowings=0) == 572_340                            # WWD, 30 Sep 2009
+    # CAAS, 31 Dec 2019: beside another long-term line it is the bank loan that is counted already.
+    assert debt(OtherLongTermDebtNoncurrent=4_950, ShortTermBankLoansAndNotesPayable=46_636,
+                NotesAndLoansPayableCurrent=46_636) == 51_586
+    assert debt(**lines, SeniorNotes=130_000) == 130_000                     # a whole line above it is
+    assert debt(**lines, LongTermDebtNoncurrent=120_000) == 120_000          # a mapped line answers first
+    assert debt(LongTermNotesAndLoans=1_148, Deposits=1_600) is None         # PEBK: its customers' loans
+    assert debt(LongTermNotesAndLoans=1_148, Deposits=1_600, SeniorNotes=15) == 15
 
 
 # ── #2853: IFRS ``Borrowings`` holds the short-term ones ────────────────────────────────────────────────────────
@@ -258,6 +286,32 @@ def test_a_year_the_10_k_dates_as_its_last_quarter_becomes_the_year():
     assert ("revenue", "annual", "2025-12-31") not in without_twins
 
 
+def test_the_next_10_k_does_not_make_the_whole_year_the_last_quarter_again():
+    """#2978: the 10-K for 2026 gives 2025 the right dates, a little restated, so the misdated figure is one too many. The
+    research cost of the same span is a quarter's: far from the year another report gives."""
+    wrong, restated, research = "2025-10-01", 21_900, "ResearchAndDevelopmentExpense"
+    ebit = [_q(1_717, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"), _year(2_110, 2025, start=wrong),
+            _year(2_110, 2025)]
+    rows = _rows({"OperatingIncomeLoss": ebit, "NetIncomeLoss": ebit,
+                  "Revenues": [_q(16_217, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"),
+                               _year(21_865, 2025, start=wrong), _year(restated, 2025, "K2026", filed="2027-02-20")],
+                  research: [_year(110, 2025, start=wrong), _year(450, 2025, "K2026", filed="2027-02-20")]})
+    assert rows[("revenue", "annual", "2025-12-31")]["value"] == restated
+    assert rows[("revenue", "quarterly", "2025-12-31")]["value"] == 5_683
+    assert rows[("rd_expense", "quarterly", "2025-12-31")]["value"] == 110
+
+
+def test_what_happened_only_in_the_last_quarter_is_no_proof_of_a_wrong_date():
+    """#2978: a buyback and a dividend of the last quarter are also the year's. With nothing for the nine months before,
+    the two say nothing of the dates."""
+    late = {"PaymentsForRepurchaseOfCommonStock": 500, "PaymentsOfDividendsCommonStock": 200}
+    tags = {t: [_year(v, 2025), _year(v, 2025, start="2025-10-01")] for t, v in late.items()}
+    tags["Revenues"] = [_q(900, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"), _year(1_200, 2025)]
+    rows = _rows(tags)
+    assert rows[("share_repurchases", "quarterly", "2025-12-31")]["value"] == 500
+    assert rows[("revenue", "quarterly", "2025-12-31")]["value"] == 300
+
+
 # ── #2992: a side line tagged as Revenues ───────────────────────────────────────────────────────────────────────
 
 CONTRACT = "RevenueFromContractWithCustomerExcludingAssessedTax"
@@ -321,6 +375,102 @@ def test_a_larger_contract_figure_alone_does_not_replace_revenues(contract, line
         return _revenue({"Revenues": whole, **tags})["2025"]
     assert revenue(contract, lines, accn) == 11_950
     assert revenue(98_954, {"GrossProfit": 86_054, "CostOfRevenue": 12_900}) == 98_954
+
+
+# ── #3213: a contract figure that is a part of the revenue ──────────────────────────────────────────────────────
+
+def _three_quarters(year, *values):
+    ends = ("03-31", "06-30", "09-30")
+    return [_q(v, f"{year}-{start}-01", f"{year}-{end}", f"Q{n}-{year}", f"{year}-{n * 3 + 2:02}-06", f"Q{n}")
+            for n, (v, start, end) in enumerate(zip(values, ("01", "04", "07"), ends), 1)]
+
+
+def _nine_months(year, value):
+    return _q(value, f"{year}-01-01", f"{year}-09-30", f"Q3-{year}", f"{year}-11-06", "Q3")
+
+
+def _by_period(tags) -> dict[tuple, float]:
+    return {(kind, end): r["value"] for (field, kind, end), r in _rows(tags).items() if field == "revenue"}
+
+
+# MELI: the contract tag has the longer series, so it was the year and the quarters; 2023 has both tags in every report.
+PART = [_year(5_710, 2021), _year(7_450, 2022), *_three_quarters(2022, 1_700, 1_800, 1_900), _nine_months(2022, 5_400),
+        _year(10_487, 2023), *_three_quarters(2023, 2_100, 2_500, 2_800), _nine_months(2023, 7_400)]
+WHOLE = [_year(10_537, 2022), _year(15_107, 2023), *_three_quarters(2023, 3_200, 3_600, 4_000), _nine_months(2023, 10_800)]
+
+
+def test_the_contracts_with_customers_give_their_place_to_the_revenue_from_the_first_year_that_has_it_throughout():
+    got = _by_period({CONTRACT: PART, "Revenues": WHOLE})
+    assert got[("annual", "2023-12-31")] == 15_107
+    assert [got[("quarterly", f"2023-{d}")] for d in ("03-31", "06-30", "09-30", "12-31")] == [3_200, 3_600, 4_000, 4_307]
+    # The quarters of 2022 have the contract tag alone: that year stays on it, or its last quarter mixes the two.
+    assert (got[("annual", "2022-12-31")], got[("quarterly", "2022-12-31")]) == (7_450, 2_050)
+
+
+@pytest.mark.parametrize("revenues", [
+    [_year(10_537, 2022), _year(15_107, 2023)],                     # NTRS: only the 10-K has it
+    [f for f in WHOLE if f["end"] != "2023-06-30"],                 # one quarter lacks it
+    [*WHOLE[:2], *_three_quarters(2023, 3_200, 200, 4_000), _nine_months(2023, 10_800)],      # smaller in one quarter
+])
+def test_a_revenue_that_does_not_stand_beside_every_contract_figure_of_the_newest_year_changes_nothing(revenues):
+    alone = _by_period({CONTRACT: PART})
+    assert alone[("annual", "2023-12-31")] == 10_487 and alone[("quarterly", "2023-12-31")] == 3_087
+    assert _by_period({CONTRACT: PART, "Revenues": revenues}) == alone
+
+
+def test_a_filer_read_from_revenues_already_gets_no_quarter_from_the_contract_tag():
+    # Pfizer: once equal to Revenues, the contract tag filled older quarters, one of them a year less a restated part.
+    revenues = [*WHOLE, *_three_quarters(2022, 2_200, 2_600, 2_700), _nine_months(2022, 7_500), _year(9_000, 2020), _year(8_000, 2021)]
+    contract = [f for f in PART if f["end"] > "2022-12-31"] + [
+        _year(5_710, 2021), *_three_quarters(2021, 1_300, 1_400, 1_500), _nine_months(2021, 4_200)]
+    assert _by_period({CONTRACT: contract, "Revenues": revenues}) == _by_period({"Revenues": revenues})
+
+
+def test_a_filer_whose_quarters_are_right_gets_only_its_years_replaced():
+    # Lyft: its quarters were read from Revenues. Equal quarters let the contract tag fill older ones, still a part.
+    quarters = [*_three_quarters(2022, 2_200, 2_600, 2_700), _nine_months(2022, 7_500)]
+    contract = [*PART[:2], *_three_quarters(2021, 1_300, 1_400, 1_500), _nine_months(2021, 4_200), *PART[6:]]
+    got = _by_period({CONTRACT: contract, "Revenues": [*WHOLE, *quarters]})
+    assert (got[("annual", "2022-12-31")], got[("annual", "2023-12-31")]) == (10_537, 15_107)
+    assert got[("quarterly", "2022-12-31")] == 3_037 and not any(k == ("quarterly", "2021-12-31") for k in got)
+
+
+def test_a_smaller_quarter_only_the_cumulative_figures_give_counts_as_smaller():
+    # The first quarter is equal under both tags; the second and third are differences of the cumulative figures.
+    def cumulative(year, *values):
+        return [_q(v, f"{year}-01-01", f"{year}-{end}", f"Q{n}-{year}", f"{year}-{n * 3 + 2:02}-06", f"Q{n}")
+                for n, (v, end) in enumerate(zip(values, ("03-31", "06-30", "09-30")), 1)]
+    contract = [_year(600, 2022), _year(700, 2023), _year(800, 2024), *_three_quarters(2022, 130, 140, 150),
+                *cumulative(2023, 230, 350, 480), *cumulative(2024, 290, 390, 500)]
+    revenues = [_year(1_000, 2023), _year(1_200, 2024), *cumulative(2023, 230, 470, 720), *cumulative(2024, 290, 590, 890)]
+    got = _by_period({CONTRACT: contract, "Revenues": revenues})
+    assert [got[("quarterly", f"2024-{d}")] for d in ("03-31", "06-30", "09-30", "12-31")] == [290, 300, 300, 310]
+
+
+def test_a_smaller_year_is_no_smaller_quarter():
+    # Bioceres: Revenues gives its years, and 6-Ks give the quarters under the contract tag alone. The last quarter would
+    # be the whole year less nine months of the part.
+    def six_k(year, *values):
+        return [{**f, "form": "6-K"} for f in (*_three_quarters(year, *values), _nine_months(year, sum(values)))]
+    contract = [_year(700, 2023), _year(800, 2024), *six_k(2023, 160, 170, 180), *six_k(2024, 190, 200, 200)]
+    got = _by_period({CONTRACT: contract, "Revenues": [_year(900, 2022), _year(1_000, 2023), _year(1_200, 2024)]})
+    assert (got[("annual", "2024-12-31")], got[("quarterly", "2024-12-31")]) == (1_200, 210)
+
+
+def test_a_revenue_a_later_report_restated_does_not_come_back():
+    # Cango: the 20-F for 2025 restates 2024 under the contract tag alone; Revenues has the figure of the year before.
+    restated = [f for f in PART if f["end"] != "2023-12-31"] + [_year(9_900, 2023, accn="K2024", filed="2025-02-20")]
+    assert _by_period({CONTRACT: restated, "Revenues": WHOLE})[("annual", "2023-12-31")] == 9_900
+
+
+def test_a_bank_does_not_get_the_interest_it_pays_as_revenue():
+    # BANC: Revenues is the interest income before the interest expense, plus the other income.
+    lines = {"InterestAndDividendIncomeOperating": [_year(14_000, 2023)], "InterestIncomeExpenseNet": [_year(9_000, 2023)]}
+    got = _by_period({CONTRACT: PART, "Revenues": WHOLE, **lines})
+    assert got == _by_period({CONTRACT: PART}) and got[("annual", "2023-12-31")] == 10_487
+    # Any other company has a little interest income too, and may pay more than it gets.
+    lines = {"InterestAndDividendIncomeOperating": [_year(20, 2023)], "InterestIncomeExpenseNet": [_year(-300, 2023)]}
+    assert _by_period({CONTRACT: PART, "Revenues": WHOLE, **lines})[("annual", "2023-12-31")] == 15_107
 
 
 # ── #3120: a quarter tagged with another period's flow, or with the wrong sign ──────────────────────────────────
@@ -495,6 +645,44 @@ def test_a_proxy_a_trailing_year_and_a_year_with_two_figures_do_not_speak_agains
     for other in ([proxy], [trailing], two):
         assert _profit(nine, last, *other)["2025-12-31"] == 227_407
     assert _loss_is_read()
+
+
+# ── #3170: the rare cases of the two rules above ────────────────────────────────────────────────────────────────
+
+NINE = _q(868_680, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3")
+WRONG_QUARTER = [NINE, _year(1_096_087, 2025), _year(1_096_087, 2025, start="2025-10-01")]      # TSCO: the year's figure
+
+
+def test_a_quarter_is_put_right_with_the_figures_known_when_it_was_filed():
+    # A pair of later reports, for July to December, gives 200,000 on another basis; it stands first in the answer.
+    late = [_q(300_000, "2025-07-01", "2025-09-30", "L", "2028-10-30", "Q3"),
+            _year(500_000, 2025, "KL", start="2025-07-01", filed="2028-12-30")]
+    assert _profit(*late, *WRONG_QUARTER)["2025-12-31"] == 227_407
+
+
+def test_a_restated_quarter_takes_no_figure_filed_years_later():
+    nine = [_q(v, "2025-01-01", "2025-09-30", accn, filed, "Q3")
+            for v, accn, filed in ((870_000, "Q3A", "2025-12-20"), (700_000, "Q9", "2030-10-30"))]
+    assert _profit(*nine, *WRONG_QUARTER)["2025-12-31"] == 1_096_087 - 870_000
+
+
+def test_a_computed_quarter_is_filed_only_under_a_tag_of_its_own_field():
+    def row(tag):
+        other = {tag: [_year(227_407, 2025, start="2025-10-01")]} if tag else {}
+        found = _rows({"Revenues": WRONG_QUARTER, **other})[("revenue", "quarterly", "2025-12-31")]
+        return found["value"], found["derived"], found["first_value"]
+    assert row("CostOfRevenue") == row(None) == (227_407, True, None)      # a cost of the same size is chance
+    assert row(CONTRACT) == (227_407, False, 227_407)
+
+
+def test_of_two_proven_revenues_each_report_keeps_its_own():
+    # Flowserve 2018: the next 10-K restates the revenue and proves the new one too. The first report's stays the first.
+    def report(revenue, gross, accn, filed):
+        return {t: [_year(v, 2025, accn, filed=filed)] for t, v in (
+            ("Revenues", 4_500), (CONTRACT, revenue), ("GrossProfit", gross), ("CostOfRevenue", 12_900))}
+    first, second = report(98_954, 86_054, "K2025", "2026-02-20"), report(99_500, 86_600, "K2026", "2027-02-20")
+    row = _rows({t: first[t] + second[t] for t in first})[("revenue", "annual", "2025-12-31")]
+    assert (row["value"], row["first_value"]) == (99_500, 98_954)
 
 
 # ── #2749: property income is not operating income ──────────────────────────────────────────────────────────────

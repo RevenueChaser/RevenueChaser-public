@@ -192,6 +192,26 @@ def test_a_period_with_only_debt_component_facts_adds_no_record(kind, ends, tag)
     assert set(_recs(kind, facts)) == {_key(kind, old)}
 
 
+def test_long_term_notes_and_loans_has_its_own_field_and_adds_no_record(kind, ends):
+    """#3098: ORCL's 10-Q names its long-term debt in ``LongTermNotesAndLoans``."""
+    old, new = ends
+    recs = _recs(kind, _facts(kind, Assets={old: 1000.0}, LongTermNotesAndLoans={old: 7.0, new: 9.0}))
+    assert set(recs) == {_key(kind, old)}
+    rec = recs[_key(kind, old)]
+    assert rec["notes_and_loans_noncurrent"] == 7.0 and [f for f in DEBT_FIELDS if rec[f] is not None] == []
+
+
+def test_interest_paid_has_its_own_field_feeds_no_expense_and_adds_no_record():
+    """#2994: PCAR names its interest only in the cash flow statement."""
+    fy = [_fy("2023-12-31", 396.5, "2023-01-01", "2024-02-01"), _fy("2024-12-31", 571.8, "2024-01-01", "2025-02-01")]
+    recs = _recs("annual", {"entityName": "Synthetic Co", "facts": {"us-gaap": {
+        "Revenues": {"units": {"USD": [_fy("2023-12-31", 800.0, "2023-01-01", "2024-02-01")]}},
+        "InterestPaid": {"units": {"USD": fy}}}}})
+    assert len(recs) == 1
+    rec, = recs.values()
+    assert (rec["interest_paid"], rec.get("interest_expense")) == (396.5, None)
+
+
 # ── annual period_ends ──────────────────────────────────────────────────────
 
 def _fy(end: str, val: float, start: str, filed: str) -> dict:

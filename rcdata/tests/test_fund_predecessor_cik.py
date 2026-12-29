@@ -35,6 +35,8 @@ def test_the_seed_holds_the_hand_reviewed_pairs_as_predecessor_to_successor():
     assert pairs[XOM_OLD] == XOM_NEW
     assert pairs["96021"] == "2134688"            # Sysco Corp -> Sysco Holdings Corp, 16 Dec 2026
     assert len(pairs) == 25 and all(p.isdigit() and s.isdigit() for p, s in pairs.items())
+    days = cik_history.moved_on()                 # #3099: a pair without its day loses the reports before the takeover
+    assert days.keys() == pairs.keys() and days["96021"] == date(2026, 12, 16)
 
 
 def test_a_pair_marked_no_is_never_joined_and_moves_the_state(tmp_path, monkeypatch):
@@ -44,14 +46,15 @@ def test_a_pair_marked_no_is_never_joined_and_moves_the_state(tmp_path, monkeypa
     monkeypatch.setattr(cik_history, "SEED_FILE", seed)
     states = []
     try:
-        for row in ("2,1,", "2,1,no"):
-            seed.write_text(f"successor_cik,predecessor_cik,join\n{row}\n", encoding="utf-8")
+        for row in ("2,1,,", "2,1,no,", "2,1,,2026-12-16"):
+            seed.write_text(f"successor_cik,predecessor_cik,join,effective_date\n{row}\n", encoding="utf-8")
             cik_history.seed.cache_clear(), cik_history.denied.cache_clear()
             states.append((cik_history.seed(), cik_history.denied(), cik_history.seed_state()))
     finally:
         cik_history.seed.cache_clear(), cik_history.denied.cache_clear()
-    assert [s[:2] for s in states] == [({"1": "2"}, frozenset()), ({}, frozenset({("1", "2")}))]
-    assert states[0][2] != states[1][2]
+    assert [s[:2] for s in states] == [({"1": "2"}, frozenset()), ({}, frozenset({("1", "2")})),
+                                       ({"1": "2"}, frozenset())]
+    assert len({s[2] for s in states}) == 3, "a pair, a refused pair and a pair's day each restate the tables"
 
 
 def test_a_company_that_moved_twice_lists_every_cik_upstream_of_it():
@@ -235,6 +238,24 @@ def test_a_hole_between_the_successors_own_quarters_is_filled(monkeypatch):
         con.close()
 
 
+def test_a_cost_the_rule_took_off_is_no_hole_to_fill(monkeypatch):
+    """#3186 (Summit Midstream, 2024): the successor's cost line is one part of the cost, so its margin is not served; the
+    predecessor's report of the same quarter must not bring it back. A quarter the successor has nothing of is filled."""
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
+    march, june, q = date(2024, 3, 31), date(2024, 6, 30), "quarterly"
+    own = [{**_row(XOM_NEW, "revenue", d, 101.0, q), "filed": date(2025, 8, 11)} for d in (date(2023, 9, 30), june)]
+    old = [{**_row(XOM_OLD, f, d, v, q), "filed": date(2024, 8, 9)} for d in (march, june)
+           for f, v in (("revenue", 119.0), ("cost_of_revenue", 30.0), ("gross_profit", 89.0), ("net_income", 5.0))]
+    con = _con(served=own, staged=own + old)
+    try:
+        tables._predecessor_facts(con)
+        got = con.execute("SELECT period_end, field FROM fundamental_fact WHERE cik = ? AND field <> 'revenue' "
+                          "ORDER BY ALL", [XOM_NEW]).fetchall()
+        assert got == [(march, "cost_of_revenue"), (march, "gross_profit"), (march, "net_income"), (june, "net_income")]
+    finally:
+        con.close()
+
+
 def test_a_company_with_no_pair_is_left_exactly_as_it_was(monkeypatch):
     monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {})
     con = _con(served=[_row("789019", "revenue", date(2025, 6, 30), 281_000.0)], staged=[])
@@ -255,17 +276,28 @@ def _items(rows: list[tuple[str, str, date]]) -> duckdb.DuckDBPyConnection:
     return con
 
 
-def test_the_predecessors_older_filings_are_listed_under_the_companys_own_cik(monkeypatch):
+def test_the_predecessors_filings_are_the_companys_own_up_to_the_day_it_took_over(monkeypatch):
+    """#3099. A new holding company files for months before it takes over: SYY's first filing under the new number is of
+    2 July, the takeover of 16 December, and the old number's reports of August and November were on nobody's list."""
     monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
-    con = _items([(XOM_NEW, S1, date(2026, 7, 1)), (XOM_OLD, P1, date(2026, 2, 18)),
-                  (XOM_OLD, "0000034088-26-000009", date(2026, 8, 1))])
-    try:
-        assert tables._predecessor_filings(con) == 1, "only the filing before the successor's own first one"
-        assert con.execute("SELECT accession FROM filing_item WHERE cik = ? ORDER BY filing_date",
-                           [XOM_NEW]).fetchall() == [(P1,), (S1,)]
-        assert con.execute("SELECT count(*) FROM filing_item WHERE cik = ?", [XOM_OLD]).fetchone()[0] == 2
-    finally:
-        con.close()
+    took_over = date(2026, 7, 1)
+
+    def listed(days: dict) -> list[str]:
+        monkeypatch.setattr(common, "moved_on", lambda *a, **k: days)
+        con = _items([(XOM_NEW, "own-first", date(2026, 3, 2)), (XOM_NEW, "both", date(2026, 6, 1)),
+                      (XOM_OLD, "both", date(2026, 6, 1)), (XOM_OLD, "older", date(2026, 2, 18)),
+                      (XOM_OLD, "between", date(2026, 5, 1)), (XOM_OLD, "that-day", took_over),
+                      (XOM_OLD, "subsidiary", date(2026, 8, 1))])
+        try:
+            tables._predecessor_filings(con)
+            assert con.execute("SELECT count(*) FROM filing_item WHERE cik = ?", [XOM_OLD]).fetchone()[0] == 5
+            return [a for a, in con.execute("SELECT accession FROM filing_item WHERE cik = ? ORDER BY filing_date",
+                                            [XOM_NEW]).fetchall()]
+        finally:
+            con.close()
+
+    assert listed({XOM_OLD: took_over}) == ["older", "own-first", "between", "both", "that-day"]
+    assert listed({}) == ["older", "own-first", "both"], "no day known: only what is older than its own first filing"
 
 
 def test_the_predecessors_report_days_are_the_companys_own_too():

@@ -125,6 +125,130 @@ def test_the_newer_periods_of_a_filer_that_stopped_filing_the_shareholders_part_
     assert _annual(facts) == {"2023": 10.0, "2024": 40.0, "2025": 40.0}
 
 
+# ── the minority owners' part under another tag (#3035) ─────────────────────
+
+LINE, DIVIDENDS = "NetIncomeLossAvailableToCommonStockholdersBasic", "PreferredStockDividendsIncomeStatementImpact"
+REDEEMABLE = "NetIncomeLossAttributableToRedeemableNoncontrollingInterest"
+NONREDEEMABLE = "NetIncomeLossAttributableToNonredeemableNoncontrollingInterest"
+UNITS = "NoncontrollingInterestInNetIncomeLossOperatingPartnerships"
+
+
+def _of_2025(**values: float) -> tuple:
+    rec, = se.extract_annual(_facts(**{tag: [_year(2025, val)] for tag, val in values.items()}))
+    return rec["net_income"], rec["net_income_from"]
+
+
+@pytest.mark.parametrize("parts", [
+    {NONREDEEMABLE: 30.0},
+    {REDEEMABLE: 32.0, NONREDEEMABLE: -2.0},
+    {"IncomeLossAttributableToNoncontrollingInterest": 30.0},
+    {UNITS + "Nonredeemable": 25.0, "NoncontrollingInterestInNetIncomeLossPreferredUnitHoldersNonredeemable": 5.0},
+    {"MinorityInterestInNetIncomeLossOperatingPartnerships": 30.0},
+    {"IncomeLossFromContinuingOperationsAttributableToNoncontrollingEntity": 30.0},
+])
+def test_the_minority_part_is_read_from_every_tag_filers_put_it_under(parts):
+    assert _of_2025(**{GROUP: 40.0}, **parts) == (10.0, se.LESS_MINORITY)
+
+
+@pytest.mark.parametrize("filed, expected", [
+    # Highwoods 2025: the first tag has the wrong sign, and the line is after the preferred dividends.
+    ({GROUP: 162.650, REDEEMABLE: -3.112, UNITS + "Redeemable": 3.112, LINE: 157.253, DIVIDENDS: 2.359},
+     (159.538, se.LESS_MINORITY)),
+    # CubeSmart's quarter to September 2021: the first tag holds a small piece of the part.
+    ({GROUP: 90.569, NONREDEEMABLE: -0.230, UNITS + "Redeemable": 3.149, UNITS + "Nonredeemable": -0.230, LINE: 87.650},
+     (87.650, se.LESS_MINORITY)),
+    # A line of nothing says nothing.
+    ({GROUP: 40.0, NONREDEEMABLE: 30.0, LINE: 0.0}, (10.0, se.LESS_MINORITY)),
+])
+def test_the_line_the_eps_stands_on_says_which_part_to_take(filed, expected):
+    value, source = _of_2025(**filed)
+    assert (pytest.approx(value), source) == expected
+
+
+def test_a_plain_part_of_nothing_gives_way_to_the_one_the_line_proves():
+    """Estee Lauder's 10-K of 2024 files 0 under the plain tag and 19 m under the redeemable one; its EPS stands on 390 m.
+    Without that line the 0 stands."""
+    filed = {GROUP: 409.0, PART: 0.0, REDEEMABLE: 19.0}
+    assert _of_2025(**filed, **{LINE: 390.0}) == (390.0, se.LESS_MINORITY)
+    assert [_of_2025(**filed, **line) for line in ({}, {LINE: 409.0}, {LINE: 300.0})] == [(409.0, se.LESS_MINORITY)] * 3
+
+
+def test_a_tag_that_is_no_part_of_the_profit_is_not_taken_off():
+    other = "NoncontrollingInterestInNetIncomeLossOtherNoncontrollingInterestsRedeemable"
+    diluted = "NetIncomeLossAvailableToCommonStockholdersDiluted"
+    group = se.GROUP_ALONE
+    # Avis Budget 2016: the line is the group's profit. With a line of 158 the same 5 m is a part.
+    assert [_of_2025(**{GROUP: 163.0, other: 5.0, diluted: line}) for line in (163.0, 158.0)] == [
+        (163.0, group), (158.0, se.LESS_MINORITY)]
+    # Enovis 2024: the tag repeats the whole loss, and there is no line.
+    assert _of_2025(**{GROUP: -824.8, NONREDEEMABLE: -824.8}) == (-824.8, group)
+    # ManpowerGroup: 97.0 is its owners' profit and the group's in March 2018, with 1.2 m under a tag that is a cost.
+    cost = "IncomeLossAttributableToNoncontrollingInterest"
+    facts = _joined(_both(2018, 1, 97.0, 97.0), _both(2018, 2, 143.4, 143.4),
+                    {GROUP: [_quarter(2015, 1, 65.7), _quarter(2017, 1, 74.4)]})
+    facts["facts"]["us-gaap"][cost] = {"units": {"USD": [
+        _quarter(2017, 1, 2.2), _quarter(2018, 1, 1.2), _quarter(2018, 2, 1.0)]}}
+    assert _quarterly(facts) == {"2015-03-31": 65.7, "2017-03-31": 74.4, "2018-03-31": 97.0, "2018-06-30": 143.4}
+
+
+def _middle(**filed: float) -> float | None:
+    """The quarter to June 2026 of a filer whose quarters around it show 40 m for the group and 10 m for its owners."""
+    facts = _joined(_both(2026, 1, 10.0, 40.0), _both(2026, 3, 10.0, 40.0))
+    for tag, val in filed.items():
+        facts["facts"]["us-gaap"].setdefault(tag, {"units": {"USD": []}})["units"]["USD"].append(_quarter(2026, 2, val))
+    return _quarterly(facts).get("2026-06-30")
+
+
+def test_a_part_no_line_proves_opens_no_period_the_groups_figure_may_not_fill():
+    # Janus Living's first quarter of 2026: 27.9 m less -3.5 m, and the line says -8.6 m.
+    assert _middle(**{GROUP: 27.9, NONREDEEMABLE: -3.5, LINE: -8.6}) is None
+    assert _middle(**{GROUP: 27.9, NONREDEEMABLE: -3.5}) is None
+    assert _middle(**{GROUP: 27.9, NONREDEEMABLE: 20.0, LINE: 7.9}) == pytest.approx(7.9)
+
+
+def test_a_line_that_equals_the_groups_profit_says_there_is_no_minority_part():
+    assert _middle(**{GROUP: 40.0}) is None
+    assert _middle(**{GROUP: 40.0, LINE: 39.9}) == 40.0
+    # It does not empty a newer quarter without a line (Hudson Pacific Properties, June 2025).
+    facts = _joined(_both(2025, 1, 10.0, 40.0), {GROUP: [_quarter(2025, 2, 50.0), _quarter(2025, 3, 60.0)]})
+    facts["facts"]["us-gaap"][LINE] = {"units": {"USD": [_quarter(2025, 3, 60.0)]}}
+    assert _quarterly(facts) == {"2025-03-31": 10.0, "2025-06-30": 50.0, "2025-09-30": 60.0}
+
+
+def test_a_tag_that_repeats_the_whole_profit_with_the_sign_turned_round_is_no_part():
+    """Calumet has no minority owners and files its own profit under the last tag, some quarters with the other sign:
+    taken off, its -146.1 m of March 2021 became -292.2 m, and other quarters went empty."""
+    turned = "IncomeLossFromContinuingOperationsAttributableToNoncontrollingEntity"
+    profits = {1: -146.1, 2: -78.4, 3: 9.4}
+    facts = _facts(**{GROUP: [_quarter(2026, q, val) for q, val in profits.items()],
+                      turned: [_quarter(2026, q, val if q == 3 else -val) for q, val in profits.items()]})
+    assert _quarterly(facts) == {"2026-03-31": -146.1, "2026-06-30": -78.4, "2026-09-30": 9.4}
+
+
+def test_a_line_far_from_the_groups_profit_keeps_it_out_of_a_period_its_neighbours_open():
+    """Bausch Health's 10-Qs of 2012 file 183.0 m as the profit of September 2011, and its EPS stands on 40.9 m."""
+    def middle(line: float | None) -> float | None:
+        facts = _joined(_both(2024, 1, 10.0, 40.0), {GROUP: [_quarter(2025, q, val) for q, val in (
+            (1, 40.0), (2, 183.0), (3, 50.0))]}, _both(2026, 1, 10.0, 40.0))
+        facts["facts"]["us-gaap"][LINE] = {"units": {"USD": [
+            _quarter(2025, q, val) for q, val in ((1, 40.0), (2, line), (3, 50.0)) if val is not None]}}
+        return _quarterly(facts).get("2025-06-30")
+    assert [middle(line) for line in (40.9, 170.0, None)] == [None, 183.0, 183.0]
+
+
+def test_a_mistyped_period_end_of_the_groups_profit_is_no_second_quarter():
+    """#3091: Smith-Midland's 10-Q ends its half-year on 23 June 2025, a week before the quarter it reports."""
+    facts = _joined(_both(2025, 1, 3.3, 3.3), _both(2025, 2, 4.2, 4.2), _both(2025, 3, 2.9, 2.9))
+    rows = facts["facts"]["us-gaap"][GROUP]["units"]["USD"]
+    rows.append(_f("2025-01-01", "2025-06-23", 0.0, "2025-08-14", "q-2025-2", fp="Q2"))
+    assert _quarterly(facts) == {"2025-03-31": 3.3, "2025-06-30": 4.2, "2025-09-30": 2.9}
+    # Eastern's quarter is the one of 30 December 2023, where its revenue stands; its own tag says the 31st.
+    facts = _facts(**{OWN: [_f("2023-10-01", "2023-12-31", 3.5, "2024-03-14", "k-2023", fp="Q4")],
+                      GROUP: [_f("2023-10-01", "2023-12-30", 3.5, "2024-03-14", "k-2023", fp="Q4")],
+                      "Revenues": [_f("2023-10-01", "2023-12-30", 52.4, "2024-03-14", "k-2023", fp="Q4")]})
+    assert _quarterly(facts) == {"2023-12-30": 3.5, "2023-12-31": 3.5}
+
+
 # ── the fourth quarter, and the year to date beside a quarter ───────────────
 
 def test_a_fourth_quarter_comes_from_the_shareholders_year_less_their_nine_months():

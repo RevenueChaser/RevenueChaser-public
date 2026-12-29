@@ -77,7 +77,7 @@ def tag_fields() -> tuple[str, ...]:
 #: ``facts._debt_lines``, not in ``sec_edgar.extract_annual`` -- and exist so ``tags_no_debt`` can tell a filer
 #: that tagged nothing from one that tagged debt this project does not add up (the module docstring).
 PRESENCE_ONLY_FIELDS = ("notes_and_loans_payable", "debt_combined_total", "unsecured_debt",
-                        "debt_instrument_carrying_amount", "notes_and_loans_noncurrent")
+                        "debt_instrument_carrying_amount")
 
 #: Interest labels the ``interest_expense`` ladder does not carry, read for the same reason and in the same way.
 #: They are not added to ``interest_expense`` itself: that field feeds the interest-cover and tax-rate engines

@@ -18,7 +18,8 @@ from .. import dirty as dirty_set
 from .. import ticker_history
 from ..spine import iso3166
 from . import (KIND, av_earnings, cik_moves, common, companyfacts, differences, earnings, estimates, facts, filings,
-               finnhub_earnings, fsds, fx_rates, recommendation, segment_split, transcripts, uw_frozen, wrds_fund, yf_earnings)
+               finnhub_earnings, fsds, fx_rates, partial_cost, recommendation, segment_split, transcripts,
+               uw_frozen, wrds_fund, yf_earnings)
 
 NAME = "fundamentals/tables"
 #: ``ctx.pending`` key: the tickers this build serves no annual figure (for ``annual_figures_lost``).
@@ -180,9 +181,9 @@ SCHEMAS: dict[str, list[tuple[str, str]]] = {
     "source_difference": differences.SCHEMA,
 }
 TABLE_CHECKS: dict[str, list[str]] = {
-    # Every row is annual, quarterly or a filer's year to date (``facts.YTD``), and a non-preliminary row carries its
-    # accession and filed date.
-    "fundamental_fact": ["CHECK (period_type IN ('annual', 'quarterly', 'ytd'))",
+    # Every row is annual, quarterly, one of the two under the standard the company left (``facts.OLD_ANNUAL``) or a
+    # filer's year to date (``facts.YTD``), and a non-preliminary row carries its accession and filed date.
+    "fundamental_fact": [f"CHECK (period_type IN {facts.PERIOD_TYPES})",
                          "CHECK (preliminary OR (accn IS NOT NULL AND filed IS NOT NULL))"],
     # Only ``item`` rows since #858: this layer cuts no document any more, so the ``document`` rows and the CHECK
     # that refused ``ok`` at the Value Chain board's cap went with the cut. The ``kind`` column stays, because the
@@ -357,6 +358,9 @@ def _predecessor_facts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     that goes on reporting as a subsidiary adds nothing, and only where the successor has no period within
     ``wrds_fund.PERIOD_DAYS``.
 
+    **A cost of revenue is no hole** where the successor has the period's revenue: ``partial_cost`` took it, and the gross
+    profit derived from it, off as one part of the cost (#3186: Summit Midstream got four such rows of 2024 back).
+
     A dirty build reaches here only for a dirty successor, because a changed predecessor partition marks its
     successor dirty (``common.dirty_ciks``), whose rows were just cleared and rebuilt above; and a dirty successor
     marks its predecessors dirty (#2126), so their rows are in the staging this reads.
@@ -386,7 +390,11 @@ def _predecessor_facts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
           AND (s.earliest IS NULL OR f.period_end < s.earliest OR f.filed < w.first_filed)
           AND NOT EXISTS (SELECT 1 FROM fundamental_fact o
                           WHERE o.cik = m.cik AND o.field = f.field AND o.period_type = f.period_type
-                            AND abs(date_diff('day', o.period_end, f.period_end)) <= {wrds_fund.PERIOD_DAYS})""")
+                            AND abs(date_diff('day', o.period_end, f.period_end)) <= {wrds_fund.PERIOD_DAYS})
+          AND NOT (f.field IN {('gross_profit', *partial_cost.COST_FIELDS)} AND EXISTS (
+                   SELECT 1 FROM fundamental_fact o
+                   WHERE o.cik = m.cik AND o.field = 'revenue' AND o.period_type = f.period_type
+                     AND abs(date_diff('day', o.period_end, f.period_end)) <= {wrds_fund.PERIOD_DAYS}))""")
     con.execute("DROP TABLE _predecessor")
     return common.count(con, "fundamental_fact") - before
 
@@ -406,17 +414,22 @@ def _filing_items(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
 def _predecessor_filings(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     """A predecessor's filings, listed under its successor's CIK too (#749); how many rows.
 
-    As ``_predecessor_facts``: only a filing dated before the successor's earliest filing of its own, so the two
-    lists never overlap, and the predecessor's rows stay under its own CIK as well. A dirty build reaches here only
+    A filing up to the day the successor took over (``common.moved_on``), or older than the successor's first filing of
+    its own. The first filing alone is no limit: a new holding company files for months before it takes over, and the
+    old one's reports of those months were on nobody's list (27 Dec 2026, #3099: SYY's of August and November, 22
+    reports of 12 companies). What the old company files after that day is a subsidiary's. A filing both numbers
+    are on is listed once, and the predecessor's rows stay under its own CIK as well. A dirty build reaches here only
     for a dirty successor (``common.dirty_ciks``), whose rows were just cleared.
     """
     pairs = common.predecessor_ciks()
     if ciks is not None:
         pairs = {c: p for c, p in pairs.items() if c in ciks}
-    rows = [{"predecessor_cik": pre, "cik": cik} for cik, pres in pairs.items() for pre in pres]
+    days = common.moved_on() if pairs else {}
+    rows = [{"predecessor_cik": pre, "cik": cik, "moved_on": days.get(pre)}
+            for cik, pres in pairs.items() for pre in pres]
     if not rows:
         return 0
-    base.rows_table(con, "_predecessor", [("predecessor_cik", "TEXT"), ("cik", "TEXT")], rows)
+    base.rows_table(con, "_predecessor", [("predecessor_cik", "TEXT"), ("cik", "TEXT"), ("moved_on", "DATE")], rows)
     cols = ", ".join(f'f."{c}"' for c, _ in SCHEMAS["filing_item"] if c != "cik")
     before = common.count(con, "filing_item")
     con.execute(f"""
@@ -425,7 +438,8 @@ def _predecessor_filings(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         FROM (SELECT * FROM filing_item WHERE cik IN (SELECT predecessor_cik FROM _predecessor)) f
         JOIN _predecessor m ON m.predecessor_cik = f.cik
         LEFT JOIN (SELECT cik, min(filing_date) AS earliest FROM filing_item GROUP BY cik) s ON s.cik = m.cik
-        WHERE s.earliest IS NULL OR f.filing_date < s.earliest""")
+        WHERE (s.earliest IS NULL OR f.filing_date < s.earliest OR f.filing_date <= m.moved_on)
+          AND NOT EXISTS (SELECT 1 FROM filing_item o WHERE o.cik = m.cik AND o.accession = f.accession)""")
     con.execute("DROP TABLE _predecessor")
     return common.count(con, "filing_item") - before
 

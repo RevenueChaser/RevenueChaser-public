@@ -4,12 +4,15 @@ A filer with no ``GrossProfit`` gets one derived: revenue less its cost-of-reven
 oil producers, restaurants and landlords often put that tag on one small line (UnitedHealth 2025: 50.7 bn of products
 sold, beside 314 bn of benefits paid), and the margin came out near 100 %.
 
-The check adds up what the income statement names: the cost line, selling and overhead, research, depreciation, and
-one-off charges. What is left of all operating costs is a cost the margin does not see. Above ``UNNAMED_MAX`` of
-revenue, in a year and in the nearest year before or after it that can be asked, the line is a part: the cost and the
+The check adds up what the income statement names: the cost line, selling and overhead, research, depreciation, one-off
+charges, a landlord's interest and a lender's large credit losses. What is left of all operating costs is a cost the
+margin does not see. Above ``UNNAMED_MAX`` of revenue, in a year and in the nearest year before or after it that can be asked, the line is a part: the cost and the
 gross profit derived from it are not served. Two years, because a charge under a tag of the filer's own comes once and
 a cost of sales comes every year; the only year of a new filer is judged alone. An IFRS filer is not asked: the build
 reads none of its overhead, research or impairment lines, so all of them would count as unnamed (Ferrari).
+
+Each of the two cost lines is judged by itself (#3186): Alliance Entertainment tags 0 % of revenue as its cost of
+revenue and the whole cost, 87.5 %, as the one without depreciation.
 """
 from __future__ import annotations
 
@@ -44,6 +47,17 @@ OTHER_ONE_OFF = (("ResearchAndDevelopmentAssetAcquiredOtherThanThroughBusinessCo
                  ("BusinessCombinationAcquisitionRelatedCosts", "BusinessCombinationIntegrationRelatedCosts"),
                  ("BusinessCombinationContingentConsiderationArrangementsChangeInAmountOfContingentConsiderationLiability1",),
                  ("LitigationSettlementExpense", "LossContingencyLossInPeriod"))
+# #3186: the interest a landlord lists among its operating costs (Safehold: 54 % of revenue). A bank or broker takes its
+# interest off the revenue instead (``NET_REVENUE``): there it is what the revenue costs (Jefferies).
+OPERATING_INTEREST, NET_REVENUE = "InterestExpenseOperating", "RevenuesNetOfInterestExpense"
+# #3186: the credit losses of a seller that lends to its buyers (America's Car-Mart: 27 to 33 % of revenue, beside its
+# whole cost of sales). Named only from this part of revenue on: a small one only tips a partial line (National Fuel Gas).
+CREDIT_LOSSES = ("ProvisionForLoanLossesExpensed", "ProvisionForLoanAndLeaseLosses", "ProvisionForLoanLeaseAndOtherLosses",
+                 "FinancingReceivableCreditLossExpenseReversal",
+                 "FinancingReceivableExcludingAccruedInterestCreditLossExpenseReversal", "ProvisionForDoubtfulAccounts")
+LARGE_CREDIT_LOSS = 0.1
+# #3186: all costs below the cost of revenue in one line. Overhead only where the filer names none and the two are the total.
+ALL_OVERHEAD, CLOSES = "OperatingExpenses", 0.001
 CRYPTO_GAIN = "CryptoAssetRealizedAndUnrealizedGainLossOperating"
 
 
@@ -66,16 +80,23 @@ def unnamed_share(revenue: dict, cost: dict | None, index) -> float | None:
     operating = tag("OperatingIncomeLoss")
     totals = [t for t in (*(tag(c) for c in ALL_COSTS), None if operating is None else revenue["value"] - operating)
               if t is not None]
+    interest = 0.0 if tag(NET_REVENUE) is not None else tag(OPERATING_INTEREST) or 0.0
     if not totals:
         pretax = next((v for c in sec_edgar.CONCEPTS["pretax_income"][0] if (v := tag(c)) is not None), None)
         if pretax is None:
             return None
-        totals = [revenue["value"] - pretax - largest(sec_edgar.CONCEPTS["interest_expense"][0])]
+        below = largest(sec_edgar.CONCEPTS["interest_expense"][0])
+        totals, interest = [revenue["value"] - pretax - below], 0.0 if below else interest      # taken off once
     intangibles = max(largest((INTANGIBLES,)), sum(largest((c,)) for c in INTANGIBLE_PARTS))
     impaired = max(largest((GOODWILL,)) + intangibles, largest(ANY_ASSET))
     one_off = (max(impaired + largest(RESTRUCTURING), largest(RESTRUCTURING_AND_IMPAIRMENT))
                + sum(largest(group) for group in OTHER_ONE_OFF))
-    named = (cost["value"] + max(tag(OVERHEAD) or 0.0, (tag(GENERAL) or 0.0) + largest(SELLING)) + largest(RESEARCH)
+    overhead = max(tag(OVERHEAD) or 0.0, (tag(GENERAL) or 0.0) + largest(SELLING))
+    if not overhead and abs(cost["value"] + (tag(ALL_OVERHEAD) or 0.0) - min(totals)) <= CLOSES * abs(min(totals)):
+        return 0.0
+    credit_losses = largest(CREDIT_LOSSES)
+    named = (cost["value"] + overhead + largest(RESEARCH) + interest
+             + (credit_losses if credit_losses >= LARGE_CREDIT_LOSS * revenue["value"] else 0.0)
              + max(largest(DEPRECIATION), (tag("Depreciation") or 0.0) + (tag("AmortizationOfIntangibleAssets") or 0.0))
              + one_off + max(-(tag(CRYPTO_GAIN) or 0.0), 0.0))
     return (min(totals) - named) / revenue["value"]
@@ -84,23 +105,34 @@ def unnamed_share(revenue: dict, cost: dict | None, index) -> float | None:
 def drop_partial_cost(rows: list[dict], index) -> list[dict]:
     """``rows`` without the cost of revenue, and the gross profit derived from it, of the periods where it is a part.
 
-    Asked per year. A year whose gross profit the filer reported itself is never a part, and a quarter's is never
-    dropped, also where it is the difference of two reported ones. A quarter, and a year that cannot be asked, follow the
-    year they lie in, else the nearest year before, else the first one after."""
+    Each cost line is asked by itself, in a year without it by the other one; the gross profit goes with
+    ``cost_of_revenue``, which it is derived from. A quarter whose own gross profit the filer reported, also as the
+    difference of two reported ones, keeps it and the cost beside it."""
     years: dict[object, dict[str, dict]] = {}
     for r in rows:
         if r["period_type"] == "annual" and r["field"] in ("revenue", "gross_profit", *COST_FIELDS):
             years.setdefault(r["period_end"], {})[r["field"]] = r
+    is_part = {f: _judge(years, f, other, index) for f, other in (COST_FIELDS, COST_FIELDS[::-1])}
+    is_part["gross_profit"] = is_part["cost_of_revenue"]
+    # A derived quarter has a start only where it comes from the filer's own gross profits, not from revenue less cost.
+    reported = {(r["period_type"], r["period_end"]) for r in rows if r["field"] == "gross_profit" and (
+        not r["derived"] or (r["period_type"] != "annual" and r["period_start"] is not None))}
+    return [r for r in rows if r["field"] not in is_part or not is_part[r["field"]](r["period_end"])
+            or (r["period_type"], r["period_end"]) in reported]
+
+
+def _judge(years: dict[object, dict[str, dict]], field: str, other: str, index):
+    """Whether the cost line ``field`` is a part, as a function of a period's end. Asked per year; a year whose gross
+    profit the filer reported itself is never a part. A quarter, and a year that cannot be asked, follow the year they
+    lie in, else the nearest year before, else the first one after."""
     shares: list[tuple] = []
     for end, year in sorted(years.items()):
-        cost, gross = next((year[f] for f in COST_FIELDS if f in year), None), year.get("gross_profit")
+        cost, gross = year.get(field) or year.get(other), year.get("gross_profit")
         if "revenue" not in year or (cost is None and gross is None):
             continue
         share = 0.0 if gross is not None and not gross["derived"] else unnamed_share(year["revenue"], cost, index)
         if share is not None:
             shares.append((end, share > UNNAMED_MAX))
-    if not any(over for _, over in shares):
-        return rows
     ends = [end for end, _ in shares]
     parts = [over and (len(shares) == 1 or any(shares[j][1] for j in (i - 1, i + 1) if 0 <= j < len(shares)))
              for i, (_, over) in enumerate(shares)]
@@ -108,9 +140,5 @@ def drop_partial_cost(rows: list[dict], index) -> list[dict]:
     def is_part(end) -> bool:
         i = bisect.bisect_left(ends, end)               # the first year that ends on or after ``end``
         inside = i < len(ends) and (ends[i] - end).days < 350
-        return parts[i if inside or i == 0 else i - 1]
-    reported = {(r["period_type"], r["period_start"], r["period_end"]) for r in rows
-                if r["field"] == "gross_profit" and (not r["derived"] or (
-                    r["period_type"] != "annual" and ("GrossProfit", str(r["period_end"])) in index.at_end))}
-    return [r for r in rows if r["field"] not in ("gross_profit", *COST_FIELDS) or not is_part(r["period_end"])
-            or (r["period_type"], r["period_start"], r["period_end"]) in reported]
+        return any(parts) and parts[i if inside or i == 0 else i - 1]
+    return is_part

@@ -134,9 +134,11 @@ def test_a_reported_gross_profit_stays_in_a_quarter_taken_from_two_year_to_date_
 
 
 def test_a_cost_without_a_filing_leaves_the_year_unasked():
+    # The cost row is not served for want of a filing; the gross profit stands on the revenue's. Not judged, it stays.
     year = {t: v for t, v in UNH.items() if t != COST}
     unfiled = [{k: v for k, v in _year(c, y).items() if k != "accn"} for y, c in zip((2024, 2025), UNH[COST])]
-    assert not any(k[0] == "cost_of_revenue" for k in _served(year, more={COST: unfiled}))
+    assert _served(year, more={COST: unfiled}) == {("gross_profit", "annual", f"{y}-12-31"): v
+                                                   for y, v in ((2024, 353_584), (2025, 396_912))}
     assert _served(UNH) == {}
 
 
@@ -149,3 +151,57 @@ def test_a_cost_without_a_filing_leaves_the_year_unasked():
 def test_depletion_and_advertising_under_their_other_tags_are_named_costs(lines):
     assert len(_served(lines)) == 2
     assert _served({t: v for t, v in lines.items() if t not in list(lines)[-1:]}) == {}
+
+
+# ── #3186 ─────────────────────────────────────────────────────────────────────────────────────────────────────
+ALLIANCE = {REVENUE: (1_100.5, 1_063.5), "CostOfRevenue": (1.0, 0.0), EX_DA: (971.6, 930.6), EBIT: (14.1, 30.1),
+            SGA: (57.7, 56.0), "DepreciationAndAmortization": (5.9, 5.3)}
+SAFEHOLD = {REVENUE: (365.7, 385.6), COST: (4.2, 4.8), ALL: (278.6, 284.7), GA: (54.9, 54.3),
+            "InterestExpenseOperating": (198.0, 206.7)}
+CAR_MART = {REVENUE: (1_393.9, 1_390.9), COST: (758.5, 726.1), ALL: (1_434.0, 1_368.1), SGA: (179.4, 188.9),
+            DA: (6.9, 7.6), "ProvisionForLoanLossesExpensed": (423.4, 374.6)}
+WILLDAN = {REVENUE: (108.1, 135.1), COST: (63.8, 82.1), EBIT: (8.3, 7.5), "OperatingExpenses": (36.0, 45.5)}
+
+
+def test_each_cost_line_is_judged_by_itself():
+    assert set(_served(ALLIANCE)) == {("cost_of_revenue_ex_da", "annual", f"{y}-12-31") for y in (2024, 2025)}
+    # A line the filer changed the name of is still judged by the other name where a year lacks it.
+    renamed = {**UNH, COST: (UNH[COST][0], None), EX_DA: (None, UNH[COST][1])}
+    assert _served(renamed) == {}
+
+
+def test_a_landlords_interest_is_a_named_cost_and_a_brokers_is_not():
+    assert _served(SAFEHOLD)[("gross_profit", "annual", "2025-12-31")] == pytest.approx(380.8)
+    assert _served({**SAFEHOLD, "RevenuesNetOfInterestExpense": (167.7, 178.9)}) == {}
+    # With no total but the pretax profit, the interest is taken off once: 280 of 1,000 stay unnamed.
+    pretax = {REVENUE: (1_000, 1_000), COST: (100, 100), SGA: (400, 400), "InterestExpense": (120, 120),
+              "InterestExpenseOperating": (120, 120),
+              "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest": (100, 100)}
+    assert _served(pretax) == {}
+
+
+def test_a_large_credit_loss_is_a_named_cost_and_a_small_one_is_not():
+    assert _served(CAR_MART)[("gross_profit", "annual", "2025-12-31")] == pytest.approx(664.8)
+    # 28 % of revenue is unnamed; a credit loss of 5 % would only tip a line that is one tenth of revenue.
+    utility = {REVENUE: (1_000, 1_000), COST: (100, 100), ALL: (800, 800), SGA: (300, 300), DA: (120, 120),
+               "ProvisionForDoubtfulAccounts": (50, 50)}
+    assert _served(utility) == {}
+
+
+def test_overhead_in_one_line_that_closes_on_the_total_is_named():
+    assert _served(WILLDAN)[("gross_profit", "annual", "2025-12-31")] == pytest.approx(53.0)
+    assert _served({**WILLDAN, "OperatingExpenses": (30.0, 40.0)}) == {}, "the two are not the total"
+    assert _served({**WILLDAN, GA: (5.0, 6.0)}) == {}, "the filer names its overhead"
+
+
+def test_a_quarter_keeps_its_cost_beside_its_own_gross_profit_and_loses_a_derived_one():
+    def flow(val, start, end, accn, fp):
+        return fx._fact(val * M, end, accn, f"{end[:4]}-{int(end[5:7]) + 1:02d}-10", "10-Q", fp, 2025, start)
+    second = ("2025-04-01", "2025-06-30", "Q2", "Q2")
+    more = {REVENUE: [flow(120, *second)], COST: [flow(13, *second)]}
+    # The gross profit's quarter starts a day later than the cost's: still the same quarter.
+    own = _served(UNH, more={**more, "GrossProfit": [flow(50, "2025-04-02", *second[1:])]})
+    assert own == {("gross_profit", "quarterly", "2025-06-30"): 50, ("cost_of_revenue", "quarterly", "2025-06-30"): 13}
+    # A gross profit of the half year alone gives none for the second quarter: revenue less the cost is not reported.
+    half = [flow(95, "2025-01-01", "2025-06-30", "Q2", "Q2")]
+    assert _served(UNH, more={**more, "GrossProfit": half}) == {}
