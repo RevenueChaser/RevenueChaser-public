@@ -890,16 +890,20 @@ def _held(r: dict) -> tuple[float, float] | None:
     if r.get("shares_after") is None:
         return None
     after = float(r["shares_after"])
-    before = after + (float(r["shares"]) if r.get("acquired_disposed") == "D" else -float(r["shares"]))
+    before = round(after + (float(r["shares"]) if r.get("acquired_disposed") == "D" else -float(r["shares"])), 4)
     return min(before, after), max(before, after)
 
 
 def _alike(new: dict, old: dict) -> tuple[int, float]:
-    """How well a correction fits a line, best first. By the shares, the price and the shares held after: 5 with all three,
-    4 with all three under another kind of share (the title is what it corrects), 3 with two of them. 2 when both go through
-    the same part of the holding, however else they differ, for two trades of a day hardly ever do; the second figure is how
-    much of it. 1 with the shares or the price (to 0.1 %: many a correction gives it exactly) in common, or both under another
-    kind; not when they are of an indirect holding a third apart, for there can be several of those. Else 0."""
+    """How well a correction fits a line, best first; the second figure tells two equal fits apart. By the shares, the price
+    and the shares held after: 5 with all three, 4 with all three under another kind of share (the title is what it
+    corrects), 3 with two of them.
+    2 for a buy or a sale that goes through the same part of the holding, however else they differ, for two of a day hardly
+    ever do; the second figure is how much of it. A grant or shares kept for tax stand among others of their day at the same
+    price, and a line taken for another is lost, which is worse than one told twice: there it is 2 only from the same start
+    or to the same end, or with 90 % of the size, or 65 % and a holding no more than a fifth apart.
+    1 with the shares in common, a buy's or sale's price (to 0.1 %: many a correction gives it exactly), or both under
+    another kind; not when they are of an indirect holding a third apart, for there can be several of those. Else 0."""
     kind = _same_kind(new, old)
     same = [new.get(k) == old.get(k) for k in ("shares", "price", "shares_after")]
     if all(same):
@@ -911,12 +915,20 @@ def _alike(new: dict, old: dict) -> tuple[int, float]:
     if new.get("direct_indirect") != old.get("direct_indirect"):
         return 0, 0.0
     one, other = _held(new), _held(old)
-    both = min(one[1], other[1]) - max(one[0], other[0]) if one and other else 0.0
-    if both > 0:
-        return 2, both
+    traded = new.get("code") in ("P", "S")
+    if one and other:
+        apart = abs(one[0] - other[0])
+        both = min(one[1], other[1]) - max(one[0], other[0])
+        near = min(new["shares"], old["shares"]) / max(new["shares"], old["shares"])
+        end = one[0] == other[0] or one[1] == other[1]
+        if traded and both > 0:
+            return 2, both
+        if not traded and (end or near >= (0.65 if apart <= other[0] / 5 else 0.9) and not _next_to(new, old)):
+            return 2, end + near
+        if new.get("direct_indirect") == "I" and apart > other[0] / 3:
+            return 0, 0.0
     a, b = new.get("price"), old.get("price")
-    apart = new.get("direct_indirect") == "I" and one and other and abs(one[0] - other[0]) > other[0] / 3
-    return int(not apart and (same[0] or bool(a and b) and abs(a - b) <= 0.001 * b)), 0.0
+    return int(same[0] or bool(traded and a and b) and abs(a - b) <= 0.001 * b), 0.0
 
 
 def _next_to(new: dict, old: dict) -> bool:
@@ -934,8 +946,8 @@ def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date,
     a trade the first filing forgot when it goes on where another ended. Where a 4/A's lines add up to all the lines before
     it, those it left out are gone too (AMRX, 8 Dec 2026: 500,000 shares told under a trust and sold by the insider).
 
-    shortcut: read off 306 corrections of 2026 and the reasons their filers gave; one with no number and no part of the
-    holding in common with the old line stands beside it. The filers' own words (remarks, footnotes) would settle it; the
+    shortcut: read off some 850 corrections of 2026 and the reasons many of their filers gave; one that fits no line stands
+    beside the old one and is told twice. The filers' own words (remarks, footnotes) would settle it; the
     store does not hold them."""
     from itertools import groupby
 

@@ -96,6 +96,19 @@ def test_a_correction_that_changes_more_than_one_number_is_told_once(trades):
     assert told([(100.0, 10.0, 900.0), (100.0, 11.0, 800.0)], [(100.0, 10.5, 900.0), (100.0, 12.0, 700.0)]) == 300.0
 
 
+def test_a_correction_of_a_grant_takes_its_own_line_and_else_none(trades):
+    """Grants of a day have one price, 0, so only the size and the holding tell them apart."""
+    def left(first, *fix):
+        lines = [_tx(code="A", price=0.0, shares=n, after=after, accession=form, form=form, filed=date(2026, 12, 2 if form == "4" else 9))
+                 for form, told in (("4/A", fix), ("4", first)) for n, after in told]
+        return sorted(r["shares"] for _, r in ownership._share_lines(lines, date(2026, 1, 1), TODAY))
+    two = [(1000.0, 5000.0), (1600.0, 6600.0)]                                  # from 4,000 shares held, then from 5,000
+    assert left(two, (1100.0, 6400.0)) == [1100.0, 1600.0]                      # the nearest size, not the nearest holding
+    assert left(two, (300.0, 6000.0)) == [300.0, 1000.0, 1600.0]                # a grant the first filing forgot
+    assert left(two, (800.0, 9000.0)) == [800.0, 1000.0, 1600.0]                # far from both holdings: not certain, so beside them
+    assert left([(100.0, 1100.0)], (900.0, 1900.0)) == [900.0]                  # both from 1,000 shares held
+
+
 def test_a_trade_two_holders_tell_is_corrected_by_either(trades):
     first, second = _tx("1", accession="a", filed=date(2026, 12, 2), is_ten_pct=True), _tx("2", accession="b", filed=date(2026, 12, 3))
     fix = [_tx("2", after=900.0, accession="c", filed=date(2026, 12, 9), form="4/A"),
