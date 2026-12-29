@@ -588,8 +588,9 @@ def test_a_quarter_over_a_split_does_not_overrule_one_at_a_steady_price(monkeypa
     for day, *_ in days:
         _thirteen_f(mode="backfill", **{"from": day, "to": day})
     _serve()
-    assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT' AND period = ?", Q2) == [
-        (800.0, 3_200_000.0)]
+    # September with it: a refused swap would leave the store of before it, with June right
+    assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT' AND period >= ? ORDER BY period",
+                   Q2) == [(800.0, 3_200_000.0), (7_500.0, 3_150_000.0)]
     assert {(k, key.split("|")[0]) for k, key in _issues() if k.endswith("_row_replaced")} == {
         ("share_row_replaced", "2000007")}
 
