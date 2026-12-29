@@ -87,3 +87,23 @@ def test_a_report_that_gives_its_own_year_again_in_later_money_changes_nothing()
     again = _report(2022, {2021: _times(2.4, Y21), 2022: _times(1.2, Y22)}, filed="2023-11-20", accn="A6K")
     got = _usd(R21, R22, again)
     assert got["revenue", 2022] == pytest.approx(24) and got["total_assets", 2022] == pytest.approx(40)
+
+
+def test_an_amendment_of_a_few_lines_does_not_replace_the_years_own_figure():
+    # Nothing in it tells the money it is in; its year before is restated.
+    lines = _report(2022, {2021: {"Revenue": 2_000}, 2022: {"Revenue": 3_000}}, filed="2023-06-01", accn="A2022")
+    got = _usd(R21, R22, lines)
+    assert [got["revenue", y] for y in (2021, 2022)] == pytest.approx([10, 24])
+
+
+def test_a_whole_amendment_in_the_money_of_its_year_corrects_it():
+    amended = _report(2022, {2021: _times(2, Y21), 2022: {**Y22, "Revenue": 3_100}}, filed="2023-06-01", accn="A2022")
+    assert _usd(R21, R22, amended)["revenue", 2022] == pytest.approx(24.8)
+
+
+def test_after_a_missing_report_the_money_is_told_from_the_next_one_on():
+    # No report of 2022: that of 2023 shares no day with the one of 2021, and the next gives 2023 again in later money.
+    again = _report(2023, {2022: _times(3.6, Y22), 2023: _times(1.2, Y23)}, filed="2024-11-20", accn="A6K")
+    got = _usd(R21, R23, again)
+    assert [got["revenue", y] for y in (2021, 2023)] == pytest.approx([10, 70])
+    assert ("revenue", 2022) not in got         # only in the money of 2023, and nothing says how far that is from 2022's

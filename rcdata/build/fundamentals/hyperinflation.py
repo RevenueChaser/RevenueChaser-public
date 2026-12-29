@@ -44,9 +44,11 @@ def _step(old: dict, new: dict) -> float | None:
     return mid if 2 * sum(abs(r - mid) <= SAME * abs(mid) for r in ratios) >= len(ratios) else None
 
 
-def _reports(branch: dict, cur: str) -> tuple[dict[str, str], dict[str, float], dict[str, float]]:
+def _reports(branch: dict, cur: str) -> tuple[dict[str, str], dict[str, tuple[int, float]], dict[str, tuple[int, float]]]:
     """The restating reports in ``cur``: ``{accession: its last day}``, ``{accession: price level of its money}`` and
-    ``{day: price level of that day}``, chained over the days two reports share. Empty when the company never restates."""
+    ``{day: price level of that day}``, chained over the days two reports share. A level is ``(chain, level)``: a report
+    that shares no day with the ones before it (a missing year) starts a chain of its own, and levels compare only inside
+    one. Empty when the company never restates."""
     balances: dict[str, dict[str, dict]] = {}
     filed: dict[str, tuple[str, str]] = {}
     for concept, _, f in _items(branch, cur):
@@ -55,8 +57,8 @@ def _reports(branch: dict, cur: str) -> tuple[dict[str, str], dict[str, float], 
             balances.setdefault(accn, {}).setdefault(end, {})[concept] = f["val"]
             filed[accn] = (f.get("filed") or "", accn)
     days: dict[str, str] = {}
-    money: dict[str, float] = {}
-    levels: dict[str, float] = {}
+    money: dict[str, tuple[int, float]] = {}
+    levels: dict[str, tuple[int, float]] = {}
     first: dict[str, dict] = {}                 # a day's balances in the report of that day
     proven = False
     for accn in sorted(balances, key=filed.get):
@@ -70,11 +72,9 @@ def _reports(branch: dict, cur: str) -> tuple[dict[str, str], dict[str, float], 
         if day >= SINCE[cur]:
             days[accn] = day
             known = max((d for d, step in steps.items() if step and d in levels), default=None)
-            if known:
-                money[accn] = levels[known] * steps[known]
-            elif not levels:
-                money[accn] = 1.0
-            if day not in first and accn in money:
+            chain, level = levels[known] if known else (len(money), 1.0)
+            money[accn] = chain, level * (steps[known] if known else 1.0)
+            if day not in first:
                 levels[day] = money[accn]
         first.setdefault(day, sheets[day])
     return (days, money, levels) if proven else ({}, {}, {})
@@ -83,7 +83,8 @@ def _reports(branch: dict, cur: str) -> tuple[dict[str, str], dict[str, float], 
 def _own_years(items: list[dict], days: dict, money: dict, levels: dict) -> list[dict]:
     """One tag's facts: each year as its own report gave it, or as a later one does, in the money of that year, where
     the own report lacks the figure (Cresud's owners' profit of 2022) or is a thousandfold off the newest
-    (Transportadora de Gas del Sur's of 2019, 12.8 million for 12.8 billion)."""
+    (Transportadora de Gas del Sur's of 2019, 12.8 million for 12.8 billion). A report too short to tell its money (a
+    20-F/A of a few lines) gives only what no other report does."""
     out, own, others = [], {}, {}
     for f in items:
         accn, end = f.get("accn"), f.get("end") or ""
@@ -91,7 +92,8 @@ def _own_years(items: list[dict], days: dict, money: dict, levels: dict) -> list
         if day is None or end > day:
             out.append(f)
             continue
-        step = money[accn] / levels[end] if accn in money and end in levels else None
+        (chain, level), (of, then) = money[accn], levels.get(end, (None, 1.0))
+        step = level / then if chain == of else None
         if end == day and (step is None or step <= LATER_MONEY):
             own.setdefault((f.get("start"), end), []).append({**f, "rate_day": day})
         elif step and isinstance(f.get("val"), (int, float)):
@@ -103,7 +105,7 @@ def _own_years(items: list[dict], days: dict, money: dict, levels: dict) -> list
             own[span] = later_facts[:1]
         elif newest and any(abs((f.get("val") or 0) * k / newest - 1) <= SAME for f in held for k in (1e3, 1e-3)):
             own[span] = later_facts[-1:]
-    return out + [f for facts in own.values() for f in facts]
+    return [f for f in out if (f.get("start"), f.get("end") or "") not in own] + [f for facts in own.values() for f in facts]
 
 
 def own_reports(facts: dict) -> dict:

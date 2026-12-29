@@ -79,7 +79,7 @@ def _newest_read(cik: str) -> date | None:
 
 def _untyped(cik: str) -> Path | None:
     """The newest raw of ``cik`` when its Parquet was not typed from it: missing, written before the raw, or typed
-    under a missing, unreadable or older ``extract_version`` sidecar, or before a 20-F on disk now (#2174)."""
+    under a missing, unreadable or other ``extract_version`` sidecar, or before a 20-F on disk now (#2174)."""
     raws = _raws(cik)
     if not raws:
         return None
@@ -92,7 +92,7 @@ def _untyped(cik: str) -> Path | None:
         version = int((folder / "extract_version").read_text(encoding="utf-8").strip())
     except (OSError, ValueError):
         return raws[-1]
-    if version < sec_edgar.EXTRACT_VERSION:
+    if version != sec_edgar.EXTRACT_VERSION:        # a newer one too: the code went back (#3141)
         return raws[-1]
     return raws[-1] if sorted(own_xbrl.reports(cik)) != own_xbrl.read_sidecar(folder).get("reports", []) else None
 

@@ -13,7 +13,8 @@ MAY, DECEMBER = "2025-05-31", "2025-12-31"
 
 
 def _balances(end: str, accn: str, filed: str, form: str = "10-K", **values: float) -> list[tuple]:
-    return [(tag, fx._fact(v, end, accn, filed, form, "FY", 2025)) for tag, v in values.items()]
+    fp = "Q1" if form == "10-Q" else "FY"
+    return [(tag, fx._fact(v, end, accn, filed, form, fp, 2025)) for tag, v in values.items()]
 
 
 def _year(*more: list[tuple]) -> dict[tuple, float]:
@@ -70,5 +71,11 @@ def test_revenue_says_when_the_year_ended_not_the_number_of_lines():
 
 def test_the_moved_sheets_debt_is_not_the_smaller_total_of_a_later_report():
     # KalVista, 31 December 2025: 172 m on its own sheet, 139 m where the next 10-Q names one line of it.
-    part = _balances(DECEMBER, "Q26", "2026-05-05", "10-Q", SeniorNotes=60)
+    part = _balances(DECEMBER, "Q26", "2026-05-05", "10-Q", Assets=700, SeniorNotes=60)
+    assert _year(OWN, part)["total_debt", "quarterly", date(2025, 12, 31)] == 60
     assert _year(OWN, MOVED, part)["total_debt", "quarterly", date(2025, 12, 31)] == 95
+
+
+def test_a_balance_of_an_impossible_day_beside_a_moved_year_end_is_no_error():
+    got = _year(OWN, MOVED, _balances("2025-02-30", "Q25", "2025-05-05", "10-Q", Assets=1))
+    assert got["total_assets", "annual", date(2025, 5, 31)] == 500
