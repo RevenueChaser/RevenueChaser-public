@@ -1006,7 +1006,7 @@ def upsert_partition(rows: list[dict], schema: list[tuple[str, str]], key: list[
             source = f"SELECT {cols}, 0 AS _again FROM {old} UNION ALL BY NAME " + source
         keys = ", ".join(f'"{k}"' for k in key)
         select = (f"SELECT {cols} FROM ({source}) QUALIFY row_number() OVER "
-                  f"(PARTITION BY {keys} ORDER BY fetched_at DESC, _again DESC) = 1 ORDER BY {keys}")
+                  f"(PARTITION BY {keys} ORDER BY fetched_at DESC, _again) = 1 ORDER BY {keys}")
         return write_parquet(con, select, final)
     finally:
         con.close()

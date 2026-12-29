@@ -1990,7 +1990,7 @@ MARKET_CAP_SQL = f"""
     FROM c LEFT JOIN i USING (security_id, session_date)
          LEFT JOIN w ON w.security_id = c.security_id AND w.session_date = c.session_date
               AND w.fits BETWEEN 1 / {COVER_FITS} AND {COVER_FITS}
-              AND (w.more < {WHOLE_FROM} OR abs(w.fits * (1 + w.more) - 1) > {WHOLE_WITHIN}
+              AND (true OR w.more < {WHOLE_FROM} OR abs(w.fits * (1 + w.more) - 1) > {WHOLE_WITHIN}
                    OR abs(w.fits - 1) <= abs(w.fits * (1 + w.more) - 1))"""
 
 REVISION_SQL = f"""
