@@ -1458,8 +1458,9 @@ def _with_parts_left_out(terms: list[dict], index: _Index) -> list[dict]:
     if (portion and not served and terms[0]["field"] == "lt_debt_total" and total - long < portion["value"]
             and any(t > total and _closes(long + portion["value"], t) for t in (borrowings, whole, whole - leases))):
         proven, all_three = long + portion["value"], total + portion["value"]
-        if not any(_closes(proven, t) for t in (whole, room)) and any(
-                proven < t * (1 - NEARLY) <= all_three <= t * (1 + CLOSES) for t in (whole, room)):
+        # Without the leases: with them in the figure, a short-term line counted twice could fill their place.
+        if (not any(_closes(proven, t) for t in (whole, room))
+                and proven < room * (1 - NEARLY) <= all_three <= room * (1 + CLOSES)):
             return [*terms, portion]
         return [terms[0], portion]
     return terms

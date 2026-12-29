@@ -179,6 +179,8 @@ def test_ifrs_debt_lines_left_out_are_added_when_the_filers_figures_prove_them(l
     # GSK 2018 and DEO June 2025: Borrowings is net of cash, the two lines are the debt.
     ({LOANS: 20_271, SHORT: 5_793, "Borrowings": 21_621, FINANCING: 25_902}, 26_064),
     ({LOANS: 20_820, SHORT: 2_928, "Borrowings": 21_854, LEASES: 653, FINANCING: 24_054}, 23_748),
+    # ChipMOS with 2,000 of leases in a figure of 15,600: a portion counted twice (15,471) would fill their place.
+    ({LOANS: 9_870, SHORT: 2_706, PORTION: 2_895, "Borrowings": 12_765, LEASES: 2_000, FINANCING: 15_600}, 12_765),
     # BRF 2024: the short-term line is the current portion.
     ({LOANS: 19_510, SHORT: 1_230, PORTION: 1_230, "Borrowings": 20_740}, 20_740),
     # The two lines are Borrowings already; a portion of 8 is inside the tolerance and proves nothing.

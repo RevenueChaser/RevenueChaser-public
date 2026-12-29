@@ -1,0 +1,133 @@
+"""#2973: a quarter calculated from two cumulative figures takes both from one basis when only one of them was restated.
+
+The figures are the SEC's companyfacts of 26 and 28 Dec 2026, in millions: Kontoor (KTB), Fortive (FTV) and Harmonic
+(HLIT) revenue, Box (BOX) capital expenditure, Republic Airways (RJET), Pelthos (PTHS), Americas Gold (USAS) and
+American Resources (AREC), SkyAI. The amended report, the small correction and the 3,700 m are invented.
+"""
+from __future__ import annotations
+
+import pytest
+
+from revenuechaser.core.providers import sec_edgar as se
+
+REVENUE = "RevenueFromContractWithCustomerExcludingAssessedTax"
+CAPEX = "PaymentsToAcquirePropertyPlantAndEquipment"
+
+
+def _quarters(start: str, *facts, concept: str = REVENUE, field: str = "revenue") -> dict:
+    """``{period end: value}`` of the quarters read from ``(end, value, filed, form)`` cumulative facts of one year; a
+    fifth item is another start."""
+    rows = [{"start": more[0] if more else start, "end": end, "val": val, "filed": filed, "form": form,
+             "fp": "FY" if form.startswith("10-K") else "Q3", "accn": filed} for end, val, filed, form, *more in facts]
+    body = {"facts": {"us-gaap": {concept: {"units": {"USD": rows}}}}}
+    return {r["period"]: r[field] for r in se.extract_quarterly(body)}
+
+
+KTB = [("2025-09-27", 2134.375, "2025-11-03", "10-Q"), ("2026-01-03", 3152.456, "2026-03-04", "10-K")]
+KTB_RESTATED = ("2025-09-27", 1582.105, "2026-11-05", "10-Q")
+FTV = [("2024-09-27", 4611.5, "2024-10-30", "10-Q"), ("2024-09-27", 3008.1, "2025-10-29", "10-Q")]
+
+
+def test_nine_months_restated_after_the_year_was_filed():
+    served = _quarters("2024-12-29", *KTB, KTB_RESTATED)
+    assert served["2026-01-03"] == pytest.approx(1018.081)                       # not 3,152.5 - 1,582.1 = 1,570.4
+    assert served == _quarters("2024-12-29", *KTB)                               # as it was before the restatement
+
+
+def test_the_longer_figure_restated_after_the_shorter_one_was_last_filed():
+    # Fortive's nine months of 2024 without Ralliant, beside six months that still hold it.
+    served = _quarters("2024-01-01",
+                       ("2024-06-28", 3076.9, "2024-07-24", "10-Q"), ("2024-06-28", 3076.9, "2025-07-30", "10-Q"), *FTV)
+    assert served["2024-09-27"] == pytest.approx(1534.6)                         # as Fortive reported it; not -68.8
+
+
+def test_the_newest_two_stay_where_they_belong_together():
+    both = _quarters("2024-01-01", *FTV,
+                     ("2024-12-31", 6231.8, "2025-02-25", "10-K"), ("2024-12-31", 4080.9, "2026-02-25", "10-K"))
+    assert both["2024-12-31"] == pytest.approx(1072.8)                          # Fortive restated both; it reports this
+    small = _quarters("2024-12-29", *KTB, ("2025-09-27", 2142.0, "2026-11-05", "10-Q"))
+    assert small["2026-01-03"] == pytest.approx(3152.456 - 2142.0)               # 0.4 %: a correction, no other basis
+    amended = _quarters("2024-12-29", *KTB, ("2025-09-27", 2034.375, "2026-04-05", "10-Q/A"))
+    assert amended["2026-01-03"] == pytest.approx(3152.456 - 2034.375)           # the nine months themselves were wrong
+    slip = _quarters("2024-12-29", KTB[0], KTB[1], ("2026-01-03", 4000.0, "2026-04-28", "10-K/A"),
+                     ("2026-01-03", 3152.456, "2027-03-04", "10-K"))
+    assert slip["2026-01-03"] == pytest.approx(1018.081)                         # given wrong once, then as before
+    # The control: the same shapes with a restatement by a later year's report do step back.
+    later = _quarters("2024-12-29", *KTB, ("2025-09-27", 2034.375, "2026-11-05", "10-Q"))
+    assert later["2026-01-03"] == pytest.approx(1018.081)
+
+
+def test_a_year_that_stood_on_the_new_basis_from_the_start_keeps_the_restated_nine_months():
+    # Harmonic's 10-K for 2025 leaves its video business out of 2025 and 2024; the nine months follow in the next 10-Q.
+    before, after = (("2024-12-31", 678.722, "2025-02-14", "10-K", "2024-01-01"),
+                     ("2024-12-31", 488.2, "2026-02-24", "10-K", "2024-01-01"))
+    hlit = [("2025-09-26", 413.544, "2025-11-04", "10-Q"), ("2025-12-31", 360.523, "2026-02-24", "10-K"),
+            ("2025-09-26", 262.288, "2026-11-06", "10-Q")]
+    assert _quarters("2025-01-01", *hlit, before, after)["2025-12-31"] == pytest.approx(98.235)      # not -53.0
+    # The control: without that sign, and where the 10-K repeats the year before as it was, the quarter steps back.
+    same = ("2024-12-31", 678.722, "2026-02-24", "10-K", "2024-01-01")
+    ktb = _quarters("2024-12-29", *KTB, KTB_RESTATED, ("2024-12-28", 2607.6, "2025-02-25", "10-K", "2023-12-31"),
+                    ("2024-12-28", 2607.6, "2026-03-04", "10-K", "2023-12-31"))
+    assert ktb["2026-01-03"] == pytest.approx(1018.081)
+    # Its revenue shows it without that sign too: the quarter before the restatement would be below zero.
+    assert _quarters("2025-01-01", *hlit, before, same)["2025-12-31"] == pytest.approx(98.235)
+
+
+def test_a_quarter_the_filer_reports_is_never_calculated():
+    reported = ("2026-01-03", 1000.0, "2026-03-04", "10-K", "2025-09-28")
+    assert _quarters("2024-12-29", *KTB, KTB_RESTATED, reported)["2026-01-03"] == 1000.0
+    assert _quarters("2024-12-29", *KTB, KTB_RESTATED)["2026-01-03"] == pytest.approx(1018.081)
+
+
+def test_a_cash_flow_line_steps_back_as_well():
+    served = _quarters("2025-02-01",
+                       ("2025-10-31", 4.152, "2025-12-03", "10-Q"), ("2026-01-31", 6.074, "2026-03-09", "10-K"),
+                       ("2025-10-31", 3.9, "2026-12-02", "10-Q"), concept=CAPEX, field="capex")
+    assert served["2026-01-31"] == pytest.approx(1.922)
+
+
+def _reverse_merger(tag: str, *facts) -> dict:
+    """Republic Airways: its first yearly report after the merger is Republic's, the nine months before it Mesa's."""
+    return {tag: {"units": {"USD": [
+        {"start": "2025-01-01", "end": end, "val": val, "filed": filed, "form": form, "accn": filed,
+         "fp": "FY" if form == "10-K" else "Q3"} for end, val, filed, form in facts]}}}
+
+
+def test_a_merger_that_puts_another_company_into_the_year_keeps_the_newest_two():
+    revenue = _reverse_merger(REVENUE, ("2025-09-30", 278.206, "2025-11-21", "10-Q"),
+                              ("2025-12-31", 1346.4, "2026-03-19", "10-K"), ("2025-09-30", 968.6, "2026-10-30", "10-Q"))
+    profit = _reverse_merger("NetIncomeLoss", ("2025-09-30", -51.898, "2025-11-21", "10-Q"),
+                             ("2025-12-31", 76.2, "2026-03-19", "10-K"), ("2025-09-30", 71.2, "2026-10-30", "10-Q"))
+    both = {r["period"]: r for r in se.extract_quarterly({"facts": {"us-gaap": {**revenue, **profit}}})}["2025-12-31"]
+    assert both["revenue"] == pytest.approx(377.8)                               # not 1,346.4 - 278.2 = 1,068.2
+    assert both["net_income"] == pytest.approx(5.0)                              # its revenue shows it; not 128.1
+    # The control: a profit alone has no pace, so without that revenue it steps back like any other line.
+    alone = {r["period"]: r for r in se.extract_quarterly({"facts": {"us-gaap": profit}})}["2025-12-31"]
+    assert alone["net_income"] == pytest.approx(128.098)
+
+
+def test_a_quarter_out_of_all_proportion_is_no_step_back():
+    # Pelthos tagged 0.294 m of its first 7.406 m of sales with this tag, and all of them a year later.
+    pths = _quarters("2025-01-01", ("2025-09-30", 0.294, "2025-11-13", "10-Q"),
+                     ("2025-12-31", 16.795, "2026-03-19", "10-K"),
+                     ("2025-09-30", 7.406, "2026-11-12", "10-Q"))
+    assert pths["2025-12-31"] == pytest.approx(9.389)                            # not 16.501
+    arec = _quarters("2025-01-01", ("2025-09-30", 0.045349, "2025-11-17", "10-Q"),
+                     ("2025-12-31", 0.0, "2026-05-20", "10-K"),
+                     ("2025-09-30", 0.0, "2026-12-23", "10-Q"))
+    assert arec["2025-12-31"] == 0.0                                             # a year without sales, not below zero
+    sky = _quarters("2025-01-01", ("2025-09-30", 0.306344, "2025-11-14", "10-Q"),
+                    ("2025-12-31", 0.20412, "2026-03-31", "10-K"), ("2025-09-30", 0.20412, "2026-11-06", "10-Q"))
+    assert sky["2025-12-31"] == 0.0                                              # a quarter without sales, not -0.1
+    # The control: a last quarter of 2.2 times the others is only a good one.
+    good = _quarters("2024-12-29", *KTB[:1], ("2026-01-03", 3700.0, "2026-03-04", "10-K"), KTB_RESTATED)
+    assert good["2026-01-03"] == pytest.approx(3700.0 - 2134.375)
+
+
+def test_a_turned_sign_is_no_new_basis():
+    # Americas Gold gave its capital spending of 2024 below zero, and above zero a year later.
+    usas = _quarters("2024-01-01", ("2024-09-30", 13.575, "2024-11-12", "10-Q"),
+                     ("2024-12-31", -18.85, "2025-03-27", "10-K"),
+                     ("2024-12-31", 18.85, "2026-03-30", "10-K"), concept=CAPEX, field="capex")
+    assert usas["2024-12-31"] == pytest.approx(5.275)                            # not -32.4
+    assert _quarters("2024-12-29", *KTB, KTB_RESTATED)["2026-01-03"] == pytest.approx(1018.081)
