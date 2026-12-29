@@ -488,14 +488,16 @@ def test_a_line_some_times_off_its_price_is_corrected_where_the_filer_shows_the_
     assert "3 holdings 3 to 300 times from the 13F's own price" in row["note"]
 
 
-def _msft_lines(http_mock, june: dict, sept: dict):
+def _msft_lines(http_mock, june: dict, sept: dict, second: dict | None = None):
     """Serve two quarters in which filer ``i`` writes the MSFT line ``(value, shares)`` of ``june`` and of ``sept``, beside
-    five other names; then September's ``(shares, value)`` of MSFT and the lines that were corrected."""
+    five other names, and in September that of ``second`` too; then September's ``(shares, value)`` of MSFT and the lines
+    that were corrected."""
     ox.make_spine()
     e = ox.Edgar()
     for n, (day, period, lines) in enumerate([("2026-08-10", "06-30-2026", june), ("2026-10-27", "09-30-2026", sept)]):
         e.add_day(day, [_f(f"00020000{i:02d}-26-{20 * n + i:06d}", 2000000 + i, day,
-                           [_h("ISSUER 594918104", "594918104", *line), *_book()[1:]], period=period)
+                           [*(_h("ISSUER 594918104", "594918104", *x) for x in (line, (n and second or {}).get(i)) if x),
+                            *_book()[1:]], period=period)
                         for i, line in lines.items()])
     e.install(http_mock)
     for day in ("2026-08-10", "2026-10-27"):
@@ -530,6 +532,16 @@ def test_a_count_from_before_the_split_is_read_on_todays_share_basis(monkeypatch
         (8_000.0, 8 * 420_000.0), {("share_row_replaced", "2000007")})
 
 
+def test_a_count_over_a_split_that_both_columns_fit_corrects_nothing(monkeypatch, http_mock):
+    """#3171, the fresh read of PR #3280: 7 held 100 before the 10 for 1 split, 1,000 of today's. It writes 900 at the right
+    value and 250 at the value of 25: 1,150 as filed and 925 at the price both fit, so nothing says the 250 are wrong."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    assert _msft_lines(http_mock, dict.fromkeys(range(1, 9), (400_000, 100)),
+                       {**dict.fromkeys(range(1, 9), (420_000, 1_000)), 7: (378_000, 900)}, {7: (10_500, 250)}) == (
+        (8_150.0, 7 * 420_000.0 + 388_500), set())
+
+
 def test_a_quarter_over_a_split_does_not_overrule_one_at_a_steady_price(monkeypatch, http_mock):
     """#3171, live Moneta's NVDA, 2024 Q1: a holder that trades fits the quarter beside the split and not the one over it.
     MSFT split 10 for 1 between June and September. 7 writes 1,000 in June at the value of 100, held 100 in March and,
@@ -559,9 +571,10 @@ def test_a_quarter_over_a_split_does_not_overrule_one_at_a_steady_price(monkeypa
 @pytest.mark.parametrize("price, bought, before", [
     (205, 350, {1: 100, 2: 100, 3: 100, 6: 100}),     # 2 and 6 of three holders bought; with 3 itself it were three of four
     (400, 500, {1: 500, 2: 100, 3: 100, 6: 100, 7: 100}),        # three of four bought, at a price that did not move
-], ids=["two of three, and the line in doubt has no vote", "the price bears no split out"])
+    (400, 150, {1: 100, 2: 100, 3: 100, 6: 100, 7: 100}),        # all four bought half more, at a price that did not move
+], ids=["two of three, and the line in doubt has no vote", "the price bears no split out", "half more at the same price"])
 def test_holders_who_bought_more_are_no_split(monkeypatch, http_mock, price, bought, before):
-    """#3171, Gemini's read of PR #3280: 3 held 100 MSFT at $400 and writes what the others bought at the value of 60. Its
+    """#3171, Gemini's read of PR #3280: 3 held 100 MSFT at $400 and writes what the others bought at the value of 45. Its
     100 is near neither, so the line stays as filed; read as a split, its count was right and its VALUE went up."""
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
@@ -570,8 +583,8 @@ def test_holders_who_bought_more_are_no_split(monkeypatch, http_mock, price, bou
         now[1] = 100
     held = sum(now.values())
     assert _msft_lines(http_mock, {i: (400 * n, n) for i, n in before.items()},
-                       {**{i: (price * n, n) for i, n in now.items()}, 3: (price * 60, bought)}) == (
-        (held + bought, (held + 60) * price), set())
+                       {**{i: (price * n, n) for i, n in now.items()}, 3: (price * 45, bought)}) == (
+        (held + bought, (held + 45) * price), set())
 
 
 def test_a_price_that_only_rose_is_no_split(monkeypatch, http_mock):

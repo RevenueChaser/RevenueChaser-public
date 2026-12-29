@@ -189,13 +189,15 @@ def test_a_canadian_line_that_is_the_only_owner_names_its_cusip(store):
         ("VAYC", "compustat/owner")]
 
 
-@pytest.mark.parametrize("line, ticker", [("01C", "VAYT"), ("01W", "VAYT"), ("02C", None)])
-def test_a_companys_own_canadian_line_does_not_refuse_its_listed_name(store, line, ticker):
+@pytest.mark.parametrize("line, share, ticker", [("01C", "01", "VAYT"), ("01W", "01", "VAYT"), ("02C", "01", None),
+                                                 ("01C", None, None)])
+def test_a_companys_own_canadian_line_does_not_refuse_its_listed_name(store, line, share, ticker):
     """#3171: the spine holds the CUSIP under 888001/01 and Compustat gives it to that share's line 01C or 01W alone. The
-    line of another share of the company (02C) is another security, so the name stays refused."""
+    line of another share of the company (02C) is another security, so the name stays refused; so does it where the spine
+    does not say which share it holds."""
     _owned_by_vayl(NOBODY, (line,))
     with duckdb.connect(str(serving.live_path("spine"))) as con:
-        con.execute("INSERT INTO security (ticker, gvkey, iid, cusip) VALUES ('VAYT', '888001', '01', ?)", [NOBODY])
+        con.execute("INSERT INTO security (ticker, gvkey, iid, cusip) VALUES ('VAYT', '888001', ?, ?)", [share, NOBODY])
     _serve()
     assert _served("SELECT DISTINCT ticker, map_source FROM sec13f_cusip_map WHERE cusip = ?", NOBODY) == [
         (ticker, "spine/security" if ticker else "refused")]
