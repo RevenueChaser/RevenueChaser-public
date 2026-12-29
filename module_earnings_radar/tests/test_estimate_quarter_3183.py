@@ -118,13 +118,13 @@ def test_the_calendars_row_says_which_report_it_is(ask):  # noqa: F811
     assert (event["cik"], event["awaited_period"]) == ("1", PERIOD)
 
 
-@pytest.mark.parametrize("newer_first", [True, False])
-def test_a_period_the_calendar_corrected_is_the_newer_one(ask, newer_first):  # noqa: F811
-    """PKE: two snapshots of Alpha Vantage name the same day with two period ends. Finnhub's row, which names none, takes the newer."""
+def test_a_period_the_calendar_corrected_is_the_newer_one(ask):  # noqa: F811
+    """PKE: two snapshots of Alpha Vantage name the same day with two period ends. Finnhub's row, which names none, takes the newer,
+    in whichever order the store gives them."""
     old, new = _row(MON, stamp=OLD, period=PERIOD), _row(MON, period=date(2026, 11, 30))
-    rows = [new, old] if newer_first else [old, new]
-    (_, item), = ask([_row(MON, source=FINNHUB), *rows])
-    assert (item["source"], item["awaited_period"]) == ("Finnhub", date(2026, 11, 30))
+    for rows in ([new, old], [old, new]):
+        (_, item), = ask([_row(MON, source=FINNHUB), *rows])
+        assert (item["source"], item["awaited_period"]) == ("Finnhub", date(2026, 11, 30))
 
 
 @pytest.mark.parametrize("listed", [[_row(MON, source=FINNHUB), _row(MON, period=date(2026, 11, 30))], [_row(MON, period=date(2026, 11, 30))]])
