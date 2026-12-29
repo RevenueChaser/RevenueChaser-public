@@ -295,7 +295,7 @@ def cover_facts(xml: bytes) -> dict:
         if not _dei(el.tag) or (el.get("{http://www.w3.org/2001/XMLSchema-instance}nil") == "true"):
             continue
         name, text, ref = _local(el.tag), (el.text or "").strip(), el.get("contextRef")
-        own, member = member_of(ref, () if name in ("TradingSymbol", "Security12bTitle") else ())
+        own, member = member_of(ref, (EXCHANGE_AXIS,) if name in ("TradingSymbol", "Security12bTitle") else ())
         if not own:
             continue
         if name == "DocumentType":
@@ -365,7 +365,7 @@ def class_claims(facts: dict, cik: str = "") -> dict[str, dict]:
     lead = max(listed, key=shares.get)
     for m in rest:
         key = (cik, _letter(m) or m)
-        if key in ():
+        if key in VOTES_ONLY:
             continue
         if key in READ:
             out[m].update(per_share=READ[key][2] if len(READ[key]) > 2 else 1.0, proof="read", partner=READ[key][1])
@@ -402,7 +402,7 @@ def class_claims(facts: dict, cik: str = "") -> dict[str, dict]:
 
     basic, shown = counted(diluted=False)
     company = basic if shown else set()
-    units, shown = counted(True)
+    units, shown = counted(True, frozenset(company))
     proof = {m: "total" for m in company | (units if shown else set())}
     others = set(rest) - set(proof)
     if others and not (shown and units):
@@ -414,7 +414,7 @@ def class_claims(facts: dict, cik: str = "") -> dict[str, dict]:
             proof.update(dict.fromkeys(others, "owned"))
     for m, why in proof.items():
         if out[m]["per_share"] is None:
-            out[m].update(per_share=1.0, proof=why, partner=False)
+            out[m].update(per_share=1.0, proof=why, partner=m not in basic)
     return out
 
 
