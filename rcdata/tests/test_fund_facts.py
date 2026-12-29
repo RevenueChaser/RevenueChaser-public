@@ -792,8 +792,9 @@ def test_a_partition_without_its_extract_version_sidecar_is_untyped(cf_paths):
     assert not sidecar.exists() and companyfacts._untyped("789019") == raw
 
 
-def test_a_partition_typed_under_an_older_extract_version_is_untyped_and_the_current_one_is_not(cf_paths):
-    raw, sidecar = _newer_parquet(str(sec_edgar.EXTRACT_VERSION - 1))
+@pytest.mark.parametrize("other", [-1, 1])      # a newer one: the code went back to an older version
+def test_a_partition_typed_under_another_extract_version_is_untyped_and_the_current_one_is_not(cf_paths, other):
+    raw, sidecar = _newer_parquet(str(sec_edgar.EXTRACT_VERSION + other))
     assert sidecar.exists() and companyfacts._untyped("789019") == raw
     sidecar.write_text(str(sec_edgar.EXTRACT_VERSION), encoding="utf-8")
     assert companyfacts._untyped("789019") is None

@@ -92,7 +92,9 @@ def unnamed_share(revenue: dict, cost: dict | None, index) -> float | None:
     one_off = (max(impaired + largest(RESTRUCTURING), largest(RESTRUCTURING_AND_IMPAIRMENT))
                + sum(largest(group) for group in OTHER_ONE_OFF))
     overhead = max(tag(OVERHEAD) or 0.0, (tag(GENERAL) or 0.0) + largest(SELLING))
-    if not overhead and abs(cost["value"] + (tag(ALL_OVERHEAD) or 0.0) - min(totals)) <= CLOSES * abs(min(totals)):
+    # Not where that line is the total itself: any cost beside it would close, 4 as well as 4,000.
+    without = (tag(ALL_OVERHEAD) or 0.0) - min(totals)
+    if not overhead and abs(cost["value"] + without) <= CLOSES * abs(min(totals)) < abs(without):
         return 0.0
     credit_losses = largest(CREDIT_LOSSES)
     named = (cost["value"] + overhead + largest(RESEARCH) + interest
