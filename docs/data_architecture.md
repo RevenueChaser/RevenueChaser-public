@@ -2301,7 +2301,7 @@ The sixth serving kind (build plan PR 18): SPX and the option watch list (D2), t
 name, and the earnings set of the evening. Built by the same builder, swapped the same way, read only through
 `rcdata.read`. The tables (`rcdata/build/options/tables.py`; every one carries the provenance `source`,
 `source_as_of`, `fetched_at`, `run_id`, `observed`, and the per-strike, per-expiry and print tables a `set_name`,
-`list` or `earnings`, that is part of their key):
+`list` or `earnings`, and `big` in the print table, that is part of their key):
 
 | Table | Key | Holds |
 |---|---|---|
@@ -2427,10 +2427,11 @@ stay served:
   else ThetaData's `underlying_price`. History from 2016 by `backfill` (seeded from the 14 Dec 2026 pull). Parquet
   `thetadata_vix_chain` and `vix_chain_expiry_strike` (the SPX table's columns) under `parquet/thetadata/vix_chain/`;
   `vix_chain_expiry_strike` is served (options 8). The rule is the module doc of `rcdata/build/options/thetadata_vix_chain.py`.
-- `thetadata/option_trades` (#2018, plan v3.2 step 4b): from 17:20 New York on session D, every option trade of SPX,
+- `thetadata/option_trades` (#2018, plan v3.2 step 4b): from 06:00 New York the day after session D, every option trade of SPX,
   the option watch list and the names reporting in the next 28 days, with the bid and ask at the trade: one
-  `trade_quote` call a root (about 280), midnight to 17:15. It waits for `thetadata/option_chain`'s list of the session; what is
-  missing at midnight is asked from 06:00 New York the next day on. The raw answers under
+  `trade_quote` call a root (about 280), midnight to 17:15. It waits for `thetadata/option_chain`'s list of the session.
+  Not the same evening: for the current day the Terminal gives quotes that may be from after the trade
+  (an answer with such quotes is not kept), so a session is served one build later than the evening chain's. The raw answers under
   `raw/thetadata/option_trades/<D>/` are the only copy of the whole tape; Parquet `option_print` and
   `option_flow_daily` under `parquet/thetadata/option_trades/`. The rule is the module doc of
   `rcdata/build/options/thetadata_option_trades.py`.
@@ -2502,7 +2503,7 @@ stay served:
 
 The first week's raw size per list name is in each `uw/option_list` check note ("raw N KB a name"), the plan's F5
 measure. Read through `rcdata.read`: `option_chain`, `option_strikes`, `option_expiries`, `option_daily`,
-`option_prints`, `iv_history`, `option_screener`, `earnings_options`, `earnings_tape`, `far_contracts`, `far_contract_sessions`, `far_prints`; a row of the earnings set carries
+`option_prints`, `option_flow`, `iv_history`, `option_screener`, `earnings_options`, `earnings_tape`, `far_contracts`, `far_contract_sessions`, `far_prints`; a row of the earnings set carries
 `uw/option_screener`'s status, an IBKR row of `iv_daily` `ibkr/iv_history`'s.
 
 **The cards' earnings date (G6).** The next earnings date on the Asymmetric Growth, Fundamentals and Swing cards and

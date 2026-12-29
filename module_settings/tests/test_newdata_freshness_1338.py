@@ -36,7 +36,8 @@ def test_the_two_tables_derived_from_the_bars_name_the_source_that_serves_them()
 
 def test_only_the_named_datasets_are_judged_by_a_publication_window():
     assert screen.lag_needs() == {"finra/short_interest": "ownership.short_interest", "sec/ftd": "ownership.ftd",
-                                  "yfinance/estimates": "fundamentals.estimates"}
+                                  "yfinance/estimates": "fundamentals.estimates",
+                                  "thetadata/option_trades": "options.flow"}
     for dataset, need in screen.lag_needs().items():
         assert need in catalog.NEEDS, f"{dataset}: {need} is not a need"
         assert newdata.LAG_NEED[dataset] == need, "the screen owns the map; newdata reads it"

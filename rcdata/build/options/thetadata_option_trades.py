@@ -1,5 +1,5 @@
-"""``thetadata/option_trades``: every evening, every option trade of SPX and the served names with the bid and ask at
-the trade, from the local ThetaData Terminal (ThetaData plan v3.2 step 4b, #2018).
+"""``thetadata/option_trades``: every morning, the last session's every option trade of SPX and the served names with
+the bid and ask at the trade, from the local ThetaData Terminal (ThetaData plan v3.2 step 4b, #2018).
 
 **Names** (avo's D3a, "A"): SPX (roots SPX and SPXW), the option watch list, and the names with a report from the
 session to 28 days after it; the first pass writes them down, and later passes of the session ask those. The 30 days
@@ -11,10 +11,12 @@ time of the end-of-day report: the default window ends at 16:00 and leaves out t
 index option's evening session, from 20:15, counts for the next day (so SPX lacks the evening before: 1.2 % of SPXW's
 volume on 23 Dec 2026). An answer refused as too large (570) is asked again in halves of the window. A 472 is a name
 that did not trade only where the evening chain's end-of-day report shows no volume either; else, and always for SPX, it
-is no answer yet. Asked from 17:20 New York on the session to midnight, and what is still missing from 06:00 the next
-day on: just after midnight the Terminal may answer 472 for the day before, so an answer that comes after midnight is
-thrown away. A session is typed once every root answered; a few that failed on every pass until the next session's
-evening are given up and named in a build issue, but only when the Terminal answers for another root of that session.
+is no answer yet. Asked from 06:00 New York the day after: for the current day the Terminal ignores ``exclusive`` and
+gives a quote of the trade's own millisecond, which may be from after the trade (28 Dec 2026, the first five minutes of
+KO, AMD, AAPL, SPY and SPXW: asked again the next morning, 3 to 12 % of the trades changed side), and just after
+midnight it may answer 472 for the day before. A session is typed once every root answered; from the next session's
+evening on, a few that fail once more are given up and named in a build issue, but only when the Terminal answers for
+another root of that session. A name with a root given up gets no rows for the session, not a part of them.
 
 **Raw** is the only copy of every trade asked: ``raw/thetadata/option_trades/<D>/<ROOT>.csv.gz``. Parquet, both served:
 
@@ -27,13 +29,14 @@ evening are given up and named in a build issue, but only when the Terminal answ
 **Side**: the side of the midpoint the price is on, ``core.option_prints.print_side``'s rule. It is not Unusual Whales'
 label: on three report days the two gave the same Earnings Radar lean in 125 of 164 reports (#2319).
 **Cancelled**: a cancel record (conditions 40 to 44) names no trade, so it takes out the latest earlier trade of its
-contract, price and size. The end-of-day report's volume keeps such trades in, so a name with many cancels (SPX: 2.4 %
+contract, price and size that no cancel has taken yet; one without such a trade takes out nothing. The end-of-day report's volume keeps such trades in, so a name with many cancels (SPX: 2.4 %
 of the root's volume on 23 Dec 2026) stands under it. **Sweeps are not marked**: condition 95 alone does not give Unusual Whales' sweep volume (SD06).
 
 Terms: individual use (F38); no ThetaData row in this public repository.
 """
 from __future__ import annotations
 
+import io
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -62,12 +65,13 @@ PATH = "option/history/trade_quote"
 INDEX_ROOTS = {"SPX": "SPX", "SPXW": "SPX"}
 KEPT = 50                               # as UW's flow-recent kept
 SMALL_SIZE = 10                         # contracts: the small-lot cut of Earnings Radar's R8 and R5
-RESUME_FROM = dtime(6, 0)               # New York, the day after
+ASK_FROM = dtime(6, 0)                  # New York, the day after
 DAY_END_MS = (17 * 60 + 15) * 60_000        # 17:15 New York; an index option's evening session counts for the next day
 SPLIT_MIN_MS = 15 * 60 * 1000           # a window this short that is still too large fails
 #: At most this many roots that never answered are given up (``given_up_from``); more keep the session open.
 UNANSWERED_MAX = chain.GREEKS_NO_DATA_MAX
 UNANSWERED = far.ISSUE
+LOOK_BACK = 5                           # sessions
 VOLUME_SHARE_MIN = 0.99
 
 
@@ -93,10 +97,8 @@ def typed_path(session: date) -> Path:
     return session_root(session) / "typed.json.gz"
 
 
-def may_ask(session: date, now: datetime | None = None) -> bool:
-    now = now or calendar.now_ny()
-    return chain.evening_open(session, now) or (
-        now >= datetime.combine(session + timedelta(days=1), RESUME_FROM, tzinfo=calendar.NY))
+def may_ask(session: date) -> bool:
+    return calendar.now_ny() >= datetime.combine(session + timedelta(days=1), ASK_FROM, tzinfo=calendar.NY)
 
 
 def given_up_from(session: date) -> datetime:
@@ -136,7 +138,22 @@ def ask(ctx: base.RunContext, root: str, session: date, start: int = 0, end: int
 
 
 def _has_trades(body: bytes) -> bool:
-    return bool(body.partition(b"\n")[2].strip())
+    lines = io.BytesIO(body)                       # shares the bytes: SPY's answer is 264 MB
+    return bool(lines.readline()) and any(line.strip() for line in lines)
+
+
+def same_day_quotes(body: bytes) -> bool:
+    """Whether the Terminal still took the session for its current day: quotes of the trade's own millisecond, which may
+    be from after it. None of 7.7 million trades of 23 Dec 2026 asked later had one, 20 to 47 % of those asked the same
+    day; 1 % is the line."""
+    trades = same = 0
+    lines = io.BytesIO(body)
+    lines.readline()                               # the header
+    for line in lines:
+        r = line.split(b",", 6)
+        if len(r) == 7:
+            trades, same = trades + 1, same + (r[4] == r[5])
+    return same > trades / 100
 
 
 def answers(ctx: base.RunContext, session: date) -> bool:
@@ -169,16 +186,29 @@ def _load(con: duckdb.DuckDBPyConnection, paths: list[Path]) -> None:
                    CAST(size AS BIGINT) AS size, CAST(price AS DECIMAL(18, 4)) AS price,
                    CAST(bid AS DECIMAL(18, 4)) AS bid, CAST(ask AS DECIMAL(18, 4)) AS ask
             FROM read_csv([{files}], header = true, all_varchar = true) WHERE symbol IS NOT NULL),
-        gone AS (
-            SELECT root, expiry, strike, cp, size, price, count(*) AS n, max(ts) AS last_ts
-            FROM p WHERE condition IN ({cancels}) GROUP BY ALL),
+        cancelled AS (SELECT DISTINCT root, expiry, strike, cp, size, price FROM p WHERE condition IN ({cancels})),
+        -- A stack: a trade puts one on it, a cancel takes the newest off (one that finds it empty takes nothing).
+        -- ``height`` is the stack after each record; a trade is gone when a later record finds it lower than the trade left it.
+        summed AS (
+            SELECT p.*, sum(CASE WHEN condition IN ({cancels}) THEN -1 ELSE 1 END) OVER up_to AS total
+            FROM p SEMI JOIN cancelled USING (root, expiry, strike, cp, size, price)
+            WINDOW up_to AS (PARTITION BY root, expiry, strike, cp, size, price ORDER BY ts, seq, condition
+                             ROWS UNBOUNDED PRECEDING)),
+        stacked AS (
+            SELECT *, total - least(0, min(total) OVER (PARTITION BY root, expiry, strike, cp, size, price
+                                                        ORDER BY ts, seq, condition ROWS UNBOUNDED PRECEDING)) AS height
+            FROM summed),
+        survivors AS (
+            SELECT * EXCLUDE (total, height) FROM stacked
+            QUALIFY condition NOT IN ({cancels}) AND coalesce(min(height) OVER (
+                PARTITION BY root, expiry, strike, cp, size, price ORDER BY ts, seq, condition
+                ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING) >= height, true)),
         kept AS (
-            SELECT p.* FROM p LEFT JOIN gone USING (root, expiry, strike, cp, size, price)
+            SELECT p.* FROM p ANTI JOIN cancelled USING (root, expiry, strike, cp, size, price)
             WHERE condition NOT IN ({cancels})
-            QUALIFY n IS NULL OR ts > last_ts OR row_number() OVER (
-                PARTITION BY root, expiry, strike, cp, size, price, ts <= last_ts ORDER BY ts DESC, seq DESC) > n)
+            UNION ALL BY NAME SELECT * FROM survivors)
         SELECT *, condition IN ({packages}) AS package, CAST(price * size * 100 AS DOUBLE) AS premium,
-               CASE WHEN bid >= 0 AND bid < ask THEN
+               CASE WHEN bid >= 0 AND bid < ask AND price IS NOT NULL THEN
                     CASE WHEN 2 * price > bid + ask THEN 'ask' WHEN 2 * price < bid + ask THEN 'bid' ELSE 'mid' END
                END AS side
         FROM kept""")
@@ -213,11 +243,23 @@ def print_rows(con: duckdb.DuckDBPyConnection, recent_set: str) -> list[dict]:
             when = ts.replace(tzinfo=calendar.NY).astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
             out.append({"set_name": set_name, "print_id": f"{symbol}-{ts:%H%M%S%f}-{seq}-{exchange}",
                         "executed_at": when, "option_symbol": symbol, "expiry": expiry, "strike": strike,
-                        "option_type": "call" if cp == "C" else "put", "price": float(price), "premium": premium,
+                        "option_type": "call" if cp == "C" else "put", "price": to_float(price), "premium": premium,
                         "nbbo_bid": to_float(bid), "nbbo_ask": to_float(ask_), "size": size, "exchange": exchange,
                         "upstream_condition_detail": str(condition), "canceled": False, "side": side,
                         "package": package})
     return out
+
+
+def _write(table: tables.Table, session: date, rows: list[dict]) -> Path:
+    """``session``'s partition with ``rows`` and nothing else: a session typed again keeps no print of the first time."""
+    cols = ", ".join(f'"{c}"' for c in table.columns)
+    con = base.scratch_con()
+    try:
+        base.rows_table(con, "new_rows", table.schema, rows)
+        return base.write_parquet(con, f"SELECT {cols} FROM new_rows ORDER BY {', '.join(table.key)}",
+                                  tables.partition_path(SOURCE, table.name, session))
+    finally:
+        con.close()
 
 
 # ── the dataset ──
@@ -228,15 +270,17 @@ class ThetaDataOptionTrades:
     providers = (PROVIDER,)
     tables = OWNED
     starts_by_hand = True
-    long_read = True                  # minutes of calls an evening: a pass stages it under its own fetch lock
+    long_read = True                  # minutes of calls a session: a pass stages it under its own fetch lock
 
     def default_as_of(self) -> date:
-        return calendar.latest_complete_session()
+        """The newest session that may be asked now (:func:`may_ask`)."""
+        day = (calendar.now_ny() - timedelta(hours=ASK_FROM.hour)).date()
+        return calendar.previous_trading_day(day - timedelta(days=1))
 
     # ── fetch ──
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         state, left, stop = self._state(ctx), [], None
-        for session in sorted({as_of, *self._days("plan")}, reverse=True):     # a stop on an old one costs no new one
+        for session in sorted({as_of, *self._days("plan"), *self._passed_over(as_of)}, reverse=True):     # a stop on an old one costs no new one
             if done_path(session).exists():
                 continue
             state["stopped"] = None
@@ -249,6 +293,8 @@ class ThetaDataOptionTrades:
             if stop:
                 break
         state["stopped"] = "; ".join(left) or None
+        if left:                              # the run's row shows the notes, a staged pass's too
+            ctx.notes.append(f"stopped: {state['stopped']}")
         if not done_path(as_of).exists():
             ctx.next_check_due = as_of.isoformat()
         ready = [done_path(d) for d in self._days("done") if not typed_path(d).exists()]
@@ -258,6 +304,16 @@ class ThetaDataOptionTrades:
 
     def _days(self, stem: str) -> list[date]:
         return sorted(date.fromisoformat(p.parent.name) for p in session_root(date.min).parent.glob(f"*/{stem}.json.gz"))
+
+    def _passed_over(self, as_of: date) -> list[date]:
+        """The ``LOOK_BACK`` sessions before ``as_of`` never asked although the evening chain has their list: its list came
+        late, or this dataset did not run that day. Only after this dataset's first session."""
+        own, out, day = self._days("plan"), [], as_of
+        for _ in range(LOOK_BACK):
+            day = calendar.previous_trading_day(day - timedelta(days=1))
+            if own and own[0] < day and not plan_path(day).exists() and chain.plan_path(day).exists():
+                out.append(day)
+        return out
 
     def _state(self, ctx: base.RunContext) -> dict:
         return ctx.pending.setdefault(NAME, {"stopped": None, "written": False, "calls": 0})
@@ -282,8 +338,7 @@ class ThetaDataOptionTrades:
         """Ask ``session``'s missing roots; done when every one answered (or few never did, see :func:`given_up_from`)."""
         state = self._state(ctx)
         if not may_ask(session):
-            state["stopped"] = (f"{session}: nothing asked before {chain.READ_FROM:%H:%M} or from midnight to "
-                                f"{RESUME_FROM:%H:%M} New York")
+            state["stopped"] = f"{session}: nothing asked before {ASK_FROM:%H:%M} New York the day after"
             return
         if not self._plan(session):
             state["stopped"] = f"{session}: waits for {chain.NAME}'s list of the session"
@@ -293,16 +348,14 @@ class ThetaDataOptionTrades:
         ctx.http                                                            # made once, before the workers
 
         def one(root: str) -> str | None:
-            if not may_ask(session):
-                return "the evening ended"
             try:
                 body = ask(ctx, root, session)
             except base.SourceError as e:          # ProviderStop is no SourceError: it stops the pass
                 return str(e)
-            if not may_ask(session):               # midnight passed while it was asked: a 472 may be no answer
-                return "the evening ended"
             if not _has_trades(body) and traded(session, root):
                 return chain.NO_ANSWER
+            if same_day_quotes(body):
+                return "the quotes are the same day's, not from before the trade"
             base.write_raw(answer_path(session, root), body)
             with lock:
                 state["calls"] += 1
@@ -316,7 +369,7 @@ class ThetaDataOptionTrades:
             if 0 < len(errors) <= UNANSWERED_MAX:
                 errors = thetadata.ask_again(ctx, one, errors)
             keep_open = errors and (len(errors) > UNANSWERED_MAX or calendar.now_ny() < given_up_from(session)
-                                    or not may_ask(session) or not answers(ctx, session))
+                                    or not answers(ctx, session))
         finally:
             ctx.count = count
         if keep_open:
@@ -343,13 +396,17 @@ class ThetaDataOptionTrades:
     # ── type ──
     def to_parquet_all(self, ctx: base.RunContext, raws: list[Path]) -> list[Path]:
         out: list[Path] = []
+        if base.raw_only():                   # nothing is written, so nothing may be marked as typed
+            return out
         for session in sorted({date.fromisoformat(p.parent.name) for p in raws}):
             if not done_path(session).exists():
                 continue
             plan = base.read_raw_json(plan_path(session))
             files: dict[str, list[Path]] = {}
+            lost = {plan["roots"][root] for root, _ in base.read_raw_json(done_path(session))["unanswered"]
+                    if not answer_path(session, root).exists()}
             for root, ticker in plan["roots"].items():
-                if chain._has_rows(answer_path(session, root)):
+                if ticker not in lost and chain._has_rows(answer_path(session, root)):
                     files.setdefault(ticker, []).append(answer_path(session, root))
             prov = {"session_date": session, "source": ROW_SOURCE, "source_as_of": session, "fetched_at": time.time(),
                     "run_id": ctx.run_id, "observed": True}
@@ -363,8 +420,7 @@ class ThetaDataOptionTrades:
                     prints += [{"ticker": ticker, **r, **prov} for r in print_rows(con, recent)]
             finally:
                 con.close()
-            out += tables.upsert(SOURCE, tables.OPTION_PRINT, prints)
-            out += tables.upsert(SOURCE, tables.OPTION_FLOW_DAILY, flows)
+            out += [_write(tables.OPTION_PRINT, session, prints), _write(tables.OPTION_FLOW_DAILY, session, flows)]
             base.write_raw_json(typed_path(session), {"typed_at": time.time(), "names": len(flows),
                                                       "prints": len(prints), "run_id": ctx.run_id})
         return out
@@ -392,8 +448,6 @@ class ThetaDataOptionTrades:
                 if not answer_path(d, root).exists()]
         ops.sync_issues(NAME, [UNANSWERED], lost, run_id=ctx.run_id)
         note = [f"{as_of}: {'done' if done else 'not done'}", volume_check(as_of), *(detail for _, _, detail in lost)]
-        if state.get("stopped"):
-            note.append(f"stopped: {state['stopped']}")
         return {"dataset": NAME, "result": "changed" if state.get("written") else "unchanged",
                 "source_as_of": as_of.isoformat(), "rows": None, "added": state.get("calls", 0), "removed": 0,
                 "coverage": 1.0 if done else None,
