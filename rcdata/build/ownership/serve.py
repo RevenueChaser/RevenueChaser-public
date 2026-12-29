@@ -1506,7 +1506,7 @@ class OwnershipServe:
                           FROM (SELECT cik, cusip, sum(shares) AS shares FROM g WHERE cusip IN (SELECT cusip FROM m)
                                 AND off BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} GROUP BY ALL) n
                           JOIN (SELECT cik, cusip, period, sum(shares) AS shares FROM _long
-                                WHERE period IN ({before}, {after}) AND shares > 0 AND cusip IN (SELECT cusip FROM m)
+                                WHERE period IN ({before}, {before}) AND shares > 0 AND cusip IN (SELECT cusip FROM m)
                                 GROUP BY ALL) b USING (cik, cusip)
                           JOIN _px p ON p.cusip = b.cusip AND p.period = b.period
                           JOIN _px t ON t.cusip = b.cusip AND t.period = ? GROUP BY ALL
