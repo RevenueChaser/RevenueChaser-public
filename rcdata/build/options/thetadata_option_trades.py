@@ -192,19 +192,20 @@ def _load(con: duckdb.DuckDBPyConnection, paths: list[Path]) -> None:
         summed AS (
             SELECT p.*, sum(CASE WHEN condition IN ({cancels}) THEN -1 ELSE 1 END) OVER up_to AS total
             FROM p SEMI JOIN cancelled USING (root, expiry, strike, cp, size, price)
-            WINDOW up_to AS (PARTITION BY root, expiry, strike, cp, size, price ORDER BY ts, seq
+            WINDOW up_to AS (PARTITION BY root, expiry, strike, cp, size, price ORDER BY ts, seq, condition
                              ROWS UNBOUNDED PRECEDING)),
         stacked AS (
             SELECT *, total - least(0, min(total) OVER (PARTITION BY root, expiry, strike, cp, size, price
-                                                        ORDER BY ts, seq ROWS UNBOUNDED PRECEDING)) AS height
+                                                        ORDER BY ts, seq, condition ROWS UNBOUNDED PRECEDING)) AS height
             FROM summed),
         survivors AS (
             SELECT * EXCLUDE (total, height) FROM stacked
             QUALIFY condition NOT IN ({cancels}) AND coalesce(min(height) OVER (
-                PARTITION BY root, expiry, strike, cp, size, price ORDER BY ts, seq
+                PARTITION BY root, expiry, strike, cp, size, price ORDER BY ts, seq, condition
                 ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING) >= height, true)),
         kept AS (
             SELECT p.* FROM p ANTI JOIN cancelled USING (root, expiry, strike, cp, size, price)
+            WHERE condition NOT IN ({cancels})
             UNION ALL BY NAME SELECT * FROM survivors)
         SELECT *, condition IN ({packages}) AS package, CAST(price * size * 100 AS DOUBLE) AS premium,
                CASE WHEN bid >= 0 AND bid < ask AND price IS NOT NULL THEN
