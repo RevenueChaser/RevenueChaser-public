@@ -13,7 +13,7 @@ not used. Raw ``raw/thetadata/iv_history/<ROOT>/<YYYY-MM>_{eod,stock}.csv.gz`` (
 ``STOCK_FROM``, whose spot is our price store's close); a month is held
 when its answers exist, so a pass stopped by ``RUN_BUDGET_S`` goes on where it stopped.
 
-**The rows**: per root and session, our IV (``alpaca_chain.ours``, Black-76 on the closing mid at the 16:00 close)
+**The rows**: per root and session, our IV (``alpaca_chain.ours``, Black-76 on the closing mid at the day's close)
 of the strikes nearest the close, in the expiries 2 to ``REACH`` days out, then the 30-day IV by the evening chain's
 own rule (``thetadata_option_chain.iv30``). ``iv_daily`` rows of source ``thetadata``, the evening chain's: one series.
 The evening rows of the same session win (the newest ``fetched_at``); ``LAST`` is the day before the chain's first.

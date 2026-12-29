@@ -1705,8 +1705,7 @@ def run_spxgamma_history():
     400 on a bad field; 409 inside the US session (the pull runs outside it) or while an SPX job is queued or
     running. The module's own guards repeat the range and session checks when the job starts.
     """
-    from revenuechaser.core import calendar as nyse_calendar
-    from revenuechaser.module_spx_gamma.history_pull import check_range
+    from revenuechaser.module_spx_gamma.history_pull import check_range, session_open
 
     start = (request.values.get("start") or "").strip()
     end = (request.values.get("end") or "").strip()
@@ -1739,12 +1738,12 @@ def run_spxgamma_history():
         if not 0 <= params["sleep_s"] <= _SPX_HISTORY_MAX_SLEEP_S:
             return jsonify({"ok": False, "error": f"sleep must be 0-{_SPX_HISTORY_MAX_SLEEP_S:g} seconds"}), 400
     try:
-        in_session = nyse_calendar.in_us_session_window()
+        in_session = session_open()
     except ValueError:
         in_session = True                 # the clock cannot tell: do not start
     if in_session:
         return jsonify({"ok": False, "error": "the US session is open; the history pull runs outside session "
-                                              "hours (09:30-16:30 New York)"}), 409
+                                              "hours (09:30-16:30 New York, to 13:30 on a half day)"}), 409
     with _SPX_SUBMIT_LOCK:                # the check and the submit are one step (see run_spxgamma)
         refused = _busy(_SPX_JOBS, "An SPX Gamma job is already queued or running.")
         if refused:

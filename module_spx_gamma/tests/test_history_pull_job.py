@@ -95,6 +95,20 @@ def test_the_route_refuses_during_the_session(client, monkeypatch):
     assert client.submitted == []
 
 
+@pytest.mark.parametrize("at, refused", [
+    (datetime(2026, 12, 24, 18, 29, tzinfo=timezone.utc), True),       # 13:29 New York on a half day
+    (datetime(2026, 12, 24, 18, 30, tzinfo=timezone.utc), False),      # half an hour after its 13:00 close
+    (datetime(2026, 12, 23, 18, 30, tzinfo=timezone.utc), True),       # the same clock on a full day
+    (datetime(2026, 12, 23, 21, 30, tzinfo=timezone.utc), False)])
+def test_the_pull_may_start_half_an_hour_after_the_days_real_close(client, monkeypatch, at, refused):
+    """#2867: the route and the job's own guard hold the same rule."""
+    monkeypatch.setattr(nyse_calendar, "in_us_session_window", _REAL_SESSION_WINDOW)
+    monkeypatch.setattr(nyse_calendar, "_now", lambda: at)
+    r = client.post("/run/spxgamma_history?start=2025-03-10&end=2025-03-13", headers=CLI)
+    assert (r.status_code == 409) is refused, r.get_json()
+    assert hp._session_open() is refused
+
+
 @pytest.mark.parametrize("busy", ["spxgamma", "spxgamma_stored", "spxgamma_history"])
 def test_the_route_refuses_while_an_spx_job_is_queued_or_running(client, monkeypatch, busy):
     monkeypatch.setattr(jobs, "_JOBS", {"j1": {"id": "j1", "module": busy, "status": "running"}})

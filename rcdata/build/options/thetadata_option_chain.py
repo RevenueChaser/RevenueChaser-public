@@ -10,8 +10,8 @@ names only, 23:32: "A").
    ``plan.json.gz`` at the session's first run, so a resumed pass asks the same roots.
 2. Per **served** root only (``alpaca_chain.watch_earnings_served``, about 220), every expiration at once, ``WORKERS`` in
    flight (the account's four slots):
-   - ``option/at_time/quote`` at its cutoff: 16:15 New York for an ETF in ``my_universe``, else 16:00
-     (``alpaca_chain.close_of``);
+   - ``option/at_time/quote`` at its cutoff: 16:15 New York for an ETF in ``my_universe``, else 16:00;
+     13:15 and 13:00 on a half day (``alpaca_chain.close_of``, #2867);
    - ``option/history/open_interest`` of D (stamped D 06:30: the close of the session before D, M47);
    - ``option/history/greeks/eod`` of D: the day's bar, the closing bid and ask, ThetaData's greeks and IV, and
      ``underlying_price`` (the underlying's last at about 16:04).
@@ -207,7 +207,8 @@ def by_hand(session: date) -> bool:
 
 
 def cutoff_of(session: date, root: str, etfs: set[str]) -> datetime:
-    """The root's quote cutoff: 16:15 New York for an ETF of ``my_universe``, else 16:00."""
+    """The root's quote cutoff: 16:15 New York for an ETF of ``my_universe``, else 16:00; 13:15 and 13:00 on a half
+    day (#2867)."""
     return alpaca_chain.close_of(session, alpaca_chain.spine_ticker(root) in etfs)
 
 
@@ -709,6 +710,9 @@ class ThetaDataOptionChain:
             served = alpaca_chain.watch_earnings_served(session)
             if not served:
                 continue                      # the watch list is unreadable: typed on a later pass, not marked
+            # A session typed again keeps the names it had: the watch list and the reports move on, and a name left
+            # out would keep its old rows (#2867: 24 Dec 2026).
+            served = served | (_quote_tickers(session) or set())
             a_plan = alpaca_chain.read_plan(session)
             closes = alpaca_chain.spot_closes(session, a_plan) if a_plan else {}
             prov = {"source": ROW_SOURCE, "source_as_of": session, "fetched_at": time.time(),

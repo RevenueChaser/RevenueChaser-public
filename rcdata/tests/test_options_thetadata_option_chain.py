@@ -852,3 +852,52 @@ def test_a_session_that_lost_many_names_is_named(monkeypatch):
         base.write_raw_json(oc.typed_path(date.fromisoformat(day)), {"iv": n})
     (found,) = oc.names_dropped()
     assert found[:2] == ("names_dropped", "2026-12-17") and "4,230" in found[2] and "4,765" in found[2]
+
+
+# ── half days (#2867) ──
+
+HALF = date(2026, 12, 24)
+
+
+def _half_day_raw() -> None:
+    """The stored evening of 24 Dec 2026 as it was asked, at 16:00 and 16:15: the last quotes are of the 13:00 close."""
+    for root in ("AAA", "EEE"):
+        for stem, key in (("quote", "at_time/quote"), ("oi", "open_interest"), ("greeks", "greeks/eod")):
+            text = (ANSWERS[root][key].replace(D.isoformat(), HALF.isoformat())
+                    .replace("T15:59:58", "T12:59:58").replace("T16:14:59", "T13:14:59"))
+            base.write_raw(oc.answer_path(HALF, stem, root), text.encode())
+    base.write_raw(oc.answer_path(HALF, "stock", "BBB"), b"")
+    _far(HALF)
+    base.write_raw_json(oc.plan_path(HALF), {"session_date": HALF.isoformat(), "roots": ["AAA", "BBB", "EEE"],
+                                             "etfs": ["EEE"], "quote_roots": ["AAA", "EEE"]})
+    base.write_raw_json(oc.done_path(HALF), {"session_date": HALF.isoformat()})
+
+
+def _type(session: date, run_id: str = "run-1") -> list[dict]:
+    with _ctx(_handler()[0]) as ctx:
+        ctx.run_id = run_id
+        oc.DATASET.to_parquet_all(ctx, [oc.done_path(session)])
+    return _quotes(session)
+
+
+def test_a_half_days_quotes_are_asked_at_its_close_and_count():
+    assert f"{oc.cutoff_of(HALF, 'AAA', {'EEE'}):%H:%M}" == "13:00"
+    assert f"{oc.cutoff_of(HALF, 'EEE', {'EEE'}):%H:%M}" == "13:15"
+    assert f"{oc.cutoff_of(D, 'AAA', {'EEE'}):%H:%M} {oc.cutoff_of(D, 'EEE', {'EEE'}):%H:%M}" == "16:00 16:15"
+    _half_day_raw()
+    calls = {r["ticker"]: r for r in _type(HALF) if r["bid"]}
+    assert {t: r["quote_stale"] for t, r in calls.items()} == {"AAA": False, "EEE": False}
+    assert {t: r["quote_cutoff"][11:16] for t, r in calls.items()} == {"AAA": "13:00", "EEE": "13:15"}
+    assert all(r["iv"] for r in calls.values())
+
+
+def test_a_session_typed_again_keeps_the_names_it_had(monkeypatch):
+    """The 24 December step types the session again days later: the watch list may have moved on by then."""
+    _half_day_raw()
+    first = _type(HALF)
+    oc.typed_path(HALF).rename(oc.typed_path(HALF).with_name("typed_before.json.gz"))
+    assert oc.needs_typing(HALF)
+    monkeypatch.setattr(alpaca_chain, "watch_earnings_served", lambda session: {"EEE"})
+    again = _type(HALF, "run-2")
+    assert {r["option_symbol"] for r in again} == {r["option_symbol"] for r in first}
+    assert {r["run_id"] for r in again} == {"run-2"}, "no name keeps its old rows"

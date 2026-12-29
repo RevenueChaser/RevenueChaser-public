@@ -178,3 +178,18 @@ def test_thetadata_session_is_named_thetadata_not_alpaca():
     assert "ThetaData quotes at the close cutoff" in html
     assert "Alpaca" not in html and "Unusual Whales" not in html
     assert "16:00 close" in html
+
+
+@pytest.mark.parametrize("asof, cutoff, close, longer", [
+    ("2026-12-23", "16:00", "16:00", None), ("2026-12-23", "16:15", "16:00", "16:15"),
+    ("2026-12-24", "13:00", "13:00", None), ("2026-12-24", "13:15", "13:00", "13:15")])
+def test_the_words_name_the_sessions_real_close(asof, cutoff, close, longer):
+    """#2867: 24 Dec 2026 closed at 13:00, and the board said 16:00 in the source line, the price box and the help."""
+    row = _qrow("AAPL", "C", 100.0, 1.0, 1.2, quote_at=f"{asof}T{cutoff}:00-05:00", quote_cutoff=f"{asof}T{cutoff}:00-05:00")
+    src = engine._source_meta(uw_chain.map_quote_rows([{**row, "source": "thetadata"}]))
+    payload = {"ticker": "AAPL", "asof": asof, "spot": _SPOT, **src}
+    price = next(b for b in report.banner(payload) if b[1] == "Share price")
+    assert price[2] == f"{close} close · {asof}"
+    for text in (src["source"], report.help_body(payload)):
+        assert f"spot is the {close} close" in text
+        assert (f"option quotes to {longer}" in text) if longer else ("option quotes to" not in text)

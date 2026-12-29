@@ -33,10 +33,10 @@ which is asked again without them; #1954) and ``done.json.gz`` once every step i
   of M31: a stale ghost) and counted in the name's check note;
 - ``dailyBar`` is the last day the contract traded, not D (M31): its volume and prices are D's only when its New
   York date is D, else the day's volume is 0 and ``bar_date`` keeps the bar's own date;
-- ``quote_age_s`` is how long before the name's close (16:00, or 16:15 for an ETF in ``my_universe``) the quote was
-  made; ``quote_stale`` when it is older than ``STALE_S`` or not of D (thin names: 6 to 75 minutes, M32);
+- ``quote_age_s`` is how long before the name's close (16:00, or 16:15 for an ETF in ``my_universe``; 13:00 and 13:15
+  on a half day, #2867) the quote was made; ``quote_stale`` when it is older than ``STALE_S`` or not of D (thin names: 6 to 75 minutes, M32);
 - ``iv``, ``delta``, ``gamma``: **ours** (``greeks_by = 'ours'``), Black-76 on the forward ``F = S e^{rT}`` from the
-  bid/ask mid (``module_oipd.opd_math.implied_vol_black76``), ``R`` 4 %, no dividend, expiry 16:00 New York, ``T``
+  bid/ask mid (``module_oipd.opd_math.implied_vol_black76``), ``R`` 4 %, no dividend, expiry at that day's close, ``T``
   from the quote's time; only for a quote of D with a bid and an ask above zero and a spot; ``greeks_note`` says why
   a row has none.
 - ``alpaca_iv``, ``alpaca_delta``, ``alpaca_gamma``, ``alpaca_theta``, ``alpaca_vega``, ``alpaca_rho``: **Alpaca's own**
@@ -88,8 +88,8 @@ OWNED = ("option_expiry_liquidity", "option_quote")
 
 READ_FROM = dtime(16, 35)       # New York on D: the ETF close (16:15) + Alpaca's 15-minute trade delay + a margin
 READ_UNTIL = dtime(9, 15)       # New York on the next session, before its quotes move
-CLOSE = dtime(16, 0)            # a stock's close, and the expiry time of our Black-76
-ETF_CLOSE = dtime(16, 15)       # an ETF's options trade 15 minutes longer
+CLOSE = dtime(16, 0)            # a full day's close; a half day ends at 13:00 (``calendar.day_close``)
+ETF_EXTRA = timedelta(minutes=15)   # an ETF's options trade 15 minutes longer, on a half day too
 BATCH = 100                     # names a call of the contract list and of the stock bars
 SNAPSHOT_LIMIT = 1000           # Alpaca's largest snapshot page
 CONTRACTS_LIMIT = 10_000        # Alpaca's largest contract-list page
@@ -250,7 +250,8 @@ def _n(x: float) -> float:
 def ours(spot: float | None, strike: float, expiry: date, right: str, price: float | None,
          at: datetime | None) -> tuple[dict | None, str | None]:
     """Our Black-76 ``{iv, delta, gamma}`` from an option price, or ``(None, why)``. ``F = S e^{RT}``, no dividend,
-    expiry 16:00 New York, ``T`` in years of 365 days from ``at``. Delta is the spot delta ``N(d1)`` (call) or
+    expiry at that day's close (``calendar.day_close``: 16:00 New York, 13:00 on a half day), ``T`` in years of 365 days
+    from ``at``. Delta is the spot delta ``N(d1)`` (call) or
     ``N(d1) - 1`` (put); gamma ``phi(d1) / (S sigma sqrt T)``."""
     from ....module_oipd.opd_math import implied_vol_black76
     if not spot or spot <= 0:
@@ -259,8 +260,7 @@ def ours(spot: float | None, strike: float, expiry: date, right: str, price: flo
         return None, "no bid and ask"
     if at is None:
         return None, "no quote time"
-    exp = datetime.combine(expiry, CLOSE, tzinfo=calendar.NY)
-    t = (exp - at).total_seconds() / (365 * 86400)
+    t = (calendar.day_close(expiry) - at).total_seconds() / (365 * 86400)
     if t <= 0:
         return None, "expired at the quote time"
     f = spot * math.exp(R * t)
@@ -274,7 +274,8 @@ def ours(spot: float | None, strike: float, expiry: date, right: str, price: flo
 
 
 def close_of(session: date, etf: bool) -> datetime:
-    return datetime.combine(session, ETF_CLOSE if etf else CLOSE, tzinfo=calendar.NY)
+    """When a name's options stop trading on ``session``: the day's close, 15 minutes later for an ETF."""
+    return calendar.day_close(session) + (ETF_EXTRA if etf else timedelta())
 
 
 # ── raw reads ──
@@ -455,7 +456,7 @@ def plan_etfs(session: date, plan: dict | None = None) -> tuple[set[str] | None,
 
 
 def quote_cutoff_of(session: date, name: str, etfs: set[str]) -> str:
-    """Session close as an ISO-8601 instant (16:15 NY for an ETF in ``plan.json.gz`` ``etfs``, else 16:00 NY)."""
+    """:func:`close_of` as an ISO-8601 instant, an ETF being a name in ``plan.json.gz`` ``etfs``."""
     return close_of(session, name in etfs or spine_ticker(name) in etfs).isoformat()
 
 
