@@ -606,6 +606,9 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    profit of July to September 2011), a merger partner's year in an 8-K to the annual report's (``_own_years``, #3121;
 #    Essential Utilities' last quarter of 2025: 132.7 m, not 627.3 m), and a revenue that the statement's own lines
 #    contradict to the one they prove, also where it is the larger one (``facts._whole_revenue``, #3213; Hasbro).
+#    A figure a report gives a thousand or a million times too small or too large gives way to the right one
+#    (``wrong_unit.py``, #3092; Allakos' loss of 2022: 320.0 m, not 320 thousand), and a year before the first that shows both
+#    the group's and the shareholders' profit is judged by that one (``_net_income``, #2981).
 #    With them the rules of ``facts.py`` for costs, balances and a year's own day (#3186, #2978, #3141), for money under
 #    hyperinflation accounting (#2974), and the years under an accounting standard the company left (#3141).
 EXTRACT_VERSION = 22
@@ -1109,7 +1112,8 @@ def _under_other_dates(latest: dict[tuple[str, str], tuple], states: dict[tuple[
 def _own_years(states: dict[tuple[str, str], list[tuple]]) -> dict[tuple[str, str], tuple]:
     """The annual report's fact per fiscal year that stands for the fourth quarter instead of a later 8-K's (#3121): a
     merger's 8-K can hold the other company's year (Essential Utilities' of March 2026 has American Water's 1,111.0 m,
-    its own 10-K 616.4 m). The 8-K's year stands where the nine months were restated with it, there or since."""
+    its own 10-K 616.4 m). The 8-K's year stands where that 8-K restates an earlier part of it, or a later
+    report its nine months."""
     out = {}
     for (start, end), known in states.items():
         (_, filed, accn, _), value, form = max(known)
@@ -1117,11 +1121,11 @@ def _own_years(states: dict[tuple[str, str], list[tuple]]) -> dict[tuple[str, st
         if (_months_of(_span_days(start, end)) != 12 or not form.startswith("8-K") or annual is None
                 or abs(annual[1] - value) <= _RESTATED_TOL * abs(value)):
             continue
-        third = {k: sorted(said) for k, said in states.items()
-                 if start <= k[0] and _QUARTER_DAYS[0] <= (_span_days(k[1], end) or 0) <= _QUARTER_DAYS[1]}
-        nine = next((said for k, said in third.items() if k[0] == start and _months_of(_span_days(*k)) == 9), [])
+        parts = {k: sorted(said) for k, said in states.items()
+                 if start <= k[0] and k[1] < end and (_span_days(k[1], end) or 0) >= _QUARTER_DAYS[0]}
+        nine = next((said for k, said in parts.items() if k[0] == start and _months_of(_span_days(*k)) == 9), [])
         before = [f[1] for f in nine if f[0][1] <= filed]
-        if not (any(f[0][2] == accn for said in third.values() for f in said)
+        if not (any(f[0][2] == accn for said in parts.values() for f in said)
                 or before and abs(nine[-1][1] - before[-1]) > _RESTATED_TOL * abs(before[-1])):
             out[start, end] = annual
     return out

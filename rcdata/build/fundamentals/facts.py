@@ -58,6 +58,8 @@ today. What this layer adds:
   (#3213, ``_more_than_contracts``).
 - **A tag a filer put on another line is not read** (#3185, ``WRONG_TAGS``).
 - **A share count filed in thousands or millions is put right** (#3000, ``_share_units``), and is then ``derived``.
+- **A figure in a wrong unit gives way** where another report proves it (#3092, ``wrong_unit.py``); put right, it is
+  ``derived`` too.
 - **Property income is not served as ``ebit``** (#2749, ``_drop_property_income``).
 """
 from __future__ import annotations
@@ -68,7 +70,7 @@ from collections import Counter
 from datetime import date
 
 from ....core.providers import sec_edgar
-from . import hyperinflation, partial_cost
+from . import hyperinflation, partial_cost, wrong_unit
 
 ANNUAL, QUARTERLY = "annual", "quarterly"
 # The filer's own year-to-date fact of a quarter (avo 11 Dec 2026, CRMD): served only where the quarters of that year
@@ -926,7 +928,8 @@ def _right_misdated_quarters(facts: dict) -> dict:
              for f in ((body or {}).get("units") or {}).get("USD") or []}
     computed = {(tag, *fact) for tag, *fact in computed if not any(
         tag in tags and any((other, *fact) in given for other in tags if other != tag) for tags in FIELD_TAGS.values())}
-    return {**facts, "computed_quarters": computed, "facts": {**facts["facts"], "us-gaap": {**gaap, **changed}}}
+    return {**facts, "computed_quarters": computed | set(facts.get("computed_quarters") or ()),
+            "facts": {**facts["facts"], "us-gaap": {**gaap, **changed}}}
 
 
 def _year_end_debt(rows: list[dict]) -> list[dict]:
@@ -1814,7 +1817,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     # ``as_gaap`` leaves it alone and the extraction's ``USD`` unit found nothing. Its reporting currency is
     # converted here, after ``as_gaap``, whose output is already in USD (``reporting_currency`` then says None).
     facts = gaap_in_usd(facts, fx)
-    facts = _right_misdated_quarters(_date_the_year(facts))
+    facts = _right_misdated_quarters(_date_the_year(wrong_unit.right_units(facts)))
     for served, other in PROVEN_PAIRS:
         facts = _whole_revenue(facts, served, other)
     for part, whole in PART_PAIRS:
@@ -1851,7 +1854,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
             r["derived"] = True                         # #2210: net interest + net fee, a sum no filing reported
             for k in ("first_value", "first_accn", "first_filed"):
                 r.pop(k, None)
-        elif computed and any((tag, r["accn"], str(r["period_start"]), str(r["period_end"]), r["value"]) in computed
+        elif computed and any((tag, r["accn"], str(r["period_start"] or ""), str(r["period_end"]), r["value"]) in computed
                               for tag in FIELD_TAGS.get(r["field"], ())):
             r.update(derived=True, first_value=None, first_accn=None, first_filed=None)      # #3120: no filing gave it
     company = {"cik": cik, "entity_name": facts.get("entityName"), "is_us": is_us,
