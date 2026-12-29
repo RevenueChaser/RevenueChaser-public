@@ -378,8 +378,8 @@ def fetch_corpus(tickers: list[str] | None = None, no_fetch: bool = False,
 
 #: The ``source`` of a ``customer_share`` row from Compustat; the annual report's own rows say ``sec/filings``.
 _COMPUSTAT = "wrds/segments"
-#: ``(filer, ticker)`` where Compustat's row means another company than the listed one (#3198): the Petco that charters
-#: TEN's tankers is not the pet shop. The row goes; the filing's own name for the customer stays, without a ticker.
+#: ``(filer, ticker)`` where the customer's name means another company than the listed one (#3198): the Petco that charters
+#: TEN's tankers is not the pet shop. Compustat's row goes; the filing's own name for the customer stays, without a ticker.
 _NOT_THE_CUSTOMER = frozenset({("TEN", "WOOF")})
 
 
@@ -605,6 +605,8 @@ def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | Non
             p = {"name": p} if isinstance(p, str) else (p if isinstance(p, dict) else {})
             name = str(p.get("name") or "").strip()
             hit = aliases.resolve(name, names) if name else None
+            if hit and (ticker, hit["ticker"]) in _NOT_THE_CUSTOMER:
+                hit = None
             if not name or (hit and aliases.issuer(hit["ticker"]) == me):
                 continue
             # Upstream builds suppliers without a share; a supplier share can never be printed as "sales" (#2261 M3-w).
@@ -767,8 +769,9 @@ def _one_per_pair(edges: list[dict]) -> list[dict]:
     exactly one resolved party of the same filer and relation, word for word ("Takeda" beside Takeda Pharmaceutical,
     "Lilly" beside Eli Lilly). "Merck KGaA" beside Merck (MRK) is longer, so it stays a company of its own.
 
-    Two unresolved names are one row when the longer one, and only one such, adds nothing but a generic name word
-    ("STEMCELL" beside "STEMCELL Technologies", #3198)."""
+    Two unresolved names are one row when the longer one, and only one such, adds nothing but generic name words at its
+    end ("STEMCELL" beside "STEMCELL Technologies", #3198). A word in front makes another party ("International managed
+    care" beside "Managed care"), and a label ("Customer A") says nothing about who it is."""
     best: dict[tuple, dict] = {}
     for e in edges:
         k = (e.get("src"), _counterparty(e), e.get("relation"))
@@ -789,10 +792,11 @@ def _one_per_pair(edges: list[dict]) -> list[dict]:
     longer: dict[tuple, list[tuple]] = {}
     for k, e in best.items():
         name = e.get("dst_name") or ""
-        if not e.get("dst_ticker") and aliases.strict(name) != aliases.normalize(name):
+        if not e.get("dst_ticker") and aliases.strict(name).startswith(aliases.normalize(name) + " "):
             longer.setdefault((k[0], k[2], aliases.normalize(name)), []).append(k)
     for k, e in list(best.items()):
-        short = "" if e.get("dst_ticker") else aliases.strict(e.get("dst_name") or "")
+        name = e.get("dst_name") or ""
+        short = "" if e.get("dst_ticker") or aliases.unnamed(name) else aliases.strict(name)
         full = longer.get((k[0], k[2], short), []) if short else []
         if len(full) == 1:
             del best[full[0] if _pair_rank(e) > _pair_rank(best[full[0]]) else k]

@@ -125,6 +125,10 @@ def test_tens_petco_is_not_the_pet_shop_3198():
     assert engine._xbrl_customer_edges("TEN", [row], names) == []
     (edge,) = engine._xbrl_customer_edges("FRPT", [row], names)
     assert (edge["dst_ticker"], edge["share_pct"]) == ("WOOF", 12.0)
+    profile = {"customers": [{"name": "Petco Health and Wellness", "share": 0.0326, "quote": "Petco 3.26 %"}]}
+    (own,) = engine.profile_edges("TEN", profile, names=names)
+    assert (own["dst_name"], own["dst_ticker"], own["share_pct"]) == ("Petco Health and Wellness", "", 3.26)
+    assert engine.profile_edges("FRPT", profile, names=names)[0]["dst_ticker"] == "WOOF"
 
 
 def test_a_share_of_nothing_is_no_edge_and_hides_none():
