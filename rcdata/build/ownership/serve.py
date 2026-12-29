@@ -11,6 +11,11 @@
 - *A repeated report counts once* (#2957: JPMorgan 2025 Q3, 32,846 of 32,847 lines filed again as ``NEW HOLDINGS``,
   $1.57T counted twice). A line is the same with the same CUSIP, count, type and put or call. An amendment with no line
   of its own is not added, and one that holds more than ``REPEATED`` of an earlier report's lines replaces that report.
+  So does one that gives the report again with other counts (#3327: Mizuho 2024 Q3, 605 of 615 names, 37 with the same
+  count, $4.65bn beside $4.66bn): of the long equity and of everything filed, more than ``REPEATED`` of the names of
+  each stand in the other and the two totals are within ``SAME``; each has ``MIN_NAMES`` long names, and no kind of line
+  (calls, puts, principal) is gone. An addition with the same names seldom has the same total too: none was found on
+  the live store (29 Dec 2026).
 - *Long equity only*: ``sh_type`` ``SH`` and no put or call. Principal amounts and options stay in Parquet.
 - *The period is the calendar quarter*: a report period that is not a quarter end (a filer writes 09-29 or 10-01
   for the September quarter) counts in the nearest quarter end (``common.quarter_end``); the filing keeps the
@@ -293,7 +298,7 @@ UNIT_ROOM = 0.05
 DOUBT_USD = 1e9
 AGREE_BAND = 3.0                         # a line this near its consensus price agrees with it
 AGREE_HOLDERS = 25                       # measured: 202 or more for the real cases, 0 to 2 where the price was wrong
-REPEATED = 0.5                           # an amendment with more of a report's lines than this restates it (#2957)
+REPEATED = 0.5                           # an amendment with more of a report's lines or names restates it (#2957, #3327)
 NEAR = 10.0                              # a count this near the filer's next quarter is the same position
 SAME = 1.25                              # a count this near the filer's own of a quarter beside it is the same (#2959)
 AS_FILED = 1.05                          # a value counted this near the filed one is the filed one: no mark (#3167)
@@ -522,7 +527,7 @@ def active_accessions(rows) -> list[str]:
 
 def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) -> set[str]:
     """The accessions of ``active`` left out because another report of the filer's quarter holds their lines again
-    (module doc, #2957). ``rows`` as in ``active_accessions``."""
+    (module doc, #2957, #3327). ``rows`` as in ``active_accessions``."""
     of = {r[0]: r[1:3] for r in rows}
     sets: dict[tuple, list[str]] = {}
     for acc in active:
@@ -533,11 +538,11 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
     common.temp_rows(con, "_twice", [("old", "TEXT"), ("new", "TEXT")], pairs)
     con.execute(f"""CREATE OR REPLACE TEMP TABLE _twice_line AS
         SELECT accession, upper(cusip) AS cusip, shares, upper(sh_type) || '/' || upper(coalesce(trim(put_call), ''))
-                   AS kind, count(*) AS n
+                   AS kind, count(*) AS n, sum(value_usd) AS usd
         FROM {common.files_sql(files)} WHERE accession IN (SELECT old FROM _twice UNION SELECT new FROM _twice)
         GROUP BY ALL""")
     # A pair with nothing in common has no row in ``b``, so it is not one of the two.
-    return {r[0] for r in con.execute(f"""
+    out = {r[0] for r in con.execute(f"""
         WITH n AS (SELECT accession, sum(n) AS n FROM _twice_line GROUP BY ALL),
              b AS (SELECT t.old, t.new, sum(o.n) AS in_new, sum(w.n) AS in_old FROM _twice t
                    JOIN _twice_line o ON o.accession = t.old
@@ -546,6 +551,25 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
         SELECT CASE WHEN b.in_old = nw.n THEN b.new ELSE b.old END
         FROM b JOIN n od ON od.accession = b.old JOIN n nw ON nw.accession = b.new
         WHERE b.in_old = nw.n OR b.in_new > {REPEATED!r} * od.n""").fetchall()}
+    out -= {s[-1] for s in sets.values() if out.issuperset(s)}      # one of three can leave out the other two and go too
+    # The report again with other counts, among those still in: the newest of a chain stays.
+    again = con.execute(f"""
+        WITH m AS (SELECT accession, cusip, kind, kind = 'SH/' AS long, coalesce(sum(usd), 0) AS usd
+                   FROM _twice_line GROUP BY ALL),
+             s AS (SELECT accession, count(*) AS names, sum(usd) AS usd, count(DISTINCT kind) AS kinds,
+                          count(*) FILTER (WHERE long) AS long_names, sum(usd) FILTER (WHERE long) AS long_usd
+                   FROM m GROUP BY ALL),
+             c AS (SELECT t.old, t.new, count(*) AS names, count(DISTINCT o.kind) AS kinds,
+                          count(*) FILTER (WHERE o.long) AS long_names
+                   FROM _twice t JOIN m o ON o.accession = t.old
+                   JOIN m w ON w.accession = t.new AND w.cusip = o.cusip AND w.kind = o.kind GROUP BY ALL)
+        SELECT c.old, c.new FROM c JOIN s o ON o.accession = c.old JOIN s w ON w.accession = c.new
+        WHERE least(o.long_names, w.long_names) >= {MIN_NAMES} AND c.kinds = o.kinds
+          AND c.names > {REPEATED!r} * greatest(o.names, w.names)
+          AND c.long_names > {REPEATED!r} * greatest(o.long_names, w.long_names)
+          AND greatest(o.usd, w.usd) < {SAME!r} * least(o.usd, w.usd)
+          AND greatest(o.long_usd, w.long_usd) < {SAME!r} * least(o.long_usd, w.long_usd)""").fetchall()
+    return out | {old for old, new in again if old not in out and new not in out}
 
 
 def _closed(con: duckdb.DuckDBPyConnection) -> None:
