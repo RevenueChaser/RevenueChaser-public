@@ -121,7 +121,8 @@ PART_OF_DEBT = 1.1
 # #2857: a quarter's fallback total beside the last yearly balance sheet that names its debt in full (``_year_end_debt``).
 YEAR_DEBT_DAYS, YEAR_DEBT_TIMES = 400, 2
 # #3318: the tags of debt that became shares: it left the balance sheet without a repayment.
-CONVERTED_DEBT = ("DebtConversionConvertedInstrumentAmount1", "DebtConversionOriginalDebtAmount1")
+CONVERTED_DEBT = ("DebtConversionConvertedInstrumentAmount1", "DebtConversionOriginalDebtAmount1",
+                  "StockIssuedDuringPeriodValueConversionOfConvertibleSecurities")
 # #3119, #3154: debt lines an IFRS filer may state outside the lines above, each under its own
 # name (``_with_parts_left_out``).
 IFRS_DEBT_PARTS = ("CurrentPortionOfLongtermBorrowings", "NoncurrentPortionOfNoncurrentBondsIssued",
@@ -1024,30 +1025,31 @@ def _right_misdated_quarters(facts: dict) -> dict:
             "facts": {**facts["facts"], "us-gaap": {**gaap, **changed}}}
 
 
-def _debt_gone(facts: dict) -> dict[str, float]:
-    """Per year end the most debt that can have left in that year (#3318): every repayment and every conversion into
-    shares its reports name, added up. Two tags can name one payment, so it is an upper bound."""
-    gone: dict[str, dict[str, float]] = {}
+def _debt_gone(facts: dict, since: date, until: date) -> float:
+    """The most debt the reports say left between two balance days (#3318): each repayment and each conversion into
+    shares under ``CONVERTED_DEBT``, added up. Two tags can name one payment, and some filers give a
+    payment a minus sign. ``since`` lets a transition period of six months count (Meridian, January 2020)."""
+    gone: dict[str, float] = {}
     for tag, body in ((facts.get("facts") or {}).get("us-gaap") or {}).items():
         if tag.startswith("Repayments") or tag in CONVERTED_DEBT:
             for f in (body.get("units") or {}).get("USD") or []:
-                start, end = _day(f.get("start")), _day(f.get("end"))
-                if start and end and 350 <= (end - start).days <= 380 and f.get("val") is not None:
-                    of_day = gone.setdefault(f["end"], {})
-                    of_day[tag] = max(f["val"], of_day.get(tag, 0))
-    return {end: sum(tags.values()) for end, tags in gone.items()}
+                start = _day(f.get("start"))
+                if start and start >= since and _day(f.get("end")) == until and f.get("val") is not None:
+                    gone[tag] = max(abs(f["val"]), gone.get(tag, 0))
+    return sum(gone.values())
 
 
-def _paid_down(last: dict, now: dict, owed: dict[str, float], gone: dict[str, float] | None) -> bool:
-    """Whether the filer's own figures leave room for the fall from ``last``'s debt to ``now``'s. ``gone`` None: the
+def _paid_down(last: dict, now: dict, owed: dict[str, float], facts: dict | None) -> bool:
+    """Whether the filer's own figures leave room for the fall from ``last``'s debt to ``now``'s. ``facts`` None: the
     reports are not in USD or not us-gaap, so nothing judges the year."""
-    if gone is None:
+    if facts is None:
         return True
     fall, before, after = last["value"] - now["value"], str(last["period_end"]), str(now["period_end"])
-    return gone.get(after, 0) >= fall or (before in owed and after in owed and owed[before] - owed[after] >= fall)
+    return (_debt_gone(facts, last["period_end"], now["period_end"]) >= fall
+            or (before in owed and after in owed and owed[before] - owed[after] >= fall))
 
 
-def _year_end_debt(rows: list[dict], owed: dict[str, float], gone: dict[str, float] | None) -> list[dict]:
+def _year_end_debt(rows: list[dict], owed: dict[str, float], facts: dict | None) -> list[dict]:
     """``rows`` with the quarters' total debt held against the yearly balance sheet (#2857). A yearly total counts only
     when the debt lines of #239 gave it, never a fallback one.
 
@@ -1066,8 +1068,8 @@ def _year_end_debt(rows: list[dict], owed: dict[str, float], gone: dict[str, flo
 
     **A year** loses its fallback total the same way, but only where the filer cannot have paid that much down
     (``_paid_down``, #3318): InterGroup's year to June 2026 names only a mortgage of 1.8 m that was repaid in 2025; the
-    193.2 m it owes stand under tags of its own. Counted on 5,885 filers, 29 Dec 2026: 25 years. Without that proof it was 71, real paydowns among them
-    (LightPath 2026, Solaris 2025).
+    193.2 m it owes stand under tags of its own. Counted on 5,885 filers, 29 Dec 2026: 22 years. Without that proof it was
+    71, real paydowns among them (LightPath 2026). A filer not in USD or not us-gaap is not judged.
 
     **A yearly total above all the filer owes** (``withheld``, #3187) is not served, and judges the quarters all the same:
     else a small part of a real debt would take its place (InterGroup 30 June 2024: 2.4 m of 226 m at face value)."""
@@ -1090,7 +1092,7 @@ def _year_end_debt(rows: list[dict], owed: dict[str, float], gone: dict[str, flo
             last = next((y for y in reversed(years) if y["period_end"] < r["period_end"]), None)
             if (same is None and last is not None and (r["period_end"] - last["period_end"]).days <= YEAR_DEBT_DAYS
                     and last["value"] >= YEAR_DEBT_TIMES * r["value"]
-                    and not (yearly and _paid_down(last, r, owed, gone))):
+                    and not (yearly and _paid_down(last, r, owed, facts))):
                 continue
         if r["field"] != "total_debt" or r["period_type"] != QUARTERLY:
             out.append(r)
@@ -2017,7 +2019,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
             own.update(r)               # as ``_year_end_debt`` does with a yearly sheet of the same day (KalVista 2025)
     _widen_year_da(rows, index)
     in_usd = not ifrs and reporting_currency(as_filed) is None
-    rows = _year_end_debt(rows, index.owed, _debt_gone(as_filed) if in_usd else None)
+    rows = _year_end_debt(rows, index.owed, as_filed if in_usd else None)
     rows += _ytd_rows(quarterly, index, counts)
     rows += _eps_rows(facts, index)
     rows = _drop_property_income(rows, index)

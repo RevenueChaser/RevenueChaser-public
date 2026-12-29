@@ -2173,8 +2173,9 @@ own `DebtLongtermAndShorttermCombinedAmount` is then the total (GS), and beside 
 `UnsecuredDebt` or `DebtCurrent` it stays unknown (DE), unless the report of that `LongTermDebt` and `DebtCurrent` gives a
 current portion of 0: then the two are added (CTVA, #2733). A quarter's second-pass total gives way to the yearly
 balance sheet (#2857): on the same day it is the year's where that is larger, and it is unknown when the newest yearly total of the last 400
-days is at least twice as large (ORCL's one note issue). A year's second-pass total is unknown in that case only where its
-repayments, its debt turned into shares and the fall of its liabilities all leave no room for the drop (#3318: InterGroup). An IFRS filer's `Borrowings` holds its short-term ones, so the
+days is at least twice as large (ORCL's one note issue). A year's second-pass total is unknown in that case only
+where a US GAAP filer's repayments, its debt turned into shares and the fall of its liabilities all leave no room for the
+drop (#3318: InterGroup). An IFRS filer's `Borrowings` holds its short-term ones, so the
 larger of the two is served, never the sum (#2853). A line the pick left out (an IFRS filer's bonds or current portion)
 is added, and a current portion two US GAAP lines both hold is taken out, only where the filer's own figures prove it:
 `Borrowings`, the liabilities from financing, or the combined amount, with `LongTermNotesAndLoans`

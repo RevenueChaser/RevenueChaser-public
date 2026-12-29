@@ -882,11 +882,32 @@ def test_a_year_that_names_a_small_part_of_last_years_debt_is_unknown():
 @pytest.mark.parametrize("proof", [
     {"RepaymentsOfLongTermDebt": 98},                                                       # LightPath 2026
     {"RepaymentsOfLongTermDebt": 60, "DebtConversionConvertedInstrumentAmount1": 40},      # a part became shares
+    {"RepaymentsOfLongTermDebt": 60, "StockIssuedDuringPeriodValueConversionOfConvertibleSecurities": 40},   # TOMI 2020
+    {"RepaymentsOfDebt": -98},                                                              # filed with a minus sign
     {"owed": 400},                                                                          # the liabilities fell with it
     {"face": 3},                                                                            # less than twice as large
 ])
 def test_a_debt_the_filer_can_have_paid_down_stays(proof):
     assert _next_year(**proof) == 2
+
+
+def test_a_transition_period_is_judged_by_its_own_repayments():
+    # Meridian, six months to January 2020: the repayment of that span is the whole fall. One of another span proves nothing.
+    def debt(start):
+        before, now = ("2025-07-31", "K25", "2025-10-20", "10-K", "FY"), ("2026-01-31", "KT26", "2026-04-20", "10-KT", "FY")
+        rows = _rows({"Assets": [_at(900, *before), _at(900, *now)], "Liabilities": [_at(500, *before), _at(500, *now)],
+                      "LongTermDebtNoncurrent": [_at(100, *before)], "NotesPayable": [_at(2, *now)],
+                      "RepaymentsOfConvertibleDebt": [fx._fact(98, "2026-01-31", "KT26", "2026-04-20", "10-KT", "FY", 2025, start)]})
+        return rows.get(("total_debt", "annual", "2026-01-31"), {}).get("value")
+    assert (debt("2025-08-01"), debt("2025-02-01")) == (2, None)
+
+
+def test_a_year_of_an_ifrs_filer_is_not_judged():
+    # Solaris Resources 2025 paid 67 m of loans back. Its repayments stand under other names, so nothing judges the year.
+    before, now = ("2024-12-31", "K24", "2025-02-20", "40-F", "FY"), ("2025-12-31", "K25", "2026-02-20", "40-F", "FY")
+    rows = _rows({"Assets": [_at(900, *before), _at(900, *now)], "Liabilities": [_at(500, *before), _at(500, *now)],
+                  "LongtermBorrowings": [_at(100, *before)], "Borrowings": [_at(2, *now)]}, "ifrs-full")
+    assert rows[("total_debt", "annual", "2025-12-31")]["value"] == 2
 
 
 def test_a_part_of_what_is_owed_is_no_bound():
