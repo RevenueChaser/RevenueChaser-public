@@ -62,7 +62,8 @@ def _shown(facts: dict) -> tuple[dict[str, float], dict]:
 
     cover: dict[str, float] = {}
     for f in of(("EntityCommonStockSharesOutstanding",), "shares", "dei"):
-        cover[f["accn"]] = max(cover.get(f["accn"], 0), f["val"])
+        if f["val"] > 0:
+            cover[f["accn"]] = max(cover.get(f["accn"], 0), f["val"])
     eps = {(f["accn"], f.get("start"), f.get("end")): f["val"] for f in of(EPS, "USD/shares")}
     ratios: dict[str, list[float]] = defaultdict(list)
     for f in of(PROFITS, "USD"):

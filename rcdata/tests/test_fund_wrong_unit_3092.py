@@ -175,6 +175,20 @@ def test_a_whole_report_with_its_eps_in_the_wrong_unit_is_put_right_where_the_sh
         ("2022-03-01", 0.05), ("2023-03-01", 0.04), ("2024-03-01", 0.03), ("2025-03-01", 0.025)]
 
 
+def test_an_eps_put_right_is_marked_derived():
+    rows = [(n, val, "2025-03-01") for n, val in ((2022, 40.0), (2023, 30.0), (2024, 25.0))]
+    rows += [(2021, 0.05, "2022-03-01"), (2022, 0.04, "2023-03-01"), (2023, 0.03, "2024-03-01")]
+    filer = _eps(rows, dict.fromkeys(("2022-03-01", "2023-03-01", "2024-03-01", "2025-03-01"), 3e8))
+    served = {r["period_end"].year: (r["value"], bool(r["derived"])) for r in facts.fact_rows(filer, "1")[0]
+              if r["field"] == "eps_basic" and r["period_type"] == "annual"}
+    assert served == {2021: (0.05, False), 2022: (0.04, False), 2023: (0.03, False), 2024: (0.025, True)}
+
+
+def test_a_share_count_below_zero_on_a_cover_is_no_count():
+    filer = _told(_filer(NetIncomeLoss=RIGHT), TRUE, shares=-10e6)
+    assert wrong_unit.right_units(filer) is filer
+
+
 def test_average_shares_in_thousands_are_no_split():
     """BioCryst's 10-Qs of 2021 give last year's -0.24 as -240 and its 161.6 m shares as 161,569; the cover is right."""
     rows = [(2021, 0.05, "2022-03-01"), (2022, 0.04, "2023-03-01"), (2023, 0.03, "2024-03-01"), (2023, 30.0, "2025-03-01")]

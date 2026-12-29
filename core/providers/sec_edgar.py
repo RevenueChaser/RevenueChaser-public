@@ -1110,15 +1110,18 @@ def _under_other_dates(latest: dict[tuple[str, str], tuple], states: dict[tuple[
                    for row in _adjoining(year, _months_of(days) // 3, quarters) if span in row)
 
     def of_a_told_one(value: float, rank: tuple, span: tuple[str, str], old: float) -> bool:
-        """Also as a note rounds it (Commercial Metals: 8.1 m for 8,059,000), or as two cumulative figures leave it."""
+        """Also as a note rounds it (Commercial Metals: 8.1 m for 8,059,000), or as two cumulative figures leave it, but
+        never where the old figure is as near."""
         def left(year: tuple[str, str]) -> list[float]:
             return [latest[year][1] - (old if k == span else fact[1]) for k, fact in latest.items() if k[0] == year[0]
                     and _QUARTER_DAYS[0] <= (_span_days(k[1], year[1]) or 0) <= _QUARTER_DAYS[1]]
 
-        unit = 10 ** (len(str(int(abs(value)))) - len(str(int(abs(value))).rstrip("0")))
+        digits = str(int(abs(value)))
+        rounded = 10 ** (len(digits) - len(digits.rstrip("0"))) / 2 if value and value % 1000 == 0 else 0
+        near = max(rounded, 1e-9 * abs(value))      # 1.11 - 0.6 is not quite 0.51
         said = [f[1] for k, facts in told.items() if k[1] != span[1] and tells(rank, k[1]) for f in facts]
         said += [val for k in latest if k[1] != span[1] and tells(rank, k[1]) for val in left(k)]
-        return bool(value) and any(abs(val - value) <= unit / 2 for val in said)
+        return bool(value) and any(abs(val - value) <= near and abs(val - value) < abs(old - value) for val in said)
 
     out = {}
     for span, said in sorted(told.items()):
