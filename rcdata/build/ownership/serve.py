@@ -81,13 +81,12 @@
   - *The whole report*, where no such quarter is held: a line its price makes worth more than the report has a wrong
     count (Fosun's KKR-PD, 2026 Q3: 50,700,000 shares at $21.3M), in a filer of ``MIN_NAMES`` names whose median ratio
     is 1 and whose cover total fits its lines.
-  - *A quarter on the other side of a split*, where neither gives an answer (#3171): the filer's count there on this
-    quarter's share basis, read in the same way (RNC's AVGO, 2024 Q3: 40,005 shares, its count of before the split, at the
-    value of 372,346). The split shows in the holders whose own line agrees with the price: three of four of them
-    (``CONSENSUS_FILERS`` at least) moved their count more than ``SAME`` the same way, and by their median step the two
-    prices are nearer each other than as they stand, and less than ``STEADY`` times apart. A price that only fell or
-    rose is no split (SMCI, 2024 Q3). Where a split shows, the quarter is judged on this basis only, also when its price
-    is less than ``STEADY`` times away.
+  - *A quarter on the other side of a split* (#3171), read first, unless a quarter with no split between and a price
+    that near has the other column: the filer's count there on this quarter's share basis (RNC's AVGO, 2024 Q3: 40,005
+    shares, its count of before the split, at the value of 372,346). The split shows in the holders whose own line
+    agrees with the price: three of four of them (``CONSENSUS_FILERS`` at least) moved their count more than ``SAME``
+    the same way, and by their median step the two prices are nearer each other than as they stand, and less than
+    ``STEADY`` times apart. A price that only fell or rose is no split (SMCI, 2024 Q3).
 
   Any other such line stays as filed. Measured over 54 quarters (28 Dec 2026): judged by the quarter before alone, the
   quarter after gave the same answer in 92-94 % of the 13,500 lines where it gave one, and the whole report's answer
@@ -1523,10 +1522,9 @@ class OwnershipServe:
                                  < abs(ln(any_value(p.px) / any_value(t.px)))
                              AND 4 * greatest(count(*) FILTER (WHERE n.shares / b.shares > {SAME!r}),
                                               count(*) FILTER (WHERE n.shares / b.shares < 1 / {SAME!r})) >= 3 * count(*)),
-                 -- the filer's own count beside it, and over a split the same on this quarter's share basis; a quarter
-                 -- with a split between is never a steady one, however near its price
+                 -- the filer's own count beside it, and over a split the same on this quarter's share basis
                  near AS (SELECT l.cik, l.cusip, l.period, sum(l.shares) AS shares, sum(l.shares * s.split) AS turned,
-                                 any_value(s.split IS NULL AND {_near("p.px", "t.px", STEADY)}) AS steady
+                                 any_value({_near("p.px", "t.px", STEADY)}) AS steady
                           FROM _long l JOIN mine USING (cik, cusip)
                           LEFT JOIN step s ON s.cusip = l.cusip AND s.period = l.period
                           JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
@@ -1541,6 +1539,11 @@ class OwnershipServe:
                                  bool_or({_near("priced", "n.shares", SAME)}) FILTER (WHERE steady) AS any_priced,
                                  bool_and({_near("filed", "n.shares", SAME)}) FILTER (WHERE steady) AS all_filed,
                                  bool_or({_near("filed", "n.shares", SAME)}) FILTER (WHERE steady) AS any_filed,
+                                 -- the same with no split between
+                                 bool_or({_near("priced", "n.shares", SAME)}) FILTER (WHERE steady AND n.turned IS NULL)
+                                     AS plain_priced,
+                                 bool_or({_near("filed", "n.shares", SAME)}) FILTER (WHERE steady AND n.turned IS NULL)
+                                     AS plain_filed,
                                  bool_and({_near("priced", "n.turned", SAME)}) AS turned_priced,
                                  bool_or({_near("priced", "n.turned", SAME)}) AS turned_any_priced,
                                  bool_and({_near("filed", "n.turned", SAME)}) AS turned_filed,
@@ -1551,14 +1554,17 @@ class OwnershipServe:
                           FROM _long l LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
                           WHERE l.period = ? AND l.cik IN (SELECT cik FROM m) GROUP BY ALL),
                  k AS (SELECT m.*, CASE
+                              -- a count over a split first: as it stands it is on the other share basis, and a holder's
+                              -- own count says more than its report's total
+                              WHEN s.turned_priced AND NOT s.turned_any_filed AND s.plain_filed IS NOT TRUE
+                                   THEN 'near shares'
+                              WHEN s.turned_filed AND NOT s.turned_any_priced AND s.plain_priced IS NOT TRUE
+                                   THEN 'near value'
                               WHEN s.all_priced AND NOT s.any_filed THEN 'near shares'
                               WHEN s.all_filed AND NOT s.any_priced THEN 'near value'
                               WHEN s.all_priced IS NULL AND m.off < 1 AND m.names >= {MIN_NAMES}
                                    AND {_near("m.ratio", "1.0", SAME)} AND {_near("b.cover", "b.value", SWAP_WIDE)}
                                    AND m.shares * m.px > greatest(b.cover, b.value) THEN 'near shares'
-                              -- a quarter over a split speaks only where nothing above does
-                              WHEN s.turned_priced AND NOT s.turned_any_filed AND s.any_filed IS NOT TRUE THEN 'near shares'
-                              WHEN s.turned_filed AND NOT s.turned_any_priced AND s.any_priced IS NOT TRUE THEN 'near value'
                               END AS how
                        FROM m SEMI JOIN sure USING (cusip) LEFT JOIN seen s ON s.cik = m.cik AND s.cusip = m.cusip
                        LEFT JOIN book b ON b.cik = m.cik)

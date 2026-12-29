@@ -618,6 +618,27 @@ def test_a_split_seen_at_a_price_near_the_old_one_is_no_steady_quarter(monkeypat
         (pytest.approx(7 * 300 + 46_500 / 154), 7 * 46_200.0 + 46_500), {("share_row_replaced", "2000007")})
 
 
+def test_a_count_over_a_split_goes_before_the_whole_report(monkeypatch, http_mock):
+    """#3171, the fresh read of the fix above: MSFT split 2 for 1, from $800 to $420. 7 holds 2,000 for its 1,000 of June
+    and writes a tenth of their value. At the price the line is worth more than its report, which says that the count is
+    wrong; its own count says that the VALUE is."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    assert _msft_lines(http_mock, dict.fromkeys(range(1, 9), (800_000, 1_000)),
+                       {**dict.fromkeys(range(1, 9), (840_000, 2_000)), 7: (84_000, 2_000)}) == (
+        (16_000.0, 8 * 840_000.0), {("value_row_replaced", "2000007")})
+
+
+def test_holders_who_bought_at_a_lower_price_leave_the_count_that_stood(monkeypatch, http_mock):
+    """#3171, the same read: MSFT fell from $100 to $75 and three holders bought 30 % more, which looks like a split. 7 kept
+    its 100 and writes ten times their value: its count fits no split, and as it stands it fits June."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    assert _msft_lines(http_mock, dict.fromkeys((1, 2, 3, 7), (10_000, 100)),
+                       {**dict.fromkeys((1, 2, 3), (9_750, 130)), **dict.fromkeys((4, 5, 6), (7_500, 100)),
+                        7: (75_000, 100)}) == ((790.0, 59_250.0), {("value_row_replaced", "2000007")})
+
+
 def test_a_count_over_a_split_that_both_columns_fit_corrects_nothing(monkeypatch, http_mock):
     """#3171, the fresh read of PR #3280: 7 held 100 before the 10 for 1 split, 1,000 of today's. It writes 900 at the right
     value and 250 at the value of 25: 1,150 as filed and 925 at the price both fit, so nothing says the 250 are wrong."""
