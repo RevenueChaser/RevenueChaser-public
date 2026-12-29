@@ -5,6 +5,8 @@ made up.
 """
 from __future__ import annotations
 
+import pytest
+
 from revenuechaser.core.tests.test_sec_edgar_corrected_quarters_3140 import ENDS, YEAR, _f, _served, _ten_k, _ten_qs
 
 NINE_MONTHS = ("2025-01-01", "2025-09-30")
@@ -34,14 +36,22 @@ def test_a_figure_of_a_quarter_after_that_report_proves_nothing():
 
 def test_the_figure_of_another_quarter_as_a_note_rounds_it_is_not_the_old_quarters():
     """Commercial Metals' 10-Q of November 2024 has the 8,059,000 of the year before as 8.1 m, dated 2022."""
-    rows = _ten_qs((15.0e6, 16.9e6, 16.675e6)) + [_f(Q1_26, 8.059e6, "2026-05-04")]
-    assert _served(Revenues=rows + _later((ENDS[2], 8.1e6)))[THIRD] == 16.675e6
+    rows = _ten_qs((15.0, 16.9, 16.675)) + [_f(Q1_26, 8.059, "2026-05-04")]
+    assert _served(Revenues=rows + _later((ENDS[2], 8.1)))[THIRD] == 16.675
+
+
+@pytest.mark.parametrize(("later", "told"), [
+    (1.23456, 1.234563),      # 1,234,560 is no round amount
+    (2.0, 2.4)])              # round, but the old figure is nearer
+def test_a_figure_that_is_only_near_another_quarters_is_no_proof(later, told):
+    rows = _ten_qs((6.3, 8.4, 2.1)) + [_f(Q1_26, told, "2026-05-04")]
+    assert _served(Revenues=rows + _later((ENDS[2], later)))[THIRD] == later
 
 
 def test_what_two_cumulative_figures_leave_for_that_reports_quarter_is_not_the_old_quarters():
     """Forestar's 10-Q of March 2026 dates its own 1.9 m to December: 5.0 m for the half year less the 3.1 m of before."""
-    rows = _ten_qs((3.1e6,)) + [_f(("2025-01-01", "2025-06-30"), 5.0e6, "2025-08-05", fp="Q2"), _f(ENDS[0], 1.9e6, "2025-08-05", fp="Q2")]
-    assert _served(Revenues=rows)[:2] == [3.1e6, 1.9e6]
+    rows = _ten_qs((3.1,)) + [_f(("2025-01-01", "2025-06-30"), 5.0, "2025-08-05", fp="Q2"), _f(ENDS[0], 1.9, "2025-08-05", fp="Q2")]
+    assert _served(Revenues=rows)[:2] == [3.1, 1.9]
 
 
 def test_without_a_proof_the_newest_figure_stays():
