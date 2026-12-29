@@ -188,7 +188,7 @@ def _calendar(con) -> dict:
 def _report_days(con) -> dict:
     """The quarters of the last three years that Compustat (``rdq``) and the frozen Unusual Whales rows both have, each day
     against the days on which the company filed an 8-K item 2.02 between the quarter's end and 100 days later. The rows of Unusual Whales are
-    frozen, so ``day`` is the newest filing compared."""
+    frozen, so ``day`` is the newest filing one of the two names."""
     con.execute(f"""CREATE TEMP TABLE cs AS SELECT s.cik, q.datadate AS ends, q.rdq AS day FROM {_snapshot('fundq')} q
         JOIN (SELECT DISTINCT gvkey, cik FROM fundamentals.fundamental_company WHERE gvkey IS NOT NULL) s USING (gvkey) WHERE q.rdq IS NOT NULL""")
     con.execute(f"""CREATE TEMP TABLE uw AS SELECT cik, period_end AS ends, report_date AS day FROM {_parquet('uw/earnings/date=*/*.parquet')}
@@ -197,7 +197,8 @@ def _report_days(con) -> dict:
         WITH told AS (SELECT DISTINCT cik, coalesce(report_date, filing_date) AS day FROM fundamentals.filing_item WHERE item = '2.02' AND form = '8-K'),
              q AS (SELECT cs.cik, cs.ends, cs.day AS c, uw.day AS u FROM cs JOIN uw ON uw.cik = cs.cik AND abs(date_diff('day', cs.ends, uw.ends)) <= 7
                    WHERE cs.ends > current_date - 1100),
-             m AS (SELECT q.cik, q.ends, bool_or(told.day = q.c) AS c, bool_or(told.day = q.u) AS u, max(told.day) AS day FROM q JOIN told
+             m AS (SELECT q.cik, q.ends, bool_or(told.day = q.c) AS c, bool_or(told.day = q.u) AS u,
+                              max(told.day) FILTER (WHERE told.day IN (q.c, q.u)) AS day FROM q JOIN told
                        ON told.cik = q.cik AND date_diff('day', q.ends, told.day) BETWEEN 1 AND 100 GROUP BY q.cik, q.ends)
         SELECT count(*), count(*) FILTER (WHERE c), count(*) FILTER (WHERE u), max(day) FROM m""").fetchone()
     return {"Compustat": {"has": _count(con, "SELECT count(DISTINCT cik) FROM cs"), "compared": compared, "same": compustat},
@@ -336,7 +337,7 @@ def _etf(con) -> dict:
     of = _count(con, "SELECT count(DISTINCT etf) FROM own")
     return {"Fund files": {"has": of, "of": of},
             "TickerInside": {"has": _count(con, "SELECT count(*) FROM pick"), "of": of, **_pairs(con, f"""
-                SELECT count(*), count(*) FILTER (WHERE abs(a.w - b.w) <= least({WEIGHT_POINTS}, greatest({WEIGHT_SHARE} * greatest(a.w, b.w), {WEIGHT_ROUND})) + 1e-9) FROM (SELECT own.* FROM own JOIN pick USING (etf, as_of)) a
+                SELECT count(*), count(*) FILTER (WHERE abs(a.w - b.w) <= least({WEIGHT_POINTS}, greatest({WEIGHT_SHARE} * greatest(abs(a.w), abs(b.w)), {WEIGHT_ROUND})) + 1e-9) FROM (SELECT own.* FROM own JOIN pick USING (etf, as_of)) a
                 FULL JOIN (SELECT ti.* FROM ti WHERE etf IN (SELECT etf FROM pick)) b USING (etf, ticker)""")},
             **_day(con, "SELECT max(as_of) FROM pick")}
 
@@ -500,7 +501,8 @@ def main(argv: list[str] | None = None) -> int:
     for kind in KINDS:
         before = states.get(kind.key, {})
         if busy := busy or _building():
-            after[kind.key] = {**before, "why": NOT_RUN}      # the reason can name a folder: printed only
+            # an earlier failure stands until a run judges the kind; the reason can name a folder: printed only
+            after[kind.key] = {**before, "why": before.get("why") or NOT_RUN}
             continue
         try:
             after[kind.key] = judged(_read(kind), day)

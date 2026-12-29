@@ -212,7 +212,8 @@ def test_past_report_days_are_judged_by_the_filing_and_only_where_there_is_one()
     told = ends + timedelta(days=30)
     served("fundamentals", "gvkey TEXT, cik TEXT", "fundamental_company", [[c, cik[c]] for c in "ABC"])
     served("fundamentals", "cik TEXT, item TEXT, form TEXT, filing_date DATE, report_date DATE", "filing_item",
-           [[cik[c], "2.02", "8-K", told + timedelta(days=1), told] for c in "AB"])
+           [[cik[c], "2.02", "8-K", told + timedelta(days=1), told] for c in "AB"]
+           + [[cik["A"], "2.02", "8-K", told + timedelta(days=50), told + timedelta(days=50)]])       # a later one neither names
     parquet(f"wrds/fundq/snapshot={TODAY}/fundq.parquet", "gvkey TEXT, datadate DATE, rdq DATE", [[c, ends, told] for c in "ABC"])
     parquet(f"uw/earnings/date={TODAY}/part-0.parquet", "cik TEXT, period_end DATE, report_date DATE, source_as_of DATE, fetched_at DOUBLE",
             [[cik["A"], ends, told, TODAY, 1.0], [cik["B"], ends, told + timedelta(days=1), TODAY, 1.0], [cik["C"], ends, told, TODAY, 1.0]])
@@ -358,7 +359,7 @@ def test_a_run_that_cannot_judge_keeps_the_last_result_and_says_why(monkeypatch)
 
     monkeypatch.setattr(board_fetch, "_wait_idle", lambda *_: ["job lock rcdata_build"])
     assert checks.main([]) == checks.EXIT_NOT_RUN
-    assert (kind("earnings_calendar")["state"], kind("earnings_calendar")["why"]) == ("differ", "not run: the store was busy")
+    assert (kind("earnings_calendar")["state"], kind("earnings_calendar")["why"]) == ("differ", "failed: ValueError")     # the failure stands
 
 
 @pytest.mark.parametrize("busy, state", [([], "not tested"), (["job lock rcdata_build"], "agree")])
@@ -374,6 +375,9 @@ def test_an_agree_that_a_run_could_not_repeat_is_not_said_again(monkeypatch, bus
     checks.main([])
     row = kind("float")
     assert (row["state"], row["share"]) == (state, 100.0) and "ZQ" not in row["why"]
+    monkeypatch.setattr(board_fetch, "_wait_idle", lambda *_: ["job lock rcdata_build"])
+    checks.main([])                                                               # a skipped run after it wipes no failure
+    assert (kind("float")["state"], kind("float")["why"]) == (state, row["why"])
 
 
 def test_print_stores_nothing_and_the_output_has_no_ticker(monkeypatch, capsys):
