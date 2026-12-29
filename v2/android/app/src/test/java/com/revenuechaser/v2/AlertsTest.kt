@@ -58,6 +58,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -374,10 +375,21 @@ class AlertNoticesTest {
         assertFalse(paths[2], "notes" in paths[2])
     }
 
-    @Test fun `the look by alarm is a foreground service, which has network while the phone lies still`() {
+    @Test fun `the look by alarm starts the service, which sets the next one and notes that it ran`() {
         inSession()
         AlertWatch.arrange(ctx, AlertNotices.known(ctx)!!)
-        assertTrue(shadowOf(alarms().single().operation).isForegroundService)
+        val alarm = shadowOf(alarms().single().operation)
+        assertTrue(alarm.isForegroundService)
+        shadowOf(ctx.getSystemService(AlarmManager::class.java)).scheduledAlarms.clear()
+        val service = Robolectric.buildService(AlertWatch::class.java, alarm.savedIntent).create().startCommand(0, 1)
+        try {
+            assertEquals("the next look", 1, alarms().size)
+            look("a:1")
+            val path = server.takeRequest().path!!
+            assertTrue(path, Regex(".*notes=start-\\d{8}-alarm.*").matches(path))
+        } finally {
+            service.destroy()
+        }
     }
 
     @Test fun `no answer changes nothing`() {
