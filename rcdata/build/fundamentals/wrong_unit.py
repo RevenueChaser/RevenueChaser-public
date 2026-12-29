@@ -7,9 +7,9 @@ report wins, so the wrong figure was served although an older report has the rig
 Two reports that give one period the same number in two units prove that one of them is wrong. ``_right`` says
 which one, by the size of the tag's other periods and by the rounding: 138,389 dollars in a report that has all else in
 round thousands is 138,389 thousand. A report wrong for ``PROVEN`` figures and right for hardly any is wrong for the
-rest too, also for its new periods, which no other report repeats yet (Universe Pharmaceuticals' year 2025: a revenue of 17.9 m,
-not 17.9 bn). A wrong fact is left out where a report of the same form has the right figure, else put right (a year's
-sheet that only later 10-Qs repeat). Where none of this is clear, both stay.
+rest too, also for its new periods, which no other report repeats yet (Universe Pharmaceuticals' year 2025: a revenue of
+17.9 m, not 17.9 bn). A wrong fact is left out where a report of the same form has the right figure, else put right (a
+year's sheet that only later 10-Qs repeat). Where none of this is clear, both stay.
 Money and per-share figures are judged apart. Share counts have a rule of their own (``facts._share_units``).
 """
 from __future__ import annotations
@@ -103,7 +103,7 @@ def right_units(facts: dict) -> dict:
         spans: dict[str, dict[tuple, list[dict]]] = {}
         for tag, body in gaap.items():
             for f in ((body or {}).get("units") or {}).get(unit) or []:
-                if f.get("val") and f.get("end") and f.get("form") and "14" not in f["form"]:    # no proxy's pay table
+                if all(f.get(k) for k in ("val", "end", "accn", "form")) and "14" not in f["form"]:   # no pay table
                     spans.setdefault(tag, {}).setdefault((f.get("start"), f["end"]), []).append(f)
         wrong = _judge(spans)
         if not wrong:
