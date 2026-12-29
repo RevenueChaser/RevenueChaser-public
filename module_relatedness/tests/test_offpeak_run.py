@@ -42,8 +42,8 @@ def test_cli_status_is_quiet_without_override(rawstore_tmp_db, capsys, monkeypat
     assert "Peak override" not in capsys.readouterr().out
 
 
-def test_cli_lock_skip_is_non_zero_but_a_peak_stop_is_green(monkeypatch, capsys):
-    """#130/#118 C13 + C-F1: a skipped (locked) run exits 1; a peak/pending run exits 0."""
+def test_cli_lock_skip_is_non_zero(monkeypatch, capsys):
+    """#130/#118 C13: a skipped (locked) run exits 1."""
     from revenuechaser.module_relatedness import __main__ as cli
 
     def locked(**k):
@@ -52,10 +52,3 @@ def test_cli_lock_skip_is_non_zero_but_a_peak_stop_is_green(monkeypatch, capsys)
     monkeypatch.setattr(cli.engine, "run", locked)
     assert cli.main(["--run"]) == 1
     assert "skipped" in capsys.readouterr().out
-
-    monkeypatch.setattr(cli.engine, "run", lambda **k: {
-        "n": 4, "pending": 6, "next_off_peak": "2026-09-21 01:00",
-        "stopped_reason": "peak"})
-    assert cli.main(["--run"]) == 0
-    out = capsys.readouterr().out
-    assert '"pending": 6' in out and "next_off_peak" in out

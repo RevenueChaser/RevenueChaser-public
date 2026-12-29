@@ -252,6 +252,13 @@ REGISTRY: tuple[DatasetSpec, ...] = (
         writer_note="the board's own press on the dashboard; not an automations.REGISTRY entry",
         freshness=("lifecycle_record", "forecast_date"),
     ),
+    *(DatasetSpec(
+        key=table, label=f"{board} daily record", tables=(table,),
+        db=db, source=Source.derived, writer=None,
+        writer_note="the board's own Fetch on the dashboard, once a session (core/board_record.py)",
+        freshness=(table, "session_date"),
+    ) for table, board, db in (("ag_record", "Asymmetric Growth", "asymmetric_growth"), ("swing_record", "Swing", "swing_potential"),
+                               ("fundamentals_record", "Fundamentals", "fundamentals"))),
     DatasetSpec(
         key="earnings_record", label="Earnings Radar daily record",
         tables=("earnings_rule_record",),

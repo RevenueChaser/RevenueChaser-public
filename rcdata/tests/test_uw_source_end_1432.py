@@ -38,9 +38,10 @@ def clock(monkeypatch):
     return set_to
 
 
-def test_uw_has_no_end_while_the_weekly_key_works():
-    """The name is from 4 Dec 2026. The key ended on 6 Dec; the UW datasets are paused on Settings, not ended in
-    ``due.SOURCE_ENDS``. (``uw/screener_analysts`` is gone, 5 Dec 2026; ``uw/institutions`` since F31.)"""
+def test_no_uw_dataset_has_a_fixed_end():
+    """The key ended on 6 Dec 2026 and the UW datasets are paused: the pause keeps them off the hourly
+    pass, not an end date here, so a dataset that is started again is due like any other. (``uw/screener_analysts`` is gone, 5 Dec 2026;
+    ``uw/institutions`` since F31.)"""
     assert not [n for n in due.SOURCE_ENDS if "uw" in getattr(DATASETS.get(n), "providers", ())]
     assert "uw/institutions" not in DATASETS
 

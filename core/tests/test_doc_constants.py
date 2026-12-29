@@ -301,7 +301,7 @@ def test_data_health_states_the_new_section_limits_the_code_owns():
     """PR 2: the cycle lengths, the backup warning, the backfill confirm threshold and the handle rule."""
     from revenuechaser.module_settings import newdata, report
     text = (_REPO / "docs" / "data_health.md").read_text(encoding="utf-8")
-    section = text[text.index('### 2.0 The "New data system" section'):text.index("### 2.1 The summary tiles")]
+    section = text[text.index('### 2.0 The "New data system" section'):text.index("### 2.1 to 2.6")]
     assert f"for {newdata.CYCLE_DAYS['weekly']} days" in section
     assert f"monthly one for {newdata.CYCLE_DAYS['monthly']}" in section
     assert f"past {newdata.BACKUP_WARN_DAYS} days" in section

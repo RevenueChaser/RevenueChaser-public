@@ -1,5 +1,6 @@
 """The cards' next earnings date and the earnings-week filter read UW's calendar from ``options.duckdb``
-(``option_screener_daily``, G8) first and the stored D26 calendar for the names the layer does not hold, Yahoo last.
+(``option_screener_daily``, G8) first and ``fundamentals.earnings_event`` for the names the layer does not hold,
+Yahoo last.
 
 Since the internal data API (step B) the two are a **union**, not a choice, and the age window is counted in trading
 sessions (the ``earnings.next`` need's ``max_lag``) rather than calendar days, so the layer's freshness is
@@ -33,13 +34,6 @@ def reference_session(monkeypatch):
 
 def _screener(rows):
     return lambda session_date=None, passing_only=False: [dict(r) for r in rows]
-
-
-def _raw_none(*a, **k):
-    """The stored D26 calendar holding nothing, so a test about the layer reads only the layer."""
-    return []
-
-
 
 
 # 22 Oct 2026 is a Thursday, so 21 Oct is one session back and 20 Oct two. The window is the need's, read from the

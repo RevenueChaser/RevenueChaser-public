@@ -61,8 +61,6 @@ _INDUSTRY = {"A1": "Semiconductors", "A2": "Semiconductors", "A3": "Semiconducto
              **{f"D{i}": "Utilities - Regulated Electric" for i in range(1, 5)}}
 
 
-
-
 def _seed() -> None:
     ret = _returns()
     tickers = list(ret.columns)
@@ -139,7 +137,6 @@ class TestFetch:
         assert dashboard.table_count("comov_members") > 0
 
 
-
     @SHARED
     def test_the_board_renders_clusters(self, fetched):
         html = fetched.dashboard.view("module_comovement").text
@@ -162,8 +159,6 @@ class TestFetch:
         assert any(g["cluster_label"] == "Banks - Diversified 100%, ×4.0" and g["cluster_n"] == 4 for g in groups)
         names = _names(fetched.dashboard)
         assert names and not any("sub_industry" in n or "industry_group" in n for n in names)
-
-
 
 
 class TestRefreshIsOfflineAndFaithful:
@@ -208,28 +203,3 @@ class TestEmptyStore:
         r = dashboard.view("module_comovement")
         assert r.status_code == 200
         assert "No clusters yet" in r.text
-
-
-# ── window control + editable settings (#40 Part B) ──────────────────────────
-import re  # noqa: E402
-
-
-
-
-
-def _step(html: str, prefix: str) -> int:
-    from revenuechaser.module_testing.e2e.test_board_settings import _card_steps
-
-    hits = {k: v for k, v in _card_steps(html).items() if k.startswith(prefix)}
-    assert len(hits) == 1, f"expected one card row starting {prefix!r}, got {hits}"
-    return next(iter(hits.values()))
-
-
-
-
-def _board(dashboard, **params):
-    return dashboard.view("module_comovement", **params).text
-
-
-
-

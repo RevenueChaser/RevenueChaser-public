@@ -201,9 +201,9 @@ describe('the scan strip and the fold', () => {
   it("says each problem in v1's words, and nothing on a clean run", () => {
     expect(problems(HEAD)).toEqual([]);
     const provider_health = { provider: 'yfinance', calls: 10, failed: 2, failures: [{ endpoint: 'quote', status: 429 }] };
-    expect(problems({ provider_health, summary: { stale_ohlc: 1234, spy_stale: true, spy_missing: true } })).toEqual([
+    expect(problems({ provider_health, summary: { stale_ohlc: 1234, spy_missing: true } })).toEqual([
       'Data incomplete. 2 of 10 Yahoo Finance calls failed (e.g. quote: 429). This board may be missing rows — run Fetch again later.',
-      'Stale price cache (refetch failed, last cached bars used): 1,234 tickers + SPY.',
+      'Stale price cache (refetch failed, last cached bars used): 1,234 tickers.',
       "SPY has no bar of the latest session: the RS rating and Weinstein's relative-strength rule are unknown, so no name passes Weinstein on this Fetch.",
     ]);
   });
@@ -256,7 +256,7 @@ describe('the strings both clients print', () => {
     for (const at of X.slider) expect([levelsLine(levelsAt(NWND, at.r)), caption(NWND, at.r)]).toEqual([at.levels, at.caption]);
     expect(Object.fromEntries(gateBlocks(NWND, RULES, HEAD).map((b) => [b.name, b.rules]))).toEqual(X.rules);
     expect(scanTiles(HEAD).map((t) => `${t.label} ${t.value} | ${t.comparison}`)).toEqual(X.tiles);
-    expect(problems({ summary: { stale_ohlc: 1234, spy_stale: true, spy_missing: true } })).toEqual(X.problems);
+    expect(problems({ summary: { stale_ohlc: 1234, spy_missing: true } })).toEqual(X.problems);
     expect(summaryProse(HEAD)).toBe(X.summary);
     expect(methodology(HEAD).map((m) => `${m.screener}: ${m.criteria} · ${m.scoring}`)).toEqual(X.methodology);
   });

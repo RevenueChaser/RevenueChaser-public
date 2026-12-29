@@ -250,6 +250,7 @@ fun RotationScreen(
                         on.note.forEachIndexed { i, line -> if (i == 0) Heading(line) else CoQuiet(line) }
                         RcButton("Open ${on.ticker}", { open(on.ticker) })
                     }
+                    if (d.trailNote.isNotEmpty()) CoQuiet(d.trailNote)
                     d.notes.firstOrNull()?.let { CoQuiet(it) }
                 }
             }
@@ -301,7 +302,7 @@ private fun Counts(d: RotBoard, run: RotRun, onOpen: (String) -> Unit) = CoPanel
     }
     listOf(
         Triple("⚡ Early turn", d.early, run.extras?.earlyNote ?: if (run.extrasRead?.checked == true) DASH else "…"),
-        Triple("Breakdown", d.breakdowns, "Now Lagging or Weakening, another quadrant on the stored session before"),
+        Triple("Breakdown", d.breakdowns, "Now Lagging or Weakening, another quadrant in the stored week before"),
     ).forEach { (title, names, note) ->
         HorizontalDivider(color = c.border)
         Heading(title)
@@ -425,7 +426,8 @@ private fun DrawScope.trace(p: RotPath, f: RotFrame, c: RcColors, ink: TextMeasu
     fun place(q: Triple<Double, Double, Int>) = Offset(px(q.first), px(q.second))
     at.zipWithNext().forEachIndexed { i, (a, b) ->
         val alpha = if (on) 1f else if (trail) 0.35f else (0.25f + 0.75f * (i + 1) / (at.size - 1)) * 0.8f
-        drawLine(line.copy(alpha = alpha * faint), place(a), place(b), (if (on) 2.5 else 1.6).dp.toPx(), StrokeCap.Round)
+        val gap = if (rotSkipsAWeek(p.points[a.third]!!, p.points[b.third]!!)) PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 5.dp.toPx())) else null
+        drawLine(line.copy(alpha = alpha * faint), place(a), place(b), (if (on) 2.5 else 1.6).dp.toPx(), StrokeCap.Round, gap)
     }
     // Newest first: a week whose date would lie over the one after it stays a dot; the sheet and the zoom tell them apart.
     var dated = head
@@ -592,7 +594,7 @@ private fun HeatPanel(h: RotHeat, p: RotPlace, old: String?, go: (RotPlace.() ->
     val universe = h.universe(p)
     Heading("Stock heatmap")
     old?.let { CoQuiet(it, c.amber) }
-    CoQuiet("Area is market cap, colour is the price change over the period (closes of ${h.asOf}). Tap a sector to open it alone, a tile to pick the stock.")
+    CoQuiet("Area is the market cap of the share class, colour is the price change over the period (closes of ${h.asOf}). Tap a sector to open it alone, a tile to pick the stock.")
     RcSegmented(h.periods.map { it to it }, v.periodName, Modifier) { go { copy(period = it) } }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         F13Menu(h.universes.map { Triple(it.id, "${it.name} · ${it.stocks.size}", true) }, universe?.id ?: "") { id -> open = null; go { copy(universe = id.takeIf { it != h.universes.first().id }) } }

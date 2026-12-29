@@ -100,7 +100,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import rotation_reference
-from .. import base
+from .. import base, secd
 from . import etf as etf_mod, stage
 
 TABLE = "my_universe"
@@ -134,10 +134,13 @@ MANY = 20
 #: The issue kinds this module finds; ``security.ISSUE_KINDS`` holds their wording for ``ops.sqlite``.
 ISSUES = ("my_universe_etf_undecided", "my_universe_etf_volume_lost", "my_universe_etf_row_gone",
           "my_universe_manual_unknown", "my_universe_both_kinds", "my_universe_list_unknown",
-          "my_universe_etf_dead")
+          "my_universe_etf_dead", "my_universe_stock_unpriced")
 #: How recent a bar must be for a fund whose AUM is N-CEN's only to count as trading (avo, 2 Dec 2026: "Olu fonlar icin
 #: de kural ekle"): N-CEN is annual, so a fund that matured or closed keeps its last filing's AUM for up to a year.
 DEAD_DAYS = 45
+#: More members than this with no price ever are a short price file, not companies that do not trade yet (2 on 27 Dec
+#: 2026): none of them leaves (the outside read of #3108).
+MAX_UNPRICED = 20
 #: The ``rule`` of a fund that entered because it is on a list the jobs read (rule E).
 JOB_LIST = "job_list"
 
@@ -321,8 +324,8 @@ def load_manual(path: Path | None = None) -> tuple[list[dict], list[dict]]:
 def _stocks(con: duckdb.DuckDBPyConnection, rules: Rules) -> list[dict]:
     tiers = ", ".join(repr(t) for t in rules.stock_tiers)
     types = ", ".join(repr(t) for t in rules.stock_types)
-    return _rows(con, f"SELECT ticker, security_type, name, exchange, tier, source, source_as_of, fetched_at "
-                      f"FROM security WHERE tier IN ({tiers}) AND security_type IN ({types}) ORDER BY ticker")
+    return _rows(con, "SELECT ticker, security_type, name, exchange, tier, source, source_as_of, fetched_at, gvkey, "
+                      f"iid FROM security WHERE tier IN ({tiers}) AND security_type IN ({types}) ORDER BY ticker")
 
 
 def _etfs(con: duckdb.DuckDBPyConnection, rules: Rules) -> list[dict]:
@@ -366,6 +369,41 @@ def _dead_funds(etfs: list[dict], as_of: date) -> set[str]:
         return set()
     priced = priced_since(cand, as_of - timedelta(days=DEAD_DAYS))
     return set() if priced is None else set(cand) - priced
+
+
+def _unpriced_stocks(stocks: list[dict], live: list[dict] | None, as_of: date) -> set[str]:
+    """The stocks that are no members because nothing ever priced them (#3009: MW, RZRA and TRCX are registered and
+    listed, but do not trade yet): :data:`DEAD_DAYS` days or more after they first entered, no row in Compustat's two
+    newest years, by their security or their ticker, and no Alpaca or Yahoo bar since the first of them entered. A stock
+    that has traded as a member is none of them, however long it is halted. The first day comes from the changes table
+    too, or a stock would come back the day after it left. Nothing is dropped without Compustat's file, or with no bar
+    source at all; when more than :data:`MAX_UNPRICED` members would leave at once, none does (``rows``).
+
+    shortcut: Yahoo and Alpaca are asked for members only, so a dropped stock comes back by Compustat's first price or
+    a manual add; one that trades only where the Compustat pull does not look (over the counter) needs the add."""
+    from datetime import timedelta
+    came = [(r["ticker"], r["entered_on"]) for r in live or []]
+    came += [(r["ticker"], r["as_of"]) for r in stage.live_rows(CHANGES, ["ticker", "change", "as_of"]) or []
+             if r["change"] == ENTERED]
+    old: dict[str, date] = {}                                   # the first day of each ticker
+    for t, day in came:
+        if day is not None and day <= as_of - timedelta(days=DEAD_DAYS):
+            old[t] = min(day, old.get(t, day))
+    files = etf_mod.secd_files(as_of)
+    cand = [s for s in stocks if s["ticker"] in old]
+    if not cand or not files:
+        return set()
+    con = base.scratch_con()
+    try:
+        known = {k for pair in con.execute(
+            f"SELECT DISTINCT gvkey || ':' || iid, replace(upper(tic), '.', '-') FROM "
+            f"read_parquet([{', '.join(base.sql_path(f) for f in files)}], union_by_name = true) "
+            f"WHERE {secd.PRICED} AND datadate <= DATE '{as_of.isoformat()}'").fetchall() for k in pair}
+    finally:
+        con.close()
+    rest = [s["ticker"] for s in cand if s["ticker"] not in known and f"{s['gvkey']}:{s['iid']}" not in known]
+    priced = priced_since(rest, min(old[t] for t in rest)) if rest else set()
+    return set() if priced is None else set(rest) - priced
 
 
 def _rows(con: duckdb.DuckDBPyConnection, sql: str) -> list[dict]:
@@ -413,7 +451,22 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, rules: Rules | No
                 "source_as_of": src.get("source_as_of"), "fetched_at": src.get("fetched_at"),
                 "run_id": ctx.run_id, **dict.fromkeys(FILTER_COLUMNS)}
 
-    for s in _stocks(con, rules):
+    stocks = _stocks(con, rules)
+    unpriced = _unpriced_stocks(stocks, live, as_of)
+    leaving = unpriced & {r["ticker"] for r in live or []}
+    if len(leaving) > MAX_UNPRICED:                 # one that left before stays out: it needs a price to come back
+        issues.append(("my_universe_stock_unpriced", "short_file",
+                       f"{len(leaving)} members have no price since they first entered, {DEAD_DAYS} days ago or more: "
+                       "a price file is short, so none of them leaves"))
+        unpriced -= leaving
+    if unpriced:
+        issues.append(("my_universe_stock_unpriced", STOCK,
+                       f"{len(unpriced)} stocks that no price source has priced since they first entered, "
+                       f"{DEAD_DAYS} days ago or more, are no members: " + ", ".join(sorted(unpriced)[:MANY])
+                       + (f" and {len(unpriced) - MANY} more" if len(unpriced) > MANY else "")))
+    for s in stocks:
+        if s["ticker"] in unpriced:
+            continue
         kept[s["ticker"]] = row(s, STOCK, "stock", f"tier {s['tier']}, {s['security_type']}")
     etfs = _etfs(con, rules)
     dead = _dead_funds(etfs, as_of)

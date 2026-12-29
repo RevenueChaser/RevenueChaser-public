@@ -15,9 +15,8 @@ job or a request.
   (``_READ_DELAYS``) so they out-wait a chunked ingest. A lock held by another
   *RevenueChaser* process (dashboard, scheduled job, backup) gets that full
   budget too; only an unknown holder (a VS Code window, a notebook) fails fast.
-- The schema manifest (``MANIFEST``) is the single source of truth: the
-  migration script (``scripts/migrate_rawdata_to_duckdb.py``) and the coverage
-  test (``core/tests/test_db_persistence.py``) both iterate it. The first store
+- The schema manifest (``MANIFEST``) is the single source of truth; the coverage
+  test (``core/tests/test_db_persistence.py``) iterates it. The first store
   call in a process applies it (``ensure_all_tables``: renames, merges, views,
   column additions, compressed-column rebuilds), so a fresh or restored store
   never serves silently-empty views.
@@ -1635,6 +1634,24 @@ MANIFEST: dict[str, dict] = {
         "kind": "tabular", "write": "upsert", "history_mode": "change_history", "db": "watchlists", "sources": [],
     },
 }
+
+
+def _daily_record_of(scores: str) -> dict:
+    """The entry of a board's daily record (#3019): the columns of its score table, one row a name and session, plus what
+    they came from. Read off the score table's entry, so a new score column is recorded from its first day. Additive (no
+    schema bump; the ``forecast_outcomes`` precedent). The writer is ``core/board_record.py``."""
+    spec = MANIFEST[scores]
+    return {
+        "db": spec["db"], "history": True, "history_mode": "session_snapshot", "key": ["session_date", "ticker"],
+        "columns": ["session_date DATE", *(c.replace(" PRIMARY KEY", "") for c in spec["columns"]),
+                    "security_id TEXT", "cik TEXT", "rule_version TEXT", "code_commit TEXT", "builds JSON",
+                    "run_id TEXT", "recorded_at DOUBLE", "PRIMARY KEY (session_date, ticker)"],
+        "kind": "tabular", "write": "append", "sources": [],
+    }
+
+
+MANIFEST.update(swing_record=_daily_record_of("swing_scores"), fundamentals_record=_daily_record_of("fundamentals_scores"),
+                ag_record=_daily_record_of("ticker_scores"))
 
 
 def table_names() -> list[str]:

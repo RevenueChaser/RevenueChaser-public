@@ -14,59 +14,34 @@ Synthetic store, pinned session, no network.
 """
 from __future__ import annotations
 
-import copy
+from datetime import date
 
-from revenuechaser.rcdata.tests import fund_store
 from revenuechaser.core import funnel
 from revenuechaser.module_asymmetric_growth import engine
-from revenuechaser.module_asymmetric_growth.report import render_asymmetric_growth_hunter_html
 from revenuechaser.module_asymmetric_growth.tests.test_ag_dated_momentum_380 import bar, sessions
-from revenuechaser.module_asymmetric_growth.tests.test_ag_info_only_150 import _QUOTE, _YF_ANNUAL, _edgar
-
-# The bars close at 102 and their 63-session mean volume is 1.095x the base volume, so price * vol_90d is
-# ~111.7 * base. 100 a day is thin (11,171); 10,000 a day is not (1.1M).
-THIN_VOLUME = 100.0
-LIQUID_VOLUME = 10_000.0
+from revenuechaser.module_asymmetric_growth.tests.test_ag_info_only_150 import _edgar
+from revenuechaser.rcdata.tests import fund_store
 
 
+def test_a_scan_counts_the_scored_names_under_the_dollar_volume_line_as_a_note(rawstore_tmp_db):
+    """Every bar closes at 100, so 2,499 shares a day are $249,900 (thin) and 2,500 are the $250,000 line itself (not
+    thin). A name whose volume nobody read is not called thin. All three keep their card."""
+    volumes = {"THIN": 2_499.0, "LINE": 2_500.0, "NOVOL": None}
+    fund_store.put_edgar([_edgar(t) for t in volumes])
+    days = sessions()
+    preload = engine._preload(list(volumes), False)
+    preload.update(drops=engine._Drops(), as_of=date(2024, 6, 1), earnings={}, session=days[-1],
+                   bars={t: [bar(t, day, volume=v) for day in days] for t, v in volumes.items()})
 
+    cards = [engine.enrich_and_score(t, {"ticker": t}, preload=preload) for t in volumes]
 
-def _edgar_rows(*tickers) -> None:
-    fund_store.put_edgar([_edgar(t) for t in tickers])
-
-
-
-
-
-
-def _steps(result):
-    return {s["key"]: s for s in result["funnel_steps"]}
-
-
-# ── A. low liquidity: a note about scored names, never a drop ────────────────────────────────────────────────────
-
-
-
-# ── B. unreadable SEC: the scored card whose financials are not EDGAR's ──────────────────────────────────────────
-
-
-
-# ── C. counted exactly once: low liquidity first, then unreadable SEC ───────────────────────────────────────────
-
-
-
-
-
-
-
-# ── the zero case and the untested case ─────────────────────────────────────────────────────────────────────────
-
-
-
-
-
-# ── no network: a store-only scan reads the store and nothing else ──────────────────────────────────────────────
-
+    assert [c["ticker"] for c in cards] == list(volumes) and preload["drops"].by_reason == {}
+    assert preload["drops"].thin == ["THIN"]
+    summary = engine._summary(cards, 0, {}, preload["drops"].thin)
+    assert summary["low_liquidity"] == 1
+    steps = engine._funnel_steps(3, 0, preload["drops"], {}, 3, summary["low_liquidity"], summary["unreadable_sec"])
+    assert [(st["key"], st["count"]) for st in steps if st["kind"] == "note"] == [("low_liquidity", 1)]
+    assert funnel.validate(steps) == []
 
 
 def test_a_summary_counted_from_cards_alone_reports_unknown_liquidity_not_zero():

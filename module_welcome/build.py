@@ -232,16 +232,18 @@ def _names(tickers: set[str]) -> dict[str, str]:
 def _calendar(day: date, days: tuple) -> tuple[list[dict], date | None]:
     """The two days' rows of the served calendars (``fundamentals.earnings_event``): Finnhub's, then Alpha Vantage's
     for a name Finnhub does not list (#1860, ``core.earnings_dates.calendar_rows``), in the screener's row shape, and
-    the newest snapshot day used. ``([], None)`` when the need cannot answer or no calendar is fresh."""
+    the newest snapshot day used. Four more weeks are asked for, because only a calendar's rows show its newest snapshot, and a
+    row that one no longer lists is no report (#2830). ``([], None)`` when the need cannot answer or no calendar is fresh."""
     try:
-        ans = needs.ask("fundamentals.earnings_event", as_of=day, start=min(days), end=max(days))
+        ans = needs.ask("fundamentals.earnings_event", as_of=day, start=min(days), end=max(days) + timedelta(days=28))
     except Exception as exc:  # noqa: BLE001 - a need that cannot answer must not stop the other parts
         logger.warning("welcome earnings: fundamentals.earnings_event could not be read: %s", exc)
         return [], None
     used, as_of = earnings_dates.calendar_rows(ans.rows, day)
     return [{"ticker": str(r["ticker"]).upper(), "report_date": r.get("report_date"),
              "report_session": r.get("report_time"), "report_time": r.get("report_time"), "full_name": None,
-             "expected_move_perc": None, "implied_move_perc": None} for r, _ in used], as_of
+             "expected_move_perc": None, "implied_move_perc": None}
+            for r, _ in used if _as_day(r.get("report_date")) in days], as_of
 
 
 def _earnings(now: float, run_id: str) -> int:
@@ -302,11 +304,29 @@ def _file_of_dataset(name: str) -> str | None:
     return getattr(ds, "kind", None) if ds is not None else None
 
 
+#: How a run's message begins when it failed before its build (``rcdata/build/base.py`` ``_failed``). The dataset's next
+#: collection mends only these: a failed build, a refused swap or a killed builder stands until the file is built.
+COLLECT_ERRORS = ("fetch failed", "parquet failed", "backfill failed")
+
+
+def by_hand_files() -> frozenset[str]:
+    """The files no timer ever builds: every dataset of theirs is attended. The card does not judge their age (#3073)."""
+    try:
+        from revenuechaser.rcdata.build import DATASETS, base
+    except Exception:  # noqa: BLE001 - as in :func:`_file_of_dataset`
+        return frozenset()
+    timed = {ds.kind for ds in DATASETS.values() if not base.attended(ds)}
+    return frozenset(FILE_LABELS) - timed
+
+
 def _freshness(now: float, run_id: str) -> int:
     """One row per builder file from the builder's run ledger in ops (avo's D2 of 10 Nov 2026).
 
-    ``ok`` and ``skipped`` are a file that built (a skip is "nothing was due"); anything else is an error, with the
-    run's own message. A file with no finished run inside the window gets no row, and the card says so in its own
+    ``ok`` is a file that built. A ``skipped`` run left the file as it was: with a reason of its own (it only collected
+    the data, it was paused, its source was down) it says nothing about the file and is passed over, so the time stays
+    the last build's (#3073). One thing it can say: a run that collected its data ends the error of the same dataset's
+    failed run, at no change of a time. Without a reason, nothing was due and the file is good. Anything else is an
+    error, with the run's own message. A file with no finished run inside the window gets no row, and the card says so in its own
     words rather than claiming a state nothing recorded.
 
     The stored vocabulary is exactly ``ok`` and ``error`` (builder ``failed`` and ``killed`` are ``error``); the card
@@ -317,7 +337,9 @@ def _freshness(now: float, run_id: str) -> int:
     except Exception as exc:  # noqa: BLE001 - the ops store not answering is not a failed board build
         logger.warning("welcome freshness: the run ledger could not be read: %s", exc)
         return 0
+    from revenuechaser.rcdata.build import base
     per_file: dict[str, dict] = {}
+    failed: dict[str, dict] = {}         # per file, the datasets whose failure stands, each with its message
     for run in runs:
         kind = _file_of_dataset(run.get("dataset"))
         if kind is None or kind not in FILE_LABELS:
@@ -325,7 +347,17 @@ def _freshness(now: float, run_id: str) -> int:
         finished = float(run.get("finished_at") or 0.0)
         if not finished:
             continue
-        good = str(run.get("status") or "") in ("ok", "skipped")
+        status = str(run.get("status") or "")
+        if status == "skipped" and run.get("note"):
+            collected = str(run["note"]).startswith((base.NO_DUCKDB_NOTE, base.NO_PARQUET_NOTE))
+            open_ = failed.get(kind, {})
+            if collected and run["dataset"] in open_:
+                if str(open_[run["dataset"]]).startswith(COLLECT_ERRORS):
+                    del open_[run["dataset"]]
+                per_file[kind].update(last_status="error" if open_ else "ok",
+                                      last_error=next(reversed(open_.values()), None))
+            continue
+        good = status in ("ok", "skipped")
         row = per_file.setdefault(kind, {"job": kind, "last_status": None, "last_finished_at": 0.0,
                                          "last_ok_at": None, "last_failed_at": None, "last_error": None,
                                          "run_id": run_id, "run_at": now})
@@ -333,6 +365,13 @@ def _freshness(now: float, run_id: str) -> int:
             row["last_finished_at"] = finished
             row["last_status"] = "ok" if good else "error"
             row["last_error"] = None if good else (str(run.get("error") or "")[:500] or None)
+            if good:
+                failed.pop(kind, None)
+            else:
+                open_ = failed.setdefault(kind, {})
+                if str(open_.get(run["dataset"]) or "fetch failed").startswith(COLLECT_ERRORS):
+                    open_.pop(run["dataset"], None)      # so the newest failure stands last
+                    open_[run["dataset"]] = row["last_error"]
         if good:
             row["last_ok_at"] = max(row["last_ok_at"] or 0.0, finished)
         else:
