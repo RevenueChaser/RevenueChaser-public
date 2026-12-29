@@ -149,21 +149,23 @@ def test_a_company_row_without_its_old_share_stays_beside_the_governments_2995(
         ("GILD", None, "compustat"), ("", None, "profile")}
 
 
-def test_a_company_row_without_its_old_share_leaves_a_kept_profile_row_its_share_2995(
-        rawstore_tmp_db, market_roots, monkeypatch):  # noqa: F811
-    """The profile read fails: the stored row keeps its confirmed share, and Compustat's aged row on the same customer, which
-    states none any more, does not take its place."""
+@pytest.mark.parametrize("ours, compustat, got", [
+    (21.0, None, (21.0, "profile")), (21.0, 9.92, (21.0, "profile")), (None, 9.92, (9.92, "compustat"))])
+def test_a_kept_profile_row_with_a_share_stays_before_compustats_2995_3304(
+        rawstore_tmp_db, market_roots, monkeypatch, ours, compustat, got):  # noqa: F811
+    """The profile read fails: the stored row keeps its confirmed share, and Compustat's row on the same customer, whether
+    it lost its share to its age or states another, does not take its place. It does where the stored row has none."""
     _filing()
     kept = {"src": "AMKR", "dst_name": "Apple Inc.", "dst_ticker": "AAPL", "relation": "customer", "snippet": "Apple was 21%",
-            "filed": "", "share_pct": 21.0, "source": "profile", "accession": "a"}
-    aged = {**kept, "dst_name": "Apple", "snippet": "fiscal 2021", "share_pct": None, "source": "compustat", "accession": None}
-    other = {**aged, "dst_name": "Gilead Sciences", "dst_ticker": "GILD"}
+            "filed": "", "share_pct": ours, "source": "profile", "accession": "a"}
+    aged = {**kept, "dst_name": "Apple", "snippet": "fiscal 2021", "share_pct": compustat, "source": "compustat", "accession": None}
+    other = {**aged, "share_pct": None, "dst_name": "Gilead Sciences", "dst_ticker": "GILD"}
     rawstore.ensure_table("chain_mentions")
     rawstore.write_rows("chain_mentions", [{**kept, "counterparty": engine._counterparty(kept)}])
     monkeypatch.setattr(engine, "filing_edges", lambda *a, **k: [dict(aged), dict(other)])
     engine.build_edges()
     assert {(r["dst_ticker"], r["share_pct"], r["source"]) for r in rawstore.get_all("chain_mentions")} == {
-        ("AAPL", 21.0, "profile"), ("GILD", None, "compustat")}
+        ("AAPL", *got), ("GILD", None, "compustat")}
 
 
 def test_a_figure_read_off_a_sentence_about_receivables_names_no_customer():
