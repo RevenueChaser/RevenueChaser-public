@@ -19,7 +19,7 @@ TABLE = "value_chain_record"
 KEY = ("src", "counterparty", "relation")
 #: What the record keeps of a link beside its key; a difference in any of them is a change.
 FIELDS = ("dst_name", "dst_ticker", "snippet", "filed", "share_pct", "source", "accession")
-COMPANY = ("cik",)
+COMPANY = ("security_id", "cik")
 
 
 def _stored() -> dict[tuple, dict]:
@@ -28,7 +28,7 @@ def _stored() -> dict[tuple, dict]:
     marks = ", ".join("?" * len(config.SERVED_RELATIONS))
     rows = rawstore.query(f"SELECT * FROM chain_mentions WHERE relation IN ({marks}) ORDER BY ALL",
                           list(config.SERVED_RELATIONS), db="value_chain")
-    keyed = (((r["src"], engine._counterparty(r), r["relation"]), r) for r in rows)
+    keyed = (((r["src"], engine._counterparty(r), r["relation"]), r) for r in engine._one_per_pair(rows))
     return {key: {**dict(zip(KEY, key)), **{f: r[f] for f in FIELDS}} for key, r in keyed}
 
 
@@ -40,16 +40,18 @@ def _recorded() -> dict[tuple, dict]:
 
 
 def changes(links: dict[tuple, dict], last: dict[tuple, dict]) -> list[dict]:
-    """The rows to write. A link keeps the company it was recorded with while it comes from the same filing, and when it is
-    removed: its ticker may stand for another company by then."""
+    """The rows to write. A link keeps the company it was recorded with while it comes from the same filing, also when it was
+    gone in between, and when it is removed: its ticker may stand for another company by then. An id that was missing is
+    filled only from a company that shares the other one, so no row holds two companies."""
     out = []
     for key, link in links.items():
         old = last.get(key)
+        if old and (link["filed"], link["accession"]) == (old["filed"], old["accession"]):
+            same = not any(old[k] for k in COMPANY) or any(old[k] and old[k] == link[k] for k in COMPANY)
+            link = {**link, **{k: old[k] or (link[k] if same else None) for k in COMPANY}}
         if old is None or old["change"] == "removed":
             out.append({**link, "change": "added" if last else "first"})
             continue
-        if (link["filed"], link["accession"]) == (old["filed"], old["accession"]):
-            link = {**link, **{k: old[k] or link[k] for k in COMPANY}}
         if any(old[f] != link[f] for f in FIELDS) or (link["cik"] and not old["cik"]):
             out.append({**link, "change": "changed"})
     return out + [{**{k: old[k] for k in KEY + FIELDS + COMPANY}, "change": "removed"}
@@ -66,10 +68,14 @@ def write(*, read_from: dict, run_id: str) -> int:
     except LookupError as exc:
         ledger.add_note(f"Value Chain changes not recorded: {exc}; the next Fetch records them.")
         return 0
-    found = changes({key: {**r, **known[r["src"]]} for key, r in links.items()}, _recorded())
+    last = _recorded()
+    found = changes({key: {**r, **known[r["src"]]} for key, r in links.items()}, last)
     if not found:
         return 0
     of_run = board_record.stamp(read_from, run_id)
+    if any(r["recorded_at"] >= of_run["recorded_at"] for r in last.values()):       # they would stand behind it for good
+        ledger.add_note("Value Chain changes not recorded: the clock is behind the last record's; the next Fetch records them.")
+        return 0
     rawstore.write_rows(TABLE, [{**r, **of_run} for r in found])
     note = f"Recorded {len(found):,} changed Value Chain links."
     ledger.add_note(note)
