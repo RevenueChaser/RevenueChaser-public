@@ -894,63 +894,108 @@ def _same_kind(a: dict, b: dict) -> bool:
     return not (one and other and one != other) and _preferred(a.get("security_title")) == _preferred(b.get("security_title"))
 
 
-def _alike(new: dict, old: dict) -> int:
-    """How well a correction fits a line, by the shares, the price and the shares held after: 4 with all three, 3 with all
-    three under another kind of share (the title is what it corrects), 2 with two of them, else less."""
-    same = [k for k in ("shares", "price", "shares_after") if new.get(k) == old.get(k)]
-    if len(same) == 3:
-        return 4 if _same_kind(new, old) else 3
-    return sum(new.get(k) is not None for k in same) if _same_kind(new, old) else 0
+def _held(r: dict) -> tuple[float, float] | None:
+    """The insider's holding a line goes through, low and high: from before the trade to after it."""
+    if r.get("shares_after") is None:
+        return None
+    after = float(r["shares_after"])
+    before = after + (float(r["shares"]) if r.get("acquired_disposed") == "D" else -float(r["shares"]))
+    return min(before, after), max(before, after)
+
+
+def _alike(new: dict, old: dict) -> tuple[int, float]:
+    """How well a correction fits a line, best first. By the shares, the price (to 0.1 %: many a correction gives it exactly)
+    and the shares held after: 5 with all three, 4 with all three under another kind of share (the title is what it
+    corrects), 3 with two of them. 2 when both go through the same part of the holding, however else they differ, for no two
+    trades of a day do; the second figure is how much of it. 1 with the shares or the price alone, or both under another
+    kind. Else 0."""
+    kind = _same_kind(new, old)
+    if all(new.get(k) == old.get(k) for k in ("shares", "price", "shares_after")):
+        return (5 if kind else 4), 0.0
+    a, b = new.get("price"), old.get("price")
+    price = a is not None and b is not None and abs(a - b) <= 0.001 * abs(b)
+    shares, after = new["shares"] == old["shares"], new.get("shares_after") is not None and new["shares_after"] == old.get("shares_after")
+    if not kind:
+        return int(shares and price and bool(a)), 0.0
+    if shares + price + after >= 2:
+        return 3, 0.0
+    if new.get("direct_indirect") != old.get("direct_indirect"):
+        return 0, 0.0
+    one, other = _held(new), _held(old)
+    both = min(one[1], other[1]) - max(one[0], other[0]) if one and other else 0.0
+    return (2, both) if both > 0 else (int(shares or price and bool(a)), 0.0)
+
+
+def _next_to(new: dict, old: dict) -> bool:
+    """Whether one line starts at the holding where the other ends: two trades of a day, not one told twice."""
+    one, other = _held(new), _held(old)
+    return bool(one and other and new.get("direct_indirect") == old.get("direct_indirect") and (one[0] == other[1] or one[1] == other[0]))
 
 
 def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date, dict]]:
     """One company's Form 4 lines in its shares that are of a day from ``start`` to ``today``, each trade told once: under who
     filed it first and ``filed`` on that day, with the numbers of its last correction (Form 4/A).
 
-    shortcut: a 4/A line takes the place of the line of that insider, day and kind that shares two of its three numbers. One
-    that changes two of them, or the day, stands beside the old line, for a line the first filing forgot looks the same; it
-    needs a link from a 4/A to the filing it corrects, which the store does not hold."""
+    A 4/A gives the lines it amends or adds and does not say which is which. A line that fits one of the same insider, day
+    and kind of trade (``_alike``) takes its place, the best fit first; one that only has the shares or the price in common is
+    a trade the first filing forgot when it goes on where another ended. Where a 4/A's lines add up to all the lines before
+    it, those it left out are gone too (AMRX, 8 Dec 2026: 500,000 shares told under a trust and sold by the insider).
+
+    shortcut: read off 306 corrections of 2026 and the reasons their filers gave; one with no number and no part of the
+    holding in common with the old line stands beside it. The filers' own words (remarks, footnotes) would settle it; the
+    store does not hold them."""
     from itertools import groupby
 
     from revenuechaser.rcdata import read
     lines: list[tuple[date, dict]] = []
+    gone: set[int] = set()
     at: dict[tuple, list[int]] = {}         # the lines that have, or had before a correction, these numbers
     of: dict[tuple, list[int]] = {}         # the lines of one insider, day and kind of trade, one that another holder told first too
 
     def order(r: dict) -> tuple[str, str]:
         return str(read._day(r.get("filed")) or ""), str(r.get("accession") or "")
 
-    def told_before(r: dict, key: tuple) -> int | None:         # as ``_told_before`` has it, of each kind of share
-        return next((i for i in at.get(key, ()) if key[-1] is not None and _same_kind(r, lines[i][1]) and (
+    def numbers(r: dict) -> tuple:
+        return r.get("code"), read._day(r["transaction_date"]), r["shares"], r.get("price"), r.get("shares_after")
+
+    def told_before(r: dict) -> int | None:                     # as ``_told_before`` has it, of each kind of share
+        return next((i for i in at.get(numbers(r), ()) if r.get("shares_after") is not None and _same_kind(r, lines[i][1]) and (
             r.get("is_ten_pct") or lines[i][1].get("is_ten_pct") or r.get("owner_cik") == lines[i][1].get("owner_cik"))), None)
     for _, filing in groupby(sorted(rows, key=order), key=order):
-        todo = []
+        trades: dict[tuple, list[dict]] = {}
         for r in filing:
             day = read._day(r.get("transaction_date"))
             if r.get("tx_table") == "non_derivative" and day is not None and start <= day <= today and r.get("shares"):
-                key = (r.get("code"), day, r["shares"], r.get("price"), r.get("shares_after"))
-                todo.append((r, day, key, told_before(r, key), of.setdefault((r.get("owner_cik") or r.get("owner_name"), day, r.get("code")), [])))
-        taken: set[int] = set()             # one filing corrects a line once
-        for least in (4, 3, 2):             # the lines told again as they were first: a changed one takes none of theirs
-            left = []
-            for r, day, key, told, mine in todo:
-                old = max((i for i in mine if i not in taken and r.get("form") == "4/A"),
-                          key=lambda i: (_alike(r, lines[i][1]), r.get("security_title") == lines[i][1].get("security_title")), default=None)
-                if old is None or _alike(r, lines[old][1]) < least:
-                    left.append((r, day, key, told, mine))
-                    continue
-                taken.add(old)
-                at.setdefault(key, []).append(old)
-                lines[old] = (day, {**lines[old][1], **{k: r.get(k) for k in ("shares", "price", "shares_after", "security_title", "aff10b5one")}})
-            todo = left
-        for r, day, key, told, mine in todo:
-            if told is not None:
-                mine.append(told)
-            else:
-                at.setdefault(key, []).append(len(lines))
-                mine.append(len(lines))
-                lines.append((day, r))
-    return lines
+                trades.setdefault((r.get("owner_cik") or r.get("owner_name"), day, r.get("code")), []).append(r)
+        told = {id(r): told_before(r) for todo in trades.values() for r in todo}       # by an earlier filing, never by this one
+        for who, todo in trades.items():
+            day, mine = who[1], of.setdefault(who, [])
+            before = {i: lines[i][1] for i in dict.fromkeys(mine) if i not in gone}
+            free = dict(before) if todo[0].get("form") == "4/A" else {}
+            total = sum(r["shares"] for r in todo)
+            for least in (5, 4, 3, 2, 1):   # the lines told again as they were first: a changed one takes none of theirs
+                left = []
+                for r in todo:
+                    fits = {i: (*_alike(r, old), r.get("security_title") == old.get("security_title")) for i, old in free.items()}
+                    old = max(fits, key=fits.get, default=None)
+                    if old is None or fits[old][0] < least or least == 1 and any(_next_to(r, o) for o in (*before.values(), *left)):
+                        left.append(r)
+                        continue
+                    del free[old]
+                    at.setdefault(numbers(r), []).append(old)
+                    lines[old] = (day, {**lines[old][1], **{k: r.get(k) for k in (
+                        "shares", "price", "shares_after", "security_title", "aff10b5one", "acquired_disposed", "direct_indirect")}})
+                todo = left
+            if free and len(free) < len(before) and total == sum(old["shares"] for old in before.values()):
+                gone.update(free)
+            for r in todo:
+                i = told[id(r)]
+                if i is None:
+                    i = len(lines)
+                    at.setdefault(numbers(r), []).append(i)
+                    lines.append((day, r))
+                mine.append(i)
+    return [line for i, line in enumerate(lines) if i not in gone]
 
 
 def insider_trades_filed(since: date, least: float, today: date | None = None) -> list[dict]:
