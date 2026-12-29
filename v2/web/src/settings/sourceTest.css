@@ -4,7 +4,7 @@
 .rc-st .rc-chip { min-height: 22px; padding: 0 var(--sp-2); cursor: inherit; }
 .rc-st { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .rc-st-cols, .rc-st-kind > summary { display: grid; grid-template-columns: 220px minmax(0, 1fr) 190px 112px 72px 92px; gap: 0 var(--sp-3); align-items: center; }
-.rc-st-cols, .rc-st-srchead { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
+.rc-st-cols, .rc-st-srchead { color: var(--muted); font-weight: 600; }
 .rc-st-cols { padding-bottom: var(--sp-2); }
 .rc-st-cols > :first-child { padding-left: var(--sp-4); }
 .rc-st-kind { border-top: 1px solid var(--border); }
