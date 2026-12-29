@@ -754,7 +754,7 @@ def test_a_company_that_left_the_universe_is_typed_again_by_a_new_rule(sec, monk
     """#3186: 104 rows of five companies stayed as an older rule wrote them, because only today's stocks were retyped."""
     _answers(sec)
     fx.run(companyfacts.NAME, mode="backfill", to="2026-10-26")
-    fx.spine(rows=[c for c in fx.COMPANIES if c["cik"] != "46619"])
+    fx.spine(rows=[{**c, "tier": "D"} if c["cik"] == "46619" else c for c in fx.COMPANIES])
     monkeypatch.setattr(sec_edgar, "EXTRACT_VERSION", sec_edgar.EXTRACT_VERSION + 1)
     sidecar = companyfacts.common.parquet_dir(companyfacts.NAME) / "cik=46619" / "extract_version"
     asked = len(sec.calls("CIK0000046619"))
