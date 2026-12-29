@@ -35,13 +35,14 @@ class AlertReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val door = phoneDoor(ctx, OkHttpClient.Builder().callTimeout(LOOK_MS, TimeUnit.MILLISECONDS).build())
-                // A tunnel that is just up may need a moment, and is not worth a complaint: the next look makes it.
-                if (back && !AlertWatch.lookAndArrange(ctx, door, "vpn", say = false)) {
+                // A tunnel that is just up is not worth a complaint: the next look makes it.
+                fun look() = AlertWatch.lookAndArrange(ctx, door, if (back) "vpn" else "alarm", say = !back)
+                if (!look()) {
                     delay(SETTLE_MS)
                     // Not left to the next look, which may be an hour away; and by then Android has forgotten this call.
-                    if (!AlertWatch.lookAndArrange(ctx, door, "vpn", say = false)) AlertWatch.lookAt(ctx, System.currentTimeMillis() + AGAIN_MS)
+                    val now = System.currentTimeMillis()
+                    if (!look() && (back || lookSoon(AlertNotices.missedSince(ctx), now))) AlertWatch.lookAt(ctx, now + AGAIN_MS)
                 }
-                if (!back) AlertWatch.lookAndArrange(ctx, door, "alarm")
                 AlertWatch.nudge()
             } finally {
                 pending?.finish()

@@ -13,6 +13,7 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 
@@ -233,6 +234,19 @@ fun nextLook(k: Known, nowMs: Long): Long {
     val now = nowMs / 1000.0
     val first = k.open - LOOK_LEAD_S
     return if (now < first) (first * 1000).toLong() else nowMs + 1000L * (if (now < k.close) LOOK_EVERY_S else LOOK_NIGHT_S)
+}
+
+private const val SOON_FOR_MS = 180_000L
+private const val MISSES_KEPT = 8
+
+/** Whether a look without an answer is made again a minute later: only while the silence is new. A phone that lay
+ * still may need longer than one look to get its VPN going (29 Dec 2026: 28 seconds). */
+fun lookSoon(sinceMs: Long?, nowMs: Long): Boolean = sinceMs != null && nowMs - sinceMs < SOON_FOR_MS
+
+/** One more look without an answer: what asked, when by this phone's clock, and why. The oldest go. */
+fun noteMiss(before: String?, by: String, why: String, nowMs: Long): String {
+    val at = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("ddHHmmss"))
+    return (before?.split(',').orEmpty() + "$by-$at-$why").takeLast(MISSES_KEPT).joinToString(",")
 }
 
 /** The line's pause after a miss: at most a minute, or 15 minutes with no VPN network, when only Tailscale's return

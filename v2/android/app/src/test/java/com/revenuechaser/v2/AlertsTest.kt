@@ -27,8 +27,10 @@ import com.revenuechaser.v2.alerts.distance
 import com.revenuechaser.v2.alerts.fresh
 import com.revenuechaser.v2.alerts.hold
 import com.revenuechaser.v2.alerts.holdWords
+import com.revenuechaser.v2.alerts.lookSoon
 import com.revenuechaser.v2.alerts.money
 import com.revenuechaser.v2.alerts.nextLook
+import com.revenuechaser.v2.alerts.noteMiss
 import com.revenuechaser.v2.alerts.pauseMs
 import com.revenuechaser.v2.alerts.parseKept
 import com.revenuechaser.v2.alerts.parseWatch
@@ -130,6 +132,16 @@ class AlertsTest {
         assertEquals("and 10 minutes before it", 99_400_000L, nextLook(k, 98_500_000))
         assertEquals(110_000_000L + 900_000, nextLook(k, 110_000_000))
         assertEquals("closed, the next session not known yet", 120_000_000L + 3_600_000, nextLook(k, 120_000_000))
+    }
+
+    @Test fun `a new silence is looked at again after a minute, an old one is not`() {
+        assertEquals(listOf(true, false, false), listOf(ALERTS_NOW - 50_000, ALERTS_NOW - 180_000, null).map { lookSoon(it, ALERTS_NOW) })
+    }
+
+    @Test fun `the last eight misses are kept for the door's log`() {
+        val all = (1..10).fold(null as String?) { log, i -> noteMiss(log, "alarm", "why$i", ALERTS_NOW) }!!.split(",")
+        assertEquals((3..10).map { "why$it" }, all.map { it.substringAfterLast("-") })
+        assertTrue(all[0], Regex("alarm-\\d{8}-why3").matches(all[0]))
     }
 
     @Test fun `a phone without an answer says so only when an alert could be missed`() {
@@ -353,6 +365,16 @@ class AlertNoticesTest {
         AlertNotices.missed(ctx, door, now)
         assertEquals("No answer from homesrv: check this phone's connection and Tailscale. 1 alert armed; a message may come late.",
             manager.allNotifications.single().extras.getString("android.text"))
+    }
+
+    @Test fun `the first answered look tells the door of the misses before it, once`() {
+        server.enqueue(MockResponse().setResponseCode(503))
+        AlertNotices.look(ctx, door, "alarm")
+        repeat(2) { look("a:1") }
+        val paths = List(3) { server.takeRequest().path!! }
+        assertFalse(paths[0], "miss" in paths[0])
+        assertTrue(paths[1], Regex(".*&wait=25&miss=alarm-\\d{8}-http503").matches(paths[1]))
+        assertFalse(paths[2], "miss" in paths[2])
     }
 
     @Test fun `no answer changes nothing`() {
