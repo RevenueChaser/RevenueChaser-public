@@ -12,10 +12,13 @@ from revenuechaser.rcdata.build.prices import actions, bars, cover_shares, servi
 
 from .test_prices_serving import (  # noqa: F401 (``env`` is autouse)
     DAYS, FLG, _q, _shares_and_floats, env)
+from .prices_fixture import submissions
 from .test_prices_sources import GOOG_URL, TUE, _ctx, _sec_routes
 
 A, B, C = (f"us-gaap:CommonClass{x}Member" for x in "ABC")
+D, V = "x:CommonClassDMember", "x:CommonClassVMember"
 COMMON = "us-gaap:CommonStockMember"
+DILUTED = cover_shares.DILUTED
 BASIC = "WeightedAverageNumberOfSharesOutstandingBasic"
 YEAR = ("2025-01-01", "2025-12-31")
 
@@ -68,6 +71,35 @@ UNPROVEN = (False, None, None, None)
     # a warrant is no class, whatever a count says
     (_facts({COMMON: 100.0, "x:PreFundedWarrantsMember": 40.0}, title="Common Stock", per_share=[(BASIC, "", 140.0)]),
      {COMMON: LISTED, "x:PreFundedWarrantsMember": (False, None, "no share class", None)}),
+    # Hagerty, an Up-C: Class A's own diluted count holds the units
+    (_facts({A: 101.1, V: 241.6}, per_share=[(BASIC, A, 94.4), (DILUTED, A, 347.0)]),
+     {A: LISTED, V: (False, 1.0, "total", True)}),
+    # Tradeweb: Class B is in the basic count, the units of C and D are not
+    (_facts({A: 115.7, B: 96.9, C: 18.0, D: 5.1}, per_share=[(BASIC, "", 213.2), (DILUTED, "", 214.9)], owned=[0.098, 0.902]),
+     {A: LISTED, B: (False, 1.0, "total", False), C: (False, 1.0, "owned", True), D: (False, 1.0, "owned", True)}),
+    # Quad: the basic count leaves out the unvested shares and is still nearer to both classes
+    (_facts({A: 39.0, B: 13.3}, per_share=[(BASIC, "", 47.6), (DILUTED, "", 49.9)]),
+     {A: LISTED, B: (False, 1.0, "total", False)}),
+    # Rocket: the company's count of the year, given class by class (the class was larger at the cover)
+    (_facts({A: 970.9, "rkt:CommonClassLMember": 1848.9},
+            per_share=[(BASIC, "", 1322.4), (BASIC, A, 385.3), (BASIC, "rkt:CommonClassLMember", 937.1)]),
+     {A: LISTED, "rkt:CommonClassLMember": (False, 1.0, "total", False)}),
+    # Aurora: a loss, and one count under the diluted name
+    (_facts({A: 1641.0, B: 307.8}, per_share=[(DILUTED, "", 1839.0)]), {A: LISTED, B: (False, 1.0, "total", False)}),
+    # options make the diluted count larger than the listed class too
+    (_facts({A: 100.0, B: 10.0}, per_share=[(BASIC, "", 100.0), (DILUTED, "", 108.0)]), {A: LISTED, B: UNPROVEN}),
+    # one class of two is in the count, the other only votes
+    (_facts({A: 100.0, C: 100.0, D: 10.0}, titles={A: "Class A common stock"}, per_share=[(BASIC, "", 200.0)]),
+     {A: LISTED, C: (False, 1.0, "total", False), D: UNPROVEN}),
+    # a count with no member is a total, whatever the company earns a share
+    (_facts({"": 150.0, A: 100.0}, titles={A: "Class A common stock"},
+            per_share=[("EarningsPerShareBasic", "", 2.0), ("EarningsPerShareBasic", A, 2.0), (BASIC, "", 150.0)]),
+     {"": UNPROVEN, A: LISTED}),
+    # forty times five cents is no equal claim
+    (_facts({A: 100.0, B: 20.0}, per_share=[("EarningsPerShareBasic", A, 0.05), ("EarningsPerShareBasic", B, 2.0)]),
+     {A: LISTED, B: UNPROVEN}),
+    # nothing says which class trades (Kelly's 10-Q: no title, no symbol)
+    (_facts({A: 31.5, B: 3.3}, titles={"": ""}, per_share=[(BASIC, "", 35.0)]) | {"titles": {}}, {A: UNPROVEN, B: UNPROVEN}),
     # a class too small to tell from noise in the count
     (_facts({A: 100.0, B: 3.0}, per_share=[(BASIC, "", 103.0)]), {A: LISTED, B: UNPROVEN}),
 ])
@@ -81,6 +113,15 @@ def test_a_class_read_by_hand_has_a_claim_and_the_one_that_only_votes_beside_it_
     got = {m: (c["per_share"], c["proof"]) for m, c in cover_shares.class_claims(facts, "1830081").items()}
     assert got == {A: (None, None), C: (1.0, "read"), "rum:ClassDCommonStockMember": (None, None)}
     assert _said(facts)[C] == UNPROVEN                       # another company's Class C
+
+
+def test_a_class_the_text_denies_is_not_proven_and_a_conversion_rate_is_the_filings():
+    """Twenty One tags its loss a share for Class B too, which has "no economic rights". Erie's B turns into 2,400 A."""
+    eps = [("EarningsPerShareBasic", m, -3.68) for m in (A, B)]
+    facts = _facts({A: 346.5, B: 304.8}, per_share=eps)
+    assert cover_shares.class_claims(facts, "2070457")[B]["per_share"] is None and _said(facts)[B][2] == "eps"
+    facts = _facts({A: 46.2, B: 0.0025}, per_share=[("EarningsPerShareBasic", A, 12.01), ("EarningsPerShareBasic", B, 1802.0)])
+    assert cover_shares.class_claims(facts, "922621")[B]["per_share"] == 2400.0
 
 
 def test_a_filing_read_before_its_titles_were_kept_says_nothing():
@@ -134,6 +175,52 @@ def test_a_filing_stored_before_is_read_again_once_and_the_annual_report_asked_f
 
     assert cover_shares.DATASET.fetch(_ctx(cover_shares.NAME, "r3"), TUE) == []
     assert len(http_mock.requests) == before + 2
+
+
+def _stored(http_mock, monkeypatch):
+    """Alphabet's 10-Q fetched and typed: ``(raw, parquet)``."""
+    monkeypatch.setattr(cover_shares, "FILL_PER_RUN", 0)
+    _sec_routes(http_mock)
+    http_mock.routes.insert(0, (GOOG_URL, _instance(EPS_B), 200, {}))
+    [raw] = cover_shares.DATASET.fetch(_ctx(cover_shares.NAME), TUE)
+    [path] = cover_shares.DATASET.to_parquet_all(_ctx(cover_shares.NAME), [raw])
+    return raw, path
+
+
+def test_a_filing_with_one_class_left_is_not_asked_again(http_mock, monkeypatch):
+    raw, _ = _stored(http_mock, monkeypatch)
+    body = base.read_raw_json(raw)
+    for f in body["facts"]["shares"][1:]:
+        f["shares"] = 0.0
+    base.write_raw_json(raw, body)
+    cover_shares.DATASET.to_parquet_all(_ctx(cover_shares.NAME, "r2"), [raw])
+    assert cover_shares.DATASET._unread({"1652044"}) == ([], {"1652044"}, [])
+
+
+def test_a_changed_rule_types_the_stored_filings_again_without_a_request(http_mock, monkeypatch):
+    raw, path = _stored(http_mock, monkeypatch)
+    monkeypatch.setattr(cover_shares, "RULE", "another")
+    monkeypatch.setattr(cover_shares, "VOTES_ONLY", {("1652044", "B"): "x"})
+    http_mock.requests.clear()
+    assert cover_shares.DATASET.fetch(_ctx(cover_shares.NAME, "r2"), TUE) == [raw]
+    assert not [r for r in http_mock.requests if GOOG_URL in str(r.url)]
+    cover_shares.DATASET.to_parquet_all(_ctx(cover_shares.NAME, "r2"), [raw])
+    assert {r["class_member"]: (r["per_share"], r["rule"]) for r in stage.read_rows(path)}[B] == (None, "another")
+    assert cover_shares.DATASET.fetch(_ctx(cover_shares.NAME, "r3"), TUE) == []
+
+
+def test_an_annual_report_the_sec_refused_is_asked_again(http_mock, monkeypatch):
+    raw, _ = _stored(http_mock, monkeypatch)
+    annual = "0001652044-26-000010"
+    url = f"/Archives/edgar/data/1652044/{annual.replace('-', '')}/goog-20251231_htm.xml"
+    http_mock.routes.insert(0, ("submissions/CIK0001652044.json", submissions("1652044", [
+        (raw.name.removesuffix(".json.gz"), "10-Q", "2026-10-26", "2026-06-30", "goog-20260630.htm", 1),
+        (annual, "10-K", "2026-02-04", "2025-12-31", "goog-20251231.htm", 1)]), 200, {}))
+    http_mock.routes.insert(0, (url, b"", 500, {}))
+    with pytest.raises(base.SourceError):
+        cover_shares.DATASET.fetch(_ctx(cover_shares.NAME, "r2"), TUE)
+    http_mock.routes.insert(0, (url, _instance(EPS_B), 200, {}))
+    assert [p.name for p in cover_shares.DATASET.fetch(_ctx(cover_shares.NAME, "r3"), TUE)] == [f"{annual}.json.gz"]
 
 
 # ── The cap ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -223,6 +310,18 @@ def test_a_cover_whose_listed_count_is_not_the_stored_one_adds_nothing():
     _build()
     row = _caps("160329:01")[DAYS[-1]]
     assert row["unlisted_market_cap"] is None and row["issuer_market_cap"] == pytest.approx(255.0 * 5.8e9 + 256.0 * 5.45e9)
+
+
+@pytest.mark.parametrize("listed, unlisted, counts", [(0.9e9, 0.345e9, False), (1.2e9, 0.3e9, True), (1.18e9, 0.1e9, True)])
+def test_a_stored_count_that_is_already_the_whole_companys_gets_nothing_added(listed, unlisted, counts):
+    """Flagstar's stored count is 1.245 bn. ProKidney's source gives both classes together; a small class cannot be
+    told from the shares issued since the cover, and counts."""
+    _shares_and_floats()
+    _cover("910073", "0000910073-26-000011", [(A, "FLG", listed, True, None, None), (B, None, unlisted, False, 1.0, "total")],
+           as_of=date(2026, 8, 2))
+    _build()
+    got = _caps(FLG)[DAYS[1]]["unlisted_market_cap"]
+    assert got == (pytest.approx(unlisted * 12.1) if counts else None)
 
 
 def test_a_later_cover_without_the_class_stops_counting_it():

@@ -200,6 +200,10 @@ ISSUER_WITHIN_DAYS = 14
 # factor of the count behind the listed caps: further apart, one of the two is of another day or another basis (a
 # conversion or a split since the cover), and their sum would be of neither.
 COVER_FITS = 1.5
+# Nor do they count when the count behind the listed caps is nearer to the listed and unlisted classes together: some
+# sources give the whole issuer's (Compustat for ProKidney, both classes of Kelly priced). Below this part of the listed
+# ones the two cannot be told apart for the shares issued since the cover, and the class counts.
+WHOLE_FROM = 0.10
 # How many bars a security the build goes on serving may come out short of the live file before the build is
 # refused (``_refuse_shrink``, #1096, avo's word of 19 Nov 2026). A source that restates the last days of one name
 # -- a late cover, a corrected session -- costs a bar or two there; a name whose history is genuinely cut is far
@@ -1971,6 +1975,7 @@ MARKET_CAP_SQL = f"""
          w AS (SELECT u.security_id, u.session_date,
                       u.shares * coalesce(a1.split_factor, 1) / coalesce(a2.split_factor, 1) * u.lead_close AS unlisted_cap,
                       u.listed * coalesce(a1.split_factor, 1) / coalesce(a2.split_factor, 1) / u.listed_shares AS fits,
+                      u.shares / u.listed AS more,
                       nullif(u.partner, 0) AS partner
                FROM u {factor_join('a1', 'u.lead', 'u.lead_day')} {factor_join('a2', 'u.lead', 'u.as_of')}
                WHERE u.shares > 0 AND date_diff('day', u.as_of, u.session_date) <= {DEI_MAX_AGE_DAYS})
@@ -1982,7 +1987,8 @@ MARKET_CAP_SQL = f"""
            w.unlisted_cap * w.partner AS partner_market_cap
     FROM c LEFT JOIN i USING (security_id, session_date)
          LEFT JOIN w ON w.security_id = c.security_id AND w.session_date = c.session_date
-              AND w.fits BETWEEN 1 / {COVER_FITS} AND {COVER_FITS}"""
+              AND w.fits BETWEEN 1 / {COVER_FITS} AND {COVER_FITS}
+              AND (w.more < {WHOLE_FROM} OR 1 - w.fits <= w.fits * (1 + w.more) - 1)"""
 
 REVISION_SQL = f"""
     SELECT coalesce(s.security_id, r.security_id) AS security_id, r.session_date, r.ticker AS symbol, r.open, r.high,
