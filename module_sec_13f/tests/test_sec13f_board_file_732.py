@@ -19,6 +19,7 @@ Q1, Q2, Q3 = "2026-03-31", "2026-06-30", "2026-09-30"
 P1 = "2025-12-31"
 P0 = "2018-12-31"                                   # before engine.START_QUARTER: the board does not show it
 _BREAKS = ownership.sec13f_filer_breaks           # the real reader, before a fixture replaces it
+_SPLITS = ownership.split_factors_13f
 
 
 def _cell(shares, complete=True, closed=None):
@@ -52,7 +53,7 @@ def builder(monkeypatch):
     monkeypatch.setattr(store, "source_stamp", lambda: state["stamp"])
     # The prices can be read, and hold none of the names of these tests (#3149).
     monkeypatch.setattr(prices, "quarter_end_closes", lambda tickers, quarters: {"PX": {Q1: 1.0}})
-    monkeypatch.setattr(ownership, "split_factors_13f", lambda periods: {"PX": {Q1: 1.0}})
+    monkeypatch.setattr(ownership, "split_factors_13f", lambda periods, misdated=None: {"PX": {Q1: 1.0}})
     return state
 
 
@@ -489,6 +490,7 @@ def test_one_draw_reads_each_store_once_2694(builder, monkeypatch):
         reads["bars"].append(end.isoformat())
         return [{"security_id": i, "session_date": end, "split_factor": 2.0} for i in ids]
     monkeypatch.setattr(read, "bars", bars)
+    monkeypatch.setattr(ownership, "split_factors_13f", _SPLITS)
     monkeypatch.setattr(enrich, "quarter_end_closes", lambda tickers, qs: reads["closes"].append(qs) or {})
     monkeypatch.setattr(enrich, "_short_interest", lambda tickers: {
         t: {"current_short": 10.0, "settlement_date": date(2026, 6, 15)} for t in tickers})
@@ -657,6 +659,8 @@ def test_a_closed_quarter_only_the_file_has_shows_no_dollars_3149(builder, monke
     assert shown(store.sync()[0]["UTZ"]) == want, "and in every later build"
     builder["stamp"], builder["totals"]["UTZ"][P1] = "build-5", _held(2.0, 950.0, 51)
     assert store.sync()[0]["UTZ"][P1]["value"] == 960.0, "the build has the same dollars: they were right"
+    builder.update(totals={}, stamp=None)
+    assert store.sync()[0]["UTZ"][P1]["value"] == 960.0, "no build to compare with says nothing about the dollars"
 
 
 def test_a_file_from_before_3149_finds_its_own_cells_on_the_same_build(builder):
@@ -665,13 +669,6 @@ def test_a_file_from_before_3149_finds_its_own_cells_on_the_same_build(builder):
     builder["totals"] = {"AAA": {Q1: _held(1.0, 10.0, 9)}}
     rawstore.atomic(lambda tx: tx.execute(f"DELETE FROM {store.META} WHERE key = ?", [store.CARRIED_KEY]), db=store.DB)
     assert store.sync()[0]["UTZ"][Q1]["value"] is None
-
-
-def test_without_a_build_the_file_keeps_showing_its_dollars_3149(builder):
-    builder["totals"] = {"UTZ": {Q1: _held(2.0, 960.0, 51)}}
-    store.sync()
-    builder.update(totals={}, stamp=None)
-    assert store.sync()[0]["UTZ"][Q1]["value"] == 960.0 == engine.load_totals()["UTZ"][Q1]["value"]
 
 
 @pytest.mark.parametrize("empty", [(prices, "quarter_end_closes"), (ownership, "split_factors_13f")])
