@@ -63,6 +63,7 @@ it('an ISO day in a sentence is a written day; a year or a code is left alone', 
   expect(plainDays('02–06 Nov rule, the 02-06 Nov report')).toBe('2–6 Nov rule, the 2-6 Nov report');
   expect(plainDays('price $1.05 Dec 2026')).toBe('price $1.05 Dec 2026');
   expect(plainDays('FY2026-13-01 · 10-K · 2026-08')).toBe('FY2026-13-01 · 10-K · 2026-08');
+  expect(plainDays('/api/x?day=2026-12-09')).toBe('/api/x?day=2026-12-09');
 });
 
 it('the status bar says a time, a day or a word', () => {

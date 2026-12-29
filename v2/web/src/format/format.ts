@@ -149,7 +149,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
  * inside a file name or a link is part of that name and stays. */
 export const plainDays = (text: string): string =>
   text
-    .replace(/(?<![\w/-])(\d{4})-(0[1-9]|1[0-2])-(\d{2})(?![\w-])/g, (_, y: string, m: string, d: string) => `${Number(d)} ${MONTHS[Number(m) - 1]} ${y}`)
+    .replace(/(?<![\w/=-])(\d{4})-(0[1-9]|1[0-2])-(\d{2})(?![\w-])/g, (_, y: string, m: string, d: string) => `${Number(d)} ${MONTHS[Number(m) - 1]} ${y}`)
     .replace(/(?<![.\w])0(\d)(?=(?:[-–]\d{1,2})? (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b)/g, '$1');
 
 /** `RISK-ON` as `Risk-on`, `PASS` as `Pass`: a code word is drawn as a word. */
