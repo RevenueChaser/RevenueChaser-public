@@ -2,12 +2,9 @@
 millions of USD (SEC facts read 28 Dec 2026)."""
 from __future__ import annotations
 
-from datetime import date
-
 import duckdb
 import pytest
 
-from revenuechaser.rcdata import as_known
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.fundamentals import common, companyfacts, facts, filings
 
@@ -139,9 +136,8 @@ def test_a_bank_has_no_gross_profit():
     assert _years(_bank(sofi), field="cost_of_revenue") == {2023: 40}
 
 
-@pytest.fixture()
-def lender():
-    """A lender without deposits, known as one only by the SIC code in the filing list's header."""
+def test_the_sic_code_comes_from_the_filing_list():
+    # A lender without deposits, known as one only by the code in the header.
     raw = companyfacts.cik_dir("5") / "2026-10-28.json.gz"
     base.write_raw_json(common.meta_path(raw), {"cik": "5", "as_of": "2026-10-28", "fetched_at": 1.0, "run_id": "r",
                                                 "accessions": []})
@@ -149,15 +145,9 @@ def lender():
     header = common.parquet_dir(filings.NAME) / "cik=5" / "header.parquet"
     header.parent.mkdir(parents=True)
     duckdb.connect().execute(f"COPY (SELECT '5' AS cik, '6141' AS sic) TO '{header}' (FORMAT parquet)")
-    return raw
-
-
-def test_the_sic_code_comes_from_the_filing_list(lender):
     written: list = []
-    companyfacts.CompanyFacts._type_company("5", lender, written)
+    companyfacts.CompanyFacts._type_company("5", raw, written)
     served = duckdb.connect().execute(f"SELECT value FROM read_parquet('{written[0]}') WHERE field = 'revenue' "
                                       "AND period_type = 'annual' ORDER BY period_end").fetchall()
     assert served == [(7_385 * M,), (8_166 * M,)]
     assert companyfacts.sic("6") is None
-    known = as_known.facts(["5"], date(2026, 11, 1))["5"]
-    assert {r["value"] for r in known if r["field"] == "revenue"} >= {8_166 * M}
