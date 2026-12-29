@@ -3105,7 +3105,7 @@
         "R1 · Drivers",
         "reserved 0%",
         "30-day change of the EPS estimate before the report; shown, no vote",
-        "yfinance EPS trend (stored); none once the report is out"
+        "yfinance EPS trend (stored); none once the report is out or where it is of another quarter"
        ],
        [
         "R2 · EPS surprise history",
@@ -3625,7 +3625,7 @@
         "R1 · Drivers",
         "reserved 0%",
         "30-day change of the EPS estimate before the report; shown, no vote",
-        "yfinance EPS trend (stored); none once the report is out"
+        "yfinance EPS trend (stored); none once the report is out or where it is of another quarter"
        ],
        [
         "R2 · EPS surprise history",

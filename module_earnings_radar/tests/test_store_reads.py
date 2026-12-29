@@ -138,7 +138,7 @@ def test_the_current_quarter_row_is_read_from_the_fundamentals_store():
     rows, note = store_reads.estimates(["aapl"])
     assert rows["AAPL"]["eps_trend_current"] == pytest.approx(1.5)
     assert rows["AAPL"]["eps_rev_up_7d"] == pytest.approx(2.0)
-    assert set(rows["AAPL"]) == set(store_reads.ESTIMATE_FIELDS)
+    assert set(rows["AAPL"]) == {*store_reads.ESTIMATE_FIELDS, "quarter_end"}
     assert note["stored"] is True
     assert note["source"] == store_reads.ESTIMATES_SOURCE
 

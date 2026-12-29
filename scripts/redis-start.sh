@@ -2,8 +2,9 @@
 # The start command of the redis container (docker-compose.yml; #2843). A power cut can leave zeros at the end of the
 # append file, and Redis then refuses to start (24 Dec 2026, 1,046 bytes). redis-check-aof cuts such an end off, back
 # to before an unfinished transaction. Only up to MAX_CUT bytes: with more, Redis stops and a person looks.
-# The cut bytes are kept in /data/aof-cut-<time>.
-MAX_CUT=65536
+# The cut bytes are kept in /data/aof-cut-<time>. The live lane's four charts are 0.2 MB each and can be written in one
+# second (#1684), which is what a power cut can take; the limit is twice that and some.
+MAX_CUT=2097152
 DATA=${REDIS_DATA:-/data}
 MANIFEST=$DATA/appendonlydir/appendonly.aof.manifest
 
