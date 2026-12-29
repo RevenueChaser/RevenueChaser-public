@@ -119,6 +119,7 @@ Code, comments, commit messages, issues and docs are written in **English**.
   `n/a` is refused: run `RC_MARKET_RAW_DIR=<live raw root> python scripts/sec_count.py <live commit> <PR head> --out <dir>`
   on the server, look at every marked value, and put its last line in the PR body. A later change to any of these files
   needs a new count, and so does one that `main` got: CI does not run again when `main` moves, so look before the merge.
+  An exact way back to an earlier `main` needs no count: `Live check: take-back to <commit of main>` (avo 29 Dec 2026).
 - **TDD, read in CI:** "seen red first" is the `red-on-base` job's result (the PR's new tests run against the
   merge-base), quoted in the PR report. It does not cover e2e tests: say "e2e: not checked". A mutation check is a
   commit: push the mutation, read the red run, push the revert; required only for money, store, identity and

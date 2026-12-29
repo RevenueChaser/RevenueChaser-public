@@ -19,6 +19,10 @@ one, passed with ``n/a``, doubled Calumet's quarters on the live site (#3279; av
         printed by ``scripts/sec_count.py``. No SEC-reading file differs between the commit and the head, one that came in
         with a merge of main included, and main holds no change to one that the pull request has not taken in.
 
+  Live check: take-back to <commit>
+        for a pull request that puts every SEC-reading file back exactly as ``main`` had it at that commit: a bad change goes
+        out without the count, which stops while the store is half typed (avo, 29 Dec 2026 12:30 Amsterdam, "A").
+
 A pull request that changes both kinds of file needs both lines.
 
 shortcut: it reads that the line is there and names the code, not that the read was done; and of the builders under
@@ -73,6 +77,7 @@ LINE = re.compile(r"^\s*(?:[-*]\s*)?\**Live check\**\s*:\**\s*(.+?)\s*$", re.I |
 READ = re.compile(r"^`?([0-9a-f]{7,40})`?\s*,\s*\d[\d,.]*\s+names? changed\s*,\s*\d[\d,.]*\s+above\b", re.I)
 COUNT = re.compile(r"^`?([0-9a-f]{7,40})`?\s*,\s*[1-9][\d,.]*\s+companies counted\s*,\s*\d[\d,.]*\s+changed\s*,"
                    r"\s*\d[\d,.]*\s+lost\s*,\s*\d[\d,.]*\s+marked\b", re.I)
+BACK = re.compile(r"^take-back to `?([0-9a-f]{7,40})\b", re.I)
 NA = re.compile(r"^n/?a\s*[-:–—]\s*(?!<[^>]*>\W*$)\S", re.I)   # "<reason>" copied from the help is no reason; "<1% of rows" is
 
 
@@ -115,8 +120,9 @@ def verdict(files: list[str], body: str, unchanged_since) -> dict:
         "'Live check: <commit>, <N> names changed, <N> above the limit', or 'Live check: n/a - <reason>'.")}
 
 
-def sec_verdict(files: list[str], body: str, unchanged_since, not_taken_in: list[str]) -> dict:
-    """As ``verdict``, for the files SEC figures are read with: only a count of the companies passes."""
+def sec_verdict(files: list[str], body: str, unchanged_since, was_main, not_taken_in: list[str]) -> dict:
+    """As ``verdict``, for the files SEC figures are read with: only a count of the companies passes, or an exact way
+    back to a state of main (``was_main(commit)``)."""
     if not files:
         return {"live": "skipped", "note": "no SEC-reading file changed"}
     problem = "no line with a count of the companies in the PR body ('n/a' does not do here)"
@@ -129,6 +135,11 @@ def sec_verdict(files: list[str], body: str, unchanged_since, not_taken_in: list
             return {"live": "pass", "note": value}
         if count:
             problem = f"the count ran on {count[1]}, and an SEC-reading file differs between that commit and the head"
+        back = BACK.match(value)
+        if back and was_main(back[1]) and unchanged_since(back[1]):
+            return {"live": "pass", "note": value}
+        if back:
+            problem = f"{back[1]} was never main's own state, or an SEC-reading file of the head is not as it was there"
     return {"live": "fail", "note": (
         f"a file that SEC figures are read with changed ({', '.join(files)}): {problem}. Run scripts/sec_count.py and add its last "
         "line, 'Live check: <commit>, <N> companies counted, <N> changed, <N> lost, <N> marked'.")}
@@ -148,11 +159,16 @@ def from_checkout(base_ref: str, body: str, head: str) -> dict:
     def same_sec_code(commit: str) -> bool:
         since = _git("diff", "--name-only", "--no-renames", commit, head)
         return since.returncode == 0 and not any(map(reads_sec, since.stdout.splitlines()))
+
+    def was_main(commit: str) -> bool:
+        # --first-parent: a commit inside a merged branch was never what main held.
+        full = _git("rev-parse", "--verify", f"{commit}^{{commit}}").stdout.strip()
+        return bool(full) and full in _git("rev-list", "--first-parent", base_ref).stdout.split()
     # An unknown commit (a typo, a force-push) makes git exit 128, which is not "unchanged".
     board = verdict(files, body, lambda commit: _git("diff", "--quiet", commit, head, "--", *files).returncode == 0)
     base = _git("diff", "--name-only", "--no-renames", f"{head}...{base_ref}")
     base.check_returncode()
-    sec = sec_verdict([path for path in changed if reads_sec(path)], body, same_sec_code,
+    sec = sec_verdict([path for path in changed if reads_sec(path)], body, same_sec_code, was_main,
                       [path for path in base.stdout.splitlines() if reads_sec(path)])
     asked = [result for result in (board, sec) if result["live"] != "skipped"]
     if not asked:

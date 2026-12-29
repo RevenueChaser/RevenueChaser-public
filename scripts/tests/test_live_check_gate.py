@@ -212,6 +212,29 @@ def test_a_count_on_an_unknown_commit_fails(sec_pr):
     assert _live(_count("a" * 40))["live"] == "fail"
 
 
+def test_an_exact_way_back_to_an_earlier_main_needs_no_count(sec_pr):
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True,
+                              capture_output=True, text=True).stdout.strip()
+    good = git("rev-parse", "base")
+    inside = git("rev-parse", "HEAD")                   # f = 1, only ever inside the branch that main takes in now
+    sec_pr(FACTS, "f = 2\n")
+    git("checkout", "-qb", "work")
+    git("checkout", "-q", "base")
+    git("merge", "-q", "--no-ff", "--no-edit", "work")
+    git("checkout", "-qb", "back")
+    git("rm", "-q", FACTS)                              # it was not there at ``good``
+    sec_pr("docs/why.md", "taken back\n")
+    assert _live(f"Live check: take-back to {good}")["live"] == "pass"
+    assert _live(f"Live check: take-back to {'a' * 40}")["live"] == "fail"
+    assert _live("Live check: n/a - takes it back")["live"] == "fail"
+    sec_pr("rcdata/build/fundamentals/own_xbrl.py", "o = 9\n")
+    assert "is not as it was there" in _live(f"Live check: take-back to {good}")["note"]
+    git("checkout", "-q", inside, "--", "rcdata")
+    sec_pr("docs/why.md", "to a state that was never main\n")
+    assert _live(f"Live check: take-back to {inside}")["live"] == "fail"
+
+
 def test_a_change_of_both_kinds_needs_both_lines(pr):
     count = _count(pr(FACTS, "f = 1\n"))
     escape = "Live check: n/a - a comment only"
