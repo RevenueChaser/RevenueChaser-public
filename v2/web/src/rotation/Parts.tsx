@@ -128,7 +128,7 @@ function HoldingsList({ h, lists, onLists }: { h: Holdings } & Lists) {
       </th>
       <td>{`${fixed(r.weight, 2)}%`}</td>
       {industries ? (
-        <td className="rc-ro-name">{r.name}</td>
+        <td className="rc-ro-name" title={r.name}>{r.name}</td>
       ) : (
         <>
           {[r.rs_1w, r.rs_1m, r.rs_3m].map((v, n) => <td key={n} data-tone={tone(v)}>{signed(v)}</td>)}

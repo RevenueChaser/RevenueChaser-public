@@ -543,7 +543,8 @@ export default function ValueChainScreen() {
                       {l.hop === 2 && <span className="rc-vc-chip">2-hop</span>}
                       {suspicious(l) && <span className="rc-vc-chip" data-tone="amber">{`⚠ ${suspicious(l)}`}</span>}
                     </div>
-                    <div className="rc-vc-snip">{snippetText(l)}</div>
+                    {/* The job's own line in plain days; a quote stays as the filing wrote it. */}
+                    <div className="rc-vc-snip">{/^“/.test(snippetText(l)) ? snippetText(l) : plainDays(snippetText(l))}</div>
                     <div className="rc-vc-meta">{plainDays(sourceLine(l, byTicker.get(l.src) ?? undefined)).replace(/, $/, '')}</div>
                   </li>
                 ))}

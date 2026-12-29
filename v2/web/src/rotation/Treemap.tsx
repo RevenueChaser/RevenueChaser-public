@@ -117,9 +117,10 @@ function HeatMap({ view, period, picked, onPick, onOpen }: HeatMapProps) {
       {sectors.map((g) => (
         <div key={g.name} className="rc-ro-sector" style={boxed(g)}>
           {g.head > 0 && (
-            <button type="button" className="rc-ro-sector-head" title={g.name} disabled={view.open !== null} onClick={() => onOpen(g.name)}>
-              {`${g.name}${view.open === null ? ' ›' : ''} `}
-              <span>{pct2(g.avg)}</span>
+            <button type="button" className="rc-ro-sector-head" title={`${g.name} ${pct2(g.avg)}`} disabled={view.open !== null} onClick={() => onOpen(g.name)}>
+              {g.name}
+              {/* About 7 px a letter: where the move does not fit whole, the name stands alone. */}
+              {g.w >= 7 * (g.name.length + 10) && <>{view.open === null ? ' › ' : ' '}<span>{pct2(g.avg)}</span></>}
             </button>
           )}
           {g.tiles.map(({ stock, ...t }) => {

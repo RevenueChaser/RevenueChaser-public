@@ -58,8 +58,9 @@ export type Answer = (Page | { day: null; message: string }) & { names?: { t: st
  * the address and the calendar ask by, and a chart's own `dates`. The report's section numbers are left off: only some groups have one. */
 const said = (text: string): string => plainDays(text).replace(/ EOD\b/g, ' close').replace(/\bREFRESH\b/g, 'Refresh').replace(/^\d+ · (?=[A-Z])/, '');
 export const plain = <T,>(answer: T): T => wordsOf(answer, ['day', 'newest', 'built_from', 'dates'], said);
-/** A code in a card's tag as words: `BEARISH_BREAKOUT` is `Bearish breakout`, `TREND` is `Trend`. */
-export const tagText = (tag: string): string => (/^[A-Z][A-Z_]{4,}$/.test(tag) ? tag[0] + tag.slice(1).toLowerCase().replaceAll('_', ' ') : tag);
+/** A card's tag in words: `BEARISH_BREAKOUT` is `Bearish breakout`, `TREND` is `Trend`; "Flow — unknown" beside Flow says nothing
+ * its own sentence does not. */
+export const tagText = (tag: string): string => (/ — unknown$/.test(tag) ? '' : /^[A-Z][A-Z_]{4,}$/.test(tag) ? tag[0] + tag.slice(1).toLowerCase().replaceAll('_', ' ') : tag);
 /** v1's calendar: `weekday` 0 is Monday; `stored` says whether the day can be opened. */
 export type Day = { day: string; weekday: number; stored: boolean; tone: Mark; title: string };
 

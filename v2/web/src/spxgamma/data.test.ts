@@ -71,5 +71,5 @@ it("a stock's chart says nothing about the dealers' side and names one unit", ()
 it("v1's sentences in plain words: a day, the close, no section number; the day asked by and a chart's dates stay", () => {
   const page = { day: '2026-08-14', title: '7 · Greeks', line: 'Report 2026-08-14, 02–06 Nov rule, 14 Aug EOD', groups: [{ dates: ['2026-08-14'] }], names: [{ t: 'AAPL', day: '2026-08-14' }] };
   expect(plain(page)).toEqual({ ...page, title: 'Greeks', line: 'Report 14 Aug 2026, 2–6 Nov rule, 14 Aug close' });
-  expect(['BEARISH_BREAKOUT', 'TREND', 'downside', 'UW'].map(tagText)).toEqual(['Bearish breakout', 'Trend', 'downside', 'UW']);
+  expect(['BEARISH_BREAKOUT', 'TREND', 'downside', 'UW', 'Flow — unknown'].map(tagText)).toEqual(['Bearish breakout', 'Trend', 'downside', 'UW', '']);
 });

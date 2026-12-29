@@ -8,7 +8,8 @@
 .rc-vc-legend { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); font-size: var(--fs-sm); color: var(--muted); }
 .rc-vc-legend b { color: var(--fg); font-weight: 600; }
 .rc-vc-mark[data-kind='supplier'] { color: var(--data-1); }
-.rc-vc-mark[data-kind='customer'] { color: var(--data-2); }
+/* The orange alone reads 3.9 on the light page (AA asks 4.5 of words). */
+:is(.rc-vc-mark, .rc-vc-rel)[data-kind='customer'] { color: color-mix(in srgb, var(--data-2) 80%, var(--bright)); }
 .rc-vc-mark[data-kind='focal'] { color: var(--accent); }
 .rc-vc-dual { display: inline-block; width: 18px; height: 10px; border: 1.5px dashed var(--muted); border-radius: var(--r-sm); vertical-align: middle; }
 
@@ -35,7 +36,6 @@
 .rc-vc-edge-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); }
 .rc-vc-rel { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
 .rc-vc-rel[data-kind='supplier'] { color: var(--data-1); }
-.rc-vc-rel[data-kind='customer'] { color: var(--data-2); }
 .rc-vc-sentence { color: var(--fg); }
 .rc-vc-chip { font-size: var(--fs-xs); padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--card-2); color: var(--muted); white-space: nowrap; }
 .rc-vc-chip[data-tone='amber'] { background: var(--amber-soft); color: var(--amber); }
