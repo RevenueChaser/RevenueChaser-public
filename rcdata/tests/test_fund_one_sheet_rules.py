@@ -72,6 +72,12 @@ def test_long_term_notes_and_loans_are_the_debt_where_no_mapped_line_is_and_neve
     assert debt(LongTermNotesAndLoans=127_796, NotesAndLoansPayableCurrent=75_000) == 202_796
     assert debt(LongTermNotesAndLoans=526_771, NotesAndLoansPayableCurrent=45_569,
                 ShortTermBorrowings=0) == 572_340                            # WWD, 30 Sep 2009
+    # FatPipe, 31 Mar 2025: the larger current line holds the smaller ones. Below them it is not read, nor beside one
+    # with the wrong sign.
+    assert debt(LongTermNotesAndLoans=46_423, NotesAndLoansPayableCurrent=4_634, LongTermDebtCurrent=3_298,
+                ShortTermBorrowings=137) == 51_057
+    assert debt(LongTermNotesAndLoans=46_423, NotesAndLoansPayableCurrent=4_634, ShortTermBorrowings=5_000) == 51_423
+    assert debt(LongTermNotesAndLoans=1_362, NotesAndLoansPayableCurrent=1_796, DebtCurrent=-668) == 694
     # CAAS, 31 Dec 2019: beside another long-term line it is the bank loan that is counted already.
     assert debt(OtherLongTermDebtNoncurrent=4_950, ShortTermBankLoansAndNotesPayable=46_636,
                 NotesAndLoansPayableCurrent=46_636) == 51_586

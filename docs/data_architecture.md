@@ -1213,7 +1213,7 @@ every function reads and writes Redis (`rcdata/ops_redis.py`): the same tables b
 same answers. The Redis is the `redis` service of the root `docker-compose.yml`: a container with AOF on
 (`appendonly yes`, `appendfsync everysec`, `noeviction`), bound to `127.0.0.1` only, its data in
 `RC_REDIS_DATA_DIR`, so a restart keeps the day's call counts, the queue and the open issues. After a power cut
-`scripts/redis-start.sh` cuts up to 64 KB of damage off the AOF's end and keeps those bytes as `aof-cut-<time>` beside
+`scripts/redis-start.sh` cuts up to 2 MB of damage off the AOF's end and keeps those bytes as `aof-cut-<time>` beside
 it; with more damage Redis does not start until a person looks (#2843). Keys sit under
 `RC_REDIS_NAMESPACE` (the server sets it, `rc:ops:live`, so a moved or remounted market root keeps its state); unset,
 under `rc:ops:<12 hex of sha1 of the resolved RC_MARKET_DIR>`, one namespace per market root, which is how the tests
@@ -2165,8 +2165,8 @@ while a NULL does not, but it keeps its slot when a positive current line stands
 saying nothing is due beyond the year (OKTA's `ConvertibleDebtNoncurrent` 0 next to 350 m of convertible notes);
 a second-pass total of 0 is never served; a current line alone is still not the whole; and the pass runs only where the first one gives nothing.
 `LongTermNotesAndLoans` (ORCL's 10-Q, whose 10-K tags `LongTermNotesPayable`; #3098) goes ahead of a smaller whole
-line, which is then a single issue. `NotesAndLoansPayableCurrent` is its current part where no other current line is
-tagged above 0 (SWBI), and is read beside no other line. Neither is read beside `Deposits`, because a bank tags the loans it
+line, which is then a single issue. `NotesAndLoansPayableCurrent` is its current part where the other current lines
+are smaller or missing (SWBI), instead of them and never on top, and is read beside no other line. Neither is read beside `Deposits`, because a bank tags the loans it
 gave with them.
 A total that another debt line of the same balance sheet exceeds by more than 10 % is only a part (#2658): the filer's
 own `DebtLongtermAndShorttermCombinedAmount` is then the total (GS), and beside a larger `NotesAndLoansPayable`,

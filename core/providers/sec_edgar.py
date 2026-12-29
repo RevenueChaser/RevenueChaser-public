@@ -1322,8 +1322,13 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
             elif one_basis and ((b["accn"], b["end"]) in moved
                                 or hi == 12 and one_basis[0] == b["val"] and moved_already(one_basis, b, a)):
                 one_basis = None
-            if "was" in a and b["filed"] < a["filed"]:
-                a = a["was"]        # the cumulative fact holds the quarter as it was before its correction
+            # The cumulative fact holds the quarter as it was before its correction, unless a report before the
+            # correcting one restated that too: an 8-K recasts the first quarter after the 10-Q recast the half year
+            # (Johnson Controls, March 2013: capex 140 less 64, not less 90).
+            if "was" in a and b["filed"] < a["filed"] and not any(
+                    abs(b["val"] - v) >= _MOVED_WITH * abs(a["val"] - a["was"]["val"])
+                    for v in cumulative[(b["start"], b["end"])]):
+                a = a["was"]
             if hi == 12:
                 rows = [[threes[k] for k in row] for row in _adjoining((a["start"], a["end"]), 3, threes)]
                 # Of two rows the one whose quarters, as first reported, are the nine months; then the most corrected.
@@ -1349,15 +1354,17 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
             if cur is None or (cand["filed"], cand["accn"], cand["start"]) > (cur["filed"], cur["accn"], cur["start"]):
                 picked[b["end"]] = cand
     # The quarters between two cumulative facts still hold the reported one: where only that adds up to the year, the
-    # correction is dropped (NOV's 10-K moves 19 of its capex of March 2013 and leaves the half year as it was), unless
+    # correction is dropped (Groupon's 10-K of 2012 has 371.5 m of buybacks in March 2011, and 353.8 m a year), unless
     # another year stands on it (BRT Apartments moved its year end in 2018).
     spans = {(f["start"], f["end"]): f for f in picked.values()}
     years = [([spans[k] for k in row], year["val"]) for year in facts if year["months"] == 12
              for row in _adjoining((year["start"], year["end"]), 4, spans)]
+    # One of them that stepped back to before a restatement (``_difference``) counts by the newest two figures too.
     fills = lambda row, year, key: abs(sum(f.get(key, f["val"]) for f in row) - year) <= _FOUR_QUARTERS_TOL * abs(year)
-    stand = {f["end"] for row, year in years if fills(row, year, "val") for f in row}
+    corrected_fills = lambda row, year: fills(row, year, "val") or fills(row, year, "newest")
+    stand = {f["end"] for row, year in years if corrected_fills(row, year) for f in row}
     for row, year in years:
-        if fills(row, year, "uncorrected") and not fills(row, year, "val"):
+        if fills(row, year, "uncorrected") and not corrected_fills(row, year):
             for f in row:
                 if "uncorrected" in f and f["end"] not in stand:
                     f.update(f.pop("was", {"val": f["uncorrected"]}))
@@ -1369,6 +1376,7 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
                                          "derived": f["derived"], "ytd": ytd, "v1": f["q"],
                                          "was": f["was"]["val"] if "was" in f else None,
                                          "newest": f.get("newest"),
+                                         "was_from": (f["was"]["filed"], f["was"]["accn"]) if "was" in f else None,
                                          "uncorrected": None if f.get("uncorrected") == f["val"] else f.get("uncorrected"),
                                          "by": f.get("by") or set(),
                                          "repeated_in": f.get("repeated_in") or set()})
@@ -1824,7 +1832,8 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
         if (period in out and period not in none_said) or not fact.info.get("start"):
             continue
         lines = [f[0] for f in of(eps_lines, period) if f[0]][:1]
-        lines += [lines[0] + abs(f[0]) for f in of(preferred, period) if lines]
+        # The first tag only: Edison declared two quarters' dividends in September 2023, and 155 + 53 m came near its 212 m.
+        lines += [lines[0] + abs(f[0]) for f in of(preferred, period)[:1] if lines]
         less = {i: functools.reduce(_less, parts, fact) for i, one in enumerate(others) if (parts := of(one, period))}
         if lines and abs(fact[0] - lines[0]) > _DENIED_TOL * max(abs(fact[0]), abs(lines[0])):
             denied.add(period)
@@ -2058,10 +2067,13 @@ def _provenance(rec: dict, period: str, infos: dict[str, dict[str, dict]], quart
 
 
 def _fill_gross_profit(rec: dict, revenue_end: str | None, cost_end: str | None, revenue_info: dict | None = None,
-                       cost_info: dict | None = None) -> float | None:
+                       cost_info: dict | None = None, gross_info: dict | None = None) -> float | None:
     """Derive ``gross_profit`` = revenue − cost_of_revenue when the filer reports none (#234).
 
-    A reported ``GrossProfit`` is never replaced. Revenue must be positive and cost
+    A reported ``GrossProfit`` is never replaced. It is left out beside a revenue that a later report corrected without
+    it, by more than a twentieth: Jacobs' 10-K of 2024 restates the revenue of December 2022 without the business it
+    spun off, 2,549 m for 3,799 m, and the 815 m of the larger group would show a margin of 32 % for 21 %. Nor is it
+    derived there: the cost is as often the larger group's. Revenue must be positive and cost
     present, and both facts must END ON THE SAME DATE: an annual record is keyed by
     the calendar year of the period end, so a 52/53-week filer's two fiscal years
     ending in one calendar year share a record, and a cost from the other one must
@@ -2077,9 +2089,12 @@ def _fill_gross_profit(rec: dict, revenue_end: str | None, cost_end: str | None,
     very report gives, there is no gross profit: International Paper's last quarter of 2016 has its revenue without the
     pulp business and its cost with it.
     """
-    if rec.get("gross_profit") is not None:
-        return None
     revenue = rec.get("revenue")
+    if rec.get("gross_profit") is not None:
+        if (revenue and _corrected_alone(revenue_info or {}, gross_info or {})
+                and abs(revenue - revenue_info["uncorrected"]) > _SAME_MARGIN_TOL * abs(revenue)):
+            rec["gross_profit"] = None
+        return None
     cost = rec.get("cost_of_revenue")
     if revenue is None or cost is None or revenue <= 0:
         return None
@@ -2138,6 +2153,22 @@ def _corrected_alone(info: dict, other: dict) -> bool:
     other is the difference of (eHealth, December 2017)."""
     return (info.get("uncorrected") is not None and other.get("uncorrected") is None
             and not info["by"] <= {*(other.get("repeated_in") or ()), other.get("accn")})
+
+
+def _keep_gross_profit_beside_its_revenue(rec: dict, facts: dict, gross: dict | None, revenue: dict | None) -> None:
+    """Take a corrected gross profit (#3140) back where the correcting report gives the quarter another revenue than the
+    served one, under a tag the served one did not come from: Pentair's of March 2017 without the business it spun off
+    is 224 m of 683 m, and beside the 1,184 m of the 10-Q it would show a margin of 19 % for 36 %."""
+    if not gross or not rec.get("revenue") or not _corrected_alone(gross, revenue or {}):
+        return
+    theirs = [to_float(f.get("val")) for tag in CONCEPTS["revenue"][0]
+              for f in (_gaap(facts).get(tag, {}).get("units") or {}).get("USD", ())
+              if f.get("accn") in gross["by"] and f.get("end") == rec["period"]
+              and _months_of(_span_days(f.get("start") or "", rec["period"]) or 0) == 3]
+    if theirs and all(v is None or abs(v - rec["revenue"]) > _SAME_MARGIN_TOL * abs(rec["revenue"]) for v in theirs):
+        rec["gross_profit"] = gross["was"]
+        if gross["was_from"]:
+            gross.update(zip(("filed", "accn"), gross["was_from"]), uncorrected=None)
 
 
 def _is_us_filer(facts: dict) -> bool | None:
@@ -2204,8 +2235,10 @@ def extract_quarterly(facts: dict, non_usd: set[str] | None = None) -> list[dict
             rec["total_debt"] = (lt or 0.0) + (ltc or 0.0)
         else:
             rec["total_debt"] = None
-        difference = _fill_gross_profit(rec, ends["revenue"].get(e), ends["cost_of_revenue"].get(e),
-                                        *(infos.get(f, {}).get(e) for f in ("revenue", "cost_of_revenue")))
+        revenue, cost, gross = (infos.get(f, {}).get(e) for f in ("revenue", "cost_of_revenue", "gross_profit"))
+        _keep_gross_profit_beside_its_revenue(rec, facts, gross, revenue)
+        difference = _fill_gross_profit(rec, ends["revenue"].get(e), ends["cost_of_revenue"].get(e), revenue, cost,
+                                        gross)
         if difference is not None:
             served[e] = difference
         _apply_flags(rec, e, flags)
