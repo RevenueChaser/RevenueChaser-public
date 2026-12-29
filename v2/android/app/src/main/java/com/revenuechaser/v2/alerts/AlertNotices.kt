@@ -25,6 +25,7 @@ object AlertNotices {
     private const val LAST = "last"        // armed, open and close as this phone last knew them
     private const val CUT = "cut"          // the last day it was said that the door cannot be reached
     private const val CUT_UP = "cut-up"    // whether that notification stands
+    private const val NOTES = "notes"      // for the door's log, see note()
     private const val SINCE = "since"      // the first look without an answer
     private const val CUT_LINE = 3
 
@@ -45,24 +46,34 @@ object AlertNotices {
 
     /** One look at the door, blocking; null when it gave no answer. With [seen] the door holds its answer for up to
      * [wait] seconds, until something new fired. A phone that cannot show a message does not say that it asked.
-     * [by] names what asked, for the door's log. [answered] runs before a message is shown. */
+     * [by] names what asked, and `notes` what the phone could not say earlier ([note]): both for the door's log.
+     * [answered] runs before a message is shown. */
     fun look(ctx: Context, door: Door, by: String, seen: String? = null, wait: Int = 0, answered: () -> Unit = {}): Watch? {
         val held = if (seen == null) "" else "&seen=$seen&wait=$wait"
+        val notes = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(NOTES, null)
         val (code, body) = try {
-            door.getText("$WATCH_PATH?phone=${if (canShow(ctx)) 1 else 0}&by=$by$held")
+            door.getText("$WATCH_PATH?phone=${if (canShow(ctx)) 1 else 0}&by=$by$held${if (notes == null) "" else "&notes=$notes"}")
         } catch (e: IOException) {
-            return none(ctx, door)
+            return none(ctx, door, by, e.javaClass.simpleName)
         }
         answered()
-        return if (code == 200) parseWatch(body)?.also { reached(ctx, it); take(ctx, it.events) } ?: none(ctx, door) else none(ctx, door)
+        return if (code == 200) parseWatch(body)?.also { reached(ctx, it, notes); take(ctx, it.events) } ?: none(ctx, door, by, "unread") else none(ctx, door, by, "http$code")
     }
 
     @Synchronized
-    private fun none(ctx: Context, door: Door): Watch? {
+    private fun none(ctx: Context, door: Door, by: String, why: String): Watch? {
         if (!door.hasVpn()) AlertReceiver.onVpn(ctx)
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (!prefs.contains(SINCE)) prefs.edit { putLong(SINCE, System.currentTimeMillis()) }
+        note(ctx, by, if (door.hasVpn()) why else "noVpn")
         return null
+    }
+
+    /** Kept for the next request that is answered: a look that failed, an alarm that fired. The door sees neither. */
+    @Synchronized
+    fun note(ctx: Context, by: String, what: String) {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs.edit(commit = true) { putString(NOTES, addNote(prefs.getString(NOTES, null), by, what, System.currentTimeMillis())) }
     }
 
     /** When the first look without an answer was, whoever asked; null while the last one was answered. */
@@ -82,10 +93,14 @@ object AlertNotices {
     }
 
     @Synchronized
-    private fun reached(ctx: Context, w: Watch) {
+    private fun reached(ctx: Context, w: Watch, told: String?) {
         know(ctx, Known(w.armed, w.open, w.close))
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (prefs.contains(SINCE)) prefs.edit { remove(SINCE) }
+        if (told != null) { // not what was noted meanwhile
+            val left = prefs.getString(NOTES, null)?.split(',').orEmpty() - told.split(',').toSet()
+            prefs.edit { if (left.isEmpty()) remove(NOTES) else putString(NOTES, left.joinToString(",")) }
+        }
         if (prefs.contains(CUT_UP)) {
             prefs.edit { remove(CUT_UP) }
             NotificationManagerCompat.from(ctx).cancel(CUT_LINE)
