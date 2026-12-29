@@ -246,12 +246,40 @@ def test_a_cost_the_rule_took_off_is_no_hole_to_fill(monkeypatch):
     own = [{**_row(XOM_NEW, "revenue", d, 101.0, q), "filed": date(2025, 8, 11)} for d in (date(2023, 9, 30), june)]
     old = [{**_row(XOM_OLD, f, d, v, q), "filed": date(2024, 8, 9)} for d in (march, june)
            for f, v in (("revenue", 119.0), ("cost_of_revenue", 30.0), ("gross_profit", 89.0), ("net_income", 5.0))]
+    next(r for r in old if r["period_end"] == june and r["field"] == "gross_profit")["derived"] = True
     con = _con(served=own, staged=own + old)
     try:
         tables._predecessor_facts(con)
         got = con.execute("SELECT period_end, field FROM fundamental_fact WHERE cik = ? AND field <> 'revenue' "
                           "ORDER BY ALL", [XOM_NEW]).fetchall()
         assert got == [(march, "cost_of_revenue"), (march, "gross_profit"), (march, "net_income"), (june, "net_income")]
+    finally:
+        con.close()
+
+
+def test_a_gross_profit_the_predecessor_reported_itself_still_fills_a_hole(monkeypatch):
+    """#3186: only a gross profit worked out from the cost is refused; a reported one says nothing of the cost line."""
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
+    june, q = date(2024, 6, 30), "quarterly"
+    own = [{**_row(XOM_NEW, "revenue", d, 101.0, q), "filed": date(2025, 8, 11)} for d in (date(2023, 9, 30), june)]
+    con = _con(served=own, staged=own + [{**_row(XOM_OLD, "gross_profit", june, 40.0, q), "filed": date(2024, 8, 9)}])
+    try:
+        assert tables._predecessor_facts(con) == 1
+    finally:
+        con.close()
+
+
+def test_a_year_of_the_standard_the_predecessor_left_is_no_second_row_of_a_served_year_3141(monkeypatch):
+    """The successor tells 2023 under its own standard; the predecessor's 2023 under the one it left stays out. A year
+    before every one the successor serves comes over with its mark."""
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
+    old = "annual_old_standard"
+    con = _con(served=[_row(XOM_NEW, "revenue", date(y, 12, 31), 400.0) for y in (2023, 2025)],
+               staged=[_row(XOM_OLD, "revenue", date(y, 12, 31), 300.0, old) for y in (2022, 2023, 2024)])
+    try:
+        assert tables._predecessor_facts(con) == 1
+        assert con.execute("SELECT period_end FROM fundamental_fact WHERE cik = ? AND period_type = ?",
+                           [XOM_NEW, old]).fetchall() == [(date(2022, 12, 31),)]
     finally:
         con.close()
 

@@ -192,6 +192,8 @@ def test_overhead_in_one_line_that_closes_on_the_total_is_named():
     assert _served(WILLDAN)[("gross_profit", "annual", "2025-12-31")] == pytest.approx(53.0)
     assert _served({**WILLDAN, "OperatingExpenses": (30.0, 40.0)}) == {}, "the two are not the total"
     assert _served({**WILLDAN, GA: (5.0, 6.0)}) == {}, "the filer names its overhead"
+    whole = {REVENUE: (1_000, 1_000), COST: (0.5, 0.5), ALL: (800, 800), "OperatingExpenses": (800, 800)}
+    assert _served(whole) == {}, "that line is the total itself, and any small cost beside it would close"
 
 
 def test_a_quarter_keeps_its_cost_beside_its_own_gross_profit_and_loses_a_derived_one():

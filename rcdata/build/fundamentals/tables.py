@@ -361,6 +361,9 @@ def _predecessor_facts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     **A cost of revenue is no hole** where the successor has the period's revenue: ``partial_cost`` took it, and the gross
     profit derived from it, off as one part of the cost (#3186: Summit Midstream got four such rows of 2024 back).
 
+    **A period of the standard the predecessor left** (``facts.OLD_ANNUAL``, #3141) is copied only where it ends before
+    every period of its kind the successor serves of that field: no year then stands there under two standards.
+
     A dirty build reaches here only for a dirty successor, because a changed predecessor partition marks its
     successor dirty (``common.dirty_ciks``), whose rows were just cleared and rebuilt above; and a dirty successor
     marks its predecessors dirty (#2126), so their rows are in the staging this reads.
@@ -391,7 +394,11 @@ def _predecessor_facts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
           AND NOT EXISTS (SELECT 1 FROM fundamental_fact o
                           WHERE o.cik = m.cik AND o.field = f.field AND o.period_type = f.period_type
                             AND abs(date_diff('day', o.period_end, f.period_end)) <= {wrds_fund.PERIOD_DAYS})
-          AND NOT (f.field IN {('gross_profit', *partial_cost.COST_FIELDS)} AND EXISTS (
+          AND NOT (f.period_type IN {(facts.OLD_ANNUAL, facts.OLD_QUARTERLY)} AND EXISTS (
+                   SELECT 1 FROM fundamental_fact o
+                   WHERE o.cik = m.cik AND o.field = f.field AND f.period_type = o.period_type || '{facts.OLD_STANDARD}'
+                     AND date_diff('day', o.period_end, f.period_end) >= -{wrds_fund.PERIOD_DAYS}))
+          AND NOT ((f.field IN {partial_cost.COST_FIELDS} OR f.field = 'gross_profit' AND f.derived) AND EXISTS (
                    SELECT 1 FROM fundamental_fact o
                    WHERE o.cik = m.cik AND o.field = 'revenue' AND o.period_type = f.period_type
                      AND abs(date_diff('day', o.period_end, f.period_end)) <= {wrds_fund.PERIOD_DAYS}))""")

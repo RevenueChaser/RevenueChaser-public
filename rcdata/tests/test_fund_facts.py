@@ -792,8 +792,9 @@ def test_a_partition_without_its_extract_version_sidecar_is_untyped(cf_paths):
     assert not sidecar.exists() and companyfacts._untyped("789019") == raw
 
 
-def test_a_partition_typed_under_an_older_extract_version_is_untyped_and_the_current_one_is_not(cf_paths):
-    raw, sidecar = _newer_parquet(str(sec_edgar.EXTRACT_VERSION - 1))
+@pytest.mark.parametrize("other", [-1, 1])      # a newer one: the code went back to an older version
+def test_a_partition_typed_under_another_extract_version_is_untyped_and_the_current_one_is_not(cf_paths, other):
+    raw, sidecar = _newer_parquet(str(sec_edgar.EXTRACT_VERSION + other))
     assert sidecar.exists() and companyfacts._untyped("789019") == raw
     sidecar.write_text(str(sec_edgar.EXTRACT_VERSION), encoding="utf-8")
     assert companyfacts._untyped("789019") is None
@@ -1181,20 +1182,22 @@ def test_a_mover_to_ifrs_is_read_from_ifrs_full_105():
     assert company["us_gaap"] is False
 
 
-def _two_standards(old: str, new: str) -> dict[tuple, float]:
-    """A company that reported 2022 and 2023 under ``old`` and tells 2023 again, with 2024, under ``new``."""
+def _years_told(*told) -> dict[str, dict]:
+    """The facts of ``(standard, revenue, assets, year, accession)``; ``K2022`` is the 20-F of 2022."""
     tags = {"us-gaap": ("Revenues", "Assets"), "ifrs-full": ("Revenue", "Assets")}
-    branches: dict[str, dict] = {old: {}, new: {}}
-
-    def tell(standard, value, sheet, year, accn):
+    branches: dict[str, dict] = {}
+    for standard, value, sheet, year, accn in told:
         filed = f"{int(accn[1:]) + 1}-03-01"
         for tag, v, begin in zip(tags[standard], (value, sheet), (f"{year}-01-01", None)):
-            branches[standard].setdefault(tag, {"units": {"USD": []}})["units"]["USD"].append(
+            branches.setdefault(standard, {}).setdefault(tag, {"units": {"USD": []}})["units"]["USD"].append(
                 fx._fact(v, f"{year}-12-31", accn, filed, "20-F", "FY", year, begin))
-    tell(old, 100, 900, 2022, "K2022")
-    tell(old, 110, 910, 2023, "K2023")
-    tell(new, 130, 990, 2023, "K2024")
-    tell(new, 140, 995, 2024, "K2024")
+    return branches
+
+
+def _two_standards(old: str, new: str) -> dict[tuple, float]:
+    """A company that reported 2022 and 2023 under ``old`` and tells 2023 again, with 2024, under ``new``."""
+    branches = _years_told((old, 100, 900, 2022, "K2022"), (old, 110, 910, 2023, "K2023"),
+                           (new, 130, 990, 2023, "K2024"), (new, 140, 995, 2024, "K2024"))
     branches[new]["Assets"]["units"]["USD"].append(       # the opening balance of the change
         fx._fact(980, "2022-12-31", "K2024", "2025-03-01", "20-F", "FY", 2022))
     # One stray tag of the old standard for a year it has no statement of.
@@ -1214,6 +1217,53 @@ def test_the_years_under_the_standard_a_company_left_stay_and_say_so_3141(old, n
     assert not [k for k in got if k[2] == 2020]
 
 
+def test_the_years_between_two_changes_of_standard_stay_too_3141():
+    # US GAAP to 2019, IFRS for 2020 and 2021, US GAAP again: the two IFRS years lie between years that are served.
+    branches = _years_told(*[("us-gaap", v, 900, y, f"K{y}") for y, v in ((2018, 80), (2019, 90), (2022, 120), (2023, 130))],
+                           *[("ifrs-full", v, 900, y, f"K{y}") for y, v in ((2020, 100), (2021, 110))])
+    rows = facts.fact_rows({"cik": 2, "entityName": "Mover", "facts": branches}, "2")[0]
+    assert {(r["period_type"], r["period_end"].year): r["value"] for r in rows if r["field"] == "revenue"} == {
+        ("annual", 2018): 80, ("annual", 2019): 90, ("annual", 2022): 120, ("annual", 2023): 130,
+        ("annual_old_standard", 2020): 100, ("annual_old_standard", 2021): 110}
+
+
+def _mover_with_quarters() -> dict:
+    """US GAAP to 2022 with the 10-Qs of 2022, then IFRS."""
+    branches = _years_told(("us-gaap", 100, 900, 2022, "K2022"), ("ifrs-full", 130, 990, 2023, "K2023"),
+                           ("ifrs-full", 140, 995, 2024, "K2024"))
+    branches["us-gaap"]["Revenues"]["units"]["USD"] += [
+        fx._fact(20, "2022-03-31", "Q1", "2022-05-01", "10-Q", "Q1", 2022, "2022-01-01"),
+        fx._fact(24, "2022-06-30", "Q2", "2022-08-01", "10-Q", "Q2", 2022, "2022-04-01"),
+        fx._fact(44, "2022-06-30", "Q2", "2022-08-01", "10-Q", "Q2", 2022, "2022-01-01")]
+    return {"cik": 46619, "entityName": "Mover", "facts": branches}
+
+
+def test_the_quarters_of_the_old_standard_stay_and_its_half_years_do_not_3141():
+    rows = facts.fact_rows(_mover_with_quarters(), "46619")[0]
+    got = {(r["period_type"], r["period_end"]): r["value"] for r in rows if r["field"] == "revenue"}
+    assert got[("quarterly_old_standard", date(2022, 3, 31))] == 20
+    assert got[("quarterly_old_standard", date(2022, 6, 30))] == 24
+    assert {t for t, _ in got} == {"annual", "annual_old_standard", "quarterly_old_standard"}
+
+
+def test_the_old_standards_rows_have_a_file_of_their_own_and_are_served_3141(sec):
+    """The way back of version 13: the code before it reads ``part-0`` alone, whose types its table takes."""
+    fx.sec_routes(sec, {"789019": fx.msft_facts(), "46619": _mover_with_quarters(), "1094517": fx.tm_facts()})
+    fx.run(companyfacts.NAME, mode="backfill", to="2026-10-28")
+    root = companyfacts.common.parquet_dir(companyfacts.NAME)
+    con = duckdb.connect()
+    try:
+        def types(part):
+            return {t for t, in con.execute(f"SELECT DISTINCT period_type FROM read_parquet({base.sql_path(part)})").fetchall()}
+        assert types(root / "cik=46619" / "part-0.parquet") == {"annual"}
+        assert types(root / "cik=46619" / "part-1.parquet") == {"annual_old_standard", "quarterly_old_standard"}
+    finally:
+        con.close()
+    assert not (root / "cik=789019" / "part-1.parquet").exists()          # a company that never changed has none
+    assert fx.q("SELECT period_type, value FROM fundamental_fact WHERE cik = '46619' AND field = 'revenue' "
+                "AND period_end = DATE '2022-12-31'") == [("annual_old_standard", 100.0)]
+
+
 def test_the_table_takes_the_periods_of_the_old_standard_3141():
     con = duckdb.connect()
     base_row = dict.fromkeys([c for c, _ in tables.SCHEMAS["fundamental_fact"]])
@@ -1223,6 +1273,8 @@ def test_the_table_takes_the_periods_of_the_old_standard_3141():
     try:
         tables.load(con, "fundamental_fact", rows)
         assert con.execute("SELECT count(*) FROM fundamental_fact").fetchone() == (5,)
+        with pytest.raises(duckdb.ConstraintException):
+            tables.load(con, "fundamental_fact", [{**rows[0], "period_type": "annual_old"}])
     finally:
         con.close()
 

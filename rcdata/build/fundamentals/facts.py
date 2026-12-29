@@ -74,7 +74,8 @@ ANNUAL, QUARTERLY = "annual", "quarterly"
 # to date are not all there, so the layer cannot sum them (``core/fundamentals_layer._add_ytd`` reads it then).
 YTD = "ytd"
 # #3141: the years a company reported under the accounting standard it left (US GAAP before IFRS, or the other way round)
-OLD_ANNUAL, OLD_QUARTERLY = "annual_old_standard", "quarterly_old_standard"
+OLD_STANDARD = "_old_standard"
+OLD_ANNUAL, OLD_QUARTERLY = ANNUAL + OLD_STANDARD, QUARTERLY + OLD_STANDARD
 PERIOD_TYPES = (ANNUAL, QUARTERLY, YTD, OLD_ANNUAL, OLD_QUARTERLY)
 SOURCE = "sec/companyfacts"
 # Total debt (#239, see the module docstring): the long-term lines in priority order, and the one tag read here
@@ -214,6 +215,7 @@ SIDE_LINE_GAP = 0.005
 FIELD_TAGS = {field: (*concepts, *(t for f in ("depreciation_and_amortization", "depreciation_tangible")
                                    for t in sec_edgar.CONCEPTS[f][0] if field == "depreciation"))
               for field, (concepts, _unit) in sec_edgar.CONCEPTS.items()}
+FIELD_TAGS["revenue"] += (sec_edgar._REGULATED_REVENUE,)
 # #3120: how far a tagged quarter must be from the difference of the cumulative figures around it to be doubted at all.
 QUARTER_OFF = 0.05
 # Lines that can be the same to the dollar in two quarters (Oncotelic's amortization): an equal figure proves nothing.
@@ -486,8 +488,8 @@ def _drop_projections(facts: dict, counts: dict) -> dict:
     """``facts`` without the facts filed before their period starts (#2158): a filer's future amortization schedule
     tagged in an earlier 10-K is not that period's actual. ``filed < end`` is not a reason for a flow. A balance is left
     out when it was filed more than ``PROJECTION_DAYS`` before its day (#3011): PennyMac Mortgage's table of what falls
-    due was served as its debt, 1,690 m for 30 Sep 2026, filed 30 Oct 2024. Returns ``facts`` itself when nothing is dropped, else a copy with the count in
-    ``counts["filed_before_period"]``."""
+    due was served as its debt, 1,690 m for 30 Sep 2026, filed 30 Oct 2024. Returns ``facts`` itself when nothing is
+    dropped, else a copy with the count in ``counts["filed_before_period"]``."""
     dropped = 0
     branches = {}
     for taxonomy, branch in (facts.get("facts") or {}).items():
@@ -500,7 +502,7 @@ def _drop_projections(facts: dict, counts: dict) -> dict:
                 items = items or []
                 kept = [f for f in items if not (f.get("filed") and (
                     str(f["filed"])[:10] < str(f["start"])[:10] if f.get("start")
-                    else f.get("end") and _gap(str(f["filed"]), str(f["end"])) > PROJECTION_DAYS))]
+                    else (due := _day(f.get("end"))) and (told := _day(f["filed"])) and (due - told).days > PROJECTION_DAYS))]
                 if len(kept) != len(items):
                     dropped += len(items) - len(kept)
                     kept_units[unit] = kept
@@ -552,7 +554,7 @@ def _date_the_year(facts: dict) -> dict:
         twins = [k for k in quarter if k in whole]
         if (sum(bool(quarter[k]) for k in twins if k[1] == "USD") >= 2 and all(quarter[k] == whole[k][0] for k in twins)
                 and any(abs(_gap(whole[k][1], since)) <= 7 and until < end
-                        for k in twins if quarter[k] for since, until in nine.get(k, ()))):
+                        for k in twins if quarter[k] and k[1] == "USD" for since, until in nine.get(k, ()))):
             proven[(accn, start, end)] = min(whole[k][1] for k in twins)
     if not proven:
         return facts
@@ -560,7 +562,9 @@ def _date_the_year(facts: dict) -> dict:
     def put_right(tag: str, unit: str, items: list[dict]) -> list[dict]:
         years: dict[str, list[float]] = {}
         for f in items:
-            if f.get("start") and f.get("end") and f.get("val") is not None and sec_edgar._months_of(
+            # Annual reports alone: a proxy's pay table gives the year too, and no year is served from it.
+            if f.get("form") in sec_edgar._ANNUAL_FORMS and f.get("start") and f.get("end") and (
+                    f.get("val") is not None) and sec_edgar._months_of(
                     sec_edgar._span_days(f["start"], f["end"]) or 0) == 12:
                 years.setdefault(f["end"], []).append(f["val"])
         out = []
@@ -570,7 +574,7 @@ def _date_the_year(facts: dict) -> dict:
                 out.append(f)
             elif f["end"] not in years:
                 out.append({**f, "start": proven[span]})
-            elif (tag, unit) not in year[(span[0], span[2])] and all(
+            elif (tag, unit) not in year[(span[0], span[2])] and f.get("val") is not None and all(
                     abs(f["val"] - y) > abs(f["val"] - y / 4) for y in years[f["end"]]):
                 out.append(f)
         return out
@@ -918,7 +922,9 @@ def _year_end_debt(rows: list[dict]) -> list[dict]:
     **The same day** is the same balance sheet, so a quarter with no total of its own takes the year's (ORCL 31 May 2026:
     129.5 bn, where the quarter's facts gave none), and so does one with a smaller fallback total. A larger one stays,
     and where it is more than ``PART_OF_DEBT`` times the year's it is the year's too: the 10-K's ``LongTermDebt`` is then
-    one part (Host Hotels 2025: 5,077 m beside 1,274 m; 99 quarter ends, judged by their neighbours; #2978).
+    one part (Host Hotels 2025: 5,077 m beside 1,274 m; #2978). The quarters beside it are no judge: they name the same
+    part (Sachem Capital 2018: 0.3 m, while its credit line of 27.2 m stands on the 10-K's own sheet). A quarter that is
+    larger only because the year was restated since is no other line.
 
     **Any other quarter** loses a fallback total when the newest yearly total of the last ``YEAR_DEBT_DAYS`` is at least
     ``YEAR_DEBT_TIMES`` as large: one note issue is then read as the whole (ORCL 30 Nov 2026: senior notes of 9.95 bn).
@@ -929,7 +935,7 @@ def _year_end_debt(rows: list[dict]) -> list[dict]:
     by_day = {r["period_end"]: r for r in years}
     quarters = {r["period_end"] for r in rows if r["period_type"] == QUARTERLY and r["field"] == "total_assets"}
     whole = {r["period_end"]: r for r in debt if r["period_type"] == QUARTERLY and r["fallback"]
-             and r["period_end"] in by_day and r["value"] > PART_OF_DEBT * by_day[r["period_end"]]["value"]}
+             and (year := by_day.get(r["period_end"])) and r["value"] > PART_OF_DEBT * max(year["value"], year["first_total"])}
     out, answered = [], set()
     for r in rows:
         if r["field"] == "total_debt" and r is by_day.get(r["period_end"]) and r["period_end"] in whole:
@@ -950,14 +956,15 @@ def _year_end_debt(rows: list[dict]) -> list[dict]:
     out += [{**by_day[day], "period_type": QUARTERLY, "fiscal_year": None} for day in sorted(quarters & set(by_day) - answered)]
     for r in out:
         r.pop("fallback", None)
+        r.pop("first_total", None)
     return out
 
 
 STATEMENT_FORMS = frozenset({"10-K", "10-K/A", "10-Q", "10-Q/A", "10-KT", "10-KT/A", "10-QT", "10-QT/A",
                              "20-F", "20-F/A", "40-F", "40-F/A"})
-# The served fields: the extraction's, total debt and EPS.
-#: One of these makes a period of the old standard a statement (``_old_standard``).
+# One of these makes a period of the old standard a statement (``_old_standard``).
 STATEMENT_LINES = frozenset({"revenue", "net_income", "total_assets"})
+# The served fields: the extraction's, total debt and EPS.
 FIELDS = tuple(sec_edgar.CONCEPTS) + ("total_debt",) + tuple(EPS_CONCEPTS)
 
 FACT = [("cik", "TEXT"), ("field", "TEXT"), ("period_type", "TEXT"), ("fiscal_year", "INTEGER"),
@@ -1105,7 +1112,8 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
                              "value": sum(r["value"] for r in terms), "unit": "USD", "accn": newest["accn"],
                              "filed": newest["filed"], "form": newest["form"], "derived": True,
                              # Taken off again by ``_year_end_debt``, which needs to know which pass answered.
-                             "fallback": any(r["field"] in FALLBACK_DEBT_LINES for r in terms)}
+                             "fallback": any(r["field"] in FALLBACK_DEBT_LINES for r in terms),
+                             "first_total": sum(r.get("first_value", r["value"]) for r in terms)}
     return list(out.values())
 
 
@@ -1562,8 +1570,9 @@ def _lines_on_one_sheet(out: dict[str, dict], index: _Index, balance_end: str | 
     current_line = (lines.get("lt_debt_current") or convertible
                     or (_best_of(lines, FALLBACK_CURRENT_DEBT) if fallback else None))
     # DebtCurrent is the short-term borrowings and the current portion together, so nothing is added beside it.
+    # Two of these lines with one amount to the dollar are one debt under two names (eBay, Accuray; #2978).
     current = ([lines["debt_current"]] if "debt_current" in lines
-               else ([current_line] if current_line else []) + short)
+               else ([current_line] if current_line else []) + _others(short, current_line))
     long_term = next((lines[f] for f in LONG_TERM_DEBT if f in lines), None)
     whole = lines.get("lt_debt_total") or _tagged(index, WHOLE_LONG_TERM_DEBT, balance_end)
     if ifrs and long_term is None and whole is not None and current and _ifrs_long_term_is_noncurrent(
@@ -1591,7 +1600,10 @@ def _lines_on_one_sheet(out: dict[str, dict], index: _Index, balance_end: str | 
                 due = _tagged(index, "NotesAndLoansPayableCurrent", balance_end)
                 current = [due] if due else current
     if long_term is not None:
-        return [long_term] + current
+        # One amount to the dollar in two reports is one debt that moved from the long-term to the current line
+        # (Selectis Health, 31 Dec 2015: 35,815,772 in both, #2978). In one report it can be two equal notes (Genuine
+        # Parts 2010: 250 m due in 2011 and 250 m in 2013).
+        return [long_term] + [r for r in current if r["accn"] == long_term["accn"] or r["value"] != long_term["value"]]
     if not whole:
         return []
     # A whole long-term line holds its current portion, so it is never below the convertible notes due within the
@@ -1602,7 +1614,12 @@ def _lines_on_one_sheet(out: dict[str, dict], index: _Index, balance_end: str | 
         # foreign filers, 25 Dec 2026: 61 sheets take this path; on 32 the two are one loan (DLO 5.000 m and 5.014 m),
         # and on none is the short line more than 2 % above. AB InBev 2019: 102,974 m = 97,564 m noncurrent + 5,410 m.
         return [max([whole] + short, key=lambda r: r["value"])]
-    return [whole] + ([convertible] if convertible and whole["value"] < convertible["value"] else []) + short
+    return [whole] + ([convertible] if convertible and whole["value"] < convertible["value"] else []) + _others(short, whole)
+
+
+def _others(lines: list[dict], line: dict | None) -> list[dict]:
+    """``lines`` without one that has the amount of ``line``."""
+    return [r for r in lines if line is None or r["value"] != line["value"]]
 
 
 def _ifrs_long_term_is_noncurrent(index: _Index, end: str | None, long_term: dict, current: list[dict]) -> bool:
@@ -1676,7 +1693,9 @@ def _year_records(facts: dict, non_usd: set[str]) -> tuple[list[tuple[dict, dict
     for rec in annual:
         ends, starts = rec["period_ends"], rec.get("period_starts") or {}
         flows = Counter(ends[f] for f in starts if f in ends)
-        day = max(flows, key=lambda e: (flows[e], e), default=None)
+        # Revenue, else net income, says when the year ended; the other lines can be another year's (Smithfield 2013).
+        day = next((ends[f] for f in ("revenue", "net_income") if f in starts and f in ends),
+                   max(flows, key=lambda e: (flows[e], e), default=None))
         if day and any(_off(day, e) for f, e in ends.items() if f not in starts):
             year_end[rec["fiscal_year"]] = day
     if not year_end:
@@ -1684,7 +1703,7 @@ def _year_records(facts: dict, non_usd: set[str]) -> tuple[list[tuple[dict, dict
 
     def stays(f: dict) -> bool:
         day = None if f.get("start") else year_end.get(sec_edgar._year_key(f.get("end") or ""))
-        return day is None or not _off(day, f["end"])
+        return day is None or _day(f["end"]) is not None and not _off(day, f["end"])
 
     gaap = {concept: {**(body or {}), "units": {unit: [f for f in items or [] if stays(f)]
                                                 for unit, items in ((body or {}).get("units") or {}).items()}}
@@ -1714,17 +1733,23 @@ def _off(year_end: str, day: str) -> bool:
 
 def _old_standard(facts: dict, cik: str, fx: dict | None, ifrs: bool, rows: list[dict]) -> list[dict]:
     """The rows of the periods the company reported under the standard it left, each with a period type that says so
-    (#3141): those that end before the first year the served ``rows`` tell a profit or revenue of. A period without
-    one of ``STATEMENT_LINES`` is a stray tag of the other standard and stays out."""
+    (#3141): those in no year the served ``rows`` tell a profit or revenue of, up to the newest such year. A company can
+    change twice, so they can stand between two served years too. A period without one of ``STATEMENT_LINES`` is a stray
+    tag of the other standard and stays out."""
     branches = facts.get("facts") or {}
     left, now = ("us-gaap", "ifrs-full") if ifrs else ("ifrs-full", "us-gaap")
-    first = min((r["period_start"] for r in rows if r["period_type"] == ANNUAL and r["period_start"]
-                 and r["field"] in ("revenue", "net_income")), default=None)
-    if not branches.get(left) or first is None:
+    years = {(r["period_start"], r["period_end"]) for r in rows if r["period_type"] == ANNUAL and r["period_start"]
+             and r["field"] in ("revenue", "net_income")}
+    if not branches.get(left) or not years:
         return []
+    newest = max(end for _, end in years)
+
+    def told(day) -> bool:
+        return day > newest or any((day - start).days > sec_edgar._SAME_YEAR_DAYS
+                                   and (day - end).days <= sec_edgar._SAME_YEAR_DAYS for start, end in years)
     old = fact_rows({**facts, "facts": {t: b for t, b in branches.items() if t != now}}, cik, fx)[0]
     named = {ANNUAL: OLD_ANNUAL, QUARTERLY: OLD_QUARTERLY}
-    old = [r for r in old if r["period_type"] in named and (r["period_end"] - first).days <= sec_edgar._SAME_YEAR_DAYS]
+    old = [r for r in old if r["period_type"] in named and not told(r["period_end"])]
     whole = {(r["period_type"], r["period_end"]) for r in old if r["field"] in STATEMENT_LINES}
     return [{**r, "period_type": named[r["period_type"]]} for r in old if (r["period_type"], r["period_end"]) in whole]
 
@@ -1748,12 +1773,11 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     ifrs = reads_ifrs(facts)
     us_gaap = bool(sec_edgar._gaap(facts)) and not ifrs
     as_filed = facts
-    facts = as_gaap(hyperinflation.own_reports(facts), fx)
+    facts = as_gaap(hyperinflation.own_reports(_drop_projections(facts, counts)), fx)
     # #105 (21 Nov 2026): a 20-F/40-F filer that reports in CAD or JPY under us-gaap is not an IFRS filer, so
     # ``as_gaap`` leaves it alone and the extraction's ``USD`` unit found nothing. Its reporting currency is
     # converted here, after ``as_gaap``, whose output is already in USD (``reporting_currency`` then says None).
     facts = gaap_in_usd(facts, fx)
-    facts = _drop_projections(facts, counts)
     facts = _drop_misdated_debt(_more_than_contracts(_whole_revenue(_right_misdated_quarters(_date_the_year(facts)))))
     index = _Index(facts)
     non_usd: set[str] = set()
@@ -1764,9 +1788,13 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
         rows += _rows_of(read_from, rec, ANNUAL, index, counts, ifrs)
     for rec in quarterly:
         rows += _rows_of(facts, rec, QUARTERLY, index, counts, ifrs)
-    held = {(r["field"], r["period_end"]) for r in rows if r["period_type"] == QUARTERLY}
-    rows += [r for rec in sheets for r in _rows_of(facts, rec, QUARTERLY, index, counts, ifrs)
-             if (r["field"], r["period_end"]) not in held]
+    held = {(r["field"], r["period_end"]): r for r in rows if r["period_type"] == QUARTERLY}
+    for r in (r for rec in sheets for r in _rows_of(facts, rec, QUARTERLY, index, counts, ifrs)):
+        own = held.get((r["field"], r["period_end"]))
+        if own is None:
+            rows.append(r)
+        elif r["field"] == "total_debt" and own["fallback"] and not r["fallback"] and r["value"] > own["value"]:
+            own.update(r)               # as ``_year_end_debt`` does with a yearly sheet of the same day (KalVista 2025)
     _widen_year_da(rows, index)
     rows = _year_end_debt(rows)
     rows += _ytd_rows(quarterly, index, counts)
