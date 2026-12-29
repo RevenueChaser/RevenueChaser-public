@@ -859,6 +859,19 @@ def test_a_session_that_lost_many_names_is_named(monkeypatch):
 HALF = date(2026, 12, 24)
 
 
+def test_a_half_days_evening_is_asked_at_its_own_close(monkeypatch):
+    """The full day stands in the same test: alone it passes without the fix (``scripts/red_on_base.py``)."""
+    _far(HALF)
+    for day, want in ((D, {"AAA": "16:00:00.000", "EEE": "16:15:00.000"}),
+                      (HALF, {"AAA": "13:00:00.000", "EEE": "13:15:00.000"})):
+        monkeypatch.setattr(calendar, "now_ny", lambda day=day: datetime(day.year, day.month, day.day, 18, 0,
+                                                                         tzinfo=calendar.NY))
+        handler, asked = _handler()
+        with _ctx(handler) as ctx:
+            oc.DATASET.fetch(ctx, day)
+        assert {s: t for p, s, t in asked if p.endswith("at_time/quote")} == want, day
+
+
 def _half_day_raw() -> None:
     """The stored evening of 24 Dec 2026 as it was asked, at 16:00 and 16:15: the last quotes are of the 13:00 close."""
     for root in ("AAA", "EEE"):
@@ -889,6 +902,10 @@ def test_a_half_days_quotes_are_asked_at_its_close_and_count():
     assert {t: r["quote_stale"] for t, r in calls.items()} == {"AAA": False, "EEE": False}
     assert {t: r["quote_cutoff"][11:16] for t, r in calls.items()} == {"AAA": "13:00", "EEE": "13:15"}
     assert all(r["iv"] for r in calls.values())
+    raw = oc.answer_path(HALF, "quote", "AAA")                # more than the allowed age before 13:00: stale
+    base.write_raw(raw, base.read_raw(raw).replace(b"T12:59:58", b"T12:29:58"))
+    oc.typed_path(HALF).unlink()
+    assert {r["ticker"]: r["quote_stale"] for r in _type(HALF) if r["bid"]} == {"AAA": True, "EEE": False}
 
 
 def test_a_session_typed_again_keeps_the_names_it_had(monkeypatch):
@@ -913,3 +930,31 @@ def test_a_session_typed_again_keeps_the_names_it_had(monkeypatch):
         assert len(rows) == count[table] and {r["run_id"] for r in rows} == {"run-2"}, table
     (er,) = _table_rows("er_options", HALF)
     assert er["report_date"] == date(2026, 12, 28)
+
+
+def test_a_session_typed_again_takes_in_no_new_name(monkeypatch):
+    """BBB joined the watch list after the session: its root was never asked for the cutoff quote, and the row it
+    would get from the end of the day carries no quote time. On a first typing it is served as before."""
+    monkeypatch.setattr(names, "list_names", lambda: ["SPX", "AAA", "BBB", "EEE"])
+    _half_day_raw()
+    first = {r["ticker"] for r in _type(HALF)}
+    oc.typed_path(HALF).unlink()
+    monkeypatch.setattr(alpaca_chain, "watch_earnings_served", lambda session: {"AAA", "BBB", "EEE"})
+    assert {r["ticker"] for r in _type(HALF, "run-2")} == first == {"AAA", "EEE"}
+    assert {r["ticker"] for r in _table_rows("option_eod", HALF)} == {"AAA", "EEE"}
+    tables.partition_path(oc.SOURCE, "option_quote", HALF).unlink()
+    oc.typed_path(HALF).unlink()
+    assert "BBB" in {r["ticker"] for r in _type(HALF, "run-3")}
+
+
+def test_a_name_with_derived_rows_and_no_quote_is_derived_again(monkeypatch):
+    """AAA's cutoff quote never came, so it stands in the derived tables only; then it left the watch list."""
+    _half_day_raw()
+    base.write_raw(oc.answer_path(HALF, "quote", "AAA"), b"")
+    assert {r["ticker"] for r in _type(HALF)} == {"EEE"}
+    assert {r["ticker"] for r in _table_rows("option_daily", HALF)} == {"AAA", "EEE"}
+    oc.typed_path(HALF).unlink()
+    monkeypatch.setattr(alpaca_chain, "watch_earnings_served", lambda session: {"EEE"})
+    _type(HALF, "run-2")
+    for table in ("option_strike", "option_expiry", "option_daily", "option_eod"):
+        assert {(r["ticker"], r["run_id"]) for r in _table_rows(table, HALF)} == {("AAA", "run-2"), ("EEE", "run-2")}, table

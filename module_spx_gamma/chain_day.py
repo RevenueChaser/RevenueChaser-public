@@ -26,7 +26,7 @@ book are one per strike and side with SPXW's IV and delta (the dealer book: the 
 from __future__ import annotations
 
 import math
-from datetime import date, datetime, time as dtime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 
@@ -39,7 +39,7 @@ from .expected_move import trading_day_iv
 
 ORIGIN = "chain"
 SOURCE = store_reads.CHAIN_DATASET
-SNAPSHOT_AT = dtime(16, 15)        # the chain's quote time on its session, New York
+SNAPSHOT_AFTER = timedelta(minutes=15)   # the chain's quote time: 16:15 New York, 13:15 on a half day (#2867)
 LOOK_BACK_SESSIONS = 5             # how far a Fetch walks back for the newest session the chain holds
 MAGNET_BAND = 0.05                 # the magnet is the largest |net gamma| within this share of spot
 MAX_PAIN_EXPIRIES = 12
@@ -79,7 +79,7 @@ def newest_session(asof: date, look_back: int = LOOK_BACK_SESSIONS) -> tuple[dat
 
 def snapshot_time(session: date) -> str:
     """The quote time of ``session`` as the UTC stamp ``api_snapshot_time`` carries."""
-    t = datetime.combine(session, SNAPSHOT_AT, tzinfo=calendar.NY)
+    t = calendar.day_close(session) + SNAPSHOT_AFTER
     return t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 

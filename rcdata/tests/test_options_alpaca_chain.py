@@ -410,3 +410,14 @@ def test_a_contract_that_expires_on_a_half_day_runs_to_1300():
     half, _ = ac.ours(100.0, 100.0, HALF_DAY, "C", 0.2, datetime(2026, 12, 24, 12, 0, tzinfo=calendar.NY))
     full, _ = ac.ours(100.0, 100.0, FULL_DAY, "C", 0.2, datetime(2026, 12, 23, 15, 0, tzinfo=calendar.NY))
     assert half["iv"] == pytest.approx(full["iv"])
+
+
+def test_a_half_days_rows_age_from_1300():
+    """A quote of 13:00:30 is of the close on 24 December and three hours old on the 23rd."""
+    listed = {"X": {"expiration_date": "2027-01-15", "type": "call", "strike_price": "100"}}
+    for session, close, etf, want in ((HALF_DAY, "13:00", False, False), (HALF_DAY, "13:15", True, False),
+                                      (FULL_DAY, "16:00", False, True), (FULL_DAY, "16:15", True, True)):
+        snap = {"X": {"latestQuote": {"bp": 2.0, "ap": 2.2, "t": f"{session}T18:00:30Z"}}}
+        (row,), dropped = ac.rows_of(session, "AAA", [snap], listed, 100.0, etf, {})
+        assert (row["quote_stale"], dropped) == (want, 0), session
+        assert ac.quote_cutoff_of(session, "AAA", {"AAA"} if etf else set()) == f"{session}T{close}:00-05:00"

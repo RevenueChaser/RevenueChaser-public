@@ -294,4 +294,5 @@ def test_a_0dte_mid_on_a_half_day_runs_to_1300():
     assert _mid("2026-12-24", "2026-12-24T19:00:00Z") == _mid("2026-12-23", "2026-12-23T22:00:00Z")      # both closed
     half = black_scholes_mid(7800.0, 7800.0, 3.5 / YEAR_HOURS, 0.15, "C")
     full = black_scholes_mid(7800.0, 7800.0, 6.5 / YEAR_HOURS, 0.15, "C")
+    assert _mid("2026-12-24", "2026-12-24T13:00:00Z") == round(half, 2)      # before the open: the whole short session
     assert _mid("2026-12-24", None) == round(half, 2) and _mid("2026-12-23", None) == round(full, 2)

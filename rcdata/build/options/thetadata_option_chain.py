@@ -514,8 +514,8 @@ def _derived_before(session: date) -> tuple[set[str], dict[str, tuple[date, str 
 
 def _derive(session: date, served: set[str]) -> list[Path] | None:
     """Derive the frozen UW tables of ``session`` for its served names; None when the job list cannot be read now
-    (the session stays un-derived and the next pass tries again). A session derived again keeps the names it had:
-    one that left the list or whose report moved since would keep its old rows (#2867)."""
+    (the session stays un-derived and the next pass tries again). A session derived again keeps every name it had:
+    one that left the list, whose report moved or that never had a quote would keep its old rows (#2867)."""
     if tables.partition_path(tables.LIST_SOURCE, tables.OPTION_EOD.name, session).exists():
         return []                     # owner is per session: a UW session keeps all its UW rows (SPX, other names)
     from ... import read
@@ -524,8 +524,8 @@ def _derive(session: date, served: set[str]) -> list[Path] | None:
     except read.JobListUnreadable:
         return None
     held, held_reports = _derived_before(session)
-    sets = {"list": set(served) & ((listed | held) - {"SPX"})}
-    reports = {t: v for t, v in {**held_reports, **names.coming_reports(session)}.items() if t in served}
+    sets = {"list": (set(served) & listed | held) - {"SPX"}}
+    reports = {**held_reports, **{t: v for t, v in names.coming_reports(session).items() if t in served}}
     return chain_derived.derive_session(session, sets, reports)
 
 
@@ -707,12 +707,12 @@ class ThetaDataOptionChain:
             late = late_count(session)
             plan = base.read_raw_json(plan_path(session))
             etfs = set(plan["etfs"])
-            served = alpaca_chain.watch_earnings_served(session)
+            # A session typed again serves the names it had, no fewer and no more (#2867: 24 Dec 2026): the watch list
+            # and the reports move on, a name left out would keep its old rows, and one added since was never asked
+            # for its cutoff quote.
+            served = _quote_tickers(session) or alpaca_chain.watch_earnings_served(session)
             if not served:
                 continue                      # the watch list is unreadable: typed on a later pass, not marked
-            # A session typed again keeps the names it had: the watch list and the reports move on, and a name left
-            # out would keep its old rows (#2867: 24 Dec 2026).
-            served = served | (_quote_tickers(session) or set())
             a_plan = alpaca_chain.read_plan(session)
             closes = alpaca_chain.spot_closes(session, a_plan) if a_plan else {}
             prov = {"source": ROW_SOURCE, "source_as_of": session, "fetched_at": time.time(),
