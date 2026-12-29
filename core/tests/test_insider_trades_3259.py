@@ -67,8 +67,27 @@ def test_a_corrected_filing_takes_the_place_of_the_first_one(trades):
     assert told(_tx(shares=90.0, **{**fix, "form": "4"}), _tx(**first)) == [(190.0, 1900.0)]      # not a correction
     two = [_tx(after=900.0, **first), _tx(after=800.0, **first)]
     assert told(_tx(after=700.0, **fix), _tx(after=900.0, **fix), *two) == [(200.0, 2000.0)]      # both fills told again, one changed
+    fills = [_tx(after=8.0, **first), _tx(after=7.0, **first)]
+    for again in ((9.0, 8.0, 7.0), (7.0, 8.0, 9.0)):                                             # a fill the first one forgot, beside the
+        assert told(*(_tx(after=n, **fix) for n in again), *fills) == [(300.0, 3000.0)]          # others: none of theirs is taken for it
     assert trades(_tx(code="S", aff10b5one=True, **fix), _tx(code="S", **first))[0]["notes"] == ["10b5-1 plan"]
     assert trades(_tx("2", is_ten_pct=True, **fix), _tx("1", **first))[0]["name"] == "Owner 1"    # under who filed it first
+
+
+def test_a_trade_two_holders_tell_is_corrected_by_either(trades):
+    first, second = _tx("1", accession="a", filed=date(2026, 12, 2), is_ten_pct=True), _tx("2", accession="b", filed=date(2026, 12, 3))
+    fix = [_tx("2", after=900.0, accession="c", filed=date(2026, 12, 9), form="4/A"),
+           _tx("1", after=900.0, accession="d", filed=date(2026, 12, 10), form="4/A", is_ten_pct=True)]
+    for told in (fix[:1], fix[1:], fix):
+        assert [(r["name"], r["shares"]) for r in trades(*told, second, first)] == [("Owner 1", 100.0)]
+
+
+def test_a_correction_takes_no_line_of_another_kind_of_share(trades):
+    first, fix = {"accession": "a", "filed": date(2026, 12, 2)}, {"accession": "b", "filed": date(2026, 12, 9), "form": "4/A"}
+    for one, other in (("Series A Common Stock", "Series C Common Stock"), ("Series A Preferred Stock", "Common Stock"), ("Common Shares", "Common Stock")):
+        lines = [_tx(code="A", price=0.0, after=500.0, security_title=one, **first), _tx(code="A", price=0.0, after=700.0, security_title=other, **first)]
+        got = ownership._share_lines([_tx(code="A", price=0.0, after=750.0, security_title=other, **fix), *lines], date(2026, 1, 1), TODAY)
+        assert {(r["security_title"], r["shares_after"]) for _, r in got} == {(one, 500.0), (other, 750.0)}
 
 
 def test_a_plan_sale_and_a_preferred_share_are_said(trades):
