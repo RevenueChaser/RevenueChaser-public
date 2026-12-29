@@ -867,7 +867,7 @@ def _break_lines(e: dict) -> list[list]:
 
 
 #: A total is marked once this share of it stands on lines the build corrected (#3167; avo, 29 Dec 2026).
-CORRECTED_MARK = 0.0497
+CORRECTED_MARK = 0.05
 
 
 def _corrected(raw: list, quarters: list, periods: dict) -> dict[str, dict]:
@@ -885,7 +885,7 @@ def _corrected(raw: list, quarters: list, periods: dict) -> dict[str, dict]:
             on = sum(r[k] for r in rows if r[k] != r[f"filed_{k}"])
             part[k] = min(on / cell[k], 1.0) if cell.get(k) and on >= CORRECTED_MARK * cell[k] else None
         if any(part.values()):
-            behind = [r for r in rows]
+            behind = [r for r in rows if any(part[k] and r[k] != r[f"filed_{k}"] for k in part)]
             out[q] = {**part, "lines": sorted(behind, key=lambda r: (-(r["value"] or 0), r["cik"]))}
     return out
 
