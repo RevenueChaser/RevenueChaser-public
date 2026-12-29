@@ -554,18 +554,20 @@ def test_a_count_over_a_split_that_both_columns_fit_corrects_nothing(monkeypatch
         (8_150.0, 7 * 420_000.0 + 388_500), set())
 
 
-@pytest.mark.parametrize("march, sold", [(True, 500), (False, 1_000)], ids=["March decides", "September alone decides"])
-def test_a_quarter_over_a_split_does_not_overrule_one_at_a_steady_price(monkeypatch, http_mock, march, sold):
+@pytest.mark.parametrize("march, june, sold, column", [
+    (True, (400_000, 1_000), 500, "share"), (False, (4_000_000, 100), 1_000, "value")],
+    ids=["March decides", "September alone decides"])
+def test_a_quarter_over_a_split_does_not_overrule_one_at_a_steady_price(monkeypatch, http_mock, march, june, sold, column):
     """#3171, live Moneta's NVDA, 2024 Q1: a holder that trades fits the quarter beside the split and not the one over it.
     MSFT split 10 for 1 between June and September. 7 writes 1,000 in June at the value of 100, held 100 in March and,
-    after it sold, 500 in September: March decides. With no March in the store, the 1,000 it still holds in September say
-    the same: they are 100 of June's."""
+    after it sold, 500 in September: March decides. With no March in the store, it writes its 100 of June at ten times
+    their value, and the 1,000 it still holds in September say so: they are 100 of June's."""
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
     old, new = (400_000, 100), (420_000, 1_000)
     ox.make_spine()
     e = ox.Edgar()
-    days = [("2026-05-11", "03-31-2026", {}, old), ("2026-08-10", "06-30-2026", {7: (400_000, 1_000)}, old),
+    days = [("2026-05-11", "03-31-2026", {}, old), ("2026-08-10", "06-30-2026", {7: june}, old),
             ("2026-10-27", "09-30-2026", {7: (420 * sold, sold)}, new)][not march:]
     for n, (day, period, odd, held) in enumerate(days):
         e.add_day(day, [_f(f"00020000{i:02d}-26-{20 * n + i:06d}", 2000000 + i, day,
@@ -579,7 +581,7 @@ def test_a_quarter_over_a_split_does_not_overrule_one_at_a_steady_price(monkeypa
     assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT' AND period >= ? ORDER BY period",
                    Q2) == [(800.0, 3_200_000.0), (7_000.0 + sold, 2_940_000.0 + 420 * sold)]
     assert {(k, key.split("|")[0]) for k, key in _issues() if k.endswith("_row_replaced")} == {
-        ("share_row_replaced", "2000007")}
+        (f"{column}_row_replaced", "2000007")}
 
 
 @pytest.mark.parametrize("price, bought, before", [
