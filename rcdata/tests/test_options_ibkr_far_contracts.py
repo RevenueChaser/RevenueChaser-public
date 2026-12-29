@@ -11,7 +11,7 @@ import pytest
 from revenuechaser.core import calendar
 from revenuechaser.core.providers import ibkr_tws as ibkr
 from revenuechaser.module_leaps import board
-from revenuechaser.rcdata import serving
+from revenuechaser.rcdata import read, serving
 from revenuechaser.rcdata.build import DATASETS, base
 from revenuechaser.rcdata.build.options import ibkr_far_contracts as far
 from revenuechaser.rcdata.build.options import ibkr_iv
@@ -240,6 +240,14 @@ def test_a_session_whose_next_evening_passed_unread_is_stale(gateway, contracts,
     assert run()["result"] != "failed"
     row = rows_of(SESSION)["NVDA280121C00110000"]
     assert row["oi_status"] == "stale" and row["opened_share"] is None
+    assert [(s["stale"], s["no_own"]) for s in read.far_contract_sessions() if s["session_date"] == SESSION] == [(1, 0)]
+
+
+def test_a_contract_without_open_interest_on_its_own_day_is_counted_apart(gateway, contracts):
+    contracts([(11, "NVDA", FAR_EXPIRY, "C", 110)])
+    gateway.option_ticks = {11: {"volume": 50}}
+    assert run()["result"] != "failed"
+    assert [(s["stale"], s["no_own"]) for s in read.far_contract_sessions()] == [(1, 1)], "#3063: no late read"
 
 
 # ── the wiring ─────────────────────────────────────────────────────────────────────────────────────────────────

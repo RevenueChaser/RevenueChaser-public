@@ -604,7 +604,7 @@ def render_html(data: dict) -> str:
         f'<span{cls}><b>{n:,}</b> {label}</span>'
         for n, label, cls in ((c["contracts"], "contracts", ""), (c["names"], "names", ""),
                               (c["matched"], "matched", ""), (c["pending"], "waiting for open interest", ""),
-                              (c["no_own"], "without open interest that day", ""),
+                              (c.get("no_own"), "without open interest that day", ""),
                               (c["stale"], "stale or missing", ' class="warn"' if c["stale"] else ""))
         if n or label not in ("waiting for open interest", "without open interest that day")) + f'<span>{e(src["line"])}</span>'
     # Nothing is ranked by the measure itself until it is collected and tested (#746 step 6).
