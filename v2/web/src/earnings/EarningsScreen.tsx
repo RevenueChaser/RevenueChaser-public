@@ -326,7 +326,7 @@ export default function EarningsScreen() {
             </details>
           )}
         </div>
-        {answer !== null && <PanelFooter source={answer.last_sync === '' ? 'Earnings Radar' : answer.last_sync} asof={answer.asof} nowMs={nowMs} build="last run" />}
+        {answer !== null && <PanelFooter source={answer.last_sync === '' ? 'Earnings Radar' : answer.last_sync.replace(/(\d{4}-\d\d-\d\d)T(\d\d:\d\d):[\d.]+\+00:00/, '$1 $2 UTC')} asof={answer.asof} nowMs={nowMs} build="last run" />}
         {sheet !== null && <WatchSheet key={sheet} ticker={sheet} watch={watch} onClose={() => setSheet(null)} />}
       </div>
     </Shell>

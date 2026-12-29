@@ -94,8 +94,8 @@ it("opens on v1's first company: header, Source, warnings, help and the last lin
 });
 
 it('days, share counts and the store are written in words', () => {
-  expect(plain({ filed: '2026-07-30', as_of: '2026-09-28', rows: ['140,000,000.00', '1,234.50', "2021: missing ['ebitda', 'capex']", 'Source: ticker_scores'] })).toEqual(
-    { filed: '30 Jul 2026', as_of: '2026-09-28', rows: ['140,000,000', '1,234.50', '2021: missing ebitda, capex', "Source: Asymmetric Growth's stored scores"] },
+  expect(plain({ filed: '2026-07-30', as_of: '2026-09-28', rows: ['140,000,000.00', '1,234.50', '$-354.34', "2021: missing ['ebitda', 'capex']", 'Source: ticker_scores'] })).toEqual(
+    { filed: '30 Jul 2026', as_of: '2026-09-28', rows: ['140,000,000', '1,234.50', '-$354.34', '2021: missing ebitda, capex', "Source: Asymmetric Growth's stored scores"] },
   );
 });
 

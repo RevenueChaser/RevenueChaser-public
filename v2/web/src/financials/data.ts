@@ -30,7 +30,7 @@ export type Answer = {
 /** The server's words as a reader writes them: `2026-09-28` is `28 Sep 2026`, a whole count of shares has no cents, a list has no
  * brackets, and the store is named by its board. */
 const said = (text: string): string =>
-  plainDays(text).replace(/\['([^\]]*)'\]/g, (_, names: string) => names.split("', '").join(', ')).replace(/^(\d{1,3}(?:,\d{3})+)\.00$/, '$1').replace('ticker_scores', "Asymmetric Growth's stored scores");
+  plainDays(text).replace(/\['([^\]]*)'\]/g, (_, names: string) => names.split("', '").join(', ')).replace(/^(\d{1,3}(?:,\d{3})+)\.00$/, '$1').replace('ticker_scores', "Asymmetric Growth's stored scores").replace('$-', '-$$');
 export const plain = <T,>(answer: T): T => wordsOf(answer, ['ticker', 'as_of', 'key', 'kind', 'tone', 'grade'], said);
 /** A theme of a name is its place in `themes`; whole ids would make the list more than twice as long. */
 export type Names = { ok: boolean; rows: Array<Omit<FilterRow, 'theme_ids' | 'rules'> & { themes: number[] }>; themes: string[]; meta: FilterMeta };
