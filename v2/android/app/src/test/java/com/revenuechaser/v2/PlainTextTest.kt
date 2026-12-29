@@ -13,6 +13,7 @@ class PlainTextTest {
     @Test fun anIsoDayIsWrittenAsAReaderWritesIt() {
         assertEquals("filed 3 Nov 2026, read 9 Dec 2026 04:10 UTC", plainDays("filed 2026-11-03, read 2026-12-09 04:10 UTC"))
         assertEquals("run 4 Jan. 17 Dec 2026.", plainDays("run 04 Jan. 2026-12-17."))
+        assertEquals("2–6 Nov rule, the 2-6 Nov report", plainDays("02–06 Nov rule, the 02-06 Nov report"))
     }
 
     @Test fun aDayInsideANameOrANumberStays() {

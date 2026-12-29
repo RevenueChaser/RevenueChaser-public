@@ -18,10 +18,10 @@ fun age(ms: Long): String {
 
 private val SHORT_MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 private val ISO_DAY = Regex("""(?<![\w/-])(\d{4})-(0[1-9]|1[0-2])-(\d{2})(?![\w-]|\.\w)""")
-private val LEADING_ZERO = Regex("""(?<![\d.:])0(\d (?:${SHORT_MONTHS.joinToString("|")})\b)""")
+private val LEADING_ZERO = Regex("""(?<![\d.:])0(\d)(?=(?:[-–]\d{1,2})? (?:${SHORT_MONTHS.joinToString("|")})\b)""")
 
-/** The web's `plainDays`: `filed 2026-11-03` is `filed 3 Nov 2026`, `04 Jan` is `4 Jan`. A day inside a file name or a link
- * is part of that name and stays. */
+/** The web's `plainDays`: `filed 2026-11-03` is `filed 3 Nov 2026`, `04 Jan` is `4 Jan`, `02-06 Nov` `2-6 Nov`.
+ * A day inside a file name or a link is part of that name and stays. */
 fun plainDays(text: String): String =
     LEADING_ZERO.replace(ISO_DAY.replace(text) { val (y, m, d) = it.destructured; "${d.toInt()} ${SHORT_MONTHS[m.toInt() - 1]} $y" }, "$1")
 
