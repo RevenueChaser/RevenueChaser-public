@@ -863,6 +863,32 @@ def test_a_part_of_a_real_debt_does_not_take_the_place_of_a_year_that_is_too_lar
     assert all("withheld" not in r for r in rows.values())
 
 
+def _next_year(owed=500, face=100, **flows) -> float | None:
+    """The debt of a year that names one note of 2, after a year with a debt of ``face`` beside liabilities of 500."""
+    before, now = ("2024-12-31", "K24", "2025-02-20", "10-K", "FY"), ("2025-12-31", "K25", "2026-02-20", "10-K", "FY")
+    rows = _rows({"Assets": [_at(900, *before), _at(900, *now)], "Liabilities": [_at(500, *before), _at(owed, *now)],
+                  "LongTermDebtNoncurrent": [_at(face, *before)], "NotesPayable": [_at(2, *now)],
+                  **{tag: [_year(val, 2025)] for tag, val in flows.items()}})
+    return rows.get(("total_debt", "annual", "2025-12-31"), {}).get("value")
+
+
+def test_a_year_that_names_a_small_part_of_last_years_debt_is_unknown():
+    # Veea 2025: one vendor's note of 1.8 m of 17.5 m. InterGroup 2026: last year's debt is itself above what it owes.
+    assert _next_year() is None
+    assert _next_year(face=700) is None
+    assert _next_year(RepaymentsOfNotesPayable=50) is None
+
+
+@pytest.mark.parametrize("proof", [
+    {"RepaymentsOfLongTermDebt": 98},                                                       # LightPath 2026
+    {"RepaymentsOfLongTermDebt": 60, "DebtConversionConvertedInstrumentAmount1": 40},      # a part became shares
+    {"owed": 400},                                                                          # the liabilities fell with it
+    {"face": 3},                                                                            # less than twice as large
+])
+def test_a_debt_the_filer_can_have_paid_down_stays(proof):
+    assert _next_year(**proof) == 2
+
+
 def test_a_part_of_what_is_owed_is_no_bound():
     # NextEra and others tag no total of the liabilities, and the current ones alone say nothing about long-term debt.
     def debt(liabilities):
