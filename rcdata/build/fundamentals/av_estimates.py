@@ -112,10 +112,10 @@ def serve(con: duckdb.DuckDBPyConnection, table: str, on: date) -> None:
     quarter (``0q``) is the first one that ends more than ``MONTH_END_DAYS`` and at most ``NEXT_PERIOD_DAYS`` after the
     newest quarter the store shows as reported by ``on`` (a report day, a reported EPS or a periodic filing). It ended
     at most ``OUT_AFTER_DAYS`` before ``on``: an older one is out and the store lags. An 8-K with results (item 2.02)
-    more than ``SAME_QUARTER_DAYS`` after its end leaves the company with Yahoo too, which names its quarter by itself:
-    the quarter is out, or the 8-K was an early figure. A company without a reported quarter is not here. ``+1q`` is
-    the next quarter of the answer, ``0y`` its first fiscal year that ends with the current quarter or later, ``+1y``
-    the next.
+    after its end leaves the company with Yahoo too, which names its quarter by itself: the quarter is out (also where
+    the 8-K held only an early figure, or came late for the quarter before). A company without a reported quarter is
+    not here. ``+1q`` is the next quarter of the answer, ``0y`` its first fiscal year that ends with the current
+    quarter or later, ``+1y`` the next.
 
     It reads only stored rows (``STAGING``, ``fundamental_company``, ``earnings_report_history``, ``earnings_reported``,
     ``filing_item``) and ``on``, so the same rows always give the same source."""
@@ -145,8 +145,8 @@ def serve(con: duckdb.DuckDBPyConnection, table: str, on: date) -> None:
                      AND eps_estimate_average BETWEEN coalesce(eps_estimate_low, eps_estimate_average)
                                               AND coalesce(eps_estimate_high, eps_estimate_average)
                      AND NOT EXISTS (SELECT 1 FROM filing_item f WHERE f.cik = quarter.cik AND f.form LIKE '8-K%'
-                                     AND f.item = '2.02' AND f.report_date > quarter.period_end + {SAME_QUARTER_DAYS}
-                                     AND f.report_date <= $on)
+                                     AND f.item = '2.02' AND coalesce(f.report_date, f.filing_date) > quarter.period_end
+                                     AND coalesce(f.report_date, f.filing_date) <= $on)
                      QUALIFY row_number() OVER (PARTITION BY cik ORDER BY ticker) = 1),
              year AS (SELECT a.*, row_number() OVER (PARTITION BY cik ORDER BY a.period_end) AS n
                       FROM answer a JOIN now USING (cik, ticker)

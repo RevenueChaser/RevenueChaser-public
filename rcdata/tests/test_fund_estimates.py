@@ -210,15 +210,17 @@ def test_a_quarterly_report_at_the_sec_shows_the_quarter_as_out_3271(monkeypatch
     assert [(r[0], r[1]) for r in rows] == [("0q", 1.1)]
 
 
-@pytest.mark.parametrize("released, source", [(date(2026, 12, 17), "yfinance"), (date(2026, 12, 4), "alphavantage")])
-def test_results_in_an_8k_after_the_quarters_end_leave_the_company_with_yahoo_3271(monkeypatch, released, source):
+@pytest.mark.parametrize("released, day, source", [
+    (date(2026, 12, 17), date(2026, 12, 17), "yfinance"), (date(2026, 12, 11), date(2026, 12, 11), "yfinance"),
+    (date(2026, 12, 11), None, "yfinance"), (date(2026, 11, 20), date(2026, 11, 20), "alphavantage")])
+def test_results_in_an_8k_after_the_quarters_end_leave_the_company_with_yahoo_3271(monkeypatch, released, day, source):
     """NKE, 28 Dec 2026: the quarter to 30 November was out since the 17th, and neither its 10-Q nor its EPS was stored."""
     create = _tables
 
     def with_release(con):
         create(con)
         _insert(con, "filing_item", cik="1", accession="a", form="8-K", item="2.02", kind="item", filing_date=released,
-                report_date=released, source="s")
+                report_date=day, source="s")
     monkeypatch.setitem(globals(), "_tables", with_release)
     rows = _served(monkeypatch, [(ON, date(2026, 11, 30), "fiscal quarter", 1.1)], (date(2026, 8, 31), date(2026, 9, 30)))
     assert {r[-1] for r in rows} == {source}
