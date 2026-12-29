@@ -17,12 +17,14 @@ one, passed with ``n/a``, doubled Calumet's quarters on the live site (#3279; av
 
   Live check: <commit>, <N> companies counted, <N> changed, <N> lost, <N> marked
         printed by ``scripts/sec_count.py``. No SEC-reading file differs between the commit and the head, one that came in
-        with a merge of main included.
+        with a merge of main included, and main holds no change to one that the pull request has not taken in.
 
 A pull request that changes both kinds of file needs both lines.
 
 shortcut: it reads that the line is there and names the code, not that the read was done; and of the builders under
-``rcdata/build/`` it covers only the SEC figures' own, up to what the count can see. Widen it if another puts a wrong number live.
+``rcdata/build/`` it covers only the SEC figures' own, up to what the count can see. ``rcdata/build/base.py`` and
+``core/config.py`` (``to_float``) can move the count and are not named, since most changes to them do not. It is read when CI
+runs, not when main moves. Widen it if another file puts a wrong number live.
 
 Usage:
   python scripts/live_check_gate.py BASE_REF      the checked-out pull request against its merge-base with BASE_REF. Body and
@@ -56,8 +58,8 @@ MOVES_ONLY = {f"module_{name}.py" for name in (
     "oipd/v2_split", "portfolio/store", "relatedness/store", "relatedness/v2_split", "spx_gamma/store",
     "swing_potential/v2_split", "watchlists/store", "welcome/v2_split")}
 
-# What the SEC figures are read with: these, and every file of the folder but the ones ``scripts/sec_count.py`` cannot see,
-# because they read another source or come after what it counts. A new file counts until it is named here.
+# What the SEC figures are read with: these, and every file of the folder but the ones left out by name, which read another
+# source or come after what ``scripts/sec_count.py`` counts. A new file counts until it is named here.
 SEC_PROVIDER, SEC_FOLDER = "core/providers/sec_edgar.py", "rcdata/build/fundamentals/"
 NOT_COUNTED = {f"{SEC_FOLDER}{name}.py" for name in (
     "av_earnings", "av_estimates", "av_keys", "differences", "earnings", "estimates", "finnhub_earnings", "fsds",
@@ -69,7 +71,7 @@ RULES = (".yaml", ".yml", ".json")
 
 LINE = re.compile(r"^\s*(?:[-*]\s*)?\**Live check\**\s*:\**\s*(.+?)\s*$", re.I | re.M)
 READ = re.compile(r"^`?([0-9a-f]{7,40})`?\s*,\s*\d[\d,.]*\s+names? changed\s*,\s*\d[\d,.]*\s+above\b", re.I)
-COUNT = re.compile(r"^`?([0-9a-f]{7,40})`?\s*,\s*\d[\d,.]*\s+companies counted\s*,\s*\d[\d,.]*\s+changed\s*,"
+COUNT = re.compile(r"^`?([0-9a-f]{7,40})`?\s*,\s*[1-9][\d,.]*\s+companies counted\s*,\s*\d[\d,.]*\s+changed\s*,"
                    r"\s*\d[\d,.]*\s+lost\s*,\s*\d[\d,.]*\s+marked\b", re.I)
 NA = re.compile(r"^n/?a\s*[-:–—]\s*(?!<[^>]*>\W*$)\S", re.I)   # "<reason>" copied from the help is no reason; "<1% of rows" is
 
@@ -113,11 +115,14 @@ def verdict(files: list[str], body: str, unchanged_since) -> dict:
         "'Live check: <commit>, <N> names changed, <N> above the limit', or 'Live check: n/a - <reason>'.")}
 
 
-def sec_verdict(files: list[str], body: str, unchanged_since) -> dict:
+def sec_verdict(files: list[str], body: str, unchanged_since, not_taken_in: list[str]) -> dict:
     """As ``verdict``, for the files SEC figures are read with: only a count of the companies passes."""
     if not files:
         return {"live": "skipped", "note": "no SEC-reading file changed"}
     problem = "no line with a count of the companies in the PR body ('n/a' does not do here)"
+    if not_taken_in:
+        return {"live": "fail", "note": (f"the base holds a change to {', '.join(not_taken_in)} that this pull request, which changes "
+                                         "SEC-reading files too, has not taken in. Merge the base in and count again.")}
     for value in LINE.findall(body or ""):
         count = COUNT.match(value)
         if count and unchanged_since(count[1]):
@@ -145,7 +150,10 @@ def from_checkout(base_ref: str, body: str, head: str) -> dict:
         return since.returncode == 0 and not any(map(reads_sec, since.stdout.splitlines()))
     # An unknown commit (a typo, a force-push) makes git exit 128, which is not "unchanged".
     board = verdict(files, body, lambda commit: _git("diff", "--quiet", commit, head, "--", *files).returncode == 0)
-    sec = sec_verdict([path for path in changed if reads_sec(path)], body, same_sec_code)
+    base = _git("diff", "--name-only", "--no-renames", f"{head}...{base_ref}")
+    base.check_returncode()
+    sec = sec_verdict([path for path in changed if reads_sec(path)], body, same_sec_code,
+                      [path for path in base.stdout.splitlines() if reads_sec(path)])
     asked = [result for result in (board, sec) if result["live"] != "skipped"]
     if not asked:
         return board

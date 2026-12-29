@@ -62,7 +62,7 @@ def test_every_named_core_file_exists():
     ("rcdata/build/fundamentals/yf_earnings.py", False),
     ("rcdata/build/fundamentals/tables.py", False),
     ("rcdata/build/fundamentals/README.md", False),
-    ("rcdata/build/tests/test_fundamentals.py", False),
+    ("rcdata/build/fundamentals/tests/test_facts.py", False),
     ("core/providers/yfinance.py", False),
 ])
 def test_which_files_sec_figures_are_read_with(path, counts):
@@ -171,7 +171,8 @@ def sec_pr(pr):
 
 @pytest.mark.parametrize("body", [
     "", "Live check: n/a - adds missing values only", "Live check: HEAD, 3 names changed, 0 above the limit",
-    "Live check: HEAD, 5356 companies counted"])
+    "Live check: HEAD, 5356 companies counted",
+    "Live check: HEAD, 0 companies counted, 0 changed, 0 lost, 0 marked"])
 def test_only_a_count_passes_for_an_sec_reading_file(sec_pr, body):
     head = sec_pr("docs/a.md", "text\n")
     result = _live(body.replace("HEAD", head))
@@ -189,6 +190,22 @@ def test_a_count_stays_good_until_any_sec_reading_file_changes(sec_pr):
     sec_pr(FACTS, "f = 2\n")
     result = _live(count)
     assert result["live"] == "fail" and "own_xbrl.py" not in result["note"] and "the count ran on" in result["note"]
+
+
+def test_a_count_fails_until_the_change_main_got_meanwhile_is_taken_in(sec_pr):
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True)
+    count = _count(sec_pr(FACTS, "f = 2\n"))
+    git("checkout", "-qb", "work")
+    git("checkout", "-q", "base")
+    sec_pr("rcdata/build/fundamentals/own_xbrl.py", "o = 2\n")
+    git("checkout", "-q", "work")
+    result = _live(count)
+    assert result["live"] == "fail" and "own_xbrl.py" in result["note"] and "Merge the base in" in result["note"]
+    git("merge", "-q", "--no-edit", "base")
+    assert "the count ran on" in _live(count)["note"]
+    head = subprocess.run(["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    assert _live(f"{count}\n{_count(head)}")["live"] == "pass"         # the older line may stay
 
 
 def test_a_count_on_an_unknown_commit_fails(sec_pr):
