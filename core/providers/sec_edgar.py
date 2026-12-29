@@ -1102,10 +1102,12 @@ def _difference(longer: list[tuple[str, float, str]],
     year 2025 was put on its new basis by a 10-K/A, its nine months by the next 10-Q. So they are where the later
     report only turned a sign that did not fit the other figure's (Americas Gold's capital spending of 2024), or only
     took back a filing in the wrong unit: NextDecade's interest paid in nine months of 2025 was 46,339 m first and
-    46.339 m a year later. Zura Bio slipped the other way (96,000 dollars repeated as 96), and there the first report
-    is the one that fits."""
+    46.339 m a year later. And they are where the shorter figure was first filed after the longer one, as next year's
+    comparative: RadNet's nine months of 2019, first under this tag in November 2020, are on the basis of the year as
+    its next 10-K gives it (56 filed quarters agree with that, 27 do not; 29 Dec 2026). Zura Bio slipped the other way
+    (96,000 dollars repeated as 96), and there the first report is the one that fits."""
     new_long, new_short = _restatement(longer), _restatement(shorter)
-    if any(new and new[2].endswith("/A") for new in (new_long, new_short)):
+    if any(new and new[2].endswith("/A") for new in (new_long, new_short)) or new_long and shorter[0][0] > longer[0][0]:
         return None
 
     def worse(before: float, now: float, other: float) -> bool:
@@ -1319,7 +1321,8 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
             later = a if a["filed"] > b["filed"] else b  # filed and accn both come from the later-filed fact
             cand = {"start": (_date.fromisoformat(a["end"]) + timedelta(days=1)).isoformat(),
                     "end": b["end"], "val": one_basis[0] - one_basis[1] if one_basis else b["val"] - a["val"],
-                    "filed": later["filed"], "accn": later["accn"], "derived": True, "q": False}
+                    "filed": later["filed"], "accn": later["accn"], "derived": True, "q": False,
+                    "newest": b["val"] - a["val"]}
             if hi == 12:
                 cand["repeated_in"] = set.intersection(*(f["repeated_in"] for f in three)) if three else set()
                 if by:
@@ -1349,6 +1352,7 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
         out[end] = _Fact(f["val"], end, {"filed": f["filed"], "accn": f["accn"], "start": f["start"],
                                          "derived": f["derived"], "ytd": ytd, "v1": f["q"],
                                          "was": f["was"]["val"] if "was" in f else None,
+                                         "newest": f.get("newest"),
                                          "uncorrected": None if f.get("uncorrected") == f["val"] else f.get("uncorrected"),
                                          "by": f.get("by") or set(),
                                          "repeated_in": f.get("repeated_in") or set()})
@@ -1451,11 +1455,17 @@ def _backfill_quarters(primary: dict[str, tuple[float, str]],
         # nor counts as agreement, so a fill never leans on a quarter that will not be there.
         return not (fact[0] < 0 and getattr(fact, "info", {}).get("derived"))
 
+    def known(fact) -> list[float]:
+        # One tag may have stepped back to before a restatement and the other not (Electromed's June 2018): the
+        # difference of the newest two counts as well.
+        newest = getattr(fact, "info", {}).get("newest")
+        return _as_filed(fact) + ([] if newest is None else [newest])
+
     def same_quantity(series) -> bool:
         shared = [e for e in series if e in primary and usable(series[e]) and usable(primary[e])]
         return (any(primary[e][0] != 0 for e in shared)          # two zeros prove nothing
                 and all(any(abs(a - b) <= _SAME_QUARTER_TOL * abs(b)
-                            for a in _as_filed(series[e]) for b in _as_filed(primary[e])) for e in shared))
+                            for a in known(series[e]) for b in known(primary[e])) for e in shared))
 
     others = [{e: f for e, f in s_.items() if usable(f)} for s_ in all_series if s_ is not primary and same_quantity(s_)]
 
@@ -1541,7 +1551,7 @@ def _less(whole: _Fact, part: _Fact) -> _Fact:
     was = (_as_filed(whole)[-1] - _as_filed(part)[-1]
            if w.get("was") is not None or m.get("was") is not None else None)
     return _Fact(whole[0] - part[0], whole[1], {**w, "filed": later["filed"], "accn": later["accn"], "ytd": ytd, "was": was,
-                                                "derived": bool(w.get("derived") or m.get("derived"))})
+                                                "newest": None, "derived": bool(w.get("derived") or m.get("derived"))})
 
 
 def _same_span(a: _Fact, b: _Fact) -> bool:
@@ -1713,7 +1723,7 @@ def _put_right(facts: dict) -> tuple[dict, dict]:
         elif fact.info.get("derived"):
             newest = max((f.info for f in (year, *(known[p] for p in three))), key=lambda i: (i["filed"], i["accn"]))
             quarters[last] = _Fact(rest, last, {**fact.info, "filed": newest["filed"], "accn": newest["accn"],
-                                                "ytd": None, "was": None})
+                                                "ytd": None, "was": None, "newest": None})
     return (years, of_year, set(swapped[0])), (quarters, of_quarter, set(swapped[1]))
 
 

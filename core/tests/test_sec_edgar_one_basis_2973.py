@@ -2,8 +2,8 @@
 
 The figures are the SEC's companyfacts of 26 and 28 Dec 2026, in millions: Kontoor (KTB), Fortive (FTV) and Harmonic
 (HLIT) revenue, Box (BOX) capital expenditure, Republic Airways (RJET), Pelthos (PTHS), Americas Gold (USAS) and
-American Resources (AREC), SkyAI, Aimco (AIV), Honeywell (HON), Baxter (BAX), BKV, NextDecade (NEXT) and
-Zura Bio (ZURA).
+American Resources (AREC), SkyAI, Aimco (AIV), Honeywell (HON), Baxter (BAX), BKV, NextDecade (NEXT),
+Zura Bio (ZURA), RadNet (RDNT) and Electromed (ELMD).
 The amended report, the small correction and the 3,700 m are invented.
 """
 from __future__ import annotations
@@ -193,3 +193,31 @@ def test_a_filing_in_the_wrong_unit_is_no_other_basis():
     assert _quarters("2025-01-01", *interest, **paid)["2025-12-31"] == pytest.approx(-16.252)    # not -46,308.9
     half = _quarters("2025-01-01", ("2025-06-30", 0.0, "2026-07-30", "10-Q"), *interest, **paid)
     assert half["2025-09-30"] == pytest.approx(46.339)                           # beside six months of nothing too
+
+
+def test_nine_months_first_filed_as_a_comparative_stand_with_the_restated_year():
+    # RadNet's 10-Q of 2020 gives the nine months of 2019 under this tag for the first time, with the capitation revenue
+    # that its year holds from the next 10-K on.
+    year = ("2019-12-31", 1028.236, "2020-03-16", "10-K"), ("2019-12-31", 1154.179, "2021-03-16", "10-K")
+    late = _quarters("2019-01-01", *year, ("2019-09-30", 853.338, "2020-11-09", "10-Q"))
+    assert late["2019-12-31"] == pytest.approx(300.841)                          # not 1,028.2 - 853.3 = 174.9
+    # The control: nine months filed in their own year are on the basis of the first 10-K.
+    assert _quarters("2019-01-01", *year, ("2019-09-30", 727.395, "2019-11-08", "10-Q"))["2019-12-31"] == (
+        pytest.approx(300.841))
+
+
+def test_a_quarter_that_stepped_back_does_not_part_two_tags_of_one_revenue():
+    # Electromed's year to June 2018 was restated under both tags, its nine months by 0.1 % only, and the new tag knows
+    # just the later figures. Its June quarter is 8.3 m under the old tag then and 7.9 m under the new one.
+    def rows(*facts) -> dict:
+        return {"units": {"USD": [{"start": start, "end": end, "val": val, "filed": filed, "form": form, "fp": "Q3",
+                                   "accn": filed} for start, end, val, filed, form in facts]}}
+    nine, year = ("2017-07-01", "2018-03-31"), ("2017-07-01", "2018-06-30")
+    later = (*nine, 20.434, "2019-05-07", "10-Q"), (*year, 28.307, "2019-08-27", "10-K")
+    old = rows(("2018-01-01", "2018-03-31", 7.091, "2018-05-08", "10-Q"), (*nine, 20.457, "2018-05-08", "10-Q"),
+               (*year, 28.698, "2018-09-25", "10-K"), *later)
+    new = rows(*later, ("2018-07-01", "2018-09-30", 7.276, "2018-11-13", "10-Q"))
+    body = {"facts": {"us-gaap": {"Revenues": old, REVENUE: new}}}
+    served = {r["period"]: r["revenue"] for r in se.extract_quarterly(body)}
+    assert served["2018-03-31"] == pytest.approx(7.091)                          # the older tag still fills it
+    assert served["2018-06-30"] == pytest.approx(7.873)
