@@ -11,7 +11,7 @@ from revenuechaser.core import calendar
 from revenuechaser.module_earnings_radar import composite, store_reads, stored_inputs
 from revenuechaser.module_earnings_radar.rules import rule1_drivers
 from revenuechaser.module_earnings_radar.tests.market_store_fixture import serve_estimates
-from revenuechaser.module_earnings_radar.tests.test_open_reports_2830 import MON, PERIOD, _result, _row, ask  # noqa: F401 - a fixture
+from revenuechaser.module_earnings_radar.tests.test_open_reports_2830 import FINNHUB, MON, OLD, PERIOD, _result, _row, ask  # noqa: F401 - a fixture
 from revenuechaser.module_earnings_radar.tests.test_shown_fields_2819 import NOW, _pipeline
 
 ROW = {"eps_trend_current": 1.2, "eps_trend_30d": 1.0, "eps_rev_up_30d": 4, "eps_rev_down_30d": 0}
@@ -116,6 +116,15 @@ def test_the_calendars_row_says_which_report_it_is(ask):  # noqa: F811
     (_, item), = ask([_row(MON, period=PERIOD)])
     event = runners._calendar_event(item, MON, "afterhours")
     assert (event["cik"], event["awaited_period"]) == ("1", PERIOD)
+
+
+@pytest.mark.parametrize("newer_first", [True, False])
+def test_a_period_the_calendar_corrected_is_the_newer_one(ask, newer_first):  # noqa: F811
+    """PKE: two snapshots of Alpha Vantage name the same day with two period ends. Finnhub's row, which names none, takes the newer."""
+    old, new = _row(MON, stamp=OLD, period=PERIOD), _row(MON, period=date(2026, 11, 30))
+    rows = [new, old] if newer_first else [old, new]
+    (_, item), = ask([_row(MON, source=FINNHUB), *rows])
+    assert (item["source"], item["awaited_period"]) == ("Finnhub", date(2026, 11, 30))
 
 
 def _r1(end, awaited=None, day=MON):
