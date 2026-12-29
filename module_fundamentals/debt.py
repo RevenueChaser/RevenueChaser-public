@@ -20,6 +20,7 @@ Two conditions, both required:
    ``INTEREST_FLOOR_USD`` once annualised, and the same for the two presence-only labels of ``INTEREST_FIELDS``.
    A filer that pays interest owes something, whatever it tagged -- but a few thousand dollars is not a balance
    sheet, so avo put a floor under it on 13 Nov 2026 and the value was measured (see ``INTEREST_FLOOR_USD``).
+   Since #2994 the year's interest *paid* counts too, where it is material (see ``PAID_SHARE``).
 
 **The presence-only fields.** The measurement of 13 Nov 2026 on the real store
 (claude-coordinator ``notes/revenuechaser/notes/2026-11-13_1515_737-debt-free-inference-measurement.md``) read
@@ -40,11 +41,10 @@ zero as a tag, so it goes back to unknown although the zero is the filer saying 
 as written and as #264 / #825 read a zero everywhere else -- 1 name in 2,148, a reading lost rather than a wrong
 one printed.
 
-**What is left.** One name of the 289, PCAR, tags no debt at all and reports no interest expense; only
-``InterestPaid`` (692.8 m) betrays it, and 49 of the 307 paid some interest (MNST 5.3 m, CPRT 1.9 m). On the
-Fundamentals board PCAR passes no gate, so its reading reaches no card; Asymmetric Growth makes a card for every scored
-name and shows it as net cash. avo decided on 27 Dec 2026 that a company that paid material interest is not debt-free
-(#2994), but the store does not hold interest *paid*: the rule waits for that field in the SEC facts.
+**PCAR and TXT (#2994).** PCAR tags no debt and no interest expense; only its ``InterestPaid`` (692.8 m) betrays it.
+Asymmetric Growth makes a card for every scored name and showed it as net cash. avo decided on 27 Dec 2026 that a
+company that paid material interest is not debt-free. TXT gives neither for the whole company, only the years in which
+its debt falls due: ``debt_maturities``, a presence-only field.
 
 **What this cannot see.** ``interest_expense`` reads ``InterestExpense`` and its three neighbours
 (``core/providers/sec_edgar.py``). A bank or an insurer writes interest under other labels (deposit interest,
@@ -77,7 +77,7 @@ def tag_fields() -> tuple[str, ...]:
 #: ``facts._debt_lines``, not in ``sec_edgar.extract_annual`` -- and exist so ``tags_no_debt`` can tell a filer
 #: that tagged nothing from one that tagged debt this project does not add up (the module docstring).
 PRESENCE_ONLY_FIELDS = ("notes_and_loans_payable", "debt_combined_total", "unsecured_debt",
-                        "debt_instrument_carrying_amount")
+                        "debt_instrument_carrying_amount", "debt_maturities")
 
 #: Interest labels the ``interest_expense`` ladder does not carry, read for the same reason and in the same way.
 #: They are not added to ``interest_expense`` itself: that field feeds the interest-cover and tax-rate engines
@@ -102,6 +102,13 @@ INTEREST_FIELDS = ("interest_expense", "interest_expense_borrowings", "interest_
 #:   Against it: QUBT pays 65,000 on 682,000 of revenue -- 9.5 %, which a ratio floor would catch and this one
 #:   does not. It tags no debt and has no unread balance, so it is a reading, not a wrong one.
 INTEREST_FLOOR_USD = 100_000.0
+
+#: Interest *paid* in a year is material above this share of total assets (#2994, avo 27 Dec 2026). At 5 % interest it
+#: is a debt of a tenth of the assets, the limit of Asymmetric Growth's own rule. Measured 29 Dec 2026 on the SEC's
+#: frames for 2025, filers with neither a debt line nor interest expense, banks and real estate aside: above it PCAR
+#: 1.56 %, GM 2.36 % and NVR 0.51 %, which owe, and a few that repaid (Weave, 0.82 %); below it Arhaus 0.36 % and Axcelis
+#: 0.34 % (leases), MNST 0.05 %, CPRT 0.02 %, WSM 0.01 %. Of the year only: half a year's coupon falls in one quarter.
+PAID_SHARE = 0.005
 
 FILED = "filed"                  # ``total_debt`` came from the facts (a sum of tagged lines), zero included
 NOTE = "note"                    # no total in the facts; the SEC service read it from the filing's debt note
@@ -131,9 +138,12 @@ def no_interest(rec: dict | None, *, quarterly: bool = False) -> bool:
 
     ``quarterly`` says the record covers three months, so its figure is multiplied by four before the comparison:
     the floor is one number for the whole board and a quarter's line is not a year's. A negative or absent figure
-    passes as it always did.
+    passes as it always did. A year's interest paid may not be above :data:`PAID_SHARE` of the total assets either.
     """
     if not rec:
+        return False
+    material = max(INTEREST_FLOOR_USD, PAID_SHARE * (_float(rec.get("total_assets")) or 0.0))
+    if not quarterly and (_float(rec.get("interest_paid")) or 0.0) > material:
         return False
     scale = 4 if quarterly else 1
     return all((ie := _float(rec.get(f))) is None or ie * scale <= INTEREST_FLOOR_USD for f in INTEREST_FIELDS)

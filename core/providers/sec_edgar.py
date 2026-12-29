@@ -420,6 +420,11 @@ CONCEPTS = {
     "debt_combined_total": (["DebtLongtermAndShorttermCombinedAmount"], "USD"),
     "unsecured_debt": (["UnsecuredDebt"], "USD"),
     "debt_instrument_carrying_amount": (["DebtInstrumentCarryingAmount"], "USD"),
+    # #2994: Textron has neither a debt line nor an interest line for the whole company, only the years its debt falls
+    # due (651 m in the fifth). One year's part of a debt, so the same kind of signal. Of the 2,062 filers with such a
+    # table in 2025, 9 name no other debt and no interest expense; each of them owes something (frames of 29 Dec 2026).
+    "debt_maturities": ([f"LongTermDebtMaturitiesRepaymentsOfPrincipal{when}" for when in (
+        "InNextTwelveMonths", "InYearTwo", "InYearThree", "InYearFour", "InYearFive", "AfterYearFive")], "USD"),
     # Three current-debt spellings, in ``facts.FALLBACK_CURRENT_DEBT`` since #737 item 3. Measured 13 Nov 2026
     # (claude-coordinator notes/revenuechaser/notes/2026-11-13_1752_737-interest-floor-measurement.md): TR
     # (``LoansPayableToBankCurrent`` 1.0 m), CUE (``OtherLoansPayableCurrent`` 0.7 m) and DUOT
@@ -493,6 +498,7 @@ _DEBT_COMPONENT_FIELDS = frozenset({
     "loans_payable_current", "senior_notes_current", "short_term_bank_loans",
     # #737's presence signals. Collected like the rest, summed nowhere (the comment at their concepts).
     "notes_and_loans_payable", "debt_combined_total", "unsecured_debt", "debt_instrument_carrying_amount",
+    "debt_maturities",
     "loans_payable_to_bank_current", "other_loans_payable_current", "other_notes_payable_current",
     "operating_lease_noncurrent", "operating_lease_current", "finance_lease_total", "operating_lease_total"})
 
@@ -592,7 +598,11 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    (``_corrections``, #3140), and a fourth quarter nobody files is then the year less the three corrected quarters.
 #    A gross profit nobody files is not a corrected revenue less the cost of the old report.
 #    New: ``interest_paid`` (#2994), a layer-only field no board reads.
-EXTRACT_VERSION = 20
+# 21: a quarter nobody files is the difference of two cumulative figures on one basis: where a later year's report
+#    restated only one of them, both are taken from before that (``_difference``, #2973, #3213; Digital Realty's
+#    operating profit of October to December 2025: 112.6 m, not minus 840.1 m). New: ``debt_maturities``, read with ``interest_paid`` by
+#    ``module_fundamentals/debt.py`` (#2994).
+EXTRACT_VERSION = 21
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool

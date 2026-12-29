@@ -118,6 +118,7 @@ def test_every_debt_line_the_store_can_carry_is_checked():
     ("unsecured_debt", "TLNC", 1.0),
     ("debt_instrument_carrying_amount", "ENB", 45_000.0),
     ("debt_instrument_carrying_amount", "CP", 14_691.0),
+    ("debt_maturities", "TXT", 651.0),
 ])
 def test_a_filer_that_tags_a_borrowing_under_a_presence_only_concept_stays_unknown(field, ticker, owed):
     """These six do owe money and tag it, under a concept no total of this project sums. Without this check the
@@ -166,6 +167,20 @@ def test_every_presence_only_field_is_a_field_the_store_can_carry():
     assert set(debt.PRESENCE_ONLY_FIELDS) | set(debt.INTEREST_FIELDS) <= set(sec_edgar.CONCEPTS)
     assert set(debt.PRESENCE_ONLY_FIELDS) <= sec_edgar._DEBT_COMPONENT_FIELDS   # never sums, never a record
     assert set(debt.INTEREST_FIELDS) <= sec_edgar._NEVER_A_RECORD | sec_edgar._LAYER_ONLY_FIELDS
+
+
+@pytest.mark.parametrize("ticker, paid, assets, basis", [
+    ("PCAR", 692.8e6, 44_336.2e6, None),                    # 1.56 % of its assets: read as net cash before
+    ("NVR", 29.89e6, 5_856.93e6, None),                     # 0.51 %: 900 m of notes, no debt line
+    ("MNST", 5.337e6, 9_988.945e6, debt.INFERRED_NONE),     # 0.05 %: the loan it repaid that year
+    ("(a small one)", 90_000.0, 1e6, debt.INFERRED_NONE),   # 9 %, under the floor in dollars
+    ("(no assets)", 5e6, None, None),
+])
+def test_a_filer_that_paid_material_interest_is_not_debt_free(ticker, paid, assets, basis):
+    """#2994: a filer can name its interest in the cash flow statement alone."""
+    rec = _year(interest_paid=paid, total_assets=assets)
+    assert pipeline._quality_metrics(rec)["debt_basis"] == basis
+    assert debt.debt_free(rec[0], quarterly=True)       # half a year's coupon in one quarter says nothing
 
 
 def test_a_negative_interest_expense_is_still_debt_free():

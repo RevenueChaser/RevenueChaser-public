@@ -212,6 +212,14 @@ def test_interest_paid_has_its_own_field_feeds_no_expense_and_adds_no_record():
     assert (rec["interest_paid"], rec.get("interest_expense")) == (396.5, None)
 
 
+def test_the_years_a_debt_falls_due_are_a_field_of_their_own_and_no_debt():
+    """#2994: TXT names no debt for the whole company, only what falls due in each year."""
+    due = {f"LongTermDebtMaturitiesRepaymentsOfPrincipalInYear{y}": {"2025-12-31": v}
+           for y, v in (("Three", 400.0), ("Five", 651.0))}
+    rec, = _recs("annual", _facts("annual", Assets={"2025-12-31": 18_129.0}, **due)).values()
+    assert rec["debt_maturities"] == 400.0 and [f for f in DEBT_FIELDS if rec[f] is not None] == []
+
+
 # ── annual period_ends ──────────────────────────────────────────────────────
 
 def _fy(end: str, val: float, start: str, filed: str) -> dict:

@@ -41,6 +41,10 @@ def test_no_debt_tag_and_no_interest_reads_as_net_cash_and_nothing_else_does():
     assert _net_debt(_card(_YEARS, [{"period": "2024-03-31", "short_term_borrowings": 50.0}]))["value"] is None
     assert _net_debt(_card(_YEARS, us_gaap=False))["value"] is None
 
+    # Material interest paid (PCAR), a table of debt that falls due (TXT): #2994.
+    assert _net_debt(_card([*_YEARS[:2], _year(2023, 190.0, interest_paid=692.8e6)]))["value"] is None
+    assert _net_debt(_card([*_YEARS[:2], _year(2023, 190.0, debt_maturities=651.0)]))["value"] is None
+
     # A filed total is the filer's figure, not an inference.
     card = _card([*_YEARS[:2], _year(2023, 190.0, total_debt=300.0)])
     assert abs(_net_debt(card)["value"] - 0.1) < 1e-9 and "debt_inferred_none" not in card["flags"]
