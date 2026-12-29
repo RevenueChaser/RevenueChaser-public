@@ -78,6 +78,10 @@ def test_a_short_unresolved_name_is_the_longer_one_that_adds_only_a_name_word_31
     assert engine._one_per_pair(two) == two, "two candidates decide nothing"
     other = [_edge(n, dst_ticker="") for n in ("Merck", "Merck KGaA")]
     assert engine._one_per_pair(other) == other, "KGaA's own word is no name word"
+    for pair in (("Managed care and other insurers", "International managed care and other insurers"),
+                 ("Customer A", "Customer Group A"), ("Customer A", "Customer A Group")):
+        apart = [_edge(n, dst_ticker="", relation="customer") for n in pair]
+        assert engine._one_per_pair(apart) == apart, pair
 
 
 def test_a_supplier_share_stored_before_b13_does_not_win_a_pair():
