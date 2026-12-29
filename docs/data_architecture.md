@@ -953,7 +953,7 @@ The whole store build, from the build file's opening to its swap, has its own pe
 file, `<MARKET_DIR>/<kind>.duckdb`. The identity spine, `spine` (serving schema version `13`), is described under
 "The identity spine" below; the prices store, `prices` (serving schema version `1`), under "The prices store"
 below; the delisted history, `delisted` (serving schema version `2`), under "The delisted serving layer" after
-it; the ownership store, `ownership` (serving schema version `13`), under "The ownership store" below; the
+it; the ownership store, `ownership` (serving schema version `14`), under "The ownership store" below; the
 fundamentals layer, `fundamentals` (serving schema version `12`), under "Fundamentals" after it; and the options
 data, `options` (serving schema version `8`), under "The options data" after it; and the SEC form reader, `sec_forms` (serving schema version `1`), under "The SEC form reader"; and the SEC reader tool, `sec_reads` (serving schema version `3`), under "The SEC reader tool" last. The nine numbers live in `rcdata/serving_versions.py`, outside the builder's rules fingerprint
 (`rcdata/build/dirty.py`), so a bump makes only its own kind's next build whole (#649). The market data,
