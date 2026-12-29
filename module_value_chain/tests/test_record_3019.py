@@ -130,7 +130,8 @@ def test_a_missing_cik_changes_nothing_and_a_new_one_is_recorded_once(monkeypatc
     known["AAA"]["cik"] = "0000000001"
     assert _sync(_link("AAA", "X")) == 1 and _sync(_link("AAA", "X")) == 0
     known["AAA"]["cik"] = None
-    assert _sync(_link("AAA", "X")) == 0 and _companies(2) == [("name:X", "changed", "0000000001")]
+    assert _sync(_link("AAA", "X")) == 0
+    assert _companies(2) == [("name:X", "changed", {"security_id": "s", "cik": "0000000001"})]
 
 
 @pytest.mark.parametrize("snippet", ["a", "z"])
