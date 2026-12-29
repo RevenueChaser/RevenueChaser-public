@@ -1100,6 +1100,27 @@ def _under_other_dates(latest: dict[tuple[str, str], tuple], states: dict[tuple[
     return out
 
 
+def _own_years(states: dict[tuple[str, str], list[tuple]]) -> dict[tuple[str, str], tuple]:
+    """The annual report's fact per fiscal year that stands for the fourth quarter instead of a later 8-K's (#3121): a
+    merger's 8-K can hold the other company's year (Essential Utilities' of March 2026 has American Water's 1,111.0 m,
+    its own 10-K 616.4 m). The 8-K's year stands where the nine months were restated with it, there or since."""
+    out = {}
+    for (start, end), known in states.items():
+        (_, filed, accn, _), value, form = max(known)
+        annual = max((f for f in known if f[2].startswith(("10-K", "20-F", "40-F"))), default=None)
+        if (_months_of(_span_days(start, end)) != 12 or not form.startswith("8-K") or annual is None
+                or abs(annual[1] - value) <= _RESTATED_TOL * abs(value)):
+            continue
+        third = {k: sorted(said) for k, said in states.items()
+                 if start <= k[0] and _QUARTER_DAYS[0] <= (_span_days(k[1], end) or 0) <= _QUARTER_DAYS[1]}
+        nine = next((said for k, said in third.items() if k[0] == start and _months_of(_span_days(*k)) == 9), [])
+        before = [f[1] for f in nine if f[0][1] <= filed]
+        if not (any(f[0][2] == accn for said in third.values() for f in said)
+                or before and abs(nine[-1][1] - before[-1]) > _RESTATED_TOL * abs(before[-1])):
+            out[start, end] = annual
+    return out
+
+
 def _restatement(states: list[tuple[str, float, str]]) -> tuple[str, float] | None:
     """``(the day the served value was first filed, the value before it)`` of one span's ``(filed, value, form)``
     states, oldest first. None when no later report changed it, an amended one (10-Q/A) did, or the change took back an
@@ -1171,6 +1192,7 @@ def _flow_quarters(units: list[dict], moved=(), found: set[str] | None = None) -
     Q3 = 9M − 6M, Q4 = FY − 9M. Both facts come from this one concept. A missing link is a gap. A nine-month
     fact older than a correction of its quarters is not used for Q4 where all three are filed: the year less those is.
     A 10-Q's figure under another quarter's dates gives way to that quarter's own (``_under_other_dates``).
+    A merger partner's year in an 8-K gives way to the annual report's (``_own_years``).
     Where only one of the two cumulative facts was restated, both are taken from before that (``_difference``), unless
     the year stood on the new basis from the start (``moved_already``), or the quarter is then out of all proportion and
     the newest two give one that is not (``misplaced``; the reports that show it go into ``found``, and ``moved`` are
@@ -1226,6 +1248,9 @@ def _flow_quarters(units: list[dict], moved=(), found: set[str] | None = None) -
             noted.setdefault((start, end), []).append((rank, val, days))
             if form == "8-K/A":
                 amended.add(rank[2])
+    for span, year in _own_years(states).items():
+        latest[span] = (*year[:2], latest[span][2])
+        states[span] = [state for state in states[span] if state[0] <= year[0]]
     for span, own in _under_other_dates(latest, states, closes).items():
         latest[span] = own
         states[span] = [state for state in states[span] if state[0] <= own[0]]
