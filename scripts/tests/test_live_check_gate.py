@@ -1,6 +1,7 @@
 """scripts/live_check_gate.py: a pull request that changes a board's calculation names its read on the live data."""
 from __future__ import annotations
 
+import ast
 import os
 import subprocess
 from pathlib import Path
@@ -51,6 +52,36 @@ def test_which_files_compute_a_shown_number(path, counts):
 
 def test_every_named_core_file_exists():
     assert [path for path in sorted(mod.CORE | mod.MOVES_ONLY) if not (_REPO / path).is_file()] == []
+
+
+@pytest.mark.parametrize("path, counts", [
+    ("core/providers/sec_edgar.py", True),
+    ("rcdata/build/fundamentals/facts.py", True),       # PR 3102, PR 3129
+    ("rcdata/build/fundamentals/co_filer.py", True),    # PR 2744
+    ("rcdata/build/fundamentals/brand_new.py", True),   # a new file counts until it is named as not counted
+    ("rcdata/build/fundamentals/yf_earnings.py", False),
+    ("rcdata/build/fundamentals/tables.py", False),
+    ("rcdata/build/fundamentals/README.md", False),
+    ("rcdata/build/tests/test_fundamentals.py", False),
+    ("core/providers/yfinance.py", False),
+])
+def test_which_files_sec_figures_are_read_with(path, counts):
+    assert mod.reads_sec(path) is counts
+
+
+def test_no_file_left_out_of_the_count_is_imported_by_what_it_counts():
+    assert [path for path in sorted(mod.NOT_COUNTED | {mod.SEC_PROVIDER}) if not (_REPO / path).is_file()] == []
+    seen, todo = set(), ["companyfacts"]
+    while todo:
+        name = todo.pop()
+        if name in seen or not (_REPO / mod.SEC_FOLDER / f"{name}.py").is_file():
+            continue
+        seen.add(name)
+        for node in ast.walk(ast.parse((_REPO / mod.SEC_FOLDER / f"{name}.py").read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom) and node.level == 1:
+                todo += [node.module] if node.module else [alias.name for alias in node.names]
+    assert {"facts", "own_xbrl", "co_filer", "filings"} <= seen
+    assert {f"{mod.SEC_FOLDER}{name}.py" for name in seen} & mod.NOT_COUNTED == set()
 
 
 @pytest.fixture
@@ -119,6 +150,57 @@ def test_an_unknown_commit_fails(pr):
 ])
 def test_the_escape_needs_a_reason(pr, body, live):
     assert _live(body)["live"] == live
+
+
+FACTS = "rcdata/build/fundamentals/facts.py"
+
+
+def _count(commit: str) -> str:
+    return (f"Live check: {commit}, 5356 companies counted, 1,352 changed, 23 lost, 151 marked "
+            "(against 834e7828e, equal to the live store at 5189 of them)")
+
+
+@pytest.fixture
+def sec_pr(pr):
+    """As ``pr``, but HEAD changes only a file that SEC figures are read with."""
+    pr("rcdata/build/fundamentals/own_xbrl.py", "o = 1\n")
+    subprocess.run(["git", "branch", "-f", "base"], check=True)
+    pr(FACTS, "f = 1\n")
+    return pr
+
+
+@pytest.mark.parametrize("body", [
+    "", "Live check: n/a - adds missing values only", "Live check: HEAD, 3 names changed, 0 above the limit",
+    "Live check: HEAD, 5356 companies counted"])
+def test_only_a_count_passes_for_an_sec_reading_file(sec_pr, body):
+    head = sec_pr("docs/a.md", "text\n")
+    result = _live(body.replace("HEAD", head))
+    assert result["live"] == "fail" and FACTS in result["note"] and "scripts/sec_count.py" in result["note"]
+
+
+def test_a_count_stays_good_until_any_sec_reading_file_changes(sec_pr):
+    count = _count(sec_pr(FACTS, "f = 2\n"))
+    sec_pr("docs/a.md", "text\n")
+    assert _live(count)["live"] == "pass"
+    # Main changes another one and the pull request takes it in: its own diff is still facts.py, as it was counted.
+    sec_pr("rcdata/build/fundamentals/own_xbrl.py", "o = 2\n")
+    sec_pr(FACTS, "f = 1\n")
+    subprocess.run(["git", "branch", "-f", "base"], check=True)
+    sec_pr(FACTS, "f = 2\n")
+    result = _live(count)
+    assert result["live"] == "fail" and "own_xbrl.py" not in result["note"] and "the count ran on" in result["note"]
+
+
+def test_a_count_on_an_unknown_commit_fails(sec_pr):
+    assert _live(_count("a" * 40))["live"] == "fail"
+
+
+def test_a_change_of_both_kinds_needs_both_lines(pr):
+    count = _count(pr(FACTS, "f = 1\n"))
+    escape = "Live check: n/a - a comment only"
+    assert _live(count)["live"] == "fail" and "core/ownership.py" in _live(count)["note"]
+    assert _live(escape)["live"] == "fail" and FACTS in _live(escape)["note"]
+    assert _live(f"{escape}\n{count}")["live"] == "pass"
 
 
 def test_a_pull_request_with_no_calculation_is_skipped(pr):
