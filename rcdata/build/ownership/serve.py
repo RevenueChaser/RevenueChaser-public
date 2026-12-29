@@ -1505,15 +1505,16 @@ class OwnershipServe:
                           FROM (SELECT cik, cusip, sum(shares) AS shares FROM g WHERE cusip IN (SELECT cusip FROM m)
                                 AND off BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} GROUP BY ALL) n
                           JOIN (SELECT cik, cusip, period, sum(shares) AS shares FROM _long
-                                WHERE period IN ({before}, {before}) AND shares > 0 AND cusip IN (SELECT cusip FROM m)
+                                WHERE period IN ({before}, {after}) AND shares > 0 AND cusip IN (SELECT cusip FROM m)
                                 GROUP BY ALL) b USING (cik, cusip)
                           JOIN _px p ON p.cusip = b.cusip AND p.period = b.period
                           JOIN _px t ON t.cusip = b.cusip AND t.period = ? GROUP BY ALL
-                          HAVING true
+                          HAVING count(*) >= {CONSENSUS_FILERS}
+                             AND {_near("any_value(p.px)", "any_value(t.px) * median(n.shares / b.shares)", STEADY)}
                              AND abs(ln(any_value(p.px) / any_value(t.px) / median(n.shares / b.shares)))
                                  < abs(ln(any_value(p.px) / any_value(t.px)))
                              AND 4 * greatest(count(*) FILTER (WHERE n.shares / b.shares > {SAME!r}),
-                                              count(*) FILTER (WHERE n.shares / b.shares < 1 / {SAME!r})) >= 4 * count(*)),
+                                              count(*) FILTER (WHERE n.shares / b.shares < 1 / {SAME!r})) >= 3 * count(*)),
                  -- the filer's own count beside it, and over a split the same on this quarter's share basis
                  near AS (SELECT l.cik, l.cusip, l.period, sum(l.shares) AS shares, sum(l.shares * s.split) AS turned,
                                  any_value({_near("p.px", "t.px", STEADY)}) AS steady
@@ -1643,7 +1644,7 @@ class OwnershipServe:
         con.execute(f"""CREATE OR REPLACE TEMP TABLE _m_figi AS
             SELECT f.cusip, f.ticker, s.gvkey, s.iid,
                    s.gvkey IS NOT NULL AND EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip)
-                   AND NOT EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip AND o.gvkey = s.gvkey) AS refused
+                   AND NOT EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip AND {_OWN_LINE}) AS refused
             FROM (SELECT cusip, min(ticker) AS ticker FROM _figi WHERE ticker IN (SELECT ticker FROM _sp_security)
                   GROUP BY cusip HAVING count(DISTINCT ticker) = 1) f
             JOIN {SP_TICKER} s ON s.ticker = f.ticker""")
