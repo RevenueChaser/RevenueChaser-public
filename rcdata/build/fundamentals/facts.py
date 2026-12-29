@@ -70,7 +70,7 @@ from collections import Counter
 from datetime import date
 
 from ....core.providers import sec_edgar
-from . import hyperinflation, partial_cost, wrong_unit
+from . import bank_revenue, hyperinflation, partial_cost, wrong_unit
 
 ANNUAL, QUARTERLY = "annual", "quarterly"
 # The filer's own year-to-date fact of a quarter (avo 11 Dec 2026, CRMD): served only where the quarters of that year
@@ -1794,7 +1794,7 @@ def _old_standard(facts: dict, cik: str, fx: dict | None, ifrs: bool, rows: list
     return [{**r, "period_type": named[r["period_type"]]} for r in old if (r["period_type"], r["period_end"]) in whole]
 
 
-def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict], dict, dict]:
+def fact_rows(facts: dict, cik: str, fx: dict | None = None, sic: str | None = None) -> tuple[list[dict], dict, dict]:
     """``(rows, company, counts)`` of one company's ``companyfacts`` answer (no stamps: the caller adds them).
 
     ``company``: ``entity_name``, ``is_us``, ``non_usd_units`` (the currencies a money concept was tagged in instead
@@ -1819,6 +1819,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     # converted here, after ``as_gaap``, whose output is already in USD (``reporting_currency`` then says None).
     facts = gaap_in_usd(facts, fx)
     facts = _right_misdated_quarters(_date_the_year(wrong_unit.right_units(facts)))
+    facts = bank_revenue.with_revenue(facts, sec_edgar.CONCEPTS["revenue"][0], sic)
     for served, other in PROVEN_PAIRS:
         facts = _whole_revenue(facts, served, other)
     for part, whole in PART_PAIRS:

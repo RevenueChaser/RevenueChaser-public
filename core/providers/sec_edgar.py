@@ -261,7 +261,8 @@ _STI_HTM_TAGS = ["HeldToMaturitySecuritiesCurrent",
 # older tags already reported (Regal Rexnord FY2022 3.81bn became 5.22bn, AST SpaceMobile FY2024
 # moved by -68%, one filer lost eleven years). The premise that the two tax tags differ only by the
 # assessed tax is false, so neither is "the narrower one" and neither may take a year from the
-# other. Bank top lines are a different definition of the top line and are never revenue: since #450
+# other. A bank's own total net of interest expense is no tag of ``revenue`` here either: which companies are banks,
+# and that their revenue is net interest plus noninterest income, is ``rcdata``'s ``bank_revenue.py`` (#3222). Since #450
 # ``RevenuesNetOfInterestExpense`` and ``InterestAndDividendIncomeOperating`` are read into two fields
 # of their own, one tag each, which no reader of ``revenue`` looks at, so no filer's revenue value
 # moves. They are two fields and not one for the same reason the two tax tags may not merge: net of
@@ -328,7 +329,7 @@ CONCEPTS = {
     "revenue": (["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet",
                  "RevenueFromContractWithCustomerIncludingAssessedTax", "RegulatedAndUnregulatedOperatingRevenue"],
                 "USD"),
-    # #450: a bank's income-statement top line, never revenue (see the comment above). One field per
+    # #450: a bank's income-statement top line, as tagged (see the comment above). One field per
     # tag, because the two tags are two different quantities: a single field would let the #246
     # backfill take a year from the other tag and store a series that steps on a tag change.
     "revenue_net_of_interest_expense": (["RevenuesNetOfInterestExpense"], "USD"),
@@ -609,6 +610,8 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    A figure a report gives a thousand or a million times too small or too large gives way to the right one
 #    (``wrong_unit.py``, #3092; Allakos' loss of 2022: 320.0 m, not 320 thousand), and a year before the first that shows both
 #    the group's and the shareholders' profit is judged by that one (``_net_income``, #2981).
+#    A bank's revenue is its net interest income plus its noninterest income (``bank_revenue.py``, #3222; Wells Fargo 2025:
+#    83,699 m, none before).
 #    With them the rules of ``facts.py`` for costs, balances and a year's own day (#3186, #2978, #3141), for money under
 #    hyperinflation accounting (#2974), and the years under an accounting standard the company left (#3141).
 EXTRACT_VERSION = 22

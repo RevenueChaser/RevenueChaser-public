@@ -51,7 +51,7 @@ from ....core.providers import sec_edgar
 from ... import retried_issues
 from .. import base, cik_history
 from .. import dirty as dirty_set
-from . import KIND, co_filer, common, facts, fx_rates, own_xbrl, sec_index
+from . import KIND, co_filer, common, facts, filings, fx_rates, own_xbrl, sec_index
 
 NAME = "sec/companyfacts"
 NEW_PER_RUN = 9000
@@ -162,6 +162,18 @@ def read_company(ctx: base.RunContext, cik: str, as_of: date, wanted: set[str] =
             "accessions": sorted(held), "wanted": sorted(wanted), "missing": sorted(set(wanted) - held)}
     base.write_raw_json(common.meta_path(raw), meta)
     return base.write_raw_json(raw, body)
+
+
+def sic(cik: str) -> str | None:
+    """The company's SIC code as ``sec/filings`` last read it, or None; it says who is a bank (``bank_revenue``)."""
+    header = common.parquet_dir(filings.NAME) / f"cik={cik}" / "header.parquet"
+    if not header.exists():
+        return None
+    con = base.scratch_con()
+    try:
+        return con.execute(f"SELECT max(sic) FROM read_parquet({base.sql_path(header)})").fetchone()[0]
+    finally:
+        con.close()
 
 
 class CompanyFacts:
@@ -381,7 +393,7 @@ class CompanyFacts:
         for why in (["merged"] if report["merged"] else []) + sorted(set(report["skipped"].values())):
             if own is not None:
                 own.setdefault(why, []).append(cik)
-        rows, company, counts = facts.fact_rows(body, cik, fx)
+        rows, company, counts = facts.fact_rows(body, cik, fx, sic(cik))
         own_read = {"source_as_of": date.fromisoformat(meta["as_of"]), "fetched_at": float(meta["fetched_at"]),
                     "run_id": meta["run_id"]}
         # A row of a report read from a co-filer's facts (#2743) carries that read's stamps, any other row its own. Once
