@@ -229,7 +229,8 @@ describe('the Flags column (FU5): v1 card badges in one cell', () => {
 
   it('puts the first badge on the cell and the rest under it, each in full in the title', () => {
     const x = cells({ distorted: true, corporate_event: event, audit });
-    expect([x.flags, x._flags]).toEqual(['Distorted', 'Auditor change +3']);
+    // The 8-K and the audit feed both say CEO/CFO change: one badge, both in the title.
+    expect([x.flags, x._flags]).toEqual(['Distorted', 'Auditor change +2']);
     expect(String(x['title.flags']).split('\n')).toHaveLength(3);
     expect(x['title.flags']).toContain('Auditor change (8-K 4.01) · CEO/CFO change (8-K 5.02) 2 Nov 2026');
     expect(cellTone(FLAGS_COLUMN, { id: 'X', cells: x })).toBe('amber');

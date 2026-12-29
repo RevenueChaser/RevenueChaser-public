@@ -90,7 +90,7 @@ describe('the fold', () => {
     expect(container.querySelector('[data-rc="funnel"]')?.textContent).toContain('No annual report on file −11 · needs a look — AAAZ, BBBZ and 9 more');
     expect(container.querySelectorAll('[data-rc="methodology"] tbody tr')).toHaveLength(11);
     expect([...container.querySelectorAll<HTMLTableCellElement>('[data-rc="methodology"] td[rowspan]')].map((td) => td.rowSpan).filter((n) => n > 1)).toEqual([3]);
-    for (const text of ['Asymmetric Growth Hunter', 'Universe: identity spine', 'Last sync: Wednesday, December 23, 2026 EOD', 'Prices: session 2026-12-22', String(HEAD.methodology_note), String(HEAD.help)])
+    for (const text of ['Asymmetric Growth Hunter', 'Universe: identity spine', 'Last sync: Wednesday, December 23, 2026 EOD', 'Prices: session 22 Dec 2026', String(HEAD.methodology_note), String(HEAD.help)])
       expect(container.textContent).toContain(text);
   });
 });

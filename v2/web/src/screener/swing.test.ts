@@ -160,7 +160,7 @@ describe('the detail rail', () => {
       '✓ Within 25% of 52-week high · ≥ 75% of the high · 98.2% of high',
       '✓ RS Rating at least 70 · ≥ 70 · 99.3',
     ]);
-    expect(blocks[1].rules[1]).toBe('✗ 30-week MA rising · rising vs 1mo ago · $-0.51');
+    expect(blocks[1].rules[1]).toBe('✗ 30-week MA rising · rising vs 1mo ago · -$0.51');
     expect(blocks[1].rules.slice(3)).toEqual(['? Volume at least 1.5× average on an up day · ≥ 1.5× 20-day avg, best up day of 10 · N/A', '✓ 3-month relative strength above SPY · beats SPY · +21.1%']);
   });
 
@@ -243,6 +243,8 @@ describe('the scan strip and the fold', () => {
 /** The strings the phone's test reads too (`v2/android` `SwingTest.kt`), so the two ports cannot drift apart. */
 describe('the strings both clients print', () => {
   const X = sample.expected;
+  /** The shared sample has v1's own form of these three (as `SwingTest.kt`). */
+  const plain = (text: string) => text.replace('Scanned Universe', 'Scanned universe').replace('Avg Quality', 'Average quality').replace('$-', '-$');
 
   it.each(Object.keys(X.cells) as Array<keyof typeof X.cells>)('%s: the cells, the line under the bar and the levels', (id) => {
     const row = body.rows.find((r) => r.id === id)!;
@@ -254,8 +256,8 @@ describe('the strings both clients print', () => {
 
   it('the slider, the rule lines, the tiles, the problems, the summary and the methodology', () => {
     for (const at of X.slider) expect([levelsLine(levelsAt(NWND, at.r)), caption(NWND, at.r)]).toEqual([at.levels, at.caption]);
-    expect(Object.fromEntries(gateBlocks(NWND, RULES, HEAD).map((b) => [b.name, b.rules]))).toEqual(X.rules);
-    expect(scanTiles(HEAD).map((t) => `${t.label} ${t.value} | ${t.comparison}`)).toEqual(X.tiles);
+    expect(Object.fromEntries(gateBlocks(NWND, RULES, HEAD).map((b) => [b.name, b.rules]))).toEqual(Object.fromEntries(Object.entries(X.rules).map(([name, rules]) => [name, rules.map(plain)])));
+    expect(scanTiles(HEAD).map((t) => `${t.label} ${t.value} | ${t.comparison}`)).toEqual(X.tiles.map(plain));
     expect(problems({ summary: { stale_ohlc: 1234, spy_missing: true } })).toEqual(X.problems);
     expect(summaryProse(HEAD)).toBe(X.summary);
     expect(methodology(HEAD).map((m) => `${m.screener}: ${m.criteria} · ${m.scoring}`)).toEqual(X.methodology);

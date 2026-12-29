@@ -41,7 +41,7 @@ const part = (name: string) => document.querySelector(`[data-rc="${name}"]`) as 
 const settled = () => waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('10 March 2027'));
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 const notices = () => [...document.querySelectorAll('[data-rc="notice"]')].map((n) => n.textContent).join(' | ');
-const lines = (within_: Element) => [...within_.querySelectorAll('li')].map((li) => li.textContent);
+const lines = (within_: Element) => [...within_.querySelectorAll('li:not(.rc-legend-row)')].map((li) => li.textContent);
 const posts = (calls: Array<{ url: string; method: string }>) => calls.filter((c) => c.method !== 'GET').map((c) => c.url);
 const headline = (id: string, lane: Headline['lane'], minutes: number, more: Partial<Headline> = {}): Headline => ({
   ...board.lanes[lane].rows[0], headline_id: id, headline: `New ${id}`, published_at: board.now + minutes * 60, run_at: board.now + 500 + minutes, ...more,

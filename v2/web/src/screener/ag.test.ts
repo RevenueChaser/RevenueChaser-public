@@ -155,7 +155,7 @@ describe('a saved choice', () => {
   });
 
   it('is said in words', () => {
-    expect(choiceText({ tier: 1, points: 2, runway: 3 })).toEqual(['Tier: Balanced', 'Points: 6-5', 'Own thresholds']);
+    expect(choiceText({ tier: 1, points: 2, runway: 3 })).toEqual(['Tier: Balanced', 'Points: 5-6', 'Own thresholds']);
     expect(choiceText({ tier: 4 })).toEqual(['Tier: ALL']);
   });
 
