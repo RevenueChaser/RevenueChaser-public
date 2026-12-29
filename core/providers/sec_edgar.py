@@ -1131,9 +1131,9 @@ def _own_years(states: dict[tuple[str, str], list[tuple]]) -> dict[tuple[str, st
     return out
 
 
-def _restatement(states: list[tuple[str, float, str]]) -> tuple[str, float] | None:
-    """``(the day the served value was first filed, the value before it)`` of one span's ``(filed, value, form)``
-    states, oldest first. None when no later report changed it, an amended one (10-Q/A) did, or the change took back an
+def _restatement(states: list[tuple[str, float, str]]) -> tuple[str, float, str] | None:
+    """``(the day the served value was first filed, the value before it, the form that changed it)`` of one span's
+    ``(filed, value, form)`` states, oldest first. None when no later report changed it, or the change took back an
     error (DBV Technologies' 10-K/A gave its loss of 2024 as a profit, once)."""
     since, now, by = states[-1]
 
@@ -1142,8 +1142,8 @@ def _restatement(states: list[tuple[str, float, str]]) -> tuple[str, float] | No
 
     for i, (filed, value, form) in reversed(list(enumerate(states))):
         if other(value):
-            back = by.endswith("/A") or any(not other(v) for _, v, _ in states[:i])
-            return None if back else (since, value)
+            back = any(not other(v) for _, v, _ in states[:i])
+            return None if back else (since, value, by)
         since, by = filed, form
     return None
 
@@ -1164,19 +1164,29 @@ def _difference(longer: list[tuple[str, float, str]],
     Kontoor's 2025: nine months filed as 2,134.4 m and restated in 2026 to 1,582.1 m, the year (3,152.5 m) not yet.
     Measured 26 Dec 2026 on 18,673 such quarters that the filer also reports by themselves: within 1 % of the first
     report in 76 % of them, against 10 % for the newest two (#2973). An amended report corrects its own period, and
-    there the newest two are the better pair (111 on 230 companies). So they are where the later report only turned a
-    sign that did not fit the other figure's (Americas Gold's capital spending of 2024)."""
+    there the newest two are the better pair (111 on 230 companies), also where it corrected the other figure: BKV's
+    year 2025 was put on its new basis by a 10-K/A, its nine months by the next 10-Q. So they are where the later
+    report only turned a sign that did not fit the other figure's (Americas Gold's capital spending of 2024), or only
+    took back a filing in the wrong unit: NextDecade's interest paid in nine months of 2025 was 46,339 m first and
+    46.339 m a year later. Zura Bio slipped the other way (96,000 dollars repeated as 96), and there the first report
+    is the one that fits."""
     new_long, new_short = _restatement(longer), _restatement(shorter)
+    if any(new and new[2].endswith("/A") for new in (new_long, new_short)):
+        return None
 
-    def turned(before: float, now: float, other: float) -> bool:
-        return before * other < 0 and abs(before + now) <= _RESTATED_TOL * abs(now)
+    def worse(before: float, now: float, other: float) -> bool:
+        if before * other < 0 and abs(before + now) <= _RESTATED_TOL * abs(now):
+            return True
+        slip = any(_equal(before, now * scale) or _equal(before * scale, now) for scale in (1e3, 1e6))
+        return slip and (not other or max(abs(before / other), abs(other / before))
+                         >= max(abs(now / other), abs(other / now)))
 
     if new_long and not new_short and new_long[0] > shorter[-1][0]:
         before = new_long[1], shorter[-1][1]
-        return None if turned(before[0], longer[-1][1], before[1]) else before
+        return None if worse(before[0], longer[-1][1], before[1]) else before
     if new_short and not new_long and new_short[0] > longer[-1][0]:
         before = longer[-1][1], new_short[1]
-        return None if turned(before[1], shorter[-1][1], before[0]) else before
+        return None if worse(before[1], shorter[-1][1], before[0]) else before
     return None
 
 
