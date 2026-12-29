@@ -2141,7 +2141,7 @@ class ScreenShotsTest {
         shot {
             Column {
                 JobStrip(listOf(job("q", "queued"), job("a", "running", phase = "scoring")), JobSaid(false, "News: run failed: the store is locked"), JobSaid(true, "Last timed run: 24 Dec, 12:33 · did not run: no bars for today"), { t }, { cancelled += it.id }, {})
-                RcStatusLine("Door · checked 4 s ago · Data: 2026-12-23 · Last run: 24 Dec, 03:12")
+                RcStatusLine("Door · checked 4 s ago · Data: 23 Dec · Last run: 24 Dec, 03:12")
                 RcBottomBar(BAR_GROUPS, "module_leaps", {}, jobs = listOf(job("a", "running")))
             }
         }
