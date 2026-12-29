@@ -28,10 +28,10 @@ class JobsTest {
 
     @Test fun theRunLineSaysV1sWords() {
         val run = job("a", "running", phase = "scoring")
-        assertEquals("Running module_leaps · scoring · 42s", runLine(listOf(run), at + 42_000))
-        assertEquals("Running module_leaps · scoring · 2m 5s · +1 more", runLine(listOf(job("b", "queued"), run), at + 125_000))
+        assertEquals("Running LEAPS · scoring · 42s", runLine(listOf(run), at + 42_000))
+        assertEquals("Running LEAPS · scoring · 2m 5s · +1 more", runLine(listOf(job("b", "queued"), run), at + 125_000))
         assertEquals("Queued behind another job…", runLine(listOf(job("b", "queued")), at))
-        assertEquals("Running module_leaps · 0s · stopping at the next safe point", runLine(listOf(job("a", "running", phase = "module_leaps", asked = true)), at))
+        assertEquals("Running LEAPS · 0s · stopping at the next safe point", runLine(listOf(job("a", "running", phase = "module_leaps", asked = true)), at))
         assertEquals(listOf("queued", "running…", "stopping…"), listOf(job("b", "queued"), run, job("a", "running", asked = true)).map(::jobWord))
         val parsed = parseJobs("""{"jobs":[{"id":"a","module":"rotation","status":"running","produces":["module_sector_rotation"]}]}""".toByteArray())!!
         assertEquals(listOf("module_sector_rotation"), parsed.single().produces)
@@ -50,7 +50,7 @@ class JobsTest {
         assertNull(lane.said.value)
         assertEquals(1, lane.done.value.first)
         lane.take(listOf(job("b", "error", error = "the store is locked"), job("c", "cancelled")))
-        assertEquals(JobSaid(false, "module_leaps: run failed: the store is locked"), lane.said.value)
+        assertEquals(JobSaid(false, "LEAPS: run failed: the store is locked"), lane.said.value)
         assertEquals("a failed job wrote nothing to read", 1, lane.done.value.first)
     }
 

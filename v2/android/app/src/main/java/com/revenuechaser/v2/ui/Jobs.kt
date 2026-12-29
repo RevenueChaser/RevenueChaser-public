@@ -51,7 +51,7 @@ fun runLine(jobs: List<JobRow>, nowMs: Long): String {
     val job = jobs.firstOrNull { it.status == "running" } ?: jobs.firstOrNull() ?: return ""
     val more = if (jobs.size > 1) " · +${jobs.size - 1} more" else ""
     if (job.status == "queued") return "Queued behind another job…$more"
-    val what = if (!job.phase.isNullOrEmpty() && job.phase != job.module) "${job.module} · ${job.phase}" else job.module
+    val what = if (!job.phase.isNullOrEmpty() && job.phase != job.module) "${boardName(job.module)} · ${job.phase}" else boardName(job.module)
     val s = job.startedAt?.let(::stampMs)?.let { (nowMs - it) / 1000 }?.takeIf { it >= 0 }
     val since = if (s == null) "" else if (s < 90) " · ${s}s" else " · ${s / 60}m ${s % 60}s"
     return "Running $what$since${if (job.cancelRequested) " · stopping at the next safe point" else ""}$more"
@@ -95,7 +95,7 @@ class JobsLane {
         val gone = jobs.value.filter { ran -> list.none { it.id == ran.id } }.map { it.copy(status = "done") }
         val ended = (gone + (seen?.let { old -> over.filter { it.id !in old } } ?: emptyList())).filter { it.status != "cancelled" }
         ended.filter { it.id !in OWN_JOBS }.forEach { job ->
-            if (job.status != "done") said.value = JobSaid(false, "${job.module}: run failed: ${job.error ?: "unknown"}")
+            if (job.status != "done") said.value = JobSaid(false, "${boardName(job.module)}: run failed: ${job.error ?: "unknown"}")
             else job.message?.takeIf { it.isNotEmpty() }?.let { said.value = JobSaid(true, it) }
         }
         ended.filter { it.status == "done" }.takeIf { it.isNotEmpty() }?.let { done.value = done.value.first + 1 to it }

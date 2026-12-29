@@ -104,6 +104,7 @@ class EarningsTest {
 
     @Test fun aRunWithoutACardAndAPageThatIsNotThereSayWhatComesNext() {
         assertEquals("No earnings events scheduled for 2026-12-24.", earningsAnswer("empty").message)
+        assertEquals("Generated 2026-12-24 11:35 UTC", earningsAnswer("empty").lastSync)
         assertTrue(earningsAnswer("bare").let { it.page!!.names.isEmpty() && it.message.startsWith("No card in this Fetch") })
         listOf("none", "old").forEach { key ->
             assertNull(key, earningsAnswer(key).page)
@@ -126,7 +127,8 @@ class EarningsTest {
             .let { c -> listOf("t", "sub", "call").joinToString("|") { (c[it] as? JsonPrimitive)?.content.orEmpty() } }
         assertEquals("24 Dec, after close, unconfirmed||", said("datetime", "t" to "12/24 PM unconfirmed"))
         assertEquals("9 Dec, time unknown||", said("datetime", "t" to "12/09 —"))
-        assertEquals("Options, bullish|Direction +34, needs 25\nVol edge 55, needs 50|pos", said("action", "t" to "OPTIONS_BULL", "sub" to "dir +34 ≥25 · R4 55 ≥50"))
+        assertEquals("Options, bullish|Direction +34, needs ±25\nVol edge 55, needs 50|pos", said("action", "t" to "OPTIONS_BULL", "sub" to "dir +34 ≥25 · R4 55 ≥50"))
+        assertEquals("Shares, bearish|Direction -20, needs ±18\nVol edge 60|neg", said("action", "t" to "SHARES_BEAR", "sub" to "dir -20 ≥18 · R4 60 <50"))
         assertEquals("Watch, thin evidence|Coverage 22, needs 50|", said("action", "t" to "WATCH_LOW_COVERAGE", "sub" to "coverage 22 <50"))
         assertEquals("NEW_CALL|some new reason|", said("action", "t" to "NEW_CALL", "sub" to "some new reason"))
         assertEquals("1.27x|Realized 8.1%\nImplied 6.4%|", said("edge", "t" to "1.27x", "sub" to "real 8.1% / imp 6.4%"))
@@ -148,7 +150,7 @@ class EarningsTest {
             "R2, R3 and R7 have no vote (0%), R5 is a tag" to "EPS, Financials and Accounting have no vote (0%), Positioning is a tag",
             "levels of the evening of 2026-12-16" to "levels of the evening of 16 Dec 2026",
             "the NRC score and its tier" to "the tier score and its tier", "card.rule_audit (R2)" to "The result of the EPS rule", "2026-09-30: 1.2 vs 1.1 (alphavantage/earnings)" to "30 Sep 2026: 1.2 vs 1.1",
-            "R4 vol-edge 60 ≥ 50 AND |dir| ≥ 25 (R8) -> options vehicle." to "Volatility edge 60 ≥ 50 and direction ≥ 25 (Sentiment): options.",
+            "R4 vol-edge 60 ≥ 50 AND |dir| ≥ 25 (R8) -> options vehicle." to "Volatility edge 60 ≥ 50 and direction strength ≥ 25 (Sentiment): options.",
             "score WATCH_LOW_COVERAGE below 50" to "score Watch, thin evidence below 50", "N/A (Advanced+ feeds est)" to "—",
         ).forEach { (from, to) -> assertEquals(to, told(from)) }
         val card = name("ZQAA").card

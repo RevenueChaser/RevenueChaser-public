@@ -2140,12 +2140,12 @@ class ScreenShotsTest {
         val t = Instant.parse("2026-12-24T09:02:05Z").toEpochMilli()
         shot {
             Column {
-                JobStrip(listOf(job("q", "queued"), job("a", "running", phase = "scoring")), JobSaid(false, "module_news: run failed: the store is locked"), JobSaid(true, "Last timed run: 24 Dec, 12:33 · did not run: no bars for today"), { t }, { cancelled += it.id }, {})
+                JobStrip(listOf(job("q", "queued"), job("a", "running", phase = "scoring")), JobSaid(false, "News: run failed: the store is locked"), JobSaid(true, "Last timed run: 24 Dec, 12:33 · did not run: no bars for today"), { t }, { cancelled += it.id }, {})
                 RcStatusLine("Door · checked 4 s ago · Data: 2026-12-23 · Last run: 24 Dec, 03:12")
                 RcBottomBar(BAR_GROUPS, "module_leaps", {}, jobs = listOf(job("a", "running")))
             }
         }
-        compose.onNodeWithText("Running module_leaps · scoring · 2m 5s · +1 more").assertExists()
+        compose.onNodeWithText("Running LEAPS · scoring · 2m 5s · +1 more").assertExists()
         compose.onNodeWithContentDescription("running…").assertExists()
         capture()
         compose.onNodeWithText("Cancel").performClick()

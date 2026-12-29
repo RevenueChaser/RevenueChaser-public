@@ -73,8 +73,6 @@ class ScreenKit(
     val gateNames: Boolean = true,
     /** The card's second line (P3); null reads it from the layout's order and kinds. */
     val face: List<String>? = null,
-    /** Each face figure's share of that line; null for equal ones. */
-    val faceShares: List<Float>? = null,
     /** The board's own text of a cell; null leaves it to the shared forms, "" is a missing value. */
     val text: (ScreenColumn, JsonObject) -> String? = { _, _ -> null },
     /** What a column that is not a payload key sorts by. */
@@ -117,7 +115,7 @@ val FUND_KIT = ScreenKit(
     marks = listOf("distorted" to "rev_growth_ttm", "old_period" to "period", "lt_partial" to "score"),
     names = mapOf(
         "ro40" to "Rule of 40", "quality_score" to "Quality", "momentum_score" to "Momentum",
-        "fcf_turn" to "FCF turns positive", "ro40_up10" to "Rule of 40 +10", "ro40_change" to "Rule of 40 change", "ebit_margin_fy0" to "EBIT margin", "fy0" to "Fiscal year",
+        "fcf_turn" to "FCF turns positive", "ro40_up10" to "Rule of 40 +10", "ro40_change" to "Rule of 40 Δ", "ebit_margin_fy0" to "EBIT margin", "fy0" to "Fiscal year",
     ),
     // W10 (`v2_layout.py`: "Ro40, Q and M are the gate chips").
     gateColumns = mapOf("ro40" to "rule_of_40", "quality_score" to "quality", "momentum_score" to "momentum"),
@@ -170,7 +168,6 @@ val AG_KIT = ScreenKit(
     gateColumns = SIGNAL_KEYS.associateWith { it },
     gateState = ::signalState,
     face = listOf("total_points", "tier", "price", "market_cap"),
-    faceShares = listOf(0.62f, 1f, 1f, 1.2f),
     text = ::agText,
     noMatch = AG_NO_MATCH_TEXT,
     noFilterMatch = AG_NO_FILTER_MATCH_TEXT,

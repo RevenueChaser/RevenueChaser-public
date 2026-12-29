@@ -69,7 +69,7 @@ fun statementsLine(c: JsonObject): String? {
 
 /** The 8-K items the scan reads (`config.CORPORATE_EVENT_ITEMS`), in the web's words. */
 private val EVENT_WORDS = mapOf(
-    "2.01" to "Deal closed", "2.06" to "Write-down", "3.01" to "Listing warning", "4.01" to "New auditor", "4.02" to "Restatement", "5.01" to "New owner",
+    "2.01" to "Deal closed", "2.06" to "Write-down", "3.01" to "Listing warning", "4.01" to "Auditor change", "4.02" to "Restatement", "5.01" to "New owner",
     "5.02" to "CEO/CFO change",
 )
 

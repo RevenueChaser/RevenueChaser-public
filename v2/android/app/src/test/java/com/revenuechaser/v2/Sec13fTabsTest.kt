@@ -183,8 +183,8 @@ class Sec13fTabsTest {
         assertEquals("option" to ("Buy" to "zero"), rows[1].tag to rows[1].said("Trade"))
         assertEquals("unreadable", rows[2].said("Traded").first)
         assertEquals("", rows[2].after)
-        assertEquals("26 Nov", rows[1].said("Traded").first)
-        assertEquals("filed 17 Dec" to " · 21 d", rows[1].link!!.first to rows[1].after)
+        assertEquals("Nov 26", rows[1].said("Traded").first)
+        assertEquals("filed Dec 17" to " · 21 d", rows[1].link!!.first to rows[1].after)
         assertNull("no address, no link", rows[0].link!!.second)
         assertEquals("Imani Ortega · House · TX-05 · spouse", rows[1].foot)
     }
@@ -193,7 +193,7 @@ class Sec13fTabsTest {
         assertEquals(20, congress.matching(" hale ").size)
         assertEquals(5, congress.matching("brio holdings").size)
         assertEquals(
-            "60 trades reported in the last 365 days, newest report first (18 Dec). Not listed: 1 whose asset we could not match to a US ticker (such as municipal and Treasury bonds). 1 repeated on a later report, shown once.",
+            "60 trades reported in the last 365 days, newest report first (Dec 18). Not listed: 1 whose asset we could not match to a US ticker (such as municipal and Treasury bonds). 1 repeated on a later report, shown once.",
             congress.caption(60, ""),
         )
         assertTrue(congress.caption(20, "hale").startsWith("20 of 60 trades reported"))
