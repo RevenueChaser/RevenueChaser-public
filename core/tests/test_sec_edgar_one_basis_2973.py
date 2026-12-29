@@ -2,7 +2,8 @@
 
 The figures are the SEC's companyfacts of 26 and 28 Dec 2026, in millions: Kontoor (KTB), Fortive (FTV) and Harmonic
 (HLIT) revenue, Box (BOX) capital expenditure, Republic Airways (RJET), Pelthos (PTHS), Americas Gold (USAS) and
-American Resources (AREC), SkyAI, Aimco (AIV), Honeywell (HON), Baxter (BAX), NextDecade (NEXT) and Zura Bio (ZURA).
+American Resources (AREC), SkyAI, Aimco (AIV), Honeywell (HON), Baxter (BAX), BKV, NextDecade (NEXT) and
+Zura Bio (ZURA).
 The amended report, the small correction and the 3,700 m are invented.
 """
 from __future__ import annotations
@@ -50,6 +51,11 @@ def test_the_newest_two_stay_where_they_belong_together():
     assert small["2026-01-03"] == pytest.approx(3152.456 - 2142.0)               # 0.4 %: a correction, no other basis
     amended = _quarters("2024-12-29", *KTB, ("2025-09-27", 2034.375, "2026-04-05", "10-Q/A"))
     assert amended["2026-01-03"] == pytest.approx(3152.456 - 2034.375)           # the nine months themselves were wrong
+    # BKV's 10-K/A put the year 2025 on its new basis, the next 10-Q the nine months.
+    year = _quarters("2025-01-01", ("2025-09-30", 635.966, "2025-11-10", "10-Q"),
+                     ("2025-12-31", 893.781, "2026-03-06", "10-K"), ("2025-12-31", 1140.773, "2026-08-19", "10-K/A"),
+                     ("2025-09-30", 825.474, "2026-11-05", "10-Q"))
+    assert year["2025-12-31"] == pytest.approx(315.299)                          # not 1,140.8 - 636.0 = 504.8
     slip = _quarters("2024-12-29", KTB[0], KTB[1], ("2026-01-03", 4000.0, "2026-04-28", "10-K/A"),
                      ("2026-01-03", 3152.456, "2027-03-04", "10-K"))
     assert slip["2026-01-03"] == pytest.approx(1018.081)                         # given wrong once, then as before
