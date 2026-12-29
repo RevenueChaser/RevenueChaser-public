@@ -397,11 +397,10 @@ def test_a_night_also_writes_the_per_expiry_sums_the_radar_gate_reads(alpaca):
 HALF_DAY, FULL_DAY = date(2026, 12, 24), date(2026, 12, 23)
 
 
-@pytest.mark.parametrize("session, etf, want", [(FULL_DAY, False, "16:00"), (FULL_DAY, True, "16:15"),
-                                                (HALF_DAY, False, "13:00"), (HALF_DAY, True, "13:15"),
-                                                (date(2024, 12, 24), False, "16:00")])
-def test_a_half_day_closes_at_1300_and_an_etfs_options_at_1315(session, etf, want):
-    assert f"{ac.close_of(session, etf):%Y-%m-%d %H:%M}" == f"{session} {want}"
+def test_a_half_day_closes_at_1300_and_an_etfs_options_at_1315():
+    for session, etf, want in ((HALF_DAY, False, "13:00"), (HALF_DAY, True, "13:15"), (FULL_DAY, False, "16:00"),
+                               (FULL_DAY, True, "16:15"), (date(2024, 12, 24), False, "16:00")):  # no table for 2024
+        assert f"{ac.close_of(session, etf):%Y-%m-%d %H:%M}" == f"{session} {want}"
 
 
 def test_a_contract_that_expires_on_a_half_day_runs_to_1300():

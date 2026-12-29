@@ -180,11 +180,7 @@ def test_thetadata_session_is_named_thetadata_not_alpaca():
     assert "16:00 close" in html
 
 
-@pytest.mark.parametrize("asof, cutoff, close, longer", [
-    ("2026-12-23", "16:00", "16:00", None), ("2026-12-23", "16:15", "16:00", "16:15"),
-    ("2026-12-24", "13:00", "13:00", None), ("2026-12-24", "13:15", "13:00", "13:15")])
-def test_the_words_name_the_sessions_real_close(asof, cutoff, close, longer):
-    """#2867: 24 Dec 2026 closed at 13:00, and the board said 16:00 in the source line, the price box and the help."""
+def _check_words(asof, cutoff, close, longer):
     row = _qrow("AAPL", "C", 100.0, 1.0, 1.2, quote_at=f"{asof}T{cutoff}:00-05:00", quote_cutoff=f"{asof}T{cutoff}:00-05:00")
     src = engine._source_meta(uw_chain.map_quote_rows([{**row, "source": "thetadata"}]))
     payload = {"ticker": "AAPL", "asof": asof, "spot": _SPOT, **src}
@@ -193,3 +189,12 @@ def test_the_words_name_the_sessions_real_close(asof, cutoff, close, longer):
     for text in (src["source"], report.help_body(payload)):
         assert f"spot is the {close} close" in text
         assert (f"option quotes to {longer}" in text) if longer else ("option quotes to" not in text)
+
+
+def test_the_words_name_the_sessions_real_close():
+    """#2867: 24 Dec 2026 closed at 13:00, and the board said 16:00 in the source line, the price box and the help.
+    The full day before it is in the same test: alone it passes without the fix (``scripts/red_on_base.py``)."""
+    _check_words("2026-12-24", "13:00", "13:00", None)
+    _check_words("2026-12-24", "13:15", "13:00", "13:15")
+    _check_words("2026-12-23", "16:00", "16:00", None)
+    _check_words("2026-12-23", "16:15", "16:00", "16:15")

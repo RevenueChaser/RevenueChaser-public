@@ -216,15 +216,15 @@ def test_the_option_quotes_are_booked_once_by_the_run(gateway, events, contracts
     assert owned == [True]
 
 
-@pytest.mark.parametrize("session, want", [(SESSION, "15:00-15:50"), (date(2026, 12, 24), "12:00-12:50")])
-def test_the_window_stands_before_the_days_real_close(monkeypatch, session, want):
+def test_the_window_stands_before_the_days_real_close(monkeypatch):
     """#2867: on a half day the 15:00 read asked two hours after the close."""
-    start, end = er.window(session)
-    assert f"{start:%H:%M}-{end:%H:%M}" == want and start.date() == session
-    at(monkeypatch, start.astimezone(timezone.utc))
-    assert er.window_open(session)
-    at(monkeypatch, end.astimezone(timezone.utc))
-    assert not er.window_open(session)
-    ctx = base.RunContext(run_id="run-1", dataset=er.NAME)
-    er.DATASET.fetch(ctx, session)
-    assert want in ctx.pending[er.NAME]["stopped"]
+    for session, want in ((date(2026, 12, 24), "12:00-12:50"), (SESSION, "15:00-15:50")):
+        start, end = er.window(session)
+        assert f"{start:%H:%M}-{end:%H:%M}" == want and start.date() == session
+        at(monkeypatch, start.astimezone(timezone.utc))
+        assert er.window_open(session)
+        at(monkeypatch, end.astimezone(timezone.utc))
+        assert not er.window_open(session)
+        ctx = base.RunContext(run_id="run-1", dataset=er.NAME)
+        er.DATASET.fetch(ctx, session)
+        assert want in ctx.pending[er.NAME]["stopped"]
