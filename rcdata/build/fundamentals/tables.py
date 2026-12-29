@@ -519,6 +519,23 @@ SEC_REPORT_DAYS = 120
 #: report when another stands within ``REPORT_FILING_DAYS`` before the quarter's own 10-Q or 10-K (#3080: CTVA 1 Oct
 #: 2025, reported 4 Nov; RICK 13 Jan 2026, reported 7 May). A later first release is the report, whatever follows it.
 EARLY_DAYS, REPORT_FILING_DAYS = 15, 10
+#: What shows that an Alpha Vantage quarter without a reported EPS is out (#3308): results in an 8-K or any 6-K this many
+#: days from its report day, or a periodic report of a quarter that ends this many days from its own end.
+SHOWN_DAYS, SHOWN_END_DAYS = 5, 15
+
+
+def _shown(quarters: str) -> str:
+    """SQL: the ``(cik, period_end)`` of ``quarters`` (``cik, period_end, report_date``) whose report a stored filing shows.
+
+    Alpha Vantage keeps the day it expected a report on when that day passes without one (YCBD, 18 Dec 2026). On 29 Dec
+    2026 46 served days had no reported EPS; for 28 a filing showed the report."""
+    return f"""SELECT DISTINCT x.cik, x.period_end FROM ({quarters}) x JOIN filing_item f ON f.cik = x.cik
+        AND f.filing_date > x.period_end AND (
+            f.item = '{EARNINGS_8K_ITEM}' AND f.form LIKE '8-K%'
+              AND abs(date_diff('day', coalesce(f.report_date, f.filing_date), x.report_date)) <= {SHOWN_DAYS}
+            OR f.form LIKE '6-K%' AND abs(date_diff('day', f.filing_date, x.report_date)) <= {SHOWN_DAYS}
+            OR f.form IN ('10-Q', '10-K', '20-F', '40-F')
+              AND abs(date_diff('day', f.report_date, x.period_end)) <= {SHOWN_END_DAYS})"""
 
 
 def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
@@ -540,7 +557,8 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
 
     Two Compustat companies of one CIK that hold the same quarter: the earlier usable ``rdq`` is kept (the day the
     results were first public), then the lower gvkey. An Alpha Vantage quarter (``alphavantage/earnings``) is a
-    fill only when no Compustat-dated row ends within ``wrds_fund.PERIOD_DAYS`` of it (#1649), and a frozen UW
+    fill only when no Compustat-dated row ends within ``wrds_fund.PERIOD_DAYS`` of it (#1649) and, without a
+    reported EPS, only when a filing shows the report (:func:`_shown`), and a frozen UW
     quarter (``uw_frozen``) only when none of those does, and **never with a day on or before its own quarter's
     end** (10,112 of UW's 276,517 rows: a placeholder, not a report day), because the sources write a 52/53-week
     year's end differently. Every source is reloaded whole by every build, so the table is too."""
@@ -604,6 +622,7 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
             WHERE x.rdq IS NOT NULL OR x.source = '{filings.NAME}' AND NOT EXISTS (
                 SELECT 1 FROM we y WHERE y.cik = x.cik AND y.rdq IS NOT NULL AND y.period_end <> x.period_end
                 AND abs(date_diff('day', y.period_end, x.period_end)) <= {wrds_fund.PERIOD_DAYS})),
+        shown AS ({_shown(f"SELECT * FROM {av_earnings.STAGING} WHERE eps_reported IS NULL")}),
         a AS (
             SELECT x.cik, x.period_end, x.report_date, NULL AS gvkey, '{av_earnings.NAME}' AS source,
                    x.source_as_of, x.fetched_at, x.run_id, NULL::INTEGER AS fiscal_year,
@@ -611,6 +630,7 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
             FROM {av_earnings.STAGING} x
             WHERE x.cik IN (SELECT cik FROM fundamental_company) AND x.report_date IS NOT NULL
               AND x.period_end IS NOT NULL AND x.report_date > x.period_end
+              AND (x.eps_reported IS NOT NULL OR (x.cik, x.period_end) IN (SELECT (cik, period_end) FROM shown))
               AND NOT EXISTS (SELECT 1 FROM w k WHERE k.cik = x.cik
                               AND (abs(date_diff('day', k.period_end, x.period_end)) <= {wrds_fund.PERIOD_DAYS}
                                    OR k.report_date = x.report_date))),
@@ -655,7 +675,11 @@ def _transcripts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
 def _fiscal_calendar(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     """``fiscal_calendar``: one row per company, from its newest ``EARNINGS`` answer (#1870). Keyed by ticker, so
     it is made again whole from the staging, as ``earnings_transcript`` is. An answer stored under a predecessor's CIK
-    is served under its successor's; not under whatever CIK the ticker has now, which may be another company's."""
+    is served under its successor's; not under whatever CIK the ticker has now, which may be another company's.
+
+    The answer's newest quarter can be one whose expected day passed without a report (#3308). It counts as reported with
+    an EPS, a filing that shows it (:func:`_shown`) or a day in ``earnings_report_history``, which is built before this
+    table; else the company's newest quarter with an EPS stands, and a company without one has no row."""
     _clear(con, "fiscal_calendar", ciks, "true")
     base.rows_table(con, "_heir", [("old", "TEXT"), ("new", "TEXT")],
                     [{"old": pre, "new": cik} for cik, pres in common.predecessor_ciks().items() for pre in pres])
@@ -667,6 +691,27 @@ def _fiscal_calendar(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         WHERE ticker IS NOT NULL
         QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY source_as_of DESC, fetched_at DESC) = 1""")
     con.execute("DROP TABLE _heir")
+    late = f"""SELECT c.cik, c.latest_period_end AS period_end, c.latest_report_date AS report_date, c.ticker,
+                      c.fiscal_year_end_month
+               FROM fiscal_calendar c JOIN {av_earnings.STAGING} a ON a.ticker = c.ticker
+                    AND a.period_end = c.latest_period_end AND a.eps_reported IS NULL"""
+    if not (rows := con.execute(late).fetchall()):
+        return common.count(con, "fiscal_calendar")
+    out = set(con.execute(f"""{_shown(late)} UNION
+        SELECT x.cik, x.period_end FROM ({late}) x JOIN earnings_report_history h ON h.cik = x.cik
+               AND abs(date_diff('day', h.period_end, x.period_end)) <= {wrds_fund.PERIOD_DAYS}""").fetchall())
+    for cik, period_end, _, ticker, month in rows:
+        if (cik, period_end) in out:
+            continue
+        past = con.execute(f"""SELECT period_end, report_date FROM {av_earnings.STAGING}
+                               WHERE ticker = ? AND period_end < ? AND report_date IS NOT NULL AND eps_reported IS NOT NULL
+                               ORDER BY period_end DESC LIMIT 2""", [ticker, period_end]).fetchall()
+        if not past:
+            con.execute("DELETE FROM fiscal_calendar WHERE ticker = ?", [ticker])
+            continue
+        labels = [av_earnings.label_of(end, month) for end, _ in past] + [None]
+        con.execute("UPDATE fiscal_calendar SET latest_period_end = ?, latest_report_date = ?, latest_label = ?, "
+                    "previous_label = ? WHERE ticker = ?", [*past[0], *labels[:2], ticker])
     return common.count(con, "fiscal_calendar")
 
 
