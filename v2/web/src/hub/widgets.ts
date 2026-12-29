@@ -341,7 +341,7 @@ export const STRESS_WIDGET: Widget = {
   board: 'module_welcome',
   part: 'macro-stress',
   title: 'Derivatives stress',
-  scope: 'CFTC · RATES + ENERGY',
+  scope: 'CFTC, rates + energy',
   description:
     'How crowded speculative futures positioning is against its own last 104 weeks: rates and energy legs, one regime.',
   honestScope: 'CFTC positions, the newest report of each week; size of positioning, not direction; not a signal.',

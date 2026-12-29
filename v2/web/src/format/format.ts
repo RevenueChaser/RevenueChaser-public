@@ -145,12 +145,12 @@ export function parseAsof(asof: string | null): number | null {
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** Every ISO day in a sentence as a reader writes it: `filed 2026-11-03` is `filed 3 Nov 2026`, `04 Jan` is `4 Jan`. A day
+/** Every ISO day in a sentence as a reader writes it: `filed 2026-11-03` is `filed 3 Nov 2026`, `04 Jan` is `4 Jan` and `02-06 Nov` `2-6 Nov`. A day
  * inside a file name or a link is part of that name and stays. */
 export const plainDays = (text: string): string =>
   text
     .replace(/(?<![\w/-])(\d{4})-(0[1-9]|1[0-2])-(\d{2})(?![\w-])/g, (_, y: string, m: string, d: string) => `${Number(d)} ${MONTHS[Number(m) - 1]} ${y}`)
-    .replace(/\b0(\d (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b)/g, '$1');
+    .replace(/\b0(\d)(?=(?:[-–]\d{1,2})? (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b)/g, '$1');
 
 /** A whole answer with every sentence through `say`; the fields named in `keep` hold ids, not words, and stay. */
 export function wordsOf<T>(answer: T, keep: readonly string[], say: (text: string) => string = plainDays): T {

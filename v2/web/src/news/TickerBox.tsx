@@ -10,7 +10,7 @@ import { matchTickers, pickerFoot, type TickerName } from '../components/tickers
 import { useWatchLists, WatchSheet } from '../screener/watch';
 import { askHeadlines } from './ask';
 import { useNow } from './clock';
-import { dayOf, metaLine, othersOf, sources, stateOf, timeOf, type Card, type Stored } from './data';
+import { dayOf, metaLine, othersOf, plainCard, sources, stateOf, timeOf, type Card, type Stored } from './data';
 import { Text } from './Headlines';
 
 export type TickerBoxProps = {
@@ -71,7 +71,7 @@ export function TickerBox({ ticker, onPick, shown, watch, pinned }: TickerBoxPro
     if (ticker === null) return;
     void load(ticker);
     readLive<{ card: Card | null }>(`news/call/${encodeURIComponent(ticker)}`)
-      .then((d) => now.current === ticker && setCard(d.card))
+      .then((d) => now.current === ticker && setCard(plainCard(d.card)))
       .catch((e: Error) => now.current === ticker && setTrouble((was) => was ?? `Could not read the earnings call (${e.message}).`));
   }, [ticker]);
 

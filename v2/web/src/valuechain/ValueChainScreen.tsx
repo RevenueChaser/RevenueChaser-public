@@ -27,6 +27,7 @@ import {
 import { SuggestBox } from '../components/suggest';
 import { useFocal } from '../components/focal';
 import { providerHealth } from '../board/health';
+import { plainDays } from '../format/format';
 import { FilterEditor } from '../screener/editors';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
 import { useJobEnds } from '../components/jobs';
@@ -321,6 +322,8 @@ export default function ValueChainScreen() {
   };
   const focalCompany = focal ? byTicker.get(focal) : undefined;
   const filing = filingLine(focalCompany);
+  // A text that was read whole needs no word; one that was not keeps its warning chip.
+  const filed = plainDays(filing.text).replace(/(^| · )text: ok$/, '');
   const missing = selected === null ? null : missingReason(ranked[selected], ranked, drawn);
 
   const graphBody = (() => {
@@ -345,7 +348,7 @@ export default function ValueChainScreen() {
           </button>
         </Notice>
       );
-    if (!ranked.length) return <Notice>No supplier / customer edges found for this company.</Notice>;
+    if (!ranked.length) return <Notice>No supplier or customer links found for this company.</Notice>;
     return null;
   })();
 
@@ -368,7 +371,7 @@ export default function ValueChainScreen() {
             name="Value Chain"
             state={refreshing ? 'running' : loaded.status}
             count={visible.length}
-            scope={`${visible.length.toLocaleString('en-US')} names`}
+            scope="companies with links"
             off={{ ADD: ADD_LATER, ...views.off, ...(refreshing ? { REFRESH: 'A refresh is running' } : {}) }}
             layouts={views.layouts}
             onRefused={setRefreshNote}
@@ -391,7 +394,7 @@ export default function ValueChainScreen() {
     >
       <div className="rc-vc" data-rc="valuechain" ref={area}>
         <p className="rc-vc-sub" data-rc="vc-sub">
-          <span>Supplier / customer edges stated in the latest 10-K / 20-F</span>
+          <span>Supplier and customer links stated in the latest 10-K or 20-F</span>
           {(data !== null || loaded.status === 'no data') && <span>{`Last sync: ${syncText(data?.as_of ?? null)}`}</span>}
         </p>
         {refreshNote !== null && <Notice tone="neg">{refreshNote}</Notice>}
@@ -402,7 +405,7 @@ export default function ValueChainScreen() {
             <div className="rc-tile-strip" data-rc="vc-tiles">
               {/* v1's words win over `Tile.comparison`'s "data, never a description" here: parity with v1 (#2094). */}
               {head.tiles.map((t) => (
-                <Tile key={t.label} label={t.label} value={t.value} comparison={t.detail} tone={t.warn ? 'warn' : undefined} />
+                <Tile key={t.label} label={t.label} value={/^\d{4,}$/.test(t.value) ? Number(t.value).toLocaleString('en-US') : t.value} comparison={t.detail} tone={t.warn ? 'warn' : undefined} />
               ))}
             </div>
             {head.notes.map((n) => (
@@ -462,7 +465,7 @@ export default function ValueChainScreen() {
           {focal !== null && (
             <span className="rc-vc-focal" data-rc="vc-focal">
               <SymbolTile ticker={focal} lists={watch.count(focal)} onOpen={() => setWatchOpen((open) => !open)} />
-              <span>{filing.text}</span>
+              <span>{filed}</span>
               {filing.warn !== null && <span className="rc-vc-chip" data-tone="amber">{filing.warn}</span>}
             </span>
           )}
@@ -533,7 +536,7 @@ export default function ValueChainScreen() {
                       <span className="rc-vc-sentence">{sentence(l)}</span>
                       {hasShare(l) && <span className="rc-vc-chip" data-tone="share">{shareText(l)}</span>}
                       {l.private_mark && (
-                        <span className="rc-vc-chip" data-tone="fund" title={fundTitle(l.private_mark)}>
+                        <span className="rc-vc-chip" data-tone="fund" title={plainDays(fundTitle(l.private_mark))}>
                           {fundText(l.private_mark)}
                         </span>
                       )}
@@ -541,7 +544,7 @@ export default function ValueChainScreen() {
                       {suspicious(l) && <span className="rc-vc-chip" data-tone="amber">{`⚠ ${suspicious(l)}`}</span>}
                     </div>
                     <div className="rc-vc-snip">{snippetText(l)}</div>
-                    <div className="rc-vc-meta">{sourceLine(l, byTicker.get(l.src) ?? undefined)}</div>
+                    <div className="rc-vc-meta">{plainDays(sourceLine(l, byTicker.get(l.src) ?? undefined)).replace(/, $/, '')}</div>
                   </li>
                 ))}
               </ol>

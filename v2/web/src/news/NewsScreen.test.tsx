@@ -309,14 +309,14 @@ it('the earnings call: each line with its tags and the quote behind its source; 
   await waitFor(() => expect(part('news-call')).not.toBeNull());
   const card = sample.call.AAAA;
   expect([...part('news-call').querySelectorAll('h3')].map((h) => h.textContent)).toEqual(card.sections.map((s) => s.title));
-  expect(part('news-call').querySelector('header')?.textContent).toBe('Earnings call 2026Q4RaisedR1we now expect more');
+  expect(part('news-call').querySelector('header')?.textContent).toBe('Earnings call Q4 2026RaisedR1we now expect more');
   expect(lines(part('news-call'))[0]).toBe('Revenue FY2027 4.1–4.3 USD billion GAAPR2revenue of $4.1 billion to $4.3 billion');
   expect(lines(part('news-call'))[1]).toBe('Margin Q1 “mid twenties” call onlyrelease says otherwiseT3margin in the mid twenties');
   const quote = within(part('news-call')).getByText('R2').closest('details') as HTMLDetailsElement;
   expect(quote.open).toBe(false);
   fireEvent.click(within(part('news-call')).getByText('R2'));
   expect(quote.open).toBe(true);
-  expect(part('news-call').textContent).toContain(card.peer);
+  expect(part('news-call').textContent).toContain(card.peer.replace('2026Q4', 'Q4 2026'));
   expect(part('news-call').textContent).toContain(card.foot);
   await waitFor(() => expect((screen.getByRole('combobox', { name: 'Ticker or company name' }) as HTMLInputElement).value).toBe('AAAA — Example Corp'));
   choose('cccc');
@@ -367,7 +367,7 @@ it('says what the last passes missed; the help and the sources stand below; ther
 it('a locked store: says why and what to do, and REFRESH reads again while the board stays (SH9a)', async () => {
   const LOCKED = { ok: false, error: 'store_locked', message: 'The store is locked by the builder.', remedy: 'Try again in a minute.' };
   open('', [[/\/api\/news\/v2$/, LOCKED, 503]]);
-  await waitFor(() => expect(notices()).toContain('The board did not load (The store is locked by the builder. Try again in a minute). Press REFRESH to try again.'));
+  await waitFor(() => expect(notices()).toContain('The board did not load (The store is locked by the builder. Try again in a minute). Press Refresh to try again.'));
   routes = routes.slice(1);
   press('REFRESH');
   await settled();

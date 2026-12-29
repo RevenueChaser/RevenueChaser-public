@@ -60,6 +60,7 @@ describe('missing values (contract §11: a missing value shows "—", never a ze
 
 it('an ISO day in a sentence is a written day; a year or a code is left alone', () => {
   expect(plainDays('filed 2026-11-03, read 2026-01-05')).toBe('filed 3 Nov 2026, read 5 Jan 2026');
+  expect(plainDays('02–06 Nov rule, the 02-06 Nov report')).toBe('2–6 Nov rule, the 2-6 Nov report');
   expect(plainDays('FY2026-13-01 · 10-K · 2026-08')).toBe('FY2026-13-01 · 10-K · 2026-08');
 });
 
