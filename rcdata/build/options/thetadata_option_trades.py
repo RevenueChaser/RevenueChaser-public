@@ -13,8 +13,9 @@ volume on 23 Dec 2026). An answer refused as too large (570) is asked again in h
 that did not trade only where the evening chain's end-of-day report shows no volume either; else, and always for SPX, it
 is no answer yet. Asked from 17:20 New York on the session to midnight, and what is still missing from 06:00 the next
 day on: just after midnight the Terminal may answer 472 for the day before, so an answer that comes after midnight is
-thrown away. A session is typed once every root answered; a few that failed on every pass until the next session's
-evening are given up and named in a build issue, but only when the Terminal answers for another root of that session.
+thrown away. A session is typed once every root answered; from the next session's evening on, a few that fail once more
+are given up and named in a build issue, but only when the Terminal answers for another root of that session. A name
+with a root given up gets no rows for the session, not a part of them.
 
 **Raw** is the only copy of every trade asked: ``raw/thetadata/option_trades/<D>/<ROOT>.csv.gz``. Parquet, both served:
 
@@ -249,6 +250,8 @@ class ThetaDataOptionTrades:
             if stop:
                 break
         state["stopped"] = "; ".join(left) or None
+        if left:                              # the run's row shows the notes, a staged pass's too
+            ctx.notes.append(f"stopped: {state['stopped']}")
         if not done_path(as_of).exists():
             ctx.next_check_due = as_of.isoformat()
         ready = [done_path(d) for d in self._days("done") if not typed_path(d).exists()]
@@ -348,8 +351,9 @@ class ThetaDataOptionTrades:
                 continue
             plan = base.read_raw_json(plan_path(session))
             files: dict[str, list[Path]] = {}
+            lost = {plan["roots"][root] for root, _ in base.read_raw_json(done_path(session))["unanswered"]}
             for root, ticker in plan["roots"].items():
-                if chain._has_rows(answer_path(session, root)):
+                if ticker not in lost and chain._has_rows(answer_path(session, root)):
                     files.setdefault(ticker, []).append(answer_path(session, root))
             prov = {"session_date": session, "source": ROW_SOURCE, "source_as_of": session, "fetched_at": time.time(),
                     "run_id": ctx.run_id, "observed": True}
@@ -392,8 +396,6 @@ class ThetaDataOptionTrades:
                 if not answer_path(d, root).exists()]
         ops.sync_issues(NAME, [UNANSWERED], lost, run_id=ctx.run_id)
         note = [f"{as_of}: {'done' if done else 'not done'}", volume_check(as_of), *(detail for _, _, detail in lost)]
-        if state.get("stopped"):
-            note.append(f"stopped: {state['stopped']}")
         return {"dataset": NAME, "result": "changed" if state.get("written") else "unchanged",
                 "source_as_of": as_of.isoformat(), "rows": None, "added": state.get("calls", 0), "removed": 0,
                 "coverage": 1.0 if done else None,

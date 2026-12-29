@@ -234,12 +234,19 @@ def test_a_missing_slot_folder_never_ends_a_session(monkeypatch, tmp_path):
     assert not ot.done_path(D).exists()
 
 
+def test_a_name_with_one_root_given_up_gets_no_rows_not_half_of_them(monkeypatch):
+    monkeypatch.setattr(calendar, "now_ny", lambda: NEXT_EVENING)
+    _run(_handler({"AAA": AAA, **SPX}, status={"SPXW": 500})[0])
+    assert [r for r, _ in base.read_raw_json(ot.done_path(D))["unanswered"]] == ["SPXW"]
+    assert {r["ticker"] for r in _rows("option_flow_daily") + _rows("option_print")} == {"AAA"}
+
+
 def test_more_than_a_few_failed_roots_keep_the_session_open(monkeypatch):
     bad = [f"R{i}" for i in range(ot.UNANSWERED_MAX + 1)]
     base.write_raw_json(ot.plan_path(D), {"roots": {r: r for r in ["AAA", *bad]}, "list": []})
     monkeypatch.setattr(calendar, "now_ny", lambda: NEXT_EVENING)
     _run(_handler({"AAA": AAA}, status=dict.fromkeys(bad, 500))[0])
-    assert not ot.done_path(D).exists() and ot.missing(D) == bad
+    assert not ot.done_path(D).exists() and sorted(ot.missing(D)) == sorted(bad)
 
 
 def test_a_stop_on_an_old_session_leaves_the_newest_one_typed():
@@ -253,7 +260,7 @@ def test_a_stop_on_an_old_session_leaves_the_newest_one_typed():
 
     with _ctx(handler) as ctx:
         assert ot.DATASET.fetch(ctx, D) == [ot.done_path(D)]
-        assert "2026-12-08" in ctx.pending[ot.NAME]["stopped"]
+        assert any("stopped: 2026-12-08" in n for n in ctx.notes), "the row of the pass says so"
         ot.DATASET.to_parquet_all(ctx, [ot.done_path(D)])
         with pytest.raises(base.ProviderStop):
             ot.DATASET.fetch(ctx, D)
