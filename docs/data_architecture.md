@@ -2177,7 +2177,11 @@ days is at least twice as large (ORCL's one note issue). An IFRS filer's `Borrow
 larger of the two is served, never the sum (#2853). A line the pick left out (an IFRS filer's bonds or current portion)
 is added, and a current portion two US GAAP lines both hold is taken out, only where the filer's own figures prove it:
 `Borrowings`, the liabilities from financing, or the combined amount, with `LongTermNotesAndLoans`
-as a proof of the long-term part (#3119, #3154). Before any of this a quarter that a filer tagged with another period's flow or the wrong sign is
+as a proof of the long-term part (#3119, #3154). Last, a total above everything the filer owes on that day (its
+liabilities, or its assets less its equity, the largest any report gives) loses the lines that do not fit, and is unknown,
+never 0, where the long-term line itself does not (#3187: the limit of a credit line under a debt tag); the lines keep their
+own fields. A year's figures that a later annual report copied from the year beside it are left out, so the earlier report
+serves that year again (#3246). Before any of this a quarter that a filer tagged with another period's flow or the wrong sign is
 replaced by the difference of its cumulative figures, or left out (#3120), and `Revenues` gives way to the whole revenue
 where the filer's figures show it is only a side line of it (#2992), and `Revenues` in place of the revenue from
 contracts with customers from the first fiscal year in which it stands beside every one of those, a bank's gross interest income

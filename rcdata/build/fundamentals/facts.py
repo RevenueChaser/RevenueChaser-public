@@ -56,7 +56,10 @@ today. What this layer adds:
 - **A side line is not the revenue** (#2992, ``_whole_revenue``), nor is a figure larger than the revenue the statement's
   own lines prove, and neither are the contracts with customers alone where the filer tags its whole revenue beside them
   (#3213, ``_more_than_contracts``).
-- **A tag a filer put on another line is not read** (#3185, ``WRONG_TAGS``).
+- **A tag a filer put on another line is not read** (#3185, ``WRONG_TAGS``), nor is a year's figure that a later report
+  copied from the year beside it (#3246, ``_drop_neighbour_years``).
+- **Total debt is never more than all the filer owes on that day** (#3187, ``_within_liabilities``): a loan's size at the
+  start or a credit line's limit under a debt tag. The line keeps its own field; the total is unknown, not 0.
 - **A share count filed in thousands or millions is put right** (#3000, ``_share_units``), and is then ``derived``.
 - **Property income is not served as ``ebit``** (#2749, ``_drop_property_income``).
 """
@@ -201,6 +204,8 @@ WRONG_TAGS = {
     "0001132597-26-000132": ("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",),
     "0001213900-26-057891": ("Borrowings", "LongtermBorrowings", "ShorttermBorrowings"),
 }
+# #3187: the equity that, taken from the assets, leaves what the filer owes (``_most_owed``).
+EQUITY_TAGS = ("StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest")
 # How close a sum must be to the filer's own figure to be proven by it.
 CLOSES = 0.001
 # How far below the financing liabilities all of an IFRS filer's loan lines may stay, and how far below two of the three
@@ -644,6 +649,80 @@ def _drop_wrong_tags(facts: dict) -> dict:
     return {**facts, "facts": {**facts["facts"], "ifrs-full": {**ifrs, **changed}}} if changed else facts
 
 
+# #3246: the tags whose copied figure starts the check of a report's year.
+NEIGHBOUR_TAGS = frozenset({*sec_edgar.CONCEPTS["revenue"][0], *sec_edgar.CONCEPTS["net_income"][0], "Revenue",
+                            "ProfitLossAttributableToOwnersOfParent"})
+
+
+def _drop_neighbour_years(facts: dict) -> dict:
+    """``facts`` without the figures an annual report gives for a year but copied from the year beside it (#3246).
+
+    Qualys' 10-K for 2017 gives 2015 the revenue of 2016 (197.9 m; both reports before it say 164.3 m), and the newest
+    report is the one served. A figure is copied when no report before gave the year that figure, and more than half of
+    the other reports give exactly it for the year before or after. The check starts at a revenue or a profit
+    (``NEIGHBOUR_TAGS``) and then reads the report's whole year:
+
+    - most of its figures are new ones of its own: a restatement, and all stays (Obsidian 2019: 39 new, its revenue
+      equal to that of 2018 by chance);
+    - none repeats what an earlier report gave: the column is a wrong year, and all of it goes (Qualys);
+    - else only the copied revenue and profit go (FitLife 2017: 21 figures are right).
+
+    Counted on the SEC facts of every listed filer, 29 Dec 2026: MEASURED."""
+    branches = facts.get("facts") or {}
+
+    def years_of(items: list[dict] | None) -> dict[str, dict[str, tuple[str, float]]]:
+        """Per year end, what each report said: ``{end: {accn: (filed, value)}}``."""
+        found: dict[str, dict[str, tuple[str, float]]] = {}
+        for f in items or []:
+            if (f.get("start") and f.get("end") and f.get("accn") and f.get("filed") and f.get("val") is not None
+                    and sec_edgar._months_of(sec_edgar._span_days(f["start"], f["end"]) or 0) == 12):
+                found.setdefault(f["end"], {})[f["accn"]] = (f["filed"], f["val"])
+        return found
+
+    def kind(years: dict, accn: str, end: str) -> str | None:
+        """What a report's figure for a year is: ``same`` as an earlier report's, ``copied``, or ``new``."""
+        filed, value = years.get(end, {}).get(accn, ("", 0))
+        before = [v for other, (day, v) in years.get(end, {}).items() if other != accn and day < filed]
+        if not before:
+            return None
+        if any(_closes(v, value) for v in before):
+            return "same"
+        for beside, told in years.items():
+            others = [v for other, (_, v) in told.items() if other != accn]
+            if value and 350 <= abs(_gap(beside, end) or 0) <= 385 and 2 * others.count(value) > len(others):
+                return "copied"
+        return "new"
+
+    # A share count or a figure per share is not looked at: money alone.
+    tags = [(taxonomy, tag, unit, items) for taxonomy in ("us-gaap", "ifrs-full")
+            for tag, body in (branches.get(taxonomy) or {}).items()
+            for unit, items in ((body or {}).get("units") or {}).items() if _money_unit(unit) == unit]
+    suspects = {(f["accn"], f["end"]) for _, tag, _, items in tags if tag in NEIGHBOUR_TAGS for years in [years_of(items)]
+                for f in items or [] if f.get("form") in _ANNUAL_FORMS and f.get("accn") in years.get(f.get("end"), {})
+                and kind(years, f["accn"], f["end"]) == "copied"}
+    if not suspects:
+        return facts
+    kinds: dict[tuple[str, str], dict[tuple, str | None]] = {s: {} for s in suspects}
+    for taxonomy, tag, unit, items in tags:
+        years = years_of(items)
+        for suspect in suspects:
+            if suspect[0] in years.get(suspect[1], {}):
+                kinds[suspect][(taxonomy, tag, unit)] = kind(years, *suspect)
+    drop = set()
+    for (accn, end), found in kinds.items():
+        count = Counter(found.values())
+        if count["new"] <= count["same"] + count["copied"]:
+            drop |= {(*key, accn, end) for key, what in found.items()
+                     if not count["same"] or what == "copied" and key[1] in NEIGHBOUR_TAGS}
+    changed = {taxonomy: dict(branches[taxonomy]) for taxonomy, *_ in drop}
+    for taxonomy, tag, unit in {key[:3] for key in drop}:
+        body = changed[taxonomy][tag]
+        kept = [f for f in body["units"][unit] if (taxonomy, tag, unit, f.get("accn"), f.get("end")) not in drop
+                or not f.get("start") or sec_edgar._months_of(sec_edgar._span_days(f["start"], f["end"]) or 0) != 12]
+        changed[taxonomy][tag] = {**body, "units": {**body["units"], unit: kept}}
+    return {**facts, "facts": {**branches, **changed}} if drop else facts
+
+
 def _whole_revenue(facts: dict, served: str = "Revenues", other: str = CONTRACT_REVENUE) -> dict:
     """``facts`` with the filer's revenue where its ``Revenues`` (``served``) is only a side line of it (#2992).
 
@@ -1003,7 +1082,7 @@ class _Index:
     instant), and per ``(concept, end)`` the newest of any span ending that day. A quarter, its fiscal year and the
     balance sheet can all end on one day, so a lookup asks for its own span first (the Opus review's N5). Per
     ``(concept, start, end, unit)`` also the oldest ``(filed, accn, value)``: the first-reported value (#277 A2).
-    ``basis``: ``(accn, end, value)`` to the ``basis`` ``_in_usd`` gave the fact (#2840)."""
+    ``basis``: ``(accn, end, value)`` to the ``basis`` ``_in_usd`` gave the fact (#2840). ``owed``: ``_most_owed``."""
 
     def __init__(self, facts: dict):
         self.form: dict[str, str] = {}
@@ -1012,6 +1091,7 @@ class _Index:
         self.usd_at_span: dict[tuple[str, str, str], float] = {}
         self.first_at_span: dict[tuple[str, str, str, str], tuple[str, str, float]] = {}
         self.basis: dict[tuple, str] = {}
+        self.owed = _most_owed(facts)
         computed = facts.get("computed_quarters") or ()      # #3120: no filing gave these, so none is a first report
         for taxonomy in (facts.get("facts") or {}).values():
             for concept, body in (taxonomy or {}).items():
@@ -1118,7 +1198,7 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
     if da:
         out["depreciation"] = da
     balance_end = rec["period"] if quarterly else ends.get("total_assets")
-    terms = _debt_lines(out, index, balance_end, ifrs)
+    terms = _within_liabilities(_debt_lines(out, index, balance_end, ifrs), index)
     if terms:
         newest = max(terms, key=lambda r: (r["filed"], r["accn"]))
         out["total_debt"] = {"field": "total_debt", "period_type": period_type, "fiscal_year": fiscal_year,
@@ -1416,6 +1496,43 @@ def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None, if
 
 def _closes(a: float, b: float) -> bool:
     return abs(a - b) <= CLOSES * max(abs(a), abs(b))
+
+
+def _most_owed(facts: dict) -> dict[str, float]:
+    """Per balance day the most the filer owes in all by any of its reports (#3187): ``Liabilities``, or the assets less
+    the equity of one report. The current liabilities alone are no bound: they are a part."""
+    gaap = (facts.get("facts") or {}).get("us-gaap") or {}
+    sheets: dict[tuple[str, str], dict[str, float]] = {}
+    for tag in ("Liabilities", "Assets", *EQUITY_TAGS):
+        for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD") or []:
+            if f.get("end") and not f.get("start") and f.get("val") is not None:
+                sheets.setdefault((f["end"], f.get("accn")), {})[tag] = f["val"]
+    owed: dict[str, float] = {}
+    for (end, _), sheet in sheets.items():
+        equity = [sheet[t] for t in EQUITY_TAGS if t in sheet]
+        for most in (sheet.get("Liabilities", 0), sheet.get("Assets", 0) - min(equity) if equity else 0):
+            if most > 0:
+                owed[end] = max(most, owed.get(end, 0))
+    return owed
+
+
+def _within_liabilities(terms: list[dict], index: _Index) -> list[dict]:
+    """``terms``, less the lines that make their sum more than everything the filer owes that day (#3187).
+
+    NEOGEN's 600 m credit facility, Citius' deposit and the 1 bn a lender may lend Invivyd stand under a debt tag. When
+    the long-term line fits, it stays with the others that still fit beside it, the largest sum of them. When it does
+    not, the total is unknown. No smaller line takes its place, though for some the debt is real and tagged at its face
+    value (InterGroup, Focus Universal): the next line down was the debt in some of these sheets and a small part of it
+    in others, and neither the notes' discount nor a second tag of one amount tells the two apart (5 and 11 of 236, 3 of
+    the 5 wrong). Counted on every listed filer, 29 Dec 2026: 124 of 168,175 totals smaller, 236 unknown."""
+    def total(lines: list[dict]) -> float:
+        return sum(r["value"] for r in lines)
+
+    most = index.owed.get(max(r["period_end"] for r in terms).isoformat(), 0) * (1 + CLOSES) if terms else 0
+    if not most or total(terms) <= most:
+        return terms
+    subsets = ([terms[0], *others] for n in range(len(terms)) for others in itertools.combinations(terms[1:], n))
+    return max((lines for lines in subsets if total(lines) <= most), key=total, default=[])
 
 
 def _with_parts_left_out(terms: list[dict], index: _Index) -> list[dict]:
@@ -1801,7 +1918,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     accession; ``share_units``, share counts whose unit was put right.
     """
     counts: dict[str, int] = {}
-    facts = _drop_wrong_tags(facts)
+    facts = _drop_neighbour_years(_drop_wrong_tags(facts))
     # Both read from the filer's own facts, before ``as_gaap`` keeps only the mapped concepts (the 16 Nov review:
     # 60 IFRS filers got ``is_us`` NULL off the forms of 17 concepts). ``us_gaap`` False: the statements are read
     # from ifrs-full (no us-gaap facts, or a mover), so the board does not infer debt from absent tags (#737, #946).

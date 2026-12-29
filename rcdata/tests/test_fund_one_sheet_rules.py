@@ -815,3 +815,98 @@ def test_a_property_owners_income_before_depreciation_is_not_served_as_operating
     # One year with a sale gain is no property income (FRT), and neither is any of it at a filer that owns no property.
     assert ebit(_owner({2023: 201, 2024: 210, 2025: 545}))[("annual", "2025-12-31")] == 545
     assert ebit(_owner({2023: 201, 2024: 540, 2025: 545}, tag="Goodwill"))[("annual", "2025-12-31")] == 545
+
+
+# ── #3187: a debt total above everything the filer owes ─────────────────────────────────────────────────────────
+
+def _sheet(lines: dict[str, float], **balance: float) -> dict[tuple, dict]:
+    day, report = "2026-08-31", ("Q26", "2026-10-08")
+    return _rows({tag: [_at(val, day, *report)] for tag, val in {**balance, **lines}.items()})
+
+
+@pytest.mark.parametrize("lines, debt", [
+    # NEOGEN: the 600 m limit of its credit line, tagged as its current debt.
+    ({"LongTermDebtNoncurrent": 774.2, "LongTermDebtCurrent": 600}, 774.2),
+    # Of two lines that do not fit together the larger sum stays.
+    ({"LongTermDebtNoncurrent": 774.2, "LongTermDebtCurrent": 600, "ShortTermBorrowings": 20}, 794.2),
+    # What a lender may lend (Invivyd): no line is left, and a smaller one does not take its place.
+    ({"LongTermDebtNoncurrent": 5_000, "LongTermDebtCurrent": 3}, None),
+    ({"LongTermDebtNoncurrent": 774.2, "LongTermDebtCurrent": 200}, 974.2),
+])
+def test_debt_is_never_more_than_all_the_filer_owes(lines, debt):
+    for balance in ({"Assets": 4_000, "Liabilities": 1_000}, {"Assets": 4_000, "StockholdersEquity": 3_000}):
+        row = _sheet(lines, **balance).get(("total_debt", "quarterly", "2026-08-31"))
+        assert (row and row["value"]) == debt, balance
+
+
+def test_a_debt_that_is_too_large_is_unknown_and_never_reads_as_debt_free():
+    # Invivyd: 1 bn it may borrow, beside liabilities of 60 m. The line stays on the record, so no board infers 0.
+    from revenuechaser.module_fundamentals import debt
+    rows = _sheet({"ConvertibleDebt": 1_000}, Assets=200, Liabilities=60)
+    assert ("total_debt", "quarterly", "2026-08-31") not in rows
+    rec = {field: r["value"] for (field, *_), r in rows.items()}
+    assert rec["convertible_debt"] == 1_000 and not debt.debt_free(rec)
+
+
+def test_a_part_of_what_is_owed_is_no_bound():
+    # NextEra and others tag no total of the liabilities, and the current ones alone say nothing about long-term debt.
+    def debt(liabilities):
+        rows = _sheet({"LongTermDebtNoncurrent": 5_000}, Assets=9_000, **{liabilities: 1_000})
+        return rows.get(("total_debt", "quarterly", "2026-08-31"), {}).get("value")
+    assert (debt("LiabilitiesCurrent"), debt("Liabilities")) == (5_000, None)
+
+
+def test_the_largest_liabilities_any_report_gives_for_the_day_are_the_bound():
+    # SLM's day stands in two reports, and the debt is the one of the report with the larger liabilities.
+    def debt(liabilities):
+        day, first, later = "2025-12-31", ("K25", "2026-02-20", "10-K", "FY"), ("Q26", "2026-05-05")
+        rows = _rows({"Assets": [_at(9_000, day, *first), _at(9_000, day, *later)],
+                      "Liabilities": [_at(liabilities, day, *first), _at(2_000, day, *later)],
+                      "LongTermDebtNoncurrent": [_at(5_000, day, *first)]})
+        return rows.get(("total_debt", "annual", day), {}).get("value")
+    assert (debt(8_000), debt(2_000)) == (5_000, None)
+
+
+# ── #3246: a year's figures copied from the year beside it ──────────────────────────────────────────────────────
+
+def _reports(**tags) -> dict[tuple, dict]:
+    """``{tag: {report year: {year: value}}}`` as 10-Ks, each with a balance sheet."""
+    told = {tag: [_year(val, year, accn=f"K{report}", filed=f"{report + 1}-02-20")
+                  for report, years in reports.items() for year, val in years.items()] for tag, reports in tags.items()}
+    return _rows(told)
+
+
+OLD = {2015: {2014: 100, 2015: 164}, 2016: {2014: 100, 2015: 164, 2016: 198}}
+
+
+def test_a_year_copied_from_the_year_beside_it_gives_way_to_the_earlier_reports():
+    # Qualys' 10-K for 2017 gives 2015 the figures of 2016; its own revenue of 2016 is right.
+    rows = _reports(Revenues={**OLD, 2017: {2015: 198, 2016: 198, 2017: 231}},
+                    NetIncomeLoss={2015: {2015: 16}, 2016: {2015: 16, 2016: 19}, 2017: {2015: 19, 2016: 19, 2017: 40}},
+                    ResearchAndDevelopmentExpense={2015: {2015: 30}, 2016: {2015: 30, 2016: 37},
+                                                   2017: {2015: 36, 2016: 37, 2017: 42}})
+    got = {(field, end[:4]): r["value"] for (field, kind, end), r in rows.items() if kind == "annual"}
+    assert (got["revenue", "2015"], got["net_income", "2015"], got["revenue", "2016"], got["revenue", "2017"]) == (164, 16, 198, 231)
+    # The whole column is of a wrong year, so its figures that repeat no other report go too.
+    assert got["rd_expense", "2015"] == 30
+
+
+def test_one_copied_profit_goes_and_the_right_figures_beside_it_stay():
+    # FitLife's 10-K for 2018: the profit of 2017 is that of 2018, and the rest of the year is as before or put right.
+    rows = _reports(Revenues={2016: {2016: 25}, 2017: {2016: 25, 2017: 18}, 2018: {2017: 18, 2018: 17}, 2019: {2018: 17, 2019: 20}},
+                    NetIncomeLoss={2017: {2017: -9}, 2018: {2017: -4, 2018: -4}, 2019: {2018: -4, 2019: 3}},
+                    GrossProfit={2017: {2017: 7}, 2018: {2017: 6, 2018: 7}})
+    got = {(field, end[:4]): r["value"] for (field, kind, end), r in rows.items() if kind == "annual"}
+    assert (got["net_income", "2017"], got["gross_profit", "2017"], got["revenue", "2017"]) == (-9, 6, 18)
+
+
+def test_a_restated_year_that_equals_its_neighbour_by_chance_stays():
+    # Obsidian's 40-F for 2020 restates 2019: its revenue is that of 2018 by chance, and most other figures are new.
+    def revenue(**others):
+        rows = _reports(Revenues={2018: {2018: 382}, 2019: {2018: 382, 2019: 372}, 2020: {2019: 382, 2020: 280}}, **others)
+        return rows[("revenue", "annual", "2019-12-31")]["value"]
+    assert revenue() == 372
+    assert revenue(NetIncomeLoss={2019: {2019: -788}, 2020: {2019: -780, 2020: -772}},
+                   GrossProfit={2019: {2019: 90}, 2020: {2019: 100, 2020: 60}}) == 382
+    # A new figure that no other year has is a restatement too.
+    assert _reports(Revenues={**OLD, 2017: {2015: 170, 2016: 198, 2017: 231}})[("revenue", "annual", "2015-12-31")]["value"] == 170
