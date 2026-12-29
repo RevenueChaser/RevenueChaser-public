@@ -1132,10 +1132,11 @@ def test_an_ifrs_long_term_line_is_noncurrent_only_when_its_borrowings_is_it_plu
     pass on the merge-base too, so ``red-on-base`` would refuse them standing alone."""
     y = date(2025, 12, 31)
     cases = [
-        # AZN 31 Dec 2025 (m): its Borrowings is LongtermBorrowings plus the current line plus its 1,803 of leases,
+        # AZN 31 Dec 2025 (in 10 m, so that the debt fits the liabilities of the fixture's sheet, #3187): its Borrowings
+        # is LongtermBorrowings plus the current line plus its leases,
         # so LongtermBorrowings is the noncurrent line and the current borrowings are added.
-        ({"LongtermBorrowings": 24_715, "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings": 3_104,
-          "LeaseLiabilities": 1_803, "Borrowings": 29_622}, 27_819, "noncurrent: current added"),
+        ({"LongtermBorrowings": 2_471.5, "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings": 310.4,
+          "LeaseLiabilities": 180.3, "Borrowings": 2_962.2}, 2_781.9, "noncurrent: current added"),
         # Borrowings without leases equal to the sum: noncurrent.
         ({"LongtermBorrowings": 1_000, "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings": 150,
           "Borrowings": 1_150}, 1_150, "noncurrent: Borrowings is the sum"),
