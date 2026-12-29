@@ -272,7 +272,7 @@ private fun Insiders(d: CompanyInsiders, trades: List<InsiderTrade>, nowMs: Long
                 if (i > 0) HorizontalDivider(color = c.border)
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f)) {
-                        Text(t.who, color = c.fg, fontSize = 12.5.sp)
+                        Text(t.who, color = c.fg, fontSize = 12.5.sp, lineHeight = 17.sp)
                         CoQuiet("${t.date} · ${t.role}")
                         if (t.notes.isNotEmpty()) CoQuiet(t.notes)
                     }
