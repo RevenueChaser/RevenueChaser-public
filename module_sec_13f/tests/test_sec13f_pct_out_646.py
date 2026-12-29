@@ -85,6 +85,17 @@ def test_shares_issued_since_the_cover_are_read_from_the_market_cap(store, monke
     assert (got["shares"], got["source"], got["note"]) == (pytest.approx(want), source, None)
 
 
+def test_a_class_that_does_not_trade_is_no_second_listed_class(store, monkeypatch):
+    """#3321: the issuer's cap holds Meta's Class B too; the count of the class people hold is still cap ÷ price."""
+    from revenuechaser.rcdata import read
+    listed = read.latest_market
+    monkeypatch.setattr(read, "latest_market", lambda tickers: {
+        t: {**r, "unlisted_market_cap": 4_000.0} for t, r in listed(tickers).items()})
+    monkeypatch.setitem(STORE, "EST", (None, None, 5_000.0, 10.0, 9_000.0, "common"))
+    got = ownership.shares_outstanding(["EST"], today=TODAY)["EST"]
+    assert (got["shares"], got["source"], got["note"]) == (pytest.approx(500.0), "estimate", None)
+
+
 def test_unread_split_factors_leave_the_count_as_filed(store, monkeypatch):
     from revenuechaser.rcdata import read
 

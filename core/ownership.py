@@ -644,7 +644,8 @@ def shares_outstanding(tickers, today: date | None = None, misdated: dict | None
         m = market.get(t) or {}
         cap, price = m.get("market_cap"), m.get("price")
         est = cap / price if cap and price and cap > 0 and price > 0 else None
-        issuer = m.get("issuer_market_cap")
+        # The classes that do not trade are in the issuer's cap too (#3321); the class's own count is not theirs.
+        issuer = (m.get("issuer_market_cap") or 0) - (m.get("unlisted_market_cap") or 0)
         one_class = not issuer or not cap or abs(issuer - cap) <= 0.01 * cap      # the issuer's cap is the class's own
         estimable = est is not None and types.get(t) in ESTIMATE_TYPES and one_class
         cover = covers.get(ids.get(t, ""))

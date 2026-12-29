@@ -947,7 +947,7 @@ def shares(security_ids: Iterable[str], measure: str | None = None, start=None, 
 
 def market_cap(security_ids: Iterable[str], start=None, end=None) -> list[dict]:
     """``market_cap_daily`` rows of ``security_ids`` with ``start <= session_date <= end``, by security and session:
-    the nominal close times the shares of that day, and the issuer's sum over its listed common classes."""
+    the nominal close times the shares of that day, and the issuer's sum over its common classes."""
     ids = _ids(security_ids)
     if not ids:
         return []
@@ -968,13 +968,16 @@ _TRADED = "NOT (b.open IS NULL AND b.volume IS NULL)"
 def latest_market(tickers: Iterable[str]) -> dict[str, dict]:
     """``{ticker: row}`` for the tickers (upper-cased, the SEC form ``BRK-B``) a security trades under now: its newest
     nominal close (``price``, ``price_session``) and its newest market cap (``market_cap``, the class's own;
-    ``issuer_market_cap``, the sum over the issuer's listed common classes; ``cap_session``), each only when it is at most
+    ``issuer_market_cap``, the sum over the issuer's common classes; ``unlisted_market_cap``, the part of it whose
+    classes do not trade, None when there is none; ``cap_session``), each only when it is at most
     ``LATEST_WITHIN_DAYS`` before the store's newest session. A bar with no shares has a price and no cap (None). Of
     two securities whose newest symbol is the ticker, the one with the newer bar, as ``security_ids``. A carried-forward
     row (open and volume both NULL) is not a session bar (#2189)."""
     wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
     if not wanted:
         return {}
+    # A live file built before #3321 has no unlisted part.
+    unlisted = "unlisted_market_cap" if "unlisted_market_cap" in _columns("market_cap_daily") else "CAST(NULL AS DOUBLE)"
     sql = f"""
         WITH since AS (SELECT max(session_date) - INTERVAL {int(LATEST_WITHIN_DAYS)} DAY AS d FROM price_bar_daily
                        WHERE security_id NOT LIKE 'index:%'),
@@ -985,6 +988,7 @@ def latest_market(tickers: Iterable[str]) -> dict[str, dict]:
                      GROUP BY ALL),
              cap AS (SELECT security_id, arg_max(market_cap, session_date) AS market_cap,
                             arg_max(issuer_market_cap, session_date) AS issuer_market_cap,
+                            arg_max_null({unlisted}, session_date) AS unlisted_market_cap,
                             max(session_date) AS cap_session
                      FROM market_cap_daily m WHERE market_cap IS NOT NULL AND session_date >= (SELECT d FROM since)
                      -- a cap on a carried-forward row is no session's cap either (#2189, OpenCode review)
@@ -992,7 +996,7 @@ def latest_market(tickers: Iterable[str]) -> dict[str, dict]:
                                      AND b.session_date = m.session_date AND NOT ({_TRADED}))
                      GROUP BY ALL)
         SELECT s.symbol AS ticker, s.security_id, bar.price, bar.price_session, cap.market_cap, cap.issuer_market_cap,
-               cap.cap_session
+               cap.unlisted_market_cap, cap.cap_session
         FROM security_symbol s JOIN bar USING (security_id) LEFT JOIN cap USING (security_id)
         WHERE s.valid_to IS NULL AND s.symbol IN ({', '.join('?' * len(wanted))})
         QUALIFY row_number() OVER (PARTITION BY s.symbol ORDER BY bar.price_session DESC, s.security_id) = 1"""

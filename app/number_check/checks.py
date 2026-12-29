@@ -86,27 +86,32 @@ WITH kinds AS (SELECT CASE WHEN nullif(gvkey, '') IS NOT NULL AND nullif(iid, ''
      newest AS (SELECT * FROM prices.market_cap_daily WHERE market_cap > 0
                     AND session_date >= (SELECT max(session_date) FROM prices.market_cap_daily) - INTERVAL 14 DAY
                 QUALIFY row_number() OVER (PARTITION BY security_id ORDER BY session_date DESC) = 1),
-     caps AS (SELECT coalesce(n.cik, n.security_id) AS issuer, k.ticker, n.session_date, n.market_cap, n.issuer_market_cap,
+     caps AS (SELECT coalesce(n.cik, n.security_id) AS issuer, k.ticker, n.session_date, n.market_cap, n.issuer_market_cap, {unlisted} AS unlisted,
                      CASE WHEN coalesce(k.kind, 'unknown') NOT IN ('unknown', 'other')
                           THEN k.kind IN ('common', 'reit', 'bank_nonsec', 'bdc', 'mlp', 'royalty_trust', 'spac', 'cef')
                           ELSE coalesce(i.tpci = '0', false) END AS common
               FROM newest n LEFT JOIN kinds k USING (security_id) LEFT JOIN issue i USING (security_id)),
-     whole AS (SELECT issuer, sum(market_cap) AS cap FROM caps WHERE common GROUP BY 1)
+     whole AS (SELECT issuer, sum(market_cap) + coalesce(arg_max_null(unlisted, session_date), 0) AS cap
+               FROM caps WHERE common GROUP BY 1)
 SELECT c.ticker, c.issuer_market_cap, w.cap FROM caps c JOIN whole w USING (issuer)
 WHERE c.issuer_market_cap > 0 AND c.session_date = (SELECT max(session_date) FROM newest)
   AND c.ticker IN (SELECT ticker FROM spine.my_universe WHERE kind = 'stock')"""
 
 
 def _market_cap(con):
-    """A company's cap = the caps of its common classes: a preferred or a warrant is no part of it (#2987). A class without a
+    """A company's cap = the caps of its common classes: a preferred or a warrant is no part of it (#2987),
+    and its classes that do not trade are, as the store counted them (#3321). A class without a
     bar of the newest session counts in the sum with its last one, and its own older row is not judged."""
     from revenuechaser.rcdata.build.spine import wrds
     files = [str(f) for f in wrds.parquet_files("wrds/sec_idhist", "security")]
     if not files:
         raise NoInput("wrds/sec_idhist")
     as_of = con.execute("SELECT max(session_date) FROM prices.market_cap_daily").fetchone()[0]
+    have = {d[0] for d in con.execute("SELECT * FROM prices.market_cap_daily LIMIT 0").description}
+    # a file built before #3321 has no unlisted part
+    sql = _CAPS.replace("{unlisted}", "n.unlisted_market_cap" if "unlisted_market_cap" in have else "NULL::DOUBLE")
     return as_of, [Row(ticker, _usd(shown), _usd(right), _off(shown, right))
-                   for ticker, shown, right in con.execute(_CAPS, [files]).fetchall()]
+                   for ticker, shown, right in con.execute(sql, [files]).fetchall()]
 
 
 _YEARS = """

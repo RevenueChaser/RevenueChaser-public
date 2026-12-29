@@ -220,6 +220,14 @@ def test_each_wrong_number_is_named_with_the_right_one_and_no_right_number_is(wo
     assert "ZQAA" in log and "$" not in log and "points" not in log, "the log names, it says no value"
 
 
+def test_a_company_cap_with_its_unlisted_classes_is_right(world):
+    """#3321: the store says which part of the cap is of classes that do not trade; without it the sum is named."""
+    store("prices", ("ALTER TABLE market_cap_daily ADD COLUMN unlisted_market_cap DOUBLE",),
+          ("UPDATE market_cap_daily SET issuer_market_cap = 7e8, unlisted_market_cap = 2e8 WHERE cik = '2'",))
+    number_check.main()
+    assert said(asked()["market_cap"]) == WRONG["market_cap"]
+
+
 def test_a_repaired_number_goes_and_one_still_wrong_keeps_its_first_day(world, clock):
     number_check.main()
     before = len(ops.setting_changes(number_check.STATE))

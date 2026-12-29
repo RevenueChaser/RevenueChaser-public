@@ -24,6 +24,18 @@ submissions file has no ``FORMS`` filing. A filing that has a raw file is never 
 (``class_member`` empty for a single class). ``as_of`` is the cover's date (the context's instant), ``filed`` the
 filing date, ``period_end`` the period the filing reports.
 
+**The claim of an unlisted class** (#3321). A cover counts every class, also one that does not trade: Meta's Class B,
+or the voting Class C an Up-C pairs with the units its holders exchange for Class A. Such a class is part of the
+company's market cap only when it has a claim on the company, and a class that only votes (DraftKings' Class B) has
+none. So for a filing with two or more counts the raw also keeps what the same instance says about it: the 12(b)
+titles, the per-share facts and weighted counts of the newest period, and the ownership percentages of a parent and its
+noncontrolling owners. ``class_claims`` reads from them which class is listed (``listed``) and, for one that is not,
+how many listed shares one of its shares stands for (``per_share``, NULL when no number of the filing shows a claim)
+and which number showed it (``proof``): the class has earnings per share of its own (``eps``), the company's weighted
+count is the count of all classes together (``total``), or its ownership percentage is the listed part of all classes
+(``owned``). Filings read before this are asked again, ``REREAD_PER_RUN`` a run, the newest first, and a company
+whose covers hold no annual report gets its newest one, because many state the ownership percentage only there.
+
 **The cover count history** (13F plan decision L, 16 Nov 2026): the covers above start in 2024 and hold about one
 filing per company, so a past quarter has no count. ``sec/companyfacts`` (fundamentals) already stores each company's
 whole facts answer, and its ``dei:EntityCommonStockSharesOutstanding`` is every past cover's count, undimensioned (the
@@ -33,6 +45,7 @@ newest company facts raw of each company whose file is missing or older than tha
 """
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 from datetime import date, timedelta
 from pathlib import Path
@@ -47,15 +60,34 @@ NAME = "sec/cover_shares"
 PROVIDER = "sec"
 FORMS = ("10-K", "10-Q", "20-F", "40-F", "10-KT", "10-QT")
 LOOKBACK = timedelta(days=7)
+ANNUAL = ("10-K", "10-KT", "20-F", "40-F")
 FILL_PER_RUN = 500
+REREAD_PER_RUN = 1500
 SEC_INTERVAL_S = 1 / sec_throttle.FALLBACK_RATE   # this process's share of the SEC's 10/s when the bucket falls back
 # A day's index that is still missing this many days later is a day with no index (a holiday): it is not asked again.
 MISSING_AFTER = timedelta(days=2)
 CLASS_AXIS = "StatementClassOfStockAxis"
 SCHEMA = [("cik", "TEXT"), ("accession", "TEXT"), ("form", "TEXT"), ("filed", "DATE"), ("period_end", "DATE"),
           ("class_member", "TEXT"), ("symbol", "TEXT"), ("shares", "DOUBLE"), ("as_of", "DATE"),
-          ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
+          ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT"),
+          ("listed", "BOOLEAN"), ("per_share", "DOUBLE"), ("proof", "TEXT")]
 KEY = ["accession", "class_member"]
+#: The facts ``class_claims`` reads: earnings per share, the weighted counts behind them, and the ownership percentages.
+EPS = ("EarningsPerShareBasic", "EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted")
+WEIGHTED = ("WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageNumberOfDilutedSharesOutstanding",
+            "WeightedAverageNumberOfShareOutstandingBasicAndDiluted")
+OWNED = ("MinorityInterestOwnershipPercentageByParent", "MinorityInterestOwnershipPercentageByNoncontrollingOwners")
+#: A cover member that is no share of the company: a preferred, a warrant, a note, a fully diluted total.
+NOT_SHARES = re.compile(r"(?i)preferred|warrant|note|debt|bond|dilut|depositary|right|purchase|unitseach")
+#: A member name that says "common" and is still not the class that trades.
+UNLISTED = re.compile(r"(?i)non-?voting|limited")
+#: Unlisted classes smaller than this part of the listed ones cannot be told from noise in a count or a percentage.
+CLAIM_MIN = 0.05
+TOTAL_WITHIN = 0.08         # a weighted average count against the cover's count of a later day
+OWNED_WITHIN = 0.015        # an ownership percentage against the cover's, in parts of one
+#: An earnings per share this near the listed class's is one for one: Hershey's Class B earns 0.93 of the common stock
+#: because its dividend is lower (Village's 0.72), and converts share for share. Visa's Class C (4.0) and B-1 (1.56) do not.
+ONE_FOR_ONE = (0.6, 1.34)
 
 
 def _www() -> str:
@@ -155,23 +187,31 @@ def _dei(tag: str) -> bool:
     return tag.startswith("{") and "xbrl.sec.gov/dei" in tag.split("}", 1)[0]
 
 
+def _us_gaap(tag: str) -> bool:
+    return tag.startswith("{") and "/us-gaap/" in tag.split("}", 1)[0]
+
+
 def cover_facts(xml: bytes) -> dict:
     """The cover facts of an XBRL instance: ``{document_type, period_end, symbols: {member: symbol}, shares: [{
     class_member, symbol, shares, as_of}]}``, the shares in document order. A fact with a dimension other than the
-    class axis is left out."""
+    class axis is left out. With two or more counts also ``titles: {member: 12(b) title}``, ``per_share: [[fact,
+    member, start, end, value]]`` of the newest period and ``owned``, the newest ownership percentages (of any
+    dimension: they are tagged on the subsidiary), for ``class_claims``."""
     root = ET.fromstring(xml)
-    contexts: dict[str, tuple[dict, str | None]] = {}
+    contexts: dict[str, tuple[dict, str | None, str | None]] = {}
     for c in root:
         if _local(c.tag) != "context":
             continue
-        members, day = {}, None
+        members, day, start = {}, None, None
         for el in c.iter():
             name = _local(el.tag)
             if name == "explicitMember":
                 members[str(el.get("dimension") or "")] = (el.text or "").strip()
             elif name in ("instant", "endDate"):
                 day = (el.text or "").strip()
-        contexts[c.get("id")] = (members, day)
+            elif name == "startDate":
+                start = (el.text or "").strip()
+        contexts[c.get("id")] = (members, day, start)
 
     def member_of(ref: str) -> tuple[bool, str | None]:
         members = contexts.get(ref, ({}, None))[0]
@@ -180,8 +220,20 @@ def cover_facts(xml: bytes) -> dict:
         return not other, (cls[0] if cls else None)
 
     out = {"document_type": None, "period_end": None, "symbols": {}, "shares": []}
-    raw_shares = []
+    raw_shares, titles, per_share, owned = [], {}, [], []
     for el in root:
+        if _us_gaap(el.tag) and _local(el.tag) in EPS + WEIGHTED + OWNED:
+            name, (_, day, start) = _local(el.tag), contexts.get(el.get("contextRef"), ({}, None, None))
+            own, member = member_of(el.get("contextRef"))
+            try:
+                value = float((el.text or "").strip())
+            except ValueError:                                       # nil
+                continue
+            if name in OWNED:
+                owned.append((day or "", value))
+            elif own:
+                per_share.append([name, member or "", start, day or "", value])
+            continue
         if not _dei(el.tag) or (el.get("{http://www.w3.org/2001/XMLSchema-instance}nil") == "true"):
             continue
         name, text, ref = _local(el.tag), (el.text or "").strip(), el.get("contextRef")
@@ -194,6 +246,8 @@ def cover_facts(xml: bytes) -> dict:
             out["period_end"] = text
         elif name == "TradingSymbol" and text:
             out["symbols"].setdefault(member or "", text.upper())
+        elif name == "Security12bTitle" and text:
+            titles.setdefault(member or "", text)
         elif name == "EntityCommonStockSharesOutstanding" and text:
             try:
                 raw_shares.append((member, float(text), contexts.get(ref, ({}, None))[1]))
@@ -203,6 +257,68 @@ def cover_facts(xml: bytes) -> dict:
     for member, shares, day in raw_shares:
         symbol = out["symbols"].get(member or "") or (single if member is None else None)
         out["shares"].append({"class_member": member, "symbol": symbol, "shares": shares, "as_of": day})
+    if len(out["shares"]) > 1:
+        newest = max((f[3] for f in per_share), default="")
+        day = max((d for d, _ in owned), default="")
+        out.update(titles=titles, per_share=[f for f in per_share if f[3] == newest],
+                   owned=sorted({v for d, v in owned if d == day}))
+    return out
+
+
+def _letter(text: str) -> str | None:
+    """The class a member or a 12(b) title names: ``A`` of ``us-gaap:CommonClassAMember`` and of "Class A Common Stock",
+    ``B1`` of ``CommonClassB1Member``; None when it names none."""
+    m = re.search(r"(?:[Cc]lass|CLASS|[Ss]eries|SERIES)[ -]?([A-Z]\d?)(?![a-z0-9])", text)
+    return m.group(1) if m else None
+
+
+def class_claims(facts: dict) -> dict[str, dict]:
+    """``{class member: {listed, per_share, proof}}`` of a filing's facts (``cover_facts``), for a filing with two or more
+    counts that was read with its titles; ``{}`` for any other. See the module's text for what each proof is."""
+    counts = {f.get("class_member") or "": float(f["shares"]) for f in facts.get("shares") or [] if f["shares"] > 0}
+    if len(counts) < 2 or "titles" not in facts:
+        return {}
+    whole = sum(counts.values())
+    # A member that counts the others together (Zeta's "Class A and Class B") is no class.
+    shares = {m: n for m, n in counts.items() if not NOT_SHARES.search(m) and abs(whole - 2 * n) > 0.001 * n}
+    if len(counts) == 2 and not any(NOT_SHARES.search(m) for m in counts):
+        shares = counts                                # two equal classes, not a class and its total
+    out = {m: {"listed": False, "per_share": None, "proof": None if m in shares else "no share class"} for m in counts}
+    titles, symbols = facts["titles"], facts.get("symbols") or {}
+    listed = {m for m in shares if m and (m in titles or m in symbols)}
+    if not listed:
+        # One registered class: its title and symbol have no member. A title that names no class ("Common Stock") is
+        # the member that names none either, else Class A.
+        named = _letter(titles.get("", ""))
+        plain = {m for m in shares if _letter(m) is None and "common" in m.lower() and not UNLISTED.search(m)}
+        listed = ({m for m in shares if _letter(m) == named} or {m for m in shares if _letter(m) is None} if named
+                  else plain or {m for m in shares if _letter(m) == "A"})
+        if len(listed) != 1:
+            return out                                 # it is not known which class trades
+    for m in listed:
+        out[m]["listed"] = True
+    rest = [m for m in shares if m not in listed]
+    traded, total = sum(shares[m] for m in listed), sum(shares.values())
+    eps = [f for f in facts.get("per_share") or [] if f[0] in EPS]
+    weighted = [f for f in facts.get("per_share") or [] if f[0] in WEIGHTED and f[4] > 0]
+    for m in rest:
+        own = [f for f in eps if f[1] == m]
+        if any(f[4] for f in own) or (not own and any(f[1] == m for f in weighted)):
+            ratios = sorted(f[4] / g[4] for f in own for g in eps
+                            if g[1] in listed and f[0] == g[0] and f[2] == g[2] and abs(g[4]) >= 0.1 and f[4] / g[4] > 0)
+            ratio = ratios[len(ratios) // 2] if ratios else 1.0
+            out[m].update(per_share=1.0 if ONE_FOR_ONE[0] <= ratio <= ONE_FOR_ONE[1] else ratio, proof="eps")
+    if total <= traded * (1 + CLAIM_MIN):
+        return out
+    near = min(TOTAL_WITHIN, (total / traded - 1) / 2)
+    part = traded / total
+    proof = ("total" if any(f[1] not in shares and abs(f[4] / total - 1) <= near for f in weighted) else
+             "owned" if any(0 < v < 1 and min(abs(v - part), abs(1 - v - part)) <= OWNED_WITHIN
+                            for v in facts.get("owned") or []) else None)
+    if proof:
+        for m in rest:
+            if out[m]["per_share"] is None:
+                out[m].update(per_share=1.0, proof=proof)
     return out
 
 
@@ -314,11 +430,12 @@ class SecCoverShares:
                         wanted.setdefault(row["cik"], set()).add(row["accession"])
             day += timedelta(days=1)
         fill = [c for c in tier_a if c not in wanted and not cik_dir(c).is_dir()][:FILL_PER_RUN]
+        reread, annual = self._unread(known)
         out: list[Path] = []
-        for cik in sorted(set(wanted) | set(fill), key=int):
+        for cik in sorted(set(wanted) | set(fill) | annual, key=int):
             todo = sorted(a for a in wanted.get(cik, ()) if not filing_path(cik, a).exists()
                           and not none_path(cik, a).exists())
-            if cik in wanted and not todo:
+            if cik in wanted and not todo and cik not in annual:
                 continue
             try:
                 filings = _recent(get(submissions_url(cik)).json())
@@ -330,7 +447,13 @@ class SecCoverShares:
                 ctx.issue("submissions_missing", cik, str(e)[-160:])
                 base.write_raw_json(cik_dir(cik) / "_asked.json.gz", {"as_of": as_of.isoformat(), "error": str(e)})
                 continue
-            if cik not in wanted:
+            if cik in annual:
+                base.write_raw_json(cik_dir(cik) / "_annual.json.gz", {"as_of": as_of.isoformat()})
+                last = max((f for f in filings.values() if f["form"] in ANNUAL),
+                           key=lambda f: (f["filed"] or "", f["accession"]), default=None)
+                if last and last["accession"] not in todo and not none_path(cik, last["accession"]).exists():
+                    todo.append(last["accession"])
+            elif cik not in wanted:
                 newest = [f for f in filings.values() if f["form"] in FORMS]
                 if not newest:
                     base.write_raw_json(cik_dir(cik) / "_asked.json.gz", {"as_of": as_of.isoformat(), "forms": []})
@@ -345,8 +468,36 @@ class SecCoverShares:
                 path = self._filing(ctx, cik, f, as_of, get, gone)
                 if path is not None:
                     out.append(path)
+        for cik, acc in reread:
+            path = self._filing(ctx, cik, base.read_raw_json(filing_path(cik, acc)), as_of, get, gone)
+            if path is not None:
+                out.append(path)
         gone.release(ctx)
         return out + [p for p in self._untyped() if p not in out]
+
+    @staticmethod
+    def _unread(known: set[str]) -> tuple[list[tuple[str, str]], set[str]]:
+        """What ``class_claims`` still lacks of the companies ``known``: the ``(cik, accession)`` filings with two or
+        more counts read before it (the ``REREAD_PER_RUN`` newest), and the companies with such a filing and no annual
+        report, each asked for its newest one once."""
+        parts = [f for _, f in stage.partitions(base.parquet_root() / "sec" / "cover_shares", "year")]
+        if not parts:
+            return [], set()
+        con = base.scratch_con()
+        try:
+            src = base.with_all(con, SCHEMA, f"read_parquet([{', '.join(base.sql_path(p) for p in parts)}], "
+                                             "union_by_name = true)")
+            rows = con.execute(f"""SELECT cik, accession, count(*) > 1 AND count(listed) = 0, count(*) > 1, any_value(form)
+                                   FROM {src} GROUP BY cik, accession ORDER BY max(filed) DESC, accession""").fetchall()
+        finally:
+            con.close()
+        unread = [(cik, acc) for cik, acc, missing, _, _ in rows
+                  if missing and cik in known and filing_path(cik, acc).exists()
+                  and not none_path(cik, acc).exists()]
+        several = {cik for cik, _, _, multi, _ in rows if multi and cik in known}
+        have = {cik for cik, _, _, _, form in rows if form in ANNUAL}
+        return unread[:REREAD_PER_RUN], {c for c in several - have
+                                              if not (cik_dir(c) / "_annual.json.gz").exists()}
 
     def _filing(self, ctx: base.RunContext, cik: str, f: dict, as_of: date, get,
                 gone: base.MissingObjects | None = None) -> Path | None:
@@ -409,13 +560,14 @@ class SecCoverShares:
             filed = date.fromisoformat(p["filed"]) if p.get("filed") else None
             if filed is None:
                 continue
+            claims = class_claims(facts)
             for f in facts.get("shares") or []:
                 years.setdefault(filed.year, []).append({
                     "cik": p["cik"], "accession": p["accession"], "form": p.get("form"), "filed": filed,
                     "period_end": facts.get("period_end") or p.get("report_date") or None,
                     "class_member": f.get("class_member") or "", "symbol": f.get("symbol"), "shares": f["shares"],
                     "as_of": f.get("as_of"), "source_as_of": p["as_of"], "fetched_at": p["fetched_at"],
-                    "run_id": p["run_id"]})
+                    "run_id": p["run_id"], **claims.get(f.get("class_member") or "", {})})
         out = [base.upsert_partition(rows, SCHEMA, KEY, partition_path(y)) for y, rows in sorted(years.items())]
         return out + self.dei_to_parquet(ctx)
 
@@ -453,7 +605,8 @@ class SecCoverShares:
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         from ..fundamentals import common as fcommon
         stage.create(con, "stg_sec_cover", SCHEMA,
-                     [f for _, f in stage.partitions(base.parquet_root() / "sec" / "cover_shares", "year")])
+                     [f for _, f in stage.partitions(base.parquet_root() / "sec" / "cover_shares", "year")],
+                     added_later=("listed", "per_share", "proof"))
         fcommon.stage_glob(con, "stg_sec_dei", DEI_SCHEMA, dei_dir(), "cik=*/part-0.parquet")
         return {}
 
