@@ -205,11 +205,8 @@ def test_a_table_writer_gets_both_variables(monkeypatch, tmp_path):
     assert f"ids {run['run_id']} {run['run_id']}" in e.log_path.read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("code, checks", [("print('built')", 1), ("import sys; sys.exit(3)", 0)])
-def test_the_filing_alerts_are_checked_after_a_good_ownership_build_and_never_fail_it(monkeypatch, tmp_path, code, checks):
+def test_the_filing_alerts_are_checked_after_a_good_ownership_build_and_never_fail_it(monkeypatch, tmp_path):
     """#3256: the insider and Congress alerts read what the build wrote; their own fault is a line in the log."""
-    e = _entry(name="RC-Build-Ownership", code=code, tables=())
-    _only(monkeypatch, e)
     ran, real = [], A.subprocess.run
 
     def run(cmd, **kw):
@@ -218,6 +215,9 @@ def test_the_filing_alerts_are_checked_after_a_good_ownership_build_and_never_fa
         ran.append(cmd)
         raise A.subprocess.TimeoutExpired(cmd, kw["timeout"])
     monkeypatch.setattr(A.subprocess, "run", run)
-    assert A.run_task(e.name, cwd=tmp_path) == (0 if checks else 3)
-    assert len(ran) == checks
-    assert ("filing alerts: " in e.log_path.read_text(encoding="utf-8")) is bool(checks)
+    for code, ends, checks in (("import sys; sys.exit(3)", 3, 0), ("print('built')", 0, 1)):      # a failed build first: it has no new trades
+        e = _entry(name="RC-Build-Ownership", code=code, tables=())
+        _only(monkeypatch, e)
+        assert A.run_task(e.name, cwd=tmp_path) == ends
+        assert len(ran) == checks
+        assert ("filing alerts: " in e.log_path.read_text(encoding="utf-8")) is bool(checks)
