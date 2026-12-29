@@ -678,12 +678,13 @@ def _whole_revenue(facts: dict, served: str = "Revenues", other: str = CONTRACT_
                 other == WITH_TAX and side_line < whole):        # a tax makes it larger: nothing is mistagged
             continue
         # A shop's gross profit stands on its sales alone, beside a right larger total (Dillard's service charges).
-        proofs = REVENUE_SUMS[1:] if served == "Revenues" and side_line > whole else REVENUE_SUMS
-        sums = [lines[profit] + lines[cost] for profit, costs in proofs for cost in costs
-                if profit in lines and cost in lines]
-        if any(_closes(s, side_line) for s in sums):
+        # The gross profit still speaks for the larger one: a hotel's fees beside the costs it is paid back.
+        by_gross, by_costs = ([lines[profit] + lines[cost] for cost in costs if profit in lines and cost in lines]
+                              for profit, costs in REVENUE_SUMS)
+        if any(_closes(s, side_line) for s in by_gross + by_costs):
             continue
-        if any(_closes(s, whole) for s in sums):
+        if any(_closes(s, whole) for s in (by_costs if served == "Revenues" and side_line > whole
+                                           else by_gross + by_costs)):
             whole_of[start, end, side_line] = own[accn, start, end] = whole
         else:
             unproven[start, end, side_line] = whole
@@ -1855,7 +1856,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
             for k in ("first_value", "first_accn", "first_filed"):
                 r.pop(k, None)
         elif computed and any((tag, r["accn"], str(r["period_start"] or ""), str(r["period_end"]), r["value"]) in computed
-                              for tag in FIELD_TAGS.get(r["field"], ())):
+                              for tag in FIELD_TAGS.get(r["field"]) or EPS_CONCEPTS.get(r["field"], ((),))[0]):
             r.update(derived=True, first_value=None, first_accn=None, first_filed=None)      # #3120: no filing gave it
     company = {"cik": cik, "entity_name": facts.get("entityName"), "is_us": is_us,
                "non_usd_units": ",".join(sorted(non_usd)) or None, "us_gaap": us_gaap}

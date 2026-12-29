@@ -1101,7 +1101,7 @@ def _under_other_dates(latest: dict[tuple[str, str], tuple], states: dict[tuple[
     def tells(rank: tuple, end: str) -> bool:
         """The day of filing says it too: Aimco's 10-Q of March 2026 dates its own quarter to January."""
         days, filed = _span_days(end, closes[rank[2]]) or 0, _span_days(end, rank[1]) or 0
-        return days <= 20 or 340 <= days <= 390 or 365 <= filed <= 455
+        return 0 <= days <= 20 or 340 <= days <= 390 or 365 <= filed <= 455
 
     def fits(span: tuple[str, str], value: float) -> bool:
         return any(abs(sum(value if k == span else quarters[k][1] for k in row) - total) <= _FOUR_QUARTERS_TOL * abs(total)
@@ -1109,14 +1109,24 @@ def _under_other_dates(latest: dict[tuple[str, str], tuple], states: dict[tuple[
                    if (_months_of(days) or 0) > 3 and year[0] <= span[0] and span[1] <= year[1]
                    for row in _adjoining(year, _months_of(days) // 3, quarters) if span in row)
 
+    def of_a_told_one(value: float, rank: tuple, span: tuple[str, str], old: float) -> bool:
+        """Also as a note rounds it (Commercial Metals: 8.1 m for 8,059,000), or as two cumulative figures leave it."""
+        def left(year: tuple[str, str]) -> list[float]:
+            return [latest[year][1] - (old if k == span else fact[1]) for k, fact in latest.items() if k[0] == year[0]
+                    and _QUARTER_DAYS[0] <= (_span_days(k[1], year[1]) or 0) <= _QUARTER_DAYS[1]]
+
+        unit = 10 ** (len(str(int(abs(value)))) - len(str(int(abs(value))).rstrip("0")))
+        said = [f[1] for k, facts in told.items() if k[1] != span[1] and tells(rank, k[1]) for f in facts]
+        said += [val for k in latest if k[1] != span[1] and tells(rank, k[1]) for val in left(k)]
+        return bool(value) and any(abs(val - value) <= unit / 2 for val in said)
+
     out = {}
     for span, said in sorted(told.items()):
         rank, value, _ = max(said)
         old = max((f for f in said if tells(f[0], span[1])), default=None)
         if tells(rank, span[1]) or old is None or old[1] == value or fits(span, value):
             continue
-        if fits(span, old[1]) or value and any(f[1] == value for k, facts in told.items()
-                                               if k[1] != span[1] and tells(rank, k[1]) for f in facts):
+        if fits(span, old[1]) or of_a_told_one(value, rank, span, old[1]):
             out[span] = quarters[span] = (*old[:2], quarters[span][2])
     return out
 
@@ -1124,11 +1134,12 @@ def _under_other_dates(latest: dict[tuple[str, str], tuple], states: dict[tuple[
 def _own_years(states: dict[tuple[str, str], list[tuple]]) -> dict[tuple[str, str], tuple]:
     """The annual report's fact per fiscal year that stands for the fourth quarter instead of a later 8-K's (#3121): a
     merger's 8-K can hold the other company's year (Essential Utilities' of March 2026 has American Water's 1,111.0 m,
-    its own 10-K 616.4 m). The 8-K's year stands where that 8-K restates an earlier part of it, or a later
-    report its nine months."""
+    its own 10-K 616.4 m). The 8-K's year stands where that 8-K restates an earlier part of it, or where
+    another report restates its nine months and the 8-K's year goes with them (Microbot's 10-Qs of 2015 do, and
+    its 8-K of 2017 has the year of the company it merged with)."""
     out = {}
     for (start, end), known in states.items():
-        (_, filed, accn, _), value, form = max(known)
+        (_, _, accn, _), value, form = max(known)
         annual = max((f for f in known if f[2].startswith(("10-K", "20-F", "40-F"))), default=None)
         if (_months_of(_span_days(start, end)) != 12 or not form.startswith("8-K") or annual is None
                 or abs(annual[1] - value) <= _RESTATED_TOL * abs(value)):
@@ -1136,10 +1147,12 @@ def _own_years(states: dict[tuple[str, str], list[tuple]]) -> dict[tuple[str, st
         parts = {k: sorted(said) for k, said in states.items()
                  if start <= k[0] and k[1] < end and (_span_days(k[1], end) or 0) >= _QUARTER_DAYS[0]}
         nine = next((said for k, said in parts.items() if k[0] == start and _months_of(_span_days(*k)) == 9), [])
-        before = [f[1] for f in nine if f[0][1] <= filed]
-        if not (any(f[0][2] == accn for said in parts.values() for f in said)
-                or before and abs(nine[-1][1] - before[-1]) > _RESTATED_TOL * abs(before[-1])):
-            out[start, end] = annual
+        before = [f[1] for f in nine if f[0][1] <= annual[0][1]]
+        restated = before and abs(nine[-1][1] - before[-1]) > _RESTATED_TOL * abs(before[-1])
+        if any(f[0][2] == accn for said in parts.values() for f in said) or restated and (
+                abs(value - nine[-1][1] * 4 / 3) <= abs(annual[1] - nine[-1][1] * 4 / 3) + _FAR_OFF * abs(annual[1])):
+            continue
+        out[start, end] = annual
     return out
 
 
