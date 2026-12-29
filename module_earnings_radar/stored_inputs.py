@@ -132,17 +132,17 @@ def _with_periods(used: list[tuple[dict, str]], rows) -> list[tuple[dict, str]]:
 
 
 def _no_longer_listed(rows, used, today: date) -> list[tuple[dict, str]]:
-    """The superseded calendar rows of companies that have no row in ``used`` for the same report: one near the day that does not
-    name another period. Both lists carry their periods (:func:`_with_periods`)."""
+    """The superseded calendar rows of companies that have no row in ``used`` for the same report: one on the day, or
+    one near it that does not name another period. Both lists carry their periods (:func:`_with_periods`)."""
     from .shown import OWN_REPORT_DAYS
     held: dict[str, list[tuple[date, date | None]]] = {}
     for r, _ in used:
         held.setdefault(str(r["ticker"]).upper(), []).append((_as_date(r["report_date"]), _as_date(r.get("fiscal_period_end"))))
 
     def same(r: dict, day: date, period: date | None) -> bool:
-        own = _as_date(r.get("fiscal_period_end"))
-        return abs((_as_date(r["report_date"]) - day).days) <= report_day.SAME_REPORT_DAYS and not (
-            own and period and abs((own - period).days) > OWN_REPORT_DAYS)
+        own, away = _as_date(r.get("fiscal_period_end")), abs((_as_date(r["report_date"]) - day).days)
+        # a day the calendar keeps with another period is that day corrected (PKE), not a second report
+        return away <= report_day.SAME_REPORT_DAYS and not (away and own and period and abs((own - period).days) > OWN_REPORT_DAYS)
     return [(r, label) for r, label in _with_periods(superseded_rows(rows, today), rows)
             if not any(same(r, *h) for h in held.get(str(r["ticker"]).upper(), ()))]
 

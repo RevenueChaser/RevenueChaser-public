@@ -127,6 +127,16 @@ def test_a_period_the_calendar_corrected_is_the_newer_one(ask, newer_first):  # 
     assert (item["source"], item["awaited_period"]) == ("Finnhub", date(2026, 11, 30))
 
 
+@pytest.mark.parametrize("listed", [[_row(MON, source=FINNHUB), _row(MON, period=date(2026, 11, 30))], [_row(MON, period=date(2026, 11, 30))]])
+def test_the_period_a_calendar_took_back_moves_no_card(ask, listed):  # noqa: F811
+    """PKE again: the older row was read as a second report on the day, and its period decided whether the report was out."""
+    rows, days = [*listed, _row(MON, stamp=OLD, period=PERIOD)], (date(2026, 11, 9), date(2026, 12, 22), date(2026, 12, 24), MON)
+    before = [("10-Q", date(2026, 11, 9), PERIOD)]
+    assert [day for day, _ in ask(rows, days=days, filed=before)] == [MON], "that is the quarter before"
+    own = [*before, ("10-Q", date(2026, 12, 22), date(2026, 11, 30))]
+    assert [day for day, _ in ask(rows, days=days, filed=own)] == [date(2026, 12, 22)]
+
+
 def _r1(end, awaited=None, day=MON):
     p = _pipeline(report=day.isoformat())
     p.cal_meta["ZQAA"] |= {"cik": "1", "awaited_period": awaited}
