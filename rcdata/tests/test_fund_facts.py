@@ -1274,7 +1274,8 @@ def test_the_table_takes_the_periods_of_the_old_standard_3141():
         tables.load(con, "fundamental_fact", rows)
         assert con.execute("SELECT count(*) FROM fundamental_fact").fetchone() == (5,)
         with pytest.raises(duckdb.ConstraintException):
-            tables.load(con, "fundamental_fact", [{**rows[0], "period_type": "annual_old"}])
+            con.execute("INSERT INTO fundamental_fact SELECT * REPLACE ('annual_old' AS period_type) "
+                        "FROM fundamental_fact WHERE period_type = 'annual'")
     finally:
         con.close()
 
@@ -1463,7 +1464,8 @@ def test_a_mapped_ifrs_tag_that_is_newer_still_wins_105():
     filer = _gaap_filer_with("Revenue")
     assert facts.reads_ifrs(filer) is True
     rows, company, _ = facts.fact_rows(filer, "5")
-    assert {r["period_end"] for r in rows if r["field"] == "revenue"} == {date(2026, 12, 31)}
+    assert {(r["period_type"], r["period_end"]) for r in rows if r["field"] == "revenue"} == {
+        ("annual", date(2026, 12, 31)), (facts.OLD_ANNUAL, date(2025, 12, 31))}       # #3141: the year it left stays
     assert company["us_gaap"] is False
 
 
