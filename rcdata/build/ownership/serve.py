@@ -2136,16 +2136,21 @@ class OwnershipServe:
     @staticmethod
     def _corrected(con: duckdb.DuckDBPyConnection) -> int:
         """``sec13f_corrected``: per ticker, quarter and filer the lines ``_far_rows`` corrected, summed: ``shares`` and
-        ``value`` as every other table counts them, ``filed_shares`` and ``filed_value`` as the filing had them (the
-        VALUE in dollars, after the filer's factor), and ``how``, each rule that read them (#3167)."""
-        return common.create_table(con, "sec13f_corrected", CORRECTED, """
+        ``value`` as every other table counts them, ``filed_shares`` and ``filed_value`` as the filing had them, and
+        ``how``, each rule that read them (#3167). The filer's own factor alone is no correction of a line: it is in both
+        values where the line's VALUE stayed, and a line in dollars of a filer read in thousands goes back to what was
+        filed, so it has no row."""
+        return common.create_table(con, "sec13f_corrected", CORRECTED, f"""
             SELECT m.ticker, r.period, r.cik, max(r.filer_name) AS filer_name,
                    string_agg(DISTINCT r.how, ', ' ORDER BY r.how) AS how,
                    sum(r.new_shares / coalesce(v.units, 1)) AS shares, sum(r.new_value) AS value,
-                   sum(r.old_shares / coalesce(v.units, 1)) AS filed_shares, sum(r.old_value) AS filed_value
+                   sum(r.old_shares / coalesce(v.units, 1)) AS filed_shares,
+                   sum(if(r.new_value = r.old_value, r.old_value, r.old_value / r.factor)) AS filed_value
             FROM _rowfix r JOIN sec13f_cusip_map m ON m.cusip = r.cusip AND m.period = r.period
             LEFT JOIN _moved v ON v.cusip = r.cusip AND r.period BETWEEN v.first AND v.last
-            WHERE m.ticker IS NOT NULL GROUP BY m.ticker, r.period, r.cik ORDER BY 1, 2, 3""")
+            WHERE m.ticker IS NOT NULL
+              AND NOT (r.new_shares = r.old_shares AND {_near("r.new_value", "r.old_value / r.factor", AGREE_BAND)})
+            GROUP BY m.ticker, r.period, r.cik ORDER BY 1, 2, 3""")
 
     @staticmethod
     def _style(con: duckdb.DuckDBPyConnection, as_of: date) -> int:
