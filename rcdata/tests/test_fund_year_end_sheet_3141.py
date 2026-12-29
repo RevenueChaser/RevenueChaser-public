@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from revenuechaser.rcdata.build.fundamentals import facts
 
 from . import fund_fixture as fx
@@ -69,12 +71,21 @@ def test_revenue_says_when_the_year_ended_not_the_number_of_lines():
     assert got["total_assets", "annual", date(2025, 5, 31)] == 500
 
 
-def test_after_a_merger_into_a_shell_the_companys_own_year_has_the_sheet():
-    # Relmada 2013: revenue of the shell's year to August, net income of its own calendar year in a later report.
-    own = [("NetIncomeLoss", fx._fact(-70, DECEMBER, "KT25", "2026-03-01", "10-K", "FY", 2025, "2025-01-01"))]
-    got = _year(OWN, MOVED, own)
-    assert got["total_assets", "annual", date(2025, 12, 31)] == 700
-    assert ("total_assets", "annual", date(2025, 5, 31)) not in got
+def _loss_to_december(value: float, start: str = "2025-01-01") -> list[tuple]:
+    return [("NetIncomeLoss", fx._fact(value, DECEMBER, "KT25", "2026-03-01", "10-K", "FY", 2025, start))]
+
+
+@pytest.mark.parametrize("loss, more, end", [
+    # Relmada 2013: revenue of the shell's year to August, a larger loss of the company's own calendar year.
+    (-7_000, [], DECEMBER),
+    # Skillsoft 2020: the calendar year is the shell's, the revenue the company's own.
+    (-70, [], MAY),
+    # Autolus 2017: the later report names the year's own day too, so it is one company; its loss is dated wrong.
+    (-7_000, _balances(MAY, "KT25", "2026-03-01", StockholdersEquity=300), MAY)])
+def test_after_a_merger_into_a_shell_the_companys_own_year_has_the_sheet(loss, more, end):
+    got = _year(OWN, MOVED, _loss_to_december(loss), more)
+    assert {k[2].isoformat(): v for k, v in got.items() if k[:2] == ("total_assets", "annual")} == {
+        end: 700 if end == DECEMBER else 500}
 
 
 def test_the_moved_sheets_debt_is_not_the_smaller_total_of_a_later_report():
