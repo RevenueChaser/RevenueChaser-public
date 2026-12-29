@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import csv
+import json
 import os
+import subprocess
 from pathlib import Path
 
 import duckdb
@@ -80,6 +82,7 @@ def test_only_the_four_quarters_of_the_year_itself_are_added_up(tmp_path):
     _, listed = _compare(tmp_path / "all", {"1": rows}, {"1": {**rows, ("net_income", "annual", ends[-1]): 130}})
     assert listed == {("1", "annual", ends[-1]): ("changed", "year off")}
     less = {k: v for k, v in rows.items() if k != ("net_income", "quarterly", ends[-1])}
+    less["net_income", "quarterly", "2025-08-30"] = 25                                        # a fourth, not the year's last
     _, listed = _compare(tmp_path / "less", {"1": less}, {"1": {**less, ("net_income", "annual", ends[-1]): 130}})
     assert listed == {("1", "annual", ends[-1]): ("changed", "")}
 
@@ -102,8 +105,8 @@ def test_the_counts_are_of_all_companies(tmp_path):
 ALL = {str(cik): GOOD for cik in range(1, 21)}
 
 
-def _check(tmp_path, live: dict, version: int = 18, late: str = "") -> int:
-    """``late``: a file of company 2, under its raw folders, that came after the live typing."""
+def _check(tmp_path, live: dict, version: int = 18, late: str = "", report: str = "") -> int:
+    """``late``: an answer of company 2 that came after the live typing. ``report``: its annual report that did."""
     before, served = _side(tmp_path / "before", ALL), _side(tmp_path / "live", {**ALL, **live}, version)
     answers = [tmp_path / "raw" / "sec" / "companyfacts" / cik / "2026-01-01.json.gz" for cik in ALL]
     newer = [tmp_path / "raw" / "sec" / late] if late else []
@@ -111,6 +114,9 @@ def _check(tmp_path, live: dict, version: int = 18, late: str = "") -> int:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
         os.utime(path, (4e9, 4e9) if path in newer else (1, 1))
+    if report:
+        (before / "cik=2" / "own_xbrl.json").write_text(json.dumps({"reports": [report]}), encoding="utf-8")
+        (served / "cik=2" / "own_xbrl.json").write_text(json.dumps({"reports": []}), encoding="utf-8")
     with duckdb.connect() as con:
         mod._rows(con, "before", before)
         return mod.check_live(con, before, served, answers)
@@ -139,11 +145,16 @@ def test_a_live_store_that_can_confirm_too_few_companies_stops_it(tmp_path, monk
         _check(tmp_path, {}, late="companyfacts/2/2026-01-01.json.gz")
 
 
-@pytest.mark.parametrize("late", ["companyfacts/2/2026-02-01.json.gz", "companyfacts/2/co_filer/a.json.gz",
-                                  "filings/documents/2/a.html.gz"])
-def test_a_company_with_a_file_newer_than_its_live_typing_is_left_out_of_the_check(tmp_path, late):
-    assert _check(tmp_path / "all", {}) == 20
-    assert _check(tmp_path / "late", {"2": {**GOOD, Q2: 21}}, late=late) == 19
+@pytest.mark.parametrize("newer", [
+    {"late": "companyfacts/2/2026-02-01.json.gz"}, {"late": "companyfacts/2/co_filer/a.json.gz"},
+    {"report": "0000000002-26-000001"},
+])
+def test_a_company_with_a_file_newer_than_its_live_typing_is_left_out_of_the_check(tmp_path, newer):
+    assert _check(tmp_path, {"2": {**GOOD, Q2: 21}}, **newer) == 19
+
+
+def test_a_new_filing_no_figure_is_read_from_leaves_the_company_in_the_check(tmp_path):
+    assert _check(tmp_path, {}, late="filings/documents/2/a.html.gz") == 20
 
 
 # ---- a commit's own code over the stored answers -----------------------------------------------------------------
@@ -162,7 +173,8 @@ def _files(folder: Path) -> dict:
     return {p: p.stat().st_mtime_ns for p in folder.rglob("*")}
 
 
-def test_a_side_types_the_newest_answer_of_every_number_and_writes_nothing_live(tmp_path):
+def test_a_side_types_the_newest_answer_of_every_number_and_writes_nothing_live(tmp_path, monkeypatch):
+    monkeypatch.setenv("RC_TMP_HDD_DIR", str(tmp_path / "shared"))
     _answer("1", "2025-05-02", 7)
     newest = [_answer("1", "2025-06-02", 8), _answer("22", "2025-05-02", 9)]
     market = common.raw_dir(companyfacts.NAME).parents[2]
@@ -175,7 +187,7 @@ def test_a_side_types_the_newest_answer_of_every_number_and_writes_nothing_live(
         mod._rows(con, "typed", folder)
         assert con.execute("SELECT cik, value FROM typed WHERE field = 'net_income' ORDER BY cik").fetchall() == [
             ("1", 8.0), ("22", 9.0)]
-    assert folder.is_relative_to(work) and _files(market) == live
+    assert folder.is_relative_to(work) and _files(market) == live and not (tmp_path / "shared").exists()
 
 
 @pytest.mark.parametrize("wrong", ["an unreadable answer", "a tree without the code"])
@@ -200,20 +212,28 @@ def test_a_side_that_did_not_type_every_company_stops_the_count(tmp_path, capsys
 # ---- the whole command -------------------------------------------------------------------------------------------
 
 def _main(tmp_path, monkeypatch, live: dict, *options: str) -> tuple[int, Path]:
-    """Run the command on this checkout's HEAD with the two typed sides invented: company 2 loses a quarter."""
-    market, out = tmp_path / "market", tmp_path / "out"
+    """Run the command in a repository of two commits. What each types is invented: with the second, company 2 loses a
+    quarter."""
+    market, out, repo = tmp_path / "market", tmp_path / "out", tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    for args in (["init", "-q"], *([["add", "code.txt"], ["commit", "-qm", "c"]] * 2)):
+        if args[0] == "add":
+            (repo / "code.txt").write_text("new" if (repo / "code.txt").exists() else "old", encoding="utf-8")
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=repo, check=True)
+    monkeypatch.setattr(mod, "__file__", str(repo / "scripts" / "sec_count.py"))
     _side(market / "parquet" / mod.DATASET, live)
     for cik in ALL:
         answer = market / "raw" / mod.DATASET / cik / "2026-01-01.json.gz"
         answer.parent.mkdir(parents=True)
         answer.touch()
         os.utime(answer, (1, 1))
-    sides = {"before": ALL, "after": {**ALL, "2": {k: v for k, v in GOOD.items() if k != Q2}}}
-    monkeypatch.setattr(mod, "type_side", lambda tree, market, work, answers: _side(work / "typed", sides[work.name]))
+    typed = {"old": ALL, "new": {**ALL, "2": {k: v for k, v in GOOD.items() if k != Q2}}}
+    monkeypatch.setattr(mod, "type_side", lambda tree, market, work, answers: _side(
+        work / "typed", typed[(tree / "revenuechaser" / "code.txt").read_text(encoding="utf-8")]))
     monkeypatch.setenv("RC_MARKET_RAW_DIR", str(market))
     out.mkdir()
     (out / "sec-count.csv").write_text("an older result", encoding="utf-8")
-    return mod.main(["HEAD", "HEAD", "--out", str(out), *options]), out / "sec-count.csv"
+    return mod.main(["HEAD~1", "HEAD", "--out", str(out), *options]), out / "sec-count.csv"
 
 
 def test_the_command_prints_the_line_for_the_pull_request(tmp_path, monkeypatch, capsys):

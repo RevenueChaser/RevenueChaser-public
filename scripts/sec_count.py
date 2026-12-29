@@ -143,16 +143,22 @@ def check_live(con, before: Path, live: Path, answers: list[Path]) -> int:
             return (folder / "extract_version").read_text(encoding="utf-8").strip()
         except OSError:
             return None
+
+    def reports(folder: Path) -> list | None:
+        """The annual reports that were on disk when the company was typed (its ``own_xbrl.json``)."""
+        try:
+            return json.loads((folder / "own_xbrl.json").read_text(encoding="utf-8")).get("reports")
+        except OSError:
+            return None
     same = []
     for answer in answers:
         cik = answer.parent.name
         mine, served = before / f"cik={cik}", live / f"cik={cik}"
-        if version(mine) and version(mine) == version(served):
-            # A file that came after the live typing, during this run too, is not in the live rows yet: an answer (its own
-            # or a co-filer's) or an annual report the 20-F figures are read from.
-            documents = answer.parents[2] / "filings" / "documents" / cik
-            read = [*answer.parent.rglob("*.json.gz"), *documents.glob("*.html.gz")]
-            if max(p.stat().st_mtime for p in read) <= (served / "company.parquet").stat().st_mtime:
+        if version(mine) and version(mine) == version(served) and reports(mine) == reports(served):
+            # An answer (its own or a co-filer's) that came after the live typing, during this run too, is not in the live
+            # rows yet.
+            newest = max(p.stat().st_mtime for p in answer.parent.rglob("*.json.gz"))
+            if newest <= (served / "company.parquet").stat().st_mtime:
                 same.append((cik,))
     if len(same) < COMPARED * len(answers):
         raise Stop(f"the live store holds only {len(same)} of {len(answers)} companies typed with the version of BEFORE from "
