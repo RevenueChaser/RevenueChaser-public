@@ -89,14 +89,13 @@ def test_two_names_of_one_amount_are_one_debt(line, beside, both):
     assert (debt(400), debt(399)) == (both, both + 399)
 
 
-def test_a_year_restated_since_is_not_put_back_by_the_older_quarter():
+def test_a_year_a_later_report_names_less_debt_of_still_takes_the_quarters_whole():
+    # GEE Group, 30 Sep 2017: 60.9 m in the 10-K and in every 10-Q; the next 10-K names 22.3 m of it for the same day.
     day, first, second = "2025-12-31", ("K25", "2026-02-20", "10-K", "FY"), ("K26", "2027-02-20", "10-K", "FY")
-    rows = _rows({"Assets": [_at(13_000, day, *first), _at(12_000, day, *second), _at(13_000, day, "Q26", "2026-05-05")],
+    rows = _rows({"Assets": [_at(13_000, day, *first), _at(13_000, day, *second), _at(13_000, day, "Q26", "2026-05-05")],
                   "LongTermDebt": [_at(2_000, day, *first), _at(1_000, day, *second)],
                   "SeniorNotes": [_at(2_000, day, "Q26", "2026-05-05")]})
-    assert rows[("total_debt", "annual", day)]["value"] == 1_000
-    assert rows[("total_debt", "quarterly", day)]["value"] == 2_000
-    assert all("first_total" not in r for r in rows.values())
+    assert rows[("total_debt", "annual", day)]["value"] == rows[("total_debt", "quarterly", day)]["value"] == 2_000
 
 
 def test_long_term_notes_and_loans_are_the_debt_where_no_mapped_line_is_and_never_a_banks_loans_given():
