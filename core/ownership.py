@@ -693,6 +693,7 @@ INSIDER_CLUSTER_DAYS = 30   # two or more insiders buying within this many days 
 
 
 INSIDER_PRICE_BAND = 5.0    # a line priced over 5x, or under 1/5 of, the stock's reference close is a typo
+_SHARE_CLASS = re.compile(r"\bclass\s+([a-z])\b", re.I)
 _PREFERRED = re.compile(r"\b(preferred|preference|pfd)\b", re.I)
 
 
@@ -821,6 +822,8 @@ def insider_trades(ticker: str, today: date | None = None, days: int = INSIDER_T
     (with ``others``, how many more filed it together), ``role``, ``trade`` (in words), ``side`` (``buy`` or ``sale`` on the
     open market, else None), ``shares``, ``price`` (the average), ``value`` and ``notes``. One row per insider, day and kind
     of trade: a sale filled at ten prices is one sale. Option lines are left out, their exercise is a line in the shares.
+    The list is the company's: the store has a filing under one of its share classes only, so with more than one class each
+    trade is here and ``notes`` names its class, whose price can be another's many times over (BRK-A, BRK-B).
 
     A trade told by two filings counts once, and a price far from the day's close is a typo, both as ``insider_buys``
     has it; here the trade stays, without its price and value, and ``notes`` says why. A store error is raised."""
@@ -831,7 +834,7 @@ def insider_trades(ticker: str, today: date | None = None, days: int = INSIDER_T
     start = today - timedelta(days=days)
     seen: dict[tuple, dict] = {}
     lines = []
-    for r in read.insider_transactions([ticker], start=start, end=today + timedelta(days=7)):
+    for r in read.company_insider_transactions(ticker, start=start, end=today + timedelta(days=7)):
         day = read._day(r.get("transaction_date"))
         if r.get("tx_table") != "non_derivative" or day is None or not start <= day <= today or not r.get("shares"):
             continue
@@ -839,17 +842,21 @@ def insider_trades(ticker: str, today: date | None = None, days: int = INSIDER_T
             lines.append((day, r))
     if not lines:
         return []
-    receipt = any(r.get("security_type") == "adr" for r in read.identity([ticker]))
-    closes = _day_closes([ticker], start - timedelta(days=SPLIT_LOOKBACK_DAYS), today).get(ticker, [])
+    types = {r["ticker"]: r.get("security_type") for r in read.identity(read.company_tickers(ticker))}
+    receipt = types.get(ticker) == "adr"
+    classes = sorted({ticker} | {t for t, kind in types.items() if kind == types.get(ticker)})     # not its notes and preferreds
+    closes = _day_closes(classes, start - timedelta(days=SPLIT_LOOKBACK_DAYS), today)
     got: dict[tuple, dict] = {}
     for day, r in lines:
         code, price = r.get("code"), r.get("price") or None
         preferred = not receipt and _preferred(r.get("security_title"))
-        ref = next((c for d, c in reversed(closes) if day - timedelta(days=SPLIT_LOOKBACK_DAYS) <= d <= day), None)
-        typo = bool(price and ref and code in ("P", "S") and not preferred
-                    and not (0 if receipt else ref / INSIDER_PRICE_BAND) <= price <= ref * INSIDER_PRICE_BAND)
-        notes = [text for text, on in (("10b5-1 plan", r.get("aff10b5one")), ("preferred share", preferred),
-                                       ("price in the filing cannot be right", typo)) if on]
+        refs = [ref for of in closes.values()
+                if (ref := next((c for d, c in reversed(of) if day - timedelta(days=SPLIT_LOOKBACK_DAYS) <= d <= day), None))]
+        typo = bool(price and refs and code in ("P", "S") and not preferred
+                    and not any((0 if receipt else ref / INSIDER_PRICE_BAND) <= price <= ref * INSIDER_PRICE_BAND for ref in refs))
+        named = _SHARE_CLASS.search(r.get("security_title") or "") if len(classes) > 1 else None
+        notes = [text for text, on in ((f"Class {named[1].upper()}" if named else "", named), ("10b5-1 plan", r.get("aff10b5one")),
+                                       ("preferred share", preferred), ("price in the filing cannot be right", typo)) if on]
         role = [text for text, on in ((r.get("officer_title") or "Officer", r.get("is_officer")), ("Director", r.get("is_director")),
                                       ("10% owner", r.get("is_ten_pct"))) if on]
         row = got.setdefault((day, r.get("owner_cik") or r.get("owner_name"), code, *notes), {

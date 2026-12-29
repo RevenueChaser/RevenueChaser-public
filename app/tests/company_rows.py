@@ -107,7 +107,7 @@ def ratings(ticker: str) -> dict | None:
             "source_as_of": date(2026, 12, 9)} if ticker == TICKER else None
 
 
-def insiders(tickers, start=None, end=None) -> list[dict]:
+def insiders(ticker, start=None, end=None) -> list[dict]:
     """NWND's Form 4 lines, newest first: every kind of trade the list names, a sale filled at two prices, a trade its group
     filed twice, a price box with a typo, an option line and a trade before the window. Nobody else has any."""
     people = {"Stone": ("11", "Stone Avery", {"is_officer": True, "officer_title": "Chief Executive Officer"}),
@@ -131,7 +131,7 @@ def insiders(tickers, start=None, end=None) -> list[dict]:
             "owner_cik": people[who][0], "owner_name": people[who][1], **people[who][2]}
            for i, (who, day, code, shares, price, after, plan) in enumerate(lines)]
     out.append({**out[3], "tx_table": "derivative", "security_title": "Option to buy"})
-    return out if TICKER in tickers else []
+    return out if ticker == TICKER else []
 
 
 def install(folder: Path, monkeypatch) -> None:
@@ -154,7 +154,7 @@ def install(folder: Path, monkeypatch) -> None:
     monkeypatch.setattr(read, "ticker_bars", bars)
     monkeypatch.setattr(read, "market_cap", caps)
     monkeypatch.setattr(read, "recommendation", ratings)
-    monkeypatch.setattr(read, "insider_transactions", insiders)
+    monkeypatch.setattr(read, "company_insider_transactions", insiders)
     monkeypatch.setattr(ownership, "_day_closes", lambda tickers, start, end: {
         TICKER: [(d.date(), c) for d, c in zip(*(bars(tickers)[k] for k in ("session_date", "close")))]})
     monkeypatch.setattr(ops, "latest_good_check", lambda dataset: {"checked_on": "2026-12-23"})
@@ -184,7 +184,7 @@ def web_sample(folder: Path, monkeypatch) -> dict[str, dict]:
         raise RuntimeError("the prices file is being replaced")
     monkeypatch.setattr(read, "ticker_bars", broken)
     monkeypatch.setattr(read, "recommendation", broken)
-    monkeypatch.setattr(read, "insider_transactions", broken)
+    monkeypatch.setattr(read, "company_insider_transactions", broken)
     return {**out, "broken": get(TICKER)}
 
 

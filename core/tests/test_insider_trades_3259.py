@@ -24,7 +24,9 @@ def _tx(owner="1", day=DAY, code="P", shares=100.0, price=10.0, after=1000.0, ac
 def trades(monkeypatch):
     """The list made of the given lines; the stock closed at 10 on every day, and is a receipt when asked."""
     def make(*lines, kind="common"):
+        monkeypatch.setattr(read, "company_insider_transactions", lambda ticker, start=None, end=None: list(lines))
         monkeypatch.setattr(read, "insider_transactions", lambda tickers, start=None, end=None: list(lines))
+        monkeypatch.setattr(read, "company_tickers", lambda ticker: [ticker])
         monkeypatch.setattr(read, "identity", lambda tickers: [{"ticker": "AAA", "security_type": kind}])
         monkeypatch.setattr(ownership, "_day_closes", lambda tickers, start, end: {"AAA": [(DAY, 10.0)]})
         return ownership.insider_trades("AAA", TODAY)
@@ -87,3 +89,20 @@ def test_the_buys_of_the_list_add_up_to_the_13f_boards_figure(trades):
              _tx("5", security_title="Preferred Stock")]
     bought = [r["value"] for r in trades(*lines) if r["side"] == "buy" and r["value"] is not None]
     assert sum(bought) == ownership.insider_buys(["AAA"], today=TODAY)["AAA"]["usd"] == 1850.0
+
+
+def test_each_share_class_is_told_apart_and_checked_against_its_own_price(trades, monkeypatch):
+    """BRK-A and BRK-B: one list for the company, a class A share worth 1,500 of class B, and a sale of both on one day."""
+    trades()
+    lines = [_tx(code="S", price=750.0, security_title="Class A Common Stock"), _tx(code="S", price=0.5, after=2.0, security_title="Class B Common Stock"),
+             _tx("2", price=9000.0, security_title="Class B Common Stock"), _tx("3", price=0.5, security_title="Common Stock")]
+    monkeypatch.setattr(read, "company_insider_transactions", lambda ticker, start=None, end=None: lines)
+    monkeypatch.setattr(read, "company_tickers", lambda ticker: ["AAA", "AAB", "AAN"])
+    monkeypatch.setattr(read, "identity", lambda tickers: [{"ticker": t, "security_type": k} for t, k in
+                                                            (("AAA", "common"), ("AAB", "common"), ("AAN", "note"))])
+    asked = []
+    monkeypatch.setattr(ownership, "_day_closes", lambda tickers, start, end: asked.append(tickers) or {"AAA": [(DAY, 750.0)], "AAB": [(DAY, 0.5)]})
+    got = {(r["name"], *r["notes"]): r["price"] for r in ownership.insider_trades("AAB", TODAY)}
+    assert got == {("Owner 1", "Class A"): 750.0, ("Owner 1", "Class B"): 0.5, ("Owner 3",): 0.5,
+                   ("Owner 2", "Class B", "price in the filing cannot be right"): None}
+    assert asked == [["AAA", "AAB"]]

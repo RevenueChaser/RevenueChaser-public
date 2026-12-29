@@ -144,7 +144,8 @@ button silently degrades to a plain iframe reload.
 spine row, its returns and closes from the prices store, and its entry on nine boards, each cut from the envelope and
 parts the board's last run wrote, or read live as that board's own v2 route does (Earnings Radar's written page, LEAPS: only the figures its card sums), and
 the newest month of the analyst rating counts (`recommendation_trend`, #1856; no trend), and the insiders' own trades of the
-last 12 months (`insider_transactions`, Form 4, #3259; one row per insider, day and kind of trade). It
+last 12 months (`insider_transactions`, Form 4, #3259; one row per insider, day and kind of trade; the whole
+company's, by the issuer's CIK, whichever share class the store named). It
 is a pure read: no job, no provider call, no file. A card's `state` is `data`, `absent` (the board has data, not of this
 company), `no_file` (the board has written nothing yet) or `unread` (it could not be read now; `words` says why). The last
 eight answers are kept while no store or board file changes; `?refresh=1` reads again.
