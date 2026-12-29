@@ -445,6 +445,42 @@ def test_a_repeated_report_counts_once_and_a_confidential_one_is_no_sale(monkeyp
         ("2000004", "stopped", 100.0)]
 
 
+def test_a_report_given_again_with_other_counts_counts_once(monkeypatch, http_mock):
+    """#3327, live Mizuho 2024 Q3: filer 5's NEW HOLDINGS amendment names its whole report again with other counts and
+    nearly the same total, so it replaces the report. Filer 8 gives other counts and then the first report back: the
+    last one counts, not none of the three. Every other amendment adds: filer 6's has the same names at a tenth of the
+    total, 9's at three times it; 7's has the same total and five new names of six; 12's holds every name of the report
+    and the same total, but more new names than old (live TIAA 2018 Q4); 11's is calls on the same names; and 10's
+    report has two names, too few to tell."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+    book = _book()
+
+    def times(tenths, **kw):
+        return [_h(h["issuer"], h["cusip"], h["value"] * tenths / 10, h["shares"] * tenths / 10, **kw) for h in book]
+
+    def first(i, holdings):
+        return _f(f"00020000{i:02d}-26-000001", 2000000 + i, "2026-10-27", holdings)
+
+    def more(i, n, holdings):
+        return _f(f"00020000{i:02d}-26-00001{n}", 2000000 + i, "2026-10-27", holdings, form="13F-HR/A",
+                  amendment_type="NEW HOLDINGS", amendment_no=n)
+    others = [_h(f"OTHER {n}", f"99999{n}105", 16_000, 100) for n in range(7)]
+    e.add_day("2026-10-27", [
+        *(first(i, book[:2] if i == 10 else book) for i in range(1, 13)),
+        more(5, 1, times(11)), more(6, 1, times(1)), more(7, 1, [book[0], *others[:5]]),
+        more(8, 1, times(11)), more(8, 2, book), more(9, 1, times(30)), more(10, 1, times(11)[:2]),
+        more(11, 1, times(11, put_call="Call")), more(12, 1, [*times(1), *others])])
+    e.install(http_mock)
+    _thirteen_f(as_of="2026-10-28")
+    _serve()
+    # Filers 1 to 4, then each of 5 to 12.
+    shares = 4 * 100.0 + 110 + (100 + 10) + (100 + 100) + 100 + (100 + 300) + (100 + 110) + 100 + (100 + 10)
+    assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [(shares, 400.0 * shares)]
+
+
 def test_a_line_in_dollars_of_a_filer_read_in_thousands_is_not_marked(monkeypatch, http_mock):
     """#3167, Gemini's read of PR #3292: filer 5 writes thousands on five names and dollars on MSFT. Its factor of 1,000
     made that line $40M and the line rule put it back, so the $40,000 it filed is counted and nothing was corrected. Its
