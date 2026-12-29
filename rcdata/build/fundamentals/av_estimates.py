@@ -113,12 +113,14 @@ def serve(con: duckdb.DuckDBPyConnection, table: str, on: date) -> None:
     newest quarter the store shows as reported by ``on`` (a report day, a reported EPS or a periodic filing). It ended
     at most ``OUT_AFTER_DAYS`` before ``on``: an older one is out and the store lags. An 8-K with results (item 2.02)
     after its end leaves the company with Yahoo too, which names its quarter by itself: the quarter is out (also where
-    the 8-K held only an early figure, or came late for the quarter before). A company without a reported quarter is
-    not here. ``+1q`` is the next quarter of the answer, ``0y`` its first fiscal year that ends with the current
-    quarter or later, ``+1y`` the next.
+    the 8-K held only an early figure, or came late for the quarter before). The same where only Alpha Vantage's own
+    report day, without an EPS, says that a newer quarter is out: it can be an expected day that passed (YCBD, 18 Dec
+    2026). A company without a reported quarter is not here. ``+1q`` is the next quarter of the answer, ``0y`` its
+    first fiscal year that ends with the current quarter or later, ``+1y`` the next.
 
     It reads only stored rows (``STAGING``, ``fundamental_company``, ``earnings_report_history``, ``earnings_reported``,
     ``filing_item``) and ``on``, so the same rows always give the same source."""
+    from . import av_earnings
     from .estimates import PERIOD_END, value_columns
     symbols = sorted({(norm_ticker(t), cik) for t, cik in con.execute(      # a set: two spellings are one ticker there
         "SELECT ticker, cik FROM fundamental_company WHERE ticker IS NOT NULL AND cik IS NOT NULL").fetchall()})
@@ -129,11 +131,12 @@ def serve(con: duckdb.DuckDBPyConnection, table: str, on: date) -> None:
     values = ", ".join(f'{column.get(c, "NULL::DOUBLE")} AS "{c}"' for c in value_columns())
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE {table} AS
-        WITH reported AS (SELECT cik, max(period_end) AS last FROM (
-                              SELECT cik, period_end, report_date FROM earnings_report_history
-                              UNION ALL SELECT cik, period_end, report_date FROM earnings_reported
-                              UNION ALL SELECT cik, report_date, filing_date FROM filing_item WHERE form IN {PERIODIC_FORMS})
-                          WHERE period_end < $on AND (report_date IS NULL OR report_date <= $on) GROUP BY cik),
+        WITH reported AS (SELECT cik, max(period_end) FILTER (WHERE sure) AS last FROM (
+                              SELECT cik, period_end, report_date, source <> '{av_earnings.NAME}' AS sure FROM earnings_report_history
+                              UNION ALL SELECT cik, period_end, report_date, true FROM earnings_reported
+                              UNION ALL SELECT cik, report_date, filing_date, true FROM filing_item WHERE form IN {PERIODIC_FORMS})
+                          WHERE period_end < $on AND (report_date IS NULL OR report_date <= $on) GROUP BY cik
+                          HAVING max(period_end) <= last + {MONTH_END_DAYS}),
              answer AS (SELECT s.cik, a.*, r.last
                         FROM {STAGING} a JOIN _av_symbol s ON s.ticker = a.ticker JOIN reported r ON r.cik = s.cik
                         WHERE a.as_of BETWEEN $on - {MAX_AGE_DAYS} AND $on

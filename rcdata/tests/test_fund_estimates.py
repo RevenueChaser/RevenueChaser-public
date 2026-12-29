@@ -226,6 +226,22 @@ def test_results_in_an_8k_after_the_quarters_end_leave_the_company_with_yahoo_32
     assert {r[-1] for r in rows} == {source}
 
 
+@pytest.mark.parametrize("eps, served", [(None, "yfinance"), (-0.05, "alphavantage")])
+def test_a_report_day_of_alpha_vantage_without_an_eps_does_not_say_the_quarter_is_out_3271(monkeypatch, eps, served):
+    """YCBD, 28 Dec 2026: Alpha Vantage's expected day of the September quarter had passed, and no report was out."""
+    create = _tables
+
+    def with_day(con):
+        create(con)
+        _insert(con, "earnings_report_history", cik="1", period_end=Q3, report_date=date(2026, 12, 18), source="alphavantage/earnings")
+        if eps is not None:
+            _insert(con, "earnings_reported", cik="1", period_end=Q3, report_date=date(2026, 12, 18), eps_reported=eps,
+                    source="alphavantage/earnings")
+    monkeypatch.setitem(globals(), "_tables", with_day)
+    rows = _served(monkeypatch, [(ON, Q3, "fiscal quarter", 1.0), (ON, Q4, "fiscal quarter", 1.1)], (date(2026, 6, 30), date(2026, 8, 13)))
+    assert {r[-1] for r in rows} == {served}
+
+
 def test_a_reported_quarter_under_its_months_end_is_not_the_current_one_3271(monkeypatch):
     """PepsiCo's third quarter ends on 5 September in its 10-Q, and Alpha Vantage may write 30 September."""
     rows = _served(monkeypatch, [(ON, date(2026, 9, 30), "fiscal quarter", 1.0), (ON, date(2026, 12, 31), "fiscal quarter", 1.1)],
