@@ -521,7 +521,7 @@ SEC_REPORT_DAYS = 120
 EARLY_DAYS, REPORT_FILING_DAYS = 15, 10
 #: What shows that an Alpha Vantage quarter without a reported EPS is out (#3308): results in an 8-K or any 6-K this many
 #: days from its report day, or a periodic report of a quarter that ends this many days from its own end.
-SHOWN_DAYS, SHOWN_END_DAYS = 5, 15
+SHOWN_DAYS, SHOWN_END_DAYS = 6, 100
 
 
 def _shown(quarters: str) -> str:
@@ -531,7 +531,7 @@ def _shown(quarters: str) -> str:
     2026 46 served days had no reported EPS; for 28 a filing showed the report."""
     return f"""SELECT DISTINCT x.cik, x.period_end FROM ({quarters}) x JOIN filing_item f ON f.cik = x.cik
         AND f.filing_date > x.period_end AND (
-            f.item = '{EARNINGS_8K_ITEM}' AND f.form LIKE '8-K%'
+            f.form LIKE '8-K%'
               AND abs(date_diff('day', coalesce(f.report_date, f.filing_date), x.report_date)) <= {SHOWN_DAYS}
             OR f.form LIKE '6-K%' AND abs(date_diff('day', f.filing_date, x.report_date)) <= {SHOWN_DAYS}
             OR f.form IN ('10-Q', '10-K', '10-QT', '10-KT', '20-F', '40-F')
@@ -695,7 +695,7 @@ def _fiscal_calendar(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         SELECT c.ticker, c.cik, c.fiscal_year_end_month AS month, s.period_end, max(s.eps_reported) AS eps,
                first(s.report_date ORDER BY s.eps_reported IS NULL) AS report_date
         FROM {av_earnings.STAGING} s LEFT JOIN _heir h ON h.old = s.cik
-        JOIN fiscal_calendar c ON c.cik = coalesce(h.new, s.cik) AND s.period_end <= c.latest_period_end
+        JOIN fiscal_calendar c ON c.cik = s.cik AND s.period_end <= c.latest_period_end
         WHERE s.report_date IS NOT NULL GROUP BY ALL""")
     con.execute("DROP TABLE _heir")
     late = con.execute("""SELECT ticker, period_end FROM _quarter q JOIN fiscal_calendar c USING (ticker)
@@ -707,8 +707,8 @@ def _fiscal_calendar(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
                 SELECT ticker, period_end, report_date, month FROM _quarter q
                 WHERE eps IS NOT NULL OR (cik, period_end) IN (SELECT (cik, period_end) FROM shown)
                    OR EXISTS (SELECT 1 FROM earnings_report_history h WHERE h.cik = q.cik
-                              AND abs(date_diff('day', h.period_end, q.period_end)) <= {wrds_fund.PERIOD_DAYS})
-                ORDER BY ticker, period_end DESC""").fetchall():
+                              AND abs(date_diff('day', h.period_end, q.period_end)) < 0)
+                ORDER BY ticker, period_end""").fetchall():
             out.setdefault(ticker, []).append(quarter)
         for ticker, newest in late:
             quarters = out.get(ticker, [])
