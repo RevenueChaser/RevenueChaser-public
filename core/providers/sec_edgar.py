@@ -1794,6 +1794,9 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
     A tag that repeats the whole profit is no part, and a period that only values of the second step or of that line open
     to the group's profit stays empty where the line is more than ``_DENIED_TOL`` away from it.
     A group's period that ends within ``_TWIN_DAYS`` of an own one is left out, unless revenue or assets stand on it.
+    A year before the first that shows both is judged by that first one (Akanda had no minority owners until 2025). A
+    quarter is not: the last ones before a listing in mid-year show both equal, and its year does not (Westlake Chemical
+    Partners 2014).
     A gap of years ago does not count (#2981): it emptied Parker-Hannifin's quarters of 2025, which tag no minority part
     because there was none. The year to date beside such a quarter is the group's too.
     Measured 25 Dec 2026 on the SEC facts of 1,356 filers: the longest-series pick gave 313 of them the
@@ -1835,7 +1838,7 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
         return sum(_equal(abs(sum(f[0] for f in parts)), abs(fact[0]))
                    for period, fact in whole.items() if fact[0] and (parts := of(series, period))) > 1
 
-    def one_quantity(known: dict[str, _Fact]):
+    def one_quantity(known: dict[str, _Fact], before_the_first=False):
         """Whether the group's profit of a period cannot bring a second quantity into the series of ``known``."""
         newest = max((p for p in known if source.get(p) != GROUP_ALONE), default="")
         apart = {p: all(_apart(a, b) for a in _as_filed(known[p]) for b in _as_filed(fact))
@@ -1844,7 +1847,8 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
 
         def says(period: str) -> bool:
             at = bisect.bisect(shown, period)
-            between = 0 < at < len(shown) and not apart[shown[at - 1]] and not apart[shown[at]]
+            between = (at < len(shown) and not apart[shown[at]]
+                       and (not apart[shown[at - 1]] if at else before_the_first))
             return between or period > newest or not any(apart.values())
         return says
 
@@ -1874,16 +1878,18 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
             unproven[period] = less
     # A part no line proves opens no period the group's figure may not fill, and is never the whole profit.
     unlike = {i for i, one in enumerate(others) if i not in proven and (no_part(one) or all_of_it(one))}
-    for period, less in unproven.items():
-        fact, found = whole[period], next((f for i, f in less.items() if i not in unlike), None)
-        if found and _apart(fact[0], fact[0] - found[0]) and fills(period):
+    likely = {period: found for period, less in unproven.items()
+              if (found := next((f for i, f in less.items() if i not in unlike), None))
+              and _apart(whole[period][0], whole[period][0] - found[0])}
+    for period, found in likely.items():
+        if fills(period):
             out[period], source[period] = found, LESS_MINORITY
     # What was found above can let the group's figure into more periods, but not where the line shows another one: Bausch
     # Health's 10-Qs of 2012 file 183.0 m as the profit of September 2011, and the line is 40.9 m.
-    opens = one_quantity(dict(out))
+    opens = one_quantity(dict(out), before_the_first=facts_fn is not _quarterly_facts)
     for period, fact in whole.items():
         if period not in out and opens(period) and (fills(period) or period not in denied):
-            out[period], source[period] = fact, GROUP_ALONE
+            out[period], source[period] = (likely[period], LESS_MINORITY) if period in likely else (fact, GROUP_ALONE)
     return out, source
 
 
