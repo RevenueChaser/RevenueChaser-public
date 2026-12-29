@@ -48,7 +48,7 @@ def changes(links: dict[tuple, dict], last: dict[tuple, dict]) -> list[dict]:
         elif any(old[f] != link[f] for f in FIELDS):
             out.append({**link, "change": "changed"})
     return out + [{**{k: old[k] for k in KEY + FIELDS}, "change": "removed"}
-                  for key, old in last.items() if key not in links and old["change"] != "removed"]
+                  for key, old in last.items() if key not in links]
 
 
 def write(*, read_from: dict, run_id: str) -> int:

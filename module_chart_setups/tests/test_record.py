@@ -42,6 +42,14 @@ def test_a_scan_records_its_matches_once_a_session(scan, monkeypatch):
     assert _stored() == [row], "the first scan of the session stands"
 
 
+def test_the_builds_are_read_before_the_scan(scan, monkeypatch):
+    order = []
+    monkeypatch.setattr(board_record, "builds", lambda: order.append("builds") or {"prices": "p1"})
+    monkeypatch.setattr(pipeline, "run_scan", lambda: order.append("scan") or scan)
+    runners.run_chart_setups()
+    assert order == ["builds", "scan", "builds"]
+
+
 def test_a_company_in_two_lists_has_a_row_in_each(scan):
     scan["setups"]["squeeze"] = list(scan["setups"]["episodic_pivot"])
     runners.run_chart_setups()

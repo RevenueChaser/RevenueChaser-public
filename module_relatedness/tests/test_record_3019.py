@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
 
 from revenuechaser.app import runners
-from revenuechaser.core import board_record, ledger, rawstore
+from revenuechaser.core import board_record, job_lock, ledger, rawstore
 from revenuechaser.module_relatedness import config, engine, report, v2_split
 from revenuechaser.rcdata.tests import fund_store, prices_store
 
@@ -30,8 +32,9 @@ def stores(rawstore_tmp_db, monkeypatch, tmp_path):
     ledger.take_notes()
 
 
-def _payload(peers, similarity="embedding"):
-    return {"n": len(peers), "companies": [], "peers": peers, "similarity": similarity, "score_rule": config.SCORE_RULE}
+def _payload(peers, similarity="embedding", as_of=None):
+    return {"as_of": as_of or datetime.now(timezone.utc).isoformat(), "n": len(peers), "companies": [], "peers": peers,
+            "similarity": similarity, "score_rule": config.SCORE_RULE}
 
 
 def _fetch(monkeypatch, peers, no_fetch=False, **kw):
@@ -55,6 +58,24 @@ def test_a_run_is_recorded_whole_and_only_when_it_changed_a_score(monkeypatch):
     assert _rows()[4][2] == [{"peer": "AAA", "score": 0.4}]
     _fetch(monkeypatch, FIRST)
     assert len(_rows()) == 9, "a run is compared with the newest record, not with any"
+    fewer = {t: p for t, p in FIRST.items() if t != "LONE"}
+    _fetch(monkeypatch, fewer)
+    _fetch(monkeypatch, fewer)
+    assert len(_rows()) == 11, "a company that left is in no newer record"
+
+
+def test_an_older_run_is_not_recorded_over_a_newer_one(monkeypatch):
+    _fetch(monkeypatch, FIRST)
+    ledger.take_notes()
+    _fetch(monkeypatch, {"AAA": [{"peer": "BBB", "score": 0.1}]}, as_of="1970-01-01T00:00:01+00:00")
+    assert len(_rows()) == 3 and ledger.take_notes() == [
+        "Relatedness peers not recorded: the record already holds a newer run."]
+
+
+def test_a_fetch_leaves_the_record_to_the_run_that_holds_the_board(monkeypatch):
+    monkeypatch.setattr(job_lock, "acquire", lambda name, wait: nullcontext(False))
+    _fetch(monkeypatch, FIRST)
+    assert _rows() == [] and "another run holds the board" in ledger.take_notes()[0]
 
 
 def test_a_row_says_which_company_run_and_rule_it_came_from(monkeypatch):

@@ -1,6 +1,7 @@
 """The record of the Value Chain links (#3019): all of them once, then a row for each one a Fetch changed."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
@@ -21,7 +22,7 @@ def stores(rawstore_tmp_db, monkeypatch):
 
 def _link(src, name, relation="customer", **kw):
     return {"src": src, "dst_name": name, "dst_ticker": "", "relation": relation, "snippet": "s", "filed": "2026-02-01",
-            "share_pct": None, "source": "profile", "accession": "a", "counterparty": f"name:{name.lower()}", **kw}
+            "share_pct": None, "source": "profile", "accession": "a", "counterparty": f"name:{name.upper()}", **kw}
 
 
 def _sync(*links):
@@ -39,14 +40,40 @@ def _rows():
 def test_the_first_fetch_records_every_link_and_a_later_one_only_what_changed():
     x, y, z = _link("AAA", "X"), _link("AAA", "Y"), _link("BBB", "Z", relation="supplier")
     assert _sync(x, y, z) == 3
-    first = [(1.0, "AAA", "name:x", "first", None), (1.0, "AAA", "name:y", "first", None), (1.0, "BBB", "name:z", "first", None)]
+    first = [(1.0, "AAA", "name:X", "first", None), (1.0, "AAA", "name:Y", "first", None), (1.0, "BBB", "name:Z", "first", None)]
     assert _rows() == first
     assert _sync(x, y, z) == 0 and _rows() == first, "a Fetch that changed nothing writes nothing"
     assert _sync(x, {**y, "share_pct": 12.0}, _link("AAA", "W")) == 3
-    assert _rows()[3:] == [(2.0, "AAA", "name:w", "added", None), (2.0, "AAA", "name:y", "changed", 12.0),
-                           (2.0, "BBB", "name:z", "removed", None)]
+    assert _rows()[3:] == [(2.0, "AAA", "name:W", "added", None), (2.0, "AAA", "name:Y", "changed", 12.0),
+                           (2.0, "BBB", "name:Z", "removed", None)]
     assert _sync(x, y, z, _link("AAA", "W")) == 2
-    assert _rows()[6:] == [(3.0, "AAA", "name:y", "changed", None), (3.0, "BBB", "name:z", "added", None)]
+    assert _rows()[6:] == [(3.0, "AAA", "name:Y", "changed", None), (3.0, "BBB", "name:Z", "added", None)]
+    assert _sync(x, y, _link("AAA", "W")) == 1 and _sync(x, y, _link("AAA", "W")) == 0, "a removed link is written once"
+
+
+@pytest.mark.parametrize("field, value", [("dst_name", "X Inc"), ("snippet", "t"), ("filed", "2026-03-01"), ("share_pct", 1.0),
+                                          ("source", "xbrl"), ("accession", "b"), ("dst_ticker", "BBB")])
+def test_every_figure_of_a_link_counts_as_a_change(field, value):
+    link = {**_link("AAA", "X"), "security_id": "s", "cik": "1"}
+    key = ("AAA", "name:X", "customer")
+    (row,) = record.changes({key: {**link, field: value}}, {key: {**link, "change": "first"}})
+    assert (row["change"], row[field]) == ("changed", value)
+
+
+def test_a_ticker_that_passed_to_another_company_keeps_the_two_apart():
+    _sync(_link("AAA", "X"), _link("AAA", "Y"))
+    fund_store.put_companies([("AAA", "0000000009"), ("BBB", "0000000002")])
+    assert _sync(_link("AAA", "X")) == 2
+    rows = rawstore.query("SELECT * FROM value_chain_record WHERE recorded_at = 2 ORDER BY counterparty", db="value_chain")
+    assert [(r["counterparty"], r["change"], r["cik"], r["security_id"]) for r in rows] == [
+        ("name:X", "changed", "0000000009", "sym:AAA"), ("name:Y", "removed", "0000000001", "sym:AAA")]
+
+
+def test_of_two_stored_rows_of_one_link_the_board_s_is_recorded():
+    """A row from before the key (#2371) beside the filing's tagged one."""
+    _sync(_link("AAA", "X", counterparty=None, snippet="a"), _link("AAA", "X", source="xbrl", share_pct=12.0))
+    ((_, _, key, _, share),) = _rows()
+    assert (key, share) == ("name:X", 12.0)
 
 
 def test_a_row_says_which_company_and_run_it_came_from():
@@ -77,15 +104,16 @@ def test_companies_that_cannot_be_read_leave_the_change_to_the_next_fetch(monkey
     assert _sync(_link("AAA", "X")) == 1
 
 
-@pytest.mark.parametrize("no_fetch, recorded", [(True, 0), (False, 1)])
-def test_a_fetch_records_after_the_board_is_written_and_a_refresh_does_not(monkeypatch, no_fetch, recorded):
+@pytest.mark.parametrize("no_fetch, fetch, recorded", [(True, {}, 0), (False, {"fetched": 1}, 1), (False, {"corpus": "layer"}, 1)])
+def test_a_fetch_records_after_the_board_is_written_and_a_refresh_does_not(monkeypatch, no_fetch, fetch, recorded):
     from revenuechaser.app import runners
     from revenuechaser.module_value_chain import engine, report
     order = []
-    monkeypatch.setattr(engine, "run", lambda **k: {"fetch": {"fetched": 1}, "edges": [], "filings": []})
+    monkeypatch.setattr(engine, "run", lambda **k: {"fetch": fetch, "edges": [], "filings": []})
     monkeypatch.setattr(report, "render_value_chain_dashboard", lambda p: "<html></html>")
     monkeypatch.setattr(runners, "_write_to", lambda *a, **k: None)
     monkeypatch.setattr(runners, "_write_board", lambda *a, **k: order.append("board"))
     monkeypatch.setattr(record, "write", lambda **k: order.append("record"))
-    runners.run_value_chain(None, no_fetch=no_fetch)
+    with pytest.raises(runners.JobMessage) if fetch.get("corpus") else nullcontext():       # the live path ends in a message
+        runners.run_value_chain(None, no_fetch=no_fetch)
     assert order == ["board"] + ["record"] * recorded

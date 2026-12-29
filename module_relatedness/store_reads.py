@@ -267,4 +267,4 @@ def llm_cache_rows_for_model(model: str) -> int:
 # ── relatedness_record ────────────────────────────────────────────────────────────────────────────────────────────
 def newest_record() -> list[dict]:
     """``ticker, peers`` (JSON) of the newest recorded run: what the next run is compared with."""
-    return _query(f"SELECT ticker, peers FROM {RECORD} WHERE recorded_at = (SELECT max(recorded_at) FROM {RECORD})")
+    return _query(f"SELECT ticker, peers FROM {RECORD}")
