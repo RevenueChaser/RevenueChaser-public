@@ -917,6 +917,25 @@ def test_a_year_of_an_ifrs_filer_is_not_judged():
     assert rows[("total_debt", "annual", "2025-12-31")]["value"] == 2
 
 
+def test_a_years_line_of_0_does_not_stand_in_for_a_later_reports_debt_that_is_too_large():
+    # Hyperion DeFi 2021: the 10-K gives a long-term note of 0; the sheet of a later 10-Q names notes and
+    # bank loans above all it owes.
+    year, later, day = ("K25", "2026-03-30", "10-K", "FY"), ("Q26", "2026-08-10", "10-Q", "Q2"), "2025-12-31"
+    rows = _rows({"Assets": [_at(20, day, *year), _at(20, day, *later)], "Liabilities": [_at(11.2, day, *year), _at(11.2, day, *later)],
+                  "LongTermNotesPayable": [_at(0, day, *year)], "NotesPayable": [_at(14.6, day, *later)]})
+    assert not [key for key in rows if key[0] == "total_debt"]
+
+
+def test_a_year_is_held_against_last_years_quarterly_sheet_where_the_year_itself_is_too_large():
+    # CISO 2022: 6.8 m. Its 10-K gave 14.6 m for 2021, above all it owed, and a later 10-Q's sheet of that day 6.3 m.
+    before, later = ("2024-12-31", "K24", "2025-02-20", "10-K", "FY"), ("2024-12-31", "Q25", "2025-05-10", "10-Q", "Q1")
+    now = ("2025-12-31", "K25", "2026-02-20", "10-K", "FY")
+    rows = _rows({"Assets": [_at(30, *before), _at(30, *later), _at(40, *now)],
+                  "Liabilities": [_at(12, *before), _at(12, *later), _at(20, *now)],
+                  "LongTermDebt": [_at(14.6, *before)], "LongTermDebtNoncurrent": [_at(6.3, *later)], "NotesPayable": [_at(6.8, *now)]})
+    assert rows[("total_debt", "annual", "2025-12-31")]["value"] == 6.8
+
+
 def test_a_part_of_what_is_owed_is_no_bound():
     # NextEra and others tag no total of the liabilities, and the current ones alone say nothing about long-term debt.
     def debt(liabilities):
