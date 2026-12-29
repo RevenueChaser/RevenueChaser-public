@@ -75,16 +75,17 @@
   which, against a price more than half of the CUSIP's filers agree with:
 
   - *Its quarters before and after*: its count of the CUSIP there, where its line agreed with a price less than
-    ``STEADY`` times away. A split in between shows in the holders whose own line agrees with the price: three of four of
-    them (``CONSENSUS_FILERS`` at least) moved their count more than ``SAME`` the same way, and by their median step the
-    two prices are less than ``STEADY`` times apart. The filer's count there is then read on this quarter's share basis
-    (#3171: a count from before the split beside a VALUE of today, RNC's AVGO, 2024 Q3, 40,005 shares at the value of
-    372,346; a price that only fell or rose is no split: SMCI, 2024 Q3). When each such quarter has the count as filed
-    within ``SAME`` and none has VALUE over price, the line is read at its price (AllianceBernstein's KLAC, 2026 Q2:
-    $11.0bn at the quarter before's price, $2.3bn). The other way round, the shares are VALUE over price.
+    ``STEADY`` times away. When each such quarter has the count as filed within ``SAME`` and none has VALUE over price,
+    the line is read at its price (AllianceBernstein's KLAC, 2026 Q2: $11.0bn at the quarter before's price, $2.3bn).
+    The other way round, the shares are VALUE over price.
   - *The whole report*, where no such quarter is held: a line its price makes worth more than the report has a wrong
     count (Fosun's KKR-PD, 2026 Q3: 50,700,000 shares at $21.3M), in a filer of ``MIN_NAMES`` names whose median ratio
     is 1 and whose cover total fits its lines.
+  - *A quarter on the other side of a split*, where neither gives an answer (#3171): the filer's count there on this
+    quarter's share basis, read in the same way (RNC's AVGO, 2024 Q3: 40,005 shares, its count of before the split, at the
+    value of 372,346). The split shows in the holders whose own line agrees with the price: three of four of them
+    (``CONSENSUS_FILERS`` at least) moved their count more than ``SAME`` the same way, and by their median step the two
+    prices are less than ``STEADY`` times apart. A price that only fell or rose is no split (SMCI, 2024 Q3).
 
   Any other such line stays as filed. Measured over 54 quarters (28 Dec 2026): judged by the quarter before alone, the
   quarter after gave the same answer in 92-94 % of the 13,500 lines where it gave one, and the whole report's answer
@@ -1517,21 +1518,25 @@ class OwnershipServe:
                              AND {_near("any_value(p.px)", "any_value(t.px) * median(n.shares / b.shares)", STEADY)}
                              AND 4 * greatest(count(*) FILTER (WHERE n.shares / b.shares > {SAME!r}),
                                               count(*) FILTER (WHERE n.shares / b.shares < 1 / {SAME!r})) >= 3 * count(*)),
-                 -- the filer's own count beside it, on this quarter's share basis
-                 near AS (SELECT l.cik, l.cusip, l.period, sum(l.shares * coalesce(s.split, 1)) AS shares
+                 -- the filer's own count beside it, and over a split the same on this quarter's share basis
+                 near AS (SELECT l.cik, l.cusip, l.period, sum(l.shares) AS shares, sum(l.shares * s.split) AS turned,
+                                 any_value({_near("p.px", "t.px", STEADY)}) AS steady
                           FROM _long l JOIN mine USING (cik, cusip)
                           LEFT JOIN step s ON s.cusip = l.cusip AND s.period = l.period
                           JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
                           JOIN _px t ON t.cusip = l.cusip AND t.period = ?
                           LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
                           WHERE l.period IN ({before}, {after}) AND l.shares > 0
-                            AND {_near("p.px", "t.px * coalesce(s.split, 1)", STEADY)}
+                            AND ({_near("p.px", "t.px", STEADY)} OR s.split IS NOT NULL)
                             AND l.value_usd * coalesce(x.factor, 1.0) / l.shares / p.px
                                 BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} GROUP BY ALL),
-                 seen AS (SELECT cik, cusip, bool_and({_near("priced", "n.shares", SAME)}) AS all_priced,
-                                 bool_or({_near("priced", "n.shares", SAME)}) AS any_priced,
-                                 bool_and({_near("filed", "n.shares", SAME)}) AS all_filed,
-                                 bool_or({_near("filed", "n.shares", SAME)}) AS any_filed
+                 seen AS (SELECT cik, cusip,
+                                 bool_and({_near("priced", "n.shares", SAME)}) FILTER (WHERE steady) AS all_priced,
+                                 bool_or({_near("priced", "n.shares", SAME)}) FILTER (WHERE steady) AS any_priced,
+                                 bool_and({_near("filed", "n.shares", SAME)}) FILTER (WHERE steady) AS all_filed,
+                                 bool_or({_near("filed", "n.shares", SAME)}) FILTER (WHERE steady) AS any_filed,
+                                 bool_and({_near("priced", "n.turned", SAME)}) AS turned_priced,
+                                 bool_and({_near("filed", "n.turned", SAME)}) AS turned_filed
                           FROM mine JOIN near n USING (cik, cusip) GROUP BY ALL),
                  book AS (SELECT l.cik, max(l.cover_value * coalesce(x.factor, 1.0)) AS cover,
                                  sum(l.value_usd * coalesce(x.factor, 1.0)) AS value
@@ -1540,9 +1545,12 @@ class OwnershipServe:
                  k AS (SELECT m.*, CASE
                               WHEN s.all_priced AND NOT s.any_filed THEN 'near shares'
                               WHEN s.all_filed AND NOT s.any_priced THEN 'near value'
-                              WHEN s.cik IS NULL AND m.off < 1 AND m.names >= {MIN_NAMES}
+                              WHEN s.all_priced IS NULL AND m.off < 1 AND m.names >= {MIN_NAMES}
                                    AND {_near("m.ratio", "1.0", SAME)} AND {_near("b.cover", "b.value", SWAP_WIDE)}
-                                   AND m.shares * m.px > greatest(b.cover, b.value) THEN 'near shares' END AS how
+                                   AND m.shares * m.px > greatest(b.cover, b.value) THEN 'near shares'
+                              -- a quarter over a split speaks only where nothing above does
+                              WHEN s.turned_priced AND s.any_filed IS NOT TRUE THEN 'near shares'
+                              WHEN s.turned_filed AND s.any_priced IS NOT TRUE THEN 'near value' END AS how
                        FROM m SEMI JOIN sure USING (cusip) LEFT JOIN seen s ON s.cik = m.cik AND s.cusip = m.cusip
                        LEFT JOIN book b ON b.cik = m.cik)
             SELECT rid, cik, CAST(? AS DATE), cusip, filer_name, value, factor, shares, how,
