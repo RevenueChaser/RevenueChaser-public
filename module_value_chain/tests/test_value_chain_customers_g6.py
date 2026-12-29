@@ -116,12 +116,13 @@ def test_a_compustat_customer_is_not_called_the_filings_xbrl():
 
 def test_the_filings_confirmed_share_wins_over_compustats_3304():
     """AMT to AT&T: Compustat has 9.92 % and 7.08 %, one row per business line, and the board showed the first; the filing
-    says 17 %. A profile only holds shares two sources give alike (#2928). Without one, Compustat's share stays."""
-    rows = [{"customer": "AT&T Inc", "customer_type": "COMPANY", "share": s, "period_end": "2025-12-31",
+    says 17 %. A profile only holds shares two sources give alike (#2928). Without one, Compustat's share stays. The same
+    figures here with two companies the alias table knows."""
+    rows = [{"customer": "Apple Inc", "customer_type": "COMPANY", "share": s, "period_end": "2025-12-31",
              "source": "wrds/segments"} for s in (0.0992, 0.0708)]
-    (edge,) = engine.filing_edges("AMT", "", "2026-02-24", rows)
-    assert (edge["dst_ticker"], edge["source"], edge["share_pct"]) == ("T", "compustat", 9.92)
-    stated = {**edge, "source": "profile", "share_pct": 17.0, "snippet": "AT&T 17%"}
+    (edge,) = engine.filing_edges("MSFT", "", "2026-02-24", rows)
+    assert (edge["dst_ticker"], edge["source"], edge["share_pct"]) == ("AAPL", "compustat", 9.92)
+    stated = {**edge, "source": "profile", "share_pct": 17.0, "snippet": "Apple 17%"}
     tagged = {**edge, "source": "xbrl", "share_pct": 16.0}
     named = {**stated, "share_pct": None}
     for profile, want in ((stated, stated), (named, edge)):
