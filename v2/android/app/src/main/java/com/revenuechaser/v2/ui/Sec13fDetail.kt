@@ -255,7 +255,9 @@ private fun DrawScope.band(b: F13Band, xs: List<Float>, color: Color, low: Doubl
 private fun DrawScope.wedge(tip: Offset, up: Boolean, color: Color) {
     val wide = 4.5.dp.toPx()
     val base = tip.y + (if (up) 8 else -8).dp.toPx()
-    drawPath(Path().apply { moveTo(tip.x, tip.y); lineTo(tip.x - wide, base); lineTo(tip.x + wide, base); close() }, color)
+    // The first and the last day stand on the edge of the drawing: their marks move in, so that they are whole.
+    val x = tip.x.coerceIn(wide, maxOf(wide, size.width - wide))
+    drawPath(Path().apply { moveTo(x, tip.y); lineTo(x - wide, base); lineTo(x + wide, base); close() }, color)
 }
 
 /** One path, not a line per step: a dash that starts anew at every close point looks solid. */
