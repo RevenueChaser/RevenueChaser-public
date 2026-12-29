@@ -20,6 +20,7 @@ def _world(actions: list[tuple], bars: list[tuple]) -> duckdb.DuckDBPyConnection
     con.execute("CREATE TABLE _act_close (security_id TEXT, ex_date DATE, action TEXT, amount DOUBLE, source TEXT, "
                 "action_id TEXT, close_before DOUBLE, close_day DATE)")
     con.execute("CREATE TABLE price_bar_daily (security_id TEXT, session_date DATE, close DOUBLE)")
+    con.execute("CREATE TABLE _div_held (action_id TEXT)")            # the replaced dividends (#3236): none here
     con.executemany("INSERT INTO _act_close VALUES (?, ?, ?, ?, ?, ?, ?, ?)", actions)
     con.executemany("INSERT INTO price_bar_daily VALUES (?, ?, ?)", bars)
     return con
@@ -134,4 +135,16 @@ def test_a_twin_the_factors_refuse_leaves_the_flat_row_applied():
                   _div("BIG", "2026-11-23", 13.9, 13.0, "2026-11-20", "big-2")],
                  _bars("BIG", [("2026-11-12", 15.65), ("2026-11-13", 15.72),
                                ("2026-11-20", 13.0), ("2026-11-23", 0.5)]))
+    assert _redated(con) == set()
+
+
+def test_a_dividend_alpaca_withdrew_does_not_hold_back_the_one_it_lists():
+    """#3236: Alpaca moved a large dividend to another day under a new id. The withdrawn row is no twin: with it held
+    back already, holding the listed one too would apply the payment on no day."""
+    con = _world(
+        [_div("X:01", "2026-11-13", 13.9, 60.0, "2026-11-12", "old"),
+         _div("X:01", "2026-11-23", 13.9, 46.0, "2026-11-20", "new")],
+        _bars("X:01", [("2026-11-12", 60.0), ("2026-11-13", 46.0), ("2026-11-20", 46.0), ("2026-11-23", 46.0)]))
+    assert _redated(con) == {(ALPACA, "new")}
+    con.execute("INSERT INTO _div_held VALUES ('old')")
     assert _redated(con) == set()
