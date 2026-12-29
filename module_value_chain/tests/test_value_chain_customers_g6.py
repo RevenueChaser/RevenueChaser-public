@@ -117,6 +117,16 @@ def test_a_compustat_customer_is_not_called_the_filings_xbrl():
     assert [e["source"] for e in engine._one_per_pair([profile, edge])] == ["compustat"]        # two stored rows
 
 
+def test_tens_petco_is_not_the_pet_shop_3198():
+    """The tanker owner's customer has the pet shop's name in Compustat; a pet food maker's customer is the shop."""
+    names = {engine.aliases._key("Petco Health and Wellness"): "WOOF"}
+    row = {"customer": "Petco Health and Wellness", "customer_type": "COMPANY", "share": 0.12,
+           "period_end": "2025-12-31", "source": "wrds/segments"}
+    assert engine._xbrl_customer_edges("TEN", [row], names) == []
+    (edge,) = engine._xbrl_customer_edges("FRPT", [row], names)
+    assert (edge["dst_ticker"], edge["share_pct"]) == ("WOOF", 12.0)
+
+
 def test_a_share_of_nothing_is_no_edge_and_hides_none():
     zero = {"customer": "Apple Inc.", "share": 0.0, "period_end": "2025-06-30", "source": "sec/filings"}
     assert engine._xbrl_customer_edges("MSFT", [zero]) == []

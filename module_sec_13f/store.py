@@ -340,12 +340,13 @@ def _builder_breaks(source: dict, stored: dict) -> dict[str, list[dict]]:
 
 def read_totals() -> dict:
     """The totals the board shows: the file when it is current, else the builder's merged over the file's closed
-    quarters (nothing written). ``engine.load_totals`` is this."""
-    if is_current():
-        return _shown_totals(stored_totals(), stored_stamp(key=RENAMED_KEY) or {}, stored_stamp(key=CARRIED_KEY) or {})
-    stored, source = stored_totals(), ownership.sec13f_totals()
-    renamed = renamed_cells(stored, source) if source else stored_stamp(key=RENAMED_KEY) or {}
-    return _shown_totals(merge(stored, source, {}, {})[0], renamed, stored_stamp(key=CARRIED_KEY) or {})
+    quarters (nothing written). ``engine.load_totals`` is this. Which companies were renamed is what the last ``sync``
+    found, as in ``read_ticker`` and ``read_breaks``: a list worked out here alone made the total and the chart differ
+    until the next Fetch (#3198)."""
+    totals = stored_totals()
+    if not is_current():
+        totals = merge(totals, ownership.sec13f_totals(), {}, {})[0]
+    return _shown_totals(totals, stored_stamp(key=RENAMED_KEY) or {}, stored_stamp(key=CARRIED_KEY) or {})
 
 
 def read_ticker(ticker: str) -> dict:
