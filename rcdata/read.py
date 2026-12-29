@@ -2516,9 +2516,11 @@ def option_prints(ticker: str, session_date, set_name: str | None = None) -> lis
 def option_flow(tickers: Iterable[str] | str, start=None, end=None) -> list[dict]:
     """``option_flow_daily`` (options 10, #2018): the day's option volume and premium of each name by side, by ticker
     and session. A file built before options 10 has no such table: that reads as no rows, not an error."""
-    names = [tickers] if isinstance(tickers, str) else list(tickers)
-    sql = "SELECT * FROM option_flow_daily WHERE ticker IN (SELECT unnest(?::TEXT[]))"
-    params: list = [[str(t).strip().upper() for t in names]]
+    names = _ticker_list(tickers)
+    if not names:
+        return []
+    sql = f"SELECT * FROM option_flow_daily WHERE ticker IN ({', '.join('?' * len(names))})"
+    params: list = list(names)
     if start is not None:
         sql += " AND session_date >= ?"
         params.append(_day(start))

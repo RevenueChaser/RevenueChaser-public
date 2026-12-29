@@ -2260,7 +2260,7 @@ The sixth serving kind (build plan PR 18): SPX and the option watch list (D2), t
 name, and the earnings set of the evening. Built by the same builder, swapped the same way, read only through
 `rcdata.read`. The tables (`rcdata/build/options/tables.py`; every one carries the provenance `source`,
 `source_as_of`, `fetched_at`, `run_id`, `observed`, and the per-strike, per-expiry and print tables a `set_name`,
-`list` or `earnings`, that is part of their key):
+`list` or `earnings`, and `big` in the print table, that is part of their key):
 
 | Table | Key | Holds |
 |---|---|---|
@@ -2455,7 +2455,7 @@ stay served:
 
 The first week's raw size per list name is in each `uw/option_list` check note ("raw N KB a name"), the plan's F5
 measure. Read through `rcdata.read`: `option_chain`, `option_strikes`, `option_expiries`, `option_daily`,
-`option_prints`, `iv_history`, `option_screener`, `earnings_options`, `earnings_tape`, `far_contracts`, `far_contract_sessions`, `far_prints`; a row of the earnings set carries
+`option_prints`, `option_flow`, `iv_history`, `option_screener`, `earnings_options`, `earnings_tape`, `far_contracts`, `far_contract_sessions`, `far_prints`; a row of the earnings set carries
 `uw/option_screener`'s status, an IBKR row of `iv_daily` `ibkr/iv_history`'s.
 
 **The cards' earnings date (G6).** The next earnings date on the Asymmetric Growth, Fundamentals and Swing cards and

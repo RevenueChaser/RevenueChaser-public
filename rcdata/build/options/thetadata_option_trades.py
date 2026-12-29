@@ -29,7 +29,7 @@ another root of that session. A name with a root given up gets no rows for the s
 **Side**: the side of the midpoint the price is on, ``core.option_prints.print_side``'s rule. It is not Unusual Whales'
 label: on three report days the two gave the same Earnings Radar lean in 125 of 164 reports (#2319).
 **Cancelled**: a cancel record (conditions 40 to 44) names no trade, so it takes out the latest earlier trade of its
-contract, price and size. The end-of-day report's volume keeps such trades in, so a name with many cancels (SPX: 2.4 %
+contract, price and size that no cancel has taken yet; one without such a trade takes out nothing. The end-of-day report's volume keeps such trades in, so a name with many cancels (SPX: 2.4 %
 of the root's volume on 23 Dec 2026) stands under it. **Sweeps are not marked**: condition 95 alone does not give Unusual Whales' sweep volume (SD06).
 
 Terms: individual use (F38); no ThetaData row in this public repository.
@@ -71,6 +71,7 @@ SPLIT_MIN_MS = 15 * 60 * 1000           # a window this short that is still too 
 #: At most this many roots that never answered are given up (``given_up_from``); more keep the session open.
 UNANSWERED_MAX = chain.GREEKS_NO_DATA_MAX
 UNANSWERED = far.ISSUE
+LOOK_BACK = 5                           # sessions
 VOLUME_SHARE_MIN = 0.99
 
 
@@ -137,7 +138,8 @@ def ask(ctx: base.RunContext, root: str, session: date, start: int = 0, end: int
 
 
 def _has_trades(body: bytes) -> bool:
-    return bool(body.partition(b"\n")[2].strip())
+    lines = io.BytesIO(body)                       # shares the bytes: SPY's answer is 264 MB
+    return bool(lines.readline()) and any(line.strip() for line in lines)
 
 
 def same_day_quotes(body: bytes) -> bool:
@@ -145,7 +147,9 @@ def same_day_quotes(body: bytes) -> bool:
     be from after it. None of 7.7 million trades of 23 Dec 2026 asked later had one, 20 to 47 % of those asked the same
     day; 1 % is the line."""
     trades = same = 0
-    for line in io.BytesIO(body):                  # line by line: SPY's answer is 264 MB
+    lines = io.BytesIO(body)
+    lines.readline()                               # the header
+    for line in lines:
         r = line.split(b",", 6)
         if len(r) == 7:
             trades, same = trades + 1, same + (r[4] == r[5])
@@ -182,16 +186,28 @@ def _load(con: duckdb.DuckDBPyConnection, paths: list[Path]) -> None:
                    CAST(size AS BIGINT) AS size, CAST(price AS DECIMAL(18, 4)) AS price,
                    CAST(bid AS DECIMAL(18, 4)) AS bid, CAST(ask AS DECIMAL(18, 4)) AS ask
             FROM read_csv([{files}], header = true, all_varchar = true) WHERE symbol IS NOT NULL),
-        gone AS (
-            SELECT root, expiry, strike, cp, size, price, count(*) AS n, max(ts) AS last_ts
-            FROM p WHERE condition IN ({cancels}) GROUP BY ALL),
+        cancelled AS (SELECT DISTINCT root, expiry, strike, cp, size, price FROM p WHERE condition IN ({cancels})),
+        -- A stack: a trade puts one on it, a cancel takes the newest off (one that finds it empty takes nothing).
+        -- ``height`` is the stack after each record; a trade is gone when a later record finds it lower than the trade left it.
+        summed AS (
+            SELECT p.*, sum(CASE WHEN condition IN ({cancels}) THEN -1 ELSE 1 END) OVER up_to AS total
+            FROM p SEMI JOIN cancelled USING (root, expiry, strike, cp, size, price)
+            WINDOW up_to AS (PARTITION BY root, expiry, strike, cp, size, price ORDER BY ts, seq
+                             ROWS UNBOUNDED PRECEDING)),
+        stacked AS (
+            SELECT *, total - least(0, min(total) OVER (PARTITION BY root, expiry, strike, cp, size, price
+                                                        ORDER BY ts, seq ROWS UNBOUNDED PRECEDING)) AS height
+            FROM summed),
+        survivors AS (
+            SELECT * EXCLUDE (total, height) FROM stacked
+            QUALIFY condition NOT IN ({cancels}) AND coalesce(min(height) OVER (
+                PARTITION BY root, expiry, strike, cp, size, price ORDER BY ts, seq
+                ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING) >= height, true)),
         kept AS (
-            SELECT p.* FROM p LEFT JOIN gone USING (root, expiry, strike, cp, size, price)
-            WHERE condition NOT IN ({cancels})
-            QUALIFY n IS NULL OR ts > last_ts OR row_number() OVER (
-                PARTITION BY root, expiry, strike, cp, size, price, ts <= last_ts ORDER BY ts DESC, seq DESC) > n)
+            SELECT p.* FROM p ANTI JOIN cancelled USING (root, expiry, strike, cp, size, price)
+            UNION ALL BY NAME SELECT * FROM survivors)
         SELECT *, condition IN ({packages}) AS package, CAST(price * size * 100 AS DOUBLE) AS premium,
-               CASE WHEN bid >= 0 AND bid < ask THEN
+               CASE WHEN bid >= 0 AND bid < ask AND price IS NOT NULL THEN
                     CASE WHEN 2 * price > bid + ask THEN 'ask' WHEN 2 * price < bid + ask THEN 'bid' ELSE 'mid' END
                END AS side
         FROM kept""")
@@ -226,11 +242,23 @@ def print_rows(con: duckdb.DuckDBPyConnection, recent_set: str) -> list[dict]:
             when = ts.replace(tzinfo=calendar.NY).astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
             out.append({"set_name": set_name, "print_id": f"{symbol}-{ts:%H%M%S%f}-{seq}-{exchange}",
                         "executed_at": when, "option_symbol": symbol, "expiry": expiry, "strike": strike,
-                        "option_type": "call" if cp == "C" else "put", "price": float(price), "premium": premium,
+                        "option_type": "call" if cp == "C" else "put", "price": to_float(price), "premium": premium,
                         "nbbo_bid": to_float(bid), "nbbo_ask": to_float(ask_), "size": size, "exchange": exchange,
                         "upstream_condition_detail": str(condition), "canceled": False, "side": side,
                         "package": package})
     return out
+
+
+def _write(table: tables.Table, session: date, rows: list[dict]) -> Path:
+    """``session``'s partition with ``rows`` and nothing else: a session typed again keeps no print of the first time."""
+    cols = ", ".join(f'"{c}"' for c in table.columns)
+    con = base.scratch_con()
+    try:
+        base.rows_table(con, "new_rows", table.schema, rows)
+        return base.write_parquet(con, f"SELECT {cols} FROM new_rows ORDER BY {', '.join(table.key)}",
+                                  tables.partition_path(SOURCE, table.name, session))
+    finally:
+        con.close()
 
 
 # ── the dataset ──
@@ -251,7 +279,7 @@ class ThetaDataOptionTrades:
     # ── fetch ──
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         state, left, stop = self._state(ctx), [], None
-        for session in sorted({as_of, *self._days("plan")}, reverse=True):     # a stop on an old one costs no new one
+        for session in sorted({as_of, *self._days("plan"), *self._passed_over(as_of)}, reverse=True):     # a stop on an old one costs no new one
             if done_path(session).exists():
                 continue
             state["stopped"] = None
@@ -275,6 +303,16 @@ class ThetaDataOptionTrades:
 
     def _days(self, stem: str) -> list[date]:
         return sorted(date.fromisoformat(p.parent.name) for p in session_root(date.min).parent.glob(f"*/{stem}.json.gz"))
+
+    def _passed_over(self, as_of: date) -> list[date]:
+        """The ``LOOK_BACK`` sessions before ``as_of`` never asked although the evening chain has their list: its list came
+        late, or this dataset did not run that day. Only after this dataset's first session."""
+        own, out, day = self._days("plan"), [], as_of
+        for _ in range(LOOK_BACK):
+            day = calendar.previous_trading_day(day - timedelta(days=1))
+            if own and own[0] < day and not plan_path(day).exists() and chain.plan_path(day).exists():
+                out.append(day)
+        return out
 
     def _state(self, ctx: base.RunContext) -> dict:
         return ctx.pending.setdefault(NAME, {"stopped": None, "written": False, "calls": 0})
@@ -357,12 +395,15 @@ class ThetaDataOptionTrades:
     # ── type ──
     def to_parquet_all(self, ctx: base.RunContext, raws: list[Path]) -> list[Path]:
         out: list[Path] = []
+        if base.raw_only():                   # nothing is written, so nothing may be marked as typed
+            return out
         for session in sorted({date.fromisoformat(p.parent.name) for p in raws}):
             if not done_path(session).exists():
                 continue
             plan = base.read_raw_json(plan_path(session))
             files: dict[str, list[Path]] = {}
-            lost = {plan["roots"][root] for root, _ in base.read_raw_json(done_path(session))["unanswered"]}
+            lost = {plan["roots"][root] for root, _ in base.read_raw_json(done_path(session))["unanswered"]
+                    if not answer_path(session, root).exists()}
             for root, ticker in plan["roots"].items():
                 if ticker not in lost and chain._has_rows(answer_path(session, root)):
                     files.setdefault(ticker, []).append(answer_path(session, root))
@@ -378,8 +419,7 @@ class ThetaDataOptionTrades:
                     prints += [{"ticker": ticker, **r, **prov} for r in print_rows(con, recent)]
             finally:
                 con.close()
-            out += tables.upsert(SOURCE, tables.OPTION_PRINT, prints)
-            out += tables.upsert(SOURCE, tables.OPTION_FLOW_DAILY, flows)
+            out += [_write(tables.OPTION_PRINT, session, prints), _write(tables.OPTION_FLOW_DAILY, session, flows)]
             base.write_raw_json(typed_path(session), {"typed_at": time.time(), "names": len(flows),
                                                       "prints": len(prints), "run_id": ctx.run_id})
         return out

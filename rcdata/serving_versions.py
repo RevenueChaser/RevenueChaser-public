@@ -181,7 +181,8 @@ SERVING_SCHEMA_VERSION["options"] = 8
 #            written and on ``vix_chain_expiry_strike``, which shares the columns. Every other table is built as before.
 SERVING_SCHEMA_VERSION["options"] = 9
 # options 10: ``option_flow_daily``, the day's option trades of one name summed by side, from ThetaData
-#            (``build/options/thetadata_option_trades.py``, #2018). Every other table is built as before.
+#            (``build/options/thetadata_option_trades.py``, #2018); ``option_print`` gains its rows and the set ``big``.
+#            Every other table is built as before.
 SERVING_SCHEMA_VERSION["options"] = 10
 # PR (#757): ``sec_forms.duckdb``, the sections and note blocks of the stored filings (``build/sec_forms/``). Its
 # first number, not a bump: there is no live file to checkpoint.

@@ -344,7 +344,57 @@ def test_a_file_built_before_options_10_reads_as_no_flow(monkeypatch):
     assert read.option_flow("AAA") == []
 
 
-def test_the_served_tables_take_thetadatas_session_whole_and_keep_uws_history():
+@pytest.mark.parametrize("records, kept", [
+    ([("10:00", 18), ("10:05", 40), ("11:00", 18), ("11:10", 18), ("11:15", 40)], [3]),
+    ([("09:30", 40), ("10:00", 18), ("10:05", 18), ("10:10", 41)], [2]),
+    ([("10:00", 18), ("10:00", 40), ("10:00", 18)], [3]),
+    ([("10:00", 18), ("10:01", 18), ("10:02", 40), ("10:03", 44)], []),
+    ([("10:00", 18), ("10:01", 18)], [1, 2])])
+def test_each_cancel_takes_the_latest_trade_no_other_cancel_took(tmp_path, records, kept):
+    path = tmp_path / "AAA.csv"
+    path.write_text(HEAD + "".join(_trade("AAA", f"{at}:00.000", n, code, 10, "1.20")
+                                   for n, (at, code) in enumerate(records, 1)))
+    con = duckdb.connect()
+    ot._load(con, [path])
+    assert [r[0] for r in con.execute("SELECT seq FROM t ORDER BY seq").fetchall()] == kept
+
+
+def test_a_raw_only_backfill_leaves_the_session_to_be_typed():
+    with _ctx(_handler({"AAA": AAA, **SPX})[0]) as ctx:
+        with base.raw_only_run(True):
+            ot.DATASET.backfill(ctx, D, D)
+        assert ot.done_path(D).exists() and not ot.typed_path(D).exists()
+        ot.DATASET.backfill(ctx, D, D)
+    assert ot.typed_path(D).exists() and len(_rows("option_flow_daily")) == 2
+
+
+def test_a_session_typed_again_holds_only_the_new_rows(monkeypatch):
+    _run(_handler({"AAA": AAA, **SPX})[0])
+    assert len(_rows("option_print")) == 22
+    monkeypatch.setattr(ot, "KEPT", 1)
+    with _ctx(_handler({})[0]) as ctx:
+        ot.DATASET.to_parquet_all(ctx, [ot.done_path(D)])
+    assert len(_rows("option_print")) == 4, "one last and one largest of AAA and of SPX"
+
+
+def test_a_root_given_up_and_brought_later_is_typed(monkeypatch):
+    monkeypatch.setattr(calendar, "now_ny", lambda: NEXT_EVENING)
+    _run(_handler({"AAA": AAA, **SPX}, status={"SPXW": 500})[0])
+    base.write_raw(ot.answer_path(D, "SPXW"), SPX["SPXW"].encode())
+    with _ctx(_handler({})[0]) as ctx:
+        ot.DATASET.to_parquet_all(ctx, [ot.done_path(D)])
+    assert [r["ticker"] for r in _rows("option_flow_daily")] == ["AAA", "SPX"]
+
+
+def test_a_session_whose_list_came_late_is_asked_later():
+    for day in (date(2026, 12, 4), date(2026, 12, 8)):
+        base.write_raw_json(chain.plan_path(day), {"quote_roots": []})
+    assert ot.DATASET._passed_over(D) == [], "nothing before this dataset's first session"
+    base.write_raw_json(ot.plan_path(date(2026, 12, 7)), {"roots": {}, "list": []})
+    assert ot.DATASET._passed_over(D) == [date(2026, 12, 8)]
+
+
+def test_the_served_tables_take_thetadatas_session_whole_and_keep_uws_history(monkeypatch):
     _run(_handler({"AAA": AAA, **SPX})[0])
     uw = {"ticker": "AAA", "set_name": "list", "source": "uw", "fetched_at": 1.0}
     before = date(2026, 12, 4)
@@ -356,3 +406,8 @@ def test_the_served_tables_take_thetadatas_session_whole_and_keep_uws_history():
     assert got == [(before, "uw", 1), (D, "thetadata", 22)], "9 of AAA and 2 of SPX, as the last and as the largest"
     assert con.execute("SELECT ticker, call_trades FROM option_flow_daily ORDER BY 1").fetchall() == [
         ("AAA", 7), ("SPX", 2)]
+    monkeypatch.setattr(read.serving, "read_live", lambda kind, query: query(con))
+    assert {r["set_name"] for r in read.option_prints("AAA", D)} == {"list"}, "the largest only when asked for"
+    assert len(read.option_prints("AAA", D, set_name="big")) == 9
+    assert [r["ticker"] for r in read.option_flow(["aaa", None], start=D, end=D)] == ["AAA"]
+    assert read.option_flow([]) == [] and read.option_flow("AAA", end=before) == []
