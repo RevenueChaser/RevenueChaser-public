@@ -75,10 +75,12 @@
   which, against a price more than half of the CUSIP's filers agree with:
 
   - *Its quarters before and after*: its count of the CUSIP there, where its line agreed with a price less than
-    ``STEADY`` times away (no split of 2 to 1 or more in between; for a smaller one, or one whose price rose, the count
-    there is read on this quarter's share basis too, #3171). When each such quarter has the count as filed within
-    ``SAME`` and none has VALUE over price, the line is read at its price (AllianceBernstein's KLAC, 2026 Q2: $11.0bn at the quarter
-    before's price, $2.3bn). The other way round, the shares are VALUE over price.
+    ``STEADY`` times away (no split of 2 to 1 or more in between). A smaller one, or one whose price rose, shows in the
+    holders: three quarters of them moved their count more than ``SAME`` the same way, and the filer's count there is
+    read on this quarter's share basis too, by their median step (#3171; a price that only fell or rose is no split:
+    SMCI, 2024 Q3). When each such quarter has the count as filed within ``SAME`` and none has VALUE over price, the
+    line is read at its price (AllianceBernstein's KLAC, 2026 Q2: $11.0bn at the quarter before's price, $2.3bn). The
+    other way round, the shares are VALUE over price.
   - *The whole report*, where no such quarter is held: a line its price makes worth more than the report has a wrong
     count (Fosun's KKR-PD, 2026 Q3: 50,700,000 shares at $21.3M), in a filer of ``MIN_NAMES`` names whose median ratio
     is 1 and whose cover total fits its lines.
@@ -1503,11 +1505,20 @@ class OwnershipServe:
                                  >= greatest({CONSENSUS_FILERS}, floor(count(DISTINCT cik) / 2) + 1)),
                  mine AS (SELECT cik, cusip, sum(shares) AS filed, sum(value) / any_value(px) AS priced FROM g
                           WHERE (cik, cusip) IN (SELECT (cik, cusip) FROM m) GROUP BY ALL),
+                 -- a split between the two quarters: three of four holders moved their count the same way (#3171)
+                 step AS (SELECT b.cusip, b.period,
+                                 CASE WHEN quantile_cont(n.shares / b.shares, 0.25) > {SAME!r}
+                                        OR quantile_cont(n.shares / b.shares, 0.75) < 1 / {SAME!r}
+                                      THEN median(n.shares / b.shares) ELSE 1 END AS split
+                          FROM (SELECT cik, cusip, sum(shares) AS shares FROM g
+                                WHERE cusip IN (SELECT cusip FROM m) GROUP BY ALL) n
+                          JOIN (SELECT cik, cusip, period, sum(shares) AS shares FROM _long
+                                WHERE period IN ({before}, {after}) AND shares > 0 AND cusip IN (SELECT cusip FROM m)
+                                GROUP BY ALL) b USING (cik, cusip) GROUP BY ALL),
                  near AS (SELECT l.cik, l.cusip, l.period, sum(l.shares) AS shares,
-                                 -- its count on this quarter's share basis, were the price step a split (#3171)
-                                 sum(l.shares * CASE WHEN {_near("p.px", "t.px", SAME)} THEN 1 ELSE p.px / t.px END)
-                                     AS turned
+                                 sum(l.shares * s.split) AS turned        -- on this quarter's share basis
                           FROM _long l JOIN mine USING (cik, cusip)
+                          JOIN step s ON s.cusip = l.cusip AND s.period = l.period
                           JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
                           JOIN _px t ON t.cusip = l.cusip AND t.period = ?
                           LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
