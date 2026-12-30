@@ -181,6 +181,14 @@ def test_the_line_the_eps_stands_on_says_which_part_to_take(filed, expected):
     assert (pytest.approx(value), source) == expected
 
 
+def test_dividends_declared_for_another_quarter_do_not_prove_the_groups_profit():
+    """Edison, September 2023: its EPS stands on 155 m after 27 m of dividends, and it declared 53 m. 155 + 53 is near
+    the group's 212 m by chance. A filer with the declared dividends alone is still proven by them."""
+    declared, filed = "DividendsPreferredStock", {GROUP: 212.0, LINE: 155.0}
+    assert _middle(**filed, **{DIVIDENDS: 27.0, declared: 53.0}) is None
+    assert _middle(**filed, **{declared: 53.0}) == 212.0
+
+
 def test_a_plain_part_of_nothing_gives_way_to_the_one_the_line_proves():
     """Estee Lauder's 10-K of 2024 files 0 under the plain tag and 19 m under the redeemable one; its EPS stands on 390 m.
     Without that line the 0 stands."""
