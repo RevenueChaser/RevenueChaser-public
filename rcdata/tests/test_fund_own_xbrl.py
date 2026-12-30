@@ -140,11 +140,12 @@ def test_a_report_that_arrives_after_the_typing_makes_the_company_untyped_once()
     assert companyfacts._untyped(CIK) is None
 
 
-def test_a_report_in_a_hyperinflation_currency_is_left_out():
+def test_a_report_in_a_hyperinflation_currency_is_read_2974():
     _on_disk(_report(REVENUE, currency="ARS"))
-    assert ("revenue", YEAR[1]) not in _typed()
-    _on_disk(_report(REVENUE))
-    assert ("revenue", YEAR[1]) in _typed()
+    body = fx.tm_facts()
+    units = body["facts"]["ifrs-full"]["Revenue"]["units"]
+    units["ARS"] = units.pop("JPY")             # the older years are in pesos too
+    assert _values(_typed(body))[("revenue", YEAR[1])] == 500_000_000_000
 
 
 def _with_debt() -> dict:
@@ -281,15 +282,15 @@ def test_a_us_gaap_minority_part_lost_or_unread_costs_the_report():
     assert _values(_typed(_us_gaap(minority)))[("net_income", YEAR[1])] == 8_800_000_000
 
 
-@pytest.mark.parametrize("waits", ["1769484", "1697818"])
-def test_a_company_whose_report_would_harm_older_figures_waits(monkeypatch, waits):
-    # Bioceres: a year restated after its quarters (#2973). Amber International: its years to 2024 would go (#3141).
+def test_a_company_whose_report_would_harm_older_figures_waits(monkeypatch):
+    # Akanda: its net income of 2019 to 2023 would go (#2981). Bioceres waited for #2973 and is read again.
     _on_disk(_report(REVENUE))
     assert ("revenue", YEAR[1]) in _typed()
-    monkeypatch.setitem(globals(), "CIK", waits)
-    _on_disk(_report(REVENUE))
-    rows = _typed()
-    assert ("revenue", BEFORE[1]) in rows and ("revenue", YEAR[1]) not in rows
+    for cik, waits in (("1888014", True), ("1769484", False)):
+        monkeypatch.setitem(globals(), "CIK", cik)
+        _on_disk(_report(REVENUE))
+        rows = _typed()
+        assert ("revenue", BEFORE[1]) in rows and (("revenue", YEAR[1]) not in rows) is waits
 
 
 def test_a_figure_with_the_sign_lost_leaves_the_secs_own_and_the_new_year_open():

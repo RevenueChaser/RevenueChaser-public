@@ -19,7 +19,7 @@ import { SuggestBox, type Suggestion } from '../components/suggest';
 import { useScreenViews, type ScreenState } from '../components/views';
 import { V2_BOARDS, nowFromSearch, openBoard, useSearch } from '../components/boards';
 import type { ColumnSpec, Row, Value } from '../board/envelope';
-import { MISSING } from '../format/format';
+import { MISSING, plainDays } from '../format/format';
 import { useWatchLists, WatchSheet } from '../screener/watch';
 import { cellText, columnsOf, countsLine, headings, listFrom, PROXY, rowsOf, toneOf, TREND_COLUMN, withNote, withTrend, type Board, type ListRef } from './data';
 import { WatchHelp } from './WatchHelp';
@@ -476,11 +476,11 @@ export default function WatchlistsScreen() {
               No watch list yet.
             </Notice>
           ) : asked === OPTION_VIEW ? (
-            <Notice tone="neg" detail={`${loaded.detail}. Press REFRESH to try again; the other lists open as usual.`}>
+            <Notice tone="neg" detail={`${loaded.detail}. Press Refresh to try again; the other lists open as usual.`}>
               The option list could not be read right now.
             </Notice>
           ) : (
-            <Notice tone="neg" detail="Your lists are kept. Press REFRESH to try again.">
+            <Notice tone="neg" detail="Your lists are kept. Press Refresh to try again.">
               {`The watch list could not be read: ${loaded.detail}`}
             </Notice>
           ))}
@@ -502,7 +502,7 @@ export default function WatchlistsScreen() {
               <p className="rc-wl-desc">
                 {[data.list.description, counts].filter(Boolean).join(' · ')}
               </p>
-              <span className="rc-wl-stamp">{data.session ? `Prices as of ${data.session}` : 'No stored prices yet'}</span>
+              <span className="rc-wl-stamp">{data.session ? `Prices as of ${plainDays(data.session)}` : 'No stored prices yet'}</span>
               {!view && !jobList && (
                 <a className="rc-button rc-wl-export" href={`${PROXY}/${encodeURIComponent(listId)}/export.txt`} download>
                   Export

@@ -8,7 +8,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { amsterdamTime } from '../format/format';
+import { amsterdamTime, plainDays } from '../format/format';
 import { JOB_STARTED, JOB_URL, ownJobs } from '../screener/refresh';
 import { Dialog } from './primitives';
 
@@ -224,7 +224,7 @@ export function JobLane({ board }: { board: string }) {
       {lane.tickers !== null && <span>Universe: {lane.tickers === 0 ? 'not fetched yet' : `${lane.tickers.toLocaleString('en-US')} tickers cached`}</span>}
       {facts !== null && (
         <span data-rc="data-date" title={facts.data_as_of ? 'Newest data this board is computed against' : 'This board reads the store and has no single data date'}>
-          Data: {facts.data_as_of ?? 'n/a'}
+          Data: {plainDays(facts.data_as_of ?? 'n/a')}
         </span>
       )}
       {facts?.last_run && <span>Last run: {day(facts.last_run)} {amsterdamTime(Date.parse(facts.last_run))}</span>}

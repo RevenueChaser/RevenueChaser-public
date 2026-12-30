@@ -565,7 +565,9 @@ def test_a_company_that_changed_its_ticker_stands_once_2998(builder):
     builder["breaks"] = {"SLTE": [_brk(Q1, 4.0)]}
     want = {"SLTE", "GONE", "TINY", "TWIN"}
 
-    assert set(engine.load_totals()) == want, "the stale file, read through"
+    # Between a build and its ``sync`` the total, the chart and the breaks go by one list, the last ``sync``'s (#3198).
+    assert set(engine.load_totals()) == want | {"FULC"}, "the stale file, read through"
+    assert set(store.read_ticker("FULC")) == {P1, Q1} and set(store.read_breaks(["FULC"])) == {"FULC"}
     totals, breaks, written = store.sync()
     assert written and set(totals) == want and set(breaks) == {"SLTE", "GONE"}
     assert set(store.stored_totals()["FULC"]) == {P1, Q1}, "the stored copies stay"

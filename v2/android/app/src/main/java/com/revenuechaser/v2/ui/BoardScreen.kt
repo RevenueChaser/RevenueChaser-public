@@ -26,7 +26,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -235,12 +234,13 @@ fun BoardScreen(
                 } else if (side == null && shown.isEmpty()) {
                     item { CardText(kit.noFilterMatch) }
                 } else {
+                    val shares = faceShares(rows)
                     items(rows, key = { it.id + it.muted }) { r ->
                         RcRowCard(
                             r,
                             onList = r.ticker != null && r.ticker in onListSet,
                             onWatch = r.ticker?.let { t -> { watchFor = t } },
-                            shares = kit.faceShares,
+                            shares = shares,
                         ) { open = r.id }
                     }
                 }
@@ -327,8 +327,8 @@ fun RcRowCard(
     r: ScreenRow,
     onList: Boolean = false,
     onWatch: (() -> Unit)? = null,
-    /** Each face figure's share of line 2; null for equal ones. */
-    shares: List<Float>? = null,
+    /** Each face figure's share of line 2, see [faceShares]. */
+    shares: List<Float> = faceShares(listOf(r)),
     onClick: () -> Unit,
 ) {
     val c = LocalRc.current
@@ -347,9 +347,10 @@ fun RcRowCard(
         }
         Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             r.face.forEachIndexed { i, l ->
-                Cell(shares?.getOrNull(i) ?: 1f, if (i == 0) Place.Left else if (i == r.face.lastIndex) Place.Right else Place.Middle) {
+                Cell(shares[i], if (i == 0) Place.Left else if (i == r.face.lastIndex) Place.Right else Place.Middle) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(l.label, color = c.muted, fontSize = 11.sp, maxLines = 1)
+                        // A line too short for both cuts the label, never the figure.
+                        Text(l.label, color = c.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         Spacer(Modifier.width(4.dp))
                         Text(l.value.ifEmpty { DASH }, color = tone(l), fontSize = 13.sp, style = Tabular, maxLines = 1)
                         // #61: a marked figure says why ("2/3"), so the colour does not say it alone.
@@ -449,7 +450,12 @@ fun FundSections(r: ScreenRow, countries: JsonObject?, nowMs: Long) {
         return
     }
     val rail = remember(r, countries) { railFor(r.payload, countries, nowMs) }
-    RAIL_SECTIONS.forEach { title ->
+    // A Turnaround row carries no gates, period or audit at all: a line of "—" sections says nothing there.
+    val empty = if ("gates" in r.payload) emptySet() else setOfNotNull(
+        "Gates", "Period and statements".takeIf { rail.period.isEmpty() }, "Countries".takeIf { rail.countries == null },
+        "Events and audit".takeIf { rail.event == null && rail.audit.isEmpty() }, "Badges".takeIf { rail.badges.isEmpty() },
+    )
+    (RAIL_SECTIONS - empty).forEach { title ->
         SheetTitle(title)
         when (title) {
             "Gates" -> if (rail.gates.isEmpty()) SheetLine(DASH) else rail.gates.forEach { GateBlock(it) }
@@ -461,7 +467,7 @@ fun FundSections(r: ScreenRow, countries: JsonObject?, nowMs: Long) {
                 rail.events.forEach { SheetLine(it) }
             }
             else -> if (rail.badges.isEmpty()) SheetLine(DASH) else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                rail.badges.forEach { b -> if (b == "DISTORTED" || b == "OLD YEAR") Chip(b, c.amber, c.amberSoft) else Chip(b, c.fg, c.card2) }
+                rail.badges.forEach { b -> if (b == "Distorted" || b == "Old year") Chip(b, c.amber, c.amberSoft) else Chip(b, c.fg, c.card2) }
             }
         }
     }
@@ -500,9 +506,9 @@ internal fun GateBlock(g: GateView) {
         Text(g.name, color = c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.width(8.dp))
         when (g.verdict) {
-            "PASS" -> Chip(g.verdict, c.pos, c.posSoft)
-            "FAIL" -> Chip(g.verdict, c.neg, c.negSoft)
-            else -> Chip(g.verdict, c.amber, c.amberSoft)
+            "PASS" -> Chip(codeWord(g.verdict), c.pos, c.posSoft)
+            "FAIL" -> Chip(codeWord(g.verdict), c.neg, c.negSoft)
+            else -> Chip(codeWord(g.verdict), c.amber, c.amberSoft)
         }
         Spacer(Modifier.width(8.dp))
         Text(g.head, color = c.muted, fontSize = 12.sp, style = Tabular, maxLines = 1, overflow = TextOverflow.Ellipsis)

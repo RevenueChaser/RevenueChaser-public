@@ -179,6 +179,21 @@ _FAMILY = re.compile(r"\band (?:its|their|other)? ?(?:affiliate|subsidiar|relate
 _FIGURE = re.compile(r"\d+(?:[.,]\d+)?")
 
 
+_MANY_CUSTOMERS = re.compile(r"^(?!one of\b).*\b(?:customers|clients)\b|^(?!one of\b).*\b(?:top|largest)\b.*\b(?:partners|distributors|wholesalers|retailers)\b", re.I)
+
+
+def _one_family(party: str) -> bool:
+    """One customer with its own companies ("Amazon Inc. and its affiliated entities"); not two customers with theirs (TRIP:
+    "Booking (and its subsidiaries) and Expedia (and its subsidiaries)", 21% together), nor a group with theirs. A list after
+    "including" is of its own companies."""
+    m = _FAMILY.search(party)
+    if m is None or _MANY_CUSTOMERS.search(party[:m.start()]):
+        return False
+    own = re.sub(rf",?\s*{_FAMILY.pattern}\w*", "", re.split(r"\bincluding\b", party, flags=re.I)[0], flags=re.I)
+    return not re.search(r"\band\b|[,;](?!\s*(?:inc|ltd|limited|llc|llp|lp|corp|corporation|co|na|nv|sa|se|ag|plc|gmbh)\b)\s*\w",
+                         own.replace(".", ""), re.I)
+
+
 def _near(a: float, b: float) -> bool:
     return abs(a - b) <= NEAR
 
@@ -272,8 +287,7 @@ def _stated(statements: list[dict], year_end: date | None, whole: list[dict]) ->
         if m is None:
             continue
         share, figure, year = float(m[0].replace(",", ".")) / 100, re.escape(m[0]), _year(s)
-        # "Amazon Inc. and its affiliated entities" is Amazon.
-        one = s.get("party_is") == ONE or (s.get("party_is") == "several together" and _FAMILY.search(party))
+        one = s.get("party_is") == ONE or (s.get("party_is") == "several together" and _one_family(party))
         if not one or not 0 < share <= 1 or s.get("period") == "part of a year" or no_party(party, share):
             continue
         if s.get("of") == PART:

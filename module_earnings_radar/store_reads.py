@@ -44,7 +44,7 @@ from datetime import date, timedelta
 from revenuechaser.core import calendar, fundamentals_layer, ownership, spine_reads
 from revenuechaser.core.rotation_reference import MACRO_SERIES
 from revenuechaser.module_earnings_radar import financials, results
-from revenuechaser.rcdata import read
+from revenuechaser.rcdata import call_quarter, read
 from revenuechaser.rcdata.needs.catalog import FromCatalog
 
 from .rules import transcript_split
@@ -675,8 +675,10 @@ def transcript_halves(tickers) -> tuple[dict[str, dict], dict]:
 
     **The stored call must be the company's last reported quarter, checked here** (#1872; avo, 7 Dec 2026 11:00
     Amsterdam: "dogru quarteri sectigimizden nasil emin oluyoruz ?"). ``fiscal_calendar`` holds Alpha Vantage's own
-    label of that quarter (``latest_label``, from its ``EARNINGS`` answer). A stored call under another label is not
-    served -- it is an older call, or a fetch under a wrong label (the 20 of 56 of #1870) -- and the note counts it.
+    label of that quarter (``latest_label``, from its ``EARNINGS`` answer). A stored call under another label is served
+    only when the company's own words show it to be that quarter's (``rcdata/call_quarter.py``: Alpha Vantage has an
+    old year end for ARQ, whose call of September 2026 stands as ``2026Q3`` beside a ``2026Q4``, #3315). Any other is
+    an older call, or a fetch under a wrong label (the 20 of 56 of #1870), and the note counts it.
     A company with no ``fiscal_calendar`` row yet is served unchecked and counted as such. The call before it
     (``previous_label``), when stored, comes along as ``prev`` (its own halves) for the quarter-on-quarter figures.
 
@@ -708,11 +710,12 @@ def transcript_halves(tickers) -> tuple[dict[str, dict], dict]:
     except Exception as exc:                                  # noqa: BLE001 - no calendar: served unchecked
         logger.warning("fiscal calendar read failed: %s", exc)
         cal = {}
+    renamed = _under_their_own_name(turns, quarters, cal)
     out: dict[str, dict] = {}
     no_analyst = wrong = unchecked = 0
     for ticker, rows_of in turns.items():
         latest = str((cal.get(ticker) or {}).get("latest_label") or "")
-        if latest and quarters.get(ticker) != latest:
+        if latest and quarters.get(ticker) != latest and ticker not in renamed:
             wrong += 1                                        # not the last reported quarter's call
             continue
         unchecked += 0 if latest else 1
@@ -722,7 +725,8 @@ def transcript_halves(tickers) -> tuple[dict[str, dict], dict]:
         if halves["qa"] is None:
             no_analyst += 1
         out[ticker] = {**halves, "quarter": quarters.get(ticker, ""), "checked": bool(latest)}
-    _previous(out, cal)
+    # The calendar's name of the quarter before can be this very call's (ARQ), so a renamed one goes without.
+    _previous(out, {t: c for t, c in cal.items() if t not in renamed})
     if not out:
         return {}, _missing("the earnings call transcripts", None,
                             f"{wrong} not the last reported quarter" if wrong else None,
@@ -734,6 +738,21 @@ def transcript_halves(tickers) -> tuple[dict[str, dict], dict]:
                           + (f"; {unchecked} not checked (no fiscal calendar yet)" if unchecked else ""),
                  "source": TRANSCRIPT_SOURCE,
                  "status": status}
+
+
+def _under_their_own_name(turns: dict[str, list[dict]], quarters: dict[str, str], cal: dict[str, dict]) -> set[str]:
+    """The names whose stored call has another label than the calendar's newest quarter and is that quarter's all the
+    same, by the company's own words (``call_quarter.calendar_label``)."""
+    other = {t: cal[t] for t in turns if (cal.get(t) or {}).get("latest_label") not in (None, "", quarters.get(t))}
+    if not other:
+        return set()
+    try:
+        releases = {str(r.get("cik")).lstrip("0"): r for r in read.form_release([c["cik"] for c in other.values() if c.get("cik")])}
+    except Exception as exc:                                  # noqa: BLE001 - no release: the stored label stands
+        logger.warning("press release read failed: %s", exc)
+        releases = {}
+    return {t for t, c in other.items()
+            if call_quarter.calendar_label(quarters[t], c, turns[t], releases.get(str(c.get("cik")).lstrip("0"))) == c["latest_label"]}
 
 
 def _halves(rows_of: list[dict]) -> dict | None:

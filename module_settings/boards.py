@@ -186,6 +186,7 @@ def llm_writers_card() -> dict:
         "board": llm_jobs.BOARD,
         "jobs": jobs,
         "paid": [j["label"] for j in jobs if j["paid"]],
+        "paid_backups": [j["label"] for j in jobs if j["backup_paid"]],
     }
 
 

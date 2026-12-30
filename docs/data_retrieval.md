@@ -143,7 +143,9 @@ button silently degrades to a plain iframe reload.
 `GET /api/company/v2?ticker=` (`app/company.py`, #1238 step 10) gives v2's ticker page one company's stored facts: its
 spine row, its returns and closes from the prices store, and its entry on nine boards, each cut from the envelope and
 parts the board's last run wrote, or read live as that board's own v2 route does (Earnings Radar's written page, LEAPS: only the figures its card sums), and
-the newest month of the analyst rating counts (`recommendation_trend`, #1856; no trend). It
+the newest month of the analyst rating counts (`recommendation_trend`, #1856; no trend), and the insiders' own trades of the
+last 12 months (`insider_transactions`, Form 4, #3259; one row per insider, day and kind of trade; the whole
+company's, by the issuer's CIK, whichever share class the store named). It
 is a pure read: no job, no provider call, no file. A card's `state` is `data`, `absent` (the board has data, not of this
 company), `no_file` (the board has written nothing yet) or `unread` (it could not be read now; `words` says why). The last
 eight answers are kept while no store or board file changes; `?refresh=1` reads again.
@@ -282,12 +284,17 @@ know its datasets until its due step has run, so it takes them in the drain rath
 - **`POST /api/build/automation-ds/<dataset>`** `{"mode": "off|raw|parquet|full"}`: what the hourly pass queues on its
   own for that dataset (`ops.dataset_automation`; no row is `off`); 400 for an unknown dataset or mode. The file-level
   `/api/build/automation/<kind>` is gone (avo, 10 Nov 2026).
-- **`GET /api/idle`** (loopback, no header): `{idle, reasons}` from `app/jobs.py` `idle()`. It is false while a
+- **`GET /api/idle`** (loopback, no header): `{idle, reasons, beside}` from `app/jobs.py` `idle()`. It is false while a
   dashboard job is queued or running, while any `core/job_lock` name is held by any process, or while another
   process's live `.rc-proc-<pid>` marker sits in the store dir or the market dir (F8 A). The deploy gate reads
-  it. A scheduled board Fetch and the daily number check ask it too, but do not wait for a lock that writes no store
-  (an SEC reads round, a fetch-only run; `scripts/board_fetch.py` `_in_the_way`, #3138). Relatedness, News reading and
-  News sentiment still wait for an SEC reads round, the Earnings Radar's daily record for every lock, and the number check for the two fetch-only runs whose Parquet it reads.
+  it. A running SEC reader (`sec/reads`, hours to days of EVREN) writes no store and does not make it false; `beside` names
+  it, and a deploy stops it first with `POST /api/build/schedule/sec/reads/pause`: it finishes the request it is on, stores
+  what it has read and ends (`resume` lets the next run start). A paused dataset also refuses a recheck with `--apply`. A scheduled board Fetch and the daily number check ask it too, but do not wait for a lock that writes no store
+  (an SEC reads round, a fetch-only run; `app/jobs.py` `in_the_way`, #3138), and neither does a Fetch pressed in v2.
+  Relatedness still waits for an SEC reads round. News reading and News sentiment take a turn at EVREN instead (the lock
+  `evren_turn`): the reader holds it for one request at a time, gives it away between two requests and while a full EVREN is
+  waited out, and stands still while a News job asks EVREN (the job itself holds `evren_news`, whoever started it). Before it plans a
+  question, and before each company whichever writer reads it, a fetch-only reader also waits while another process writes a store (#3380). The Earnings Radar's daily record waits for every lock but the reader's, and the number check for the two fetch-only runs whose Parquet it reads.
 - **`GET /api/column-fill`** (#2910): `{ok, empty: [{board, name, column, label, kind, since, issue?}]}`, the shown
   columns that stand empty on the boards `app/column_fill.py` counts. Earnings Radar, Fundamentals, Swing Potential,
   Asymmetric Growth, Lifecycle, Chart Setups, SEC 13F, Relatedness, Value Chain and Co-movement are counted after each job that writes
@@ -304,6 +311,14 @@ know its datasets until its due step has run, so it takes them in the drain rath
   the last five the names are those of the last day that judged. It reads the
   served files and the boards' written pages, repairs nothing, and writes only this result, into the ops store. A repair of a
   wrong number adds its check as one reader and one row of `TRUTHS`. home-server's Grafana Home reads the route.
+
+- **`GET /api/source-test`** (#3290): `{ok, ran, kinds: [{key, name, rule, unit, state, share, compared, tested, why, says, candidates,
+  sources: [{name, role, rhythm, note, reference, has, of, compared, share, closest}]}]}`, how often two providers of the same
+  kind of data give the same answer. `app/source_test/checks.py` (`python -m revenuechaser.app.source_test`; no timer yet)
+  compares their stored bytes, asks no provider and writes only this result, into the ops store (which also counts its table reads, as for every reader). Counts and shares only: no
+  ticker and no provider value. `state` is `agree` from 95 %, `look` from 80 %, `differ` below, `one feed` where the two repeat each other (no check), or `not tested`; `says` holds the sentences on why they differ; `why` says
+  what stopped the last run, whose earlier result then stands, but an `agree` that the run could not repeat reads `not tested` (a run skipped for a busy store keeps it).
+  A kind's `share`, `compared` and `tested` are those of its source that is furthest apart. v2's Settings, Data sources shows it.
 
 ### The needs routes (#290, renamed in #329)
 

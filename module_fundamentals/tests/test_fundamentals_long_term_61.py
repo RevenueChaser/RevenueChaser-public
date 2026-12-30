@@ -162,7 +162,7 @@ def test_a_payload_stored_before_the_list_draws_no_key():
 # ── the frozen list ──────────────────────────────────────────────────────────
 
 def test_the_long_term_model_version_is_golden_and_moves_with_a_saved_setting():
-    assert freeze.long_term_model_version({}) == "1+f63516e0"        # a changed number or board version: bump and update
+    assert freeze.long_term_model_version({}) == "1+09c8c9de"        # a changed number or board version: bump and update
     assert freeze.long_term_model_version({"RO40_MIN": 30.0}) != freeze.long_term_model_version({})
 
 

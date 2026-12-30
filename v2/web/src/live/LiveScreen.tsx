@@ -15,7 +15,7 @@ import { startBars, type Bars } from './bars';
 import { byMove, changeOf, changeSpan, useCloses, type Close } from './closes';
 import { FlowPanel } from './FlowPanel';
 import { IndicatorMenu } from './IndicatorMenu';
-import { clean, keepChoice, loadRegistry, query, startChoice, type Choice, type Registry } from './indicators';
+import { clean, keepChoice, loadRegistry, query, sizeName, startChoice, type Choice, type Registry } from './indicators';
 import { QuoteStore, startStream, useFeed, useQuote, type Feed } from './quotes';
 import './live.css';
 
@@ -160,7 +160,7 @@ function ChartPane({ store, sym, feed, nowMs, open, size, onSize, flow, onFlow, 
       title={sym}
       scope={`${tf} min`}
       description={`The opened ticker's trades, ${tf === 1 ? 'minute by minute' : `${tf} minutes a candle`}, as IBKR streams them.`}
-      honestScope="Regular hours of the last two trading days; up to four tickers are charted at once."
+      honestScope="Regular hours only; up to four tickers are charted at once."
       segmented={{ label: 'Chart size', options: ['Compact', 'Expanded'], selected: size, onSelect: (s) => onSize(s as keyof typeof CHART_PX) }}
       footer={{ source: 'IBKR', asof: bars === null ? null : new Date(bars.ts * 1000).toISOString(), nowMs, build: 'live, unsettled' }}
     >
@@ -171,7 +171,7 @@ function ChartPane({ store, sym, feed, nowMs, open, size, onSize, flow, onFlow, 
       </p>
       {registry !== null && (
         <div className="rc-live-tools">
-          <SegmentedControl label="Bar size" options={registry.sizes.map((m) => `${m}m`)} selected={`${choice.tf}m`} onSelect={(m) => onChoice({ ...choice, tf: parseInt(m, 10) })} />
+          <SegmentedControl label="Bar size" options={registry.sizes.map(sizeName)} selected={sizeName(choice.tf)} onSelect={(name) => onChoice({ ...choice, tf: registry.sizes.find((m) => sizeName(m) === name)! })} />
           <button type="button" className="rc-button" aria-expanded={menu} onClick={onMenu}>
             Indicators{choice.ind.length > 0 && ` ${choice.ind.length}`}
           </button>

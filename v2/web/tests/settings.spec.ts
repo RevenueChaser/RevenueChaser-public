@@ -43,12 +43,12 @@ test('the tabs: Database, Fetch/Health, Logs, Appearance and formats on the top 
   await page.goto('/?view=settings');
 
   const rows = page.locator('[data-rc="board-tabs"] button');
-  await expect(rows).toHaveText(['Database', 'Fetch/Health', 'Logs', 'Appearance', 'Currency and number format']);
+  await expect(rows).toHaveText(['Database', 'Data sources', 'Fetch/Health', 'Logs', 'Appearance', 'Currency and number format']);
   // Settings has no toolbar: its row of buttons is the tabs, on one line (VD1)
   const tops = await rows.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().top));
   expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(0.5);
   // a first visit opens the Grafana frame
-  await expect(rows.nth(1)).toHaveAttribute('aria-current', 'page');
+  await expect(rows.nth(2)).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('[data-rc="grafana-rc"] iframe')).toBeVisible();
 
   await rows.nth(0).click();
@@ -56,11 +56,11 @@ test('the tabs: Database, Fetch/Health, Logs, Appearance and formats on the top 
   await expect(page.locator('[data-rc="settings-lookup"]')).toBeVisible();
 
   // Logs frames Grafana's Logs RC group, not the Jobs one (#2190)
-  await rows.nth(2).click();
+  await rows.nth(3).click();
   await expect(page.locator('[data-rc="grafana-rc-logs"] iframe')).toHaveAttribute('src', /:3000\/d\/logs\/logs\?theme=\w+&part=rc&kiosk$/);
   await expect(page.locator('[data-rc="grafana-rc"]')).toHaveCount(0);
 
-  await rows.nth(3).click();
+  await rows.nth(4).click();
   await expect(page.locator('[data-rc="theme-switch"]')).toBeVisible();
 
   await page.goto('/?view=settings&page=formats');
@@ -119,7 +119,7 @@ test('ticker lookup: the served files for a name, an unknown name, and a dashboa
   await expect(input).toHaveValue('AAPL — Apple Inc.');
   await expect(box.locator('.rc-lookup-group').first()).toContainText('Prices and shares');
   await expect(box).toContainText('shares_outstanding_history'); // a name is written whole, never cut
-  await expect(box).toContainText('2500 rows · 2016-01-04 → 2026-12-04');
+  await expect(box).toContainText('2500 rows · 4 Jan 2016 → 4 Dec 2026');
   await expect(box).toContainText('Apple Inc.');
   await expect(box).toContainText('nothing stored · 2 tables asked');
   expect(await answer.evaluate((el) => el.clientHeight <= el.scrollHeight)).toBe(true); // grows with its answer, no empty space below
@@ -191,7 +191,7 @@ test('data flow: the v1 diagram, drawn lines, a press lights its lines and ▸ o
   expect(await paint('[data-node="src:Prices|Tiingo"] rect.sbox', 'fill')).toBe('rgb(111, 123, 50)');
   expect(await paint('[data-node="file:prices.duckdb"] rect.box', 'stroke')).toBe('rgb(47, 111, 176)');
   expect(await paint('.flow-hb[data-file="prices.duckdb"] rect', 'fill')).toBe('rgb(26, 127, 55)');
-  await expect(flow.locator('svg text.fh')).toHaveText(['Source', 'SSD file · ▸ opens its tables', 'Board that reads it', 'Board file · what it writes']);
+  await expect(flow.locator('svg text.fh')).toHaveText(['Source', 'SSD file · ▸ opens its tables', 'Board that reads it', 'Board file it writes']);
   await expect(flow.locator('path.flow-edge')).toHaveCount(6); // 2 source, 2 board, 1 own, 1 read (dashed)
   await expect(flow.locator('path.flow-edge.read')).toHaveAttribute('stroke-dasharray', '3 4');
   await expect(flow.locator('.flow-hb[data-file="prices.duckdb"]')).toContainText('1/1');
@@ -275,20 +275,49 @@ test('data flow: a dashboard that is building and does not answer reads "Upstrea
   await expect(flow.locator('[data-rc="notice"]')).toContainText('Upstream down: dashboard');
 });
 
-test('LLM writers: one row a job, and the paid ones named above the table', async ({ page }) => {
-  const jobs = [
-    { job: 'profiles', label: 'Company profiles', where: 'Value Chain', provider: 'evren', model: 'evren-deepseek-v4.1-flash', paid: false },
-    { job: 'notes', label: 'Filing notes', where: 'SEC 13F', provider: 'deepseek', model: 'deepseek-chat', paid: true },
+test('LLM writers: one row a job with its main and backup model, and a paid backup asks first', async ({ page }) => {
+  const writers = [
+    { provider: 'evren', label: 'EVREN (no fee)', models: ['evren-deepseek-v4.1-flash', 'evren-deepseek-v4.1-flash-nothink'], paid: false, available: true, missing: null, selectable: true },
+    { provider: 'deepseek', label: 'DeepSeek API (paid, off-peak)', models: ['deepseek-v4-flash', 'deepseek-v4-flash-think'], paid: true, available: true, missing: null, selectable: true },
   ];
+  const job = (id: string, label: string, more: object) => ({
+    job: id, label, where: 'Value Chain', provider: 'evren', model: 'evren-deepseek-v4.1-flash', paid: false, writers, writer_key: `${id}_WRITER`, model_key: `${id}_MODEL`,
+    backup_provider: 'none', backup_model: 'none', backup_paid: false, ...more,
+  });
+  const jobs = [
+    job('PROFILES', 'Company profiles', { backup_writers: [], no_backup: 'written by the SEC job' }),
+    job('NEWS', 'News · headline sentiment', { backup_writers: ['evren', 'deepseek'], backup_writer_key: 'NEWS_BACKUP_WRITER', backup_model_key: 'NEWS_BACKUP_MODEL', no_backup: '' }),
+  ];
+  const sent: unknown[] = [];
   await page.route('**/api/v1/proxy/api/settings/llm-writers', (route) => route.fulfill({ json: { ok: true, jobs } }));
+  await page.route('**/api/v1/proxy/api/settings/llm-writers/save', (route) => {
+    sent.push(route.request().postDataJSON());
+    return sent.length === 1
+      ? route.fulfill({ status: 400, json: { ok: false, errors: ['confirm the paid writer first: x'], paid: 'News may use DeepSeek API' } })
+      : route.fulfill({ json: { ok: true, jobs: [jobs[0], { ...jobs[1], backup_provider: 'deepseek', backup_model: 'deepseek-v4-flash', backup_paid: true }] } });
+  });
   await page.setViewportSize({ width: 1187, height: 900 });
   await page.goto('/?view=settings&page=data');
   const box = page.locator('[data-rc="settings-llm"]');
   await expect(box.getByRole('table')).toContainText('Company profiles');
   await expect(box.getByRole('table')).toContainText('evren-deepseek-v4.1-flash');
-  await expect(box.getByRole('table')).toContainText('paid · off-peak');
-  await expect(box.locator('[data-rc="chip"]')).toContainText('1 on a paid writer');
-  await expect(box.locator('[data-rc="chip"]')).toContainText('Filing notes');
+  await expect(box.getByRole('table')).toContainText('none · written by the SEC job');
+  await expect(box.getByLabel('Company profiles: backup provider')).toHaveCount(0);
+
+  const feeX = async () => (await box.getByRole('columnheader', { name: 'Fee' }).boundingBox())!.x;
+  const before = await feeX();
+  await box.getByLabel('News · headline sentiment: backup provider').selectOption('deepseek');
+  await expect(box.getByLabel('News · headline sentiment: backup model')).toHaveValue('deepseek-v4-flash');
+  await expect(box.getByRole('table')).toContainText('backup paid · off-peak');
+  expect(Math.abs((await feeX()) - before)).toBeLessThan(1); // the backup's model menu moves no column
+  await box.locator('[data-rc="llm-save-press"]').click();
+  await expect(page.getByRole('dialog')).toContainText('News may use DeepSeek API');
+  await page.locator('[data-rc="llm-confirm-paid"]').click();
+  await expect(box.locator('[data-rc="llm-note"]')).toContainText('Saved');
+  const changes = { NEWS_BACKUP_WRITER: 'deepseek', NEWS_BACKUP_MODEL: 'deepseek-v4-flash' };
+  expect(sent).toEqual([{ changes, confirm_paid: false }, { changes, confirm_paid: true }]);
+  const wide = box.getByRole('table');
+  expect(await wide.evaluate((x) => x.scrollWidth <= x.clientWidth)).toBe(true);
 
   // on a phone the table stacks, one labelled line a value: it never scrolls sideways
   await page.setViewportSize({ width: 412, height: 900 });

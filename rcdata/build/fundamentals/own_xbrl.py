@@ -11,8 +11,6 @@ report. Measured against the SEC's quarterly data set: 7,031 of 7,032 values equ
 Only a 20-F. A 10-K reaches companyfacts within days, and one that stays out is a joint report (#2743); a 40-F keeps
 its statements in an exhibit that is not stored. Skipped whole, with the reason in the sidecar:
 
-- a report in a currency of ``HYPERINFLATION``: it restates earlier years to today's purchasing power, and those would
-  be converted at the old year's rate;
 - a report that repeats a served money figure at a thousandth (or a thousand times) of what the SEC holds for it: the
   company typed a wrong scale (GRFS, 316,000 for 318.2 million), and its new year cannot be trusted. A wrong scale on
   the new year alone is not seen. ``facts.IFRS_FINANCING`` in a wrong scale costs only itself, where another
@@ -30,7 +28,6 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -40,13 +37,10 @@ from . import common, facts, filings, ixbrl
 
 SIDECAR = "own_xbrl.json"
 FORM = "20-F"
-HYPERINFLATION = frozenset({"ARS", "TRY"})
 #: Companies whose new report waits, and why (measured 26 and 27 Dec 2026 on every company with a missing 20-F).
-#: MindWalk, Bioceres, Moolec and Australian Oilseeds restated a year they reported by quarters, so a quarter would be
-#: the new year less the old nine months. Amber International, IONEER, Akanda and INTERCURE would lose right older values.
+#: Akanda would lose right older values.
 #: shortcut: a list, not a rule; each issue removes its own, with a higher ``EXTRACT_VERSION`` so they are typed again.
-LEFT_OUT = {**dict.fromkeys(("1715925", "1769484", "1937737", "1959994"), "mixed quarters (#2973)"),
-            **dict.fromkeys(("1697818", "1896084", "1888014", "1857030"), "older values would go (#3141)")}
+LEFT_OUT = {"1888014": "older values would go (#2981)"}
 #: The us-gaap tag of the minority owners' part of the profit (``sec_edgar._net_income`` takes it out of the group's).
 _MINORITY = frozenset({sec_edgar._MINORITY_PART})
 #: The tags the served fields are read from, per taxonomy; the last three make a bank's top line (``facts``).
@@ -266,13 +260,10 @@ def merge(body: dict, cik: str, held: set[str]) -> dict:
         if _wrong_scale(body, note) and any(value and value == _secs(body, key) for key, value in found.items()
                                             if key not in note and key[1] in SERVED[key[0]] and _money(key[2])):
             found = {key: value for key, value in found.items() if key not in note}
-        currencies = Counter(cur for key in found if (cur := _money(key[2])))
         if filed.get(accn) is None:
             done["skipped"][accn] = "not on the filing list"
-        elif not currencies:
+        elif not any(_money(key[2]) for key in found):
             done["skipped"][accn] = "no tagged figure"
-        elif currencies.most_common(1)[0][0] in HYPERINFLATION:
-            done["skipped"][accn] = "hyperinflation"
         elif wrong := _wrong_scale(body, found):
             done["skipped"][accn] = f"scale: {wrong}"
         elif lost := _lost(body, unread):
