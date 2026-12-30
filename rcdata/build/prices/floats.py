@@ -40,8 +40,8 @@ from . import KIND, scope, sec_ticker, stage
 YAHOO = "yfinance/float"
 TV = "tradingview/float"
 TV_URL = "https://scanner.tradingview.com/america/scan"
-TV_COLUMNS = ("name", "float_shares_outstanding", "total_shares_outstanding", "exchange", "type",
-              "earnings_per_share_forecast_next_fq", "earnings_release_next_date", "fiscal_period_end_fq", "fundamental_currency_code")
+TV_COLUMNS = ("name", "float_shares_outstanding", "total_shares_outstanding", "exchange", "type")
+TV_ESTIMATE_COLUMNS = ("earnings_per_share_forecast_next_fq", "earnings_release_next_date", "fiscal_period_end_fq", "fundamental_currency_code")
 TV_RANGE = 25_000                 # every US listing in one answer (20,390 rows on 23 Nov 2026)
 BATCH = 50
 FIELDS = ("floatShares", "sharesOutstanding", "impliedSharesOutstanding", "quoteType", "currency", "exchange")
@@ -267,7 +267,10 @@ class YahooFloat:
 
 def _utc_day(stamp) -> date | None:
     """The day of TradingView's epoch seconds, which are UTC."""
-    return datetime.fromtimestamp(stamp, timezone.utc).date() if stamp else None
+    try:
+        return datetime.fromtimestamp(stamp, timezone.utc).date() if stamp else None
+    except (TypeError, ValueError, OverflowError, OSError):     # a check's column must not fail the float's run
+        return None
 
 
 class TradingViewFloat:
@@ -308,11 +311,17 @@ class TradingViewFloat:
         if not names:
             raise _nothing_to_ask(ctx)
         body = {"markets": ["america"], "symbols": {"query": {"types": []}, "tickers": []},
-                "options": {"lang": "en"}, "columns": list(TV_COLUMNS), "range": [0, TV_RANGE]}
-        answer = base.http_post(ctx, "tradingview", TV_URL, json=body).json()
+                "options": {"lang": "en"}, "columns": [*TV_COLUMNS, *TV_ESTIMATE_COLUMNS], "range": [0, TV_RANGE]}
+        try:
+            answer = base.http_post(ctx, "tradingview", TV_URL, json=body).json()
+        except base.SourceError as exc:
+            if exc.status != 400:
+                raise
+            ctx.notes.append("tradingview refused the estimate columns: the float was asked without them")
+            answer = base.http_post(ctx, "tradingview", TV_URL, json={**body, "columns": list(TV_COLUMNS)}).json()
         rows = {}
         for item in answer.get("data") or []:
-            d = dict(zip(TV_COLUMNS, item.get("d") or []))
+            d = dict(zip((*TV_COLUMNS, *TV_ESTIMATE_COLUMNS), item.get("d") or []))
             t = sec_ticker(d.get("name") or "")
             if t not in names or (t in rows and d.get("exchange") == "OTC"):
                 continue

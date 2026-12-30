@@ -433,6 +433,21 @@ def test_tradingviews_next_quarter_estimate_is_typed_beside_the_float(http_mock)
     assert ctx.calls["tradingview"][0] == 1
 
 
+def test_an_estimate_column_tradingview_refuses_does_not_lose_the_float(http_mock):
+    def answer(request):
+        columns = json.loads(request.content)["columns"]
+        if len(columns) > len(floats.TV_COLUMNS):
+            return 400, b"unknown field", {}
+        return 200, json.dumps({"data": [_tv_row("NASDAQ:AAPL", "AAPL", 14.0, 15.0)]}).encode(), {}
+    http_mock.add("/america/scan", answer)
+    ctx = _ctx(floats.TV)
+    out = floats.TV_FLOAT.to_parquet_all(ctx, floats.TV_FLOAT.fetch(ctx, TUE))
+    assert [r["float_shares"] for p in out for r in stage.read_rows(p)] == [14.0]
+    assert any("refused the estimate columns" in n for n in ctx.notes)
+    assert not (base.parquet_root() / "tradingview" / "estimates").exists()
+    assert floats._utc_day("2027-02-04") is None and floats._utc_day(1801742400000) is None
+
+
 def test_tradingview_float_failed_or_empty_answer_stores_nothing(http_mock):
     http_mock.add("/america/scan", b"down", status=500)
     ctx = _ctx(floats.TV)

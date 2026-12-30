@@ -117,11 +117,12 @@ def test_an_independent_source_beside_one_feed_decides(monkeypatch):
 def test_tradingviews_estimate_is_of_the_quarter_after_the_one_it_names():
     estimates()
     columns = "ticker TEXT, cik TEXT, eps_estimate DOUBLE, currency TEXT, last_period_end DATE, source_as_of DATE"
-    before, two = QUARTER - timedelta(days=91), QUARTER - timedelta(days=182)
-    parquet(f"tradingview/estimates/date={TODAY}/part-0.parquet", columns, [
-        ["ZQA", None, 1.25, "USD", before, TODAY], ["ZQB", None, 0.50, "USD", two, TODAY],            # four cents off; another quarter
-        ["ZQC", None, 2.00, "CAD", before, TODAY]])                                                  # not in dollars
-    assert checks._read(KIND["eps_estimates"])["TradingView"] == {"has": 2, "of": 5, "compared": 1, "same": 0}
+    before, two, yesterday = QUARTER - timedelta(days=91), QUARTER - timedelta(days=182), TODAY - timedelta(days=1)
+    parquet(f"tradingview/estimates/date={yesterday}/part-0.parquet", columns, [
+        ["ZQA", None, 9.99, "USD", before, yesterday], ["ZQB", None, 0.50, "USD", two, yesterday],            # older; another quarter
+        ["ZQC", None, 2.00, "CAD", before, yesterday]])                                                  # not in dollars
+    parquet(f"tradingview/estimates/date={TODAY}/part-0.parquet", columns, [["ZQA", None, 1.21, "USD", before, TODAY]])   # one name asked by hand
+    assert checks._read(KIND["eps_estimates"])["TradingView"] == {"has": 2, "of": 5, "compared": 1, "same": 1}
 
 
 def test_the_calendar_is_judged_by_the_snapshot_from_before_the_release():

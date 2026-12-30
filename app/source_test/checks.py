@@ -118,7 +118,7 @@ def _estimates(con) -> dict:
     so its estimate is of the one that ends 60 to 120 days later; in dollars only. ``equal``: to four decimals, with the same
     number of analysts, which two feeds of their own would not be. A round takes days, so each company's newest answer counts."""
     of = _companies(con)
-    con.execute(f"""CREATE TEMP TABLE av AS SELECT i.cik, a.period_end, a.eps_estimate_average AS v, a.eps_estimate_analyst_count AS n, a.as_of
+    con.execute(f"""CREATE TEMP TABLE av AS SELECT i.cik, ticker, a.period_end, a.eps_estimate_average AS v, a.eps_estimate_analyst_count AS n, a.as_of
         FROM (SELECT * FROM {_parquet('alphavantage/earnings_estimates/day=*/*.parquet')} WHERE as_of > current_date - {ROUND_DAYS}
               QUALIFY dense_rank() OVER (PARTITION BY ticker ORDER BY as_of DESC) = 1) a JOIN ids i USING (ticker)
         WHERE a.horizon = 'fiscal quarter' AND a.eps_estimate_average IS NOT NULL AND a.period_end > current_date - 100""")
@@ -127,7 +127,7 @@ def _estimates(con) -> dict:
             FROM {_parquet('yfinance/estimates/date=*/*.parquet')} WHERE period = '0q' AND source_as_of > current_date - {ROUND_DAYS}
             QUALIFY row_number() OVER (PARTITION BY cik ORDER BY source_as_of DESC, fetched_at DESC) = 1)
         WHERE v IS NOT NULL AND cik IN (SELECT cik FROM ids)""")
-    con.execute("""CREATE TEMP TABLE pair AS SELECT cik, ya.ends, av.v AS x, ya.v AS y, av.n = ya.n AS analysts FROM ya JOIN av USING (cik)
+    con.execute("""CREATE TEMP TABLE pair AS SELECT cik, av.ticker, ya.ends, av.v AS x, ya.v AS y, av.n = ya.n AS analysts FROM ya JOIN av USING (cik)
         WHERE abs(date_diff('day', av.period_end, ya.ends)) <= 15
         QUALIFY row_number() OVER (PARTITION BY cik ORDER BY abs(date_diff('day', av.period_end, ya.ends)), av.as_of DESC, av.v) = 1""")
     found = {"Alpha Vantage": {"has": _count(con, "SELECT count(DISTINCT cik) FROM av"), "of": of},
@@ -135,13 +135,14 @@ def _estimates(con) -> dict:
                        **_pairs(con, "SELECT count(*), count(*) FILTER (WHERE round(abs(x - y), 6) <= 0.01) FROM pair"),
                        "equal": _count(con, "SELECT count(*) FROM pair WHERE abs(x - y) <= 0.0001 AND analysts")}}
     try:
-        newest = _newest("tradingview/estimates")
+        kept = _parquet("tradingview/estimates/date=*/*.parquet")
     except NoInput:                                     # the first day it is fetched makes the folder
         return found
-    con.execute(f"""CREATE TEMP TABLE tv AS SELECT i.cik, t.eps_estimate AS v, t.last_period_end AS last FROM {newest} t JOIN ids i USING (ticker)
-        WHERE t.currency = 'USD' AND t.source_as_of > current_date - {ROUND_DAYS} QUALIFY row_number() OVER (PARTITION BY i.cik ORDER BY ticker) = 1""")
-    return {**found, "TradingView": {"has": _count(con, "SELECT count(*) FROM tv"), "of": of, **_pairs(con, """
-        SELECT count(*), count(*) FILTER (WHERE round(abs(x - v), 6) <= 0.01) FROM pair JOIN tv USING (cik)
+    con.execute(f"""CREATE TEMP TABLE tv AS SELECT i.cik, ticker, t.eps_estimate AS v, t.last_period_end AS last FROM (
+            SELECT * FROM {kept} WHERE source_as_of > current_date - {ROUND_DAYS}
+            QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY source_as_of DESC) = 1) t JOIN ids i USING (ticker) WHERE t.currency = 'USD'""")
+    return {**found, "TradingView": {"has": _count(con, "SELECT count(DISTINCT cik) FROM tv"), "of": of, **_pairs(con, """
+        SELECT count(*), count(*) FILTER (WHERE round(abs(x - v), 6) <= 0.01) FROM pair JOIN tv USING (cik, ticker)
         WHERE date_diff('day', last, ends) BETWEEN 60 AND 120""")}}
 
 
