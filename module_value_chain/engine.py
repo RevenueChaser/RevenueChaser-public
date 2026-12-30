@@ -380,9 +380,9 @@ def fetch_corpus(tickers: list[str] | None = None, no_fetch: bool = False,
 _COMPUSTAT = "wrds/segments"
 #: ``(filer, ticker)`` where the customer's name means another company than the listed one (#3198): the Petco that charters
 #: TEN's tankers is not the pet shop. Compustat's row goes; the filing's own name for the customer stays, without a ticker.
-#: ``(filer, US_GOVERNMENT)`` where Compustat's government row is every government the filing speaks of: CLNE's 23% is of
-#: "various government bodies" (#3359).
-_NOT_THE_CUSTOMER = frozenset({("TEN", "WOOF"), ("CLNE", aliases.US_GOVERNMENT)})
+#: ``(filer, US_GOVERNMENT)`` where Compustat's government row is every government the filing speaks of (#3359): CLNE's 23% is
+#: of "various government bodies", INLX's 35.76% is the Software segment's "government contracts, including K-12 education".
+_NOT_THE_CUSTOMER = frozenset({("TEN", "WOOF"), ("CLNE", aliases.US_GOVERNMENT), ("INLX", aliases.US_GOVERNMENT)})
 
 
 def _compustat_text(label: str, pct: float, period) -> str:
