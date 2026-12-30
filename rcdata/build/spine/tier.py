@@ -1,4 +1,4 @@
-"""Tier rule v10: which SEC-file names the boards screen (Tier A) and why the others are not.
+"""Tier rule v11: which SEC-file names the boards screen (Tier A) and why the others are not.
 
 The rule is the one ``equity_universe`` and ``core/universe.py`` already apply, written once for the spine:
 
@@ -53,7 +53,8 @@ import re
 
 from ....core.identity.types import EXCLUDED_TYPES, classify_type, sic_int
 
-VERSION = 10
+VERSION = 11
+# v11 (#3302): a closed-end fund by its Compustat issue type, where no other source types it.
 # v10 (#2750, avo 23 Dec 2026): Compustat files a blank check under SIC 9995, so 77 SPACs stood in Tier A as common.
 # v9 (#1334 K-B, avo 4 Dec 2026 "A"): the last untyped Tier A notes and preferreds, from two sources of their own --
 # Compustat's tpci ``4`` and ``G`` and the Nasdaq fifth letters P, O, N, M, G and Z of an untyped name.
@@ -122,7 +123,9 @@ def tier(exchange: str | None, security_type: str | None, compustat_exchg: int |
 # source, 200 are SPACs and 69 units (a SPAC's unit is the usual ``4``) -- so ``unit``; the four untyped ones
 # (DUKU, PPLC, SOMN, SONN: exchange-traded junior notes) are then no common share either. Of ``G``, 14 of 14 typed
 # rows are preferreds (mandatory and convertible: ALB-PA, EPR-PC, KKR-PD).
-TPCI_TYPES = {"0": "common", "F": "adr", "%": "etp", "R": "etp", "1": "preferred", "4": "unit", "G": "preferred"}
+# ``7`` (v11, #3302): of the spine's 360 rows with it on 30 Dec 2026 OpenFIGI types 351 closed-end funds; five are their
+# preferred shares (the name rule, asked first) and two have no other source.
+TPCI_TYPES = {"0": "common", "F": "adr", "%": "etp", "R": "etp", "1": "preferred", "4": "unit", "G": "preferred", "7": "cef"}
 UNTYPED = ("unknown", "other", None)
 
 # 2a. Compustat's company SIC (``comp.company.sic``). 6770 is "blank checks": the identity master already types a
