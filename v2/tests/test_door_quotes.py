@@ -233,7 +233,9 @@ def test_bars_without_a_choice_are_the_stored_minutes(charted):
     """The app from before the indicators reads these columns."""
     c, (r, p, *_), first = charted
     got = c.get("/api/v1/bars/NVDA").json()
-    assert got == {**json.loads(r.get(f"{p}:bars:NVDA")), "tf": 1, "end": first + 1800, "ind": []}
+    assert got == {"t": [first + 60 * i for i in range(30)], "o": [10.0 + i for i in range(30)],
+                   "h": [11.0 + i for i in range(30)], "l": [9.0 + i for i in range(30)],
+                   "c": [10.5 + i for i in range(30)], "v": [100.0] * 30, "ts": T0 + 1, "tf": 1, "end": first + 1800, "ind": []}
 
 
 def test_ten_sessions_are_held_and_their_5_minute_candles_all_sent():
@@ -273,11 +275,47 @@ def test_a_chosen_chart_answers_204_until_its_bars_change(charted):
     assert again.status_code == 200 and again.json()["c"][-1] == 80.0
 
 
+def test_between_two_minutes_only_the_newest_bar_is_read_and_a_new_minute_reads_all(charted, monkeypatch):
+    c, (r, p, src, ing, lists), first = charted
+    ask = {"tf": 5, "ind": "ema:9,vwap"}
+    asked, real = [], type(r).hmget
+    monkeypatch.setattr(type(r), "hmget", lambda self, key, *names: asked.append("held" in names) or real(self, key, *names))
+
+    def after(t, *row):
+        asked.clear()
+        src.push(("bars", "NVDA", [row]))
+        ing.step(T0 + t)
+        got = c.get("/api/v1/bars/NVDA", params=ask).json()
+        quotes._CHARTS.clear()
+        read = list(asked)
+        assert c.get("/api/v1/bars/NVDA", params=ask).json() == got          # what a door that just started answers
+        return got, read
+
+    c.get("/api/v1/bars/NVDA", params=ask)
+    got, read = after(6, first + 60 * 29, 39.0, 90.0, 38.0, 80.0, 700.0)
+    assert read == [False] and got["c"][-1] == 80.0 and got["h"][-1] == 90.0 and got["v"][-1] == 1100.0
+    got, read = after(7, first + 60 * 30, 80.0, 81.0, 79.0, 80.5, 10.0)
+    assert read == [False, True] and got["t"][-1] == first + 1800 and len(got["ind"][0]["series"][0]["v"]) == 7
+
+
+def test_a_chart_with_an_error_says_it_and_loses_it_with_the_next_bar(charted):
+    c, (r, p, src, ing, lists), first = charted
+    assert "error" not in c.get("/api/v1/bars/NVDA").json()
+    src.push(("bar_error", "NVDA", 162, "no permissions"))
+    ing.step(T0 + 6)
+    assert "162" in c.get("/api/v1/bars/NVDA").json()["error"]
+    ing.step(T0 + 7 + ingest.CHART_RETRY_S)
+    src.push(("bars", "NVDA", [(first + 60 * 29, 39.0, 90.0, 38.0, 80.0, 700.0)]))
+    ing.step(T0 + 8 + ingest.CHART_RETRY_S)
+    got = c.get("/api/v1/bars/NVDA").json()
+    assert "error" not in got and got["c"][-1] == 80.0
+
+
 def test_two_readers_of_one_chart_calculate_once(charted, monkeypatch):
     c, *_ = charted
     calls = []
-    real = quotes.chart_indicators.answer
-    monkeypatch.setattr(quotes.chart_indicators, "answer", lambda *a, **k: calls.append(1) or real(*a, **k))
+    real = quotes.chart_indicators.Chart.text
+    monkeypatch.setattr(quotes.chart_indicators.Chart, "text", lambda *a: calls.append(1) or real(*a))
     ask = {"tf": 5, "ind": "ema:9"}
     assert c.get("/api/v1/bars/NVDA", params=ask).json() == c.get("/api/v1/bars/NVDA", params=ask).json()
     assert len(calls) == 1

@@ -155,29 +155,45 @@ async def events(gone, r, since: int, needs: list[tuple[str, str]], *, slot: obj
         _STREAMS.pop(slot, None)
 
 
-class Chart(NamedTuple):
-    raw: str                 # the stored document it was calculated from
-    ts: float
-    body: bytes
+class Kept(NamedTuple):
+    of: tuple                # the ``at`` and ``error`` it was prepared for
+    chart: chart_indicators.Chart
+    said: list               # its last answer: [(newest, ts), body], so a second reader costs no calculation
 
 
-_CHARTS: dict[tuple, Chart] = {}         # (prefix, ticker, bar size, indicators) -> its last answer
+_CHARTS: dict[tuple, Kept] = {}          # (prefix, ticker, bar size, indicators) -> its chart
 _CHARTS_LOCK = threading.Lock()          # the routes run in a thread pool
 
 
-def chart(raw: str, slot: tuple, minutes: int, chosen: list) -> Chart:
-    """The stored bars folded, with the indicators; calculated once for every reader of the same bars and choice."""
+def chart(r, key: str, slot: tuple, minutes: int, chosen: list, since: float) -> bytes | None:
+    """The answer for the chart the ingest keeps under ``key``; None when no bar came after ``since``. The settled bars
+    are read and prepared once for each ``at``, so once a minute; between two of them only the newest bar is read. Raises
+    ``KeyError`` when there is no chart."""
+    def stored(*more: str) -> list:                # one command, so all of one moment
+        got = r.hmget(key, "at", "error", "newest", "ts", *more)
+        if got[0] is None:
+            raise KeyError(key)
+        return got
+
+    at, error, newest, ts = stored()
+    if float(ts) <= since:
+        return None
+    kept, bars = _CHARTS.get(slot), None
+    if kept is None or kept.of != (at, error):     # before the lock: a slow Redis holds up this chart alone
+        at, error, newest, ts, held = stored("held")
+        bars = json.loads(held)
     with _CHARTS_LOCK:
-        held = _CHARTS.get(slot)
-        if held is None or held.raw != raw:
-            doc = json.loads(raw)
-            got = chart_indicators.answer(doc, minutes, chosen, full=len(doc["t"]) >= MAX_BARS)
-            held = Chart(raw, doc["ts"], json.dumps(got, separators=(",", ":"), allow_nan=False).encode())
+        if bars is not None and ((kept := _CHARTS.get(slot)) is None or kept.of != (at, error)):
+            kept = Kept((at, error), chart_indicators.Chart(
+                bars, json.loads(newest), minutes, chosen, full=len(bars["t"]) + 1 >= MAX_BARS,
+                **({"error": error} if error else {})), [None, b""])
             _CHARTS.pop(slot, None)
-            _CHARTS[slot] = held
+            _CHARTS[slot] = kept
             while len(_CHARTS) > KEPT_CHARTS:
                 _CHARTS.pop(next(iter(_CHARTS)))
-        return held
+        if kept.said[0] != (newest, ts):
+            kept.said[:] = (newest, ts), kept.chart.text(json.loads(newest), float(ts)).encode()
+        return kept.said[1]
 
 
 def register(app, api: str) -> None:
@@ -286,16 +302,17 @@ def register(app, api: str) -> None:
         minutes = int(tf or 1)
 
         def read(r):
-            raw = r.get(f"{PREFIX}:bars:{sym.upper()}")
-            if raw is None:
+            slot = (PREFIX, sym.upper(), minutes, tuple(c.key for c in chosen))
+            try:
+                body = chart(r, f"{PREFIX}:chart:{sym.upper()}", slot, minutes, chosen, since)
+            except KeyError:
                 return refuse(404, f"no bars for {sym.upper()}")
-            got = chart(raw, (PREFIX, sym.upper(), minutes, tuple(c.key for c in chosen)), minutes, chosen)
-            if got.ts <= since:
+            if body is None:
                 return Response(status_code=204, headers=headers)
             said = {**headers, "Vary": "Accept-Encoding"}
             if "gzip" not in request.headers.get("accept-encoding", ""):
-                return Response(got.body, media_type="application/json", headers=said)
-            return Response(gzip.compress(got.body, 1), media_type="application/json",
+                return Response(body, media_type="application/json", headers=said)
+            return Response(gzip.compress(body, 1), media_type="application/json",
                             headers={**said, "Content-Encoding": "gzip"})
         return lane(read)
 
