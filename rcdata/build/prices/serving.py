@@ -238,7 +238,8 @@ ISSUE_KINDS = {
                                 "the class has a claim on the company, so the issuer's cap leaves it out: read the "
                                 "filing (key: the CIK and the class member; #3321)"),
     "partner_units_old": ("a company of ``cover_shares.UNITS`` has filed a newer annual report than the one its partnership "
-                          "units were read in: read the count again (key: the CIK; #3338)"),
+                          "units were read in, or its newest cover lists so many more shares that over ``UNITS_EATEN`` of "
+                          "the units are taken off: read the count again (key: the CIK; #3338)"),
     "stock_bars_stopped": ("a stock of the stored universe, Tier A or D, whose newest bar is more than "
                            "BARS_STOPPED_DAYS older than the newest served session, or that has none: delisted, not "
                            "listed yet, or a missing link. Read by security id, never by a bar's symbol: Compustat "
@@ -953,8 +954,8 @@ class PricesServing:
                                                                 f"on the cover of {as_of}")
                   for cik, member, ticker, shares, listed, as_of in con.execute(UNPROVEN_SQL).fetchall()]
         con.execute(f"CREATE OR REPLACE TEMP TABLE _partner_units AS {partner_units_sql()}")
-        found += [("partner_units_old", cik, f"read in {accession}, newest annual report {newest} of {filed}")
-                  for cik, accession, newest, filed in con.execute(UNITS_OLD_SQL).fetchall()]
+        found += [("partner_units_old", cik, f"read in {accession}; {why}")
+                  for cik, accession, why in con.execute(UNITS_OLD_SQL).fetchall()]
         self._link_note(ctx, con, found)
         counts = {}
         # A build on the live copy (#446): what it rebuilds is worked out over the whole identity just built, and
@@ -1909,10 +1910,14 @@ def partner_units_sql() -> str:
 
 
 UNITS_OLD_SQL = f"""
-    SELECT u.cik, u.accession, arg_max(c.accession, c.filed), max(c.filed)
-    FROM _partner_units u JOIN stg_sec_cover c ON c.cik = u.cik AND c.form IN ({_in(cover_shares.ANNUAL)})
-         AND c.accession <> u.accession AND c.as_of > u.as_of + INTERVAL 200 DAY
-    GROUP BY ALL ORDER BY 1"""
+    WITH a AS (SELECT u.cik, arg_max(c.accession, c.filed) AS newest, max(c.filed) AS filed
+               FROM _partner_units u JOIN stg_sec_cover c ON c.cik = u.cik AND c.form IN ({_in(cover_shares.ANNUAL)})
+                    AND c.accession <> u.accession AND c.as_of > u.as_of + INTERVAL 200 DAY GROUP BY 1),
+         l AS (SELECT cik, arg_max(listed, as_of) AS listed, max(as_of) AS as_of FROM _unlisted_class GROUP BY 1)
+    SELECT u.cik, u.accession, CASE WHEN a.cik IS NOT NULL THEN 'newest annual report ' || a.newest || ' of ' || a.filed
+                                    ELSE 'the cover of ' || l.as_of || ' lists ' || CAST(l.listed AS BIGINT) || ' shares' END
+    FROM _partner_units u LEFT JOIN a USING (cik) LEFT JOIN l ON l.cik = u.cik AND l.as_of > u.as_of
+    WHERE a.cik IS NOT NULL OR l.listed - u.listed > {cover_shares.UNITS_EATEN} * u.units ORDER BY 1"""
 UNPROVEN_SQL = f"""
     WITH {_COVERS},
          newest AS (SELECT * FROM covers QUALIFY rank() OVER (PARTITION BY cik ORDER BY as_of DESC, filed DESC, accession DESC) = 1),
@@ -2003,7 +2008,8 @@ MARKET_CAP_SQL = f"""
                FROM u {factor_join('a1', 'u.lead', 'u.lead_day')} {factor_join('a2', 'u.lead', 'u.as_of')}
                WHERE u.shares > 0 AND date_diff('day', u.as_of, u.session_date) <= {DEI_MAX_AGE_DAYS}),
          -- The partnership units on no cover (``_partner_units``), less those the listed count has grown by since: an
-         -- exchanged unit is a listed share. A share sold since takes one off too, so the cap errs low, never double.
+         -- exchanged unit is a listed share. shortcut: a net growth, so a share sold for cash takes a unit off too, and one
+         -- bought back hides an exchange; read the count again (``partner_units_old``) when a filing gives a newer one.
          n AS (SELECT i.security_id, i.session_date,
                       nullif(greatest(0, n.units * coalesce(a1.split_factor, 1) / coalesce(a2.split_factor, 1) - greatest(0,
                           i.listed_shares - n.listed * coalesce(a1.split_factor, 1) / coalesce(a2.split_factor, 1))), 0)

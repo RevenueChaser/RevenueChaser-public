@@ -428,6 +428,10 @@ def test_units_on_no_cover_move_over_a_split(monkeypatch):
     caps = _caps(FLG)
     assert caps[DAYS[1]]["partner_market_cap"] == pytest.approx(0.3e9 * 12.1)
     assert caps[DAYS[-1]]["partner_market_cap"] == pytest.approx(0.1e9 * 37.5)
+    # 0.3 bn of the old shares are listed since: 0.1 bn of the new ones
+    monkeypatch.setattr(cover_shares, "UNITS", {"910073": ("k", "2026-08-02", 0.45e9, 0.945e9)})
+    _build()
+    assert _caps(FLG)[DAYS[-1]]["partner_market_cap"] == pytest.approx(0.05e9 * 37.5)
 
 
 def test_a_newer_annual_report_asks_for_a_new_count_of_the_units(monkeypatch):
@@ -443,8 +447,18 @@ def test_a_newer_annual_report_asks_for_a_new_count_of_the_units(monkeypatch):
     assert old() == ["1652044"]
 
 
+@pytest.mark.parametrize("grown, asks", [(0.3e9, []), (0.5e9, ["1652044"])])
+def test_a_listed_count_that_eats_the_units_asks_for_a_new_count(monkeypatch, grown, asks):
+    _shares_and_floats()
+    monkeypatch.setattr(cover_shares, "UNITS", {"1652044": ("k", "2026-01-31", 2e9, GOOG_LISTED - grown)})
+    _cover("1652044", "0001652044-26-000071", GOOG_CLASSES, as_of=date(2026, 8, 1))
+    _build()
+    assert [i["key"] for i in ops.open_issues_of_kind(prices_serving.NAME, "partner_units_old")] == asks
+
+
 def test_the_units_read_by_hand_are_large_enough_and_of_no_cover_class_read_by_hand():
     for cik, (accession, day, units, listed, *ratio) in cover_shares.UNITS.items():
         assert units * (ratio[0] if ratio else 1) >= cover_shares.CLAIM_MIN * listed, cik
         assert date.fromisoformat(day) and len(accession) == 20
-    assert not set(cover_shares.UNITS) & {cik for (cik, _), (_, partner, *_) in cover_shares.READ.items() if partner}
+    both = {cik for cik, _ in cover_shares.READ} & set(cover_shares.UNITS)
+    assert not both
