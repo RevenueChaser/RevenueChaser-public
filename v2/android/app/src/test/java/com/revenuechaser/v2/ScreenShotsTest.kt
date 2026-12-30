@@ -2118,6 +2118,46 @@ class ScreenShotsTest {
         compose.onNodeWithText("Settings").assertDoesNotExist()
     }
 
+    /** #3277: a saved backup, one just picked, a job that takes none; then Save, which the server answers with the question about a paid backup. */
+    @Test fun llmBackupPicked() {
+        llmBackup { path, _, _ -> throw AssertionError("nothing is saved before Save: $path") }
+        capture()
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test fun llmBackupPaidAsk() {
+        val sent = ArrayList<String>()
+        llmBackup { _, body, done ->
+            sent += body
+            done(Result.success(400 to """{"ok":false,"errors":["${com.revenuechaser.v2.repo.LLM_CONFIRM_PREFIX}: SEC reads"],"paid":"SEC reads · earnings.call may use DeepSeek API (paid, off-peak) (deepseek-v4-flash) when its main model is busy or fails. Estimate: about ${'$'}28 to read every company's newest call once. Every paid writer together stops at the ${'$'}25 day cap. The DeepSeek API runs off-peak only; Claude runs at any hour. While a paid backup may not run, the job waits for its main model."}"""))
+        }
+        compose.onNodeWithText("Save").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Use a paid backup?").assertIsDisplayed()
+        assertEquals(1, sent.size)
+        captureScreenRoboImage()   // the question is a window of its own
+    }
+
+    private fun llmBackup(press: com.revenuechaser.v2.ui.settings.LlmPress) {
+        val writers = """[{"provider":"evren","label":"EVREN (no fee)","models":["evren-deepseek-v4.1-flash","evren-deepseek-v4.1-flash-nothink"],"paid":false,"available":true,"missing":null,"selectable":true},
+            {"provider":"deepseek","label":"DeepSeek API (paid, off-peak)","models":["deepseek-v4-flash","deepseek-v4-flash-think","deepseek-v4-flash-nothink"],"paid":true,"available":true,"missing":null,"selectable":true}]"""
+        fun job(key: String, label: String, backup: String, model: String, none: String = "") =
+            """{"job":"$key","label":"$label","where":"sample","provider":"evren","model":"evren-deepseek-v4.1-flash-nothink","paid":false,"writer_key":"${key}_W","model_key":"${key}_M","writers":$writers,
+                "backup_provider":"$backup","backup_model":"$model","backup_writers":["evren","deepseek"],"backup_writer_key":${if (none.isEmpty()) "\"${key}_BW\"" else "null"},"backup_model_key":${if (none.isEmpty()) "\"${key}_BM\"" else "null"},"no_backup":"$none"}"""
+        val body = """{"ok":true,"paid":["deepseek"],"jobs":[${job("NEWS", "News · headline sentiment", "deepseek", "deepseek-v4-flash-nothink")},
+            ${job("CALL", "SEC reads · earnings.call", "none", "none")},${job("HARD", "SEC reads · earnings.hard", "none", "none", "shown for this model only")}]}""".toByteArray()
+        val vm = RcViewModel(RuntimeEnvironment.getApplication())
+        vm.settings.llm.snapshot.value = Snapshot(body, now, checked = true)
+        vm.settings.llm.parsed.value = com.revenuechaser.v2.repo.parseLlmWriters(body)
+        shot { com.revenuechaser.v2.ui.settings.LlmSection(vm, press) {} }
+        compose.waitForIdle()
+        compose.onNodeWithText("None").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("DeepSeek API (paid, off-peak)").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("1 job moved, not saved").assertExists()
+    }
+
     @OptIn(ExperimentalRoborazziApi::class)
     @Test fun boardBarMenu() {
         shot { PreviewFrame() }
