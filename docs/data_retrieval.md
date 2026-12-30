@@ -289,11 +289,12 @@ know its datasets until its due step has run, so it takes them in the drain rath
   process's live `.rc-proc-<pid>` marker sits in the store dir or the market dir (F8 A). The deploy gate reads
   it. A running SEC reader (`sec/reads`, hours to days of EVREN) writes no store and does not make it false; `beside` names
   it, and a deploy stops it first with `POST /api/build/schedule/sec/reads/pause`: it finishes the request it is on, stores
-  what it has read and ends (`resume` lets the next run start). A scheduled board Fetch and the daily number check ask it too, but do not wait for a lock that writes no store
+  what it has read and ends (`resume` lets the next run start). A paused dataset also refuses a recheck with `--apply`. A scheduled board Fetch and the daily number check ask it too, but do not wait for a lock that writes no store
   (an SEC reads round, a fetch-only run; `app/jobs.py` `in_the_way`, #3138), and neither does a Fetch pressed in v2.
   Relatedness still waits for an SEC reads round. News reading and News sentiment take a turn at EVREN instead (the lock
-  `evren_turn`): the reader holds it for one company at a time and stands still between two companies while a News job runs or
-  another process writes a store. The Earnings Radar's daily record waits for every lock but the reader's, and the number check for the two fetch-only runs whose Parquet it reads.
+  `evren_turn`): the reader holds it for one request at a time, gives it away between two requests and while a full EVREN is
+  waited out, and stands still while a News job asks EVREN (the job itself holds `evren_news`, whoever started it). Before it plans a
+  question, and before each company whichever writer reads it, a fetch-only reader also waits while another process writes a store (#3380). The Earnings Radar's daily record waits for every lock but the reader's, and the number check for the two fetch-only runs whose Parquet it reads.
 - **`GET /api/column-fill`** (#2910): `{ok, empty: [{board, name, column, label, kind, since, issue?}]}`, the shown
   columns that stand empty on the boards `app/column_fill.py` counts. Earnings Radar, Fundamentals, Swing Potential,
   Asymmetric Growth, Lifecycle, Chart Setups, SEC 13F, Relatedness, Value Chain and Co-movement are counted after each job that writes

@@ -2707,7 +2707,7 @@ not pay for the answer again. An `ok` answer on (question, prompt version, compa
 **whoever wrote it**: changing a question's writer asks nothing again, and the reader serves every writer's rows,
 an answer under the question's current prompt version first, then the newest filing. Every call writes one row to the request log (the
 question, the company, the chunk, and `ok`, `unusable reply` or the error with its words). One asker at a time,
-whoever started the run (the lock `sec_reads_ask`, and for each EVREN company the lock `evren_turn`, which an hourly News job takes in between); a question is finished and in Parquet before the next one is
+whoever started the run (the lock `sec_reads_ask`, and for each EVREN request the lock `evren_turn`, which an hourly News job takes in between); a question is finished and in Parquet before the next one is
 planned, so registration order is run order. Inside one question the companies are asked by CIK, unless it names an `order`:
 `earnings.call` asks the watch lists first, then every company by its next report day (#2719). A question with
 `stamp_reading` keeps in its answer when, by which run and by which model it was read (`answer.read`); a recheck moves
