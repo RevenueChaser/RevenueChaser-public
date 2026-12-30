@@ -13,7 +13,7 @@ a second history in the stores (avo, 27 Dec 2026). No board and no build reads t
 - **What our store knew, not the public:** the newest file can be some days old, so a report filed after it was read is
   missing (168 of 249 newer filings on at least one later morning, 250 companies, 27 Dec 2026), and so is a session when
   Compustat was asked after 09:00. That is late, never early. ``read_at`` in every row says how old the answer is.
-- **Not as of the day:** the exchange rates. A figure in another currency is converted at the rate held today for its
+- **Not as of the day:** the SIC code, which tells a bank from another company, and the exchange rates. A figure in another currency is converted at the rate held today for its
   own date, so a rate that was corrected later is the corrected one.
 - **How far back:** SEC facts to any day. A day before that company's own first read (5 Nov 2026 at the earliest) is cut
   from its oldest file by the filing date: what the public knew, not our store, and ``read_at`` is then after ``day``.
@@ -66,7 +66,8 @@ def facts(ciks: Iterable[str], day: date) -> dict[str, list[dict] | None]:
             out[cik] = None
             continue
         read_at, raw = next((r for r in reversed(reads) if r[0] < _opens(day)), reads[0])
-        rows = fact_rows(facts_filed_before(base.read_raw_json(raw), day), common.norm_cik(cik), fx)[0]
+        own = common.norm_cik(cik)
+        rows = fact_rows(facts_filed_before(base.read_raw_json(raw), day), own, fx, companyfacts.sic(own))[0]
         # One row a key, the last filing's, as ``tables._facts`` serves it (of two in one filing, the first).
         served = {(r["field"], r["period_type"], r["period_end"]): r
                   for r in sorted(reversed(rows), key=lambda r: (r["filed"] or date.min, r["accn"] or ""))}

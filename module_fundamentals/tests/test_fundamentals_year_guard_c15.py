@@ -70,6 +70,25 @@ def test_a_year_whose_quarters_add_up_is_whole_and_one_that_does_not_is_not():
     assert ty.year_adds_up(annual[0], quarterly, "revenue", ("2024-09-27", 8, 3008.1)) is None     # no such length
 
 
+def test_a_gap_below_one_percent_of_revenue_is_no_restated_year():
+    # C53 (avo 26 Dec 2026, "A"): Box's capital expenditure of the year to January 2026 misses its four quarters by
+    # 0.25 m, 4 % of the line and 0.02 % of the revenue; Kontoor's revenue misses them by 552 m, 18 %.
+    spans = (("2025-02-01", "2025-04-30"), ("2025-05-01", "2025-07-31"),
+             ("2025-08-01", "2025-10-31"), ("2025-11-01", "2026-01-31"))
+
+    def adds_up(field, total, parts, revenue):
+        year = {"revenue": revenue, field: total,
+                "period_starts": {field: spans[0][0]}, "period_ends": {field: spans[3][1]}}
+        quarters = [{"period": e, field: v, "period_starts": {field: s}} for (s, e), v in zip(spans, parts)]
+        return ty.year_adds_up(year, quarters, field)
+
+    box = (0.311, 1.863, 1.726, 1.922)
+    assert adds_up("capex", 6.074, box, 1177.253) is True
+    assert adds_up("capex", 6.074, box, 20.0) is False                    # the same gap, over 1 % of the revenue
+    assert adds_up("capex", 6.074, box, None) is False                              # no revenue: 2 % of the line alone
+    assert adds_up("revenue", 3152.456, (423.001, 492.632, 666.472, 1018.081), 3152.456) is False
+
+
 def test_a_year_that_cannot_be_told_is_none():
     annual, quarterly = _records()
     assert ty.year_adds_up(annual[0], quarterly[1:], "revenue") is None         # three quarters of 2024
