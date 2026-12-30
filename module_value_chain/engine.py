@@ -380,7 +380,9 @@ def fetch_corpus(tickers: list[str] | None = None, no_fetch: bool = False,
 _COMPUSTAT = "wrds/segments"
 #: ``(filer, ticker)`` where the customer's name means another company than the listed one (#3198): the Petco that charters
 #: TEN's tankers is not the pet shop. Compustat's row goes; the filing's own name for the customer stays, without a ticker.
-_NOT_THE_CUSTOMER = frozenset({("TEN", "WOOF")})
+#: ``(filer, US_GOVERNMENT)`` where Compustat's government row is every government the filing speaks of (#3359): CLNE's 23% is
+#: of "various government bodies", INLX's 35.76% is the Software segment's "government contracts, including K-12 education".
+_NOT_THE_CUSTOMER = frozenset({("TEN", "WOOF"), ("CLNE", aliases.US_GOVERNMENT), ("INLX", aliases.US_GOVERNMENT)})
 
 
 def _compustat_text(label: str, pct: float, period) -> str:
@@ -516,6 +518,8 @@ def filing_edges(ticker: str, text: str, filed: str = "", customers: list[dict] 
     reads it here.
     """
     government = _government_edge(customers or [], filed, form)
+    if government and _compustat_government(government) and (ticker, aliases.US_GOVERNMENT) in _NOT_THE_CUSTOMER:
+        government = None
     return [{"src": ticker, "dst_name": c["dst_name"], "dst_ticker": c["dst_ticker"],
              "relation": c["relation"], "snippet": c["snippet"], "filed": c["filed"],
              "share_pct": c.get("share_pct"), "source": c.get("source") or "xbrl",
@@ -757,15 +761,34 @@ def _pair_rank(e: dict) -> tuple:
             share if has_share else 0.0, bool(e.get("snippet")))
 
 
+def _one_share(said: dict, listed: dict) -> bool:
+    """Whether a customer the profile names without a ticker is the listed one that the filing's tag or Compustat gives the
+    same share (#3359): the name is its ticker, or the longer of the two names begins with the whole shorter one, blanks and
+    plurals aside ("Pepsi" and Pepsico Inc, "Wal-Mart Stores" and Walmart). A shared word is no proof ("General Atomics" and
+    General Dynamics), nor is one figure (UE: The TJX Companies and The Home Depot, 5.6% each)."""
+    from revenuechaser.rcdata.customer_shares import NEAR
+    if (said.get("source") != "profile" or listed.get("source") not in ("xbrl", "compustat") or not said.get("share_pct")
+            or not listed.get("share_pct") or abs(said["share_pct"] - listed["share_pct"]) > NEAR * 100):
+        return False
+    name = said.get("dst_name") or ""
+    words = [[w.removesuffix("S") for w in aliases.strict(n).split()] for n in (name, listed.get("dst_name") or "")]
+    short, full = sorted(words, key=lambda w: len("".join(w)))
+    one = "".join(short)
+    return name == listed.get("dst_ticker") or (
+        len(one) >= 3 and "KGAA" not in full        # Merck KGaA is not Merck, and Intelsat not Intel
+        and one in {x for i in range(len(full)) for x in ("".join(full[:i + 1]), "".join(full[:i + 1]).removesuffix("CO"))})
+
+
 def _one_per_pair(edges: list[dict]) -> list[dict]:
     """One edge per ``(src, counterparty, relation)`` (#2371): two spellings of one company ("Apple", "Apple Inc.")
     in one relation are one row. The winner is kept whole, never pieced from two rows: the filer's tagged XBRL line
     first (``merge_profile``'s rule, #725), then a stated customer share, the filing's own before Compustat's (#1863,
     #3304) and the bigger first (what the board ranks by), then a quote (the evidence), then the first one seen.
 
-    A resolved and an unresolved name share a pair in one case only (#2999): the unresolved one is the short form of
-    exactly one resolved party of the same filer and relation, word for word ("Takeda" beside Takeda Pharmaceutical,
-    "Lilly" beside Eli Lilly). "Merck KGaA" beside Merck (MRK) is longer, so it stays a company of its own.
+    A resolved and an unresolved name share a pair in two cases only: the unresolved one is the short form of exactly one
+    resolved party of the same filer and relation, word for word ("Takeda" beside Takeda Pharmaceutical, "Lilly" beside
+    Eli Lilly; #2999), or a customer of the same share in another spelling (``_one_share``). "Merck KGaA" beside Merck
+    (MRK) is longer, so it stays a company of its own.
 
     Two unresolved names are one row when the longer one, and only one such, adds nothing but generic name words at its
     end ("STEMCELL" beside "STEMCELL Technologies", #3198). A word in front makes another party ("International managed
@@ -779,10 +802,14 @@ def _one_per_pair(edges: list[dict]) -> list[dict]:
     for k, e in best.items():
         if e.get("dst_ticker"):
             named.setdefault((k[0], k[2]), []).append(k)
+    alike = [(k, n) for k, e in best.items() if not e.get("dst_ticker") for n in named.get((k[0], k[2]), ())
+             if _one_share(e, best[n])]
+    alike = {(k, n) for k, n in alike if sum(k == j or n == m for j, m in alike) == 1}      # two that could be it decide nothing
+    listed = {n: aliases.strict(best[n].get("dst_name") or "") for rows in named.values() for n in rows}    # before any row moves
     for k, e in list(best.items()):
         short = "" if e.get("dst_ticker") else aliases.strict(e.get("dst_name") or "")
         full = [n for n in named.get((k[0], k[2]), ()) if short and
-                f" {short} " in f" {aliases.strict(best[n].get('dst_name') or '')} "]
+                (f" {short} " in f" {listed[n]} " or (k, n) in alike)]
         if len(full) == 1:
             if _pair_rank(e) > _pair_rank(best[full[0]]):
                 best[full[0]] = {**e, "dst_ticker": best[full[0]]["dst_ticker"]}
