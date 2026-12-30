@@ -82,6 +82,28 @@ def test_stage(income, now, stage):
     assert (b["fy_end"], b["filed"]) == ("2025-12-31", "2026-02-20")
 
 
+def test_a_year_and_quarters_on_two_bases_show_the_fiscal_year_3221():
+    """The year says 100, its four quarters 60: a trailing year cut from both would mix two versions."""
+    def quarter(end, start, value, ytd_start, months, ytd):
+        return {"period": end, "revenue": value, "net_income": value,
+                "period_starts": {"revenue": start, "net_income": start},
+                "ytd": {f: {"start": ytd_start, "months": months, "val": ytd} for f in ("revenue", "net_income")}}
+
+    def ttm(q1):
+        year = _year(2025, 100.0, 90.0, period_starts={"net_income": "2025-01-01", "revenue": "2025-01-01"})
+        quarters = [quarter("2025-03-31", "2025-01-01", q1, "2025-01-01", 3, q1),
+                    quarter("2025-06-30", "2025-04-01", 25.0, "2025-01-01", 6, q1 + 25),
+                    quarter("2025-09-30", "2025-07-01", 25.0, "2025-01-01", 9, q1 + 50),
+                    quarter("2025-12-31", "2025-10-01", 25.0, "2025-01-01", 12, q1 + 75),
+                    quarter("2026-03-31", "2026-01-01", 30.0, "2026-01-01", 3, 30.0)]
+        b = engine.business([_year(2024, 1.0, 100.0), year], quarters, (), S)
+        assert (b["stage"], b["net_income"]) == ("confirmed", 100.0)
+        return b["ttm_net_income"], b["ttm_end"]
+
+    assert ttm(25.0) == (105.0, "2026-03-31")
+    assert ttm(-15.0) == (100.0, "2025-12-31")
+
+
 def test_no_or_old_annual_report_is_no_data():
     assert _stage([])["stage"] == "no_data"
     assert _stage([_year(2024, 5.0, 100.0)])["stage"] == "no_data"      # ended more than 470 days before
