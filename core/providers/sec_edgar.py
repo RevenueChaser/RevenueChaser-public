@@ -616,7 +616,8 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    With them the rules of ``facts.py`` for costs, balances and a year's own day (#3186, #2978, #3141), for money under
 #    hyperinflation accounting (#2974), and the years under an accounting standard the company left (#3141).
 # 26: every copied line of a year goes, not only its revenue and profit, and a quarter after a year whose debt is above all
-#    the filer owes is judged by the quarterly sheet of that day, as its year is (#3358). 23 to 25 are open PRs.
+#    the filer owes is judged by the quarterly sheet of that day, as its year is; the proof of a paydown reads the corrected
+#    figures (#3358). 23 to 25 are open PRs.
 EXTRACT_VERSION = 26
 
 

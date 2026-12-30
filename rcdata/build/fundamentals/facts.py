@@ -676,8 +676,8 @@ def _drop_neighbour_years(facts: dict) -> dict:
     - else each copied figure goes and the others stay (FitLife 2017: 21 are right; Fidus 2021: its one right figure
       kept the cash flow of 2022 beside the profit of 2021, #3358).
 
-    Counted on the SEC facts of every listed filer, 29 Dec 2026: 109 figures at 29 companies change,
-    29 of them a yearly revenue or profit."""
+    A year that no earlier report gave a line keeps the copied one. Counted on the SEC facts of every listed filer:
+    110 figures at 29 companies change (30 Dec 2026), and 10 more at 3 with every copied line (#3358)."""
     branches = facts.get("facts") or {}
 
     def years_of(items: list[dict] | None) -> dict[str, dict[str, tuple[str, float]]]:
@@ -1094,7 +1094,7 @@ def _year_end_debt(rows: list[dict], owed: dict[str, float], facts: dict | None)
     71, real paydowns among them (LightPath 2026). Where last year's own total is ``withheld``, a quarterly sheet of that
     day judges the year and its quarters instead (CISO 2021: 6.3 m, not 14.6 m; #3358). A filer not in USD or not us-gaap is not judged.
 
-    **A yearly total above all the filer owes** (``withheld``, #3187) is not served, and judges the quarters all the same:
+    **A yearly total above all the filer owes** (``withheld``, #3187) is not served, and judges the quarters all the same where no quarterly sheet of its day can:
     else a small part of a real debt would take its place (InterGroup 30 June 2024: 2.4 m of 226 m at face value). A
     quarter's total above all it owes (Hyperion DeFi 2021: 14.7 m) takes a smaller year of the same day with it."""
     debt = [r for r in rows if r["field"] == "total_debt"]
