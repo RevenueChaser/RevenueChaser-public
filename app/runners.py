@@ -1677,6 +1677,7 @@ def _read_the_news(allow_paid: bool, evren_busy: bool) -> None:
     from revenuechaser.module_news import reading
     hours = reading.pending()
     writer = llm_backup.Writer(reading.JOB, evren_busy=evren_busy)     # one for the pass: see ``reading.run``
+    cut = 0
     for start, end in hours:                 # oldest first; all but the last are hours an earlier pass missed (#1969)
         late = end != hours[-1][1]
         said = "News reading" + (time.strftime(" (missed hour to %H:00 UTC)", time.gmtime(end)) if late else "")
@@ -1689,7 +1690,11 @@ def _read_the_news(allow_paid: bool, evren_busy: bool) -> None:
         if out["error"]:
             # The writer is down for every hour alike, and one call can wait 10 minutes: say it once and stop,
             # so the job does not hold the dashboard busy. The next pass finds the same hours pending.
+            # An hour too long for one reply is no reason to leave the hours after it: the pass goes on, once (#3377).
             ledger.add_note(f"{said}: the writer did not answer ({out['error']})")
+            cut += 1
+            if out.get("cut") and cut == 1:
+                continue
             return None
         if late and not out["stored"]:       # asked, nothing sourced: it may be asked again, so no message each time
             continue
@@ -1705,6 +1710,9 @@ def _read_the_news(allow_paid: bool, evren_busy: bool) -> None:
         out = reading.run(run_id=run_id(), window_end=end, second=True, writer=writer)      # never on a paid main writer
         if out["error"]:
             ledger.add_note(f"{said}: the writer did not answer ({out['error']})")
+            cut += 1
+            if out.get("cut") and cut == 1:
+                continue
             return None
         if not out["skipped"]:               # an answer without a field to store says so too, once and why (#3198)
             why = "" if out["stored"] else "; " + "; ".join(out["unsourced"])

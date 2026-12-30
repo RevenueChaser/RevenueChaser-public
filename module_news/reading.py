@@ -260,13 +260,14 @@ def run(*, run_id: str = "", now: float | None = None, allow_paid: bool = False,
     backup too. ``allow_paid`` is about a paid **main** writer; a paid backup is avo's own pick on Settings.
 
     Returns the pass's own account: ``window_start``, ``window_end``, ``headlines``, ``stored``, ``unsourced``
-    (the fields that were dropped, in words), ``provider``, ``model``, ``skipped`` and ``error``. It raises
+    (the fields that were dropped, in words), ``provider``, ``model``, ``skipped``, ``error`` and ``cut`` (the error
+    is this hour's own, such as a reply cut in its thinking, and the writer is not down). It raises
     nothing a timer must handle: an hour with no headline, a paid writer and a writer that could not be reached
     are each a note, never a failed job — the pass runs 24 times a day and one bad hour is not an outage.
     """
     start, end = window(now) if window_end is None else (float(window_end) - WINDOW_S, float(window_end))
     out: dict = {"window_start": start, "window_end": end, "headlines": 0, "stored": 0, "unsourced": [],
-                 "provider": None, "model": None, "skipped": None, "error": None}
+                 "provider": None, "model": None, "skipped": None, "error": None, "cut": False}
     rows = store_reads.headlines_in_window(start, end, MAX_HEADLINES)
     out["headlines"] = len(rows)
     if not rows:
@@ -286,6 +287,7 @@ def run(*, run_id: str = "", now: float | None = None, allow_paid: bool = False,
                                               json_mode=True, prompt_version=PROMPT_VERSION)
     except (llm_jobs.Error, llm_jobs.PeakHours) as exc:
         out["error"] = str(exc)
+        out["cut"] = not isinstance(exc, (llm_jobs.TransientError, llm_jobs.AuthError, llm_jobs.PeakHours, llm_jobs.BudgetSpent))
         return out
     out["provider"], out["model"] = provider, model
     fields, unsourced = parse(reply, rows)

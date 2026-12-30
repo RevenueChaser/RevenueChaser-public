@@ -28,6 +28,7 @@ import logging
 import math
 import os
 import random
+import re
 import time
 from pathlib import Path
 from typing import Callable
@@ -43,8 +44,9 @@ DEFAULT_BASE = "http://127.0.0.1:9720/v1"  # the LiteLLM gate on homesrv (one mo
 MODEL = os.getenv("RC_DEEPSEEK_MODEL") or "deepseek-v4-flash"  # a name of home-server etc/litellm/config.yaml
 MAX_ATTEMPTS = 2        # one call and at most one retry (a retried 429 is not billed)
 _RETRY_BASE = 2.0       # seconds; the first retry waits uniform(0, _RETRY_BASE)
-#: What a reply of an account without money says, whatever status the gate gives it.
-_NO_BALANCE = "insufficient balance"
+#: What an account without money is told when the gate changes the 402 to a 400: DeepSeek's words and Claude's, only where the
+#: provider's own message starts, so an error that quotes a headline with these words is not taken for it.
+_NO_BALANCE = re.compile(r'(?:^|exception - |message\\*"\s*:\s*\\*")\s*(?:insufficient balance|your credit balance is too low)', re.I)
 _MAX_DELAY = 30.0       # no wait is ever longer than this, whatever the server asks
 _RETRY_AFTER_JITTER = 0.25
 # Raised before the request left the machine: sending it again cannot bill twice.
@@ -317,7 +319,7 @@ def complete(system: str, user: str, *, thinking: bool = False,
                 raise DeepSeekAuthError(
                     f"DeepSeek rejected the API key (HTTP {r.status_code}). "
                     f"Check LITELLM_RC_KEY (the gate key) and re-run.")
-            if r.status_code == 402 or (r.status_code >= 400 and _NO_BALANCE in (r.text or "").lower()):
+            if no_balance(r):
                 # As EVREN's: no next call can do better, so a run moves to its backup or stops, and no company is parked.
                 raise DeepSeekTransientError(
                     f"DeepSeek HTTP {r.status_code}, the account has no balance left: {_scrub(r.text[:300])}")
@@ -329,6 +331,11 @@ def complete(system: str, user: str, *, thinking: bool = False,
     finally:
         if own:
             client.close()
+
+
+def no_balance(r) -> bool:
+    """Whether the reply says that the paid account is empty (``claude`` asks this too)."""
+    return r.status_code == 402 or r.status_code == 400 and bool(_NO_BALANCE.search(r.text or ""))
 
 
 def _gates(model: str, now) -> None:
