@@ -6,7 +6,7 @@ American Resources (AREC), SkyAI, Aimco (AIV), Honeywell (HON), Baxter (BAX), BK
 Zura Bio (ZURA), RadNet (RDNT), Electromed (ELMD), OptimizeRx (OPRX), CSX, UWM (UWMC), XPO,
 International Paper (IP), Global Payments (GPN), The Awareness Group, Array Technologies (ARRY), ScanSource (SCSC),
 Table Trac (TBTC), Mondelez (MDLZ), DowDuPont (DD), Kratos (KTOS), Cuentas (CUEN), TransMontaigne,
-Marriott Vacations (VAC), DISH Network, Laureate Education (LAUR) and Star Equity (STRR).
+Kopin (KOPN), Marriott Vacations (VAC), DISH Network, Laureate Education (LAUR) and Star Equity (STRR).
 The amended report, the small correction, the 3,700 m and the year changed twice from 1,100 m are invented.
 """
 from __future__ import annotations
@@ -384,6 +384,14 @@ def test_a_reported_line_on_another_basis_takes_nothing_away():
          (*nine, 129.094, "2021-11-12", "10-Q"), (*year, 174.482, "2021-03-05", "10-K"),
          (*year, 197.944, "2022-03-31", "10-K")], "2020-12-31")
     assert tlp == pytest.approx((113.196, 35.215, 45.388))                       # not a gross profit of 77.981
+    # Kopin's gross profit is less than revenue less cost too, but a cost above the revenue is from before the sale.
+    year, last, first = ("2010-12-26", "2011-12-31"), ("2011-09-25", "2011-12-31"), ("2012-01-01", "2012-03-31")
+    kopin = _statement(
+        [(*last, 17.798, "2013-03-18", "10-K"), (*first, 10.866, "2013-05-09", "10-Q")],
+        [("2010-12-26", "2011-09-24", 60.107, "2011-11-03", "10-Q"), (*year, 82.110, "2012-03-15", "10-K"),
+         (*year, 34.659, "2013-03-18", "10-K"), (*first, 7.149, "2013-05-09", "10-Q")],
+        [(*last, 7.714, "2013-03-18", "10-K"), (*first, 3.253, "2013-03-18", "10-K")], "2011-12-31")
+    assert kopin == (17.798, None, 7.714)                                        # not a cost of 22.003
     # Star Equity's gross profit of the last quarter of 2017 is from before it sold a business, the other two are not.
     nine, year, last = ("2017-01-01", "2017-09-30"), ("2017-01-01", "2017-12-31"), ("2017-10-01", "2017-12-31")
     star = _statement(
