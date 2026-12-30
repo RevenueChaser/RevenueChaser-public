@@ -2336,7 +2336,8 @@ def _cost_on_its_basis(revenue: float, cost: float, revenue_info: dict, cost_inf
     restatement (``_difference``) and the other did not: the cost as it stood while the revenue had its value (IHS
     Holding's quarter to December 2023: 289 m, not 436 m). None where it has no such figure, and where it is the cost
     that stepped back and the revenue was another then: the gross profit of that basis would stand beside the served
-    revenue, with a margin no report has (Crane's of 2022 was -83 m)."""
+    revenue, with a margin no report has (Crane's of 2022 was -83 m). A revenue within 1 % of the served one is no other
+    basis to the eye (C53's share): the gross profit is the one from before (Zoetis' quarter to December 2025)."""
     def then(one: dict, value: float, other: dict, now: float) -> float | None:
         """``other`` while ``one`` had its value; ``now`` where the two need no such step."""
         if (not one.get("restated") or one.get("newest") in (None, value) or not other.get("derived")
@@ -2346,7 +2347,9 @@ def _cost_on_its_basis(revenue: float, cost: float, revenue_info: dict, cost_inf
         return next((stood for day, stood in sorted(other["stood"], reverse=True) if day <= last), None)
 
     was = then(cost_info, cost, revenue_info, revenue)
-    return None if was is None or not _equal(was, revenue) else then(revenue_info, revenue, cost_info, cost)
+    if was is None or abs(was - revenue) > 0.01 * abs(revenue):
+        return None
+    return then(revenue_info, revenue, cost_info, cost) if _equal(was, revenue) else cost + revenue - was
 
 
 def _fill_gross_profit(rec: dict, revenue_end: str | None, cost_end: str | None, revenue_info: dict | None = None,
