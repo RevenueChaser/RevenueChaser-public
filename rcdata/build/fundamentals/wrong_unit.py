@@ -203,10 +203,13 @@ def right_units(facts: dict) -> dict:
         if not wrong:
             continue
         changed = {}
+        group = {(*span, wrong.get(id(f), f["val"])) for span, items in spans.get("ProfitLoss", {}).items() for f in items}
         for tag in spans:
             items = gaap[tag]["units"][unit]
             if any(id(f) in wrong for f in items):
                 put_right = [{**f, "val": wrong[id(f)]} for f in items if wrong.get(id(f)) is not None]
+                if tag == sec_edgar._MINORITY_PART:      # the whole profit under this tag too: nothing for the shareholders
+                    put_right = [f for f in put_right if (f.get("start"), f["end"], f["val"]) not in group]
                 computed |= {(tag, f["accn"], f.get("start") or "", f["end"], f["val"]) for f in put_right}
                 changed[tag] = {**gaap[tag], "units": {
                     **gaap[tag]["units"], unit: [f for f in items if id(f) not in wrong] + put_right}}
