@@ -445,7 +445,8 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "the sentence it came from and the headline id it was copied from; a field the model cannot "
                     "source is dropped, not stored. One call an hour and no fee: the writer is EVREN "
                     "(core/llm_jobs job news.reading), and the pass refuses to run at all on a paid writer "
-                    "unless it is started with paid=1, because an hourly pass is a standing cost. An hour with "
+                    "unless it is started with paid=1, because an hourly pass is a standing cost; a backup writer chosen on "
+                    "Settings answers while EVREN is busy or fails (core/llm_backup.py). An hour with "
                     "no stored headline asks nothing. An hour that got enough late headlines is read once more, four "
                     "hours after it ended, into a table of its own (#3044). Store-only otherwise: the headlines come from the board's "
                     "own 5-minute passes and no provider is fetched. The pass runs in the dashboard "
@@ -461,7 +462,7 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         description="The News board's headline sentiment (avo 13 Dec 2026): every hour at :50 the non-X headlines "
                     "with no label under the current prompt get positive, neutral or negative from the LLM job "
                     "news.sentiment (module_news/sentiment_llm.py; writer on Settings, EVREN by default, the DeepSeek "
-                    "API when avo picks it), newest first, at most 15 a run, written to boards/news.duckdb "
+                    "API when avo picks it; a backup writer answers while EVREN is busy or fails), newest first, at most 15 a run on EVREN, written to boards/news.duckdb "
                     "(news_sentiment). A paid writer keeps its off-peak gate and day cap; a refusal is a note and "
                     "the headlines wait. The pass runs in the dashboard (POST /run/news_sentiment, the one writer): "
                     "the task only queues it and waits; with the dashboard down it exits 1.",

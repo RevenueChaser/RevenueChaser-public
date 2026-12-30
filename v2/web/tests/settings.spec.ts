@@ -275,20 +275,49 @@ test('data flow: a dashboard that is building and does not answer reads "Upstrea
   await expect(flow.locator('[data-rc="notice"]')).toContainText('Upstream down: dashboard');
 });
 
-test('LLM writers: one row a job, and the paid ones named above the table', async ({ page }) => {
-  const jobs = [
-    { job: 'profiles', label: 'Company profiles', where: 'Value Chain', provider: 'evren', model: 'evren-deepseek-v4.1-flash', paid: false },
-    { job: 'notes', label: 'Filing notes', where: 'SEC 13F', provider: 'deepseek', model: 'deepseek-chat', paid: true },
+test('LLM writers: one row a job with its main and backup model, and a paid backup asks first', async ({ page }) => {
+  const writers = [
+    { provider: 'evren', label: 'EVREN (no fee)', models: ['evren-deepseek-v4.1-flash', 'evren-deepseek-v4.1-flash-nothink'], paid: false, available: true, missing: null, selectable: true },
+    { provider: 'deepseek', label: 'DeepSeek API (paid, off-peak)', models: ['deepseek-v4-flash', 'deepseek-v4-flash-think'], paid: true, available: true, missing: null, selectable: true },
   ];
+  const job = (id: string, label: string, more: object) => ({
+    job: id, label, where: 'Value Chain', provider: 'evren', model: 'evren-deepseek-v4.1-flash', paid: false, writers, writer_key: `${id}_WRITER`, model_key: `${id}_MODEL`,
+    backup_provider: 'none', backup_model: 'none', backup_paid: false, ...more,
+  });
+  const jobs = [
+    job('PROFILES', 'Company profiles', { backup_writers: [], no_backup: 'written by the SEC job' }),
+    job('NEWS', 'News · headline sentiment', { backup_writers: ['evren', 'deepseek'], backup_writer_key: 'NEWS_BACKUP_WRITER', backup_model_key: 'NEWS_BACKUP_MODEL', no_backup: '' }),
+  ];
+  const sent: unknown[] = [];
   await page.route('**/api/v1/proxy/api/settings/llm-writers', (route) => route.fulfill({ json: { ok: true, jobs } }));
+  await page.route('**/api/v1/proxy/api/settings/llm-writers/save', (route) => {
+    sent.push(route.request().postDataJSON());
+    return sent.length === 1
+      ? route.fulfill({ status: 400, json: { ok: false, errors: ['confirm the paid writer first: x'], paid: 'News may use DeepSeek API' } })
+      : route.fulfill({ json: { ok: true, jobs: [jobs[0], { ...jobs[1], backup_provider: 'deepseek', backup_model: 'deepseek-v4-flash', backup_paid: true }] } });
+  });
   await page.setViewportSize({ width: 1187, height: 900 });
   await page.goto('/?view=settings&page=data');
   const box = page.locator('[data-rc="settings-llm"]');
   await expect(box.getByRole('table')).toContainText('Company profiles');
   await expect(box.getByRole('table')).toContainText('evren-deepseek-v4.1-flash');
-  await expect(box.getByRole('table')).toContainText('paid · off-peak');
-  await expect(box.locator('[data-rc="chip"]')).toContainText('1 on a paid writer');
-  await expect(box.locator('[data-rc="chip"]')).toContainText('Filing notes');
+  await expect(box.getByRole('table')).toContainText('none · written by the SEC job');
+  await expect(box.getByLabel('Company profiles: backup provider')).toHaveCount(0);
+
+  const feeX = async () => (await box.getByRole('columnheader', { name: 'Fee' }).boundingBox())!.x;
+  const before = await feeX();
+  await box.getByLabel('News · headline sentiment: backup provider').selectOption('deepseek');
+  await expect(box.getByLabel('News · headline sentiment: backup model')).toHaveValue('deepseek-v4-flash');
+  await expect(box.getByRole('table')).toContainText('backup paid · off-peak');
+  expect(Math.abs((await feeX()) - before)).toBeLessThan(1); // the backup's model menu moves no column
+  await box.locator('[data-rc="llm-save-press"]').click();
+  await expect(page.getByRole('dialog')).toContainText('News may use DeepSeek API');
+  await page.locator('[data-rc="llm-confirm-paid"]').click();
+  await expect(box.locator('[data-rc="llm-note"]')).toContainText('Saved');
+  const changes = { NEWS_BACKUP_WRITER: 'deepseek', NEWS_BACKUP_MODEL: 'deepseek-v4-flash' };
+  expect(sent).toEqual([{ changes, confirm_paid: false }, { changes, confirm_paid: true }]);
+  const wide = box.getByRole('table');
+  expect(await wide.evaluate((x) => x.scrollWidth <= x.clientWidth)).toBe(true);
 
   // on a phone the table stacks, one labelled line a value: it never scrolls sideways
   await page.setViewportSize({ width: 412, height: 900 });

@@ -169,6 +169,34 @@ def test_a_news_job_holds_evrens_turn_while_it_runs_and_waits_for_it(seams, monk
     assert _line(capsys)["status"] == "not_ready" and len(held) == 2
 
 
+@pytest.mark.parametrize("ready, form", [(True, {"mode": "fetch", "evren_busy": "1"}), (False, None)])
+def test_a_news_job_with_a_ready_backup_does_not_wait_for_evrens_turn(seams, monkeypatch, capsys, ready, form):
+    """avo, 28 Dec 2026 23:14: while EVREN is busy, News may be read by the DeepSeek API."""
+    from revenuechaser.core import job_lock
+    asked = []
+    monkeypatch.setattr(cli.llm_backup, "instead_of_evren", lambda job: asked.append(job) or ready)
+    monkeypatch.setattr(cli, "BACKUP_WAIT_S", 0.0)
+    monkeypatch.setitem(cli._BOARD_WAIT_S, "news-reading", 0.5)
+    with job_lock.acquire("evren_turn") as got:
+        assert got and cli.main(["news-reading"]) == (0 if ready else cli.EXIT_NOT_READY)
+    assert seams.get("form") == form and asked == ["news.reading"]
+    assert cli.main(["news-reading"]) == 0 and seams["form"] == {"mode": "fetch"}      # a free turn: the main writer
+
+
+def test_the_news_routes_hand_the_busy_word_to_the_job(monkeypatch):
+    from revenuechaser.app import dashboard
+    from revenuechaser.core.tests.panel_client import panel_test_client
+    sent = []
+    monkeypatch.setattr(dashboard, "_submit", lambda module, params: sent.append((module, params)) or ("", 202))
+    monkeypatch.setattr(dashboard, "_busy", lambda *a: None)
+    client = panel_test_client(dashboard.app)
+    for route in ("news_reading", "news_sentiment"):
+        client.post(f"/run/{route}", data={"mode": "fetch", "evren_busy": "1"})
+        client.post(f"/run/{route}", data={"mode": "fetch"})
+    assert [(m, p["evren_busy"]) for m, p in sent] == [
+        ("news_reading", True), ("news_reading", False), ("news_sentiment", True), ("news_sentiment", False)]
+
+
 @pytest.mark.parametrize("board", ["rotation", "earnings"])
 def test_sector_rotation_and_earnings_radar_fetch_on_their_own_routes(seams, capsys, board):
     """avo 18 Nov 2026: the two boards that only had a button get the same nightly task, on the dashboard's routes."""

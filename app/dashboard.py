@@ -1458,6 +1458,13 @@ def run_news_ticker():
     return _submit("news_ticker", {"ticker": ticker})
 
 
+def _evren_busy() -> bool:
+    """``evren_busy=1``: the News timer says EVREN's turn is taken, so the job starts on its backup writer. With none that may
+    be asked now the job asks nobody and says why (``core.llm_backup``): EVREN's turn is another run's."""
+    said = request.get_json(silent=True) or request.form
+    return str(said.get("evren_busy") or "").strip() == "1"
+
+
 @app.route("/run/news_reading", methods=["POST"])
 def run_news_reading():
     """Queue the hourly reading pass (#1234). ``paid=1`` is the one way a paid writer is ever asked, and it is
@@ -1468,7 +1475,7 @@ def run_news_reading():
         return refused
     said = request.get_json(silent=True) or request.form
     paid = str(said.get("paid") or "").strip().lower() in ("1", "true", "yes")
-    return _submit("news_reading", {"allow_paid": paid})
+    return _submit("news_reading", {"allow_paid": paid, "evren_busy": _evren_busy()})
 
 
 @app.route("/run/news_sentiment", methods=["POST"])
@@ -1477,7 +1484,7 @@ def run_news_sentiment():
     refused = _busy(("news_sentiment",), "A News sentiment pass is already queued or running.")
     if refused:
         return refused
-    return _submit("news_sentiment", {})
+    return _submit("news_sentiment", {"evren_busy": _evren_busy()})
 
 
 @app.route("/api/news/reading")
@@ -2353,7 +2360,8 @@ def api_settings_llm_writers():
 @app.route("/api/settings/llm-writers/save", methods=["POST"])
 def api_settings_llm_writers_save():
     """Save ``{"changes": {<JOB>_WRITER: slug, <JOB>_MODEL: model}, "confirm_paid": bool}`` as one change set; the
-    job uses it the next time it starts (#1318, avo 12 Dec 2026). A move to a paid writer needs avo's Tailscale login
+    job uses it the next time it starts (#1318, avo 12 Dec 2026). ``<JOB>_BACKUP_WRITER`` and ``<JOB>_BACKUP_MODEL`` are its backup
+    pair (avo 28 Dec 2026), ``none`` for no backup. A move to a paid writer, main or backup, needs avo's Tailscale login
     and ``confirm_paid``; a 400 names every refusal and writes nothing."""
     from revenuechaser.core import board_settings, llm_jobs
     from revenuechaser.module_settings import boards
@@ -2365,13 +2373,15 @@ def api_settings_llm_writers_save():
     changes = {k: v.strip() if isinstance(v, str) else v for k, v in changes.items()}
     errors = board_settings.validate("llm_writers", changes)
     moves = [] if errors else llm_jobs.paid_moves(changes)
-    if moves and not (request.headers.get("Tailscale-User-Login") or "").strip():
+    backups = [] if errors else llm_jobs.paid_backups(changes)
+    paid = " ".join(([llm_jobs.paid_text(moves)] if moves else [])
+                    + ([llm_jobs.paid_backup_text(backups)] if backups else []))
+    if paid and not (request.headers.get("Tailscale-User-Login") or "").strip():
         errors.append("a move to a paid writer is avo's own: it needs the Tailscale login of the person saving")
-    if moves and body.get("confirm_paid") is not True:
-        errors.append(f"confirm the paid writer first: {llm_jobs.paid_text(moves)}")
+    if paid and body.get("confirm_paid") is not True:
+        errors.append(f"confirm the paid writer first: {paid}")
     if errors:
-        return jsonify({"ok": False, "errors": errors,
-                        "paid": llm_jobs.paid_text(moves) if moves else None}), 400
+        return jsonify({"ok": False, "errors": errors, "paid": paid or None}), 400
     try:
         cid = board_settings.save("llm_writers", changes, by=_setting_by())
     except board_settings.SettingsError as exc:

@@ -45,7 +45,7 @@ import json
 import re
 import time
 
-from revenuechaser.core import llm_jobs, llm_writers, rawstore
+from revenuechaser.core import llm_backup, llm_jobs, llm_writers, rawstore
 from revenuechaser.module_news import store_reads
 
 #: The LLM job id; its ``(provider, model)`` pair is the Settings choice (``core.llm_jobs``), EVREN by default.
@@ -252,11 +252,12 @@ def store(fields: list[dict], *, start: float, end: float, provider: str, model:
 
 
 def run(*, run_id: str = "", now: float | None = None, allow_paid: bool = False,
-        window_end: float | None = None, second: bool = False) -> dict:
+        window_end: float | None = None, second: bool = False, writer: llm_backup.Writer | None = None) -> dict:
     """One hourly pass: read the finished hour's stored headlines, ask the writer once, store what it sourced.
 
     ``window_end`` names an earlier finished hour to read instead (one of :func:`pending`, or of :func:`second_pending`
-    with ``second``).
+    with ``second``). ``writer`` is the pass's own, so an hour that found the main writer busy moves the hours after it to the
+    backup too. ``allow_paid`` is about a paid **main** writer; a paid backup is avo's own pick on Settings.
 
     Returns the pass's own account: ``window_start``, ``window_end``, ``headlines``, ``stored``, ``unsourced``
     (the fields that were dropped, in words), ``provider``, ``model``, ``skipped`` and ``error``. It raises
@@ -271,19 +272,20 @@ def run(*, run_id: str = "", now: float | None = None, allow_paid: bool = False,
     if not rows:
         out["skipped"] = "no headline was stored in this hour"
         return out
-    provider, model = llm_jobs.pair(JOB)
+    writer = writer or llm_backup.Writer(JOB)
+    provider, model = writer.main
     out["provider"], out["model"] = provider, model
     if llm_writers.get(provider).paid and not allow_paid:
         out["skipped"] = (f"{provider} is a paid writer: an hourly pass is a standing cost, so it needs avo's own "
                           f"word (CLAUDE.md, Keys). Nothing was asked and nothing was stored.")
         return out
     try:
-        reply = llm_jobs.client(JOB).complete(SYSTEM, prompt(rows, start, end), model=model,
-                                              max_tokens=MAX_TOKENS, json_mode=True,
+        reply, (provider, model) = writer.ask(SYSTEM, prompt(rows, start, end), max_tokens=MAX_TOKENS, json_mode=True,
                                               prompt_version=PROMPT_VERSION)
-    except llm_jobs.Error as exc:
+    except (llm_jobs.Error, llm_jobs.PeakHours) as exc:
         out["error"] = str(exc)
         return out
+    out["provider"], out["model"] = provider, model
     fields, unsourced = parse(reply, rows)
     out["unsourced"] = unsourced
     out["stored"] = store(fields, start=start, end=end, provider=provider, model=model, headlines=len(rows),
