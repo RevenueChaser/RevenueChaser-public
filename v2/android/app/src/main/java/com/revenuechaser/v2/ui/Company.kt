@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -192,7 +193,7 @@ class CompanyAnswer(o: JsonObject) {
     val absent = cards.filter { it.state == "absent" }
     val holding = cards.count { it.state == "data" }
     /** The day the company reports, from its Earnings Radar card. */
-    val reports = cards.firstOrNull { it.board == EARN_BOARD }?.slice?.obj("name")?.obj("cells")?.obj("datetime")?.str("t")
+    val reports = cards.firstOrNull { it.board == EARN_BOARD }?.slice?.takeIf { it.obj("name") != null }?.let(::plainOne)?.objects("rows")?.firstOrNull()?.obj("cells")?.obj("datetime")?.str("t")
 }
 
 // ── the cards ──
@@ -205,12 +206,18 @@ private val TONES = setOf("pos", "neg", "amber", "sky")
 private fun toned(tone: String) = tone.takeIf { it in TONES } ?: ""
 private fun orDash(text: String) = text.ifEmpty { DASH }
 
+/** The one company of the slice in the board's own plain words, as its page's only section. */
+private fun plainOne(s: JsonObject): JsonObject {
+    val section = JsonObject(mapOf("title" to JsonPrimitive(s.str("section") ?: ""), "rows" to JsonArray(listOf(s.obj("name")!!))))
+    return plainPage(JsonObject(mapOf("sections" to JsonArray(listOf(section))))).objects("sections").first()
+}
 private fun earnings(s: JsonObject): CompanyDrawn {
-    val name = ErName(s.obj("name")!!, null)
+    val told = plainOne(s)
+    val name = ErName(told.objects("rows").first(), null)
     fun cell(id: String, label: String) = name.cells[id]?.let { CompanyLine(label, it.text) }
     return CompanyDrawn(
         listOfNotNull(cell("datetime", "Reports")) + name.card.tiles.map { CompanyLine(it.label, it.value, toned(it.tone)) } + listOfNotNull(cell("expMove", "Expected move")),
-        s.str("section"),
+        told.str("title"),
     )
 }
 
