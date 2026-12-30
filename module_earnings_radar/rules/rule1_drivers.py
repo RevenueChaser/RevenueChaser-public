@@ -1,7 +1,7 @@
 """Rule 1: EPS drivers — the estimate trend and its revisions. **Logged only** (0% weight, E6/#372).
 
-The one input is the stored ``estimate_snapshots`` ``0q`` row (D14: yfinance's ``eps_trend`` and ``eps_revisions``
-for the current quarter). Two things move the read:
+The one input is the stored ``estimate_snapshots`` ``0q`` row (D14's ``eps_trend`` and ``eps_revisions``
+for the current quarter: Alpha Vantage's, or Yahoo's where it has none, #3271). Two things move the read:
 
 - the 30-day trend of the estimate, ``(current - 30d ago) / max(|30d ago|, 0.10)`` — scaled so +5% is as strong as
   the term gets (the denominator floor keeps a near-zero estimate from exploding the ratio);
@@ -88,7 +88,7 @@ def score(row: dict | None, report_out: bool = False, other_quarter: str = "", c
         score=round(raw, 1),
         available=True,
         coverage=sum(1 for v in values.values() if v is not None) / len(FIELDS),
-        reasons=[f"EPS estimate {trend['30']:+.1%} over 30 days",
+        reasons=[f"EPS estimate {trend['30']:+.1%} over 30 days" + (f" ({row['source']})" if row.get("source") else ""),
                  f"30-day revisions {_count(up_30)} up / {_count(down_30)} down",
                  *([] if confirmed else [UNCONFIRMED])],
         flags=[],
