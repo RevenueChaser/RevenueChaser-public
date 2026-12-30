@@ -28,7 +28,9 @@ COSTS = ("GrossProfit", *sec_edgar.CONCEPTS["cost_of_revenue"][0])
 BANK_SIC = (6000, 6199)
 DEPOSITS = 0.1
 #: A total of the filer's own is the sum with this much to spare: U.S. Bancorp's 28,656 m for 2025 counts its tax-free
-#: interest as if it were taxed, 28,540 m without. Where this part of its reports say so, it is taken as filed.
+#: interest as if it were taxed, 28,540 m without. Where this part of its reports say so, it is taken as filed, but
+#: not less than a line it must hold (Community Financial's 0.3 m of 2022). ``NET_TOTAL`` must be the sum itself: it can
+#: be the total of the segments, before what they charge each other (Community Financial, 750.5 m for 746.3 m in 2024).
 NEAR, OWN = 0.02, 0.75
 
 
@@ -58,27 +60,32 @@ def with_revenue(facts: dict, tags: list[str], sic: str | None = None) -> dict:
     net, other, earned = (_flows(gaap, t) for t in (NET, OTHER, EARNED))
     paid = {k: f for t in PAID for k, f in _flows(gaap, t).items()}
     for k, f in earned.items():
-        if k in paid and (k not in net or net[k]["val"] < 0 < f["val"] - paid[k]["val"]):
+        if k in paid and (k not in net or net[k]["val"] == paid[k]["val"] - f["val"] < 0):      # the sign turned
             net[k] = {**f, "val": f["val"] - paid[k]["val"]}
     whole = {k: net[k]["val"] + other[k]["val"] for k in net.keys() & other.keys()}
     if not whole:
         return facts
+
+    def says(k: tuple, f: dict, near: float) -> bool:
+        return abs(f["val"] - whole[k]) <= near * abs(whole[k])
     found: dict[tuple, dict] = {}
-    totals = [_flows(gaap, t) for t in (*tags, NET_TOTAL)]
-    for total in totals:
-        near = [abs(f["val"] - whole[k]) <= NEAR * abs(whole[k]) for k, f in total.items() if k in whole]
-        if near and sum(near) >= OWN * len(near):
-            found = {**total, **found}
-    computed, filed = set(), {}
-    for (_, *span), f in found.items():
-        filed.setdefault(tuple(span), []).append(f["val"])
+    totals = [(_flows(gaap, t), NEAR) for t in tags] + [(_flows(gaap, NET_TOTAL), 0)]
+    for total, near in totals:
+        told = [says(k, f, near) for k, f in total.items() if k in whole]
+        if told and sum(told) >= OWN * len(told):
+            found = {**{k: f for k, f in total.items() if k not in whole or says(k, f, near)
+                        or f["val"] >= max(net[k]["val"], other[k]["val"])}, **found}
+    made = {key[1:] for key in facts.get("computed_quarters") or ()}
+    computed = {(TOTAL, *k, f["val"]) for k, f in found.items() if (*k, f["val"]) in made}
+    newest = {k[1:]: f for k, f in sorted(found.items(), key=lambda kf: kf[1].get("filed") or "")}
     for k in whole.keys() - found.keys():
-        if any(abs(v - whole[k]) <= NEAR * abs(whole[k]) for v in filed.get(k[1:], ())):
+        if k[1:] in newest and says(k, newest[k[1:]], NEAR):
             continue                                    # a later report without the total says no other revenue
-        own = next((t[k] for t in totals if k in t and abs(t[k]["val"] - whole[k]) <= NEAR * abs(whole[k])), None)
-        found[k] = own or {**{key: v for key, v in net[k].items() if key != "frame"}, "val": whole[k]}
-        if not own:
-            computed.add((TOTAL, *k, whole[k]))
+        own = next((t[k] for t, _ in totals if k in t and t[k]["val"] == whole[k]), None)
+        line = max(net[k], other[k], key=lambda f: f.get("filed") or "")
+        found[k] = own or {**{key: v for key, v in line.items() if key != "frame"}, "val": whole[k]}
+        if not own or (*k, own["val"]) in made:
+            computed.add((TOTAL, *k, found[k]["val"]))
     since = min(start for _, start, _ in found)
     for k, f in _flows(gaap, TOTAL).items():
         parts = [t[k]["val"] for t in (net, other) if k in t]

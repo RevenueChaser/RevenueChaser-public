@@ -6,7 +6,7 @@ import duckdb
 import pytest
 
 from revenuechaser.rcdata.build import base
-from revenuechaser.rcdata.build.fundamentals import common, companyfacts, facts, filings
+from revenuechaser.rcdata.build.fundamentals import bank_revenue, common, companyfacts, facts, filings
 
 from . import fund_fixture as fx
 
@@ -72,7 +72,8 @@ def test_a_total_of_its_own_stays_as_filed_where_it_says_the_same():
     assert usb["annual", "2025-12-31"]["value"] == 28_656 * M and usb["annual", "2025-12-31"]["derived"] is False
     # First BanCorp's ``Revenues`` holds the interest it pays; the net total is under the contract tag.
     fbp = {NET: 868.94, OTHER: 131.878, EARNED: 1_123.156, TOTAL: 1_255.034, CONTRACT: 1_000.818}
-    assert _years(_bank({2024: fbp, 2025: fbp})) == {2024: 1_000.818, 2025: 1_000.818}
+    rows = _rows(_bank({2024: fbp, 2025: fbp}))
+    assert [(r["value"], r["derived"]) for r in rows.values()] == [(1_000.818 * M, False)] * 2
 
 
 def test_interest_earned_less_interest_paid_is_the_net_line_where_that_is_missing_or_has_the_wrong_sign():
@@ -80,6 +81,9 @@ def test_interest_earned_less_interest_paid_is_the_net_line_where_that_is_missin
     pnc = {EARNED: 19_890, "InterestExpenseOperating": 9_914, OTHER: 6_012}
     peoples = {NET: -129.612, EARNED: 151.264, PAID: 21.652, OTHER: 2.655}
     assert _years(_bank({2023: pnc, 2024: peoples, 2025: acnb})) == {2023: 15_988, 2024: 132.267, 2025: 151.699}
+    # Any other net line stands as filed: a bank can earn less than it pays, or pay more than these tags say.
+    odd = {EARNED: 100, PAID: 30, OTHER: 80}
+    assert _years(_bank({2024: {**odd, NET: -20}, 2025: {**odd, NET: 50}})) == {2024: 60, 2025: 130}
 
 
 def test_a_total_that_is_the_sum_in_the_other_reports_wins_over_a_line_that_is_only_a_part():
@@ -87,7 +91,19 @@ def test_a_total_that_is_the_sum_in_the_other_reports_wins_over_a_line_that_is_o
     years = {y: {NET: 2_671, OTHER: 9_454, TOTAL: 12_131} for y in (2016, 2017, 2018)}
     rows = _rows(_bank(years, {2019: {NET: 673, OTHER: -1, TOTAL: 2_932}}))
     assert rows["quarterly", "2019-03-31"]["value"] == 2_932 * M
-    assert _years(_bank(HBAN)) == {2024: 7_385, 2025: 8_166}
+    # Not one below a line it must hold: Community Financial's 10-Qs of 2022.
+    rows = _rows(_bank(years, {2022: {NET: 94.872, OTHER: 65.673, TOTAL: 0.3}}))
+    assert rows["quarterly", "2022-03-31"]["value"] == 160.545 * M
+
+
+def test_a_total_that_says_something_else_is_not_taken_in_the_years_it_comes_close():
+    # HSBC USA's is within 2 % in some reports only; every year is the sum then.
+    hsbc = {2023: {NET: 2_357, OTHER: 1_000, TOTAL: 3_312}, 2024: {NET: 2_797, OTHER: 1_000, TOTAL: 3_747},
+            2025: {NET: 2_800, OTHER: 1_100, TOTAL: 5_000}, 2026: {NET: 2_800, OTHER: 1_200, TOTAL: 5_200}}
+    assert _years(_bank(hsbc)) == {2023: 3_357, 2024: 3_797, 2025: 3_900, 2026: 4_000}
+    # Community Financial's total "net of interest expense" is that of its segments, a little more every year.
+    cbu = {2024: {NET: 449.117, OTHER: 297.186, NET_TOTAL: 750.486}, 2025: {NET: 500, OTHER: 300, NET_TOTAL: 804}}
+    assert _years(_bank(cbu)) == {2024: 746.303, 2025: 800}
 
 
 def test_a_year_without_the_two_lines_takes_the_total_net_of_interest_if_that_is_the_sum_elsewhere():
@@ -97,7 +113,7 @@ def test_a_year_without_the_two_lines_takes_the_total_net_of_interest_if_that_is
 
 
 def test_what_is_proven_a_part_or_gross_is_left_out_and_an_older_total_stays():
-    body = _bank({2012: {TOTAL: 50}, 2020: {EARNED: 70, NET: 57, TOTAL: 99},
+    body = _bank({2012: {TOTAL: 50}, 2019: {NET: 56, TOTAL: 1.4}, 2020: {EARNED: 70, NET: 57, TOTAL: 99},
                   2022: {NET: 65.244, OTHER: 2.834, CONTRACT: 1.432},
                   2024: {NET: 60, TOTAL: 1.5}, 2025: {NET: 63.769, EARNED: 118.397, CONTRACT: 1.781}})
     assert _years(body) == {2012: 50, 2022: 68.078}
@@ -119,6 +135,24 @@ def test_a_later_report_that_restates_the_lines_restates_the_revenue():
     assert _years(body) == {2024: 46, 2025: 52}
 
 
+def test_a_year_restated_twice_is_not_left_at_the_total_in_between():
+    body = _bank({y: {NET: 600, OTHER: 400, TOTAL: 1_000} for y in (2020, 2021, 2022, 2023)})
+    gaap = body["facts"]["us-gaap"]
+    for accn, filed, lines in (("K2024", "2025-02-20", {NET: 900, OTHER: 600, TOTAL: 1_500}),
+                               ("K2025", "2026-02-20", {NET: 600, OTHER: 400})):
+        for tag, val in lines.items():
+            gaap[tag]["units"]["USD"].append(
+                fx._fact(val * M, "2023-12-31", accn, filed, "10-K", "FY", int(accn[1:]), "2023-01-01"))
+    assert _years(body)[2023] == 1_000
+
+
+def test_a_total_put_right_before_stays_marked_as_derived():
+    body = _bank({2025: {NET: 300, OTHER: 200, CONTRACT: 500}})
+    span = "K2025", "2025-01-01", "2025-12-31", 500 * M
+    done = bank_revenue.with_revenue({**body, "computed_quarters": {(CONTRACT, *span)}}, [TOTAL, CONTRACT])
+    assert (TOTAL, *span) in done["computed_quarters"]
+
+
 def test_a_year_under_the_standard_a_bank_left_gets_the_sum_too():
     body = _bank({2014: {NET: 300, OTHER: 200}}, sheet={})        # known as a bank by its code alone
     body["facts"]["ifrs-full"] = {"ProfitLoss": {"units": {"USD": [
@@ -128,7 +162,7 @@ def test_a_year_under_the_standard_a_bank_left_gets_the_sum_too():
 
 def test_a_bank_has_no_gross_profit():
     sofi = {2023: {TOTAL: 100, "CostOfRevenue": 40},
-            2024: {NET: 1_716, OTHER: 958, CONTRACT: 500, "CostOfRevenue": 480},
+            2024: {NET: 1_716, OTHER: 958, CONTRACT: 500, "CostOfRevenue": 480, "GrossProfit": 20},
             2025: {NET: 2_218.956, OTHER: 1_394.398, CONTRACT: 619.353, "CostOfRevenue": 608.998}}
     assert _years(_bank(sofi)) == {2023: 100, 2024: 2_674, 2025: 3_613.354}
     # The year before the first such revenue keeps its own.

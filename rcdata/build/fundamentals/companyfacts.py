@@ -166,6 +166,8 @@ def read_company(ctx: base.RunContext, cik: str, as_of: date, wanted: set[str] =
 
 def sic(cik: str) -> str | None:
     """The company's SIC code as ``sec/filings`` last read it, or None; it says who is a bank (``bank_revenue``)."""
+    # shortcut: a new company's facts can be typed before its filing list is read, and a lender without deposits is then
+    # no bank until its next report; type again when the header comes, if one is ever added that way.
     header = common.parquet_dir(filings.NAME) / f"cik={cik}" / "header.parquet"
     if not header.exists():
         return None
