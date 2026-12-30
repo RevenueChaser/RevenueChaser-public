@@ -79,7 +79,7 @@ export function BoardAlerts({ data, options, busy, names, askNames, onSave, onDe
         </button>
       </form>
       {data.boards.length === 0 ? (
-        <p>A message comes when a ticker newly meets the condition after a run of the board. The alert stays on until you delete it.</p>
+        <p>A message comes when a ticker newly meets the condition after a run of the board, and for insiders and Congress when a new filing is read. The alert stays on until you delete it.</p>
       ) : (
         <table className="rc-al-table rc-al-boards">
           <thead><tr><th>Board</th><th>Ticker</th><th>Condition</th><th>Now</th><th>Note</th><th data-end><span className="rc-visually-hidden">Actions</span></th></tr></thead>

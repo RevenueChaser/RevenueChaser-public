@@ -6,7 +6,7 @@ import type { ChartBody, ColumnSpec, Row } from '../board/envelope';
 import { moversText, plural, rText, type Head as CoHead } from '../comovement/data';
 import type { Name as EarningsName } from '../earnings/data';
 import type { Answer as Financials } from '../financials/data';
-import { MISSING } from '../format/format';
+import { asofText, compact, MISSING, num, price as money } from '../format/format';
 import { hasPremium, namesOf, textOf, type Summed } from '../leaps/data';
 import { columnsOf as peerColumns, figureText, peersIn } from '../relatedness/data';
 import { AG_DATA, agText, drawn, score, signalLines, SIGNALS, tierName, unpackCards } from '../screener/ag';
@@ -41,12 +41,20 @@ export const RATINGS = [['strong_buy', 'Strong buy'], ['buy', 'Buy'], ['hold', '
 export type Analysts = {
   state: State; words: string | null; month: string; as_of: string | null; source: string; counts: Record<(typeof RATINGS)[number][0], number>;
 };
+/** One insider's trades of one kind on one day, newest first (`core/ownership.py` `insider_trades`). */
+export type InsiderTrade = {
+  day: string; name: string; /** How many more filed it together. */ others: number; role: string; trade: string;
+  /** A trade on the open market; null for a grant, an exercise, a gift and the like. */
+  side: 'buy' | 'sale' | null; shares: number; price: number | null; value: number | null; notes: string[];
+};
+export type Insiders = { state: State; words: string | null; as_of: string | null; source: string; rows: InsiderTrade[] };
 export type Answer = {
   ok: boolean; ticker: string; name: string; etf: boolean;
   /** False: nobody by this ticker. Null: the ticker list itself is missing, `words` says so. */
   known: boolean | null; words: string | null;
   identity: Identity | null; price: Price | { state: 'absent' | 'unread'; words: string } | null;
-  analysts: Analysts | { state: 'absent' | 'unread'; words: string } | null; cards: Board[];
+  analysts: Analysts | { state: 'absent' | 'unread'; words: string } | null;
+  insiders: Insiders | { state: 'absent' | 'unread'; words: string } | null; cards: Board[];
 };
 export const priced = (p: Answer['price']): p is Price => p !== null && p.state === 'data';
 
@@ -65,19 +73,29 @@ export const rangeFrom = (search: string): Range => {
   const asked = new URLSearchParams(search).get('range') ?? '';
   return Object.keys(RANGES).includes(asked) ? (asked as Range) : '1Y';
 };
-/** The closes of one range: the line starts at the close its return tile is measured from. */
-export function chartOf(p: Price, range: Range): ChartBody {
+/** The sales first: the third colour of the ramp is the green one. */
+const MARKS = [['sale', 'Insider sale ▼', 'down'], ['buy', 'Insider buy ▲', 'up']] as const;
+/** The closes of one range: the line starts at the close its return tile is measured from. An insider's buy or sale stands on
+ * the close of its day (of the session before it, on a day without one). */
+export function chartOf(p: Price, range: Range, trades: readonly InsiderTrade[] = []): ChartBody {
   const from = Math.max(0, p.closes.values.length - RANGES[range] - 1);
   const values = p.closes.values.slice(from);
+  const days = p.closes.days.slice(from);
+  const sided = trades.filter((r) => r.side !== null);
+  const marked = (side: InsiderTrade['side']) => {
+    const at = new Set(sided.filter((r) => r.side === side && r.day <= days[days.length - 1]).map((r) => days.filter((day) => day <= r.day).length - 1));
+    return values.map((v, i) => (at.has(i) ? v : null));
+  };
   const short = p.closes.values.length <= RANGES[range];
   return {
     kind: 'chart',
     xKind: 'time',
     yLabel: '',
-    t: p.closes.days.slice(from).map((day) => Date.parse(day) / 1000),
-    series: [{ name: 'Close', c: values }],
+    t: days.map((day) => Date.parse(day) / 1000),
+    // Both kinds or neither, whatever the range shows of them: the line keeps its colour when the range changes.
+    series: [{ name: 'Close', c: values }, ...(sided.length === 0 ? [] : MARKS.map(([side, name, mark]) => ({ name, mark, c: marked(side) })))],
     legend: 'names',
-    method: `The stored daily closes, on today's share basis: ${short ? `all ${values.length} sessions there are` : `the last ${values.length} sessions`}.`,
+    method: `The stored daily closes, on today's share basis: ${short ? `all ${values.length} sessions there are` : `the last ${values.length} sessions`}.${sided.length === 0 ? '' : ' ▲ ▼ mark the days insiders bought or sold on the open market in the last 12 months.'}`,
   };
 }
 
@@ -261,6 +279,27 @@ export function ratingsOf(a: Analysts): Drawn {
   const month = new Date(`${a.month}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const all = RATINGS.reduce((n, [key]) => n + a.counts[key], 0);
   return { scope: `${month}, ${plural(all, 'rating')}`, lines: RATINGS.map(([key, label]) => ({ label, value: String(a.counts[key]) })), notes: [] };
+}
+
+/* ── the insiders' trades ──────────────────────────────────────────────── */
+export type TradeRow = { side: InsiderTrade['side']; day: string; who: string; role: string; trade: string; notes: string; shares: string; price: string; value: string };
+/** The list as it is drawn, and how many trades of each kind it holds. */
+export function insidersOf(d: Insiders, nowMs: number): { scope: string; rows: TradeRow[] } {
+  const count = (side: InsiderTrade['side']) => d.rows.filter((r) => r.side === side).length;
+  return {
+    scope: `Last 12 months: ${plural(count('buy'), 'buy')} and ${plural(count('sale'), 'sale')} on the open market, ${plural(count(null), 'other trade')}`,
+    rows: d.rows.map((r) => ({
+      side: r.side,
+      day: asofText(r.day, nowMs),
+      who: r.others === 0 ? r.name : `${r.name} and ${r.others} more`,
+      role: r.role,
+      trade: r.trade,
+      notes: r.notes.join(' · '),
+      shares: num(r.shares),
+      price: money(r.price, '$'),
+      value: compact(r.value, '$'),
+    })),
+  };
 }
 
 /** The day a company reports, from its Earnings Radar card. */

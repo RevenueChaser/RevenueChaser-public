@@ -319,17 +319,19 @@ class AlertNoticesTest {
         assertEquals("taken back", 0, manager.size())
     }
 
+    private fun asked() = shadowOf(ctx.getSystemService(ConnectivityManager::class.java)).networkCallbackPendingIntents
+
     @Test fun `a look that finds Tailscale off has Android call when it is back`() {
-        fun asked() = shadowOf(ctx.getSystemService(ConnectivityManager::class.java)).networkCallbackPendingIntents
         server.enqueue(MockResponse().setResponseCode(503))
         AlertNotices.look(ctx, door, "work")
-        assertEquals("only the door is down", 0, asked().size)
+        assertEquals("only the door is down", 0, vpnCalls().size)
         assertNull(AlertNotices.look(ctx, Door(server.url("/"), vpnUp = { false }), "work"))
-        assertEquals(AlertReceiver.BACK, shadowOf(asked().single()).savedIntent.action)
+        assertEquals(AlertReceiver.BACK, shadowOf(vpnCalls().single()).savedIntent.action)
     }
 
     private fun inSession() = (System.currentTimeMillis() / 1000.0).let { AlertNotices.know(ctx, Known(1, it - 60, it + 3600)) }
     private fun alarms() = shadowOf(ctx.getSystemService(AlarmManager::class.java)).scheduledAlarms
+    private fun vpnCalls() = shadowOf(ctx.getSystemService(ConnectivityManager::class.java)).networkCallbackPendingIntents
     private fun started() = shadowOf(RuntimeEnvironment.getApplication()).nextStartedService?.component?.className
 
     @Test fun `a miss is said after a minute without an answer, and the next look is set anyway`() {
@@ -384,10 +386,18 @@ class AlertNoticesTest {
         val service = Robolectric.buildService(AlertWatch::class.java, alarm.savedIntent).create().startCommand(0, 1)
         try {
             assertEquals("the next look", 1, alarms().size)
+            // The service looks too, on a thread of its own, and finds no Tailscale. Waited for: destroy() does not stop a request
+            // that is out, and its end would register its call in the next test.
+            val until = System.currentTimeMillis() + 30_000
+            while (asked().isEmpty() && System.currentTimeMillis() < until) Thread.sleep(20)
+            assertEquals("the service's own look has ended", 1, asked().size)
             look("a:1")
             val path = server.takeRequest().path!!
             assertTrue(path, Regex(".*notes=start-\\d{8}-alarm.*").matches(path))
         } finally {
+            // The service's own look ends on another thread and finds no VPN. Left running, it asks Android for the call in the next test.
+            val end = System.currentTimeMillis() + 30_000
+            while (vpnCalls().isEmpty() && System.currentTimeMillis() < end) Thread.sleep(20)
             service.destroy()
         }
     }

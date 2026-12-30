@@ -488,3 +488,20 @@ def test_a_pdf_replaced_under_its_name_or_taken_away_has_no_next_try(rawstore_tm
     assert [t["does"] for t in reader.next_tries([stored[sha], stored[new]])] == ["gone", "read"]
     (folder / "R1.pdf").unlink()
     assert reader.next_tries([stored[new]])[0]["does"] == "gone"
+
+
+def test_a_backup_writer_finishes_the_report_and_the_reading_names_both_models(tmp_path, monkeypatch):
+    """avo, 28 Dec 2026 23:44: every model call may have a backup, this one too."""
+    from revenuechaser.core import llm_writers
+    from revenuechaser.core.providers import deepseek
+    sha = _drop(tmp_path)
+    _use(monkeypatch, [_map_reply(), llm_jobs.TransientError("EVREN HTTP 503")])
+    second = FakeClient([_sections_reply(CELL)])
+    monkeypatch.setenv("LITELLM_RC_KEY", "sentinel")
+    monkeypatch.setattr(llm_jobs, "backup", lambda job: ("deepseek", "deepseek-v4-flash-think"))
+    monkeypatch.setattr(llm_writers, "client", lambda slug: second)
+    monkeypatch.setattr(deepseek, "peak_blocked", lambda now=None: False)
+    out = reader.run(folder=tmp_path, read_pages=_pages)
+    assert (out["written"], out["stopped"], out["provider"]) == (1, None, "deepseek")
+    got = json.loads((tmp_path / f"{sha}.extract.json").read_text(encoding="utf-8"))
+    assert got["reader"]["model"] == "evren-x, deepseek-v4-flash-think" and got["reader"]["calls"] == 2
