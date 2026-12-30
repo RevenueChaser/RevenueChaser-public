@@ -1340,6 +1340,10 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
             if cur is None or (f["q"], f["filed"], f["accn"], f["start"]) > (cur["q"], cur["filed"], cur["accn"], cur["start"]):
                 discrete[f["end"]] = f
     picked: dict[str, dict] = {end: {**f, "derived": False} for end, f in discrete.items()}
+    stood: dict[str, list[tuple[str, float]]] = {}      # quarter end -> what the reports up to a day gave
+    for (start, end), known in states.items():
+        if _months_of(_span_days(start, end)) == 3:
+            stood.setdefault(end, []).extend((rank[1], val) for rank, val, _ in known)
     threes = {(f["start"], f["end"]): f for f in facts if f["months"] == 3}
     for chain in chains.values():
         for lo, hi in ((3, 6), (6, 9), (9, 12)):
@@ -1349,9 +1353,14 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
             gap = _span_days(a["end"], b["end"])
             if gap is None or not _QUARTER_DAYS[0] <= gap <= _QUARTER_DAYS[1]:
                 continue
+            long, short = filed_as(b), filed_as(a)
+            for day in {filed for filed, _, _ in long + short}:
+                pair = [[val for filed, val, _ in figure if filed <= day][-1:] for figure in (long, short)]
+                if all(pair):
+                    stood.setdefault(b["end"], []).append((day, pair[0][0] - pair[1][0]))
             one_basis = other = None
             if "was" not in a:      # a corrected quarter is on the later basis itself (Baxter's first quarter of 2018)
-                as_long, as_short = _since_both(filed_as(b), filed_as(a))
+                as_long, as_short = _since_both(long, short)
                 one_basis = _difference(as_long, as_short)
                 new_long, new_short = _restatement(as_long), _restatement(as_short)
                 # The choice ``_add_up`` has beside this quarter. DowDuPont's cost of 2017 was corrected once before the
@@ -1428,6 +1437,7 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
                                          "was": f["was"]["val"] if "was" in f else None,
                                          "newest": f.get("newest"), "other": f.get("other"),
                                          "as_of": f.get("as_of"), "restated": f.get("restated"),
+                                         "stood": stood.get(end, []),
                                          "was_from": (f["was"]["filed"], f["was"]["accn"]) if "was" in f else None,
                                          "uncorrected": None if f.get("uncorrected") == f["val"] else f.get("uncorrected"),
                                          "by": f.get("by") or set(),
@@ -2193,7 +2203,8 @@ def _fill_gross_profit(rec: dict, revenue_end: str | None, cost_end: str | None,
 
     Where one of the two stepped back to before a restatement (``_difference``) and the other is a quarter which that
     report or a later one gives, there is no gross profit: International Paper's last quarter of 2016 has its revenue
-    without the pulp business and its cost with it.
+    without the pulp business and its cost with it. It stays where the other stood at the same value before that day:
+    General Motors restated the cost of 2017 alone.
     """
     revenue = rec.get("revenue")
     if rec.get("gross_profit") is not None:
@@ -2206,7 +2217,10 @@ def _fill_gross_profit(rec: dict, revenue_end: str | None, cost_end: str | None,
     served, uncorrected, revenue_info, cost_info = revenue - cost, None, revenue_info or {}, cost_info or {}
     if any(one.get("newest") not in (None, value) and one.get("restated") and other.get("derived") is False
             and other["filed"] >= one["restated"]
-            for one, value, other in ((revenue_info, revenue, cost_info), (cost_info, cost, revenue_info))):
+            and not any(day < one["restated"] and abs(before - now) <= _RESTATED_TOL * abs(now)
+                        for day, before in other.get("stood", ()))
+            for one, value, other, now in ((revenue_info, revenue, cost_info, cost),
+                                           (cost_info, cost, revenue_info, revenue))):
         return None
     if _corrected_alone(revenue_info, cost_info):
         revenue, uncorrected = revenue_info["uncorrected"], "cost_of_revenue"

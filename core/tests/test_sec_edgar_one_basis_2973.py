@@ -6,7 +6,8 @@ American Resources (AREC), SkyAI, Aimco (AIV), Honeywell (HON), Baxter (BAX), BK
 Zura Bio (ZURA), RadNet (RDNT), Electromed (ELMD), OptimizeRx (OPRX), CSX, UWM (UWMC), XPO,
 International Paper (IP), Global Payments (GPN), The Awareness Group, Array Technologies (ARRY), ScanSource (SCSC),
 Table Trac (TBTC), Mondelez (MDLZ), DowDuPont (DD), Kratos (KTOS), Cuentas (CUEN), TransMontaigne,
-Kopin (KOPN), Marriott Vacations (VAC), DISH Network, Soluna (SLNH), Laureate Education (LAUR) and Star Equity (STRR).
+Kopin (KOPN), Marriott Vacations (VAC), DISH Network, Soluna (SLNH), Laureate Education (LAUR), Star Equity (STRR),
+General Motors (GM) and Verizon (VZ).
 The amended report, the small correction, the 3,700 m and the year changed twice from 1,100 m are invented.
 """
 from __future__ import annotations
@@ -428,6 +429,29 @@ def test_a_quarter_repeated_after_the_restatement_is_on_the_later_basis_too():
     assert laureate["revenue"] == pytest.approx(894.416)
     assert laureate["cost_of_revenue"] == pytest.approx(917.518)
     assert laureate["gross_profit"] is None                                      # not 894.4 - 917.5 = -23.1
+
+
+def _less_cost(revenue, cost, end: str) -> float | None:
+    """The gross profit of the quarter that ends on ``end``, where the filer reports none."""
+    body = {"facts": {"us-gaap": {"Revenues": _tag(*revenue), "CostOfGoodsAndServicesSold": _tag(*cost)}}}
+    return next(r for r in se.extract_quarterly(body) if r["period"] == end)["gross_profit"]
+
+
+def test_a_quarter_that_never_changed_keeps_its_gross_profit():
+    # General Motors restated the cost of 2017 a year later and repeats the revenue.
+    nine, year, last = ("2017-01-01", "2017-09-30"), ("2017-01-01", "2017-12-31"), ("2017-10-01", "2017-12-31")
+    assert _less_cost(
+        [(*last, 37715.0, "2018-02-06", "10-K"), (*last, 37715.0, "2019-02-06", "10-K")],
+        [(*nine, 85161.0, "2017-10-24", "10-Q"), (*year, 114869.0, "2018-02-06", "10-K"),
+         (*year, 116229.0, "2019-02-06", "10-K")], "2017-12-31") == pytest.approx(8007.0)
+    # Verizon filed the last quarter's revenue of 2009 by itself in 2011 only; the year less nine months gave the same.
+    nine, year, last = ("2009-01-01", "2009-09-30"), ("2009-01-01", "2009-12-31"), ("2009-10-01", "2009-12-31")
+    assert _less_cost(
+        [(*nine, 80717.0, "2009-10-29", "10-Q"), (*year, 107808.0, "2010-02-26", "10-K"),
+         (*last, 27091.0, "2011-02-28", "10-K")],
+        [(*nine, 31785.0, "2009-10-29", "10-Q"), (*nine, 31785.0, "2010-10-28", "10-Q"),
+         (*year, 44299.0, "2010-02-26", "10-K"), (*year, 44579.0, "2011-02-28", "10-K")],
+        "2009-12-31") == pytest.approx(14577.0)
 
 
 def test_a_line_that_cannot_stay_gives_way_to_another_tag_that_fits():
