@@ -40,7 +40,8 @@ def reason(value: str) -> str | None:
     """The reason of ``n/a - <reason>``; None when it gives none ("n/a", "n/a - TBD", "<reason>" copied from the help)."""
     found = NA.match(value)
     why = found[1].strip() if found else ""
-    return None if PLACEHOLDER.match(why) or re.fullmatch(r"<[^>]*>\W*", why) else why
+    bare = why.strip(' \t*_`()"…')           # "(TBD)", "**TBD**"
+    return None if PLACEHOLDER.match(bare) or re.fullmatch(r"<[^>]*>\W*", bare) else why
 
 
 def say(text: str) -> None:
