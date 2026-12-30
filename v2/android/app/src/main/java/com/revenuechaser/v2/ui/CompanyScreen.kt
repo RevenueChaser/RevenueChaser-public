@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -87,6 +88,8 @@ fun CompanyScreen(
     // Drawn once per answer: a slice its reader cannot read says so on its own card.
     val drawn = remember(d, nowMs / 60_000) { d?.shown.orEmpty().filter { it.state == "data" }.associate { it.board to companyDrawn(it, page.ticker, nowMs) } }
 
+    val trades = remember(d, nowMs / 60_000) { d?.insiders?.trades(nowMs).orEmpty() }
+
     Column(Modifier.fillMaxSize().background(c.bg)) {
         Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             RcButton("‹ Back", asks.back)
@@ -126,11 +129,12 @@ fun CompanyScreen(
             if (p != null) item {
                 CoPanel {
                     RcSegmented(COMPANY_RANGES.keys.map { it to it }, range, Modifier) { range = it }
-                    F13Chart(remember(p, range) { p.chart(range) }, 180.dp)
+                    F13Chart(remember(p, range, trades) { p.chart(range, trades) }, 180.dp)
                     Foot(p.source, p.session, null, nowMs)
                 }
             }
             item { Models(page, nowMs) { asks.board(FIN_BOARD) } }
+            d.insiders?.takeIf { it.state != "absent" }?.let { item { Insiders(it, trades, nowMs) } }
             val cards = d.shown.associateBy { it.board }
             // The cards stand in the menu's order; News and Watch lists are read beside the page's own answer.
             BAR_BOARDS.forEach { (board) ->
@@ -249,6 +253,40 @@ private fun BoardCard(card: CompanyCard, drawn: CompanyDrawn?, nowMs: Long, asks
         }
     }
 
+private const val TRADES_FIRST = 8
+
+/** The insiders' own trades: what and how much on the right, who and when on the left. */
+@Composable
+private fun Insiders(d: CompanyInsiders, trades: List<InsiderTrade>, nowMs: Long) {
+    val c = LocalRc.current
+    var all by rememberSaveable { mutableStateOf(false) }
+    var whole by rememberSaveable { mutableStateOf(false) }
+    Card("Insider trades", if (d.state == "data") insiderScope(trades) else null, null, { Foot("SEC Form 4", d.asof, null, nowMs) }) {
+        if (d.state != "data") return@Card CoQuiet(d.words, c.neg)
+        RcSegmented(listOf("sided" to "Buys and sales", "all" to "All"), if (all) "all" else "sided", Modifier) { all = it == "all" }
+        val rows = trades.filter { all || it.side.isNotEmpty() }
+        if (rows.isEmpty()) CoQuiet("No buy or sale on the open market. All shows the other trades.")
+        Column {
+            rows.take(if (whole) rows.size else TRADES_FIRST).forEachIndexed { i, t ->
+                if (i > 0) HorizontalDivider(color = c.border)
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(t.who, color = c.fg, fontSize = 12.5.sp, lineHeight = 17.sp)
+                        CoQuiet("${t.date} · ${t.role}")
+                        if (t.notes.isNotEmpty()) CoQuiet(t.notes)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(if (t.value == null) t.trade else "${t.trade} · ${t.worth}", color = when (t.side) { "buy" -> c.pos; "sale" -> c.neg; else -> c.fg }, fontSize = 12.5.sp, style = Tabular)
+                        CoQuiet(if (t.price == DASH) "${t.shares} shares" else "${t.shares} at ${t.price}")
+                    }
+                }
+            }
+        }
+        if (rows.size > TRADES_FIRST) RcButton(if (whole) "Show the newest $TRADES_FIRST" else "Show all ${rows.size}", { whole = !whole })
+        CoQuiet("Shares and prices as filed, before any later split. The price is the average of the day.")
+    }
+}
+
 @Composable
 private fun Models(page: CompanyPage, nowMs: Long, onOpen: () -> Unit) {
     val c = LocalRc.current
@@ -298,6 +336,7 @@ private fun Headlines(page: CompanyPage, nowMs: Long, onOpen: () -> Unit) {
 private fun Rest(d: CompanyAnswer, asks: CompanyAsks) = Column(Modifier.fillMaxWidth().padding(4.dp, 0.dp, 4.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     if (d.absent.isNotEmpty()) CoQuiet("Not on: ${d.absent.joinToString("; ") { "${it.name} (${it.words})" }}")
     d.ratings?.takeIf { it.state == "absent" }?.let { CoQuiet(it.words) }
+    d.insiders?.takeIf { it.state == "absent" }?.let { CoQuiet(it.words) }
     CoQuiet("Implied Probability is fitted from the stored option chain when it opens.")
     RcButton("Open Implied Probability", { asks.board(OIPD_BOARD) })
     CoQuiet("No card on this page for ${companyless(d)}.")

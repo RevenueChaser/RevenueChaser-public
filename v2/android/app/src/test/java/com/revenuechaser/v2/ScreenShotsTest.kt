@@ -1106,6 +1106,20 @@ class ScreenShotsTest {
         capture()
     }
 
+    @Test fun companyInsiders() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Insider trades"))
+        capture()
+    }
+
+    @Test fun companyInsidersAll() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Insider trades"))
+        compose.onNodeWithText("Show all 9").performScrollTo().performClick()
+        compose.onNodeWithText("Show the newest 8").performScrollTo().assertExists()
+        compose.onNodeWithText("Ortiz-Lindqvist Lane").assertExists()
+    }
+
     @Test fun companyCards() {
         companyShot("full")
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Co-movement"))
