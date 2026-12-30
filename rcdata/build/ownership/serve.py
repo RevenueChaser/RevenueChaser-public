@@ -13,9 +13,9 @@
   of its own is not added, and one that holds more than ``REPEATED`` of an earlier report's lines replaces that report.
   So does one that gives the report again with other counts (#3327: Mizuho 2024 Q3, 605 of 615 names, 37 with the same
   count, $4.65bn beside $4.66bn): of the long equity, ``MIN_NAMES`` names at least, more than ``REPEATED`` of the names
-  and of the value of each stand in the other and the two totals are within ``SAME``. So do its other lines (calls,
-  puts, principal), but for ``ASIDE`` of its value. An addition with the same names seldom has the same total too: none
-  was found on the live store (30 Dec 2026).
+  and of the value of each stand in the other and the two totals are within ``SAME``, or more than ``REPEATED`` of the
+  names do and the totals are equal. So do its other lines (calls, puts, principal), but for ``ASIDE`` of its value.
+  An addition with the same names seldom has the same total too: none was found on the live store (30 Dec 2026).
 - *Long equity only*: ``sh_type`` ``SH`` and no put or call. Principal amounts and options stay in Parquet.
 - *The period is the calendar quarter*: a report period that is not a quarter end (a filer writes 09-29 or 10-01
   for the September quarter) counts in the nearest quarter end (``common.quarter_end``); the filing keeps the
@@ -568,7 +568,8 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
         if acc in out and reach[acc] <= out and all(acc in reach[a] for a in reach[acc]):
             out.discard(acc)
     # The report again with other counts, among those still in: the newest of a chain stays. A kind of line stands again
-    # with more than half of the names and of the value of each, at nearly the same total; the shares must.
+    # with more than half of the names and of the value of each, at nearly the same total; the shares must. A total equal
+    # to the dollar is the same money, whichever names it was written beside (GFS Advisors 2026 Q2).
     again = con.execute(f"""
         WITH m AS (SELECT accession, kind, cusip, coalesce(sum(usd), 0) AS usd FROM _twice_line GROUP BY ALL),
              s AS (SELECT accession, kind, count(*) AS names, sum(usd) AS usd FROM m GROUP BY ALL),
@@ -578,8 +579,9 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
              k AS (SELECT t.old, t.new, o.kind = 'SH/' AND least(o.names, w.names) >= {MIN_NAMES} AS long, o.usd,
                           greatest(o.usd, w.usd) AS most,
                           coalesce(c.names > {REPEATED!r} * greatest(o.names, w.names)
-                                   AND c.old_usd > {REPEATED!r} * o.usd AND c.new_usd > {REPEATED!r} * w.usd
-                                   AND most < {SAME!r} * least(o.usd, w.usd), false) AS again
+                                   AND ((o.usd = w.usd AND o.usd > 0)
+                                        OR (c.old_usd > {REPEATED!r} * o.usd AND c.new_usd > {REPEATED!r} * w.usd
+                                            AND most < {SAME!r} * least(o.usd, w.usd))), false) AS again
                    FROM _twice t JOIN s o ON o.accession = t.old
                    LEFT JOIN s w ON w.accession = t.new AND w.kind = o.kind
                    LEFT JOIN c ON c.old = t.old AND c.new = t.new AND c.kind = o.kind)

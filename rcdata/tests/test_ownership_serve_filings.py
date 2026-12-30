@@ -513,6 +513,8 @@ WIDER = {**{name: 1_000 for name in BOOK}, **NEW, "S": 1_000}
     pytest.param([BOOK, {**MORE, **{n: 10 for n in "MNOPQRST"}}], [0, 1], id="the money again among many new names"),
     pytest.param([{**{n: 10 for n in "BCDEF"}, "A": 90_000}, {**{n: 11 for n in "BCDEF"}, "Z": 90_000}], [0, 1],
                  id="the money in other names"),
+    pytest.param([{**{n: 10 for n in "BCDEF"}, "A": 90_000}, {"B": 12, "C": 8, "D": 11, "E": 9, "F": 10, "Z": 90_000}],
+                 [1], id="the money in other names, to the dollar"),
     pytest.param([{**BOOK, **_calls("GHIJK", 2_000)}, {**MORE, "G CALL": 10}], [0, 1], id="one of the calls again"),
     pytest.param([{**BOOK, "G CALL": 9_000}, {**MORE, "G CALL": 10}], [0, 1], id="the calls all but gone"),
     pytest.param([BOOK, {**MORE, **_calls("GH", 40_000)}], [1], id="the shares again, calls beside them"),
