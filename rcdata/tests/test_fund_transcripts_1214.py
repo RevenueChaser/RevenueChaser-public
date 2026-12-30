@@ -610,7 +610,7 @@ def test_a_key_opens_only_24_full_hours_after_its_last_call_or_refusal(four_keys
     check = fx.run(transcripts.NAME, "2026-10-28")
     used = [r.url.params.get("apikey") for r in four_keys.requests]
     assert used == [f"{KEY}-3", f"{KEY}-3"], used
-    assert "1 open key(s) not used" in (check["note"] or ""), check["note"]
+    assert "1 key(s) not used" in (check["note"] or ""), check["note"]
 
 
 def test_a_key_that_used_its_25_calls_is_not_ready_and_not_used(four_keys):
@@ -619,11 +619,13 @@ def test_a_key_that_used_its_25_calls_is_not_ready_and_not_used(four_keys):
     from revenuechaser.rcdata.build.fundamentals import av_keys
     for _ in range(caps.DAY_CAPS["alphavantage"]):
         ops.count_calls("alphavantage-2")
+        ops.count_calls("alphavantage-4")       # the rotation has closed this one's proxy too: done, not down (#3368)
     assert av_keys.rotation()[2] == {"calls": 25, "ready": False, "refused": False}
     four_keys.add("av.test/query", MEASURED)
     check = fx.run(transcripts.NAME, "2026-10-28")
     assert {r.url.params.get("apikey") for r in four_keys.requests} == {f"{KEY}-3"}
-    assert "1 open key(s) not used: today's calls used up" in (check["note"] or ""), check["note"]
+    assert "2 key(s) not used: today's calls used up" in (check["note"] or ""), check["note"]
+    assert "is down" not in check["note"], check["note"]
 
 
 def test_the_home_key_is_not_spent_while_the_other_keys_rest(four_keys):
