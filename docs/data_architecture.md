@@ -2190,7 +2190,10 @@ serves that year again (#3246). Before any of this a quarter that a filer tagged
 replaced by the difference of its cumulative figures, or left out (#3120), and `Revenues` gives way to the whole revenue
 where the filer's figures show it is only a side line of it (#2992), and `Revenues` in place of the revenue from
 contracts with customers from the first fiscal year in which it stands beside every one of those, a bank's gross interest income
-excepted (#3213). The tags of
+excepted (#3213). A bank's revenue is its net interest income plus its noninterest income, both from one report, and its own
+total where that says the same; a small tag or a total that still holds the interest it pays is not served, and a bank
+has no gross profit (`bank_revenue.py`, #3222; it reverses option B of #54). A bank is a company with an SIC code of
+6000 to 6199, or with deposits of at least a tenth of its balance sheet (Goldman Sachs). The tags of
 `facts.WRONG_TAGS`, which one report put on another line, are not read (#3185).
 Measured over the board's 2,131 anchor years on 13 Nov 2026: 157 years gain a total, 0 change value
 and 0 are lost (#737). A tag that is a schedule or a contra item
