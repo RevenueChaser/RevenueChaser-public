@@ -47,8 +47,8 @@ LAYOUT = "numbered"   # the only layout the EVREN reader reads
 LAYOUTS = (LAYOUT, "tables")
 # Bump when a check changes which cells pass: ingest stores it with each reading's hash, so every stored reading is
 # checked again once after the deploy (#2520). 2: column gaps (#2520). 3: a text cell stands at its snippet (#2432).
-# 4: ``usd_tn``, and a token the page follows with "trilyon" has no other unit (#63).
-FIREWALL = 4
+# 4: ``usd_tn``, and a token the page follows with "trilyon" has no other unit (#63). 5: the word after the token itself.
+FIREWALL = 5
 
 # Before a token: no digit, separator, sign (ASCII, U+2212, en dash) or percent sign, no digit one single space back
 # (a space thousands group "1 234"), and no sign or percent sign one space or one column gap back (a spaced sign
@@ -61,6 +61,9 @@ FIREWALL = 4
 # is not a token there either (#2254 BC-CRED-F4).
 _BEFORE = r"(?<![\w.,+\-\u2212\u2013%])(?<![+\-\u2212\u2013%][ \t])(?<!\d )"
 _AFTER = r"(?!\w|[.,]\d)"
+# What stands right after a number printed in trillions, or after the first one of a range ("1,4 - 1,6 trilyon"). A column
+# gap (a tab, ``_gaps``) is not one space, so the next table cell does not count.
+_TRILLION = re.compile(r"(?: ?[-\u2013] ?\d[\d.,]*)? tr[i\u0130\u0131]lyon", re.IGNORECASE)
 
 _MONTHS = {m: i for i, m in enumerate(("ocak", "şubat", "mart", "nisan", "mayis", "haziran", "temmuz", "ağustos",
                                        "eylül", "ekim", "kasim", "aralik"), start=1)}
@@ -86,19 +89,17 @@ def _starts(flat: str, part: str) -> list[int]:
     return [m.start() for m in re.finditer(f"(?={re.escape(part)})", flat)]
 
 
-def _token_in(marked: str, snippet: str, token: str) -> bool:
-    """``token`` stands inside ``snippet`` as a whole token, its boundaries read on the page around the snippet.
+def _token_ends(marked: str, snippet: str, token: str) -> list[int]:
+    """Where ``token`` ends on the page, each time it stands in ``snippet`` as a whole token; its boundaries are read on the
+    page around the snippet.
 
     ``marked`` is the page from ``_gaps``: the snippet is found on its squashed form, the boundaries on the marks."""
     whole = re.compile(_BEFORE + re.escape(token) + _AFTER)
     flat = marked.replace("\t", " ")
-    start = flat.find(snippet)
-    while start != -1:
-        for m in re.finditer(re.escape(token), snippet):
-            if whole.match(marked, start + m.start()):    # the lookbehind sees the page before the snippet
-                return True
-        start = flat.find(snippet, start + 1)
-    return False
+    # the lookbehind sees the page before the snippet
+    found = (whole.match(marked, start + m.start()) for start in _starts(flat, snippet)
+             for m in re.finditer(re.escape(token), snippet))
+    return [m.end() for m in found if m]
 
 
 def _day(value) -> date | None:
@@ -186,9 +187,10 @@ def check_cell(cell: dict, pages: list[str]) -> dict:
             return no("unit 'pct' needs a percent token")
         if unit in NO_DOT_GROUP and "." in token:
             return no(f"a dot group in a {unit} token is ambiguous")
-        if not token or not _token_in(marked, snippet, token):
+        ends = _token_ends(marked, snippet, token) if token else []
+        if not ends:
             return no(f"token {token!r} not in its snippet")
-        if unit != "usd_tn" and re.search(re.escape(token) + r"\s+trilyon", snippet, re.IGNORECASE):
+        if unit != "usd_tn" and all(_TRILLION.match(marked, end) for end in ends):
             return no(f"unit {unit!r} does not fit a trillion")
         try:
             row["value"] = numbers.parse(token)
