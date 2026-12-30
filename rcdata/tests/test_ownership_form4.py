@@ -126,6 +126,12 @@ def test_a_company_is_read_by_any_of_its_share_classes_and_where_no_ticker_was_n
         assert [[(r["accession"], r["parse_status"]) for r in read.company_insider_transactions(t)] for t in ("bf-a", "BF-B")] == [
             [("0007654321-26-000002", "ok")]] * 2
     assert read.company_insider_transactions("BF-A", start=date(2026, 10, 28)) == []       # filed 27 Oct
+    assert {r["issuer_cik"] for r in read.insider_transactions_filed(date(2026, 10, 27))} == {"789019", "14693", "1326380"}
+    assert {r["ticker"] for r in read.insider_transactions_filed(date(2026, 10, 27), ["14693"])} == {None}
+    traded = [read._day(r["transaction_date"]) for r in read.insider_transactions_filed(date(2026, 10, 27), ["14693"])]
+    assert len(read.insider_transactions_filed(date(2026, 10, 27), ["14693"], traded)) == 1
+    assert read.insider_transactions_filed(date(2026, 10, 27), ["14693"], [date(2020, 1, 1)]) == []
+    assert read.insider_transactions_filed(date(2026, 10, 27), []) == read.insider_transactions_filed(date(2026, 10, 28)) == []
     assert read.company_insider_transactions("AAPL") == [] and read.company_insider_transactions("ZZZ") == []
 
 
