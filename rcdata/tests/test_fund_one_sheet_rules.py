@@ -564,6 +564,16 @@ def test_a_figure_larger_than_the_revenue_gives_its_place_to_the_one_the_lines_p
     assert _revenue(tags)["2025"] == 5_366
 
 
+def test_a_proven_revenue_stays_when_the_next_reports_swap_the_two_tags_3213():
+    # Targa 2018: the first report tags the whole with the contract tag, the later ones with Revenues, and the last one
+    # gives no gross profit any more.
+    first, last = {"accn": "K2018", "filed": "2019-03-01"}, {"accn": "K2020", "filed": "2021-02-18"}
+    tags = {"Revenues": [_year(9_351, 2018, **first), _year(10_484, 2018, **last), _year(8_260, 2020, **last)],
+            CONTRACT: [_year(10_484, 2018, **first), _year(9_351, 2018, **last)],
+            "GrossProfit": [_year(2_246, 2018, **first)], "CostOfGoodsAndServicesSold": [_year(8_238, 2018, **first)]}
+    assert _revenue(tags)["2018"] == 10_484
+
+
 def test_a_shops_gross_profit_on_its_sales_alone_proves_nothing_against_its_total_revenue_3213():
     # Dillard's: 107 of service charges stand beside the sales its gross profit is made of.
     tags = {"Revenues": [_year(6_483, 2024), _year(6_590, 2025)], CONTRACT: [_year(6_483, 2025)]}
