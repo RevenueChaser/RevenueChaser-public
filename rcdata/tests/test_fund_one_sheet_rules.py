@@ -13,9 +13,9 @@ from . import fund_fixture as fx
 M = 1_000_000
 
 
-def _rows(tags: dict[str, list[dict]], taxonomy: str = "us-gaap") -> dict[tuple, dict]:
+def _rows(tags: dict[str, list[dict]], taxonomy: str = "us-gaap", cik: str = "5") -> dict[tuple, dict]:
     body = {"cik": 5, "entityName": "X", "facts": {taxonomy: {t: {"units": {"USD": found}} for t, found in tags.items()}}}
-    return {(r["field"], r["period_type"], str(r["period_end"])): r for r in facts.fact_rows(body, "5")[0]}
+    return {(r["field"], r["period_type"], str(r["period_end"])): r for r in facts.fact_rows(body, cik)[0]}
 
 
 def _year(val, year, accn=None, start=None, filed=None):
@@ -271,6 +271,18 @@ def test_itub_keeps_the_capital_spending_of_its_earlier_report():
     spend = [_year(1_833, 2024, "K2024"), _year(46_811, 2024, "0001132597-26-000132", filed="2026-04-28")]
     rows = _rows({"PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities": spend}, "ifrs-full")
     assert rows[("capex", "annual", "2024-12-31")]["value"] == 1_833
+
+
+def test_income_taxes_filed_as_interest_are_not_read():
+    paid = [_year(13_000, 2021, "K2021", filed="2022-03-31"), _year(4_037_000, 2021, "K2022", filed="2023-03-31"),
+            _year(3_320_000, 2022, "K2022", filed="2023-03-31")]
+
+    def served(cik):
+        rows = _rows({"Assets": [_at(400_000_000, "2022-12-31", "K2022", "2023-03-31", "10-K", "FY")],
+                      "InterestPaidNet": paid}, cik=cik)
+        return {k[2]: r["value"] for k, r in rows.items() if k[:2] == ("interest_paid", "annual")}
+    assert served("1777921") == {"2021-12-31": 13_000}      # AvePoint's own interest of 2021 stays
+    assert served("5") == {"2021-12-31": 4_037_000, "2022-12-31": 3_320_000}      # any other company's is read
 
 
 # ── #2902: a balance a later report dates a year too early as well ──────────────────────────────────────────────

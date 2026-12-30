@@ -619,6 +619,7 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    (``_the_years_tag``, #3337; Entergy's 60 quarters to 2023 are back), a quarter whose only line leaves the
 #    amortization out is unknown beside wider ones (``facts._drop_narrow_quarters``, #3339; IDACORP, June 2026), and a
 #    year takes its quarters' wider line also where a later report restated that (``facts._widen_year_da``, #3344).
+#    Income taxes filed under the interest tag are not read (``facts.TAXES_AS_INTEREST``, #3361; AvePoint, Zedge).
 EXTRACT_VERSION = 23
 
 

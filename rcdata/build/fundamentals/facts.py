@@ -57,7 +57,8 @@ today. What this layer adds:
   own lines prove, and neither are the contracts with customers alone where the filer tags its whole revenue beside them
   (#3213, ``_more_than_contracts``).
 - **A tag a filer put on another line is not read** (#3185, ``WRONG_TAGS``), nor is a year's figure that a later report
-  copied from the year beside it (#3246, ``_drop_neighbour_years``).
+  copied from the year beside it (#3246, ``_drop_neighbour_years``), nor income taxes filed as interest paid (#3361,
+  ``TAXES_AS_INTEREST``).
 - **Total debt is never more than all the filer owes on that day** (#3187, ``_within_liabilities``): one debt under two
   tags is counted once, and a loan's size at the start or a credit line's limit makes the total unknown, never 0. The
   lines keep their own fields.
@@ -212,6 +213,11 @@ WRONG_TAGS = {
     "0001132597-26-000132": ("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",),
     "0001213900-26-057891": ("Borrowings", "LongtermBorrowings", "ShorttermBorrowings"),
 }
+# #3361: the filers that put the income taxes they paid under the interest tag, and the day of the first such report.
+# AvePoint's 10-K for 2021 has interest of 13,000 dollars and taxes of 4,037,000 dollars; the next one gives 2021 the
+# 4,037,000 as interest. It has no debt, and read as interest the taxes say it has. Zedge's reports of 2026 do the same.
+# shortcut: a list by hand; a rule on "the interest paid equals the taxes paid" misses AvePoint, which files no taxes.
+TAXES_AS_INTEREST = {1777921: "2022-08-15", 1667313: "2026-03-16"}
 # #3187: the equity that, taken from the assets, leaves what the filer owes (``_most_owed``).
 EQUITY_TAGS = ("StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest")
 # How close a sum must be to the filer's own figure to be proven by it.
@@ -642,6 +648,17 @@ def _drop_misdated_debt(facts: dict) -> dict:
             kept = [f for f in units["USD"] if f.get("start") or (f.get("end"), f.get("accn")) not in wrong]
             changed[tag] = {**gaap[tag], "units": {**units, "USD": kept}}
     return {**facts, "facts": {**facts["facts"], "us-gaap": {**gaap, **changed}}} if changed else facts
+
+
+def _drop_taxes_as_interest(facts: dict, cik: str) -> dict:
+    """``facts`` without the interest paid that is really the income taxes (``TAXES_AS_INTEREST``)."""
+    since = TAXES_AS_INTEREST.get(int(cik))
+    paid = sec_edgar._gaap(facts).get("InterestPaidNet") if since else None
+    if not paid:
+        return facts
+    units = {unit: [f for f in found if f["filed"] < since] for unit, found in paid["units"].items()}
+    gaap = {**facts["facts"]["us-gaap"], "InterestPaidNet": {**paid, "units": units}}
+    return {**facts, "facts": {**facts["facts"], "us-gaap": gaap}}
 
 
 def _drop_wrong_tags(facts: dict) -> dict:
@@ -2065,7 +2082,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None, sic: str | None = N
     accession; ``share_units``, share counts whose unit was put right.
     """
     counts: dict[str, int] = {}
-    facts = _drop_neighbour_years(_drop_wrong_tags(facts))
+    facts = _drop_neighbour_years(_drop_taxes_as_interest(_drop_wrong_tags(facts), cik))
     # Both read from the filer's own facts, before ``as_gaap`` keeps only the mapped concepts (the 16 Nov review:
     # 60 IFRS filers got ``is_us`` NULL off the forms of 17 concepts). ``us_gaap`` False: the statements are read
     # from ifrs-full (no us-gaap facts, or a mover), so the board does not infer debt from absent tags (#737, #946).
