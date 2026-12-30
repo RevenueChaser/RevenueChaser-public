@@ -67,7 +67,7 @@
 /* A name with no room ends in dots, with the whole of it in its tip: no row grows for it. */
 /* The day is never cut: with no room it takes a second line. */
 .rc-er-company > small { white-space: normal; }
-.rc-er-name { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+.rc-er-name { max-width: 230px; overflow: hidden; text-overflow: ellipsis; }
 .rc-er-score { color: var(--bright); font-size: var(--fs-lg); font-weight: 600; line-height: 1.1; }
 [data-tone='muted'] > span > .rc-er-score { color: var(--muted); font-weight: 500; }
 .rc-er-meter { display: block; width: 40px; height: 4px; margin-top: 2px; overflow: hidden; background: var(--grid); border-radius: var(--r-pill); }

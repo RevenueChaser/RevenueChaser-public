@@ -167,7 +167,7 @@ export type DataTableProps = {
   /** On how many watch lists the ticker is: its tile wears the number (contract §9.1). */
   listCount?: (ticker: string) => number;
   onRowClick?: (rowId: string) => void;
-  /** The row whose detail stands open beside the table: it keeps the accent's ground. */
+  /** The row whose detail stands open beside the table: it keeps the accent's bar. */
   openRow?: string;
   caption: string;
   /** A board's own number forms (the screener prints v1's); `cellText` otherwise. */
