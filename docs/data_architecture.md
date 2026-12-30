@@ -1397,7 +1397,7 @@ is due. With cadence `daily` (the default, and what an unknown cadence reads as)
 market series (as-of today) on the first pass of each trading day. `weekly` and `monthly` are due 7 and 30 days after
 the last check. `wrds/prices` is due again the next day, trading day or not, while the newest session's bar is not in
 (Compustat publishes it the morning after). A check with no `next_check_due` (past the calendar's table) is due once the as-of is newer. The
-build pass (`--build-only`) takes a dataset for a staged Parquet, and one that names rules from outside its files
+build pass (`--build-only`) takes a dataset for a staged Parquet, also one its own drain staged from a fetch that still waited (#3197), and one that names rules from outside its files
 (`rules_state()`: the predecessor pairs of `sec/companyfacts` and `sec/forms`) also when its rules are no longer the
 ones its live file was built by (`due.rules_moved`, #3093). A
 loop run (`run` without `--once`) does this once, at start. A due-step error (a due check that raised, `ops.sqlite`
