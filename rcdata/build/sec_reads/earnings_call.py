@@ -155,6 +155,18 @@ def _input(ticker: str, turns: list[dict], calendar: dict | None, release: dict 
                  report_date=_day((calendar or {}).get("latest_report_date")) if paired else None)
 
 
+def same_context(answer: dict, message: str) -> bool:
+    """Whether the lines the hash leaves out are the ones ``answer`` was checked against.
+
+    Once a call is read it is the company's newest answer, so its message built again lists no previous promises: an
+    answer that marked any is left alone. An officer change carries the 8-K lines its message had (``item_502``).
+    """
+    if answer.get("promise_status") or any(d.get("field") == "promise_status" for d in answer.get("dropped") or []):
+        return False
+    filings = [text for _sid, (kind, text) in sorted(call_read.sources(message).items()) if kind == "filing"]
+    return all((m.get("item_502") or []) == filings for m in answer.get("management_change") or [])
+
+
 def _first(rows: list[dict], column: str, key) -> dict[str, dict]:
     """The first row of each company or ticker: ``{key(row[column]): row}``."""
     out: dict[str, dict] = {}
@@ -211,7 +223,7 @@ EARNINGS_CALL = Question(
     inputs=inputs, parse=call_read.parse, check=call_read.check, provider=writer_for(ID)[0], model=writer_for(ID)[1],
     max_calls=MAX_CALLS if writer_for(ID)[0] == "deepseek" else None, chunk_chars=call_read.MAX_CHARS,
     # #2364: at 6,000 three of five calls were cut on 22 Dec 2026; finished at more room, the longest took 7,614.
-    max_tokens=8_000, order=ask_order, stamp_reading=True)
+    max_tokens=8_000, order=ask_order, stamp_reading=True, recheck_ok=True, same_context=same_context)
 
 
 def register_all() -> None:

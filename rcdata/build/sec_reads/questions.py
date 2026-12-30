@@ -130,6 +130,10 @@ class Question:
     check: Callable[[dict, str], dict | None] | None = None
     #: The check reads nothing outside the hashed message, so a stored raw can be parsed and checked again offline.
     recheck_ok: bool = False
+    #: ``same_context(stored answer, message)``: for a question whose check also reads lines its hash leaves out
+    #: (:attr:`Input.hash_text`), whether those this answer was checked against stand in ``message`` unchanged. A
+    #: recheck leaves the row alone when they do not.
+    same_context: Callable[[dict, str], bool] | None = None
     order: Callable[[list[str]], list[str]] | None = None
     stamp_reading: bool = False
     by_request: bool = False
