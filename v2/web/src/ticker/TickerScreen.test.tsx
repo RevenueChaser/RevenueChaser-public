@@ -84,6 +84,8 @@ it('a company on no board: no empty cards, one line that says why for each', asy
   expect(part('ticker-absent')?.textContent).toContain('LEAPS (no far-dated contract in the newest session)');
   expect(document.body.textContent).toContain('No daily bars stored for LONE.');
   expect(document.body.textContent).toContain('No analyst rating counts stored.');
+  expect(document.body.textContent).toContain('No insider trade stored for the last 12 months.');
+  expect(card('insiders')).toBeNull();
   expect(part('ticker-chart')).toBeNull();
 });
 
@@ -96,6 +98,34 @@ it('each board that could not be read says why on its own card, and the others s
   expect(card('module_fundamentals')?.textContent).toContain('44.9');
   expect(document.body.textContent).toContain('the prices file is being replaced');
   expect(card('analysts')?.textContent).toContain('Could not be read');
+  expect(card('insiders')?.textContent).toContain('Could not be read');
+});
+
+it('the insider trades: buys and sales first, the others and the older ones a press away, and marks on the closes', async () => {
+  open();
+  await settled();
+  const rows = () => [...(card('insiders')?.querySelectorAll('tbody tr') ?? [])].map((r) => r.textContent);
+  expect(rows()).toHaveLength(8);
+  expect(rows()[0]).toBe('18 DecStone AveryChief Executive OfficerSale10b5-1 plan8,000$397.06$3.2M');
+  expect(card('insiders')?.textContent).toContain('4 buys and 5 sales on the open market, 5 other trades');
+  expect(card('insiders')?.textContent).toContain('SEC Form 4');
+  fireEvent.click(screen.getByRole('button', { name: 'Show all 9' }));
+  expect(rows()).toHaveLength(9);
+  fireEvent.click(screen.getByRole('button', { name: 'All' }));
+  expect(rows()).toHaveLength(14);
+  expect(rows()[4]).toBe('2 DecVale RobinChief Financial OfficerGrant20,000——');
+  fireEvent.click(screen.getByRole('button', { name: 'Show the newest 8' }));
+  expect(rows()).toHaveLength(8);
+  expect(part('ticker-chart')?.textContent).toMatch(/Insider sale ▼.*Insider buy ▲/);
+});
+
+it('a company whose insiders only got shares has no buy or sale to show, and says so', async () => {
+  const granted = structuredClone(sample.full) as Answer & { insiders: { rows: Array<{ side: string | null }> } };
+  granted.insiders.rows = granted.insiders.rows.filter((r) => r.side === null);
+  open('ticker=NWND', [[/\/api\/company\/v2/, granted]]);
+  await settled();
+  expect(card('insiders')?.textContent).toContain('No buy or sale on the open market. All shows the other trades.');
+  expect(part('ticker-chart')?.textContent).not.toContain('Insider');
 });
 
 it('a slice its reader cannot read is that card’s fault alone', async () => {
