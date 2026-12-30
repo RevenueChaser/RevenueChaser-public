@@ -58,17 +58,18 @@ def test_a_label_takes_the_name_the_second_source_gives():
     assert _got([_said("Acme", 20)], [_tag("Customer A", 0.2)]) == [("Acme", 0.2, "text and tag")]
 
 
-@pytest.mark.parametrize("party, one", [
-    ("Acme Inc. and its affiliated entities", True), ("Acme (and its subsidiaries)", True),
-    ("Acme and its subsidiaries and affiliates", True), ("unnamed 1 and its subsidiaries", True),
-    ("Acme (and its subsidiaries) and Bolt (and its subsidiaries)", False), ("top five customers and their affiliates", False),
-    ("Acme, Inc. and its affiliates, including Acme Club and Acme.com", True), ("Acme and Bolt and their subsidiaries", False),
-    ("Acme (and its subsidiaries), Bolt (and its subsidiaries)", False), ("our top five channel partners and their affiliates", False),
-    ("Acme.com, Inc., and its affiliates", True), ("five largest partners and their affiliates", False)])
-def test_a_customer_with_its_own_companies_is_one_and_two_customers_with_theirs_are_not_3359(party, one):
+def test_a_customer_with_its_own_companies_is_one_and_two_customers_with_theirs_are_not_3359():
     """TRIP: Booking and Expedia are 21% together, and the 21% was kept as one customer's."""
-    got = _got([_said(party, 21, party_is="several together")], [_tag("Acme" if "Acme" in party else "Customer A", 0.21)])
-    assert bool(got) is one
+    def kept(party):
+        return bool(_got([_said(party, 21, party_is="several together")], [_tag("Acme" if "Acme" in party else "Customer A", 0.21)]))
+
+    one = ["Acme Inc. and its affiliated entities", "Acme (and its subsidiaries)", "Acme and its subsidiaries and affiliates",
+           "unnamed 1 and its subsidiaries", "Acme.com, Inc., and its affiliates",
+           "Acme, Inc. and its affiliates, including Acme Club and Acme.com"]
+    more = ["Acme (and its subsidiaries) and Bolt (and its subsidiaries)", "Acme (and its subsidiaries), Bolt (and its subsidiaries)",
+            "Acme and Bolt and their subsidiaries", "top five customers and their affiliates",
+            "our top five channel partners and their affiliates", "five largest partners and their affiliates"]
+    assert [p for p in one if not kept(p)] == [] and [p for p in more if kept(p)] == []
 
 
 @pytest.mark.parametrize("change", [
