@@ -1,0 +1,88 @@
+"""#3354: a line of the statement with the wrong sign is served with the one its report's other lines prove.
+
+The figures are the filers' own (SEC companyfacts, read on 30 Dec 2026), in millions. No network.
+"""
+from __future__ import annotations
+
+from revenuechaser.rcdata.build.fundamentals import facts
+
+from . import fund_fixture as fx
+
+BEFORE_TAX = "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest"
+TAX, OWN, GROUP, EBIT = "IncomeTaxExpenseBenefit", "NetIncomeLoss", "ProfitLoss", "OperatingIncomeLoss"
+CASH, INVESTING, FINANCING = (
+    f"NetCashProvidedByUsedIn{kind}Activities" for kind in ("Operating", "Investing", "Financing"))
+CHANGE, RATE = (f"{before}CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents{after}" for before, after in (
+    ("", "PeriodIncreaseDecreaseIncludingExchangeRateEffect"), ("EffectOfExchangeRateOn", "")))
+
+
+def _served(field: str, *reports: tuple[str, str, str, dict]) -> dict[str, tuple]:
+    """``{period end: (field in millions, derived)}`` of ``(start, end, filed, {tag: value})``, one filing a day."""
+    body: dict = {}
+    for start, end, filed, lines in reports:
+        months = round((fx.date.fromisoformat(end) - fx.date.fromisoformat(start)).days / 30.4)
+        form, fp = ("10-K", "FY") if months == 12 else ("10-Q", f"Q{months // 3}")
+        for tag, value in lines.items():
+            body.setdefault(tag, {"units": {"USD": []}})["units"]["USD"].append(fx._fact(
+                value * 1e6, end, "0000000001-26-" + filed[2:].replace("-", ""), filed, form, fp, int(end[:4]), start))
+    rows, _company, _counts = facts.fact_rows({"cik": 1, "entityName": "X", "facts": {"us-gaap": body}}, "1")
+    return {str(r["period_end"]): (round(r["value"] / 1e6, 3), r["derived"]) for r in rows
+            if r["field"] == field and r["period_type"] != "ytd"}
+
+
+def test_the_report_whose_other_lines_agree_is_served():
+    # GoodRx's 10-K for 2021 has the loss as a profit under one tag, its next one does not.
+    year = "2021-01-01", "2021-12-31"
+    nine = ("2021-01-01", "2021-09-30", "2021-11-12", {GROUP: 14.66, OWN: 14.66})
+    first = (*year, "2022-03-01", {GROUP: 25.254, OWN: -25.254})
+    next_one = (*year, "2023-03-01", {GROUP: -25.254, OWN: -25.254})
+    assert _served("net_income_incl_minority", nine, first, next_one) == {"2021-12-31": (-39.914, True)}
+    # The other way round, Imunon's 2024: the later report lost the minus of the loss before tax.
+    year = "2024-01-01", "2024-12-31"
+    late = _served("pretax_income", (*year, "2025-02-27", {BEFORE_TAX: -18.62, OWN: -18.62}),
+                   (*year, "2026-03-31", {BEFORE_TAX: 18.6, OWN: -18.62}))
+    assert late == {"2024-12-31": (-18.62, False)}
+
+
+def test_a_line_that_every_report_gives_with_the_wrong_sign_is_turned_and_derived():
+    # Crown Castle, March 2020: a tax of 5 paid, filed as one it got back.
+    crown = ("2020-01-01", "2020-03-31", "2020-05-01", {BEFORE_TAX: 190.0, TAX: -5.0, OWN: 185.0})
+    assert _served("income_tax_expense", crown) == {"2020-03-31": (5.0, True)}
+    got_back = ("2020-01-01", "2020-03-31", "2020-05-01", {BEFORE_TAX: 190.0, TAX: -5.0, OWN: 195.0})
+    assert _served("income_tax_expense", got_back) == {"2020-03-31": (-5.0, False)}
+
+
+def test_the_operating_cash_flow_is_what_the_change_in_cash_leaves():
+    # Reinsurance Group of America, 2023. Without the exchange rates the half year is 1.5 % off and proven by nothing.
+    march = ("2023-01-01", "2023-03-31", "2023-05-05",
+             {CASH: -1574.0, INVESTING: -1705.0, FINANCING: 497.0, CHANGE: 367.0, RATE: 1.0})
+    june = ("2023-01-01", "2023-06-30", "2023-08-04",
+            {CASH: -1818.0, INVESTING: -2488.0, FINANCING: 368.0, CHANGE: -329.0, RATE: -27.0})
+    assert _served("operating_cash_flow", march, june) == {"2023-03-31": (1574.0, True), "2023-06-30": (244.0, True)}
+
+
+def test_the_companys_own_profit_is_never_turned_by_the_lines_beside_it():
+    # Quantum Computing, 2025: the loss before tax is the turned line, not the net loss.
+    year = "2025-01-01", "2025-12-31", "2026-03-01"
+    assert _served("net_income", (*year, {BEFORE_TAX: 45.933, OWN: -45.933})) == {"2025-12-31": (-45.933, False)}
+    # Newegg, 2020: its own profit lost the sign, the group's agrees with the operating income.
+    newegg = "2020-01-01", "2020-12-31", "2022-04-28"
+    assert _served("net_income_incl_minority", (*newegg, {OWN: -30.426, GROUP: 30.426, EBIT: 23.39})) == {
+        "2020-12-31": (30.426, False)}
+    # BriaCell, 2025: the minority owners' part makes 1 % of difference, the loss before tax is the turned one.
+    assert _served("net_income_incl_minority", (*year, {OWN: -26.312, GROUP: -26.556, BEFORE_TAX: 26.556})) == {
+        "2025-12-31": (-26.556, False)}
+
+
+def test_a_statement_with_negative_expenses_proves_nothing():
+    # Tenax, March 2020: the whole first statement is turned; the later reports have the loss right.
+    quarter = "2020-01-01", "2020-03-31"
+    turned = (*quarter, "2020-05-15", {OWN: 2.655, GROUP: 2.655, EBIT: 2.665, "OperatingExpenses": -2.665})
+    assert _served("net_income", turned, (*quarter, "2021-05-17", {OWN: -2.655})) == {"2020-03-31": (-2.655, False)}
+
+
+def test_expenses_without_a_revenue_are_the_operating_loss_only_to_the_dollar():
+    year = "2012-01-01", "2012-12-31", "2013-02-26"
+    # Alexander's tags no revenue here, and its expenses are nearly as large as its operating income.
+    assert _served("ebit", (*year, {EBIT: 95.58, "OperatingExpenses": 95.732})) == {"2012-12-31": (95.58, False)}
+    assert _served("ebit", (*year, {EBIT: 16.056, "OperatingExpenses": 16.056})) == {"2012-12-31": (-16.056, True)}

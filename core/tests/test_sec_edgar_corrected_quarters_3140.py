@@ -577,3 +577,29 @@ def test_a_quarter_corrected_after_its_half_year_stays_beside_a_fourth_from_befo
             _f(YEAR, 400.0, "2026-02-20", "10-K", "FY"), _f(half, 174.0, "2026-08-05", fp="Q2"),
             _f(NINE_MONTHS, 274.0, "2026-11-05", fp="Q3"), _f(ENDS[0], 64.0, "2026-12-01", "8-K", None)]
     assert _served(Revenues=rows + later_year) == [64.0, 110.0, 100.0, 100.0]
+
+
+def test_a_year_older_than_the_correction_of_its_quarters_goes_with_the_old_nine_months():
+    """The same with all three quarters filed alone: the fourth is never the old year less the corrected ones."""
+    rows = [*_ten_qs((90.0, 110.0, 100.0)), _f(NINE_MONTHS, 300.0, FILED[2], fp="Q3"),
+            _f(YEAR, 400.0, "2026-02-20", "10-K", "FY"), _f(ENDS[0], 64.0, "2026-12-01", "8-K", None)]
+    # Not 400 - 274 = 126. Nothing else moved, so the correction does not stand either.
+    assert _served(Revenues=rows) == [90.0, 110.0, 100.0, 100.0]
+    nine = _f(NINE_MONTHS, 274.0, "2026-11-05", fp="Q3")
+    assert _served(Revenues=[*rows, nine])[-1] == 100.0
+    moved = _f(YEAR, 374.0, "2026-06-01", "10-K/A", "FY")
+    assert _served(Revenues=[*rows, moved]) == [64.0, 110.0, 100.0, 100.0]
+
+
+def test_a_year_that_moved_with_the_old_quarters_does_not_speak_for_a_later_correction():
+    """Intellicheck, 2021: its 10-K/A and 10-Q/As restate the year with all its quarters, on one day. Two years later a
+    10-K gives another March quarter alone: the fourth would be a profit of 2.391 m."""
+    half = ("2025-01-01", "2025-06-30")
+    rows = [_f(YEAR, -4.146, "2026-03-24", "10-K", "FY"), _f(YEAR, -7.478, "2026-06-09", "10-K/A", "FY")]
+    for filed, form, quarters in ((FILED, "10-Q", (-1.06, -0.738, -0.952)),
+                                  (("2026-06-09",) * 3, "10-Q/A", (-4.624, -0.836, -1.026))):
+        for i, (span, value, day) in enumerate(zip(ENDS, quarters, filed), 1):
+            rows.append(_f(span, value, day, form, f"Q{i}"))
+        rows += [_f(half, sum(quarters[:2]), filed[1], form, "Q2"), _f(NINE_MONTHS, sum(quarters), filed[2], form, "Q3")]
+    later = _f(ENDS[0], -8.007, "2028-04-01", "10-K", "FY")
+    assert _served("ebit", OperatingIncomeLoss=[*rows, later]) == [-4.624, -0.836, -1.026, -0.992]
