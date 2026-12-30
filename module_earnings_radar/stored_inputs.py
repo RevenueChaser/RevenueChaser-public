@@ -170,7 +170,9 @@ def _awaited_results(rows, filed: dict, today: date, dropped=frozenset()) -> dic
 
     The stored day of a result can be a guess or an older quarter's (27 Dec 2026: EH, ALAR and SJ), so a filing has to stand by it:
     for a company that files 10-Qs or 10-Ks the one of :func:`_report_filings` nearest to it, from before the calendar's day, and within
-    ``WITH_REPORT_DAYS`` where that day is near too (an early estimate's 8-K can lie as near as the report's); for any
+    ``WITH_REPORT_DAYS`` where that day is near too (an early estimate's 8-K can lie as near as the report's). A 10-Q or 10-K of
+    another period stands by nothing: IPST's late 10-Q of June came on 23 October, and the store has a result of September for that
+    day (#3330). For any
     other a 20-F or 40-F within ``WITH_REPORT_DAYS``, or a 6-K once the filing lists reach past as many sessions after the calendar's
     own day and hold none that lies nearer to that day. Any news comes with a 6-K, so until then it does not say that the report is out.
 
@@ -216,8 +218,10 @@ def _awaited_results(rows, filed: dict, today: date, dropped=frozenset()) -> dic
         if cik in files:
             if filed.get((cik, day), ("", ""))[1] in US_FORMS and not any(c == cik and abs(f - reported) <= near for c, f in told):
                 return False
-            paper = min(files[cik], key=lambda f: (abs(f - reported), -f.toordinal()))
-            return abs(paper - reported) <= (span if gone or day - reported > span else near) and (gone or paper < day)
+            awaited = waits[cik, day][0]
+            papers = [f for f, periods in files[cik].items() if any(p is None or abs(p - awaited) <= span for p in periods)]
+            paper = min(papers, key=lambda f: (abs(f - reported), -f.toordinal()), default=None)
+            return paper is not None and abs(paper - reported) <= (span if gone or day - reported > span else near) and (gone or paper < day)
         years, papers = foreign.get((cik, False), ()), foreign.get((cik, True), ())
         if any(abs(f - reported) <= near and (gone or f < day) for f in years):
             return True
@@ -230,15 +234,15 @@ def _awaited_results(rows, filed: dict, today: date, dropped=frozenset()) -> dic
     return {(cik, day): (reported, RESULT, None) for (cik, day), reported in found.items() if stands(cik, day, reported)}
 
 
-def _report_filings(ciks, since: date) -> dict[str, set[date]]:
-    """``{cik: days}`` from ``since`` on of the filings that come with a report, an 8-K with results or a ``US_FORMS`` one, of the
-    companies that file one of the latter."""
-    days: dict[str, set[date]] = {}
+def _report_filings(ciks, since: date) -> dict[str, dict[date, set[date | None]]]:
+    """``{cik: {day: the periods' ends}}`` from ``since`` on of the filings that come with a report, an 8-K with results (it names no
+    period: None) or a ``US_FORMS`` one, of the companies that file one of the latter."""
+    days: dict[str, dict[date, set[date | None]]] = {}
     files = set()
     for form in ("8-K", *US_FORMS):
         for f in market_read.filing_items(ciks, form, since):
             if (form != "8-K" or f.get("item") == "2.02") and (day := _as_date(f.get("filing_date"))):
-                days.setdefault(str(f["cik"]), set()).add(day)
+                days.setdefault(str(f["cik"]), {}).setdefault(day, set()).add(None if form == "8-K" else _as_date(f.get("report_date")))
                 if form != "8-K":
                     files.add(str(f["cik"]))
     return {cik: days[cik] for cik in files}
@@ -247,7 +251,7 @@ def _report_filings(ciks, since: date) -> dict[str, set[date]]:
 def _filings_near_reports(ciks, since: date) -> dict[str, set[date]]:
     """:func:`_report_filings`, and the ``FOREIGN_FORMS`` of the same companies, because one can change from one kind to the other
     (SJ): what ``results.mark_unfiled`` asks for beside a stored result."""
-    found = _report_filings(ciks, since)
+    found = {cik: set(days) for cik, days in _report_filings(ciks, since).items()}
     for form in FOREIGN_FORMS if found else ():
         for f in market_read.filing_items(set(found), form, since):
             if day := _as_date(f.get("filing_date")):

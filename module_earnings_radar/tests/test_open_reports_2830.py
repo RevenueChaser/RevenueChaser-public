@@ -217,6 +217,15 @@ def test_a_us_companys_stored_result_needs_a_filing_near_it(ask):
     assert day == out and item["filed_form"] == stored_inputs.RESULT
 
 
+def test_a_late_10q_of_the_quarter_before_does_not_stand_by_a_result_of_the_awaited_one(ask):
+    """IPST (#3330): its 10-Q of June came on 23 October, and the store has a result of the September quarter for that day."""
+    out, passed = date(2026, 10, 23), date(2026, 12, 21)
+    def day(*filed):
+        return [d for d, _ in ask([_row(passed, period=PERIOD)], days=(out, passed, TODAY), filed=[("10-Q", out, date(2026, 6, 30)), *filed], reported=[_result(out)])]
+    assert day() == [passed]
+    assert day(("8-K", out, None)) == [out], "an 8-K with results came that day too"
+
+
 def test_an_old_label_on_the_next_report_closes_nothing(ask):
     """The calendar can name the period before on the coming report: 104 days after its end the result is the last report's."""
     january = date(2027, 1, 12)
