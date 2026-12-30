@@ -163,12 +163,13 @@ def test_the_free_writer_is_not_gated_and_not_recorded(rawstore_tmp_db, monkeypa
 
 
 @pytest.mark.parametrize("usage, micros", [({"prompt_tokens": 1_000_000, "completion_tokens": 0}, 150_000),
-                                           ({"prompt_tokens": 0, "completion_tokens": 1_000_000}, 600_000), ({}, 0)])
+                                           ({"prompt_tokens": 0, "completion_tokens": 1_000_000}, 600_000)])
 def test_a_reply_cut_in_its_thinking_is_booked_by_its_tokens(rawstore_tmp_db, usage, micros):
     """It has no answer and is billed all the same, so the day cap must see it (#3377). Without a count nothing is known."""
-    client = _Client({"choices": [{"message": {"content": ""}, "finish_reason": "length"}], "usage": usage})
-    with pytest.raises(ds.DeepSeekError, match="finish_reason length"):
-        ds.complete("sys", "user", client=client, use_cache=False, model="deepseek-v4-flash-think")
+    for counted in (usage, {}):
+        client = _Client({"choices": [{"message": {"content": ""}, "finish_reason": "length"}], "usage": counted})
+        with pytest.raises(ds.DeepSeekError, match="finish_reason length"):
+            ds.complete("sys", "user", client=client, use_cache=False, model="deepseek-v4-flash-think")
     assert sum(r["usd_micros"] for r in _rows()) == micros
 
 
