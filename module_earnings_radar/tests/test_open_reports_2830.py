@@ -148,6 +148,12 @@ def test_a_dropped_share_class_does_not_name_the_period_of_the_listed_one(ask):
     for rows in ([listed, dropped], [dropped, listed]):
         (day, item), = ask(rows, days=(date(2026, 11, 9), MON), filed=[("10-Q", date(2026, 11, 9), PERIOD)])
         assert (day, item["awaited_period"]) == (MON, date(2026, 11, 30))
+    # Nor where the listed quarter has just ended, so that nothing is asked of it yet.
+    january, out = date(2027, 1, 20), date(2026, 12, 7)
+    rows = [_row(january, period=date(2026, 12, 31)), _row(january, stamp=OLD, period=date(2026, 10, 31), ticker="ZQAB"),
+            _row(date(2027, 1, 21), cik="8", ticker="ZQYY")]
+    paper = [("10-Q", out, date(2026, 10, 31))]
+    assert [d for d, _ in ask(rows, days=(out, january), filed=paper, reported=[_result(out, period=date(2026, 10, 31))])] == [january]
 
 
 def test_the_paper_nearer_to_the_calendars_day_keeps_the_card_there(ask):
