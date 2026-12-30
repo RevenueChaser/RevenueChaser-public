@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { readLive } from '../board/live';
 import { Notice, Panel, SkeletonRows, Sparkline } from '../components';
 import { openBoard } from '../components/boards';
+import { plainDays } from '../format/format';
 import { linkOf } from '../news/data';
 import { sessionClock, TODAY_PANELS, type Answer, type Headline, type Release, type TodayId } from './data';
 import './today.css';
@@ -155,7 +156,7 @@ function Earnings({ earnings: e }: Answer) {
           {day.more !== '' && <Quiet>{day.more}</Quiet>}
         </section>
       ))}
-      <Quiet>{e.note}</Quiet>
+      <Quiet>{plainDays(e.note)}</Quiet>
       <Open board="module_earnings_radar">Earnings Radar</Open>
     </>
   );

@@ -7,9 +7,11 @@ Each test registers its own question, not a real one, and answers EVREN and Deep
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from datetime import date, datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -357,6 +359,66 @@ def test_a_writer_that_is_down_skips_its_questions_and_does_not_fail_the_run(htt
     assert rows("SELECT count(*) FROM read_answer WHERE status = 'ok'") == [(4,)]
 
 
+@pytest.fixture
+def with_backup(monkeypatch):
+    from revenuechaser.core import llm_jobs
+    monkeypatch.setitem(llm_jobs.JOBS, "sec_reads.test.products", llm_jobs.JOBS["sec_reads.debt.note"])
+    monkeypatch.setattr(llm_jobs, "backup", lambda job_id: ("deepseek", "deepseek-v4-flash-nothink"))
+
+
+def test_a_question_whose_writer_is_down_is_finished_by_its_backup(http_mock, monkeypatch, one_evren_worker, with_backup):
+    """avo, 28 Dec 2026 23:44: every model call may have a backup. A question without one still waits."""
+    monkeypatch.setattr(asker, "TRANSIENT_STOP", 1)
+    answers = iter([(200, json.dumps(chat('{"products": ["phones"]}')), {})])
+    http_mock.add("evren.test", lambda req: next(answers, (503, "{}", {})))
+    http_mock.add("deepseek.test", chat('{"products": ["Azure"]}'))
+    question(ciks=("320193", "789019"), backup_calls=100)
+    question(id="test.second", ciks=("789019",))                    # no backup of its own: as before
+    check = run()
+    assert check["result"] != "failed"
+    assert "test.products: asked by its backup deepseek deepseek-v4-flash-nothink, evren is down" in check["note"]
+    assert "test.second: not asked" in check["note"] and "left for the next run" not in check["note"]
+    assert rows("SELECT question, cik, status, provider, model FROM read_answer ORDER BY cik") == [
+        ("test.products", "320193", "ok", "evren", "evren-deepseek-v4.1-flash"),
+        ("test.products", "789019", "ok", "deepseek", "deepseek-v4-flash-nothink")]
+    assert len(http_mock.calls("deepseek.test")) == 1               # the company EVREN had read is not read twice
+
+
+def test_a_question_with_too_few_companies_to_call_its_writer_down_still_reaches_its_backup(http_mock, one_evren_worker, with_backup):
+    """One stale company is under ``TRANSIENT_STOP``. Only this question moves: another one still asks its own writer."""
+    http_mock.add("evren.test", lambda req: (503, "{}", {}))
+    http_mock.add("deepseek.test", chat('{"products": ["Azure"]}'))
+    question(ciks=("789019",), backup_calls=100)
+    question(id="test.second", ciks=("789019",))
+    check = run()
+    assert "test.products: asked by its backup deepseek" in check["note"] and "test.second: not asked" not in check["note"]
+    assert rows("SELECT question, provider, status FROM read_answer") == [("test.products", "deepseek", "ok")]
+    assert len(http_mock.calls("evren.test")) == 2
+
+
+def test_a_paid_main_writer_in_its_peak_hours_hands_its_question_to_evren(http_mock, monkeypatch, one_evren_worker, with_backup):
+    from revenuechaser.core import llm_jobs
+    monkeypatch.setattr(llm_jobs, "backup", lambda job_id: ("evren", "evren-deepseek-v4.1-flash"))
+    monkeypatch.setattr(deepseek, "peak_blocked", lambda now=None: True)
+    http_mock.add("evren.test", chat('{"products": ["Azure"]}'))
+    question(ciks=("789019",), provider="deepseek", backup_calls=100)
+    check = run()
+    assert "off-peak only" in check["note"] and "asked by its backup evren" in check["note"]
+    assert rows("SELECT provider, status FROM read_answer") == [("evren", "ok")]
+
+
+def test_a_backup_in_its_peak_hours_leaves_the_question_for_the_next_run(http_mock, monkeypatch, one_evren_worker, with_backup):
+    monkeypatch.setattr(asker, "TRANSIENT_STOP", 1)
+    monkeypatch.setattr(deepseek, "peak_blocked", lambda now=None: True)
+    http_mock.add("evren.test", lambda req: (503, "{}", {}))
+    http_mock.add("deepseek.test", chat('{"products": ["Azure"]}'))
+    question(ciks=("789019",), backup_calls=100)
+    question(id="test.second", ciks=("789019",))
+    check = run()
+    assert check["result"] != "failed" and "evren is down" in check["note"]
+    assert http_mock.calls("deepseek.test") == [] and rows() == []
+
+
 def test_a_rejected_key_and_a_wrong_endpoint_still_fail_the_run(http_mock):
     """Only the writer being down is tolerated: a key the gate rejects and a run whose replies are all unusable are
     the run's own failure, and a green run must not hide either."""
@@ -563,6 +625,44 @@ def test_a_second_asker_asks_nothing_while_one_holds_the_ask_lock(http_mock):
     assert http_mock.requests == [] and "another SEC read is asking" in check["note"]
     run()
     assert len(http_mock.requests) == 1
+
+
+def test_a_waiting_news_job_gets_evren_between_two_companies(http_mock, monkeypatch):
+    """28 Dec 2026: one read held EVREN for an hour and three hourly News runs were skipped."""
+    order, waits = [], []
+
+    def news():
+        with job_lock.acquire("evren_turn", wait=20) as got:
+            order.append("news" if got else "no turn")
+
+    def answer(request):
+        order.append("asked")
+        if not waits:
+            waits.append(threading.Thread(target=news))
+            waits[0].start()
+            time.sleep(0.5)                                 # the News job stands at the lock while this company is asked
+        order.append("answered")
+        return 200, json.dumps(chat('{"products": ["x"]}')), {}
+    http_mock.add("/chat/completions", answer)
+    monkeypatch.setattr(asker, "TURN_GAP_S", 1.0, raising=False)
+    question()
+    run()
+    waits[0].join(30)
+    assert order == ["asked", "answered", "news", "asked", "answered"]
+
+
+def test_a_fetch_only_read_stands_still_while_a_store_is_built(http_mock, monkeypatch):
+    http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
+    looks = iter([[("rcdata_build", 7)], [("rcdata_build", 7)], [("rcdata_build", os.getpid())]])   # its own is not waited for
+    asked_at = []
+    monkeypatch.setattr(asker, "job_lock", SimpleNamespace(acquire=job_lock.acquire, writes_of=job_lock.writes_of,
+                        holders=lambda: asked_at.append(len(http_mock.requests)) or next(looks, [])))
+    monkeypatch.setattr(asker, "busy_problem", lambda: None)
+    monkeypatch.setattr(asker, "TURN_LOOK_S", 0.01, raising=False)
+    monkeypatch.setenv(asker.SLICE_ENV, "7200")
+    question()
+    fx.run(reads.NAME, reread=True, no_duckdb=True)
+    assert asked_at == [0, 0, 0, 1] and len(http_mock.requests) == 2
 
 
 def test_a_question_is_answered_before_the_next_one_builds_its_inputs(http_mock):

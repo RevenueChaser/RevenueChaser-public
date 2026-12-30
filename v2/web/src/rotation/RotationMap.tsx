@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as Moved, type ReactNode } from 'react';
 
 import { useWidth } from '../components/width';
+import { plainDays } from '../format/format';
 import { title, type Path } from './data';
-import { faded, frame, PAD, plates, WHOLE, zoom, type Frame, type Plate, type View } from './geometry';
+import { faded, frame, PAD, plates, spaced, WHOLE, zoom, type Frame, type Plate, type View } from './geometry';
 
 /** The corner each field's name stands in. */
 const CORNER: Record<string, { right: boolean; bottom: boolean }> = {
@@ -175,6 +176,7 @@ function Trace({ path, name, f, on, dim, chosen, trail, onPress, onOver, say, on
   const head = at[at.length - 1];
   if (head === undefined) return null;
   const last = path.points.length - 1;
+  const said = spaced(at);
   const before = at[at.length - 2];
   const heading = before === undefined ? 0 : (Math.atan2(head.y - before.y, head.x - before.x) * 180) / Math.PI;
   return (
@@ -184,9 +186,9 @@ function Trace({ path, name, f, on, dim, chosen, trail, onPress, onOver, say, on
       ))}
       {at.slice(0, -1).map((p) => {
         const old = faded(last - p.i);
-        return <circle key={p.week} cx={p.x} cy={p.y} r={trail ? old.r : on ? 3.5 : 2.2} opacity={trail ? old.opacity : on ? 0.9 : 0.5} onPointerMove={say(path.stops?.[p.i])} onPointerLeave={onLeave} />;
+        return <circle key={p.week} cx={p.x} cy={p.y} r={trail ? old.r : on ? 3.5 : 2.2} opacity={trail ? old.opacity : on ? 0.9 : 0.5} onPointerMove={say(path.stops?.[p.i] ?? [`${path.ticker}, week of ${plainDays(p.week)}`])} onPointerLeave={onLeave} />;
       })}
-      {on && at.slice(0, -1).map((p) => <text key={p.week} className="rc-ro-week" x={p.x + 6} y={p.y - 5}>{p.week.slice(5)}</text>)}
+      {on && at.slice(0, -1).map((p, i) => said[i] && <text key={p.week} className="rc-ro-week" x={p.x + 6} y={p.y - 5}>{plainDays(p.week).slice(0, -5)}</text>)}
       {trail && before !== undefined && <path className="rc-ro-arrow" d="M9 -4L17 0L9 4Z" transform={`translate(${head.x} ${head.y}) rotate(${heading})`} />}
       <g
         className="rc-ro-dot"

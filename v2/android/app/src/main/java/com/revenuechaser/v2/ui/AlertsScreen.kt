@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -127,7 +126,7 @@ fun AlertsScreen(
         if (kept.options.isNotEmpty()) {
             item { SheetTitle("On a board") }
             item { NewBoardAlert(ui, kept, names, view.busy, asks) }
-            if (kept.boards.isEmpty()) item { CoQuiet("A message comes when a ticker newly meets the condition after a run of the board. The alert stays on until you delete it.") }
+            if (kept.boards.isEmpty()) item { CoQuiet("A message comes when a ticker newly meets the condition after a run of the board, and for insiders and Congress when a new filing is read. The alert stays on until you delete it.") }
             items(kept.boards, key = { it.id }) { a -> OnBoard(a, view.busy, onList(a.ticker), asks) { watchFor = a.ticker } }
         }
         item { SheetTitle("Messages") }

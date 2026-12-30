@@ -32,6 +32,13 @@ def fetch_any_tick(monkeypatch):
     monkeypatch.setattr(due, "NO_ROW_MINUTE", None, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def no_gap_between_turns(monkeypatch):
+    """The reader leaves EVREN free for a second between two companies; a test waits for that only when it is about it."""
+    from revenuechaser.rcdata.build.sec_reads import asker
+    monkeypatch.setattr(asker, "TURN_GAP_S", 0.0, raising=False)
+
+
 @pytest.fixture(scope="session")
 def job_lists_file(tmp_path_factory):
     """A ``watchlists.duckdb`` holding the two job lists, both empty, made once per process through the store."""

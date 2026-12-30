@@ -45,7 +45,7 @@ import json
 import re
 import time
 
-from revenuechaser.core import llm_jobs, llm_writers, rawstore
+from revenuechaser.core import llm_backup, llm_jobs, llm_writers, rawstore
 from revenuechaser.module_news import store_reads
 
 #: The LLM job id; its ``(provider, model)`` pair is the Settings choice (``core.llm_jobs``), EVREN by default.
@@ -61,6 +61,8 @@ CATCH_UP_HOURS = 6
 SECOND_AFTER_HOURS = 4
 SECOND_MIN_NEW = 3
 SECOND_MIN_PART = 0.25
+#: ``news_meta``'s list of the hours (their ends) whose second answer held nothing to store (#3198).
+ASKED_KEY = "reading_second_empty"
 #: At most this many headlines go into one call, newest first (an hour of the broad tape runs to a few hundred).
 MAX_HEADLINES = 200
 #: EVREN thinks inside ``max_tokens`` (its floor is 4096, ``core.providers.evren``). Measured 7 Dec 2026 18:20: a
@@ -119,14 +121,19 @@ def pending(now: float | None = None) -> list[tuple[float, float]]:
     return [(end - k * WINDOW_S, end - (k - 1) * WINDOW_S) for k in range(hours, 0, -1)]
 
 
+def _asked() -> set[float]:
+    return {float(e) for e in json.loads(store_reads.meta_value(ASKED_KEY) or "[]")}
+
+
 def second_pending(now: float | None = None) -> list[tuple[float, float]]:
     """The hours this pass reads a second time, oldest first (#3044): ended :data:`SECOND_AFTER_HOURS` ago, or up to
     :data:`CATCH_UP_HOURS` passes earlier, not read a second time yet, and with enough headlines the first reading did not
-    have. An hour that has no first reading counts as one that read none."""
+    have. An hour that has no first reading counts as one that read none. An hour whose second answer held nothing to store
+    was asked too, and is not asked again (:data:`ASKED_KEY`, #3198)."""
     _, end = window(now)
     ends = [end - k * WINDOW_S for k in range(SECOND_AFTER_HOURS + CATCH_UP_HOURS - 1, SECOND_AFTER_HOURS - 1, -1)]
     read = {float(r["window_end"]): int(r["headlines"] or 0) for r in store_reads.readings_since(ends[0])}
-    done = {float(r["window_end"]) for r in store_reads.readings_since(ends[0], store_reads.READING_SECOND)}
+    done = {float(r["window_end"]) for r in store_reads.readings_since(ends[0], store_reads.READING_SECOND)} | _asked()
     held = store_reads.headlines_held(ends, WINDOW_S)
 
     def enough(e: float) -> bool:
@@ -245,11 +252,12 @@ def store(fields: list[dict], *, start: float, end: float, provider: str, model:
 
 
 def run(*, run_id: str = "", now: float | None = None, allow_paid: bool = False,
-        window_end: float | None = None, second: bool = False) -> dict:
+        window_end: float | None = None, second: bool = False, writer: llm_backup.Writer | None = None) -> dict:
     """One hourly pass: read the finished hour's stored headlines, ask the writer once, store what it sourced.
 
     ``window_end`` names an earlier finished hour to read instead (one of :func:`pending`, or of :func:`second_pending`
-    with ``second``).
+    with ``second``). ``writer`` is the pass's own, so an hour that found the main writer busy moves the hours after it to the
+    backup too. ``allow_paid`` is about a paid **main** writer; a paid backup is avo's own pick on Settings.
 
     Returns the pass's own account: ``window_start``, ``window_end``, ``headlines``, ``stored``, ``unsourced``
     (the fields that were dropped, in words), ``provider``, ``model``, ``skipped`` and ``error``. It raises
@@ -264,23 +272,28 @@ def run(*, run_id: str = "", now: float | None = None, allow_paid: bool = False,
     if not rows:
         out["skipped"] = "no headline was stored in this hour"
         return out
-    provider, model = llm_jobs.pair(JOB)
+    writer = writer or llm_backup.Writer(JOB)
+    provider, model = writer.main
     out["provider"], out["model"] = provider, model
     if llm_writers.get(provider).paid and not allow_paid:
         out["skipped"] = (f"{provider} is a paid writer: an hourly pass is a standing cost, so it needs avo's own "
                           f"word (CLAUDE.md, Keys). Nothing was asked and nothing was stored.")
         return out
     try:
-        reply = llm_jobs.client(JOB).complete(SYSTEM, prompt(rows, start, end), model=model,
-                                              max_tokens=MAX_TOKENS, json_mode=True,
+        reply, (provider, model) = writer.ask(SYSTEM, prompt(rows, start, end), max_tokens=MAX_TOKENS, json_mode=True,
                                               prompt_version=PROMPT_VERSION)
-    except llm_jobs.Error as exc:
+    except (llm_jobs.Error, llm_jobs.PeakHours) as exc:
         out["error"] = str(exc)
         return out
+    out["provider"], out["model"] = provider, model
     fields, unsourced = parse(reply, rows)
     out["unsourced"] = unsourced
     out["stored"] = store(fields, start=start, end=end, provider=provider, model=model, headlines=len(rows),
                           run_id=run_id, now=now, second=second)
+    if second and not out["stored"]:
+        asked = sorted({e for e in _asked() if e > end - 24 * WINDOW_S} | {end})
+        rawstore.write_rows(store_reads.META, [{"key": ASKED_KEY, "value": json.dumps(asked),
+                                                "run_at": time.time() if now is None else float(now)}])
     return out
 
 

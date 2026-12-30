@@ -9,12 +9,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,6 +42,8 @@ import com.revenuechaser.v2.ui.RcNotice
 import com.revenuechaser.v2.ui.RcSkeletonRows
 import com.revenuechaser.v2.ui.RcSegmented
 import com.revenuechaser.v2.ui.Tabular
+import com.revenuechaser.v2.ui.Text
+import com.revenuechaser.v2.ui.breakable
 import com.revenuechaser.v2.ui.jsString
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -121,10 +124,10 @@ fun LogsSection(vm: RcViewModel) {
                     Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    RcChip(logLevel(line), tone = tone)
+                    RcChip(logLevel(line), tone = tone)   // the line itself stays as the log wrote it, days too
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        line, color = c.fg, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        AnnotatedString(line), color = c.fg, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -144,54 +147,58 @@ fun LogsSection(vm: RcViewModel) {
             }
             val shownRuns = if (onlyErrors) runs.filter { isBadRun(it.status) || it.error != null } else runs
             items(shownRuns, key = { it.runId }) { r ->
-                val open = r.runId in expanded
-                val tone = when {
-                    isBadRun(r.status) || r.error != null -> "neg"
-                    r.status == "running" -> "amber"
-                    r.status == "done" || r.status == "ok" -> "pos"
-                    else -> null
-                }
-                Column(Modifier.fillMaxWidth().clickable {
-                    expanded = if (open) expanded - r.runId else expanded + r.runId
-                }.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                    Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RcChip(r.status.ifEmpty { "unknown" }, tone = tone)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            r.module.ifEmpty { r.dataset ?: r.runId }, color = c.fg, fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            "${stamp(r.startedAt)} · ${r.durationS?.let { "${"%.1f".format(it)}s" } ?: DASH}",
-                            color = c.muted, fontSize = 11.sp, style = Tabular,
-                        )
-                    }
-                    if (open) {
-                        Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            KVLine("Run", r.runId)
-                            if (r.kind.isNotEmpty()) KVLine("Kind", r.kind)
-                            if (r.dataset != null) KVLine("Dataset", r.dataset)
-                            if (r.job != null) KVLine("Job", r.job)
-                            if (r.trigger != null) KVLine("Trigger", r.trigger)
-                            if (r.chain != null) KVLine("Chain", r.chain)
-                            if (r.error != null) Text(r.error, color = c.neg, fontSize = 12.5.sp)
-                            r.steps.forEach { step ->
-                                Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(step.name, color = c.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                                    Text("${"%.1f".format(step.seconds)}s", color = c.fg, fontSize = 11.sp, style = Tabular)
-                                }
-                            }
-                            r.counts?.let { counts ->
-                                counts.forEach { (k, v) ->
-                                    KVLine(k, jsString(v)?.let(::shortNote) ?: DASH)
-                                }
-                            }
-                        }
-                    }
-                }
-                HorizontalDivider(color = c.border)
+                RunItem(r, r.runId in expanded) { expanded = if (r.runId in expanded) expanded - r.runId else expanded + r.runId }
             }
         }
     }
+}
+
+/** One job run: its state, its whole name and when it ran; opened, everything it kept. */
+@Composable
+internal fun RunItem(r: RunRow, open: Boolean, onToggle: () -> Unit) {
+    val c = LocalRc.current
+    val tone = when {
+        isBadRun(r.status) || r.error != null -> "neg"
+        r.status == "running" -> "amber"
+        r.status == "done" || r.status == "ok" -> "pos"
+        else -> null
+    }
+    Column(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+            RcChip(r.status.ifEmpty { "unknown" }, tone = tone)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                breakable(r.module.ifEmpty { r.dataset ?: r.runId }), color = c.fg, fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "${stamp(r.startedAt)} · ${r.durationS?.let { "${"%.1f".format(it)}s" } ?: DASH}",
+                color = c.muted, fontSize = 11.sp, style = Tabular,
+            )
+        }
+        if (open) {
+            Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                KVLine("Run", r.runId)
+                if (r.kind.isNotEmpty()) KVLine("Kind", r.kind)
+                if (r.dataset != null) KVLine("Dataset", r.dataset)
+                if (r.job != null) KVLine("Job", r.job)
+                if (r.trigger != null) KVLine("Trigger", r.trigger)
+                if (r.chain != null) KVLine("Chain", r.chain)
+                if (r.error != null) Text(r.error, color = c.neg, fontSize = 12.5.sp)
+                r.steps.forEach { step ->
+                    Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(step.name, color = c.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                        Text("${"%.1f".format(step.seconds)}s", color = c.fg, fontSize = 11.sp, style = Tabular)
+                    }
+                }
+                r.counts?.let { counts ->
+                    counts.forEach { (k, v) ->
+                        KVLine(k, jsString(v)?.let(::shortNote) ?: DASH)
+                    }
+                }
+            }
+        }
+    }
+    HorizontalDivider(color = c.border)
 }

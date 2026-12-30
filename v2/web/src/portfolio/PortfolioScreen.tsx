@@ -156,6 +156,7 @@ function Positions({ d, nowMs, symbolOf }: { d: Held; nowMs: number; symbolOf: (
   const onSort = (key: string) => setSort((was) => nextSort(was, key) as Sort);
   return (
     <section className="rc-pf-panel">
+      <h2>Positions</h2>
       <table className="rc-pf-table" aria-label="Positions">
         <thead>
           <tr>
