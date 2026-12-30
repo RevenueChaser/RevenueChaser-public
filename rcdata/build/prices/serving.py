@@ -238,8 +238,8 @@ ISSUE_KINDS = {
                                 "the class has a claim on the company, so the issuer's cap leaves it out: read the "
                                 "filing (key: the CIK and the class member; #3321)"),
     "partner_units_old": ("a company of ``cover_shares.UNITS`` has filed a newer annual report than the one its partnership "
-                          "units were read in, or its newest cover lists so many more shares that over ``UNITS_EATEN`` of "
-                          "the units are taken off: read the count again (key: the CIK; #3338)"),
+                          "units were read in, or the count is over ``UNITS_MAX_AGE_DAYS`` old, or its newest cap leaves over "
+                          "``UNITS_EATEN`` of them out because the listed count grew: read the count again (key: the CIK; #3338)"),
     "stock_bars_stopped": ("a stock of the stored universe, Tier A or D, whose newest bar is more than "
                            "BARS_STOPPED_DAYS older than the newest served session, or that has none: delisted, not "
                            "listed yet, or a missing link. Read by security id, never by a bar's symbol: Compustat "
@@ -954,8 +954,6 @@ class PricesServing:
                                                                 f"on the cover of {as_of}")
                   for cik, member, ticker, shares, listed, as_of in con.execute(UNPROVEN_SQL).fetchall()]
         con.execute(f"CREATE OR REPLACE TEMP TABLE _partner_units AS {partner_units_sql()}")
-        found += [("partner_units_old", cik, f"read in {accession}; {why}")
-                  for cik, accession, why in con.execute(UNITS_OLD_SQL).fetchall()]
         self._link_note(ctx, con, found)
         counts = {}
         # A build on the live copy (#446): what it rebuilds is worked out over the whole identity just built, and
@@ -1020,6 +1018,8 @@ class PricesServing:
             counts["market_cap_daily"] = _create(con, "market_cap_daily", caps_sql, live, rows)
         else:
             counts["market_cap_daily"] = chunked.caps()
+        found += [("partner_units_old", cik, f"read in {accession}; {why}")
+                  for cik, accession, why in con.execute(UNITS_OLD_SQL).fetchall()]
         self._key_check(ctx, con, "market_cap_daily", found)
         yahoo = (" UNION ALL " + yahoo_bars.REVISION_SQL
                  if _has(con, yahoo_bars.REVISIONS, "_etf_tic_series", "_yahoo_rekey", "stg_spine") else "")
@@ -1909,15 +1909,24 @@ def partner_units_sql() -> str:
     return f"SELECT * FROM (VALUES {rows}) t(cik, accession, as_of, units, listed)"
 
 
+# What of the units the newest cap still counts, read off the stored caps: on the same share count and splits as the cap.
 UNITS_OLD_SQL = f"""
     WITH a AS (SELECT u.cik, arg_max(c.accession, c.filed) AS newest, max(c.filed) AS filed
                FROM _partner_units u JOIN stg_sec_cover c ON c.cik = u.cik AND c.form IN ({_in(cover_shares.ANNUAL)})
                     AND c.accession <> u.accession AND c.as_of > u.as_of + INTERVAL 200 DAY GROUP BY 1),
-         l AS (SELECT cik, arg_max(listed, as_of) AS listed, max(as_of) AS as_of FROM _unlisted_class GROUP BY 1)
-    SELECT u.cik, u.accession, CASE WHEN a.cik IS NOT NULL THEN 'newest annual report ' || a.newest || ' of ' || a.filed
-                                    ELSE 'the cover of ' || l.as_of || ' lists ' || CAST(l.listed AS BIGINT) || ' shares' END
-    FROM _partner_units u LEFT JOIN a USING (cik) LEFT JOIN l ON l.cik = u.cik AND l.as_of > u.as_of
-    WHERE a.cik IS NOT NULL OR l.listed - u.listed > {cover_shares.UNITS_EATEN} * u.units ORDER BY 1"""
+         m AS (SELECT u.cik, u.as_of, u.units, m.security_id, m.session_date, m.partner_market_cap / m.close AS counted
+               FROM _partner_units u JOIN market_cap_daily m ON m.cik = u.cik AND m.session_date >= u.as_of
+               WHERE m.market_cap > 0 AND m.security_id IN (SELECT security_id FROM _common_class)
+               QUALIFY row_number() OVER (PARTITION BY u.cik ORDER BY m.session_date DESC, m.shares DESC) = 1),
+         f AS (SELECT m.cik, m.session_date, date_diff('day', m.as_of, m.session_date) AS days,
+                      1 - coalesce(m.counted, 0) / (m.units * coalesce(a1.split_factor, 1) / coalesce(a2.split_factor, 1)) AS eaten
+               FROM m {factor_join('a1', 'm.security_id', 'm.session_date')} {factor_join('a2', 'm.security_id', 'm.as_of')})
+    SELECT u.cik, u.accession,
+           CASE WHEN a.cik IS NOT NULL THEN 'newest annual report ' || a.newest || ' of ' || a.filed
+                WHEN f.days > {cover_shares.UNITS_MAX_AGE_DAYS} THEN 'the count is of ' || u.as_of
+                ELSE 'the listed count has grown by at least ' || CAST(floor(100 * f.eaten) AS INTEGER) || ' % of the units on ' || f.session_date END
+    FROM _partner_units u LEFT JOIN a USING (cik) LEFT JOIN f USING (cik)
+    WHERE a.cik IS NOT NULL OR f.days > {cover_shares.UNITS_MAX_AGE_DAYS} OR f.eaten > {cover_shares.UNITS_EATEN} ORDER BY 1"""
 UNPROVEN_SQL = f"""
     WITH {_COVERS},
          newest AS (SELECT * FROM covers QUALIFY rank() OVER (PARTITION BY cik ORDER BY as_of DESC, filed DESC, accession DESC) = 1),
