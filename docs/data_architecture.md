@@ -2695,7 +2695,7 @@ planned, so registration order is run order. Inside one question the companies a
 `earnings.call` asks the watch lists first, then every company by its next report day (#2719). A question with
 `stamp_reading` keeps in its answer when, by which run and by which model it was read (`answer.read`); a recheck moves
 `fetched_at` and `run_id` and leaves that alone. A recheck also leaves a row alone, counted `text_moved`, when its text
-moved or, for `earnings.call`, when the previous promises or the 8-K 5.02 lines are not the ones it was checked against
+moved or, for `earnings.call`, when it marked a previous promise or its officer change carries other 8-K 5.02 lines
 (`Question.same_context`, #3340). A writer that is down (a 429 after the client's own retries, a 5xx, a capacity
 refusal waited out) skips that writer's questions and does **not** fail the run (`reads.outage`): every company stays
 stale for the next pass and the note names the writer, because a failed run exits 1 and the chain behind it does not

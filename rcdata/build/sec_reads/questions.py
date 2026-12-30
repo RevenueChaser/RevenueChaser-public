@@ -128,7 +128,8 @@ class Question:
     fill: Callable[[str, Input], Input] | None = None
     finish: Callable[[str, Input, dict], dict] | None = None
     check: Callable[[dict, str], dict | None] | None = None
-    #: The check reads nothing outside the hashed message, so a stored raw can be parsed and checked again offline.
+    #: The check reads nothing outside the hashed message (or ``same_context`` vouches for the rest), so a stored raw can
+    #: be parsed and checked again offline.
     recheck_ok: bool = False
     #: ``same_context(stored answer, message)``: for a question whose check also reads lines its hash leaves out
     #: (:attr:`Input.hash_text`), whether those this answer was checked against stand in ``message`` unchanged. A
