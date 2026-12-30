@@ -387,22 +387,23 @@ def test_a_backup_writer_reads_the_hours_an_evren_that_is_down_could_not(monkeyp
     class Second:
         @staticmethod
         def complete(system, user, **kw):
-            calls.append(kw["model"])
+            calls.append((kw["model"], kw.get("thinking")))
             return reply
 
     monkeypatch.setenv("LITELLM_RC_KEY", "sentinel")
     monkeypatch.setattr(llm_jobs, "client", lambda job_id: Down)
-    monkeypatch.setattr(llm_jobs, "backup", lambda job_id: ("deepseek", "deepseek-v4-flash-think"))
+    monkeypatch.setattr(llm_jobs, "backup", lambda job_id: ("deepseek", "deepseek-v4-flash"))       # the menu's first
     monkeypatch.setattr(llm_writers, "client", lambda slug: Second)
     monkeypatch.setattr(deepseek, "peak_blocked", lambda now=None: False)
     monkeypatch.setattr(reading, "pending", lambda now=None: [(HOUR - 3600, HOUR), (HOUR - 3600, HOUR)])
     monkeypatch.setattr(reading, "second_pending", lambda now=None: [])
     monkeypatch.setattr(runners.ledger, "add_note", notes.append)
     runners.run_news_reading()
-    assert calls == ["deepseek-v4-flash-think"] * 2 and len(down) == 1         # the second hour does not ask EVREN again
-    assert "written by deepseek deepseek-v4-flash-think; the backup writer, because the gate answered 503" in notes[-1]
+    assert calls == [("deepseek-v4-flash", True)] * 2       # without thinking half its fields came in a form nobody can store
+    assert len(down) == 1                                   # the second hour does not ask EVREN again
+    assert "written by deepseek deepseek-v4-flash; the backup writer, because the gate answered 503" in notes[-1]
     (window,) = reading.api_rows(hours=24, now=NOW)
-    assert (window["provider"], window["model"]) == ("deepseek", "deepseek-v4-flash-think")
+    assert (window["provider"], window["model"]) == ("deepseek", "deepseek-v4-flash")
 
 
 # ── the hourly timer ─────────────────────────────────────────────────────────────────────────────────────────────

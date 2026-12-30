@@ -280,8 +280,10 @@ def run(*, run_id: str = "", now: float | None = None, allow_paid: bool = False,
                           f"word (CLAUDE.md, Keys). Nothing was asked and nothing was stored.")
         return out
     try:
-        reply, (provider, model) = writer.ask(SYSTEM, prompt(rows, start, end), max_tokens=MAX_TOKENS, json_mode=True,
-                                              prompt_version=PROMPT_VERSION)
+        # The DeepSeek API thinks only when asked, and without it half the fields came in a form that cannot be stored (30 Dec
+        # 2026, ten hours: 20 kept and 22 dropped; with it 47 and 1, at most 21 s). EVREN's model thinks by itself.
+        reply, (provider, model) = writer.ask(SYSTEM, prompt(rows, start, end), thinking=True, max_tokens=MAX_TOKENS,
+                                              json_mode=True, prompt_version=PROMPT_VERSION)
     except (llm_jobs.Error, llm_jobs.PeakHours) as exc:
         out["error"] = str(exc)
         return out
