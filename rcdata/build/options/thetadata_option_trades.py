@@ -271,6 +271,7 @@ class ThetaDataOptionTrades:
     tables = OWNED
     starts_by_hand = True
     long_read = True                  # minutes of calls a session: a pass stages it under its own fetch lock
+    due_from_ny = timedelta(days=1, hours=ASK_FROM.hour)     # Settings' and Grafana's next run, as ``default_as_of`` below
 
     def default_as_of(self) -> date:
         """The newest session that may be asked now (:func:`may_ask`)."""
