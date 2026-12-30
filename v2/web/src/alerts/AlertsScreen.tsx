@@ -6,7 +6,7 @@ import { AppBar, CommandBox, Dialog, Notice, ScreenToolbar, SegmentedControl, Sh
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { SuggestBox } from '../components/suggest';
 import { matchTickers, useTickerNames } from '../components/tickers';
-import { amsterdamTime, stamp } from '../format/format';
+import { amsterdamTime, plainDays, stamp } from '../format/format';
 import { useWatchLists, WatchSheet } from '../screener/watch';
 import { BoardAlerts } from './BoardAlerts';
 import { distance, kept, money, NeedsYes, OPS, phoneLine, priceFrom, readWatch, watchLine, type Alert, type Kept, type Message, type Op, type Watch } from './data';
@@ -88,12 +88,12 @@ export default function AlertsScreen() {
   const name = (t: string) => (
     <span className="rc-al-name">
       <SymbolTile ticker={t} lists={lists.count(t)} onOpen={() => setSheet(t)} />
-      {t}
+      <b>{t}</b>
     </span>
   );
   const remove = (a: Alert) => (
     <button type="button" className="rc-button" disabled={busy} aria-label={`Delete ${a.ticker} ${OPS[a.op]} ${money(a.price)}`} onClick={() => void send('delete', { id: a.id })}>
-      DELETE
+      Delete
     </button>
   );
 
@@ -121,12 +121,12 @@ export default function AlertsScreen() {
       <tr key={m.key}>
         <td>{stamp(m.at * 1000, nowMs)}</td>
         <td>{m.ticker === undefined ? m.title : <span className="rc-al-name">{name(m.ticker)}{m.title.replace(`${m.ticker} `, '')}</span>}</td>
-        <td>{m.text}{m.note ? <small>{m.note}</small> : null}</td>
+        <td>{plainDays(m.text)}{m.note ? <small>{m.note}</small> : null}</td>
         <td data-end>
           {a !== undefined && (
             <span className="rc-al-acts">
               <button type="button" className="rc-button" disabled={busy} aria-label={`Arm ${m.title} again`} onClick={() => void send('arm', { id: a.id })}>
-                ARM AGAIN
+                Arm again
               </button>
               {remove(a)}
             </span>
@@ -164,7 +164,7 @@ export default function AlertsScreen() {
     >
       <div className="rc-al" data-rc="alerts">
         {note !== null && <Notice tone="neg">{note}</Notice>}
-        {readWhy !== null && <Notice tone="neg">{`The alerts could not be read (${readWhy}). Press REFRESH to try again.`}</Notice>}
+        {readWhy !== null && <Notice tone="neg">{`The alerts could not be read (${readWhy}). Press Refresh to try again.`}</Notice>}
         <form
           className="rc-al-form"
           aria-label="New price alert"
@@ -178,7 +178,7 @@ export default function AlertsScreen() {
           <input className="rc-input rc-al-price" aria-label="Price" placeholder="Price" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
           <input className="rc-input rc-al-note" aria-label="Note" placeholder="Note (optional)" maxLength={80} value={remark} onChange={(e) => setRemark(e.target.value)} />
           <button type="submit" className="rc-button" data-variant="primary" disabled={busy}>
-            SET ALERT
+            Set alert
           </button>
         </form>
         <p className="rc-al-line">

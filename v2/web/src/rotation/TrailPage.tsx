@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { readLive } from '../board/live';
 import { Notice } from '../components';
+import { plainDays } from '../format/format';
 import { labelOf, shows, trailPaths, type Board, type Place, type Trail } from './data';
 import { RotationMap } from './RotationMap';
 
@@ -38,7 +39,7 @@ export function TrailPage({ d, place, go, turn }: { d: Board; place: Place; go: 
     <label>
       {label}{' '}
       <select className="rc-input" aria-label={label} value={value} onChange={(e) => go(to(e.target.value))}>
-        {t?.weeks.map((w) => <option key={w.week} value={w.week}>{`${w.label} · ${w.day}`}</option>)}
+        {t?.weeks.map((w) => <option key={w.week} value={w.week}>{`${w.label} · ${plainDays(w.day)}`}</option>)}
       </select>
     </label>
   );
@@ -50,7 +51,7 @@ export function TrailPage({ d, place, go, turn }: { d: Board; place: Place; go: 
     });
   return (
     <section className="rc-ro-panel" data-rc="rotation-trail" aria-label="Rotation trail">
-      {failed !== null && <Notice tone="neg">{`The trail could not be read (${failed}). Press REFRESH to try again.`}</Notice>}
+      {failed !== null && <Notice tone="neg">{`The trail could not be read (${failed}). Press Refresh to try again.`}</Notice>}
       {t === null && failed === null && <p className="rc-ro-quiet" role="status">Reading the trail…</p>}
       {t !== null && t.weeks.length === 0 && <Notice>No stored snapshots in range</Notice>}
       {t !== null && t.weeks.length > 0 && (

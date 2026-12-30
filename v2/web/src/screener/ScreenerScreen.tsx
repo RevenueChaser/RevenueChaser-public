@@ -608,6 +608,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
                 setSelected(id);
                 setAway(null);
               }}
+              openRow={selected ?? undefined}
               listCount={watch.count}
               onOpenWatchLists={toggleWatch}
               caption={open.title}
