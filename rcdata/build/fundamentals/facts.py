@@ -1462,8 +1462,9 @@ def _drop_narrow_quarters(rows: list[dict], index: _Index) -> list[dict]:
     The witnesses are its year, the year before, the quarters beside it and the one a year ago, where they file both
     lines; another quarter of ``Depreciation`` alone is none. A quarter whose intangible assets are tagged as zero is not
     asked: the amortization has ended. One of them within ``DA_TOLERANCE`` of that line keeps the quarter, and so does
-    having no witness: a company without a wider line keeps ``Depreciation`` (#271). So does its own year to date with both
-    lines alike (Seadrill, June 2023). A wider line of just a thousand times the other one is the same figure in a wrong
+    having no witness: a company without a wider line keeps ``Depreciation`` (#271). So does its own year to date where one
+    report gives both lines and the wider one is no larger (Seadrill, June 2023); a line restated by a later report proves
+    nothing beside the other one of before (Lucky Strike, December 2020). A wider line of just a thousand times the other one is the same figure in a wrong
     unit (InspireMD's years: 476 m of dollars beside 476,000)."""
     alone = [r for r in rows if r.pop("alone", False) and r["period_type"] == QUARTERLY]
     if not alone:
@@ -1484,9 +1485,9 @@ def _drop_narrow_quarters(rows: list[dict], index: _Index) -> list[dict]:
 
     def to_date(quarter: dict) -> bool:
         end = quarter["period_end"].isoformat()
-        starts = [s for c, s, e in index.usd_at_span if (c, e) == ("Depreciation", end)]
-        return any(alike(wide, index.usd_at_span["Depreciation", s, end]) for s in starts for line in DA_LINES[:3]
-                   if (wide := index.usd_at_span.get((*line, s, end))) is not None)
+        lines = [k for k in index.usd_at_span if (k[0], k[2]) == ("Depreciation", end)]
+        return any(alike(index.usd_at_span[wide], index.usd_at_span[k]) for k in lines for line in DA_LINES[:3]
+                   if (wide := (*line, *k[1:])) in index.usd_at_span and index.at_span[wide] == index.at_span[k])
     out = set()
     for q in alone:
         near = [same for r, same in witnesses if told(r, q)]

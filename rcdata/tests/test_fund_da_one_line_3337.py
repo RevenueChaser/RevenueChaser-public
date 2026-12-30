@@ -144,12 +144,14 @@ def test_quarters_of_depreciation_alone_do_not_vouch_for_each_other_but_the_year
 
 
 def test_a_quarter_of_depreciation_alone_stays_where_the_filer_shows_that_it_is_the_whole_line():
-    def june(to_date: float) -> float | None:
-        narrow = [_span(50.0, 2025, 6, 4), _span(101.0, 2025, 6), _span(206.0, 2025, 12)]
+    def june(to_date: float, *restated: dict) -> float | None:
+        narrow = [_span(50.0, 2025, 6, 4), _span(101.0, 2025, 6), *restated, _span(206.0, 2025, 12)]
         return _served({SHORT: [_span(to_date, 2025, 6), _span(240.0, 2025, 12)], "Depreciation": narrow}).get(
             ("quarterly", "2025-06-30"))
     # Seadrill: the half year is the same on both lines, whatever the year says. A half year with more on the wider one is not.
     assert june(101.0) == 50.0 and june(110.0) is None
+    # Lucky Strike: a later report restated the narrow line alone, above the wider one of before.
+    assert june(110.0, _span(113.0, 2025, 6, report=(2026, 6))) is None
 
     def quarter(year: float) -> float | None:
         narrow = [*(_span(v, 2025, m, m - 2) for m, v in ((3, 98.0), (6, 107.0), (9, 128.0))), _span(476.0, 2025, 12)]
