@@ -229,6 +229,52 @@ def test_no_bars_is_an_answer_too_and_an_error_stays_in_it():
 
 # ── What can be asked ────────────────────────────────────────────────────────────────────────────────────────
 
+ALL = "sma:20,ema:50,vwap,bb:20:2,rsi:14,macd:12:26:9"
+
+
+def prepared(rows: list[tuple], minutes: int, *, ind: str = ALL, full: bool = False, **extra) -> ci.Chart:
+    held = {k: column for k, column in doc(rows[:-1]).items() if k != "ts"}
+    return ci.Chart(held, list(rows[-1]) if rows else [], minutes, ci.parse(ind), full=full, **extra)
+
+
+@pytest.mark.parametrize("minutes", ci.SIZES)
+@pytest.mark.parametrize("bars", [1, 2, 6, 40, 391, 1700])
+@pytest.mark.parametrize("lost", [0, 7])
+def test_a_prepared_chart_with_another_newest_bar_is_the_answer_of_all_bars(minutes, bars, lost):
+    """What the door sends within a minute is, letter for letter, what it would send if it calculated everything."""
+    days = [at(2026, 12, d, 9, 30) for d in (15, 16, 17, 18, 21)]
+    rows = [row for k, day in enumerate(days) for row in session(day, [c + k for c in WAVE])][lost:lost + bars]
+    chart = prepared(rows, minutes, full=True)
+    for ts, move in ((2.0, 0.0), (3.5, 4.25), (4.0, -60.0)):
+        t, o, h, l, c, _ = rows[-1]
+        newest = (t, o, max(h, c + move), min(l, c + move), c + move, 0.0 if move else 250.0)
+        whole = ci.answer(doc([*rows[:-1], newest], ts), minutes, ci.parse(ALL), full=True)
+        assert chart.text(list(newest), ts) == json.dumps(whole, separators=(",", ":"))
+    assert bool(chart.parts) == bool(whole["t"]) and {c.indicator.id for c in ci.parse(ALL)} == set(ci.INDICATORS)
+
+
+def test_a_prepared_chart_calculates_the_settled_part_once(monkeypatch):
+    chart = prepared(session(at(*DAY, 9, 30), WAVE), 5)
+    monkeypatch.setattr(ci, "answer", None)
+    got = json.loads(chart.text([at(*DAY, 15, 59), 1.0, 99.0, 1.0, 2.0, 5.0], 9.0))
+    assert got["h"][-1] == 99.0 and got["c"][-1] == 2.0 and got["ts"] == 9.0 and len(got["t"]) == 78
+
+
+def test_a_newest_bar_that_is_not_a_number_is_left_out_of_a_prepared_chart_too():
+    rows = session(at(*DAY, 9, 30), WAVE[:12])
+    bad = [rows[-1][0], 1.0, 2.0, float("nan"), 1.0, 1.0]
+    alone = ci.answer(doc(rows[:-1], 2.0), 5, ci.parse(ALL), full=False)
+    assert json.loads(prepared(rows, 5).text(bad, 2.0)) == alone
+    later = prepared([*rows[:-1], tuple(bad)], 5)
+    assert json.loads(later.text(list(rows[-1]), 2.0)) == ci.answer(doc(rows, 2.0), 5, ci.parse(ALL), full=False)
+
+
+def test_a_prepared_chart_without_bars_and_one_with_an_error():
+    assert json.loads(prepared([], 5, error="162").text([], 3.0)) == ci.answer({**doc([], 3.0), "error": "162"}, 5, ci.parse(ALL), full=False)
+    rows = session(at(*DAY, 9, 30), WAVE[:9])
+    assert json.loads(prepared(rows, 1, error="162").text(list(rows[-1]), 3.0))["error"] == "162"
+
+
 @pytest.mark.parametrize("bad, says", [
     ("foo:3", "no indicator"), ("ema", "ema:length"), ("ema:20:3", "ema:length"), ("vwap:1", "written as vwap"),
     ("ema:1", "2 to 400"), ("sma:401", "2 to 400"), ("ema:20.5", "steps of 1"), ("ema:020", "2 to 400"),
