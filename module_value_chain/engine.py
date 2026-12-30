@@ -378,6 +378,9 @@ def fetch_corpus(tickers: list[str] | None = None, no_fetch: bool = False,
 
 #: The ``source`` of a ``customer_share`` row from Compustat; the annual report's own rows say ``sec/filings``.
 _COMPUSTAT = "wrds/segments"
+#: ``(filer, ticker)`` where the customer's name means another company than the listed one (#3198): the Petco that charters
+#: TEN's tankers is not the pet shop. Compustat's row goes; the filing's own name for the customer stays, without a ticker.
+_NOT_THE_CUSTOMER = frozenset({("TEN", "WOOF")})
 
 
 def _compustat_text(label: str, pct: float, period) -> str:
@@ -416,7 +419,8 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
             continue
         hit = aliases.resolve(c.get("customer") or "", names)
         pct, compustat = round(float(c["share"]) * 100, 2), c.get("source") == _COMPUSTAT
-        if hit is None or pct <= 0 or aliases.issuer(hit["ticker"]) == me or hit["ticker"] in out:
+        if hit is None or pct <= 0 or aliases.issuer(hit["ticker"]) == me or hit["ticker"] in out or (
+                compustat and (ticker, hit["ticker"]) in _NOT_THE_CUSTOMER):
             continue        # a share of nothing would take the place of a stated one (#2637)
         age = _age(c.get("period_end"), filed)
         out[hit["ticker"]] = {
@@ -601,6 +605,8 @@ def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | Non
             p = {"name": p} if isinstance(p, str) else (p if isinstance(p, dict) else {})
             name = str(p.get("name") or "").strip()
             hit = aliases.resolve(name, names) if name else None
+            if hit and (ticker, hit["ticker"]) in _NOT_THE_CUSTOMER:
+                hit = None
             if not name or (hit and aliases.issuer(hit["ticker"]) == me):
                 continue
             # Upstream builds suppliers without a share; a supplier share can never be printed as "sales" (#2261 M3-w).
@@ -761,7 +767,11 @@ def _one_per_pair(edges: list[dict]) -> list[dict]:
 
     A resolved and an unresolved name share a pair in one case only (#2999): the unresolved one is the short form of
     exactly one resolved party of the same filer and relation, word for word ("Takeda" beside Takeda Pharmaceutical,
-    "Lilly" beside Eli Lilly). "Merck KGaA" beside Merck (MRK) is longer, so it stays a company of its own."""
+    "Lilly" beside Eli Lilly). "Merck KGaA" beside Merck (MRK) is longer, so it stays a company of its own.
+
+    Two unresolved names are one row when the longer one, and only one such, adds nothing but generic name words at its
+    end ("STEMCELL" beside "STEMCELL Technologies", #3198). A word in front makes another party ("International managed
+    care" beside "Managed care"), and a label ("Customer A") says nothing about who it is."""
     best: dict[tuple, dict] = {}
     for e in edges:
         k = (e.get("src"), _counterparty(e), e.get("relation"))
@@ -779,6 +789,17 @@ def _one_per_pair(edges: list[dict]) -> list[dict]:
             if _pair_rank(e) > _pair_rank(best[full[0]]):
                 best[full[0]] = {**e, "dst_ticker": best[full[0]]["dst_ticker"]}
             del best[k]
+    longer: dict[tuple, list[tuple]] = {}
+    for k, e in best.items():
+        name = e.get("dst_name") or ""
+        if not e.get("dst_ticker") and aliases.strict(name).startswith(aliases.normalize(name) + " "):
+            longer.setdefault((k[0], k[2], aliases.normalize(name)), []).append(k)
+    for k, e in list(best.items()):
+        name = e.get("dst_name") or ""
+        short = "" if e.get("dst_ticker") or aliases.unnamed(name) else aliases.strict(name)
+        full = longer.get((k[0], k[2], short), []) if short else []
+        if len(full) == 1:
+            del best[full[0] if _pair_rank(e) > _pair_rank(best[full[0]]) else k]
     return list(best.values())
 
 
