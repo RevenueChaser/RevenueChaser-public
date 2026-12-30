@@ -101,7 +101,9 @@ def test_a_unit_that_does_not_fit_the_token_is_rejected(change, reason):
     ("Hacim 4 milyar, piyasa 1,4 trilyon dolar", "4", "usd_bn", True),       # the end of the trillion's own number
     ("Fark 2 bp; toplam 2 trilyon dolar", "2", "bp", True),                  # the same number, once without the word
     ("Adet    12    trilyon dolar", "12", "count", True),                    # another table cell
+    ("Yayılma 320 - 1,4 trilyon dolar", "320", "bp", True),                  # a dash is no range of two units
     ("Piyasa 1,4 TRİLYON dolar", "1,4", "usd_bn", False),
+    ("Piyasa 1,4  trilyon dolar", "1,4", "usd_bn", False),                   # justified prose prints two spaces
     ("Piyasa 1,4 - 1,6 trilyon dolar", "1,4", "usd_bn", False),
 ])
 def test_the_word_after_the_number_itself_says_whether_it_is_in_trillions(line, printed, unit, ok):

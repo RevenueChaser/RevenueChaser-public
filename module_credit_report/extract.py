@@ -61,9 +61,10 @@ FIREWALL = 5
 # is not a token there either (#2254 BC-CRED-F4).
 _BEFORE = r"(?<![\w.,+\-\u2212\u2013%])(?<![+\-\u2212\u2013%][ \t])(?<!\d )"
 _AFTER = r"(?!\w|[.,]\d)"
-# What stands right after a number printed in trillions, or after the first one of a range ("1,4 - 1,6 trilyon"). A column
-# gap (a tab, ``_gaps``) is not one space, so the next table cell does not count.
-_TRILLION = re.compile(r"(?: ?[-\u2013] ?\d[\d.,]*)? tr[i\u0130\u0131]lyon", re.IGNORECASE)
+# What stands right after a number printed in trillions. A dollar amount may also be the first of a range ("1,4 - 1,6 trilyon") or
+# have a wide space before the word; beside another unit those are the next number or table cell ("320 bp - 1,4 trilyon").
+_TRILLION = re.compile(" trilyon", re.IGNORECASE)
+_TRILLION_DOLLARS = re.compile(r"(?:\s?[-\u2013]\s?\d[\d.,]*)?\strilyon", re.IGNORECASE)
 
 _MONTHS = {m: i for i, m in enumerate(("ocak", "şubat", "mart", "nisan", "mayis", "haziran", "temmuz", "ağustos",
                                        "eylül", "ekim", "kasim", "aralik"), start=1)}
@@ -190,7 +191,8 @@ def check_cell(cell: dict, pages: list[str]) -> dict:
         ends = _token_ends(marked, snippet, token) if token else []
         if not ends:
             return no(f"token {token!r} not in its snippet")
-        if unit != "usd_tn" and all(_TRILLION.match(marked, end) for end in ends):
+        trillion = _TRILLION_DOLLARS if unit in ("usd_bn", "usd_mn") else _TRILLION
+        if unit != "usd_tn" and all(trillion.match(marked, end) for end in ends):
             return no(f"unit {unit!r} does not fit a trillion")
         try:
             row["value"] = numbers.parse(token)
