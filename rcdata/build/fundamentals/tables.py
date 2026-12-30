@@ -359,7 +359,8 @@ def _predecessor_facts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     ``wrds_fund.PERIOD_DAYS``.
 
     **A cost of revenue is no hole** where the successor has the period's revenue: ``partial_cost`` took it, and the gross
-    profit derived from it, off as one part of the cost (#3186: Summit Midstream got four such rows of 2024 back).
+    profit derived from it, off as one part of the cost (#3186: Summit Midstream got four such rows of 2024 back). It is
+    one where the successor's own gross profit is that revenue less this cost (#3388: Bunge's quarters of 2022).
 
     **A period of the standard the company left** (``facts.OLD_ANNUAL``, #3141) is copied only where it ends before every
     period, a year or a quarter, the successor tells a revenue, net income or total assets of: no year then stands there
@@ -409,7 +410,12 @@ def _predecessor_facts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
           AND NOT ((f.field IN {partial_cost.COST_FIELDS} OR f.field = 'gross_profit' AND f.derived) AND EXISTS (
                    SELECT 1 FROM fundamental_fact o
                    WHERE o.cik = m.cik AND o.field = 'revenue' AND o.period_type = f.period_type
-                     AND abs(date_diff('day', o.period_end, f.period_end)) <= {wrds_fund.PERIOD_DAYS}))""")
+                     AND abs(date_diff('day', o.period_end, f.period_end)) <= {wrds_fund.PERIOD_DAYS}
+                     AND NOT (f.field IN {partial_cost.COST_FIELDS} AND EXISTS (
+                         SELECT 1 FROM fundamental_fact g
+                         WHERE g.cik = m.cik AND g.field = 'gross_profit' AND g.period_type = o.period_type
+                           AND g.period_end = o.period_end
+                           AND abs(o.value - f.value - g.value) <= 0.001 * abs(o.value)))))""")
     con.execute("DROP TABLE _predecessor")
     return common.count(con, "fundamental_fact") - before
 
