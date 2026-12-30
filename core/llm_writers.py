@@ -35,7 +35,9 @@ WRITERS: dict[str, Writer] = {
     "evren": Writer("evren", "EVREN (no fee)", "revenuechaser.core.providers.evren",
                     ("evren-deepseek-v4.1-flash", "evren-deepseek-v4.1-flash-nothink"), "LITELLM_RC_KEY"),
     "deepseek": Writer("deepseek", "DeepSeek API (paid, off-peak)", "revenuechaser.core.providers.deepseek",
-                       ("deepseek-v4-flash",), "LITELLM_RC_KEY", paid=True),
+                       # the first leaves thinking to the job's own code, the two others say it (``deepseek.complete``)
+                       ("deepseek-v4-flash", "deepseek-v4-flash-think", "deepseek-v4-flash-nothink"),
+                       "LITELLM_RC_KEY", paid=True),
     # avo 13 Dec 2026: "evet, news sentiment için Claude A anahtarıyla Sonnet kullanılsın" (account A, via the gate)
     "claude": Writer("claude", "Claude Sonnet (paid, account A)", "revenuechaser.core.providers.claude",
                      ("claude-sonnet-5-5-high-a",), "LITELLM_RC_KEY", paid=True),

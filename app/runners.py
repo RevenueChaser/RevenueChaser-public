@@ -244,6 +244,7 @@ def _calendar_event(item: dict, d: date, session: str) -> dict | None:
         "results_date": item.get("results_date", ""),      # an 8-K with results long before that filing (#2890)
         "day_state": item.get("day_state", ""),      # what the store says of a day that has come, and why (#2990)
         "day_note": item.get("day_note", ""),
+        "cik": item.get("cik"), "awaited_period": item.get("awaited_period"),      # which report this is (#3183)
     }
 
 
@@ -1598,18 +1599,21 @@ def run_news_x_follow(uw=None) -> dict | None:
     return {"counts": {"read": got["read"], "stored": got["stored"], "refused": 0}}
 
 
-def run_news_sentiment(uw=None) -> None:
+def run_news_sentiment(uw=None, evren_busy: bool = False) -> None:
     """The News board's sentiment pass (avo 13 Dec 2026): the job ``news.sentiment``'s writer (Settings; EVREN by
     default) reads the non-X headlines that have no label under the current prompt and the labels are stored in
     ``news_sentiment``. Queued by ``RC-News-Sentiment-Hourly`` every hour at :50.
 
     A writer that refuses (peak hours, the day cap, the gate) is a note, never a failed job, like the hourly
-    reading: the headlines wait for the next hour.
+    reading: the headlines wait for the next hour. ``evren_busy``: the timer found EVREN's turn taken and the job has a
+    backup writer that is ready (``scripts/board_fetch.py``).
     """
     from revenuechaser.module_news import sentiment_llm
-    out = sentiment_llm.run(run_id=run_id())
+    out = sentiment_llm.run(run_id=run_id(), evren_busy=bool(evren_busy))
     note = (f"News sentiment: {out['scored']} headlines labelled by {out['provider']} {out['model']}"
             f" ({out['asked']} asked, {out['unusable']} unusable)")
+    if out["moved"]:
+        note += f"; the backup writer, because {out['moved']}"
     if out["spent_usd"] is not None:
         note += f"; {out['provider']} spend today {out['spent_usd']:.4f} USD"
     if out["stopped"]:
@@ -1620,7 +1624,7 @@ def run_news_sentiment(uw=None) -> None:
     return None
 
 
-def run_news_reading(uw=None, allow_paid: bool = False) -> None:
+def run_news_reading(uw=None, allow_paid: bool = False, evren_busy: bool = False) -> None:
     """The News board's hourly reading pass (#1234): EVREN reads the hour's stored headlines and the reading is
     stored as fixed-schema fields, each carrying the sentence it came from (``news_reading``).
 
@@ -1630,13 +1634,15 @@ def run_news_reading(uw=None, allow_paid: bool = False) -> None:
     Nothing here is a failed job — an hour with no headline, a paid writer and a gate that did not
     answer are each a note, because the pass runs 24 times a day and the shell alerts every job message.
     """
+    from revenuechaser.core import llm_backup
     from revenuechaser.module_news import reading
     hours = reading.pending()
+    writer = llm_backup.Writer(reading.JOB, evren_busy=bool(evren_busy))     # one for the pass: see ``reading.run``
     for start, end in hours:                 # oldest first; all but the last are hours an earlier pass missed (#1969)
         late = end != hours[-1][1]
         said = "News reading" + (time.strftime(" (missed hour to %H:00 UTC)", time.gmtime(end)) if late else "")
         # A paid run is avo's word for one call: the hour that has just finished, never the missed ones.
-        out = reading.run(run_id=run_id(), allow_paid=bool(allow_paid) and not late, window_end=end)
+        out = reading.run(run_id=run_id(), allow_paid=bool(allow_paid) and not late, window_end=end, writer=writer)
         if out["skipped"]:
             if not late:                     # a missed hour with no headline or a paid writer is no job message
                 ledger.add_note(f"{said}: nothing stored ({out['skipped']})")
@@ -1650,17 +1656,21 @@ def run_news_reading(uw=None, allow_paid: bool = False) -> None:
             continue
         note = (f"{said}: {out['stored']} of {len(reading.FIELDS)} fields stored from {out['headlines']} "
                 f"headlines, written by {out['provider']} {out['model']}")
+        if writer.moved:
+            note += f"; the backup writer, because {writer.moved}"
         if out["unsourced"]:
             note += f"; {len(out['unsourced'])} dropped for want of a source sentence: " + "; ".join(out["unsourced"])
         ledger.add_note(note)
     for _start, end in reading.second_pending():     # after the first readings, so they never wait for it (#3044)
         said = "News reading, second" + time.strftime(" (hour to %H:00 UTC)", time.gmtime(end))
-        out = reading.run(run_id=run_id(), window_end=end, second=True)      # never on a paid writer
+        out = reading.run(run_id=run_id(), window_end=end, second=True, writer=writer)      # never on a paid main writer
         if out["error"]:
             ledger.add_note(f"{said}: the writer did not answer ({out['error']})")
             return None
-        if out["stored"]:
-            ledger.add_note(f"{said}: {out['stored']} of {len(reading.FIELDS)} fields stored from {out['headlines']} headlines")
+        if not out["skipped"]:               # an answer without a field to store says so too, once and why (#3198)
+            why = "" if out["stored"] else "; " + "; ".join(out["unsourced"])
+            ledger.add_note(f"{said}: {out['stored']} of {len(reading.FIELDS)} fields stored from {out['headlines']} "
+                            f"headlines{why}")
     return None
 
 

@@ -2,7 +2,7 @@
 import type { Tone, Row } from '../board/envelope';
 import { Badge, ChartBlock, Chip, DataTable, Legend, Tile } from '../components';
 import { LevelMap, token, WeekMap } from './Charts';
-import { cumulativeBody, strikeText, tornadoBody, type Block, type Card, type Cell, type Mark, type Tornado } from './data';
+import { cumulativeBody, strikeText, tagText, tornadoBody, type Block, type Card, type Cell, type Mark, type Tornado } from './data';
 
 export const chipTone = (tone: Mark): Tone => (tone === 'pos' || tone === 'neg' || tone === 'amber' ? tone : 'neutral');
 const textOf = (cell: Cell) => (typeof cell === 'string' ? cell : cell.t);
@@ -113,18 +113,7 @@ function Part({ b, day }: { b: Block; day: string }) {
     case 'legend':
       return <Legend entries={b.rows.map((r) => ({ name: textOf(r), token: token(toneOf(r) ?? '') }))} />;
     case 'zones':
-      return (
-        <ul className="rc-spx-zones">
-          {b.rows.map((z) => (
-            <li key={z.range}>
-              <Badge kind="state" tone={chipTone(z.tone)}>{z.name}</Badge>
-              <b>{z.range}</b>
-              <b data-tone={z.tone === 'amber' ? undefined : z.tone || undefined}>{z.gamma}</b>
-              <span className="rc-spx-quiet">{z.note}</span>
-            </li>
-          ))}
-        </ul>
-      );
+      return <Zones rows={b.rows} />;
     case 'bands':
       return (
         <div className="rc-spx-cards" data-count={2}>
@@ -188,11 +177,37 @@ function Part({ b, day }: { b: Block; day: string }) {
   }
 }
 
+/** v1 ends every zone's line in the same words ("of the window's |gamma|"): the head says them once, a row its number. */
+function Zones({ rows }: { rows: Extract<Block, { kind: 'zones' }>['rows'] }) {
+  const notes = rows.map((z) => /^(\S+%) of the window's (.+)$/.exec(z.note));
+  const share = rows.length > 0 && notes.every((n) => n !== null) ? `Share of ${notes[0]?.[2]}` : null;
+  return (
+    <ul className="rc-spx-zones">
+      {share !== null && (
+        <li className="rc-spx-quiet">
+          <span>Zone</span>
+          <span>Strikes</span>
+          <span>Net gamma</span>
+          <span>{share}</span>
+        </li>
+      )}
+      {rows.map((z, i) => (
+        <li key={z.range}>
+          <Badge kind="state" tone={chipTone(z.tone)}>{z.name}</Badge>
+          <b>{z.range}</b>
+          <b data-tone={z.tone === 'amber' ? undefined : z.tone || undefined}>{z.gamma}</b>
+          <span className="rc-spx-quiet">{share === null ? z.note : notes[i]?.[1]}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function CardBox({ c, day }: { c: Card; day: string }) {
   return (
     <section className="rc-spx-card">
       <h4>
-        {c.title} <small>{c.tag}</small>
+        {c.title} <small>{tagText(c.tag)}</small>
         {(c.badges ?? []).map((b) => (
           <span key={b.t} title={b.title}>
             <Badge kind="state" tone={chipTone(b.tone)}>{b.t}</Badge>
@@ -213,7 +228,7 @@ function Table({ head, rows, note }: { head: string[]; rows: Cell[][]; note: str
   const right = Array.from({ length: width }, (_, i) => i > 0 && rows.length > 0 && rows.every((r) => FIGURE.test(textOf(r[i])) && !WORD.test(textOf(r[i]))));
   return (
     <div>
-      <table className="rc-spx-table">
+      <table className="rc-spx-table" data-figures={(width > 1 && right.slice(1).every(Boolean)) || undefined}>
         {head.length > 0 && (
           <thead>
             <tr>{head.map((h, i) => <th key={h} scope="col" data-right={right[i] || undefined}>{h}</th>)}</tr>

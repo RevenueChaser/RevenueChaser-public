@@ -130,7 +130,7 @@ def test_the_call_is_refused_once_the_day_is_spent(monkeypatch):
     _spend(0.01)
     why = llm_spend.refusal(PAID)
     assert why and "day cap is spent" in why and "1.00 USD" in why
-    assert "measured cost a call" in why, "the refusal says what kind of number it refused on"
+    assert "published per-token price" in why, "the refusal says what kind of number it refused on"
     assert llm_spend.at_cap() is True
 
 

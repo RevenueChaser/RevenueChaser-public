@@ -32,6 +32,8 @@ def store(monkeypatch):
     monkeypatch.setattr(read, "earnings_transcript_calls", lambda: [{"ticker": t} for t in s["calls"]])
     monkeypatch.setattr(read, "fiscal_calendar", lambda ts: [s["calendar"]] if "calendar" in s else [])
     monkeypatch.setattr(read, "earnings_report_history", lambda cik: s.get("reported", []))
+    monkeypatch.setattr(read, "earnings_transcript", lambda ts, quarter=None: s.get("turns", []))
+    monkeypatch.setattr(read, "form_release", lambda ciks: s.get("release", []))
     monkeypatch.setattr(universe, "spine_gics", lambda ts: {t: s["spine"][t] for t in ts if t in s["spine"]})
     return s
 
@@ -213,6 +215,43 @@ def test_the_title_dates_the_call_and_an_old_one_says_so(store, newest, day, tit
     store["reads"]["1"] = _row("1", _answer(guide_direction={"value": "raise", "source": "R1", "quote": "raises"}))
     b = call_card.blocks(call_card.card("ACME"))
     assert (b["title"], [g["t"] for g in b["tags"]]) == (title, tags)
+
+
+def test_a_year_end_in_the_first_days_of_february_still_dates_the_call_3198(store):
+    """OXM and VNCE: the calendar's month is 2, the stored quarters end on 31 October and 31 July, and the card had no date."""
+    store["calendar"] = {"fiscal_year_end_month": 2, "latest_report_date": date(2026, 12, 9), "latest_label": "2027Q3"}
+    store["reported"] = [{"period_end": None, "report_date": date(2026, 3, 1)},
+                         {"period_end": date(2026, 4, 30), "report_date": date(2026, 6, 10)},
+                         {"period_end": date(2026, 7, 31), "report_date": date(2026, 9, 9)}]
+    store["reads"]["1"] = _row("1", _answer(guide_direction={"value": "raise", "source": "R1", "quote": "raises"}),
+                               acc="ACME:2027Q2")
+    assert call_card.blocks(call_card.card("ACME"))["title"] == "Earnings call 2027Q2 · 9 Sep 2026"
+
+
+def test_the_newest_call_stored_under_the_companys_own_quarter_is_not_an_older_one_2719(store):
+    """LULU's call of 8 Dec 2026 is stored as 2026Q3 and the calendar calls that quarter 2027Q3; AEO's 2026Q3 is a year old."""
+    store["calendar"] = {"fiscal_year_end_month": 1, "latest_report_date": date(2026, 12, 8), "latest_label": "2027Q3"}
+    store["reported"] = [{"period_end": date(2025, 10, 31), "report_date": date(2025, 12, 3)}]
+    store["release"] = [{"filing_date": date(2026, 12, 8), "text": "ACME Reports Third Quarter Fiscal 2026 Results"}]
+    store["reads"]["1"] = _row("1", _answer(guide_direction={"value": "raise", "source": "R1", "quote": "raises"}))
+    for opening, title, tags in (
+            ("Welcome to our third quarter fiscal 2026 call.", "Earnings call 2026Q3 · 8 Dec 2026", ["Raised"]),
+            ("Welcome to our third quarter 2025 call.", "Earnings call 2026Q3 · 3 Dec 2025", ["older call", "Raised"]),
+            ("We open stores in the first quarter 2027.", "Earnings call 2026Q3", ["Raised"])):          # it cannot be told: no date
+        store["turns"] = [{"quarter": "2026Q3", "content": opening}]
+        b = call_card.blocks(call_card.card("ACME"))
+        assert (b["title"], [g["t"] for g in b["tags"]]) == (title, tags)
+
+
+def test_a_call_of_one_of_two_older_quarters_is_an_older_call_without_a_date_2719(store):
+    store["calendar"] = {"fiscal_year_end_month": 9, "latest_report_date": date(2026, 11, 5), "latest_label": "2026Q4",
+                         "latest_period_end": date(2026, 9, 30)}
+    store["reported"] = [{"period_end": date(2025, 9, 30), "report_date": date(2025, 11, 6)}]
+    store["turns"] = [{"quarter": "2025Q4", "content": "We look to the first quarter 2026."}]
+    store["release"] = [{"filing_date": date(2026, 11, 5), "text": "ACME Reports Third Quarter 2026 Results"}]
+    store["reads"]["1"] = _row("1", _answer(), acc="ACME:2025Q4")
+    b = call_card.blocks(call_card.card("ACME"))
+    assert b["title"] == "Earnings call 2025Q4" and [g["t"] for g in b["tags"]][:1] == ["older call"]
 
 
 def test_stored_text_reaches_the_page_as_plain_text(store):

@@ -429,13 +429,15 @@ def _cap(question: str) -> int | None:
 LOCATE = Question(
     id=LOCATE_ID, owner=OWNER, system=sec_locator.system_prompt(), prompt_version=sec_locator.PROMPT_VERSION,
     scope=_locate_scope, inputs=_locate_inputs, parse=parse_locate, max_tokens=200,
-    provider=writer_for(LOCATE_ID)[0], model=writer_for(LOCATE_ID)[1], max_calls=_cap(LOCATE_ID))
+    provider=writer_for(LOCATE_ID)[0], model=writer_for(LOCATE_ID)[1], max_calls=_cap(LOCATE_ID),
+    backup_calls=DEEPSEEK_MAX_CALLS[LOCATE_ID])
 
 PROFILE = Question(
     id=PROFILE_ID, owner=OWNER, system=sec_profile.system_prompt(), prompt_version=sec_profile.PROMPT_VERSION,
     scope=_PROFILE.scope, inputs=_PROFILE.inputs, fill=_PROFILE.fill, parse=sec_profile.parse,
     check=sec_profile.check, merge=_merge_profile, max_tokens=8000, provider=writer_for(PROFILE_ID)[0],
-    model=writer_for(PROFILE_ID)[1], max_calls=_cap(PROFILE_ID))
+    model=writer_for(PROFILE_ID)[1], max_calls=_cap(PROFILE_ID),
+    backup_calls=DEEPSEEK_MAX_CALLS[PROFILE_ID])
 
 #: Run order: the locator's answers are in Parquet before the profile builds its inputs.
 IN_ORDER = (LOCATE, PROFILE)

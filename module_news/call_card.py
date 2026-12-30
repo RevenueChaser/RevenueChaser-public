@@ -27,8 +27,9 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 
-from revenuechaser.rcdata import call_read, call_second, hard_questions
+from revenuechaser.rcdata import call_quarter, call_read, call_second, hard_questions
 
 QUESTION = "earnings.call"
 #: Prompt versions whose audit passed (wrong numbers at most 5 %). ``-2``: 1.6 % wrong numbers (7 Dec 2026),
@@ -170,23 +171,31 @@ def _quarter(accession: str) -> str:
     return head.split(":", 1)[1] if ":" in head else ""
 
 
-_LABEL = re.compile(r"(\d{4})Q([1-4])")
-
-
 def _when(ticker: str, cik: str, quarter: str) -> dict:
-    """``date``: the day the call's quarter was reported, None when the store cannot say; ``older``: the company has
+    """``date``: the day the call's quarter was reported, None when the store or the call's words cannot say; ``older``: the company has
     reported two or more quarters since (#3007; avo, 27 Dec 2026: show it, with its date and "older call")."""
     from revenuechaser.rcdata import read
     from revenuechaser.rcdata.build.fundamentals.av_earnings import label_of
     calendar = next(iter(read.fiscal_calendar([ticker])), None) or {}
-    newest = str(calendar.get("latest_label") or "")
-    ours, last = _LABEL.fullmatch(quarter), _LABEL.fullmatch(newest)
+    ours, last = call_quarter.number(quarter), call_quarter.number(calendar.get("latest_label"))
     if ours is None or last is None:
         return {"date": None, "older": False}
-    behind = 4 * (int(last[1]) - int(ours[1])) + int(last[2]) - int(ours[2])
+    labels = [quarter]
+    if ours < last:
+        # Alpha Vantage can store the newest call under the company's own name for the quarter, a year lower (#3242).
+        labels = call_quarter.readings(quarter, calendar, read.earnings_transcript([ticker], quarter),
+                                       next(iter(read.form_release([cik])), None))
+    behind = min(last - call_quarter.number(label) for label in labels)
+    if len(labels) > 1:
+        return {"date": None, "older": behind >= 2}
+    month = calendar.get("fiscal_year_end_month")
+
+    def label(end) -> str | None:
+        # A year that ends in the first days of February is month 2 in the calendar, while its quarters are stored a month
+        # earlier, as 31 October (OXM, VNCE: #3198). Only an end without a label of its own is read that way.
+        return label_of(end, month) or (label_of(end + timedelta(days=28), month) if end else None)
     day = calendar.get("latest_report_date") if behind == 0 else next(
-        (r["report_date"] for r in read.earnings_report_history(cik)
-         if label_of(r["period_end"], calendar.get("fiscal_year_end_month")) == quarter), None)
+        (r["report_date"] for r in read.earnings_report_history(cik) if label(r["period_end"]) == labels[0]), None)
     return {"date": day, "older": behind >= 2}
 
 

@@ -2,6 +2,8 @@
  * (W4), one gate of the detail rail and the rail's fixed sections (W14, W15). The words come from the board's kit. */
 import { useState, type ReactNode } from 'react';
 
+import { codeWord, plainDays } from '../format/format';
+
 import type { Tone } from '../board/envelope';
 import { Banner, Chip } from '../components';
 import { ALL_GOOD_TEXT, funnelRows, RULE_LINES, type ScanTile } from './scan';
@@ -21,13 +23,13 @@ export function ScanStrip({ tiles, regime, lines, ready }: {
   return (
     <section className="rc-scan-strip" data-rc="scan" aria-label="Scan">
       <span className="rc-panel-tick" data-tone={lines.length ? 'amber' : 'neutral'} aria-hidden="true" />
-      <h2 className="rc-panel-title">SCAN</h2>
+      <h2 className="rc-panel-title">Scan</h2>
       {tiles.map((t) => (
         <span key={t.label} className="rc-scan-item" data-rc="scan-item" title={t.comparison}>
           <span className="rc-scan-label">{t.label}</span> <span className="rc-scan-value">{t.value}</span>
         </span>
       ))}
-      {regime !== undefined && <Chip label="Regime" value={regime.label} tone={regime.tone} />}
+      {regime !== undefined && <Chip label="Regime" value={codeWord(regime.label)} tone={regime.tone} />}
       {ready &&
         (lines.length ? (
           <details className="rc-scan-note" data-rc="scan-notes">
@@ -40,7 +42,7 @@ export function ScanStrip({ tiles, regime, lines, ready }: {
             ))}
           </details>
         ) : (
-          <span className="rc-scan-note" data-rc="all-good">
+          <span className="rc-scan-note" data-rc="all-good" title={ALL_GOOD_TEXT}>
             {ALL_GOOD_TEXT}
           </span>
         ))}
@@ -98,7 +100,33 @@ export function FunnelList({ steps }: { steps: unknown }) {
   );
 }
 
-/** One gate: the window's verdict word and score, then three rule lines and "Show all rules" (avo D5 = B). */
+/** A rule line (`✓ label · threshold · figure`) in its three parts. The threshold is drawn only where the label does not
+ * already say its number: "Gross margin ≥30%" needs no "≥ 30%" after it. */
+export function ruleParts(text: string): { mark: string; label: string; threshold: string; actual: string } | null {
+  const m = /^(\S) (.*) · (.*?) · (.*?)$/s.exec(text);
+  if (m === null) return null;
+  const numbers = (s: string) => (s.match(/\d+(\.\d+)?/g) ?? []).map(Number);
+  const said = numbers(m[2]);
+  return { mark: m[1], label: m[2], threshold: numbers(m[3]).every((n) => said.includes(n)) ? '' : m[3], actual: m[4] };
+}
+const MARK_TONE: Record<string, Tone> = { '✓': 'pos', '✗': 'neg', '?': 'amber' };
+
+function RuleLine({ text }: { text: string }) {
+  const p = ruleParts(text);
+  if (p === null) return <span className="rc-rule" data-rc="rule">{text}</span>;
+  return (
+    <span className="rc-rule rc-rule-line" data-rc="rule" title={text}>
+      <span className="rc-td-tone" data-tone={MARK_TONE[p.mark]}>{p.mark}</span>
+      <span>
+        {p.label}
+        {p.threshold !== '' && <span className="rc-rule-threshold"> {p.threshold}</span>}
+      </span>
+      <span className="rc-rule-actual">{p.actual}</span>
+    </span>
+  );
+}
+
+/** One gate: its name, the window's verdict word and score, then three rule lines and "Show all rules" (avo D5 = B). */
 export function GateBlock({ name, verdict, tone, score, rules }: {
   name: string;
   verdict: string;
@@ -110,14 +138,11 @@ export function GateBlock({ name, verdict, tone, score, rules }: {
   const [all, setAll] = useState(false);
   return (
     <div className="rc-rail-item" data-rc="gate">
-      <span className="rc-rail-label">{name}</span>
-      <span>
-        <Chip label={verdict} tone={tone} /> {score}
+      <span className="rc-gate-head">
+        <span className="rc-gate-name">{name}</span> <Chip label={codeWord(verdict)} tone={tone} /> <span className="rc-gate-score">{plainDays(score)}</span>
       </span>
       {(all ? rules : rules.slice(0, RULE_LINES)).map((text, i) => (
-        <span className="rc-rule" data-rc="rule" key={i}>
-          {text}
-        </span>
+        <RuleLine key={i} text={text} />
       ))}
       {!all && rules.length > RULE_LINES && (
         <button type="button" className="rc-button" onClick={() => setAll(true)}>
@@ -134,7 +159,7 @@ export function RailList<T extends string>({ titles, body }: { titles: readonly 
     <>
       {titles.map((title) => (
         <section className="rc-rail-section" data-rc="rail-section" key={title} aria-label={title}>
-          <h3 className="rc-rail-label">{title}</h3>
+          <h3 className="rc-rail-title">{title}</h3>
           {body[title] ?? <p>—</p>}
         </section>
       ))}

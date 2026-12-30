@@ -141,6 +141,9 @@ private val BAR_ORDER = listOf(
 
 private val ALL_BOARDS: List<BoardRef> = DESTS.flatMap { (it as? Dest.Group)?.boards ?: listOf((it as Dest.Single).board) }
 
+/** `module_leaps` is LEAPS; a job that is no board keeps its own name. */
+fun boardName(key: String): String = ALL_BOARDS.firstOrNull { it.key == key }?.name ?: key
+
 /** The bottom bar's main menus. A board that [BAR_ORDER] lacks is in none; `NavTest` fails on it. */
 val BAR_GROUPS: List<BarGroup> = BAR_ORDER.map { (label, icon, keys) ->
     BarGroup(label, icon, keys.mapNotNull { key -> ALL_BOARDS.firstOrNull { it.key == key } })

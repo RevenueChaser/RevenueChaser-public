@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -172,9 +171,6 @@ fun CreditScreen(
 }
 
 @Composable
-private fun Head(text: String) = Text(text, color = LocalRc.current.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-
-@Composable
 private fun FoldLine(text: String, open: Boolean, onOpen: () -> Unit) = Row(
     Modifier.fillMaxWidth().heightIn(min = 28.dp).clickable(onClick = onOpen).semantics { stateDescription = if (open) "Open" else "Closed" }, verticalAlignment = Alignment.CenterVertically,
 ) { Text("${if (open) "▾" else "▸"}  $text", color = LocalRc.current.fg, fontSize = 12.5.sp) }
@@ -185,7 +181,7 @@ private const val NAME = 1.9f
 @Composable
 private fun Weeks(r: CreditReport) = CoPanel {
     val c = LocalRc.current
-    Head(r.trendTitle)
+    RcTitle(r.trendTitle)
     val near = r.near
     Row(Modifier.fillMaxWidth()) {
         Text("By report date", color = c.muted, fontSize = 11.sp, modifier = Modifier.weight(NAME))
@@ -225,7 +221,7 @@ private fun Level(cell: CreditCell?, modifier: Modifier, shown: Boolean) {
 @Composable
 private fun Section(s: CreditSection) = CoPanel {
     val c = LocalRc.current
-    Head(s.title)
+    RcTitle(s.title)
     if (s.empty.isNotEmpty()) RcNotice(s.empty)
     s.rows.forEachIndexed { i, row ->
         if (i > 0) HorizontalDivider(color = c.border)
@@ -252,7 +248,7 @@ private fun LazyListScope.debt(d: CreditDebt, open: Boolean, onOpen: (() -> Unit
     item {
         val uri = LocalUriHandler.current
         CoPanel {
-            Head(d.title)
+            RcTitle(d.title)
             if (d.message.isNotEmpty()) RcNotice(d.message)
             if (d.line.isNotEmpty()) CoQuiet(d.line)
             Tiles(d.tiles)

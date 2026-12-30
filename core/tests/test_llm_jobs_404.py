@@ -108,13 +108,14 @@ def test_an_unreadable_switch_value_leaves_the_job_on_evren(monkeypatch):
 
 # ── the settings ────────────────────────────────────────────────────────────
 
-def test_the_board_holds_two_text_settings_for_every_job():
+def test_the_board_holds_two_text_settings_for_every_job_and_two_for_its_backup():
     assert llm_jobs.BOARD in board_settings.boards()
     specs = {f["key"]: f for f in board_settings.describe(llm_jobs.BOARD)}
     for job in llm_jobs.JOBS.values():
         assert specs[job.writer_key]["kind"] == "text"
         assert set(specs[job.writer_key]["choices"]) == set(llm_writers.WRITERS)
         assert specs[job.model_key]["kind"] == "text"
+        assert (job.backup_writer_key in specs) == (job.backup_model_key in specs) == (not job.no_backup)
         assert "evren-deepseek-v4.1-flash" in specs[job.model_key]["choices"]
 
 
@@ -185,7 +186,7 @@ def test_theme_naming_has_no_fixed_provider_import():
     assert not re.search(r"^from .*providers import|^\s*from .*providers\b", src, re.M)
     assert "deepseek" not in src.replace("evren-deepseek-v4.1-flash", "")
     assert 'JOB = "relatedness.naming"' in src
-    assert "llm_jobs.client(JOB)" in src
+    assert "llm_backup.Writer(JOB)" in src
 
 
 def test_the_shared_exception_names_cover_both_writers():

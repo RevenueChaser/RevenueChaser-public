@@ -13,6 +13,7 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 
@@ -233,6 +234,15 @@ fun nextLook(k: Known, nowMs: Long): Long {
     val now = nowMs / 1000.0
     val first = k.open - LOOK_LEAD_S
     return if (now < first) (first * 1000).toLong() else nowMs + 1000L * (if (now < k.close) LOOK_EVERY_S else LOOK_NIGHT_S)
+}
+
+private const val NOTES_EACH = 4
+
+/** One more line for the door's log: what asked, when by this phone's clock, and what became of it. The last few of
+ * each are kept, so that the line's many misses do not push out the alarm's. */
+fun addNote(notes: String?, by: String, what: String, nowMs: Long): String {
+    val at = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("ddHHmmss"))
+    return (notes?.split(',').orEmpty() + "$by-$at-$what").groupBy { it.substringBefore('-') }.values.flatMap { it.takeLast(NOTES_EACH) }.joinToString(",")
 }
 
 /** The line's pause after a miss: at most a minute, or 15 minutes with no VPN network, when only Tailscale's return
