@@ -492,7 +492,7 @@ WIDER = {**{name: 1_000 for name in BOOK}, **NEW, "S": 1_000}
     pytest.param([{**BOOK, "G CALL": 10}, {**MORE, "G CALL": 11}], [1], id="other counts, calls too"),
     pytest.param([{**{n: 1_000 for n in BOOK}, "G CALL": 54_000}, {**BOOK, "G CALL": 1_000}], [0, 1],
                  id="the total is near by its calls only"),
-    pytest.param([{**BOOK, "G CALL": 10}, {**MORE, "G CALL": 90_000}], [0, 1], id="the calls are an addition"),
+    pytest.param([{**BOOK, "G CALL": 10}, {**MORE, "G CALL": 90_000}], [1], id="the calls again, many more"),
     pytest.param([{**BOOK, **_calls("GHIJKLST")}, {**WIDER, **_calls("GHIJKLST", 11_000)}], [0, 1],
                  id="the calls again and many new shares"),
     pytest.param([{**WIDER, **_calls("GHIJKLST")}, {**BOOK, **_calls("GHIJKLST", 11_000)}], [0, 1],
@@ -508,17 +508,27 @@ WIDER = {**{name: 1_000 for name in BOOK}, **NEW, "S": 1_000}
     pytest.param([BOOK, {**BOOK, "A": 11_000, **NEW}, BOOK], [1], id="a longer repeat, then the first report back"),
     pytest.param([BOOK, {**BOOK, "A": 11_000}, BOOK], [2], id="never none of the three"),
     pytest.param([BOOK, {**BOOK, "A": 11_000}, BOOK, {"M": 1_000}], [2, 3], id="never none of the three, with an addition"),
+    pytest.param([BOOK, {**BOOK, "A": 11_000}, BOOK, {"A": 11_000}], [2], id="never none of the three, and one of their lines"),
     pytest.param([BOOK, {n: 13_000 for n in BOOK}], [0, 1], id="a third more"),
     pytest.param([{**BOOK, **{n: 10 for n in "MNOPQRST"}}, MORE], [0, 1], id="the money again, few of the names"),
     pytest.param([BOOK, {**MORE, **{n: 10 for n in "MNOPQRST"}}], [0, 1], id="the money again among many new names"),
     pytest.param([{**{n: 10 for n in "BCDEF"}, "A": 90_000}, {**{n: 11 for n in "BCDEF"}, "Z": 90_000}], [0, 1],
                  id="the money in other names"),
+    pytest.param([{**{n: 10 for n in "BCDEF"}, "A": 90_000}, {**{n: 11 for n in "CDEF"}, "B": 90_000, "Z": 11}], [0, 1],
+                 id="the money of the first in a name of its own"),
+    pytest.param([{**{n: 11 for n in "CDEF"}, "B": 90_000, "Z": 11}, {**{n: 10 for n in "BCDEF"}, "A": 90_000}], [0, 1],
+                 id="the money of the second in a name of its own"),
     pytest.param([{**{n: 10 for n in "BCDEF"}, "A": 90_000}, {"B": 12, "C": 8, "D": 11, "E": 9, "F": 10, "Z": 90_000}],
                  [1], id="the money in other names, to the dollar"),
     pytest.param([{**BOOK, **_calls("GHIJK", 2_000)}, {**MORE, "G CALL": 10}], [0, 1], id="one of the calls again"),
-    pytest.param([{**BOOK, "G CALL": 9_000}, {**MORE, "G CALL": 10}], [0, 1], id="the calls all but gone"),
+    pytest.param([{**BOOK, "G CALL": 9_000}, {**MORE, "G CALL": 10}], [1], id="the calls again, all but gone"),
+    pytest.param([{**BOOK, **_calls("GHIJKLM", 2_000)}, {**BOOK, **_calls("GHIJKLM", 2_600)}], [1],
+                 id="the calls again, a third more"),
+    pytest.param([{**BOOK, "G CALL": 5_000}, MORE], [0, 1], id="calls of 8 % of it are gone"),
+    pytest.param([{**BOOK, "G CALL": 10}, {**MORE, **_calls("GH", 45_000)}], [1], id="many calls beside a few of before"),
     pytest.param([BOOK, {**MORE, **_calls("GH", 40_000)}], [1], id="the shares again, calls beside them"),
-    pytest.param([{"A": 10_000, "B": 10_000, **_calls("GHIJ")}, {"A": 11_000, "B": 11_000, **_calls("GHIJ", 11_000)}],
+    pytest.param([{"A": 10_000, "B": 10_000, **_calls("GHIJK")},
+                  {"A": 11_000, "B": 11_000, **_calls("GHIJK", 11_000)}],
                  [0, 1], id="too few shares, enough calls")])
 def test_which_reports_of_a_filers_quarter_count(tmp_path, reports, kept):
     """#3327: ``_repeated`` over invented reports of one filer and quarter, each ``{name: count}`` at $1 a share (a
@@ -734,11 +744,13 @@ def test_holders_who_bought_at_a_lower_price_leave_the_count_that_stood(monkeypa
     ({**dict.fromkeys(range(1, 9), (30_000, 100))}, {**dict.fromkeys(range(1, 9), (46_200, 300)), 7: (92_400, 100)}),
     ({**dict.fromkeys((1, 2, 3), (40_000, 25)), **dict.fromkeys((4, 5, 6, 7), (40_000, 100))},
      {**dict.fromkeys((1, 2, 3), (15_000, 100)), 7: (60_000, 100)}),
-], ids=["bought over the split too", "the split rests on counts in doubt"])
+    (dict.fromkeys(range(1, 9), (800_000, 1_000)), {**dict.fromkeys(range(1, 9), (840_000, 2_000)), 7: (126_000, 3_000)}),
+], ids=["bought over the split too", "the split rests on counts in doubt", "more than its report, after it bought"])
 def test_a_split_says_nothing_where_it_does_not_fit(monkeypatch, http_mock, june, sept):
     """#3171, Gemini's third read: MSFT split 3 for 1, from $300 to $154, and 7 writes its 100 of June at the value of 600:
     June's 100 is on the other share basis, so it does not bear the 100 out and the VALUE stays. Or 1 to 3 wrote 25 in
-    June at the value of 100: their 100 in September is no split of 4, so 7's 100 are not 400 now."""
+    June at the value of 100: their 100 in September is no split of 4, so 7's 100 are not 400 now. Or it split 2 for 1
+    and 7, with 2,000 of today's, writes 3,000 at a tenth of their value: its report's total does not say they are 300."""
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
     assert _msft_lines(http_mock, june, sept) == (
@@ -757,13 +769,15 @@ def test_a_count_over_a_split_that_both_columns_fit_corrects_nothing(monkeypatch
 
 @pytest.mark.parametrize("march, june, sold, column", [
     (True, (400_000, 1_000), 500, "share"), (True, (400_000, 1_000), 10_000, "share"),
-    (False, (4_000_000, 100), 1_000, "value")],
-    ids=["March decides", "March decides against September", "September alone decides"])
+    (True, (4_000_000, 100), 10_000, "value"), (False, (4_000_000, 100), 1_000, "value")],
+    ids=["March decides", "March decides against September", "March keeps the count against September",
+         "September alone decides"])
 def test_a_quarter_over_a_split_does_not_overrule_one_at_a_steady_price(monkeypatch, http_mock, march, june, sold, column):
     """#3171, live Moneta's NVDA, 2024 Q1: a holder that trades fits the quarter beside the split and not the one over it.
     MSFT split 10 for 1 between June and September. 7 writes 1,000 in June at the value of 100, held 100 in March and,
     after it sold, 500 in September: March decides, and also when it bought and holds 10,000, June's 1,000, by then. With no March in the store, it writes its 100 of June at ten times
-    their value, and the 1,000 it still holds in September say so: they are 100 of June's."""
+    their value, and the 1,000 it still holds in September say so: they are 100 of June's. When it has 10,000 by then, the
+    1,000 of June's that its VALUE makes, March says it all the same."""
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
     old, new = (400_000, 100), (420_000, 1_000)

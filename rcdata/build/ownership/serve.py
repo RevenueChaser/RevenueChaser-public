@@ -14,8 +14,9 @@
   So does one that gives the report again with other counts (#3327: Mizuho 2024 Q3, 605 of 615 names, 37 with the same
   count, $4.65bn beside $4.66bn): of the long equity, ``MIN_NAMES`` names at least, more than ``REPEATED`` of the names
   and of the value of each stand in the other and the two totals are within ``SAME``, or more than ``REPEATED`` of the
-  names do and the totals are equal. So do its other lines (calls, puts, principal), but for ``ASIDE`` of its value.
-  An addition with the same names seldom has the same total too: none was found on the live store (30 Dec 2026).
+  names do and the totals are equal. So do its other lines (calls, puts, principal), at any total, but for
+  ``ASIDE`` of its value. An addition with the same names seldom has the same total too: none was found on the live
+  store (30 Dec 2026).
 - *Long equity only*: ``sh_type`` ``SH`` and no put or call. Principal amounts and options stay in Parquet.
 - *The period is the calendar quarter*: a report period that is not a quarter end (a filer writes 09-29 or 10-01
   for the September quarter) counts in the nearest quarter end (``common.quarter_end``); the filing keeps the
@@ -83,7 +84,7 @@
     ``STEADY`` times away. When each such quarter has the count as filed within ``SAME`` and none has VALUE over price,
     the line is read at its price (AllianceBernstein's KLAC, 2026 Q2: $11.0bn at the quarter before's price, $2.3bn).
     The other way round, the shares are VALUE over price.
-  - *The whole report*, where no such quarter is held: a line its price makes worth more than the report has a wrong
+  - *The whole report*, where no such quarter is held, nor one over a split: a line its price makes worth more than the report has a wrong
     count (Fosun's KKR-PD, 2026 Q3: 50,700,000 shares at $21.3M), in a filer of ``MIN_NAMES`` names whose median ratio
     is 1 and whose cover total fits its lines.
   - *A quarter on the other side of a split* (#3171), read first, unless a quarter with no split between and a price
@@ -568,8 +569,8 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
         if acc in out and reach[acc] <= out and all(acc in reach[a] for a in reach[acc]):
             out.discard(acc)
     # The report again with other counts, among those still in: the newest of a chain stays. A kind of line stands again
-    # with more than half of the names and of the value of each, at nearly the same total; the shares must. A total equal
-    # to the dollar is the same money, whichever names it was written beside (GFS Advisors 2026 Q2).
+    # with more than half of the names and of the value of each, the shares at nearly the same total; they must. A total
+    # equal to the dollar is the same money, whichever names it was written beside (GFS Advisors 2026 Q2).
     again = con.execute(f"""
         WITH m AS (SELECT accession, kind, cusip, coalesce(sum(usd), 0) AS usd FROM _twice_line GROUP BY ALL),
              s AS (SELECT accession, kind, count(*) AS names, sum(usd) AS usd FROM m GROUP BY ALL),
@@ -577,17 +578,17 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
                    FROM _twice t JOIN m o ON o.accession = t.old
                    JOIN m w ON w.accession = t.new AND w.cusip = o.cusip AND w.kind = o.kind GROUP BY ALL),
              k AS (SELECT t.old, t.new, o.kind = 'SH/' AND least(o.names, w.names) >= {MIN_NAMES} AS long, o.usd,
-                          greatest(o.usd, w.usd) AS most,
                           coalesce(c.names > {REPEATED!r} * greatest(o.names, w.names)
                                    AND ((o.usd = w.usd AND o.usd > 0)
                                         OR (c.old_usd > {REPEATED!r} * o.usd AND c.new_usd > {REPEATED!r} * w.usd
-                                            AND most < {SAME!r} * least(o.usd, w.usd))), false) AS again
+                                            AND (o.kind <> 'SH/' OR greatest(o.usd, w.usd)
+                                                                    < {SAME!r} * least(o.usd, w.usd)))), false) AS again
                    FROM _twice t JOIN s o ON o.accession = t.old
                    LEFT JOIN s w ON w.accession = t.new AND w.kind = o.kind
                    LEFT JOIN c ON c.old = t.old AND c.new = t.new AND c.kind = o.kind)
         SELECT old, new FROM k GROUP BY ALL
         HAVING bool_or(long AND again)
-           AND coalesce(sum(most) FILTER (WHERE NOT again), 0) <= {ASIDE!r} * sum(usd)""").fetchall()
+           AND coalesce(sum(usd) FILTER (WHERE NOT again), 0) <= {ASIDE!r} * sum(usd)""").fetchall()
     return out | {old for old, new in again if old not in out and new not in out}
 
 
@@ -1604,7 +1605,7 @@ class OwnershipServe:
                                    THEN 'near value'
                               WHEN s.all_priced AND NOT s.any_filed THEN 'near shares'
                               WHEN s.all_filed AND NOT s.any_priced THEN 'near value'
-                              WHEN s.all_priced IS NULL AND m.off < 1 AND m.names >= {MIN_NAMES}
+                              WHEN s.cik IS NULL AND m.off < 1 AND m.names >= {MIN_NAMES}
                                    AND {_near("m.ratio", "1.0", SAME)} AND {_near("b.cover", "b.value", SWAP_WIDE)}
                                    AND m.shares * m.px > greatest(b.cover, b.value) THEN 'near shares'
                               END AS how
