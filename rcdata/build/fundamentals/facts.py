@@ -66,6 +66,8 @@ today. What this layer adds:
 - **A share count filed in thousands or millions is put right** (#3000, ``_share_units``), and is then ``derived``.
 - **A figure in a wrong unit gives way** where another report proves it (#3092, ``wrong_unit.py``); put right, it is
   ``derived`` too.
+- **A loss per share filed without its minus gets it back** where the report's own net income and shares prove it
+  (#3369, ``turned_eps.py``), and is ``derived`` then.
 - **Property income is not served as ``ebit``** (#2749, ``_drop_property_income``).
 """
 from __future__ import annotations
@@ -76,7 +78,7 @@ from collections import Counter
 from datetime import date
 
 from ....core.providers import sec_edgar
-from . import bank_revenue, hyperinflation, partial_cost, wrong_unit
+from . import bank_revenue, hyperinflation, partial_cost, turned_eps, wrong_unit
 
 ANNUAL, QUARTERLY = "annual", "quarterly"
 # The filer's own year-to-date fact of a quarter (avo 11 Dec 2026, CRMD): served only where the quarters of that year
@@ -2026,7 +2028,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None, sic: str | None = N
     # ``as_gaap`` leaves it alone and the extraction's ``USD`` unit found nothing. Its reporting currency is
     # converted here, after ``as_gaap``, whose output is already in USD (``reporting_currency`` then says None).
     facts = gaap_in_usd(facts, fx)
-    facts = _right_misdated_quarters(_date_the_year(wrong_unit.right_units(facts)))
+    facts = turned_eps.right_signs(_right_misdated_quarters(_date_the_year(wrong_unit.right_units(facts))), as_filed)
     facts = bank_revenue.with_revenue(facts, sec_edgar.CONCEPTS["revenue"][0], sic)
     for served, other in PROVEN_PAIRS:
         facts = _whole_revenue(facts, served, other)

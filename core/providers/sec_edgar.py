@@ -615,7 +615,9 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    83,699 m, none before).
 #    With them the rules of ``facts.py`` for costs, balances and a year's own day (#3186, #2978, #3141), for money under
 #    hyperinflation accounting (#2974), and the years under an accounting standard the company left (#3141).
-EXTRACT_VERSION = 22
+# 24: a loss per share that a report files as a profit gets its minus back where the report's own net income and shares
+#    prove it (``turned_eps.py``, #3369; TMC 2025: -0.83, not 0.83). 23 is #3356's.
+EXTRACT_VERSION = 24
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
