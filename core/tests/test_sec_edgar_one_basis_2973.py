@@ -3,8 +3,9 @@
 The figures are the SEC's companyfacts of 26 and 28 Dec 2026, in millions: Kontoor (KTB), Fortive (FTV) and Harmonic
 (HLIT) revenue, Box (BOX) capital expenditure, Republic Airways (RJET), Pelthos (PTHS), Americas Gold (USAS) and
 American Resources (AREC), SkyAI, Aimco (AIV), Honeywell (HON), Baxter (BAX), BKV, NextDecade (NEXT),
-Zura Bio (ZURA), RadNet (RDNT), Electromed (ELMD), OptimizeRx (OPRX), CSX, UWM (UWMC), XPO and
-International Paper (IP).
+Zura Bio (ZURA), RadNet (RDNT), Electromed (ELMD), OptimizeRx (OPRX), CSX, UWM (UWMC), XPO,
+International Paper (IP), Global Payments (GPN), The Awareness Group, Array Technologies (ARRY), ScanSource (SCSC),
+Table Trac (TBTC) and Mondelez (MDLZ).
 The amended report, the small correction and the 3,700 m are invented.
 """
 from __future__ import annotations
@@ -278,3 +279,67 @@ def test_revenue_after_a_restatement_less_a_cost_from_before_it_is_no_gross_prof
         {"facts": {"us-gaap": {"SalesRevenueNet": revenue, "CostOfGoodsSold": cost}}})}
     last = served["2016-12-31"]
     assert (last["revenue"], last["cost_of_revenue"], last["gross_profit"]) == (5000.0, 3807.0, None)   # not 1,193
+
+
+def test_a_year_restated_twice_goes_back_to_before_both():
+    # Global Payments' year 2023 without its issuer business: first in an 8-K, then once more in the next 10-K.
+    paid = _quarters("2023-01-01", ("2023-09-30", 7220.607, "2023-10-31", "10-Q"),
+                     ("2023-09-30", 7220.607, "2024-10-31", "10-Q"), ("2023-12-31", 9654.419, "2024-02-14", "10-K"),
+                     ("2023-12-31", 7333.675, "2025-11-04", "8-K"), ("2023-12-31", 7379.784, "2026-02-20", "10-K"))
+    assert paid["2023-12-31"] == pytest.approx(2433.812)                         # neither 159.2 nor 113.1
+    # A shorter figure of zero is on no basis: The Awareness Group's year was corrected, and all of it is one quarter.
+    aware = _quarters("2023-10-01", ("2024-06-30", 0.0, "2025-08-25", "10-Q"),
+                      ("2024-09-30", 0.0524, "2025-08-25", "10-Q"), ("2024-09-30", 0.604789, "2026-04-16", "10-K"))
+    assert aware["2024-09-30"] == pytest.approx(0.604789)
+
+
+def _statement(revenue, cost, gross, end: str) -> tuple:
+    """Revenue, cost and gross profit of the quarter that ends on ``end``."""
+    body = {"facts": {"us-gaap": {REVENUE: _tag(*revenue), "CostOfRevenue": _tag(*cost), "GrossProfit": _tag(*gross)}}}
+    served = next(r for r in se.extract_quarterly(body) if r["period"] == end)
+    return tuple(served[field] for field in ("revenue", "cost_of_revenue", "gross_profit"))
+
+
+def test_what_the_first_report_of_the_year_corrected_is_no_restatement_beside_it():
+    # Array Technologies' 10-K of 2021 corrects the nine months too, the one of 2023 the year alone.
+    nine, year = ("2021-01-01", "2021-09-30"), ("2021-01-01", "2021-12-31")
+    array = _statement(
+        [(*nine, 640.796, "2021-11-12", "10-Q"), (*nine, 633.442, "2022-04-06", "10-K"),
+         (*year, 853.318, "2022-04-06", "10-K"), (*year, 853.318, "2024-02-28", "10-K")],
+        [(*nine, 560.872, "2021-11-12", "10-Q"), (*nine, 560.872, "2022-11-09", "10-Q"),
+         (*year, 770.459, "2022-04-06", "10-K"), (*year, 785.017, "2024-02-28", "10-K")],
+        [(*nine, 79.924, "2021-11-12", "10-Q"), (*nine, 72.570, "2022-04-06", "10-K"),
+         (*nine, 72.570, "2022-11-09", "10-Q"), (*year, 82.859, "2022-04-06", "10-K"),
+         (*year, 68.301, "2024-02-28", "10-K")], "2021-12-31")
+    assert array == pytest.approx((219.876, 209.587, 10.289))                    # not 224.145 and -4.269
+
+
+def test_revenue_cost_and_gross_profit_of_a_quarter_are_on_one_basis():
+    # ScanSource's nine months' cost came under a new tag after the year: it follows the two that stepped back.
+    nine, year = ("2017-07-01", "2018-03-31"), ("2017-07-01", "2018-06-30")
+    scan = _statement(
+        [(*nine, 2852.408, "2018-05-08", "10-Q"), (*year, 3846.260, "2018-08-28", "10-K"),
+         (*year, 3164.709, "2020-08-31", "10-K")],
+        [(*nine, 2529.632, "2019-05-09", "10-Q"), (*year, 3410.135, "2018-08-28", "10-K"),
+         (*year, 2795.403, "2020-08-31", "10-K")],
+        [(*nine, 322.776, "2018-05-08", "10-Q"), (*year, 436.125, "2018-08-28", "10-K"),
+         (*year, 369.306, "2020-08-31", "10-K")], "2018-06-30")
+    assert scan == pytest.approx((993.852, 880.503, 113.349))                    # not 312.3, 265.8 and 46.5
+    # Table Trac's cost and gross profit were restated for the nine months as well, its revenue only for the year.
+    nine, year = ("2019-01-01", "2019-09-30"), ("2019-01-01", "2019-12-31")
+    trac = _statement(
+        [(*nine, 6.061788, "2019-11-13", "10-Q"), (*nine, 6.061788, "2020-11-12", "10-Q"),
+         (*year, 7.505371, "2020-03-25", "10-K"), (*year, 7.908461, "2021-03-31", "10-K")],
+        [(*nine, 1.346328, "2019-11-13", "10-Q"), (*nine, 1.577328, "2020-11-12", "10-Q"),
+         (*year, 1.715054, "2020-03-25", "10-K"), (*year, 2.457077, "2021-03-31", "10-K")],
+        [(*nine, 4.715460, "2019-11-13", "10-Q"), (*nine, 4.484460, "2020-11-12", "10-Q"),
+         (*year, 5.790317, "2020-03-25", "10-K"), (*year, 5.451384, "2021-03-31", "10-K")], "2019-12-31")
+    assert trac == pytest.approx((1.846673, 0.879749, 0.966924))                 # the revenue is not 1.443583
+    # Mondelez' 10-K of 2012 gives the last quarter of 2011 without the grocery business, but not its cost.
+    nine, year, last = ("2011-01-01", "2011-09-30"), ("2011-01-01", "2011-12-31"), ("2011-10-01", "2011-12-31")
+    mondelez = _statement(
+        [(*last, 14688.0, "2012-02-27", "10-K"), (*last, 9679.0, "2013-02-25", "10-K")],
+        [(*nine, 25555.0, "2011-11-04", "10-Q"), (*nine, 25555.0, "2012-11-08", "10-Q"),
+         (*year, 35350.0, "2012-02-27", "10-K"), (*year, 22710.0, "2013-02-25", "10-K")],
+        [(*last, 4893.0, "2012-02-27", "10-K"), (*last, 3425.0, "2013-02-25", "10-K")], "2011-12-31")
+    assert mondelez == (9679.0, None, 3425.0)                                    # not a cost of 9,795

@@ -600,8 +600,9 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    New: ``interest_paid`` (#2994), a layer-only field no board reads.
 # 21: a quarter nobody files is the difference of two cumulative figures on one basis: where a later year's report
 #    restated only one of them, both are taken from before that (``_difference``, #2973, #3213; Digital Realty's
-#    operating profit of October to December 2025: 112.6 m, not minus 840.1 m). New: ``debt_maturities``, read with ``interest_paid`` by
-#    ``module_fundamentals/debt.py`` (#2994).
+#    operating profit of October to December 2025: 112.6 m, not minus 840.1 m), and a quarter's revenue, cost
+#    and gross profit are brought onto one basis (``_add_up``). New: ``debt_maturities``, read with ``interest_paid``
+#    by ``module_fundamentals/debt.py`` (#2994).
 EXTRACT_VERSION = 21
 
 
@@ -865,6 +866,7 @@ _SAME_MARGIN_TOL = 0.05     # a gross profit this share of the revenue off leave
 _TWIN_DAYS = 45      # two period ends this close can be one period
 _NO_MINORITY_TOL = 0.02     # the group's profit and the shareholders' part this close: no minority part worth a gap
 _RESTATED_TOL = 0.005       # a later filing's figure further off than this is a restatement, not other rounding
+_ADDS_UP_TOL = 0.02     # revenue, less its cost, less the gross profit: within this share of the revenue it adds up
 _OFF_PACE = 2.5         # a quarter this many times the average of its year's earlier ones, or this small a part of it
 _DENIED_TOL = 0.1       # the line the EPS stands on this far from the group's profit speaks against it
 _YTD_DAYS = {6: (160, 200), 9: (250, 290), 12: (350, 380)}
@@ -1102,6 +1104,20 @@ def _off_pace(longer: float, shorter: float, before: int) -> float:
     return max(pace, 1 / pace) if pace > 0 else float("inf")
 
 
+def _since_both(*figures: list[tuple[str, float, str]]) -> list[list[tuple[str, float, str]]]:
+    """The states of each figure from the day on which both had been filed. Array Technologies' first report of its year
+    2021 corrected the gross profit of nine months: that is no restatement beside it, the one two years later is."""
+    day = max(states[0][0] for states in figures)
+    return [states[max((i for i, s in enumerate(states) if s[0] <= day)):] for states in figures]
+
+
+def _in_force(longer: list[tuple[str, float, str]], shorter: list[tuple[str, float, str]]) -> tuple[float, float]:
+    """The two figures as they stood on the last day both were reported; the first one of a figure that came later."""
+    day = min(longer[-1][0], shorter[-1][0])
+    return tuple(next((v for filed, v, _ in reversed(states) if filed <= day), states[0][1])
+                 for states in (longer, shorter))
+
+
 def _difference(longer: list[tuple[str, float, str]],
                 shorter: list[tuple[str, float, str]]) -> tuple[float, float] | None:
     """The two cumulative figures (their ``(filed, value, form)`` states) a quarter lies between, both as they stood
@@ -1118,7 +1134,12 @@ def _difference(longer: list[tuple[str, float, str]],
     46.339 m a year later. And they are where the shorter figure was first filed after the longer one, as next year's
     comparative: RadNet's nine months of 2019, first under this tag in November 2020, are on the basis of the year as
     its next 10-K gives it (56 filed quarters agree with that, 27 do not; 29 Dec 2026). Zura Bio slipped the other way
-    (96,000 dollars repeated as 96), and there the first report is the one that fits."""
+    (96,000 dollars repeated as 96), and there the first report is the one that fits. Nothing is on another basis than
+    a shorter figure of zero: a later report then corrected the quarter itself (The Awareness Group, September 2024).
+
+    A year restated twice goes back to before both (CommScope's 2022: 9,228 m, 7,525 m, 5,789 m, beside nine months of
+    6,910 m). With ``_since_both`` that decides 42 half years and nine months of 768 companies, each with a quarter the
+    filer also reports by itself: 36 now agree with it, 12 did before (30 Dec 2026)."""
     new_long, new_short = _restatement(longer), _restatement(shorter)
     if any(new and new[2].endswith("/A") for new in (new_long, new_short)) or new_long and shorter[0][0] > longer[0][0]:
         return None
@@ -1130,11 +1151,10 @@ def _difference(longer: list[tuple[str, float, str]],
         return slip and (not other or max(abs(before / other), abs(other / before))
                          >= max(abs(now / other), abs(other / now)))
 
+    before = _in_force(longer, shorter)
     if new_long and not new_short and new_long[0] > shorter[-1][0]:
-        before = new_long[1], shorter[-1][1]
-        return None if worse(before[0], longer[-1][1], before[1]) else before
+        return None if not before[1] or worse(before[0], longer[-1][1], before[1]) else before
     if new_short and not new_long and new_short[0] > longer[-1][0]:
-        before = longer[-1][1], new_short[1]
         return None if worse(before[1], shorter[-1][1], before[0]) else before
     return None
 
@@ -1313,15 +1333,20 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
             gap = _span_days(a["end"], b["end"])
             if gap is None or not _QUARTER_DAYS[0] <= gap <= _QUARTER_DAYS[1]:
                 continue
-            # A corrected quarter is on the later basis itself (Baxter's first quarter of 2018).
-            one_basis = None if "was" in a else _difference(filed_as(b), filed_as(a))
+            one_basis = other = None
+            if "was" not in a:      # a corrected quarter is on the later basis itself (Baxter's first quarter of 2018)
+                as_long, as_short = _since_both(filed_as(b), filed_as(a))
+                one_basis = _difference(as_long, as_short)
+                if not (any(form.endswith("/A") for _, _, form in as_long + as_short)
+                        or _restatement(as_long) and _restatement(as_short)):
+                    other = _in_force(as_long, as_short)        # the choice ``_add_up`` has where this one stays
             if one_basis and misplaced(one_basis, b, a):
                 if found is not None:
                     found.add((b["accn"], b["end"]))
                 one_basis = None
             elif one_basis and ((b["accn"], b["end"]) in moved
                                 or hi == 12 and one_basis[0] == b["val"] and moved_already(one_basis, b, a)):
-                one_basis = None
+                one_basis = other = None
             # The cumulative fact holds the quarter as it was before its correction, unless a report before the
             # correcting one restated that too: an 8-K recasts the first quarter after the 10-Q recast the half year
             # (Johnson Controls, March 2013: capex 140 less 64, not less 90).
@@ -1338,12 +1363,15 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
                 before, by = a["val"], set()
                 if any("was" in f for f in three) and newest["filed"] > a["filed"]:
                     a, one_basis = {**newest, "end": a["end"], "val": sum(f["val"] for f in three)}, None
+                    other = None
                     by = set().union(*(f["by"] for f in three if "was" in f))
             later = a if a["filed"] > b["filed"] else b  # filed and accn both come from the later-filed fact
             cand = {"start": (_date.fromisoformat(a["end"]) + timedelta(days=1)).isoformat(),
                     "end": b["end"], "val": one_basis[0] - one_basis[1] if one_basis else b["val"] - a["val"],
                     "filed": later["filed"], "accn": later["accn"], "derived": True, "q": False,
-                    "newest": b["val"] - a["val"]}
+                    "newest": b["val"] - a["val"],
+                    "other": other[0] - other[1] if other and other[1] and not one_basis else None,
+                    "as_of": min(as_long[-1][0], as_short[-1][0]) if one_basis else None}
             if hi == 12:
                 cand["repeated_in"] = set.intersection(*(f["repeated_in"] for f in three)) if three else set()
                 if by:
@@ -1375,7 +1403,7 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
         out[end] = _Fact(f["val"], end, {"filed": f["filed"], "accn": f["accn"], "start": f["start"],
                                          "derived": f["derived"], "ytd": ytd, "v1": f["q"],
                                          "was": f["was"]["val"] if "was" in f else None,
-                                         "newest": f.get("newest"),
+                                         "newest": f.get("newest"), "other": f.get("other"), "as_of": f.get("as_of"),
                                          "was_from": (f["was"]["filed"], f["was"]["accn"]) if "was" in f else None,
                                          "uncorrected": None if f.get("uncorrected") == f["val"] else f.get("uncorrected"),
                                          "by": f.get("by") or set(),
@@ -1575,7 +1603,7 @@ def _less(whole: _Fact, part: _Fact) -> _Fact:
     was = (_as_filed(whole)[-1] - _as_filed(part)[-1]
            if w.get("was") is not None or m.get("was") is not None else None)
     return _Fact(whole[0] - part[0], whole[1], {**w, "filed": later["filed"], "accn": later["accn"], "ytd": ytd, "was": was,
-                                                "newest": _newest(whole) - _newest(part),
+                                                "newest": _newest(whole) - _newest(part), "other": None,
                                                 "derived": bool(w.get("derived") or m.get("derived"))})
 
 
@@ -1982,6 +2010,46 @@ def _field_series(facts_fn, facts: dict, non_usd: set[str] | None = None):
     return series, ends, flags, infos
 
 
+def _add_up(series: dict, ends: dict, infos: dict, negative: dict[str, set[str]]) -> None:
+    """Bring a quarter's revenue, cost and gross profit onto one basis: each line is stepped back on its own evidence
+    (``_difference``), and where one did and another not the three no longer add up (97 quarters at 82 of 5,832
+    companies, 30 Dec 2026).
+
+    The fewest lines are changed that make them add up. One goes back to the newest two figures where only it had left
+    them (Table Trac, December 2019), or a line that stayed follows the two that stepped back (ScanSource, June 2018:
+    its nine months' cost is new under that tag; Barnes & Noble Education, April 2021: its cost was restated by 0.4 %).
+    Where nothing adds up and the restating report gives another of the three for the quarter by itself, a line from
+    before the restatement is left out: Mondelez' cost of the last quarter of 2011 with the grocery business beside its
+    revenue without it."""
+    three = ("revenue", "cost_of_revenue", "gross_profit")
+    for period in set.intersection(*({*series[field]} for field in three)):
+        if len({ends[field].get(period) for field in three}) > 1:
+            continue
+        info = [infos[field].get(period) or {} for field in three]
+        choices = [[series[field][period], *(v for v in (i.get("other"), i.get("newest")) if v is not None)]
+                   for field, i in zip(three, info)]
+
+        def off(values) -> float:
+            revenue, cost, gross = values
+            return abs(revenue - cost - gross) - _ADDS_UP_TOL * revenue if min(revenue, cost) >= 0 else float("inf")
+
+        now = tuple(options[0] for options in choices)
+        if off(now) <= 0:
+            continue
+        fitting = [values for values in itertools.product(*choices) if off(values) <= 0]
+        if fitting:
+            best = min(fitting, key=lambda values: (sum(a != b for a, b in zip(values, now)), off(values)))
+            for field, value in zip(three, best):
+                series[field][period] = value
+            continue
+        for field, i in zip(three, info):
+            if i.get("as_of") and any(o.get("derived") is False and o["filed"] > i["as_of"] for o in info):
+                if i["newest"] < 0 and field in _NON_NEGATIVE_FLOWS:
+                    negative.setdefault(field, set()).add(period)
+                for known in (series, ends, infos):
+                    del known[field][period]
+
+
 def _put_field_values(rec: dict, period: str, series: dict[str, dict[str, float]]) -> None:
     """Set every field's value for one period; a field in ``_OMIT_WHEN_ABSENT`` gets no key at all."""
     for field in CONCEPTS:
@@ -2303,6 +2371,7 @@ def extract_quarterly(facts: dict, non_usd: set[str] | None = None) -> list[dict
     """
     facts = {**facts, "moved_reports": _moved_reports(facts)}
     series, ends, flags, infos = _field_series(_quarterly_facts, facts, non_usd)
+    _add_up(series, ends, infos, flags["negative_derived"])
 
     periods = _record_periods(series)
     left_out = _keep_one_group(facts, series, infos)
