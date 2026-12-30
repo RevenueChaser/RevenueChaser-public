@@ -1342,7 +1342,8 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
                 # restatement that split the company, and its gross profit of the last quarter is of between the two.
                 if one_basis:
                     other = new_long[1] if new_long else as_long[-1][1], new_short[1] if new_short else as_short[-1][1]
-                elif not (new_long and new_short or any(form.endswith("/A") for _, _, form in as_long + as_short)):
+                elif not (new_long and new_short
+                          or any(form.endswith("/A") for _, _, form in as_long[1:] + as_short[1:])):
                     other = _in_force(as_long, as_short)
             if one_basis and misplaced(one_basis, b, a):
                 if found is not None:
@@ -1374,7 +1375,7 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
                     "end": b["end"], "val": one_basis[0] - one_basis[1] if one_basis else b["val"] - a["val"],
                     "filed": later["filed"], "accn": later["accn"], "derived": True, "q": False,
                     "newest": b["val"] - a["val"],
-                    "other": other[0] - other[1] if other and other[1] else None,
+                    "other": other[0] - other[1] if other else None,
                     "as_of": min(as_long[-1][0], as_short[-1][0]) if one_basis else None}
             if hi == 12:
                 cand["repeated_in"] = set.intersection(*(f["repeated_in"] for f in three)) if three else set()
@@ -2014,7 +2015,7 @@ def _field_series(facts_fn, facts: dict, non_usd: set[str] | None = None):
     return series, ends, flags, infos
 
 
-def _add_up(series: dict, ends: dict, infos: dict, negative: dict[str, set[str]]) -> None:
+def _add_up(facts: dict, series: dict, ends: dict, infos: dict, negative: dict[str, set[str]]) -> None:
     """Bring a quarter's revenue, cost and gross profit onto one basis: each line is stepped back on its own evidence
     (``_difference``), and where one did and another not the three no longer add up (97 quarters at 82 of 5,832
     companies, 30 Dec 2026).
@@ -2023,8 +2024,8 @@ def _add_up(series: dict, ends: dict, infos: dict, negative: dict[str, set[str]]
     them (Table Trac, December 2019), or a line that stayed follows the two that stepped back (ScanSource, June 2018:
     its nine months' cost is new under that tag; Barnes & Noble Education, April 2021: its cost was restated by 0.4 %).
     Where nothing adds up and the restating report gives another of the three for the quarter by itself, a line from
-    before the restatement is left out: Mondelez' cost of the last quarter of 2011 with the grocery business beside its
-    revenue without it."""
+    before the restatement gives way to the figure of another tag that does fit (Kratos' cost of December 2017)
+    or is left out: Mondelez' cost of the last quarter of 2011 with the grocery business beside its revenue without."""
     three = ("revenue", "cost_of_revenue", "gross_profit")
     for period in set.intersection(*({*series[field]} for field in three)):
         if len({ends[field].get(period) for field in three}) > 1:
@@ -2048,6 +2049,13 @@ def _add_up(series: dict, ends: dict, infos: dict, negative: dict[str, set[str]]
             continue
         for field, i in zip(three, info):
             if i.get("as_of") and any(o.get("derived") is False and o["filed"] > i["as_of"] for o in info):
+                at, end = three.index(field), ends[field][period]
+                fact = next((fact for concept in CONCEPTS[field][0]
+                             if (fact := _quarterly_facts(facts, [concept], "USD").get(period))
+                             and fact[1] == end and off((*now[:at], fact[0], *now[at + 1:])) <= 0), None)
+                if fact:
+                    series[field][period], infos[field][period] = fact[0], fact.info
+                    continue
                 if i["newest"] < 0 and field in _NON_NEGATIVE_FLOWS:
                     negative.setdefault(field, set()).add(period)
                 for known in (series, ends, infos):
@@ -2375,7 +2383,7 @@ def extract_quarterly(facts: dict, non_usd: set[str] | None = None) -> list[dict
     """
     facts = {**facts, "moved_reports": _moved_reports(facts)}
     series, ends, flags, infos = _field_series(_quarterly_facts, facts, non_usd)
-    _add_up(series, ends, infos, flags["negative_derived"])
+    _add_up(facts, series, ends, infos, flags["negative_derived"])
 
     periods = _record_periods(series)
     left_out = _keep_one_group(facts, series, infos)

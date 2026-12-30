@@ -5,7 +5,8 @@ The figures are the SEC's companyfacts of 26 and 28 Dec 2026, in millions: Konto
 American Resources (AREC), SkyAI, Aimco (AIV), Honeywell (HON), Baxter (BAX), BKV, NextDecade (NEXT),
 Zura Bio (ZURA), RadNet (RDNT), Electromed (ELMD), OptimizeRx (OPRX), CSX, UWM (UWMC), XPO,
 International Paper (IP), Global Payments (GPN), The Awareness Group, Array Technologies (ARRY), ScanSource (SCSC),
-Table Trac (TBTC), Mondelez (MDLZ) and DowDuPont (DD).
+Table Trac (TBTC), Mondelez (MDLZ), DowDuPont (DD), Kratos
+(KTOS) and Cuentas (CUEN).
 The amended report, the small correction and the 3,700 m are invented.
 """
 from __future__ import annotations
@@ -352,3 +353,25 @@ def test_revenue_cost_and_gross_profit_of_a_quarter_are_on_one_basis():
          (*year, 9558.0, "2020-02-14", "10-K")],
         [(*last, 2782.0, "2018-02-15", "10-K"), (*last, 3416.0, "2019-02-11", "10-K")], "2017-12-31")
     assert dow == (20066.0, 16650.0, 3416.0)
+
+
+def test_a_line_that_cannot_stay_gives_way_to_another_tag_that_fits():
+    # Kratos' 10-K of 2018 gives the last quarter of 2017 without the business it sold; that cost has a tag of its own.
+    nine, year, last = ("2016-12-26", "2017-10-01"), ("2016-12-26", "2017-12-31"), ("2017-10-02", "2017-12-31")
+    body = {"facts": {"us-gaap": {
+        REVENUE: _tag((*last, 166.3, "2019-02-28", "10-K")),
+        "CostOfRevenue": _tag((*nine, 409.1, "2017-11-02", "10-Q"), (*year, 554.6, "2018-02-28", "10-K"),
+                              (*year, 445.7, "2018-06-13", "8-K")),
+        "CostOfGoodsAndServicesSold": _tag((*nine, 326.2, "2018-11-06", "10-Q"), (*year, 445.7, "2019-02-28", "10-K")),
+        "GrossProfit": _tag((*last, 56.7, "2018-02-28", "10-K"), (*last, 46.8, "2019-02-28", "10-K"))}}}
+    kratos, = (r for r in se.extract_quarterly(body) if r["period"] == "2017-12-31")
+    assert kratos["cost_of_revenue"] == pytest.approx(119.5)                     # neither 145.5 nor nothing
+    # Cuentas merged after 2011: the next 10-K gives the other company's year, and no cost under the old tag.
+    nine, year = ("2011-01-01", "2011-09-30"), ("2011-01-01", "2011-12-31")
+    cuentas = _statement(
+        [(*nine, 0.0, "2011-11-23", "10-Q/A"), (*year, 9800.0, "2012-04-16", "10-K"),
+         (*year, 3657752.0, "2013-04-02", "10-K")],
+        [(*nine, 0.0, "2011-11-23", "10-Q/A"), (*year, 5583.0, "2012-04-16", "10-K")],
+        [(*nine, 0.0, "2011-11-23", "10-Q/A"), (*year, 4217.0, "2012-04-16", "10-K"),
+         (*year, 722166.0, "2013-04-02", "10-K")], "2011-12-31")
+    assert cuentas == (9800.0, 5583.0, 4217.0)
