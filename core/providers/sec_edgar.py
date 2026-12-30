@@ -1623,33 +1623,37 @@ def _quarterly_facts(facts: dict, concepts: list[str], unit: str,
                 best, best_key = series, (max(core), len(core))
         if best:
             break
-    return _backfill_quarters(_the_years_tag(facts, best, tagged, unit), all_series) if best else best
+    if len(tagged) > 1 and set(tagged) <= set(CONCEPTS["depreciation"][0]):
+        best = _the_years_tag(facts, best, tagged)
+    return _backfill_quarters(best, all_series) if best else best
 
 
-def _the_years_tag(facts: dict, best: dict[str, tuple[float, str]], tagged: dict[str, dict[str, tuple[float, str]]],
-                   unit: str) -> dict[str, tuple[float, str]]:
-    """The quarterly pick (``best``), or the series of the tag the years are read from (``_annual_facts``) where that
-    is the longer one, holds the pick's newest quarter too and its four quarters add up to the year while the pick's
-    four do not. A pick without four quarters in that year is not contradicted and stays (#158: reported before derived).
+def _the_years_tag(facts: dict, best: dict[str, tuple[float, str]],
+                   tagged: dict[str, dict[str, tuple[float, str]]]) -> dict[str, tuple[float, str]]:
+    """The quarterly pick of ``depreciation`` (``best``), or the series of the tag its years are read from
+    (``_annual_facts``) where that is the wider line and the longer series, its four quarters are the newest year, the
+    pick's four fall short of it, and it holds every quarter the pick has since.
 
     #3337: Entergy files its depreciation as years and years to date under one tag, and a narrower line, also for the
     single quarter, under another. The newest reported quarter is the narrow one's from June to September, so it took
-    the whole series and 60 quarters went; after a first quarter, which both report, the long one had it again."""
-    newest = max(best)
-    longer = [c for c, series in tagged.items() if len(series) > len(best) and newest in series]
-    if not longer:
-        return best
-    years = {c: found for c in tagged if c not in _ADD_ONLY_CONCEPTS and (found := _annual_facts(facts, [c], unit))}
+    the whole series and 60 quarters went; after a first quarter, which both report, the long one had it again. Never
+    for another field: a year to date adds up to its year by construction, which proves no revenue (#158)."""
+    years = {c: found for c in tagged if (found := _annual_facts(facts, [c], "USD"))}
     tag = max(years, key=lambda c: (max(years[c]), len(years[c])), default=None)
-    if tag not in longer:
+    if tag is None or len(tagged[tag]) <= len(best):
         return best
-    year = years[tag][max(years[tag])]
-    start = year.info["start"]
+    total, end = years[tag][max(years[tag])]
+    start = years[tag][max(years[tag])].info["start"]
 
-    def adds_up(series) -> bool | None:
-        four = [fact[0] for end, fact in series.items() if start and start < end <= year[1]]
-        return abs(sum(four) - year[0]) <= _FOUR_QUARTERS_TOL * abs(year[0]) if len(four) == 4 else None
-    return tagged[tag] if adds_up(tagged[tag]) and adds_up(best) is False else best
+    def four(series) -> float | None:
+        held = [fact[0] for day, fact in series.items() if start and start < day <= end]
+        return sum(held) if len(held) == 4 else None
+    own, picks = four(tagged[tag]), four(best)
+    if own is None or picks is None or abs(own - total) > _FOUR_QUARTERS_TOL * abs(total) or (
+            picks >= total * (1 - _FOUR_QUARTERS_TOL)):
+        return best
+    since = [day for day in best if day > end]
+    return tagged[tag] if all(day in tagged[tag] and tagged[tag][day][0] >= 0 for day in since) else best
 
 
 def _backfill_quarters(primary: dict[str, tuple[float, str]],

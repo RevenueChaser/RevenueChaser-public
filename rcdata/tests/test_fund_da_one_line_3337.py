@@ -26,16 +26,17 @@ def _span(value: float, year: int, months: int, first: int = 1, report: tuple | 
     return fx._fact(value, f"{year}-{ENDS[months]}", accn, filed, form, fp, (report or (year,))[0], f"{year}-{first:02d}-01")
 
 
-def _served(tags: dict[str, list[dict]], field: str = "depreciation") -> dict[tuple[str, str], float]:
+def _served(tags: dict[str, list[dict]], field: str = "depreciation", column: str = "value") -> dict[tuple[str, str], float]:
     every = {(f["start"], f["end"]): {**f, "val": 10_000} for items in tags.values() for f in items}
     doc = {"Revenues": list(every.values()), **tags}
     rows = facts.fact_rows({"cik": 1, "entityName": "X", "facts": {"us-gaap": {
         t: {"units": {"USD": items}} for t, items in doc.items()}}}, "1")[0]
     assert not any("alone" in r for r in rows)
-    return {(r["period_type"], str(r["period_end"])): round(r["value"], 3) for r in rows if r["field"] == field}
+    return {(r["period_type"], str(r["period_end"])): round(r[column], 3) for r in rows
+            if r["field"] == field and r.get(column) is not None}
 
 
-def _entergy(newest: int) -> dict[tuple[str, str], float]:
+def _entergy(newest: int) -> dict[str, list[dict]]:
     """Entergy after the report on ``newest`` months of 2026: years and years to date on the long line, and
     a narrower line that gives the single quarter too since 2024 and only the year before. The years 2024 and 2025
     and the quarters of 2026 but the first are its own, in millions."""
@@ -49,11 +50,11 @@ def _entergy(newest: int) -> dict[tuple[str, str], float]:
         if narrow:
             short += [_span(v, year, m, 1 if m == 12 else m - 2) for m, v in zip(months, narrow)]
             short += [_span(sum(narrow[:m // 3]), year, m) for m in months if m in (6, 9)]
-    return _served({LONG: long, SHORT: short})
+    return {LONG: long, SHORT: short}
 
 
 def test_the_quarters_stay_on_the_tag_of_the_year_after_each_report_of_the_year():
-    after = {months: _entergy(months) for months in (3, 6, 9)}
+    after = {months: _served(_entergy(months)) for months in (3, 6, 9)}
     first = after[3]
     assert first[("quarterly", "2023-06-30")] == 500.0 and first[("quarterly", "2025-12-31")] == 637.1
     for year, total in ((2023, 2_200.0), (2024, 2_443.6), (2025, 2_537.1)):
@@ -62,9 +63,23 @@ def test_the_quarters_stay_on_the_tag_of_the_year_after_each_report_of_the_year(
     # The second and third quarter stand alone on the narrow line only: that took the whole series before.
     assert after[6] == {**first, ("quarterly", "2026-06-30"): 671.5}
     assert after[9] == {**after[6], ("quarterly", "2026-09-30"): 681.0}
+    # Where a report has both lines the first-reported value is of the served one.
+    assert _served(_entergy(9), column="first_value")[("quarterly", "2025-03-31")] == 620.0
 
+    # Entergy the other way round: the years are read from the narrow line, the single quarters are the wide one's.
+    wide = [_span(v, 2025, m, m - 2) for m, v in ((3, 600.0), (6, 610.0), (9, 620.0))]
+    wide += [_span(1_830.0, 2025, 9), _span(2_460.0, 2025, 12), _span(640.0, 2026, 3), _span(650.0, 2026, 6, 4)]
+    narrow = [_span(420.0 * m / 3, year, m) for year in (2023, 2024, 2025) for m in ENDS]
+    narrow += [_span(430.0, 2026, 3), _span(870.0, 2026, 6)]
+    served = _served({SHORT: narrow, LONG: wide})
+    assert [served[("quarterly", f"2025-{end}")] for end in ENDS.values()] == [600.0, 610.0, 620.0, 630.0]
+    assert served[("quarterly", "2026-06-30")] == 650.0 and served[("annual", "2025-12-31")] == 2_460.0
+    # The long line lacks the first quarter of 2026: the short one, which has all three, stays.
+    tags = _entergy(9)
+    tags[LONG] = [f for f in tags[LONG] if f["end"] != "2026-03-31"]
+    short = _served(tags)
+    assert [short[("quarterly", f"2026-{ENDS[m]}")] for m in (3, 6, 9)] == [600.0, 607.7, 611.6]
 
-def test_a_tag_the_company_left_or_whose_quarters_miss_the_year_does_not_take_the_series():
     def quarters(value):
         return [_span(value, 2025, m, m - 2) for m in (3, 6, 9)]
     narrow = [*quarters(50.0), _span(200.0, 2025, 12), _span(51.0, 2026, 3)]
@@ -105,6 +120,20 @@ def test_a_quarter_of_depreciation_alone_beside_wider_quarters_is_unknown():
     assert alone[("quarterly", "2026-06-30")] == 66.344 and alone[("annual", "2025-12-31")] == 251.072
     tags["Depreciation"] = [{**f, "val": 74.0} if f["end"] == "2026-09-30" else f for f in tags["Depreciation"]]
     assert _served(tags)[("quarterly", "2026-06-30")] == 66.344
+
+
+def test_quarters_of_depreciation_alone_do_not_vouch_for_each_other_but_the_year_before_does():
+    wide = [f for f in _idacorp(False)[SHORT] if f["end"] < "2026"]
+    narrow = [*(f for f in _idacorp(False)["Depreciation"] if f["end"] < "2026"),
+              _span(62.0, 2026, 3), _span(66.344, 2026, 6, 4)]
+    served = _served({SHORT: wide, "Depreciation": narrow})
+    assert ("quarterly", "2025-12-31") in served and not [k for k in served if k[1] > "2026"]
+    # Nothing beside it, as before June's report was found: the year before and the quarter a year ago tell.
+    assert ("quarterly", "2026-09-30") not in _served({SHORT: wide, "Depreciation": [*narrow[:4], _span(71.928, 2026, 9, 7)]})
+    # A company with nothing to amortize that files its whole line under the other tag from 2026 on keeps its quarters.
+    whole = [_span(v, 2025, m) for m, v in ((3, 50.0), (6, 101.0), (9, 153.0), (12, 206.0))]
+    switched = _served({SHORT: whole, "Depreciation": [_span(206.0, 2025, 12), _span(54.0, 2026, 3)]})
+    assert switched[("quarterly", "2026-03-31")] == 54.0
 
 
 def test_a_year_takes_its_quarters_line_where_a_later_report_restated_it():

@@ -1219,13 +1219,15 @@ class _Index:
         return max(found) if found else None
 
 
-def _first(index: _Index, concepts, unit: str, start, end, served: tuple[str, str] | None) -> dict:
+def _first(index: _Index, concepts, unit: str, start, end, served: tuple[str, str] | None, value=None) -> dict:
     """The first-reported columns of a served value (#277 A2): the oldest filing of the same span, in the tag the
-    served filing used (else the first of ``concepts`` that has the span). Empty when the facts hold no such span."""
+    served filing used (else the first of ``concepts`` that has the span). Where that filing uses two, the one that
+    gives ``value`` (Entergy, #3337). Empty when the facts hold no such span."""
     spans = [(c, start or "", str(end), unit) for c in concepts if (c, start or "", str(end), unit) in index.first_at_span]
     if not spans:
         return {}
-    own = next((s for s in spans if index.at_span.get(s[:3]) == served), spans[0])
+    used = [s for s in spans if index.at_span.get(s[:3]) == served] or spans[:1]
+    own = next((s for s in used if index.usd_at_span.get(s[:3]) == value), used[0])
     filed, accn, value = index.first_at_span[own]
     return {"first_value": value, "first_accn": accn, "first_filed": _day(filed)}
 
@@ -1281,7 +1283,7 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
                       "period_start": _day(starts.get(field)), "period_end": _day(end), "value": float(value),
                       "unit": unit, "accn": p[1], "filed": _day(p[0]), "form": index.form.get(p[1]),
                       "derived": field in derived,
-                      **({} if no_first else _first(index, concepts, unit, starts.get(field), end, p))}
+                      **({} if no_first else _first(index, concepts, unit, starts.get(field), end, p, float(value)))}
     da = None if rec.get("depreciation_suspect") else _depreciation(out, index)
     if da:
         out["depreciation"] = da
@@ -1429,27 +1431,33 @@ def _widen_year_da(rows: list[dict], index: _Index) -> None:
 
 
 def _drop_narrow_quarters(rows: list[dict]) -> list[dict]:
-    """``rows`` without a quarter's ``depreciation`` that is the ``Depreciation`` line alone (``_depreciation``) where
-    neither the company's year nor a quarter beside it is on that line (#3339): unknown is right there. IDACORP names
+    """``rows`` without a quarter's ``depreciation`` that is the ``Depreciation`` line alone (``_depreciation``) at a
+    company whose other periods show that this line leaves something out (#3339): unknown is right there. IDACORP names
     its whole D&A for six months only, and with the first quarter's report missing April to June 2026 was served as
-    66.3 m of depreciation beside quarters that hold the amortization too. A company that never has a wider line keeps
-    ``Depreciation`` (#271), and so does one whose wider line is no more than ``DA_TOLERANCE`` above it."""
+    66.3 m of depreciation beside quarters that hold the amortization too.
+
+    The witnesses are its year, the year before, the quarters beside it and the one a year ago, where they file both
+    lines; another quarter of ``Depreciation`` alone is none. One of them within ``DA_TOLERANCE`` of that line keeps the
+    quarter, and so does having no witness: a company without a wider line keeps ``Depreciation`` (#271)."""
     alone = [r for r in rows if r.pop("alone", False) and r["period_type"] == QUARTERLY]
     if not alone:
         return rows
     narrow = {(r["period_type"], r["period_end"]): r["value"] for r in rows if r["field"] == "depreciation_tangible"}
-    served = [r for r in rows if r["field"] == "depreciation" and r["period_type"] in (ANNUAL, QUARTERLY)]
+    mine = {id(q) for q in alone}
+    witnesses = [(r, r["value"] <= narrow[key] * (1 + DA_TOLERANCE)) for r in rows
+                 if r["field"] == "depreciation" and id(r) not in mine and (key := (r["period_type"], r["period_end"])) in narrow]
     low, high = sec_edgar._QUARTER_DAYS
 
-    def beside(r: dict, quarter: dict) -> bool:
+    def told(r: dict, quarter: dict) -> bool:
+        days = (quarter["period_end"] - r["period_end"]).days
         if r["period_type"] == ANNUAL:
-            return r["period_start"] is not None and r["period_start"] < quarter["period_end"] <= r["period_end"]
-        return low <= abs((r["period_end"] - quarter["period_end"]).days) <= high
-
-    def on_that_line(r: dict) -> bool:
-        line = narrow.get((r["period_type"], r["period_end"]))
-        return line is not None and r["value"] <= line * (1 + DA_TOLERANCE)
-    out = {id(q) for q in alone if (near := [r for r in served if beside(r, q)]) and not any(map(on_that_line, near))}
+            return -300 < days <= 380
+        return low <= abs(days) <= high or 350 <= days <= 380
+    out = set()
+    for q in alone:
+        near = [same for r, same in witnesses if told(r, q)]
+        if near and not any(near):
+            out.add(id(q))
     return [r for r in rows if id(r) not in out]
 
 
