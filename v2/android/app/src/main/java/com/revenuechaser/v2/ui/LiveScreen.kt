@@ -327,7 +327,7 @@ fun LivePane(sym: String, ui: LiveUiState, feed: Feed, reached: Boolean, live: B
         ui.registry?.let { registry ->
             var menu by rememberSaveable { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RcSegmented(registry.sizes.map { "$it" to "${it}m" }, "${ui.choice.tf}", Modifier.weight(1f)) { ui.choice = ui.choice.copy(tf = it.toInt()) }
+                RcSegmented(registry.sizes.map { "$it" to sizeName(it) }, "${ui.choice.tf}", Modifier.weight(1f)) { ui.choice = ui.choice.copy(tf = it.toInt()) }
                 RcToggle("Indicators" + if (ui.choice.ind.isEmpty()) "" else " ${ui.choice.ind.size}", menu) { menu = !menu }
             }
             if (menu) IndicatorMenu(registry, ui.choice.ind) { ui.choice = ui.choice.copy(ind = it) }
@@ -346,7 +346,7 @@ fun LivePane(sym: String, ui: LiveUiState, feed: Feed, reached: Boolean, live: B
 
 /** A candle's share of the width: its body and wick are apart from here on; the minutes before are a drag away. */
 private val BAR = 4.dp
-/** Fewer candles than fit (two days of 15 minutes are 52) widen up to this. */
+/** Fewer candles than fit (ten days of 60 minutes are 70) widen up to this. */
 private val WIDEST_BAR = 14.dp
 
 /** An indicator's own pane adds this to the chart, so the candles keep their height (contract §10). */
@@ -499,7 +499,7 @@ private fun CandleChart(sym: String, b: Bars, forming: Boolean, height: Dp, regi
             Text(indicatorSaid(x, at ?: b.t.lastIndex), Modifier.weight(1f), color = c.fg, fontSize = 12.sp, lineHeight = 16.sp, style = Tabular)
         }
     }
-    CoQuiet("Green closed at or over its open, red under it${if (forming) ", grey is still running" else ""}. ${if (b.tf == 1) "" else "${b.tf}-minute candles, made at the door from one-minute trades. "}Regular hours of two days (drag for the earlier ones), Amsterdam time; volume below. A finished minute can still differ from IBKR's settled figure until the chart is opened again.")
+    CoQuiet("Green closed at or over its open, red under it${if (forming) ", grey is still running" else ""}. ${if (b.tf == 1) "" else "${b.tf}-minute candles, made at the door from one-minute trades. "}Regular hours, ${if (b.tf == 1) "the last 800 minutes" else "ten days"} (drag for the earlier ones), Amsterdam time; volume below. A finished minute can still differ from IBKR's settled figure until the chart is opened again.")
     if (b.ind.isNotEmpty()) {
         val rules = b.ind.mapNotNull { registry?.row(it.key) }.distinct().joinToString(" ") { "${it.label}: ${it.rule}." }
         CoQuiet("$rules Grey: not settled yet, or the candle still running.".trim())

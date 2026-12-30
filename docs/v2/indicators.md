@@ -9,11 +9,14 @@ The web and the phone draw the numbers they get; neither holds a formula (#1684)
 - **Candles** of more than one minute are folded from the stored 1-minute bars, counted from 09:30 New York. A missing
   minute or a clock change moves no candle; the last candle ends with the session.
 - **Days join.** The night between two sessions counts as one step. Only VWAP starts again each day.
-- **`from`** is the first index from which a line is settled: a mean that is carried forward (EMA, RSI, MACD) still
+- **Ten days are held, the newest 800 candles are sent.** The ingest keeps ten sessions of minutes (3,900). A chart of
+  5, 15 or 60 minutes is calculated over all of them; a 1-minute chart over the newest 1,500, so that EMA 200 is settled in
+  all 800 it sends.
+- **`from`** is the first index sent from which a line is settled: a mean that is carried forward (EMA, RSI, MACD) still
   holds its first value before that, and that value then weighs 1 % or more. A client draws the part before it as not
   settled.
 - **`end`** is when the last candle ends, so a client knows a running candle without a market calendar.
-- **A cut first day.** The ingest keeps the newest bars only. When it is full and the first day does not start at
+- **A cut first day.** When the ingest is full, or older bars were left out as above, and the first day does not start at
   09:30, that day has lost its start: it gets no VWAP and no part of a candle. A day that only traded late keeps both.
 - A bar with a number that is not finite is left out, as if the minute were not there.
 
@@ -21,7 +24,7 @@ The web and the phone draw the numbers they get; neither holds a formula (#1684)
 |---|---|
 | `sma:n` | mean of the last n closes |
 | `ema:n` | α = 2 / (n + 1), first value = the mean of the first n closes |
-| `vwap` | Σ((high + low + close) / 3 × volume) / Σ volume of the day; none while the volume is 0 |
+| `vwap` | Σ((high + low + close) / 3 × volume) / Σ volume of the day, over the candles shown, so another bar size gives a slightly other value; none while the volume is 0 |
 | `bb:n:k` | SMA n, and k population standard deviations of the same closes above and below it |
 | `rsi:n` | Wilder: means of the first n gains and losses, then α = 1 / n; 100 where the mean loss is 0 |
 | `macd:f:s:g` | EMA f minus EMA s; its EMA g is the signal; the histogram is their difference |
