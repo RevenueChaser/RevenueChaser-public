@@ -304,6 +304,88 @@ def test_a_corrected_revenue_does_not_stand_beside_the_reported_gross_profit_of_
     assert _served("gross_profit", **tags) == [40.0, 45.0, 50.0, 55.0]
 
 
+def test_a_gross_profit_from_a_report_with_the_corrected_revenue_stays():
+    """Nocera, September 2019: the 10-K corrects the revenue, the next year's 10-Q repeats it under another tag and
+    corrects the gross profit."""
+    revenue = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((67.0, 72.0, 80.0, 86.0), 305.0)
+    gross = _ten_qs((40.0, 45.0, 50.0)) + [_f(ENDS[0], 25.0, "2026-05-05")]
+    tags = {REV: revenue, "GrossProfit": gross}
+    assert _served("gross_profit", **tags)[0] is None
+    assert _served("gross_profit", **tags, SalesRevenueNet=[_f(ENDS[0], 67.0, "2026-05-05")])[:3] == [25.0, None, None]
+
+
+def test_the_gross_profit_of_the_report_that_corrected_the_revenue_is_served():
+    """CBIZ, March 2012: two 10-Qs gave the old gross profit, so the 10-K's note alone does not correct it; beside the
+    10-K's revenue it is the right one. The half year still holds the old quarter and is left out."""
+    half = ("2025-01-01", "2025-06-30")
+    revenue = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((67.0, 108.0, 118.0, 86.0), 379.0, filed="2027-02-20")
+    gross = _ten_qs((40.0, 45.0, 50.0)) + [_f(half, 85.0, FILED[1], fp="Q2"), _f(ENDS[0], 40.0, "2026-05-05")]
+    note = _f(ENDS[0], 26.0, "2027-02-20", "10-K", "FY")
+    assert _served("gross_profit", **{REV: revenue, "GrossProfit": gross})[:3] == [None, 45.0, 50.0]
+    tags = {REV: revenue, "GrossProfit": gross + [note]}
+    assert _served("gross_profit", **tags)[:3] == [26.0, 45.0, 50.0]
+    gaap = {tag: {"units": {"USD": rows}} for tag, rows in tags.items()}
+    first, second = sorted(se.extract_quarterly({"facts": {"us-gaap": gaap}}), key=lambda r: r["period"])[:2]
+    assert (first["filed"]["gross_profit"], first["accn"]["gross_profit"]) == ("2027-02-20", note["accn"])
+    assert "gross_profit" not in {**first.get("ytd", {}), **second.get("ytd", {})}
+    # Nothing, more than the revenue of 67, or the half year's figure under the quarter's dates.
+    for wrong, longer in ((0.0, []), (90.0, []), (60.0, [_f(half, 60.0, "2027-02-20", "10-K", "FY")])):
+        tags["GrossProfit"] = gross + [_f(ENDS[0], wrong, "2027-02-20", "10-K", "FY"), *longer]
+        assert _served("gross_profit", **tags)[0] is None
+
+
+def test_a_last_quarter_that_rests_on_left_out_gross_profits_is_left_out():
+    """Jacobs, 2023: the recast year less the nine months of the larger group is the gross profit of neither."""
+    revenue = _ten_qs((100.0, 110.0, 120.0)) + _ten_k((67.0, 72.0, 80.0, 86.0), 305.0, filed="2027-02-20")
+    gross = _ten_qs((40.0, 45.0, 50.0)) + [_f(NINE_MONTHS, 135.0, FILED[2], fp="Q3"),
+                                           _f(YEAR, 150.0, "2027-02-20", "10-K", "FY")]
+    assert _served("gross_profit", GrossProfit=gross) == [40.0, 45.0, 50.0, 15.0]
+    assert _served("gross_profit", **{REV: revenue, "GrossProfit": gross}) == [None] * 4
+    # Weyerhaeuser, 2010: the next year's 10-Q recast the nine months, so the year less those is right.
+    gross += [_f(NINE_MONTHS, 100.0, "2026-11-05", fp="Q3")]
+    assert _served("gross_profit", **{REV: revenue, "GrossProfit": gross}) == [None, None, None, 50.0]
+    # SEACOR Marine, 2018: a year restated once more is again another group's.
+    gross += [_f(YEAR, 140.0, "2028-02-20", "10-K", "FY")]
+    assert _served("gross_profit", **{REV: revenue, "GrossProfit": gross}) == [None] * 4
+
+
+def test_a_gross_profit_without_a_first_day_follows_the_same_rule():
+    """Alpha Pro Tech files some of its quarters without the day they start on."""
+    revenue = _ten_qs((100.0, 110.0, 120.0))
+    gross = [{k: v for k, v in f.items() if k != "start"} for f in _ten_qs((40.0, 45.0, 50.0))]
+    assert _served("gross_profit", **{REV: revenue, "GrossProfit": gross}) == [40.0, 45.0, 50.0]
+    revenue += _ten_k((67.0, 72.0, 80.0, 86.0), 305.0, filed="2027-02-20")
+    assert _served("gross_profit", **{REV: revenue, "GrossProfit": gross})[:3] == [None, None, None]
+
+
+def test_the_corrected_gross_profits_of_a_year_are_taken_back_together():
+    """Bunge, 2011: the 10-K's revenue of one quarter is another group's, and so are its gross profits of the others. The
+    last quarter is the year as it was filed first less the old nine months, or it is left out."""
+    gross = _ten_qs((40.0, 45.0, 50.0)) + [_f(NINE_MONTHS, 135.0, FILED[2], fp="Q3")] + _ten_k(
+        (20.0, 22.0, 24.0, None), 150.0)
+    old_year = _f(YEAR, 190.0, "2026-02-10", "8-K", "FY")
+    tags = {REV: _ten_qs((100.0, 110.0, 120.0)) + [_f(ENDS[3], 130.0, "2026-02-10", "8-K", "Q4")], "GrossProfit": gross}
+    smaller = [_f(ENDS[0], 60.0, "2026-02-20", "10-K", "FY")]
+    assert _served("gross_profit", **tags) == [20.0, 22.0, 24.0, 84.0]
+    assert _served("gross_profit", **tags, SalesRevenueNet=smaller) == [40.0, 45.0, 50.0, None]
+    tags["GrossProfit"] = gross + [old_year]
+    assert _served("gross_profit", **tags, SalesRevenueNet=smaller) == [40.0, 45.0, 50.0, 55.0]
+    # The next 10-K repeats the recast year.
+    tags["GrossProfit"] += [_f(YEAR, 150.0, "2027-02-20", "10-K", "FY")]
+    assert _served("gross_profit", **tags, SalesRevenueNet=smaller) == [40.0, 45.0, 50.0, 55.0]
+
+
+def test_of_two_corrections_the_gross_profit_beside_the_served_revenue_counts():
+    """Hamilton Beach, September 2018: the 10-K corrects both; the 10-K/A's gross profit is that of a smaller group, whose
+    revenue it files under another tag."""
+    tags = {REV: _ten_qs((100.0, 110.0, 120.0)) + [_f(ENDS[0], 80.0, "2026-02-20", "10-K", "FY")],
+            "GrossProfit": _ten_qs((40.0, 45.0, 50.0)) + [_f(ENDS[0], 30.0, "2026-02-20", "10-K", "FY"),
+                                                          _f(ENDS[0], 20.0, "2026-07-20", "10-K/A", "FY")]}
+    assert _served("gross_profit", **tags)[0] == 20.0
+    smaller = [_f(ENDS[0], 60.0, "2026-07-20", "10-K/A", "FY")]
+    assert _served("gross_profit", **tags, SalesRevenueNet=smaller)[0] == 30.0
+
+
 def test_a_corrected_gross_profit_does_not_stand_beside_the_revenue_of_the_old_report():
     """Pentair, March 2017: the 8-K after a spin-off gives the smaller group's revenue under another tag, so the 10-Q's
     revenue stays, and so does its gross profit. A report with the served revenue corrects the gross profit alone."""
