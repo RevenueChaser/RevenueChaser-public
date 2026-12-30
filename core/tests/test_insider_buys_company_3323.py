@@ -47,10 +47,10 @@ def test_every_share_class_shows_the_companys_buys_once(buys, named):
     assert set(buys(_tx(named), asked=["AAA.A", "AAAW"])) == {"AAA.A"} | ({"AAAW"} if named == "AAAW" else set())
 
 
-def test_a_fund_a_preferred_share_and_a_share_without_a_company_are_read_by_their_ticker(buys):
-    """A fund's company number is its trust's: a buy of one fund is no buy of the next."""
+def test_an_etf_a_preferred_share_and_a_share_without_a_company_are_read_by_their_ticker(buys):
+    """An ETF's company number is its trust's: a buy of one is no buy of the next, as it is with two share classes."""
+    assert buys(_tx("AAA.A"), asked=["AAA-PA", "AAA.B"]) == {"AAA.B": (300_000.0, 1, 0)}
     assert buys(_tx("FND1", "22"), asked=["FND1", "FND2"]) == {"FND1": (300_000.0, 1, 0)}
-    assert buys(_tx("AAA.A"), asked=["AAA-PA"]) == {}
     assert buys(_tx("SOLO", "33"), asked=["SOLO"]) == {"SOLO": (300_000.0, 1, 0)}
 
 
@@ -68,7 +68,8 @@ def test_a_corrected_filing_is_no_second_purchase(buys, fixed, usd):
     assert buys(_tx(), fix, asked=["AAA.A"]) == {"AAA.A": (usd, 1, 0)}
 
 
-def test_unread_companies_still_show_the_tickers_own_buys(buys, monkeypatch):
-    buys(_tx())
+def test_unread_companies_still_show_the_tickers_own_buys_once(buys, monkeypatch):
+    buys(_tx(), _tx(accession="b", form="4/A", filed=date(2026, 12, 9), price=11.0))
     monkeypatch.setattr(read, "identity", lambda tickers=None: 1 / 0)
-    assert set(ownership.insider_buys(["AAA.A", "AAA.B"], today=TODAY)) == {"AAA.A"}
+    got = ownership.insider_buys(["AAA.A", "AAA.B"], today=TODAY)
+    assert {t: b["usd"] for t, b in got.items()} == {"AAA.A": 330_000.0}
