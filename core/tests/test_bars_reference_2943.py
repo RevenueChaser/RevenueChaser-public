@@ -1,5 +1,5 @@
 """#2943: the scans' reference session and stale names come from the newest stored session with a close, without the
-split-adjusted view, and SPY's own session is asked of that view for its one day."""
+split-adjusted view, and so do the ledger's (#3322): SPY's own session is asked for its one day."""
 from __future__ import annotations
 
 from datetime import date
@@ -40,12 +40,34 @@ def test_the_stale_names_do_not_read_the_view(monkeypatch):
     assert screen_common.stale_names([*names, "late", "NONE"], NEXT) == {"LATE"}
 
 
-def test_the_session_check_reads_only_the_session_of_the_view(monkeypatch):
+def _asked(monkeypatch) -> list[tuple[str, list]]:
+    asked, read_store = [], prices._read
+    monkeypatch.setattr(prices, "_read", lambda sql, params=None, layer=True: asked.append((sql, params)) or read_store(sql, params, layer))
+    return asked
+
+
+def test_the_session_check_reads_only_the_session(monkeypatch):
     prices_store.put_bars([_spy(DAY, 500.0), _spy(NEXT, 501.0)])
-    asked, read_view = [], prices._read
-    monkeypatch.setattr(prices, "_read", lambda sql, params=None, layer=True: asked.append(params) or read_view(sql, params, layer))
+    asked = _asked(monkeypatch)
     assert ledger.d01_has_session(NEXT, "SPY") is True and ledger.d01_has_session(LAST, "SPY") is False
-    assert asked == [[["SPY"], NEXT, NEXT], [["SPY"], LAST, LAST]]
+    assert [params for _, params in asked] == [["SPY", NEXT, NEXT], ["SPY", LAST, LAST]]
+
+
+def test_the_ledgers_bars_are_the_views_without_reading_it(monkeypatch):
+    """#3322: SPY's one day took 465 MB through ``price_bars_daily`` and got the board starters killed. The names stand in the
+    query one by one: DuckDB does not take a list parameter down to the bars."""
+    halted = {"ticker": "HALT", "session_date": NEXT, "close": 10.0, "open": None, "volume": None}
+    no_trade = {"ticker": "QUIET", "session_date": NEXT, "close": 10.0, "open": None, "volume": 0.0}
+    prices_store.put_bars([_spy(DAY, 500.0), _spy(LAST, 501.0), {**_spy(DAY, 10.0), "ticker": "HALT"}, halted, no_trade])
+    names = ["HALT", "NONE", "QUIET", "SPY"]
+    view = {r["ticker"]: (r["day"], r["fetched_at"]) for r in prices._read(
+        "SELECT ticker, CAST(max(session_date) AS TEXT) AS day, max(fetched_at) AS fetched_at FROM price_bars_daily "
+        "WHERE NOT (open IS NULL AND volume IS NULL) AND session_date <= ? GROUP BY ticker", [NEXT])}
+    assert {t: day for t, (day, _) in view.items()} == {"HALT": "2026-12-21", "QUIET": "2026-12-22", "SPY": "2026-12-21"}
+    asked = _asked(monkeypatch)
+    assert ledger.d01_last_bars(names, upto=NEXT) == view
+    assert ledger.d01_newest_day(names) == "2026-12-23" and ledger.d01_newest_day(["HALT", "NONE"]) == "2026-12-21"
+    assert asked and not [sql for sql, _ in asked if "price_bars_daily" in sql or "unnest" in sql]
 
 
 def test_no_store_and_a_failed_read_are_no_reference(monkeypatch):
