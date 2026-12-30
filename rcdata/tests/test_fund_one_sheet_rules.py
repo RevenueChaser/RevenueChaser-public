@@ -574,6 +574,25 @@ def test_a_proven_revenue_stays_when_the_next_reports_swap_the_two_tags_3213():
     assert _revenue(tags)["2018"] == 10_484
 
 
+def test_a_smaller_revenue_the_next_report_gives_up_again_is_another_basis_3213():
+    # ICE: the 10-K for 2017 has the revenue less what is paid for the trades under the contract tag, and its profit and
+    # costs add up to it. The next 10-K has the whole revenue under both tags, as the quarters have.
+    first, last = {"accn": "K2017", "filed": "2018-02-07"}, {"accn": "K2018", "filed": "2019-02-07"}
+    def moved():
+        filer = {"facts": {"us-gaap": {tag: {"units": {"USD": rows}} for tag, rows in tags.items()}}}
+        return facts._whole_revenue(filer) != filer
+    lines = {"OperatingIncomeLoss": [_year(2_379, 2017, **first)], "OperatingExpenses": [_year(2_250, 2017, **first)]}
+    tags = {"Revenues": [_year(5_834, 2017, **first), _year(5_843, 2017, **last), _year(6_276, 2018, **last)],
+            CONTRACT: [_year(4_629, 2017, **first)], **lines}
+    assert moved()
+    tags[CONTRACT] += [_year(5_843, 2017, **last), _year(6_276, 2018, **last)]
+    assert not moved()
+    # The other way round the first proof stands: Plexus' next report has the smaller figure under both.
+    tags["Revenues"][1] = _year(4_629, 2017, **last)
+    tags[CONTRACT][1] = _year(4_629, 2017, **last)
+    assert moved()
+
+
 def test_a_shops_gross_profit_on_its_sales_alone_proves_nothing_against_its_total_revenue_3213():
     # Dillard's: 107 of service charges stand beside the sales its gross profit is made of.
     tags = {"Revenues": [_year(6_483, 2024), _year(6_590, 2025)], CONTRACT: [_year(6_483, 2025)]}

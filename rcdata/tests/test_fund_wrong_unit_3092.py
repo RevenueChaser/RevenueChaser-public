@@ -81,6 +81,18 @@ def test_a_whole_report_in_the_wrong_unit_is_put_right_with_its_new_year():
     assert {c[-1] for c in wrong_unit.right_units(filer)["computed_quarters"]} == {24_400_000}
 
 
+def test_the_whole_profit_under_the_minoritys_tag_is_no_minority_part():
+    # U.S. Premium Beef's 10-K for 2013 tags the profit it gives in thousands as the minority's part too.
+    wrong = [_year(2023, 21_200, "2026-03-01"), _year(2024, 23_300, "2026-03-01"), _year(2025, 24_400, "2026-03-01")]
+    part = "NetIncomeLossAttributableToNoncontrollingInterest"
+    filer = _told(_filer(NetIncomeLoss=RIGHT + wrong, ProfitLoss=RIGHT + wrong, **{part: wrong}), TRUE)
+    assert _left(filer, "ProfitLoss")[-1] == ("2026-03-01", 24_400_000)
+    assert _left(filer, part) == []
+    smaller = [{**f, "val": f["val"] - 1_100} for f in wrong]
+    filer = _told(_filer(NetIncomeLoss=RIGHT + wrong, ProfitLoss=RIGHT + wrong, **{part: smaller}), TRUE)
+    assert _left(filer, part)[0] == ("2026-03-01", 20_100_000)
+
+
 WRONG_FOR_YEARS = [_year(2020, 11_000, "2021-03-01"), _year(2021, 12_000, "2022-03-01"), _year(2022, 20_100, "2023-03-01"),
                    _year(2021, 12_000, "2023-03-01"), _year(2021, 12_000_000, "2024-03-01"), _year(2022, 20_100_000, "2024-03-01"),
                    _year(2023, 21_200_000, "2024-03-01")]

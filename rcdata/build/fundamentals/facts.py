@@ -757,8 +757,7 @@ def _whole_revenue(facts: dict, served: str = "Revenues", other: str = CONTRACT_
             if f.get("start") and f.get("val") is not None:
                 filed.setdefault((f.get("accn"), f["start"], f.get("end")), {})[tag] = float(f["val"])
                 day_of[f.get("accn")] = f.get("filed") or ""
-    whole_of: dict[tuple, float] = {}      # (start, end, the side line) -> the revenue; the newest proof wins
-    unproven: dict[tuple, float] = {}      # the same, where no line of the filing says which of the two it is
+    unproven: dict[tuple, float] = {}      # (start, end, the side line) -> the other, where no line of the filing says which
     own: dict[tuple, float] = {}      # (accn, start, end) -> the revenue its own report proves (#3170: DSS, Flowserve)
     for (accn, start, end), lines in sorted(filed.items(), key=lambda item: (day_of[item[0][0]], str(item[0]))):
         side_line, whole = lines.get(served), lines.get(other)
@@ -773,9 +772,18 @@ def _whole_revenue(facts: dict, served: str = "Revenues", other: str = CONTRACT_
             continue
         if any(_closes(s, whole) for s in (by_costs if served == "Revenues" and side_line > whole
                                            else by_gross + by_costs)):
-            whole_of[start, end, side_line] = own[accn, start, end] = whole
+            own[accn, start, end] = whole
         else:
             unproven[start, end, side_line] = whole
+    # A later report with the larger figure under both tags says that the smaller one was another basis: ICE's 10-K for
+    # 2017 has its revenue less what it pays for the trades there, the next one all of it, as every quarter has.
+    both = [((start, end), day_of[accn], lines[served]) for (accn, start, end), lines in filed.items()
+            if served in lines and other in lines and _closes(lines[served], lines[other])]
+    undone = {key[0] for key, whole in own.items() if (side_line := filed[key][served]) > whole and any(
+        span == key[1:] and day > day_of[key[0]] and abs(val - side_line) < abs(val - whole) for span, day, val in both)}
+    own = {key: whole for key, whole in own.items() if key[0] not in undone}
+    # (start, end, the side line) -> the revenue; the newest proof wins
+    whole_of = {(start, end, filed[accn, start, end][served]): whole for (accn, start, end), whole in own.items()}
     if not whole_of:
         return facts
     # A part of a proven span is the same line, unless it is far larger than the whole span's (a restated one can be a
