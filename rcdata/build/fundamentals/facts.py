@@ -231,7 +231,10 @@ REVENUE_SUMS = (("GrossProfit", ("CostOfRevenue", "CostOfGoodsAndServicesSold"))
 SIDE_LINE_GAP = 0.005
 # #3213: the pairs of revenue tags ``_whole_revenue`` and ``_more_than_contracts`` look at: the first one gives way.
 WITH_TAX = "RevenueFromContractWithCustomerIncludingAssessedTax"
-PROVEN_PAIRS = (("Revenues", CONTRACT_REVENUE), (CONTRACT_REVENUE, WITH_TAX))
+# Before 2018 the whole stood under one of the sales tags; the goods alone come last, they can be a part (#3392).
+LARGER_ONLY = (WITH_TAX, "SalesRevenueNet", "SalesRevenueGoodsNet")
+PROVEN_PAIRS = (*(("Revenues", tag) for tag in ("SalesRevenueNet", WITH_TAX, "SalesRevenueGoodsNet")),
+                ("Revenues", CONTRACT_REVENUE), (CONTRACT_REVENUE, WITH_TAX))
 PART_PAIRS = ((CONTRACT_REVENUE, "Revenues"), (WITH_TAX, "Revenues"),
               (CONTRACT_REVENUE, "RegulatedAndUnregulatedOperatingRevenue"))
 # The tags a served row's value can be, by field: the ``depreciation`` row can be one of the other D&A lines.
@@ -755,7 +758,12 @@ def _whole_revenue(facts: dict, served: str = "Revenues", other: str = CONTRACT_
     is the revenue. A figure larger than the revenue gives way on the same proof (#3213): Hasbro's ``Revenues`` of 2025
     counts sales between its segments, 5,365.9 m for 4,701.3 m, and Molson Coors puts its sales with the excise tax
     under the tag that says without it. One filing only: Essential Utilities' 8-K holds the figures of the company it merges with, a sum of
-    another filer."""
+    another filer.
+
+    The same with the tags of before 2018 (#3392): Hasbro's ``Revenues`` of 2015 are the sales of one segment, 1,971.9 m
+    beside ``SalesRevenueNet`` of 4,447.5 m, and Crown Holdings' those between its segments. A gross profit above
+    ``Revenues`` proves it as well. There only the larger figure takes the place: Cato's ``Revenues`` of 155.4 m are its
+    sales of 153.7 m and its other income."""
     gaap = (facts.get("facts") or {}).get("us-gaap") or {}
     if not all((gaap.get(tag) or {}).get("units", {}).get("USD") for tag in (served, other)):
         return facts
@@ -771,12 +779,16 @@ def _whole_revenue(facts: dict, served: str = "Revenues", other: str = CONTRACT_
     for (accn, start, end), lines in sorted(filed.items(), key=lambda item: (day_of[item[0][0]], str(item[0]))):
         side_line, whole = lines.get(served), lines.get(other)
         if side_line is None or whole is None or abs(side_line - whole) <= abs(whole) * SIDE_LINE_GAP or (
-                other == WITH_TAX and side_line < whole):        # a tax makes it larger: nothing is mistagged
+                side_line > whole and other in LARGER_ONLY if served == "Revenues"
+                else other == WITH_TAX and side_line < whole):        # a tax makes it larger: nothing is mistagged
             continue
         # A shop's gross profit stands on its sales alone, beside a right larger total (Dillard's service charges).
         # The gross profit still speaks for the larger one: a hotel's fees beside the costs it is paid back.
         by_gross, by_costs = ([lines[profit] + lines[cost] for cost in costs if profit in lines and cost in lines]
                               for profit, costs in REVENUE_SUMS)
+        if max(side_line, 0) < lines.get("GrossProfit", 0) <= whole:        # no revenue is below its gross profit
+            own[accn, start, end] = whole
+            continue
         if any(_closes(s, side_line) for s in by_gross + by_costs):
             continue
         if any(_closes(s, whole) for s in (by_costs if served == "Revenues" and side_line > whole
@@ -933,7 +945,7 @@ def _right_misdated_quarters(facts: dict) -> dict:
     both are taken, as ``sec_edgar._flow_quarters`` does, unless they give a revenue below zero (Energy Focus), but none
     filed more than ``COPY_DAYS`` after the quarter's own report: a later basis is another one (#3170)."""
     gaap = (facts.get("facts") or {}).get("us-gaap") or {}
-    changed, computed = {}, set()
+    changed, computed, tables = {}, set(), set()
     net_income: dict[tuple, set[str]] = {}      # (accn, start, end, value) -> the net income tags that give it
     for tag in NET_INCOME_TAGS:
         for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD") or []:
@@ -1025,11 +1037,18 @@ def _right_misdated_quarters(facts: dict) -> dict:
                 if right > 0 or right and two_sided:
                     return {**f, "val": right, "filed": max(day, *(x.get("filed") or "" for x in pair))}
             return None
+        # A report with three copies has its whole table under the wrong year: Chesapeake Utilities' 10-K for 2021 gives
+        # 2020 the quarters of 2019. Its other quarters go too, where another report has them or the year does (#3248).
+        moved = Counter(f.get("accn") for q in quarters for f in spans[q] if (q, f["val"]) in copies)
+        tables |= {(f.get("accn"), q) for q in quarters for f in spans[q] if moved[f.get("accn")] >= 3}
         out = []
         for f in units["USD"]:
             q = (f.get("start"), f.get("end"))
             if (q, f.get("val")) not in wrong:
-                out.append(f)
+                others = {g["val"] for g in spans.get(q, ()) if g.get("accn") != f.get("accn")}
+                if moved[f.get("accn")] < 3 or months.get(q) != 3 or f["val"] in others or not (
+                        others or cumulative.get(q)):
+                    out.append(f)
             elif all((q, g["val"]) in off and (
                     (q, g["val"]) in wrong or not g["val"] or _gap(q[1], g.get("filed") or q[1]) > OWN_REPORT_DAYS)
                     for g in spans[q]):
@@ -1038,6 +1057,20 @@ def _right_misdated_quarters(facts: dict) -> dict:
                     out.append(right)
                     computed.add((tag, f.get("accn"), *q, right["val"]))
         changed[tag] = {**body, "units": {**units, "USD": out}}
+    # The lines of such a table that no cumulative figure speaks about (Jazz's gross profit of 2010 is that of 2011):
+    # one goes where another report gives the quarter another figure, and this one to that quarter a year apart.
+    for tag, body in gaap.items() if tables else ():
+        units = changed.get(tag, body).get("units") or {}
+        said: dict[tuple, list[dict]] = {}
+        for f in units.get("USD") or []:
+            said.setdefault((f.get("start"), f.get("end")), []).append(f)
+        gone = [f for q, found in said.items() for f in found if (f.get("accn"), q) in tables and _digits(f["val"]) >= 4
+                and any(g["val"] != f["val"] for g in found if g.get("accn") != f.get("accn"))
+                and any(g["val"] == f["val"] and g.get("accn") != f.get("accn")
+                        and span[0] and all(abs(abs(_gap(a, b)) - 365) <= 7 for a, b in zip(span, q))
+                        for span, others in said.items() for g in others)]
+        if gone:
+            changed[tag] = {**body, "units": {**units, "USD": [f for f in units["USD"] if f not in gone]}}
     if not changed:
         return facts
     # The same figure for the same quarter in the same report under another tag of the same field: a filing did give it.
