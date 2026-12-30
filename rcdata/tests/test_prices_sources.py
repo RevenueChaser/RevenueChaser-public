@@ -418,6 +418,21 @@ def test_tradingview_float_one_request_keeps_the_asked_names(http_mock):
     assert ctx.calls["tradingview"][0] == 1
 
 
+def test_tradingviews_next_quarter_estimate_is_typed_beside_the_float(http_mock):
+    row = _tv_row("NASDAQ:AAPL", "AAPL", 14.0, 15.0)
+    row["d"] += [2.5, 1801742400, 1790726400, "USD"]
+    bare = _tv_row("NYSE:BRK.B", "BRK.B", 13.0, 14.0, "NYSE")                # no estimate: no row
+    bare["d"] += [None, None, 1790726400, "USD"]
+    http_mock.add("/america/scan", {"totalCount": 2, "data": [row, bare]})
+    ctx = _ctx(floats.TV)
+    out = floats.TV_FLOAT.to_parquet_all(ctx, floats.TV_FLOAT.fetch(ctx, TUE))
+    assert {r["ticker"] for p in out for r in stage.read_rows(p)} == {"AAPL", "BRK-B"}
+    typed = stage.read_rows(base.parquet_root() / "tradingview" / "estimates" / f"date={TUE}" / "part-0.parquet")
+    assert [(r["ticker"], r["eps_estimate"], r["currency"], r["last_period_end"], r["next_report_date"]) for r in typed] == [
+        ("AAPL", 2.5, "USD", date(2026, 9, 30), date(2027, 2, 4))]
+    assert ctx.calls["tradingview"][0] == 1
+
+
 def test_tradingview_float_failed_or_empty_answer_stores_nothing(http_mock):
     http_mock.add("/america/scan", b"down", status=500)
     ctx = _ctx(floats.TV)

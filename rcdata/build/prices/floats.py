@@ -18,7 +18,9 @@ part-0.parquet`` keyed on the ticker. ``_lookup`` is the one function that talks
 **``tradingview/float``** asks TradingView's public stock scanner (``TV_URL``, no key) once a run for every US listing
 and keeps the asked names (``asked``): the main float. It replaced Unusual Whales' ``total_float`` (#1473, avo 23 Nov
 2026). A ticker on two venues keeps the row that is not OTC. Raw: ``raw/tradingview/float/<as_of>.json.gz``. Parquet:
-``parquet/tradingview/float/date=<as_of>/part-0.parquet`` keyed on the ticker.
+``parquet/tradingview/float/date=<as_of>/part-0.parquet`` keyed on the ticker. The same request brings the EPS estimate
+of the quarter a company reports next (#3290), typed beside it into ``parquet/tradingview/estimates/date=<as_of>/part-0.parquet``:
+no build reads it, the source test (``app/source_test``) holds Alpha Vantage's and Yahoo's one feed against it.
 """
 from __future__ import annotations
 
@@ -26,7 +28,7 @@ import hashlib
 import logging
 import math
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import duckdb
@@ -38,7 +40,8 @@ from . import KIND, scope, sec_ticker, stage
 YAHOO = "yfinance/float"
 TV = "tradingview/float"
 TV_URL = "https://scanner.tradingview.com/america/scan"
-TV_COLUMNS = ("name", "float_shares_outstanding", "total_shares_outstanding", "exchange", "type")
+TV_COLUMNS = ("name", "float_shares_outstanding", "total_shares_outstanding", "exchange", "type",
+              "earnings_per_share_forecast_next_fq", "earnings_release_next_date", "fiscal_period_end_fq", "fundamental_currency_code")
 TV_RANGE = 25_000                 # every US listing in one answer (20,390 rows on 23 Nov 2026)
 BATCH = 50
 FIELDS = ("floatShares", "sharesOutstanding", "impliedSharesOutstanding", "quoteType", "currency", "exchange")
@@ -51,6 +54,10 @@ YAHOO_SCHEMA = [("ticker", "TEXT"), ("cik", "TEXT"), ("security_id", "TEXT"), ("
 TV_SCHEMA = [("ticker", "TEXT"), ("cik", "TEXT"), ("security_id", "TEXT"), ("tv_symbol", "TEXT"),
              ("float_shares", "DOUBLE"), ("total_shares", "DOUBLE"), ("exchange", "TEXT"), ("type", "TEXT"),
              ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
+# ``last_period_end``: the quarter reported last, so the estimate is of the one after it.
+TV_ESTIMATE_SCHEMA = [("ticker", "TEXT"), ("cik", "TEXT"), ("eps_estimate", "DOUBLE"), ("currency", "TEXT"),
+                      ("last_period_end", "DATE"), ("next_report_date", "DATE"), ("source_as_of", "DATE"),
+                      ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 
 
 class _Logged(logging.Handler):
@@ -258,6 +265,11 @@ class YahooFloat:
         return _float_check(ctx, con, YAHOO, "stg_yahoo_float", "float_shares", self.default_as_of())
 
 
+def _utc_day(stamp) -> date | None:
+    """The day of TradingView's epoch seconds, which are UTC."""
+    return datetime.fromtimestamp(stamp, timezone.utc).date() if stamp else None
+
+
 class TradingViewFloat:
     name = TV
     kind = KIND
@@ -306,7 +318,9 @@ class TradingViewFloat:
                 continue
             rows[t] = {**names[t], "tv_symbol": item.get("s"), "float_shares": d.get("float_shares_outstanding"),
                        "total_shares": d.get("total_shares_outstanding"), "exchange": d.get("exchange"),
-                       "type": d.get("type")}
+                       "type": d.get("type"), "eps_estimate": d.get("earnings_per_share_forecast_next_fq"),
+                       "next_report": d.get("earnings_release_next_date"), "last_period_end": d.get("fiscal_period_end_fq"),
+                       "currency": d.get("fundamental_currency_code")}
         if not rows:
             raise base.SourceError(f"tradingview scan answered none of the {len(names)} names asked")
         return [base.write_raw_json(path, {"as_of": as_of.isoformat(), "rows": rows, "status": "ok",
@@ -330,6 +344,13 @@ class TradingViewFloat:
                      "fetched_at": p["fetched_at"], "run_id": p["run_id"]} for t, e in sorted(p["rows"].items())]
             out.append(base.upsert_partition(rows, TV_SCHEMA, ["ticker"], base.parquet_root() / "tradingview" / "float"
                                              / f"date={p['as_of']}" / "part-0.parquet"))
+            estimates = [{"ticker": t, "cik": e.get("cik"), "eps_estimate": _num(e["eps_estimate"]), "currency": e.get("currency"),
+                          "last_period_end": _utc_day(e.get("last_period_end")), "next_report_date": _utc_day(e.get("next_report")),
+                          "source_as_of": date.fromisoformat(p["as_of"]), "fetched_at": p["fetched_at"], "run_id": p["run_id"]}
+                         for t, e in sorted(p["rows"].items()) if _num(e.get("eps_estimate")) is not None]
+            if estimates:                          # a raw file from before #3290 has none
+                base.upsert_partition(estimates, TV_ESTIMATE_SCHEMA, ["ticker"], base.parquet_root() / "tradingview" / "estimates"
+                                      / f"date={p['as_of']}" / "part-0.parquet")
         return out
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:

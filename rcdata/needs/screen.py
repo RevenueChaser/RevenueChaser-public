@@ -500,7 +500,7 @@ PROVIDERS: dict[str, ProviderWords] = {
     "yfinance": ProviderWords("yfinance", "float, estimates, MOVE", "not paced (avo 2026-11-23) · a 401 or 429 stops the run",
                               "none published"),
     # One key: a second "tradingview" further down replaced this entry and the float feed went unnamed (#2145).
-    "tradingview": ProviderWords("TradingView", "the float of every US listing, the US economic calendar",
+    "tradingview": ProviderWords("TradingView", "the float and next EPS estimate of every US listing, the US economic calendar",
                                  "one request a run (each)",
                                  "no key, no quota published (the public stock scanner and a public page's endpoint)"),
     "alphavantage": ProviderWords("Alpha Vantage", "the earnings calendar, the listing status (ETF list)",
