@@ -256,8 +256,11 @@ def _share_started(started: float, now: float, limit: float, share: float) -> fl
     return max(started, now - limit + share)
 
 
-def _plan(q: Question, ctx: base.RunContext) -> tuple[list[asker.Job], dict[tuple, dict], list[dict]]:
-    """``(jobs to ask, their stored rows by key, new no_text rows)`` for one question."""
+def _plan(q: Question, ctx: base.RunContext, tried: set[tuple] | None = None,
+          ) -> tuple[list[asker.Job], dict[tuple, dict], list[dict]]:
+    """``(jobs to ask, their stored rows by key, new no_text rows)`` for one question. ``tried`` is given when ``q`` is on its
+    backup: the texts its main writer answered in this run, usable or not. The backup asks what the main one could not, so
+    neither those nor a text parked at :data:`MAX_ATTEMPTS` under another writer is asked again (#3377)."""
     ciks = sorted({common.norm_cik(c) for c in q.scope()} - {None, ""}, key=int)
     if not ciks:
         return [], {}, []
@@ -270,6 +273,9 @@ def _plan(q: Question, ctx: base.RunContext) -> tuple[list[asker.Job], dict[tupl
         raise base.SourceError(behind)
     inputs, whys = q.read_inputs(ciks)
     answered = {_text_key(k) for k, r in have.items() if r["status"] == asker.OK}
+    if tried is not None:
+        answered |= tried | {_text_key(k) for k, r in have.items() if (r["attempts"] or 0) >= MAX_ATTEMPTS
+                             and time.time() - (r["fetched_at"] or 0) < RETRY_AFTER_S}
     textless = {(k[0], k[1], k[2]) for k, r in have.items() if r["status"] == asker.NO_TEXT}   # by any writer
     by_cik: dict[str, list[dict]] = {}
     for r in have.values():
@@ -328,7 +334,8 @@ def _plan(q: Question, ctx: base.RunContext) -> tuple[list[asker.Job], dict[tupl
                          + ", ".join(f"{w} {n}" for w, n in sorted(waiting.items())) + ")")
     if not reread and q.provider not in UNCAPPED:
         day = _now() - 86400.0
-        today = len({r["cik"] for rows in by_cik.values() for r in rows if (r["fetched_at"] or 0) > day})
+        today = len({r["cik"] for rows in by_cik.values() for r in rows
+                     if (r["fetched_at"] or 0) > day and r["provider"] == q.provider})
         room = max(0, DAY_CAP - today)
         if len(jobs) > room:
             ctx.notes.append(f"{q.id}: the day cap of {DAY_CAP} companies is reached ({today} asked in the last "
@@ -485,6 +492,7 @@ class Reads:
         stop: BaseException | None = None
         down: dict[str, str] = {}               # a writer that is down in this run, and how it failed
         moved: dict[str, str] = {}              # a question its backup takes over though its writer is not down, and why
+        tried: dict[str, set[tuple]] = {}       # question -> the texts its main writer answered in this run
         todo = list(QUESTIONS.values())
         while todo:
             q = todo.pop(0)
@@ -505,10 +513,12 @@ class Reads:
                                  + (f"{q.provider} is down" if q.provider in down else moved[q.id]))
                 q, on_backup = second, True
             ctx.check_pause()
-            jobs, prior, rows = _plan(q, ctx)
+            jobs, prior, rows = _plan(q, ctx, tried.get(q.id, set()) if on_backup else None)
             failed: list[str] = []
             replies, stop, left = asker.ask(ctx, jobs, _share_started(started, ctx.clock(), limit, share), failed)
             rows += [row_of(ctx, r, prior[_job_key(r.job)]) for r in replies]
+            if not on_backup:                   # one that a stop cut short was not answered
+                tried[q.id] = {_text_key(_job_key(r.job)) for r in replies if r.stop is None}
             asked += len(jobs)
             left_all += left
             for r in rows:

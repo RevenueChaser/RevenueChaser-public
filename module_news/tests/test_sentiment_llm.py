@@ -14,6 +14,8 @@ All text is invented. The writer is a fake: no network.
 """
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from revenuechaser.core import llm_jobs, rawstore
@@ -226,3 +228,27 @@ def test_a_run_that_moves_to_evren_keeps_to_evrens_short_cap(writer, backup, mon
     out = sentiment_llm.run()
     assert (out["asked"], out["provider"], out["waiting_left"], out["stopped"]) == (2, "evren", True, None)
     assert len(backup.asked) == 1
+
+
+def test_eight_threads_that_move_to_evren_together_keep_to_its_short_cap(writer, backup, monkeypatch):
+    """The calls that wait for EVREN count too, or a run asks up to seven rows past the cap and outlasts its turn (#3377)."""
+    monkeypatch.setattr(llm_jobs, "pair", lambda job: ("deepseek", "deepseek-v4-flash-think"))
+    monkeypatch.setattr(llm_jobs, "backup", lambda job: ("evren", "evren-deepseek-v4.1-flash"))
+    monkeypatch.setitem(sentiment_llm.WORKERS, "deepseek", 8)
+    monkeypatch.setattr(sentiment_llm, "MAX_ROWS", 12)                 # more than the threads: a call that is back frees its place
+    asked = []
+
+    def main(system, user, **kw):
+        asked.append(user)
+        if len(asked) > 1:
+            raise llm_jobs.TransientError("DeepSeek HTTP 503")
+        return "neutral"
+
+    def evren(system, user, **kw):
+        time.sleep(0.01)
+        backup.asked.append(user)
+        return "neutral"
+    writer.complete, backup.complete = main, evren
+    _headlines([(f"h{i}", "ibkr", f"headline {i}", 1_000.0 + i) for i in range(40)])
+    out = sentiment_llm.run()
+    assert len(backup.asked) == 12 and (out["scored"], out["waiting_left"]) == (13, True)
