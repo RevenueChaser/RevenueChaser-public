@@ -699,7 +699,9 @@ def _more_than_contracts(facts: dict) -> dict:
     Trust: its 10-Qs tag the contracts alone, and the last quarter would be the whole year less nine months of a part).
     The years before stay too, so the growth of the first whole year compares it with a part (MercadoLibre 2023). A
     bank whose ``Revenues`` still holds the interest it pays stays as well: Banc of California tags 1,818.8 m for 2025
-    and calls 1,119.5 m its total revenue, a figure no tag gives."""
+    and calls 1,119.5 m its total revenue, a figure no tag gives. So does a filer whose profit and costs of the newest
+    year add up to the contracts: Robot Consulting's 20-F for 2026 tags 1,228.7 m yen as ``Revenues`` in a note, and its
+    gross profit of 602.9 m and cost of 8.8 m give the 611.7 m of its income statement."""
     gaap = (facts.get("facts") or {}).get("us-gaap") or {}
     units = [((gaap.get(tag) or {}).get("units") or {}).get("USD") or [] for tag in ("Revenues", CONTRACT_REVENUE)]
     newest: list[dict[tuple, tuple]] = [{}, {}]      # per tag: (start, end) -> (filed, value) of the newest report
@@ -719,9 +721,17 @@ def _more_than_contracts(facts: dict) -> dict:
                           and sec_edgar._months_of(sec_edgar._span_days(start, end)) == 12)])  # one tag per fiscal year
     if not years or years[-1][0] < since:
         return facts
-    interest, net = ({(f.get("start"), f.get("end")): f["val"] for f in
-                      ((gaap.get(tag) or {}).get("units") or {}).get("USD") or [] if f.get("val") is not None}.get(years[-1])
-                     for tag in ("InterestAndDividendIncomeOperating", "InterestIncomeExpenseNet"))
+
+    def last_year(tag: str) -> float | None:
+        return {(f.get("start"), f.get("end")): f["val"] for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD") or []
+                if f.get("val") is not None}.get(years[-1])
+
+    contracts = part[years[-1]][1]
+    if whole[years[-1]][1] > contracts * (1 + SIDE_LINE_GAP) and any(
+            (profit := last_year(tag)) is not None and (cost := last_year(line)) is not None
+            and _closes(profit + cost, contracts) for tag, costs in REVENUE_SUMS for line in costs):
+        return facts                                   # its own statement starts from the contracts (Robot Consulting)
+    interest, net = map(last_year, ("InterestAndDividendIncomeOperating", "InterestIncomeExpenseNet"))
     if interest and net is not None and net < interest and whole[years[-1]][1] / 2 < interest <= whole[years[-1]][1]:
         return facts                                   # a bank's interest before what it pays for it (Banc of California)
     smaller = {k for k, (_, val) in part.items() if k[0] >= since and whole[k][1] > val * (1 + SIDE_LINE_GAP)}
@@ -1501,7 +1511,11 @@ def _not_a_part(terms: list[dict], out: dict[str, dict], index: _Index) -> list[
 
     A converted line and one the filer restated in USD since are no sum either (#2840): NBIS's 2023 noncurrent line is
     the 642 m of its RUB report, and its current line the 7 m of the USD report that restated the year without Yandex.
-    CP's USD commercial paper beside its CAD debt is one, and so is DEO's 2022 debt, which only changed currency."""
+    CP's USD commercial paper beside its CAD debt is one, and so is DEO's 2022 debt, which only changed currency.
+
+    A ``LongTermDebt`` whose own report states a current portion of 0 and a larger ``DebtCurrent`` holds none of the
+    latter, so the two are added (#2733): CTVA 30 Sep 2026, 3,458 m + 3,988 m, each in its half of the sheet's
+    liabilities; Vylor the same day. Of 5,280 companies these two sheets have that shape (29 Dec 2026)."""
     total, end = sum(r["value"] for r in terms), max(r["period_end"] for r in terms)
     # shortcut: the first values may come from different reports, compare line by line when a live sheet needs it (#2733).
     first, filed = sum(r.get("first_value", r["value"]) for r in terms), max(r["filed"] for r in terms)
@@ -1513,6 +1527,11 @@ def _not_a_part(terms: list[dict], out: dict[str, dict], index: _Index) -> list[
         return line["value"] > max(total, first if line["filed"] < filed else 0, 0) * PART_OF_DEBT
     if above(COMBINED_DEBT):
         return _not_a_part([out[COMBINED_DEBT]], out, index)
+    now, portion = out.get("debt_current"), out.get("lt_debt_current")
+    if (len(terms) == 1 and terms[0]["field"] == "lt_debt_total" and total > 0 and above("debt_current")
+            and portion and portion["value"] == 0 and portion["period_end"] == end
+            and terms[0]["accn"] == now["accn"] == portion["accn"]):
+        return _not_a_part([terms[0], now], out, index)
     # A zero line is the same in every currency.
     bases = {index.basis.get((r["accn"], r["period_end"], r["value"])) for r in terms if r["value"]}
     return [] if total < 0 or bases >= {"converted", "restated"} or any(above(f) for f in PROOF_LINES) else terms
@@ -1596,10 +1615,12 @@ def _lines_on_one_sheet(out: dict[str, dict], index: _Index, balance_end: str | 
         if whole is None:
             long_term = _best_of(lines, FALLBACK_LONG_TERM_DEBT) or _zero_long_term(lines, current)
             # Its own current half is read beside it and nowhere else (SWBI 31 Oct 2019: 127.8 m and 75.0 m): beside
-            # another line it repeats a loan that is already counted (CAAS's bank loans, Sonida's mortgages).
-            if loans and long_term is loans and not any(r["value"] for r in current):
-                due = _tagged(index, "NotesAndLoansPayableCurrent", balance_end)
-                current = [due] if due else current
+            # another line it repeats a loan that is already counted (CAAS's bank loans, Sonida's mortgages). It takes
+            # the place of smaller current lines and is never added to them, because it often holds them (FatPipe,
+            # March 2025; Titan Machinery, January 2020).
+            due = _tagged(index, "NotesAndLoansPayableCurrent", balance_end) if loans and long_term is loans else None
+            if due and 0 <= sum(r["value"] for r in current) < due["value"]:
+                current = [due]
     if long_term is not None:
         # One amount to the dollar in two reports is one debt that moved from the long-term to the current line
         # (Selectis Health, 31 Dec 2015: 35,815,772 in both, #2978). In one report it can be two equal notes (Genuine
