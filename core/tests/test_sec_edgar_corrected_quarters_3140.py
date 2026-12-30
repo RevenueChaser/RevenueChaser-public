@@ -605,3 +605,18 @@ def test_a_year_that_moved_with_the_old_quarters_does_not_speak_for_a_later_corr
         rows.append(_f(NINE_MONTHS, sum(quarters), filed[2], form, "Q3"))
     later = _f(ENDS[0], -8.007, "2028-04-01", "10-K", "FY")
     assert _served("ebit", OperatingIncomeLoss=[*rows, later]) == [-4.624, -0.836, -1.026, -0.992]
+
+
+def test_a_10ks_quarter_a_day_off_is_the_same_quarter_where_the_year_says_so():
+    """Twin Disc's 10-K of September 2026 gives December 2025 14.909 m from 28 September on, its 10-Q 22.371 m from 27."""
+    spans = [("2025-07-01", "2025-09-26"), ("2025-09-27", "2025-12-26"), ("2025-12-27", "2026-03-27")]
+    rows = [_f(span, value, day, fp=f"Q{i}") for i, (span, value, day) in enumerate(zip(
+        spans, (-0.518, 22.371, 3.325), ("2025-11-05", "2026-02-04", "2026-05-06")), 1)]
+    rows += [_f(("2025-07-01", "2026-03-27"), 25.178, "2026-05-06", fp="Q3"),
+             *(_f(span, value, "2026-09-04", "10-K", "FY") for span, value in (
+                 (("2025-07-01", "2026-06-30"), 27.077), (("2026-03-28", "2026-06-30"), 9.36)))]
+    a_day_off = _f(("2025-09-28", "2025-12-26"), 14.909, "2026-09-04", "10-K", "FY")
+    assert _served("ebit", OperatingIncomeLoss=[*rows, a_day_off]) == [-0.518, 14.909, 3.325, 9.36]
+    # Invented: a figure that does not make the year is another span's.
+    a_day_off["val"] = 18.0 * M
+    assert _served("ebit", OperatingIncomeLoss=[*rows, a_day_off])[1] == 22.371
