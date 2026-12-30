@@ -300,7 +300,7 @@ DOUBT_USD = 1e9
 AGREE_BAND = 3.0                         # a line this near its consensus price agrees with it
 AGREE_HOLDERS = 25                       # measured: 202 or more for the real cases, 0 to 2 where the price was wrong
 REPEATED = 0.5                           # an amendment with more of a report's lines or names restates it (#2957, #3327)
-ASIDE = 0.12                             # options and principal a report given again may lack or change, of its value
+ASIDE = 0.05                             # options and principal a report given again may lack or change, of its value
 NEAR = 10.0                              # a count this near the filer's next quarter is the same position
 SAME = 1.25                              # a count this near the filer's own of a quarter beside it is the same (#2959)
 AS_FILED = 1.05                          # a value counted this near the filed one is the filed one: no mark (#3167)
@@ -566,7 +566,7 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
     out = set(beside)
     # In a circle (a report, the same with one count changed, the first one again) each leaves another out: the newest stays.
     for acc in reversed(active):
-        if acc in out and reach[acc] <= out:
+        if acc in out and reach[acc] <= out and all(acc in reach[a] for a in reach[acc]):
             out.discard(acc)
     # The report again with other counts, among those still in: the newest of a chain stays. A kind of line stands again
     # with more than half of the names and of the value of each, the shares at nearly the same total; they must. A total
@@ -577,11 +577,11 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
              c AS (SELECT t.old, t.new, o.kind, count(*) AS names, sum(o.usd) AS old_usd, sum(w.usd) AS new_usd
                    FROM _twice t JOIN m o ON o.accession = t.old
                    JOIN m w ON w.accession = t.new AND w.cusip = o.cusip AND w.kind = o.kind GROUP BY ALL),
-             k AS (SELECT t.old, t.new, least(o.names, w.names) >= {MIN_NAMES} AS long, o.usd,
+             k AS (SELECT t.old, t.new, o.kind = 'SH/' AND least(o.names, w.names) >= {MIN_NAMES} AS long, o.usd,
                           coalesce(c.names > {REPEATED!r} * greatest(o.names, w.names)
-                                   AND ((o.usd = w.usd AND o.usd < 0)
-                                        OR (c.new_usd > {REPEATED!r} * w.usd
-                                            AND (true AND greatest(o.usd, w.usd)
+                                   AND ((o.usd = w.usd AND o.usd > 0)
+                                        OR (c.old_usd > {REPEATED!r} * o.usd AND c.new_usd > {REPEATED!r} * w.usd
+                                            AND (o.kind <> 'SH/' OR greatest(o.usd, w.usd)
                                                                     < {SAME!r} * least(o.usd, w.usd)))), false) AS again
                    FROM _twice t JOIN s o ON o.accession = t.old
                    LEFT JOIN s w ON w.accession = t.new AND w.kind = o.kind
@@ -1599,13 +1599,13 @@ class OwnershipServe:
                  k AS (SELECT m.*, CASE
                               -- a count over a split first: as it stands it is on the other share basis, and a holder's
                               -- own count says more than its report's total
-                              WHEN s.turned_priced AND NOT s.turned_any_filed 
+                              WHEN s.turned_priced AND NOT s.turned_any_filed AND s.any_filed IS NOT TRUE
                                    THEN 'near shares'
                               WHEN s.turned_filed AND NOT s.turned_any_priced AND s.any_priced IS NOT TRUE
                                    THEN 'near value'
                               WHEN s.all_priced AND NOT s.any_filed THEN 'near shares'
                               WHEN s.all_filed AND NOT s.any_priced THEN 'near value'
-                              WHEN s.all_priced IS NULL AND m.off < 1 AND m.names >= {MIN_NAMES}
+                              WHEN s.cik IS NULL AND m.off < 1 AND m.names >= {MIN_NAMES}
                                    AND {_near("m.ratio", "1.0", SAME)} AND {_near("b.cover", "b.value", SWAP_WIDE)}
                                    AND m.shares * m.px > greatest(b.cover, b.value) THEN 'near shares'
                               END AS how

@@ -509,6 +509,8 @@ WIDER = {**{name: 1_000 for name in BOOK}, **NEW, "S": 1_000}
     pytest.param([BOOK, {**BOOK, "A": 11_000}, BOOK], [2], id="never none of the three"),
     pytest.param([BOOK, {**BOOK, "A": 11_000}, BOOK, {"M": 1_000}], [2, 3], id="never none of the three, with an addition"),
     pytest.param([BOOK, {**BOOK, "A": 11_000}, BOOK, {"A": 11_000}], [2], id="never none of the three, and one of their lines"),
+    pytest.param([{n: 10_000 for n in "ABCD"}, {**{n: 10_000 for n in "ABC"}, "D": 11_000}, {n: 10_000 for n in "ABCD"}],
+                 [2], id="never none of the three, four names each"),
     pytest.param([BOOK, {n: 13_000 for n in BOOK}], [0, 1], id="a third more"),
     pytest.param([{**BOOK, **{n: 10 for n in "MNOPQRST"}}, MORE], [0, 1], id="the money again, few of the names"),
     pytest.param([BOOK, {**MORE, **{n: 10 for n in "MNOPQRST"}}], [0, 1], id="the money again among many new names"),
