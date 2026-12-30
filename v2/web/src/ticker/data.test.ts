@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Answer as Financials } from '../financials/data';
 import financials from '../financials/financials.sample.json';
-import { boardHref, chartOf, drawnOf, priced, rangeFrom, ratingsOf, reportsOn, tickerFrom, valuationOf, type Analysts, type Answer, type Drawn, type Price } from './data';
+import { boardHref, chartOf, drawnOf, insidersOf, priced, rangeFrom, ratingsOf, reportsOn, tickerFrom, valuationOf, type Analysts, type Answer, type Drawn, type Insiders, type InsiderTrade, type Price } from './data';
 import wanted from './ticker.drawn.json';
 import text from './ticker.sample.json';
 
@@ -16,6 +16,7 @@ const drawn = (board: string, of: Answer = sample.full): Drawn => {
 };
 const pairs = (d: Drawn) => d.lines.map((l) => `${l.label}: ${l.value}`);
 const price = sample.full.price as Price;
+const insiders = sample.full.insiders as Insiders;
 
 describe('the address', () => {
   it('takes what the dashboard takes for a ticker, and nothing else', () => {
@@ -48,6 +49,29 @@ describe('the closes', () => {
   it('say how many sessions there are when the range is longer', () => {
     expect(chartOf(price, '5Y').method).toContain('all 300 sessions there are');
     expect(chartOf(price, '1Y').method).toContain('the last 253 sessions');
+  });
+  /** The marks of one kind, as `[day, value]`. */
+  const marks = (range: '1M' | '1Y', trades: readonly InsiderTrade[], name: string) => {
+    const body = chartOf(price, range, trades);
+    const line = body.series.find((s) => s.name.startsWith(name));
+    if (line === undefined || !('c' in line)) return null;
+    return line.c.flatMap((v, i) => (v === null ? [] : [[new Date((body.t?.[i] ?? 0) * 1000).toISOString().slice(0, 10), v]]));
+  };
+  it('carry a mark on the close of each day insiders bought or sold, in the range shown', () => {
+    expect(marks('1Y', insiders.rows, 'Insider buy')).toEqual([['2026-01-09', 152], ['2026-05-11', 238], ['2026-11-05', 366], ['2026-12-15', 394]]);
+    expect(marks('1M', insiders.rows, 'Insider buy')).toEqual([['2026-12-15', 394]]);
+    expect(marks('1M', insiders.rows, 'Insider sale')).toEqual([['2026-12-18', 397]]);
+    expect(chartOf(price, '1M', insiders.rows).series.map((s) => s.mark)).toEqual([undefined, 'down', 'up']);
+  });
+  it('put a trade of a day without a session on the session before, and one newer than the closes nowhere', () => {
+    const on = (day: string) => marks('1M', [{ ...insiders.rows[0], day }], 'Insider sale');
+    expect(on('2026-12-20')).toEqual([['2026-12-18', 397]]);
+    expect(on('2026-12-23')).toEqual([]);
+  });
+  it('stay one line when no insider bought or sold', () => {
+    const other = insiders.rows.filter((r) => r.side === null);
+    expect(other).toHaveLength(5);
+    expect(chartOf(price, '1Y', other)).toEqual(chartOf(price, '1Y'));
   });
 });
 
@@ -122,7 +146,7 @@ it('the valuation is the Financials board’s own figures', () => {
  * (`CompanyTest.kt`), so the two cannot say different figures. A changed text is changed there by hand. */
 it('each card of the sample is drawn as the phone draws it', () => {
   const line = (l: Drawn['lines'][number]) => [l.label, l.value, l.tone ?? '', l.ticker ?? ''];
-  const { valuation, analysts, ...cards } = wanted as unknown as Record<string, unknown>;
+  const { valuation, analysts, insiders: trades, ...cards } = wanted as unknown as Record<string, unknown>;
   const found = Object.entries(sample).map(([key, a]) => [
     key,
     Object.fromEntries(a.cards.filter((c) => c.state === 'data').map((c) => {
@@ -135,6 +159,8 @@ it('each card of the sample is drawn as the phone draws it', () => {
   expect([...values, ...credit].map(line)).toEqual(valuation);
   const said = ratingsOf(sample.full.analysts as Analysts);
   expect({ ...said, lines: said.lines.map(line) }).toEqual(analysts);
+  const list = insidersOf(insiders, NOW);
+  expect({ scope: list.scope, rows: list.rows.map((r) => [r.side ?? '', r.day, r.who, r.role, r.trade, r.notes, r.shares, r.price, r.value]) }).toEqual(trades);
 });
 
 it('a price that could not be read is no price', () => {

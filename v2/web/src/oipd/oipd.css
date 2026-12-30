@@ -3,7 +3,7 @@
 .rc-op { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); --touch: 28px; }
 .rc-op p, .rc-op dl, .rc-op dd { margin: 0; }
 .rc-op h2 { margin: 0; color: var(--bright); font-size: var(--fs-md); font-weight: 600; }
-.rc-op h3 { margin: 0 0 var(--sp-2); color: var(--fg); font-size: var(--fs-sm); font-weight: 600; }
+.rc-op h3 { margin: 0 0 var(--sp-2); color: var(--bright); font-size: var(--fs-base); font-weight: 600; }
 .rc-op > .rc-segmented { align-self: flex-start; }
 .rc-op-sub { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
 .rc-op-quiet { color: var(--muted); font-size: var(--fs-xs); }
@@ -33,7 +33,7 @@
 .rc-op-odds output { color: var(--bright); font-variant-numeric: tabular-nums; }
 
 .rc-op-map { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-.rc-op-map caption { padding-bottom: var(--sp-1); color: var(--muted); text-align: left; }
+.rc-op-map caption { padding-bottom: var(--sp-2); color: var(--bright); font-size: var(--fs-base); font-weight: 600; text-align: left; }
 .rc-op-map :is(th, td) { height: 28px; padding: 0 var(--sp-1); border-bottom: 1px solid var(--grid); color: var(--fg); font-weight: 400; text-align: right; white-space: nowrap; }
 .rc-op-map thead th { color: var(--muted); }
 .rc-op-map small { display: block; font-size: inherit; }

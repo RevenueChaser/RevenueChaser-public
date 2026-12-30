@@ -63,9 +63,11 @@ describe('the count strip and the empty sentences (LE5, LE7)', () => {
 });
 
 describe('the columns and their sort', () => {
-  it('the side split stands only on a session that has one', () => {
-    expect(columnsOf(uw, 'Contracts').map((c) => c.label)).toEqual(['Contract', 'Premium', 'Opened share', 'Volume', 'Open int.', 'At ask', 'At bid', 'Multi-leg', 'Flags']);
-    expect(columnsOf(d, 'Contracts').map((c) => c.label)).toEqual(['Contract', 'Premium', 'Opened share', 'Volume', 'Open int.', 'Flags']);
+  it('the premium and the side split stand only on a session that has them', () => {
+    expect(columnsOf(uw, 'Contracts').map((c) => c.label)).toEqual(['Contract', 'Premium', 'Opened share', 'Volume', 'Open interest', 'At ask', 'At bid', 'Multi-leg', 'Flags']);
+    expect(columnsOf(d, 'Names').map((c) => c.key)).not.toContain('prem');
+    expect(columnsOf(uw, 'Names').map((c) => c.key)).toContain('prem');
+    expect(columnsOf(d, 'Contracts').map((c) => c.label)).toEqual(['Contract', 'Opened share', 'Volume', 'Open interest', 'Flags']);
   });
 
   it('nothing is ranked by the opened share before it is collected and tested', () => {

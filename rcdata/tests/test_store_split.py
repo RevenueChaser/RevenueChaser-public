@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from revenuechaser.rcdata.build import base, due
 from revenuechaser.rcdata.tests.test_no_duckdb import stager  # noqa: F401 - the fixture
 
@@ -13,6 +15,60 @@ def test_a_fetch_pass_never_builds_whatever_the_request_asked(stager, monkeypatc
     row = base.run_request({"dataset": stager.name, "params": {}})
     assert row["result"] == "skipped" and stager.built == []
     assert stager.steps == ["fetch", "to_parquet_all"]
+
+
+def test_a_build_that_drained_a_waiting_fetch_builds_what_it_staged_3197(stager, monkeypatch):  # noqa: F811
+    """28 Dec 2026: the 06:45 fetch of sec/forms still waited at 08:05, so its build found nothing staged, made the
+    fetch itself and ended; the filings stayed a day old."""
+    from revenuechaser.rcdata import ops
+    from revenuechaser.rcdata.build import DATASETS
+    from revenuechaser.rcdata.build import __main__ as cli
+    monkeypatch.setattr(ops, "dataset_mode", lambda name, kind: "full" if name == stager.name else "off")
+    monkeypatch.setattr(base, "backup_problem", lambda: None)
+    assert DATASETS[stager.name] is stager
+    ops.record_check(stager.name, "changed", source_as_of="2026-10-27")
+    ops.enqueue(stager.name, {"no_duckdb": True}, by=due.REQUESTED_BY)
+    assert cli.main(["run", "--once", "--build-only", "--kind", "market"]) == 0
+    assert stager.steps == ["fetch", "to_parquet_all"]       # the build asks no provider again
+    assert stager.built == [stager.name] and not ops.queue_view()["active"]
+
+
+def test_a_build_of_what_the_drain_staged_that_fails_is_tried_once_3197(stager, monkeypatch):  # noqa: F811
+    from revenuechaser.rcdata import ops
+    from revenuechaser.rcdata.build import __main__ as cli
+    monkeypatch.setattr(ops, "dataset_mode", lambda name, kind: "full" if name == stager.name else "off")
+    monkeypatch.setattr(base, "backup_problem", lambda: None)
+    ops.record_check(stager.name, "changed", source_as_of="2026-10-27")
+    ops.enqueue(stager.name, {"no_duckdb": True}, by=due.REQUESTED_BY)
+    tried = []
+
+    def broken(ctx, d):
+        tried.append(d.name)
+        raise RuntimeError("the build broke")
+    monkeypatch.setattr(base, "build_kind", broken)
+    assert cli.main(["run", "--once", "--build-only", "--kind", "market"]) == 1 and tried == [stager.name]
+
+
+@pytest.mark.parametrize("ran, again", [(None, True), ("test/no_duckdb", True), ("other/heavy", False)])
+def test_the_second_drain_takes_only_what_the_first_one_staged_3197(stager, monkeypatch, ran, again):  # noqa: F811
+    """After a heavy dataset only that one is built in the same process: another heavy one waits (#812)."""
+    from revenuechaser.rcdata import ops
+    from revenuechaser.rcdata.build import __main__ as cli
+    monkeypatch.setattr(ops, "dataset_mode", lambda name, kind: "full" if name == stager.name else "off")
+    monkeypatch.setattr(base, "backup_problem", lambda: None)
+    ops.record_check(stager.name, "changed", source_as_of="2026-10-27")
+    drains = []
+
+    def drain(dataset, once, *, skip=(), only=None, **kw):
+        if not drains:
+            base.run_request({"dataset": stager.name, "params": {"no_duckdb": True}})
+            kw["ran_heavy"] += [ran] if ran else []
+        drains.append((tuple(skip), only))
+        return 0
+    monkeypatch.setattr(cli, "_run_queue", drain)
+    monkeypatch.setattr(base, "heavy_names", lambda: frozenset({stager.name, "other/heavy"}))
+    assert cli.main(["run", "--once", "--build-only", "--kind", "market"]) == 0
+    assert len(drains[0][1]) > 1 and drains[1:] == ([((), [stager.name])] if again else [])
 
 
 def test_the_passes_pick_their_mode(stager, monkeypatch):  # noqa: F811

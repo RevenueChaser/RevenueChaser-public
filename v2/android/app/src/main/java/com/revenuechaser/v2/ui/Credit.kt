@@ -133,5 +133,11 @@ private fun answer(body: ByteArray, key: String): JsonObject {
     check(o.truthy("ok") && key in o) { leapsReason(o) ?: "the answer is not readable" }
     return o
 }
-fun parseCredit(body: ByteArray) = CreditReport(answer(body, "weeks"))
-fun parseCreditDebts(body: ByteArray) = CreditDebts(answer(body, "ai"))
+private val QUARTER = Regex("""\b(?:20)?(\d{2})q([1-4])\b""")
+private val BILLIONS = Regex("""\$(\d{4,}\.\d{2})B""")
+/** As the web's: `2031q2` is `Q2 2031`, `$9000.00B` is `$9.00T`; [Text] writes the days. */
+private fun plain(o: JsonObject) = wordsOf(o, setOf("date", "shown", "ticker")) { text ->
+    BILLIONS.replace(QUARTER.replace(text) { "Q${it.groupValues[2]} 20${it.groupValues[1]}" }) { "$${fixed(it.groupValues[1].toDouble() / 1000, 2)}T" }
+}
+fun parseCredit(body: ByteArray) = CreditReport(plain(answer(body, "weeks")))
+fun parseCreditDebts(body: ByteArray) = CreditDebts(plain(answer(body, "ai")))
