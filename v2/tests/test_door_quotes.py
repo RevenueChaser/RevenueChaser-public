@@ -243,7 +243,7 @@ def test_ten_sessions_are_held_and_their_5_minute_candles_all_sent():
 
 
 def test_an_unchanged_chart_is_not_read_again(charted, monkeypatch):
-    """Ten days are 200 kB, and a screen asks every second."""
+    """Ten days are 200 kB, and a screen asks every 5 s."""
     c, *_ = charted
     ts = c.get("/api/v1/bars/NVDA").json()["ts"]
     monkeypatch.setattr(quotes, "json", None)

@@ -315,7 +315,7 @@ class Chart:
 
     def text(self, newest: list, ts: float) -> str:
         """The answer with this newest bar, which starts at the same minute as the one the chart was made with."""
-        if not self.parts or not all(map(math.isfinite, newest)):
+        if not self.parts or not all(x is not None and math.isfinite(x) for x in newest):
             return _text(answer(self._doc(newest, ts), self.minutes, self.chosen, full=self.full))
         candle = fold(Bars(*(column + [x] for column, x in zip(self.running, newest))), self.minutes)
         bars = Bars(*(column + x for column, x in zip(self.before, candle)))

@@ -169,16 +169,21 @@ def chart(r, key: str, slot: tuple, minutes: int, chosen: list, since: float) ->
     """The answer for the chart the ingest keeps under ``key``; None when no bar came after ``since``. The settled bars
     are read and prepared once for each ``at``, so once a minute; between two of them only the newest bar is read. Raises
     ``KeyError`` when there is no chart."""
-    at, error, newest, ts = r.hmget(key, "at", "error", "newest", "ts")
-    if at is not None and float(ts) <= since:
+    def stored(*more: str) -> list:                # one command, so all of one moment
+        got = r.hmget(key, "at", "error", "newest", "ts", *more)
+        if got[0] is None:
+            raise KeyError(key)
+        return got
+
+    at, error, newest, ts = stored()
+    if float(ts) <= since:
         return None
+    kept, bars = _CHARTS.get(slot), None
+    if kept is None or kept.of != (at, error):     # before the lock: a slow Redis holds up this chart alone
+        at, error, newest, ts, held = stored("held")
+        bars = json.loads(held)
     with _CHARTS_LOCK:
-        kept = _CHARTS.get(slot)
-        if at is None or kept is None or kept.of != (at, error):
-            at, error, newest, ts, held = r.hmget(key, "at", "error", "newest", "ts", "held")    # one command: all of one moment
-            if at is None:
-                raise KeyError(key)
-            bars = json.loads(held)
+        if bars is not None and ((kept := _CHARTS.get(slot)) is None or kept.of != (at, error)):
             kept = Kept((at, error), chart_indicators.Chart(
                 bars, json.loads(newest), minutes, chosen, full=len(bars["t"]) + 1 >= MAX_BARS,
                 **({"error": error} if error else {})), [None, b""])
