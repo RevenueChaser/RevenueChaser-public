@@ -1,5 +1,6 @@
 /** The Value Chain envelope as the screen reads it (plan v7 step 3): picker rows for the shared filters, the
  * filing facts v1 shows beside the focal company, and the graph part a ticker lives in. Pure. */
+import { plainDays } from '../format/format';
 import type { FilterMeta, FilterRow } from '../screener/filters';
 import type { Link } from './links';
 import { graphPartKey } from './pack';
@@ -88,12 +89,10 @@ export function firstFocal(data: VcData, visible: readonly Row[]): string | null
   return visible[0]?.ticker ?? null;
 }
 
-/** v1's "Last sync" (`report._friendly`): a sync time, not a market close; an empty store says so. */
+/** v1's "Last sync": a sync time, not a market close; an empty store says so. */
 export function syncText(asOf: string | null): string {
   if (!asOf) return 'no sync yet';
-  const day = new Date(`${asOf.slice(0, 10)}T00:00:00Z`);
-  if (Number.isNaN(day.getTime())) return asOf;
-  return day.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: '2-digit', year: 'numeric', timeZone: 'UTC' });
+  return plainDays(asOf.replace(/^(\d{4}-\d{2}-\d{2})T.*$/, '$1'));
 }
 
 export function partKey(data: VcData, ticker: string): string {

@@ -226,15 +226,15 @@ it('gives each dataset its coverage, its open problems and its last runs', async
   render(<Control />);
   await waitFor(() => expect(part('settings-health').textContent).toContain('3 open problems in 1 files'));
   const line = part('dataset-health').textContent;
-  for (const words of ['97.0% · target 99%', 'Open problems 3', 'gap no bar for 2026-10-27 XYZW · since 28 Oct', '… 2 more in build_issues']) expect(line).toContain(words);
+  for (const words of ['97.0% · target 99%', 'Open problems 3', 'gap no bar for 27 Oct 2026 XYZW · since 28 Oct', '… 2 more in build_issues']) expect(line).toContain(words);
   expect(screen.getByRole('img', { name: 'coverage 97 percent', hidden: true })).toBeTruthy();
-  expect(row(part('settings-health'), 'alpaca/bars-0')).toEqual(['alpaca/bars', '2026-10-29', 'loaded', '2026-10-28', '+5,600 / −2', '12', '—']);
+  expect(row(part('settings-health'), 'alpaca/bars-0')).toEqual(['alpaca/bars', '29 Oct 2026', 'loaded', '28 Oct 2026', '+5,600 / −2', '12', '—']);
 });
 
 it('lists the scheduled tasks with their state, their times and their log, and no press', async () => {
   render(<Automations />);
   await waitFor(() => expect(part('automation')).not.toBeNull());
-  expect(part('automation').querySelector('summary')?.textContent).toBe('Swing Fetch (nightly) RC-Fetch-Swing daily 12:31 (local)Enabledlast resultoknext run 2026-12-24 12:31');
+  expect(part('automation').querySelector('summary')?.textContent).toBe('Swing Fetch (nightly) RC-Fetch-Swing daily 12:31 (local)Enabledlast resultoknext run 24 Dec 2026 12:31');
   for (const words of ['the server timer rc-fetch-swing.timer; switch it on the Grafana Jobs board', 'missed runs 0 · last success 21 h ago', '=== start\ndone', 'swing_scores']) expect(part('automation').textContent).toContain(words);
   expect(part('settings-automations').querySelector('button')).toBeNull();
 });

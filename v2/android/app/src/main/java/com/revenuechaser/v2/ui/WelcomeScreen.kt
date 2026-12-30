@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,30 +80,7 @@ private fun RcPanel(
 ) {
     val c = LocalRc.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.card)) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.width(3.dp).height(14.dp).background(c.accent))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                title.uppercase(), color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.6.sp, maxLines = if (scope == null) 2 else 1, modifier = if (scope == null) Modifier.weight(1f) else Modifier,
-            )
-            if (scope != null) Text(
-                " · ${scope.uppercase()}", color = c.muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (count != null) {
-                Box(
-                    Modifier.clip(RoundedCornerShape(999.dp)).background(c.accentSoft)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                ) {
-                    Text("$count", color = c.accent, fontSize = 11.sp, style = Tabular)
-                }
-            }
-        }
+        RcPanelHeader(title, scope, count)
         HorizontalDivider(color = c.border)
         content()
         HorizontalDivider(color = c.border)

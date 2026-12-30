@@ -34,7 +34,7 @@ export function OddsView({ odds, failed, refused, loading }: OddsRead) {
     <>
       {failed !== null && !loading && (
         <Notice tone="neg">
-          {refused ? `${failed}.` : odds === null ? `The odds did not load (${failed}). Press REFRESH to try again.` : `The odds below were read before; they could not be read now (${failed}).`}
+          {refused ? `${failed}.` : odds === null ? `The odds did not load (${failed}). Press Refresh to try again.` : `The odds below were read before; they could not be read now (${failed}).`}
         </Notice>
       )}
       {odds === null && loading && <SkeletonRows widths={['24%', '26%', '24%', '26%']} rows={10} running="Reading the stored odds…" />}

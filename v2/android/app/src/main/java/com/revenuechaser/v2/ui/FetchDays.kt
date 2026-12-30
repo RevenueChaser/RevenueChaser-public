@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -180,7 +179,7 @@ internal fun EarningsFetchSheet(
         delay(250)                          // a moment after the last press on a day
         before = read(asked)
     }
-    Text("Fetch earnings", color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    RcTitle("Fetch earnings")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         RcButton("Fetch today", { onFetch(listOf(today.toString())) })
         RcButton("Fetch selected (${picked.size})", { onFetch(picked.sorted().map { it.toString() }) }, enabled = picked.isNotEmpty())

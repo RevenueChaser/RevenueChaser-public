@@ -379,6 +379,8 @@ def test_a_board_change_no_longer_reaches_the_root_conftest_through_app_runners(
     assert len([u for u in sel.unit if not u.startswith(mod.E2E_DIR)]) < len(mod.all_tests(_REPO)) / 2
     assert mod.select(["app/runners.py"]).mode == "FULL"
     assert mod.select(["module_oipd/config.py"]).mode == "FULL"
+    assert mod.select(["core/automations.py"]).mode == "FULL"
+    assert f'"-m", "revenuechaser.{mod._module(mod._AUTOMATIONS_CHILD)}"' in (_REPO / "core/automations.py").read_text(encoding="utf-8")      # named, not imported
 
 
 def test_the_root_conftest_reads_list_matches_its_board_artifact_pairs():
