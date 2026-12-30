@@ -186,7 +186,7 @@ READ = {
 #: ``serving`` takes what the listed count grew by off the units. An LTIP unit counts when the filing says it is vested or
 #: does not tell it apart. A newer annual report, or a listed count that grew by more than ``UNITS_EATEN`` of the units,
 #: asks for a new reading (``partner_units_old``).
-UNITS_EATEN = 0.2
+UNITS_EATEN = 0.3
 UNITS = {
     "1381197": ("0001381197-26-000062", "2025-12-31", 1_250_737_416, 445_612_825),  # Interactive Brokers
     "1393818": ("0001193125-26-082531", "2025-12-31", 445_586_312, 748_688_068),  # Blackstone

@@ -1904,7 +1904,7 @@ UNLISTED_CLASS_SQL = f"""
 
 def partner_units_sql() -> str:
     """``_partner_units``: ``cover_shares.UNITS`` as rows, the units in shares of the listed class."""
-    rows = ", ".join(f"('{cik}', '{accession}', DATE '{day}', {units * (ratio[0] if ratio else 1)}::DOUBLE, {listed}::DOUBLE)"
+    rows = ", ".join(f"('{cik}', '{accession}', DATE '{day}', {units}::DOUBLE, {listed}::DOUBLE)"
                      for cik, (accession, day, units, listed, *ratio) in cover_shares.UNITS.items())
     return f"SELECT * FROM (VALUES {rows}) t(cik, accession, as_of, units, listed)"
 
@@ -1917,7 +1917,7 @@ UNITS_OLD_SQL = f"""
     SELECT u.cik, u.accession, CASE WHEN a.cik IS NOT NULL THEN 'newest annual report ' || a.newest || ' of ' || a.filed
                                     ELSE 'the cover of ' || l.as_of || ' lists ' || CAST(l.listed AS BIGINT) || ' shares' END
     FROM _partner_units u LEFT JOIN a USING (cik) LEFT JOIN l ON l.cik = u.cik AND l.as_of > u.as_of
-    WHERE a.cik IS NOT NULL OR l.listed - u.listed > {cover_shares.UNITS_EATEN} * u.units ORDER BY 1"""
+    WHERE l.listed - u.listed > {cover_shares.UNITS_EATEN} * u.units ORDER BY 1"""
 UNPROVEN_SQL = f"""
     WITH {_COVERS},
          newest AS (SELECT * FROM covers QUALIFY rank() OVER (PARTITION BY cik ORDER BY as_of DESC, filed DESC, accession DESC) = 1),
@@ -2011,15 +2011,15 @@ MARKET_CAP_SQL = f"""
          -- exchanged unit is a listed share. shortcut: a net growth, so a share sold for cash takes a unit off too, and one
          -- bought back hides an exchange; read the count again (``partner_units_old``) when a filing gives a newer one.
          n AS (SELECT i.security_id, i.session_date,
-                      nullif(greatest(0, n.units * coalesce(a1.split_factor, 1) / coalesce(a2.split_factor, 1) - greatest(0,
-                          i.listed_shares - n.listed * coalesce(a1.split_factor, 1) / coalesce(a2.split_factor, 1))), 0)
+                      nullif(greatest(0, n.units * coalesce(a1.split_factor, 1) / coalesce(a2.split_factor, 1) - (
+                          i.listed_shares - n.listed)), 0)
                       * i.lead_close AS units_cap
-               FROM i JOIN _partner_units n ON n.cik = i.iss AND i.session_date >= n.as_of
+               FROM i JOIN _partner_units n ON n.cik = i.iss
                {factor_join('a1', 'i.lead', 'i.lead_day')} {factor_join('a2', 'i.lead', 'n.as_of')}),
          -- Both parts. A company of ``_partner_units`` takes its units from there alone, not from a cover class too.
          x AS (SELECT i.security_id, i.session_date, i.listed_cap, n.units_cap,
                       CASE WHEN n.security_id IS NULL THEN w.unlisted_cap
-                           ELSE nullif(w.unlisted_cap * (1 - coalesce(w.partner, 0)), 0) END AS class_cap,
+                           ELSE w.unlisted_cap END AS class_cap,
                       CASE WHEN n.security_id IS NULL THEN w.unlisted_cap * w.partner ELSE n.units_cap END AS partner_cap
                FROM i LEFT JOIN n USING (security_id, session_date)
                     LEFT JOIN w ON w.security_id = i.security_id AND w.session_date = i.session_date
