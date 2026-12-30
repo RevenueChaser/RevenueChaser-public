@@ -2176,21 +2176,28 @@ def customers(cik) -> list[dict]:
                                    "ORDER BY period_end DESC, share DESC NULLS LAST, customer", [_cik(cik)])
 
 
-def customer_shares(ciks: Iterable, benchmark: str = "revenue") -> list[dict]:
+#: The ``benchmark`` of a share that is of a segment's or another part of the revenue (``ixbrl.PART_OF_REVENUE``, #3086).
+PART_OF_REVENUE = "part of revenue"
+
+
+def customer_shares(ciks: Iterable, *benchmarks: str) -> list[dict]:
     """``customer_share`` rows of several companies at once: per company its newest period's customers with a share
-    of ``benchmark``, the biggest share first, the annual report's own row first on a tie.
+    of one of ``benchmarks`` ("revenue" alone when none is named), the biggest share first, the annual report's own row
+    first on a tie.
 
     Compustat dates a 52-week filer's year at the month's end, so one fiscal year has two period ends: each source
     gives its newest period, when that is within 31 days of the company's newest (#2637)."""
     wanted = sorted({_cik(c) for c in ciks if str(c or "").strip()})
     if not wanted:
         return []
-    return _rows("customer_share", "SELECT * FROM customer_share WHERE benchmark = ? AND share IS NOT NULL "
+    benchmarks = benchmarks or ("revenue",)
+    return _rows("customer_share", f"SELECT * FROM customer_share WHERE benchmark IN ({', '.join('?' * len(benchmarks))}) "
+                                   "AND share IS NOT NULL "
                                    f"AND cik IN ({', '.join('?' * len(wanted))}) "
                                    "QUALIFY rank() OVER (PARTITION BY cik, source ORDER BY period_end DESC) = 1 "
                                    "AND period_end >= max(period_end) OVER (PARTITION BY cik) - INTERVAL 31 DAY "
                                    "ORDER BY cik, share DESC, source <> 'sec/filings', customer, "
-                                   "accession DESC NULLS LAST, member", [str(benchmark), *wanted])
+                                   "accession DESC NULLS LAST, member", [*benchmarks, *wanted])
 
 
 def confirmed_customer_shares(ciks: Iterable) -> dict[str, list[dict]]:
