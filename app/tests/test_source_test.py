@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import duckdb
+import httpx
 import pytest
 
 from revenuechaser.app import dashboard
@@ -184,7 +185,7 @@ def test_segments_are_judged_by_the_reported_revenue():
            + lines("D", "sec/filings", ("One", 100.0, None)))                                          # Compustat has none
     served("fundamentals", REVENUE, "fundamental_fact", [[cik[c], "revenue", "annual", year, 100.0, False, year] for c in "ABCD"])
     found = checks._read(KIND["segments"])
-    assert found == {"SEC": {"has": 4, "compared": 2, "same": 1}, "Compustat": {"has": 3, "compared": 2, "same": 2}}
+    assert found == {"SEC": {"has": 4, "compared": 2, "same": 1}, "Compustat": {"has": 3, "compared": 2, "same": 2}, "day": year.isoformat()}
 
 
 def test_a_fund_list_is_compared_with_our_first_read_after_its_day():
@@ -225,7 +226,8 @@ def test_reported_eps_joins_the_reports_by_their_days():
         row("A", 1.01, 1), row("B", 2.05), row("C", 3.00, 9),                  # a day apart; five cents off; another report
         row("A", 7.00, 1, None)])                                              # Yahoo's second row of a day: the one with an estimate wins
     found = checks._read(KIND["reported_eps"])
-    assert found == {"Alpha Vantage": {"has": 3, "of": 5}, "Yahoo": {"has": 3, "of": 5, "compared": 2, "same": 1}}
+    assert found == {"Alpha Vantage": {"has": 3, "of": 5}, "Yahoo": {"has": 3, "of": 5, "compared": 2, "same": 1},
+                     "day": day.isoformat()}
 
 
 def test_past_report_days_are_judged_by_the_filing_and_only_where_there_is_one():
@@ -279,10 +281,11 @@ def test_statements_leave_a_banks_revenue_and_a_foreign_filer_out():
            [[cik["A"], "sec/filings", "USD"], [cik["D"], "sec/filings", "USD"], [cik["D"], "sec/filings", "CAD"]])
     served("fundamentals", REVENUE, "fundamental_fact",
            [[cik[c], field, "quarterly", ends, value, False, TODAY] for c in "ABCD" for field, value in (("revenue", 100e6), ("net_income", 10e6))])
-    parquet(f"wrds/fundq/snapshot={TODAY}/fundq.parquet", "gvkey TEXT, datadate DATE, revtq DOUBLE, niq DOUBLE",
+    snap = TODAY - timedelta(days=20)                                                               # Compustat stopped: the day says it
+    parquet(f"wrds/fundq/snapshot={snap}/fundq.parquet", "gvkey TEXT, datadate DATE, revtq DOUBLE, niq DOUBLE",
             [["A", ends, 100.4, 11.0], ["B", ends, 50.0, 10.0], ["C", ends, 100.0, 10.0], ["D", ends, 137.0, 13.7]])
     found = checks._read(KIND["fundamentals"])
-    assert found == {"SEC": {"has": 4}, "Compustat": {"has": 2, "compared": 3, "same": 2}}
+    assert found == {"SEC": {"has": 4}, "Compustat": {"has": 2, "compared": 3, "same": 2}, "day": snap.isoformat()}
 
 
 def test_exchange_rates_are_compared_day_by_day():
@@ -399,6 +402,20 @@ def test_an_agree_that_a_run_could_not_repeat_is_not_said_again(monkeypatch, bus
     monkeypatch.setattr(board_fetch, "_wait_idle", lambda *_: ["job lock rcdata_build"])
     checks.main([])                                                               # a skipped run after it wipes no failure
     assert (kind("float")["state"], kind("float")["why"]) == (state, row["why"])
+
+
+def test_a_dashboard_that_does_not_answer_is_not_a_busy_store(monkeypatch):
+    only(monkeypatch, "float", lambda _: {"TradingView": {"has": 50, "of": 50}, "Yahoo": {"has": 50, "of": 50, "compared": 50, "same": 50}})
+    monkeypatch.setattr(checks, "_read", lambda k: k.read(None))
+    checks.main([])
+    monkeypatch.setattr(board_fetch, "_wait_idle", lambda *_: ["job lock rcdata_build"])
+    checks.main([])
+
+    def down(*_):
+        raise httpx.ConnectError("refused")
+    monkeypatch.setattr(board_fetch, "_wait_idle", down)
+    assert checks.main([]) == checks.EXIT_NOT_RUN
+    assert (kind("float")["state"], kind("float")["why"]) == ("not tested", "not run: the dashboard did not answer")
 
 
 def test_print_stores_nothing_and_the_output_has_no_ticker(monkeypatch, capsys):

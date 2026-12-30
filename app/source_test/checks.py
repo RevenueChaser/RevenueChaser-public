@@ -35,6 +35,7 @@ LEAST = 30                     # fewer compared rows are not judged
 LEAD = 5.0                     # points a source must be ahead of the first one to be called closer: one row of 65 is 1.5
 EXIT_FAILED, EXIT_NOT_RUN = 1, 3
 NOT_RUN = "not run: the store was busy"
+NO_ANSWER = "not run: the dashboard did not answer"
 
 
 class Source(NamedTuple):
@@ -81,6 +82,11 @@ def _newest(folder: str, key: str = "date") -> str:
 
 def _snapshot(table: str) -> str:
     return _newest(f"wrds/{table}", "snapshot")
+
+
+def _snapshot_day(table: str) -> str:
+    """The day of the snapshot ``_snapshot`` reads."""
+    return _snapshot(table).split("snapshot=")[1][:10]
 
 
 def _day(con, sql: str) -> dict:
@@ -163,7 +169,8 @@ def _reported(con) -> dict:
                 SELECT count(*), count(*) FILTER (WHERE round(abs(x - y), 6) <= 0.01) FROM (
                     SELECT av.v AS x, ya.v AS y FROM av JOIN ya ON ya.cik = av.cik AND abs(date_diff('day', av.report_date, ya.report_date)) <= 3
                     QUALIFY row_number() OVER (PARTITION BY av.cik, av.report_date
-                                               ORDER BY abs(date_diff('day', av.report_date, ya.report_date)), av.key DESC, ya.key DESC) = 1)""")}}
+                                               ORDER BY abs(date_diff('day', av.report_date, ya.report_date)), av.key DESC, ya.key DESC) = 1)""")},
+            **_day(con, "SELECT least((SELECT max(report_date) FROM av), (SELECT max(report_date) FROM ya))")}
 
 
 CALENDAR_DAYS = 28             # the releases looked back at
@@ -254,7 +261,7 @@ def _statements(con) -> dict:
                                           WHERE gvkey IS NOT NULL AND us_gaap IS NOT false) c USING (gvkey)
         WHERE q.datadate > current_date - 730
           AND c.cik NOT IN (SELECT cik FROM fundamentals.segment_revenue WHERE source = 'sec/filings' AND unit <> 'USD')""")
-    con.execute("""CREATE TEMP TABLE sec AS SELECT cik, field, period_end AS ends, value AS v FROM fundamentals.fundamental_fact
+    con.execute("""CREATE TEMP TABLE sec AS SELECT cik, field, period_end AS ends, value AS v, filed FROM fundamentals.fundamental_fact
         WHERE field IN ('revenue', 'net_income') AND period_type = 'quarterly' AND NOT preliminary AND period_end > current_date - 740
         QUALIFY row_number() OVER (PARTITION BY cik, field, period_end ORDER BY filed DESC NULLS LAST) = 1""")
     return {"SEC": {"has": _count(con, "SELECT count(DISTINCT cik) FROM sec")},
@@ -262,7 +269,8 @@ def _statements(con) -> dict:
                 WITH w AS (SELECT cik, ends, 'revenue' AS field, revenue AS v FROM cs WHERE revenue IS NOT NULL AND NOT bank
                            UNION ALL SELECT cik, ends, 'net_income', net_income FROM cs WHERE net_income IS NOT NULL)
                 SELECT count(*), count(*) FILTER (WHERE abs(sec.v - w.v) <= {rule.MONEY_TOLERANCE} * greatest(abs(sec.v), abs(w.v)))
-                FROM w JOIN sec ON sec.cik = w.cik AND sec.field = w.field AND abs(date_diff('day', sec.ends, w.ends)) <= {rule.PERIOD_DAYS}""")}}
+                FROM w JOIN sec ON sec.cik = w.cik AND sec.field = w.field AND abs(date_diff('day', sec.ends, w.ends)) <= {rule.PERIOD_DAYS}""")},
+            **_day(con, f"SELECT least(DATE '{_snapshot_day('fundq')}', (SELECT max(filed) FROM sec))")}
 
 
 def _segments(con) -> dict:
@@ -292,7 +300,8 @@ def _segments(con) -> dict:
     return {name: {"has": _count(con, f"""SELECT count(DISTINCT cik) FROM fundamentals.segment_revenue
                 WHERE axis = 'business' AND source = '{source}' AND period_end > current_date - 1100"""),
                    "compared": compared, "same": sum(s == source for s, _ in whole)}
-            for name, source in (("SEC", "sec/filings"), ("Compustat", "wrds/segments"))}
+            for name, source in (("SEC", "sec/filings"), ("Compustat", "wrds/segments"))} | _day(con, """
+        SELECT min(day) FROM (SELECT max(document_date) AS day FROM line GROUP BY source)""")
 
 
 def _fx(con) -> dict:
@@ -503,17 +512,19 @@ def main(argv: list[str] | None = None) -> int:
     from revenuechaser.rcdata import ops
     from revenuechaser.scripts import board_fetch
     started = time.monotonic()
+    skipped = NOT_RUN
     print(json.dumps({"status": "waiting", "for": "an idle dashboard", "at_most_minutes": WAIT_S // 60}), flush=True)
     try:
         busy = "; ".join(board_fetch._wait_idle(started + WAIT_S))
     except (httpx.HTTPError, ValueError) as exc:
-        busy = f"the dashboard does not answer: {type(exc).__name__}"
+        busy, skipped = f"the dashboard does not answer: {type(exc).__name__}", NO_ANSWER
     states, day, after, failed = _states(), datetime.now(AMS).date().isoformat(), {}, False
     for kind in KINDS:
         before = states.get(kind.key, {})
         if busy := busy or _building():
             # an earlier failure stands until a run judges the kind; the reason can name a folder: printed only
-            after[kind.key] = {**before, "why": before.get("why") or NOT_RUN}
+            old = before.get("why")
+            after[kind.key] = {**before, "why": skipped if old in (None, NOT_RUN) else old}
             continue
         try:
             after[kind.key] = judged(_read(kind), day)
