@@ -58,7 +58,8 @@ def test_no_gross_profit_from_a_recast_revenue_and_the_cost_of_before():
     recast = ("2016-11-09", "8-K", "FY")
     revenue = [*(_f(s, v, day) for s, v, day in zip(spans, (4985.0, 5522.0, 5696.0), filed)),
                _f(spans[3], 5235.0, "2015-02-27", "10-K", "FY"), _f(year, 21438.0, "2015-02-27", "10-K", "FY"),
-               *(_f(s, v, *recast) for s, v in zip(spans, (4679.0, 5136.0, 5317.0, 4869.0))), _f(year, 20001.0, *recast)]
+               *(_f(s, v, *recast) for s, v in zip(spans, (4679.0, 5136.0, 5317.0, 4869.0))),
+               _f(year, 20001.0, *recast)]
     cost = [*(_f(s, v, day) for s, v, day in zip(spans, (3703.0, 4095.0, 4405.0), filed)),
             _f(nine, 12203.0, "2014-11-07", fp="Q3"), _f(year, 19504.0, "2015-02-27", "10-K", "FY"),
             _f(year, 18494.0, *recast)]
