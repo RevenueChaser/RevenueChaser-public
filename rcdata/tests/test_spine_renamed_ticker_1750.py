@@ -112,6 +112,24 @@ def test_a_stock_the_daily_file_has_over_the_counter_is_tier_c_under_its_own_tic
     assert (_sec("UPLS")["gvkey"], _sec("UPLS")["tier"]) == ("050052", "C")
 
 
+def test_a_linked_stock_the_daily_file_has_over_the_counter_under_an_unlisted_ticker_is_tier_c(built, monkeypatch):
+    """#3320 (BRAG trades as BRGGF): the SEC file and the name file still have it on Nasdaq under its old ticker. Not
+    LONG, whose last day over the counter is weeks before the file's newest, nor MOVD, on an exchange under its new one."""
+    _with(monkeypatch,
+          [[4000071, "BRAGGING CORP", "BRGO", "Nasdaq"], [4000072, "LONGAGO CORP", "LONG", "Nasdaq"],
+           [4000073, "MOVED CORP", "MOVD", "Nasdaq"]],
+          [_co("050071", "BRAGGING", "0004000071"), _co("050072", "LONGAGO", "0004000072"),
+           _co("050073", "MOVED", "0004000073")],
+          [_security("050071", "BRGO", "75500X231"), _security("050072", "LONG", "75500X232"),
+           _security("050073", "MOVD", "75500X233")])
+    put_secd(series("050071", "01", "BRGGF", 3, 1e6, last=date(2026, 11, 20), exchg=19)
+             + series("050072", "01", "LONGF", 3, 1e6, last=date(2026, 11, 1), exchg=19)
+             + series("050073", "01", "MOVN", 3, 1e6, last=date(2026, 11, 20), exchg=14))
+    _wrds_snapshot(ARMED_DAY)
+    assert [(_sec(t)["gvkey"], _sec(t)["tier"]) for t in ("BRGO", "LONG", "MOVD")] == [
+        ("050071", "C"), ("050072", "A"), ("050073", "A")]
+
+
 def test_a_stock_that_fell_over_the_counter_under_a_new_ticker_keeps_its_link_as_tier_c(built, monkeypatch):
     """#2944 (CSTE is CSTEQ, LVWR is LVWRQ): the SEC file still lists only the old ticker. Not linked: a line that is
     inactive (BTA), one still on an exchange beside another (TWOL), two over the counter (TWOC), an old ticker whose new
