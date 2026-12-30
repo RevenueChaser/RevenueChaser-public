@@ -179,7 +179,7 @@ _FAMILY = re.compile(r"\band (?:its|their|other)? ?(?:affiliate|subsidiar|relate
 _FIGURE = re.compile(r"\d+(?:[.,]\d+)?")
 
 
-_MANY_CUSTOMERS = re.compile(r"\b(?:customers|clients)\b|\b(?:top|largest)\b.*\b(?:partners|distributors|wholesalers|retailers)\b", re.I)
+_MANY_CUSTOMERS = re.compile(r"^(?!one of\b).*\b(?:customers|clients)\b|^(?!one of\b).*\b(?:top|largest)\b.*\b(?:partners|distributors|wholesalers|retailers)\b", re.I)
 
 
 def _one_family(party: str) -> bool:

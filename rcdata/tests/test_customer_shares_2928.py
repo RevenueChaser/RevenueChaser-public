@@ -66,7 +66,7 @@ def test_a_customer_with_its_own_companies_is_one_and_two_customers_with_theirs_
     one = ["Acme Inc. and its affiliated entities", "Acme (and its subsidiaries)", "Acme and its subsidiaries and affiliates",
            "unnamed 1 and its subsidiaries", "Acme.com, Inc., and its affiliates",
            "Acme, Inc. and its affiliates, including Acme Club and Acme.com", "Acme, L.L.C. and its affiliates",
-           "our largest customer and its affiliates"]
+           "our largest customer and its affiliates", "one of our largest customers and its affiliates"]
     more = ["Acme (and its subsidiaries) and Bolt (and its subsidiaries)", "Acme (and its subsidiaries), Bolt (and its subsidiaries)",
             "Acme and Bolt and their subsidiaries", "top five customers and their affiliates",
             "our top five channel partners and their affiliates", "five largest partners and their affiliates",
