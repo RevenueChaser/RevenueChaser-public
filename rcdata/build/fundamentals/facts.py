@@ -76,7 +76,7 @@ from collections import Counter
 from datetime import date
 
 from ....core.providers import sec_edgar
-from . import hyperinflation, partial_cost, wrong_unit
+from . import bank_revenue, hyperinflation, partial_cost, wrong_unit
 
 ANNUAL, QUARTERLY = "annual", "quarterly"
 # The filer's own year-to-date fact of a quarter (avo 11 Dec 2026, CRMD): served only where the quarters of that year
@@ -1971,7 +1971,7 @@ def _off(year_end: str, day: str) -> bool:
     return abs(_gap(year_end, day)) > sec_edgar._SAME_YEAR_DAYS
 
 
-def _old_standard(facts: dict, cik: str, fx: dict | None, ifrs: bool, rows: list[dict]) -> list[dict]:
+def _old_standard(facts: dict, cik: str, fx: dict | None, ifrs: bool, rows: list[dict], sic: str | None) -> list[dict]:
     """The rows of the periods the company reported under the standard it left, each with a period type that says so
     (#3141): those in no year the served ``rows`` tell a profit or revenue of, up to the newest such year. A company can
     change twice, so they can stand between two served years too. A period without one of ``STATEMENT_LINES`` is a stray
@@ -1987,14 +1987,14 @@ def _old_standard(facts: dict, cik: str, fx: dict | None, ifrs: bool, rows: list
     def told(day) -> bool:
         return day > newest or any((day - start).days > sec_edgar._SAME_YEAR_DAYS
                                    and (day - end).days <= sec_edgar._SAME_YEAR_DAYS for start, end in years)
-    old = fact_rows({**facts, "facts": {t: b for t, b in branches.items() if t != now}}, cik, fx)[0]
+    old = fact_rows({**facts, "facts": {t: b for t, b in branches.items() if t != now}}, cik, fx, sic)[0]
     named = {ANNUAL: OLD_ANNUAL, QUARTERLY: OLD_QUARTERLY}
     old = [r for r in old if r["period_type"] in named and not told(r["period_end"])]
     whole = {(r["period_type"], r["period_end"]) for r in old if r["field"] in STATEMENT_LINES}
     return [{**r, "period_type": named[r["period_type"]]} for r in old if (r["period_type"], r["period_end"]) in whole]
 
 
-def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict], dict, dict]:
+def fact_rows(facts: dict, cik: str, fx: dict | None = None, sic: str | None = None) -> tuple[list[dict], dict, dict]:
     """``(rows, company, counts)`` of one company's ``companyfacts`` answer (no stamps: the caller adds them).
 
     ``company``: ``entity_name``, ``is_us``, ``non_usd_units`` (the currencies a money concept was tagged in instead
@@ -2019,6 +2019,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     # converted here, after ``as_gaap``, whose output is already in USD (``reporting_currency`` then says None).
     facts = gaap_in_usd(facts, fx)
     facts = _right_misdated_quarters(_date_the_year(wrong_unit.right_units(facts)))
+    facts = bank_revenue.with_revenue(facts, sec_edgar.CONCEPTS["revenue"][0], sic)
     for served, other in PROVEN_PAIRS:
         facts = _whole_revenue(facts, served, other)
     for part, whole in PART_PAIRS:
@@ -2061,4 +2062,4 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
             r.update(derived=True, first_value=None, first_accn=None, first_filed=None)      # #3120: no filing gave it
     company = {"cik": cik, "entity_name": facts.get("entityName"), "is_us": is_us,
                "non_usd_units": ",".join(sorted(non_usd)) or None, "us_gaap": us_gaap}
-    return rows + _old_standard(as_filed, cik, fx, ifrs, rows), company, counts
+    return rows + _old_standard(as_filed, cik, fx, ifrs, rows, sic), company, counts
