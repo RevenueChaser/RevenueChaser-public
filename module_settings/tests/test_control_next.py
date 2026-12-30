@@ -2,7 +2,9 @@
 a dataset, by the same rules as ``rcdata.build.due.is_due``, in Amsterdam time with New York in brackets."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
+
+import pytest
 
 from revenuechaser.module_settings import control
 from revenuechaser.module_settings.tests.test_control_view import NOW, _build
@@ -39,8 +41,28 @@ def test_a_dataset_that_starts_by_hand_waits_for_its_first_fetch():
 
 def test_a_dataset_whose_day_starts_in_the_new_york_evening_runs_on_the_night_pass():
     """The SEC reads' check (avo, 16 Nov 2026): the day starts at 19:00 New York, so the pass is 01:xx Amsterdam."""
-    from datetime import time
     assert words(ok(next_check_due="2026-11-13"), starts=time(19, 0)) == "Sat 14 Nov, 01:07 (19:07 New York)"
+
+
+@pytest.mark.parametrize("session, starts", [
+    (date(2026, 12, 9), "Fri 11 Dec, 12:07 (06:07 New York)"),       # a weekday: Thursday's session, asked on Friday
+    (date(2026, 12, 11), "Tue 15 Dec, 12:07 (06:07 New York)"),      # a Friday
+    (date(2026, 11, 25), "Sat 28 Nov, 12:07 (06:07 New York)"),      # the day before a holiday
+    (date(2026, 10, 29), "Sat 31 Oct, 11:07 (06:07 New York)")])     # five hours apart
+def test_option_trades_run_when_the_day_after_the_session_may_be_asked(monkeypatch, session, starts):
+    """#3316: the page named midnight of the next session, a day and six hours before ``due.is_due`` says yes."""
+    from revenuechaser.core import calendar
+    from revenuechaser.rcdata import ops
+    from revenuechaser.rcdata.build import base, due
+    from revenuechaser.rcdata.build.options.thetadata_option_trades import DATASET
+    check = ok(next_check_due=base.next_due(session), checked_on=(session + timedelta(days=1)).isoformat(), run_id=None)
+    monkeypatch.setattr(ops, "latest_check", lambda name: check)
+    monkeypatch.setattr(ops, "ever_built", lambda name: True)
+    done = datetime.combine(session + timedelta(days=1), time(12, 7), tzinfo=timezone.utc)
+    says = words(check, control.as_of_kind(DATASET), now=done, starts=DATASET.due_from_ny)
+    passes = (done + timedelta(hours=h) for h in range(24 * 7))
+    first = next(at for at in passes if monkeypatch.setattr(calendar, "_now", lambda: at) or due.is_due(DATASET)[0])
+    assert says == control._pass_words(first) == starts
 
 
 def test_an_hourly_dataset_runs_on_every_pass():
