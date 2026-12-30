@@ -194,17 +194,20 @@ import com.revenuechaser.v2.repo.TickerName
 import com.revenuechaser.v2.repo.Lookup
 import com.revenuechaser.v2.repo.LookupFile
 import com.revenuechaser.v2.repo.LookupTable
+import com.revenuechaser.v2.repo.RunRow
 import com.revenuechaser.v2.repo.parseQueue
 import com.revenuechaser.v2.ui.settings.CalendarGrid
 import com.revenuechaser.v2.ui.settings.ControlParts
 import com.revenuechaser.v2.ui.settings.FETCH_HELP
 import com.revenuechaser.v2.ui.settings.FileParts
 import com.revenuechaser.v2.ui.settings.BuildQueueRows
+import com.revenuechaser.v2.ui.settings.KVLine
 import com.revenuechaser.v2.ui.settings.LookupAnswer
 import com.revenuechaser.v2.ui.settings.LookupForm
 import com.revenuechaser.v2.ui.settings.PartAge
 import com.revenuechaser.v2.ui.settings.PartPresses
 import com.revenuechaser.v2.ui.settings.ReadLine
+import com.revenuechaser.v2.ui.settings.RunItem
 import com.revenuechaser.v2.ui.settings.Sample
 import com.revenuechaser.v2.ui.settings.seenIn
 import com.revenuechaser.v2.ui.JobSaid
@@ -488,7 +491,7 @@ class ScreenShotsTest {
     @Test fun agThresholds() {
         val ui = ScreenerUiState(AG_KIT.rules.start()).apply { thresholds = mapOf("gross_margin" to 0.75, "fcf" to 0.0, "tier" to 4.0) }
         shot { BoardScreen("module_asymmetric_growth", Snapshot(agBody, null), ag, agHead, null, now, false, {}, ui = ui) }
-        compose.onNodeWithText("Thresholds (adjustable on the go)").performClick()
+        compose.onNodeWithText("Thresholds").performClick()
         capture()
     }
 
@@ -922,7 +925,7 @@ class ScreenShotsTest {
 
     @Test fun oipdExpiry() {
         oipdShot { expiry = "2027-03-20" }
-        scrollTo("P(S < X)")
+        scrollTo("Chance of ending below")
         capture()
     }
 
@@ -1199,7 +1202,7 @@ class ScreenShotsTest {
 
     @Test fun spxWeekMap() {
         spxShot()
-        scrollTo("Trade structures (2026-08-21)")
+        scrollTo("Trade structures (21 Aug 2026)")
         capture()
     }
 
@@ -1265,7 +1268,7 @@ class ScreenShotsTest {
 
     @Test fun spxOlderDayFailed() {
         shot { SpxGammaScreen(spxFresh, spxAnswer("uw"), SpxPicked("2026-08-12", spxAnswer("later").page, reading = false, failed = "HTTP 503"), spxDays(), null, coNow) }
-        compose.onNodeWithText("2026-08-12 could not be read (HTTP 503). 2026-08-13 stays open.").assertExists()
+        compose.onNodeWithText("12 Aug 2026 could not be read (HTTP 503). 13 Aug 2026 stays open.").assertExists()
         capture()
     }
 
@@ -1344,7 +1347,7 @@ class ScreenShotsTest {
 
     @Test fun earningsScan() {
         earnShot()
-        compose.onAllNodesWithText("trade by 12/23")[0].assertExists()
+        compose.onAllNodesWithText("trade by 23 Dec")[0].assertExists()
         capture()
     }
 
@@ -1454,7 +1457,7 @@ class ScreenShotsTest {
     /** A press on a chart says the figures of that strike. */
     @Test fun vixPressedStrike() {
         vixShot()
-        compose.onNodeWithText("Dec 30 · 12d").performClick()
+        compose.onNodeWithText("30 Dec · 12d").performClick()
         compose.onNodeWithContentDescription("Open interest by strike", substring = true).performTouchInput { click(percentOffset(0.12f, 0.5f)) }
         // The second of twelve strikes; the puts below the line are said without a sign.
         listOf("Strike 15", "Calls: 2,600", "Puts: 2,300").forEach { compose.onNodeWithText(it).assertExists() }
@@ -1463,7 +1466,7 @@ class ScreenShotsTest {
 
     @Test fun vixNewExpiry() {
         vixShot()
-        compose.onNodeWithText("Jan 6 · 19d").performClick()
+        compose.onNodeWithText("6 Jan · 19d").performClick()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("New expiry: no prior session to compare."))
         capture()
     }
@@ -1605,12 +1608,12 @@ class ScreenShotsTest {
     }
 
     @Test fun sec13fGroup() {
-        f13Tab(F13Place("Investors", group = true), "TOP HOLDINGS: VALUE")
+        f13Tab(F13Place("Investors", group = true), "Top holdings: Value")
         capture()
     }
 
     @Test fun sec13fGroupFlow() {
-        f13Tab(F13Place("Investors", group = true), "NET ($)")
+        f13Tab(F13Place("Investors", group = true), "Net ($)")
         capture()
     }
 
@@ -1643,13 +1646,13 @@ class ScreenShotsTest {
 
     @Test fun sec13fDetailBreaks() {
         shot { F13Sheet("CASK") }
-        compose.onNodeWithText("5% OWNERS (13D / 13G)").performScrollTo()
+        compose.onNodeWithText("5% owners (13D / 13G)").performScrollTo()
         capture()
     }
 
     @Test fun sec13fDetailOptions() {
         shot { F13Sheet("CASK") }
-        compose.onNodeWithText("CONVERTIBLE NOTES HELD").performScrollTo()
+        compose.onNodeWithText("Convertible notes held").performScrollTo()
         capture()
     }
 
@@ -1893,7 +1896,7 @@ class ScreenShotsTest {
             """{"ok":true,"tab":"financials","values":{"NASDAQ:ALDR":{"rev":2400000000,"eps":4.13,"pe":25.04,"fb":"TTM to 2026-09-30; EPS is before preferred dividends"},"NYSE:CASK":{"rev":310000000,"eps":1.2,"pe":16.75,"fb":"FY2025"}}}""",
         )
         compose.onNodeWithText("Alder Systems").performClick()
-        compose.onNodeWithText("Revenue and EPS: TTM to 2026-09-30; EPS is before preferred dividends").assertExists()
+        compose.onNodeWithText("Revenue and EPS: TTM to 30 Sep 2026; EPS is before preferred dividends").assertExists()
         capture()
     }
 
@@ -2031,9 +2034,21 @@ class ScreenShotsTest {
         capture()
         compose.onNodeWithText(failed).assertHeightIsAtLeast(30.dp)
         compose.onNodeWithText("12431 rows").assertExists()
-        compose.onNodeWithText("1999-12-17 → 2026-12-24").assertExists()
-        compose.onNodeWithText("2026-12-17 → 2026-12-24 · days of the notice, not of the split").assertExists()
+        compose.onNodeWithText("17 Dec 1999 → 24 Dec 2026").assertExists()
+        compose.onNodeWithText("17 Dec 2026 → 24 Dec 2026 · days of the notice, not of the split").assertExists()
         compose.onNodeWithText("no date kept").assertExists()
+    }
+
+    /** #3244: a long name breaks after its underscore or its slash, and is never cut. */
+    @Test fun settingsLongNames() {
+        val run = RunRow("r1", "", "fetch", "alphavantage/earnings_transcripts", null, "nightly", "done", 1_798_400_000.0, null, 84.2, null, null, emptyList(), null, null)
+        part {
+            KVLine("etf_holdings_nport_history", "48213 rows", "2019-09-30 → 2026-09-30")
+            RunItem(run, open = false) {}
+            RunItem(run.copy(runId = "r2", dataset = "alphavantage/earnings_calls", status = "failed"), open = true) {}
+        }
+        capture()
+        compose.onNodeWithText("alphavantage/\u200Bearnings_\u200Btranscripts").assertExists()
     }
 
     /** #3069: names are offered again after a lookup, also after one that found nothing. */
@@ -2179,12 +2194,12 @@ class ScreenShotsTest {
         val t = Instant.parse("2026-12-24T09:02:05Z").toEpochMilli()
         shot {
             Column {
-                JobStrip(listOf(job("q", "queued"), job("a", "running", phase = "scoring")), JobSaid(false, "module_news: run failed: the store is locked"), JobSaid(true, "Last timed run: 24 Dec, 12:33 · did not run: no bars for today"), { t }, { cancelled += it.id }, {})
-                RcStatusLine("Door · checked 4 s ago · Data: 2026-12-23 · Last run: 24 Dec, 03:12")
+                JobStrip(listOf(job("q", "queued"), job("a", "running", phase = "scoring")), JobSaid(false, "News: run failed: the store is locked"), JobSaid(true, "Last timed run: 24 Dec, 12:33 · did not run: no bars for today"), { t }, { cancelled += it.id }, {})
+                RcStatusLine("Door · checked 4 s ago · Data: 23 Dec · Last run: 24 Dec, 03:12")
                 RcBottomBar(BAR_GROUPS, "module_leaps", {}, jobs = listOf(job("a", "running")))
             }
         }
-        compose.onNodeWithText("Running module_leaps · scoring · 2m 5s · +1 more").assertExists()
+        compose.onNodeWithText("Running LEAPS · scoring · 2m 5s · +1 more").assertExists()
         compose.onNodeWithContentDescription("running…").assertExists()
         capture()
         compose.onNodeWithText("Cancel").performClick()

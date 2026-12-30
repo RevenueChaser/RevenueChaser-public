@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -94,7 +93,7 @@ fun CompanyScreen(
     Column(Modifier.fillMaxSize().background(c.bg)) {
         Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             RcButton("‹ Back", asks.back)
-            Text("Ticker · ${page.ticker}", color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text("Ticker · ${page.ticker}", color = c.bright, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             if (d != null && !d.unknown) Text("${d.holding} of ${d.cards.size} boards", color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             else Spacer(Modifier.weight(1f))
             RcButton(if (page.reading) "Reading…" else "Refresh", asks.refresh, enabled = !page.reading)
@@ -211,7 +210,7 @@ private fun Card(name: String, scope: String?, onOpen: (() -> Unit)?, foot: @Com
     val c = LocalRc.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
-            Text(name, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            RcTitle(name)
             scope?.let { CoQuiet(it) }
         }
         onOpen?.let { RcButton("Open", it) }
