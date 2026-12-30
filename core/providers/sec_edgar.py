@@ -1340,9 +1340,10 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
                 amended.add(rank[2])
     # The 8-K's year can be the filer's own all the same, less a business it sold (Kratos' of 2017): the quarter by it is
     # the second choice, taken where only that fits the other lines (``_add_up``).
-    set_aside: dict[tuple[str, str], float] = {}
+    set_aside: dict[tuple[str, str], tuple[float, str]] = {}
     for span, year in _own_years(states).items():
-        set_aside[span] = latest[span][1]
+        # The day of the first report after the annual one: a second 8-K can repeat the recast year.
+        set_aside[span] = latest[span][1], min(state[0][1] for state in states[span] if state[0] > year[0])
         latest[span] = (*year[:2], latest[span][2])
         states[span] = [state for state in states[span] if state[0] <= year[0]]
     for span, own in _under_other_dates(latest, states, closes).items():
@@ -1506,12 +1507,12 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
             cand = {"start": (_date.fromisoformat(a["end"]) + timedelta(days=1)).isoformat(),
                     "end": b["end"], "val": one_basis[0] - one_basis[1] if one_basis else b["val"] - a["val"],
                     "filed": later["filed"], "accn": later["accn"], "derived": True, "q": False,
-                    "newest": (b["val"] if aside is None else aside) - a["val"],
+                    "newest": (b["val"] if aside is None else aside[0]) - a["val"],
                     "other": other[0] - other[1] if other else None,
                     "as_of": min(as_long[-1][0], as_short[-1][0]) if one_basis
                     else None if aside is None else min(a["filed"], b["filed"]),
                     "restated": _changed_on(as_long, one_basis[0]) or _changed_on(as_short, one_basis[1])
-                    if one_basis else None}
+                    if one_basis else aside and aside[1]}
             if hi == 12:
                 cand["repeated_in"] = set.intersection(*(f["repeated_in"] for f in three)) if three else set()
                 if by:
