@@ -27,8 +27,8 @@ function text(body: TableBody, id: string, key: string): string {
 }
 
 describe('v1 formatters', () => {
-  it('usd: B with two decimals, M and K with one, whole dollars below, no T', () => {
-    expect(usd(4.43e12)).toBe('$4430.00B');
+  it('usd: T and B with two decimals, M and K with one, whole dollars below', () => {
+    expect([usd(4.43e12), usd(9.9999e11), usd(-1.2e12, '€')]).toEqual(['$4.43T', '$999.99B', '-€1.20T']);
     expect(usd(8.31e10)).toBe('$83.10B');
     expect(usd(-2.5e6)).toBe('-$2.5M');
     expect(usd(1234)).toBe('$1.2K');
@@ -41,7 +41,7 @@ describe('v1 formatters', () => {
   });
 
   it('newerQuarter: names a quarter filed after the period the card read', () => {
-    expect(newerQuarter({ anchor_period_end: '2025-12-31', latest_quarter_end: '2026-09-30' })).toBe('newer 10-Q Q3/2026');
+    expect(newerQuarter({ anchor_period_end: '2025-12-31', latest_quarter_end: '2026-09-30' })).toBe('Newer 10-Q Q3/2026');
     expect(newerQuarter({ quality_period_end: '2026-09-30', latest_quarter_end: '2026-09-30' })).toBeNull();
     expect(newerQuarter({ anchor_period_end: '2025-12-31' })).toBeNull();
     expect(latestQuarterLine({ latest_quarter_end: '2026-09-30' })).toBe('Newest 10-Q: Q3/2026, ended 2026-09-30');
@@ -87,7 +87,7 @@ describe('rows from the layout and data', () => {
     expect(row(MAIN, 'NVDA').cells.name).toBe('NVIDIA Corp');
     expect(text(MAIN, 'NVDA', 'rev_growth_ttm')).toBe('114.2%');
     expect(text(MAIN, 'NVDA', 'fcf_margin')).toBe('46.8%');
-    expect(text(MAIN, 'NVDA', 'market_cap')).toBe('$4430.00B');
+    expect(text(MAIN, 'NVDA', 'market_cap')).toBe('$4.43T');
     expect(text(MAIN, 'AAPL', 'roic')).toBe('56.2%');
     expect(text(MAIN, 'COST', 'market_cap')).toBe('$400.00B');
     expect(text(MAIN, 'AAPL', 'quality_score')).toBe('3/3');
@@ -182,17 +182,17 @@ describe('sort', () => {
 });
 
 describe('W10 gate chips and W16 Turnaround marks (as Android draws them)', () => {
-  it('a gate column is a chip: the label and score, toned pass pos, fail neg, unknown amber', () => {
-    expect(gateChip(col(MAIN, 'ro40'), row(MAIN, 'NVDA'))).toEqual({ label: 'Ro40 161.0', tone: 'pos' });
-    expect(gateChip(col(MAIN, 'momentum_score'), row(MAIN, 'ADBE'))).toEqual({ label: 'M 0/3', tone: 'neg' });
-    expect(gateChip(col(MAIN, 'ro40'), row(MAIN, 'SNOW'))).toEqual({ label: 'Ro40 N/A', tone: 'amber' });
+  it('a gate column is a chip: the score, toned pass pos, fail neg, unknown amber', () => {
+    expect(gateChip(col(MAIN, 'ro40'), row(MAIN, 'NVDA'))).toEqual({ label: '161.0', tone: 'pos' });
+    expect(gateChip(col(MAIN, 'momentum_score'), row(MAIN, 'ADBE'))).toEqual({ label: '0/3', tone: 'neg' });
+    expect(gateChip(col(MAIN, 'ro40'), row(MAIN, 'SNOW'))).toEqual({ label: '—', tone: 'amber' });
     expect(gateChip(col(MAIN, 'roic'), row(MAIN, 'NVDA'))).toBeNull();
   });
 
   it("the Ro40 chip prints v1's gate score, not the column rounded: 39.96 is 39.9, never 40 (DF86)", () => {
     const gates = { rule_of_40: { passed: false, score: '39.9', rules: [{ passed: false }] } };
     const [r] = rowsFor(MAIN, { rows: [{ ticker: 'X', ro40: 39.96, gates }] }, NOW, FUND_DATA);
-    expect(gateChip(col(MAIN, 'ro40'), r)).toEqual({ label: 'Ro40 39.9', tone: 'neg' });
+    expect(gateChip(col(MAIN, 'ro40'), r)).toEqual({ label: '39.9', tone: 'neg' });
     expect(r.cells.ro40).toBe(39.96); // the sort keeps the number
   });
 
@@ -229,22 +229,23 @@ describe('the Flags column (FU5): v1 card badges in one cell', () => {
 
   it('puts the first badge on the cell and the rest under it, each in full in the title', () => {
     const x = cells({ distorted: true, corporate_event: event, audit });
-    expect([x.flags, x._flags]).toEqual(['DISTORTED', '8-K 4.01, 5.02 +2']);
+    // The 8-K and the audit feed both say CEO/CFO change: one badge, both in the title.
+    expect([x.flags, x._flags]).toEqual(['Distorted', 'Auditor change +2']);
     expect(String(x['title.flags']).split('\n')).toHaveLength(3);
-    expect(x['title.flags']).toContain('8-K items 4.01 · 5.02 2026-11-02');
+    expect(x['title.flags']).toContain('Auditor change (8-K 4.01) · CEO/CFO change (8-K 5.02) 2 Nov 2026');
     expect(cellTone(FLAGS_COLUMN, { id: 'X', cells: x })).toBe('amber');
   });
 
   it('a badge alone fills both lines; no badge is a missing value', () => {
-    expect([cells({ audit: audit.slice(2) }).flags, cells({ audit: audit.slice(2) })._flags]).toEqual(['CEO/CFO change', '2026-02']);
+    expect([cells({ audit: audit.slice(2) }).flags, cells({ audit: audit.slice(2) })._flags]).toEqual(['CEO/CFO change', 'Feb 2026']);
     const late = cells({ anchor_period_end: '2025-12-31', latest_quarter_end: '2026-09-30' });
-    expect([late.flags, late._flags, late._age]).toEqual(['newer 10-Q', 'Q3/2026', 'ended 11 mo ago']);
+    expect([late.flags, late._flags, late._age]).toEqual(['Newer 10-Q', 'Q3/2026', 'ended 11 mo ago']);
     expect(cells({}).flags).toBeNull();
   });
 
   it('FU5, FU6: a marked cell says why', () => {
     const x = cells({ old_period: true, distorted: true, adr: true, anchor_period_end: '2018-12-31' });
-    expect(x['title.period']).toBe('OLD YEAR: the period the rules read ended 2018-12-31: its rules are unknown');
+    expect(x['title.period']).toBe('Old year: the period the rules read ended 31 Dec 2018: its rules are unknown');
     expect(x['title.rev_growth_ttm']).toContain('manual look');
     expect(x['title._adr']).toBe("ADR: the cap is the issuer's and ignores the depositary ratio");
   });

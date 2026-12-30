@@ -33,6 +33,14 @@ import {
 
 /** How strong each band's fill is, the widest first. */
 const BAND_FILL = [18, 35];
+/** uPlot's own steps of a time axis with the day before the month (`23 Nov`, not `11/23`) and a 24-hour clock. */
+const TIME_TICKS: uPlot.Axis.Values = [
+  [365 * 86400, '{YYYY}', null, null, null, null, null, null, 1],
+  [28 * 86400, '{MMM}', '\n{YYYY}', null, null, null, null, null, 1],
+  [86400, '{D} {MMM}', '\n{YYYY}', null, null, null, null, null, 1],
+  [60, '{HH}:{mm}', '\n{D} {MMM} {YYYY}', null, '\n{D} {MMM}', null, null, null, 1],
+  [1, ':{ss}', '\n{D} {MMM} {HH}:{mm}', null, '\n{D} {MMM} {HH}:{mm}', null, '\n{HH}:{mm}', null, 1],
+];
 
 /** The token's resolved value, because a canvas takes a colour string and not a `var()`. */
 function resolved(token: string, host: Element): string {
@@ -191,7 +199,7 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
               stroke: resolved('--muted', element),
               grid: { stroke: resolved('--grid', element), width: 1 },
               ...(categories === undefined
-                ? {}
+                ? body.xKind === 'time' ? { values: TIME_TICKS } : {}
                 : {
                     // Whole indices only; uPlot thins them out when the labels would collide.
                     incrs: [1, 2, 3, 4, 5, 10, 20, 50],
@@ -346,7 +354,7 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
       <Legend entries={[...legend, ...ranges]} />
       {body.xKind === 'time' && asofMs !== null && (
         <p className="rc-chart-asof" data-rc="chart-asof">
-          As-of rule at {DAY_ONLY.test(dataAsof ?? '') ? asofText(dataAsof, Date.now()) : `${amsterdamTime(asofMs)} Amsterdam`}.
+          Data as of {DAY_ONLY.test(dataAsof ?? '') ? asofText(dataAsof, Date.now()) : `${amsterdamTime(asofMs)} Amsterdam`}.
         </p>
       )}
       <p className="rc-chart-method" data-rc="chart-method">

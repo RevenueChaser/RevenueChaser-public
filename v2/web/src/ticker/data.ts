@@ -213,7 +213,7 @@ function fundamentals(slice: unknown, nowMs: number): Drawn {
     lines: columns.map((c): Line => {
       const chip = gateChip(c, row);
       if (chip === null) return { label: c.label, value: fundText(c, row.cells[c.key]) };
-      return { label: names.get(gate[c.key]) ?? c.label, value: chip.label.slice(c.label.length + 1), tone: toned(chip.tone) };
+      return { label: names.get(gate[c.key]) ?? c.label, value: chip.label, tone: toned(chip.tone) };
     }),
     notes: [],
   };

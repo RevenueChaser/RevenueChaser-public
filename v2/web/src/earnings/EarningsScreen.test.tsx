@@ -393,6 +393,7 @@ it.each(['empty', 'bare', 'none', 'old'] as const)('%s: says what there is and w
   open('', answer);
   await waitFor(() => expect(notices()).toContain(answer.message));
   expect(notices()).toContain(answer.hint);
+  if (state === 'empty') expect(part('panel-footer').textContent).toMatch(/Generated .*2026,? 11:35 UTC|Generated 2026-12-24 11:35 UTC/);
   expect(screen.queryByRole('table', { name: 'Companies that report, by tier' })).toBeNull();
   if (state === 'bare') expect(part('earnings-gates')).toBeTruthy();
 });

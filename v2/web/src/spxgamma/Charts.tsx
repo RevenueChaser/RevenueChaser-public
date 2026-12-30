@@ -5,6 +5,7 @@ import { useRef } from 'react';
 import { Legend } from '../components';
 import { useWidth } from '../components/width';
 import { spread, type Mark, type MapChart, type WeekChart } from './data';
+import { plainDays } from '../format/format';
 
 const TOKEN: Record<Mark, string> = { '': '--muted', pos: '--pos', neg: '--neg', amber: '--amber', spot: '--data-1', flip: '--data-2' };
 export const token = (tone: Mark) => TOKEN[tone];
@@ -88,11 +89,11 @@ export function LevelMap({ c }: { c: MapChart }) {
             <text x={x0 - 6} y={y(v) + 4} textAnchor="end">{say(v)}</text>
           </g>
         ))}
-        {c.dates.map((d, i) => i % every === 0 && <text key={d} x={x(i)} y={H - 8} textAnchor={i === 0 ? 'start' : 'middle'}>{d.slice(5)}</text>)}
+        {c.dates.map((d, i) => i % every === 0 && <text key={d} x={x(i)} y={H - 8} textAnchor={i === 0 ? 'start' : 'middle'}>{plainDays(d).slice(0, -5)}</text>)}
         <polyline points={drawn.map((p) => `${x(p.i)},${y(p.v)}`).join(' ')} fill="none" stroke={ink('spot')} strokeWidth={1.6} />
         {drawn.map((p) => (
           <circle key={p.i} cx={x(p.i)} cy={y(p.v)} r={2.5} fill={ink('spot')}>
-            <title>{`${c.dates[p.i]}: ${p.v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</title>
+            <title>{`${plainDays(c.dates[p.i])}: ${p.v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</title>
           </circle>
         ))}
         {c.levels.map((l, i) => {

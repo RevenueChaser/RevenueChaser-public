@@ -270,9 +270,20 @@ body {
   /* The toolbar's presses are 28 px, like every control (ui-design.md "Phone controls are 28 px high, everywhere"). */
   --touch: 28px;
 }
-.rc-toolbar-name { color: var(--bright); font-size: var(--fs-sm); }
+/* The board's name is the page's heading; the presses beside it step back. */
+.rc-toolbar-name { color: var(--bright); font-size: var(--fs-md); font-weight: 600; }
 .rc-toolbar-count, .rc-toolbar-scope { color: var(--muted); font-size: var(--fs-xs); }
 .rc-toolbar-spacer { flex: 1; }
+/* One line beside an open detail too: the scope is what gives way. */
+@media (min-width: 900px) {
+  .rc-toolbar { flex-wrap: nowrap; }
+  .rc-toolbar > * { flex-shrink: 0; white-space: nowrap; }
+  .rc-toolbar > .rc-toolbar-spacer { flex-shrink: 1; }
+  .rc-toolbar > .rc-toolbar-scope { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
+/* The presses' words are capitals in the code; drawn as a word they do not shout over the board's name. */
+.rc-toolbar .rc-button { background: none; font-size: var(--fs-xs); text-transform: lowercase; }
+.rc-toolbar .rc-button::first-letter { text-transform: uppercase; }
 /* The density slider in COMPACT's slot (#2187): 28 px like the presses; the step's name sits in a box as wide as
    its longest word ("Normal"), so the presses after it never move when it changes. */
 .rc-density { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--touch); }
@@ -283,7 +294,7 @@ body {
 .rc-toolbar .rc-button[aria-disabled='true']:hover { background: none; }
 /* LAYOUTS: the screen's saved views (#2187), the board overflow menu's shape; Default first, then A-Z. */
 .rc-views { position: relative; }
-.rc-views > summary { display: inline-flex; align-items: center; list-style: none; }
+.rc-views > summary { display: inline-block; line-height: calc(var(--touch) - 2px); list-style: none; }
 .rc-views > summary::-webkit-details-marker { display: none; }
 .rc-views-list {
   position: absolute;
@@ -346,7 +357,7 @@ body {
   align-self: flex-start;
 }
 .rc-rail-item { display: flex; flex-direction: column; gap: var(--sp-1); }
-.rc-rail-label { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.08em; text-transform: uppercase; }
+.rc-rail-label { color: var(--muted); font-size: var(--fs-xs); }
 .rc-rail-value { color: var(--fg); font-size: var(--fs-sm); }
 .rc-rail-value[data-tone='amber'] { color: var(--amber); }
 .rc-rail-value[data-tone='pos'] { color: var(--pos); }

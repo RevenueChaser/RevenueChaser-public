@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import type { ChartBody } from '../board/envelope';
+import { plainDays } from '../format/format';
 import { cumulativeChart, densityChart, fanChart, figures, greeks, interp, num, odds, pct, quantiles, smileChart, tabOf, titleOf, unreliable, type Answer, type Expiry } from './data';
 import sample from './oipd.sample.json';
 
@@ -52,37 +53,42 @@ describe("v1's numbers", () => {
   const EXPIRIES = d.expiries.map((e, i) => [e.date, i] as const);
   it.each(EXPIRIES)('the figures, quantiles and Greeks of %s (%i) (IP4, IP7)', (_, i) => {
     const e = d.expiries[i];
-    // v1 writes the value over its label; the text is the same three.
-    expect(text(figures(e, d.spot).map((f) => [f.value, f.label, f.line]))).toBe(words(old.kpis(e)));
+    // v1's codes (`P(S<spot)`) are words here, so the labels differ; the values are the same, in the same order,
+    // and so is the line under each but `vs spot`, which is said in words.
+    expect(figures(e, d.spot).map((f) => f.value)).toEqual([...old.kpis(e).matchAll(/class="v [^>]*>([^<]*)</g)].map((m) => words(m[1])));
+    expect(figures(e, d.spot).map((f) => f.line.replace('from the share price', 'vs spot'))).toEqual([...old.kpis(e).matchAll(/font-weight:400">([^<]*)</g)].map((m) => words(m[1])));
     const note = unreliable(e);
     expect(text([...quantiles(e), ...(note === null ? [] : [[note]])])).toBe(words(old.quantTable(e)));
     expect(text(greeks(e) ?? [['No ATM Greeks.']])).toBe(words(old.greeksTable(e)));
   });
 
-  it('colours a figure as v1 does, and none of a flagged expiry but its reason', () => {
-    const tones = { acc: 'accent', pos: 'pos', neg: 'neg', neu: undefined } as const;
+  it('colours the two moves and the fit, never a chance, and none of a flagged expiry but its reason', () => {
     for (const e of d.expiries.filter((x) => !x.density_flag))
-      expect(figures(e, d.spot).map((f) => f.tone)).toEqual([...old.kpis(e).matchAll(/class="v (\w+)/g)].map((m) => tones[m[1] as keyof typeof tones]));
+      expect(figures(e, d.spot).map((f) => f.tone)).toEqual(['accent', undefined, undefined, undefined, 'pos', 'neg', undefined, 'pos']);
     expect(old.kpis(bare).match(/ muted"/g)).toHaveLength(7);
     expect(figures(bare, d.spot).map((f) => f.tone)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined, undefined, 'neg']);
   });
 
-  it('names each expiry as v1 does, and reads the odds of a typed price off the same line (IP4, IP6)', () => {
-    old.tabs();
-    expect(text(d.expiries.map((e) => [tabOf(e)]))).toBe(words(old.boxes['exp-tabs'].innerHTML));
+  /** v1's line of odds in this screen's words. */
+  const inWords = (line: string) => {
+    const bound = { '=': '', below: 'under ', above: 'over ' } as const;
+    return line.replace(/^P\(S < (.+?)\) (=|below|above) (.+?) · P\(S > .+?\) (=|below|above) (.+)$/, (_, x: string, lt: keyof typeof bound, low: string, gt: keyof typeof bound, high: string) => `Below ${x}: ${bound[lt]}${low} · above ${x}: ${bound[gt]}${high}`);
+  };
+  it('names each expiry by its day, and reads the odds of a typed price off the same line (IP4, IP6)', () => {
+    expect(tabOf({ ...d.expiries[0], date: '2026-12-31', dte: 9 })).toBe('31 Dec · 9d');
     d.expiries.forEach((e, i) => {
       for (const x of ['', 'abc', '1', '80', '103.42', '110.5', '9999']) {
         old.boxes.qx = { innerHTML: '', textContent: '', value: x === '' ? 'x' : x };
         old.selectExpiry(i);
-        expect(titleOf(e)).toBe(old.boxes['exp-title'].textContent);
-        expect(odds(e, x)).toBe(words(old.boxes.qout.innerHTML));
+        expect(titleOf(e)).toBe(plainDays(old.boxes['exp-title'].textContent));
+        expect(odds(e, x)).toBe(inWords(words(old.boxes.qout.innerHTML)));
       }
     });
     expect(interp([], [], 1)).toBe(old.interp([], [], 1));
     const e = d.expiries[0]; // a price past the curve has a bound, not a figure (#3064)
-    expect(odds(e, '1')).toMatch(/^P\(S < 1\) below [\d.]+% · P\(S > 1\) above [\d.]+%$/);
-    expect(odds(e, '9999')).toMatch(/^P\(S < 9999\) above [\d.]+% · P\(S > 9999\) below [\d.]+%$/);
-    expect(odds(e, String(e.curve.S[0]))).toContain(') = ');
+    expect(odds(e, '1')).toMatch(/^Below 1: under [\d.]+% · above 1: over [\d.]+%$/);
+    expect(odds(e, '9999')).toMatch(/^Below 9999: over [\d.]+% · above 9999: under [\d.]+%$/);
+    expect(odds(e, String(e.curve.S[0]))).not.toMatch(/under|over/);
   });
 });
 

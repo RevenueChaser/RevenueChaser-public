@@ -43,7 +43,7 @@
 .rc-er .rc-th-cell > .rc-th { padding-left: 0; padding-right: 0; }
 .rc-er :is(.rc-th-button, .rc-th-label, .rc-th[data-rc='header-cell'] > .rc-th-label) { letter-spacing: 0; text-transform: none; font-size: var(--fs-sm); font-weight: 500; }
 .rc-er .rc-th-label { width: min-content; white-space: normal; }
-.rc-er .rc-tr:not(.rc-tr-head, .rc-tr-group) { padding: var(--sp-2) 0; border-bottom: 1px solid var(--grid); }
+.rc-er .rc-tr:not(.rc-tr-head, .rc-tr-group) { padding: var(--sp-2) 0; border-bottom: 1px solid var(--grid); box-shadow: none; }
 .rc-er .rc-tr:not(.rc-tr-head):is(:last-child, :has(+ .rc-tr-group)) { border-bottom: 0; }
 .rc-er .rc-tr-group, .rc-er .rc-tr-group:hover { padding-top: var(--sp-3); background: none; }
 .rc-er .rc-td-group { padding-left: 0; }

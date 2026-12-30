@@ -2,6 +2,7 @@
  * (`module_sector_rotation/report.py` `JS`, `RRG_JS`; `heatmap.py` `PANEL_JS`) as plain functions: which funds stand on the
  * map, what a dot says, and what the stock heatmap counts, colours and calls its parts. */
 import type { ColumnSpec, Row } from '../board/envelope';
+import { plainDays } from '../format/format';
 
 export type Quadrant = 'LEADING' | 'WEAKENING' | 'LAGGING' | 'IMPROVING';
 export const QUADRANTS: readonly Quadrant[] = ['LEADING', 'IMPROVING', 'WEAKENING', 'LAGGING'];
@@ -134,7 +135,7 @@ export function trailPaths(t: Trail, d: Pick<Board, 'themes' | 'industry'>, p: P
       const stops = e.points.map((s, i) =>
         s === null
           ? null
-          : [`${labelOf(e)}`, `${weeks[i].day} (${weeks[i].label}) · ${title(s.quadrant)}`, `RS-Ratio ${s.ratio.toFixed(2)} · RS-Momentum ${s.momentum.toFixed(2)}`,
+          : [`${labelOf(e)}`, `${plainDays(weeks[i].day)} (${weeks[i].label}) · ${title(s.quadrant)}`, `RS-Ratio ${s.ratio.toFixed(2)} · RS-Momentum ${s.momentum.toFixed(2)}`,
               `RS 1W ${signed(s.rs_1w)} · 1M ${signed(s.rs_1m)} · 3M ${signed(s.rs_3m)}`],
       );
       const last = e.points.reduce((at, s, i) => (s === null ? at : i), 0);
@@ -153,7 +154,7 @@ const COLUMNS: readonly ColumnSpec[] = [
   { key: 'rs_1m', label: 'RS 1M', kind: 'number' },
   { key: 'rs_3m', label: 'RS 3M', kind: 'number' },
   { key: 'ratio', label: 'RS-Ratio', kind: 'number' },
-  { key: 'momentum', label: 'RS-Mom', kind: 'number' },
+  { key: 'momentum', label: 'RS-Momentum', kind: 'number' },
   { key: 'close', label: 'Price', kind: 'number' },
   { key: 'flow_1w', label: 'Flow 1W', kind: 'number' },
   { key: 'flow_4w', label: 'Flow 4W', kind: 'number' },
