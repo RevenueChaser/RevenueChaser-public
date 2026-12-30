@@ -7,7 +7,7 @@ through a served table that already mixes them, and gives counts only: no ticker
 
 It reads only: it asks no provider, and it does not change which source a board shows. It waits until the dashboard says that
 nothing writes a file it reads. A kind that could not be judged keeps its last result and its day and says why; an "agree" that a
-run could not repeat reads "not tested". ``app/number_check`` (#3026) is the other check: our own numbers against each other.
+run could not repeat reads "not tested", unless the run was only skipped for a busy store. ``app/number_check`` (#3026) is the other check: our own numbers against each other.
 
 The plan: claude-coordinator ``repos/revenuechaser/board_settings/plans/2026-12-29_0043_claude-a_source-test-plan.md``.
 """
