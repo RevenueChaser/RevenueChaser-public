@@ -26,8 +26,9 @@ export function WatchHelp() {
         <b>Financials</b> reads the SEC statements the fundamentals layer holds: revenue and EPS over the trailing twelve
         months where a 10-Q follows the fiscal year, the fiscal year otherwise (hover a number to see which). EPS is the
         diluted one the company files, after preferred dividends: the fiscal year&apos;s, plus this year&apos;s quarters,
-        minus the same quarters of last year. Where a quarter&apos;s is missing, or the share count has at
-        least doubled or halved since (a listing), it is net income over diluted shares, before
+        minus the same quarters of last year. Where a quarter&apos;s is missing, the share count has at
+        least doubled or halved since (a listing), or that sum is a profit on a net loss, it is net
+        income over diluted shares, before
         preferred dividends, and the hover says so. P/E is the last close over that EPS, and a loss shows —. Dividend is the cash paid per share over the last year, one-off specials
         left out, and Yield is that over the last close. Beta is the one-year one against SPY.
       </p>

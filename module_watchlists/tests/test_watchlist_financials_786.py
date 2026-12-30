@@ -158,6 +158,40 @@ def test_a_steady_share_count_a_split_or_a_mistyped_count_keeps_the_filed_eps():
     assert kept(adr), "an ADR shows no EPS"
 
 
+def _loss_year(basic_only: bool = False) -> tuple[list[dict], list[dict]]:
+    """A trailing net loss of 3 whose filed EPS add up to a profit: last year's profit quarter was filed on 16 diluted
+    shares, everything else on 10."""
+    annual, quarters = _filer()
+    for rec, income, shares in zip(annual + quarters, (-20.0, 16.0, -30.0, 2.0, 1.0), (10.0, 16.0, 10.0, 10.0, 10.0)):
+        rec.update(net_income=income, diluted_shares=shares, eps_diluted=income / shares)
+        if basic_only:
+            rec["basic_shares"] = rec.pop("diluted_shares")
+    for q, to_date in zip(quarters, (16.0, -14.0, 2.0, 3.0)):
+        q["ytd"]["net_income"]["val"] = to_date
+    return annual, quarters
+
+
+@pytest.mark.parametrize("basic_only", [False, True], ids=["PENN", "XLO: tags no diluted count"])
+def test_a_trailing_net_loss_is_never_a_profit_per_share(basic_only):
+    """#3369: -2.00 + 0.20 + 0.10 - 1.00 + 3.00 = 0.30, but net income is -20 + 3 + 14 = -3 over 10 shares."""
+    found = financials.statements(*_loss_year(basic_only))
+    assert financials.found_eps_on_today(found, [], TODAY) == pytest.approx(0.30)
+    got = financials.after_share_issue(found, [], TODAY)
+    assert financials.found_eps_on_today(got, [], TODAY) == pytest.approx(-0.30)
+    assert got["fb"] == "TTM to 2026-03-31; EPS is before preferred dividends"
+
+
+def test_a_profit_that_preferred_dividends_eat_stays_a_loss_per_share():
+    """The other way round is right as filed: 47 of net income, but the year's 40 went to the preferred holders with 10
+    more (#3369): -1.00 + 2.70 - 2.00 = -0.30."""
+    annual, quarters = _filer()
+    annual[0]["eps_diluted"] = -1.0
+    found = financials.statements(annual, quarters)
+    assert financials.found_eps_on_today(found, [], TODAY) == pytest.approx(-0.30)
+    assert found["quotient"]["eps"] == pytest.approx(4.70)
+    assert financials.after_share_issue(found, [], TODAY) is found
+
+
 def test_the_trailing_revenue_stands_without_a_trailing_eps_and_the_years_eps_beside_it():
     """#2981: a quarter without a net income (Parker-Hannifin's, December 2026) or without a share count. The
     revenue is 400 + 120 - 100 = 420 all the same; the EPS is the fiscal year's, and the row says both."""

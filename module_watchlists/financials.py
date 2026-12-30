@@ -16,8 +16,9 @@ is worked out from what this repository already holds, through the read layer on
   year, each on today's share basis (avo's choice, 27 Dec 2026; #3056). EPS does not add up exactly over quarters
   (the share count moves), so the sum is close to a filed trailing year and not equal to it.
 - **Where a filed figure is missing**, or the share count at least doubled or halved within those filings (a listing, a
-  large share issue; #3249) and the sum is far from it, EPS is net income over diluted shares: the trailing net income
-  over the newest quarter's count, or the fiscal year's own two. That is before preferred dividends, and ``fb`` says so.
+  large share issue; #3249) and the sum is far from it, or the sum is a profit on a trailing net loss (#3369), EPS is
+  net income over diluted shares: the trailing net income over the newest quarter's count, or the fiscal year's own two.
+  That is before preferred dividends, and ``fb`` says so.
   A filer that tags no diluted count (Exxon Mobil since 2013) is divided by its basic one, when that count gives the
   quarter's own diluted EPS back: a count of another share class or in another unit does not, and gives no trailing EPS.
 - **P/E** is the newest close over that EPS, with the EPS put on today's share basis by the splits after its filing.
@@ -269,14 +270,23 @@ def found_eps_on_today(found: dict, actions: list[dict], today: date) -> float |
 
 
 def after_share_issue(found: dict, actions: list[dict], today: date) -> dict:
-    """``found``, or its ``quotient`` where the filed EPS figures stand on share counts too far apart to be summed.
+    """``found``, or its ``quotient`` where the filed EPS figures stand on share counts too far apart to be summed, or
+    sum to a profit on a trailing net loss.
 
     Last year's quarters of a company that listed since stand on a few shares, so each weighs many times too much: Caris
     read 8.29 where its net income over its shares is 0.33 (#3249). The counts are compared on today's basis, so a split
-    is no issue of shares."""
+    is no issue of shares.
+
+    A smaller move can still turn the sign: a profit quarter's diluted count holds convertibles that a loss leaves out,
+    so PENN read 0.10 on a trailing net loss (#3369). The other way round stands: a profit less preferred dividends can
+    be a loss per share."""
     quotient = found.get("quotient")
     if found.get("eps") is None or not quotient:
         return found
+
+    summed, whole = found_eps_on_today(found, actions, today), found_eps_on_today(quotient, actions, today)
+    if summed > 0 > whole:
+        return quotient
 
     def count(shares: float, day: str | None) -> float:
         return shares / eps_on_today(1.0, day, actions, today)
@@ -284,7 +294,6 @@ def after_share_issue(found: dict, actions: list[dict], today: date) -> dict:
     ratios = [count(shares, day) / now for _, day, shares in found["parts"] if shares]
     if not any(r >= SHARES_MOVED or r <= 1 / SHARES_MOVED for r in ratios):
         return found
-    summed, whole = found_eps_on_today(found, actions, today), found_eps_on_today(quotient, actions, today)
     near = abs(summed - whole) <= SUM_WITHIN * abs(whole) + len(found["parts"]) * HALF_CENT
     return found if near else quotient
 
