@@ -297,18 +297,30 @@ def test_a_news_job_does_not_ask_evren_beside_the_reader(writer, notes):
     assert writer.asked == [] and _stored() == {} and "EVREN is busy with another run" in notes[0]
 
 
-def test_a_run_on_the_backup_leaves_evren_to_the_reader(writer, backup, notes, monkeypatch):
+def test_a_run_without_evren_leaves_it_to_the_reader(writer, backup, notes, monkeypatch):
+    """By the timer's word, because the turn did not come, and when neither writer is EVREN."""
     from revenuechaser.app import runners
+    from revenuechaser.core import job_lock
     seen = _locks_while_asked(backup, monkeypatch)
-    _headlines(ROWS[:1])
-    runners.run_news_sentiment(evren_busy=True)
-    assert seen == [set()]
+    reader = {"sec_reads_ask", "evren_turn"}
+    with job_lock.acquire("sec_reads_ask"), job_lock.acquire("evren_turn"):
+        _headlines(ROWS[:1])
+        runners.run_news_sentiment(evren_busy=True)
+        _headlines(ROWS[1:2])
+        runners.run_news_sentiment()
+        assert seen == [reader, reader] and writer.asked == []
+        monkeypatch.setattr(runners, "NEWS_TURN_S", 3600.0)
+        monkeypatch.setattr(llm_jobs, "pair", lambda job: ("deepseek", "deepseek-v4-flash-think"))
+        monkeypatch.setattr(llm_jobs, "backup", lambda job: None)
+        with runners._news_at_evren(sentiment_llm.JOB, False) as busy:
+            assert busy is False and {n for n, _ in job_lock.holders()} == reader
 
 
 @pytest.mark.parametrize("busy", [False, True])
 def test_the_reading_job_holds_evren_in_the_same_way(notes, monkeypatch, busy):
     from revenuechaser.app import runners
     from revenuechaser.core import job_lock
+    monkeypatch.setattr(llm_jobs, "pair", lambda job: ("evren", "evren-deepseek-v4.1-flash"))
     seen = []
     monkeypatch.setattr(runners, "_read_the_news", lambda paid, taken: seen.append((paid, taken, {n for n, _ in job_lock.holders()})))
     runners.run_news_reading(allow_paid=True, evren_busy=busy)

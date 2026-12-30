@@ -121,8 +121,8 @@ TAKES_A_TURN = frozenset(LLM_JOB)
 #: How long a job with a ready backup writer waits for that turn before it runs on the backup.
 BACKUP_WAIT_S = 60.0
 
-#: board -> the locks (by prefix) it waits for although they write no store. The Relatedness Fetch holds the ``relatedness`` lock, which ends an SEC reads round
-#: (``sec_reads.asker.busy_problem``), and that round holds ``rcdata_fetch_sec_reads`` minutes before it asks. The Earnings Radar's record waits for every lock (``""``) but a running SEC reader's, because
+#: board -> the locks (by prefix) it waits for although they write no store. The Relatedness Fetch holds the ``relatedness`` lock, which stops an SEC reads round
+#: (``sec_reads.asker.busy_problem``, ``wait_for_stores``), and that round holds ``rcdata_fetch_sec_reads`` before it asks. The Earnings Radar's record waits for every lock (``""``) but a running SEC reader's, because
 #: its route refuses beside any of those (``dashboard.run_earnings_record``) and a refused job counts as a failed one here.
 WAIT_FOR: dict[str, tuple[str, ...]] = {"relatedness": ("sec_reads_ask", "rcdata_fetch_sec_reads"), "earnings-record": ("",)}
 

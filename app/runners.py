@@ -1607,14 +1607,16 @@ NEWS_TURN_S = 120.0
 
 
 @contextmanager
-def _news_at_evren(evren_busy: bool):
+def _news_at_evren(job_id: str, evren_busy: bool):
     """EVREN for one News job, from its start to its end: yields whether EVREN is another run's, so the job may not ask it.
 
     The job holds ``evren.NEWS_LOCK`` itself. Its timer (``scripts/board_fetch.py``) holds the turn, but it may end first (its
     time is up, the dashboard did not answer, it was stopped), and a job a person starts has no timer: that one waits for the
-    turn here. ``evren_busy`` is the timer's word that it got none, so the job asks its backup and needs neither lock."""
-    if evren_busy:
-        yield True
+    turn here. A job that will not ask EVREN holds neither lock: ``evren_busy`` is the timer's word that it got no turn, and
+    EVREN may be neither of the job's writers."""
+    from revenuechaser.core import llm_jobs
+    if evren_busy or "evren" not in (llm_jobs.pair(job_id)[0], (llm_jobs.backup(job_id) or ("",))[0]):
+        yield evren_busy
         return
     with job_lock.acquire(evren.NEWS_LOCK, wait=NEWS_TURN_S) as alone:
         held = job_lock.holders()
@@ -1623,7 +1625,10 @@ def _news_at_evren(evren_busy: bool):
             yield False                          # the timer's, held for this job
             return
         with job_lock.acquire(evren.TURN_LOCK, wait=NEWS_TURN_S if alone else 0) as got:
-            yield not (alone and got)
+            if alone and got:
+                yield False
+                return
+    yield True                                   # with neither lock: the reader goes on beside the backup
 
 
 def run_news_sentiment(uw=None, evren_busy: bool = False) -> None:
@@ -1636,7 +1641,7 @@ def run_news_sentiment(uw=None, evren_busy: bool = False) -> None:
     backup writer that is ready (``scripts/board_fetch.py``).
     """
     from revenuechaser.module_news import sentiment_llm
-    with _news_at_evren(evren_busy) as busy:
+    with _news_at_evren(sentiment_llm.JOB, bool(evren_busy)) as busy:
         out = sentiment_llm.run(run_id=run_id(), evren_busy=busy)
     note = (f"News sentiment: {out['scored']} headlines labelled by {out['provider']} {out['model']}"
             f" ({out['asked']} asked, {out['unusable']} unusable)")
@@ -1662,7 +1667,8 @@ def run_news_reading(uw=None, allow_paid: bool = False, evren_busy: bool = False
     Nothing here is a failed job — an hour with no headline, a paid writer and a gate that did not
     answer are each a note, because the pass runs 24 times a day and the shell alerts every job message.
     """
-    with _news_at_evren(evren_busy) as busy:
+    from revenuechaser.module_news import reading
+    with _news_at_evren(reading.JOB, bool(evren_busy)) as busy:
         return _read_the_news(allow_paid, busy)
 
 
@@ -1670,7 +1676,7 @@ def _read_the_news(allow_paid: bool, evren_busy: bool) -> None:
     from revenuechaser.core import llm_backup
     from revenuechaser.module_news import reading
     hours = reading.pending()
-    writer = llm_backup.Writer(reading.JOB, evren_busy=bool(evren_busy))     # one for the pass: see ``reading.run``
+    writer = llm_backup.Writer(reading.JOB, evren_busy=evren_busy)     # one for the pass: see ``reading.run``
     for start, end in hours:                 # oldest first; all but the last are hours an earlier pass missed (#1969)
         late = end != hours[-1][1]
         said = "News reading" + (time.strftime(" (missed hour to %H:00 UTC)", time.gmtime(end)) if late else "")

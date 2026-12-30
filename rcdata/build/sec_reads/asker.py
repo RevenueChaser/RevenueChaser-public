@@ -67,6 +67,9 @@ RELATEDNESS_LOCK = "relatedness"
 TURN_GAP_S = 1.0
 #: How often a reader that waits for its turn, or for a store build, looks at the pause and at its slice.
 TURN_LOOK_S = 10.0
+#: How long a company that has begun waits for the turn between two requests once the slice is over: longer than a News job's own
+#: 8 minutes. After that it keeps what it has, so a News job that hangs cannot hold a run, or the builder's lock, for good.
+AGAIN_S = 10 * 60.0
 OK, PARTIAL, EMPTY, NO_TEXT = "ok", "partial", "empty", "no_text"
 #: The errors that stop the whole run: the next call cannot do better.
 #: ``BudgetSpentError`` is the paid writer's money gate (#166): nothing was sent and the next call cannot
@@ -171,12 +174,16 @@ def wait_for_stores(ctx: base.RunContext, until: float) -> bool:
     return True
 
 
+class _TurnLost(Exception):
+    """The turn did not come back within :data:`AGAIN_S`: this company is cut short, no attempt is counted, the run goes on."""
+
+
 class _Turn:
     """EVREN's turn (``evren.TURN_LOCK``) for one company. It is given away between two requests and while a full EVREN is
     waited out, so one slow company keeps an hourly News job waiting for one request at most, not for its whole read."""
 
-    def __init__(self, ctx: base.RunContext, run: dict):
-        self._ctx, self._run, self._held = ctx, run, None
+    def __init__(self, ctx: base.RunContext, run: dict, slice_end: float):
+        self._ctx, self._run, self._slice_end, self._held = ctx, run, slice_end, None
 
     def take(self) -> bool:
         """One try of :data:`TURN_LOOK_S`. A News job that runs holds its own lock, so the turn is left alone also when
@@ -202,11 +209,14 @@ class _Turn:
             self._run["turn_free_at"] = time.monotonic()
 
     def again(self) -> None:
-        """Between two requests of one company: the turn is given away and taken back. Raises ``Paused``."""
+        """Between two requests of one company: the turn is given away and taken back. Raises ``Paused`` or :class:`_TurnLost`."""
         self.give()
         self._ctx.check_pause()
+        until = max(self._slice_end, self._ctx.clock() + AGAIN_S)
         while not self.take():
             self._ctx.check_pause()
+            if self._ctx.clock() > until:
+                raise _TurnLost("EVREN's turn did not come back")
 
     def wait(self, seconds: float) -> None:
         """A full EVREN is waited out without the turn, and a pause ends the wait (``evren.complete``'s ``wait``)."""
@@ -230,7 +240,7 @@ def _in_turn(ctx: base.RunContext, job: Job, started: float, lock: threading.Loc
         with lock:
             return run["halt"] or ctx.clock() - started > run["slice_s"]
 
-    turn = _Turn(ctx, run) if job.question.provider == "evren" else None
+    turn = _Turn(ctx, run, started + run["slice_s"]) if job.question.provider == "evren" else None
     while not over():
         ctx.check_pause()
         if _store_is_written(ctx):
@@ -238,9 +248,9 @@ def _in_turn(ctx: base.RunContext, job: Job, started: float, lock: threading.Loc
             continue
         if turn is None:
             return _ask_one(ctx, job, started, lock, run)
-        if not turn.take():
-            continue
         try:
+            if not turn.take():
+                continue
             ctx.check_pause()
             if not _store_is_written(ctx):
                 return _ask_one(ctx, job, started, lock, run, turn)
@@ -294,7 +304,8 @@ def _ask_filled(ctx: base.RunContext, job: Job, started: float, lock: threading.
 
     A transient error gives up on this company only (what it answered so far is kept, no attempt is counted) until
     :data:`TRANSIENT_STOP` companies of the run have had one; then the error stops the run as before. A question's
-    ``max_calls`` is read here too: a company whose messages would pass it is left for the next run.
+    ``max_calls`` is read here too: a company whose messages would pass it is left for the next run. A company that lost
+    EVREN's turn (:class:`_TurnLost`) is cut short in the same way and counted against nobody.
     """
     q = job.question
     n = len(q.messages(job.input))
@@ -312,6 +323,10 @@ def _ask_filled(ctx: base.RunContext, job: Job, started: float, lock: threading.
         run["calls"][q.id] = run["calls"].get(q.id, 0) + n
     try:
         reply = _ask_chunks(ctx, job, lock, run, turn)
+    except _TurnLost:
+        with lock:
+            run["calls"][q.id] -= n
+        return None
     except deepseek.DeepSeekTransientError as e:
         with lock:
             run["failed"].append(_why(e))
@@ -326,6 +341,7 @@ def _ask_filled(ctx: base.RunContext, job: Job, started: float, lock: threading.
             run["transient"] += 1
             reply.go_on = run["transient"] < TRANSIENT_STOP
             run["halt"] = run["halt"] or not reply.go_on
+        reply.go_on = reply.go_on or isinstance(reply.stop, _TurnLost)
         run["usable" if reply.status != EMPTY else "unusable"] += 1
         run["halt"] = run["halt"] or (not run["usable"] and run["unusable"] >= UNUSABLE_STOP)
     return reply
@@ -337,7 +353,12 @@ def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock, run: dict,
     fails or may not be sent. One raw reply is kept per chunk (``reads.recheck`` pairs them)."""
     q = job.question
     client = CLIENTS[q.provider]
-    patient = {} if turn is None else {"wait": turn.wait}
+    refused: list[int] = []                 # the request that is out was refused by a full EVREN and is waited out
+
+    def wait(seconds: float) -> None:
+        refused.append(1)
+        turn.wait(seconds)
+    patient = {} if turn is None else {"wait": wait}
     parts: list[tuple[dict, int]] = []      # each usable answer with the length of the message it answered
     raws: list[str] = []
     missing: list[int] = []
@@ -354,6 +375,7 @@ def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock, run: dict,
     def send(i: int, chunk: str, max_tokens: int) -> tuple[str, dict | None, bool]:
         """One call, booked and logged: ``(the reply, its answer or None, whether it was cut after it began)``."""
         failed, usage, t0 = 0, {}, time.monotonic()
+        refused.clear()
         try:
             if turn is not None and sent["calls"]:      # one request at a time: a waiting News job gets in between
                 turn.again()
@@ -364,9 +386,9 @@ def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock, run: dict,
                 reply = client.complete(q.system, chunk, model=q.writer_model, max_tokens=max_tokens,
                                         use_cache=False, cik=job.cik, prompt_version=q.prompt_version, usage=usage,
                                         **patient)
-        except (base.Paused, base.CapReached, *_STOP) as e:
-            if not isinstance(e, (base.Paused, base.CapReached, deepseek.PeakHoursError,
-                                  deepseek.BudgetSpentError)):                              # these sent nothing
+        except (_TurnLost, base.Paused, base.CapReached, *_STOP) as e:
+            if refused or not isinstance(e, (_TurnLost, base.Paused, base.CapReached, deepseek.PeakHoursError,
+                                             deepseek.BudgetSpentError)):                   # these sent nothing
                 with lock:
                     ctx.count(q.provider, calls=1, failures=1, logged=True)
                     log(i, _why(e), t0)
@@ -398,14 +420,18 @@ def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock, run: dict,
             run["calls"][q.id] = run["calls"].get(q.id, 0) + 1
         return True
 
+    def cut_short(i: int, stop: BaseException) -> Reply:
+        """What was answered before chunk ``i``, which a stop kept from its answer; no attempt is counted."""
+        return Reply(job, PARTIAL, q.merge(parts), raws, missing + list(range(i, len(chunks))), stop=stop, **sent)
+
     for i, chunk in enumerate(chunks):
         before = sent["error"]
         try:
             reply, parsed, cut = send(i, chunk, q.max_tokens)
-        except (base.Paused, base.CapReached, *_STOP) as e:
+        except (_TurnLost, base.Paused, base.CapReached, *_STOP) as e:
             if not parts:
                 raise
-            return Reply(job, PARTIAL, q.merge(parts), raws, missing + list(range(i, len(chunks))), stop=e, **sent)
+            return cut_short(i, e)
         if cut and may_retry():
             first = sent["error"]
             try:
@@ -414,7 +440,11 @@ def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock, run: dict,
                 reply = again or reply
                 if parsed is not None:
                     sent["error"] = before
-            except (base.Paused, base.CapReached, *_STOP) as e:
+            except (_TurnLost, base.Paused) as e:   # the wait for the turn came between: the chunk had no fair try
+                if not parts:
+                    raise
+                return cut_short(i, e)
+            except (base.CapReached, *_STOP) as e:
                 sent["error"] = first           # the first reply stands; the next call meets the same stop
                 if isinstance(e, deepseek.DeepSeekTransientError):
                     with lock:                  # counted like a first call's, so a writer that is down ends the run

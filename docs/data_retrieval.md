@@ -293,7 +293,7 @@ know its datasets until its due step has run, so it takes them in the drain rath
   (an SEC reads round, a fetch-only run; `app/jobs.py` `in_the_way`, #3138), and neither does a Fetch pressed in v2.
   Relatedness still waits for an SEC reads round. News reading and News sentiment take a turn at EVREN instead (the lock
   `evren_turn`): the reader holds it for one request at a time, gives it away between two requests and while a full EVREN is
-  waited out, and stands still while a News job runs (the job itself holds `evren_news`, whoever started it). Before it plans a
+  waited out, and stands still while a News job asks EVREN (the job itself holds `evren_news`, whoever started it). Before it plans a
   question, and before each company whichever writer reads it, a fetch-only reader also waits while another process writes a store (#3380). The Earnings Radar's daily record waits for every lock but the reader's, and the number check for the two fetch-only runs whose Parquet it reads.
 - **`GET /api/column-fill`** (#2910): `{ok, empty: [{board, name, column, label, kind, since, issue?}]}`, the shown
   columns that stand empty on the boards `app/column_fill.py` counts. Earnings Radar, Fundamentals, Swing Potential,

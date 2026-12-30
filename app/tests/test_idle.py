@@ -95,19 +95,14 @@ def test_not_idle_while_a_live_process_marks_the_board_files(sleeper):
     assert not ok and reasons == [f"process pid {sleeper.pid} uses {boards}"]
 
 
-def test_api_idle_names_a_running_reader_beside(monkeypatch):
-    from revenuechaser.app.dashboard import app
-    from revenuechaser.core import job_lock
-    monkeypatch.setattr(job_lock, "holders", lambda: [("sec_reads_ask", 4242)])
-    assert app.test_client().get("/api/idle").get_json() == {
-        "idle": True, "reasons": [], "beside": ["job lock sec_reads_ask held by pid 4242"]}
-
-
-def test_api_idle_mirrors_idle_and_needs_no_header(sleeper):
+def test_api_idle_mirrors_idle_and_needs_no_header(sleeper, monkeypatch):
     from revenuechaser.app.dashboard import app
     client = app.test_client()                         # a plain client: GET needs no panel header
     r = client.get("/api/idle")
     assert r.status_code == 200 and r.get_json() == {"idle": True, "reasons": [], "beside": []}
     _marker(Path(config.MARKET_DIR), sleeper.pid)
     body = client.get("/api/idle").get_json()
-    assert body["idle"] is False and len(body["reasons"]) == 1
+    assert body["idle"] is False and len(body["reasons"]) == 1 and body["beside"] == []
+    from revenuechaser.core import job_lock
+    monkeypatch.setattr(job_lock, "holders", lambda: [("sec_reads_ask", 4242)])
+    assert client.get("/api/idle").get_json()["beside"] == ["job lock sec_reads_ask held by pid 4242"]

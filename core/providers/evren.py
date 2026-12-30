@@ -46,7 +46,7 @@ MAX_ATTEMPTS = 2
 # eszamanli istek", two different models answer side by side). It was 4 from 30 Nov 2026. A pool that sends to EVREN
 # stays at this; the LiteLLM gate (home-server etc/litellm/config.yaml) holds the same cap per model name.
 MAX_WORKERS = 1
-#: Whose turn it is to ask EVREN (``core.job_lock``). The SEC reader holds it for one company at a time and an hourly News
+#: Whose turn it is to ask EVREN (``core.job_lock``). The SEC reader holds it for one request at a time and an hourly News
 #: job's timer for its run (``scripts/board_fetch.py``), so a read that takes days costs News no hour.
 TURN_LOCK = "evren_turn"
 #: Held by a News job itself from its start to its end (``app.runners._news_at_evren``): the reader leaves the turn alone while
