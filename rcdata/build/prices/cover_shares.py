@@ -36,7 +36,7 @@ count, basic or diluted, holds the class beside the listed ones (``total``), its
 of all classes (``owned``), or the filing says in words that the class turns into the listed one and was read by hand (``read``,
 :data:`READ`). ``partner`` says the claim is on the partnership below the company (an Up-C's units), so the company's
 own net income and equity leave its part out: the basic count does not hold it. :data:`VOTES_ONLY` names the classes a
-number seems to prove and the text denies. ``rule`` is the version of this file that read the row: a row of another one
+number seems to prove and the text denies. :data:`UNITS` counts the partnership units that stand on no cover (#3338). ``rule`` is the version of this file that read the row: a row of another one
 is typed again from its raw. Filings read before this are asked again, ``REREAD_PER_RUN`` a run, the newest first, and a company
 whose covers hold no annual report gets its newest one, because many state the ownership percentage only there.
 
@@ -168,10 +168,67 @@ READ = {
     ("1730430", "B"): ("0001104659-26-019168", False),  # Kiniksa
     ("1176948", "us-gaap:NonvotingCommonStockMember"): ("0001628280-26-011413", False),  # Ares: Class A's economic rights
     ("1644378", "B2"): ("0001644378-25-000043", True),  # RMR
+    ("1665988", "B"): ("0001665988-26-000011", True),  # Bioventus
+    ("2024218", "B"): ("0002024218-26-000017", True),  # Summit Midstream
+    ("2079999", "B"): ("0001193125-26-120014", True),  # Cardinal Infrastructure
+    ("1856725", "B"): ("0001193125-26-126417", True),  # Rani
+    ("1838615", "B"): ("0001628280-26-022450", True),  # AlTi
+    ("1819404", "B"): ("0001819404-26-000015", True),  # Nerdy
+    ("1802156", "B"): ("0001802156-26-000016", True),  # Xponential
     ("922621", "B"): ("0001628280-26-010666", False, 2400.0),  # Erie: one share converts into 2,400 of Class A
     ("1518715", "B"): ("0001518715-26-000026", False, 10.0),  # Mechanics: one share counts as ten of Class A
     ("1653653", "B"): ("0001653653-26-000004", True, 0.908),  # Red Rock: the exchange ratio at 31 Dec 2025
     ("1816815", "B"): ("0001493152-26-003270", False, 0.04),  # Bon Natural Life: 25 shares convert into one of Class A
+}
+#: Partnership units on no cover (#3338, 30 Dec 2026), read by hand like :data:`READ` when others than the company hold at
+#: least ``CLAIM_MIN`` of its listed shares: ``{CIK: (annual report, day of the count, units others hold, the company's
+#: listed shares then, the listed shares of one unit when not one)}``. A unit exchanged since is a listed share now, so
+#: ``serving`` takes what the listed count grew by off the units. A newer annual report asks for a new reading
+#: (``partner_units_old``).
+UNITS = {
+    "1381197": ("0001381197-26-000062", "2025-12-31", 1_250_737_416, 445_612_825),  # Interactive Brokers
+    "1393818": ("0001193125-26-082531", "2025-12-31", 445_586_312, 742_180_737),  # Blackstone
+    "1063761": ("0001104659-26-019419", "2025-12-31", 55_689_714, 325_223_870),  # Simon Property
+    "1533232": ("0001533232-26-000011", "2025-12-31", 194_487_939, 305_987_962),  # Brookfield Renewable: the redeemable/exchangeable units
+    "1562401": ("0001562401-26-000010", "2025-12-31", 50_476_980, 363_141_211),  # American Homes 4 Rent
+    "74208": ("0000074208-26-000013", "2025-12-31", 22_600_000, 328_571_965),  # UDR, with its DownREIT units
+    "1360901": ("0001628280-26-010273", "2025-12-31", 2_600_000, 39_605_448),  # Evercore: the vested units
+    "1037540": ("0001037540-26-000006", "2026-02-20", 18_829_527, 158_629_124),  # BXP
+    "1868159": ("0001868159-26-000012", "2025-12-31", 21_728_514, 226_967_652),  # Lineage
+    "899689": ("0000899689-26-000009", "2025-12-31", 16_650_713, 190_666_367),  # Vornado
+    "1581990": ("0001581990-26-000012", "2025-12-31", 35_096_306, 197_904_124),  # Plains GP
+    "1476204": ("0001476204-26-000005", "2025-12-31", 12_700_000, 125_800_000),  # Phillips Edison
+    "1626115": ("0001193125-26-076969", "2025-12-31", 14_800_000, 24_174_370),  # PJT: from the 38.0 % of its partners
+    "1040971": ("0001628280-26-008669", "2025-12-31", 4_877_891, 71_158_530),  # SL Green
+    "1596967": ("0001193125-26-076747", "2025-12-31", 6_396_846, 73_435_377),  # Moelis
+    "1845840": ("0001213900-26-028638", "2025-12-31", 36_159_646, 14_730_782),  # Telesat
+    "1611547": ("0001611547-26-000022", "2026-02-06", 7_257_997, 125_956_087),  # Urban Edge
+    "1690680": ("0001628280-26-013160", "2025-12-31", 66_578_662, 163_152_081, 0.9264),  # Newmark: the exchange ratio at 31 Dec 2025
+    "1585389": ("0001193125-26-082573", "2025-12-31", 3_478_757, 55_357_177),  # SmartStop
+    "1603145": ("0001603145-26-000007", "2025-12-31", 98_600_000, 93_966_346),  # XPLR: from its 48.8 %
+    "1364250": ("0001364250-26-000011", "2025-12-31", 38_200_000, 167_500_000),  # Douglas Emmett
+    "1500217": ("0001500217-26-000008", "2025-12-31", 16_181_537, 61_390_936),  # American Assets
+    "1541401": ("0001541401-26-000008", "2025-12-31", 107_225_000, 169_523_000),  # Empire State Realty
+    "798359": ("0000798359-26-000014", "2025-12-31", 920_000, 16_774_337),  # Centerspace
+    "907254": ("0000907254-26-000006", "2025-12-31", 11_085_511, 24_495_775),  # Saul Centers
+    "1689796": ("0001104659-26-016450", "2025-12-31", 13_100_000, 58_951_982),  # JBG Smith
+    "1497645": ("0001497645-26-000015", "2025-12-31", 13_009_276, 108_798_686),  # Summit Hotel
+    "1759774": ("0001628280-26-011212", "2026-02-24", 7_422_288, 27_467_131),  # Postal Realty
+    "1782430": ("0001493152-26-011682", "2025-12-31", 42_347_555, 13_378_307),  # Strawberry Fields
+    "1569187": ("0001569187-26-000019", "2026-02-20", 23_501_226, 80_176_689),  # Armada Hoffler
+    "1562528": ("0001562528-26-000008", "2025-12-31", 8_385_951, 80_965_793),  # Franklin BSP
+    "1533615": ("0001104659-26-021956", "2025-12-31", 1_152_000, 13_234_830),  # Chiron Real Estate: from its 92.0 %
+    "1988494": ("0001193125-26-072181", "2025-12-31", 5_766_866, 22_111_165),  # FrontView
+    "1786248": ("0001193125-26-134672", "2025-12-31", 4_186_109, 18_574_000),  # NexPoint Real Estate Finance
+    "922864": ("0001193125-26-085547", "2026-02-27", 9_055_834, 143_870_326),  # Aimco
+    "1861795": ("0001193125-26-076782", "2025-12-31", 38_339_076, 104_472_371),  # Definitive Healthcare
+    "1253986": ("0001253986-26-000019", "2025-12-31", 16_169_858, 193_115_316),  # Arbor
+    "1828937": ("0001628280-26-017692", "2025-12-31", 8_381_821, 7_899_344),  # Finance of America
+    "1649096": ("0001437749-26-005856", "2025-12-31", 26_317_396, 16_146_546),  # Clipper
+    "1847874": ("0001437749-26-007063", "2025-12-31", 4_289_227, 41_200_000),  # Mobile Infrastructure
+    "1903382": ("0001104659-26-021568", "2025-12-31", 7_365_404, 4_047_114),  # Bluerock Homes, without its LTIP units
+    "1654595": ("0001104659-26-022253", "2025-12-31", 1_111_021, 1_428_500),  # Medalist
+    "82473": ("0001493152-26-024361", "2026-01-31", 2_823_355, 9_402_834),  # InnSuites
 }
 #: Classes with no claim although a number of the filing looks like one: ``{(CIK, member letter): the filing that says so}``.
 VOTES_ONLY = {

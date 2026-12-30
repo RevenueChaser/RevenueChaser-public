@@ -380,3 +380,71 @@ def test_the_units_of_a_partnership_are_told_apart():
     _build()
     row = read.latest_market(["GOOGL"])["GOOGL"]
     assert row["partner_market_cap"] == row["unlisted_market_cap"] == pytest.approx(255.0 * 0.86e9)
+
+
+# ── Partnership units on no cover (#3338) ────────────────────────────────────────────────────────────────────
+
+GOOG_LISTED = 5.8e9 + 5.45e9
+
+
+@pytest.mark.parametrize("units, listed_then, ratio, left", [
+    (2e9, GOOG_LISTED, (), 2e9),                      # Interactive Brokers: the units its founder holds
+    (2e9, 12e9, (), 2e9),                             # shares bought back since take no unit away
+    (2e9, GOOG_LISTED - 0.5e9, (), 1.5e9),            # 0.5 bn units exchanged since are listed shares now
+    (2e9, 9e9, (), None),                             # OppFi: every unit is exchanged, and none counts twice
+    (2e9, GOOG_LISTED, (0.9264,), 2e9 * 0.9264)])     # Newmark: a unit is less than a share
+def test_units_on_no_cover_count_until_they_are_listed_shares(monkeypatch, units, listed_then, ratio, left):
+    _shares_and_floats()
+    monkeypatch.setattr(cover_shares, "UNITS", {"1652044": ("k", DAYS[2].isoformat(), units, listed_then, *ratio)})
+    _build()
+    caps, listed = _caps("160329:01"), 255.0 * 5.8e9 + 256.0 * 5.45e9
+    row = caps[DAYS[-1]]
+    assert row["partner_market_cap"] == row["unlisted_market_cap"] == (left and pytest.approx(left * 255.0))
+    assert row["issuer_market_cap"] == pytest.approx(listed + (left or 0) * 255.0)
+    assert row["market_cap"] == pytest.approx(255.0 * 5.8e9)
+    assert caps[DAYS[1]]["unlisted_market_cap"] is None              # before the day of the count
+
+
+def test_units_on_no_cover_stand_beside_a_class_and_never_beside_the_same_units(monkeypatch):
+    """Newmark's Class B is no unit and counts too; a cover class that is the units is not counted a second time."""
+    _shares_and_floats()
+    monkeypatch.setattr(cover_shares, "UNITS", {"1652044": ("k", "2026-07-17", 2e9, GOOG_LISTED)})
+    _cover("1652044", "0001652044-26-000071", [*GOOG_CLASSES, (B, None, 0.86e9, False, 1.0, "eps")], as_of=date(2026, 7, 17))
+    _build()
+    row = _caps("160329:01")[DAYS[-1]]
+    assert row["unlisted_market_cap"] == pytest.approx(2.86e9 * 255.0) and row["partner_market_cap"] == pytest.approx(2e9 * 255.0)
+    _cover("1652044", "0001652044-26-000071", [*GOOG_CLASSES, (B, None, 0.86e9, False, 1.0, "owned")],
+           as_of=date(2026, 7, 17), partner=True)
+    _build()
+    row = _caps("160329:01")[DAYS[-1]]
+    assert row["unlisted_market_cap"] == row["partner_market_cap"] == pytest.approx(2e9 * 255.0)
+
+
+def test_units_on_no_cover_move_over_a_split(monkeypatch):
+    """Flagstar's 1-for-3 of the 22nd: both counts of 2 August are in the old shares."""
+    _shares_and_floats()
+    monkeypatch.setattr(cover_shares, "UNITS", {"910073": ("k", "2026-08-02", 0.3e9, 1.245e9)})
+    _build()
+    caps = _caps(FLG)
+    assert caps[DAYS[1]]["partner_market_cap"] == pytest.approx(0.3e9 * 12.1)
+    assert caps[DAYS[-1]]["partner_market_cap"] == pytest.approx(0.1e9 * 37.5)
+
+
+def test_a_newer_annual_report_asks_for_a_new_count_of_the_units(monkeypatch):
+    def old():
+        return [i["key"] for i in ops.open_issues_of_kind(prices_serving.NAME, "partner_units_old")]
+    _shares_and_floats()
+    monkeypatch.setattr(cover_shares, "UNITS", {"1652044": ("0001652044-25-000010", "2025-12-31", 2e9, GOOG_LISTED)})
+    _cover("1652044", "0001652044-26-000071", GOOG_CLASSES, as_of=date(2026, 8, 1))                      # a 10-Q
+    _build()
+    assert old() == []
+    _cover("1652044", "0001652044-26-000099", GOOG_CLASSES, as_of=date(2026, 9, 1), form="10-K")
+    _build()
+    assert old() == ["1652044"]
+
+
+def test_the_units_read_by_hand_are_large_enough_and_of_no_cover_class_read_by_hand():
+    for cik, (accession, day, units, listed, *ratio) in cover_shares.UNITS.items():
+        assert units * (ratio[0] if ratio else 1) >= cover_shares.CLAIM_MIN * listed, cik
+        assert date.fromisoformat(day) and len(accession) == 20
+    assert not set(cover_shares.UNITS) & {cik for (cik, _), (_, partner, *_) in cover_shares.READ.items() if partner}
