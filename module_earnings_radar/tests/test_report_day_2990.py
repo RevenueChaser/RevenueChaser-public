@@ -28,7 +28,7 @@ def _clock(monkeypatch):
 class Store:
     """One company's rows, as the four readers of ``rcdata.read`` answer them."""
 
-    def __init__(self, monkeypatch, day, when="", *, accepted=(), filed=(), results=(), listed=TODAY, second=None, awaited=None):
+    def __init__(self, monkeypatch, day, when="", *, accepted=(), filed=(), results=(), listed=TODAY, second=None, awaited=None, ended=None):
         rows = [{"cik": "1", "ticker": "ZQAA", "report_date": day, "report_time": when, "eps_estimate": 1.0, "confirmed": False,
                  "source": FINNHUB, "source_as_of": TODAY, "fiscal_period_end": awaited}]
         rows += [{**rows[0], "report_date": date(2027, 3, 18), "report_time": ""},          # its next quarter, and another company
@@ -46,7 +46,7 @@ class Store:
             r for r in rows if r["report_date"] >= start and (end is None or r["report_date"] <= end)])
         monkeypatch.setattr(read, "filing_items", items)
         monkeypatch.setattr(read, "earnings_reported", lambda cik=None, since=None: [
-            {"cik": "1", "report_date": d, "eps_reported": 1.1} for d in results if since is None or d >= since])
+            {"cik": "1", "report_date": d, "period_end": ended, "eps_reported": 1.1} for d in results if since is None or d >= since])
         monkeypatch.setattr(read, "fundamental_companies", lambda names: [{"ticker": t, "cik": "1", "submissions_as_of": listed} for t in names])
 
 
@@ -190,6 +190,21 @@ def test_an_old_result_of_a_company_with_10qs_counts_only_beside_a_filing(monkey
     assert _is(event(day, ("6-K", date(2026, 10, 23), None))) == (day, "AMC", ""), "a foreign company"
     late = ("10-Q", date(2026, 12, 15), date(2026, 9, 30))
     assert _is(event(stored, last, late, awaited=date(2026, 9, 30))) == (stored, "AMC", ""), "the calendar speaks for the result too"
+
+
+def test_a_10q_of_another_quarter_does_not_stand_by_an_old_result(monkeypatch):
+    """CELU and SEGG (#3330): a result of September stored for the day of June's late 10-Q hid the 10-Q of September that came in December."""
+    june, september = date(2026, 6, 30), date(2026, 9, 30)
+    stored, day, out = date(2026, 11, 2), date(2026, 12, 10), date(2026, 12, 16)
+    spring, late, own = ("10-Q", date(2026, 10, 8), date(2026, 3, 31)), ("10-Q", stored, june), ("10-Q", out, september)
+
+    def event(*filed, awaited=september):
+        Store(monkeypatch, day, "post-market", filed=filed, results=[stored], ended=september, awaited=awaited)
+        return _event([stored, day, out])
+    seen = event(spring, late, own)
+    assert (seen["earnings_date"], seen["day_state"]) == (out, "out") and "The 10-Q was filed on 2026-12-16" in seen["day_note"]
+    seen = event(spring, ("10-Q", date(2026, 11, 7), september), awaited=None)
+    assert _is(seen) == (day, "AMC", ""), "the paper of its own quarter stands by the result"
 
 
 def test_a_quiet_companys_old_list_is_as_fresh_as_the_last_run(monkeypatch):

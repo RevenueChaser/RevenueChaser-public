@@ -219,7 +219,7 @@ def _awaited_results(rows, filed: dict, today: date, dropped=frozenset()) -> dic
             if filed.get((cik, day), ("", ""))[1] in US_FORMS and not any(c == cik and abs(f - reported) <= near for c, f in told):
                 return False
             awaited = waits[cik, day][0]
-            papers = [f for f, periods in files[cik].items() if any(p is None or abs(p - awaited) <= timedelta(days=45) for p in periods)]   # half a quarter
+            papers = [f for f, periods in files[cik].items() if _of_period(periods, awaited)]
             paper = min(papers, key=lambda f: (abs(f - reported), -f.toordinal()), default=None)
             return paper is not None and abs(paper - reported) <= (span if gone or day - reported > span else near) and (gone or paper < day)
         years, papers = foreign.get((cik, False), ()), foreign.get((cik, True), ())
@@ -248,14 +248,20 @@ def _report_filings(ciks, since: date) -> dict[str, dict[date, set[date | None]]
     return {cik: days[cik] for cik in files}
 
 
-def _filings_near_reports(ciks, since: date) -> dict[str, set[date]]:
+def _of_period(periods, end: date | None) -> bool:
+    """Whether a day's filings can come with the report of the quarter to ``end``: one names no period, or one that ended at most half
+    a quarter away (a company's 12 weeks end in mid-month, a calendar can name the month's end)."""
+    return end is None or any(p is None or abs((p - end).days) <= report_day.SAME_REPORT_DAYS for p in periods)
+
+
+def _filings_near_reports(ciks, since: date) -> dict[str, dict[date, set[date | None]]]:
     """:func:`_report_filings`, and the ``FOREIGN_FORMS`` of the same companies, because one can change from one kind to the other
     (SJ): what ``results.mark_unfiled`` asks for beside a stored result."""
-    found = {cik: set(days) for cik, days in _report_filings(ciks, since).items()}
+    found = _report_filings(ciks, since)
     for form in FOREIGN_FORMS if found else ():
         for f in market_read.filing_items(set(found), form, since):
             if day := _as_date(f.get("filing_date")):
-                found[str(f["cik"])].add(day)
+                found[str(f["cik"])].setdefault(day, set()).add(None)
     return found
 
 
@@ -276,7 +282,7 @@ def filing_days(reported: dict) -> dict[str, set[date]]:
     except Exception as exc:  # noqa: BLE001 - shown only; the cards stand without it
         _note_once("filing_item days", exc)
         return {}
-    return {t: found[cik] for t, cik in cik_of.items() if cik in found}
+    return {t: set(found[cik]) for t, cik in cik_of.items() if cik in found}
 
 
 def reports_already_filed(rows, today: date) -> dict[tuple[str, date], tuple[date, str, datetime | None]]:
@@ -402,8 +408,8 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
 
     A stored result more than ``OWN_REPORT_DAYS`` before the calendar's day is no sign of its report where no filing stands near it
     (``results.mark_unfiled``, up to where the company's list is complete): its day can be a forecast that nothing corrected
-    (IPST, #3330). A nearer one is, because the calendar speaks for it: a release can come without an 8-K for results, weeks
-    before the 10-Q."""
+    (IPST, #3330), and a 10-Q of another quarter says nothing about it (CELU, SEGG). A nearer one is, because the
+    calendar speaks for it: a release can come without an 8-K for results, weeks before the 10-Q."""
     from .shown import OWN_REPORT_DAYS
     past = {(str(r["cik"]), day): r for r in rows if r.get("cik") and (day := _as_date(r["report_date"])) <= today}
     if not past:
@@ -426,11 +432,12 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
         listed = {str(c["cik"]): max(own_list, run or own_list)
                   for c in market_read.fundamental_companies({str(r["ticker"]) for r in past.values()})
                   if c.get("cik") and (own_list := _as_date(c.get("submissions_as_of")))}
-        reported = {cik: [_as_date(r["report_date"]) for r in own]
+        reported = {cik: [(_as_date(r["report_date"]), _as_date(r.get("period_end"))) for r in own]
                     for cik, own in _believable_results(ciks, first - timedelta(days=report_day.SAME_REPORT_DAYS)).items()}
         filed = _filings_near_reports(reported.keys() & listed.keys(), first - timedelta(days=US_FILER_DAYS))
-        bare = {cik: {q["report_date"] for q in stored_results.mark_unfiled(
-            [{"report_date": d} for d in reported[cik]], days, min(listed[cik], today)) if q.get("unfiled")} for cik, days in filed.items()}
+        bare = {(cik, d) for cik, days in filed.items() for d, end in reported[cik] if stored_results.mark_unfiled(
+            [{"report_date": d}], {f for f, periods in days.items() if abs((f - d).days) > stored_results.FILING_DAYS or _of_period(periods, end)},
+            min(listed[cik], today))[0].get("unfiled")}
         out = {}
         for (cik, day), row in past.items():
             if None in accepted.get(cik, ()):
@@ -441,8 +448,8 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
                         else (day - period).days <= SAME_PERIOD_DAYS and (filing - day).days <= OWN_REPORT_DAYS)]
             times = sorted(a.replace(tzinfo=timezone.utc).astimezone(NY) for a in accepted.get(cik, ()))
             out[cik, day] = report_day.Evidence(tuple(a for a in times if a.date() <= today), tuple(own),
-                                                tuple(d for d in reported.get(cik, ()) if d <= today and (
-                                                    d not in bare.get(cik, ()) or d >= day - timedelta(days=OWN_REPORT_DAYS))),
+                                                tuple(d for d, _ in reported.get(cik, ()) if d <= today and (
+                                                    (cik, d) not in bare or d >= day - timedelta(days=OWN_REPORT_DAYS))),
                                                 listed.get(cik), later.get((cik, day)))
     except Exception as exc:  # noqa: BLE001 - the calendar's own day stands then
         _note_once("the signs of a report", exc)
