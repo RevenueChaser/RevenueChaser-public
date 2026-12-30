@@ -213,11 +213,12 @@ WRONG_TAGS = {
     "0001132597-26-000132": ("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",),
     "0001213900-26-057891": ("Borrowings", "LongtermBorrowings", "ShorttermBorrowings"),
 }
-# #3361: the filers that put the income taxes they paid under the interest tag, and the day of the first such report.
-# AvePoint's 10-K for 2021 has interest of 13,000 dollars and taxes of 4,037,000 dollars; the next one gives 2021 the
-# 4,037,000 as interest. It has no debt, and read as interest the taxes say it has. Zedge's reports of 2026 do the same.
+# #3361: the filers that put the income taxes they paid under the interest tag, the day of the first such report, and an
+# earlier report whose interest is not right either. AvePoint's 10-K for 2021 has interest of 13,000 dollars and taxes of
+# 4,037,000 dollars; the next one gives 2021 the 4,037,000 as interest. It has no debt, and read as interest the taxes say
+# it has. Its report before that 10-K has 80,000 for nine months of the same year. Zedge's reports of 2026 do the same.
 # shortcut: a list by hand; a rule on "the interest paid equals the taxes paid" misses AvePoint, which files no taxes.
-TAXES_AS_INTEREST = {1777921: "2022-08-15", 1667313: "2026-03-16"}
+TAXES_AS_INTEREST = {1777921: ("2022-05-16", "0001437749-21-026771"), 1667313: ("2026-03-16", None)}
 # #3187: the equity that, taken from the assets, leaves what the filer owes (``_most_owed``).
 EQUITY_TAGS = ("StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest")
 # How close a sum must be to the filer's own figure to be proven by it.
@@ -652,11 +653,11 @@ def _drop_misdated_debt(facts: dict) -> dict:
 
 def _drop_taxes_as_interest(facts: dict, cik: str) -> dict:
     """``facts`` without the interest paid that is really the income taxes (``TAXES_AS_INTEREST``)."""
-    since = TAXES_AS_INTEREST.get(int(cik))
+    since, wrong = TAXES_AS_INTEREST.get(int(cik), (None, None))
     paid = sec_edgar._gaap(facts).get("InterestPaidNet") if since else None
     if not paid:
         return facts
-    units = {unit: [f for f in found if f["filed"] < since] for unit, found in paid["units"].items()}
+    units = {unit: [f for f in found if f["filed"] < since and f["accn"] != wrong] for unit, found in paid["units"].items()}
     gaap = {**facts["facts"]["us-gaap"], "InterestPaidNet": {**paid, "units": units}}
     return {**facts, "facts": {**facts["facts"], "us-gaap": gaap}}
 
@@ -1452,7 +1453,7 @@ def _widen_year_da(rows: list[dict], index: _Index) -> None:
         year.update(value=value, accn=p[1], filed=_day(p[0]), form=index.form.get(p[1]), derived=False, **first)
 
 
-def _drop_narrow_quarters(rows: list[dict]) -> list[dict]:
+def _drop_narrow_quarters(rows: list[dict], index: _Index) -> list[dict]:
     """``rows`` without a quarter's ``depreciation`` that is the ``Depreciation`` line alone (``_depreciation``) at a
     company whose other periods show that this line leaves something out (#3339): unknown is right there. IDACORP names
     its whole D&A for six months only, and with the first quarter's report missing April to June 2026 was served as
@@ -1461,13 +1462,17 @@ def _drop_narrow_quarters(rows: list[dict]) -> list[dict]:
     The witnesses are its year, the year before, the quarters beside it and the one a year ago, where they file both
     lines; another quarter of ``Depreciation`` alone is none. A quarter whose intangible assets are tagged as zero is not
     asked: the amortization has ended. One of them within ``DA_TOLERANCE`` of that line keeps the quarter, and so does
-    having no witness: a company without a wider line keeps ``Depreciation`` (#271)."""
+    having no witness: a company without a wider line keeps ``Depreciation`` (#271). So does its own year to date with both
+    lines alike (Seadrill, June 2023). A wider line of just a thousand times the other one is the same figure in a wrong
+    unit (InspireMD's years: 476 m of dollars beside 476,000)."""
     alone = [r for r in rows if r.pop("alone", False) and r["period_type"] == QUARTERLY]
     if not alone:
         return rows
     narrow = {(r["period_type"], r["period_end"]): r["value"] for r in rows if r["field"] == "depreciation_tangible"}
     mine = {id(q) for q in alone}
-    witnesses = [(r, r["value"] <= narrow[key] * (1 + DA_TOLERANCE)) for r in rows
+    def alike(wide: float, line: float) -> bool:
+        return wide <= line * (1 + DA_TOLERANCE) or abs(wide - 1000 * line) <= DA_TOLERANCE * 1000 * line
+    witnesses = [(r, alike(r["value"], narrow[key])) for r in rows
                  if r["field"] == "depreciation" and id(r) not in mine and (key := (r["period_type"], r["period_end"])) in narrow]
     low, high = sec_edgar._QUARTER_DAYS
 
@@ -1476,10 +1481,16 @@ def _drop_narrow_quarters(rows: list[dict]) -> list[dict]:
         if r["period_type"] == ANNUAL:
             return -300 < days <= 380
         return low <= abs(days) <= high or 350 <= days <= 380
+
+    def to_date(quarter: dict) -> bool:
+        end = quarter["period_end"].isoformat()
+        starts = [s for c, s, e in index.usd_at_span if (c, e) == ("Depreciation", end)]
+        return any(alike(wide, index.usd_at_span["Depreciation", s, end]) for s in starts for line in DA_LINES[:3]
+                   if (wide := index.usd_at_span.get((*line, s, end))) is not None)
     out = set()
     for q in alone:
         near = [same for r, same in witnesses if told(r, q)]
-        if near and not any(near):
+        if near and not any(near) and not to_date(q):
             out.add(id(q))
     return [r for r in rows if id(r) not in out]
 
@@ -2125,7 +2136,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None, sic: str | None = N
         elif r["field"] == "total_debt" and own["fallback"] and not (r["fallback"] or r["withheld"]) and r["value"] > own["value"]:
             own.update(r)               # as ``_year_end_debt`` does with a yearly sheet of the same day (KalVista 2025)
     _widen_year_da(rows, index)
-    rows = _drop_narrow_quarters(rows)
+    rows = _drop_narrow_quarters(rows, index)
     in_usd = not ifrs and reporting_currency(as_filed) is None
     rows = _year_end_debt(rows, index.owed, as_filed if in_usd else None)
     rows += _ytd_rows(quarterly, index, counts)

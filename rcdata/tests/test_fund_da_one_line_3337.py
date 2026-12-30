@@ -143,6 +143,22 @@ def test_quarters_of_depreciation_alone_do_not_vouch_for_each_other_but_the_year
         assert ended.get(("quarterly", "2026-03-31")) == value
 
 
+def test_a_quarter_of_depreciation_alone_stays_where_the_filer_shows_that_it_is_the_whole_line():
+    def june(to_date: float) -> float | None:
+        narrow = [_span(50.0, 2025, 6, 4), _span(101.0, 2025, 6), _span(206.0, 2025, 12)]
+        return _served({SHORT: [_span(to_date, 2025, 6), _span(240.0, 2025, 12)], "Depreciation": narrow}).get(
+            ("quarterly", "2025-06-30"))
+    # Seadrill: the half year is the same on both lines, whatever the year says. A half year with more on the wider one is not.
+    assert june(101.0) == 50.0 and june(110.0) is None
+
+    def quarter(year: float) -> float | None:
+        narrow = [*(_span(v, 2025, m, m - 2) for m, v in ((3, 98.0), (6, 107.0), (9, 128.0))), _span(476.0, 2025, 12)]
+        return _served({"Depreciation": narrow, "DepreciationAndAmortization": [_span(year, 2025, 12)]}).get(
+            ("quarterly", "2025-09-30"))
+    # InspireMD: the wider line of the year is the same figure a thousand times over, and proves no amortization.
+    assert quarter(476_000.0) == 128.0 and quarter(600.0) is None
+
+
 def test_a_year_takes_its_quarters_line_where_a_later_report_restated_it():
     def year(later: list[dict], quarters=(170.0, 180.0, 195.0, 207.6)) -> float:
         spans = [_span(v, 2017, m, m - 2) for m, v in zip((3, 6, 9, 12), quarters)]
