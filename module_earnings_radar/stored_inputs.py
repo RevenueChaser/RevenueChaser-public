@@ -244,10 +244,20 @@ def _report_filings(ciks, since: date) -> dict[str, set[date]]:
     return {cik: days[cik] for cik in files}
 
 
+def _filings_near_reports(ciks, since: date) -> dict[str, set[date]]:
+    """:func:`_report_filings`, and the ``FOREIGN_FORMS`` of the same companies, because one can change from one kind to the other
+    (SJ): what ``results.mark_unfiled`` asks for beside a stored result."""
+    found = _report_filings(ciks, since)
+    for form in FOREIGN_FORMS if found else ():
+        for f in market_read.filing_items(set(found), form, since):
+            if day := _as_date(f.get("filing_date")):
+                found[str(f["cik"])].add(day)
+    return found
+
+
 def filing_days(reported: dict) -> dict[str, set[date]]:
     """``{ticker: days}`` of the filings that can come with a report, over the quarters a card shows of ``reported``
-    (``store_reads.reported_quarters``): :func:`_report_filings`, and the ``FOREIGN_FORMS`` of the same companies, because one can
-    change from one kind to the other (SJ). A failed read finds nobody. Shown only."""
+    (``store_reads.reported_quarters``): :func:`_filings_near_reports`. A failed read finds nobody. Shown only."""
     cik_of, oldest = {}, []
     for ticker, rows in (reported or {}).items():
         days = sorted((d for r in rows if (d := _as_date(r.get("report_date")))), reverse=True)[:store_reads.BEAT_QUARTERS]
@@ -258,11 +268,7 @@ def filing_days(reported: dict) -> dict[str, set[date]]:
         return {}
     try:
         since = min(oldest) - timedelta(days=2 * stored_results.FILING_DAYS)
-        found = _report_filings(set(cik_of.values()), since)
-        for form in FOREIGN_FORMS if found else ():
-            for f in market_read.filing_items(set(found), form, since):
-                if day := _as_date(f.get("filing_date")):
-                    found[str(f["cik"])].add(day)
+        found = _filings_near_reports(set(cik_of.values()), since)
     except Exception as exc:  # noqa: BLE001 - shown only; the cards stand without it
         _note_once("filing_item days", exc)
         return {}
@@ -388,7 +394,10 @@ def _filings_run_day() -> date | None:
 def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], report_day.Evidence]:
     """``{(cik, calendar day): what the store holds about it}`` of the calendar ``rows`` whose day has come, for
     ``report_day.decide`` (#2990). ``later`` holds the day and session a second calendar names, by the same key. A company one of
-    whose 8-Ks has no stored time is absent, and a failed read finds nobody: the calendar's day stands then."""
+    whose 8-Ks has no stored time is absent, and a failed read finds nobody: the calendar's day stands then.
+
+    A stored result without a filing near it (``results.mark_unfiled``, up to where the company's list is complete) is no sign of a
+    report, because its day can be a forecast that nothing corrected (IPST, #3330)."""
     from .shown import OWN_REPORT_DAYS
     past = {(str(r["cik"]), day): r for r in rows if r.get("cik") and (day := _as_date(r["report_date"])) <= today}
     if not past:
@@ -413,6 +422,9 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
                   if c.get("cik") and (own_list := _as_date(c.get("submissions_as_of")))}
         reported = {cik: [_as_date(r["report_date"]) for r in own]
                     for cik, own in _believable_results(ciks, first - timedelta(days=report_day.SAME_REPORT_DAYS)).items()}
+        filed = _filings_near_reports(reported.keys() & listed.keys(), first - timedelta(days=US_FILER_DAYS))
+        bare = {cik: tuple(q["report_date"] for q in stored_results.mark_unfiled(
+            [{"report_date": d} for d in reported[cik]], days, min(listed[cik], today)) if q.get("unfiled")) for cik, days in filed.items()}
         out = {}
         for (cik, day), row in past.items():
             if None in accepted.get(cik, ()):
@@ -423,7 +435,8 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
                         else (day - period).days <= SAME_PERIOD_DAYS and (filing - day).days <= OWN_REPORT_DAYS)]
             times = sorted(a.replace(tzinfo=timezone.utc).astimezone(NY) for a in accepted.get(cik, ()))
             out[cik, day] = report_day.Evidence(tuple(a for a in times if a.date() <= today), tuple(own),
-                                                tuple(d for d in reported.get(cik, ()) if d <= today), listed.get(cik), later.get((cik, day)))
+                                                tuple(d for d in reported.get(cik, ()) if d <= today and d not in bare.get(cik, ())),
+                                                listed.get(cik), later.get((cik, day)), bare.get(cik, ()))
     except Exception as exc:  # noqa: BLE001 - the calendar's own day stands then
         _note_once("the signs of a report", exc)
         return {}
