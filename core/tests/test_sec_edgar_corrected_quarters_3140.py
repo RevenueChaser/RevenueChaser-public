@@ -494,9 +494,10 @@ def test_a_correction_one_year_stands_on_is_not_undone_by_an_overlapping_one():
 
 
 def _first_quarter(later, *rows, year=460.0):
-    """The first quarter as served: nobody files the fourth, and the next year's 10-K gives ``later`` for the first."""
+    """The first quarter as served: nobody files the fourth, and the next year's 10-K gives ``later`` for the first,
+    beside the year itself once more, as every next 10-K does."""
     rows = [*_ten_qs((100.0, 110.0, 120.0)), _f(NINE_MONTHS, 330.0, FILED[2], fp="Q3"), *_ten_k((None,) * 4, year),
-            _f(ENDS[0], later, "2027-02-20", "10-K", "FY"), *rows]
+            _f(ENDS[0], later, "2027-02-20", "10-K", "FY"), _f(YEAR, year, "2027-02-20", "10-K", "FY"), *rows]
     return _served("ebit", OperatingIncomeLoss=rows, Revenues=_ten_qs((1.0, 1.0, 1.0)))[0]
 
 
