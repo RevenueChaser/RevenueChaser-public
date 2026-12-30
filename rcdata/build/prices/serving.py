@@ -31,7 +31,8 @@
   Dell's Class A and B, an Up-C's units), counted from the newest cover at the price of the listed class. That part is
   ``unlisted_market_cap`` too, NULL when there is none; a session before the first cover read has none. Of it,
   ``partner_market_cap`` is the units of an Up-C's partnership, whose part of the profit and the equity is not in the
-  company's own: a P/E or P/B takes the cap without it. A count of 0
+  company's own: a P/E or P/B takes the cap without it. Units that stand on no cover (Interactive Brokers) come from
+  ``cover_shares.UNITS`` (``partner_units_sql``, #3338). A count of 0
   is none, and an ADR has no cap (its counts are the issuer's ordinary shares; #711, until an ADS ratio is read):
   both keep their row with ``market_cap`` and ``shares`` NULL and ``shares_source`` ``zero_count`` or ``adr_no_ratio``;
 - ``price_revision``: the values a later read replaced (Alpaca's re-read of the last sessions, the monthly WRDS
@@ -73,6 +74,7 @@ from ... import ops
 from .. import base, secd
 from ..spine import tier as tier_rule
 from . import KIND, incremental, split_days, stage, universe, wrds_history, yahoo_bars
+from . import cover_shares
 from .cover_shares import CLAIM_MIN, DEI_SOURCE as DEI
 
 logger = logging.getLogger(__name__)
@@ -235,6 +237,9 @@ ISSUE_KINDS = {
                                 "``cover_shares.CLAIM_MIN`` of the listed ones, and no number of its filings shows that "
                                 "the class has a claim on the company, so the issuer's cap leaves it out: read the "
                                 "filing (key: the CIK and the class member; #3321)"),
+    "partner_units_old": ("a company of ``cover_shares.UNITS`` has filed a newer annual report than the one its partnership "
+                          "units were read in, or the count is over ``UNITS_MAX_AGE_DAYS`` old, or its newest cap leaves over "
+                          "``UNITS_EATEN`` of them out because the listed count grew: read the count again (key: the CIK; #3338)"),
     "stock_bars_stopped": ("a stock of the stored universe, Tier A or D, whose newest bar is more than "
                            "BARS_STOPPED_DAYS older than the newest served session, or that has none: delisted, not "
                            "listed yet, or a missing link. Read by security id, never by a bar's symbol: Compustat "
@@ -948,6 +953,7 @@ class PricesServing:
         found += [("unlisted_class_unproven", f"{cik}:{member}", f"{ticker}: {shares:,.0f} shares beside {listed:,.0f} listed "
                                                                 f"on the cover of {as_of}")
                   for cik, member, ticker, shares, listed, as_of in con.execute(UNPROVEN_SQL).fetchall()]
+        con.execute(f"CREATE OR REPLACE TEMP TABLE _partner_units AS {partner_units_sql()}")
         self._link_note(ctx, con, found)
         counts = {}
         # A build on the live copy (#446): what it rebuilds is worked out over the whole identity just built, and
@@ -1012,6 +1018,8 @@ class PricesServing:
             counts["market_cap_daily"] = _create(con, "market_cap_daily", caps_sql, live, rows)
         else:
             counts["market_cap_daily"] = chunked.caps()
+        found += [("partner_units_old", cik, f"read in {accession}; {why}")
+                  for cik, accession, why in con.execute(UNITS_OLD_SQL).fetchall()]
         self._key_check(ctx, con, "market_cap_daily", found)
         yahoo = (" UNION ALL " + yahoo_bars.REVISION_SQL
                  if _has(con, yahoo_bars.REVISIONS, "_etf_tic_series", "_yahoo_rekey", "stg_spine") else "")
@@ -1892,6 +1900,33 @@ UNLISTED_CLASS_SQL = f"""
     FROM covers c LEFT JOIN proved p USING (cik, class_member) GROUP BY c.cik, c.accession
     HAVING count(*) = 1 OR bool_or(c.listed)
     QUALIFY row_number() OVER (PARTITION BY c.cik, max(c.as_of) ORDER BY max(c.filed) DESC NULLS LAST, c.accession DESC) = 1"""
+
+
+def partner_units_sql() -> str:
+    """``_partner_units``: ``cover_shares.UNITS`` as rows, the units in shares of the listed class."""
+    rows = ", ".join(f"('{cik}', '{accession}', DATE '{day}', {units * (ratio[0] if ratio else 1)}::DOUBLE, {listed}::DOUBLE)"
+                     for cik, (accession, day, units, listed, *ratio) in cover_shares.UNITS.items())
+    return f"SELECT * FROM (VALUES {rows}) t(cik, accession, as_of, units, listed)"
+
+
+# What of the units the newest cap still counts, read off the stored caps: on the same share count and splits as the cap.
+UNITS_OLD_SQL = f"""
+    WITH a AS (SELECT u.cik, arg_max(c.accession, c.filed) AS newest, max(c.filed) AS filed
+               FROM _partner_units u JOIN stg_sec_cover c ON c.cik = u.cik AND c.form IN ({_in(cover_shares.ANNUAL)})
+                    AND c.accession <> u.accession AND c.as_of > u.as_of + INTERVAL 200 DAY GROUP BY 1),
+         m AS (SELECT u.cik, u.as_of, u.units, m.security_id, m.session_date, m.partner_market_cap / m.close AS counted
+               FROM _partner_units u JOIN market_cap_daily m ON m.cik = u.cik AND m.session_date >= u.as_of
+               WHERE m.market_cap > 0 AND m.security_id IN (SELECT security_id FROM _common_class)
+               QUALIFY row_number() OVER (PARTITION BY u.cik ORDER BY m.session_date DESC, m.shares DESC) = 1),
+         f AS (SELECT m.cik, m.session_date, date_diff('day', m.as_of, m.session_date) AS days,
+                      1 - coalesce(m.counted, 0) / (m.units * coalesce(a1.split_factor, 1) / coalesce(a2.split_factor, 1)) AS eaten
+               FROM m {factor_join('a1', 'm.security_id', 'm.session_date')} {factor_join('a2', 'm.security_id', 'm.as_of')})
+    SELECT u.cik, u.accession,
+           CASE WHEN a.cik IS NOT NULL THEN 'newest annual report ' || a.newest || ' of ' || a.filed
+                WHEN f.days > {cover_shares.UNITS_MAX_AGE_DAYS} THEN 'the count is of ' || u.as_of
+                ELSE 'the listed count has grown by at least ' || CAST(floor(100 * f.eaten) AS INTEGER) || ' % of the units on ' || f.session_date END
+    FROM _partner_units u LEFT JOIN a USING (cik) LEFT JOIN f USING (cik)
+    WHERE a.cik IS NOT NULL OR f.days > {cover_shares.UNITS_MAX_AGE_DAYS} OR f.eaten > {cover_shares.UNITS_EATEN} ORDER BY 1"""
 UNPROVEN_SQL = f"""
     WITH {_COVERS},
          newest AS (SELECT * FROM covers QUALIFY rank() OVER (PARTITION BY cik ORDER BY as_of DESC, filed DESC, accession DESC) = 1),
@@ -1980,18 +2015,34 @@ MARKET_CAP_SQL = f"""
                       u.shares / u.listed AS more,
                       nullif(u.partner, 0) AS partner
                FROM u {factor_join('a1', 'u.lead', 'u.lead_day')} {factor_join('a2', 'u.lead', 'u.as_of')}
-               WHERE u.shares > 0 AND date_diff('day', u.as_of, u.session_date) <= {DEI_MAX_AGE_DAYS})
-    -- LEFT JOIN, not JOIN: ``k`` now holds only the common classes with a cap, so an issuer with none has no ``i`` row.
+               WHERE u.shares > 0 AND date_diff('day', u.as_of, u.session_date) <= {DEI_MAX_AGE_DAYS}),
+         -- The partnership units on no cover (``_partner_units``), less those the listed count has grown by since: an
+         -- exchanged unit is a listed share. shortcut: a net growth, so a share sold for cash takes a unit off too, and one
+         -- bought back hides an exchange; read the count again (``partner_units_old``) when a filing gives a newer one.
+         n AS (SELECT i.security_id, i.session_date,
+                      nullif(greatest(0, n.units * coalesce(a1.split_factor, 1) / coalesce(a2.split_factor, 1) - greatest(0,
+                          i.listed_shares - n.listed * coalesce(a1.split_factor, 1) / coalesce(a2.split_factor, 1))), 0)
+                      * i.lead_close AS units_cap
+               FROM i JOIN _partner_units n ON n.cik = i.iss AND i.session_date >= n.as_of
+               {factor_join('a1', 'i.lead', 'i.lead_day')} {factor_join('a2', 'i.lead', 'n.as_of')}),
+         -- Both parts. A company of ``_partner_units`` takes its units from there alone, not from a cover class too.
+         x AS (SELECT i.security_id, i.session_date, i.listed_cap, n.units_cap,
+                      CASE WHEN n.security_id IS NULL THEN w.unlisted_cap
+                           ELSE nullif(w.unlisted_cap * (1 - coalesce(w.partner, 0)), 0) END AS class_cap,
+                      CASE WHEN n.security_id IS NULL THEN w.unlisted_cap * w.partner ELSE n.units_cap END AS partner_cap
+               FROM i LEFT JOIN n USING (security_id, session_date)
+                    LEFT JOIN w ON w.security_id = i.security_id AND w.session_date = i.session_date
+                         AND w.fits BETWEEN 1 / {COVER_FITS} AND {COVER_FITS}
+                         AND (w.more < {WHOLE_FROM} OR abs(w.fits * (1 + w.more) - 1) > {WHOLE_WITHIN}
+                              OR abs(w.fits - 1) <= abs(w.fits * (1 + w.more) - 1)))
+    -- LEFT JOIN, not JOIN: ``k`` now holds only the common classes with a cap, so an issuer with none has no ``i`` row (nor an ``x`` row).
     -- On the old ``k`` every row's own class was in it, so the inner join dropped nothing; this keeps that true
     -- (the store narrows nothing, S18) and leaves ``issuer_market_cap`` NULL, which is what the filter's empty
     -- sum gave before.
-    SELECT c.*, i.listed_cap + coalesce(w.unlisted_cap, 0) AS issuer_market_cap, w.unlisted_cap AS unlisted_market_cap,
-           w.unlisted_cap * w.partner AS partner_market_cap
-    FROM c LEFT JOIN i USING (security_id, session_date)
-         LEFT JOIN w ON w.security_id = c.security_id AND w.session_date = c.session_date
-              AND w.fits BETWEEN 1 / {COVER_FITS} AND {COVER_FITS}
-              AND (w.more < {WHOLE_FROM} OR abs(w.fits * (1 + w.more) - 1) > {WHOLE_WITHIN}
-                   OR abs(w.fits - 1) <= abs(w.fits * (1 + w.more) - 1))"""
+    SELECT c.*, x.listed_cap + coalesce(x.class_cap, 0) + coalesce(x.units_cap, 0) AS issuer_market_cap,
+           coalesce(x.class_cap + x.units_cap, x.class_cap, x.units_cap) AS unlisted_market_cap,
+           x.partner_cap AS partner_market_cap
+    FROM c LEFT JOIN x USING (security_id, session_date)"""
 
 REVISION_SQL = f"""
     SELECT coalesce(s.security_id, r.security_id) AS security_id, r.session_date, r.ticker AS symbol, r.open, r.high,
