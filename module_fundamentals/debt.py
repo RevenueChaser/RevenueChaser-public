@@ -103,8 +103,8 @@ INTEREST_FIELDS = ("interest_expense", "interest_expense_borrowings", "interest_
 #:   does not. It tags no debt and has no unread balance, so it is a reading, not a wrong one.
 INTEREST_FLOOR_USD = 100_000.0
 
-#: Interest *paid* in a year is material above this share of total assets (#2994, avo 27 Dec 2026). At 5 % interest it
-#: is a debt of a tenth of the assets, the limit of Asymmetric Growth's own rule. Measured 29 Dec 2026 on the SEC's
+#: Interest *paid* in a year is material above this share of total assets (#2994, avo 27 Dec 2026; 0.5 % and not 1 %, so
+#: that NVR is not debt-free: avo 29 Dec 2026, C63). At 5 % interest it is a debt of a tenth of the assets, the limit of Asymmetric Growth's own rule. Measured 29 Dec 2026 on the SEC's
 #: frames for 2025, filers with neither a debt line nor interest expense, banks and real estate aside: above it PCAR
 #: 1.56 %, GM 2.36 % and NVR 0.51 %, which owe, and a few that repaid (Weave, 0.82 %); below it Arhaus 0.36 % and Axcelis
 #: 0.34 % (leases), MNST 0.05 %, CPRT 0.02 %, WSM 0.01 %. Of the year only: half a year's coupon falls in one quarter.
