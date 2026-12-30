@@ -181,6 +181,7 @@ BUILD_LOCK_WAIT_S = 3600
 MARKET_LOCK_WAIT_S = 1800   # market, the short twice-a-day build, waits half an hour
 # A chain step's wait for its predecessor: the predecessor's own build time, so a slow one still goes first.
 NIGHT_CHAIN_WAIT_MIN = 120
+FILING_ALERTS_LIMIT_S = 600   # the next build of the chain waits for them too
 # A step's limit: the chain wait, the lock wait and the build's own two hours (166 builder runs peaked at 107 min).
 NIGHT_BUILD_LIMIT_MIN = NIGHT_CHAIN_WAIT_MIN + BUILD_LOCK_WAIT_S // 60 + 120
 # The options build's wait for the evening chain's typed session (#2333): its done file came 06:42, 07:14, 06:46
@@ -1807,6 +1808,14 @@ def run_task(name: str, python: str | None = None, cwd: Path | str | None = None
                 break
         if logged:
             _run_log_finish(run_id, rc, _counts_of_run(log, before))
+        if rc == RESULT_OK and e.name == "RC-Build-Ownership":
+            # avo's insider and Congress alerts read what this build wrote (#3256); a fault in them is a line in the log.
+            fh.flush()
+            try:
+                subprocess.run([python or sys.executable, "-m", "revenuechaser.app.board_alerts"], cwd=str(cwd or package_parent()),
+                               stdout=fh, stderr=subprocess.STDOUT, env=env, timeout=FILING_ALERTS_LIMIT_S)
+            except (OSError, subprocess.SubprocessError) as exc:
+                fh.write(f"filing alerts: {exc}\n")
         fh.write(f"=== {stamp()} exit {rc}\n")
     if rc != RESULT_OK:
         why = last_reason(log, before)

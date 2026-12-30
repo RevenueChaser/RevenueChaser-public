@@ -133,7 +133,7 @@ class RotationTest {
     @Test fun theFiguresOfARow() {
         val f = board.byTicker.getValue("SEAA")
         assertEquals(
-            listOf("RS 1W +0.5% pos", "RS 1M +0.8% pos", "RS 3M -1.0% neg", "RS-Ratio 99.7 neg", "RS-Mom 99.7 neg"),
+            listOf("RS 1W +0.5% pos", "RS 1M +0.8% pos", "RS 3M -1.0% neg", "RS-Ratio 99.7 neg", "RS-Momentum 99.7 neg"),
             rotFigures(f, money("SEAA"), "rotation").map { (a, b, c) -> "$a $b $c" },
         )
         assertEquals(
@@ -173,18 +173,18 @@ class RotationTest {
 
     @Test fun aDotSaysWhatV1Says() {
         assertEquals(
-            listOf("SEBB Sample Banks", "Ratio 100.1 · Momentum 100.1", "improving for 1 wk · vs SPY 4w +4.7% · 12w -6.3%", "position in leading, held by the band"),
+            listOf("SEBB Sample Banks", "Ratio 100.1 · Momentum 100.1", "Improving for 1 wk · vs SPY 4w +4.7% · 12w -6.3%", "position in leading, held by the band"),
             rotDotWords(board.byTicker.getValue("SEBB")),
         )
-        assertEquals("improving for 1 wk · vs SPY 4w — · 12w —", rotDotWords(board.byTicker.getValue("SEII")).last())
+        assertEquals("Improving for 1 wk · vs SPY 4w — · 12w —", rotDotWords(board.byTicker.getValue("SEII")).last())
         assertEquals(listOf(4, 8, 13), listOf(4, 8, 13).map { rotPaths(board, home.copy(weeks = it)).first().points.size })
     }
 
     /** #3068: the count stopped at a week that is not stored, so the run may be longer. */
     @Test fun aRunThatEndsAtAMissingWeekIsAtLeastSoLong() {
         val fund = rotAnswerWithAGap().board!!.byTicker.getValue("SEDD")
-        assertEquals("leading for at least 2 wk", rotDotWords(fund)[2].substringBefore(" ·"))
-        assertEquals("leading for 2 wk", rotDotWords(board.byTicker.getValue("SEDD"))[2].substringBefore(" ·"))
+        assertEquals("Leading for at least 2 wk", rotDotWords(fund)[2].substringBefore(" ·"))
+        assertEquals("Leading for 2 wk", rotDotWords(board.byTicker.getValue("SEDD"))[2].substringBefore(" ·"))
     }
 
     @Test fun theTrailHasADotAWeek() {
@@ -192,7 +192,7 @@ class RotationTest {
         val all = rotTrailPaths(t, board, home, emptySet())
         assertEquals(List(9) { 8 }, all.map { it.points.size })
         assertEquals(listOf("SEII"), all.filter { null in it.points }.map { it.ticker })
-        assertEquals(listOf("SEAA — Sample Energy", "2027-03-12 (W10 2027) · Lagging", "RS-Ratio 99.70 · RS-Momentum 99.74", "RS 1W +0.5% · 1M +0.8% · 3M -1.0%"), all.first().stops!!.last())
+        assertEquals(listOf("SEAA — Sample Energy", "12 Mar 2027 (W10 2027) · Lagging", "RS-Ratio 99.70 · RS-Momentum 99.74", "RS 1W +0.5% · 1M +0.8% · 3M -1.0%"), all.first().stops!!.last())
         assertFalse("SEAA" in rotTrailPaths(t, board, home, setOf("SEAA")).map { it.ticker })
         assertEquals(listOf(6.0 to 0.9, 1.2 to 0.15), listOf(rotFaded(0), rotFaded(12)))
     }

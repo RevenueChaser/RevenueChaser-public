@@ -91,7 +91,7 @@ describe('the board', () => {
     const { container } = open();
     await settled();
     expect(container.querySelector('[data-rc="vc-sub"]')?.textContent).toBe(
-      'Supplier / customer edges stated in the latest 10-K / 20-FLast sync: Wednesday, December 09, 2026');
+      'Supplier and customer links stated in the latest 10-K or 20-FLast sync: 9 Dec 2026');
   });
 
   it('writes the legend, the filing line, each link with its words and source, and the customers without a name (VC3)', async () => {
@@ -99,15 +99,15 @@ describe('the board', () => {
     await settled();
     await waitFor(() => expect(container.querySelectorAll('[data-rc="vc-evidence"] > li')).toHaveLength(3));
     expect(container.querySelector('[data-rc="vc-legend"]')?.textContent).toContain('Supplier — sells to the focal company');
-    expect(container.querySelector('[data-rc="vc-focal"]')?.textContent).toContain('10-K · filed 2026-02-06 · text: ok');
+    expect(container.querySelector('[data-rc="vc-focal"]')?.textContent).toMatch(/10-K · filed 6 Feb 2026$/);
     const first = container.querySelector('[data-rc="vc-evidence"] > li')?.textContent;
-    for (const part of ["AAA's filing names BOTH as a possible customer", "12.5% of AAA's sales", 'AAA sells to BOTH.', '10-K, 2026-02-06'])
+    for (const part of ["AAA's filing names BOTH as a possible customer", "12.5% of AAA's sales", 'AAA sells to BOTH.', '10-K, 6 Feb 2026'])
       expect(first).toContain(part);
     expect(container.textContent).toContain('Also 2 unnamed customers: the filing does not name them.');
     choose(picker(), 'CCC');
     await settled('CCC');
     expect(container.querySelector('[data-rc="vc-focal"]')?.textContent).toContain('text: short;3 — item not fully extracted');
-    await waitFor(() => expect(notices(container)).toContain('No supplier / customer edges found for this company.'));
+    await waitFor(() => expect(notices(container)).toContain('No supplier or customer links found for this company.'));
   });
 
   it('marks a company on both sides, and names the funds that hold a private one on hover (VC5, KVC2)', async () => {

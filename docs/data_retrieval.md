@@ -143,7 +143,9 @@ button silently degrades to a plain iframe reload.
 `GET /api/company/v2?ticker=` (`app/company.py`, #1238 step 10) gives v2's ticker page one company's stored facts: its
 spine row, its returns and closes from the prices store, and its entry on nine boards, each cut from the envelope and
 parts the board's last run wrote, or read live as that board's own v2 route does (Earnings Radar's written page, LEAPS: only the figures its card sums), and
-the newest month of the analyst rating counts (`recommendation_trend`, #1856; no trend). It
+the newest month of the analyst rating counts (`recommendation_trend`, #1856; no trend), and the insiders' own trades of the
+last 12 months (`insider_transactions`, Form 4, #3259; one row per insider, day and kind of trade; the whole
+company's, by the issuer's CIK, whichever share class the store named). It
 is a pure read: no job, no provider call, no file. A card's `state` is `data`, `absent` (the board has data, not of this
 company), `no_file` (the board has written nothing yet) or `unread` (it could not be read now; `words` says why). The last
 eight answers are kept while no store or board file changes; `?refresh=1` reads again.
@@ -308,6 +310,14 @@ know its datasets until its due step has run, so it takes them in the drain rath
   the last five the names are those of the last day that judged. It reads the
   served files and the boards' written pages, repairs nothing, and writes only this result, into the ops store. A repair of a
   wrong number adds its check as one reader and one row of `TRUTHS`. home-server's Grafana Home reads the route.
+
+- **`GET /api/source-test`** (#3290): `{ok, ran, kinds: [{key, name, rule, unit, state, share, compared, tested, why, says, candidates,
+  sources: [{name, role, rhythm, note, reference, has, of, compared, share, closest}]}]}`, how often two providers of the same
+  kind of data give the same answer. `app/source_test/checks.py` (`python -m revenuechaser.app.source_test`; no timer yet)
+  compares their stored bytes, asks no provider and writes only this result, into the ops store (which also counts its table reads, as for every reader). Counts and shares only: no
+  ticker and no provider value. `state` is `agree` from 95 %, `look` from 80 %, `differ` below, `one feed` where the two repeat each other (no check), or `not tested`; `says` holds the sentences on why they differ; `why` says
+  what stopped the last run, whose earlier result then stands, but an `agree` that the run could not repeat reads `not tested` (a run skipped for a busy store keeps it).
+  A kind's `share`, `compared` and `tested` are those of its source that is furthest apart. v2's Settings, Data sources shows it.
 
 ### The needs routes (#290, renamed in #329)
 

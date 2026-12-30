@@ -21,7 +21,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +50,8 @@ import com.revenuechaser.v2.ui.RcButton
 import com.revenuechaser.v2.ui.RcNotice
 import com.revenuechaser.v2.ui.RcSegmented
 import com.revenuechaser.v2.ui.Tabular
+import com.revenuechaser.v2.ui.Text
+import com.revenuechaser.v2.ui.breakable
 import com.revenuechaser.v2.ui.priceText
 
 /** One Settings section: the web's pages plus the phone-only App section (theme, format, version, door). */
@@ -59,6 +60,8 @@ data class SettingsSection(val id: String, val label: String, val group: String,
 val SETTINGS_SECTIONS = listOf(
     SettingsSection("database", "Database", "Data",
         "ticker lookup name served files tables rows data flow storage need catalog routes board inputs serving builds example rows board files"),
+    SettingsSection("sources", "Data sources", "Data",
+        "source test provider compare agree differ eps estimates reported earnings calendar float prices fundamentals index etf holdings volatility option chain exchange rates"),
     SettingsSection("health", "Fetch/Health", "Data",
         "jobs fetch build schedule timers health providers universe tier fill backfill calendar automations stock filter ibkr gateway log in coverage open problems last runs recount folders"),
     SettingsSection("logs", "Logs", "Data", "logs requests job runs counters server output"),
@@ -148,7 +151,7 @@ fun SettingsCard(content: @Composable () -> Unit) {
 fun KVLine(k: String, v: String, detail: String = "") {
     val c = LocalRc.current
     Row(Modifier.fillMaxWidth().heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(k, color = c.muted, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+        Text(breakable(k), color = c.muted, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
         Column(Modifier.weight(1.4f).padding(vertical = 2.dp)) {
             Text(v, color = c.fg, fontSize = 12.5.sp, style = Tabular)
             if (detail.isNotEmpty()) Text(detail, color = c.muted, fontSize = 11.sp, style = Tabular)
@@ -307,6 +310,7 @@ fun SettingsScreen(
     when (section) {
         null -> SectionList { section = it }
         "database" -> DatabaseSection(vm, nowMs)
+        "sources" -> SourceTestSection(vm)
         "health" -> FetchSection(vm, nowMs)
         "logs" -> LogsSection(vm)
         "llm" -> LlmSection(vm, onLeave = { section = null })

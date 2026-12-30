@@ -31,9 +31,12 @@ import com.revenuechaser.v2.repo.parseLlmAnswerText
 import com.revenuechaser.v2.repo.parseLlmWriters
 import com.revenuechaser.v2.repo.parseLogs
 import com.revenuechaser.v2.repo.parseQueue
+import com.revenuechaser.v2.repo.parseSourceTest
 import com.revenuechaser.v2.repo.picksOf
 import com.revenuechaser.v2.repo.queueState
 import com.revenuechaser.v2.repo.saveState
+import com.revenuechaser.v2.repo.shareWords
+import com.revenuechaser.v2.repo.shortDay
 import com.revenuechaser.v2.repo.whenWords
 import com.revenuechaser.v2.ui.settings.PART_PRESSES
 import com.revenuechaser.v2.ui.settings.PicksSaver
@@ -351,5 +354,26 @@ class SettingsDataTest {
     @Test fun aDayInTheIdentityCardReadsLikeEveryOtherDate() {
         assertEquals("31 Dec 2020", jsonText(JsonPrimitive("2020-12-31")))
         assertEquals(listOf("spine/security", "5600", "", "—"), listOf(JsonPrimitive("spine/security"), JsonPrimitive(5600), JsonPrimitive(""), JsonNull).map(::jsonText))
+    }
+
+    /** #3290: a kind never tested keeps its sources, and only a full match is said as 100%. */
+    @Test fun sourceTestParses() {
+        val kinds = parseSourceTest("""{"ok":true,"ran":null,"kinds":[
+            {"key":"eps_estimates","name":"EPS estimates","rule":"within 1 cent","unit":"same quarters","state":"agree","share":98.82,
+             "compared":2974,"tested":"2026-12-28","why":null,"says":["one feed"],"candidates":["Nasdaq"],"sources":[
+              {"name":"Alpha Vantage","role":"first","rhythm":"Mon, Thu, Sun","note":null,"has":4000,"of":5185,"share":null,"reference":true,"closest":false}]},
+            {"key":"option_chain","name":"Option chain","rule":"same open interest","unit":"contracts","state":"not tested","share":null,
+             "compared":null,"tested":null,"why":"never run","candidates":[],"sources":[]}]}""".toByteArray())!!
+        assertEquals(98.82, kinds[0].share!!, 0.0)
+        assertEquals("Mon, Thu, Sun", kinds[0].sources.single().rhythm)
+        assertTrue(kinds[0].sources.single().reference)
+        assertEquals(listOf("one feed"), kinds[0].says)
+        assertNull(kinds[1].share)
+        assertEquals("never run", kinds[1].why)
+        assertNull(parseSourceTest("""{"ok":false,"error":"OSError"}""".toByteArray()))
+        assertEquals("98.8%", shareWords(98.82))
+        assertEquals("99.9%", shareWords(99.96))
+        assertEquals("100%", shareWords(100.0))
+        assertEquals("28 Dec", shortDay("2026-12-28"))
     }
 }

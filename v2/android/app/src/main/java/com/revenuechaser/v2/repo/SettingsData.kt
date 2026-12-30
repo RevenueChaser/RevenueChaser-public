@@ -110,6 +110,7 @@ object SettingsRoutes {
     const val AUTOMATIONS = "api/v1/proxy/api/automations"
     const val LOGS = "api/v1/proxy/api/logs"
     const val RUNS = "api/v1/proxy/api/runs"
+    const val SOURCE_TEST = "api/v1/proxy/api/source-test"
     fun lookup(ticker: String) = "api/v1/proxy/api/settings/lookup/$ticker"
     /** `app/logview.py` SOURCES / RUNS: `?src=server|output&run=current|prev&tail=N`. */
     fun logs(src: String, run: String, tail: Int) = "$LOGS?src=$src&run=$run&tail=$tail"
@@ -1532,3 +1533,66 @@ fun rangeBody(u: Universe, c: CalendarInfo, a: Applied, groups: Map<String, Bool
 /** The body of a build schedule press: cadence JSON, or empty for pause / resume. */
 fun scheduleCadenceBody(cadence: String, nextDue: String): JsonObject =
     JsonObject(mapOf("cadence" to JsonPrimitive(cadence), "next_due" to JsonPrimitive(nextDue)))
+
+// ── Data sources (`app/source_test/checks.py` report, `settings/SourceTest.tsx`) ───────────────────────────────
+
+data class SourceRow(
+    val name: String,
+    val role: String,
+    val rhythm: String?,
+    val note: String?,
+    val has: Int?,
+    val of: Int?,
+    val share: Double?,
+    val reference: Boolean,
+    val closest: Boolean,
+)
+
+data class SourceKind(
+    val key: String,
+    val name: String,
+    val rule: String,
+    val unit: String,
+    val state: String,
+    val share: Double?,
+    val compared: Int?,
+    val tested: String?,
+    val why: String?,
+    val says: List<String>,
+    val candidates: List<String>,
+    val sources: List<SourceRow>,
+)
+
+fun parseSourceTest(bytes: ByteArray): List<SourceKind>? {
+    val root = parseObj(bytes) ?: return null
+    if (!root.sBool("ok")) return null
+    val kinds = root["kinds"].arr() ?: return null
+    return kinds.mapNotNull { el ->
+        val k = el.obj() ?: return@mapNotNull null
+        SourceKind(
+            key = k.sStr("key") ?: return@mapNotNull null,
+            name = k.sStr("name") ?: "",
+            rule = k.sStr("rule") ?: "",
+            unit = k.sStr("unit") ?: "",
+            state = k.sStr("state") ?: "not tested",
+            share = k.sNum("share"),
+            compared = k.sInt("compared"),
+            tested = k.sStr("tested"),
+            why = k.sStr("why"),
+            says = k.sArr("says").mapNotNull { it.textOrNull() },
+            candidates = k.sArr("candidates").mapNotNull { it.textOrNull() },
+            sources = k.sArr("sources").mapNotNull { it.obj() }.map { s ->
+                SourceRow(
+                    s.sStr("name") ?: "", s.sStr("role") ?: "", s.sStr("rhythm"), s.sStr("note"), s.sInt("has"), s.sInt("of"),
+                    s.sNum("share"), s.sBool("reference"), s.sBool("closest"),
+                )
+            },
+        )
+    }
+}
+
+/** `98.8%`; a full match alone says 100%, so 99.96 stays 99.9%. */
+fun shareWords(share: Double): String = if (share == 100.0) "100%" else String.format(Locale.US, "%.1f%%", minOf(share, 99.9))
+
+/** `2026-12-28` as `28 Dec`. */
+fun shortDay(iso: String): String = LocalDate.parse(iso).format(DateTimeFormatter.ofPattern("d MMM", Locale.US))

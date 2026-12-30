@@ -58,6 +58,15 @@ export function frame(paths: readonly Pick<Path, 'points'>[], view: View, side =
 }
 
 /** How far a dot of a trail has faded, `age` weeks before the newest (v1 `TRAIL_MAX_R`, `TRAIL_DECAY`, `TRAIL_FLOOR_R`). */
+/** Which of a path's week dots carry their day: one whose words would run into those before it says nothing. */
+export function spaced(at: readonly { x: number; y: number }[]): boolean[] {
+  const kept: { x: number; y: number }[] = [];
+  return at.map((p) => {
+    if (kept.some((q) => Math.abs(q.x - p.x) < 40 && Math.abs(q.y - p.y) < 12)) return false;
+    kept.push(p);
+    return true;
+  });
+}
 export const faded = (age: number) => ({ r: Math.max(1.2, 6 * 0.55 ** age), opacity: Math.max(0.15, 0.9 * 0.55 ** age) });
 
 export type Plate = { x: number; y: number; anchor: 'start' | 'middle' | 'end' };

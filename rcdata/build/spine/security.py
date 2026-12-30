@@ -198,11 +198,11 @@ ISSUE_KINDS = {
                                  "all today: held on their live numbers, not dropped (key: etf)"),
     "my_universe_etf_dead": ("the ETFs whose AUM is N-CEN's only and that no price source has a bar of in "
                              "my_universe.DEAD_DAYS days: no members (avo, 2 Dec 2026) (key: etf)"),
-    "my_universe_stock_unpriced": ("the stocks that first entered my_universe.DEAD_DAYS days ago or more, also when "
-                                   "they left and came back since, that Compustat has never priced in its two newest "
-                                   "years and no other price source has a bar of since that first day: no members "
-                                   "until Compustat prices them (key: stock); more than my_universe.MAX_UNPRICED "
-                                   "leaving at once: a price file is short and none of them leaves (key: short_file)"),
+    "my_universe_stock_unpriced": ("the stocks that first entered my_universe.DEAD_DAYS days ago or more and have no "
+                                   "trade in the newest my_universe.UNTRADED_SESSIONS sessions, or in the newest "
+                                   "my_universe.DELISTED_SESSIONS with a recent Form 25: no members until they trade again "
+                                   "(key: stock); more than my_universe.MAX_UNPRICED leaving at once: a price file is "
+                                   "short and none of them leaves (key: short_file)"),
     "my_universe_manual_unknown": ("a line of the manual universe file naming a ticker the spine does not hold "
                                    "(key: the ticker)"),
     "my_universe_both_kinds": ("a ticker the stock rule and the ETF rule both claim; kept as the stock "
@@ -799,6 +799,12 @@ class SpineSecurity:
                 s["exchg"] = exchg              # the name file's is of before the rename (RITR: still OTC)
             if moved:
                 s["tic"] = new
+        # The same under a ticker the SEC file does not list (#3320: BRAG trades as BRGGF): the row keeps its link and its
+        # ticker, and takes the day's code.
+        for (gk, ii), new in etf.over_the_counter(ctx.as_of).items():
+            s, listed = line_of.get((gk, ii)), sec_tickers_of_cik.get(cik_of_gvkey.get(gk), ())
+            if s and new not in listed and compustat_ticker(s.get("tic")) in listed:
+                s["exchg"] = tier_rule.COMPUSTAT_OTC[0]
         figi = {r["cusip"]: r for r in _rows(con, "SELECT * FROM stg_figi")}
         # The ticker lane: the answer for a name with no CUSIP, so no ``ID_CUSIP`` job could ever answer for it
         # (``openfigi_map``, the our-universe plan of 2026-11-04 item 1).

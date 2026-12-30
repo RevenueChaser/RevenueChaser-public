@@ -172,7 +172,7 @@ def recheck(question: str, apply: bool = False) -> dict:
     """Re-run a stored question's own check offline and report what it drops now; ``apply`` rewrites changed rows.
 
     A recheck is safe only when the check reads nothing outside the hashed message, so a raw whose input moved is
-    left alone: its answer was paid for other bytes.
+    left alone: its answer was paid for other bytes. So is one whose unhashed lines moved (``Question.same_context``).
     """
     q = QUESTIONS.get(question)
     # A ``fill`` question's input has no text until it is asked: its check would read an empty message.
@@ -194,6 +194,10 @@ def recheck(question: str, apply: bool = False) -> dict:
             text_moved += 1
             continue
         messages = q.messages(inp)                 # what ``asker._ask_chunks`` sent
+        old = json.loads(row["answer"]) if row.get("answer") else None
+        if q.same_context is not None and not all(q.same_context(old or {}, message) for message in messages):
+            text_moved += 1
+            continue
         try:
             raws = json.loads(row["raw"])
         except (json.JSONDecodeError, TypeError):
@@ -207,7 +211,6 @@ def recheck(question: str, apply: bool = False) -> dict:
             unusable_now += 1
             continue
         new = q.merge([(p, len(message)) for p, message in zip(parsed, messages)])
-        old = json.loads(row["answer"]) if row.get("answer") else None
         if (old or {}).get("read"):
             new = {**new, "read": old["read"]}     # checked again, not read again
         for answer, counter in ((old, why_before), (new, why_after)):

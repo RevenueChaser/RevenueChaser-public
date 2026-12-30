@@ -115,7 +115,7 @@ export function columnsOf(beyond: number): ColumnSpec[] {
   return [
     { key: 'peer', label: 'Company', kind: 'text' },
     { key: 'score', label: 'Score', ...two },
-    { key: 'percentile', label: 'Pctl', kind: 'number', precision: 1 },
+    { key: 'percentile', label: 'Percentile', kind: 'number', precision: 1 },
     { key: 'n_shared', label: 'Shared', kind: 'number' },
     ...HORIZONS.map((h) => ({ key: `d${h}`, label: `${h}d`, ...two })),
     { key: 'beyond', label: `Beyond SPY ${beyond}d`, ...two },
