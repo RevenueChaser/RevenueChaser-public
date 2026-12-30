@@ -4,7 +4,8 @@
  * it does there; nothing is computed here but counts. Pure. */
 import type { ChartBody, ColumnSpec, Row } from '../board/envelope';
 import { moversText, plural, rText, type Head as CoHead } from '../comovement/data';
-import type { Name as EarningsName } from '../earnings/data';
+import type { Name as EarningsName, Page as EarningsPage } from '../earnings/data';
+import { plainPage } from '../earnings/words';
 import type { Answer as Financials } from '../financials/data';
 import { asofText, compact, MISSING, num, price as money } from '../format/format';
 import { hasPremium, namesOf, textOf, type Summed } from '../leaps/data';
@@ -112,11 +113,16 @@ const toned = (tone: string | undefined): LineTone | undefined =>
 const rowOf = (columns: ColumnSpec[], from: string, row: Payload, kit: DataKit, nowMs: number): Row =>
   rowsFor({ kind: 'table', columns, rows: [], rowsFrom: from }, { [from]: [row] }, nowMs, kit)[0];
 
-function earnings(slice: unknown): Drawn {
+/** The one company of the slice in the board's own plain words. */
+function plainOne(slice: unknown): { title: string; name: EarningsName } {
   const { name, section } = slice as { name: EarningsName; section: string };
-  const { cells, card } = name;
+  const [{ title, rows }] = plainPage({ sections: [{ title: section, count: '1', rows: [name] }] } as unknown as EarningsPage).sections!;
+  return { title, name: rows[0] };
+}
+function earnings(slice: unknown): Drawn {
+  const { title, name: { cells, card } } = plainOne(slice);
   return {
-    scope: section,
+    scope: title,
     lines: [
       ...(cells.datetime === undefined ? [] : [{ label: 'Reports', value: cells.datetime.t }]),
       ...card.tiles.map((t) => ({ label: t.label, value: t.value, tone: toned(t.tone), title: t.note })),
@@ -305,7 +311,7 @@ export function insidersOf(d: Insiders, nowMs: number): { scope: string; rows: T
 /** The day a company reports, from its Earnings Radar card. */
 export function reportsOn(cards: readonly Board[]): string | null {
   const card = cards.find((c) => c.board === 'module_earnings_radar' && c.state === 'data');
-  return (card?.slice as { name: EarningsName } | undefined)?.name.cells.datetime?.t ?? null;
+  return card === undefined ? null : plainOne(card.slice).name.cells.datetime?.t ?? null;
 }
 
 /* ── the valuation, from the Financials board's own answer ─────────────── */
