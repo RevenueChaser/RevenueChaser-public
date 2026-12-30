@@ -68,14 +68,14 @@ class OipdTest {
     private fun figures(e: OipdExpiry) = oipdFigures(e, aldr.spot).map { listOf(it.label, it.value, it.line, it.tone) }
 
     @Test fun theEightFiguresOfAnExpiryAreV1s() {
-        assertEquals("12-31 9d", oipdTab(first))
+        assertEquals("31 Dec · 9d", oipdTab(first))
         assertEquals("2026-12-31 · 9 days · forward 103.53 · 16 strikes", oipdTitle(first))
         assertEquals(
             listOf(
-                listOf("Median", "103.35", "50th percentile", "accent"), listOf("P5–P95", "93 – 115", "5–95% band", "zero"),
-                listOf("P(S<spot)", "50.4%", "below 103.42", "pos"), listOf("P(S>spot)", "49.6%", "above 103.42", "neg"),
-                listOf("P(up 10%)", "6.4%", "vs spot", "pos"), listOf("P(down 10%)", "5.1%", "vs spot", "neg"),
-                listOf("ATM IV", "40.3%", "at the forward", "zero"), listOf("Skew g-min", "0.077", "butterfly ok", "pos"),
+                listOf("Median", "103.35", "50th percentile", "accent"), listOf("9 in 10 outcomes", "93 – 115", "5–95% band", "zero"),
+                listOf("Ends lower", "50.4%", "below 103.42", "zero"), listOf("Ends higher", "49.6%", "above 103.42", "zero"),
+                listOf("Up 10% or more", "6.4%", "from the share price", "pos"), listOf("Down 10% or more", "5.1%", "from the share price", "neg"),
+                listOf("Implied volatility", "40.3%", "at the forward", "zero"), listOf("Fit check (g-min)", "0.077", "butterfly ok", "pos"),
             ),
             figures(first),
         )
@@ -83,7 +83,7 @@ class OipdTest {
 
     @Test fun aFlaggedExpiryLosesItsColoursAndSaysWhy() {
         assertEquals(listOf("zero", "zero", "zero", "zero", "zero", "zero", "zero", "neg"), figures(flagged).map { it[3] })
-        assertEquals(listOf("Skew g-min", "-3.684", "density clipped 118.24%", "neg"), figures(flagged).last())
+        assertEquals(listOf("Fit check (g-min)", "-3.684", "density clipped 118.24%", "neg"), figures(flagged).last())
         assertEquals("density clipped 118.24%: statistics unreliable", oipdUnreliable(flagged))
         assertNull(oipdUnreliable(first))
     }
@@ -99,9 +99,9 @@ class OipdTest {
 
     @Test fun theOddsOfATypedPriceFollowTheCurveAndItsEnds() {
         val e = aldr.expiries[1]
-        assertEquals("P(S < 100) = 41.9% · P(S > 100) = 58.1%", oipdOdds(e, " 100 "))
-        assertEquals("P(S < 1) below 0.5% · P(S > 1) above 99.5%", oipdOdds(e, "1"))
-        assertEquals("P(S < 9999) above 99.4% · P(S > 9999) below 0.6%", oipdOdds(e, "9999"))
+        assertEquals("Below 100: 41.9% · above 100: 58.1%", oipdOdds(e, " 100 "))
+        assertEquals("Below 1: under 0.5% · above 1: over 99.5%", oipdOdds(e, "1"))
+        assertEquals("Below 9999: over 99.4% · above 9999: under 0.6%", oipdOdds(e, "9999"))
         assertEquals("A comma is a decimal point on some keyboards", oipdOdds(e, "103.42"), oipdOdds(e, "103,42"))
         for (typed in listOf("", "abc", "NaN")) assertEquals("Enter a price to read the implied odds.", oipdOdds(e, typed))
     }
@@ -215,10 +215,10 @@ class OipdTest {
     @Test fun aHoleInAnAnswerIsAGapAndNeverAFault() {
         val e = OipdExpiry(Json.parseToJsonElement("""{"date":"2027-01-15","curve":{"S":[90,null,100,110,120],"pdf":[0.1,0.2,null,0.3],"cdf":[0.1,0.2,null,0.7]},"smile":{"k_mkt":[null,0.1],"iv_mkt":[0.3,null]}}""").jsonObject)
         assertEquals(listOf(90.0, 100.0, 110.0, 120.0), e.prices)
-        assertEquals("Between the points that are there", "P(S < 100) = 40.0% · P(S > 100) = 60.0%", oipdOdds(e, "100"))
-        assertEquals("P(S < 200) above 70.0% · P(S > 200) below 30.0%", oipdOdds(e, "200"))
-        assertEquals("The curve's own ends are on it", "P(S < 90) = 10.0% · P(S > 90) = 90.0%", oipdOdds(e, "90"))
-        assertEquals("P(S < 110) = 70.0% · P(S > 110) = 30.0%", oipdOdds(e, "110"))
+        assertEquals("Between the points that are there", "Below 100: 40.0% · above 100: 60.0%", oipdOdds(e, "100"))
+        assertEquals("Below 200: over 70.0% · above 200: under 30.0%", oipdOdds(e, "200"))
+        assertEquals("The curve's own ends are on it", "Below 90: 10.0% · above 90: 90.0%", oipdOdds(e, "90"))
+        assertEquals("Below 110: 70.0% · above 110: 30.0%", oipdOdds(e, "110"))
         assertEquals(listOf(0.1, null, 0.3, null), oipdCharts(e)[0].values)
         assertTrue(figures(e).all { it[1].startsWith("—") })
         assertEquals("—", oipdOdds(OipdExpiry(JsonObject(emptyMap())), "100"))

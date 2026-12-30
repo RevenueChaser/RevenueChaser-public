@@ -84,6 +84,7 @@ import com.revenuechaser.v2.repo.parseLookup
 import com.revenuechaser.v2.repo.parseNeeds
 import com.revenuechaser.v2.repo.parseQueue
 import com.revenuechaser.v2.repo.parseRuns
+import com.revenuechaser.v2.repo.parseSourceTest
 import com.revenuechaser.v2.repo.parseTickers
 import com.revenuechaser.v2.repo.parseTabValues
 import com.revenuechaser.v2.repo.parseVcData
@@ -352,6 +353,7 @@ class SettingsLanes {
     val control = Lane(::parseControlPart)
     val logs = Lane(::parseLogs)
     val runs = Lane(::parseRuns)
+    val sourceTest = Lane(::parseSourceTest)
     private val lookups = mutableMapOf<String, Lane<Lookup>>()
     fun lookup(ticker: String): Lane<Lookup> = lookups.getOrPut(ticker) { Lane(::parseLookup) }
 }
@@ -779,6 +781,9 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
         settings.runs.run(repo, "settings.runs", SettingsRoutes.RUNS)
         if (partsTurn++ % PARTS_EVERY == 0) refreshParts()
     }
+
+    /** Data sources: the last comparison's counts; they change once a day, so the page asks when it is opened. */
+    suspend fun refreshSourceTest() = settings.sourceTest.run(repo, "settings.source-test", SettingsRoutes.SOURCE_TEST)
 
     private var partsTurn = 0
 

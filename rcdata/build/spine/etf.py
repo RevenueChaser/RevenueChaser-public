@@ -59,7 +59,7 @@ from .. import base, secd
 from .av_listing import STAGING as AV
 from . import ncen, stage
 from .ncen import FILERS, STAGING as NCEN
-from .tier import NOTE_NAME
+from .tier import COMPUSTAT_OTC, NOTE_NAME
 
 TABLE = "etf"
 SCHEMA = [("ticker", "TEXT PRIMARY KEY"), ("name", "TEXT"), ("series_id", "TEXT"), ("cik", "TEXT"),
@@ -448,6 +448,28 @@ def daily_tickers(tickers: list[str], as_of: date | None = None) -> dict[str, tu
     finally:
         con.close()
     return {str(t): (str(g), str(i), e, d) for t, g, i, e, d in rows}
+
+
+def over_the_counter(as_of: date | None = None) -> dict[tuple[str, str], str]:
+    """``{(gvkey, iid): ticker}`` of the Compustat series that trade over the counter on their own newest priced day, within
+    :data:`TIC_RECENT_DAYS` of Compustat's newest, with the ticker of that day."""
+    files = secd_files(as_of)
+    if not files:
+        return {}
+    cutoff = "" if as_of is None else f" AND datadate <= DATE '{as_of.isoformat()}'"
+    con = base.scratch_con()
+    try:
+        rows = con.execute(f"""
+            WITH last_day AS (
+                SELECT gvkey, iid, replace(upper(tic), '.', '-') AS ticker, exchg, datadate
+                FROM read_parquet([{', '.join(base.sql_path(f) for f in files)}], union_by_name = true)
+                WHERE {secd.PRICED_USD} AND cshtrd IS NOT NULL AND tic IS NOT NULL{cutoff}
+                QUALIFY row_number() OVER (PARTITION BY gvkey, iid ORDER BY datadate DESC) = 1)
+            SELECT gvkey, iid, ticker FROM last_day WHERE exchg IN ({', '.join(map(str, COMPUSTAT_OTC))})
+              AND datadate > (SELECT max(datadate) FROM last_day) - INTERVAL {TIC_RECENT_DAYS} DAY""").fetchall()
+    finally:
+        con.close()
+    return {(str(g), str(i)): str(t) for g, i, t in rows}
 
 
 SHARES_X_CLOSE, NCEN_SERIES = "shares_x_close", "ncen_series"

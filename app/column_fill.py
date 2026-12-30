@@ -169,7 +169,7 @@ def _groups(page: Path) -> dict:
 
 
 #: v2's fund table (``v2/web/src/rotation/data.ts``) and the macro table under it.
-_FUND = {"quadrant": "Quadrant", "rs_1w": "RS 1W", "rs_1m": "RS 1M", "rs_3m": "RS 3M", "ratio": "RS-Ratio", "momentum": "RS-Mom",
+_FUND = {"quadrant": "Quadrant", "rs_1w": "RS 1W", "rs_1m": "RS 1M", "rs_3m": "RS 3M", "ratio": "RS-Ratio", "momentum": "RS-Momentum",
          "close": "Price", "flow_1w": "Flow 1W", "flow_4w": "Flow 4W", "holders": "Holders", "held": "$ held"}
 _MACRO = {"last": "Macro last", "chg_1w": "Macro 1w", "chg_4w": "Macro 4w", "chg_13w": "Macro 13w", "pct_1y": "Macro 1y pct"}
 

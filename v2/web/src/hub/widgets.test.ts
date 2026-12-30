@@ -182,7 +182,7 @@ describe('the derivatives stress widget', () => {
     });
     const [, energy, composite] = body.rows;
     expect(energy.partial).toEqual(['asof']);
-    expect(composite.cells).toMatchObject({ z: null, regime: 'DEGRADED' });
+    expect(composite.cells).toMatchObject({ z: null, regime: 'Degraded' });
     expect(String(composite.cells.why)).toContain('Energy');
   });
 

@@ -109,7 +109,10 @@ def business(annual: list[dict], quarterly: list[dict], splits, as_of: date) -> 
     income = to_float(cur["net_income"])
     j = fiscal_year.prior(annual, i)
     change, note = share_change(cur, annual[j] if j is not None else None, splits)
-    ttm = trailing_year.trailing_year(annual, quarterly, i, _TTM_FLOWS) or {}
+    why: list[str] = []
+    ttm = trailing_year.trailing_year(annual, quarterly, i, _TTM_FLOWS, whole_years=("net_income",), why=why) or {}
+    if "year_inconsistent:net_income" in why:       # the year and its quarters are two versions (#3221): the year stands
+        ttm = {"net_income": income, "period": end.isoformat()}
     if income <= 0:
         stage = NOT_IGNITED
     else:

@@ -123,7 +123,7 @@ class AgTest {
     @Test fun theCardHasPointsTierPriceAndCapWithItsThreeSignals() {
         assertEquals(listOf("NWND", "FBKM", "ADVW", "TLSP", "CNTS", "LTWR", "WNGT", "PRSW", "GRPH"), rows.map { it.id })
         val a = row("NWND")
-        assertEquals(listOf("Pts 8/8", "Tier Balanced", "Price $181.23", "Mkt cap $412.50B"), a.face.map { "${it.label} ${it.value}" })
+        assertEquals(listOf("Points 8/8", "Tier Balanced", "Price $181.23", "Mkt cap $412.50B"), a.face.map { "${it.label} ${it.value}" })
         assertEquals(listOf("G 3/3" to "pass", "S 2/2" to "pass", "M 3/3" to "pass"), a.gates.map { it.label to it.state })
         assertEquals("M 1/3" to "off", row("CNTS").gates.last().let { it.label to it.state })
         assertEquals(listOf("", "", ""), row("GRPH").lines.filter { it.key in setOf("tier", "price", "runway_years") }.map { it.value })
@@ -209,10 +209,10 @@ class AgTest {
 
     @Test fun scanPanelFoldAndFooterInV1Words() {
         val tiles = agTiles(head, rows.map { it.payload }, emptyList())
-        assertEquals(listOf("Scored", "Balanced", "Strong", "8-7 pts", "6-5 pts", "<5 pts", "Themed", "Technological Breakthrough"), tiles.map { it.label })
+        assertEquals(listOf("Scored", "Balanced", "Strong", "7-8 points", "5-6 points", "Under 5 points", "Themed", "High R&D"), tiles.map { it.label })
         assertEquals("9 | of 20 screened · 26 in universe", tiles[0].let { "${it.value} | ${it.comparison}" })
-        assertEquals("Scanned Universe 20", agTiles(head.with("scored" to JsonNull), emptyList(), emptyList())[0].let { "${it.label} ${it.value}" })
-        assertEquals(listOf("QA: 2 ticker(s) could not be scored (KeyError x2); see the log."), agProblems(head))
+        assertEquals("Scanned universe 20", agTiles(head.with("scored" to JsonNull), emptyList(), emptyList())[0].let { "${it.label} ${it.value}" })
+        assertEquals(listOf("2 names could not be scored on this scan. The run's log says why."), agProblems(head))
         assertEquals(emptyList<String>(), agProblems(null))
         val about = agAbout(head)
         assertTrue(about.any { it.startsWith("Asymmetric Growth Hunter.") })

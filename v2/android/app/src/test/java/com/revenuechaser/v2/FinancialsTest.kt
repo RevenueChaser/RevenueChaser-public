@@ -100,6 +100,7 @@ class FinancialsTest {
         assertEquals("$64.48", g.base!!.let { (row, column) -> g.rows[row].second[column].text })
         assertTrue("base value of $64.48 (WACC 9.1%, growth 2.5%)" in g.rule)
         val none = one<FinBlock.Grid>(finAnswer("loss"), "sensitivity")
+        assertEquals("-$354.34", none.rows[2].second[0].text)
         assertTrue("No base value, so no colour", none.rows.all { line -> line.second.all { it.step == 0 } })
     }
 

@@ -1,6 +1,7 @@
 /** What v1 draws of the served files and of their control, as data (`module_settings/v2_parts.py`, built with the Data
  * flow): `/api/settings/files` for the Database page, `/api/settings/control` for Fetch/Health. The words come from the
  * server; the example rows are read from `/api/settings/sample/<table>` when a table opens. */
+import { plainDays } from '../format/format';
 
 export type Column = readonly [name: string, type: string];
 export type Build = {
@@ -175,4 +176,4 @@ export const resultTone = (row: Automation): Tone => RESULTS[row.result_kind ?? 
 export const clockWords = (row: Automation): string =>
   (row.schedule ?? '').replace(/\s*,\s*after .*$/, '').replace(/^weekly\s+.*?\s(\d{1,2}:\d{2}\s+\(local\))$/, 'weekly $1');
 /** The scheduler's stamp as date and clock (v1 `autoNext`). */
-export const stampWords = (stamp: string | null | undefined): string => (stamp?.includes('T') ? stamp.replace('T', ' ').slice(0, 16) : (stamp ?? ''));
+export const stampWords = (stamp: string | null | undefined): string => plainDays(stamp?.includes('T') ? stamp.replace('T', ' ').slice(0, 16) : (stamp ?? ''));
