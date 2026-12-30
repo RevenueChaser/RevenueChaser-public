@@ -56,9 +56,10 @@ def _edges(*rows, filed="2026-02-10", form="10-K"):
 
 def test_compustats_row_of_every_government_is_not_the_us_governments_3359():
     """CLNE's 23% is of "various government bodies", most of them city transit agencies; INLX's is of schools too."""
-    row = _wrds("U.S. Government", 0.23)
+    row, company = _wrds("U.S. Government", 0.23), _wrds("Nvidia Corp", 0.1, ctype="COMPANY")
     for filer in ("CLNE", "INLX"):
         assert engine.filing_edges(filer, "", "2026-02-10", [row], form="10-K") == []
+        assert [e["dst_ticker"] for e in engine.filing_edges(filer, "", "2026-02-10", [row, company], form="10-K")] == ["NVDA"]
         (tagged,) = engine.filing_edges(filer, "", "2026-02-10", [row, _tagged("U.S. Government", 0.02)], form="10-K")
         assert (tagged["source"], tagged["share_pct"]) == ("xbrl", 2.0), "the filing's own tag stands"
     assert [e["share_pct"] for e in _edges(row)] == [23.0], "another filer's"

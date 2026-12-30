@@ -179,17 +179,19 @@ _FAMILY = re.compile(r"\band (?:its|their|other)? ?(?:affiliate|subsidiar|relate
 _FIGURE = re.compile(r"\d+(?:[.,]\d+)?")
 
 
+_MANY_CUSTOMERS = re.compile(r"\b(?:customers|clients)\b|\b(?:top|largest)\b.*\b(?:partners|distributors|wholesalers|retailers)\b", re.I)
+
+
 def _one_family(party: str) -> bool:
     """One customer with its own companies ("Amazon Inc. and its affiliated entities"); not two customers with theirs (TRIP:
     "Booking (and its subsidiaries) and Expedia (and its subsidiaries)", 21% together), nor a group with theirs. A list after
     "including" is of its own companies."""
     m = _FAMILY.search(party)
-    if m is None:
+    if m is None or _MANY_CUSTOMERS.search(party[:m.start()]):
         return False
-    name, own = party[:m.start()], re.split(r"\bincluding\b", party, flags=re.I)[0]
-    return not (no_party(name) or re.match(r"(?:our |the )?(?:\w+ )?(?:top|largest)\b", name, re.I)
-                or re.search(r"\band\b|,\s*(?!inc|ltd|limited|llc|l\.?p|corp|co\b|n\.?a|s\.?a|plc|gmbh)\w",
-                             re.sub(rf",?\s*{_FAMILY.pattern}\w*", "", own, flags=re.I), re.I))
+    own = re.sub(rf",?\s*{_FAMILY.pattern}\w*", "", re.split(r"\bincluding\b", party, flags=re.I)[0], flags=re.I)
+    return not re.search(r"\band\b|[,;](?!\s*(?:inc|ltd|limited|llc|llp|lp|corp|corporation|co|na|nv|sa|se|ag|plc|gmbh)\b)\s*\w",
+                         own.replace(".", ""), re.I)
 
 
 def _near(a: float, b: float) -> bool:

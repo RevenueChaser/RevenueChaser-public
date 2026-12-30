@@ -102,7 +102,7 @@ def test_a_customer_of_one_share_in_two_spellings_is_one_row_3359():
             assert engine._one_per_pair(order([said, compustat])) == [{**said, "dst_ticker": ticker}], "the confirmed share, with the ticker"
 
     pepsi, full = customer("Pepsi", "", 43.2, "profile"), customer("Pepsico Inc", "PEP", 43.2, "compustat")
-    for other in ({**full, "share_pct": 42.0}, {**full, "share_pct": None}, {**full, "source": "profile"},
+    for other in ({**full, "share_pct": 42.5}, {**full, "share_pct": None}, {**full, "source": "profile"},
                   {**full, "relation": "supplier"}, {**full, "src": "AMD"}, customer("The Home Depot", "HD", 43.2, "xbrl")):
         assert engine._one_per_pair([pepsi, other]) == [pepsi, other], other
     label = customer("Customer A", "", 43.2, "profile")
@@ -112,6 +112,11 @@ def test_a_customer_of_one_share_in_two_spellings_is_one_row_3359():
                                  ("Intelsat", "Intel Corp", "INTC")):
         apart = [customer(name, "", 12.0, "profile"), customer(listed, ticker, 12.0, "compustat")]
         assert engine._one_per_pair(apart) == apart, "a shared word is no proof"
+    short = [customer("LG", "", 12.0, "profile"), customer("LG Display Co Ltd", "LPL", 12.0, "compustat")]
+    assert len(engine._one_per_pair([{**short[0], "dst_name": "LGs"}, short[1]])) == 2, "two letters name no one"
+    three = [customer("Lowes", "", 43.2, "profile"), customer("Lowe's", "", None, "profile"), customer("Lowe's Cos Inc", "LOW", 43.2, "compustat")]
+    for rows in (three, three[::-1], [three[1], three[0], three[2]]):
+        assert [(e["dst_ticker"], e["share_pct"]) for e in engine._one_per_pair(rows)] == [("LOW", 43.2)], "in any order"
     two = [customer("Carnival Plc", "CCL", 9.0, "compustat"), customer("Carnival Cruise Line", "", 9.0, "profile"),
            customer("Carnival Australia", "", 9.0, "profile")]
     assert engine._one_per_pair(two) == two, "two candidates decide nothing"

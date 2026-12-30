@@ -804,11 +804,12 @@ def _one_per_pair(edges: list[dict]) -> list[dict]:
             named.setdefault((k[0], k[2]), []).append(k)
     alike = [(k, n) for k, e in best.items() if not e.get("dst_ticker") for n in named.get((k[0], k[2]), ())
              if _one_share(e, best[n])]
-    alike = {(k, n) for k, n in alike if sum(m == n for _k, m in alike) == 1}       # two names that could be it decide nothing
+    alike = {(k, n) for k, n in alike if sum(k == j or n == m for j, m in alike) == 1}      # two that could be it decide nothing
+    listed = {n: aliases.strict(best[n].get("dst_name") or "") for rows in named.values() for n in rows}    # before any row moves
     for k, e in list(best.items()):
         short = "" if e.get("dst_ticker") else aliases.strict(e.get("dst_name") or "")
         full = [n for n in named.get((k[0], k[2]), ()) if short and
-                (f" {short} " in f" {aliases.strict(best[n].get('dst_name') or '')} " or (k, n) in alike)]
+                (f" {short} " in f" {listed[n]} " or (k, n) in alike)]
         if len(full) == 1:
             if _pair_rank(e) > _pair_rank(best[full[0]]):
                 best[full[0]] = {**e, "dst_ticker": best[full[0]]["dst_ticker"]}
