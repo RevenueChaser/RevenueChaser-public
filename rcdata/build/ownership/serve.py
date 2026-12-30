@@ -12,10 +12,10 @@
   $1.57T counted twice). A line is the same with the same CUSIP, count, type and put or call. An amendment with no line
   of its own is not added, and one that holds more than ``REPEATED`` of an earlier report's lines replaces that report.
   So does one that gives the report again with other counts (#3327: Mizuho 2024 Q3, 605 of 615 names, 37 with the same
-  count, $4.65bn beside $4.66bn): of each kind of line the report has (shares, calls, puts, principal), more than
-  ``REPEATED`` of the names and of the value of each stand in the other and the two totals are within ``SAME``; each has
-  ``MIN_NAMES`` long names. An addition with the same names seldom has the same total too: none was found on the live
-  store (30 Dec 2026).
+  count, $4.65bn beside $4.66bn): of the long equity, ``MIN_NAMES`` names at least, more than ``REPEATED`` of the names
+  and of the value of each stand in the other and the two totals are within ``SAME``. So do its other lines (calls,
+  puts, principal), but for ``ASIDE`` of its value. An addition with the same names seldom has the same total too: none
+  was found on the live store (30 Dec 2026).
 - *Long equity only*: ``sh_type`` ``SH`` and no put or call. Principal amounts and options stay in Parquet.
 - *The period is the calendar quarter*: a report period that is not a quarter end (a filer writes 09-29 or 10-01
   for the September quarter) counts in the nearest quarter end (``common.quarter_end``); the filing keeps the
@@ -299,6 +299,7 @@ DOUBT_USD = 1e9
 AGREE_BAND = 3.0                         # a line this near its consensus price agrees with it
 AGREE_HOLDERS = 25                       # measured: 202 or more for the real cases, 0 to 2 where the price was wrong
 REPEATED = 0.5                           # an amendment with more of a report's lines or names restates it (#2957, #3327)
+ASIDE = 0.05                             # options and principal a report given again may lack or change, of its value
 NEAR = 10.0                              # a count this near the filer's next quarter is the same position
 SAME = 1.25                              # a count this near the filer's own of a quarter beside it is the same (#2959)
 AS_FILED = 1.05                          # a value counted this near the filed one is the filed one: no mark (#3167)
@@ -566,21 +567,25 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
     for acc in reversed(active):
         if acc in out and reach[acc] <= out and all(acc in reach[a] for a in reach[acc]):
             out.discard(acc)
-    # The report again with other counts, among those still in: the newest of a chain stays. Every kind of line of the old
-    # one stands again in the new one: more than half of the names and of the value of each, at nearly the same total.
+    # The report again with other counts, among those still in: the newest of a chain stays. A kind of line stands again
+    # with more than half of the names and of the value of each, at nearly the same total; the shares must.
     again = con.execute(f"""
         WITH m AS (SELECT accession, kind, cusip, coalesce(sum(usd), 0) AS usd FROM _twice_line GROUP BY ALL),
              s AS (SELECT accession, kind, count(*) AS names, sum(usd) AS usd FROM m GROUP BY ALL),
              c AS (SELECT t.old, t.new, o.kind, count(*) AS names, sum(o.usd) AS old_usd, sum(w.usd) AS new_usd
                    FROM _twice t JOIN m o ON o.accession = t.old
-                   JOIN m w ON w.accession = t.new AND w.cusip = o.cusip AND w.kind = o.kind GROUP BY ALL)
-        SELECT t.old, t.new FROM _twice t JOIN s o ON o.accession = t.old
-        LEFT JOIN s w ON w.accession = t.new AND w.kind = o.kind
-        LEFT JOIN c ON c.old = t.old AND c.new = t.new AND c.kind = o.kind GROUP BY ALL
-        HAVING bool_or(o.kind = 'SH/' AND least(o.names, w.names) >= {MIN_NAMES})
-           AND bool_and(coalesce(c.names > {REPEATED!r} * greatest(o.names, w.names)
-                                 AND c.old_usd > {REPEATED!r} * o.usd AND c.new_usd > {REPEATED!r} * w.usd
-                                 AND greatest(o.usd, w.usd) < {SAME!r} * least(o.usd, w.usd), false))""").fetchall()
+                   JOIN m w ON w.accession = t.new AND w.cusip = o.cusip AND w.kind = o.kind GROUP BY ALL),
+             k AS (SELECT t.old, t.new, o.kind = 'SH/' AND least(o.names, w.names) >= {MIN_NAMES} AS long, o.usd,
+                          greatest(o.usd, w.usd) AS most,
+                          coalesce(c.names > {REPEATED!r} * greatest(o.names, w.names)
+                                   AND c.old_usd > {REPEATED!r} * o.usd AND c.new_usd > {REPEATED!r} * w.usd
+                                   AND most < {SAME!r} * least(o.usd, w.usd), false) AS again
+                   FROM _twice t JOIN s o ON o.accession = t.old
+                   LEFT JOIN s w ON w.accession = t.new AND w.kind = o.kind
+                   LEFT JOIN c ON c.old = t.old AND c.new = t.new AND c.kind = o.kind)
+        SELECT old, new FROM k GROUP BY ALL
+        HAVING bool_or(long AND again)
+           AND coalesce(sum(most) FILTER (WHERE NOT again), 0) <= {ASIDE!r} * sum(usd)""").fetchall()
     return out | {old for old, new in again if old not in out and new not in out}
 
 
