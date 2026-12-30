@@ -9,11 +9,14 @@ import around from './around.sample.json';
 import file from './earnings.sample.json';
 import EarningsScreen from './EarningsScreen';
 import { tipsOf } from './Rail';
+import { leadOf, plainPage, told, underLead } from './words';
 
 /** The Earnings Radar screen against a door that answers from here, with the invented page of `earnings.sample.json`
- * (`module_earnings_radar/tests/radar_rows.py`): six companies, one to a section. */
+ * (`module_earnings_radar/tests/radar_rows.py`): six companies, one to a section. The door answers v1's own page; `plain` is what the
+ * screen makes of it (`words.ts`). */
 const sample = file as unknown as { page: Page } & Record<'empty' | 'bare' | 'none' | 'old', Answer>;
 const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(structuredClone(body)) } as Response);
+const plain = plainPage(sample.page);
 type Route = [when: RegExp, body: unknown, status?: number];
 
 const WATCH: Route[] = [
@@ -34,13 +37,13 @@ function open(address = '', answer: unknown = sample.page, status = 200) {
   return { ...render(<EarningsScreen />), calls };
 }
 const part = (name: string) => document.querySelector(`[data-rc="${name}"]`) as HTMLElement;
-const settled = () => waitFor(() => expect(screen.getByRole('table', { name: 'Companies that report, by tier and session' })).toBeTruthy());
+const settled = () => waitFor(() => expect(screen.getByRole('table', { name: 'Companies that report, by tier' })).toBeTruthy());
 const rowOf = (ticker: string) => [...document.querySelectorAll<HTMLElement>('.rc-tr')].find((r) => r.querySelector('.rc-td-figure')?.textContent?.startsWith(ticker)) as HTMLElement;
 const shown = () => names.map((n) => n.ticker).filter((t) => rowOf(t) !== undefined);
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 const key = (k: string, on: Element = document.body) => fireEvent.keyDown(on, { key: k });
 const tight = (text: string | null | undefined) => (text ?? '').replace(/\s/g, '');
-const names: Name[] = (sample.page.sections ?? []).flatMap((s) => s.rows);
+const names: Name[] = (plain.sections ?? []).flatMap((s) => s.rows);
 const notices = () => [...document.querySelectorAll('[data-rc="notice"]')].map((n) => n.textContent).join(' | ');
 const rail = () => part('earnings-rail');
 
@@ -53,8 +56,9 @@ afterEach(() => {
 it("opens on v1's page: its counts, notices, help, folds and last sync, the clock, and starts nothing (ER1, ER12c, SH11)", async () => {
   const { calls } = open();
   await settled();
-  const d = sample.page;
-  expect(document.body.textContent).toContain(d.sub);
+  const d = plain;
+  expect(part('earnings-lead').querySelector('h2')?.textContent).toBe(leadOf(names));
+  expect(part('earnings-lead').querySelector('p')?.textContent).toBe(underLead(d));
   for (const n of d.notices ?? []) expect(notices()).toContain(n);
   expect(part('earnings-help').textContent).toContain(d.help);
   for (const c of (d.columns ?? []).filter((x) => x.tip !== '')) expect(part('earnings-help').textContent).toContain(c.tip);
@@ -72,22 +76,22 @@ it("the gates box holds v1's lines: what went in, what was scored, and who was n
   open();
   await settled();
   const lines = [...part('earnings-gates').querySelectorAll('p')];
-  expect(lines.map((l) => l.textContent)).toEqual(sample.page.gates?.map((line) => line.map((p) => p.t).join('')));
+  expect(lines.map((l) => l.textContent)).toEqual(plain.gates?.map((line) => line.map((p) => p.t).join('')));
   expect(lines[1].textContent).toContain('ZQXX');
 });
 
-it.each(['scan', 'earnings', 'gex', 'full&page=decision', 'full&page=earnings', 'full&page=gex'])("%s: every cell holds v1's words (ER3, ER6, ER13)", async (tab) => {
+it.each(['scan', 'earnings', 'gex', 'full&page=decision', 'full&page=earnings', 'full&page=gex'])("%s: every cell holds v1's figures in plain words (ER3, ER6, ER13, #3266)", async (tab) => {
   open(`&tab=${tab}`);
   await settled();
   const heads = [...document.querySelectorAll('[data-rc="header-cell"], .rc-th-cell, .rc-th')].map((h) => tight(h.textContent)).join('|');
   for (const n of names) {
     const drawn = tight(rowOf(n.ticker).textContent);
     expect(drawn).toContain(tight(n.name));
-    for (const c of sample.page.columns ?? []) {
+    for (const c of plain.columns ?? []) {
       if (!heads.split('|').some((h) => h.startsWith(tight(c.label)))) continue;
       const cell = n.cells[c.id];
       for (const part of [cell, ...(cell.marks ?? []), ...(cell.bars ?? []), ...(cell.chips ?? [])]) expect(drawn, `${n.ticker} ${c.id}`).toContain(tight(part.t));
-      for (const text of [cell.sub, cell.tag, cell.line?.at, cell.line?.now, ...(cell.levels ?? []).flatMap((l) => [l.key, l.strike])]) if (text) expect(drawn, `${n.ticker} ${c.id}`).toContain(tight(text));
+      for (const text of [cell.sub, cell.tag, cell.line?.at, cell.line?.now, ...(cell.levels ?? []).filter((l) => ['put', 'magnet', 'call'].includes(l.kind)).map((l) => l.strike)]) if (text) expect(drawn, `${n.ticker} ${c.id}`).toContain(tight(text));
     }
   }
 });
@@ -104,12 +108,12 @@ it.each(['scan', 'earnings', 'gex', 'full&page=gex'])("%s: the report's day stan
   open(`&tab=${tab}`);
   await settled();
   for (const n of names) {
-    const cell = rowOf(n.ticker).querySelector('.rc-er-cell') as HTMLElement;
+    const cell = rowOf(n.ticker).querySelector('.rc-er-company') as HTMLElement;
     expect(cell.querySelector('small')?.textContent, n.ticker).toBe(n.cells.datetime.t);
     expect(cell.title, n.ticker).toBe(`trade by ${n.cells.tradeBy.t}. ${n.cells.tradeBy.tip}`);
   }
   fireEvent.click(rowOf('ZQFF'));
-  expect(rail().querySelector('header')?.textContent).toContain('12/28 — · trade by —');
+  expect(rail().querySelector('header')?.textContent).toContain('28 Dec, time unknown · trade by —');
 });
 
 it('a card that stands on the filing day says why, in every view without the day column (#2830)', async () => {
@@ -117,17 +121,17 @@ it('a card that stands on the filing day says why, in every view without the day
   const moved = (n: Name): Name => (n.ticker === 'ZQAA' ? { ...n, cells: { ...n.cells, datetime: { ...n.cells.datetime, t: '12/09 —', tip: why } } } : n);
   open('&tab=scan', { ...sample.page, sections: (sample.page.sections ?? []).map((s) => ({ ...s, rows: s.rows.map(moved) })) });
   await settled();
-  const cell = rowOf('ZQAA').querySelector('.rc-er-cell') as HTMLElement;
-  expect(cell.querySelector('small')?.textContent).toBe('12/09 —');
-  expect(cell.title).toContain(`${why} trade by `);
+  const cell = rowOf('ZQAA').querySelector('.rc-er-company') as HTMLElement;
+  expect(cell.querySelector('small')?.textContent).toBe('9 Dec, time unknown');
+  expect(cell.title).toContain('The 10-K was filed on 9 Dec 2026, so this report is out. The calendar still waits for it on 18 Dec 2026. trade by ');
 });
 
-it('a day that nothing confirms says so under the ticker, on a line of its own (#2990)', async () => {
+it('a day that nothing confirms says so under the ticker (#2990)', async () => {
   const moved = (n: Name): Name => (n.ticker === 'ZQAA' ? { ...n, cells: { ...n.cells, datetime: { t: '12/24 AM unconfirmed' } } } : n);
   open('&tab=scan', { ...sample.page, sections: (sample.page.sections ?? []).map((s) => ({ ...s, rows: s.rows.map(moved) })) });
   await settled();
-  const marked = [...document.querySelectorAll('[data-unconfirmed]')];
-  expect(marked.map((e) => e.querySelector('small')?.textContent)).toEqual(['12/24 AM unconfirmed']);
+  const marked = [...document.querySelectorAll('.rc-er-company > small')].filter((e) => e.textContent?.includes('unconfirmed'));
+  expect(marked.map((e) => e.textContent)).toEqual(['24 Dec, before open, unconfirmed']);
 });
 
 it('the set of Full that has the day as a column does not say it twice (#2383)', async () => {
@@ -140,12 +144,12 @@ it('the four views and the three sets of Full are picked by a press and stand in
   open();
   await settled();
   const head = (label: string) => screen.queryAllByRole('columnheader').some((h) => tight(h.textContent).startsWith(tight(label)));
-  expect([head('GEX profile'), head('Edge')]).toEqual([true, false]);
+  expect([head('Gamma levels'), head('Edge')]).toEqual([true, false]);
   press('Earnings');
-  expect([head('GEX profile'), head('Edge')]).toEqual([false, true]);
+  expect([head('Gamma levels'), head('Edge')]).toEqual([false, true]);
   press('Full');
   press('GEX & Liquidity');
-  expect([head('GEX profile'), head('Stk Vol'), head('Edge')]).toEqual([true, true, false]);
+  expect([head('Gamma levels'), head('Share volume'), head('Edge')]).toEqual([true, true, false]);
   await waitFor(() => {
     expect(window.location.search).toContain('tab=full');
     expect(window.location.search).toContain('page=gex');
@@ -172,8 +176,7 @@ it('a chip narrows the rows and the counts, stands in the filter line, and Reset
   expect(screen.getByRole('button', { name: 'Score ≥ 6' }).getAttribute('aria-pressed')).toBe('true');
   expect(part('filter-context').textContent).toContain('2 of 6 names; 1 filter is on:');
   const group = [...document.querySelectorAll('[data-rc="table-group"]')].map((g) => g.textContent);
-  expect(group[0]).toContain('1/1');
-  expect(group[5]).toContain('0/1');
+  expect(group.map((g) => /\d+\/\d+/.exec(g ?? '')?.[0])).toEqual(['2/2', '0/3', '0/1']);
   fireEvent.click(rowOf('ZQDD'));
   expect(rail()).not.toBeNull();
   press('Watchlist');
@@ -248,12 +251,13 @@ it('the watch lists open from the tile left of the ticker and in the open name: 
   await waitFor(() => expect(part('watchlist-sheet')).toBeNull());
 });
 
-it("the sections stand in v1's order with their session, a name without one under Other (ER5, ER11b)", async () => {
+it("the tiers stand in v1's order, one heading a tier, with the session on each row (ER5, ER11b, #3266)", async () => {
   open();
   await settled();
-  const titles = [...document.querySelectorAll('[data-rc="table-group"]')].map((g) => g.textContent ?? '');
-  sample.page.sections?.forEach((s, i) => expect(titles[i]).toContain(s.title));
-  expect(titles.some((t) => t.includes('— Other'))).toBe(true);
+  const titles = [...document.querySelectorAll('[data-rc="table-group"] .rc-group-cap')].map((g) => g.textContent ?? '');
+  expect(titles).toHaveLength(plain.sections?.length ?? 0);
+  plain.sections?.forEach((s, i) => expect(titles[i]).toContain(s.title));
+  expect(shown()).toEqual((sample.page.sections ?? []).flatMap((s) => s.rows).map((n) => n.ticker));
 });
 
 it('the names without options are folded under the list: a press or a search shows them, and the keys pass them by (#2822)', async () => {
@@ -286,7 +290,7 @@ it("an open name holds v1's drawer: tiles, rules, radar, structure and every col
     for (const r of n.card.rules) expect(drawn).toContain(tight(r.why + r.role));
     for (const a of n.card.radar) expect(drawn).toContain(tight(a.label));
     for (const s of n.card.structure) expect(drawn).toContain(tight(s.k + s.v));
-    for (const c of sample.page.columns ?? []) for (const tip of tipsOf(n, c.id)) expect(drawn, `${n.ticker} ${c.id}`).toContain(tight(tip));
+    for (const c of plain.columns ?? []) for (const tip of tipsOf(n, c.id)) expect(drawn, `${n.ticker} ${c.id}`).toContain(tight(tip));
     for (const title of Object.values(sample.page.groups ?? {})) expect(drawn).toContain(tight(title));
     fireEvent.click(rowOf(n.ticker));
     expect(rail()).toBeNull();
@@ -311,7 +315,7 @@ it('an old close stands with its day in the panel too (#2819)', async () => {
   open();
   await settled();
   fireEvent.click(rowOf('ZQBB'));
-  expect(rail().textContent).toContain('$41.20 close 12/04 · 12/24 AM');
+  expect(rail().textContent).toContain('$41.20 close 4 Dec · 24 Dec, before open');
 });
 
 it('a name without quarters lists its averages in the words of v1, and draws no empty chart (ER8)', async () => {
@@ -321,17 +325,17 @@ it('a name without quarters lists its averages in the words of v1, and draws no 
   expect(n.card.quarters).toEqual([]);
   fireEvent.click(rowOf('ZQCC'));
   const drawn = tight(rail().textContent);
-  for (const said of ['Avg actual move: N/A', 'Avg implied move: not stored', 'Over-implied rate: Insufficient history', 'EPS beat rate: N/A', 'Avg EPS surprise: N/A', 'Latest consensus: N/A']) expect(drawn).toContain(tight(said));
+  for (const said of ['Avg actual move: —', 'Avg implied move: not stored', 'Over-implied rate: Insufficient history', 'EPS beat rate: —', 'Avg EPS surprise: —', 'Latest consensus: —']) expect(drawn).toContain(tight(said));
   expect(rail().textContent?.match(/No completed earnings history\./g)).toHaveLength(2);
   expect(rail().querySelector('canvas, .rc-er-move')).toBeNull();
 });
 
-it("the GEX profile prints each level's name under its strike, as v1 (ER6)", async () => {
-  open('?tab=gex');
+it('the gamma levels name the put wall, the magnet and the call wall beside their strikes (ER6)', async () => {
+  open('&tab=gex');
   await settled();
-  const levels = names.flatMap((n) => n.cells.gex?.levels ?? []);
-  expect(levels.map((l) => l.name)).toContain('put wall');
-  expect([...document.querySelectorAll('.rc-er-levels small')].map((e) => e.textContent).sort()).toEqual(levels.map((l) => l.name).sort());
+  const levels = names.flatMap((n) => n.cells.gex?.levels ?? []).filter((l) => ['put', 'magnet', 'call'].includes(l.kind));
+  expect(levels.length).toBeGreaterThan(0);
+  expect([...document.querySelectorAll('.rc-er-levels > *')].map((e) => tight(e.textContent)).sort()).toEqual(levels.map((l) => tight(`${l.kind} ${l.strike}`)).sort());
 });
 
 it("the charts' figures and quarters for 8 and for 4 quarters, the move on its implied band (ER8)", async () => {
@@ -345,7 +349,7 @@ it("the charts' figures and quarters for 8 and for 4 quarters, the move on its i
     const quarters = n.card.quarters.slice(-Number(w));
     for (const [k, v] of Object.values(n.card.figures[w] ?? {}).flat()) expect(drawn).toContain(tight(`${k}:${v}`));
     expect(rail().querySelectorAll('tbody tr')).toHaveLength(quarters.length);
-    for (const q of quarters) expect(drawn).toContain(tight(q.date + q.words.eps + q.words.est + q.words.surprise + q.words.actual + q.words.implied + q.words.revenue));
+    for (const q of quarters) expect(drawn).toContain(tight(told(q.date) + q.words.eps + q.words.est + q.words.surprise + q.words.actual + q.words.implied + q.words.revenue));
     const svg = rail().querySelector('.rc-er-move svg') as SVGElement;
     expect(svg.querySelectorAll('rect')).toHaveLength(quarters.filter((q) => q.implied !== null).length);
     const over = quarters.filter((q) => q.actual !== null && q.implied !== null && Math.abs(q.actual) > q.implied);
@@ -389,7 +393,8 @@ it.each(['empty', 'bare', 'none', 'old'] as const)('%s: says what there is and w
   open('', answer);
   await waitFor(() => expect(notices()).toContain(answer.message));
   expect(notices()).toContain(answer.hint);
-  expect(screen.queryByRole('table', { name: 'Companies that report, by tier and session' })).toBeNull();
+  if (state === 'empty') expect(part('panel-footer').textContent).toMatch(/Generated .*2026,? 11:35 UTC|Generated 2026-12-24 11:35 UTC/);
+  expect(screen.queryByRole('table', { name: 'Companies that report, by tier' })).toBeNull();
   if (state === 'bare') expect(part('earnings-gates')).toBeTruthy();
 });
 

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,8 +57,8 @@ fun AgControls(head: JsonObject?, own: Map<String, Double>?, shown: Int, total: 
         Row(Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 36.dp).clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
             Text(if (open) "▾" else "▸", color = c.muted, fontSize = 12.sp)
             Spacer(Modifier.width(8.dp))
-            Text("Thresholds (adjustable on the go)", color = c.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text("$shown of $total shown", color = c.muted, fontSize = 11.sp, style = Tabular)
+            Text("Thresholds", color = c.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("$shown of $total names", color = c.muted, fontSize = 11.sp, style = Tabular)
         }
         val start = agThresholds(head)
         if (open && at.set != null && start != null) {

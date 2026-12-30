@@ -14,11 +14,15 @@
 .rc-co-line { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
 .rc-co-found { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-sm); }
 .rc-co-found > span { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.rc-co-why { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.rc-co-why:hover { text-decoration: underline; }
 .rc-co-table[data-busy='true'] { opacity: .5; }
 
 /* The row takes the click; the button is the keyboard's way in and looks like the text it is. */
 .rc-co-open { max-width: 100%; min-height: 0; padding: 0; overflow: hidden; background: none; color: inherit; border: 0; font: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-.rc-co-open[data-tight='true'] { padding-left: var(--sp-2); border-left: 3px solid var(--accent); }
+/* The mark stands in the cell's own padding, so a tight group's name starts where the others and the head do. */
+.rc-co-open[data-tight='true'] { max-width: calc(100% + var(--sp-2)); margin-left: calc(-1 * var(--sp-2)); padding-left: 5px; border-left: 3px solid var(--accent); }
+.rc-td-figure:has(> .rc-co-open[data-tight='true']) { overflow: visible; }
 
 .rc-co-r { display: inline-flex; align-items: center; gap: var(--sp-2); font-variant-numeric: tabular-nums; }
 .rc-co-tight { position: relative; display: inline-block; width: 84px; height: 6px; background: var(--card-2); border-radius: var(--r-pill); }
@@ -45,7 +49,7 @@
 .rc-co-seg::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 2px; }
 .rc-co-seg[aria-expanded='true'] { background: var(--accent-soft); border-color: var(--accent); }
 .rc-co-names { width: 100%; }
-.rc-co-names h4 { margin: var(--sp-1) 0; font-size: var(--fs-sm); }
+.rc-co-names h4 { margin: var(--sp-1) 0; color: var(--bright); font-size: var(--fs-sm); font-weight: 600; }
 .rc-co-names p { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); color: var(--muted); }
 .rc-co-names ul { margin: var(--sp-1) 0 var(--sp-2); padding: 0; list-style: none; }
 .rc-co-names li { overflow-wrap: anywhere; }
@@ -63,7 +67,7 @@
 .rc-co-fold { color: var(--muted); font-size: var(--fs-sm); }
 .rc-co-fold summary { min-height: 28px; color: var(--fg); cursor: pointer; }
 .rc-co-fold p { margin: var(--sp-2) 0; max-width: 100ch; }
-.rc-co-fold h3 { margin: var(--sp-3) 0 0; color: var(--fg); font-size: var(--fs-sm); }
+.rc-co-fold h3 { margin: var(--sp-4) 0 0; color: var(--bright); font-size: var(--fs-base); font-weight: 600; }
 .rc-co-fold ul { margin: var(--sp-1) 0; padding: 0; max-width: 60ch; list-style: none; }
 .rc-co-fold li { display: flex; justify-content: space-between; gap: var(--sp-3); font-variant-numeric: tabular-nums; }
 .rc-co-fold li[data-kind='minus'] { padding-left: var(--sp-3); }

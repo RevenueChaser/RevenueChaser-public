@@ -1,10 +1,10 @@
 /* The VIX board: tokens only, never a hex. */
 
-.rc-vix { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.rc-vix { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); --touch: 28px; }
 
 .rc-vix-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2) var(--sp-4); min-width: 0; }
-.rc-vix-title { margin: 0; color: var(--bright); font-size: var(--fs-lg); line-height: 1.1; }
-.rc-vix-headline { color: var(--fg); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-vix-headline { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-vix-headline b { color: var(--bright); font-size: var(--fs-lg); font-weight: 600; }
 
 .rc-vix-tabs, .rc-vix-expiry { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); min-width: 0; }
 .rc-vix-label { color: var(--muted); font-size: var(--fs-sm); }

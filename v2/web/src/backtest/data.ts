@@ -1,6 +1,7 @@
 /** The Backtest board as the dashboard answers it (`module_backtest/v2.py`): every text comes from there. Here is only the
  * rule being picked: its fields, and whether the same rule was tried before. Pure. */
 import type { ChartBody, Tone } from '../board/envelope';
+import { plainDays } from '../format/format';
 
 export type Choice = string | number;
 /** One kind of condition: its words with a `{field}` where each picker stands. */
@@ -90,7 +91,7 @@ export const chartOf = (chart: NonNullable<Result['chart']>): ChartBody => ({
   yLabel: 'What 1 grows to',
   doubling: true,
   legend: 'names',
-  categories: chart.months,
+  categories: chart.months.map((m) => plainDays(`${m}-01`).slice(2)),
   t: chart.months.map((_, i) => i),
   series: [
     { name: chart.names[0], c: chart.rule },
