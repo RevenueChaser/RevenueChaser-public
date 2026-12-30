@@ -396,6 +396,46 @@ def test_a_question_with_too_few_companies_to_call_its_writer_down_still_reaches
     assert len(http_mock.calls("evren.test")) == 2
 
 
+def test_the_backup_asks_no_text_its_main_writer_answered_or_gave_up_on(http_mock, monkeypatch, one_evren_worker, with_backup):
+    """A paid backup is for what the main writer could not be asked: not for a filing parked after its attempts, nor for one
+    it could not use in this run (#3377)."""
+    from revenuechaser.core import llm_jobs
+    three = {"1": "Alpha makes one thing.", "2": "Beta makes two things.", "3": "Gamma makes three things."}
+    ours = llm_jobs.backup
+    monkeypatch.setattr(llm_jobs, "backup", lambda job_id: None)
+    http_mock.add("evren.test", chat("{}"))                         # company 1 is never usable
+    question(ciks=("1",), text=three)
+    for _ in range(reads.MAX_ATTEMPTS):
+        run()
+    assert rows("SELECT cik, status, attempts FROM read_answer") == [("1", "empty", reads.MAX_ATTEMPTS)]
+
+    questions.QUESTIONS.clear()
+    http_mock.routes.clear()
+    monkeypatch.setattr(llm_jobs, "backup", ours)
+    monkeypatch.setattr(asker, "TRANSIENT_STOP", 1)
+    answers = iter([(200, json.dumps(chat("{}")), {})])             # company 2: unusable; then EVREN is down
+    http_mock.add("evren.test", lambda req: next(answers, (503, "{}", {})))
+    http_mock.add("deepseek.test", chat('{"products": ["x"]}'))
+    question(ciks=("1", "2", "3"), text=three, backup_calls=100)
+    run()
+    assert [json.loads(r.content)["messages"][-1]["content"] for r in http_mock.calls("deepseek.test")] == [three["3"]]
+
+
+def test_what_evren_read_today_does_not_use_up_the_backups_day_cap(http_mock, monkeypatch, one_evren_worker, with_backup):
+    monkeypatch.setattr(asker, "TRANSIENT_STOP", 1)
+    monkeypatch.setattr(reads, "DAY_CAP", 2)
+    many = {str(1000 + i): f"company {i}" for i in range(6)}
+    answers = iter([(200, json.dumps(chat('{"products": ["x"]}')), {})] * 3)
+    http_mock.add("evren.test", lambda req: next(answers, (503, "{}", {})))
+    http_mock.add("deepseek.test", chat('{"products": ["x"]}'))
+    question(ciks=("1000",), text=many, backup_calls=100)
+    run()
+    questions.QUESTIONS.clear()
+    question(ciks=tuple(many), text=many, backup_calls=100)
+    check = run(reread=False)                                       # EVREN reads two more, the backup its own two
+    assert len(http_mock.calls("deepseek.test")) == 2 and "1 wait for tomorrow" in check["note"]
+
+
 def test_a_paid_main_writer_in_its_peak_hours_hands_its_question_to_evren(http_mock, monkeypatch, one_evren_worker, with_backup):
     from revenuechaser.core import llm_jobs
     monkeypatch.setattr(llm_jobs, "backup", lambda job_id: ("evren", "evren-deepseek-v4.1-flash"))

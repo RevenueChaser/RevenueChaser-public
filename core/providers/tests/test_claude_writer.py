@@ -96,3 +96,10 @@ def test_a_429_waits_what_the_gate_asks_not_a_fixed_two_seconds(rawstore_tmp_db,
     client = _Client(busy, _ok())
     claude.complete("s", "u", client=client)
     assert len(waits) == 1 and 7.0 <= waits[0] <= 7.0 * 1.25
+
+
+def test_a_reply_without_an_answer_is_booked_by_its_tokens(rawstore_tmp_db):
+    http = _Client(_ok("", {"prompt_tokens": 1_000_000, "completion_tokens": 0}))
+    with pytest.raises(llm_jobs.Error, match="no content"):
+        claude.complete("s", "u", client=http)
+    assert ops.spend_micros_today("claude") == 2_000_000

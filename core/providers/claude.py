@@ -94,12 +94,13 @@ def _finish(r, model: str, usage: dict | None) -> str:
         content = data["choices"][0]["message"]["content"]
     except (ValueError, KeyError, IndexError, TypeError) as exc:
         raise DeepSeekError(f"Claude returned an unexpected reply: {_scrub(r.text[:300])}") from exc
-    if not content:
-        raise DeepSeekError(f"Claude returned no content: {_scrub(r.text[:300])}")
     if usage is not None and isinstance(data.get("usage"), dict):
         usage.update(data["usage"])
     tokens_in, tokens_out = llm_spend.tokens_of(data.get("usage"))
-    llm_spend.record(SLUG, model, calls=1, tokens_in=tokens_in, tokens_out=tokens_out)
+    if content or tokens_in or tokens_out:       # a reply cut before its answer is billed too, as DeepSeek's (#3377)
+        llm_spend.record(SLUG, model, calls=1, tokens_in=tokens_in, tokens_out=tokens_out)
+    if not content:
+        raise DeepSeekError(f"Claude returned no content: {_scrub(r.text[:300])}")
     return content
 
 

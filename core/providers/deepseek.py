@@ -43,6 +43,8 @@ DEFAULT_BASE = "http://127.0.0.1:9720/v1"  # the LiteLLM gate on homesrv (one mo
 MODEL = os.getenv("RC_DEEPSEEK_MODEL") or "deepseek-v4-flash"  # a name of home-server etc/litellm/config.yaml
 MAX_ATTEMPTS = 2        # one call and at most one retry (a retried 429 is not billed)
 _RETRY_BASE = 2.0       # seconds; the first retry waits uniform(0, _RETRY_BASE)
+#: What a reply of an account without money says, whatever status the gate gives it.
+_NO_BALANCE = "insufficient balance"
 _MAX_DELAY = 30.0       # no wait is ever longer than this, whatever the server asks
 _RETRY_AFTER_JITTER = 0.25
 # Raised before the request left the machine: sending it again cannot bill twice.
@@ -264,14 +266,7 @@ def complete(system: str, user: str, *, thinking: bool = False,
         if hit is not None:
             return hit
 
-    if peak_blocked(now):
-        raise PeakHoursError(offpeak.next_off_peak(now))
-
-    # The money gate, after the cache (a cached answer costs nothing) and the off-peak gate (#166). It reads the
-    # day's recorded spend, so it holds across runs and across jobs, which a per-run ceiling cannot.
-    spent = llm_spend.refusal(model)
-    if spent is not None:
-        raise BudgetSpentError(spent)
+    _gates(model, now)
 
     api_key = key_for("deepseek")
     if not api_key:
@@ -300,6 +295,8 @@ def complete(system: str, user: str, *, thinking: bool = False,
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     try:
         for attempt in range(1, MAX_ATTEMPTS + 1):
+            if attempt > 1:
+                _gates(model, now)       # the wait may have reached the peak hours or another job the cap (#3377)
             try:
                 r = client.post(url, json=body, headers=headers)
             except _PRE_SEND_ERRORS as exc:
@@ -320,6 +317,10 @@ def complete(system: str, user: str, *, thinking: bool = False,
                 raise DeepSeekAuthError(
                     f"DeepSeek rejected the API key (HTTP {r.status_code}). "
                     f"Check LITELLM_RC_KEY (the gate key) and re-run.")
+            if r.status_code == 402 or (r.status_code >= 400 and _NO_BALANCE in (r.text or "").lower()):
+                # As EVREN's: no next call can do better, so a run moves to its backup or stops, and no company is parked.
+                raise DeepSeekTransientError(
+                    f"DeepSeek HTTP {r.status_code}, the account has no balance left: {_scrub(r.text[:300])}")
             if r.status_code >= 400:
                 raise DeepSeekError(f"DeepSeek HTTP {r.status_code}: {_scrub(r.text[:300])}")
             return _finish(r, key, use_cache, validate, effort, thinking, ticker, cik,
@@ -328,6 +329,19 @@ def complete(system: str, user: str, *, thinking: bool = False,
     finally:
         if own:
             client.close()
+
+
+def _gates(model: str, now) -> None:
+    """The off-peak gate, then the money gate (#166), which reads the day's recorded spend and so holds across runs and
+    jobs. Both stand after the cache: a cached answer costs nothing.
+
+    shortcut: calls already out are not in the ledger, so eight at once may pass the cap by what those eight cost, a few
+    tenths of a USD at most. Reserve a call's largest cost before it is sent if a cap must hold to the cent."""
+    if peak_blocked(now):
+        raise PeakHoursError(offpeak.next_off_peak(now))
+    spent = llm_spend.refusal(model)
+    if spent is not None:
+        raise BudgetSpentError(spent)
 
 
 def _scrub(text: str) -> str:
@@ -355,17 +369,17 @@ def _finish(r, key: str, use_cache: bool, validate, effort, thinking: bool, tick
             usage.update(data["usage"])  # the caller's own count (the SEC reader tool stores tokens per answer)
         usage["finish_reason"] = first.get("finish_reason") if isinstance(first, dict) else None
         usage["model"] = data.get("model")      # the one that answered (#2719)
+    # The money record (#166): one write per paid reply, with the tokens the gate reported. Before the content check: a
+    # reply cut in its thinking has no content and is billed for every token of it, and the day cap must see that (#3377).
+    tokens_in, tokens_out = llm_spend.tokens_of(data.get("usage"))
+    if content or tokens_in or tokens_out:
+        llm_spend.record("deepseek", model or MODEL, calls=1, tokens_in=tokens_in, tokens_out=tokens_out,
+                         times=1 if offpeak.is_off_peak() else llm_prices.DEEPSEEK_PEAK_TIMES)
     if not content:
         if isinstance(first, dict) and first.get("finish_reason") == "length":
             raise DeepSeekError("DeepSeek cut the reply at max_tokens (finish_reason length) before any content: "
                                 f"{_scrub(str(data.get('usage'))[:200])}")
         raise DeepSeekError(f"DeepSeek returned no content: {_scrub(str(data)[:300])}")
-    # The money record (#166): one write per paid answer, with the tokens the gate reported. After the content
-    # check above, so an answer that is not an answer is not billed to the ledger -- it is billed by the provider,
-    # but a row the day cap reads should hold what was actually bought.
-    tokens_in, tokens_out = llm_spend.tokens_of(data.get("usage"))
-    llm_spend.record("deepseek", model or MODEL, calls=1, tokens_in=tokens_in, tokens_out=tokens_out,
-                     times=1 if offpeak.is_off_peak() else llm_prices.DEEPSEEK_PEAK_TIMES)
     cacheable = use_cache
     if cacheable and validate is not None:
         try:
