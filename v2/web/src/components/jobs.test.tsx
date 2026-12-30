@@ -189,6 +189,14 @@ it("prints v1's header facts: the universe, US-listed only, the data date with i
   expect(document.querySelector('[data-rc="data-date"]')?.getAttribute('title')).toBe('This board reads the store and has no single data date');
 });
 
+it('a page of no board asks for no data date and still shows the universe (#3367)', async () => {
+  open('');
+  await tick(0);
+  expect(lane().textContent).toContain('Universe: 11,234 tickers cached');
+  expect(calls.filter(([, path]) => path.startsWith('/api/data_asof/'))).toEqual([]);
+  expect(document.querySelector('[data-rc="data-date"]')).toBeNull();
+});
+
 it('a timed run that found no data says that it did not run (#2827)', async () => {
   facts = { data_as_of: '2026-12-22', timer: { last_run: '2026-12-23T11:33:00+00:00', kind: 'neutral', text: 'did not run: the prices store has no complete SPY bar for 2026-12-22', on: true } };
   open('module_comovement');
