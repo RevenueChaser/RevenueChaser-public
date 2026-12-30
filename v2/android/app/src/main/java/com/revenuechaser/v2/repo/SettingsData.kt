@@ -346,7 +346,19 @@ data class LlmJob(
     val writers: List<LlmWriter>,
     val writerKey: String?,
     val modelKey: String?,
+    /** The second pair, asked while the main one is busy or fails; [NO_BACKUP] twice without one. */
+    val backup: String = NO_BACKUP,
+    val backupModel: String = NO_BACKUP,
+    /** The writers this job's backup may be. */
+    val backupWriters: List<String> = emptyList(),
+    val backupWriterKey: String? = null,
+    val backupModelKey: String? = null,
+    /** Why the job takes no backup; empty when it takes one. */
+    val noBackup: String = "",
 )
+
+/** The dashboard's word for no backup, as the provider and as the model (`core/llm_jobs.py`). */
+const val NO_BACKUP = "none"
 
 data class LlmCard(val jobs: List<LlmJob>, val paid: List<String>, val board: String?)
 
@@ -375,6 +387,12 @@ private fun parseLlmJob(el: JsonElement): LlmJob? {
         writers = o.sArr("writers").mapNotNull(::parseLlmWriter),
         writerKey = o.sStr("writer_key"),
         modelKey = o.sStr("model_key"),
+        backup = o.sStr("backup_provider") ?: NO_BACKUP,
+        backupModel = o.sStr("backup_model") ?: NO_BACKUP,
+        backupWriters = o.sArr("backup_writers").mapNotNull { it.textOrNull() },
+        backupWriterKey = o.sStr("backup_writer_key"),
+        backupModelKey = o.sStr("backup_model_key"),
+        noBackup = o.sStr("no_backup") ?: "",
     )
 }
 
@@ -389,26 +407,46 @@ fun parseLlmWriters(bytes: ByteArray): LlmCard? {
     )
 }
 
-data class Pick(val provider: String, val model: String)
+data class Pick(val provider: String, val model: String, val backup: String = NO_BACKUP, val backupModel: String = NO_BACKUP)
 
-fun picksOf(jobs: List<LlmJob>): Map<String, Pick> =
-    jobs.associate { it.job to Pick(it.provider, it.model) }
+/** The two pairs the job runs with now. */
+fun pickOf(job: LlmJob): Pick = Pick(job.provider, job.model, job.backup, job.backupModel)
 
-/** A job moved to [provider]: its model becomes that writer's first, or stays when that writer has it. */
+fun picksOf(jobs: List<LlmJob>): Map<String, Pick> = jobs.associate { it.job to pickOf(it) }
+
+/**
+ * A job moved to [provider]: its model becomes that writer's first, or stays when that writer has it. A backup on that
+ * same provider goes, because a writer cannot stand in for itself.
+ */
 fun pickProvider(job: LlmJob, provider: String, now: Pick): Pick {
     val models = job.writers.firstOrNull { it.provider == provider }?.models.orEmpty()
-    return Pick(provider, if (now.model in models) now.model else models.firstOrNull() ?: now.model)
+    val main = now.copy(provider = provider, model = if (now.model in models) now.model else models.firstOrNull() ?: now.model)
+    return if (now.backup == provider) main.copy(backup = NO_BACKUP, backupModel = NO_BACKUP) else main
 }
 
-/** What a Save sends: each moved job's writer and model together, by the keys the dashboard named. */
+/** A job given [provider] as its backup (with that writer's first model), or none. */
+fun pickBackup(job: LlmJob, provider: String, now: Pick): Pick {
+    val model = job.writers.firstOrNull { it.provider == provider }?.models?.firstOrNull()
+    return if (model == null) now.copy(backup = NO_BACKUP, backupModel = NO_BACKUP) else now.copy(backup = provider, backupModel = model)
+}
+
+/** The backup menu's writers: those the dashboard offers for this job, without the one that is its main writer here. */
+fun backupChoices(job: LlmJob, pick: Pick): List<LlmWriter> =
+    job.writers.filter { it.provider != pick.provider && (it.provider in job.backupWriters || it.provider == job.backup) }
+
+/** What a Save sends: each moved pair's writer and model together, by the keys the dashboard named. */
 fun changesFor(jobs: List<LlmJob>, picks: Map<String, Pick>): Map<String, String> {
     val out = LinkedHashMap<String, String>()
     for (job in jobs) {
         val pick = picks[job.job] ?: continue
-        if (job.writerKey == null || job.modelKey == null) continue
-        if (pick.provider == job.provider && pick.model == job.model) continue
-        out[job.writerKey] = pick.provider
-        out[job.modelKey] = pick.model
+        if (job.writerKey != null && job.modelKey != null && (pick.provider != job.provider || pick.model != job.model)) {
+            out[job.writerKey] = pick.provider
+            out[job.modelKey] = pick.model
+        }
+        if (job.backupWriterKey != null && job.backupModelKey != null && (pick.backup != job.backup || pick.backupModel != job.backupModel)) {
+            out[job.backupWriterKey] = pick.backup
+            out[job.backupModelKey] = pick.backupModel
+        }
     }
     return out
 }

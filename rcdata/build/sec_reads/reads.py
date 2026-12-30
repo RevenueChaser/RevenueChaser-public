@@ -26,7 +26,8 @@ replaced by an ``empty`` one. A run whose first replies are all unusable stops a
 not read as "nothing answered".
 
 **A writer that is down does not fail the run** (:func:`outage`): its questions are skipped, every company stays
-stale for the next pass, and the note says which writer and how it failed. A rejected key, a wrong endpoint (the
+stale for the next pass, and the note says which writer and how it failed. A question with a backup writer chosen on Settings
+is asked there instead (:func:`questions.backup_of`, avo 28 Dec 2026); a writer that is only busy is waited for. A rejected key, a wrong endpoint (the
 five-unusable stop), a pause and the owner's cap still fail it.
 
 **The raw replies** are kept with the answer (``raw``) and in one raw file per run and question, written before the run
@@ -50,12 +51,12 @@ from pathlib import Path
 import duckdb
 
 from ... import serving
-from ....core import job_lock
+from ....core import job_lock, llm_backup
 from ....core.providers import deepseek
 from .. import base
 from ..fundamentals import common
 from . import KIND, asker
-from .questions import QUESTIONS, Question
+from .questions import QUESTIONS, Question, backup_of
 
 NAME = "sec/reads"
 TABLE = "read_answer"
@@ -480,13 +481,30 @@ class Reads:
         by_status: dict[str, int] = {}
         stop: BaseException | None = None
         down: dict[str, str] = {}               # a writer that is down in this run, and how it failed
-        for q in QUESTIONS.values():
-            if q.provider in down:
-                ctx.notes.append(f"{q.id}: not asked, {q.provider} is down in this run ({down[q.provider]})")
-                continue
+        moved: dict[str, str] = {}              # a question its backup takes over though its writer is not down, and why
+        todo = list(QUESTIONS.values())
+        while todo:
+            q = todo.pop(0)
+            on_backup = False
+            if q.id not in moved and q.provider not in down and backup_of(q)[0] is not None:
+                shut = llm_backup.closed(q.provider, q.writer_model)    # a paid main in its peak hours or over the day cap
+                if shut:
+                    moved[q.id] = shut
+            if q.provider in down or q.id in moved:
+                second, why = backup_of(q)
+                if second is None or second.provider in down:
+                    if second is not None:
+                        why = down[second.provider]
+                    ctx.notes.append(f"{q.id}: not asked, {q.provider} is down in this run ({down.get(q.provider) or moved[q.id]})"
+                                     + (f"; its backup cannot be asked: {why}" if why else ""))
+                    continue
+                ctx.notes.append(f"{q.id}: asked by its backup {second.provider} {second.writer_model}, "
+                                 + (f"{q.provider} is down" if q.provider in down else moved[q.id]))
+                q, on_backup = second, True
             ctx.check_pause()
             jobs, prior, rows = _plan(q, ctx)
-            replies, stop, left = asker.ask(ctx, jobs, _share_started(started, ctx.clock(), limit, share))
+            failed: list[str] = []
+            replies, stop, left = asker.ask(ctx, jobs, _share_started(started, ctx.clock(), limit, share), failed)
             rows += [row_of(ctx, r, prior[_job_key(r.job)]) for r in replies]
             asked += len(jobs)
             left_all += left
@@ -494,14 +512,26 @@ class Reads:
                 by_status[r["status"]] = by_status.get(r["status"], 0) + 1
             if rows:
                 # Written and converted before the next question (and before a stop), so nothing paid for is lost.
-                raw = base.write_raw_json(raw_path(f"{ctx.run_id}.{q.id}"), {"run_id": ctx.run_id, "rows": rows})
+                raw = base.write_raw_json(raw_path(f"{ctx.run_id}.{q.id}" + (".backup" if on_backup else "")),
+                                          {"run_id": ctx.run_id, "rows": rows})
                 self.to_parquet_all(ctx, [raw])
                 raws.append(raw)
-            if stop is not None and outage(stop):
+            if (stop is None and failed and left and not on_backup and backup_of(q)[0] is not None
+                    and not any(r.status != asker.EMPTY for r in replies)):
+                # Too few companies, or too slow a failure, to call the writer down for the whole run; this question has a backup.
+                moved[q.id] = f"no usable answer from {q.provider} ({failed[-1]})"[:200]
+                todo.insert(0, q)
+                asked, left_all = asked - left, left_all - left
+                continue
+            if stop is not None and (outage(stop) or isinstance(stop, (deepseek.PeakHoursError, deepseek.BudgetSpentError))
+                                     and (on_backup or backup_of(q)[0] is not None)):
                 down[q.provider] = f"{type(stop).__name__}: {stop}"[:200]
                 ctx.notes.append(f"{q.id}: {q.provider} is down ({down[q.provider]}); {left} companies stay "
                                  f"stale for the next run and the run does not fail on it")
                 stop = None
+                if left and not on_backup and backup_of(q)[0] is not None:
+                    todo.insert(0, q)           # the rest of this question, by its backup, which counts it again
+                    asked, left_all = asked - left, left_all - left
                 continue
             if stop is not None:
                 break

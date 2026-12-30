@@ -75,7 +75,8 @@ _PROVIDER, _MODEL = writer_for(ID)
 CUSTOMERS = Question(
     id=ID, owner=company_profile.OWNER, system=cs.SYSTEM, prompt_version=cs.PROMPT_VERSION, scope=_CUSTOMERS.scope,
     inputs=_CUSTOMERS.inputs, fill=_CUSTOMERS.fill, finish=_CUSTOMERS.finish, order=_CUSTOMERS.order, parse=cs.parse,
-    max_tokens=MAX_TOKENS, provider=_PROVIDER, model=_MODEL, max_calls=MAX_CALLS if _PROVIDER == "deepseek" else None)
+    max_tokens=MAX_TOKENS, provider=_PROVIDER, model=_MODEL, max_calls=MAX_CALLS if _PROVIDER == "deepseek" else None,
+    backup_calls=MAX_CALLS)
 
 
 def register_all() -> None:

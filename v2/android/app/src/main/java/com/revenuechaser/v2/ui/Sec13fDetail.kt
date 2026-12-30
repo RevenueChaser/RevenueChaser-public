@@ -21,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +42,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -131,13 +131,17 @@ private fun compact(v: Double): String {
     return fixed(scaled, if (scaled == Math.rint(scaled) || abs(scaled) >= 100) 0 else 1) + suffix
 }
 
+/** Over a drawing, or the first line of a card that has its title: no band, because two drawings can stand beside each other. */
+@Composable
+internal fun ChartTitle(text: String) = Text(text, color = LocalRc.current.bright, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
+
 /** One of v1's panels: the newest number of each series, the drawing with the ends of its axis, and how it is counted. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
     val c = LocalRc.current
     val known = p.drawn.flatMap { it.filterNotNull() } + p.bands.flatMap { (it.low + it.high).filterNotNull() }
-    SheetTitle(p.title)
+    ChartTitle(p.title)
     if (known.isEmpty()) return CoQuiet("No series data.")
     val colors = if (p.series.size <= 2) listOf(c.data1, c.data2) else listOf(c.c1, c.c2, c.c3, c.c4, c.c5, c.c6)
     // A press says the figures there; before it the last known one stands, as in the web's legend, where the axis has a newest.

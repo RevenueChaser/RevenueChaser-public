@@ -241,8 +241,9 @@ def _ask_filled(ctx: base.RunContext, job: Job, started: float, lock: threading.
         run["calls"][q.id] = run["calls"].get(q.id, 0) + n
     try:
         reply = _ask_chunks(ctx, job, lock, run)
-    except deepseek.DeepSeekTransientError:
+    except deepseek.DeepSeekTransientError as e:
         with lock:
+            run["failed"].append(_why(e))
             run["calls"][q.id] -= n     # nothing was answered: the reservation goes back to the run
             run["transient"] += 1
             if run["transient"] >= TRANSIENT_STOP:
@@ -356,14 +357,15 @@ def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock, run: dict)
     return Reply(job, PARTIAL if missing else OK, q.merge(parts), raws, missing, **sent)
 
 
-def ask(ctx: base.RunContext, jobs: list[Job],
-        started: float | None = None) -> tuple[list[Reply], BaseException | None, int]:
+def ask(ctx: base.RunContext, jobs: list[Job], started: float | None = None,
+        failed: list[str] | None = None) -> tuple[list[Reply], BaseException | None, int]:
     """Ask every job: ``(replies, the error that stopped the run or None, jobs left unasked)``.
 
     The replies that came back before a stop are returned with it, so the caller stores them before it raises: a
     paid answer is never thrown away. ``started`` is the clock the caller gives this question: the run's own
     when the slice still has room, else moved forward so the question keeps its share of it
-    (``reads._share_started``), because the question registered last would otherwise be starved.
+    (``reads._share_started``), because the question registered last would otherwise be starved. ``failed`` takes the
+    transient errors a run without a stop gave up companies for (fewer than :data:`TRANSIENT_STOP`).
 
     **A wrong endpoint costs five calls and no attempt.** While no company has had a usable reply, the unusable
     ones are held back; :data:`UNUSABLE_STOP` of them stop the run as failed and none is stored, so a renamed
@@ -393,8 +395,8 @@ def ask(ctx: base.RunContext, jobs: list[Job],
         by_provider.setdefault(j.question.provider, []).append(j)
     pools = {p: ThreadPoolExecutor(max_workers=POOLS[p]) for p in by_provider}
     try:
-        run = {"usable": 0, "unusable": 0, "halt": False, "transient": 0, "calls": {}, "capped": set(),
-               "slice_s": slice_s(ctx)}
+        run = {"failed": [] if failed is None else failed, "usable": 0, "unusable": 0, "halt": False, "transient": 0,
+               "calls": {}, "capped": set(), "slice_s": slice_s(ctx)}
         futs = [pools[p].submit(_in_turn, ctx, j, started, lock, run)
                 for p, js in by_provider.items() for j in js]
         for f in as_completed(futs):

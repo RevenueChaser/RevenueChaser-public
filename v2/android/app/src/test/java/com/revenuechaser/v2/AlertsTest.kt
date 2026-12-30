@@ -319,6 +319,8 @@ class AlertNoticesTest {
         assertEquals("taken back", 0, manager.size())
     }
 
+    private fun asked() = shadowOf(ctx.getSystemService(ConnectivityManager::class.java)).networkCallbackPendingIntents
+
     @Test fun `a look that finds Tailscale off has Android call when it is back`() {
         server.enqueue(MockResponse().setResponseCode(503))
         AlertNotices.look(ctx, door, "work")
@@ -384,6 +386,11 @@ class AlertNoticesTest {
         val service = Robolectric.buildService(AlertWatch::class.java, alarm.savedIntent).create().startCommand(0, 1)
         try {
             assertEquals("the next look", 1, alarms().size)
+            // The service looks too, on a thread of its own, and finds no Tailscale. Waited for: destroy() does not stop a request
+            // that is out, and its end would register its call in the next test.
+            val until = System.currentTimeMillis() + 30_000
+            while (asked().isEmpty() && System.currentTimeMillis() < until) Thread.sleep(20)
+            assertEquals("the service's own look has ended", 1, asked().size)
             look("a:1")
             val path = server.takeRequest().path!!
             assertTrue(path, Regex(".*notes=start-\\d{8}-alarm.*").matches(path))

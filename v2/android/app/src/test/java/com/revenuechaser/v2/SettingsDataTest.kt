@@ -8,6 +8,7 @@ import com.revenuechaser.v2.repo.LLM_RESET_PATH
 import com.revenuechaser.v2.repo.LLM_SAVE_PATH
 import com.revenuechaser.v2.repo.Level
 import com.revenuechaser.v2.repo.LlmAnswer
+import com.revenuechaser.v2.repo.NO_BACKUP
 import com.revenuechaser.v2.repo.Pick
 import com.revenuechaser.v2.repo.SLIDER_START
 import com.revenuechaser.v2.repo.SETTINGS_PRESSES
@@ -21,6 +22,9 @@ import com.revenuechaser.v2.repo.changesFor
 import com.revenuechaser.v2.repo.countRange
 import com.revenuechaser.v2.repo.dayState
 import com.revenuechaser.v2.repo.llmSaveBody
+import com.revenuechaser.v2.repo.pickProvider
+import com.revenuechaser.v2.repo.pickBackup
+import com.revenuechaser.v2.repo.backupChoices
 import com.revenuechaser.v2.repo.parseFetchExtras
 import com.revenuechaser.v2.repo.parseJobs
 import com.revenuechaser.v2.repo.parseLlmAnswerText
@@ -171,6 +175,30 @@ class SettingsDataTest {
         assertNull(parseLlmWriters("""{"ok":true}""".toByteArray()))
     }
 
+    /** avo, 28 Dec 2026: a second model a job may use while its main one is busy or fails. */
+    @Test fun aBackupIsPickedSentAloneAndDroppedWhenTheMainWriterMovesOntoIt() {
+        fun writer(id: String) = """{"provider":"$id","label":"$id","models":["$id-1","$id-2"],"paid":false,"available":true,"missing":null,"selectable":true}"""
+        val json = """
+            {"ok":true,"paid":[],"jobs":[
+              {"job":"news","label":"News","where":"module_news","provider":"evren","model":"evren-1","paid":false,
+               "writer_key":"NEWS_WRITER","model_key":"NEWS_MODEL","writers":[${writer("evren")},${writer("deepseek")}],
+               "backup_provider":"none","backup_model":"none","backup_writers":["evren","deepseek"],
+               "backup_writer_key":"NEWS_BACKUP_WRITER","backup_model_key":"NEWS_BACKUP_MODEL","no_backup":""}
+            ]}
+        """.trimIndent().toByteArray()
+        val jobs = parseLlmWriters(json)!!.jobs
+        val job = jobs.single()
+        val now = picksOf(jobs)["news"]!!
+        assertEquals(Pick("evren", "evren-1"), now)
+        assertEquals(listOf("deepseek"), backupChoices(job, now).map { it.provider })
+
+        val picked = pickBackup(job, "deepseek", now)
+        assertEquals(Pick("evren", "evren-1", "deepseek", "deepseek-1"), picked)
+        assertEquals(mapOf("NEWS_BACKUP_WRITER" to "deepseek", "NEWS_BACKUP_MODEL" to "deepseek-1"), changesFor(jobs, mapOf("news" to picked)))
+        assertEquals(now, pickBackup(job, NO_BACKUP, picked))
+        assertEquals(Pick("deepseek", "deepseek-1"), pickProvider(job, "deepseek", picked))
+    }
+
     @Test fun llmAnswerConfirmAndRefusal() {
         val paidText = "Gemini costs money per token"
         val confirm = parseLlmAnswerText(
@@ -240,7 +268,7 @@ class SettingsDataTest {
 
     @Test
     fun `unsaved LLM picks survive a rotation`() {
-        val picks = mapOf("news" to Pick("grok", "grok-4.7"), "vc" to Pick("deepseek", "v4-flash"))
+        val picks = mapOf("news" to Pick("grok", "grok-4.7"), "vc" to Pick("deepseek", "v4-flash", "evren", "evren-1"))
         val saved = with(PicksSaver) { SaverScope { true }.save(picks) }!!
         assertEquals(picks, PicksSaver.restore(saved))
         assertNull(with(PicksSaver) { SaverScope { true }.save(null) })
