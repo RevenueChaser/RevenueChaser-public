@@ -5,9 +5,9 @@ The figures are the SEC's companyfacts of 26 and 28 Dec 2026, in millions: Konto
 American Resources (AREC), SkyAI, Aimco (AIV), Honeywell (HON), Baxter (BAX), BKV, NextDecade (NEXT),
 Zura Bio (ZURA), RadNet (RDNT), Electromed (ELMD), OptimizeRx (OPRX), CSX, UWM (UWMC), XPO,
 International Paper (IP), Global Payments (GPN), The Awareness Group, Array Technologies (ARRY), ScanSource (SCSC),
-Table Trac (TBTC), Mondelez (MDLZ), DowDuPont (DD), Kratos
-(KTOS) and Cuentas (CUEN).
-The amended report, the small correction and the 3,700 m are invented.
+Table Trac (TBTC), Mondelez (MDLZ), DowDuPont (DD), Kratos (KTOS), Cuentas (CUEN), TransMontaigne,
+Marriott Vacations (VAC), DISH Network, Laureate Education (LAUR) and Star Equity (STRR).
+The amended report, the small correction, the 3,700 m and the year changed twice from 1,100 m are invented.
 """
 from __future__ import annotations
 
@@ -292,6 +292,24 @@ def test_a_year_restated_twice_goes_back_to_before_both():
     aware = _quarters("2023-10-01", ("2024-06-30", 0.0, "2025-08-25", "10-Q"),
                       ("2024-09-30", 0.0524, "2025-08-25", "10-Q"), ("2024-09-30", 0.604789, "2026-04-16", "10-K"))
     assert aware["2024-09-30"] == pytest.approx(0.604789)
+    # The nine months still stood after the year was first changed: the first change is a correction of the year's.
+    twice = _quarters("2023-01-01", ("2023-09-30", 800.0, "2023-11-01", "10-Q"),
+                      ("2023-09-30", 800.0, "2024-11-01", "10-Q"), ("2023-12-31", 1100.0, "2024-02-15", "10-K"),
+                      ("2023-12-31", 1060.0, "2024-10-01", "8-K"), ("2023-12-31", 900.0, "2026-02-15", "10-K"))
+    assert twice["2023-12-31"] == pytest.approx(260.0)                           # not 1,100 - 800 = 300
+
+
+def test_a_ten_q_says_when_the_year_was_restated():
+    # Marriott Vacations' 10-Q of July 2013 restates 2012, the one of October its first three quarters.
+    vac = [("2012-09-07", 1138.0, "2012-10-18", "10-Q"), ("2012-09-07", 1140.0, "2013-10-10", "10-Q"),
+           ("2012-12-28", 1648.0, "2013-02-22", "10-K"), ("2012-12-28", 1639.0, "2014-02-27", "10-K")]
+    served = _quarters("2011-12-31", *vac, ("2012-12-28", 1639.0, "2013-07-18", "10-Q"))
+    assert served["2012-12-28"] == pytest.approx(499.0)                          # as it reports it; not 508
+    # DISH's 10-Q of May 2012 gives the revenue of one quarter as the year's: no other report has that.
+    dish = _quarters("2011-01-01", ("2011-09-30", 10416.943, "2011-11-07", "10-Q"),
+                     ("2011-09-30", 10416.943, "2012-11-06", "10-Q"), ("2011-12-31", 14048.393, "2012-02-23", "10-K"),
+                     ("2011-12-31", 3224.131, "2012-05-07", "10-Q"), ("2011-12-31", 13074.063, "2014-02-21", "10-K"))
+    assert dish["2011-12-31"] == pytest.approx(3631.45)                          # not 13,074.1 - 10,416.9 = 2,657.1
 
 
 def _statement(revenue, cost, gross, end: str) -> tuple:
@@ -353,6 +371,42 @@ def test_revenue_cost_and_gross_profit_of_a_quarter_are_on_one_basis():
          (*year, 9558.0, "2020-02-14", "10-K")],
         [(*last, 2782.0, "2018-02-15", "10-K"), (*last, 3416.0, "2019-02-11", "10-K")], "2017-12-31")
     assert dow == (20066.0, 16650.0, 3416.0)
+
+
+def test_a_reported_line_on_another_basis_takes_nothing_away():
+    # TransMontaigne's cost leaves out its operating costs, so its gross profit is never revenue less cost.
+    nine, third = ("2020-01-01", "2020-09-30"), ("2020-07-01", "2020-09-30")
+    year, last = ("2020-01-01", "2020-12-31"), ("2020-10-01", "2020-12-31")
+    tlp = _statement(
+        [(*third, 134.334, "2022-03-31", "10-K"), (*last, 113.196, "2022-03-31", "10-K")],
+        [(*third, 54.475, "2022-03-31", "10-K"), (*last, 35.215, "2022-03-31", "10-K")],
+        [(*third, 44.187, "2021-11-12", "10-Q"), (*nine, 129.094, "2020-11-06", "10-Q"),
+         (*nine, 129.094, "2021-11-12", "10-Q"), (*year, 174.482, "2021-03-05", "10-K"),
+         (*year, 197.944, "2022-03-31", "10-K")], "2020-12-31")
+    assert tlp == pytest.approx((113.196, 35.215, 45.388))                       # not a gross profit of 77.981
+    # Star Equity's gross profit of the last quarter of 2017 is from before it sold a business, the other two are not.
+    nine, year, last = ("2017-01-01", "2017-09-30"), ("2017-01-01", "2017-12-31"), ("2017-10-01", "2017-12-31")
+    star = _statement(
+        [(*nine, 335.104, "2017-11-02", "10-Q"), (*nine, 44.371, "2018-11-01", "10-Q"),
+         (*nine, 33.230, "2019-08-14", "10-Q"), (*year, 59.615, "2019-03-08", "10-K")],
+        [(*nine, 197.101, "2017-11-02", "10-Q"), (*nine, 12.492, "2018-11-01", "10-Q"),
+         (*year, 269.985, "2018-03-01", "10-K"), (*year, 17.555, "2019-03-08", "10-K")],
+        [(*last, 48.733, "2018-03-01", "10-K")], "2017-12-31")
+    assert star[0] == pytest.approx(15.244)                                      # neither nothing nor 26.385
+
+
+def test_a_quarter_repeated_after_the_restatement_is_on_the_later_basis_too():
+    # Laureate's 8-K of November 2018 restates 2016 with its last quarter's revenue; the 10-K repeats the year's cost.
+    nine, year, last = ("2016-01-01", "2016-09-30"), ("2016-01-01", "2016-12-31"), ("2016-10-01", "2016-12-31")
+    body = {"facts": {"us-gaap": {
+        "Revenues": _tag((*last, 1175.893, "2018-03-20", "10-K"), (*last, 894.416, "2018-11-13", "8-K")),
+        "CostOfGoodsAndServicesSold": _tag(
+            (*nine, 2697.820, "2017-11-08", "10-Q"), (*year, 3615.338, "2018-03-20", "10-K"),
+            (*year, 2788.691, "2018-11-13", "8-K"), (*year, 2788.691, "2019-02-28", "10-K"))}}}
+    laureate, = (r for r in se.extract_quarterly(body) if r["period"] == "2016-12-31")
+    assert laureate["revenue"] == pytest.approx(894.416)
+    assert laureate["cost_of_revenue"] == pytest.approx(917.518)
+    assert laureate["gross_profit"] is None                                      # not 894.4 - 917.5 = -23.1
 
 
 def test_a_line_that_cannot_stay_gives_way_to_another_tag_that_fits():
