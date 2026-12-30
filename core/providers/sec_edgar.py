@@ -2045,8 +2045,9 @@ def _add_up(facts: dict, series: dict, ends: dict, infos: dict, negative: dict[s
     Where nothing adds up and a report of the last day on which both of a line's figures were stated, or a later one,
     gives another of the three for the quarter by itself, the line gives way to the figure of another tag that does fit
     (Kratos' cost of December 2017) or is left out: Mondelez' cost of the last quarter of 2011 with the grocery business
-    beside its revenue without. Where the filer's three lines add up in no other quarter, nothing is done unless
-    cost and gross profit are more than the revenue: the cost of TransMontaigne leaves out its operating costs."""
+    beside its revenue without. Where the filer's three lines add up in none of the quarters that have one figure
+    each, nothing is done unless cost and gross profit are more than the revenue: the cost of TransMontaigne leaves out
+    its operating costs."""
     three = ("revenue", "cost_of_revenue", "gross_profit")
 
     def off(values) -> float:

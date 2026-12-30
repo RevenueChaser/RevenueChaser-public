@@ -6,7 +6,7 @@ American Resources (AREC), SkyAI, Aimco (AIV), Honeywell (HON), Baxter (BAX), BK
 Zura Bio (ZURA), RadNet (RDNT), Electromed (ELMD), OptimizeRx (OPRX), CSX, UWM (UWMC), XPO,
 International Paper (IP), Global Payments (GPN), The Awareness Group, Array Technologies (ARRY), ScanSource (SCSC),
 Table Trac (TBTC), Mondelez (MDLZ), DowDuPont (DD), Kratos (KTOS), Cuentas (CUEN), TransMontaigne,
-Kopin (KOPN), Marriott Vacations (VAC), DISH Network, Laureate Education (LAUR) and Star Equity (STRR).
+Kopin (KOPN), Marriott Vacations (VAC), DISH Network, Soluna (SLNH), Laureate Education (LAUR) and Star Equity (STRR).
 The amended report, the small correction, the 3,700 m and the year changed twice from 1,100 m are invented.
 """
 from __future__ import annotations
@@ -292,7 +292,7 @@ def test_a_year_restated_twice_goes_back_to_before_both():
     aware = _quarters("2023-10-01", ("2024-06-30", 0.0, "2025-08-25", "10-Q"),
                       ("2024-09-30", 0.0524, "2025-08-25", "10-Q"), ("2024-09-30", 0.604789, "2026-04-16", "10-K"))
     assert aware["2024-09-30"] == pytest.approx(0.604789)
-    # The nine months still stood after the year was first changed: the first change is a correction of the year's.
+    # The nine months were repeated unchanged after the year was first changed: that was a correction of the year.
     twice = _quarters("2023-01-01", ("2023-09-30", 800.0, "2023-11-01", "10-Q"),
                       ("2023-09-30", 800.0, "2024-11-01", "10-Q"), ("2023-12-31", 1100.0, "2024-02-15", "10-K"),
                       ("2023-12-31", 1060.0, "2024-10-01", "8-K"), ("2023-12-31", 900.0, "2026-02-15", "10-K"))
@@ -310,6 +310,11 @@ def test_a_ten_q_says_when_the_year_was_restated():
                      ("2011-09-30", 10416.943, "2012-11-06", "10-Q"), ("2011-12-31", 14048.393, "2012-02-23", "10-K"),
                      ("2011-12-31", 3224.131, "2012-05-07", "10-Q"), ("2011-12-31", 13074.063, "2014-02-21", "10-K"))
     assert dish["2011-12-31"] == pytest.approx(3631.45)                          # not 13,074.1 - 10,416.9 = 2,657.1
+    # Soluna's 10-K of 2013 is filed in the wrong unit, the 10-Q after it gives the year in dollars.
+    slnh = _quarters("2013-01-01", ("2013-09-30", 350000.0, "2013-11-07", "10-Q"),
+                     ("2013-09-30", 350000.0, "2014-11-07", "10-Q"), ("2013-12-31", 3654.0, "2014-03-06", "10-K"),
+                     ("2013-12-31", 3654000.0, "2014-08-07", "10-Q"), ("2013-12-31", 3579000.0, "2015-03-05", "10-K"))
+    assert slnh["2013-12-31"] == pytest.approx(3304000.0)                        # not 3,579,000 - 350,000
 
 
 def _statement(revenue, cost, gross, end: str) -> tuple:
@@ -392,6 +397,14 @@ def test_a_reported_line_on_another_basis_takes_nothing_away():
          (*year, 34.659, "2013-03-18", "10-K"), (*first, 7.149, "2013-05-09", "10-Q")],
         [(*last, 7.714, "2013-03-18", "10-K"), (*first, 3.253, "2013-03-18", "10-K")], "2011-12-31")
     assert kopin == (17.798, None, 7.714)                                        # not a cost of 22.003
+    # Honeywell's 10-K of 2025 gives the last quarter without Solstice, and a cost of the year without it too.
+    nine, year, last = ("2025-01-01", "2025-09-30"), ("2025-01-01", "2025-12-31"), ("2025-10-01", "2025-12-31")
+    hon = _statement(
+        [(*last, 9758.0, "2026-02-17", "10-K")],
+        [(*nine, 19227.0, "2025-10-23", "10-Q"), (*nine, 8928.0, "2026-10-22", "10-Q"),
+         (*year, 23613.0, "2026-02-17", "10-K")],
+        [(*last, 3470.0, "2026-02-17", "10-K")], "2025-12-31")
+    assert hon == (9758.0, None, 3470.0)                                         # not a cost of 4,386
     # Star Equity's gross profit of the last quarter of 2017 is from before it sold a business, the other two are not.
     nine, year, last = ("2017-01-01", "2017-09-30"), ("2017-01-01", "2017-12-31"), ("2017-10-01", "2017-12-31")
     star = _statement(
