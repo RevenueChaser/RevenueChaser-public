@@ -217,6 +217,17 @@ def test_the_title_dates_the_call_and_an_old_one_says_so(store, newest, day, tit
     assert (b["title"], [g["t"] for g in b["tags"]]) == (title, tags)
 
 
+def test_a_year_end_in_the_first_days_of_february_still_dates_the_call_3198(store):
+    """OXM and VNCE: the calendar's month is 2, the stored quarters end on 31 October and 31 July, and the card had no date."""
+    store["calendar"] = {"fiscal_year_end_month": 2, "latest_report_date": date(2026, 12, 9), "latest_label": "2027Q3"}
+    store["reported"] = [{"period_end": None, "report_date": date(2026, 3, 1)},
+                         {"period_end": date(2026, 4, 30), "report_date": date(2026, 6, 10)},
+                         {"period_end": date(2026, 7, 31), "report_date": date(2026, 9, 9)}]
+    store["reads"]["1"] = _row("1", _answer(guide_direction={"value": "raise", "source": "R1", "quote": "raises"}),
+                               acc="ACME:2027Q2")
+    assert call_card.blocks(call_card.card("ACME"))["title"] == "Earnings call 2027Q2 · 9 Sep 2026"
+
+
 def test_the_newest_call_stored_under_the_companys_own_quarter_is_not_an_older_one_2719(store):
     """LULU's call of 8 Dec 2026 is stored as 2026Q3 and the calendar calls that quarter 2027Q3; AEO's 2026Q3 is a year old."""
     store["calendar"] = {"fiscal_year_end_month": 1, "latest_report_date": date(2026, 12, 8), "latest_label": "2027Q3"}

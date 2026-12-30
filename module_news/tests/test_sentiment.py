@@ -41,6 +41,9 @@ def test_the_route_queues_the_pass_once(monkeypatch):
     monkeypatch.setattr(dashboard.jobs, "submit", lambda module, params: captured.append((module, params)) or "j1")
     monkeypatch.setattr(dashboard.jobs, "active_id", lambda modules: None)
     assert client.post("/run/news_sentiment").status_code == 202
-    assert captured == [("news_sentiment", {})]
+    assert captured == [("news_sentiment", {"evren_busy": False})]
+    # the News timer found EVREN's turn taken: the job starts on its backup (#3277)
+    assert client.post("/run/news_sentiment", data={"evren_busy": "1"}).status_code == 202
+    assert captured[1:] == [("news_sentiment", {"evren_busy": True})]
     monkeypatch.setattr(dashboard.jobs, "active_id", lambda modules: "busy")
-    assert client.post("/run/news_sentiment").status_code == 409 and len(captured) == 1
+    assert client.post("/run/news_sentiment").status_code == 409 and len(captured) == 2

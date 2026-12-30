@@ -85,6 +85,14 @@ def test_nothing_starts_while_anything_else_runs(queue, monkeypatch, route, why)
 
 
 @BOTH
+def test_a_run_that_writes_no_store_does_not_shut_the_button(queue, monkeypatch, route):
+    """28 Dec 2026: every v2 Fetch answered 409 for as long as the SEC reader or a fetch-only run went on."""
+    monkeypatch.setattr(d.jobs, "idle", lambda: (False, ["job lock rcdata_fetch_sec_companyfacts held by pid 4",
+                                                         "process pid 4 uses /x/store/boards"]))
+    assert _press(route).status_code == 202
+
+
+@BOTH
 @pytest.mark.parametrize("clock, code", [("12:09", 202), ("12:10", 409), ("12:25", 409), ("12:26", 202)])
 def test_nothing_starts_just_before_the_prices_build(queue, monkeypatch, route, clock, code):
     hours, minutes = clock.split(":")

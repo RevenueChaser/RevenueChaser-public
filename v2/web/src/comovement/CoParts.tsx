@@ -115,7 +115,7 @@ export type RailProps = {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="rc-rail-section" data-rc="rail-section" aria-label={title}>
-      <h3 className="rc-rail-label">{title}</h3>
+      <h3 className="rc-rail-title">{title}</h3>
       {children}
     </section>
   );

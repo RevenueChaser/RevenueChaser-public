@@ -1,5 +1,5 @@
 /** The VIX board envelope as the screen reads it, and the pure helpers behind its charts. */
-import { MISSING, num, price } from '../format/format';
+import { MISSING, num, plainDays, price } from '../format/format';
 
 export type VixPositioningExpiry = {
   expiry: string;
@@ -59,16 +59,16 @@ export function isEmptyVix(data: VixData | null | undefined): boolean {
   return data === null || data === undefined || data.session === null;
 }
 
-/** `Dec 23`: an expiry's short day, in UTC so no local clock moves the day. */
+/** `23 Dec`: an expiry's short day, in UTC so no local clock moves the day. */
 export function shortExpiry(expiry: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(expiry);
   if (!match) return expiry;
   const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
   const month = date.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
-  return `${month} ${date.getUTCDate()}`;
+  return `${date.getUTCDate()} ${month}`;
 }
 
-/** `Dec 23 · 5d`: an expiry's short day and days to expiry, in UTC so no local clock moves the day. */
+/** `23 Dec · 5d`: an expiry's short day and days to expiry, in UTC so no local clock moves the day. */
 export function expiryLabel(expiry: string, dteDays: number): string {
   return `${shortExpiry(expiry)} · ${num(dteDays, 0)}d`;
 }
@@ -121,8 +121,8 @@ export function termSentences(
   return {
     atm: `Front expiry ${front ? shortExpiry(front.expiry) : MISSING}: ATM IV ${percentLabel(front?.atm_iv ?? null)}${farText}.`,
     oi: `All expiries: Calls ${num(sumDefined(expiries.map((e) => e.call_oi)))} · Puts ${num(sumDefined(expiries.map((e) => e.put_oi)))} contracts.`,
-    front: `Session ${sessions[last] ?? MISSING}: front-month Calls ${num(front_call_oi[last] ?? null)} contracts.`,
-    close: `Last close: VIX ${price(vix_close[lastClose] ?? null)} on ${sessions[lastClose] ?? MISSING}.`,
+    front: `Session ${plainDays(sessions[last] ?? MISSING)}: front-month Calls ${num(front_call_oi[last] ?? null)} contracts.`,
+    close: `Last close: VIX ${price(vix_close[lastClose] ?? null)} on ${plainDays(sessions[lastClose] ?? MISSING)}.`,
   };
 }
 

@@ -215,7 +215,7 @@ class FiltersTest {
         assertEquals(Sort("roic", true), nextSort(Sort("ro40", false), "roic"))
         val cols = board.tabs[0].columns
         assertEquals("Sort", sortLabel(cols, null))
-        assertEquals("Sort: Ro40 ↓", sortLabel(cols, Sort("ro40", true)))
+        assertEquals("Sort: Rule of 40 ↓", sortLabel(cols, Sort("ro40", true)))
         assertEquals(listOf("ticker", "rev_growth_ttm", "fcf_margin", "price", "market_cap", "roic", "ro40", "quality_score", "momentum_score"),
             cols.filter { it.sortable }.map { it.key })   // Period is not a ranking column
     }

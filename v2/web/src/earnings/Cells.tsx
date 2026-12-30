@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 
 import { Chip } from '../components';
-import { placed, type Cell, type Level, type Said } from './data';
+import type { Cell, Level, Said } from './data';
 
 /** A cell's chip: its tone is the word's own, muted is the plain chip. */
 const Word = ({ said }: { said: Said }) => <Chip label={said.t} tone={said.tone === 'muted' ? 'neutral' : said.tone} title={said.tip} />;
@@ -22,8 +22,8 @@ export function CellView({ cell }: { cell: Cell }): ReactNode {
     );
   return (
     <span className="rc-er-cell" data-tone={cell.tone} title={cell.tip}>
-      <span>
-        {cell.t}
+      <span className={cell.call === undefined ? undefined : 'rc-er-call'} data-call={cell.call}>
+        {cell.pips === undefined ? cell.t : <Score text={cell.t} />}
         {cell.marks?.map((m) => (
           <b key={m.t} data-tone={m.tone} title={m.tip}>{` ${m.t}`}</b>
         ))}
@@ -40,6 +40,17 @@ export function CellView({ cell }: { cell: Cell }): ReactNode {
       )}
       <Sub text={cell.sub} />
     </span>
+  );
+}
+
+/** "8/9": the figure large, what it is out of beside it. */
+function Score({ text }: { text: string }) {
+  const [figure, of] = text.split('/');
+  return (
+    <>
+      <b className="rc-er-score">{figure}</b>
+      <small>{`/${of}`}</small>
+    </>
   );
 }
 
@@ -78,36 +89,36 @@ function Beats({ cell }: { cell: Cell }) {
 function Since({ cell }: { cell: Cell }) {
   const { points, base, from, now, at, to } = cell.line as NonNullable<Cell['line']>;
   return (
-    <span className="rc-er-since" data-tone={cell.tone} title={cell.tip}>
-      <svg viewBox="0 6 80 33" aria-hidden="true">
-        <line x1="4" x2="76" y1={base} y2={base} />
-        <polyline points={points.map((p) => p.join(',')).join(' ')} />
-      </svg>
-      <span className="rc-er-cell">
-        <span>{cell.t}</span>
-        <small>{`${from} ${at}`}</small>
-        <small>{to === '' ? now : `${now} ${to}`}</small>
+    <span className="rc-er-cell" data-tone={cell.tone} title={cell.tip}>
+      <span className="rc-er-since">
+        <svg viewBox="0 6 80 33" preserveAspectRatio="none" aria-hidden="true">
+          <line x1="4" x2="76" y1={base} y2={base} />
+          <polyline points={points.map((p) => p.join(',')).join(' ')} />
+        </svg>
+        {cell.t}
       </span>
+      <small>{`${from} ${at}`}</small>
+      <small>{to === '' ? now : `${now} ${to}`}</small>
     </span>
   );
 }
 
-const LEVEL_TONE = { put: 'pos', magnet: 'sky', flip: 'amber', call: 'neg', spot: undefined } as const;
-/** v1's levels on their true scale, each letter over its strike and held clear of its neighbour. */
+/** The close against the gamma flip, in words; under it the levels on their true scale, red below the flip and green above it,
+ * the dot the close; then the strikes the words leave out. Each level's own words stand in its tip. */
 function GexTrack({ cell, levels }: { cell: Cell; levels: Level[] }) {
-  const at = placed(levels);
+  const flip = levels.find((l) => l.kind === 'flip');
+  const named = levels.filter((l) => l.kind === 'put' || l.kind === 'magnet' || l.kind === 'call');
   return (
     <span className="rc-er-gex" title={cell.tip}>
-      <small data-tone={cell.tone}>{cell.t}</small>
-      <i className="rc-er-track">
-        {levels.map((l) => <i key={l.key} data-kind={l.kind} data-tone={LEVEL_TONE[l.kind]} style={{ left: `${l.tick}%` }} />)}
+      <b data-tone={cell.tone}>{cell.t}</b>
+      <i className="rc-er-track" data-flip={flip !== undefined || undefined}>
+        {flip !== undefined && <i data-kind="below" style={{ width: `${flip.tick}%` }} />}
+        {levels.map((l) => <i key={l.key} data-kind={l.kind} title={l.tip} style={{ left: `${l.tick}%` }} />)}
       </i>
       <span className="rc-er-levels">
-        {levels.map((l, i) => (
-          <span key={l.key} title={l.tip} style={{ left: `${at[i]}%` }}>
-            <b data-tone={LEVEL_TONE[l.kind]}>{l.key}</b>
-            <span>{l.strike}</span>
-            <small>{l.name}</small>
+        {named.map((l) => (
+          <span key={l.key} title={l.tip}>
+            <small>{l.kind}</small> {l.strike}
           </span>
         ))}
       </span>

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,7 +63,7 @@ fun VixScreen(snapshot: Snapshot?, run: VixRun?, nowMs: Long, ui: VixUiState) {
             CoPanel {
                 if (p.chart != null) F13Chart(p.chart, 160.dp)
                 else {
-                    SheetTitle(p.title)
+                    ChartTitle(p.title)
                     p.none?.let { Text(it, color = c.fg, fontSize = 12.5.sp) }
                 }
                 p.says?.let { Text(it, color = c.fg, fontSize = 12.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium, style = Tabular) }
