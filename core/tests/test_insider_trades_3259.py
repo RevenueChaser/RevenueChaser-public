@@ -27,7 +27,7 @@ def trades(monkeypatch):
         monkeypatch.setattr(read, "company_insider_transactions", lambda ticker, start=None, end=None: list(lines))
         monkeypatch.setattr(read, "insider_transactions", lambda tickers, start=None, end=None: list(lines))
         monkeypatch.setattr(read, "company_tickers", lambda ticker: [ticker])
-        monkeypatch.setattr(read, "identity", lambda tickers: [{"ticker": "AAA", "security_type": kind}])
+        monkeypatch.setattr(read, "identity", lambda tickers=None: [{"ticker": "AAA", "security_type": kind}])
         monkeypatch.setattr(ownership, "_day_closes", lambda tickers, start, end: {"AAA": [(DAY, 10.0)]})
         return ownership.insider_trades("AAA", TODAY)
     return make
