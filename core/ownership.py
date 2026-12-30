@@ -695,6 +695,7 @@ INSIDER_CLUSTER_DAYS = 30   # two or more insiders buying within this many days 
 INSIDER_PRICE_BAND = 5.0    # a line priced over 5x, or under 1/5 of, the stock's reference close is a typo
 _SHARE_CLASS = re.compile(r"\b(class|series)\s+([a-z])\b", re.I)
 _PREFERRED = re.compile(r"\b(preferred|preference|pfd)\b", re.I)
+_COMMON = re.compile(r"\b(common|ordinary)\b", re.I)
 
 
 def _day_closes(tickers, start: date, end: date) -> dict[str, list[tuple[date, float]]]:
@@ -727,10 +728,11 @@ def _company_lines(tickers, code: str, start: date, today: date) -> dict[str, tu
     A share is read by its company, not by its ticker: the store names one class of a company (GOOGL, never GOOG) and
     none where the filing's symbol box holds two ("HEI, HEI.A"), and such a company read as "nobody bought" (#3323). So
     every class shows the company's trades, as the ticker page does. An ETF, a preferred share or a warrant is read by its
-    own ticker: an ETF's number is its trust's, shared with hundreds of others."""
+    own ticker: an ETF's number is its trust's, shared with hundreds of others. A line the store names one of those for
+    is the company's when its title says common shares."""
     from datetime import timedelta
 
-    from revenuechaser.core.identity.types import OPERATING_TYPES
+    from revenuechaser.core.identity.types import EXCLUDED_TYPES, OPERATING_TYPES
     from revenuechaser.rcdata import read
 
     def cik_of(value) -> str:
@@ -738,9 +740,12 @@ def _company_lines(tickers, code: str, start: date, today: date) -> dict[str, tu
     names = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
     types: dict[str, dict[str, str | None]] = {}
     company: dict[str, str] = {}
+    no_share: set[str] = set()                  # the tickers of notes, warrants, preferred shares, funds
     try:
         for r in read.identity():
-            if cik_of(r.get("cik")) and r.get("security_type") in OPERATING_TYPES | {"spac", "cef"}:
+            if r.get("security_type") in EXCLUDED_TYPES - {"spac", "cef"}:
+                no_share.add(r["ticker"])
+            elif cik_of(r.get("cik")) and r.get("security_type") in OPERATING_TYPES | {"spac", "cef"}:
                 types.setdefault(cik_of(r["cik"]), {})[r["ticker"]] = r["security_type"]
                 company[r["ticker"]] = cik_of(r["cik"])
     except Exception as exc:  # noqa: BLE001 - the ticker's own filings beat a lost cell
@@ -755,7 +760,8 @@ def _company_lines(tickers, code: str, start: date, today: date) -> dict[str, tu
         if ticker in company:
             read_already.add((r.get("accession"), r.get("tx_table"), r.get("line")))
     for r in read.insider_transactions_filed(start, ciks):
-        if (r["accession"], r["tx_table"], r["line"]) not in read_already and read._day(r["filed"]) <= end:
+        if ((r["accession"], r["tx_table"], r["line"]) not in read_already and read._day(r["filed"]) <= end
+                and (r.get("ticker") not in no_share or _COMMON.search(str(r.get("security_title") or "")))):
             rows.setdefault(cik_of(r["issuer_cik"]), []).append(r)
     lines = {key: _share_lines([r for r in of if r.get("code") == code], start, today) for key, of in rows.items()}
     return {t: (lines[key], _classes(t, types.get(key, {}))[0]) for t in names if lines.get(key := company.get(t, t))}
@@ -817,7 +823,7 @@ def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAY
     for ticker, (lines, classes) in told.items():
         for day, r in lines:
             # A receipt can stand for the preferred share (ITUB, PBR-A).
-            if (not (r.get("is_officer") or r.get("is_director") or r.get("is_ten_pct")) or not r.get("price")
+            if (not _has_role(r) or not r.get("price")
                     or ticker not in receipts and _preferred(r.get("security_title"))):
                 continue
             shares, price = float(r["shares"]), float(r["price"])
@@ -982,9 +988,18 @@ def _next_to(new: dict, old: dict) -> bool:
     return bool(one and other and new.get("direct_indirect") == old.get("direct_indirect") and (one[0] == other[1] or one[1] == other[0]))
 
 
+_ROLE = ("is_officer", "is_director", "is_ten_pct", "officer_title")
+
+
+def _has_role(r: dict) -> bool:
+    return bool(r.get("is_officer") or r.get("is_director") or r.get("is_ten_pct"))
+
+
 def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date, dict]]:
     """One company's Form 4 lines in its shares that are of a day from ``start`` to ``today``, each trade told once: under who
-    filed it first and ``filed`` on that day, with the numbers of its last correction (Form 4/A).
+    filed it first and ``filed`` on that day, with the numbers of its last correction (Form 4/A). Where who filed first ticks
+    no role and a later teller does, it stands under the one with the role: the first of two joint owners often ticks none
+    (GROW, 6 Nov 2026), and a purchase of nobody with a role is no insider's.
 
     A 4/A gives the lines it amends or adds and does not say which is which. A line that fits one of the same insider, day
     and kind of trade (``_alike``) takes its place, the best fit first; one that only has the shares or the price in common is
@@ -1034,7 +1049,8 @@ def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date,
                     del free[old]
                     at.setdefault(numbers(r), []).append(old)
                     lines[old] = (day, {**lines[old][1], **{k: r.get(k) for k in (
-                        "shares", "price", "shares_after", "security_title", "aff10b5one", "acquired_disposed", "direct_indirect")}})
+                        "shares", "price", "shares_after", "security_title", "aff10b5one", "acquired_disposed", "direct_indirect",
+                        *(_ROLE if _has_role(r) else ()))}})
                 todo = left
             if free and not todo and total == sum(old["shares"] for old in before.values()):
                 gone.update(free)
@@ -1044,6 +1060,8 @@ def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date,
                     i = len(lines)
                     at.setdefault(numbers(r), []).append(i)
                     lines.append((day, r))
+                elif _has_role(r) and not _has_role(lines[i][1]):
+                    lines[i] = (day, {**lines[i][1], **{k: r.get(k) for k in ("owner_cik", "owner_name", "owners", *_ROLE)}})
                 mine.append(i)
     return [line for i, line in enumerate(lines) if i not in gone]
 

@@ -68,6 +68,25 @@ def test_a_corrected_filing_is_no_second_purchase(buys, fixed, usd):
     assert buys(_tx(), fix, asked=["AAA.A"]) == {"AAA.A": (usd, 1, 0)}
 
 
+def test_a_purchase_two_owners_told_counts_when_the_first_ticks_no_role(buys):
+    """GROW, 6 Nov 2026: of two joint owners the first to file ticks no role, the other is the 10 % owner."""
+    group = _tx(accession="b", owner_cik="2", owner_name="Owner 2", is_officer=False, is_ten_pct=True, filed=date(2026, 12, 9))
+    assert buys(_tx(is_officer=False), group) == {"AAA.A": (300_000.0, 1, 0), "AAA.B": (300_000.0, 1, 0)}
+    assert buys(_tx(is_officer=False)) == {}
+
+
+def test_a_correction_can_tick_the_role(buys):
+    fix = _tx(accession="b", form="4/A", filed=date(2026, 12, 9), price=11.0)
+    assert buys(_tx(is_officer=False), fix) == {"AAA.A": (330_000.0, 1, 0), "AAA.B": (330_000.0, 1, 0)}
+    assert buys(_tx(), {**fix, "is_officer": False}, asked=["AAA.A"]) == {"AAA.A": (330_000.0, 1, 0)}
+
+
+@pytest.mark.parametrize("ticker, title", [("AAA-PA", "Depositary Shares, Series A"), ("AAAW", "Warrants")])
+def test_a_line_of_the_companys_warrant_or_preferred_share_is_no_buy_of_its_shares(buys, ticker, title):
+    lines = _tx(ticker, security_title=title), _tx("AAA.B", accession="b", shares=1_000.0)
+    assert buys(*lines, asked=["AAA.A"]) == {"AAA.A": (10_000.0, 1, 0)}
+
+
 def test_unread_companies_still_show_the_tickers_own_buys_once(buys, monkeypatch):
     buys(_tx(), _tx(accession="b", form="4/A", filed=date(2026, 12, 9), price=11.0))
     monkeypatch.setattr(read, "identity", lambda tickers=None: 1 / 0)
