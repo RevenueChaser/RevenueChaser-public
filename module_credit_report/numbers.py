@@ -33,8 +33,8 @@ def parse(token: str) -> float:
 
 
 #: unit -> (fewest decimals, prefix, suffix) of the shown number (#2412)
-SHOW = {"bp": (0, "", " bp"), "pct": (2, "", "%"), "usd_bn": (2, "$", "B"), "usd_mn": (0, "$", "M"),
-        "thousand": (0, "", "K"), "index": (0, "", ""), "ratio": (2, "", ""), "count": (0, "", "")}
+SHOW = {"bp": (0, "", " bp"), "pct": (2, "", "%"), "usd_tn": (2, "$", "T"), "usd_bn": (2, "$", "B"),
+        "usd_mn": (0, "$", "M"), "thousand": (0, "", "K"), "index": (0, "", ""), "ratio": (2, "", ""), "count": (0, "", "")}
 
 
 def show(value: float, unit: str, printed: str) -> str:

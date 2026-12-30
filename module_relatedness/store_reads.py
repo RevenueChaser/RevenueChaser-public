@@ -26,7 +26,7 @@ A reader that the boards' filters call keeps its caller's lenience: ``core.unive
 contract (:func:`pinned_run_id`, which also raises on a missing file or table, #2433), because the guards that
 refuse to rebuild or prune the current run must not read a failure as "no current run".
 
-The nine tables (``core/rawstore.py`` owns their columns, ``docs/data_architecture.md`` the contract). It was
+The ten tables (``core/rawstore.py`` owns their columns, ``docs/data_architecture.md`` the contract). It was
 eleven until #1520: ``relatedness_profiles`` and ``relatedness_attributes`` were the board's own profile writer's,
 and the profile is the SEC reading service's answer now (#894 step 3b), read where it is and copied nowhere.
 
@@ -40,6 +40,7 @@ and the profile is the SEC reading service's answer now (#894 step 3b), read whe
 - ``relatedness_theme_etfs`` the ETFs a theme overlaps, ``rank`` ordered (Sector Rotation reads them).
 - ``ticker_themes`` the *cut over* run, materialised one row per ``(ticker, level)``: what the other boards read.
 - ``llm_cache`` the shared model-answer cache, which this store happens to hold.
+- ``relatedness_record`` every company's peers of each recorded run, append-only (#3019, ``record.py``).
 
 A run's rows carry no ``run_id`` column: a theme id is either the run id itself or ``<run_id>:<...>``, so every
 read of "the rows of this run" is the prefix filter :func:`run_rows` writes once.
@@ -51,7 +52,7 @@ from revenuechaser.core import rawstore
 #: The board's DuckDB file, as ``rawstore`` names it.
 DB = "relatedness"
 
-#: The nine table names. Every reader here, every writer in the board and every caller outside it takes them
+#: The ten table names. Every reader here, every writer in the board and every caller outside it takes them
 #: from this module, so a rename is a change to one file (the point of #217).
 EMBEDDINGS = "relatedness_embeddings"
 SCORES = "relatedness_scores"
@@ -62,6 +63,7 @@ THEME_MEMBERS = "relatedness_theme_members"
 THEME_ETFS = "relatedness_theme_etfs"
 TICKER_THEMES = "ticker_themes"
 LLM_CACHE = "llm_cache"
+RECORD = "relatedness_record"
 
 #: The three levels of a theme run, coarsest first. ``ticker_themes`` holds one row per level per ticker.
 LEVELS = ("coarse", "medium", "fine")
@@ -260,3 +262,9 @@ def ticker_theme_row_count(run_id: str) -> int:
 def llm_cache_rows_for_model(model: str) -> int:
     """How many cached answers the store holds for ``model``: the provider comparison's before/after count."""
     return _count(f"SELECT count(*) AS n FROM {LLM_CACHE} WHERE model = ?", [model])
+
+
+# ── relatedness_record ────────────────────────────────────────────────────────────────────────────────────────────
+def newest_record() -> list[dict]:
+    """``ticker, peers`` (JSON), ``recorded_at`` of the newest recorded run: what the next run is compared with."""
+    return _query(f"SELECT ticker, peers, recorded_at FROM {RECORD} WHERE recorded_at = (SELECT max(recorded_at) FROM {RECORD})")
