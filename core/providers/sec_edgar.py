@@ -615,7 +615,11 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    83,699 m, none before).
 #    With them the rules of ``facts.py`` for costs, balances and a year's own day (#3186, #2978, #3141), for money under
 #    hyperinflation accounting (#2974), and the years under an accounting standard the company left (#3141).
-EXTRACT_VERSION = 22
+# 23: depreciation on one line. The quarters stay on the tag of the year where that covers the newest one too
+#    (``_the_years_tag``, #3337; Entergy's 60 quarters to 2023 are back), a quarter whose only line leaves the
+#    amortization out is unknown beside wider ones (``facts._drop_narrow_quarters``, #3339; IDACORP, June 2026), and a
+#    year takes its quarters' wider line also where a later report restated that (``facts._widen_year_da``, #3344).
+EXTRACT_VERSION = 23
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
@@ -1607,8 +1611,9 @@ def _quarterly_facts(facts: dict, concepts: list[str], unit: str,
     # year, and a quarterly pick of another component would mix two quantities in one TTM. Without a total on the
     # quarters the Rule of 40 reads the fiscal year.
     concepts = [c for c in concepts if c not in _ADD_ONLY_LARGEST]
-    all_series = [s_ for s_ in (_one(c) for c in concepts if c not in _QUARTERLY_LAST_RESORT) if s_] or [
-        s_ for s_ in (_one(c) for c in concepts if c in _QUARTERLY_LAST_RESORT) if s_]
+    tagged = {c: s_ for c in concepts if c not in _QUARTERLY_LAST_RESORT and (s_ := _one(c))} or {
+        c: s_ for c in concepts if c in _QUARTERLY_LAST_RESORT and (s_ := _one(c))}
+    all_series = list(tagged.values())
     for only_reported in (True, False):
         for series in all_series:
             core = _core(series, only_reported)
@@ -1618,7 +1623,33 @@ def _quarterly_facts(facts: dict, concepts: list[str], unit: str,
                 best, best_key = series, (max(core), len(core))
         if best:
             break
-    return _backfill_quarters(best, all_series) if best else best
+    return _backfill_quarters(_the_years_tag(facts, best, tagged, unit), all_series) if best else best
+
+
+def _the_years_tag(facts: dict, best: dict[str, tuple[float, str]], tagged: dict[str, dict[str, tuple[float, str]]],
+                   unit: str) -> dict[str, tuple[float, str]]:
+    """The quarterly pick (``best``), or the series of the tag the years are read from (``_annual_facts``) where that
+    is the longer one, holds the pick's newest quarter too and its four quarters add up to the year while the pick's
+    four do not. A pick without four quarters in that year is not contradicted and stays (#158: reported before derived).
+
+    #3337: Entergy files its depreciation as years and years to date under one tag, and a narrower line, also for the
+    single quarter, under another. The newest reported quarter is the narrow one's from June to September, so it took
+    the whole series and 60 quarters went; after a first quarter, which both report, the long one had it again."""
+    newest = max(best)
+    longer = [c for c, series in tagged.items() if len(series) > len(best) and newest in series]
+    if not longer:
+        return best
+    years = {c: found for c in tagged if c not in _ADD_ONLY_CONCEPTS and (found := _annual_facts(facts, [c], unit))}
+    tag = max(years, key=lambda c: (max(years[c]), len(years[c])), default=None)
+    if tag not in longer:
+        return best
+    year = years[tag][max(years[tag])]
+    start = year.info["start"]
+
+    def adds_up(series) -> bool | None:
+        four = [fact[0] for end, fact in series.items() if start and start < end <= year[1]]
+        return abs(sum(four) - year[0]) <= _FOUR_QUARTERS_TOL * abs(year[0]) if len(four) == 4 else None
+    return tagged[tag] if adds_up(tagged[tag]) and adds_up(best) is False else best
 
 
 def _backfill_quarters(primary: dict[str, tuple[float, str]],

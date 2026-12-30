@@ -1165,7 +1165,8 @@ class _Index:
     instant), and per ``(concept, end)`` the newest of any span ending that day. A quarter, its fiscal year and the
     balance sheet can all end on one day, so a lookup asks for its own span first (the Opus review's N5). Per
     ``(concept, start, end, unit)`` also the oldest ``(filed, accn, value)``: the first-reported value (#277 A2).
-    ``basis``: ``(accn, end, value)`` to the ``basis`` ``_in_usd`` gave the fact (#2840). ``owed``: ``_most_owed``."""
+    ``basis``: ``(accn, end, value)`` to the ``basis`` ``_in_usd`` gave the fact (#2840). ``owed``: ``_most_owed``.
+    ``da_in_reports``: what each annual report gave a D&A line (``DA_LINES``) on a span, in USD (#3344)."""
 
     def __init__(self, facts: dict):
         self.form: dict[str, str] = {}
@@ -1174,6 +1175,8 @@ class _Index:
         self.usd_at_span: dict[tuple[str, str, str], float] = {}
         self.first_at_span: dict[tuple[str, str, str, str], tuple[str, str, float]] = {}
         self.basis: dict[tuple, str] = {}
+        self.da_in_reports: dict[tuple[str, str, str], dict[str, float]] = {}
+        da_tags = {c for line in DA_LINES for c in line}
         self.owed = _most_owed(facts)
         computed = facts.get("computed_quarters") or ()      # #3120: no filing gave these, so none is a first report
         for taxonomy in (facts.get("facts") or {}).values():
@@ -1194,6 +1197,8 @@ class _Index:
                         if isinstance(val, (int, float)) and (filed, accn) < self.first_at_span.get(
                                 span + (unit,), ("~", "~", 0.0))[:2] and (concept, accn, *span[1:], val) not in computed:
                             self.first_at_span[span + (unit,)] = (filed, accn, float(val))
+                        if concept in da_tags and unit == "USD" and f.get("form") in _ANNUAL_FORMS and isinstance(val, (int, float)):
+                            self.da_in_reports.setdefault(span, {})[accn] = float(val)
                         held = self.at_span.get(span, ("", ""))
                         # The USD copy of a converted fact (``_in_usd``) carries the same filing as its original
                         # unit, which comes first: it still gives the span its USD value (#2434).
@@ -1351,7 +1356,7 @@ def _depreciation(out: dict[str, dict], index: _Index) -> dict | None:
     if dep and not amort and dep["value"] >= 0:
         end = dep["period_end"].isoformat()
         held = [r for c in INTANGIBLE_BALANCES if (r := _tagged(index, c, end)) and r["value"]]
-        return None if held else {**dep, "field": "depreciation"}
+        return None if held else {**dep, "field": "depreciation", "alone": True}      # for ``_drop_narrow_quarters``
     if (not dep or not amort or dep["value"] < 0 or amort["value"] < 0
             or (dep["period_start"], dep["period_end"]) != (amort["period_start"], amort["period_end"])):
         return None
@@ -1370,13 +1375,17 @@ DA_LINES = (("DepreciationDepletionAndAmortization",), ("DepreciationAmortizatio
 DA_TOLERANCE = 0.02
 
 
-def _da_on_span(index: _Index, concepts: tuple[str, ...], start: str, end: str) -> tuple[float, tuple[str, str]] | None:
-    """A D&A line an annual report tags on ``start``-``end``: ``(value, newest (filed, accn))``, a two-tag line only
-    when both are tagged on that span and neither is negative (never a sum the filer did not tag); None otherwise."""
+def _da_on_span(index: _Index, concepts: tuple[str, ...], start: str,
+                end: str) -> tuple[float, tuple[str, str], set[float]] | None:
+    """A D&A line an annual report tags on ``start``-``end``: ``(value, newest (filed, accn), every value an annual
+    report gave it)``, a two-tag line only when both are tagged on that span and neither is negative (never a sum the
+    filer did not tag); None otherwise."""
     parts = [(index.usd_at_span.get((c, start, end)), index.at_span.get((c, start, end))) for c in concepts]
     if any(v is None or p is None or v < 0 or index.form.get(p[1]) not in _ANNUAL_FORMS for v, p in parts):
         return None
-    return sum(v for v, _ in parts), max(p for _, p in parts)
+    value, given = sum(v for v, _ in parts), [index.da_in_reports.get((c, start, end), {}) for c in concepts]
+    return value, max(p for _, p in parts), {value} | {
+        sum(g[accn] for g in given) for accn in given[0] if all(g.get(accn, -1) >= 0 for g in given)}
 
 
 def _widen_year_da(rows: list[dict], index: _Index) -> None:
@@ -1384,6 +1393,10 @@ def _widen_year_da(rows: list[dict], index: _Index) -> None:
     than ``DA_TOLERANCE`` above it takes the wider line its annual report tags on the year's own span, when that line
     is within ``DA_TOLERANCE`` of the four quarters. Never lower (the line must be larger), never without four
     quarters, never a line the quarters do not add up to (LFUS: wide quarters, no such line on the 10-K, untouched).
+    The line is held against the quarters in every value an annual report gave it, and served in its newest: a last
+    quarter nobody files is the year less nine months as they stood before a restatement, so Salesforce's four of the
+    year to January 2018 add up to the 752.6 m of the first report and not to the 784 m of the next (#3344). The
+    quarters count as they were first reported too (Better Home & Finance 2025).
     shortcut: "the quarters use that line" is read as "the four quarters add up to it", not by each quarter's tag;
     one year in the research differs (XAIR, lifted 3.1 -> 3.25 m against quarters of 3.2 m)."""
     quarters = [r for r in rows if r["field"] == "depreciation" and r["period_type"] == QUARTERLY]
@@ -1391,22 +1404,53 @@ def _widen_year_da(rows: list[dict], index: _Index) -> None:
         start, end = year.get("period_start"), year.get("period_end")
         if start is None or end is None:
             continue
-        held = {q["period_end"]: q["value"] for q in quarters if start < q["period_end"] <= end}
-        total = sum(held.values())
+        held = {q["period_end"]: q for q in quarters if start < q["period_end"] <= end}
+        total = sum(q["value"] for q in held.values())
         if len(held) != 4 or total <= 0 or total <= year["value"] * (1 + DA_TOLERANCE):
             continue
+        first_total = sum(q["value"] if q.get("first_value") is None else q["first_value"] for q in held.values())
+
+        def off(value: float) -> float:
+            return min(abs(value / t - 1) for t in (total, first_total) if t > 0)
         # Only a line filed with the served year or later: a restated year is never lifted back to an older 10-K's
         # line (Fable review of PR 2232, F4).
         wider = [(c, *hit) for c in DA_LINES if (hit := _da_on_span(index, c, start.isoformat(), end.isoformat()))
-                 and hit[0] > year["value"] and abs(hit[0] / total - 1) <= DA_TOLERANCE
+                 and hit[0] > year["value"] and min(map(off, hit[2])) <= DA_TOLERANCE
                  and (year.get("filed") is None or _day(hit[1][0]) >= year["filed"])]
         if not wider:
             continue
-        concepts, value, p = min(wider, key=lambda w: abs(w[1] / total - 1))
+        # A line that fits as it stands today goes before one that fits only as an older report gave it.
+        concepts, value, p, _ = min(wider, key=lambda w: now if (now := abs(w[1] / total - 1)) <= DA_TOLERANCE
+                                    else 1 + min(map(off, w[3])))
         first = {"first_value": None, "first_accn": None, "first_filed": None}
         if len(concepts) == 1:
             first.update(_first(index, concepts, "USD", start.isoformat(), end.isoformat(), p))
         year.update(value=value, accn=p[1], filed=_day(p[0]), form=index.form.get(p[1]), derived=False, **first)
+
+
+def _drop_narrow_quarters(rows: list[dict]) -> list[dict]:
+    """``rows`` without a quarter's ``depreciation`` that is the ``Depreciation`` line alone (``_depreciation``) where
+    neither the company's year nor a quarter beside it is on that line (#3339): unknown is right there. IDACORP names
+    its whole D&A for six months only, and with the first quarter's report missing April to June 2026 was served as
+    66.3 m of depreciation beside quarters that hold the amortization too. A company that never has a wider line keeps
+    ``Depreciation`` (#271), and so does one whose wider line is no more than ``DA_TOLERANCE`` above it."""
+    alone = [r for r in rows if r.pop("alone", False) and r["period_type"] == QUARTERLY]
+    if not alone:
+        return rows
+    narrow = {(r["period_type"], r["period_end"]): r["value"] for r in rows if r["field"] == "depreciation_tangible"}
+    served = [r for r in rows if r["field"] == "depreciation" and r["period_type"] in (ANNUAL, QUARTERLY)]
+    low, high = sec_edgar._QUARTER_DAYS
+
+    def beside(r: dict, quarter: dict) -> bool:
+        if r["period_type"] == ANNUAL:
+            return r["period_start"] is not None and r["period_start"] < quarter["period_end"] <= r["period_end"]
+        return low <= abs((r["period_end"] - quarter["period_end"]).days) <= high
+
+    def on_that_line(r: dict) -> bool:
+        line = narrow.get((r["period_type"], r["period_end"]))
+        return line is not None and r["value"] <= line * (1 + DA_TOLERANCE)
+    out = {id(q) for q in alone if (near := [r for r in served if beside(r, q)]) and not any(map(on_that_line, near))}
+    return [r for r in rows if id(r) not in out]
 
 
 def _drop_property_income(rows: list[dict], index: _Index) -> list[dict]:
@@ -2050,6 +2094,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None, sic: str | None = N
         elif r["field"] == "total_debt" and own["fallback"] and not (r["fallback"] or r["withheld"]) and r["value"] > own["value"]:
             own.update(r)               # as ``_year_end_debt`` does with a yearly sheet of the same day (KalVista 2025)
     _widen_year_da(rows, index)
+    rows = _drop_narrow_quarters(rows)
     in_usd = not ifrs and reporting_currency(as_filed) is None
     rows = _year_end_debt(rows, index.owed, as_filed if in_usd else None)
     rows += _ytd_rows(quarterly, index, counts)
