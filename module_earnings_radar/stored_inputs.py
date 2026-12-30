@@ -219,7 +219,7 @@ def _awaited_results(rows, filed: dict, today: date, dropped=frozenset()) -> dic
             if filed.get((cik, day), ("", ""))[1] in US_FORMS and not any(c == cik and abs(f - reported) <= near for c, f in told):
                 return False
             awaited = waits[cik, day][0]
-            papers = [f for f, periods in files[cik].items() if any(p is None or abs(p - awaited) <= span for p in periods)]
+            papers = [f for f, periods in files[cik].items() if any(p is None or abs(p - awaited) <= timedelta(days=45) for p in periods)]   # half a quarter
             paper = min(papers, key=lambda f: (abs(f - reported), -f.toordinal()), default=None)
             return paper is not None and abs(paper - reported) <= (span if gone or day - reported > span else near) and (gone or paper < day)
         years, papers = foreign.get((cik, False), ()), foreign.get((cik, True), ())

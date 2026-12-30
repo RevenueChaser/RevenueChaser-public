@@ -224,6 +224,7 @@ def test_a_late_10q_of_the_quarter_before_does_not_stand_by_a_result_of_the_awai
         return [d for d, _ in ask([_row(passed, period=PERIOD)], days=(out, passed, TODAY), filed=[("10-Q", out, date(2026, 6, 30)), *filed], reported=[_result(out)])]
     assert day() == [passed]
     assert day(("8-K", out, None)) == [out], "an 8-K with results came that day too"
+    assert day(("10-Q", out, date(2026, 9, 12))) == [out], "a quarter of 12 weeks that the calendar names by the month's end"
 
 
 def test_an_old_label_on_the_next_report_closes_nothing(ask):
