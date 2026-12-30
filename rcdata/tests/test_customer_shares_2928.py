@@ -58,6 +58,16 @@ def test_a_label_takes_the_name_the_second_source_gives():
     assert _got([_said("Acme", 20)], [_tag("Customer A", 0.2)]) == [("Acme", 0.2, "text and tag")]
 
 
+@pytest.mark.parametrize("party, one", [
+    ("Acme Inc. and its affiliated entities", True), ("Acme (and its subsidiaries)", True),
+    ("Acme and its subsidiaries and affiliates", True), ("unnamed 1 and its subsidiaries", True),
+    ("Acme (and its subsidiaries) and Bolt (and its subsidiaries)", False), ("top five customers and their affiliates", False)])
+def test_a_customer_with_its_own_companies_is_one_and_two_customers_with_theirs_are_not_3359(party, one):
+    """TRIP: Booking and Expedia are 21% together, and the 21% was kept as one customer's."""
+    got = _got([_said(party, 21, party_is="several together")], [_tag("Acme" if "Acme" in party else "Customer A", 0.21)])
+    assert bool(got) is one
+
+
 @pytest.mark.parametrize("change", [
     {"of": "receivables"}, {"of": "part of revenue"}, {"party_is": "several together"}, {"party_is": "kind or channel"},
     {"period": "part of a year"}, {"year": 2024}, {"quote": "No customer accounted for more than 20% of revenue."},

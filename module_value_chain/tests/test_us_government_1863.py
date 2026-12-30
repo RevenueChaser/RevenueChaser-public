@@ -54,6 +54,15 @@ def _edges(*rows, filed="2026-02-10", form="10-K"):
     return engine.filing_edges("AAA", "", filed, list(rows), form=form)
 
 
+def test_compustats_row_of_every_government_is_not_the_us_governments_3359():
+    """CLNE's 23% is of "various government bodies", most of them city transit agencies."""
+    row = _wrds("U.S. Government", 0.23)
+    assert engine.filing_edges("CLNE", "", "2026-02-10", [row], form="10-K") == []
+    (tagged,) = engine.filing_edges("CLNE", "", "2026-02-10", [row, _tagged("U.S. Government", 0.02)], form="10-K")
+    assert (tagged["source"], tagged["share_pct"]) == ("xbrl", 2.0), "the filing's own tag stands"
+    assert [e["share_pct"] for e in _edges(row)] == [23.0], "another filer's"
+
+
 def test_the_filings_own_tag_wins_over_compustat():
     (e,) = _edges(_wrds("U.S. Government", 0.9), _tagged("Government", 0.5, "aaa:U.S.GovernmentMember"),
                   _tagged("UK Government", 0.1, "aaa:UKGovernmentMember"))

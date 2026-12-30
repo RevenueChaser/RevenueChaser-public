@@ -139,7 +139,7 @@ def rank(name: str) -> int:
     return LETTERED if lettered else LABEL
 
 
-def _alike(a: str, b: str) -> bool:
+def alike(a: str, b: str) -> bool:
     """One name or label in two spellings: "ZIM" and "ZIM Integrated Shipping Services", "CMACGM" and "CMA CGM"."""
     if a.lower() == b.lower() or rank(a) != NAMED or rank(b) != NAMED:
         return a.lower() == b.lower()
@@ -179,6 +179,13 @@ _FAMILY = re.compile(r"\band (?:its|their|other)? ?(?:affiliate|subsidiar|relate
 _FIGURE = re.compile(r"\d+(?:[.,]\d+)?")
 
 
+def _one_family(party: str) -> bool:
+    """One customer with its own companies ("Amazon Inc. and its affiliated entities"); not two customers, each with theirs
+    (TRIP: "Booking (and its subsidiaries) and Expedia (and its subsidiaries)", 21% together), nor a group with theirs."""
+    m = _FAMILY.search(party)
+    return bool(m) and not no_party(party[:m.start()]) and not re.search(r"\band\b", _FAMILY.sub("", party[m.start():]))
+
+
 def _near(a: float, b: float) -> bool:
     return abs(a - b) <= NEAR
 
@@ -210,7 +217,7 @@ def _same_party(own: str, own_quote: str, name: str, quote: str) -> bool:
     a, b = (re.sub(r"\s+", "", q).lower() for q in (own_quote, quote))
     return (_one_party(own, name) or _numbered(own) == _numbered(name) or _short_for(own, name)
             or (own.lower() not in own_quote.lower()        # "General Motors and General Dynamics each ..." are two
-                and min(len(a), len(b)) >= 20 and (a in b or b in a) and rank(own) == rank(name) == NAMED and _alike(own, name)))
+                and min(len(a), len(b)) >= 20 and (a in b or b in a) and rank(own) == rank(name) == NAMED and alike(own, name)))
 
 
 def one_figure(own: dict, share: dict) -> bool:
@@ -272,8 +279,7 @@ def _stated(statements: list[dict], year_end: date | None, whole: list[dict]) ->
         if m is None:
             continue
         share, figure, year = float(m[0].replace(",", ".")) / 100, re.escape(m[0]), _year(s)
-        # "Amazon Inc. and its affiliated entities" is Amazon.
-        one = s.get("party_is") == ONE or (s.get("party_is") == "several together" and _FAMILY.search(party))
+        one = s.get("party_is") == ONE or (s.get("party_is") == "several together" and _one_family(party))
         if not one or not 0 < share <= 1 or s.get("period") == "part of a year" or no_party(party, share):
             continue
         if s.get("of") == PART:
@@ -465,7 +471,7 @@ def confirmed(statements: list[dict], tags: list[dict], vendor: list[tuple[str, 
                 continue
             if not by_name and any(p is not o and same_name(p["name"], r["name"]) for p in out if rank(p["name"]) == NAMED):
                 continue
-            if _near(o["share"], r["share"]) and (_alike(o["name"], r["name"]) if by_name
+            if _near(o["share"], r["share"]) and (alike(o["name"], r["name"]) if by_name
                                                   else all(_one_party(n, r["name"]) for n in others)):
                 others.append(r["name"])
                 o["source"] = o["source"] or f"text and {r['source']}"

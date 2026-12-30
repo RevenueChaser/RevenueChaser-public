@@ -87,6 +87,31 @@ def test_a_short_unresolved_name_is_the_longer_one_that_adds_only_a_name_word_31
         assert engine._one_per_pair(apart) == apart, pair
 
 
+def test_a_customer_of_one_share_in_two_spellings_is_one_row_3359():
+    """OSW's three cruise lines, CELH's Pepsi and nine others stood in two rows, OSW with 171 % of its revenue."""
+    def customer(name, ticker, share, source, **kw):
+        return _edge(name, **{"dst_ticker": ticker, "relation": "customer", "share_pct": share, "source": source, **kw})
+
+    for name, full, ticker, filed in (
+            ("Pepsi", "Pepsico Inc", "PEP", 43.2), ("GM", "General Motors Co", "GM", 43.2), ("Lowes", "Lowe's Cos Inc", "LOW", 43.2),
+            ("Wal-Mart Stores, Inc.", "Walmart Inc", "WMT", 42.96), ("Norwegian Cruise Lines", "Norwegian Cruise Line Holdings Ltd", "NCLH", 43.2)):
+        said, tag = customer(name, "", 43.2, "profile"), customer(full, ticker, filed, "xbrl")
+        compustat = {**tag, "source": "compustat"}
+        for order in (list, lambda edges: edges[::-1]):
+            assert engine._one_per_pair(order([said, tag])) == [tag], "the filing's tag stays"
+            assert engine._one_per_pair(order([said, compustat])) == [{**said, "dst_ticker": ticker}], "the confirmed share, with the ticker"
+
+    pepsi, full = customer("Pepsi", "", 43.2, "profile"), customer("Pepsico Inc", "PEP", 43.2, "compustat")
+    for other in ({**full, "share_pct": 42.0}, {**full, "share_pct": None}, {**full, "source": "profile"},
+                  {**full, "relation": "supplier"}, {**full, "src": "AMD"}, customer("The Home Depot", "HD", 43.2, "xbrl")):
+        assert engine._one_per_pair([pepsi, other]) == [pepsi, other], other
+    label = customer("Customer A", "", 43.2, "profile")
+    assert engine._one_per_pair([label, full]) == [label, full], "a label is counted, not named"
+    two = [customer("American Airlines Group", "AAL", 9.0, "compustat"), customer("American Eagle", "AEO", 9.0, "compustat"),
+           customer("American Regional", "", 9.0, "profile")]
+    assert engine._one_per_pair(two) == two, "two candidates decide nothing"
+
+
 def test_a_supplier_share_stored_before_b13_does_not_win_a_pair():
     stale, clean = _edge("TSMC", share_pct=30.0), _edge("Taiwan Semiconductor", source="profile")
     assert engine._one_per_pair([clean, stale]) == [clean]
