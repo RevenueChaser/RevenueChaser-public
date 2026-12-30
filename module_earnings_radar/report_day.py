@@ -1,7 +1,6 @@
 """Which day a card's report has once the calendar's day has come (#2990). The one place that decides it.
 
-The calendar can name a day the company did not report on. The report's own signs decide then: the day of its stored result
-(for a company that files 10-Qs only one with a filing near it, #3330), else the time at
+The calendar can name a day the company did not report on. The report's own signs decide then: the day of its stored result, else the time at
 which EDGAR accepted the 8-K with results (item 2.02), else the day its 10-Q or 10-K was filed. An 8-K before the calendar's day moves nothing, because
 it can be an early estimate (avo, 24 Dec 2026, #2830; ``stored_inputs.reports_already_filed`` reads the 10-Q for that side).
 Pure: ``stored_inputs.report_evidence`` reads the store.
@@ -30,7 +29,6 @@ class Evidence(NamedTuple):
     results: tuple[date, ...] = ()            # the days of its stored results
     listed: date | None = None                # the day up to which its list of filings is complete
     later: tuple[date, str | None] | None = None    # the day and session a second calendar names
-    unfiled: tuple[date, ...] = ()            # the days of stored results that no filing of the company stands by
 
 
 class Decided(NamedTuple):
@@ -97,8 +95,7 @@ def decide(day: date, session: str | None, seen: Evidence, today: date, source: 
         return Decided(own[0], None, OUT, f"{named} The {own[1]} was filed on {own[0]}, and no 8-K with results is stored.", own[2])
     if not seen.accepted or seen.periodic or seen.listed is None or seen.listed <= after:
         return None
-    result = "no result with a filing near it" if any(r >= day for r in seen.unfiled) else "no result"
-    none = f"{named} No 8-K with results, no 10-Q or 10-K and {result} is stored since, so nothing says that this report is out."
+    none = f"{named} No 8-K with results, no 10-Q or 10-K and no result is stored since, so nothing says that this report is out."
     if seen.later and today <= seen.later[0] <= day + timedelta(days=SAME_REPORT_DAYS):
         return Decided(*seen.later, COMING, f"{none} The second calendar names {seen.later[0]}.")
     return Decided(day, session, UNCONFIRMED, none)

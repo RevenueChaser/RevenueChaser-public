@@ -182,9 +182,9 @@ QUARTER = ("10-Q", date(2026, 10, 23), date(2026, 6, 30))           # the last o
 RESULT_IPST, DAY_IPST = date(2026, 11, 30), date(2026, 12, 21)
 UNFILED = {
     "no filing stands near the result": (DAY_IPST, {"filed": [QUARTER]}, "unconfirmed", "no result is stored since"),
-    "the result is of the calendar's own day": (RESULT_IPST, {"filed": [QUARTER]}, "unconfirmed", "no result with a filing near it is stored since"),
+    "the calendar speaks for the result, and the 10-Q came two weeks later": (
+        RESULT_IPST, {"filed": [QUARTER, ("10-Q", date(2026, 12, 15), date(2026, 9, 30))], "awaited": date(2026, 9, 30)}, "", ""),
     "the 10-Q came eight days after the result": (DAY_IPST, {"filed": [QUARTER, ("10-Q", date(2026, 12, 8), date(2026, 9, 30))]}, "", ""),
-    "the list of filings ends too soon to say": (RESULT_IPST, {"filed": [QUARTER], "listed": date(2026, 12, 8)}, "", ""),
     "a foreign company": (DAY_IPST, {"filed": [("6-K", date(2026, 10, 23), None)]}, "", ""),
 }
 

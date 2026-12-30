@@ -396,8 +396,10 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
     ``report_day.decide`` (#2990). ``later`` holds the day and session a second calendar names, by the same key. A company one of
     whose 8-Ks has no stored time is absent, and a failed read finds nobody: the calendar's day stands then.
 
-    A stored result without a filing near it (``results.mark_unfiled``, up to where the company's list is complete) is no sign of a
-    report, because its day can be a forecast that nothing corrected (IPST, #3330)."""
+    A stored result more than ``OWN_REPORT_DAYS`` before the calendar's day is no sign of its report where no filing stands near it
+    (``results.mark_unfiled``, up to where the company's list is complete): its day can be a forecast that nothing corrected
+    (IPST, #3330). A nearer one is, because the calendar speaks for it: a release can come without an 8-K for results, weeks
+    before the 10-Q."""
     from .shown import OWN_REPORT_DAYS
     past = {(str(r["cik"]), day): r for r in rows if r.get("cik") and (day := _as_date(r["report_date"])) <= today}
     if not past:
@@ -423,8 +425,8 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
         reported = {cik: [_as_date(r["report_date"]) for r in own]
                     for cik, own in _believable_results(ciks, first - timedelta(days=report_day.SAME_REPORT_DAYS)).items()}
         filed = _filings_near_reports(reported.keys() & listed.keys(), first - timedelta(days=US_FILER_DAYS))
-        bare = {cik: tuple(q["report_date"] for q in stored_results.mark_unfiled(
-            [{"report_date": d} for d in reported[cik]], days, min(listed[cik], today)) if q.get("unfiled")) for cik, days in filed.items()}
+        bare = {cik: {q["report_date"] for q in stored_results.mark_unfiled(
+            [{"report_date": d} for d in reported[cik]], days, min(listed[cik], today)) if q.get("unfiled")} for cik, days in filed.items()}
         out = {}
         for (cik, day), row in past.items():
             if None in accepted.get(cik, ()):
@@ -435,8 +437,9 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
                         else (day - period).days <= SAME_PERIOD_DAYS and (filing - day).days <= OWN_REPORT_DAYS)]
             times = sorted(a.replace(tzinfo=timezone.utc).astimezone(NY) for a in accepted.get(cik, ()))
             out[cik, day] = report_day.Evidence(tuple(a for a in times if a.date() <= today), tuple(own),
-                                                tuple(d for d in reported.get(cik, ()) if d <= today and d not in bare.get(cik, ())),
-                                                listed.get(cik), later.get((cik, day)), bare.get(cik, ()))
+                                                tuple(d for d in reported.get(cik, ()) if d <= today and (
+                                                    d not in bare.get(cik, ()) or d >= day - timedelta(days=OWN_REPORT_DAYS))),
+                                                listed.get(cik), later.get((cik, day)))
     except Exception as exc:  # noqa: BLE001 - the calendar's own day stands then
         _note_once("the signs of a report", exc)
         return {}
