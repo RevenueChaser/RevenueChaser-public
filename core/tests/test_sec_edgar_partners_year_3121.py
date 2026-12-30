@@ -47,10 +47,12 @@ def test_the_partners_year_does_not_stand_beside_a_small_correction_of_the_nine_
     assert _served(Revenues=[*QUARTERS, NINE, YEAR_10K, _f(YEAR, 24.0, "2026-03-25", "8-K", "FY"), corrected])[3] > 100
 
 
-def test_no_gross_profit_from_a_recast_revenue_and_the_cost_of_before():
+@pytest.mark.parametrize("again", [[], ["2017-03-10"]])
+def test_no_gross_profit_from_a_recast_revenue_and_the_cost_of_before(again):
     """Freeport-McMoRan's 2014, in millions: its 8-K of November 2016 leaves a sold business out of each quarter's
     revenue and out of the year's cost, and gives no quarter's cost. The year's cost gives way to the 10-K's, so the
-    last quarter's stands on the old basis (19,504 less 12,203): beside a revenue of 4,869 that is no gross profit."""
+    last quarter's stands on the old basis (19,504 less 12,203): beside a revenue of 4,869 that is no gross profit.
+    A second 8-K that repeats the year's cost (made up) does not move the day of the recast."""
     spans = [("2014-01-01", "2014-03-31"), ("2014-04-01", "2014-06-30"), ("2014-07-01", "2014-09-30"),
              ("2014-10-01", "2014-12-31")]
     year, nine = ("2014-01-01", "2014-12-31"), ("2014-01-01", "2014-09-30")
@@ -62,7 +64,7 @@ def test_no_gross_profit_from_a_recast_revenue_and_the_cost_of_before():
                _f(year, 20001.0, *recast)]
     cost = [*(_f(s, v, day) for s, v, day in zip(spans, (3703.0, 4095.0, 4405.0), filed)),
             _f(nine, 12203.0, "2014-11-07", fp="Q3"), _f(year, 19504.0, "2015-02-27", "10-K", "FY"),
-            _f(year, 18494.0, *recast)]
+            _f(year, 18494.0, *recast), *(_f(year, 18494.0, day, "8-K", "FY") for day in again)]
     tags = {"SalesRevenueNet": revenue, "CostOfGoodsSold": cost}
     assert _served(**tags) == [4679.0, 5136.0, 5317.0, 4869.0]
     assert _served("cost_of_revenue", **tags) == [3703.0, 4095.0, 4405.0, 7301.0]
