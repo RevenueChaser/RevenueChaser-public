@@ -122,6 +122,7 @@ ROUTES: tuple[Route, ...] = (
         "/api/settings/fetch-extras",
         "/api/settings/files",
         "/api/settings/control",
+        "/api/source-test",      # #3290: Settings, Data sources; counts only
         # The need catalog as JSON. An ask of one need is not opened: the dashboard counts it in the request log.
         "/needs",
         "/api/build/queue",

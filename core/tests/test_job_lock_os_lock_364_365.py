@@ -366,3 +366,25 @@ def test_a_lock_file_that_vanishes_before_the_try_is_no_holder(tmp_path, monkeyp
     monkeypatch.setattr(job_lock.os, "open", gone)
     assert job_lock.holders(tmp_path) == []
 
+
+
+# ── a check that runs boxed in, with the store mounted read-only (#3290) ──────
+
+def test_a_read_only_mount_still_tells_a_held_lock_from_a_free_one(rawstore_tmp_db, monkeypatch):
+    path = job_lock._lock_path("universe")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("4242 tok 1")
+    real_open = os.open
+
+    def read_only_mount(file, flags, *args, **kwargs):
+        if flags & (os.O_RDWR | os.O_WRONLY):
+            raise OSError(errno.EROFS, "Read-only file system", str(file))
+        return real_open(file, flags, *args, **kwargs)
+
+    fd = _hold_as_a_holder_does(path)
+    monkeypatch.setattr(job_lock.os, "open", read_only_mount)
+    try:
+        assert job_lock.holders() == [("universe", 4242)]
+    finally:
+        _release(fd)
+    assert job_lock.holders() == [], "nobody holds it: a read-only mount is not a holder"

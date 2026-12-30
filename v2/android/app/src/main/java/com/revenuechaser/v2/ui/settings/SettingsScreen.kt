@@ -60,6 +60,8 @@ data class SettingsSection(val id: String, val label: String, val group: String,
 val SETTINGS_SECTIONS = listOf(
     SettingsSection("database", "Database", "Data",
         "ticker lookup name served files tables rows data flow storage need catalog routes board inputs serving builds example rows board files"),
+    SettingsSection("sources", "Data sources", "Data",
+        "source test provider compare agree differ eps estimates reported earnings calendar float prices fundamentals index etf holdings volatility option chain exchange rates"),
     SettingsSection("health", "Fetch/Health", "Data",
         "jobs fetch build schedule timers health providers universe tier fill backfill calendar automations stock filter ibkr gateway log in coverage open problems last runs recount folders"),
     SettingsSection("logs", "Logs", "Data", "logs requests job runs counters server output"),
@@ -308,6 +310,7 @@ fun SettingsScreen(
     when (section) {
         null -> SectionList { section = it }
         "database" -> DatabaseSection(vm, nowMs)
+        "sources" -> SourceTestSection(vm)
         "health" -> FetchSection(vm, nowMs)
         "logs" -> LogsSection(vm)
         "llm" -> LlmSection(vm, onLeave = { section = null })
