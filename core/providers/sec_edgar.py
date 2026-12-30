@@ -1337,9 +1337,13 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
             if "was" not in a:      # a corrected quarter is on the later basis itself (Baxter's first quarter of 2018)
                 as_long, as_short = _since_both(filed_as(b), filed_as(a))
                 one_basis = _difference(as_long, as_short)
-                if not (any(form.endswith("/A") for _, _, form in as_long + as_short)
-                        or _restatement(as_long) and _restatement(as_short)):
-                    other = _in_force(as_long, as_short)        # the choice ``_add_up`` has where this one stays
+                new_long, new_short = _restatement(as_long), _restatement(as_short)
+                # The choice ``_add_up`` has beside this quarter. DowDuPont's cost of 2017 was corrected once before the
+                # restatement that split the company, and its gross profit of the last quarter is of between the two.
+                if one_basis:
+                    other = new_long[1] if new_long else as_long[-1][1], new_short[1] if new_short else as_short[-1][1]
+                elif not (new_long and new_short or any(form.endswith("/A") for _, _, form in as_long + as_short)):
+                    other = _in_force(as_long, as_short)
             if one_basis and misplaced(one_basis, b, a):
                 if found is not None:
                     found.add((b["accn"], b["end"]))
@@ -1370,7 +1374,7 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
                     "end": b["end"], "val": one_basis[0] - one_basis[1] if one_basis else b["val"] - a["val"],
                     "filed": later["filed"], "accn": later["accn"], "derived": True, "q": False,
                     "newest": b["val"] - a["val"],
-                    "other": other[0] - other[1] if other and other[1] and not one_basis else None,
+                    "other": other[0] - other[1] if other and other[1] else None,
                     "as_of": min(as_long[-1][0], as_short[-1][0]) if one_basis else None}
             if hi == 12:
                 cand["repeated_in"] = set.intersection(*(f["repeated_in"] for f in three)) if three else set()

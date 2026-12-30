@@ -5,7 +5,7 @@ The figures are the SEC's companyfacts of 26 and 28 Dec 2026, in millions: Konto
 American Resources (AREC), SkyAI, Aimco (AIV), Honeywell (HON), Baxter (BAX), BKV, NextDecade (NEXT),
 Zura Bio (ZURA), RadNet (RDNT), Electromed (ELMD), OptimizeRx (OPRX), CSX, UWM (UWMC), XPO,
 International Paper (IP), Global Payments (GPN), The Awareness Group, Array Technologies (ARRY), ScanSource (SCSC),
-Table Trac (TBTC) and Mondelez (MDLZ).
+Table Trac (TBTC), Mondelez (MDLZ) and DowDuPont (DD).
 The amended report, the small correction and the 3,700 m are invented.
 """
 from __future__ import annotations
@@ -343,3 +343,12 @@ def test_revenue_cost_and_gross_profit_of_a_quarter_are_on_one_basis():
          (*year, 35350.0, "2012-02-27", "10-K"), (*year, 22710.0, "2013-02-25", "10-K")],
         [(*last, 4893.0, "2012-02-27", "10-K"), (*last, 3425.0, "2013-02-25", "10-K")], "2011-12-31")
     assert mondelez == (9679.0, None, 3425.0)                                    # not a cost of 9,795
+    # DowDuPont's cost of 2017 was corrected once before the split, with the gross profit of the last quarter.
+    nine, year, last = ("2017-01-01", "2017-09-30"), ("2017-01-01", "2017-12-31"), ("2017-10-01", "2017-12-31")
+    dow = _statement(
+        [(*last, 20066.0, "2018-02-15", "10-K"), (*last, 20066.0, "2019-02-11", "10-K")],
+        [(*nine, 33130.0, "2017-11-06", "10-Q"), (*nine, 33141.0, "2018-11-02", "10-Q"),
+         (*year, 50414.0, "2018-02-15", "10-K"), (*year, 49791.0, "2019-02-11", "10-K"),
+         (*year, 9558.0, "2020-02-14", "10-K")],
+        [(*last, 2782.0, "2018-02-15", "10-K"), (*last, 3416.0, "2019-02-11", "10-K")], "2017-12-31")
+    assert dow == (20066.0, 16650.0, 3416.0)
