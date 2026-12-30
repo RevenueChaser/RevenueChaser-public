@@ -8,6 +8,7 @@ import com.revenuechaser.v2.repo.LLM_RESET_PATH
 import com.revenuechaser.v2.repo.LLM_SAVE_PATH
 import com.revenuechaser.v2.repo.Level
 import com.revenuechaser.v2.repo.LlmAnswer
+import com.revenuechaser.v2.repo.NO_BACKUP
 import com.revenuechaser.v2.repo.Pick
 import com.revenuechaser.v2.repo.SLIDER_START
 import com.revenuechaser.v2.repo.SETTINGS_PRESSES
@@ -21,15 +22,21 @@ import com.revenuechaser.v2.repo.changesFor
 import com.revenuechaser.v2.repo.countRange
 import com.revenuechaser.v2.repo.dayState
 import com.revenuechaser.v2.repo.llmSaveBody
+import com.revenuechaser.v2.repo.pickProvider
+import com.revenuechaser.v2.repo.pickBackup
+import com.revenuechaser.v2.repo.backupChoices
 import com.revenuechaser.v2.repo.parseFetchExtras
 import com.revenuechaser.v2.repo.parseJobs
 import com.revenuechaser.v2.repo.parseLlmAnswerText
 import com.revenuechaser.v2.repo.parseLlmWriters
 import com.revenuechaser.v2.repo.parseLogs
 import com.revenuechaser.v2.repo.parseQueue
+import com.revenuechaser.v2.repo.parseSourceTest
 import com.revenuechaser.v2.repo.picksOf
 import com.revenuechaser.v2.repo.queueState
 import com.revenuechaser.v2.repo.saveState
+import com.revenuechaser.v2.repo.shareWords
+import com.revenuechaser.v2.repo.shortDay
 import com.revenuechaser.v2.repo.whenWords
 import com.revenuechaser.v2.ui.settings.PART_PRESSES
 import com.revenuechaser.v2.ui.settings.PicksSaver
@@ -168,6 +175,30 @@ class SettingsDataTest {
         assertNull(parseLlmWriters("""{"ok":true}""".toByteArray()))
     }
 
+    /** avo, 28 Dec 2026: a second model a job may use while its main one is busy or fails. */
+    @Test fun aBackupIsPickedSentAloneAndDroppedWhenTheMainWriterMovesOntoIt() {
+        fun writer(id: String) = """{"provider":"$id","label":"$id","models":["$id-1","$id-2"],"paid":false,"available":true,"missing":null,"selectable":true}"""
+        val json = """
+            {"ok":true,"paid":[],"jobs":[
+              {"job":"news","label":"News","where":"module_news","provider":"evren","model":"evren-1","paid":false,
+               "writer_key":"NEWS_WRITER","model_key":"NEWS_MODEL","writers":[${writer("evren")},${writer("deepseek")}],
+               "backup_provider":"none","backup_model":"none","backup_writers":["evren","deepseek"],
+               "backup_writer_key":"NEWS_BACKUP_WRITER","backup_model_key":"NEWS_BACKUP_MODEL","no_backup":""}
+            ]}
+        """.trimIndent().toByteArray()
+        val jobs = parseLlmWriters(json)!!.jobs
+        val job = jobs.single()
+        val now = picksOf(jobs)["news"]!!
+        assertEquals(Pick("evren", "evren-1"), now)
+        assertEquals(listOf("deepseek"), backupChoices(job, now).map { it.provider })
+
+        val picked = pickBackup(job, "deepseek", now)
+        assertEquals(Pick("evren", "evren-1", "deepseek", "deepseek-1"), picked)
+        assertEquals(mapOf("NEWS_BACKUP_WRITER" to "deepseek", "NEWS_BACKUP_MODEL" to "deepseek-1"), changesFor(jobs, mapOf("news" to picked)))
+        assertEquals(now, pickBackup(job, NO_BACKUP, picked))
+        assertEquals(Pick("deepseek", "deepseek-1"), pickProvider(job, "deepseek", picked))
+    }
+
     @Test fun llmAnswerConfirmAndRefusal() {
         val paidText = "Gemini costs money per token"
         val confirm = parseLlmAnswerText(
@@ -237,7 +268,7 @@ class SettingsDataTest {
 
     @Test
     fun `unsaved LLM picks survive a rotation`() {
-        val picks = mapOf("news" to Pick("grok", "grok-4.7"), "vc" to Pick("deepseek", "v4-flash"))
+        val picks = mapOf("news" to Pick("grok", "grok-4.7"), "vc" to Pick("deepseek", "v4-flash", "evren", "evren-1"))
         val saved = with(PicksSaver) { SaverScope { true }.save(picks) }!!
         assertEquals(picks, PicksSaver.restore(saved))
         assertNull(with(PicksSaver) { SaverScope { true }.save(null) })
@@ -323,5 +354,26 @@ class SettingsDataTest {
     @Test fun aDayInTheIdentityCardReadsLikeEveryOtherDate() {
         assertEquals("31 Dec 2020", jsonText(JsonPrimitive("2020-12-31")))
         assertEquals(listOf("spine/security", "5600", "", "—"), listOf(JsonPrimitive("spine/security"), JsonPrimitive(5600), JsonPrimitive(""), JsonNull).map(::jsonText))
+    }
+
+    /** #3290: a kind never tested keeps its sources, and only a full match is said as 100%. */
+    @Test fun sourceTestParses() {
+        val kinds = parseSourceTest("""{"ok":true,"ran":null,"kinds":[
+            {"key":"eps_estimates","name":"EPS estimates","rule":"within 1 cent","unit":"same quarters","state":"agree","share":98.82,
+             "compared":2974,"tested":"2026-12-28","why":null,"says":["one feed"],"candidates":["Nasdaq"],"sources":[
+              {"name":"Alpha Vantage","role":"first","rhythm":"Mon, Thu, Sun","note":null,"has":4000,"of":5185,"share":null,"reference":true,"closest":false}]},
+            {"key":"option_chain","name":"Option chain","rule":"same open interest","unit":"contracts","state":"not tested","share":null,
+             "compared":null,"tested":null,"why":"never run","candidates":[],"sources":[]}]}""".toByteArray())!!
+        assertEquals(98.82, kinds[0].share!!, 0.0)
+        assertEquals("Mon, Thu, Sun", kinds[0].sources.single().rhythm)
+        assertTrue(kinds[0].sources.single().reference)
+        assertEquals(listOf("one feed"), kinds[0].says)
+        assertNull(kinds[1].share)
+        assertEquals("never run", kinds[1].why)
+        assertNull(parseSourceTest("""{"ok":false,"error":"OSError"}""".toByteArray()))
+        assertEquals("98.8%", shareWords(98.82))
+        assertEquals("99.9%", shareWords(99.96))
+        assertEquals("100%", shareWords(100.0))
+        assertEquals("28 Dec", shortDay("2026-12-28"))
     }
 }

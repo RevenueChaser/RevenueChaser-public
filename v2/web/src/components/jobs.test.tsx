@@ -179,7 +179,7 @@ it("prints v1's header facts: the universe, US-listed only, the data date with i
   open('settings');
   await tick(0);
   expect(calls).toContainEqual(['GET', '/api/data_asof/module_settings?timer=1']);
-  for (const said of ['US-listed only', 'Universe: 11,234 tickers cached', 'Data: 2026-12-23', 'Last run: 24 Dec 09:05']) expect(lane().textContent).toContain(said);
+  for (const said of ['US-listed only', 'Universe: 11,234 tickers cached', 'Data: 23 Dec 2026', 'Last run: 24 Dec 09:05']) expect(lane().textContent).toContain(said);
   expect(document.querySelector('[data-rc="data-date"]')?.getAttribute('title')).toBe('Newest data this board is computed against');
   cleanup();
   facts = { data_as_of: null };

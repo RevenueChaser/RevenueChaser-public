@@ -50,6 +50,7 @@ def _answer(content="{}", usage=None):
 def live(monkeypatch):
     """Off-peak gate off, a key present, the record on and no cap set: the money gate is what is under test."""
     monkeypatch.setenv("RC_DEEPSEEK_OFF_PEAK_ONLY", "0")
+    monkeypatch.setattr(ds.offpeak, "is_off_peak", lambda now=None: True)     # the peak price is twice the figure below
     monkeypatch.setattr(ds, "key_for", lambda slug: "k")
     monkeypatch.delenv(llm_spend.ENV, raising=False)
     monkeypatch.delenv(llm_spend.CAP_ENV, raising=False)

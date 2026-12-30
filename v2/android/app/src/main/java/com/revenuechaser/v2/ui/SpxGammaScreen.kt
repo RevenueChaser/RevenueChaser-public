@@ -31,7 +31,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -161,7 +160,7 @@ fun SpxGammaScreen(
         item {
             CoPanel {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(page.title, color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    RcTitle(page.title, Modifier.weight(1f))
                     if (stock != null) nameButton() else {
                         RcButton("Day ${page.day} ▾", { toFetch = null; picking = true }, enabled = days != null)
                         fetchButton()
@@ -194,7 +193,7 @@ internal fun SpxNameSheet(names: List<SpxName>, open: String, onPick: (String) -
     val c = LocalRc.current
     var typed by remember { mutableStateOf("") }
     val found = remember(names, typed) { spxFound(names, typed) }
-    Text("Stock", color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    RcTitle("Stock")
     RcField(typed, "Search a ticker", { typed = it }, Modifier.fillMaxWidth())
     if (found.isEmpty()) CoQuiet("No name of the option watch list has $typed in it.")
     LazyColumn {
@@ -221,7 +220,7 @@ internal fun SpxDaySheet(
 ) {
     val c = LocalRc.current
     var chosen by remember { mutableStateOf(start) }
-    Text("Day", color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    RcTitle("Day")
     spxMonths(days).forEach { (name, weeks) ->
         SheetTitle(name)
         WeekHead()
@@ -251,9 +250,9 @@ private fun Modifier.opens(open: Boolean, onOpen: () -> Unit) = fillMaxWidth().h
 @Composable
 private fun Group(g: SpxGroup, day: String, open: Boolean, onOpen: () -> Unit) = CoPanel {
     val c = LocalRc.current
-    if (g.fold) Text("${if (open) "▾" else "▸"}  ${g.title}", color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.opens(open, onOpen))
+    if (g.fold) RcTitle("${if (open) "▾" else "▸"}  ${g.title}", Modifier.opens(open, onOpen))
     else Column {
-        Text(g.title, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        RcTitle(g.title)
         if (g.label.isNotEmpty()) CoQuiet(g.label)
     }
     if (!g.fold || open) Blocks(g.blocks, day)
@@ -267,7 +266,7 @@ private fun Blocks(blocks: List<SpxBlock>, day: String, narrow: Boolean = false)
     val c = LocalRc.current
     when (b) {
         is SpxBlock.Note -> if (b.foot) CoQuiet(b.text) else Said(b.text)
-        is SpxBlock.Head -> Heading(b.text)
+        is SpxBlock.Head -> if (narrow) Heading(b.text) else SheetTitle(b.text)
         is SpxBlock.Pairs -> Column { b.rows.forEach { PairLine(it.label, it.value, it.more) } }
         is SpxBlock.Table -> TableRows(b, narrow)
         is SpxBlock.Cards -> b.cards.forEach { CardBox(it, day) }
@@ -533,7 +532,7 @@ private fun LevelMap(m: SpxBlock.Map) = Column(verticalArrangement = Arrangement
                 drawLine(c.grid, at(x0, y(v)), at(x1, y(v)), 1.dp.toPx())
                 word(ink, fixed(v, 0, grouped = true), (x0 - 4).dp.toPx(), y(v).dp.toPx(), c.muted, end = true)
             }
-            listOf(0, m.dates.size / 2, m.dates.size - 1).distinct().filter { it in m.dates.indices }.forEach { i -> word(ink, m.dates[i].drop(5), x(i).dp.toPx(), (MAP_HEIGHT - 7).dp.toPx(), c.muted, middle = true) }
+            listOf(0, m.dates.size / 2, m.dates.size - 1).distinct().filter { it in m.dates.indices }.forEach { i -> word(ink, plainDays(m.dates[i]).dropLast(5), x(i).dp.toPx(), (MAP_HEIGHT - 7).dp.toPx(), c.muted, middle = true) }
             drawn.zipWithNext().forEach { (a, b) -> drawLine(c.data1, at(x(a.first), y(a.second)), at(x(b.first), y(b.second)), 1.6.dp.toPx()) }
             drawn.forEach { (i, v) -> drawCircle(c.data1, (if (i == pressed) 4.5f else 2.5f).dp.toPx(), at(x(i), y(v))) }
             val names = spxSpread(m.levels.map { y(it.value).toDouble() }, 13.0, 8.0, MAP_HEIGHT - 20.0)
@@ -546,7 +545,7 @@ private fun LevelMap(m: SpxBlock.Map) = Column(verticalArrangement = Arrangement
         }
     }
     Swatches(
-        listOf(Triple("SPX close" + (close?.let { " ${m.dates.getOrElse(it.first) { "" }.drop(5)}: ${fixed(it.second, 2, grouped = true)}" } ?: ""), c.data1, 1f)) +
+        listOf(Triple("SPX close" + (close?.let { " ${plainDays(m.dates.getOrElse(it.first) { "" }).dropLast(5)}: ${fixed(it.second, 2, grouped = true)}" } ?: ""), c.data1, 1f)) +
             m.zones.map { Triple("${it.name}: ${it.said}", c.ink(it.tone), strength(it) * 3) },
     )
     Column { m.levels.sortedByDescending { it.value }.forEach { PairLine(it.label, SpxText(fixed(it.value, 0, grouped = true)), "") } }
