@@ -62,7 +62,7 @@ private fun growth(o: JsonObject): F13Panel? {
     fun drawn(of: List<Double?>) = of.map { v -> v?.let(::log2) }
     fun said(of: List<Double?>) = of.map { v -> if (v == null) DASH else "${fixed(v, 1)} times" }
     return F13Panel(
-        "What 1 grows to", names[0], bars = false, labels = months, values = drawn(rule), partialFrom = null, decimals = 1, method = textOf(o["method"]),
+        "What 1 grows to", names[0], bars = false, labels = months.map { plainDays("$it-01").substringAfter(' ') }, values = drawn(rule), partialFrom = null, decimals = 1, method = textOf(o["method"]),
         more = listOf(names[1] to drawn(list)), words = mapOf(names[0] to said(rule), names[1] to said(list)), doubling = true,
     )
 }

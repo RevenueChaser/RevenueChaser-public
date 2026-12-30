@@ -16,7 +16,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from revenuechaser.app import runners
-from revenuechaser.core import calendar, index_registry, rawstore, universe, v2_envelope, v2_parts
+from revenuechaser.core import calendar, index_registry, ownership, rawstore, universe, v2_envelope, v2_parts
 from revenuechaser.module_asymmetric_growth import v2_split as ag_split
 from revenuechaser.module_comovement import report as comovement_report
 from revenuechaser.module_comovement import v2_split as co_split
@@ -28,7 +28,7 @@ from revenuechaser.module_swing_potential.head import KEY as SWING_HEAD
 from revenuechaser.module_value_chain import layout as value_chain_layout
 from revenuechaser.module_watchlists import board as watchlists_board
 from revenuechaser.module_watchlists import indicators
-from revenuechaser.rcdata import read
+from revenuechaser.rcdata import ops, read
 
 logger = logging.getLogger(__name__)
 
@@ -317,6 +317,20 @@ def _analysts(ticker: str) -> dict:
             "counts": {k: row[k] for k in RATINGS}, "source": "Finnhub, analyst rating counts"}
 
 
+def _insiders(ticker: str) -> dict:
+    """The insiders' own trades in the company's shares, from their Form 4 filings (#3259). ``as_of`` is the day the filings
+    were last read, not the newest trade's: a company whose insiders are quiet is not out of date."""
+    rows = ownership.insider_trades(ticker, calendar.today_ny())
+    if not rows:
+        return {"state": "absent", "words": "No insider trade stored for the last 12 months."}
+    try:
+        check = ops.latest_good_check(read.DATASET_OF_TABLE["insider_transactions"])
+    except Exception:  # noqa: BLE001 - a locked ops store must not blank rows already read
+        logger.warning("the newest Form 4 check could not be read", exc_info=True)
+        check = None
+    return {"state": "data", "words": None, "as_of": check and check["checked_on"], "rows": rows, "source": "SEC Form 4"}
+
+
 def _safely(what: str, ticker: str, make, failed: dict) -> dict:
     try:
         return make(ticker)
@@ -331,15 +345,17 @@ def answer(ticker: str, earnings) -> tuple[dict, bool]:
     # A lock another process holds is waited for briefly: a card that says so beats a page that hangs for 29 s.
     with rawstore.brief_wait():
         who = _safely("name", ticker, _who, {"known": None, "name": ticker, "etf": False})
-        body = {"ok": True, "ticker": ticker, **who, "identity": None, "price": None, "analysts": None, "cards": []}
+        body = {"ok": True, "ticker": ticker, **who, "identity": None, "price": None, "analysts": None, "insiders": None, "cards": []}
         if who["known"] is False:
             return body, True
         body["identity"] = _safely("identity", ticker, _identity, {"state": "unread"})
         body["price"] = _safely("price", ticker, _price, {"state": "unread"})
         body["analysts"] = _safely("analyst counts", ticker, _analysts, {"state": "unread"})
+        body["insiders"] = _safely("insider trades", ticker, _insiders, {"state": "unread"})
         cards = [_card(board, ticker, earnings) for board in BOARDS]
     body["cards"] = [card for card, _ in cards]
-    again = who["known"] is None or "unread" in (body["identity"]["state"], body["price"]["state"], body["analysts"]["state"])
+    again = who["known"] is None or any(
+        body[part]["state"] == "unread" for part in ("identity", "price", "analysts", "insiders"))
     return body, not again and not any(moment for _, moment in cards)
 
 

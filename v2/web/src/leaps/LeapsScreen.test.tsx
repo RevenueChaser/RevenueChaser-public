@@ -66,7 +66,7 @@ it('the head: how far the collecting is, each session with its size and source, 
 it('three views with their columns; a row says why it has no share, and its flags (LE2, LE4)', async () => {
   open('&session=2026-11-30');
   await ready();
-  expect(heads().map((h) => h.replace(/[^A-Za-z.(): ·-].*$/, ''))).toEqual(['Contract', 'Premium', 'Opened share', 'Volume', 'Open int.Rise', 'At ask', 'At bid', 'Multi-leg', 'Flags']);
+  expect(heads().map((h) => h.replace(/[^A-Za-z.(): ·-].*$/, ''))).toEqual(['Contract', 'Premium', 'Opened share', 'Volume', 'Open interestChange', 'At ask', 'At bid', 'Multi-leg', 'Flags']);
   expect(screen.getByRole('img', { name: 'Opened share +0.76 on a scale from minus 1 to plus 1' })).toBeTruthy();
   expect(screen.getByText('Stale: read did not match').closest('[title]')?.getAttribute('title')).toContain('the next-morning read did not line up');
   press('Names');
@@ -82,6 +82,7 @@ it('three views with their columns; a row says why it has no share, and its flag
   expect(screen.getByText('Beyond ±1')).toBeTruthy();
   expect(screen.getByText('Possible roll ↔ C320 Jan 2028')).toBeTruthy();
   for (const why of ['Read next evening', 'Stale: not read in time', 'Missing from next read', 'No volume: no share', 'Open interest not read']) expect(screen.getByText(why)).toBeTruthy();
+  expect(screen.queryByText('?')).toBeNull();
 });
 
 it('product, side, leveraged funds, my lists and the search narrow the rows and stand in the address (LE3)', async () => {

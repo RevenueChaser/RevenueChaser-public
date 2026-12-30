@@ -5,13 +5,15 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { forgetTickerNames } from '../components/tickers';
 import { defaults } from '../screener/filters';
 import { SHARED_KEY } from '../screener/filterState';
-import type { Answer, Block, Names } from './data';
+import { plain, type Answer, type Block, type Names } from './data';
 import file from './financials.sample.json';
 import FinancialsScreen from './FinancialsScreen';
 
 /** The Financials screen against a door that answers from here, with the invented companies of `financials.sample.json`
  * (`module_financials/tests/financials_rows.py`): AAPL stands for the name v1 opens on, with NORD's numbers. */
-const sample = file as unknown as Record<'nord' | 'bnkx' | 'loss' | 'thnq' | 'nosc', Answer> & { names: Names };
+const raw = file as unknown as Record<'nord' | 'bnkx' | 'loss' | 'thnq' | 'nosc', Answer> & { names: Names };
+/** What the screen writes for the answers of the sample. */
+const sample = { nord: plain(raw.nord), bnkx: plain(raw.bnkx), loss: plain(raw.loss), thnq: plain(raw.thnq), nosc: plain(raw.nosc), names: raw.names };
 const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(structuredClone(body)) } as Response);
 type Route = [when: RegExp, body: unknown, status?: number];
 const AAPL: Answer = { ...sample.nord, ticker: 'AAPL', company: 'First Sample' };
@@ -19,7 +21,7 @@ const NAMES: Names = { ...sample.names, rows: [{ ...sample.names.rows[0], ticker
 const read = (ticker: string, body: Answer): Route => [new RegExp(`/api/financials/v2\\?ticker=${ticker}(&refresh=1)?$`), body];
 const ROUTES: Route[] = [
   [/\/api\/financials\/v2\/names$/, NAMES],
-  read('AAPL', AAPL), read('NORD', sample.nord), read('BNKX', sample.bnkx), read('LOSS', sample.loss), read('THNQ', sample.thnq), read('NOSC', sample.nosc),
+  read('AAPL', { ...raw.nord, ticker: 'AAPL', company: 'First Sample' }), read('NORD', raw.nord), read('BNKX', raw.bnkx), read('LOSS', raw.loss), read('THNQ', raw.thnq), read('NOSC', raw.nosc),
   [/\/api\/watchlists$/, { ok: true, lists: [{ id: 'core', name: 'Core', group: 'Your lists', count: 1, tickers: ['NORD', 'BRIK'] }] }],
   [/\/api\/settings\/tickers$/, { tickers: [] }],
 ];
@@ -77,7 +79,7 @@ afterEach(() => {
 it("opens on v1's first company: header, Source, warnings, help and the last line in v1's words; starts nothing (FI1, FI3, FI18, SH11)", async () => {
   const { calls } = open();
   await settled('AAPL');
-  expect(part('financials-sub')?.textContent).toBe('First Sample AAPL · Fin Research — Quick Remarks + Financial ModelStatements filed 2026-07-30');
+  expect(part('financials-sub')?.textContent).toBe('First Sample AAPL · Fin Research — Quick Remarks + Financial ModelStatements filed 30 Jul 2026');
   const facts = part('financials-facts')?.textContent;
   for (const f of AAPL.facts) expect(facts).toContain(`${f.label}${f.value}${f.note}`);
   expect(part('financials-source')?.textContent).toBe(`Source: ${AAPL.source}`);
@@ -89,6 +91,12 @@ it("opens on v1's first company: header, Source, warnings, help and the last lin
   await waitFor(() => expect(calls.some((c) => c.url === '/api/settings/tickers')).toBe(true));
   expect(calls.every((c) => c.method === 'GET')).toBe(true);
   expect(reads(calls)).toEqual(['/api/financials/v2?ticker=AAPL']);
+});
+
+it('days, share counts and the store are written in words', () => {
+  expect(plain({ filed: '2026-07-30', as_of: '2026-09-28', rows: ['140,000,000.00', '1,234.50', '$-354.34', "2021: missing ['ebitda', 'capex']", 'Source: ticker_scores'] })).toEqual(
+    { filed: '30 Jul 2026', as_of: '2026-09-28', rows: ['140,000,000', '1,234.50', '-$354.34', '2021: missing ebitda, capex', "Source: Asymmetric Growth's stored scores"] },
+  );
 });
 
 it('Quick Remarks: the score, the tags and three signal cards, an unknown line said as unknown; a name without a score says so (FI2, FI21)', async () => {
@@ -261,7 +269,7 @@ it('an address that holds no ticker opens the first company (FI19)', async () =>
 
 it('a locked store: says why and what to do, and REFRESH reads again while the numbers stay (SH9a, SH9b)', async () => {
   open('', [[/\/api\/financials\/v2/, LOCKED, 503]]);
-  await waitFor(() => expect(notices()).toContain('The board did not load (The store is locked by the builder. Try again in a minute). Press REFRESH to try again.'));
+  await waitFor(() => expect(notices()).toContain('The board did not load (The store is locked by the builder. Try again in a minute). Press Refresh to try again.'));
   expect(notices()).toContain('The list of names could not be read (The store is locked by the builder. Try again in a minute).');
   routes = ROUTES;
   press('REFRESH');

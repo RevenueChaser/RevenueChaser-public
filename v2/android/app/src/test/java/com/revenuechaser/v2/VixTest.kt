@@ -28,7 +28,7 @@ class VixTest {
 
     @Test fun `the head names the session and the day the open interest is of`() {
         assertEquals("VIX 17.39 · session 2026-12-18 · open interest at the close of 2026-12-17", vixHeadline(run))
-        assertEquals(listOf("Dec 23 · 5d", "Dec 30 · 12d", "Jan 6 · 19d"), run.expiries.map { vixExpiryLabel(it.expiry, it.dte) })
+        assertEquals(listOf("23 Dec · 5d", "30 Dec · 12d", "6 Jan · 19d"), run.expiries.map { vixExpiryLabel(it.expiry, it.dte) })
     }
 
     @Test fun `open interest stands per strike, calls above and puts below, with VIX between its strikes`() {
@@ -47,7 +47,7 @@ class VixTest {
 
     @Test fun `the change keeps its sign and is counted`() {
         val change = panels(0)[1]
-        assertEquals("Change in open interest vs 2026-12-16", change.title)
+        assertEquals("Change in open interest since 2026-12-16", change.title)
         assertEquals("Net change: Calls +3,284 · Puts -2,657 contracts.", change.says)
         assertEquals("-264", change.chart!!.said(change.values(1)[3]))
         assertEquals("Net change: Calls +2,004 · Puts -1,463 contracts.", panels(1)[1].says)
@@ -73,7 +73,7 @@ class VixTest {
         val term = vixTerm(run)
         assertEquals(
             listOf(
-                "Front expiry Dec 23: ATM IV 81.2% · farthest expiry Mar 17: 75.2%.",
+                "Front expiry 23 Dec: ATM IV 81.2% · farthest expiry 17 Mar: 75.2%.",
                 "All expiries: Calls 242,700 · Puts 268,100 contracts.",
                 "Session 2026-12-18: front-month Calls 114,011 contracts.",
                 "Last close: VIX 15.53 on 2026-12-18.",
@@ -90,7 +90,7 @@ class VixTest {
     @Test fun `the farthest expiry with an IV is named as that, and the last close skips a gap`() {
         val text = VIX_SAMPLE.decodeToString().replace(Regex("\"atm_iv\":\\s*0\\.752"), "\"atm_iv\": null").replace(Regex("15\\.53(\\s*])"), "null$1")
         val term = vixTerm(parseVix(text.toByteArray())!!)
-        assertEquals("Front expiry Dec 23: ATM IV 81.2% · farthest expiry with an IV Feb 17: 74.1%.", term[0].says)
+        assertEquals("Front expiry 23 Dec: ATM IV 81.2% · farthest expiry with an IV 17 Feb: 74.1%.", term[0].says)
         assertEquals("Last close: VIX 15.55 on 2026-12-17.", term[3].says)
     }
 

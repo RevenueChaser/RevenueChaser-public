@@ -18,6 +18,8 @@ export type WideColumn = ColumnSpec & { after?: string };
 export type DataKit = {
   /** The envelope's `data` with its lists as rows, where a board packs them; absent, `data` is read as it is. */
   unpack?: (data: unknown) => Payload;
+  /** A column's heading in full where the layout has a letter for it, by column key. */
+  names?: Readonly<Record<string, string>>;
   /** The payload keys of the price cell's 1D and 1W moves, as fractions. */
   moves: readonly [string, string];
   /** A column's muted second line, by column key. */

@@ -10,7 +10,7 @@
  * prints "—" in its own place (contract §11), it never breaks the panel.
  */
 import type { ChartBody, ColumnSpec, PanelBody, PriceCell, Row, TableBody, TileSpec, Value } from '../board/envelope';
-import { asofText, clampPart, compact, MISSING, num as fmt } from '../format/format';
+import { asofText, clampPart, codeWord, compact, MISSING, num as fmt, plainDays } from '../format/format';
 
 export type Widget = {
   id: string;
@@ -93,7 +93,7 @@ export const WIDGETS: readonly Widget[] = [
     part: 'ag-top',
     board: 'module_asymmetric_growth',
     title: 'Asymmetric Growth',
-    scope: 'TOP 12 BY POINTS',
+    scope: 'top 12 by points',
     description: 'The twelve names with the most Asymmetric Growth points, with revenue growth and price to sales.',
     honestScope: 'From the board build, not live; ties keep the board order.',
     select: (data) => ({
@@ -123,7 +123,7 @@ export const WIDGETS: readonly Widget[] = [
     part: 'swing-top',
     board: 'module_swing_potential',
     title: 'Swing Potential',
-    scope: 'TOP 12 BY RS',
+    scope: 'top 12 by RS',
     description: 'The twelve strongest Swing Potential names by relative strength, with the price and its 1D and 1W change.',
     honestScope: 'Prices from the last nightly build, not live quotes.',
     select: (data) => ({
@@ -151,7 +151,7 @@ export const WIDGETS: readonly Widget[] = [
     part: 'fund-top',
     board: 'module_fundamentals',
     title: 'Fundamentals',
-    scope: 'TOP 12 BY RULE OF 40',
+    scope: 'top 12 by Rule of 40',
     description: 'The twelve names with the highest Rule of 40 score, with the free cash flow margin behind it.',
     honestScope: 'Each row is the period the board names for that company; periods differ between rows.',
     select: (data) => ({
@@ -179,7 +179,7 @@ export const WIDGETS: readonly Widget[] = [
     part: 'rel-themes',
     board: 'module_relatedness',
     title: 'Relatedness',
-    scope: 'LARGEST THEMES',
+    scope: 'largest themes',
     description: 'The twelve broadest themes of the Relatedness board, by how many companies carry them.',
     honestScope: 'Coarse themes only; a company counts once, under its own coarse theme.',
     select: (data) => {
@@ -217,7 +217,7 @@ export const WIDGETS: readonly Widget[] = [
     part: 'comove-top',
     board: 'module_comovement',
     title: 'Co-movement',
-    scope: 'TIGHTEST CLUSTERS',
+    scope: 'tightest clusters',
     description: 'The twelve significant clusters whose members move together most, with the last residual move.',
     honestScope: 'Significant clusters only; the catch-all cluster of each level is left out, and a cluster that is the same at two levels stands once.',
     select: (data) => ({
@@ -251,7 +251,7 @@ export const WIDGETS: readonly Widget[] = [
     part: '13f-value',
     board: 'module_sec_13f',
     title: 'SEC 13F',
-    scope: 'TOP 12 BY VALUE HELD',
+    scope: 'top 12 by value held',
     description: 'The twelve names institutions hold the most of by value, with their holders and net flow of shares.',
     // Ranked by value, not net flow: the board's net-flow cell is a percent of shares outstanding where it knows
     // them and a raw share count where it does not (2,735 of 13,509 rows on 6 Dec 2026), so one column mixes units.
@@ -341,7 +341,7 @@ export const STRESS_WIDGET: Widget = {
   board: 'module_welcome',
   part: 'macro-stress',
   title: 'Derivatives stress',
-  scope: 'CFTC · RATES + ENERGY',
+  scope: 'CFTC, rates + energy',
   description:
     'How crowded speculative futures positioning is against its own last 104 weeks: rates and energy legs, one regime.',
   honestScope: 'CFTC positions, the newest report of each week; size of positioning, not direction; not a signal.',
@@ -359,8 +359,8 @@ export const STRESS_WIDGET: Widget = {
         leg: 'Composite',
         what: `rules ${text(part.rules_version) ?? '—'}, ${legRows.length} legs weighted`,
         z: num(part.composite),
-        regime: text(part.regime),
-        why: reasons.length > 0 ? reasons.join('; ') : null,
+        regime: codeWord(text(part.regime) ?? '') || null,
+        why: reasons.length > 0 ? plainDays(reasons.join('; ')) : null,
         asof: text(part.as_of),
       },
       partial: reasons.length > 0 ? ['regime'] : [],
@@ -418,7 +418,7 @@ export const BREADTH_WIDGET: PartWidget = {
   board: 'module_welcome',
   part: 'macro-breadth',
   title: 'Market breadth',
-  scope: 'BOARD UNIVERSE · DAILY',
+  scope: 'board universe, daily',
   description: 'How many of the board universe’s companies rose, and how many trade above their 50-day average or near their 52-week high.',
   honestScope: 'Operating companies of the board universe, split-basis daily closes; the last 20 sessions in each line.',
   select: (data) => {
@@ -465,7 +465,7 @@ export const CURVE_WIDGET: PartWidget = {
   board: 'module_welcome',
   part: 'macro-curve',
   title: 'Yield curve',
-  scope: 'US TREASURY · PAR',
+  scope: 'US Treasury, par',
   description: 'The US Treasury par yield curve on its newest session, with the 2s10s and 3m10y spreads.',
   honestScope: 'Par yields, not CMT; every maturity takes the same width, so the slope between two points is not per year.',
   select: (data) => {
@@ -511,7 +511,7 @@ export const VIX_WIDGET: PartWidget = {
   board: 'module_welcome',
   part: 'macro-vix',
   title: 'VIX term structure',
-  scope: 'CBOE INDICES',
+  scope: 'Cboe indices',
   description: 'Cboe’s volatility indices from 9 days to 1 year, and VVIX, with the change from the prior session.',
   honestScope: 'Index term structure, not the futures curve; each index its own close.',
   select: (data) => {
@@ -572,7 +572,7 @@ export const SERIES_WIDGET: PartWidget = {
   board: 'module_welcome',
   part: 'macro-series',
   title: 'Macro series',
-  scope: 'FRED · YAHOO',
+  scope: 'FRED, Yahoo',
   description: 'Treasury yields, inflation breakeven, credit spreads, mortgage rate, Fed liquidity, oil and MOVE.',
   honestScope: 'Each tile its own last print and date; weekly series lag.',
   select: (data) => {
@@ -609,17 +609,12 @@ const BOARD_TILES = [
 /** Why the Radar's tile has no number: its job stopped storing the count (RC-ER0, `module_welcome/widgets.py`). */
 export const NO_CARDS = 'not counted since the Radar became an options list';
 
-function frozen(t: Record<string, unknown>): string {
-  const mv = text(t.model_version);
-  return `frozen ${day(t.as_of)}${mv === null ? '' : ` · model ${mv}`}`;
-}
-
 export const BOARDS_WIDGET: PartWidget = {
   id: 'macro-boards',
   board: 'module_welcome',
   part: 'macro-boards',
   title: 'Boards at a glance',
-  scope: 'STORED OUTPUT · OWN DAY EACH',
+  scope: 'each on its own day',
   description: 'The Swing regime, the Turnaround picks kept, the strongest sector fund and the Earnings Radar cards, as each board stored them.',
   honestScope: 'Each tile is its board’s own stored number for the day it prints; the boards build on their own schedules, so the days can differ.',
   select: (data) => {
@@ -631,7 +626,7 @@ export const BOARDS_WIDGET: PartWidget = {
         if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return id === 'earnings' ? { id, label, value: MISSING, comparison: NO_CARDS } : { id, label, value: MISSING };
         const t = obj(raw);
         if (id === 'swing') {
-          const value = clampPart(text(t.regime) ?? MISSING);
+          const value = clampPart(codeWord(text(t.regime) ?? MISSING));
           if (t.spy_missing === true) return { id, label, value, comparison: `SPY bar missing · ${day(t.as_of)}` };
           return {
             id,
@@ -651,7 +646,7 @@ export const BOARDS_WIDGET: PartWidget = {
             comparison: `${text(t.name) ?? MISSING} · RS-Ratio vs ${text(t.benchmark) ?? MISSING} · ${day(t.as_of)}`,
           };
         }
-        return { id, label, value: clampPart(fmt(num(t.count))), comparison: frozen(t) };
+        return { id, label, value: clampPart(fmt(num(t.count))), comparison: `counted ${day(t.as_of)}` };
       }),
     };
   },
@@ -690,7 +685,7 @@ export const RISK_WIDGET: PartWidget = {
   board: 'module_welcome',
   part: 'macro-risk',
   title: 'Risk-on / risk-off',
-  scope: '0-100 · FIVE INPUTS',
+  scope: '0-100, five inputs',
   description: 'How the last year ranks today: 100 is the most risk-on day of the last 252 sessions, 0 the most risk-off, over five equal inputs.',
   honestScope: 'A description, not a signal: three of the five inputs are equity risk. Not the Swing regime, which has its own rule. All five are read on one day; copper and gold are front-month futures, not roll-adjusted.',
   select: (data) => {
@@ -704,9 +699,9 @@ export const RISK_WIDGET: PartWidget = {
       id: 'score',
       cells: {
         input: 'Score',
-        what: reasons.length > 0 ? reasons.join('; ') : 'mean of the five',
+        what: reasons.length > 0 ? plainDays(reasons.join('; ')) : 'mean of the five',
         value: num(part.composite),
-        reads: text(part.regime),
+        reads: codeWord(text(part.regime) ?? '') || null,
         asof: text(part.as_of),
       },
       partial: reasons.length > 0 ? ['reads'] : [],
@@ -739,7 +734,7 @@ export const CALENDAR_WIDGET: PartWidget = {
   board: 'module_welcome',
   part: 'macro-calendar',
   title: 'Economic calendar',
-  scope: 'NEXT 7 DAYS · TOP 12',
+  scope: 'next 7 days, top 12',
   description: 'The twelve most important US releases and Fed Board appearances of the next seven days, in time order.',
   honestScope: 'Fed Board members only; regional Fed presidents’ speeches have no source. Times in Amsterdam.',
   select: (data) => ({

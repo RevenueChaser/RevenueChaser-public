@@ -105,10 +105,13 @@ class OipdAnswer(o: JsonObject) {
     val names = o.objects("universe").map { factOf(it) }.sortedBy { it.ticker in thin }
 }
 
+private val OPEN_INTEREST = Regex("""\bOI\b""")
+/** As the web's: `OI` is open interest, `EOD` the close. On the page of the company OI (O-I Glass) the letters are its name and stay. */
+private fun oipdWords(text: String) = if (text.endsWith(" EOD")) text.dropLast(4) + ", at the close" else text
 fun parseOipd(body: ByteArray): OipdAnswer {
     val o = json.parseToJsonElement(body.decodeToString()) as JsonObject
     check(o.truthy("ok") && "ticker" in o) { leapsReason(o) ?: "the answer is not readable" }
-    return OipdAnswer(o)
+    return OipdAnswer(wordsOf(o, setOf("ticker", "asof", "generated_at", "date", "key", "universe", "filters")) { if (textOf(o["ticker"]) == "OI") oipdWords(it) else OPEN_INTEREST.replace(oipdWords(it), "open interest") })
 }
 
 /** The names the filters and the search leave; the open one stays, as in v1. */
@@ -131,20 +134,20 @@ fun oipdNum(x: Double?, digits: Int = 2) = x?.takeIf { it.isFinite() }?.let { fi
 
 class OipdFigure(val label: String, val value: String, val line: String, val tone: String)
 
-/** v1 `kpis`. The numbers of a flagged density carry no colour: they are not to be relied on. */
+/** v1 `kpis`, its codes in the web's words. A chance is neither good nor bad, so only the two moves carry a colour; the
+ * numbers of a flagged density carry none: they are not to be relied on. */
 fun oipdFigures(e: OipdExpiry, spot: Double?): List<OipdFigure> {
-    fun side(x: Double?) = if (x == null) "zero" else if (x >= 0.5) "pos" else "neg"
     val rows = listOf(
         OipdFigure("Median", oipdNum(e.quantile("median")), "50th percentile", "accent"),
-        OipdFigure("P5–P95", "${oipdNum(e.quantile("p05"), 0)} – ${oipdNum(e.quantile("p95"), 0)}", "5–95% band", "zero"),
-        OipdFigure("P(S<spot)", oipdPct(e.below), "below ${oipdNum(spot)}", side(e.below)),
-        OipdFigure("P(S>spot)", oipdPct(e.above), "above ${oipdNum(spot)}", side(e.above)),
-        OipdFigure("P(up 10%)", oipdPct(e.up), "vs spot", "pos"),
-        OipdFigure("P(down 10%)", oipdPct(e.down), "vs spot", "neg"),
-        OipdFigure("ATM IV", oipdPct(e.atmIv), "at the forward", "zero"),
-        OipdFigure("Skew g-min", oipdNum(e.gMin, 3), e.note, "pos"),
+        OipdFigure("9 in 10 outcomes", "${oipdNum(e.quantile("p05"), 0)} – ${oipdNum(e.quantile("p95"), 0)}", "5–95% band", "zero"),
+        OipdFigure("Ends lower", oipdPct(e.below), "below ${oipdNum(spot)}", "zero"),
+        OipdFigure("Ends higher", oipdPct(e.above), "above ${oipdNum(spot)}", "zero"),
+        OipdFigure("Up 10% or more", oipdPct(e.up), "from the share price", "pos"),
+        OipdFigure("Down 10% or more", oipdPct(e.down), "from the share price", "neg"),
+        OipdFigure("Implied volatility", oipdPct(e.atmIv), "at the forward", "zero"),
+        OipdFigure("Fit check (g-min)", oipdNum(e.gMin, 3), e.note, "pos"),
     )
-    return if (e.flagged) rows.map { OipdFigure(it.label, it.value, it.line, if (it.label == "Skew g-min") "neg" else "zero") } else rows
+    return if (e.flagged) rows.mapIndexed { i, f -> OipdFigure(f.label, f.value, f.line, if (i == rows.lastIndex) "neg" else "zero") } else rows
 }
 
 /** v1 `quantTable`: the price at each quantile, the forward and the mean. */
@@ -175,11 +178,11 @@ fun oipdOdds(e: OipdExpiry, typed: String): String {
     val at = jsString(JsonPrimitive(x))
     // Beyond the curve only its end is known: the odds lie past that value (#3064).
     val (from, to) = e.prices.zip(e.cdf).filter { it.second.isFinite() }.let { it.first().first to it.last().first }
-    val (under, over) = if (x < from) "below" to "above" else if (x > to) "above" to "below" else "=" to "="
-    return "P(S < $at) $under ${oipdPct(below)} · P(S > $at) $over ${oipdPct(1 - below)}"
+    val (under, over) = if (x < from) "under " to "over " else if (x > to) "over " to "under " else "" to ""
+    return "Below $at: $under${oipdPct(below)} · above $at: $over${oipdPct(1 - below)}"
 }
 
-fun oipdTab(e: OipdExpiry) = "${e.date.drop(5)} ${e.dte}d"
+fun oipdTab(e: OipdExpiry) = "${plainDays(e.date).dropLast(5)} · ${e.dte}d"
 fun oipdTitle(e: OipdExpiry) = "${e.date} · ${e.dte}${if (e.dte == 1) " day" else " days"} · forward ${oipdNum(e.forward)} · ${e.n} strikes"
 
 // ── the charts: v1's traces, one y-axis each (design contract §10) ──

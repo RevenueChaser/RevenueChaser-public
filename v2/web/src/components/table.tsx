@@ -7,7 +7,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 
 import type { ColumnSpec, PriceCell, Row, SortDirection, Value } from '../board/envelope';
-import { clampPart, compact, compareValues, isMissing, MISSING, nextHandSort, nextSort, num, pct, price, type SortSpec } from '../format/format';
+import { clampPart, compact, compareValues, isMissing, MISSING, nextHandSort, nextSort, num, pct, plainDays, price, type SortSpec } from '../format/format';
 import { ROW_PX, useDensity } from '../theme/density';
 import { PriceStack, SortableHeader, SymbolTile } from './cells';
 
@@ -128,6 +128,8 @@ export function cellText(column: ColumnSpec, value: Value | PriceCell): string {
       return num(value, column.precision ?? 0);
     case 'price':
       return num(value, column.precision ?? 2);
+    case 'date':
+      return plainDays(String(value));
     default:
       return String(value);
   }

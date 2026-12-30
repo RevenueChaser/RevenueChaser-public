@@ -67,12 +67,18 @@ fun statementsLine(c: JsonObject): String? {
     return "SEC statements" + (filed?.let { " filed $it" } ?: "") + (if (filed != null && read != null) "," else "") + (read?.let { " read $it" } ?: "")
 }
 
+/** The 8-K items the scan reads (`config.CORPORATE_EVENT_ITEMS`), in the web's words. */
+private val EVENT_WORDS = mapOf(
+    "2.01" to "Deal closed", "2.06" to "Write-down", "3.01" to "Listing warning", "4.01" to "Auditor change", "4.02" to "Restatement", "5.01" to "New owner",
+    "5.02" to "CEO/CFO change",
+)
+
 /** v1's 8-K line, only when there are items. */
 fun eventLine(c: JsonObject): String? {
     val ev = c.obj("corporate_event") ?: return null
     val items = ev.arr("items").mapNotNull { jsString(it) }
     if (items.isEmpty()) return null
-    return "8-K items ${items.joinToString(" · ")}" + (ev.str("last_filing_date")?.let { " $it" } ?: "")
+    return items.joinToString(" · ") { i -> EVENT_WORDS[i]?.let { "$it (8-K $i)" } ?: "8-K item $i" } + (ev.str("last_filing_date")?.let { " $it" } ?: "")
 }
 
 private val AUDIT_LABEL = mapOf("restatement" to "Restatement", "late_filing" to "Late filing", "officer_change" to "CEO/CFO change")
@@ -148,13 +154,13 @@ fun railFor(c: JsonObject, countries: JsonObject?, nowMs: Long): Rail {
             },
         ),
         event = eventLine(c),
-        audit = kinds.map { k -> "${AUDIT_LABEL[k] ?: k} · ${audit.first { it.str("kind") == k }.str("date")?.take(7)}" },
+        audit = kinds.map { k -> (AUDIT_LABEL[k] ?: k) + (audit.first { it.str("kind") == k }.str("date")?.take(7)?.let { " · ${plainDays("$it-01").substringAfter(' ')}" } ?: "") },
         events = audit.take(6).map { e ->
             val flags = e.arr("flags").mapNotNull { jsString(it) }
             "${e.str("date") ?: ""} ${e.str("form") ?: ""}" + (e.str("action")?.let { " $it" } ?: "") + if (flags.isNotEmpty()) " (${flags.joinToString(", ")})" else ""
         },
         badges = listOfNotNull(c.str("sector")) + c.arr("index").mapNotNull { jsString(it) } +
-            listOfNotNull("DISTORTED".takeIf { c.truthy("distorted") }, "OLD YEAR".takeIf { c.truthy("old_period") }),
+            listOfNotNull("Distorted".takeIf { c.truthy("distorted") }, "Old year".takeIf { c.truthy("old_period") }),
     )
 }
 
