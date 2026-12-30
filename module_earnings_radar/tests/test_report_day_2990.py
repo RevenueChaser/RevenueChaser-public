@@ -40,6 +40,8 @@ class Store:
         self.periodic = periodic = [{"cik": "1", "form": form, "item": None, "filing_date": on, "report_date": period} for form, on, period in filed]
 
         def items(ciks, form, since=None):
+            if "1" not in ciks:
+                return []
             return eight if form == "8-K" else [f for f in periodic if f["form"] == form and f["filing_date"] >= since]
         read = stored_inputs.market_read
         monkeypatch.setattr(read, "earnings_events", lambda start=None, end=None, **_: [
