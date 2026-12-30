@@ -1375,8 +1375,9 @@ def _depreciation(out: dict[str, dict], index: _Index) -> dict | None:
     if dep and not amort and dep["value"] >= 0:
         end = dep["period_end"].isoformat()
         held = {c: r["value"] for c in INTANGIBLE_BALANCES if (r := _tagged(index, c, end))}
-        # Without an intangible balance tagged as zero the other periods are asked (``_drop_narrow_quarters``).
-        return None if any(held.values()) else {**dep, "field": "depreciation", "alone": not held.keys() - {"Goodwill"}}
+        # Without a balance that is amortized tagged as zero the other periods are asked (``_drop_narrow_quarters``).
+        ended = held.keys() - {"Goodwill", "IndefiniteLivedIntangibleAssetsExcludingGoodwill"}
+        return None if any(held.values()) else {**dep, "field": "depreciation", "alone": not ended}
     if (not dep or not amort or dep["value"] < 0 or amort["value"] < 0
             or (dep["period_start"], dep["period_end"]) != (amort["period_start"], amort["period_end"])):
         return None

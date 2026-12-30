@@ -134,9 +134,11 @@ def test_quarters_of_depreciation_alone_do_not_vouch_for_each_other_but_the_year
     whole = [_span(v, 2025, m) for m, v in ((3, 50.0), (6, 101.0), (9, 153.0), (12, 206.0))]
     switched = _served({SHORT: whole, "Depreciation": [_span(206.0, 2025, 12), _span(54.0, 2026, 3)]})
     assert switched[("quarterly", "2026-03-31")] == 54.0
-    # The amortization has ended: the intangible assets are tagged as zero on the quarter's end. Goodwill proves nothing.
+    # The amortization has ended: the intangible assets are tagged as zero on the quarter's end. Goodwill and an
+    # asset without an end prove nothing.
     zero = {k: v for k, v in _span(0.0, 2026, 3).items() if k != "start"}
-    for tag, value in (("FiniteLivedIntangibleAssetsNet", 62.0), ("Goodwill", None)):
+    for tag, value in (("FiniteLivedIntangibleAssetsNet", 62.0), ("Goodwill", None),
+                       ("IndefiniteLivedIntangibleAssetsExcludingGoodwill", None)):
         ended = _served({SHORT: wide, "Depreciation": narrow[:-1], tag: [zero]})
         assert ended.get(("quarterly", "2026-03-31")) == value
 
