@@ -7,9 +7,11 @@ Each test registers its own question, not a real one, and answers EVREN and Deep
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from datetime import date, datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -563,6 +565,44 @@ def test_a_second_asker_asks_nothing_while_one_holds_the_ask_lock(http_mock):
     assert http_mock.requests == [] and "another SEC read is asking" in check["note"]
     run()
     assert len(http_mock.requests) == 1
+
+
+def test_a_waiting_news_job_gets_evren_between_two_companies(http_mock, monkeypatch):
+    """28 Dec 2026: one read held EVREN for an hour and three hourly News runs were skipped."""
+    order, waits = [], []
+
+    def news():
+        with job_lock.acquire("evren_turn", wait=20) as got:
+            order.append("news" if got else "no turn")
+
+    def answer(request):
+        order.append("asked")
+        if not waits:
+            waits.append(threading.Thread(target=news))
+            waits[0].start()
+            time.sleep(0.5)                                 # the News job stands at the lock while this company is asked
+        order.append("answered")
+        return 200, json.dumps(chat('{"products": ["x"]}')), {}
+    http_mock.add("/chat/completions", answer)
+    monkeypatch.setattr(asker, "TURN_GAP_S", 1.0, raising=False)
+    question()
+    run()
+    waits[0].join(30)
+    assert order == ["asked", "answered", "news", "asked", "answered"]
+
+
+def test_a_fetch_only_read_stands_still_while_a_store_is_built(http_mock, monkeypatch):
+    http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
+    looks = iter([[("rcdata_build", 7)], [("rcdata_build", 7)], [("rcdata_build", os.getpid())]])   # its own is not waited for
+    asked_at = []
+    monkeypatch.setattr(asker, "job_lock", SimpleNamespace(acquire=job_lock.acquire, writes_of=job_lock.writes_of,
+                        holders=lambda: asked_at.append(len(http_mock.requests)) or next(looks, [])))
+    monkeypatch.setattr(asker, "busy_problem", lambda: None)
+    monkeypatch.setattr(asker, "TURN_LOOK_S", 0.01, raising=False)
+    monkeypatch.setenv(asker.SLICE_ENV, "7200")
+    question()
+    fx.run(reads.NAME, reread=True, no_duckdb=True)
+    assert asked_at == [0, 0, 0, 1] and len(http_mock.requests) == 2
 
 
 def test_a_question_is_answered_before_the_next_one_builds_its_inputs(http_mock):
