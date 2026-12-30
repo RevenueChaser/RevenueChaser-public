@@ -1163,8 +1163,9 @@ is the schedule's own request (`RunContext.scheduled`, `requested_by` `schedule`
 person asking for it, and a build called any other way is not held at all), `base.build_kind_many` raises
 `base.WholeBuildByHand` before the build file is opened, and the request ends `skipped` with the reason on its check
 row. Nothing is copied, staged or swapped, so the live file is untouched and the dataset stays due for the next
-pass. The reason it holds: a whole `prices` build is 86 min for the 2010+ volume and 6 h 12 min with the WRDS
-history, against a builder window of under an hour, while a build on the live copy fits it — so `prices/serving` is
+pass. The reason it holds: when the rule was written, a whole `prices` build took 86 min for the 2010+ volume and
+6 h 12 min with the WRDS history (7.5 to 15 min since 15 Dec 2026, read off the server's job log on 29 Dec), against a
+builder window of under an hour, while a build on the live copy fits it — so `prices/serving` is
 in the scheduled flow (it no longer `starts_by_hand`) and only its whole build waits for a person.
 A kind's **own daily build** (`run --build-only --kind prices`, the `life-rc-build-prices` timer) is not the hourly
 pass, even though it runs the schedule's requests: `_run_queue` passes `own_timer`, its contexts are not `scheduled`,
@@ -1396,7 +1397,7 @@ is due. With cadence `daily` (the default, and what an unknown cadence reads as)
 market series (as-of today) on the first pass of each trading day. `weekly` and `monthly` are due 7 and 30 days after
 the last check. `wrds/prices` is due again the next day, trading day or not, while the newest session's bar is not in
 (Compustat publishes it the morning after). A check with no `next_check_due` (past the calendar's table) is due once the as-of is newer. The
-build pass (`--build-only`) takes a dataset for a staged Parquet, and one that names rules from outside its files
+build pass (`--build-only`) takes a dataset for a staged Parquet, also one its own drain staged from a fetch that still waited (#3197), and one that names rules from outside its files
 (`rules_state()`: the predecessor pairs of `sec/companyfacts` and `sec/forms`) also when its rules are no longer the
 ones its live file was built by (`due.rules_moved`, #3093). A
 loop run (`run` without `--once`) does this once, at start. A due-step error (a due check that raised, `ops.sqlite`
@@ -1884,7 +1885,9 @@ oil, Cboe's VVIX, Yahoo's MOVE and wheat; `core/rotation_reference.py`; Yahoo's 
 range backfill stays ETF-only. **Asymmetric Growth** scores its momentum from `split` bars up to SPY's newest session
 (`SELECTION_VERSION` 8, after G6's 7); its freeze anchor still asks D01 until the ledger moves (G4). Until the history run (Run H)
 the store holds only the bars from the prices layer's deploy day on, so a two-year window or a 52-week high is short
-and the boards say so (too few sessions, momentum unknown) rather than reading the empty old D01.
+and the boards say so (too few sessions, momentum unknown) rather than reading the empty old D01. On a day without a
+trade (`volume` 0) Compustat's high and low are the ask and the bid; the table keeps them, and `ticker_bars` and
+`core/prices.py` `daily_bars` give the close for both (`read.traded_range`, #3009).
 
 ### The delisted serving layer (`delisted.duckdb`, #1219)
 
@@ -2626,7 +2629,7 @@ board adds one entry and reads the answers through `rcdata.read.sec_reads(ciks, 
 evidence and comparison in `rcdata/customer_shares.py`): each customer's share of revenue as the annual report's text
 states it, stored with the shares the same filing tags. A board reads it through `rcdata.read.confirmed_customer_shares`,
 which gives only the shares that the tag or Compustat's row repeats; the Value Chain board shows no other share of a
-profile's customer. Then `debt.note` (#737; `sec_reads/debt_note.py`, prompt and parse
+profile's customer, and shows it before a Compustat row's own (#3304). Then `debt.note` (#737; `sec_reads/debt_note.py`, prompt and parse
 in `rcdata/sec_debt_note.py`), which the Fundamentals board reads through `core/fundamentals_layer.py`. Then `earnings.call` (#1915; `sec_reads/earnings_call.py`, prompt, parse and check in
 `rcdata/call_read.py`): the newest stored earnings call and its quarter's release, read into fixed fields whose every
 item is checked against the sentence it quotes (`Question.check`); no board shows it before its 30-call audit. A

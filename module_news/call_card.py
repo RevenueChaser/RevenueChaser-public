@@ -27,6 +27,7 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 
 from revenuechaser.rcdata import call_quarter, call_read, call_second, hard_questions
 
@@ -187,9 +188,14 @@ def _when(ticker: str, cik: str, quarter: str) -> dict:
     behind = min(last - call_quarter.number(label) for label in labels)
     if len(labels) > 1:
         return {"date": None, "older": behind >= 2}
+    month = calendar.get("fiscal_year_end_month")
+
+    def label(end) -> str | None:
+        # A year that ends in the first days of February is month 2 in the calendar, while its quarters are stored a month
+        # earlier, as 31 October (OXM, VNCE: #3198). Only an end without a label of its own is read that way.
+        return label_of(end, month) or (label_of(end + timedelta(days=28), month) if end else None)
     day = calendar.get("latest_report_date") if behind == 0 else next(
-        (r["report_date"] for r in read.earnings_report_history(cik)
-         if label_of(r["period_end"], calendar.get("fiscal_year_end_month")) == labels[0]), None)
+        (r["report_date"] for r in read.earnings_report_history(cik) if label(r["period_end"]) == labels[0]), None)
     return {"date": day, "older": behind >= 2}
 
 

@@ -105,16 +105,44 @@ def test_only_one_named_other_company_is_an_edge_and_the_filings_own_biggest_sha
 
 
 def test_a_compustat_customer_is_not_called_the_filings_xbrl():
-    """#2637: the row says Compustat, and keeps its place over the profile's share."""
+    """#2637: the row says Compustat."""
     rows = [{"customer": "Apple Inc", "customer_type": "COMPANY", "share": 0.12, "period_end": "2025-06-30",
              "source": "wrds/segments"}]
     (edge,) = engine.filing_edges("MSFT", "", "2025-07-30", rows)
     assert (edge["source"], edge["share_pct"]) == ("compustat", 12.0)
     assert edge["snippet"] == ("Compustat customer data: Apple Inc 12% of revenue (fiscal year ending 2025-06-30; "
                                "customer sales over the SEC annual revenue)")
-    profile = {**edge, "source": "profile", "share_pct": 11.0, "snippet": "our quote"}
-    assert [e["source"] for e in engine._one_per_pair(engine.merge_profile([edge], [profile]))] == ["compustat"]
-    assert [e["source"] for e in engine._one_per_pair([profile, edge])] == ["compustat"]        # two stored rows
+
+
+def test_the_filings_confirmed_share_wins_over_compustats_3304():
+    """AMT to AT&T: Compustat has 9.92 % and 7.08 %, one row per business line, and the board showed the first; the filing
+    says 17 %. A profile only holds shares two sources give alike (#2928). Without one, Compustat's share stays. The same
+    figures here with two companies the alias table knows."""
+    rows = [{"customer": "Apple Inc", "customer_type": "COMPANY", "share": s, "period_end": "2025-12-31",
+             "source": "wrds/segments"} for s in (0.0992, 0.0708)]
+    (edge,) = engine.filing_edges("MSFT", "", "2026-02-24", rows)
+    assert (edge["dst_ticker"], edge["source"], edge["share_pct"]) == ("AAPL", "compustat", 9.92)
+    stated = {**edge, "source": "profile", "share_pct": 17.0, "snippet": "Apple 17%"}
+    tagged = {**edge, "source": "xbrl", "share_pct": 16.0}
+    named = {**stated, "share_pct": None}
+    for profile, want in ((stated, stated), (named, edge)):
+        assert engine._one_per_pair(engine.merge_profile([edge], [profile])) == [want]
+        assert engine._one_per_pair([edge, profile]) == engine._one_per_pair([profile, edge]) == [want], "two stored rows"
+    assert engine._one_per_pair(engine.merge_profile([tagged], [stated])) == [tagged], "the filer's own tag stays first"
+
+
+def test_tens_petco_is_not_the_pet_shop_3198():
+    """The tanker owner's customer has the pet shop's name in Compustat; a pet food maker's customer is the shop."""
+    names = {engine.aliases._key("Petco Health and Wellness"): "WOOF"}
+    row = {"customer": "Petco Health and Wellness", "customer_type": "COMPANY", "share": 0.12,
+           "period_end": "2025-12-31", "source": "wrds/segments"}
+    assert engine._xbrl_customer_edges("TEN", [row], names) == []
+    (edge,) = engine._xbrl_customer_edges("FRPT", [row], names)
+    assert (edge["dst_ticker"], edge["share_pct"]) == ("WOOF", 12.0)
+    profile = {"customers": [{"name": "Petco Health and Wellness", "share": 0.0326, "quote": "Petco 3.26 %"}]}
+    (own,) = engine.profile_edges("TEN", profile, names=names)
+    assert (own["dst_name"], own["dst_ticker"], own["share_pct"]) == ("Petco Health and Wellness", "", 3.26)
+    assert engine.profile_edges("FRPT", profile, names=names)[0]["dst_ticker"] == "WOOF"
 
 
 def test_a_share_of_nothing_is_no_edge_and_hides_none():
