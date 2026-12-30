@@ -75,13 +75,26 @@ def test_a_purchase_two_owners_told_counts_when_the_first_ticks_no_role(buys):
     assert buys(_tx(is_officer=False)) == {}
 
 
+def test_a_correction_by_the_other_owner_leaves_the_role_of_the_first():
+    """The trade stands under its first owner; the other's role beside that name is wrong, and without the 10 % mark a third
+    owner's filing of the trade counted again."""
+    first = _tx(is_officer=False, is_ten_pct=True)
+    other = {"owner_cik": "2", "owner_name": "Owner 2", "is_officer": False, "is_director": True}
+    fix = _tx(accession="c", form="4/A", filed=date(2026, 12, 9), price=11.0, **other)
+    third = _tx(accession="d", owner_cik="3", filed=date(2026, 12, 10), price=11.0)
+    lines = ownership._share_lines([first, _tx(accession="b", filed=date(2026, 12, 3), **other), fix, third], DAY, TODAY)
+    assert [(r["owner_name"], r["is_ten_pct"], r["is_director"], r["price"]) for _, r in lines] == [("Owner 1", True, False, 11.0)]
+    joint = _tx(accession="b", filed=date(2026, 12, 3), **other)
+    assert [r["owner_name"] for _, r in ownership._share_lines([_tx(is_officer=False), {**joint, "is_ten_pct": True}], DAY, TODAY)] == ["Owner 2"]
+
+
 def test_a_correction_can_tick_the_role(buys):
     fix = _tx(accession="b", form="4/A", filed=date(2026, 12, 9), price=11.0)
     assert buys(_tx(is_officer=False), fix) == {"AAA.A": (330_000.0, 1, 0), "AAA.B": (330_000.0, 1, 0)}
     assert buys(_tx(), {**fix, "is_officer": False}, asked=["AAA.A"]) == {"AAA.A": (330_000.0, 1, 0)}
 
 
-@pytest.mark.parametrize("ticker, title", [("AAA-PA", "Depositary Shares, Series A"), ("AAAW", "Warrants")])
+@pytest.mark.parametrize("ticker, title", [("AAA-PA", "Depositary Shares, Series A"), ("AAAW", "Warrants to purchase Common Stock")])
 def test_a_line_of_the_companys_warrant_or_preferred_share_is_no_buy_of_its_shares(buys, ticker, title):
     lines = _tx(ticker, security_title=title), _tx("AAA.B", accession="b", shares=1_000.0)
     assert buys(*lines, asked=["AAA.A"]) == {"AAA.A": (10_000.0, 1, 0)}

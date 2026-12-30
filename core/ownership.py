@@ -695,7 +695,7 @@ INSIDER_CLUSTER_DAYS = 30   # two or more insiders buying within this many days 
 INSIDER_PRICE_BAND = 5.0    # a line priced over 5x, or under 1/5 of, the stock's reference close is a typo
 _SHARE_CLASS = re.compile(r"\b(class|series)\s+([a-z])\b", re.I)
 _PREFERRED = re.compile(r"\b(preferred|preference|pfd)\b", re.I)
-_COMMON = re.compile(r"\b(common|ordinary)\b", re.I)
+_COMMON = re.compile(r"^(?!.*\bwarrants?\b.*\b(common|ordinary)\b).*\b(common|ordinary)\b", re.I)    # no "Warrants to buy Common Stock"
 
 
 def _day_closes(tickers, start: date, end: date) -> dict[str, list[tuple[date, float]]]:
@@ -988,11 +988,16 @@ def _next_to(new: dict, old: dict) -> bool:
     return bool(one and other and new.get("direct_indirect") == old.get("direct_indirect") and (one[0] == other[1] or one[1] == other[0]))
 
 
-_ROLE = ("is_officer", "is_director", "is_ten_pct", "officer_title")
-
-
 def _has_role(r: dict) -> bool:
     return bool(r.get("is_officer") or r.get("is_director") or r.get("is_ten_pct"))
+
+
+def _teller(line: dict, r: dict) -> tuple[str, ...]:
+    """The fields that say who traded, where ``line`` takes them from ``r``: another filing of the same insider, or the
+    first one with a role. The role of one owner is never put beside the name of another."""
+    if not _has_role(r) or _has_role(line) and r.get("owner_cik") != line.get("owner_cik"):
+        return ()
+    return "owner_cik", "owner_name", "owners", "is_officer", "is_director", "is_ten_pct", "officer_title"
 
 
 def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date, dict]]:
@@ -1050,7 +1055,7 @@ def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date,
                     at.setdefault(numbers(r), []).append(old)
                     lines[old] = (day, {**lines[old][1], **{k: r.get(k) for k in (
                         "shares", "price", "shares_after", "security_title", "aff10b5one", "acquired_disposed", "direct_indirect",
-                        *(_ROLE if _has_role(r) else ()))}})
+                        *_teller(lines[old][1], r))}})
                 todo = left
             if free and not todo and total == sum(old["shares"] for old in before.values()):
                 gone.update(free)
@@ -1060,8 +1065,8 @@ def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date,
                     i = len(lines)
                     at.setdefault(numbers(r), []).append(i)
                     lines.append((day, r))
-                elif _has_role(r) and not _has_role(lines[i][1]):
-                    lines[i] = (day, {**lines[i][1], **{k: r.get(k) for k in ("owner_cik", "owner_name", "owners", *_ROLE)}})
+                else:
+                    lines[i] = (day, {**lines[i][1], **{k: r.get(k) for k in _teller(lines[i][1], r)}})
                 mine.append(i)
     return [line for i, line in enumerate(lines) if i not in gone]
 
