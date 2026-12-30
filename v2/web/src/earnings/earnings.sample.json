@@ -3105,7 +3105,7 @@
         "R1 · Drivers",
         "reserved 0%",
         "30-day change of the EPS estimate before the report; shown, no vote",
-        "Alpha Vantage's EPS estimates (stored), Yahoo's for a company it has none for; none once the report is out or where it is of another quarter"
+        "The stored EPS estimates of Alpha Vantage, Yahoo's for a company it has none for; none once the report is out or where it is of another quarter"
        ],
        [
         "R2 · EPS surprise history",
@@ -3625,7 +3625,7 @@
         "R1 · Drivers",
         "reserved 0%",
         "30-day change of the EPS estimate before the report; shown, no vote",
-        "Alpha Vantage's EPS estimates (stored), Yahoo's for a company it has none for; none once the report is out or where it is of another quarter"
+        "The stored EPS estimates of Alpha Vantage, Yahoo's for a company it has none for; none once the report is out or where it is of another quarter"
        ],
        [
         "R2 · EPS surprise history",

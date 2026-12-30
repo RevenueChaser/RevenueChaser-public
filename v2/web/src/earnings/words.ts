@@ -58,7 +58,6 @@ const TERMS: ReadonlyArray<[RegExp, string]> = [
   [/^card\.rule_audit \(R2\)$/g, 'The result of the EPS rule'],
   [/^earnings_reported \(EPS vs consensus\)$/g, 'Reported EPS against the consensus'],
   [/ \((alphavantage|finnhub|yahoo|yfinance)[^)]*\)/g, ''],
-  [/\byfinance EPS trend \(stored\)/g, 'The stored trend of the EPS estimate (Yahoo)'],
   [/\bFRED DGS10 \(stored\)/g, 'The stored 10-year Treasury yield (FRED)'],
   [/\b10Y rate beta\b/g, 'sensitivity to the 10-year yield'],
   [/\bSigned Sloan \(R7\) mapped 0–100/g, 'Accruals of the accounting rule on a scale of 0–100'],
