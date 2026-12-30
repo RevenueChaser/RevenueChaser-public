@@ -447,11 +447,29 @@ def test_a_newer_annual_report_asks_for_a_new_count_of_the_units(monkeypatch):
     assert old() == ["1652044"]
 
 
+@pytest.mark.parametrize("day, asks", [("2025-07-01", []), ("2025-06-28", ["1652044"])])       # 483 and 486 days
+def test_a_count_no_annual_report_follows_asks_for_a_new_one_by_its_age(monkeypatch, day, asks):
+    """Brookfield Renewable and Telesat: a 20-F whose cover is not typed, so no newer report is ever seen."""
+    _shares_and_floats()
+    monkeypatch.setattr(cover_shares, "UNITS", {"1652044": ("k", day, 2e9, GOOG_LISTED)})
+    _build()
+    assert [i["key"] for i in ops.open_issues_of_kind(prices_serving.NAME, "partner_units_old")] == asks
+
+
 @pytest.mark.parametrize("grown, asks", [(0.3e9, []), (0.5e9, ["1652044"])])
 def test_a_listed_count_that_eats_the_units_asks_for_a_new_count(monkeypatch, grown, asks):
+    """On the count the cap takes, not the cover's: Summit Hotel's grew in Compustat alone."""
     _shares_and_floats()
     monkeypatch.setattr(cover_shares, "UNITS", {"1652044": ("k", "2026-01-31", 2e9, GOOG_LISTED - grown)})
-    _cover("1652044", "0001652044-26-000071", GOOG_CLASSES, as_of=date(2026, 8, 1))
+    _build()
+    assert [i["key"] for i in ops.open_issues_of_kind(prices_serving.NAME, "partner_units_old")] == asks
+
+
+@pytest.mark.parametrize("listed_then, asks", [(1.245e9, []), (0.945e9, ["910073"])])
+def test_a_split_alone_does_not_ask_for_a_new_count(monkeypatch, listed_then, asks):
+    """Flagstar's 1-for-3: the counts of 2 August are in the old shares, the caps in the new ones."""
+    _shares_and_floats()
+    monkeypatch.setattr(cover_shares, "UNITS", {"910073": ("k", "2026-08-02", 0.45e9, listed_then)})
     _build()
     assert [i["key"] for i in ops.open_issues_of_kind(prices_serving.NAME, "partner_units_old")] == asks
 

@@ -184,9 +184,11 @@ READ = {
 #: least ``CLAIM_MIN`` of its listed shares: ``{CIK: (annual report, day of the count, units others hold, the company's
 #: listed shares then, the listed shares of one unit when not one)}``. A unit exchanged since is a listed share now, so
 #: ``serving`` takes what the listed count grew by off the units. An LTIP unit counts when the filing says it is vested or
-#: does not tell it apart. A newer annual report, or a listed count that grew by more than ``UNITS_EATEN`` of the units,
-#: asks for a new reading (``partner_units_old``).
+#: does not tell it apart; one the filing tells apart without saying what is vested does not. ``partner_units_old`` asks for
+#: a new reading after a newer annual report, when the count is older than the last day a next one is due (a foreign
+#: issuer may have no typed cover), or when the newest cap leaves more than ``UNITS_EATEN`` of the units out.
 UNITS_EATEN = 0.3
+UNITS_MAX_AGE_DAYS = 600
 UNITS = {
     "1381197": ("0001381197-26-000062", "2025-12-31", 1_250_737_416, 445_612_825),  # Interactive Brokers
     "1393818": ("0001193125-26-082531", "2025-12-31", 445_586_312, 748_688_068),  # Blackstone
@@ -196,7 +198,7 @@ UNITS = {
     "74208": ("0000074208-26-000013", "2025-12-31", 22_600_000, 328_273_044),  # UDR, with its DownREIT units
     "1360901": ("0001628280-26-010273", "2025-12-31", 2_600_000, 38_522_790),  # Evercore: the vested units
     "1037540": ("0001037540-26-000006", "2026-02-20", 18_829_527, 158_629_124),  # BXP
-    "1868159": ("0001868159-26-000012", "2025-12-31", 21_728_514, 226_967_652),  # Lineage, without its LTIP units
+    "1868159": ("0001868159-26-000012", "2025-12-31", 22_134_752, 226_967_652),  # Lineage, with its 406,238 vested LTIP units
     "899689": ("0000899689-26-000009", "2025-12-31", 16_650_713, 190_666_367),  # Vornado
     "1581990": ("0001581990-26-000012", "2025-12-31", 35_096_306, 197_904_124),  # Plains GP
     "1476204": ("0001476204-26-000005", "2025-12-31", 12_700_000, 125_788_000),  # Phillips Edison
@@ -215,7 +217,7 @@ UNITS = {
     "907254": ("0000907254-26-000006", "2025-12-31", 11_085_511, 24_551_168),  # Saul Centers
     "1689796": ("0001104659-26-016450", "2025-12-31", 13_100_000, 59_527_000),  # JBG Smith
     "1497645": ("0001497645-26-000015", "2025-12-31", 13_009_276, 108_798_686),  # Summit Hotel
-    "1759774": ("0001628280-26-011212", "2026-02-24", 5_384_016, 27_467_131),  # Postal Realty, without its LTIP units
+    "1759774": ("0001628280-26-011212", "2025-12-31", 5_384_016, 26_849_381),  # Postal Realty, without its LTIP units
     "1782430": ("0001493152-26-011682", "2025-12-31", 42_347_555, 13_257_425),  # Strawberry Fields
     "1569187": ("0001569187-26-000019", "2026-02-20", 21_209_375, 80_176_689),  # Armada Hoffler, without its LTIP units
     "1562528": ("0001562528-26-000008", "2025-12-31", 8_385_951, 80_843_557),  # Franklin BSP
@@ -228,7 +230,7 @@ UNITS = {
     "1828937": ("0001628280-26-017692", "2025-12-31", 8_381_821, 7_899_344),  # Finance of America
     "1649096": ("0001437749-26-005856", "2025-12-31", 26_317_396, 16_146_546),  # Clipper
     "1847874": ("0001437749-26-007063", "2026-02-27", 4_289_227, 41_200_000),  # Mobile Infrastructure
-    "1903382": ("0001104659-26-021568", "2025-12-31", 7_365_404, 4_047_114),  # Bluerock Homes, without its LTIP units
+    "1903382": ("0001104659-26-021568", "2025-12-31", 8_866_000, 4_047_114),  # Bluerock Homes: 7,365,404 and its vested LTIP units, from their 11.34 %
     "1654595": ("0001104659-26-022253", "2025-12-31", 1_111_021, 1_110_000),  # Medalist
     "82473": ("0001493152-26-024361", "2026-01-31", 2_823_355, 9_331_544),  # InnSuites
 }
