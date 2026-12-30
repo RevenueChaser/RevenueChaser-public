@@ -160,3 +160,48 @@ def test_the_free_writer_is_not_gated_and_not_recorded(rawstore_tmp_db, monkeypa
     client = _answer()
     assert evren.complete("sys", "user", client=client, use_cache=False) == "{}"
     assert client.calls == 1 and _rows() == []
+
+
+@pytest.mark.parametrize("usage, micros", [({"prompt_tokens": 1_000_000, "completion_tokens": 0}, 150_000),
+                                           ({"prompt_tokens": 0, "completion_tokens": 1_000_000}, 600_000)])
+def test_a_reply_cut_in_its_thinking_is_booked_by_its_tokens(rawstore_tmp_db, usage, micros):
+    """It has no answer and is billed all the same, so the day cap must see it (#3377). Without a count nothing is known."""
+    for counted in (usage, {}):
+        client = _Client({"choices": [{"message": {"content": ""}, "finish_reason": "length"}], "usage": counted})
+        with pytest.raises(ds.DeepSeekError, match="finish_reason length"):
+            ds.complete("sys", "user", client=client, use_cache=False, model="deepseek-v4-flash-think")
+    assert sum(r["usd_micros"] for r in _rows()) == micros
+
+
+@pytest.mark.parametrize("status, text", [
+    (402, "{}"), (400, '{"error": {"message": "litellm.BadRequestError: DeepseekException - Insufficient Balance"}}')])
+def test_an_empty_balance_is_a_writer_that_is_down(rawstore_tmp_db, status, text):
+    """So a run moves to its backup, and no company is counted as a failed try, as with EVREN's 402 (#3377)."""
+    client = _answer()
+    client._resp.status_code, client._resp.text = status, text
+    with pytest.raises(ds.DeepSeekTransientError, match="no balance left"):
+        ds.complete("sys", "user", client=client, use_cache=False, model=MODEL)
+    assert client.calls == 1 and _rows() == []
+    client._resp.status_code = 400                      # a refused request that quotes a headline is not an empty account
+    client._resp.text = '{"error": {"message": "bad request: Congo warns of insufficient balance at its central bank"}}'
+    with pytest.raises(ds.DeepSeekError) as refused:
+        ds.complete("sys", "user", client=client, use_cache=False, model=MODEL)
+    assert not isinstance(refused.value, ds.DeepSeekTransientError)
+
+
+@pytest.mark.parametrize("gate", ["cap", "peak"])
+def test_a_second_attempt_asks_both_gates_again(rawstore_tmp_db, monkeypatch, gate):
+    """The wait after a 429 may reach the peak hours, or another job may spend the day's money in it (#3377)."""
+    client = _answer()
+    client._resp.status_code = 429
+    monkeypatch.setenv(llm_spend.CAP_ENV, "1")
+
+    def slept(_s):
+        if gate == "cap":
+            _spend(1.0)
+        else:
+            monkeypatch.setattr(ds, "peak_blocked", lambda now=None: True)
+    monkeypatch.setattr(ds, "_sleep", slept)
+    with pytest.raises(ds.BudgetSpentError if gate == "cap" else ds.PeakHoursError):
+        ds.complete("sys", "user", client=client, use_cache=False, model=MODEL)
+    assert client.calls == 1

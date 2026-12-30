@@ -133,6 +133,7 @@ function Charts({ card, window }: { card: Card; window: Window }) {
     series: series.map(([name, c]) => ({ name, c, ...(more.mark === 'bars' ? {} : { mark: name === 'Consensus' ? ('levels' as const) : ('points' as const) }) })), ...more,
   });
   const estimated = quarters.some((q) => q.revenue_est !== null);
+  const revenues = quarters.filter((q) => q.revenue_actual !== null).length;
   const none = <p className="rc-er-quiet">No completed earnings history.</p>;
   return (
     <>
@@ -146,10 +147,10 @@ function Charts({ card, window }: { card: Card; window: Window }) {
         </>
       ) : (
         <>
-          <ChartBlock
+          {revenues === 1 && !estimated ? <p className="rc-er-quiet">Revenue is stored for one quarter only: no chart.</p> : <ChartBlock
             label="Revenue by quarter" height={150} dataAsof={null}
             body={chart('Revenue ($)', 'Reported revenue of each quarter.', [['Actual', quarters.map((q) => q.revenue_actual)], ...(estimated ? [['Consensus', quarters.map((q) => q.revenue_est)] as [string, Array<number | null>]] : [])], { mark: 'bars', compactTicks: true, legend: 'names' })}
-          />
+          />}
           <Said figures={figures.revenue} />
         </>
       )}

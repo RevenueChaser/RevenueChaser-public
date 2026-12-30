@@ -54,6 +54,7 @@ class Writer:
         self._lock = threading.Lock()
         from revenuechaser.core.providers import evren
         self._evren = threading.BoundedSemaphore(evren.MAX_WORKERS)    # a run of eight threads may move to EVREN
+        self._evren_taken = evren_busy  # another run has EVREN's turn, so this one may not move to it either
         self.held = ""                  #: why this run asks nobody, "" while it may ask
         if evren_busy and self.main[0] == "evren" and not self._move("EVREN is busy with another run"):
             why = ("no backup is chosen" if self.backup is None
@@ -68,6 +69,8 @@ class Writer:
 
     def _move(self, why: str) -> bool:
         with self._lock:
+            if self.backup is not None and self.backup[0] == "evren" and self._evren_taken:
+                return False
             if not self.moved and self.backup is not None and not llm_writers.missing(self.backup[0]) \
                     and not closed(*self.backup):
                 self.moved = why

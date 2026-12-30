@@ -46,9 +46,12 @@ MAX_ATTEMPTS = 2
 # eszamanli istek", two different models answer side by side). It was 4 from 30 Nov 2026. A pool that sends to EVREN
 # stays at this; the LiteLLM gate (home-server etc/litellm/config.yaml) holds the same cap per model name.
 MAX_WORKERS = 1
-#: Whose turn it is to ask EVREN (``core.job_lock``). The SEC reader holds it for one company at a time and an hourly News
-#: job for its run (``scripts/board_fetch.py``), so a read that takes days costs News no hour.
+#: Whose turn it is to ask EVREN (``core.job_lock``). The SEC reader holds it for one request at a time and an hourly News
+#: job's timer for its run (``scripts/board_fetch.py``), so a read that takes days costs News no hour.
 TURN_LOCK = "evren_turn"
+#: Held by a News job itself from its start to its end (``app.runners._news_at_evren``): the reader leaves the turn alone while
+#: it is, so a timer that ended early gives nothing away. A lock of its own, because no process can hand its lock to another.
+NEWS_LOCK = "evren_news"
 # EVREN answers HTTP 503 ``model_capacity_exhausted`` with ``error.evren.resets_at`` when the shared model is full
 # (measured 15 Nov 2026 10:54-10:58: 12 calls, every one refused, the run stopped as transient). Such a reply is
 # waited out until ``resets_at`` (bounded) and retried up to CAPACITY_ATTEMPTS times; any other 5xx stays final. A 429
@@ -170,9 +173,10 @@ def complete(system: str, user: str, *, thinking: bool = False,
              prompt_version: str | None = None,
              validate: Callable[[str], bool] | None = None,
              model: str | None = None, usage: dict | None = None,
-             capacity_attempts: int | None = None) -> str:
+             capacity_attempts: int | None = None, wait: Callable[[float], None] | None = None) -> str:
     """One chat completion: cache, then the key, then HTTP. ``capacity_attempts``: how often a full model is waited out
-    (:data:`CAPACITY_ATTEMPTS`); a job whose backup writer is ready asks for fewer (:mod:`core.llm_backup`). ``thinking`` / ``reasoning_effort`` / ``now`` are
+    (:data:`CAPACITY_ATTEMPTS`); a job whose backup writer is ready asks for fewer (:mod:`core.llm_backup`). ``wait`` waits
+    such a time out in the caller's way (it may raise, which ends the call); by default the thread sleeps. ``thinking`` / ``reasoning_effort`` / ``now`` are
     accepted for the writer signature and not sent. ``model`` is the board's
     (#360), else ``MODEL``; it is a parameter, never a module-level swap."""
     model = model or MODEL
@@ -222,7 +226,7 @@ def complete(system: str, user: str, *, thinking: bool = False,
                 # The account's concurrency or fair share is full (measured 15 Nov 2026 11:15 with 4 workers): wait
                 # for Retry-After or the reset like a capacity 503, not the two-second 429 retry.
                 capacity += 1
-                _sleep(_capacity_wait(r))
+                (wait or _sleep)(_capacity_wait(r))
                 continue
             if r.status_code == 429:
                 if attempt - capacity < MAX_ATTEMPTS:
@@ -232,7 +236,7 @@ def complete(system: str, user: str, *, thinking: bool = False,
                 raise EvrenTransientError(f"EVREN HTTP 429: {text}")
             if r.status_code == 503 and _CAPACITY_CODE in (r.text or "") and capacity < waits:
                 capacity += 1
-                _sleep(_capacity_wait(r))
+                (wait or _sleep)(_capacity_wait(r))
                 continue
             if 500 <= r.status_code < 600:
                 _failed()

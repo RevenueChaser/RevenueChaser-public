@@ -128,7 +128,7 @@ class CompanyTest {
 
     @Test fun whoItIsItsPriceAndTheReturns() {
         assertEquals(listOf("Nasdaq", "Technology", "Semiconductors", "S&P 500", "Nasdaq Composite"), full.chips)
-        assertEquals("12/24 AM", full.reports)
+        assertEquals("24 Dec, before open", full.reports)
         val p = full.price!!
         assertEquals("52 weeks", p.rangeName)
         assertEquals(0.25, p.move!!, 0.005)

@@ -127,7 +127,8 @@ export function columnsOf(d: Page, place: Place, hidden: readonly string[], besi
   return shown.flatMap((id) => {
     const c = d.columns?.find((x) => x.id === id);
     if (c === undefined) return [];
-    return [{ key: id, label: c.label, kind: 'text' as const, firm: true, sortable: id === 'ticker' || c.sort !== '' }];
+    // The name alone gives way: it takes the room the other columns leave, up to its whole length.
+    return [{ key: id, label: c.label, kind: 'text' as const, firm: id !== 'ticker', sortable: id === 'ticker' || c.sort !== '' }];
   });
 }
 

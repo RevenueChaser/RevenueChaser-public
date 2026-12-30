@@ -305,6 +305,7 @@ export default function EarningsScreen() {
               sort={sort}
               onSortChange={(next) => setSort(pressed(sort, next))}
               onRowClick={(id) => setOpen(open === id ? null : id)}
+              openRow={open ?? undefined}
               listCount={watch.count}
               onOpenWatchLists={setSheet}
               caption="Companies that report, by tier"

@@ -8,8 +8,8 @@ its times. The names in use: ``"edgar_sync"`` (``module_value_chain/reslice.py``
 ``"rcdata_build"`` is the market-store builder (``python -m revenuechaser.rcdata.build``,
 #206), held for its whole run so a second builder is refused; ``"sec_reads_ask"`` is the SEC reader tool's one asker
 (``rcdata/build/sec_reads/reads.py``), held while a run asks a model, whoever started the run; ``"evren_turn"`` is EVREN's
-one request at a time, held by that reader for one company and by an hourly News job for its run
-(``core/providers/evren.py``). The old store's writers (daily bars, index lists,
+one request at a time, held by that reader for one request and by an hourly News job's timer for the run; ``"evren_news"``
+is held by the News job itself, and the reader stands still while it is (``core/providers/evren.py``). The old store's writers (daily bars, index lists,
 identity, the universe refresh, the single-board Fetch lock and the nightly inputs) went with #860.
 
 The lock is a file in the store dir, and **the kernel owns its liveness**: ``acquire()`` opens it and takes a
@@ -336,6 +336,8 @@ WRITES: dict[str, tuple[str, ...]] = {
     "sec_reads_ask": (),
     # Whose turn it is to ask EVREN: a provider's queue, no file.
     "evren_turn": (),
+    # A News job is at EVREN: the reader's word to stand still, no file.
+    "evren_news": (),
 }
 #: The families whose name carries a tail — one per step, one per board. Matched by prefix.
 WRITES_PREFIX: tuple[tuple[str, tuple[str, ...]], ...] = (

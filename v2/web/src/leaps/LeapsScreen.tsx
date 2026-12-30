@@ -259,6 +259,7 @@ export default function LeapsScreen() {
                 formatCell={format}
                 renderCell={cell}
                 drawnText={drawn}
+                fill
               />
             )}
             {l.product !== 'index' && l.counts.index > 0 && (

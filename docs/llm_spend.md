@@ -12,7 +12,7 @@ One row per **provider, model and New York day** in `provider_spend_daily` (`rcd
 
 | column | meaning |
 | --- | --- |
-| `calls` | paid answers that reached the caller |
+| `calls` | paid replies that were billed: every answer, and a reply without one whose tokens the gate reported (cut in its thinking) |
 | `tokens_in` / `tokens_out` | the tokens the gate reported for them |
 | `usd_micros` | what they cost, in millionths of a USD |
 

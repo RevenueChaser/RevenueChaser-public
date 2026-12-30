@@ -21,6 +21,7 @@ counts as scored, so moving the job between writers does not read the backlog ag
 """
 from __future__ import annotations
 
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -99,9 +100,24 @@ def run(*, run_id: str = "", now: float | None = None, max_rows: int | None = No
     errors: list[str] = []
     slow: list[str] = []                     # the rows EVREN answered: a run that moves to it keeps to its short cap
 
+    guard, flying = threading.Lock(), [0]    # the calls that are out count too: eight threads may move to EVREN at once
+
     def one(row: dict) -> dict | None:
-        if stop or (writer.pair[0] == "evren" and len(slow) >= limit()):
-            return None
+        with guard:
+            if stop or (writer.pair[0] == "evren" and len(slow) + flying[0] >= limit()):
+                return None
+            flying[0] += 1
+        got = None
+        try:
+            got = label(row)
+            return got
+        finally:
+            with guard:                      # in one step, or a thread that looks between the two counts this row twice
+                flying[0] -= 1
+                if got is not None and got.get("provider") == "evren":
+                    slow.append(row["headline_id"])
+
+    def label(row: dict) -> dict | None:
         try:
             reply, (provider, model) = writer.ask(SYSTEM, user(row["headline"]), thinking=True, max_tokens=MAX_TOKENS,
                                                    json_mode=False, use_cache=False, prompt_version=PROMPT_VERSION)
@@ -113,9 +129,7 @@ def run(*, run_id: str = "", now: float | None = None, max_rows: int | None = No
             if len(errors) >= MAX_ERRORS:
                 stop.append(f"{len(errors)} calls failed, the last: {exc}")
             return {"headline_id": row["headline_id"], "label": None}
-        if provider == "evren":
-            slow.append(row["headline_id"])
-        return {"headline_id": row["headline_id"], "label": parse(reply), "model": model}
+        return {"headline_id": row["headline_id"], "label": parse(reply), "provider": provider, "model": model}
 
     answers = []
     if rows:

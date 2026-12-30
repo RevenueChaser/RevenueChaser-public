@@ -11,7 +11,6 @@ import os
 import threading
 import time
 from datetime import date, datetime, timezone
-from types import SimpleNamespace
 
 import pytest
 
@@ -396,6 +395,58 @@ def test_a_question_with_too_few_companies_to_call_its_writer_down_still_reaches
     assert len(http_mock.calls("evren.test")) == 2
 
 
+def test_the_backup_asks_no_text_its_main_writer_answered_or_gave_up_on(http_mock, monkeypatch, one_evren_worker, with_backup):
+    """A paid backup is for what the main writer could not be asked: not for a filing parked after its attempts, nor for one
+    it could not use in this run (#3377). A filing a stop cut short, and one parked long ago, are asked."""
+    from revenuechaser.core import llm_jobs
+    text = {"1": "Alpha makes one thing.", "2": "Beta makes two things.",
+            "3": "Gamma makes three things and sells them.", "4": "Delta makes four things."}
+    ours = llm_jobs.backup
+    monkeypatch.setattr(llm_jobs, "backup", lambda job_id: None)
+    http_mock.add("evren.test", chat("{}"))                         # company 1 is never usable
+    question(ciks=("1",), text=text, chunk_chars=30)
+    for _ in range(reads.MAX_ATTEMPTS):
+        run()
+    assert rows("SELECT cik, status, attempts FROM read_answer") == [("1", "empty", reads.MAX_ATTEMPTS)]
+
+    def asked() -> list[str]:
+        return sorted(json.loads(r.content)["messages"][-1]["content"] for r in http_mock.calls("deepseek.test"))
+
+    questions.QUESTIONS.clear()
+    http_mock.routes.clear()
+    monkeypatch.setattr(llm_jobs, "backup", ours)
+    monkeypatch.setattr(asker, "TRANSIENT_STOP", 1)
+    usable = '{"products": ["x"]}'                                  # company 2 unusable, 3 cut short after its first part
+    answers = iter([(200, json.dumps(chat(content)), {}) for content in ("{}", usable)])
+    http_mock.add("evren.test", lambda req: next(answers, (503, "{}", {})))
+    http_mock.add("deepseek.test", chat(usable))
+    question(ciks=tuple(text), text=text, chunk_chars=30, backup_calls=100)
+    run()
+    first = sorted([text["3"][:30], text["3"][30:], text["4"]])
+    assert asked() == first
+
+    monkeypatch.setattr(reads, "RETRY_AFTER_S", -1)                 # company 1's park is over; EVREN is still down
+    run()
+    assert asked() == sorted([*first, text["1"], text["2"]])
+
+
+def test_what_evren_read_today_does_not_use_up_the_backups_day_cap(http_mock, monkeypatch, one_evren_worker, with_backup):
+    monkeypatch.setattr(asker, "TRANSIENT_STOP", 1)
+    monkeypatch.setattr(reads, "DAY_CAP", 2)
+    many = {str(1000 + i): f"company {i}" for i in range(6)}
+    answers = iter([(200, json.dumps(chat('{"products": ["x"]}')), {})] * 3)
+    http_mock.add("evren.test", lambda req: next(answers, (503, "{}", {})))
+    http_mock.add("deepseek.test", chat('{"products": ["x"]}'))
+    question(ciks=("1000",), text=many, backup_calls=100)
+    run()
+    questions.QUESTIONS.clear()
+    question(ciks=tuple(many), text=many, backup_calls=100)
+    check = run(reread=False)                                       # EVREN reads two more, the backup its own two
+    assert len(http_mock.calls("deepseek.test")) == 2 and "1 wait for tomorrow" in check["note"]
+    run(reread=False)                                               # the backup's own two do use it up
+    assert len(http_mock.calls("deepseek.test")) == 2
+
+
 def test_a_paid_main_writer_in_its_peak_hours_hands_its_question_to_evren(http_mock, monkeypatch, one_evren_worker, with_backup):
     from revenuechaser.core import llm_jobs
     monkeypatch.setattr(llm_jobs, "backup", lambda job_id: ("evren", "evren-deepseek-v4.1-flash"))
@@ -627,42 +678,197 @@ def test_a_second_asker_asks_nothing_while_one_holds_the_ask_lock(http_mock):
     assert len(http_mock.requests) == 1
 
 
-def test_a_waiting_news_job_gets_evren_between_two_companies(http_mock, monkeypatch):
-    """28 Dec 2026: one read held EVREN for an hour and three hourly News runs were skipped."""
+def _news_during_the_first_request(http_mock, monkeypatch, **kw) -> list[str]:
     order, waits = [], []
 
     def news():
         with job_lock.acquire("evren_turn", wait=20) as got:
             order.append("news" if got else "no turn")
+            time.sleep(1.5)                                 # longer than the reader's gap: it waits for the end
+            order.append("news done")
 
     def answer(request):
         order.append("asked")
         if not waits:
             waits.append(threading.Thread(target=news))
             waits[0].start()
-            time.sleep(0.5)                                 # the News job stands at the lock while this company is asked
+            time.sleep(0.5)                                 # the News job stands at the lock while this request is out
         order.append("answered")
         return 200, json.dumps(chat('{"products": ["x"]}')), {}
     http_mock.add("/chat/completions", answer)
-    monkeypatch.setattr(asker, "TURN_GAP_S", 1.0, raising=False)
-    question()
+    monkeypatch.setattr(asker, "TURN_GAP_S", 1.0)
+    question(**kw)
     run()
     waits[0].join(30)
-    assert order == ["asked", "answered", "news", "asked", "answered"]
+    return order
 
 
-def test_a_fetch_only_read_stands_still_while_a_store_is_built(http_mock, monkeypatch):
-    http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
-    looks = iter([[("rcdata_build", 7)], [("rcdata_build", 7)], [("rcdata_build", os.getpid())]])   # its own is not waited for
-    asked_at = []
-    monkeypatch.setattr(asker, "job_lock", SimpleNamespace(acquire=job_lock.acquire, writes_of=job_lock.writes_of,
-                        holders=lambda: asked_at.append(len(http_mock.requests)) or next(looks, [])))
-    monkeypatch.setattr(asker, "busy_problem", lambda: None)
-    monkeypatch.setattr(asker, "TURN_LOOK_S", 0.01, raising=False)
-    monkeypatch.setenv(asker.SLICE_ENV, "7200")
+BETWEEN = ["asked", "answered", "news", "news done", "asked", "answered"]
+
+
+def test_a_waiting_news_job_gets_evren_between_two_companies(http_mock, monkeypatch):
+    """28 Dec 2026: one read held EVREN for an hour and three hourly News runs were skipped."""
+    assert _news_during_the_first_request(http_mock, monkeypatch) == BETWEEN and len(rows()) == 3
+
+
+def test_a_waiting_news_job_gets_evren_between_two_requests_of_one_company(http_mock, monkeypatch):
+    assert _news_during_the_first_request(http_mock, monkeypatch, ciks=("789019",), chunk_chars=30) == BETWEEN
+    assert rows() == [("789019", "ok", 1)]
+
+
+FULL = (503, json.dumps({"error": {"code": "model_capacity_exhausted", "evren": {"resets_at": "2020-01-01T00:00:00Z"}}}), {})
+
+
+def test_a_full_evren_is_waited_out_without_the_turn(http_mock, monkeypatch):
+    replies, free = iter([FULL, (200, json.dumps(chat('{"products": ["x"]}')), {})]), []
+    http_mock.add("/chat/completions", lambda request: next(replies))
+
+    def wait(seconds):
+        with job_lock.acquire("evren_turn") as got:
+            free.append(got)
+    monkeypatch.setattr(evren, "_sleep", wait)
+    question(ciks=("789019",))
+    run()
+    assert free == [True] and rows() == [("789019", "ok", 1)]
+
+
+def test_a_pause_ends_the_wait_for_a_full_evren_and_the_refused_request_is_logged(http_mock, monkeypatch):
+    logged = []
+    monkeypatch.setattr(asker.ops, "log_call", lambda provider, what=None, **kw: logged.append(kw["result"]))
+    http_mock.add("/chat/completions", lambda request: FULL)
+    monkeypatch.setattr(base, "PAUSE_READ_EVERY_S", 0.0)
+    monkeypatch.setattr(evren, "_sleep", lambda s: base.ops.schedule_pause(reads.NAME, by="test"))
     question()
+    run()
+    assert len(http_mock.requests) == 1 and len(logged) == 1 and "Paused" in logged[0]
+
+
+class _Builder:
+    """``job_lock`` as the asker sees it while another process holds ``name`` for ``left`` looks."""
+
+    name = "rcdata_build"
+
+    writes_of = staticmethod(job_lock.writes_of)
+
+    def __init__(self, http_mock, left=0):
+        self.http, self.left, self.asked, self.at_the_turn = http_mock, left, [], 0
+
+    def holders(self):
+        if self.left:
+            self.asked.append(len(self.http.requests))
+            self.left -= 1
+            return [(self.name, 7)]
+        return [("rcdata_build", os.getpid()), ("sec_reads_ask", 7)]       # its own, and one that writes no store
+
+    def acquire(self, name, wait=0.0):
+        self.left, self.at_the_turn = self.left or self.at_the_turn, 0     # the build starts during the wait for the turn
+        return job_lock.acquire(name, wait=wait)
+
+
+@pytest.fixture
+def builder(http_mock, monkeypatch):
+    http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
+    seen = _Builder(http_mock)
+    monkeypatch.setattr(asker, "job_lock", seen)
+    monkeypatch.setattr(asker, "busy_problem", lambda: None)
+    monkeypatch.setattr(asker, "TURN_LOOK_S", 0.01)
+    monkeypatch.setenv(asker.SLICE_ENV, "60")
+    return seen
+
+
+def test_a_fetch_only_read_plans_nothing_while_a_store_is_built(http_mock, builder):
+    """A read inside a build holds the builder's lock itself and waits for no store."""
+    builder.left, planned = 3, []
+    question(ciks=("789019",), inputs=lambda wanted: planned.append(builder.left) or {
+        "789019": questions.Input("acc", "d.htm", date(2026, 2, 1), "text")})
     fx.run(reads.NAME, reread=True, no_duckdb=True)
-    assert asked_at == [0, 0, 0, 1] and len(http_mock.requests) == 2
+    assert planned == [0] and builder.asked == [0, 0, 0] and len(http_mock.requests) == 1
+    builder.left = 10**9
+    question(ciks=("789019",), id="test.in_a_build")
+    run()
+    assert len(http_mock.requests) == 2
+
+
+def test_a_store_that_is_built_for_the_whole_slice_costs_no_request(http_mock, builder, monkeypatch):
+    builder.left = 10**9
+    monkeypatch.setenv(asker.SLICE_ENV, "0.2")
+    question(inputs=lambda wanted: pytest.fail("planned from a store that is being written"))
+    fx.run(reads.NAME, reread=True, no_duckdb=True)
+    assert http_mock.requests == []
+
+
+def _after_the_plan(builder, monkeypatch, left: int) -> None:
+    real = reads._plan
+
+    def plan(*args):
+        out = real(*args)
+        builder.left = left
+        return out
+    monkeypatch.setattr(reads, "_plan", plan)
+
+
+def test_a_build_that_started_after_the_plan_stops_every_writer(http_mock, builder, monkeypatch):
+    _after_the_plan(builder, monkeypatch, 3)
+    for n, provider in enumerate(("evren", "deepseek")):
+        builder.asked.clear()
+        questions.QUESTIONS.clear()
+        question(ciks=("789019",), provider=provider, id=f"test.{provider}")
+        fx.run(reads.NAME, reread=True, no_duckdb=True)
+        assert builder.asked == [n] * 3 and len(http_mock.requests) == n + 1
+
+
+def test_a_build_that_started_during_the_wait_for_the_turn_is_waited_for(http_mock, builder):
+    builder.at_the_turn = 5
+    question(ciks=("789019",))
+    fx.run(reads.NAME, reread=True, no_duckdb=True)
+    assert builder.asked == [0] * 5 and len(http_mock.requests) == 1
+
+
+def test_a_news_job_without_the_turn_still_stops_the_reader(http_mock, builder, monkeypatch):
+    """The News timer's time is up and its job goes on in the dashboard: the turn is free, EVREN is not."""
+    builder.name = "evren_news"
+    _after_the_plan(builder, monkeypatch, 4)
+    question(ciks=("789019",))
+    run()
+    assert builder.asked == [0] * 4 and len(http_mock.requests) == 1
+
+
+def test_a_news_job_that_began_during_the_wait_for_the_turn_goes_first(http_mock, builder):
+    builder.name, builder.at_the_turn = "evren_news", 4
+    question(ciks=("789019",))
+    run()
+    assert builder.asked == [0] * 4 and len(http_mock.requests) == 1
+
+
+@pytest.fixture
+def news_hangs(http_mock, builder, monkeypatch):
+    """After the first request a News job holds EVREN and never ends."""
+    builder.name = "evren_news"
+    monkeypatch.setattr(asker, "TURN_GAP_S", 0.0)
+    monkeypatch.setattr(asker, "AGAIN_S", 0.0, raising=False)
+    monkeypatch.setattr(asker, "SLICE_S", 2.0)
+
+    def after(reply: dict) -> None:
+        def answer(request):
+            builder.left = 10**9
+            return 200, json.dumps(reply), {}
+        http_mock.routes.clear()
+        http_mock.add("/chat/completions", answer)
+    return after
+
+
+def test_a_company_that_loses_the_turn_keeps_what_it_has_and_no_attempt_is_counted(http_mock, news_hangs):
+    news_hangs(chat('{"products": ["x"]}'))
+    question(ciks=("789019",), chunk_chars=30)
+    check = run()
+    assert len(http_mock.requests) == 1 and rows() == [("789019", "partial", 0)] and check["result"] != "failed"
+
+
+def test_a_cut_reply_whose_second_try_loses_the_turn_is_no_attempt(http_mock, news_hangs):
+    news_hangs({"choices": [{"message": {"content": '{"products": ["Az'}, "finish_reason": "length"}], "usage": {}})
+    question(ciks=("789019",))
+    check = run()
+    assert len(http_mock.requests) == 1 and rows() == [] and check["result"] != "failed"
 
 
 def test_a_question_is_answered_before_the_next_one_builds_its_inputs(http_mock):
