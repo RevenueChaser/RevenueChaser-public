@@ -299,6 +299,11 @@ def test_a_calculated_revenue_and_cost_of_two_bases_give_the_gross_profit_from_b
     assert gross_profit(*cost) == pytest.approx(509.784 - 220.678)               # not 509.8 - 74.0 = 435.8
     # Crane's quarter of 2022 has no earlier figure for one of the two lines: no gross profit then.
     assert gross_profit(*cost[1:2], cost[-1]) is None
+    # The other way round (invented): the cost is from before the restatement and the revenue from after it. The gross
+    # profit of before, 509.8 - 233.5, would be 142 % of the revenue served, 194.0.
+    revenue = _tag((*nine, 1615.755, "2023-11-14", "10-Q"), (*year, 2125.539, "2024-03-12", "10-K"),
+                   (*nine, 1006.0, "2024-11-12", "10-Q"), (*year, 1200.0, "2025-03-18", "10-K"))
+    assert gross_profit(cost[0], cost[2], (*year, 700.0, "2025-03-18", "10-K")) is None
 
 
 def test_a_year_restated_twice_goes_back_to_before_both():

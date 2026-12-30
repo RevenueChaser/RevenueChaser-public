@@ -27,7 +27,7 @@ def _span(value: float, year: int, months: int, first: int = 1, report: tuple | 
 
 
 def _served(tags: dict[str, list[dict]], field: str = "depreciation", column: str = "value") -> dict[tuple[str, str], float]:
-    every = {(f["start"], f["end"]): {**f, "val": 10_000} for items in tags.values() for f in items}
+    every = {(f["start"], f["end"]): {**f, "val": 10_000} for items in tags.values() for f in items if "start" in f}
     doc = {"Revenues": list(every.values()), **tags}
     rows = facts.fact_rows({"cik": 1, "entityName": "X", "facts": {"us-gaap": {
         t: {"units": {"USD": items}} for t, items in doc.items()}}}, "1")[0]
@@ -134,6 +134,11 @@ def test_quarters_of_depreciation_alone_do_not_vouch_for_each_other_but_the_year
     whole = [_span(v, 2025, m) for m, v in ((3, 50.0), (6, 101.0), (9, 153.0), (12, 206.0))]
     switched = _served({SHORT: whole, "Depreciation": [_span(206.0, 2025, 12), _span(54.0, 2026, 3)]})
     assert switched[("quarterly", "2026-03-31")] == 54.0
+    # The amortization has ended: the intangible assets are tagged as zero on the quarter's end. Goodwill proves nothing.
+    zero = {k: v for k, v in _span(0.0, 2026, 3).items() if k != "start"}
+    for tag, value in (("FiniteLivedIntangibleAssetsNet", 62.0), ("Goodwill", None)):
+        ended = _served({SHORT: wide, "Depreciation": narrow[:-1], tag: [zero]})
+        assert ended.get(("quarterly", "2026-03-31")) == value
 
 
 def test_a_year_takes_its_quarters_line_where_a_later_report_restated_it():
@@ -149,3 +154,8 @@ def test_a_year_takes_its_quarters_line_where_a_later_report_restated_it():
     # Better Home & Finance: only the quarters as they were first reported add up to the line.
     restated = _span(120.0, 2017, 3, report=(2018, 3))
     assert year([restated, _span(752.6, 2017, 12, report=(2018, 12))]) == 752.6
+    # The year's own line was restated: its quarters are still on it, whatever another line once was (invented).
+    own = [*(_span(200.0, 2017, m, m - 2) for m in (3, 6, 9)), _span(600.0, 2017, 9),
+           _span(800.0, 2017, 12), _span(500.0, 2017, 12, report=(2018, 12))]
+    other = [_span(810.0, 2017, 12), _span(650.0, 2017, 12, report=(2018, 12))]
+    assert _served({SHORT: own, "DepreciationAndAmortization": other})[("annual", "2017-12-31")] == 500.0

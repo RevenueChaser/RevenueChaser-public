@@ -620,7 +620,7 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    amortization out is unknown beside wider ones (``facts._drop_narrow_quarters``, #3339; IDACORP, June 2026), and a
 #    year takes its quarters' wider line also where a later report restated that (``facts._widen_year_da``, #3344).
 #    Income taxes filed under the interest tag are not read (``facts.TAXES_AS_INTEREST``, #3361; AvePoint, Zedge).
-#    A gross profit nobody files is not taken from a revenue and a cost of two bases (``_on_one_basis``, #2973; IHS).
+#    A gross profit nobody files is not taken from a revenue and a cost of two bases (``_cost_on_its_basis``, #2973; IHS).
 EXTRACT_VERSION = 23
 
 
@@ -2331,11 +2331,12 @@ def _provenance(rec: dict, period: str, infos: dict[str, dict[str, dict]], quart
             rec[key] = value
 
 
-def _on_one_basis(revenue: float, cost: float, revenue_info: dict, cost_info: dict) -> tuple[float, float] | None:
-    """The revenue and the cost a gross profit is taken from, where one of the two calculated quarters stepped back to
-    before a restatement (``_difference``) and the other did not: the other as it stood while the first one had that
-    value, None where it has no such figure. IHS Holding's quarter to December 2023 had its revenue from before a
-    restatement and its cost from after it (436 m, not 289 m), Crane's of 2022 the other way round (-83 m)."""
+def _cost_on_its_basis(revenue: float, cost: float, revenue_info: dict, cost_info: dict) -> float | None:
+    """The cost a gross profit is taken from, where one of the two calculated quarters stepped back to before a
+    restatement (``_difference``) and the other did not: the cost as it stood while the revenue had its value (IHS
+    Holding's quarter to December 2023: 289 m, not 436 m). None where it has no such figure, and where it is the cost
+    that stepped back and the revenue was another then: the gross profit of that basis would stand beside the served
+    revenue, with a margin no report has (Crane's of 2022 was -83 m)."""
     def then(one: dict, value: float, other: dict, now: float) -> float | None:
         """``other`` while ``one`` had its value; ``now`` where the two need no such step."""
         if (not one.get("restated") or one.get("newest") in (None, value) or not other.get("derived")
@@ -2344,8 +2345,8 @@ def _on_one_basis(revenue: float, cost: float, revenue_info: dict, cost_info: di
         last = max((day for day, stood in one["stood"] if _equal(stood, value)), default="")
         return next((stood for day, stood in sorted(other["stood"], reverse=True) if day <= last), None)
 
-    pair = then(cost_info, cost, revenue_info, revenue), then(revenue_info, revenue, cost_info, cost)
-    return None if None in pair else pair
+    was = then(cost_info, cost, revenue_info, revenue)
+    return None if was is None or not _equal(was, revenue) else then(revenue_info, revenue, cost_info, cost)
 
 
 def _fill_gross_profit(rec: dict, revenue_end: str | None, cost_end: str | None, revenue_info: dict | None = None,
@@ -2378,10 +2379,9 @@ def _fill_gross_profit(rec: dict, revenue_end: str | None, cost_end: str | None,
     if revenue_end != cost_end:
         return None
     revenue_info, cost_info = revenue_info or {}, cost_info or {}
-    pair = _on_one_basis(revenue, cost, revenue_info, cost_info)
-    if pair is None or pair[0] <= 0:
+    cost = _cost_on_its_basis(revenue, cost, revenue_info, cost_info)
+    if cost is None:
         return None
-    revenue, cost = pair
     served, uncorrected = revenue - cost, None
     if any(one.get("newest") not in (None, value) and one.get("restated") and other.get("derived") is False
             and other["filed"] >= one["restated"]

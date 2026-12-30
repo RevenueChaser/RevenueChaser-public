@@ -1374,8 +1374,9 @@ def _depreciation(out: dict[str, dict], index: _Index) -> dict | None:
     dep, amort = out.get("depreciation_tangible"), out.get("amortization_intangibles")
     if dep and not amort and dep["value"] >= 0:
         end = dep["period_end"].isoformat()
-        held = [r for c in INTANGIBLE_BALANCES if (r := _tagged(index, c, end)) and r["value"]]
-        return None if held else {**dep, "field": "depreciation", "alone": True}      # for ``_drop_narrow_quarters``
+        held = {c: r["value"] for c in INTANGIBLE_BALANCES if (r := _tagged(index, c, end))}
+        # Without an intangible balance tagged as zero the other periods are asked (``_drop_narrow_quarters``).
+        return None if any(held.values()) else {**dep, "field": "depreciation", "alone": not held.keys() - {"Goodwill"}}
     if (not dep or not amort or dep["value"] < 0 or amort["value"] < 0
             or (dep["period_start"], dep["period_end"]) != (amort["period_start"], amort["period_end"])):
         return None
@@ -1415,7 +1416,8 @@ def _widen_year_da(rows: list[dict], index: _Index) -> None:
     The line is held against the quarters in every value an annual report gave it, and served in its newest: a last
     quarter nobody files is the year less nine months as they stood before a restatement, so Salesforce's four of the
     year to January 2018 add up to the 752.6 m of the first report and not to the 784 m of the next (#3344). The
-    quarters count as they were first reported too (Better Home & Finance 2025).
+    quarters count as they were first reported too (Better Home & Finance 2025). Where an older value of the year's own
+    line fits the quarters, that line was restated and is theirs: another line must then fit as it stands today.
     shortcut: "the quarters use that line" is read as "the four quarters add up to it", not by each quarter's tag;
     one year in the research differs (XAIR, lifted 3.1 -> 3.25 m against quarters of 3.2 m)."""
     quarters = [r for r in rows if r["field"] == "depreciation" and r["period_type"] == QUARTERLY]
@@ -1431,11 +1433,13 @@ def _widen_year_da(rows: list[dict], index: _Index) -> None:
 
         def off(value: float) -> float:
             return min(abs(value / t - 1) for t in (total, first_total) if t > 0)
+        lines = [(c, *hit) for c in DA_LINES if (hit := _da_on_span(index, c, start.isoformat(), end.isoformat()))]
+        own = any(value == year["value"] and min(map(off, given)) <= DA_TOLERANCE for _, value, _, given in lines)
         # Only a line filed with the served year or later: a restated year is never lifted back to an older 10-K's
         # line (Fable review of PR 2232, F4).
-        wider = [(c, *hit) for c in DA_LINES if (hit := _da_on_span(index, c, start.isoformat(), end.isoformat()))
-                 and hit[0] > year["value"] and min(map(off, hit[2])) <= DA_TOLERANCE
-                 and (year.get("filed") is None or _day(hit[1][0]) >= year["filed"])]
+        wider = [hit for hit in lines
+                 if hit[1] > year["value"] and min(map(off, [hit[1]] if own else hit[3])) <= DA_TOLERANCE
+                 and (year.get("filed") is None or _day(hit[2][0]) >= year["filed"])]
         if not wider:
             continue
         # A line that fits as it stands today goes before one that fits only as an older report gave it.
@@ -1454,8 +1458,9 @@ def _drop_narrow_quarters(rows: list[dict]) -> list[dict]:
     66.3 m of depreciation beside quarters that hold the amortization too.
 
     The witnesses are its year, the year before, the quarters beside it and the one a year ago, where they file both
-    lines; another quarter of ``Depreciation`` alone is none. One of them within ``DA_TOLERANCE`` of that line keeps the
-    quarter, and so does having no witness: a company without a wider line keeps ``Depreciation`` (#271)."""
+    lines; another quarter of ``Depreciation`` alone is none. A quarter whose intangible assets are tagged as zero is not
+    asked: the amortization has ended. One of them within ``DA_TOLERANCE`` of that line keeps the quarter, and so does
+    having no witness: a company without a wider line keeps ``Depreciation`` (#271)."""
     alone = [r for r in rows if r.pop("alone", False) and r["period_type"] == QUARTERLY]
     if not alone:
         return rows
