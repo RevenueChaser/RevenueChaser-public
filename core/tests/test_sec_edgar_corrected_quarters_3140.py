@@ -620,3 +620,21 @@ def test_a_10ks_quarter_a_day_off_is_the_same_quarter_where_the_year_says_so():
     # Invented: a figure that does not make the year is another span's.
     a_day_off["val"] = 18.0 * M
     assert _served("ebit", OperatingIncomeLoss=[*rows, a_day_off])[1] == 22.371
+
+
+def test_a_gross_profit_above_the_revenue_is_the_larger_group_its_own_report_has():
+    """DuPont, June 2018: 6,271 m of the group before the split, beside the 5,857 m of today's. Jazz's report of 2012
+    has the served revenue and gives 36.726 m, the next one 60.094 m on a revenue of 64.567 m."""
+    june = ("2018-04-01", "2018-06-30")
+    revenue = [_f(june, 24245.0, "2019-02-11", "10-K", "FY"), _f(june, 5857.0, "2019-08-06", fp="Q2")]
+    gross = [_f(june, 6271.0, "2019-02-11", "10-K", "FY")]
+    assert _served("gross_profit", SalesRevenueNet=[_f(june, 24245.0, "2018-08-03", fp="Q2")], Revenues=revenue,
+                   GrossProfit=gross) == [None]
+    # Invented: a cost above the revenue says that the revenue is one line of the sales, not the gross profit too much.
+    cost = [_f(june, 17974.0, "2019-08-06", fp="Q2")]
+    assert _served("gross_profit", Revenues=revenue, GrossProfit=gross, CostOfRevenue=cost) == [6271.0]
+    june = ("2010-04-01", "2010-06-30")
+    assert _served("gross_profit", GrossProfit=[_f(june, 36.726, "2012-02-28", "10-K", "FY"),
+                                                _f(june, 60.094, "2013-02-26", "10-K", "FY")],
+                   Revenues=[_f(june, 40.486, "2011-08-03", fp="Q2"), _f(june, 40.486, "2012-02-28", "10-K", "FY"),
+                             _f(june, 64.567, "2013-02-26", "10-K", "FY")]) == [36.726]
