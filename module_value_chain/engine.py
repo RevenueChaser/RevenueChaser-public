@@ -763,17 +763,20 @@ def _pair_rank(e: dict) -> tuple:
 
 def _one_share(said: dict, listed: dict) -> bool:
     """Whether a customer the profile names without a ticker is the listed one that the filing's tag or Compustat gives the
-    same share (#3359): the name is its ticker, or one name begins with the other whole, without blanks and plurals ("Pepsi"
-    and Pepsico Inc, "Wal-Mart Stores" and Walmart). A shared word is no proof ("General Atomics" and General Dynamics), and
-    one figure alone joins no two names (UE: The TJX Companies and The Home Depot, 5.6% each)."""
+    same share (#3359): the name is its ticker, or the longer of the two names begins with the whole shorter one, blanks and
+    plurals aside ("Pepsi" and Pepsico Inc, "Wal-Mart Stores" and Walmart). A shared word is no proof ("General Atomics" and
+    General Dynamics), nor is one figure (UE: The TJX Companies and The Home Depot, 5.6% each)."""
     from revenuechaser.rcdata.customer_shares import NEAR
     if (said.get("source") != "profile" or listed.get("source") not in ("xbrl", "compustat") or not said.get("share_pct")
             or not listed.get("share_pct") or abs(said["share_pct"] - listed["share_pct"]) > NEAR * 100):
         return False
     name = said.get("dst_name") or ""
-    a, b = ("".join(w.removesuffix("S") for w in aliases.strict(n).split()) for n in (name, listed.get("dst_name") or ""))
+    words = [[w.removesuffix("S") for w in aliases.strict(n).split()] for n in (name, listed.get("dst_name") or "")]
+    short, full = sorted(words, key=lambda w: len("".join(w)))
+    one = "".join(short)
     return name == listed.get("dst_ticker") or (
-        min(len(a), len(b)) >= 3 and (a.startswith(b) or b.startswith(a)) and "KGAA" not in a)       # Merck KGaA is not Merck
+        len(one) >= 3 and "KGAA" not in full        # Merck KGaA is not Merck, and Intelsat not Intel
+        and one in {x for i in range(len(full)) for x in ("".join(full[:i + 1]), "".join(full[:i + 1]).removesuffix("CO"))})
 
 
 def _one_per_pair(edges: list[dict]) -> list[dict]:

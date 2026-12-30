@@ -187,8 +187,9 @@ def _one_family(party: str) -> bool:
     if m is None:
         return False
     name, own = party[:m.start()], re.split(r"\bincluding\b", party, flags=re.I)[0]
-    return not (no_party(name) or re.match(r"(?:our |the )?top\b", name, re.I)
-                or re.search(r"\band\b|,\s*(?!inc|ltd|limited|llc|l\.?p|corp|co\b|n\.?a|s\.?a|plc)\w", _FAMILY.sub("", own), re.I))
+    return not (no_party(name) or re.match(r"(?:our |the )?(?:\w+ )?(?:top|largest)\b", name, re.I)
+                or re.search(r"\band\b|,\s*(?!inc|ltd|limited|llc|l\.?p|corp|co\b|n\.?a|s\.?a|plc|gmbh)\w",
+                             re.sub(rf",?\s*{_FAMILY.pattern}\w*", "", own, flags=re.I), re.I))
 
 
 def _near(a: float, b: float) -> bool:
