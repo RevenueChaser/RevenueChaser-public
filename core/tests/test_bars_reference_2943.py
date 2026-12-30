@@ -58,12 +58,15 @@ def test_the_ledgers_bars_are_the_views_without_reading_it(monkeypatch):
     query one by one: DuckDB does not take a list parameter down to the bars."""
     halted = {"ticker": "HALT", "session_date": NEXT, "close": 10.0, "open": None, "volume": None}
     no_trade = {"ticker": "QUIET", "session_date": NEXT, "close": 10.0, "open": None, "volume": 0.0}
-    prices_store.put_bars([_spy(DAY, 500.0), _spy(LAST, 501.0), {**_spy(DAY, 10.0), "ticker": "HALT"}, halted, no_trade])
-    names = ["HALT", "NONE", "QUIET", "SPY"]
+    renamed = [{**_spy(day, 10.0), "ticker": t, "symbol": t, "security_id": "S1"} for day, t in ((DAY, "OLD"), (NEXT, "NEW"))]
+    index = {**_spy(DAY, 5000.0), "ticker": "INDEX", "symbol": "INDEX", "security_id": "index:SPX"}
+    prices_store.put_bars([_spy(DAY, 500.0), _spy(LAST, 501.0), {**_spy(DAY, 10.0), "ticker": "HALT"}, halted, no_trade, *renamed, index])
+    names = ["HALT", "INDEX", "NEW", "NONE", "OLD", "QUIET", "SPY"]
     view = {r["ticker"]: (r["day"], r["fetched_at"]) for r in prices._read(
         "SELECT ticker, CAST(max(session_date) AS TEXT) AS day, max(fetched_at) AS fetched_at FROM price_bars_daily "
         "WHERE NOT (open IS NULL AND volume IS NULL) AND session_date <= ? GROUP BY ticker", [NEXT])}
-    assert {t: day for t, (day, _) in view.items()} == {"HALT": "2026-12-21", "QUIET": "2026-12-22", "SPY": "2026-12-21"}
+    assert {t: day for t, (day, _) in view.items()} == {"HALT": "2026-12-21", "NEW": "2026-12-22", "QUIET": "2026-12-22",
+                                                           "SPY": "2026-12-21"}
     asked = _asked(monkeypatch)
     assert ledger.d01_last_bars(names, upto=NEXT) == view
     assert ledger.d01_newest_day(names) == "2026-12-23" and ledger.d01_newest_day(["HALT", "NONE"]) == "2026-12-21"
