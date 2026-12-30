@@ -303,7 +303,7 @@ NEAR = 10.0                              # a count this near the filer's next qu
 SAME = 1.25                              # a count this near the filer's own of a quarter beside it is the same (#2959)
 AS_FILED = 1.05                          # a value counted this near the filed one is the filed one: no mark (#3167)
 STEADY = 2.0                             # a price that moved less than this to that quarter: that quarter can judge
-SPLIT = 1.45                             # holders' counts that moved by less (3 for 2, rounded) traded: no split
+SPLIT = 1.26                             # holders' counts that moved by less (3 for 2, rounded) traded: no split
 NEIGHBOUR_DAYS = 100                     # a consensus price is checked against the quarters on either side (#780)
 ROWS_TOP = 50
 DEADLINE_DAYS = 45
@@ -575,12 +575,12 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
                    FROM _twice t JOIN m o ON o.accession = t.old
                    JOIN m w ON w.accession = t.new AND w.cusip = o.cusip AND w.kind = o.kind GROUP BY ALL)
         SELECT t.old, t.new FROM _twice t JOIN s o ON o.accession = t.old
-        LEFT JOIN s w ON w.accession = t.new AND w.kind = o.kind
+        JOIN s w ON w.accession = t.new AND w.kind = o.kind
         LEFT JOIN c ON c.old = t.old AND c.new = t.new AND c.kind = o.kind GROUP BY ALL
-        HAVING bool_or(o.kind = 'SH/' AND least(o.names, w.names) >= {MIN_NAMES})
-           AND bool_and(coalesce(c.names > {REPEATED!r} * greatest(o.names, w.names)
+        HAVING bool_or(o.kind = 'SH/' AND w.names >= 1)
+           AND bool_and(coalesce(c.names > {REPEATED!r} * w.names
                                  AND c.old_usd > {REPEATED!r} * o.usd AND c.new_usd > {REPEATED!r} * w.usd
-                                 AND greatest(o.usd, w.usd) < {SAME!r} * least(o.usd, w.usd), false))""").fetchall()
+                                 AND greatest(o.usd, w.usd) < 2.5 * least(o.usd, w.usd), false))""").fetchall()
     return out | {old for old, new in again if old not in out and new not in out}
 
 
