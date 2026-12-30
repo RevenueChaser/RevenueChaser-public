@@ -103,10 +103,10 @@ STORE = "/srv/life/data/apps/revenuechaser"
     ("portfolio", ["job lock rcdata_fetch_sec_reads held by pid 7", "job lock sec_reads_ask held by pid 7",
                    f"process pid 7 uses {STORE}/store/boards"], False),            # as on 26 Dec 2026, 15:15
     ("news-reading", ["job lock rcdata_fetch_yfinance_bars held by pid 7"], False),
-    ("news-reading", ["job lock sec_reads_ask held by pid 7"], True),              # both ask EVREN, which takes one request
-    ("news-sentiment", ["job lock sec_reads_ask held by pid 7"], True),
+    ("news-reading", ["job lock sec_reads_ask held by pid 7"], False),             # it takes a turn at EVREN instead
+    ("news-sentiment", ["job lock sec_reads_ask held by pid 7"], False),
     ("relatedness", ["job lock sec_reads_ask held by pid 7"], True),
-    ("earnings-record", ["job lock sec_reads_ask held by pid 7"], True),           # its route refuses beside any lock
+    ("earnings-record", ["job lock sec_reads_ask held by pid 7"], True),           # its route refuses beside any lock of ``reasons``
     ("earnings-record", ["job lock rcdata_fetch_sec_companyfacts held by pid 7"], True),
     ("swing", ["job lock sec_reads_ask held by pid 7", "job lock rcdata_build held by pid 7"], True),
     ("swing", ["job lock rcdata_kind_prices held by pid 7"], True),
@@ -126,11 +126,47 @@ def test_a_lock_that_writes_no_store_does_not_cost_a_board_its_run(seams, monkey
 
 
 def test_a_new_llm_job_is_checked_against_the_boards_that_wait_for_the_sec_reads():
-    """EVREN refuses a second request, so a job that a scheduled Fetch starts belongs in ``WAIT_FOR``."""
+    """EVREN refuses a second request, so a job that a scheduled Fetch starts belongs in ``TAKES_A_TURN`` or ``WAIT_FOR``."""
     from revenuechaser.core import llm_jobs
     known = {"relatedness.profiles", "relatedness.naming", "news.reading", "news.sentiment", "credit_report.reading"}
     assert {job for job in llm_jobs.JOBS if not job.startswith("sec_reads.")} == known, "does a scheduled Fetch start the new job?"
-    assert {board for board, locks in cli.WAIT_FOR.items() if "sec_reads_ask" in locks} == {"relatedness", "news-reading", "news-sentiment"}
+    assert {board for board, locks in cli.WAIT_FOR.items() if "sec_reads_ask" in locks} == {"relatedness"}
+    assert cli.TAKES_A_TURN == {"news-reading", "news-sentiment"}
+
+
+def test_a_reader_beside_an_idle_store_is_waited_for_by_the_profiles_only(seams, monkeypatch):
+    """A read of days must not cost the Earnings Radar its daily record."""
+    monkeypatch.setattr(cli, "_WAIT_S", -1)
+    monkeypatch.setattr(cli.calendar, "in_us_session_window", lambda: False)
+    for board in ("relatedness", "news-reading"):
+        monkeypatch.setitem(cli._BOARD_WAIT_S, board, -1)
+    seams["idle"] = [{"idle": True, "reasons": [], "beside": ["job lock sec_reads_ask held by pid 7"]}]
+    assert [cli.main([board]) for board in ("relatedness", "swing", "news-reading", "earnings-record")] == [cli.EXIT_NOT_READY, 0, 0, 0]
+    assert len(seams["posts"]) == 3
+
+
+def test_a_build_that_started_while_news_waited_for_its_turn_is_waited_for_without_it(seams, monkeypatch):
+    from revenuechaser.core import job_lock
+    held, real = [], cli.httpx.get
+    monkeypatch.setattr(cli.httpx, "get", lambda url, timeout=None: held.append((url[-4:], bool(job_lock.holders()))) or real(url, timeout=timeout))
+    ready, building = {"idle": True, "reasons": []}, {"idle": False, "reasons": ["job lock rcdata_build held by pid 7"]}
+    seams["idle"] = [ready, building, ready]
+    assert cli.main(["news-reading"]) == 0 and len(seams["posts"]) == 1
+    assert held == [("idle", False), ("idle", True), ("idle", True), ("b/j1", True)]
+
+
+def test_a_news_job_holds_evrens_turn_while_it_runs_and_waits_for_it(seams, monkeypatch, capsys):
+    """28 Dec 2026: the SEC reader held EVREN for an hour, so the 20:50 and 21:50 labels and the 21:20 reading were skipped."""
+    from revenuechaser.core import job_lock
+    held = []
+    ask = cli._ask
+    monkeypatch.setattr(cli, "_ask", lambda *a: held.append([n for n, _ in job_lock.holders()]) or ask(*a))
+    assert cli.main(["news-sentiment"]) == 0 and cli.main(["swing"]) == 0
+    assert held == [["evren_turn"], []]
+    monkeypatch.setitem(cli._BOARD_WAIT_S, "news-sentiment", 0)
+    with job_lock.acquire("evren_turn") as got:
+        assert got and cli.main(["news-sentiment"]) == cli.EXIT_NOT_READY
+    assert _line(capsys)["status"] == "not_ready" and len(held) == 2
 
 
 @pytest.mark.parametrize("board", ["rotation", "earnings"])

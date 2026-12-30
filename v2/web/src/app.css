@@ -6,6 +6,8 @@
  * the floor at the bottom of this file, not a design round.
  */
 * { box-sizing: border-box; }
+/* A browser gives its controls a font of its own (Arial): the ticker tiles and the rule chips stood in it. */
+button, input, select, textarea { font-family: inherit; }
 
 html, body { margin: 0; height: 100%; }
 

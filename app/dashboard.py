@@ -1306,8 +1306,8 @@ def _minutes_now() -> int:
 
 def _v2_fetch(modules: tuple[str, ...], submit, press: str = "Fetch"):
     """``submit()`` for a board's Fetch; ``press`` is the button's word. One pressed in v2 (``X-RC-Panel: v2``: the web
-    and the phone) is a 409 while any job is queued or running, while anything else writes the stores (``jobs.idle``, the
-    deploy gate's question), or just before the prices build. ``modules`` are the board's own jobs: a press while one is active gets its id. v1's
+    and the phone) is a 409 while any job is queued or running, while anything else writes the stores
+    (``jobs.in_the_way``, the timers' rule), or just before the prices build. ``modules`` are the board's own jobs: a press while one is active gets its id. v1's
     button and the timers queue behind a running job, as before."""
     if (request.headers.get(_PANEL_HEADER) or "").strip() != "v2":
         return submit()
@@ -1317,8 +1317,8 @@ def _v2_fetch(modules: tuple[str, ...], submit, press: str = "Fetch"):
         refused = _busy(modules, f"This board's {press} is already queued or running.")
         if refused:
             return refused
-        idle, reasons = jobs.idle()
-        if not idle:
+        reasons = jobs.in_the_way(jobs.idle()[1])
+        if reasons:
             logger.info("v2 Fetch refused: %s", "; ".join(reasons))
             return jsonify({"ok": False, "error": f"Another job or a store build is running. Press {press} again when it "
                                                   "has ended."}), 409
@@ -3155,10 +3155,11 @@ def api_build_switch(name: str):
 
 @app.route("/api/idle")
 def api_idle():
-    """``{"idle": bool, "reasons": [...]}`` from ``jobs.idle()``: no dashboard job, no job lock held by anyone, no
-    other process's live marker in either store dir. The deploy gate reads this (F8 A)."""
+    """``{"idle": bool, "reasons": [...], "beside": [...]}`` from ``jobs.idle()``: no dashboard job, no job lock held by
+    anyone, no other process's live marker in either store dir. The deploy gate reads this (F8 A). ``beside`` names a
+    running SEC reader, which writes no store and does not make it busy (``jobs.beside``)."""
     ok, reasons = jobs.idle()
-    return jsonify({"idle": ok, "reasons": reasons})
+    return jsonify({"idle": ok, "reasons": reasons, "beside": jobs.beside()})
 
 
 @app.route("/api/column-fill")

@@ -11,6 +11,7 @@
 .rc-al-form .rc-suggest { width: 200px; }
 .rc-al-form .rc-al-price { width: 110px; }
 .rc-al-form select { width: 180px; }
+.rc-al-form select[aria-label='Board condition'] { width: auto; min-width: 180px; }
 .rc-al-form .rc-al-points { width: 56px; }
 .rc-al-boards th:nth-child(1) { width: 15%; }
 .rc-al-boards th:nth-child(2) { width: 14%; }

@@ -46,6 +46,9 @@ MAX_ATTEMPTS = 2
 # eszamanli istek", two different models answer side by side). It was 4 from 30 Nov 2026. A pool that sends to EVREN
 # stays at this; the LiteLLM gate (home-server etc/litellm/config.yaml) holds the same cap per model name.
 MAX_WORKERS = 1
+#: Whose turn it is to ask EVREN (``core.job_lock``). The SEC reader holds it for one company at a time and an hourly News
+#: job for its run (``scripts/board_fetch.py``), so a read that takes days costs News no hour.
+TURN_LOCK = "evren_turn"
 # EVREN answers HTTP 503 ``model_capacity_exhausted`` with ``error.evren.resets_at`` when the shared model is full
 # (measured 15 Nov 2026 10:54-10:58: 12 calls, every one refused, the run stopped as transient). Such a reply is
 # waited out until ``resets_at`` (bounded) and retried up to CAPACITY_ATTEMPTS times; any other 5xx stays final. A 429
