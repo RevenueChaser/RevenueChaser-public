@@ -993,9 +993,9 @@ def _has_role(r: dict) -> bool:
 
 
 def _teller(line: dict, r: dict) -> tuple[str, ...]:
-    """The fields that say who traded, where ``line`` takes them from ``r``: another filing of the same insider, or the
-    first one with a role. The role of one owner is never put beside the name of another."""
-    if not _has_role(r) or _has_role(line) and r.get("owner_cik") != line.get("owner_cik"):
+    """The fields that say who traded, where ``line`` takes them from ``r``: the first filing with a role. A role once told
+    stays, with its owner: a correction that leaves out the 10 % mark made a joint holder's filing a second purchase."""
+    if _has_role(line) or not _has_role(r):
         return ()
     return "owner_cik", "owner_name", "owners", "is_officer", "is_director", "is_ten_pct", "officer_title"
 
