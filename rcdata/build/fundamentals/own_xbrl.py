@@ -48,11 +48,9 @@ SIDECAR = "own_xbrl.json"
 FORM, EXHIBIT_FORM = "20-F", "40-F"
 INSTANCE = "_htm.xml"          # the end of the name of the SEC's extracted XBRL file
 #: Companies whose new report waits, and why (measured 26 and 27 Dec 2026 on every company with a missing 20-F).
-#: MindWalk, Bioceres, Moolec and Australian Oilseeds restated a year they reported by quarters, so a quarter would be
-#: the new year less the old nine months. Akanda would lose right older values.
+#: Akanda would lose right older values.
 #: shortcut: a list, not a rule; each issue removes its own, with a higher ``EXTRACT_VERSION`` so they are typed again.
-LEFT_OUT = {**dict.fromkeys(("1715925", "1769484", "1937737", "1959994"), "mixed quarters (#2973)"),
-            "1888014": "older values would go (#2981)"}
+LEFT_OUT = {"1888014": "older values would go (#2981)"}
 #: The us-gaap tag of the minority owners' part of the profit (``sec_edgar._net_income`` takes it out of the group's).
 _MINORITY = frozenset({sec_edgar._MINORITY_PART})
 #: The tags the served fields are read from, per taxonomy; the last three make a bank's top line (``facts``).

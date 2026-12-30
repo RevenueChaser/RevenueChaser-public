@@ -330,6 +330,23 @@ def test_an_hour_with_late_headlines_is_read_a_second_time_and_the_first_reading
     assert [r["value"] for r in store_reads.reading_window(HOUR)] == ["quiet"], "a backtest finds what was known then"
 
 
+def test_a_second_reading_that_stores_nothing_is_asked_once_and_says_so_3198(monkeypatch):
+    """28 Dec 2026, the hour to 08:00 UTC: due in two runs, no second reading and no line in the job notes."""
+    from revenuechaser.app import runners
+    calls, notes = [], []
+    monkeypatch.setattr(runners.ledger, "add_note", notes.append)
+    _store_headlines()
+    _writer(monkeypatch, _reply({"tone": {"value": "quiet", "headline_id": "h3", "quote": "not in the headline"}}), calls=calls)
+    later, pending = NOW + 4 * 3600, reading.second_pending
+    monkeypatch.setattr(reading, "pending", lambda: [])
+    monkeypatch.setattr(reading, "second_pending", lambda: pending(now=later))
+    runners.run_news_reading()
+    runners.run_news_reading()
+    assert len(calls) == 1 and pending(now=later) == []
+    assert len(notes) == 1 and "second" in notes[0] and "0 of" in notes[0] and "from 3 headlines" in notes[0]
+    assert "tone: the quote is not that headline's own words" in notes[0]
+
+
 def test_the_answer_says_how_many_headlines_the_hour_holds_now_3044(monkeypatch):
     _store_headlines()
     _writer(monkeypatch, _reply({"tone": {"value": "quiet", "headline_id": "h3", "quote": "Oil slips as OPEC+"}}))
@@ -350,6 +367,42 @@ def test_an_hour_that_had_no_headline_in_time_is_read_later_and_never_by_a_paid_
     assert out["stored"] == 1 and window["headlines"] == 3 and window["first"] is None
     monkeypatch.setattr(llm_jobs, "pair", lambda job_id: ("deepseek", "deepseek-v4-flash"))
     assert "paid" in reading.run(now=later, window_end=HOUR, second=True)["skipped"] and len(calls) == 1
+
+
+def test_a_backup_writer_reads_the_hours_an_evren_that_is_down_could_not(monkeypatch):
+    """avo, 28 Dec 2026: "eger evren deepseek mesgul ise, news okumalari deepseek API kullanabilir"."""
+    from revenuechaser.app import runners
+    from revenuechaser.core import llm_writers
+    from revenuechaser.core.providers import deepseek
+    _store_headlines()
+    notes, calls, down = [], [], []
+    reply = _reply({"tone": {"value": "quiet", "headline_id": "h3", "quote": "Oil slips as OPEC+ signals no change to output"}})
+
+    class Down:
+        @staticmethod
+        def complete(system, user, **kw):
+            down.append(kw)
+            raise llm_jobs.TransientError("the gate answered 503")
+
+    class Second:
+        @staticmethod
+        def complete(system, user, **kw):
+            calls.append(kw["model"])
+            return reply
+
+    monkeypatch.setenv("LITELLM_RC_KEY", "sentinel")
+    monkeypatch.setattr(llm_jobs, "client", lambda job_id: Down)
+    monkeypatch.setattr(llm_jobs, "backup", lambda job_id: ("deepseek", "deepseek-v4-flash-think"))
+    monkeypatch.setattr(llm_writers, "client", lambda slug: Second)
+    monkeypatch.setattr(deepseek, "peak_blocked", lambda now=None: False)
+    monkeypatch.setattr(reading, "pending", lambda now=None: [(HOUR - 3600, HOUR), (HOUR - 3600, HOUR)])
+    monkeypatch.setattr(reading, "second_pending", lambda now=None: [])
+    monkeypatch.setattr(runners.ledger, "add_note", notes.append)
+    runners.run_news_reading()
+    assert calls == ["deepseek-v4-flash-think"] * 2 and len(down) == 1         # the second hour does not ask EVREN again
+    assert "written by deepseek deepseek-v4-flash-think; the backup writer, because the gate answered 503" in notes[-1]
+    (window,) = reading.api_rows(hours=24, now=NOW)
+    assert (window["provider"], window["model"]) == ("deepseek", "deepseek-v4-flash-think")
 
 
 # ── the hourly timer ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -386,10 +439,10 @@ def test_the_route_queues_the_pass_in_the_dashboard_and_paid_is_never_the_defaul
     monkeypatch.setattr(dashboard.jobs, "active_id", lambda modules: None)
 
     assert client.post("/run/news_reading").status_code == 202
-    assert captured == [("news_reading", {"allow_paid": False})]
+    assert captured == [("news_reading", {"allow_paid": False, "evren_busy": False})]
 
     assert client.post("/run/news_reading", json={"paid": "1"}).status_code == 202
-    assert captured[-1] == ("news_reading", {"allow_paid": True})
+    assert captured[-1] == ("news_reading", {"allow_paid": True, "evren_busy": False})
 
     monkeypatch.setattr(dashboard.jobs, "active_id", lambda modules: "busy")
     r = client.post("/run/news_reading")

@@ -112,12 +112,28 @@ def test_a_neighbour_counts_through_the_minority_part_it_files():
     assert _quarterly(facts) == {"2025-06-30": 125.0, "2025-12-31": 200.0, "2026-03-31": 205.0, "2026-06-30": 221.0}
 
 
-def test_a_year_is_judged_the_same_way_and_one_before_the_first_to_show_both_stays_empty():
-    """Before a listing only the group's profit exists: Westlake Chemical Partners' first quarter of 2014 is 143.9 m,
-    its shareholders' part of that whole year 13.6 m."""
+def test_a_year_is_judged_the_same_way_and_one_before_the_first_to_show_both_by_that_one():
+    """Akanda had no minority owners until 2025, and its report of that year emptied every year to 2023."""
     facts = _facts(**{OWN: [_year(y, 10.0) for y in (2020, 2021, 2022, 2024)],
                       GROUP: [_year(y, 40.0 if y == 2021 else 10.0) for y in range(2019, 2025)]})
-    assert _annual(facts) == {"2020": 10.0, "2021": 10.0, "2022": 10.0, "2023": 10.0, "2024": 10.0}
+    assert _annual(facts) == {str(y): 10.0 for y in range(2019, 2025)}
+
+
+def test_before_a_listing_a_year_and_a_quarter_stay_empty():
+    """Before a listing only the group's profit exists: Westlake Chemical Partners' first quarter of 2014 is 143.9 m,
+    its shareholders' part of that whole year 13.6 m. Its quarters show the two equal until the listing in August."""
+    years = {OWN: [_year(y, 10.0) for y in (2014, 2015)], GROUP: [_year(y, 400.0) for y in (2013, 2014, 2015)]}
+    assert _annual(_facts(**years)) == {"2014": 10.0, "2015": 10.0}
+    quarters = _joined({GROUP: [_quarter(2014, 1, 143.9)]}, _both(2014, 2, 153.8, 153.8), _both(2014, 3, 9.0, 118.0))
+    assert _quarterly(quarters) == {"2014-06-30": 153.8, "2014-09-30": 9.0}
+
+
+def test_a_year_before_the_first_that_shows_both_is_less_the_minority_part_it_files_under_another_tag():
+    """Global Partners 2013: the group's 41.1 m, its shareholders' 42.6 m."""
+    facts = _facts(**{GROUP: [_year(2013, 41.1), _year(2014, 60.0), _year(2015, 70.0)],
+                      OWN: [_year(2014, 60.0), _year(2015, 50.0)],
+                      "NetIncomeLossAttributableToNonredeemableNoncontrollingInterest": [_year(2013, -1.5)]})
+    assert _annual(facts) == {"2013": 42.6, "2014": 60.0, "2015": 50.0}
 
 
 def test_the_newer_periods_of_a_filer_that_stopped_filing_the_shareholders_part_stay_filled():

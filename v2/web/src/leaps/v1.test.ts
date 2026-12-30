@@ -114,7 +114,8 @@ describe.each(SESSIONS)('a session of %s', (_, d) => {
             if (c.key === 'share' && whyOf(r as Contract, d.source) !== null) return [whyOf(r as Contract, d.source)?.short ?? ''];
             return [textOf(c.key, row.cells[c.key]), ...(c.detailKey === undefined ? [] : [String(row.cells[c.detailKey] ?? '')])];
           });
-          for (const text of said) expect(card).toContain(text);
+          // v1 marks a move that was not read, or did not match, with one `?`.
+          for (const text of said) expect(card).toContain(text === 'not read' || text === 'stale' ? '?' : text);
           seen += 1;
         });
       }

@@ -1,6 +1,7 @@
 package com.revenuechaser.v2
 
 import com.revenuechaser.v2.ui.ScreenRow
+import com.revenuechaser.v2.ui.faceShares
 import com.revenuechaser.v2.ui.fmtPct
 import com.revenuechaser.v2.ui.fundFooter
 import com.revenuechaser.v2.ui.leapsLine
@@ -98,7 +99,8 @@ class ScreenerTest {
             listOf("$1.23B", "Consumer Cyclical", "✓", "✓", "—", "-4.2%", "+12.3", "FY2025", "Selected"),
             e.lines.map { it.value },
         )
-        assertEquals(listOf("Mkt cap", "FY0 EBIT margin", "Ro40 change"), e.face.map { it.label })
+        assertEquals(listOf("Mkt cap", "EBIT margin", "Rule of 40 Δ"), e.face.map { it.label })
+        assertEquals("the longest text on the list sets the room", 12 * 6f + 5 * 7.5f + 12f, faceShares(turn.rows)[2])
         assertTrue(e.gates.isEmpty())                               // Turnaround has no gate columns
         assertEquals(listOf(false, true), turn.rows.map { it.commodity })   // W16: Energy, Basic Materials
         assertTrue(turn.pool.single().commodity)
@@ -164,8 +166,8 @@ class ScreenerTest {
             r.gates[1].rules,
         )
         assertEquals(listOf("TTM Q3 FY2026 · ended 2 mo ago", "SEC statements filed 2026-10-28, read 2026-10-29"), r.period)
-        assertEquals("8-K items 5.02 2026-11-03", r.event)
-        assertEquals(listOf("CEO/CFO change · 2026-08"), r.audit)
+        assertEquals("CEO/CFO change (8-K 5.02) 2026-11-03", r.event)
+        assertEquals(listOf("CEO/CFO change · Aug 2026"), r.audit)
         assertEquals(listOf("2026-08-14 8-K CFO resigned"), r.events)
         assertEquals(listOf("Technology", "S&P 500"), r.badges)
         val g = r.countries!!
@@ -176,7 +178,7 @@ class ScreenerTest {
         assertTrue(g.rows[2].weak)
         val b = railFor(main.rows[1].payload, null, now)
         assertEquals(listOf("PASS", "UNKNOWN", "FAIL"), b.gates.map { it.verdict })   // an unknown rule and no failed one
-        assertEquals(listOf("Healthcare", "DISTORTED", "OLD YEAR"), b.badges)
+        assertEquals(listOf("Healthcare", "Distorted", "Old year"), b.badges)
         assertNull(b.countries)
     }
 
@@ -206,7 +208,7 @@ class ScreenerTest {
 
     @Test fun aNewerQuarterIsNamed() {
         fun o(s: String) = Json.parseToJsonElement(s).jsonObject
-        assertEquals("newer 10-Q Q3/2026", newerQuarter(o("""{"anchor_period_end":"2025-12-31","latest_quarter_end":"2026-09-30"}""")))
+        assertEquals("Newer 10-Q Q3/2026", newerQuarter(o("""{"anchor_period_end":"2025-12-31","latest_quarter_end":"2026-09-30"}""")))
         assertNull(newerQuarter(o("""{"quality_period_end":"2026-09-30","latest_quarter_end":"2026-09-30"}""")))
         assertNull(newerQuarter(o("""{"anchor_period_end":"2025-12-31"}""")))
         assertEquals("Newest 10-Q: Q3/2026, ended 2026-09-30", latestQuarterLine(o("""{"latest_quarter_end":"2026-09-30"}""")))

@@ -159,7 +159,7 @@ export default function NewsScreen() {
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
         {loaded.status === 'down' && (
           <Notice tone="neg">
-            {d === null ? `The board did not load (${loaded.detail}). Press REFRESH to try again.` : `The board below was read before; it could not be read now (${loaded.detail}).`}
+            {d === null ? `The board did not load (${loaded.detail}). Press Refresh to try again.` : `The board below was read before; it could not be read now (${loaded.detail}).`}
           </Notice>
         )}
         {missed.map((line) => <Banner key={line}>{line}</Banner>)}

@@ -61,8 +61,8 @@ fun parseVix(body: ByteArray): VixRun? = VixRun(json.parseToJsonElement(body.dec
 
 // ── words ──
 
-private val DAY = DateTimeFormatter.ofPattern("MMM d", Locale.US)
-/** `Dec 23`. */
+private val DAY = DateTimeFormatter.ofPattern("d MMM", Locale.US)
+/** `23 Dec`. */
 fun vixDay(expiry: String): String = runCatching { LocalDate.parse(expiry.take(10)).format(DAY) }.getOrDefault(expiry)
 fun vixExpiryLabel(expiry: String, dte: Int) = "${vixDay(expiry)} · ${dte}d"
 private fun count(v: Double?) = v?.let { fixed(it, 0, grouped = true) } ?: DASH
@@ -93,7 +93,7 @@ fun vixPositioning(r: VixRun, e: VixExpiry): List<VixPanel> {
     fun bars(title: String, names: Pair<String, String>, calls: List<Double?>, puts: List<Double?>, mirrored: Boolean, method: String) =
         F13Panel(title, names.first, true, labels, calls, null, 0, method, listOf(names.second to puts), across = F13Across(marker = at, mirrored = mirrored, unit = "Strike "))
     val oi = "Open interest by strike"
-    val change = "Change in open interest vs ${r.priorOiDate ?: DASH}"
+    val change = "Change in open interest since ${r.priorOiDate ?: DASH}"
     return listOf(
         VixPanel(
             oi, "Calls and puts held per strike for the chosen expiry at the session close. Calls above the line, puts below; VIX and VIXW summed at each strike.",

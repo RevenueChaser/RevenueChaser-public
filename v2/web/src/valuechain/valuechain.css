@@ -1,6 +1,6 @@
 /* The Value Chain board (#1796): tokens only, never a hex. */
 
-.rc-vc { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.rc-vc { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); --touch: 28px; }
 
 /* v1's line under the title: what the links are, and when they were last read. */
 .rc-vc-sub { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-4); margin: 0; font-size: var(--fs-sm); color: var(--muted); }
@@ -8,12 +8,14 @@
 .rc-vc-legend { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); font-size: var(--fs-sm); color: var(--muted); }
 .rc-vc-legend b { color: var(--fg); font-weight: 600; }
 .rc-vc-mark[data-kind='supplier'] { color: var(--data-1); }
-.rc-vc-mark[data-kind='customer'] { color: var(--data-2); }
+/* The orange alone reads 3.9 on the light page (AA asks 4.5 of words). */
+.rc-vc-mark[data-kind='customer'], .rc-vc-rel[data-kind='customer'] { color: color-mix(in srgb, var(--data-2) 80%, var(--bright)); }
 .rc-vc-mark[data-kind='focal'] { color: var(--accent); }
 .rc-vc-dual { display: inline-block; width: 18px; height: 10px; border: 1.5px dashed var(--muted); border-radius: var(--r-sm); vertical-align: middle; }
 
 .rc-vc-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); position: relative; }
 .rc-vc-pick-label { font-size: var(--fs-sm); color: var(--muted); }
+.rc-vc-pick .rc-suggest { flex: 0 1 420px; }
 .rc-vc-pick .rc-input { min-width: 320px; }
 .rc-vc-focal { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 
@@ -34,7 +36,6 @@
 .rc-vc-edge-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); }
 .rc-vc-rel { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
 .rc-vc-rel[data-kind='supplier'] { color: var(--data-1); }
-.rc-vc-rel[data-kind='customer'] { color: var(--data-2); }
 .rc-vc-sentence { color: var(--fg); }
 .rc-vc-chip { font-size: var(--fs-xs); padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--card-2); color: var(--muted); white-space: nowrap; }
 .rc-vc-chip[data-tone='amber'] { background: var(--amber-soft); color: var(--amber); }

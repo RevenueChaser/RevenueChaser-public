@@ -70,7 +70,7 @@ class CreditTest {
 
     @Test fun theBarsStandOnEachOtherAndTheEndsSayTheirTotal() {
         val chart = debts.ai.chart!!
-        assertEquals(listOf("30q1 · $2.00B", "31q2 · $8.40B"), chart.across!!.ticks)
+        assertEquals(listOf("Q1 2030 · $2.00B", "Q2 2031 · $8.40B"), chart.across!!.ticks)
         assertEquals(listOf("Data center", "Ex-miner", "Campus", "GPU cloud"), chart.series.map { it.first })
         // Each part ends where those under it and its own value end; the top one is the whole.
         assertEquals(listOf(3.0e9, 3.8e9, 5.2e9, 8.4e9), chart.drawn.map { it.last()!! })

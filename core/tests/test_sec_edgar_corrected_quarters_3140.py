@@ -566,3 +566,14 @@ def test_a_profit_that_becomes_a_loss_of_its_size_is_taken_with_its_table():
     """Compass Diversified's 10-K/A of 2025 restates March 2022 from 28.4 m to -25.7 m, and the next two quarters."""
     table = [_f(ENDS[1], 105.0, "2027-02-20", "10-K", "FY"), _f(ENDS[2], 125.0, "2027-02-20", "10-K", "FY")]
     assert _first_quarter(-95.0, *table) == -95.0
+
+
+@pytest.mark.parametrize("later_year", [[], [_f(YEAR, 374.0, "2027-02-20", "10-K", "FY")]], ids=["not yet", "restated"])
+def test_a_quarter_corrected_after_its_half_year_stays_beside_a_fourth_from_before_the_restatement(later_year):
+    """The half year and the nine months are filed anew without a sold business, the first quarter after them, the year
+    not yet: the fourth quarter is 400 less the old 300. The other three add up to the new nine months (#3140, #2973)."""
+    half = ("2025-01-01", "2025-06-30")
+    rows = [_f(ENDS[0], 90.0, FILED[0]), _f(half, 200.0, FILED[1], fp="Q2"), _f(NINE_MONTHS, 300.0, FILED[2], fp="Q3"),
+            _f(YEAR, 400.0, "2026-02-20", "10-K", "FY"), _f(half, 174.0, "2026-08-05", fp="Q2"),
+            _f(NINE_MONTHS, 274.0, "2026-11-05", fp="Q3"), _f(ENDS[0], 64.0, "2026-12-01", "8-K", None)]
+    assert _served(Revenues=rows + later_year) == [64.0, 110.0, 100.0, 100.0]
