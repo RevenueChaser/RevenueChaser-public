@@ -779,9 +779,11 @@ def _whole_revenue(facts: dict, served: str = "Revenues", other: str = CONTRACT_
     if not whole_of:
         return facts
     # A part of a proven span is the same line, unless it is far larger than the whole span's (a restated one can be a
-    # little larger): else the last quarter is the revenue of the year less nine side lines.
+    # little larger): else the last quarter is the revenue of the year less nine side lines. Never the other way round:
+    # Targa's next report has the two tags swapped, and the figure the last one proved would give way (2018).
     whole_of.update({k: v for k, v in unproven.items() if k not in whole_of and any(
-        s <= k[0] and k[1] <= e and k[2] <= 2 * side_line for s, e, side_line in whole_of)})
+        s <= k[0] and k[1] <= e and k[2] <= 2 * side_line and (v > k[2]) == (whole > side_line)
+        for (s, e, side_line), whole in whole_of.items())})
     units = gaap[served]["units"]
     found = [{**f, "val": own.get((f.get("accn"), f["start"], f.get("end")), whole_of[key])}
              if (key := (f.get("start"), f.get("end"), f.get("val"))) in whole_of else f for f in units["USD"]]
