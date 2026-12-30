@@ -21,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +42,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -136,13 +136,17 @@ private fun compact(v: Double): String {
     return fixed(scaled, if (scaled == Math.rint(scaled) || abs(scaled) >= 100) 0 else 1) + suffix
 }
 
+/** Over a drawing, or the first line of a card that has its title: no band, because two drawings can stand beside each other. */
+@Composable
+internal fun ChartTitle(text: String) = Text(text, color = LocalRc.current.bright, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
+
 /** One of v1's panels: the newest number of each series, the drawing with the ends of its axis, and how it is counted. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
     val c = LocalRc.current
     val known = p.drawn.flatMap { it.filterNotNull() } + p.bands.flatMap { (it.low + it.high).filterNotNull() }
-    SheetTitle(p.title)
+    ChartTitle(p.title)
     if (known.isEmpty()) return CoQuiet("No series data.")
     val colors = if (p.series.size <= 2) listOf(c.data1, c.data2) else listOf(c.c1, c.c2, c.c3, c.c4, c.c5, c.c6)
     // A press says the figures there; before it the last known one stands, as in the web's legend, where the axis has a newest.
@@ -175,7 +179,7 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
     // Calls above and puts below share one scale, and so do gains and losses per strike, so that zero is the middle line.
     val far = if (p.across?.mirrored == true || p.across != null && p.bars && known.min() < 0) known.maxOf(::abs).takeIf { it > 0 } ?: 1.0 else null
     // Points at the edge of the drawing would be cut in half.
-    val room = if (p.points.isEmpty()) flat else maxOf(flat, (known.max() - known.min()) * 0.05)
+    val room = if (p.points.isEmpty() && p.wedges.isEmpty()) flat else maxOf(flat, (known.max() - known.min()) * 0.05)
     val low = if (far != null) -far else if (p.bars || p.top != null) minOf(0.0, known.min()) else known.min() - room
     val high = far ?: p.top ?: if (!p.bars) known.max() + room else maxOf(0.0, known.max()).takeIf { it > low } ?: 1.0
     val about = "${p.title}, ${p.labels.first()} to ${p.labels.last()}" + if (newest) ", newest ${figures(null)}" else ""
@@ -204,6 +208,7 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
                 fun top(v: Double) = (size.height * (1 - (v - low) / (high - low))).toFloat()
                 if (name in p.levels) values.forEachIndexed { at, v -> if (v != null) drawLine(colors[i % colors.size], Offset(xs[at] - 7.dp.toPx(), top(v)), Offset(xs[at] + 7.dp.toPx(), top(v)), 2.5.dp.toPx()) }
                 else if (name in p.points) values.forEachIndexed { at, v -> if (v != null) drawCircle(colors[i % colors.size], 2.5.dp.toPx(), Offset(xs[at], top(v))) }
+                else if (name in p.wedges) values.forEachIndexed { at, v -> if (v != null) wedge(Offset(xs[at], top(v)), p.wedges.getValue(name), colors[i % colors.size]) }
                 else if (name in p.dashed) dashedLine(values, xs, colors[i % colors.size], ::top)
                 else series(values, xs, colors[i % colors.size], p.bars, p.partialFrom, low, high, if (beside == 1) 0 else i, beside, p.joined, parted = p.dashed.isNotEmpty())
             }
@@ -254,6 +259,14 @@ private fun DrawScope.band(b: F13Band, xs: List<Float>, color: Color, low: Doubl
         at.asReversed().forEach { lineTo(xs[it], y(b.low[it]!!)) }
         close()
     }, color)
+}
+
+private fun DrawScope.wedge(tip: Offset, up: Boolean, color: Color) {
+    val wide = 4.5.dp.toPx()
+    val base = tip.y + (if (up) 8 else -8).dp.toPx()
+    // The first and the last day stand on the edge of the drawing: their marks move in, so that they are whole.
+    val x = tip.x.coerceIn(wide, maxOf(wide, size.width - wide))
+    drawPath(Path().apply { moveTo(x, tip.y); lineTo(x - wide, base); lineTo(x + wide, base); close() }, color)
 }
 
 /** One path, not a line per step: a dash that starts anew at every close point looks solid. */

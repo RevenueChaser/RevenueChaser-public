@@ -114,6 +114,10 @@ Code, comments, commit messages, issues and docs are written in **English**.
   the PR body has `Live check: <commit>, <N> names changed, <N> above the limit` (the new code was run over the live data on
   that commit, and no calculation file changed since), or `Live check: n/a - <reason>`. Which files count:
   `scripts/live_check_gate.py`. A body edit starts no run: push, or add `full-ci`, after editing.
+- **A PR that changes a v2 screen names its design read** (avo 28 Dec 2026 23:45). `merge-gate` is red until the PR body has
+  `Design check: impeccable + refactoring-ui + financial-ui, <N> found, <N> fixed` (the screen was read against the three
+  skills before avo saw it; what was left stands in the body), or `Design check: n/a - <reason>`. Which files count:
+  `scripts/design_check_gate.py`. A body edit starts no run: push, or add `full-ci`, after editing.
 - **TDD, read in CI:** "seen red first" is the `red-on-base` job's result (the PR's new tests run against the
   merge-base), quoted in the PR report. It does not cover e2e tests: say "e2e: not checked". A mutation check is a
   commit: push the mutation, read the red run, push the revert; required only for money, store, identity and

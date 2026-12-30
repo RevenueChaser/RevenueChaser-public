@@ -66,6 +66,8 @@ import com.revenuechaser.v2.repo.QuoteHub
 import com.revenuechaser.v2.repo.TAILNET_OFF
 import com.revenuechaser.v2.repo.RefreshState
 import com.revenuechaser.v2.repo.Snapshot
+import com.revenuechaser.v2.repo.SourceKind
+import com.revenuechaser.v2.repo.SourceRow
 import com.revenuechaser.v2.repo.VcData
 import com.revenuechaser.v2.ui.AG_KIT
 import com.revenuechaser.v2.ui.AboutFold
@@ -194,18 +196,22 @@ import com.revenuechaser.v2.repo.TickerName
 import com.revenuechaser.v2.repo.Lookup
 import com.revenuechaser.v2.repo.LookupFile
 import com.revenuechaser.v2.repo.LookupTable
+import com.revenuechaser.v2.repo.RunRow
 import com.revenuechaser.v2.repo.parseQueue
 import com.revenuechaser.v2.ui.settings.CalendarGrid
 import com.revenuechaser.v2.ui.settings.ControlParts
 import com.revenuechaser.v2.ui.settings.FETCH_HELP
 import com.revenuechaser.v2.ui.settings.FileParts
 import com.revenuechaser.v2.ui.settings.BuildQueueRows
+import com.revenuechaser.v2.ui.settings.KVLine
 import com.revenuechaser.v2.ui.settings.LookupAnswer
 import com.revenuechaser.v2.ui.settings.LookupForm
 import com.revenuechaser.v2.ui.settings.PartAge
 import com.revenuechaser.v2.ui.settings.PartPresses
 import com.revenuechaser.v2.ui.settings.ReadLine
+import com.revenuechaser.v2.ui.settings.RunItem
 import com.revenuechaser.v2.ui.settings.Sample
+import com.revenuechaser.v2.ui.settings.SourceKinds
 import com.revenuechaser.v2.ui.settings.seenIn
 import com.revenuechaser.v2.ui.JobSaid
 import com.revenuechaser.v2.ui.JobStrip
@@ -488,7 +494,7 @@ class ScreenShotsTest {
     @Test fun agThresholds() {
         val ui = ScreenerUiState(AG_KIT.rules.start()).apply { thresholds = mapOf("gross_margin" to 0.75, "fcf" to 0.0, "tier" to 4.0) }
         shot { BoardScreen("module_asymmetric_growth", Snapshot(agBody, null), ag, agHead, null, now, false, {}, ui = ui) }
-        compose.onNodeWithText("Thresholds (adjustable on the go)").performClick()
+        compose.onNodeWithText("Thresholds").performClick()
         capture()
     }
 
@@ -922,7 +928,7 @@ class ScreenShotsTest {
 
     @Test fun oipdExpiry() {
         oipdShot { expiry = "2027-03-20" }
-        scrollTo("P(S < X)")
+        scrollTo("Chance of ending below")
         capture()
     }
 
@@ -1103,6 +1109,20 @@ class ScreenShotsTest {
         capture()
     }
 
+    @Test fun companyInsiders() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Insider trades"))
+        capture()
+    }
+
+    @Test fun companyInsidersAll() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Insider trades"))
+        compose.onNodeWithText("Show all 9").performScrollTo().performClick()
+        compose.onNodeWithText("Show the newest 8").performScrollTo().assertExists()
+        compose.onNodeWithText("Ortiz-Lindqvist Lane").assertExists()
+    }
+
     @Test fun companyCards() {
         companyShot("full")
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Co-movement"))
@@ -1185,7 +1205,7 @@ class ScreenShotsTest {
 
     @Test fun spxWeekMap() {
         spxShot()
-        scrollTo("Trade structures (2026-08-21)")
+        scrollTo("Trade structures (21 Aug 2026)")
         capture()
     }
 
@@ -1251,7 +1271,7 @@ class ScreenShotsTest {
 
     @Test fun spxOlderDayFailed() {
         shot { SpxGammaScreen(spxFresh, spxAnswer("uw"), SpxPicked("2026-08-12", spxAnswer("later").page, reading = false, failed = "HTTP 503"), spxDays(), null, coNow) }
-        compose.onNodeWithText("2026-08-12 could not be read (HTTP 503). 2026-08-13 stays open.").assertExists()
+        compose.onNodeWithText("12 Aug 2026 could not be read (HTTP 503). 13 Aug 2026 stays open.").assertExists()
         capture()
     }
 
@@ -1330,7 +1350,7 @@ class ScreenShotsTest {
 
     @Test fun earningsScan() {
         earnShot()
-        compose.onAllNodesWithText("trade by 12/23")[0].assertExists()
+        compose.onAllNodesWithText("trade by 23 Dec")[0].assertExists()
         capture()
     }
 
@@ -1440,7 +1460,7 @@ class ScreenShotsTest {
     /** A press on a chart says the figures of that strike. */
     @Test fun vixPressedStrike() {
         vixShot()
-        compose.onNodeWithText("Dec 30 · 12d").performClick()
+        compose.onNodeWithText("30 Dec · 12d").performClick()
         compose.onNodeWithContentDescription("Open interest by strike", substring = true).performTouchInput { click(percentOffset(0.12f, 0.5f)) }
         // The second of twelve strikes; the puts below the line are said without a sign.
         listOf("Strike 15", "Calls: 2,600", "Puts: 2,300").forEach { compose.onNodeWithText(it).assertExists() }
@@ -1449,7 +1469,7 @@ class ScreenShotsTest {
 
     @Test fun vixNewExpiry() {
         vixShot()
-        compose.onNodeWithText("Jan 6 · 19d").performClick()
+        compose.onNodeWithText("6 Jan · 19d").performClick()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("New expiry: no prior session to compare."))
         capture()
     }
@@ -1591,12 +1611,12 @@ class ScreenShotsTest {
     }
 
     @Test fun sec13fGroup() {
-        f13Tab(F13Place("Investors", group = true), "TOP HOLDINGS: VALUE")
+        f13Tab(F13Place("Investors", group = true), "Top holdings: Value")
         capture()
     }
 
     @Test fun sec13fGroupFlow() {
-        f13Tab(F13Place("Investors", group = true), "NET ($)")
+        f13Tab(F13Place("Investors", group = true), "Net ($)")
         capture()
     }
 
@@ -1623,7 +1643,7 @@ class ScreenShotsTest {
     /** Totals on lines the build corrected: dotted lines, and the lines themselves as filed and as used (#3167). */
     @Test fun sec13fDetailCorrected() {
         shot { F13Sheet("BRIO") }
-        compose.onNodeWithText("CORRECTED LINES, 2026 Q3").performScrollTo()
+        compose.onNodeWithText("Corrected lines, 2026 Q3").performScrollTo()
         capture()
     }
 
@@ -1636,13 +1656,13 @@ class ScreenShotsTest {
 
     @Test fun sec13fDetailBreaks() {
         shot { F13Sheet("CASK") }
-        compose.onNodeWithText("5% OWNERS (13D / 13G)").performScrollTo()
+        compose.onNodeWithText("5% owners (13D / 13G)").performScrollTo()
         capture()
     }
 
     @Test fun sec13fDetailOptions() {
         shot { F13Sheet("CASK") }
-        compose.onNodeWithText("CONVERTIBLE NOTES HELD").performScrollTo()
+        compose.onNodeWithText("Convertible notes held").performScrollTo()
         capture()
     }
 
@@ -1755,7 +1775,7 @@ class ScreenShotsTest {
         compose.onNodeWithText("+ EMA").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Remove RSI 14").performClick()
         compose.onNodeWithText("Indicators 5").assertExists()
-        compose.onNodeWithText("15m").performClick()
+        compose.onNodeWithText("1h").performClick()
         compose.onNodeWithContentDescription("ALDR, 5-minute candles", substring = true).assertExists()   // until the door answers
     }
 
@@ -1886,7 +1906,7 @@ class ScreenShotsTest {
             """{"ok":true,"tab":"financials","values":{"NASDAQ:ALDR":{"rev":2400000000,"eps":4.13,"pe":25.04,"fb":"TTM to 2026-09-30; EPS is before preferred dividends"},"NYSE:CASK":{"rev":310000000,"eps":1.2,"pe":16.75,"fb":"FY2025"}}}""",
         )
         compose.onNodeWithText("Alder Systems").performClick()
-        compose.onNodeWithText("Revenue and EPS: TTM to 2026-09-30; EPS is before preferred dividends").assertExists()
+        compose.onNodeWithText("Revenue and EPS: TTM to 30 Sep 2026; EPS is before preferred dividends").assertExists()
         capture()
     }
 
@@ -1969,6 +1989,30 @@ class ScreenShotsTest {
         capture()
     }
 
+    /** #3290: a kind whose check beats its first source stands open; the others open on a tap. */
+    @Test fun settingsSourceTest() {
+        fun source(name: String, role: String, has: Int?, of: Int?, share: Double?, closest: Boolean = false, note: String? = null) =
+            SourceRow(name, role, "Daily", note, has, of, share, reference = share == null && note == null, closest = closest)
+        part {
+            SourceKinds(listOf(
+                SourceKind("earnings_calendar", "Earnings calendar", "same day as the 8-K", "earnings releases", "differ", 40.0, 60, "2026-12-28", null,
+                    listOf("Source C is right more often than Source A, the first source."),
+                    listOf("Source E"), listOf(source("Source A", "first", 36, 60, 40.0), source("Source B", "fills", 48, 60, 55.0), source("Source C", "check", 42, 60, 60.0, closest = true))),
+                SourceKind("eps_estimates", "EPS estimates", "within 1 cent", "same quarters", "one feed", 98.0, 3000, "2026-12-28", null,
+                    listOf("Source D gives the same number as Source B: one feed, so this is no check."),
+                    listOf("Source E", "Source F"), listOf(source("Source B", "first", 4000, 5000, null), source("Source D", "fills", 4900, 5000, 98.0), source("Source G", "check", null, null, null, note = "no day in common yet"))),
+                SourceKind("option_chain", "Option chain", "same open interest", "contracts", "not tested", null, null, null, "never run", emptyList(),
+                    emptyList(), listOf(source("Source H", "first", null, null, null), source("Source J", "first", null, null, null))),
+            ))
+        }
+        compose.onNodeWithText("Source C is right more often than Source A, the first source.").assertExists()
+        compose.onNodeWithText("no day in common yet").assertDoesNotExist()
+        press("▸ EPS estimates")
+        compose.onNodeWithText("no day in common yet").assertExists()
+        compose.onNodeWithText("Source test").performScrollTo()
+        capture()
+    }
+
     @Test fun settingsOldNumbers() {
         val built = Instant.parse("2026-10-30T17:31:00Z").toEpochMilli()
         var reads = 0
@@ -2024,9 +2068,21 @@ class ScreenShotsTest {
         capture()
         compose.onNodeWithText(failed).assertHeightIsAtLeast(30.dp)
         compose.onNodeWithText("12431 rows").assertExists()
-        compose.onNodeWithText("1999-12-17 → 2026-12-24").assertExists()
-        compose.onNodeWithText("2026-12-17 → 2026-12-24 · days of the notice, not of the split").assertExists()
+        compose.onNodeWithText("17 Dec 1999 → 24 Dec 2026").assertExists()
+        compose.onNodeWithText("17 Dec 2026 → 24 Dec 2026 · days of the notice, not of the split").assertExists()
         compose.onNodeWithText("no date kept").assertExists()
+    }
+
+    /** #3244: a long name breaks after its underscore or its slash, and is never cut. */
+    @Test fun settingsLongNames() {
+        val run = RunRow("r1", "", "fetch", "alphavantage/earnings_transcripts", null, "nightly", "done", 1_798_400_000.0, null, 84.2, null, null, emptyList(), null, null)
+        part {
+            KVLine("etf_holdings_nport_history", "48213 rows", "2019-09-30 → 2026-09-30")
+            RunItem(run, open = false) {}
+            RunItem(run.copy(runId = "r2", dataset = "alphavantage/earnings_calls", status = "failed"), open = true) {}
+        }
+        capture()
+        compose.onNodeWithText("alphavantage/\u200Bearnings_\u200Btranscripts").assertExists()
     }
 
     /** #3069: names are offered again after a lookup, also after one that found nothing. */
@@ -2111,6 +2167,46 @@ class ScreenShotsTest {
         compose.onNodeWithText("Settings").assertDoesNotExist()
     }
 
+    /** #3277: a saved backup, one just picked, a job that takes none; then Save, which the server answers with the question about a paid backup. */
+    @Test fun llmBackupPicked() {
+        llmBackup { path, _, _ -> throw AssertionError("nothing is saved before Save: $path") }
+        capture()
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test fun llmBackupPaidAsk() {
+        val sent = ArrayList<String>()
+        llmBackup { _, body, done ->
+            sent += body
+            done(Result.success(400 to """{"ok":false,"errors":["${com.revenuechaser.v2.repo.LLM_CONFIRM_PREFIX}: SEC reads"],"paid":"SEC reads · earnings.call may use DeepSeek API (paid, off-peak) (deepseek-v4-flash) when its main model is busy or fails. Estimate: about ${'$'}28 to read every company's newest call once. Every paid writer together stops at the ${'$'}25 day cap. The DeepSeek API runs off-peak only; Claude runs at any hour. While a paid backup may not run, the job waits for its main model."}"""))
+        }
+        compose.onNodeWithText("Save").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Use a paid backup?").assertIsDisplayed()
+        assertEquals(1, sent.size)
+        captureScreenRoboImage()   // the question is a window of its own
+    }
+
+    private fun llmBackup(press: com.revenuechaser.v2.ui.settings.LlmPress) {
+        val writers = """[{"provider":"evren","label":"EVREN (no fee)","models":["evren-deepseek-v4.1-flash","evren-deepseek-v4.1-flash-nothink"],"paid":false,"available":true,"missing":null,"selectable":true},
+            {"provider":"deepseek","label":"DeepSeek API (paid, off-peak)","models":["deepseek-v4-flash","deepseek-v4-flash-think","deepseek-v4-flash-nothink"],"paid":true,"available":true,"missing":null,"selectable":true}]"""
+        fun job(key: String, label: String, backup: String, model: String, none: String = "") =
+            """{"job":"$key","label":"$label","where":"sample","provider":"evren","model":"evren-deepseek-v4.1-flash-nothink","paid":false,"writer_key":"${key}_W","model_key":"${key}_M","writers":$writers,
+                "backup_provider":"$backup","backup_model":"$model","backup_writers":["evren","deepseek"],"backup_writer_key":${if (none.isEmpty()) "\"${key}_BW\"" else "null"},"backup_model_key":${if (none.isEmpty()) "\"${key}_BM\"" else "null"},"no_backup":"$none"}"""
+        val body = """{"ok":true,"paid":["deepseek"],"jobs":[${job("NEWS", "News · headline sentiment", "deepseek", "deepseek-v4-flash-nothink")},
+            ${job("CALL", "SEC reads · earnings.call", "none", "none")},${job("HARD", "SEC reads · earnings.hard", "none", "none", "shown for this model only")}]}""".toByteArray()
+        val vm = RcViewModel(RuntimeEnvironment.getApplication())
+        vm.settings.llm.snapshot.value = Snapshot(body, now, checked = true)
+        vm.settings.llm.parsed.value = com.revenuechaser.v2.repo.parseLlmWriters(body)
+        shot { com.revenuechaser.v2.ui.settings.LlmSection(vm, press) {} }
+        compose.waitForIdle()
+        compose.onNodeWithText("None").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("DeepSeek API (paid, off-peak)").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("1 job moved, not saved").assertExists()
+    }
+
     @OptIn(ExperimentalRoborazziApi::class)
     @Test fun boardBarMenu() {
         shot { PreviewFrame() }
@@ -2132,12 +2228,12 @@ class ScreenShotsTest {
         val t = Instant.parse("2026-12-24T09:02:05Z").toEpochMilli()
         shot {
             Column {
-                JobStrip(listOf(job("q", "queued"), job("a", "running", phase = "scoring")), JobSaid(false, "module_news: run failed: the store is locked"), JobSaid(true, "Last timed run: 24 Dec, 12:33 · did not run: no bars for today"), { t }, { cancelled += it.id }, {})
-                RcStatusLine("Door · checked 4 s ago · Data: 2026-12-23 · Last run: 24 Dec, 03:12")
+                JobStrip(listOf(job("q", "queued"), job("a", "running", phase = "scoring")), JobSaid(false, "News: run failed: the store is locked"), JobSaid(true, "Last timed run: 24 Dec, 12:33 · did not run: no bars for today"), { t }, { cancelled += it.id }, {})
+                RcStatusLine("Door · checked 4 s ago · Data: 23 Dec · Last run: 24 Dec, 03:12")
                 RcBottomBar(BAR_GROUPS, "module_leaps", {}, jobs = listOf(job("a", "running")))
             }
         }
-        compose.onNodeWithText("Running module_leaps · scoring · 2m 5s · +1 more").assertExists()
+        compose.onNodeWithText("Running LEAPS · scoring · 2m 5s · +1 more").assertExists()
         compose.onNodeWithContentDescription("running…").assertExists()
         capture()
         compose.onNodeWithText("Cancel").performClick()

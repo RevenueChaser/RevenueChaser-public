@@ -11,10 +11,10 @@ import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/bo
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
 import { useJobEnds } from '../components/jobs';
 import { SuggestBox } from '../components/suggest';
-import { footerLine } from '../format/format';
+import { footerLine, plainDays } from '../format/format';
 import { runJob } from '../screener/refresh';
 import { Blocks, chipTone } from './Blocks';
-import { type Answer, type Day, type Group, type Page } from './data';
+import { plain, type Answer, type Day, type Group, type Page } from './data';
 import './spxgamma.css';
 
 const BOARD = 'module_spx_gamma';
@@ -58,7 +58,7 @@ export default function SpxGammaScreen() {
     readLive<Answer>(path)
       .then((body) => {
         if (!live) return;
-        setD(body);
+        setD(plain(body));
         setLoaded({ status: 'ready' });
       })
       .catch((e: unknown) => live && setLoaded({ status: 'down', detail: why(e) }));
@@ -122,7 +122,7 @@ export default function SpxGammaScreen() {
   const stored = single ? names.length : (days ?? []).filter((x) => x.stored).length;
   const scope = single ? 'names of the option watch list' : days === null ? '' : 'stored days in the calendar';
   const wanted = single ? stock || 'the option watch list' : (asked ?? 'the newest day');
-  const running = fetching !== null ? fetching : loaded.status === 'loading' ? `Reading ${wanted}…` : undefined;
+  const running = fetching !== null ? fetching : loaded.status === 'loading' ? `Reading ${plainDays(wanted)}…` : undefined;
   /** The other view starts empty: an SPX page never stands under a stock's name. */
   const turnTo = (view: string) => {
     if ((view === STOCK) === single) return;
@@ -139,12 +139,12 @@ export default function SpxGammaScreen() {
   const fetchDay = async (day: string) => {
     setPicking(null);
     setNote(null);
-    setFetching(`Fetch of ${day}: queued…`);
-    const ended = await runJob('spxgamma', new URLSearchParams({ date: day }).toString(), 'Fetch', (status) => setFetching(`Fetch of ${day}: ${status}…`));
+    setFetching(`Fetch of ${plainDays(day)}: queued…`);
+    const ended = await runJob('spxgamma', new URLSearchParams({ date: day }).toString(), 'Fetch', (status) => setFetching(`Fetch of ${plainDays(day)}: ${status}…`));
     if (ended.ok) {
       const body = await readLive<{ days: Day[] }>('spxgamma/v2/days').catch(() => null);
       const built = body?.days.filter((x) => x.stored && x.day <= day).at(-1)?.day ?? null;
-      if (body !== null && built !== day) setNote({ ok: true, said: `The stored option chain has no session of ${day}, so the Fetch built the last one before it.` });
+      if (body !== null && built !== day) setNote({ ok: true, said: `The stored option chain has no session of ${plainDays(day)}, so the Fetch built the last one before it.` });
       setAsked(built);
       setTurn((n) => n + 1);
     } else setNote(ended);
@@ -199,11 +199,11 @@ export default function SpxGammaScreen() {
         {loaded.status === 'down' && (
           <Notice tone="neg">
             {page === null
-              ? `The board did not load (${loaded.detail}). Press REFRESH to try again.`
-              : `${single ? stock : (asked ?? 'The newest day')} could not be read (${loaded.detail}). ${single ? page.title : page.day} stays open.`}
+              ? `The board did not load (${loaded.detail}). Press Refresh to try again.`
+              : `${single ? stock : plainDays(asked ?? 'The newest day')} could not be read (${loaded.detail}). ${single ? page.title : plainDays(page.day)} stays open.`}
           </Notice>
         )}
-        {!single && daysDown !== null && <Notice tone="neg">{`The calendar could not be read (${daysDown}). Press REFRESH to try again.`}</Notice>}
+        {!single && daysDown !== null && <Notice tone="neg">{`The calendar could not be read (${daysDown}). Press Refresh to try again.`}</Notice>}
         {d === null && loaded.status === 'loading' && <SkeletonRows widths={['40%', '30%', '30%']} rows={10} running={running} />}
         {page?.banners.map((b) => <Banner key={b}>{b}</Banner>)}
         {page !== null && page.builder !== '' && <p className="rc-spx-quiet">{page.builder}</p>}
@@ -211,7 +211,7 @@ export default function SpxGammaScreen() {
           <SegmentedControl label="View" options={[SPX, STOCK]} selected={single ? STOCK : SPX} onSelect={turnTo} />
           {single && names.length > 0 && <StockPicker names={names} open={stock} onPick={setStock} />}
           {page !== null && <h2>{page.title}</h2>}
-          {!single && page !== null && <button type="button" className="rc-button" aria-haspopup="dialog" disabled={days === null} onClick={() => setPicking('open')}>{`Day ${page.day} ▾`}</button>}
+          {!single && page !== null && <button type="button" className="rc-button" aria-haspopup="dialog" disabled={days === null} onClick={() => setPicking('open')}>{`Day ${plainDays(page.day)} ▾`}</button>}
           {!single && d !== null && fetchButton}
           {page?.chips.map((c) => <Chip key={c.t} label={c.t} tone={chipTone(c.tone)} />)}
           {page !== null && <p className="rc-spx-quiet">{page.line}</p>}
@@ -318,7 +318,7 @@ function DayPicker({ days, open, start, busy, onPick, onFetch, onClose }: {
         name="spxgamma-days"
         months={monthsOf(days)}
         cell={(x) => (
-          <button type="button" data-tone={x.tone || undefined} data-stored={x.stored} aria-current={x.day === open ? 'date' : undefined} aria-pressed={x.day === chosen ? true : undefined} aria-label={x.title === '' ? x.day : x.title} title={x.title === '' ? x.day : x.title} onClick={() => (x.stored ? onPick(x.day) : setChosen(x.day))}>
+          <button type="button" data-tone={x.tone || undefined} data-stored={x.stored} aria-current={x.day === open ? 'date' : undefined} aria-pressed={x.day === chosen ? true : undefined} aria-label={plainDays(x.title || x.day)} title={plainDays(x.title || x.day)} onClick={() => (x.stored ? onPick(x.day) : setChosen(x.day))}>
             {Number(x.day.slice(8))}
           </button>
         )}
@@ -328,8 +328,8 @@ function DayPicker({ days, open, start, busy, onPick, onFetch, onClose }: {
         <p className="rc-spx-quiet">A dashed day is not stored: pick it to Fetch it. The nightly run stores each new session.</p>
       ) : (
         <div className="rc-fetch" data-rc="spxgamma-fetch">
-          <p>{`${chosen} ${kept ? 'is stored already; a Fetch builds it again from the stored data' : 'is not stored; a Fetch builds and stores it from the option chain the store holds'}. No provider is asked. v1 and the phone show it too.`}</p>
-          <button type="button" className="rc-button" data-variant="primary" disabled={busy} onClick={() => onFetch(chosen)}>{`Fetch ${chosen}`}</button>
+          <p>{`${plainDays(chosen)} ${kept ? 'is stored already; a Fetch builds it again from the stored data' : 'is not stored; a Fetch builds and stores it from the option chain the store holds'}. No provider is asked. v1 and the phone show it too.`}</p>
+          <button type="button" className="rc-button" data-variant="primary" disabled={busy} onClick={() => onFetch(chosen)}>{`Fetch ${plainDays(chosen)}`}</button>
         </div>
       )}
     </Dialog>

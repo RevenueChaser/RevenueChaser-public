@@ -227,7 +227,7 @@ export function CandleChart({ bars, label, nowMs, height = 320, rules = {} }: Ca
         </p>
       )}
       <p className="rc-chart-method" data-rc="chart-method">
-        {tf === 1 ? 'One-minute trades' : `${tf}-minute candles, made here from one-minute trades,`} in regular hours, two days (drag for the earlier ones), Amsterdam time; volume below. A finished minute can still differ
+        {tf === 1 ? 'One-minute trades' : `${tf}-minute candles, made here from one-minute trades,`} in regular hours, {tf === 1 ? 'the last 800 minutes' : 'ten days'} (drag for the earlier ones), Amsterdam time; volume below. A finished minute can still differ
         from IBKR&apos;s settled figure until the chart is opened again.
         {ind.length > 0 && ` ${[...new Set(ind.map((x) => rules[x.key.split(':')[0]]))].join(' ')} Grey: not settled yet, or the candle still running.`}
       </p>
