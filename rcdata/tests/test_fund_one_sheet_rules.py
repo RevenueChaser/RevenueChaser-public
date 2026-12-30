@@ -278,7 +278,7 @@ def test_income_taxes_filed_as_interest_are_not_read():
             _year(3_320_000, 2022, "K2022", filed="2023-03-31")]
 
     def served(cik):
-        rows = _rows({"Assets": [_at(400_000_000, "2022-12-31", "K2022", "2023-03-31", "10-K", "FY")],
+        rows = _rows({"Assets": [_at(400_000_000, f"{y}-12-31", "K2022", "2023-03-31", "10-K", "FY") for y in (2021, 2022)],
                       "InterestPaidNet": paid}, cik=cik)
         return {k[2]: r["value"] for k, r in rows.items() if k[:2] == ("interest_paid", "annual")}
     assert served("1777921") == {"2021-12-31": 13_000}      # AvePoint's own interest of 2021 stays
