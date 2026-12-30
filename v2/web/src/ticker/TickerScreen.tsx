@@ -12,8 +12,8 @@ import type { Answer as Financials } from '../financials/data';
 import { asofText, compact, pct, price as money, signTone } from '../format/format';
 import type { Card as CallCard, Stored } from '../news/data';
 import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
-import { AnalystCard, BoardCard, CardShell, Go, NewsCard, Valuation, type Read } from './cards';
-import { boardHref, chartOf, priced, RANGES, rangeFrom, reportsOn, RETURNS, tickerFrom, type Answer, type Price, type Range } from './data';
+import { AnalystCard, BoardCard, CardShell, Go, InsiderCard, NewsCard, Valuation, type Read } from './cards';
+import { boardHref, chartOf, priced, RANGES, rangeFrom, reportsOn, RETURNS, tickerFrom, type Answer, type Insiders, type InsiderTrade, type Price, type Range } from './data';
 import './ticker.css';
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -123,9 +123,10 @@ function Company({ ticker, address }: { ticker: string | null; address: string }
               })}
             </div>
             <div className="rc-tk-top">
-              {priced(d.price) && <Closes key={d.price.session} p={d.price} ticker={ticker} address={address} nowMs={nowMs} />}
+              {priced(d.price) && <Closes key={d.price.session} p={d.price} trades={d.insiders?.state === 'data' ? (d.insiders as Insiders).rows : undefined} ticker={ticker} address={address} nowMs={nowMs} />}
               <Valuation ticker={ticker} read={models} nowMs={nowMs} />
             </div>
+            {d.insiders !== null && <InsiderCard d={d.insiders} nowMs={nowMs} />}
             <div className="rc-tk-cards" data-rc="ticker-cards">
               {V2_BOARDS.map(({ key }) => {
                 if (key === 'module_news') return <NewsCard key={key} ticker={ticker} stored={stored} call={call} nowMs={nowMs} />;
@@ -150,6 +151,7 @@ function Company({ ticker, address }: { ticker: string | null; address: string }
                 <Go href={boardHref('module_oipd', ticker)}>Implied Probability</Go> is fitted from the stored option chain when it opens.
               </p>
               {d.analysts?.state === 'absent' && <p>{d.analysts.words}</p>}
+              {d.insiders?.state === 'absent' && <p>{d.insiders.words}</p>}
               <p>{`No card on this page for ${noCompany(d)}.`}</p>
             </footer>
           </>
@@ -195,9 +197,9 @@ function Head({ d, lists, onLists, nowMs }: { d: Answer; lists: number; onLists:
   );
 }
 
-function Closes({ p, ticker, address, nowMs }: { p: Price; ticker: string; address: string; nowMs: number }) {
+function Closes({ p, trades, ticker, address, nowMs }: { p: Price; trades?: readonly InsiderTrade[]; ticker: string; address: string; nowMs: number }) {
   const [range, setRange] = useState<Range>(() => rangeFrom(address));
-  const body = useMemo(() => chartOf(p, range), [p, range]);
+  const body = useMemo(() => chartOf(p, range, trades), [p, range, trades]);
   const pick = (next: string) => {
     setRange(next as Range);
     const q = new URLSearchParams(window.location.search);
