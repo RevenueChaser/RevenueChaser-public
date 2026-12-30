@@ -505,7 +505,16 @@ WIDER = {**{name: 1_000 for name in BOOK}, **NEW, "S": 1_000}
     pytest.param([BOOK, NEW, MORE], [1, 2], id="an addition between the two stays"),
     pytest.param([BOOK, MORE, BOOK], [1], id="the first report back"),
     pytest.param([BOOK, {**BOOK, "A": 11_000, **NEW}, BOOK], [1], id="a longer repeat, then the first report back"),
-    pytest.param([BOOK, {**BOOK, "A": 11_000}, BOOK], [2], id="never none of the three")])
+    pytest.param([BOOK, {**BOOK, "A": 11_000}, BOOK], [2], id="never none of the three"),
+    pytest.param([BOOK, {**BOOK, "A": 11_000}, BOOK, {"M": 1_000}], [2, 3], id="never none of the three, with an addition"),
+    pytest.param([BOOK, {n: 13_000 for n in BOOK}], [0, 1], id="a third more"),
+    pytest.param([{**{n: 10 for n in "BCDEF"}, "A": 90_000}, {**{n: 11 for n in "BCDEF"}, "Z": 90_000}], [0, 1],
+                 id="the money in other names"),
+    pytest.param([{**BOOK, **_calls("GHIJK", 2_000)}, {**MORE, "G CALL": 10}], [0, 1], id="one of the calls again"),
+    pytest.param([{**BOOK, "G CALL": 9_000}, {**MORE, "G CALL": 10}], [0, 1], id="the calls all but gone"),
+    pytest.param([BOOK, {**MORE, **_calls("GH", 40_000)}], [1], id="the shares again, calls beside them"),
+    pytest.param([{"A": 10_000, "B": 10_000, **_calls("GHIJ")}, {"A": 11_000, "B": 11_000, **_calls("GHIJ", 11_000)}],
+                 [0, 1], id="too few shares, enough calls")])
 def test_which_reports_of_a_filers_quarter_count(tmp_path, reports, kept):
     """#3327: ``_repeated`` over invented reports of one filer and quarter, each ``{name: count}`` at $1 a share (a
     name with 0 at its end has no value). What is not surely the same report again counts beside it, and one report at
@@ -716,6 +725,21 @@ def test_holders_who_bought_at_a_lower_price_leave_the_count_that_stood(monkeypa
                         7: (75_000, 100)}) == ((790.0, 59_250.0), {("value_row_replaced", "2000007")})
 
 
+@pytest.mark.parametrize("june, sept", [
+    ({**dict.fromkeys(range(1, 9), (30_000, 100))}, {**dict.fromkeys(range(1, 9), (46_200, 300)), 7: (92_400, 100)}),
+    ({**dict.fromkeys((1, 2, 3), (40_000, 25)), **dict.fromkeys((4, 5, 6, 7), (40_000, 100))},
+     {**dict.fromkeys((1, 2, 3), (15_000, 100)), 7: (60_000, 100)}),
+], ids=["bought over the split too", "the split rests on counts in doubt"])
+def test_a_split_says_nothing_where_it_does_not_fit(monkeypatch, http_mock, june, sept):
+    """#3171, Gemini's third read: MSFT split 3 for 1, from $300 to $154, and 7 writes its 100 of June at the value of 600:
+    June's 100 is on the other share basis, so it does not bear the 100 out and the VALUE stays. Or 1 to 3 wrote 25 in
+    June at the value of 100: their 100 in September is no split of 4, so 7's 100 are not 400 now."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    assert _msft_lines(http_mock, june, sept) == (
+        (sum(n for _, n in sept.values()), sum(v for v, _ in sept.values())), set())
+
+
 def test_a_count_over_a_split_that_both_columns_fit_corrects_nothing(monkeypatch, http_mock):
     """#3171, the fresh read of PR #3280: 7 held 100 before the 10 for 1 split, 1,000 of today's. It writes 900 at the right
     value and 250 at the value of 25: 1,150 as filed and 925 at the price both fit, so nothing says the 250 are wrong."""
@@ -727,12 +751,13 @@ def test_a_count_over_a_split_that_both_columns_fit_corrects_nothing(monkeypatch
 
 
 @pytest.mark.parametrize("march, june, sold, column", [
-    (True, (400_000, 1_000), 500, "share"), (False, (4_000_000, 100), 1_000, "value")],
-    ids=["March decides", "September alone decides"])
+    (True, (400_000, 1_000), 500, "share"), (True, (400_000, 1_000), 10_000, "share"),
+    (False, (4_000_000, 100), 1_000, "value")],
+    ids=["March decides", "March decides against September", "September alone decides"])
 def test_a_quarter_over_a_split_does_not_overrule_one_at_a_steady_price(monkeypatch, http_mock, march, june, sold, column):
     """#3171, live Moneta's NVDA, 2024 Q1: a holder that trades fits the quarter beside the split and not the one over it.
     MSFT split 10 for 1 between June and September. 7 writes 1,000 in June at the value of 100, held 100 in March and,
-    after it sold, 500 in September: March decides. With no March in the store, it writes its 100 of June at ten times
+    after it sold, 500 in September: March decides, and also when it bought and holds 10,000, June's 1,000, by then. With no March in the store, it writes its 100 of June at ten times
     their value, and the 1,000 it still holds in September say so: they are 100 of June's."""
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
