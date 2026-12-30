@@ -370,7 +370,8 @@ def _read_series(tickers: list[str], start: date | None = None, end: date | None
     for r in _read(f"SELECT * FROM price_actions WHERE ticker IN ({marks}) ORDER BY ticker, ex_date, action",
                    list(tickers), layer=True):
         actions.setdefault(r["ticker"], []).append(r)
-    cols = ", ".join(f"b.{c}" for c in _READ_COLUMNS)
+    from ..rcdata.read import traded_range
+    cols = ", ".join(f"{traded_range(c)} AS {c}" if c in ("high", "low") else f"b.{c}" for c in _READ_COLUMNS)
     source, where, params = ("price_bars_daily b",
                              [f"b.ticker IN ({marks})", "NOT (b.open IS NULL AND b.volume IS NULL)"], list(tickers))
     if start is not None:
@@ -409,7 +410,8 @@ def _read_series(tickers: list[str], start: date | None = None, end: date | None
 
 def daily_bars(tickers, basis: str = "nominal", start: date | None = None,
                end: date | None = None) -> pd.DataFrame:
-    """Stored bars for ``tickers``, sorted by ticker then date; never fetches.
+    """Stored bars for ``tickers``, sorted by ticker then date; never fetches. A day without a trade has its close as
+    high and low (``rcdata.read.traded_range``, #3009).
 
     ``basis`` is ``nominal`` or ``adjusted`` (the R2 factor series). The factors are applied first and the rows
     only then filtered to ``[start, end]``. With ``start`` the read is a window (K8a, #383 R3): the bars from

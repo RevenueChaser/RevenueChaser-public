@@ -1884,7 +1884,9 @@ oil, Cboe's VVIX, Yahoo's MOVE and wheat; `core/rotation_reference.py`; Yahoo's 
 range backfill stays ETF-only. **Asymmetric Growth** scores its momentum from `split` bars up to SPY's newest session
 (`SELECTION_VERSION` 8, after G6's 7); its freeze anchor still asks D01 until the ledger moves (G4). Until the history run (Run H)
 the store holds only the bars from the prices layer's deploy day on, so a two-year window or a 52-week high is short
-and the boards say so (too few sessions, momentum unknown) rather than reading the empty old D01.
+and the boards say so (too few sessions, momentum unknown) rather than reading the empty old D01. On a day without a
+trade (`volume` 0) Compustat's high and low are the ask and the bid; the table keeps them, and `ticker_bars` and
+`core/prices.py` `daily_bars` give the close for both (`read.traded_range`, #3009).
 
 ### The delisted serving layer (`delisted.duckdb`, #1219)
 

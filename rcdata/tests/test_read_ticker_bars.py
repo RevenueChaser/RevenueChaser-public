@@ -11,7 +11,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from revenuechaser.core import calendar
+from revenuechaser.core import calendar, prices
 from revenuechaser.rcdata import read
 
 from . import prices_store
@@ -81,6 +81,26 @@ def test_a_bar_without_a_close_is_not_a_bar():
                           replace=False)
     frame = read.ticker_bars(["AAA"])
     assert [d.date() for d in frame["session_date"]] == DAYS[:3] and list(frame["close"]) == [1, 2, 3]
+
+
+def test_a_day_without_a_trade_has_its_close_as_high_and_low():
+    """#3009, BIO-B: on a day with volume 0 the store's high and low are the ask and the bid. Every by-ticker reader
+    gives the close for both, on each basis; a traded day, and one whose volume is not known, keep their own."""
+    traded = {"open": 390.0, "high": 392.0, "low": 388.0, "close": 389.98}
+    quoted = {"open": None, "high": 460.0, "low": 353.0, "close": 389.98}
+    prices_store.put_bars([
+        {"ticker": "AAA", "session_date": DAYS[0], **traded, "volume": 100.0},
+        {"ticker": "AAA", "session_date": DAYS[1], **quoted, "volume": 0.0},
+        {"ticker": "AAA", "session_date": DAYS[2], **traded, "volume": None}])
+    prices_store.put_action("AAA", DAYS[2], "split", 2.0)
+    want = {"high": [392.0, 389.98, 392.0], "low": [388.0, 389.98, 388.0], "close": [389.98] * 3}
+    for frame, divide in ((read.ticker_bars(["AAA"], basis="nominal"), [1, 1, 1]),
+                          (read.ticker_bars(["AAA"], basis="split"), [2, 2, 1]),
+                          (read.ticker_bars(["AAA"], basis="total_return"), [2, 2, 1]),
+                          (prices.daily_bars(["AAA"]), [2, 2, 1]),
+                          (prices.daily_bars(["AAA"], basis="adjusted"), [2, 2, 1])):
+        for field, values in want.items():
+            assert list(frame[field]) == pytest.approx([v / d for v, d in zip(values, divide)]), field
 
 
 def test_newest_session_leaves_out_the_index_level_and_counts_only_closes():
