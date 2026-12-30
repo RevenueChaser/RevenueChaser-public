@@ -34,10 +34,10 @@ describe("the table's own cells", () => {
     expect(cell('levels', body.rows[3]).querySelector('[data-rc="range-bar"]')).toBeNull();
   });
 
-  it('a gate chip carries its letter and score, green when it passed and red when not', () => {
+  it('a gate chip carries its score, green when it passed and red when not', () => {
     const chip = (key: string, i: number) => cell(key, body.rows[i]).querySelector<HTMLElement>('[data-rc="chip"]')!;
-    expect([chip('minervini', 0).textContent, chip('minervini', 0).dataset.tone]).toEqual(['M 8/8', 'pos']);
-    expect([chip('weinstein', 1).textContent, chip('weinstein', 1).dataset.tone]).toEqual(['W 2/5', 'neg']);
+    expect([chip('minervini', 0).textContent, chip('minervini', 0).dataset.tone]).toEqual(['8/8', 'pos']);
+    expect([chip('weinstein', 1).textContent, chip('weinstein', 1).dataset.tone]).toEqual(['2/5', 'neg']);
   });
 
   it('the 1M change takes the colour of its sign', () => {
@@ -80,7 +80,7 @@ describe('the detail rail', () => {
   it('a gate shows its verdict and score, three rules, then all of them (SW7)', () => {
     const { container } = render(<SwingRail row={ROWS[0]} rules={RULES} head={HEAD} />);
     const first = () => container.querySelectorAll('[data-rc="gate"]')[0];
-    expect(first().textContent).toContain('Minervini TrendPASS 8/8');
+    expect(first().textContent).toContain('Minervini Trend Pass 8/8');
     expect(first().querySelectorAll('[data-rc="rule"]')).toHaveLength(3);
     fireEvent.click(first().querySelector('button')!);
     expect(first().querySelectorAll('[data-rc="rule"]')).toHaveLength(8);

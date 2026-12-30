@@ -4,6 +4,8 @@ import {
   age,
   amsterdamTime,
   asofText,
+  asofWords,
+  plainDays,
   caretFor,
   clampPart,
   compact,
@@ -56,6 +58,18 @@ describe('missing values (contract §11: a missing value shows "—", never a ze
   });
 });
 
+it('an ISO day in a sentence is a written day; a year or a code is left alone', () => {
+  expect(plainDays('filed 2026-11-03, read 2026-01-05')).toBe('filed 3 Nov 2026, read 5 Jan 2026');
+  expect(plainDays('02–06 Nov rule, the 02-06 Nov report')).toBe('2–6 Nov rule, the 2-6 Nov report');
+  expect(plainDays('price $1.05 Dec 2026')).toBe('price $1.05 Dec 2026');
+  expect(plainDays('FY2026-13-01 · 10-K · 2026-08')).toBe('FY2026-13-01 · 10-K · 2026-08');
+  expect(plainDays('/api/x?day=2026-12-09')).toBe('/api/x?day=2026-12-09');
+});
+
+it('the status bar says a time, a day or a word', () => {
+  expect(['2026-12-22T23:10:00Z', '2026-12-22', 'unknown', '23:36'].map(asofWords)).toEqual(['23 Dec 00:10', '22 Dec 2026', 'unknown', '23:36']);
+});
+
 describe('figures', () => {
   it('writes a compact total with the symbol before it, once', () => {
     expect(compact(1_234_567_890, '$')).toBe('$1.2B');
@@ -104,7 +118,7 @@ describe('the panel footer (contract §7: source · as of · age · delay/build,
 
   it('says the as-of is unknown rather than inventing one', () => {
     expect(footerLine({ source: 'sample', asof: null, nowMs: now, build: 'build 0000000' })).toBe(
-      'sample · as of unknown · as-of unknown · build 0000000',
+      'sample · as of unknown · build 0000000',
     );
   });
 

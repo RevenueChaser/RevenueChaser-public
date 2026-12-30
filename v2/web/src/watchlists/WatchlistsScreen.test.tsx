@@ -213,7 +213,7 @@ describe('the Watch lists screen', () => {
     await waitFor(() =>
       expect(screen.getByText('The watch list could not be read: The database is currently locked by another process: python. Stop that process')).toBeTruthy(),
     );
-    expect(screen.getByText('Your lists are kept. Press REFRESH to try again.')).toBeTruthy();
+    expect(screen.getByText('Your lists are kept. Press Refresh to try again.')).toBeTruthy();
   });
 
   it('an unreadable option list: says so on its view and leads back to the other lists', async () => {
@@ -222,7 +222,7 @@ describe('the Watch lists screen', () => {
       '/first/board': boardOf(payload(['NASDAQ:NVDA'])),
     });
     await waitFor(() => expect(screen.getByText('The option list could not be read right now.')).toBeTruthy());
-    expect(screen.getByText('watch list option: no file. Press REFRESH to try again; the other lists open as usual.')).toBeTruthy();
+    expect(screen.getByText('watch list option: no file. Press Refresh to try again; the other lists open as usual.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Open the first list' }));
     await waitFor(() => expect(screen.getByText('NVDA')).toBeTruthy());
   });
@@ -244,7 +244,7 @@ describe('the Watch lists screen', () => {
     const calls = open('/?view=watchlists', { '/first/board': boardOf(payload(['NASDAQ:NVDA'])), '/watchlists/core': () => answer({ ok: true, payload: payload(['NASDAQ:NVDA']) }) });
     await waitFor(() => expect(screen.getByText('Mine · 1 symbol · 2 sections')).toBeTruthy());
     expect(screen.getByText('Read by the jobs')).toBeTruthy();
-    expect(screen.getByText('Prices as of 2026-12-11')).toBeTruthy();
+    expect(screen.getByText('Prices as of 11 Dec 2026')).toBeTruthy();
     expect(screen.getByText('Export').getAttribute('href')).toBe('/api/v1/proxy/api/watchlists/core/export.txt');
     for (const name of ['Rename list', 'Edit description', 'New list', 'Delete list']) expect(screen.getByText(name)).toBeTruthy();
     expect(screen.getByText('What am I looking at?')).toBeTruthy();

@@ -47,9 +47,12 @@ def test_a_short_unresolved_name_is_the_resolved_customer_it_abbreviates():
 
     for short, full, ticker in (("Takeda", "Takeda Pharmaceutical Co Ltd", "TAK"), ("Lilly", "Eli Lilly & Co", "LLY"),
                                 ("T-Mobile", "T-Mobile US Inc", "TMUS")):
-        said, filed = customer(short, "", 100.0, "profile"), customer(full, ticker, 15.81, "compustat")
+        said, filed = customer(short, "", 100.0, "profile"), customer(full, ticker, 15.81, "xbrl")
+        compustat = {**filed, "source": "compustat"}
         for edges in ([said, filed], [filed, said]):
             assert engine._one_per_pair(edges) == [filed], "the filing's row stays"
+        for edges in ([said, compustat], [compustat, said]):
+            assert engine._one_per_pair(edges) == [{**said, "dst_ticker": ticker}], "a confirmed share, before Compustat's (#3304)"
         no_share = customer(full, ticker, None, "profile")
         assert engine._one_per_pair([no_share, said]) == [{**said, "dst_ticker": ticker}], "the share and the ticker"
 
@@ -62,6 +65,26 @@ def test_a_short_unresolved_name_is_the_resolved_customer_it_abbreviates():
     two = [customer("Bristol Myers Squibb", "BMY", 5.0, "compustat"), customer("Bristol Water", "BW", 6.0, "compustat"),
            customer("Bristol", "", 7.0, "profile")]
     assert engine._one_per_pair(two) == two, "two candidates decide nothing"
+
+
+def test_a_short_unresolved_name_is_the_longer_one_that_adds_only_a_name_word_3198():
+    """OPHI showed "STEMCELL" and "STEMCELL Technologies" as two customers; neither has a ticker."""
+    short = _edge("STEMCELL", dst_ticker="", relation="customer", source="compustat", share_pct=11.0)
+    full = _edge("STEMCELL Technologies", dst_ticker="", relation="customer")
+    for edges in ([short, full], [full, short]):
+        assert engine._one_per_pair(edges) == [short], "the row with the share"
+        assert engine._one_per_pair([{**e, "share_pct": None, "source": "profile"} for e in edges]) == [
+            {**full, "share_pct": None}], "alike: the full name"
+    stay = [short, {**full, "relation": "supplier"}, {**full, "src": "AMD"}]
+    assert engine._one_per_pair(stay) == stay, "another relation, another filer"
+    two = [_edge(n, dst_ticker="") for n in ("Rafael", "Rafael Technologies", "Rafael Holdings")]
+    assert engine._one_per_pair(two) == two, "two candidates decide nothing"
+    other = [_edge(n, dst_ticker="") for n in ("Merck", "Merck KGaA")]
+    assert engine._one_per_pair(other) == other, "KGaA's own word is no name word"
+    for pair in (("Managed care and other insurers", "International managed care and other insurers"),
+                 ("Customer A", "Customer Group A"), ("Customer A", "Customer A Group")):
+        apart = [_edge(n, dst_ticker="", relation="customer") for n in pair]
+        assert engine._one_per_pair(apart) == apart, pair
 
 
 def test_a_supplier_share_stored_before_b13_does_not_win_a_pair():
