@@ -1,0 +1,128 @@
+"""A line of the statement that lost its minus, or got one too many, in one report or in all of them (#3354).
+
+The statement itself says which sign is right: the profit before tax less the tax is the profit, the revenue less all
+costs the operating income, and the three cash flows are the change in cash. Where another report gives the line with
+the other sign, the figures proven wrong are left out, and the newest report that has it right is served (GoodRx's 10-K
+for 2021 has its loss as a profit). Where every report has it wrong, the figure is turned and called computed: Crown
+Castle's 10-Qs of 2020 give the tax it paid as one it got back. Nothing is decided where the lines prove both signs.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+
+from ....core.providers import sec_edgar
+from .turned_eps import FUND
+from .wrong_unit import EPS
+
+PRETAX, REVENUE = (tuple(sec_edgar.CONCEPTS[field][0]) for field in ("pretax_income", "revenue"))
+OWN, GROUP = "NetIncomeLoss", "ProfitLoss"
+PROFIT = (OWN, GROUP, "IncomeLossFromContinuingOperations",
+          "IncomeLossFromContinuingOperationsIncludingPortionAttributableToNoncontrollingInterest")
+TAX, EBIT, CASH = "IncomeTaxExpenseBenefit", "OperatingIncomeLoss", "NetCashProvidedByUsedInOperatingActivities"
+GROSS, COSTS, EXPENSES = "GrossProfit", "CostsAndExpenses", "OperatingExpenses"
+INVESTING, FINANCING = (f"NetCashProvidedByUsedIn{kind}Activities" for kind in ("Investing", "Financing"))
+CHANGE = tuple(f"{cash}PeriodIncreaseDecrease{rate}" for cash, rate in (
+    ("CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "IncludingExchangeRateEffect"),
+    ("CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "ExcludingExchangeRateEffect"),
+    ("CashAndCashEquivalents", ""), ("CashAndCashEquivalents", "ExcludingExchangeRateEffect")))
+RATES = ("EffectOfExchangeRateOnCashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+         "EffectOfExchangeRateOnCashAndCashEquivalents")
+LINES = (OWN, GROUP, *PRETAX, TAX, EBIT, CASH)
+OPERATING = (EBIT, COSTS, EXPENSES)
+#: How many other lines turn a figure that every report gives alike. The company's own profit never is: the lines beside
+#: it are the turned ones (Quantum Computing's year 2025 has a loss of 45.9 m below 45.9 m before tax).
+ENOUGH = {TAX: 1, EBIT: 1, CASH: 1, GROUP: 1, **dict.fromkeys(PRETAX, 2)}
+SAME = 0.005
+EXACT = 0.0001  # a report's own subtraction (Alexander's expenses of 2012 are its operating income but for 0.2 %)
+NEAR = 0.2      # a profit line this close with the same sign speaks for the figure (BriaCell's minority owners: 1 %)
+
+
+def _by_the_statement(line: str, said: dict[str, float]) -> list[tuple[str, float]]:
+    """``(the line that says so, value)``: what the other lines of one report (``said``) make of ``line``."""
+    def of(*tags: str) -> list[tuple[str, float]]:
+        return [(tag, said[tag]) for tag in tags if tag in said]
+
+    if line == TAX:
+        return [(tag, before - profit) for tag, before in of(*PRETAX) for _, profit in of(*PROFIT)]
+    if line == CASH:
+        return [(tag, change - one - two - rate) for tag, change in of(*CHANGE) for _, one in of(INVESTING)
+                for _, two in of(FINANCING) for _, rate in [*of(*RATES), ("", 0.0)]]
+    whole = of(*REVENUE)
+    operating = ([(COSTS, revenue - costs) for _, revenue in whole for _, costs in of(COSTS) if costs > 0]
+                 + [(EXPENSES, gross - costs) for _, gross in of(GROSS) or [("", 0.0)] * (not whole)
+                    for _, costs in of(EXPENSES) if costs > 0])
+    if line == EBIT:
+        return operating
+    # A shell's expenses are its loss: they speak up where its profit lines are the turned ones (Bravo Multinational).
+    operating += of(EBIT)
+    tax = said.get(TAX, 0.0)
+    if line in PRETAX:
+        return operating + [(tag, profit + tax) for tag, profit in of(*PROFIT)]
+    return (operating + [(tag, before - tax) for tag, before in of(*PRETAX)]
+            + [one for one in of(*PROFIT) if one[0] != line])
+
+
+def _turned(a: float, b: float, by: float = SAME) -> bool:
+    return a * b < 0 and abs(a + b) <= by * abs(a)
+
+
+def right_signs(facts: dict) -> dict:
+    """``facts`` without the figures whose sign the statement proves wrong; ``facts`` itself for a filer with none."""
+    gaap = (facts.get("facts") or {}).get("us-gaap") or {}
+    if FUND in gaap:        # its expenses can stand under the tag of the operating income (BlackRock Private Credit)
+        return facts
+    given: dict[tuple, set[float]] = defaultdict(set)
+    reports: dict[tuple, dict[str, float]] = defaultdict(dict)
+    for tag in {*LINES, *PROFIT, *REVENUE, *CHANGE, *RATES, GROSS, COSTS, EXPENSES, INVESTING, FINANCING}:
+        for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD") or []:
+            if f.get("val") and f.get("start"):
+                given[tag, f["start"], f["end"]].add(f["val"])
+                reports[f["start"], f["end"], f.get("accn")][tag] = f["val"]
+    both = {key for key, said in given.items() if any(_turned(a, b) for a in said if a > 0 for b in said)}
+    said_of: dict[tuple, set[tuple[str, float]]] = defaultdict(set)
+    for (start, end, _), said in reports.items():
+        if min(said.get(COSTS, 0), said.get(EXPENSES, 0)) < 0:      # the whole statement is turned (Tenax, March 2020)
+            continue
+        sure = {tag: value for tag, value in said.items() if (tag, start, end) not in both}
+        for line in LINES:
+            if (line, start, end) in given:
+                said_of[line, start, end].update(_by_the_statement(line, sure))
+    per_share: dict[tuple, set[bool]] = defaultdict(set)
+    for tag in EPS:
+        for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD/shares") or []:
+            if f.get("val") and f.get("start"):
+                per_share[f["start"], f["end"]].add(f["val"] > 0)
+    wrong: dict[str, dict[tuple, bool]] = defaultdict(dict)     # tag -> figure -> whether no report has it right
+    for (line, start, end), proofs in said_of.items():
+        values = given[line, start, end]
+        for v in values:
+            if line in (OWN, *PRETAX) and per_share.get((start, end)) == {v > 0}:
+                continue        # the figure per share has the same sign
+            against = {tag for tag, value in proofs if _turned(v, value, EXACT if line == EBIT else SAME)}
+            if line in (OWN, GROUP, *PRETAX):
+                # The operating result turns no profit, and one line alone does not outvote it (Newegg's own profit is
+                # the turned one).
+                against -= set(OPERATING)
+                defended = any(abs(v - value) <= NEAR * abs(v)
+                               or len(against) < 2 and tag in OPERATING and v * value > 0 for tag, value in proofs)
+            else:
+                defended = any(abs(v - value) <= SAME * abs(v) for _, value in proofs)
+            if against and not defended:
+                alone = not any(_turned(v, other) for other in values)
+                if not alone or line in ENOUGH and len(against) >= ENOUGH[line]:
+                    wrong[line][start, end, v] = alone
+    if not wrong:
+        return facts
+    fixed, computed = {}, set()
+    for tag, figures in wrong.items():
+        rows = []
+        for f in gaap[tag]["units"]["USD"]:
+            turn = figures.get((f.get("start"), f.get("end"), f.get("val")))
+            if turn:
+                f = {**f, "val": -f["val"]}
+                computed.add((tag, f.get("accn"), f["start"], f["end"], f["val"]))
+            if turn is not False:
+                rows.append(f)
+        fixed[tag] = {**gaap[tag], "units": {**gaap[tag]["units"], "USD": rows}}
+    return {**facts, "facts": {**facts["facts"], "us-gaap": {**gaap, **fixed}},
+            "computed_quarters": computed | set(facts.get("computed_quarters") or ())}

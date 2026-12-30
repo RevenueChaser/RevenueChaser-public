@@ -86,3 +86,14 @@ def test_expenses_without_a_revenue_are_the_operating_loss_only_to_the_dollar():
     # Alexander's tags no revenue here, and its expenses are nearly as large as its operating income.
     assert _served("ebit", (*year, {EBIT: 95.58, "OperatingExpenses": 95.732})) == {"2012-12-31": (95.58, False)}
     assert _served("ebit", (*year, {EBIT: 16.056, "OperatingExpenses": 16.056})) == {"2012-12-31": (-16.056, True)}
+
+
+def test_a_funds_signs_and_a_profit_as_large_as_the_expenses_are_left_alone():
+    # BlackRock Private Credit Fund, 2024: its expenses also stand under the tag of the operating income.
+    year = "2024-01-01", "2024-12-31", "2026-03-02"
+    fund = {EBIT: 30.884, "OperatingExpenses": 30.884, OWN: 45.354,
+            "InvestmentCompanyInvestmentIncomeLossPerShare": 1e-6}
+    assert _served("ebit", (*year, fund)) == {"2024-12-31": (30.884, False)}
+    # Fidus, September 2024: a profit of 16.477 beside expenses of 16.467, by chance.
+    assert _served("net_income_incl_minority", (*year, {GROUP: 16.477, "OperatingExpenses": 16.467})) == {
+        "2024-12-31": (16.477, False)}

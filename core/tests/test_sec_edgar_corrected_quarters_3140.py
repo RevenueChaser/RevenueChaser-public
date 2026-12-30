@@ -600,6 +600,7 @@ def test_a_year_that_moved_with_the_old_quarters_does_not_speak_for_a_later_corr
                                   (("2026-06-09",) * 3, "10-Q/A", (-4.624, -0.836, -1.026))):
         for i, (span, value, day) in enumerate(zip(ENDS, quarters, filed), 1):
             rows.append(_f(span, value, day, form, f"Q{i}"))
-        rows += [_f(half, sum(quarters[:2]), filed[1], form, "Q2"), _f(NINE_MONTHS, sum(quarters), filed[2], form, "Q3")]
+        rows.append(_f(half, sum(quarters[:2]), filed[1], form, "Q2"))
+        rows.append(_f(NINE_MONTHS, sum(quarters), filed[2], form, "Q3"))
     later = _f(ENDS[0], -8.007, "2028-04-01", "10-K", "FY")
     assert _served("ebit", OperatingIncomeLoss=[*rows, later]) == [-4.624, -0.836, -1.026, -0.992]
