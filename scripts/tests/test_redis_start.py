@@ -24,7 +24,7 @@ exit 1
 
 
 @pytest.mark.parametrize("damage, last, left, kept", [
-    (0, True, 0, 0), (1046, True, 0, 1), (65_537, True, 65_537, 0), (1046, False, 1046, 0)])
+    (0, True, 0, 0), (1046, True, 0, 1), (900_000, True, 0, 1), (2_097_153, True, 2_097_153, 0), (1046, False, 1046, 0)])
 def test_a_small_damaged_end_is_cut_and_kept_and_any_other_damage_is_left_alone(tmp_path, damage, last, left, kept):
     tools, data = tmp_path / "bin", tmp_path / "data"
     tools.mkdir()
