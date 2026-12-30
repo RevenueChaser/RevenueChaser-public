@@ -1336,7 +1336,8 @@ def _flow_quarters(units: list[dict], moved=(), found: set[tuple[str, str]] | No
     # the second choice, taken where only that fits the other lines (``_add_up``).
     set_aside: dict[tuple[str, str], tuple[float, str]] = {}
     for span, year in _own_years(states).items():
-        set_aside[span] = latest[span][1], latest[span][0][1]
+        # The day of the first report after the annual one: a second 8-K can repeat the recast year.
+        set_aside[span] = latest[span][1], min(state[0][1] for state in states[span] if state[0] > year[0])
         latest[span] = (*year[:2], latest[span][2])
         states[span] = [state for state in states[span] if state[0] <= year[0]]
     for span, own in _under_other_dates(latest, states, closes).items():
