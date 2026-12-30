@@ -299,12 +299,12 @@ DOUBT_USD = 1e9
 AGREE_BAND = 3.0                         # a line this near its consensus price agrees with it
 AGREE_HOLDERS = 25                       # measured: 202 or more for the real cases, 0 to 2 where the price was wrong
 REPEATED = 0.5                           # an amendment with more of a report's lines or names restates it (#2957, #3327)
-ASIDE = 0.05                             # options and principal a report given again may lack or change, of its value
+ASIDE = 0.25                             # options and principal a report given again may lack or change, of its value
 NEAR = 10.0                              # a count this near the filer's next quarter is the same position
 SAME = 1.25                              # a count this near the filer's own of a quarter beside it is the same (#2959)
 AS_FILED = 1.05                          # a value counted this near the filed one is the filed one: no mark (#3167)
 STEADY = 2.0                             # a price that moved less than this to that quarter: that quarter can judge
-SPLIT = 1.45                             # holders' counts that moved by less (3 for 2, rounded) traded: no split
+SPLIT = 1.26                             # holders' counts that moved by less (3 for 2, rounded) traded: no split
 NEIGHBOUR_DAYS = 100                     # a consensus price is checked against the quarters on either side (#780)
 ROWS_TOP = 50
 DEADLINE_DAYS = 45
@@ -575,11 +575,11 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
              c AS (SELECT t.old, t.new, o.kind, count(*) AS names, sum(o.usd) AS old_usd, sum(w.usd) AS new_usd
                    FROM _twice t JOIN m o ON o.accession = t.old
                    JOIN m w ON w.accession = t.new AND w.cusip = o.cusip AND w.kind = o.kind GROUP BY ALL),
-             k AS (SELECT t.old, t.new, o.kind = 'SH/' AND least(o.names, w.names) >= {MIN_NAMES} AS long, o.usd,
+             k AS (SELECT t.old, t.new, o.kind = 'SH/' AND w.names >= 1 AS long, o.usd,
                           greatest(o.usd, w.usd) AS most,
-                          coalesce(c.names > {REPEATED!r} * greatest(o.names, w.names)
+                          coalesce(c.names > {REPEATED!r} * w.names
                                    AND c.old_usd > {REPEATED!r} * o.usd AND c.new_usd > {REPEATED!r} * w.usd
-                                   AND most < {SAME!r} * least(o.usd, w.usd), false) AS again
+                                   AND most < 2.5 * least(o.usd, w.usd), false) AS again
                    FROM _twice t JOIN s o ON o.accession = t.old
                    LEFT JOIN s w ON w.accession = t.new AND w.kind = o.kind
                    LEFT JOIN c ON c.old = t.old AND c.new = t.new AND c.kind = o.kind)
