@@ -1,6 +1,6 @@
 /** The Calendar page of the News board: the week strip, then Economic, FDA, Earnings and IPO, with the highlight beside
  * them. The strip filters the first two; the other two stand by their own week and month, as in v1. */
-import { SegmentedControl } from '../components';
+import { Legend, SegmentedControl } from '../components';
 import { useNow } from './clock';
 import { clock, TABS, type Calendar, type Catalyst, type Dots, type Highlight, type Release, type Tab } from './data';
 
@@ -62,6 +62,7 @@ export function CalendarPage({ c, highlight, noHighlight, today, day, onDay, tab
             </button>
           ))}
         </div>
+        <Legend entries={[{ name: 'economic releases', token: '--accent' }, { name: 'FDA catalysts', token: '--amber' }]} />
         <SegmentedControl label="Calendar" options={TABS.map(([key]) => label(key))} selected={label(tab)} onSelect={(v) => onTab(TABS.find(([key]) => label(key) === v)?.[0] ?? tab)} />
         {tab === 'econ' && (
           <>

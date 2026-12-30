@@ -25,7 +25,8 @@
 
 .rc-bt-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .rc-bt-table :is(th, td) { padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--grid); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
-.rc-bt-table thead th { color: var(--muted); font-size: var(--fs-xs); font-weight: 500; vertical-align: bottom; }
+.rc-bt-table thead th { color: var(--muted); font-size: var(--fs-sm); font-weight: 500; vertical-align: bottom; }
+.rc-bt-table .rc-th { padding: 0; }
 .rc-bt-table tbody th { color: var(--fg); font-weight: 400; }
 .rc-bt-table [data-end] { text-align: right; }
 .rc-bt-lines :is(th, td):nth-child(2) { width: 88px; text-align: right; }

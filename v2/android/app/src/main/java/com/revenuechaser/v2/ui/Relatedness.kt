@@ -146,7 +146,7 @@ fun relPeersIn(data: JsonObject?, ticker: String): List<RelPeer> =
 
 /** v1's figures of a peer; one it does not have is left out. */
 fun relFigures(p: RelPeer): List<Pair<String, String>> = listOfNotNull(
-    "Score" to fixed(p.score, 2), p.percentile?.let { "Pctl" to fixed(it, 1) }, p.sharedCount?.let { "Shared" to "$it" },
+    "Score" to fixed(p.score, 2), p.percentile?.let { "Percentile" to fixed(it, 1) }, p.sharedCount?.let { "Shared" to "$it" },
 )
 
 /** v1's move line. Beyond SPY stands at its end, so without a move there is none. */

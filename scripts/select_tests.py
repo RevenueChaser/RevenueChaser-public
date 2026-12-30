@@ -79,6 +79,9 @@ _ROOT_CONFTEST_RUNNERS = "app/runners.py"  # a path, not a dotted name: a dotted
 _ROOT_CONFTEST_READS = tuple(f"{m}.config" for m in (
     "module_fundamentals", "module_swing_potential", "module_comovement", "module_value_chain",
     "module_relatedness", "module_oipd"))
+# The root conftest also reaches core/automations.py, which only names this module, for a child process of its own (#3256);
+# its import of app.runners is no way back to the conftest. The test of the call fakes the child.
+_AUTOMATIONS_CHILD = "app/board_alerts.py"
 
 # Which e2e files drive which board. A change inside ``module_<board>/`` alone runs that board's files, the files of
 # the boards that import it (followed through ``module_*`` code only), and E2E_ALWAYS, instead of every e2e test
@@ -199,6 +202,7 @@ def _graph(root: Path) -> dict[str, set[str]]:
         tree = ast.parse((root / rel).read_text(encoding="utf-8"), filename=rel)
         for m in _imports(rel, tree, modules):
             importers.setdefault(m, set()).add(rel)
+    importers.get(_module(_AUTOMATIONS_CHILD), set()).discard("core/automations.py")
     runners = _module(_ROOT_CONFTEST_RUNNERS)
     if "conftest.py" in importers.get(runners, ()):
         importers[runners].discard("conftest.py")

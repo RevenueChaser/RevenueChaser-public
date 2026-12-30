@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Callable, Iterable
 
@@ -128,11 +128,18 @@ class Question:
     fill: Callable[[str, Input], Input] | None = None
     finish: Callable[[str, Input, dict], dict] | None = None
     check: Callable[[dict, str], dict | None] | None = None
-    #: The check reads nothing outside the hashed message, so a stored raw can be parsed and checked again offline.
+    #: The check reads nothing outside the hashed message (or ``same_context`` vouches for the rest), so a stored raw can
+    #: be parsed and checked again offline.
     recheck_ok: bool = False
+    #: ``same_context(stored answer, message)``: for a question whose check also reads lines its hash leaves out
+    #: (:attr:`Input.hash_text`), whether those this answer was checked against stand in ``message`` unchanged. A
+    #: recheck leaves the row alone when they do not.
+    same_context: Callable[[dict, str], bool] | None = None
     order: Callable[[list[str]], list[str]] | None = None
     stamp_reading: bool = False
     by_request: bool = False
+    #: The most calls one run may send to this question's backup writer (:func:`backup_of`); None: it takes none.
+    backup_calls: int | None = None
 
     @property
     def writer_model(self) -> str:
@@ -172,6 +179,22 @@ class Question:
 
 
 QUESTIONS: dict[str, Question] = {}
+
+
+def backup_of(q: Question) -> tuple[Question | None, str | None]:
+    """``(q on its backup writer, None)`` when one is chosen on Settings and may be asked now, else ``(None, why)``; the why is
+    None when there is no backup. The same prompt and the same check; each answer is stored under the model that wrote it."""
+    from ....core import llm_backup, llm_jobs
+    if not q.backup_calls or job_id(q.id) not in llm_jobs.JOBS:
+        return None, None
+    pair = llm_jobs.backup(job_id(q.id))
+    if pair is None or pair[0] not in PROVIDERS or pair[0] == q.provider:
+        return None, None
+    why = llm_backup.closed(*pair)
+    if why:
+        return None, why
+    return replace(q, provider=pair[0], model=pair[1],
+                   max_calls=q.backup_calls if pair[0] == "deepseek" else None), None
 
 
 def register(q: Question) -> Question:

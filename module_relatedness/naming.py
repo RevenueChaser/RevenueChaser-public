@@ -18,7 +18,7 @@ import logging
 import re
 from collections import Counter
 
-from revenuechaser.core import llm_jobs, rawstore
+from revenuechaser.core import llm_backup, llm_jobs, rawstore
 
 from . import store_reads as sr, themes as themes_mod
 
@@ -185,7 +185,7 @@ def name_themes(run_id: str | None = None, *, complete=None,
     run_id = run_id or themes_mod.current_run_id()
     if not run_id:
         return {"run_id": None, "named": 0, "copied": 0, "pending": 0, "next_off_peak": None}
-    caller = complete or llm_jobs.client(JOB).complete
+    caller = complete or llm_backup.Writer(JOB).complete
 
     rows = _run_themes(run_id)
     if not rows:

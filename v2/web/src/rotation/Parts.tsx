@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 
 import { readLive } from '../board/live';
 import { Notice, Sparkline, SymbolTile } from '../components';
+import { plainDays } from '../format/format';
 import {
   ABOUT, dotWords, fixed, labelOf, QUADRANTS, signed, title, type Board, type Fund, type Holding, type Holdings, type MacroRow, type Named, type Ranked, type UpVolume,
 } from './data';
@@ -26,8 +27,8 @@ export function Cards({ d, onOpen }: { d: Board; onOpen: (ticker: string) => voi
           ))}
         </dl>
       </section>
-      <RankCard heading="Strongest 4 · sectors by RS-Ratio" rows={d.strongest} onOpen={onOpen} />
-      <RankCard heading="Weakest 4 · sectors by RS-Ratio" rows={d.weakest} onOpen={onOpen} />
+      <RankCard heading="Strongest 4 sectors" rows={d.strongest} onOpen={onOpen} />
+      <RankCard heading="Weakest 4 sectors" rows={d.weakest} onOpen={onOpen} />
       <section aria-label="Early turn">
         <h2>⚡ Early turn</h2>
         {names(d.early)}
@@ -47,7 +48,7 @@ function Name({ name, onOpen }: { name: Named; onOpen: (ticker: string) => void 
 function RankCard({ heading, rows, onOpen }: { heading: string; rows: readonly Ranked[]; onOpen: (ticker: string) => void }) {
   return (
     <section aria-label={heading}>
-      <h2>{heading}</h2>
+      <h2>{heading} <span className="rc-ro-quiet">by RS-Ratio</span></h2>
       {rows.length === 0 && <p className="rc-ro-quiet">None</p>}
       {rows.map((r) => (
         <p key={r.ticker} className="rc-ro-rank">
@@ -101,7 +102,7 @@ export function FundRail({ fund, lists, onLists }: { fund: Fund } & Lists) {
           </div>
         ))}
       </dl>
-      {fund.owners_title !== '' && <p className="rc-ro-quiet">{fund.owners_title}</p>}
+      {fund.owners_title !== '' && <p className="rc-ro-quiet">{plainDays(fund.owners_title)}</p>}
       {holds && read.status === 'reading' && <p className="rc-ro-quiet" role="status">Loading holdings…</p>}
       {holds && read.status === 'failed' && <Notice tone="neg">{`Failed to load holdings (${read.detail}).`}</Notice>}
       {holds && read.status === 'ready' && <HoldingsList h={read.h} lists={lists} onLists={onLists} />}
@@ -127,7 +128,7 @@ function HoldingsList({ h, lists, onLists }: { h: Holdings } & Lists) {
       </th>
       <td>{`${fixed(r.weight, 2)}%`}</td>
       {industries ? (
-        <td className="rc-ro-name">{r.name}</td>
+        <td className="rc-ro-name" title={r.name}>{r.name}</td>
       ) : (
         <>
           {[r.rs_1w, r.rs_1m, r.rs_3m].map((v, n) => <td key={n} data-tone={tone(v)}>{signed(v)}</td>)}
@@ -158,7 +159,7 @@ function HoldingsList({ h, lists, onLists }: { h: Holdings } & Lists) {
       </table>
       {h.source !== '' && (
         <p className="rc-ro-quiet">
-          {h.source}
+          {plainDays(h.source)}
           {h.link !== null && (
             <>
               {' · '}
@@ -177,7 +178,7 @@ export function Macro({ macro }: { macro: NonNullable<Board['macro']> }) {
   const line = (r: MacroRow) => (
     <tr key={r.ticker}>
       <th scope="row"><b>{r.ticker}</b> {r.name}</th>
-      <td>{r.last} <span className="rc-ro-quiet">{r.last_date}</span></td>
+      <td>{r.last} <span className="rc-ro-quiet">{plainDays(r.last_date)}</span></td>
       {CHANGES.map(([, key]) => <td key={key} data-tone={tone(r[key].n)}>{r[key].text}</td>)}
       <td>{r.pct_1y ?? '—'}</td>
       <td><Sparkline points={r.spark} width={96} label={`${r.name}, the last 65 days`} /></td>
@@ -221,8 +222,8 @@ export function UpVolumePanel({ up }: { up: UpVolume }) {
   return (
     <section className="rc-ro-panel" data-rc="rotation-up-volume" aria-label="Up-volume share">
       <header>
-        <h2>Up-volume share — Top / Bottom (21d)</h2>
-        <p className="rc-ro-quiet">{up.asof}</p>
+        <h2>Up-volume share, top and bottom, 21 days</h2>
+        <p className="rc-ro-quiet">{plainDays(up.asof)}</p>
       </header>
       {up.partial !== '' && <Notice tone="amber">{up.partial}</Notice>}
       <div className="rc-ro-halves">
