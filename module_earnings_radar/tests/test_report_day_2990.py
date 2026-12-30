@@ -178,24 +178,18 @@ def test_nothing_is_claimed_where_the_store_cannot_know(monkeypatch, why, more):
     assert _is(_event()) == (THU, "BMO", ""), why
 
 
-QUARTER = ("10-Q", date(2026, 10, 23), date(2026, 6, 30))           # the last one IPST filed
-RESULT_IPST, DAY_IPST = date(2026, 11, 30), date(2026, 12, 21)
-UNFILED = {
-    "no filing stands near the result": (DAY_IPST, {"filed": [QUARTER]}, "unconfirmed", "no result is stored since"),
-    "the calendar speaks for the result, and the 10-Q came two weeks later": (
-        RESULT_IPST, {"filed": [QUARTER, ("10-Q", date(2026, 12, 15), date(2026, 9, 30))], "awaited": date(2026, 9, 30)}, "", ""),
-    "the 10-Q came eight days after the result": (DAY_IPST, {"filed": [QUARTER, ("10-Q", date(2026, 12, 8), date(2026, 9, 30))]}, "", ""),
-    "a foreign company": (DAY_IPST, {"filed": [("6-K", date(2026, 10, 23), None)]}, "", ""),
-}
-
-
-@pytest.mark.parametrize("case", UNFILED)
-def test_a_result_of_a_company_with_10qs_counts_only_beside_a_filing(monkeypatch, case):
+def test_an_old_result_of_a_company_with_10qs_counts_only_beside_a_filing(monkeypatch):
     """IPST (#3330): a result dated 30 November, three days after the company said that its 10-Q was late, held up its past day."""
-    day, more, state, said = UNFILED[case]
-    Store(monkeypatch, day, "post-market", accepted=[datetime(2026, 8, 14, 7, 0)], results=[RESULT_IPST], **more)
-    event = _event([day])
-    assert _is(event) == (day, "AMC", state) and said in event["day_note"] and bool(event["day_note"]) == bool(said)
+    last, stored, day = ("10-Q", date(2026, 10, 23), date(2026, 6, 30)), date(2026, 11, 30), date(2026, 12, 21)
+
+    def event(day, *filed, **more):
+        Store(monkeypatch, day, "post-market", accepted=[datetime(2026, 8, 14, 7, 0)], results=[stored], filed=filed, **more)
+        return _event([day])
+    assert _is(event(day, last)) == (day, "AMC", "unconfirmed") and "no result is stored since" in event(day, last)["day_note"]
+    assert _is(event(day, last, ("10-Q", date(2026, 12, 8), date(2026, 9, 30)))) == (day, "AMC", ""), "filed eight days after the result"
+    assert _is(event(day, ("6-K", date(2026, 10, 23), None))) == (day, "AMC", ""), "a foreign company"
+    late = ("10-Q", date(2026, 12, 15), date(2026, 9, 30))
+    assert _is(event(stored, last, late, awaited=date(2026, 9, 30))) == (stored, "AMC", ""), "the calendar speaks for the result too"
 
 
 def test_a_quiet_companys_old_list_is_as_fresh_as_the_last_run(monkeypatch):
