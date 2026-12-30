@@ -47,9 +47,12 @@ def test_a_short_unresolved_name_is_the_resolved_customer_it_abbreviates():
 
     for short, full, ticker in (("Takeda", "Takeda Pharmaceutical Co Ltd", "TAK"), ("Lilly", "Eli Lilly & Co", "LLY"),
                                 ("T-Mobile", "T-Mobile US Inc", "TMUS")):
-        said, filed = customer(short, "", 100.0, "profile"), customer(full, ticker, 15.81, "compustat")
+        said, filed = customer(short, "", 100.0, "profile"), customer(full, ticker, 15.81, "xbrl")
+        compustat = {**filed, "source": "compustat"}
         for edges in ([said, filed], [filed, said]):
             assert engine._one_per_pair(edges) == [filed], "the filing's row stays"
+        for edges in ([said, compustat], [compustat, said]):
+            assert engine._one_per_pair(edges) == [{**said, "dst_ticker": ticker}], "a confirmed share, before Compustat's (#3304)"
         no_share = customer(full, ticker, None, "profile")
         assert engine._one_per_pair([no_share, said]) == [{**said, "dst_ticker": ticker}], "the share and the ticker"
 
