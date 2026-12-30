@@ -137,13 +137,14 @@ def test_a_wrong_start_is_refused_before_anything_is_built(live, tmp_path, monke
     assert stop.value.code == 2 and said in capfd.readouterr().err
 
 
-def test_a_live_file_of_other_code_proves_nothing(live, tmp_path, monkeypatch, capfd):
+@pytest.mark.parametrize("dataset", [mod.DATASET, companyfacts.NAME])
+def test_a_live_file_of_other_code_proves_nothing(live, tmp_path, monkeypatch, capfd, dataset):
     con = duckdb.connect(str(serving.live_path(mod.KIND)))
-    con.execute(f"UPDATE {dirty.RULES_TABLE} SET fingerprint = 'other' WHERE dataset = ?", [mod.DATASET])
+    con.execute(f"UPDATE {dirty.RULES_TABLE} SET fingerprint = 'other' WHERE dataset = ?", [dataset])
     con.close()
     with pytest.raises(SystemExit) as stop:
         _run(monkeypatch, tmp_path / "out", _REPO.parent)
-    assert stop.value.code == 2 and "was not built with BEFORE's code" in capfd.readouterr().err
+    assert stop.value.code == 2 and f"was not built with BEFORE's code ({dataset})" in capfd.readouterr().err
 
 
 def test_columns_types_and_views_that_change_are_named(tmp_path, capfd):

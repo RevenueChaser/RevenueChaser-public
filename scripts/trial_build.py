@@ -18,15 +18,17 @@ command (exit 2). avo allowed this run for every change of that code without a q
 ``DIR/facts.csv`` holds every value of ``fundamental_fact`` that changed, came or went, with the marks of ``sec_count.py``.
 Every table that differs has a ``DIR/<name>.csv`` with its rows of one side only, at most ``LISTED`` a side.
 
-BEFORE must be the code the live file was built with, and hold about what it holds: another build code of this store, or a
+BEFORE must be the code the live file was built with, and hold about what it holds: another build code of any source of it, or a
 table with more than 1 % fewer rows, stops the comparison (exit 2), since a source that is missing on both sides would else read
 as "nothing changed". ``--no-live`` skips that, to look at a past change, and prints no ``Live check:`` line. The same commit
 twice with ``--no-live`` shows what differs without any change: it should be nothing.
 
-shortcut: the check against the live file counts rows and does not compare them, because the live file was built from yesterday's
-and today's Parquet. A view is compared by its definition and not by its rows: DuckDB writes the keys of a JSON object in no
-fixed order, so equal rows would differ. A view reads the tables, whose rows are all compared. A build on the live copy (the
-hourly one, changed companies only) is not tried, only the whole build.
+shortcut: the check against the live file counts rows and does not compare them, because the live file was built from
+yesterday's and today's Parquet. A view is compared by its definition and not by its rows: DuckDB writes the keys of a JSON
+object in no fixed order, so equal rows would differ. A view reads the tables, whose rows are all compared. The code a build
+uses from outside its own folder (``rcdata/build/cik_history.py``) is not part of what the live file notes, so another
+version of it goes unseen. A build on the live copy (the hourly one, changed companies only) is not tried, only the whole
+build.
 """
 from __future__ import annotations
 
@@ -123,10 +125,12 @@ def check_live(con) -> None:
     from revenuechaser.rcdata import serving
     from revenuechaser.rcdata.build import dirty
     from revenuechaser.scripts.sec_count import Stop
-    codes = [con.execute(f"SELECT fingerprint FROM {side}.{dirty.RULES_TABLE} WHERE dataset = ?", [DATASET]).fetchall()
-             for side in ("old", "live")]
-    if codes[0] != codes[1]:
-        raise Stop(f"the live file was not built with BEFORE's code of {DATASET}: name the live commit, or wait for its first build")
+    other = [name or "what every store shares" for (name,) in con.execute(
+        f"""SELECT dataset FROM old.{dirty.RULES_TABLE} o FULL JOIN live.{dirty.RULES_TABLE} l USING (dataset)
+            WHERE o.fingerprint IS DISTINCT FROM l.fingerprint ORDER BY dataset""").fetchall()]
+    if other:
+        raise Stop(f"the live file was not built with BEFORE's code ({', '.join(other)}): name the live commit, or wait for its "
+                   "first build")
     built, short = _tables(con, "old"), []
     for table in _tables(con, "live"):
         live = con.execute(f'SELECT count(*) FROM live."{table}"').fetchone()[0]
@@ -239,5 +243,6 @@ def main(argv: list[str]) -> int:
 if __name__ == "__main__":
     # Stopped from outside, it ends like Ctrl-C: the running build is ended, the work folder removed, the lock given back.
     for number in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(number, lambda *_: sys.exit(1))
+        if signal.getsignal(number) is not signal.SIG_IGN:               # ``nohup``: a logout does not end it
+            signal.signal(number, lambda *_: sys.exit(1))
     sys.exit(main(sys.argv[1:]))
