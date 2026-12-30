@@ -31,7 +31,7 @@ from revenuechaser.core import llm_backup, llm_jobs, llm_writers
 from revenuechaser.module_credit_report import extract, ingest
 
 JOB = "credit_report.reading"
-PROMPT_VERSION = "credit-reading-v3"   # v2: the token without its unit word; v3: SECTION_TOKENS 32000 (deploy run)
+PROMPT_VERSION = "credit-reading-v4"   # v2: the token without its unit word; v3: SECTION_TOKENS 32000 (deploy run); v4: usd_tn
 MAX_REPORTS = 4           # reports read a pass
 MAX_ERRORS = 2            # failed reports that stop the pass
 MAX_TRIES = 2             # failed readings of one report under one PROMPT_VERSION before it is left

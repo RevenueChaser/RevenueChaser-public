@@ -108,9 +108,9 @@ NEEDS_SESSION = frozenset(ROUTES) - {"news", "news-reading", "news-sentiment", "
 
 #: The boards that look for that bar again until their deadline or New York's open, and ask again for a job that was refused
 #: or failed, where the others do either once: nothing else is this job's work, and a session without a record stays empty.
-#: shortcut: Asymmetric Growth, Swing and Fundamentals record their day too (``core/board_record.py``) and ask once; after a
-#: refusal a Fetch by hand before the next session's close still writes it (after an outage only once the prices are
-#: built again). Add them when days go missing.
+#: shortcut: Asymmetric Growth, Swing, Fundamentals and Chart Setups record their day too (``core/board_record.py``) and ask
+#: once; after a refusal a Fetch by hand before the next session's close still writes it (after an outage only once the
+#: prices are built again). Add them when days go missing.
 KEEPS_ASKING = frozenset({"earnings-record"})
 
 
