@@ -30,6 +30,11 @@ import re
 import subprocess
 import sys
 
+if __package__:
+    from . import pr_body
+else:                   # run as a script: this folder is on the path
+    import pr_body
+
 # Shared calculations in core/ whose result a board shows.
 CORE = {f"core/{name}.py" for name in (
     "chart_indicators", "earnings_dates", "fiscal_year", "fundamentals_layer", "gex", "gex_profile", "liquidity", "option_prints", "options",
@@ -50,9 +55,7 @@ MOVES_ONLY = {f"module_{name}.py" for name in (
 # A board keeps thresholds in these too (``module_welcome/rules_v2.yaml``, ``module_financials/config/sector_defaults.json``).
 RULES = (".yaml", ".yml", ".json")
 
-LINE = re.compile(r"^\s*(?:[-*]\s*)?\**Live check\**\s*:\**\s*(.+?)\s*$", re.I | re.M)
 READ = re.compile(r"^`?([0-9a-f]{7,40})`?\s*,\s*\d[\d,.]*\s+names? changed\s*,\s*\d[\d,.]*\s+above\b", re.I)
-NA = re.compile(r"^n/?a\s*[-:–—]\s*(?!<[^>]*>\W*$)\S", re.I)   # "<reason>" copied from the help is no reason; "<1% of rows" is
 
 
 def calculates(path: str) -> bool:
@@ -73,10 +76,10 @@ def verdict(files: list[str], body: str, unchanged_since) -> dict:
     """``unchanged_since(commit)`` says whether the head still computes with the code of ``commit``."""
     if not files:
         return {"live": "skipped", "note": "no board calculation changed"}
-    values = LINE.findall(body or "")
+    values = pr_body.lines("Live check", body)
     problem = "no 'Live check:' line in the PR body" if not values else "the 'Live check:' line is not in the form asked for"
     for value in values:
-        if NA.match(value):
+        if pr_body.reason(value):
             return {"live": "pass", "note": value}
         read = READ.match(value)
         if read and unchanged_since(read[1]):
@@ -89,7 +92,7 @@ def verdict(files: list[str], body: str, unchanged_since) -> dict:
 
 
 def _git(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], capture_output=True, text=True)
+    return subprocess.run(["git", "-c", "core.quotePath=false", *args], capture_output=True, text=True)
 
 
 def from_checkout(base_ref: str, body: str, head: str) -> dict:
@@ -109,7 +112,7 @@ def main(argv: list[str]) -> int:
         result = from_checkout(argv[0], os.environ.get("PR_BODY", ""), os.environ.get("PR_HEAD") or "HEAD")
     except Exception as error:  # the gate must never hide the test results of the same run
         result = {"live": "fail", "note": f"live_check_gate.py could not read the diff: {error}"}
-    print(json.dumps(result))
+    pr_body.say(json.dumps(result))
     note = " ".join(result["note"].split())
     for name, text in (("GITHUB_OUTPUT", f"live={result['live']}\nlive_note={note}\n"),
                        ("GITHUB_STEP_SUMMARY", f"\n**Live check: {result['live']}** - {note}\n")):
