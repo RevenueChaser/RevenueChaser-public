@@ -199,12 +199,12 @@ def test_a_10q_of_another_quarter_does_not_stand_by_an_old_result(monkeypatch):
     spring, late, own = ("10-Q", date(2026, 10, 8), date(2026, 3, 31)), ("10-Q", stored, june), ("10-Q", out, september)
 
     def event(*filed, awaited=september):
-        Store(monkeypatch, day, "post-market", filed=filed, results=[stored], ended=september, awaited=awaited)
+        Store(monkeypatch, day, "post-market", accepted=[datetime(2026, 8, 14, 7, 0)], filed=filed, results=[stored], ended=september, awaited=awaited)
         return _event([stored, day, out])
     seen = event(spring, late, own)
     assert (seen["earnings_date"], seen["day_state"]) == (out, "out") and "The 10-Q was filed on 2026-12-16" in seen["day_note"]
-    seen = event(spring, ("10-Q", date(2026, 11, 7), september), awaited=None)
-    assert _is(seen) == (day, "AMC", ""), "the paper of its own quarter stands by the result"
+    assert _is(event(spring, late, awaited=None)) == (day, "AMC", "unconfirmed")
+    assert _is(event(spring, ("10-Q", stored, september), awaited=None)) == (day, "AMC", ""), "the paper of its own quarter stands by the result"
 
 
 def test_a_quiet_companys_old_list_is_as_fresh_as_the_last_run(monkeypatch):
