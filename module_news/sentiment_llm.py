@@ -107,11 +107,15 @@ def run(*, run_id: str = "", now: float | None = None, max_rows: int | None = No
             if stop or (writer.pair[0] == "evren" and len(slow) + flying[0] >= limit()):
                 return None
             flying[0] += 1
+        got = None
         try:
-            return label(row)
+            got = label(row)
+            return got
         finally:
-            with guard:
+            with guard:                      # in one step, or a thread that looks between the two counts this row twice
                 flying[0] -= 1
+                if got is not None and got.get("provider") == "evren":
+                    slow.append(row["headline_id"])
 
     def label(row: dict) -> dict | None:
         try:
@@ -125,9 +129,7 @@ def run(*, run_id: str = "", now: float | None = None, max_rows: int | None = No
             if len(errors) >= MAX_ERRORS:
                 stop.append(f"{len(errors)} calls failed, the last: {exc}")
             return {"headline_id": row["headline_id"], "label": None}
-        if provider == "evren":
-            slow.append(row["headline_id"])
-        return {"headline_id": row["headline_id"], "label": parse(reply), "model": model}
+        return {"headline_id": row["headline_id"], "label": parse(reply), "provider": provider, "model": model}
 
     answers = []
     if rows:

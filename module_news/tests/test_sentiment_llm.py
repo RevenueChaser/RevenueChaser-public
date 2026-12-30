@@ -235,7 +235,7 @@ def test_eight_threads_that_move_to_evren_together_keep_to_its_short_cap(writer,
     monkeypatch.setattr(llm_jobs, "pair", lambda job: ("deepseek", "deepseek-v4-flash-think"))
     monkeypatch.setattr(llm_jobs, "backup", lambda job: ("evren", "evren-deepseek-v4.1-flash"))
     monkeypatch.setitem(sentiment_llm.WORKERS, "deepseek", 8)
-    monkeypatch.setattr(sentiment_llm, "MAX_ROWS", 8)
+    monkeypatch.setattr(sentiment_llm, "MAX_ROWS", 12)                 # more than the threads: a call that is back frees its place
     asked = []
 
     def main(system, user, **kw):
@@ -251,4 +251,4 @@ def test_eight_threads_that_move_to_evren_together_keep_to_its_short_cap(writer,
     writer.complete, backup.complete = main, evren
     _headlines([(f"h{i}", "ibkr", f"headline {i}", 1_000.0 + i) for i in range(40)])
     out = sentiment_llm.run()
-    assert len(backup.asked) == 8 and (out["scored"], out["waiting_left"]) == (9, True)
+    assert len(backup.asked) == 12 and (out["scored"], out["waiting_left"]) == (13, True)

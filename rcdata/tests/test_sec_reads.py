@@ -398,27 +398,37 @@ def test_a_question_with_too_few_companies_to_call_its_writer_down_still_reaches
 
 def test_the_backup_asks_no_text_its_main_writer_answered_or_gave_up_on(http_mock, monkeypatch, one_evren_worker, with_backup):
     """A paid backup is for what the main writer could not be asked: not for a filing parked after its attempts, nor for one
-    it could not use in this run (#3377)."""
+    it could not use in this run (#3377). A filing a stop cut short, and one parked long ago, are asked."""
     from revenuechaser.core import llm_jobs
-    three = {"1": "Alpha makes one thing.", "2": "Beta makes two things.", "3": "Gamma makes three things."}
+    text = {"1": "Alpha makes one thing.", "2": "Beta makes two things.",
+            "3": "Gamma makes three things and sells them.", "4": "Delta makes four things."}
     ours = llm_jobs.backup
     monkeypatch.setattr(llm_jobs, "backup", lambda job_id: None)
     http_mock.add("evren.test", chat("{}"))                         # company 1 is never usable
-    question(ciks=("1",), text=three)
+    question(ciks=("1",), text=text, chunk_chars=30)
     for _ in range(reads.MAX_ATTEMPTS):
         run()
     assert rows("SELECT cik, status, attempts FROM read_answer") == [("1", "empty", reads.MAX_ATTEMPTS)]
+
+    def asked() -> list[str]:
+        return sorted(json.loads(r.content)["messages"][-1]["content"] for r in http_mock.calls("deepseek.test"))
 
     questions.QUESTIONS.clear()
     http_mock.routes.clear()
     monkeypatch.setattr(llm_jobs, "backup", ours)
     monkeypatch.setattr(asker, "TRANSIENT_STOP", 1)
-    answers = iter([(200, json.dumps(chat("{}")), {})])             # company 2: unusable; then EVREN is down
+    usable = '{"products": ["x"]}'                                  # company 2 unusable, 3 cut short after its first part
+    answers = iter([(200, json.dumps(chat(content)), {}) for content in ("{}", usable)])
     http_mock.add("evren.test", lambda req: next(answers, (503, "{}", {})))
-    http_mock.add("deepseek.test", chat('{"products": ["x"]}'))
-    question(ciks=("1", "2", "3"), text=three, backup_calls=100)
+    http_mock.add("deepseek.test", chat(usable))
+    question(ciks=tuple(text), text=text, chunk_chars=30, backup_calls=100)
     run()
-    assert [json.loads(r.content)["messages"][-1]["content"] for r in http_mock.calls("deepseek.test")] == [three["3"]]
+    first = sorted([text["3"][:30], text["3"][30:], text["4"]])
+    assert asked() == first
+
+    monkeypatch.setattr(reads, "RETRY_AFTER_S", -1)                 # company 1's park is over; EVREN is still down
+    run()
+    assert asked() == sorted([*first, text["1"], text["2"]])
 
 
 def test_what_evren_read_today_does_not_use_up_the_backups_day_cap(http_mock, monkeypatch, one_evren_worker, with_backup):
@@ -434,6 +444,8 @@ def test_what_evren_read_today_does_not_use_up_the_backups_day_cap(http_mock, mo
     question(ciks=tuple(many), text=many, backup_calls=100)
     check = run(reread=False)                                       # EVREN reads two more, the backup its own two
     assert len(http_mock.calls("deepseek.test")) == 2 and "1 wait for tomorrow" in check["note"]
+    run(reread=False)                                               # the backup's own two do use it up
+    assert len(http_mock.calls("deepseek.test")) == 2
 
 
 def test_a_paid_main_writer_in_its_peak_hours_hands_its_question_to_evren(http_mock, monkeypatch, one_evren_worker, with_backup):

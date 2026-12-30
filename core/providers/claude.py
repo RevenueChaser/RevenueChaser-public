@@ -22,7 +22,7 @@ import httpx
 from .. import llm_spend
 from ..credentials import key_for, redact
 from .deepseek import (BudgetSpentError, DeepSeekAuthError, DeepSeekError, DeepSeekTransientError, _retry_delay,
-                       PeakHoursError)
+                       PeakHoursError, no_balance)
 
 DEFAULT_BASE = "http://127.0.0.1:9720/v1"
 MODEL = "claude-sonnet-5-5-high-a"
@@ -47,9 +47,7 @@ def complete(system: str, user: str, *, max_tokens: int = 1500, json_mode: bool 
     """One chat completion. ``thinking``, ``use_cache`` and the DeepSeek-only arguments are accepted and ignored:
     the effort is in the gate's model name, and nothing is cached."""
     model = model or MODEL
-    spent = llm_spend.refusal(model)
-    if spent is not None:
-        raise BudgetSpentError(spent)
+    _gate(model)
     api_key = key_for(SLUG)
     if not api_key:
         raise DeepSeekAuthError("The LiteLLM gate key is missing. Set LITELLM_RC_KEY (see core/credentials.py).")
@@ -63,6 +61,8 @@ def complete(system: str, user: str, *, max_tokens: int = 1500, json_mode: bool 
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     try:
         for attempt in range(1, MAX_ATTEMPTS + 1):
+            if attempt > 1:
+                _gate(model)                         # another job may have spent the day's money in the wait (#3377)
             try:
                 r = client.post(f"{base_url()}/chat/completions", json=body, headers=headers)
             except _PRE_SEND_ERRORS as exc:
@@ -77,6 +77,9 @@ def complete(system: str, user: str, *, max_tokens: int = 1500, json_mode: bool 
                 continue
             if r.status_code in (401, 403):
                 raise DeepSeekAuthError(f"The gate refused the key for {model} (HTTP {r.status_code}).")
+            if no_balance(r):                        # as DeepSeek's: the run moves to its backup or stops (#3377)
+                raise DeepSeekTransientError(
+                    f"Claude HTTP {r.status_code}, the account has no balance left: {_scrub(r.text[:300])}")
             if r.status_code == 429 or r.status_code >= 500:
                 raise DeepSeekTransientError(f"Claude HTTP {r.status_code}: {_scrub(r.text[:300])}")
             if r.status_code >= 400:
@@ -88,12 +91,23 @@ def complete(system: str, user: str, *, max_tokens: int = 1500, json_mode: bool 
             client.close()
 
 
+def _gate(model: str) -> None:
+    spent = llm_spend.refusal(model)
+    if spent is not None:
+        raise BudgetSpentError(spent)
+
+
 def _finish(r, model: str, usage: dict | None) -> str:
     try:
         data = r.json()
-        content = data["choices"][0]["message"]["content"]
-    except (ValueError, KeyError, IndexError, TypeError) as exc:
+    except ValueError as exc:
         raise DeepSeekError(f"Claude returned an unexpected reply: {_scrub(r.text[:300])}") from exc
+    if not isinstance(data, dict):
+        raise DeepSeekError(f"Claude returned an unexpected reply: {_scrub(r.text[:300])}")
+    try:
+        content = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        content = None                               # booked below by its tokens all the same
     if usage is not None and isinstance(data.get("usage"), dict):
         usage.update(data["usage"])
     tokens_in, tokens_out = llm_spend.tokens_of(data.get("usage"))

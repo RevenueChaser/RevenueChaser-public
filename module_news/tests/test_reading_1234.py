@@ -215,6 +215,33 @@ def test_the_runner_reads_each_missed_hour_and_stays_quiet_about_an_empty_one(mo
     assert len(asked) == 2 and len(notes) == 1 and "did not answer" in notes[0]
 
 
+def test_an_hour_too_long_for_one_reply_does_not_keep_the_hours_after_it_unread(monkeypatch):
+    """A pass starts with the oldest hour, so a reply cut in its thinking would stop every pass there for six hours (#3377)."""
+    from revenuechaser.app import runners
+    asked, notes, cut = [], [], {1}
+    _store_headlines()
+    _store_headlines([("m1", "Missed hour headline about yields", "Dow Jones", HOUR + 600, [])])
+
+    class Fake:
+        @staticmethod
+        def complete(system, user, **kw):
+            asked.append(user)
+            if len(asked) in cut:
+                raise llm_jobs.Error("cut the reply at max_tokens")
+            return _reply({"tone": {"value": "quiet", "headline_id": "m1", "quote": "Missed hour headline about yields"}})
+    monkeypatch.setattr(llm_jobs, "client", lambda job_id: Fake)
+    monkeypatch.setattr(reading, "pending", lambda: [(HOUR - 3600, HOUR), (HOUR, HOUR + 3600)])
+    monkeypatch.setattr(reading, "second_pending", lambda: [])
+    monkeypatch.setattr(runners.ledger, "add_note", notes.append)
+    runners.run_news_reading()
+    assert len(asked) == 2 and _stored_fields() == ["tone"] and "did not answer" in notes[0]
+
+    asked.clear(), cut.update({1, 2, 3})                             # two in one pass are the writer's fault: it stops
+    monkeypatch.setattr(reading, "pending", lambda: [(HOUR - 3600, HOUR), (HOUR, HOUR + 3600), (HOUR - 3600, HOUR)])
+    runners.run_news_reading()
+    assert len(asked) == 2
+
+
 def test_an_hour_with_no_stored_headline_asks_nothing(monkeypatch):
     calls = []
     _writer(monkeypatch, _reply({}), calls=calls)
