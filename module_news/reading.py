@@ -61,6 +61,8 @@ CATCH_UP_HOURS = 6
 SECOND_AFTER_HOURS = 4
 SECOND_MIN_NEW = 3
 SECOND_MIN_PART = 0.25
+#: ``news_meta``'s list of the hours (their ends) whose second answer held nothing to store (#3198).
+ASKED_KEY = "reading_second_empty"
 #: At most this many headlines go into one call, newest first (an hour of the broad tape runs to a few hundred).
 MAX_HEADLINES = 200
 #: EVREN thinks inside ``max_tokens`` (its floor is 4096, ``core.providers.evren``). Measured 7 Dec 2026 18:20: a
@@ -119,14 +121,19 @@ def pending(now: float | None = None) -> list[tuple[float, float]]:
     return [(end - k * WINDOW_S, end - (k - 1) * WINDOW_S) for k in range(hours, 0, -1)]
 
 
+def _asked() -> set[float]:
+    return {float(e) for e in json.loads(store_reads.meta_value(ASKED_KEY) or "[]")}
+
+
 def second_pending(now: float | None = None) -> list[tuple[float, float]]:
     """The hours this pass reads a second time, oldest first (#3044): ended :data:`SECOND_AFTER_HOURS` ago, or up to
     :data:`CATCH_UP_HOURS` passes earlier, not read a second time yet, and with enough headlines the first reading did not
-    have. An hour that has no first reading counts as one that read none."""
+    have. An hour that has no first reading counts as one that read none. An hour whose second answer held nothing to store
+    was asked too, and is not asked again (:data:`ASKED_KEY`, #3198)."""
     _, end = window(now)
     ends = [end - k * WINDOW_S for k in range(SECOND_AFTER_HOURS + CATCH_UP_HOURS - 1, SECOND_AFTER_HOURS - 1, -1)]
     read = {float(r["window_end"]): int(r["headlines"] or 0) for r in store_reads.readings_since(ends[0])}
-    done = {float(r["window_end"]) for r in store_reads.readings_since(ends[0], store_reads.READING_SECOND)}
+    done = {float(r["window_end"]) for r in store_reads.readings_since(ends[0], store_reads.READING_SECOND)} | _asked()
     held = store_reads.headlines_held(ends, WINDOW_S)
 
     def enough(e: float) -> bool:
@@ -281,6 +288,10 @@ def run(*, run_id: str = "", now: float | None = None, allow_paid: bool = False,
     out["unsourced"] = unsourced
     out["stored"] = store(fields, start=start, end=end, provider=provider, model=model, headlines=len(rows),
                           run_id=run_id, now=now, second=second)
+    if second and not out["stored"]:
+        asked = sorted({e for e in _asked() if e > end - 24 * WINDOW_S} | {end})
+        rawstore.write_rows(store_reads.META, [{"key": ASKED_KEY, "value": json.dumps(asked),
+                                                "run_at": time.time() if now is None else float(now)}])
     return out
 
 

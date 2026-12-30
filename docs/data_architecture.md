@@ -1163,8 +1163,9 @@ is the schedule's own request (`RunContext.scheduled`, `requested_by` `schedule`
 person asking for it, and a build called any other way is not held at all), `base.build_kind_many` raises
 `base.WholeBuildByHand` before the build file is opened, and the request ends `skipped` with the reason on its check
 row. Nothing is copied, staged or swapped, so the live file is untouched and the dataset stays due for the next
-pass. The reason it holds: a whole `prices` build is 86 min for the 2010+ volume and 6 h 12 min with the WRDS
-history, against a builder window of under an hour, while a build on the live copy fits it — so `prices/serving` is
+pass. The reason it holds: when the rule was written, a whole `prices` build took 86 min for the 2010+ volume and
+6 h 12 min with the WRDS history (7.5 to 15 min since 15 Dec 2026, read off the server's job log on 29 Dec), against a
+builder window of under an hour, while a build on the live copy fits it — so `prices/serving` is
 in the scheduled flow (it no longer `starts_by_hand`) and only its whole build waits for a person.
 A kind's **own daily build** (`run --build-only --kind prices`, the `life-rc-build-prices` timer) is not the hourly
 pass, even though it runs the schedule's requests: `_run_queue` passes `own_timer`, its contexts are not `scheduled`,
