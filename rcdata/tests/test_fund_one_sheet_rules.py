@@ -276,17 +276,22 @@ def test_itub_keeps_the_capital_spending_of_its_earlier_report():
 def test_income_taxes_filed_as_interest_are_not_read():
     paid = [_year(13_000, 2021, "K2021", filed="2022-03-31"), _year(4_037_000, 2021, "K2022", filed="2023-03-31"),
             _year(3_320_000, 2022, "K2022", filed="2023-03-31")]
+    income: list[dict] = []
 
     def served(cik, kind="annual"):
         rows = _rows({"Assets": [_at(400_000_000, f"{y}-12-31", "K2022", "2023-03-31", "10-K", "FY") for y in (2021, 2022)],
-                      "InterestPaidNet": paid}, cik=cik)
+                      "InterestPaidNet": paid, "NetIncomeLoss": income}, cik=cik)
         return {k[2]: r["value"] for k, r in rows.items() if k[:2] == ("interest_paid", kind)}
     assert served("1777921") == {"2021-12-31": 13_000}      # AvePoint's own interest of 2021 stays
     assert served("5") == {"2021-12-31": 4_037_000, "2022-12-31": 3_320_000}      # any other company's is read
-    # Nor the 80,000 of the nine months before that 10-K, which left -67,000 for the last quarter, nor the taxes of a first quarter.
+    # Nor the 80,000 of the nine months before that 10-K, which left -67,000 for the last quarter, nor the taxes of a
+    # first quarter. A quarter is served where the company has an income for it.
     nine, first = ("0001437749-21-026771", "2021-11-15", "10-Q", "Q3", 2021), ("Q122", "2022-05-16", "10-Q", "Q1", 2022)
-    paid += [fx._fact(80_000, "2021-09-30", *nine, "2021-01-01"), fx._fact(304_000, "2021-03-31", *first, "2021-01-01")]
-    assert served("1777921", "quarterly") == {} and served("5", "quarterly")["2021-03-31"] == 304_000
+    income += [fx._fact(5, "2021-03-31", *first, "2021-01-01"), fx._fact(15, "2021-09-30", *nine, "2021-01-01"),
+               fx._fact(5, "2021-09-30", *nine, "2021-07-01"), _year(20, 2021, "K2021", filed="2022-03-31")]
+    paid += [fx._fact(304_000, "2021-03-31", *first, "2021-01-01"), fx._fact(80_000, "2021-09-30", *nine, "2021-01-01")]
+    assert served("1777921", "quarterly") == {}
+    assert served("5", "quarterly") == {"2021-03-31": 304_000, "2021-12-31": 3_957_000}
 
 
 # ── #2902: a balance a later report dates a year too early as well ──────────────────────────────────────────────
