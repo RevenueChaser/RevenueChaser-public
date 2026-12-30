@@ -158,6 +158,63 @@ def test_a_steady_share_count_a_split_or_a_mistyped_count_keeps_the_filed_eps():
     assert kept(adr), "an ADR shows no EPS"
 
 
+def _counted(diluted: float, basic: float | None) -> tuple[list[dict], list[dict]]:
+    """``_filer`` whose year and quarters of last year stood on these counts, and the two new ones on 10 and 10."""
+    annual, quarters = _filer()
+    for rec, dil, bas in zip(annual + quarters, [diluted] * 3 + [10.0] * 2, [basic] * 3 + [10.0] * 2):
+        rec.update(diluted_shares=dil, basic_shares=bas, eps_diluted=rec["net_income"] / dil)
+    return annual, quarters
+
+
+@pytest.mark.parametrize("diluted, basic, issued", [
+    (5.0, 5.0, True),       # twice the shares
+    (5.5, 5.5, False),      # less than twice
+    (5.0, None, True),      # last year's basic count not filed: the diluted one alone
+    (5.5, None, False),
+    (5.5, 2.0, True),       # like Hinge Health: not quite twice diluted, far more basic
+    (7.0, 2.0, False),      # Ethos: the diluted count held the preferred shares all along
+    (30.0, 15.0, True),     # a third left
+    (30.0, 10.0, False),    # Sky Harbour: only the warrants left the diluted count
+    (20.0, 20.0, False),    # halved, but the sum is near net income over the newest count
+])
+def test_a_share_issue_moves_both_counts(diluted, basic, issued):
+    """#3369. Net income is 47 over 10 shares; the filed sums lie between 3.37 and 6.70."""
+    found = financials.statements(*_counted(diluted, basic))
+    got = financials.after_share_issue(found, [], TODAY)
+    assert (got is not found) is issued
+    if issued:
+        assert financials.found_eps_on_today(got, [], TODAY) == pytest.approx(4.70)
+
+
+def test_a_share_issue_is_seen_when_one_old_count_is_not_filed():
+    """#3369, Hyperliquid Strategies: the counts that are filed moved, which a missing one does not undo."""
+    annual, quarters = _counted(1.0, 1.0)
+    del quarters[0]["diluted_shares"], quarters[0]["basic_shares"]
+    found = financials.statements(annual, quarters)
+    assert financials.after_share_issue(found, [], TODAY) is found["quotient"] is not None
+
+
+def test_a_count_that_holds_units_whose_income_is_not_in_net_income_proves_nothing():
+    """#3369, Flowco: 20.1 million over 91.4 million diluted shares is 0.22, and it filed 0.40. A loss may lie further
+    from its filed EPS, because preferred dividends make that one larger."""
+    def proven(income, eps):
+        annual, quarters = _listed(before=1.0)
+        quarters[-1].update(net_income=income, eps_diluted=eps)
+        return financials.statements(annual, quarters)["quotient"] is not None
+    assert not proven(12.0, 2.0), "1.20 of 2.00"
+    assert proven(12.0, 1.7), "1.20 of 1.70"
+    assert proven(-12.0, -2.0)
+
+
+def test_a_report_filed_after_the_newest_close_and_a_split_is_put_back_on_the_closes_shares():
+    """The close is of 28 April, the 2-for-1 of the 29th, the last report of the 30th: 4.70 stands beside that close,
+    and 2.35 once the split is in it."""
+    found = financials.statements(*_filer(split=2.0))
+    split = [{"action": "split", "ex_date": date(2026, 4, 29), "ratio": 2.0}]
+    assert financials.found_eps_on_today(found, split, date(2026, 4, 28)) == pytest.approx(4.70)
+    assert financials.found_eps_on_today(found, split, date(2026, 4, 29)) == pytest.approx(2.35)
+
+
 def _loss_year(basic_only: bool = False) -> tuple[list[dict], list[dict]]:
     """A trailing net loss of 3 whose filed EPS add up to a profit: last year's profit quarter was filed on 16 diluted
     shares, everything else on 10."""
@@ -409,6 +466,23 @@ def test_the_financials_tab_answers_one_row_per_us_listing(stubbed):
     assert row["div"] == pytest.approx(0.04)
     assert row["yld"] == pytest.approx(0.04 / 180.0 * 100)
     assert row["beta"] is None, "no bars, no beta"
+
+
+def test_the_tab_reads_a_listing_and_a_split_with_the_closes_session(stubbed, monkeypatch):
+    """The tab itself, not only the rules: LSTD listed since (-13.30 as filed, #3249), and SPLT split 2-for-1 between the
+    newest close and the report filed after it (2.35 without the session, #3369). Both make 4.70."""
+    rows = {"LSTD": _listed(before=1.0), "SPLT": _filer(split=2.0)}
+    monkeypatch.setattr(board.read, "identity", lambda tickers=None: [])
+    monkeypatch.setattr(board.read, "security_ids", lambda *a, **k: {t: f"S-{t}" for t in rows})
+    monkeypatch.setattr(board.read, "latest_market", lambda *a, **k: {
+        t: {"price": 47.0, "price_session": date(2026, 4, 28)} for t in rows})
+    monkeypatch.setattr(board.read, "actions", lambda *a, **k: [
+        {"security_id": "S-SPLT", "action": "split", "ex_date": date(2026, 4, 29), "ratio": 2.0}])
+    monkeypatch.setattr(board.fundamentals_layer, "records_many", lambda tickers: {
+        t: (*rows[t], {}) for t in tickers})
+    got = board._financials([board._parse(t, True) for t in rows], list(rows))
+    assert {t: (round(r["eps"], 6), round(r["pe"], 6)) for t, r in got.items()} == {
+        "LSTD": (4.7, 10.0), "SPLT": (4.7, 10.0)}
 
 
 def test_an_adr_has_no_eps_and_no_pe_and_keeps_the_rest(stubbed, monkeypatch):
