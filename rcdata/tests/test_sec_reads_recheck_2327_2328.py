@@ -7,7 +7,7 @@ from datetime import date
 
 import pytest
 
-from revenuechaser.rcdata import against_read, call_read, sec_debt_note
+from revenuechaser.rcdata import against_read, call_read, ops, sec_debt_note
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.sec_reads import earnings_call, questions, reads
 from . import fund_fixture as fx
@@ -58,6 +58,34 @@ def test_a_stored_against_answer_is_rechecked_offline_and_rewritten_only_with_ap
     assert (key, row["status"], row["attempts"]) == (old_row[0], "ok", 1)
     assert any(d["why"] == "miss with no comparison in the quote" for d in json.loads(row["answer"])["dropped"])
     assert row["run_id"].startswith("recheck-")
+
+
+def test_a_paused_dataset_is_not_rewritten_by_a_recheck():
+    """A pause stops everything that writes the answers: refused at the start, and before the write when it came during the check."""
+    fx.parquet_root()
+
+    def look(answer, message):
+        if during:
+            ops.schedule_pause(reads.NAME, by="test")
+        return {"x": answer["x"] + 1}
+    during = False
+    q = questions.register(questions.Question(
+        id="test.paused", owner="test", system="s", prompt_version="v1", scope=lambda: ["789019"],
+        inputs=lambda wanted: {"789019": questions.Input("acc", "d.htm", date(2026, 2, 1), "text")},
+        parse=lambda raw: json.loads(raw), check=look, recheck_ok=True))
+    store(q, "789019", q.inputs(["789019"])["789019"], {"x": 1}, ['{"x": 1}'])
+    path = reads.partition_path(q.id)
+    before = path.read_bytes()
+    during = True
+    with pytest.raises(SystemExit, match="paused by test .*nothing applied"):
+        reads.recheck(q.id, apply=True)
+    during = False
+    with pytest.raises(SystemExit, match="paused by test .*nothing applied"):
+        reads.recheck(q.id, apply=True)
+    assert path.read_bytes() == before
+    assert reads.recheck(q.id)["changed"] == 1             # a dry run writes nothing
+    ops.schedule_resume(reads.NAME)
+    assert reads.recheck(q.id, apply=True)["applied"] is True
 
 
 def test_a_recheck_keeps_the_time_the_answer_was_read_2719():

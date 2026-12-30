@@ -63,7 +63,7 @@ CUT_RETRY_TIMES = 2
 ASK_LOCK = "sec_reads_ask"
 #: The Relatedness board's own model job (``module_relatedness.engine``); one model job at a time until it moves here.
 RELATEDNESS_LOCK = "relatedness"
-#: Between two companies the turn at EVREN is free for this long: a waiting job looks every 0.2 s (``job_lock.acquire``).
+#: Between two requests the turn at EVREN is free for this long: a waiting job looks every 0.2 s (``job_lock.acquire``).
 TURN_GAP_S = 1.0
 #: How often a reader that waits for its turn, or for a store build, looks at the pause and at its slice.
 TURN_LOOK_S = 10.0
@@ -155,37 +155,107 @@ def _parse(q: Question, reply: str, message: str = "") -> dict | None:
         return None
 
 
-def _in_turn(ctx: base.RunContext, job: Job, started: float, lock: threading.Lock, run: dict) -> Reply | None:
-    """:func:`_ask_one`; an EVREN company is asked while this run holds EVREN's turn, so an hourly News job gets in between
-    two companies. A fetch-only run also stands still while another process writes a store (its own build lock, when the
-    builder took the request, is not waited for). The slice runs on meanwhile."""
-    if job.question.provider != "evren":
-        return _ask_one(ctx, job, started, lock, run)
+def _store_is_written(ctx: base.RunContext) -> bool:
+    """Whether a fetch-only run stands still because another process writes a store. A run that builds holds the builder's
+    lock and is not asked; nor is this process's own lock, when the builder took the request."""
+    return ctx.skip_build and any(pid != os.getpid() and job_lock.writes_of(name) for name, pid in job_lock.holders())
 
+
+def wait_for_stores(ctx: base.RunContext, until: float) -> bool:
+    """Wait until no other process writes a store; False when ``until`` (the run's clock) came first."""
+    while _store_is_written(ctx):
+        ctx.check_pause()
+        if ctx.clock() > until:
+            return False
+        time.sleep(TURN_LOOK_S)
+    return True
+
+
+class _Turn:
+    """EVREN's turn (``evren.TURN_LOCK``) for one company. It is given away between two requests and while a full EVREN is
+    waited out, so one slow company keeps an hourly News job waiting for one request at most, not for its whole read."""
+
+    def __init__(self, ctx: base.RunContext, run: dict):
+        self._ctx, self._run, self._held = ctx, run, None
+
+    def take(self) -> bool:
+        """One try of :data:`TURN_LOOK_S`. A News job that runs holds its own lock, so the turn is left alone also when
+        nobody holds it (its timer ended early)."""
+        time.sleep(max(0.0, self._run.get("turn_free_at", 0.0) + TURN_GAP_S - time.monotonic()))
+        if self._news():
+            time.sleep(TURN_LOOK_S)
+            return False
+        held = job_lock.acquire(evren.TURN_LOCK, wait=TURN_LOOK_S)
+        if not held.__enter__():
+            held.__exit__(None, None, None)
+            return False
+        self._held = held
+        if self._news():                        # it started while this run waited for the turn
+            self.give()
+            return False
+        return True
+
+    def give(self) -> None:
+        held, self._held = self._held, None
+        if held is not None:
+            held.__exit__(None, None, None)
+            self._run["turn_free_at"] = time.monotonic()
+
+    def again(self) -> None:
+        """Between two requests of one company: the turn is given away and taken back. Raises ``Paused``."""
+        self.give()
+        self._ctx.check_pause()
+        while not self.take():
+            self._ctx.check_pause()
+
+    def wait(self, seconds: float) -> None:
+        """A full EVREN is waited out without the turn, and a pause ends the wait (``evren.complete``'s ``wait``)."""
+        self.give()
+        while seconds > 0:
+            self._ctx.check_pause()
+            evren._sleep(min(seconds, TURN_LOOK_S))
+            seconds -= TURN_LOOK_S
+        self.again()
+
+    @staticmethod
+    def _news() -> bool:
+        return any(name == evren.NEWS_LOCK for name, _ in job_lock.holders())
+
+
+def _in_turn(ctx: base.RunContext, job: Job, started: float, lock: threading.Lock, run: dict) -> Reply | None:
+    """:func:`_ask_one` once no other process writes a store, whoever the writer is; an EVREN company is asked while this run
+    holds EVREN's turn (:class:`_Turn`). Both the pause and the stores are looked at again with the turn in hand, because the
+    wait for it can take minutes. The slice runs on meanwhile."""
     def over() -> bool:
         with lock:
             return run["halt"] or ctx.clock() - started > run["slice_s"]
 
-    if run.get("had_turn") and not over():
-        time.sleep(TURN_GAP_S)
+    turn = _Turn(ctx, run) if job.question.provider == "evren" else None
     while not over():
         ctx.check_pause()
-        if ctx.skip_build and any(pid != os.getpid() and job_lock.writes_of(name) for name, pid in job_lock.holders()):
+        if _store_is_written(ctx):
             time.sleep(TURN_LOOK_S)
             continue
-        with job_lock.acquire(evren.TURN_LOCK, wait=TURN_LOOK_S) as got:
-            if got:
-                run["had_turn"] = True
-                return _ask_one(ctx, job, started, lock, run)
+        if turn is None:
+            return _ask_one(ctx, job, started, lock, run)
+        if not turn.take():
+            continue
+        try:
+            ctx.check_pause()
+            if not _store_is_written(ctx):
+                return _ask_one(ctx, job, started, lock, run, turn)
+        finally:
+            turn.give()
     return None
 
 
-def _ask_one(ctx: base.RunContext, job: Job, started: float, lock: threading.Lock, run: dict) -> Reply | None:
+def _ask_one(ctx: base.RunContext, job: Job, started: float, lock: threading.Lock, run: dict,
+             turn: _Turn | None = None) -> Reply | None:
     """:func:`_ask_filled`, with the company's text read just before it is asked when the question has a ``fill``:
     the job holds that text only while its calls are out, so a run never holds every company's text."""
     q = job.question
     if q.fill is None:
-        return _ask_filled(ctx, job, started, lock, run)
+        return _ask_filled(ctx, job, started, lock, run, turn)
     with lock:
         if run["halt"] or ctx.clock() - started > run["slice_s"]:
             return None
@@ -202,7 +272,7 @@ def _ask_one(ctx: base.RunContext, job: Job, started: float, lock: threading.Loc
                 _note_once(ctx, f"{q.id}: cik {job.cik} skipped this run: {e}")
             return None
     try:
-        reply = _ask_filled(ctx, job, started, lock, run)
+        reply = _ask_filled(ctx, job, started, lock, run, turn)
         if q.finish is not None and reply is not None and reply.answer is not None:
             reply.answer = q.finish(job.cik, job.input, reply.answer)
         return reply
@@ -210,7 +280,8 @@ def _ask_one(ctx: base.RunContext, job: Job, started: float, lock: threading.Loc
         job.input = kept
 
 
-def _ask_filled(ctx: base.RunContext, job: Job, started: float, lock: threading.Lock, run: dict) -> Reply | None:
+def _ask_filled(ctx: base.RunContext, job: Job, started: float, lock: threading.Lock, run: dict,
+                turn: _Turn | None = None) -> Reply | None:
     """One company's chunks, in order; None when the run's slice ran out, or the run was halted, before it started.
 
     ``run`` is the run's shared count of companies with and without a usable reply (read and written under
@@ -240,7 +311,7 @@ def _ask_filled(ctx: base.RunContext, job: Job, started: float, lock: threading.
             return None
         run["calls"][q.id] = run["calls"].get(q.id, 0) + n
     try:
-        reply = _ask_chunks(ctx, job, lock, run)
+        reply = _ask_chunks(ctx, job, lock, run, turn)
     except deepseek.DeepSeekTransientError as e:
         with lock:
             run["failed"].append(_why(e))
@@ -260,12 +331,13 @@ def _ask_filled(ctx: base.RunContext, job: Job, started: float, lock: threading.
     return reply
 
 
-def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock, run: dict) -> Reply:
+def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock, run: dict, turn: _Turn | None = None) -> Reply:
     """The company's chunks, in order. A chunk whose reply was cut after its answer began is asked once more
     (:data:`CUT_RETRY_TIMES`), inside the question's ``max_calls``; the first reply stands when that second call
     fails or may not be sent. One raw reply is kept per chunk (``reads.recheck`` pairs them)."""
     q = job.question
     client = CLIENTS[q.provider]
+    patient = {} if turn is None else {"wait": turn.wait}
     parts: list[tuple[dict, int]] = []      # each usable answer with the length of the message it answered
     raws: list[str] = []
     missing: list[int] = []
@@ -283,11 +355,15 @@ def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock, run: dict)
         """One call, booked and logged: ``(the reply, its answer or None, whether it was cut after it began)``."""
         failed, usage, t0 = 0, {}, time.monotonic()
         try:
+            if turn is not None and sent["calls"]:      # one request at a time: a waiting News job gets in between
+                turn.again()
+                t0 = time.monotonic()
             with lock:
                 ctx.check_cap(q.provider)
             with spend.owned_by_caller():       # this call is booked with ctx.count below: one row, once
                 reply = client.complete(q.system, chunk, model=q.writer_model, max_tokens=max_tokens,
-                                        use_cache=False, cik=job.cik, prompt_version=q.prompt_version, usage=usage)
+                                        use_cache=False, cik=job.cik, prompt_version=q.prompt_version, usage=usage,
+                                        **patient)
         except (base.Paused, base.CapReached, *_STOP) as e:
             if not isinstance(e, (base.Paused, base.CapReached, deepseek.PeakHoursError,
                                   deepseek.BudgetSpentError)):                              # these sent nothing

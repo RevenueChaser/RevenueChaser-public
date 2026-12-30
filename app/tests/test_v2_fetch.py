@@ -75,7 +75,8 @@ def test_two_presses_at_the_same_moment_start_one_job(queue, monkeypatch):
 
 
 @BOTH
-@pytest.mark.parametrize("why", ["job module_news running (j9)", "job lock rcdata-build held by pid 4", "process pid 4 uses /x"])
+@pytest.mark.parametrize("why", ["job module_news running (j9)", "job lock rcdata_build held by pid 4", "process pid 4 uses /x/market",
+                                 "process pid 4 uses /x/store/boards"])
 def test_nothing_starts_while_anything_else_runs(queue, monkeypatch, route, why):
     monkeypatch.setattr(d.jobs, "idle", lambda: (False, [why]))
     r = _press(route)

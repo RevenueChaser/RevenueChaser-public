@@ -6,7 +6,9 @@ anchor), then queues the board's Fetch on the dashboard, the one writer, and wai
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -106,6 +108,7 @@ STORE = "/srv/life/data/apps/revenuechaser"
     ("news-reading", ["job lock sec_reads_ask held by pid 7"], False),             # it takes a turn at EVREN instead
     ("news-sentiment", ["job lock sec_reads_ask held by pid 7"], False),
     ("relatedness", ["job lock sec_reads_ask held by pid 7"], True),
+    ("relatedness", ["job lock rcdata_fetch_sec_reads held by pid 7"], True),      # a round that has not begun to ask
     ("earnings-record", ["job lock sec_reads_ask held by pid 7"], True),           # its route refuses beside any lock of ``reasons``
     ("earnings-record", ["job lock rcdata_fetch_sec_companyfacts held by pid 7"], True),
     ("swing", ["job lock sec_reads_ask held by pid 7", "job lock rcdata_build held by pid 7"], True),
@@ -134,13 +137,14 @@ def test_a_new_llm_job_is_checked_against_the_boards_that_wait_for_the_sec_reads
     assert cli.TAKES_A_TURN == {"news-reading", "news-sentiment"}
 
 
-def test_a_reader_beside_an_idle_store_is_waited_for_by_the_profiles_only(seams, monkeypatch):
+@pytest.mark.parametrize("lock", ["sec_reads_ask", "rcdata_fetch_sec_reads"])
+def test_a_reader_beside_an_idle_store_is_waited_for_by_the_profiles_only(seams, monkeypatch, lock):
     """A read of days must not cost the Earnings Radar its daily record."""
     monkeypatch.setattr(cli, "_WAIT_S", -1)
     monkeypatch.setattr(cli.calendar, "in_us_session_window", lambda: False)
     for board in ("relatedness", "news-reading"):
         monkeypatch.setitem(cli._BOARD_WAIT_S, board, -1)
-    seams["idle"] = [{"idle": True, "reasons": [], "beside": ["job lock sec_reads_ask held by pid 7"]}]
+    seams["idle"] = [{"idle": True, "reasons": [], "beside": [f"job lock {lock} held by pid 7"]}]
     assert [cli.main([board]) for board in ("relatedness", "swing", "news-reading", "earnings-record")] == [cli.EXIT_NOT_READY, 0, 0, 0]
     assert len(seams["posts"]) == 3
 
@@ -151,7 +155,10 @@ def test_a_build_that_started_while_news_waited_for_its_turn_is_waited_for_witho
     monkeypatch.setattr(cli.httpx, "get", lambda url, timeout=None: held.append((url[-4:], bool(job_lock.holders()))) or real(url, timeout=timeout))
     ready, building = {"idle": True, "reasons": []}, {"idle": False, "reasons": ["job lock rcdata_build held by pid 7"]}
     seams["idle"] = [ready, building, ready]
+    asleep = []
+    monkeypatch.setattr(cli, "time", SimpleNamespace(monotonic=time.monotonic, sleep=lambda s: asleep.append(job_lock.holders())))
     assert cli.main(["news-reading"]) == 0 and len(seams["posts"]) == 1
+    assert asleep == [[]]                                  # the build may hold a reader that needs the turn
     assert held == [("idle", False), ("idle", True), ("idle", True), ("b/j1", True)]
 
 
@@ -383,8 +390,8 @@ def test_an_html_answer_is_one_outcome_line_not_a_traceback(seams, monkeypatch, 
             return _Html(500, None)
         return real(url, timeout=timeout)
     monkeypatch.setattr(cli.httpx, "get", get)
-    if where == "idle":
-        monkeypatch.setattr(cli, "_WAIT_S", -1)         # before the deadline the page is waited out (#2655)
+    monkeypatch.setattr(cli, "_WAIT_S", -1)             # before the deadline the page is waited out (#2655)
+    monkeypatch.setattr(cli, "_JOB_S", 0.05)
     assert cli.main(["swing"]) == 1
     assert _line(capsys)["status"] == "dashboard_down"
 
@@ -425,7 +432,37 @@ def test_a_dashboard_still_away_at_the_deadline_is_down(seams, monkeypatch, caps
     assert seams["posts"] == [] and _line(capsys)["status"] == "dashboard_down"
 
 
-def test_a_connection_lost_after_the_post_never_posts_twice(seams, monkeypatch, capsys):
-    _away(monkeypatch, "/api/job/j1", 1)
+def test_a_connection_lost_after_the_post_is_looked_at_again_and_never_posts_twice(seams, monkeypatch, capsys):
+    refused = _away(monkeypatch, "/api/job/j1", 2)
+    assert cli.main(["rotation"]) == 0
+    assert len(refused) == 2 and len(seams["posts"]) == 1 and _line(capsys)["status"] == "done"
+    monkeypatch.setattr(cli, "_WAIT_S", -1)
+    monkeypatch.setattr(cli, "_JOB_S", 0.05)
+    _away(monkeypatch, "/api/job/j1", 10**9)
     assert cli.main(["rotation"]) == 1
-    assert len(seams["posts"]) == 1 and _line(capsys)["status"] == "dashboard_down"
+    assert len(seams["posts"]) == 2 and _line(capsys)["status"] == "dashboard_down"
+
+
+def test_a_job_the_dashboard_no_longer_knows_ends_the_wait(seams, monkeypatch, capsys):
+    """A restart loses its jobs: the run says so at once and does not hold EVREN's turn for the rest of its time."""
+    real = cli.httpx.get
+    monkeypatch.setattr(cli.httpx, "get", lambda url, timeout=None: (
+        _Resp(404, {"ok": False, "error": "unknown job"}) if "/api/job/" in url else real(url, timeout=timeout)))
+    monkeypatch.setattr(cli, "_WAIT_S", 0.2)
+    monkeypatch.setattr(cli, "_JOB_S", 0.2)
+    assert cli.main(["rotation"]) == 1 and _line(capsys)["status"] == "lost"
+
+
+def test_a_restart_while_news_holds_its_turn_is_waited_out(seams, monkeypatch, capsys):
+    """The second look at the store ended the run when a deploy restarted the dashboard just then."""
+    real, looks = cli.httpx.get, []
+
+    def get(url, timeout=None):
+        if url.endswith("/api/idle"):
+            looks.append(url)
+            if len(looks) in (2, 3):                       # the first look is before the turn
+                raise cli.httpx.ConnectError("[Errno 111] Connection refused")
+        return real(url, timeout=timeout)
+    monkeypatch.setattr(cli.httpx, "get", get)
+    assert cli.main(["news-sentiment"]) == 0
+    assert len(looks) == 4 and _line(capsys)["status"] == "done"

@@ -7,9 +7,11 @@ import json
 import logging
 import threading
 import time
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from revenuechaser.core.providers import evren
 from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.core.config import OUTPUT_DIR
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
@@ -1599,6 +1601,31 @@ def run_news_x_follow(uw=None) -> dict | None:
     return {"counts": {"read": got["read"], "stored": got["stored"], "refused": 0}}
 
 
+#: How long a News job that was started without its timer waits for EVREN's turn. The SEC reader gives it away between two
+#: requests; the job stands in the short lane, so it does not wait for longer.
+NEWS_TURN_S = 120.0
+
+
+@contextmanager
+def _news_at_evren(evren_busy: bool):
+    """EVREN for one News job, from its start to its end: yields whether EVREN is another run's, so the job may not ask it.
+
+    The job holds ``evren.NEWS_LOCK`` itself. Its timer (``scripts/board_fetch.py``) holds the turn, but it may end first (its
+    time is up, the dashboard did not answer, it was stopped), and a job a person starts has no timer: that one waits for the
+    turn here. ``evren_busy`` is the timer's word that it got none, so the job asks its backup and needs neither lock."""
+    if evren_busy:
+        yield True
+        return
+    with job_lock.acquire(evren.NEWS_LOCK, wait=NEWS_TURN_S) as alone:
+        held = job_lock.holders()
+        readers = {pid for name, pid in held if name == "sec_reads_ask"}
+        if alone and any(name == evren.TURN_LOCK and pid not in readers for name, pid in held):
+            yield False                          # the timer's, held for this job
+            return
+        with job_lock.acquire(evren.TURN_LOCK, wait=NEWS_TURN_S if alone else 0) as got:
+            yield not (alone and got)
+
+
 def run_news_sentiment(uw=None, evren_busy: bool = False) -> None:
     """The News board's sentiment pass (avo 13 Dec 2026): the job ``news.sentiment``'s writer (Settings; EVREN by
     default) reads the non-X headlines that have no label under the current prompt and the labels are stored in
@@ -1609,7 +1636,8 @@ def run_news_sentiment(uw=None, evren_busy: bool = False) -> None:
     backup writer that is ready (``scripts/board_fetch.py``).
     """
     from revenuechaser.module_news import sentiment_llm
-    out = sentiment_llm.run(run_id=run_id(), evren_busy=bool(evren_busy))
+    with _news_at_evren(evren_busy) as busy:
+        out = sentiment_llm.run(run_id=run_id(), evren_busy=busy)
     note = (f"News sentiment: {out['scored']} headlines labelled by {out['provider']} {out['model']}"
             f" ({out['asked']} asked, {out['unusable']} unusable)")
     if out["moved"]:
@@ -1634,6 +1662,11 @@ def run_news_reading(uw=None, allow_paid: bool = False, evren_busy: bool = False
     Nothing here is a failed job — an hour with no headline, a paid writer and a gate that did not
     answer are each a note, because the pass runs 24 times a day and the shell alerts every job message.
     """
+    with _news_at_evren(evren_busy) as busy:
+        return _read_the_news(allow_paid, busy)
+
+
+def _read_the_news(allow_paid: bool, evren_busy: bool) -> None:
     from revenuechaser.core import llm_backup
     from revenuechaser.module_news import reading
     hours = reading.pending()

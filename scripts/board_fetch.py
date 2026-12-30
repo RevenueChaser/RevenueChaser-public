@@ -115,25 +115,25 @@ KEEPS_ASKING = frozenset({"earnings-record"})
 
 
 #: The boards whose job asks EVREN, which takes one request at a time, and that LLM job (``core.llm_jobs``): the run holds EVREN's
-#: turn, and the SEC reader waits with its next company until the job is done.
+#: turn, and the SEC reader waits with its next request until the job is done.
 LLM_JOB = {"news-reading": "news.reading", "news-sentiment": "news.sentiment"}
 TAKES_A_TURN = frozenset(LLM_JOB)
 #: How long a job with a ready backup writer waits for that turn before it runs on the backup.
 BACKUP_WAIT_S = 60.0
 
 #: board -> the locks (by prefix) it waits for although they write no store. The Relatedness Fetch holds the ``relatedness`` lock, which ends an SEC reads round
-#: (``sec_reads.asker.busy_problem``). The Earnings Radar's record waits for every lock (``""``) but a running SEC reader's, because
+#: (``sec_reads.asker.busy_problem``), and that round holds ``rcdata_fetch_sec_reads`` minutes before it asks. The Earnings Radar's record waits for every lock (``""``) but a running SEC reader's, because
 #: its route refuses beside any of those (``dashboard.run_earnings_record``) and a refused job counts as a failed one here.
-WAIT_FOR: dict[str, tuple[str, ...]] = {"relatedness": ("sec_reads_ask",), "earnings-record": ("",)}
+WAIT_FOR: dict[str, tuple[str, ...]] = {"relatedness": ("sec_reads_ask", "rcdata_fetch_sec_reads"), "earnings-record": ("",)}
 
 
-def _wait_idle(deadline: float, wait_for: tuple[str, ...] = ()) -> list[str]:
+def _wait_idle(deadline: float, wait_for: tuple[str, ...] = (), look_once: bool = False) -> list[str]:
     """Poll ``/api/idle`` until it says idle (``[]``) or ``deadline`` passes (the last reasons). The builder runs
     hourly, not after a fixed nightly step, so a timer alone cannot order a Fetch after it (17 Nov 2026).
 
     A lost connection, or a page that is not JSON, is a dashboard being restarted, most often by a deploy, so it is waited
     out like a busy store: on 22 Dec 2026 it ended all five daily Fetches. Only a dashboard still away at ``deadline``
-    raises. ``wait_for``: see ``jobs.in_the_way``."""
+    raises. ``wait_for``: see ``jobs.in_the_way``. ``look_once``: a busy store is answered at once, only a lost dashboard waited out."""
     while True:
         try:
             body = httpx.get(f"{DASHBOARD}/api/idle", timeout=30).json()
@@ -144,7 +144,7 @@ def _wait_idle(deadline: float, wait_for: tuple[str, ...] = ()) -> list[str]:
             reasons = body.get("reasons") or ([] if body.get("idle") else ["not idle"])
             # A reader ``beside`` runs for days, so only a board that names its lock waits for it.
             busy = in_the_way(reasons, wait_for) + in_the_way(body.get("beside") or [], tuple(w for w in wait_for if w))
-            if not busy or time.monotonic() > deadline:
+            if not busy or look_once or time.monotonic() > deadline:
                 return busy
         time.sleep(_POLL_S)
 
@@ -169,10 +169,8 @@ def _ask_in_turn(board: str, deadline: float) -> dict:
     """:func:`_ask`, for a board of :data:`TAKES_A_TURN` while it holds EVREN's turn. The wait for the turn can outlast an idle
     store, so the store is looked at again with the turn in hand; a busy one is waited for without it, because a reader inside
     that build may need the turn. ``not_ready``: no turn, or no idle store, before ``deadline``. A job whose backup writer is ready
-    (``core.llm_backup``) waits :data:`BACKUP_WAIT_S` for the turn and then runs on the backup without it.
-
-    shortcut: a job that outlasts its time here goes on in the dashboard without the turn, and EVREN refuses the reader's
-    requests beside it, which waits and asks again. Hold the turn in the job itself if that is seen to end reads."""
+    (``core.llm_backup``) waits :data:`BACKUP_WAIT_S` for the turn and then runs on the backup without it. The job holds a lock
+    of its own while it runs (``evren.NEWS_LOCK``), so one that outlasts this run is still alone at EVREN."""
     if board not in TAKES_A_TURN:
         return _ask(board, deadline)
     while True:
@@ -182,7 +180,7 @@ def _ask_in_turn(board: str, deadline: float) -> dict:
             if not got and not backup:
                 return {"status": "not_ready", "reason": "EVREN is asked by another run"}
             try:
-                busy = _wait_idle(time.monotonic() - 1)
+                busy = _wait_idle(deadline, look_once=True)
             except (httpx.HTTPError, ValueError) as exc:
                 return {"status": "dashboard_down", "error": str(exc)}
             if not busy:
@@ -193,7 +191,8 @@ def _ask_in_turn(board: str, deadline: float) -> dict:
 
 
 def _ask(board: str, deadline: float, form: dict[str, str] | None = None) -> dict:
-    """Post ``board``'s job once and follow it to its end, to ``deadline`` or for the job's own time; its ``status`` is "done" only for a job done."""
+    """Post ``board``'s job once and follow it to its end, to ``deadline`` or for the job's own time; its ``status`` is "done" only for a job done.
+    A look that fails is tried again until then; a dashboard that no longer knows the job was restarted, and the job is gone."""
     try:
         r = httpx.post(f"{DASHBOARD}/run/{ROUTES[board]}", headers=_HEADERS, timeout=60,
                        data={"mode": "fetch", **FORM.get(board, {}), **(form or {})})
@@ -204,14 +203,22 @@ def _ask(board: str, deadline: float, form: dict[str, str] | None = None) -> dic
         if r.status_code != 202:
             return {"status": "refused", "http": r.status_code, "error": body.get("error")}
         end = max(deadline, time.monotonic() + _BOARD_JOB_S.get(board, _JOB_S))
+        lost = ""
         while time.monotonic() <= end:
-            job = httpx.get(f"{DASHBOARD}/api/job/{body['job_id']}", timeout=30).json().get("job") or {}
+            try:
+                r = httpx.get(f"{DASHBOARD}/api/job/{body['job_id']}", timeout=30)
+                job, lost = r.json().get("job") or {}, ""
+            except (httpx.HTTPError, ValueError) as exc:     # ValueError: HTML, not JSON (#2127)
+                job, lost = {}, str(exc) or type(exc).__name__
+            else:
+                if r.status_code == 404:
+                    return {"status": "lost", "job_id": body["job_id"], "error": "the dashboard was restarted during the job"}
             if job.get("status") in ("done", "error", "cancelled"):
                 return {"status": job["status"], "job_id": body["job_id"],
                         "message": job.get("message") or job.get("error"), "notes": job.get("notes") or []}
             time.sleep(_POLL_S)
-        return {"status": "timeout", "job_id": body["job_id"]}
-    except (httpx.HTTPError, ValueError) as exc:     # ValueError: a job poll answered HTML, not JSON (#2127)
+        return {"status": "dashboard_down" if lost else "timeout", "job_id": body["job_id"], **({"error": lost} if lost else {})}
+    except (httpx.HTTPError, ValueError) as exc:
         return {"status": "dashboard_down", "error": str(exc)}
 
 

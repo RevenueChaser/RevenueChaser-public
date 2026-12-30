@@ -168,12 +168,21 @@ def _heirs() -> dict[str, list[str]]:
     return out
 
 
+def _refuse_when_paused() -> None:
+    why = base.paused_problem(DATASET)
+    if why:
+        raise SystemExit(f"{NAME} {why.removeprefix('skipped: ')}; nothing applied")
+
+
 def recheck(question: str, apply: bool = False) -> dict:
     """Re-run a stored question's own check offline and report what it drops now; ``apply`` rewrites changed rows.
 
     A recheck is safe only when the check reads nothing outside the hashed message, so a raw whose input moved is
     left alone: its answer was paid for other bytes. So is one whose unhashed lines moved (``Question.same_context``).
+    A paused dataset is not written: ``apply`` is refused at the start, and again before the write.
     """
+    if apply:
+        _refuse_when_paused()
     q = QUESTIONS.get(question)
     # A ``fill`` question's input has no text until it is asked: its check would read an empty message.
     if q is None or q.check is None or not q.recheck_ok or q.fill is not None:
@@ -229,6 +238,7 @@ def recheck(question: str, apply: bool = False) -> dict:
         with job_lock.acquire(asker.ASK_LOCK) as got:
             if not got:
                 raise SystemExit("another SEC read is asking; nothing applied")
+            _refuse_when_paused()
             run_id = f"recheck-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
             now = time.time()
             # Only the changed rows: ``upsert_partition`` merges by key and the newest ``fetched_at`` wins.
@@ -513,6 +523,11 @@ class Reads:
                                  + (f"{q.provider} is down" if q.provider in down else moved[q.id]))
                 q, on_backup = second, True
             ctx.check_pause()
+            start = _share_started(started, ctx.clock(), limit, share)
+            if not asker.wait_for_stores(ctx, start + limit):       # the plan reads them, minutes before the first call
+                ctx.notes.append(f"{q.id}: not planned, another process is writing a store; it and the questions after it "
+                                 "wait for the next run")
+                break
             jobs, prior, rows = _plan(q, ctx, tried.get(q.id, set()) if on_backup else None)
             failed: list[str] = []
             replies, stop, left = asker.ask(ctx, jobs, _share_started(started, ctx.clock(), limit, share), failed)

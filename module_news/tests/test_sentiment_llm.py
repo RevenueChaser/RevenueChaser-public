@@ -252,3 +252,64 @@ def test_eight_threads_that_move_to_evren_together_keep_to_its_short_cap(writer,
     _headlines([(f"h{i}", "ibkr", f"headline {i}", 1_000.0 + i) for i in range(40)])
     out = sentiment_llm.run()
     assert len(backup.asked) == 8 and (out["scored"], out["waiting_left"]) == (9, True)
+
+
+# ── EVREN's turn, held by the job itself ────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def notes(monkeypatch):
+    from revenuechaser.app import runners
+    said = []
+    monkeypatch.setattr(runners.ledger, "add_note", said.append)
+    monkeypatch.setattr(runners, "NEWS_TURN_S", 0.0)
+    return said
+
+
+def _locks_while_asked(writer, monkeypatch) -> list[set[str]]:
+    from revenuechaser.core import job_lock
+    seen, asked = [], writer.complete
+    monkeypatch.setattr(writer, "complete", lambda *a, **kw: seen.append({n for n, _ in job_lock.holders()}) or asked(*a, **kw))
+    return seen
+
+
+def test_a_news_job_holds_evren_for_itself_with_or_without_its_timer(writer, notes, monkeypatch):
+    """A timer that ends early, and a job a person starts, left the job at EVREN beside the SEC reader."""
+    from revenuechaser.app import runners
+    from revenuechaser.core import job_lock
+    seen = _locks_while_asked(writer, monkeypatch)
+    _headlines(ROWS[:1])
+    runners.run_news_sentiment()
+    assert seen == [{"evren_news", "evren_turn"}]
+    _headlines(ROWS[1:2])
+    with job_lock.acquire("evren_turn") as timer:
+        assert timer
+        runners.run_news_sentiment()
+    assert seen[1:] == [{"evren_news", "evren_turn"}] and len(_stored()) == 2
+    assert job_lock.holders() == []
+
+
+def test_a_news_job_does_not_ask_evren_beside_the_reader(writer, notes):
+    from revenuechaser.app import runners
+    from revenuechaser.core import job_lock
+    _headlines(ROWS)
+    with job_lock.acquire("sec_reads_ask"), job_lock.acquire("evren_turn"):
+        runners.run_news_sentiment()
+    assert writer.asked == [] and _stored() == {} and "EVREN is busy with another run" in notes[0]
+
+
+def test_a_run_on_the_backup_leaves_evren_to_the_reader(writer, backup, notes, monkeypatch):
+    from revenuechaser.app import runners
+    seen = _locks_while_asked(backup, monkeypatch)
+    _headlines(ROWS[:1])
+    runners.run_news_sentiment(evren_busy=True)
+    assert seen == [set()]
+
+
+@pytest.mark.parametrize("busy", [False, True])
+def test_the_reading_job_holds_evren_in_the_same_way(notes, monkeypatch, busy):
+    from revenuechaser.app import runners
+    from revenuechaser.core import job_lock
+    seen = []
+    monkeypatch.setattr(runners, "_read_the_news", lambda paid, taken: seen.append((paid, taken, {n for n, _ in job_lock.holders()})))
+    runners.run_news_reading(allow_paid=True, evren_busy=busy)
+    assert seen == [(True, busy, set() if busy else {"evren_news", "evren_turn"})]

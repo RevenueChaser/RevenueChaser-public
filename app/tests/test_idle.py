@@ -6,6 +6,7 @@ sits in either store dir (``.store`` beside ``raw.duckdb``, and the market dir);
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -80,6 +81,10 @@ def test_a_running_sec_reader_is_named_but_leaves_the_stores_idle(monkeypatch, s
     assert not jobs.idle()[0] and jobs.beside() == []
     monkeypatch.setattr(job_lock, "holders", lambda: [("evren_turn", sleeper.pid)])                  # a News job's turn: no reader
     assert not jobs.idle()[0] and jobs.beside() == []
+    news = os.getpid()                                                                               # that turn beside a reader
+    monkeypatch.setattr(job_lock, "holders", lambda: [("evren_turn", news), ("sec_reads_ask", sleeper.pid)])
+    assert jobs.idle() == (False, [f"job lock evren_turn held by pid {news}"])
+    assert jobs.beside() == [f"job lock sec_reads_ask held by pid {sleeper.pid}", f"process pid {sleeper.pid} uses {boards}"]
 
 
 def test_not_idle_while_a_live_process_marks_the_board_files(sleeper):
@@ -88,6 +93,14 @@ def test_not_idle_while_a_live_process_marks_the_board_files(sleeper):
     _marker(boards, sleeper.pid)
     ok, reasons = jobs.idle()
     assert not ok and reasons == [f"process pid {sleeper.pid} uses {boards}"]
+
+
+def test_api_idle_names_a_running_reader_beside(monkeypatch):
+    from revenuechaser.app.dashboard import app
+    from revenuechaser.core import job_lock
+    monkeypatch.setattr(job_lock, "holders", lambda: [("sec_reads_ask", 4242)])
+    assert app.test_client().get("/api/idle").get_json() == {
+        "idle": True, "reasons": [], "beside": ["job lock sec_reads_ask held by pid 4242"]}
 
 
 def test_api_idle_mirrors_idle_and_needs_no_header(sleeper):
