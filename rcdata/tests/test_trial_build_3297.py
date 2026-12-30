@@ -7,12 +7,14 @@ import errno
 import os
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
+import duckdb
 import pytest
 
 from revenuechaser.core import config, job_lock
 from revenuechaser.rcdata import serving
-from revenuechaser.rcdata.build import base
+from revenuechaser.rcdata.build import base, dirty
 from revenuechaser.rcdata.build.fundamentals import common, companyfacts
 from revenuechaser.scripts import sec_count
 from revenuechaser.scripts import trial_build as mod
@@ -24,8 +26,9 @@ _REPO = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture
-def live(sec):  # noqa: F811
+def live(sec, monkeypatch):  # noqa: F811
     """A live store with the company in it."""
+    monkeypatch.setenv("RC_STORE_DIR", str(config.DATA_DIR))
     assert fx.run(companyfacts.NAME, mode="backfill", to="2026-10-28")["result"] == "changed"
 
 
@@ -38,11 +41,11 @@ def _tree_that_forgets_the_old_number(root: Path) -> Path:
     return root
 
 
-def _run(monkeypatch, out: Path, after: Path, *options: str) -> int:
+def _run(monkeypatch, out: Path, after: Path, *options: str, sides: str = "ba") -> int:
     """The command, with this checkout as BEFORE and the code in ``after`` as AFTER."""
     monkeypatch.setattr(sec_count, "commit", lambda repo, name: name * 40)
     monkeypatch.setattr(sec_count, "unpack", lambda repo, sha, work: _REPO.parent if sha[0] == "b" else after)
-    return mod.main(["b", "a", "--out", str(out), *options])
+    return mod.main([*sides, "--out", str(out), *options])
 
 
 def _files() -> dict:
@@ -68,7 +71,7 @@ def test_the_same_code_twice_differs_nowhere_and_a_run_without_the_live_file_giv
     out = tmp_path / "out"
     assert _run(monkeypatch, out, _REPO.parent, "--no-live") == 0
     said = capfd.readouterr().out
-    assert "2 companies: 0 values changed, 0 new, 0 lost, 0 marked; 0 tables and views differ" in said
+    assert "2 companies: 0 values changed, 0 new, 0 lost, 0 marked; 0 tables differ, 0 views redefined" in said
     assert "Live check:" not in said and [p.name for p in out.iterdir()] == ["facts.csv"]
 
 
@@ -98,6 +101,64 @@ def test_the_builders_lock_is_held_while_a_side_is_built(live, tmp_path, monkeyp
         _run(monkeypatch, tmp_path / "out", _REPO.parent)
     with job_lock.acquire(base.BUILDER_LOCK) as got:
         assert got
+
+
+def test_a_side_reaches_no_live_folder_and_not_the_servers_redis(tmp_path, monkeypatch):
+    monkeypatch.setenv("RC_REDIS_URL", "redis://live")
+    monkeypatch.setenv("RC_REDIS_NAMESPACE", "rc:ops:live")
+    for name in ("RC_SERVING_PREV_DIR", "RC_DUCKDB_TEMP_DIR", "RC_TMP_DIR", "RC_TMP_HDD_DIR"):
+        monkeypatch.setenv(name, "/live")
+    seen = {}
+    monkeypatch.setattr(mod.subprocess, "run", lambda *a, env, **k: seen.update(env) or SimpleNamespace(returncode=1))
+    work = tmp_path / "trial" / "before"
+    work.mkdir(parents=True)
+    with pytest.raises(SystemExit):
+        mod.build_side(_REPO.parent, work.parent, work, "2026-12-30")
+    assert (seen["RC_REDIS_URL"], seen["RC_REDIS_NAMESPACE"]) == ("", "")
+    folders = {name: value for name, value in seen.items() if name in _folders()}
+    assert len(folders) == 10 and all(Path(value).is_relative_to(work.parent) for value in folders.values()), folders
+
+
+def _folders() -> set[str]:
+    """Every setting that names a folder a build writes to or reads its input from."""
+    return {"RC_STORE_DIR", "RC_CACHE_DIR", "RC_EDGAR_DOCS_DIR", "RC_MARKET_DIR", "RC_MARKET_RAW_DIR", "RC_SERVING_PREV_DIR",
+            "RC_DUCKDB_TEMP_DIR", "RC_TMP_DIR", "RC_TMP_HDD_DIR", "TMPDIR"}
+
+
+@pytest.mark.parametrize("wrong, said", [("no store folder", "RC_STORE_DIR not set"), ("one commit", "the same commit"),
+                                         ("inside", "inside the live raw root")])
+def test_a_wrong_start_is_refused_before_anything_is_built(live, tmp_path, monkeypatch, capfd, wrong, said):
+    monkeypatch.setattr(mod, "build_side", lambda *a: pytest.fail("a build was started"))
+    out = Path(config.MARKET_RAW_DIR) / "parquet" / "trial" if wrong == "inside" else tmp_path / "out"
+    if wrong == "no store folder":
+        monkeypatch.delenv("RC_STORE_DIR")
+    with pytest.raises(SystemExit) as stop:
+        _run(monkeypatch, out, _REPO.parent, sides="bb" if wrong == "one commit" else "ba")
+    assert stop.value.code == 2 and said in capfd.readouterr().err
+
+
+def test_a_live_file_of_other_code_proves_nothing(live, tmp_path, monkeypatch, capfd):
+    con = duckdb.connect(str(serving.live_path(mod.KIND)))
+    con.execute(f"UPDATE {dirty.RULES_TABLE} SET fingerprint = 'other' WHERE dataset = ?", [mod.DATASET])
+    con.close()
+    with pytest.raises(SystemExit) as stop:
+        _run(monkeypatch, tmp_path / "out", _REPO.parent)
+    assert stop.value.code == 2 and "was not built with BEFORE's code" in capfd.readouterr().err
+
+
+def test_columns_types_and_views_that_change_are_named(tmp_path, capfd):
+    for name, kind, view in (("old", "INTEGER", "SELECT 1 AS x"), ("new", "BIGINT", "SELECT 2 AS x")):
+        con = duckdb.connect(str(tmp_path / f"{name}.duckdb"))
+        con.execute("CREATE TABLE fundamental_fact (cik TEXT, field TEXT, period_type TEXT, period_end DATE, value DOUBLE, accn TEXT)")
+        con.execute(f'CREATE TABLE fundamental_company (cik TEXT, "name" TEXT, entity_name TEXT, employees {kind})')
+        con.execute(f"CREATE VIEW earnings_calendar AS {view}")
+        con.close()
+    with duckdb.connect() as con:
+        for name in ("old", "new"):
+            con.execute(f"ATTACH '{tmp_path / name}.duckdb' AS {name} (READ_ONLY)")
+        n = mod.compare(con, tmp_path)
+    said = capfd.readouterr().out
+    assert (n["tables"], n["views"]) == (1, 1) and "of another type: employees" in said and "earnings_calendar" in said
 
 
 def test_an_older_result_is_not_mixed_with_this_run(live, tmp_path, monkeypatch, capfd):
