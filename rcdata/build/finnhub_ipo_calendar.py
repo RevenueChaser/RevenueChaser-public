@@ -18,7 +18,6 @@ Parquet: ``parquet/finnhub/ipo_calendar/date=<YYYY-MM-DD>/part-0.parquet``.
 """
 from __future__ import annotations
 
-import json
 import math
 import re
 import time
@@ -118,10 +117,7 @@ class FinnhubIpoCalendar:
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         r = finnhub.get(ctx, "/calendar/ipo", {"from": (as_of - timedelta(days=PAST_DAYS)).isoformat(),
                                                "to": (as_of + timedelta(days=AHEAD_DAYS)).isoformat()})
-        try:
-            body = json.loads(r.content.decode("utf-8-sig"))
-        except ValueError as e:
-            raise base.SourceError(f"{NAME}: not JSON ({e})") from e
+        body = base.json_body(r, NAME)
         items = body.get("ipoCalendar") if isinstance(body, dict) else None
         if not isinstance(items, list):
             raise base.SourceError(f"{NAME}: no ipoCalendar list in the answer")

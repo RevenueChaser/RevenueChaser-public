@@ -41,7 +41,7 @@ import duckdb
 
 from ....core import calendar, sec_throttle
 from .. import base, company_index
-from . import KIND, Spacer, spine_rows, stage
+from . import KIND, spine_rows, stage
 
 NAME = "sec/cover_shares"
 PROVIDER = "sec"
@@ -247,12 +247,10 @@ class SecCoverShares:
         return calendar.today_ny()
 
     def _getter(self, ctx: base.RunContext):
-        from ....core import sec_throttle
-        spacer = Spacer(SEC_INTERVAL_S, ctx.clock, ctx.sleep)
+        spacing = base.Spacing(SEC_INTERVAL_S, ctx.clock, ctx.sleep, shared=lambda: sec_throttle.pace())
 
         def get(url: str):
-            if not sec_throttle.pace():          # the bucket paced it; else this run's fallback share
-                spacer.wait()
+            spacing.wait()                       # the bucket paces it; else this run's fallback share
             r = base.http_get(ctx, PROVIDER, url, accept=(403, 404))
             if base.is_missing(r):
                 raise MissingObject(f"{PROVIDER} {url}: HTTP {r.status_code} (the host holds no such object)",

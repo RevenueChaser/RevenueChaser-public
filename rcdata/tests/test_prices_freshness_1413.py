@@ -52,11 +52,11 @@ def test_a_sub_half_cent_close_difference_is_no_difference():
 
 def test_the_wrds_check_reports_the_newest_staged_session_not_the_fetch_day(monkeypatch):
     con = duckdb.connect()
-    con.execute("CREATE TABLE stg_wrds_secd (datadate DATE, source_as_of DATE)")
-    con.execute("CREATE TABLE stg_wrds_dsf (dlycaldt DATE, source_as_of DATE)")
+    con.execute("CREATE TABLE stg_wrds_secd (datadate DATE, prccd DOUBLE, source_as_of DATE)")
+    con.execute("CREATE TABLE stg_wrds_dsf (dlycaldt DATE, dlyprc DOUBLE, source_as_of DATE)")
     con.execute("CREATE TABLE stg_wrds_divid (datadate DATE, source_as_of DATE)")
-    con.execute("INSERT INTO stg_wrds_secd VALUES ('2026-11-19', '2026-11-23')")
-    con.execute("INSERT INTO stg_wrds_dsf VALUES ('2025-12-31', '2026-11-23')")
+    con.execute("INSERT INTO stg_wrds_secd VALUES ('2026-11-19', 10.0, '2026-11-23')")
+    con.execute("INSERT INTO stg_wrds_dsf VALUES ('2025-12-31', 10.0, '2026-11-23')")
     monkeypatch.setattr(stage, "compare_live", lambda *a, **k: (0, 0))
     ctx = base.RunContext(run_id="t", dataset=wrds_history.NAME)
     assert wrds_history.DATASET.check(ctx, con)["source_as_of"] == "2026-11-19"
