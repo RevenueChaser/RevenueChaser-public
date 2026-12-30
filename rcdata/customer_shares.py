@@ -139,7 +139,7 @@ def rank(name: str) -> int:
     return LETTERED if lettered else LABEL
 
 
-def alike(a: str, b: str) -> bool:
+def _alike(a: str, b: str) -> bool:
     """One name or label in two spellings: "ZIM" and "ZIM Integrated Shipping Services", "CMACGM" and "CMA CGM"."""
     if a.lower() == b.lower() or rank(a) != NAMED or rank(b) != NAMED:
         return a.lower() == b.lower()
@@ -180,10 +180,15 @@ _FIGURE = re.compile(r"\d+(?:[.,]\d+)?")
 
 
 def _one_family(party: str) -> bool:
-    """One customer with its own companies ("Amazon Inc. and its affiliated entities"); not two customers, each with theirs
-    (TRIP: "Booking (and its subsidiaries) and Expedia (and its subsidiaries)", 21% together), nor a group with theirs."""
+    """One customer with its own companies ("Amazon Inc. and its affiliated entities"); not two customers with theirs (TRIP:
+    "Booking (and its subsidiaries) and Expedia (and its subsidiaries)", 21% together), nor a group with theirs. A list after
+    "including" is of its own companies."""
     m = _FAMILY.search(party)
-    return bool(m) and not no_party(party[:m.start()]) and not re.search(r"\band\b", _FAMILY.sub("", party[m.start():]))
+    if m is None:
+        return False
+    name, own = party[:m.start()], re.split(r"\bincluding\b", party, flags=re.I)[0]
+    return not (no_party(name) or re.match(r"(?:our |the )?top\b", name, re.I)
+                or re.search(r"\band\b|,\s*(?!inc|ltd|limited|llc|l\.?p|corp|co\b|n\.?a|s\.?a|plc)\w", _FAMILY.sub("", own), re.I))
 
 
 def _near(a: float, b: float) -> bool:
@@ -217,7 +222,7 @@ def _same_party(own: str, own_quote: str, name: str, quote: str) -> bool:
     a, b = (re.sub(r"\s+", "", q).lower() for q in (own_quote, quote))
     return (_one_party(own, name) or _numbered(own) == _numbered(name) or _short_for(own, name)
             or (own.lower() not in own_quote.lower()        # "General Motors and General Dynamics each ..." are two
-                and min(len(a), len(b)) >= 20 and (a in b or b in a) and rank(own) == rank(name) == NAMED and alike(own, name)))
+                and min(len(a), len(b)) >= 20 and (a in b or b in a) and rank(own) == rank(name) == NAMED and _alike(own, name)))
 
 
 def one_figure(own: dict, share: dict) -> bool:
@@ -471,7 +476,7 @@ def confirmed(statements: list[dict], tags: list[dict], vendor: list[tuple[str, 
                 continue
             if not by_name and any(p is not o and same_name(p["name"], r["name"]) for p in out if rank(p["name"]) == NAMED):
                 continue
-            if _near(o["share"], r["share"]) and (alike(o["name"], r["name"]) if by_name
+            if _near(o["share"], r["share"]) and (_alike(o["name"], r["name"]) if by_name
                                                   else all(_one_party(n, r["name"]) for n in others)):
                 others.append(r["name"])
                 o["source"] = o["source"] or f"text and {r['source']}"

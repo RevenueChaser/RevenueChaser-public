@@ -107,8 +107,12 @@ def test_a_customer_of_one_share_in_two_spellings_is_one_row_3359():
         assert engine._one_per_pair([pepsi, other]) == [pepsi, other], other
     label = customer("Customer A", "", 43.2, "profile")
     assert engine._one_per_pair([label, full]) == [label, full], "a label is counted, not named"
-    two = [customer("American Airlines Group", "AAL", 9.0, "compustat"), customer("American Eagle", "AEO", 9.0, "compustat"),
-           customer("American Regional", "", 9.0, "profile")]
+    for name, listed, ticker in (("Trader Joe's", "Lowe's Cos Inc", "LOW"), ("General Atomics", "General Dynamics Corp", "GD"),
+                                 ("National Bank of Canada", "Royal Bank Of Canada", "RY"), ("Merck KGaA", "Merck & Co", "MRK")):
+        apart = [customer(name, "", 12.0, "profile"), customer(listed, ticker, 12.0, "compustat")]
+        assert engine._one_per_pair(apart) == apart, "a shared word is no proof"
+    two = [customer("Carnival Plc", "CCL", 9.0, "compustat"), customer("Carnival Cruise Line", "", 9.0, "profile"),
+           customer("Carnival Australia", "", 9.0, "profile")]
     assert engine._one_per_pair(two) == two, "two candidates decide nothing"
 
 

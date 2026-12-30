@@ -763,14 +763,17 @@ def _pair_rank(e: dict) -> tuple:
 
 def _one_share(said: dict, listed: dict) -> bool:
     """Whether a customer the profile names without a ticker is the listed one that the filing's tag or Compustat gives the
-    same share: its name in another spelling or its ticker ("Pepsi" and Pepsico Inc, 43.2% each; #3359). One figure alone
-    joins no two names (UE: The TJX Companies and The Home Depot, 5.6% each)."""
-    from revenuechaser.rcdata.customer_shares import NEAR, alike
+    same share (#3359): the name is its ticker, or one name begins with the other whole, without blanks and plurals ("Pepsi"
+    and Pepsico Inc, "Wal-Mart Stores" and Walmart). A shared word is no proof ("General Atomics" and General Dynamics), and
+    one figure alone joins no two names (UE: The TJX Companies and The Home Depot, 5.6% each)."""
+    from revenuechaser.rcdata.customer_shares import NEAR
     if (said.get("source") != "profile" or listed.get("source") not in ("xbrl", "compustat") or not said.get("share_pct")
             or not listed.get("share_pct") or abs(said["share_pct"] - listed["share_pct"]) > NEAR * 100):
         return False
-    a, b = said.get("dst_name") or "", listed.get("dst_name") or ""
-    return a == listed.get("dst_ticker") or alike(aliases.strict(a), aliases.strict(b))
+    name = said.get("dst_name") or ""
+    a, b = ("".join(w.removesuffix("S") for w in aliases.strict(n).split()) for n in (name, listed.get("dst_name") or ""))
+    return name == listed.get("dst_ticker") or (
+        min(len(a), len(b)) >= 3 and (a.startswith(b) or b.startswith(a)) and "KGAA" not in a)       # Merck KGaA is not Merck
 
 
 def _one_per_pair(edges: list[dict]) -> list[dict]:
@@ -796,10 +799,13 @@ def _one_per_pair(edges: list[dict]) -> list[dict]:
     for k, e in best.items():
         if e.get("dst_ticker"):
             named.setdefault((k[0], k[2]), []).append(k)
+    alike = [(k, n) for k, e in best.items() if not e.get("dst_ticker") for n in named.get((k[0], k[2]), ())
+             if _one_share(e, best[n])]
+    alike = {(k, n) for k, n in alike if sum(m == n for _k, m in alike) == 1}       # two names that could be it decide nothing
     for k, e in list(best.items()):
         short = "" if e.get("dst_ticker") else aliases.strict(e.get("dst_name") or "")
         full = [n for n in named.get((k[0], k[2]), ()) if short and
-                (f" {short} " in f" {aliases.strict(best[n].get('dst_name') or '')} " or _one_share(e, best[n]))]
+                (f" {short} " in f" {aliases.strict(best[n].get('dst_name') or '')} " or (k, n) in alike)]
         if len(full) == 1:
             if _pair_rank(e) > _pair_rank(best[full[0]]):
                 best[full[0]] = {**e, "dst_ticker": best[full[0]]["dst_ticker"]}
