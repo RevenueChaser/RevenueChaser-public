@@ -522,3 +522,13 @@ it('opens on the company of the address; one the filters hide, or that is not he
   open('&open=ZZZZ');
   await waitFor(() => expect(document.body.textContent).toContain('ZZZZ is not on this board.'));
 });
+
+it('one stored revenue draws no chart of one bar and says why; its figure stays', async () => {
+  const lone = (n: Name): Name => (n.ticker === 'ZQAA' ? { ...n, card: { ...n.card, quarters: n.card.quarters.map((q, i) => (i === 6 ? q : { ...q, revenue_actual: null })) } } : n);
+  open('', { ...sample.page, sections: (sample.page.sections ?? []).map((s) => ({ ...s, rows: s.rows.map(lone) })) });
+  await settled();
+  fireEvent.click(rowOf('ZQAA'));
+  expect(rowOf('ZQAA').dataset.open).toBe('true');
+  expect(rail().textContent).toContain('Revenue is stored for one quarter only: no chart.');
+  expect(tight(rail().textContent)).toContain('Latestrevenue:');
+});

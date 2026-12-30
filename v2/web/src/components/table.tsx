@@ -167,6 +167,8 @@ export type DataTableProps = {
   /** On how many watch lists the ticker is: its tile wears the number (contract §9.1). */
   listCount?: (ticker: string) => number;
   onRowClick?: (rowId: string) => void;
+  /** The row whose detail stands open beside the table: it keeps the accent's ground. */
+  openRow?: string;
   caption: string;
   /** A board's own number forms (the screener prints v1's); `cellText` otherwise. */
   formatCell?: (column: ColumnSpec, value: Value | PriceCell) => string;
@@ -220,6 +222,7 @@ export function DataTable({
   onOpenWatchLists,
   listCount,
   onRowClick,
+  openRow,
   caption,
   formatCell = cellText,
   renderCell,
@@ -465,6 +468,7 @@ export function DataTable({
         {...dropTarget((below) => (drag?.kind === 'row' ? rowOnRow(row, below) : groupOn(row.group ?? '', true)))}
         data-clickable={onRowClick !== undefined}
         data-muted={row.muted === true}
+        data-open={row.id === openRow || undefined}
         onClick={onRowClick === undefined ? undefined : () => onRowClick(row.id)}
       >
         {withGrip && (

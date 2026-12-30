@@ -520,6 +520,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 /* A thin line keeps the eye on a row across a wide table. An inset shadow takes no height, so a windowed row keeps its step. */
 .rc-tr:not(.rc-tr-head, .rc-tr-group) { box-shadow: inset 0 -1px 0 var(--grid); }
 .rc-tr[data-clickable='true'] { cursor: pointer; }
+.rc-tr[data-open='true'], .rc-tr[data-open='true']:hover { background: var(--accent-soft); }
 /* The head stays on screen while the page scrolls the rows under it, on the background it sits on. */
 .rc-tr-head { position: sticky; top: 0; z-index: 1; min-height: var(--touch); background: var(--frame-bg); border-bottom: 1px solid var(--border); }
 .rc-panel .rc-tr-head { background: var(--card); }
@@ -559,6 +560,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-table .rc-th-cell > .rc-th { padding: 0; }
 .rc-th[data-align='right'], .rc-th-cell[data-align='right'] { align-items: flex-end; }
 .rc-th[data-align='center'] { align-items: center; }
+.rc-th[data-align='left'] > .rc-th-label { text-align: left; }
 .rc-th-button, .rc-th-sub {
   display: inline-flex;
   align-items: center;

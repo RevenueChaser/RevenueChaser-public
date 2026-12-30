@@ -279,7 +279,9 @@ body {
   .rc-toolbar { flex-wrap: nowrap; }
   .rc-toolbar > * { flex-shrink: 0; white-space: nowrap; }
   .rc-toolbar > .rc-toolbar-spacer { flex-shrink: 1; }
-  .rc-toolbar > .rc-toolbar-scope { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* Whole or not at all: words with no room wrap under the empty first box, out of the one line that shows ("data…"). */
+  .rc-toolbar > .rc-toolbar-scope { display: flex; flex-wrap: wrap; flex-shrink: 1; min-width: 0; height: 1lh; overflow: hidden; }
+  .rc-toolbar > .rc-toolbar-scope::before { content: ''; height: 100%; }
 }
 /* The presses' words are capitals in the code; drawn as a word they do not shout over the board's name. */
 .rc-toolbar .rc-button { background: none; font-size: var(--fs-xs); text-transform: lowercase; }
