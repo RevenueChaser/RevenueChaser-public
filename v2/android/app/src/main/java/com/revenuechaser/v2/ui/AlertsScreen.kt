@@ -126,7 +126,7 @@ fun AlertsScreen(
         if (kept.options.isNotEmpty()) {
             item { SheetTitle("On a board") }
             item { NewBoardAlert(ui, kept, names, view.busy, asks) }
-            if (kept.boards.isEmpty()) item { CoQuiet("A message comes when a ticker newly meets the condition after a run of the board. The alert stays on until you delete it.") }
+            if (kept.boards.isEmpty()) item { CoQuiet("A message comes when a ticker newly meets the condition after a run of the board, and for insiders and Congress when a new filing is read. The alert stays on until you delete it.") }
             items(kept.boards, key = { it.id }) { a -> OnBoard(a, view.busy, onList(a.ticker), asks) { watchFor = a.ticker } }
         }
         item { SheetTitle("Messages") }

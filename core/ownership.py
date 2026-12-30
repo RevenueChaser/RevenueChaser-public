@@ -840,11 +840,20 @@ def insider_trades(ticker: str, today: date | None = None, days: int = INSIDER_T
     lines = _share_lines(read.company_insider_transactions(ticker, start=start, end=today + timedelta(days=7)), start, today)
     if not lines:
         return []
-    types = {r["ticker"]: r.get("security_type") for r in read.identity(read.company_tickers(ticker))}
-    receipt = types.get(ticker) == "adr"
-    # Not its notes and preferreds; a warrant's page lists the trades in the common share.
-    classes = sorted({ticker} | {t for t, kind in types.items() if kind in (types.get(ticker), "common")})
-    closes = _day_closes(classes, start - timedelta(days=SPLIT_LOOKBACK_DAYS), today)
+    classes, receipt = _classes(ticker, {r["ticker"]: r.get("security_type") for r in read.identity(read.company_tickers(ticker))})
+    return _trades(lines, _day_closes(classes, start - timedelta(days=SPLIT_LOOKBACK_DAYS), today), receipt, len(classes) > 1)
+
+
+def _classes(ticker: str, types: dict[str, str | None]) -> tuple[list[str], bool]:
+    """``ticker`` and its company's other share classes, not its notes and preferreds, and whether it is a receipt;
+    ``types`` are the security types of the company's tickers. A warrant's page lists the trades in the common share."""
+    return sorted({ticker} | {t for t, kind in types.items() if kind in (types.get(ticker), "common")}), types.get(ticker) == "adr"
+
+
+def _trades(lines: list[tuple[date, dict]], closes: dict[str, list[tuple[date, float]]], receipt: bool, several: bool) -> list[dict]:
+    """The rows of ``insider_trades`` from ``_share_lines``, checked against the ``closes`` of the company's share classes;
+    ``several`` says that it has more than one, so each trade names its own."""
+    from datetime import timedelta
     got: dict[tuple, dict] = {}
     for day, r in lines:
         code, price = r.get("code"), r.get("price") or None
@@ -853,7 +862,7 @@ def insider_trades(ticker: str, today: date | None = None, days: int = INSIDER_T
                 if (ref := next((c for d, c in reversed(of) if day - timedelta(days=SPLIT_LOOKBACK_DAYS) <= d <= day), None))]
         typo = bool(price and refs and code in ("P", "S") and not preferred
                     and not any((0 if receipt else ref / INSIDER_PRICE_BAND) <= price <= ref * INSIDER_PRICE_BAND for ref in refs))
-        named = _class_name(r) if len(classes) > 1 else ""
+        named = _class_name(r) if several else ""
         unchecked = bool(price) and code in ("P", "S") and not preferred and not refs
         notes = [text for text, on in ((named, named), ("10b5-1 plan", r.get("aff10b5one")),
                                        ("preferred share", preferred), ("price in the filing cannot be right", typo),
@@ -1004,6 +1013,63 @@ def _share_lines(rows: list[dict], start: date, today: date) -> list[tuple[date,
                     lines.append((day, r))
                 mine.append(i)
     return [line for i, line in enumerate(lines) if i not in gone]
+
+
+def insider_trades_filed(since: date, least: float, today: date | None = None) -> list[dict]:
+    """The open-market trades of the names we keep that are worth ``least`` dollars or more and were filed on or after
+    ``since`` (#3256): ``insider_trades``' rows, each with its ``ticker``, its company's ``cik`` and all its ``tickers``, and the
+    day it was first ``filed``, so a correction of an older filing is not here. Nor is a trade whose price cannot be right, for
+    it has no value, or is not checked yet: it is here once a close is stored. A store error is raised. The stores are read for all names at once: name by name it took 5.5 minutes."""
+    from datetime import timedelta
+
+    from revenuechaser.rcdata import read
+    today = today or date.today()
+    start = today - timedelta(days=INSIDER_TRADE_DAYS)
+
+    def cik_of(value) -> str:
+        return str(value or "").lstrip("0")
+    keep = {r["ticker"] for r in read.my_universe()}
+    types: dict[str, dict[str, str | None]] = {}
+    for r in read.identity():
+        if cik_of(r.get("cik")):
+            types.setdefault(cik_of(r["cik"]), {})[r["ticker"]] = r.get("security_type")
+    gross: dict[str, float] = {}
+    oldest: dict[str, date] = {}
+    days: set[date] = set()
+    for r in read.insider_transactions_filed(since):
+        cik, day = cik_of(r.get("issuer_cik")), read._day(r.get("transaction_date"))
+        if (r.get("code") in ("P", "S") and r.get("tx_table") == "non_derivative" and day and start <= day <= today
+                and keep & set(types.get(cik, ()))):
+            gross[cik] = gross.get(cik, 0.0) + float(r.get("shares") or 0) * float(r.get("price") or 0)
+            oldest[cik] = min(oldest.get(cik, day), day)
+            days.add(day)
+    rows: dict[str, list[dict]] = {cik: [] for cik, usd in gross.items() if usd >= least}     # the rest cannot reach it in one trade
+    for r in read.insider_transactions_filed(start, rows, days) if rows else ():              # an older filing of the same trades too
+        rows[cik_of(r["issuer_cik"])].append(r)
+    names = {}                       # the ticker the filings are under, else the company's first of those we keep
+    for cik, mine in rows.items():
+        named = [r["ticker"] for r in mine if r.get("ticker") in keep and r["ticker"] in types[cik]]
+        names[cik] = max(sorted(set(named)), key=named.count) if named else min(keep & set(types[cik]))
+    classes = {cik: _classes(ticker, types[cik]) for cik, ticker in names.items()}
+    closes, recent = {}, since - timedelta(days=30)
+    for late in (False, True):               # few file a trade long after its day; a year of closes is read for those only
+        of = {cik for cik in rows if (oldest[cik] < recent) is late}
+        if of:
+            closes |= _day_closes({t for cik in of for t in classes[cik][0]}, min(oldest[cik] for cik in of) - timedelta(days=SPLIT_LOOKBACK_DAYS), today)
+    out = []
+    for cik, mine in rows.items():
+        first: dict[tuple, date] = {}
+        lines = _share_lines(mine, start, today)
+        for day, r in lines:
+            key = (day.isoformat(), r.get("owner_name") or "Name not given", r.get("code"))
+            first[key] = min(first.get(key, date.max), read._day(r["filed"]))
+        of, receipt = classes[cik]
+        for row in _trades(lines, {t: closes[t] for t in of if t in closes}, receipt, len(of) > 1):
+            if row["side"] and (row["value"] or 0) >= least and PRICE_UNCHECKED not in row["notes"]:
+                filed = first[(row["day"], row["name"], {"buy": "P", "sale": "S"}[row["side"]])]
+                if filed >= since:
+                    out.append({**row, "cik": cik, "ticker": names[cik], "tickers": sorted(types[cik]), "filed": filed.isoformat()})
+    return out
 
 
 def insider_buys_checked(tickers, closes: dict[str, dict[str, float]]) -> dict[str, dict]:
