@@ -1643,7 +1643,7 @@ class ScreenShotsTest {
     /** Totals on lines the build corrected: dotted lines, and the lines themselves as filed and as used (#3167). */
     @Test fun sec13fDetailCorrected() {
         shot { F13Sheet("BRIO") }
-        compose.onNodeWithText("CORRECTED LINES, 2026 Q3").performScrollTo()
+        compose.onNodeWithText("Corrected lines, 2026 Q3").performScrollTo()
         capture()
     }
 
