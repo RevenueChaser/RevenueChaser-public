@@ -141,6 +141,15 @@ def test_a_listed_share_class_is_not_read_as_dropped(ask):
     assert [d for d, _ in got] == [passed]
 
 
+def test_a_dropped_share_class_does_not_name_the_period_of_the_listed_one(ask):
+    """The calendar lists one ticker of the company with its quarter to November; the row it dropped of the other still names September's,
+    whose 10-Q is long out. The listed card moved to that 10-Q's day."""
+    listed, dropped = _row(MON, period=date(2026, 11, 30)), _row(MON, stamp=OLD, period=PERIOD, ticker="ZQAB")
+    for rows in ([listed, dropped], [dropped, listed]):
+        (day, item), = ask(rows, days=(date(2026, 11, 9), MON), filed=[("10-Q", date(2026, 11, 9), PERIOD)])
+        assert (day, item["awaited_period"]) == (MON, date(2026, 11, 30))
+
+
 def test_the_paper_nearer_to_the_calendars_day_keeps_the_card_there(ask):
     """The stored day is two days early; the 8-K of the calendar's own day says so."""
     out, passed = date(2026, 12, 14), date(2026, 12, 16)

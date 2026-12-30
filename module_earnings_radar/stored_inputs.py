@@ -518,9 +518,11 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
     listed = len(used)
     used = _with_periods(used, rows)
     used += _no_longer_listed(rows, used, today)
-    waiting = [r for r, _ in used]
+    keys = [(str(r.get("cik")), _as_date(r["report_date"])) for r, _ in used]
+    # Two rows of one company on one day share a key, and the last one here names its period: the row the card is made of, so not one
+    # the calendar dropped of another share class (Gemini on #3307).
+    waiting = [r for r, _ in reversed(used)]
     filed = reports_already_filed(waiting, today)
-    keys = [(str(r.get("cik")), _as_date(r["report_date"])) for r in waiting]
     filed |= _awaited_results(waiting, filed, today, set(keys[listed:]) - set(keys[:listed]))      # another share class can still be listed
     results = results_before_filing(waiting, filed)
     seen = report_evidence(waiting, _second_calendar(rows, used, today), today)
