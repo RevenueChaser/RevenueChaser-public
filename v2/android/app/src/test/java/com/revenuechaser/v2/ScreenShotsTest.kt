@@ -217,6 +217,10 @@ import com.revenuechaser.v2.ui.JobSaid
 import com.revenuechaser.v2.ui.JobStrip
 import com.revenuechaser.v2.ui.RcStatusLine
 import com.revenuechaser.v2.ui.RcBottomBar
+import com.revenuechaser.v2.alerts.AlertQuote
+import com.revenuechaser.v2.alerts.PriceAlert
+import com.revenuechaser.v2.ui.RcTopBar
+import com.revenuechaser.v2.ui.RcScreenToolbar
 import com.revenuechaser.v2.ui.AlertsScreen
 import com.revenuechaser.v2.ui.AlertsAsks
 import com.revenuechaser.v2.ui.AlertsUiState
@@ -259,6 +263,9 @@ class ScreenShotsTest {
     private val board = parseScreener(body, now)!!
     private val head = parsePart(fixture("fund-head.json"))
     private val countries = parsePart(fixture("fund-countries.json"))
+
+    /** The owner's phone writes at 1.15 (measured on a photo of it, 31 Dec 2026): at 1.0 no picture showed what is seen there. */
+    @Before fun phoneLetters() = RuntimeEnvironment.setFontScale(1.15f)
 
     @Before
     fun fixClock() {
@@ -2252,6 +2259,27 @@ class ScreenShotsTest {
         compose.onNodeWithContentDescription("Delete AAA at or above 150.00").assertExists()
         // Not the time of the price: a bid, an ask or the volume moves it too (#3071).
         compose.onAllNodesWithText("last quote", substring = true).onFirst().assertExists()
+        capture()
+    }
+
+    /** The app's own frame round the longest figures a real alert has: a far price, a five-letter ticker, a price in the hundred thousands. */
+    @Test fun alertsLongFigures() {
+        val armed = listOf(
+            PriceAlert("l1", "NVDA", true, 9999.0, "test", true, null),
+            PriceAlert("l2", "BRK-A", false, 700_000.0, "buy back below the August low, half the size", true, null),
+            PriceAlert("l3", "GOOGL", true, 312.125, "", true, null),
+        )
+        val quotes = mapOf("NVDA" to 134.7604, "BRK-A" to 748_212.5, "GOOGL" to 298.0301).mapValues { AlertQuote(it.value, ALERTS_WATCH.at) }
+        val kept = ALERTS_KEPT.copy(alerts = armed)
+        shot {
+            Column {
+                RcTopBar(LocalRc.current.pos, "Dark", {}, {}, {})
+                RcScreenToolbar("Alerts", "armed", 3, "Refresh", {})
+                Box(Modifier.weight(1f)) { AlertsScreen(AlertsView(kept, watch = ALERTS_WATCH.copy(tickers = armed.map { it.ticker }, quotes = quotes, notLive = emptyMap()), readAtMs = ALERTS_NOW), emptyList(), true, false, ALERTS_NOW) }
+                RcStatusLine("Door · checked just now · Data: n/a")
+                RcBottomBar(BAR_GROUPS, "module_welcome", {})
+            }
+        }
         capture()
     }
 
