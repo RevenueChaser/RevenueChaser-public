@@ -101,6 +101,7 @@ def test_a_preferred_never_takes_the_volume_of_the_common_that_spells_the_same(o
 
 
 def test_a_preferred_the_spine_does_not_hold_gets_no_ticker_of_a_common_with_the_same_letters(cdn):
+    serving.live_path("spine").unlink()
     ox.make_spine(tickers=("TPC", "GME"))                                    # Tutor Perini; AT&T's series C is not there
     cdn["20261028"] = _file("20261028", ["TPC|100|0|200|Q", "TpC|7|0|9|N"])
     _run("2026-10-28")
