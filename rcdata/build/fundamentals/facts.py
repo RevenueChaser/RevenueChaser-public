@@ -786,7 +786,7 @@ def _whole_revenue(facts: dict, served: str = "Revenues", other: str = CONTRACT_
         # The gross profit still speaks for the larger one: a hotel's fees beside the costs it is paid back.
         by_gross, by_costs = ([lines[profit] + lines[cost] for cost in costs if profit in lines and cost in lines]
                               for profit, costs in REVENUE_SUMS)
-        if any(_closes(s, side_line) for s in by_gross + by_costs):
+        if side_line and any(_closes(s, side_line) for s in by_gross + by_costs):      # a loss of all costs proves no 0
             continue
         if max(side_line, 0) < lines.get("GrossProfit", 0) <= whole:        # no revenue is below its gross profit
             own[accn, start, end] = whole
