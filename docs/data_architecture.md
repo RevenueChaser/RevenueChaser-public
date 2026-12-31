@@ -960,7 +960,7 @@ file, `<MARKET_DIR>/<kind>.duckdb`. The identity spine, `spine` (serving schema 
 "The identity spine" below; the prices store, `prices` (serving schema version `1`), under "The prices store"
 below; the delisted history, `delisted` (serving schema version `2`), under "The delisted serving layer" after
 it; the ownership store, `ownership` (serving schema version `14`), under "The ownership store" below; the
-fundamentals layer, `fundamentals` (serving schema version `14`), under "Fundamentals" after it; and the options
+fundamentals layer, `fundamentals` (serving schema version `15`), under "Fundamentals" after it; and the options
 data, `options` (serving schema version `8`), under "The options data" after it; and the SEC form reader, `sec_forms` (serving schema version `1`), under "The SEC form reader"; and the SEC reader tool, `sec_reads` (serving schema version `3`), under "The SEC reader tool" last. The nine numbers live in `rcdata/serving_versions.py`, outside the builder's rules fingerprint
 (`rcdata/build/dirty.py`), so a bump makes only its own kind's next build whole (#649). The market data,
 `market` (serving schema version `10`): `serving_schema_version` (one row: kind, version, build time, build id, build mode),
@@ -2130,6 +2130,7 @@ cache; since #642 PR 6 the boards never read that cache: no layer reads as no ro
 | `wrds/segments` | monthly | `comp_segments_hist_daily.wrds_segmerged`, `seg_customer` and `seg_geo` (GEOSEG, #1351), five years, the newest source date per key where the table has one | `stg_wrds_segments`, `stg_wrds_customers`, `stg_wrds_seg_geo` |
 | `wrds/exrt` | monthly | `comp.exrt_dly`, the whole history of `fx_rates.CURRENCIES` and USD. Every row is quoted from GBP, so USD per unit is the cross `exratd(GBP->USD) / exratd(GBP->CUR)` (#1181, step H). **The rate a non-USD filer's values are converted at wherever Compustat has the day** (`fx_rates.held_rates`; DECISIONS F3); `yfinance/fx` fills the days it lacks, which are the newest ones between two monthly snapshots. The check note counts the pairs of the newest year that agree with Yahoo within 1% | `stg_wrds_exrt_raw`, `stg_wrds_exrt` |
 | `wrds/audit` | monthly | Audit Analytics' four feeds in `audit_audit_comp`, whole: `feed39_financial_restatements`, `feed20_nt` (late-filing notices), `feed17_director_and_officer_chan` and, since version 15, `feed34_revised_audit_opinions` (auditors' opinions, #3457; a snapshot from before has none). Only the event's own columns are asked (key, `company_fkey`, filing day and form, what happened); no person's name and no disclosure text. `company_fkey` is the CIK (measured 20 Nov 2026, #1181 step C), and the feeds run about two months behind. The flag columns are text in the snapshot; their coding was measured on the first one (20 Nov 2026: every `res_*` and `is_*` flag is 0 or 1, `action` 17 words), and `audit_flag` serves our companies' rows. The check note counts each feed's rows, keys and our companies in it | `stg_wrds_restatements`, `stg_wrds_late_filings`, `stg_wrds_officer_changes`, `stg_wrds_audit_opinions` |
+| `wrds/bonds` | monthly | TRACE's end-of-day summary of every corporate bond (#3456): `trace_standard.trade_summary` from 2012 and `trade_summary_btds144a` from 2014, one query a table and year, and three small tables whole: `camasterfile` (the bonds' terms), `wrdsapps_link_crsp_bond.bondcrsp_link` (bond to share) and `crsp_a_stock.stocknames_v2` (a share's CUSIPs). A year is asked again each month until 120 days after its end, then its partition stands; the first pull is `python -m revenuechaser.rcdata.build backfill wrds/bonds`, which goes on from the first missing year. Every day stays in Parquet (`year=<year>/<table>.parquet`); the source runs one to two months behind and has no volume | `stg_wrds_bond_terms`, `stg_wrds_bond_link`, `stg_wrds_bond_shares`; the days are read from Parquet where they are served |
 | `fundamentals/tables` | daily | none: builds the served tables, the views, the peer groups and the build issues from the staging tables | the tables below |
 
 **A builder that was down still reads what was filed meanwhile.** `sec/companyfacts` and `sec/filings` read the
@@ -2261,7 +2262,7 @@ the period.
 **Starts by hand.** Every fundamentals dataset is not due until it has built once, as the spine's are, so the first
 hourly pass after a deploy calls no source before the by-hand backfill.
 
-**Served tables** (`fundamentals` serving schema version `14`):
+**Served tables** (`fundamentals` serving schema version `15`):
 
 | Table | Rows |
 |---|---|
@@ -2282,6 +2283,8 @@ hourly pass after a deploy calls no source before the by-hand backfill.
 | `recommendation_trend` | the analyst rating counts per company and month (strong buy, buy, hold, sell, strong sell; #1856): the newest answer of each month whose five counts are whole numbers, so a bad or empty answer replaces nothing and the months accumulate past the four the source serves. A month whose `source_as_of` lies inside it is still being restated. No value from it goes into this repository (Finnhub's terms) |
 | `analyst_action` | one per company, second and firm (version 14, #3449): the grade before and after, the action, and the price target before and after, NULL where Yahoo has none. `graded_at` is UTC, `graded_on` its day in New York. `source_as_of` is the day this store first saw the row as it stands, so a row Yahoo dropped later is still here. `ticker` is NULL for a company that left and whose ticker is another company's now |
 | `earnings_release` | one per company and 8-K or 8-K/A with item 2.02 (version 14, #3449), since 23 August 2004, companies that left the market included (`ticker` NULL, joined by `cik` to `delisted_security`): `accepted_at` is the second EDGAR accepted it, in UTC, `accepted_ny` the same in New York. A press release may be on the wire before its 8-K, so this is the latest moment the results were public |
+| `bond` | one per corporate bond of a company of ours (version 15, #3456; `wrds/bonds`), matured ones included: issuer, description, coupon (percent) and coupon type, maturity (NULL when it has none), debt type, `convertible`, `rule_144a`, `grade` (TRACE's `I` or `H`), `last_listed`. `name_source` says how the bond got its company: `wrds_link` (WRDS's link to a share that is still listed), `issuer_number` (the CUSIP's first six characters are one company's shares') or `issuer_link` (a bond newer than the link table, whose issuer's other bonds are all one company's). A bond none of them names is not served: the run's note counts them. The company is today's, on all days. Read with `rcdata.read.bonds` |
+| `bond_day` | one per bond and day it traded (version 15, #3456), the newest 504 trading days; every day since 2012 is in Parquet. High, low and closing price per 100 of face value, and yield in percent, NULL where TRACE writes 0. **One to two months behind, and no volume.** Read with `rcdata.read.bond_days` |
 | `peer_group` | each company's 10 nearest companies on the GICS ladder (sub-industry, industry, industry group, sector), the closest annual revenue first within a rung |
 
 **Views** under the old names, with the old shapes, for the boards' move: `edgar_financials` (one row per ticker,
@@ -2297,7 +2300,7 @@ own row-level problems (`missing_key`, `fetch_failed`) under its name.
 
 **Reading it.** `rcdata.read.statements(cik, period_type, n, fields)`, `rcdata.read.earnings_events(cik, start, end)`,
 `rcdata.read.estimates(tickers)`, `rcdata.read.analyst_actions(tickers, start, end)`,
-`rcdata.read.earnings_releases(ciks, start, end)`, `rcdata.read.filing_text(cik, item)`, `rcdata.read.segments(cik, axis, source)`,
+`rcdata.read.earnings_releases(ciks, start, end)`, `rcdata.read.bonds(tickers)`, `rcdata.read.bond_days(tickers, start, end)`, `rcdata.read.filing_text(cik, item)`, `rcdata.read.segments(cik, axis, source)`,
 `rcdata.read.customers(cik)`, `rcdata.read.peers(cik)`, `rcdata.read.recommendation(ticker)` (the newest month of its
 company) and `rcdata.read.revisions(cik, since)`; for many companies
 at once `rcdata.read.statements_many(ciks, annual_years, quarters)`, `rcdata.read.fundamental_companies(tickers)`,

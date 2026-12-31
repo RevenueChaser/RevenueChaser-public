@@ -174,6 +174,7 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "uw/greek_expiry_strike": "SPX only",
         "uw/spot_expiry_strike": "SPX only",
         "wrds/audit": "a whole pull of four feeds keyed on the CIK, whatever names a request gives",
+        "wrds/bonds": "every corporate bond by year, named to our companies by the build",
         "wrds/co_hgic": "a whole-history pull, whatever names a request gives",
         "wrds/exrt": "a whole-history pull of the currencies, not of companies",
         "wrds/funda": "a whole-history pull, whatever names a request gives",

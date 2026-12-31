@@ -19,7 +19,7 @@ from .. import ticker_history
 from ..spine import iso3166
 from . import (KIND, av_earnings, av_estimates, cik_moves, common, companyfacts, differences, earnings, estimates, facts, filings,
                finnhub_earnings, fsds, fx_rates, partial_cost, recommendation, sec_releases, segment_split,
-               transcripts, uw_frozen, wrds_fund, yf_earnings, yf_upgrades)
+               transcripts, uw_frozen, wrds_bonds, wrds_fund, yf_earnings, yf_upgrades)
 
 NAME = "fundamentals/tables"
 #: ``ctx.pending`` key: the tickers this build serves no annual figure (for ``annual_figures_lost``).
@@ -198,6 +198,9 @@ SCHEMAS: dict[str, list[tuple[str, str]]] = {
     "recommendation_trend": RECOMMENDATION,
     "analyst_action": ANALYST_ACTION,
     "earnings_release": EARNINGS_RELEASE,
+    # The bonds of our companies and their daily prices, the newest 504 trading days (``wrds_bonds.py``, #3456).
+    "bond": wrds_bonds.BOND,
+    "bond_day": wrds_bonds.BOND_DAY,
     "peer_group": PEER_GROUP,
     "source_difference": differences.SCHEMA,
 }
@@ -229,6 +232,8 @@ TABLE_KEYS: dict[str, tuple[str, ...]] = {
     "recommendation_trend": ("cik", "period", "source"),
     "analyst_action": ("cik", "graded_at", "firm"),
     "earnings_release": ("cik", "accession"),
+    "bond": ("cusip",),
+    "bond_day": ("cusip", "trade_date"),
 }
 VIEWS = ("fundamental_quarter", "edgar_financials", "sec_submissions", "earnings_calendar", "estimate_snapshots")
 
@@ -259,6 +264,7 @@ STAGED: dict[str, list[tuple[str, str]]] = {
        for p, (schema, _, _, _) in wrds_fund.SEGMENTS.PARTS.items()},
     **{wrds_fund.AUDIT.STAGING[p]: schema + wrds_fund.PROVENANCE
        for p, (_, schema, _) in wrds_fund.AUDIT.PARTS.items()},
+    **{wrds_bonds.STAGING[t]: spec["schema"] + wrds_fund.PROVENANCE for t, spec in wrds_bonds.SNAPSHOTS.items()},
 }
 
 # #1333 draft G-5: the two build checks over ``fundamental_fact``. A scale fact (a currency amount of the whole
@@ -1066,6 +1072,33 @@ def _earnings_releases(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     return common.count(con, "earnings_release")
 
 
+def _bonds(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, ciks=None) -> dict[str, int]:
+    """``bond`` and ``bond_day``. ``bond`` is made again by every build. On the live copy ``bond_day`` (some 3 million
+    rows) keeps the rows of every bond with the same company and ticker, unless the days themselves are of a newer pull
+    or this code changed."""
+    _company_ticker(con)
+    wrds_bonds.name_bonds(con, COMPANY_TICKER)
+    if ciks is not None:
+        con.execute("CREATE OR REPLACE TEMP TABLE _bond_before AS SELECT cusip, cik, ticker FROM bond")
+    _clear(con, "bond", ciks, "true")
+    con.execute(f"INSERT INTO bond {wrds_bonds.bond_sql()}")
+    files = wrds_bonds.day_files()
+    held = wrds_bonds.window(con, files)
+    only = None
+    recoded = set(getattr(getattr(ctx, "incremental", None), "recoded", ()) or ())
+    if ciks is not None and held and not recoded & {NAME, wrds_bonds.NAME} and con.execute(
+            "SELECT max(trade_date), max(fetched_at) FROM bond_day").fetchone() == held[1:]:
+        only = "_bond_changed"
+        now = "SELECT cusip, cik, ticker FROM bond"
+        con.execute(f"""CREATE OR REPLACE TEMP TABLE {only} AS SELECT DISTINCT cusip FROM (
+                            (SELECT * FROM _bond_before EXCEPT {now}) UNION ALL ({now} EXCEPT SELECT * FROM _bond_before))""")
+    _clear(con, "bond_day", ciks, f"cusip IN (SELECT cusip FROM {only})" if only else "true")
+    if held:
+        con.execute(f"INSERT INTO bond_day {wrds_bonds.day_sql(files, held[0], only)}")
+        serving.declare_window(con, "bond_day", "trade_date", held[0])
+    return {t: common.count(con, t) for t in ("bond", "bond_day")}
+
+
 def _estimate_view(con: duckdb.DuckDBPyConnection) -> None:
     # The old ``estimate_snapshots`` shape (Earnings Radar's D14), one row per ticker and period: the newest.
     values = ", ".join(f'"{c}"' for c in estimates.value_columns())
@@ -1424,6 +1457,7 @@ class FundamentalsTables:
         counts["recommendation_trend"] = _recommendations(con, ciks)
         counts["analyst_action"] = _analyst_actions(con, ciks)
         counts["earnings_release"] = _earnings_releases(con, ciks)
+        counts.update(_bonds(ctx, con, ciks))
         counts["peer_group"] = _peers(con, run_id=ctx.run_id, ciks=ciks)
         counts["source_difference"] = _differences(con, ciks)
         _views(con)

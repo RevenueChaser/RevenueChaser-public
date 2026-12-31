@@ -77,6 +77,7 @@ from .fundamentals import nasdaq_earnings as fundamentals_nasdaq_earnings  # noq
 from .fundamentals import recommendation as fundamentals_recommendation  # noqa: E402
 from .fundamentals import yf_upgrades as fundamentals_yf_upgrades  # noqa: E402
 from .fundamentals import sec_releases as fundamentals_sec_releases  # noqa: E402
+from .fundamentals import wrds_bonds as fundamentals_wrds_bonds  # noqa: E402
 
 DATASETS.update({d.name: d for d in (fundamentals_companyfacts.DATASET, fundamentals_filings.DATASET,
                                      fundamentals_earnings.DATASET, fundamentals_finnhub_earnings.DATASET, fundamentals_nasdaq_earnings.DATASET,
@@ -84,7 +85,7 @@ DATASETS.update({d.name: d for d in (fundamentals_companyfacts.DATASET, fundamen
                                      fundamentals_transcripts.DATASET, fundamentals_recommendation.DATASET,
                                      fundamentals_av_earnings.DATASET, fundamentals_yf_earnings.DATASET,
                                      fundamentals_yf_upgrades.DATASET, fundamentals_sec_releases.DATASET,
-                                     *fundamentals_wrds.DATASETS,
+                                     *fundamentals_wrds.DATASETS, fundamentals_wrds_bonds.DATASET,
                                      fundamentals_tables.DATASET)})
 
 # The options data (G8, serving kind ``options``), in a block of its own.

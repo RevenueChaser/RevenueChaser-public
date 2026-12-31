@@ -23,8 +23,9 @@ def test_the_fundamentals_kind_is_served_at_its_version():
     9 since the ``ytd`` period type; 10 since ``segment_revenue.revenue_split`` (#2208);
     11 since ``source_difference`` (#2207); 12 since ``filing_item.accepted_at`` (#2825);
     13 since the period types of the standard a company left (#3141);
-    14 since ``analyst_action`` and ``earnings_release`` (#3449)."""
-    assert serving.SERVING_SCHEMA_VERSION["fundamentals"] == 14 and "fundamentals" in serving.KINDS
+    14 since ``analyst_action`` and ``earnings_release`` (#3449);
+    15 since ``bond`` and ``bond_day`` (#3456) and ``audit_flag``'s auditor opinions (#3457)."""
+    assert serving.SERVING_SCHEMA_VERSION["fundamentals"] == 15 and "fundamentals" in serving.KINDS
 
 
 def test_every_fundamentals_dataset_starts_by_hand_and_the_served_tables_build_last():

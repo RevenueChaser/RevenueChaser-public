@@ -155,6 +155,13 @@ _NEEDS = (
     # reports every quarter: 120 days, as the transcripts.
     Need("fundamentals.earnings_releases", "earnings_releases", "earnings_release", "filing_date", "cik", 120,
          max_lag_unit=DAYS, ask_param="ciks", providers=("sec",)),
+    # ── Our companies' bonds and their daily prices (WRDS TRACE, #3456). Pulled once a month: 45 days, as the other
+    # monthly pulls. TRACE's summary is two months behind the day it is pulled (17 September on 20 November 2026), so the
+    # newest trading day may be three months old, and a week of grace: 100 days.
+    Need("fundamentals.bonds", "bonds", "bond", "source_as_of", "ticker", 45, max_lag_unit=DAYS,
+         ask_param="tickers", normalize=TICKER, providers=("wrds",)),
+    Need("fundamentals.bond_days", "bond_days", "bond_day", "trade_date", "ticker", 100, max_lag_unit=DAYS,
+         ask_param="tickers", normalize=TICKER, providers=("wrds",)),
     # ── The macro series the boards read (three needs over one table: each has its own age) ──────────────────────
     # The numbers are the Earnings board's own, measured there: FRED posts the yield a day late, so a normal night
     # reads 1 or 2 sessions and 3 covers one missed night; the volatility indices are daily too; the CFTC published

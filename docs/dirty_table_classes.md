@@ -110,6 +110,8 @@ The four source tables are rebuilt from all their `date=` partitions on every bu
 | `recommendation_trend` | derivation (whole) | — | "the newest valid answer per company and month"; the snapshots stay in Parquet |
 | `analyst_action` | derivation (whole) | — | the newest value of each company, second and firm over every Parquet day, each of which holds only what was new |
 | `earnings_release` | derivation (whole) | — | the newest `sec/earnings_releases` list and the item 2.02 rows of `filing_item` it does not hold |
+| `bond` | derivation (whole) | — | the newest `wrds/bonds` snapshot, named again from the spine by every build |
+| `bond_day` | derivation (window) | key `cusip` | the newest 504 trading days of the yearly Parquet files; on the live copy only the bonds whose company or ticker changed are written again, all of them after a new pull |
 | `fundamental_company` | derivation (whole) | — | one row per company, recomputed from the facts |
 | `peer_group` | derivation (whole) | — | each company's nearest peers on the GICS ladder, ordered by the newest annual revenue: depends on every company at once |
 

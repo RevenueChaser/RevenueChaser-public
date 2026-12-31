@@ -452,6 +452,18 @@ WRDS_CATALOG = {
         "audit_op_key", "company_fkey", "file_date", "form_fkey", "sig_date_of_op", "fiscal_year_of_op",
         "fiscal_year_end_op", "going_concern", "is_nth_add_op", "op_aud_pcaob", "integrated_audit", "auditor_fkey",
         "auditor_name", "opinion_text1"],
+    # TRACE (#3456): the columns as WRDS's catalog names them, the ones never asked among them.
+    **{("trace_standard", t): [
+        "trans_dt", "bond_sym_id", "cusip_id", "sub_prd_type", "wis_fl", "issuer", "action", "high_pr", "high_yld",
+        "high_yld_sign_cd", "low_pr", "low_yld", "low_yld_sign_cd", "close_pr", "close_yld", "close_yld_sign_cd"]
+       for t in ("trade_summary", "trade_summary_btds144a")},
+    ("trace_standard", "camasterfile"): [
+        "cusip_id", "sym_cd", "company_symbol", "issuer_nm", "scrty_ds", "sub_prdct_type", "debt_type_cd", "cpn_rt",
+        "cpn_type_cd", "mtrty_dt", "ind_144a", "dissem", "cnvrb_fl", "grade", "stdt", "enddt"],
+    ("wrdsapps_link_crsp_bond", "bondcrsp_link"): [
+        "cusip", "permno", "permco", "trace_startdt", "trace_enddt", "crsp_startdt", "crsp_enddt", "link_startdt",
+        "link_enddt"],
+    ("crsp_a_stock", "stocknames_v2"): ["permno", "permco", "namedt", "nameenddt", "cusip", "hdrcusip", "ticker"],
 }
 
 # Audit Analytics' feeds (#1181 step C): ``company_fkey`` is the CIK without leading zeros (789019 is MSFT, 46619
@@ -504,6 +516,72 @@ EXRT_ROWS = [
 ]
 
 
+# TRACE (#3456). The bonds, their CUSIPs, prices and links are made up; the companies' share CUSIPs are ``BOND_SPINE``'s.
+BOND_SPINE = [{**c, "cusip": {"MSFT": "594918104", "ORCL": "68389X105", "HEI": "422806109", "HEI-A": "422806208",
+                              "TM": "892331307", "WFC-PC": "949746101"}[c["ticker"]]} for c in COMPANIES]
+
+
+def _terms(cusip: str, issuer: str, **more) -> dict:
+    return {"cusip_id": cusip, "issuer_nm": issuer, "scrty_ds": f"{issuer} NOTES", "sub_prdct_type": "CORP",
+            "debt_type_cd": "S-NT", "cpn_rt": "4.25", "cpn_type_cd": "FXPV", "mtrty_dt": "2035-02-12", "ind_144a": "N",
+            "cnvrb_fl": "N", "grade": "I", "stdt": "2020-01-02", "enddt": "2026-09-17", **more}
+
+
+def _traded(day: str, cusip: str, close: str | None, close_yield: str | None = None, sign: str | None = None,
+            **more) -> dict:
+    return {"trans_dt": day, "cusip_id": cusip, "sub_prd_type": "CORP", "high_pr": close, "low_pr": close,
+            "close_pr": close, "close_yld": close_yield, "close_yld_sign_cd": sign, "issuer": "never asked", **more}
+
+
+def _bond_link(cusip: str, permno: int, start: str, end: str, listed: bool = True) -> dict:
+    return {"cusip": cusip, "permno": permno, "link_startdt": start, "link_enddt": end,
+            "crsp_enddt": "2025-12-31" if listed else end}
+
+
+BOND_ROWS = {
+    "camasterfile": [
+        _terms("594918AA1", "MICROSOFT", cpn_rt="2.0", enddt="2024-01-05"),              # its older terms
+        _terms("594918AA1", "MICROSOFT", grade="I", mtrty_dt="9999-12-31"),
+        _terms("90001AAA1", "HEICO FINANCE", cnvrb_fl="Y", grade="H"),
+        _terms("90001AAC7", "HEICO FINANCE", ind_144a="Y"),                              # after the link table's end
+        _terms("68389XZZ9", "ORACLE"),
+        _terms("70000AAA1", "GONE CORP"),                                                # its share left the market
+        _terms("949746ZZ9", "WELLS FARGO"),                                              # not a company of our list
+        _terms("99999AAA1", "NOBODY"),
+        {**_terms("68389XEL1", "ORACLE LINKED"), "sub_prdct_type": "ELN"},
+    ],
+    "bondcrsp_link": [
+        _bond_link("594918AA1", 30001, "2015-01-01", "2016-01-01", listed=False),        # an older link
+        _bond_link("594918AA1", 10107, "2020-01-02", "2025-12-31"),
+        _bond_link("90001AAA1", 20001, "2020-01-02", "2025-12-31"),
+        _bond_link("70000AAA1", 20001, "2014-01-01", "2016-01-01"),                      # once HEICO's, then sold
+        _bond_link("70000AAA1", 30001, "2016-01-02", "2022-06-27", listed=False),
+    ],
+    "stocknames_v2": [
+        {"permno": 10107, "namedt": "2000-01-01", "nameenddt": "2025-12-31", "cusip": "59491810", "hdrcusip": "59491810"},
+        {"permno": 20001, "namedt": "2000-01-01", "nameenddt": "2010-01-01", "cusip": "11111110", "hdrcusip": "42280610"},
+        {"permno": 20001, "namedt": "2010-01-02", "nameenddt": "2025-12-31", "cusip": "42280610", "hdrcusip": "42280610"},
+        {"permno": 30001, "namedt": "2000-01-01", "nameenddt": "2022-06-27", "cusip": "68389X10", "hdrcusip": "68389X10"},
+    ],
+    "trade_summary": [
+        _traded("2026-09-17", "594918AA1", "99.0", "0.0", wis_fl="N"),                   # 0: the source has no yield
+        _traded("2026-09-17", "594918AA1", "55.0", "9.0", wis_fl="Y"),                   # when-issued, the same day
+        _traded("2026-09-16", "594918AA1", "100.5", "4.0", high_pr="101.0", low_pr="99.5", high_yld="4.1", low_yld="3.9"),
+        _traded("2026-09-17", "90001AAA1", "120.0", "1.2", "-"),
+        _traded("2026-09-17", "68389XZZ9", None, action="H"),                            # a halt, no price
+        _traded("2026-09-17", "70000AAA1", "40.0", "20.0"),
+        _traded("2026-09-17", "949746ZZ9", "98.0", "5.0"),
+        {**_traded("2026-09-17", "68389XEL1", "77.0"), "sub_prd_type": "ELN"},
+        _traded("2025-03-03", "68389XZZ9", "97.0", "5.5"),
+    ],
+    "trade_summary_btds144a": [
+        _traded("2026-09-17", "90001AAC7", "96.0", "6.0"),
+        _traded("2026-09-17", "90001AAA1", "119.0", "1.3"),                              # both tables hold this day
+        _traded("2025-06-02", "90001AAC7", "95.0", "6.5"),
+    ],
+}
+
+
 class FakeFundWrds:
     """A WRDS worker that answers ``comp.fundq``, ``comp.funda`` and the segment
     tables from the rows above, filtered by the query's gvkey list, and WRDS's catalog (``catalog``, by default
@@ -536,11 +614,15 @@ class FakeFundWrds:
             if col not in self.catalog[(library, table)]:
                 raise base.SourceError(f'wrds query failed: column "{col}" does not exist')
         rows = {"fundq": fundq_rows(self.month), "funda": FUNDA_ROWS,
-                "wrds_segmerged": SEGMERGED_ROWS, "seg_customer": SEG_CUSTOMER_ROWS, "seg_geo": SEG_GEO_ROWS, "exrt_dly": EXRT_ROWS, **AUDIT_ROWS}[table]
+                "wrds_segmerged": SEGMERGED_ROWS, "seg_customer": SEG_CUSTOMER_ROWS, "seg_geo": SEG_GEO_ROWS, "exrt_dly": EXRT_ROWS, **AUDIT_ROWS, **BOND_ROWS}[table]
         gvkeys = re.search(r"gvkey IN \(([^)]*)\)", sql)
         if gvkeys:
             want = set(re.findall(r"'(\d+)'", gvkeys.group(1)))
             rows = [r for r in rows if r["gvkey"] in want]
+        for column, value in re.findall(r"(sub_prd(?:ct)?_type) = '(\w+)'", sql):
+            rows = [r for r in rows if r[column] == value]
+        for first, end in re.findall(r"trans_dt >= DATE '([\d-]+)' AND trans_dt < DATE '([\d-]+)'", sql):
+            rows = [r for r in rows if first <= r["trans_dt"] < end]
         # The columns asked, as WRDS answers them (a row's other keys are not sent).
         rows = [{c: r.get(c) for c in select.split(", ")} for r in rows]
         write_jsonl(out, rows)
