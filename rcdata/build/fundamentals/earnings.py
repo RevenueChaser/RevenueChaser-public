@@ -4,13 +4,14 @@
 expected report: ``symbol, name, reportDate, fiscalDateEnding, estimate, currency`` (and ``timeOfTheDay`` where Alpha
 Vantage sends it). **Not verified against the real source** (the column names follow its documentation; read by
 header name, an unknown column ignored, a missing required one a failed run). The free tier allows 25 requests a day
-(``caps.DAY_CAPS``); this is one request a run. It runs **weekly** (avo, 21 Nov 2026: "Haftalik cek"): the horizon is
-three months ahead, so a day's calendar differs from the one before it only at the edges, and the Radar reads the
-served ``earnings_event`` rows rather than the run. A failed run is still due again on the next New York day
-(``due.DAY_CAPPED``), not a week later. Its rate-limit and error answers are JSON (``Note``, ``Information``,
-``Error Message``) with HTTP 200: a failed run that names the key, never the body (it could echo the request). No
-``ALPHAVANTAGE_API_KEY``: nothing is asked, a ``missing_key`` build issue. The key travels in the query string,
-which is never logged or stored.
+(``caps.DAY_CAPS``); this is one request a run. It runs **weekly** (avo, 21 Nov 2026: "Haftalik cek"); daily from 4
+Jan to 28 Feb 2027 by its schedule row (avo, 31 Dec 2026: "Alpha Vantage takvimini 28 Şubat'a kadar günlük çek", for
+R02-Q7): the horizon is three months ahead, so a day's calendar differs from the one before it only at the edges, and
+the Radar reads the served ``earnings_event`` rows rather than the run. A failed run is still due again on the next
+New York day (``due.DAY_CAPPED``), not a week later. Its rate-limit and error answers are JSON (``Note``,
+``Information``, ``Error Message``) with HTTP 200: a failed run that names the key, never the body (it could echo the
+request). No ``ALPHAVANTAGE_API_KEY``: nothing is asked, a ``missing_key`` build issue. The key travels in the query
+string, which is never logged or stored.
 
 The other report-date source is the SEC: an 8-K with item 2.02 ("Results of Operations and Financial Condition")
 in a company's filing list (``sec/filings``) is a report that happened, served as a confirmed event. UW's earnings
