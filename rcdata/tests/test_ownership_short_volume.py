@@ -100,6 +100,21 @@ def test_a_preferred_never_takes_the_volume_of_the_common_that_spells_the_same(o
     assert {r["symbol"]: r["total_volume"] for r in got} == {"TPC": 200.0, "T-PC": 9.0} and repeated == []
 
 
+def test_a_preferred_the_spine_does_not_hold_gets_no_ticker_of_a_common_with_the_same_letters(cdn):
+    ox.make_spine(tickers=("TPC", "GME"))                                    # Tutor Perini; AT&T's series C is not there
+    cdn["20261028"] = _file("20261028", ["TPC|100|0|200|Q", "TpC|7|0|9|N"])
+    _run("2026-10-28")
+    assert _served("SELECT source_symbol, symbol, ticker FROM finra_short_volume ORDER BY source_symbol") == [
+        ("TPC", "TPC", "TPC"), ("TpC", "T-PC", None)]
+    assert [r["total_volume"] for r in read.short_volume(["TPC"])] == [200.0]
+
+
+def test_a_host_that_hands_out_something_else_for_every_day_ends_the_run(cdn, http_mock):
+    http_mock.routes.insert(0, ("cdn.finra.test", b"<html>busy</html>", 200, {}))
+    row = _backfill("2026-09-01", "2026-10-30")
+    assert row["result"] == "failed" and len(_asked(http_mock)) == sv.BAD_RUN
+
+
 def test_two_rows_that_read_the_same_are_both_left_out_and_named(cdn):
     cdn["20261028"] = _file("20261028", ["ABC/D|1|0|2|Q", "ABC-D|3|0|4|Q", "GME|100|0|400|Q"])
     _run("2026-10-28")

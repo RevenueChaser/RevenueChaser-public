@@ -69,7 +69,17 @@ SERVED = SCHEMA[:2] + [("ticker", "TEXT"), ("ticker_source", "TEXT")] + SCHEMA[2
 _SYMBOL = re.compile(r"([A-Z0-9]+)(?:([prw])([A-Z]?))?((?:/[A-Z0-9]+)*)")
 #: The kinds a later run that asks the same day again closes (``retried_issues``).
 RETRIED_KINDS = ("bad_file",)
-NAMING = common.BY_SYMBOL._replace(date="session_date")   # a row is named by the symbol of its day
+BAD_RUN = 10                         # bad files in a row that end a run: the host hands out something else
+
+
+def _name(con: duckdb.DuckDBPyConnection, symbols_sql: str, notes: list[str], label: str) -> None:
+    """``common.symbol_map`` without its guess by the letters alone: FINRA writes a class and a series out, so ``T-PC`` is
+    never ``TPC`` because the spine no longer holds that preferred."""
+    common.symbol_map(con, symbols_sql, notes, label)
+    con.execute(f"UPDATE _symbol_map SET ticker = NULL, ticker_source = NULL WHERE ticker_source = '{common.SQUASHED}'")
+
+
+NAMING = common.BY_SYMBOL._replace(make=_name, date="session_date")   # a row is named by the symbol of its day
 
 
 def raw_dir() -> Path:
@@ -187,7 +197,7 @@ class FinraShortVolume:
     def _walk(self, ctx: base.RunContext, days: list[date], as_of: date) -> list[Path]:
         pacer = base.Pacer(PER_MINUTE, clock=ctx.clock, sleep=ctx.sleep)
         old = common.session_before(as_of, RECENT_SESSIONS)
-        out, bad, absent = [], [], []                # absent: old days without a file, marked at the next file only
+        out, bad, bad_run, absent = [], [], 0, []    # absent: old days without a file, marked at the next file only
         for day in days:
             if raw_path(day).exists():
                 if not typed(day):                   # a run that stopped before its Parquet step (#347)
@@ -201,7 +211,11 @@ class FinraShortVolume:
             except BadFile as e:
                 bad.append(str(e))
                 retried_issues.issue(ctx, "bad_file", day.isoformat(), str(e))
+                bad_run += 1
+                if bad_run >= BAD_RUN:
+                    raise
                 continue
+            bad_run = 0
             if raw is not None:
                 out.append(raw)
                 self._mark(ctx, absent)
