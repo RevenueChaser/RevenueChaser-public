@@ -127,10 +127,12 @@ RULE_WEIGHTS = {
     # Weight 0 keeps it out of the composite; the drawer surfaces its read.
     "rule5_positioning": 0.0,
     "rule7_accounting": 0.0,
-    "rule8_sentiment": 0.10,
+    # R8 is scored, shown and recorded but does not vote (it was 0.10, #1250): its +20 was never measured, and its test
+    # stopped at the count, for lack of reports. With it at 0 no rule votes, so no card has a direction.
+    "rule8_sentiment": 0.0,
 }
 # What Coverage % divides by: the direction weights as they stood while R3 (0.20), R7 (0.15) and R8 (0.10) voted. Fixed on
-# purpose: over the live weights alone, R8 by itself would read 100 % coverage and one untested rule could call shares.
+# purpose: over the live weights alone, the first rule to vote again would read 100 % coverage and could call shares by itself.
 COVERAGE_WEIGHT_TOTAL = 0.45
 
 NRC_WEIGHTS = {

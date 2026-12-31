@@ -104,7 +104,7 @@ it('a gate that v1 cuts in parts is read as one, a role stands in one form, and 
   const left = [[{ t: 'Not scored:', strong: true }, { t: ' OI (OptVol, OI), OM (cap)' }]];
   expect(plainPage({ ...raw, gates: left }).gates?.[0][1].t).toBe(' OI (option volume, open interest), OM (cap)');
   const roles = (plain.folds ?? []).flatMap((f) => f.blocks).flatMap((b) => (b.kind === 'table' ? b.rows : [])).filter((r) => ['EPS surprise history', 'Volatility', 'Positioning', 'Sentiment'].includes(r[0])).map((r) => r[1]);
-  expect(roles).toEqual(['not counted', 'picks options or shares', 'not counted', 'counts 10%']);
+  expect(roles).toEqual(['not counted', 'picks options or shares', 'not counted', 'not counted']);
   const n = rowsOf(raw)[0];
   const rules = [{ rule: 'R4', role: 'vehicle 0%', tone: 'pos' as const, why: 'IV/RV not read: report already out' }];
   const page = { ...raw, sections: [{ title: 'Tier B', count: '1', rows: [{ ...n, card: { ...n.card, rules, radar: [{ label: 'R5 tag', v: 0 }] } }] }] } as Page;

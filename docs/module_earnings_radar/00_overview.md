@@ -30,7 +30,7 @@ Calendar → Ticker → Per-Rule Scoring → Composite → Direction + Confidenc
 | R3 Financial Quality | 0% | Sector-adaptive fundamental quality; scored and shown, no vote since 23 Dec 2026 until a forward test shows an edge | No vote |
 | R5 Positioning | 0% | A tag (flow lean, squeeze fuel), never a direction vote; its read shows in the drawer | Tag |
 | R7 Accounting | 0% | Sloan accruals; scored and shown, no vote since 23 Dec 2026 until a forward test shows an edge | No vote |
-| R8 Sentiment | 10% | Retail call share (momentum; `R8_SIGN` tunable) | ✅ Active |
+| R8 Sentiment | 0% | Retail call share (momentum; `R8_SIGN` tunable); scored and shown, no vote until a test shows an edge | No vote |
 
 ## Inactive / Special
 
@@ -46,9 +46,10 @@ Calendar → Ticker → Per-Rule Scoring → Composite → Direction + Confidenc
 ```
 direction_score = Σ(weight_i × score_i) / Σ(weight_i)    [available rules only]
 confidence_score = 100 × Σ(weight_i × coverage_i) / 0.45 × (1 − disagreement_penalty)
-                   [numerator: available rules only; denominator: fixed, `COVERAGE_WEIGHT_TOTAL`; R8 alone reads at most 22.2]
+                   [numerator: available rules only; denominator: fixed, `COVERAGE_WEIGHT_TOTAL`]
 ```
 
+- **Today no rule votes**: direction and confidence are 0 on every card, and the action is WATCH, until a rule passes its test
 - **disagreement penalty**: 0.20 when R3 and R7 land on opposite signs while both have a weight above 0 (no other pair counts); off since 23 Dec 2026
 - **Capped**: direction ∈ [-100, 100], confidence ∈ [0, 100]
 

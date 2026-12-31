@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from revenuechaser.core.config import RULE_WEIGHTS
 from revenuechaser.module_earnings_radar.composite import compute_composite_scores
 from revenuechaser.module_earnings_radar.models import RuleResult, TradeCard
 from revenuechaser.module_earnings_radar.report import _conf_cell, export_html
@@ -18,8 +19,8 @@ def _r(score, coverage=1.0, available=True):
     return RuleResult(score=score, available=available, coverage=coverage)
 
 
-# name -> (rules, direction, confidence). Only R8 votes: R2 since #1980, R3 and R7 since 23 Dec 2026 have weight 0, and
-# they are in the cases on purpose, because they must move neither number.
+# name -> (rules, direction, confidence). R8 is given its old 0.10 here, so that the division is seen: with every weight at
+# 0 each number is 0. R2, R3 and R7 are in the cases on purpose, because at weight 0 they must move neither number.
 GOLDEN = {
     "all_live":         (dict(r2=_r(40), r3=_r(30), r7=_r(20), r8=_r(10)), 10.0, 22.2),
     "r8_missing":       (dict(r2=_r(40), r3=_r(30), r7=_r(20)), 0.0, 0.0),
@@ -32,7 +33,8 @@ GOLDEN = {
 
 
 @pytest.mark.parametrize("name", GOLDEN)
-def test_the_composite_numbers_have_not_moved(name):
+def test_the_composite_numbers_have_not_moved(name, monkeypatch):
+    monkeypatch.setitem(RULE_WEIGHTS, "rule8_sentiment", 0.10)
     rules, direction, confidence = GOLDEN[name]
     out = compute_composite_scores(**rules)
     assert out["direction_score"] == direction
@@ -50,13 +52,13 @@ def test_the_methodology_says_a_missing_rule_still_counts_against_coverage():
     assert "The denominator is fixed" in html
     assert "still count against Coverage" in html
     assert "no 0 fill." not in html
-    assert "0.10 / 0.45 = 22.2%, never 100%" in html
+    assert "Today no rule votes, so Coverage is 0% on every card." in html
 
 
 def test_the_tooltip_says_the_denominator_is_fixed():
-    tip = _conf_cell(22.2)
+    tip = _conf_cell(0.0)
     assert "÷ a fixed 0.45" in tip
-    assert "cannot pass 22%" in tip
+    assert "No rule votes now, so it is 0%" in tip
 
 
 def test_the_rules_doc_states_what_the_code_divides_by():

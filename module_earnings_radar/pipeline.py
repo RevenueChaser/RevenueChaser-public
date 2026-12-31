@@ -945,7 +945,7 @@ class EarningsPipeline:
             if rule_name in ("rule1_drivers", "rule3_financial", "rule7_accounting"):
                 # R1 is logged only (E6): it speaks in its audit row, not in the thesis. The thesis is cut at
                 # 200 characters and NRC reads "beat"/"miss" from it, so R1's text could move NRC (review S5).
-                # R3 and R7 have no vote (#2350): their text would push out R8's, the rule that has one.
+                # R3 and R7 have no vote (#2350): their text would push out what R5 and R8 read.
                 continue
             for reason in result.reasons:
                 if reason and "no " not in reason[:5] and "neutral" not in reason[:10] and "fundamentals not" not in reason:

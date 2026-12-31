@@ -407,7 +407,7 @@
     },
     {
      "r": "R8",
-     "role": "momentum 10%",
+     "role": "no vote (0%)",
      "score": 20,
      "coverage": 1.0,
      "reasons": [
@@ -442,7 +442,7 @@
    "rules": [
     {
      "r": "R8",
-     "role": "momentum 10%",
+     "role": "no vote (0%)",
      "score": -21,
      "coverage": 1.0,
      "reasons": [
@@ -522,7 +522,7 @@
    "rules": [
     {
      "r": "R8",
-     "role": "momentum 10%",
+     "role": "no vote (0%)",
      "score": 14,
      "coverage": 1.0,
      "reasons": [
@@ -577,7 +577,7 @@
     },
     {
      "r": "R8",
-     "role": "momentum 10%",
+     "role": "no vote (0%)",
      "score": 2,
      "coverage": 1.0,
      "reasons": [

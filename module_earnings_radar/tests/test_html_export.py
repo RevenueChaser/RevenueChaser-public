@@ -822,9 +822,9 @@ class TestDecisionAttribution:
         assert "direction 20%" not in content and "direction 15%" not in content   # R3, R7: logged, no vote
         assert "tag 0% (no vote)" in content
         assert "warning 0%" in content
-        assert "momentum 10%" in content
-        # Direction vote list excludes R5 but includes R8 momentum.
-        assert "Direction comes from the R8 retail-call momentum alone; R2, R3 and R7 have no vote (0%)" in content
+        assert "momentum 10%" not in content
+        assert "No rule votes now, so no card has a direction: R2, R3, R7 and R8 have no vote (0%)" in content
+        assert "R8 votes" not in content and "R8 vote" not in content
         assert "R2 · EPS surprise history" in content and "Guidance" not in content
 
     def test_drawer_chart_svg_uses_scaling_viewbox(self):
