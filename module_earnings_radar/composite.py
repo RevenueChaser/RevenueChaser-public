@@ -35,7 +35,8 @@ SHARES_DIRECTION = 18
 # 8: the expected move is 0.85 of the call plus put, UW's scale, on which the cuts were set (7 was never on main).
 # 9: R2 reads earnings_reported only, found through the CIK, so every share class has its company's series (#2276).
 # 10: R3 and R7 score the SEC statements again, recorded and shown, still no vote (#2350).
-SELECTION_VERSION = "10"
+# 11: R1 reads no estimate of another quarter than the card's (#3183); recorded and shown, no vote.
+SELECTION_VERSION = "11"
 
 # The cuts a board's freeze hashes for the ledger's model version: every cut above, by name.
 SCORING_CUTS = {

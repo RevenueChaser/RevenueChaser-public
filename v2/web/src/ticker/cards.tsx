@@ -1,14 +1,15 @@
 /** The cards of the ticker page: one per board, each with its own source, day and link, and its own words when it has
  * nothing to show. */
-import { Component, type MouseEvent, type ReactNode } from 'react';
+import { Component, useState, type MouseEvent, type ReactNode } from 'react';
 
 import type { FooterSpec } from '../board/envelope';
-import { Notice, Panel } from '../components';
+import { Notice, Panel, SegmentedControl } from '../components';
+import { plainDays } from '../format/format';
 import { goTo, tickerHref } from '../components/boards';
 import { PairList } from '../components/panel';
 import type { Answer as Financials } from '../financials/data';
 import { linkOf, metaLine, stateOf, timeOf, dayOf, type Card as CallCard, type Stored } from '../news/data';
-import { boardHref, drawnOf, ratingsOf, valuationOf, type Analysts, type Answer, type Board, type Drawn, type Line } from './data';
+import { boardHref, drawnOf, insidersOf, ratingsOf, valuationOf, type Analysts, type Answer, type Board, type Drawn, type Insiders, type Line } from './data';
 
 /** A link into this app: a plain press stays in the page, a middle press opens a tab. */
 export function Go({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
@@ -33,6 +34,7 @@ const ABOUT: Record<string, string> = {
   module_sec_13f: 'What the 13F filers hold, in the newest quarter that is not still arriving.',
   module_leaps: 'The far-dated option contracts of the newest session.',
   analysts: 'How many analysts rate the company a buy, a hold or a sell, in the newest month stored.',
+  insiders: "The officers', directors' and 10% owners' own trades in the company's shares, from their Form 4 filings.",
   module_watchlists: 'Your lists that hold the company.',
   module_financials: 'What a share is worth by each model, computed when this page opens, as on the Financials board.',
 };
@@ -80,7 +82,7 @@ function Said({ lines, notes, scope }: Drawn) {
     <>
       {scope !== undefined && <p className="rc-tk-scope">{scope}</p>}
       <Lines lines={lines} />
-      {notes.map((note) => <p key={note} className="rc-tk-quiet">{note}</p>)}
+      {notes.map((note) => <p key={note} className="rc-tk-quiet">{plainDays(note).replace(/ · text: ok$/, '')}</p>)}
     </>
   );
 }
@@ -107,6 +109,51 @@ export function AnalystCard({ a, nowMs }: { a: Exclude<Answer['analysts'], null>
   return (
     <CardShell board="analysts" name="Analyst ratings" footer={{ source: d?.source ?? 'Finnhub, analyst rating counts', asof: d?.as_of ?? null, nowMs, build: 'live read' }}>
       {d === null ? <Notice tone="neg">{a.words}</Notice> : <Said {...ratingsOf(d)} />}
+    </CardShell>
+  );
+}
+
+const TRADES_FIRST = 8;
+const SIDED = 'Buys and sales';
+/** The insiders' own trades; a company without any is one line at the foot of the page. */
+export function InsiderCard({ d, nowMs }: { d: Exclude<Answer['insiders'], null>; nowMs: number }) {
+  const [kind, setKind] = useState(SIDED);
+  const [whole, setWhole] = useState(false);
+  if (d.state === 'absent') return null;
+  const got = d.state === 'data' ? (d as Insiders) : null;
+  const drawn = got === null ? null : insidersOf(got, nowMs);
+  const rows = drawn?.rows.filter((r) => kind !== SIDED || r.side !== null) ?? [];
+  return (
+    <CardShell board="insiders" name="Insider trades" footer={{ source: got?.source ?? 'SEC Form 4', asof: got?.as_of ?? null, nowMs, build: 'live read' }}>
+      {drawn === null ? <Notice tone="neg">{d.words}</Notice> : (
+        <>
+          <div className="rc-tk-trades-bar">
+            <SegmentedControl label="Trades shown" options={[SIDED, 'All']} selected={kind} onSelect={setKind} />
+            <p className="rc-tk-scope">{drawn.scope}</p>
+          </div>
+          {rows.length === 0 ? <p className="rc-tk-quiet">No buy or sale on the open market. All shows the other trades.</p> : (
+            <table className="rc-tk-trades" aria-label="Insider trades">
+              <thead>
+                <tr><th scope="col">Date</th><th scope="col">Insider</th><th scope="col">Trade</th><th scope="col">Shares</th><th scope="col">Price</th><th scope="col">Value</th></tr>
+              </thead>
+              <tbody>
+                {rows.slice(0, whole ? undefined : TRADES_FIRST).map((r, i) => (
+                  <tr key={i}>
+                    <td>{r.day}</td>
+                    <th scope="row">{r.who}<small>{r.role}</small></th>
+                    <td><span data-tone={r.side === 'buy' ? 'pos' : r.side === 'sale' ? 'neg' : undefined}>{r.trade}</span>{r.notes !== '' && <small>{r.notes}</small>}</td>
+                    <td>{r.shares}</td>
+                    <td>{r.price}</td>
+                    <td>{r.value}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {rows.length > TRADES_FIRST && <button type="button" className="rc-button" onClick={() => setWhole(!whole)}>{whole ? `Show the newest ${TRADES_FIRST}` : `Show all ${rows.length}`}</button>}
+          <p className="rc-tk-quiet">Shares and prices as filed, before any later split. The price is the average of the day.</p>
+        </>
+      )}
     </CardShell>
   );
 }

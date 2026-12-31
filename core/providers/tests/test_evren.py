@@ -116,6 +116,14 @@ def test_a_capacity_503_is_waited_out_and_retried(monkeypatch):
     assert len(c.posts) == 2 and waits == [evren.CAPACITY_WAIT_MIN_S]      # a past resets_at waits the floor
 
 
+def test_a_caller_may_wait_a_full_model_out_in_its_own_way(monkeypatch):
+    slept, waits = [], []
+    monkeypatch.setattr(evren, "_sleep", slept.append)
+    c = _Client(_capacity(), _over_limit("fair_share_limit_exceeded"), _ok())
+    assert evren.complete("s", "u", client=c, use_cache=False, wait=waits.append)
+    assert waits == [evren.CAPACITY_WAIT_MIN_S, 7.0] and slept == []
+
+
 def test_a_fair_share_429_with_a_reset_time_is_waited_out_not_retried_at_once(monkeypatch):
     waits = []
     monkeypatch.setattr(evren, "_sleep", waits.append)

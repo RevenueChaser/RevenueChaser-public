@@ -29,7 +29,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -56,7 +55,10 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.revenuechaser.v2.repo.heldRow
 import com.revenuechaser.v2.repo.liveChgp
+import com.revenuechaser.v2.repo.sessionDay
+import com.revenuechaser.v2.repo.FIRST_LIST
 import com.revenuechaser.v2.repo.Feed
 import com.revenuechaser.v2.repo.Payload
 import com.revenuechaser.v2.repo.QuoteHub
@@ -431,7 +433,7 @@ fun WatchListScreen(
                                                                 refusal = null
                                                                 onDeleteList(p.listId) { r ->
                                                                     busy = false
-                                                                    r.onSuccess { onChoose("first"); onRefreshLists() }
+                                                                    r.onSuccess { onChoose(FIRST_LIST); onRefreshLists() }
                                                                     r.onFailure { refusal = it.message ?: "refused" }
                                                                 }
                                                             }
@@ -530,6 +532,7 @@ fun WatchListScreen(
                                 payload = p,
                                 columns = cols,
                                 tab = activeTab,
+                                today = sessionDay(feed, nowMs),
                                 values = tabValues ?: emptyMap(),
                                 sort = sort,
                                 expanded = expanded,
@@ -597,7 +600,7 @@ fun WatchListScreen(
     if (pickerOpen && p != null) {
         ModalBottomSheet(onDismissRequest = { pickerOpen = false }, containerColor = c.card) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
-                Text("Watch lists", color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                RcTitle("Watch lists")
                 val own = p.lists.filter { !it.job && !it.isFed() }
                 val jobs = p.lists.filter { it.job || it.fed.isNotEmpty() }
                 own.forEach { l ->
@@ -605,7 +608,7 @@ fun WatchListScreen(
                 }
                 if (jobs.isNotEmpty()) {
                     Text(
-                        "LISTS THE JOBS READ", color = c.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                        "Lists the jobs read", color = c.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
                     )
                     jobs.forEach { l ->
@@ -661,6 +664,7 @@ private fun SectionCard(
     payload: Payload,
     columns: List<V1Col>,
     tab: String,
+    today: String?,
     values: Map<String, JsonObject>,
     sort: Sort?,
     expanded: String?,
@@ -681,8 +685,7 @@ private fun SectionCard(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.card).padding(12.dp),
     ) {
         Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(sec.name.ifEmpty { "Unsorted" }, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            RcTitle(sec.name.ifEmpty { "Unsorted" }, Modifier.weight(1f), maxLines = 1)
             Text(sec.rows.size.toString(), color = c.muted, fontSize = 11.sp, style = Tabular)
             if (!payload.isJob) {
                 Spacer(Modifier.width(4.dp))
@@ -724,7 +727,7 @@ private fun SectionCard(
             Text("No symbols", color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 4.dp))
         }
         // By the figures at the press: the rows do not jump while the quotes move.
-        remember(sec.rows, sort, values) { watchSorted(sec.rows, sort, values, QuoteHub.feed.value, QuoteHub::currentQuote) }.forEachIndexed { i, row ->
+        remember(sec.rows, sort, values) { watchSorted(sec.rows, sort, values, QuoteHub.feed.value, today, QuoteHub::currentQuote) }.forEachIndexed { i, row ->
             val sym = row.str("t") ?: ""
             val rowKey = "${sec.id}:${row.str("sym") ?: sym}"
             if (i > 0) HorizontalDivider(color = c.border)
@@ -733,6 +736,7 @@ private fun SectionCard(
                     row = row,
                     columns = columns,
                     tab = tab,
+                    today = today,
                     values = values,
                     payload = payload,
                     sections = sections,
@@ -757,6 +761,7 @@ private fun WatchRow(
     row: JsonObject,
     columns: List<V1Col>,
     tab: String,
+    today: String?,
     values: Map<String, JsonObject>,
     payload: Payload,
     sections: List<Section>,
@@ -807,9 +812,9 @@ private fun WatchRow(
                         color = c.bright, fontSize = 12.5.sp, lineHeight = 15.sp, style = Tabular, maxLines = 1,
                     )
                     // The web's price tab has Last and Chg% (no 1W column on this board): the change sits under the price.
-                    val d1 = liveChgp(merged, quote, feed)?.let(::JsonPrimitive)
+                    val d1 = liveChgp(merged, quote, feed, today)?.let(::JsonPrimitive)
                     Text(
-                        cellText("pct", d1),
+                        if (heldRow(merged, feed, today)) heldMark(merged, quote, feed) else cellText("pct", d1),
                         color = when (toneOf("pct", d1)) { 1 -> c.pos; -1 -> c.neg; else -> c.muted },
                         fontSize = 11.sp, lineHeight = 13.sp, style = Tabular, maxLines = 1,
                     )

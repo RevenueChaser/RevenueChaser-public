@@ -42,6 +42,7 @@ def test_anything_else_is_refused_not_guessed(token):
     ("%4,125", "pct", "4.125%"),          # never fewer decimals than printed: nothing is rounded
     ("%1,75'e", "pct", "1.75%"),
     ("1.234,5", "usd_bn", "$1,234.50B"),
+    ("1,4", "usd_tn", "$1.40T"),
     ("−450", "usd_mn", "−$450M"),  # the sign stands before the dollar
     ("215", "thousand", "215K"),
     ("4.512", "index", "4,512"),

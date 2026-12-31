@@ -378,6 +378,11 @@ def fetch_corpus(tickers: list[str] | None = None, no_fetch: bool = False,
 
 #: The ``source`` of a ``customer_share`` row from Compustat; the annual report's own rows say ``sec/filings``.
 _COMPUSTAT = "wrds/segments"
+#: ``(filer, ticker)`` where the customer's name means another company than the listed one (#3198): the Petco that charters
+#: TEN's tankers is not the pet shop. Compustat's row goes; the filing's own name for the customer stays, without a ticker.
+#: ``(filer, US_GOVERNMENT)`` where Compustat's government row is every government the filing speaks of (#3359): CLNE's 23% is
+#: of "various government bodies", INLX's 35.76% is the Software segment's "government contracts, including K-12 education".
+_NOT_THE_CUSTOMER = frozenset({("TEN", "WOOF"), ("CLNE", aliases.US_GOVERNMENT), ("INLX", aliases.US_GOVERNMENT)})
 
 
 def _compustat_text(label: str, pct: float, period) -> str:
@@ -416,7 +421,8 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
             continue
         hit = aliases.resolve(c.get("customer") or "", names)
         pct, compustat = round(float(c["share"]) * 100, 2), c.get("source") == _COMPUSTAT
-        if hit is None or pct <= 0 or aliases.issuer(hit["ticker"]) == me or hit["ticker"] in out:
+        if hit is None or pct <= 0 or aliases.issuer(hit["ticker"]) == me or hit["ticker"] in out or (
+                compustat and (ticker, hit["ticker"]) in _NOT_THE_CUSTOMER):
             continue        # a share of nothing would take the place of a stated one (#2637)
         age = _age(c.get("period_end"), filed)
         out[hit["ticker"]] = {
@@ -512,6 +518,8 @@ def filing_edges(ticker: str, text: str, filed: str = "", customers: list[dict] 
     reads it here.
     """
     government = _government_edge(customers or [], filed, form)
+    if government and _compustat_government(government) and (ticker, aliases.US_GOVERNMENT) in _NOT_THE_CUSTOMER:
+        government = None
     return [{"src": ticker, "dst_name": c["dst_name"], "dst_ticker": c["dst_ticker"],
              "relation": c["relation"], "snippet": c["snippet"], "filed": c["filed"],
              "share_pct": c.get("share_pct"), "source": c.get("source") or "xbrl",
@@ -601,6 +609,8 @@ def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | Non
             p = {"name": p} if isinstance(p, str) else (p if isinstance(p, dict) else {})
             name = str(p.get("name") or "").strip()
             hit = aliases.resolve(name, names) if name else None
+            if hit and (ticker, hit["ticker"]) in _NOT_THE_CUSTOMER:
+                hit = None
             if not name or (hit and aliases.issuer(hit["ticker"]) == me):
                 continue
             # Upstream builds suppliers without a share; a supplier share can never be printed as "sales" (#2261 M3-w).
@@ -647,26 +657,25 @@ def _compustat_government(edge: dict) -> bool:
 
 
 def _yields(edge: dict) -> bool:
-    """Compustat's US-government row: a share the profile states wins over it (#1863). So does a company row that lost
-    its share to its age (#2995). A Compustat company row with a share does not yield: read against the filings' quotes,
-    the profile's differing share was often a segment's, an older year's or not in the quote (17 of the 20 largest gaps,
-    23 Dec 2026, #2637)."""
-    return _compustat_government(edge) or (
-        edge.get("source") in ("compustat", "xbrl") and edge.get("relation") == "customer"
-        and edge.get("share_pct") is None)
+    """A Compustat row: a share the profile states wins over it. The profile holds only shares that the filing's sentence
+    and a second source give alike (``_with_shares``, #2928), and Compustat often has one customer in several rows, one per
+    business line (AMT to AT&T 9.92 % beside 7.08 %, 17 % in the filing; #3304). So does a customer row that lost its share
+    to its age (#2995)."""
+    return edge.get("source") == "compustat" or (
+        edge.get("source") == "xbrl" and edge.get("relation") == "customer" and edge.get("share_pct") is None)
 
 
 def merge_profile(regex_edges: list[dict], prof_edges: list[dict]) -> list[dict]:
     """One filer's edges, one row per (counterparty, relation) (#725): for a pair both sources state, the filing's
-    XBRL row, which the filer tagged, or Compustat's company row; for any other pair, the edge
-    of whichever source states it (plan v31 step 1(b)). No share is copied from one row to another: a row's share is the one its own source stated, so a served share
+    XBRL row, which the filer tagged; for any other pair, the edge of whichever source states it (plan v31 step 1(b)).
+    No share is copied from one row to another: a row's share is the one its own source stated, so a served share
     always has the quote or the tagged line it came from.
 
     A display-only ``other`` edge (written by the keyword scan until #748; stored rows may still hold some) is the
     one exception to the per-relation key: it states no relation at all, so a profile that names that company in
     *any* relation already says more, and the ``other`` row would only double the company on the board.
 
-    Compustat's government edge (``_yields``) removes no profile edge; ``_one_per_pair`` chooses.
+    A Compustat edge (``_yields``) removes no profile edge; ``_one_per_pair`` chooses.
     """
     if not prof_edges:
         return regex_edges
@@ -748,20 +757,42 @@ def _pair_rank(e: dict) -> tuple:
     # Only a customer's share is stated (#2261 M3-w); a supplier row stored before it may still carry one.
     has_share = (e.get("relation") == "customer" and isinstance(share, (int, float)) and not isinstance(share, bool)
                  and math.isfinite(share))
-    return (e.get("source") in ("xbrl", "compustat") and not _yields(e), has_share, not _yields(e),
+    return (e.get("source") == "xbrl" and not _yields(e), has_share, not _yields(e),
             share if has_share else 0.0, bool(e.get("snippet")))
+
+
+def _one_share(said: dict, listed: dict) -> bool:
+    """Whether a customer the profile names without a ticker is the listed one that the filing's tag or Compustat gives the
+    same share (#3359): the name is its ticker, or the longer of the two names begins with the whole shorter one, blanks and
+    plurals aside ("Pepsi" and Pepsico Inc, "Wal-Mart Stores" and Walmart). A shared word is no proof ("General Atomics" and
+    General Dynamics), nor is one figure (UE: The TJX Companies and The Home Depot, 5.6% each)."""
+    from revenuechaser.rcdata.customer_shares import NEAR
+    if (said.get("source") != "profile" or listed.get("source") not in ("xbrl", "compustat") or not said.get("share_pct")
+            or not listed.get("share_pct") or abs(said["share_pct"] - listed["share_pct"]) > NEAR * 100):
+        return False
+    name = said.get("dst_name") or ""
+    words = [[w.removesuffix("S") for w in aliases.strict(n).split()] for n in (name, listed.get("dst_name") or "")]
+    short, full = sorted(words, key=lambda w: len("".join(w)))
+    one = "".join(short)
+    return name == listed.get("dst_ticker") or (
+        len(one) >= 3 and "KGAA" not in full        # Merck KGaA is not Merck, and Intelsat not Intel
+        and one in {x for i in range(len(full)) for x in ("".join(full[:i + 1]), "".join(full[:i + 1]).removesuffix("CO"))})
 
 
 def _one_per_pair(edges: list[dict]) -> list[dict]:
     """One edge per ``(src, counterparty, relation)`` (#2371): two spellings of one company ("Apple", "Apple Inc.")
     in one relation are one row. The winner is kept whole, never pieced from two rows: the filer's tagged XBRL line
-    or Compustat's company row first (``merge_profile``'s rule, #725), then a stated customer share, the filing's own
-    before Compustat's government row (#1863) and the bigger first (what the board ranks by), then a quote (the
-    evidence), then the first one seen.
+    first (``merge_profile``'s rule, #725), then a stated customer share, the filing's own before Compustat's (#1863,
+    #3304) and the bigger first (what the board ranks by), then a quote (the evidence), then the first one seen.
 
-    A resolved and an unresolved name share a pair in one case only (#2999): the unresolved one is the short form of
-    exactly one resolved party of the same filer and relation, word for word ("Takeda" beside Takeda Pharmaceutical,
-    "Lilly" beside Eli Lilly). "Merck KGaA" beside Merck (MRK) is longer, so it stays a company of its own."""
+    A resolved and an unresolved name share a pair in two cases only: the unresolved one is the short form of exactly one
+    resolved party of the same filer and relation, word for word ("Takeda" beside Takeda Pharmaceutical, "Lilly" beside
+    Eli Lilly; #2999), or a customer of the same share in another spelling (``_one_share``). "Merck KGaA" beside Merck
+    (MRK) is longer, so it stays a company of its own.
+
+    Two unresolved names are one row when the longer one, and only one such, adds nothing but generic name words at its
+    end ("STEMCELL" beside "STEMCELL Technologies", #3198). A word in front makes another party ("International managed
+    care" beside "Managed care"), and a label ("Customer A") says nothing about who it is."""
     best: dict[tuple, dict] = {}
     for e in edges:
         k = (e.get("src"), _counterparty(e), e.get("relation"))
@@ -771,14 +802,29 @@ def _one_per_pair(edges: list[dict]) -> list[dict]:
     for k, e in best.items():
         if e.get("dst_ticker"):
             named.setdefault((k[0], k[2]), []).append(k)
+    alike = [(k, n) for k, e in best.items() if not e.get("dst_ticker") for n in named.get((k[0], k[2]), ())
+             if _one_share(e, best[n])]
+    alike = {(k, n) for k, n in alike if sum(k == j or n == m for j, m in alike) == 1}      # two that could be it decide nothing
+    listed = {n: aliases.strict(best[n].get("dst_name") or "") for rows in named.values() for n in rows}    # before any row moves
     for k, e in list(best.items()):
         short = "" if e.get("dst_ticker") else aliases.strict(e.get("dst_name") or "")
         full = [n for n in named.get((k[0], k[2]), ()) if short and
-                f" {short} " in f" {aliases.strict(best[n].get('dst_name') or '')} "]
+                (f" {short} " in f" {listed[n]} " or (k, n) in alike)]
         if len(full) == 1:
             if _pair_rank(e) > _pair_rank(best[full[0]]):
                 best[full[0]] = {**e, "dst_ticker": best[full[0]]["dst_ticker"]}
             del best[k]
+    longer: dict[tuple, list[tuple]] = {}
+    for k, e in best.items():
+        name = e.get("dst_name") or ""
+        if not e.get("dst_ticker") and aliases.strict(name).startswith(aliases.normalize(name) + " "):
+            longer.setdefault((k[0], k[2], aliases.normalize(name)), []).append(k)
+    for k, e in list(best.items()):
+        name = e.get("dst_name") or ""
+        short = "" if e.get("dst_ticker") or aliases.unnamed(name) else aliases.strict(name)
+        full = longer.get((k[0], k[2], short), []) if short else []
+        if len(full) == 1:
+            del best[full[0] if _pair_rank(e) > _pair_rank(best[full[0]]) else k]
     return list(best.values())
 
 
@@ -848,12 +894,12 @@ def build_edges(info: dict | None = None) -> list[dict]:
         # A stored profile row of the US government stays when its filer has no profile in this run, so Compustat's row is left
         # out beside it (#1863), also beside one an earlier run emptied (#2928). It takes the row's place only where the
         # share goes anyway (``unconfirmed``) and the two agree (``_agreed_government``). A company row that lost its share
-        # to its age (#2995) takes no stored profile row's place at all.
+        # to its age (#2995) takes no stored profile row's place at all, and Compustat's not that of one that keeps its share.
         stored: dict[str, list[dict]] = {}
-        linked: set[tuple] = set()
+        linked: dict[tuple, float | None] = {}      # the share each of these links keeps
         for r in rawstore.get_all("chain_mentions"):
             if r["src"] in no_profile and r.get("source") == "profile":
-                linked.add((r["src"], _counterparty(r), r["relation"]))
+                linked[r["src"], _counterparty(r), r["relation"]] = None if r["src"] in unconfirmed else r.get("share_pct")
             if (r["src"] in no_profile and r.get("source") == "profile" and r["relation"] == "customer"
                     and not r.get("dst_ticker") and aliases.us_government(r.get("dst_name"), forms[r["src"]])):
                 stored.setdefault(r["src"], []).append(r)
@@ -861,7 +907,8 @@ def build_edges(info: dict | None = None) -> list[dict]:
             e["src"] in unconfirmed and r.get("share_pct") is not None and _counterparty(r) == _counterparty(e)
             and abs(e["share_pct"] - r["share_pct"]) <= _GOVERNMENT_NEAR for r in stored.get(e["src"], []))]
         edges = [e for e in edges if _compustat_government(e) or not _yields(e)
-                 or (e["src"], _counterparty(e), e["relation"]) not in linked]
+                 or (k := (e["src"], _counterparty(e), e["relation"])) not in linked
+                 or (e.get("share_pct") is not None and linked[k] is None)]
     if info is not None:
         info.update(filings=n_filings, kept=not edges, retired=0, unnamed=unnamed, no_profile=0)
     if not edges:

@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -63,12 +64,27 @@ class CompanyPrice(o: JsonObject) {
     private val days = o.obj("closes")?.texts("days").orEmpty()
     private val closes = o.obj("closes")?.arr("values").orEmpty().map(::numOf)
 
-    /** The closes of one range: the line starts at the close its return tile is measured from. */
-    fun chart(range: String): F13Panel {
+    /** The closes of one range: the line starts at the close its return tile is measured from. An insider's buy or sale stands
+     * on the close of its day (of the session before it, on a day without one); the legend says what the newest one, or the
+     * pressed day's, was worth. */
+    fun chart(range: String, trades: List<InsiderTrade> = emptyList()): F13Panel {
         val n = COMPANY_RANGES.getValue(range)
         val shown = closes.takeLast(n + 1)
         val said = if (closes.size <= n) "all ${shown.size} sessions there are" else "the last ${shown.size} sessions"
-        return F13Panel("Daily closes", "Close", bars = false, days.takeLast(n + 1), shown, null, 2, "The stored daily closes, on today's share basis: $said.")
+        val labels = days.takeLast(n + 1)
+        val sided = trades.filter { it.side.isNotEmpty() }
+        val at = sided.filter { it.day <= labels.last() }.groupBy { t -> t.side to labels.indexOfLast { it <= t.day } }
+        // Both kinds or neither, whatever the range shows of them: the line keeps its colour when the range changes.
+        val marks = if (sided.isEmpty()) emptyList() else MARKS
+        return F13Panel(
+            "Daily closes", "Close", bars = false, labels, shown, null, 2,
+            "The stored daily closes, on today's share basis: $said.${if (sided.isEmpty()) "" else " ▲ ▼ mark the days insiders bought or sold on the open market in the last 12 months."}",
+            more = marks.map { (side, name) -> name to shown.mapIndexed { i, v -> v.takeIf { side to i in at } } },
+            wedges = marks.associate { (side, name) -> name to (side == "buy") },
+            words = marks.associate { (side, name) ->
+                name to labels.indices.map { i -> at[side to i]?.let { day -> day.mapNotNull { it.value }.takeIf { it.isNotEmpty() }?.let { fmtCompact(it.sum(), "$") } ?: "no usable price" } ?: DASH }
+            },
+        )
     }
 }
 
@@ -122,6 +138,35 @@ class CompanyRatings(o: JsonObject) {
     }
 }
 
+/** The sales first: the third colour of the ramp is the green one. */
+private val MARKS = listOf("sale" to "Insider sale ▼", "buy" to "Insider buy ▲")
+
+/** One insider's trades of one kind on one day; [side] is "buy" or "sale" on the open market, else "". */
+class InsiderTrade(o: JsonObject, nowMs: Long) {
+    val side = o.str("side") ?: ""
+    val day = o.str("day") ?: ""
+    val value = o.num("value")
+    val date = asofText(day, nowMs)
+    val who = (o.str("name") ?: "") + ((o.num("others")?.toInt() ?: 0).let { if (it == 0) "" else " and $it more" })
+    val role = o.str("role") ?: ""
+    val trade = o.str("trade") ?: ""
+    val notes = o.texts("notes").joinToString(" · ")
+    val shares = o.num("shares")?.let { fixed(it, 0, grouped = true) } ?: DASH
+    val price = o.num("price")?.let { priceText(it, "$", null) } ?: DASH
+    val worth = fmtCompact(value, "$")
+}
+class CompanyInsiders(private val o: JsonObject) {
+    val state = o.str("state") ?: "unread"
+    val words = o.str("words") ?: ""
+    val asof = o.str("as_of")
+    /** Newest first; the days are said as of [nowMs]. */
+    fun trades(nowMs: Long) = o.objects("rows").map { InsiderTrade(it, nowMs) }
+}
+fun insiderScope(trades: List<InsiderTrade>): String {
+    fun count(side: String, word: String) = coPlural(trades.count { it.side == side }, word)
+    return "Last 12 months: ${count("buy", "buy")} and ${count("sale", "sale")} on the open market, ${count("", "other trade")}"
+}
+
 /** What the page draws or links itself, and what is no board; every other board without a card is named at the foot, as on the web. */
 private val OWN = setOf(NEWS_BOARD, FIN_BOARD, OIPD_BOARD, "module_watchlists", "live", ALERTS_SCREEN, "module_settings")
 fun companyless(d: CompanyAnswer) = DESTS.flatMap { (it as? Dest.Group)?.boards ?: listOf((it as Dest.Single).board) }
@@ -142,12 +187,13 @@ class CompanyAnswer(o: JsonObject) {
     /** Why there is no price, and whether that is a failure. */
     val noPrice = if (price != null) null else o.obj("price")?.let { (it.str("words") ?: "") to (it.str("state") == "unread") }
     val ratings = o.obj("analysts")?.let(::CompanyRatings)
+    val insiders = o.obj("insiders")?.let(::CompanyInsiders)
     val cards = o.objects("cards").map(::CompanyCard)
     val shown = cards.filter { it.state != "absent" }
     val absent = cards.filter { it.state == "absent" }
     val holding = cards.count { it.state == "data" }
     /** The day the company reports, from its Earnings Radar card. */
-    val reports = cards.firstOrNull { it.board == EARN_BOARD }?.slice?.obj("name")?.obj("cells")?.obj("datetime")?.str("t")
+    val reports = cards.firstOrNull { it.board == EARN_BOARD }?.slice?.takeIf { it.obj("name") != null }?.let(::plainOne)?.objects("rows")?.firstOrNull()?.obj("cells")?.obj("datetime")?.str("t")
 }
 
 // ── the cards ──
@@ -160,12 +206,18 @@ private val TONES = setOf("pos", "neg", "amber", "sky")
 private fun toned(tone: String) = tone.takeIf { it in TONES } ?: ""
 private fun orDash(text: String) = text.ifEmpty { DASH }
 
+/** The one company of the slice in the board's own plain words, as its page's only section. */
+private fun plainOne(s: JsonObject): JsonObject {
+    val section = JsonObject(mapOf("title" to JsonPrimitive(s.str("section") ?: ""), "rows" to JsonArray(listOf(s.obj("name")!!))))
+    return plainPage(JsonObject(mapOf("sections" to JsonArray(listOf(section))))).objects("sections").first()
+}
 private fun earnings(s: JsonObject): CompanyDrawn {
-    val name = ErName(s.obj("name")!!, null)
+    val told = plainOne(s)
+    val name = ErName(told.objects("rows").first(), null)
     fun cell(id: String, label: String) = name.cells[id]?.let { CompanyLine(label, it.text) }
     return CompanyDrawn(
         listOfNotNull(cell("datetime", "Reports")) + name.card.tiles.map { CompanyLine(it.label, it.value, toned(it.tone)) } + listOfNotNull(cell("expMove", "Expected move")),
-        s.str("section"),
+        told.str("title"),
     )
 }
 
@@ -217,10 +269,10 @@ private fun related(s: JsonObject, ticker: String): CompanyDrawn {
 private fun screened(columns: List<JsonElement>, list: String, row: JsonObject, kit: ScreenKit, nowMs: Long): List<CompanyLine> {
     // `rowsFor` keeps the first column, the name, out of the lines.
     val all = listOf(ScreenColumn("ticker", "Ticker", "text", null, "", null)) + columns.mapNotNull { (it as? JsonObject)?.let { o -> parseColumn(o, kit) } }
-    return rowsFor(all, JsonObject(mapOf(list to JsonArray(listOf(row)))), list, nowMs, kit).single().lines.map { l ->
+    return rowsFor(all, JsonObject(mapOf(list to JsonArray(listOf(row)))), list, nowMs, kit).single().lines.zip(all.drop(1)) { l, column ->
         val gate = kit.gateColumns[l.key]?.takeIf { kit === FUND_KIT }
-        if (gate == null) CompanyLine(l.label, orDash(l.value))
-        else CompanyLine(RULE_LABEL[gate] ?: l.label, orDash(l.value), when (kit.gateState(row, gate)) { "pass" -> "pos"; "fail" -> "neg"; else -> "amber" })
+        if (gate == null) CompanyLine(column.short, orDash(l.value))   // the layout's own label, as the web's page
+        else CompanyLine(RULE_LABEL[gate] ?: column.short, orDash(l.value), when (kit.gateState(row, gate)) { "pass" -> "pos"; "fail" -> "neg"; else -> "amber" })
     }
 }
 private fun JsonObject.columns(key: String, but: Collection<String>) = arr(key).filter { (it as? JsonObject)?.str("key") !in but }

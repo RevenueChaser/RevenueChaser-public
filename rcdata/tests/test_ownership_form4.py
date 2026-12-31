@@ -114,6 +114,27 @@ def test_the_read_api_gives_a_tickers_transactions_with_provenance(feed):
     assert read.insider_transactions(["AAPL"]) == []                     # its one filing did not parse
 
 
+def test_a_company_is_read_by_any_of_its_share_classes_and_where_no_ticker_was_named(feed):
+    """#3259: GOOG's filings are all under GOOGL, and one whose symbol box says "HEI, HEI.A" is under no ticker."""
+    _run()
+    assert read.insider_transactions(["BF-A"]) == []
+    for unnamed in (False, True):
+        if unnamed:
+            con = duckdb.connect(str(serving.live_path("ownership")))
+            con.execute("UPDATE insider_transactions SET ticker = NULL WHERE issuer_cik = '14693'")
+            con.close()
+        assert [[(r["accession"], r["parse_status"]) for r in read.company_insider_transactions(t)] for t in ("bf-a", "BF-B")] == [
+            [("0007654321-26-000002", "ok")]] * 2
+    assert read.company_insider_transactions("BF-A", start=date(2026, 10, 28)) == []       # filed 27 Oct
+    assert {r["issuer_cik"] for r in read.insider_transactions_filed(date(2026, 10, 27))} == {"789019", "14693", "1326380"}
+    assert {r["ticker"] for r in read.insider_transactions_filed(date(2026, 10, 27), ["14693"])} == {None}
+    traded = [read._day(r["transaction_date"]) for r in read.insider_transactions_filed(date(2026, 10, 27), ["14693"])]
+    assert len(read.insider_transactions_filed(date(2026, 10, 27), ["14693"], traded)) == 1
+    assert read.insider_transactions_filed(date(2026, 10, 27), ["14693"], [date(2020, 1, 1)]) == []
+    assert read.insider_transactions_filed(date(2026, 10, 27), []) == read.insider_transactions_filed(date(2026, 10, 28)) == []
+    assert read.company_insider_transactions("AAPL") == [] and read.company_insider_transactions("ZZZ") == []
+
+
 Q3, Q4 = "2026q3_form345.zip", "2026q4_form345.zip"
 SET_HREFS = [f"/files/datastandardsinnovation/data/insider-transactions-data-sets/{Q4}",
              f"/files/structureddata/data/insider-transactions-data-sets/{Q3}",

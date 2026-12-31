@@ -12,7 +12,7 @@ One row per **provider, model and New York day** in `provider_spend_daily` (`rcd
 
 | column | meaning |
 | --- | --- |
-| `calls` | paid answers that reached the caller |
+| `calls` | paid replies that were billed: every answer, and a reply without one whose tokens the gate reported (cut in its thinking) |
 | `tokens_in` / `tokens_out` | the tokens the gate reported for them |
 | `usd_micros` | what they cost, in millionths of a USD |
 
@@ -30,14 +30,16 @@ whatever the price is, so a day can be re-costed from its own rows once a price 
 `core/llm_prices.py` is the only place that says, and it has two sources, in this order:
 
 1. **A published per-token price**, when the box is told one: `RC_LLM_PRICES` as JSON,
-   `{"<model>": [usd per million input tokens, usd per million output tokens]}`. `PER_MTOK` holds one published
-   price, Claude Sonnet 5.5 (`claude-sonnet-5-5-high-a`, 2 / 10 USD per million tokens). The other names are our
-   LiteLLM gate's aliases (`deepseek-v4-flash`), so they have no per-token price there and use the measured figure.
+   `{"<model>": [usd per million input tokens, usd per million output tokens]}`. `PER_MTOK` holds the published
+   prices known in the code: Claude Sonnet 5.5 (`claude-sonnet-5-5-high-a`, 2 / 10 USD per million tokens) and DeepSeek
+   Flash (`deepseek-v4-flash` and its `-think` / `-nothink` names, 0.15 / 0.60 USD off-peak; twice that is booked for a
+   call made in the peak hours under avo's override).
 2. **The measured cost of a call**: `MEASURED_USD_PER_CALL`, `0.0018` USD for `deepseek-v4-flash`, from the
-   10 Nov 2026 pilot (400 names, 668 calls, about 1 USD). `module_relatedness/config.EST_USD_PER_CALL` reads this
-   same number, so the board's per-run ceiling and the day's ledger cannot drift apart.
+   10 Nov 2026 pilot (400 names, 668 calls, about 1 USD), for an answer that reports no tokens. `module_relatedness/config.EST_USD_PER_CALL` reads this
+   same number for the board's per-run ceiling, which is an estimate; the day's ledger books the tokens above.
 
-**So the ledger's USD is a measured estimate until a per-token price is set, and never the provider's invoice.**
+**So the ledger's USD is the published price times the reported tokens, and never the provider's invoice** (an input token
+DeepSeek had in its cache costs less than is counted).
 `llm_prices.unit(model)` says which of the two a figure came from, and it travels with the number to the page and
 into the refusal message. A paid model with no figure at all would spend money the cap could never see, so
 `core/tests/test_llm_prices.py` fails one.

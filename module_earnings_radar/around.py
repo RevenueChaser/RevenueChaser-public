@@ -20,7 +20,7 @@ from revenuechaser.core.gics_map import canonical_sector
 from revenuechaser.core.reaction_anchor import timing_kind
 from revenuechaser.rcdata import read
 
-from . import shown
+from . import results, shown
 from .stored_inputs import _as_date
 
 logger = logging.getLogger(__name__)
@@ -208,7 +208,7 @@ def answer(ticker: str, card: dict | None, today: date | None = None) -> dict:
     has none. A read that fails raises, so a half answer is never kept."""
     today = today or calendar.today_ny()
     cik = next((str(r["cik"]) for r in read.fundamental_companies([ticker]) if r.get("cik")), None)
-    rows = shown.past_reports(read.earnings_reported(cik) if cik else [], [], today)[:max(WINDOWS)]
+    rows = shown.past_reports(results.believable(read.earnings_reported(cik)) if cik else [], [], today)[:max(WINDOWS)]
     # from the oldest report on: eight of a company that reports twice a year take four years, of the others two
     oldest = min(date.fromisoformat(day) for day in (today.isoformat(), *(r["report_date"] for r in rows), *([card["day"]] if card else [])))
     start = oldest - _LEAD

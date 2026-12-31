@@ -36,7 +36,7 @@ const presses = () => calls.filter((c) => c.body !== null);
 const fill = (ticker: string, price: string) => {
   fireEvent.change(screen.getByRole('combobox', { name: 'Ticker' }), { target: { value: ticker } });
   fireEvent.change(screen.getByRole('textbox', { name: 'Price' }), { target: { value: price } });
-  fireEvent.click(within(screen.getByRole('form', { name: 'New price alert' })).getByRole('button', { name: 'SET ALERT' }));
+  fireEvent.click(within(screen.getByRole('form', { name: 'New price alert' })).getByRole('button', { name: 'Set alert' }));
 };
 
 describe('the Alerts screen', () => {
@@ -100,15 +100,15 @@ describe('the Alerts screen', () => {
     refuse = (url, body) => (url.endsWith('/save') && body?.sure !== true ? { status: 409, body: { ok: false, ask: 'EEE has 7 points or more already' } } : undefined);
     render(<AlertsScreen />);
     const part = within(await screen.findByRole('region', { name: 'On a board' }));
-    expect(part.getByText('12 tickers, data of 2029-12-31')).toBeTruthy();
+    expect(part.getByText('12 tickers, data of 31 Dec 2029')).toBeTruthy();
     fireEvent.change(part.getByRole('combobox', { name: 'Board' }), { target: { value: 'module_asymmetric_growth' } });
     fireEvent.change(part.getByRole('combobox', { name: 'Board condition' }), { target: { value: 'points' } });
     fireEvent.change(part.getByRole('combobox', { name: 'Board alert ticker' }), { target: { value: 'eee' } });
-    fireEvent.click(part.getByRole('button', { name: 'SET ALERT' }));
+    fireEvent.click(part.getByRole('button', { name: 'Set alert' }));
     expect(screen.getByText('Type the points, a whole number from 1 to 8.')).toBeTruthy();
     expect(presses()).toHaveLength(0);
     fireEvent.change(part.getByRole('textbox', { name: 'Points' }), { target: { value: '7' } });
-    fireEvent.click(part.getByRole('button', { name: 'SET ALERT' }));
+    fireEvent.click(part.getByRole('button', { name: 'Set alert' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Set it' }));
     await waitFor(() => expect(presses()).toHaveLength(2));
     expect(presses()[1].body).toEqual({ board: 'module_asymmetric_growth', cond: 'points', ticker: 'EEE', level: 7, note: '', sure: true });

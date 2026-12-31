@@ -273,27 +273,56 @@ def test_the_shell_sic_never_overrides_what_tpci_or_the_name_says():
         assert tier.security_type("ABCD", "XYZ 5.5% Notes due 2064", None, sic=sic)[0] == "etp"
 
 
-@pytest.mark.parametrize("form, item, want", [(None, None, "A"), ("8-K", "2.01", "B"), ("8-K", "5.06", "A")])
-def test_an_8k_item_506_in_the_stored_filing_list_keeps_a_merged_shell_in_tier_a(built_with, form, item, want):
+def _filing_list(form: str, item: str):
+    """CNA's stored SEC filing list with one filing in it; the path it stands at."""
     from revenuechaser.rcdata.build import base
     from revenuechaser.rcdata.build.fundamentals.filings import FILING
     cik = next(str(int(c["cik"])) for c in fx.COMPANY if c["gvkey"] == "002968")
+    path = base.parquet_root() / "sec" / "filings" / f"cik={cik}" / "filings.parquet"
+    con = base.scratch_con()
+    base.rows_table(con, "f", FILING, [{"cik": cik, "accession": "a-1", "form": form, "item": item,
+                                        "filing_date": date(2026, 10, 20)}])
+    base.write_parquet(con, "SELECT * FROM f", path)
+    con.close()
+    return path
+
+
+@pytest.mark.parametrize("form, item, want", [(None, None, "B"), ("8-K", "2.01", "B"), ("8-K", "5.06", "A")])
+def test_an_8k_item_506_in_the_stored_filing_list_keeps_a_merged_shell_in_tier_a(built_with, form, item, want):
+    """#3009: with no stored list a new blank check (FBLL, FFM) entered ``my_universe`` as a common stock."""
     if form:
-        con = base.scratch_con()
-        base.rows_table(con, "f", FILING, [{"cik": cik, "accession": "a-1", "form": form, "item": item,
-                                            "filing_date": date(2026, 10, 20)}])
-        base.write_parquet(con, "SELECT * FROM f",
-                           base.parquet_root() / "sec" / "filings" / f"cik={cik}" / "filings.parquet")
-        con.close()
+        _filing_list(form, item)
     built_with("002968", "9995")
     assert (_sec("CNA")["tier"], _sec("CNA")["security_type"]) == (want, "spac" if want == "B" else "common")
 
 
 def test_a_broken_filing_list_does_not_stop_the_spine_build(built_with):
-    from revenuechaser.rcdata.build import base
-    cik = next(str(int(c["cik"])) for c in fx.COMPANY if c["gvkey"] == "002968")
-    path = base.parquet_root() / "sec" / "filings" / f"cik={cik}" / "filings.parquet"
-    path.parent.mkdir(parents=True)
-    path.write_bytes(b"PAR1 cut off")
+    _filing_list("8-K", "5.06").write_bytes(b"PAR1 cut off")
     built_with("002968", "9995")
-    assert (_sec("CNA")["tier"], _sec("CNA")["security_type"]) == ("A", "common")      # as with no stored list
+    assert (_sec("CNA")["tier"], _sec("CNA")["security_type"]) == ("B", "spac")        # as with no stored list
+
+
+def test_with_no_readable_list_a_company_under_9995_stays_what_the_last_build_knew(built_with):
+    """#3009, #2750, #2791. A new shell stands in the SEC file before Compustat has a code for it: common, then 9995 and
+    no list, a SPAC. Once its 5.06 is read, a lost or broken list is no evidence that it is a shell again (AASE)."""
+    import duckdb
+
+    def rebuilt() -> tuple:
+        run_all("2026-10-28", names=[security.NAME])
+        return _sec("CNA")["tier"], _sec("CNA")["security_type"]
+
+    built_with("002968", None)
+    assert (_sec("CNA")["security_type"], _sec("CNA")["sic"]) == ("common", None)
+    snap = wrds.parquet_dir("wrds/sec_idhist") / "snapshot=2026-10-27" / "company.parquet"
+    tmp = snap.with_suffix(".new.parquet")
+    with duckdb.connect() as con:
+        con.execute(f"COPY (SELECT * REPLACE (CASE WHEN gvkey = '002968' THEN '9995' ELSE sic::VARCHAR END AS sic) "
+                    f"FROM read_parquet('{snap}')) TO '{tmp}' (FORMAT parquet)")
+    tmp.replace(snap)
+    assert rebuilt() == ("B", "spac")                   # common yesterday, but not under 9995
+    path = _filing_list("8-K", "5.06")
+    assert rebuilt() == ("A", "common")
+    path.unlink()
+    assert rebuilt() == ("A", "common")
+    path.write_bytes(b"PAR1 cut off")
+    assert rebuilt() == ("A", "common")

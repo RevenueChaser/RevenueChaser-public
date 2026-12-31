@@ -36,14 +36,15 @@ that table was empty or stale (``stored_inputs.dgs10_map`` and ``macro_watch.fre
 """
 from __future__ import annotations
 
+import json
 import logging
 import math
 from datetime import date, timedelta
 
 from revenuechaser.core import calendar, fundamentals_layer, ownership, spine_reads
 from revenuechaser.core.rotation_reference import MACRO_SERIES
-from revenuechaser.module_earnings_radar import financials
-from revenuechaser.rcdata import read
+from revenuechaser.module_earnings_radar import financials, results
+from revenuechaser.rcdata import call_quarter, read
 from revenuechaser.rcdata.needs.catalog import FromCatalog
 
 from .rules import transcript_split
@@ -189,13 +190,22 @@ ESTIMATE_FIELDS = ("eps_trend_current", "eps_trend_7d", "eps_trend_30d", "eps_tr
 ESTIMATE_PERIOD = "0q"               # the current quarter: the print R1 scores
 
 
+def _quarter_end(payload) -> date | None:
+    """The day the row's quarter ends, as the provider gave it (``payload.period_end.endDate``, #2721); None where it gave none."""
+    try:
+        payload = json.loads(payload) if isinstance(payload, str) else payload
+        return _day_or_none((payload["period_end"] or {}).get("endDate"))
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+
 def estimates(tickers, today: date | None = None) -> tuple[dict[str, dict], dict]:
     """``({ticker: current-quarter row}, note)`` from the fundamentals store's ``estimate_latest``.
 
     Only ``ESTIMATE_PERIOD`` is kept: that is the print R1 scores. A ticker the store has no row for is absent from
     the map, and R1 stays unavailable on its card (it is logged only, weight 0) — never a reason to call a provider.
     So is a ticker whose row has no as-of day or is more than ``MAX_AGE_DAYS["estimates"]`` days older than ``today``
-    (default New York's today); the note counts those it left out.
+    (default New York's today); the note counts those it left out. ``quarter_end`` is the day the row's quarter ends, or None.
     """
     try:
         today = _day(today) or calendar.today_ny()
@@ -225,7 +235,7 @@ def estimates(tickers, today: date | None = None) -> tuple[dict[str, dict], dict
         if day is None or day < oldest:
             stale[ticker] = _iso(day)
             continue
-        out[ticker] = {k: r.get(k) for k in ESTIMATE_FIELDS}
+        out[ticker] = {**{k: r.get(k) for k in ESTIMATE_FIELDS}, "quarter_end": _quarter_end(r.get("payload"))}
         as_of.append(day.isoformat())
     left_out = f"{len(stale)} left out as older than {MAX_AGE_DAYS['estimates']} days" if stale else ""
     if not out:
@@ -661,8 +671,10 @@ def transcript_halves(tickers) -> tuple[dict[str, dict], dict]:
 
     **The stored call must be the company's last reported quarter, checked here** (#1872; avo, 7 Dec 2026 11:00
     Amsterdam: "dogru quarteri sectigimizden nasil emin oluyoruz ?"). ``fiscal_calendar`` holds Alpha Vantage's own
-    label of that quarter (``latest_label``, from its ``EARNINGS`` answer). A stored call under another label is not
-    served -- it is an older call, or a fetch under a wrong label (the 20 of 56 of #1870) -- and the note counts it.
+    label of that quarter (``latest_label``, from its ``EARNINGS`` answer). A stored call under another label is served
+    only when the company's own words show it to be that quarter's (``rcdata/call_quarter.py``: Alpha Vantage has an
+    old year end for ARQ, whose call of September 2026 stands as ``2026Q3`` beside a ``2026Q4``, #3315). Any other is
+    an older call, or a fetch under a wrong label (the 20 of 56 of #1870), and the note counts it.
     A company with no ``fiscal_calendar`` row yet is served unchecked and counted as such. The call before it
     (``previous_label``), when stored, comes along as ``prev`` (its own halves) for the quarter-on-quarter figures.
 
@@ -694,11 +706,12 @@ def transcript_halves(tickers) -> tuple[dict[str, dict], dict]:
     except Exception as exc:                                  # noqa: BLE001 - no calendar: served unchecked
         logger.warning("fiscal calendar read failed: %s", exc)
         cal = {}
+    renamed = _under_their_own_name(turns, quarters, cal)
     out: dict[str, dict] = {}
     no_analyst = wrong = unchecked = 0
     for ticker, rows_of in turns.items():
         latest = str((cal.get(ticker) or {}).get("latest_label") or "")
-        if latest and quarters.get(ticker) != latest:
+        if latest and quarters.get(ticker) != latest and ticker not in renamed:
             wrong += 1                                        # not the last reported quarter's call
             continue
         unchecked += 0 if latest else 1
@@ -708,7 +721,8 @@ def transcript_halves(tickers) -> tuple[dict[str, dict], dict]:
         if halves["qa"] is None:
             no_analyst += 1
         out[ticker] = {**halves, "quarter": quarters.get(ticker, ""), "checked": bool(latest)}
-    _previous(out, cal)
+    # The calendar's name of the quarter before can be this very call's (ARQ), so a renamed one goes without.
+    _previous(out, {t: c for t, c in cal.items() if t not in renamed})
     if not out:
         return {}, _missing("the earnings call transcripts", None,
                             f"{wrong} not the last reported quarter" if wrong else None,
@@ -720,6 +734,21 @@ def transcript_halves(tickers) -> tuple[dict[str, dict], dict]:
                           + (f"; {unchecked} not checked (no fiscal calendar yet)" if unchecked else ""),
                  "source": TRANSCRIPT_SOURCE,
                  "status": status}
+
+
+def _under_their_own_name(turns: dict[str, list[dict]], quarters: dict[str, str], cal: dict[str, dict]) -> set[str]:
+    """The names whose stored call has another label than the calendar's newest quarter and is that quarter's all the
+    same, by the company's own words (``call_quarter.calendar_label``)."""
+    other = {t: cal[t] for t in turns if (cal.get(t) or {}).get("latest_label") not in (None, "", quarters.get(t))}
+    if not other:
+        return set()
+    try:
+        releases = {str(r.get("cik")).lstrip("0"): r for r in read.form_release([c["cik"] for c in other.values() if c.get("cik")])}
+    except Exception as exc:                                  # noqa: BLE001 - no release: the stored label stands
+        logger.warning("press release read failed: %s", exc)
+        releases = {}
+    return {t for t, c in other.items()
+            if call_quarter.calendar_label(quarters[t], c, turns[t], releases.get(str(c.get("cik")).lstrip("0"))) == c["latest_label"]}
 
 
 def _halves(rows_of: list[dict]) -> dict | None:
@@ -759,7 +788,8 @@ def reported_quarters(tickers) -> dict[str, list[dict]] | None:
     the series could not be read.
 
     A company has one series, stored under one of its tickers, so the rows are found through the CIK: GOOG and GOOGL
-    read the same quarters (#2276). A ticker the company table lacks is matched to the series' newest ticker."""
+    read the same quarters (#2276). A ticker the company table lacks is matched to the series' newest ticker. A result that cannot
+    be right is left out (``results.believable``, #2830)."""
     names = {str(t).strip().upper() for t in (tickers or []) if str(t or "").strip()}
     if not names:
         return {}
@@ -781,7 +811,7 @@ def reported_quarters(tickers) -> dict[str, list[dict]] | None:
                        if r.get("ticker")), None)
         if newest:
             cik_of.setdefault(str(newest).upper(), cik)
-    return {t: by_cik[cik_of[t]] for t in names if cik_of.get(t) in by_cik}
+    return {t: rows for t in names if cik_of.get(t) in by_cik and (rows := results.believable(by_cik[cik_of[t]]))}
 
 
 #: Quarters of reported-EPS history a card shows (avo, 2 Dec 2026, the beat/miss mock).
@@ -791,12 +821,13 @@ BEAT_QUARTERS = 8
 def beat_history(ticker: str) -> list[dict]:
     """The company's newest ``BEAT_QUARTERS`` reported quarters from ``earnings_reported``, newest first:
     ``[{"period_end", "report_date", "eps_reported", "eps_estimate", "surprise_pct", "source"}]``. The surprise is the source's own
-    ratio; the EPS is usually the company's adjusted (non-GAAP) figure, never the SEC's. [] for an unknown ticker."""
+    ratio; the EPS is usually the company's adjusted (non-GAAP) figure, never the SEC's. ``doubt`` says why a quarter has no
+    estimate, and a result that cannot be right is left out (``results.believable``). [] for an unknown ticker."""
     rows = read.fundamental_companies([ticker])
     cik = next((r.get("cik") for r in rows if r.get("cik")), None)
     if cik is None:
         return []
-    got = sorted(read.earnings_reported(cik), key=lambda r: str(r.get("period_end")), reverse=True)
+    got = sorted(results.believable(read.earnings_reported(cik)), key=lambda r: str(r.get("period_end")), reverse=True)
     return [{"period_end": _iso(r.get("period_end")), "report_date": _iso(r.get("report_date")), "eps_reported": r.get("eps_reported"),
              "eps_estimate": r.get("eps_estimate"), "surprise_pct": r.get("surprise_pct"),
-             "source": r.get("source")} for r in got[:BEAT_QUARTERS]]
+             "source": r.get("source"), **({"doubt": r["doubt"]} if r.get("doubt") else {})} for r in got[:BEAT_QUARTERS]]

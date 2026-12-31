@@ -203,3 +203,21 @@ def test_a_table_writer_gets_both_variables(monkeypatch, tmp_path):
     assert A.run_task(e.name, cwd=tmp_path) == 0
     [run] = ops.job_runs()
     assert f"ids {run['run_id']} {run['run_id']}" in e.log_path.read_text(encoding="utf-8")
+
+
+def test_the_filing_alerts_are_checked_after_a_good_ownership_build_and_never_fail_it(monkeypatch, tmp_path):
+    """#3256: the insider and Congress alerts read what the build wrote; their own fault is a line in the log."""
+    ran, real = [], A.subprocess.run
+
+    def run(cmd, **kw):
+        if "revenuechaser.app.board_alerts" not in cmd:
+            return real(cmd, **kw)
+        ran.append(cmd)
+        raise A.subprocess.TimeoutExpired(cmd, kw["timeout"])
+    monkeypatch.setattr(A.subprocess, "run", run)
+    for code, ends, checks in (("import sys; sys.exit(3)", 3, 0), ("print('built')", 0, 1)):      # a failed build first: it has no new trades
+        e = _entry(name="RC-Build-Ownership", code=code, tables=())
+        _only(monkeypatch, e)
+        assert A.run_task(e.name, cwd=tmp_path) == ends
+        assert len(ran) == checks
+        assert ("filing alerts: " in e.log_path.read_text(encoding="utf-8")) is bool(checks)

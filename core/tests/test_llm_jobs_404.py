@@ -35,6 +35,7 @@ def test_every_llm_job_the_repo_runs_is_in_the_registry():
         "sec_reads.business.locate", "sec_reads.company.profile", "sec_reads.debt.note",
         "sec_reads.company.customers",                    # the customers' shares of revenue (#2928)
         "sec_reads.earnings.call",                        # an earnings call into fixed fields (#1915)
+        "sec_reads.earnings.special",                     # what does not repeat in a quarter, DeepSeek only (#2719)
         "sec_reads.earnings.against",                     # the evidence against the same quarter (#1932)
         "sec_reads.earnings.hard",                        # the analysts' hard questions (#2889)
         "news.reading",                                   # the hourly reading of the headline flow (#1234)
@@ -73,13 +74,17 @@ def test_an_unknown_job_is_named_not_guessed():
 
 # ── the defaults ────────────────────────────────────────────────────────────
 
-def test_every_job_defaults_to_evren_and_no_job_defaults_to_a_paid_writer(monkeypatch):
+def test_every_job_that_evren_may_write_defaults_to_it_and_no_other_writer_of_these_is_paid(monkeypatch):
     monkeypatch.delenv("RC_SEC_READS_PROVIDER", raising=False)
+    assert [j.id for j in llm_jobs.JOBS.values() if not j.allows("evren")] == ["sec_reads.earnings.special"]
     for job_id in llm_jobs.JOBS:
         provider, model = llm_jobs.pair(job_id)
+        if job_id == "sec_reads.earnings.special":          # DeepSeek alone, and only when a request names it
+            assert (provider, model) == ("deepseek", "deepseek-v4-flash")
+            continue
         assert provider == "evren", job_id
-        # the hard questions were tried with thinking off, so that model is their default (#2889)
-        off = "-nothink" if job_id == "sec_reads.earnings.hard" else ""
+        # the hard questions (#2889) and the call's reading (#2719) were tried with thinking off, so that model is their default
+        off = "-nothink" if job_id in ("sec_reads.earnings.hard", "sec_reads.earnings.call") else ""
         assert model == f"evren-deepseek-v4.1-flash{off}", job_id
         assert llm_writers.get(provider).paid is False, job_id
 
@@ -88,6 +93,8 @@ def test_the_sec_switch_still_sets_its_three_jobs_default(monkeypatch):
     monkeypatch.setenv("RC_SEC_READS_PROVIDER", "deepseek")
     assert llm_jobs.pair("sec_reads.debt.note") == ("deepseek", "deepseek-v4-flash")
     assert llm_jobs.pair("sec_reads.company.profile")[0] == "deepseek"
+    # a job tried on an EVREN model names it for EVREN only, in the run and on the Settings page (#2719)
+    assert llm_jobs.pair("sec_reads.earnings.call") == ("deepseek", llm_jobs.default_model("sec_reads.earnings.call"))
     # It is the SEC jobs' switch only: the Relatedness jobs are untouched by it.
     assert llm_jobs.pair("relatedness.naming")[0] == "evren"
     assert llm_jobs.pair("relatedness.profiles")[0] == "evren"
@@ -101,21 +108,22 @@ def test_an_unreadable_switch_value_leaves_the_job_on_evren(monkeypatch):
 
 # ── the settings ────────────────────────────────────────────────────────────
 
-def test_the_board_holds_two_text_settings_for_every_job():
+def test_the_board_holds_two_text_settings_for_every_job_and_two_for_its_backup():
     assert llm_jobs.BOARD in board_settings.boards()
     specs = {f["key"]: f for f in board_settings.describe(llm_jobs.BOARD)}
     for job in llm_jobs.JOBS.values():
         assert specs[job.writer_key]["kind"] == "text"
         assert set(specs[job.writer_key]["choices"]) == set(llm_writers.WRITERS)
         assert specs[job.model_key]["kind"] == "text"
+        assert (job.backup_writer_key in specs) == (job.backup_model_key in specs) == (not job.no_backup)
         assert "evren-deepseek-v4.1-flash" in specs[job.model_key]["choices"]
 
 
 def test_evren_offers_its_thinking_off_twin_as_a_choice_never_a_default(monkeypatch):
-    """#2273 item 15, #2329 LA4-D3, #2330 LA5-D3: the gate's ``-nothink`` name can be saved for a SEC job; the default
-    stays the thinking model, so nothing moves until the owner picks it on Settings."""
+    """#2273 item 15, #2329 LA4-D3, #2330 LA5-D3: the gate's ``-nothink`` name can be saved for a SEC job; the writer's
+    own default stays the thinking model, and a job tried on the twin names it itself."""
     monkeypatch.setenv(KEY, "sentinel-404-key")
-    job = llm_jobs.JOBS["sec_reads.earnings.call"]
+    job = llm_jobs.JOBS["sec_reads.debt.note"]
     assert board_settings.validate(llm_jobs.BOARD, {job.writer_key: "evren",
                                                     job.model_key: "evren-deepseek-v4.1-flash-nothink"}) == []
     assert llm_writers.get("evren").models[0] == "evren-deepseek-v4.1-flash"
@@ -178,7 +186,7 @@ def test_theme_naming_has_no_fixed_provider_import():
     assert not re.search(r"^from .*providers import|^\s*from .*providers\b", src, re.M)
     assert "deepseek" not in src.replace("evren-deepseek-v4.1-flash", "")
     assert 'JOB = "relatedness.naming"' in src
-    assert "llm_jobs.client(JOB)" in src
+    assert "llm_backup.Writer(JOB)" in src
 
 
 def test_the_shared_exception_names_cover_both_writers():

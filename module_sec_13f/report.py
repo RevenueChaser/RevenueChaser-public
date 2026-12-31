@@ -2597,7 +2597,8 @@ total, and its Herfindahl index), not of all shares outstanding.
 <b>Accel</b> = Δ%(latest) − Δ%(prior). <b>Short%</b> = FINRA short interest (twice a month, newest settlement)
 ÷ the same shares outstanding as % Out; the cell names its settlement day.
 <b>Insider buys 90d</b> = open-market purchases (Form 4 code P) by officers, directors and 10% owners in the last
-90 days, in $, and how many insiders bought; <b>✱</b> = two or more of them within 30 days (a cluster).
+90 days, in $, and how many insiders bought; <b>✱</b> = two or more of them within 30 days (a cluster). It is the
+whole company's: two share classes of one company (HEI, HEI-A) show the same purchases.
 {arriving_legend}
 <b>Price Δ</b> = close change from the first to the last quarter end shown, on the same share basis.
 <b>Flows</b> (Δ%, Net flow, New/Exit) count only the filers that reported in both quarters; a filer that started or

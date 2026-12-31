@@ -221,7 +221,7 @@ private fun signalsOf(
 // ── The two tab rows over the list, and a reader's own choice ──
 
 val AG_TIERS = listOf("Balanced + Strong", "Balanced", "Strong", "No tier", "ALL")
-val AG_POINTS = listOf("ALL", "8-7", "6-5", "<5")
+val AG_POINTS = listOf("ALL", "7-8", "5-6", "Under 5")
 
 /** v1 `tierPass`: the tier is the scan's, the sliders never move it. [tier] is a place in [AG_TIERS]. */
 fun tierPass(c: JsonObject, tier: Int): Boolean {
@@ -276,7 +276,7 @@ private fun outOf(c: JsonObject, key: String): String {
 /** The cells v1 writes in its own form. */
 fun agText(col: ScreenColumn, c: JsonObject): String? = when (col.key) {
     "tier" -> TIER_NAMES[c.num("tier")?.toInt()] ?: ""
-    "price" -> c.num("price")?.let { "$" + fixed(it, 2) } ?: ""
+    "price" -> c.num("price")?.let { "$" + fixed(it, 2, grouped = true) } ?: ""
     "runway_years" -> c.num("runway_years")?.let(::runwayText) ?: ""
     in COUNTED -> outOf(c, col.key)
     else -> null
@@ -438,25 +438,24 @@ fun agTiles(head: JsonObject?, rows: List<JsonObject>, scores: List<AgScore>): L
     val universe = head?.let { h -> h.num("universe_total")?.takeIf { it != 0.0 }?.toInt() ?: h.obj("summary")?.whole("scanned") ?: 0 }
     return listOf(
         if (scored != null) Tile("Scored", scored.shown("scored"), "of ${scored.shown("screened")} screened · ${scored.shown("universe")} in universe")
-        else Tile("Scanned Universe", universe?.toString() ?: DASH, "all market caps"),
+        else Tile("Scanned universe", universe?.toString() ?: DASH, "all market caps"),
         Tile("Balanced", tier(1), "3 strong signals"),
         Tile("Strong", tier(2), "2 strong signals"),
-        Tile("8-7 pts", points(1), "7 points or more"),
-        Tile("6-5 pts", points(2), "5-6 points"),
-        Tile("<5 pts", points(3), "0-4 points"),
+        Tile("7-8 points", points(1), "7 points or more"),
+        Tile("5-6 points", points(2), "5-6 points"),
+        Tile("Under 5 points", points(3), "0-4 points"),
         Tile("Themed", "${rows.count { it.words("themes").isNotEmpty() }}", "any pinned theme of the rotation map"),
-        Tile("Technological Breakthrough", if (agThresholds(head) == null) DASH else "${scores.count { it.breakthrough }}", "High R&D intensity"),
+        Tile("High R&D", if (agThresholds(head) == null) DASH else "${scores.count { it.breakthrough }}", "High R&D intensity"),
     )
 }
 
-/** The amber lines: provider health and v1's QA line. */
+/** The amber lines: provider health and the names without a score. */
 fun agProblems(head: JsonObject?): List<String> {
     val s = head?.obj("summary")
     val errors = s?.whole("score_errors") ?: 0
-    val kinds = s?.obj("score_error_types").orEmpty().toSortedMap().entries.joinToString(", ") { (k, v) -> "$k x${jsString(v)}" }
     return listOfNotNull(
         head?.obj("provider_health")?.let(::providerHealth),
-        if (errors != 0) "QA: $errors ticker(s) could not be scored ($kinds); see the log." else null,
+        if (errors != 0) "$errors ${if (errors == 1) "name" else "names"} could not be scored on this scan. The run's log says why." else null,
     )
 }
 

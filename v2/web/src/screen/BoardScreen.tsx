@@ -168,6 +168,7 @@ function panelBody(
           onSortChange={options.onSortChange}
           onOpenWatchLists={options.onOpenWatchLists}
           caption={body.period === undefined ? spec.title : `${spec.title} — ${body.period}`}
+          fill
         />
       );
     case 'tiles':

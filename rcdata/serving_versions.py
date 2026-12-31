@@ -107,7 +107,7 @@ SERVING_SCHEMA_VERSION = {"market": 10, "spine": 13, "ownership": 13}
 # PR 7 (G2): ``prices.duckdb``, the daily bars, corporate actions, shares and market cap (``build/prices/``).
 SERVING_SCHEMA_VERSION["prices"] = 1
 # PR 12 (G5): ``fundamentals.duckdb``, the facts, filings, earnings, estimates and checks (``build/fundamentals/``).
-SERVING_SCHEMA_VERSION["fundamentals"] = 12
+SERVING_SCHEMA_VERSION["fundamentals"] = 13
 # fundamentals 2: ``earnings_reported``, the EPS a company reported as UW serves it, in a table of its own
 #                 (``build/fundamentals/uw_earnings.py``, avo's decision of 5 Nov 2026). Bumped before the kind's
 #                 first build, so no live file had to be checkpointed for it.
@@ -147,6 +147,10 @@ SERVING_SCHEMA_VERSION["fundamentals"] = 12
 #                 the time of an 8-K with results says on which session a report was first traded. Filled by a
 #                 ``sec/filings`` backfill from the stored lists, no request for a list we hold. Every other column is
 #                 built as before. Its own PR, with a fundamentals backup.
+# fundamentals 13: ``fundamental_fact`` takes ``period_type`` ``annual_old_standard`` and ``quarterly_old_standard``, the
+#                 periods a company reported before it changed between US GAAP and IFRS (#3141, avo 27 Dec 2026). The
+#                 CHECK of a live table cannot be altered, so the file is built whole once. Its own PR, with a
+#                 fundamentals backup.
 # PR 18 (G8): ``options.duckdb``, the option chains, exposures, prints and IV (``build/options/``).
 SERVING_SCHEMA_VERSION["options"] = 2
 # options 2: the calendar item's fields on ``option_screener_daily`` (and the screener's ``realized_volatility``,

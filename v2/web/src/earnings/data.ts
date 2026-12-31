@@ -8,8 +8,8 @@ import type { Sort } from '../state/url';
 
 export type Tone = 'pos' | 'neg' | 'amber' | 'sky' | 'muted';
 export type Said = { t: string; tone?: Tone; tip?: string };
-/** `cut`: the EPS numbers change basis between the quarter before and this one. */
-export type Chip = Said & { cut?: boolean };
+/** `cut`: the EPS numbers change basis between the quarter before and this one. `nofile`: no SEC filing near the result's day. */
+export type Chip = Said & { cut?: boolean; nofile?: boolean };
 export type Level = { key: string; kind: 'put' | 'magnet' | 'spot' | 'flip' | 'call'; name: string; strike: string; tip: string; tick: number; at: number };
 /** A cell in v1's words, with the parts v1 draws. */
 export type Cell = Said & {
@@ -25,6 +25,8 @@ export type Cell = Said & {
   tag?: string;
   line?: { points: Array<[number, number]>; base: number; from: string; now: string; at: string; to: string };
   levels?: Level[];
+  /** A trade call (`words.ts`): the one thing filled with colour. */
+  call?: 'pos' | 'neg';
 };
 export type Quarter = {
   q: string;
@@ -72,23 +74,6 @@ export type Page = Common & {
 };
 export type Answer = Page | (Common & { state: 'none' | 'old' });
 
-/** The narrowest scale a GEX profile is drawn on (the table's), and what one character of a strike takes there, in pixels. */
-const SCALE = 214;
-const CHARACTER = 6.5;
-
-/** Where each level's words stand on the scale, in percent: over its own tick, moved only as far as its neighbours' words need.
- * v1 keeps them 16 % apart whatever they say, and there "277.50" and "281.00" run together (#2852). */
-export function placed(levels: readonly Level[]): number[] {
-  const order = levels.map((_, i) => i).sort((a, b) => levels[a].tick - levels[b].tick);
-  const wide = ({ strike, name }: Level) => CHARACTER * Math.max(...[strike, ...name.split(' ')].map((w) => w.length));
-  const gaps = order.slice(1).map((n, k) => (((wide(levels[n]) + wide(levels[order[k]])) / 2 + 4) / SCALE) * 100);
-  const room = Math.min(1, 100 / gaps.reduce((a, b) => a + b, 1));
-  const at = order.map((n) => levels[n].tick);
-  for (let k = 1; k < at.length; k++) at[k] = Math.max(at[k], at[k - 1] + gaps[k - 1] * room);
-  for (let k = at.length - 1; k >= 0; k--) at[k] = Math.min(at[k], k === at.length - 1 ? 100 : at[k + 1] - gaps[k] * room);
-  return levels.map((_, i) => at[order.indexOf(i)]);
-}
-
 /* ── what is picked ───────────────────────────────────────────────────── */
 export const TABS = ['scan', 'earnings', 'gex', 'full'] as const;
 export type Tab = (typeof TABS)[number];
@@ -123,7 +108,7 @@ export const CHIPS: RuleChips = {
 /* ── columns ──────────────────────────────────────────────────────────── */
 /** What stays in the table beside an open name: its own part lists every column. */
 const BESIDE = ['ticker', 'price', 'bias', 'action'];
-/** The columns a choice shows. The name stands under its ticker, so it is no column of its own. */
+/** The columns a choice shows. The name and the report's day stand under the ticker, so neither is a column beside it. */
 export function idsOf(d: Page, { tab, page }: Place): string[] {
   const all = d.columns ?? [];
   const inView = d.views?.find((v) => v.key === tab)?.columns ?? [];
@@ -142,7 +127,8 @@ export function columnsOf(d: Page, place: Place, hidden: readonly string[], besi
   return shown.flatMap((id) => {
     const c = d.columns?.find((x) => x.id === id);
     if (c === undefined) return [];
-    return [{ key: id, label: c.label, kind: 'text' as const, firm: id !== 'ticker', sortable: id === 'ticker' || c.sort !== '', ...(id === 'ticker' ? { detailKey: 'name' } : {}) }];
+    // The name alone gives way: it takes the room the other columns leave, up to its whole length.
+    return [{ key: id, label: c.label, kind: 'text' as const, firm: id !== 'ticker', sortable: id === 'ticker' || c.sort !== '' }];
   });
 }
 

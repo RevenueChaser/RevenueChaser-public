@@ -36,6 +36,8 @@ data class ScreenColumn(
     val key: String, val label: String, val kind: String, val precision: Int?, val symbol: String, val detailKey: String?,
     /** false for a column nobody would rank by (contract §11); the sort sheet leaves it out. */
     val sortable: Boolean = true,
+    /** The layout's own label, where the board gives a full one ([ScreenKit.names]): a card's chip has room for `Q`, not for `Quality`. */
+    val short: String = label,
 )
 
 /** A gate chip on the card (W10): `Ro40 79`, toned by v1 `ruleState` (`pass`, `fail`, `unknown`). */
@@ -79,12 +81,13 @@ internal fun fixed(v: Double, digits: Int, grouped: Boolean = false): String {
     return DecimalFormat(pattern, DecimalFormatSymbols(Locale.US)).apply { roundingMode = RoundingMode.HALF_UP }.format(BigDecimal(v))
 }
 
-/** v1 `usd`: `$` and `B` with two decimals, `M` / `K` with one, whole dollars below; no `T`. [sym] is v1 `money`'s
+/** v1 `usd`: `$` and `B` with two decimals, `M` / `K` with one, whole dollars below; a trillion is `$4.43T`, as on the web. [sym] is v1 `money`'s
  * per-row currency: the same scaling, one copy (#2241). */
 fun usd(v: Double, sym: String = "$"): String {
     val a = abs(v)
     val s = if (v < 0) "-" else ""
     return when {
+        a >= 1e12 -> "$s$sym${fixed(a / 1e12, 2)}T"
         a >= 1e9 -> "$s$sym${fixed(a / 1e9, 2)}B"
         a >= 1e6 -> "$s$sym${fixed(a / 1e6, 1)}M"
         a >= 1e3 -> "$s$sym${fixed(a / 1e3, 1)}K"
@@ -134,17 +137,34 @@ internal fun jsString(e: JsonElement?): String? {
     return if (d == Math.floor(d) && abs(d) < 1e15) d.toLong().toString() else d.toString()
 }
 
+/** The web's `wordsOf`: an answer with every sentence through [say]; the fields named in [keep] hold ids, not words, and stay. */
+internal fun wordsOf(o: JsonObject, keep: Set<String>, say: (String) -> String): JsonObject {
+    fun walk(e: JsonElement): JsonElement = when {
+        e is JsonPrimitive && e.isString -> JsonPrimitive(say(e.content))
+        e is JsonArray -> if ((e.firstOrNull() as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull != null) e else JsonArray(e.map(::walk))
+        e is JsonObject -> JsonObject(e.mapValues { (k, v) -> if (k in keep) v else walk(v) })
+        else -> e
+    }
+    return walk(o) as JsonObject
+}
+
 // ── The mapping ──
 
 // v1 `TURN_WHY`: a pool row's reasons, in words.
 private val TURN_WHY = mapOf(
-    "base" to "growth base", "event" to "8-K 2.01", "fyshift" to "FY change", "oneoff" to "one-off",
+    "base" to "growth base", "event" to "deal closed", "fyshift" to "FY change", "oneoff" to "one-off",
     "ebit_floor" to "EBIT under -30%", "no_ebit" to "no EBIT",
 )
 
 // P3: the card's second line is the layout's first three figure columns after the first, left to right; the gate
 // columns are on line 1 as chips.
 private val FACE_KINDS = setOf("percent", "currency", "number")
+
+/** Each face figure's share of the card's second line: the room its longest text on this list needs, so a figure is whole and
+ * stands in the same place on every card. A label letter is about 6 dp wide, a figure's 7.5, and 12 dp part two of them. */
+fun faceShares(rows: List<ScreenRow>): List<Float> = List(rows.firstOrNull()?.face?.size ?: 0) { i ->
+    rows.maxOf { r -> r.face[i].let { it.label.length * 6f + (it.value.ifEmpty { DASH }.length + if (it.partial) it.detail.orEmpty().length else 0) * 7.5f + 12f } }
+}
 
 /** The card's second-line columns: the kit's own, else read from the layout's order and kinds. */
 fun faceColumns(columns: List<ScreenColumn>, kit: ScreenKit = FUND_KIT): List<ScreenColumn> =
@@ -153,7 +173,8 @@ fun faceColumns(columns: List<ScreenColumn>, kit: ScreenKit = FUND_KIT): List<Sc
 
 fun parseColumn(o: JsonObject, kit: ScreenKit = FUND_KIT) = ScreenColumn(
     key = o.str("key") ?: "",
-    label = o.str("label") ?: "",
+    label = o.str("key")?.let { kit.names[it] } ?: o.str("label") ?: "",
+    short = o.str("label") ?: "",
     kind = o.str("kind") ?: "text",
     precision = (o["precision"] as? JsonPrimitive)?.intOrNull,
     symbol = o.str("symbol") ?: "",
@@ -169,13 +190,13 @@ fun periodShort(p: String): String {
     return if (w.startsWith("Q")) "TTM $w" else w
 }
 
-/** As the web's `newerQuarter`: `newer 10-Q Q3/2026` when the newest quarter filed ended after the period the card
+/** As the web's `newerQuarter`: `Newer 10-Q Q3/2026` when the newest quarter filed ended after the period the card
  * read (avo, 11 Dec 2026), else null. */
 fun newerQuarter(c: JsonObject): String? {
     val q = c.str("latest_quarter_end")?.take(10) ?: return null
     val end = (c.str("quality_period_end") ?: c.str("anchor_period_end"))?.take(10) ?: return null
     if (q <= end) return null
-    return quarterOf(q)?.let { "newer 10-Q $it" }
+    return quarterOf(q)?.let { "Newer 10-Q $it" }
 }
 
 /** `Q3/2026` for a period end, as `pipeline._q_label`, or null: a 52/53-week end in a month's first 7 days closes the
@@ -261,7 +282,7 @@ fun rowsFor(columns: List<ScreenColumn>, data: JsonObject, from: String, nowMs: 
             ticker = ticker,
             name = (first?.detailKey?.let { jsString(c[it]) } ?: c.str("name"))?.let { n -> mergerDay(c, nowMs)?.let { "Merger filing $it · $n" } ?: n },
             face = face.map { k -> lines.first { it.key == k } },
-            gates = gateCols.map { col -> GateChip((if (kit.gateNames) "${col.label} " else "") + cellText(col, c, kit).ifEmpty { DASH }, kit.gateState(c, kit.gateColumns.getValue(col.key))) },
+            gates = gateCols.map { col -> GateChip((if (kit.gateNames) "${col.short} " else "") + cellText(col, c, kit).ifEmpty { DASH }, kit.gateState(c, kit.gateColumns.getValue(col.key))) },
             commodity = c.truthy("commodity"),
             lines = lines,
             muted = pool,
