@@ -14,6 +14,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.R
@@ -48,7 +49,7 @@ object ThemePref {
 val Tabular = TextStyle(fontFamily = Inter, fontFeatureSettings = "tnum")
 
 /** The width of a column that holds words: it grows with the phone's own letter size, as the words in it do. In dp it broke "Accountin/g" at 1.15. */
-val Int.letters: Dp @Composable get() = with(LocalDensity.current) { this@letters.sp.toDp() }
+val Int.letters: Dp @Composable get() = (this * LocalDensity.current.fontScale).dp  // not sp.toDp(): Android does not enlarge 30 sp and more
 
 @Composable
 fun RcTheme(pref: String?, content: @Composable () -> Unit) {

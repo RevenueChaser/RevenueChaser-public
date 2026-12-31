@@ -238,7 +238,7 @@ private class Choice(val label: String, val enabled: Boolean = true, val onPick:
 @Composable
 private fun PairRow(name: String, content: @Composable RowScope.() -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 28.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(name, color = LocalRc.current.muted, fontSize = 12.5.sp, modifier = Modifier.width(48.letters))
+        Text(name, color = LocalRc.current.muted, fontSize = 12.5.sp, modifier = Modifier.width(52.letters))
         content()
     }
 }

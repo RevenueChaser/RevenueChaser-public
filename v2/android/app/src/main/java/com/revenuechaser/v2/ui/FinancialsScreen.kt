@@ -269,7 +269,7 @@ private fun Years(t: FinBlock.Table) = Column {
     t.rows.forEach { (label, cells) ->
         Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).semantics(mergeDescendants = true) {}) {
             Text(label, color = c.muted, fontSize = 11.sp)
-            Row(Modifier.fillMaxWidth()) { cells.forEach { Text(it, color = c.fg, fontSize = 11.5.sp, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.weight(1f)) } }
+            Row(Modifier.fillMaxWidth()) { cells.forEach { Text(it, color = c.fg, fontSize = 11.sp, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.weight(1f)) } }
         }
         HorizontalDivider(color = c.border)
     }

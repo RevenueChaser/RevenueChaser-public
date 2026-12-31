@@ -432,16 +432,17 @@ private fun Events(rows: List<NewsEvent>) {
     }
 }
 
-/** Two labelled values beside each other; a long one takes its lines in its own half. */
+/** Two labelled values beside each other; where one is a sentence, each has the whole line. */
 @Composable
-private fun Values(first: Pair<String, String>, second: Pair<String, String>, tone: Color) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun Values(first: Pair<String, String>, second: Pair<String, String>, tone: Color) {
     val c = LocalRc.current
-    listOf(first, second).forEach { (label, value) ->
-        Text(buildAnnotatedString {
-            withStyle(SpanStyle(color = c.muted, fontSize = 11.sp)) { append("$label  ") }
-            append(value)
-        }, color = tone, fontSize = 12.5.sp, style = Tabular, modifier = Modifier.weight(1f))
-    }
+    val both = listOf(first, second)
+    @Composable fun Value(it: Pair<String, String>, modifier: Modifier) = Text(buildAnnotatedString {
+        withStyle(SpanStyle(color = c.muted, fontSize = 11.sp)) { append("${it.first}  ") }
+        append(it.second)
+    }, color = tone, fontSize = 12.5.sp, style = Tabular, modifier = modifier)
+    if (both.any { it.second.length > 16 }) both.forEach { Value(it, Modifier) }
+    else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) { both.forEach { Value(it, Modifier.weight(1f)) } }
 }
 
 @Composable

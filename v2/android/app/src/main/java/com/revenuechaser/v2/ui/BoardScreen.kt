@@ -253,8 +253,8 @@ fun BoardScreen(
                         if (tab != null && tab.pool.isNotEmpty()) {
                             RcButton(poolButton(showPool, tab.pool.size), { showPool = !showPool }, Modifier.padding(12.dp, 8.dp, 12.dp, 0.dp))
                         }
-                        // #61: the Long-term footer also names the companies left out, so it is not cut at two lines.
-                        RcFooter(footer(kit, parsed, tab, shown?.size, head, snapshot, nowMs), if (tab?.rowsFrom == "long_term") 6 else 2)
+                        // #61: the Long-term footer also names the companies left out; at 1.15 the others lost their build at two lines.
+                        RcFooter(footer(kit, parsed, tab, shown?.size, head, snapshot, nowMs), 6)
                     }
                     Spacer(Modifier.height(8.dp))
                 }
