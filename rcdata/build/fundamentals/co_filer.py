@@ -265,8 +265,8 @@ def merged(folder: Path, body: dict) -> dict:
 
 def listed(companies: list[str], as_of: date, forms: tuple[str, ...] = FORMS) -> dict[str, dict[str, date]]:
     """``{cik: {accession: filed}}``: the reports of ``companies`` on one of ``forms`` in their stored filing lists,
-    filed in the last ``GAP_DAYS`` + ``RETRY_DAYS`` days. Those older than ``GAP_DAYS`` are not searched: the caller closes
-    their issues."""
+    filed in the last ``GAP_DAYS`` + ``RETRY_DAYS`` days. Those older than ``GAP_DAYS`` are not searched: the caller
+    closes their issues."""
     folder = common.parquet_dir("sec/filings")
     if not (folder.is_dir() and next(folder.glob("cik=*/filings.parquet"), None)):
         return {}

@@ -304,18 +304,20 @@ def reports(cik: str) -> dict[str, Path]:
 
 def _wanted(cik: str) -> dict[str, str]:
     """``{accession: form}`` of the reports whose XBRL file the SEC extracted is to be read: each stored 40-F, and for a
-    20-F the last typing found no figure in, that report or the newest amendment that has them (#3436)."""
+    20-F the last typing found no figure in, that report or its newest amendment, the next where the last typing found
+    none in the extracted file either (#3436)."""
     stored = {accn: form for accn, (_, form) in _documents(cik).items()}
     out = {accn: form for accn, form in stored.items() if form == EXHIBIT_FORM}
     skipped = read_sidecar(common.parquet_dir("sec/companyfacts") / f"cik={cik}").get("skipped", {})
     empty = {accn for accn, form in stored.items() if form == FORM and skipped.get(accn) == NO_FIGURE}
     lists = filings._subs_raws(cik) if empty else []
     listed = filings.parse(cik, base.read_raw_json(lists[-1])) if lists else []
+    bare = {accn for accn in _instances(cik) if skipped.get(accn) == NO_FIGURE}
     for report in (f for f in listed if f["accession"] in empty):
-        amended = [f for f in listed if f["form"] == f"{FORM}/A" and f["xbrl"]
-                   and f["report_date"] == report["report_date"]]
-        if report["xbrl"] or amended:
-            one = report if report["xbrl"] else max(amended, key=lambda f: (str(f["filing_date"]), f["accession"]))
+        amended = sorted((f for f in listed if f["form"] == f"{FORM}/A" and f["report_date"] == report["report_date"]),
+                         key=lambda f: (str(f["filing_date"]), f["accession"]), reverse=True)
+        one = next((f for f in [report, *amended] if f["xbrl"] and f["accession"] not in bare), None)
+        if one:
             out[one["accession"]] = one["form"]
     return out
 

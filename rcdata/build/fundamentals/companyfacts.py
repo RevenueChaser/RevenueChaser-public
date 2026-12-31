@@ -113,18 +113,30 @@ def _ask_again(cik: str, as_of: date) -> bool:
     return asked is None or as_of - asked >= timedelta(days=ABSENT_DAYS)
 
 
-def _quarter_reports(companies: list[str], as_of: date) -> dict[str, set[str]]:
+def _quarter_reports(ctx: base.RunContext, companies: list[str], as_of: date) -> dict[str, set[str]]:
     """``{cik: accessions}`` of the 6-Ks with tagged figures the newest own answer lacks (#3435). Each is asked for
-    until an answer read more than ``LOOKBACK_DAYS`` after its filing lacks it too: some the SEC never loads."""
-    out = {}
-    for cik, reports in co_filer.listed(companies, as_of, QUARTER_6K).items():
+    until an answer read more than ``LOOKBACK_DAYS`` after its filing lacks it too: some the SEC never loads. An
+    unreadable filing list is noted, and stops neither the other companies nor the yearly reports."""
+    out, unread = {}, []
+    try:
+        listed = co_filer.listed(companies, as_of, QUARTER_6K)
+    except Exception as e:  # noqa: BLE001
+        ctx.notes.append(f"the stored filing lists cannot be read, no 6-K looked for: {type(e).__name__}: {e}")
+        return out
+    for cik, reports in listed.items():
         read = _newest_read(cik)
         late = {a for a, day in reports.items() if read and (read - day).days <= sec_index.LOOKBACK_DAYS}
-        if late:
+        if not late or CompanyFacts._recently_absent(cik, as_of):
+            continue
+        try:
             tagged = {f["accession"] for f in filings.parse(cik, base.read_raw_json(filings._subs_raws(cik)[-1]))
                       if f["xbrl"]}
             if lacking := (late & tagged) - _own_held(cik):
                 out[cik] = lacking
+        except Exception:  # noqa: BLE001
+            unread.append(cik)
+    if unread:
+        ctx.notes.append(f"{len(unread)} companies not looked at for a 6-K, unreadable files: {', '.join(unread[:5])}")
     return out
 
 
@@ -246,11 +258,7 @@ class CompanyFacts:
         # The own answer alone: a report taken from a co-filer is asked for again until the company's answer holds it.
         due = {cik: accs - _own_held(cik) for cik, accs in wanted.items()}
         due = {cik: accs for cik, accs in due.items() if accs}
-        try:
-            quarters = _quarter_reports(companies, as_of)
-        except Exception as e:  # noqa: BLE001 - an unreadable filing list must not stop the yearly reports
-            quarters = {}
-            ctx.notes.append(f"the stored filing lists cannot be read, no 6-K looked for: {type(e).__name__}: {e}")
+        quarters = _quarter_reports(ctx, companies, as_of)
         for cik, accs in quarters.items():
             due.setdefault(cik, set()).update(accs)
         new = [c for c in companies if c not in due and not _raws(c) and not self._recently_absent(c, as_of)]
@@ -273,7 +281,7 @@ class CompanyFacts:
                 fetched = own_xbrl.read_instances(ctx, cik, lambda: _held_by_facts(cik), as_of)
             except base.CapReached:
                 raise
-            except base.SourceError:          # one report's file must not keep the facts read above untyped
+            except Exception:  # noqa: BLE001 - one report's file must not keep the facts read above untyped
                 unread.append(cik)
                 in_a_row += 1
                 if in_a_row >= base.MISSING_RUN:       # the host refuses: ask for no other file in this run

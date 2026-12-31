@@ -5,6 +5,9 @@ stood in the SEC's answer for six weeks, and no rule asked for it.
 """
 from __future__ import annotations
 
+from datetime import date
+from types import SimpleNamespace
+
 import pytest
 
 from revenuechaser.core.providers import sec_edgar
@@ -18,10 +21,10 @@ CIK = "1094517"
 OLD, PRESS, QUARTER = (f"0001193125-26-{n}" for n in ("300001", "300002", "300003"))
 
 
-def _list(day: str, *rows: tuple[str, str, int]) -> None:
+def _list(day: str, *rows: tuple[str, str, int], cik: str = CIK) -> None:
     """The company's filing list as ``sec/filings`` keeps it: (accession, filing day, isXBRL) of its 6-Ks."""
-    raw = filings._subs_dir(CIK) / f"{day}.json.gz"
-    body = fx.submissions(CIK, [(accn, "6-K", filed, "2026-06-30", "x.htm", "") for accn, filed, _ in rows])
+    raw = filings._subs_dir(cik) / f"{day}.json.gz"
+    body = fx.submissions(cik, [(accn, "6-K", filed, "2026-06-30", "x.htm", "") for accn, filed, _ in rows])
     body["filings"]["recent"]["isXBRL"] = [tagged for _, _, tagged in rows]
     base.write_raw_json(companyfacts.common.meta_path(raw), {"as_of": day, "fetched_at": 1.0, "run_id": "r"})
     base.write_raw_json(raw, body)
@@ -58,3 +61,18 @@ def test_a_6k_with_figures_is_asked_for_until_it_is_held_or_a_week_old(market_ro
         assert ("(1 on a 6-K)" in check["note"]) == bool(seen[-1]), check["note"]
     assert seen == asked
     assert fx.q("SELECT count(*) > 0 FROM fundamental_fact WHERE cik = ? AND accn = ?", CIK, QUARTER) == [(loaded,)]
+
+
+def test_a_damaged_list_or_a_facts_answer_that_is_gone_stops_no_other_company(market_roots):
+    fx.parquet_root()
+    # MSFT's list is cut off, HEI's facts answered 404 two weeks ago: Toyota's quarter is still looked for.
+    for cik in (CIK, "789019", "46619"):
+        base.write_raw_json(companyfacts.cik_dir(cik) / "2026-10-05.json.gz", {"facts": {}})
+        base.write_raw_json(companyfacts.common.meta_path(companyfacts.cik_dir(cik) / "2026-10-05.json.gz"), {})
+        _list("2026-10-21", (QUARTER, "2026-10-20", 1), cik=cik)
+    filings._subs_raws("789019")[-1].write_bytes(b"cut")
+    base.write_raw_json(companyfacts.cik_dir("46619") / "2026-10-08.absent.json", {})
+    ctx = SimpleNamespace(notes=[])
+    found = companyfacts._quarter_reports(ctx, [CIK, "789019", "46619"], date(2026, 10, 22))
+    assert found == {CIK: {QUARTER}}
+    assert ctx.notes == ["1 companies not looked at for a 6-K, unreadable files: 789019"]
