@@ -10,6 +10,7 @@ from . import fund_fixture as fx
 
 BEFORE_TAX = "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest"
 TAX, OWN, GROUP, EBIT = "IncomeTaxExpenseBenefit", "NetIncomeLoss", "ProfitLoss", "OperatingIncomeLoss"
+PER_SHARE = "EarningsPerShareBasic"
 CASH, INVESTING, FINANCING = (
     f"NetCashProvidedByUsedIn{kind}Activities" for kind in ("Operating", "Investing", "Financing"))
 CHANGE, RATE = (f"{before}CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents{after}" for before, after in (
@@ -23,8 +24,10 @@ def _served(field: str, *reports: tuple[str, str, str, dict]) -> dict[str, tuple
         months = round((fx.date.fromisoformat(end) - fx.date.fromisoformat(start)).days / 30.4)
         form, fp = ("10-K", "FY") if months == 12 else ("10-Q", f"Q{months // 3}")
         for tag, value in lines.items():
-            body.setdefault(tag, {"units": {"USD": []}})["units"]["USD"].append(fx._fact(
-                value * 1e6, end, "0000000001-26-" + filed[2:].replace("-", ""), filed, form, fp, int(end[:4]), start))
+            unit, times = ("USD/shares", 1) if tag == PER_SHARE else ("USD", 1e6)
+            body.setdefault(tag, {"units": {unit: []}})["units"][unit].append(fx._fact(
+                value * times, end, "0000000001-26-" + filed[2:].replace("-", ""), filed, form, fp, int(end[:4]),
+                start))
     rows, _company, _counts = facts.fact_rows({"cik": 1, "entityName": "X", "facts": {"us-gaap": body}}, "1")
     return {str(r["period_end"]): (round(r["value"] / 1e6, 3), r["derived"]) for r in rows
             if r["field"] == field and r["period_type"] != "ytd"}
@@ -178,3 +181,43 @@ def test_the_exchange_rate_with_sold_businesses_counts_only_alone():
     lines = {CASH: 20.0, INVESTING: -100.0, FINANCING: 50.0, CHANGE: -65.0, RATE: -5.0, rate: 5.0}      # invented
     assert _served("operating_cash_flow", ("2023-01-01", "2023-03-31", "2023-05-04", lines)) == {
         "2023-03-31": (20.0, False)}
+
+
+def test_a_loss_per_share_says_which_of_the_two_profits_lost_its_minus():
+    # Seabridge Gold's 40-F for 2024 (in CAD): the owners' loss is filed as a profit, the group's is right.
+    year = ("2024-01-01", "2024-12-31", "2025-03-28", {OWN: 31.2, GROUP: -31.247, PER_SHARE: -0.35})
+    assert _served("net_income_incl_minority", year) == {"2024-12-31": (-31.247, False)}
+    assert _served("net_income", year) == {"2024-12-31": (-31.2, True)}
+    # Without a figure per share nothing says which one is wrong, and both are left as filed.
+    bare = (*year[:3], {OWN: 31.2, GROUP: -31.247})
+    assert _served("net_income", bare) == {"2024-12-31": (31.2, False)}
+    assert _served("net_income_incl_minority", bare) == {"2024-12-31": (-31.247, False)}
+
+
+def test_a_profit_per_share_turns_the_groups_loss_beside_the_owners_profit():
+    # Advanced Oxygen Technologies, the year to June 2022: the group's profit is filed as a loss.
+    year = ("2021-07-01", "2022-06-30", "2022-09-28", {OWN: 0.056992, GROUP: -0.056992, PER_SHARE: 0.02})
+    assert _served("net_income_incl_minority", year) == {"2022-06-30": (0.057, True)}
+
+
+def test_a_profit_filed_with_both_signs_has_the_sign_of_the_figure_per_share():
+    # Frontier Nuclear, the year to June 2024 (in CAD): the next report puts the group's loss right, not the owners'.
+    year = "2023-07-01", "2024-06-30"
+    reports = ((*year, "2024-10-30", {OWN: 6.851, GROUP: 6.851, PER_SHARE: -0.34}),
+               (*year, "2025-10-31", {GROUP: -6.851}))
+    assert _served("net_income_incl_minority", *reports) == {"2024-06-30": (-6.851, False)}
+    assert _served("net_income", *reports) == {"2024-06-30": (-6.851, True)}
+
+
+def test_a_profit_per_share_turns_no_loss():
+    # Oramed, November 2015: the loss before tax and the one per share lost their minus, the net loss did not.
+    quarter = ("2015-09-01", "2015-11-30", "2016-01-13", {OWN: -2.39, BEFORE_TAX: 2.39, PER_SHARE: 0.2})
+    assert _served("net_income", quarter) == {"2015-11-30": (-2.39, False)}
+
+
+def test_the_profit_before_tax_decides_the_groups_profit_whatever_the_figure_per_share_says():
+    # Meridian, the year to October 2022: 0.463 before tax less 0.419 of tax is a profit, the owners have a loss.
+    year = "2021-11-01", "2022-10-31"
+    lines = {BEFORE_TAX: 0.463077, TAX: 0.419049, PER_SHARE: -0.01}
+    assert _served("net_income_incl_minority", (*year, "2023-01-30", {**lines, GROUP: 0.044028, OWN: -0.250038}),
+                   (*year, "2024-01-17", {**lines, GROUP: -0.044028, OWN: 0.044028})) == {"2022-10-31": (0.044, False)}
