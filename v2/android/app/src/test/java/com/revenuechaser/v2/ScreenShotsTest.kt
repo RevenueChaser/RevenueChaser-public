@@ -223,6 +223,7 @@ import com.revenuechaser.v2.alerts.AlertQuote
 import com.revenuechaser.v2.alerts.PriceAlert
 import com.revenuechaser.v2.ui.RcTopBar
 import com.revenuechaser.v2.ui.RcScreenToolbar
+import com.revenuechaser.v2.ui.ViewsUi
 import com.revenuechaser.v2.ui.AlertsScreen
 import com.revenuechaser.v2.ui.AlertsAsks
 import com.revenuechaser.v2.ui.AlertsUiState
@@ -2265,6 +2266,22 @@ class ScreenShotsTest {
     }
 
     /** The app's own frame round the longest figures a real alert has: a far price, a five-letter ticker, a price in the hundred thousands. */
+    /** The longest names with the state, count and buttons they have live; "Financials" read "F..." on the phone (31 Dec 2026). */
+    @Test fun toolbarsKeepTheirNames() {
+        val bars = listOf(
+            Triple("Implied Probability", "as of 30 Dec", 512), Triple("Credit Report", "report of 18 Dec", 118), Triple("SPX Gamma", "as of 30 Dec", 204),
+            Triple("Financials", "as of 30 Dec", 5423), Triple("News", "Economic calendar and headlines", 236), Triple("Sector Rotation", "30 Dec", 64), Triple("Asymmetric Growth", "Refreshing", null),
+        )
+        val views = ViewsUi(emptyMap(), null, "Default", false, "", emptyList(), null, null, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        shot { Column { bars.forEach { (name, state, count) -> RcScreenToolbar(name, state, count, "Refreshing…", {}, views) } } }
+        bars.forEach { (name) ->
+            val drawn = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            compose.onNodeWithText(name).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(drawn)
+            assertTrue("$name is whole", !drawn.single().isLineEllipsized(0))
+        }
+        capture()
+    }
+
     @Test fun alertsLongFigures() {
         val armed = listOf(
             PriceAlert("l1", "NVDA", true, 9999.0, "test", true, null),
