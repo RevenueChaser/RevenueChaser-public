@@ -344,6 +344,36 @@ def test_an_8k_release_dates_only_the_latest_quarter_before_it():
                             (MSFT, date(2025, 6, 30), date(2025, 7, 29), None, "sec/filings")]
 
 
+def test_a_release_compustat_dates_another_quarter_on_dates_no_second_one():
+    """#3418: the year's results came on 6 Apr, after Q1's end, and Q1's 10-Q without an 8-K: Q1 took 6 Apr. On 31 Dec 2026
+    40 served quarters had this shape."""
+    con = _con([("012141", "2025-12-31", "2026-04-06"), ("012141", "2026-03-31", "2026-05-12")], [])
+    _release(con, MSFT, "2026-04-06", "2026-04-06")
+    tables._report_history(con)
+    assert [(r[1], r[2], r[4]) for r in _served(con)] == [
+        (date(2025, 12, 31), date(2026, 4, 6), wrds_fund.FUNDQ.name),
+        (date(2026, 3, 31), date(2026, 5, 12), wrds_fund.FUNDQ.name)]
+    # Its own release counts when there is one, also with no ``rdq`` and with Compustat a day off for the year.
+    for rdq in ("2026-05-14", None):
+        con = _con([("012141", "2025-12-31", "2026-04-07"), ("012141", "2026-03-31", rdq)], [])
+        for day in ("2026-04-06", "2026-05-12"):
+            _release(con, MSFT, day, day)
+        tables._report_history(con)
+        assert [r[2] for r in _served(con)] == [date(2026, 4, 7), date(2026, 5, 12)]
+
+
+def test_a_release_on_two_quarters_compustat_days_stays_with_the_later_one():
+    """#3418 changes nothing where Compustat dates this quarter there too (a late filer's one release for two quarters), or
+    where the other row is the same quarter, ended days apart at two Compustat companies of one CIK."""
+    con = _con([("012141", "2025-12-31", "2026-04-07"), ("012141", "2026-03-31", "2026-04-06"),
+                ("005567", "2025-09-27", "2025-10-30"), ("012142", "2025-09-30", "2025-11-03")], [],
+               links=[("MSFT", MSFT, "012141"), ("HEI", HEI, "005567"), ("HEI-A", HEI, "012142")])
+    _release(con, MSFT, "2026-04-06", "2026-04-06")
+    _release(con, HEI, "2025-10-29", "2025-10-29")
+    tables._report_history(con)
+    assert [r[2] for r in _served(con)] == [date(2025, 10, 30), date(2025, 10, 29), date(2026, 4, 7), date(2026, 4, 6)]
+
+
 def test_a_fill_never_repeats_a_day_already_served_for_another_quarter():
     """9 Dec 2026 store: 528 days served for a Compustat quarter and a UW quarter a month off it. A UW or Alpha
     Vantage day that dates a served quarter already is not a second quarter; an Alpha Vantage day on or before its

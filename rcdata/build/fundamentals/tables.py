@@ -584,8 +584,9 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     **The 8-K item 2.02 release day is the truth for a past quarter**: its event day (``filing_item.report_date``),
     not its filing day, which lags it in 18 % of the 155k item 2.02 rows. Per Compustat quarter (``wrds/fundq``):
     the 2.02 release within ``SEC_REPORT_DAYS`` after the quarter's end that lies nearest Compustat's ``rdq`` is served
-    as ``sec/filings``. With no usable ``rdq`` it is the first release; but one within ``EARLY_DAYS`` after the
-    quarter's end gives way to the first within ``REPORT_FILING_DAYS`` before the quarter's own 10-Q or 10-K, however
+    as ``sec/filings``; one on the ``rdq`` of another quarter (a day off counts) is that quarter's and dates no other
+    (#3418: a year's results in April, then a 10-Q without a release).
+    With no usable ``rdq`` it is the first release; but one within ``EARLY_DAYS`` after the quarter's end gives way to the first within ``REPORT_FILING_DAYS`` before the quarter's own 10-Q or 10-K, however
     late that was filed, unless Compustat dates another quarter there (a day off counts; #3080), or the next quarter
     has ended by then and no later release came by its own report: the release is then that quarter's (PIII, 14 Oct
     2022). That later release may be the one of the quarter after next: asking for one more changed 1 of 307,838 days,
@@ -635,6 +636,9 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
                           AND e.day <= o.period_end + INTERVAL {EARLY_DAYS} DAY)
               AND (o.next_end IS NULL OR k.day <= o.next_end    -- past it, only when the next quarter has its own
                    OR EXISTS (SELECT 1 FROM k n WHERE n.cik = o.cik AND n.day > k.day AND n.day <= o.next_filed))),
+        dated AS (      -- the quarters Compustat dates on a release's day, a day off counts
+            SELECT k.cik, k.day, q.period_end FROM k JOIN q ON q.cik = k.cik
+                   AND q.rdq BETWEEN k.day - INTERVAL 1 DAY AND k.day + INTERVAL 1 DAY),
         near AS (   -- an inner join: DuckDB hashes no left join that carries an OR, and compares every pair of rows
             SELECT q.cik, q.period_end, k.day, k.source_as_of AS k_as_of, k.fetched_at AS k_fetched, k.run_id AS k_run
             FROM qn q JOIN (SELECT k.*, b.period_end AS reports FROM k LEFT JOIN
@@ -643,6 +647,10 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
                     AND (k.reports = q.period_end     -- a release that dates another late quarter is not this one's (#3210)
                          OR k.reports IS NULL AND k.day <= q.period_end + INTERVAL {SEC_REPORT_DAYS} DAY
                             AND (q.next_end IS NULL OR k.day <= q.next_end))     -- else a later quarter owns it
+            -- another quarter's report, unless Compustat dates this one there too (#3418)
+            WHERE coalesce(abs(date_diff('day', q.rdq, k.day)) <= 1, false) OR NOT EXISTS (
+                SELECT 1 FROM dated d WHERE d.cik = q.cik AND d.day = k.day
+                AND abs(date_diff('day', d.period_end, q.period_end)) > {wrds_fund.PERIOD_DAYS})
             QUALIFY row_number() OVER (PARTITION BY q.cik, q.period_end
                                        ORDER BY coalesce(k.reports = q.period_end, false) DESC,
                                                 abs(date_diff('day', coalesce(q.rdq, q.period_end::DATE), k.day)),
