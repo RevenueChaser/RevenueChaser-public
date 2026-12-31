@@ -254,14 +254,12 @@ R5_LEAN_BAND_SLACK = 1.5
 # The thresholds are on the scale of the beta the board actually computes: ``r6_beta`` is an OLS beta of daily
 # returns on Δ DGS10 in decimal, so it reads as equity duration. Measured over the one stored run there is
 # (``earnings_radar_latest.html``, 10 Nov 2026, 35 cards, 33 with a printed beta; #635, 20 Nov 2026):
-# min 2.5 · p25 6.4 · median 14.1 · p75 22.0 · p90 26.7 · max 47.4. The old 2.0 / 4.0 pair came from a different
-# scale and marked 100% / 82% of that day's names, so it separated nothing. HIGH is the measured p75 and VETO the
-# p90: "high" is the upper quartile, "extreme" the top decile (~3 names of 33, not 27). The beta itself is left
-# alone, because it is a real quantity (duration) and the card prints it.
+# min 2.5 · p25 6.4 · median 14.1 · p75 22.0 · p90 26.7 · max 47.4. The cut is that day's p90. It is the only cut the
+# past was read with (2012-2026, ``docs/module_earnings_radar/r6_macro.md``); the lower one at the p75 (22) was never tested and is
+# gone (avo, 31 Dec 2026).
 # One day is all the distribution there is — the card history went with #860 — so this is a calibration to be
 # re-taken once several runs' cards are stored again (#1250).
 R6_MIN_OBS = 20
-R6_RATE_HIGH = 22.0
 R6_RATE_VETO = 26.0
 # R7 — accounting (Sloan)
 R7_NI_MISMATCH_TOL = 0.01
@@ -304,7 +302,6 @@ TUNABLES = {
     "R5_LEAN_EXPIRY_DAYS": R5_LEAN_EXPIRY_DAYS,
     "R5_LEAN_BAND_SLACK": R5_LEAN_BAND_SLACK,
     "R6_MIN_OBS": R6_MIN_OBS,
-    "R6_RATE_HIGH": R6_RATE_HIGH,
     "R6_RATE_VETO": R6_RATE_VETO,
     "R7_NI_MISMATCH_TOL": R7_NI_MISMATCH_TOL,
     "R8_RETAIL_FADE": R8_RETAIL_FADE,

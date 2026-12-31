@@ -6,8 +6,8 @@
 
 ## What It Does
 
-Warns on the card when the name is **extremely rate-sensitive**, and says so
-when an FOMC or CPI day falls beside its report. It never blocks the trade. The
+Warns on the card when the share **moved with the 10-year yield** in the last 60
+sessions, and says so when an FOMC or CPI day falls beside its report. It never blocks the trade. The
 numeric score is audit-only (same pattern as R4's vol-edge).
 
 Until 23 Dec 2026 an extreme beta beside a rate event set `final_action =
@@ -25,23 +25,33 @@ so β ≈ equity duration (−10 ≈ 10% price drop per 1pp yield rise).
 
 | |β| | Effect |
 |:---:|--------|
-| > 26 | warning (reason) `extreme rate sensitivity`; it **names the rate event** (FOMC/CPI) when one overlaps the print ±1 trading day and the beta is not noisy (`\|t\| ≥ 2`) (`R6_RATE_VETO`) |
-| > 22 | reason only — does not block (`R6_RATE_HIGH`) |
-| else | measured, no penalty |
+| > 26 | warning (reason) in words, without the figure; it **names the rate event** (FOMC/CPI) when one overlaps the print ±1 trading day and the beta is not noisy (`\|t\| ≥ 2`) (`R6_RATE_VETO`) |
+| else | measured, nothing is said and nothing is taken off |
 
-The two cuts are calibrated to the scale of this beta, not chosen (#635, 20 Nov 2026). The only stored run on
+The two sentences (avo, 31 Dec 2026; the word "extreme" and the figure left the card, the figure stays in the daily record):
+
+- `|t| ≥ 2`: "moved strongly with the 10-year yield in the last 60 sessions; in the past most of this faded in the next 60".
+  In stored bars from 2012 to 2026 names with this warning went on to move the same way, by far less than the figure claimed.
+- `|t| < 2` or no t: "moved with the 10-year yield in the last 60 sessions, but the link is weak".
+
+**Report days leave the beta.** The return of a past report's reaction session is not a move with the yield, so it is dropped
+(`pipeline._gap_sessions`): the company's reported quarters and this card's own report once it is out, each on the session its
+8-K settles (`shown.reaction_session`). A report without an 8-K that decides it, most often a foreign company's, stays in.
+Until 31 Dec 2026 the code read a history that was always empty and dropped nothing.
+
+The cut is calibrated to the scale of this beta, not chosen (#635, 20 Nov 2026). The only stored run on
 disk (`earnings_radar_latest.html`, 10 Nov 2026, 35 cards, 33 with a printed beta) measures
 min 2.5 · p25 6.4 · **median 14.1** · p75 22.0 · p90 26.7 · max 47.4. The previous pair, 2.0 / 4.0, came from
 another scale and marked **100%** and **82%** of that day's names, which separated nothing and is how one day
-went from 0 to 8 `NO_TRADE` when R6 still blocked. `R6_RATE_HIGH` is now that p75 (the upper quartile) and `R6_RATE_VETO` the p90
-(the top decile, ~3 names of 33). The beta itself is unchanged: it is a
-real quantity — duration — and the card prints it.
+went from 0 to 8 `NO_TRADE` when R6 still blocked. `R6_RATE_VETO` is now that p90
+(the top decile, ~3 names of 33). A second cut at the p75 (22) gave a reason and took 15 points; it was never tested and is gone
+(avo, 31 Dec 2026).
 
 One run is the whole distribution, because the per-card history went with #860, so this is a calibration to
 re-take once several runs' cards are stored again (#1250).
 
-The `> 22` step also subtracts 15 from R6's score, but **R6's weight in the composite is 0**, so that −15
-reaches no card: above `R6_RATE_HIGH` and below `R6_RATE_VETO` the effect is the reason line alone.
+A named rate event also subtracts 15 from R6's score, but **R6's weight in the composite is 0**, so that −15
+reaches no card.
 
 The rate event is named only for a real beta: `|t| < 2` on the beta, or no t statistic at all, is "noisy" and
 the warning stands without it (`noisy_beta`, `beta_tstat` on the card; owner, 10 Nov 2026, #635).

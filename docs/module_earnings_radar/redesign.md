@@ -535,8 +535,8 @@ Earnings-gap days are dropped from β.
 
 ### Badge ≠ veto_flag
 
-The two cuts written as 4 and 2 below are `R6_RATE_VETO` / `R6_RATE_HIGH`,
-recalibrated to **26 / 22** on 21 Nov 2026 (#635): measured over a run's cards,
+The cut written as 4 below is `R6_RATE_VETO`; the one written as 2 is gone (avo, 31 Dec 2026).
+They were recalibrated to **26 / 22** on 21 Nov 2026 (#635): measured over a run's cards,
 4 and 2 marked 82% and 100% of the names. The shape of the rule is unchanged —
 see `r6_macro.md` for the distribution and the current numbers.
 

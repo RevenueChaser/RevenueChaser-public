@@ -2,7 +2,7 @@
 one +/-20% gap moves an OLS slope a lot. docs/module_earnings_radar/redesign.md R6: "Earnings-gap days are dropped from beta". The
 return that ends on a completed print's reaction session (core/reaction_anchor) now leaves both the beta and its
 t-stat. Offline."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -52,13 +52,22 @@ def test_r6_beta_drops_the_reaction_sessions_it_is_given():
 
 
 BARS = [{"date": d, "close": 100.0} for d in ("2026-01-15", "2026-01-16", "2026-01-20", "2026-01-21")]
+AFTER_CLOSE = datetime(2026, 1, 16, 21, 5)       # UTC, as EDGAR's times are stored: 16:05 in New York
+BEFORE_OPEN = datetime(2026, 1, 16, 12, 0)       # 07:00
 
 
-def test_the_reaction_session_of_each_completed_print():
-    hist = [{"report_date": "2026-01-16", "report_time": "postmarket", "actual_eps": 1.0},   # AMC: next session
-            {"report_date": "2026-01-21", "report_time": "premarket", "actual_eps": None}]   # not reported yet
-    assert _gap_sessions(hist, BARS) == {"2026-01-20"}
-    assert _gap_sessions([{"report_date": "2026-01-16", "report_time": "premarket", "actual_eps": 1.0}], BARS) == \
-        {"2026-01-16"}
-    assert _gap_sessions([{"report_date": "2025-10-16", "report_time": "premarket", "actual_eps": 1.0}], BARS) == \
-        set(), "a print older than the window has no session in it"
+@pytest.mark.parametrize("days, accepted, dropped", [
+    (["2026-01-16"], [AFTER_CLOSE], {"2026-01-20"}),                      # Friday evening: Tuesday, over the holiday
+    ([date(2026, 1, 16)], [BEFORE_OPEN], {"2026-01-16"}),
+    (["2026-01-16", "", None], [BEFORE_OPEN], {"2026-01-16"}),            # a card whose own report is still ahead
+    (["2026-01-16"], [datetime(2026, 1, 16, 17, 0)], set()),              # 12:00: nothing says when the release came out
+    (["2026-01-16"], [], set()),                                          # a foreign company files no 8-K
+    (["2026-01-16"], None, set()),                                        # the times could not be read
+    (["2025-10-16"], [datetime(2025, 10, 16, 21, 5)], set()),             # older than the window
+])
+def test_the_reaction_session_of_each_report_that_its_8k_settles(days, accepted, dropped):
+    assert _gap_sessions(days, BARS, accepted) == dropped
+
+
+def test_no_bars_drop_nothing():
+    assert _gap_sessions(["2026-01-16"], [], [AFTER_CLOSE]) == set()

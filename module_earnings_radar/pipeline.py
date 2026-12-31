@@ -80,17 +80,17 @@ def r6_beta(bars: list, yield_by_date: dict[str, float],
     return beta, yield_beta_tstat(stock_by_date, yield_by_date or {}, beta, gap_sessions)
 
 
-def _gap_sessions(hist: list, bars: list) -> set[str]:
-    """The reaction session (core/reaction_anchor) of every reported print in ``hist`` that falls in ``bars``:
-    the earnings-gap days R6's beta drops (docs/module_earnings_radar/redesign.md R6, review N1)."""
-    out = set()
-    for h in hist or []:
-        if h.get("actual_eps") is None or not h.get("report_date"):
-            continue
-        anchor = reaction_anchor(bars, str(h["report_date"])[:10], h.get("report_time"))
-        if anchor:
-            out.add(anchor[0])
-    return out
+def _gap_sessions(days, bars: list, accepted) -> set[str]:
+    """The reaction session of every report of ``days`` (ISO report days) that falls in ``bars``: the earnings-gap days R6's
+    beta drops (docs/module_earnings_radar/redesign.md R6, review N1). ``accepted`` are the times of the company's 8-Ks with
+    results; a report they do not settle (``shown.reaction_session``, most often a foreign company's) stays in the beta."""
+    held = {str(b.get("date") or b.get("datetime") or "")[:10] for b in bars or []} - {""}
+    if not held or not accepted:
+        return set()
+    # A report's session is its own day or the next one: a week before the first bar holds every day that can reach it.
+    first = (date.fromisoformat(min(held)) - timedelta(days=7)).isoformat()
+    recent = {d for d in (str(day or "")[:10] for day in days) if first <= d <= max(held)}
+    return {s for s in (shown.reaction_session(d, accepted) for d in recent) if s in held}
 
 
 def _agh_context(ticker: str) -> dict:
@@ -866,7 +866,9 @@ class EarningsPipeline:
             short_as_of=shorts.get("settlement_date"),
             si_basis=shorts.get("si_basis"),
         )
-        beta, beta_t = r6_beta(ohlc, self._dgs10_cache or {}, _gap_sessions(hist, ohlc))
+        # The company's reported quarters, and this card's own report once it is out (avo, 31 Dec 2026).
+        report_days = [r.get("report_date") for r in (self._reported or {}).get(ticker.upper()) or [] if r.get("eps_reported") is not None]
+        beta, beta_t = r6_beta(ohlc, self._dgs10_cache or {}, _gap_sessions([*report_days, own_day if out else ""], ohlc, eight_ks))
         # rate_event_overlap: FOMC/CPI within the print's ±1 trading day, from the stored economic calendar
         # (E5d, #372). None (the store does not span the window) or a noisy beta (|t| < 2): R6's warning stands
         # without the rate event.
@@ -1022,8 +1024,8 @@ class EarningsPipeline:
             }
 
         # R4 is not a direction rule (0% weight, excluded from rule_results), so
-        # surface it explicitly — otherwise its reasons never reach the Why chips
-        # and OPTIONS_*/SHARES_* actions are a black box.
+        # surface it explicitly: the page shows its option figures without the
+        # score, the daily record keeps the score too (avo, 31 Dec 2026).
         if r4 is not None and r4.available and r4.score is not None:
             rule_audit["rule4_volatility"] = {
                 "label": "Vol Edge",
