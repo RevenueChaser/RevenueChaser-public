@@ -33,11 +33,11 @@ WEAK = "moved with the 10-year yield in the last 60 sessions, but the link is we
 def pairs(dates: list[str], stock_by_date: dict[str, float], yield_by_date: dict[str, float],
           exclude: frozenset | set = frozenset()) -> tuple[list[float], list[float]]:
     """``(returns, yield changes)`` over consecutive ``dates`` (sorted, common to both): the pairs R6's beta and
-    its t-stat (``pipeline.yield_beta_tstat``) are both formed from. A pair ending on a date in ``exclude`` or with
-    a missing (or zero start) value is left out; the yield change is in decimal (percent / 100)."""
+    its t-stat (``pipeline.yield_beta_tstat``) are both formed from. A pair whose return holds a date in ``exclude``
+    (the date itself has no yield on a bond holiday) or with a missing (or zero start) value is left out; the yield change is in decimal (percent / 100)."""
     r, dy = [], []
     for a, b in zip(dates, dates[1:]):
-        if b in exclude:
+        if any(a < d <= b for d in exclude):
             continue
         p0, p1 = stock_by_date[a], stock_by_date[b]
         y0, y1 = yield_by_date[a], yield_by_date[b]

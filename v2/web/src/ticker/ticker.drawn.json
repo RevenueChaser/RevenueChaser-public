@@ -4,7 +4,7 @@
    "scope": "Tier B, watchlist",
    "lines": [
     ["Reports", "24 Dec, before open", "", ""],
-    ["Action", "Options, bullish", "pos", ""],
+    ["Action", "Trade, bullish", "pos", ""],
     ["Direction", "▲ Bullish", "pos", ""],
     ["Confidence", "62%", "pos", ""],
     ["Expected move", "6.4%", "", ""]
@@ -128,7 +128,7 @@
    "scope": "Tier B, watchlist",
    "lines": [
     ["Reports", "24 Dec, before open", "", ""],
-    ["Action", "Options, bullish", "pos", ""],
+    ["Action", "Trade, bullish", "pos", ""],
     ["Direction", "▲ Bullish", "pos", ""],
     ["Confidence", "62%", "pos", ""],
     ["Expected move", "6.4%", "", ""]

@@ -78,7 +78,7 @@ it.each([
   ['2026-09-30: 1.2 vs 1.1 (alphavantage/earnings)', '30 Sep 2026: 1.2 vs 1.1'],
   ['Once this report has passed, -1E is this report', 'Once this report has passed, the last bar is this report'],
   ['live slots only (growth · accel · event), weights renormalized. No 50-fills.', 'only the parts with data count (growth, acceleration, past beats). A missing part is left out, never filled with a middle value.'],
-  ['|dir| ≥ 18 AND R8', 'Direction strength ≥ 18 and Sentiment'],
+  ['|dir| ≥ 18 and coverage ≥ 50%. Options or shares is not said: no test showed a way to choose.', 'Direction strength ≥ 18 and coverage ≥ 50%. Options or shares is not said: no test showed a way to choose.'],
 ])('%s is told as %s', (text, want) => expect(told(text)).toBe(want));
 
 it("no code name is left in the open name, the folds, the help and the gates box (#3266)", () => {

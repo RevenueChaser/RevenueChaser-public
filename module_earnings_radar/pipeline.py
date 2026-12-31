@@ -556,6 +556,8 @@ class EarningsPipeline:
         self.input_sources["reported"] = (
             "none" if reported is None else {"stored": len(reported), "missing": len(scoring) - len(reported)})
         self._releases = stored_inputs.release_times(self._reported)
+        timed = sum(1 for times in self._releases.values() if times)
+        self.input_sources["release_times"] = {"stored": timed, "missing": len(self._reported) - timed}
         self._filing_days = stored_inputs.filing_days(self._reported)
         self._warm_estimates()
         self._warm_estimate_quarters(scoring)

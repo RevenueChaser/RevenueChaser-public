@@ -69,7 +69,6 @@ const TERMS: ReadonlyArray<[RegExp, string]> = [
   [/\bExp\. Move Max\b/g, 'Expected move, highest'],
   [/\bvolume book: EM band net gamma red\b/g, 'net gamma inside the expected move is negative'],
   [/\bvolume book: EM band net gamma green\b/g, 'net gamma inside the expected move is positive'],
-  [/ AND /g, ' and '],
   [/\bis a tag \(never a vote\)/g, 'is shown and never votes'],
   [/\bGM (held|fell|below)\b/g, 'gross margin $1'],
   [/\btake rate\/GM\b/g, 'take rate or gross margin'],

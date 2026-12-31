@@ -90,7 +90,8 @@ confidence_score = 100 × Σ(weight_i × coverage_i) / 0.45 × (1 − disagreeme
 ### Shown, and read by no rule (#2819)
 
 Since Unusual Whales ended (#1860) these card fields come from the store, through `module_earnings_radar/shown.py`. They are
-kept apart from the rules' inputs: R4 still has no price and no past moves, R6 still knows no past report day.
+kept apart from the rules' inputs: R4 still has no price and no past moves. R6 reads one thing of them: the reaction
+days of past reports, only to leave them out of its beta (31 Dec 2026).
 
 | Field | From | Empty when |
 |---|---|---|

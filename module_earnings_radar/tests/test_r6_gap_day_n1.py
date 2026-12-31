@@ -35,6 +35,15 @@ def test_a_gap_day_bends_the_beta_until_it_is_left_out():
     assert yield_beta(stock, yld, exclude={GAP_DAY}) == pytest.approx(-10.0, abs=0.05)
 
 
+def test_a_gap_on_a_day_without_a_yield_is_left_out_too():
+    """On a bond holiday (Veterans Day, Columbus Day) shares trade and the 10-year yield has no value: the return over that day
+    holds the jump."""
+    stock, yld = _gapped()
+    del yld[GAP_DAY]
+    assert abs(yield_beta(stock, yld) + 10.0) > 1.0
+    assert yield_beta(stock, yld, exclude={GAP_DAY}) == pytest.approx(-10.0, abs=0.05)
+
+
 def test_the_t_stat_reads_the_same_pairs():
     stock, yld = _gapped()
     beta = yield_beta(stock, yld, exclude={GAP_DAY})

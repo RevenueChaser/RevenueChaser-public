@@ -75,7 +75,6 @@ private val TERMS = listOf(
     Regex("""\bExp\. Move Max\b""") to "Expected move, highest",
     Regex("""\bvolume book: EM band net gamma red\b""") to "net gamma inside the expected move is negative",
     Regex("""\bvolume book: EM band net gamma green\b""") to "net gamma inside the expected move is positive",
-    Regex(""" AND """) to " and ",
     Regex("""\bis a tag \(never a vote\)""") to "is shown and never votes",
     Regex("""\bGM (held|fell|below)\b""") to "gross margin $1",
     Regex("""\btake rate/GM\b""") to "take rate or gross margin",

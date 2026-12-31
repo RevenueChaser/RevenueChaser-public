@@ -817,8 +817,9 @@ def confirmed_reports(report_days: dict) -> dict[str, list[str]]:
 def release_times(reported: dict) -> dict[str, list[datetime]]:
     """``{ticker: UTC times}``, oldest first: when EDGAR accepted each 8-K with results (item 2.02) of the companies of
     ``reported`` (``store_reads.reported_quarters``), back to the reports Edge reads (#2825). A company that filed none in that
-    time is absent; one whose 8-Ks carry no stored time has an empty list. Shown only; a failed read, or one that finds no 8-K
-    of anybody, gives every name an empty list, so no card calls a company foreign because of it."""
+    time is absent; one whose 8-Ks carry no stored time has an empty list. Shown, and R6's beta leaves the reaction days
+    out by it. A failed read, or one that finds no 8-K of anybody, gives every name an empty list, so no card calls a company foreign
+    because of it, and R6 drops no day; ``input_sources["release_times"]`` then counts none."""
     from .shown import EDGE_REPORTS, OWN_REPORT_DAYS
     today, cik_of, days = calendar.today_ny(), {}, []
     for ticker, rows in (reported or {}).items():
@@ -833,7 +834,7 @@ def release_times(reported: dict) -> dict[str, list[datetime]]:
         for r in market_read.filing_items(set(cik_of.values()), "8-K", min(days) - timedelta(days=OWN_REPORT_DAYS)):
             if r.get("item") == "2.02":
                 filed.setdefault(str(r["cik"]), []).append(r.get("accepted_at"))
-    except Exception as exc:  # noqa: BLE001 - shown only; the cards stand without it
+    except Exception as exc:  # noqa: BLE001 - the cards stand without it
         _note_once("filing_item 8-K times", exc)
         filed = {}
     if not filed:
