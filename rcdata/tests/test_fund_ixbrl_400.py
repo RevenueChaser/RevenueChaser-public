@@ -126,3 +126,10 @@ def test_a_segments_share_is_told_by_the_whole_company_and_by_the_customers_own_
     for more in ({"srt:RangeAxis": "srt:MaximumMember"}, {"dei:LegalEntityAxis": "x:OtherMember"}):
         assert ("Bravo", 0.20, "revenue") in shares(most, ("Acme", 22, {}), ("Acme", 70, {**seg, **more}), ("Bravo", 20, seg))
         assert ("Bravo", 0.20, "revenue") in shares(most, ("Acme", 22, more), ("Acme", 70, seg), ("Bravo", 20, seg))
+    # Nor does a share of one sales channel, or of one channel within the segment: neither is of the whole or the segment.
+    direct = {"srt:SalesChannelAxis": "x:DirectMember"}
+    assert ("Bravo", 0.20, "revenue") in shares(most, ("Acme", 22, direct), ("Acme", 70, seg), ("Bravo", 20, seg))
+    assert ("Bravo", 0.20, "revenue") in shares(most, ("Acme", 22, {}), ("Acme", 70, {**seg, **direct}), ("Bravo", 20, seg))
+    # The only segment of a company with 5% of rent beside its contracts is the company: a group and its member may pass 100%.
+    only = [("Revenues", "all", "1,000"), (contract, "all", "950"), (contract, "seg", "950")]
+    assert shares(only, ("TopTen", 74, seg), ("Acme", 30, seg)) == {("Top Ten", 0.74, "revenue"), ("Acme", 0.30, "revenue")}

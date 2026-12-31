@@ -39,6 +39,8 @@ BASE_AXES = (*AXES, "SubsegmentsAxis", "CounterpartyNameAxis")
 RANGE_AXIS, ENTITY_AXIS = "RangeAxis", "LegalEntityAxis"
 #: Shares are tagged as displayed, to a percent or a tenth of one.
 SHARE_ROUNDING = 0.0101
+#: Contract revenue this near the company's largest revenue lacks only some rent or interest: its segments are the company's.
+NEARLY_ALL = 0.9
 #: Two shares of one customer further apart than this are two figures: 24 % and 24.5 % may be one, 24 % and 25 % are not.
 SAME_SHARE = 0.0051
 # A segment may carry a second dimension saying it is an operating segment (PG, PLD, TJX, NEE; #400 WP4), and an
@@ -253,21 +255,30 @@ def _plain(member: str) -> str:
 
 def _part_sizes(found, end: date) -> dict[tuple[str, str], float]:
     """``{(axis, member): its part of the revenue of the year that ended ``end``}`` of the members of :data:`BASE_AXES`
-    whose revenue the document tags, over the company's largest: a segment may hold all of the contract revenue and a fifth
-    of the whole (#3419)."""
-    whole = 0.0
-    parts: dict[tuple[str, str], float] = {}
+    whose revenue the document tags, each over the whole of its own concept. A concept that is less than
+    :data:`NEARLY_ALL` of the company's largest is measured over that one: a segment may hold all of the contract revenue
+    and a fifth of the company (#3419)."""
+    wholes: dict[str, float] = {}
+    parts: dict[tuple[str, str, str], float] = {}
     for f, ctx, value in found:
-        if local(f["name"]) not in REVENUE_CONCEPTS or ctx["end"] != end or not _year_long(ctx):
+        concept = local(f["name"])
+        if concept not in REVENUE_CONCEPTS or ctx["end"] != end or not _year_long(ctx):
             continue
         dims = [(local(a), m) for a, m in ctx["dims"].items()
                 if not (local(a) == CONSOLIDATION_AXIS and local(m) == OPERATING_SEGMENTS)]
         if not dims:
-            whole = max(whole, value)
+            wholes[concept] = max(wholes.get(concept, 0.0), value)
         elif len(dims) == 1 and dims[0][0] in BASE_AXES:
-            key = (dims[0][0], _plain(dims[0][1]))
+            key = (concept, dims[0][0], _plain(dims[0][1]))
             parts[key] = max(parts.get(key, 0.0), value)
-    return {key: value / whole for key, value in parts.items()} if whole > 0 else {}
+    largest = max(wholes.values(), default=0.0)
+    sizes: dict[tuple[str, str], float] = {}
+    for (concept, axis, member), value in parts.items():
+        whole = wholes.get(concept, 0.0)
+        whole = whole if whole >= NEARLY_ALL * largest else largest
+        if whole > 0:
+            sizes[axis, member] = max(sizes.get((axis, member), 0.0), value / whole)
+    return sizes
 
 
 def _of_a_part(rows: list[dict], found, end: date) -> list[bool]:
@@ -276,7 +287,7 @@ def _of_a_part(rows: list[dict], found, end: date) -> list[bool]:
     A segment beside the customer says one of two things: the share is of that segment's revenue (Valhi: 26% of
     Component Products), or it is of the whole and the customer buys from that segment (Argan). The numbers tell them
     apart, for every share of that segment at once: a share of the whole is no bigger than the segment itself nor
-    than the customer's share with no segment beside it (#3419), one customer has no two shares of the whole, and the
+    than the customer's share with nothing beside it (#3419), one customer has no two shares of the whole, and the
     customers' shares beside the members of one axis do not pass 100% together (NVIDIA tags two customers of a segment
     with 22% and 14% of the whole, beside a region with 76% of another base). What the numbers leave open stays a share
     of revenue, and so does a share of a segment that is the whole company. The top of a range ("up to 88%") and a share
@@ -284,16 +295,16 @@ def _of_a_part(rows: list[dict], found, end: date) -> list[bool]:
     sizes = _part_sizes(found, end)
     bases = [{(a, _plain(m)) for a, m in r["dims"].items() if a in BASE_AXES} for r in rows]
     parts: set[tuple[str, str]] = set()
-    plain = [RANGE_AXIS not in r["dims"] and ENTITY_AXIS not in r["dims"] for r in rows]
-    whole: dict[tuple, float] = {}      # each customer's biggest share with no segment beside it
-    for r, of, own in zip(rows, bases, plain):
-        if own and not of:
+    beside = [set(r["dims"]) - {CUSTOMER_AXIS, TYPE_AXIS, BENCHMARK_AXIS} for r in rows]
+    whole: dict[tuple, float] = {}      # each customer's biggest share with nothing beside it
+    for r, axes in zip(rows, beside):
+        if not axes:
             key = r["member"], r["period_start"]
             whole[key] = max(whole.get(key, 0.0), r["share"])
     biggest: dict[str, dict[str, float]] = {}      # by axis, each customer's biggest share
-    for r, of, own in zip(rows, bases, plain):
+    for r, of, axes in zip(rows, bases, beside):
         parts |= {b for b in of if r["share"] > sizes.get(b, 1.0) + SHARE_ROUNDING}
-        if own and r["share"] > whole.get((r["member"], r["period_start"]), 1.0) + SAME_SHARE:
+        if len(axes) == 1 and r["share"] > whole.get((r["member"], r["period_start"]), 1.0) + SAME_SHARE:
             parts |= of
         for o, other in zip(rows, bases):
             if o["member"] == r["member"] and abs(o["share"] - r["share"]) > SAME_SHARE and of and other != of and other:
