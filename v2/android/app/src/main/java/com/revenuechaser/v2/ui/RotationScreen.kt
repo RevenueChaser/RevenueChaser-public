@@ -385,7 +385,7 @@ internal fun RotMap(paths: List<RotPath>, focus: String?, trail: Boolean, label:
         ) {
             val f = frame()
             grid(f, side, c, ink)
-            clipRect(px(PAD), px(PAD), px(f.far), px(f.far)) { paths.sortedBy { it.ticker == chosen }.forEach { trace(it, f, c, ink, on = it.ticker == chosen, dim = chosen != null && it.ticker != chosen, trail = trail) }; names(paths, f, c, ink, chosen) }
+            clipRect(px(PAD), px(PAD), px(f.far), px(f.far)) { paths.sortedBy { it.ticker == chosen }.forEach { trace(it, f, c, ink, on = it.ticker == chosen, dim = chosen != null && it.ticker != chosen, trail = trail) }; names(paths, f, c, ink, chosen, trail) }
         }
     }
 }
@@ -446,10 +446,16 @@ private fun DrawScope.trace(p: RotPath, f: RotFrame, c: RcColors, ink: TextMeasu
 }
 /** The names beside the newest dots: right of the dot, else at the first free side. A name with no free side is left out (the picked one
  * never): the live map of 31 Dec 2026 had seven names on top of each other. A tap or a zoom tells it. */
-private fun DrawScope.names(paths: List<RotPath>, f: RotFrame, c: RcColors, ink: TextMeasurer, chosen: String?) {
+private fun DrawScope.names(paths: List<RotPath>, f: RotFrame, c: RcColors, ink: TextMeasurer, chosen: String?, trail: Boolean) {
     val field = Rect(px(f.pad), px(f.pad), px(f.far), px(f.far))
     val heads = paths.mapNotNull { p -> p.points.lastOrNull { it != null }?.let { p to Offset(px(f.x(it.ratio)), px(f.y(it.momentum))) } }.filter { field.contains(it.second) }
     val taken = heads.map { Rect(it.second, 6.dp.toPx()) }.toMutableList()
+    // The trail's arrow stands 13 dp before its dot; no name lies over it.
+    if (trail) heads.forEach { (p, at) ->
+        val before = p.points.filterNotNull().dropLast(1).lastOrNull() ?: return@forEach
+        val turn = atan2(at.y - px(f.y(before.momentum)), at.x - px(f.x(before.ratio)))
+        taken += Rect(Offset(at.x + 13.dp.toPx() * cos(turn), at.y + 13.dp.toPx() * sin(turn)), 4.dp.toPx())
+    }
     heads.sortedByDescending { it.first.ticker == chosen }.forEach { (p, at) ->
         val faint = if (chosen == null || p.ticker == chosen) 1f else 0.15f
         val said = ink.measure(p.label, TextStyle(color = c.bright.copy(alpha = faint), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, fontFamily = Tabular.fontFamily))
@@ -673,14 +679,20 @@ private fun HeatTiles(v: RotHeatView, picked: String?, onPick: (String) -> Unit,
 @Composable
 private fun Tile(at: RotBox, name: String, move: String, say: String, color: Color, on: Boolean, wide: Boolean, onPress: () -> Unit) {
     val c = LocalRc.current
-    // A sector's name is never broken inside a word ("Energ/y"): the letters go down to 9 until its longest word fits, and past that it is cut on one line.
+    // A sector's name is never broken inside a word ("Energ/y"): the letters go down to 9 until it stands whole on one line or two, and past that it is cut on one.
     val ink = rememberTextMeasurer()
-    val room = with(LocalDensity.current) { (at.w - 5).dp.toPx() }
-    val fits = remember(name, at.w, wide, ink, room) { listOf(12, 11, 10, 9).firstOrNull { s -> !wide || name.split(' ').all { ink.measure(it, TextStyle(fontSize = s.sp, fontWeight = FontWeight.SemiBold, fontFamily = Tabular.fontFamily)).size.width <= room } } }
+    val near = LocalDensity.current
+    val fits = remember(name, at, wide, ink, near) {
+        val room = with(near) { (at.w - 5).dp.toPx() }
+        listOf(12, 11, 10, 9).firstOrNull { s ->
+            fun whole(text: String) = ink.measure(text, TextStyle(fontSize = s.sp, fontWeight = FontWeight.SemiBold, fontFamily = Tabular.fontFamily)).size.width <= room
+            !wide || whole(name) || (at.h >= (2.3 * s + 12) * near.fontScale + 3 && name.split(' ').all(::whole))
+        }
+    }
     val size = if (wide) (fits ?: 9).toDouble() else (min(at.w, at.h) / 4.2).coerceIn(10.0, 24.0)
     Box(Modifier.boxed(at).padding(0.5.dp).background(if (on) c.accent else c.card).padding(if (on) 1.5.dp else 0.dp).background(color).clickable(onClick = onPress).clearAndSetSemantics { contentDescription = say; role = Role.Button }, contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(1.dp)) {
-            if (at.w >= 34 && at.h >= 22) Text(name, color = c.bright, fontSize = size.sp, lineHeight = (size * 1.15).sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = if (wide && fits != null && at.h >= 52) 2 else 1, overflow = TextOverflow.Ellipsis)
+            if (at.w >= 34 && at.h >= 22) Text(name, color = c.bright, fontSize = size.sp, lineHeight = (size * 1.15).sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = if (wide && fits != null) 2 else 1, overflow = TextOverflow.Ellipsis)
             if (at.w >= 44 && at.h >= 38) Text(move, color = c.bright, fontSize = maxOf(10.0, size * 0.62).sp, lineHeight = maxOf(12.0, size * 0.75).sp, style = Tabular, maxLines = 1)
         }
     }
