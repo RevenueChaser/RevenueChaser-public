@@ -335,11 +335,13 @@ def test_a_writer_that_fails_in_the_second_half_stores_nothing_and_the_hour_is_a
     assert due and reading.second_pending(now=later) == due
 
 
-def test_a_half_that_answers_with_no_form_is_no_reading_of_the_hour_3389(monkeypatch):
+@pytest.mark.parametrize("answer, why", [(["h1"], "not a JSON object"), ({}, "left every field out"),
+                                         ({"tone": _one_word("h0", "risk_on")}, "was not in the window")])
+def test_a_half_that_gives_nothing_to_store_is_no_reading_of_the_hour_3389(monkeypatch, answer, why):
     _hour_of("one", "two")
-    _Short(monkeypatch, 1, lambda ids: {"tone": _one_word("h0", "quiet")} if ids == ["h0"] else ["h1"])
+    _Short(monkeypatch, 1, lambda ids: {"tone": _one_word("h0", "quiet")} if ids == ["h0"] else answer)
     out = reading.run(now=NOW)
-    assert (out["stored"], out["cut"]) == (0, True) and "no JSON object" in out["error"] and _stored_fields() == []
+    assert (out["stored"], out["cut"]) == (0, True) and why in out["error"] and _stored_fields() == []
 
 
 def test_a_cut_first_reading_does_not_stop_the_second_ones_3389(monkeypatch):

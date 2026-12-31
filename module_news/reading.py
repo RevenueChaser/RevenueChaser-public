@@ -237,7 +237,7 @@ def parse(reply: str, rows: list[dict]) -> tuple[list[dict], list[str]]:
 
 
 class Unread(RuntimeError):
-    """The hour has no whole answer: a reply was cut at :data:`MAX_TOKENS` with few headlines too, or one part's was no form.
+    """The hour has no whole answer: a reply was cut at :data:`MAX_TOKENS` with few headlines too, or one part gave no field.
     The hour's own fault, not the writer's."""
 
 
@@ -252,18 +252,19 @@ def _is_object(reply: str) -> bool:
 def _ask(writer: llm_backup.Writer, rows: list[dict], start: float, end: float,
          halvings: int, part: bool = False) -> list[tuple[list[dict], str, tuple[str, str]]]:
     """``(headlines, reply, (provider, model))`` of each call it took, newest headlines first. Raises the writer's error, or
-    :class:`Unread` as soon as one part is cut that may not be halved, or answered with no form: half an hour is no reading of it.
-    An hour asked whole may answer with no form; :func:`parse` says so."""
+    :class:`Unread` as soon as one part is cut that may not be halved, or gave no field to store: half an hour is no reading of
+    it. An hour asked whole may give none; :func:`parse` says so."""
     usage: dict = {}
     try:
         # The DeepSeek API thinks only when asked, and without it half the fields came in a form that cannot be stored (30 Dec
         # 2026, ten hours: 20 kept and 22 dropped; with it 47 and 1, at most 21 s). EVREN's model thinks by itself.
         reply, pair = writer.ask(SYSTEM, prompt(rows, start, end), thinking=True, max_tokens=MAX_TOKENS, json_mode=True,
                                  prompt_version=PROMPT_VERSION, validate=_is_object, usage=usage)
-        if _is_object(reply) or (usage.get("finish_reason") != "length" and not part):
+        if usage.get("finish_reason") != "length" or _is_object(reply):
+            fields, why = parse(reply, rows)
+            if part and not fields:
+                raise Unread(f"one part of the hour, {len(rows)} headlines, gave nothing to store: {'; '.join(why)}")
             return [(rows, reply, pair)]
-        if usage.get("finish_reason") != "length":
-            raise Unread(f"one part of the hour, {len(rows)} headlines, was answered with no JSON object")
         why = "the reply was cut at max_tokens (finish_reason length) in the middle"
     except llm_jobs.Error as exc:
         if usage.get("finish_reason") != "length":
