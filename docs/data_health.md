@@ -234,7 +234,7 @@ weekly dataset is in its cycle for 8 days after its last check, a monthly one fo
 or a provider at its day cap) does not reset the clock: the status comes from the newest check that is not
 skipped. A dataset that is checked every session while its source publishes less often is counted against its
 need's `max_lag` instead (`DatasetCard.lag_need` in `rcdata/needs/screen.py`): FINRA's short interest and the SEC's
-fails-to-deliver are two releases a month, and Yahoo's estimates ask each company once a week, so a run that found
+fails-to-deliver are two releases a month, and Yahoo's estimates have days without a round, so a run that found
 nothing new is within its cycle and the reason text
 says "publication window" rather than a session. Congress trades (`house/ptr`, `senate/ptr`) and TickerInside's
 ownership ledger have days without anything new, so they are counted from the day of their last good check

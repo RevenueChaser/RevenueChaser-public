@@ -192,7 +192,7 @@ def test_the_builder_s_sec_paths_space_themselves_only_when_the_bucket_falls_bac
             now[0] += s
         ctx = base.RunContext(run_id="r", dataset="d", clock=lambda: now[0], sleep=sleep)
         for pacer in (sec.Pacer(ctx, shared=shared),
-                      common.Spacing(common.SEC_INTERVAL_S, ctx.clock, ctx.sleep, shared=shared)):
+                      base.Spacing(common.SEC_INTERVAL_S, ctx.clock, ctx.sleep, shared=shared)):
             slept.clear()
             for _ in range(3):
                 pacer.wait()

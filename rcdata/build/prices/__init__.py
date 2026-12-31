@@ -16,7 +16,7 @@ last dataset of the kind, ``prices/serving``, builds the served tables and the b
   where Compustat has no row (F28);
 - ``yfinance/float`` (daily): Yahoo's float of every Tier A name, the check of TradingView's, not paced, stopped
   on a 401 or 429;
-- ``wrds/prices`` (attended, monthly; **code only until Phase 8**): Compustat ``secd`` from 1984 and CRSP
+- ``wrds/prices`` (daily): Compustat ``secd`` from 30 Dec 1983 (``wrds_history.COMPUSTAT_START``) and CRSP
   ``dsf_v2`` to 2025, with Compustat's dividends and splits, in ``year=`` partitions;
 - ``prices/serving``: no fetch; the served tables, the views under the old ``prices.duckdb`` names, and the build
   issues (``serving.ISSUE_KINDS``), synced to ``ops.sqlite`` once the new file is live.
@@ -55,21 +55,6 @@ SPINE_COLUMNS = ("ticker", "cik", "tier", "gvkey", "iid", "composite_figi", "exc
 # (avo, 4 Nov 2026). The earlier ``DEFAULT_TIERS = ("A", "B")`` (avo, 30 Oct 2026, 7,670 names) asked whole tiers,
 # so it carried SPACs, warrants, units, preferreds, untyped names and every small fund with it, and still missed
 # the ETFs the spine's ``security`` table does not hold. A request may still name its own tiers (#265).
-
-
-class Spacer:
-    """At least ``interval`` seconds between two calls on the run's clock: ``wait()`` before each call. The SEC's
-    fair access and Yahoo's pacing are a spacing, not a count per minute (``base.Pacer`` would allow a burst)."""
-
-    def __init__(self, interval: float, clock, sleep):
-        self.interval, self._clock, self._sleep, self._last = interval, clock, sleep, None
-
-    def wait(self) -> None:
-        now = self._clock()
-        if self._last is not None and now - self._last < self.interval:
-            self._sleep(self.interval - (now - self._last))
-            now = self._clock()
-        self._last = now
 
 
 def security_id(gvkey=None, iid=None, composite_figi=None, cik=None, ticker=None) -> str:

@@ -213,7 +213,13 @@ def _add_ytd(quarterly: list[dict], annual_rows: list[dict], additive: set[str],
     for r in annual_rows:
         if r.get("period_start") is not None and r.get("period_end") is not None:
             spans.setdefault(r["field"], []).append((_day(r["period_start"]), _day(r["period_end"])))
-    year_ends = sorted({_day(r["period_end"]) for r in annual_rows if r.get("period_end") is not None})
+    flow_ends = {b for of_field in spans.values() for _, b in of_field}
+    # A balance figure dated a few days off the year's own end is no second year end: Fortune Brands dated the debt
+    # maturities of 27 December 2025 a day later, so no quarter of 2026 had a year to date (#3391). One with no flow
+    # year near it counts: a new filer's first year end can stand on its balance sheet alone.
+    year_ends = sorted(flow_ends | {
+        end for r in annual_rows if (end := _day(r.get("period_end"))) is not None
+        and not any(abs((end - own).days) <= NEXT_START_DAYS[1] for own in flow_ends)})
     for i, rec in enumerate(quarterly):
         end = _day(rec["period"])
         ytd = {}

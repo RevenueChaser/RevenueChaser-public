@@ -84,6 +84,38 @@ def test_an_applied_split_that_is_not_judged_still_takes_its_move(other, want):
     assert _decide([(0, 30.0)], closes, others=other) == want
 
 
+@pytest.mark.parametrize("move, cash, closes, want", [
+    (30.0, 3.6082, [(-1, 3.87), (0, 3.87), (3, 3.87), (4, 10.4)], {0: 4}),       # FULC's prices, four days late
+    (0.1, 60.0, [(-1, 100.0), (0, 100.0), (4, 100.0), (5, 4.1)], {0: 5}),        # a 10-for-1 with 60 paid out
+])
+def test_a_split_and_its_dividend_both_recorded_on_the_wrong_day_move_together(move, cash, closes, want):
+    """#2717: the dividend came off the close only where it was recorded, which made a still day look like the split."""
+    assert _decide([(0, move)], closes, [(0, cash)]) == want
+    # BOLD's shape: the dividend did come off on its day, so a rise two days before is no split.
+    fell = [(-3, 10.0), (-2, 10.9), (-1, 10.9), (0, 1.9), (1, 1.9)]
+    assert _decide([(0, 10.0)], fell, [(0, 9.0)]) == {0: None}
+    # NVRI's shape: split and dividend cancel out on their day, so a 6 % fall three weeks later is no better a day.
+    still = [(-1, 20.75), (0, 19.2), (22, 22.0), (23, 20.72)]
+    assert _decide([(0, 3.0)], still, [(0, 45.0)]) == {}
+
+
+def test_two_real_splits_between_the_same_two_trades_both_stand():
+    """#2717: a halt over a 1-for-5 and a 1-for-6; one of them was held back. One split under two days, or one the
+    price does not clearly show twice, still counts once."""
+    halt = [(-1, 1.0), (5, 31.0), (6, 30.0)]
+    assert _decide([(0, 5.0), (3, 6.0)], halt) == {}
+    assert _decide([(0, 30.0), (3, 30.0)], halt) == {3: None}
+    assert _decide([(0, 5.0), (3, 30.0)], halt) == {0: None}                     # the nearer ratio keeps the move
+    assert _decide([(0, 2.5), (3, 2.5)], [(-1, 1.0), (5, 4.0)]) == {3: None}
+
+
+def test_one_split_under_two_ratios_is_applied_once():
+    """#2717: 2-for-1 at one source (too small to be judged) and 2.5-for-1 ten days later at another, the price between."""
+    assert _decide([(10, 2.5)], [(-1, 1.0), (0, 2.4), (9, 2.4), (10, 2.4)], others=[(0, 2.0)]) == {10: None}
+    # Over a weekend too, though the second ratio is the nearer one: the first is applied whatever the closes say.
+    assert _decide([(0, 2.5)], [(-3, 1.0), (0, 2.56)], others=[(-1, 2.4)]) == {0: None}
+
+
 # ── Through the build ─────────────────────────────────────────────────────────────────────────────────────────
 
 def _clock(day: date) -> None:
@@ -223,6 +255,16 @@ def test_a_split_from_before_the_first_checked_day_keeps_its_move(live):
 def test_a_split_written_twice_on_one_day_is_applied_once(live):
     ex = date(2026, 10, 28)
     _alpaca(_reverse(ex), _reverse(ex, "rs-2"))
+    _add_days({ex: 6090.0})
+    _clock(ex)
+    row = _serve()
+    assert sorted(_splits()) == [("rs-1", ex, True), ("rs-2", ex, False)], _note(row)
+
+
+def test_a_split_written_twice_with_a_rounded_ratio_is_applied_once(live):
+    """#2717: 1-for-30 and 1-for-29.9 on one day are one split."""
+    ex = date(2026, 10, 28)
+    _alpaca(_reverse(ex), {**_reverse(ex, "rs-2"), "old_rate": 29.9})
     _add_days({ex: 6090.0})
     _clock(ex)
     row = _serve()

@@ -193,3 +193,18 @@ def test_the_layer_takes_the_filers_year_to_date_only_where_a_quarter_is_missing
     assert "ytd" not in quarters[0]                                    # no filer row for the half year: none
     assert quarters[1]["ytd"]["revenue"] == {"start": "2024-01-01", "months": 9, "val": 12_262.0}
     assert quarters[3]["ytd"]["revenue"] == {"start": "2025-01-01", "months": 6, "val": 79.0}
+
+
+def test_a_balance_figure_dated_a_day_after_the_year_is_no_second_year_end_3391():
+    # Fortune Brands' 10-K dates its debt maturities 28 December 2025, the first day of the next quarter; its year ended
+    # on the 27th. A year only the balance sheet gives, with no flow year near it, still says when the next one starts.
+    from revenuechaser.core import fundamentals_layer
+    flow = {"field": "revenue", "period_start": "2024-12-29", "period_end": "2025-12-27"}
+    lone = {"field": "debt_maturities", "period_start": None, "period_end": "2025-12-28"}
+    sheet = {"field": "total_assets", "period_start": None, "period_end": "2025-12-27"}
+    for annual_rows in ([flow, lone], [sheet]):
+        quarters = [{"period": e, "revenue": v, "period_starts": {"revenue": s}} for s, e, v in (
+            ("2025-12-28", "2026-03-28", 1_011.0), ("2026-03-29", "2026-06-27", 1_154.0))]
+        fundamentals_layer._add_ytd(quarters, annual_rows, {"revenue"})
+        assert [q["ytd"]["revenue"] for q in quarters] == [
+            {"start": "2025-12-28", "months": 3, "val": 1_011.0}, {"start": "2025-12-28", "months": 6, "val": 2_165.0}]

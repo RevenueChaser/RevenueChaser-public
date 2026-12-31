@@ -89,3 +89,7 @@
   .rc-13f-two, .rc-13f-two[data-wide='first'], .rc-13f-small { grid-template-columns: minmax(0, 1fr); }
   .rc-13f-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* A number the build corrected (#3167; avo, 29 Dec 2026): the line is as wide as the number, not as the cell. */
+.rc-13f-cell [data-fixed] { align-self: center; border-bottom: 1px dotted var(--amber); }
+.rc-td:last-child .rc-13f-cell [data-fixed] { align-self: flex-end; }

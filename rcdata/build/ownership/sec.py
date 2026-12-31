@@ -44,23 +44,13 @@ def links(html: str, page: str, pattern: re.Pattern, key: Callable[[re.Match], s
     return out
 
 
-class Pacer:
+class Pacer(base.Spacing):
     """One token of the shared bucket (``shared``, ``core/sec_throttle.pace`` by default) before each request; when it
     cannot be used, at least ``1 / PER_SECOND`` between two requests (the run's clock and sleep)."""
 
     def __init__(self, ctx: base.RunContext, shared: Callable[[], bool] | None = None,
                  per_second: float = PER_SECOND):
-        self._clock, self._sleep = ctx.clock, ctx.sleep
-        self._shared = shared
-        self.interval = 1.0 / per_second
-        self._last: float | None = None
-
-    def wait(self) -> None:
-        if not (self._shared or _shared_pace)() and self._last is not None:
-            gap = self.interval - (self._clock() - self._last)
-            if gap > 0:
-                self._sleep(gap)
-        self._last = self._clock()
+        super().__init__(1.0 / per_second, ctx.clock, ctx.sleep, shared or (lambda: _shared_pace()))
 
 
 def get(ctx: base.RunContext, pacer: Pacer, url: str, accept: tuple[int, ...] = (),

@@ -573,7 +573,9 @@ def test_only_a_share_held_while_off_the_list_became_reportable():
                     "holders INT)")
         con.executemany("INSERT INTO sec13f_cusip_map VALUES (?, ?, ?, ?, ?)", rows)
         con.execute("CREATE TABLE _tot AS SELECT DISTINCT ticker, period, 100.0 AS shares FROM sec13f_cusip_map")
-        con.execute("CREATE TABLE _flow AS SELECT ticker, period, if(ticker = 'CARRIED', 5.0, 60.0) AS buy FROM _tot")
+        con.execute("CREATE TABLE _flow AS SELECT ticker, period, if(ticker = 'CARRIED', 5.0, 60.0) AS buy, "
+                    "0.0 AS sell FROM _tot")
+        con.execute("CREATE TABLE _sp_security (ticker TEXT, cusip TEXT)")
         serve._newly_reportable(con)
         assert con.execute("SELECT * FROM _reportable ORDER BY ticker").fetchall() == [("BACK", Q3), ("OLDLINE", Q3)]
         path = base.sql_path(sec13f_list.parquet_path())        # without the list of the quarter before: no verdict
@@ -581,5 +583,38 @@ def test_only_a_share_held_while_off_the_list_became_reportable():
         con.execute(f"COPY lists TO {path} (FORMAT parquet)")
         serve._newly_reportable(con)
         assert con.execute("SELECT * FROM _reportable").fetchall() == []
+    finally:
+        con.close()
+
+
+def test_a_share_that_leaves_the_list_and_still_trades_is_not_sold():
+    """#2849: MOVED left the list in Q3 and trades over the counter (Telefonica's ADS, 2026 Q1); EMPTY too, and nobody
+    reports it any more. GONE was taken over: no spine row has its CUSIP, its exits stay. KEPT lost few of its filers,
+    RECUT holds a new listed CUSIP. AWAY left in Q2 and is back in Q3: both quarters are marked, the return on the
+    holders of Q1, as one filer alone reported it in Q2."""
+    _list_13f({"2026q1": ["AAAAAAAAA", "BBBBBBBBB", "CCCCCCCCC", "DDDDDDDDD", "EEEEEEEEE", "FFFFFFFFF"],
+               "2026q2": ["AAAAAAAAA", "BBBBBBBBB", "CCCCCCCCC", "DDDDDDDDD", "EEEEEEEEE"],
+               "2026q3": ["FFFFFFFFF", "GGGGGGGGG"]})
+    q1 = date(2026, 3, 31)
+    held = [("AAAAAAAAA", "MOVED", (9, 9, 2)), ("BBBBBBBBB", "EMPTY", (9, 9, 0)), ("CCCCCCCCC", "GONE", (9, 9, 1)),
+            ("DDDDDDDDD", "KEPT", (9, 9, 4)), ("EEEEEEEEE", "RECUT", (9, 9, 0)), ("GGGGGGGGG", "RECUT", (0, 0, 9)),
+            ("FFFFFFFFF", "AWAY", (9, 1, 9))]
+    con = duckdb.connect()
+    try:
+        con.execute("CREATE TABLE sec13f_cusip_map (cusip TEXT, period DATE, ticker TEXT, map_source TEXT, "
+                    "holders INT)")
+        con.executemany("INSERT INTO sec13f_cusip_map VALUES (?, ?, ?, 'spine/security', ?)",
+                        [(c, p, t, n) for c, t, ns in held for p, n in zip((q1, Q2, Q3), ns) if n])
+        con.execute("CREATE TABLE _tot AS SELECT DISTINCT ticker, period, 20.0 AS shares FROM sec13f_cusip_map")
+        con.execute("CREATE TABLE _flow AS SELECT ticker, unnest([DATE '2026-06-30', DATE '2026-09-30']) AS period, "
+                    "20.0 AS buy, 80.0 AS sell FROM (SELECT DISTINCT ticker FROM sec13f_cusip_map)")
+        con.execute("CREATE TABLE _sp_security AS SELECT DISTINCT ticker, cusip FROM sec13f_cusip_map "
+                    "WHERE ticker <> 'GONE'")
+        serve._newly_reportable(con)
+        assert con.execute("SELECT * FROM _reportable ORDER BY ALL").fetchall() == [
+            ("AWAY", Q2), ("AWAY", Q3), ("EMPTY", Q3), ("MOVED", Q3)]
+        con.execute("UPDATE _flow SET sell = 5.0 WHERE ticker = 'MOVED'")               # hardly anything reads as sold
+        serve._newly_reportable(con)
+        assert ("MOVED", Q3) not in con.execute("SELECT * FROM _reportable").fetchall()
     finally:
         con.close()

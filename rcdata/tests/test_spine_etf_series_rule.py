@@ -98,6 +98,28 @@ def test_the_file_series_with_no_nport_wins_when_the_issuer_code_changed_after_n
     assert open_ == []
 
 
+def test_a_plain_report_of_the_old_series_does_not_clear_the_leverage_flag_of_a_moved_fund():
+    """#3137: ARB's shape with N-CEN's multiple-or-inverse flag. The plain report is the old series' (S10), so the flag
+    stays until the new one (S11) reports; TGLR, flagged too, stays on its own series and that report clears it."""
+    put_secd(series("070001", "01", "ARB", 3, 1e6, cusip="03875R791")
+             + series("070002", "01", "TGLR", 3, 1e6, cusip="947913307"))
+    _nport([("A10", "S10", date(2026, 5, 31)), ("A12", "S12", date(2026, 7, 31))],
+           [("A10", 95.0, "EC", "CORP"), ("A12", 95.0, "EC", "CORP")])
+    con = _con()
+    con.execute("CREATE TABLE stg_wrds_idhist (gvkey TEXT, iid TEXT, item TEXT, itemvalue TEXT, efffrom DATE, "
+                "effthru DATE)")
+    con.execute("""INSERT INTO stg_wrds_idhist VALUES
+        ('070001', '01', 'CUSIP', '02210T108', DATE '2020-05-07', DATE '2026-09-27'),
+        ('070001', '01', 'CUSIP', '03875R791', DATE '2026-09-28', NULL)""")
+    _disagree(con, "ARB", ("S10", "1779306", date(2026, 5, 31)), ("S11", "1105076"))
+    _disagree(con, "TGLR", ("S12", "2055464", date(2026, 4, 30)), ("S13", "1771146"))
+    con.execute(f"UPDATE {etf.NCEN} SET is_multi_inverse_index = TRUE")
+    rows, _, _ = _build(con)
+    assert (rows["ARB"]["series_id"], rows["ARB"]["is_lev_inverse"]) == ("S11", True)
+    assert rows["ARB"]["asset_class"] == "equity"       # the old report still says what it holds
+    assert (rows["TGLR"]["series_id"], rows["TGLR"]["is_lev_inverse"]) == ("S12", False)
+
+
 def test_a_series_silent_for_150_days_with_no_compustat_series_is_dead_and_takes_no_aum():
     """Rule 3. QUP's series last reported on 30 Nov 2025 and Compustat prices no QUP: the fund was liquidated and
     the ticker is being reused. The row stays on its own series with no AUM (so ``my_universe`` cannot take it on

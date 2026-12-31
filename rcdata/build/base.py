@@ -27,6 +27,7 @@ import json
 import logging
 import math
 import os
+import re
 import threading
 import time
 import uuid
@@ -833,7 +834,7 @@ def http_post(ctx: RunContext, provider: str, url: str, json: Any = None, header
               pacer: "Pacer | None" = None) -> httpx.Response:
     """POST ``json`` with the same retry ladder and counting as ``http_get``; ``pacer`` waits before every attempt.
 
-    A 429 is retried after OpenFIGI's ``ratelimit-reset`` seconds when the answer names them, else the ladder's
+    A 429 is retried a second after the answer's own wait (``server_wait``) when it names one, else after the ladder's
     backoff. ``headers`` may hold a key: neither they nor the body are ever logged. Raises ``SourceError``, and
     spends a ``failures`` count only as ``counts_as_failure`` says (#1304).
     """
@@ -857,8 +858,8 @@ def http_post(ctx: RunContext, provider: str, url: str, json: Any = None, header
             last, status, transport = f"HTTP {r.status_code}", r.status_code, False
             if r.status_code == 429:
                 ctx.count(provider, http_429=1)
-                reset = str(r.headers.get("ratelimit-reset") or "").strip()
-                wait = float(reset) + 1 if reset.replace(".", "", 1).isdigit() else wait
+                asked = server_wait(r)
+                wait = wait if asked is None else asked + 1
             elif r.status_code < 500:
                 break
         if attempt < HTTP_ATTEMPTS:
@@ -868,7 +869,43 @@ def http_post(ctx: RunContext, provider: str, url: str, json: Any = None, header
     raise SourceError(f"{provider} {url}: {last}", status=status, transport=transport)
 
 
+def json_body(r: httpx.Response, label: str | None = None) -> Any:
+    """The JSON of an answer, a byte-order mark in front allowed (the Fed's files carry one). ``SourceError``, under
+    ``label`` or the URL, when it is not JSON."""
+    try:
+        return json.loads(r.content.decode("utf-8-sig"))
+    except ValueError as e:
+        raise SourceError(f"{label or r.url}: not JSON ({e})") from e
+
+
+# ── Small rules ────────────────────────────────────────────────────────────────────────────────────────────────
+
+_CIK = re.compile(r"^\d{1,10}$")
+
+
+def norm_cik(value) -> str | None:
+    """A CIK as the spine writes it (``789019``), from ``0000789019``, ``789019`` or an int; None otherwise."""
+    text = str(value if value is not None else "").strip()
+    return str(int(text)) if _CIK.match(text) else None
+
+
 # ── Raw files ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+#: The sidecar beside a raw file: its as-of day, fetch time, run and URL.
+META_SUFFIX = ".meta.json"
+
+
+def meta_path(raw: Path) -> Path:
+    return raw.with_name(raw.name + META_SUFFIX)
+
+
+def newest_meta(folder: Path) -> dict | None:
+    """The sidecar of the newest ``*.json.gz`` of ``folder`` that is on disk, None without one."""
+    for m in sorted(folder.glob(f"*.json.gz{META_SUFFIX}"), reverse=True) if folder.is_dir() else []:
+        if m.with_name(m.name[: -len(META_SUFFIX)]).exists():
+            return read_raw_json(m)
+    return None
+
 
 def _publish(tmp: Path, final: Path) -> None:
     os.replace(tmp, final)
@@ -1012,6 +1049,24 @@ def upsert_partition(rows: list[dict], schema: list[tuple[str, str]], key: list[
 
 
 # ── Pacing ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+class Spacing:
+    """One token of ``shared`` (the box-wide SEC bucket) before each call when it is given and can be used; otherwise
+    at least ``interval`` seconds between two calls."""
+
+    def __init__(self, interval: float, clock: Callable[[], float], sleep: Callable[[float], Any],
+                 shared: Callable[[], Any] | None = None):
+        self.interval, self._clock, self._sleep, self._shared = interval, clock, sleep, shared
+        self._last: float | None = None
+
+    def wait(self) -> None:
+        on_bucket = self._shared is not None and self._shared()
+        if not on_bucket and self._last is not None:
+            gap = self.interval - (self._clock() - self._last)
+            if gap > 0:
+                self._sleep(gap)
+        self._last = self._clock()
+
 
 class Pacer:
     """At most ``limit`` calls in any ``window_s`` window (60 s by default; ``caps.WINDOWS`` has the providers' own):
@@ -1195,13 +1250,18 @@ def live_columns(con: duckdb.DuckDBPyConnection, table: str, columns: list[str])
     return [c for c in columns if c in have]
 
 
-def compare_with_live(con: duckdb.DuckDBPyConnection, kind: str, table: str, columns: list[str]) -> tuple[int, int]:
+def compare_with_live(con: duckdb.DuckDBPyConnection, kind: str, table: str, columns: list[str],
+                      select_new: str | None = None, where: str = "") -> tuple[int, int]:
     """``(added, removed)`` rows of ``table`` in the build file against the live file, on ``columns``.
 
-    The live file is attached read-only for the comparison and detached before returning.
+    ``select_new``: the new rows, when they are not all of ``table``. ``where``: which live rows they stand for. No live
+    file or table: every row is added. The live file is attached read-only for the comparison and detached before
+    returning.
     """
+    new = f"({select_new})" if select_new else f'"{table}"'
+    old = f'live_cmp."{table}"' + (f" WHERE {where}" if where else "")
+    new_rows = con.execute(f"SELECT count(*) FROM {new}").fetchone()[0]
     live = serving.live_path(kind)
-    new_rows = con.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0]
     if not live.exists():
         return int(new_rows), 0
     con.execute(f"ATTACH {sql_path(live)} AS live_cmp (READ_ONLY)")
@@ -1211,10 +1271,9 @@ def compare_with_live(con: duckdb.DuckDBPyConnection, kind: str, table: str, col
         if table not in known:
             return int(new_rows), 0
         cols = ", ".join(f'"{c}"' for c in live_columns(con, table, columns))
-        added = con.execute(f'SELECT count(*) FROM (SELECT {cols} FROM "{table}" '
-                            f'EXCEPT ALL SELECT {cols} FROM live_cmp."{table}")').fetchone()[0]
-        removed = con.execute(f'SELECT count(*) FROM (SELECT {cols} FROM live_cmp."{table}" '
-                              f'EXCEPT ALL SELECT {cols} FROM "{table}")').fetchone()[0]
+        new, old = f"SELECT {cols} FROM {new}", f"SELECT {cols} FROM {old}"
+        added = con.execute(f"SELECT count(*) FROM ({new} EXCEPT ALL {old})").fetchone()[0]
+        removed = con.execute(f"SELECT count(*) FROM ({old} EXCEPT ALL {new})").fetchone()[0]
         return int(added), int(removed)
     finally:
         con.execute("DETACH live_cmp")

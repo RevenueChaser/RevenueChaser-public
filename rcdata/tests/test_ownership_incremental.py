@@ -324,8 +324,9 @@ def test_an_amendment_of_an_old_quarter_derives_it_its_neighbours_and_the_flows_
 def test_a_restated_quarter_moves_the_consensus_price_of_the_quarter_before(monkeypatch):
     """2023 Q3's MSFT is written 1,000 times its price by every holder, so its consensus price is moved back against
     both quarters beside it (#780). Two filers restate 2023 Q4 the same way: the quarters beside 2023 Q3 no longer
-    agree, its price stays, and its rows change although no filing of 2023 Q3 did."""
-    _history(off={date(2023, 9, 30): {MSFT: 1000.0}})
+    agree, its price stays, and its rows change although no filing of 2023 Q3 did. 2025 Q3 is off the same way and is
+    not read: its corrected lines are kept from the live file (#3167)."""
+    _history(off={date(2023, 9, 30): {MSFT: 1000.0}, date(2025, 9, 30): {MSFT: 1000.0}})
     assert _serve().get("result") in ("changed", "unchanged")
     sql = "SELECT value FROM sec13f_ticker_period WHERE ticker = 'MSFT' AND period = '2023-09-30'"
     before = _rows(sql)
@@ -335,6 +336,7 @@ def test_a_restated_quarter_moves_the_consensus_price_of_the_quarter_before(monk
     _same_as_whole(monkeypatch, row)
     assert "13F derived for 4 quarter(s) (2023-09-30..2024-06-30)" in _note(row), _note(row)
     assert _rows(sql) != before
+    assert _rows("SELECT DISTINCT period FROM sec13f_corrected") == [(date(2025, 9, 30),)]
 
 
 def test_a_wrong_share_count_in_the_last_derived_quarter_is_judged_as_in_a_whole_build(monkeypatch):

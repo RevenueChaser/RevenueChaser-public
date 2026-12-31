@@ -48,6 +48,12 @@ def test_a_full_row_scores_the_hand_computed_value():
     assert sorted(r.raw_metrics) == sorted([*rule1_drivers.FIELDS, *rule1_drivers.TREND_KEYS])
 
 
+def test_the_line_names_the_source_of_the_estimate_3271():
+    """avo, 28 Dec 2026: Alpha Vantage is the source the board shows; Yahoo's stands in where it has none."""
+    assert rule1_drivers.score(dict(FULL, source="Alpha Vantage")).reasons[0] == "EPS estimate +5.0% over 30 days (Alpha Vantage)"
+    assert rule1_drivers.score(dict(FULL, source="Yahoo")).reasons[0] == "EPS estimate +5.0% over 30 days (Yahoo)"
+
+
 def test_a_falling_estimate_with_cuts_is_the_full_negative():
     r = rule1_drivers.score(dict(FULL, eps_trend_current=0.95, eps_rev_up_30d=0, eps_rev_down_30d=6))
     assert r.score == -100.0                       # -5% trend -> -60, 0 up / 6 down -> -40
