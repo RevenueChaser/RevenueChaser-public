@@ -2,6 +2,7 @@ package com.revenuechaser.v2
 
 import com.revenuechaser.v2.ui.codeWord
 import com.revenuechaser.v2.ui.plainDays
+import com.revenuechaser.v2.ui.shortDays
 import com.revenuechaser.v2.ui.wordsOf
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -14,6 +15,13 @@ class PlainTextTest {
         assertEquals("filed 3 Nov 2026, read 9 Dec 2026 04:10 UTC", plainDays("filed 2026-11-03, read 2026-12-09 04:10 UTC"))
         assertEquals("run 4 Jan. 17 Dec 2026.", plainDays("run 04 Jan. 2026-12-17."))
         assertEquals("2–6 Nov rule, the 2-6 Nov report", plainDays("02–06 Nov rule, the 02-06 Nov report"))
+    }
+
+    @Test fun aHeaderLeavesThisYearOut() {
+        val now = java.time.Instant.parse("2026-12-31T17:00:00Z").toEpochMilli()
+        assertEquals("as of 30 Dec", shortDays("as of 2026-12-30", now))
+        assertEquals("report of 18 Dec 2025", shortDays("report of 2025-12-18", now))
+        assertEquals("1998 to 2016", shortDays("1998 to 2016", now))
     }
 
     @Test fun aDayInsideANameOrANumberStays() {

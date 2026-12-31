@@ -25,6 +25,10 @@ private val LEADING_ZERO = Regex("""(?<![\d.:])0(\d)(?=(?:[-–]\d{1,2})? (?:${S
 fun plainDays(text: String): String =
     LEADING_ZERO.replace(ISO_DAY.replace(text) { val (y, m, d) = it.destructured; "${d.toInt()} ${SHORT_MONTHS[m.toInt() - 1]} $y" }, "$1")
 
+/** [plainDays] without the year at the end while it is this one: `as of 2026-12-30` is `as of 30 Dec`. */
+fun shortDays(text: String, nowMs: Long): String =
+    plainDays(text).removeSuffix(" ${java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneOffset.UTC).year}")
+
 /** A long name (`etf_holdings_nport_history`, `alphavantage/earnings_transcripts`) that may break after `_` or `/`, never inside a word. */
 fun breakable(name: String): String = name.replace("_", "_\u200B").replace("/", "/\u200B")
 

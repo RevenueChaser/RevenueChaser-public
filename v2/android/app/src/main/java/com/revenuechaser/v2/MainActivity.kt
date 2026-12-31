@@ -141,6 +141,7 @@ import com.revenuechaser.v2.ui.RcBottomBar
 import com.revenuechaser.v2.ui.RcCommandSheet
 import com.revenuechaser.v2.ui.RcNotice
 import com.revenuechaser.v2.ui.RcScreenToolbar
+import com.revenuechaser.v2.ui.shortDays
 import com.revenuechaser.v2.ui.RcStatusLine
 import com.revenuechaser.v2.ui.RcTheme
 import com.revenuechaser.v2.ui.RcTopBar
@@ -1776,7 +1777,7 @@ fun App(vm: RcViewModel) {
                     onAbout = { about = true; checkNote = null },
                 )
                 if (company == null) RcScreenToolbar(
-                    toolbarName, toolbarState, toolbarCount, refreshLabel, onRefresh,
+                    toolbarName, toolbarState?.let { shortDays(it, now) }, toolbarCount, refreshLabel, onRefresh,
                     views = if (page == 2) viewsUi else if (onCo) coViews else if (onRel) relViews else if (onF13) f13Views else if (onLeaps) leapsViews else if (onCredit) creditViews else if (onOipd) oipdViews else if (onFin) finViews else if (onNews) newsViews else if (onRot) rotViews else if (onSpx) spxViews else if (onEarn) earnViews else null,
                 )
                 if (page == 2 && canRefresh && company == null) {
