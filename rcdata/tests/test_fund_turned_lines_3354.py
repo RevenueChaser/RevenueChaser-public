@@ -142,3 +142,39 @@ def test_a_small_difference_of_large_figures_proves_no_sign():
     transocean = ("2024-01-01", "2024-03-31", "2024-04-30",
                   {"RevenueFromContractWithCustomerExcludingAssessedTax": 763.0, "CostsAndExpenses": 760.0, EBIT: -3.0})
     assert _served("ebit", transocean) == {"2024-03-31": (-3.0, False)}
+
+
+def test_two_reports_are_not_decided_by_chance():
+    """Invented, as the outside read of 31 December 2026 found them: the later report is the right one."""
+    associates, sold = "IncomeLossFromEquityMethodInvestments", "IncomeLossFromDiscontinuedOperationsNetOfTax"
+    year = "2023-01-01", "2023-12-31"
+
+    def later(field: str, tag: str, value: float, lines: dict) -> tuple:
+        return _served(field, (*year, "2024-02-20", {**lines, tag: -value}),
+                       (*year, "2025-02-20", {**lines, tag: value}))["2023-12-31"]
+
+    # Round millions: a small sum hits by itself.
+    assert later("income_tax_expense", TAX, 2.0, {BEFORE_TAX: 10.0, associates: -5.0, OWN: 7.0}) == (2.0, False)
+    # The profit of what goes on holds nothing of the business sold.
+    parts = {BEFORE_TAX: 100.1, associates: 5.0, sold: -45.045, OWN: 30.03,
+             "IncomeLossFromContinuingOperations": 75.075}
+    assert later("income_tax_expense", TAX, 20.02, parts) == (20.02, False)
+    # One profit line, with and without the associates, does not outvote the operating income.
+    parts = {EBIT: 150.0, OWN: -99.8, TAX: 0.1, associates: 0.4}
+    assert later("pretax_income", BEFORE_TAX, 100.1, parts) == (100.1, False)
+
+
+def test_the_goods_alone_are_the_revenue_only_where_nothing_larger_is():
+    year = "2015-01-01", "2015-12-31", "2016-02-20"
+    # Invented: services stand beside the goods, a restructuring outside the costs.
+    lines = {"Revenues": 1000.0, "SalesRevenueGoodsNet": 700.0, "CostsAndExpenses": 800.0, EBIT: 100.0}
+    assert _served("ebit", (*year, lines)) == {"2015-12-31": (100.0, False)}
+    lines = {"Revenues": 90.0, "SalesRevenueGoodsNet": 1000.0, "CostsAndExpenses": 950.0, EBIT: -50.0}
+    assert _served("ebit", (*year, lines)) == {"2015-12-31": (50.0, True)}
+
+
+def test_the_exchange_rate_with_sold_businesses_counts_only_alone():
+    rate = RATE + "IncludingDisposalGroupAndDiscontinuedOperations"
+    lines = {CASH: 20.0, INVESTING: -100.0, FINANCING: 50.0, CHANGE: -65.0, RATE: -5.0, rate: 5.0}      # invented
+    assert _served("operating_cash_flow", ("2023-01-01", "2023-03-31", "2023-05-04", lines)) == {
+        "2023-03-31": (20.0, False)}
