@@ -10,7 +10,8 @@ the 8-K, and may file the 8-K hours later: ``accepted_at`` is the latest moment 
 
 The zip holds ``CIK<10 digits>.json`` (a company, its newest filings) and ``CIK<10 digits>-submissions-<n>.json`` (the
 older ones, columns only). It is streamed to a temporary file beside the raw folder, read once and deleted; the kept rows
-are the raw file. A list shorter than ``MIN_SHARE`` of the last stored one is refused.
+are the raw file. A list shorter than ``MIN_SHARE`` of the last stored one is refused. **One download a New York day**, also
+after a failure: a failed check is due on every pass, and the file is 1.58 GB. ``<as-of>.asked`` says it was asked.
 
 Raw: ``raw/sec/earnings_releases/<as-of>.json.gz``. Parquet: ``parquet/sec/earnings_releases/date=<as-of>/part-0.parquet``,
 the whole list of that day; a build reads the newest. Staging: ``stg_sec_releases``. Served: ``earnings_release``
@@ -22,6 +23,7 @@ import json
 import re
 import time
 import zipfile
+import zlib
 from datetime import date, datetime
 from pathlib import Path
 
@@ -124,20 +126,26 @@ class EarningsReleases:
         if raw.exists():
             return [raw]
         raw.parent.mkdir(parents=True, exist_ok=True)
-        tmp = raw.parent / f".{as_of}.zip.part"
+        tmp, asked = raw.parent / f".{as_of}.zip.part", raw.parent / f"{as_of}.asked"
+        if asked.exists():
+            raise base.SourceError(f"sec submissions.zip was asked on {as_of} and failed: again on the next New York day "
+                                   f"(to ask today, remove {asked.name} beside the raw files)")
+        base.write_raw_json(asked, {"run_id": ctx.run_id, "asked_at": time.time()})
         try:
             common.sec_spacing(ctx).wait()
             modified = stream_zip(ctx, PROVIDER, common.sec_www() + PATH, tmp, "sec submissions.zip")
             size = tmp.stat().st_size
             found = read_zip(tmp)
-        except (zipfile.BadZipFile, ValueError) as e:
+        except (zipfile.BadZipFile, zlib.error, ValueError, AttributeError, TypeError) as e:
             raise base.SourceError(f"sec submissions.zip: {type(e).__name__}: {e}") from e
         finally:
             tmp.unlink(missing_ok=True)
         ctx.notes.append(f"sec submissions.zip: {size / 1e9:.2f} GB, {found['companies']:,} filers, "
                          f"{len(found['rows']):,} releases of {len(found['names']):,} companies")
-        return [base.write_raw_json(raw, {"as_of": as_of.isoformat(), "last_modified": modified, "fields": FIELDS,
-                                          "fetched_at": time.time(), "run_id": ctx.run_id, **found})]
+        out = base.write_raw_json(raw, {"as_of": as_of.isoformat(), "last_modified": modified, "fields": FIELDS,
+                                        "fetched_at": time.time(), "run_id": ctx.run_id, **found})
+        asked.unlink()
+        return [out]
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
         # The file always holds every filing there is: a backfill is one read of it.

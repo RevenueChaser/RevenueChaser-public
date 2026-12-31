@@ -8,17 +8,20 @@ market, so this history starts complete only for the companies listed on the fir
 **Due** is read from the raw tree: a company with no answer, or whose newest one is ``REFRESH_DAYS`` old, the longest
 without one first. A run stops asking after ``RUN_BUDGET_S`` and the next day's run goes on.
 
-**A failed name.** Yahoo throttles a whole run and also refuses single names. ``FAIL_STREAK`` failures in a row stop the
-run and say nothing about the names in it, which stay due. A failure with an answer after it is the name's own: it is
-parked with a ``.refused`` raw file and asked again after ``REFRESH_DAYS``. A run that got no answer at all fails.
+**A failed name.** Yahoo throttles a whole run and also refuses single names, in the same words. So after
+``FAIL_STREAK`` failures in a row, and at the end of a run whose last names failed, ``PROBE`` is asked, a company Yahoo is
+known to list. If it answers, the failures are the names' own: each is parked with a ``.refused`` raw file, asked again
+after ``REFRESH_DAYS``, and the run goes on. If not, Yahoo is refusing: the run stops and its last names stay due. A failure
+in the words of a throttle (``THROTTLED``) is never parked. A run that Yahoo refused from its first name on fails.
 
 Raw: ``raw/yfinance/upgrades/<as-of>/<ticker>.json.gz`` (``<ticker>.refused.json.gz``). Parquet:
-``parquet/yfinance/upgrades/date=<as-of>/part-0.parquet`` holds only the rows that no earlier day holds, because an
-answer repeats the whole history: so ``source_as_of`` is the day this store first saw a row as it stands, and a row
+``parquet/yfinance/upgrades/date=<as-of>/part-0.parquet`` holds only the rows that differ from the newest the
+earlier days hold, because an answer repeats the whole history: so ``source_as_of`` is the day this store first saw a row as it stands, and a row
 Yahoo later drops stays. Staging: ``stg_yf_upgrades``. Served: ``analyst_action`` (``tables.py``).
 """
 from __future__ import annotations
 
+import re
 import time
 from datetime import date, datetime
 from pathlib import Path
@@ -37,6 +40,8 @@ STAGING = "stg_yf_upgrades"
 REFRESH_DAYS = 7
 FAIL_STREAK = 10
 RUN_BUDGET_S = 20 * 60
+PROBE = "NVDA"
+THROTTLED = re.compile(r"too many requests|rate.?limit|invalid crumb|\b(?:401|429)\b", re.I)
 RETRIED_KINDS = ("fetch_failed",)
 REFUSED = ".refused"
 
@@ -116,43 +121,58 @@ class YahooUpgrades:
         todo, folder = due(as_of), day_dir(as_of)
         started, asked, answered, failed, why = ctx.clock(), 0, 0, 0, ""
         streak: list[tuple[str, dict]] = []             # the failures since the last answer, not yet the names' own
+        refusing = False
 
-        def park() -> None:
-            for ticker, doc in streak:
-                base.write_raw_json(folder / f"{ticker}{REFUSED}.json.gz", doc)
-            streak.clear()
-
-        for cik, ticker in todo:
-            if len(streak) >= FAIL_STREAK:
-                why = f"{FAIL_STREAK} failures in a row"
-                break
-            if ctx.clock() - started >= RUN_BUDGET_S:
-                why = f"the run's budget of {RUN_BUDGET_S // 60} minutes"
-                break
+        def ask(ticker: str):
             ctx.check_cap(PROVIDER)
             ctx.count(PROVIDER, calls=1)
             with yf_provider.spend_owned_by_caller():
                 res = yf_provider.get_upgrades_downgrades(ticker)
+            if res.status != "ok":
+                ctx.count(PROVIDER, failures=1)
+            return res
+
+        def park() -> None:
+            for ticker, doc in streak:
+                if not THROTTLED.search(str(doc["refused"])):
+                    base.write_raw_json(folder / f"{ticker}{REFUSED}.json.gz", doc)
+            streak.clear()
+
+        def settle() -> bool:
+            """Whether Yahoo answers at all; then the open failures are the names' own."""
+            res = ask(PROBE)
+            if res.status == "ok" and res.data:
+                park()
+                return True
+            return False
+
+        for cik, ticker in todo:
+            if ctx.clock() - started >= RUN_BUDGET_S:
+                why = f"the run's budget of {RUN_BUDGET_S // 60} minutes"
+                break
+            res = ask(ticker)
             asked += 1
             retried_issues.tried(ctx, ticker)
             doc = {"ticker": ticker, "cik": cik, "as_of": as_of.isoformat(), "fetched_at": time.time(),
                    "run_id": ctx.run_id}
             if res.status != "ok":
-                ctx.count(PROVIDER, failures=1)
                 failed += 1
                 error = (res.error or {}).get("error")
                 streak.append((ticker, {**doc, "refused": error}))
                 retried_issues.issue(ctx, "fetch_failed", ticker, f"yfinance upgrades_downgrades: {error}")
+                if len(streak) >= FAIL_STREAK and not settle():
+                    refusing, why = True, f"{FAIL_STREAK} failures in a row, and {PROBE} failed too"
+                    break
                 continue
             park()
             answered += 1
             (folder / f"{ticker}{REFUSED}.json.gz").unlink(missing_ok=True)
             base.write_raw_json(folder / f"{ticker}.json.gz", {**doc, "rows": res.data})
-        if failed and not answered:
-            raise base.SourceError(f"yfinance upgrades: every request failed ({failed}, first {streak[0][0]})"
+        if streak and not refusing:
+            refusing = not settle()
+        if refusing and not answered:
+            raise base.SourceError(f"yfinance upgrades: every request failed ({failed}, first {streak[0][0]}), {PROBE} too"
                                    + (f"; {why}, {len(todo) - asked} not asked" if why else ""))
-        if len(streak) < FAIL_STREAK:
-            park()
         retried_issues.resolve(ctx, NAME, RETRIED_KINDS)
         ctx.notes.append(f"{asked} companies asked in {ctx.clock() - started:.0f} s: {answered} answered, {failed} failed"
                          + (f"; {len(todo) - asked} not asked: {why}, the next run goes on" if why else "")
@@ -187,7 +207,11 @@ class YahooUpgrades:
                 if earlier:
                     same = " AND ".join(f'o."{c}" IS NOT DISTINCT FROM r."{c}"' for c in VALUES)
                     held = ", ".join(base.sql_path(p) for p in earlier)
-                    new = f"WHERE NOT EXISTS (SELECT 1 FROM read_parquet([{held}]) o WHERE {same})"
+                    # Against each action's newest stored version: a value that goes back to an older one is news.
+                    new = f"""WHERE NOT EXISTS (SELECT 1 FROM (
+                        SELECT * FROM read_parquet([{held}])
+                        QUALIFY row_number() OVER (PARTITION BY cik, graded_at, firm
+                                                   ORDER BY source_as_of DESC, fetched_at DESC) = 1) o WHERE {same})"""
                 out.append(base.write_parquet(con, f"SELECT * FROM rows r {new} ORDER BY cik, graded_at, firm, to_grade",
                                               root / f"date={day}" / "part-0.parquet"))
             finally:

@@ -11,7 +11,6 @@ import pytest
 
 from revenuechaser.core.providers import sec_edgar
 from revenuechaser.rcdata import read
-from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.fundamentals import filings, sec_releases as rel
 
 from . import fund_fixture as fx
@@ -100,7 +99,12 @@ def test_a_stored_list_is_not_asked_again_and_a_short_one_is_refused(sec):
 
 @pytest.mark.parametrize("status, body", [(403, b"denied"), (200, b"<html>busy</html>"),
                                           (200, _zip({"CIK0000789019.json": {"filings": "2.02"}}))])
-def test_an_answer_that_is_not_the_file_leaves_nothing_behind(sec, status, body):
+def test_an_answer_that_is_not_the_file_is_not_kept_nor_asked_again_that_day(sec, status, body):
     sec.add("bulkdata/submissions.zip", body, status)
     assert fx.run(rel.NAME, "2026-10-28")["result"] == "failed"
-    assert not base.raw_root().exists() or not [p for p in rel.raw_path("x").parent.rglob("*") if p.is_file()]
+    assert [p.name for p in rel.raw_path("x").parent.iterdir()] == ["2026-10-28.asked"]
+    sec.requests.clear()
+    assert "again on the next New York day" in fx.run(rel.NAME, "2026-10-28")["note"]
+    assert sec.calls("submissions.zip") == []                               # 1.58 GB is not asked again an hour later
+    _bulk(sec, MEMBERS)
+    assert fx.run(rel.NAME, "2026-10-29")["result"] == "changed"

@@ -153,7 +153,8 @@ RECOMMENDATION = ([("cik", "TEXT NOT NULL"), ("ticker", "TEXT NOT NULL"), ("peri
 # One row per dated analyst action of a company (``yf_upgrades.py``, #3449): the firm, the grade before and after and the
 # price target before and after. ``source_as_of`` is the day this store first saw the row as it stands, not a day of Yahoo's.
 # ``graded_at`` is UTC, ``graded_on`` its day in New York.
-ANALYST_ACTION = ([("cik", "TEXT NOT NULL"), ("ticker", "TEXT NOT NULL"), ("graded_at", "TIMESTAMP NOT NULL"),
+# ``ticker`` is NULL for a company that left our list and whose ticker is another company's now.
+ANALYST_ACTION = ([("cik", "TEXT NOT NULL"), ("ticker", "TEXT"), ("graded_at", "TIMESTAMP NOT NULL"),
                    ("graded_on", "DATE NOT NULL")]
                   + [(c, "TEXT") for c in yf_upgrades.TEXTS] + [(c, "DOUBLE") for c in yf_upgrades.TARGETS]
                   + [("source", "TEXT NOT NULL"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")])
@@ -1027,6 +1028,11 @@ def _analyst_actions(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
                    AND (ticker, graded_at, coalesce(firm, '')) IN (
                        SELECT (c.ticker, n.graded_at, coalesce(n.firm, '')) FROM analyst_action n
                        JOIN fundamental_company c ON c.cik = n.cik)""")
+    # What is left under a number not on our list and a ticker of our list: the company's own older number, or another
+    # company that had the ticker before, which must not be read as this one's.
+    ours = sorted({pre for pres in common.predecessor_ciks().values() for pre in pres})
+    con.execute("""UPDATE analyst_action SET ticker = NULL WHERE cik NOT IN (SELECT cik FROM fundamental_company)
+                   AND ticker IN (SELECT ticker FROM fundamental_company) AND NOT list_contains(?::VARCHAR[], cik)""", [ours])
     return common.count(con, "analyst_action")
 
 

@@ -2044,7 +2044,8 @@ def recommendation_trend(tickers: Iterable[str]) -> list[dict]:
 
 def analyst_actions(tickers: Iterable[str], start=None, end=None) -> list[dict]:
     """``analyst_action`` rows of ``tickers`` (upper-cased), by ticker and moment: each analyst's dated change of grade
-    and price target, published in New York from ``start`` to ``end`` (#3449). A company is under its one ticker."""
+    and price target, published in New York from ``start`` to ``end`` (#3449). A company is under its one ticker; one that left and whose
+    ticker is another company's now has none."""
     wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
     if not wanted:
         return []
