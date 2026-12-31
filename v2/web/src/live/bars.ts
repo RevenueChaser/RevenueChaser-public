@@ -67,6 +67,8 @@ export function startBars(
 /** A new session is stored once a day; a screen left open shows it within this. */
 export const DAILY_MS = 15 * 60_000;
 export const DAILY_RETRY_MS = 60_000;
+/** The door gives the dashboard this long. */
+const DAILY_LIMIT_MS = 15_000;
 
 /** The stored daily candles of one ticker, read by the dashboard (`/api/live/v2/daily`) until `stop()`. It answers each
  * request at once, so a read without an answer is a fault: `onFailed` hears it, and it is tried again each minute. */
@@ -77,7 +79,7 @@ export function startDaily(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let request: ReturnType<typeof limited>;
   const read = async () => {
-    request = limited();
+    request = limited(DAILY_LIMIT_MS);
     let next = DAILY_RETRY_MS;
     try {
       const resp = await fetchFn(`/api/v1/proxy/api/live/v2/daily?ticker=${encodeURIComponent(sym)}${ask}`, { cache: 'no-store', signal: request.signal });

@@ -154,6 +154,14 @@ class LiveUiState {
         sym = ticker
     }
 
+    /** What was said of the choice before goes, and its chart too when [next] is read elsewhere, which may have no answer:
+     * days come from the prices store, minutes from the ingest. */
+    fun follow(next: LiveChoice) {
+        refused = null
+        unread = false
+        if (bars?.byDay != (next.tf == DAY_BAR)) bars = null
+    }
+
     /** Switched off, its figures go: the server's sums start again with the next look. */
     fun showFlow(on: Boolean) {
         if (!on) table = null
@@ -315,7 +323,7 @@ fun LivePane(sym: String, ui: LiveUiState, feed: Feed, reached: Boolean, live: B
     val q by quotes.collectAsState()
     var size by rememberSaveable { mutableStateOf(COMPACT) }
     val bars = ui.bars
-    // The words follow the chart that is drawn, which may still be the one before the choice.
+    // The words follow the chart that is drawn, which may still be the bar size before.
     val byDay = bars?.byDay ?: (ui.choice.tf == DAY_BAR)
     val why = if (byDay) bars?.error else feed.notLive[sym] ?: bars?.error
     val feedOff = reached && feed.state != "live"

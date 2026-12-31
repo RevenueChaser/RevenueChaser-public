@@ -152,12 +152,13 @@ function ChartPane({ store, sym, feed, nowMs, open, size, onSize, flow, onFlow, 
   useEffect(() => {
     setRefused(null);
     setFailed(false);
-    // The last chart stays until the new choice is answered.
+    // The last chart stays until the new choice is answered, but not over a change of source: the other may have no answer.
+    setBars((b) => (b !== null && (b.tf === DAY) !== daily ? null : b));
     if (!daily) return startBars(sym, setBars, fetch, ask, setRefused);
     return startDaily(sym, (got) => { setBars(got); setFailed(false); }, fetch, ask, setRefused, () => setFailed(true));
   }, [sym, ask, daily]);
   const rules = useMemo(() => Object.fromEntries(registry?.indicators.map((r) => [r.id, `${r.label}: ${r.rule}.`]) ?? []), [registry]);
-  // The words follow the chart that is drawn, which may still be the one before the choice.
+  // The words follow the chart that is drawn, which may still be the bar size before.
   const tf = bars === null ? choice.tf : bars.tf ?? 1;
   const byDay = tf === DAY;
   const why = byDay ? bars?.error : feed.not_live[sym] ?? bars?.error;

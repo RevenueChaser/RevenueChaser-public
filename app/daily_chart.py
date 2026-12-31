@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
-from revenuechaser.core import calendar, chart_indicators, prices
+from revenuechaser.core import chart_indicators, prices
 from revenuechaser.rcdata import read
 
 #: Calculated over five years, of which the newest ``chart_indicators.SENT`` candles go out: EMA 200 is settled in most.
@@ -23,12 +23,12 @@ def _start(day: date) -> int:
 def answer(ticker: str, chosen: list[chart_indicators.Choice]) -> dict:
     """The door's bar document for daily candles (the store writes BRK.B as BRK-B). A ticker the store does not hold has empty columns and ``error``."""
     frame = prices.daily_bars([ticker.replace(".", "-")], "nominal", start=date.today() - timedelta(days=DAYS_READ))
+    frame["open"] = frame["open"].fillna(frame["close"])        # a session without a trade has no open; it counts all the same
     days = [d.date() if isinstance(d, datetime) else d for d in frame["session_date"]]
     numbers = {k: frame[name].astype(float) for k, name in (("o", "open"), ("h", "high"), ("l", "low"), ("c", "close"))}
     doc = {"t": [_start(d) for d in days], **{k: [round(x, 6) for x in column] for k, column in numbers.items()},
            "v": frame["volume"].astype(float).fillna(0.0).tolist()}
     out = chart_indicators.daily(doc, chosen)
     newest = read.newest_session()
-    last = datetime.fromtimestamp(out["t"][-1], timezone.utc).date() if out["t"] else None
-    out |= {"ts": calendar.session_close(last).timestamp() if last else 0.0, "newest": _start(newest) if newest else None}
-    return out if last else out | {"error": f"the prices store holds no daily bars of {ticker}"}
+    out |= {"ts": out["t"][-1] + 86_400 if out["t"] else 0, "newest": _start(newest) if newest else None}
+    return out if out["t"] else out | {"error": f"the prices store holds no daily bars of {ticker}"}

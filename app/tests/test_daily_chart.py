@@ -46,7 +46,7 @@ def test_the_stored_sessions_are_the_candles(stored):
     assert [got[k][-1] for k in "ohlcv"] == [100.0 + len(DAYS) + n for n in (-2, 1, -3, -1)] + [500.0]
     sma, vwap = got["ind"]
     assert sma["series"][0]["v"][-1] == got["c"][-2] and vwap["note"] and set(vwap["series"][0]["v"]) == {None}
-    assert got["ts"] == calendar.session_close(DAYS[-1]).timestamp() and got["newest"] == got["t"][-1]
+    assert got["ts"] == got["t"][-1] + 86_400 and got["newest"] == got["t"][-1]
     assert "error" not in got
 
 
@@ -63,10 +63,18 @@ def test_a_ticker_that_stands_still_carries_the_stores_newest_day(stored):
     assert got["t"][-1] == _midnight(DAYS[-4]) and got["newest"] == _midnight(DAYS[-1])
 
 
-def test_a_day_without_a_volume_is_a_candle_and_one_without_an_open_is_not(stored):
-    prices_store.put_bars([_bar("THIN", DAYS[-3], 7.0, volume=None), _bar("THIN", DAYS[-2], 8.0, open=None), _bar("THIN", DAYS[-1], 9.0)])
-    got = _get("ticker=THIN")
-    assert got["c"] == [7.0, 9.0] and got["v"] == [0.0, 500.0]
+def test_a_session_without_a_trade_counts_and_is_flat(stored):
+    """Compustat gives it a close, volume 0 and no open; its high and low are quotes nobody paid (#3009)."""
+    prices_store.put_bars([_bar("THIN", DAYS[-3], 7.0, volume=None), _bar("THIN", DAYS[-2], 9.0),
+                           _bar("THIN", DAYS[-1], 8.0, open=None, volume=0.0)])
+    got = _get("ticker=THIN&ind=sma:3")
+    assert got["c"] == [7.0, 9.0, 8.0] and got["v"] == [0.0, 500.0, 0.0] and got["t"][-1] == got["newest"]
+    assert [got[k][-1] for k in "ohl"] == [8.0] * 3 and got["ind"][0]["series"][0]["v"] == [None, None, 8.0]
+
+
+def test_a_bar_on_a_day_without_a_session_is_no_fault(stored):
+    prices_store.put_bars([_bar("ODD", date(2026, 12, 25), 7.0)])
+    assert _get("ticker=ODD")["c"] == [7.0]
 
 
 def test_the_dotted_class_is_the_stores_dashed_one(stored):

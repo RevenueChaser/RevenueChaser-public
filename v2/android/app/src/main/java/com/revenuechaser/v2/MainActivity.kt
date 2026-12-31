@@ -701,10 +701,9 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The opened ticker's bars as [choice] asks for them: daily ones from the prices store, others from the ingest every 5 s. The ingest streams them only while [pollQuotes] names the
-     * ticker. The last chart stays until a new choice is answered. */
+     * ticker. The last chart stays until a new choice is answered, but not over a change of source ([LiveUiState.follow]). */
     suspend fun pollBars(ui: LiveUiState, sym: String, choice: LiveChoice) {
-        ui.refused = null
-        ui.unread = false
+        ui.follow(choice)
         val refused = { why: String -> if (ui.choice == choice) ui.refused = why }
         suspend fun take(text: String) = withContext(Dispatchers.Default) { parseBars(text) }?.also { if (ui.sym == sym && ui.choice == choice) { ui.bars = it; ui.unread = false } }
         if (choice.tf == DAY_BAR) pollDaily(door, sym, choice.query, refused, { if (ui.sym == sym && ui.choice == choice) ui.unread = true }) { take(it) != null }

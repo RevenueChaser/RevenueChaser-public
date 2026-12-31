@@ -264,6 +264,21 @@ class LiveTest {
         assertFalse(answered.byDay)
     }
 
+    @Test fun `a chart stays for another bar size, and goes when the choice is read elsewhere`() {
+        val ui = LiveUiState().apply { open("ALDR"); bars = answered; unread = true; refused = "why" }
+        ui.follow(LiveChoice(15))
+        assertEquals(answered, ui.bars)
+        assertNull(ui.refused)
+        assertFalse(ui.unread)
+        ui.follow(LiveChoice(1440))
+        assertNull(ui.bars)
+        ui.bars = parseBars("""{"t":[],"o":[],"h":[],"l":[],"c":[],"v":[],"ts":0,"tf":1440,"error":"none"}""")
+        ui.follow(LiveChoice(1440, listOf("vwap")))
+        assertEquals("none", ui.bars!!.error)
+        ui.follow(LiveChoice(1))
+        assertNull(ui.bars)
+    }
+
     @Test fun `a candle runs until the end the door names, on a half day too`() {
         val end = ny(2026, 12, 24, 13, 0)
         assertTrue(answered.forming(end - 1))

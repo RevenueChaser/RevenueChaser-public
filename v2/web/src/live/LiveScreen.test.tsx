@@ -128,6 +128,19 @@ describe('LiveScreen', () => {
       expect(await screen.findByText('The stored prices of AAA end on 16 Dec; those of other tickers go on to 21 Dec.')).toBeTruthy();
     });
 
+    it('go when a minute size is chosen, also when the door has no minutes to put in their place', async () => {
+      dailyDoor(() => new Response(JSON.stringify(stored(['2026-12-21']))));
+      const rest = fetch as unknown as (url: string) => Promise<Response>;
+      const registry = { sizes: [1, 5], day: 1440, limits: { price: 4, own: 2 }, indicators: [{ id: 'vwap', label: 'VWAP', rule: 'r', pane: 'price', presets: [[]], params: [] }] };
+      vi.stubGlobal('fetch', (url: string) => url.endsWith('/indicators') ? Promise.resolve(new Response(JSON.stringify(registry))) : rest(url));
+      const { container } = render(<LiveScreen />);
+      await waitFor(() => expect(container.querySelector('[data-rc="candle-last"]')?.textContent).toContain('Last day 21 Dec 2026'));
+      act(() => screen.getByRole('button', { name: '1m' }).click());
+      expect(container.querySelector('[data-rc="candle-last"]')).toBeNull();
+      expect(container.querySelector('.rc-live-chart')!.textContent).toMatch(/Waiting for the first bars of AAA/);
+      expect(container.querySelector('.rc-live-chart')!.textContent).not.toContain('Stored daily prices');
+    });
+
     it('say why there are none', async () => {
       dailyDoor(() => new Response(JSON.stringify(stored([], { ts: 0, error: 'the prices store holds no daily bars of AAA' }))));
       const { unmount } = render(<LiveScreen />);

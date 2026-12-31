@@ -153,10 +153,10 @@ export function quotesUrl(seq: number, need: Need, path = '/api/v1/quotes'): str
   return `${path}?${q.toString()}`;
 }
 
-/** The signal of one request, aborted after `LIMIT_MS`; `end()` closes it, answered or not. */
-export function limited(): { signal: AbortSignal; end: () => void } {
+/** The signal of one request, aborted after `ms`; `end()` closes it, answered or not. */
+export function limited(ms = LIMIT_MS): { signal: AbortSignal; end: () => void } {
   const request = new AbortController();
-  const timer = setTimeout(() => request.abort(), LIMIT_MS);
+  const timer = setTimeout(() => request.abort(), ms);
   return {
     signal: request.signal,
     end: () => {
