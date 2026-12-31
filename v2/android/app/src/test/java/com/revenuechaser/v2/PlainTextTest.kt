@@ -1,5 +1,6 @@
 package com.revenuechaser.v2
 
+import com.revenuechaser.v2.ui.breakable
 import com.revenuechaser.v2.ui.codeWord
 import com.revenuechaser.v2.ui.plainDays
 import com.revenuechaser.v2.ui.shortDays
@@ -30,6 +31,8 @@ class PlainTextTest {
         assertEquals("close of 30\u00A0Dec\u00A02026", wholeDays("close of 30 Dec 2026"))
         assertEquals("Top 10 Holdings", wholeDays("Top 10 Holdings"))
     }
+
+    @Test fun aJobsNameBreaksAfterItsHyphens() = assertEquals("RC-\u200BNews-\u200BHourly", breakable("RC-News-Hourly"))
 
     @Test fun aDayInsideANameOrANumberStays() {
         for (kept in listOf("market_2026-12-09.parquet", "2026-12-09.parquet", "nightly-2026-12-09-a1", "/files/2026-12-09", "/api/x?day=2026-12-09", "2026-12-09T04:10", "at 23:05 Dec 4", "1.04 Jan", "2026-13-01"))

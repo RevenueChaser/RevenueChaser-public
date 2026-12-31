@@ -143,7 +143,7 @@ fun RcScreenToolbar(
                     }
                     if (count != null) {
                         Box(Modifier.clip(RoundedCornerShape(999.dp)).background(c.accentSoft).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                            Text("$count", color = c.accent, fontSize = 11.sp, style = Tabular)
+                            Text(coWhole(count), color = c.accent, fontSize = 11.sp, style = Tabular)
                         }
                     }
                 }

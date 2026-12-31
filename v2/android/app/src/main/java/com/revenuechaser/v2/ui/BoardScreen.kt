@@ -489,7 +489,8 @@ fun FundSections(r: ScreenRow, countries: JsonObject?, nowMs: Long) {
 
 @Composable
 internal fun SheetLine(text: String) {
-    Text(text, color = LocalRc.current.fg, fontSize = 12.5.sp, modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(vertical = 8.dp))
+    // "≥" stays with its figure, not alone at the end of a line.
+    Text(text.replace(Regex("([≥≤]) "), "$1\u00A0"), color = LocalRc.current.fg, fontSize = 12.5.sp, modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(vertical = 8.dp))
 }
 
 @Composable
