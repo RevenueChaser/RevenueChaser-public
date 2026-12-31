@@ -51,6 +51,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class AlertWatch : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var startId = 0
+    @Volatile private var holding = false // false while it only looks: an alert set meanwhile needs a start of its own
     @Volatile private var shown: Notification? = null
     @Volatile private var drawn: Pair<String, Long>? = null // the line's words, and when the door last answered
     private val again = Channel<Unit>(Channel.CONFLATED) // ends the pause after a miss
@@ -92,7 +93,7 @@ class AlertWatch : Service() {
             val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
             ServiceCompat.startForeground(this, LINE, shown ?: line("Connecting…", System.currentTimeMillis()), type)
         } catch (e: IllegalStateException) { // Android refuses a start from the background: the 15-minute look stays
-            stopSelf()
+            if (current == null) stopSelf() // a line that is held goes on
             return START_NOT_STICKY
         }
         if (current == null) {
@@ -139,6 +140,7 @@ class AlertWatch : Service() {
         }
         val door = phoneDoor(this, OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(WAIT_S + 15L, TimeUnit.SECONDS).build())
         val began = System.currentTimeMillis()
+        holding = false
         var last: Watch? = null
         var answered = began
         var misses = 0
@@ -172,6 +174,7 @@ class AlertWatch : Service() {
                 return
             }
             val words = holdWords(known, answered.takeIf { misses >= AWAKE_TRIES || now - it > LOST_MS }, now)
+            holding = due == Hold.Now
             val state = "$words ${Mute.until(this, now)}" // a mute that has run out is taken from the line too
             if (scope.isActive && (state != said || now - saidAt > SAY_AGAIN_MS)) {
                 said = state
@@ -259,7 +262,7 @@ class AlertWatch : Service() {
             if (AlertNotices.canShow(ctx)) lookAt(ctx, nextLook(k, now)) else alarms.cancel(atAlarm(ctx))
             val start = PendingIntent.getForegroundService(ctx, 0, Intent(ctx, AlertWatch::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             when (val h = if (AlertNotices.canShowPrice(ctx)) hold(k.armed, k.open, k.close, now) else Hold.No) {
-                Hold.Now -> if (current == null) try {
+                Hold.Now -> if (current?.holding != true) try {
                     ContextCompat.startForegroundService(ctx, Intent(ctx, AlertWatch::class.java))
                 } catch (e: IllegalStateException) {
                     // From the background Android allows it only out of battery saving; the 15-minute look stays.

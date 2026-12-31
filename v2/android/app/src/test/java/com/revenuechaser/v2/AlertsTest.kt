@@ -444,6 +444,9 @@ class AlertNoticesTest {
         val service = Robolectric.buildService(AlertWatch::class.java, alarm.savedIntent).create().startCommand(0, 1)
         try {
             assertEquals("the next look", 1, alarms().size)
+            while (started() != null) Unit
+            AlertWatch.arrange(ctx, AlertNotices.known(ctx)!!)
+            assertEquals("an alert set while it only looks starts the line", AlertWatch::class.java.name, started())
             // The service looks too, on a thread of its own, and finds no Tailscale. Waited for: destroy() does not stop a request
             // that is out, and its end would register its call in the next test.
             val until = System.currentTimeMillis() + 30_000
