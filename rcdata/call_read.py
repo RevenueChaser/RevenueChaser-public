@@ -437,7 +437,7 @@ _COST = re.compile(r"\b(?:costs?|expens\w*|opex|sg&a|charges?|spend\w*|losses)\b
 _COLUMN = re.compile(r"\b(?:F?Q([1-4])|([1-4])Q)[-\s]?(?:FY\s?|fiscal )?['’]?((?:20)?[1-3]\d)\b|\b(?:FY\s?)?(20[1-3]\d)\b", re.I)
 _COLUMN_WORD = re.compile(r"\b(?:[qy]/[qy]|yoy|qoq|change|chg)\b", re.I)
 #: A change in points behind a figure of a table's row: "(10.4) pts.".
-_POINTS = re.compile(r"\s*\)?\s*(?:pts?\b|bps?\b|points?\b|basis\b)", re.I)
+_POINTS = re.compile(r"\s*\)?\s*(?:p?pts?\b|pp\b|bps?\b|points?\b|basis\b)", re.I)
 #: What may stand between two columns' heads; other words are a title's or a sentence's ("Q3 2026 Financial Summary").
 _BETWEEN_HEADS = re.compile(r"\b(?:at|for|the|to|date|(?:[369]|1[234]|26|39|40|5[23])[- ](?:months|weeks)|(?:thirteen|fourteen|twenty-six|thirty-nine|forty|fifty-two|fifty-three)[- ]weeks|weeks|[qy]/[qy]|yoy|qoq|change|chg|(?:three|six|nine|twelve) months|months|quarters?|years?|ytd|ltm|ttm|ended|ending|fiscal|fy|first|second|third|fourth|full|as of|actual|"
                             r"reported|restated|adjusted|unaudited|audited|(?:non-)?gaap|vs|versus|percent|favorable|unfavorable|increase|decrease|inc|dec|variance|revenues?|sales|of|ago|prior|current|b|w|f|u|"
@@ -1571,7 +1571,7 @@ def _columns(above: str) -> list[tuple[str, int, str, int]]:
     for spans in (below, list(_MONTH_HEAD.finditer(above, run[-1].end()))):
         if any(len(near := above[a.end():b.start()]) <= 30 and not re.search(r"\d|[^\W_]{2,}", _BETWEEN_HEADS.sub("", near)) for a, b in zip(spans, spans[1:])):
             return []
-    if re.search(r"\bcurrent (?:quarter|period|year)\W+(?:prior|previous|preceding)\b|\bnon-gaap\W+gaap\b(?=\W*(?:[$€£(\d]|(?:non-)?gaap\b))|(?<!non-)\bgaap\W+non-gaap\b|\bas reported\W+(?:adjustments?\W+)?as adjusted\b", above[run[-1].end():], re.I):
+    if re.search(r"\bcurrent (?:quarter|period|year)\W+(?:prior|previous|preceding)\b|\bnon-gaap\W+gaap\b(?=\W*(?:[$€£(\d]|(?:non-)?gaap\b))|(?<!non-)\bgaap\W+(?:adjustments?\W+)?non-gaap\b|\breported\W+(?:adjustments?\W+)?(?:as )?adjusted\b|\blow\W+high\b|\b20[1-3]\d [$€£]\s?\d", above[run[-1].end():], re.I):
         return []
     days = [_column_day(above[max(0, m.start() - 20):m.end()]) for m in run]
     spans, changes, near = [""], [0], [above[a.end():b.start()] for a, b in zip(run, run[1:])]

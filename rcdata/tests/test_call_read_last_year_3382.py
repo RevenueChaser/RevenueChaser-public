@@ -195,6 +195,8 @@ def test_a_word_between_two_spans_keeps_the_heads_together(heads):
     ("($ in millions) At September 30,\n\n2026 At December 31,\n\n2025", "Cash $ 9,233 $ 13,587", {"name": "cash", "value": 9233, "prior": 13587}),
     ("Three months ended September 30, 2026\n\nReported Adjusted", "Operating margin 19.9 % 20.2 %", {"name": "operating margin", "unit": "%", "value": 19.9, "prior": 20.2}),
     ("Segments", "Net sales $ 449.0 $ 397.1 $ 103.8 $ 949.9", {"name": "net sales", "value": 449, "prior": 397.1}),
+    ("% Change\n\n2025 $30,286 $10,310\n\nVariance", "Price 739 21 565 153", {"name": "price", "value": 739, "prior": 21}),
+    ("% Change", "Entertainment $ 810 8 ppts 2 ppts $ 230", {"name": "entertainment", "value": 810, "prior": 8}),
     ("4Q26 guidance", "Adjusted EBITDA $1,995 $2,025", {"name": "adjusted EBITDA", "value": 1995, "prior": 2025}),
 ])
 def test_a_table_of_one_period_takes_no_years_from_the_one_above(heads, row, item):
