@@ -103,6 +103,7 @@ import com.revenuechaser.v2.ui.LeapsUiState
 import com.revenuechaser.v2.ui.LiveScreen
 import com.revenuechaser.v2.ui.NewsNames
 import com.revenuechaser.v2.ui.RotAnswer
+import com.revenuechaser.v2.ui.RotHeatAnswer
 import com.revenuechaser.v2.ui.RotFundSheet
 import com.revenuechaser.v2.ui.RotOpened
 import com.revenuechaser.v2.ui.RotPlace
@@ -753,11 +754,11 @@ class ScreenShotsTest {
     }
 
     // Sector Rotation, on the web's invented week.
-    private fun rotationShot(place: RotPlace = RotPlace(), focus: String? = null, at: Int = 0, whole: Boolean = true, answer: RotAnswer = rotAnswer()) {
+    private fun rotationShot(place: RotPlace = RotPlace(), focus: String? = null, at: Int = 0, whole: Boolean = true, answer: RotAnswer = rotAnswer(), heat: RotHeatAnswer = rotHeat()) {
         shot {
             RotationScreen(
                 RotRun(
-                    Snapshot("{}".toByteArray(), null), answer, if (whole) rotExtras() else null, Snapshot(null, null), if (whole) rotHeat() else null, Snapshot(null, null),
+                    Snapshot("{}".toByteArray(), null), answer, if (whole) rotExtras() else null, Snapshot(null, null), if (whole) heat else null, Snapshot(null, null),
                     if (place.page == "trail") RotTrailRead("t", rotTrail()) else null,
                 ),
                 coNow, remember { RotationUiState().apply { this.place = place; this.focus = focus } }, lists = listOf(WatchList("c", "Core", listOf("SEDD", "HMAA"))),
@@ -774,6 +775,12 @@ class ScreenShotsTest {
     @Test fun rotationMap() {
         rotationShot(focus = "SEBB", at = 6)
         compose.onNodeWithText("position in leading, held by the band").assertExists()
+        capture()
+    }
+
+    /** The phone's own map of 31 Dec 2026 had seven names on top of each other (#3446). */
+    @Test fun rotationMapCrowded() {
+        rotationShot(at = 5, answer = rotAnswerCrowded())
         capture()
     }
 
@@ -810,6 +817,12 @@ class ScreenShotsTest {
 
     @Test fun rotationHeatmap() {
         rotationShot(at = 17)
+        capture()
+    }
+
+    /** The phone broke "Energ/y" and "Utilit/ies" (#3446). */
+    @Test fun rotationHeatmapElevenSectors() {
+        rotationShot(at = 17, heat = rotHeatSectors())
         capture()
     }
 
@@ -1833,6 +1846,23 @@ class ScreenShotsTest {
     }
 
     @Test fun welcomeDay() { welcome(); capture() }
+    /** Every column of a Welcome table is whole at the owner's letter size; only a long name is cut (#3446). */
+    @Test fun welcomeTables() {
+        fun table(cols: List<Pair<String, String>>, vararg rows: List<String>) = com.revenuechaser.v2.ui.WBody(
+            cols = cols.map { (label, kind) -> com.revenuechaser.v2.ui.Col(label, label, kind) },
+            rows = rows.mapIndexed { i, row -> com.revenuechaser.v2.ui.WRow("$i", cols.map { it.first }.zip(row).toMap()) },
+        )
+        val growth = table(
+            listOf("Name" to "text", "Points" to "num", "Rev growth" to "percent", "P/S" to "num", "Market cap" to "money"),
+            listOf("Sample Therapeutics, Inc.", "7", "+187.3%", "115.7", "$491.2B"), listOf("Contoso Ltd.", "7", "+27.8%", "24.2", "$15.5B"),
+        )
+        val stress = table(listOf("Leg" to "text", "Stress z" to "num", "Regime" to "text", "Positions" to "text"), listOf("Composite", "1.40", "High", "28 Dec 2026"))
+        val day = Snapshot(null, dayNow, null, checked = true)
+        shot { com.revenuechaser.v2.ui.WelcomeScreen(listOf(com.revenuechaser.v2.ui.WIDGETS[0] to growth, com.revenuechaser.v2.ui.STRESS_WIDGET to stress).map { (w, b) -> w to com.revenuechaser.v2.ui.PanelState(b, day, "2026-12-28", null) }, dayNow) }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(1)
+        capture()
+    }
+
     @Test fun welcomeHeadlines() { welcome(); scrollTo("Boreal Quarry and Cinder Quay"); capture() }
     @Test fun welcomeEarnings() { welcome(); scrollTo("± = the move the options price in"); capture() }
     @Test fun welcomeFiles() { welcome(); scrollTo("Built from stored data"); compose.onNodeWithText("Built from stored data", substring = true).performClick(); scrollTo("The day in short"); capture() }
