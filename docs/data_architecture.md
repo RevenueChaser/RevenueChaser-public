@@ -2880,7 +2880,7 @@ Each of these cost a wrong result or a wrong report once and stood only in a wor
 (`core/providers/sec_edgar.py`, `rcdata/build/fundamentals/facts.py`) gated on `fp == "FY"`, so a filer whose 10-K
 stamps a quarter there lost every annual fact of every field, not one year of one tag (#105). The fix (PR #1165,
 `3bb9ce94`) fills such a year add-only: only where no tag reports that year under `fp: "FY"`, only from
-`_ANNUAL_FORMS`, only over 330 days, newest filing per year. `form`, `filed` and `frame` are the same family: before
+`_ANNUAL_FORMS`, only over 330 days and at most 18 months (#3443), newest filing per year. `form`, `filed` and `frame` are the same family: before
 filtering on any of them, check whether the value belongs to the document or to the row.
 
 ### The reporting currency is a strict majority, never the presence of a currency
