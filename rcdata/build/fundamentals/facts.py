@@ -133,6 +133,19 @@ CONVERTED_DEBT = ("DebtConversionConvertedInstrumentAmount1", "DebtConversionOri
 # name (``_with_parts_left_out``).
 IFRS_DEBT_PARTS = ("CurrentPortionOfLongtermBorrowings", "NoncurrentPortionOfNoncurrentBondsIssued",
                    "CurrentBondsIssuedAndCurrentPortionOfNoncurrentBondsIssued")
+# #3371: what a bank owes besides its deposits: the lines that are borrowed money, and those that are not
+# (``_bank_borrowings``). Tags of one amount may stand side by side: only a sum that closes the balance sheet counts.
+BANK_BORROWINGS = (
+    "LongTermDebt", "LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "DebtAndCapitalLeaseObligations",
+    "DebtLongtermAndShorttermCombinedAmount", "OtherLongTermDebt", "OtherBorrowings", "ShortTermBorrowings",
+    "OtherShortTermBorrowings", COMMERCIAL_PAPER, "FederalFundsPurchased", "SecuritiesSoldUnderAgreementsToRepurchase",
+    "FederalFundsPurchasedAndSecuritiesSoldUnderAgreementsToRepurchase", "AdvancesFromFederalHomeLoanBanks",
+    "FederalHomeLoanBankAdvancesLongTerm", "SubordinatedDebt", "SubordinatedLongTermDebt", "JuniorSubordinatedNotes",
+    "JuniorSubordinatedDebentureOwedToUnconsolidatedSubsidiaryTrust", "SeniorNotes", "NotesPayable", "SecuredDebt",
+    "UnsecuredDebt", "LineOfCredit")
+BANK_OTHER = ("OtherLiabilities", "AccruedLiabilitiesAndOtherLiabilities", "InterestPayableAndOtherLiabilities",
+              "AccountsPayableAndAccruedLiabilitiesCurrentAndNoncurrent", "InterestPayableCurrentAndNoncurrent",
+              "OperatingLeaseLiability", "FinanceLeaseLiability")
 # #2902: the tags whose older-day balance is checked for a wrong date (``_drop_misdated_debt``).
 DEBT_TAGS = tuple(sorted({c for f in DEBT_LINES + FALLBACK_DEBT_LINES + PROOF_LINES + (COMBINED_DEBT,)
                           for c in sec_edgar.CONCEPTS[f][0]} | {COMMERCIAL_PAPER, WHOLE_LONG_TERM_DEBT}
@@ -1576,6 +1589,8 @@ def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None, if
     carry no total, and 104 of them carry one of these balances. The rule that a current line alone is not the
     whole is **kept** in both passes, so a year whose only fallback line is a current one still has no total.
     """
+    if not ifrs and (bank := _bank_borrowings(index, balance_end)):
+        return bank
     first = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES, fallback=False, ifrs=ifrs)
     if first:
         first = _not_a_part(first if ifrs else _with_the_large_line(first, out, index), out, index)
@@ -1585,6 +1600,28 @@ def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None, if
     # A second-pass total of 0 would say "debt-free", which these tags cannot support: no line of the first pass
     # was tagged, so a zero here is the absence of a reading, not a filer's own zero. The total stays unknown.
     return _not_a_part(second, out, index) if sum(r["value"] for r in second) > 0 else []
+
+
+def _bank_borrowings(index: _Index, end: str | None) -> list[dict]:
+    """The borrowings of a bank on ``end``, all but its deposits, when its own balance sheet proves them (#3371).
+
+    A bank has no line for its whole debt: overnight funds, advances, notes and subordinated debt stand beside each
+    other, some of them twice (a detail and its sum). So a sum of ``BANK_BORROWINGS`` counts only where it is, to the
+    thousand, all liabilities less the deposits less lines of ``BANK_OTHER``, and no other sum is. Else nothing: the
+    rules for every other filer answer, as before. That deposits are left out and overnight money is not is our choice."""
+    def lines(tags) -> dict[float, dict]:
+        """One line per amount, in thousands."""
+        found = [row for tag in tags if (row := _tagged(index, tag, end)) and row["value"] > 0]
+        return {round(row["value"] / 1e3): row for row in reversed(found)}
+
+    deposits, owed = _tagged(index, "Deposits", end), _tagged(index, "Liabilities", end)
+    if not (deposits and owed and 0 < deposits["value"] < owed["value"]):
+        return []
+    rest, borrowed, other = round((owed["value"] - deposits["value"]) / 1e3), lines(BANK_BORROWINGS), lines(BANK_OTHER)
+    others = {sum(some) for n in range(1, len(other) + 1) for some in itertools.combinations(other, n)}
+    proven = {sum(some): some for n in range(len(borrowed), 0, -1) for some in itertools.combinations(borrowed, n)
+              if rest - sum(some) in others}
+    return [borrowed[amount] for amount in next(iter(proven.values()))] if len(proven) == 1 else []
 
 
 def _closes(a: float, b: float) -> bool:

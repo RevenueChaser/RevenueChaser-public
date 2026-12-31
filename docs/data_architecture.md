@@ -2188,6 +2188,11 @@ Before the next checks, two large lines of a US GAAP filer that takes no deposit
 for the long-term and current lines where the difference is another debt line of the sheet, or where it is more than half
 as large again; not where the difference is a discount the filer names or where it is the sum of a table of payments with
 the interest in it. A larger long-term credit line is added. Neither may bring the debt above all the filer owes.
+A bank has no line for its whole debt, so before all of this its balance sheet is asked (#3371): the total is the sum of
+its borrowing tags (`BANK_BORROWINGS`: overnight funds, repurchase agreements, Federal Home Loan Bank advances, notes,
+subordinated debt) that equals, to the thousand, its liabilities less its deposits less some of its other liabilities
+(`BANK_OTHER`), when only one such sum exists. Else the lines answer as for every filer. That deposits are no debt and
+overnight money is, is our own choice.
 A total that another debt line of the same balance sheet exceeds by more than 10 % is only a part (#2658): the filer's
 own `DebtLongtermAndShorttermCombinedAmount` is then the total (GS; not where the difference is its `Deposits`, #3371), and beside a larger `NotesAndLoansPayable`,
 `UnsecuredDebt` or `DebtCurrent` it stays unknown (DE), unless the report of that `LongTermDebt` and `DebtCurrent` gives a
