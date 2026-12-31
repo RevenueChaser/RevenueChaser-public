@@ -155,7 +155,7 @@ class LiveTest {
     }
 
     @Test fun `why a ticker is not live, and what is a ticker`() {
-        assertEquals(listOf("not live (line cap)", "not live (options flow)", "not live (IBKR refused)"), listOf("past the 90-line cap", "its line went to the options flow", "200 No security definition").map(::notLiveText))
+        assertEquals(listOf("not live\nline cap", "not live\noptions flow", "not live\nIBKR refused"), listOf("past the 90-line cap", "its line went to the options flow", "200 No security definition").map(::notLiveText))
         assertEquals(listOf("BRK.B", null, null, null), listOf(" brk.b ", "", "two words", ".X").map(::typedTicker))
     }
 

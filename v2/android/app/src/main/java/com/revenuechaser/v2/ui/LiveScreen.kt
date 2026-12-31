@@ -56,8 +56,10 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.contract.RcColors
@@ -129,8 +131,8 @@ private val TICKER = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 /** The ticker of a typed line, or null where it is none. */
 fun typedTicker(text: String): String? = text.trim().takeIf { TICKER.matches(it) }?.uppercase()
 
-/** Why a ticker has no live quote, in the few words a cell holds. What is not the ingest's own reason is IBKR's refusal. */
-fun notLiveText(why: String): String = "not live (" + (if (why.contains("cap")) "line cap" else if (why.contains("options flow")) "options flow" else "IBKR refused") + ")"
+/** Why a ticker has no live quote, in two lines, as a cell holds no more beside each other. What is not the ingest's own reason is IBKR's refusal. */
+fun notLiveText(why: String): String = "not live\n" + (if (why.contains("cap")) "line cap" else if (why.contains("options flow")) "options flow" else "IBKR refused")
 
 /** The opened ticker and what the ingest sent for it. A new ticker starts empty, so one name's bars never stand under another's title. */
 class LiveUiState {
@@ -276,9 +278,11 @@ private fun HeadCell(label: String) {
 private fun QuoteMark(q: Quote?, why: String?, nowMs: Long, live: Boolean, whole: Boolean = false) {
     val c = LocalRc.current
     val now = live && q != null && sameSession((q.ts * 1000).toLong(), nowMs)
+    val short = why != null && !whole
     Text(
         if (why != null) (if (whole) "not live: $why" else notLiveText(why)) else if (q == null) DASH else (if (now) "live · " else "") + quoteTime(q.ts, nowMs),
-        color = if (now && why == null) c.pos else c.muted, fontSize = 11.5.sp, style = Tabular, maxLines = if (whole) 3 else 1, overflow = TextOverflow.Ellipsis,
+        color = if (now && why == null) c.pos else c.muted, fontSize = if (short) 11.sp else 11.5.sp, lineHeight = if (short) 14.sp else TextUnit.Unspecified, textAlign = if (whole) null else TextAlign.End,
+        style = Tabular, maxLines = if (whole) 3 else if (short) 2 else 1, overflow = TextOverflow.Ellipsis,
     )
 }
 

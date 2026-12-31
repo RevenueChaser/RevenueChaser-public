@@ -54,6 +54,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -1714,8 +1717,23 @@ class ScreenShotsTest {
     @Test fun liveList() {
         liveFrame()
         shot { LiveScreen(listOf(WatchList("mine", "Mine", listOf("ALDR", "BRIO", "CASK", "DUNE"))), "mine", liveNow) {} }
-        compose.onNodeWithText("not live (options flow)").assertExists()
+        compose.onNodeWithText("not live\noptions flow").assertExists()
         capture()
+    }
+
+    /** On the narrowest phone the row still says in whole words that a price is not live, and why. */
+    @Config(qualifiers = "w360dp-h806dp-xxhdpi")
+    @Test fun liveListNamesWhyWithoutACut() {
+        QuoteHub.applyFrame(
+            """{"seq":51,"feed":{"state":"live","since":"","lines_used":"90","last_error":"","trading_day":true,
+               "not_live":{"CASK":"past the 90-line cap","DUNE":"its line went to the options flow","ELMS":"200 No security definition"}},"quotes":{}}""",
+        )
+        shot { LiveScreen(listOf(WatchList("mine", "Mine", listOf("CASK", "DUNE", "ELMS"))), "mine", liveNow) {} }
+        listOf("line cap", "options flow", "IBKR refused").forEach { why ->
+            val laid = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText("not live\n$why", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(laid) }
+            assertEquals(why, listOf(false, false), (0 until laid.single().lineCount).map(laid.single()::isLineEllipsized))
+        }
     }
 
     /** The last prices stay, and the line says the phone's own fault, not a feed that is down (#1766). */
