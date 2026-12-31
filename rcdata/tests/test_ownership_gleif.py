@@ -143,6 +143,12 @@ def test_an_incomplete_list_is_not_stored_and_the_last_one_stays(src, isins):
     assert _week(src, "20261224T081511", "2026-12-24", 100)["result"] == "changed"
 
 
+def test_a_second_list_of_the_same_day_is_compared_with_the_first(src):
+    _week(src, "20261210T081511", "2026-12-10", 100)
+    assert _week(src, "20261211T081511", "2026-12-10", 50)["result"] == "failed"
+    assert _served(f"SELECT count(*) FROM {gleif.TABLE}") == [(100,)]
+
+
 def test_an_answer_that_is_not_a_zip_is_refused_and_not_kept(src):
     src.routes.insert(0, ("/20261203T081511/download", b"<html>busy</html>", 200, {}))
     row = _run("2026-12-04")

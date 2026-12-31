@@ -172,12 +172,13 @@ class GleifLei:
         rr_name, rr_u = rr_url(answer)
         got = [p for p in (self._download(ctx, isin_name, i_url), self._download(ctx, gold_name, g_url),
                            self._download(ctx, rr_name, rr_u)) if p]
-        pair = raw_dir() / f"{day}.pair.json"
         if not got:
             ctx.notes.append(f"gleif: {isin_name}, {gold_name} and {rr_name} are held already")
-            # A pair without a partition was refused (``MIN_SHARE``): read again, so that the check stays failed.
-            refused = pair.exists() and not (parquet_dir() / f"date={day}" / "part-0.parquet").exists()
-            return [pair] if refused else []
+            # A day without a partition is read again: its list was refused (``MIN_SHARE``), so that the check stays
+            # failed, or the run ended before the Parquet.
+            if (parquet_dir() / f"date={day}" / "part-0.parquet").exists():
+                return []
+        pair = raw_dir() / f"{day}.pair.json"
         base.write_raw_json(pair, {"isin": isin_name, "golden": gold_name, "rr": rr_name, "day": day})
         return [pair]
 
@@ -203,7 +204,7 @@ class GleifLei:
                                 f"upper(trim(LEI)) AS lei FROM read_csv({base.sql_path(csv_path)}, header = true, "
                                 f"all_varchar = true) WHERE ISIN IS NOT NULL AND LEI IS NOT NULL")
                 n = con.execute("SELECT count(*) FROM _isin").fetchone()[0]
-                last = [f for d, f in partitions(parquet_dir(), "date") if d < day.isoformat()][-1:]
+                last = [f for d, f in partitions(parquet_dir(), "date") if d <= day.isoformat()][-1:]
                 held = con.execute(f"SELECT count(*) FROM read_parquet({base.sql_path(last[0])})"
                                    ).fetchone()[0] if last else 0
                 if n < MIN_SHARE * held:
