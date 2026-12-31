@@ -233,8 +233,8 @@ SIDE_LINE_GAP = 0.005
 WITH_TAX = "RevenueFromContractWithCustomerIncludingAssessedTax"
 # Before 2018 the whole stood under one of the sales tags; the goods alone come last, they can be a part (#3392).
 LARGER_ONLY = (WITH_TAX, "SalesRevenueNet", "SalesRevenueGoodsNet")
-PROVEN_PAIRS = (*(("Revenues", tag) for tag in ("SalesRevenueNet", WITH_TAX, "SalesRevenueGoodsNet")),
-                ("Revenues", CONTRACT_REVENUE), (CONTRACT_REVENUE, WITH_TAX))
+PROVEN_PAIRS = (*(("Revenues", tag) for tag in (CONTRACT_REVENUE, "SalesRevenueNet", WITH_TAX, "SalesRevenueGoodsNet")),
+                (CONTRACT_REVENUE, WITH_TAX))
 PART_PAIRS = ((CONTRACT_REVENUE, "Revenues"), (WITH_TAX, "Revenues"),
               (CONTRACT_REVENUE, "RegulatedAndUnregulatedOperatingRevenue"))
 # The tags a served row's value can be, by field: the ``depreciation`` row can be one of the other D&A lines.
@@ -786,10 +786,10 @@ def _whole_revenue(facts: dict, served: str = "Revenues", other: str = CONTRACT_
         # The gross profit still speaks for the larger one: a hotel's fees beside the costs it is paid back.
         by_gross, by_costs = ([lines[profit] + lines[cost] for cost in costs if profit in lines and cost in lines]
                               for profit, costs in REVENUE_SUMS)
+        if any(_closes(s, side_line) for s in by_gross + by_costs):
+            continue
         if max(side_line, 0) < lines.get("GrossProfit", 0) <= whole:        # no revenue is below its gross profit
             own[accn, start, end] = whole
-            continue
-        if any(_closes(s, side_line) for s in by_gross + by_costs):
             continue
         if any(_closes(s, whole) for s in (by_costs if served == "Revenues" and side_line > whole
                                            else by_gross + by_costs)):
