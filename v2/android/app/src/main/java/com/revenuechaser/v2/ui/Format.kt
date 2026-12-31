@@ -29,6 +29,11 @@ fun plainDays(text: String): String =
 fun shortDays(text: String, nowMs: Long): String =
     plainDays(text).removeSuffix(" ${java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneOffset.UTC).year}")
 
+private val SHORT_DAY = Regex("""\b(\d{1,2}) ([A-Z][a-z]{2})(?: (\d{4}))?\b""")
+
+/** A day is not split over two lines ("22 / Dec"): the spaces inside it do not break. */
+fun wholeDays(text: String): String = SHORT_DAY.replace(text) { it.value.replace(' ', '\u00A0') }
+
 /** A long name (`etf_holdings_nport_history`, `alphavantage/earnings_transcripts`) that may break after `_` or `/`, never inside a word. */
 fun breakable(name: String): String = name.replace("_", "_\u200B").replace("/", "/\u200B")
 

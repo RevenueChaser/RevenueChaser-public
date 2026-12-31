@@ -432,7 +432,7 @@ private fun Events(rows: List<NewsEvent>) {
     }
 }
 
-/** Two labelled values beside each other; where one is a sentence, each has the whole line. */
+/** Two labelled values beside each other; where one is longer than half a line, each has the whole line. */
 @Composable
 private fun Values(first: Pair<String, String>, second: Pair<String, String>, tone: Color) {
     val c = LocalRc.current
@@ -441,7 +441,7 @@ private fun Values(first: Pair<String, String>, second: Pair<String, String>, to
         withStyle(SpanStyle(color = c.muted, fontSize = 11.sp)) { append("${it.first}  ") }
         append(it.second)
     }, color = tone, fontSize = 12.5.sp, style = Tabular, modifier = modifier)
-    if (both.any { it.second.length > 16 }) both.forEach { Value(it, Modifier) }
+    if (both.any { (label, value) -> label.length + value.length > 20 }) both.forEach { Value(it, Modifier) }
     else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) { both.forEach { Value(it, Modifier.weight(1f)) } }
 }
 

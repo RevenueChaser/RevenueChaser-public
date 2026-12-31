@@ -3,6 +3,7 @@ package com.revenuechaser.v2
 import com.revenuechaser.v2.ui.codeWord
 import com.revenuechaser.v2.ui.plainDays
 import com.revenuechaser.v2.ui.shortDays
+import com.revenuechaser.v2.ui.wholeDays
 import com.revenuechaser.v2.ui.wordsOf
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -22,6 +23,12 @@ class PlainTextTest {
         assertEquals("as of 30 Dec", shortDays("as of 2026-12-30", now))
         assertEquals("report of 18 Dec 2025", shortDays("report of 2025-12-18", now))
         assertEquals("1998 to 2016", shortDays("1998 to 2016", now))
+    }
+
+    @Test fun aDayDoesNotBreakOverTwoLines() {
+        assertEquals("+20 since Tue 22\u00A0Dec", wholeDays("+20 since Tue 22 Dec"))
+        assertEquals("close of 30\u00A0Dec\u00A02026", wholeDays("close of 30 Dec 2026"))
+        assertEquals("Top 10 Holdings", wholeDays("Top 10 Holdings"))
     }
 
     @Test fun aDayInsideANameOrANumberStays() {

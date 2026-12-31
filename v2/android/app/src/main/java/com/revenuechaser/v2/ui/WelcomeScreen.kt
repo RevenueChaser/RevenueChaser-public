@@ -147,8 +147,7 @@ private fun TileCard(tile: WTile, modifier: Modifier = Modifier) {
         )
         tile.sub?.let { sub ->
             Spacer(Modifier.height(2.dp))
-            // A day is not split over two lines ("9 / Dec").
-            Text(sub.replace(Regex("(\\d) (?=[A-Z][a-z]{2}$)"), "$1\u00A0"), color = if (tile.tone == 0) c.muted else toneColor(c, tile.tone), fontSize = 11.sp, style = Tabular,
+            Text(wholeDays(sub), color = if (tile.tone == 0) c.muted else toneColor(c, tile.tone), fontSize = 11.sp, style = Tabular,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         tile.line?.let { points ->
