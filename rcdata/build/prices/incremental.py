@@ -327,6 +327,13 @@ def scope(ctx: Any, con: duckdb.DuckDBPyConnection, rebuild_shares) -> Scope:
     # recorded day here on every build, so its security is always rebuilt from the earlier of the two; keep the
     # recorded day in a bookkeeping table (as ``IDENTITY_TABLE``) when the step log shows the cost.
     add(moved)
+    # An Alpaca dividend held back now and not before, or the reverse (#3236): Compustat's row of that day comes or goes,
+    # and so does the same dividend up to ``SPLIT_SAME_DAYS`` earlier.
+    add(con.execute(f"""
+        SELECT security_id, CAST(min(ex_date) - INTERVAL {s.SPLIT_SAME_DAYS} DAY AS DATE) FROM corporate_action
+        WHERE source = '{s.ALPACA_ACTIONS}' AND action = 'cash_dividend'
+          AND (not_applied_why IS NOT DISTINCT FROM '{s.WITHDRAWN_WHY}') <> (source_id IN (SELECT action_id FROM _div_held))
+        GROUP BY 1""").fetchall())
     # A split's day can still change while closes within ``SLIP_DAYS`` of it arrive, to a day before it too, and the
     # caps in between are on the split's basis: its security is rebuilt from before the earliest of them (#2648).
     if newest is not None:

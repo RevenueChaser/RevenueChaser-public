@@ -146,7 +146,6 @@ SCHEMA = [("as_of", "DATE"), ("etf", "TEXT"), ("provider", "TEXT"), ("ticker", "
 # which layer a list is of. A Parquet day typed before #1366 has neither, and reads them as NULL (``build``).
 SERVED = [(c, t) for c, t in SCHEMA if c not in ("ticker_raw", "fetched_at", "run_id")]
 LATER = ("holdings_as_of", "source_layer")
-META_SUFFIX = ".meta.json"
 #: TickerInside's two whole-universe snapshots, kept in the day's raw folder once a run (plan v4 step 7, SP1, SP7):
 #: the spine's ``etf`` takes each ETF's FIGI, CIK and series id from the first and its expense ratio and category
 #: from the second (``etf.rows``). CC BY 4.0 snapshots, which the licence lets us keep each night; not history.
@@ -536,8 +535,7 @@ def parquet_dir() -> Path:
     return base.parquet_root() / "funds" / "etf_holdings"
 
 
-def _meta(raw: Path) -> Path:
-    return raw.with_name(raw.name + META_SUFFIX)
+_meta = base.meta_path
 
 
 def _untyped(day: str) -> list[Path]:
@@ -547,7 +545,7 @@ def _untyped(day: str) -> list[Path]:
         return []
     # A raw whose meta is gone (only a hand can remove it, the meta is written first) is left alone, not typed.
     held = {p.name[3:-5]: p for p in folder.glob("uw-*.json")
-            if not p.name.endswith(META_SUFFIX) and _meta(p).exists()}
+            if not p.name.endswith(base.META_SUFFIX) and _meta(p).exists()}
     part = parquet_dir() / f"date={day}" / "part-0.parquet"
     typed: set[str] = set()
     if part.exists():

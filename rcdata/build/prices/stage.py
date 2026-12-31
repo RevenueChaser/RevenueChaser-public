@@ -57,26 +57,8 @@ def read_rows(path: Path) -> list[dict]:
 def compare_live(con: duckdb.DuckDBPyConnection, table: str, columns: list[str], where: str = "") -> tuple[int, int]:
     """``(added, removed)``: rows of the build's ``table`` against the live ``prices.duckdb`` on ``columns``, both
     sides filtered by ``where``. No live file or table: every row is added."""
-    cols = ", ".join(f'"{c}"' for c in columns)
-    cond = f" WHERE {where}" if where else ""
-    new = f'SELECT {cols} FROM "{table}"{cond}'
-    new_rows = int(con.execute(f"SELECT count(*) FROM ({new})").fetchone()[0])
-    from ... import serving
-    live = serving.live_path(KIND)
-    if not live.exists():
-        return new_rows, 0
-    con.execute(f"ATTACH {base.sql_path(live)} AS live_prices (READ_ONLY)")
-    try:
-        known = {r[0] for r in con.execute(
-            "SELECT table_name FROM duckdb_tables() WHERE database_name = 'live_prices'").fetchall()}
-        if table not in known:
-            return new_rows, 0
-        old = f'SELECT {cols} FROM live_prices."{table}"{cond}'
-        added = con.execute(f"SELECT count(*) FROM ({new} EXCEPT ALL {old})").fetchone()[0]
-        removed = con.execute(f"SELECT count(*) FROM ({old} EXCEPT ALL {new})").fetchone()[0]
-        return int(added), int(removed)
-    finally:
-        con.execute("DETACH live_prices")
+    new = f'SELECT * FROM "{table}" WHERE {where}' if where else None
+    return base.compare_with_live(con, KIND, table, columns, new, where)
 
 
 def live_served(con: duckdb.DuckDBPyConnection, table: str = "price_bar_daily") -> dict[str, int]:

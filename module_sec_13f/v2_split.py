@@ -71,7 +71,8 @@ def pack(payload: dict, entries: list[dict], quarters: list[str], start: int, st
 
     ``cells`` is ``{column: [texts, sort values, tones]}``, the tones left out where all are ``zero``. ``last`` is the
     place in ``quarters`` of the quarter a row's snapshot is of; ``filter_name`` holds the names the search reads where
-    they are not the shown ones."""
+    they are not the shown ones. ``fixed`` is ``{column: [rows]}``: the totals that stand on lines the build corrected
+    (``report._corrected``, #3167)."""
     rows, fields = payload["rows"][start:stop], payload.get("fields") or {}
     of = [fields.get(r[0]) or {} for r in rows]
     sectors = sorted({r[2] for r in rows})
@@ -85,6 +86,13 @@ def pack(payload: dict, entries: list[dict], quarters: list[str], start: int, st
         cells[col] = [[c[0] for c in column], [_round(c[1], digits) for c in column]]
         if any(c[2] != ZERO for c in column):
             cells[col].append([c[2] for c in column])
+    fixed: dict[str, list[int]] = {}
+    for i, e in enumerate(entries[start:stop]):
+        for q, on in e["corrected"].items():
+            if on["shares"]:
+                fixed.setdefault(f"sh_{q}", []).append(i)
+            if on["value"] and q == e["last_period"]:
+                fixed.setdefault("value", []).append(i)
     return {
         "start": start,
         "ticker": [r[0] for r in rows],
@@ -94,6 +102,7 @@ def pack(payload: dict, entries: list[dict], quarters: list[str], start: int, st
         "last": [quarters.index(e["last_period"]) if e.get("last_period") in quarters else None
                  for e in entries[start:stop]],
         "mark": [i for i, r in enumerate(rows) if r[5]],
+        "fixed": fixed,
         "cells": cells,
         "index": [f.get("index") or [] for f in of],
         "market_cap": [_round(f.get("market_cap"), 0) for f in of],
@@ -135,16 +144,45 @@ def ticker_series(ticker: str, periods: dict, enrichment: dict) -> dict:
             "value": [_round(v, 0) for v in s["value"]], "holders": [_round(v, 0) for v in s["holders"]]}
 
 
-def detail_parts(payload: dict, totals: dict, enrichment: dict) -> dict:
-    """``{rows-<xxx>: {"rows": {ticker: row}, "series": {ticker: series}}}`` for every ticker of the board.
+#: The filers named per quarter in the list of corrected lines, the largest first.
+CORRECTED_TOP = 10
+
+
+def corrected_view(corrected: dict[str, dict]) -> list[dict]:
+    """The opened row's lists of corrected lines (#3167), one per marked quarter, the newest first: ``title``, ``note``
+    and ``rows`` of ``[filer, as filed, "shares" or "value", as used]``. A filer whose two columns were swapped has two
+    rows."""
+    out = []
+    for q in sorted(corrected, reverse=True):
+        on, lines = corrected[q], corrected[q]["lines"]
+        parts = " and ".join(f"{on[k] * 100:.0f}% of the {k}" for k in ("shares", "value") if on[k])
+        n = len(lines)
+        rows = [[r.get("filer_name") or f"CIK {r['cik']}", fmt(r[f"filed_{k}"]), k, fmt(r[k])]
+                for r in lines[:CORRECTED_TOP]
+                for k, fmt in (("shares", report._fmt_shares), ("value", report._fmt_money)) if r[k] != r[f"filed_{k}"]]
+        out.append({"title": f"Corrected lines, {report._qlabel(q)}",
+                    "note": f"{parts} rest{'' if ' and ' in parts else 's'} on lines of {n} filer{'s' if n > 1 else ''} "
+                            "that the build corrected, because their value per share, in the filer's usual unit, was 3 "
+                            "times or more off the 13F's own price. Shares are on that quarter's basis."
+                            + (f" The largest {CORRECTED_TOP} filers are shown." if n > CORRECTED_TOP else ""),
+                    "rows": rows})
+    return out
+
+
+def detail_parts(payload: dict, totals: dict, enrichment: dict, entries: list[dict] = ()) -> dict:
+    """``{rows-<xxx>: {"rows": {ticker: row}, "series": {ticker: series}, "corrected": {ticker: lists}}}`` for every
+    ticker of the board; ``corrected`` holds only the tickers that have marked totals (``corrected_view``).
 
     Every bucket is written, empty ones too, so a client never meets a missing part for a valid key.
     """
-    parts = {f"{PART_PREFIX}{b:03x}": {"rows": {}, "series": {}} for b in range(BUCKETS)}
+    parts = {f"{PART_PREFIX}{b:03x}": {"rows": {}, "series": {}, "corrected": {}} for b in range(BUCKETS)}
     for row in payload["rows"]:
         part = parts[bucket_key(row[0])]
         part["rows"][row[0]] = row
         part["series"][row[0]] = ticker_series(row[0], totals.get(row[0]) or {}, enrichment.get(row[0]) or {})
+    for e in entries:
+        if e["corrected"]:
+            parts[bucket_key(e["ticker"])]["corrected"][e["ticker"]] = corrected_view(e["corrected"])
     return parts
 
 

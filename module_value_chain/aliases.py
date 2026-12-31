@@ -214,6 +214,9 @@ SUBSIDIARIES: dict[str, str] = {
     "IDAHOPOWER": "IDA",                     # Idaho Power Co
     "JANSSENPHARMACEUTICA": "JNJ",           # Janssen Pharmaceutica NV
     "JANSSENPHARMACEUTICALS": "JNJ",         # Janssen Pharmaceuticals Inc
+    "JAZZPHARMACEUTICALSIRELAND": "JAZZ",    # Jazz Pharmaceuticals Ireland Limited (#3198)
+    "JJ": "JNJ",                             # J&J, the parent's own short name (#3198)
+    "JNJ": "JNJ",                            # JNJ, its ticker written as a name (#3198)
     "JUNOTHERAPEUTICS": "BMY",               # Juno Therapeutics Inc
     "L3": "LHX",                             # L3 Technologies Inc
     "LIFETIME": "LTH",                       # Life Time Inc

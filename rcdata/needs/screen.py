@@ -203,7 +203,7 @@ DATASETS: dict[str, DatasetCard] = {
     'tradingview/float': DatasetCard('Float (TradingView)', step=8, role='first',
                                        about='Free float per name, the served float.', short='TradingView float'),
     'yfinance/float': DatasetCard('Float check (Yahoo)', step=8, role='cross-check',
-                                    about="Float and shares outstanding, the check of TradingView's.",
+                                    about="The old check of TradingView's float, not read since 28 Dec 2026; its rows stay.",
                                     short='Yahoo float'),
     'yfinance/bars': DatasetCard('Daily bars where Compustat has none (Yahoo)', step=8, role='fills',
                                    about="Bars, splits and dividends of the names Compustat does not price.",
@@ -278,6 +278,7 @@ WRITTEN_COLUMN: dict[str, str] = {
     'regsho_threshold': 'list_date',
     'etf_holdings_nport': 'report_date',
     'etf_holdings_nport_history': 'report_date',
+    'sec13f_corrected': 'period',
     'sec13f_cusip_map': 'period',
     # The day the SEC's data-set page first listed the set, which is when this row was written; ``last_day`` is the
     # end of the set's own filing window, not a write.

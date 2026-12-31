@@ -171,6 +171,15 @@ class Sec13fTest {
         assertEquals(listOf("", "+39,000,000 shares", "FINRA short interest, settlement 2026-12-15; of shares outstanding"), listOf(note["value"], note["netflow"], note["short"]))
     }
 
+    @Test fun aTotalOnCorrectedLinesIsMarkedAndTheOpenedRowListsThem() {
+        fun marked(key: String) = rows.lines.filter { key in it.fixed }.map { it.ticker }
+        assertEquals(listOf(listOf("BRIO"), listOf("BRIO"), listOf("DUNE")), listOf("sh_2026-09-30", "value", "sh_2026-03-31").map(::marked))
+        val list = full("BRIO").corrected.single()
+        assertEquals("Corrected lines, 2026 Q3", list.title)
+        assertEquals(listOf("Example Capital", "$48.00B", "value", "$780.00M"), list.rows[0])
+        assertTrue(full("CASK").corrected.isEmpty())
+    }
+
     @Test fun theQuartersKeepV1sHovers() {
         val quarters = f13Quarters(full("CASK"), head)
         assertEquals(listOf("2026 Q4*", "2026 Q3", "2026 Q2", "2026 Q1", "2025 Q4", "2025 Q3", "2025 Q2"), quarters.map { it.label })

@@ -17,7 +17,6 @@ from typing import Any, Callable
 
 import duckdb
 
-from .. import serving
 from . import base
 
 
@@ -69,13 +68,4 @@ def compare(ctx: Any, con: duckdb.DuckDBPyConnection, kind: str, name: str, tabl
     if not keys:
         return 0, 0
     cond = where_any(keys, where_of)
-    cols = ", ".join(f'"{c}"' for c in columns)
-    con.execute(f"ATTACH {base.sql_path(serving.live_path(kind))} AS live_cmp (READ_ONLY)")
-    try:
-        new = f'SELECT {cols} FROM "{table}" WHERE {cond}'
-        old = f'SELECT {cols} FROM live_cmp."{table}" WHERE {cond}'
-        added = con.execute(f"SELECT count(*) FROM ({new} EXCEPT ALL {old})").fetchone()[0]
-        removed = con.execute(f"SELECT count(*) FROM ({old} EXCEPT ALL {new})").fetchone()[0]
-        return int(added), int(removed)
-    finally:
-        con.execute("DETACH live_cmp")
+    return base.compare_with_live(con, kind, table, columns, f'SELECT * FROM "{table}" WHERE {cond}', cond)

@@ -31,7 +31,6 @@ sentences of every document named). Parquet: ``parquet/public/fda_calendar/date=
 from __future__ import annotations
 
 import html
-import json
 import re
 import time
 from collections import Counter
@@ -387,13 +386,6 @@ def fedreg_rows(results: list[dict], day: date) -> list[dict]:
 
 # ── The dataset ──────────────────────────────────────────────────────────────────────────────────────────────
 
-def _json(r) -> object:
-    try:
-        return json.loads(r.content.decode("utf-8-sig"))
-    except ValueError as e:
-        raise base.SourceError(f"{r.url}: not JSON ({e})") from e
-
-
 class PublicFdaCalendar:
     name = NAME
     kind = "market"
@@ -412,7 +404,7 @@ class PublicFdaCalendar:
                   "startdt": (as_of - timedelta(days=LOOKBACK_DAYS)).isoformat(), "enddt": as_of.isoformat()}
         hits, total = [], None
         for page in range(MAX_PAGES):
-            body = _json(common.get(ctx, "sec", f"{EFTS_BASE}/LATEST/search-index",
+            body = base.json_body(common.get(ctx, "sec", f"{EFTS_BASE}/LATEST/search-index",
                                     params={**params, "from": page * EFTS_PAGE}, headers=common.sec_headers(),
                                     spacing=common.sec_spacing(ctx)))
             block = (body or {}).get("hits") or {}
@@ -452,7 +444,8 @@ class PublicFdaCalendar:
                   ("conditions[publication_date][gte]", (as_of - timedelta(days=ADCOMM_LOOKBACK_DAYS)).isoformat()),
                   *(("fields[]", f) for f in ("title", "dates", "abstract", "html_url", "publication_date",
                                               "document_number"))]
-        body = _json(base.http_get(ctx, "federalregister", f"{FEDREG_BASE}/api/v1/documents.json", params=params))
+        body = base.json_body(base.http_get(ctx, "federalregister", f"{FEDREG_BASE}/api/v1/documents.json",
+                                            params=params))
         results = (body or {}).get("results") if isinstance(body, dict) else None
         if not isinstance(results, list):
             raise base.SourceError("Federal Register: no results list")

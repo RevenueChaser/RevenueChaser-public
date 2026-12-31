@@ -307,8 +307,9 @@ class Estimates:
         tier_a = con.execute("SELECT count(DISTINCT cik) FROM fundamental_company").fetchone()[0]
         have, main = con.execute(f"""
             SELECT count(DISTINCT cik), count(DISTINCT cik) FILTER (WHERE source = '{av_estimates.FOLDER}')
-            FROM estimate_latest""").fetchone()
-        fresh = common.count(con, f"(SELECT DISTINCT cik FROM {STAGING} WHERE source_as_of >= DATE '{since}')")
+            FROM estimate_latest WHERE cik IN (SELECT cik FROM fundamental_company)""").fetchone()
+        fresh = common.count(con, f"(SELECT DISTINCT cik FROM {STAGING} WHERE source_as_of >= DATE '{since}' "
+                                  "AND cik IN (SELECT cik FROM fundamental_company))")
         ctx.notes.append(f"{have} of {tier_a} Tier A companies have estimates, {main} of them Alpha "
                          f"Vantage's ({fresh} read from Yahoo since {since})")
         return {"dataset": NAME, "result": "changed" if added or removed else "unchanged",
