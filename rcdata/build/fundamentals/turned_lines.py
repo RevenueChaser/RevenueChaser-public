@@ -125,9 +125,9 @@ def right_signs(facts: dict) -> dict:
     said_of: dict[tuple, set[tuple[str, float]]] = defaultdict(set)
     small: set[tuple] = set()
     for (start, end, _), said in reports.items():
-        # Costs below zero: the whole statement is turned (Tenax, March 2020), or a gain stands among them, and the
-        # figure per share is a profit too (Riot, March 2024).
-        if min(said.get(COSTS, 0), said.get(EXPENSES, 0)) < 0 and per_share.get((start, end)) != {True}:
+        # Costs below zero in a period of loss: the whole statement is turned (Tenax, March 2020). Else a gain stands
+        # among them (Riot, March 2024).
+        if min(said.get(COSTS, 0), said.get(EXPENSES, 0)) < 0 and False in per_share.get((start, end), ()):
             continue
         # Of a profit that the reports give with both signs, the loss speaks where the figure per share is one.
         sure = {tag: value for tag, value in said.items() if (tag, start, end) not in both
@@ -147,7 +147,7 @@ def right_signs(facts: dict) -> dict:
                        and _turned(v, value, EXACT if line == EBIT or not tag else SAME)}
             if line == GROUP and v < 0 and (shares == {False} or shares != {True} and not any(
                     value > 0 for tag, value in proofs if tag != OWN)):
-                against -= set(PROFIT)      # the owners' profit is the turned one (Alterity's 20-Fs)
+                against -= {OWN}      # the owners' profit is the turned one (Alterity's 20-Fs)
             if line in (OWN, GROUP, *PRETAX):
                 # The operating result turns no profit, and one line alone does not outvote it (Newegg's own profit is
                 # the turned one).
@@ -159,9 +159,7 @@ def right_signs(facts: dict) -> dict:
                 defended = any(abs(v - value) <= SAME * abs(v) for _, value in proofs)
             if against and not defended:
                 alone = not any(_turned(v, other) for other in values)
-                # A second figure is a later correction, and a sum can meet the first by chance (QVC, September 2025).
-                enough = 1 if line == OWN and v > 0 and shares == {False} and len(values) == 1 else ENOUGH.get(
-                    line, len(LINES))
+                enough = 1 if line == OWN and shares == {False} else ENOUGH.get(line, len(LINES))
                 sure = len(against - {""}) >= enough and (line, start, end, v) not in small
                 if not alone or sure:
                     wrong[line][start, end, v] = alone

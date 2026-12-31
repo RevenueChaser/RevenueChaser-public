@@ -80,7 +80,8 @@ def test_the_companys_own_profit_is_never_turned_by_the_lines_beside_it():
 def test_a_statement_with_negative_expenses_proves_nothing():
     # Tenax, March 2020: the whole first statement is turned; the later reports have the loss right.
     quarter = "2020-01-01", "2020-03-31"
-    turned = (*quarter, "2020-05-15", {OWN: 2.655, GROUP: 2.655, EBIT: 2.665, "OperatingExpenses": -2.665})
+    turned = (*quarter, "2020-05-15", {OWN: 2.655, GROUP: 2.655, EBIT: 2.665, "OperatingExpenses": -2.665,
+                                       PER_SHARE: -0.38})
     assert _served("net_income", turned, (*quarter, "2021-05-17", {OWN: -2.655})) == {"2020-03-31": (-2.655, False)}
 
 
