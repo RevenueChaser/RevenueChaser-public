@@ -6,13 +6,18 @@ action, and since Yahoo has them the price target before and after. It answers n
 market, so this history starts complete only for the companies listed on the first run and keeps what they had later.
 
 **Due** is read from the raw tree: a company with no answer, or whose newest one is ``REFRESH_DAYS`` old, the longest
-without one first. A run stops asking after ``RUN_BUDGET_S`` and the next day's run goes on.
+without one first, and after them the names whose last try failed. A run asks ``RUN_COMPANIES`` at most, and none after
+``RUN_BUDGET_S``; the next day's run goes on. That is a share of the week's round, not a pace: Yahoo publishes no limit and
+avo removed ours (23 Nov 2026, #1473). It is there because the first run asked 3,515 companies in 378 seconds (31 Dec 2026) and Yahoo
+then refused this address, which the store's other Yahoo readers use too.
 
-**A failed name.** Yahoo throttles a whole run and also refuses single names, in the same words. So after
-``FAIL_STREAK`` failures in a row, and at the end of a run whose last names failed, ``PROBE`` is asked, a company Yahoo is
-known to list. If it answers, the failures are the names' own: each is parked with a ``.refused`` raw file, asked again
-after ``REFRESH_DAYS``, and the run goes on. If not, Yahoo is refusing: the run stops and its last names stay due. A failure
-in the words of a throttle (``THROTTLED``) is never parked. A run that Yahoo refused from its first name on fails.
+**Yahoo refuses.** The first failure in the words of a throttle (``THROTTLED``) ends the run: nothing more is asked, and the
+name stays due.
+
+**A failed name.** After ``FAIL_STREAK`` other failures in a row, and at the end of a run whose last names failed, ``PROBE``
+is asked, a company Yahoo is known to list. If it answers, the failures are the names' own: each is parked with a
+``.refused`` raw file, asked again after ``REFRESH_DAYS``, and the run goes on. If not, the run stops and its last names stay
+due. A run without one answer fails.
 
 Raw: ``raw/yfinance/upgrades/<as-of>/<ticker>.json.gz`` (``<ticker>.refused.json.gz``). Parquet:
 ``parquet/yfinance/upgrades/date=<as-of>/part-0.parquet`` holds only the rows that differ from the newest the
@@ -29,7 +34,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
-from ... import retried_issues
+from ... import ops, retried_issues
 from .. import base
 from .. import dirty as dirty_set
 from . import KIND, common, estimates
@@ -39,6 +44,7 @@ PROVIDER = "yfinance"
 STAGING = "stg_yf_upgrades"
 REFRESH_DAYS = 7
 FAIL_STREAK = 10
+RUN_COMPANIES = 1_200                # five runs a week cover 5,200 companies
 RUN_BUDGET_S = 20 * 60
 PROBE = "NVDA"
 THROTTLED = re.compile(r"too many requests|rate.?limit|invalid crumb|\b(?:401|429)\b", re.I)
@@ -70,10 +76,12 @@ def newest() -> dict[str, date]:
 
 
 def due(as_of: date) -> list[tuple[str, str]]:
-    """``(cik, ticker)`` of the companies to ask on ``as_of``, never asked first, then the longest ago."""
+    """``(cik, ticker)`` of the companies to ask on ``as_of``: never asked first, then the longest ago; those whose last
+    try failed come after all others, so that one name Yahoo keeps refusing does not end every run at its start."""
     seen = newest()
-    out = [(seen.get(ticker, date.min), ticker, cik) for cik, ticker in estimates.companies()]
-    return [(cik, ticker) for day, ticker, cik in sorted(out)
+    open_ = {i["key"] for i in ops.open_issues_of_kind(NAME, "fetch_failed", limit=100_000)}
+    out = [(ticker in open_, seen.get(ticker, date.min), ticker, cik) for cik, ticker in estimates.companies()]
+    return [(cik, ticker) for _, day, ticker, cik in sorted(out)
             if day == date.min or (as_of - day).days >= REFRESH_DAYS]
 
 
@@ -119,7 +127,7 @@ class YahooUpgrades:
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         from ....core.providers import yfinance as yf_provider
         todo, folder = due(as_of), day_dir(as_of)
-        started, asked, answered, failed, why = ctx.clock(), 0, 0, 0, ""
+        started, asked, answered, failed, why = ctx.clock(), 0, 0, [], ""
         streak: list[tuple[str, dict]] = []             # the failures since the last answer, not yet the names' own
         refusing = False
 
@@ -134,8 +142,7 @@ class YahooUpgrades:
 
         def park() -> None:
             for ticker, doc in streak:
-                if not THROTTLED.search(str(doc["refused"])):
-                    base.write_raw_json(folder / f"{ticker}{REFUSED}.json.gz", doc)
+                base.write_raw_json(folder / f"{ticker}{REFUSED}.json.gz", doc)
             streak.clear()
 
         def settle() -> bool:
@@ -147,6 +154,9 @@ class YahooUpgrades:
             return False
 
         for cik, ticker in todo:
+            if asked >= RUN_COMPANIES:
+                why = f"{RUN_COMPANIES:,} companies are a run's share"
+                break
             if ctx.clock() - started >= RUN_BUDGET_S:
                 why = f"the run's budget of {RUN_BUDGET_S // 60} minutes"
                 break
@@ -156,10 +166,14 @@ class YahooUpgrades:
             doc = {"ticker": ticker, "cik": cik, "as_of": as_of.isoformat(), "fetched_at": time.time(),
                    "run_id": ctx.run_id}
             if res.status != "ok":
-                failed += 1
-                error = (res.error or {}).get("error")
-                streak.append((ticker, {**doc, "refused": error}))
+                failed.append(ticker)
+                error = str((res.error or {}).get("error"))
                 retried_issues.issue(ctx, "fetch_failed", ticker, f"yfinance upgrades_downgrades: {error}")
+                if THROTTLED.search(error):
+                    ctx.count(PROVIDER, http_429=int("401" not in error))
+                    refusing, why = True, f"Yahoo refused {ticker} as one request too many"
+                    break
+                streak.append((ticker, {**doc, "refused": error}))
                 if len(streak) >= FAIL_STREAK and not settle():
                     refusing, why = True, f"{FAIL_STREAK} failures in a row, and {PROBE} failed too"
                     break
@@ -168,13 +182,13 @@ class YahooUpgrades:
             answered += 1
             (folder / f"{ticker}{REFUSED}.json.gz").unlink(missing_ok=True)
             base.write_raw_json(folder / f"{ticker}.json.gz", {**doc, "rows": res.data})
-        if streak and not refusing:
-            refusing = not settle()
+        if streak and not refusing and not settle():
+            refusing, why = True, why or f"{PROBE} failed too"
         if refusing and not answered:
-            raise base.SourceError(f"yfinance upgrades: every request failed ({failed}, first {streak[0][0]}), {PROBE} too"
+            raise base.SourceError(f"yfinance upgrades: every request failed ({len(failed)}, first {failed[0]})"
                                    + (f"; {why}, {len(todo) - asked} not asked" if why else ""))
         retried_issues.resolve(ctx, NAME, RETRIED_KINDS)
-        ctx.notes.append(f"{asked} companies asked in {ctx.clock() - started:.0f} s: {answered} answered, {failed} failed"
+        ctx.notes.append(f"{asked} companies asked in {ctx.clock() - started:.0f} s: {answered} answered, {len(failed)} failed"
                          + (f"; {len(todo) - asked} not asked: {why}, the next run goes on" if why else "")
                          + ("" if todo else f"; every company asked within {REFRESH_DAYS} days"))
         return _unbuilt()
