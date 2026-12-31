@@ -146,6 +146,8 @@ class LiveUiState {
     var registry by mutableStateOf<IndicatorRegistry?>(null)
     /** Why the door does not take [choice]. */
     var refused by mutableStateOf<String?>(null)
+    /** The stored daily prices could not be read. */
+    var unread by mutableStateOf(false)
     /** The option flow stays chosen for the next ticker, as on the web. */
     fun open(ticker: String?) {
         if (ticker != sym) { bars = null; table = null }
@@ -313,7 +315,9 @@ fun LivePane(sym: String, ui: LiveUiState, feed: Feed, reached: Boolean, live: B
     val q by quotes.collectAsState()
     var size by rememberSaveable { mutableStateOf(COMPACT) }
     val bars = ui.bars
-    val why = feed.notLive[sym] ?: bars?.error
+    // The words follow the chart that is drawn, which may still be the one before the choice.
+    val byDay = bars?.byDay ?: (ui.choice.tf == DAY_BAR)
+    val why = if (byDay) bars?.error else feed.notLive[sym] ?: bars?.error
     val feedOff = reached && feed.state != "live"
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -322,7 +326,7 @@ fun LivePane(sym: String, ui: LiveUiState, feed: Feed, reached: Boolean, live: B
             Box(Modifier.weight(1f)) { QuoteMark(q, feed.notLive[sym], nowMs, live, whole = true) }
             RcToggle("Options flow", ui.flowOn) { ui.showFlow(!ui.flowOn) }
         }
-        CoQuiet("Trades, ${bars?.tf?.takeIf { it > 1 }?.let { "$it minutes a candle" } ?: "minute by minute"}, as IBKR streams them. Up to four tickers are charted at once.")
+        CoQuiet(if (byDay) "The sessions of the stored daily prices, a day a candle. A session is stored about 13:00 the day after." else "Trades, ${bars?.tf?.takeIf { it > 1 }?.let { "$it minutes a candle" } ?: "minute by minute"}, as IBKR streams them. Up to four tickers are charted at once.")
         RcSegmented(listOf(COMPACT to COMPACT, EXPANDED to EXPANDED), size, Modifier) { size = it }
         ui.registry?.let { registry ->
             var menu by rememberSaveable { mutableStateOf(false) }
@@ -333,13 +337,19 @@ fun LivePane(sym: String, ui: LiveUiState, feed: Feed, reached: Boolean, live: B
             if (menu) IndicatorMenu(registry, ui.choice.ind) { ui.choice = ui.choice.copy(ind = it) }
         }
         ui.refused?.let { RcBanner("The door does not take this choice, so the chart does not follow it: $it", c.amber, c.amberSoft) }
+        if (ui.unread) RcBanner("The stored daily prices could not be read. They are asked for again each minute.", c.amber, c.amberSoft)
+        bars?.newest?.takeIf { bars.t.isNotEmpty() && bars.t.last() < it }?.let {
+            RcBanner("The stored prices of $sym end on ${sessionDay(bars.t.last())}; those of other tickers go on to ${sessionDay(it)}.", c.amber, c.amberSoft)
+        }
         when {
             bars != null && bars.t.isNotEmpty() -> CandleChart(sym, bars, bars.forming(nowMs), if (size == EXPANDED) 420.dp else 240.dp, ui.registry)
-            why != null -> RcNotice("IBKR gives no minute bars for $sym: $why")
+            why != null -> RcNotice(if (byDay) "No daily candles for $sym: $why" else "IBKR gives no minute bars for $sym: $why")
+            byDay -> if (!ui.unread) { CoQuiet("Reading the daily prices of $sym"); RcSkeletonRows(listOf(1f), 4) }
             feedOff -> RcNotice("No minute bars for $sym yet: ${feedAway(feed)}")
             else -> { CoQuiet("Waiting for the first bars of $sym"); RcSkeletonRows(listOf(1f), 4) }
         }
-        CoQuiet("IBKR · ${bars?.takeIf { it.t.isNotEmpty() }?.let { "as of ${stamp((it.ts * 1000).toLong(), nowMs)}" } ?: "no bars yet"} · live, unsettled")
+        if (byDay) CoQuiet("Stored daily prices · ${bars?.t?.lastOrNull()?.let { "as of ${sessionDay(it)}" } ?: "no candles yet"} · split-adjusted")
+        else CoQuiet("IBKR · ${bars?.takeIf { it.t.isNotEmpty() }?.let { "as of ${stamp((it.ts * 1000).toLong(), nowMs)}" } ?: "no bars yet"} · live, unsettled")
         if (ui.flowOn) FlowPanel(sym, ui.table, feed, feedOff, nowMs)
     }
 }
@@ -393,7 +403,7 @@ private fun CandleChart(sym: String, b: Bars, forming: Boolean, height: Dp, regi
     var pressed by remember(sym, b.tf) { mutableStateOf<Long?>(null) }
     val over = b.ind.withIndex().filter { !it.value.own }
     val under = b.ind.withIndex().filter { it.value.own }
-    val one = if (b.tf == 1) "minute" else "candle"
+    val one = if (b.tf == 1) "minute" else if (b.byDay) "day" else "candle"
     val newest by rememberUpdatedState(b)
     val at = pressed?.let { b.t.indexOf(it) }?.takeIf { it >= 0 }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -416,7 +426,7 @@ private fun CandleChart(sym: String, b: Bars, forming: Boolean, height: Dp, regi
             Row(Modifier.fillMaxWidth().height(height + OWN_PANE * under.size), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Canvas(
                     Modifier.weight(1f).fillMaxHeight().clipToBounds().semantics {
-                        contentDescription = "$sym, ${if (b.tf == 1) "one" else "${b.tf}"}-minute candles and volume, ${barTime(b.t[shown.first])} to ${barTime(b.t[shown.last])}"
+                        contentDescription = "$sym, ${if (b.byDay) "daily" else if (b.tf == 1) "one-minute" else "${b.tf}-minute"} candles and volume, ${barTime(b, shown.first)} to ${barTime(b, shown.last)}"
                         at?.let { stateDescription = listOf(barSaid(b, it, forming)).plus(b.ind.map { x -> "${x.label}: ${indicatorSaid(x, it)}." }).joinToString(" ") }
                         customActions = listOf(
                             CustomAccessibilityAction("Next $one") { step(1) }, CustomAccessibilityAction("Previous $one") { step(-1) },
@@ -499,10 +509,10 @@ private fun CandleChart(sym: String, b: Bars, forming: Boolean, height: Dp, regi
             Text(indicatorSaid(x, at ?: b.t.lastIndex), Modifier.weight(1f), color = c.fg, fontSize = 12.sp, lineHeight = 16.sp, style = Tabular)
         }
     }
-    CoQuiet("Green closed at or over its open, red under it${if (forming) ", grey is still running" else ""}. ${if (b.tf == 1) "" else "${b.tf}-minute candles, made at the door from one-minute trades. "}Regular hours, ${if (b.tf == 1) "the last 800 minutes" else "ten days"} (drag for the earlier ones), Amsterdam time; volume below. A finished minute can still differ from IBKR's settled figure until the chart is opened again.")
+    CoQuiet("Green closed at or over its open, red under it${if (forming) ", grey is still running" else ""}. " + if (b.byDay) "Adjusted for splits and not for dividends, at most the last 800 sessions (drag for the earlier ones); volume below. The session of today is not in it." else "${if (b.tf == 1) "" else "${b.tf}-minute candles, made at the door from one-minute trades. "}Regular hours, ${if (b.tf == 1) "the last 800 minutes" else "ten days"} (drag for the earlier ones), Amsterdam time; volume below. A finished minute can still differ from IBKR's settled figure until the chart is opened again.")
     if (b.ind.isNotEmpty()) {
         val rules = b.ind.mapNotNull { registry?.row(it.key) }.distinct().joinToString(" ") { "${it.label}: ${it.rule}." }
-        CoQuiet("$rules Grey: not settled yet, or the candle still running.".trim())
+        CoQuiet("$rules Grey: not settled yet${if (b.byDay) "" else ", or the candle still running"}.".trim())
     }
 }
 

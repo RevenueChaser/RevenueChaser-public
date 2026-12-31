@@ -15,6 +15,7 @@ import java.math.MathContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
@@ -29,6 +30,7 @@ private val NEW_YORK = ZoneId.of("America/New_York")
 private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
 private val DAY_CLOCK = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.UK)
 private val DAY = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
+private val SESSION = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK)
 
 private fun at(ms: Long, format: DateTimeFormatter) = Instant.ofEpochMilli(ms).atZone(AMS).format(format)
 
@@ -49,15 +51,22 @@ private const val BAR_S = 60
 /** One line of an indicator, aligned with the bars; [kind] is `line`, `dashed` or `hist`. */
 class IndicatorLine(val name: String, val kind: String, val v: List<Double?>)
 
-/** One indicator as the door calculated it. Before index [from] it is not settled: its seed still weighs. */
-class Indicator(val key: String, val label: String, val own: Boolean, val from: Int, val range: Pair<Double, Double>?, val guides: List<Double>, val lines: List<IndicatorLine>)
+/** One indicator as the door calculated it. Before index [from] it is not settled: its seed still weighs. [note] says why it
+ * has no numbers on these candles. */
+class Indicator(
+    val key: String, val label: String, val own: Boolean, val from: Int, val range: Pair<Double, Double>?, val guides: List<Double>, val lines: List<IndicatorLine>,
+    val note: String? = null,
+)
 
 /** The columns are aligned: [t] is a bar's start in seconds, [ts] when the ingest wrote them. With a choice
- * ([LiveChoice]) a bar is [tf] minutes long and the last one ends at [end], which the door knows from its calendar. */
+ * ([LiveChoice]) a bar is [tf] minutes long and the last one ends at [end], which the door knows from its calendar. Daily
+ * candles start at midnight UTC of their session; [newest] is the newest one the store holds of any ticker. */
 class Bars(
     val t: List<Long>, val o: List<Double>, val h: List<Double>, val l: List<Double>, val c: List<Double>, val v: List<Double>, val ts: Double, val error: String?,
-    val tf: Int = 1, private val end: Long? = null, val ind: List<Indicator> = emptyList(),
+    val tf: Int = 1, private val end: Long? = null, val ind: List<Indicator> = emptyList(), val newest: Long? = null,
 ) {
+    val byDay: Boolean get() = tf == DAY_BAR
+
     /** The last bar runs, by its writing and, with 5 s of grace for its last trades, by this phone's clock: after the close nothing is written any more. */
     fun forming(nowMs: Long): Boolean = t.isNotEmpty() && (end ?: (t.last() + BAR_S)).let { ts < it && nowMs < (it + 5) * 1000 }
 }
@@ -70,6 +79,7 @@ private fun parseIndicator(o: JsonObject, size: Int): Indicator {
             val s = el.jsonObject
             IndicatorLine(s.text("name")!!, s.text("kind")!!, (s["v"] as JsonArray).map { (it as JsonPrimitive).doubleOrNull }.also { require(it.size == size) })
         },
+        o.text("note"),
     )
 }
 
@@ -81,7 +91,7 @@ fun parseBars(body: String): Bars? = runCatching {
     require(rest.all { it.size == t.size })
     Bars(
         t, rest[0], rest[1], rest[2], rest[3], rest[4], o.number("ts") ?: 0.0, o.text("error"),
-        o.number("tf")?.toInt() ?: 1, o.number("end")?.toLong(), (o["ind"] as? JsonArray).orEmpty().map { parseIndicator(it.jsonObject, t.size) },
+        o.number("tf")?.toInt() ?: 1, o.number("end")?.toLong(), (o["ind"] as? JsonArray).orEmpty().map { parseIndicator(it.jsonObject, t.size) }, o.number("newest")?.toLong(),
     )
 }.getOrNull()
 
@@ -94,7 +104,10 @@ fun barsShown(b: Bars, end: Long?, fit: Int): IntRange {
 
 internal fun amsterdamClock(ms: Long): String = at(ms, CLOCK)
 
-fun barTime(t: Long): String = at(t * 1000, DAY_CLOCK)
+/** A daily candle is a date and has no clock time. */
+fun sessionDay(t: Long): String = Instant.ofEpochSecond(t).atZone(ZoneOffset.UTC).format(SESSION)
+
+fun barTime(b: Bars, i: Int): String = if (b.byDay) sessionDay(b.t[i]) else at(b.t[i] * 1000, DAY_CLOCK)
 
 /** The clock alone where the label before it already said the day. */
 fun barTicks(b: Bars, shown: IntRange): List<String> {
@@ -102,15 +115,15 @@ fun barTicks(b: Bars, shown: IntRange): List<String> {
     return listOf(shown.first, (shown.first + shown.last) / 2, shown.last).distinct().map { i ->
         val ms = b.t[i] * 1000
         val said = at(ms, DAY)
-        if (said == day) at(ms, CLOCK) else barTime(b.t[i]).also { day = said }
+        if (said == day && !b.byDay) at(ms, CLOCK) else barTime(b, i).also { day = said }
     }
 }
 
 fun barSaid(b: Bars, i: Int, forming: Boolean): String {
-    val one = if (b.tf == 1) "minute" else "${b.tf}-minute candle"
+    val one = if (b.tf == 1) "minute" else if (b.byDay) "day" else "${b.tf}-minute candle"
     val which = if (i < b.t.lastIndex) one.replaceFirstChar(Char::uppercase) else if (forming) "Running $one" else "Last $one"
     fun p(v: Double) = priceText(v, "", null)
-    return "$which ${barTime(b.t[i])}: open ${p(b.o[i])}, high ${p(b.h[i])}, low ${p(b.l[i])}, close ${p(b.c[i])}, volume ${fixed(b.v[i], 0, grouped = true)}."
+    return "$which ${barTime(b, i)}: open ${p(b.o[i])}, high ${p(b.h[i])}, low ${p(b.l[i])}, close ${p(b.c[i])}, volume ${fixed(b.v[i], 0, grouped = true)}."
 }
 
 /** Three digits that say something, also for a MACD of 0.00042. */
@@ -118,6 +131,7 @@ internal fun threeDigits(v: Double): String = if (v == 0.0) "0" else BigDecimal(
 
 /** An indicator's numbers at bar [i], each with its line's name where it has more than one. */
 fun indicatorSaid(x: Indicator, i: Int): String {
+    x.note?.let { return it }
     fun figure(v: Double) = if (abs(v) >= 1) fixed(v, 2, grouped = true) else threeDigits(v)
     val said = x.lines.joinToString(" · ") { "${it.name} ${it.v.getOrNull(i)?.let(::figure) ?: DASH}".trim() }
     return if (i < x.from) "$said (not settled yet)" else said

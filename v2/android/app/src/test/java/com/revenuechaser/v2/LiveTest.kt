@@ -36,6 +36,7 @@ import com.revenuechaser.v2.ui.parseRegistry
 import com.revenuechaser.v2.ui.quoteTime
 import com.revenuechaser.v2.ui.retyped
 import com.revenuechaser.v2.ui.sameSession
+import com.revenuechaser.v2.ui.sessionDay
 import com.revenuechaser.v2.ui.strikes
 import com.revenuechaser.v2.ui.take
 import com.revenuechaser.v2.ui.typedTicker
@@ -60,7 +61,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /** The door's `GET /api/v1/indicators`, shortened. */
-internal const val LIVE_REGISTRY = """{"sizes":[1,5,15,60],"limits":{"price":4,"own":2},"indicators":[
+internal const val LIVE_REGISTRY = """{"sizes":[1,5,15,60],"day":1440,"limits":{"price":4,"own":2},"indicators":[
     {"id":"ema","label":"EMA","rule":"exponential mean of the closes","pane":"price","presets":[[20],[50]],"params":[{"name":"length","min":2,"max":400,"step":1}]},
     {"id":"vwap","label":"VWAP","rule":"mean price of the day so far, of the candles shown, weighted by volume","pane":"price","presets":[[]],"params":[]},
     {"id":"bb","label":"Bollinger","rule":"mean and standard deviations around it","pane":"price","presets":[[20,2.0]],"params":[{"name":"length","min":2,"max":400,"step":1},{"name":"deviations","min":0.5,"max":4,"step":0.5}]},
@@ -247,6 +248,22 @@ class LiveTest {
         assertTrue(barSaid(answered, 0, false).startsWith("5-minute candle "))
     }
 
+    @Test fun `a daily candle is a date, and says what has no daily value`() {
+        val b = parseBars(
+            """{"t":[1766966400,1767052800,1767139200,1767312000],"o":[1,1,1,1],"h":[3,3,3,3],"l":[1,1,1,1],"c":[2,2,2,2],"v":[5,5,5,5],"ts":1767387600,"tf":1440,"end":null,"newest":1767571200,
+               "ind":[{"key":"vwap","label":"VWAP","pane":"price","from":0,"note":"only within a day","series":[{"name":"","kind":"line","v":[null,null,null,null]}]}]}""",
+        )!!
+        assertTrue(b.byDay)
+        assertFalse(b.forming(1_767_312_000_000))
+        assertEquals("Last day 2 Jan 2026: open 1.00, high 3.00, low 1.00, close 2.00, volume 5.", barSaid(b, 3, false))
+        assertEquals("Day 29 Dec 2025: open 1.00", barSaid(b, 0, false).substringBefore(","))
+        assertEquals(listOf("29 Dec 2025", "30 Dec 2025", "2 Jan 2026"), barTicks(b, 0..3))
+        assertEquals("only within a day", indicatorSaid(b.ind[0], 3))
+        assertEquals("5 Jan 2026", sessionDay(b.newest!!))
+        assertNull(answered.newest)
+        assertFalse(answered.byDay)
+    }
+
     @Test fun `a candle runs until the end the door names, on a half day too`() {
         val end = ny(2026, 12, 24, 13, 0)
         assertTrue(answered.forming(end - 1))
@@ -267,7 +284,7 @@ class LiveTest {
     @Test fun `a choice is asked for and kept in the door's words`() {
         assertEquals("", LiveChoice().query)
         assertEquals("&tf=5&ind=ema:20,vwap", LiveChoice(5, listOf("ema:20", "vwap")).query)
-        assertEquals(listOf("1m", "5m", "15m", "1h"), registry.sizes.map(::sizeName))
+        assertEquals(listOf("1m", "5m", "15m", "1h", "1D"), registry.sizes.map(::sizeName))
         val kept = LiveChoice(15, listOf("bb:20:2.5", "rsi:14"))
         assertEquals(kept, choiceOf(kept.query))
         assertEquals(LiveChoice(), choiceOf(null))
