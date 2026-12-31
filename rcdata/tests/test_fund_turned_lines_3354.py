@@ -221,3 +221,11 @@ def test_the_profit_before_tax_decides_the_groups_profit_whatever_the_figure_per
     lines = {BEFORE_TAX: 0.463077, TAX: 0.419049, PER_SHARE: -0.01}
     assert _served("net_income_incl_minority", (*year, "2023-01-30", {**lines, GROUP: 0.044028, OWN: -0.250038}),
                    (*year, "2024-01-17", {**lines, GROUP: -0.044028, OWN: 0.044028})) == {"2022-10-31": (0.044, False)}
+
+
+def test_a_gain_among_the_costs_does_not_silence_a_report_with_a_profit_per_share():
+    # Riot, March 2024: the next year's report gives the group's profit as a loss, below costs of -124.6 m.
+    quarter = "2024-01-01", "2024-03-31"
+    lines = {"CostsAndExpenses": -124.646, OWN: 211.777, PER_SHARE: 0.82}
+    assert _served("net_income_incl_minority", (*quarter, "2024-05-01", {**lines, GROUP: 211.777}),
+                   (*quarter, "2025-05-01", {**lines, GROUP: -211.755})) == {"2024-03-31": (211.777, False)}
