@@ -185,11 +185,11 @@ class AlertsTest {
     @Test fun `a mute ends an hour or three from the press, at the close, or never by itself`() {
         val close = (watch.close * 1000).toLong()
         val all = muteChoices(close, ALERTS_NOW)
-        assertEquals(listOf("1 hour", "3 hours", "Until 22:00", "Until I turn it on"), all.map { it.words })
+        assertEquals(listOf("1 hour", "3 hours", "Until 22:00", "Until unmuted"), all.map { it.words })
         assertEquals(listOf(ALERTS_NOW + 3_600_000, ALERTS_NOW + 3 * 3_600_000, close, MUTE_OPEN_END), all.map { it.end(ALERTS_NOW) })
         assertEquals("the next session is not known", 3, muteChoices(close, close).size)
         assertEquals("Muted until 22:00", muteWords(close, ALERTS_NOW))
-        assertEquals("Muted until you turn it on", muteWords(MUTE_OPEN_END, ALERTS_NOW))
+        assertEquals("Muted until you unmute", muteWords(MUTE_OPEN_END, ALERTS_NOW))
     }
 
     private fun event(n: Int) = AlertMessage("k$n", "t$n", "", n.toDouble(), null, "")

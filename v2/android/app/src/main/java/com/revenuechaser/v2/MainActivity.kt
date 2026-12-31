@@ -55,6 +55,7 @@ import com.revenuechaser.v2.alerts.AlertNotices
 import com.revenuechaser.v2.alerts.AlertWatch
 import com.revenuechaser.v2.alerts.AlertWorker
 import com.revenuechaser.v2.alerts.Known
+import com.revenuechaser.v2.alerts.Mute
 import com.revenuechaser.v2.repo.phoneDoor
 import com.revenuechaser.v2.repo.FIRST_LIST
 import com.revenuechaser.v2.repo.FileStore
@@ -1230,6 +1231,8 @@ fun App(vm: RcViewModel) {
     val alertsUi = remember { AlertsUiState() }
     val onAlerts = page == 3 && moreKey == ALERTS_SCREEN
     var canShow by remember { mutableStateOf(AlertNotices.canShow(context)) }
+    var priceOff by remember { mutableStateOf(!AlertNotices.canShowPrice(context)) }
+    var mutedUntil by remember { mutableStateOf(Mute.until(context)) }
     var saving by remember { mutableStateOf(!AlertWatch.exempt(context)) }
     var restricted by remember { mutableStateOf(AlertWatch.restricted(context)) }
     // Android shows its question at most twice; after a no only its own settings page can turn them on.
@@ -1244,6 +1247,8 @@ fun App(vm: RcViewModel) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 canShow = AlertNotices.canShow(context)
+                priceOff = !AlertNotices.canShowPrice(context)
+                mutedUntil = Mute.until(context)
                 saving = !AlertWatch.exempt(context)
                 restricted = AlertWatch.restricted(context)
                 vm.refreshAlerts().join()
@@ -1924,6 +1929,15 @@ fun App(vm: RcViewModel) {
                                 onBattery = { AlertWatch.askExempt(context) },
                                 restricted = restricted,
                                 onRestricted = { AlertWatch.batterySettings(context) },
+                                priceOff = priceOff,
+                                onPriceOff = {
+                                    context.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).putExtra(Settings.EXTRA_CHANNEL_ID, AlertNotices.CHANNEL))
+                                },
+                                mutedUntil = mutedUntil,
+                                onMute = { m ->
+                                    Mute.set(context, m?.end(System.currentTimeMillis()))
+                                    mutedUntil = Mute.until(context)
+                                },
                             )
                             VIX_BOARD -> VixScreen(vixSnap, vixRun, now, vixUi)
                             PF_BOARD -> PortfolioScreen(
