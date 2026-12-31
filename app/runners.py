@@ -1622,8 +1622,8 @@ def _news_at_evren(job_id: str, evren_busy: bool):
     time is up, the dashboard did not answer, it was stopped), and a job a person starts has no timer: that one waits for the
     turn here. A job that will not ask EVREN holds neither lock: ``evren_busy`` is the timer's word that it got no turn, and
     EVREN may be neither of the job's writers."""
-    from revenuechaser.core import llm_jobs
-    if evren_busy or "evren" not in (llm_jobs.pair(job_id)[0], (llm_jobs.backup(job_id) or ("",))[0]):
+    from revenuechaser.core import llm_backup
+    if evren_busy or not llm_backup.may_ask_evren(job_id):
         yield evren_busy
         return
     with job_lock.acquire(evren.NEWS_LOCK, wait=NEWS_TURN_S) as alone:
