@@ -2065,10 +2065,10 @@ fun App(vm: RcViewModel) {
                 offer?.let { info ->
                     UpdateBanner(info, installState, onInstall = { scope.launch { vm.updates.install(context, info) } })
                 }
-                // The alarms have no store, so "Data: n/a" said nothing there.
-                val openFacts = facts?.takeIf { it.board == openTab && openTab != ALERTS_SCREEN }
+                // "Data: n/a" alone says nothing: a board without a day of its own says its date in its header.
+                val openFacts = facts?.takeIf { it.board == openTab && (it.dataAsOf != null || it.lastRun != null || it.timer != null) }
                 JobStrip(jobs, jobSaid, openFacts?.timedWords(), System::currentTimeMillis, onCancel = vm::cancelJob, onHush = { vm.jobsLane.said.value = null })
-                RcStatusLine(if (company != null) "$company · live read" else listOfNotNull(statusText, openFacts?.words()).joinToString(" · "))
+                RcStatusLine(if (company != null) "$company · live read" else listOfNotNull(statusText, openFacts?.takeIf { it.dataAsOf != null || it.lastRun != null }?.words()).joinToString(" · "))
                 // Where the pager is going, not the pages it passes on the way.
                 RcBottomBar(BAR_GROUPS, selected = boardOn(pager.targetPage), onBoard = goToBoard, jobs = jobs, menu = barMenu)
             }
