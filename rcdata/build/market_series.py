@@ -220,7 +220,8 @@ def _drop_unlisted_days(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) ->
             OR bool_or(gone AND NOT long_off) AND NOT bool_or(coming AND listed)
         ORDER BY ALL""").fetchall()
     for source, year, _, _ in short:
-        con.execute("DELETE FROM _paged WHERE source = ? AND y = ?", [source, year])
+        # A day that is past and was off the page long before its date is no coming one: it goes on a short page too.
+        con.execute("DELETE FROM _paged WHERE source = ? AND y = ? AND (coming OR NOT long_off)", [source, year])
     ctx.pending[NAME] = [("page_read_short", f"{source}:{year}",
                           f"the newest page lists {on_page} days of {year} and lacks {n} coming ones: they stay served")
                          for source, year, n, on_page in short]
