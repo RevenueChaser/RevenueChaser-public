@@ -60,7 +60,8 @@ today. What this layer adds:
   copied from the year beside it (#3246, ``_drop_neighbour_years``).
 - **Total debt is never more than all the filer owes on that day** (#3187, ``_within_liabilities``): one debt under two
   tags is counted once, and a loan's size at the start or a credit line's limit makes the total unknown, never 0. The
-  lines keep their own fields.
+  lines keep their own fields. A debt at its face value may stand a little above it, where the filer's own table of the
+  years it falls due adds up to it (#3328).
 - **A year's debt that fell further than the filer can have paid down is unknown** (#3318, ``_paid_down``): the line is
   then one part of the debt.
 - **A share count filed in thousands or millions is put right** (#3000, ``_share_units``), and is then ``derived``.
@@ -213,6 +214,12 @@ WRONG_TAGS = {
     "0001213900-26-057891": ("Borrowings", "LongtermBorrowings", "ShorttermBorrowings"),
 }
 # #3187: the equity that, taken from the assets, leaves what the filer owes (``_most_owed``).
+DUE = "LongTermDebtMaturitiesRepaymentsOfPrincipal"     # #3328: the tags of the years a debt falls due start with it
+# How far a debt at its face value may stand above all the filer owes, whose own figure is less the discount. Counted on
+# the SEC's frames of 2013 to 2026: 110 sheets have a ``LongTermDebt`` above the bound that their table of due years
+# adds up to; 68 are within a quarter of it (Harrow, InterGroup, Lumentum, NXRT, Li-Cycle; the reports were not opened).
+# Above it stand a table with the interest in it (Focus Universal, 1.52) and figures in a wrong unit (Solitron, Incyte).
+FACE_VALUE = 1.25
 EQUITY_TAGS = ("StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest")
 # How close a sum must be to the filer's own figure to be proven by it.
 CLOSES = 0.001
@@ -1165,7 +1172,8 @@ class _Index:
     instant), and per ``(concept, end)`` the newest of any span ending that day. A quarter, its fiscal year and the
     balance sheet can all end on one day, so a lookup asks for its own span first (the Opus review's N5). Per
     ``(concept, start, end, unit)`` also the oldest ``(filed, accn, value)``: the first-reported value (#277 A2).
-    ``basis``: ``(accn, end, value)`` to the ``basis`` ``_in_usd`` gave the fact (#2840). ``owed``: ``_most_owed``."""
+    ``basis``: ``(accn, end, value)`` to the ``basis`` ``_in_usd`` gave the fact (#2840). ``owed``: ``_most_owed``.
+    ``due``: ``_falling_due``."""
 
     def __init__(self, facts: dict):
         self.form: dict[str, str] = {}
@@ -1175,6 +1183,7 @@ class _Index:
         self.first_at_span: dict[tuple[str, str, str, str], tuple[str, str, float]] = {}
         self.basis: dict[tuple, str] = {}
         self.owed = _most_owed(facts)
+        self.due = _falling_due(facts)
         computed = facts.get("computed_quarters") or ()      # #3120: no filing gave these, so none is a first report
         for taxonomy in (facts.get("facts") or {}).values():
             for concept, body in (taxonomy or {}).items():
@@ -1604,15 +1613,32 @@ def _most_owed(facts: dict) -> dict[str, float]:
     return owed
 
 
+def _falling_due(facts: dict) -> dict[str, list[float]]:
+    """Per balance day the sum of each report's table of the years its debt falls due (#3328)."""
+    sums: dict[tuple[str, str], float] = {}
+    for tag, body in ((facts.get("facts") or {}).get("us-gaap") or {}).items():
+        if tag.startswith(DUE):
+            facts_of = (body.get("units") or {}).get("USD") or []
+            for end, accn, value in {(f.get("end"), f.get("accn"), f.get("val")) for f in facts_of}:
+                if end and value:
+                    sums[(end, accn)] = sums.get((end, accn), 0) + value
+    due: dict[str, list[float]] = {}
+    for (end, _), total in sums.items():
+        due.setdefault(end, []).append(total)
+    return due
+
+
 def _within_liabilities(terms: list[dict], index: _Index) -> list[dict]:
     """``terms``, unless their sum is more than everything the filer owes that day (#3187).
 
     One debt under two tags is counted once. A line goes that is the sum of the others, or that repeats one of them
     within ``NEARLY``, because one of the two is often the face value; the long-term line stays. NEOGEN's 774.2 m of loans stand under the current debt
-    too, as 780 m. Every other total that is too large is unknown: the limit of a credit line (RCT), the 1 bn a lender
-    may lend Invivyd, or a real debt tagged at its face value (InterGroup, Focus Universal). No smaller line takes its
-    place: it was the debt in some of these sheets and a small part of it in others, and neither the notes' discount
-    nor a second tag of one amount tells the two apart (they answer 5 and 11 of 236 sheets, 3 of the 5 wrongly).
+    too, as 780 m. A total the filer's table of due years adds up to is a debt at its face value and stays (#3328, up to
+    ``FACE_VALUE``: NXRT 2025, InterGroup's years). Every other total that is too large is unknown: the limit of a
+    credit line (RCT), the 1 bn a lender may lend Invivyd, or payments with their interest (Focus Universal). No smaller
+    line takes its place: it was the debt in some of these sheets and a small part of it in others, and neither the
+    notes' discount nor a second tag of one amount tells the two apart (they answer 5 and 11 of 236 sheets, 3 of the 5
+    wrongly).
     Counted on every listed filer, 29 Dec 2026: of 169,462 totals 61 are smaller, 350 unknown."""
     def total(lines: list[dict]) -> float:
         return sum(r["value"] for r in lines)
@@ -1620,12 +1646,15 @@ def _within_liabilities(terms: list[dict], index: _Index) -> list[dict]:
     def repeats(line: dict, kept: list[dict]) -> bool:
         return _closes(line["value"], total(kept)) or any(abs(line["value"] - r["value"]) <= NEARLY * r["value"] for r in kept)
 
-    most = index.owed.get(max(r["period_end"] for r in terms).isoformat(), 0) * (1 + CLOSES) if terms else 0
+    day = max(r["period_end"] for r in terms).isoformat() if terms else ""
+    most = index.owed.get(day, 0) * (1 + CLOSES)
     if not most or total(terms) <= most:
         return terms
     subsets = ([terms[0], *others] for n in range(len(terms)) for others in itertools.combinations(terms[1:], n))
-    return max((kept for kept in subsets if total(kept) <= most and all(repeats(r, kept) for r in terms if r not in kept)),
-               key=total, default=[])
+    whole = [kept for kept in subsets if all(repeats(r, kept) for r in terms if r not in kept)]
+    at_face = [kept for kept in whole if total(kept) <= FACE_VALUE * most
+               and any(_closes(total(kept), due) for due in index.due.get(day, ()))]
+    return max([kept for kept in whole if total(kept) <= most] or at_face, key=total, default=[])
 
 
 def _with_parts_left_out(terms: list[dict], index: _Index) -> list[dict]:

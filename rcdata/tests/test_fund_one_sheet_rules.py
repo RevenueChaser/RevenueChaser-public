@@ -892,6 +892,19 @@ def test_debt_is_never_more_than_all_the_filer_owes(lines, debt):
         assert fits[("total_debt", "quarterly", "2026-08-31")]["value"] == 974.2
 
 
+@pytest.mark.parametrize("lines, due, debt", [
+    ({"LongTermDebt": 1_005}, {"InYearThree": 5, "AfterYearFive": 1_000}, 1_005),                     # NXRT 2025
+    ({"LongTermDebt": 1_005}, {"InYearThree": 5, "AfterYearFive": 900}, None),                        # not the same debt
+    ({"LongTermDebt": 1_522}, {"InNextTwelveMonths": 22, "AfterYearFive": 1_500}, None),              # Focus Universal
+    # The figure on the balance sheet goes before the face value of the same debt (NEOGEN).
+    ({"LongTermDebtNoncurrent": 980, "LongTermDebtCurrent": 1_005}, {"AfterYearFive": 1_005}, 980),
+])
+def test_a_debt_at_face_value_stays_when_the_years_it_falls_due_add_up_to_it_3328(lines, due, debt):
+    table = {f"LongTermDebtMaturitiesRepaymentsOfPrincipal{when}": val for when, val in due.items()}
+    row = _sheet({**lines, **table}, Assets=1_200, Liabilities=1_000).get(("total_debt", "quarterly", "2026-08-31"))
+    assert (row and row["value"]) == debt
+
+
 def test_a_debt_that_is_too_large_is_unknown_and_never_reads_as_debt_free():
     # Invivyd: 1 bn it may borrow, beside liabilities of 60 m. The line stays on the record, so no board infers 0.
     from revenuechaser.module_fundamentals import debt
