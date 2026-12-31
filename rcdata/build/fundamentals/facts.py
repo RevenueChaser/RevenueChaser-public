@@ -546,35 +546,38 @@ def _drop_projections(facts: dict, counts: dict) -> dict:
 
 
 def _date_the_sheet(facts: dict) -> dict:
-    """``facts`` whose balances say a year's end only where their report's own year ends (#3398).
+    """``facts`` without the balances that a 10-Q, or a day after an annual report's year, makes a year's end (#3398).
 
-    A 10-Q stamped ``FY`` gets its quarter: BXP's of June 2026 made June a year's end, and the quarter had no balance.
+    A 10-Q stamped ``FY`` is read as a quarter's: BXP's of June 2026 made June a year's end, and the quarter had no
+    balance.
     Such a quarter is only added (``restamped``): it does not choose the tag a field is read from.
 
     A balance an annual report gives for a day after its year goes out: Arrive AI's cash of 10 April 2026. Where the
     report has no balance sheet of its year's end but a later one, the day is wrong and not the sheet: HeartSciences
     dates those of 30 April 2026 and 2025 as of 30 June and 31 December. Such a sheet gets its day unless another annual
     report has one for it."""
-    gaap = (facts.get("facts") or {}).get("us-gaap") or {}
-    last: dict[str, str] = {}               # report -> the last day of its flows
+    gaap = (facts.get("facts") or {}).get("us-gaap")
+    if not gaap:
+        return facts
+    last: dict[str, str] = {}               # annual report -> the last day of its flows
     years: dict[str, set[str]] = {}         # annual report -> the last days of its twelve-month flows
-    quarter: dict[str, int] = {}            # 10-Q stamped as a year -> the months of its longest flow
+    quarters: set[str] = set()              # the 10-Qs stamped as a year
     sheets: dict[str, set[str]] = {}        # annual report -> the days of its total assets
     for tag, body in gaap.items():
         for items in ((body or {}).get("units") or {}).values():
             for f in items or []:
-                accn, end, annual = f.get("accn"), f.get("end"), f.get("form") in _ANNUAL_FORMS
-                stamped = f.get("fp") == "FY" and (f.get("form") or "").startswith("10-Q")
-                if not end or not (annual or stamped):
+                accn, end = f.get("accn"), f.get("end")
+                if not accn or not end:
                     continue
-                if f.get("start"):
-                    months = sec_edgar._months_of(sec_edgar._span_days(f["start"], end) or 0) or 0
+                if f.get("fp") == "FY" and (f.get("form") or "").startswith("10-Q"):
+                    quarters.add(accn)
+                elif f.get("form") not in _ANNUAL_FORMS:
+                    continue
+                elif f.get("start"):
                     last[accn] = max(end, last.get(accn, ""))
-                    if stamped:
-                        quarter[accn] = max(quarter.get(accn, 3), min(months, 9))
-                    elif months == 12:
+                    if sec_edgar._months_of(sec_edgar._span_days(f["start"], end) or 0) == 12:
                         years.setdefault(accn, set()).add(end)
-                elif tag == "Assets" and annual:
+                elif tag == "Assets":
                     sheets.setdefault(accn, set()).add(end)
     right: dict[str, dict[str, str]] = {}   # annual report -> the wrong days of its balance sheets, with the right ones
     for accn, days in sheets.items():
@@ -586,19 +589,19 @@ def _date_the_sheet(facts: dict) -> dict:
 
     def put_right(unit: str, items: list[dict]) -> list[dict]:
         out = []
-        twice = {(f.get("accn"), right[f["accn"]][f["end"]]) for f in items
+        twice = {(f["accn"], right[f["accn"]][f["end"]]) for f in items
                  if not f.get("start") and f.get("end") in right.get(f.get("accn"), ())}
         for f in items:
             accn, end = f.get("accn"), f.get("end") or ""
-            if accn in quarter:
-                # A flow in money is read by its days. A year's end keeps the figure that no 10-K gives (Disney's debt
-                # with leases of 2021).
+            if accn in quarters:
+                # A flow in money is read by its days. A balance of a year's end stays the year's as well: no 10-K may
+                # give it (Disney's debt with leases of 2021). Which quarter it is, nothing after this asks.
                 if f.get("start") and unit == "USD":
                     out.append(f)
                     continue
                 if not f.get("start") and end in year_ends:
                     out.append(f)
-                out.append({**f, "fp": f"Q{quarter[accn] // 3}", "restamped": True})
+                out.append({**f, "fp": "Q1", "restamped": True})
             elif f.get("start") or accn not in last or not end:
                 out.append(f)
             elif end in right.get(accn, ()):

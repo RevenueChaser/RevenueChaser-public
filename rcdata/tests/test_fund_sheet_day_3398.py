@@ -1,4 +1,4 @@
-"""#3398: a balance is a year's only where its report's own year ends, and a 10-Q has no year.
+"""#3398: a balance of a day after an annual report's year is not a year's, and a 10-Q has no year.
 
 The figures and days are the filers' own (SEC companyfacts, read on 31 Dec 2026), in USD. No network.
 """
@@ -86,6 +86,25 @@ def test_the_quarters_of_such_a_report_do_not_choose_the_tag():
         ("10-Q", "FY", "2025-08-08", [(SALES, "2025-01-01", "2025-06-30", 200.0), (own, None, "2025-06-30", 31.0)]))
     assert served["total_equity", "quarterly", "2024-09-30"] == 80.0
     assert served["total_equity", "quarterly", "2025-03-31"] == 90.0
+
+
+def test_a_figure_that_another_annual_report_has_for_the_day_stays():
+    """HeartSciences again: the year of 2025 has its own report, whose figure a moved column does not replace. A sheet a
+    few days after the last flow is no wrong day (a 52-week year). The figures are invented."""
+    served = _served(
+        ("10-K", "FY", "2025-07-24", [(SALES, "2024-05-01", "2025-04-30", 3800.0), (ASSETS, None, "2025-04-30", 42.0)]),
+        ("10-K", "FY", "2026-07-23", [
+            (SALES, "2024-05-01", "2025-04-30", 3800.0), (SALES, "2025-05-01", "2026-04-30", 4319.0),
+            (ASSETS, None, "2025-12-31", 43.0), (ASSETS, None, "2026-06-30", 52.0)]))
+    assert served["total_assets", "annual", "2025-04-30"] == 42.0
+    assert served["total_assets", "annual", "2026-04-30"] == 52.0
+    near = _served(("10-K", "FY", "2026-02-20", [(SALES, "2025-01-01", "2025-12-28", 5.0),
+                                                 (ASSETS, None, "2025-12-31", 9.0)]))
+    assert near["total_assets", "annual", "2025-12-31"] == 9.0
+
+
+def test_a_company_without_figures_gives_no_rows():
+    assert facts.fact_rows({"cik": 1}, "1")[0] == []
 
 
 def test_the_balance_sheet_of_a_short_year_stays():
