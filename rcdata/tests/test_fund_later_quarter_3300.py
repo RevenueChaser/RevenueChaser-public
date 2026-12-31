@@ -4,7 +4,7 @@ The figures are the filers' own (SEC companyfacts, read on 31 Dec 2026), in mill
 """
 from __future__ import annotations
 
-from .test_fund_turned_lines_3354 import OWN, _served
+from .test_fund_turned_lines_3354 import GROUP, OWN, _served
 
 SHAREHOLDERS = "NetIncomeLossAvailableToCommonStockholdersBasic"
 Q1, Q2, Q3, Q4 = (("2024-01-01", "2024-03-31"), ("2024-04-01", "2024-06-30"), ("2024-07-01", "2024-09-30"),
@@ -44,3 +44,32 @@ def test_what_proves_nothing_changes_nothing():
     split = _company("CostOfGoodsAndServicesSold", 12.0, ("2025-05-08", "CostOfGoodsSold", 5.0), (5.0, 5.0, 5.0), 20.0)
     split += _company("Revenues", 40.0, ("2025-05-08", "Revenues", 40.0), (40.0, 40.0, 40.0), 160.0)
     assert _served("cost_of_revenue", *split)["2024-03-31"] == (12.0, False)
+
+
+def test_a_later_figure_that_moves_another_one_is_not_taken():
+    """Invented around Kinetik's figures, as the outside read of 31 December 2026 found them."""
+    again = "2025-05-08", SHAREHOLDERS, 11.55
+    # June is six months less March, and the next year's report repeats the six months.
+    first, _, *rest = _company(OWN, 233.559, again, (0.0, 25.763, 5.509), 80.014)
+    six = [("2024-01-01", "2024-06-30", day, {OWN: 270.751}) for day in ("2024-08-08", "2025-08-08")]
+    served = _served("net_income", first, *six, *rest)
+    assert (served["2024-03-31"], served["2024-06-30"]) == ((233.559, False), (37.192, True))
+    # The profit of the whole group is not the shareholders'.
+    group = _company(GROUP, 233.559, again, (37.192, 25.763, 5.509), 80.014)
+    assert _served("net_income_incl_minority", *group)["2024-03-31"] == (233.559, False)
+    # The older tag's years stand on the one quarter both tags give.
+    def quarters(tag: str, *years: int) -> list[tuple]:
+        return [(q[0].replace("2024", str(y)), q[1].replace("2024", str(y)), f"{y + (q is Q4)}-{day}", {tag: 100.0})
+                for y in years for q, day in zip((Q1, Q2, Q3, Q4), ("05-20", "08-20", "11-20", "02-20"))]
+
+    old = quarters("SalesRevenueNet", 2015, 2016) + quarters("SalesRevenueNet", 2017)[:1]
+    new = quarters("Revenues", 2017, 2018)
+    new += [("2017-01-01", "2017-12-31", "2018-02-20", {"Revenues": 380.0}),
+            ("2017-01-01", "2017-03-31", "2018-05-10", {"RevenueFromContractWithCustomerExcludingAssessedTax": 80.0})]
+    served = _served("revenue", *old, *new)
+    assert (served["2016-03-31"], served["2017-03-31"]) == ((100.0, False), (100.0, False))
+
+
+def test_a_later_figure_has_to_close_the_gap():
+    near_zero = _company(OWN, 500.0, ("2025-05-08", SHAREHOLDERS, 499.6), (-500.0, 500.0, -499.05), 1.0)     # invented
+    assert _served("net_income", *near_zero)["2024-03-31"] == (500.0, False)
