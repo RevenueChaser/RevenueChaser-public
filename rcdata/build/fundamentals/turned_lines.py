@@ -14,7 +14,13 @@ from ....core.providers import sec_edgar
 from .turned_eps import FUND
 from .wrong_unit import EPS
 
-PRETAX, REVENUE = (tuple(sec_edgar.CONCEPTS[field][0]) for field in ("pretax_income", "revenue"))
+PRETAX = tuple(sec_edgar.CONCEPTS["pretax_income"][0])
+REVENUE = (*sec_edgar.CONCEPTS["revenue"][0], "SalesRevenueGoodsNet")
+#: Between the profit before tax and the profit, where the filer has them. Whether the one before tax already holds the
+#: associates' part no tag says, so these lines turn no sign by themselves (Green Plains, September 2025): they defend
+#: one, and decide between two reports that give both (IMAX's tax of September 2016).
+BESIDE = ("IncomeLossFromEquityMethodInvestments", "IncomeLossFromDiscontinuedOperationsNetOfTax",
+          "IncomeLossFromDiscontinuedOperationsNetOfTaxAttributableToReportingEntity")
 OWN, GROUP = "NetIncomeLoss", "ProfitLoss"
 PROFIT = (OWN, GROUP, "IncomeLossFromContinuingOperations",
           "IncomeLossFromContinuingOperationsIncludingPortionAttributableToNoncontrollingInterest")
@@ -26,6 +32,8 @@ CHANGE = tuple(f"{cash}PeriodIncreaseDecrease{rate}" for cash, rate in (
     ("CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "ExcludingExchangeRateEffect"),
     ("CashAndCashEquivalents", ""), ("CashAndCashEquivalents", "ExcludingExchangeRateEffect")))
 RATES = ("EffectOfExchangeRateOnCashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+         "EffectOfExchangeRateOnCashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"
+         "IncludingDisposalGroupAndDiscontinuedOperations",
          "EffectOfExchangeRateOnCashAndCashEquivalents")
 LINES = (OWN, GROUP, *PRETAX, TAX, EBIT, CASH)
 OPERATING = (EBIT, COSTS, EXPENSES)
@@ -34,6 +42,7 @@ OPERATING = (EBIT, COSTS, EXPENSES)
 ENOUGH = {TAX: 1, EBIT: 1, CASH: 1, GROUP: 1, **dict.fromkeys(PRETAX, 2)}
 SAME = 0.005
 EXACT = 0.0001  # a report's own subtraction (Alexander's expenses of 2012 are its operating income but for 0.2 %)
+SMALL = 0.01    # of the lines it is the difference of: rounding, or a line left out (Pfizer, June 2023: 4 of 24,403)
 NEAR = 0.2      # a profit line this close with the same sign speaks for the figure (BriaCell's minority owners: 1 %)
 
 
@@ -62,6 +71,24 @@ def _by_the_statement(line: str, said: dict[str, float]) -> list[tuple[str, floa
             + [one for one in of(*PROFIT) if one[0] != line])
 
 
+def _with_beside(line: str, said: dict[str, float]) -> list[tuple[str, float]]:
+    """What the other lines make of ``line`` with the lines of ``BESIDE``, under no name: it turns no sign alone."""
+    associates, *sold = (said.get(tag, 0.0) for tag in BESIDE)
+    between = {associates, *sold, *(associates + one for one in sold)} - {0.0}
+    profits = [said[tag] for tag in PROFIT if tag in said]
+    if line == TAX:
+        return [("", said[tag] + part - profit) for tag in PRETAX if tag in said
+                for profit in profits for part in between]
+    if line in PRETAX:
+        return [("", profit + said.get(TAX, 0.0) - part) for profit in profits for part in between]
+    return []
+
+
+def _small(line: str, value: float, said: dict[str, float]) -> bool:
+    of = {CASH: (INVESTING, FINANCING, *CHANGE), EBIT: (*REVENUE, GROSS, COSTS, EXPENSES)}.get(line, ())
+    return abs(value) < SMALL * max((abs(said[tag]) for tag in of if tag in said), default=0)
+
+
 def _turned(a: float, b: float, by: float = SAME) -> bool:
     return a * b < 0 and abs(a + b) <= by * abs(a)
 
@@ -73,20 +100,23 @@ def right_signs(facts: dict) -> dict:
         return facts
     given: dict[tuple, set[float]] = defaultdict(set)
     reports: dict[tuple, dict[str, float]] = defaultdict(dict)
-    for tag in {*LINES, *PROFIT, *REVENUE, *CHANGE, *RATES, GROSS, COSTS, EXPENSES, INVESTING, FINANCING}:
+    for tag in {*LINES, *PROFIT, *BESIDE, *REVENUE, *CHANGE, *RATES, GROSS, COSTS, EXPENSES, INVESTING, FINANCING}:
         for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD") or []:
             if f.get("val") and f.get("start"):
                 given[tag, f["start"], f["end"]].add(f["val"])
                 reports[f["start"], f["end"], f.get("accn")][tag] = f["val"]
     both = {key for key, said in given.items() if any(_turned(a, b) for a in said if a > 0 for b in said)}
     said_of: dict[tuple, set[tuple[str, float]]] = defaultdict(set)
+    small: set[tuple] = set()
     for (start, end, _), said in reports.items():
         if min(said.get(COSTS, 0), said.get(EXPENSES, 0)) < 0:      # the whole statement is turned (Tenax, March 2020)
             continue
         sure = {tag: value for tag, value in said.items() if (tag, start, end) not in both}
         for line in LINES:
             if (line, start, end) in given:
-                said_of[line, start, end].update(_by_the_statement(line, sure))
+                said_of[line, start, end].update(_by_the_statement(line, sure) + _with_beside(line, sure))
+                if line in said and _small(line, said[line], sure):
+                    small.add((line, start, end, said[line]))
     per_share: dict[tuple, set[bool]] = defaultdict(set)
     for tag in EPS:
         for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD/shares") or []:
@@ -109,7 +139,8 @@ def right_signs(facts: dict) -> dict:
                 defended = any(abs(v - value) <= SAME * abs(v) for _, value in proofs)
             if against and not defended:
                 alone = not any(_turned(v, other) for other in values)
-                if not alone or line in ENOUGH and len(against) >= ENOUGH[line]:
+                sure = line in ENOUGH and len(against - {""}) >= ENOUGH[line] and (line, start, end, v) not in small
+                if not alone or sure:
                     wrong[line][start, end, v] = alone
     if not wrong:
         return facts
