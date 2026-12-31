@@ -168,17 +168,19 @@ def _wait_ready(board: str, deadline: float) -> tuple[date, str | None]:
 def _ask_in_turn(board: str, deadline: float) -> dict:
     """:func:`_ask`, for a board of :data:`TAKES_A_TURN` while it holds EVREN's turn. The wait for the turn can outlast an idle
     store, so the store is looked at again with the turn in hand; a busy one, or a dashboard that is away, is waited for without
-    it, because a reader inside that build may need the turn. A job that will not ask EVREN takes no turn. ``not_ready``: no turn, or no idle store, before ``deadline``. A job whose backup writer is ready
+    it, because a reader inside that build may need the turn. A job that will not ask EVREN takes no turn. ``not_ready``: no turn,
+    or no idle store, before ``deadline``; a dashboard still away at the last look is ``dashboard_down``. A job whose backup writer is ready
     (``core.llm_backup``) waits :data:`BACKUP_WAIT_S` for the turn and then runs on the backup without it. The job holds a lock
     of its own while it runs (``evren.NEWS_LOCK``), so one that outlasts this run is still alone at EVREN."""
     if board not in TAKES_A_TURN or not llm_backup.may_ask_evren(LLM_JOB[board]):
         return _ask(board, deadline)
+    away = ""
     while True:
         backup = llm_backup.instead_of_evren(LLM_JOB[board])
         wait = max(0.0, deadline - time.monotonic())
         with job_lock.acquire(evren.TURN_LOCK, wait=min(wait, BACKUP_WAIT_S) if backup else wait) as got:
             if not got and not backup:
-                return {"status": "not_ready", "reason": "EVREN is asked by another run"}
+                return {"status": "dashboard_down", "error": away} if away else {"status": "not_ready", "reason": "EVREN is asked by another run"}
             try:
                 busy = _wait_idle(deadline, look_once=True)
             except (httpx.HTTPError, ValueError) as exc:

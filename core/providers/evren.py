@@ -176,7 +176,7 @@ def complete(system: str, user: str, *, thinking: bool = False,
              capacity_attempts: int | None = None, wait: Callable[[float], None] | None = None) -> str:
     """One chat completion: cache, then the key, then HTTP. ``capacity_attempts``: how often a full model is waited out
     (:data:`CAPACITY_ATTEMPTS`); a job whose backup writer is ready asks for fewer (:mod:`core.llm_backup`). ``wait`` waits
-    such a time out in the caller's way (it may raise, which ends the call); by default the thread sleeps. ``thinking`` / ``reasoning_effort`` / ``now`` are
+    every pause between two tries out in the caller's way (it may raise, which ends the call); by default the thread sleeps. ``thinking`` / ``reasoning_effort`` / ``now`` are
     accepted for the writer signature and not sent. ``model`` is the board's
     (#360), else ``MODEL``; it is a parameter, never a module-level swap."""
     model = model or MODEL

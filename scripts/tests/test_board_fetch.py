@@ -180,6 +180,17 @@ def test_a_dashboard_that_is_away_is_waited_for_without_the_turn(seams, monkeypa
     monkeypatch.setitem(cli._BOARD_WAIT_S, "news-reading", 0.2)
     capsys.readouterr()
     assert cli.main(["news-reading"]) != 0 and _line(capsys)["status"] == "dashboard_down" and len(seams["posts"]) == 1
+    # the reader takes the turn during the wait, so the last look finds no turn: the reason is still the dashboard
+    reader = job_lock.acquire("evren_turn")
+    lost[0], taken = 10**9, []
+
+    def sleep(seconds):
+        if not taken:
+            taken.append(reader.__enter__())
+    monkeypatch.setattr(cli, "time", SimpleNamespace(monotonic=time.monotonic, sleep=sleep))
+    monkeypatch.setitem(cli._BOARD_WAIT_S, "news-reading", 0.5)
+    assert cli.main(["news-reading"]) != 0 and taken == [True] and _line(capsys)["status"] == "dashboard_down"
+    reader.__exit__(None, None, None)
 
 
 def test_a_news_job_whose_writers_are_both_elsewhere_takes_no_turn(seams, monkeypatch):

@@ -67,7 +67,8 @@ RELATEDNESS_LOCK = "relatedness"
 TURN_GAP_S = 1.0
 #: How often a reader that waits for its turn, or for a store build, looks at the pause and at its slice.
 TURN_LOOK_S = 10.0
-#: How long a company that has begun waits for the turn between two requests: longer than a News job's own 8 minutes. After that it keeps what it has, so a News job that hangs cannot hold a run, or the builder's lock, for good.
+#: How long a company that has begun waits for the turn between two requests: longer than most News jobs. After that it keeps what
+#: it has, so a News job that hangs cannot hold a run, or the builder's lock, for good. A longer one costs the company's requests again.
 AGAIN_S = 10 * 60.0
 OK, PARTIAL, EMPTY, NO_TEXT = "ok", "partial", "empty", "no_text"
 #: The errors that stop the whole run: the next call cannot do better.

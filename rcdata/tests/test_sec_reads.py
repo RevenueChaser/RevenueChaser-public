@@ -12,6 +12,7 @@ import threading
 import time
 from datetime import date, datetime, timezone
 
+import httpx
 import pytest
 
 from revenuechaser.core import job_lock
@@ -719,10 +720,15 @@ def test_a_waiting_news_job_gets_evren_between_two_requests_of_one_company(http_
 FULL = (503, json.dumps({"error": {"code": "model_capacity_exhausted", "evren": {"resets_at": "2020-01-01T00:00:00Z"}}}), {})
 
 
-@pytest.mark.parametrize("first", [FULL, (429, "slow down", {})], ids=["full", "plain 429"])
+@pytest.mark.parametrize("first", [FULL, (429, "slow down", {}), httpx.ConnectError("refused")], ids=["full", "plain 429", "never sent"])
 def test_a_full_evren_is_waited_out_without_the_turn(http_mock, monkeypatch, first):
     replies, free = iter([first, (200, json.dumps(chat('{"products": ["x"]}')), {})]), []
-    http_mock.add("/chat/completions", lambda request: next(replies))
+    def answer(request):
+        reply = next(replies)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+    http_mock.add("/chat/completions", answer)
 
     def wait(seconds):
         with job_lock.acquire("evren_turn") as got:
