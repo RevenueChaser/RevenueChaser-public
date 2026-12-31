@@ -9,8 +9,9 @@ prints, Test 8, 2 Dec 2026).
 
 One ticker at a time, ``MAX_FLOW`` contracts near the money, chosen from the stored contract list: IBKR is never asked
 for a chain here. An index (``ibkr_tws.INDEXES``) has no live price on this account (354), so its first strikes come from
-the price IBKR sends 15 minutes late and the later ones from the options themselves (``_level``). The ingest gives the
-lines and passes the ticks; this module opens no socket and no store.
+the price IBKR sends 15 minutes late and the later ones from the options themselves (``_level``). The last level stands
+before the late price while it is the newer of the two. The ingest gives the lines and passes the ticks; this module opens
+no socket and no store.
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ EXPIRIES, STRIKES = 4, 10    # the nearest of each, calls and puts
 MAX_FLOW = EXPIRIES * STRIKES * 2
 RECENTER_STRIKES, RECENTER_S = 2, 60   # a new choice only when the price moved this far, and not more often
 LATE_RETRY_S, LATE_RETRY_MAX_S = 5, 60  # an index's late price refused once (354, 26 Dec 2026) came on a later try
+LATE_BY_S = 15 * 60          # how old the late price is when it comes
 WINDOW_MIN = 5
 WRITE_EVERY_S = 1
 FLOW_TTL_S = 4 * 24 * 3600
@@ -123,6 +125,8 @@ class OptionFlow:
         self.centre = self.chosen_at = 0.0
         self.spot: float | None = None
         self.late_price: dict[str, float] = {}   # an index's "last" and "close", 15 minutes late
+        self.level: float | None = None    # where the index's options last put it, and when
+        self.level_at = 0.0
         self.no_index = ""                 # why IBKR refused even that, and when it is asked again
         self.ask_index_at, self.index_wait = 0.0, LATE_RETRY_S
         self.since: float | None = None
@@ -147,7 +151,12 @@ class OptionFlow:
             return {}
         self.open = self.is_open()
         q = quotes.get(sym, {})
-        self.spot = q.get("last") or q.get("bid") or self._level() or self.late_price.get("last") or self.late_price.get("close") or self.spot
+        if level := self._level():
+            self.level, self.level_at = level, now
+        elif now - self.level_at > LATE_BY_S:
+            self.level = None
+        self.spot = (q.get("last") or q.get("bid") or self.level or self.late_price.get("last") or self.late_price.get("close")
+                     or self.spot)
         strikes = max(1, min(STRIKES, room // (EXPIRIES * 2)))
         if self.open and self.rows and self.spot and (not self.chosen or strikes != self.strikes or self._moved(now)):
             self.strikes = strikes
@@ -163,6 +172,10 @@ class OptionFlow:
     def index(self, now: float) -> str | None:
         """The opened ticker when it is an index whose late price is needed now."""
         return self.sym if self.sym in tws.INDEXES and self.open and self.rows and now >= self.ask_index_at else None
+
+    def index_price(self, fields: dict[str, float]) -> None:
+        self.late_price.update(fields)
+        self.no_index, self.index_wait = "", LATE_RETRY_S      # answered: a later refusal starts from the short wait
 
     def refuse_index(self, why: str, now: float) -> None:
         self.no_index, self.ask_index_at = why, now + self.index_wait
