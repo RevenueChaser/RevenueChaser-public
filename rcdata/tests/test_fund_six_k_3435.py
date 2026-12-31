@@ -13,7 +13,7 @@ import pytest
 
 from revenuechaser.core.providers import sec_edgar
 from revenuechaser.rcdata.build import base
-from revenuechaser.rcdata.build.fundamentals import companyfacts, filings
+from revenuechaser.rcdata.build.fundamentals import companyfacts, filings, own_xbrl
 
 from . import fund_fixture as fx
 from .test_fund_own_xbrl import _context, _fact, _flat, _instance
@@ -84,8 +84,7 @@ def test_a_damaged_list_or_a_facts_answer_that_is_gone_stops_no_other_company(ma
 
 @pytest.mark.parametrize("focus", ["Q2", "FY", ""])
 def test_a_half_year_the_sec_never_loads_is_read_from_its_own_file_3438(market_roots, monkeypatch, http_mock, focus):
-    # AstraZeneca reports the half year and the second quarter, not the first one. argenx rounds last year's figures:
-    # the exact ones of the SEC's answer stay. "FY" on a half year (a filer's slip) makes no annual report of it.
+    # AstraZeneca reports the half year and the second quarter, not the first one.
     monkeypatch.setattr(sec_edgar, "SEC_WWW_BASE", "https://sec.test")
     monkeypatch.setattr(sec_edgar, "SEC_DATA_BASE", "https://data.sec.test")
     monkeypatch.setattr(companyfacts.fx_rates, "held_rates", _flat)
@@ -107,8 +106,33 @@ def test_a_half_year_the_sec_never_loads_is_read_from_its_own_file_3438(market_r
         fx.run(companyfacts.NAME, day)
     assert len(http_mock.calls("_htm.xml")) == len(http_mock.calls(f"{folder}index.json")) == 1
     assert http_mock.calls(PRESS.replace("-", "")) == []
+    stored = companyfacts.common.meta_path(own_xbrl._instances(CIK)[OLD])
+    assert base.read_raw_json(stored)["filed"] == "2025-11-14"
     rows = fx.q("SELECT period_type, CAST(period_end AS VARCHAR), value, form FROM fundamental_fact "
                 "WHERE cik = ? AND field = 'revenue' ORDER BY period_end, period_type", CIK)
     assert rows == [("annual", "2025-03-31", pytest.approx(480_367_040_000), "20-F"),
                     ("quarterly", "2025-09-30", pytest.approx(140_000_000_000), "6-K"),
                     ("ytd", "2025-09-30", pytest.approx(260_000_000_000), "6-K")]
+
+
+@pytest.mark.parametrize("focus, fp", [("Q2", "Q2"), ("FY", "Q2"), ("", None)])
+def test_what_a_half_years_file_adds_to_the_secs_answer_3438(market_roots, focus, fp):
+    # argenx rounds last year's figures, to 0 for a small one: the exact ones stay. Twelve months to the half year's end
+    # are a trailing column, no year. The company's list has moved on: the filing day kept beside the file counts.
+    fx.parquet_root()
+    body = fx.tm_facts()
+    ifrs = body["facts"]["ifrs-full"]
+    ifrs["Revenue"]["units"]["JPY"][0]["val"] = 48_036_704_000_000
+    ifrs["FinanceCosts"] = {"units": {"JPY": [{**ifrs["Revenue"]["units"]["JPY"][0], "val": 480_000}]}}
+    _list("2026-12-20", (PRESS, "2026-12-01", 1))
+    path = filings._exhibit_path(CIK, OLD, "x_htm.xml")
+    base.write_raw_json(companyfacts.common.meta_path(path), {"form": "6-K", "filed": "2025-11-14"})
+    base.write_raw(path, _instance(
+        _context("half", "2025-04-01", "2025-09-30"), _context("trailing", "2024-10-01", "2025-09-30"),
+        f'<dei:DocumentFiscalPeriodFocus xmlns:dei="urn:dei" contextRef="half">{focus}</dei:DocumentFiscalPeriodFocus>',
+        _fact("Revenue", "26000000000000", "half"), _fact("Revenue", "50000000000000", "trailing"),
+        _fact("Revenue", "48037000000000", "b").replace('"-6"', '"-9"'), _fact("FinanceCosts", "0", "b")).encode())
+    assert own_xbrl.merge(body, CIK, set())["merged"] == [OLD]
+    added = [(concept, f) for concept, said in ifrs.items() for f in said["units"]["JPY"] if f["accn"] == OLD]
+    assert added == [("Revenue", {"start": "2025-04-01", "end": "2025-09-30", "val": 26e12, "accn": OLD, "fp": fp,
+                                  "form": "6-K", "filed": "2025-11-14"})]

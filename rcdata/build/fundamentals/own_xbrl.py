@@ -44,7 +44,7 @@ import xml.etree.ElementTree as ET
 from datetime import date, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Callable, Collection
+from typing import Callable, Mapping
 
 from ....core.providers import sec_edgar
 from .. import base
@@ -228,15 +228,28 @@ def figures(reader: _Reader | _Instance) -> tuple[dict, dict, dict]:
             {key: decimals for key, (_, decimals) in out.items()})
 
 
-def _period(focus: str, found: dict) -> str:
-    """The ``fp`` of a 6-K's figures, as the SEC's answer gives it: the filer's own word, else by its longest flow. "FY"
-    only where the report has a year's flow, so a half year that says so is not read as an annual report."""
-    ends = [key[4] for key in found if key[3]]
-    months = max((sec_edgar._months_of(sec_edgar._span_days(key[3], key[4]) or 0) or 0
-                  for key in found if key[3] and key[4] == max(ends)), default=0)
-    if focus in ("Q1", "Q2", "Q3", "Q4") or focus == "FY" and months == 12:
-        return focus
-    return {3: "Q1", 6: "Q2", 9: "Q3"}.get(months, "Q4")
+def _months(key: tuple) -> int:
+    """The length of a figure's period (3, 6, 9 or 12 months), 0 for a balance and any other length."""
+    return key[3] and sec_edgar._months_of(sec_edgar._span_days(key[3], key[4]) or 0) or 0
+
+
+def _period(focus: str, newest: set[int]) -> str | None:
+    """The ``fp`` of a 6-K's figures: the filer's own word, None where it gives none, as in the SEC's answer.
+    ``newest``: the lengths of its flows that end last. "FY" stands only on a report of a year: with a half year or nine
+    months beside it, twelve months are a trailing column."""
+    if focus == "FY" and (12 not in newest or newest & {6, 9}):
+        return "Q3" if 9 in newest else "Q2" if 6 in newest else "Q1"
+    return focus if focus in ("Q1", "Q2", "Q3", "Q4", "FY") else None
+
+
+def _is_rounded(exact: float, value: float, decimals: str | None) -> bool:
+    """Whether ``value`` is ``exact`` with fewer digits; a 0 is, where ``exact`` is below one step of its last digit."""
+    if value:
+        return _digits(exact) > _digits(value) and _agree(exact, value, decimals)
+    try:
+        return abs(exact) <= 10.0 ** -int(decimals)
+    except (TypeError, ValueError):
+        return False
 
 
 def _lost(body: dict, unread: dict) -> str | None:
@@ -324,7 +337,7 @@ def reports(cik: str) -> dict[str, Path]:
     return {accn: path for accn, (path, form) in _documents(cik).items() if form == FORM} | _instances(cik)
 
 
-def _wanted(cik: str, quarters: Collection[str] = ()) -> dict[str, str]:
+def _wanted(cik: str, quarters: Mapping[str, date] = {}) -> dict[str, str]:
     """``{accession: form}`` of the reports whose XBRL file the SEC extracted is to be read: each stored 40-F, and for a
     20-F the last typing found no figure in, that report or its newest amendment, the next where the last typing found
     none in the extracted file either (#3436). Of ``quarters``, its 6-Ks, those with a period's statements (#3438)."""
@@ -356,7 +369,7 @@ def _is_whole(content: bytes) -> bool:
 
 
 def read_instances(ctx: base.RunContext, cik: str, held: Callable[[], set[str]], as_of: date,
-                   quarters: Collection[str] = ()) -> int:
+                   quarters: Mapping[str, date] = {}) -> int:
     """Fetch the XBRL file of each report of ``cik`` that ``_wanted`` names and the SEC's answer lacks; how many were
     fetched. ``held`` gives the accessions the answer has, and is asked, once, only for a report whose file is not
     stored."""
@@ -390,6 +403,7 @@ def read_instances(ctx: base.RunContext, cik: str, held: Callable[[], set[str]],
             raise base.SourceError(f"SEC {url}: not a whole XBRL file")
         out = filings._exhibit_path(cik, accn, name)
         base.write_raw_json(common.meta_path(out), {"cik": cik, "accession": accn, "form": form, "exhibit": name,
+                                                    **({"filed": str(quarters[accn])} if accn in quarters else {}),
                                                     "as_of": as_of.isoformat(), "url": url, "fetched_at": time.time(),
                                                     "run_id": ctx.run_id})
         base.write_raw(out, r.content)
@@ -415,6 +429,11 @@ def merge(body: dict, cik: str, held: set[str]) -> dict:
     listed = filings.parse(cik, base.read_raw_json(lists[-1])) if lists else []
     filed = {f["accession"]: f["filing_date"] for f in listed}
     form = {f["accession"]: f["form"] for f in listed}
+    for accn in lacking.keys() - filed.keys():      # Royal Bank's list of the newest filings holds a single year
+        meta = common.meta_path(lacking[accn])
+        said = base.read_raw_json(meta) if meta.exists() else {}
+        if said.get("filed"):
+            filed[accn], form[accn] = date.fromisoformat(said["filed"]), said["form"]
     for accn, path in sorted(lacking.items(), key=lambda r: (str(filed.get(r[0])), r[0])):
         if cik in LEFT_OUT:
             done["skipped"][accn] = LEFT_OUT[cik]
@@ -441,9 +460,14 @@ def merge(body: dict, cik: str, held: set[str]) -> dict:
         else:
             day = filed[accn].isoformat()
             done["signs"] += sorted(f"{accn} {key[1]} {key[4]}" for key in signs if key[1] in SERVED[key[0]])
-            fp = _period(reader.focus, found) if form[accn].startswith("6-K") else "FY"
-            left = signs | {key for key, value in found.items() if value and (sec := _secs(body, key))
-                            and _digits(sec) > _digits(value) and _agree(sec, value, decimals[key])}
+            fp = "FY"
+            left = signs | {key for key, value in found.items() if (sec := _secs(body, key))
+                            and _is_rounded(sec, value, decimals[key])}
+            if form[accn].startswith("6-K"):
+                last = max((key[4] for key in found if key[3]), default="")
+                fp = _period(reader.focus, {_months(key) for key in found if key[4] == last})
+                if fp != "FY":                      # a trailing twelve months is no fiscal year and no year to date
+                    left |= {key for key in found if key[4] == last and _months(key) == 12}
             for (taxonomy, concept, unit, start, end), value in found.items():
                 if (taxonomy, concept, unit, start, end) in left:
                     continue

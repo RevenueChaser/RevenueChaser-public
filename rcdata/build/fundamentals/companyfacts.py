@@ -283,12 +283,12 @@ class CompanyFacts:
         instances, unread, in_a_row = 0, [], 0
         for cik in companies:
             try:
-                fetched = own_xbrl.read_instances(ctx, cik, lambda: _held_by_facts(cik), as_of, six_ks.get(cik, ()))
+                fetched = own_xbrl.read_instances(ctx, cik, lambda: _held_by_facts(cik), as_of, six_ks.get(cik, {}))
             except base.CapReached:
                 raise
-            except Exception:  # noqa: BLE001 - one report's file must not keep the facts read above untyped
+            except Exception as e:  # noqa: BLE001 - one report's file must not keep the facts read above untyped
                 unread.append(cik)
-                in_a_row += 1
+                in_a_row += bool(getattr(e, "status", None) or getattr(e, "transport", False))     # not a damaged file
                 if in_a_row >= base.MISSING_RUN:       # the host refuses: ask for no other file in this run
                     break
                 continue
