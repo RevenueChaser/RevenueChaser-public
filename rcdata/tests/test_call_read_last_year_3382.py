@@ -105,9 +105,51 @@ def test_what_is_not_last_years_stays_off(quote, item):
     assert got is not None and (got["prior"], got["change"]) == (None, None)
 
 
+BP = {"unit": "%", "change_unit": "bp"}
+A_SHARE = {"name": "EPS", "unit": "USD", "value": 1.2}
+TWO_WAYS = "Net income was $40 million, or $1.20 per share, compared with third-quarter 2025 net income of $36 million, or $1.00 per share"
+
+
+@pytest.mark.parametrize(("quote", "item", "stored"), [
+    # a loss of last year has its minus wherever the words say loss, and none is made a profit
+    ("Third-quarter 2026 net loss was $0.44 per share, compared with third-quarter 2025 net loss of $0.12 per share.",
+     {"name": "net loss per share", "unit": "USD", "value": -0.44, "prior": 0.12}, -0.12),
+    ("Operating profit was $40 million, compared with third-quarter 2025 operating loss of $12 million.", {"name": "operating profit (loss)", "prior": 12}, -12),
+    ("Net loss was $(5.2) million, reflecting lower interest income, compared to $4.1 million in the third quarter of 2025.",
+     {"name": "net loss", "value": -5.2, "prior": 4.1}, None),
+    ("Net loss was $(5.2) million, compared to net income of $4.1 million in the prior year quarter.", {"name": "net loss", "value": -5.2, "prior": 4.1}, 4.1),
+    # "better" has a side only for a number that is better when higher
+    ("SG&A as a percent of sales was 40%, a 120-basis-point improvement from last year.", {**BP, "name": "SG&A as a percent of sales", "change": -120}, None),
+    ("Net leverage was 40%, better than the prior year by 120 basis points.", {**BP, "name": "net leverage", "change": -120}, None),
+    ("Pre-tax margin of 40% improved 120 basis points year over year", {**BP, "name": "pre-tax margin", "change": 120}, 120),
+    ("The combined ratio of 40% was up 120 basis points from last year, better than we expected", {**BP, "name": "combined ratio", "change": 120}, 120),
+    # a plan is no year, and a year beside a plan is one
+    ("Margin was 40%, better than last year's guidance by 100 basis points", {**BP, "name": "margin", "change": 100}, None),
+    ("Margin was 40%, up 100 basis points from our prior outlook, and up year over year", {**BP, "name": "margin", "change": 100}, None),
+    ("Revenue was $40 million, 8% above last year and above guidance", {"change": 8}, 8),
+    ("Annualized recurring revenue increased 25% to $40 million as of September 30, 2026, compared to the prior year",
+     {"name": "annualized recurring revenue", "change": 25}, 25),
+    # the total and the same a share, each with its own
+    (TWO_WAYS, {"name": "net income", "prior": 36}, 36), (TWO_WAYS, {"name": "net income", "prior": 1.0}, None),
+    (TWO_WAYS, {**A_SHARE, "prior": 1.0}, 1.0), (TWO_WAYS, {**A_SHARE, "prior": 36}, None),
+    ("Organic revenue was $40 million, compared with third-quarter 2025 revenue of $30 million", {"name": "organic revenue", "prior": 30}, None),
+])
+def test_the_side_and_the_pair_are_the_numbers_own(quote, item, stored):
+    got = number(quote, **{"value": 40, **item})
+    assert got is not None and got["prior" if "prior" in item else "change"] == stored
+
+
+def test_a_notes_due_years_are_no_heads():
+    release = "Q3 2026 Q3 2025\n\nNotes due 2028 and 2029 12 11\n\nTotal debt 40 38"
+    got = number("Total debt 40 38", release=release, source="R3", name="total debt", value=40, prior=38)
+    assert got is not None and got["prior"] == 38
+
+
 @pytest.mark.parametrize(("release", "source"), [
     ("Summary Q3-2026 Q3-2025 Revenue 50 45 Balance sheet LTM Q3-2026 LTM Q2-2026 Deposits 40 38", "R1"),
     ("Summary Q3-2026 Q3-2025 Revenue 50 45 Balance sheet Sep-26 Jun-26 Deposits 40 38", "R1"),
+    ("Summary Q3-2026 Q3-2025 Revenue 50 45 Balance sheet Sept. 30, June 30, Deposits 40 38", "R1"),
+    ("Summary Q3-2026 Q3-2025 Revenue 50 45 Balance sheet Current Quarter Prior Quarter Deposits 40 38", "R1"),
     ("Summary Q3-2026 Q3-2025 Revenue 50 45 Balance As of September 30 As of June 30 Deposits 40 38", "R1"),
     ("2026 2025\n\nRevenue 50 45\n\nLTM 3Q'26 LTM 2Q'26\n\nDeposits 40 38", "R4"),
 ])
