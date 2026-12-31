@@ -18,7 +18,7 @@ PRETAX = tuple(sec_edgar.CONCEPTS["pretax_income"][0])
 REVENUE = (*sec_edgar.CONCEPTS["revenue"][0], "SalesRevenueGoodsNet")
 #: Between the profit before tax and the profit, where the filer has them. Whether the one before tax already holds the
 #: associates' part no tag says, so these lines turn no sign by themselves (Green Plains, September 2025): they defend
-#: one, and decide between two reports that give both (IMAX's tax of September 2016).
+#: one, and decide to the dollar between two reports that give both (IMAX's tax of September 2016).
 BESIDE = ("IncomeLossFromEquityMethodInvestments", "IncomeLossFromDiscontinuedOperationsNetOfTax",
           "IncomeLossFromDiscontinuedOperationsNetOfTaxAttributableToReportingEntity")
 OWN, GROUP = "NetIncomeLoss", "ProfitLoss"
@@ -128,7 +128,8 @@ def right_signs(facts: dict) -> dict:
         for v in values:
             if line in (OWN, *PRETAX) and per_share.get((start, end)) == {v > 0}:
                 continue        # the figure per share has the same sign
-            against = {tag for tag, value in proofs if _turned(v, value, EXACT if line == EBIT else SAME)}
+            against = {tag for tag, value in proofs
+                       if _turned(v, value, EXACT if line == EBIT or not tag else SAME)}
             if line in (OWN, GROUP, *PRETAX):
                 # The operating result turns no profit, and one line alone does not outvote it (Newegg's own profit is
                 # the turned one).
