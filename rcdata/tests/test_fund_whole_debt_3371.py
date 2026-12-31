@@ -62,12 +62,12 @@ def test_a_whole_debt_half_as_large_again_is_not_the_face_value():
 
 
 def test_a_table_of_payments_with_the_interest_in_it_is_not_the_debt():
-    # Willis Towers Watson 2016 (its long-term line 500 m lower): the years add up to the whole, the first year is more than the current
+    # Willis Towers Watson 2016 (its long-term line 657 m lower): the years add up to the whole, the first year is more than the current
     # line, and the whole is more than all that is owed beyond the year.
     years = dict(zip(facts.MATURITIES, (636_000, 641_000, 391_000, 109_000, 1_032_000, 2_134_000)))
-    sheet = {"LongTermDebtNoncurrent": 2_857_000, "DebtCurrent": 508_000, "LongTermDebtCurrent": 508_000,
+    sheet = {"LongTermDebtNoncurrent": 2_700_000, "DebtCurrent": 508_000, "LongTermDebtCurrent": 508_000,
              "LongTermDebt": 4_943_000}
-    assert _debt(**sheet, **years, LiabilitiesNoncurrent=4_149_000) == 3_365_000
+    assert _debt(**sheet, **years, LiabilitiesNoncurrent=4_149_000) == 3_208_000
     # A first year that is the current line itself has no interest in it: then the years are the debt.
     years[facts.MATURITIES[0]], years[facts.MATURITIES[5]] = 508_000, 2_262_000
     assert _debt(**sheet, **years, LiabilitiesNoncurrent=4_149_000) == 4_943_000
@@ -89,9 +89,10 @@ def test_a_later_report_without_the_note_keeps_the_whole_debt():
         rows = _rows({"Assets": [_at(9_000_000, **year), _at(9_000_000, **again)],
                       "LongTermNotesPayable": [_at(844_688, **year), _at(repeated, **again)],
                       "LongTermDebt": [_at(1_304_688, **year)]})
-        return _value(rows, "annual", "2025-12-31")
-    assert total(844_688) == 1_304_688
-    assert total(700_000) == 700_000, "the note was restated: the whole beside the old one is not its whole"
+        return [_value(rows, kind, "2025-12-31") for kind in ("annual", "quarterly")]
+    assert total(844_688) == [1_304_688, 1_304_688]
+    # Restated in the 10-Q: the whole beside the old line is not the whole of the new one.
+    assert total(700_000) == [1_304_688, 700_000]
 
 
 def test_a_year_with_an_added_credit_line_still_judges_the_quarter_after_it():
