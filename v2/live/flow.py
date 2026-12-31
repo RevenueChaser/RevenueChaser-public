@@ -225,6 +225,10 @@ class OptionFlow:
         self.refused.clear()
         self.delayed.clear()
         self.no_index, self.ask_index_at, self.index_wait = "", 0.0, LATE_RETRY_S
+        self.level, self.late_price = None, {}     # from before the outage, like the quotes: they place no strike any more
+        for figures in self.figures.values():
+            figures.quote.pop("bid", None)
+            figures.quote.pop("ask", None)
 
     def write(self, r, prefix: str, now: float, *, live: bool) -> None:
         """``<p>:flow:<SYM>``, at most once a second while open and once more at the close; gone with the panel.
