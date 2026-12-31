@@ -170,7 +170,9 @@ def _awaited_results(rows, filed: dict, today: date, dropped=frozenset()) -> dic
 
     The stored day of a result can be a guess or an older quarter's (27 Dec 2026: EH, ALAR and SJ), so a filing has to stand by it:
     for a company that files 10-Qs or 10-Ks the one of :func:`_report_filings` nearest to it, from before the calendar's day, and within
-    ``WITH_REPORT_DAYS`` where that day is near too (an early estimate's 8-K can lie as near as the report's); for any
+    ``WITH_REPORT_DAYS`` where that day is near too (an early estimate's 8-K can lie as near as the report's). A 10-Q or 10-K of
+    another period stands by nothing: IPST's late 10-Q of June came on 23 October, and the store has a result of September for that
+    day (#3330). For any
     other a 20-F or 40-F within ``WITH_REPORT_DAYS``, or a 6-K once the filing lists reach past as many sessions after the calendar's
     own day and hold none that lies nearer to that day. Any news comes with a 6-K, so until then it does not say that the report is out.
 
@@ -216,8 +218,10 @@ def _awaited_results(rows, filed: dict, today: date, dropped=frozenset()) -> dic
         if cik in files:
             if filed.get((cik, day), ("", ""))[1] in US_FORMS and not any(c == cik and abs(f - reported) <= near for c, f in told):
                 return False
-            paper = min(files[cik], key=lambda f: (abs(f - reported), -f.toordinal()))
-            return abs(paper - reported) <= (span if gone or day - reported > span else near) and (gone or paper < day)
+            awaited = waits[cik, day][0]
+            papers = [f for f, periods in files[cik].items() if _of_period(periods, awaited)]
+            paper = min(papers, key=lambda f: (abs(f - reported), -f.toordinal()), default=None)
+            return paper is not None and abs(paper - reported) <= (span if gone or day - reported > span else near) and (gone or paper < day)
         years, papers = foreign.get((cik, False), ()), foreign.get((cik, True), ())
         if any(abs(f - reported) <= near and (gone or f < day) for f in years):
             return True
@@ -230,24 +234,40 @@ def _awaited_results(rows, filed: dict, today: date, dropped=frozenset()) -> dic
     return {(cik, day): (reported, RESULT, None) for (cik, day), reported in found.items() if stands(cik, day, reported)}
 
 
-def _report_filings(ciks, since: date) -> dict[str, set[date]]:
-    """``{cik: days}`` from ``since`` on of the filings that come with a report, an 8-K with results or a ``US_FORMS`` one, of the
-    companies that file one of the latter."""
-    days: dict[str, set[date]] = {}
+def _report_filings(ciks, since: date) -> dict[str, dict[date, set[date | None]]]:
+    """``{cik: {day: the periods' ends}}`` from ``since`` on of the filings that come with a report, an 8-K with results (it names no
+    period: None) or a ``US_FORMS`` one, of the companies that file one of the latter."""
+    days: dict[str, dict[date, set[date | None]]] = {}
     files = set()
     for form in ("8-K", *US_FORMS):
         for f in market_read.filing_items(ciks, form, since):
             if (form != "8-K" or f.get("item") == "2.02") and (day := _as_date(f.get("filing_date"))):
-                days.setdefault(str(f["cik"]), set()).add(day)
+                days.setdefault(str(f["cik"]), {}).setdefault(day, set()).add(None if form == "8-K" else _as_date(f.get("report_date")))
                 if form != "8-K":
                     files.add(str(f["cik"]))
     return {cik: days[cik] for cik in files}
 
 
+def _of_period(periods, end: date | None) -> bool:
+    """Whether a day's filings can come with the report of the quarter to ``end``: one names no period, or one that ended at most half
+    a quarter away (a company's 12 weeks end in mid-month, a calendar can name the month's end)."""
+    return end is None or any(p is None or abs((p - end).days) <= report_day.SAME_REPORT_DAYS for p in periods)
+
+
+def _filings_near_reports(ciks, since: date) -> dict[str, dict[date, set[date | None]]]:
+    """:func:`_report_filings`, and the ``FOREIGN_FORMS`` of the same companies, because one can change from one kind to the other
+    (SJ): what ``results.mark_unfiled`` asks for beside a stored result."""
+    found = _report_filings(ciks, since)
+    for form in FOREIGN_FORMS if found else ():
+        for f in market_read.filing_items(set(found), form, since):
+            if day := _as_date(f.get("filing_date")):
+                found[str(f["cik"])].setdefault(day, set()).add(None)
+    return found
+
+
 def filing_days(reported: dict) -> dict[str, set[date]]:
     """``{ticker: days}`` of the filings that can come with a report, over the quarters a card shows of ``reported``
-    (``store_reads.reported_quarters``): :func:`_report_filings`, and the ``FOREIGN_FORMS`` of the same companies, because one can
-    change from one kind to the other (SJ). A failed read finds nobody. Shown only."""
+    (``store_reads.reported_quarters``): :func:`_filings_near_reports`. A failed read finds nobody. Shown only."""
     cik_of, oldest = {}, []
     for ticker, rows in (reported or {}).items():
         days = sorted((d for r in rows if (d := _as_date(r.get("report_date")))), reverse=True)[:store_reads.BEAT_QUARTERS]
@@ -258,15 +278,11 @@ def filing_days(reported: dict) -> dict[str, set[date]]:
         return {}
     try:
         since = min(oldest) - timedelta(days=2 * stored_results.FILING_DAYS)
-        found = _report_filings(set(cik_of.values()), since)
-        for form in FOREIGN_FORMS if found else ():
-            for f in market_read.filing_items(set(found), form, since):
-                if day := _as_date(f.get("filing_date")):
-                    found[str(f["cik"])].add(day)
+        found = _filings_near_reports(set(cik_of.values()), since)
     except Exception as exc:  # noqa: BLE001 - shown only; the cards stand without it
         _note_once("filing_item days", exc)
         return {}
-    return {t: found[cik] for t, cik in cik_of.items() if cik in found}
+    return {t: set(found[cik]) for t, cik in cik_of.items() if cik in found}
 
 
 def reports_already_filed(rows, today: date) -> dict[tuple[str, date], tuple[date, str, datetime | None]]:
@@ -388,7 +404,12 @@ def _filings_run_day() -> date | None:
 def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], report_day.Evidence]:
     """``{(cik, calendar day): what the store holds about it}`` of the calendar ``rows`` whose day has come, for
     ``report_day.decide`` (#2990). ``later`` holds the day and session a second calendar names, by the same key. A company one of
-    whose 8-Ks has no stored time is absent, and a failed read finds nobody: the calendar's day stands then."""
+    whose 8-Ks has no stored time is absent, and a failed read finds nobody: the calendar's day stands then.
+
+    A stored result more than ``OWN_REPORT_DAYS`` before the calendar's day is no sign of its report where no filing stands near it
+    (``results.mark_unfiled``, up to where the company's list is complete): its day can be a forecast that nothing corrected
+    (IPST, #3330), and a 10-Q of another quarter says nothing about it (CELU, SEGG). A nearer one is, because the
+    calendar speaks for it: a release can come without an 8-K for results, weeks before the 10-Q."""
     from .shown import OWN_REPORT_DAYS
     past = {(str(r["cik"]), day): r for r in rows if r.get("cik") and (day := _as_date(r["report_date"])) <= today}
     if not past:
@@ -411,8 +432,12 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
         listed = {str(c["cik"]): max(own_list, run or own_list)
                   for c in market_read.fundamental_companies({str(r["ticker"]) for r in past.values()})
                   if c.get("cik") and (own_list := _as_date(c.get("submissions_as_of")))}
-        reported = {cik: [_as_date(r["report_date"]) for r in own]
+        reported = {cik: [(_as_date(r["report_date"]), _as_date(r.get("period_end"))) for r in own]
                     for cik, own in _believable_results(ciks, first - timedelta(days=report_day.SAME_REPORT_DAYS)).items()}
+        filed = _filings_near_reports(reported.keys() & listed.keys(), first - timedelta(days=US_FILER_DAYS))
+        bare = {(cik, d) for cik, days in filed.items() for d, end in reported[cik] if stored_results.mark_unfiled(
+            [{"report_date": d}], {f for f, periods in days.items() if abs((f - d).days) > stored_results.FILING_DAYS or _of_period(periods, end)},
+            min(listed[cik], today))[0].get("unfiled")}
         out = {}
         for (cik, day), row in past.items():
             if None in accepted.get(cik, ()):
@@ -423,7 +448,9 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
                         else (day - period).days <= SAME_PERIOD_DAYS and (filing - day).days <= OWN_REPORT_DAYS)]
             times = sorted(a.replace(tzinfo=timezone.utc).astimezone(NY) for a in accepted.get(cik, ()))
             out[cik, day] = report_day.Evidence(tuple(a for a in times if a.date() <= today), tuple(own),
-                                                tuple(d for d in reported.get(cik, ()) if d <= today), listed.get(cik), later.get((cik, day)))
+                                                tuple(d for d, _ in reported.get(cik, ()) if d <= today and (
+                                                    (cik, d) not in bare or d >= day - timedelta(days=OWN_REPORT_DAYS))),
+                                                listed.get(cik), later.get((cik, day)))
     except Exception as exc:  # noqa: BLE001 - the calendar's own day stands then
         _note_once("the signs of a report", exc)
         return {}
@@ -491,9 +518,11 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
     listed = len(used)
     used = _with_periods(used, rows)
     used += _no_longer_listed(rows, used, today)
-    waiting = [r for r, _ in used]
+    keys = [(str(r.get("cik")), _as_date(r["report_date"])) for r, _ in used]
+    # Two rows of one company on one day share a key: the first one alone says which period is awaited, so never a row the calendar
+    # dropped of another share class (Gemini on #3307).
+    waiting = list(dict(zip(reversed(keys), (r for r, _ in reversed(used)))).values())
     filed = reports_already_filed(waiting, today)
-    keys = [(str(r.get("cik")), _as_date(r["report_date"])) for r in waiting]
     filed |= _awaited_results(waiting, filed, today, set(keys[listed:]) - set(keys[:listed]))      # another share class can still be listed
     results = results_before_filing(waiting, filed)
     seen = report_evidence(waiting, _second_calendar(rows, used, today), today)
