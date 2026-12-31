@@ -1,7 +1,8 @@
 """#3435: a foreign company's quarter comes on a 6-K, so a 6-K with tagged figures is asked for like a yearly report.
 
 The company is Toyota's fixture CIK with invented figures. Golar LNG's quarter to September 2026 (filed 19 November)
-stood in the SEC's answer for six weeks, and no rule asked for it.
+stood in the SEC's answer for six weeks, and no rule asked for it. Where the answer never gets a 6-K's figures (Shell's
+half year), they come from the file the SEC extracts from the filing (#3438).
 """
 from __future__ import annotations
 
@@ -15,16 +16,18 @@ from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.fundamentals import companyfacts, filings
 
 from . import fund_fixture as fx
-from .test_fund_own_xbrl import _flat
+from .test_fund_own_xbrl import _context, _fact, _flat, _instance
 
 CIK = "1094517"
 OLD, PRESS, QUARTER = (f"0001193125-26-{n}" for n in ("300001", "300002", "300003"))
 
 
-def _list(day: str, *rows: tuple[str, str, int], cik: str = CIK) -> None:
-    """The company's filing list as ``sec/filings`` keeps it: (accession, filing day, isXBRL) of its 6-Ks."""
+def _list(day: str, *rows: tuple[str, str, int], cik: str = CIK, ends: tuple[str, ...] = ()) -> None:
+    """The company's filing list as ``sec/filings`` keeps it: (accession, filing day, isXBRL) of its 6-Ks, and their
+    period ends, 30 June 2026 for each by default."""
+    ends = ends or ("2026-06-30",) * len(rows)
     raw = filings._subs_dir(cik) / f"{day}.json.gz"
-    body = fx.submissions(cik, [(accn, "6-K", filed, "2026-06-30", "x.htm", "") for accn, filed, _ in rows])
+    body = fx.submissions(cik, [(accn, "6-K", filed, end, "x.htm", "") for (accn, filed, _), end in zip(rows, ends)])
     body["filings"]["recent"]["isXBRL"] = [tagged for _, _, tagged in rows]
     base.write_raw_json(companyfacts.common.meta_path(raw), {"as_of": day, "fetched_at": 1.0, "run_id": "r"})
     base.write_raw_json(raw, body)
@@ -73,6 +76,39 @@ def test_a_damaged_list_or_a_facts_answer_that_is_gone_stops_no_other_company(ma
     filings._subs_raws("789019")[-1].write_bytes(b"cut")
     base.write_raw_json(companyfacts.cik_dir("46619") / "2026-10-08.absent.json", {})
     ctx = SimpleNamespace(notes=[])
-    found = companyfacts._quarter_reports(ctx, [CIK, "789019", "46619"], date(2026, 10, 22))
+    found = companyfacts._quarter_reports(
+        ctx, companyfacts._six_ks(ctx, [CIK, "789019", "46619"], date(2026, 10, 22)), date(2026, 10, 22))
     assert found == {CIK: {QUARTER}}
     assert ctx.notes == ["1 companies not looked at for a 6-K, unreadable files: 789019"]
+
+
+@pytest.mark.parametrize("focus", ["Q2", "FY", ""])
+def test_a_half_year_the_sec_never_loads_is_read_from_its_own_file_3438(market_roots, monkeypatch, http_mock, focus):
+    # AstraZeneca reports the half year and the second quarter, not the first one. argenx rounds last year's figures:
+    # the exact ones of the SEC's answer stay. "FY" on a half year (a filer's slip) makes no annual report of it.
+    monkeypatch.setattr(sec_edgar, "SEC_WWW_BASE", "https://sec.test")
+    monkeypatch.setattr(sec_edgar, "SEC_DATA_BASE", "https://data.sec.test")
+    monkeypatch.setattr(companyfacts.fx_rates, "held_rates", _flat)
+    fx.spine()
+    answer = fx.tm_facts()
+    answer["facts"]["ifrs-full"]["Revenue"]["units"]["JPY"][0]["val"] = 48_036_704_000_000
+    fx.sec_routes(http_mock, {"789019": fx.msft_facts(), "46619": fx.hei_facts(), CIK: answer})
+    fx.run(companyfacts.NAME, mode="backfill", to="2026-10-05")
+    # The other one is a press release whose cover page is tagged: its period ends on its filing day.
+    _list("2026-10-20", (OLD, "2025-11-14", 1), (PRESS, "2026-10-01", 1), ends=("2025-09-30", "2026-10-01"))
+    folder = f"{OLD.replace('-', '')}/"
+    http_mock.add(f"{folder}index.json", {"directory": {"item": [{"name": "x.htm"}, {"name": "x_htm.xml"}]}})
+    http_mock.add(f"{folder}x_htm.xml", _instance(
+        _context("half", "2025-04-01", "2025-09-30"), _context("quarter", "2025-07-01", "2025-09-30"),
+        f'<dei:DocumentFiscalPeriodFocus xmlns:dei="urn:dei" contextRef="half">{focus}</dei:DocumentFiscalPeriodFocus>',
+        _fact("Revenue", "26000000000000", "half"), _fact("Revenue", "14000000000000", "quarter"),
+        _fact("Revenue", "48037000000000", "b").replace('"-6"', '"-9"')).encode())
+    for day in ("2026-10-21", "2026-10-22"):
+        fx.run(companyfacts.NAME, day)
+    assert len(http_mock.calls("_htm.xml")) == len(http_mock.calls(f"{folder}index.json")) == 1
+    assert http_mock.calls(PRESS.replace("-", "")) == []
+    rows = fx.q("SELECT period_type, CAST(period_end AS VARCHAR), value, form FROM fundamental_fact "
+                "WHERE cik = ? AND field = 'revenue' ORDER BY period_end, period_type", CIK)
+    assert rows == [("annual", "2025-03-31", pytest.approx(480_367_040_000), "20-F"),
+                    ("quarterly", "2025-09-30", pytest.approx(140_000_000_000), "6-K"),
+                    ("ytd", "2025-09-30", pytest.approx(260_000_000_000), "6-K")]

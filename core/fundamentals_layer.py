@@ -226,9 +226,9 @@ def _add_ytd(quarterly: list[dict], annual_rows: list[dict], additive: set[str],
         for f, s in (rec.get("period_starts") or {}).items():
             if f not in additive:
                 continue
-            fy_start = _fy_start(quarterly, f, s, end, spans, year_ends)
-            own = _summed_ytd(quarterly, i, f, fy_start)
             r = filer.get((f, rec["period"]))
+            fy_start = _fy_start(quarterly, f, s, end, spans, year_ends, r and _day(r["period_start"]))
+            own = _summed_ytd(quarterly, i, f, fy_start)
             # Never over a UW preliminary quarter of the same year (the D1 rule of ``_summed_ytd``; Grok review).
             if own is None and r is not None and _day(r["period_start"]) == fy_start \
                     and not any(f in (q.get("preliminary") or []) for q in quarterly[:i + 1]
@@ -244,8 +244,11 @@ def _add_ytd(quarterly: list[dict], annual_rows: list[dict], additive: set[str],
             rec["ytd"] = ytd
 
 
-def _fy_start(quarterly: list[dict], f: str, s: str, end: date, spans: dict, year_ends: list) -> date | None:
-    """The first day of the fiscal year a quarter of ``f`` starting ``s`` and ending ``end`` belongs to, or None."""
+def _fy_start(quarterly: list[dict], f: str, s: str, end: date, spans: dict, year_ends: list,
+              filed: date | None = None) -> date | None:
+    """The first day of the fiscal year a quarter of ``f`` starting ``s`` and ending ``end`` belongs to, or None.
+    ``filed``: the first day of the filer's own year to date, for one that reports a half year and no first quarter
+    (AstraZeneca, #3438)."""
     fy_start = next((a for a, b in spans.get(f, ()) if a <= _day(s) and end <= b), None)
     if fy_start is not None:
         return fy_start
@@ -254,9 +257,9 @@ def _fy_start(quarterly: list[dict], f: str, s: str, end: date, spans: dict, yea
         return None
     last = prior[-1]
     # A quarter of a year no annual record covers yet starts the year 1-7 days after the newest year end.
-    return next((_day(q["period_starts"][f]) for q in quarterly
-                 if f in (q.get("period_starts") or {}) and last < _day(q["period"]) <= end
-                 and NEXT_START_DAYS[0] <= (_day(q["period_starts"][f]) - last).days <= NEXT_START_DAYS[1]), None)
+    starts = [_day(q["period_starts"][f]) for q in quarterly
+              if f in (q.get("period_starts") or {}) and last < _day(q["period"]) <= end] + ([filed] if filed else [])
+    return next((day for day in starts if NEXT_START_DAYS[0] <= (day - last).days <= NEXT_START_DAYS[1]), None)
 
 
 def _summed_ytd(quarterly: list[dict], i: int, f: str, fy_start: date | None) -> dict | None:
