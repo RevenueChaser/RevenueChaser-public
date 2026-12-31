@@ -44,7 +44,7 @@ import xml.etree.ElementTree as ET
 from datetime import date, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Callable, Mapping
+from typing import Callable, Collection
 
 from ....core.providers import sec_edgar
 from .. import base
@@ -337,7 +337,7 @@ def reports(cik: str) -> dict[str, Path]:
     return {accn: path for accn, (path, form) in _documents(cik).items() if form == FORM} | _instances(cik)
 
 
-def _wanted(cik: str, quarters: Mapping[str, date] = {}) -> dict[str, str]:
+def _wanted(cik: str, quarters: Collection[str] = ()) -> dict[str, str]:
     """``{accession: form}`` of the reports whose XBRL file the SEC extracted is to be read: each stored 40-F, and for a
     20-F the last typing found no figure in, that report or its newest amendment, the next where the last typing found
     none in the extracted file either (#3436). Of ``quarters``, its 6-Ks, those with a period's statements (#3438)."""
@@ -369,7 +369,7 @@ def _is_whole(content: bytes) -> bool:
 
 
 def read_instances(ctx: base.RunContext, cik: str, held: Callable[[], set[str]], as_of: date,
-                   quarters: Mapping[str, date] = {}) -> int:
+                   quarters: Collection[str] = ()) -> int:
     """Fetch the XBRL file of each report of ``cik`` that ``_wanted`` names and the SEC's answer lacks; how many were
     fetched. ``held`` gives the accessions the answer has, and is asked, once, only for a report whose file is not
     stored."""
@@ -403,7 +403,6 @@ def read_instances(ctx: base.RunContext, cik: str, held: Callable[[], set[str]],
             raise base.SourceError(f"SEC {url}: not a whole XBRL file")
         out = filings._exhibit_path(cik, accn, name)
         base.write_raw_json(common.meta_path(out), {"cik": cik, "accession": accn, "form": form, "exhibit": name,
-                                                    **({"filed": str(quarters[accn])} if accn in quarters else {}),
                                                     "as_of": as_of.isoformat(), "url": url, "fetched_at": time.time(),
                                                     "run_id": ctx.run_id})
         base.write_raw(out, r.content)
@@ -429,11 +428,12 @@ def merge(body: dict, cik: str, held: set[str]) -> dict:
     listed = filings.parse(cik, base.read_raw_json(lists[-1])) if lists else []
     filed = {f["accession"]: f["filing_date"] for f in listed}
     form = {f["accession"]: f["form"] for f in listed}
-    for accn in lacking.keys() - filed.keys():      # Royal Bank's list of the newest filings holds a single year
-        meta = common.meta_path(lacking[accn])
-        said = base.read_raw_json(meta) if meta.exists() else {}
-        if said.get("filed"):
-            filed[accn], form[accn] = date.fromisoformat(said["filed"]), said["form"]
+    for older in reversed(lists[:-1]):              # Royal Bank's list of the newest filings holds a single year
+        if lacking.keys() <= filed.keys():
+            break
+        for f in filings.parse(cik, base.read_raw_json(older)):
+            filed.setdefault(f["accession"], f["filing_date"])
+            form.setdefault(f["accession"], f["form"])
     for accn, path in sorted(lacking.items(), key=lambda r: (str(filed.get(r[0])), r[0])):
         if cik in LEFT_OUT:
             done["skipped"][accn] = LEFT_OUT[cik]

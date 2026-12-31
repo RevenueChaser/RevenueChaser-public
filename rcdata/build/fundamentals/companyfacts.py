@@ -283,7 +283,7 @@ class CompanyFacts:
         instances, unread, in_a_row = 0, [], 0
         for cik in companies:
             try:
-                fetched = own_xbrl.read_instances(ctx, cik, lambda: _held_by_facts(cik), as_of, six_ks.get(cik, {}))
+                fetched = own_xbrl.read_instances(ctx, cik, lambda: _held_by_facts(cik), as_of, six_ks.get(cik, ()))
             except base.CapReached:
                 raise
             except Exception as e:  # noqa: BLE001 - one report's file must not keep the facts read above untyped
