@@ -32,6 +32,8 @@ def test_a_larger_credit_line_stands_beside_a_small_note():
     # Friedman Industries: a note of 3.5 m answered for 105 m.
     owes = {"Assets": 425_539, "Liabilities": 245_457}
     assert _debt(**owes, LongTermNotesPayable=3_489, LongTermLineOfCredit=101_672) == 105_161
+    # Its year end of March 2025: a later report tags the note, not taken yet, as 0. The debt is not 0.
+    assert _debt(Assets=226_822, Liabilities=94_397, LongTermNotesPayable=0, LongTermLineOfCredit=47_728) == 47_728
     # A line near the note can be the same loan (Winmark), a smaller one is part of it, and one that brings the debt
     # above all the filer owes is the limit it may borrow.
     assert _debt(**owes, LongTermNotesPayable=100_000, LongTermLineOfCredit=101_672) == 100_000
