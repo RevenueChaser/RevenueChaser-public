@@ -83,7 +83,7 @@ def test_a_company_is_asked_again_after_a_week_and_only_what_is_new_is_written(y
 def test_a_refused_name_between_answers_is_parked_for_a_week_and_closes_when_it_answers(yahoo):
     yahoo["MSFT"] = "an empty answer"
     check = fx.run(up.NAME, "2026-10-28")
-    assert check["result"] != "failed" and "3 answered, 1 failed" in check["note"], check["note"]
+    assert check["result"] != "failed" and "3 answered (3 without an action), 1 failed" in check["note"], check["note"]
     assert _kinds() == {("fetch_failed", "MSFT")}
     yahoo.asked.clear()
     fx.run(up.NAME, "2026-10-29")
@@ -129,6 +129,16 @@ def test_the_first_too_many_requests_ends_the_run_and_the_name_is_asked_last_the
     yahoo.asked.clear()
     fx.run(up.NAME, "2026-10-29")
     assert yahoo.asked == ["ORCL", "TM", "MSFT"]
+
+
+def test_a_name_yahoo_always_refuses_does_not_keep_one_refused_once_from_its_answer(yahoo):
+    yahoo["HEI"] = yahoo["MSFT"] = "Too Many Requests. Rate limited. Try after a while."
+    fx.run(up.NAME, "2026-10-28")                                              # HEI ends it
+    fx.run(up.NAME, "2026-10-29")                                              # MSFT ends it
+    yahoo["MSFT"] = [FIRST]
+    for day in ("2026-10-30", "2026-10-31"):
+        fx.run(up.NAME, day)
+    assert set(up.newest()) == {"MSFT", "ORCL", "TM"}
 
 
 def test_a_run_refused_at_its_first_name_fails_after_one_request(yahoo):

@@ -267,14 +267,16 @@ NOT_COVERED = "No fundamentals data found"
 
 
 class _Said(logging.Handler):
-    """The ``yfinance`` logger's warnings and errors while the block runs, in ``messages``."""
+    """What this thread's reads said on the ``yfinance`` logger (warnings and errors) while the block runs."""
 
     def __init__(self):
         super().__init__(logging.WARNING)
         self.messages: list[str] = []
+        self._thread = threading.get_ident()
 
     def emit(self, record: logging.LogRecord) -> None:
-        self.messages.append(record.getMessage())
+        if record.thread == self._thread:               # another board's read may fail at the same moment
+            self.messages.append(record.getMessage())
 
     def __enter__(self) -> "_Said":
         logging.getLogger("yfinance").addHandler(self)
