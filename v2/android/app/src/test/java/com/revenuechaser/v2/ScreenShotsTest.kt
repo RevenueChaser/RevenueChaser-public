@@ -2265,7 +2265,6 @@ class ScreenShotsTest {
         capture()
     }
 
-    /** The app's own frame round the longest figures a real alert has: a far price, a five-letter ticker, a price in the hundred thousands. */
     /** The longest names with the state, count and buttons they have live; "Financials" read "F..." on the phone (31 Dec 2026). */
     @Test fun toolbarsKeepTheirNames() {
         val bars = listOf(
@@ -2282,6 +2281,7 @@ class ScreenShotsTest {
         capture()
     }
 
+    /** The app's own frame round the longest figures a real alert has: a far price, a five-letter ticker, a price in the hundred thousands. */
     @Test fun alertsLongFigures() {
         val armed = listOf(
             PriceAlert("l1", "NVDA", true, 9999.0, "test", true, null),
