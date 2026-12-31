@@ -897,7 +897,7 @@ class ScreenShotsTest {
     @Test fun newsEarningsCall() {
         newsShot(NewsPlace("heads"), NewsStock("AAAA", newsStored("AAAA"), newsCall("AAAA")))
         scrollTo("Earnings call 2026Q4")
-        compose.onNodeWithText("T3").performClick()
+        compose.onNodeWithText("T3").performScrollTo().performClick()
         compose.onNodeWithText("T3: margin in the mid twenties").assertExists()
         capture()
     }
