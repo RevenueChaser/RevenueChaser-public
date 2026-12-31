@@ -11,6 +11,7 @@ import pytest
 
 from revenuechaser.core.providers import sec_edgar
 from revenuechaser.rcdata import read
+from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.fundamentals import filings, sec_releases as rel
 
 from . import fund_fixture as fx
@@ -71,6 +72,19 @@ def test_a_company_that_left_has_its_releases_with_their_hour_in_new_york(sec):
     assert [(r["ticker"], r["accepted_ny"]) for r in ours] == [("MSFT", datetime(2025, 10, 29, 16, 5, 11))]   # summer time
     assert read.earnings_releases([]) == []
     assert not list(rel.raw_path("2026-10-28").parent.glob("*.part"))
+
+
+def test_a_killed_download_is_cleared_and_a_run_that_may_not_ask_is_not_a_try(sec, monkeypatch):
+    _bulk(sec, MEMBERS)
+    folder = rel.raw_path("x").parent
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / ".2026-10-01.zip.part").write_bytes(b"half")
+    with monkeypatch.context() as m:
+        m.setattr(base.RunContext, "check_cap", lambda self, provider: (_ for _ in ()).throw(base.CapReached("day cap reached")))
+        fx.run(rel.NAME, "2026-10-28")
+    assert sec.calls("submissions.zip") == [] and not list(folder.glob("*.asked"))
+    assert fx.run(rel.NAME, "2026-10-28")["result"] == "changed"
+    assert not list(folder.glob(".*.part"))
 
 
 def test_a_release_read_since_the_list_is_added_and_none_is_served_twice(sec):
