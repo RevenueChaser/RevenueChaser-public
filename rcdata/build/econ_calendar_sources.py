@@ -27,7 +27,6 @@ Raw: ``raw/public/economic_calendar/<YYYY-MM-DD>/<HHMMSS>.json.gz``. Parquet:
 from __future__ import annotations
 
 import html
-import json
 import os
 import re
 import time
@@ -157,13 +156,6 @@ def fed_rows(body) -> tuple[list[dict], int]:
     return out, unkeyed
 
 
-def _json(r) -> object:
-    try:
-        return json.loads(r.content.decode("utf-8-sig"))     # the Fed's file starts with a byte-order mark
-    except ValueError as e:
-        raise base.SourceError(f"{r.url}: not JSON ({e})") from e
-
-
 class PublicEconomicCalendar:
     name = NAME
     kind = "market"
@@ -179,8 +171,8 @@ class PublicEconomicCalendar:
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         url, params, headers = tradingview_request(as_of)
-        tv = _json(base.http_get(ctx, "tradingview", url, params=params, headers=headers))
-        fed = _json(base.http_get(ctx, "fed", f"{FED_BASE}/json/calendar.json"))
+        tv = base.json_body(base.http_get(ctx, "tradingview", url, params=params, headers=headers))
+        fed = base.json_body(base.http_get(ctx, "fed", f"{FED_BASE}/json/calendar.json"))
         empty = [src for src, (rows, _) in (("tradingview", tradingview_rows(tv)), ("fed", fed_rows(fed))) if not rows]
         if empty:
             # Both or nothing (the module's note): a day missing one source would retire its rows on the News board.

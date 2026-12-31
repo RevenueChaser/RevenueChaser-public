@@ -642,7 +642,8 @@ def datasets_detail(now: datetime | None = None, *, datasets: dict | None = None
                                                attended=row["attended"],
                                                starts_by_hand=bool(getattr(ds, "starts_by_hand", False)),
                                                timer=timer, now=now, mode=mode, hours=_fetch_hours(ds),
-                                               starts=getattr(ds, "due_from_ny", None), slot=slot),
+                                               starts=getattr(ds, "due_from_ny", None), slot=slot,
+                                               ended=due.SOURCE_ENDS.get(name)),
                 "limits": getattr(ds, "limits", None),
                 "last": ({k: last.get(k) for k in ("checked_on", "result", "rows", "added", "removed", "note")}
                          if last else None),

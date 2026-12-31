@@ -22,6 +22,7 @@ def _sec(ticker, name, cik=None, tier="A", security_type="common"):
 SPINE = aliases.spine_names([_sec("KR", "KROGER CO", cik="56873"),
                              _sec("MSFT", "MICROSOFT CORP", cik="789019"),
                              _sec("CVS", "CVS HEALTH Corp", cik="64803")])
+JAZZ = aliases.spine_names([_sec("JAZZ", "Jazz Pharmaceuticals plc", cik="1232524")])
 
 
 def test_a_subsidiary_name_resolves_to_its_listed_parent():
@@ -71,3 +72,15 @@ def test_a_parent_takes_every_one_of_its_subsidiary_names():
     # The shape the measurement found most often: one parent, several subsidiary and former names.
     assert {aliases.SUBSIDIARIES[k] for k in ("MERCKSHARPDOHME", "ACCELERONPHARMA", "PROMETHEUSBIOSCIENCES")} == {"MRK"}
     assert {aliases.SUBSIDIARIES[k] for k in ("SAFEWAY", "VONSCOMPANIES", "STARMARKETS")} == {"ACI"}
+
+
+def test_three_spellings_of_a_listed_customer_reach_it():
+    # #3198: "JNJ" at PTGX, "J&J" and "Jazz Pharmaceuticals Ireland Limited" at ZYME. The whole name must match:
+    # J&J Snack Foods is a company of its own.
+    for name, ticker in (("JNJ", "JNJ"), ("J&J", "JNJ"), ("Jazz Pharmaceuticals Ireland Limited", "JAZZ")):
+        assert aliases.resolve(name, SPINE) == {"name": name, "ticker": ticker}
+    assert aliases.resolve("J&J Snack Foods Corp", SPINE) is None
+    # Beside its parent the subsidiary is the same customer, so the board shows one row.
+    rows = [{"dst_name": n, "dst_ticker": aliases.resolve(n, JAZZ)["ticker"]}
+            for n in ("Jazz Pharmaceuticals, Inc.", "Jazz Pharmaceuticals Ireland Limited")]
+    assert len({aliases.counterparty(r) for r in rows}) == 1

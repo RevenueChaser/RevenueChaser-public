@@ -134,7 +134,7 @@ function FilerView({ d, mark, asof, nameOf, watch }: { d: Filer; mark: string; a
             rows={rows}
             first={{ key: 'value', direction: 'desc' }}
             watch={watch}
-            caption="Its largest named holdings in the newest settled quarter; shares against the quarter before (— where the name was not among that quarter's stored largest)."
+            caption="Its largest named holdings in the newest settled quarter; shares against the quarter before (— where the name was not among that quarter's stored largest). Dotted line: the build corrected the number; what was filed stands under it."
           />
         )}
       </Card>

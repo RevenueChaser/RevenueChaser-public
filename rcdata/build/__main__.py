@@ -77,7 +77,7 @@ import time
 from pathlib import Path
 
 from ...core import config, job_lock, rawstore
-from .. import ops, serving
+from .. import ops, serving, session_names
 from . import DATASETS, base, due
 
 POLL_S = 30.0
@@ -391,6 +391,7 @@ def _run_queue(dataset: str | None, once: bool, *, skip=(), only=None, by=None,
             line = _build_line(batch, rows, time.monotonic() - started)
             if line:
                 print(line, flush=True)
+                session_names.after_build(registry[batch[0]["dataset"]].kind)       # #3168: never raises
 
 
 def _queue_due(reasons: list[str], **step) -> tuple[set[str], int]:

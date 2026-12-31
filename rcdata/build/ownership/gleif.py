@@ -52,7 +52,6 @@ TABLE = "gleif_isin_lei"
 PROVIDER = "gleif"
 MAPPING_URL = "https://mapping.gleif.org/api/v2/isin-lei"
 GOLDEN_URL = "https://goldencopy.gleif.org/api/v2/golden-copies/publishes/latest"
-META_SUFFIX = ".meta.json"
 # The Level 1 columns kept, CSV header to our name.
 LEVEL1 = {"LEI": "lei", "Entity.LegalName": "legal_name", "Entity.EntityStatus": "entity_status",
           "Registration.RegistrationStatus": "registration_status", "Entity.LegalAddress.Country": "country",
@@ -76,8 +75,7 @@ def parquet_dir() -> Path:
     return base.parquet_root() / "gleif" / "lei"
 
 
-def _meta(raw: Path) -> Path:
-    return raw.with_name(raw.name + META_SUFFIX)
+_meta = base.meta_path
 
 
 def isin_url(answer: dict) -> tuple[str, str]:

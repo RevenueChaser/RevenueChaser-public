@@ -98,21 +98,22 @@ def rotation() -> dict[int, dict]:
 
 
 def pool(ctx: base.RunContext) -> list[Key]:
-    """The keys this run may use: set in the environment and, for a proxied key, its proxy up and its rest over."""
+    """The keys this run may use: set in the environment and, for a proxied key, its rest over and its proxy up."""
     out, resting = [], 0
     for counter, env, proxy in KEYS:
         value = (os.getenv(env) or "").strip()
         if not value:
             continue
-        if proxy is not None and not proxy_up(proxy):
-            ctx.notes.append(f"{counter}: its proxy {proxy} is down, the key is not used today")
-            continue
+        # Rest first: the rotation closes the proxy of a key that is done for the day, and that is no fault (#3368).
         if proxy is not None and not ready(counter):
             resting += 1
             continue
+        if proxy is not None and not proxy_up(proxy):
+            ctx.notes.append(f"{counter}: its proxy {proxy} is down, the key is not used today")
+            continue
         out.append(Key(counter, value, proxy))
     if resting:
-        ctx.notes.append(f"{resting} open key(s) not used: today's calls used up, or under 24 hours of rest")
+        ctx.notes.append(f"{resting} key(s) not used: today's calls used up, or under 24 hours of rest")
     return out
 
 
