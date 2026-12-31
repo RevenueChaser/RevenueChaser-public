@@ -240,18 +240,19 @@ def prepared(rows: list[tuple], minutes: int, *, ind: str = ALL, full: bool = Fa
 @pytest.mark.parametrize("minutes", ci.SIZES)
 @pytest.mark.parametrize("bars", [1, 2, 6, 40, 391, 1700])
 @pytest.mark.parametrize("lost", [0, 7])
-@pytest.mark.parametrize("ind", [ALL, "sma:7,bb:9:2.5,rsi:3,macd:3:5:2"])
-def test_a_prepared_chart_with_another_newest_bar_is_the_answer_of_all_bars(minutes, bars, lost, ind):
+def test_a_prepared_chart_with_another_newest_bar_is_the_answer_of_all_bars(minutes, bars, lost):
     """What the door sends within a minute is, letter for letter, what it would send if it calculated everything."""
     days = [at(2026, 12, d, 9, 30) for d in (15, 16, 17, 18, 21)]
     rows = [row for k, day in enumerate(days) for row in session(day, [c + k for c in WAVE])][lost:lost + bars]
-    chart = prepared(rows, minutes, ind=ind, full=True)
-    for ts, move in ((2.0, 0.0), (3.5, 4.25), (4.0, -60.0)):
-        t, o, h, l, c, _ = rows[-1]
-        newest = (t, o + move / 8, max(h, c + move), min(l, c + move), c + move, 0.0 if move else 250.0)
-        whole = ci.answer(doc([*rows[:-1], newest], ts), minutes, ci.parse(ind), full=True)
-        assert chart.text(list(newest), ts) == json.dumps(whole, separators=(",", ":"))
-    assert bool(chart.parts) == bool(whole["t"]) and {c.indicator.id for c in ci.parse(ALL)} == set(ci.INDICATORS)
+    for ind in (ALL, "sma:7,bb:9:2.5,rsi:3,macd:3:5:2"):
+        chart = prepared(rows, minutes, ind=ind, full=True)
+        for ts, move in ((2.0, 0.0), (3.5, 4.25), (4.0, -60.0)):
+            t, o, h, l, c, _ = rows[-1]
+            newest = (t, o + move / 8, max(h, c + move), min(l, c + move), c + move, 0.0 if move else 250.0)
+            whole = ci.answer(doc([*rows[:-1], newest], ts), minutes, ci.parse(ind), full=True)
+            assert chart.text(list(newest), ts) == json.dumps(whole, separators=(",", ":"))
+        assert bool(chart.parts) == bool(whole["t"])
+    assert {c.indicator.id for c in ci.parse(ALL)} == set(ci.INDICATORS)
 
 
 def test_daily_candles_are_taken_as_they_are_and_keep_the_place_of_what_starts_again_each_day():
