@@ -247,8 +247,11 @@ _MOVED_TO = re.compile(rf"\b(?:(?P<up>{_UP})|(?P<down>{_DOWN}))\s+to\s+{_ABOUT}[
 _MOVED_OR = re.compile(rf"\b(?:(?P<up>{_UP})|(?P<down>{_DOWN}))\s+(?:of\s+|by\s+)?{_ABOUT}[\d.,]*\d\s*(?:thousand|million|billion)?,?"
                        rf"\s*or\s+{_ABOUT}$", re.I)
 #: "Grew 5% sequentially and 12% year over year": one move's word for two figures, with no other such word between.
-_MOVED_AND = re.compile(rf"\b(?:(?P<up>{_UP})|(?P<down>{_DOWN}))\s+(?:(?:by|of)\s+)?{_ABOUT}\d[\d.,]*\s*(?:%|percent)?"
+_MOVED_AND = re.compile(rf"\b(?:(?P<up>{_UP})|(?P<down>{_DOWN}))\s+(?:by\s+)?{_ABOUT}\d[\d.,]*\s*(?:%|percent)?"
                         rf"(?:(?!\b(?:{_UP}|{_DOWN})\b)[^\d;.]){{1,40}}?\band\s+{_ABOUT}$", re.I)
+#: "An increase of 18% and 22%, respectively": the word before the first of two.
+_MOVED_BOTH = re.compile(rf"\b(?:(?P<up>{_UP})|(?P<down>{_DOWN}))\s+of\s+{_ABOUT}\d[\d.,]*\s*(?:%|percent)?\s+and\s+{_ABOUT}$", re.I)
+_RESPECTIVELY = re.compile(r"\s*(?:%|percent)?,?\s*respectively\b", re.I)
 #: The word right behind the figure: "12% above last year's weak quarter", "an 8% decrease".
 _SIDE_AFTER = re.compile(
     r"[-\s]*(?:%|percent(?:age points?)?|basis[- ]points?|bps?|points|cents|thousand|million|billion)?"
@@ -259,6 +262,11 @@ _SIDE_AFTER = re.compile(
 _HIGHER_BY = re.compile(rf"\b(?:(?P<up>higher|better)|(?P<down>lower|worse))(?P<than> than [^\d;.]{{1,60}}?)? by\s*{_ABOUT}$", re.I)
 #: "Growth accelerating to 30%", "gross margin of 29.9%, +80 bps": a rate of growth, and a plus sign.
 _GROWTH_AT = re.compile(rf"(?P<up>\bgrowth (?:accelerat|slow|moderat|decelerat)\w* to\s*{_ABOUT}|(?<![\w%)])\+\s?[$€£]?)$|(?P<down>(?!))", re.I)
+#: What a figure is held against that is no year: "+3% vs guidance".
+_AGAINST_A_PLAN = re.compile(r"\s*(?:%|percent|basis points|bps?|points|thousand|million|billion)?\s*(?:higher |lower |better |worse )?(?:than|vs\.?|versus|above|below|ahead of|against|compared (?:to|with)) "
+                             r"(?:[\w'’-]+ ){0,4}?(?:guidance|outlook|plan|budget|consensus|expect\w*|estimates?|forecasts?|targets?)\b", re.I)
+#: A number that is better when it is lower: "improved by 20 basis points" is a fall.
+_LOWER_IS_BETTER = re.compile(r"\b(?:costs?|expens\w*|loss(?:es)?|charge-?offs?|ratios?|delinquenc\w*|churn|debt|tax|days|dso|inventor\w*)\b", re.I)
 #: A profit's name: its figure in brackets is a loss, which a cost's or a payment's is not. A name that says "loss" has the side in it, and a tax is a cost.
 _PROFIT = re.compile(r"\b(?:income|earnings|profit|eps|ebitda|ebit|ffo|cash flows?|margins?)\b", re.I)
 _NO_PROFIT = re.compile(r"\bloss|(?<!before )\bincome tax|\btax(?:es)? (?:expense|provision|benefit|rate)|\bexpense|\bcosts?\b", re.I)
@@ -292,7 +300,7 @@ _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct",
 Call = tuple[int, int, date | None]
 _NTH = {"first": 1, "second": 2, "third": 3, "fourth": 4}
 #: A change against the quarter before, or against the last balance sheet.
-_SEQUENTIAL = re.compile(r"\bsequential|quarter[- ](?:over|on)[- ]quarter|\bq/?o/?q\b|\bq/q\b|(?:prior|previous|last|preceding) quarter|"
+_SEQUENTIAL = re.compile(r"\bsequential|\blinked[- ]quarter|\bannuali[sz]ed\b|quarter[- ](?:over|on)[- ]quarter|\bq/?o/?q\b|\bq/q\b|(?:prior|previous|last|preceding) quarter|"
                          r"\bfrom (?:january|february|march|april|may|june|july|august|september|october|november|december)\b(?! 20)", re.I)
 #: The last balance sheet of the year before: last year's own quarter only in a fourth quarter.
 _YEAR_END = re.compile(r"\byear[- ]end\b|\b(?:end|close) of (?:the )?(?:last|prior|previous) (?:fiscal )?year\b(?!(?:['’]s)?[- ](?:\w+ )?"
@@ -404,11 +412,14 @@ _PLAIN_WORDS = frozenset(("total", "adjusted", "quarterly", "quarter", "gaap", "
                           "third", "second", "first", "fourth", "diluted", "organic"))
 #: What stands between last year's figure and its period: "$(1.51 per share) reported in the prior year quarter".
 _AFTER_PRIOR = re.compile(r"^[\s)%]*(?:(?:thousand|million|billion|percent|basis points|bps?|cents|(?:per|a) (?:diluted )?share)[\s),]*)*(?:\s*,(?= (?:in|for|during) ))?\s*"
-                          r"(?:of (?:[a-z-]+ ){1,4}(?=for ))?"
                           r"(?:(?:reported|recorded|earned|achieved|generated)\s+)?(?:(?:in|for|during|of)\s+)?", re.I)
+_OF_WHAT = re.compile(r"\s*(?:thousand|million|billion)?\s+of ((?:[a-z-]+ ){1,4})(?=for )", re.I)
 #: A period of last year named before its figure ("compared with third-quarter 2025 profit per share of $4.88"), and what opens its part of the sentence.
 _THEN = re.compile(r"\b(?:(?:first|second|third|fourth)[- ](?:fiscal )?quarter|q[1-4]),? ?(?:of )?(?:the )?(?:fiscal (?:year )?|fy)?(?:20[1-3]\d|last year|(?:prior|previous) year)\b|"
                    r"\b(?:the )?(?:same (?:quarter|period)|(?:year-ago|prior[- ]year) (?:quarter|period))\b", re.I)
+#: Words that say on which basis a number stands, and those that may stand between a period and its figure beside the number's own.
+_BASIS = re.compile(r"\b(?:non-gaap|adjusted|core|operating|underlying|normali[sz]ed|pro forma)\b", re.I)
+_LINKS = frozenset("a an the of was were or for in at per share diluted basic net thousand million billion".split())
 _THEN_OPENS = re.compile(r"\b(?:compared (?:to|with)|versus|vs\.?|, and)\s", re.I)
 #: Words right before a figure that say something moved from it.
 _FROM = re.compile(r"\b(?:from|versus|vs\.?|compared (?:to|with))\s+(?:a |an )?(?:loss of |income of )?[^\w\s]*\s*$", re.I)
@@ -422,7 +433,7 @@ _COLUMN_WORD = re.compile(r"\b(?:[qy]/[qy]|yoy|qoq|change|chg)\b", re.I)
 #: A change in points behind a figure of a table's row: "(10.4) pts.".
 _POINTS = re.compile(r"\s*\)?\s*(?:pts?\b|bps?\b|points?\b|basis\b)", re.I)
 #: What may stand between two columns' heads; other words are a title's or a sentence's ("Q3 2026 Financial Summary").
-_BETWEEN_HEADS = re.compile(r"\b(?:[qy]/[qy]|yoy|qoq|change|chg|(?:three|six|nine|twelve) months|months|quarters?|years?|ytd|ended|ending|fiscal|fy|first|second|third|fourth|full|as of|actual|"
+_BETWEEN_HEADS = re.compile(r"\b(?:[qy]/[qy]|yoy|qoq|change|chg|(?:three|six|nine|twelve) months|months|quarters?|years?|ytd|ltm|ttm|ended|ending|fiscal|fy|first|second|third|fourth|full|as of|actual|"
                             r"reported|restated|adjusted|unaudited|audited|(?:non-)?gaap|vs|versus|percent|favorable|unfavorable|increase|decrease|inc|dec|variance|revenues?|sales|of|ago|prior|current|b|w|f|u|"
                             rf"(?:{'|'.join(_MONTHS)})[a-z]*)\b", re.I)
 #: A date in figures over a column: "9/30/2026".
@@ -437,6 +448,8 @@ _FOOTNOTE = re.compile(r"[a-z]\)? ?\($", re.I)
 _MONTH = re.compile(rf"\b({'|'.join(_MONTHS)})[a-z]*\.? \d")
 _DAY_BEFORE = re.compile(rf"{_MONTH.pattern}$")
 _MONTH_DAY = re.compile(rf"\b(?:{'|'.join(_MONTHS)})[a-z]*\.? \d\d?\b,?", re.I)
+#: "Sep-26 Jun-26", "As of June 30": heads that name no year of four digits.
+_MONTH_HEAD = re.compile(rf"\b(?:{'|'.join(_MONTHS)})[a-z]*[-'’ ]{{1,2}}\d\d\b(?!,? 20)", re.I)
 #: The next figure of a quote, a year or a quarter's number aside.
 _NEXT_FIGURE = re.compile(r"(?<![\dq.,])(?!20[1-3]\d\b)\d", re.I)
 #: Words of an expectation, and of a result: the one nearest before a figure, in its own clause, says which it is.
@@ -963,10 +976,12 @@ def _as_written(field: str, item: dict, src: dict[str, tuple[str, str]]) -> dict
             up = {k: None if item[k] is None else round(item[k] * 1000, 3) for k in ("value", "value_high", "prior")}
             return {**item, **up, "unit": re.sub(word, smaller[word], unit, flags=re.I)}
         # "$345.4 million" of a table in thousands that writes 345,356, the one figure it can be.
-        near = {n for n in numbers_in(quote) if n >= 1000 and round(n / 1000, _digits(item["value"])) == abs(item["value"])} if word and _digits(item["value"]) else set()
-        if len(near) == 1 and item["change"] is None and item["value_high"] is None:
-            then = next((n for n in numbers_in(quote) if item["prior"] is not None and round(n / 1000, _digits(item["prior"])) == abs(item["prior"])), None)
-            return {**item, "value": math.copysign(near.pop(), item["value"]), "prior": None if then is None else math.copysign(then, item["prior"]),
+        def thousands(v: float | None) -> set[float]:
+            told = {float(m[0].replace(",", "")) for m in _NUMBER.finditer(quote) if re.search(r"[$€£]\s*\(?$", quote[:m.start()]) and not _scale(quote[m.end():])}
+            return {n for n in told if v is not None and round(n / 1000, _digits(v)) == abs(v)}
+        near, then = thousands(item["value"]) if word and _digits(item["value"]) else set(), thousands(item["prior"])
+        if len(near) == 1 and min(near) >= 1000 and item["change"] is None and item["value_high"] is None:
+            return {**item, "value": math.copysign(near.pop(), item["value"]), "prior": math.copysign(then.pop(), item["prior"]) if len(then) == 1 else None,
                     "unit": re.sub(word, smaller[word], unit, flags=re.I)}
         # "$6.7 billion" given as 6,700,000,000 with a bare unit.
         whole = next((w for w, n in _SCALES.items() if len(w) > 1 and abs(item["value"]) >= n and _unit_scale(unit) is None and _MONEY.match(unit)
@@ -1070,7 +1085,7 @@ def _guide_ends(item: dict, src: dict[str, tuple[str, str]]) -> dict:
     elif low is not None and low == high and not item["spread"] and not _DENIED.search(quote):
         side = one_end(low, quote, item["unit"]) if _OPENS.search(quote) and len(_written(low, quote, item["unit"])) == 1 else ""
         out["low"], out["high"] = (None if side == "up to" else low), (None if side == "at least" else high)
-    near = _NEAR_A_PERCENT.search(quote) if low is not None and low == high and "%" in item["unit"] else None
+    near = _NEAR_A_PERCENT.search(quote) if low is not None and low == high and not item["spread"] and "%" in item["unit"] else None
     if near and float(near[1]) == abs(low) and len(_written(low, quote, item["unit"])) == 1:
         out["low"], out["high"], low, high = None, None, None, None         # "mid-7%" is not 7%
         out["words"] = out["words"] if quoted(near[0], out["words"]) else near[0]
@@ -1288,7 +1303,7 @@ def _change_sign(size: float, quote: str, percent: bool) -> str:
     at = _figure(size, quote, percent)
     before = quote[:at.start()] if at else ""
     m = at and (_SIDE_AFTER.match(quote, at.end()) or _MOVED_TO.search(before) or _MOVED_OR.search(before)
-                or _MOVED_AND.search(before) or _HIGHER_BY.search(before) or _GROWTH_AT.search(before))
+                or _MOVED_AND.search(before) or _RESPECTIVELY.match(quote, at.end()) and _MOVED_BOTH.search(before) or _HIGHER_BY.search(before) or _GROWTH_AT.search(before))
     return "" if not m else "+" if m["up"] else "−"
 
 
@@ -1358,24 +1373,29 @@ def _vs_last_year(size: float, quote: str, percent: bool, call: Call | None, hea
     """Whether ``quote`` compares the change ``size`` with last year. Beside a change against another quarter, only the
     words between this figure and the next one count; a quote that names no comparison takes its list's ``heading``.
     ``call``: the call's own year, quarter and its last day."""
+    at = _figure(size, quote, percent)
+    before, rest = (quote[:at.start()], quote[at.end():]) if at else (quote, "")
+    if at and _AGAINST_A_PLAN.match(rest):
+        return False
+    if (by := _HIGHER_BY.search(before)) and by["than"]:                     # "better than our guidance by 350 basis points"
+        return _compared(by["than"], call) == (True, False)
+    if (rate := _GROWTH_AT.search(before)) and rate[0][0] != "+":           # "growth accelerating to 30% (31% in constant currency) year-over-year"
+        return _compared(_to_next_figure(re.sub(r"\([^)]*\)", "", rest)), call) == (True, False)
     last_year, other = _compared(quote, call)
     if heading and not last_year and not other:
         last_year, other = _compared(heading, call)
         return last_year and not other
-    at = _figure(size, quote, percent) if other else None
     if other and at is None:
         return False
-    if at:
+    if other:
         # Its own words: "38.4% from $202.7 million in the third quarter of fiscal 2025" names the period behind last year's figure.
-        rest = quote[at.end():]
         against = _RIGHT_AGAINST.match(rest)
         if against and (then := _NUMBER.match(rest, against.end())) and not _COLUMN.fullmatch(then[0]):
             rest = f"compared to {_AFTER_PRIOR.sub('', rest[then.end():])}"
         last_year, other = _compared(_to_next_figure(_short_quarters(rest)), call)
-        if not last_year and not other:
-            than = _HIGHER_BY.search(quote[:at.start()])
-            start = max((m.end() for m in _SENTENCE.finditer(quote, 0, at.start())), default=0)
-            last_year, other = _compared(than["than"] if than and than["than"] else quote[start:at.end()], call)
+        if not last_year and not other:                                     # the words of its own sentence since the figure before
+            since = max([0, *(m.end() for m in _SENTENCE.finditer(before)), *(m.end() for m in _NUMBER.finditer(before))])
+            last_year, other = _compared(before[since:], call)
     return last_year and not other
 
 
@@ -1398,11 +1418,15 @@ def _last_years(name: str, value: float | None, prior: float, unit: str, quote: 
         # both figures in the same brackets, the first one no loss: a remark on each ("$104 million ($0.52)"), see _losses
         between.rstrip(" $€£").endswith("(") and quote[at.end():].lstrip().startswith(")")
         and (lost or not quote[:figure.start()].rstrip(" $€£").endswith("("))) or prior < 0
-    if lost and not then_lost and value >= 0 and (")" in between or re.search(r"income|profit|earnings", between, re.I)):
+    profit_then = value < 0 and (not re.search(r"[a-z]", between, re.I) or re.search(r"income|profit|earnings", between, re.I)
+                                 or "loss" not in f"{name} {quote[:figure.start()]}".lower())
+    if lost and not then_lost and not profit_then and (")" in between or re.search(r"income|profit|earnings", between, re.I)):
         return None                                                         # a loss beside last year's profit
     if then_lost and not lost:
         prior = -abs(prior)
     rest = _PER_SHARE.sub(" ", _short_quarters(re.sub(r" ?\(\d\)", "", quote[at.end():])), count=1)
+    if (of := _OF_WHAT.match(rest)) and all(w in f"{name} {quote[:figure.start()]}".lower() for w in of[1].lower().split()):
+        rest = rest[of.end():]                                              # "$3.89 billion of operating income for the third quarter"
     last_year, other = _compared(f"compared to {_AFTER_PRIOR.sub('', _to_next_figure(rest))}", call)
     if last_year or other or named:
         return prior if not other else None
@@ -1438,17 +1462,22 @@ def _told_shorter(value: float, text: str, unit: str) -> float | None:
 def _names_then(name: str, before: str, between: str, call: Call | None) -> bool:
     """Whether the words between a figure and last year's name the period before the figure they give ("$7.13, compared with
     third-quarter 2025 profit per share of $4.88"): the same period of last year alone, and the same number on the same basis."""
-    opens = list(_THEN_OPENS.finditer(between))
-    if not opens or not re.search(r"compared|versus|vs", between, re.I):
+    against = re.search(r"\b(?:compared (?:to|with)|versus|vs\.?)\s", between, re.I)
+    if not against or re.search(r"\d", re.sub(r"^[^\d;]*?\bor [$€£]\s?\d[\d.,]*\d", "", between[:against.start()])):
+        return False                                                        # another number stands before the comparison
+    part = between[list(_THEN_OPENS.finditer(between))[-1].end():]
+    periods = list(_THEN.finditer(part))
+    if len(periods) != 1 or _compared(f"compared to {periods[0][0]}", call) != (True, False):
         return False
-    part = between[opens[-1].start():]
-    periods = _THEN.findall(part)
-    if len(periods) != 1 or _compared(f"compared to {periods[0]}", call) != (True, False):
+    ours, period = f"{name} {before}".lower(), periods[0]
+    then, now = (re.findall(r"\b20[1-3]\d\b", x) for x in (period[0], before))
+    if then and now and int(then[0]) != max(map(int, now)) - 1:
         return False
-    years = set(re.findall(r"\b20[1-3]\d\b", periods[0]))
-    ours = f"{name} {before}".lower()
-    return (not years & set(re.findall(r"\b20[1-3]\d\b", before)) and bool(_ADJUSTED.search(part)) == bool(_ADJUSTED.search(ours))
-            and all(w.lower().rstrip("s") in ours for w in _METRIC.findall(part)))
+    # Between the period and the figure: the number's own words, and the same number told in money first ("$1.7 billion, or").
+    behind = re.sub(r"[$€£]?\s?\d[\d.,]*\d\s*(?:thousand|million|billion)?,? or\b", " ", part[period.end():], count=1)
+    words = re.findall(r"[a-z][a-z'’-]*", f"{part[:period.start()]} {behind}".lower())
+    return (not re.search(r"\d", behind) and all(w in _LINKS or w in ours for w in words)
+            and {w.lower() for w in _BASIS.findall(part)} == {w.lower() for w in _BASIS.findall(ours)})
 
 
 def _columns(above: str) -> list[tuple[str, int]]:
@@ -1467,6 +1496,9 @@ def _columns(above: str) -> list[tuple[str, int]]:
     run = next((r for r in reversed(runs) if len(r) > 1), None)
     if run is None:
         return []
+    later = [m.span() for m in _MONTH_HEAD.finditer(above, run[-1].end())], [m.span() for one in runs[runs.index(run) + 1:] for m in one]
+    if any(b[0] - a[1] <= 30 for spans in later for a, b in zip(spans, spans[1:])):
+        return []                                                           # another table's heads stand below them, in a form not read here
     days = [_column_day(above[max(0, m.start() - 20):m.end()]) for m in run]
     if all(days):
         return [(str(d.month), d.year) for d in days]
@@ -1570,7 +1602,7 @@ def _mark_number(it: dict, call: Call | None, src: dict[str, tuple[str, str]]) -
         percent = "%" in it["change_unit"] or "percent" in it["change_unit"].lower()
         worked = _works_out(it, percent)
         sign = _change_sign(size, quote, percent)
-        if "loss" in f"{it['name']} {quote}".lower() and re.search(r"improv|better|worse", quote, re.I):
+        if ("loss" in f"{it['name']} {quote}".lower() or _LOWER_IS_BETTER.search(it["name"])) and re.search(r"improv|better|worse", quote, re.I):
             sign = ""                                                       # "net loss improved 8%": up or down?
         if sign and not _vs_last_year(size, _A_SHARE.sub("", quote), percent, call, _list_heading(it["source"], src)):
             bare = (percent and not re.search(r"\b(?:from|versus|vs|compared)\b", quote, re.I)

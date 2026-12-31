@@ -75,6 +75,47 @@ def test_a_change_stays_where_the_sentence_measures_it_from_last_year(quote, cha
     assert got is not None and got["change"] == stored
 
 
+@pytest.mark.parametrize(("quote", "item"), [
+    # a comparison with a plan, or a number that is better when lower
+    ("Gross margin was 40%, better than our guidance by 350 basis points and up from the prior year.", {"unit": "%", "change": 350, "change_unit": "bp"}),
+    ("Revenue of $40 million increased 9% year over year and was higher than consensus by 2%.", {"change": 2}),
+    ("Revenue was $40 million, +3% vs guidance and +8% Y/Y", {"change": 3}),
+    ("The combined ratio was 40%, better than the same quarter a year ago by 350 basis points.", {"name": "combined ratio", "unit": "%", "change": -350, "change_unit": "bp"}),
+    ("Combined ratio of 40% was a 20-basis-point improvement from the year-ago quarter", {"name": "combined ratio", "unit": "%", "change": -20, "change_unit": "bp"}),
+    # another period's or another number's figure behind last year's name
+    ("Revenue was $40 million, compared with third-quarter 2025 revenue of $30 million and second-quarter revenue of $38 million.", {"prior": 38}),
+    ("Revenue was $40 million, compared with third-quarter 2025 revenue of $30 million and consensus of $38 million.", {"prior": 38}),
+    ("Revenue was $40 million, and $120 million year to date, versus same period last year revenue of $95 million.", {"prior": 95}),
+    ("Revenue was $40 million and cloud revenue was $5 million, compared with third-quarter 2025 cloud revenue of $4 million.", {"prior": 4}),
+    ("Revenue was $40 million, compared with third-quarter 2025 net sales of $36 million, excluding $2 million from divested businesses.", {"prior": 2}),
+    ("Revenue was $40 million, compared with the same quarter last year, which included $3 million of divested sales.", {"prior": 3}),
+    ("Third-quarter 2026 revenue was $40 million, compared with third-quarter 2024 revenue of $38 million.", {"prior": 38}),
+    ("Core earnings were $40 million, compared with third-quarter 2025 earnings of $38 million.", {"name": "core earnings", "prior": 38}),
+    ("Total revenue was $40 million, compared to $38 million of subscription revenue for the third quarter of 2025.", {"name": "total revenue", "prior": 38}),
+    ("Net loss was $(40) million, compared to $4.1 million in the third quarter of 2025.", {"name": "net loss", "value": -40, "prior": 4.1}),
+    # a change of something else, or against something else
+    ("Average deposits of $40 million rose 4% from a year ago and 1% linked quarter, while fees fell 3% sequentially.", {"change": 1}),
+    ("Revenue was $40 million. Loan growth accelerated to 6% annualized, and deposits were up 3% year over year.", {"change": 6}),
+    ("Revenue was $40 million, up 8% from last year, with growth slowing to 2% in September.", {"change": 2}),
+    ("Revenue was $40 million, an increase of 8% year over year and 5% operating margin.", {"change": 5}),
+    ("Revenue was $40 million. Year-over-year revenue was up 24%, a 7% increase since June, and up 3% sequentially.", {"change": 7}),
+])
+def test_what_is_not_last_years_stays_off(quote, item):
+    got = number(quote, **{"value": 40, **item})
+    assert got is not None and (got["prior"], got["change"]) == (None, None)
+
+
+@pytest.mark.parametrize(("release", "source"), [
+    ("Summary Q3-2026 Q3-2025 Revenue 50 45 Balance sheet LTM Q3-2026 LTM Q2-2026 Deposits 40 38", "R1"),
+    ("Summary Q3-2026 Q3-2025 Revenue 50 45 Balance sheet Sep-26 Jun-26 Deposits 40 38", "R1"),
+    ("Summary Q3-2026 Q3-2025 Revenue 50 45 Balance As of September 30 As of June 30 Deposits 40 38", "R1"),
+    ("2026 2025\n\nRevenue 50 45\n\nLTM 3Q'26 LTM 2Q'26\n\nDeposits 40 38", "R4"),
+])
+def test_a_table_does_not_take_the_heads_of_the_one_above(release, source):
+    got = number("Deposits 40 38", release=release, source=source, name="deposits", value=40, prior=38)
+    assert got is not None and got["prior"] is None
+
+
 def test_a_plus_sign_takes_the_comparison_of_the_lists_note():
     release = "(All comparisons against the third quarter of fiscal 2025 unless otherwise noted)\n\n• Achieved Gross Margin (GM) of 29.9%, +80 bps"
     got = number("Achieved Gross Margin (GM) of 29.9%, +80 bps", release=release, source="R2", name="Gross Margin", unit="%", value=29.9, change=80, change_unit="bp")
@@ -131,6 +172,7 @@ def test_a_bullets_lines_are_one_text():
     ("We delivered a record $6.7 billion in adjusted funds from operations.", "USD", 6_700_000_000, (6.7, "USD billion")),
     ("Adjusted EBITDA $ 345,356 $ 181,811", "USD million", 345.4, (345356, "USD thousand")),
     ("Adjusted EBITDA $ 345,356 $ 345,411", "USD million", 345.4, None),                              # which of the two?
+    ("We ended 2026 with 1,235 stores and record revenue.", "USD million", 1.2, None),
 ])
 def test_a_value_in_another_scale_is_put_back_as_written(quote, unit, value, stored):
     got = number(quote, name="adjusted figure", unit=unit, value=value)
