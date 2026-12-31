@@ -819,10 +819,10 @@ def _moved(ticker: str, raw: list, quarters: list, factors: dict) -> dict[str, t
     return {q: (v[0], v[1]) for q, v in out.items()}
 
 
-#: Why a quarter shows no change (#2664): the ticker's share entered the SEC's list of reportable shares then, or came
-#: back to it (#2849).
-REPORTABLE_NOTE = ("the share, or its new CUSIP, became reportable on Form 13F in {}, or reportable again: most "
-                   "holders did not report it the quarter before, so no trade is known")
+#: Why a quarter shows no change (#2664): the ticker's share entered the SEC's list of reportable shares then, came back
+#: to it or left it (#2849).
+REPORTABLE_NOTE = ("the share, or its new CUSIP, became reportable on Form 13F in {}, reportable again, or no longer "
+                   "reportable: most holders reported it in only one of the two quarters, so no trade is known")
 
 
 def _reportable(raw: list) -> set[str]:
@@ -913,7 +913,7 @@ def chart_series(ticker: str, periods: dict, enrichment: dict = None) -> dict:
             "labels": [_qlabel(q) + (ARRIVING_MARK if q in still_arriving else "") for q in qs],
             "shares": [_on_todays_basis(periods[q].get("shares") or 0, factors.get(q)) for q in qs],
             "price": [px.get(q) for q in qs],
-            "value": [periods[q].get("value") or 0 for q in qs],
+            "value": [periods[q].get("value") for q in qs],     # None is a gap: unknown is not no dollars (#3149)
             "holders": [periods[q].get("holders") or 0 for q in qs]}
 
 
