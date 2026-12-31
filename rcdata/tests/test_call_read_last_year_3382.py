@@ -177,6 +177,62 @@ def test_a_figure_beside_the_numbers_own_is_not_taken(quote, item, stored):
     assert got is not None and got["prior" if "prior" in item else "change"] == stored
 
 
+SPLIT_ROW = "Revenue $100 $95 $90 $290 $250"
+DAYS = "Sep 30, 2026 Jun 30, 2026 Sep 30, 2025"
+
+
+@pytest.mark.parametrize("heads", [
+    f"Three Months Ended {DAYS} Year-to-Date Sep 30, 2026 Sep 30, 2025", f"For the Three Months Ended {DAYS} For the Nine Months Ended Sep 30, 2026 Sep 30, 2025",
+    f"3 Months Ended {DAYS} 9 Months Ended Sep 30, 2026 Sep 30, 2025", f"13 Weeks Ended {DAYS} 39 Weeks Ended Sep 30, 2026 Sep 30, 2025",
+    "3Q26 2Q26 3Q25 Year-to-date 2026 2025",
+])
+def test_a_word_between_two_spans_keeps_the_heads_together(heads):
+    stored = [number(SPLIT_ROW, release=f"{heads}\n\n{SPLIT_ROW}", source="R2", value=100, prior=prior)["prior"] for prior in (95, 90)]
+    assert stored == [None, 90]
+
+
+@pytest.mark.parametrize(("heads", "row", "item"), [
+    ("($ in millions) At September 30,\n\n2026 At December 31,\n\n2025", "Cash $ 9,233 $ 13,587", {"name": "cash", "value": 9233, "prior": 13587}),
+    ("Three months ended September 30, 2026\n\nReported Adjusted", "Operating margin 19.9 % 20.2 %", {"name": "operating margin", "unit": "%", "value": 19.9, "prior": 20.2}),
+    ("Segments", "Net sales $ 449.0 $ 397.1 $ 103.8 $ 949.9", {"name": "net sales", "value": 449, "prior": 397.1}),
+    ("4Q26 guidance", "Adjusted EBITDA $1,995 $2,025", {"name": "adjusted EBITDA", "value": 1995, "prior": 2025}),
+])
+def test_a_table_of_one_period_takes_no_years_from_the_one_above(heads, row, item):
+    release = f"2026 2025\n\nRevenue 5 4\n\n{heads}\n\n{row}"
+    got = number(row, release=release, source=f"R{len(release.split(chr(10) * 2))}", **item)
+    assert got is not None and got["prior"] is None
+
+
+def test_a_rows_change_columns_are_counted():
+    for head in ("B/(W)", "F/(U)", "Favorable (Unfavorable)", "Δ", "$", "%"):
+        got = number("Revenue $100 $95 $5 $90", release=f"9/30/2026 6/30/2026 {head} 9/30/2025\n\nRevenue $100 $95 $5 $90", source="R2", value=100, prior=5)
+        assert got is not None and got["prior"] is None
+    row = "Net sales $ 11,249 $ 10,397 8 % $ 8,521 32 %"
+    release = f"October 3, 2026 July 4, 2026 % Change October 4, 2025 Year Ago % Change\n\n{row}"
+    assert [number(row, release=release, source="R2", value=11249, prior=p)["prior"] for p in (10397, 8521)] == [None, 8521]
+
+
+PAIR = "Net income was $40 million, or $1.20 per share, compared with third-quarter 2025 net income of "
+
+
+@pytest.mark.parametrize(("quote", "item", "stored"), [
+    (PAIR + "$36 million.", {"name": "EPS", "unit": "USD", "value": 1.2, "prior": 36}, None),
+    (PAIR + "$1.00 per share.", {"name": "net income", "prior": 1}, None), (PAIR + "$1.00 per share.", {"name": "EPS", "unit": "USD", "value": 1.2, "prior": 1}, 1),
+    ("North America revenue was $40 million, compared with third-quarter 2025 revenue of $300 million", {"name": "North America revenue", "prior": 300}, None),
+    ("Service revenue was $40 million, compared with $300 million of revenue for the third quarter of 2025", {"name": "service revenue", "prior": 300}, None),
+    ("Net income excluding items was $40 million, compared with third-quarter 2025 net income of $30 million", {"name": "net income", "prior": 30}, None),
+    ("Operating income was $40 million, compared to $3 million of operating loss for the third quarter of 2025", {"name": "operating income (loss)", "prior": 3}, -3),
+    ("Adjusted EBITDA was $40 million, compared with third-quarter 2025 adjusted EBITDA of -$12 million", {"name": "adjusted EBITDA", "prior": 12}, -12),
+    ("Revenue of $40 million, +8% Y/Y (+6% in constant currency)", {"change": 6}, None), ("Revenue of $40 million, +8% Y/Y (+6% in constant currency)", {"change": 8}, 8),
+    ("Revenue of $40 million, +3% vs Street, +8% Y/Y", {"change": 3}, None),
+    ("Selling, general and administrative was 40% of net sales, a 50 basis point improvement from last year",
+     {"name": "SG&A as percentage of net sales", "unit": "%", "change": 50, "change_unit": "bp"}, None),
+])
+def test_last_years_figure_is_of_the_same_thing(quote, item, stored):
+    got = number(quote, **{"value": 40, **item})
+    assert got is not None and got["prior" if "prior" in item else "change"] == stored
+
+
 def test_two_lines_under_one_mark_are_not_one_text():
     release = "•\n\nQ3 revenue was $40M\n\nOperating income rose 20% YoY\n\n•\n\nCash was $9M"
     assert number("Q3 revenue was $40M Operating income rose 20% YoY", release=release, source="R2", value=40, change=20) is None
