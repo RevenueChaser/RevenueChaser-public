@@ -39,7 +39,8 @@ def test_a_comment_mark_that_is_never_closed_hides_nothing():
 @pytest.mark.parametrize("value, why", [
     (WHY, "a comment only"), ("N/A: moves nothing", "moves nothing"), ("na – <1% of rows move, >99% stay", "<1% of rows move, >99% stay"),
     ("n/a", None), ("n/a -", None), ("n/a - <reason>.", None), ("n/a - TBD", None), ("n/a - todo.", None), ("n/a - n/a", None),
-    ("n/a - ?", None), ("not applicable", None), ("", None)])
+    ("n/a - ?", None), ("n/a - **TBD**", None), ("n/a - (TBD)", None), ("n/a - `<reason>`", None), ("n/a - …", None),
+    ("n/a - (docs only)", "(docs only)"), ("not applicable", None), ("", None)])
 def test_the_escape_needs_a_reason(value, why):
     assert pr_body.reason(value) == why
 
