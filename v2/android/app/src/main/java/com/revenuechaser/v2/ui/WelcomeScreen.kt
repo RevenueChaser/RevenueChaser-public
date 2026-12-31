@@ -164,7 +164,7 @@ private fun TileCard(tile: WTile, modifier: Modifier = Modifier) {
 /** One table row (36 dp): first column left, last right, the rest centred (contract §11). A row with a detail is
  * lower (28 dp) and carries it on a muted line under the figures, whole width, so a reason is never cut. */
 @Composable
-private fun TableRowView(row: WRow, cols: List<Col>, withSparkline: Boolean) {
+private fun TableRowView(row: WRow, cols: List<Col>, widths: List<Float>, withSparkline: Boolean) {
     val c = LocalRc.current
     Row(
         Modifier.fillMaxWidth().height(if (row.detail == null) 36.dp else 28.dp).padding(horizontal = 12.dp),
@@ -176,8 +176,7 @@ private fun TableRowView(row: WRow, cols: List<Col>, withSparkline: Boolean) {
                 i == cols.lastIndex -> Place.Right
                 else -> Place.Middle
             }
-            val weight = if (cols.size == 1) 1f else if (i == 0) 1.3f else 1f
-            Cell(weight, place) {
+            Cell(widths[i], place) {
                 // As the web: only a change (a percent cell) takes pos/neg; a level such as P/S or a price stays plain.
                 val tone = if (col.kind == "percent") row.tones[col.key] ?: 0 else 0
                 val color = if (tone != 0) toneColor(c, tone) else if (i == 0) c.bright else c.fg
@@ -198,9 +197,16 @@ private fun TableRowView(row: WRow, cols: List<Col>, withSparkline: Boolean) {
     }
 }
 
+/** Each column's share by its longest text, so "Market cap" and "28 Dec 2026" are whole; a text past 16 letters is cut before a figure is. */
+internal fun tableWidths(cols: List<Col>, rows: List<WRow>): List<Float> = cols.mapIndexed { i, col ->
+    val longest = maxOf(col.label.length * 0.9f, rows.maxOfOrNull { (it.cells[col.key] ?: DASH).length.toFloat() } ?: 0f)
+    longest.coerceIn(if (i == 0) 10f else 1f, 16f) + 2f
+}
+
 @Composable
 private fun TableView(body: WBody, withSparkline: Boolean) {
     val c = LocalRc.current
+    val widths = remember(body) { tableWidths(body.cols, body.rows) }
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 12.dp),
@@ -212,8 +218,7 @@ private fun TableView(body: WBody, withSparkline: Boolean) {
                     i == body.cols.lastIndex -> Place.Right
                     else -> Place.Middle
                 }
-                val weight = if (body.cols.size == 1) 1f else if (i == 0) 1.3f else 1f
-                Cell(weight, place) {
+                Cell(widths[i], place) {
                     Text(col.label, color = c.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -221,7 +226,7 @@ private fun TableView(body: WBody, withSparkline: Boolean) {
         }
         HorizontalDivider(color = c.border)
         body.rows.forEachIndexed { index, r ->
-            TableRowView(r, body.cols, withSparkline)
+            TableRowView(r, body.cols, widths, withSparkline)
             if (index < body.rows.lastIndex) HorizontalDivider(color = c.border)
         }
     }

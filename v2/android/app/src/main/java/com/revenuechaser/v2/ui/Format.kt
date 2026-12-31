@@ -34,8 +34,8 @@ private val SHORT_DAY = Regex("""\b(\d{1,2}) ([A-Z][a-z]{2})(?: (\d{4}))?\b""")
 /** A day is not split over two lines ("22 / Dec"): the spaces inside it do not break. */
 fun wholeDays(text: String): String = SHORT_DAY.replace(text) { it.value.replace(' ', '\u00A0') }
 
-/** A long name (`etf_holdings_nport_history`, `alphavantage/earnings_transcripts`) that may break after `_` or `/`, never inside a word. */
-fun breakable(name: String): String = name.replace("_", "_\u200B").replace("/", "/\u200B")
+/** A long name (`etf_holdings_nport_history`, `alphavantage/earnings_transcripts`) that may break after `_`, `/` or `-`, never inside a word. */
+fun breakable(name: String): String = name.replace("_", "_\u200B").replace("/", "/\u200B").replace("-", "-\u200B")
 
 /** `RISK-ON` as `Risk-on`, `PASS` as `Pass`: a code word is drawn as a word. */
 fun codeWord(code: String): String = if (Regex("[A-Z][A-Z -]+").matches(code)) code.take(1) + code.drop(1).lowercase() else code

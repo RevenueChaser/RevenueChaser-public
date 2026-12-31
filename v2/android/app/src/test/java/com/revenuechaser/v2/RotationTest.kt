@@ -12,6 +12,7 @@ import com.revenuechaser.v2.ui.ROTATION_PATH
 import com.revenuechaser.v2.ui.RotAnswer
 import com.revenuechaser.v2.ui.RotBox
 import com.revenuechaser.v2.ui.RotFrame
+import com.revenuechaser.v2.ui.RotHeatAnswer
 import com.revenuechaser.v2.ui.RotHeatView
 import com.revenuechaser.v2.ui.RotHoldings
 import com.revenuechaser.v2.ui.RotLens
@@ -47,6 +48,7 @@ import com.revenuechaser.v2.ui.str
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -85,6 +87,22 @@ fun rotAnswerWithAGap(): RotAnswer {
 }
 fun rotExtras() = parseRotExtras(body("extras"))
 fun rotHeat() = parseRotHeat(body("heatmap"))
+/** The same week with every fund near 100, as the live board had it on 31 Dec 2026: the dots stand close and so would their names. */
+fun rotAnswerCrowded(): RotAnswer {
+    val board = SAMPLE.obj("board")!!
+    fun near(v: JsonElement, by: Double) = JsonPrimitive(100 + ((v as JsonPrimitive).content.toDouble() - 100) * by)
+    val rows = board.getValue("rows").jsonArray.map { it.jsonObject }.map { row ->
+        val points = row["points"] as? JsonArray ?: return@map row
+        JsonObject(row + mapOf("points" to JsonArray(points.mapIndexed { i, p -> if (p !is JsonArray) p else JsonArray(listOf(near(p[0], if (i == points.lastIndex) 0.35 else 1.0), near(p[1], if (i == points.lastIndex) 0.35 else 1.0), p[2])) })))
+    }
+    return parseRotation(JsonObject(board + mapOf("rows" to JsonArray(rows))).toString().encodeToByteArray())
+}
+/** The eleven sectors by their size of 31 Dec 2026: the small ones have small tiles and long names. */
+fun rotHeatSectors(): RotHeatAnswer {
+    val caps = listOf("Technology" to 34, "Financial Services" to 13, "Consumer Cyclical" to 11, "Healthcare" to 10, "Communication Services" to 10, "Industrials" to 8, "Consumer Defensive" to 5, "Energy" to 3, "Utilities" to 2, "Real Estate" to 2, "Basic Materials" to 2)
+    val stocks = caps.mapIndexed { i, (name, cap) -> """["S$i","Sample $i","$name","All",$cap.0,-0.7,0.1,0.2,0.3,0.4,0.5]""" }
+    return parseRotHeat("""{"ok":true,"map":{"as_of":"2027-03-12","periods":["1D","1W","1M","3M","6M","1Y"],"stops":[3,6,12,25,35,50],"stocks":$stocks,"universes":[{"id":"sp500","name":"S&P 500","idx":${caps.indices.toList()}}]}}""".encodeToByteArray())
+}
 fun rotTrail() = RotTrail(SAMPLE.obj("trail")!!)
 fun rotHoldings(ticker: String) = RotHoldings(SAMPLE.obj("holdings")!!.obj(ticker)!!)
 

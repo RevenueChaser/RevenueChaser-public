@@ -142,7 +142,7 @@ fun CreditScreen(
                     r.skipped.forEach { Text(it, color = c.amber, fontSize = 12.sp, lineHeight = 16.sp) }
                     if (r.weeks.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CoQuiet("Report week")
-                        F13Menu(r.weeks.map { Triple(it.date, it.label, true) }, picked?.week ?: r.shown ?: "", onWeek)
+                        F13Menu(r.weeks.map { Triple(it.date, it.label, true) }, picked?.week ?: r.shown ?: "", onPick = onWeek)
                     }
                 }
             }
@@ -232,7 +232,7 @@ private fun Section(s: CreditSection) = CoPanel {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(row.item, color = c.fg, fontSize = 12.5.sp)
-                CoQuiet(listOf(row.col, row.asof, row.page).filter { it.isNotEmpty() }.joinToString(" · "))
+                CoQuiet(listOf(row.col, wholeDays(row.asof), row.page.replace(' ', '\u00A0')).filter { it.isNotEmpty() }.joinToString(" · "))
                 if (open) CoQuiet(row.cell.title)
             }
             Text(
