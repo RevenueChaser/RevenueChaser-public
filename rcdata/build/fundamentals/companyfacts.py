@@ -92,7 +92,8 @@ def _untyped(cik: str) -> Path | None:
     folder = common.parquet_dir(NAME) / f"cik={cik}"
     part = folder / "company.parquet"
     # shortcut: mtime order, not the as-of in company.parquet; a restore that bumps mtimes only retypes (no request).
-    if not part.exists() or part.stat().st_mtime < max(raws[-1].stat().st_mtime, co_filer.newest_mtime(cik_dir(cik))):
+    if not part.exists() or part.stat().st_mtime < max(raws[-1].stat().st_mtime, co_filer.newest_mtime(cik_dir(cik)),
+                                                       own_xbrl.newest_mtime(cik)):
         return raws[-1]
     try:
         version = int((folder / "extract_version").read_text(encoding="utf-8").strip())
@@ -272,7 +273,7 @@ class CompanyFacts:
                 fetched = own_xbrl.read_instances(ctx, cik, lambda: _held_by_facts(cik), as_of)
             except base.CapReached:
                 raise
-            except base.SourceError:          # one 40-F's file must not keep the facts read above untyped
+            except base.SourceError:          # one report's file must not keep the facts read above untyped
                 unread.append(cik)
                 in_a_row += 1
                 if in_a_row >= base.MISSING_RUN:       # the host refuses: ask for no other file in this run
@@ -295,7 +296,7 @@ class CompanyFacts:
                          + f", {min(len(new), NEW_PER_RUN)} new companies read"
                          + (f", {len(new) - NEW_PER_RUN} new left for the next run" if len(new) > NEW_PER_RUN else "")
                          + (f", {len(again)} asked again for a 20-F or 40-F the SEC lacks" if again else "")
-                         + (f", {instances} XBRL files of 40-Fs the SEC lacks fetched" if instances else "")
+                         + (f", {instances} XBRL files of reports the SEC lacks fetched" if instances else "")
                          + (f", {len(unread)} not served (asked again): {', '.join(unread[:5])}" if unread else "")
                          + (f", {len(untyped)} read earlier typed now" if untyped else ""))
         if pending:

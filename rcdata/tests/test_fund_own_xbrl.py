@@ -368,7 +368,7 @@ def test_a_40f_is_read_from_the_file_the_sec_extracts_from_its_exhibits(monkeypa
         check = fx.run(companyfacts.NAME, day)
         assert f"1 not served (asked again): {CIK}" in check["note"], check["note"]
     check = fx.run(companyfacts.NAME, "2026-10-09")
-    assert "1 XBRL files of 40-Fs the SEC lacks fetched" in check["note"], check["note"]
+    assert "1 XBRL files of reports the SEC lacks fetched" in check["note"], check["note"]
     rows = {f: (v, form, accn) for f, v, form, accn in fx.q(
         "SELECT field, value, form, accn FROM fundamental_fact WHERE cik = ? AND period_end = DATE '2026-03-31'", CIK)}
     assert {f: v for f, (v, _, _) in rows.items()} == pytest.approx({
@@ -376,6 +376,37 @@ def test_a_40f_is_read_from_the_file_the_sec_extracts_from_its_exhibits(monkeypa
     assert {r[1:] for r in rows.values()} == {("40-F", NEW)}
     fx.run(companyfacts.NAME, "2026-10-12")
     assert len(http_mock.calls("d1_htm.xml")) == 4                      # served once: the stored file is the marker
+
+
+@pytest.mark.parametrize("accn, form", [(NEW, "20-F"), ("0001171843-26-002783", "20-F/A")])
+def test_a_20f_without_a_figure_is_read_from_the_file_the_sec_extracts(monkeypatch, http_mock, accn, form):
+    # #3436: HMY and SSL file their statements in a second document; AUGO's 20-F has none, its newest 20-F/A has.
+    monkeypatch.setattr(sec_edgar, "SEC_WWW_BASE", "https://sec.test")
+    monkeypatch.setattr(sec_edgar, "SEC_DATA_BASE", "https://data.sec.test")
+    monkeypatch.setattr(companyfacts.fx_rates, "held_rates", _flat)
+    fx.spine()
+    fx.sec_routes(http_mock, {"789019": fx.msft_facts(), "46619": fx.hei_facts(), CIK: fx.tm_facts()})
+    fx.run(companyfacts.NAME, mode="backfill", to="2026-10-05")
+    _on_disk("<html><body>cover</body></html>")
+    # Beside it: an older amendment with figures, a newer one without, and one of another year.
+    listed = [(NEW, "20-F", FILED, YEAR[1], form == "20-F"),
+              ("0001171843-26-002147", "20-F/A", "2026-06-20", YEAR[1], 1),
+              ("0001171843-26-002783", "20-F/A", "2026-07-20", YEAR[1], 1),
+              ("0001171843-26-002999", "20-F/A", "2026-07-22", YEAR[1], 0),
+              ("0001171843-26-003111", "20-F/A", "2026-08-20", BEFORE[1], 1)]
+    body = fx.submissions(CIK, [(a, f, filed, end, "report.htm", "") for a, f, filed, end, _ in listed])
+    body["filings"]["recent"]["isXBRL"] = [int(tagged) for *_, tagged in listed]
+    base.write_raw_json(filings._subs_dir(CIK) / "2026-08-21.json.gz", body)
+    folder = f"{accn.replace('-', '')}/"
+    http_mock.add(f"{folder}index.json", {"directory": {"item": [{"name": "report.htm"}, {"name": "r_htm.xml"}]}})
+    http_mock.add(f"{folder}r_htm.xml", _instance(_fact("Revenue", "50000000000000")).encode())
+    new_year = "SELECT value, form, accn FROM fundamental_fact WHERE cik = ? AND period_end = DATE '2026-03-31'"
+    fx.run(companyfacts.NAME, "2026-10-06")                              # typed: no figure in the main document
+    assert fx.q(new_year, CIK) == []
+    fx.run(companyfacts.NAME, "2026-10-07")
+    assert fx.q(new_year, CIK) == [(pytest.approx(500_000_000_000), form, accn)]
+    fx.run(companyfacts.NAME, "2026-10-08")
+    assert len(http_mock.calls("_htm.xml")) == len(http_mock.calls("index.json")) == 1
 
 
 def test_no_file_is_asked_for_a_40f_the_sec_holds():

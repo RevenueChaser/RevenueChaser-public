@@ -1,7 +1,7 @@
 """#3435: a foreign company's quarter comes on a 6-K, so a 6-K with tagged figures is asked for like a yearly report.
 
-The company is Toyota's fixture CIK with invented figures. ICON's quarter to September 2026 stood in the SEC's answer
-for two months, and no rule asked for it.
+The company is Toyota's fixture CIK with invented figures. Golar LNG's quarter to September 2026 (filed 19 November)
+stood in the SEC's answer for six weeks, and no rule asked for it.
 """
 from __future__ import annotations
 
