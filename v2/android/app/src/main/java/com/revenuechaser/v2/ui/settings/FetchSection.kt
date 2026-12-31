@@ -18,7 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -86,6 +85,7 @@ import com.revenuechaser.v2.ui.RcButton
 import com.revenuechaser.v2.ui.RcNotice
 import com.revenuechaser.v2.ui.RcSkeletonRows
 import com.revenuechaser.v2.ui.Tabular
+import com.revenuechaser.v2.ui.Text
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -235,18 +235,7 @@ fun FetchSection(vm: RcViewModel, nowMs: Long) {
                 if (queueUi.snapshot?.problem != null) RcNotice(queueUi.snapshot!!.problem!!.sentence)
                 else if (queueUi.busy) RcSkeletonRows(listOf(20f, 30f, 20f), rows = 3)
                 else RcNotice("The build queue could not be read.")
-            } else {
-                if (queue.active.isEmpty() && queue.finished.isEmpty()) RcNotice("The build queue is empty.")
-                (queue.active + queue.finished.take(8)).forEach { r ->
-                    val st = queueState(queue, r.id)
-                    Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(r.dataset, color = c.fg, fontSize = 12.5.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        RcChip(st.text, tone = when (st.tone) { "d" -> "pos"; "f" -> "neg"; "r" -> "amber"; else -> "q" })
-                    }
-                    if (r.note != null) Text(r.note, color = c.muted, fontSize = 11.sp)
-                    HorizontalDivider(color = c.border)
-                }
-            }
+            } else BuildQueueRows(queue)
         }
 
         SettingsCard {
@@ -378,6 +367,23 @@ private fun whatTimeMs(ms: Long): String = try {
         .format(java.time.Instant.ofEpochMilli(ms))
 } catch (e: Exception) { "—" }
 
+/** The queue's requests: the active ones, then the newest eight finished. */
+@Composable
+internal fun BuildQueueRows(queue: BuildQueue) {
+    val c = LocalRc.current
+    if (queue.active.isEmpty() && queue.finished.isEmpty()) RcNotice("The build queue is empty.")
+    (queue.active + queue.finished.take(8)).forEach { r ->
+        val st = queueState(queue, r.id)
+        Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(r.dataset, color = c.fg, fontSize = 12.5.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // A finished request's words end in its note, which stands under the row.
+            RcChip(if (st.again) st.text else r.status, tone = when (st.tone) { "d" -> "pos"; "f" -> "neg"; "r" -> "amber"; else -> "q" })
+        }
+        if (r.note != null) Text(r.note, color = c.muted, fontSize = 11.sp)
+        HorizontalDivider(color = c.border)
+    }
+}
+
 @Composable
 private fun DatasetRequestRow(
     d: BuildDataset,
@@ -453,7 +459,7 @@ private fun UniverseBox(
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             RcButton("Fetch the universe", { sendTrack(vm, "spine/security", null, track) })
             Text(
-                "spine/security" + (x.spine?.let { " · ${it.cadence ?: ""} · last check ${it.checkedOn ?: "—"}" } ?: ""),
+                "spine/security" + (x.spine?.let { " · ${it.cadence ?: ""} · last check ${whenWords(it.checkedOn) ?: "—"}" } ?: ""),
                 color = c.muted, fontSize = 11.sp,
             )
         }
@@ -474,7 +480,7 @@ private fun UniverseBox(
         Text(
             (if (u.filled == null) "No session in prices yet." else "${fmtNum(u.filled)} names have a bar on the newest session.") +
                 " C and D are shown for the whole picture, not offered. All tiers: ${fmtNum(u.total)} tickers on the spine" +
-                (u.asOf?.let { " of $it" } ?: ""),
+                (whenWords(u.asOf)?.let { " of $it" } ?: ""),
             color = c.muted, fontSize = 11.sp,
         )
         Text("A Fetch of only some tier sets also brings each group whose chip is on:", color = c.muted, fontSize = 11.sp)
@@ -539,9 +545,9 @@ private fun UniverseBox(
     }
 }
 
-private fun jsonText(e: JsonElement?): String = when {
+internal fun jsonText(e: JsonElement?): String = when {
     e == null || e is JsonNull -> "—"
-    e is JsonPrimitive -> if (e.isString) e.content else e.content
+    e is JsonPrimitive -> if (e.isString) whenWords(e.content) ?: e.content else e.content
     else -> e.toString()
 }
 

@@ -41,8 +41,8 @@ class DatasetCard:
     lag_need: str | None = None
     #: A daily dataset whose newest row is the day of the newest filing or ledger, and whose source has days without one:
     #: its card counts the sessions since the last good **check**, not since that day (#3152). The number is the longest
-    #: silence, in days, that still reads as quiet: past it a source that stopped answering is late, then stale (a Senate
-    #: search refused twice ends ``unchanged``). Set above the longest gap since 2020 in the stored rows: House 9 days,
+    #: silence, in days, that still reads as quiet: past it a source that answers and brings nothing is late, then stale (one
+    #: that does not answer is a failed check, #3195). Set above the longest gap since 2020 in the stored rows: House 9 days,
     #: Senate 19, TickerInside 4 (12 days held, Dec 2026).
     quiet_days: int | None = None
     #: One line of what the dataset fetches, for the Grafana Jobs board's rows (avo, 23 Nov 2026: the spine mock's

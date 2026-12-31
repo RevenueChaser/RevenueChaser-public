@@ -3,11 +3,13 @@
 There is one name per writer family, so a second run of the same writer is refused rather than interleaved — not one
 lock shared by different families, whose cross-family order stays on the automation registry's ``after=`` chain and
 its times. The names in use: ``"edgar_sync"`` (``module_value_chain/reslice.py``), ``"relatedness"``
-(``module_relatedness/engine.py``), ``"sec_13f"`` (the 13F jobs, ``app/runners.py``), ``"forecast_purge"``
-(``scripts/purge_earnings_radar_er0.py``);
+(``module_relatedness/engine.py``), ``"sec_13f"`` (the 13F jobs,
+``app/runners.py``), ``"forecast_purge"`` (``scripts/purge_earnings_radar_er0.py``);
 ``"rcdata_build"`` is the market-store builder (``python -m revenuechaser.rcdata.build``,
 #206), held for its whole run so a second builder is refused; ``"sec_reads_ask"`` is the SEC reader tool's one asker
-(``rcdata/build/sec_reads/reads.py``), held while a run asks a model, whoever started the run. The old store's writers (daily bars, index lists,
+(``rcdata/build/sec_reads/reads.py``), held while a run asks a model, whoever started the run; ``"evren_turn"`` is EVREN's
+one request at a time, held by that reader for one request and by an hourly News job's timer for the run; ``"evren_news"``
+is held by the News job itself, and the reader stands still while it is (``core/providers/evren.py``). The old store's writers (daily bars, index lists,
 identity, the universe refresh, the single-board Fetch lock and the nightly inputs) went with #860.
 
 The lock is a file in the store dir, and **the kernel owns its liveness**: ``acquire()`` opens it and takes a
@@ -191,9 +193,16 @@ def _os_lock_is_taken(path: Path) -> bool:
     """True when a holder has ``path``'s OS lock. Tries it and releases it at once; writes nothing.
 
     A try the platform refuses is a held lock (``_taken_error``), never "no holder", and nothing here raises.
+    On a read-only mount (a check that runs boxed in) the file is opened for reading: ``flock`` needs no more, and it
+    is the same file, so a lock held outside the box is still seen (#3290).
     """
     try:
-        fd = os.open(path, os.O_RDWR)
+        try:
+            fd = os.open(path, os.O_RDWR)
+        except OSError as exc:
+            if exc.errno != errno.EROFS:
+                raise
+            fd = os.open(path, os.O_RDONLY)
     except OSError as exc:                              # ENOENT: gone; anything else: it cannot be tried
         return _taken_error(exc)
     try:
@@ -325,6 +334,10 @@ WRITES: dict[str, tuple[str, ...]] = {
     # The SEC reader tool's asking: raw files and Parquet partitions only, like a fetch-only run, so it holds off
     # nothing but a second asker (it is taken inside the builder's own run too, which holds ``rcdata_build``).
     "sec_reads_ask": (),
+    # Whose turn it is to ask EVREN: a provider's queue, no file.
+    "evren_turn": (),
+    # A News job is at EVREN: the reader's word to stand still, no file.
+    "evren_news": (),
 }
 #: The families whose name carries a tail — one per step, one per board. Matched by prefix.
 WRITES_PREFIX: tuple[tuple[str, tuple[str, ...]], ...] = (

@@ -60,6 +60,9 @@ data class Payload(
     val isFed: Boolean get() = fed.isNotEmpty()
 }
 
+/** The id asked for when none was picked yet: the dashboard then opens its first list, and calls the id unknown. */
+const val FIRST_LIST = "first"
+
 data class WatchBoard(val payload: Payload, val columns: Map<String, List<V1Col>>)
 
 private val WJSON = Json { ignoreUnknownKeys = true }
@@ -125,7 +128,7 @@ private fun parsePayload(o: JsonObject): Payload {
         map = list.flag("map"),
         fed = list.str("fed") ?: "",
         served = list.intAt("served"),
-        asked = o.str("asked"),
+        asked = o.str("asked")?.takeIf { it != FIRST_LIST },
     )
 }
 
@@ -249,25 +252,39 @@ fun encodedWatchPath(s: String): String = enc(s)
 private val NEW_YORK = ZoneId.of("America/New_York")
 private val OPENING_BELL = LocalTime.of(9, 30)
 
+/** The day New York trades at [nowMs], from its opening bell on; null before it and on a day without a session. */
+fun sessionDay(feed: Feed, nowMs: Long): String? {
+    val at = Instant.ofEpochMilli(nowMs).atZone(NEW_YORK)
+    return at.toLocalDate().toString().takeIf { it == tradingDay(feed) && at.toLocalTime() >= OPENING_BELL }
+}
+
+/** The feed's own day, null when New York does not trade on it. */
+private fun tradingDay(feed: Feed): String? = feed.closes?.let { Instant.ofEpochSecond(it).atZone(NEW_YORK).toLocalDate().toString() }
+
+/** True when the feed does not follow this row's name while a session runs and its close is of an earlier one: an old
+ * price is no move of now (the web's `LiveScreen.tsx`). [today] is [sessionDay]. */
+fun heldRow(row: JsonObject, feed: Feed, today: String?): Boolean =
+    today != null && row.str("day") != today && feed.notLive.containsKey(row.str("t") ?: "")
+
 /**
  * The change beside a row's price, percent: always of one session, the one the price is from, by the web's rule
  * (`closes.ts` `changeOf`). [row] is the board's row (`day` the session of its stored close, `split` the ex-date of a
  * split after it), [feed] knows the calendar. A price from before the opening bell, a weekend or a holiday still speaks
- * of the last session. Null where only a move over two sessions, or over a split, could be told.
+ * of the last session. Null for a [heldRow], and where only a move over two sessions, or over a split, could be told.
  */
-fun liveChgp(row: JsonObject, quote: Quote?, feed: Feed): Double? {
+fun liveChgp(row: JsonObject, quote: Quote?, feed: Feed, today: String? = null): Double? {
+    if (heldRow(row, feed, today)) return null
     val stored = row.num("chgp")
     val live = quote?.last ?: return stored
     val (last, before) = feed.prior ?: return null
     val at = Instant.ofEpochMilli((quote.ts * 1000).toLong()).atZone(NEW_YORK)
     val quoted = at.toLocalDate().toString()
     // The feed's own day, not the quote's: one from Saturday is still held on Monday morning.
-    val trading = feed.closes?.let { Instant.ofEpochSecond(it).atZone(NEW_YORK).toLocalDate().toString() }
-    val today = quoted == trading && at.toLocalTime() >= OPENING_BELL
-    val session = if (today) quoted else minOf(quoted, last)
+    val ofToday = quoted == tradingDay(feed) && at.toLocalTime() >= OPENING_BELL
+    val session = if (ofToday) quoted else minOf(quoted, last)
     val day = row.str("day")
     if (day == session) return stored
     val split = row.str("split")
-    if (session < last || day != (if (today) last else before) || (split != null && split <= session)) return null
+    if (session < last || day != (if (ofToday) last else before) || (split != null && split <= session)) return null
     return row.num("last")?.takeIf { it > 0 }?.let { (live / it - 1) * 100 }
 }

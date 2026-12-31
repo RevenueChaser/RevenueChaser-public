@@ -1,6 +1,7 @@
 /** The Credit Report board as the dashboard answers it (`module_credit_report/v2.py`): v1's page as words. No number is
  * formatted here; the bars alone carry figures, for their heights. Pure. */
 import type { ChartBody } from '../board/envelope';
+import { plainDays, wordsOf } from '../format/format';
 
 export type Cell = { value: string; title: string; bad: boolean };
 export type TrendRow = { name: string; unit: string; cells: Array<Cell | null> };
@@ -53,6 +54,13 @@ export type AiDebt = Told & {
 };
 export type OwnDebt = Told & { line?: string; tiles?: Words[]; rows?: Company[]; open?: number; more?: string; no_debts?: string; note?: string };
 export type Debts = { ai: AiDebt; own: OwnDebt; whole: boolean };
+
+/** The dashboard's words as a reader writes them: `2031-08-29` is `29 Aug 2031`, `2031q2` is `Q2 2031`, `$9000.00B` is `$9.00T`. */
+const said = (text: string): string =>
+  plainDays(text)
+    .replace(/\b(?:20)?(\d{2})q([1-4])\b/g, 'Q$2 20$1')
+    .replace(/\$(\d{4,}\.\d{2})B/g, (_, billions: string) => `$${(Number(billions) / 1000).toFixed(2)}T`);
+export const plain = <T,>(answer: T): T => wordsOf(answer, ['date', 'shown', 'ticker'], said);
 
 /** The bars of the AI debt, a kind on the other, in billions; the first and the last carry their total, as in v1. */
 export function barsOf(bars: readonly Bar[], legend: readonly string[]): ChartBody {

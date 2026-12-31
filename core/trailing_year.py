@@ -22,6 +22,7 @@ YEAR_DAYS = (350, 380)      # sec_edgar._YEAR_DAYS: the same period one fiscal y
 NEAR_DAYS = 10              # a quarter "at" a day ends within this many days of it (52/53-week filers)
 YTD_MONTHS = (3, 6, 9)
 YEAR_TOLERANCE = 0.02       # C15: a fiscal year whose four quarters miss it by more is two bases, not one year
+REVENUE_FLOOR = 0.01        # C53: ... and by more than this share of the year's revenue (a point of the Rule of 40)
 EDGE_DAYS = 3               # a quarter belongs to a year when it starts and ends within this many days of its span
 
 
@@ -86,7 +87,9 @@ def year_adds_up(annual_rec: dict, quarterly: list[dict], field: str, upto=None,
 
     False is a year the filer restated (a divestiture) while its early quarters stay as first filed: a trailing year
     built on them mixes two bases (Fundamentals code review H1, decision C15, avo 12 Dec 2026 "A"; FTV: FY2024
-    4,080.9 m, its nine months summed 4,080.6 m, its fourth quarter 1,072.8 m)."""
+    4,080.9 m, its nine months summed 4,080.6 m, its fourth quarter 1,072.8 m). A gap of at most ``REVENUE_FLOOR`` of
+    the year's revenue is no such year, however small the line (C53, avo 26 Dec 2026 "A"; BOX: 0.3 m of capital
+    expenditure on 1,177 m of revenue)."""
     total = _float(annual_rec.get(field))
     start = _day((annual_rec.get("period_starts") or {}).get(field))
     end = _day((annual_rec.get("period_ends") or {}).get(field))
@@ -111,7 +114,8 @@ def year_adds_up(annual_rec: dict, quarterly: list[dict], field: str, upto=None,
             vals.append(v)
     if len(vals) != want:
         return None
-    return abs(part + sum(vals) - total) <= tol * abs(total)
+    floor = REVENUE_FLOOR * abs(_float(annual_rec.get("revenue")) or 0.0)
+    return abs(part + sum(vals) - total) <= max(tol * abs(total), floor)
 
 
 # Flows that only stand in for a gross profit the filer did not tag: a trailing year is built without them. The cost

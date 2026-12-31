@@ -10,6 +10,7 @@ import { AppBar, CommandBox, DataTable, DetailRail, NextStepCard, Notice, PanelF
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
 import { useJobEnds } from '../components/jobs';
+import { plainDays } from '../format/format';
 import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
 import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
 import { ABOUT, cellOf, columnsOf, HOME, pathsOf, placeFrom, placeToView, shows, signOf, tableRow, title, TRAILS, withExtras, type Answer, type Board, type Extras, type Fund, type Heat, type Place } from './data';
@@ -142,7 +143,7 @@ export default function RotationScreen() {
             name="Sector Rotation"
             state={loaded.status}
             count={funds.length}
-            scope={d?.sub ?? ''}
+            scope={(d?.sub ?? '').replace(' | ', ' · ')}
             off={{ ADD: ADD_LATER, ...views.off, ...(loaded.status === 'loading' ? { REFRESH: 'The board is being read' } : {}) }}
             layouts={views.layouts}
             onRefused={setNote}
@@ -168,7 +169,7 @@ export default function RotationScreen() {
         {note !== null && <Notice tone="neg">{note}</Notice>}
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
         {loaded.status === 'down' && (
-          <Notice tone="neg">{answer === null ? `The board did not load (${loaded.detail}). Press REFRESH to try again.` : `The board below was read before; it could not be read now (${loaded.detail}).`}</Notice>
+          <Notice tone="neg">{answer === null ? `The board did not load (${loaded.detail}). Press Refresh to try again.` : `The board below was read before; it could not be read now (${loaded.detail}).`}</Notice>
         )}
         {d !== null && moreFailed !== null && <Notice tone="neg">{`The flows, the holders and the early-turn record could not be read${more === null ? '' : ' now; the ones below were read before'} (${moreFailed}).`}</Notice>}
         {answer === null && loaded.status === 'loading' && <SkeletonRows widths={['24%', '10%', '26%', '40%']} rows={12} running="Reading the board…" />}
@@ -178,7 +179,7 @@ export default function RotationScreen() {
             <Cards d={d} onOpen={press} />
             <div className="rc-ro-pick">
               <SegmentedControl label="Page" options={PAGES} selected={place.page} onSelect={(v) => go({ page: v as Place['page'] })} />
-              <SegmentedControl label="Group" options={d.groups} selected={place.theme === null ? at.group : ''} onSelect={(group) => go({ group, theme: null })} />
+              <SegmentedControl label="Group" options={d.groups.map(cased)} selected={place.theme === null ? cased(at.group) : ''} onSelect={(v) => go({ group: d.groups.find((g) => cased(g) === v), theme: null })} />
               <label>
                 Theme{' '}
                 <select className="rc-input" aria-label="Theme" value={place.theme ?? ''} onChange={(e) => go({ theme: e.target.value === '' ? null : e.target.value })}>
@@ -187,7 +188,7 @@ export default function RotationScreen() {
                   {place.theme !== null && d.themes[place.theme] === undefined && <option value={place.theme}>{place.theme}</option>}
                 </select>
               </label>
-              <span className="rc-ro-quiet">{`${d.as_of}${d.fetched === '' ? '' : ` | fetched ${d.fetched}`}`}</span>
+              <span className="rc-ro-quiet">{plainDays(`As of ${d.as_of}${d.fetched === '' ? '' : ` · fetched ${d.fetched}`}`)}</span>
             </div>
             {place.page === 'Trail' ? (
               <TrailPage d={d} place={at} go={go} turn={turn} />
@@ -199,7 +200,7 @@ export default function RotationScreen() {
                     paths={paths} focus={focus} lit={under} onFocus={(t) => setFocus((was) => (was === t ? null : t))}
                     label="Relative rotation graph: each ETF against its own history vs SPY"
                   />
-                  {d.trail_note !== '' && <p className="rc-ro-quiet">{d.trail_note}</p>}
+                  {d.trail_note !== '' && <p className="rc-ro-quiet">{plainDays(d.trail_note)}</p>}
                   <p className="rc-ro-quiet">{d.notes[0]}</p>
                 </section>
                 <section className="rc-ro-panel" data-rc="rotation-table" aria-label="Funds">
@@ -242,6 +243,8 @@ export default function RotationScreen() {
     </Shell>
   );
 }
+
+const cased = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 /** A cell in v1's words, coloured by its sign. The pointer on it lights the fund's path on the map. */
 function fundCell(column: ColumnSpec, f: Fund | undefined, { focus, onOver }: { focus: string | null; onOver: (ticker: string | null) => void }): ReactNode {

@@ -75,13 +75,21 @@ def test_two_presses_at_the_same_moment_start_one_job(queue, monkeypatch):
 
 
 @BOTH
-@pytest.mark.parametrize("why", ["job module_news running (j9)", "job lock rcdata-build held by pid 4", "process pid 4 uses /x"])
+@pytest.mark.parametrize("why", ["job module_news running (j9)", "job lock rcdata_build held by pid 4", "process pid 4 uses /x/market"])
 def test_nothing_starts_while_anything_else_runs(queue, monkeypatch, route, why):
     monkeypatch.setattr(d.jobs, "idle", lambda: (False, [why]))
     r = _press(route)
     assert r.status_code == 409 and "is running" in r.get_json()["error"]
     assert why not in r.get_json()["error"], "a pid or a path is for the log, not for the page"
     assert queue == []
+
+
+@BOTH
+def test_a_run_that_writes_no_store_does_not_shut_the_button(queue, monkeypatch, route):
+    """28 Dec 2026: every v2 Fetch answered 409 for as long as the SEC reader or a fetch-only run went on."""
+    monkeypatch.setattr(d.jobs, "idle", lambda: (False, ["job lock rcdata_fetch_sec_companyfacts held by pid 4",
+                                                         "process pid 4 uses /x/store/boards"]))
+    assert _press(route).status_code == 202
 
 
 @BOTH

@@ -161,7 +161,7 @@ def test_the_chart_is_history_and_then_the_forming_bar(lane):
     src, sock = lane
     rid = ask(src, sock, how="subscribe_bars")
     asked = sock.messages("20")[0]
-    assert asked[-9:] == ["0", "", "1 min", "2 D", "1", "TRADES", "2", "1", ""]
+    assert asked[-9:] == ["0", "", "1 min", "10 D", "1", "TRADES", "2", "1", ""]
     sock.chunks.append(frame(17, rid, "from", "to", 2, 1766413800, 1.0, 4.0, 0.5, 2.0, 100, 1.5, 7,
                              1766413860, 2.0, 3.0, 1.5, 2.5, 50, 2.2, 3)
                        + frame(90, rid, 5, 1766413860, 2.0, 2.75, 3.5, 1.25, 2.3, 80))
@@ -202,6 +202,44 @@ def test_a_refused_session_says_ibkrs_reason_and_closes_the_socket(monkeypatch):
     with pytest.raises(ibkr_tws.TWSError, match="326.*already in use"):
         ibkr.IbkrSource("127.0.0.1", 4001, clock=lambda: sock.now).connect()
     assert sock.closed
+
+
+def test_an_indexs_late_price_is_asked_alone_and_is_never_a_quote(lane):
+    src, sock = lane
+    src.subscribe_late("SPX")
+    src.subscribe("AAPL")
+    src.poll()
+
+    def kinds():
+        return [m for _, m in sock.sent if m[0] in ("1", "59")]
+    assert [m[0] for m in kinds()] == ["59", "1"]                           # AAPL waits: it would be asked as late
+    assert kinds()[0][2] == "3" and kinds()[1][4:6] == ["SPX", "IND"]
+    rid = kinds()[1][2]
+    sock.chunks.append(frame(4, 2, rid, 10167, "Displaying delayed market data", ""))
+    assert src.poll() == [("late_error", "SPX", 10167, "Displaying delayed market data")]
+    assert len(kinds()) == 2                                                # the notice comes before the price
+    sock.chunks.append(frame(1, 6, rid, 67, -1, 0, 0) + frame(1, 6, rid, 68, 7240.55, 0, 0) + frame(1, 6, rid, 75, 7200.0, 0, 0))
+    assert src.poll() == [("late", "SPX", {"last": 7240.55}), ("late", "SPX", {"close": 7200.0})]
+    assert [m[0] for m in kinds()] == ["59", "1", "59", "1"] and kinds()[2][2] == "1" and kinds()[3][4] == "AAPL"
+    src.unsubscribe_late("SPX")
+    src.poll()
+    assert sock.sent[-1][1] == ["2", "2", rid]
+
+
+@pytest.mark.parametrize("refused", [True, False])
+def test_a_late_price_refused_or_never_answered_holds_nothing_back_for_long(lane, refused):
+    src, sock = lane
+    src.subscribe_late("VIX")
+    src.subscribe("AAPL")
+    src.poll()
+    start, rid = sock.sent[-1][0], sock.sent[-1][1][2]
+    if refused:
+        sock.chunks.append(frame(4, 2, rid, 354, "not subscribed", ""))
+    while len(sock.messages("1")) < 2:
+        src.poll()
+        assert sock.now - start <= ibkr.LATE_ANSWER_S + 2 * ibkr.POLL_WINDOW_S
+    assert [m[2] for m in sock.messages("59")] == ["3", "1"] and sock.messages("1")[1][4] == "AAPL"
+    assert not refused or sock.sent[-1][0] - start <= 2 * ibkr.POLL_WINDOW_S
 
 
 def test_an_option_line_gives_its_quote_and_its_trades(lane):

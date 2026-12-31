@@ -17,6 +17,9 @@ export interface Registry { sizes: number[]; limits: Record<IndicatorRow['pane']
 /** `ind` holds the door's keys, `ema:20`, in the order they were added: the order is the colour. */
 export interface Choice { tf: number; ind: string[] }
 
+/** How a button names a bar size: `15m`, `1h`. */
+export const sizeName = (minutes: number): string => (minutes % 60 === 0 ? `${minutes / 60}h` : `${minutes}m`);
+
 export const PLAIN: Choice = { tf: 1, ind: [] };
 const KEY = /^[a-z]+(:\d+(\.\d+)?)*$/;
 const STORE = 'rc-live-chart';

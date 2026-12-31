@@ -14,6 +14,8 @@ All text is invented. The writer is a fake: no network.
 """
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from revenuechaser.core import llm_jobs, rawstore
@@ -146,3 +148,180 @@ def test_the_job_offers_a_paid_writer_and_defaults_to_evren():
                                          ("", None), ("positive news", None), (None, None)])
 def test_parse_takes_one_label_word_only(reply, label):
     assert sentiment_llm.parse(reply) == label
+
+
+# ── the backup writer (avo, 28 Dec 2026) ─────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def backup(writer, monkeypatch):
+    from revenuechaser.core import llm_writers
+    from revenuechaser.core.providers import deepseek
+    second = FakeWriter()
+    monkeypatch.setenv("LITELLM_RC_KEY", "sentinel")
+    monkeypatch.setattr(llm_jobs, "backup", lambda job: ("deepseek", "deepseek-v4-flash-think"))
+    monkeypatch.setattr(llm_writers, "client", lambda slug: second)
+    monkeypatch.setattr(deepseek, "peak_blocked", lambda now=None: False)
+    monkeypatch.setitem(sentiment_llm.WORKERS, "deepseek", 1)
+    return second
+
+
+def test_a_busy_evren_sends_the_run_to_the_backup_with_the_backups_own_limit(writer, backup, monkeypatch):
+    from revenuechaser.app import runners
+    notes = []
+    monkeypatch.setattr(runners.ledger, "add_note", notes.append)
+    monkeypatch.setattr(sentiment_llm, "MAX_ROWS", 1)
+    _headlines(ROWS)
+    runners.run_news_sentiment(evren_busy=True)
+    assert writer.asked == [] and len(backup.asked) == 3               # not EVREN's one row a run
+    assert {r["model_version"] for r in _stored().values()} == {"llm-p1/deepseek-v4-flash-think"}
+    assert "labelled by deepseek deepseek-v4-flash-think" in notes[0] and "the backup writer, because EVREN is busy" in notes[0]
+
+
+def test_a_busy_evren_and_a_refusing_backup_leave_the_headlines_with_a_note(writer, backup, monkeypatch):
+    from revenuechaser.app import runners
+    from revenuechaser.core.providers import deepseek
+    notes = []
+    monkeypatch.setattr(runners.ledger, "add_note", notes.append)
+    monkeypatch.setattr(deepseek, "peak_blocked", lambda now=None: True)
+    _headlines(ROWS)
+    runners.run_news_sentiment(evren_busy=True)
+    assert writer.asked == backup.asked == [] and _stored() == {}
+    assert "stopped: EVREN is busy with another run and the DeepSeek API is off-peak only" in notes[0]
+
+
+def test_a_failing_evren_is_not_counted_against_the_run_and_each_row_names_its_model(writer, backup):
+    asked = writer.complete
+
+    def once(system, user, **kw):
+        if writer.asked:
+            raise llm_jobs.TransientError("EVREN HTTP 503")
+        return asked(system, user, **kw)
+    writer.complete = once
+    _headlines([ROWS[0], ROWS[1]])
+    out = sentiment_llm.run()
+    assert (out["scored"], out["unusable"], out["stopped"], out["provider"]) == (2, 0, None, "deepseek")
+    assert "503" in out["moved"] and out["spent_usd"] is not None
+    assert {r["headline_id"]: r["model_version"].split("/")[1] for r in _stored().values()} == {
+        "b": "evren-deepseek-v4.1-flash", "a": "deepseek-v4-flash-think"}
+
+
+def test_an_idle_evren_reads_its_own_few_rows_though_a_backup_is_chosen(writer, backup, monkeypatch):
+    monkeypatch.setattr(sentiment_llm, "MAX_ROWS", 1)
+    _headlines(ROWS)
+    out = sentiment_llm.run()
+    assert (out["asked"], out["moved"], out["waiting_left"]) == (1, "", True) and backup.asked == []
+
+
+def test_a_run_that_moves_to_evren_keeps_to_evrens_short_cap(writer, backup, monkeypatch):
+    """Main DeepSeek, backup EVREN: one failed call may not send a paid writer's 200 rows to a writer that takes 31 s a row."""
+    monkeypatch.setattr(llm_jobs, "pair", lambda job: ("deepseek", "deepseek-v4-flash-think"))
+    monkeypatch.setattr(llm_jobs, "backup", lambda job: ("evren", "evren-deepseek-v4.1-flash"))
+    monkeypatch.setattr(sentiment_llm, "MAX_ROWS", 1)
+    asked = writer.complete
+
+    def once(system, user, **kw):
+        if writer.asked:
+            raise llm_jobs.TransientError("DeepSeek HTTP 503")
+        return asked(system, user, **kw)
+    writer.complete = once
+    _headlines(ROWS)
+    out = sentiment_llm.run()
+    assert (out["asked"], out["provider"], out["waiting_left"], out["stopped"]) == (2, "evren", True, None)
+    assert len(backup.asked) == 1
+
+
+def test_eight_threads_that_move_to_evren_together_keep_to_its_short_cap(writer, backup, monkeypatch):
+    """The calls that wait for EVREN count too, or a run asks up to seven rows past the cap and outlasts its turn (#3377)."""
+    monkeypatch.setattr(llm_jobs, "pair", lambda job: ("deepseek", "deepseek-v4-flash-think"))
+    monkeypatch.setattr(llm_jobs, "backup", lambda job: ("evren", "evren-deepseek-v4.1-flash"))
+    monkeypatch.setitem(sentiment_llm.WORKERS, "deepseek", 8)
+    monkeypatch.setattr(sentiment_llm, "MAX_ROWS", 12)                 # more than the threads: a call that is back frees its place
+    asked = []
+
+    def main(system, user, **kw):
+        asked.append(user)
+        if len(asked) > 1:
+            raise llm_jobs.TransientError("DeepSeek HTTP 503")
+        return "neutral"
+
+    def evren(system, user, **kw):
+        time.sleep(0.01)
+        backup.asked.append(user)
+        return "neutral"
+    writer.complete, backup.complete = main, evren
+    _headlines([(f"h{i}", "ibkr", f"headline {i}", 1_000.0 + i) for i in range(40)])
+    out = sentiment_llm.run()
+    assert len(backup.asked) == 12 and (out["scored"], out["waiting_left"]) == (13, True)
+
+
+# ── EVREN's turn, held by the job itself ────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def notes(monkeypatch):
+    from revenuechaser.app import runners
+    said = []
+    monkeypatch.setattr(runners.ledger, "add_note", said.append)
+    monkeypatch.setattr(runners, "NEWS_TURN_S", 0.0)
+    return said
+
+
+def _locks_while_asked(writer, monkeypatch) -> list[set[str]]:
+    from revenuechaser.core import job_lock
+    seen, asked = [], writer.complete
+    monkeypatch.setattr(writer, "complete", lambda *a, **kw: seen.append({n for n, _ in job_lock.holders()}) or asked(*a, **kw))
+    return seen
+
+
+def test_a_news_job_holds_evren_for_itself_with_or_without_its_timer(writer, notes, monkeypatch):
+    """A timer that ends early, and a job a person starts, left the job at EVREN beside the SEC reader."""
+    from revenuechaser.app import runners
+    from revenuechaser.core import job_lock
+    seen = _locks_while_asked(writer, monkeypatch)
+    _headlines(ROWS[:1])
+    runners.run_news_sentiment()
+    assert seen == [{"evren_news", "evren_turn"}]
+    _headlines(ROWS[1:2])
+    with job_lock.acquire("evren_turn") as timer:
+        assert timer
+        runners.run_news_sentiment()
+    assert seen[1:] == [{"evren_news", "evren_turn"}] and len(_stored()) == 2
+    assert job_lock.holders() == []
+
+
+def test_a_news_job_does_not_ask_evren_beside_the_reader(writer, notes):
+    from revenuechaser.app import runners
+    from revenuechaser.core import job_lock
+    _headlines(ROWS)
+    with job_lock.acquire("sec_reads_ask"), job_lock.acquire("evren_turn"):
+        runners.run_news_sentiment()
+    assert writer.asked == [] and _stored() == {} and "EVREN is busy with another run" in notes[0]
+
+
+def test_a_run_without_evren_leaves_it_to_the_reader(writer, backup, notes, monkeypatch):
+    """By the timer's word, because the turn did not come, and when neither writer is EVREN."""
+    from revenuechaser.app import runners
+    from revenuechaser.core import job_lock
+    seen = _locks_while_asked(backup, monkeypatch)
+    reader = {"sec_reads_ask", "evren_turn"}
+    with job_lock.acquire("sec_reads_ask"), job_lock.acquire("evren_turn"):
+        _headlines(ROWS[:1])
+        runners.run_news_sentiment(evren_busy=True)
+        _headlines(ROWS[1:2])
+        runners.run_news_sentiment()
+        assert seen == [reader, reader] and writer.asked == []
+        monkeypatch.setattr(runners, "NEWS_TURN_S", 3600.0)
+        monkeypatch.setattr(llm_jobs, "pair", lambda job: ("deepseek", "deepseek-v4-flash-think"))
+        monkeypatch.setattr(llm_jobs, "backup", lambda job: None)
+        with runners._news_at_evren(sentiment_llm.JOB, False) as busy:
+            assert busy is False and {n for n, _ in job_lock.holders()} == reader
+
+
+@pytest.mark.parametrize("busy", [False, True])
+def test_the_reading_job_holds_evren_in_the_same_way(notes, monkeypatch, busy):
+    from revenuechaser.app import runners
+    from revenuechaser.core import job_lock
+    monkeypatch.setattr(llm_jobs, "pair", lambda job: ("evren", "evren-deepseek-v4.1-flash"))
+    seen = []
+    monkeypatch.setattr(runners, "_read_the_news", lambda paid, taken: seen.append((paid, taken, {n for n, _ in job_lock.holders()})))
+    runners.run_news_reading(allow_paid=True, evren_busy=busy)
+    assert seen == [(True, busy, set() if busy else {"evren_news", "evren_turn"})]

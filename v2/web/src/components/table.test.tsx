@@ -577,3 +577,8 @@ describe('a second figure under a column (contract §11)', () => {
     expect(screen.getByRole('button', { name: 'Sort by Volume' }).closest('[role="columnheader"]')?.getAttribute('aria-sort')).toBe('descending');
   });
 });
+
+it('the row whose detail stands open is marked, and it alone', () => {
+  const { container } = render(<DataTable columns={COLUMNS} rows={ROWS} caption="Quotes" openRow="spy" onRowClick={() => undefined} />);
+  expect([...container.querySelectorAll('.rc-tr[data-open="true"]')].map((row) => row.querySelector('.rc-td-figure')?.textContent)).toEqual(['SPDR S&P 500']);
+});

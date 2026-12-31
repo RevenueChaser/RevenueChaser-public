@@ -467,7 +467,7 @@ def _financials(parsed: list, wanted: list[str]) -> dict[str, dict]:
         found = financials.statements(annual, quarterly)
         if symbol.ticker in adrs:
             found["eps"] = None            # per ordinary share, and no ADS ratio is stored (decision B, #3037)
-            found["fb"] = (found["fb"] or "").removesuffix(financials.BEFORE_PREFERRED) or None   # says nothing of an EPS
+            found["fb"] = (found["fb"] or "").partition("; EPS")[0] or None   # says nothing of an EPS
         found_rows.append((symbol, found))
     actions_start = today - timedelta(days=financials.SPECIAL_LOOKBACK_DAYS)
     for _symbol, found in found_rows:
@@ -484,6 +484,7 @@ def _financials(parsed: list, wanted: list[str]) -> dict[str, dict]:
         price = _f(market_row.get("price"))
         # The splits that count are those the close already shows: one dated after the stored close is not in it yet.
         shown = financials._day(market_row.get("price_session")) or today
+        found = financials.after_share_issue(found, actions, min(shown, today))
         found["eps"] = financials.found_eps_on_today(found, actions, min(shown, today))
         dividend = financials.dividends_per_share(actions, today, splits_until=min(shown, today))
         bars = history.get(symbol.ticker)
@@ -634,7 +635,8 @@ HELP = help_html(
     "<p><b>Financials</b> reads the SEC statements the fundamentals layer holds: revenue and EPS over the trailing "
     "twelve months where a 10-Q follows the fiscal year, the fiscal year otherwise (hover a number to see which). "
     "EPS is the diluted one the company files, after preferred dividends: the fiscal year's, plus this year's quarters, "
-    "minus the same quarters of last year. Where a quarter's is missing it is net income over diluted shares, before "
+    "minus the same quarters of last year. Where a quarter's is missing, or the share count "
+    "has at least doubled or halved since (a listing), it is net income over diluted shares, before "
     "preferred dividends, and the hover says so. P/E is the last close over that EPS, and a loss shows \u2014. Dividend is the cash paid per share over the "
     "last year, one-off specials left out, and Yield is that over the last close. Beta is the one-year one against SPY.</p>"
     "<p><b>Fetch</b> does nothing here and the board has no Fetch button: a watch list is yours, not downloaded, "

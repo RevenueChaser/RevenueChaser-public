@@ -7,6 +7,7 @@ import { ChartBlock, Legend, SegmentedControl, SymbolTile } from '../components'
 import { Around } from './Around';
 import { CellView } from './Cells';
 import { reach, reportOf, ticks, type Card, type Column, type Name, type Page, type Quarter, type Window } from './data';
+import { told } from './words';
 
 type Props = { d: Page; name: Name; window: Window; onWindow: (w: Window) => void; lists: (t: string) => number; onLists: (t: string) => void };
 
@@ -95,7 +96,7 @@ export function RuleRadar({ axes }: { axes: Card['radar'] }) {
   };
   return (
     <>
-      <svg className="rc-er-radar" viewBox={`-20 0 ${SIZE + 40} ${SIZE}`} role="img" aria-label={axes.map((a) => a.label).join(', ')}>
+      <svg className="rc-er-radar" viewBox={`-80 0 ${SIZE + 160} ${SIZE}`} role="img" aria-label={axes.map((a) => a.label).join(', ')}>
         {[0.25, 0.5, 0.75, 1].map((f) => <circle key={f} cx={c} cy={c} r={r * f} data-zero={f === 0.5 || undefined} />)}
         {axes.map((a, i) => <line key={a.label} x1={c} y1={c} x2={at(i, 1)[0]} y2={at(i, 1)[1]} />)}
         <polygon points={axes.map((a, i) => at(i, a.v).join(',')).join(' ')} />
@@ -132,6 +133,7 @@ function Charts({ card, window }: { card: Card; window: Window }) {
     series: series.map(([name, c]) => ({ name, c, ...(more.mark === 'bars' ? {} : { mark: name === 'Consensus' ? ('levels' as const) : ('points' as const) }) })), ...more,
   });
   const estimated = quarters.some((q) => q.revenue_est !== null);
+  const revenues = quarters.filter((q) => q.revenue_actual !== null).length;
   const none = <p className="rc-er-quiet">No completed earnings history.</p>;
   return (
     <>
@@ -145,10 +147,10 @@ function Charts({ card, window }: { card: Card; window: Window }) {
         </>
       ) : (
         <>
-          <ChartBlock
+          {revenues === 1 && !estimated ? <p className="rc-er-quiet">Revenue is stored for one quarter only: no chart.</p> : <ChartBlock
             label="Revenue by quarter" height={150} dataAsof={null}
             body={chart('Revenue ($)', 'Reported revenue of each quarter.', [['Actual', quarters.map((q) => q.revenue_actual)], ...(estimated ? [['Consensus', quarters.map((q) => q.revenue_est)] as [string, Array<number | null>]] : [])], { mark: 'bars', compactTicks: true, legend: 'names' })}
-          />
+          />}
           <Said figures={figures.revenue} />
         </>
       )}
@@ -172,7 +174,7 @@ function Charts({ card, window }: { card: Card; window: Window }) {
             <tr key={i}>
               <th scope="row">
                 {q.q}
-                <small>{q.date}</small>
+                <small>{told(q.date)}</small>
               </th>
               <td>
                 {q.words.eps}

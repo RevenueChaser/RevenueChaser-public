@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -95,6 +94,9 @@ fun AlertsScreen(
     asks: AlertsAsks = AlertsAsks(),
     onNotifications: () -> Unit = {},
     onBattery: () -> Unit = {},
+    /** True while Android stops the app whenever it is closed. */
+    restricted: Boolean = false,
+    onRestricted: () -> Unit = {},
 ) {
     val c = LocalRc.current
     var watchFor by remember { mutableStateOf<String?>(null) }
@@ -103,6 +105,7 @@ fun AlertsScreen(
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Spacer(Modifier.height(0.dp)) }
         if (!canShow) item { RcNotice("Notifications are off for this app, so no message can reach you.", "Turn on", onNotifications) }
+        else if (restricted) item { RcNotice("Android stops this app when it is closed, so no message can reach you then. Allow background activity under Battery usage.", "Open settings", onRestricted) }
         else if (saving) item { RcNotice("Android's battery saving can hold a message back for 15 minutes or more. Allow this app to run in the background.", "Allow", onBattery) }
         view.note?.let { item { RcBanner(it, c.neg, c.negSoft) } }
         view.keptWhy?.let { item { RcBanner("The alerts could not be read ($it). Press Refresh to try again.", c.neg, c.negSoft) } }
@@ -123,7 +126,7 @@ fun AlertsScreen(
         if (kept.options.isNotEmpty()) {
             item { SheetTitle("On a board") }
             item { NewBoardAlert(ui, kept, names, view.busy, asks) }
-            if (kept.boards.isEmpty()) item { CoQuiet("A message comes when a ticker newly meets the condition after a run of the board. The alert stays on until you delete it.") }
+            if (kept.boards.isEmpty()) item { CoQuiet("A message comes when a ticker newly meets the condition after a run of the board, and for insiders and Congress when a new filing is read. The alert stays on until you delete it.") }
             items(kept.boards, key = { it.id }) { a -> OnBoard(a, view.busy, onList(a.ticker), asks) { watchFor = a.ticker } }
         }
         item { SheetTitle("Messages") }

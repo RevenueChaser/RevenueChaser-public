@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { changesFor, pickProvider, picksOf, readWriters, saveWriters, writerGreyed, writerRows, type LlmJob } from './LlmWriters';
+import { backupChoices, changesFor, feeWords, NO_BACKUP, pickBackup, pickProvider, picksOf, readWriters, saveWriters, writerGreyed, type LlmJob } from './LlmWriters';
 
 const JOBS: LlmJob[] = [
   { job: 'profiles', label: 'Company profiles', where: 'Value Chain', provider: 'evren', model: 'evren-large', paid: false },
@@ -22,9 +22,9 @@ describe('readWriters', () => {
   });
 });
 
-describe('writerRows', () => {
-  it('writes the fee in words, one row a job', () => {
-    expect(writerRows(JOBS).map((row) => [row.id, row.cells.fee])).toEqual([['profiles', 'no fee'], ['notes', 'paid · off-peak']]);
+describe('feeWords', () => {
+  it('writes the fee in words, off-peak for the DeepSeek API alone', () => {
+    expect([feeWords(false, 'evren'), feeWords(true, 'deepseek'), feeWords(true, 'claude')]).toEqual(['no fee', 'paid · off-peak', 'paid']);
   });
 });
 
@@ -40,9 +40,28 @@ describe('the picker (#1318, avo 12 Dec 2026)', () => {
     const picks = picksOf([NAMING]);
     expect(changesFor([NAMING], picks)).toEqual({});
     const moved = pickProvider(NAMING, 'deepseek', picks[NAMING.job]);
-    expect(moved).toEqual({ provider: 'deepseek', model: 'ds-flash' });
+    expect(moved).toEqual({ provider: 'deepseek', model: 'ds-flash', backup: NO_BACKUP, backupModel: NO_BACKUP });
     expect(changesFor([NAMING], { [NAMING.job]: moved })).toEqual({ RELATEDNESS_NAMING_WRITER: 'deepseek', RELATEDNESS_NAMING_MODEL: 'ds-flash' });
-    expect(changesFor([NAMING], { [NAMING.job]: { provider: 'evren', model: 'evren-a' } })).toEqual({});
+    expect(changesFor([NAMING], { [NAMING.job]: { provider: 'evren', model: 'evren-a', backup: NO_BACKUP, backupModel: NO_BACKUP } })).toEqual({});
+  });
+});
+
+describe('the backup (avo 28 Dec 2026)', () => {
+  const BACKED: LlmJob = {
+    ...NAMING, backup_provider: NO_BACKUP, backup_model: NO_BACKUP, backup_writers: ['evren', 'deepseek'],
+    backup_writer_key: 'RELATEDNESS_NAMING_BACKUP_WRITER', backup_model_key: 'RELATEDNESS_NAMING_BACKUP_MODEL', no_backup: '',
+  };
+  const now = picksOf([BACKED])[BACKED.job]!;
+  it('offers every writer but the main one, and sends the backup pair alone', () => {
+    expect(backupChoices(BACKED, now).map((w) => w.provider)).toEqual(['deepseek']);
+    const picked = pickBackup(BACKED, 'deepseek', now);
+    expect(picked).toEqual({ provider: 'evren', model: 'evren-a', backup: 'deepseek', backupModel: 'ds-flash' });
+    expect(changesFor([BACKED], { [BACKED.job]: picked })).toEqual({ RELATEDNESS_NAMING_BACKUP_WRITER: 'deepseek', RELATEDNESS_NAMING_BACKUP_MODEL: 'ds-flash' });
+    expect(pickBackup(BACKED, NO_BACKUP, picked)).toEqual(now);
+  });
+  it('drops a backup when the main writer moves onto it, so the save is never refused for that', () => {
+    const picked = pickProvider(BACKED, 'deepseek', pickBackup(BACKED, 'deepseek', now));
+    expect(picked).toEqual({ provider: 'deepseek', model: 'ds-flash', backup: NO_BACKUP, backupModel: NO_BACKUP });
   });
 });
 

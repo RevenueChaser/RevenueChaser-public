@@ -9,7 +9,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   ABOUT, cap, dotWords, fixed, heatGroups, heatView, HOME, moved, pathsOf, pct2, ramp, shows, signed, strength, trailPaths, withExtras, type Extras, type Heat, type Main, type Place, type Trail,
 } from './data';
-import { faded, frame, PAD, plates, squarify, WHOLE, zoom, type View } from './geometry';
+import { plainDays } from '../format/format';
+import { faded, frame, PAD, plates, spaced, squarify, WHOLE, zoom, type View } from './geometry';
 import sample from './rotation.sample.json';
 
 const source = (name: string) => readFileSync(join(import.meta.dirname, '../../../../module_sector_rotation', name), 'utf8');
@@ -128,9 +129,12 @@ describe("v1's trail page (SR10)", () => {
       p.points.forEach((q, i) => {
         if (q === null) return expect(p.stops?.[i]).toBeNull();
         expect(q[2]).toBe(weeks[i].week);
-        expect(p.stops?.[i]?.[1]).toContain(`${weeks[i].day} (${weeks[i].label})`);
+        expect(p.stops?.[i]?.[1]).toContain(`${plainDays(weeks[i].day)} (${weeks[i].label})`);
       });
     }
+  });
+  it('says the day of a week only where its words have room', () => {
+    expect(spaced([{ x: 0, y: 0 }, { x: 20, y: 5 }, { x: 45, y: 5 }, { x: 46, y: 30 }])).toEqual([true, false, true, true]);
   });
   it("shrinks the weeks behind by v1's numbers", () => {
     const [max, decay, floor] = ['TRAIL_MAX_R', 'TRAIL_DECAY', 'TRAIL_FLOOR_R'].map((name) => Number(new RegExp(`^${name} = (.*)$`, 'm').exec(report)?.[1]));

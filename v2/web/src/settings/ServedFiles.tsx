@@ -4,6 +4,7 @@
 import { useState } from 'react';
 
 import { Chip } from '../components';
+import { plainDays } from '../format/format';
 import { FILES_URL, cellWords, pickFiles, readSample, structure, type Build, type FileTable, type Reader, type Sample, type ServedFile, type Step } from './files';
 import { Code, Dim, Grid, Part, usePart } from './part';
 
@@ -17,9 +18,9 @@ function Builds({ rows }: { rows: readonly Build[] }) {
         cells: [
           <Code key="f">{b.file}</Code>,
           <span key="m">{b.mode}{b.mode_note && <Dim> · {b.mode_note}</Dim>}</span>,
-          b.built,
+          plainDays(b.built ?? '—'),
           b.parquet,
-          <span key="a">{b.audit}{b.audit_found && <> · <span data-tone={b.differs ? 'amber' : 'pos'}>{b.audit_found}</span></>}{b.audit_at && <Dim> · {b.audit_at}</Dim>}</span>,
+          <span key="a">{b.audit}{b.audit_found && <> · <span data-tone={b.differs ? 'amber' : 'pos'}>{b.audit_found}</span></>}{b.audit_at && <Dim> · {plainDays(b.audit_at)}</Dim>}</span>,
           b.owed === null ? '—' : <span key="o" data-tone="amber">{b.owed}</span>,
         ],
       }))} />

@@ -228,19 +228,20 @@ export const hasPremium = (d: Pick<Session, 'source'>): boolean => d.source === 
 
 export function columnsOf(d: Session, view: View): ColumnSpec[] {
   const col = (key: string, label: string, kind: ColumnSpec['kind'], more: Partial<ColumnSpec> = {}): ColumnSpec => ({ key, label, kind, ...more });
-  const prem = col('prem', 'Premium', 'number', { sortable: view === 'Prints' || hasPremium(d) });
+  // Only Unusual Whales gave one; without it the column would be a dash on every row.
+  const prem = view === 'Prints' || hasPremium(d) ? [col('prem', 'Premium', 'number')] : [];
   const flags = col('flags', 'Flags', 'text', { sortable: false });
   if (view === 'Prints')
-    return [col('t', 'Print', 'text', { detailKey: 'con' }), prem, col('at', 'Side (estimate)', 'text'), col('time', 'Time (NY)', 'text'), col('size', 'Size', 'number'), col('iv', 'IV', 'number')];
+    return [col('t', 'Print', 'text', { detailKey: 'con' }), ...prem, col('at', 'Side (estimate)', 'text'), col('time', 'Time (NY)', 'text'), col('size', 'Size', 'number'), col('iv', 'IV', 'number')];
   if (view === 'Names')
-    return [col('t', 'Name', 'text', { detailKey: 'con' }), prem, col('sides', 'Calls · puts', 'text', { sortable: false }), col('vol', 'Volume', 'number'), col('chg', 'Open int. change', 'number', { detailKey: 'read' }), col('n', 'Contracts', 'number'), flags];
+    return [col('t', 'Name', 'text', { detailKey: 'con' }), ...prem, col('sides', 'Calls · puts', 'text', { sortable: false }), col('vol', 'Volume', 'number'), col('chg', 'Open interest change', 'number', { detailKey: 'read' }), col('n', 'Contracts', 'number'), flags];
   return [
     col('t', 'Contract', 'text', { detailKey: 'con' }),
-    prem,
+    ...prem,
     // Nothing is ranked by the measure itself until it is collected and tested (#746 step 6).
     col('share', 'Opened share', 'number', { sortable: !d.collecting && d.tested }),
     col('vol', 'Volume', 'number'),
-    col('oi', 'Open int.', 'number', { detailKey: 'move', subSort: { key: 'chg', label: 'Rise', about: 'the change in open interest, the largest rise first' } }),
+    col('oi', 'Open interest', 'number', { detailKey: 'move', subSort: { key: 'chg', label: 'Change', about: 'the change in open interest, the largest rise first' } }),
     ...(hasPremium(d) ? [col('ask', 'At ask', 'number'), col('bid', 'At bid', 'number'), col('multi', 'Multi-leg', 'number')] : []),
     flags,
   ];
@@ -270,7 +271,7 @@ export function tableRow(l: Listed, r: Contract | Name | Print, i: number, d: Se
   }
   const c = r as Contract;
   const matched = c.st === 'matched';
-  const move = matched && c.chg !== null ? signed(c.chg) : c.st === 'pending' ? (hasPremium(d) ? 'next morning' : 'next evening') : '?';
+  const move = matched && c.chg !== null ? signed(c.chg) : c.st === 'pending' ? (hasPremium(d) ? 'next morning' : 'next evening') : c.st === 'stale' ? 'stale' : 'not read';
   return row(c.sym, {
     con: c.con, prem: c.prem, share: c.share, vol: c.vol, oi: matched && c.next !== null ? c.next : c.oi, move: move === '' ? null : move, chg: c.chg,
     ask: c.ask, bid: c.bid, multi: c.multi, 'title.oi': `Open interest before: ${int(c.oi)}`, 'title.share': whyOf(c, d.source)?.long ?? null,

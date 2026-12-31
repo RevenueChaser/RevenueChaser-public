@@ -26,14 +26,18 @@ The loop calls ``Ingest.step(now)`` about once a second. Each step:
    ``?since=<seq>`` with the changed quotes only. ``ts`` is the ingest's receipt time (IBKR gives no exchange time for
    a snapshot; A6 measures from it).
 5. **Charts** (#1684). A ticker opened on its own (``charts``, newest first, at most ``MAX_CHARTS``)
-   also has a stream of 1-minute bars, counted inside the same 90 lines. ``<p>:bars:<sym>`` = ``{t, o, h, l, c, v,
-   ts}`` (column arrays, ``t`` in epoch seconds) with the quote's TTL. ``ts`` is when the last bar data came: an
+   also has a stream of 1-minute bars, counted inside the same 90 lines. The hash ``<p>:chart:<sym>``,
+   with the quote's TTL, holds ``held`` (all bars but the newest as column arrays ``{t, o, h, l, c, v}``, ``t`` in epoch
+   seconds, 0.2 MB), ``at`` (which ``held`` it is), ``newest`` (that bar as a row, ``[]`` without one), ``ts`` and
+   ``error``. While only the newest bar moves, only that is written; ``held`` and ``at`` come with a new minute or an
+   answer to a request. ``ts`` is when the last bar data came: an
    ``error`` written on a drawn chart does not move it, so its clock stays old. A refused stream writes ``error``
    there, leaves the quote alone and is asked again after ``CHART_RETRY_S``, and so is a stream IBKR has not answered
    by then. No chart is repeated within ``CHART_REPEAT_S`` for a fault's end. While its history farm is broken (2105) an empty chart says so; 2106, or an answer to a request, ends that
    and asks for every silent chart once more. The key goes when the ticker has been closed for ``RELEASE_S``.
 6. **Option flow** (#1684, ``flow.py``). One ticker's contracts, up to 80 lines, taken before the lists: while the
-   panel is open the list keeps its first rows live and the rest are named in ``not_live``. No hold after it closes.
+   panel is open the list keeps its first rows live and the rest are named in ``not_live``. No hold after it closes. An
+   index takes one line more, for its late price (``flow.index``); that price reaches the flow alone.
 7. **Price alerts** (#1238 step 17, ``alerts.py``). The armed tickers hold a line while New York trades, before anything a
    screen wants, and the option flow leaves them room. A fault of the alerts is printed and never stops a price.
 8. **Heartbeat.** ``feed.heartbeat`` = now. Stale comes from the feed, never from a quiet symbol (A8): see
@@ -52,7 +56,7 @@ MAX_CHARTS = 4               # bar streams at once; each counts as a line (wheth
 CHART_REPEAT_S = 15          # IBKR refuses the same history request again sooner than this (162)
 CHART_RETRY_S = 60           # a chart can fail for a passing reason (10182, 162), so it is asked again; a quote is not
 SPARE_LINES = 2              # besides the charts: lines the option flow leaves for the opened tickers' own quotes
-MAX_BARS = 800               # two regular sessions of minutes, 780
+MAX_BARS = 3900              # ten regular sessions of minutes
 RELEASE_S = 60               # a symbol no read named for this long gives its line back
 SYMBOLS_EVERY_S = 2          # how often the wanted set is read (Redis keys; the HTTP reads are cached in wants)
 STALE_S = 5                  # a heartbeat older than this means the ingest itself stopped (A8)
@@ -84,6 +88,8 @@ class Source(Protocol):
     def unsubscribe_bars(self, sym: str) -> None: ...
     def subscribe_option(self, contract) -> None: ...
     def unsubscribe_option(self, con_id: int) -> None: ...
+    def subscribe_late(self, sym: str) -> None: ...
+    def unsubscribe_late(self, sym: str) -> None: ...
     def poll(self) -> list[tuple]: ...
 
 
@@ -104,6 +110,7 @@ class Ingest:
         self.alerts = alerts                   # an alerts.PriceAlerts; not imported here either
         self.alerts_faults: set[str] = set()
         self.options: dict[int, object] = {}   # contract id -> the contract on a line
+        self.late: str | None = None           # the index whose late price is on a line
         self.seen: dict[str, float] = {}       # symbol -> the last read that named it
         self.order: list[str] = []
         self.next_read = 0.0
@@ -150,6 +157,7 @@ class Ingest:
         self.subscribed.clear()
         self.charting.clear()
         self.options.clear()
+        self.late = None
         if self.flow is not None:
             self.flow.new_session()
         self.faults.clear()
@@ -198,6 +206,8 @@ class Ingest:
     def _ask_again(self, now: float) -> None:
         """Every line and chart once more on the same connection; the source replaces the request it holds."""
         self.asked_again = True
+        if self.late:                                  # first, as in ``_sync``
+            self.source.subscribe_late(self.late)
         for sym in sorted(self.subscribed):
             self.source.subscribe(sym)
         for sym in sorted(self.charting):
@@ -272,7 +282,7 @@ class Ingest:
         for sym in sorted(self.drawn.difference(opened)):
             self.bars.pop(sym, None)
             self.bars_ts.pop(sym, None)
-            self.r.delete(f"{self.p}:bars:{sym}")     # reopened later, it must not start from an old chart
+            self.r.delete(f"{self.p}:chart:{sym}")    # reopened later, it must not start from an old chart
             self.drawn.discard(sym)
         self.refused = {s: why for s, why in self.refused.items() if s in order}
         # The first of the order hold the lines, so a ticker opened now gets one from the end of a full list.
@@ -281,12 +291,18 @@ class Ingest:
         options = self.flow.choose(now, self.last, flow_room) if self.flow is not None else {}
         for con_id in sorted(self.options.keys() - options):
             self.source.unsubscribe_option(con_id)
-        room = MAX_LINES - len(charts) - len(options)
+        late = self.flow.index(now) if self.flow is not None else None
+        if self.late not in (None, late):
+            self.source.unsubscribe_late(self.late)
+        room = MAX_LINES - len(charts) - len(options) - (late is not None)
         keep, self.over_cap = asked[:room], asked[room:]
         for sym in sorted(self.subscribed.difference(keep)):
             self.source.unsubscribe(sym)
             self.quoted.pop(sym, None)
             self.last.pop(sym, None)     # back on a line later, its first quote is news to a client that polls since
+        if late not in (None, self.late):              # before the new lines, so IBKR answers none of them while it gives late prices
+            self.source.subscribe_late(late)
+        self.late = late
         for sym in keep:
             if sym not in self.subscribed:
                 self.source.subscribe(sym)
@@ -354,6 +370,14 @@ class Ingest:
                 self.flow.tick(con_id, fields)
                 if self.options_fault_at is not None and now - self.options_fault_at > SETTLE_S:
                     self.options_fault_at = None
+            elif kind == "late":
+                self.flow.late_price.update(ev[2])
+            elif kind == "late_error":
+                _, _sym, code, text = ev
+                if code == COMPETING:
+                    self._error(None, code, text, now)
+                elif code not in (DELAYED, PART_MISSING, *NOTICE_CODES):
+                    self.flow.refuse_index(f"{code} {text}", now)      # ``index`` gives the line back at the next step
             elif kind == "option_error":
                 _, con_id, code, text = ev
                 if code == COMPETING:
@@ -470,29 +494,38 @@ class Ingest:
     def _bars(self, sym: str, rows: list[tuple], now: float) -> None:
         """Merge ``(t, open, high, low, close, volume)`` rows by their minute; an update replaces the forming bar."""
         held = self.bars.setdefault(sym, {})
+        forming = bool(rows) and {row[0] for row in rows} == {next(reversed(held), None)}
         held.update((row[0], row) for row in rows)
-        self.bars[sym] = {t: held[t] for t in sorted(held)[-MAX_BARS:]}
+        if not forming:
+            self.bars[sym] = {t: held[t] for t in sorted(held)[-MAX_BARS:]}
         if rows:
             self._stamp(sym, now)
-        self._write_bars(sym, now)
+        self._write_bars(sym, now, forming=forming)
 
     def _stamp(self, sym: str, now: float) -> None:
         """Always a later one: a client asks for what is newer than the ``ts`` it has."""
         self.bars_ts[sym] = max(now, self.bars_ts.get(sym, 0.0) + 0.001)
 
-    def _write_bars(self, sym: str, now: float, *, error: str = "") -> None:
+    def _write_bars(self, sym: str, now: float, *, error: str = "", forming: bool = False) -> None:
+        """``forming``: only the newest bar moved, so the 0.2 MB of the others stay as they were written."""
         self.drawn.add(sym)
-        rows = list(self.bars.get(sym, {}).values())
-        if not rows:
+        bars = self.bars.get(sym, {})
+        if not bars:
             self._stamp(sym, now)
-        doc = {k: [row[i] for row in rows] for i, k in enumerate("tohlcv")}
-        self.r.set(f"{self.p}:bars:{sym}", json.dumps({
-            **doc, "ts": self.bars_ts[sym], **({"error": error} if error else {})}), ex=QUOTE_TTL_S)
+        fields = {"newest": json.dumps(bars[next(reversed(bars))] if bars else []), "ts": self.bars_ts[sym], "error": error}
+        if not forming:
+            rows = list(bars.values())[:-1]
+            fields.update(at=self.bars_ts[sym], held=json.dumps({k: [row[i] for row in rows] for i, k in enumerate("tohlcv")}))
+        key = f"{self.p}:chart:{sym}"
+        pipe = self.r.pipeline()
+        pipe.hset(key, mapping=fields)
+        pipe.expire(key, QUOTE_TTL_S)
+        pipe.execute()
 
     def _write_feed(self, now: float) -> None:
         full = "options flow holds the lines" if self.options else f"over the {MAX_LINES}-line cap"
         not_live = {**self.refused, **dict.fromkeys(self.over_cap, full)}
         self.r.hset(f"{self.p}:feed", mapping={
             "state": self.state, "since": self.since if self.since is not None else "",
-            "lines_used": len(self.subscribed) + len(self.charting) + len(self.options), "last_error": self.last_error,
+            "lines_used": len(self.subscribed) + len(self.charting) + len(self.options) + (self.late is not None), "last_error": self.last_error,
             "heartbeat": now, "not_live": json.dumps(not_live, sort_keys=True)})

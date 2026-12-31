@@ -15,6 +15,10 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
 * **A change carries its sign.** A KPI figure its quote calls a move ("declined 26%", "rose by $5.6 million") shows as
   ``−26 %`` or ``+5.6 USD million`` (:func:`change_sign`), never as if it were the level.
 * **A figure its quote gives for a longer span says so** (#2889): "full year" or "year to date".
+* **Prompt ``-5`` answers avo's questions** (#2719, 25 Dec 2026): the guide, the three main numbers against last year,
+  the reason, the risks and what stayed unanswered, each quote with its speaker. A reason and the guide's direction stand
+  only as a second look left them (:data:`SECOND_LOOK`); the half-answered questions missed their line and are not shown.
+  An older read keeps its own sections until its company is read again.
 * **The analysts' hard questions are their own read** (``earnings.hard``, #2889): the questions that name something weak,
   each as the analyst's own sentence, only for the same call; never a score. They replaced the ``pushback`` rows of
   ``earnings.against`` (#1932), half of which were plain questions (avo, 26 Dec 2026).
@@ -23,18 +27,38 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 
-from revenuechaser.rcdata import call_read, hard_questions
+from revenuechaser.rcdata import call_quarter, call_read, call_second, hard_questions
 
 QUESTION = "earnings.call"
 #: Prompt versions whose audit passed (wrong numbers at most 5 %). ``-2``: 1.6 % wrong numbers (7 Dec 2026),
-#: ``-4``: 0.6 % (8 Dec 2026).
-AUDITED = frozenset({"earnings.call-2", "earnings.call-4"})
+#: ``-4``: 0.6 % (8 Dec 2026), ``-5``: 2.1 % (8 of 384 guides and main numbers of 30 calls nobody had read, 27 Dec 2026).
+AUDITED = frozenset({"earnings.call-2", "earnings.call-4", "earnings.call-5"})
 #: The parts of an audited read whose labels were too often wrong, not shown (avo, 23 Dec 2026; ``-4``: at least
 #: 23 of the 98 items of these three wrong, at most 24 of the other 382).
 HIDDEN_PARTS = {"earnings.call-4": ("analyst_figures", "capital_actions", "one_offs")}
+#: Reads whose direction and reasons need the second look (``earnings.call_second``): alone the direction was wrong in 5 of 30
+#: calls and 9 of 64 reasons were none or another number's (27 Dec 2026). Without an audited one both are hidden.
+SECOND_LOOK = {"earnings.call-5": ("guide_direction", "cause")}
+SECOND = "earnings.call_second"
+#: The second looks that passed on calls nobody had read, by prompt version and model: 2 of 53 reasons wrong, 27 Dec 2026.
+AUDITED_SECOND = frozenset({("earnings.call_second-1", "evren-deepseek-v4.1-flash-nothink")})
+#: Reads whose half-answered questions are not shown: 8 of 32 were in fact answered, 1 of the 25 not answered at all (26 Dec 2026).
+HALF_ANSWERED_HIDDEN = frozenset({"earnings.call-5"})
+#: Reads whose risks stand without their "new" mark: wrong on 6 of the 45 a reader could judge (27 Dec 2026).
+NEW_MARK_HIDDEN = frozenset({"earnings.call-5"})
+#: Where ``call_read`` cuts a reason, a risk, a topic and a promise.
+TEXT_LIMIT = 200
+#: What the foot calls a hidden part.
+_PART = {"analyst_figures": "analyst figures", "capital_actions": "capital actions", "one_offs": "one-offs",
+         "cause": "reasons", "risks": "risks", "unanswered": "unanswered questions",
+         "key_numbers": "main numbers", "guide_direction": "the guide's direction", "half_answered": "half-answered questions",
+         "new_mark": 'the "new" mark of a risk'}
+#: Whether an item is shown whose turn the provider gives another role than the model read; the sample decides (#2719).
+SHOW_ROLE_DIFFERS = True
 #: Fields no section draws, under any prompt: the foot counts none of them (#2790 point 4).
-UNDRAWN = ("reported", "reconciliation", "call_format")
+UNDRAWN = ("reported", "reconciliation", "call_format", "tone_prepared", "tone_answers", "roles_differ")
 #: The analysts' hard questions (#2889), shown only for a prompt version and model that were tried on unused calls:
 #: ``-1`` showed 78 turns of 29 calls, 8 of them plain questions (25 Dec 2026); avo chose it for the cards on 26 Dec 2026.
 HARD = "earnings.hard"
@@ -49,7 +73,7 @@ _KPI_WORD = {"beat": "beat", "miss": "miss", "above_plan": "above plan", "below_
 #: The span a KPI's quote names when it is longer than the quarter (#2889).
 _PERIOD_WORD = {"full_year": "full year", "year_to_date": "year to date"}
 _UNANSWERED_WORD = {"no_number": "no number given", "range_only": "range only", "follow_up": "offered a follow-up",
-                    "deflected": "deflected"}
+                    "deflected": "deflected", "unclear": "no clear answer"}
 _CAPITAL_WORD = {"dividend": "Dividend", "buyback": "Buyback", "debt": "Debt", "m_and_a": "M&A", "other": "Other"}
 _PROMISE_WORD = {"kept": "kept", "slipped": "slipped", "dropped": "dropped"}
 
@@ -78,9 +102,16 @@ def guide_value(g: dict) -> tuple[str, bool]:
     if g.get("words") and low is None and high is None:
         return g["words"], True
     point = low is not None and high in (None, low) or high is not None and low is None
-    if point and not g.get("spread") and call_read.a_range(g.get("quote") or ""):
+    # A range, or a figure that the words leave open to one side ("up to 2 gigawatts"), is never shown as a plain number.
+    if point and not g.get("spread") and (call_read.a_range(g.get("quote") or "")
+                                          or low is not None and high is not None and call_read.one_end(low, g.get("quote") or "", g.get("unit") or "")):
         return g.get("quote") or "", True
     text = _amount(low if low is not None else high, g.get("unit") or "", high)
+    if (low is None) != (high is None):
+        side = call_read.one_end(high if low is None else low, g.get("quote") or "", g.get("unit") or "")
+        if side == call_read.NEGATED:                       # "will not exceed $2 billion": the words know which side it is
+            return g["quote"], True
+        text = f"{side} {text}" if side == ("at least" if high is None else "up to") else text
     if g.get("spread"):
         text += f" ± {_num(g['spread'])} {g.get('spread_unit') or ''}".rstrip()
     return text, False
@@ -140,23 +171,31 @@ def _quarter(accession: str) -> str:
     return head.split(":", 1)[1] if ":" in head else ""
 
 
-_LABEL = re.compile(r"(\d{4})Q([1-4])")
-
-
 def _when(ticker: str, cik: str, quarter: str) -> dict:
-    """``date``: the day the call's quarter was reported, None when the store cannot say; ``older``: the company has
+    """``date``: the day the call's quarter was reported, None when the store or the call's words cannot say; ``older``: the company has
     reported two or more quarters since (#3007; avo, 27 Dec 2026: show it, with its date and "older call")."""
     from revenuechaser.rcdata import read
     from revenuechaser.rcdata.build.fundamentals.av_earnings import label_of
     calendar = next(iter(read.fiscal_calendar([ticker])), None) or {}
-    newest = str(calendar.get("latest_label") or "")
-    ours, last = _LABEL.fullmatch(quarter), _LABEL.fullmatch(newest)
+    ours, last = call_quarter.number(quarter), call_quarter.number(calendar.get("latest_label"))
     if ours is None or last is None:
         return {"date": None, "older": False}
-    behind = 4 * (int(last[1]) - int(ours[1])) + int(last[2]) - int(ours[2])
+    labels = [quarter]
+    if ours < last:
+        # Alpha Vantage can store the newest call under the company's own name for the quarter, a year lower (#3242).
+        labels = call_quarter.readings(quarter, calendar, read.earnings_transcript([ticker], quarter),
+                                       next(iter(read.form_release([cik])), None))
+    behind = min(last - call_quarter.number(label) for label in labels)
+    if len(labels) > 1:
+        return {"date": None, "older": behind >= 2}
+    month = calendar.get("fiscal_year_end_month")
+
+    def label(end) -> str | None:
+        # A year that ends in the first days of February is month 2 in the calendar, while its quarters are stored a month
+        # earlier, as 31 October (OXM, VNCE: #3198). Only an end without a label of its own is read that way.
+        return label_of(end, month) or (label_of(end + timedelta(days=28), month) if end else None)
     day = calendar.get("latest_report_date") if behind == 0 else next(
-        (r["report_date"] for r in read.earnings_report_history(cik)
-         if label_of(r["period_end"], calendar.get("fiscal_year_end_month")) == quarter), None)
+        (r["report_date"] for r in read.earnings_report_history(cik) if label(r["period_end"]) == labels[0]), None)
     return {"date": day, "older": behind >= 2}
 
 
@@ -173,6 +212,16 @@ def _direction(answer: dict) -> str:
     value = (answer.get("guide_direction") or {}).get("value") or ""
     read = answer.get("guide") or any(d.get("field") == "guide" for d in answer.get("dropped") or [])
     return "" if value == "none" and read else value
+
+
+def _second_looks(rows: list[dict]) -> dict[str, dict]:
+    """The second look at each of these ``earnings.call`` rows that needs one and has an audited one of the same call, by CIK.
+    A look from before the call was read again still counts: it judged that call's own lines and was never told the first direction."""
+    from revenuechaser.rcdata import read
+    calls = {str(r["cik"]): r.get("accession") for r in rows if r.get("prompt_version") in SECOND_LOOK}
+    return {str(r["cik"]): r["answer"] for r in (read.sec_reads(list(calls), SECOND) if calls else [])
+            if r.get("answer") and (r.get("prompt_version"), r.get("model")) in AUDITED_SECOND
+            and r.get("accession") == calls.get(str(r["cik"]))}
 
 
 def peers(ticker: str) -> list[dict]:
@@ -192,10 +241,13 @@ def peers(ticker: str) -> list[dict]:
         return []
     ciks = {str(r["cik"]): r["ticker"] for r in read.fundamental_companies(same) if r.get("cik")}
     out = []
-    for row in read.sec_reads(list(ciks), QUESTION):
-        if row.get("prompt_version") not in AUDITED or not row.get("answer"):
-            continue
-        d = _direction(row["answer"])
+    rows = [r for r in read.sec_reads(list(ciks), QUESTION) if r.get("prompt_version") in AUDITED and r.get("answer")]
+    looks = _second_looks(rows)
+    for row in rows:
+        answer = row["answer"]
+        if row["prompt_version"] in SECOND_LOOK:
+            answer = call_second.settle(answer, looks.get(str(row["cik"])))
+        d = _direction(answer)
         if d:
             out.append({"ticker": ciks.get(str(row["cik"]), ""), "quarter": _quarter(row.get("accession")),
                         "direction": d})
@@ -217,16 +269,34 @@ def card(ticker: str) -> dict:
             **_when(ticker, cik, quarter)}
     if row.get("prompt_version") not in AUDITED:
         return {**base, "state": "not_audited"}
-    hidden = HIDDEN_PARTS.get(row["prompt_version"], ())
-    answer = {k: v for k, v in row["answer"].items() if k not in hidden}
+    hidden, whole, unconfirmed = HIDDEN_PARTS.get(row["prompt_version"], ()), row["answer"], 0
+    if row["prompt_version"] in SECOND_LOOK:
+        look = _second_looks([row]).get(str(row["cik"]))
+        if look is None and (whole.get("cause") or (whole.get("guide_direction") or {}).get("value")):
+            hidden = (*hidden, *SECOND_LOOK[row["prompt_version"]])
+        elif look is not None:
+            whole = call_second.settle(whole, look)
+            unconfirmed = len(row["answer"].get("cause") or []) - len(whole["cause"])
+            if (row["answer"].get("guide_direction") or {}).get("value") and not whole["guide_direction"]["value"]:
+                hidden = (*hidden, "guide_direction")               # the two readings differ: the foot says it is not shown
+    answer = {k: v for k, v in whole.items() if k not in hidden}
+    if row["prompt_version"] in HALF_ANSWERED_HIDDEN:
+        answer["unanswered"] = [u for u in answer.get("unanswered") or [] if u.get("settled") == "no"]
+    if row["prompt_version"] in NEW_MARK_HIDDEN:
+        answer["risks"] = [{**r, "new": False} for r in answer.get("risks") or []]
+    if not SHOW_ROLE_DIFFERS:
+        answer = {k: [i for i in v if not (isinstance(i, dict) and call_read.role_differs(i))] if isinstance(v, list) else v
+                  for k, v in answer.items()}
     if answer.get("checked"):
         # an item cut by its list's cap is not in the count of dropped ones (``call_read.OVER``)
         dropped = [d for d in answer.get("dropped") or [] if d.get("field") in (*hidden, *UNDRAWN)
                    and d.get("why") != "over MAX_ITEMS"]
         answer["checked"] = {**answer["checked"],
-                             "dropped": int(answer["checked"].get("dropped") or 0) - len(dropped)}
+                             "dropped": int(answer["checked"].get("dropped") or 0) - len(dropped) + unconfirmed}
     return {**base, "state": "shown", "answer": answer,
-            "hidden": bool(hidden), "peers": peers(ticker),
+            "hidden": [*hidden, *(part for part, versions in (("half_answered", HALF_ANSWERED_HIDDEN), ("new_mark", NEW_MARK_HIDDEN))
+                                  if row["prompt_version"] in versions)],
+            "peers": peers(ticker),
             "hard": hard(cik, row.get("accession"))}
 
 
@@ -252,7 +322,8 @@ def _cite(item: dict, source_key: str = "source", quote_key: str = "quote") -> l
     src = item.get(source_key) or ""
     if not src:
         return []
-    return [{"src": src, "quote": item.get(quote_key) or "", "kind": "release" if src.startswith("R") else "call"}]
+    quote, who = item.get(quote_key) or "", item.get(quote_key.replace("quote", "speaker"))
+    return [{"src": src, "quote": f"{who}: “{quote}”" if who else quote, "kind": "release" if src.startswith("R") else "call"}]
 
 
 def _tags(*pairs) -> list[dict]:
@@ -287,6 +358,36 @@ def _kpi_rows(a: dict) -> list[dict]:
     return out
 
 
+def _number_rows(a: dict) -> list[dict]:
+    """The main numbers: the level, its change against last year or last year's figure, and the span when it is not the quarter."""
+    out = []
+    for k in a.get("key_numbers") or []:
+        change = k.get("change")
+        side = "" if change is None else "−" if change < 0 else "+"
+        vs = [f"{side}{_amount(abs(change), k.get('change_unit') or '')} vs last year"] if side else []
+        vs += [f"{_amount(k['prior'], k.get('unit') or '')} a year ago"] if k.get("prior") is not None else []
+        span = _PERIOD_WORD.get(k.get("period") or "", "period not stated" if k.get("period") == "unclear" else "")
+        out.append(_row([_t(k.get("name"), "b"), _t(_amount(k.get("value"), k.get("unit") or "", k.get("value_high")), "val"),
+                         _t(", ".join(vs), "muted")], _tags((span, "warn")), _cite(k)))
+    return out
+
+
+def _whole(text) -> str:
+    """A text that the read cut at its length limit ends after a whole word, with a mark."""
+    text = str(text or "")
+    return text if len(text) < TEXT_LIMIT else text[:TEXT_LIMIT].rsplit(None, 1)[0].rstrip(",;:") + " …"
+
+
+def _cause_rows(a: dict) -> list[dict]:
+    return [_row([_t(c.get("subject"), "b"), _t(_whole(c.get("reason")))],
+                 _tags((c.get("direction") or "", "good" if c.get("direction") == "up" else "bad")), _cite(c))
+            for c in a.get("cause") or []]
+
+
+def _risk_rows(a: dict) -> list[dict]:
+    return [_row([_t(_whole(x.get("risk")))], _tags(("new" if x.get("new") else "", "bad")), _cite(x)) for x in a.get("risks") or []]
+
+
 def _simple(a: dict, field: str, text_key: str, amount_key: str | None = None) -> list[dict]:
     return [_row([_t(it.get(text_key)), _t(_amount(it.get(amount_key), it.get("unit") or "") if amount_key else "",
                                            "val")], [], _cite(it))
@@ -294,7 +395,7 @@ def _simple(a: dict, field: str, text_key: str, amount_key: str | None = None) -
 
 
 def _unanswered_rows(a: dict) -> list[dict]:
-    return [_row([_t(u.get("topic"))], _tags((_UNANSWERED_WORD.get(u.get("label") or "", ""), "warn")),
+    return [_row([_t(_whole(u.get("topic")))], _tags((_UNANSWERED_WORD.get(u.get("label") or "", ""), "warn")),
                  _cite(u, "question_source", "question_quote") + _cite(u, "answer_source", "answer_quote"))
             for u in a.get("unanswered") or []]
 
@@ -317,8 +418,21 @@ def _management_rows(a: dict) -> list[dict]:
             for m in a.get("management_change") or []]
 
 
+#: A due date that reads with "by" in front: a year, a quarter, a month, a half or an end. Any other stands as it was said.
+_TAKES_BY = re.compile(r"(?:\d|'\d|the\b|q[1-4]|h[12]|[12]h|fy|fiscal|calendar|year|end\b|mid|early|late\b|next|this|first|second|third|fourth"
+                       r"|spring|summer|fall\b|autumn|winter|january|february|march|april|may\b|june|july|august|september|october|november|december"
+                       r"|(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b)", re.I)
+
+
+def _due(promise: str, due: str) -> str:
+    """The date beside a promise, once: nothing when the promise's own words name it."""
+    if re.search(rf"(?<!\w){re.escape(due)}(?!\w)", promise):
+        return ""
+    return f"by {due}" if _TAKES_BY.match(due) else due
+
+
 def _promise_rows(a: dict) -> list[dict]:
-    rows = [_row([_t(p.get("promise")), _t(f"by {p.get('due')}", "muted")], [], _cite(p))
+    rows = [_row([_t(_whole(p.get("promise"))), _t(_due(p.get("promise") or "", p.get("due") or ""), "muted")], [], _cite(p))
             for p in a.get("promises") or []]
     for s in a.get("promise_status") or []:
         word = _PROMISE_WORD.get(s.get("status") or "")
@@ -349,13 +463,16 @@ def blocks(c: dict) -> dict | None:
     d = a.get("guide_direction") or {}
     sections = [{"title": t, "rows": rows} for t, rows in (
         ("Guide", _guide_rows(a)), ("Left out of the guide", _simple(a, "not_in_guide", "item")),
+        ("Main numbers", _number_rows(a)), ("Why", _cause_rows(a)), ("Risks", _risk_rows(a)),
         ("One-offs", _simple(a, "one_offs", "item", "amount")), ("Segments and KPIs", _kpi_rows(a)),
         ("Not answered", _unanswered_rows(a)), ("Analyst figures", _analyst_rows(a)),
         ("Capital actions", _capital_rows(a)), ("Management", _management_rows(a)), ("Promises", _promise_rows(a)),
         ("Hard questions", _hard_rows(c.get("hard"))))
         if rows]
     checked = a.get("checked") or {}
-    left = "Analyst figures, capital actions and one-offs of this read are not shown. " if c.get("hidden") else ""
+    parts = [_PART.get(p, p) for p in c.get("hidden") or ()]
+    names = " and ".join(x for x in (", ".join(parts[:-1]), *parts[-1:]) if x)
+    left = f"{names[0].upper()}{names[1:]} of this read are not shown. " if names else ""
     peer = ""
     if c.get("peers"):
         peer = "Same industry, a note only: " + ", ".join(
@@ -365,7 +482,7 @@ def blocks(c: dict) -> dict | None:
             "cites": _cite(d) if d.get("source") else [], "sections": sections, "peer": peer,
             "note": "" if sections else ("Nothing to show from this read." if left else
                                         "The read found nothing the text supports."),
-            "foot": (f"{sum(len(s['rows']) for s in sections)} items, each checked against its source; "
+            "foot": (f"{sum(1 for s in sections for x in s['rows'] if x['cites'])} items, each checked against its source; "
                      f"{int(checked.get('dropped') or 0)} the text did not support were left out. {left}"
                      f"Tap a source chip for its quote. "
                      f"{'R = release, ' if checked.get('release') else ''}T = call turn.")}

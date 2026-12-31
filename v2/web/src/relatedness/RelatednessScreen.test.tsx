@@ -176,7 +176,7 @@ describe('the states of the board (RE7)', () => {
   it('a run without its totals says how to get them, and the rows stay', async () => {
     const { container } = open({ '/part/rel-head': answer({}, 404) });
     await drawn(container);
-    expect(notices(container)).toBe('The totals of this run are not stored. Press REFRESH to write them.');
+    expect(notices(container)).toBe('The totals of this run are not stored. Press Refresh to write them.');
     expect(container.querySelector('[data-rc="rel-tiles"]')).toBeNull();
   });
 

@@ -20,6 +20,7 @@ with that file (#860); since #136 a job's run is a row of ``ops.job_runs2`` inst
 import itertools
 import logging
 import queue
+import re
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -27,6 +28,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from revenuechaser.core import credentials, job_control, ledger, rawstore
+from revenuechaser.core.providers import evren
 from revenuechaser.core.providers.unusual_whales import BREAKER_THRESHOLD, UWClient
 
 logger = logging.getLogger(__name__)
@@ -579,14 +581,63 @@ def list_jobs() -> list[dict]:
     return rows
 
 
+#: The locks of a run that asks the SEC reads' questions. It writes raw files and Parquet, no store, and takes hours.
+_READER_LOCKS = frozenset(("rcdata_fetch_sec_reads", "sec_reads_ask"))
+
+
+def in_the_way(reasons: list[str], wait_for: tuple[str, ...] = ()) -> list[str]:
+    """The reasons of :func:`idle` that a Fetch waits for: all but the locks that write no store (``job_lock.WRITES``: an
+    SEC reads round, a fetch-only run; #3138), which are held for hours. ``wait_for`` names the locks, by prefix, that the
+    caller waits for all the same. A serving kind's lock counts always: its file is being replaced.
+
+    The marker of a process that holds a lock is let by beside the board files: a fetch-only run leaves it there by reading
+    the watch lists, and it stands until the process ends. What such a process writes is what its locks say."""
+    from revenuechaser.core import job_lock
+
+    locks = {r: m.groups() for r in reasons if (m := re.match(r"job lock (\S+) held by pid (\d+)", r))}
+    holders = {pid for _, pid in locks.values()}
+
+    def counts(reason: str) -> bool:
+        if reason in locks:
+            name = locks[reason][0]
+            return bool(job_lock.writes_of(name)) or name.startswith(("rcdata_kind_", *wait_for))
+        marker = re.match(r"process pid (\d+) uses .*[/\\]boards$", reason)
+        return not (marker and marker[1] in holders)
+    return [r for r in reasons if counts(r)]
+
+
 def idle() -> tuple[bool, list[str]]:
     """``(True, [])`` when nothing writes a store now, else ``(False, reasons)``: the deploy gate's question (F8 A).
+    A run of the SEC reader does not count; :func:`beside` names it.
 
     Three probes, all checks only: a dashboard job queued or running; every ``core/job_lock`` name held, by any
     process (``job_lock.holders()``, so a systemd writer the job list never sees counts); and a live
     ``.rc-proc-<pid>`` marker of another process in either store dir, the board files' and the market dir of
     ``rcdata``. A marker whose pid is gone (or reused) is a leftover and does not count.
     """
+    reasons = _reasons()
+    apart = set(_reader(reasons))
+    reasons = [r for r in reasons if r not in apart]
+    return not reasons, reasons
+
+
+def beside() -> list[str]:
+    """The locks and markers of a running SEC reader, which :func:`idle` leaves out. Before a deploy it is stopped by pausing
+    its dataset (``POST /api/build/schedule/sec/reads/pause``): it stores what it has read and ends."""
+    return _reader(_reasons())
+
+
+def _reader(reasons: list[str]) -> list[str]:
+    """Those of ``reasons`` that are the SEC reader's: its locks, EVREN's turn when it holds it (a News job may), and its
+    process's marker beside the board files unless that process holds another lock as well (a round inside a store build)."""
+    locks = {r: m.groups() for r in reasons if (m := re.match(r"job lock (\S+) held by pid (\d+)", r))}
+    asks = {pid for name, pid in locks.values() if name in _READER_LOCKS}
+    pids = asks - {pid for name, pid in locks.values() if name not in (*_READER_LOCKS, evren.TURN_LOCK)}
+    return [r for r in reasons if (locks[r][0] in _READER_LOCKS or locks[r][0] == evren.TURN_LOCK and locks[r][1] in asks if r in locks else
+                                   (m := re.match(r"process pid (\d+) uses .*[/\\]boards$", r)) is not None and m[1] in pids)]
+
+
+def _reasons() -> list[str]:
     from revenuechaser.core import config, job_lock
 
     reasons = [f"job {j.get('module')} {j.get('status')} ({j.get('id')})" for j in list_jobs()
@@ -594,4 +645,4 @@ def idle() -> tuple[bool, list[str]]:
     reasons += [f"job lock {name} held by pid {pid}" for name, pid in sorted(job_lock.holders())]
     for d in dict.fromkeys((Path(rawstore.STORE_DIR) / "boards", Path(config.MARKET_DIR))):
         reasons += [f"process pid {pid} uses {d}" for pid in rawstore._peer_pids(d / "any.duckdb")]
-    return not reasons, reasons
+    return reasons

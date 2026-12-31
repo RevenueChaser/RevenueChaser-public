@@ -259,7 +259,7 @@ export default function DashboardScreen() {
             name="Welcome"
             state={ready === panels ? 'ready' : 'reading'}
             count={panels}
-            scope="THE DAY AND THE BOARDS"
+            scope="the day and the boards"
             off={views.off}
             layouts={views.layouts}
             add={
