@@ -288,7 +288,7 @@ _NEEDS = (
     # 95 days like ``earnings_reported``: the newest row is a quarter end, so it is up to a quarter old by design.
     Need("fundamentals.report_history", "earnings_report_history", "earnings_report_history", "period_end", "cik",
          95, providers=("wrds", "sec", "alphavantage")),
-    # Audit Analytics' restatements, late filings and officer changes (#1181 step C). The feeds end about two
+    # Audit Analytics' restatements, late filings, officer changes and auditor opinions (#1181 step C, #3457). The feeds end about two
     # months before the monthly pull, so the newest row is up to a quarter old by design: 95, as the two above.
     Need("fundamentals.audit_flags", "audit_flags", "audit_flag", "file_date", "cik", 95, providers=("wrds",)),
     # The words spoken on the last reported earnings call (#1214). The table carries no call date -- the provider

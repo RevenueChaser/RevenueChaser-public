@@ -1991,9 +1991,11 @@ def earnings_report_history(cik=None, start=None, end=None) -> list[dict]:
 
 
 def audit_flags(cik=None, kind=None, start=None, end=None) -> list[dict]:
-    """``audit_flag`` rows (of ``cik``, or every company; of one ``kind``, or all three) with
+    """``audit_flag`` rows (of ``cik``, or every company; of one ``kind``, or all four) with
     ``start <= file_date <= end``, newest first within a company: the restatements (``restatement``), late-filing
-    notices (``late_filing``) and director and officer changes (``officer_change``) Audit Analytics recorded.
+    notices (``late_filing``), director and officer changes (``officer_change``) and auditors' opinions
+    (``audit_opinion``, for the fiscal year ``period_end``: ``going_concern`` in ``flags`` when the auditor doubts the
+    company can go on, no flag when not) Audit Analytics recorded.
 
     ``flags`` is the list of what the feed marked (``fraud``, ``adverse``, ``ceo``, ``interim``, ...). A history:
     the feeds run about two months behind, so a company's newest events are ``filing_items`` first. A file built

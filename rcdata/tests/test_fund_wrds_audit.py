@@ -1,5 +1,5 @@
-"""``wrds/audit``: Audit Analytics' restatement, late-filing and officer-change feeds against a fake worker (never
-WRDS), step C of the WRDS plan (#1181). ``company_fkey`` is the CIK; this file is the pull, the staging and the
+"""``wrds/audit``: Audit Analytics' restatement, late-filing, officer-change and auditor-opinion feeds against a fake
+worker (never WRDS), step C of the WRDS plan (#1181) and #3457. ``company_fkey`` is the CIK; this file is the pull, the staging and the
 check note. What is served from them is ``test_fund_audit_flag.py``."""
 from __future__ import annotations
 
@@ -18,10 +18,11 @@ from . import fund_fixture as fx
 AUDIT = wrds_fund.AUDIT
 AS_OF = date(2026, 10, 27)
 RESTATEMENTS, LATE, OFFICERS = "feed39_financial_restatements", "feed20_nt", "feed17_director_and_officer_chan"
+OPINIONS = "feed34_revised_audit_opinions"
 
 
 def _con(rows: dict[str, list[dict]], ciks=("0000789019", "0000046619", "0000001234")) -> duckdb.DuckDBPyConnection:
-    """A scratch connection with the three staged feeds (``rows``: part -> rows, a row's missing columns NULL) and
+    """A scratch connection with the staged feeds (``rows``: part -> rows, a row's missing columns NULL) and
     the companies the note counts."""
     con = duckdb.connect()
     con.execute("CREATE TABLE fundamental_company (ticker TEXT, cik TEXT)")
@@ -76,7 +77,8 @@ def test_the_dataset_is_registered_attended_monthly_and_builds_no_table_itself()
 def test_no_persons_name_and_no_disclosure_text_is_asked():
     """The feeds carry names and long texts; a flag needs neither, so no query names them."""
     asked = {c for _, schema, _ in AUDIT.PARTS.values() for c, _ in schema}
-    assert not {c for c in asked if c.endswith("_name") or c.endswith("_text") or "narrative" in c}
+    assert not {c for c in asked if c.endswith("_name") or c.endswith("_text") or "narrative" in c
+                or c.startswith("opinion_text")}
     for part, (_, schema, key) in AUDIT.PARTS.items():
         names = [c for c, _ in schema]
         assert key in names and AUDIT.COMPANY in names and "file_date" in names, part
@@ -98,10 +100,10 @@ def _snapshot(part: str, select: str) -> list[tuple]:
     return duckdb.sql(f"SELECT {select} FROM read_parquet('{path}')").fetchall()
 
 
-def test_three_whole_table_queries_and_each_feed_is_typed(fake):
+def test_one_whole_table_query_a_feed_and_each_feed_is_typed(fake):
     check = fx.run(AUDIT.name, mode="backfill", to="2026-10-27")
     assert check["result"] == "changed", check["note"]
-    assert len(fake.queries) == 3 and ops.calls_today("wrds") == 3
+    assert len(fake.queries) == 4 and ops.calls_today("wrds") == 4
     assert [q.split(" FROM ")[1] for q in fake.queries] == [f"audit_audit_comp.{p}" for p in AUDIT.PARTS]
     assert not any("WHERE" in q for q in fake.queries)                       # the feeds are small: asked whole
     assert _snapshot(RESTATEMENTS, "count(*), count(res_fraud), max(file_date)") == [(2, 2, date(2026, 9, 21))]
@@ -112,9 +114,28 @@ def test_three_whole_table_queries_and_each_feed_is_typed(fake):
     assert "restatements 2 rows (2 keys), 1 of " in check["note"]             # 999999 is no company of ours
     assert "officer changes 3 rows (2 keys), 2 of " in check["note"]
     assert "late filings 1 rows (1 keys), 1 of " in check["note"]
+    assert _snapshot(OPINIONS, "audit_op_key, fiscal_year_of_op, going_concern") == [
+        ("8001", 2024, "1"), ("8002", 2025, "0"), ("8003", 2024, "1")]
+    assert "auditor opinions 3 rows (3 keys), 1 of " in check["note"]
 
 
 def test_a_current_snapshot_is_not_asked_again(fake):
     fx.run(AUDIT.name, mode="backfill", to="2026-10-27")
     check = fx.run(AUDIT.name, "2026-11-10")
-    assert len(fake.queries) == 3 and "snapshot of 2026-10-27 is current" in check["note"]
+    assert len(fake.queries) == 4 and "snapshot of 2026-10-27 is current" in check["note"]
+
+
+def test_a_snapshot_taken_before_the_opinions_were_asked_stays_the_current_one(fake):
+    """#3457: the live store holds a snapshot of the three older feeds. It keeps serving them, with no opinions, and is
+    not asked again before its month is over."""
+    fx.run(AUDIT.name, mode="backfill", to="2026-10-27", no_duckdb=True)
+    (common.parquet_dir(AUDIT.name) / "snapshot=2026-10-27" / f"{OPINIONS}.parquet").unlink()
+    assert AUDIT.snapshots() == ["2026-10-27"]
+    check = fx.run(AUDIT.name, "2026-11-10")
+    assert "restatements 2 rows" in check["note"] and "auditor opinions" not in check["note"]
+    assert fx.q("SELECT DISTINCT kind FROM audit_flag ORDER BY 1") == [
+        ("late_filing",), ("officer_change",), ("restatement",)]
+    assert len(fake.queries) == 4
+    # An older feed's file missing is no snapshot at all.
+    (common.parquet_dir(AUDIT.name) / "snapshot=2026-10-27" / f"{LATE}.parquet").unlink()
+    assert AUDIT.snapshots() == []

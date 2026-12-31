@@ -180,7 +180,8 @@ DATASETS: dict[str, DatasetCard] = {
     'tickerinside/archive': DatasetCard('TickerInside fund holdings and flows, each night\'s changed files kept '
                                         '(internal archive, not served)', step=11, role='only source'),
     'uw/greek_expiry_strike': DatasetCard('SPX greek exposure by expiry and strike, whole chain (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
-    'wrds/audit': DatasetCard('Restatements, late filings and officer changes (WRDS: Audit Analytics)', step=9,
+    'wrds/audit': DatasetCard('Restatements, late filings, officer changes and going-concern warnings (WRDS: Audit Analytics)',
+                              step=9,
                                role='only source'),
     'wrds/co_hgic': DatasetCard('Compustat GICS history (WRDS)', step=5, role='fills',
                                 about='GICS sector, company CIK, country.',

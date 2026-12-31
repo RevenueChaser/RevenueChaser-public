@@ -1,7 +1,7 @@
-"""``audit_flag``: Audit Analytics' restatements, late filings and officer changes of our companies, one row per
-event (#1181, step C of the WRDS plan; fundamentals serving version 6).
+"""``audit_flag``: Audit Analytics' restatements, late filings, officer changes and auditor opinions of our companies, one
+row per event (#1181, step C of the WRDS plan, fundamentals serving version 6; the opinions #3457, version 15).
 
-The rule is tested on the three staging tables directly, then once through the real build against the fake WRDS
+The rule is tested on the staging tables directly, then once through the real build against the fake WRDS
 worker (never WRDS). The coding the tests use is the measured one: a flag column is 0 or 1 (20 Nov 2026).
 """
 from __future__ import annotations
@@ -19,14 +19,15 @@ from revenuechaser.rcdata.needs import catalog
 from . import fund_fixture as fx
 
 AUDIT = wrds_fund.AUDIT
-MSFT, HEI = "789019", "46619"
+MSFT, HEI, ORCL = "789019", "46619", "1341439"
 AS_OF = date(2026, 11, 20)
 RESTATEMENTS, LATE, OFFICERS = "feed39_financial_restatements", "feed20_nt", "feed17_director_and_officer_chan"
+OPINIONS = "feed34_revised_audit_opinions"
 SHOWN = "cik, kind, event_key, person_key, file_date, form, effective_date, period_start, period_end, action, flags"
 
 
 def _con(rows: dict[str, list[dict]]) -> duckdb.DuckDBPyConnection:
-    """A scratch connection with the three staged feeds (``rows``: part -> rows, a row's missing columns NULL) and
+    """A scratch connection with the staged feeds (``rows``: part -> rows, a row's missing columns NULL) and
     our companies: MSFT, and HEI under two tickers."""
     con = duckdb.connect()
     con.execute("CREATE TABLE fundamental_company (ticker TEXT, cik TEXT)")
@@ -105,6 +106,25 @@ def test_a_late_filing_carries_the_period_it_is_late_for_when_that_is_a_day():
         ("7003", None, None, []), ("7004", None, None, []), ("7005", None, None, [])]
 
 
+def test_an_opinion_is_served_with_the_warning_and_without_it():
+    """#3457: a warning is the flag ``going_concern``; the year after without one is a row with no flag, so a reader sees
+    that it was lifted. A value that is neither 0 nor 1 is no warning."""
+    opinion = {"company_fkey": "0000046619", "form_fkey": "10-K", "is_nth_add_op": "1"}
+    con = _con({OPINIONS: [
+        {**opinion, "audit_op_key": "1", "file_date": "2024-12-20", "sig_date_of_op": "2024-12-19",
+         "fiscal_year_end_op": "2024-10-31", "going_concern": "1"},
+        {**opinion, "audit_op_key": "2", "file_date": "2025-12-20", "sig_date_of_op": "2025-12-18",
+         "fiscal_year_end_op": "2025-10-31", "going_concern": "0"},
+        {**opinion, "audit_op_key": "3", "file_date": "2026-01-20", "going_concern": None}]})
+    assert tables._audit_flags(con) == 3
+    assert _served(con) == [
+        (HEI, "audit_opinion", "1", None, date(2024, 12, 20), "10-K", date(2024, 12, 19), None, date(2024, 10, 31),
+         None, ["going_concern"]),
+        (HEI, "audit_opinion", "2", None, date(2025, 12, 20), "10-K", date(2025, 12, 18), None, date(2025, 10, 31),
+         None, []),
+        (HEI, "audit_opinion", "3", None, date(2026, 1, 20), "10-K", None, None, None, None, [])]
+
+
 def test_only_our_companies_are_served_and_two_tickers_of_one_company_are_one_row():
     """``company_fkey`` meets the CIK with or without leading zeros; 4661 is another company, not a prefix."""
     con = _con({LATE: [
@@ -124,7 +144,7 @@ def test_a_row_with_no_filing_day_or_no_key_is_left_out():
     assert tables._audit_flags(con) == 0
 
 
-def test_the_table_takes_no_fourth_kind():
+def test_the_table_takes_no_other_kind():
     con = _con({})
     tables._audit_flags(con)
     with pytest.raises(duckdb.ConstraintException):
@@ -164,6 +184,10 @@ def test_the_real_build_serves_the_snapshots_events_and_the_reader_returns_them(
     check = fx.run(AUDIT.name, mode="backfill", to="2026-10-27")
     assert check["result"] == "changed", check["note"]
     assert fx.q(f"SELECT {SHOWN} FROM audit_flag ORDER BY cik, kind, event_key, person_key") == [
+        (ORCL, "audit_opinion", "8001", None, date(2024, 7, 20), "10-K", date(2024, 7, 18), None, date(2024, 5, 31),
+         None, ["going_concern"]),
+        (ORCL, "audit_opinion", "8002", None, date(2025, 7, 19), "10-K", date(2025, 7, 17), None, date(2025, 5, 31),
+         None, []),
         (HEI, "late_filing", "7001", None, date(2026, 9, 15), "NT 10-Q", None, None, date(2026, 7, 31), None, []),
         (HEI, "officer_change", "5002", "3", date(2025, 2, 3), "8-K", None, None, None, "Retired", ["ceo"]),
         (MSFT, "officer_change", "5001", "1", date(2026, 9, 24), "8-K", date(2026, 10, 1), None, None, "Appointed",
@@ -178,6 +202,8 @@ def test_the_real_build_serves_the_snapshots_events_and_the_reader_returns_them(
         ("officer_change", "5001", "1"), ("officer_change", "5001", "2"), ("restatement", "9001", None)]
     assert rows[0]["flags"] == ["cfo"] and rows[0]["source"] == AUDIT.name
     assert [r["cik"] for r in read.audit_flags(kind="late_filing")] == [HEI]
+    assert [(r["period_end"], r["flags"]) for r in read.audit_flags(kind="audit_opinion")] == [      # newest first
+        (date(2025, 5, 31), []), (date(2024, 5, 31), ["going_concern"])]
     assert [r["event_key"] for r in read.audit_flags(start="2026-09-20")] == ["5001", "5001"]
     assert [r["event_key"] for r in read.audit_flags(HEI, end="2025-12-31")] == ["5002"]
 

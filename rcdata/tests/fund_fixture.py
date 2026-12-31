@@ -448,6 +448,10 @@ WRDS_CATALOG = {
         "do_change_key", "do_off_pers_key", "company_fkey", "file_date", "form_fkey", "eff_date", "action",
         "title_standard", "is_ceo", "is_cfo", "is_coo", "is_president", "is_chair", "is_c_level", "is_bdmem_pers",
         "interim", "last_name"],
+    ("audit_audit_comp", "feed34_revised_audit_opinions"): [
+        "audit_op_key", "company_fkey", "file_date", "form_fkey", "sig_date_of_op", "fiscal_year_of_op",
+        "fiscal_year_end_op", "going_concern", "is_nth_add_op", "op_aud_pcaob", "integrated_audit", "auditor_fkey",
+        "auditor_name", "opinion_text1"],
 }
 
 # Audit Analytics' feeds (#1181 step C): ``company_fkey`` is the CIK without leading zeros (789019 is MSFT, 46619
@@ -474,6 +478,18 @@ AUDIT_ROWS = {
          "form_fkey": "8-K", "action": "Retired", "is_ceo": "1"},
         {"do_change_key": "5002", "do_off_pers_key": "3", "company_fkey": "0000046619", "file_date": "2025-02-03",
          "form_fkey": "8-K", "action": "Retired", "is_ceo": "1"},                       # the same row twice
+    ],
+    # A warning in one year and none the next (#3457): both opinions are rows.
+    "feed34_revised_audit_opinions": [
+        {"audit_op_key": "8001", "company_fkey": "1341439", "file_date": "2024-07-20", "form_fkey": "10-K",
+         "sig_date_of_op": "2024-07-18", "fiscal_year_of_op": "2024", "fiscal_year_end_op": "2024-05-31",
+         "going_concern": "1", "is_nth_add_op": "0", "auditor_fkey": "2", "auditor_name": "never asked"},
+        {"audit_op_key": "8002", "company_fkey": "1341439", "file_date": "2025-07-19", "form_fkey": "10-K",
+         "sig_date_of_op": "2025-07-17", "fiscal_year_of_op": "2025", "fiscal_year_end_op": "2025-05-31",
+         "going_concern": "0", "is_nth_add_op": "0", "auditor_fkey": "2", "opinion_text1": "never asked"},
+        {"audit_op_key": "8003", "company_fkey": "999999", "file_date": "2025-03-01", "form_fkey": "10-K",
+         "sig_date_of_op": "2025-02-28", "fiscal_year_of_op": "2024", "fiscal_year_end_op": "2024-12-31",
+         "going_concern": "1"},
     ],
 }
 

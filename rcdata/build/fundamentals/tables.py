@@ -104,11 +104,13 @@ EARNINGS_TRANSCRIPT = [("ticker", "TEXT NOT NULL"), ("quarter", "TEXT NOT NULL")
                        ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 
 # One row per event Audit Analytics recorded for a company of ours (``wrds/audit``, #1181 step C): a financial
-# restatement, a late-filing notice (the NT forms) or a director's or officer's change. ``kind`` says which,
+# restatement, a late-filing notice (the NT forms), a director's or officer's change, or an auditor's opinion
+# (``audit_opinion``, #3457: one with no flag is an opinion without a going-concern warning). ``kind`` says which,
 # ``event_key`` is the feed's own key (an officer change names one person per row: ``person_key``, an opaque number,
 # never a name). ``flags`` holds the labels of the feed's 0/1 columns that are 1 (``wrds_fund.AUDIT.SERVED``; empty
 # for a late filing), ``action`` the officer feed's own word (Appointed, Resigned, ...). ``period_start`` and
-# ``period_end`` are the restated span, or the period a late filing is late for. **A history, not a fresh flag:**
+# ``period_end`` are the restated span, the period a late filing is late for, or the fiscal year an opinion is on (signed
+# on ``effective_date``). **A history, not a fresh flag:**
 # the feeds ended about two months before the day they were read (measured 20 Nov 2026), so the newest events of a
 # company are in ``filing_item`` (the 8-K's own item) first.
 AUDIT_FLAG = [("cik", "TEXT NOT NULL"), ("kind", "TEXT NOT NULL"), ("event_key", "TEXT NOT NULL"),
@@ -793,7 +795,7 @@ def _fiscal_calendar(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
 
 
 def _audit_flags(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
-    """``audit_flag``: the three Audit Analytics feeds' rows of our companies, one row per event. The newest
+    """``audit_flag``: the Audit Analytics feeds' rows of our companies, one row per event. The newest
     snapshot is reloaded whole by every build, so the table is made again whole too."""
     _clear(con, "audit_flag", ciks, "true")
     con.execute("INSERT INTO audit_flag " + " UNION ALL ".join(
