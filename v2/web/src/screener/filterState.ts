@@ -11,6 +11,7 @@ import { defaults, filtersFrom, UNTHEMED, type FilterState, type RuleChips, type
 
 export const SHARED_KEY = 'rc.filters.v1';
 export const LINKED_KEY = 'rc.filters.linked';
+const SHARED = ['index', 'mc', 'gics', 'theme', 'earn', 'earnFilter'] as const;
 
 function read(key: string): string | null {
   try {
@@ -122,9 +123,11 @@ export function useBoardFilters(board: string, rules: RuleChips | null, sectors:
     return () => window.removeEventListener('hashchange', follow);
   }, [board, linked, rules]);
 
-  /** A press: shown at once and kept. A sector or a theme the board cannot show yet stays kept for the other boards,
+  /** A press: shown at once and kept. A rule chip or the search is this board's own: it writes nothing the other boards
+   * read, so a sector this board has no names of stays theirs (v1; #3379). A sector or a theme the board cannot show yet stays kept for the other boards,
    * unless the press sets every filter (`all`: Reset all, a saved view). */
   function change(next: FilterState, all = false) {
+    if (!all && SHARED.every((k) => next[k] === filters[k])) return setKept({ ...kept, rules: next.rules, q: next.q });
     const gics = !all && sectors === undefined && next.gics === null ? kept.gics : next.gics;
     const theme = !all && themes === undefined && next.theme === null ? kept.theme : next.theme;
     const whole = { ...next, gics, theme };

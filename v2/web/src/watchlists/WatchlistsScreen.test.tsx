@@ -498,4 +498,38 @@ describe('the Watch lists screen', () => {
     fireEvent.keyDown(box, { key: 'ArrowDown' });
     expect(screen.queryByText('MSFX')).toBeNull();
   });
+
+  it("a tick in the tile's menu reads the open table and the picker again, and REFRESH reads the menu's lists (#3379)", async () => {
+    const mine = (tickers: string[]) => () => answer({ lists: [{ id: 'core', name: 'Core', group: 'Your lists', tickers }] });
+    const routes: Record<string, () => Promise<Response>> = {
+      '/api/watchlists': mine(['NVDA', 'AMD']),
+      '/first/board': boardOf(payload(['NASDAQ:NVDA', 'NASDAQ:AMD'])),
+      '/core/board': boardOf(payload(['NASDAQ:AMD'])),
+      '/core/tick/NVDA': () => answer({ ok: true, on: false }),
+    };
+    const calls = open('/?view=watchlists', routes);
+    fireEvent.click(await screen.findByRole('button', { name: 'NVDA — watch lists' }));
+    fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: /Core/ }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'NVDA — watch lists' })).toBeNull());
+    expect(screen.getByRole('button', { name: 'AMD — watch lists' })).toBeTruthy();
+    expect(screen.getByRole('menuitemcheckbox', { name: /Core/ }).getAttribute('aria-checked')).toBe('false'); // the menu stays open
+
+    const reads = () => calls.filter((c) => c.url.endsWith('/api/watchlists')).length;
+    const before = reads();
+    fireEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
+    await waitFor(() => expect(reads()).toBe(before + 1));
+  });
+
+  it('a tick whose table cannot be read again is not called unsaved (#3379)', async () => {
+    open('/?view=watchlists', {
+      '/api/watchlists': () => answer({ lists: [{ id: 'core', name: 'Core', group: 'Your lists', tickers: ['NVDA'] }] }),
+      '/first/board': boardOf(payload(['NASDAQ:NVDA'])),
+      '/core/board': () => answer({ ok: false, error: 'store locked' }, 503),
+      '/core/tick/NVDA': () => answer({ ok: true, on: false }),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'NVDA — watch lists' }));
+    fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: /Core/ }));
+    expect(await screen.findByText(/The change is stored, but this table could not be read again: store locked/)).toBeTruthy();
+    expect(screen.queryByText(/Not saved/)).toBeNull();
+  });
 });
