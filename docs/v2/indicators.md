@@ -19,6 +19,11 @@ The web and the phone draw the numbers they get; neither holds a formula (#1684)
 - **A cut first day.** When the ingest is full, or older bars were left out as above, and the first day does not start at
   09:30, that day has lost its start: it gets no VWAP and no part of a candle. A day that only traded late keeps both.
 - A bar with a number that is not finite is left out, as if the minute were not there.
+- **Daily candles** (`1D`) are the prices store's sessions, split-adjusted and without dividends: `app/daily_chart.py`
+  reads five years, calculates with the same rows (`daily`) and sends the newest 800. The dashboard answers them
+  (`/api/live/v2/daily`), so the registry names the size apart, as `day`. They cost no line at IBKR, and end with the last
+  session stored; `newest` is the store's own last session, and a client says so when the ticker stopped before it. VWAP
+  starts again each day, so it keeps its place there without numbers and says why (`note`).
 - **A formula looks back only.** The door works out the earlier candles once a minute (`Chart`) and, while the newest bar
   moves, only the last number of each line. A formula that changes an earlier number, or looks ahead, breaks that; the
   test compares every row with the whole calculation.

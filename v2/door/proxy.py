@@ -205,6 +205,8 @@ ROUTES: tuple[Route, ...] = (
         "/api/earnings/v2/around",
         # The ticker page (step 10): one company's stored facts from every board. A live read; it has no job.
         "/api/company/v2",
+        # The live chart's daily candles (#1684), from the prices store with the door's own indicators. A live read.
+        "/api/live/v2/daily",
         # Welcome (step 15): the header and the cards of v1's page. The board's Fetch belongs to its timer and has no row.
         "/api/welcome/v2",
     ),
