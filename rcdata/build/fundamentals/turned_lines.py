@@ -169,16 +169,16 @@ def right_signs(facts: dict) -> dict:
                 sure = len(against - {""}) >= enough and (line, start, end, v) not in small
                 if not alone or sure:
                     wrong[line][start, end, v] = alone
-    # The quarters are the differences of a year's spans. Where one span's loss was filed as a profit, the others with a
-    # loss per share are losses too, unless the profit before tax says otherwise (Tenax, September 2017).
-    turned_years = {(line, start) for line in (OWN, GROUP) for start, end, v in wrong.get(line, ())
-                    if v > 0 and per_share.get((start, end)) == {False}}
+    # The quarters are the differences of a year's spans. Where one span's loss was filed as a profit, a profit inside
+    # or around it is a loss too if its figure per share is one, unless the profit before tax is a profit (Tenax, 2017).
+    turned = [(line, start, end) for line in (OWN, GROUP) for start, end, v in wrong.get(line, ())
+              if v > 0 and per_share.get((start, end)) == {False}]
     for (line, start, end), values in given.items():
-        if (line, start) in turned_years and per_share.get((start, end)) == {False} and not any(
+        if per_share.get((start, end)) == {False} and min(values) > 0 and any(
+                line == other and (since <= start and end <= until or start <= since and until <= end)
+                for other, since, until in turned) and not any(
                 tag in PRETAX and value > 0 for tag, value in said_of[line, start, end]):
-            for v in values:
-                if v > 0:
-                    wrong[line].setdefault((start, end, v), not any(_turned(v, other) for other in values))
+            wrong[line].update({(start, end, v): True for v in values})
     if not wrong:
         return facts
     fixed, computed = {}, set()
