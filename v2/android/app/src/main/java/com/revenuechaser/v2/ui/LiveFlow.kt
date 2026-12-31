@@ -30,7 +30,7 @@ private val NEW_YORK = ZoneId.of("America/New_York")
 private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
 private val DAY_CLOCK = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.UK)
 private val DAY = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
-private val SESSION = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK)
+private val SESSION = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US)
 
 private fun at(ms: Long, format: DateTimeFormatter) = Instant.ofEpochMilli(ms).atZone(AMS).format(format)
 

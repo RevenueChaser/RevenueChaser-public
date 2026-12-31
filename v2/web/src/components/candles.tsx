@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AutoscaleInfo, IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts';
 
-import { amsterdamTime, num, price } from '../format/format';
+import { amsterdamTime, dayText, num, price } from '../format/format';
 import { lastIsForming, type Bars, type Indicator } from '../live/bars';
 import { DAY } from '../live/indicators';
 import { Legend } from './panel';
@@ -17,11 +17,13 @@ import { Notice } from './primitives';
 const CLOCK_DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short' });
 const BAR_PX = 4; // a candle's body and wick are apart from here on; the minutes before it are a drag away
 /** A daily candle's `t` is midnight UTC of its session: a date, never a clock time. */
-const SESSION = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+const session = (t: number) => dayText(t * 1000, 0); // "30 Dec 2026"
 /** A mark on the daily axis: the first day of a year names the year, of a month the month (the library's types 0 and 1). */
-const SESSION_MARKS = [{ year: 'numeric' }, { month: 'short' }, { day: 'numeric', month: 'short' }].map(
-  (part) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...(part as Intl.DateTimeFormatOptions) }));
-const when = (t: number, tf?: number) => (tf === DAY ? SESSION.format(t * 1000) : `${CLOCK_DAY.format(t * 1000)} ${amsterdamTime(t * 1000)}`);
+function sessionMark(t: number, type: number): string {
+  const [day, month, year] = session(t).split(' ');
+  return type === 0 ? year : type === 1 ? month : `${day} ${month}`;
+}
+const when = (t: number, tf?: number) => (tf === DAY ? session(t) : `${CLOCK_DAY.format(t * 1000)} ${amsterdamTime(t * 1000)}`);
 
 /** An indicator's own pane adds this to the chart, so the candles keep their height. */
 const OWN_PX = 72;
@@ -179,7 +181,7 @@ export function CandleChart({ bars, label, nowMs, height = 320, rules = {} }: Ca
           rightOffset: 4,
           // A mark on a day's first bar (type 0-2) names the day, any other its Amsterdam time.
           tickMarkFormatter: (t: unknown, type: number) =>
-            latest.current.bars.tf === DAY ? SESSION_MARKS[Math.min(type, 2)].format(Number(t) * 1000)
+            latest.current.bars.tf === DAY ? sessionMark(Number(t), type)
               : type < 3 ? CLOCK_DAY.format(Number(t) * 1000) : amsterdamTime(Number(t) * 1000),
         },
       });
