@@ -141,6 +141,13 @@ describe('LiveScreen', () => {
       expect(container.querySelector('.rc-live-chart')!.textContent).not.toContain('Stored daily prices');
     });
 
+    it('wait for nothing when the choice is refused', async () => {
+      dailyDoor(() => new Response(JSON.stringify({ ok: false, error: 'macd: fast is under slow' }), { status: 400 }));
+      const { container } = render(<LiveScreen />);
+      expect(await screen.findByText(/The door does not take this choice/)).toBeTruthy();
+      expect(container.querySelector('.rc-live-chart')!.textContent).not.toMatch(/Reading the daily prices|Waiting for/);
+    });
+
     it('say why there are none', async () => {
       dailyDoor(() => new Response(JSON.stringify(stored([], { ts: 0, error: 'the prices store holds no daily bars of AAA' }))));
       const { unmount } = render(<LiveScreen />);

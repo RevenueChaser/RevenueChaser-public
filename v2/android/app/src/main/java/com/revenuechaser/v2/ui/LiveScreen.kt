@@ -352,8 +352,9 @@ fun LivePane(sym: String, ui: LiveUiState, feed: Feed, reached: Boolean, live: B
         when {
             bars != null && bars.t.isNotEmpty() -> CandleChart(sym, bars, bars.forming(nowMs), if (size == EXPANDED) 420.dp else 240.dp, ui.registry)
             why != null -> RcNotice(if (byDay) "No daily candles for $sym: $why" else "IBKR gives no minute bars for $sym: $why")
-            byDay -> if (!ui.unread) { CoQuiet("Reading the daily prices of $sym"); RcSkeletonRows(listOf(1f), 4) }
+            byDay -> if (!ui.unread && ui.refused == null) { CoQuiet("Reading the daily prices of $sym"); RcSkeletonRows(listOf(1f), 4) }
             feedOff -> RcNotice("No minute bars for $sym yet: ${feedAway(feed)}")
+            ui.refused != null -> Unit // the banner says it: nothing is on its way
             else -> { CoQuiet("Waiting for the first bars of $sym"); RcSkeletonRows(listOf(1f), 4) }
         }
         if (byDay) CoQuiet("Stored daily prices · ${bars?.t?.lastOrNull()?.let { "as of ${sessionDay(it)}" } ?: "no candles yet"} · split-adjusted")

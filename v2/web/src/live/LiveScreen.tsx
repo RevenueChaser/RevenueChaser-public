@@ -198,10 +198,10 @@ function ChartPane({ store, sym, feed, nowMs, open, size, onSize, flow, onFlow, 
       ) : why !== undefined ? (
         <Notice tone="amber" detail={why}>{byDay ? `No daily candles for ${sym}.` : `IBKR gives no minute bars for ${sym}.`}</Notice>
       ) : byDay ? (
-        !failed && <SkeletonRows widths={['100%']} rows={8} running={`Reading the daily prices of ${sym}`} />
+        !failed && refused === null && <SkeletonRows widths={['100%']} rows={8} running={`Reading the daily prices of ${sym}`} />
       ) : feed.state !== 'live' ? (
         <Notice tone="amber" detail={feed.last_error || undefined}>No minute bars for {sym} yet: the live feed is not running.</Notice>
-      ) : (
+      ) : refused === null && (
         <SkeletonRows widths={['100%']} rows={8} running={`Waiting for the first bars of ${sym}`} />
       )}
     </Panel>

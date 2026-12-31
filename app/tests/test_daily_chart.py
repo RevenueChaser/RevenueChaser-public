@@ -18,6 +18,12 @@ def _bar(ticker: str, day: date, close: float, **more) -> dict:
             "volume": 500.0, **more}
 
 
+class _Clock(date):
+    @classmethod
+    def today(cls):
+        return TODAY
+
+
 @pytest.fixture
 def stored(monkeypatch):
     """Two stocks to the store's newest session, one that stopped three sessions before it. Answers what was calculated."""
@@ -25,6 +31,7 @@ def stored(monkeypatch):
                           + [_bar("GONE", d, 5.0) for d in DAYS[:-3]])
     made, real = [], daily_chart.answer
     monkeypatch.setattr(daily_chart, "answer", lambda t, chosen: made.append(t) or real(t, chosen))
+    monkeypatch.setattr(daily_chart, "date", _Clock)            # five years back from TODAY, whenever this runs
     dashboard._DAILY_MEMO.clear()
     yield made
     dashboard._DAILY_MEMO.clear()
@@ -72,6 +79,30 @@ def test_a_session_without_a_trade_counts_and_is_flat(stored):
     assert [got[k][-1] for k in "ohl"] == [8.0] * 3 and got["ind"][0]["series"][0]["v"] == [None, None, 8.0]
 
 
+def test_a_session_without_a_range_counts_too(stored):
+    prices_store.put_bars([_bar("BARE", d, 7.0 + i, high=None, low=None) for i, d in enumerate(DAYS[-3:])])
+    got = _get("ticker=BARE")
+    assert [got[k] for k in "ohlc"] == [[6.0, 7.0, 8.0], [7.0, 8.0, 9.0], [6.0, 7.0, 8.0], [7.0, 8.0, 9.0]]
+
+
+def test_of_two_securities_under_one_symbol_only_the_one_trading_now_is_drawn(stored):
+    """A company that left the exchange keeps its last symbol, and another takes it: their sessions must not mix."""
+    prices_store.put_bars([_bar("DUP", d, 10.0, security_id="cik:1") for d in DAYS[:20]]
+                          + [_bar("DUP", d, 200.0, security_id="cik:2") for d in DAYS[15:]])
+    got = _get("ticker=DUP")
+    assert got["t"] == [_midnight(d) for d in DAYS[15:]] and set(got["c"]) == {200.0}
+
+
+def test_the_means_are_whole_over_the_sessions_sent(stored):
+    """Five years are read for the 800 sent, so a mean of 200 has its number on the first of them."""
+    long = [d for d in (TODAY - timedelta(days=n) for n in range(6 * 365, -1, -1)) if calendar.is_trading_day(d)]
+    prices_store.put_bars([_bar("LONG", d, 100.0 + i) for i, d in enumerate(long)])
+    got = _get("ticker=LONG&ind=sma:200,ema:200")
+    assert got["t"] == [_midnight(d) for d in long[-800:]]
+    sma, ema = got["ind"]
+    assert sma["series"][0]["v"][0] == got["c"][0] - 99.5 and ema["from"] < 400
+
+
 def test_a_bar_on_a_day_without_a_session_is_no_fault(stored):
     prices_store.put_bars([_bar("ODD", date(2026, 12, 25), 7.0)])
     assert _get("ticker=ODD")["c"] == [7.0]
@@ -84,6 +115,12 @@ def test_the_dotted_class_is_the_stores_dashed_one(stored):
 def test_a_ticker_that_is_not_stored_says_so(stored):
     got = _get("ticker=NOPE&ind=ema:9")
     assert got["t"] == [] and got["error"] == "the prices store holds no daily bars of NOPE" and got["ind"][0]["series"][0]["v"] == []
+
+
+def test_without_the_stores_file_the_read_failed_and_the_ticker_is_not_blamed(stored, monkeypatch):
+    monkeypatch.setattr(daily_chart.read, "missing", lambda kind, dataset=None: f"no {kind}.duckdb yet")
+    assert _get("ticker=NORD", 503)["error"] == "the stored prices could not be read: no prices.duckdb yet"
+    assert not dashboard._DAILY_MEMO
 
 
 def test_a_bad_ask_is_refused_in_words(stored):

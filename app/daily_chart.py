@@ -1,14 +1,14 @@
 """Daily candles of one ticker, as the live chart draws them (``GET /api/live/v2/daily``, #1684): the prices store's bars,
 split-adjusted and without dividends, with the indicators of ``core/chart_indicators.py``.
 
-It reads the store and nothing else: no line at IBKR, no fetch. So the newest candle is the store's newest session of that
-ticker; ``newest`` is the store's own, and a client says so when the ticker stands still before it.
+It reads the store and fetches nothing. So the newest candle is the store's newest session of that ticker; ``newest``
+is the store's own, and a client says so when the ticker stands still before it.
 """
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
-from revenuechaser.core import chart_indicators, prices
+from revenuechaser.core import chart_indicators
 from revenuechaser.rcdata import read
 
 #: Calculated over five years, of which the newest ``chart_indicators.SENT`` candles go out: EMA 200 is settled in most.
@@ -21,9 +21,16 @@ def _start(day: date) -> int:
 
 
 def answer(ticker: str, chosen: list[chart_indicators.Choice]) -> dict:
-    """The door's bar document for daily candles (the store writes BRK.B as BRK-B). A ticker the store does not hold has empty columns and ``error``."""
-    frame = prices.daily_bars([ticker.replace(".", "-")], "nominal", start=date.today() - timedelta(days=DAYS_READ))
-    frame["open"] = frame["open"].fillna(frame["close"])        # a session without a trade has no open; it counts all the same
+    """The door's bar document for daily candles (the store writes BRK.B as BRK-B). A ticker the store does not hold has empty columns and
+    ``error``; without the store's file it raises ``LookupError``, which says nothing about the ticker."""
+    if why := read.missing("prices"):
+        raise LookupError(why)
+    # By ticker, so of two securities that ended under one symbol only the one trading now is drawn.
+    frame = read.ticker_bars([ticker.replace(".", "-")], start=date.today() - timedelta(days=DAYS_READ), basis="split")
+    # A session without a trade has no open, and a source can leave out the range; the session counts all the same.
+    frame["open"] = frame["open"].fillna(frame["close"])
+    frame["high"] = frame["high"].fillna(frame[["open", "close"]].max(axis=1))
+    frame["low"] = frame["low"].fillna(frame[["open", "close"]].min(axis=1))
     days = [d.date() if isinstance(d, datetime) else d for d in frame["session_date"]]
     numbers = {k: frame[name].astype(float) for k, name in (("o", "open"), ("h", "high"), ("l", "low"), ("c", "close"))}
     doc = {"t": [_start(d) for d in days], **{k: [round(x, 6) for x in column] for k, column in numbers.items()},
