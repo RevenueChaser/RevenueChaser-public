@@ -220,13 +220,15 @@ WRONG_TAGS = {
 # it has. Its report before that 10-K has 80,000 for nine months of the same year. Zedge's reports of 2026 do the same.
 # shortcut: a list by hand; a rule on "the interest paid equals the taxes paid" misses AvePoint, which files no taxes.
 TAXES_AS_INTEREST = {1777921: ("2022-05-16", "0001437749-21-026771"), 1667313: ("2026-03-16", None)}
-# #3187: the equity that, taken from the assets, leaves what the filer owes (``_most_owed``).
 DUE = "LongTermDebtMaturitiesRepaymentsOfPrincipal"     # #3328: the tags of the years a debt falls due start with it
 # How far a debt at its face value may stand above all the filer owes, whose own figure is less the discount. Counted on
 # the SEC's frames of 2013 to 2026: 110 sheets have a ``LongTermDebt`` above the bound that their table of due years
-# adds up to; 68 are within a quarter of it (Harrow, InterGroup, Lumentum, NXRT, Li-Cycle; the reports were not opened).
-# Above it stand a table with the interest in it (Focus Universal, 1.52) and figures in a wrong unit (Solitron, Incyte).
-FACE_VALUE = 1.25
+# adds up to. The six within 1 % are all debt (NXRT, Claros, Insmed 2019, Lumentum, RVL). Further above stand tables that
+# hold the interest to come: iRhythm 1.016, Harrow 1.02 and 1.245 (180.2 m of debt and 63.6 m of interest), Viveve 1.2.
+# shortcut: InterGroup, Sun Communities 2014 and others with a real debt above 1 % stay unknown; more when the interest
+# in such a table can be told.
+FACE_VALUE = 1.01
+# #3187: the equity that, taken from the assets, leaves what the filer owes (``_most_owed``).
 EQUITY_TAGS = ("StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest")
 # How close a sum must be to the filer's own figure to be proven by it.
 CLOSES = 0.001
@@ -1720,11 +1722,11 @@ def _within_liabilities(terms: list[dict], index: _Index) -> list[dict]:
     One debt under two tags is counted once. A line goes that is the sum of the others, or that repeats one of them
     within ``NEARLY``, because one of the two is often the face value; the long-term line stays. NEOGEN's 774.2 m of loans stand under the current debt
     too, as 780 m. A total the filer's table of due years adds up to is a debt at its face value and stays (#3328, up to
-    ``FACE_VALUE``: NXRT 2025, InterGroup's years). Every other total that is too large is unknown: the limit of a
-    credit line (RCT), the 1 bn a lender may lend Invivyd, or payments with their interest (Focus Universal). No smaller
-    line takes its place: it was the debt in some of these sheets and a small part of it in others, and neither the
-    notes' discount nor a second tag of one amount tells the two apart (they answer 5 and 11 of 236 sheets, 3 of the 5
-    wrongly).
+    ``FACE_VALUE``: NXRT 2025). Every other total that is too large is unknown: the limit of a credit line (RCT), the
+    1 bn a lender may lend Invivyd, payments with their interest (Focus Universal, Harrow), or a real debt further above
+    the bound (InterGroup). No smaller line takes its place: it was the debt in some of these sheets and a small part of
+    it in others, and neither the notes' discount nor a second tag of one amount tells the two apart (they answer 5 and
+    11 of 236 sheets, 3 of the 5 wrongly).
     Counted on every listed filer, 29 Dec 2026: of 169,462 totals 61 are smaller, 350 unknown."""
     def total(lines: list[dict]) -> float:
         return sum(r["value"] for r in lines)
