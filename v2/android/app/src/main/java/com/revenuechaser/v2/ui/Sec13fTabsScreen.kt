@@ -390,9 +390,9 @@ private fun LazyListScope.drawn(id: String, rows: List<F13Drawn>, l: Listing, to
     }
 }
 
-/** A choice of many: a button with the pick, and the list under it. Each option says whether it can be taken. */
+/** A choice of many: a button with the pick, and the list under it. Each option says whether it can be taken.
+ * [shown] is what the closed button says where the picked line is too long for one. */
 @Composable
-/** [shown] is what the closed button says where the picked line is too long for one. */
 internal fun F13Menu(options: List<Triple<String, String, Boolean>>, picked: String, shown: String? = null, onPick: (String) -> Unit) {
     val c = LocalRc.current
     var open by remember { mutableStateOf(false) }
