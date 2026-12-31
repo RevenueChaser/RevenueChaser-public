@@ -36,7 +36,8 @@ SHARES_DIRECTION = 18
 # 9: R2 reads earnings_reported only, found through the CIK, so every share class has its company's series (#2276).
 # 10: R3 and R7 score the SEC statements again, recorded and shown, still no vote (#2350).
 # 11: R1 reads no estimate of another quarter than the card's (#3183); recorded and shown, no vote.
-SELECTION_VERSION = "11"
+# 12: R1 reads Alpha Vantage's estimates, and Yahoo's only for a company it has none for (#3271); shown, no vote.
+SELECTION_VERSION = "12"
 
 # The cuts a board's freeze hashes for the ledger's model version: every cut above, by name.
 SCORING_CUTS = {

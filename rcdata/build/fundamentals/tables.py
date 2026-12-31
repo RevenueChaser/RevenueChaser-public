@@ -17,7 +17,7 @@ from .. import base
 from .. import dirty as dirty_set
 from .. import ticker_history
 from ..spine import iso3166
-from . import (KIND, av_earnings, cik_moves, common, companyfacts, differences, earnings, estimates, facts, filings,
+from . import (KIND, av_earnings, av_estimates, cik_moves, common, companyfacts, differences, earnings, estimates, facts, filings,
                finnhub_earnings, fsds, fx_rates, partial_cost, recommendation, segment_split, transcripts,
                uw_frozen, wrds_fund, yf_earnings)
 
@@ -150,7 +150,7 @@ RECOMMENDATION = ([("cik", "TEXT NOT NULL"), ("ticker", "TEXT NOT NULL"), ("peri
                   + [("source", "TEXT NOT NULL"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"),
                      ("run_id", "TEXT")])
 
-# The newest analyst estimates per company, ticker and period (``estimates.py``; the snapshots stay in Parquet).
+# The newest analyst estimates per company, ticker and period (``av_estimates.py``, else ``estimates.py``; the snapshots stay in Parquet).
 ESTIMATE = [(c, "TEXT NOT NULL" if c in ("cik", "ticker", "period") else t) for c, t in estimates.schema()] + [
     ("source", "TEXT NOT NULL")]
 
@@ -224,6 +224,7 @@ STAGED: dict[str, list[tuple[str, str]]] = {
     av_earnings.FISCAL_STAGING: av_earnings.FISCAL_SCHEMA,
     yf_earnings.STAGING: yf_earnings.SCHEMA,
     estimates.STAGING: estimates.schema(),
+    av_estimates.STAGING: av_estimates.SCHEMA,
     recommendation.STAGING: recommendation.SCHEMA,
     fsds.STAGING: fsds.SCHEMA,
     filings.STAGING["segments"]: filings.SEGMENT,
@@ -827,14 +828,18 @@ def _drop_former_ciks(con: duckdb.DuckDBPyConnection, table: str) -> None:
                                              JOIN fundamental_company c ON c.cik = n.cik)""")
 
 
-def _estimates(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
+def _estimates(con: duckdb.DuckDBPyConnection, ciks=None, on: date | None = None) -> int:
     """``estimate_latest``: each company and period's newest estimates, named by :func:`_company_ticker`'s ticker.
+
+    Alpha Vantage's where they are usable on day ``on`` (default today), else Yahoo's, never both in one company:
+    ``av_estimates.serve`` holds the rule, ``source`` says which on every row (#3271).
 
     One row per company and period, not per symbol the provider wrote (#1545): a two-class company's two symbols
     carry the same company's estimates, and a board that reads the company's period got both."""
     _clear(con, "estimate_latest", ciks, "true")
     _company_ticker(con)
-    # #2160: Yahoo's avg outside its own [low, high], or low > high, is not served; NULLs leave the value as is.
+    av_estimates.serve(con, "_av_estimate", on or calendar.today_ny())
+    # #2160: an avg outside its own [low, high], or low > high, is not served; NULLs leave the value as is.
     def _col(c: str) -> str:
         if c == "ticker":
             return "coalesce(t.ticker, e.ticker)"
@@ -844,10 +849,15 @@ def _estimates(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
                         f'OR e."{p}_avg" > e."{p}_high" THEN NULL ELSE e."{c}" END')
         return f'e."{c}"'
     names = ", ".join(_col(c) for c, _ in estimates.schema())
+    cols = ", ".join(f'"{c}"' for c, _ in estimates.schema())
     con.execute(f"""
         INSERT INTO estimate_latest
-        SELECT {names}, '{estimates.NAME}'
-        FROM {estimates.STAGING} e LEFT JOIN {COMPANY_TICKER} t ON t.cik = e.cik
+        SELECT {names}, e.source
+        FROM (SELECT {cols}, '{estimates.NAME}' AS source FROM {estimates.STAGING}
+              WHERE cik NOT IN (SELECT cik FROM _av_estimate)      -- nor what was asked under its old SEC number (#3117)
+              AND NOT (cik NOT IN (SELECT cik FROM fundamental_company WHERE cik IS NOT NULL)
+                       AND ticker IN (SELECT ticker FROM fundamental_company WHERE cik IN (SELECT cik FROM _av_estimate)))
+              UNION ALL SELECT {cols}, '{av_estimates.FOLDER}' FROM _av_estimate) e LEFT JOIN {COMPANY_TICKER} t ON t.cik = e.cik
         WHERE e.cik IS NOT NULL AND e.ticker IS NOT NULL AND e.period IS NOT NULL
         QUALIFY row_number() OVER (PARTITION BY e.cik, e.period
                                    ORDER BY e.source_as_of DESC, e.fetched_at DESC) = 1""")
@@ -879,7 +889,7 @@ def _estimate_view(con: duckdb.DuckDBPyConnection) -> None:
     con.execute(f"""
         CREATE OR REPLACE VIEW estimate_snapshots AS
         SELECT ticker, source_as_of AS session_date, period, {values}, CAST(payload AS JSON) AS payload,
-               'yfinance' AS source, fetched_at, run_id, NULL::DOUBLE AS run_at
+               split_part(source, '/', 1) AS source, fetched_at, run_id, NULL::DOUBLE AS run_at
         FROM estimate_latest""")
 
 
