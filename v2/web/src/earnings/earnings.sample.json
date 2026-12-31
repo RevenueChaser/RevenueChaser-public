@@ -3054,7 +3054,7 @@
         "R0 · Composite lean",
         "25%",
         "Mapped from v1 direction score (not raw revenue growth)",
-        "50 + 0.5 × direction"
+        "50 + 0.5 × direction: 50 on every card while no rule votes, so Tier A is out of reach"
        ],
        [
         "R0 · Growth Acceleration",
@@ -3574,7 +3574,7 @@
         "R0 · Composite lean",
         "25%",
         "Mapped from v1 direction score (not raw revenue growth)",
-        "50 + 0.5 × direction"
+        "50 + 0.5 × direction: 50 on every card while no rule votes, so Tier A is out of reach"
        ],
        [
         "R0 · Growth Acceleration",

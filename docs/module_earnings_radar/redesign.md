@@ -21,7 +21,7 @@ layout changes all live here; every rule and GUI item is implemented.
 Date: 2026-09. Status: shipped. `R8_SIGN` changed from `-1` (fade crowded retail,
 PEAD) to `+1` (**retail call share is momentum**). `retail_call_share > 0.65`
 now scores **+20** instead of −20; the threshold (`R8_RETAIL_FADE = 0.65`),
-weight (`0.10`) and magnitude (`20`) are unchanged. The R8 section below is the
+weight (`0.10`, 0 since `SELECTION_VERSION` 13: no vote until a test shows an edge) and magnitude (`20`) are unchanged. The R8 section below is the
 original fade spec — **its polarity is superseded by this entry**; every
 `fade 10%` / `−20` label in this file should read `momentum 10%` / `+20`.
 `R8_SIGN` remains the tunable; the v2 calibration sign sweep was removed with

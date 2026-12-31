@@ -1780,7 +1780,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     h += '<h3 style="color:#58a6ff;font-size:13px;margin:20px 0 8px">NRC Scoring — What Each Component Measures</h3>'
     h += '<table style="font-size:11px"><tr><th>Component</th><th>Weight</th><th>Measures</th><th>Data Source</th></tr>'
     nrc_rows = [
-        ("R0 · Composite lean", "25%", "Mapped from v1 direction score (not raw revenue growth)", "50 + 0.5 × direction"),
+        ("R0 · Composite lean", "25%", "Mapped from v1 direction score (not raw revenue growth)", "50 + 0.5 × direction: 50 on every card while no rule votes, so Tier A is out of reach"),
         ("R0 · Growth Acceleration", "20%", "AGH: revenue growth accelerating YoY", "ticker_scores; skipped if unknown"),
         ("R0 · Accounting quality", "15%", "Signed Sloan (R7) mapped 0–100", "Skipped while R7 has no vote (since 23 Dec 2026)"),
         ("R0 · Event Beat Rate", "10%", "R2's own read: strong beat 60, beat 45, miss 30, neither 50",

@@ -186,7 +186,7 @@ class TestComputeCompositeScores:
         assert {k: v.score for k, v in out["rule_results"].items() if v.score is not None} == {
             "rule3_financial": -30.0, "rule7_accounting": 20.0, "rule8_sentiment": 20.0}
 
-    def test_r3_r7_and_r8_do_not_count_as_aligned_votes(self):
+    def test_r3_and_r7_do_not_count_as_aligned_votes(self):
         """Coverage passed as 70, so that only the count of aligned votes can hold conviction down."""
         rr = {"rule3_financial": _rr(30), "rule7_accounting": _rr(30), "rule8_sentiment": _rr(30)}
         assert classify_conviction(30, 70, rr) == "LOW"
@@ -201,8 +201,8 @@ class TestComputeCompositeScores:
         assert classify_bias(out["direction_score"]) == "NEUTRAL"
         assert select_action(out["direction_score"], out["volatility_edge_score"], out["confidence_score"]) == "WATCH"
 
-    def test_one_rule_that_votes_again_calls_no_trade_alone(self, monkeypatch):
-        """Coverage divides by the fixed 0.45: over the live weights R8 alone would read 100 % and call SHARES_BULL."""
+    def test_r8_alone_calls_no_trade(self, monkeypatch):
+        """Its vote back at 0.10. Over the live weights it would read 100 % and call SHARES_BULL; over the fixed 0.45 it does not."""
         from revenuechaser.core.config import RULE_WEIGHTS
 
         monkeypatch.setitem(RULE_WEIGHTS, "rule8_sentiment", 0.10)

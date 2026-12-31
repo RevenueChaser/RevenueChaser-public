@@ -1948,7 +1948,7 @@ def _score_accounting(records: list, why: str) -> RuleResult:
 
 
 def _score_sentiment(flow: dict, halves: dict | None = None) -> RuleResult:
-    """R8: retail call share from flow-recent votes; the last reported call's tone is stored in shadow only.
+    """R8: retail call share from flow-recent prints; the last reported call's tone is stored in shadow only.
 
     ``halves`` is one name's entry from ``store_reads.transcript_halves``: management's prepared remarks and Q&A
     answers of its last reported call. Their Loughran-McDonald rates go into ``raw_metrics["text_shadow"]`` (with the
