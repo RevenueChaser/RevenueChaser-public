@@ -5,6 +5,10 @@ datasets are built in this order (``base.build_kind``): the spine's sources stag
 ``spine/security`` builds the served tables from them.
 
 The ownership store's datasets (PR 16) are their own block, added after the spine's.
+
+An edit here makes a kind whole only through what ``dirty.registry`` reads: its datasets in order and its
+``serving.RETIRED_TABLES`` (#3111). A line that decides rows in any other way belongs in the kind's own module, or in
+``dirty.registry`` too.
 """
 from __future__ import annotations
 

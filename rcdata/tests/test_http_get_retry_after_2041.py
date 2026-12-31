@@ -89,3 +89,19 @@ def test_no_wait_after_the_last_attempt(http_mock):
     with pytest.raises(base.SourceError, match="HTTP 429"):
         base.http_get(_ctx(waits), "cboe", "https://busy.test/x.csv")
     assert waits == [30.0] * (base.HTTP_ATTEMPTS - 1)
+
+
+def test_the_company_files_get_honours_the_server_s_wait_too(http_mock):
+    """``fundamentals/common.get`` has its own loop and slept the ladder's step whatever a 429 asked (#2241)."""
+    from revenuechaser.rcdata.build.fundamentals import common
+    http_mock.add("busy.test", _busy_then_ok({"Retry-After": "30"}))
+    waits: list = []
+    r = common.get(_ctx(waits), "sec", "https://busy.test/x.json")
+    assert r.status_code == 200 and waits == [30.0]
+
+
+def test_a_post_honours_retry_after_when_the_answer_names_no_reset(http_mock):
+    http_mock.add("busy.test", _busy_then_ok({"Retry-After": "30"}))
+    waits: list = []
+    r = base.http_post(_ctx(waits), "openfigi", "https://busy.test/v3/mapping", json=[])
+    assert r.status_code == 200 and waits == [31.0]

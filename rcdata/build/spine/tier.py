@@ -25,7 +25,7 @@ applies it at read time). The type comes from ``core.identity.types.classify_typ
 the ticker rule even before OpenFIGI answered. A name those leave untyped is typed, in this order, by:
 
 1. the ticker (v2): a warrant, unit or right is written ``-WT`` / ``-UN`` / ``-RI`` (NYSE) or with a fifth letter
-   W / U / R (Nasdaq) in the SEC file;
+   W / U / R (Nasdaq; over the counter W only, #3137) in the SEC file;
 2. Compustat's ``tpci`` of the linked security (``TPCI_TYPES``);
 3. the SEC name (v2): an ETF or ETN, a commodity, currency or crypto pool, a pool sponsor's trust, a bank that
    issues ETNs, or (v6, #1334 K-B) a note or baby bond, by the words ``etf.ETN_NAME`` reads (``ETP_NAMES``);
@@ -181,6 +181,9 @@ NASDAQ_FIFTH = {"W": ("warrant", "W"), "U": ("unit", "U"), "R": ("warrant", "R: 
 NASDAQ_FIFTH.update({"P": ("preferred", "P"), "O": ("preferred", "O"), "N": ("preferred", "N"),
                      "M": ("preferred", "M"), "G": ("etp", "G: note"), "Z": ("etp", "Z: note")})
 
+# A warrant keeps its W when it falls over the counter (CPTKW, #3137). Only the W: the other letters are not measured
+# there, and an OTC name is Tier C whatever its type.
+
 # 3. The SEC name of a product: the fund or trust itself, or for an ETN the bank that issued the note (the SEC file
 # lists BMO's MicroSectors ETNs under BANK OF MONTREAL /CAN/). A royalty trust is an operating type, whatever the
 # commodity in its name. Measured on the 5,800 operating-company symbols of Nasdaq Trader's files (2026-10-28): these
@@ -219,6 +222,8 @@ def ticker_type(ticker: str, exchange: str | None) -> tuple[str, str] | None:
     if (exchange or "").strip().upper() == "NASDAQ" and len(t) == 5 and t.isalpha() and t[-1] in NASDAQ_FIFTH:
         typ, label = NASDAQ_FIFTH[t[-1]]
         return typ, f"ticker_rule(Nasdaq fifth letter {label})"
+    if (exchange or "").strip().upper() == OTC and len(t) == 5 and t.isalpha() and t[-1] == "W":
+        return "warrant", "ticker_rule(OTC fifth letter W)"
     return None
 
 

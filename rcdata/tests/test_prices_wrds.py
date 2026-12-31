@@ -1042,6 +1042,20 @@ def test_compustats_rows_with_no_price_are_no_bar_and_never_the_newest_day(fake)
     wrds.reset()
 
 
+def test_the_age_of_the_prices_is_the_newest_priced_day_and_a_missed_session_after_it_is_counted(fake):
+    """#3051: on 26 Dec 2026 Settings read "as of 31 Dec", from Compustat's rows for days to come, and the alert for
+    prices behind stayed silent until 4 Jan 2027."""
+    from revenuechaser.module_settings import newdata
+    data = fake[0].data
+    data["comp.secd"] = [r for r in data["comp.secd"] if r["datadate"] != "2026-10-27"]
+    data["comp.secd"] += [_placeholder("001690", "01", d, "AAPL") for d in ("2026-10-27", "2026-11-03", "2026-12-31")]
+    check = _backfill()
+    assert check["result"] == "changed" and str(check["source_as_of"]) == "2026-10-26"
+    evening = datetime(2026, 10, 27, 22, 0, tzinfo=timezone.utc)
+    assert newdata._missed("daily", check, evening) == 1
+    assert newdata._missed("daily", check, evening + timedelta(days=1)) == 2
+
+
 def test_a_row_with_no_price_that_gets_one_or_goes_is_no_revision(built):
     """The daily refresh asks the year again, so a placeholder row (no price) is replaced by the real session, or
     dropped. It was never a served bar, so neither is a revised value: ``price_revision`` keeps only a row that had

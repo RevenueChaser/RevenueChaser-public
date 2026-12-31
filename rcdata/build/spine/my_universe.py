@@ -75,8 +75,8 @@ are 1933-Act trusts that file no N-CEN -- is missing from the whole table when t
 :func:`_hold_vanished_row` carries its live row forward and :func:`_vanished_issue` names the held funds the
 manual file did not then remove in one ``my_universe_etf_row_gone`` issue. The check is against the **whole**
 ``etf`` table, so a fund whose row is there and is today flagged an ETN or a CEF is the rule's answer and leaves.
-Only an ``etf_adv`` name is held: an ``etf_aum`` fund that vanished is the AUM source's own story, and holding a
-fund the manual file never named on no number at all is what a ``left`` row is for.
+An ``etf_adv`` name is always held; an ``etf_aum`` one only while Compustat still prices its ticker (#2757): a fund
+that closed stops being priced and leaves.
 
 **The changes table** is append-only across builds: the live file's rows are carried forward and today's diff
 against the live ``my_universe`` is appended, so the Data settings board can show what entered and left without

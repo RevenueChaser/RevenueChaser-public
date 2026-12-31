@@ -139,8 +139,8 @@ def test_the_first_build_is_whole_and_writes_its_manifest():
         paths = {r[0] for r in con.execute(f"SELECT path FROM {dirty.MANIFEST_TABLE}").fetchall()}
         assert f"sec/companyfacts/cik={MSFT}/part-0.parquet" in paths
         held = {r[0] for r in con.execute(f"SELECT dataset FROM {dirty.RULES_TABLE}").fetchall()}
-        # One fingerprint per dataset and one shared (#814), not one for the whole kind.
-        assert held == {dirty.SHARED} | {d.name for d in base.kind_datasets("fundamentals")}
+        # One fingerprint per dataset and one shared (#814), not one for the whole kind; and the registry's row (#3111).
+        assert held == {dirty.SHARED, dirty.REGISTRY} | {d.name for d in base.kind_datasets("fundamentals")}
 
 
 def test_nothing_changed_builds_on_the_live_copy_with_no_dirty_company(monkeypatch):
