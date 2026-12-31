@@ -242,6 +242,118 @@ def test_an_hour_too_long_for_one_reply_does_not_keep_the_hours_after_it_unread(
     assert len(asked) == 2
 
 
+class _Short:
+    """A writer whose reply is cut at the token limit when it is asked with more than ``most`` headlines, before any answer or,
+    with ``half``, in the middle of it. Otherwise it answers with ``reply(the ids it was asked with)``."""
+
+    def __init__(self, monkeypatch, most, reply=None, *, half=False):
+        self.most, self.reply, self.half, self.asked = most, reply, half, []
+        monkeypatch.setattr(llm_jobs, "client", lambda job_id: self)
+
+    def complete(self, system, user, **kw):
+        ids = [line[1:line.index("]")] for line in user.splitlines() if line.startswith("[")]
+        self.asked.append(ids)
+        kw.get("usage", {})["finish_reason"] = "stop" if len(ids) <= self.most else "length"
+        if len(ids) <= self.most:
+            return _reply(self.reply(ids))
+        if self.half:
+            assert kw["validate"]('{"tone": {"val') is False, "half an answer may not be kept in the cache"
+            return '{"tone": {"val'
+        raise llm_jobs.Error("cut the reply at max_tokens (finish_reason length)")
+
+
+def _one_word(hid, value):
+    return {"value": value, "headline_id": hid, "quote": hid}
+
+
+def _hour_of(*texts) -> None:
+    """The hour's headlines ``h0``, ``h1``..., newest first; each begins with its own id, so that is its quote."""
+    _store_headlines([(f"h{i}", f"h{i} {text}", "Dow Jones", HOUR - 60 * (i + 1), []) for i, text in enumerate(texts)])
+
+
+@pytest.mark.parametrize("half", [False, True])
+def test_an_hour_too_long_for_one_reply_is_asked_in_halves_and_stored_as_one_reading_3389(monkeypatch, half):
+    _hour_of("AMD rises", "NVDA falls", "quiet talk", "NVDA again")
+    said = {("h0", "h1"): {"tone": _one_word("h0", "risk_on"), "most_named": _one_word("h0", "AMD"), "driver": _one_word("h1", "new")},
+            ("h2", "h3"): {"tone": _one_word("h3", "risk_off"), "most_named": _one_word("h3", "NVDA"), "driver": _one_word("h2", "old"),
+                           "macro": _one_word("h2", "only here"), "rates": {"value": "x", "headline_id": "h0", "quote": "h0"}}}
+    writer = _Short(monkeypatch, 2, lambda ids: said[tuple(ids)], half=half)
+    out = reading.run(now=NOW)
+    assert [len(ids) for ids in writer.asked] == [4, 2, 2] and (out["parts"], out["error"]) == (2, None)
+    (window,) = reading.api_rows(hours=24, now=NOW)
+    got = {name: (f["value"], f["headline_id"]) for name, f in window["fields"].items()}
+    assert got == {"tone": ("mixed", "h0"),             # the halves disagree
+                   "most_named": ("NVDA", "h3"),        # two of the hour's headlines name it, one names AMD
+                   "driver": ("new", "h1"), "macro": ("only here", "h2")}
+    assert window["headlines"] == 4
+    assert out["unsourced"] == ["rates: headline_id 'h0' was not in the window"], "a half answers from its own headlines"
+
+
+@pytest.mark.parametrize("newer, older, tone", [("quiet", "risk_off", "risk_off"), ("risk_on", "quiet", "risk_on"),
+                                                ("quiet", "quiet", "quiet")])
+def test_a_quiet_half_does_not_hide_the_tone_of_the_other_3389(monkeypatch, newer, older, tone):
+    _hour_of("one", "two")
+    _Short(monkeypatch, 1, lambda ids: {"tone": _one_word(ids[0], newer if ids == ["h0"] else older)})
+    out = reading.run(now=NOW)
+    assert (out["stored"], out["unsourced"]) == (1, [])
+    assert [r["value"] for r in store_reads.reading_window(HOUR)] == [tone]
+
+
+def test_an_hour_cut_in_every_part_is_given_up_after_three_calls_and_its_second_reading_is_not_asked_again_3389(monkeypatch):
+    from revenuechaser.app import runners
+    notes = []
+    monkeypatch.setattr(runners.ledger, "add_note", notes.append)
+    _hour_of(*["word"] * 8)
+    writer = _Short(monkeypatch, 0)
+    later, pending = NOW + 4 * 3600, reading.second_pending
+    monkeypatch.setattr(reading, "pending", lambda: [])
+    monkeypatch.setattr(reading, "second_pending", lambda: pending(now=later))
+    assert pending(now=later) == [(HOUR - 3600, HOUR)]
+    runners.run_news_reading()
+    runners.run_news_reading()
+    assert [len(ids) for ids in writer.asked] == [8, 4, 2], "nothing is stored of half an hour, so the other parts cost no call"
+    assert pending(now=later) == [] and _stored_fields() == []
+    assert len(notes) == 1 and "cut the reply" in notes[0] and "2 headlines" in notes[0]
+
+
+def test_a_writer_that_fails_in_the_second_half_stores_nothing_and_the_hour_is_asked_again_3389(monkeypatch):
+    _hour_of("one", "two", "three")                                 # three are enough for a second reading
+
+    def reply(ids):
+        if ids == ["h1"]:
+            raise llm_jobs.TransientError("the gate answered 503")
+        return {"tone": _one_word("h0", "quiet")}
+    _Short(monkeypatch, 1, reply)
+    later = NOW + 4 * 3600
+    due = reading.second_pending(now=later)
+    out = reading.run(now=later, window_end=HOUR, second=True)
+    assert "503" in out["error"] and not out["cut"] and out["stored"] == 0
+    assert due and reading.second_pending(now=later) == due
+
+
+def test_a_cut_first_reading_does_not_stop_the_second_ones_3389(monkeypatch):
+    from revenuechaser.app import runners
+    ends = []
+
+    def run(*, window_end, second=False, **kw):
+        ends.append((window_end, second))
+        return {"error": "cut", "cut": True, "skipped": None}
+    monkeypatch.setattr(reading, "run", run)
+    monkeypatch.setattr(reading, "pending", lambda: [(0.0, 1.0)])
+    monkeypatch.setattr(reading, "second_pending", lambda: [(1.0, 2.0), (2.0, 3.0), (3.0, 4.0)])
+    monkeypatch.setattr(runners.ledger, "add_note", lambda note: None)
+    runners.run_news_reading()
+    assert ends == [(1.0, False), (2.0, True), (3.0, True)], "each list goes on once"
+
+
+def test_the_one_paid_call_avo_allowed_is_not_made_into_more_3389(monkeypatch):
+    _hour_of("one", "two")
+    writer = _Short(monkeypatch, 1, lambda ids: {})
+    monkeypatch.setattr(llm_jobs, "pair", lambda job_id: ("deepseek", "deepseek-v4-flash"))
+    out = reading.run(now=NOW, allow_paid=True)
+    assert len(writer.asked) == 1 and out["cut"] and out["stored"] == 0
+
+
 def test_an_hour_with_no_stored_headline_asks_nothing(monkeypatch):
     calls = []
     _writer(monkeypatch, _reply({}), calls=calls)
