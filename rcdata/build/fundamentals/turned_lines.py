@@ -15,7 +15,7 @@ from .turned_eps import FUND
 from .wrong_unit import EPS
 
 PRETAX = tuple(sec_edgar.CONCEPTS["pretax_income"][0])
-REVENUE = (*sec_edgar.CONCEPTS["revenue"][0], "SalesRevenueGoodsNet")
+REVENUE, GOODS = tuple(sec_edgar.CONCEPTS["revenue"][0]), "SalesRevenueGoodsNet"
 #: Between the profit before tax and the profit, where the filer has them. Whether the one before tax already holds the
 #: associates' part no tag says, so these lines turn no sign by themselves (Green Plains, September 2025): they defend
 #: one, and decide to the dollar between two reports that give both (IMAX's tax of September 2016).
@@ -32,15 +32,15 @@ CHANGE = tuple(f"{cash}PeriodIncreaseDecrease{rate}" for cash, rate in (
     ("CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "ExcludingExchangeRateEffect"),
     ("CashAndCashEquivalents", ""), ("CashAndCashEquivalents", "ExcludingExchangeRateEffect")))
 RATES = ("EffectOfExchangeRateOnCashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
-         "EffectOfExchangeRateOnCashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"
-         "IncludingDisposalGroupAndDiscontinuedOperations",
          "EffectOfExchangeRateOnCashAndCashEquivalents")
+RATE_WITH_SOLD = RATES[0] + "IncludingDisposalGroupAndDiscontinuedOperations"
 LINES = (OWN, GROUP, *PRETAX, TAX, EBIT, CASH)
 OPERATING = (EBIT, COSTS, EXPENSES)
 #: How many other lines turn a figure that every report gives alike. The company's own profit never is: the lines beside
 #: it are the turned ones (Quantum Computing's year 2025 has a loss of 45.9 m below 45.9 m before tax).
 ENOUGH = {TAX: 1, EBIT: 1, CASH: 1, GROUP: 1, **dict.fromkeys(PRETAX, 2)}
 SAME = 0.005
+DIGITS = 4      # of a figure that the lines of ``BESIDE`` decide: in round millions a small sum hits by chance
 EXACT = 0.0001  # a report's own subtraction (Alexander's expenses of 2012 are its operating income but for 0.2 %)
 SMALL = 0.01    # of the lines it is the difference of: rounding, or a line left out (Pfizer, June 2023: 4 of 24,403)
 NEAR = 0.2      # a profit line this close with the same sign speaks for the figure (BriaCell's minority owners: 1 %)
@@ -55,8 +55,10 @@ def _by_the_statement(line: str, said: dict[str, float]) -> list[tuple[str, floa
         return [(tag, before - profit) for tag, before in of(*PRETAX) for _, profit in of(*PROFIT)]
     if line == CASH:
         return [(tag, change - one - two - rate) for tag, change in of(*CHANGE) for _, one in of(INVESTING)
-                for _, two in of(FINANCING) for _, rate in [*of(*RATES), ("", 0.0)]]
+                for _, two in of(FINANCING) for _, rate in [*(of(*RATES) or of(RATE_WITH_SOLD)), ("", 0.0)]]
     whole = of(*REVENUE)
+    if said.get(GOODS, 0) > max((revenue for _, revenue in whole), default=0):      # else they can be a part
+        whole = of(GOODS)
     operating = ([(COSTS, revenue - costs) for _, revenue in whole for _, costs in of(COSTS) if costs > 0]
                  + [(EXPENSES, gross - costs) for _, gross in of(GROSS) or [("", 0.0)] * (not whole)
                     for _, costs in of(EXPENSES) if costs > 0])
@@ -73,19 +75,25 @@ def _by_the_statement(line: str, said: dict[str, float]) -> list[tuple[str, floa
 
 def _with_beside(line: str, said: dict[str, float]) -> list[tuple[str, float]]:
     """What the other lines make of ``line`` with the lines of ``BESIDE``, under no name: it turns no sign alone."""
+    if line != TAX and (line not in PRETAX or TAX not in said):
+        return []
     associates, *sold = (said.get(tag, 0.0) for tag in BESIDE)
-    between = {associates, *sold, *(associates + one for one in sold)} - {0.0}
-    profits = [said[tag] for tag in PROFIT if tag in said]
-    if line == TAX:
-        return [("", said[tag] + part - profit) for tag in PRETAX if tag in said
-                for profit in profits for part in between]
-    if line in PRETAX:
-        return [("", profit + said.get(TAX, 0.0) - part) for profit in profits for part in between]
-    return []
+    found = []
+    for tag in PROFIT:
+        # The profit of the continuing operations holds nothing of a business sold.
+        between = {associates, *(part + one for one in sold for part in (0.0, associates) if tag in (OWN, GROUP))}
+        for part in between - {0.0} if tag in said else ():
+            found += ([said[before] + part - said[tag] for before in PRETAX if before in said] if line == TAX
+                      else [said[tag] + said[TAX] - part])
+    return [("", value) for value in found]
+
+
+def _digits(value: float) -> int:
+    return len(f"{abs(value):.0f}".rstrip("0"))
 
 
 def _small(line: str, value: float, said: dict[str, float]) -> bool:
-    of = {CASH: (INVESTING, FINANCING, *CHANGE), EBIT: (*REVENUE, GROSS, COSTS, EXPENSES)}.get(line, ())
+    of = {CASH: (INVESTING, FINANCING, *CHANGE), EBIT: (*REVENUE, GOODS, GROSS, COSTS, EXPENSES)}.get(line, ())
     return abs(value) < SMALL * max((abs(said[tag]) for tag in of if tag in said), default=0)
 
 
@@ -100,7 +108,8 @@ def right_signs(facts: dict) -> dict:
         return facts
     given: dict[tuple, set[float]] = defaultdict(set)
     reports: dict[tuple, dict[str, float]] = defaultdict(dict)
-    for tag in {*LINES, *PROFIT, *BESIDE, *REVENUE, *CHANGE, *RATES, GROSS, COSTS, EXPENSES, INVESTING, FINANCING}:
+    for tag in {*LINES, *PROFIT, *BESIDE, *REVENUE, GOODS, *CHANGE, *RATES, RATE_WITH_SOLD, GROSS, COSTS, EXPENSES,
+                INVESTING, FINANCING}:
         for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD") or []:
             if f.get("val") and f.get("start"):
                 given[tag, f["start"], f["end"]].add(f["val"])
@@ -128,14 +137,15 @@ def right_signs(facts: dict) -> dict:
         for v in values:
             if line in (OWN, *PRETAX) and per_share.get((start, end)) == {v > 0}:
                 continue        # the figure per share has the same sign
-            against = {tag for tag, value in proofs
-                       if _turned(v, value, EXACT if line == EBIT or not tag else SAME)}
+            against = {tag for tag, value in proofs if (tag or _digits(v) >= DIGITS)
+                       and _turned(v, value, EXACT if line == EBIT or not tag else SAME)}
             if line in (OWN, GROUP, *PRETAX):
                 # The operating result turns no profit, and one line alone does not outvote it (Newegg's own profit is
                 # the turned one).
                 against -= set(OPERATING)
-                defended = any(abs(v - value) <= NEAR * abs(v)
-                               or len(against) < 2 and tag in OPERATING and v * value > 0 for tag, value in proofs)
+                defended = any(abs(v - value) <= (NEAR if tag else SAME) * abs(v)
+                               or len(against - {""}) < 2 and tag in OPERATING and v * value > 0
+                               for tag, value in proofs)
             else:
                 defended = any(abs(v - value) <= SAME * abs(v) for _, value in proofs)
             if against and not defended:
