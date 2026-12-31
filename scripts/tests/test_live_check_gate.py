@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -279,6 +280,37 @@ def test_a_way_back_waits_when_main_changed_one_of_its_files_since(way_back):
     way_back("rcdata/build/cik_history.py", "a = 2\n\n\n\n\n\n\n\nb = 2\n")
     way_back.git("checkout", "-q", "back")
     assert "main changed one since" in _live(way_back.line)["note"]
+
+
+def _trial(commit: str) -> str:
+    return (f"Live check: {commit}, trial build of 5356 companies, 1,352 changed, 0 lost, 12 marked, 3 tables differ, "
+            "0 views redefined (against 834e7828e)")
+
+
+@pytest.mark.parametrize("name", ["tables", "segment_split"])
+def test_a_file_that_makes_the_served_tables_needs_a_trial_build(pr, name):
+    """#3297: the count ends before such a file, so it says "0 changed" whatever the change does."""
+    path = f"rcdata/build/fundamentals/{name}.py"
+    subprocess.run(["git", "branch", "-f", "base"], check=True)
+    head = pr(path, "t = 1\n")
+    for body in ("", "Live check: n/a - a comment only", _count(head), _trial(head).replace("5356", "0")):
+        result = _live(body)
+        assert result["live"] == "fail" and path in result["note"] and "scripts/trial_build.py" in result["note"]
+    pr("docs/a.md", "text\n")
+    assert _live(_trial(head))["live"] == "pass"
+    pr(FACTS, "f = 1\n")                                 # the count's own file: the trial build says nothing of it
+    assert _live(_trial(head))["live"] == "fail" and "scripts/sec_count.py" in _live(_trial(head))["note"]
+    pr(path, "t = 2\n")
+    assert "the trial build ran on" in _live(_trial(head))["note"]
+
+
+def test_the_trial_build_prints_the_line_the_gate_reads():
+    """The two forms stand in two files: the line is put together here from the command's own text."""
+    source = (_REPO / "scripts" / "trial_build.py").read_text(encoding="utf-8")
+    printed = [ast.unparse(node) for node in ast.walk(ast.parse(source)) if isinstance(node, ast.JoinedStr)
+               and "Live check: " in ast.unparse(node)]
+    line = re.sub(r"\{[^{}]*\}", "1234567", printed[0][2:-1]).replace("\\n", "")
+    assert len(printed) == 1 and mod.TRIAL.match(line.removeprefix("Live check: ")), line
 
 
 def test_a_change_of_both_kinds_needs_both_lines(pr):
