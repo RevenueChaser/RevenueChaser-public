@@ -30,6 +30,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
+from ... import serving
 from .. import base
 from .. import dirty as dirty_set
 from ..ownership.common import stream_zip
@@ -40,7 +41,7 @@ PROVIDER = "sec"
 STAGING = "stg_sec_releases"
 PATH = "/Archives/edgar/daily-index/bulkdata/submissions.zip"
 FORMS = ("8-K", "8-K/A")
-MIN_SHARE = 0.9
+MIN_SHARE = 1 - serving.MAX_SHRINK      # a shorter list would be stored, then hold the swap of the whole file
 #: The fields of a kept row, in the raw file's order.
 FIELDS = ("cik", "accession", "form", "filing_date", "report_date", "accepted_at")
 SCHEMA = [("cik", "TEXT"), ("company_name", "TEXT"), ("accession", "TEXT"), ("form", "TEXT"), ("filing_date", "DATE"),

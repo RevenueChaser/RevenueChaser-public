@@ -203,6 +203,9 @@ class YahooUpgrades:
             con = base.scratch_con()
             try:
                 base.rows_table(con, "rows", SCHEMA, rows)
+                # An answer may hold one firm's action of one second twice with other values: one of them, always the
+                # same one and the one ``analyst_action`` would serve, or the pair would look new every week.
+                one = ", ".join(f'"{c}"' for c in TEXTS + TARGETS)
                 new = ""
                 if earlier:
                     same = " AND ".join(f'o."{c}" IS NOT DISTINCT FROM r."{c}"' for c in VALUES)
@@ -211,8 +214,10 @@ class YahooUpgrades:
                     new = f"""WHERE NOT EXISTS (SELECT 1 FROM (
                         SELECT * FROM read_parquet([{held}])
                         QUALIFY row_number() OVER (PARTITION BY cik, graded_at, firm
-                                                   ORDER BY source_as_of DESC, fetched_at DESC) = 1) o WHERE {same})"""
-                out.append(base.write_parquet(con, f"SELECT * FROM rows r {new} ORDER BY cik, graded_at, firm, to_grade",
+                                                   ORDER BY source_as_of DESC, fetched_at DESC, {one}) = 1) o WHERE {same})"""
+                out.append(base.write_parquet(con, f"""SELECT * FROM (SELECT * FROM rows QUALIFY row_number() OVER
+                    (PARTITION BY cik, graded_at, firm ORDER BY fetched_at DESC, {one}) = 1) r {new}
+                    ORDER BY cik, graded_at, firm""",
                                               root / f"date={day}" / "part-0.parquet"))
             finally:
                 con.close()

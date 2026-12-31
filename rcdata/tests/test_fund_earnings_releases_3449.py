@@ -111,6 +111,18 @@ def test_a_stored_list_is_not_asked_again_and_a_short_one_is_refused(sec):
     assert len(list(rel.common.parquet_dir(rel.NAME).glob("date=*"))) == 1
 
 
+def test_a_list_the_swap_would_refuse_is_not_stored_either(sec):
+    def many(n: int) -> dict:
+        return {"CIK0000718877.json": _page([(f"0000718877-23-{i:06d}", "8-K", "2023-07-19", "2.02", SUMMER)
+                                             for i in range(n)], "ACTIVISION BLIZZARD, INC.")}
+    _bulk(sec, many(100))
+    assert fx.run(rel.NAME, "2026-10-28")["rows"] == 100
+    _bulk(sec, many(95))
+    assert "not stored" in fx.run(rel.NAME, "2026-11-28")["note"]
+    _bulk(sec, many(99))
+    assert fx.run(rel.NAME, "2026-12-28")["rows"] == 99
+
+
 @pytest.mark.parametrize("status, body", [(403, b"denied"), (200, b"<html>busy</html>"),
                                           (200, _zip({"CIK0000789019.json": {"filings": "2.02"}}))])
 def test_an_answer_that_is_not_the_file_is_not_kept_nor_asked_again_that_day(sec, status, body):

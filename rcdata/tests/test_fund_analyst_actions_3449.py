@@ -137,6 +137,14 @@ def test_a_value_that_goes_back_to_an_earlier_one_is_served(yahoo):
     assert _parquet_rows("2026-11-18") == 0
 
 
+def test_an_action_sent_twice_with_two_targets_is_one_row_and_is_not_new_every_week(yahoo):
+    yahoo["MSFT"] = [{**NIGHT, "target": 530.0}, NIGHT]
+    for day in ("2026-10-28", "2026-11-04", "2026-11-11"):
+        fx.run(up.NAME, day)
+        assert fx.q("SELECT target, source_as_of FROM analyst_action") == [(520.0, date(2026, 10, 28))]
+    assert [_parquet_rows(d) for d in ("2026-10-28", "2026-11-04", "2026-11-11")] == [1, 0, 0]
+
+
 def test_a_run_stops_at_its_budget_and_the_next_one_goes_on(yahoo):
     now = [0.0]
 
