@@ -292,18 +292,15 @@ def paid_moves(changes: dict) -> list[tuple[Job, str, str]]:
 
 def paid_backups(changes: dict) -> list[tuple[Job, str, str]]:
     """``(job, provider, model)`` of every job ``changes`` would give a paid backup it does not have now; confirmed like a
-    paid move."""
+    paid move. Read on the settings before and after the save, so a stored backup that did not count (its model is retired,
+    or the main writer was on its provider) and counts again is confirmed too (#3377)."""
+    before = settings_store.overrides(BOARD)
+    after = {**before, **{k: str(v).strip() for k, v in changes.items()}}
     out = []
     for job in JOBS.values():
-        if job.backup_writer_key not in changes and job.backup_model_key not in changes:
-            continue
-        now = backup(job.id)
-        was = now or (NO_BACKUP, NO_BACKUP)
-        slug = str(changes.get(job.backup_writer_key, was[0])).strip()
-        model = str(changes.get(job.backup_model_key, was[1])).strip()
-        writer = llm_writers.WRITERS.get(slug)
-        if writer is not None and writer.paid and (slug, model) != now:
-            out.append((job, slug, model))
+        then = _backup_in(job, after)
+        if then is not None and llm_writers.get(then[0]).paid and then != _backup_in(job, before):
+            out.append((job, *then))
     return out
 
 
@@ -337,25 +334,29 @@ def pair(job_id: str) -> tuple[str, str]:
     job's own default rather than an invalid pair (#360 review S2). The saved values come from
     :mod:`core.settings_store`, the same place the Settings page reads them from.
     """
-    job = get(job_id)
-    values = settings_store.overrides(BOARD)
+    return _pair_in(get(job_id), settings_store.overrides(BOARD))
+
+
+def _pair_in(job: Job, values: dict) -> tuple[str, str]:
     slug = values.get(job.writer_key)
     if slug not in llm_writers.WRITERS or not job.allows(slug):
-        slug = default_provider(job_id)
+        slug = default_provider(job.id)
     models = llm_writers.get(slug).models
     model = values.get(job.model_key)
     if model not in models:
-        model = default_model(job_id, slug)
+        model = default_model(job.id, slug)
     return slug, model
 
 
 def backup(job_id: str) -> tuple[str, str] | None:
     """``(provider, model)`` of the job's backup writer, or None: none chosen, or a stored pair that does not fit (another
     provider's model, or the provider the main writer is on now)."""
-    job = get(job_id)
-    values = settings_store.overrides(BOARD)
+    return _backup_in(get(job_id), settings_store.overrides(BOARD))
+
+
+def _backup_in(job: Job, values: dict) -> tuple[str, str] | None:
     slug, model = values.get(job.backup_writer_key), values.get(job.backup_model_key)
-    if not job.allows_backup(slug) or slug == pair(job_id)[0] or model not in llm_writers.get(slug).models:
+    if not job.allows_backup(slug) or slug == _pair_in(job, values)[0] or model not in llm_writers.get(slug).models:
         return None
     return slug, model
 

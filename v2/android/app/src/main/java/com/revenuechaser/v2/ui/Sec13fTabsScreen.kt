@@ -164,7 +164,7 @@ private fun filerTab(ui: F13UiState, asks: F13Asks, row: @Composable (F13Drawn) 
             item { StyleCard(d) }
             item {
                 ListHead("Holdings${d.period?.let { ", ${f13QuarterOf(it)}" } ?: ""}", if (d.rows.isEmpty()) "No named holding in a settled quarter."
-                else "Its largest named holdings in the newest settled quarter; shares against the quarter before ($DASH where the name was not among that quarter's stored largest).", F13_FILER_COLUMNS, list, onSort, d.rows.isNotEmpty())
+                else "Its largest named holdings in the newest settled quarter; shares against the quarter before ($DASH where the name was not among that quarter's stored largest). Dotted line: the build corrected the number; what was filed stands under it.", F13_FILER_COLUMNS, list, onSort, d.rows.isNotEmpty())
             }
             drawn("holding", rows, list, 10) { row(if (names[it.title].isNullOrEmpty()) it else it.named(names.getValue(it.title))) }
         }
@@ -445,7 +445,7 @@ private fun F13RowCard(r: F13Drawn, onList: Boolean, onWatch: () -> Unit) {
             r.tag?.let { Chip(it, c.amber, c.amberSoft) }
         }
         val n = if (r.figures.size == 4) 2 else 3
-        r.figures.chunked(n).forEach { line -> F13Columns(n, line) { F13Figure(it.label, it.text, it.tone, null) } }
+        r.figures.chunked(n).forEach { line -> F13Columns(n, line) { F13Figure(it.label, it.text, it.tone, it.filed?.let { said -> said to "zero" }, it.filed != null) } }
         r.link?.let { Reported(r.foot, it, r.after) }
     }
 }

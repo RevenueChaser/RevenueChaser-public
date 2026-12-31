@@ -7,7 +7,7 @@ compare in ``dirty.full_rebuild_reason`` and ``serving._copy_live``. ``serving.S
 from __future__ import annotations
 
 # The serving schema of each kind. A change to a kind's tables bumps its number in its own PR (box rule).
-SERVING_SCHEMA_VERSION = {"market": 10, "spine": 13, "ownership": 13}
+SERVING_SCHEMA_VERSION = {"market": 10, "spine": 13, "ownership": 14}
 # market 3: ``economic_event``, UW's economic calendar by snapshot day (``build/uw_economic_calendar.py``), and
 #           ``news_headline``, IBKR's Dow Jones headlines (``build/ibkr_news.py``); #643, avo's D4 of 10 Nov 2026.
 # market 4: ``news_headline`` leaves; headlines live only in the News board's ``boards/news.duckdb`` (avo's option A,
@@ -76,6 +76,8 @@ SERVING_SCHEMA_VERSION = {"market": 10, "spine": 13, "ownership": 13}
 #              (#1891, avo 11 Dec 2026 option A, every quarter). Its own PR, with an ownership backup.
 # ownership 13: ``fund_debt_holding.via_parent_usd``, debt named through a GLEIF parent (#1925); the same build takes
 #           the 13F map and split fixes of #2273 (items 1, 11, 18, 23) and the mixed-series fixes of #2095.
+# ownership 14: ``sec13f_corrected``, the 13F lines the build corrected, as used and as filed, per ticker, quarter and
+#           filer (``build/ownership/serve.py``, #3167, avo 29 Dec 2026). Its own PR, with an ownership backup.
 # spine 2: ``fund``, the SEC fund file's share classes and the ETF rule (``build/spine/sec_tickers_mf.py``).
 # spine 3: ``etf_holdings``, the rotation board's ETFs read whole (``build/spine/etf_holdings.py``).
 # spine 4: ``etf``, the ETF universe from Alpha Vantage and N-CEN (``build/spine/etf.py``, #346).
@@ -107,7 +109,7 @@ SERVING_SCHEMA_VERSION = {"market": 10, "spine": 13, "ownership": 13}
 # PR 7 (G2): ``prices.duckdb``, the daily bars, corporate actions, shares and market cap (``build/prices/``).
 SERVING_SCHEMA_VERSION["prices"] = 1
 # PR 12 (G5): ``fundamentals.duckdb``, the facts, filings, earnings, estimates and checks (``build/fundamentals/``).
-SERVING_SCHEMA_VERSION["fundamentals"] = 12
+SERVING_SCHEMA_VERSION["fundamentals"] = 13
 # fundamentals 2: ``earnings_reported``, the EPS a company reported as UW serves it, in a table of its own
 #                 (``build/fundamentals/uw_earnings.py``, avo's decision of 5 Nov 2026). Bumped before the kind's
 #                 first build, so no live file had to be checkpointed for it.
@@ -147,6 +149,10 @@ SERVING_SCHEMA_VERSION["fundamentals"] = 12
 #                 the time of an 8-K with results says on which session a report was first traded. Filled by a
 #                 ``sec/filings`` backfill from the stored lists, no request for a list we hold. Every other column is
 #                 built as before. Its own PR, with a fundamentals backup.
+# fundamentals 13: ``fundamental_fact`` takes ``period_type`` ``annual_old_standard`` and ``quarterly_old_standard``, the
+#                 periods a company reported before it changed between US GAAP and IFRS (#3141, avo 27 Dec 2026). The
+#                 CHECK of a live table cannot be altered, so the file is built whole once. Its own PR, with a
+#                 fundamentals backup.
 # PR 18 (G8): ``options.duckdb``, the option chains, exposures, prints and IV (``build/options/``).
 SERVING_SCHEMA_VERSION["options"] = 2
 # options 2: the calendar item's fields on ``option_screener_daily`` (and the screener's ``realized_volatility``,
@@ -219,11 +225,13 @@ SERVING_SCHEMA_VERSION["delisted"] = 2
 #   ``prediction_market``: a snapshot day is its newest fetch, and a contract that closed since the first one is gone
 #     from it (``build/kalshi_macro_odds.py``, #1819).
 #   ``source_difference``: one row per difference from the SEC, so it shrinks when a difference is fixed (#2207).
+#   ``sec13f_corrected``: one row per filer's corrected 13F lines, so it shrinks when a filer amends or a rule gets
+#     better (#3167).
 #   ``etf_class``: one row per ETF of ``my_universe`` (``build/spine/etf_class.py``, #1031), so it shrinks with it.
 # Kept here and not in ``serving.py`` since #1031: that file is in every kind's rules fingerprint, so a table added
 # to this list there was a whole build of all six kinds (the second reviewer's finding, 17 Nov 2026).
 SHRINKS_BY_CHOICE = ("my_universe", "economic_event", "fda_event", "ai_debt", "ipo_event", "market_news",
-                     "company_news", "etf_class", "source_difference", "prediction_market")
+                     "company_news", "etf_class", "source_difference", "prediction_market", "sec13f_corrected")
 # The tables of ``SHRINKS_BY_CHOICE`` that may also **empty**: a window of the last days of one feed, so a feed
 # stopped for the whole window leaves it with no row, and that one table must not hold back the rest of its kind.
 # From 19 to 21 Dec 2026 a stopped Finnhub fetch emptied the 7-day news windows and the refused swap kept every

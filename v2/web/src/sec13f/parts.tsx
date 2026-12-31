@@ -98,7 +98,7 @@ export function Card({ title, note, className = '', children }: { title: string;
 function DrawnCell({ of: d }: { of: Drawn }) {
   return (
     <span className="rc-13f-cell">
-      <span data-tone={d.tone}>
+      <span data-tone={d.tone} data-fixed={d.fixed}>
         {d.bar !== undefined && <i className="rc-13f-bar" aria-hidden="true"><i style={{ width: `${Math.round(100 * d.bar)}%` }} /></i>}
         {d.text}
         {d.tag !== undefined && <Chip label={d.tag} tone="amber" />}

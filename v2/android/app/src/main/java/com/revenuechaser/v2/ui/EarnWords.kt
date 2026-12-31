@@ -66,7 +66,6 @@ private val TERMS = listOf(
     Regex("""^card\.rule_audit \(R2\)$""") to "The result of the EPS rule",
     Regex("""^earnings_reported \(EPS vs consensus\)$""") to "Reported EPS against the consensus",
     Regex(""" \((alphavantage|finnhub|yahoo|yfinance)[^)]*\)""") to "",
-    Regex("""\byfinance EPS trend \(stored\)""") to "The stored trend of the EPS estimate (Yahoo)",
     Regex("""\bFRED DGS10 \(stored\)""") to "The stored 10-year Treasury yield (FRED)",
     Regex("""\b10Y rate beta\b""") to "sensitivity to the 10-year yield",
     Regex("""\bSigned Sloan \(R7\) mapped 0–100""") to "Accruals of the accounting rule on a scale of 0–100",

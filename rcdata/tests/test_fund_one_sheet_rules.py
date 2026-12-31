@@ -50,14 +50,79 @@ def test_a_quarters_lone_note_issue_is_not_the_debt_and_the_year_ends_quarter_ta
     assert _borrower(777)[("total_debt", "quarterly", "2026-11-30")]["value"] == 777
 
 
-def test_a_year_end_quarters_larger_total_is_not_replaced_by_the_years_part_of_it():
+def test_a_year_end_quarters_larger_total_is_the_years_too():
     # Host Hotels 2025: the 10-K tags one long-term line of 1,274 m; the quarter's own whole line says 5,077 m.
-    def quarter(whole):
+    def totals(whole, before=None):
         year, q4, day = ("K25", "2026-02-20", "10-K", "FY"), ("Q26", "2026-05-05", "10-Q", "Q1"), "2025-12-31"
-        return _rows({"Assets": [_at(13_000, day, *year), _at(13_000, day, *q4)], "LongTermDebt": [_at(1_274, day, *year)],
-                      "SeniorNotes": [_at(whole, day, *q4)]})[("total_debt", "quarterly", day)]["value"]
-    assert quarter(5_077) == 5_077
-    assert quarter(900) == 1_274
+        last = [_at(before, "2024-12-31", "K24", "2025-02-20", "10-K", "FY")] if before else []
+        rows = _rows({"Assets": [_at(13_000, day, *year), _at(13_000, day, *q4), *({**f, "val": 12_000} for f in last)],
+                      "LongTermDebt": [_at(1_274, day, *year), *last], "SeniorNotes": [_at(whole, day, *q4)]})
+        found = [rows[("total_debt", kind, day)] for kind in ("quarterly", "annual")]
+        assert [r["fiscal_year"] for r in found] == [None, 2025]
+        return [r["value"] for r in found]
+    assert totals(5_077) == [5_077, 5_077]
+    assert totals(900) == [1_274, 1_274]
+    assert totals(1_350) == [1_350, 1_274], "a few per cent more are the discount or the fees, not another line"
+    # #2978: twice as much a year before is no reason to serve the smaller of the two totals of this day.
+    assert totals(5_077, before=11_000) == [5_077, 5_077]
+
+
+def test_one_debt_that_moved_to_the_current_line_is_counted_once():
+    # Selectis Health, 31 December 2015: 35,815,772 as other long-term debt in one 10-Q, as current debt in the next.
+    def debt(current, accn="Q26B", filed="2026-08-05", line="OtherLongTermDebtNoncurrent"):
+        first, day = ("Q26A", "2026-05-05"), "2025-12-31"
+        return _rows({"Assets": [_at(900, day, accn, filed)], line: [_at(358, day, *first)],
+                      "DebtCurrent": [_at(current, day, accn, filed)]})[("total_debt", "quarterly", day)]["value"]
+    assert debt(358) == debt(358, line="LongTermDebtNoncurrent") == 358
+    assert debt(357) == 715
+    assert debt(358, "Q26A", "2026-05-05") == 716, "one report that names both lines has two debts"
+
+
+@pytest.mark.parametrize("line, beside, both", [
+    ("LongTermDebtCurrent", {"LongTermDebtNoncurrent": 100}, 500),     # eBay, Accuray: the current line named twice
+    ("LongTermDebt", {}, 400)])                                       # all of the debt is due within the year
+def test_two_names_of_one_amount_are_one_debt(line, beside, both):
+    def debt(short):
+        at = lambda val: [_at(val, "2026-03-31", "Q26", "2026-05-05")]
+        tags = {"Assets": at(9_000), line: at(400), "ShortTermBorrowings": at(short), **{t: at(v) for t, v in beside.items()}}
+        return _rows(tags)[("total_debt", "quarterly", "2026-03-31")]["value"]
+    assert (debt(400), debt(399)) == (both, both + 399)
+
+
+def test_a_year_a_later_report_names_less_debt_of_still_takes_the_quarters_whole():
+    # GEE Group, 30 Sep 2017: 60.9 m in the 10-K and in every 10-Q; the next 10-K names 22.3 m of it for the same day.
+    day, first, second = "2025-12-31", ("K25", "2026-02-20", "10-K", "FY"), ("K26", "2027-02-20", "10-K", "FY")
+    rows = _rows({"Assets": [_at(13_000, day, *first), _at(13_000, day, *second), _at(13_000, day, "Q26", "2026-05-05")],
+                  "LongTermDebt": [_at(2_000, day, *first), _at(1_000, day, *second)],
+                  "SeniorNotes": [_at(2_000, day, "Q26", "2026-05-05")]})
+    assert rows[("total_debt", "annual", day)]["value"] == rows[("total_debt", "quarterly", day)]["value"] == 2_000
+
+
+def test_long_term_notes_and_loans_are_the_debt_where_no_mapped_line_is_and_never_a_banks_loans_given():
+    """#3098. ORCL's 10-Q of 30 Nov 2026: 124,927 + 9,924 m; its 10-K names the same two lines with mapped tags."""
+    def debt(**tags):
+        got = _rows({t: [_at(v, "2026-11-30", "Q27", "2026-12-15", "10-Q", "Q2")]
+                     for t, v in {"Assets": 300_000, **tags}.items()}).get(("total_debt", "quarterly", "2026-11-30"))
+        return got and got["value"]
+    lines = {"LongTermNotesAndLoans": 124_927, "NotesPayableCurrent": 9_924}
+    assert debt(**lines, SeniorNotes=9_951) == 134_851                       # one note issue is not the whole
+    # SWBI, 31 Oct 2019: the part due within the year stands in the tag's own current half.
+    assert debt(LongTermNotesAndLoans=127_796, NotesAndLoansPayableCurrent=75_000) == 202_796
+    assert debt(LongTermNotesAndLoans=526_771, NotesAndLoansPayableCurrent=45_569,
+                ShortTermBorrowings=0) == 572_340                            # WWD, 30 Sep 2009
+    # FatPipe, 31 Mar 2025: the larger current line holds the smaller ones. Below them it is not read, nor beside one
+    # with the wrong sign.
+    assert debt(LongTermNotesAndLoans=46_423, NotesAndLoansPayableCurrent=4_634, LongTermDebtCurrent=3_298,
+                ShortTermBorrowings=137) == 51_057
+    assert debt(LongTermNotesAndLoans=46_423, NotesAndLoansPayableCurrent=4_634, ShortTermBorrowings=5_000) == 51_423
+    assert debt(LongTermNotesAndLoans=1_362, NotesAndLoansPayableCurrent=1_796, DebtCurrent=-668) == 694
+    # CAAS, 31 Dec 2019: beside another long-term line it is the bank loan that is counted already.
+    assert debt(OtherLongTermDebtNoncurrent=4_950, ShortTermBankLoansAndNotesPayable=46_636,
+                NotesAndLoansPayableCurrent=46_636) == 51_586
+    assert debt(**lines, SeniorNotes=130_000) == 130_000                     # a whole line above it is
+    assert debt(**lines, LongTermDebtNoncurrent=120_000) == 120_000          # a mapped line answers first
+    assert debt(LongTermNotesAndLoans=1_148, Deposits=1_600) is None         # PEBK: its customers' loans
+    assert debt(LongTermNotesAndLoans=1_148, Deposits=1_600, SeniorNotes=15) == 15
 
 
 # ── #2853: IFRS ``Borrowings`` holds the short-term ones ────────────────────────────────────────────────────────
@@ -120,6 +185,8 @@ def test_ifrs_debt_lines_left_out_are_added_when_the_filers_figures_prove_them(l
     # GSK 2018 and DEO June 2025: Borrowings is net of cash, the two lines are the debt.
     ({LOANS: 20_271, SHORT: 5_793, "Borrowings": 21_621, FINANCING: 25_902}, 26_064),
     ({LOANS: 20_820, SHORT: 2_928, "Borrowings": 21_854, LEASES: 653, FINANCING: 24_054}, 23_748),
+    # ChipMOS with 2,000 of leases in a figure of 15,600: a portion counted twice (15,471) would fill their place.
+    ({LOANS: 9_870, SHORT: 2_706, PORTION: 2_895, "Borrowings": 12_765, LEASES: 2_000, FINANCING: 15_600}, 12_765),
     # BRF 2024: the short-term line is the current portion.
     ({LOANS: 19_510, SHORT: 1_230, PORTION: 1_230, "Borrowings": 20_740}, 20_740),
     # The two lines are Borrowings already; a portion of 8 is inside the tolerance and proves nothing.
@@ -258,6 +325,64 @@ def test_a_year_the_10_k_dates_as_its_last_quarter_becomes_the_year():
     assert ("revenue", "annual", "2025-12-31") not in without_twins
 
 
+def test_the_next_10_k_does_not_make_the_whole_year_the_last_quarter_again():
+    """#2978: the 10-K for 2026 gives 2025 the right dates, a little restated, so the misdated figure is one too many. The
+    research cost of the same span is a quarter's: far from the year another report gives."""
+    wrong, restated, research = "2025-10-01", 21_900, "ResearchAndDevelopmentExpense"
+    ebit = [_q(1_717, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"), _year(2_110, 2025, start=wrong),
+            _year(2_110, 2025)]
+    rows = _rows({"OperatingIncomeLoss": ebit, "NetIncomeLoss": ebit,
+                  "Revenues": [_q(16_217, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"),
+                               _year(21_865, 2025, start=wrong), _year(restated, 2025, "K2026", filed="2027-02-20")],
+                  research: [_year(110, 2025, start=wrong), _year(450, 2025, "K2026", filed="2027-02-20")]})
+    assert rows[("revenue", "annual", "2025-12-31")]["value"] == restated
+    assert rows[("revenue", "quarterly", "2025-12-31")]["value"] == 5_683
+    assert rows[("rd_expense", "quarterly", "2025-12-31")]["value"] == 110
+
+
+def test_a_span_without_a_value_beside_a_misdated_year_is_no_error():
+    ebit = [_q(1_717, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"), _year(2_110, 2025, start="2025-10-01"),
+            _year(2_110, 2025)]
+    rows = _rows({"OperatingIncomeLoss": ebit, "NetIncomeLoss": ebit,
+                  "ResearchAndDevelopmentExpense": [_year(None, 2025, start="2025-10-01"),
+                                                    _year(450, 2025, "K2026", filed="2027-02-20")]})
+    assert rows[("net_income", "annual", "2025-12-31")]["value"] == 2_110
+
+
+def test_a_proxys_year_does_not_take_the_misdated_one_away():
+    # The pay table of a proxy gives the year too, and no year is served from a proxy.
+    ebit = [_q(1_717, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"), _year(2_110, 2025, start="2025-10-01"),
+            _year(2_110, 2025)]
+    rows = _rows({"OperatingIncomeLoss": ebit, "NetIncomeLoss": ebit,
+                  "Revenues": [_q(16_217, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"),
+                               _year(21_865, 2025, start="2025-10-01"),
+                               {**_year(21_865, 2025, "P2026", filed="2026-04-01"), "form": "DEF 14A"}]})
+    assert rows[("revenue", "annual", "2025-12-31")]["value"] == 21_865
+    assert rows[("revenue", "quarterly", "2025-12-31")]["value"] == 5_648
+
+
+def test_a_balance_of_an_impossible_day_is_no_error():
+    rows = _rows({"Assets": [_at(5, "2025-02-30", "Q25", "2025-05-05"), _at(7, "2025-03-31", "Q25", "2025-05-05")]})
+    assert rows[("total_assets", "quarterly", "2025-03-31")]["value"] == 7
+
+
+def test_what_happened_only_in_the_last_quarter_is_no_proof_of_a_wrong_date():
+    """#2978: a buyback and a dividend of the last quarter are also the year's. With nothing for the nine months before,
+    the two say nothing of the dates."""
+    late = {"PaymentsForRepurchaseOfCommonStock": 500, "PaymentsOfDividendsCommonStock": 200}
+    tags = {t: [_year(v, 2025), _year(v, 2025, start="2025-10-01")] for t, v in late.items()}
+    tags["Revenues"] = [_q(900, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"), _year(1_200, 2025)]
+    rows = _rows(tags)
+    assert rows[("share_repurchases", "quarterly", "2025-12-31")]["value"] == 500
+    assert rows[("revenue", "quarterly", "2025-12-31")]["value"] == 300
+    # The number of shares, the same in every span, has nine months of its own: it is no money and proves nothing.
+    shares = [_q(10, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3"), _year(10, 2025), _year(10, 2025, start="2025-10-01")]
+    units = {**{t: {"units": {"USD": found}} for t, found in tags.items()},
+             "WeightedAverageNumberOfDilutedSharesOutstanding": {"units": {"shares": shares}}}
+    body = {"facts": {"us-gaap": units}}
+    assert facts._date_the_year(body) is body
+
+
 # ── #2992: a side line tagged as Revenues ───────────────────────────────────────────────────────────────────────
 
 CONTRACT = "RevenueFromContractWithCustomerExcludingAssessedTax"
@@ -364,6 +489,13 @@ def test_a_revenue_that_does_not_stand_beside_every_contract_figure_of_the_newes
     assert _by_period({CONTRACT: PART, "Revenues": revenues}) == alone
 
 
+@pytest.mark.parametrize("profit,served", [(10_187, 10_487), (14_807, 15_107), (9_000, 15_107)])
+def test_the_income_statement_says_which_of_the_two_is_the_revenue(profit, served):
+    # Robot Consulting: 1,228.7 as Revenues, 611.7 as contracts; its gross profit and cost add up to the second.
+    statement = {"GrossProfit": [_year(profit, 2023)], "CostOfRevenue": [_year(300, 2023)]}
+    assert _by_period({CONTRACT: PART, "Revenues": WHOLE, **statement})[("annual", "2023-12-31")] == served
+
+
 def test_a_filer_read_from_revenues_already_gets_no_quarter_from_the_contract_tag():
     # Pfizer: once equal to Revenues, the contract tag filled older quarters, one of them a year less a restated part.
     revenues = [*WHOLE, *_three_quarters(2022, 2_200, 2_600, 2_700), _nine_months(2022, 7_500), _year(9_000, 2020), _year(8_000, 2021)]
@@ -417,6 +549,78 @@ def test_a_bank_does_not_get_the_interest_it_pays_as_revenue():
     # Any other company has a little interest income too, and may pay more than it gets.
     lines = {"InterestAndDividendIncomeOperating": [_year(20, 2023)], "InterestIncomeExpenseNet": [_year(-300, 2023)]}
     assert _by_period({CONTRACT: PART, "Revenues": WHOLE, **lines})[("annual", "2023-12-31")] == 15_107
+
+
+WITH_TAX = "RevenueFromContractWithCustomerIncludingAssessedTax"
+
+
+@pytest.mark.parametrize("too_large, revenue, lines", [
+    ("Revenues", CONTRACT, {"OperatingIncomeLoss": 11, "CostsAndExpenses": 4_690}),      # HAS: with the sales between its segments
+    (CONTRACT, WITH_TAX, {"GrossProfit": 4_275, "CostOfGoodsAndServicesSold": 426}),      # TAP: the two tags are swapped
+])
+def test_a_figure_larger_than_the_revenue_gives_its_place_to_the_one_the_lines_prove_3213(too_large, revenue, lines):
+    tags = {too_large: [_year(4_746, 2024), _year(5_366, 2025)], revenue: [_year(4_701, 2025)]}
+    assert _revenue({**tags, **{t: [_year(v, 2025)] for t, v in lines.items()}})["2025"] == 4_701
+    assert _revenue(tags)["2025"] == 5_366
+
+
+def test_a_proven_revenue_stays_when_the_next_reports_swap_the_two_tags_3213():
+    # Targa 2018: the first report tags the whole with the contract tag, the later ones with Revenues, and the last one
+    # gives no gross profit any more.
+    first, last = {"accn": "K2018", "filed": "2019-03-01"}, {"accn": "K2020", "filed": "2021-02-18"}
+    tags = {"Revenues": [_year(9_351, 2018, **first), _year(10_484, 2018, **last), _year(8_260, 2020, **last)],
+            CONTRACT: [_year(10_484, 2018, **first), _year(9_351, 2018, **last)],
+            "GrossProfit": [_year(2_246, 2018, **first)], "CostOfGoodsAndServicesSold": [_year(8_238, 2018, **first)]}
+    assert _revenue(tags)["2018"] == 10_484
+
+
+def test_a_smaller_revenue_the_next_report_gives_up_again_is_another_basis_3213():
+    # ICE: the 10-K for 2017 has the revenue less what is paid for the trades under the contract tag, and its profit and
+    # costs add up to it. The next 10-K has the whole revenue under both tags, as the quarters have.
+    first, last = {"accn": "K2017", "filed": "2018-02-07"}, {"accn": "K2018", "filed": "2019-02-07"}
+    def moved():
+        filer = {"facts": {"us-gaap": {tag: {"units": {"USD": rows}} for tag, rows in tags.items()}}}
+        return facts._whole_revenue(filer) != filer
+    lines = {"OperatingIncomeLoss": [_year(2_379, 2017, **first)], "OperatingExpenses": [_year(2_250, 2017, **first)]}
+    tags = {"Revenues": [_year(5_834, 2017, **first), _year(5_843, 2017, **last), _year(6_276, 2018, **last)],
+            CONTRACT: [_year(4_629, 2017, **first)], **lines}
+    assert moved()
+    tags[CONTRACT] += [_year(5_843, 2017, **last), _year(6_276, 2018, **last)]
+    assert not moved()
+    # The other way round the first proof stands: Plexus' next report has the smaller figure under both.
+    tags["Revenues"][1] = _year(4_629, 2017, **last)
+    tags[CONTRACT][1] = _year(4_629, 2017, **last)
+    assert moved()
+
+
+def test_a_shops_gross_profit_on_its_sales_alone_proves_nothing_against_its_total_revenue_3213():
+    # Dillard's: 107 of service charges stand beside the sales its gross profit is made of.
+    tags = {"Revenues": [_year(6_483, 2024), _year(6_590, 2025)], CONTRACT: [_year(6_483, 2025)]}
+    assert _revenue({**tags, "GrossProfit": [_year(2_500, 2025)], "CostOfRevenue": [_year(3_983, 2025)]})["2025"] == 6_590
+
+
+def test_the_fees_of_a_hotel_company_are_not_its_revenue_3213():
+    # 5,000 of fees beside 20,000 of costs its hotels pay back; its operating expenses leave those costs out.
+    tags = {"Revenues": [_year(24_000, 2024), _year(25_000, 2025)], CONTRACT: [_year(5_000, 2025)]}
+    lines = {"GrossProfit": 5_000, "CostOfRevenue": 20_000, "OperatingIncomeLoss": 2_000, "OperatingExpenses": 3_000}
+    assert _revenue({**tags, **{t: [_year(v, 2025)] for t, v in lines.items()}})["2025"] == 25_000
+
+
+def test_a_tax_that_makes_the_other_tag_larger_is_no_proof_3213():
+    # PriceSmart: only its years have the larger figure under this tag, so the last quarter would be mixed.
+    got = _by_period({CONTRACT: PART, WITH_TAX: [_year(15_107, 2023)], "GrossProfit": [_year(5_107, 2023)],
+                      "CostOfRevenue": [_year(10_000, 2023)]})
+    assert (got[("annual", "2023-12-31")], got[("quarterly", "2023-12-31")]) == (10_487, 3_087)
+
+
+@pytest.mark.parametrize("part, whole", [
+    (CONTRACT, "RegulatedAndUnregulatedOperatingRevenue"),      # Sempra
+    (WITH_TAX, "Revenues"),                                     # Capstone Energy Plus
+])
+def test_the_other_pairs_of_a_part_and_the_whole_revenue_3213(part, whole):
+    got = _by_period({part: PART, whole: WHOLE})
+    assert got[("annual", "2023-12-31")] == 15_107
+    assert [got[("quarterly", f"2023-{d}")] for d in ("03-31", "06-30", "09-30", "12-31")] == [3_200, 3_600, 4_000, 4_307]
 
 
 # ── #3120: a quarter tagged with another period's flow, or with the wrong sign ──────────────────────────────────
@@ -593,6 +797,53 @@ def test_a_proxy_a_trailing_year_and_a_year_with_two_figures_do_not_speak_agains
     assert _loss_is_read()
 
 
+# ── #3170: the rare cases of the two rules above ────────────────────────────────────────────────────────────────
+
+NINE = _q(868_680, "2025-01-01", "2025-09-30", "Q3", "2025-10-30", "Q3")
+WRONG_QUARTER = [NINE, _year(1_096_087, 2025), _year(1_096_087, 2025, start="2025-10-01")]      # TSCO: the year's figure
+
+
+def test_a_quarter_is_put_right_with_the_figures_known_when_it_was_filed():
+    # A pair of later reports, for July to December, gives 200,000 on another basis; it stands first in the answer.
+    late = [_q(300_000, "2025-07-01", "2025-09-30", "L", "2028-10-30", "Q3"),
+            _year(500_000, 2025, "KL", start="2025-07-01", filed="2028-12-30")]
+    assert _profit(*late, *WRONG_QUARTER)["2025-12-31"] == 227_407
+
+
+def test_a_restated_quarter_takes_no_figure_filed_years_later():
+    nine = [_q(v, "2025-01-01", "2025-09-30", accn, filed, "Q3")
+            for v, accn, filed in ((870_000, "Q3A", "2025-12-20"), (700_000, "Q9", "2030-10-30"))]
+    assert _profit(*nine, *WRONG_QUARTER)["2025-12-31"] == 1_096_087 - 870_000
+
+
+def test_a_computed_quarter_is_filed_only_under_a_tag_of_its_own_field():
+    def row(tag):
+        other = {tag: [_year(227_407, 2025, start="2025-10-01")]} if tag else {}
+        found = _rows({"Revenues": WRONG_QUARTER, **other})[("revenue", "quarterly", "2025-12-31")]
+        return found["value"], found["derived"], found["first_value"]
+    assert row("CostOfRevenue") == row(None) == (227_407, True, None)      # a cost of the same size is chance
+    assert row(CONTRACT) == (227_407, False, 227_407)
+
+
+def test_a_computed_quarter_of_a_utilitys_regulated_revenue_is_derived_too():
+    # ONE Gas (#3133): the whole revenue under a tag of its own, which the field's list of tags does not hold.
+    before = _year(900_000, 2024)
+    row = _rows({"RegulatedOperatingRevenue": [before, *WRONG_QUARTER], "Revenues": [before],
+                 "OperatingIncomeLoss": [_year(9_000, 2025), _year(2_000, 2025, start="2025-10-01")]})[
+                     ("revenue", "quarterly", "2025-12-31")]
+    assert (row["value"], row["derived"], row["first_value"]) == (227_407, True, None)
+
+
+def test_of_two_proven_revenues_each_report_keeps_its_own():
+    # Flowserve 2018: the next 10-K restates the revenue and proves the new one too. The first report's stays the first.
+    def report(revenue, gross, accn, filed):
+        return {t: [_year(v, 2025, accn, filed=filed)] for t, v in (
+            ("Revenues", 4_500), (CONTRACT, revenue), ("GrossProfit", gross), ("CostOfRevenue", 12_900))}
+    first, second = report(98_954, 86_054, "K2025", "2026-02-20"), report(99_500, 86_600, "K2026", "2027-02-20")
+    row = _rows({t: first[t] + second[t] for t in first})[("revenue", "annual", "2025-12-31")]
+    assert (row["value"], row["first_value"]) == (99_500, 98_954)
+
+
 # ── #2749: property income is not operating income ──────────────────────────────────────────────────────────────
 
 def _owner(operating_income: dict[int, float], tag: str = "RealEstateInvestmentPropertyNet") -> dict[tuple, dict]:
@@ -613,3 +864,192 @@ def test_a_property_owners_income_before_depreciation_is_not_served_as_operating
     # One year with a sale gain is no property income (FRT), and neither is any of it at a filer that owns no property.
     assert ebit(_owner({2023: 201, 2024: 210, 2025: 545}))[("annual", "2025-12-31")] == 545
     assert ebit(_owner({2023: 201, 2024: 540, 2025: 545}, tag="Goodwill"))[("annual", "2025-12-31")] == 545
+
+
+# ── #3187: a debt total above everything the filer owes ─────────────────────────────────────────────────────────
+
+def _sheet(lines: dict[str, float], **balance: float) -> dict[tuple, dict]:
+    day, report = "2026-08-31", ("Q26", "2026-10-08")
+    return _rows({tag: [_at(val, day, *report)] for tag, val in {**balance, **lines}.items()})
+
+
+@pytest.mark.parametrize("lines, debt", [
+    # NEOGEN: its loans stand under the current debt too, at their face value.
+    ({"LongTermDebtNoncurrent": 774.2, "LongTermDebtCurrent": 780}, 774.2),
+    # The short-term line is the sum of the other two.
+    ({"LongTermDebtNoncurrent": 400, "LongTermDebtCurrent": 200, "ShortTermBorrowings": 600}, 600),
+    # Two lines that are no one debt: which of them is wrong is not known, so neither is served.
+    ({"LongTermDebtNoncurrent": 774.2, "LongTermDebtCurrent": 600}, None),
+    # RCT: the limit of its credit line, beside a small part of its debt. A long-term line of 0 is no total either.
+    ({"LongTermDebtNoncurrent": 0, "LongTermDebtCurrent": 3_000, "ShortTermBorrowings": 4}, None),
+    ({"LongTermDebtNoncurrent": 5_000, "LongTermDebtCurrent": 3}, None),
+])
+def test_debt_is_never_more_than_all_the_filer_owes(lines, debt):
+    for balance in ({"Assets": 4_000, "Liabilities": 1_000}, {"Assets": 4_000, "StockholdersEquity": 3_000}):
+        row = _sheet(lines, **balance).get(("total_debt", "quarterly", "2026-08-31"))
+        assert (row and row["value"]) == debt, balance
+        fits = _sheet({"LongTermDebtNoncurrent": 774.2, "LongTermDebtCurrent": 200}, **balance)
+        assert fits[("total_debt", "quarterly", "2026-08-31")]["value"] == 974.2
+
+
+def test_a_debt_that_is_too_large_is_unknown_and_never_reads_as_debt_free():
+    # Invivyd: 1 bn it may borrow, beside liabilities of 60 m. The line stays on the record, so no board infers 0.
+    from revenuechaser.module_fundamentals import debt
+    rows = _sheet({"ConvertibleDebt": 1_000}, Assets=200, Liabilities=60)
+    assert ("total_debt", "quarterly", "2026-08-31") not in rows
+    rec = {field: r["value"] for (field, *_), r in rows.items()}
+    assert rec["convertible_debt"] == 1_000 and not debt.debt_free(rec)
+
+
+def test_a_part_of_a_real_debt_does_not_take_the_place_of_a_year_that_is_too_large():
+    # InterGroup, 30 June 2024: mortgages of 225.7 m at face value beside all liabilities of 214.5 m. The quarter's facts
+    # name one note of 2.4 m, and so do the next quarter's.
+    year, q4, q1, day, later = ("K24", "2024-09-20", "10-K", "FY"), ("Q24", "2024-09-21"), ("Q25", "2024-11-14"), "2024-06-30", "2024-09-30"
+    rows = _rows({"Assets": [_at(100, day, *year), _at(100, day, *q4), _at(100, later, *q1)],
+                  "Liabilities": [_at(214.5, day, *year), _at(214.5, later, *q1)],
+                  "LongTermDebt": [_at(225.7, day, *year)], "NotesPayable": [_at(2.4, day, *q4), _at(2.4, later, *q1)]})
+    assert not [key for key in rows if key[0] == "total_debt"]
+    assert all("withheld" not in r for r in rows.values())
+
+
+def _next_year(owed=500, face=100, **flows) -> float | None:
+    """The debt of a year that names one note of 2, after a year with a debt of ``face`` beside liabilities of 500."""
+    before, now = ("2024-12-31", "K24", "2025-02-20", "10-K", "FY"), ("2025-12-31", "K25", "2026-02-20", "10-K", "FY")
+    rows = _rows({"Assets": [_at(900, *before), _at(900, *now)], "Liabilities": [_at(500, *before), _at(owed, *now)],
+                  "LongTermDebtNoncurrent": [_at(face, *before)], "NotesPayable": [_at(2, *now)],
+                  **{tag: [_year(val, 2025)] for tag, val in flows.items()}})
+    return rows.get(("total_debt", "annual", "2025-12-31"), {}).get("value")
+
+
+def test_a_year_that_names_a_small_part_of_last_years_debt_is_unknown():
+    # Veea 2025: one vendor's note of 1.8 m of 17.5 m. InterGroup 2026: last year's debt is itself above what it owes.
+    assert _next_year() is None
+    assert _next_year(face=700) is None
+    assert _next_year(RepaymentsOfNotesPayable=50) is None
+
+
+@pytest.mark.parametrize("proof", [
+    {"RepaymentsOfLongTermDebt": 98},                                                       # LightPath 2026
+    {"RepaymentsOfLongTermDebt": 60, "DebtConversionConvertedInstrumentAmount1": 40},      # a part became shares
+    {"RepaymentsOfLongTermDebt": 60, "StockIssuedDuringPeriodValueConversionOfConvertibleSecurities": 40},   # TOMI 2020
+    {"RepaymentsOfDebt": -98},                                                              # filed with a minus sign
+    {"owed": 400},                                                                          # the liabilities fell with it
+    {"face": 3},                                                                            # less than twice as large
+])
+def test_a_debt_the_filer_can_have_paid_down_stays(proof):
+    assert _next_year(**proof) == 2
+
+
+def test_a_transition_period_is_judged_by_its_own_repayments():
+    # Meridian, six months to January 2020: the repayment of that span is the whole fall. One of another span proves nothing.
+    def debt(start):
+        before, now = ("2025-07-31", "K25", "2025-10-20", "10-K", "FY"), ("2026-01-31", "KT26", "2026-04-20", "10-KT", "FY")
+        rows = _rows({"Assets": [_at(900, *before), _at(900, *now)], "Liabilities": [_at(500, *before), _at(500, *now)],
+                      "LongTermDebtNoncurrent": [_at(100, *before)], "NotesPayable": [_at(2, *now)],
+                      "RepaymentsOfConvertibleDebt": [fx._fact(98, "2026-01-31", "KT26", "2026-04-20", "10-KT", "FY", 2025, start)]})
+        return rows.get(("total_debt", "annual", "2026-01-31"), {}).get("value")
+    assert (debt("2025-08-01"), debt("2025-02-01")) == (2, None)
+
+
+def test_a_year_of_an_ifrs_filer_is_not_judged():
+    # Solaris Resources 2025 paid 67 m of loans back. Its repayments stand under other names, so nothing judges the year.
+    before, now = ("2024-12-31", "K24", "2025-02-20", "40-F", "FY"), ("2025-12-31", "K25", "2026-02-20", "40-F", "FY")
+    rows = _rows({"Assets": [_at(900, *before), _at(900, *now)], "Liabilities": [_at(500, *before), _at(500, *now)],
+                  "LongtermBorrowings": [_at(100, *before)], "Borrowings": [_at(2, *now)]}, "ifrs-full")
+    assert rows[("total_debt", "annual", "2025-12-31")]["value"] == 2
+
+
+def test_a_years_line_of_0_does_not_stand_in_for_a_later_reports_debt_that_is_too_large():
+    # Hyperion DeFi 2021: the 10-K gives a long-term note of 0; the sheet of a later 10-Q names notes and
+    # bank loans above all it owes.
+    year, later, day = ("K25", "2026-03-30", "10-K", "FY"), ("Q26", "2026-08-10", "10-Q", "Q2"), "2025-12-31"
+    rows = _rows({"Assets": [_at(20, day, *year), _at(20, day, *later)], "Liabilities": [_at(11.2, day, *year), _at(11.2, day, *later)],
+                  "LongTermNotesPayable": [_at(0, day, *year)], "NotesPayable": [_at(14.6, day, *later)]})
+    assert not [key for key in rows if key[0] == "total_debt"]
+
+
+def test_a_year_is_held_against_last_years_quarterly_sheet_where_the_year_itself_is_too_large():
+    # CISO 2022: 6.8 m. Its 10-K gave 14.6 m for 2021, above all it owed, and a later 10-Q's sheet of that day 6.3 m.
+    before, later = ("2024-12-31", "K24", "2025-02-20", "10-K", "FY"), ("2024-12-31", "Q25", "2025-05-10", "10-Q", "Q1")
+    now = ("2025-12-31", "K25", "2026-02-20", "10-K", "FY")
+    rows = _rows({"Assets": [_at(30, *before), _at(30, *later), _at(40, *now)],
+                  "Liabilities": [_at(12, *before), _at(12, *later), _at(20, *now)],
+                  "LongTermDebt": [_at(14.6, *before)], "LongTermDebtNoncurrent": [_at(6.3, *later)], "NotesPayable": [_at(6.8, *now)]})
+    assert rows[("total_debt", "annual", "2025-12-31")]["value"] == 6.8
+
+
+def test_a_part_of_what_is_owed_is_no_bound():
+    # NextEra and others tag no total of the liabilities, and the current ones alone say nothing about long-term debt.
+    def debt(liabilities):
+        rows = _sheet({"LongTermDebtNoncurrent": 5_000}, Assets=9_000, **{liabilities: 1_000})
+        return rows.get(("total_debt", "quarterly", "2026-08-31"), {}).get("value")
+    assert (debt("LiabilitiesCurrent"), debt("Liabilities")) == (5_000, None)
+
+
+def test_equity_without_the_assets_of_its_report_is_no_bound():
+    # Plains All American, 31 December 2015: a later report gives only an equity of -1,081 m for the day. Amneal's
+    # shell gave its assets and an equity of 0.
+    def debt(*later):
+        day, first = "2025-12-31", ("K25", "2026-02-20", "10-K", "FY")
+        rows = _rows({"Assets": [_at(4_000, day, *first)], "LongTermDebtNoncurrent": [_at(5_000, day, *first)],
+                      "StockholdersEquity": [_at(val, day, *report) for val, *report in later]})
+        return rows.get(("total_debt", "annual", day), {}).get("value")
+    assert debt((-1_081, "Q26", "2026-05-05")) == 5_000
+    assert debt((0, "K25", "2026-02-20", "10-K", "FY")) == 5_000
+    assert debt((1_000, "K25", "2026-02-20", "10-K", "FY")) is None
+
+
+def test_the_largest_liabilities_any_report_gives_for_the_day_are_the_bound():
+    # SLM's day stands in two reports, and the debt is the one of the report with the larger liabilities.
+    def debt(liabilities):
+        day, first, later = "2025-12-31", ("K25", "2026-02-20", "10-K", "FY"), ("Q26", "2026-05-05")
+        rows = _rows({"Assets": [_at(9_000, day, *first), _at(9_000, day, *later)],
+                      "Liabilities": [_at(liabilities, day, *first), _at(2_000, day, *later)],
+                      "LongTermDebtNoncurrent": [_at(5_000, day, *first)]})
+        return rows.get(("total_debt", "annual", day), {}).get("value")
+    assert (debt(8_000), debt(2_000)) == (5_000, None)
+
+
+# ── #3246: a year's figures copied from the year beside it ──────────────────────────────────────────────────────
+
+def _reports(**tags) -> dict[tuple, dict]:
+    """``{tag: {report year: {year: value}}}`` as 10-Ks, each with a balance sheet."""
+    told = {tag: [_year(val, year, accn=f"K{report}", filed=f"{report + 1}-02-20")
+                  for report, years in reports.items() for year, val in years.items()] for tag, reports in tags.items()}
+    return _rows(told)
+
+
+OLD = {2015: {2014: 100, 2015: 164}, 2016: {2014: 100, 2015: 164, 2016: 198}}
+
+
+def test_a_year_copied_from_the_year_beside_it_gives_way_to_the_earlier_reports():
+    # Qualys' 10-K for 2017 gives 2015 the figures of 2016; its own revenue of 2016 is right.
+    rows = _reports(Revenues={**OLD, 2017: {2015: 198, 2016: 198, 2017: 231}},
+                    NetIncomeLoss={2015: {2015: 16}, 2016: {2015: 16, 2016: 19}, 2017: {2015: 19, 2016: 19, 2017: 40}},
+                    ResearchAndDevelopmentExpense={2015: {2015: 30}, 2016: {2015: 30, 2016: 37},
+                                                   2017: {2015: 36, 2016: 37, 2017: 42}})
+    got = {(field, end[:4]): r["value"] for (field, kind, end), r in rows.items() if kind == "annual"}
+    assert (got["revenue", "2015"], got["net_income", "2015"], got["revenue", "2016"], got["revenue", "2017"]) == (164, 16, 198, 231)
+    # The whole column is of a wrong year, so its figures that repeat no other report go too.
+    assert got["rd_expense", "2015"] == 30
+
+
+def test_one_copied_profit_goes_and_the_right_figures_beside_it_stay():
+    # FitLife's 10-K for 2018: the profit of 2017 is that of 2018, and the rest of the year is as before or put right.
+    rows = _reports(Revenues={2016: {2016: 25}, 2017: {2016: 25, 2017: 18}, 2018: {2017: 18, 2018: 17}, 2019: {2018: 17, 2019: 20}},
+                    NetIncomeLoss={2017: {2017: -9}, 2018: {2017: -4, 2018: -4}, 2019: {2018: -4, 2019: 3}},
+                    GrossProfit={2017: {2017: 7}, 2018: {2017: 6, 2018: 7}})
+    got = {(field, end[:4]): r["value"] for (field, kind, end), r in rows.items() if kind == "annual"}
+    assert (got["net_income", "2017"], got["gross_profit", "2017"], got["revenue", "2017"]) == (-9, 6, 18)
+
+
+def test_a_restated_year_that_equals_its_neighbour_by_chance_stays():
+    # Obsidian's 40-F for 2020 restates 2019: its revenue is that of 2018 by chance, and most other figures are new.
+    def revenue(**others):
+        rows = _reports(Revenues={2018: {2018: 382}, 2019: {2018: 382, 2019: 372}, 2020: {2019: 382, 2020: 280}}, **others)
+        return rows[("revenue", "annual", "2019-12-31")]["value"]
+    assert revenue() == 372
+    assert revenue(NetIncomeLoss={2019: {2019: -788}, 2020: {2019: -780, 2020: -772}},
+                   GrossProfit={2019: {2019: 90}, 2020: {2019: 100, 2020: 60}}) == 382
+    # A new figure that no other year has is a restatement too.
+    assert _reports(Revenues={**OLD, 2017: {2015: 170, 2016: 198, 2017: 231}})[("revenue", "annual", "2015-12-31")]["value"] == 170

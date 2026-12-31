@@ -24,7 +24,7 @@ the PDF here, never from the file. A cell is ``rejected`` (stored, with no value
 wrong type, its page is not in the PDF, its snippet is not on that page, its number token is not inside its snippet as
 a whole token there (a sign or a percent sign the page prints before it is part of the token, so a dropped sign is
 not a match), its unit does not fit the token (``pct`` if and only if the token has a percent sign; a dot group in a
-``pct`` or ``ratio`` token is refused as ambiguous), its token is not a number (``numbers.parse``), or its prose does
+``pct`` or ``ratio`` token is refused as ambiguous; a number printed in "trilyon" is ``usd_tn``), its token is not a number (``numbers.parse``), or its prose does
 not stand where its snippet does (the two overlap on the page). Whitespace is
 compared collapsed, because ``pdftotext -layout`` wraps a table cell over several lines (step 0b, finding 4).
 """
@@ -38,7 +38,7 @@ from revenuechaser.module_credit_report import numbers
 SCHEMA = 1
 # Slice 1 (Brain, 6 Dec 2026): Bölüm 1, Bölüm 2 and 3, "Geçen Haftadan Farklar".
 SECTIONS = ("credit_spreads", "treasury_curve", "week_diff")
-UNITS = ("bp", "pct", "usd_bn", "usd_mn", "thousand", "index", "ratio", "count")
+UNITS = ("bp", "pct", "usd_tn", "usd_bn", "usd_mn", "thousand", "index", "ratio", "count")
 NO_DOT_GROUP = ("pct", "ratio")   # a "4.125" there is a misread decimal as often as a thousands group
 MAX_SNIPPET = 400
 
@@ -47,7 +47,8 @@ LAYOUT = "numbered"   # the only layout the EVREN reader reads
 LAYOUTS = (LAYOUT, "tables")
 # Bump when a check changes which cells pass: ingest stores it with each reading's hash, so every stored reading is
 # checked again once after the deploy (#2520). 2: column gaps (#2520). 3: a text cell stands at its snippet (#2432).
-FIREWALL = 3
+# 4: ``usd_tn``, and a token the page follows with "trilyon" has no other unit (#63). 5: the word after the token itself.
+FIREWALL = 5
 
 # Before a token: no digit, separator, sign (ASCII, U+2212, en dash) or percent sign, no digit one single space back
 # (a space thousands group "1 234"), and no sign or percent sign one space or one column gap back (a spaced sign
@@ -60,6 +61,10 @@ FIREWALL = 3
 # is not a token there either (#2254 BC-CRED-F4).
 _BEFORE = r"(?<![\w.,+\-\u2212\u2013%])(?<![+\-\u2212\u2013%][ \t])(?<!\d )"
 _AFTER = r"(?!\w|[.,]\d)"
+# What stands right after a number printed in trillions. A dollar amount may also be the first of a range ("1,4 - 1,6 trilyon") or
+# have a wide space before the word; beside another unit those are the next number or table cell ("320 bp - 1,4 trilyon").
+_TRILLION = re.compile(" trilyon", re.IGNORECASE)
+_TRILLION_DOLLARS = re.compile(r"(?:\s?[-\u2013]\s?\d[\d.,]*)?\strilyon", re.IGNORECASE)
 
 _MONTHS = {m: i for i, m in enumerate(("ocak", "şubat", "mart", "nisan", "mayis", "haziran", "temmuz", "ağustos",
                                        "eylül", "ekim", "kasim", "aralik"), start=1)}
@@ -85,19 +90,17 @@ def _starts(flat: str, part: str) -> list[int]:
     return [m.start() for m in re.finditer(f"(?={re.escape(part)})", flat)]
 
 
-def _token_in(marked: str, snippet: str, token: str) -> bool:
-    """``token`` stands inside ``snippet`` as a whole token, its boundaries read on the page around the snippet.
+def _token_ends(marked: str, snippet: str, token: str) -> list[int]:
+    """Where ``token`` ends on the page, each time it stands in ``snippet`` as a whole token; its boundaries are read on the
+    page around the snippet.
 
     ``marked`` is the page from ``_gaps``: the snippet is found on its squashed form, the boundaries on the marks."""
     whole = re.compile(_BEFORE + re.escape(token) + _AFTER)
     flat = marked.replace("\t", " ")
-    start = flat.find(snippet)
-    while start != -1:
-        for m in re.finditer(re.escape(token), snippet):
-            if whole.match(marked, start + m.start()):    # the lookbehind sees the page before the snippet
-                return True
-        start = flat.find(snippet, start + 1)
-    return False
+    # the lookbehind sees the page before the snippet
+    found = (whole.match(marked, start + m.start()) for start in _starts(flat, snippet)
+             for m in re.finditer(re.escape(token), snippet))
+    return [m.end() for m in found if m]
 
 
 def _day(value) -> date | None:
@@ -185,8 +188,12 @@ def check_cell(cell: dict, pages: list[str]) -> dict:
             return no("unit 'pct' needs a percent token")
         if unit in NO_DOT_GROUP and "." in token:
             return no(f"a dot group in a {unit} token is ambiguous")
-        if not token or not _token_in(marked, snippet, token):
+        ends = _token_ends(marked, snippet, token) if token else []
+        if not ends:
             return no(f"token {token!r} not in its snippet")
+        trillion = _TRILLION_DOLLARS if unit in ("usd_bn", "usd_mn") else _TRILLION
+        if unit != "usd_tn" and all(trillion.match(marked, end) for end in ends):
+            return no(f"unit {unit!r} does not fit a trillion")
         try:
             row["value"] = numbers.parse(token)
         except ValueError as exc:

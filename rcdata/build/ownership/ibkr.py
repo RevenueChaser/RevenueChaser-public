@@ -43,7 +43,6 @@ USER = "shortstock"
 FILE = "usa.txt"
 FTP_TIMEOUT_S = 60.0
 NEEDED = ("SYM", "CUR", "AVAILABLE")
-META_SUFFIX = ".meta.json"
 SCHEMA = [("snapshot_date", "DATE"), ("session_date", "DATE"), ("snapshot_at", "TEXT"), ("symbol", "TEXT"),
           ("source_symbol", "TEXT"), ("currency", "TEXT"), ("name", "TEXT"), ("conid", "TEXT"), ("isin", "TEXT"),
           ("figi", "TEXT"), ("rebate_rate", "DOUBLE"), ("fee_rate", "DOUBLE"), ("available", "BIGINT"),
@@ -72,8 +71,7 @@ def raw_path(day: date) -> Path:
     return raw_dir() / f"{day.isoformat()}.txt.gz"
 
 
-def _meta(raw: Path) -> Path:
-    return raw.with_name(raw.name + META_SUFFIX)
+_meta = base.meta_path
 
 
 def download(ctx: base.RunContext) -> bytes:

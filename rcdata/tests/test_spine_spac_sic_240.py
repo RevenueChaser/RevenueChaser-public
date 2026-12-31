@@ -263,6 +263,17 @@ def test_sic_9995_is_a_spac_until_its_merger_closes():
     assert tier.security_type("FUSE", "Fusemachines Inc.", common, sic="9995", gsector="45")[0] == "common"
 
 
+def test_a_shells_warrant_over_the_counter_is_a_warrant_before_openfigi_answers():
+    """#3137: CPTKW fell over the counter, OpenFIGI had no answer, and its company's shell SIC made it a SPAC."""
+    assert tier.security_type("CPTKW", "Crown PropTech Acquisitions", None, exchange="OTC", sic="9995") == (
+        "warrant", "ticker_rule(OTC fifth letter W)")
+    # What stays: a four-letter name ending in W, another fifth letter, and a name OpenFIGI types itself.
+    assert tier.security_type("ABCW", "Some Acquisition Corp", None, exchange="OTC", sic="9995")[0] == "spac"
+    assert tier.security_type("ABCDF", "Some Foreign Co", None, exchange="OTC") == ("unknown", "none")
+    assert tier.security_type("ABCDW", "Some Co", {"security_type": "Common Stock"}, exchange="OTC")[0] == "common"
+    assert tier.tier("OTC", "warrant") == "C"
+
+
 def test_the_shell_sic_never_overrides_what_tpci_or_the_name_says():
     """NRUC is a listed note of a utilities finance cooperative under 9995; a SPAC's unit is a unit."""
     assert tier.security_type("NRUC", "NATIONAL RURAL UTILITIES", None, tpci="R", sic="9995") == ("etp",

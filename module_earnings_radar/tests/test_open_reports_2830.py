@@ -141,6 +141,21 @@ def test_a_listed_share_class_is_not_read_as_dropped(ask):
     assert [d for d, _ in got] == [passed]
 
 
+def test_a_dropped_share_class_does_not_name_the_period_of_the_listed_one(ask):
+    """The calendar lists one ticker of the company with its quarter to November; the row it dropped of the other still names September's,
+    whose 10-Q is long out. The listed card moved to that 10-Q's day."""
+    listed, dropped = _row(MON, period=date(2026, 11, 30)), _row(MON, stamp=OLD, period=PERIOD, ticker="ZQAB")
+    for rows in ([listed, dropped], [dropped, listed]):
+        (day, item), = ask(rows, days=(date(2026, 11, 9), MON), filed=[("10-Q", date(2026, 11, 9), PERIOD)])
+        assert (day, item["awaited_period"]) == (MON, date(2026, 11, 30))
+    # Nor where the listed quarter has just ended, so that nothing is asked of it yet.
+    january, out = date(2027, 1, 20), date(2026, 12, 7)
+    rows = [_row(january, period=date(2026, 12, 31)), _row(january, stamp=OLD, period=date(2026, 10, 31), ticker="ZQAB"),
+            _row(date(2027, 1, 21), cik="8", ticker="ZQYY")]
+    paper = [("10-Q", out, date(2026, 10, 31))]
+    assert [d for d, _ in ask(rows, days=(out, january), filed=paper, reported=[_result(out, period=date(2026, 10, 31))])] == [january]
+
+
 def test_the_paper_nearer_to_the_calendars_day_keeps_the_card_there(ask):
     """The stored day is two days early; the 8-K of the calendar's own day says so."""
     out, passed = date(2026, 12, 14), date(2026, 12, 16)
@@ -215,6 +230,16 @@ def test_a_us_companys_stored_result_needs_a_filing_near_it(ask):
     assert [d for d, _ in ask([_row(MON, period=PERIOD)], filed=[spring], reported=[_result(out)])] == [MON]
     (day, item), = ask([_row(MON, period=PERIOD)], filed=[spring, ("8-K", date(2026, 12, 14), None)], reported=[_result(out)])
     assert day == out and item["filed_form"] == stored_inputs.RESULT
+
+
+def test_a_late_10q_of_the_quarter_before_does_not_stand_by_a_result_of_the_awaited_one(ask):
+    """IPST (#3330): its 10-Q of June came on 23 October, and the store has a result of the September quarter for that day."""
+    out, passed = date(2026, 10, 23), date(2026, 12, 21)
+    def day(*filed):
+        return [d for d, _ in ask([_row(passed, period=PERIOD)], days=(out, passed, TODAY), filed=[("10-Q", out, date(2026, 6, 30)), *filed], reported=[_result(out)])]
+    assert day() == [passed]
+    assert day(("8-K", out, None)) == [out], "an 8-K with results came that day too"
+    assert day(("10-Q", out, date(2026, 9, 12))) == [out], "a quarter of 12 weeks that the calendar names by the month's end"
 
 
 def test_an_old_label_on_the_next_report_closes_nothing(ask):
