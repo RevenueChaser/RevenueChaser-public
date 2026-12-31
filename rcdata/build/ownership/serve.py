@@ -11,6 +11,12 @@
 - *A repeated report counts once* (#2957: JPMorgan 2025 Q3, 32,846 of 32,847 lines filed again as ``NEW HOLDINGS``,
   $1.57T counted twice). A line is the same with the same CUSIP, count, type and put or call. An amendment with no line
   of its own is not added, and one that holds more than ``REPEATED`` of an earlier report's lines replaces that report.
+  So does one that gives the report again with other counts (#3327: Mizuho 2024 Q3, 605 of 615 names, 37 with the same
+  count, $4.65bn beside $4.66bn): of the long equity, ``MIN_NAMES`` names at least, more than ``REPEATED`` of the names
+  and of the value of each stand in the other and the two totals are within ``SAME``, or more than ``REPEATED`` of the
+  names do and the totals are equal. So do its other lines (calls, puts, principal), at any total, but for
+  ``ASIDE`` of its value. An addition with the same names seldom has the same total too: none was found on the live
+  store (30 Dec 2026).
 - *Long equity only*: ``sh_type`` ``SH`` and no put or call. Principal amounts and options stay in Parquet.
 - *The period is the calendar quarter*: a report period that is not a quarter end (a filer writes 09-29 or 10-01
   for the September quarter) counts in the nearest quarter end (``common.quarter_end``); the filing keeps the
@@ -78,7 +84,7 @@
     ``STEADY`` times away. When each such quarter has the count as filed within ``SAME`` and none has VALUE over price,
     the line is read at its price (AllianceBernstein's KLAC, 2026 Q2: $11.0bn at the quarter before's price, $2.3bn).
     The other way round, the shares are VALUE over price.
-  - *The whole report*, where no such quarter is held: a line its price makes worth more than the report has a wrong
+  - *The whole report*, where no such quarter is held, nor one over a split: a line its price makes worth more than the report has a wrong
     count (Fosun's KKR-PD, 2026 Q3: 50,700,000 shares at $21.3M), in a filer of ``MIN_NAMES`` names whose median ratio
     is 1 and whose cover total fits its lines.
   - *A quarter on the other side of a split* (#3171), read first, unless a quarter with no split between and a price
@@ -293,11 +299,13 @@ UNIT_ROOM = 0.05
 DOUBT_USD = 1e9
 AGREE_BAND = 3.0                         # a line this near its consensus price agrees with it
 AGREE_HOLDERS = 25                       # measured: 202 or more for the real cases, 0 to 2 where the price was wrong
-REPEATED = 0.5                           # an amendment with more of a report's lines than this restates it (#2957)
+REPEATED = 0.5                           # an amendment with more of a report's lines or names restates it (#2957, #3327)
+ASIDE = 0.05                             # options and principal a report given again may lack or change, of its value
 NEAR = 10.0                              # a count this near the filer's next quarter is the same position
 SAME = 1.25                              # a count this near the filer's own of a quarter beside it is the same (#2959)
 AS_FILED = 1.05                          # a value counted this near the filed one is the filed one: no mark (#3167)
 STEADY = 2.0                             # a price that moved less than this to that quarter: that quarter can judge
+SPLIT = 1.45                             # holders' counts that moved by less (3 for 2, rounded) traded: no split
 NEIGHBOUR_DAYS = 100                     # a consensus price is checked against the quarters on either side (#780)
 ROWS_TOP = 50
 DEADLINE_DAYS = 45
@@ -522,7 +530,7 @@ def active_accessions(rows) -> list[str]:
 
 def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) -> set[str]:
     """The accessions of ``active`` left out because another report of the filer's quarter holds their lines again
-    (module doc, #2957). ``rows`` as in ``active_accessions``."""
+    (module doc, #2957, #3327). ``rows`` as in ``active_accessions``."""
     of = {r[0]: r[1:3] for r in rows}
     sets: dict[tuple, list[str]] = {}
     for acc in active:
@@ -533,19 +541,55 @@ def _repeated(con: duckdb.DuckDBPyConnection, files, rows, active: list[str]) ->
     common.temp_rows(con, "_twice", [("old", "TEXT"), ("new", "TEXT")], pairs)
     con.execute(f"""CREATE OR REPLACE TEMP TABLE _twice_line AS
         SELECT accession, upper(cusip) AS cusip, shares, upper(sh_type) || '/' || upper(coalesce(trim(put_call), ''))
-                   AS kind, count(*) AS n
+                   AS kind, count(*) AS n, sum(value_usd) AS usd
         FROM {common.files_sql(files)} WHERE accession IN (SELECT old FROM _twice UNION SELECT new FROM _twice)
         GROUP BY ALL""")
     # A pair with nothing in common has no row in ``b``, so it is not one of the two.
-    return {r[0] for r in con.execute(f"""
+    beside: dict[str, list[str]] = {}           # a report left out -> those that hold its lines again
+    for old, new, new_goes in con.execute(f"""
         WITH n AS (SELECT accession, sum(n) AS n FROM _twice_line GROUP BY ALL),
              b AS (SELECT t.old, t.new, sum(o.n) AS in_new, sum(w.n) AS in_old FROM _twice t
                    JOIN _twice_line o ON o.accession = t.old
                    JOIN _twice_line w ON w.accession = t.new AND w.cusip = o.cusip AND w.shares = o.shares
                                      AND w.kind = o.kind GROUP BY ALL)
-        SELECT CASE WHEN b.in_old = nw.n THEN b.new ELSE b.old END
+        SELECT b.old, b.new, b.in_old = nw.n
         FROM b JOIN n od ON od.accession = b.old JOIN n nw ON nw.accession = b.new
-        WHERE b.in_old = nw.n OR b.in_new > {REPEATED!r} * od.n""").fetchall()}
+        WHERE b.in_old = nw.n OR b.in_new > {REPEATED!r} * od.n""").fetchall():
+        beside.setdefault(new if new_goes else old, []).append(old if new_goes else new)
+    reach: dict[str, set[str]] = {}
+    for acc in beside:
+        todo, reach[acc] = [acc], set()
+        while todo:
+            found = set(beside.get(todo.pop(), ())) - reach[acc]
+            reach[acc] |= found
+            todo += found
+    out = set(beside)
+    # In a circle (a report, the same with one count changed, the first one again) each leaves another out: the newest stays.
+    for acc in reversed(active):
+        if acc in out and reach[acc] <= out and all(acc in reach[a] for a in reach[acc]):
+            out.discard(acc)
+    # The report again with other counts, among those still in: the newest of a chain stays. A kind of line stands again
+    # with more than half of the names and of the value of each, the shares at nearly the same total; they must. A total
+    # equal to the dollar is the same money, whichever names it was written beside (GFS Advisors 2026 Q2).
+    again = con.execute(f"""
+        WITH m AS (SELECT accession, kind, cusip, coalesce(sum(usd), 0) AS usd FROM _twice_line GROUP BY ALL),
+             s AS (SELECT accession, kind, count(*) AS names, sum(usd) AS usd FROM m GROUP BY ALL),
+             c AS (SELECT t.old, t.new, o.kind, count(*) AS names, sum(o.usd) AS old_usd, sum(w.usd) AS new_usd
+                   FROM _twice t JOIN m o ON o.accession = t.old
+                   JOIN m w ON w.accession = t.new AND w.cusip = o.cusip AND w.kind = o.kind GROUP BY ALL),
+             k AS (SELECT t.old, t.new, o.kind = 'SH/' AND least(o.names, w.names) >= {MIN_NAMES} AS long, o.usd,
+                          coalesce(c.names > {REPEATED!r} * greatest(o.names, w.names)
+                                   AND ((o.usd = w.usd AND o.usd > 0)
+                                        OR (c.old_usd > {REPEATED!r} * o.usd AND c.new_usd > {REPEATED!r} * w.usd
+                                            AND (o.kind <> 'SH/' OR greatest(o.usd, w.usd)
+                                                                    < {SAME!r} * least(o.usd, w.usd)))), false) AS again
+                   FROM _twice t JOIN s o ON o.accession = t.old
+                   LEFT JOIN s w ON w.accession = t.new AND w.kind = o.kind
+                   LEFT JOIN c ON c.old = t.old AND c.new = t.new AND c.kind = o.kind)
+        SELECT old, new FROM k GROUP BY ALL
+        HAVING bool_or(long AND again)
+           AND coalesce(sum(usd) FILTER (WHERE NOT again), 0) <= {ASIDE!r} * sum(usd)""").fetchall()
+    return out | {old for old, new in again if old not in out and new not in out}
 
 
 def _closed(con: duckdb.DuckDBPyConnection) -> None:
@@ -1511,12 +1555,16 @@ class OwnershipServe:
                  step AS (SELECT b.cusip, b.period, median(n.shares / b.shares) AS split
                           FROM (SELECT cik, cusip, sum(shares) AS shares FROM g WHERE cusip IN (SELECT cusip FROM m)
                                 AND off BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} GROUP BY ALL) n
-                          JOIN (SELECT cik, cusip, period, sum(shares) AS shares FROM _long
-                                WHERE period IN ({before}, {after}) AND shares > 0 AND cusip IN (SELECT cusip FROM m)
-                                GROUP BY ALL) b USING (cik, cusip)
+                          JOIN (SELECT l.cik, l.cusip, l.period, sum(l.shares) AS shares FROM _long l
+                                JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
+                                LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
+                                WHERE l.period IN ({before}, {after}) AND l.shares > 0 AND l.cusip IN (SELECT cusip FROM m)
+                                  AND l.value_usd * coalesce(x.factor, 1.0) / l.shares / p.px
+                                      BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} GROUP BY ALL) b USING (cik, cusip)
                           JOIN _px p ON p.cusip = b.cusip AND p.period = b.period
                           JOIN _px t ON t.cusip = b.cusip AND t.period = ? GROUP BY ALL
                           HAVING count(*) >= {CONSENSUS_FILERS}
+                             AND abs(ln(median(n.shares / b.shares))) > ln({SPLIT!r})
                              AND {_near("any_value(p.px)", "any_value(t.px) * median(n.shares / b.shares)", STEADY)}
                              AND abs(ln(any_value(p.px) / any_value(t.px) / median(n.shares / b.shares)))
                                  < abs(ln(any_value(p.px) / any_value(t.px)))
@@ -1524,7 +1572,7 @@ class OwnershipServe:
                                               count(*) FILTER (WHERE n.shares / b.shares < 1 / {SAME!r})) >= 3 * count(*)),
                  -- the filer's own count beside it, and over a split the same on this quarter's share basis
                  near AS (SELECT l.cik, l.cusip, l.period, sum(l.shares) AS shares, sum(l.shares * s.split) AS turned,
-                                 any_value({_near("p.px", "t.px", STEADY)}) AS steady
+                                 any_value({_near("p.px", "t.px", STEADY)} AND s.split IS NULL) AS steady
                           FROM _long l JOIN mine USING (cik, cusip)
                           LEFT JOIN step s ON s.cusip = l.cusip AND s.period = l.period
                           JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
@@ -1539,11 +1587,6 @@ class OwnershipServe:
                                  bool_or({_near("priced", "n.shares", SAME)}) FILTER (WHERE steady) AS any_priced,
                                  bool_and({_near("filed", "n.shares", SAME)}) FILTER (WHERE steady) AS all_filed,
                                  bool_or({_near("filed", "n.shares", SAME)}) FILTER (WHERE steady) AS any_filed,
-                                 -- the same with no split between
-                                 bool_or({_near("priced", "n.shares", SAME)}) FILTER (WHERE steady AND n.turned IS NULL)
-                                     AS plain_priced,
-                                 bool_or({_near("filed", "n.shares", SAME)}) FILTER (WHERE steady AND n.turned IS NULL)
-                                     AS plain_filed,
                                  bool_and({_near("priced", "n.turned", SAME)}) AS turned_priced,
                                  bool_or({_near("priced", "n.turned", SAME)}) AS turned_any_priced,
                                  bool_and({_near("filed", "n.turned", SAME)}) AS turned_filed,
@@ -1556,13 +1599,13 @@ class OwnershipServe:
                  k AS (SELECT m.*, CASE
                               -- a count over a split first: as it stands it is on the other share basis, and a holder's
                               -- own count says more than its report's total
-                              WHEN s.turned_priced AND NOT s.turned_any_filed AND s.plain_filed IS NOT TRUE
+                              WHEN s.turned_priced AND NOT s.turned_any_filed AND s.any_filed IS NOT TRUE
                                    THEN 'near shares'
-                              WHEN s.turned_filed AND NOT s.turned_any_priced AND s.plain_priced IS NOT TRUE
+                              WHEN s.turned_filed AND NOT s.turned_any_priced AND s.any_priced IS NOT TRUE
                                    THEN 'near value'
                               WHEN s.all_priced AND NOT s.any_filed THEN 'near shares'
                               WHEN s.all_filed AND NOT s.any_priced THEN 'near value'
-                              WHEN s.all_priced IS NULL AND m.off < 1 AND m.names >= {MIN_NAMES}
+                              WHEN s.cik IS NULL AND m.off < 1 AND m.names >= {MIN_NAMES}
                                    AND {_near("m.ratio", "1.0", SAME)} AND {_near("b.cover", "b.value", SWAP_WIDE)}
                                    AND m.shares * m.px > greatest(b.cover, b.value) THEN 'near shares'
                               END AS how
