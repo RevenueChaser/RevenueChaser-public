@@ -274,8 +274,8 @@ def _hour_of(*texts) -> None:
 @pytest.mark.parametrize("half", [False, True])
 def test_an_hour_too_long_for_one_reply_is_asked_in_halves_and_stored_as_one_reading_3389(monkeypatch, half):
     _hour_of("AMD rises", "NVDA falls", "quiet talk", "NVDA again")
-    said = {("h0", "h1"): {"tone": _one_word("h0", "risk_on"), "most_named": _one_word("h0", "AMD"), "driver": _one_word("h1", "new")},
-            ("h2", "h3"): {"tone": _one_word("h3", "risk_off"), "most_named": _one_word("h3", "NVDA"), "driver": _one_word("h2", "old"),
+    said = {("h0", "h1"): {"tone": _one_word("h0", "risk_on"), "most_named": _one_word("h0", "amd"), "driver": _one_word("h1", "new")},
+            ("h2", "h3"): {"tone": _one_word("h3", "risk_off"), "most_named": _one_word("h3", "$NVDA"), "driver": _one_word("h2", "old"),
                            "macro": _one_word("h2", "only here"), "rates": {"value": "x", "headline_id": "h0", "quote": "h0"}}}
     writer = _Short(monkeypatch, 2, lambda ids: said[tuple(ids)], half=half)
     out = reading.run(now=NOW)
@@ -283,7 +283,7 @@ def test_an_hour_too_long_for_one_reply_is_asked_in_halves_and_stored_as_one_rea
     (window,) = reading.api_rows(hours=24, now=NOW)
     got = {name: (f["value"], f["headline_id"]) for name, f in window["fields"].items()}
     assert got == {"tone": ("mixed", "h0"),             # the halves disagree
-                   "most_named": ("NVDA", "h3"),        # two of the hour's headlines name it, one names AMD
+                   "most_named": ("$NVDA", "h3"),        # two of the hour's headlines name it, one names AMD
                    "driver": ("new", "h1"), "macro": ("only here", "h2")}
     assert window["headlines"] == 4
     assert out["unsourced"] == ["rates: headline_id 'h0' was not in the window"], "a half answers from its own headlines"
@@ -329,6 +329,13 @@ def test_a_writer_that_fails_in_the_second_half_stores_nothing_and_the_hour_is_a
     out = reading.run(now=later, window_end=HOUR, second=True)
     assert "503" in out["error"] and not out["cut"] and out["stored"] == 0
     assert due and reading.second_pending(now=later) == due
+
+
+def test_a_half_that_answers_with_no_form_is_no_reading_of_the_hour_3389(monkeypatch):
+    _hour_of("one", "two")
+    _Short(monkeypatch, 1, lambda ids: {"tone": _one_word("h0", "quiet")} if ids == ["h0"] else ["h1"])
+    out = reading.run(now=NOW)
+    assert (out["stored"], out["cut"]) == (0, True) and "no JSON object" in out["error"] and _stored_fields() == []
 
 
 def test_a_cut_first_reading_does_not_stop_the_second_ones_3389(monkeypatch):

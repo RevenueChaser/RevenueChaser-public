@@ -37,7 +37,7 @@ answers. The hour is stored whole or not at all. One that is still cut is left: 
 What it costs
 -------------
 One call an hour (one for each missed hour a pass catches up, at most :data:`CATCH_UP_HOURS`, and one for a second reading; an
-hour that is halved takes three to seven, and three when it is given up), to the writer :mod:`core.llm_jobs` holds for the job ``news.reading`` — EVREN by default, which
+hour that is halved takes up to seven), to the writer :mod:`core.llm_jobs` holds for the job ``news.reading`` — EVREN by default, which
 has no fee and no call cap. An hour with no stored headline asks nothing at all. A paid writer is refused here
 even when the Settings page names one: a scheduled pass is a standing cost, and a paid run needs avo's own word
 each time (``CLAUDE.md``, Keys), so the pass stores nothing and says so unless it is started with
@@ -138,7 +138,7 @@ def second_pending(now: float | None = None) -> list[tuple[float, float]]:
     """The hours this pass reads a second time, oldest first (#3044): ended :data:`SECOND_AFTER_HOURS` ago, or up to
     :data:`CATCH_UP_HOURS` passes earlier, not read a second time yet, and with enough headlines the first reading did not
     have. An hour that has no first reading counts as one that read none. An hour whose second answer held nothing to store,
-    or was cut in every part, was asked too, and is not asked again (:data:`ASKED_KEY`, #3198, #3389)."""
+    or was cut, was asked too, and is not asked again (:data:`ASKED_KEY`, #3198, #3389)."""
     _, end = window(now)
     ends = [end - k * WINDOW_S for k in range(SECOND_AFTER_HOURS + CATCH_UP_HOURS - 1, SECOND_AFTER_HOURS - 1, -1)]
     read = {float(r["window_end"]): int(r["headlines"] or 0) for r in store_reads.readings_since(ends[0])}
@@ -236,8 +236,9 @@ def parse(reply: str, rows: list[dict]) -> tuple[list[dict], list[str]]:
     return out, unsourced
 
 
-class TooLong(RuntimeError):
-    """The reply was cut at :data:`MAX_TOKENS`, also with fewer headlines: the hour's own fault, not the writer's."""
+class Unread(RuntimeError):
+    """The hour has no whole answer: a reply was cut at :data:`MAX_TOKENS` with few headlines too, or one part's was no form.
+    The hour's own fault, not the writer's."""
 
 
 def _is_object(reply: str) -> bool:
@@ -249,32 +250,37 @@ def _is_object(reply: str) -> bool:
 
 
 def _ask(writer: llm_backup.Writer, rows: list[dict], start: float, end: float,
-         halvings: int) -> list[tuple[list[dict], str, tuple[str, str]]]:
+         halvings: int, part: bool = False) -> list[tuple[list[dict], str, tuple[str, str]]]:
     """``(headlines, reply, (provider, model))`` of each call it took, newest headlines first. Raises the writer's error, or
-    :class:`TooLong` as soon as one part is cut that may not be halved: half an hour is no reading of it."""
+    :class:`Unread` as soon as one part is cut that may not be halved, or answered with no form: half an hour is no reading of it.
+    An hour asked whole may answer with no form; :func:`parse` says so."""
     usage: dict = {}
     try:
         # The DeepSeek API thinks only when asked, and without it half the fields came in a form that cannot be stored (30 Dec
         # 2026, ten hours: 20 kept and 22 dropped; with it 47 and 1, at most 21 s). EVREN's model thinks by itself.
         reply, pair = writer.ask(SYSTEM, prompt(rows, start, end), thinking=True, max_tokens=MAX_TOKENS, json_mode=True,
                                  prompt_version=PROMPT_VERSION, validate=_is_object, usage=usage)
-        if usage.get("finish_reason") != "length" or _is_object(reply):
+        if _is_object(reply) or (usage.get("finish_reason") != "length" and not part):
             return [(rows, reply, pair)]
+        if usage.get("finish_reason") != "length":
+            raise Unread(f"one part of the hour, {len(rows)} headlines, was answered with no JSON object")
         why = "the reply was cut at max_tokens (finish_reason length) in the middle"
     except llm_jobs.Error as exc:
         if usage.get("finish_reason") != "length":
             raise
         why = str(exc)
     if halvings < 1 or len(rows) < 2:
-        raise TooLong(f"{why}; asked with {len(rows)} headlines")
+        raise Unread(f"{why}; asked with {len(rows)} headlines")
     half = (len(rows) + 1) // 2
-    return (_ask(writer, rows[:half], start, end, halvings - 1) + _ask(writer, rows[half:], start, end, halvings - 1))
+    return (_ask(writer, rows[:half], start, end, halvings - 1, part=True)
+            + _ask(writer, rows[half:], start, end, halvings - 1, part=True))
 
 
 def _named(symbol: str, rows: list[dict]) -> int:
-    """How many of the headlines name ``symbol``, in their words or their tickers."""
-    word = re.compile(rf"(?<![A-Za-z0-9]){re.escape(symbol.strip().lstrip('$'))}(?![A-Za-z0-9])")
-    return sum(bool(word.search(f"{r.get('headline') or ''} {r.get('tickers') or ''}")) for r in rows)
+    """How many of the headlines name ``symbol``, in their tickers or, unless it is one letter ("A"), in their words."""
+    name = symbol.split(":")[-1].strip().lstrip("$").upper()
+    word = re.compile(rf"(?<![A-Za-z0-9]){re.escape(name)}(?![A-Za-z0-9])")
+    return sum(bool(word.search(f"{(r.get('headline') or '') if len(name) > 1 else ''} {r.get('tickers') or ''}")) for r in rows)
 
 
 def _merge(parts: list[tuple[list[dict], list[str]]], rows: list[dict]) -> tuple[list[dict], list[str]]:
@@ -363,10 +369,10 @@ def run(*, run_id: str = "", now: float | None = None, allow_paid: bool = False,
     try:
         # avo's word for a paid main writer is for one call, so its hour is not halved.
         asked = _ask(writer, rows, start, end, 0 if llm_writers.get(provider).paid else HALVINGS)
-    except (TooLong, llm_jobs.Error, llm_jobs.PeakHours) as exc:
+    except (Unread, llm_jobs.Error, llm_jobs.PeakHours) as exc:
         out["error"] = str(exc)
         out["cut"] = not isinstance(exc, (llm_jobs.TransientError, llm_jobs.AuthError, llm_jobs.PeakHours, llm_jobs.BudgetSpent))
-        if second and isinstance(exc, TooLong):
+        if second and isinstance(exc, Unread):
             _remember_asked(end, now)
         return out
     out["provider"], out["model"] = provider, model = asked[-1][2]
