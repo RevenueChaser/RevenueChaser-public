@@ -11,6 +11,9 @@ next day's run, while the filing is inside the last ``sec_index.LOOKBACK_DAYS`` 
 facts at all is read too, up to ``NEW_PER_RUN`` a run (a new name; the first fill is the backfill). Requests are
 through the shared SEC bucket (``common.SEC_INTERVAL_S`` apart if it falls back) and counted under ``sec``.
 
+A foreign company files its quarters on a 6-K, the form of its press releases too. One that carries tagged figures, by
+the stored filing list, makes its company due as a statement form does (#3435, ``_quarter_reports``).
+
 A report filed jointly with a subsidiary can be missing from the company's own answer and stand in the co-filer's
 (#2743). After the re-reads, a run looks there for each 10-Q and 10-K of the last ``co_filer.GAP_DAYS`` days that the
 company's filing list or the daily index shows and its facts do not hold; ``co_filer.py`` has the rule and the files.
@@ -57,6 +60,7 @@ NAME = "sec/companyfacts"
 NEW_PER_RUN = 9000
 ABSENT_DAYS = 30
 STALE_DAYS = 120
+QUARTER_6K = ("6-K", "6-K/A")
 FILING_LISTS = "filing lists"        # the issue key of the stored filing lists, which belong to no one company
 STAGING = {"facts": "stg_sec_facts", "company": "stg_sec_company"}
 
@@ -106,6 +110,21 @@ def _ask_again(cik: str, as_of: date) -> bool:
         return False
     asked = max(filter(None, (_newest_read(cik), _absent_since(cik))), default=None)
     return asked is None or as_of - asked >= timedelta(days=ABSENT_DAYS)
+
+
+def _quarter_reports(companies: list[str], as_of: date) -> dict[str, set[str]]:
+    """``{cik: accessions}`` of the 6-Ks with tagged figures the newest own answer lacks (#3435). Each is asked for
+    until an answer read more than ``LOOKBACK_DAYS`` after its filing lacks it too: some the SEC never loads."""
+    out = {}
+    for cik, reports in co_filer.listed(companies, as_of, QUARTER_6K).items():
+        read = _newest_read(cik)
+        late = {a for a, day in reports.items() if read and (read - day).days <= sec_index.LOOKBACK_DAYS}
+        if late:
+            tagged = {f["accession"] for f in filings.parse(cik, base.read_raw_json(filings._subs_raws(cik)[-1]))
+                      if f["xbrl"]}
+            if lacking := (late & tagged) - _own_held(cik):
+                out[cik] = lacking
+    return out
 
 
 def _absent_since(cik: str) -> date | None:
@@ -226,6 +245,13 @@ class CompanyFacts:
         # The own answer alone: a report taken from a co-filer is asked for again until the company's answer holds it.
         due = {cik: accs - _own_held(cik) for cik, accs in wanted.items()}
         due = {cik: accs for cik, accs in due.items() if accs}
+        try:
+            quarters = _quarter_reports(companies, as_of)
+        except Exception as e:  # noqa: BLE001 - an unreadable filing list must not stop the yearly reports
+            quarters = {}
+            ctx.notes.append(f"the stored filing lists cannot be read, no 6-K looked for: {type(e).__name__}: {e}")
+        for cik, accs in quarters.items():
+            due.setdefault(cik, set()).update(accs)
         new = [c for c in companies if c not in due and not _raws(c) and not self._recently_absent(c, as_of)]
         out, pending = [], []
         for cik in sorted(due, key=int):
@@ -264,7 +290,9 @@ class CompanyFacts:
         held = (p.name[4:] for p in sorted(common.parquet_dir(NAME).glob("cik=*")))
         untyped = [r for c in dict.fromkeys([*companies, *held]) if (r := _untyped(c)) and r not in out]
         out += untyped
-        ctx.notes.append(f"{len(due)} companies filed a statement, {min(len(new), NEW_PER_RUN)} new companies read"
+        ctx.notes.append(f"{len(due)} companies filed a statement"
+                         + (f" ({len(quarters)} on a 6-K)" if quarters else "")
+                         + f", {min(len(new), NEW_PER_RUN)} new companies read"
                          + (f", {len(new) - NEW_PER_RUN} new left for the next run" if len(new) > NEW_PER_RUN else "")
                          + (f", {len(again)} asked again for a 20-F or 40-F the SEC lacks" if again else "")
                          + (f", {instances} XBRL files of 40-Fs the SEC lacks fetched" if instances else "")
