@@ -16,6 +16,8 @@ import com.revenuechaser.v2.alerts.AlertWatch
 import com.revenuechaser.v2.alerts.Hold
 import com.revenuechaser.v2.alerts.Kept
 import com.revenuechaser.v2.alerts.Known
+import com.revenuechaser.v2.alerts.MUTE_OPEN_END
+import com.revenuechaser.v2.alerts.Mute
 import com.revenuechaser.v2.alerts.Pressed
 import com.revenuechaser.v2.alerts.SHOWN_MAX
 import com.revenuechaser.v2.alerts.Tone
@@ -29,6 +31,8 @@ import com.revenuechaser.v2.alerts.fresh
 import com.revenuechaser.v2.alerts.hold
 import com.revenuechaser.v2.alerts.holdWords
 import com.revenuechaser.v2.alerts.money
+import com.revenuechaser.v2.alerts.muteChoices
+import com.revenuechaser.v2.alerts.muteWords
 import com.revenuechaser.v2.alerts.nextLook
 import com.revenuechaser.v2.alerts.pauseMs
 import com.revenuechaser.v2.alerts.parseKept
@@ -170,11 +174,22 @@ class AlertsTest {
     }
 
     @Test fun `the quiet line says when it does not watch`() {
-        assertEquals("3 alerts; not watched: CCC.", holdWords(watch, null, ALERTS_NOW))
-        assertEquals("3 alerts watched until 22:00.", holdWords(watch.copy(notLive = emptyMap()), null, ALERTS_NOW))
+        assertEquals("AAA, BRK-B watched until 22:00; not watched: CCC.", holdWords(watch, null, ALERTS_NOW))
+        assertEquals("AAA, BRK-B +1 watched until 22:00.", holdWords(watch.copy(notLive = emptyMap()), null, ALERTS_NOW))
+        assertEquals("Not watched: CCC.", holdWords(watch.copy(tickers = listOf("CCC")), null, ALERTS_NOW))
         assertEquals("Connecting…", holdWords(watch.copy(armed = 0), null, ALERTS_NOW))
         assertEquals("Not watched now: dropped.", holdWords(watch.copy(watched = false, why = "dropped"), null, ALERTS_NOW))
         assertEquals("No answer from homesrv since 16:30. A message may come late.", holdWords(watch, ALERTS_NOW - 10 * 60_000, ALERTS_NOW))
+    }
+
+    @Test fun `a mute ends an hour or three from the press, at the close, or never by itself`() {
+        val close = (watch.close * 1000).toLong()
+        val all = muteChoices(close, ALERTS_NOW)
+        assertEquals(listOf("1 hour", "3 hours", "Until 22:00", "Until I turn it on"), all.map { it.words })
+        assertEquals(listOf(ALERTS_NOW + 3_600_000, ALERTS_NOW + 3 * 3_600_000, close, MUTE_OPEN_END), all.map { it.end(ALERTS_NOW) })
+        assertEquals("the next session is not known", 3, muteChoices(close, close).size)
+        assertEquals("Muted until 22:00", muteWords(close, ALERTS_NOW))
+        assertEquals("Muted until you turn it on", muteWords(MUTE_OPEN_END, ALERTS_NOW))
     }
 
     private fun event(n: Int) = AlertMessage("k$n", "t$n", "", n.toDouble(), null, "")
@@ -250,7 +265,7 @@ class AlertNoticesTest {
     @After fun stop() = server.shutdown()
 
     private fun look(vararg keys: String): Watch? {
-        val events = keys.joinToString(",") { """{"key":"$it","title":"AAA at or above 150.00","text":"Last price 150.02","at":1893598000,"note":"sell half"}""" }
+        val events = keys.joinToString(",") { """{"key":"$it","title":"AAA at or above 150.00","text":"Last price 150.02","at":1893598000,"note":"sell half","price":150.02}""" }
         server.enqueue(MockResponse().setBody("""{"at":1,"version":"${keys.size}","open":1,"close":2,"armed":1,"tickers":["AAA"],"events":[$events]}"""))
         return AlertNotices.look(ctx, door, "line", "1", 25)
     }
@@ -262,7 +277,7 @@ class AlertNoticesTest {
         look("b:1", "a:1")
         assertEquals(1, manager.size())
         val shown = manager.allNotifications.single()
-        assertEquals("AAA at or above 150.00", shown.extras.getString("android.title"))
+        assertEquals("AAA at or above 150.00, now 150.02", shown.extras.getString("android.title"))
         assertEquals(AlertNotices.CHANNEL, shown.channelId)
         assertEquals("/api/v1/alerts?phone=1&by=line&seen=1&wait=25", server.takeRequest().path)
     }
@@ -277,6 +292,49 @@ class AlertNoticesTest {
         manager.setNotificationsEnabled(true)
         look("b:1", "a:1")
         assertEquals(1, manager.size())
+    }
+
+    private fun fired(key: String, more: String) = AlertNotices.take(ctx, parseWatch(
+        """{"at":1,"version":"1","open":1,"close":2,"events":[{"key":"$key","title":"$key","text":"","at":1893598000$more}]}""")!!.events)
+    private fun shown(key: String) = manager.getNotification(key, 1)
+    private fun heard(n: Notification) = n.groupAlertBehavior == Notification.GROUP_ALERT_ALL
+    private fun buttons(n: Notification) = n.actions.orEmpty().map { it.title.toString() }
+
+    @Test fun `price alerts, board alerts and problems have a channel each`() {
+        AlertNotices.take(ctx, emptyList())
+        fired("price", ""","price":150.02""")
+        fired("board", ""","board":"swing","ticker":"AAA"""")
+        fired("feed:1", "")
+        assertEquals(listOf("price-alerts", "board-alerts", "alert-problems"), listOf("price", "board", "feed:1").map { shown(it).channelId })
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.getNotificationChannel(AlertNotices.CHANNEL).importance = NotificationManager.IMPORTANCE_NONE
+        assertTrue("the others still come", AlertNotices.canShow(ctx))
+        assertEquals("no line for price alerts Android swallows", 1 to false, arrange(armed = 1, opensInS = -60))
+        server.enqueue(MockResponse().setResponseCode(503))
+        AlertNotices.look(ctx, door, "work")
+        assertTrue("phone=0" in server.takeRequest().path!!)
+    }
+
+    @Test fun `Mute takes the sound of price alerts only, and shows it at once`() {
+        val now = System.currentTimeMillis()
+        AlertNotices.know(ctx, Known(1, now / 1000.0 - 60, now / 1000.0 + 7200))
+        AlertNotices.take(ctx, emptyList())
+        fired("a", ""","price":150.02""")
+        assertTrue(heard(shown("a")))
+        assertEquals(3, buttons(shown("a")).size)
+        assertEquals("Mute 1 h", buttons(shown("a")).first())
+        AlertReceiver().onReceive(ctx, shadowOf(shown("a").actions.first().actionIntent).savedIntent)
+        assertTrue(Mute.until(ctx)!! - now in 3_600_000L..3_660_000L)
+        assertEquals(listOf("Unmute"), buttons(shown("a")))
+        fired("b", ""","price":150.02""")
+        fired("c", ""","board":"swing"""")
+        fired("feed:1", "")
+        assertEquals(listOf(false, true, true), listOf("b", "c", "feed:1").map { heard(shown(it)) })
+        assertNull("it ends by itself", Mute.until(ctx, now + 3_700_000))
+        AlertReceiver().onReceive(ctx, shadowOf(shown("b").actions.single().actionIntent).savedIntent)
+        assertNull(Mute.until(ctx))
+        fired("d", ""","price":150.02""")
+        assertTrue(heard(shown("d")))
     }
 
     private fun arrange(armed: Int, opensInS: Int): Pair<Int, Boolean> {

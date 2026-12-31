@@ -51,7 +51,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class AlertWatch : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var startId = 0
-    private var shown: Notification? = null
+    @Volatile private var shown: Notification? = null
+    @Volatile private var drawn: Pair<String, Long>? = null // the line's words, and when the door last answered
     private val again = Channel<Unit>(Channel.CONFLATED) // ends the pause after a miss
     private val back = AtomicBoolean() // a network came up since the last answer or miss
     private val networks = object : ConnectivityManager.NetworkCallback() {
@@ -161,19 +162,22 @@ class AlertWatch : Service() {
             val known = last
             // The live lane reads an alert set on this phone up to 15 s later: it is not "none armed" yet.
             val armed = if (known != null && known.armed == 0 && !look && now - began < SETTLE_MS) 1 else known?.armed ?: 1
+            val price = AlertNotices.canShowPrice(this)
             // Without any answer yet it goes by what the phone knew: Tailscale may come back an hour after the open.
             val before = AlertNotices.known(this)
-            val due = known?.let { hold(armed, it.open, it.close, now) } ?: before?.let { hold(it.armed, it.open, it.close, now) }
+            val due = known?.let { hold(if (price) armed else 0, it.open, it.close, now) } ?: before?.let { hold(if (price) it.armed else 0, it.open, it.close, now) }
             // A look ends with its awake tries: asleep it would last until the next alarm and use that one up.
             if (due != Hold.Now && (known != null || look && misses >= AWAKE_TRIES || now - began > GIVE_UP_MS)) {
                 before?.let { arrange(this, it) } // never older than the line's own: every look stores its answer
                 return
             }
             val words = holdWords(known, answered.takeIf { misses >= AWAKE_TRIES || now - it > LOST_MS }, now)
-            if (scope.isActive && (words != said || now - saidAt > SAY_AGAIN_MS)) {
-                said = words
+            val state = "$words ${Mute.until(this, now)}" // a mute that has run out is taken from the line too
+            if (scope.isActive && (state != said || now - saidAt > SAY_AGAIN_MS)) {
+                said = state
                 saidAt = now
-                shown = line(words, answered).also { getSystemService(NotificationManager::class.java).notify(LINE, it) }
+                drawn = words to answered
+                draw()
             }
             if (got == null) {
                 val pause = pauseMs(misses, door.hasVpn(), (known?.close ?: before?.close) ?: Double.MAX_VALUE, now)
@@ -184,14 +188,20 @@ class AlertWatch : Service() {
         }
     }
 
+    private fun draw() {
+        val (words, atMs) = drawn ?: return
+        shown = line(words, atMs).also { getSystemService(NotificationManager::class.java).notify(LINE, it) }
+    }
+
     private fun line(text: String, atMs: Long): Notification = NotificationCompat.Builder(this, AlertNotices.QUIET)
         .setSmallIcon(R.drawable.ic_alert)
-        .setContentTitle("Price alerts")
+        .setContentTitle(System.currentTimeMillis().let { now -> Mute.until(this, now)?.let { "Price alerts · ${muteWords(it, now)}" } ?: "Price alerts" })
         .setContentText(text)
         .setOngoing(true).setSilent(true).setWhen(atMs).setShowWhen(true)
         .setPriority(NotificationCompat.PRIORITY_LOW)
         .setCategory(NotificationCompat.CATEGORY_SERVICE)
         .setContentIntent(AlertNotices.open(this))
+        .let { Mute.buttons(this, it) }
         .build()
 
     companion object {
@@ -212,6 +222,11 @@ class AlertWatch : Service() {
         /** A line that waits after a miss asks now. */
         fun nudge() {
             current?.again?.trySend(Unit)
+        }
+
+        /** The line, if one is held, says at once what was muted. */
+        fun redraw() {
+            current?.draw()
         }
 
         /** One look for a caller outside the app's screens, blocking; false without an answer. With [say] a miss is said
@@ -243,7 +258,7 @@ class AlertWatch : Service() {
             val now = System.currentTimeMillis()
             if (AlertNotices.canShow(ctx)) lookAt(ctx, nextLook(k, now)) else alarms.cancel(atAlarm(ctx))
             val start = PendingIntent.getForegroundService(ctx, 0, Intent(ctx, AlertWatch::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            when (val h = if (AlertNotices.canShow(ctx)) hold(k.armed, k.open, k.close, now) else Hold.No) {
+            when (val h = if (AlertNotices.canShowPrice(ctx)) hold(k.armed, k.open, k.close, now) else Hold.No) {
                 Hold.Now -> if (current == null) try {
                     ContextCompat.startForegroundService(ctx, Intent(ctx, AlertWatch::class.java))
                 } catch (e: IllegalStateException) {
