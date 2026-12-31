@@ -36,8 +36,10 @@ RATES = ("EffectOfExchangeRateOnCashCashEquivalentsRestrictedCashAndRestrictedCa
 RATE_WITH_SOLD = RATES[0] + "IncludingDisposalGroupAndDiscontinuedOperations"
 LINES = (OWN, GROUP, *PRETAX, TAX, EBIT, CASH)
 OPERATING = (EBIT, COSTS, EXPENSES)
-#: How many other lines turn a figure that every report gives alike. The company's own profit never is: the lines beside
-#: it are the turned ones (Quantum Computing's year 2025 has a loss of 45.9 m below 45.9 m before tax).
+#: How many other lines turn a figure that every report gives alike. The company's own profit is turned only where the
+#: figure per share is a loss (Seabridge Gold 2022 to 2024): else the lines beside it are the turned ones (Quantum
+#: Computing's year 2025 has a loss of 45.9 m below 45.9 m before tax). A profit per share proves nothing against a
+#: loss: it can have lost its minus too (Oramed, November 2015).
 ENOUGH = {TAX: 1, EBIT: 1, CASH: 1, GROUP: 1, **dict.fromkeys(PRETAX, 2)}
 SAME = 0.005
 DIGITS = 4      # of a figure that the lines of ``BESIDE`` decide: in round millions a small sum hits by chance
@@ -115,30 +117,37 @@ def right_signs(facts: dict) -> dict:
                 given[tag, f["start"], f["end"]].add(f["val"])
                 reports[f["start"], f["end"], f.get("accn")][tag] = f["val"]
     both = {key for key, said in given.items() if any(_turned(a, b) for a in said if a > 0 for b in said)}
-    said_of: dict[tuple, set[tuple[str, float]]] = defaultdict(set)
-    small: set[tuple] = set()
-    for (start, end, _), said in reports.items():
-        if min(said.get(COSTS, 0), said.get(EXPENSES, 0)) < 0:      # the whole statement is turned (Tenax, March 2020)
-            continue
-        sure = {tag: value for tag, value in said.items() if (tag, start, end) not in both}
-        for line in LINES:
-            if (line, start, end) in given:
-                said_of[line, start, end].update(_by_the_statement(line, sure) + _with_beside(line, sure))
-                if line in said and _small(line, said[line], sure):
-                    small.add((line, start, end, said[line]))
     per_share: dict[tuple, set[bool]] = defaultdict(set)
     for tag in EPS:
         for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD/shares") or []:
             if f.get("val") and f.get("start"):
                 per_share[f["start"], f["end"]].add(f["val"] > 0)
+    said_of: dict[tuple, set[tuple[str, float]]] = defaultdict(set)
+    small: set[tuple] = set()
+    for (start, end, _), said in reports.items():
+        # Costs below zero: the whole statement is turned (Tenax, March 2020), or a gain stands among them, and the
+        # figure per share is a profit too (Riot, March 2024).
+        if min(said.get(COSTS, 0), said.get(EXPENSES, 0)) < 0 and per_share.get((start, end)) != {True}:
+            continue
+        # Of a profit that the reports give with both signs, the loss speaks where the figure per share is one.
+        sure = {tag: value for tag, value in said.items() if (tag, start, end) not in both
+                or tag in (OWN, GROUP) and value < 0 and per_share.get((start, end)) == {False}}
+        for line in LINES:
+            if (line, start, end) in given:
+                said_of[line, start, end].update(_by_the_statement(line, sure) + _with_beside(line, sure))
+                if line in said and _small(line, said[line], sure):
+                    small.add((line, start, end, said[line]))
     wrong: dict[str, dict[tuple, bool]] = defaultdict(dict)     # tag -> figure -> whether no report has it right
     for (line, start, end), proofs in said_of.items():
-        values = given[line, start, end]
+        values, shares = given[line, start, end], per_share.get((start, end))
         for v in values:
-            if line in (OWN, *PRETAX) and per_share.get((start, end)) == {v > 0}:
+            if line in (OWN, *PRETAX) and shares == {v > 0}:
                 continue        # the figure per share has the same sign
             against = {tag for tag, value in proofs if (tag or _digits(v) >= DIGITS)
                        and _turned(v, value, EXACT if line == EBIT or not tag else SAME)}
+            if line == GROUP and v < 0 and (shares == {False} or shares != {True} and not any(
+                    value > 0 for tag, value in proofs if tag != OWN)):
+                against -= set(PROFIT)      # the owners' profit is the turned one (Alterity's 20-Fs)
             if line in (OWN, GROUP, *PRETAX):
                 # The operating result turns no profit, and one line alone does not outvote it (Newegg's own profit is
                 # the turned one).
@@ -150,7 +159,10 @@ def right_signs(facts: dict) -> dict:
                 defended = any(abs(v - value) <= SAME * abs(v) for _, value in proofs)
             if against and not defended:
                 alone = not any(_turned(v, other) for other in values)
-                sure = line in ENOUGH and len(against - {""}) >= ENOUGH[line] and (line, start, end, v) not in small
+                # A second figure is a later correction, and a sum can meet the first by chance (QVC, September 2025).
+                enough = 1 if line == OWN and v > 0 and shares == {False} and len(values) == 1 else ENOUGH.get(
+                    line, len(LINES))
+                sure = len(against - {""}) >= enough and (line, start, end, v) not in small
                 if not alone or sure:
                     wrong[line][start, end, v] = alone
     if not wrong:
