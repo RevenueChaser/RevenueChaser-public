@@ -262,7 +262,7 @@ def test_daily_candles_are_taken_as_they_are_and_keep_the_place_of_what_starts_a
     assert got["tf"] == 1440 and got["end"] is None
     assert got["t"] == days[-800:] and got["c"] == [c for c in (WAVE * 4)[:1200]][-800:]
     ema, vwap, sma = got["ind"]
-    assert line(got, 2)[-1] == pytest.approx(sum(got["c"][-20:]) / 20, abs=1e-4)
+    assert sma["series"][0]["v"][-1] == pytest.approx(sum(got["c"][-20:]) / 20, abs=1e-4)
     assert ema["from"] == 199 + 461 - 400 and None not in ema["series"][0]["v"]     # 461 = ln 0.01 / ln (1 - 2 / 201)
     assert vwap["series"][0]["v"] == [None] * 800 and vwap["note"] == "only within a day"
     assert "note" not in ema and "note" not in sma
