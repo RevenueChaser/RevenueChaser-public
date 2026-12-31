@@ -7,7 +7,7 @@ from datetime import date
 import duckdb
 import pytest
 
-from revenuechaser.rcdata import ops, read
+from revenuechaser.rcdata import ops, read, serving_versions
 from revenuechaser.rcdata.build import DATASETS, base, dirty
 from revenuechaser.rcdata.build.fundamentals import tables, wrds_bonds as wb
 from revenuechaser.rcdata.build.spine import wrds as spine_wrds
@@ -99,22 +99,68 @@ def test_a_pull_that_stopped_goes_on_from_the_first_missing_year(fake, monkeypat
     assert wb.snapshots() == ["2026-10-27"] and len(_days()) == 6
 
 
+def test_small_tables_of_two_days_are_no_snapshot_so_a_retry_asks_all_three(fake, monkeypatch):
+    answer = fake.query
+
+    def dies(sql, out):
+        if ".stocknames_v2" in sql:
+            raise base.SourceError("wrds query failed: the connection is gone")
+        return answer(sql, out)
+    monkeypatch.setattr(fake, "query", dies)
+    assert fx.run(wb.NAME, **PULL)["result"] == "failed"
+    monkeypatch.setattr(fake, "query", answer)
+    before = len(fake.queries)
+    assert fx.run(wb.NAME, **{**PULL, "to": "2026-10-28"})["result"] == "changed"
+    assert _asked(fake, before)[:3] == ["camasterfile", "bondcrsp_link", "stocknames_v2"]
+    assert wb.snapshots() == ["2026-10-28"] and len(_days()) == 6
+
+
+def test_a_year_held_is_asked_once_more_after_it_settled(fake):
+    """2026 settles on 30 April 2027: a partition of 10 April is not its last answer, one of 10 May is."""
+    fx.run(wb.NAME, mode="backfill", to="2027-04-10", **{"from": "2026-01-01"})
+    before = len(fake.queries)
+    check = fx.run(wb.NAME, "2027-05-10")
+    assert {"trade_summary 2026", "trade_summary_btds144a 2026"} <= set(_asked(fake, before))
+    assert "(2012 to 2025)" in check["note"]                    # 2026 is held, so it is not one of the missing
+    before = len(fake.queries)
+    fx.run(wb.NAME, "2027-06-10")
+    assert "trade_summary 2026" not in _asked(fake, before) and len(fake.queries) > before
+
+
+def test_the_window_reads_a_fourth_year(monkeypatch, tmp_path):
+    """On the first trading day of 2027 the years 2025 to 2027 hold 502 sessions, two fewer than are served."""
+    monkeypatch.setattr(wb.common, "parquet_dir", lambda name: tmp_path)
+    for year in range(2022, 2028):
+        wb.partition_path("trade_summary", year).parent.mkdir(parents=True)
+        wb.partition_path("trade_summary", year).touch()
+    assert [p.parent.name for p in wb.day_files()] == ["year=2024", "year=2025", "year=2026", "year=2027"]
+
+
 def test_a_year_the_source_has_not_reached_is_no_error_and_a_past_one_is(fake):
     check = fx.run(wb.NAME, mode="backfill", to="2027-01-05", **{"from": "2026-01-01"})
     assert check["result"] == "changed" and "trade_summary 2027: no rows yet" in check["note"], check["note"]
     assert not wb.partition_path("trade_summary", 2027).exists()
     check = fx.run(wb.NAME, mode="backfill", to="2027-01-06", **{"from": "2024-01-01"})
     assert check["result"] == "failed" and "2024 came back empty" in check["note"]
+    before = len(fake.queries)
+    fx.run(wb.NAME, mode="backfill", to="2027-01-07", **{"from": "2024-01-01"})
+    assert "trade_summary 2024" in _asked(fake, before)         # an empty answer is not taken up again
 
 
 def test_a_cut_answer_does_not_replace_the_year_held(fake, monkeypatch):
     fx.run(wb.NAME, **PULL)
     days = _days()
-    monkeypatch.setitem(fx.BOND_ROWS, "trade_summary", fx.BOND_ROWS["trade_summary"][:2])
+    whole = fx.BOND_ROWS["trade_summary"]
+    monkeypatch.setitem(fx.BOND_ROWS, "trade_summary", whole[:2])
     fx.run(wb.NAME, **{**PULL, "to": "2026-10-28"})
     assert ("wrds_fewer_rows", "trade_summary:2026") in {
         (i["kind"], i["key"]) for i in ops.open_issues(wb.NAME, limit=50)[1]}
     assert _days() == days
+    monkeypatch.setitem(fx.BOND_ROWS, "trade_summary", whole)
+    before = len(fake.queries)
+    fx.run(wb.NAME, **{**PULL, "to": "2026-10-29"})
+    assert "trade_summary 2026" in _asked(fake, before)         # the cut answer is not taken up again
+    assert wb._rows_and_day(wb.partition_path("trade_summary", 2026))[1] == date(2026, 10, 29)
 
 
 # ── A bond's company ──────────────────────────────────────────────────────────────────────────────────────────
@@ -137,6 +183,36 @@ def test_a_cusip_two_companies_share_names_nobody(fake):
     fx.spine([{**c, "cusip": "68389X204"} if c["ticker"] == "TM" else c for c in fx.BOND_SPINE])
     fx.run(wb.NAME, **PULL)
     assert fx.q(f"SELECT count(*) FROM bond WHERE cusip = '{ORCL_BOND}'") == [(0,)]
+
+
+def _links(monkeypatch, *more: dict) -> None:
+    monkeypatch.setitem(fx.BOND_ROWS, "bondcrsp_link", [*fx.BOND_ROWS["bondcrsp_link"], *more])
+
+
+def _name(cusip: str) -> list[tuple]:
+    return fx.q(f"SELECT ticker, name_source FROM bond WHERE cusip = '{cusip}'")
+
+
+def test_two_companies_that_tie_for_the_newest_link_name_nobody(fake, monkeypatch):
+    _links(monkeypatch, fx._bond_link(HEI_BOND, 10107, "2020-01-02", "2025-12-31"))      # HEICO's and Microsoft's
+    fx.run(wb.NAME, **PULL)
+    assert _name(HEI_BOND) == [] and _name(HEI_NEW) == []       # nor does it name the issuer's new bond
+
+
+def test_a_gone_share_that_ties_with_a_listed_one_does_not_hide_it(fake, monkeypatch):
+    """One company, two classes: the lower permno left the market."""
+    _links(monkeypatch, {**fx._bond_link(HEI_BOND, 101, "2020-01-02", "2025-12-31"), "crsp_enddt": "2023-01-01"})
+    fx.run(wb.NAME, **PULL)
+    assert _name(HEI_BOND) == [("HEI", "wrds_link")]
+
+
+def test_an_issuer_with_a_bond_of_a_gone_share_does_not_name_its_new_bond(fake, monkeypatch):
+    """The issuer's later bond went with a share that left the market: who owes the newest one is not known."""
+    monkeypatch.setitem(fx.BOND_ROWS, "camasterfile",
+                        [*fx.BOND_ROWS["camasterfile"], fx._terms("90001AAB9", "HEICO FINANCE")])
+    _links(monkeypatch, fx._bond_link("90001AAB9", 30001, "2021-01-02", "2022-06-27", listed=False))
+    fx.run(wb.NAME, **PULL)
+    assert _name(HEI_BOND) == [("HEI", "wrds_link")] and _name(HEI_NEW) == []
 
 
 def test_an_earlier_cusip_of_the_share_still_names_the_company(fake):
@@ -220,6 +296,7 @@ def test_with_no_pull_yet_the_tables_are_there_and_empty(fake):
 
 def test_the_tables_are_declared_everywhere_a_served_table_has_to_be():
     assert DATASETS[wb.NAME] is wb.DATASET and wb.DATASET.starts_by_hand and wb.DATASET.cadence == "monthly"
+    assert {"bond", "bond_day"} <= set(serving_versions.SHRINKS_BY_CHOICE)      # they follow avo's list
     for table, need in (("bond", "fundamentals.bonds"), ("bond_day", "fundamentals.bond_days")):
         assert table in tables.TABLES and table in wb.DATASET.feeds
         assert read.KIND_OF_TABLE[table] == "fundamentals" and read.DATASET_OF_TABLE[table] == wb.NAME

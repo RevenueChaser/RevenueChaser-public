@@ -144,12 +144,13 @@ def test_a_row_with_no_filing_day_or_no_key_is_left_out():
     assert tables._audit_flags(con) == 0
 
 
-def test_the_table_takes_no_other_kind():
+def test_the_table_takes_an_opinion_and_no_kind_it_does_not_know():
     con = _con({})
     tables._audit_flags(con)
+    row = "INSERT INTO audit_flag (cik, kind, event_key, file_date, source) VALUES ('1', '{}', '1', DATE '2026-01-01', 'x')"
+    con.execute(row.format("audit_opinion"))
     with pytest.raises(duckdb.ConstraintException):
-        con.execute("INSERT INTO audit_flag (cik, kind, event_key, file_date, source) "
-                    "VALUES ('1', 'rumour', '1', DATE '2026-01-01', 'x')")
+        con.execute(row.format("rumour"))
 
 
 def test_the_table_is_declared_everywhere_a_served_table_has_to_be():

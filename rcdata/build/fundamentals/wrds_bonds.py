@@ -9,18 +9,20 @@ behind: a history, never a live quote. Corporate bonds only (``CORP``); equity-l
 **What is asked.** One query a table and year, and three small tables whole: the bonds' terms
 (``trace_standard.camasterfile``), WRDS's link of a bond to a share (``wrdsapps_link_crsp_bond.bondcrsp_link``, to 31
 December 2025) and the CUSIPs of each share (``crsp_a_stock.stocknames_v2``). A year is asked again, a month after the
-last time, until ``SETTLE_DAYS`` after its end; then its partition stands. The first pull is by hand, ``python -m
-revenuechaser.rcdata.build backfill wrds/bonds``: it types each year as it comes, so a pull that stopped goes on from the
-first missing year. The monthly run asks the open years and the three small tables, never the past.
+last time, up to and including the first time that is ``SETTLE_DAYS`` after its end; then its partition stands. The
+first pull is by hand, ``python -m revenuechaser.rcdata.build backfill wrds/bonds``: it types each year as it comes,
+so a pull that stopped goes on from the first missing year. The monthly run asks the open years and the three small
+tables, never the past.
 
 **A bond's company** (:func:`name_bonds`; ``name_source`` on the row). In this order, and none is a guess:
 
 1. ``wrds_link``: the bond's newest link is to a share still listed at the link table's end, whose CUSIPs are one
-   company's in the spine. A bond whose newest link is to a share that left the market has no company: whoever bought the
-   issuer is not guessed.
-2. ``issuer_number``: the bond's first six CUSIP characters are those of one company's shares.
-3. ``issuer_link``: the bond has no link at all (it came after the table's end) and every bond of the same issuer number
-   that rule 1 named is one company's.
+   company's in the spine. A bond whose newest link is to a share that left the market gets no company here: whoever
+   bought the issuer is not guessed. Two shares of two companies that tie for the newest link name nobody.
+2. ``issuer_number``: the bond's first six CUSIP characters are those of one company's shares. Asked of every bond rule
+   1 left, one with a link to a gone share too: the number is the issuer's own.
+3. ``issuer_link``: the bond has no link at all (it came after the table's end) and rule 1 named every linked bond of the
+   same issuer number, all of them one company's.
 
 shortcut: a bond carries the company of today on all its days. Upgrade when a reader needs the owner as of a past day.
 
@@ -53,6 +55,9 @@ PRODUCT = "CORP"
 SETTLE_DAYS = 120
 #: Two years of trading days: what a board draws. A backtest reads the Parquet.
 SERVED_SESSIONS = 504
+#: The calendar years the served window is read from. Four, because three can hold fewer sessions than the window in the
+#: first days of a year (250 + 251 + 1), and a window shorter than the live one is refused (``serving``).
+WINDOW_YEARS = 4
 #: A new answer for a year with fewer rows than this share of the ones held is a cut answer: the old partition stays.
 MIN_ROWS_KEPT = 0.95
 
@@ -134,12 +139,12 @@ def snapshots() -> list[str]:
 
 
 def day_files() -> list[Path]:
-    """The Parquet files the served window is read from: the newest three calendar years that hold a day."""
+    """The Parquet files the served window is read from: the newest :data:`WINDOW_YEARS` years that hold a day."""
     folder = common.parquet_dir(NAME)
     held: dict[int, list[Path]] = {}
     for path in sorted(folder.glob("year=*/*.parquet")) if folder.is_dir() else []:
         held.setdefault(int(path.parent.name.split("=", 1)[1]), []).append(path)
-    return [p for year in sorted(held)[-3:] for p in held[year]]
+    return [p for year in sorted(held)[-WINDOW_YEARS:] for p in held[year]]
 
 
 def settled_on(year: int) -> date:
@@ -209,20 +214,25 @@ def name_bonds(con: duckdb.DuckDBPyConnection, company_ticker: str) -> None:
             FROM {STAGING[SHARES]} s LEFT JOIN share now ON now.cusip8 = upper(left(trim(s.hdrcusip), 8))
                                      LEFT JOIN share was ON was.cusip8 = upper(left(trim(s.cusip), 8))
             GROUP BY permno),
-        link AS (
+        -- A bond's newest link; more than one where they tie (two share classes, or two companies).
+        newest AS (
             SELECT upper(trim(cusip)) AS cusip, permno,
-                   crsp_enddt = (SELECT max(crsp_enddt) FROM {STAGING[LINK]}) AS listed
+                   coalesce(crsp_enddt = (SELECT max(crsp_enddt) FROM {STAGING[LINK]}), false) AS listed
             FROM {STAGING[LINK]} WHERE cusip IS NOT NULL
-            QUALIFY row_number() OVER (PARTITION BY upper(trim(cusip))
-                                       ORDER BY link_enddt DESC NULLS LAST, link_startdt DESC NULLS LAST, permno) = 1),
+            QUALIFY rank() OVER (PARTITION BY upper(trim(cusip))
+                                 ORDER BY link_enddt DESC NULLS LAST, link_startdt DESC NULLS LAST) = 1),
+        -- The company of the listed ones, where all of them are named and the name is one.
+        link AS (
+            SELECT l.cusip, CASE WHEN count(DISTINCT p.cik) = 1 AND count(p.cik) = count(*) FILTER (WHERE l.listed)
+                                 THEN any_value(p.cik) END AS cik
+            FROM newest l LEFT JOIN permno p ON p.permno = l.permno AND l.listed
+            GROUP BY l.cusip),
         ruled AS (
-            SELECT upper(trim(t.cusip_id)) AS cusip, l.cusip IS NOT NULL AS linked,
-                   CASE WHEN l.listed THEN p.cik END AS by_link, i.cik AS by_number
+            SELECT upper(trim(t.cusip_id)) AS cusip, l.cusip IS NOT NULL AS linked, l.cik AS by_link, i.cik AS by_number
             FROM {STAGING[TERMS]} t LEFT JOIN link l ON l.cusip = upper(trim(t.cusip_id))
-                                    LEFT JOIN permno p ON p.permno = l.permno
                                     LEFT JOIN issuer i ON i.number = left(upper(trim(t.cusip_id)), 6)),
-        sibling AS (SELECT left(cusip, 6) AS number, any_value(by_link) AS cik FROM ruled WHERE by_link IS NOT NULL
-                    GROUP BY ALL HAVING count(DISTINCT by_link) = 1),
+        sibling AS (SELECT left(cusip, 6) AS number, any_value(by_link) AS cik FROM ruled WHERE linked
+                    GROUP BY ALL HAVING count(DISTINCT by_link) = 1 AND count(by_link) = count(*)),
         named AS (
             SELECT r.cusip, r.linked, r.by_link, r.by_number, CASE WHEN NOT r.linked THEN s.cik END AS by_sibling
             FROM ruled r LEFT JOIN sibling s ON s.number = left(r.cusip, 6))
@@ -301,28 +311,44 @@ class WrdsBonds:
         return calendar.today_ny()
 
     # ── fetch ──
-    def _held(self, as_of: date, table: str, year: int | None) -> Path | None:
-        """The newest raw answer of the last ``SNAPSHOT_DAYS`` days that is newer than what is typed: a pull that stopped
-        between the two goes on from it, and does not ask again."""
-        if year is None:
-            typed = max((date.fromisoformat(d) for d in snapshots()), default=None)
-        else:
-            typed = _rows_and_day(partition_path(table, year))[1] if partition_path(table, year).is_file() else None
-        root = common.raw_dir(NAME)
-        for folder in sorted(root.iterdir() if root.is_dir() else [], reverse=True):
+    @staticmethod
+    def _answers(as_of: date, typed: date | None) -> list[date]:
+        """The days of the last ``SNAPSHOT_DAYS`` whose raw folder is newer than what is typed, newest first."""
+        root, days = common.raw_dir(NAME), []
+        for folder in root.iterdir() if root.is_dir() else []:
             try:
                 day = date.fromisoformat(folder.name)
             except ValueError:
                 continue
-            raw = raw_path(day, table, year)
-            if (0 <= (as_of - day).days < SNAPSHOT_DAYS and (typed is None or day > typed) and raw.exists()
-                    and common.meta_path(raw).exists()):
-                return raw
-        return None
+            if 0 <= (as_of - day).days < SNAPSHOT_DAYS and (typed is None or day > typed):
+                days.append(day)
+        return sorted(days, reverse=True)
 
-    def _ask(self, ctx: base.RunContext, as_of: date, table: str, year: int | None = None) -> Path:
-        return self._held(as_of, table, year) or wrds_session._ask(ctx, raw_path(as_of, table, year), sql(table, year),
-                                                                  as_of)
+    @staticmethod
+    def _rows(raw: Path) -> int:
+        """The rows a raw answer says it holds; 0 for one that is not there or was cut off before it was counted."""
+        meta = common.meta_path(raw)
+        return int(base.read_raw_json(meta)["rows"] or 0) if raw.exists() and meta.exists() else 0
+
+    def _ask_year(self, ctx: base.RunContext, as_of: date, table: str, year: int) -> Path:
+        """A year's answer: one a stopped pull left untyped, else WRDS's. An answer typing would refuse (none, or a cut
+        one) is not taken up again: the year is asked anew on the next day."""
+        path = partition_path(table, year)
+        rows, typed = _rows_and_day(path) if path.is_file() else (0, None)
+        for day in self._answers(as_of, typed):
+            raw = raw_path(day, table, year)
+            if (n := self._rows(raw)) and n >= rows * MIN_ROWS_KEPT:
+                return raw
+        return wrds_session._ask(ctx, raw_path(as_of, table, year), sql(table, year), as_of)
+
+    def _ask_small(self, ctx: base.RunContext, as_of: date) -> list[Path]:
+        """The three small tables, always of one day (a snapshot is whole or it does not count): the set a stopped pull
+        left untyped, else all three from WRDS."""
+        typed = max((date.fromisoformat(d) for d in snapshots()), default=None)
+        for day in self._answers(as_of, typed):
+            if all(self._rows(raw_path(day, t)) for t in SNAPSHOTS):
+                return [raw_path(day, t) for t in SNAPSHOTS]
+        return [wrds_session._ask(ctx, raw_path(as_of, t), sql(t), as_of) for t in SNAPSHOTS]
 
     @staticmethod
     def _years(as_of: date, start: date | None = None) -> list[tuple[str, int]]:
@@ -348,19 +374,20 @@ class WrdsBonds:
             ctx.notes.append(f"pull of {held[-1]} is current (asked again after {SNAPSHOT_DAYS} days)")
             return []
         years = [(t, y) for t, y in self._years(as_of) if self._open(t, y, as_of)]
-        past = [y for _, y in years if as_of >= settled_on(y)]
+        # A year that is held is asked once more after it settled; one never asked by then is the backfill's.
+        past = [y for t, y in years if as_of >= settled_on(y) and not partition_path(t, y).is_file()]
         if past:
             ctx.notes.append(f"{len(past)} past year(s) missing ({min(past)} to {max(past)}): run the backfill")
         # The snapshot is typed last: it is what says that a pull is whole.
-        return ([self._ask(ctx, as_of, t, y) for t, y in years if as_of < settled_on(y)]
-                + [self._ask(ctx, as_of, t) for t in SNAPSHOTS])
+        return ([self._ask_year(ctx, as_of, t, y) for t, y in years
+                 if as_of < settled_on(y) or partition_path(t, y).is_file()] + self._ask_small(ctx, as_of))
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
         """The small tables first, because a refusal shows there in a minute, then every open year, typed as it comes."""
-        small = [self._ask(ctx, end, t) for t in SNAPSHOTS]
+        small = self._ask_small(ctx, end)
         for table, year in self._years(end, start):
             if self._open(table, year, end):
-                self.to_parquet_all(ctx, [self._ask(ctx, end, table, year)])
+                self.to_parquet_all(ctx, [self._ask_year(ctx, end, table, year)])
         self.to_parquet_all(ctx, small)
 
     # ── type ──

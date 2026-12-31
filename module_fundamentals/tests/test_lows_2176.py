@@ -86,6 +86,8 @@ def test_audit_badges_reads_all_flags_once_and_filters_to_the_tickers(monkeypatc
              "action": "Restated", "flags": ["accounting"]},                       # A: in the window
             {"cik": "2", "kind": "restatement", "file_date": date(2022, 1, 1), "form": "10-Q",
              "action": "Restated", "flags": ["accounting"]},                       # B: outside it
+            {"cik": "3", "kind": "audit_opinion", "file_date": date(2026, 1, 10), "form": "10-K",
+             "action": None, "flags": ["going_concern"]},                          # C: for Credit Report (#3457)
         ]
 
     monkeypatch.setattr(rc_read, "audit_flags", fake_audit_flags)
@@ -95,13 +97,3 @@ def test_audit_badges_reads_all_flags_once_and_filters_to_the_tickers(monkeypatc
                               "end": TODAY})
     assert got == {"A": [{"kind": "restatement", "date": "2026-01-10", "form": "10-K",
                           "action": "Restated", "flags": ["accounting"]}]}
-
-
-def test_an_auditors_opinion_makes_no_badge_with_or_without_its_warning():
-    """#3457: ``audit_flag`` holds a fourth kind now. It is for Credit Report; this board's badges stay what they were."""
-    rows = [{"ticker": "A", "cik": "1", "kind": "audit_opinion", "file_date": date(2026, 11, 20), "form": "10-K",
-             "action": None, "flags": flags} for flags in (["going_concern"], [])]
-    late = {"ticker": "A", "cik": "1", "kind": "late_filing", "file_date": date(2026, 11, 1),
-            "form": config.AUDIT_LATE_FORMS[0], "action": None, "flags": []}
-    assert events.audit_badges(["A"], today=TODAY, rows=rows) == {}
-    assert [b["kind"] for b in events.audit_badges(["A"], today=TODAY, rows=[*rows, late])["A"]] == ["late_filing"]
