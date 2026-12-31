@@ -65,7 +65,10 @@ UNITS = [*sorted(ROWS.items()), ("news", "RC-News-Fetch-Hourly"), ("news-sentime
 @pytest.mark.parametrize("board, name", UNITS)
 def test_wait_and_job_together_end_inside_the_unit_limit(board, name):
     limit = automations.entry(name).settings.limit_minutes
-    assert cli._BOARD_WAIT_S[board] + cli._BOARD_JOB_S.get(board, cli._JOB_S) < (limit - 1) * 60
+    # The most a run adds: a pause of 20 s, a last look at the store and at the job of 30 s each, a pause between, and one
+    # more look at the store with EVREN's turn in hand.
+    slow = 100 + 30 * (board in cli.TAKES_A_TURN)
+    assert cli._BOARD_WAIT_S[board] + cli._BOARD_JOB_S.get(board, cli._JOB_S) + slow < limit * 60
 
 
 @pytest.mark.parametrize("board, name", UNITS)

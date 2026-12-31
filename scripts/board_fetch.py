@@ -48,10 +48,10 @@ _WAIT_S = 100 * 60                      # how long a run waits for the store to 
 #: The hourly News Fetch (#1836) the other way: it gives up inside its own hour, so a busy store skips one hour
 #: instead of running into the next tick (``life-rc-fetch-news.service`` has a 50 min limit).
 #: News reading (hourly, #1234) has a 30 min unit limit (#1888): its wait ends at
-#: 20 min, so a busy store ends the run with exit 3 instead of systemd killing it.
+#: 19 min, so a busy store ends the run with exit 3 instead of systemd killing it.
 #: News sentiment (hourly, plan v5) has a 15 min unit limit and its pass took 108 to 261 s (26 Dec 2026): 6 min of wait, because the
 #: store is looked at again with EVREN's turn in hand (#3150).
-_BOARD_WAIT_S = {"relatedness": 230 * 60, "news": 40 * 60, "news-reading": 20 * 60,
+_BOARD_WAIT_S = {"relatedness": 230 * 60, "news": 40 * 60, "news-reading": 19 * 60,
                  "news-sentiment": 6 * 60,
                  # Portfolio (hourly, #1818) has a 30 min unit limit: the rest is for a report IBKR is still making.
                  "portfolio": 20 * 60,
