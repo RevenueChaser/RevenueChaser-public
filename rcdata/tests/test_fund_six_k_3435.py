@@ -36,7 +36,7 @@ def test_a_6k_with_figures_is_asked_for_until_it_is_held_or_a_week_old(market_ro
     monkeypatch.setattr(companyfacts.fx_rates, "held_rates", _flat)
     fx.spine()
     answer = fx.tm_facts()
-    fx.sec_routes(http_mock, {"789019": fx.msft_facts(), "46619": fx.hei_facts(), CIK: lambda _r: answer})
+    fx.sec_routes(http_mock, {"789019": fx.msft_facts(), "46619": fx.hei_facts(), CIK: lambda _r: (200, answer, {})})
     fx.run(companyfacts.NAME, mode="backfill", to="2026-10-05")
     calls = lambda: len(http_mock.calls(f"CIK{int(CIK):010d}"))  # noqa: E731
 

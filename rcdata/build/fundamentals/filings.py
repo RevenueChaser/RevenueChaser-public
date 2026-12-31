@@ -323,7 +323,8 @@ def _untyped(companies: list[str]) -> list[str]:
 
 def parse(cik: str, body: dict) -> list[dict]:
     """The filings of one submissions answer (``filings.recent``): ``{cik, accession, form, filing_date,
-    report_date, primary_document, items, accepted_at, xbrl}``; ``SourceError`` for a body that is not the documented shape.
+    report_date, primary_document, items, accepted_at, xbrl}``; ``SourceError`` for a body that is not the documented
+    shape.
     ``accepted_at`` is EDGAR's ``acceptanceDateTime``, UTC as its Z says (measured 24 Dec 2026, #2825)."""
     if not isinstance(body, dict) or not isinstance((body.get("filings") or {}).get("recent"), dict):
         raise base.SourceError(f"sec submissions {cik}: not the documented shape")
