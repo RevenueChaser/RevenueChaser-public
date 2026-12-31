@@ -230,3 +230,23 @@ def test_a_gain_among_the_costs_does_not_silence_a_report_with_a_profit_per_shar
     lines = {"CostsAndExpenses": -124.646, OWN: 211.777, PER_SHARE: 0.82}
     assert _served("net_income_incl_minority", (*quarter, "2024-05-01", {**lines, GROUP: 211.777}),
                    (*quarter, "2025-05-01", {**lines, GROUP: -211.755})) == {"2024-03-31": (211.777, False)}
+
+
+def test_a_profit_beside_the_same_loss_goes_where_the_figure_per_share_is_a_loss():
+    # Fury Gold, 2022 (in CAD): the newest report has the group's, the owners' and the before-tax loss as profits.
+    year = "2022-01-01", "2022-12-31"
+    reports = ((*year, "2024-05-07", {BEFORE_TAX: -24.721, TAX: 0.187, GROUP: -24.908, PER_SHARE: -0.18}),
+               (*year, "2025-04-01", {BEFORE_TAX: 24.721, TAX: -0.187, GROUP: 24.908, OWN: 24.908, PER_SHARE: -0.18}))
+    assert _served("net_income_incl_minority", *reports) == {"2022-12-31": (-24.908, False)}
+    assert _served("net_income", *reports) == {"2022-12-31": (-24.908, True)}
+
+
+def test_the_spans_of_a_year_are_turned_together():
+    # Tenax, 2017: the first half has both signs, the nine months only the wrong one; each quarter is a difference.
+    start, costs = "2017-01-01", "OperatingExpenses"
+    assert _served("net_income_incl_minority",
+                   (start, "2017-03-31", "2018-05-15", {GROUP: 3.276, OWN: -3.276, PER_SHARE: -2.33}),
+                   (start, "2017-06-30", "2017-08-09", {GROUP: -6.262, costs: -6.513, PER_SHARE: -0.22}),
+                   (start, "2017-06-30", "2018-08-14", {GROUP: 6.262, costs: -6.513, PER_SHARE: -4.44}),
+                   (start, "2017-09-30", "2018-11-14", {GROUP: 7.496, costs: -7.824, PER_SHARE: -5.32})) == {
+        "2017-03-31": (-3.276, True), "2017-06-30": (-2.986, True), "2017-09-30": (-1.234, True)}
