@@ -6,9 +6,8 @@ last four months, each with five counts: strong buy, buy, hold, sell, strong sel
 that and cannot be back-filled, so the history is what this dataset has asked since its first run.
 
 **Due** is read from the raw tree, never from the served table or a row's ``period``: a company with no answer
-file, or whose newest one is ``DUE_DAYS`` old. The cadence is daily and the 30-day rule is each company's own, as
-``yfinance/estimates`` does with 7: a whole sweep is about 5,300 calls at the pacer's 1.1 s, more than a fetch may
-hold, so a run stops asking after ``RUN_BUDGET_S`` and the next day's run goes on (plan of 9 Dec 2026, 1b).
+file, or whose newest one is ``DUE_DAYS`` old. The cadence is daily and the 30-day rule is each company's own:
+a whole sweep is about 5,300 calls at the pacer's 1.1 s, more than a fetch may hold, so a run stops asking after ``RUN_BUDGET_S`` and the next day's run goes on (plan of 9 Dec 2026, 1b).
 
 **Whose answer.** The source answers many companies under another symbol than the one asked: another share class of
 ours (``GOOG`` -> ``GOOGL``), or the listing at home (``TSM`` -> ``2330.TW``), one name in nine of the run of 25 Dec
