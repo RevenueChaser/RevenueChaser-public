@@ -187,7 +187,7 @@ def to_read(rows: Iterable[dict]) -> dict[str, date]:
     return {m.old: m.day for m in review(rows) if m.day is not None}
 
 
-#: The build issues :func:`issues` finds; ``key`` is ``<old CIK>><new CIK>``.
+#: The build issues :func:`issues` finds; ``key`` is ``<old CIK>><new CIK>``, or ``?><new CIK>`` (#3383).
 ISSUE_KINDS = {
     "cik_joined": ("a ticker's SEC number changed and its older figures were joined by rule, not yet written into "
                    "successor_ciks.csv (key: old>new)"),
