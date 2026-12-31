@@ -52,7 +52,6 @@ REQUIRED = ("symbol", "name", "exchange", "assetType", "ipoDate", "delistingDate
 SCHEMA = [("ticker", "TEXT"), ("symbol", "TEXT"), ("name", "TEXT"), ("exchange", "TEXT"), ("asset_type", "TEXT"),
           ("ipo_date", "DATE"), ("delisting_date", "DATE"), ("status", "TEXT"), ("source_as_of", "DATE"),
           ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
-META_SUFFIX = ".meta.json"
 #: The floor under which an active list is refused, not kept (review S4 of PR 349): at least this many ETF rows
 #: (5,907 on 1 Nov 2026) and at least this share of the previous snapshot's.
 MIN_ETFS = 3_000
@@ -84,8 +83,7 @@ def delisted_path(as_of: date) -> Path:
     return raw_dir() / f"{as_of.isoformat()}.delisted.csv.gz"
 
 
-def meta_path(raw: Path) -> Path:
-    return raw.with_name(raw.name + META_SUFFIX)
+meta_path = base.meta_path
 
 
 def _text(value) -> str | None:

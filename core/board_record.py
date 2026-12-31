@@ -8,6 +8,10 @@ and the store builds they came from. The first complete Fetch of a session write
 A row is known at ``recorded_at``, not at its session's close: the Fetch reads the stores of the next morning, or later still
 when the first ones were refused. A test enters after ``recorded_at``.
 
+Three boards record in their own shape: Chart Setups its matches by setup (``module_chart_setups/record.py``, written here),
+Value Chain the links that changed (``module_value_chain/record.py``) and Relatedness every company's peers when a run
+changed them (``module_relatedness/record.py``).
+
 A record, not the ledger: ``forecast_ledger`` keeps what the board showed, under each board's own freeze rules.
 The two meet on session and ticker, and may come from two Fetches of that session (``run_id``).
 """
@@ -61,6 +65,25 @@ def builds() -> dict[str, str | None]:
     return {kind: (serving.live_stamp(kind) or {}).get("build_id") for kind in serving.KINDS}
 
 
+def companies(tickers) -> dict[str, dict]:
+    """``{ticker: {security_id, cik}}`` of ``tickers``, None for one that has none; ``LookupError`` when a store gives nothing
+    for any of them, which is a store that could not be read."""
+    from revenuechaser.rcdata import read
+    ids = read.security_ids(tickers)
+    ciks = {r["ticker"]: r["cik"] for r in read.fundamental_companies(tickers)}
+    if not ids or not ciks:
+        raise LookupError(f"no {'CIK' if ids else 'security id'} could be read")
+    return {t: {"security_id": ids.get(t), "cik": ciks.get(t)} for t in tickers}
+
+
+def stamp(read_from: dict, run_id: str, live: dict | None = None) -> dict:
+    """What every row of one record says of its run. ``read_from`` is ``builds()`` from before the run; a store built anew
+    since is named with both builds."""
+    live = builds() if live is None else live
+    return {"code_commit": commit(), "run_id": run_id, "recorded_at": time.time(),
+            "builds": {k: b if live.get(k) == b else f"{b} > {live.get(k)}" for k, b in read_from.items()}}
+
+
 def _problem(session: date, rows: list[dict], payload: dict, failed: int, before: dict, after: dict) -> str | None:
     """Why these rows are not the whole ``session``, or ``None``: the first write stands for good."""
     why = ledger.payload_problem({**payload, "rows": rows}, "rows")
@@ -88,7 +111,7 @@ def write(table: str, label: str, rows: list[dict], payload: dict, *, failed: in
           run_id: str, now=None) -> ledger.Outcome:
     """Record ``rows`` (the score table's) as the session's day in ``table``; the outcome is also a job note.
 
-    ``read_from`` is ``builds()`` from before the scan; a store built anew since is named with both builds."""
+    ``read_from`` is ``builds()`` from before the scan (``stamp``)."""
     outcome = _write(table, label, rows, payload, failed, rule_version, read_from, run_id, now)
     ledger.add_note(outcome.message)
     logger.info("daily record: %s", outcome.message)
@@ -96,21 +119,17 @@ def write(table: str, label: str, rows: list[dict], payload: dict, *, failed: in
 
 
 def _write(table, label, rows, payload, failed, rule_version, read_from, run_id, now) -> ledger.Outcome:
-    from revenuechaser.rcdata import read
     session, why = ledger.session_gate(now)
     live = builds()
     why = why or _problem(session, rows, payload, failed, read_from, live)
     if why:
         return ledger.skipped(table, label, why, session)
-    tickers = [r["ticker"] for r in rows]
-    ids = read.security_ids(tickers)
-    ciks = {r["ticker"]: r["cik"] for r in read.fundamental_companies(tickers)}
-    if not ids or not ciks:
-        return ledger.skipped(table, label, f"no {'CIK' if ids else 'security id'} could be read", session)
-    stamp = {"session_date": session, "rule_version": rule_version, "code_commit": commit(), "run_id": run_id,
-             "recorded_at": time.time(),
-             "builds": {k: b if live.get(k) == b else f"{b} > {live.get(k)}" for k, b in read_from.items()}}
-    day = [{**r, "security_id": ids.get(r["ticker"]), "cik": ciks.get(r["ticker"]), **stamp} for r in rows]
+    try:
+        known = companies([r["ticker"] for r in rows])
+    except LookupError as exc:
+        return ledger.skipped(table, label, str(exc), session)
+    of_run = {"session_date": session, "rule_version": rule_version, **stamp(read_from, run_id, live)}
+    day = [{**r, **known[r["ticker"]], **of_run} for r in rows]
     with _LOCK:
         if rawstore.query(f"SELECT 1 AS hit FROM {table} WHERE session_date = ? LIMIT 1", [session],
                           db=rawstore.MANIFEST[table]["db"]):

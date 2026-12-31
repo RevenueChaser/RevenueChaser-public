@@ -47,7 +47,6 @@ MARKETS = {"nasdaq": ("nasdaqtrader", None), "nyse": ("nyse", "NYSE"), "nyse_ame
 RECENT_SESSIONS = 2
 DAILY_LOOKBACK = 5
 PER_MINUTE = 60                      # politeness, not a provider limit: Nasdaq Trader and NYSE publish none
-META_SUFFIX = ".meta.json"
 SCHEMA = [("list_date", "DATE"), ("market", "TEXT"), ("symbol", "TEXT"), ("source_symbol", "TEXT"),
           ("security_name", "TEXT"), ("market_category", "TEXT"), ("threshold_flag", "TEXT"), ("rule_3210", "TEXT"),
           ("file_stamp", "TEXT"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
@@ -73,8 +72,7 @@ def none_path(market: str, day: date) -> Path:
     return raw_dir(market) / f"{day.isoformat()}.none"
 
 
-def _meta(raw: Path) -> Path:
-    return raw.with_name(raw.name + META_SUFFIX)
+_meta = base.meta_path
 
 
 def request(market: str, day: date) -> tuple[str, str, dict | None]:

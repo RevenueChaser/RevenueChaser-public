@@ -288,6 +288,22 @@ def test_a_news_job_holds_evren_for_itself_with_or_without_its_timer(writer, not
     assert job_lock.holders() == []
 
 
+def test_a_timer_that_ends_in_the_middle_of_the_job_leaves_evren_held(writer, notes, monkeypatch):
+    from revenuechaser.app import runners
+    from revenuechaser.core import job_lock
+    timer, asked, seen = job_lock.acquire("evren_turn"), writer.complete, []
+
+    def complete(*a, **kw):
+        timer.__exit__(None, None, None)
+        seen.append({name for name, _ in job_lock.holders()})
+        return asked(*a, **kw)
+    monkeypatch.setattr(writer, "complete", complete)
+    _headlines(ROWS[:1])
+    assert timer.__enter__()
+    runners.run_news_sentiment()
+    assert seen == [{"evren_news"}] and job_lock.holders() == []
+
+
 def test_a_news_job_does_not_ask_evren_beside_the_reader(writer, notes):
     from revenuechaser.app import runners
     from revenuechaser.core import job_lock

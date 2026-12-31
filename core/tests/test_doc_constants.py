@@ -380,7 +380,7 @@ def test_the_prices_section_states_what_the_code_owns():
     assert not hasattr(floats, "SLICE") and not hasattr(floats, "INTERVAL_S")
     assert "every Tier A name a run, not paced" in section
     assert f"{serving.GAP_FACTOR} times" in section and f"at most {serving.CLOSE_BEFORE_DAYS} days" in section
-    assert f"over {serving.FLOAT_OVER} times" in section and f"{serving.FLOAT_DISAGREE:.0%} apart" in section
+    assert f"over {serving.FLOAT_OVER} times" in section
     assert f"`comp.secd` from {wrds_history.START_YEAR}" in section
     assert f"`crsp.dsf_v2` per year to {wrds_history.CRSP_LAST_YEAR}" in section
     assert "wrds" not in caps.DAY_CAPS and "`wrds` has no day cap" in section
@@ -391,7 +391,6 @@ def test_the_prices_section_states_what_the_code_owns():
     assert f"{newdata.COVERAGE_TARGET['alpaca/bars']:.0%}" in section
     assert f"at most {read.LATEST_WITHIN_DAYS} days before the store's newest session" in " ".join(section.split())
     assert f"each at its newest cap at most {serving.ISSUER_WITHIN_DAYS} days old" in section
-    assert f"`sharesOutstanding` more than {serving.SHARES_DISAGREE:.0%} apart" in " ".join(section.split())
 
 
 def test_the_ownership_section_states_what_the_code_owns():

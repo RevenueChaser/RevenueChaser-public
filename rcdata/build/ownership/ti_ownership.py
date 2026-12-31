@@ -33,7 +33,6 @@ TABLE = "etf_passive_ownership"
 SCHEMA = [("as_of", "DATE"), ("ticker_raw", "TEXT"), ("ticker", "TEXT"), ("pct_etf", "DOUBLE"), ("funds", "INTEGER"),
           ("basis", "TEXT"), ("method", "TEXT"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 SERVED = SCHEMA
-META_SUFFIX = ".meta.json"
 
 
 def raw_dir() -> Path:
@@ -48,8 +47,7 @@ def raw_path(day: str) -> Path:
     return raw_dir() / f"{date.fromisoformat(day).isoformat()}.json"
 
 
-def _meta(raw: Path) -> Path:
-    return raw.with_name(raw.name + META_SUFFIX)
+_meta = base.meta_path
 
 
 class TiOwnership:

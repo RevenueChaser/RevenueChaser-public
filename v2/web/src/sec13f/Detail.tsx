@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 
 import { ChartBlock, Dialog, Notice, SymbolTile } from '../components';
 import { panelsOf, quarterLines, statsOf, type Detail, type FullRow, type Head } from './data';
-import { Extras, Section } from './Extras';
+import { Extras, List, Section } from './Extras';
 import type { DetailState } from './load';
 
 export const BREAKS_NOTE = "These filers are left out of the flow. Newest first; shares on today's basis.";
@@ -70,6 +70,11 @@ export function TickerRail({ ticker, detail, cols, head, asof, lists, onWatch }:
           ))}
         </dl>
       </Section>
+      {detail.corrected?.map((c) => (
+        <Section key={c.title} title={c.title} note={c.note}>
+          <List head={['Filer', 'As filed', 'Used']} rows={c.rows.map(([filer, filed, of, used]) => [{ main: filer }, { main: filed, sub: of }, { main: used }])} />
+        </Section>
+      ))}
       {detail.series.labels.length === 0 ? (
         <p>No series data.</p>
       ) : (

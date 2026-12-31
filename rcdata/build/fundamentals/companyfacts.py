@@ -31,7 +31,7 @@ refuses their type, so it can come back without a retype) and ``.../company.parq
 ``.../extract_version`` holding the ``sec_edgar.EXTRACT_VERSION`` they were typed under: a bump now retypes every
 company from its held raw at the next fetch, with no SEC request.
 
-A 20-F the SEC's answer lacks is read from the report's own inline XBRL while a company is typed (#2174,
+A 20-F or 40-F the SEC's answer lacks is read from the report's own XBRL while a company is typed (#2174,
 ``own_xbrl.py``); ``.../own_xbrl.json`` says which report, and a company with a new one is typed again with no request.
 The SEC is asked for such a company again every ``ABSENT_DAYS``: the daily index names a filing for a week only.
 
@@ -81,7 +81,7 @@ def _newest_read(cik: str) -> date | None:
 
 def _untyped(cik: str) -> Path | None:
     """The newest raw of ``cik`` when its Parquet was not typed from it: missing, written before the raw, or typed
-    under a missing, unreadable or other ``extract_version`` sidecar, or before a 20-F on disk now (#2174)."""
+    under a missing, unreadable or other ``extract_version`` sidecar, or before a 20-F or 40-F on disk now (#2174)."""
     raws = _raws(cik)
     if not raws:
         return None
@@ -100,7 +100,7 @@ def _untyped(cik: str) -> Path | None:
 
 
 def _ask_again(cik: str, as_of: date) -> bool:
-    """True when the SEC's answer lacked a 20-F of ``cik`` and the SEC was last asked ``ABSENT_DAYS`` ago (#2174)."""
+    """True when the SEC's answer lacked a report of ``cik`` and the SEC was last asked ``ABSENT_DAYS`` ago (#2174)."""
     report = own_xbrl.read_sidecar(common.parquet_dir(NAME) / f"cik={cik}")
     if not report.get("merged") and not report.get("skipped"):
         return False
@@ -123,6 +123,12 @@ def _own_held(cik: str) -> set[str]:
 def _held(cik: str) -> set[str]:
     """``_own_held`` and the accessions taken from a co-filer (#2743): what is not looked for under a co-filer."""
     return _own_held(cik) | co_filer.held(cik_dir(cik))
+
+
+def _held_by_facts(cik: str) -> set[str]:
+    """As :func:`_held`, read from the facts: a raw's own list from before 14 Dec 2026 names a filing held by its cover."""
+    raws = _raws(cik)
+    return _accessions(base.read_raw_json(raws[-1])) if raws else set()
 
 
 # The taxonomies a statement's figures are tagged in. A filing counts as held only when one of them carries it: the
@@ -234,6 +240,20 @@ class CompanyFacts:
                 out.append(raw)
         again = [c for c in companies if c not in due and _ask_again(c, as_of)]
         out += [raw for cik in again if (raw := read_company(ctx, cik, as_of)) is not None]
+        instances, unread, in_a_row = 0, [], 0
+        for cik in companies:
+            try:
+                fetched = own_xbrl.read_instances(ctx, cik, lambda: _held_by_facts(cik), as_of)
+            except base.CapReached:
+                raise
+            except base.SourceError:          # one 40-F's file must not keep the facts read above untyped
+                unread.append(cik)
+                in_a_row += 1
+                if in_a_row >= base.MISSING_RUN:       # the host refuses: ask for no other file in this run
+                    break
+                continue
+            instances += fetched
+            in_a_row = 0 if fetched else in_a_row
         # After every read of an own answer: a report is looked for under a co-filer only while the newest one lacks it.
         taken = self._from_co_filers(ctx, companies, filed, as_of)
         pending = [p for p in pending if p not in taken]
@@ -246,7 +266,9 @@ class CompanyFacts:
         out += untyped
         ctx.notes.append(f"{len(due)} companies filed a statement, {min(len(new), NEW_PER_RUN)} new companies read"
                          + (f", {len(new) - NEW_PER_RUN} new left for the next run" if len(new) > NEW_PER_RUN else "")
-                         + (f", {len(again)} asked again for a 20-F the SEC lacks" if again else "")
+                         + (f", {len(again)} asked again for a 20-F or 40-F the SEC lacks" if again else "")
+                         + (f", {instances} XBRL files of 40-Fs the SEC lacks fetched" if instances else "")
+                         + (f", {len(unread)} not served (asked again): {', '.join(unread[:5])}" if unread else "")
                          + (f", {len(untyped)} read earlier typed now" if untyped else ""))
         if pending:
             ctx.notes.append(f"{len(pending)} accession(s) not in the XBRL API yet, asked again next run: "
@@ -377,7 +399,7 @@ class CompanyFacts:
         if rescaled:
             ctx.notes.append(f"{rescaled} share count(s) filed in the wrong unit put right")
         if own:
-            ctx.notes.append("20-F the SEC lacks, read from the report itself: "
+            ctx.notes.append("20-F or 40-F the SEC lacks, read from the report itself: "
                              + "; ".join(f"{why} {len(c)} ({', '.join(c[:5])})" for why, c in sorted(own.items())))
         if failed:
             ctx.notes.append(f"{len(failed)} company(ies) not typed from their raw: " + ", ".join(failed[:5]))
@@ -387,7 +409,7 @@ class CompanyFacts:
     def _type_company(cik: str, raw: Path, out: list[Path], fx: dict | None = None,
                       own: dict[str, list[str]] | None = None) -> dict:
         """Write one company's Parquet files from ``raw``; ``facts.fact_rows``' counts. ``own``
-        collects the companies with a 20-F the SEC lacks, by what was done with it (``own_xbrl.merge``)."""
+        collects the companies with a report the SEC lacks, by what was done with it (``own_xbrl.merge``)."""
         meta = base.read_raw_json(common.meta_path(raw))
         body = co_filer.merged(raw.parent, base.read_raw_json(raw))
         # From the facts, not the raw's own list: one read before 14 Dec 2026 names a filing held by its cover facts.

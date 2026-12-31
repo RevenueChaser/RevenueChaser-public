@@ -1,7 +1,7 @@
 /** The Investors, ETFs and Congress tabs as the screen reads them (the board's plan, section 4.5): what the dashboard
  * answers, and v1's words for it (`module_sec_13f/report.py` `INVESTORS_JS`, `ETFS_JS`, `CONGRESS_JS`). Pure. */
 import type { ChartBody, ColumnSpec, Row } from '../board/envelope';
-import { money, quarterOf, type Head } from './data';
+import { money, quarterOf, shares, type Head } from './data';
 
 /** The numbers of one of v1's figures (`module_sec_13f/v2_split.lines_of`). */
 export type Lines = { x: string[]; lines: Array<{ name: string; y: Array<number | null> }> };
@@ -11,7 +11,8 @@ export type Filer = {
   name: string;
   note: string;
   period: string | null;
-  holdings: Array<{ ticker: string; weight: number | null; value: number | null; shares: number | null; change: number | null }>;
+  /** `filed_*` stands on a number the build corrected: what the filing had (#3167). */
+  holdings: Array<{ ticker: string; weight: number | null; value: number | null; shares: number | null; change: number | null; filed_shares?: number; filed_value?: number }>;
   style: { period?: string | null; quarters?: number; names?: number | null; value?: number | null; top10_share?: number | null; turnover?: number | null; held_share?: number | null } | null;
   tags: string[];
   series: Lines | null;
@@ -178,7 +179,7 @@ export function styleLines({ style: s }: Filer): Array<{ label: string; value: s
   ];
 }
 /** A cell as v1 draws it. The row keeps the plain value, which is what a sort reads. */
-export type Drawn = { text: string; tone?: 'pos' | 'neg' | 'zero'; tag?: string; sub?: string; link?: { text: string; url: string | null }; after?: string; bar?: number };
+export type Drawn = { text: string; tone?: 'pos' | 'neg' | 'zero'; tag?: string; sub?: string; link?: { text: string; url: string | null }; after?: string; bar?: number; fixed?: boolean };
 const toneOf = (v: number): Drawn['tone'] => (v > 0 ? 'pos' : v < 0 ? 'neg' : 'zero');
 export const moved = (change: number | null): Drawn =>
   change === null ? { text: '—', tone: 'zero' } : { text: Math.abs(change) < 0.05 ? 'unchanged' : `${change > 0 ? '+' : ''}${change.toFixed(1)}%`, tone: toneOf(change) };
@@ -191,10 +192,11 @@ export const FILER_COLUMNS: ColumnSpec[] = [
 ];
 export type Drawing = { row: Row; drawn: Record<string, Drawn> };
 const bar = (weight: number | null | undefined, top: number | null | undefined) => (weight ?? 0) / (top || 1);
+const filed = (v: number | undefined, say: (v: number) => string): Partial<Drawn> => (v === undefined ? {} : { fixed: true, sub: say(v) });
 export const filerRows = (d: Filer, nameOf: (ticker: string) => string): Drawing[] =>
   d.holdings.map((h) => ({
     row: { id: h.ticker, symbol: h.ticker, cells: { ticker: h.ticker, weight: h.weight, value: h.value, change: h.change } },
-    drawn: { ticker: { text: h.ticker, sub: nameOf(h.ticker) }, weight: { text: pct(h.weight), bar: bar(h.weight, d.holdings[0].weight) }, value: { text: money(h.value) }, change: moved(h.change) },
+    drawn: { ticker: { text: h.ticker, sub: nameOf(h.ticker) }, weight: { text: pct(h.weight), bar: bar(h.weight, d.holdings[0].weight) }, value: { text: money(h.value), ...filed(h.filed_value, (v) => `filed ${money(v)}`) }, change: { ...moved(h.change), ...filed(h.filed_shares, (v) => `${shares(h.shares)}, filed ${shares(v)}`) } },
   }));
 
 /* ── one ETF ───────────────────────────────────────────────────────────── */

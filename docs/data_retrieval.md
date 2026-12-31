@@ -99,15 +99,15 @@ route's own `/refresh` address.
 | SPX Gamma | `/run/spxgamma` | `date` | bespoke view; see below |
 | Financials | `/run/quick` | `ticker` (required) | per-ticker: `?refresh=1&ticker=X` |
 | Co-movement | `/run/module_comovement` | `mode=fetch` | model-only; writes .cache only (runs persist on Fetch). v1's page load writes its own page and rows, never v2's envelope; v2 posts `/run/module_comovement/refresh`, and `/run/module_comovement/variant/<universe>/<market>/<horizon>/<window>` for another setting |
-| Value Chain | `/run/module_value_chain` | `mode=fetch` | model-only (reads `boards/value_chain.duckdb`, #860 stage 1; on the fundamentals layer the 10-K business sections and the XBRL major customers in `fundamentals.duckdb` instead, and a Fetch downloads nothing) |
-| Relatedness | `/run/module_relatedness` (the weekly task's only, `X-RC-Panel: cli`; the board has no Fetch button, D2) | `mode=fetch`, `usd_cap` | model-only (reads the annual report text in `fundamentals.duckdb` and the SEC service's profiles where they are, copied nowhere; `edgar.duckdb` and `raw.duckdb` went with #860). Fetch calls no model (#1520); on the fundamentals layer it downloads nothing, off it the filings corpus is read through `vc_engine.fetch_corpus`; only Fetch writes `relatedness_scores` and `run_registry` (`module_relatedness/engine.py:81-92`, `:449-466`). v1's page load writes its own page and rows, never v2's files; v2 posts `/run/module_relatedness/refresh` |
+| Value Chain | `/run/module_value_chain` | `mode=fetch` | model-only (reads `boards/value_chain.duckdb`, #860 stage 1; on the fundamentals layer the 10-K business sections and the XBRL major customers in `fundamentals.duckdb` instead, and a Fetch downloads nothing); a Fetch writes the links to `chain_mentions` and the changed ones to `value_chain_record` |
+| Relatedness | `/run/module_relatedness` (the weekly task's only, `X-RC-Panel: cli`; the board has no Fetch button, D2) | `mode=fetch`, `usd_cap` | model-only (reads the annual report text in `fundamentals.duckdb` and the SEC service's profiles where they are, copied nowhere; `edgar.duckdb` and `raw.duckdb` went with #860). Fetch calls no model (#1520); on the fundamentals layer it downloads nothing, off it the filings corpus is read through `vc_engine.fetch_corpus`; only Fetch writes `relatedness_scores`, `relatedness_record` and `run_registry` (`module_relatedness/engine.py:81-92`, `:449-466`). v1's page load writes its own page and rows, never v2's files; v2 posts `/run/module_relatedness/refresh` |
 | Sector Rotation | `/run/rotation` | `start`, `end` (optional) | store |
 | Asymmetric Growth | `/run/module_asymmetric_growth` | `mode=fetch`, `refresh_universe`, `no_fetch` | model-only |
 | Swing Potential | `/run/swing` | `mode=fetch`, `refresh_universe`, `no_fetch` | model-only |
 | Fundamentals | `/run/module_fundamentals` | `mode=fetch`, `refresh_universe`, `no_fetch` | model-only |
 | SEC 13F | `/run/module_sec_13f` (Fetch: names/sectors → shares outstanding → render; no UW key needed, and no SEC call since G9 — the builder owns the numbers) | — | store |
 | Lifecycle (v2 only, #65) | `/run/module_lifecycle` (one scan of the stored prices, statements and universe; no provider; the list is frozen once a session; `RC-Fetch-Lifecycle` runs it after the prices build) | — | the same job; v1's tab address serves a signpost to v2 |
-| Chart Setups (v2 only, #68) | `/run/module_chart_setups` (one scan of the stored daily bars and universe; no provider; `RC-Fetch-ChartSetups` runs it after the prices build) | — | the same job; v1's tab address serves a signpost to v2 |
+| Chart Setups (v2 only, #68) | `/run/module_chart_setups` (one scan of the stored daily bars and universe; no provider; the lists are recorded once a session; `RC-Fetch-ChartSetups` runs it after the prices build) | — | the same job; v1's tab address serves a signpost to v2 |
 | LEAPS | *(the scan is switched off, #730: `/run/module_leaps` answers `409` and the job is not registered; the tab reads the stored sessions on each load, and a "no data yet" page before the first)* | — | model-only; v2 reads the same payload live at `/api/leaps/v2` |
 | Watch lists | *(none, #786: a watch list is typed, not downloaded; the board has no Fetch and no job)* | — | store — avo's lists from `boards/watchlists.duckdb`, the numbers beside them from the rcdata layer (`prices.bars`, `prices.latest`, `identity.security`, `market.series`) |
 | Forwards Testing | *(none)* | — | always live from files |
@@ -319,6 +319,11 @@ know its datasets until its due step has run, so it takes them in the drain rath
   ticker and no provider value. `state` is `agree` from 95 %, `look` from 80 %, `differ` below, `one feed` where the two repeat each other (no check), or `not tested`; `says` holds the sentences on why they differ; `why` says
   what stopped the last run, whose earlier result then stands, but an `agree` that the run could not repeat reads `not tested` (a run skipped for a busy store keeps it).
   A kind's `share`, `compared` and `tested` are those of its source that is furthest apart. v2's Settings, Data sources shows it.
+- **`GET /api/store-signs`** (#3182, #3168): `{ok, missed_slots: [{kind, slot}], names_dropped: [{kind, table, source,
+  session, names, before, found_on}]}`. `missed_slots` are the serving files whose fetch slot has passed with no storage
+  fetch pass started since (`due.missed_slots`); the next pass takes the slot and the row goes. `names_dropped` are the
+  sessions a store build brought far fewer names for than the ten before (`rcdata/session_names.py`), until a later
+  session is back. home-server's Grafana Home reads both.
 
 ### The needs routes (#290, renamed in #329)
 

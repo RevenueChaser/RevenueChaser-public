@@ -3,8 +3,8 @@
 There is one name per writer family, so a second run of the same writer is refused rather than interleaved — not one
 lock shared by different families, whose cross-family order stays on the automation registry's ``after=`` chain and
 its times. The names in use: ``"edgar_sync"`` (``module_value_chain/reslice.py``), ``"relatedness"``
-(``module_relatedness/engine.py``), ``"sec_13f"`` (the 13F jobs, ``app/runners.py``), ``"forecast_purge"``
-(``scripts/purge_earnings_radar_er0.py``);
+(``module_relatedness/engine.py``), ``"sec_13f"`` (the 13F jobs,
+``app/runners.py``), ``"forecast_purge"`` (``scripts/purge_earnings_radar_er0.py``);
 ``"rcdata_build"`` is the market-store builder (``python -m revenuechaser.rcdata.build``,
 #206), held for its whole run so a second builder is refused; ``"sec_reads_ask"`` is the SEC reader tool's one asker
 (``rcdata/build/sec_reads/reads.py``), held while a run asks a model, whoever started the run; ``"evren_turn"`` is EVREN's
