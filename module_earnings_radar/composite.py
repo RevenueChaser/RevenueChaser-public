@@ -37,7 +37,8 @@ SHARES_DIRECTION = 18
 # 10: R3 and R7 score the SEC statements again, recorded and shown, still no vote (#2350).
 # 11: R1 reads no estimate of another quarter than the card's (#3183); recorded and shown, no vote.
 # 12: R1 reads Alpha Vantage's estimates, and Yahoo's only for a company it has none for (#3271); shown, no vote.
-SELECTION_VERSION = "12"
+# 13: R1 asks the store about a quarter no calendar names, and reads two labels of one quarter as one (#3314); shown, no vote.
+SELECTION_VERSION = "13"
 
 # The cuts a board's freeze hashes for the ledger's model version: every cut above, by name.
 SCORING_CUTS = {

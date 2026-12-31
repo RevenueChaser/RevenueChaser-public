@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -26,15 +26,24 @@ def _clock(monkeypatch):
 
 @pytest.fixture
 def store(monkeypatch):
-    """``store(filed=[(form, period)], results=[row])``: what the store holds about company 1."""
+    """``store(filed=[(form, period[, filing day])], results=[row])``: what the store holds about company 1. ``KNOWN`` is a company whose
+    quarter before is out."""
     def fill(filed=(), results=()):
         read = stored_inputs.market_read
+        papers = [(f, period, *(day or [date(2026, 11, 12)])) for f, period, *day in filed]
         monkeypatch.setattr(read, "filing_items", lambda ciks, form, since=None: [
-            {"cik": "1", "form": f, "item": None, "filing_date": date(2026, 11, 12), "report_date": period}
-            for f, period in filed if f == form and "1" in ciks and since <= date(2026, 11, 12)])
+            {"cik": "1", "form": f, "item": None, "filing_date": day, "report_date": period}
+            for f, period, day in papers if f == form and "1" in ciks and since <= day])
         monkeypatch.setattr(read, "earnings_reported", lambda cik=None, since=None: list(results))
     fill()
     return fill
+
+
+KNOWN = [("10-Q", date(2026, 6, 30), date(2026, 8, 10))]
+RIGHT, OPEN = stored_inputs.RIGHT, stored_inputs.OPEN
+OTHER = "no data: the stored estimate is of the quarter to 2026-09-30, not of this report"
+OUT = "no data: the estimates are of a quarter that is already reported"
+UNSAID = "no data: nothing says whether the quarter to 2026-09-30, which the estimate is of, is already reported"
 
 
 def _is(day, end, awaited=None, cik="1") -> str:
@@ -43,63 +52,131 @@ def _is(day, end, awaited=None, cik="1") -> str:
 
 # ── which quarter the row is about ───────────────────────────────────────────
 
-@pytest.mark.parametrize("why, day, end, awaited, right", [
-    ("the quarter before the report", MON, SEP, None, True),
-    ("a hundred days after its end", date(2027, 1, 8), SEP, None, True),
-    ("one day more, and no calendar names it", date(2027, 1, 9), SEP, None, False),
-    ("it ends on the day of the report", MON, MON, None, False),
-    ("the next quarter", MON, DEC, None, False),
-    ("the calendar names the same quarter", MON, SEP, SEP, True),
-    ("a 52-week company's quarter ends days earlier", MON, SEP, date(2026, 9, 26), True),
-    ("their ends lie fifteen days apart", MON, SEP, date(2026, 10, 15), True),
-    ("sixteen", MON, SEP, date(2026, 10, 16), False),
-    ("the calendar names another quarter", MON, SEP, date(2026, 11, 30), False),
-    ("the calendar names another quarter, long ago", LATE, SEP, DEC, False),
-    ("years old", MON, date(2011, 3, 31), None, False),
+@pytest.mark.parametrize("why, day, end, awaited, said", [
+    ("the quarter before the report, and no calendar names it", MON, SEP, None, OPEN),
+    ("a hundred days after its end", date(2027, 1, 8), SEP, None, OPEN),
+    ("one day more, and no calendar names it", date(2027, 1, 9), SEP, None, None),
+    ("it ends on the day of the report", MON, MON, None, None),
+    ("the next quarter", MON, DEC, None, None),
+    ("the calendar names the next quarter as the estimate does", MON, DEC, DEC, None),
+    ("the calendar names the same quarter", MON, SEP, SEP, RIGHT),
+    ("a 52-week company's quarter ends days earlier", MON, SEP, date(2026, 9, 26), RIGHT),
+    ("their ends lie forty-five days apart", MON, SEP, date(2026, 11, 14), RIGHT),
+    ("forty-six", MON, SEP, date(2026, 11, 15), None),
+    ("forty-five, the calendar's the earlier", MON, SEP, date(2026, 8, 16), RIGHT),
+    ("forty-six, the calendar's the earlier", MON, SEP, date(2026, 8, 15), None),
+    ("the calendar names another quarter", MON, SEP, date(2026, 11, 30), None),
+    ("the calendar names another quarter, long ago", LATE, SEP, DEC, None),
+    ("years old", MON, date(2011, 3, 31), None, None),
 ])
-def test_the_estimates_quarter_is_the_reports(store, why, day, end, awaited, right):
-    got = _is(day, end, awaited)
-    assert (got == stored_inputs.RIGHT) is right, why
-    assert right or got == f"no data: the stored estimate is of the quarter to {end}, not of this report"
+def test_the_estimates_quarter_is_the_reports(store, why, day, end, awaited, said):
+    store(filed=KNOWN)
+    assert _is(day, end, awaited) == (said or f"no data: the stored estimate is of the quarter to {end}, not of this report"), why
 
 
 def test_without_a_day_nothing_is_said(store):
     assert _is(MON, None, SEP) == _is(None, SEP) == stored_inputs.UNDATED
 
 
+# ── where the calendar alone does not decide, the store is asked (#3314) ─────
+
+@pytest.mark.parametrize("awaited, asked", [
+    (None, True), (SEP, False), (date(2026, 9, 15), False), (date(2026, 10, 15), False), (date(2026, 9, 14), True), (date(2026, 10, 16), True)])
+def test_a_quarter_that_is_out_is_not_the_cards(store, awaited, asked):
+    """AEHR and TGTX name no period; HOVR, NTRP and PKE name an end 16 to 31 days away. Up to fifteen days the calendar decides."""
+    store(filed=[("10-Q", SEP)])
+    assert _is(MON, SEP, awaited) == (OUT if asked else RIGHT)
+    store(filed=KNOWN)
+    assert _is(MON, SEP, awaited) == (OPEN if awaited is None else RIGHT)
+
+
+@pytest.mark.parametrize("off, out", [(-16, False), (-15, True), (15, True), (16, False)])
+def test_a_stored_quarter_is_the_estimates_up_to_fifteen_days_either_way(store, off, out):
+    period = SEP + timedelta(days=off)
+    store(filed=[("10-Q", period)])
+    assert _is(MON, SEP) == (OUT if out else OPEN)
+    store(results=[_result(date(2026, 11, 12), period=period)])
+    assert _is(MON, SEP) == (OUT if out else OPEN)
+
+
+def test_a_result_within_ten_days_of_the_quarters_end_is_the_quarter_befores(store):
+    for day, said in ((date(2026, 10, 9), OPEN), (date(2026, 10, 10), OUT)):
+        store(results=[_result(day, period=SEP)])
+        assert _is(MON, SEP) == said
+
+
+def test_the_results_of_another_company_say_nothing(store):
+    store(results=[_result(date(2026, 11, 12), period=SEP, cik="2")])
+    assert _is(MON, SEP) == _is(LATE, SEP, SEP) == OPEN
+
+
+def test_each_card_gets_the_answer_of_its_own_company_and_quarter(store):
+    store(filed=[("10-Q", SEP), *KNOWN])
+    asked = {"ZQAA": ("1", MON, None, SEP), "ZQBB": ("2", MON, None, SEP), "ZQCC": ("1", MON, None, date(2026, 11, 30)), "ZQDD": (None, MON, None, SEP)}
+    assert stored_inputs.estimate_quarters(asked) == {"ZQAA": OUT, "ZQBB": OPEN, "ZQCC": OPEN, "ZQDD": OPEN}
+
+
+@pytest.mark.parametrize("day", [MON, date(2027, 1, 11)])
+@pytest.mark.parametrize("filed, results", [([("10-Q", SEP)], ()), ([], [_result(date(2026, 11, 10), period=SEP)])])
+def test_of_two_labels_of_one_quarter_a_report_under_the_calendars_counts_too(store, day, filed, results):
+    """The estimate ends on 31 August, the calendar names 30 September, and that quarter is out."""
+    store(filed=filed, results=results)
+    assert _is(day, date(2026, 8, 31), SEP) == OUT
+
+
+def test_a_company_whose_last_report_is_old_is_unknown_beside_an_older_card_too(store):
+    store(filed=[("10-Q", date(2025, 6, 30), date(2025, 8, 11))])
+    asked = {"ZQAA": ("1", MON, date(2026, 10, 31), SEP), "ZQBB": ("1", date(2025, 11, 3), None, date(2025, 9, 30))}
+    assert stored_inputs.estimate_quarters(asked) == {"ZQAA": OPEN, "ZQBB": OPEN}
+
+
 # ── more than a hundred days: both labels can be old ─────────────────────────
 
 def test_a_late_report_keeps_its_score_while_its_quarter_is_not_out(store):
-    """ALP: the calendar and the estimate name September, the report is due 103 days after it."""
-    assert _is(LATE, SEP, SEP) == stored_inputs.RIGHT
-    store(filed=[("10-Q", date(2026, 6, 30))], results=[_result(date(2026, 8, 12), period=date(2026, 6, 30))])
-    assert _is(LATE, SEP, SEP) == stored_inputs.RIGHT, "the quarter before it is out, not this one"
+    """RR: the calendar and the estimate name September, the report is due 103 days after it."""
+    store(filed=KNOWN)
+    assert _is(LATE, SEP, SEP) == RIGHT, "the quarter before it is out, not this one"
+    store(results=[_result(date(2026, 8, 12), period=date(2026, 6, 30))])
+    assert _is(LATE, SEP, SEP) == RIGHT
 
 
 @pytest.mark.parametrize("form", stored_inputs.PERIODIC_FORMS)
 def test_two_old_labels_after_a_filing_score_nothing(store, form):
     store(filed=[(form, SEP)])
-    assert _is(LATE, SEP, SEP) == "no data: the estimates are of a quarter that is already reported"
+    assert _is(LATE, SEP, SEP) == OUT
 
 
 def test_two_old_labels_after_a_stored_result_score_nothing(store):
     store(results=[_result(date(2026, 11, 12), period=SEP)])
-    assert _is(LATE, SEP, SEP) == "no data: the estimates are of a quarter that is already reported"
-    assert _is(MON, SEP, SEP) == stored_inputs.RIGHT, "up to a hundred days the named quarter decides"
+    assert _is(LATE, SEP, SEP) == OUT
+    assert _is(MON, SEP, SEP) == RIGHT, "up to a hundred days the named quarter decides"
 
 
-def test_the_store_is_asked_from_the_hundred_and_first_day_and_for_this_company(store):
+def test_the_store_is_asked_from_the_hundred_and_first_day(store):
     store(filed=[("10-Q", SEP)])
-    assert _is(date(2027, 1, 8), SEP, SEP) == stored_inputs.RIGHT
-    assert _is(date(2027, 1, 9), SEP, SEP) == "no data: the estimates are of a quarter that is already reported"
-    assert _is(date(2027, 1, 9), SEP, SEP, cik="2") == stored_inputs.RIGHT
+    assert _is(date(2027, 1, 8), SEP, SEP) == RIGHT
+    assert _is(date(2027, 1, 9), SEP, SEP) == OUT
 
 
-def test_where_the_store_cannot_say_nothing_is_scored(store, monkeypatch):
-    said = "no data: nothing says whether the quarter to 2026-09-30, which the estimate is of, is already reported"
-    assert _is(LATE, SEP, SEP, cik=None) == said
-    monkeypatch.setattr(stored_inputs.market_read, "filing_items", lambda *a, **k: 1 / 0)
+# ── a store that cannot tell ─────────────────────────────────────────────────
+
+def test_a_company_without_any_stored_report_is_not_confirmed(store):
+    assert _is(LATE, SEP, SEP) == _is(MON, SEP, date(2026, 10, 31)) == _is(MON, SEP) == OPEN
+
+
+@pytest.mark.parametrize("filed, said", [
+    ([("6-K", None, date(2026, 11, 19))], OPEN), ([("6-K", None, SEP)], RIGHT), ([("10-Q", date(2026, 6, 30)), ("6-K", None, date(2026, 11, 19))], RIGHT)])
+def test_a_foreign_companys_6k_since_the_quarters_end_can_be_the_report(store, filed, said):
+    """ALP: its 6-K of 19 November names no period. One from before the end, or of a company that files 10-Qs, is no sign."""
+    store(filed=[("20-F", date(2025, 12, 31), date(2026, 4, 20)), *filed])
     assert _is(LATE, SEP, SEP) == said
+
+
+def test_where_the_store_cannot_be_asked_only_an_unnamed_near_quarter_is_scored(store, monkeypatch):
+    assert _is(LATE, SEP, SEP, cik=None) == UNSAID
+    monkeypatch.setattr(stored_inputs.market_read, "filing_items", lambda *a, **k: 1 / 0)
+    assert _is(LATE, SEP, SEP) == _is(MON, SEP, date(2026, 10, 31)) == UNSAID
+    assert _is(MON, SEP) == OPEN and _is(MON, SEP, SEP) == RIGHT
 
 
 # ── from the store to the card ───────────────────────────────────────────────
@@ -146,8 +223,11 @@ def _r1(end, awaited=None, day=MON):
 
 
 def test_the_card_scores_only_the_estimate_of_its_own_report(store, monkeypatch, rawstore_tmp_db):
-    audit, counts = _r1(SEP)
+    store(filed=KNOWN)
+    audit, counts = _r1(SEP, SEP)
     assert audit["score"] == 100.0 and rule1_drivers.UNCONFIRMED not in audit["reasons"] and counts == {"right": 1}
+    audit, counts = _r1(SEP)
+    assert audit["score"] == 100.0 and audit["reasons"][-1] == rule1_drivers.UNCONFIRMED and counts == {"not confirmed": 1}
     audit, counts = _r1(DEC)
     assert (audit["score"], audit["available"]) == (None, False) and counts == {"of another quarter": 1}
     assert audit["reasons"] == ["no data: the stored estimate is of the quarter to 2026-12-31, not of this report"]
@@ -159,4 +239,4 @@ def test_the_card_scores_only_the_estimate_of_its_own_report(store, monkeypatch,
 
 
 def test_new_records_can_be_told_from_old_ones():
-    assert int(composite.SELECTION_VERSION) >= 11
+    assert int(composite.SELECTION_VERSION) >= 13

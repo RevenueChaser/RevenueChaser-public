@@ -366,7 +366,7 @@ class EarningsPipeline:
                             row.get("quarter_end"))
         self._estimate_quarters = stored_inputs.estimate_quarters(cards)
         self.input_sources["estimate_quarters"] = dict(Counter(
-            why if why in (stored_inputs.RIGHT, stored_inputs.UNDATED) else
+            why if why in (stored_inputs.RIGHT, stored_inputs.UNDATED, stored_inputs.OPEN) else
             "not known" if why.startswith(stored_inputs.UNKNOWN) else "of another quarter" for why in self._estimate_quarters.values()))
 
     def _report_date(self, ticker: str) -> str:
@@ -879,7 +879,7 @@ class EarningsPipeline:
 
         quarter = (self._estimate_quarters or {}).get(ticker, stored_inputs.UNDATED)
         r1 = rule1_drivers.score((self._estimates or {}).get(ticker), report_out=out, confirmed=quarter == stored_inputs.RIGHT,
-                                 other_quarter="" if quarter in (stored_inputs.RIGHT, stored_inputs.UNDATED) else quarter)
+                                 other_quarter="" if quarter in (stored_inputs.RIGHT, stored_inputs.UNDATED, stored_inputs.OPEN) else quarter)
         composite = compute_composite_scores(r1=r1, r2=r2, r3=r3, r4=r4, r5=r5, r6=r6, r7=r7, r8=r8)
         direction = composite["direction_score"]
         vol_edge = composite["volatility_edge_score"]
@@ -982,6 +982,7 @@ class EarningsPipeline:
             "fin_records": fin_records,
             "current_price": spot,
             "calendar_event": cal_raw,
+            "estimate_quarter_end": ((self._estimates or {}).get(ticker) or {}).get("quarter_end"),
             "rotation_quadrant": rotation_quadrant,
             "rotation_basis": rotation_basis,
             "watchlist": ticker in self._watchlist,
