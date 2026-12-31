@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -134,12 +136,10 @@ fun RcScreenToolbar(
             ) {
                 // One group takes all the room the buttons leave, so the buttons end at the edge of the page.
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        name, color = c.bright, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                    )
+                    Text(name, color = c.bright, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // The name comes first: the state had its room before it, and "Financials" read "F..." (31 Dec 2026).
                     if (state != null) {
-                        Text(state, color = c.muted, fontSize = 12.5.sp, maxLines = 1)
+                        Text(state, color = c.muted, fontSize = 12.5.sp, maxLines = 1, modifier = Modifier.weight(1f, fill = false).wholeOrNot())
                     }
                     if (count != null) {
                         Box(Modifier.clip(RoundedCornerShape(999.dp)).background(c.accentSoft).padding(horizontal = 8.dp, vertical = 2.dp)) {
@@ -198,6 +198,12 @@ fun RcScreenToolbar(
         HorizontalDivider(color = c.border)
     }
     if (views != null) ViewsDialogs(views)
+}
+
+/** Drawn whole, or not at all where it does not fit: half a date says nothing, and the line at the foot has the data's day. */
+private fun Modifier.wholeOrNot() = layout { it, room ->
+    val whole = it.measure(room.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+    if (whole.width > room.maxWidth) layout(0, 0) {} else layout(whole.width, whole.height) { whole.placeRelative(0, 0) }
 }
 
 /** The LAYOUTS list: Default plus each saved view, active in accent, each saved one with a "×" delete ask. */
