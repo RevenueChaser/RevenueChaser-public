@@ -2104,10 +2104,12 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None, sic: str | None = N
     non_usd: set[str] = set()
     annual, sheets = _year_records(facts, non_usd)
     quarterly = sec_edgar.extract_quarterly(facts, non_usd)
-    if with_later := later_quarter.with_later_figures(facts, [rec for rec, _ in annual], quarterly):
-        facts = with_later
-        annual, sheets = _year_records(facts, non_usd)
-        quarterly = sec_edgar.extract_quarterly(facts, non_usd)
+    for later in later_quarter.later_figures(facts, [rec for rec, _ in annual], quarterly):
+        again = later_quarter.with_figure(facts, later)
+        years, their_sheets = _year_records(again, non_usd)
+        quarters = sec_edgar.extract_quarterly(again, non_usd)
+        if later_quarter.holds(later, ([rec for rec, _ in annual], quarterly), ([rec for rec, _ in years], quarters)):
+            facts, annual, sheets, quarterly = again, years, their_sheets, quarters
     index = _Index(facts)
     rows: list[dict] = []
     for rec, read_from in annual:

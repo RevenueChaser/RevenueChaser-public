@@ -4,7 +4,8 @@
 A field is read tag by tag, so a later report's figure under a tag further down never meets the older one: Kinetik's
 10-Q has 233.559 m under ``NetIncomeLoss`` for March 2024, and the next year's 11.55 m only under the line its earnings
 per share stand on. Three quarters and the year stand; the fourth is the year less those three in one of the two alone.
-The later figure is then set under the served tag as well, and the reading by filing date does the rest.
+The later figure is then set under the served tag as well, and the reading by filing date does the rest. That second
+reading stands only where the four now make the year and nothing else that was served moved or went (``holds``).
 
 A quarter two years hold, after a merger or a moved year end, says nothing.
 
@@ -14,10 +15,11 @@ does not make the year. So only a figure filed after every report of the served 
 from __future__ import annotations
 
 from datetime import date
+from typing import NamedTuple
 
 from ....core.providers import sec_edgar
 
-FIELDS = ("revenue", "gross_profit", "cost_of_revenue", "ebit", "pretax_income", "net_income")
+FIELDS = ("revenue", "cost_of_revenue", "net_income")
 PART = {"CostOfGoodsSold", "CostOfServices"}      # often one half of the cost (Verizon, T-Mobile), so no proof
 APART, SAME = 0.01, 0.001      # of the year: the quarters do not make it; of the quarter: the figure is the rest
 
@@ -26,27 +28,39 @@ def _months(f: dict) -> int | None:
     return sec_edgar._months_of(sec_edgar._span_days(f.get("start") or "", f["end"]) or 0)
 
 
-def with_later_figures(facts: dict, annual: list[dict], quarterly: list[dict]) -> dict | None:
-    """``facts`` with those figures under the served tag; None where there is none. ``annual`` and ``quarterly`` are
-    the records read from ``facts``."""
+class Later(NamedTuple):
+    field: str
+    tag: str        # the served one
+    fact: dict      # the later report's
+    year_end: str
+    whole: float
+
+
+def _year(quarterly: list[dict], field: str, end: str) -> list[tuple[date, float]]:
+    return [(day, q[field]) for q in quarterly if q.get(field) is not None
+            and 0 <= (date.fromisoformat(end) - (day := date.fromisoformat(q["period"]))).days < 290]
+
+
+def later_figures(facts: dict, annual: list[dict], quarterly: list[dict]) -> list[Later]:
+    """Those figures; ``annual`` and ``quarterly`` are the records read from ``facts``."""
     gaap = sec_edgar._gaap(facts)
-    found: dict[str, list[dict]] = {}
+    found: list[Later] = []
     for field in FIELDS:
         tags = [tag for tag in sec_edgar.CONCEPTS[field][0] if tag not in PART]
-        quarters = [(date.fromisoformat(q["period"]), q[field]) for q in quarterly if q.get(field) is not None]
         ends = [date.fromisoformat(d) for y in annual if y.get(field) is not None
                 if (d := (y.get("period_ends") or {}).get(field))]
         spans: dict[str, list[tuple[str, dict]]] = {}      # a quarter's last day -> its figures
         for year in annual:
             whole, end = year.get(field), (year.get("period_ends") or {}).get(field)
-            row = [(e, v) for e, v in quarters if end and 0 <= (date.fromisoformat(end) - e).days < 290]
+            row = _year(quarterly, field, end) if end else []
             rest = (whole or 0) - sum(v for _, v in row)
             if not whole or len(row) != 4 or abs(rest) <= APART * abs(whole):
                 continue
             if not spans:
                 for tag in (*tags, *(sec_edgar._EPS_LINES if field == "net_income" else ())):
                     for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD") or []:
-                        if f.get("start") and f.get("val") is not None and _months(f) == 3:
+                        if f.get("start") and f.get("val") is not None and _months(f) == 3 and (
+                                "14A" not in (f.get("form") or "")):
                             spans.setdefault(f["end"], []).append((tag, f))
             fits = []
             for day, served in row:
@@ -54,15 +68,42 @@ def with_later_figures(facts: dict, annual: list[dict], quarterly: list[dict]) -
                     continue        # two companies' years hold it (Riley and Tengasco, December 2019)
                 given = spans.get(day.isoformat()) or []
                 as_served = [(tag, f) for tag, f in given if f["val"] == served]
-                right = [f for _, f in given if abs(f["val"] - served - rest) <= SAME * abs(served + rest)]
-                newest = max(right, key=lambda f: f.get("filed") or "", default=None)
+                right = [(tag, f) for tag, f in given if abs(f["val"] - served - rest) <= SAME * abs(served + rest)]
                 last_served = max((f.get("filed") or "" for _, f in as_served), default=None)
-                if newest and last_served is not None and (newest.get("filed") or "") > last_served:
-                    fits.append((next((t for t, _ in as_served if t in tags), tags[0]), newest))
+                if not right or last_served is None:
+                    continue
+                source, newest = max(right, key=lambda given: given[1].get("filed") or "")
+                tag = next((t for t, _ in as_served if t in tags), tags[0])
+                # The shareholders' profit is not the group's.
+                if (newest.get("filed") or "") > last_served and not (
+                        tag == "ProfitLoss" and source in sec_edgar._EPS_LINES):
+                    fits.append(Later(field, tag, newest, end, whole))
             if len(fits) == 1:
-                found.setdefault(fits[0][0], []).append(fits[0][1])
-    if not found:
-        return None
-    changed = {tag: {**(gaap.get(tag) or {}), "units": {**((gaap.get(tag) or {}).get("units") or {}), "USD": [
-        *(((gaap.get(tag) or {}).get("units") or {}).get("USD") or []), *new]}} for tag, new in found.items()}
-    return {**facts, "facts": {**facts["facts"], "us-gaap": {**gaap, **changed}}}
+                found += fits
+    return found
+
+
+def with_figure(facts: dict, later: Later) -> dict:
+    gaap = sec_edgar._gaap(facts)
+    body = gaap.get(later.tag) or {}
+    units = body.get("units") or {}
+    return {**facts, "facts": {**facts["facts"], "us-gaap": {**gaap, later.tag: {
+        **body, "units": {**units, "USD": [*(units.get("USD") or []), later.fact]}}}}}
+
+
+def holds(later: Later, before: tuple[list[dict], list[dict]], after: tuple[list[dict], list[dict]]) -> bool:
+    """Whether the second reading (its years and quarters) has the four make the year, and else all that the first one
+    has. The gross profit of the quarter itself may move: it is counted from the revenue and the cost."""
+    row = _year(after[1], later.field, later.year_end)
+    if len(row) != 4 or abs(later.whole - sum(v for _, v in row)) > APART * abs(later.whole):
+        return False
+    own = {(later.fact["end"], field) for field in (later.field, "gross_profit")}
+    for (old, new), key in zip(zip(before, after), ("fiscal_year", "period")):
+        now = {rec[key]: rec for rec in new}
+        for rec in old:
+            for field in sec_edgar.CONCEPTS:
+                was, value = rec.get(field), (now.get(rec[key]) or {}).get(field)
+                if was is not None and (rec[key], field) not in own and (
+                        value is None or abs(value - was) > SAME * abs(was)):
+                    return False
+    return True
