@@ -15,6 +15,10 @@ from revenuechaser.rcdata import read
 DAYS_READ = 5 * 365
 
 
+class StoreMissing(Exception):
+    """The prices store has no file yet, which says nothing about a ticker."""
+
+
 def _start(day: date) -> int:
     """A daily candle's ``t``: midnight UTC of its session, so it reads as the same date in Amsterdam."""
     return int(datetime(day.year, day.month, day.day, tzinfo=timezone.utc).timestamp())
@@ -22,13 +26,13 @@ def _start(day: date) -> int:
 
 def answer(ticker: str, chosen: list[chart_indicators.Choice]) -> dict:
     """The door's bar document for daily candles (the store writes BRK.B as BRK-B). A ticker the store does not hold has empty columns and
-    ``error``; without the store's file it raises ``LookupError``, which says nothing about the ticker."""
+    ``error``; without the store's file it raises ``StoreMissing``."""
     if why := read.missing("prices"):
-        raise LookupError(why)
+        raise StoreMissing(why)
     # By ticker, so of two securities that ended under one symbol only the one trading now is drawn.
     frame = read.ticker_bars([ticker.replace(".", "-")], start=date.today() - timedelta(days=DAYS_READ), basis="split")
-    # A session without a trade has no open, and a source can leave out the range; the session counts all the same.
-    frame["open"] = frame["open"].fillna(frame["close"])
+    # A session without a trade is flat (most have no open), and a source can leave out the range; both count all the same.
+    frame["open"] = frame["open"].mask(frame["volume"] == 0).fillna(frame["close"])
     frame["high"] = frame["high"].fillna(frame[["open", "close"]].max(axis=1))
     frame["low"] = frame["low"].fillna(frame[["open", "close"]].min(axis=1))
     days = [d.date() if isinstance(d, datetime) else d for d in frame["session_date"]]

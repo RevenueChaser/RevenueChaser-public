@@ -1014,7 +1014,7 @@ def api_live_v2_daily():
     key = (ticker, tuple(c.key for c in chosen), _data_version())
     try:
         answer = _DAILY_MEMO.pop(key, None) or daily_chart.answer(ticker, chosen)
-    except LookupError as exc:
+    except daily_chart.StoreMissing as exc:
         return jsonify(ok=False, error=f"the stored prices could not be read: {exc}"), 503
     _DAILY_MEMO[key] = answer
     while len(_DAILY_MEMO) > _DAILY_MEMO_SIZE:

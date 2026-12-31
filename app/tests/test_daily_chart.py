@@ -73,10 +73,13 @@ def test_a_ticker_that_stands_still_carries_the_stores_newest_day(stored):
 def test_a_session_without_a_trade_counts_and_is_flat(stored):
     """Compustat gives it a close, volume 0 and no open; its high and low are quotes nobody paid (#3009)."""
     prices_store.put_bars([_bar("THIN", DAYS[-3], 7.0, volume=None), _bar("THIN", DAYS[-2], 9.0),
-                           _bar("THIN", DAYS[-1], 8.0, open=None, volume=0.0)])
+                           _bar("THIN", DAYS[-1], 8.0, open=None, volume=0.0),
+                           *(_bar("QUIET", d, 8.0, volume=0.0) for d in DAYS[-2:])])
     got = _get("ticker=THIN&ind=sma:3")
     assert got["c"] == [7.0, 9.0, 8.0] and got["v"] == [0.0, 500.0, 0.0] and got["t"][-1] == got["newest"]
     assert [got[k][-1] for k in "ohl"] == [8.0] * 3 and got["ind"][0]["series"][0]["v"] == [None, None, 8.0]
+    quiet = _get("ticker=QUIET")                    # one that does carry an open: nobody paid it either
+    assert [quiet[k] for k in "ohlc"] == [[8.0, 8.0]] * 4
 
 
 def test_a_session_without_a_range_counts_too(stored):
