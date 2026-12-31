@@ -58,6 +58,8 @@ older than ``GAP_DAYS``: the oldest of the 52 companies' own answers stopped in 
 **Who is left out.** The companies in ``LEFT_OUT``: nobody since #2973, which keeps a fourth quarter on one basis where
 such a report restates only the year or only its nine months (Digital Realty, Aimco, Southwest Gas, Spire).
 
+A report left with no co-filer to take it from is read from its own XBRL file (``own_xbrl``, #3364).
+
 **What is kept.** ``raw/sec/companyfacts/<cik>/co_filer/<accession>.json.gz``: the facts taken, the co-filer's CIK,
 the URL, and the six counts. A search that found nothing, or a refusal, writes ``<accession>.none.json`` with its
 reason, and is made again after a day while the filing is young, then after ``RETRY_DAYS``. A search in which an index
@@ -123,6 +125,11 @@ def _taken(folder: Path) -> list[Path]:
 def held(folder: Path) -> set[str]:
     """The accessions taken from a co-filer."""
     return {p.name.split(".", 1)[0] for p in _taken(folder)}
+
+
+def not_found(folder: Path) -> set[str]:
+    """The accessions whose search ended without a co-filer's facts to take: ``own_xbrl`` reads those from their file."""
+    return {p.name.split(".", 1)[0] for p in (folder / FOLDER).glob("*.none.json")}
 
 
 def newest_mtime(folder: Path) -> float:

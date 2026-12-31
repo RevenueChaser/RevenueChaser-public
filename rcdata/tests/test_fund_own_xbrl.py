@@ -474,4 +474,4 @@ def test_the_sec_is_asked_again_after_thirty_days(monkeypatch, http_mock):
     assert len(http_mock.calls(f"CIK{int(CIK):010d}")) == before          # 29 days after the last answer
     check = fx.run(companyfacts.NAME, "2026-11-04")
     assert len(http_mock.calls(f"CIK{int(CIK):010d}")) == before + 1
-    assert "1 asked again for a 20-F or 40-F the SEC lacks" in check["note"], check["note"]
+    assert "1 asked again for a report the SEC lacks" in check["note"], check["note"]

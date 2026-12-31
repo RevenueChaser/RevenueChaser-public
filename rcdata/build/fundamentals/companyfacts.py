@@ -34,8 +34,8 @@ refuses their type, so it can come back without a retype) and ``.../company.parq
 ``.../extract_version`` holding the ``sec_edgar.EXTRACT_VERSION`` they were typed under: a bump now retypes every
 company from its held raw at the next fetch, with no SEC request.
 
-A 20-F or 40-F the SEC's answer lacks is read from the report's own XBRL while a company is typed (#2174,
-``own_xbrl.py``); ``.../own_xbrl.json`` says which report, and a company with a new one is typed again with no request.
+A 20-F or 40-F the SEC's answer lacks, and a 10-Q or 10-K that no co-filer's answer holds either (#3364), is read
+from the report's own XBRL while a company is typed (#2174, ``own_xbrl.py``); ``.../own_xbrl.json`` says which report, and a company with a new one is typed again with no request.
 The SEC is asked for such a company again every ``ABSENT_DAYS``: the daily index names a filing for a week only.
 
 Staging: ``stg_sec_facts``, ``stg_sec_company``.
@@ -303,7 +303,7 @@ class CompanyFacts:
                          + (f" ({len(quarters)} on a 6-K)" if quarters else "")
                          + f", {min(len(new), NEW_PER_RUN)} new companies read"
                          + (f", {len(new) - NEW_PER_RUN} new left for the next run" if len(new) > NEW_PER_RUN else "")
-                         + (f", {len(again)} asked again for a 20-F or 40-F the SEC lacks" if again else "")
+                         + (f", {len(again)} asked again for a report the SEC lacks" if again else "")
                          + (f", {instances} XBRL files of reports the SEC lacks fetched" if instances else "")
                          + (f", {len(unread)} not served (asked again): {', '.join(unread[:5])}" if unread else "")
                          + (f", {len(untyped)} read earlier typed now" if untyped else ""))
@@ -436,7 +436,7 @@ class CompanyFacts:
         if rescaled:
             ctx.notes.append(f"{rescaled} share count(s) filed in the wrong unit put right")
         if own:
-            ctx.notes.append("20-F or 40-F the SEC lacks, read from the report itself: "
+            ctx.notes.append("reports the SEC lacks, read from the report itself: "
                              + "; ".join(f"{why} {len(c)} ({', '.join(c[:5])})" for why, c in sorted(own.items())))
         if failed:
             ctx.notes.append(f"{len(failed)} company(ies) not typed from their raw: " + ", ".join(failed[:5]))
