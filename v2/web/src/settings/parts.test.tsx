@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Automations } from './Automations';
 import { Control } from './Control';
 import { DatabaseMore } from './DatabaseMore';
+import { FetchExtras } from './FetchExtras';
 import { ServedFiles } from './ServedFiles';
 import { ReadsProvider } from './part';
 import { SettingsScreen } from './SettingsScreen';
@@ -225,15 +226,15 @@ it('gives each dataset its coverage, its open problems and its last runs', async
   render(<Control />);
   await waitFor(() => expect(part('settings-health').textContent).toContain('3 open problems in 1 files'));
   const line = part('dataset-health').textContent;
-  for (const words of ['97.0% · target 99%', 'Open problems 3', 'gap no bar for 2026-10-27 XYZW · since 28 Oct', '… 2 more in build_issues']) expect(line).toContain(words);
+  for (const words of ['97.0% · target 99%', 'Open problems 3', 'gap no bar for 27 Oct 2026 XYZW · since 28 Oct', '… 2 more in build_issues']) expect(line).toContain(words);
   expect(screen.getByRole('img', { name: 'coverage 97 percent', hidden: true })).toBeTruthy();
-  expect(row(part('settings-health'), 'alpaca/bars-0')).toEqual(['alpaca/bars', '2026-10-29', 'loaded', '2026-10-28', '+5,600 / −2', '12', '—']);
+  expect(row(part('settings-health'), 'alpaca/bars-0')).toEqual(['alpaca/bars', '29 Oct 2026', 'loaded', '28 Oct 2026', '+5,600 / −2', '12', '—']);
 });
 
 it('lists the scheduled tasks with their state, their times and their log, and no press', async () => {
   render(<Automations />);
   await waitFor(() => expect(part('automation')).not.toBeNull());
-  expect(part('automation').querySelector('summary')?.textContent).toBe('Swing Fetch (nightly) RC-Fetch-Swing daily 12:31 (local)Enabledlast resultoknext run 2026-12-24 12:31');
+  expect(part('automation').querySelector('summary')?.textContent).toBe('Swing Fetch (nightly) RC-Fetch-Swing daily 12:31 (local)Enabledlast resultoknext run 24 Dec 2026 12:31');
   for (const words of ['the server timer rc-fetch-swing.timer; switch it on the Grafana Jobs board', 'missed runs 0 · last success 21 h ago', '=== start\ndone', 'swing_scores']) expect(part('automation').textContent).toContain(words);
   expect(part('settings-automations').querySelector('button')).toBeNull();
 });
@@ -331,4 +332,21 @@ it('reads again while the dashboard builds a newer model, and names a rebuild th
   await openData();
   expect(part('settings-read').textContent).toContain('The last rebuild failed: OSError: locked');
   expect(part('settings-stale')).not.toBeNull();
+});
+
+it('writes every day of the universe box as day and month, with the year in another year', async () => {
+  vi.setSystemTime(Date.parse('2026-12-28T12:00:00Z'));
+  answers['settings/fetch-extras'] = [200, {
+    ok: true, read_at: null, today: '2026-12-28', fill_enabled: false, fill_off_why: 'off', files: [], calendars: {}, my_universe: null,
+    universe: { sets: [], include: [], size: 5600, total: 9000, as_of: '2026-12-24', filled: 5500, filled_session: '2026-12-23', tickers: {} },
+    spine: { cadence: 'daily', checked_on: '2026-12-27' }, identity: { as_of: '2025-12-31', steps: [] },
+  }];
+  render(<FetchExtras />);
+  await waitFor(() => expect(part('fx-universe')).not.toBeNull());
+  const text = part('settings-fetch-extras').textContent;
+  expect(text).toContain('tickers on the spine of 24 Dec.');
+  expect(text).toContain('on the newest session, 23 Dec.');
+  expect(text).toContain('last check 27 Dec');
+  expect(text).toContain('Spine as of 31 Dec 2025.');
+  expect(text).not.toMatch(/20\d\d-\d\d-\d\d/);
 });

@@ -70,10 +70,10 @@ describe('the frame', () => {
     const head = container.querySelector('[data-rc="co-head"]')?.textContent ?? '';
     for (const part of ['Prices through Tuesday, December 22, 2026 EOD', 'Scanned universe 7,000 · all market caps', 'stocks 5,100', 'clustered 14', 'Groups, not pairs · 12 common moves above noise'])
       expect(head).toContain(part);
-    expect(notices(container)).toContain('verdicts are from the Fetch on prices through 2026-12-19');
+    expect(notices(container)).toContain('verdicts are from the Fetch on prices through 19 Dec 2026');
     const fold = container.querySelector('[data-rc="co-about"]') as HTMLDetailsElement;
     expect(fold.open).toBe(false);
-    press('why 14?');
+    press('Why 14?');
     expect(fold.open).toBe(true);
     expect([...fold.querySelectorAll('section')].map((s) => s.dataset.rc)).toEqual(['source', 'dates', 'horizon', 'funnel', 'group'].map((k) => `co-about-${k}`));
     expect([...fold.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
@@ -106,9 +106,9 @@ describe('the frame', () => {
       expect(container.querySelector('[role="table"]')).toBeNull();
       unmount();
     };
-    await say(answer({}, 404), 'No clusters yet. Press REFRESH to cluster the stored prices.');
+    await say(answer({}, 404), 'No clusters yet. Press Refresh to cluster the stored prices.');
     await say(answer(envelope(RUNS.empty)), 'No clusters yet. The prices build fills the daily prices after each close; the next Fetch clusters them.');
-    await say(answer(envelope({ ...RESIDUAL, head: undefined })), 'The stored run is older than this screen. Press REFRESH to build it again.');
+    await say(answer(envelope({ ...RESIDUAL, head: undefined })), 'The stored run is older than this screen. Press Refresh to build it again.');
     await say(answer({}, 502), 'Could not load the groups (HTTP 502). Reload the page.');
   });
 

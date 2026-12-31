@@ -7,9 +7,10 @@ no list of its own. A company is keyed by the CIK its ticker files under (``fund
 answers to is not asked.
 
 **The input** is the company's newest stored call and, when it is stored, the same quarter's earnings release: the
-served ``release`` row (the newest 8-K item 2.02 EX-99.1) is paired only when Alpha Vantage's fiscal calendar names
-the call's quarter as the newest reported one and the release was filed from the day before that report to
-:data:`RELEASE_DAYS` after it. Anything else is read from the call alone and says so (``Release: none``).
+served ``release`` row (the newest 8-K item 2.02 EX-99.1) is paired only when the call is of the newest quarter of
+Alpha Vantage's fiscal calendar (``rcdata/call_quarter.py``: a transcript can carry the company's own name for it) and
+the release was filed from the day before that report to ``call_quarter.RELEASE_DAYS`` after it. Anything else is read
+from the call alone and says so (``Release: none``).
 
 **Two context lists ride on the message, outside the staleness hash** (``Input.hash_text``, prompt
 ``earnings.call-2``): the promises of the company's previous read (its newest stored answer when that is a call of
@@ -34,11 +35,10 @@ DeepSeek run is capped at :data:`MAX_CALLS` a run, on top of the day cap.
 from __future__ import annotations
 
 import logging
-import re
 from datetime import date, datetime, timedelta, timezone
 
 from ....core.identity.sources import norm_ticker
-from ... import call_read, read
+from ... import call_quarter, call_read, read
 from .. import base
 from ..fundamentals import common, transcripts
 from .questions import Input, Question, register, writer_for
@@ -48,8 +48,6 @@ logger = logging.getLogger(__name__)
 ID = "earnings.call"
 OWNER = "module_news"
 MAX_CALLS = 200
-#: The release of a report is filed with it; a few filers are late by days.
-RELEASE_DAYS = 10
 TRANSCRIPTS = "alphavantage/earnings_transcripts"
 OFFICER_DAYS_BEFORE, OFFICER_DAYS_AFTER = 120, 30
 OFFICER_ITEM = "5.02"
@@ -115,28 +113,18 @@ def ask_order(ciks: list[str]) -> list[str]:
     return sorted(ciks, key=lambda c: (c not in watched, coming.get(c, date.max)))
 
 
-def pair_release(quarter: str, calendar: dict | None, release: dict | None) -> dict | None:
-    """``release`` when it is the call's own quarter's (see the module text), else None."""
-    if not release or not calendar or not str(release.get("text") or "").strip():
+def pair_release(quarter: str | None, calendar: dict | None, release: dict | None) -> dict | None:
+    """``release`` when it is of the call's own quarter, ``quarter`` in the calendar's label, else None (see the module text)."""
+    if str((calendar or {}).get("latest_label") or "").strip().upper() != str(quarter or "").strip().upper():
         return None
-    if str(calendar.get("latest_label") or "").strip().upper() != str(quarter or "").strip().upper():
-        return None
-    report, filed = _day(calendar.get("latest_report_date")), _day(release.get("filing_date"))
-    if report is None or filed is None:
-        return None
-    return release if report - timedelta(days=1) <= filed <= report + timedelta(days=RELEASE_DAYS) else None
-
-
-def _quarter_number(label: str) -> int | None:
-    m = re.fullmatch(r"(\d{4})Q([1-4])", label)
-    return int(m[1]) * 4 + int(m[2]) if m else None
+    return call_quarter.newest_release(calendar, release)
 
 
 def previous_promises(quarter: str, stored: dict | None) -> list[dict]:
     """The promises of ``stored`` (the company's newest ``earnings.call`` row) when it read a call one to
     :data:`PROMISE_QUARTERS` quarters before ``quarter``, else []."""
-    now = _quarter_number(quarter)
-    then = _quarter_number(str((stored or {}).get("accession") or "").split("+")[0].rpartition(":")[2])
+    now = call_quarter.number(quarter)
+    then = call_quarter.number(str((stored or {}).get("accession") or "").split("+")[0].rpartition(":")[2])
     if now is None or then is None or not 1 <= now - then <= PROMISE_QUARTERS:
         return []
     answer = stored.get("answer") if isinstance(stored.get("answer"), dict) else {}
@@ -155,7 +143,7 @@ def officer_filings(rows: list[dict], report: date | None) -> list[dict]:
 def _input(ticker: str, turns: list[dict], calendar: dict | None, release: dict | None,
            previous: list[dict] | None = None, filings: list[dict] | None = None) -> Input | str:
     quarter = str(turns[0].get("quarter") or "").strip().upper()
-    paired = pair_release(quarter, calendar, release)
+    paired = pair_release(call_quarter.calendar_label(quarter, calendar, turns, release), calendar, release)
     message = call_read.build_user(ticker, quarter, turns, paired, previous, filings)
     if len(message) > call_read.MAX_CHARS:
         return TOO_LONG
@@ -165,6 +153,18 @@ def _input(ticker: str, turns: list[dict], calendar: dict | None, release: dict 
                  hash_text=call_read.build_user(ticker, quarter, turns, paired),
                  kind="call+release" if paired else "call", form="transcript",
                  report_date=_day((calendar or {}).get("latest_report_date")) if paired else None)
+
+
+def same_context(answer: dict, message: str) -> bool:
+    """Whether the lines the hash leaves out are the ones ``answer`` was checked against.
+
+    Once a call is read it is the company's newest answer, so its message built again lists no previous promises: an
+    answer that marked any is left alone. An officer change carries the 8-K lines its message had (``item_502``).
+    """
+    if answer.get("promise_status") or any(d.get("field") == "promise_status" for d in answer.get("dropped") or []):
+        return False
+    filings = [text for _sid, (kind, text) in sorted(call_read.sources(message).items()) if kind == "filing"]
+    return all((m.get("item_502") or []) == filings for m in answer.get("management_change") or [])
 
 
 def _first(rows: list[dict], column: str, key) -> dict[str, dict]:
@@ -207,8 +207,8 @@ def inputs(ciks: list[str]) -> tuple[dict[str, Input], dict[str, str]]:
                 continue
             turns, calendar = turns_of[ticker], calendars.get(ticker)
             quarter = str(turns[0].get("quarter") or "").strip().upper()
-            report = _day((calendar or {}).get("latest_report_date")) \
-                if str((calendar or {}).get("latest_label") or "").upper() == quarter else None
+            newest = call_quarter.calendar_label(quarter, calendar, turns, releases.get(cik)) == (calendar or {}).get("latest_label")
+            report = _day((calendar or {}).get("latest_report_date")) if newest else None
             got = _input(ticker, turns, calendar, releases.get(cik), previous_promises(quarter, answers.get(cik)),
                          officer_filings(filings_of.get(cik, []), report))
             if isinstance(got, str):
@@ -221,9 +221,10 @@ def inputs(ciks: list[str]) -> tuple[dict[str, Input], dict[str, str]]:
 EARNINGS_CALL = Question(
     id=ID, owner=OWNER, system=call_read.system_prompt(), prompt_version=call_read.PROMPT_VERSION, scope=scope,
     inputs=inputs, parse=call_read.parse, check=call_read.check, provider=writer_for(ID)[0], model=writer_for(ID)[1],
-    max_calls=MAX_CALLS if writer_for(ID)[0] == "deepseek" else None, chunk_chars=call_read.MAX_CHARS,
+    max_calls=MAX_CALLS if writer_for(ID)[0] == "deepseek" else None,
+    backup_calls=MAX_CALLS, chunk_chars=call_read.MAX_CHARS,
     # #2364: at 6,000 three of five calls were cut on 22 Dec 2026; finished at more room, the longest took 7,614.
-    max_tokens=8_000, order=ask_order, stamp_reading=True)
+    max_tokens=8_000, order=ask_order, stamp_reading=True, recheck_ok=True, same_context=same_context)
 
 
 def register_all() -> None:

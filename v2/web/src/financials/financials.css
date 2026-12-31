@@ -3,7 +3,7 @@
 .rc-fin { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); --touch: 28px; }
 .rc-fin :is(p, ul) { margin: 0; padding: 0; }
 .rc-fin h2 { margin: 0; color: var(--bright); font-size: var(--fs-md); font-weight: 600; }
-.rc-fin h3 { margin: 0 0 var(--sp-2); color: var(--fg); font-size: var(--fs-sm); font-weight: 600; }
+.rc-fin h3 { margin: 0 0 var(--sp-2); color: var(--bright); font-size: var(--fs-base); font-weight: 600; }
 .rc-fin-sub { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
 .rc-fin-sub b { color: var(--bright); font-size: var(--fs-md); }
 .rc-fin-quiet { color: var(--muted); font-size: var(--fs-xs); }
@@ -38,11 +38,12 @@
 .rc-fin-signals [data-tone='neg'] { color: var(--neg); }
 
 .rc-fin-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.rc-fin-table caption { padding-bottom: var(--sp-1); color: var(--muted); font-size: var(--fs-xs); text-align: left; }
+.rc-fin-table caption { padding-bottom: var(--sp-2); color: var(--bright); font-size: var(--fs-base); font-weight: 600; text-align: left; }
 .rc-fin-table :is(th, td) { height: 28px; padding: 0 var(--sp-1); border-bottom: 1px solid var(--grid); color: var(--fg); font-weight: 400; text-align: right; white-space: nowrap; }
 .rc-fin-table thead th, .rc-fin-table small { color: var(--muted); }
 .rc-fin-table :is(th, td):first-child { text-align: left; }
 .rc-fin-table [data-base] { outline: 2px solid var(--accent); outline-offset: -2px; font-weight: 600; }
+.rc-fin .rc-table-caption { color: var(--bright); font-size: var(--fs-base); font-weight: 600; }
 .rc-fin-peer { display: inline-flex; align-items: center; gap: var(--sp-2); }
 
 .rc-fin-help { color: var(--muted); font-size: var(--fs-sm); }

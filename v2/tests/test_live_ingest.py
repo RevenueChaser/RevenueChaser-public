@@ -378,8 +378,13 @@ def chart(r, *syms, **kw):
 
 
 def bars(c, p, sym):
-    raw = c.get(f"{p}:bars:{sym}")
-    return raw and json.loads(raw)
+    """The chart as one document: the settled bars with the newest one behind them."""
+    got = c.hgetall(f"{p}:chart:{sym}")
+    if not got:
+        return None
+    held, newest = json.loads(got["held"]), json.loads(got["newest"])
+    return {**{k: held[k] + newest[i:i + 1] for i, k in enumerate("tohlcv")}, "ts": float(got["ts"]),
+            **({"error": got["error"]} if got["error"] else {})}
 
 
 def test_an_opened_ticker_gets_its_bars_and_an_update_replaces_the_forming_one(r):
@@ -393,7 +398,7 @@ def test_an_opened_ticker_gets_its_bars_and_an_update_replaces_the_forming_one(r
     ing.step(T0 + 2)
     assert bars(c, p, "A") == {"t": [60, 120], "o": [1.0, 1.5], "h": [2.0, 1.9], "l": [0.5, 1.4], "c": [1.5, 1.8],
                                "v": [10.0, 9.0], "ts": T0 + 2}
-    assert 0 < c.ttl(f"{p}:bars:A") <= ingest.QUOTE_TTL_S
+    assert 0 < c.ttl(f"{p}:chart:A") <= ingest.QUOTE_TTL_S
     opened.clear()
     for t in range(3, ingest.RELEASE_S):                                  # a stream's reconnect is not a close
         ing.step(T0 + t)
@@ -401,6 +406,29 @@ def test_an_opened_ticker_gets_its_bars_and_an_update_replaces_the_forming_one(r
     for t in range(ingest.RELEASE_S, ingest.RELEASE_S + 2 * ingest.SYMBOLS_EVERY_S + 1):
         ing.step(T0 + t)
     assert src.charts == set() and src.subscribed == {"A"} and bars(c, p, "A") is None
+
+
+def test_the_settled_bars_are_written_with_a_new_minute_and_not_with_each_move(r):
+    """Ten days are 0.2 MB; every second only the newest bar changes."""
+    src, ing, c, p, _ = chart(r, "A")
+    want(c, p, T0, "A")
+    ing.step(T0)
+    written = []
+
+    def push(t, *rows):
+        c.hset(f"{p}:chart:A", "at", "untouched")
+        src.push(("bars", "A", list(rows)))
+        ing.step(T0 + t)
+        written.append(c.hget(f"{p}:chart:A", "at") != "untouched")
+        return bars(c, p, "A")
+
+    push(1, (60, 1.0, 2.0, 0.5, 1.5, 10.0), (120, 1.5, 1.6, 1.4, 1.5, 5.0))
+    assert push(2, (120, 1.5, 1.9, 1.4, 1.8, 9.0))["c"] == [1.5, 1.8]
+    assert push(3, (180, 1.8, 1.8, 1.8, 1.8, 1.0))["c"] == [1.5, 1.8, 1.8]
+    assert push(4, (120, 1.5, 1.9, 1.4, 1.7, 9.5))["c"] == [1.5, 1.7, 1.8]          # a late word on the bar before
+    assert push(5, (180, 1.8, 2.0, 1.8, 2.0, 2.0))["c"] == [1.5, 1.7, 2.0]
+    assert push(6, (180, 1.8, 2.1, 1.8, 2.1, 2.0), (240, 2.1, 2.1, 2.1, 2.1, 1.0))["c"] == [1.5, 1.7, 2.1, 2.1]
+    assert written == [True, False, True, True, False, True]
 
 
 def test_a_refused_chart_says_why_and_leaves_the_quote_alone(r):

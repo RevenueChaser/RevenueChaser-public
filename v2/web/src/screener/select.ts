@@ -10,11 +10,13 @@ import { isMissing, MISSING } from '../format/format';
 import type { FilterRow } from './filters';
 import type { DataKit, Payload, WideColumn } from './kit';
 
-/** v1 `usd`: `$` and `B` with two decimals, `M` / `K` with one, whole dollars below; no `T`. `symbol` is another
+/** v1 `usd`: `$` and `B` with two decimals, `M` / `K` with one, whole dollars below. A trillion
+ * is `$4.43T`, not v1's `$4430.00B`. `symbol` is another
  * currency's (the Countries table's `money`). */
 export function usd(v: number, symbol = '$'): string {
   const a = Math.abs(v);
   const s = `${v < 0 ? '-' : ''}${symbol}`;
+  if (a >= 1e12) return `${s}${(a / 1e12).toFixed(2)}T`;
   if (a >= 1e9) return `${s}${(a / 1e9).toFixed(2)}B`;
   if (a >= 1e6) return `${s}${(a / 1e6).toFixed(1)}M`;
   if (a >= 1e3) return `${s}${(a / 1e3).toFixed(1)}K`;
@@ -65,9 +67,9 @@ export function columnsAt(columns: ColumnSpec[], wide: boolean, extra: readonly 
   return columns.flatMap((c) => [c, ...added.filter((x) => home(x) === c.key).map(({ after: _after, ...column }) => column)]);
 }
 
-/** The table's columns, with the second lines the rows carry. */
-export function columnsFor(body: TableBody, detail: DataKit['detail']): ColumnSpec[] {
-  return body.columns.map((c) => (c.detailKey === undefined && detail[c.key] ? { ...c, detailKey: detail[c.key] } : c));
+/** The table's columns, with the second lines the rows carry and the board's full headings. */
+export function columnsFor(body: TableBody, { detail, names = {} }: Pick<DataKit, 'detail' | 'names'>): ColumnSpec[] {
+  return body.columns.map((c) => ({ ...c, label: names[c.key] ?? c.label, ...(c.detailKey === undefined && detail[c.key] ? { detailKey: detail[c.key] } : {}) }));
 }
 
 export function value(v: unknown): Value {
@@ -169,7 +171,7 @@ export function selectScreener(envelope: { layout?: Layout | null; data?: unknow
   const pools: ScreenerView['pools'] = {};
   const panels = layout.panels.map((panel) => {
     if (panel.body.kind !== 'table') return panel;
-    const body = { ...panel.body, columns: columnsFor(panel.body, kit.detail) };
+    const body = { ...panel.body, columns: columnsFor(panel.body, kit) };
     const rows = rowsFor(body, data, nowMs, kit);
     facts[panel.id] = factsFor(panel.body, data, kit.factOf);
     const poolKey = kit.pools[body.rowsFrom ?? ''];

@@ -8,6 +8,7 @@ import com.revenuechaser.v2.repo.LLM_RESET_PATH
 import com.revenuechaser.v2.repo.LLM_SAVE_PATH
 import com.revenuechaser.v2.repo.Level
 import com.revenuechaser.v2.repo.LlmAnswer
+import com.revenuechaser.v2.repo.NO_BACKUP
 import com.revenuechaser.v2.repo.Pick
 import com.revenuechaser.v2.repo.SLIDER_START
 import com.revenuechaser.v2.repo.SETTINGS_PRESSES
@@ -21,17 +22,27 @@ import com.revenuechaser.v2.repo.changesFor
 import com.revenuechaser.v2.repo.countRange
 import com.revenuechaser.v2.repo.dayState
 import com.revenuechaser.v2.repo.llmSaveBody
+import com.revenuechaser.v2.repo.pickProvider
+import com.revenuechaser.v2.repo.pickBackup
+import com.revenuechaser.v2.repo.backupChoices
 import com.revenuechaser.v2.repo.parseFetchExtras
 import com.revenuechaser.v2.repo.parseJobs
 import com.revenuechaser.v2.repo.parseLlmAnswerText
 import com.revenuechaser.v2.repo.parseLlmWriters
 import com.revenuechaser.v2.repo.parseLogs
 import com.revenuechaser.v2.repo.parseQueue
+import com.revenuechaser.v2.repo.parseSourceTest
 import com.revenuechaser.v2.repo.picksOf
 import com.revenuechaser.v2.repo.queueState
 import com.revenuechaser.v2.repo.saveState
+import com.revenuechaser.v2.repo.shareWords
+import com.revenuechaser.v2.repo.shortDay
+import com.revenuechaser.v2.repo.whenWords
 import com.revenuechaser.v2.ui.settings.PART_PRESSES
 import com.revenuechaser.v2.ui.settings.PicksSaver
+import com.revenuechaser.v2.ui.settings.jsonText
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -99,6 +110,20 @@ class SettingsDataTest {
         assertNull(parseQueue("""{"oops":1}""".toByteArray()))
     }
 
+    /** #3217: one reason for 287 keys is one line. */
+    @Test fun aQueueNoteSaysAnEqualLineOnce() {
+        fun note(text: String) = parseQueue("""{"active":[],"finished":[{"id":"1","dataset":"d","status":"skipped","note":"$text"}]}""".toByteArray())!!.finished[0].note
+        val keys = (2..288).joinToString("; ") { "key-$it: its proxy http://127.0.0.1:${8000 + it} is down" }
+        assertEquals(
+            "nothing new; key-2: its proxy http://127.0.0.1:8002 is down (and 286 more like it); 4 keys resting",
+            note("nothing new; $keys; 4 keys resting"),
+        )
+        assertEquals("brought 3 bars; one name failed", note("brought 3 bars; one name failed"))
+        // Days and counts are what such a note says, so they stay.
+        val facts = "2026-12-21: no form 4 although EDGAR was open; 2026-12-22: no form 4 although EDGAR was open; T 2019: 2516 rows; T 2020: 0 rows"
+        assertEquals(facts, note(facts))
+    }
+
     @Test fun logsParseTail() {
         val json = """
             {"src":"server","run":"current","file":"logs/server.log","exists":true,"size":1832,
@@ -148,6 +173,30 @@ class SettingsDataTest {
 
         assertNull(parseLlmWriters("""{"ok":false,"error":"no"}""".toByteArray()))
         assertNull(parseLlmWriters("""{"ok":true}""".toByteArray()))
+    }
+
+    /** avo, 28 Dec 2026: a second model a job may use while its main one is busy or fails. */
+    @Test fun aBackupIsPickedSentAloneAndDroppedWhenTheMainWriterMovesOntoIt() {
+        fun writer(id: String) = """{"provider":"$id","label":"$id","models":["$id-1","$id-2"],"paid":false,"available":true,"missing":null,"selectable":true}"""
+        val json = """
+            {"ok":true,"paid":[],"jobs":[
+              {"job":"news","label":"News","where":"module_news","provider":"evren","model":"evren-1","paid":false,
+               "writer_key":"NEWS_WRITER","model_key":"NEWS_MODEL","writers":[${writer("evren")},${writer("deepseek")}],
+               "backup_provider":"none","backup_model":"none","backup_writers":["evren","deepseek"],
+               "backup_writer_key":"NEWS_BACKUP_WRITER","backup_model_key":"NEWS_BACKUP_MODEL","no_backup":""}
+            ]}
+        """.trimIndent().toByteArray()
+        val jobs = parseLlmWriters(json)!!.jobs
+        val job = jobs.single()
+        val now = picksOf(jobs)["news"]!!
+        assertEquals(Pick("evren", "evren-1"), now)
+        assertEquals(listOf("deepseek"), backupChoices(job, now).map { it.provider })
+
+        val picked = pickBackup(job, "deepseek", now)
+        assertEquals(Pick("evren", "evren-1", "deepseek", "deepseek-1"), picked)
+        assertEquals(mapOf("NEWS_BACKUP_WRITER" to "deepseek", "NEWS_BACKUP_MODEL" to "deepseek-1"), changesFor(jobs, mapOf("news" to picked)))
+        assertEquals(now, pickBackup(job, NO_BACKUP, picked))
+        assertEquals(Pick("deepseek", "deepseek-1"), pickProvider(job, "deepseek", picked))
     }
 
     @Test fun llmAnswerConfirmAndRefusal() {
@@ -219,7 +268,7 @@ class SettingsDataTest {
 
     @Test
     fun `unsaved LLM picks survive a rotation`() {
-        val picks = mapOf("news" to Pick("grok", "grok-4.7"), "vc" to Pick("deepseek", "v4-flash"))
+        val picks = mapOf("news" to Pick("grok", "grok-4.7"), "vc" to Pick("deepseek", "v4-flash", "evren", "evren-1"))
         val saved = with(PicksSaver) { SaverScope { true }.save(picks) }!!
         assertEquals(picks, PicksSaver.restore(saved))
         assertNull(with(PicksSaver) { SaverScope { true }.save(null) })
@@ -289,5 +338,42 @@ class SettingsDataTest {
         assertEquals("An answer without the two is read as before", listOf("filled", "partly", "missing", "nosess"), states(calendar("")))
         val n = countRange(c, "2026-12-10", "2026-12-02", "2026-12-05", on, 130)
         assertEquals(listOf(2, 0, 0, 2), listOf(n.filled, n.partly, n.missing, n.offered))
+    }
+
+    /** #3157: a bare day reads like every other date; a time keeps its Amsterdam clock. */
+    @Test fun aBareDayIsWrittenAsADayAndMonth() {
+        val now = java.time.Instant.parse("2026-12-28T12:00:00Z").toEpochMilli()
+        assertEquals("24 Dec", whenWords("2026-12-24", now))
+        assertEquals("31 Dec 2025", whenWords("2025-12-31", now))
+        assertEquals("24 Dec, 10:00", whenWords("2026-12-24T09:00:00+00:00", now))
+        assertEquals("not a date", whenWords("not a date", now))
+        assertNull(whenWords("", now))
+    }
+
+    /** #3208: the Identity card prints its day like the rest of the screen; other values stay as they come. */
+    @Test fun aDayInTheIdentityCardReadsLikeEveryOtherDate() {
+        assertEquals("31 Dec 2020", jsonText(JsonPrimitive("2020-12-31")))
+        assertEquals(listOf("spine/security", "5600", "", "—"), listOf(JsonPrimitive("spine/security"), JsonPrimitive(5600), JsonPrimitive(""), JsonNull).map(::jsonText))
+    }
+
+    /** #3290: a kind never tested keeps its sources, and only a full match is said as 100%. */
+    @Test fun sourceTestParses() {
+        val kinds = parseSourceTest("""{"ok":true,"ran":null,"kinds":[
+            {"key":"eps_estimates","name":"EPS estimates","rule":"within 1 cent","unit":"same quarters","state":"agree","share":98.82,
+             "compared":2974,"tested":"2026-12-28","why":null,"says":["one feed"],"candidates":["Nasdaq"],"sources":[
+              {"name":"Alpha Vantage","role":"first","rhythm":"Mon, Thu, Sun","note":null,"has":4000,"of":5185,"share":null,"reference":true,"closest":false}]},
+            {"key":"option_chain","name":"Option chain","rule":"same open interest","unit":"contracts","state":"not tested","share":null,
+             "compared":null,"tested":null,"why":"never run","candidates":[],"sources":[]}]}""".toByteArray())!!
+        assertEquals(98.82, kinds[0].share!!, 0.0)
+        assertEquals("Mon, Thu, Sun", kinds[0].sources.single().rhythm)
+        assertTrue(kinds[0].sources.single().reference)
+        assertEquals(listOf("one feed"), kinds[0].says)
+        assertNull(kinds[1].share)
+        assertEquals("never run", kinds[1].why)
+        assertNull(parseSourceTest("""{"ok":false,"error":"OSError"}""".toByteArray()))
+        assertEquals("98.8%", shareWords(98.82))
+        assertEquals("99.9%", shareWords(99.96))
+        assertEquals("100%", shareWords(100.0))
+        assertEquals("28 Dec", shortDay("2026-12-28"))
     }
 }

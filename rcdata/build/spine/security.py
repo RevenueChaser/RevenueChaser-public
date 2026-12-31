@@ -198,6 +198,11 @@ ISSUE_KINDS = {
                                  "all today: held on their live numbers, not dropped (key: etf)"),
     "my_universe_etf_dead": ("the ETFs whose AUM is N-CEN's only and that no price source has a bar of in "
                              "my_universe.DEAD_DAYS days: no members (avo, 2 Dec 2026) (key: etf)"),
+    "my_universe_stock_unpriced": ("the stocks that first entered my_universe.DEAD_DAYS days ago or more and have no "
+                                   "trade in the newest my_universe.UNTRADED_SESSIONS sessions, or in the newest "
+                                   "my_universe.DELISTED_SESSIONS with a recent Form 25: no members until they trade again "
+                                   "(key: stock); more than my_universe.MAX_UNPRICED leaving at once: a price file is "
+                                   "short and none of them leaves (key: short_file)"),
     "my_universe_manual_unknown": ("a line of the manual universe file naming a ticker the spine does not hold "
                                    "(key: the ticker)"),
     "my_universe_both_kinds": ("a ticker the stock rule and the ETF rule both claim; kept as the stock "
@@ -361,21 +366,28 @@ def sec_sic_by_cik(con: duckdb.DuckDBPyConnection) -> dict[str, str]:
     return _sec_header_column(con, "sic")
 
 
-def shell_closed(con: duckdb.DuckDBPyConnection, cik, code: int) -> bool:
-    """The company's stored filing list holds an 8-K item 5.06 ("change in shell company status"): no longer a shell.
-    With no stored list, 6770 ("blank checks") is a shell and 9995 is not taken for one: Compustat also files a company
-    that left its shell status there (AASE, 5.06 on 4 Jun 2025), and a new listing's list is read within a day. A list
-    that cannot be read is no stored list."""
+def shell_closed(con: duckdb.DuckDBPyConnection, cik) -> bool | None:
+    """Whether the company's stored filing list holds an 8-K item 5.06 ("change in shell company status"): no longer a
+    shell. None, not known, with no stored list or one that cannot be read."""
     path = base.parquet_root().joinpath(*SEC_FILINGS.split("/")) / f"cik={norm_cik(cik)}" / "filings.parquet"
     if not path.exists():
-        return code != 6770
+        return None
     try:
         return con.execute(
             f"SELECT count(*) FROM read_parquet({base.sql_path(path)}) WHERE form LIKE '8-K%' AND item = '5.06'"
             ).fetchone()[0] > 0
     except duckdb.Error as exc:                 # one broken list is "no stored list", never a failed spine build (#2791)
         logger.warning("filing list of CIK %s unread: %s", norm_cik(cik), exc)
-        return code != 6770
+        return None
+
+
+def _live_former_shells() -> set[str]:
+    """The CIKs the live ``security`` table types a common stock under Compustat's 9995, out of the shell sector: the
+    answer for a company whose filing list is not known today. A merged one (AASE, 5.06 on 4 Jun 2025) stays in Tier A
+    when its list goes missing, and a new blank check is no member until its list is read (#3009: FBLL and FFM entered
+    ``my_universe``). Common in the shell sector is what the rule before #3108 made of a shell with no list."""
+    return {norm_cik(r["cik"]) for r in stage.live_rows("security", ["cik", "security_type", "sic", "sector"]) or []
+            if r["security_type"] == "common" and r["sic"] == "9995" and r["sector"] != SHELL_SPAC}
 
 
 def sec_country_by_cik(con: duckdb.DuckDBPyConnection) -> dict[str, str]:
@@ -401,10 +413,12 @@ def bridge_country(loc, sec_country=None) -> tuple[str | None, str | None]:
     return None, None
 
 
-def bridge_sector(ticker: str, gics: dict | None, sic, manual: dict[str, dict], sec_sic=None) -> tuple:
+def bridge_sector(ticker: str, gics: dict | None, sic, manual: dict[str, dict], sec_sic=None,
+                  shell_closed: bool = False) -> tuple:
     """``(sector, industry, gics_source, gsector, ggroup)``: the manual file, then Compustat's GICS, then Compustat's
     SIC, then the SEC's SIC (``sec_sic``, a sector code only: a shell code of the SEC's decides nothing), else
-    Unclassified. The codes are the ones the names came from (NULL for ``Shell/SPAC`` and ``Unclassified``)."""
+    Unclassified. Compustat's shell code says nothing about a company known to be no shell any more (``shell_closed``,
+    #3080). The codes are the ones the names came from (NULL for ``Shell/SPAC`` and ``Unclassified``)."""
     def coded(gsector, ggroup, source):
         return (*sector_names(gsector, ggroup), source, gsector, ggroup)
     m = manual.get(ticker)
@@ -413,7 +427,7 @@ def bridge_sector(ticker: str, gics: dict | None, sic, manual: dict[str, dict], 
     if gics:
         return coded(gics.get("gsector"), gics.get("ggroup"), CO_HGIC.name)
     code = tier_rule.sic_code(sic)
-    if code in SHELL_SICS:
+    if code in SHELL_SICS and not shell_closed:
         return SHELL_SPAC, SHELL_SPAC, SIC_SOURCE, None, None
     if code in SIC_GICS:
         return coded(*SIC_GICS[code], SIC_SOURCE)
@@ -785,6 +799,12 @@ class SpineSecurity:
                 s["exchg"] = exchg              # the name file's is of before the rename (RITR: still OTC)
             if moved:
                 s["tic"] = new
+        # The same under a ticker the SEC file does not list (#3320: BRAG trades as BRGGF): the row keeps its link and its
+        # ticker, and takes the day's code.
+        for (gk, ii), new in etf.over_the_counter(ctx.as_of).items():
+            s, listed = line_of.get((gk, ii)), sec_tickers_of_cik.get(cik_of_gvkey.get(gk), ())
+            if s and new not in listed and compustat_ticker(s.get("tic")) in listed:
+                s["exchg"] = tier_rule.COMPUSTAT_OTC[0]
         figi = {r["cusip"]: r for r in _rows(con, "SELECT * FROM stg_figi")}
         # The ticker lane: the answer for a name with no CUSIP, so no ``ID_CUSIP`` job could ever answer for it
         # (``openfigi_map``, the our-universe plan of 2026-11-04 item 1).
@@ -817,6 +837,7 @@ class SpineSecurity:
         manual = gics_manual()
         sec_sic = sec_sic_by_cik(con)
         sec_country = sec_country_by_cik(con)
+        former_shells = _live_former_shells()
         rows, linked = [], {}
         sec_names = {r["ticker"]: r.get("name") for r in sec}
         sec_ciks = {norm_cik(r["cik"]) for r in sec}
@@ -868,14 +889,18 @@ class SpineSecurity:
             current = [g for g in hgic.get((sec_row or {}).get("gvkey"), []) if g.get("indthru") is None]
             g = current[-1] if current else None
             sic = sic_of_gvkey.get((sec_row or {}).get("gvkey"))
+            code = tier_rule.sic_code(sic)
+            closed = shell_closed(con, r["cik"]) if code in SHELL_SICS else False
+            if closed is None:                       # not known today: what the live file says, for type and sector alike
+                closed = code == 9995 and norm_cik(r["cik"]) in former_shells
             typ, typ_src = tier_rule.security_type(r["ticker"], r["name"], f_ok, (sec_row or {}).get("tpci"),
                                                     exchange=r["exchange"], sic=sic,
                                                     gsector=(g or {}).get("gsector"),
-                                                    shell_closed=((code := tier_rule.sic_code(sic)) in SHELL_SICS
-                                                                  and shell_closed(con, r["cik"], code)))
+                                                    shell_closed=closed)
             # The SEC's SIC goes to the sector only; ``security_type`` above and ``sic`` below keep Compustat's.
             its_sec_sic = None if typ in ISSUER_IS_NOT_THE_PRODUCT else sec_sic.get(norm_cik(r["cik"]))
-            sector, industry, gics_src, gsector, ggroup = bridge_sector(r["ticker"], g, sic, manual, its_sec_sic)
+            sector, industry, gics_src, gsector, ggroup = bridge_sector(r["ticker"], g, sic, manual, its_sec_sic,
+                                                                         shell_closed=closed)
             # The country of the business, Compustat's first (``bridge_country``); the SEC address is the fallback.
             country, country_src = bridge_country(loc_of_gvkey.get((sec_row or {}).get("gvkey")),
                                                   sec_country.get(norm_cik(r["cik"])))

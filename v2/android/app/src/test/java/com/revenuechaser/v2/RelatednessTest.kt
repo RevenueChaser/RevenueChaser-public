@@ -97,7 +97,7 @@ class RelatednessTest {
         val (beyond, days) = moves.partition { it.first.startsWith("beyond") }
         listOfNotNull(
             p.ticker, "— ${p.name}", *marks(p.ticker).toTypedArray(),
-            "${figures["Score"]} · p${figures["Pctl"]!!.removeSuffix(".0")}${figures["Shared"]?.let { " · $it shared" } ?: ""}",
+            "${figures["Score"]} · p${figures["Percentile"]!!.removeSuffix(".0")}${figures["Shared"]?.let { " · $it shared" } ?: ""}",
             if (moves.isEmpty()) null
             else "move  ${days.joinToString("   ") { "${it.first} ${it.second}" }}${beyond.joinToString("") { "     beyond SPY ${it.second} (${head.beyondH}d)" }}",
         ) + p.shared

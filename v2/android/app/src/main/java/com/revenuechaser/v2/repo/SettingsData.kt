@@ -110,6 +110,7 @@ object SettingsRoutes {
     const val AUTOMATIONS = "api/v1/proxy/api/automations"
     const val LOGS = "api/v1/proxy/api/logs"
     const val RUNS = "api/v1/proxy/api/runs"
+    const val SOURCE_TEST = "api/v1/proxy/api/source-test"
     fun lookup(ticker: String) = "api/v1/proxy/api/settings/lookup/$ticker"
     /** `app/logview.py` SOURCES / RUNS: `?src=server|output&run=current|prev&tail=N`. */
     fun logs(src: String, run: String, tail: Int) = "$LOGS?src=$src&run=$run&tail=$tail"
@@ -180,13 +181,21 @@ data class BuildRequest(
 
 data class BuildQueue(val active: List<BuildRequest>, val finished: List<BuildRequest>)
 
+/** What names one provider key among many: the number in "alphavantage-17", and its proxy's port. */
+private val KEY_NUMBER = Regex("(?<=[a-z]-)\\d+|:\\d{4,5}\\b")
+
+/** A run adds one part per key, so one cause can fill hundreds: parts that differ only in the key are said once. */
+fun shortNote(note: String): String =
+    note.split("; ").groupBy { it.replace(KEY_NUMBER, "#") }.values
+        .joinToString("; ") { if (it.size == 1) it[0] else "${it[0]} (and ${it.size - 1} more like it)" }
+
 private fun parseRequest(el: JsonElement): BuildRequest? {
     val o = el as? JsonObject ?: return null
     return BuildRequest(
         id = o.sStr("id") ?: return null,
         dataset = o.sStr("dataset") ?: "",
         status = o.sStr("status") ?: "",
-        note = o.sStr("note"),
+        note = o.sStr("note")?.let(::shortNote),
         requestedAt = o.sNum("requested_at"),
         requestedBy = o.sStr("requested_by"),
         params = o.sObj("params"),
@@ -337,7 +346,19 @@ data class LlmJob(
     val writers: List<LlmWriter>,
     val writerKey: String?,
     val modelKey: String?,
+    /** The second pair, asked while the main one is busy or fails; [NO_BACKUP] twice without one. */
+    val backup: String = NO_BACKUP,
+    val backupModel: String = NO_BACKUP,
+    /** The writers this job's backup may be. */
+    val backupWriters: List<String> = emptyList(),
+    val backupWriterKey: String? = null,
+    val backupModelKey: String? = null,
+    /** Why the job takes no backup; empty when it takes one. */
+    val noBackup: String = "",
 )
+
+/** The dashboard's word for no backup, as the provider and as the model (`core/llm_jobs.py`). */
+const val NO_BACKUP = "none"
 
 data class LlmCard(val jobs: List<LlmJob>, val paid: List<String>, val board: String?)
 
@@ -366,6 +387,12 @@ private fun parseLlmJob(el: JsonElement): LlmJob? {
         writers = o.sArr("writers").mapNotNull(::parseLlmWriter),
         writerKey = o.sStr("writer_key"),
         modelKey = o.sStr("model_key"),
+        backup = o.sStr("backup_provider") ?: NO_BACKUP,
+        backupModel = o.sStr("backup_model") ?: NO_BACKUP,
+        backupWriters = o.sArr("backup_writers").mapNotNull { it.textOrNull() },
+        backupWriterKey = o.sStr("backup_writer_key"),
+        backupModelKey = o.sStr("backup_model_key"),
+        noBackup = o.sStr("no_backup") ?: "",
     )
 }
 
@@ -380,26 +407,46 @@ fun parseLlmWriters(bytes: ByteArray): LlmCard? {
     )
 }
 
-data class Pick(val provider: String, val model: String)
+data class Pick(val provider: String, val model: String, val backup: String = NO_BACKUP, val backupModel: String = NO_BACKUP)
 
-fun picksOf(jobs: List<LlmJob>): Map<String, Pick> =
-    jobs.associate { it.job to Pick(it.provider, it.model) }
+/** The two pairs the job runs with now. */
+fun pickOf(job: LlmJob): Pick = Pick(job.provider, job.model, job.backup, job.backupModel)
 
-/** A job moved to [provider]: its model becomes that writer's first, or stays when that writer has it. */
+fun picksOf(jobs: List<LlmJob>): Map<String, Pick> = jobs.associate { it.job to pickOf(it) }
+
+/**
+ * A job moved to [provider]: its model becomes that writer's first, or stays when that writer has it. A backup on that
+ * same provider goes, because a writer cannot stand in for itself.
+ */
 fun pickProvider(job: LlmJob, provider: String, now: Pick): Pick {
     val models = job.writers.firstOrNull { it.provider == provider }?.models.orEmpty()
-    return Pick(provider, if (now.model in models) now.model else models.firstOrNull() ?: now.model)
+    val main = now.copy(provider = provider, model = if (now.model in models) now.model else models.firstOrNull() ?: now.model)
+    return if (now.backup == provider) main.copy(backup = NO_BACKUP, backupModel = NO_BACKUP) else main
 }
 
-/** What a Save sends: each moved job's writer and model together, by the keys the dashboard named. */
+/** A job given [provider] as its backup (with that writer's first model), or none. */
+fun pickBackup(job: LlmJob, provider: String, now: Pick): Pick {
+    val model = job.writers.firstOrNull { it.provider == provider }?.models?.firstOrNull()
+    return if (model == null) now.copy(backup = NO_BACKUP, backupModel = NO_BACKUP) else now.copy(backup = provider, backupModel = model)
+}
+
+/** The backup menu's writers: those the dashboard offers for this job, without the one that is its main writer here. */
+fun backupChoices(job: LlmJob, pick: Pick): List<LlmWriter> =
+    job.writers.filter { it.provider != pick.provider && (it.provider in job.backupWriters || it.provider == job.backup) }
+
+/** What a Save sends: each moved pair's writer and model together, by the keys the dashboard named. */
 fun changesFor(jobs: List<LlmJob>, picks: Map<String, Pick>): Map<String, String> {
     val out = LinkedHashMap<String, String>()
     for (job in jobs) {
         val pick = picks[job.job] ?: continue
-        if (job.writerKey == null || job.modelKey == null) continue
-        if (pick.provider == job.provider && pick.model == job.model) continue
-        out[job.writerKey] = pick.provider
-        out[job.modelKey] = pick.model
+        if (job.writerKey != null && job.modelKey != null && (pick.provider != job.provider || pick.model != job.model)) {
+            out[job.writerKey] = pick.provider
+            out[job.modelKey] = pick.model
+        }
+        if (job.backupWriterKey != null && job.backupModelKey != null && (pick.backup != job.backup || pick.backupModel != job.backupModel)) {
+            out[job.backupWriterKey] = pick.backup
+            out[job.backupModelKey] = pick.backupModel
+        }
     }
     return out
 }
@@ -542,14 +589,15 @@ fun cleanTicker(typed: String): String? {
     return if (Regex("^[A-Z0-9]+(?:[.-][A-Z0-9]+)*$").matches(t) && t.length <= 12) t else null
 }
 
-fun lookupSince(table: LookupTable): String {
-    if (table.error != null) return "could not read — ${table.error}"
+/** A table's row count, and under it its first and last day with the note. */
+fun lookupSince(table: LookupTable): Pair<String, String> {
+    if (table.error != null) return "could not read — ${table.error}" to ""
     val n = table.rows ?: 0
     val count = "$n ${if (n == 1) "row" else "rows"}"
     val since = if (!table.first.isNullOrEmpty() || !table.last.isNullOrEmpty()) {
-        "$count · ${table.first ?: "?"} → ${table.last ?: "?"}"
-    } else "$count · no date kept"
-    return if (table.note.isNullOrEmpty()) since else "$since · ${table.note}"
+        "${table.first ?: "?"} → ${table.last ?: "?"}"
+    } else "no date kept"
+    return count to if (table.note.isNullOrEmpty()) since else "$since · ${table.note}"
 }
 
 fun splitLookupFiles(data: Lookup): Pair<List<LookupFile>, List<LookupFile>> {
@@ -825,10 +873,14 @@ fun stateNote(card: BoardCard): StateNote? = when (card.state) {
     else -> null
 }
 
-/** A run time as avo reads it: day, month and Amsterdam clock; a bare day stays a day. */
-fun whenWords(iso: String?): String? {
+/** A run time as avo reads it: day, month and Amsterdam clock; a bare day is "24 Dec", with the year in another year. */
+fun whenWords(iso: String?, nowMs: Long = System.currentTimeMillis()): String? {
     if (iso.isNullOrEmpty()) return null
-    if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(iso)) return iso
+    val ams = ZoneId.of("Europe/Amsterdam")
+    runCatching { LocalDate.parse(iso) }.getOrNull()?.let { day ->
+        val thisYear = Instant.ofEpochMilli(nowMs).atZone(ams).year
+        return day.format(DateTimeFormatter.ofPattern(if (day.year == thisYear) "d MMM" else "d MMM yyyy", Locale.ENGLISH))
+    }
     val ms = try {
         OffsetDateTime.parse(iso).toInstant().toEpochMilli()
     } catch (e: Exception) {
@@ -838,7 +890,7 @@ fun whenWords(iso: String?): String? {
             return iso
         }
     }
-    val f = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH).withZone(ZoneId.of("Europe/Amsterdam"))
+    val f = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH).withZone(ams)
     return f.format(Instant.ofEpochMilli(ms))
 }
 
@@ -1481,3 +1533,66 @@ fun rangeBody(u: Universe, c: CalendarInfo, a: Applied, groups: Map<String, Bool
 /** The body of a build schedule press: cadence JSON, or empty for pause / resume. */
 fun scheduleCadenceBody(cadence: String, nextDue: String): JsonObject =
     JsonObject(mapOf("cadence" to JsonPrimitive(cadence), "next_due" to JsonPrimitive(nextDue)))
+
+// ── Data sources (`app/source_test/checks.py` report, `settings/SourceTest.tsx`) ───────────────────────────────
+
+data class SourceRow(
+    val name: String,
+    val role: String,
+    val rhythm: String?,
+    val note: String?,
+    val has: Int?,
+    val of: Int?,
+    val share: Double?,
+    val reference: Boolean,
+    val closest: Boolean,
+)
+
+data class SourceKind(
+    val key: String,
+    val name: String,
+    val rule: String,
+    val unit: String,
+    val state: String,
+    val share: Double?,
+    val compared: Int?,
+    val tested: String?,
+    val why: String?,
+    val says: List<String>,
+    val candidates: List<String>,
+    val sources: List<SourceRow>,
+)
+
+fun parseSourceTest(bytes: ByteArray): List<SourceKind>? {
+    val root = parseObj(bytes) ?: return null
+    if (!root.sBool("ok")) return null
+    val kinds = root["kinds"].arr() ?: return null
+    return kinds.mapNotNull { el ->
+        val k = el.obj() ?: return@mapNotNull null
+        SourceKind(
+            key = k.sStr("key") ?: return@mapNotNull null,
+            name = k.sStr("name") ?: "",
+            rule = k.sStr("rule") ?: "",
+            unit = k.sStr("unit") ?: "",
+            state = k.sStr("state") ?: "not tested",
+            share = k.sNum("share"),
+            compared = k.sInt("compared"),
+            tested = k.sStr("tested"),
+            why = k.sStr("why"),
+            says = k.sArr("says").mapNotNull { it.textOrNull() },
+            candidates = k.sArr("candidates").mapNotNull { it.textOrNull() },
+            sources = k.sArr("sources").mapNotNull { it.obj() }.map { s ->
+                SourceRow(
+                    s.sStr("name") ?: "", s.sStr("role") ?: "", s.sStr("rhythm"), s.sStr("note"), s.sInt("has"), s.sInt("of"),
+                    s.sNum("share"), s.sBool("reference"), s.sBool("closest"),
+                )
+            },
+        )
+    }
+}
+
+/** `98.8%`; a full match alone says 100%, so 99.96 stays 99.9%. */
+fun shareWords(share: Double): String = if (share == 100.0) "100%" else String.format(Locale.US, "%.1f%%", minOf(share, 99.9))
+
+/** `2026-12-28` as `28 Dec`. */
+fun shortDay(iso: String): String = LocalDate.parse(iso).format(DateTimeFormatter.ofPattern("d MMM", Locale.US))

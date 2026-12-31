@@ -41,7 +41,7 @@ def _patch_calendar(monkeypatch, events, raw_cal):
     monkeypatch.setattr("revenuechaser.module_sector_rotation.engine.rotation_quadrant_map", lambda *a, **k: {})
 
     def fake_export(cards, events, nrc, filename=None, filter_stats=None, provider_health=None, notice=None,
-                    run_at=None):
+                    run_at=None, data_day=None):
         runners.EARNINGS_LATEST.write_text("<html>board</html>", encoding="utf-8")
 
     monkeypatch.setattr("revenuechaser.module_earnings_radar.report.export_html", fake_export)

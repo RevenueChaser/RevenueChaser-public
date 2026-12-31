@@ -14,7 +14,7 @@ from revenuechaser.module_earnings_radar.rules import (
     rule5_positioning, rule6_macro, rule7_accounting, rule8_sentiment,
 )
 from revenuechaser.module_earnings_radar.composite import compute_composite_scores, select_action, classify_bias, classify_conviction, recommend_options_structure
-from revenuechaser.module_earnings_radar import financials, report_day, report_inputs, shown, store_reads, stored_inputs
+from revenuechaser.module_earnings_radar import financials, report_day, report_inputs, results, shown, store_reads, stored_inputs
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import read
 from revenuechaser.core import universe as _spine
@@ -186,6 +186,7 @@ class EarningsPipeline:
         self._past_closes = None
         self._confirmed = None
         self._releases = None
+        self._filing_days = None
         self._evenings_before = None
         # The stored IV30 and IV rank of the names that will be scored, from ``iv_daily`` (#1640), read once.
         self._iv_store = None
@@ -199,6 +200,7 @@ class EarningsPipeline:
         self._financials: dict[str, tuple[list[dict], str]] = {}
         # The stored estimate snapshots for the tickers that will be scored (E6, #372, D14).
         self._estimates = None
+        self._estimate_quarters = None
         # Which tickers read their year of bars from the store and which have none (the input_sources note).
         self._ohlc_stored: set = set()
         # The evening's option set of the scored names (avo's O1 = A): R4's GEX levels, strikes and term structure.
@@ -228,6 +230,7 @@ class EarningsPipeline:
             "ohlc": {"stored": 0, "missing": 0},
             "estimates": {"stored": 0, "missing": 0},
             "estimates_note": None,
+            "estimate_quarters": {},
             "financials": {},
             "options": {"stored": 0, "missing": 0},
             "options_note": None,
@@ -352,6 +355,19 @@ class EarningsPipeline:
             self.input_sources["estimates"] = {"stored": len(rows), "missing": len(named - set(rows))}
             self.input_sources["estimates_note"] = note.get("label")
         return self._estimates
+
+    def _warm_estimate_quarters(self, tickers) -> None:
+        """Whether each stored estimate is about the card's own report (#3183), after ``_warm_earnings_tape``, which can name the day."""
+        cards = {}
+        for t in tickers:
+            if row := (self._estimates or {}).get(t):
+                cal = self.cal_meta.get(t, {})
+                cards[t] = (cal.get("cik"), stored_inputs._as_date(self._report_date(t)), stored_inputs._as_date(cal.get("awaited_period")),
+                            row.get("quarter_end"))
+        self._estimate_quarters = stored_inputs.estimate_quarters(cards)
+        self.input_sources["estimate_quarters"] = dict(Counter(
+            why if why in (stored_inputs.RIGHT, stored_inputs.UNDATED) else
+            "not known" if why.startswith(stored_inputs.UNKNOWN) else "of another quarter" for why in self._estimate_quarters.values()))
 
     def _report_date(self, ticker: str) -> str:
         """The report day the card is scored for, as ISO text: the calendar's, else the stored tape's, else ``""``."""
@@ -540,7 +556,9 @@ class EarningsPipeline:
         self.input_sources["reported"] = (
             "none" if reported is None else {"stored": len(reported), "missing": len(scoring) - len(reported)})
         self._releases = stored_inputs.release_times(self._reported)
+        self._filing_days = stored_inputs.filing_days(self._reported)
         self._warm_estimates()
+        self._warm_estimate_quarters(scoring)
         self._warm_er_options(scoring)
         self._confirmed = stored_inputs.confirmed_reports({t: stored_inputs._as_date(self._report_date(t)) for t in scoring})
         self._evenings_before = store_reads.evenings_before(
@@ -679,6 +697,11 @@ class EarningsPipeline:
             self._filter_stats["excluded"].append({"ticker": t, "reasons": ["cap"]})
             self._filter_stats["by_reason"]["cap"] = self._filter_stats["by_reason"].get("cap", 0) + 1
         return result
+
+    @property
+    def data_day(self) -> str | None:
+        """The newest session (ISO) of the closes this run's cards show; None before a run, or when no close was read (#3033)."""
+        return max((bars[-1]["date"] for bars in (self._past_closes or {}).values() if bars), default=None)
 
     def _reported_series(self, ticker: str) -> list[dict]:
         """R2's input: the company's quarters of ``earnings_reported`` reported by today, in the shape
@@ -854,7 +877,9 @@ class EarningsPipeline:
         r7 = _score_accounting(fin_records, no_financials)
         r8 = _score_sentiment(flow, self._warm_transcripts().get(ticker))
 
-        r1 = rule1_drivers.score((self._estimates or {}).get(ticker), report_out=out)
+        quarter = (self._estimate_quarters or {}).get(ticker, stored_inputs.UNDATED)
+        r1 = rule1_drivers.score((self._estimates or {}).get(ticker), report_out=out, confirmed=quarter == stored_inputs.RIGHT,
+                                 other_quarter="" if quarter in (stored_inputs.RIGHT, stored_inputs.UNDATED) else quarter)
         composite = compute_composite_scores(r1=r1, r2=r2, r3=r3, r4=r4, r5=r5, r6=r6, r7=r7, r8=r8)
         direction = composite["direction_score"]
         vol_edge = composite["volatility_edge_score"]
@@ -1036,7 +1061,7 @@ class EarningsPipeline:
         oi = _fmt_int(scr.get("total_open_interest") or scr.get("open_interest"))
 
         try:
-            beats = store_reads.beat_history(ticker)
+            beats = results.mark_unfiled(store_reads.beat_history(ticker), (self._filing_days or {}).get(ticker.upper()), today_ny())
         except Exception as exc:  # noqa: BLE001 - a display column; the card stands without it
             logger.warning("beat history %s: %s", ticker, exc)
             beats = []
@@ -1046,8 +1071,9 @@ class EarningsPipeline:
             ticker=ticker, name=name, company=ticker, cluster=get_cluster_label(cluster),
             sector=sector,
             earnings_date=ed, earnings_time=report_time_raw, report_time_label=report_time_label,
-            day_note=(f"The {cal_raw['filed_form']} was filed on {report_date}, so this report is out. The calendar still "
-                      f"waits for it on {cal_raw['calendar_date']}."
+            day_note=((f"A result of the awaited quarter is stored for {report_date}" if cal_raw["filed_form"] == stored_inputs.RESULT
+                       else f"The {cal_raw['filed_form']} was filed on {report_date}")
+                      + f", so this report is out. The calendar still waits for it on {cal_raw['calendar_date']}."
                       + (f" An 8-K with results came earlier, on {cal_raw['results_date']}." if cal_raw.get("results_date") else "")
                       ) if cal_raw.get("filed_form") else cal_raw.get("day_note") or "",
             day_state=cal_raw.get("day_state") or "",

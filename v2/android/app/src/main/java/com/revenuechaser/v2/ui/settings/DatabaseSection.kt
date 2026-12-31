@@ -23,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,6 +67,7 @@ import com.revenuechaser.v2.ui.RcButton
 import com.revenuechaser.v2.ui.RcNotice
 import com.revenuechaser.v2.ui.RcSkeletonRows
 import com.revenuechaser.v2.ui.Tabular
+import com.revenuechaser.v2.ui.Text
 import com.revenuechaser.v2.ui.age
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -153,7 +153,7 @@ fun LookupForm(names: List<TickerName>, onTyping: () -> Unit = {}, onLook: (Stri
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LookupAnswer(data: Lookup) {
+internal fun LookupAnswer(data: Lookup) {
     val c = LocalRc.current
     val (held, empty) = splitLookupFiles(data)
     SettingsCard {
@@ -170,7 +170,8 @@ private fun LookupAnswer(data: Lookup) {
         held.forEach { file ->
             SettingHead(file.title.ifEmpty { file.name })
             file.tables.forEach { table ->
-                KVLine(table.table, lookupSince(table))
+                val (count, since) = lookupSince(table)
+                KVLine(table.table, count, since)
             }
         }
         if (empty.isNotEmpty()) {

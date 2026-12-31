@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -282,7 +281,7 @@ private fun LazyListScope.probability(d: OipdAnswer, e: OipdExpiry, ui: OipdUiSt
             val fan = remember(d) { d.fan?.let { oipdFanChart(it, d.spot) } }
             if (fan != null) F13Chart(fan, 180.dp)
             else {
-                SheetTitle("Probability fan")
+                ChartTitle("Probability fan")
                 CoQuiet("Every fitted expiry is flagged, so no fan is drawn.")
             }
         }
@@ -304,7 +303,7 @@ private fun LazyListScope.probability(d: OipdAnswer, e: OipdExpiry, ui: OipdUiSt
         CoPanel {
             // The box opens on the share price, as v1's, and keeps what is typed while the expiry changes.
             var typed by rememberSaveable(d.ticker, d.spot) { mutableStateOf(d.spot?.let { fixed(it, 2) } ?: "") }
-            SheetTitle("P(S < X)")
+            SheetTitle("Chance of ending below")
             RcField(typed, "price", { typed = it }, Modifier.fillMaxWidth(), number = true)
             Text(oipdOdds(e, typed), color = LocalRc.current.fg, fontSize = 12.5.sp, style = Tabular)
         }

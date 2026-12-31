@@ -28,8 +28,8 @@ describe("the table's own cells", () => {
 
   it('a signal is a chip, green with two passes, and the tier is one', () => {
     const chip = (ticker: string, key: string) => cell(ticker, key).querySelector<HTMLElement>('[data-rc="chip"]');
-    expect([chip('CNTS', 'growth')!.textContent, chip('CNTS', 'growth')!.dataset.tone]).toEqual(['G 2/3', 'pos']);
-    expect([chip('CNTS', 'momentum')!.textContent, chip('CNTS', 'momentum')!.dataset.tone]).toEqual(['M 1/3', 'neutral']);
+    expect([chip('CNTS', 'growth')!.textContent, chip('CNTS', 'growth')!.dataset.tone]).toEqual(['2/3', 'pos']);
+    expect([chip('CNTS', 'momentum')!.textContent, chip('CNTS', 'momentum')!.dataset.tone]).toEqual(['1/3', 'neutral']);
     expect([chip('NWND', 'tier')!.textContent, chip('CNTS', 'tier')!.textContent, chip('PRSW', 'tier')]).toEqual(['Balanced', 'Strong', null]);
   });
 });
@@ -59,7 +59,7 @@ describe('the detail rail', () => {
   });
 
   it('carries every flag of the card (AG7, AG11)', () => {
-    expect(rail('CNTS').section('Flags')).toBe('FlagsTechnological BreakthroughWARNING: High dilution (28.4% shares)Data checks: No debt line and no interest expense tagged: net debt read as zero debt (as on Fundamentals)');
+    expect(rail('CNTS').section('Flags')).toBe('FlagsHigh R&DWARNING: High dilution (28.4% shares)Data checks: No debt line and no interest expense tagged: net debt read as zero debt (as on Fundamentals)');
     expect(rail('LTWR').section('Flags')).toBe('FlagsNot comparable');
   });
 
@@ -90,7 +90,7 @@ describe('the fold', () => {
     expect(container.querySelector('[data-rc="funnel"]')?.textContent).toContain('No annual report on file −11 · needs a look — AAAZ, BBBZ and 9 more');
     expect(container.querySelectorAll('[data-rc="methodology"] tbody tr')).toHaveLength(11);
     expect([...container.querySelectorAll<HTMLTableCellElement>('[data-rc="methodology"] td[rowspan]')].map((td) => td.rowSpan).filter((n) => n > 1)).toEqual([3]);
-    for (const text of ['Asymmetric Growth Hunter', 'Universe: identity spine', 'Last sync: Wednesday, December 23, 2026 EOD', 'Prices: session 2026-12-22', String(HEAD.methodology_note), String(HEAD.help)])
+    for (const text of ['Asymmetric Growth Hunter', 'Universe: identity spine', 'Last sync: Wednesday, December 23, 2026 EOD', 'Prices: session 22 Dec 2026', String(HEAD.methodology_note), String(HEAD.help)])
       expect(container.textContent).toContain(text);
   });
 });
@@ -159,7 +159,7 @@ describe('the screen', () => {
     expect(names()).toEqual(['CNTS']);
     await pick('Tier', 'ALL');
     expect(names()).toHaveLength(9);
-    await pick('Points', '<5');
+    await pick('Points', 'Under 5');
     expect(names()).toEqual(['WNGT', 'PRSW', 'GRPH']);
   });
 
@@ -179,7 +179,7 @@ describe('the screen', () => {
     expect(points()).toEqual(['7/8', '7/8', '6/8', '6/9', '5/9']);
     expect(names()).toEqual(order);
     expect(tiles()).toMatchObject({ Balanced: counts.Balanced, Strong: counts.Strong });
-    expect(tiles()['8-7 pts']).not.toBe(counts['8-7 pts']);
+    expect(tiles()['7-8 points']).not.toBe(counts['7-8 points']);
     await act(async () => fireEvent.click(container.querySelector('[data-rc="thresholds-reset"]')!));
     expect([points(), tiles()]).toEqual([before, counts]);
   });
@@ -215,7 +215,7 @@ describe('the screen', () => {
     const start = shown();
     await range('Gross margin ≥', 75);
     await pick('Tier', 'ALL');
-    await pick('Points', '6-5');
+    await pick('Points', '5-6');
     const mine = shown();
     expect(mine).not.toEqual(start);
     await press('SAVE');
@@ -232,14 +232,14 @@ describe('the screen', () => {
   it("no card left says so in v1's words (AG9)", async () => {
     const { container, pick } = await open();
     await pick('Tier', 'Strong');
-    await pick('Points', '8-7');
+    await pick('Points', '7-8');
     expect(container.textContent).toContain(NO_FILTER_MATCH_TEXT);
   });
 
   it("reads a card's filings from the part it names", async () => {
     const { container } = await open();
     await act(async () => fireEvent.click(container.querySelector('.rc-tr[data-clickable="true"]')!));
-    await waitFor(() => expect(container.querySelector('[data-rc="detail-rail"]')?.textContent).toContain('FY2026 vs FY2025 · revenue 2026-06-30'));
+    await waitFor(() => expect(container.querySelector('[data-rc="detail-rail"]')?.textContent).toContain('FY2026 vs FY2025 · revenue 30 Jun 2026'));
   });
 
   it("REFRESH presses v1's own job as a redraw, never a Fetch (AG10)", async () => {

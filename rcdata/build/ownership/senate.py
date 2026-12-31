@@ -146,6 +146,10 @@ class Refused(base.SourceError):
     ConnectError finished on the next request, #1634)."""
 
 
+class SearchRefused(Refused):
+    """The year's search itself was refused twice: the run knows nothing about new filings (#3195)."""
+
+
 class Session:
     """One eFD session through the proxy: the agreement accepted once, every request paced and counted."""
 
@@ -210,7 +214,7 @@ class Session:
         except Refused:
             self.ctx.sleep(REFUSED_WAIT_S)
             self.agree()
-            r = self._send("GET", BASE + path)       # a second refusal ends the run's asking (``SenatePtr._ask``)
+            r = self._send("GET", BASE + path)       # a second refusal ends the year's asking (``SenatePtr._ask``)
         if r.status_code == 404:
             return None
         if "agreement_form" in r.text:          # the session lapsed: agree again, once
@@ -241,7 +245,15 @@ class SenatePtr:
         """Search the year and ask its electronic PTRs not yet stored (at most ``limit``); the search's raw file
         when the year has something new to type, else None."""
         s = self._session(ctx)
-        rows = s.search(year)
+        try:
+            rows = s.search(year)
+        except Refused:
+            ctx.sleep(REFUSED_WAIT_S)
+            s.agreed = False
+            try:
+                rows = s.search(year)
+            except Refused as e:
+                raise SearchRefused(str(e), status=e.status, transport=e.transport) from e
         raw = search_path(year)
         body = json.dumps(rows).encode()
         changed = not raw.exists() or base.read_raw(raw) != body
@@ -267,28 +279,50 @@ class SenatePtr:
         return raw if changed else None
 
     def _ask(self, ctx: base.RunContext, years, limit: int | None) -> list[Path]:
-        """The years' raw files with something new, in order; a second refusal stops the asking and keeps what the
-        run stored, so the next run goes on from there instead of failing with nothing typed."""
+        """The years' raw files with something new, in order; a report's second refusal stops the asking of its year
+        and keeps what the run stored, so the next run goes on from there instead of failing with nothing typed. The
+        next year is still searched (#3207): a site that refuses everything refuses that search too. A search that
+        does not answer fails the run: it is not a check that found nothing (#3195)."""
         out = []
         for year in years:
             try:
                 raw = self._year(ctx, year, limit)
+            except SearchRefused:
+                raise
             except Refused as e:
                 ctx.notes.append(f"senate {year}: refused twice ({e}); the rest waits for the next run")
                 ctx.pending[NAME + ":more"] = True
+                ctx.pending.setdefault(NAME + ":refused", []).append(year)
                 if search_path(year).exists():
                     out.append(search_path(year))
-                break
+                continue
             if raw is not None:
                 out.append(raw)
         return out
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
-        return self._ask(ctx, [as_of.year - 1, as_of.year] if as_of.month == 1 else [as_of.year], MAX_REPORTS)
+        years = [as_of.year - 1, as_of.year] if as_of.month == 1 else [as_of.year]
+        try:
+            return self._ask(ctx, years, MAX_REPORTS)
+        except base.SourceError:
+            self._type_stored(ctx, years)
+            raise
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
         years = range((start or end).year, end.year + 1)
-        self._ask(ctx, years, None)
+        try:
+            self._ask(ctx, years, None)
+        except base.SourceError:
+            self._type_stored(ctx, years)
+            raise
+        self._type_stored(ctx, years)
+        if refused := ctx.pending.get(NAME + ":refused"):       # no daily run asks an old year again (#3207)
+            raise base.SourceError(f"senate: a report of {', '.join(map(str, refused))} was refused twice, the rest of "
+                                   "that year was not asked; run the backfill again")
+
+    def _type_stored(self, ctx: base.RunContext, years) -> None:
+        """Type the years' raw files again, new or not. A failed run does it too: what it stored reads as unchanged
+        the next time, so an old year's new report would stay untyped (#3195)."""
         self.to_parquet_all(ctx, [search_path(y) for y in years if search_path(y).exists()])
 
     def to_parquet(self, ctx: base.RunContext, raw: Path) -> list[Path]:

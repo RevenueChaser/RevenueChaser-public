@@ -176,6 +176,61 @@ def test_lev_inverse_is_ncens_flag_or_the_name_rule(built):
     assert rows["QYLD"]["is_lev_inverse"] is None              # not in N-CEN and no leverage in its name
 
 
+def _built_with(monkeypatch, http_mock, *, sec=(), av="", ncen_funds=()) -> dict[str, dict]:
+    """The ``built`` fixture's etf rows with more SEC rows, Alpha Vantage lines and N-CEN funds beside its own."""
+    monkeypatch.setattr(sec_edgar, "SEC_WWW_BASE", "https://sec.test")
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    monkeypatch.setenv("RC_ALPHAVANTAGE_BASE", "https://av.test")
+    monkeypatch.setenv("ALPHAVANTAGE_API_KEY", "av-test-key")
+    monkeypatch.setattr(av_listing, "MIN_ETFS", 1)
+    if ncen_funds:
+        monkeypatch.setattr(fx, "NCEN_Q3", fx.ncen_zip(
+            list(ncen_funds), [("0001-26-000050", 3000009, "25-AUG-2026", "31-MAY-2026")]))
+    http_mock.add("company_tickers_exchange.json", {**SEC_FILE, "data": SEC_FILE["data"] + list(sec)})
+    fx.add_ncen_routes(http_mock)
+    http_mock.add("state=delisted", "{}")
+    http_mock.add("av.test/query", AV + av)
+    base.run_request({"dataset": ncen.NAME, "params": {"mode": "backfill", "to": "2026-11-02"}})
+    base.run_request({"dataset": av_listing.NAME, "params": {"as_of": "2026-11-02"}})
+    base.run_request({"dataset": sec_tickers.NAME, "params": {"as_of": "2026-11-02"}})
+    return _etf()
+
+
+def test_a_name_that_is_only_a_sponsor_or_a_share_description_is_passed_over(monkeypatch, http_mock):
+    """#3067: a trust files no N-CEN, so Alpha Vantage's text was its name even where that is the sponsor (GBTC) or a
+    description of the share (XRP). The order stays: for AGQ Alpha Vantage's name is the better one."""
+    rows = _built_with(monkeypatch, http_mock, sec=[
+        [1588489, "Grayscale Bitcoin Trust ETF", "GBTC", "NYSE"], [2039505, "Bitwise XRP ETF", "XRP", "NYSE"],
+        [1415311, "ProShares Trust II", "AGQ", "NYSE"]], av=(
+        "GBTC,Grayscale Investments LLC,NYSE ARCA,ETF,2015-05-04,null,Active\r\n"
+        "XRP,Common Shares Of Beneficial Interest,NYSE ARCA,ETF,2025-11-20,null,Active\r\n"
+        "AGQ,PROSHARES ULTRA SILVER,NYSE ARCA,ETF,2008-12-01,null,Active\r\n"
+        "ONLY,Grayscale Investments LLC,NYSE ARCA,ETF,2025-11-20,null,Active\r\n"))
+    assert {t: rows[t]["name"].strip() for t in ("GBTC", "XRP", "AGQ", "ONLY")} == {
+        "GBTC": "Grayscale Bitcoin Trust ETF", "XRP": "Bitwise XRP ETF", "AGQ": "PROSHARES ULTRA SILVER",
+        "ONLY": "Grayscale Investments LLC"}                  # no other source names it: the sponsor is all there is
+
+
+def test_ncens_flag_alone_does_not_outrank_a_report_of_plain_holdings(monkeypatch, http_mock):
+    """#3067: one N-CEN filing calls OAKM, 99 % shares and no contract, a multiple or inverse fund. A fund that is one
+    without a word for it in its name (REX's Growth & Income funds) reports swaps, borrows, or holds another fund."""
+    day = date(2026, 6, 30)
+    shapes = {"PLNX": [(99.3, "EC", "CORP"), (0.6, "STIV", "RF")],
+              "SWPX": [(98.0, "EC", "CORP"), (0.4, "DE", None)],          # a swap's value is small beside its exposure
+              "BRWX": [(125.0, "EC", "CORP")],                             # bought with borrowed money
+              "FNDX": [(98.0, "EC", "RF")],                               # the leverage is in the held fund
+              "SHTX": [(150.0, "EC", "CORP"), (-50.0, "EC", "CORP")]}     # 100 % net, 200 % in the market
+    _nport([(f"L{i}", f"S00009920{i}", day) for i in range(5)],
+           [(f"L{i}", *line) for i, lines in enumerate(shapes.values()) for line in lines])
+    rows = _built_with(monkeypatch, http_mock, ncen_funds=[
+        fx.ncen_fund("0001-26-000050", 3000009, f"S00009920{i}", f"Example Fund {t} ETF", inverse="Y",
+                     monthly="50000000", ticker=t) for i, t in enumerate([*shapes, "NONE"])])
+    assert {t: rows[t]["is_lev_inverse"] for t in [*shapes, "NONE"]} == {
+        "PLNX": False, "SWPX": True, "BRWX": True, "FNDX": True, "SHTX": True,
+        "NONE": True}                                                       # no report to ask
+    assert rows["PLNX"]["asset_class"] == "equity" and rows["PLNX"]["asset_class_source"] == "nport_mix"
+
+
 def test_an_ncen_etf_is_never_flagged_a_note(built):
     """Review N3: N-CEN's ``IS_ETF=Y`` is a registered fund's own word, so it overrules the name rule (TAPR, a
     fund AV names "Barclays Bank PLC")."""

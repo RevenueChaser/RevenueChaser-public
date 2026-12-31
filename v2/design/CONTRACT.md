@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 20
+    contract_version: 21
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -87,6 +87,7 @@ opening its boards; §6 and §9 say the same. No token, state or component row c
 `contract_version 20` (25 Dec 2026, avo: "Yeni gruplar, telefon ve web"): the main menus are his own six, the same on the
 web's rail (§5.1) and the phone's bar (§5.2; without Chart Setups, on purpose), in the place of v1's; §5.2 also says how a menu closes. No token, state or
 component row changed.
+`contract_version 21` (28 Dec 2026, #1684): §9's `candle-chart` takes 60 minutes a candle too. No token or state changed.
 
 ## 1. Where every value in this file comes from
 
@@ -379,7 +380,7 @@ counterpart names **what it becomes** — that is a stated difference, not a gap
 | `range-bar` | `RangeBar` | `RcRangeBar` | in-row graphic |
 | `heat-cell` | `HeatCell` | `RcHeatCell` | the colour rule is printed on the screen, not left to a legend |
 | `chart-block` | `ChartBlock` | `RcChartBlock` | uPlot on the web, native on the phone; §10 is shared; bar mode (mark, mirrored, stacked, markers) shared |
-| `candle-chart` | `CandleChart` | `RcCandleChart` | candles of 1, 5 or 15 minutes over their volume, with the indicators the door calculated, in stacked panes on one time axis (§10); lightweight-charts on the web, native on the phone |
+| `candle-chart` | `CandleChart` | `RcCandleChart` | candles of 1, 5, 15 or 60 minutes over their volume, with the indicators the door calculated, in stacked panes on one time axis (§10); lightweight-charts on the web, native on the phone |
 | `legend` | `Legend` | `RcLegend` | names every series; §10 |
 | `filter-bar` | `FilterBar` | `RcFilterSheet` | a context strip says in words whether a filter is on, and each one that is has its own × |
 | `chip` | `Chip` | `RcChip` | pill radius; each chip its own fixed column in a row |
@@ -475,7 +476,7 @@ both surfaces.
   keeps its colour when another comes; its second lines are dashed in the same colour, a histogram is `--pos` and
   `--neg`. The part before `from`, and the running candle's point, are `--muted`. The legend gives each its last
   numbers, and the method line its rule.
-- **Bars.** `mark: 'bars'` draws each series as bars on one axis; a mirrored chart (`mirrored: true`) sends the second series negative (puts below the line) and labels the axis in absolute values; a stacked one (`stacked: true`) puts each series on the one before it, the first at the base, and writes the `tops` it is given over the bars; reference markers (`markers`) are vertical rules with their label. Android: the chart block (§9; `F13Chart` in the app) draws the same input as bars, stacked or mirrored, too. **Ranges and points.** `bands` fills up to two ranges around the first series in that series' colour, the widest faintest, each named in the legend with its two ends; a series with `mark: 'points'` is measured values, drawn without a line, `mark: 'levels'` short level lines under them (a consensus beside what was reported), and `joined` lets the line fitted to them pass over the x values they bring; `legend: 'names'` leaves out a last value that says nothing (the far end of a distribution).
+- **Bars.** `mark: 'bars'` draws each series as bars on one axis; a mirrored chart (`mirrored: true`) sends the second series negative (puts below the line) and labels the axis in absolute values; a stacked one (`stacked: true`) puts each series on the one before it, the first at the base, and writes the `tops` it is given over the bars; reference markers (`markers`) are vertical rules with their label. Android: the chart block (§9; `F13Chart` in the app) draws the same input as bars, stacked or mirrored, too. **Ranges and points.** `bands` fills up to two ranges around the first series in that series' colour, the widest faintest, each named in the legend with its two ends; a series with `mark: 'points'` is measured values, drawn without a line, `mark: 'levels'` short level lines under them (a consensus beside what was reported), `mark: 'up'` and `'down'` triangles with the tip on the value (days of a buy and of a sale on a price line; the series' name ends with its triangle; `F13Panel.wedges` in the app), and `joined` lets the line fitted to them pass over the x values they bring; `legend: 'names'` leaves out a last value that says nothing (the far end of a distribution).
 
 ## 11. Tables, cells and order
 
