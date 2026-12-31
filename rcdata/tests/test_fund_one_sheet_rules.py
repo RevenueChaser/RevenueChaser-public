@@ -896,6 +896,7 @@ def test_debt_is_never_more_than_all_the_filer_owes(lines, debt):
     ({"LongTermDebt": 1_005}, {"InYearThree": 5, "AfterYearFive": 1_000}, 1_005),                     # NXRT 2025
     ({"LongTermDebt": 1_005}, {"InYearThree": 5, "AfterYearFive": 900}, None),                        # not the same debt
     ({"LongTermDebt": 1_522}, {"InNextTwelveMonths": 22, "AfterYearFive": 1_500}, None),              # Focus Universal
+    ({"LongTermDebt": 1_020}, {"InYearThree": 20, "AfterYearFive": 1_000}, None),                     # Harrow 2023: interest
     # The figure on the balance sheet goes before the face value of the same debt (NEOGEN).
     ({"LongTermDebtNoncurrent": 980, "LongTermDebtCurrent": 1_005}, {"AfterYearFive": 1_005}, 980),
 ])
