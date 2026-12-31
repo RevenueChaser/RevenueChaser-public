@@ -180,7 +180,12 @@ def _ask_in_turn(board: str, deadline: float) -> dict:
         wait = max(0.0, deadline - time.monotonic())
         with job_lock.acquire(evren.TURN_LOCK, wait=min(wait, BACKUP_WAIT_S) if backup else wait) as got:
             if not got and not backup:
-                return {"status": "dashboard_down", "error": away} if away else {"status": "not_ready", "reason": "EVREN is asked by another run"}
+                try:
+                    if away:                            # it may be back since: only the last look says what stood in the way
+                        _wait_idle(deadline, look_once=True)
+                except (httpx.HTTPError, ValueError) as exc:
+                    return {"status": "dashboard_down", "error": str(exc) or type(exc).__name__}
+                return {"status": "not_ready", "reason": "EVREN is asked by another run"}
             try:
                 busy = _wait_idle(deadline, look_once=True)
             except (httpx.HTTPError, ValueError) as exc:

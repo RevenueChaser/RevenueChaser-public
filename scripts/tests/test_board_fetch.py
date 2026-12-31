@@ -188,8 +188,12 @@ def test_a_dashboard_that_is_away_is_waited_for_without_the_turn(seams, monkeypa
         if not taken:
             taken.append(reader.__enter__())
     monkeypatch.setattr(cli, "time", SimpleNamespace(monotonic=time.monotonic, sleep=sleep))
-    monkeypatch.setitem(cli._BOARD_WAIT_S, "news-reading", 0.5)
+    monkeypatch.setitem(cli._BOARD_WAIT_S, "news-reading", 2)
     assert cli.main(["news-reading"]) != 0 and taken == [True] and _line(capsys)["status"] == "dashboard_down"
+    reader.__exit__(None, None, None)
+    # back after one failed look, and the reader asks to the end: EVREN stood in the way, not the dashboard
+    reader, lost[0], taken[:] = job_lock.acquire("evren_turn"), 1, []
+    assert cli.main(["news-reading"]) == cli.EXIT_NOT_READY and taken == [True] and _line(capsys)["status"] == "not_ready"
     reader.__exit__(None, None, None)
 
 
