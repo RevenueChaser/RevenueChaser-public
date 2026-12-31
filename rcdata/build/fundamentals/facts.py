@@ -80,7 +80,7 @@ from collections import Counter
 from datetime import date
 
 from ....core.providers import sec_edgar
-from . import bank_revenue, hyperinflation, partial_cost, turned_eps, turned_lines, wrong_unit
+from . import bank_revenue, hyperinflation, later_quarter, partial_cost, turned_eps, turned_lines, wrong_unit
 
 ANNUAL, QUARTERLY = "annual", "quarterly"
 # The filer's own year-to-date fact of a quarter (avo 11 Dec 2026, CRMD): served only where the quarters of that year
@@ -2101,10 +2101,14 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None, sic: str | None = N
     for part, whole in PART_PAIRS:
         facts = _more_than_contracts(facts, whole, part)
     facts = _drop_misdated_debt(facts)
-    index = _Index(facts)
     non_usd: set[str] = set()
     annual, sheets = _year_records(facts, non_usd)
     quarterly = sec_edgar.extract_quarterly(facts, non_usd)
+    if with_later := later_quarter.with_later_figures(facts, [rec for rec, _ in annual], quarterly):
+        facts = with_later
+        annual, sheets = _year_records(facts, non_usd)
+        quarterly = sec_edgar.extract_quarterly(facts, non_usd)
+    index = _Index(facts)
     rows: list[dict] = []
     for rec, read_from in annual:
         rows += _rows_of(read_from, rec, ANNUAL, index, counts, ifrs)

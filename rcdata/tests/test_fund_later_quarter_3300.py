@@ -26,10 +26,17 @@ def test_the_later_figure_that_makes_the_year_is_served():
     assert _served("net_income", *kinetik)["2024-03-31"] == (11.55, False)
 
 
-def test_a_later_figure_that_does_not_make_the_year_or_an_earlier_one_changes_nothing():
+def test_what_proves_nothing_changes_nothing():
     # Invented: a restated quarter whose year still stands as first filed.
     restated = _company(OWN, 30.0, ("2025-05-08", SHAREHOLDERS, 11.55), (20.0, 20.0, 20.0), 85.0)
     assert _served("net_income", *restated)["2024-03-31"] == (30.0, False)
     # Invented: a business sold after the year. The newest report has the smaller group, and only the old one the year.
     sold = _company("Revenues", 90.0, ("2025-05-08", "Revenues", 60.0), (90.0, 90.0, 90.0), 360.0)
     assert _served("revenue", *sold)["2024-03-31"] == (60.0, False)
+    # Invented: the year of the company that merged in ends in June and holds the same quarter.
+    merged = _company(OWN, 30.0, ("2025-05-08", SHAREHOLDERS, 11.55), (20.0, 20.0, 20.0), 71.55)
+    merged.append(("2023-07-01", "2024-06-30", "2024-08-20", {OWN: 100.0}))
+    assert _served("net_income", *merged)["2024-03-31"] == (30.0, False)
+    # Invented after Verizon, March 2015: the next year's report splits the cost, and the goods are half of it.
+    split = _company("CostOfGoodsAndServicesSold", 12.0, ("2025-05-08", "CostOfGoodsSold", 5.0), (5.0, 5.0, 5.0), 20.0)
+    assert _served("cost_of_revenue", *split)["2024-03-31"] == (12.0, False)

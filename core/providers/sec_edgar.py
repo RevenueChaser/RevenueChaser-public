@@ -625,7 +625,9 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    A 10-K's quarter that begins up to three days off the 10-Q's is the same one where only it makes the year, and a
 #    gross profit of the larger group leaves the smaller one's revenue (#3300; Twin Disc December 2025, Honeywell
 #    September 2025).
-EXTRACT_VERSION = 26
+# 27: a quarter that a later report gives anew under another tag, where that figure makes the four quarters the year
+#    (#3300; Kinetik March 2024: 11.55 m, not 233.559 m).
+EXTRACT_VERSION = 27
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
