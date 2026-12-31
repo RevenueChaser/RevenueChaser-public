@@ -119,6 +119,28 @@ def test_the_right_quarter_is_served_checked_and_the_call_before_comes_along(mon
     assert rows["MSFT"]["prev"]["prepared"] == "A strong quarter, we are confident."
 
 
+def test_the_newest_call_under_the_companys_own_name_for_the_quarter_is_served(monkeypatch):
+    """#3315: Alpha Vantage gives ARQ a year that ends in September, so the call of its third quarter of 2026 stands
+    beside a ``2026Q4``. The press release says which quarter it is; without it the call stays left out."""
+    from datetime import date
+
+    from revenuechaser.rcdata import read
+    call = [turn(0, "CEO", "Welcome to our third quarter 2026 call. A strong quarter.", "ARQ", "2026Q3"),
+            turn(1, "Analyst", "Any risk?", "ARQ", "2026Q3"), turn(2, "CFO", "Very little.", "ARQ", "2026Q3")]
+    release = {"cik": "0001515156", "filing_date": date(2026, 11, 5), "text": "ARQ Reports Third Quarter 2026 Results"}
+    monkeypatch.setattr(read, "earnings_transcript", lambda names, **kw: list(call))
+    monkeypatch.setattr(read, "fiscal_calendar", lambda names, **kw: [
+        {"ticker": "ARQ", "cik": "1515156", "fiscal_year_end_month": 9, "latest_label": "2026Q4", "previous_label": "2026Q3",
+         "latest_period_end": date(2026, 9, 30), "latest_report_date": date(2026, 11, 5)}])
+    monkeypatch.setattr(read, "form_release", lambda ciks, **kw: [release])
+    rows, note = store_reads.transcript_halves(["ARQ"])
+    assert rows["ARQ"]["quarter"] == "2026Q3" and rows["ARQ"]["checked"] is True and "left out" not in note["label"]
+    assert "prev" not in rows["ARQ"]                       # the calendar's 2026Q3 is this very call
+    monkeypatch.setattr(read, "form_release", lambda ciks, **kw: [])
+    rows, note = store_reads.transcript_halves(["ARQ"])
+    assert rows == {} and "1 not the last reported quarter" in note["label"]
+
+
 def test_without_a_fiscal_calendar_row_the_call_is_served_unchecked(monkeypatch):
     from revenuechaser.rcdata import read
     monkeypatch.setattr(read, "earnings_transcript", lambda names, **kw: list(CALL))

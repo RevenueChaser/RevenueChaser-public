@@ -26,5 +26,5 @@ def test_only_the_forecast_ledger_and_the_records_are_flagged_history():
     """The rule record (#1250), the wide record (#1964) and Lifecycle's record (#65) are frozen beside the ledger under
     the same first-write-wins rule; so are the boards' daily records (#3019)."""
     assert sorted(n for n, s in rawstore.MANIFEST.items() if s.get("history")) == [
-        "ag_record", "earnings_rule_record", "earnings_wide_record", "forecast_ledger", "fundamentals_record",
-        "lifecycle_record", "swing_record"]
+        "ag_record", "chart_setups_record", "earnings_rule_record", "earnings_wide_record", "forecast_ledger",
+        "fundamentals_record", "lifecycle_record", "relatedness_record", "swing_record", "value_chain_record"]

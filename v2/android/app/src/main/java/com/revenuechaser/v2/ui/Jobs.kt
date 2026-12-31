@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,6 +29,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import java.time.LocalDate
 import java.time.OffsetDateTime
 
 /*
@@ -52,7 +52,7 @@ fun runLine(jobs: List<JobRow>, nowMs: Long): String {
     val job = jobs.firstOrNull { it.status == "running" } ?: jobs.firstOrNull() ?: return ""
     val more = if (jobs.size > 1) " · +${jobs.size - 1} more" else ""
     if (job.status == "queued") return "Queued behind another job…$more"
-    val what = if (!job.phase.isNullOrEmpty() && job.phase != job.module) "${job.module} · ${job.phase}" else job.module
+    val what = if (!job.phase.isNullOrEmpty() && job.phase != job.module) "${boardName(job.module)} · ${job.phase}" else boardName(job.module)
     val s = job.startedAt?.let(::stampMs)?.let { (nowMs - it) / 1000 }?.takeIf { it >= 0 }
     val since = if (s == null) "" else if (s < 90) " · ${s}s" else " · ${s / 60}m ${s % 60}s"
     return "Running $what$since${if (job.cancelRequested) " · stopping at the next safe point" else ""}$more"
@@ -96,7 +96,7 @@ class JobsLane {
         val gone = jobs.value.filter { ran -> list.none { it.id == ran.id } }.map { it.copy(status = "done") }
         val ended = (gone + (seen?.let { old -> over.filter { it.id !in old } } ?: emptyList())).filter { it.status != "cancelled" }
         ended.filter { it.id !in OWN_JOBS }.forEach { job ->
-            if (job.status != "done") said.value = JobSaid(false, "${job.module}: run failed: ${job.error ?: "unknown"}")
+            if (job.status != "done") said.value = JobSaid(false, "${boardName(job.module)}: run failed: ${job.error ?: "unknown"}")
             else job.message?.takeIf { it.isNotEmpty() }?.let { said.value = JobSaid(true, it) }
         }
         ended.filter { it.status == "done" }.takeIf { it.isNotEmpty() }?.let { done.value = done.value.first + 1 to it }
@@ -118,8 +118,13 @@ fun parseFacts(board: String, code: Int, text: String): BoardFacts? {
     return BoardFacts(board, o.str("data_as_of"), o.str("last_run"), timer)
 }
 
-/** What follows "Door · checked" in the line at the foot. */
-fun BoardFacts.words(): String = "Data: ${dataAsOf ?: "n/a"}" + (whenWords(lastRun)?.let { " · Last run: $it" } ?: "")
+/** What follows "Door · checked" in the line at the foot. The data's day has its year only when it is
+ * over ten months old: with it, the time of the last run is cut. */
+fun BoardFacts.words(nowMs: Long = System.currentTimeMillis()): String {
+    val old = runCatching { nowMs / 86_400_000 - LocalDate.parse(dataAsOf ?: "").toEpochDay() > 300 }.getOrDefault(true)
+    val day = dataAsOf?.let { if (old) plainDays(it) else plainDays(it).dropLast(5) } ?: "n/a"
+    return "Data: $day" + (whenWords(lastRun)?.let { " · Last run: $it" } ?: "")
+}
 
 /** The timed run in words where it is news: one that ended well, or still runs, says nothing on the phone. */
 fun BoardFacts.timedWords(): JobSaid? = timer?.takeIf { it.kind != "ok" && it.kind != "running" }

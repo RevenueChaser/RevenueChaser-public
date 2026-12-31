@@ -126,10 +126,15 @@ class FinAnswer(o: JsonObject) {
     val help = o.str("help") ?: ""
     val disclaimer = o.str("disclaimer") ?: ""
 }
+private val LISTED = Regex("""\['([^\]]*)'\]""")
+private val WHOLE_SHARES = Regex("""^(\d{1,3}(?:,\d{3})+)\.00$""")
+/** As the web's: a whole count of shares has no cents, a list has no brackets, a loss is `-$1`, and the store is named by its board. */
+private fun finWords(text: String) = WHOLE_SHARES.replace(LISTED.replace(text) { it.groupValues[1].split("', '").joinToString(", ") }, "$1")
+    .replace("ticker_scores", "Asymmetric Growth's stored scores").replace("\$-", "-\$")
 fun parseFinancials(body: ByteArray): FinAnswer {
     val o = json.parseToJsonElement(body.decodeToString()) as JsonObject
     check(o.truthy("ok") && "sections" in o) { leapsReason(o) ?: "the answer is not readable" }
-    return FinAnswer(o)
+    return FinAnswer(wordsOf(o, setOf("ticker", "as_of", "key", "kind", "tone", "grade"), ::finWords))
 }
 
 /** The names to pick from; a theme of a name is its place in the answer's `themes`. */

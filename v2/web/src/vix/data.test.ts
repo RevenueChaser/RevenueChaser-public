@@ -47,9 +47,9 @@ const empty: VixData = {
 
 describe('VIX board data', () => {
   it('labels an expiry with its short day and days to expiry', () => {
-    expect(shortExpiry('2026-12-23')).toBe('Dec 23');
-    expect(expiryLabel('2026-12-23', 5)).toBe('Dec 23 · 5d');
-    expect(expiryLabel('2027-01-06', 19)).toBe('Jan 6 · 19d');
+    expect(shortExpiry('2026-12-23')).toBe('23 Dec');
+    expect(expiryLabel('2026-12-23', 5)).toBe('23 Dec · 5d');
+    expect(expiryLabel('2027-01-06', 19)).toBe('6 Jan · 19d');
     // An unreadable day is kept as it came rather than guessed.
     expect(shortExpiry('unknown')).toBe('unknown');
   });
@@ -96,14 +96,14 @@ describe('VIX board data', () => {
       vix_close: [15.55, null],
     };
     expect(termSentences({ term, history })).toEqual({
-      atm: 'Front expiry Dec 23: ATM IV 81.2% · farthest expiry Dec 30: 76.4%.',
+      atm: 'Front expiry 23 Dec: ATM IV 81.2% · farthest expiry 30 Dec: 76.4%.',
       oi: 'All expiries: Calls 131,300 · Puts 155,300 contracts.',
-      front: 'Session 2026-12-18: front-month Calls 114,011 contracts.',
-      close: 'Last close: VIX 15.55 on 2026-12-17.',
+      front: 'Session 18 Dec 2026: front-month Calls 114,011 contracts.',
+      close: 'Last close: VIX 15.55 on 17 Dec 2026.',
     });
     const noIv = { ...term.expiries[1], expiry: '2027-03-17', atm_iv: null };
     expect(termSentences({ term: { expiries: [...term.expiries, noIv] }, history }).atm).toBe(
-      'Front expiry Dec 23: ATM IV 81.2% · farthest expiry with an IV Dec 30: 76.4%.',
+      'Front expiry 23 Dec: ATM IV 81.2% · farthest expiry with an IV 30 Dec: 76.4%.',
     );
     expect(termSentences(empty).atm).toBe('Front expiry —: ATM IV —.');
     expect(termSentences(empty).close).toBe('Last close: VIX — on —.');

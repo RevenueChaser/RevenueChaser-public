@@ -9,6 +9,7 @@ import com.revenuechaser.v2.ui.CompanyPage
 import com.revenuechaser.v2.ui.CompanyRead
 import com.revenuechaser.v2.ui.CompanyState
 import com.revenuechaser.v2.ui.CompanyTrail
+import com.revenuechaser.v2.ui.F13Panel
 import com.revenuechaser.v2.ui.FinAnswer
 import com.revenuechaser.v2.ui.NewsCall
 import com.revenuechaser.v2.ui.StoredNews
@@ -19,6 +20,7 @@ import com.revenuechaser.v2.ui.companyValuation
 import com.revenuechaser.v2.ui.companyless
 import com.revenuechaser.v2.ui.destOf
 import com.revenuechaser.v2.ui.finPath
+import com.revenuechaser.v2.ui.insiderScope
 import com.revenuechaser.v2.ui.newsCallPath
 import com.revenuechaser.v2.ui.newsStockPath
 import com.revenuechaser.v2.ui.obj
@@ -74,7 +76,7 @@ class CompanyTest {
     @Test fun everyCardSaysWhatTheWebSaysOfTheSameAnswer() {
         val seen = mutableSetOf<String>()
         for ((key, boards) in DRAWN) {
-            if (key == "valuation" || key == "analysts") continue
+            if (key == "valuation" || key == "analysts" || key == "insiders") continue
             val answer = companyAnswer(key)
             assertEquals(key, boards.jsonObject.keys, answer.cards.filter { it.state == "data" }.map { it.board }.toSet())
             for (card in answer.cards.filter { it.state == "data" }) {
@@ -91,6 +93,24 @@ class CompanyTest {
         assertEquals(DRAWN.obj("analysts")!!.str("scope"), rated.scope)
         assertEquals(words(DRAWN.obj("analysts")!!["lines"]), words(rated.lines))
         assertEquals(words(DRAWN["valuation"]), words(companyValuation(finAnswer("nord"))))
+        val trades = full.insiders!!.trades(companyNow)
+        assertEquals(DRAWN.obj("insiders")!!.str("scope"), insiderScope(trades))
+        assertEquals(words(DRAWN.obj("insiders")!!["rows"]), trades.map { listOf(it.side, it.date, it.who, it.role, it.trade, it.notes, it.shares, it.price, it.worth) })
+    }
+
+    @Test fun theChartMarksTheDaysInsidersBoughtOrSold() {
+        val p = full.price!!
+        val trades = full.insiders!!.trades(companyNow)
+        val year = p.chart("1Y", trades)
+        fun marks(panel: F13Panel, name: String) = panel.series.first { it.first == name }.second.mapIndexedNotNull { i, v -> v?.let { panel.labels[i] to it } }
+        assertEquals(listOf("2026-01-09" to 152.0, "2026-05-11" to 238.0, "2026-11-05" to 366.0, "2026-12-15" to 394.0), marks(year, "Insider buy ▲"))
+        assertEquals(listOf("2026-12-18" to 397.0), marks(p.chart("1M", trades), "Insider sale ▼"))
+        assertEquals(mapOf("Insider sale ▼" to false, "Insider buy ▲" to true), year.wedges)
+        val buys = year.series.first { it.first == "Insider buy ▲" }.second
+        assertEquals("$591K", year.saidAt("Insider buy ▲", buys, null))
+        assertEquals("no usable price", year.saidAt("Insider buy ▲", buys, year.labels.indexOf("2026-11-05")))
+        assertEquals("—", year.saidAt("Insider buy ▲", buys, year.labels.indexOf("2026-12-18")))
+        assertEquals("Without a buy or a sale the line stands alone", 1, p.chart("1Y", trades.filter { it.side.isEmpty() }).series.size)
     }
 
     @Test fun leapsCountsThePremiumOnlyWhereTheSourceGaveOne() {
@@ -108,7 +128,7 @@ class CompanyTest {
 
     @Test fun whoItIsItsPriceAndTheReturns() {
         assertEquals(listOf("Nasdaq", "Technology", "Semiconductors", "S&P 500", "Nasdaq Composite"), full.chips)
-        assertEquals("12/24 AM", full.reports)
+        assertEquals("24 Dec, before open", full.reports)
         val p = full.price!!
         assertEquals("52 weeks", p.rangeName)
         assertEquals(0.25, p.move!!, 0.005)
@@ -127,6 +147,7 @@ class CompanyTest {
         assertEquals("No daily bars stored for LONE." to false, alone.noPrice)
         assertEquals("Welcome, Lifecycle, Portfolio, Sector Rotation, Credit Report, SPX Gamma, VIX, Backtest", companyless(alone))
         assertEquals("absent" to "No analyst rating counts stored.", alone.ratings!!.let { it.state to it.words })
+        assertEquals("absent" to "No insider trade stored for the last 12 months.", alone.insiders!!.let { it.state to it.words })
         assertTrue(companyAnswer("unknown").unknown)
         val broken = companyAnswer("broken")
         assertEquals(true, broken.noPrice?.second)

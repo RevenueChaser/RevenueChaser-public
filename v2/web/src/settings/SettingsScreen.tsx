@@ -24,6 +24,7 @@ import { GrafanaFrame } from './GrafanaFrame';
 import { LOGS_BOARD } from './grafana';
 import { LlmWriters } from './LlmWriters';
 import { ServedFiles } from './ServedFiles';
+import { SourceTest } from './SourceTest';
 import { TickerLookup } from './TickerLookup';
 import { STALE_MINUTES, readAge } from './more';
 import { ReadsProvider } from './part';
@@ -34,6 +35,7 @@ export const SETTINGS_PAGES: readonly SettingsGroup[] = [
     name: 'Data',
     items: [
       { id: 'data', label: 'Database', words: 'ticker lookup name served files tables rows data flow storage llm writers need catalog routes board inputs serving builds example rows board files automations' },
+      { id: 'sources', label: 'Data sources', words: 'source test compare providers agree differ coverage candidates' },
       { id: 'health', label: 'Fetch/Health', words: 'jobs fetch build schedule timers grafana health providers universe tier fill backfill calendar stock filter ibkr gateway log in coverage open problems last runs recount folders' },
       { id: 'logs', label: 'Logs', words: 'logs requests job runs counters grafana' },
     ],
@@ -159,6 +161,7 @@ function Page({ id }: { id: string }) {
       </div></ReadsProvider>
     );
   }
+  if (id === 'sources') return <SourceTest />;
   if (id === 'appearance') {
     return (
       <section className="rc-panel rc-settings-page" data-rc="settings-appearance">

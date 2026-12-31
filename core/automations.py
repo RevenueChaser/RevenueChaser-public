@@ -181,6 +181,7 @@ BUILD_LOCK_WAIT_S = 3600
 MARKET_LOCK_WAIT_S = 1800   # market, the short twice-a-day build, waits half an hour
 # A chain step's wait for its predecessor: the predecessor's own build time, so a slow one still goes first.
 NIGHT_CHAIN_WAIT_MIN = 120
+FILING_ALERTS_LIMIT_S = 600   # the next build of the chain waits for them too
 # A step's limit: the chain wait, the lock wait and the build's own two hours (166 builder runs peaked at 107 min).
 NIGHT_BUILD_LIMIT_MIN = NIGHT_CHAIN_WAIT_MIN + BUILD_LOCK_WAIT_S // 60 + 120
 # The options build's wait for the evening chain's typed session (#2333): its done file came 06:42, 07:14, 06:46
@@ -243,7 +244,7 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                      "own two profile tables until then, so this job asked a model and wrote them), then every "
                      "pair scored (~27 s CPU for 5,111 profiles, "
                      "measured on the server 20 Nov 2026, #884) and the "
-                     "board rendered. Weekly, Sunday 22:15 (avo 20 Nov 2026: \"Tamam haftalik\"; that is also what "
+                     "board rendered, and the peers kept in relatedness_record when any changed. Weekly, Sunday 22:15 (avo 20 Nov 2026: \"Tamam haftalik\"; that is also what "
                      "the installed homesrv timer has had since 16 Nov, while these words still said every other "
                      "Sunday 07:30). It calls no model since #1520 (the 10 USD DeepSeek cap and the off-peak "
                      "wait stay as guards). The run happens in the dashboard (POST /run/module_relatedness, the "
@@ -252,7 +253,7 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                      "run on StoreLockedError after ~29 s; now a busy store exits 3 and nothing is written, and "
                      "with the dashboard down it exits 1."),
         # chain_meta is RC-ValueChain-Sync's (#2423); chain_filings is still written off the fundamentals layer
-        tables_written=("relatedness_scores", "relatedness_embeddings", "llm_cache", "chain_filings"),
+        tables_written=("relatedness_scores", "relatedness_embeddings", "relatedness_record", "llm_cache", "chain_filings"),
         offpeak_gated=True),
     AutomationEntry(
         name="RC-IBKR-Login-Check", label="IBKR Gateway login check",
@@ -367,8 +368,8 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "no download, no model call. Off the layer it exits 3 and asks for nothing. The rebuild runs in "
                     "the dashboard (POST /run/module_value_chain, the one writer): the task only queues it and "
                     "waits; with the dashboard down it exits 1. 04:20 is after the SEC reads' 90-minute limit "
-                    "(the server's timer starts them at 02:35) and clear of the hourly builder pass. Writes boards/value_chain.duckdb (chain_mentions, chain_meta).",
-        tables_written=("chain_mentions", "chain_meta"),
+                    "(the server's timer starts them at 02:35) and clear of the hourly builder pass. Writes boards/value_chain.duckdb (chain_mentions, chain_meta, and the links that changed in value_chain_record).",
+        tables_written=("chain_mentions", "chain_meta", "value_chain_record"),
         chain_wait_minutes=20,
         settings=TaskSettings(time_limit_minutes=90)),
     AutomationEntry(
@@ -444,7 +445,8 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "the sentence it came from and the headline id it was copied from; a field the model cannot "
                     "source is dropped, not stored. One call an hour and no fee: the writer is EVREN "
                     "(core/llm_jobs job news.reading), and the pass refuses to run at all on a paid writer "
-                    "unless it is started with paid=1, because an hourly pass is a standing cost. An hour with "
+                    "unless it is started with paid=1, because an hourly pass is a standing cost; a backup writer chosen on "
+                    "Settings answers while EVREN is busy or fails (core/llm_backup.py). An hour with "
                     "no stored headline asks nothing. An hour that got enough late headlines is read once more, four "
                     "hours after it ended, into a table of its own (#3044). Store-only otherwise: the headlines come from the board's "
                     "own 5-minute passes and no provider is fetched. The pass runs in the dashboard "
@@ -460,7 +462,7 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         description="The News board's headline sentiment (avo 13 Dec 2026): every hour at :50 the non-X headlines "
                     "with no label under the current prompt get positive, neutral or negative from the LLM job "
                     "news.sentiment (module_news/sentiment_llm.py; writer on Settings, EVREN by default, the DeepSeek "
-                    "API when avo picks it), newest first, at most 15 a run, written to boards/news.duckdb "
+                    "API when avo picks it; a backup writer answers while EVREN is busy or fails), newest first, at most 15 a run on EVREN, written to boards/news.duckdb "
                     "(news_sentiment). A paid writer keeps its off-peak gate and day cap; a refusal is a note and "
                     "the headlines wait. The pass runs in the dashboard (POST /run/news_sentiment, the one writer): "
                     "the task only queues it and waits; with the dashboard down it exits 1.",
@@ -1806,6 +1808,14 @@ def run_task(name: str, python: str | None = None, cwd: Path | str | None = None
                 break
         if logged:
             _run_log_finish(run_id, rc, _counts_of_run(log, before))
+        if rc == RESULT_OK and e.name == "RC-Build-Ownership":
+            # avo's insider and Congress alerts read what this build wrote (#3256); a fault in them is a line in the log.
+            fh.flush()
+            try:
+                subprocess.run([python or sys.executable, "-m", "revenuechaser.app.board_alerts"], cwd=str(cwd or package_parent()),
+                               stdout=fh, stderr=subprocess.STDOUT, env=env, timeout=FILING_ALERTS_LIMIT_S)
+            except (OSError, subprocess.SubprocessError) as exc:
+                fh.write(f"filing alerts: {exc}\n")
         fh.write(f"=== {stamp()} exit {rc}\n")
     if rc != RESULT_OK:
         why = last_reason(log, before)

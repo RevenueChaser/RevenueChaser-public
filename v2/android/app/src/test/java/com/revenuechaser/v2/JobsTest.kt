@@ -28,10 +28,10 @@ class JobsTest {
 
     @Test fun theRunLineSaysV1sWords() {
         val run = job("a", "running", phase = "scoring")
-        assertEquals("Running module_leaps · scoring · 42s", runLine(listOf(run), at + 42_000))
-        assertEquals("Running module_leaps · scoring · 2m 5s · +1 more", runLine(listOf(job("b", "queued"), run), at + 125_000))
+        assertEquals("Running LEAPS · scoring · 42s", runLine(listOf(run), at + 42_000))
+        assertEquals("Running LEAPS · scoring · 2m 5s · +1 more", runLine(listOf(job("b", "queued"), run), at + 125_000))
         assertEquals("Queued behind another job…", runLine(listOf(job("b", "queued")), at))
-        assertEquals("Running module_leaps · 0s · stopping at the next safe point", runLine(listOf(job("a", "running", phase = "module_leaps", asked = true)), at))
+        assertEquals("Running LEAPS · 0s · stopping at the next safe point", runLine(listOf(job("a", "running", phase = "module_leaps", asked = true)), at))
         assertEquals(listOf("queued", "running…", "stopping…"), listOf(job("b", "queued"), run, job("a", "running", asked = true)).map(::jobWord))
         val parsed = parseJobs("""{"jobs":[{"id":"a","module":"rotation","status":"running","produces":["module_sector_rotation"]}]}""".toByteArray())!!
         assertEquals(listOf("module_sector_rotation"), parsed.single().produces)
@@ -50,7 +50,7 @@ class JobsTest {
         assertNull(lane.said.value)
         assertEquals(1, lane.done.value.first)
         lane.take(listOf(job("b", "error", error = "the store is locked"), job("c", "cancelled")))
-        assertEquals(JobSaid(false, "module_leaps: run failed: the store is locked"), lane.said.value)
+        assertEquals(JobSaid(false, "LEAPS: run failed: the store is locked"), lane.said.value)
         assertEquals("a failed job wrote nothing to read", 1, lane.done.value.first)
     }
 
@@ -88,7 +88,9 @@ class JobsTest {
         val text = """{"module":"module_leaps","data_as_of":"2026-12-23","last_run":"2026-12-24T03:12:00+01:00",
             "timer":{"name":"RC","last_run":"2026-12-24T12:33:00+01:00","kind":"warn","text":"did not run: no bars for today","on":true}}"""
         val facts = parseFacts("module_leaps", 200, text)!!
-        assertEquals("Data: 2026-12-23 · Last run: 24 Dec, 03:12", facts.words())
+        val now = Instant.parse("2027-01-02T08:00:00Z").toEpochMilli()
+        assertEquals("Data: 23 Dec · Last run: 24 Dec, 03:12", facts.words(now))
+        assertEquals("Data: 23 Dec 2025", facts.copy(dataAsOf = "2025-12-23", lastRun = null).words(now))
         assertEquals(JobSaid(true, "Last timed run: 24 Dec, 12:33 · did not run: no bars for today"), facts.timedWords())
         assertEquals(false, parseFacts("x", 200, text.replace("warn", "red"))!!.timedWords()!!.ok)
         assertNull(parseFacts("x", 200, text.replace("warn", "ok"))!!.timedWords())

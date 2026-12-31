@@ -50,10 +50,10 @@ describe('lookupTicker', () => {
 describe('the answer as v1 draws it', () => {
   it("writes a table's rows and both ends, or the count alone, or why it could not be read", () => {
     const [bars, splits] = DATA.files[0].tables;
-    expect(lookupSince(bars)).toBe('2500 rows · 2016-01-04 → 2026-12-04');
+    expect(lookupSince(bars)).toBe('2500 rows · 4 Jan 2016 → 4 Dec 2026');
     expect(lookupSince({ table: 'security', rows: 1, first: null, last: null })).toBe('1 row · no date kept');
     expect(lookupSince({ table: 'delisted_price_bar_daily', rows: 2747, first: '1991-06-05', last: '2002-04-25', note: 'another company that used this ticker until 2002' }))
-      .toBe('2747 rows · 1991-06-05 → 2002-04-25 · another company that used this ticker until 2002');
+      .toBe('2747 rows · 5 Jun 1991 → 25 Apr 2002 · another company that used this ticker until 2002');
     expect(lookupSince(splits)).toBe('could not read — IOException: locked');
   });
   it('gives a file with rows its own group and puts the rest in one, each with why', () => {

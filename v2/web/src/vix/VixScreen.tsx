@@ -19,7 +19,7 @@ import {
 import { Shell } from '../components/shell';
 import { ADD_LATER } from '../components/views';
 import { V2_BOARDS, openBoard, useSearch } from '../components/boards';
-import { MISSING, num, price } from '../format/format';
+import { MISSING, num, plainDays, price } from '../format/format';
 import {
   atmPercent,
   categoryIndex,
@@ -64,7 +64,7 @@ function positioningBodies(
     kind: 'chart',
     xKind: 'value',
     yLabel: 'Contracts',
-    method: `Open interest per strike for the ${name} expiry at the close of ${session ?? MISSING} (ThetaData reports open interest one trading day late); calls above the line, puts below. VIX and VIXW summed.`,
+    method: `Open interest per strike for the ${name} expiry at the close of ${plainDays(session ?? MISSING)} (ThetaData reports open interest one trading day late); calls above the line, puts below. VIX and VIXW summed.`,
     mark: 'bars',
     mirrored: true,
     markers,
@@ -82,7 +82,7 @@ function positioningBodies(
       kind: 'chart',
       xKind: 'value',
       yLabel: 'Contracts',
-      method: `Change in open interest per strike for the ${name} expiry, ${session ?? MISSING} against ${priorSession ?? MISSING}; a bar above the line is contracts added, below the line contracts closed. VIX and VIXW summed.`,
+      method: `Change in open interest per strike for the ${name} expiry, ${plainDays(session ?? MISSING)} against ${plainDays(priorSession ?? MISSING)}; a bar above the line is contracts added, below the line contracts closed. VIX and VIXW summed.`,
       mark: 'bars',
       compactTicks: true,
       markers,
@@ -208,7 +208,7 @@ export default function VixScreen() {
 
   const headline = data === null
     ? null
-    : `VIX ${price(data.spot)} · session ${data.session ?? MISSING} · open interest at the close of ${data.oi_date ?? MISSING}`;
+    : plainDays(` · session ${data.session ?? MISSING} · open interest at the close of ${data.oi_date ?? MISSING}`);
 
   const body = (() => {
     if (loaded.status === 'down') return <Notice tone="neg">Could not load the VIX board. Reload the page to try again.</Notice>;
@@ -254,7 +254,7 @@ export default function VixScreen() {
             </p>
           </Panel>
           <Panel
-            title={`Change in open interest vs ${data.prior_oi_date ?? MISSING}`}
+            title={`Change in open interest since ${plainDays(data.prior_oi_date ?? MISSING)}`}
             description="Day-over-day change in open interest per strike for the chosen expiry."
             honestScope="A strike the prior session did not list counts as zero there; a new expiry has no comparison."
             footer={footer}
@@ -375,7 +375,7 @@ export default function VixScreen() {
           name="VIX"
           state={loaded.status}
           count={expiries.length + (data?.term.expiries.length ?? 0)}
-          scope={data?.session ? `session ${data.session}` : 'no session'}
+          scope={data?.session ? `session ${plainDays(data.session)}` : 'no session'}
           off={{ LAYOUTS: ADD_LATER, REFRESH: ADD_LATER, ADD: ADD_LATER, SAVE: ADD_LATER, RESET: ADD_LATER }}
           onAction={() => undefined}
         />
@@ -391,9 +391,9 @@ export default function VixScreen() {
     >
       <div className="rc-vix" data-rc="vix">
         <header className="rc-vix-head">
-          <h1 className="rc-vix-title">VIX</h1>
           {headline !== null && (
             <span className="rc-vix-headline" data-rc="vix-headline">
+              <b>{`VIX ${price(data?.spot ?? null)}`}</b>
               {headline}
             </span>
           )}

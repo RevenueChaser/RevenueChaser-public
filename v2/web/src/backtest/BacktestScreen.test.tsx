@@ -81,13 +81,13 @@ it('RUN sends the picked rule once, and a refusal is said on the screen', async 
   const calls = open('', [[/run\/backtest$/, { ok: false, error: 'store_building', message: 'The store is being built.' }, 409]]);
   await ready();
   pick('Days held', '60');
-  fireEvent.click(button('RUN'));
+  fireEvent.click(button('Run'));
   await waitFor(() => expect(document.querySelector('.rc-notice')).not.toBeNull());
   const sent = calls.filter((c) => c.method === 'POST');
   expect(sent).toHaveLength(1);
   const rule = JSON.parse(new URLSearchParams(String(sent[0].body)).get('rule') ?? '{}');
   expect(rule).toEqual({ buy: [{ kind: 'average', side: 'above', days: 200 }], hold: 60 });
-  expect(button('RUN').disabled).toBe(false);
+  expect(button('Run').disabled).toBe(false);
 });
 
 it('RUN to its end: the job is followed, the list is read again and the new result opens', async () => {
@@ -101,7 +101,7 @@ it('RUN to its end: the job is followed, the list is read again and the new resu
     return ran && /backtest\/v2$/.test(url) ? json({ ...board, tries: [row, ...board.tries] }) : door(url, init);
   });
   await ready();
-  fireEvent.click(button('RUN'));
+  fireEvent.click(button('Run'));
   await waitFor(() => expect(at('backtest-result')?.textContent).toContain('The new rule.'), { timeout: 4500 });
   expect(rows(screen.getByRole('table', { name: 'Rules run' }))).toHaveLength(board.tries.length + 1);
   expect(button('Open its result')).toBeTruthy();
@@ -125,14 +125,14 @@ it('conditions are added up to the most, removed, and the same one twice cannot 
   expect(screen.getAllByLabelText(/^Condition \d$/)).toHaveLength(board.most - 1);
   pick('Condition 2', board.kinds[0].name);
   pick('Condition 2, days', '200');
-  expect(button('RUN').disabled).toBe(true);
+  expect(button('Run').disabled).toBe(true);
   expect(at('backtest-next')?.textContent).toContain('twice');
 });
 
 it('without its price file the board says why and runs nothing', async () => {
   open('', [[/backtest\/v2$/, { ...board, ready: false, why: 'the price file is not built' }]]);
   await ready();
-  expect(button('RUN').disabled).toBe(true);
+  expect(button('Run').disabled).toBe(true);
   expect(at('backtest-next')?.textContent).toContain('the price file is not built');
 });
 

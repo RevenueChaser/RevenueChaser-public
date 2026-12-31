@@ -10,7 +10,7 @@ import { AppBar, Chip, CommandBox, DataTable, Notice, ScreenToolbar, SegmentedCo
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
 import { useJobEnds } from '../components/jobs';
-import { footerLine } from '../format/format';
+import { footerLine, plainDays } from '../format/format';
 import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
 import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
 import {
@@ -195,7 +195,7 @@ export default function LeapsScreen() {
         {note !== null && <Notice tone="neg">{note}</Notice>}
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
         {loaded.status === 'down' && (
-          <Notice tone="neg">{d === null ? `The board did not load (${loaded.detail}). Press REFRESH to try again.` : `The rows below were read before; the board could not be read now (${loaded.detail}).`}</Notice>
+          <Notice tone="neg">{d === null ? `The board did not load (${loaded.detail}). Press Refresh to try again.` : `The rows below were read before; the board could not be read now (${loaded.detail}).`}</Notice>
         )}
         {loaded.status === 'no data' && (
           <Notice>
@@ -255,10 +255,11 @@ export default function LeapsScreen() {
                 onSortChange={setBy}
                 listCount={watch.count}
                 onOpenWatchLists={(t) => setWatchOpen(watchOpen === t ? null : t)}
-                caption={`${l.view}, session of ${d.session}`}
+                caption={`${l.view}, session of ${plainDays(d.session)}`}
                 formatCell={format}
                 renderCell={cell}
                 drawnText={drawn}
+                fill
               />
             )}
             {l.product !== 'index' && l.counts.index > 0 && (

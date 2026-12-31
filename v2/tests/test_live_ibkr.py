@@ -161,7 +161,7 @@ def test_the_chart_is_history_and_then_the_forming_bar(lane):
     src, sock = lane
     rid = ask(src, sock, how="subscribe_bars")
     asked = sock.messages("20")[0]
-    assert asked[-9:] == ["0", "", "1 min", "2 D", "1", "TRADES", "2", "1", ""]
+    assert asked[-9:] == ["0", "", "1 min", "10 D", "1", "TRADES", "2", "1", ""]
     sock.chunks.append(frame(17, rid, "from", "to", 2, 1766413800, 1.0, 4.0, 0.5, 2.0, 100, 1.5, 7,
                              1766413860, 2.0, 3.0, 1.5, 2.5, 50, 2.2, 3)
                        + frame(90, rid, 5, 1766413860, 2.0, 2.75, 3.5, 1.25, 2.3, 80))
