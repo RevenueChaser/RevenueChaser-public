@@ -96,3 +96,33 @@ def test_a_429_waits_what_the_gate_asks_not_a_fixed_two_seconds(rawstore_tmp_db,
     client = _Client(busy, _ok())
     claude.complete("s", "u", client=client)
     assert len(waits) == 1 and 7.0 <= waits[0] <= 7.0 * 1.25
+
+
+def test_a_reply_without_an_answer_is_booked_by_its_tokens(rawstore_tmp_db):
+    tokens_in, tokens_out = {"prompt_tokens": 1_000_000}, {"completion_tokens": 1_000_000}
+    for reply in (_ok("", tokens_in), _ok("", tokens_out), _ok("", {}),
+                  _Resp(200, {"choices": [{"message": {}, "finish_reason": "length"}], "usage": tokens_out}),
+                  _Resp(200, {"choices": [], "usage": tokens_in})):
+        with pytest.raises(llm_jobs.Error, match="no content"):
+            claude.complete("s", "u", client=_Client(reply))
+    assert ops.spend_micros_today("claude") == 2 * 2_000_000 + 2 * 10_000_000
+
+
+@pytest.mark.parametrize("status, text", [
+    (402, "{}"), (400, '{"error": {"message": "litellm.BadRequestError: AnthropicException - {\\"error\\": {\\"message\\": '
+                       '\\"Your credit balance is too low to access the Anthropic API.\\"}}"}}')])
+def test_an_empty_balance_is_a_writer_that_is_down(rawstore_tmp_db, status, text):
+    reply = _Resp(status, {})
+    reply.text = text
+    with pytest.raises(llm_jobs.TransientError, match="no balance left"):
+        claude.complete("s", "u", client=_Client(reply))
+    assert ops.spend_micros_today("claude") == 0
+
+
+def test_a_second_attempt_asks_the_day_cap_again(rawstore_tmp_db, monkeypatch):
+    monkeypatch.setenv(llm_spend.CAP_ENV, "1")
+    monkeypatch.setattr(claude, "_sleep", lambda s: ops.count_spend("deepseek", "m", calls=1, usd_micros=1_000_000))
+    http = _Client(_Resp(429, {}), _ok())
+    with pytest.raises(llm_jobs.BudgetSpent):
+        claude.complete("s", "u", client=http)
+    assert http.calls == 1

@@ -1,11 +1,11 @@
 {
  "full": {
   "module_earnings_radar": {
-   "scope": "Tier B — Watchlist — AM",
+   "scope": "Tier B, watchlist",
    "lines": [
-    ["Reports", "12/24 AM", "", ""],
-    ["Action", "OPTIONS_BULL", "pos", ""],
-    ["Direction", "BULLISH_LEAN", "pos", ""],
+    ["Reports", "24 Dec, before open", "", ""],
+    ["Action", "Options, bullish", "pos", ""],
+    ["Direction", "▲ Bullish", "pos", ""],
     ["Confidence", "62%", "pos", ""],
     ["Expected move", "6.4%", "", ""]
    ],
@@ -125,11 +125,11 @@
  },
  "broken": {
   "module_earnings_radar": {
-   "scope": "Tier B — Watchlist — AM",
+   "scope": "Tier B, watchlist",
    "lines": [
-    ["Reports", "12/24 AM", "", ""],
-    ["Action", "OPTIONS_BULL", "pos", ""],
-    ["Direction", "BULLISH_LEAN", "pos", ""],
+    ["Reports", "24 Dec, before open", "", ""],
+    ["Action", "Options, bullish", "pos", ""],
+    ["Direction", "▲ Bullish", "pos", ""],
     ["Confidence", "62%", "pos", ""],
     ["Expected move", "6.4%", "", ""]
    ],

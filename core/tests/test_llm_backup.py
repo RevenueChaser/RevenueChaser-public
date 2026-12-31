@@ -106,6 +106,18 @@ def test_a_stored_backup_that_no_longer_fits_blocks_no_other_jobs_save(monkeypat
     assert board_settings.validate(llm_jobs.BOARD, {CREDIT.backup_model_key: THINK}) != []
 
 
+@pytest.mark.parametrize("stored, changes", [
+    # its model is retired: the row reads "none", and a save of the model alone would bring it back
+    ({NEWS.backup_writer_key: "deepseek", NEWS.backup_model_key: "deepseek-retired"}, {NEWS.backup_model_key: THINK}),
+    # the main writer was on its provider and moves away: no backup key is in the save at all
+    ({**PICK, NEWS.writer_key: "deepseek", NEWS.model_key: THINK}, {NEWS.writer_key: "evren", NEWS.model_key: EVREN[1]})])
+def test_a_stored_paid_backup_that_counts_again_is_confirmed_like_a_new_one(monkeypatch, stored, changes):
+    monkeypatch.setattr(settings_store, "overrides", lambda board: dict(stored))
+    assert llm_jobs.backup(NEWS.id) is None
+    assert llm_jobs.paid_backups(changes) == [(NEWS, "deepseek", THINK)]
+    assert llm_jobs.paid_backups({CREDIT.model_key: EVREN[1]}) == []
+
+
 def test_the_confirm_gives_the_calculated_cost_for_the_deepseek_api_alone():
     assert "under $10 a month" in llm_jobs.paid_backup_text([(NEWS, "deepseek", THINK)])
     assert "when its main model is busy or fails" in llm_jobs.paid_backup_text([(NEWS, "deepseek", THINK)])
@@ -211,7 +223,13 @@ def test_a_busy_evren_starts_the_run_on_the_backup_but_never_moves_a_run_to_evre
     monkeypatch.setattr(settings_store, "overrides", lambda board: {
         NEWS.writer_key: "deepseek", NEWS.model_key: THINK, NEWS.backup_writer_key: "evren", NEWS.backup_model_key: EVREN[1]})
     assert not llm_backup.instead_of_evren(NEWS.id)
-    assert llm_backup.Writer(NEWS.id, evren_busy=True).pair == ("deepseek", THINK)
+    writer = llm_backup.Writer(NEWS.id, evren_busy=True)
+    assert writer.pair == ("deepseek", THINK)
+    clients(main, Fake(llm_jobs.TransientError("DeepSeek HTTP 503")))
+    writer = llm_backup.Writer(NEWS.id, evren_busy=True)
+    with pytest.raises(llm_jobs.TransientError):        # another run has EVREN's turn (#3377)
+        writer.ask("s", "u")
+    assert main.asked == [] and llm_backup.Writer(NEWS.id).ask("s", "u")[1] == EVREN
 
 
 def test_a_run_of_many_threads_asks_evren_as_many_at_a_time_as_it_takes(chosen, monkeypatch):

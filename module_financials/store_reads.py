@@ -22,8 +22,8 @@ newest stored **fiscal year**, so a peer that reported three months ago is on an
 ``P/E`` is the market cap over that year's net income, because the store has no ``trailingPE``.
 
 A field the record does not carry leaves its multiple ``None``, which the engine already renders as a blank and
-keeps out of the percentile. ``revenue`` is read by name only, so a bank peer carrying one of the two bank top
-lines and no ``revenue`` gets no EV/Revenue multiple — the rule of #450, unchanged.
+keeps out of the percentile. ``revenue`` is read by name only: a US bank has one, its net interest plus its noninterest
+income (#3222), and an IFRS bank carries a bank top line and no ``revenue``, so it gets no EV/Revenue multiple (#450).
 """
 from __future__ import annotations
 

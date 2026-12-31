@@ -4,7 +4,7 @@
 :where(.rc-tk) :where(p, ul) { margin: 0; padding: 0; }
 .rc-tk [data-tone='pos'] { color: var(--pos); }
 .rc-tk [data-tone='neg'] { color: var(--neg); }
-.rc-tk span[data-tone='amber'] { color: var(--amber); }
+.rc-tk span[data-tone='amber']:not(.rc-chip) { color: var(--amber); }
 .rc-tk span[data-tone='sky'] { color: var(--sky); }
 .rc-tk a { color: var(--accent); text-decoration: none; }
 .rc-tk a:hover { text-decoration: underline; }

@@ -58,6 +58,22 @@ def test_a_label_takes_the_name_the_second_source_gives():
     assert _got([_said("Acme", 20)], [_tag("Customer A", 0.2)]) == [("Acme", 0.2, "text and tag")]
 
 
+def test_a_customer_with_its_own_companies_is_one_and_two_customers_with_theirs_are_not_3359():
+    """TRIP: Booking and Expedia are 21% together, and the 21% was kept as one customer's."""
+    def kept(party):
+        return bool(_got([_said(party, 21, party_is="several together")], [_tag("Acme" if "Acme" in party else "Customer A", 0.21)]))
+
+    one = ["Acme Inc. and its affiliated entities", "Acme (and its subsidiaries)", "Acme and its subsidiaries and affiliates",
+           "unnamed 1 and its subsidiaries", "Acme.com, Inc., and its affiliates",
+           "Acme, Inc. and its affiliates, including Acme Club and Acme.com", "Acme, L.L.C. and its affiliates",
+           "our largest customer and its affiliates", "one of our largest customers and its affiliates"]
+    more = ["Acme (and its subsidiaries) and Bolt (and its subsidiaries)", "Acme (and its subsidiaries), Bolt (and its subsidiaries)",
+            "Acme and Bolt and their subsidiaries", "top five customers and their affiliates",
+            "our top five channel partners and their affiliates", "five largest partners and their affiliates",
+            "two of our largest customers and their affiliates", "Acme (and its subsidiaries), Samsung (and its subsidiaries)"]
+    assert [p for p in one if not kept(p)] == [] and [p for p in more if kept(p)] == []
+
+
 @pytest.mark.parametrize("change", [
     {"of": "receivables"}, {"of": "part of revenue"}, {"party_is": "several together"}, {"party_is": "kind or channel"},
     {"period": "part of a year"}, {"year": 2024}, {"quote": "No customer accounted for more than 20% of revenue."},

@@ -99,15 +99,15 @@ route's own `/refresh` address.
 | SPX Gamma | `/run/spxgamma` | `date` | bespoke view; see below |
 | Financials | `/run/quick` | `ticker` (required) | per-ticker: `?refresh=1&ticker=X` |
 | Co-movement | `/run/module_comovement` | `mode=fetch` | model-only; writes .cache only (runs persist on Fetch). v1's page load writes its own page and rows, never v2's envelope; v2 posts `/run/module_comovement/refresh`, and `/run/module_comovement/variant/<universe>/<market>/<horizon>/<window>` for another setting |
-| Value Chain | `/run/module_value_chain` | `mode=fetch` | model-only (reads `boards/value_chain.duckdb`, #860 stage 1; on the fundamentals layer the 10-K business sections and the XBRL major customers in `fundamentals.duckdb` instead, and a Fetch downloads nothing) |
-| Relatedness | `/run/module_relatedness` (the weekly task's only, `X-RC-Panel: cli`; the board has no Fetch button, D2) | `mode=fetch`, `usd_cap` | model-only (reads the annual report text in `fundamentals.duckdb` and the SEC service's profiles where they are, copied nowhere; `edgar.duckdb` and `raw.duckdb` went with #860). Fetch calls no model (#1520); on the fundamentals layer it downloads nothing, off it the filings corpus is read through `vc_engine.fetch_corpus`; only Fetch writes `relatedness_scores` and `run_registry` (`module_relatedness/engine.py:81-92`, `:449-466`). v1's page load writes its own page and rows, never v2's files; v2 posts `/run/module_relatedness/refresh` |
+| Value Chain | `/run/module_value_chain` | `mode=fetch` | model-only (reads `boards/value_chain.duckdb`, #860 stage 1; on the fundamentals layer the 10-K business sections and the XBRL major customers in `fundamentals.duckdb` instead, and a Fetch downloads nothing); a Fetch writes the links to `chain_mentions` and the changed ones to `value_chain_record` |
+| Relatedness | `/run/module_relatedness` (the weekly task's only, `X-RC-Panel: cli`; the board has no Fetch button, D2) | `mode=fetch`, `usd_cap` | model-only (reads the annual report text in `fundamentals.duckdb` and the SEC service's profiles where they are, copied nowhere; `edgar.duckdb` and `raw.duckdb` went with #860). Fetch calls no model (#1520); on the fundamentals layer it downloads nothing, off it the filings corpus is read through `vc_engine.fetch_corpus`; only Fetch writes `relatedness_scores`, `relatedness_record` and `run_registry` (`module_relatedness/engine.py:81-92`, `:449-466`). v1's page load writes its own page and rows, never v2's files; v2 posts `/run/module_relatedness/refresh` |
 | Sector Rotation | `/run/rotation` | `start`, `end` (optional) | store |
 | Asymmetric Growth | `/run/module_asymmetric_growth` | `mode=fetch`, `refresh_universe`, `no_fetch` | model-only |
 | Swing Potential | `/run/swing` | `mode=fetch`, `refresh_universe`, `no_fetch` | model-only |
 | Fundamentals | `/run/module_fundamentals` | `mode=fetch`, `refresh_universe`, `no_fetch` | model-only |
 | SEC 13F | `/run/module_sec_13f` (Fetch: names/sectors → shares outstanding → render; no UW key needed, and no SEC call since G9 — the builder owns the numbers) | — | store |
 | Lifecycle (v2 only, #65) | `/run/module_lifecycle` (one scan of the stored prices, statements and universe; no provider; the list is frozen once a session; `RC-Fetch-Lifecycle` runs it after the prices build) | — | the same job; v1's tab address serves a signpost to v2 |
-| Chart Setups (v2 only, #68) | `/run/module_chart_setups` (one scan of the stored daily bars and universe; no provider; `RC-Fetch-ChartSetups` runs it after the prices build) | — | the same job; v1's tab address serves a signpost to v2 |
+| Chart Setups (v2 only, #68) | `/run/module_chart_setups` (one scan of the stored daily bars and universe; no provider; the lists are recorded once a session; `RC-Fetch-ChartSetups` runs it after the prices build) | — | the same job; v1's tab address serves a signpost to v2 |
 | LEAPS | *(the scan is switched off, #730: `/run/module_leaps` answers `409` and the job is not registered; the tab reads the stored sessions on each load, and a "no data yet" page before the first)* | — | model-only; v2 reads the same payload live at `/api/leaps/v2` |
 | Watch lists | *(none, #786: a watch list is typed, not downloaded; the board has no Fetch and no job)* | — | store — avo's lists from `boards/watchlists.duckdb`, the numbers beside them from the rcdata layer (`prices.bars`, `prices.latest`, `identity.security`, `market.series`) |
 | Forwards Testing | *(none)* | — | always live from files |
@@ -289,11 +289,12 @@ know its datasets until its due step has run, so it takes them in the drain rath
   process's live `.rc-proc-<pid>` marker sits in the store dir or the market dir (F8 A). The deploy gate reads
   it. A running SEC reader (`sec/reads`, hours to days of EVREN) writes no store and does not make it false; `beside` names
   it, and a deploy stops it first with `POST /api/build/schedule/sec/reads/pause`: it finishes the request it is on, stores
-  what it has read and ends (`resume` lets the next run start). A scheduled board Fetch and the daily number check ask it too, but do not wait for a lock that writes no store
+  what it has read and ends (`resume` lets the next run start). A paused dataset also refuses a recheck with `--apply`. A scheduled board Fetch and the daily number check ask it too, but do not wait for a lock that writes no store
   (an SEC reads round, a fetch-only run; `app/jobs.py` `in_the_way`, #3138), and neither does a Fetch pressed in v2.
   Relatedness still waits for an SEC reads round. News reading and News sentiment take a turn at EVREN instead (the lock
-  `evren_turn`): the reader holds it for one company at a time and stands still between two companies while a News job runs or
-  another process writes a store. The Earnings Radar's daily record waits for every lock but the reader's, and the number check for the two fetch-only runs whose Parquet it reads.
+  `evren_turn`): the reader holds it for one request at a time, gives it away between two requests and while a full EVREN is
+  waited out, and stands still while a News job asks EVREN (the job itself holds `evren_news`, whoever started it). Before it plans a
+  question, and before each company whichever writer reads it, a fetch-only reader also waits while another process writes a store (#3380). The Earnings Radar's daily record waits for every lock but the reader's, and the number check for the two fetch-only runs whose Parquet it reads.
 - **`GET /api/column-fill`** (#2910): `{ok, empty: [{board, name, column, label, kind, since, issue?}]}`, the shown
   columns that stand empty on the boards `app/column_fill.py` counts. Earnings Radar, Fundamentals, Swing Potential,
   Asymmetric Growth, Lifecycle, Chart Setups, SEC 13F, Relatedness, Value Chain and Co-movement are counted after each job that writes

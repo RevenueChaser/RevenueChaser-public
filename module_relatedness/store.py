@@ -1,7 +1,8 @@
 """Durable Relatedness store (``boards/relatedness.duckdb``) — Phase 6.
 
 What the board keeps of its own: the company vectors (``relatedness_embeddings``), the peer scores
-(``relatedness_scores``), the theme tables and the shared ``llm_cache``.
+(``relatedness_scores``), the record of the runs (``relatedness_record``, ``record.py``), the theme tables and the
+shared ``llm_cache``.
 
 A **profile** is none of them any more. It is the SEC reading service's ``company.profile`` answer, read where it
 is (``engine.service_rows``, #894 step 3b; avo, 24 Nov 2026: "Relatedness da Value chain gibi olsun, ek
