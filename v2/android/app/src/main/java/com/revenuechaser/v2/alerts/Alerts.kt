@@ -32,10 +32,7 @@ data class AlertMessage(
     val key: String, val title: String, val text: String, val atS: Double, val ticker: String?, val note: String,
     /** The price a price alert fired at; null for any other message. */
     val price: Double? = null, val ofBoard: Boolean = false,
-) {
-    /** With the price in it: a notification's first line has to do on its own. */
-    val headline: String get() = if (price == null) title else "$title, now ${money(price)}"
-}
+)
 
 data class PriceAlert(val id: String, val ticker: String, val above: Boolean, val price: Double, val note: String, val armed: Boolean, val firedKey: String?)
 

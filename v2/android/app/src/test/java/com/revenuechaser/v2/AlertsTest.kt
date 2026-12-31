@@ -189,7 +189,7 @@ class AlertsTest {
         assertEquals(listOf(ALERTS_NOW + 3_600_000, ALERTS_NOW + 3 * 3_600_000, close, MUTE_OPEN_END), all.map { it.end(ALERTS_NOW) })
         assertEquals("the next session is not known", 3, muteChoices(close, close).size)
         assertEquals("Muted until 22:00", muteWords(close, ALERTS_NOW))
-        assertEquals("Muted until you unmute", muteWords(MUTE_OPEN_END, ALERTS_NOW))
+        assertEquals("Muted", muteWords(MUTE_OPEN_END, ALERTS_NOW))
     }
 
     private fun event(n: Int) = AlertMessage("k$n", "t$n", "", n.toDouble(), null, "")
@@ -277,7 +277,7 @@ class AlertNoticesTest {
         look("b:1", "a:1")
         assertEquals(1, manager.size())
         val shown = manager.allNotifications.single()
-        assertEquals("AAA at or above 150.00, now 150.02", shown.extras.getString("android.title"))
+        assertEquals("AAA at or above 150.00", shown.extras.getString("android.title"))
         assertEquals(AlertNotices.CHANNEL, shown.channelId)
         assertEquals("/api/v1/alerts?phone=1&by=line&seen=1&wait=25", server.takeRequest().path)
     }

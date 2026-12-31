@@ -160,7 +160,7 @@ object AlertNotices {
     private fun show(ctx: Context, m: AlertMessage) {
         val text = listOf(m.text, m.note).filter { it.isNotEmpty() }.joinToString("\n")
         val price = m.price != null
-        val b = alert(ctx, if (price) CHANNEL else if (m.ofBoard) BOARDS else PROBLEMS, m.headline, m.text, text, (m.atS * 1000).toLong(), silent = price && Mute.until(ctx) != null)
+        val b = alert(ctx, if (price) CHANNEL else if (m.ofBoard) BOARDS else PROBLEMS, m.title, m.text, text, (m.atS * 1000).toLong(), silent = price && Mute.until(ctx) != null)
         NotificationManagerCompat.from(ctx).notify(m.key, MESSAGE, (if (price) Mute.buttons(ctx, b) else b).build())
     }
 

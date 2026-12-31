@@ -23,7 +23,7 @@ fun muteChoices(closeMs: Long?, nowMs: Long): List<MuteFor> = listOfNotNull(
 )
 
 fun muteWords(untilMs: Long, nowMs: Long): String =
-    if (untilMs == MUTE_OPEN_END) "Muted until you unmute" else "Muted until ${stamp(untilMs, nowMs)}"
+    if (untilMs == MUTE_OPEN_END) "Muted" else "Muted until ${stamp(untilMs, nowMs)}"
 
 /** Price alerts without sound and vibration for a time. They still come; board alerts and problems keep their sound. */
 object Mute {

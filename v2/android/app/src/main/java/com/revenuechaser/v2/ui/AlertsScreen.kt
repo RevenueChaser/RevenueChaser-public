@@ -175,7 +175,7 @@ private fun Said(line: AlertLine) {
 @Composable
 private fun MutePanel(mutedUntil: Long?, closeMs: Long?, nowMs: Long, onMute: (MuteFor?) -> Unit) = CoPanel {
     if (mutedUntil != null) {
-        Text("${muteWords(mutedUntil, nowMs)}. Price alerts still come, without a sound.", color = LocalRc.current.amber, fontSize = 12.5.sp, lineHeight = 17.sp)
+        Text("${muteWords(mutedUntil, nowMs)}. Price alerts come silently.", color = LocalRc.current.amber, fontSize = 12.5.sp, lineHeight = 17.sp)
         RcButton("Unmute", { onMute(null) }, Modifier.semantics { contentDescription = "Unmute price alerts" })
     } else {
         CoQuiet("Mute price alerts")
