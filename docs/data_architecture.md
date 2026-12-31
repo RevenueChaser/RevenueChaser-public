@@ -959,7 +959,7 @@ The whole store build, from the build file's opening to its swap, has its own pe
 file, `<MARKET_DIR>/<kind>.duckdb`. The identity spine, `spine` (serving schema version `13`), is described under
 "The identity spine" below; the prices store, `prices` (serving schema version `1`), under "The prices store"
 below; the delisted history, `delisted` (serving schema version `2`), under "The delisted serving layer" after
-it; the ownership store, `ownership` (serving schema version `14`), under "The ownership store" below; the
+it; the ownership store, `ownership` (serving schema version `15`), under "The ownership store" below; the
 fundamentals layer, `fundamentals` (serving schema version `13`), under "Fundamentals" after it; and the options
 data, `options` (serving schema version `8`), under "The options data" after it; and the SEC form reader, `sec_forms` (serving schema version `1`), under "The SEC form reader"; and the SEC reader tool, `sec_reads` (serving schema version `3`), under "The SEC reader tool" last. The nine numbers live in `rcdata/serving_versions.py`, outside the builder's rules fingerprint
 (`rcdata/build/dirty.py`), so a bump makes only its own kind's next build whole (#649). The market data,
@@ -1966,6 +1966,7 @@ never writes it. Nothing here writes `raw.duckdb`: the old 13F, short and inside
 | Dataset | Cadence | Source | Served table |
 |---|---|---|---|
 | `finra/short_interest` | daily | FINRA's consolidated short interest API (keyless), one settlement date at a time, pages of 5,000 rows checked against `record-total` | `finra_short_interest` |
+| `finra/short_volume` | daily | FINRA's consolidated daily short sale volume file (`CNMSshvol<day>.txt`, keyless, since 1 Aug 2018), 60 files a minute; a file whose last line does not count its rows is refused, a day with no file answers 403 (#3448). Every session stays in Parquet | `finra_short_volume` |
 | `regsho/threshold` | daily | Nasdaq's `nasdaqth<day>.txt` and NYSE's threshold download (NYSE, NYSE American, NYSE Arca); a day with no list is a 404 or, at Nasdaq, a redirect to its not-found page | `regsho_threshold` |
 | `ibkr/shortable` | daily | IBKR's public short-stock file (`usa.txt`, FTP, no account): borrow fee, rebate, shares available | `ibkr_shortable` |
 | `sec/ftd` | daily | The SEC's fails-to-deliver halves (`cnsfails<YYYYMM><a/b>.zip`) | `sec_ftd` |
@@ -2021,13 +2022,14 @@ are read from **both** sides UW names — an institution's `succession.predecess
 carried a `succeeded_by`, while HPS Investment Partners → BlackRock (effective 2025-09-30) was in BlackRock's
 `predecessors` alone.
 
-**Served tables** (`ownership` serving schema version `14`; 14 since #3167: `sec13f_corrected`; 13 since #1925: `via_parent_usd` in `fund_debt_holding`, debt named through a GLEIF parent; 12 since #1891: `etf_class_share` and `series_balance` in `etf_holdings_nport` and its history, `class_share` in `mf_holdings_nport`; 11 since #1925: `fund_debt_holding`; 10 since #1678: `etf_passive_ownership`; 9 since #1674 and #1679: `fund_private_holding`, `mf_holdings_nport` and `mf_ticker_ownership`; 8 since #1653 and #1448: `sec13f_filer_type` and `fund_swap_exposure`; 7 since #1447, #1449 and #1450: `sec13f_option_exposure`, `sec13f_option_holders`, `sec13f_filer_options`, `sec13f_prn_par`, `sec13f_prn_holders`, `sec13f_reported_by` and `sec13f_late_reveals`; 6 since #1441: `etf_holdings_nport_history` and long equity only in `etf_holdings_nport`; 5 since #253 and #788: split-adjusted flows,
+**Served tables** (`ownership` serving schema version `15`; 15 since #3448: `finra_short_volume`; 14 since #3167: `sec13f_corrected`; 13 since #1925: `via_parent_usd` in `fund_debt_holding`, debt named through a GLEIF parent; 12 since #1891: `etf_class_share` and `series_balance` in `etf_holdings_nport` and its history, `class_share` in `mf_holdings_nport`; 11 since #1925: `fund_debt_holding`; 10 since #1678: `etf_passive_ownership`; 9 since #1674 and #1679: `fund_private_holding`, `mf_holdings_nport` and `mf_ticker_ownership`; 8 since #1653 and #1448: `sec13f_filer_type` and `fund_swap_exposure`; 7 since #1447, #1449 and #1450: `sec13f_option_exposure`, `sec13f_option_holders`, `sec13f_filer_options`, `sec13f_prn_par`, `sec13f_prn_holders`, `sec13f_reported_by` and `sec13f_late_reveals`; 6 since #1441: `etf_holdings_nport_history` and long equity only in `etf_holdings_nport`; 5 since #253 and #788: split-adjusted flows,
 `sec13f_type_sector`, `sec13f_type_flow`, `sec13f_filer_style` (#779), `sec13f_filer_holdings` (#928) and `etf_holdings_nport` (#354); 4 since #760: `sec13f_type_holdings`; 3 since #775:
 `uw_institution` and `uw_institution_succession`; 2 since #732: the continuing-filer flows and `sec13f_filer_breaks`):
 
 | Table | Rows |
 |---|---|
 | `finra_short_interest` | one per settlement date and symbol: short interest, the previous one, average daily volume, days to cover, the spine ticker |
+| `finra_short_volume` | one per session and symbol, the newest 504 sessions (declared window): short, short exempt and total shares reported to FINRA. Off-exchange trades only, and no short interest |
 | `regsho_threshold` | one per list day, market and symbol |
 | `ibkr_shortable` | one per snapshot session and symbol: fee, rebate, shares available (`available_capped` above 10,000,000) |
 | `sec_ftd` | one per settlement date, CUSIP and symbol as the SEC wrote them |
@@ -2091,7 +2093,7 @@ period: the CUSIPs and dollars not on that quarter's SEC 13(f) list, `sec/13f_li
 marked, nothing dropped, #926).
 
 **Reading it.** `rcdata.read.holders_13f(tickers, periods)`, `periods_13f()` (both with `complete`),
-`finra_short_interest(tickers, start, end)`, `shortable(tickers, session)`, `threshold_list(on)`,
+`finra_short_interest(tickers, start, end)`, `short_volume(tickers, start, end)`, `shortable(tickers, session)`, `threshold_list(on)`,
 `fails_to_deliver(tickers, start, end)`, `insider_transactions(tickers, start, end)` and
 `beneficial_ownership(tickers, start, end)` (each with the dataset's last check as `status` and a filing's own as
 `parse_status`).

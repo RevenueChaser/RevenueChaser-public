@@ -252,6 +252,9 @@ _NEEDS = (
     # whole release is missed (#287, owner's B, 9 Nov 2026). Default chosen in #287; change it if avo prefers.
     Need("ownership.short_interest", "finra_short_interest", "finra_short_interest", "settlement_date", "ticker", 35,
          max_lag_unit=DAYS, ask_param="tickers", normalize=TICKER, providers=("finra",)),
+    # FINRA's daily short sale volume (#3448): the day's file is out that evening in New York.
+    Need("ownership.short_volume", "short_volume", "finra_short_volume", "session_date", "ticker", 1,
+         ask_param="tickers", normalize=TICKER, providers=("finra",)),
     # ── The earnings calendar a screener card shows (step B) ────────────────────────────────────────────────────
     # The options layer's screener calendar; ``core.earnings_dates`` joins it with ``fundamentals.earnings_event``.
     # avo, 29 Oct 2026: the calendar's freshness is **one session**. It settles the contradiction the boards carried
