@@ -15,7 +15,10 @@ def _f(val, start, end="2025-12-31", filed="2026-02-20", accn="0000000003-26-000
 
 
 def _years(tag: str, found: list[dict], field: str) -> dict:
-    body = {"cik": 3, "entityName": "One Year Co", "facts": {"us-gaap": {tag: {"units": {"USD": found}}}}}
+    # a buyback is served only beside the lines that make a year, so the company has its net income too
+    tags = {"NetIncomeLoss": [_f(9_000, "2024-01-01", "2024-12-31"), _f(9_500, "2025-01-01")], tag: found}
+    body = {"cik": 3, "entityName": "One Year Co",
+            "facts": {"us-gaap": {t: {"units": {"USD": f}} for t, f in tags.items()}}}
     return {r["period_end"]: r["value"] for r in facts.fact_rows(body, "3")[0]
             if r["field"] == field and r["period_type"] == facts.ANNUAL}
 
