@@ -115,11 +115,13 @@ def serve(con: duckdb.DuckDBPyConnection, table: str, on: date) -> None:
     after its end leaves the company with Yahoo too, which names its quarter by itself: the quarter is out (also where
     the 8-K held only an early figure, or came late for the quarter before). The same where only Alpha Vantage's own
     report day, without an EPS, says that a newer quarter is out: it can be an expected day that passed (YCBD, 18 Dec
-    2026). A company without a reported quarter is not here. ``+1q`` is the next quarter of the answer, ``0y`` its
-    first fiscal year that ends with the current quarter or later, ``+1y`` the next.
+    2026). That day is read from Alpha Vantage's own answer: ``earnings_report_history`` keeps only the ones a filing
+    shows (#3308), and a report of yesterday has none yet (#3409). A company without a reported quarter is not here.
+    ``+1q`` is the next quarter of the answer, ``0y`` its first fiscal year that ends with the current quarter or later,
+    ``+1y`` the next.
 
-    It reads only stored rows (``STAGING``, ``fundamental_company``, ``earnings_report_history``, ``earnings_reported``,
-    ``filing_item``) and ``on``, so the same rows always give the same source."""
+    It reads only stored rows (``STAGING``, ``av_earnings.STAGING``, ``fundamental_company``, ``earnings_report_history``,
+    ``earnings_reported``, ``filing_item``) and ``on``, so the same rows always give the same source."""
     from . import av_earnings
     from .estimates import PERIOD_END, value_columns
     symbols = sorted({(norm_ticker(t), cik) for t, cik in con.execute(      # a set: two spellings are one ticker there
@@ -134,6 +136,8 @@ def serve(con: duckdb.DuckDBPyConnection, table: str, on: date) -> None:
         WITH reported AS (SELECT cik, max(period_end) FILTER (WHERE sure) AS last FROM (
                               SELECT cik, period_end, report_date, source <> '{av_earnings.NAME}' AS sure FROM earnings_report_history
                               UNION ALL SELECT cik, period_end, report_date, true FROM earnings_reported
+                              UNION ALL SELECT cik, period_end, report_date, false FROM {av_earnings.STAGING}
+                                        WHERE eps_reported IS NULL AND report_date > period_end
                               UNION ALL SELECT cik, report_date, filing_date, true FROM filing_item WHERE form IN {PERIODIC_FORMS})
                           WHERE period_end < $on AND (report_date IS NULL OR report_date <= $on) GROUP BY cik
                           HAVING max(period_end) <= last + {MONTH_END_DAYS}),

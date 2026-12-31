@@ -15,7 +15,7 @@ from revenuechaser.core import calendar
 from revenuechaser.core.providers import spend
 from revenuechaser.rcdata import ops
 from revenuechaser.rcdata.build import base, due, ticker_history
-from revenuechaser.rcdata.build.fundamentals import av_estimates, common, estimates, recommendation, tables
+from revenuechaser.rcdata.build.fundamentals import av_earnings, av_estimates, common, estimates, recommendation, tables
 
 from . import fund_fixture as fx
 
@@ -240,6 +240,20 @@ def test_a_report_day_of_alpha_vantage_without_an_eps_does_not_say_the_quarter_i
     monkeypatch.setitem(globals(), "_tables", with_day)
     rows = _served(monkeypatch, [(ON, Q3, "fiscal quarter", 1.0), (ON, Q4, "fiscal quarter", 1.1)], (date(2026, 6, 30), date(2026, 8, 13)))
     assert {r[-1] for r in rows} == {served}
+
+
+@pytest.mark.parametrize("day, served", [
+    (date(2026, 12, 27), "yfinance"), (date(2026, 12, 29), "alphavantage")])              # yesterday's; one still to come
+def test_a_report_of_yesterday_with_no_filing_stored_yet_leaves_the_company_with_yahoo_3409(monkeypatch, day, served):
+    """Alpha Vantage's day is only in its own answer then: ``earnings_report_history`` waits for a filing (#3308)."""
+    create = _tables
+
+    def with_answer(con):
+        create(con)
+        _insert(con, av_earnings.STAGING, cik="1", ticker="BRK.B", period_end=Q3, report_date=day)
+    monkeypatch.setitem(globals(), "_tables", with_answer)
+    quarters = [(ON, Q3, "fiscal quarter", 1.0), (ON, Q4, "fiscal quarter", 1.1)]
+    assert {r[-1] for r in _served(monkeypatch, quarters, (date(2026, 6, 30), date(2026, 8, 13)))} == {served}
 
 
 def test_a_reported_quarter_under_its_months_end_is_not_the_current_one_3271(monkeypatch):
