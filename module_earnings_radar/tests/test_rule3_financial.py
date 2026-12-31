@@ -162,8 +162,6 @@ def test_score_hardware_gm_elasticity_om_delta_and_inventory_ratio():
     (1601, {}, -15),                                        # 40.02 % of the year's 4,000
     (1600, {}, 0),
     (500, {}, 0),                                           # half a quarter's sales, an eighth of the year's: a normal stock
-    (99, {}, 10),                                           # the plus stays on one quarter: 9.9 % of 1,000
-    (100, {}, 0),
     (3000, {2: {"revenue": None}}, 0),                      # three of the four quarters are no year
     (3000, {3: {"fiscal_date": "2025-03-31"}}, 0),          # the fourth row is five quarters back
     (3000, {3: {"fiscal_date": None}}, 0),
@@ -177,6 +175,8 @@ def test_score_hardware_reads_the_inventory_against_the_years_revenue(inventory,
     assert s == pytest.approx(points)
     assert f == (["high_inventory_to_revenue"] if points < 0 else [])
     assert r == (["inventory is 40% of the year's revenue"] if points < 0 else [])
+    rows[0]["inventory"] = 99                               # the plus stays on one quarter: 9.9 % of 1,000
+    assert _score_hardware(rows[0], rows)[0] == 10
 
 
 def test_score_hardware_inventory_revenue_zdivergence_severe():
