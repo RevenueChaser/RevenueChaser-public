@@ -73,3 +73,13 @@ def test_a_later_figure_that_moves_another_one_is_not_taken():
 def test_a_later_figure_has_to_close_the_gap():
     near_zero = _company(OWN, 500.0, ("2025-05-08", SHAREHOLDERS, 499.6), (-500.0, 500.0, -499.05), 1.0)     # invented
     assert _served("net_income", *near_zero)["2024-03-31"] == (500.0, False)
+
+
+def test_a_later_figure_that_is_another_thing_is_not_taken():
+    # After Permian Resources, June 2019: 19.002 m is the group's profit, 1.125 m of it the minority owners'.
+    first, *rest = _company(OWN, 17.877, ("2025-05-08", GROUP, 19.002), (-8.112, -3.585, 8.474), 15.779)
+    first[3].update({GROUP: 19.002, "NetIncomeLossAttributableToNoncontrollingInterest": 1.125})
+    assert _served("net_income", first, *rest)["2024-03-31"] == (17.877, False)
+    # After American Realty, March 2012: the next year's report has the loss without its thousands.
+    unit_lost = _company(OWN, -7.477, ("2025-05-08", SHAREHOLDERS, -0.007477), (5.729, 0.638, -13.0), -6.640477)
+    assert _served("net_income", *unit_lost)["2024-03-31"] == (-7.477, False)
