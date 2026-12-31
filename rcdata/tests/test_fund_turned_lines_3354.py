@@ -99,7 +99,7 @@ def test_a_funds_signs_and_a_profit_as_large_as_the_expenses_are_left_alone():
         "2024-12-31": (16.477, False)}
 
 
-def test_income_of_associates_and_sold_businesses_defends_a_sign_and_never_attacks_one():
+def test_income_of_associates_and_sold_businesses_defends_a_sign_and_turns_none():
     associates, sold = "IncomeLossFromEquityMethodInvestments", "IncomeLossFromDiscontinuedOperationsNetOfTax"
     quarter = "2025-07-01", "2025-09-30", "2025-11-05"
     # Green Plains, September 2025: 11.043 before tax and associates, 0.814 of associates, a tax of 0.883.
@@ -113,6 +113,14 @@ def test_income_of_associates_and_sold_businesses_defends_a_sign_and_never_attac
     # Invented: a profit before tax, and a net loss from the business sold, under two tags.
     seller = {EBIT: 150.0, BEFORE_TAX: 100.0, TAX: 20.0, sold: -200.0, OWN: -120.0, GROUP: -120.0}
     assert _served("pretax_income", (*quarter, seller)) == {"2025-09-30": (100.0, False)}
+
+
+def test_income_of_associates_decides_between_two_reports():
+    # IMAX's September quarter of 2016: the next year's 10-Q gives the tax of 2.551 as one it got back.
+    lines = {BEFORE_TAX: 7.625, "IncomeLossFromEquityMethodInvestments": -0.69, OWN: 2.525, GROUP: 4.384}
+    quarter = "2016-07-01", "2016-09-30"
+    assert _served("income_tax_expense", (*quarter, "2016-10-20", {**lines, TAX: 2.551}),
+                   (*quarter, "2017-10-26", {**lines, TAX: -2.551})) == {"2016-09-30": (2.551, False)}
 
 
 def test_a_small_difference_of_large_figures_proves_no_sign():
