@@ -225,27 +225,30 @@ def test_the_rules_score_the_same_with_and_without_the_shown_values(monkeypatch,
     assert all(seen[0][k] is None for k in ("underlying_price", "gamma_flip", "hist_move_ratio", "straddle_payoff_median"))
 
 
-def _dropped(monkeypatch, **more) -> set[str]:
+def _quarter(day: str) -> dict:
+    return {**ROWS[-1], "report_date": date.fromisoformat(day), "period_end": date.fromisoformat(day) - timedelta(days=48)}
+
+
+def _dropped(monkeypatch, *days, **more) -> set[str]:
     """The sessions one card's R6 beta leaves out."""
     seen = []
     real = pipeline.r6_beta
     monkeypatch.setattr(pipeline, "r6_beta", lambda bars, yields, gaps: seen.append(gaps) or real(bars, yields, gaps))
-    p = _pipeline(**more)
-    p._releases = {"ZQAA": [datetime(2025, 12, 18, 21, 5), datetime(2026, 9, 17, 20, 5), datetime(2026, 12, 21, 21, 5)]}    # 16:05 in New York
+    p = _pipeline(rows=[*ROWS, *(_quarter(d) for d in days)], **more)
+    p._releases = {"ZQAA": [datetime(2025, 12, 18, 21, 5), datetime(2026, 10, 22, 20, 5), datetime(2026, 12, 21, 21, 5)]}    # 16:05 in New York
     p._score("ZQAA")
     return seen[0]
 
 
 def test_the_rate_beta_leaves_out_the_reaction_days_of_past_reports(monkeypatch):
-    """Until 31 Dec 2026 it read a history that was always empty, so a report's jump stood in the beta. The reports of March and
-    June have no 8-K here: their days stay."""
-    assert _dropped(monkeypatch) == {"2025-12-19", "2026-09-18"}
+    """Until 31 Dec 2026 it read a history that was always empty, so a report's jump stood in the beta. The report of 19 November
+    has no 8-K here, so its day stays; the one of a year ago is older than the beta's sessions."""
+    assert _dropped(monkeypatch, "2026-10-22", "2026-11-19") == {"2026-10-23"}
 
 
 def test_the_rate_beta_leaves_out_the_cards_own_report_once_it_is_out(monkeypatch):
-    own = {**ROWS[-1], "report_date": date(2026, 12, 21), "period_end": date(2026, 11, 3)}
-    assert _dropped(monkeypatch, report="2026-12-21", rows=[*ROWS, own]) == {"2025-12-19", "2026-09-18", "2026-12-22"}
-    assert "2026-12-22" not in _dropped(monkeypatch, report="2026-12-28")
+    assert _dropped(monkeypatch, "2026-12-21", report="2026-12-21") == {"2026-12-22"}
+    assert _dropped(monkeypatch, report="2026-12-28") == set()
 
 
 # ── the readers ──────────────────────────────────────────────────────────────
