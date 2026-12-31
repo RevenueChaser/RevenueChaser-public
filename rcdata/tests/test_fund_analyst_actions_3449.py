@@ -1,0 +1,138 @@
+"""``yfinance/upgrades`` into ``analyst_action`` (#3449): a company's whole history once a week, a Parquet day holding only
+what was new, a throttled run that parks no name, a refused name parked for a week. Yahoo is never asked; the values are
+chosen for the tests."""
+from __future__ import annotations
+
+from datetime import date, datetime
+
+import duckdb
+import pytest
+
+from revenuechaser.core.providers import yfinance as yfp
+from revenuechaser.core.providers.result import ProviderResult
+from revenuechaser.rcdata import ops, read
+from revenuechaser.rcdata.build.fundamentals import tables, yf_upgrades as up
+
+from . import fund_fixture as fx
+
+
+def _row(at: str, firm: str, to: str = "Buy", before: str | None = "Hold", action: str = "up", target=None, prior=None):
+    return {"graded_at": at, "firm": firm, "to_grade": to, "from_grade": before, "action": action,
+            "target_action": "Raises" if target else None, "target": target, "prior_target": prior}
+
+
+FIRST = _row("2019-09-23T11:05:00", "Alpha")
+NIGHT = _row("2026-10-28T01:30:00", "Beta", target=520.0, prior=480.0)        # 27 October in New York
+
+
+@pytest.fixture
+def yahoo(monkeypatch):
+    """``yahoo[ticker]`` is its rows, or an error text; any other ticker lists none. ``yahoo.asked`` keeps the order."""
+    class Yahoo(dict):
+        asked: list[str] = []
+
+        def answer(self, ticker):
+            self.asked.append(ticker)
+            said = self.get(ticker, [])
+            return (ProviderResult("failed", [], {"error": said, "attempts": 1}, ticker) if isinstance(said, str)
+                    else ProviderResult("ok", said, None, ticker))
+    fake = Yahoo()
+    fake.asked = []
+    monkeypatch.setattr(yfp, "get_upgrades_downgrades", fake.answer)
+    fx.spine()
+    return fake
+
+
+def _kinds() -> set[tuple[str, str]]:
+    return {(i["kind"], i["key"]) for i in ops.open_issues(up.NAME, limit=50)[1]}
+
+
+def _parquet_rows(day: str) -> int:
+    path = up.common.parquet_dir(up.NAME) / f"date={day}" / "part-0.parquet"
+    with duckdb.connect() as con:
+        return con.execute(f"SELECT count(*) FROM read_parquet('{path}')").fetchone()[0]
+
+
+def test_an_action_is_served_with_its_targets_and_its_day_in_new_york(yahoo):
+    yahoo["MSFT"] = [FIRST, NIGHT]
+    check = fx.run(up.NAME, "2026-10-28")
+    assert check["result"] == "changed" and check["rows"] == 2, check["note"]
+    got = read.analyst_actions(["msft"])
+    assert [(r["firm"], r["graded_at"], r["graded_on"], r["target"], r["prior_target"]) for r in got] == [
+        ("Alpha", datetime(2019, 9, 23, 11, 5), date(2019, 9, 23), None, None),
+        ("Beta", datetime(2026, 10, 28, 1, 30), date(2026, 10, 27), 520.0, 480.0)]
+    assert [r["firm"] for r in read.analyst_actions(["MSFT"], start=date(2026, 10, 27), end=date(2026, 10, 27))] == ["Beta"]
+    assert read.analyst_actions([]) == []
+    assert "HEI-A" not in yahoo.asked and "HEI" in yahoo.asked                # one ticker a company
+
+
+def test_a_company_is_asked_again_after_a_week_and_only_what_is_new_is_written(yahoo):
+    yahoo["MSFT"] = [FIRST, NIGHT]
+    fx.run(up.NAME, "2026-10-28")
+    yahoo.asked.clear()
+    fx.run(up.NAME, "2026-11-03")
+    assert yahoo.asked == []
+    yahoo["MSFT"] = [{**NIGHT, "target": 530.0}, _row("2026-11-02T12:00:00", "Gamma")]     # one restated, one new, one gone
+    fx.run(up.NAME, "2026-11-04")
+    assert sorted(yahoo.asked) == ["HEI", "MSFT", "ORCL", "TM"]
+    assert _parquet_rows("2026-10-28") == 2 and _parquet_rows("2026-11-04") == 2
+    assert fx.q("SELECT firm, target, source_as_of FROM analyst_action ORDER BY graded_at") == [
+        ("Alpha", None, date(2026, 10, 28)), ("Beta", 530.0, date(2026, 11, 4)), ("Gamma", None, date(2026, 11, 4))]
+
+
+def test_a_refused_name_between_answers_is_parked_for_a_week_and_closes_when_it_answers(yahoo):
+    yahoo["MSFT"] = "an empty answer"
+    check = fx.run(up.NAME, "2026-10-28")
+    assert check["result"] != "failed" and "3 answered, 1 failed" in check["note"], check["note"]
+    assert _kinds() == {("fetch_failed", "MSFT")}
+    yahoo.asked.clear()
+    fx.run(up.NAME, "2026-10-29")
+    assert yahoo.asked == []
+    yahoo["MSFT"] = [FIRST]
+    fx.run(up.NAME, "2026-11-04")
+    assert _kinds() == set() and fx.q("SELECT count(*) FROM analyst_action") == [(1,)]
+
+
+def test_a_throttled_run_stops_and_parks_nothing(yahoo, monkeypatch):
+    monkeypatch.setattr(up, "FAIL_STREAK", 2)
+    yahoo.update({"MSFT": "Too Many Requests", "ORCL": "Too Many Requests", "TM": [FIRST]})
+    check = fx.run(up.NAME, "2026-10-28")                 # HEI answers, then two failures in a row
+    assert yahoo.asked == ["HEI", "MSFT", "ORCL"] and "1 not asked: 2 failures in a row" in check["note"], check["note"]
+    yahoo.update({"MSFT": [NIGHT], "ORCL": [FIRST]})
+    yahoo.asked.clear()
+    fx.run(up.NAME, "2026-10-29")
+    assert yahoo.asked == ["MSFT", "ORCL", "TM"]
+
+
+def test_a_run_with_no_answer_at_all_fails(yahoo):
+    yahoo.update(dict.fromkeys(("HEI", "MSFT", "ORCL", "TM"), "Invalid Crumb"))
+    check = fx.run(up.NAME, "2026-10-28")
+    assert check["result"] == "failed" and "every request failed (4, first HEI)" in check["note"]
+    assert up.newest() == {}
+
+
+def test_a_run_stops_at_its_budget_and_the_next_one_goes_on(yahoo):
+    now = [0.0]
+
+    def clock():
+        now[0] += up.RUN_BUDGET_S / 3
+        return now[0]
+    fx.run(up.NAME, "2026-10-28", clock=clock)
+    first = list(yahoo.asked)
+    assert 0 < len(first) < 4
+    yahoo.asked.clear()
+    fx.run(up.NAME, "2026-10-29")
+    assert sorted(first + yahoo.asked) == ["HEI", "MSFT", "ORCL", "TM"]
+
+
+def test_a_company_with_a_new_sec_number_has_each_action_once():
+    con = duckdb.connect()
+    tables.create(con, "fundamental_company")
+    con.execute("INSERT INTO fundamental_company (ticker, cik) VALUES ('NEW', '2')")
+    cols = ", ".join(f'"{c}" {t}' for c, t in up.SCHEMA)
+    con.execute(f"CREATE TABLE {up.STAGING} ({cols})")
+    for cik, at, firm in (("1", "2020-01-02", "Alpha"), ("1", "2021-01-02", "Beta"), ("2", "2021-01-02", "Beta")):
+        con.execute(f"INSERT INTO {up.STAGING} (cik, ticker, graded_at, firm, source_as_of, fetched_at) "
+                    "VALUES (?, 'NEW', ?, ?, DATE '2026-10-28', 1.0)", [cik, at, firm])
+    assert tables._analyst_actions(con) == 2
+    assert con.execute("SELECT cik, firm FROM analyst_action ORDER BY graded_at").fetchall() == [("1", "Alpha"), ("2", "Beta")]

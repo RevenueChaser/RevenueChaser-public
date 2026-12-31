@@ -69,8 +69,8 @@ MOVES_ONLY = {f"module_{name}.py" for name in (
 SEC_PROVIDER, SEC_FOLDER = "core/providers/sec_edgar.py", "rcdata/build/fundamentals/"
 NOT_COUNTED = {f"{SEC_FOLDER}{name}.py" for name in (
     "av_earnings", "av_estimates", "av_keys", "differences", "earnings", "estimates", "finnhub_earnings", "fsds",
-    "nasdaq_earnings", "recommendation", "regions", "segment_split", "tables", "transcripts", "uw_frozen", "wrds_fund",
-    "yf_earnings")}
+    "nasdaq_earnings", "recommendation", "regions", "sec_releases", "segment_split", "tables", "transcripts", "uw_frozen", "wrds_fund",
+    "yf_earnings", "yf_upgrades")}
 
 # A board keeps thresholds in these too (``module_welcome/rules_v2.yaml``, ``module_financials/config/sector_defaults.json``).
 RULES = (".yaml", ".yml", ".json")
