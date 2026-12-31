@@ -130,6 +130,9 @@ class EarningsReleases:
         if asked.exists():
             raise base.SourceError(f"sec submissions.zip was asked on {as_of} and failed: again on the next New York day "
                                    f"(to ask today, remove {asked.name} beside the raw files)")
+        ctx.check_cap(PROVIDER)                      # a pause or a reached cap sends nothing, so it is not a try
+        for left in raw.parent.glob(".*.zip.part"):  # a killed run's download, up to 1.58 GB
+            left.unlink()
         base.write_raw_json(asked, {"run_id": ctx.run_id, "asked_at": time.time()})
         try:
             common.sec_spacing(ctx).wait()
