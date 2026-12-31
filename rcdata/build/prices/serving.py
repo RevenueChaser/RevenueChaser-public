@@ -27,7 +27,11 @@
   source's), else a WRDS source's of that session, else the newest cover on or before the session, moved over the
   splits between the two; and the issuer's sum over its listed **common** classes (``COMMON_CLASS_SQL``: no preferred,
   note, unit or warrant), each at its newest cap at most ``ISSUER_WITHIN_DAYS`` old (``issuer_market_cap``, NULL for an
-  issuer with no such class; an unlisted class has no price and is not in it). A count of 0
+  issuer with no such class), plus its unlisted classes with a claim on the company (``UNLISTED_CLASS_SQL``, #3321:
+  Dell's Class A and B, an Up-C's units), counted from the newest cover at the price of the listed class. That part is
+  ``unlisted_market_cap`` too, NULL when there is none; a session before the first cover read has none. Of it,
+  ``partner_market_cap`` is the units of an Up-C's partnership, whose part of the profit and the equity is not in the
+  company's own: a P/E or P/B takes the cap without it. A count of 0
   is none, and an ADR has no cap (its counts are the issuer's ordinary shares; #711, until an ADS ratio is read):
   both keep their row with ``market_cap`` and ``shares`` NULL and ``shares_source`` ``zero_count`` or ``adr_no_ratio``;
 - ``price_revision``: the values a later read replaced (Alpaca's re-read of the last sessions, the monthly WRDS
@@ -69,7 +73,7 @@ from ... import ops
 from .. import base, secd
 from ..spine import tier as tier_rule
 from . import KIND, incremental, split_days, stage, universe, wrds_history, yahoo_bars
-from .cover_shares import DEI_SOURCE as DEI
+from .cover_shares import CLAIM_MIN, DEI_SOURCE as DEI
 
 logger = logging.getLogger(__name__)
 
@@ -192,6 +196,16 @@ DIVIDEND_REDATED_DAYS = 14
 # The issuer cap of a session counts each listed common class at its newest cap at most this many days old (a thin class
 # that did not trade that day still counts): the window ``rcdata.read.latest_market`` reads the newest cap in.
 ISSUER_WITHIN_DAYS = 14
+# An issuer's unlisted classes count in its cap only while the listed classes' count on the same cover is within this
+# factor of the count behind the listed caps: further apart, one of the two is of another day or another basis (a
+# conversion or a split since the cover), and their sum would be of neither.
+COVER_FITS = 1.5
+# Nor do they count when the count behind the listed caps is nearer to the listed and unlisted classes together: some
+# sources give the whole issuer's (Compustat for ProKidney, both classes of Kelly priced). Below this part of the listed
+# ones the two cannot be told apart for the shares issued since the cover, and the class counts; it also counts when the
+# stored count is further than WHOLE_WITHIN from the whole (GoPro's listed shares grew by a fifth within a quarter).
+WHOLE_FROM = 0.10
+WHOLE_WITHIN = 0.03
 # How many bars a security the build goes on serving may come out short of the live file before the build is
 # refused (``_refuse_shrink``, #1096, avo's word of 19 Nov 2026). A source that restates the last days of one name
 # -- a late cover, a corrected session -- costs a bar or two there; a name whose history is genuinely cut is far
@@ -217,6 +231,10 @@ ISSUE_KINDS = {
                          "SHOULD 5 of its delta review)"),
     "duplicate_key": ("a table written without a PRIMARY KEY holds a key value twice (key: the table and the key "
                       "value; ``no_primary_key``, ``duplicate_keys``)"),
+    "unlisted_class_unproven": ("the newest cover of a stored issuer counts a class that does not trade, at least "
+                                "``cover_shares.CLAIM_MIN`` of the listed ones, and no number of its filings shows that "
+                                "the class has a claim on the company, so the issuer's cap leaves it out: read the "
+                                "filing (key: the CIK and the class member; #3321)"),
     "stock_bars_stopped": ("a stock of the stored universe, Tier A or D, whose newest bar is more than "
                            "BARS_STOPPED_DAYS older than the newest served session, or that has none: delisted, not "
                            "listed yet, or a missing link. Read by security id, never by a bar's symbol: Compustat "
@@ -320,7 +338,8 @@ SECURITY_SYMBOL = [("security_id", "TEXT"), ("symbol", "TEXT"), ("cik", "TEXT"),
                    ("valid_to", "DATE"), ("source", "TEXT")]
 MARKET_CAP = [("security_id", "TEXT"), ("session_date", "DATE"), ("cik", "TEXT"), ("close", "DOUBLE"),
               ("shares", "DOUBLE"), ("shares_source", "TEXT"), ("shares_as_of", "DATE"), ("market_cap", "DOUBLE"),
-              ("issuer_market_cap", "DOUBLE")]
+              ("issuer_market_cap", "DOUBLE"), ("unlisted_market_cap", "DOUBLE"),
+              ("partner_market_cap", "DOUBLE")]
 PRICE_REVISION = [("security_id", "TEXT"), ("session_date", "DATE"), ("symbol", "TEXT"), ("open", "DOUBLE"),
                   ("high", "DOUBLE"), ("low", "DOUBLE"), ("close", "DOUBLE"), ("volume", "DOUBLE"), ("source", "TEXT"),
                   ("fetched_at", "DOUBLE"), ("run_id", "TEXT"), ("revised_at", "DOUBLE"), ("revised_by", "TEXT")]
@@ -925,6 +944,10 @@ class PricesServing:
                                      alias=wrds_history.GVKEY_ALIAS, tick=universe.norm("a.symbol"),
                                      pred=wrds_history.PREDECESSOR))
         con.execute(f"CREATE OR REPLACE TEMP TABLE _common_class AS {COMMON_CLASS_SQL}")
+        con.execute(f"CREATE OR REPLACE TEMP TABLE _unlisted_class AS {UNLISTED_CLASS_SQL}")
+        found += [("unlisted_class_unproven", f"{cik}:{member}", f"{ticker}: {shares:,.0f} shares beside {listed:,.0f} listed "
+                                                                f"on the cover of {as_of}")
+                  for cik, member, ticker, shares, listed, as_of in con.execute(UNPROVEN_SQL).fetchall()]
         self._link_note(ctx, con, found)
         counts = {}
         # A build on the live copy (#446): what it rebuilds is worked out over the whole identity just built, and
@@ -1852,6 +1875,34 @@ COMMON_CLASS_SQL = f"""
               SELECT security_id FROM stg_spine WHERE security_id IS NOT NULL
               AND security_type NOT IN ({_in(t for t in tier_rule.UNTYPED if t)})))"""
 
+# ``_unlisted_class``: per issuer and cover, the count of its classes that do not trade and have a claim on the company,
+# in shares of the listed class (``cover_shares.class_claims``), beside the listed classes' count of the same cover. A
+# class one filing proved is proved in every filing: an ownership percentage often stands in the annual report only.
+# A cover with no such class has 0, so that a class converted away stops counting; one not read for claims is no row.
+_COVERS = """
+    covers AS (SELECT * FROM stg_sec_cover WHERE shares > 0 AND as_of IS NOT NULL AND (filed IS NULL OR as_of <= filed)),
+    proved AS (SELECT cik, class_member, arg_max(per_share, (filed, accession)) AS per_share,
+                      arg_max(partner, (filed, accession)) AS partner FROM stg_sec_cover
+               WHERE per_share IS NOT NULL GROUP BY ALL)"""
+UNLISTED_CLASS_SQL = f"""
+    WITH {_COVERS}
+    SELECT c.cik, max(c.as_of) AS as_of, coalesce(sum(c.shares) FILTER (WHERE c.listed), any_value(c.shares)) AS listed,
+           coalesce(sum(c.shares * p.per_share) FILTER (WHERE NOT c.listed), 0) AS shares,
+           coalesce(sum(c.shares * p.per_share) FILTER (WHERE NOT c.listed AND p.partner), 0) AS partner
+    FROM covers c LEFT JOIN proved p USING (cik, class_member) GROUP BY c.cik, c.accession
+    HAVING count(*) = 1 OR bool_or(c.listed)
+    QUALIFY row_number() OVER (PARTITION BY c.cik, max(c.as_of) ORDER BY max(c.filed) DESC NULLS LAST, c.accession DESC) = 1"""
+UNPROVEN_SQL = f"""
+    WITH {_COVERS},
+         newest AS (SELECT * FROM covers QUALIFY rank() OVER (PARTITION BY cik ORDER BY as_of DESC, filed DESC, accession DESC) = 1),
+         n AS (SELECT *, coalesce(sum(shares) FILTER (WHERE listed) OVER (PARTITION BY cik), 0) AS traded FROM newest)
+    SELECT n.cik, n.class_member, s.ticker, n.shares, n.traded, n.as_of
+    FROM n JOIN (SELECT cik, min(ticker) AS ticker FROM stg_spine WHERE security_id IN (SELECT security_id FROM _common_class)
+                 GROUP BY cik) s USING (cik)
+         LEFT JOIN proved p USING (cik, class_member)
+    WHERE NOT n.listed AND p.per_share IS NULL AND n.proof IS NULL AND n.shares > {CLAIM_MIN} * n.traded
+    ORDER BY 1, 2"""
+
 MARKET_CAP_SQL = f"""
     WITH o AS (SELECT security_id, as_of, value, source FROM shares_class WHERE measure = 'outstanding'
                QUALIFY row_number() OVER (PARTITION BY security_id, as_of ORDER BY fetched_at DESC) = 1),
@@ -1910,21 +1961,37 @@ MARKET_CAP_SQL = f"""
          k AS (SELECT iss, security_id AS cls, min(session_date) AS lo, max(session_date) AS hi
                FROM c WHERE market_cap IS NOT NULL AND security_id IN (SELECT security_id FROM _common_class)
                  AND security_id NOT IN (SELECT gid FROM {wrds_history.PREDECESSOR}) GROUP BY ALL),
-         g AS (SELECT c.security_id, c.session_date, k.cls FROM c JOIN k USING (iss)
+         g AS (SELECT c.security_id, c.session_date, c.iss, k.cls FROM c JOIN k USING (iss)
                WHERE c.session_date >= k.lo
                  AND c.session_date <= k.hi + INTERVAL {{within}} DAY),
-         p AS (SELECT g.security_id, g.session_date, x.market_cap, x.session_date AS cap_day
+         p AS (SELECT g.security_id, g.session_date, g.iss, g.cls, x.market_cap, x.close, x.shares, x.session_date AS cap_day
                FROM g ASOF LEFT JOIN (SELECT * FROM c WHERE market_cap IS NOT NULL) x
                     ON x.security_id = g.cls AND g.session_date >= x.session_date),
-         i AS (SELECT security_id, session_date,
-                      sum(market_cap) FILTER (WHERE date_diff('day', cap_day, session_date) <= {{within}})
-                          AS issuer_market_cap
-               FROM p GROUP BY ALL)
+         i AS (SELECT security_id, session_date, iss, sum(market_cap) AS listed_cap, sum(shares) AS listed_shares,
+                      arg_max(cls, shares) AS lead, arg_max(close, shares) AS lead_close, arg_max(cap_day, shares) AS lead_day
+               FROM p WHERE date_diff('day', cap_day, session_date) <= {{within}} GROUP BY ALL),
+         -- The unlisted classes of the issuer's newest cover (``_unlisted_class``), at the close of its largest listed
+         -- class and on the share basis of that close's day.
+         u AS (SELECT i.*, u.listed, u.shares, u.partner / u.shares AS partner, u.as_of
+               FROM i ASOF JOIN _unlisted_class u ON u.cik = i.iss AND i.session_date >= u.as_of),
+         w AS (SELECT u.security_id, u.session_date,
+                      u.shares * coalesce(a1.split_factor, 1) / coalesce(a2.split_factor, 1) * u.lead_close AS unlisted_cap,
+                      u.listed * coalesce(a1.split_factor, 1) / coalesce(a2.split_factor, 1) / u.listed_shares AS fits,
+                      u.shares / u.listed AS more,
+                      nullif(u.partner, 0) AS partner
+               FROM u {factor_join('a1', 'u.lead', 'u.lead_day')} {factor_join('a2', 'u.lead', 'u.as_of')}
+               WHERE u.shares > 0 AND date_diff('day', u.as_of, u.session_date) <= {DEI_MAX_AGE_DAYS})
     -- LEFT JOIN, not JOIN: ``k`` now holds only the common classes with a cap, so an issuer with none has no ``i`` row.
     -- On the old ``k`` every row's own class was in it, so the inner join dropped nothing; this keeps that true
     -- (the store narrows nothing, S18) and leaves ``issuer_market_cap`` NULL, which is what the filter's empty
     -- sum gave before.
-    SELECT c.*, i.issuer_market_cap FROM c LEFT JOIN i USING (security_id, session_date)"""
+    SELECT c.*, i.listed_cap + coalesce(w.unlisted_cap, 0) AS issuer_market_cap, w.unlisted_cap AS unlisted_market_cap,
+           w.unlisted_cap * w.partner AS partner_market_cap
+    FROM c LEFT JOIN i USING (security_id, session_date)
+         LEFT JOIN w ON w.security_id = c.security_id AND w.session_date = c.session_date
+              AND w.fits BETWEEN 1 / {COVER_FITS} AND {COVER_FITS}
+              AND (w.more < {WHOLE_FROM} OR abs(w.fits * (1 + w.more) - 1) > {WHOLE_WITHIN}
+                   OR abs(w.fits - 1) <= abs(w.fits * (1 + w.more) - 1))"""
 
 REVISION_SQL = f"""
     SELECT coalesce(s.security_id, r.security_id) AS security_id, r.session_date, r.ticker AS symbol, r.open, r.high,

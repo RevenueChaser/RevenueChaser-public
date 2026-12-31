@@ -11,11 +11,11 @@ from revenuechaser.module_fundamentals.report import render_fundamental_dashboar
 from revenuechaser.module_fundamentals.tests.test_fundamentals_w3_386 import _annual_pair, _patch_row
 
 
-def _row(monkeypatch, security_type):
+def _row(monkeypatch, security_type, **caps):
     annual = _annual_pair()
     annual[-1]["total_equity"] = 50.0
     _patch_row(monkeypatch, annual)
-    return pipeline._compute_row({"ticker": "T", "market_cap": 1000.0, "security_type": security_type}, None,
+    return pipeline._compute_row({"ticker": "T", "market_cap": 1000.0, "security_type": security_type, **caps}, None,
                                  spine={}, drops=[])
 
 
@@ -29,6 +29,12 @@ def test_a_common_stock_keeps_its_pb(monkeypatch):
     row = _row(monkeypatch, "common")
     assert row["adr"] is False
     assert row["metrics"]["pb"] == pytest.approx(1000.0 / 50.0)
+
+
+def test_the_partners_of_an_up_c_are_not_in_its_pb(monkeypatch):
+    """#3321: the cap is the whole company's, the filed equity the listed part's: the ratio takes the cap without them."""
+    row = _row(monkeypatch, "common", income_cap=400.0)
+    assert row["metrics"]["pb"] == pytest.approx(400.0 / 50.0) and row["market_cap"] == 1000.0
 
 
 def test_the_universe_rows_carry_the_security_type(monkeypatch):

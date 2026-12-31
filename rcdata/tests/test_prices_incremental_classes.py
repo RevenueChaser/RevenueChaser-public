@@ -137,6 +137,31 @@ def test_a_rebuilt_day_counts_a_class_whose_last_cap_is_older(alphabet, monkeypa
     _same_as_whole(monkeypatch, row)
 
 
+def test_an_unlisted_class_proven_later_restates_the_issuer_cap_from_its_cover(alphabet, monkeypatch):
+    """#3321: the count of Alphabet's Class B does not move, only what the filing says of it: no served share count
+    changes, and yet both listed classes' issuer caps do, from the cover's day on."""
+    from revenuechaser.rcdata.build.prices import cover_shares
+    path = cover_shares.partition_path(2026)
+    rows = stage.read_rows(path) + [{
+        "cik": "1652044", "accession": "0001652044-26-000099", "form": "10-Q", "filed": date(2026, 10, 27),
+        "period_end": date(2026, 9, 30), "class_member": member, "symbol": symbol, "shares": shares, "as_of": OCT[1],
+        "source_as_of": date(2026, 10, 27), "fetched_at": 9.0, "run_id": "c-goog", "listed": symbol is not None,
+        "per_share": None, "proof": None}
+        for member, symbol, shares in (("us-gaap:CommonClassAMember", "GOOGL", 5.8e9),
+                                       ("goog:CapitalClassCMember", "GOOG", 5.45e9),
+                                       ("us-gaap:CommonClassBMember", None, 0.86e9))]
+    stage.write_rows(rows, cover_shares.SCHEMA, path)
+    _serve()
+    sql = "SELECT session_date, unlisted_market_cap FROM market_cap_daily WHERE security_id = ? ORDER BY 1"
+    assert all(r["unlisted_market_cap"] is None for r in _q(sql, [GOOGL]))
+    stage.write_rows([{**r, "per_share": 1.0, "proof": "eps"} if r["class_member"].endswith("ClassBMember")
+                      and r["accession"].endswith("99") else r for r in rows], cover_shares.SCHEMA, path)
+    row = _serve()
+    got = {r["session_date"]: r["unlisted_market_cap"] for r in _q(sql, [GOOGL])}
+    assert got[OCT[0]] is None and all(got[d] > 0 for d in OCT[1:])
+    _same_as_whole(monkeypatch, row)
+
+
 def test_a_changed_exchange_history_forces_a_whole_build(live, monkeypatch):
     from revenuechaser.rcdata.build.spine import wrds
     target = wrds.parquet_dir("wrds/sec_idhist") / "snapshot=2026-10-01" / "sec_idhist.parquet"

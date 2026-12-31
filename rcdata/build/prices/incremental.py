@@ -15,11 +15,11 @@ all. A build on the live copy (``serving.build(kind, base="live")``) stages only
   left the universe, whose issuer CIK changed, whose CRSP PERMNO link changed, that became or stopped being common stock
   (``_common_class``), or whose Compustat alias (``_gvkey_alias``) formed, moved or went (the fund and the series
   both), and for a name in a changed ``yfinance/bars`` file (each holds the name's whole Yahoo history). A cover share count that changed restates
-  the caps from its ``as_of``; an Alpaca action that moved or changed its ratio or amount restates from its ex-date.
+  the caps from its ``as_of``, and so does an issuer's count of unlisted classes (``_unlisted_class``); an Alpaca action that moved or changed its ratio or amount restates from its ex-date.
   The set is closed over the issuer: the issuer cap of every class of the issuer moves with one class's cap.
 
 Both come from the live copy itself (its served ids, issuers, Alpaca actions, covers, and the identity the last build
-recorded in :data:`IDENTITY_TABLE`: universe, PERMNO link, aliases, common classes) against what this
+recorded in :data:`IDENTITY_TABLE`: universe, PERMNO link, aliases, common classes, unlisted counts) against what this
 build computes, and from the Parquet files ``dirty.plan`` found changed. The first build on a live file built before the identity was recorded
 reads the served ids instead, once: every alias security and series whole, and no PERMNO link change seen.
 
@@ -307,6 +307,11 @@ def scope(ctx: Any, con: duckdb.DuckDBPyConnection, rebuild_shares) -> Scope:
         SELECT DISTINCT security_id FROM ((SELECT * FROM old EXCEPT SELECT * FROM new)
                                           UNION ALL (SELECT * FROM new EXCEPT SELECT * FROM old))""").fetchall()
     add(issuer)
+    if old is not None:
+        # An issuer whose unlisted classes were counted, proved or read otherwise (#3321): its caps from that cover on.
+        add(con.execute(f"""
+            SELECT i.security_id, min(CAST(d.key AS DATE)) FROM ({diff}) d JOIN _issuer i ON i.cik = d.security_id
+            WHERE d.what = 'unlisted' GROUP BY ALL""").fetchall())
     # A split is put up to ``SLIP_DAYS`` before its recorded day, and there it can displace another source's record of it
     # up to ``SLIP_DAYS`` earlier still, which must be written again too (#2648).
     slip = 2 * split_days.SLIP_DAYS
@@ -425,7 +430,9 @@ IDENTITY_SQL = """
     UNION ALL SELECT 'link', CAST(permno AS TEXT), security_id, how FROM _permno_link
     UNION ALL SELECT 'alias', gid, security_id, NULL FROM _gvkey_alias
     UNION ALL SELECT 'predecessor', gid, security_id, NULL FROM {predecessor}
-    UNION ALL SELECT 'common', NULL, security_id, NULL FROM _common_class"""
+    UNION ALL SELECT 'common', NULL, security_id, NULL FROM _common_class
+    -- keyed by the issuer's CIK: its covers' days and counts
+    UNION ALL SELECT 'unlisted', CAST(as_of AS TEXT), cik, concat_ws('/', listed, shares, partner) FROM _unlisted_class"""
 
 
 def identity_sql() -> str:

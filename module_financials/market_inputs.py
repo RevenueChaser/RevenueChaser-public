@@ -102,6 +102,8 @@ def from_store(ticker: str) -> dict:
     if cap is not None and cap > 0 and latest.get("cap_session") == session:
         out["market_cap"] = float(cap)
         out["shares_outstanding"] = float(cap) / float(price)
+        # #3321: the shares the filed net income belongs to, without the units of an Up-C's partners
+        out["income_shares"] = (float(cap) - float(latest.get("partner_market_cap") or 0)) / float(price)
     try:
         start = date(session.year - (BETA_MONTHS // 12) - 1, session.month, 1)
         bars = read.ticker_bars([t], start=start, end=session, basis="split")
@@ -124,7 +126,8 @@ def overlay(ticker: str, financials: dict) -> tuple[dict, str]:
     store = from_store(ticker)
     got = {"price": "current_price" in store, "market cap, shares": "shares_outstanding" in store,
            "beta": "beta" in store}
-    fields = {k: store[k] for k in ("current_price", "market_cap", "shares_outstanding", "beta") if k in store}
+    fields = {k: store[k] for k in ("current_price", "market_cap", "shares_outstanding", "income_shares", "beta")
+              if k in store}
     session = store["price_session"].isoformat() if "price_session" in store else None
     meta = {"from_store": [k for k, v in got.items() if v], "price_session": session,
             "shares_source": f"{STORE}, {session} close" if got["market cap, shares"] else None}

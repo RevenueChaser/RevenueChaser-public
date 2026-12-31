@@ -169,7 +169,7 @@ def run_comps(financials: dict, peers: list[str],
     def _per_share_eq(eq):
         if eq is None or target_shares is None:
             return None
-        return eq / target_shares
+        return eq / (to_float(financials.get("income_shares")) or target_shares)     # an Up-C's partners earn apart (#3321)
 
     return {
         "ticker": financials.get("ticker"),

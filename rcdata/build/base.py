@@ -994,18 +994,19 @@ def scratch_con() -> duckdb.DuckDBPyConnection:
 
 
 def upsert_partition(rows: list[dict], schema: list[tuple[str, str]], key: list[str], final: Path) -> Path:
-    """Merge ``rows`` into the Parquet partition ``final`` by ``key``; the newest ``fetched_at`` wins a key."""
+    """Merge ``rows`` into the Parquet partition ``final`` by ``key``; the newest ``fetched_at`` wins a key,
+    and of two alike the row of ``rows`` (a raw typed again)."""
     con = serving.connect_scratch()
     try:
         rows_table(con, "new_rows", schema, rows)
         cols = ", ".join(f'"{c}"' for c, _ in schema)
-        source = "SELECT * FROM new_rows"
+        source = "SELECT *, 1 AS _again FROM new_rows"
         if final.exists():
             old = with_all(con, schema, f"read_parquet({sql_path(final)})")
-            source = f"SELECT {cols} FROM {old} UNION ALL BY NAME " + source
+            source = f"SELECT {cols}, 0 AS _again FROM {old} UNION ALL BY NAME " + source
         keys = ", ".join(f'"{k}"' for k in key)
         select = (f"SELECT {cols} FROM ({source}) QUALIFY row_number() OVER "
-                  f"(PARTITION BY {keys} ORDER BY fetched_at DESC) = 1 ORDER BY {keys}")
+                  f"(PARTITION BY {keys} ORDER BY fetched_at DESC, _again DESC) = 1 ORDER BY {keys}")
         return write_parquet(con, select, final)
     finally:
         con.close()

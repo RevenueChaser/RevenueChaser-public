@@ -119,4 +119,5 @@ def test_the_link_is_part_of_the_recorded_identity():
     con.execute("CREATE TEMP TABLE _permno_link (permno TEXT, security_id TEXT, how TEXT)")
     con.execute("CREATE TEMP TABLE _gvkey_alias (gid TEXT, security_id TEXT)")
     con.execute("CREATE TEMP TABLE _common_class (security_id TEXT)")
+    con.execute("CREATE TEMP TABLE _unlisted_class (cik TEXT, as_of DATE, listed DOUBLE, shares DOUBLE, partner DOUBLE)")
     assert con.execute(incremental.identity_sql()).fetchall() == [("predecessor", ADS, AZN, None)]
