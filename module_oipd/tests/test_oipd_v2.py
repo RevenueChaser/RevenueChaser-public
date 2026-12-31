@@ -56,7 +56,9 @@ def test_the_answer_is_v1s_payload_with_v1s_words(served):
     assert [b["label"] for b in body["boxes"]] == ["Ticker", "Share price", "Expiries fitted", "Horizon (days)"]
     assert body["sub"] in page and f'Last sync: {body["sync"]}' in page
     squeezed = page.replace(" ", "")
-    assert body["disclaimer"].replace(" ", "") in squeezed
+    said, checked = body["disclaimer"].split(" Checked on SPY, ")
+    assert said.replace(" ", "") in squeezed
+    assert "452 of 493 weeks" in checked and "Checked on SPY" not in page      # v1's page is frozen
     help_, own = body["help"].rsplit("REFRESH", 1)
     assert help_.replace(" ", "") in squeezed and own.endswith("the board itself calls no provider.")
     assert "Fetch" not in body["help"]
