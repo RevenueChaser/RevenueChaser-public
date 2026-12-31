@@ -121,7 +121,7 @@ def test_one_split_under_two_ratios_is_applied_once():
 @pytest.mark.parametrize("splits, others, want", [
     ([(-2, 10.0), (0, 10.0)], (), {0: None}),       # one split under two days, the first on the weekend before
     ([(0, 10.0), (3, 3.0)], (), {3: None}),         # a second ratio some days later, which the half move fits
-    ([(0, 10.0)], [(-2, 2.5)], {0: None}),          # an unjudged split is applied whatever is said here: it has the move
+    ([(0, 10.0)], [(-2, 2.4)], {0: None}),          # an unjudged split is applied whatever is said here: it has the move
     ([(0, 10.0)], (), {}),                          # alone it stands, as before
 ])
 def test_a_split_that_stands_on_half_its_move_has_taken_it(splits, others, want):
