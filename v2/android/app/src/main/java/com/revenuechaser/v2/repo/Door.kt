@@ -68,6 +68,8 @@ class Door(
     /** Why a read got no answer. MagicDNS answers *.ts.net only while Tailscale runs, so an unknown host is the tailnet as well. */
     fun tailnetOff(e: IOException): Boolean = !vpnUp() || e is UnknownHostException
 
+    fun hasVpn(): Boolean = vpnUp()
+
     /** Returns at once while the phone has a VPN network, else when it has one again. It asks the phone, never the door. */
     suspend fun awaitVpn() {
         while (!vpnUp()) delay(1_000L)

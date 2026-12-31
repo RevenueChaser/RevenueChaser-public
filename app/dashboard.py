@@ -29,7 +29,7 @@ from pathlib import Path
 from flask import Flask, Response, g, jsonify, redirect, render_template, request, send_from_directory
 from markupsafe import Markup
 
-from revenuechaser.core import config, rawstore, reporting_common, templating
+from revenuechaser.core import board_record, config, rawstore, reporting_common, templating
 from revenuechaser.core.calendar import today_ny
 from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.core.rawstore import StoreLockedError
@@ -41,6 +41,7 @@ from . import jobs
 from . import logview
 from . import runview
 from .number_check import checks as number_check
+from .source_test import checks as source_test
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("dashboard")
@@ -1305,8 +1306,8 @@ def _minutes_now() -> int:
 
 def _v2_fetch(modules: tuple[str, ...], submit, press: str = "Fetch"):
     """``submit()`` for a board's Fetch; ``press`` is the button's word. One pressed in v2 (``X-RC-Panel: v2``: the web
-    and the phone) is a 409 while any job is queued or running, while anything else writes the stores (``jobs.idle``, the
-    deploy gate's question), or just before the prices build. ``modules`` are the board's own jobs: a press while one is active gets its id. v1's
+    and the phone) is a 409 while any job is queued or running, while anything else writes the stores
+    (``jobs.in_the_way``, the timers' rule), or just before the prices build. ``modules`` are the board's own jobs: a press while one is active gets its id. v1's
     button and the timers queue behind a running job, as before."""
     if (request.headers.get(_PANEL_HEADER) or "").strip() != "v2":
         return submit()
@@ -1316,8 +1317,8 @@ def _v2_fetch(modules: tuple[str, ...], submit, press: str = "Fetch"):
         refused = _busy(modules, f"This board's {press} is already queued or running.")
         if refused:
             return refused
-        idle, reasons = jobs.idle()
-        if not idle:
+        reasons = jobs.in_the_way(jobs.idle()[1])
+        if reasons:
             logger.info("v2 Fetch refused: %s", "; ".join(reasons))
             return jsonify({"ok": False, "error": f"Another job or a store build is running. Press {press} again when it "
                                                   "has ended."}), 409
@@ -1458,6 +1459,13 @@ def run_news_ticker():
     return _submit("news_ticker", {"ticker": ticker})
 
 
+def _evren_busy() -> bool:
+    """``evren_busy=1``: the News timer says EVREN's turn is taken, so the job starts on its backup writer. With none that may
+    be asked now the job asks nobody and says why (``core.llm_backup``): EVREN's turn is another run's."""
+    said = request.get_json(silent=True) or request.form
+    return str(said.get("evren_busy") or "").strip() == "1"
+
+
 @app.route("/run/news_reading", methods=["POST"])
 def run_news_reading():
     """Queue the hourly reading pass (#1234). ``paid=1`` is the one way a paid writer is ever asked, and it is
@@ -1468,7 +1476,7 @@ def run_news_reading():
         return refused
     said = request.get_json(silent=True) or request.form
     paid = str(said.get("paid") or "").strip().lower() in ("1", "true", "yes")
-    return _submit("news_reading", {"allow_paid": paid})
+    return _submit("news_reading", {"allow_paid": paid, "evren_busy": _evren_busy()})
 
 
 @app.route("/run/news_sentiment", methods=["POST"])
@@ -1477,7 +1485,7 @@ def run_news_sentiment():
     refused = _busy(("news_sentiment",), "A News sentiment pass is already queued or running.")
     if refused:
         return refused
-    return _submit("news_sentiment", {})
+    return _submit("news_sentiment", {"evren_busy": _evren_busy()})
 
 
 @app.route("/api/news/reading")
@@ -2353,7 +2361,8 @@ def api_settings_llm_writers():
 @app.route("/api/settings/llm-writers/save", methods=["POST"])
 def api_settings_llm_writers_save():
     """Save ``{"changes": {<JOB>_WRITER: slug, <JOB>_MODEL: model}, "confirm_paid": bool}`` as one change set; the
-    job uses it the next time it starts (#1318, avo 12 Dec 2026). A move to a paid writer needs avo's Tailscale login
+    job uses it the next time it starts (#1318, avo 12 Dec 2026). ``<JOB>_BACKUP_WRITER`` and ``<JOB>_BACKUP_MODEL`` are its backup
+    pair (avo 28 Dec 2026), ``none`` for no backup. A move to a paid writer, main or backup, needs avo's Tailscale login
     and ``confirm_paid``; a 400 names every refusal and writes nothing."""
     from revenuechaser.core import board_settings, llm_jobs
     from revenuechaser.module_settings import boards
@@ -2365,13 +2374,15 @@ def api_settings_llm_writers_save():
     changes = {k: v.strip() if isinstance(v, str) else v for k, v in changes.items()}
     errors = board_settings.validate("llm_writers", changes)
     moves = [] if errors else llm_jobs.paid_moves(changes)
-    if moves and not (request.headers.get("Tailscale-User-Login") or "").strip():
+    backups = [] if errors else llm_jobs.paid_backups(changes)
+    paid = " ".join(([llm_jobs.paid_text(moves)] if moves else [])
+                    + ([llm_jobs.paid_backup_text(backups)] if backups else []))
+    if paid and not (request.headers.get("Tailscale-User-Login") or "").strip():
         errors.append("a move to a paid writer is avo's own: it needs the Tailscale login of the person saving")
-    if moves and body.get("confirm_paid") is not True:
-        errors.append(f"confirm the paid writer first: {llm_jobs.paid_text(moves)}")
+    if paid and body.get("confirm_paid") is not True:
+        errors.append(f"confirm the paid writer first: {paid}")
     if errors:
-        return jsonify({"ok": False, "errors": errors,
-                        "paid": llm_jobs.paid_text(moves) if moves else None}), 400
+        return jsonify({"ok": False, "errors": errors, "paid": paid or None}), 400
     try:
         cid = board_settings.save("llm_writers", changes, by=_setting_by())
     except board_settings.SettingsError as exc:
@@ -3154,10 +3165,11 @@ def api_build_switch(name: str):
 
 @app.route("/api/idle")
 def api_idle():
-    """``{"idle": bool, "reasons": [...]}`` from ``jobs.idle()``: no dashboard job, no job lock held by anyone, no
-    other process's live marker in either store dir. The deploy gate reads this (F8 A)."""
+    """``{"idle": bool, "reasons": [...], "beside": [...]}`` from ``jobs.idle()``: no dashboard job, no job lock held by
+    anyone, no other process's live marker in either store dir. The deploy gate reads this (F8 A). ``beside`` names a
+    running SEC reader, which writes no store and does not make it busy (``jobs.beside``)."""
     ok, reasons = jobs.idle()
-    return jsonify({"idle": ok, "reasons": reasons})
+    return jsonify({"idle": ok, "reasons": reasons, "beside": jobs.beside()})
 
 
 @app.route("/api/column-fill")
@@ -3171,6 +3183,19 @@ def api_column_fill():
         return jsonify(ok=False, error=type(exc).__name__)
 
 
+@app.route("/api/store-signs")
+def api_store_signs():
+    """What the stores miss, for home-server's Grafana Home: the kinds whose fetch slot no pass has
+    taken yet (#3182), and the sessions a build brought far fewer names for than the ones before (#3168)."""
+    try:
+        from revenuechaser.rcdata import session_names
+        from revenuechaser.rcdata.build import due
+        return jsonify(ok=True, missed_slots=due.missed_slots(), names_dropped=session_names.named())
+    except Exception as exc:                # noqa: BLE001 - an unreadable ops store is an answer, not a 500
+        logger.warning("store signs: %s", exc)
+        return jsonify(ok=False, error=type(exc).__name__)
+
+
 @app.route("/api/number-check")
 def api_number_check():
     """The boards' numbers that contradict another stored number (``app/number_check/checks.py``, #3026), for home-server's Grafana
@@ -3180,6 +3205,17 @@ def api_number_check():
     except Exception as exc:                # noqa: BLE001 - an unreadable ops store is an answer, not a 500
         logger.warning("number check: %s", exc)
         return jsonify(ok=False, error=type(exc).__name__)
+
+
+@app.route("/api/source-test")
+def api_source_test():
+    """How far the sources of one kind of data agree (``app/source_test/checks.py``, #3290), for v2's Settings, Data sources. Read
+    from the ops store only: nothing is compared here, and no ticker or provider value is in it."""
+    try:
+        return jsonify(ok=True, **source_test.report())
+    except Exception as exc:                # noqa: BLE001 - an unreadable ops store is an answer, not a 500
+        logger.warning("source test: %s", exc)
+        return jsonify(ok=False, error=type(exc).__name__), 503
 
 
 @app.route("/api/logs")
@@ -3550,7 +3586,7 @@ def api_sec13f_filer(cik: str):
     name = (data["style"] or {}).get("filer_name") or f"CIK {c.lstrip('0')}"
     arriving = ownership.sec13f_open_periods()
     fig, note = build_filer_fig(name, data["holdings"], arriving, quarters)
-    period, holdings = filer_holdings_view(data["holdings"], arriving, ownership.splits_between)
+    period, holdings = filer_holdings_view(data["holdings"], arriving, ownership.splits_between, data.get("corrected") or ())
     return jsonify({"ok": True, "cik": c, "name": name, "fig": fig, "note": note, "period": period,
                     "holdings": holdings, "style": data["style"], "tags": data["tags"]})
 
@@ -4119,6 +4155,7 @@ def main(port: int = 8000, open_browser: bool = True):
     if open_browser:
         webbrowser.open(f"http://localhost:{port}")
     threading.Thread(target=column_fill.watch, daemon=True, name="column-fill").start()
+    board_record.commit()        # asked now and kept: a deploy moves the checkout before it restarts the app
     app.run(host="127.0.0.1", port=port, debug=False)
 
 

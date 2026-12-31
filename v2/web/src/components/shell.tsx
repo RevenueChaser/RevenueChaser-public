@@ -7,7 +7,7 @@
  */
 import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { amsterdamTime } from '../format/format';
+import { amsterdamTime, asofWords } from '../format/format';
 import { DENSITIES, DENSITY_LABEL, setDensity, useDensity } from '../theme/density';
 import { openTicker } from './boards';
 import { Badge } from './primitives';
@@ -248,7 +248,7 @@ export function ScreenToolbar({ name, state, count, scope, onAction, off = {}, o
         {state}
       </Badge>
       <span className="rc-toolbar-count">{count} items</span>
-      <span className="rc-toolbar-scope">{scope}</span>
+      <span className="rc-toolbar-scope" title={scope}>{scope}</span>
       <span className="rc-toolbar-spacer" />
       {TOOLBAR_ACTIONS.map((action) => {
         if (action === 'COMPACT') return <DensitySlider key={action} />;
@@ -289,7 +289,7 @@ export function StatusLine({ rows, build, asof, running, cost = [] }: StatusLine
     <footer className="rc-statusbar" data-rc="status-bar">
       <span>{rows.toLocaleString('en-US')} rows</span>
       <span>{build}</span>
-      <span>as of {asof}</span>
+      {asof !== 'unknown' && <span>as of {asofWords(asof)}</span>}
       {running !== undefined && <span className="rc-statusbar-running">{running}</span>}
       {cost.length > 0 && <span className="rc-statusbar-spacer" />}
       {cost.map((item) => (

@@ -273,7 +273,7 @@ STALE_HARD_MAX_SHARE = STALE_DROP_MAX_SHARE   # ... unless more than that: an ou
 def _last_sessions(tickers) -> dict[str, date]:
     """``rcdata.read.last_sessions``, with ``{}`` for a store that cannot be read.
 
-    Not ``ledger.d01_last_bars``: the view it reads takes 14 s and 1.4 GB for one name or for all (#2943).
+    Not ``ledger.d01_last_bars``, which counts a bar without a close too (#2943).
     """
     from revenuechaser.rcdata import read
     try:

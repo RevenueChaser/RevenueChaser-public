@@ -26,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -250,7 +249,7 @@ fun NewsScreen(
         item {
             CoPanel {
                 CoQuiet(d.eyebrow)
-                Text(d.title, color = c.bright, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                RcTitle(d.title)
                 CoQuiet(d.sub)
                 CoQuiet(d.updated)
             }
@@ -275,7 +274,7 @@ fun NewsScreen(
                 newsGroups(d.lane("x").rows).forEach { g ->
                     item(key = "group ${g.key}") {
                         CoPanel {
-                            Heading(g.name)
+                            RcTitle(g.name)
                             CoQuiet(g.line)
                             g.rows.forEachIndexed { i, r -> key(r.id) { HeadlineRow(r, first = i == 0) } }
                         }
@@ -296,9 +295,6 @@ fun NewsScreen(
 
 @Composable
 private fun Checked(snapshot: Snapshot?, clock: () -> Long) = RcFooter("Live read${snapshot?.savedAtMs?.let { " · checked ${age(clock() - it)}" } ?: ""}")
-
-@Composable
-private fun Heading(text: String) = Text(text, color = LocalRc.current.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
 
 // ── Calendar ──
 
@@ -324,12 +320,12 @@ private fun CalendarPanel(d: NewsAnswer, ui: NewsUiState, clock: () -> Long) = C
             Next(cal.nextFda?.let { (left, name, at) -> Triple({ left }, name, at) }, cal.noneLeftFda)
             if (catalysts.isEmpty()) CoQuiet(cal.noCatalyst) else Events(catalysts)
             if (cal.undated.isNotEmpty()) {
-                Heading(cal.later)
+                SheetTitle(cal.later)
                 Events(cal.undated)
             }
         }
         "earn" -> {
-            Heading(cal.earnTitle)
+            RcTitle(cal.earnTitle)
             CoQuiet(cal.earnCount)
             CoQuiet(cal.earnNote)
             cal.earnEmpty?.let { CoQuiet(it) }
@@ -353,7 +349,7 @@ private fun CalendarPanel(d: NewsAnswer, ui: NewsUiState, clock: () -> Long) = C
             // By place: a title carries its count, and a new one must not close the group.
             var open by rememberSaveable { mutableStateOf(emptyList<Int>()) }
             cal.ipoGroups.forEachIndexed { i, (title, rows) ->
-                Heading(title)
+                SheetTitle(title)
                 Events(if (i in open) rows else rows.take(cal.ipoShown))
                 if (rows.size > cal.ipoShown) RcButton(if (i in open) "Show fewer" else "+ ${rows.size - cal.ipoShown} more", { open = if (i in open) open - i else open + i })
             }
@@ -457,7 +453,7 @@ private fun Tag(text: String, tone: Color = LocalRc.current.muted) {
 @Composable
 private fun HighlightPanel(d: NewsAnswer) = CoPanel {
     val c = LocalRc.current
-    Heading("Highlight")
+    RcTitle("Highlight")
     val h = d.highlight ?: return@CoPanel CoQuiet(d.noHighlight)
     Text(h.event, color = c.bright, fontSize = 13.sp)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -472,7 +468,7 @@ private fun HighlightPanel(d: NewsAnswer) = CoPanel {
 
 @Composable
 private fun LaneHead(lane: NewsLane, clock: () -> Long) = CoPanel {
-    Heading(lane.title)
+    RcTitle(lane.title)
     CoQuiet(lane.freshAt?.let { "last data ${newsTime(it)} · ${age(clock() - (it * 1000).toLong())}" } ?: "no data in this lane yet")
     if (lane.rows.isEmpty()) CoQuiet(lane.empty)
 }
@@ -537,7 +533,7 @@ private fun StockBox(names: NewsNames?, stock: NewsStock?, asking: Set<String>, 
         focus.clearFocus()
     }
     val rows = names?.rows.orEmpty()
-    Heading("News for one stock")
+    RcTitle("News for one stock")
     RcInput(
         typed, "Ticker or company name, e.g. NVDA", { typed = it }, Modifier.fillMaxWidth().onFocusChanged { picking = it.isFocused },
         // Go takes the best match; where the names could not be read, the symbol as it was typed.
@@ -603,10 +599,10 @@ private fun LazyListScope.storedNews(d: StoredNews, source: String, onSource: (S
 @Composable
 private fun CallPanel(call: NewsCall) = CoPanel {
     val c = LocalRc.current
-    Heading(call.title)
+    RcTitle(call.title)
     CallRow(call.head)
     call.sections.forEach { (title, rows) ->
-        Text(title, color = c.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        SheetTitle(title)
         rows.forEach {
             CallRow(it)
             HorizontalDivider(color = c.border)

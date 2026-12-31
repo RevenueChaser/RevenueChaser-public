@@ -1,6 +1,6 @@
 /** avo's alerts (#1238 step 17): the dashboard keeps them (`core/alert_store.py`, `app/board_alerts.py`), the live lane
  * checks the price alerts (`v2/live/alerts.py`), and the door says how that watch goes (`GET /api/v1/alerts`). */
-import { stamp } from '../format/format';
+import { plainDays, stamp } from '../format/format';
 
 export type Op = 'above' | 'below';
 export type Message = { key: string; title: string; text: string; at: number; alert?: string; ticker?: string; price?: number; note?: string };
@@ -52,7 +52,7 @@ export function distance(alert: Alert, last: number | undefined): string {
 /** Whom a board alert held for: a count for any ticker, true or not true for one. */
 export function atLastRun(a: BoardAlert): string {
   const held = a.ticker !== '' ? (a.true_now > 0 ? 'true' : 'not true') : `${a.true_now} ticker${a.true_now === 1 ? '' : 's'}`;
-  return a.day === '' ? `${held}, when set` : `${held}, data of ${a.day}`;
+  return a.day === '' ? `${held}, when set` : `${held}, data of ${plainDays(a.day)}`;
 }
 
 export type Line = { tone: 'pos' | 'amber' | 'neutral'; text: string };

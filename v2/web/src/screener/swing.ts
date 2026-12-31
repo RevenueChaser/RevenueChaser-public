@@ -37,7 +37,7 @@ function methodState(c: Payload, k: Method): RuleState {
 }
 
 /** v1's figures on the card's bar: `$` and two decimals, `N/A` for none. */
-const dollars = (v: number | null) => (v === null ? 'N/A' : `$${v.toFixed(2)}`);
+const dollars = (v: number | null) => (v === null ? 'N/A' : `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 /** v1's signed change: a fraction as `+19.0%`. */
 const signed = (v: number) => `${pts(v * 100)}%`;
 
@@ -109,6 +109,7 @@ function rowCells(c: Payload): Row['cells'] {
 }
 
 export const SWING_DATA: DataKit = {
+  names: METHOD_NAMES,
   moves: ['change_pct', 'change_1w'],
   detail: {},
   marks: [['ohlc_stale', 'price'], ['price_flag', 'price']],
@@ -156,12 +157,12 @@ export const RAIL_SECTIONS = ['Sector', 'Levels', 'Methods', 'Direction', 'Theme
 export function fmtVal(unit: unknown, v: unknown): string {
   if (v === null || v === undefined) return 'N/A';
   const n = Number(v);
-  if (unit === 'price') return `$${n.toFixed(2)}`;
+  if (unit === 'price') return `${n < 0 ? '-' : ''}$${Math.abs(n).toFixed(2)}`;
   if (unit === 'pct') return `${(n * 100).toFixed(1)}%`;
   if (unit === 'pct_high') return `${(n * 100).toFixed(1)}% of high`;
   if (unit === 'ratio') return `${n.toFixed(2)}×`;
   if (unit === 'rating') return n.toFixed(1);
-  if (unit === 'diff_price') return `${n >= 0 ? '+' : ''}$${n.toFixed(2)}`;
+  if (unit === 'diff_price') return `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`;
   if (unit === 'diff_pct') return signed(n);
   return String(v);
 }
@@ -221,12 +222,12 @@ export function scanTiles(head: Payload | null): ScanTile[] {
   return [
     // An old or no-data payload has no scanned count: the stored universe stands in, as v1.
     scanned !== null && total
-      ? { label: 'Scanned Universe', value: n(scanned), comparison: `of ${n(total)} stored · US-listed` }
-      : { label: 'Scanned Universe', value: n(total), comparison: 'US-listed · all caps' },
+      ? { label: 'Scanned universe', value: n(scanned), comparison: `of ${n(total)} stored · US-listed` }
+      : { label: 'Scanned universe', value: n(total), comparison: 'US-listed · all caps' },
     { label: 'Minervini', value: n(passing.minervini), comparison: '7 price rules · RS ranks' },
     { label: 'Weinstein', value: n(passing.weinstein), comparison: '5/5 stage 2' },
     { label: 'Qullamaggie', value: n(passing.qullamaggie), comparison: '6/7 breakout' },
-    { label: 'Avg Quality', value: avgText(head?.avg_quality), comparison: '40/30/30 quality' },
+    { label: 'Average quality', value: avgText(head?.avg_quality), comparison: '40/30/30 quality' },
   ];
 }
 

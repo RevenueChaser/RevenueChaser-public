@@ -36,13 +36,14 @@ class DatasetCard:
     role: str = "first"
     #: The need whose ``max_lag`` says how old this dataset's newest row may be, for a dataset that is **checked**
     #: every session while its source **publishes** less often: FINRA's short interest and the SEC's fails-to-deliver
-    #: are two releases a month, and Yahoo's estimates are asked weekly per company (#2636), so a card counted in sessions read ``stale`` on a run that had nothing new to find
+    #: are two releases a month, and Yahoo's estimates have days without a round (#2636), so a card counted in sessions
+    #: read ``stale`` on a run that had nothing new to find
     #: and did its job (the data audit of 21 Nov 2026, section 12). None: one session, as every other daily card.
     lag_need: str | None = None
     #: A daily dataset whose newest row is the day of the newest filing or ledger, and whose source has days without one:
     #: its card counts the sessions since the last good **check**, not since that day (#3152). The number is the longest
-    #: silence, in days, that still reads as quiet: past it a source that stopped answering is late, then stale (a Senate
-    #: search refused twice ends ``unchanged``). Set above the longest gap since 2020 in the stored rows: House 9 days,
+    #: silence, in days, that still reads as quiet: past it a source that answers and brings nothing is late, then stale (one
+    #: that does not answer is a failed check, #3195). Set above the longest gap since 2020 in the stored rows: House 9 days,
     #: Senate 19, TickerInside 4 (12 days held, Dec 2026).
     quiet_days: int | None = None
     #: One line of what the dataset fetches, for the Grafana Jobs board's rows (avo, 23 Nov 2026: the spine mock's
@@ -195,14 +196,14 @@ DATASETS: dict[str, DatasetCard] = {
                                    about='gvkey, CUSIP, active or delisted, delisting date.',
                                    short='Compustat securities'),
     'wrds/segments': DatasetCard('Compustat segments and customers (WRDS)', step=9, role='fills'),
-    'yfinance/estimates': DatasetCard('Analyst estimates (yfinance)', step=9, role='first',
+    'yfinance/estimates': DatasetCard('Analyst estimates (yfinance)', step=9, role='fills',
                                       lag_need='fundamentals.estimates'),
     'yfinance/earnings': DatasetCard('Reported EPS history (yfinance)', step=9, role='first'),
     'yfinance/fx': DatasetCard('Daily exchange rates for non-USD filers (Yahoo)', step=9, role='fills'),
     'tradingview/float': DatasetCard('Float (TradingView)', step=8, role='first',
                                        about='Free float per name, the served float.', short='TradingView float'),
     'yfinance/float': DatasetCard('Float check (Yahoo)', step=8, role='cross-check',
-                                    about="Float and shares outstanding, the check of TradingView's.",
+                                    about="The old check of TradingView's float, not read since 28 Dec 2026; its rows stay.",
                                     short='Yahoo float'),
     'yfinance/bars': DatasetCard('Daily bars where Compustat has none (Yahoo)', step=8, role='fills',
                                    about="Bars, splits and dividends of the names Compustat does not price.",
@@ -277,6 +278,7 @@ WRITTEN_COLUMN: dict[str, str] = {
     'regsho_threshold': 'list_date',
     'etf_holdings_nport': 'report_date',
     'etf_holdings_nport_history': 'report_date',
+    'sec13f_corrected': 'period',
     'sec13f_cusip_map': 'period',
     # The day the SEC's data-set page first listed the set, which is when this row was written; ``last_day`` is the
     # end of the set's own filing window, not a write.
@@ -503,7 +505,7 @@ PROVIDERS: dict[str, ProviderWords] = {
     "tradingview": ProviderWords("TradingView", "the float of every US listing, the US economic calendar",
                                  "one request a run (each)",
                                  "no key, no quota published (the public stock scanner and a public page's endpoint)"),
-    "alphavantage": ProviderWords("Alpha Vantage", "the earnings calendar, the listing status (ETF list)",
+    "alphavantage": ProviderWords("Alpha Vantage", "the earnings calendar, the EPS estimates, the listing status (ETF list)",
                                   "one request a run (calendar) · two (listing status)", "25 a day (free tier)"),
     "finnhub": ProviderWords("Finnhub", "the earnings calendar with the hour (the served day, #1860) and the IPO calendar (#1855)",
                              "one request a run · one shared pacer, 1 a second", "60 a minute (free plan, personal use)"),

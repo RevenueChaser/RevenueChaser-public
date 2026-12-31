@@ -43,7 +43,7 @@ def test_a_filing_list_of_a_company_outside_tier_a_does_not_raise_the_coverage(m
 
 @pytest.mark.parametrize("module, table, extra, said", [
     (estimates, "estimate_latest", {"period": "0q"},
-     f"1 of 2 Tier A companies have estimates (1 asked within {estimates.WEEK_DAYS} days)"),
+     "1 of 2 Tier A companies have estimates, 0 of them Alpha Vantage's (1 read from Yahoo since "),
     (recommendation, "recommendation_trend",
      {"period": date(2026, 12, 1), **{c: 1 for c in recommendation.COUNTS.values()}},
      "1 of 2 Tier A companies have a rated month")])

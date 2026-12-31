@@ -26,6 +26,8 @@ the list can be swapped by editing one file:
   because it is built after the manual lines (#444): one avo removed is gone on purpose and one he added is in the
   list by hand. Before N-CEN has answered at all (no ``aum`` anywhere) nothing is reported: that is the missing
   source's story, not the funds';
+- a stock that **does not trade** is no member (#3320, avo 29 Dec 2026): no trade in 60 sessions, or in 5 when a Form 25
+  is filed, until it trades again (:func:`_untraded_stocks`; the numbers stand beside :data:`DEAD_DAYS`);
 - a **delisted** name never enters, and neither source holds one: ``security`` is the SEC's current ticker and
   exchange file, ``etf`` Alpha Vantage's *active* rows, N-CEN's series and the spine's own ``etp`` rows;
 - :data:`MANUAL_FILE` (``my_universe_manual.json``) adds and removes names by hand, with a reason each. A remove
@@ -73,8 +75,8 @@ are 1933-Act trusts that file no N-CEN -- is missing from the whole table when t
 :func:`_hold_vanished_row` carries its live row forward and :func:`_vanished_issue` names the held funds the
 manual file did not then remove in one ``my_universe_etf_row_gone`` issue. The check is against the **whole**
 ``etf`` table, so a fund whose row is there and is today flagged an ETN or a CEF is the rule's answer and leaves.
-Only an ``etf_adv`` name is held: an ``etf_aum`` fund that vanished is the AUM source's own story, and holding a
-fund the manual file never named on no number at all is what a ``left`` row is for.
+An ``etf_adv`` name is always held; an ``etf_aum`` one only while Compustat still prices its ticker (#2757): a fund
+that closed stops being priced and leaves.
 
 **The changes table** is append-only across builds: the live file's rows are carried forward and today's diff
 against the live ``my_universe`` is appended, so the Data settings board can show what entered and left without
@@ -93,8 +95,9 @@ answer, and a NULL flag means "not measured", which no board hides.
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import duckdb
@@ -102,6 +105,9 @@ import duckdb
 from ....core import rotation_reference
 from .. import base, secd
 from . import etf as etf_mod, stage
+from .wrds import norm_cik
+
+logger = logging.getLogger(__name__)
 
 TABLE = "my_universe"
 CHANGES = "my_universe_changes"
@@ -138,7 +144,12 @@ ISSUES = ("my_universe_etf_undecided", "my_universe_etf_volume_lost", "my_univer
 #: How recent a bar must be for a fund whose AUM is N-CEN's only to count as trading (avo, 2 Dec 2026: "Olu fonlar icin
 #: de kural ekle"): N-CEN is annual, so a fund that matured or closed keeps its last filing's AUM for up to a year.
 DEAD_DAYS = 45
-#: More members than this with no price ever are a short price file, not companies that do not trade yet (2 on 27 Dec
+#: A stock with no trade in this many of Compustat's newest sessions is no member, nor one with a Form 25 and no trade in
+#: the few (avo, 29 Dec 2026, #3320). Of the members that trade, 12 were silent for 60 sessions or more since 2025.
+UNTRADED_SESSIONS, DELISTED_SESSIONS = 60, 5
+#: How many days before those 60 sessions a Form 25 still counts: BRAG traded for nine days after its own.
+FORM_25_BEFORE = 30
+#: More members than this leaving at once for want of a trade are a short price file, not halted companies (8 on 29 Dec
 #: 2026): none of them leaves (the outside read of #3108).
 MAX_UNPRICED = 20
 #: The ``rule`` of a fund that entered because it is on a list the jobs read (rule E).
@@ -325,7 +336,7 @@ def _stocks(con: duckdb.DuckDBPyConnection, rules: Rules) -> list[dict]:
     tiers = ", ".join(repr(t) for t in rules.stock_tiers)
     types = ", ".join(repr(t) for t in rules.stock_types)
     return _rows(con, "SELECT ticker, security_type, name, exchange, tier, source, source_as_of, fetched_at, gvkey, "
-                      f"iid FROM security WHERE tier IN ({tiers}) AND security_type IN ({types}) ORDER BY ticker")
+                      f"iid, cik FROM security WHERE tier IN ({tiers}) AND security_type IN ({types}) ORDER BY ticker")
 
 
 def _etfs(con: duckdb.DuckDBPyConnection, rules: Rules) -> list[dict]:
@@ -338,9 +349,9 @@ def _etfs(con: duckdb.DuckDBPyConnection, rules: Rules) -> list[dict]:
                       f"fetched_at, series_id, gvkey FROM {etf_mod.TABLE} WHERE {' AND '.join(out)} ORDER BY ticker")
 
 
-def priced_since(tickers: list[str], since: date) -> set[str] | None:
-    """The tickers with a bar on or after ``since`` in the raw Alpaca or Yahoo bar Parquet, or None when neither is
-    there at all (an input outage is no evidence that a fund stopped trading)."""
+def priced_since(tickers: list[str], since: date, traded: bool = False) -> set[str] | None:
+    """The tickers with a bar on or after ``since`` in the raw Alpaca or Yahoo bar Parquet (``traded``: a bar with a
+    volume), or None when neither is there at all (an input outage is no evidence that a fund stopped trading)."""
     root = base.parquet_root()
     alpaca = [f for f in (root / "alpaca" / "bars").glob("date=*/part-0.parquet")
               if f.parent.name[5:] >= since.isoformat()]
@@ -350,6 +361,7 @@ def priced_since(tickers: list[str], since: date) -> set[str] | None:
     wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
     parts = [f"SELECT ticker FROM read_parquet([{', '.join(base.sql_path(f) for f in files)}], union_by_name = true) "
              f"WHERE session_date >= DATE '{since.isoformat()}' AND ticker IN (SELECT unnest(?))"
+             + (" AND volume > 0" if traded else "")
              for files in (alpaca, yahoo) if files]
     con = base.scratch_con()
     try:
@@ -363,7 +375,6 @@ def _dead_funds(etfs: list[dict], as_of: date) -> set[str]:
     (``aum_source`` ``ncen_series``), no 20-session Compustat volume, and no Alpaca or Yahoo bar in :data:`DEAD_DAYS`.
     Measured on 2 Dec 2026: the 2025 BulletShares and iBonds funds, the Putnam ETFs that stopped in June, AEMS, ERNZ,
     RSHO and PCGG. A fund priced by Compustat has a volume and is never asked here."""
-    from datetime import timedelta
     cand = [e["ticker"] for e in etfs if e.get("aum_source") == "ncen_series" and e["adv_usd_20d"] is None]
     if not cand:
         return set()
@@ -371,39 +382,80 @@ def _dead_funds(etfs: list[dict], as_of: date) -> set[str]:
     return set() if priced is None else set(cand) - priced
 
 
-def _unpriced_stocks(stocks: list[dict], live: list[dict] | None, as_of: date) -> set[str]:
-    """The stocks that are no members because nothing ever priced them (#3009: MW, RZRA and TRCX are registered and
-    listed, but do not trade yet): :data:`DEAD_DAYS` days or more after they first entered, no row in Compustat's two
-    newest years, by their security or their ticker, and no Alpaca or Yahoo bar since the first of them entered. A stock
-    that has traded as a member is none of them, however long it is halted. The first day comes from the changes table
-    too, or a stock would come back the day after it left. Nothing is dropped without Compustat's file, or with no bar
-    source at all; when more than :data:`MAX_UNPRICED` members would leave at once, none does (``rows``).
+def _form_25(ciks: dict[str, str | None], since: date, as_of: date) -> set[str]:
+    """The tickers of ``{ticker: cik}`` whose company's stored filing list holds a Form 25 (the notice that takes a
+    security off an exchange) filed from ``since`` to ``as_of``. No list, or one that cannot be read, is none."""
+    out = set()
+    con = base.scratch_con()
+    try:
+        for ticker, cik in ciks.items():
+            path = base.parquet_root() / "sec" / "filings" / f"cik={norm_cik(cik)}" / "filings.parquet"
+            if not path.exists():
+                continue
+            try:
+                if con.execute(f"SELECT count(*) FROM read_parquet({base.sql_path(path)}) WHERE form IN ('25', '25-NSE') "
+                               "AND filing_date BETWEEN ? AND ?", [since, as_of]).fetchone()[0]:
+                    out.add(ticker)
+            except duckdb.Error as exc:         # one broken list is "no stored list", never a failed spine build
+                logger.warning("filing list of CIK %s unread: %s", cik, exc)
+    finally:
+        con.close()
+    return out
 
-    shortcut: Yahoo and Alpaca are asked for members only, so a dropped stock comes back by Compustat's first price or
-    a manual add; one that trades only where the Compustat pull does not look (over the counter) needs the add."""
-    from datetime import timedelta
+
+def _untraded_stocks(stocks: list[dict], live: list[dict] | None, as_of: date) -> dict[str, str]:
+    """``{ticker: why}`` of the stocks that are no members because they do not trade (#3320, avo 29 Dec 2026): no trade in
+    Compustat's newest :data:`UNTRADED_SESSIONS` sessions, or in its newest :data:`DELISTED_SESSIONS` when a Form 25 is
+    filed. A trade is a day with a volume, in Compustat (by the security or its ticker), Alpaca or Yahoo: Compustat and
+    Yahoo go on pricing a halted stock without one (SVA, halted since February 2019, had a Yahoo day in November 2026).
+
+    A Form 25 alone says little: it may be for a warrant, a note or another exchange (59 of the 66 members with one in 60
+    days traded on). A stock that first entered less than :data:`DEAD_DAYS` days ago is not asked: it may not trade yet
+    (#3009: RZRA, TRCX). The first day comes from the changes table too, so a stock that left stays out until it trades,
+    and is back with the first trade in Compustat, which prices members and others alike. Nothing is
+    dropped with fewer sessions than that in Compustat's files, or with no bar source at all; when more than
+    :data:`MAX_UNPRICED` members would leave at once, none does (``rows``).
+
+    shortcut: Yahoo and Alpaca are asked for members only, so a dropped stock comes back by Compustat's trade or a manual
+    add; one that trades only where the Compustat pull does not look (never on a big exchange) needs the add."""
     came = [(r["ticker"], r["entered_on"]) for r in live or []]
     came += [(r["ticker"], r["as_of"]) for r in stage.live_rows(CHANGES, ["ticker", "change", "as_of"]) or []
              if r["change"] == ENTERED]
-    old: dict[str, date] = {}                                   # the first day of each ticker
-    for t, day in came:
-        if day is not None and day <= as_of - timedelta(days=DEAD_DAYS):
-            old[t] = min(day, old.get(t, day))
+    old = {t for t, day in came if day is not None and day <= as_of - timedelta(days=DEAD_DAYS)}
     files = etf_mod.secd_files(as_of)
     cand = [s for s in stocks if s["ticker"] in old]
     if not cand or not files:
-        return set()
+        return {}
+    traded = (f"FROM read_parquet([{', '.join(base.sql_path(f) for f in files)}], union_by_name = true) "
+              f"WHERE {secd.PRICED} AND cshtrd > 0 AND datadate <= DATE '{as_of.isoformat()}'")
     con = base.scratch_con()
     try:
-        known = {k for pair in con.execute(
-            f"SELECT DISTINCT gvkey || ':' || iid, replace(upper(tic), '.', '-') FROM "
-            f"read_parquet([{', '.join(base.sql_path(f) for f in files)}], union_by_name = true) "
-            f"WHERE {secd.PRICED} AND datadate <= DATE '{as_of.isoformat()}'").fetchall() for k in pair}
+        days = [d for (d,) in con.execute(f"SELECT DISTINCT datadate {traded} ORDER BY 1 DESC LIMIT {UNTRADED_SESSIONS}"
+                                          ).fetchall()]
+        last: dict[str, date] = {}                              # a security and a ticker -> its last trade
+        for *keys, day in con.execute("SELECT gvkey || ':' || iid, replace(upper(tic), '.', '-'), max(datadate) "
+                                      f"{traded} GROUP BY 1, 2").fetchall():
+            last.update({k: max(day, last.get(k, day)) for k in keys if k})
     finally:
         con.close()
-    rest = [s["ticker"] for s in cand if s["ticker"] not in known and f"{s['gvkey']}:{s['iid']}" not in known]
-    priced = priced_since(rest, min(old[t] for t in rest)) if rest else set()
-    return set() if priced is None else set(rest) - priced
+    if len(days) < UNTRADED_SESSIONS:
+        return {}
+
+    def quiet(since: date) -> list[dict]:
+        return [s for s in cand if all(last.get(k, date.min) < since for k in (s["ticker"], f"{s['gvkey']}:{s['iid']}"))]
+
+    long, short = quiet(days[-1]), quiet(days[DELISTED_SESSIONS - 1])
+    # A name may trade on for weeks after its Form 25, so the form is looked for that much before the sessions.
+    filed = _form_25({s["ticker"]: s["cik"] for s in short}, days[-1] - timedelta(days=FORM_25_BEFORE), as_of)
+    out: dict[str, str] = {}
+    for tickers, since, why in (
+            (sorted(filed), days[DELISTED_SESSIONS - 1], f"Form 25 filed, no trade in {DELISTED_SESSIONS} sessions"),
+            ([s["ticker"] for s in long], days[-1], f"no trade in {UNTRADED_SESSIONS} sessions")):
+        barred = priced_since(tickers, since, traded=True) if tickers else set()
+        if barred is None:
+            return {}
+        out.update({t: why for t in tickers if t not in barred})
+    return out
 
 
 def _rows(con: duckdb.DuckDBPyConnection, sql: str) -> list[dict]:
@@ -452,20 +504,20 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, rules: Rules | No
                 "run_id": ctx.run_id, **dict.fromkeys(FILTER_COLUMNS)}
 
     stocks = _stocks(con, rules)
-    unpriced = _unpriced_stocks(stocks, live, as_of)
-    leaving = unpriced & {r["ticker"] for r in live or []}
-    if len(leaving) > MAX_UNPRICED:                 # one that left before stays out: it needs a price to come back
+    untraded = _untraded_stocks(stocks, live, as_of)
+    leaving = untraded.keys() & {r["ticker"] for r in live or []}
+    if len(leaving) > MAX_UNPRICED:                 # one that left before stays out: it needs a trade to come back
         issues.append(("my_universe_stock_unpriced", "short_file",
-                       f"{len(leaving)} members have no price since they first entered, {DEAD_DAYS} days ago or more: "
-                       "a price file is short, so none of them leaves"))
-        unpriced -= leaving
-    if unpriced:
+                       f"{len(leaving)} members would leave at once for want of a trade: a price file is short, so none "
+                       "of them leaves"))
+        untraded = {t: why for t, why in untraded.items() if t not in leaving}
+    if untraded:
         issues.append(("my_universe_stock_unpriced", STOCK,
-                       f"{len(unpriced)} stocks that no price source has priced since they first entered, "
-                       f"{DEAD_DAYS} days ago or more, are no members: " + ", ".join(sorted(unpriced)[:MANY])
-                       + (f" and {len(unpriced) - MANY} more" if len(unpriced) > MANY else "")))
+                       f"{len(untraded)} stocks that do not trade are no members: "
+                       + ", ".join(f"{t} ({why})" for t, why in sorted(untraded.items())[:MANY])
+                       + (f" and {len(untraded) - MANY} more" if len(untraded) > MANY else "")))
     for s in stocks:
-        if s["ticker"] in unpriced:
+        if s["ticker"] in untraded:
             continue
         kept[s["ticker"]] = row(s, STOCK, "stock", f"tier {s['tier']}, {s['security_type']}")
     etfs = _etfs(con, rules)
@@ -573,7 +625,7 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, rules: Rules | No
     issues.extend(_vanished_issue(vanished, kept))
     out = [kept[t] for t in sorted(kept)]
     same_fund = _same_fund(live, out, known_etf, renamed)
-    return out, _changes(out, live, as_of, ctx.run_id, by_hand, renamed, same_fund), issues
+    return out, _changes(out, live, as_of, ctx.run_id, by_hand, renamed, same_fund, untraded), issues
 
 
 def _live_series() -> dict[str, str]:
@@ -779,10 +831,10 @@ def _vanished_issue(gone: list[str], kept: dict[str, dict]) -> list[tuple[str, s
 
 
 def _left_reason(ticker: str, was: dict, by_hand: dict[str, str], renamed_to: dict[str, str] | None = None,
-                 same_fund: dict[str, str] | None = None) -> str:
+                 same_fund: dict[str, str] | None = None, untraded: dict[str, str] | None = None) -> str:
     """Why a name left: the manual file took it out (with avo's own reason, when he wrote one), its fund was renamed
-    or is kept once under another ticker (its live series, :func:`_renamed` and :func:`_same_fund`), or the rules it
-    held under no longer hold."""
+    or is kept once under another ticker (its live series, :func:`_renamed` and :func:`_same_fund`), it does not trade
+    (:func:`_untraded_stocks`), or the rules it held under no longer hold."""
     if ticker in by_hand:
         reason = (by_hand[ticker] or "").strip()
         return f"taken out by hand in {MANUAL_FILE.name}" + (f": {reason}" if reason else "")
@@ -790,12 +842,14 @@ def _left_reason(ticker: str, was: dict, by_hand: dict[str, str], renamed_to: di
         return f"renamed to {renamed_to[ticker]}"
     if ticker in (same_fund or {}):
         return f"the same fund as {same_fund[ticker]}, kept once under it"
+    if ticker in (untraded or {}):
+        return untraded[ticker]
     return f"the rules no longer hold (was {was['rule']})"
 
 
 def _changes(out: list[dict], live: list[dict] | None, as_of: date, run_id: str,
              by_hand: dict[str, str], renamed: dict[str, str] | None = None,
-             same_fund: dict[str, str] | None = None) -> list[dict]:
+             same_fund: dict[str, str] | None = None, untraded: dict[str, str] | None = None) -> list[dict]:
     """The live file's ``my_universe_changes`` rows, then today's entered and left; ``entered_on`` of a name the
     live list already held is set back to the live row's, in ``out`` itself.
 
@@ -817,7 +871,7 @@ def _changes(out: list[dict], live: list[dict] | None, as_of: date, run_id: str,
             r["entered_on"] = was["entered_on"]
     renamed_to = {old: new for new, old in renamed.items()}
     gone = [{"ticker": t, "kind": b["kind"], "change": LEFT,
-             "reason": _left_reason(t, b, by_hand, renamed_to, same_fund), "as_of": as_of, "run_id": run_id}
+             "reason": _left_reason(t, b, by_hand, renamed_to, same_fund, untraded), "as_of": as_of, "run_id": run_id}
             for t, b in sorted(before.items()) if t not in now]
     came = [{"ticker": r["ticker"], "kind": r["kind"], "change": ENTERED,
              "reason": (f"renamed from {renamed[r['ticker']]}; " if r["ticker"] in renamed else "") + r["reason"],

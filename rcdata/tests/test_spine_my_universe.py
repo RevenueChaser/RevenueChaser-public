@@ -789,16 +789,18 @@ def test_priced_since_reads_the_alpaca_and_yahoo_bars_on_or_after_the_day():
                           ("yfinance/bars/ticker=YNEW", [("YNEW", "2026-11-01"), ("YNEW", "2026-12-10")])):
             d = root / sub
             d.mkdir(parents=True)
-            values = ", ".join(f"('{t}', DATE '{day}')" for t, day in rows)
-            con.execute(f"COPY (SELECT * FROM (VALUES {values}) v(ticker, session_date)) "
+            values = ", ".join(f"('{t}', DATE '{day}', {0 if t == 'YNEW' else 100})" for t, day in rows)
+            con.execute(f"COPY (SELECT * FROM (VALUES {values}) v(ticker, session_date, volume)) "
                         f"TO '{d / 'part-0.parquet'}' (FORMAT PARQUET)")
     finally:
         con.close()
     got = my_universe.priced_since(["aold", "ANEW", "YOLD", "YNEW", "ZZZ"], date(2026, 12, 1))
     assert got == {"ANEW", "YNEW"}
+    # ``traded``: Yahoo's day without a volume is a price and no trade (SVA, 20 Nov 2026)
+    assert my_universe.priced_since(["ANEW", "YNEW"], date(2026, 12, 1), traded=True) == {"ANEW"}
 
 
-# ── stocks that never had a price (#3009) ───────────────────────────────────────────────────────────────────────────
+# ── stocks that do not trade (#3009, #3320) ─────────────────────────────────────────────────────────────────────────
 
 def _entered(ticker, day):
     return {"ticker": ticker, "kind": "stock", "change": "entered", "reason": "stock", "as_of": day, "run_id": "old"}
@@ -808,58 +810,132 @@ def _live_stock(ticker, day):
     return {"ticker": ticker, "kind": "stock", "rule": "stock", "entered_on": day}
 
 
-def test_a_stock_no_source_has_ever_priced_leaves_after_45_days(live_my_universe, monkeypatch):
-    """RZRA's shape: registered and listed by Compustat, not trading. LINK is priced by its Compustat security, TICK by
-    the ticker of a row with no link, BARS by Alpaca or Yahoo only; YOUNG has 45 days to get its first bar. The bars are
-    asked from the first day on: one that traded as a member stays, also when it is halted or was out for a while."""
+def _bars(monkeypatch, *tickers):
+    """The tickers Alpaca or Yahoo has a trade of, whatever the day; the list that is returned holds what was asked."""
+    asked = []
+
+    def priced_since(wanted, since, traded=False):
+        assert traded                                             # a price without a volume is no trade
+        asked.append((sorted(wanted), since))
+        return set(tickers) & set(wanted)
+    monkeypatch.setattr(my_universe, "priced_since", priced_since)
+    return asked
+
+
+#: MSFT's 60 sessions (one a calendar day here) up to 2 Nov 2026: the newest 60 begin on 4 Sep, the newest 5 on 29 Oct.
+_NEWEST, _FIRST_60, _FIRST_5 = date(2026, 11, 2), date(2026, 9, 4), date(2026, 10, 29)
+_MARKET = series("000001", "01", "MSFT", 60, 1e6)
+
+
+def _halted(gvkey, tic, last_trade, days=3):
+    """A stock Compustat goes on pricing every day after its last trade, without a volume (OST's shape)."""
+    quiet = [{**r, "cshtrd": v} for v, rows in ((None, series(gvkey, "01", tic, 2, 1e6)),
+                                               (0.0, series(gvkey, "01", tic, 2, 1e6, last=date(2026, 10, 31))))
+             for r in rows]
+    return quiet + series(gvkey, "01", tic, days, 1e6, last=last_trade)
+
+
+def _form(cik, form, day):
+    folder = base.parquet_root() / "sec" / "filings" / f"cik={cik}"
+    folder.mkdir(parents=True)
+    with duckdb.connect() as con:
+        con.execute(f"COPY (SELECT '{form}' AS form, DATE '{day}' AS filing_date) "
+                    f"TO '{folder / 'filings.parquet'}' (FORMAT PARQUET)")
+
+
+def test_a_stock_that_has_not_traded_yet_leaves_after_45_days(live_my_universe, monkeypatch):
+    """RZRA's shape: registered and listed by Compustat, not trading. LINK trades by its Compustat security, TICK by the
+    ticker of a row with no link, BARS by Alpaca or Yahoo only; YOUNG has 45 days to get its first trade."""
     old, young = date(2026, 9, 20), date(2026, 9, 21)
     names = {"RZRA": old, "LINK": old, "TICK": old, "BARS": old, "YOUNG": young}
     live_my_universe(rows=[_live_stock(t, d) for t, d in names.items()],
-                     changes=[_entered(t, d) for t, d in names.items()] + [_entered("BARS", date(2026, 7, 1))])
-    put_secd(series("000001", "01", "WASLINK", 3, 1e6) + series("000002", "01", "TICK", 3, 1e6))
-    asked = []
-    monkeypatch.setattr(my_universe, "priced_since", lambda t, since: asked.append((sorted(t), since)) or {"BARS"})
-    rows, changes, issues = _rows(_con([_sec("RZRA", gvkey="000009", iid="01"), _sec("LINK", gvkey="000001", iid="01"),
+                     changes=[_entered(t, d) for t, d in names.items()])
+    put_secd(_MARKET + series("000003", "01", "WASLINK", 3, 1e6) + series("000002", "01", "TICK", 3, 1e6))
+    asked = _bars(monkeypatch, "BARS")
+    rows, changes, issues = _rows(_con([_sec("RZRA", gvkey="000009", iid="01"), _sec("LINK", gvkey="000003", iid="01"),
                                         _sec("TICK"), _sec("BARS"), _sec("YOUNG"), _sec("NEW")]))
     assert sorted(rows) == ["BARS", "LINK", "NEW", "TICK", "YOUNG"]
-    assert asked == [(["BARS", "RZRA"], date(2026, 7, 1))]
-    assert [(c["ticker"], c["change"]) for c in changes if c["run_id"] != "old"] == [
-        ("RZRA", "left"), ("NEW", "entered")]
+    assert asked == [(["BARS", "RZRA"], _FIRST_60)]
+    assert [(c["ticker"], c["change"], c["reason"][:23]) for c in changes if c["run_id"] != "old"] == [
+        ("RZRA", "left", "no trade in 60 sessions"), ("NEW", "entered", "tier A, common")]
     assert [d for k, _, d in issues if k == "my_universe_stock_unpriced" and "RZRA" in d and "BARS" not in d]
 
 
-def test_a_stock_that_left_unpriced_does_not_come_back_until_it_is_priced(live_my_universe, monkeypatch):
-    """The day after it left it is no live row; the changes table still says when it first entered."""
-    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: set())
-    live_my_universe(rows=[_live_stock("MSFT", date(2026, 9, 1))], changes=[
-        _entered("RZRA", date(2026, 9, 1)), {**_entered("RZRA", date(2026, 11, 3)), "change": "left"}])
-    put_secd(series("000001", "01", "MSFT", 3, 1e6))
-    con = _con([_sec("RZRA"), _sec("MSFT")])
-    assert sorted(_rows(con)[0]) == ["MSFT"]
-    put_secd(series("000001", "01", "MSFT", 3, 1e6) + series("000009", "01", "RZRA", 1, 1e6))
-    assert sorted(_rows(con)[0]) == ["MSFT", "RZRA"]
+def test_a_stock_without_a_trade_in_60_sessions_leaves_and_comes_back_with_its_first_trade(live_my_universe, monkeypatch):
+    """#3320, avo 29 Dec 2026 "Tamam cikar" (SVA, OST, UCFI, EFTY, PC, MAGH, HCHL): a day Compustat prices without a
+    volume is no trade. EDGE traded on the 60th newest session and stays."""
+    first = date(2026, 8, 1)
+    live_my_universe(rows=[_live_stock(t, first) for t in ("MSFT", "OST", "EDGE")],
+                     changes=[_entered(t, first) for t in ("MSFT", "OST", "EDGE")])
+    _bars(monkeypatch)
+    put_secd(_MARKET + _halted("000002", "OST", date(2026, 9, 3)) + _halted("000003", "EDGE", _FIRST_60, days=1))
+    con = _con([_sec("MSFT"), _sec("OST", gvkey="000002", iid="01"), _sec("EDGE", gvkey="000003", iid="01")])
+    assert sorted(_rows(con)[0]) == ["EDGE", "MSFT"]
+    # the next day it is no live row any more: it stays out, until Compustat has a trade of it
+    live_my_universe(rows=[_live_stock(t, first) for t in ("MSFT", "EDGE")], changes=[
+        *[_entered(t, first) for t in ("MSFT", "OST", "EDGE")],
+        {**_entered("OST", date(2026, 11, 3)), "change": "left"}])
+    assert sorted(_rows(con)[0]) == ["EDGE", "MSFT"]
+    put_secd(_MARKET + series("000002", "01", "OST", 1, 1e6) + _halted("000003", "EDGE", _FIRST_60, days=1))
+    assert sorted(_rows(con)[0]) == ["EDGE", "MSFT", "OST"]
+
+
+def test_with_a_form_25_five_sessions_without_a_trade_are_enough(live_my_universe, monkeypatch):
+    """VRNS left the exchange; BRAG traded on for days after its form. AAPL's form is for a note, and it trades; HALT is
+    silent as long as VRNS without a form; LATE traded on the fifth newest session; PAST's form is long over; YOUNG
+    entered this week; FEED trades in Yahoo's file."""
+    first, last = date(2026, 8, 1), date(2026, 10, 28)
+    names = {t: f"{i:06d}" for i, t in enumerate(
+        ("VRNS", "BRAG", "AAPL", "HALT", "LATE", "PAST", "YOUNG", "FEED"), start=11)}
+    for t, form, day in (("VRNS", "25-NSE", "2026-10-29"), ("BRAG", "25", "2026-08-10"), ("AAPL", "25-NSE", "2026-10-20"),
+                         ("HALT", "8-K", "2026-10-29"), ("LATE", "25-NSE", "2026-10-29"), ("PAST", "25", "2026-08-01"),
+                         ("YOUNG", "25-NSE", "2026-10-29"), ("FEED", "25-NSE", "2026-10-29")):
+        _form(int(names[t]), form, day)
+    live_my_universe(rows=[_live_stock(t, date(2026, 10, 30) if t == "YOUNG" else first) for t in names])
+    _bars(monkeypatch, "FEED")
+    put_secd(_MARKET + [r for t, g in names.items() for r in _halted(
+        g, t, {"AAPL": _NEWEST, "LATE": _FIRST_5}.get(t, last), days=1) if t != "AAPL" or r["cshtrd"]])
+    rows, changes, _ = _rows(_con([_sec(t, gvkey=g, iid="01", cik=g) for t, g in names.items()]))
+    assert sorted(rows) == ["AAPL", "FEED", "HALT", "LATE", "PAST", "YOUNG"]
+    assert {c["ticker"]: c["reason"] for c in changes} == {
+        t: "Form 25 filed, no trade in 5 sessions" for t in ("BRAG", "VRNS")}
+
+
+def test_a_filing_list_that_cannot_be_read_is_no_form_25(live_my_universe, monkeypatch):
+    folder = base.parquet_root() / "sec" / "filings" / "cik=11"
+    folder.mkdir(parents=True)
+    (folder / "filings.parquet").write_text("not parquet")
+    _form(12, "25-NSE", "2026-10-29")
+    live_my_universe(rows=[_live_stock(t, date(2026, 8, 1)) for t in ("VRNS", "SMTI")])
+    _bars(monkeypatch)
+    put_secd(_MARKET + [r for g, t in (("000011", "VRNS"), ("000012", "SMTI"))
+                        for r in _halted(g, t, date(2026, 10, 28))])
+    assert sorted(_rows(_con([_sec("VRNS", gvkey="000011", iid="01", cik="11"),
+                              _sec("SMTI", gvkey="000012", iid="01", cik="12")]))[0]) == ["VRNS"]
 
 
 def test_a_missing_price_source_drops_no_stock(live_my_universe, monkeypatch):
     live_my_universe(rows=[_live_stock("RZRA", date(2026, 9, 1))])
     con, bars = _con([_sec("RZRA")]), set()
-    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: bars)
+    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since, traded=False: bars)
     assert "RZRA" in _rows(con)[0]                              # no Compustat file
-    put_secd(series("000001", "01", "MSFT", 3, 1e6))
-    assert "RZRA" not in _rows(con)[0]                          # both there, and neither has it
+    put_secd(_MARKET[:59])
+    assert "RZRA" in _rows(con)[0]                              # one that holds fewer than 60 sessions
+    put_secd(_MARKET)
+    assert "RZRA" not in _rows(con)[0]                          # both there, and neither has a trade
     bars = None
     assert "RZRA" in _rows(con)[0]                              # no bar source at all
 
 
-def test_many_unpriced_stocks_at_once_are_a_short_price_file_not_unlisted_companies(live_my_universe, monkeypatch):
+def test_many_silent_stocks_at_once_are_a_short_price_file_not_halted_companies(live_my_universe, monkeypatch):
     """The outside read of #3108: Compustat's year file is there but short, and Alpaca and Yahoo have few stocks."""
     names = [f"S{i:02d}" for i in range(my_universe.MAX_UNPRICED + 1)]
     live_my_universe(rows=[_live_stock(t, date(2026, 9, 1)) for t in names], changes=[
         _entered("GONE", date(2026, 9, 1)), {**_entered("GONE", date(2026, 10, 20)), "change": "left"}])
-    put_secd(series("000001", "01", "MSFT", 3, 1e6))
-    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: set())
+    put_secd(_MARKET)
+    _bars(monkeypatch)
     rows, _, issues = _rows(_con([_sec(t) for t in [*names, "GONE"]]))
-    assert sorted(rows) == names                                # GONE left unpriced before: it stays out
+    assert sorted(rows) == names                                # GONE left before: it stays out
     assert [d for k, _, d in issues if k == "my_universe_stock_unpriced" and "short" in d]
     assert _rows(_con([_sec(t) for t in names[1:]]))[0] == {}
 

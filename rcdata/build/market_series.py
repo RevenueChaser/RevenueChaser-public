@@ -42,13 +42,11 @@ SCHEMA = [("series_id", "TEXT"), ("obs_date", "DATE"), ("source", "TEXT"), ("val
 KEY = ["series_id", "obs_date", "source"]
 # What makes a row "changed": its data, not when or by which run it was fetched (every fetch restamps those).
 COMPARE = [c for c, _ in SCHEMA if c not in ("fetched_at", "run_id", "source_as_of")]
-META_SUFFIX = ".meta.json"
 MOVED_DAYS = 2            # the days one moved Fed meeting takes off a page (``_drop_unlisted_days``)
 MISSED_DAYS = 14          # a page that lacks a coming day for longer than this was not read half: the day is off it
 
 
-def meta_path(raw: Path) -> Path:
-    return raw.with_name(raw.name + META_SUFFIX)
+meta_path = base.meta_path
 
 
 def save_raw(ctx: base.RunContext, path: Path, content: bytes, as_of: date, url: str, **extra) -> Path:

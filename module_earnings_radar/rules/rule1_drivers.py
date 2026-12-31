@@ -1,7 +1,7 @@
 """Rule 1: EPS drivers — the estimate trend and its revisions. **Logged only** (0% weight, E6/#372).
 
-The one input is the stored ``estimate_snapshots`` ``0q`` row (D14: yfinance's ``eps_trend`` and ``eps_revisions``
-for the current quarter). Two things move the read:
+The one input is the stored ``estimate_snapshots`` ``0q`` row (D14's ``eps_trend`` and ``eps_revisions``
+for the current quarter: Alpha Vantage's, or Yahoo's where it has none, #3271). Two things move the read:
 
 - the 30-day trend of the estimate, ``(current - 30d ago) / max(|30d ago|, 0.10)`` — scaled so +5% is as strong as
   the term gets (the denominator floor keeps a near-zero estimate from exploding the ratio);
@@ -35,6 +35,10 @@ MIN_ABS_TREND = 0.10      # the denominator floor, in dollars of EPS
 REPORT_OUT = "no data: report already filed (the stored estimate is the next quarter's)"
 
 
+#: Said beside the score where the stored row does not name the quarter it is about (#3183).
+UNCONFIRMED = "quarter not confirmed"
+
+
 def _num(value) -> Optional[float]:
     """A stored cell as a float, or None. None, NaN, infinity and unparseable text are all "missing"."""
     if value is None or isinstance(value, bool):
@@ -55,9 +59,10 @@ def _count(value: float) -> str:
     return str(int(value)) if float(value).is_integer() else f"{value:g}"
 
 
-def score(row: dict | None, report_out: bool = False) -> RuleResult:
+def score(row: dict | None, report_out: bool = False, other_quarter: str = "", confirmed: bool = True) -> RuleResult:
     """One ``estimate_snapshots`` ``0q`` row (or None) -> the R1 read, logged only. ``report_out``: the card's report is out, so
-    the row is about the next quarter and is not read (#3006)."""
+    the row is about the next quarter and is not read (#3006). ``other_quarter``: why the row is not about the card's report
+    (``stored_inputs.estimate_quarters``, #3183), and it is not read either. ``confirmed`` is False where the row names no quarter."""
     if report_out:
         return RuleResult(score=None, available=False, coverage=0, reasons=[REPORT_OUT])
     if not row:
@@ -65,6 +70,8 @@ def score(row: dict | None, report_out: bool = False) -> RuleResult:
     values = {k: _num(row.get(k)) for k in FIELDS}
     if any(values.get(k) is None for k in REQUIRED):
         return RuleResult(score=None, available=False, coverage=0, reasons=["estimate trend incomplete"])
+    if other_quarter:
+        return RuleResult(score=None, available=False, coverage=0, reasons=[other_quarter])
 
     current = values["eps_trend_current"]
     trend = {label: (None if values[f"eps_trend_{label}d"] is None
@@ -81,8 +88,9 @@ def score(row: dict | None, report_out: bool = False) -> RuleResult:
         score=round(raw, 1),
         available=True,
         coverage=sum(1 for v in values.values() if v is not None) / len(FIELDS),
-        reasons=[f"EPS estimate {trend['30']:+.1%} over 30 days",
-                 f"30-day revisions {_count(up_30)} up / {_count(down_30)} down"],
+        reasons=[f"EPS estimate {trend['30']:+.1%} over 30 days" + (f" ({row['source']})" if row.get("source") else ""),
+                 f"30-day revisions {_count(up_30)} up / {_count(down_30)} down",
+                 *([] if confirmed else [UNCONFIRMED])],
         flags=[],
         raw_metrics=raw_metrics,
     )

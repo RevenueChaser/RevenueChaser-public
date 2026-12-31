@@ -32,7 +32,6 @@ PROVIDER = "sec"
 PATH = "/files/company_tickers_exchange.json"
 SCHEMA = [("ticker", "TEXT"), ("cik", "TEXT"), ("name", "TEXT"), ("exchange", "TEXT"), ("source_as_of", "DATE"),
           ("last_modified", "TEXT"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
-META_SUFFIX = ".meta.json"
 
 
 def url() -> str:
@@ -52,17 +51,7 @@ def raw_path(as_of: date) -> Path:
     return raw_dir() / f"{as_of.isoformat()}.json.gz"
 
 
-def meta_path(raw: Path) -> Path:
-    return raw.with_name(raw.name + META_SUFFIX)
-
-
-def _newest_meta() -> dict | None:
-    metas = sorted(raw_dir().glob(f"*.json.gz{META_SUFFIX}")) if raw_dir().is_dir() else []
-    for m in reversed(metas):
-        raw = m.with_name(m.name[: -len(META_SUFFIX)])
-        if raw.exists():
-            return base.read_raw_json(m)
-    return None
+meta_path = base.meta_path
 
 
 def parse(body: dict) -> list[dict]:
@@ -103,7 +92,7 @@ class SecTickers:
         if raw.exists():
             return [raw]
         headers = {}
-        prev = _newest_meta()
+        prev = base.newest_meta(raw_dir())
         if prev and prev.get("last_modified"):
             headers["If-Modified-Since"] = prev["last_modified"]
         r = base.http_get(ctx, PROVIDER, url(), headers=headers or None)

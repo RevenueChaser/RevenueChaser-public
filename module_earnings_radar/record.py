@@ -17,15 +17,15 @@ from __future__ import annotations
 
 import json
 import logging
-import subprocess
 import threading
 import time
 from datetime import date, timedelta
 
 from revenuechaser.core import calendar, config, ledger, rawstore
+from revenuechaser.core.board_record import builds, commit
 from revenuechaser.module_earnings_radar import composite, financials
 from revenuechaser.module_earnings_radar.pipeline import option_premium
-from revenuechaser.rcdata import read, serving
+from revenuechaser.rcdata import read
 
 logger = logging.getLogger(__name__)
 
@@ -147,20 +147,6 @@ def companies(tickers) -> dict[str, dict]:
     ciks = asked("CIKs", lambda: {str(r["ticker"]).upper(): r for r in read.fundamental_companies(tickers)})
     return {t: {"security_id": securities.get(t), "cik": ciks.get(t, {}).get("cik"),
                 "statement_filed": ciks.get(t, {}).get("newest_filed")} for t in {*securities, *ciks}}
-
-
-def builds() -> dict[str, str | None]:
-    """The build of every market store that is live now."""
-    return {kind: (serving.live_stamp(kind) or {}).get("build_id") for kind in serving.KINDS}
-
-
-def commit() -> str:
-    """The commit of the code that ran, or "" outside a checkout."""
-    try:
-        return subprocess.run(["git", "-C", str(config.BASE_DIR), "rev-parse", "HEAD"], check=True, capture_output=True,
-                              text=True, timeout=10).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return ""
 
 
 def stamp(session: date, run_id: str) -> dict:

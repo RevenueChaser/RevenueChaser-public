@@ -7,7 +7,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 
 import type { ColumnSpec, PriceCell, Row, SortDirection, Value } from '../board/envelope';
-import { clampPart, compact, compareValues, isMissing, MISSING, nextHandSort, nextSort, num, pct, price, type SortSpec } from '../format/format';
+import { clampPart, compact, compareValues, isMissing, MISSING, nextHandSort, nextSort, num, pct, plainDays, price, type SortSpec } from '../format/format';
 import { ROW_PX, useDensity } from '../theme/density';
 import { PriceStack, SortableHeader, SymbolTile } from './cells';
 
@@ -128,6 +128,8 @@ export function cellText(column: ColumnSpec, value: Value | PriceCell): string {
       return num(value, column.precision ?? 0);
     case 'price':
       return num(value, column.precision ?? 2);
+    case 'date':
+      return plainDays(String(value));
     default:
       return String(value);
   }
@@ -165,6 +167,8 @@ export type DataTableProps = {
   /** On how many watch lists the ticker is: its tile wears the number (contract §9.1). */
   listCount?: (ticker: string) => number;
   onRowClick?: (rowId: string) => void;
+  /** The row whose detail stands open beside the table: it keeps the accent's bar. */
+  openRow?: string;
   caption: string;
   /** A board's own number forms (the screener prints v1's); `cellText` otherwise. */
   formatCell?: (column: ColumnSpec, value: Value | PriceCell) => string;
@@ -218,6 +222,7 @@ export function DataTable({
   onOpenWatchLists,
   listCount,
   onRowClick,
+  openRow,
   caption,
   formatCell = cellText,
   renderCell,
@@ -463,6 +468,7 @@ export function DataTable({
         {...dropTarget((below) => (drag?.kind === 'row' ? rowOnRow(row, below) : groupOn(row.group ?? '', true)))}
         data-clickable={onRowClick !== undefined}
         data-muted={row.muted === true}
+        data-open={row.id === openRow || undefined}
         onClick={onRowClick === undefined ? undefined : () => onRowClick(row.id)}
       >
         {withGrip && (

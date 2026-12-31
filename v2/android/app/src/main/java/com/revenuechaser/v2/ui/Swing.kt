@@ -30,7 +30,7 @@ fun methodState(c: JsonObject, k: String): String =
     if (c["methods"] !is JsonArray || c.arr("methods").any { jsString(it) == k }) "pass" else "fail"
 
 /** v1's figures on the card's bar: `$` and two decimals, `N/A` for none. */
-private fun dollars(v: Double?) = if (v == null) "N/A" else "$" + fixed(v, 2)
+private fun dollars(v: Double?) = if (v == null) "N/A" else "$" + fixed(v, 2, grouped = true)
 /** v1's signed change: a fraction as `+19.0%`. */
 private fun signedPct(v: Double) = "${pts(v * 100)}%"
 private fun sharePct(v: Double?) = if (v == null) "N/A" else fmtPct(v)
@@ -95,12 +95,12 @@ private fun ruleValue(unit: String?, e: JsonElement?): String {
     val p = (e as? JsonPrimitive)?.takeIf { it !is JsonNull } ?: return "N/A"
     val n = p.doubleOrNull ?: return jsString(p) ?: "N/A"
     return when (unit) {
-        "price" -> "$" + fixed(n, 2)
+        "price" -> (if (n < 0) "-" else "") + "$" + fixed(kotlin.math.abs(n), 2)
         "pct" -> fmtPct(n)
         "pct_high" -> "${fmtPct(n)} of high"
         "ratio" -> "${fixed(n, 2)}×"
         "rating" -> fixed(n, 1)
-        "diff_price" -> (if (n >= 0) "+" else "") + "$" + fixed(n, 2)
+        "diff_price" -> (if (n >= 0) "+" else "-") + "$" + fixed(kotlin.math.abs(n), 2)
         "diff_pct" -> signedPct(n)
         else -> jsString(p) ?: ""
     }
@@ -160,13 +160,13 @@ fun swingTiles(head: JsonObject?): List<Tile> {
     val total = head?.num("universe_total")
     return listOf(
         // An old or no-data payload has no scanned count: the stored universe stands in, as v1.
-        if (scanned != null && total != null && total != 0.0) Tile("Scanned Universe", n(scanned), "of ${n(total)} stored · US-listed")
-        else Tile("Scanned Universe", n(total), "US-listed · all caps"),
+        if (scanned != null && total != null && total != 0.0) Tile("Scanned universe", n(scanned), "of ${n(total)} stored · US-listed")
+        else Tile("Scanned universe", n(total), "US-listed · all caps"),
         Tile("Minervini", n(passing?.num("minervini")), "7 price rules · RS ranks"),
         Tile("Weinstein", n(passing?.num("weinstein")), "5/5 stage 2"),
         Tile("Qullamaggie", n(passing?.num("qullamaggie")), "6/7 breakout"),
         // v1 prints the stored figure as it is: `81.51`, and `82.0` for a whole one.
-        Tile("Avg Quality", head?.num("avg_quality")?.toString() ?: DASH, "40/30/30 quality"),
+        Tile("Average quality", head?.num("avg_quality")?.toString() ?: DASH, "40/30/30 quality"),
     )
 }
 

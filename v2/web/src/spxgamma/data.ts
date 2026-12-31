@@ -1,6 +1,7 @@
 /** What `/api/spxgamma/v2` answers (`module_spx_gamma/v2_split.py`): v1's page of one day as groups of blocks, every
  * sentence and number already in v1's words, so this screen and the phone's print the same text. */
 import type { ChartBody } from '../board/envelope';
+import { plainDays, wordsOf } from '../format/format';
 
 export type Mark = '' | 'pos' | 'neg' | 'amber' | 'spot' | 'flip';
 /** A cell is its text, or its text with a tone. */
@@ -53,6 +54,13 @@ export type Page = {
 };
 /** `names` comes with a single stock's page (`module_spx_gamma/v2_stock.py`): the picker's names, `day` null for one without a recent chain. */
 export type Answer = (Page | { day: null; message: string }) & { names?: { t: string; day: string | null }[] };
+/** v1's sentences as a reader writes them: `2026-08-14` is `14 Aug 2026`, `EOD` the close. Two dates stay ISO: `day`, which
+ * the address and the calendar ask by, and a chart's own `dates`. The report's section numbers are left off: only some groups have one. */
+const said = (text: string): string => plainDays(text).replace(/ EOD\b/g, ' close').replace(/\bREFRESH\b/g, 'Refresh').replace(/^\d+ · (?=[A-Z])/, '');
+export const plain = <T,>(answer: T): T => wordsOf(answer, ['day', 'newest', 'built_from', 'dates'], said);
+/** A card's tag in words: `BEARISH_BREAKOUT` is `Bearish breakout`, `TREND` is `Trend`; "Flow — unknown" beside Flow says nothing
+ * its own sentence does not. */
+export const tagText = (tag: string): string => (/ — unknown$/.test(tag) ? '' : /^[A-Z][A-Z_]{4,}$/.test(tag) ? tag[0] + tag.slice(1).toLowerCase().replaceAll('_', ' ') : tag);
 /** v1's calendar: `weekday` 0 is Monday; `stored` says whether the day can be opened. */
 export type Day = { day: string; weekday: number; stored: boolean; tone: Mark; title: string };
 

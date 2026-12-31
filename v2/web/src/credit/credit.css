@@ -29,7 +29,7 @@
 
 .rc-cr-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .rc-cr-table :is(th, td) { padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--grid); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
-.rc-cr-table thead th { color: var(--muted); font-size: var(--fs-xs); font-weight: 500; }
+.rc-cr-table thead th { color: var(--muted); font-size: var(--fs-sm); font-weight: 500; }
 .rc-cr-table tbody th { color: var(--fg); font-weight: 400; }
 .rc-cr-table [data-end] { text-align: right; }
 .rc-cr-two { display: flex; flex-direction: column; }

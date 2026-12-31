@@ -113,8 +113,7 @@ def raw_path(name: str, sub: str = "13f_sets") -> Path:
     return raw_dir(sub) / name
 
 
-def _meta(path: Path) -> Path:
-    return path.with_name(path.name + ".meta.json")
+_meta = base.meta_path
 
 
 def listed(ctx: base.RunContext, pacer: sec.Pacer, page: str | None = None, suffix: str = "_form13f",

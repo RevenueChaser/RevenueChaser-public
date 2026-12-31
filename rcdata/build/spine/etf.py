@@ -59,7 +59,7 @@ from .. import base, secd
 from .av_listing import STAGING as AV
 from . import ncen, stage
 from .ncen import FILERS, STAGING as NCEN
-from .tier import NOTE_NAME
+from .tier import COMPUSTAT_OTC, NOTE_NAME
 
 TABLE = "etf"
 SCHEMA = [("ticker", "TEXT PRIMARY KEY"), ("name", "TEXT"), ("series_id", "TEXT"), ("cik", "TEXT"),
@@ -340,11 +340,6 @@ def nport_mix(series_ids: list[str]) -> dict[str, dict[str, float]]:
     return out
 
 
-def _cik(value) -> str | None:
-    text = str(value or "").strip()
-    return str(int(text)) if text.isdigit() else None
-
-
 def secd_files(as_of: date | None = None) -> list[Path]:
     """The newest :data:`ADV_YEARS` Compustat ``secd`` year partitions that exist, oldest first; a year after
     ``as_of`` is not read at all, so a build of an earlier day reads that day's Compustat (``build/secd.py``)."""
@@ -454,6 +449,28 @@ def daily_tickers(tickers: list[str], as_of: date | None = None) -> dict[str, tu
     finally:
         con.close()
     return {str(t): (str(g), str(i), e, d) for t, g, i, e, d in rows}
+
+
+def over_the_counter(as_of: date | None = None) -> dict[tuple[str, str], str]:
+    """``{(gvkey, iid): ticker}`` of the Compustat series that trade over the counter on their own newest priced day, within
+    :data:`TIC_RECENT_DAYS` of Compustat's newest, with the ticker of that day."""
+    files = secd_files(as_of)
+    if not files:
+        return {}
+    cutoff = "" if as_of is None else f" AND datadate <= DATE '{as_of.isoformat()}'"
+    con = base.scratch_con()
+    try:
+        rows = con.execute(f"""
+            WITH last_day AS (
+                SELECT gvkey, iid, replace(upper(tic), '.', '-') AS ticker, exchg, datadate
+                FROM read_parquet([{', '.join(base.sql_path(f) for f in files)}], union_by_name = true)
+                WHERE {secd.PRICED_USD} AND cshtrd IS NOT NULL AND tic IS NOT NULL{cutoff}
+                QUALIFY row_number() OVER (PARTITION BY gvkey, iid ORDER BY datadate DESC) = 1)
+            SELECT gvkey, iid, ticker FROM last_day WHERE exchg IN ({', '.join(map(str, COMPUSTAT_OTC))})
+              AND datadate > (SELECT max(datadate) FROM last_day) - INTERVAL {TIC_RECENT_DAYS} DAY""").fetchall()
+    finally:
+        con.close()
+    return {(str(g), str(i)): str(t) for g, i, t in rows}
 
 
 SHARES_X_CLOSE, NCEN_SERIES = "shares_x_close", "ncen_series"
@@ -663,7 +680,7 @@ def _settle_series(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, out: li
         (theirs, their_cik), = filed[t].items()
         ours_day, names = reports.get(ours, (None, set()))
         their_day = reports.get(theirs, (None, set()))[0]
-        sibling = _cik(their_cik) == _cik(r["cik"])
+        sibling = base.norm_cik(their_cik) == base.norm_cik(r["cik"])
         if their_day and (ours_day is None or their_day > ours_day):
             how = f"{t} {ours}->{theirs} (N-PORT {their_day} over {ours_day or 'none'})"
         elif their_day:
@@ -808,7 +825,7 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, issues: list | No
                                  (aum, r["report_end"], NCEN_SERIES) if aum is not None else (None, None, None))
         commodity = r["in_etp"] and not nc and not etn and year_held and r["etp_cik"] not in filers
         t, raw_cik, series_id = r["ticker"], r["nc_cik"] or r["etp_cik"], r["series_id"]
-        cik = _cik(raw_cik)                       # compared as the SEC file writes it; served as the source gave it
+        cik = base.norm_cik(raw_cik)             # compared as the SEC file writes it; served as the source gave it
         ti = ti_ids.get(t)
         if ti is not None and raw_cik and ti["cik"] and ti["cik"] != cik:
             issues.append(("etf_cik_conflict", t, f"TickerInside lists {t} under CIK {ti['cik']}, the etf row's is "

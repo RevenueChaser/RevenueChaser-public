@@ -819,10 +819,10 @@ def _moved(ticker: str, raw: list, quarters: list, factors: dict) -> dict[str, t
     return {q: (v[0], v[1]) for q, v in out.items()}
 
 
-#: Why a quarter shows no change (#2664): the ticker's share entered the SEC's list of reportable shares then, or came
-#: back to it (#2849).
-REPORTABLE_NOTE = ("the share, or its new CUSIP, became reportable on Form 13F in {}, or reportable again: most "
-                   "holders did not report it the quarter before, so no trade is known")
+#: Why a quarter shows no change (#2664): the ticker's share entered the SEC's list of reportable shares then, came back
+#: to it or left it (#2849).
+REPORTABLE_NOTE = ("the share, or its new CUSIP, became reportable on Form 13F in {}, reportable again, or no longer "
+                   "reportable: most holders reported it in only one of the two quarters, so no trade is known")
 
 
 def _reportable(raw: list) -> set[str]:
@@ -864,6 +864,30 @@ def _break_lines(e: dict) -> list[list]:
             named.append(f"and {len(filers) - BREAK_NAMES} more")
         lines.append([summary, named])
     return lines
+
+
+#: A total is marked once this share of it stands on lines the build corrected (#3167; avo, 29 Dec 2026).
+CORRECTED_MARK = 0.05
+
+
+def _corrected(raw: list, quarters: list, periods: dict) -> dict[str, dict]:
+    """``{quarter: {"shares", "value", "lines"}}`` for the quarters shown in which ``CORRECTED_MARK`` or more of the
+    ticker's shares or value stands on corrected lines (#3167): that part of each total (None where it is below the
+    mark), and the ``sec13f_corrected`` rows behind a marked one, the largest first."""
+    by_q: dict[str, list] = {}
+    for r in raw or []:
+        by_q.setdefault(r["period"], []).append(r)
+    out = {}
+    for q in quarters:
+        cell, rows = periods.get(q) or {}, by_q.get(q) or []
+        part = {}
+        for k in ("shares", "value"):
+            on = sum(r[k] for r in rows if r[k] != r[f"filed_{k}"])
+            part[k] = min(on / cell[k], 1.0) if cell.get(k) and on >= CORRECTED_MARK * cell[k] else None
+        if any(part.values()):
+            behind = [r for r in rows if any(part[k] and r[k] != r[f"filed_{k}"] for k in part)]
+            out[q] = {**part, "lines": sorted(behind, key=lambda r: (-(r["value"] or 0), r["cik"]))}
+    return out
 
 
 def quarter_status(totals: dict, quarters: list) -> list[tuple[str, str]]:
@@ -913,7 +937,7 @@ def chart_series(ticker: str, periods: dict, enrichment: dict = None) -> dict:
             "labels": [_qlabel(q) + (ARRIVING_MARK if q in still_arriving else "") for q in qs],
             "shares": [_on_todays_basis(periods[q].get("shares") or 0, factors.get(q)) for q in qs],
             "price": [px.get(q) for q in qs],
-            "value": [periods[q].get("value") or 0 for q in qs],
+            "value": [periods[q].get("value") for q in qs],     # None is a gap: unknown is not no dollars (#3149)
             "holders": [periods[q].get("holders") or 0 for q in qs]}
 
 
@@ -1054,12 +1078,13 @@ def build_filer_fig(name: str, rows: list[dict], still_arriving=frozenset(),
 
 
 def filer_holdings_view(rows: list[dict], still_arriving=frozenset(),
-                        splits_between=lambda tickers, was, now: {}) -> tuple[str | None, list[dict]]:
+                        splits_between=lambda tickers, was, now: {}, corrected=()) -> tuple[str | None, list[dict]]:
     """``(period, holdings)``: the filer's named holdings of its newest settled quarter, largest first, each with
     ``ticker``, ``weight`` (%), ``value``, ``shares`` and ``change`` (%, shares against the quarter before; None
     where the name was not among that quarter's stored largest, so a new position and one that only climbed into
     the top read alike). ``splits_between`` (``core.ownership``'s) puts the quarter before on this one's
-    share basis. ``(None, [])`` when no quarter is settled."""
+    share basis. ``corrected`` are the filer's ``sec13f_corrected`` rows (#3167): a holding whose shares or value differ
+    from the filing's carries ``filed_shares`` or ``filed_value`` too. ``(None, [])`` when no quarter is settled."""
     settled = sorted({r["period"] for r in rows} - set(still_arriving))
     if not settled:
         return None, []
@@ -1068,11 +1093,15 @@ def filer_holdings_view(rows: list[dict], still_arriving=frozenset(),
     prev = {r["ticker"]: r for r in rows if before and r["period"] == before and r.get("ticker")}
     held = {r["ticker"] for r in rows if r["period"] == now and r.get("ticker")} & set(prev)
     splits = splits_between(held, before, now) if held else {}
+    fixed = {r["ticker"]: r for r in corrected if r["period"] == now}
     out = []
     for r in sorted((r for r in rows if r["period"] == now and r.get("ticker")), key=lambda r: r.get("rank") or 0):
         p, sh = _before_on_this_basis(prev.get(r["ticker"], {}), r, splits.get(r["ticker"])), r.get("shares")
         out.append({"ticker": r["ticker"], "weight": r.get("weight"), "value": r.get("value"), "shares": sh,
-                    "change": (sh / p - 1) * 100 if p and sh is not None else None})
+                    "change": (sh / p - 1) * 100 if p and sh is not None else None,
+                    # the holding less its corrected lines, plus those lines as filed
+                    **{f"filed_{k}": r[k] - c[k] + c[f"filed_{k}"] for k in ("shares", "value")
+                       if (c := fixed.get(r["ticker"])) and c[k] != c[f"filed_{k}"] and r.get(k) is not None}})
     return now, out
 
 
@@ -1623,6 +1652,7 @@ def board_entries(totals: dict, meta: dict, enrichment: dict = None) -> tuple[li
             "breaks": _breaks(enr.get("breaks"), quarters, settled_qs, factors, dict(zip(quarters, shares))),
             "break_mark": _break_mark(enr.get("breaks"), last_period, factors, dict(zip(quarters, shares))),
             "reportable": sorted(reportable),
+            "corrected": _corrected(enr.get("corrected"), quarters, periods),
             "netflow": netflow, "netflow_pct": netflow / so * 100.0 if netflow is not None and so else None,
             "shares": shares, "chgs": chgs, "last": last, "last_period": last_period,
             "streak": streak, "accel": accel, "pct_out": pct_out, "pct_note": pct_note,
@@ -2597,7 +2627,8 @@ total, and its Herfindahl index), not of all shares outstanding.
 <b>Accel</b> = Δ%(latest) − Δ%(prior). <b>Short%</b> = FINRA short interest (twice a month, newest settlement)
 ÷ the same shares outstanding as % Out; the cell names its settlement day.
 <b>Insider buys 90d</b> = open-market purchases (Form 4 code P) by officers, directors and 10% owners in the last
-90 days, in $, and how many insiders bought; <b>✱</b> = two or more of them within 30 days (a cluster).
+90 days, in $, and how many insiders bought; <b>✱</b> = two or more of them within 30 days (a cluster). It is the
+whole company's: two share classes of one company (HEI, HEI-A) show the same purchases.
 {arriving_legend}
 <b>Price Δ</b> = close change from the first to the last quarter end shown, on the same share basis.
 <b>Flows</b> (Δ%, Net flow, New/Exit) count only the filers that reported in both quarters; a filer that started or
@@ -2728,7 +2759,7 @@ def export_sec13f_dashboard(totals: dict, meta: dict, enrichment: dict = None, f
             head = v2_split.head(quarters, entries, late, status,
                                  [n for n in (notice, kit_notice, INSIDER_OFF) if n], provider_health, stamp)
             view, parts = v2_split.split(payload, entries, quarters, head)
-            parts.update(v2_split.detail_parts(payload, totals, enrichment or {}))
+            parts.update(v2_split.detail_parts(payload, totals, enrichment or {}, entries))
             parts.update(v2_split.type_parts(head["types"]))
             parts.update(v2_widget_parts.sec_13f(payload))   # #1788: the Dashboard widget's twelve rows
         except Exception:  # noqa: BLE001 - v1's page took over 5 minutes to draw: it is not lost to v2's files

@@ -26,6 +26,7 @@ const val F13_BOARD = "module_sec_13f"
 val F13_RULES = CO_RULES
 /** v1's paging. */
 const val F13_PAGE = 100
+const val F13_CORRECTED = "Dotted line = 5% or more of the number rests on lines the build corrected; the opened row lists them."
 
 class F13Quarter(val key: String, val label: String, val arriving: Boolean)
 class F13StatDef(val key: String, val label: String, val table: Boolean)
@@ -82,6 +83,8 @@ class F13Cells(val texts: List<String>, val values: DoubleArray, val tones: List
 class F13Line(
     val row: FilterRow, val shown: String, val sector: String, val last: Int?, val mark: Boolean, val empty: Boolean,
     private val cells: Map<String, F13Cells>, private val at: Int,
+    /** The columns whose number stands for 5% or more on lines the build corrected (#3167). */
+    val fixed: Set<String> = emptySet(),
 ) {
     val ticker get() = row.ticker
     fun text(key: String) = cells[key]?.texts?.getOrNull(at) ?: DASH
@@ -107,6 +110,8 @@ fun f13Lines(pack: JsonObject): List<F13Line> {
     val gics = pack.arr("gics")
     val themes = pack.arr("theme_ids")
     val searched = pack.obj("filter_name")
+    // None in a run from before.
+    val fixed = pack.obj("fixed").orEmpty().mapValues { (_, rows) -> (rows as JsonArray).mapNotNull { numOf(it)?.toInt() }.toSet() }
     return pack.texts("ticker").mapIndexed { i, ticker ->
         val name = names.getOrElse(i) { "" }
         F13Line(
@@ -119,7 +124,7 @@ fun f13Lines(pack: JsonObject): List<F13Line> {
             name, numOf(sector.getOrNull(i))?.toInt()?.let(sectors::getOrNull) ?: "", numOf(last.getOrNull(i))?.toInt(), i in marks,
             // v1 `isEmptyRow`: no 13F shares in any quarter shown.
             shares.none { c -> c.values.getOrNull(i).let { it != null && !it.isNaN() && it != 0.0 } },
-            cells, i,
+            cells, i, fixed.filterValues { i in it }.keys,
         )
     }
 }
@@ -211,7 +216,12 @@ class F13Cell(val text: String, val tone: String, val title: String?)
 /** A quarter whose filer flow breaks: its lines, each with the largest filers under it. */
 class F13Break(val quarter: String, val lines: List<Pair<String, List<String>>>)
 class F13Series(val labels: List<String>, val shares: List<Double?>, val price: List<Double?>?, val value: List<Double?>, val holders: List<Double?>)
-class F13Detail(val ticker: String, val name: String, val sector: String, private val cells: List<F13Cell>, val breaks: List<F13Break>, val series: F13Series, private val cols: List<String>) {
+/** One marked quarter's corrected lines, in the server's words: filer, as filed, "shares" or "value", as used (#3167). */
+class F13Corrected(val title: String, val note: String, val rows: List<List<String>>)
+class F13Detail(
+    val ticker: String, val name: String, val sector: String, private val cells: List<F13Cell>, val breaks: List<F13Break>, val series: F13Series, private val cols: List<String>,
+    val corrected: List<F13Corrected> = emptyList(),
+) {
     fun cell(key: String): F13Cell? = cells.getOrNull(cols.indexOf(key))
 }
 
@@ -228,6 +238,7 @@ fun parseF13Detail(data: JsonObject, ticker: String, cols: List<String>): F13Det
             F13Break(textOf(quarter), (lines as JsonArray).map { l -> (l as JsonArray).let { textOf(it[0]) to (it[1] as JsonArray).map(::textOf) } })
         },
         F13Series(s.texts("labels"), numbers("shares"), if (s["price"] is JsonArray) numbers("price") else null, numbers("value"), numbers("holders")), cols,
+        data.obj("corrected")?.objects(ticker).orEmpty().map { c -> F13Corrected(c.str("title") ?: "", c.str("note") ?: "", c.arr("rows").map { r -> (r as JsonArray).map(::textOf) }) },
     )
 }
 
@@ -275,6 +286,8 @@ class F13Panel(
     val bands: List<F13Band> = emptyList(),
     /** The series drawn as points, without a line. */
     val points: Set<String> = emptySet(),
+    /** The series drawn as triangles with the tip on the value; true points up. */
+    val wedges: Map<String, Boolean> = emptyMap(),
     /** The series drawn dashed from end to end. */
     val dashed: Set<String> = emptySet(),
     /** The series drawn as short level lines under the points: a point on the same value stands on its line and both are seen. */

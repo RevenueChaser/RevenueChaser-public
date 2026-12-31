@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from revenuechaser.rcdata.build import base, due
 from revenuechaser.rcdata.tests.test_no_duckdb import stager  # noqa: F401 - the fixture
 
@@ -13,6 +15,60 @@ def test_a_fetch_pass_never_builds_whatever_the_request_asked(stager, monkeypatc
     row = base.run_request({"dataset": stager.name, "params": {}})
     assert row["result"] == "skipped" and stager.built == []
     assert stager.steps == ["fetch", "to_parquet_all"]
+
+
+def test_a_build_that_drained_a_waiting_fetch_builds_what_it_staged_3197(stager, monkeypatch):  # noqa: F811
+    """28 Dec 2026: the 06:45 fetch of sec/forms still waited at 08:05, so its build found nothing staged, made the
+    fetch itself and ended; the filings stayed a day old."""
+    from revenuechaser.rcdata import ops
+    from revenuechaser.rcdata.build import DATASETS
+    from revenuechaser.rcdata.build import __main__ as cli
+    monkeypatch.setattr(ops, "dataset_mode", lambda name, kind: "full" if name == stager.name else "off")
+    monkeypatch.setattr(base, "backup_problem", lambda: None)
+    assert DATASETS[stager.name] is stager
+    ops.record_check(stager.name, "changed", source_as_of="2026-10-27")
+    ops.enqueue(stager.name, {"no_duckdb": True}, by=due.REQUESTED_BY)
+    assert cli.main(["run", "--once", "--build-only", "--kind", "market"]) == 0
+    assert stager.steps == ["fetch", "to_parquet_all"]       # the build asks no provider again
+    assert stager.built == [stager.name] and not ops.queue_view()["active"]
+
+
+def test_a_build_of_what_the_drain_staged_that_fails_is_tried_once_3197(stager, monkeypatch):  # noqa: F811
+    from revenuechaser.rcdata import ops
+    from revenuechaser.rcdata.build import __main__ as cli
+    monkeypatch.setattr(ops, "dataset_mode", lambda name, kind: "full" if name == stager.name else "off")
+    monkeypatch.setattr(base, "backup_problem", lambda: None)
+    ops.record_check(stager.name, "changed", source_as_of="2026-10-27")
+    ops.enqueue(stager.name, {"no_duckdb": True}, by=due.REQUESTED_BY)
+    tried = []
+
+    def broken(ctx, d):
+        tried.append(d.name)
+        raise RuntimeError("the build broke")
+    monkeypatch.setattr(base, "build_kind", broken)
+    assert cli.main(["run", "--once", "--build-only", "--kind", "market"]) == 1 and tried == [stager.name]
+
+
+@pytest.mark.parametrize("ran, again", [(None, True), ("test/no_duckdb", True), ("other/heavy", False)])
+def test_the_second_drain_takes_only_what_the_first_one_staged_3197(stager, monkeypatch, ran, again):  # noqa: F811
+    """After a heavy dataset only that one is built in the same process: another heavy one waits (#812)."""
+    from revenuechaser.rcdata import ops
+    from revenuechaser.rcdata.build import __main__ as cli
+    monkeypatch.setattr(ops, "dataset_mode", lambda name, kind: "full" if name == stager.name else "off")
+    monkeypatch.setattr(base, "backup_problem", lambda: None)
+    ops.record_check(stager.name, "changed", source_as_of="2026-10-27")
+    drains = []
+
+    def drain(dataset, once, *, skip=(), only=None, **kw):
+        if not drains:
+            base.run_request({"dataset": stager.name, "params": {"no_duckdb": True}})
+            kw["ran_heavy"] += [ran] if ran else []
+        drains.append((tuple(skip), only))
+        return 0
+    monkeypatch.setattr(cli, "_run_queue", drain)
+    monkeypatch.setattr(base, "heavy_names", lambda: frozenset({stager.name, "other/heavy"}))
+    assert cli.main(["run", "--once", "--build-only", "--kind", "market"]) == 0
+    assert len(drains[0][1]) > 1 and drains[1:] == ([((), [stager.name])] if again else [])
 
 
 def test_the_passes_pick_their_mode(stager, monkeypatch):  # noqa: F811
@@ -295,3 +351,43 @@ def test_a_kind_with_no_row_takes_only_the_45_tick(stager, monkeypatch):  # noqa
     assert due.fetch_hours("market") == (None, "every hour")
     assert due.next_fetch("market", datetime(2026, 12, 7, 9, 46, tzinfo=due.AMS)) == \
         datetime(2026, 12, 7, 10, 45, tzinfo=due.AMS)
+
+
+def _pass(run_id, at):
+    """A storage fetch pass that started at ``at``."""
+    from revenuechaser.rcdata import ops
+    ops.start_run(run_id, None, "schedule", job=due.FETCH_JOB)
+    ops.put_rows("job_runs2", [{**next(r for r in ops.rows("job_runs2") if r["run_id"] == run_id),
+                                "started_at": at.timestamp()}])
+
+
+def test_a_slot_that_a_long_pass_ran_over_is_taken_once_by_the_next_pass_3182(stager, monkeypatch):  # noqa: F811
+    """28 Dec 2026: the 06:45 pass ran until 08:15, no pass started at 07:45, and market waited for 22:45."""
+    from datetime import datetime
+    from revenuechaser.core import automations, calendar
+    from revenuechaser.rcdata import ops
+    automations.entry(due.FETCH_JOB)                         # raises when the job has another name
+    monkeypatch.setattr(ops, "dataset_mode", lambda name, kind: "full")
+    ops.fetch_hours_set("market", "7,22")
+
+    def at(hour, minute, run_id=None):
+        now = datetime(2026, 12, 28, hour, minute, 47, tzinfo=due.AMS)
+        monkeypatch.setattr(calendar, "_now", lambda: now)
+        if run_id:
+            _pass(run_id, now)
+            monkeypatch.setenv(ops.CHAIN_ID_ENV, run_id)
+        return due._pass_mode(stager, "full", "fetch")[1]
+    mine = {stager.name: stager}
+    assert at(6, 45, "p1") == "market is fetched at 07:45 and 22:45 (kind_fetch_hours)"
+    at(7, 45)
+    assert due.missed_slots(mine) == []                      # the slot's own quarter hour is not over
+    at(8, 0)
+    assert due.missed_slots(mine) == [{"kind": "market", "slot": "2026-12-28T07:45:00+01:00"}]
+    ops.switch_set("fetch", False, by="test")
+    assert due.missed_slots(mine) == []                      # a fetch a person holds misses nothing
+    ops.switch_set("fetch", True, by="test")
+    assert at(8, 15, "p2") is None and due.missed_slots(mine) == []
+    ((_, why, rid, _),) = due.enqueue_due(mine, stage="fetch")
+    assert rid and "; its 07:45 slot had no pass, taken now)" in why
+    assert at(8, 30, "p3") is not None                       # once
+    assert at(22, 45, "p4") is None and at(23, 0, "p5") is not None

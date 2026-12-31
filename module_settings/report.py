@@ -747,6 +747,10 @@ def _llm_writers_card(card: dict | None) -> str:
                  f'{_html.escape(", ".join(paid))} — off-peak and capped. The rest are on EVREN, free.</div>')
     else:
         strip = ('<div class="llmstrip"><b>Every LLM job is on EVREN.</b> No fee, no paid call this way.</div>')
+    backups = [str(x) for x in ((card or {}).get("paid_backups") or [])]
+    if backups:                                # the choice itself is on the v2 page; here only that a paid call can happen
+        strip = strip.replace(" No fee, no paid call this way.", " No fee.").replace(
+            "</div>", f' A paid backup is set for {_html.escape(", ".join(backups))}: asked while EVREN is busy or fails.</div>')
     rows = "".join(_llm_row(j) for j in jobs)
     return (
         '<div class="bset" id="llm-writers"><h4>LLM writers</h4>'
@@ -1668,8 +1672,8 @@ def fetch_extras(view: dict) -> dict:
              for f in view["files"]]
     return {"read_at": view.get("read_at_iso"), "today": cl["today"],
             "fill_enabled": bool(view.get("fill_enabled")), "fill_off_why": view.get("fill_off_why"),
-            "universe": {k: u.get(k) for k in ("sets", "include", "size", "total", "as_of", "filled", "funnel",
-                                               "tickers")},
+            "universe": {k: u.get(k) for k in ("sets", "include", "size", "total", "as_of", "filled",
+                                               "filled_session", "funnel", "tickers")},
             "spine": {"cadence": spine.get("cadence"), "checked_on": spine.get("checked_on")} if spine else None,
             "identity": view.get("identity"), "my_universe": view.get("my_universe"),
             "files": [f for f in files if f["datasets"]], "calendars": cl["calendars"]}

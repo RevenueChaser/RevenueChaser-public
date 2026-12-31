@@ -46,7 +46,7 @@ async function open(page: Page, theme: 'light' | 'dark', name: Name) {
 /** The texts that do not fit their box. */
 const cut = (page: Page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>('.rc-tk :is(dt, dd, li, h1, p, .rc-chip, .rc-tile-value, .rc-segment, .rc-notice)')]
+    [...document.querySelectorAll<HTMLElement>('.rc-tk :is(dt, dd, li, h1, p, td, th, .rc-chip, .rc-tile-value, .rc-segment, .rc-notice)')]
       .filter((el) => el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0)
       .map((el) => el.textContent));
 

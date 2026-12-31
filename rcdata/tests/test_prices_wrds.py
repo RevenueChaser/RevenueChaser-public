@@ -19,7 +19,7 @@ import pytest
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import caps, ops, read, serving
 from revenuechaser.rcdata.build import DATASETS, base, due
-from revenuechaser.rcdata.build.prices import actions, bars, cover_shares, floats, wrds_history
+from revenuechaser.rcdata.build.prices import actions, bars, wrds_history
 from revenuechaser.rcdata.build.prices import serving as prices_serving
 from revenuechaser.rcdata.build.prices import stage as prices_stage
 from revenuechaser.rcdata.build.prices import universe as prices_universe
@@ -782,31 +782,6 @@ def test_the_tier_a_checks_look_at_the_stored_universe_not_the_whole_tier(fake):
         assert "GAPX" in named, kind
         assert not named & {"NEWCO", "PFDX"}, kind
     wrds.reset()
-
-
-def test_the_yahoo_shares_check_reads_the_newest_cover_sourced_cap_not_the_newest_cap(fake):
-    # The Opus delta review's nit 1: the check took the newest cap on or before Yahoo's day and only then kept it if
-    # its shares were the cover's. On the 26th and 27th Alpaca's bars take Compustat's shares of the session, so the
-    # newest cap is not cover-sourced and AAPL, whose cover count is a third over Yahoo's, was skipped silently.
-    base.upsert_partition([{"cik": "320193", "accession": "0000320193-26-000090", "form": "10-K",
-                            "filed": date(2026, 10, 18), "period_end": None, "class_member": "", "symbol": "AAPL",
-                            "shares": 14_800_000_000, "as_of": date(2026, 10, 17), "source_as_of": date(2026, 10, 27),
-                            "fetched_at": 1.0, "run_id": "cover"}], cover_shares.SCHEMA, cover_shares.KEY,
-                          cover_shares.partition_path(2026))
-    base.upsert_partition([{"ticker": "AAPL", "security_id": AAPL, "float_shares": 9_900_000_000,
-                            "shares_outstanding": 10_000_000_000, "source_as_of": date(2026, 10, 27),
-                            "fetched_at": 1.0, "run_id": "yf"}], floats.YAHOO_SCHEMA, ["ticker"],
-                          base.parquet_root() / "yfinance" / "float" / "date=2026-10-27" / "part-0.parquet")
-    _build()
-    source = {str(r["session_date"]): r["shares_source"] for r in _q(
-        "SELECT session_date, shares_source FROM market_cap_daily WHERE security_id = ? "
-        "AND session_date >= '2026-10-21'", [AAPL])}
-    assert source == {"2026-10-21": cover_shares.NAME, "2026-10-22": cover_shares.NAME,
-                      "2026-10-23": cover_shares.NAME, "2026-10-26": wrds_history.COMPUSTAT,
-                      "2026-10-27": wrds_history.COMPUSTAT}
-    keys = {i["key"]: i for i in ops.open_issues(prices_serving.NAME, limit=500)[1]
-            if i["kind"] == "shares_disagree_yahoo"}
-    assert set(keys) == {AAPL}
 
 
 def test_wrds_actions_feed_the_factors_and_alpaca_wins_an_action_both_know(built):

@@ -33,6 +33,14 @@ import {
 
 /** How strong each band's fill is, the widest first. */
 const BAND_FILL = [18, 35];
+/** uPlot's own steps of a time axis with the day before the month (`23 Nov`, not `11/23`) and a 24-hour clock. */
+const TIME_TICKS: uPlot.Axis.Values = [
+  [365 * 86400, '{YYYY}', null, null, null, null, null, null, 1],
+  [28 * 86400, '{MMM}', '\n{YYYY}', null, null, null, null, null, 1],
+  [86400, '{D} {MMM}', '\n{YYYY}', null, null, null, null, null, 1],
+  [60, '{HH}:{mm}', '\n{D} {MMM} {YYYY}', null, '\n{D} {MMM}', null, null, null, 1],
+  [1, ':{ss}', '\n{D} {MMM} {HH}:{mm}', null, '\n{D} {MMM} {HH}:{mm}', null, '\n{HH}:{mm}', null, 1],
+];
 
 /** The token's resolved value, because a canvas takes a colour string and not a `var()`. */
 function resolved(token: string, host: Element): string {
@@ -86,6 +94,23 @@ const levelPaths = (ratio: number): uPlot.Series.PathBuilder => (u, seriesIdx, f
     stroke.lineTo(x + 10 * ratio, y);
   }
   return { stroke, fill: null, clip: null, flags: 1 };
+};
+
+/** Each value as a triangle that points up or down, its tip on the value, edged with the card's colour where two stand close.
+ * Drawn as uPlot's points: a line is cut at the plot's edge, and the newest session stands on it. */
+const trianglePaths = (ratio: number, up: boolean): uPlot.Series.Points.PathBuilder => (u, seriesIdx, from, to) => {
+  const fill = new Path2D();
+  const [wide, high] = [5 * ratio, (up ? 9 : -9) * ratio];
+  for (let i = from; i <= to; i += 1) {
+    const value = u.data[seriesIdx][i];
+    if (value == null) continue;
+    const [x, y] = [u.valToPos(u.data[0][i], 'x', true), u.valToPos(value, 'y', true)];
+    fill.moveTo(x, y);
+    fill.lineTo(x - wide, y + high);
+    fill.lineTo(x + wide, y + high);
+    fill.closePath();
+  }
+  return { stroke: fill, fill, clip: null, flags: 1 };
 };
 
 export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockProps) {
@@ -174,7 +199,7 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
               stroke: resolved('--muted', element),
               grid: { stroke: resolved('--grid', element), width: 1 },
               ...(categories === undefined
-                ? {}
+                ? body.xKind === 'time' ? { values: TIME_TICKS } : {}
                 : {
                     // Whole indices only; uPlot thins them out when the labels would collide.
                     incrs: [1, 2, 3, 4, 5, 10, 20, 50],
@@ -227,6 +252,7 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
                 spanGaps: series.joined === true,
                 ...(series.mark === 'points' ? { paths: () => null, points: { show: true, size: 5, fill: colour } } : {}),
                 ...(series.mark === 'levels' ? { width: 2.5, paths: levelPaths(ratio), points: { show: false } } : {}),
+                ...(series.mark === 'up' || series.mark === 'down' ? { paths: () => null, points: { show: true, width: 1, stroke: resolved('--card', element), fill: colour, paths: trianglePaths(ratio, series.mark === 'up') } } : {}),
                 // A partial series is drawn as partial, never as a finished line (contract §10).
                 dash: series.partialFrom === undefined ? undefined : [6, 4],
               };
@@ -328,7 +354,7 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
       <Legend entries={[...legend, ...ranges]} />
       {body.xKind === 'time' && asofMs !== null && (
         <p className="rc-chart-asof" data-rc="chart-asof">
-          As-of rule at {DAY_ONLY.test(dataAsof ?? '') ? asofText(dataAsof, Date.now()) : `${amsterdamTime(asofMs)} Amsterdam`}.
+          Data as of {DAY_ONLY.test(dataAsof ?? '') ? asofText(dataAsof, Date.now()) : `${amsterdamTime(asofMs)} Amsterdam`}.
         </p>
       )}
       <p className="rc-chart-method" data-rc="chart-method">

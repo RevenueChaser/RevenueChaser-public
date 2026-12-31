@@ -109,7 +109,7 @@ def _free_run(provider: str, chosen, limit: int | None, model: str | None = None
            "done": payload.get("n"), "pending": payload.get("pending") or 0,
            "stale": sum(1 for c in payload.get("companies") or [] if c.get("stale"))}
     print(json.dumps(out, ensure_ascii=False))
-    return 0
+    return 1 if payload.get("record_error") else 0           # its traceback is in the log (#3019)
 
 
 def _floor(value: str) -> float:
@@ -464,7 +464,7 @@ def _deepseek_run(chosen, limit, cap, model: str | None = None) -> int:
         return 1
     # Green with work pending too: that is the normal state, and the board stops on no failure of its own (#1520, C-F1).
     print(json.dumps({"done": payload.get("n"), "pending": payload.get("pending") or 0}, ensure_ascii=False))
-    return 0
+    return 1 if payload.get("record_error") else 0           # its traceback is in the log (#3019)
 
 
 if __name__ == "__main__":  # pragma: no cover

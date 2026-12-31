@@ -2,17 +2,20 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import sample from './credit.sample.json';
+import raw from './credit.sample.json';
 import CreditScreen from './CreditScreen';
-import { barsOf, weekFrom, type Bar } from './data';
+import { barsOf, plain, weekFrom, type Bar } from './data';
+
+/** What the screen writes for the answers of the sample. */
+const sample = plain(raw);
 
 /** The Credit Report screen against a door that answers from here, with the invented weeks of `credit.sample.json`. */
 const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(structuredClone(body)) } as Response);
 type Route = [when: RegExp, body: unknown, status?: number];
 const ROUTES: Route[] = [
-  [/\/api\/credit-report\/v2\/debts$/, sample.debts],
-  [/\/api\/credit-report\/v2\?week=/, sample.older],
-  [/\/api\/credit-report\/v2$/, sample.report],
+  [/\/api\/credit-report\/v2\/debts$/, raw.debts],
+  [/\/api\/credit-report\/v2\?week=/, raw.older],
+  [/\/api\/credit-report\/v2$/, raw.report],
 ];
 const LOCKED = { ok: false, error: 'store_locked', message: 'The store is locked by the builder.', remedy: 'Try again in a minute.' };
 
@@ -222,6 +225,11 @@ it('a saved view keeps the open folds and not the week', async () => {
   await waitFor(() => expect(calls.some((c) => c.url.endsWith('/save'))).toBe(true));
   const { view } = JSON.parse(String(calls.find((c) => c.url.endsWith('/save'))?.body)) as { view: { screen: unknown } };
   expect(view.screen).toEqual({ folds: ['companies'] });
+});
+
+it('days, quarters and trillions are written out; a file name and the ids stay', () => {
+  const answer = { age: 'Last report: 2031-08-29', line: 'data set 2031q2, 30q1', debt: '$9000.00B of $900.00B', file: 'weekly-2031-05-23.pdf: read', shown: '2031-08-29', n: [1, 2] };
+  expect(plain(answer)).toEqual({ ...answer, age: 'Last report: 29 Aug 2031', line: 'data set Q2 2031, Q1 2030', debt: '$9.00T of $900.00B' });
 });
 
 it('only a day is taken from the address', () => {

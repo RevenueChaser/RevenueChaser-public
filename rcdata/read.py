@@ -57,7 +57,8 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
                          "sec13f_cusip_map": "ownership/serve", "sec13f_filer_breaks": "ownership/serve",
                          "sec13f_type_holdings": "ownership/serve", "sec13f_type_sector": "ownership/serve",
                          "sec13f_type_flow": "ownership/serve", "sec13f_filer_style": "ownership/serve",
-                         "sec13f_filer_holdings": "ownership/serve", "sec13f_filer_type": "ownership/serve",
+                         "sec13f_filer_holdings": "ownership/serve", "sec13f_corrected": "ownership/serve",
+                         "sec13f_filer_type": "ownership/serve",
                          **{t: "ownership/serve" for t in ("sec13f_option_exposure", "sec13f_filer_options",
                                                            "sec13f_prn_par", "sec13f_reported_by",
                                                            "sec13f_late_reveals", "sec13f_option_holders",
@@ -79,7 +80,8 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
 KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_periods", "sec13f_cusip_map",
                                                "sec13f_filer_breaks", "sec13f_type_holdings",
                                                "sec13f_type_sector", "sec13f_type_flow", "sec13f_filer_style",
-                                               "sec13f_filer_holdings", "sec13f_filer_period", "sec13f_filer_type",
+                                               "sec13f_filer_holdings", "sec13f_corrected", "sec13f_filer_period",
+                                               "sec13f_filer_type",
                                                "sec13f_option_exposure", "sec13f_filer_options", "sec13f_prn_par",
                                                "sec13f_reported_by", "sec13f_late_reveals",
                                                "sec13f_option_holders", "sec13f_prn_holders",
@@ -965,6 +967,12 @@ LATEST_WITHIN_DAYS = 14
 _TRADED = "NOT (b.open IS NULL AND b.volume IS NULL)"
 
 
+def traded_range(col: str) -> str:
+    """The SQL of bar ``b``'s ``high`` or ``low``. On a day without a trade (volume 0) Compustat gives the ask and the
+    bid there, prices nobody paid, so the bar's close stands for both (#3009)."""
+    return f"coalesce(CASE WHEN b.volume = 0 THEN b.close END, b.{col})"
+
+
 def latest_market(tickers: Iterable[str]) -> dict[str, dict]:
     """``{ticker: row}`` for the tickers (upper-cased, the SEC form ``BRK-B``) a security trades under now: its newest
     nominal close (``price``, ``price_session``) and its newest market cap (``market_cap``, the class's own;
@@ -1073,7 +1081,7 @@ def ticker_bars(tickers: Iterable[str], start=None, end=None, basis: str = "spli
     ``split`` is the price as the old D01 store served it as "nominal" (splits applied, dividends not: the level a
     chart shows); ``total_return`` its "adjusted" (every cash dividend after the bar taken out too: the returns). A bar
     with no close (NULL or NaN, a halt row) and a carried-forward row (open and volume both NULL, #2189) are left out,
-    as the other by-ticker reads leave them out."""
+    as the other by-ticker reads leave them out. A day without a trade has its close as high and low (``traded_range``)."""
     if basis not in BASES:
         raise ValueError(f"unknown basis {basis!r}: one of {', '.join(BASES)}")
     import pandas as pd
@@ -1083,7 +1091,8 @@ def ticker_bars(tickers: Iterable[str], start=None, end=None, basis: str = "spli
     price = {"nominal": "1.0", "split": "coalesce(a.split_factor, 1)", "total_return": "coalesce(a.tr_factor, 1)"}[basis]
     shares = "1.0" if basis == "nominal" else "coalesce(a.split_factor, 1)"
     sql = (f"WITH {_now_cte(len(names))} SELECT now.ticker, b.security_id, CAST(b.session_date AS TIMESTAMP) AS "
-           f"session_date, b.open * {price} AS open, b.high * {price} AS high, b.low * {price} AS low, "
+           f"session_date, b.open * {price} AS open, {traded_range('high')} * {price} AS high, "
+           f"{traded_range('low')} * {price} AS low, "
            f"b.close * {price} AS close, b.volume / {shares} AS volume, b.source, b.fetched_at, '{basis}' AS basis "
            f"FROM price_bar_daily b JOIN now USING (security_id) {_FACTOR_JOIN} "
            f"WHERE b.close IS NOT NULL AND NOT isnan(b.close) AND {_TRADED}")
@@ -1493,6 +1502,21 @@ def filer_holdings_13f(cik: str) -> list[dict]:
                  "ORDER BY period, rank NULLS LAST", [bare], missing_table_ok=True)
 
 
+def corrected_13f(tickers: Iterable[str] | None = None, cik: str | None = None, start=None) -> list[dict]:
+    """``sec13f_corrected`` rows (#3167): per ticker, quarter and filer the lines the build corrected, as used and as
+    filed; of ``tickers``, one filer (``cik``, leading zeros ignored) and the quarters from ``start`` on (None: every
+    one). By ticker, period and CIK. A store built before the table existed gives no rows."""
+    wanted = _tickers(tickers)
+    if wanted == []:
+        return []
+    sql, params = _where(wanted, "period", start, None)
+    if cik is not None:
+        sql += " AND ltrim(cik, '0') = ?"
+        params = [*params, str(cik).strip().lstrip("0")]
+    return _rows("sec13f_corrected", f"SELECT * FROM sec13f_corrected{sql} ORDER BY ticker, period, cik", params,
+                 missing_table_ok=True)
+
+
 def fund_swap_exposure(tickers: Iterable[str]) -> list[dict]:
     """``fund_swap_exposure`` rows of ``tickers`` (#1448): the registered funds' single-name swaps on each stock in
     the newest typed N-PORT quarter, biggest notional first. A store built before the table existed gives no rows."""
@@ -1741,6 +1765,31 @@ def insider_transactions(tickers: Iterable[str], start=None, end=None) -> list[d
     return _rows("insider_transactions", f"SELECT * EXCLUDE (status), status AS parse_status "
                                          f"FROM insider_transactions{sql} "
                                          "ORDER BY ticker, filed DESC, accession, tx_table DESC, line", params)
+
+
+def insider_transactions_filed(since: date, ciks: Iterable[str] | None = None, days: Iterable[date] = ()) -> list[dict]:
+    """``insider_transactions`` of every issuer filed on or after ``since``, the rows that no ticker was named for among
+    them; of ``ciks`` (no leading zeros) and their trades on ``days`` only, when given. In the order of
+    ``company_insider_transactions``."""
+    wanted, days = None if ciks is None else sorted(ciks), sorted(days)
+    if wanted == []:
+        return []
+    of = "" if wanted is None else f"AND ltrim(issuer_cik, '0') IN ({', '.join('?' * len(wanted))}) "
+    of += f"AND transaction_date IN ({', '.join('?' * len(days))}) " if days else ""
+    return _rows("insider_transactions", "SELECT * EXCLUDE (status), status AS parse_status FROM insider_transactions "
+                 f"WHERE status = 'ok' AND filed >= ? {of}ORDER BY filed DESC, accession, tx_table DESC, line",
+                 [_day(since), *(wanted or []), *days])
+
+
+def company_insider_transactions(ticker: str, start=None, end=None) -> list[dict]:
+    """``insider_transactions`` of ``ticker``'s company, whichever of its share classes the store named (GOOG's are under
+    GOOGL) and also where it named none, as for a filing whose symbol box holds two ("HEI, HEI.A"): the issuer's CIK decides."""
+    tickers = company_tickers(ticker)
+    cik = next((str(r["cik"]).lstrip("0") for r in identity([ticker]) if r.get("cik")), None)
+    return _rows("insider_transactions", "SELECT * EXCLUDE (status), status AS parse_status FROM insider_transactions "
+                 f"WHERE status = 'ok' AND (ticker IN ({', '.join('?' * len(tickers))}) OR ltrim(issuer_cik, '0') = ?) "
+                 "AND filed BETWEEN ? AND ? ORDER BY filed DESC, accession, tx_table DESC, line",
+                 [*tickers, cik, _day(start or date.min), _day(end or date.max)])
 
 
 def beneficial_ownership(tickers: Iterable[str], start=None, end=None) -> list[dict]:
@@ -2144,21 +2193,28 @@ def customers(cik) -> list[dict]:
                                    "ORDER BY period_end DESC, share DESC NULLS LAST, customer", [_cik(cik)])
 
 
-def customer_shares(ciks: Iterable, benchmark: str = "revenue") -> list[dict]:
+#: The ``benchmark`` of a share that is of a segment's or another part of the revenue (``ixbrl.PART_OF_REVENUE``, #3086).
+PART_OF_REVENUE = "part of revenue"
+
+
+def customer_shares(ciks: Iterable, *benchmarks: str) -> list[dict]:
     """``customer_share`` rows of several companies at once: per company its newest period's customers with a share
-    of ``benchmark``, the biggest share first, the annual report's own row first on a tie.
+    of one of ``benchmarks`` ("revenue" alone when none is named), the biggest share first, the annual report's own row
+    first on a tie.
 
     Compustat dates a 52-week filer's year at the month's end, so one fiscal year has two period ends: each source
     gives its newest period, when that is within 31 days of the company's newest (#2637)."""
     wanted = sorted({_cik(c) for c in ciks if str(c or "").strip()})
     if not wanted:
         return []
-    return _rows("customer_share", "SELECT * FROM customer_share WHERE benchmark = ? AND share IS NOT NULL "
+    benchmarks = benchmarks or ("revenue",)
+    return _rows("customer_share", f"SELECT * FROM customer_share WHERE benchmark IN ({', '.join('?' * len(benchmarks))}) "
+                                   "AND share IS NOT NULL "
                                    f"AND cik IN ({', '.join('?' * len(wanted))}) "
                                    "QUALIFY rank() OVER (PARTITION BY cik, source ORDER BY period_end DESC) = 1 "
                                    "AND period_end >= max(period_end) OVER (PARTITION BY cik) - INTERVAL 31 DAY "
                                    "ORDER BY cik, share DESC, source <> 'sec/filings', customer, "
-                                   "accession DESC NULLS LAST, member", [str(benchmark), *wanted])
+                                   "accession DESC NULLS LAST, member", [*benchmarks, *wanted])
 
 
 def confirmed_customer_shares(ciks: Iterable) -> dict[str, list[dict]]:

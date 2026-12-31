@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 
 import { Chip, Notice } from '../components';
+import { plainDays } from '../format/format';
 import { runJob } from '../screener/refresh';
 import { CONTROL_URL, pickControl, pressFilter, readLogin, type ControlPart, type Health, type StockFilter } from './files';
 import { Code, Dim, Grid, Part, Unread, usePart, useReads } from './part';
@@ -81,7 +82,7 @@ function Folders({ walked }: { walked: string }) {
 function Runs({ datasets }: { datasets: readonly Health[] }) {
   const rows = datasets.flatMap((d) => d.runs.map((r, i) => ({
     id: `${d.dataset}-${i}`,
-    cells: [<Code key="d">{d.dataset}</Code>, r.when ?? '—', r.result ?? '—', r.as_of ?? '—', r.rows, r.calls, r.note ?? '—'],
+    cells: [<Code key="d">{d.dataset}</Code>, plainDays(r.when ?? '—'), r.result ?? '—', plainDays(r.as_of ?? '—'), r.rows, r.calls, r.note ?? '—'],
   })));
   if (rows.length === 0) return <p className="rc-more-dim">no run on record for any dataset of this file</p>;
   return <Grid label="The last three runs of each dataset" className="rc-more-runs" head={['Dataset', 'When', 'Result', 'As of', 'Rows', 'Calls', 'Note']} rows={rows} />;
@@ -102,7 +103,7 @@ function DatasetHealth({ d }: { d: Health }) {
         <details>
           <summary>Open problems <b>{d.open.toLocaleString('en-US')}</b></summary>
           <ol className="rc-more-problems">
-            {d.issues.map((i, n) => <li key={n}><Code>{i.kind}</Code> {i.detail} <Dim>{i.key} · since {i.since}</Dim></li>)}
+            {d.issues.map((i, n) => <li key={n}><Code>{i.kind}</Code> {plainDays(i.detail)} <Dim>{i.key} · since {i.since}</Dim></li>)}
             {d.open > d.issues.length && <li className="rc-more-dim">… {(d.open - d.issues.length).toLocaleString('en-US')} more in build_issues</li>}
           </ol>
         </details>

@@ -22,16 +22,18 @@ def store(monkeypatch):
     """A fake store: ``reads[cik]`` is the newest read row, ``calls`` the stored calls, ``spine`` the industries."""
     from revenuechaser.core import universe
     from revenuechaser.rcdata import read
-    s = {"ciks": {"ACME": "1", "PEER": "2", "OTHR": "3"}, "reads": {}, "calls": ["ACME", "PEER", "OTHR"],
+    s = {"ciks": {"ACME": "1", "PEER": "2", "OTHR": "3"}, "reads": {}, "second": {}, "calls": ["ACME", "PEER", "OTHR"],
          "spine": {"ACME": GicsPath("Technology", "Software"), "PEER": GicsPath("Technology", "Software"),
                    "OTHR": GicsPath("Energy", "Oil")}}
     monkeypatch.setattr(read, "fundamental_companies",
                         lambda ts: [{"ticker": t, "cik": s["ciks"][t]} for t in ts if t in s["ciks"]])
-    monkeypatch.setattr(read, "sec_reads", lambda ciks, q: [s["reads"][c] for c in ciks if c in s["reads"]]
-                        if q == "earnings.call" else [])
+    monkeypatch.setattr(read, "sec_reads", lambda ciks, q: [rows[c] for c in ciks if c in rows] if
+                        (rows := {"earnings.call": s["reads"], "earnings.call_second": s["second"]}.get(q)) else [])
     monkeypatch.setattr(read, "earnings_transcript_calls", lambda: [{"ticker": t} for t in s["calls"]])
     monkeypatch.setattr(read, "fiscal_calendar", lambda ts: [s["calendar"]] if "calendar" in s else [])
     monkeypatch.setattr(read, "earnings_report_history", lambda cik: s.get("reported", []))
+    monkeypatch.setattr(read, "earnings_transcript", lambda ts, quarter=None: s.get("turns", []))
+    monkeypatch.setattr(read, "form_release", lambda ciks: s.get("release", []))
     monkeypatch.setattr(universe, "spine_gics", lambda ts: {t: s["spine"][t] for t in ts if t in s["spine"]})
     return s
 
@@ -99,6 +101,91 @@ def test_the_foot_counts_only_the_rows_the_card_draws(store):
     assert "1 items, each checked against its source; 1 the text did not support" in _page()
 
 
+def test_the_questions_stand_on_the_card_with_the_speaker(store, monkeypatch):
+    """#2719: ``-5``; a read of its own shape, and what no page shows stays out (every part shown, whatever the audit hides)."""
+    monkeypatch.setattr(call_card, "SECOND_LOOK", {})
+    monkeypatch.setattr(call_card, "NEW_MARK_HIDDEN", frozenset())
+    monkeypatch.setattr(call_card, "AUDITED", frozenset({"earnings.call-5"}))
+    row = {"source": "T3", "quote": "words", "speaker": "Ann Lee", "role": "management"}
+    answer = {"guide": [], "guide_direction": {"value": "none"}, "checked": {"kept": 9, "dropped": 0},
+              "key_numbers": [{**row, "name": "Revenue", "value": 40, "unit": "USD million", "change": -8,
+                               "change_unit": "%", "period": "full_year"},
+                              {**row, "name": "Orders", "value": None, "unit": "", "change": 5, "change_unit": "%",
+                               "period": "quarter"},
+                              {**row, "name": "EPS", "value": 0.77, "unit": "USD", "change": None, "prior": 0.68,
+                               "period": "quarter"}],
+              "cause": [{**row, "subject": "Demand", "direction": "down", "reason": "fewer stores"}],
+              "risks": [{**row, "risk": "A tariff", "new": True}],
+              "tone_prepared": {"value": "stronger", "quotes": [{**row, "quote": "Tonewords"}]}}
+    store["reads"]["1"] = _row("1", answer, version="earnings.call-5")
+    b = call_card.blocks(call_card.card("ACME"))
+    shown = {s["title"]: [([p["t"] for p in r["parts"]], [t["t"] for t in r["tags"]]) for r in s["rows"]]
+             for s in b["sections"]}
+    assert shown == {
+        "Main numbers": [(["Revenue", "40 USD million", "−8 % vs last year"], ["full year"]),
+                         (["Orders", "+5 % vs last year"], []), (["EPS", "0.77 USD", "0.68 USD a year ago"], [])],
+        "Why": [(["Demand", "fewer stores"], ["down"])], "Risks": [(["A tariff"], ["new"])]}
+    assert b["sections"][0]["rows"][0]["cites"][0]["quote"] == "Ann Lee: “words”"
+    assert "Tonewords" not in _flat(b) and b["foot"].startswith("5 items, each checked")
+
+
+def test_what_missed_its_line_in_the_audit_of_a_5_read_is_not_shown(store):
+    """#2719: the direction, the reasons, half-answered questions and the "new" mark (audits of 26 and 27 Dec 2026): the card
+    and the note on peers leave them out and the foot says so."""
+    asked = {"label": "no_number", "question_source": "T7", "question_quote": "How much?", "answer_source": "T8", "answer_quote": "Later."}
+    answer = _answer(guide_direction={"value": "cut", "source": "R1", "quote": "lowers"},
+                     cause=[{"subject": "Demand", "reason": "fewer stores", "direction": "down", "source": "T3", "quote": "fewer stores"}],
+                     risks=[{"risk": "A tariff", "new": True, "source": "T3", "quote": "a tariff"}],
+                     unanswered=[{**asked, "topic": "Open one", "settled": "no"}, {**asked, "topic": "Half one", "settled": "partly"},
+                                 {**asked, "topic": "Unmarked one"}])
+    for version, hidden in (("earnings.call-5", True), ("earnings.call-2", False)):
+        store["reads"] = {"1": _row("1", answer, version=version), "2": _row("2", answer, version=version, acc="PEER:2026Q3")}
+        c = call_card.card("ACME")
+        page = _flat(call_card.blocks(c))
+        assert "Open one" in page and "A tariff" in page
+        assert [t in page for t in ("Half one", "Unmarked one", "Cut", "Demand", " new ")] == [not hidden] * 5
+        assert (c["peers"] == []) is hidden
+        assert ("The guide's direction, reasons, half-answered questions and the \"new\" mark of a risk of this read are not shown" in page) is hidden
+
+
+def test_a_reason_and_the_direction_of_a_5_read_stand_as_the_second_look_left_them(store, monkeypatch):
+    """#2719: only a confirmed reason and an agreed direction are shown, on the card and in the note on peers."""
+    monkeypatch.setattr(call_card, "AUDITED_SECOND", frozenset({("second-1", "m")}))
+    causes = [{"subject": s, "reason": f"{s} why", "direction": "up", "source": "T3", "quote": f"{s} said"} for s in ("Sales", "Costs")]
+    answer = _answer(guide_direction={"value": "cut", "source": "R1", "quote": "lowers"}, cause=causes,
+                     checked={"kept": 3, "dropped": 1, "release": True})
+    acc = "ACME:2026Q3+0000000001-26-000001"
+    look = {"cik": "1", "accession": acc, "prompt_version": "second-1", "model": "m", "answer": {"direction": "cut", "reasons": [
+        {"subject": "Sales up", "reason": "Sales why", "quote": "Sales said", "verdict": "says_why"},
+        {"subject": "Costs up", "reason": "Costs why", "quote": "Costs said", "verdict": "split"}]}}
+    store["reads"] = {"1": _row("1", answer, version="earnings.call-5"), "2": _row("2", answer, version="earnings.call-5", acc="PEER:2026Q3")}
+    store["second"] = {"1": look, "2": {**look, "cik": "2", "accession": "PEER:2026Q3"}}
+    c = call_card.card("ACME")
+    page = _flat(call_card.blocks(c))
+    assert ("Sales why" in page, "Costs why" in page, "Cut" in page) == (True, False, True)
+    assert "2 the text did not support" in page and "reasons" not in page and [p["direction"] for p in c["peers"]] == ["cut"]
+    # another direction in either reading: none is shown; a look at another call or by a model not tried counts as none
+    store["second"] = {"1": {**look, "answer": {**look["answer"], "direction": "raise"}}}
+    page = _page()
+    assert "Sales why" in page and "Cut" not in page and "Raised" not in page and "The guide's direction, half" in page
+    for other in ({"accession": "ACME:2026Q2"}, {"model": "n"}, {"prompt_version": "second-0"}):
+        store["second"] = {"1": {**look, **other}}
+        page = _page()
+        assert "Sales why" not in page and "Cut" not in page and "The guide's direction, reasons" in page
+
+
+def test_items_on_another_role_can_be_hidden(store, monkeypatch):
+    monkeypatch.setattr(call_card, "AUDITED", frozenset({"earnings.call-5"}))
+    row = {"source": "T3", "quote": "words", "speaker": "Ann Lee", "role": "analyst"}
+    store["reads"]["1"] = _row("1", {"guide": [], "risks": [{**row, "risk": "Own words"},
+                                                             {**row, "risk": "Other role", "role_read": "management"}]},
+                               version="earnings.call-5")
+    for show, risks in ((True, ["Own words", "Other role"]), (False, ["Own words"])):
+        monkeypatch.setattr(call_card, "SHOW_ROLE_DIFFERS", show)
+        b = call_card.blocks(call_card.card("ACME"))
+        assert [p["t"] for s in b["sections"] for r in s["rows"] for p in r["parts"]] == risks
+
+
 def test_an_audited_read_shows_its_items_with_their_quotes(store):
     store["reads"]["1"] = _row("1", _answer(
         guide=[{"metric": "Revenue", "period": "FY2026", "low": 4.1, "high": 4.3, "unit": "USD billion",
@@ -130,6 +217,43 @@ def test_the_title_dates_the_call_and_an_old_one_says_so(store, newest, day, tit
     assert (b["title"], [g["t"] for g in b["tags"]]) == (title, tags)
 
 
+def test_a_year_end_in_the_first_days_of_february_still_dates_the_call_3198(store):
+    """OXM and VNCE: the calendar's month is 2, the stored quarters end on 31 October and 31 July, and the card had no date."""
+    store["calendar"] = {"fiscal_year_end_month": 2, "latest_report_date": date(2026, 12, 9), "latest_label": "2027Q3"}
+    store["reported"] = [{"period_end": None, "report_date": date(2026, 3, 1)},
+                         {"period_end": date(2026, 4, 30), "report_date": date(2026, 6, 10)},
+                         {"period_end": date(2026, 7, 31), "report_date": date(2026, 9, 9)}]
+    store["reads"]["1"] = _row("1", _answer(guide_direction={"value": "raise", "source": "R1", "quote": "raises"}),
+                               acc="ACME:2027Q2")
+    assert call_card.blocks(call_card.card("ACME"))["title"] == "Earnings call 2027Q2 · 9 Sep 2026"
+
+
+def test_the_newest_call_stored_under_the_companys_own_quarter_is_not_an_older_one_2719(store):
+    """LULU's call of 8 Dec 2026 is stored as 2026Q3 and the calendar calls that quarter 2027Q3; AEO's 2026Q3 is a year old."""
+    store["calendar"] = {"fiscal_year_end_month": 1, "latest_report_date": date(2026, 12, 8), "latest_label": "2027Q3"}
+    store["reported"] = [{"period_end": date(2025, 10, 31), "report_date": date(2025, 12, 3)}]
+    store["release"] = [{"filing_date": date(2026, 12, 8), "text": "ACME Reports Third Quarter Fiscal 2026 Results"}]
+    store["reads"]["1"] = _row("1", _answer(guide_direction={"value": "raise", "source": "R1", "quote": "raises"}))
+    for opening, title, tags in (
+            ("Welcome to our third quarter fiscal 2026 call.", "Earnings call 2026Q3 · 8 Dec 2026", ["Raised"]),
+            ("Welcome to our third quarter 2025 call.", "Earnings call 2026Q3 · 3 Dec 2025", ["older call", "Raised"]),
+            ("We open stores in the first quarter 2027.", "Earnings call 2026Q3", ["Raised"])):          # it cannot be told: no date
+        store["turns"] = [{"quarter": "2026Q3", "content": opening}]
+        b = call_card.blocks(call_card.card("ACME"))
+        assert (b["title"], [g["t"] for g in b["tags"]]) == (title, tags)
+
+
+def test_a_call_of_one_of_two_older_quarters_is_an_older_call_without_a_date_2719(store):
+    store["calendar"] = {"fiscal_year_end_month": 9, "latest_report_date": date(2026, 11, 5), "latest_label": "2026Q4",
+                         "latest_period_end": date(2026, 9, 30)}
+    store["reported"] = [{"period_end": date(2025, 9, 30), "report_date": date(2025, 11, 6)}]
+    store["turns"] = [{"quarter": "2025Q4", "content": "We look to the first quarter 2026."}]
+    store["release"] = [{"filing_date": date(2026, 11, 5), "text": "ACME Reports Third Quarter 2026 Results"}]
+    store["reads"]["1"] = _row("1", _answer(), acc="ACME:2025Q4")
+    b = call_card.blocks(call_card.card("ACME"))
+    assert b["title"] == "Earnings call 2025Q4" and [g["t"] for g in b["tags"]][:1] == ["older call"]
+
+
 def test_stored_text_reaches_the_page_as_plain_text(store):
     """The card is text runs the page draws with textContent: nothing in it is HTML to parse."""
     store["reads"]["1"] = _row("1", _answer(not_in_guide=[{"item": "<script>x</script>", "source": "T3",
@@ -150,6 +274,13 @@ def test_stored_text_reaches_the_page_as_plain_text(store):
     ({"low": 1, "high": 1, "unit": "USD billion", "spread": 5, "spread_unit": "%"}, "1 USD billion ± 5 %", False),
     ({"low": None, "high": None, "words": "mid- to high-6%", "quote": "mid- to high-6% growth"},
      "mid- to high-6%", True),
+    ({"low": 5, "high": None, "unit": "%", "quote": "at least 5% growth"}, "at least 5 %", False),
+    ({"low": None, "high": 500, "unit": "USD million", "quote": "below $500 million"}, "up to 500 USD million", False),
+    # a figure the words leave open to one side is no plain figure
+    ({"low": 2, "high": 2, "unit": "GW", "quote": "provide up to 2 gigawatts of capacity"}, "provide up to 2 gigawatts of capacity", True),
+    ({"low": -20, "high": -20, "unit": "%", "quote": "a decline of greater than 20%"}, "a decline of greater than 20%", True),
+    # a denied bound: only the words know which side is open
+    ({"low": 2, "high": None, "unit": "USD billion", "quote": "will not exceed $2 billion"}, "will not exceed $2 billion", True),
 ])
 def test_a_guide_range_stays_whole(item, shown, worded):
     assert call_card.guide_value(item) == (shown, worded)
@@ -214,6 +345,28 @@ def test_unanswered_questions_carry_their_label_and_both_quotes(store):
          "answer_source": "T9", "answer_quote": "we will not guide"}]))
     page = _page()
     assert "deflected" in page and "what margin" in page and "we will not guide" in page
+
+
+def test_a_promise_names_its_date_once_and_with_one_preposition():
+    def shown(due: str, promise: str = "Open") -> list[str]:
+        return [p["t"] for p in call_card._promise_rows({"promises": [{"promise": promise, "due": due}]})[0]["parts"]][1:]
+    assert [shown(due) for due in ("June 2027", "by the end of 2028", "in the next few months", "next year", "soon", "from Q2")] == [
+        ["by June 2027"], ["by the end of 2028"], ["in the next few months"], ["by next year"], ["soon"], ["from Q2"]]
+    assert shown("next year", "We will add 2 million seats next year.") == []
+    assert shown("May", "We may open it.") == ["by May"]
+
+
+def test_the_second_look_that_passed_is_the_one_the_store_asks():
+    from revenuechaser.core import llm_jobs
+    from revenuechaser.rcdata import call_second
+    assert {(call_second.PROMPT_VERSION, llm_jobs.JOBS["sec_reads.earnings.call"].model)} == call_card.AUDITED_SECOND
+
+
+def test_a_text_cut_at_the_limit_ends_after_a_whole_word():
+    full = "word " * 39 + "words"
+    assert len(full) == 200
+    rows = call_card._cause_rows({"cause": [{"subject": "Sales", "reason": full}, {"subject": "Costs", "reason": "a plant"}]})
+    assert rows[0]["parts"][1]["t"].endswith("word …") and rows[1]["parts"][1]["t"] == "a plant"
 
 
 def test_peers_are_a_note_of_the_same_industry_only(store):
