@@ -132,19 +132,21 @@ fun RcScreenToolbar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    name, color = c.bright, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                )
-                if (state != null) {
-                    Text(state, color = c.muted, fontSize = 12.5.sp, maxLines = 1)
-                }
-                if (count != null) {
-                    Box(Modifier.clip(RoundedCornerShape(999.dp)).background(c.accentSoft).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                        Text("$count", color = c.accent, fontSize = 11.sp, style = Tabular)
+                // One group takes all the room the buttons leave, so the buttons end at the edge of the page.
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        name, color = c.bright, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (state != null) {
+                        Text(state, color = c.muted, fontSize = 12.5.sp, maxLines = 1)
+                    }
+                    if (count != null) {
+                        Box(Modifier.clip(RoundedCornerShape(999.dp)).background(c.accentSoft).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                            Text("$count", color = c.accent, fontSize = 11.sp, style = Tabular)
+                        }
                     }
                 }
-                Spacer(Modifier.weight(1f))
                 if (views != null) {
                     if (wide) {
                         Box {
@@ -354,7 +356,7 @@ fun RcBottomBar(
     BoxWithConstraints(Modifier.fillMaxWidth().background(c.sidebar).navigationBarsPadding().height(56.dp)) {
         // The six fit side by side at 411 dp; on a narrower screen or with a large system font the row scrolls.
         Row(
-            Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth).fillMaxHeight().selectableGroup(),
+            Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth).fillMaxHeight().padding(horizontal = 4.dp).selectableGroup(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             groups.forEach { g ->

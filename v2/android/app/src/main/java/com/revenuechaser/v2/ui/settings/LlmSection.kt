@@ -58,6 +58,7 @@ import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.RcButton
 import com.revenuechaser.v2.ui.RcNotice
 import com.revenuechaser.v2.ui.RcSkeletonRows
+import com.revenuechaser.v2.ui.letters
 
 /** The picks as a flat [job, provider, model, backup, backup model, ...] list, so unsaved choices survive a rotation. */
 internal val PicksSaver = Saver<Map<String, Pick>?, ArrayList<String>>(
@@ -168,7 +169,7 @@ internal fun LlmSection(
             SettingsCard {
                 Text(job.label, color = c.bright, fontSize = 12.5.sp)
                 PairRow("Main") {
-                    LlmMenu(chosen?.let(::shortName) ?: pick.provider, "${job.label}: provider", Modifier.width(88.dp), !busy && job.writers.isNotEmpty(),
+                    LlmMenu(chosen?.let(::shortName) ?: pick.provider, "${job.label}: provider", Modifier.width(88.letters), !busy && job.writers.isNotEmpty(),
                         job.writers.map { w ->
                             val grey = writerGreyed(w, job)
                             val why = w.missing?.let { " (needs $it)" } ?: if (grey) " (not for this job)" else ""
@@ -181,7 +182,7 @@ internal fun LlmSection(
                     if (job.noBackup.isNotEmpty() || job.backupWriterKey == null) {
                         Text("none" + if (job.noBackup.isEmpty()) "" else " · ${job.noBackup}", color = c.muted, fontSize = 12.5.sp)
                     } else {
-                        LlmMenu(second?.let(::shortName) ?: "None", "${job.label}: backup provider", Modifier.width(88.dp), !busy,
+                        LlmMenu(second?.let(::shortName) ?: "None", "${job.label}: backup provider", Modifier.width(88.letters), !busy,
                             listOf(Choice("None") { put(pickBackup(job, NO_BACKUP, pick)) }) +
                                 backupChoices(job, pick).map { w -> Choice(w.label) { put(pickBackup(job, w.provider, pick)) } })
                         if (second != null) {
@@ -237,7 +238,7 @@ private class Choice(val label: String, val enabled: Boolean = true, val onPick:
 @Composable
 private fun PairRow(name: String, content: @Composable RowScope.() -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 28.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(name, color = LocalRc.current.muted, fontSize = 12.5.sp, modifier = Modifier.width(48.dp))
+        Text(name, color = LocalRc.current.muted, fontSize = 12.5.sp, modifier = Modifier.width(48.letters))
         content()
     }
 }

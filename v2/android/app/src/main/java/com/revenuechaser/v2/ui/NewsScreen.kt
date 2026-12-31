@@ -337,7 +337,7 @@ private fun CalendarPanel(d: NewsAnswer, ui: NewsUiState, clock: () -> Long) = C
                 if (e.rows.isEmpty()) CoQuiet(cal.earnEmptyDay)
                 e.rows.forEach { r ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(r.ticker, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(56.dp).alignByBaseline())
+                        Text(r.ticker, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(56.letters).alignByBaseline())
                         Text(r.company, color = c.fg, fontSize = 12.5.sp, modifier = Modifier.weight(1f).alignByBaseline())
                         Text(r.at, color = c.muted, fontSize = 11.5.sp, modifier = Modifier.alignByBaseline())
                     }
@@ -415,7 +415,7 @@ private fun Events(rows: List<NewsEvent>) {
         rows.forEach { e ->
             val tone = if (e.past) c.muted else c.bright
             Row(Modifier.fillMaxWidth().background(if (e.highlight) c.accentSoft else Color.Transparent).padding(vertical = 8.dp, horizontal = if (e.highlight) 6.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(e.time, color = tone, fontSize = 12.5.sp, style = Tabular, modifier = Modifier.width(52.dp))
+                Text(e.time, color = tone, fontSize = 12.5.sp, style = Tabular, modifier = Modifier.width(52.letters))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         CoQuiet(e.kind)

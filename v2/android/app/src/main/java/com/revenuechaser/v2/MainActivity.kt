@@ -2064,7 +2064,8 @@ fun App(vm: RcViewModel) {
                 offer?.let { info ->
                     UpdateBanner(info, installState, onInstall = { scope.launch { vm.updates.install(context, info) } })
                 }
-                val openFacts = facts?.takeIf { it.board == openTab }
+                // The alarms have no store, so "Data: n/a" said nothing there.
+                val openFacts = facts?.takeIf { it.board == openTab && openTab != ALERTS_SCREEN }
                 JobStrip(jobs, jobSaid, openFacts?.timedWords(), System::currentTimeMillis, onCancel = vm::cancelJob, onHush = { vm.jobsLane.said.value = null })
                 RcStatusLine(if (company != null) "$company · live read" else listOfNotNull(statusText, openFacts?.words()).joinToString(" · "))
                 // Where the pager is going, not the pages it passes on the way.

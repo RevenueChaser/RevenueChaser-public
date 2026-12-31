@@ -301,12 +301,12 @@ private fun Grid(g: FinBlock.Grid) = Column {
     val c = LocalRc.current
     CoQuiet(g.title)
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text("WACC \\ g", color = c.muted, fontSize = 11.sp, modifier = Modifier.width(64.dp))
+        Text("WACC \\ g", color = c.muted, fontSize = 11.sp, modifier = Modifier.width(64.letters))
         g.growth.forEach { Text(it, color = c.muted, fontSize = 11.sp, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) }
     }
     g.rows.forEachIndexed { i, (wacc, cells) ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(wacc, color = c.muted, fontSize = 12.sp, style = Tabular, modifier = Modifier.width(64.dp))
+            Text(wacc, color = c.muted, fontSize = 12.sp, style = Tabular, modifier = Modifier.width(64.letters))
             cells.forEachIndexed { j, cell -> RcHeatCell(cell.text, cell.step, base = g.base == i to j, Modifier.weight(1f)) }
         }
     }

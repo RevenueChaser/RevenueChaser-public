@@ -133,7 +133,7 @@ class RotationTest {
     @Test fun theFiguresOfARow() {
         val f = board.byTicker.getValue("SEAA")
         assertEquals(
-            listOf("RS 1W +0.5% pos", "RS 1M +0.8% pos", "RS 3M -1.0% neg", "RS-Ratio 99.7 neg", "RS-Momentum 99.7 neg"),
+            listOf("RS 1W +0.5% pos", "RS 1M +0.8% pos", "RS 3M -1.0% neg", "RS-Ratio 99.7 neg", "RS-Mom. 99.7 neg"),
             rotFigures(f, money("SEAA"), "rotation").map { (a, b, c) -> "$a $b $c" },
         )
         assertEquals(

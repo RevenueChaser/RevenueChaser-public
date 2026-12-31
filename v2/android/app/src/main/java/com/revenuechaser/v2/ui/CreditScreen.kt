@@ -200,8 +200,8 @@ private fun Weeks(r: CreditReport) = CoPanel {
         if (open) r.trendWeeks.indices.reversed().forEach { i ->
             val cell = l.cells.getOrNull(i)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(r.trendWeeks[i].label, color = if (r.trendWeeks[i].shown) c.accent else c.muted, fontSize = 12.sp, style = Tabular, modifier = Modifier.width(52.dp))
-                Level(cell, Modifier.width(64.dp), r.trendWeeks[i].shown)
+                Text(r.trendWeeks[i].label, color = if (r.trendWeeks[i].shown) c.accent else c.muted, fontSize = 12.sp, style = Tabular, modifier = Modifier.width(52.letters))
+                Level(cell, Modifier.width(64.letters), r.trendWeeks[i].shown)
                 Box(Modifier.weight(1f)) { if (cell != null) CoQuiet(cell.title) }
             }
         }

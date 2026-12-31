@@ -25,6 +25,7 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.foundation.background
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
@@ -186,6 +187,7 @@ import com.revenuechaser.v2.ui.parseScreener
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import com.revenuechaser.v2.repo.JobEnd
 import com.revenuechaser.v2.repo.Applied
@@ -2276,10 +2278,13 @@ class ScreenShotsTest {
                 RcTopBar(LocalRc.current.pos, "Dark", {}, {}, {})
                 RcScreenToolbar("Alerts", "armed", 3, "Refresh", {})
                 Box(Modifier.weight(1f)) { AlertsScreen(AlertsView(kept, watch = ALERTS_WATCH.copy(tickers = armed.map { it.ticker }, quotes = quotes, notLive = emptyMap()), readAtMs = ALERTS_NOW), emptyList(), true, false, ALERTS_NOW) }
-                RcStatusLine("Door · checked just now · Data: n/a")
+                RcStatusLine("Door · checked just now")
                 RcBottomBar(BAR_GROUPS, "module_welcome", {})
             }
         }
+        // The owner's phone, 31 Dec 2026: "NVD/A" on two lines, and Refresh short of the page's edge.
+        assertTrue("the ticker stands on one line", compose.onNodeWithText("NVDA").getUnclippedBoundsInRoot().run { bottom - top } < 28.dp)
+        assertEquals("Refresh ends where the page does", 411f - 12f, compose.onNodeWithText("Refresh").getUnclippedBoundsInRoot().right.value, 1f)
         capture()
     }
 

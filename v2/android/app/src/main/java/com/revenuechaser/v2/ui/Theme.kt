@@ -8,10 +8,13 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.R
 import com.revenuechaser.v2.contract.RcColors
@@ -44,6 +47,9 @@ object ThemePref {
 /** Every number is tabular (contract §3), in Inter: a Text's `style` replaces the theme's, so the family is set here. */
 val Tabular = TextStyle(fontFamily = Inter, fontFeatureSettings = "tnum")
 
+/** The width of a column that holds words: it grows with the phone's own letter size, as the words in it do. In dp it broke "Accountin/g" at 1.15. */
+val Int.letters: Dp @Composable get() = with(LocalDensity.current) { this@letters.sp.toDp() }
+
 @Composable
 fun RcTheme(pref: String?, content: @Composable () -> Unit) {
     val dark = when (pref) { "light" -> false; "auto" -> isSystemInDarkTheme(); else -> true }
@@ -70,7 +76,8 @@ fun RcTheme(pref: String?, content: @Composable () -> Unit) {
             titleLarge = t.titleLarge.copy(fontFamily = Inter),
             titleMedium = t.titleMedium.copy(fontFamily = Inter),
             titleSmall = t.titleSmall.copy(fontFamily = Inter),
-            bodyLarge = t.bodyLarge.copy(fontFamily = Inter),
+            // Every text without a style of its own: M3's 0.5 sp between letters and 24 sp a line are for 16 sp reading text, and at 11 to 14 sp they widened every label and pulled a wrapped name apart.
+            bodyLarge = t.bodyLarge.copy(fontFamily = Inter, letterSpacing = 0.sp, lineHeight = 1.35.em),
             bodyMedium = t.bodyMedium.copy(fontFamily = Inter, fontSize = 14.sp),
             bodySmall = t.bodySmall.copy(fontFamily = Inter),
             labelLarge = t.labelLarge.copy(fontFamily = Inter),

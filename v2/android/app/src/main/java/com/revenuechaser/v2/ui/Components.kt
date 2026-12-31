@@ -173,7 +173,7 @@ fun RowScope.Cell(weight: Float, place: Place, content: @Composable () -> Unit) 
 
 /** The footer line (contract §7): `source · as of … · age · build id`. */
 @Composable
-fun RcFooter(text: String, maxLines: Int = 2) {
+fun RcFooter(text: String, maxLines: Int = 3) {
     Text(
         text, color = LocalRc.current.muted, fontSize = 11.sp, style = Tabular, maxLines = maxLines,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
