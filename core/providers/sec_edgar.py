@@ -615,7 +615,9 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    83,699 m, none before).
 #    With them the rules of ``facts.py`` for costs, balances and a year's own day (#3186, #2978, #3141), for money under
 #    hyperinflation accounting (#2974), and the years under an accounting standard the company left (#3141).
-EXTRACT_VERSION = 22
+# 30: a sum over several years, since the company or its buyback program began, is no year (``_annual_facts``, #3443; Vail
+#    Resorts' share repurchases to July 2026: 45 m, not the 1,444 m since 2006).
+EXTRACT_VERSION = 30
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
@@ -744,6 +746,7 @@ _ANNUAL_FORMS = frozenset({"10-K", "10-K/A", "10-KT", "10-KT/A", "20-F", "20-F/A
 # (Gemini review 6). An INSTANT on those days (an opening balance, a subsequent event) never beats one dated inside the
 # keyed year (Gemini review 2): it is the year's balance only when the filer has none dated in the year.
 _JANUARY_SPILL_DAYS = 3
+_LONGEST_YEAR = 550           # a first or a changed fiscal year has up to 18 months; more is a sum of years (#3443)
 _SAME_YEAR_DAYS = 14          # two ends this close are one fiscal year (a restated comparative's date)
 
 
@@ -774,7 +777,6 @@ def _annual_facts(facts: dict, concepts: list[str], unit: str,
     ``non_usd``, when given, collects the currencies other than ``unit`` a money concept was tagged in when it has
     no ``unit`` fact at all (#46). Those values are never read: the unit is recorded, not converted.
     """
-    from datetime import date as _date
     best: dict[str, tuple[float, str]] = {}
 
     def _one(concept: str, annual_fp: bool = True) -> dict[str, tuple[float, str]]:
@@ -796,7 +798,7 @@ def _annual_facts(facts: dict, concepts: list[str], unit: str,
                                        and _year_key(e) == year for e in own_ends):
                 return end[:4]
             return year
-        by_year: dict[str, tuple[str, float, str, str, str]] = {}
+        by_year: dict[str, tuple[tuple, float, str, str, str]] = {}
         for f in units:
             if annual_fp:
                 if f.get("fp") != "FY":
@@ -809,22 +811,18 @@ def _annual_facts(facts: dict, concepts: list[str], unit: str,
             if not end or val is None:
                 continue
             # Yıllık gerçek = ~1 yıllık dönem (fp restated filing'lerde güvenilir değil)
-            if start:
-                try:
-                    if (_date.fromisoformat(end) - _date.fromisoformat(start)).days <= 330:
-                        continue
-                except ValueError:
-                    pass
+            days = _span_days(start, end) if start else None
+            if days is not None and not 330 < days <= _LONGEST_YEAR:
+                continue
             year = key_of(end)
             filed = f.get("filed") or ""
-            cur = by_year.get(year)
-            # A flow, or an instant dated inside the keyed year, outranks a spill-day instant; then the later filing,
-            # then (a same-filing tie) the later end.
-            inside, cur_inside = bool(start) or end[:4] == year, cur is not None and (bool(cur[4]) or cur[2][:4] == year)
-            if cur is None or (inside, filed, end) > (cur_inside, cur[0], cur[2]):
-                by_year[year] = (filed, val, end, f.get("accn") or "", start)
-        return {y: _Fact(v, e, {"filed": fl, "accn": ac, "start": st or None})
-                for y, (fl, v, e, ac, st) in by_year.items()}
+            # A flow, or an instant dated inside the keyed year, outranks a spill-day instant; a year outranks a longer
+            # period (#3443); then the later filing, then (a same-filing tie) the later end.
+            rank = (bool(start) or end[:4] == year, days is None or days <= 400, filed, end)
+            if year not in by_year or rank > by_year[year][0]:
+                by_year[year] = (rank, val, end, f.get("accn") or "", start)
+        return {y: _Fact(v, e, {"filed": rank[2], "accn": ac, "start": st or None})
+                for y, (rank, v, e, ac, st) in by_year.items()}
 
     # En güncel (maks yıl) ve en kapsamlı konsept serisini seç; diğer konseptler yalnızca onun
     # eksik bıraktığı bitişik yılları ekler (#246). An add-only concept (#435) does not compete:
