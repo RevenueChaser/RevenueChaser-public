@@ -2183,8 +2183,13 @@ a second-pass total of 0 is never served; a current line alone is still not the 
 line, which is then a single issue. `NotesAndLoansPayableCurrent` is its current part where the other current lines
 are smaller or missing (SWBI), instead of them and never on top, and is read beside no other line. Neither is read beside `Deposits`, because a bank tags the loans it
 gave with them.
+Before the next checks, two large lines of a US GAAP filer that takes no deposits are read where a small one answered
+(#3371: Friedman Industries' note of 3.5 m for 105 m). A whole `LongTermDebt` more than 10 % above the total stands in
+for the long-term and current lines where the difference is another debt line of the sheet, or where it is more than half
+as large again; not where the difference is a discount the filer names or where it is the sum of a table of payments with
+the interest in it. A larger long-term credit line is added. Neither may bring the debt above all the filer owes.
 A total that another debt line of the same balance sheet exceeds by more than 10 % is only a part (#2658): the filer's
-own `DebtLongtermAndShorttermCombinedAmount` is then the total (GS), and beside a larger `NotesAndLoansPayable`,
+own `DebtLongtermAndShorttermCombinedAmount` is then the total (GS; not where the difference is its `Deposits`, #3371), and beside a larger `NotesAndLoansPayable`,
 `UnsecuredDebt` or `DebtCurrent` it stays unknown (DE), unless the report of that `LongTermDebt` and `DebtCurrent` gives a
 current portion of 0: then the two are added (CTVA, #2733). A quarter's second-pass total gives way to the yearly
 balance sheet (#2857): on the same day it is the year's where that is larger, and it is unknown when the newest yearly total of the last 400

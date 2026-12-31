@@ -118,6 +118,12 @@ FALLBACK_DEBT_LINES = (FALLBACK_WHOLE_DEBT + FALLBACK_LONG_TERM_DEBT + FALLBACK_
 COMBINED_DEBT = "debt_combined_total"
 PROOF_LINES = ("notes_and_loans_payable", "unsecured_debt", "debt_current")
 PART_OF_DEBT = 1.1
+WHOLE_DEBT_TIMES = 1.5        # #3371: a whole debt this far above the total is not its face value (``_with_the_large_line``)
+MATURITIES = tuple("LongTermDebtMaturitiesRepaymentsOfPrincipal" + t for t in (
+    "InNextTwelveMonths", "InYearTwo", "InYearThree", "InYearFour", "InYearFive", "AfterYearFive"))
+DEBT_DISCOUNTS = ("DebtInstrumentUnamortizedDiscount", "DebtInstrumentUnamortizedDiscountPremiumNet",
+                  "DebtInstrumentUnamortizedDiscountPremiumAndDebtIssuanceCostsNet", "UnamortizedDebtIssuanceExpense",
+                  "DebtInstrumentUnamortizedDiscountNoncurrent", "DebtIssuanceCostsNet", "DeferredFinanceCostsNet")
 # #2857: a quarter's fallback total beside the last yearly balance sheet that names its debt in full (``_year_end_debt``).
 YEAR_DEBT_DAYS, YEAR_DEBT_TIMES = 400, 2
 # #3318: the tags of debt that became shares: it left the balance sheet without a repayment.
@@ -1572,7 +1578,7 @@ def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None, if
     """
     first = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES, fallback=False, ifrs=ifrs)
     if first:
-        first = _not_a_part(first, out, index)
+        first = _not_a_part(first if ifrs else _with_the_large_line(first, out, index), out, index)
         return _with_parts_left_out(first, index) if ifrs else _without_overlap(first, out)
     second = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES + FALLBACK_DEBT_LINES, fallback=True,
                                  ifrs=ifrs)
@@ -1738,7 +1744,10 @@ def _not_a_part(terms: list[dict], out: dict[str, dict], index: _Index) -> list[
         if line is None or line["period_end"] != end:
             return False
         return line["value"] > max(total, first if line["filed"] < filed else 0, 0) * PART_OF_DEBT
-    if above(COMBINED_DEBT):
+    deposits = _tagged(index, "Deposits", end.isoformat())
+    # #3371: a bank's combined line can hold what its customers deposited (Medallion 2025: 2,404 m, 2,084 m of it).
+    if above(COMBINED_DEBT) and not (deposits and deposits["value"] > 0 and abs(
+            out[COMBINED_DEBT]["value"] - total - deposits["value"]) <= NEARLY * out[COMBINED_DEBT]["value"]):
         return _not_a_part([out[COMBINED_DEBT]], out, index)
     now, portion = out.get("debt_current"), out.get("lt_debt_current")
     if (len(terms) == 1 and terms[0]["field"] == "lt_debt_total" and total > 0 and above("debt_current")
@@ -1748,6 +1757,56 @@ def _not_a_part(terms: list[dict], out: dict[str, dict], index: _Index) -> list[
     # A zero line is the same in every currency.
     bases = {index.basis.get((r["accn"], r["period_end"], r["value"])) for r in terms if r["value"]}
     return [] if total < 0 or bases >= {"converted", "restated"} or any(above(f) for f in PROOF_LINES) else terms
+
+
+def _with_the_large_line(terms: list[dict], out: dict[str, dict], index: _Index) -> list[dict]:
+    """``terms``, unless a small line answers for the whole debt while the large one is tagged beside it (#3371).
+
+    The whole ``LongTermDebt`` stands in where the debt line it has more than ``terms`` is on the sheet too, or where it
+    is more than ``WHOLE_DEBT_TIMES`` as large. In between it is as often the same debt at its face value. It never
+    stands in where the difference is the discount the filer names (Wheels Up), or where it is the sum of a table of
+    payments with the interest in it (Willis Towers Watson).
+    Beside a noncurrent line a larger long-term credit line is added; near it, it can be the same loan (Winmark), and
+    beside a whole line it must be ``WHOLE_DEBT_TIMES`` as large (Simpson's whole has it). Neither may bring the debt
+    above all the filer owes. Measured on 4,914 filers, 31 Dec 2026: the numbers stand in the issue."""
+    total, end = sum(r["value"] for r in terms), max(r["period_end"] for r in terms)
+    if total < 0 or _tagged(index, "Deposits", end.isoformat()):
+        return terms                       # a bank: ``_bank_borrowings`` and ``_not_a_part``
+
+    def tagged(tag: str) -> dict | None:
+        return _tagged(index, tag, end.isoformat())
+
+    def line(field: str) -> dict | None:
+        """The line on this day; a quarter's record lacks one that stands in the 10-K's note alone."""
+        if field in out and out[field]["period_end"] == end:
+            return out[field]
+        found = next((row for tag in sec_edgar.CONCEPTS[field][0] if (row := tagged(tag))), None)
+        return found and {**found, "field": field}
+
+    def among(rows, amount: float) -> bool:
+        return any(abs(abs(r["value"]) - amount) <= NEARLY * amount for r in rows if r)
+
+    most = index.owed.get(end.isoformat(), float("inf")) * (1 + CLOSES)
+    whole, credit, held = line("lt_debt_total"), line("line_of_credit_noncurrent"), {r["value"] for r in terms}
+    # A later report may repeat the balance sheet and not its note: the older whole counts while the line is unchanged.
+    if (whole and terms[0]["field"] != "lt_debt_total" and whole["value"] > PART_OF_DEBT * total
+            and (whole["accn"] == terms[0]["accn"] or terms[0].get("first_value") == terms[0]["value"])):
+        gap = whole["value"] - total
+        others = (line(f) for f in DEBT_LINES + FALLBACK_DEBT_LINES if f != "lt_debt_total")
+        named = among((r for r in others if r and r["value"] not in held), gap)
+        lines = [whole, *_others([r for r in terms if r["field"] in ("short_term_borrowings", COMMERCIAL_PAPER)], whole)]
+        first, now, later = tagged(MATURITIES[0]), line("lt_debt_current"), tagged("LiabilitiesNoncurrent")
+        if (first and now and first["value"] > PART_OF_DEBT * now["value"]
+                and later and whole["value"] > later["value"] + now["value"]
+                and _closes(whole["value"], sum(row["value"] for tag in MATURITIES if (row := tagged(tag))))):
+            return terms                   # the table of payments has the interest in it
+        if ((named or whole["value"] > WHOLE_DEBT_TIMES * total) and sum(r["value"] for r in lines) <= most
+                and not among(map(tagged, DEBT_DISCOUNTS), gap)):
+            terms, total = lines, sum(r["value"] for r in lines)
+    times = WHOLE_DEBT_TIMES if terms[0]["field"] == "lt_debt_total" else PART_OF_DEBT
+    if credit and credit["value"] > times * total and total + credit["value"] <= most:
+        return [*terms, {**credit, "field": "LongTermLineOfCredit"}]       # not a fallback total (``_year_end_debt``)
+    return terms
 
 
 def _best_of(lines: dict[str, dict], fields: tuple[str, ...]) -> dict | None:
