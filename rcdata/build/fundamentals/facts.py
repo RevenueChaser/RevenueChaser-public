@@ -921,7 +921,45 @@ def _copies(quarters: list[tuple[str, str]], spans: dict[tuple[str, str], list[d
             or (_digits(key[1]) >= 5 and days <= COPY_DAYS)}
 
 
-def _right_misdated_quarters(facts: dict) -> dict:
+def _without_tables(gaap: dict, tables: set[tuple]) -> dict:
+    """``gaap`` without the quarters of ``tables``, the ``(report, quarter)`` of a table that stands a year off (#3248):
+    Chesapeake Utilities' 10-K for 2021 gives 2020 the quarters of 2019.
+
+    A figure goes where the other reports give the quarter another one, and one of them this one to the same quarter a
+    year apart; with three such copies the rest of it goes too (Trimble, December 2016). The tags of a field speak
+    together: AeroVironment's 10-K for 2019 has the revenue of its table under a tag of its own. The newest other figure
+    takes the place, because a hole would cut that tag's older quarters off."""
+    changed: dict[str, dict] = {}
+    for tags in FIELD_TAGS.values():
+        said: dict[tuple, list[tuple[str, dict]]] = {}
+        given: dict[float, set[tuple]] = {}      # a figure -> the reports and quarters that give it
+        for tag in tags:
+            for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD") or []:
+                if f.get("start") and f.get("end") and f.get("val") is not None:
+                    q = f["start"], f["end"]
+                    said.setdefault(q, []).append((tag, f))
+                    given.setdefault(f["val"], set()).add((f.get("accn"), q))
+        def others(q, f) -> list[dict]:
+            """What the reports without such a table give the quarter, where none of them agrees with ``f``."""
+            found = [g for _, g in said[q] if (g.get("accn"), q) not in tables]
+            return [] if any(g["val"] == f["val"] for g in found) else found
+        copied = [(q, tag, f) for q, found in said.items() for tag, f in found if (f.get("accn"), q) in tables
+                  and _digits(f["val"]) >= 4 and others(q, f) and any(
+                      accn != f.get("accn") and all(abs(abs(_gap(a, b)) - 365) <= 7 for a, b in zip(span, q))
+                      for accn, span in given[f["val"]])]
+        whole = Counter(f.get("accn") for _, _, f in copied)
+        gone = copied + [(q, tag, f) for q, found in said.items() for tag, f in found if whole[f.get("accn")] >= 3
+                         and (f.get("accn"), q) in tables and (q, tag, f) not in copied and others(q, f)]
+        for q, tag, f in gone:
+            body = changed.get(tag, gaap[tag])
+            rows = [g for g in body["units"]["USD"] if g is not f]
+            if not any((g.get("start"), g.get("end")) == q for g in rows):
+                rows.append(max(others(q, f), key=lambda g: (g.get("filed") or "", g.get("accn") or "")))
+            changed[tag] = {**body, "units": {**body["units"], "USD": rows}}
+    return {**gaap, **changed}
+
+
+def _right_misdated_quarters(facts: dict, moved: set[tuple] = frozenset()) -> dict:
     """``facts`` with a three-month flow that its own report tagged wrongly put right (#3120).
 
     H&R Block's report of November 2026 gives its loss of July to September, 188.5 m, the dates January to March, where
@@ -943,9 +981,13 @@ def _right_misdated_quarters(facts: dict) -> dict:
     from the day the last of their figures was filed. A figure with the wrong sign gets the other sign. Where a
     cumulative figure was already restated by then, the other may still be the old one (Ameresco 2015): the newest of
     both are taken, as ``sec_edgar._flow_quarters`` does, unless they give a revenue below zero (Energy Focus), but none
-    filed more than ``COPY_DAYS`` after the quarter's own report: a later basis is another one (#3170)."""
+    filed more than ``COPY_DAYS`` after the quarter's own report: a later basis is another one (#3170).
+
+    A report with three copies has its whole table under the wrong year (#3248). The second round, without
+    ``_without_tables``, knows it from ``moved``, its ``(tag, report)``: the quarters left of such a table go where
+    another report or the cumulative figures give them."""
     gaap = (facts.get("facts") or {}).get("us-gaap") or {}
-    changed, computed, tables = {}, set(), set()
+    changed, computed, tables, found_moved = {}, set(), set(), set()
     net_income: dict[tuple, set[str]] = {}      # (accn, start, end, value) -> the net income tags that give it
     for tag in NET_INCOME_TAGS:
         for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD") or []:
@@ -1013,7 +1055,7 @@ def _right_misdated_quarters(facts: dict) -> dict:
         # Another report that says nearly the same confirms the figure, whatever the cumulative ones say (Lase).
         wrong -= {(q, v) for q, v in wrong for w in values[q]
                   if (q, w) not in wrong and abs(v - w) <= QUARTER_OFF * abs(v)}
-        if not wrong:
+        if not wrong and tag not in {t for t, _ in moved}:
             continue
 
         def put_right(q, f) -> dict | None:
@@ -1037,16 +1079,15 @@ def _right_misdated_quarters(facts: dict) -> dict:
                 if right > 0 or right and two_sided:
                     return {**f, "val": right, "filed": max(day, *(x.get("filed") or "" for x in pair))}
             return None
-        # A report with three copies has its whole table under the wrong year: Chesapeake Utilities' 10-K for 2021 gives
-        # 2020 the quarters of 2019. Its other quarters go too, where another report has them or the year does (#3248).
-        moved = Counter(f.get("accn") for q in quarters for f in spans[q] if (q, f["val"]) in copies)
-        tables |= {(f.get("accn"), q) for q in quarters for f in spans[q] if moved[f.get("accn")] >= 3}
+        by_report = Counter(f.get("accn") for q in quarters for f in spans[q] if (q, f["val"]) in copies)
+        tables |= {(f.get("accn"), q) for q in quarters for f in spans[q] if by_report[f.get("accn")] >= 3}
+        found_moved |= {(tag, accn) for accn, n in by_report.items() if n >= 3}
         out = []
         for f in units["USD"]:
             q = (f.get("start"), f.get("end"))
             if (q, f.get("val")) not in wrong:
                 others = {g["val"] for g in spans.get(q, ()) if g.get("accn") != f.get("accn")}
-                if moved[f.get("accn")] < 3 or months.get(q) != 3 or f["val"] in others or not (
+                if (tag, f.get("accn")) not in moved or months.get(q) != 3 or f["val"] in others or not (
                         others or cumulative.get(q)):
                     out.append(f)
             elif all((q, g["val"]) in off and (
@@ -1057,20 +1098,9 @@ def _right_misdated_quarters(facts: dict) -> dict:
                     out.append(right)
                     computed.add((tag, f.get("accn"), *q, right["val"]))
         changed[tag] = {**body, "units": {**units, "USD": out}}
-    # The lines of such a table that no cumulative figure speaks about (Jazz's gross profit of 2010 is that of 2011):
-    # one goes where another report gives the quarter another figure, and this one to that quarter a year apart.
-    for tag, body in gaap.items() if tables else ():
-        units = changed.get(tag, body).get("units") or {}
-        said: dict[tuple, list[dict]] = {}
-        for f in units.get("USD") or []:
-            said.setdefault((f.get("start"), f.get("end")), []).append(f)
-        gone = [f for q, found in said.items() for f in found if (f.get("accn"), q) in tables and _digits(f["val"]) >= 4
-                and any(g["val"] != f["val"] for g in found if g.get("accn") != f.get("accn"))
-                and any(g["val"] == f["val"] and g.get("accn") != f.get("accn")
-                        and span[0] and all(abs(abs(_gap(a, b)) - 365) <= 7 for a, b in zip(span, q))
-                        for span, others in said.items() for g in others)]
-        if gone:
-            changed[tag] = {**body, "units": {**units, "USD": [f for f in units["USD"] if f not in gone]}}
+    if tables and not moved:
+        gaap = _without_tables(gaap, tables)
+        return _right_misdated_quarters({**facts, "facts": {**facts["facts"], "us-gaap": gaap}}, found_moved)
     if not changed:
         return facts
     # The same figure for the same quarter in the same report under another tag of the same field: a filing did give it.

@@ -2188,7 +2188,7 @@ liabilities, or its assets less its equity, the largest any report gives) counts
 their own fields. A year's figures that a later annual report copied from the year beside it are left out, so the earlier report
 serves that year again (#3246). Before any of this a quarter that a filer tagged with another period's flow or the wrong sign is
 replaced by the difference of its cumulative figures, or left out (#3120; with the whole table of a report that dates
-three such quarters a year off, #3248), and `Revenues` gives way to the whole revenue
+three such quarters a year off, #3248: the newest figure of another report under any tag of the field takes the place), and `Revenues` gives way to the whole revenue
 where the filer's figures show it is only a side line of it (#2992; before 2018 the whole stands under a sales tag,
 #3392), and `Revenues` in place of the revenue from
 contracts with customers from the first fiscal year in which it stands beside every one of those, a bank's gross interest income

@@ -44,7 +44,8 @@ def test_revenues_stay_where_the_other_tag_is_smaller_or_nothing_proves_it():
 
 def test_a_table_of_quarters_a_year_off_leaves_the_quarters_alone_3248():
     """Chesapeake Utilities' 10-K for 2021 gives 2020 the quarters of 2019, and 2021 those of 2020.
-    The gross profit (invented: three times the net income) stands in these tables alone, as Jazz's of 2010 does."""
+    Invented: the gross profit, three times the net income, stands in these tables alone, as Jazz's of 2010. So does
+    the revenue, ten times it, in the wrong table under a tag of its own, as AeroVironment's of 2017 does."""
     quarters = {2019: (28.664, 8.304, 5.621, 22.564), 2020: (28.93, 10.956, 9.261, 22.352),
                 2021: (34.466, 13.813, 12.475, 22.712)}
     years = {2019: 65.153, 2020: 71.498, 2021: 83.466}
@@ -59,11 +60,13 @@ def test_a_table_of_quarters_a_year_off_leaves_the_quarters_alone_3248():
         reports.append((f"{year}-01-01", f"{year}-12-31", f"{year + 1}-02-23", {OWN: years[year]}))
     table = {year: [(f"{year}-{start}", f"{year}-{end}") for start, end in ends] for year in quarters}
     for year in (2019, 2020):
-        reports += [(*span, f"{year + 1}-02-23", {OWN: v, GROSS: 3 * v})
+        reports += [(*span, f"{year + 1}-02-23", {OWN: v, GROSS: 3 * v, "Revenues": 10 * v})
                     for span, v in zip(table[year], quarters[year])]
     for year in (2020, 2021):       # the 10-K for 2021
-        reports += [(*span, "2022-02-23", {OWN: v, GROSS: 3 * v}) for span, v in zip(table[year], quarters[year - 1])]
+        reports += [(*span, "2022-02-23", {OWN: v, GROSS: 3 * v, WITH_TAX: 10 * v})
+                    for span, v in zip(table[year], quarters[year - 1])]
     served = _served("net_income", *reports)
     assert [served[end][0] for year in (2020, 2021) for _, end in table[year]] == [*quarters[2020], *quarters[2021]]
-    gross = _served("gross_profit", *reports)
-    assert [gross[end][0] for _, end in table[2020]] == pytest.approx([3 * v for v in quarters[2020]])
+    for field, times in (("gross_profit", 3), ("revenue", 10)):
+        served = _served(field, *reports)
+        assert [served[end][0] for _, end in table[2020]] == pytest.approx([times * v for v in quarters[2020]])

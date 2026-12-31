@@ -638,3 +638,15 @@ def test_a_gross_profit_above_the_revenue_is_the_larger_group_its_own_report_has
                                                 _f(june, 60.094, "2013-02-26", "10-K", "FY")],
                    Revenues=[_f(june, 40.486, "2011-08-03", fp="Q2"), _f(june, 40.486, "2012-02-28", "10-K", "FY"),
                              _f(june, 64.567, "2013-02-26", "10-K", "FY")]) == [36.726]
+
+
+def test_the_gross_profit_of_the_older_larger_group_gives_way_to_the_difference_of_the_newer_report():
+    """Honeywell, September 2025: the 10-K's 3,233 m belongs to its revenue of 9,437 m; the 10-Q a year later restates
+    the quarter without the business spun off, 4,929 m less a cost of 3,155 m. Without that cost nothing is served."""
+    quarter = ("2025-07-01", "2025-09-30")
+    tags = {REV: [_f(quarter, 10408.0, "2025-10-23", fp="Q3"), _f(quarter, 9437.0, "2026-02-17", "10-K", "FY"),
+                  _f(quarter, 4929.0, "2026-10-22", fp="Q3")],
+            "GrossProfit": [_f(quarter, 3233.0, "2026-02-17", "10-K", "FY")]}
+    cost = [_f(quarter, 6861.0, "2025-10-23", fp="Q3"), _f(quarter, 3155.0, "2026-10-22", fp="Q3")]
+    assert _served("gross_profit", **tags, CostOfGoodsAndServicesSold=cost) == [1774.0]
+    assert _served("gross_profit", **tags) == [None]

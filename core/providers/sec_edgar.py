@@ -623,7 +623,8 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 # 26: old years whose ``Revenues`` are only a side line get the revenue (#3392; Hasbro 2015: 4,447.5 m, not 1,971.9 m),
 #    and a report whose table of quarters stands a year off loses the whole table (#3248; Chesapeake Utilities 2020).
 #    A 10-K's quarter that begins up to three days off the 10-Q's is the same one where only it makes the year, and a
-#    gross profit above the revenue is the larger group's (#3300; Twin Disc December 2025, DuPont June 2018).
+#    gross profit of the larger group leaves the smaller one's revenue (#3300; Twin Disc December 2025, Honeywell
+#    September 2025).
 EXTRACT_VERSION = 26
 
 
@@ -2445,10 +2446,11 @@ def _keep_one_group(facts: dict, series: dict[str, dict[str, float]], infos: dic
     - **Left out:** a gross profit beside a revenue that a later report corrected without it. Jacobs' 10-K of 2024
       restates December 2022 without the business it spun off, 2,549 m for 3,799 m, and the 815 m of the larger group
       would show a margin of 32 % for 21 %. Where that report gives a gross profit it is served (CBIZ, March 2012), and
-      one whose own report has the served revenue stays (Nocera, September 2019). So is one above the revenue whose
-      own report has a larger one (DuPont's 6,271 m of June 2018 beside the 5,857 m of today's group, #3300), unless the
-      cost says that this revenue is itself one line of the sales. A last quarter that is the recast year less such
-      quarters is left out too (Jacobs, September 2023), and the year to date of the later ones."""
+      one whose own report has the served revenue stays (Nocera, September 2019). So is one whose own
+      report has another revenue, where the served one is a later report's or smaller than it (Honeywell's 3,233 m of
+      September 2025 beside today's 4,929 m, #3300), unless the cost says that this revenue is itself one line of the
+      sales. A report with the served revenue and the served cost then gives the difference. A last quarter that is the
+      recast year less such quarters is left out too (Jacobs, September 2023), and the year to date of those after."""
     values, revenues, about, grosses = (series["gross_profit"], series["revenue"], infos["revenue"], infos["gross_profit"])
 
     def another(period: str, reports: set[str]) -> bool | None:
@@ -2477,8 +2479,9 @@ def _keep_one_group(facts: dict, series: dict[str, dict[str, float]], infos: dic
         elif (_corrected_alone(revenue, info) and another(period, {info["accn"]}) is not False
               and abs(revenues[period] - revenue["uncorrected"]) > _SAME_MARGIN_TOL * abs(revenues[period])):
             out.add(period)
-        elif (values[period] > revenues[period] * (1 + _SAME_MARGIN_TOL) > 0 and another(period, {info["accn"]})
-              and not revenue.get("derived") and (series["cost_of_revenue"].get(period) or 0) <= revenues[period]):
+        elif ((values[period] > revenues[period] * (1 + _SAME_MARGIN_TOL) or info["filed"] < revenue.get("filed", ""))
+              and revenues[period] > 0 and another(period, {info["accn"]}) and not revenue.get("derived")
+              and (series["cost_of_revenue"].get(period) or 0) <= revenues[period]):
             out.add(period)
     for end, info in list(grosses.items()):
         year = info["ytd"] or {}
@@ -2518,7 +2521,13 @@ def _keep_one_group(facts: dict, series: dict[str, dict[str, float]], infos: dic
         year = info["ytd"] or {}
         if year.get("months", 12) < 12 and any(year["start"] < p <= period for p in out):
             grosses[period] = {**info, "ytd": None}
-    return {period for period in out if period not in values}
+
+    def of_one_report(period: str) -> bool:
+        """Whether one report gives the served revenue and the served cost: their difference is that group's."""
+        return bool(set.intersection(*({f["accn"] for f in _flow_facts(facts, field, period, 3)
+                                        if f["val"] == series[field].get(period)}
+                                       for field in ("revenue", "cost_of_revenue"))))
+    return {period for period in out if period not in values and not of_one_report(period)}
 
 
 def _is_us_filer(facts: dict) -> bool | None:
