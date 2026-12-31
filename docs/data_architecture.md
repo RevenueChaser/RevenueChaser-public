@@ -1966,7 +1966,7 @@ never writes it. Nothing here writes `raw.duckdb`: the old 13F, short and inside
 | Dataset | Cadence | Source | Served table |
 |---|---|---|---|
 | `finra/short_interest` | daily | FINRA's consolidated short interest API (keyless), one settlement date at a time, pages of 5,000 rows checked against `record-total` | `finra_short_interest` |
-| `finra/short_volume` | daily | FINRA's consolidated daily short sale volume file (`CNMSshvol<day>.txt`, keyless, since 1 Aug 2018), 60 files a minute; a file whose last line does not count its rows is refused, a day with no file answers 403 (#3448). Every session stays in Parquet | `finra_short_volume` |
+| `finra/short_volume` | daily | FINRA's consolidated daily short sale volume file (`CNMSshvol<day>.txt`, keyless, since 1 Aug 2018), 60 files a minute; a file whose last line does not count its rows is refused and asked again, a day with no file answers 403; a preferred's small `p` (`TpC`) is read as `T-PC`, never as `TPC` (#3448). Every session stays in Parquet | `finra_short_volume` |
 | `regsho/threshold` | daily | Nasdaq's `nasdaqth<day>.txt` and NYSE's threshold download (NYSE, NYSE American, NYSE Arca); a day with no list is a 404 or, at Nasdaq, a redirect to its not-found page | `regsho_threshold` |
 | `ibkr/shortable` | daily | IBKR's public short-stock file (`usa.txt`, FTP, no account): borrow fee, rebate, shares available | `ibkr_shortable` |
 | `sec/ftd` | daily | The SEC's fails-to-deliver halves (`cnsfails<YYYYMM><a/b>.zip`) | `sec_ftd` |

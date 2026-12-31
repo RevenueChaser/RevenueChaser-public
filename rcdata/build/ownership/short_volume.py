@@ -3,6 +3,11 @@
 ``GET <RC_FINRA_CDN_BASE>/equity/regsho/daily/CNMSshvol<YYYYMMDD>.txt``, the consolidated file of every National Market
 System stock. Header ``Date|Symbol|ShortVolume|ShortExemptVolume|TotalVolume|Market``, one row a symbol, and a last line
 with the number of rows (read 31 Dec 2026: 12,350 on 30 Dec 2026, 7,676 on 1 Aug 2018, both equal to the rows above it).
+**Its symbols** (:func:`symbol_of`): a class after a slash (``BRK/B``), a preferred after a small ``p`` (``TpC``, AT&T's
+series C, beside ``TPC``, Tutor Perini), a warrant ``/WS``, a unit ``/U``, a right ``r``, when-issued ``w``. Each is
+turned into the spine's own form before the case is dropped. Two rows that still read the same are both left out, named
+in an issue.
+
 Volumes carry decimals since fractional shares, so they are stored as numbers with decimals. ``market`` lists the FINRA
 facilities the trades were reported to (``B``, ``Q``, ``N``).
 
@@ -11,9 +16,11 @@ facilities the trades were reported to (``B``, ``Q``, ``N``).
 a market maker's sale that is bought back the same day (``finra_short_interest`` holds the positions).
 
 A file is parsed by its header and refused when the header differs, when a row carries another day, or when the last line
-is missing or counts other rows (a cut download). A day without a file answers a 403 with a bucket's ``AccessDenied``
-(25 Dec 2026): one of the last ``RECENT_SESSIONS`` sessions is asked again on the next run, an older one is marked absent
-(``<day>.none``) and not asked again. Any other 403 is a refusal and ends the run.
+is missing or counts other rows (a cut download): that day is an issue and is asked again, the other days go on. A day
+without a file answers a 403 with a bucket's ``AccessDenied`` (25 Dec 2026): one of the last ``RECENT_SESSIONS`` sessions
+is asked again on the next run, an older one is marked absent (``<day>.none``) and not asked again, but only once the host
+hands over a later file: ``base.MISSING_RUN`` absent sessions in a row end the run with none marked. Any other 403 is a
+refusal and ends the run.
 
 The file of day D is published that evening in New York, so a run's day is the session before today. A daily run asks the
 newest ``DAILY_LOOKBACK`` sessions that have no file yet, never before the first day stored; a backfill every session of
@@ -28,7 +35,9 @@ of its day (``common``).
 """
 from __future__ import annotations
 
+import math
 import os
+import re
 import time
 from datetime import date
 from pathlib import Path
@@ -36,7 +45,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
-from ... import serving
+from ... import retried_issues, serving
 from .. import base
 from ..spine.stage import partitions
 from . import KIND, common
@@ -56,6 +65,10 @@ SCHEMA = [("session_date", "DATE"), ("symbol", "TEXT"), ("source_symbol", "TEXT"
           ("short_exempt_volume", "DOUBLE"), ("total_volume", "DOUBLE"), ("market", "TEXT"), ("fetched_at", "DOUBLE"),
           ("run_id", "TEXT")]
 SERVED = SCHEMA[:2] + [("ticker", "TEXT"), ("ticker_source", "TEXT")] + SCHEMA[2:] + [("source", "TEXT")]
+#: A symbol: its letters, a small letter (``p`` preferred with its series, ``r`` right, ``w`` when issued), slash parts.
+_SYMBOL = re.compile(r"([A-Z0-9]+)(?:([prw])([A-Z]?))?((?:/[A-Z0-9]+)*)")
+#: The kinds a later run that asks the same day again closes (``retried_issues``).
+RETRIED_KINDS = ("bad_file",)
 NAMING = common.BY_SYMBOL._replace(date="session_date")   # a row is named by the symbol of its day
 
 
@@ -79,37 +92,56 @@ def url(day: date) -> str:
     return (os.getenv(BASE_ENV) or BASE_DEFAULT).rstrip("/") + PATH.format(day=day)
 
 
-def parse(day: date, body: bytes) -> tuple[list[dict], int]:
-    """The rows of ``day``'s file and how many repeated a symbol (the first one is kept); ``SourceError`` when the answer
-    is not that day's whole file."""
+def symbol_of(raw: str) -> str:
+    """FINRA's symbol in the spine's form: ``BRK/B`` -> ``BRK-B``, ``TpC`` -> ``T-PC``, ``BESS/WS/A`` -> ``BESS-WTA``,
+    ``BCSS/U`` -> ``BCSS-UN``, ``CELGr`` -> ``CELG-RI``. A small letter means something here, so it is read before
+    ``common.norm_symbol`` drops the case."""
+    m = _SYMBOL.fullmatch(raw.strip())
+    if not m:
+        return common.norm_symbol(raw)
+    root, small, series, rest = m.groups()
+    kind = {"p": f"-P{series}", "r": "-RI", "w": "-WI"}[small] if small else ""
+    rest = re.sub(r"^/WS(?:/([A-Z]))?(?=/|$)", lambda w: f"-WT{w[1] or ''}", rest)
+    return common.norm_symbol(root + kind + re.sub(r"^/U(?=/|$)", "-UN", rest))
+
+
+class BadFile(base.SourceError):
+    """An answer that is not the day's whole file."""
+
+
+def parse(day: date, body: bytes) -> tuple[list[dict], list[str]]:
+    """The rows of ``day``'s file, and the symbols more than one of its rows read as (none of those is kept);
+    ``BadFile`` when the answer is not that day's whole file."""
     lines = [ln.strip() for ln in body.decode("utf-8", errors="replace").splitlines() if ln.strip()]
     if not lines or lines[0].split("|") != HEADER:
-        raise base.SourceError(f"finra short volume {day}: the answer is not the file ({(lines or [''])[0][:60]!r})")
+        raise BadFile(f"finra short volume {day}: the answer is not the file ({(lines or [''])[0][:60]!r})")
     data, last = lines[1:-1], lines[-1]
     if not last.isdigit() or int(last) != len(data):
-        raise base.SourceError(f"finra short volume {day}: {len(data)} rows, the last line says {last[:40]!r}")
+        raise BadFile(f"finra short volume {day}: {len(data)} rows, the last line says {last[:40]!r}")
     if not data:
-        raise base.SourceError(f"finra short volume {day}: a file with no rows")
+        raise BadFile(f"finra short volume {day}: a file with no rows")
     stamp = f"{day:%Y%m%d}"
     out: dict[str, dict] = {}
-    repeats = 0
+    repeated: set[str] = set()
     for ln in data:
         rec = ln.split("|")
         if len(rec) != len(HEADER) or rec[0] != stamp:
-            raise base.SourceError(f"finra short volume {day}: a row of another day or shape ({ln[:60]!r})")
-        symbol = common.norm_symbol(rec[1])
+            raise BadFile(f"finra short volume {day}: a row of another day or shape ({ln[:60]!r})")
+        symbol = symbol_of(rec[1])
         if not symbol:
             continue
         if symbol in out:
-            repeats += 1
+            repeated.add(symbol)
             continue
         try:
             short, exempt, total = (float(v) for v in rec[2:5])
         except ValueError as e:
-            raise base.SourceError(f"finra short volume {day}: a volume is not a number ({ln[:60]!r})") from e
+            raise BadFile(f"finra short volume {day}: a volume is not a number ({ln[:60]!r})") from e
+        if not all(math.isfinite(v) and v >= 0 for v in (short, exempt, total)):
+            raise BadFile(f"finra short volume {day}: a volume that cannot be one ({ln[:60]!r})")
         out[symbol] = {"session_date": day, "symbol": symbol, "source_symbol": rec[1], "short_volume": short,
                        "short_exempt_volume": exempt, "total_volume": total, "market": rec[5] or None}
-    return list(out.values()), repeats
+    return [r for s, r in out.items() if s not in repeated], sorted(repeated)
 
 
 def typed(day: date) -> bool:
@@ -138,11 +170,10 @@ class FinraShortVolume:
     def default_as_of(self) -> date:
         return common.session_before(calendar.today_ny())
 
-    def _fetch_one(self, ctx: base.RunContext, day: date, as_of: date, pacer: base.Pacer) -> Path | None:
+    def _fetch_one(self, ctx: base.RunContext, day: date, pacer: base.Pacer) -> Path | None:
+        """The day's raw file, or None when the host holds none; ``BadFile`` for an answer that is not it."""
         r = base.http_get(ctx, PROVIDER, url(day), accept=(403, 404), pacer=pacer)
         if base.is_missing(r):
-            if day <= common.session_before(as_of, RECENT_SESSIONS):
-                base.write_raw_json(none_path(day), {"status": r.status_code, "url": url(day), "run_id": ctx.run_id})
             return None
         if r.status_code >= 400:
             raise base.SourceError(f"finra short volume {day}: HTTP {r.status_code}", status=r.status_code)
@@ -155,16 +186,42 @@ class FinraShortVolume:
 
     def _walk(self, ctx: base.RunContext, days: list[date], as_of: date) -> list[Path]:
         pacer = base.Pacer(PER_MINUTE, clock=ctx.clock, sleep=ctx.sleep)
-        out = []
+        old = common.session_before(as_of, RECENT_SESSIONS)
+        out, bad, absent = [], [], []                # absent: old days without a file, marked at the next file only
         for day in days:
             if raw_path(day).exists():
                 if not typed(day):                   # a run that stopped before its Parquet step (#347)
                     out.append(raw_path(day))
-            elif not none_path(day).exists():
-                raw = self._fetch_one(ctx, day, as_of, pacer)
-                if raw is not None:
-                    out.append(raw)
+                continue
+            if none_path(day).exists():
+                continue
+            retried_issues.tried(ctx, day.isoformat())
+            try:
+                raw = self._fetch_one(ctx, day, pacer)
+            except BadFile as e:
+                bad.append(str(e))
+                retried_issues.issue(ctx, "bad_file", day.isoformat(), str(e))
+                continue
+            if raw is not None:
+                out.append(raw)
+                self._mark(ctx, absent)
+                absent = []
+            elif day <= old:
+                absent.append(day)
+                if len(absent) >= base.MISSING_RUN:
+                    raise base.SourceError(f"finra short volume: no file for {len(absent)} sessions in a row from {absent[0]}; "
+                                           "the host may be refusing every request, so none is marked absent")
+        if bad and not out:
+            raise base.SourceError(bad[-1])
+        retried_issues.resolve(ctx, NAME, RETRIED_KINDS)
         return out
+
+    @staticmethod
+    def _mark(ctx: base.RunContext, days: list[date]) -> None:
+        for day in days:
+            base.write_raw_json(none_path(day), {"url": url(day), "run_id": ctx.run_id})
+        if days:
+            ctx.notes.append(f"FINRA has no file for {', '.join(str(d) for d in days)}")
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         first = first_day()
@@ -175,6 +232,7 @@ class FinraShortVolume:
         return self._walk(ctx, days, as_of)
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
+        end = min(end, self.default_as_of())         # a day that is not over is not an absent one
         days = common.sessions(max(start or end, FIRST_DAY), end)
         ctx.notes.append(f"{len(days)} sessions to walk")
         self.to_parquet_all(ctx, self._walk(ctx, days, end))
@@ -183,12 +241,14 @@ class FinraShortVolume:
         return self.to_parquet_all(ctx, [raw])
 
     def to_parquet_all(self, ctx: base.RunContext, raws: list[Path]) -> list[Path]:
-        out, repeated = [], 0
+        out = []
         for raw in sorted(raws):
             day = date.fromisoformat(raw.name[:10])
             meta = base.read_raw_json(base.meta_path(raw))
-            rows, repeats = parse(day, base.read_raw(raw))
-            repeated += repeats
+            rows, repeated = parse(day, base.read_raw(raw))
+            if repeated:
+                ctx.issue("symbol_repeated", day.isoformat(), f"more than one row reads as {', '.join(repeated[:20])}: "
+                                                              "none of them is kept")
             stamps = {"fetched_at": meta["fetched_at"], "run_id": meta["run_id"]}
             con = base.scratch_con()
             try:
@@ -197,8 +257,6 @@ class FinraShortVolume:
                                               parquet_dir() / f"date={day.isoformat()}" / "part-0.parquet"))
             finally:
                 con.close()
-        if repeated:
-            ctx.notes.append(f"{repeated} row(s) repeated a symbol of their day; the first one is kept")
         return out
 
     dirty_keyed = True
@@ -216,6 +274,12 @@ class FinraShortVolume:
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
         added, removed = base.compare_with_live(con, KIND, TABLE, ["session_date", "symbol", "ticker"])
         newest = con.execute(f"SELECT max(session_date) FROM {TABLE}").fetchone()[0]
+        held = [date.fromisoformat(d) for d, _ in partitions(parquet_dir(), "date")]
+        gaps = [d for d in common.sessions(held[0], held[-1]) if d not in set(held) and not none_path(d).exists()] if held else []
+        if held:
+            ctx.notes.append(f"{len(held)} sessions in Parquet, {held[0]} to {held[-1]}"
+                             + (f"; {len(gaps)} between them neither held nor absent, first {gaps[0]}: a backfill asks them"
+                                if gaps else ""))
         return {"dataset": NAME, "result": "changed" if added or removed else "unchanged",
                 "source_as_of": (newest or ctx.as_of or self.default_as_of()).isoformat(),
                 "rows": common.count(con, TABLE), "added": added, "removed": removed}

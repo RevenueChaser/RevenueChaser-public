@@ -7,7 +7,7 @@ from datetime import date
 
 import pytest
 
-from revenuechaser.rcdata import needs, read, serving
+from revenuechaser.rcdata import needs, ops, read, serving
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.ownership import short_volume as sv
 
@@ -76,6 +76,7 @@ def test_a_day_is_typed_with_its_decimals_and_named_by_the_spine(cdn):
     (b"\r\n".join(_file("20261028", ROWS).splitlines()[:-1]), "the last line says"),
     (_file("20261027", ROWS), "another day"),
     (_file("20261028", ["GME|x|0|400|Q"]), "not a number"),
+    (_file("20261028", ["GME|nan|0|400|Q"]), "cannot be one"),
     (_file("20261028", []), "no rows"),
     (b"<html>Service unavailable</html>", "not the file")])
 def test_an_answer_that_is_not_the_days_whole_file_is_refused_and_not_kept(cdn, body, why):
@@ -85,17 +86,58 @@ def test_an_answer_that_is_not_the_days_whole_file_is_refused_and_not_kept(cdn, 
     assert not sv.raw_path(date(2026, 10, 28)).exists()
 
 
+@pytest.mark.parametrize("raw, ours", [
+    ("TPC", "TPC"), ("TpC", "T-PC"), ("BFp", "BF-P"), ("BF/A", "BF-A"), ("BESS/WS", "BESS-WT"), ("NE/WS/A", "NE-WTA"),
+    ("BCSS/U", "BCSS-UN"), ("CELGr", "CELG-RI"), ("XYZw", "XYZ-WI"), ("ABpD/CL", "AB-PD-CL")])
+def test_a_symbol_is_read_in_the_spines_form(raw, ours):
+    assert sv.symbol_of(raw) == ours
+
+
+@pytest.mark.parametrize("order", [1, -1], ids=["the common first", "the preferred first"])
+def test_a_preferred_never_takes_the_volume_of_the_common_that_spells_the_same(order):
+    rows = ["TPC|100|0|200|Q", "TpC|7|0|9|N"][::order]                     # Tutor Perini, and AT&T's series C
+    got, repeated = sv.parse(date(2026, 10, 28), _file("20261028", rows))
+    assert {r["symbol"]: r["total_volume"] for r in got} == {"TPC": 200.0, "T-PC": 9.0} and repeated == []
+
+
+def test_two_rows_that_read_the_same_are_both_left_out_and_named(cdn):
+    cdn["20261028"] = _file("20261028", ["ABC/D|1|0|2|Q", "ABC-D|3|0|4|Q", "GME|100|0|400|Q"])
+    _run("2026-10-28")
+    assert _served("SELECT symbol FROM finra_short_volume") == [("GME",)]
+    assert [(i["kind"], i["key"]) for i in ops.open_issues(sv.NAME, limit=9)[1]] == [("symbol_repeated", "2026-10-28")]
+
+
+def test_a_bad_file_stops_no_other_day_and_is_asked_again(cdn, http_mock):
+    for day in ("20261026", "20261028"):
+        cdn[day] = _file(day, ROWS)
+    cdn["20261027"] = _file("20261027", ROWS, count=9)
+    row = _backfill("2026-10-26", "2026-10-28")
+    assert row["result"] == "changed" and "1 between them neither held nor absent, first 2026-10-27" in row["note"], row["note"]
+    assert [i["key"] for i in ops.open_issues(sv.NAME, limit=9)[1]] == ["2026-10-27"]
+    cdn["20261027"] = _file("20261027", ROWS)
+    http_mock.requests.clear()
+    _backfill("2026-10-26", "2026-10-28")
+    assert _asked(http_mock) == ["20261027"] and ops.open_issues(sv.NAME, limit=9)[1] == []
+
+
+def test_a_host_that_answers_access_denied_for_everything_marks_no_day_absent(cdn, http_mock):
+    row = _backfill("2026-09-01", "2026-10-30")
+    assert row["result"] == "failed" and "none is marked absent" in row["note"], row["note"]
+    assert not list(sv.raw_dir().glob("*.none")) and len(_asked(http_mock)) == base.MISSING_RUN
+
+
 def test_a_day_without_a_file_is_asked_again_while_recent_and_marked_absent_later(cdn, http_mock):
     cdn["20261026"] = _file("20261026", ROWS)
+    cdn["20261028"] = _file("20261028", ROWS)
     row = _backfill("2026-10-26", "2026-10-30")
-    assert row["result"] == "changed", row["note"]
+    assert row["result"] == "changed" and "FINRA has no file for 2026-10-27" in row["note"], row["note"]
     assert sv.none_path(date(2026, 10, 27)).exists() and not sv.none_path(date(2026, 10, 30)).exists()
     http_mock.requests.clear()
     cdn["20261030"] = _file("20261030", ROWS)
     _backfill("2026-10-26", "2026-10-30")
     assert _asked(http_mock) == ["20261029", "20261030"]
     assert [d for d, in _served("SELECT DISTINCT session_date FROM finra_short_volume ORDER BY 1")] == [
-        date(2026, 10, 26), date(2026, 10, 30)]
+        date(2026, 10, 26), date(2026, 10, 28), date(2026, 10, 30)]
 
 
 def test_a_refusal_ends_the_run_and_marks_no_day_absent(cdn, http_mock):
