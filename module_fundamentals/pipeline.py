@@ -184,12 +184,22 @@ def _ytd_point(quarterly: list[dict], fields, start: str, months: int, near_end:
     return None
 
 
+def _ro40_fields(year: dict) -> tuple[str, ...]:
+    """What the Rule of 40 reads on ``year``: the free cash flow, or the EBITDA that stands in for it when the filer has
+    no capex or no operating cash flow line (#386 F2, #3365)."""
+    has = {f for f in (*_RO40_FIELDS, "ebit", "depreciation") if _to_float(year.get(f)) is not None}
+    if has.issuperset(_RO40_FIELDS) or "ebit" not in has:
+        return _RO40_FIELDS
+    return ("revenue", "ebit", "depreciation") if "depreciation" in has else ("revenue", "ebit")
+
+
 def _ttm_point(annual: list[dict], quarterly: list[dict], i: int):
     """The Rule of 40 inputs on ``annual[i]`` plus the newest YTD after it, minus the same YTD a year earlier.
 
     ``(point, reason)``: ``point`` is a dict (current end, prior-year end, months, the pieces, ``ttm``) or None, with
     the reason it is None. ``latest_is_fy``: no 10-Q after the 10-K, the normal case right after a filing."""
-    fy0 = _fy_inputs(annual[i], _RO40_FIELDS)
+    fields = _ro40_fields(annual[i])
+    fy0 = _fy_inputs(annual[i], fields)
     if fy0 is None:
         return None, "fy_incomplete"
     vals0, s0, e0 = fy0
@@ -198,7 +208,7 @@ def _ttm_point(annual: list[dict], quarterly: list[dict], i: int):
         end = str(q.get("period"))[:10]
         if end <= e0:
             break
-        for f in _RO40_FIELDS:
+        for f in fields:
             y = _ytd(q, f)
             gap = _days(e0, y[0]) if y else None
             if gap is not None and _NEXT_START_DAYS[0] <= gap <= _NEXT_START_DAYS[1]:
@@ -211,7 +221,7 @@ def _ttm_point(annual: list[dict], quarterly: list[dict], i: int):
         return None, ("ytd_incomplete_current" if later else "latest_is_fy")
     rec = next(q for q in quarterly if str(q.get("period"))[:10] == cur_end)
     cur, months = {}, set()
-    for f in _RO40_FIELDS:
+    for f in fields:
         y = _ytd(rec, f)
         if not y or y[0] != cur_start:
             return None, "ytd_incomplete_current"
@@ -220,17 +230,17 @@ def _ttm_point(annual: list[dict], quarterly: list[dict], i: int):
     if len(months) != 1 or next(iter(months)) not in (3, 6, 9):
         return None, "ytd_incomplete_current"
     m = months.pop()
-    prior = _ytd_point(quarterly, _RO40_FIELDS, s0, m, cur_end)
+    prior = _ytd_point(quarterly, fields, s0, m, cur_end)
     if prior is None:
         return None, "ytd_incomplete_prior"
     p_end, prev = prior
     return {"end": cur_end, "prior_end": p_end, "months": m, "fy": vals0, "fy_start": s0, "fy_end": e0,
-            "ytd": cur, "ytd_prior": prev, "ttm": {f: vals0[f] + cur[f] - prev[f] for f in _RO40_FIELDS}}, None
+            "ytd": cur, "ytd_prior": prev, "ttm": {f: vals0[f] + cur[f] - prev[f] for f in fields}}, None
 
 
 def _negative_fields(p: dict) -> list[str]:
     """Non-negative fields whose FY, YTD, prior YTD or FY - prior YTD (the rest of last year) is below zero."""
-    return [f for f in _RO40_FIELDS if f in _NON_NEGATIVE
+    return [f for f in p["ttm"] if f in _NON_NEGATIVE
             and (min(p["fy"][f], p["ytd"][f], p["ytd_prior"][f]) < 0 or p["fy"][f] - p["ytd_prior"][f] < 0)]
 
 
@@ -275,7 +285,7 @@ def _ro40_point(quarterly: list[dict], annual: list[dict]):
     # quarters and the year to date the trailing year reads was restated beside quarters as first filed, so the trailing
     # year would mix two bases; the card reads the fiscal years.
     if any(trailing_year.year_adds_up(annual[i], quarterly, f, (p["prior_end"], p["months"], p["ytd_prior"][f]))
-           is False for f in _RO40_FIELDS):
+           is False for f in p["ttm"]):
         return None, None, "year_inconsistent"
     if trailing_year.year_adds_up(annual[j], quarterly, "revenue", (p2[0], p["months"], y2)) is False:
         return None, None, "prior_year_inconsistent"          # FTV: FY2024 restated, Q1-Q2 2024 not
@@ -300,9 +310,14 @@ def _ttm_metrics(quarterly: list[dict], annual: list[dict]) -> dict:
     point, growth, why = _ro40_point(quarterly, annual)
     out["ro40_ttm_why"] = why             # why the Rule of 40 reads the fiscal year (#2171's card line), or None
     if point:
-        out["ro40_basis"] = "TTM"
+        t = point["ttm"]
         out["rev_growth_ttm"] = growth
-        out["fcf_margin"] = (point["ttm"]["operating_cash_flow"] - point["ttm"]["capex"]) / point["ttm"]["revenue"]
+        if "ebit" in t:                 # #3365: the EBITDA that stands in reads the trailing year too, as growth does
+            out["ro40_basis"] = "TTM EBITDA"
+            out["fcf_margin"] = (t["ebit"] + t.get("depreciation", 0.0)) / t["revenue"]
+        else:
+            out["ro40_basis"] = "TTM"
+            out["fcf_margin"] = (t["operating_cash_flow"] - t["capex"]) / t["revenue"]
     elif annual:
         # One basis for the whole Rule of 40: the newest year with revenue and the year exactly before it (#148).
         out["ro40_basis"] = "FY"
@@ -719,10 +734,11 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
     # #386 F1: an absurd Rule of 40 is a data problem, not a pick. Review N2 (default chosen, avo may prefer the
     # old drop): the name is no longer dropped, so Quality and Momentum still read it; the screener makes that Rule
     # of 40 unknown and the card DISTORTED (screeners.evaluate_rule_of_40, is_distorted).
+    trailing = str(ttm["ro40_basis"] or "").startswith("TTM")
     qual = _quality_metrics(annual, quarterly, infer_debt_free=(emeta or {}).get("us_gaap") is not False,
-                            debt_note=(emeta or {}).get("debt_note"), trailing=ttm["ro40_basis"] == "TTM",
+                            debt_note=(emeta or {}).get("debt_note"), trailing=trailing,
                             derive_ebit=(emeta or {}).get("us_gaap") is not False)
-    if ttm["ro40_basis"] == "TTM" and qual["quality_basis"] != "TTM":
+    if trailing and qual["quality_basis"] != "TTM":
         # avo D1: Quality could not read the trailing year, so the Rule of 40 reads the fiscal year with it.
         ttm = {**ttm, **{k: v for k, v in _ttm_metrics([], annual).items()
                          if k in ("rev_growth_ttm", "fcf_margin", "ro40", "ro40_basis", "ttm_revenue")}}
@@ -836,7 +852,7 @@ def _fy_reason(ttm: dict, qual: dict) -> str | None:
 
 def card_order(c: dict) -> tuple:
     """The board's order: rules passed desc, DISTORTED last at an equal count, then Rule of 40 desc, then ticker. An
-    "FY EBITDA" Rule of 40 is the one the rule calls unknown (``screeners.evaluate_rule_of_40``), so it sorts as None
+    EBITDA Rule of 40 is the one the rule calls unknown (``screeners.evaluate_rule_of_40``), so it sorts as None
     does, last (#2175 M6); the card still shows the number."""
     ro40 = None if "EBITDA" in str(c.get("ro40_basis") or "") else c.get("ro40")
     return -c["passed_count"], c["distorted"], -ro40 if ro40 is not None else float("inf"), c["ticker"]
