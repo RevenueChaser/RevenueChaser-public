@@ -223,11 +223,15 @@ SERVING_SCHEMA_VERSION["delisted"] = 2
 #   ``prediction_market``: a snapshot day is its newest fetch, and a contract that closed since the first one is gone
 #     from it (``build/kalshi_macro_odds.py``, #1819).
 #   ``source_difference``: one row per difference from the SEC, so it shrinks when a difference is fixed (#2207).
+#   ``gleif_isin_lei``: GLEIF's newest ISIN list, which loses ISINs by the source's choice: 9,584,352 rows to 9,312,043
+#     on 31 Dec 2026, most of those gone German, and the refused swap held back all of ``ownership``. A list that
+#     arrives incomplete is refused before it is stored (``build/ownership/gleif.py``, ``MIN_SHARE``).
 #   ``etf_class``: one row per ETF of ``my_universe`` (``build/spine/etf_class.py``, #1031), so it shrinks with it.
 # Kept here and not in ``serving.py`` since #1031: that file is in every kind's rules fingerprint, so a table added
 # to this list there was a whole build of all six kinds (the second reviewer's finding, 17 Nov 2026).
 SHRINKS_BY_CHOICE = ("my_universe", "economic_event", "fda_event", "ai_debt", "ipo_event", "market_news",
-                     "company_news", "etf_class", "source_difference", "prediction_market")
+                     "company_news", "etf_class", "source_difference", "prediction_market",
+                     "gleif_isin_lei")
 # The tables of ``SHRINKS_BY_CHOICE`` that may also **empty**: a window of the last days of one feed, so a feed
 # stopped for the whole window leaves it with no row, and that one table must not hold back the rest of its kind.
 # From 19 to 21 Dec 2026 a stopped Finnhub fetch emptied the 7-day news windows and the refused swap kept every
