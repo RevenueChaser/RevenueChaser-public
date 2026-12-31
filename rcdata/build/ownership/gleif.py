@@ -172,10 +172,12 @@ class GleifLei:
         rr_name, rr_u = rr_url(answer)
         got = [p for p in (self._download(ctx, isin_name, i_url), self._download(ctx, gold_name, g_url),
                            self._download(ctx, rr_name, rr_u)) if p]
+        pair = raw_dir() / f"{day}.pair.json"
         if not got:
             ctx.notes.append(f"gleif: {isin_name}, {gold_name} and {rr_name} are held already")
-            return []
-        pair = raw_dir() / f"{day}.pair.json"
+            # A pair without a partition was refused (``MIN_SHARE``): read again, so that the check stays failed.
+            refused = pair.exists() and not (parquet_dir() / f"date={day}" / "part-0.parquet").exists()
+            return [pair] if refused else []
         base.write_raw_json(pair, {"isin": isin_name, "golden": gold_name, "rr": rr_name, "day": day})
         return [pair]
 

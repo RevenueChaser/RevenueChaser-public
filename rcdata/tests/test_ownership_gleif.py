@@ -138,6 +138,9 @@ def test_an_incomplete_list_is_not_stored_and_the_last_one_stays(src, isins):
     assert row["result"] == "failed" and "of the last stored list" in json.dumps(row, default=str)
     assert not (gleif.parquet_dir() / "date=2026-12-17").exists()
     assert _served(f"SELECT count(*), CAST(max(date) AS TEXT) FROM {gleif.TABLE}") == [(100, "2026-12-10")]
+    # the next run finds the files held and still fails, until a full list comes
+    assert _run("2026-12-18")["result"] == "failed"
+    assert _week(src, "20261224T081511", "2026-12-24", 100)["result"] == "changed"
 
 
 def test_an_answer_that_is_not_a_zip_is_refused_and_not_kept(src):

@@ -224,8 +224,8 @@ SERVING_SCHEMA_VERSION["delisted"] = 2
 #     from it (``build/kalshi_macro_odds.py``, #1819).
 #   ``source_difference``: one row per difference from the SEC, so it shrinks when a difference is fixed (#2207).
 #   ``gleif_isin_lei``: GLEIF's newest ISIN list, which loses ISINs by the source's choice: 9,584,352 rows to 9,312,043
-#     on 31 Dec 2026, most of those gone German, and the refused swap held back all of ``ownership``. A list that
-#     arrives incomplete is refused before it is stored (``build/ownership/gleif.py``, ``MIN_SHARE``).
+#     on 31 Dec 2026, most of those gone German, and the refused swap held back all of ``ownership``. A list under
+#     90 % of the last stored one is refused before it is stored (``build/ownership/gleif.py``, ``MIN_SHARE``).
 #   ``etf_class``: one row per ETF of ``my_universe`` (``build/spine/etf_class.py``, #1031), so it shrinks with it.
 # Kept here and not in ``serving.py`` since #1031: that file is in every kind's rules fingerprint, so a table added
 # to this list there was a whole build of all six kinds (the second reviewer's finding, 17 Nov 2026).
