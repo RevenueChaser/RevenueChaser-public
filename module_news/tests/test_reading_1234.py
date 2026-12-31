@@ -315,6 +315,10 @@ def test_an_hour_cut_in_every_part_is_given_up_after_three_calls_and_its_second_
     assert pending(now=later) == [] and _stored_fields() == []
     assert len(notes) == 1 and "cut the reply" in notes[0] and "2 headlines" in notes[0]
 
+    writer.asked.clear()                                             # avo's word for a paid main writer is for one call
+    monkeypatch.setattr(llm_jobs, "pair", lambda job_id: ("deepseek", "deepseek-v4-flash"))
+    assert reading.run(now=NOW, allow_paid=True)["cut"] and [len(ids) for ids in writer.asked] == [8]
+
 
 def test_a_writer_that_fails_in_the_second_half_stores_nothing_and_the_hour_is_asked_again_3389(monkeypatch):
     _hour_of("one", "two", "three")                                 # three are enough for a second reading
@@ -351,14 +355,6 @@ def test_a_cut_first_reading_does_not_stop_the_second_ones_3389(monkeypatch):
     monkeypatch.setattr(runners.ledger, "add_note", lambda note: None)
     runners.run_news_reading()
     assert ends == [(1.0, False), (2.0, True), (3.0, True)], "each list goes on once"
-
-
-def test_the_one_paid_call_avo_allowed_is_not_made_into_more_3389(monkeypatch):
-    _hour_of("one", "two")
-    writer = _Short(monkeypatch, 1, lambda ids: {})
-    monkeypatch.setattr(llm_jobs, "pair", lambda job_id: ("deepseek", "deepseek-v4-flash"))
-    out = reading.run(now=NOW, allow_paid=True)
-    assert len(writer.asked) == 1 and out["cut"] and out["stored"] == 0
 
 
 def test_an_hour_with_no_stored_headline_asks_nothing(monkeypatch):
