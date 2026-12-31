@@ -41,6 +41,11 @@ object Mute {
         AlertWatch.redraw()
     }
 
+    /** A mute that has run out is taken away, so that what stands offers Mute again. */
+    fun expire(ctx: Context, nowMs: Long = System.currentTimeMillis()) {
+        if (ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(UNTIL, 0) in 1..nowMs) set(ctx, null)
+    }
+
     fun choices(ctx: Context, nowMs: Long): List<MuteFor> = muteChoices(AlertNotices.known(ctx)?.let { (it.close * 1000).toLong() }, nowMs)
 
     /** The buttons under a price notification. Android shows three at most, so the other times are on the Alerts screen. */

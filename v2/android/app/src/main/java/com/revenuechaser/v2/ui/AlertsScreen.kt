@@ -121,6 +121,8 @@ fun AlertsScreen(
         view.note?.let { item { RcBanner(it, c.neg, c.negSoft) } }
         view.keptWhy?.let { item { RcBanner("The alerts could not be read ($it). Press Refresh to try again.", c.neg, c.negSoft) } }
         item { NewAlert(ui, names, view.busy, asks) }
+        // Before the alerts are read: it is a setting of this phone, and works without the door.
+        if (canShow && !priceOff) item { MutePanel(mutedUntil, view.watch?.let { (it.close * 1000).toLong() }, nowMs, onMute) }
         if (kept == null) {
             if (view.keptWhy == null) item { CoPanel { RcSkeletonRows(listOf(1f, 1.4f, 1f), rows = 4) } }
             return@LazyColumn
@@ -129,7 +131,6 @@ fun AlertsScreen(
             CoPanel {
                 Said(watchLine(kept.armed, view.watch, view.watchWhy, nowMs))
                 phoneLine(kept.armed.size, view.watch, nowMs)?.let { Said(it) }
-                if (canShow && !priceOff) MuteRow(mutedUntil, view.watch?.let { (it.close * 1000).toLong() }, nowMs, onMute)
             }
         }
         item { SheetTitle("Armed ${kept.armed.size} of ${kept.armedMax}") }
@@ -172,15 +173,15 @@ private fun Said(line: AlertLine) {
 /** For how long price alerts come without a sound; "More…" under a notification leads here. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MuteRow(mutedUntil: Long?, closeMs: Long?, nowMs: Long, onMute: (MuteFor?) -> Unit) {
+private fun MutePanel(mutedUntil: Long?, closeMs: Long?, nowMs: Long, onMute: (MuteFor?) -> Unit) = CoPanel {
     if (mutedUntil != null) {
         Text("${muteWords(mutedUntil, nowMs)}. Price alerts still come, without a sound.", color = LocalRc.current.amber, fontSize = 12.5.sp, lineHeight = 17.sp)
         RcButton("Unmute", { onMute(null) }, Modifier.semantics { contentDescription = "Unmute price alerts" })
-        return
-    }
-    CoQuiet("Mute price alerts")
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        muteChoices(closeMs, nowMs).forEach { m -> RcButton(m.words, { onMute(m) }, Modifier.semantics { contentDescription = "Mute price alerts: ${m.words}" }) }
+    } else {
+        CoQuiet("Mute price alerts")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            muteChoices(closeMs, nowMs).forEach { m -> RcButton(m.words, { onMute(m) }, Modifier.semantics { contentDescription = "Mute price alerts: ${m.words}" }) }
+        }
     }
 }
 

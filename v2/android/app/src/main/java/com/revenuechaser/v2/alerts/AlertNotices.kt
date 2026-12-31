@@ -31,6 +31,7 @@ object AlertNotices {
     private const val NOTES = "notes"      // for the door's log, see note()
     private const val SINCE = "since"      // the first look without an answer
     private const val CUT_LINE = 3
+    private const val MESSAGE = 1          // with the message's key; Android's own group line has another
 
     fun channels(ctx: Context) {
         fun loud(id: String, name: String, words: String) = NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH).apply { description = words }
@@ -122,6 +123,7 @@ object AlertNotices {
     @SuppressLint("MissingPermission") // canShow() asked
     @Synchronized
     fun missed(ctx: Context, door: Door, nowMs: Long = System.currentTimeMillis()) {
+        channels(ctx)
         if (!on(ctx, PROBLEMS)) return
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val k = known(ctx) ?: return
@@ -136,6 +138,8 @@ object AlertNotices {
      * comes once notifications are on. One of a channel that avo turned off counts as shown; the Alerts screen has it. */
     @Synchronized
     fun take(ctx: Context, events: List<AlertMessage>) {
+        channels(ctx) // the first look after an update may come before anything else has made the new ones
+        Mute.expire(ctx)
         if (!canShow(ctx)) return
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val shown = prefs.getString(SHOWN, null)?.lines()
@@ -157,14 +161,15 @@ object AlertNotices {
         val text = listOf(m.text, m.note).filter { it.isNotEmpty() }.joinToString("\n")
         val price = m.price != null
         val b = alert(ctx, if (price) CHANNEL else if (m.ofBoard) BOARDS else PROBLEMS, m.headline, m.text, text, (m.atS * 1000).toLong(), silent = price && Mute.until(ctx) != null)
-        NotificationManagerCompat.from(ctx).notify(m.key, 1, (if (price) Mute.buttons(ctx, b) else b).build())
+        NotificationManagerCompat.from(ctx).notify(m.key, MESSAGE, (if (price) Mute.buttons(ctx, b) else b).build())
     }
 
     /** The price notifications that stand get the buttons of now, without a sound. */
     @SuppressLint("MissingPermission") // they stand, so it was given
+    @Synchronized
     fun redraw(ctx: Context) {
         val nm = NotificationManagerCompat.from(ctx)
-        nm.activeNotifications.filter { it.notification.channelId == CHANNEL }.forEach {
+        nm.activeNotifications.filter { it.id == MESSAGE && it.notification.channelId == CHANNEL }.forEach {
             nm.notify(it.tag, it.id, Mute.buttons(ctx, NotificationCompat.Builder(ctx, it.notification)).setSilent(true).build())
         }
     }

@@ -191,6 +191,7 @@ class AlertWatch : Service() {
         }
     }
 
+    @Synchronized
     private fun draw() {
         val (words, atMs) = drawn ?: return
         shown = line(words, atMs).also { getSystemService(NotificationManager::class.java).notify(LINE, it) }

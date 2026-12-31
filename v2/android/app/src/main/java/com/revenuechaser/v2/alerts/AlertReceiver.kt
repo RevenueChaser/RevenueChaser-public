@@ -24,7 +24,9 @@ class AlertReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val ctx = context.applicationContext
         if (intent.action == MUTE) {
-            val end = MuteFor("", intent.getLongExtra(SPAN, 0), intent.getLongExtra(UNTIL, 0)).end(System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            var end = MuteFor("", intent.getLongExtra(SPAN, 0), intent.getLongExtra(UNTIL, 0)).end(now)
+            if (end in 1..now) end = ((AlertNotices.known(ctx)?.close ?: 0.0) * 1000).toLong() // yesterday's button: today's close
             return Mute.set(ctx, end.takeIf { it > 0 })
         }
         val back = intent.action == BACK

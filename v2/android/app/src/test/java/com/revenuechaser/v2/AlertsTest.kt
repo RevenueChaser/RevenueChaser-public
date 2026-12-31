@@ -326,6 +326,7 @@ class AlertNoticesTest {
         AlertReceiver().onReceive(ctx, shadowOf(shown("a").actions.first().actionIntent).savedIntent)
         assertTrue(Mute.until(ctx)!! - now in 3_600_000L..3_660_000L)
         assertEquals(listOf("Unmute"), buttons(shown("a")))
+        assertFalse("the new buttons make no sound", heard(shown("a")))
         fired("b", ""","price":150.02""")
         fired("c", ""","board":"swing"""")
         fired("feed:1", "")
@@ -335,6 +336,21 @@ class AlertNoticesTest {
         assertNull(Mute.until(ctx))
         fired("d", ""","price":150.02""")
         assertTrue(heard(shown("d")))
+    }
+
+    @Test fun `a mute that has run out offers Mute again, and yesterday's button takes today's close`() {
+        val now = System.currentTimeMillis()
+        AlertNotices.know(ctx, Known(1, now / 1000.0 - 60, now / 1000.0 + 7200))
+        AlertNotices.take(ctx, emptyList())
+        fired("a", ""","price":150.02""")
+        AlertReceiver().onReceive(ctx, Intent(AlertReceiver.MUTE).putExtra("until", now - 60_000))
+        assertTrue(Mute.until(ctx)!! - now in 7_199_000L..7_201_000L)
+        assertEquals(listOf("Unmute"), buttons(shown("a")))
+        Mute.expire(ctx, now + 7_100_000)
+        assertEquals("not yet", listOf("Unmute"), buttons(shown("a")))
+        Mute.expire(ctx, now + 7_300_000)
+        assertEquals(3, buttons(shown("a")).size)
+        assertFalse(heard(shown("a")))
     }
 
     private fun arrange(armed: Int, opensInS: Int): Pair<Int, Boolean> {
@@ -441,12 +457,15 @@ class AlertNoticesTest {
         val alarm = shadowOf(alarms().single().operation)
         assertTrue(alarm.isForegroundService)
         shadowOf(ctx.getSystemService(AlarmManager::class.java)).scheduledAlarms.clear()
-        val service = Robolectric.buildService(AlertWatch::class.java, alarm.savedIntent).create().startCommand(0, 1)
+        val service = Robolectric.buildService(AlertWatch::class.java, alarm.savedIntent).create()
         try {
-            assertEquals("the next look", 1, alarms().size)
-            while (started() != null) Unit
-            AlertWatch.arrange(ctx, AlertNotices.known(ctx)!!)
-            assertEquals("an alert set while it only looks starts the line", AlertWatch::class.java.name, started())
+            synchronized(AlertNotices) { // the service's own look cannot end meanwhile
+                service.startCommand(0, 1)
+                assertEquals("the next look", 1, alarms().size)
+                while (started() != null) Unit
+                AlertWatch.arrange(ctx, AlertNotices.known(ctx)!!)
+                assertEquals("an alert set while it only looks starts the line", AlertWatch::class.java.name, started())
+            }
             // The service looks too, on a thread of its own, and finds no Tailscale. Waited for: destroy() does not stop a request
             // that is out, and its end would register its call in the next test.
             val until = System.currentTimeMillis() + 30_000
