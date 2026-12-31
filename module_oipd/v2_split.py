@@ -15,8 +15,8 @@ from . import engine, report
 REFRESH_WORDS = "REFRESH fits the stored chain again; the board itself calls no provider."
 
 #: What a test on past data found (avo, 31 Dec 2026; claude-coordinator, test BT03). v1's page is frozen, so v2 alone says it.
-CHECKED = ("Checked on SPY, Feb 2017 to Oct 2026, with ranges rebuilt from closing quotes: the 5-95 % range a week out held in "
-           "452 of 493 weeks (95 % interval 88.8 to 94.1 %, wider if misses hang together for more than 6 weeks). 16 of 509 "
+CHECKED = ("Checked on SPY, Feb 2017 to Oct 2026, with ranges rebuilt from closing quotes: the 5-95% range a week out held in "
+           "452 of 493 weeks (95% interval 88.8 to 94.1%, wider if misses hang together for more than 6 weeks). 16 of 509 "
            "weeks are left out: 14 whose range passed the quoted strikes, 2 without a sound fit. Longer expiries and other "
            "names were not checked.")
 
