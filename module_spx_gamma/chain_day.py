@@ -26,7 +26,7 @@ book are one per strike and side with SPXW's IV and delta (the dealer book: the 
 from __future__ import annotations
 
 import math
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta, timezone
 
 import numpy as np
 
