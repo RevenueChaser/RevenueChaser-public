@@ -33,10 +33,14 @@ def test_what_proves_nothing_changes_nothing():
     # Invented: a business sold after the year. The newest report has the smaller group, and only the old one the year.
     sold = _company("Revenues", 90.0, ("2025-05-08", "Revenues", 60.0), (90.0, 90.0, 90.0), 360.0)
     assert _served("revenue", *sold)["2024-03-31"] == (60.0, False)
-    # Invented: the year of the company that merged in ends in June and holds the same quarter.
-    merged = _company(OWN, 30.0, ("2025-05-08", SHAREHOLDERS, 11.55), (20.0, 20.0, 20.0), 71.55)
-    merged.append(("2023-07-01", "2024-06-30", "2024-08-20", {OWN: 100.0}))
-    assert _served("net_income", *merged)["2024-03-31"] == (30.0, False)
+    # Invented after Riley and Tengasco: the merged company's year, to September, holds the other one's last quarter.
+    merged = [(*q, day, {OWN: v}) for q, day, v in zip(
+        (Q1, Q2, Q3, Q4), ("2024-05-09", "2024-08-08", "2024-11-07", "2025-02-27"), (20.0, 20.0, 20.0, 30.0))]
+    merged += [(*YEAR, "2025-02-27", {OWN: 71.55}), (*Q4, "2026-02-26", {SHAREHOLDERS: 11.55})]
+    assert _served("net_income", *merged)[Q4[1]] == (11.55, False)
+    merged.append(("2024-10-01", "2025-09-30", "2025-11-20", {OWN: 100.0}))
+    assert _served("net_income", *merged)[Q4[1]] == (30.0, False)
     # Invented after Verizon, March 2015: the next year's report splits the cost, and the goods are half of it.
     split = _company("CostOfGoodsAndServicesSold", 12.0, ("2025-05-08", "CostOfGoodsSold", 5.0), (5.0, 5.0, 5.0), 20.0)
+    split += _company("Revenues", 40.0, ("2025-05-08", "Revenues", 40.0), (40.0, 40.0, 40.0), 160.0)
     assert _served("cost_of_revenue", *split)["2024-03-31"] == (12.0, False)
