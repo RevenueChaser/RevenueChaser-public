@@ -121,6 +121,10 @@ def test_income_of_associates_decides_between_two_reports():
     quarter = "2016-07-01", "2016-09-30"
     assert _served("income_tax_expense", (*quarter, "2016-10-20", {**lines, TAX: 2.551}),
                    (*quarter, "2017-10-26", {**lines, TAX: -2.551})) == {"2016-09-30": (2.551, False)}
+    # Kimco's tax of 2016 as one it paid: its gains on sales are a line of their own, and the rest comes near by chance.
+    kimco = {BEFORE_TAX: 37.026, "IncomeLossFromEquityMethodInvestments": 190.155, OWN: 300.577, GROUP: 305.452}
+    assert _served("income_tax_expense", (*quarter, "2016-10-28", {**kimco, TAX: -73.292}),
+                   (*quarter, "2017-10-27", {**kimco, TAX: 73.292})) == {"2016-09-30": (73.292, False)}
 
 
 def test_a_small_difference_of_large_figures_proves_no_sign():
