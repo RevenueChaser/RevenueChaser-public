@@ -100,6 +100,19 @@ describe('the board', () => {
     expect(rowOf(container, 'BRIO').querySelector('[data-tone="neg"]')?.textContent).toBe('-2.4%');
   });
 
+  it('a total that stands on corrected lines wears a dotted line, and the opened row lists them (#3167)', async () => {
+    const { container } = open();
+    await drawn(container);
+    const marked = (ticker: string) => [...rowOf(container, ticker).querySelectorAll('[data-fixed]')].map((c) => c.textContent);
+    expect([marked('BRIO'), marked('DUNE'), marked('ALDR')]).toEqual([['391.00M', '$14.86B'], ['180.00M'], []]);
+    press('BRIO');
+    const list = within(await rail(container)).getByRole('region', { name: 'Corrected lines, 2026 Q3' });
+    expect([...list.querySelectorAll('[role="row"]')].map((r) => r.textContent)).toEqual([
+      'FilerAs filedUsed', 'Example Capital$48.00Bvalue$780.00M', 'Sample Partners142.00Mshares14.20M', 'Invented Advisors61.00Mshares6.10M',
+    ]);
+    expect(list.textContent).toContain('5% of the shares and 5% of the value rest on lines of 3 filers');
+  });
+
   it('a snapshot of an older quarter names it, and is not drawn as one of the newest (OF2)', async () => {
     const { container } = open();
     await drawn(container);

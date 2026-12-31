@@ -211,18 +211,30 @@ def sec13f_filer_search(query: str, limit: int = 20) -> list[dict]:
 
 def sec13f_filer(cik: str) -> dict:
     """One 13F filer for the board's Investors view (#928, #779): ``holdings`` (its ``sec13f_filer_holdings`` rows),
-    ``style`` (its ``sec13f_filer_style`` row, None without one) and ``tags`` (Unusual Whales' tags), periods as ISO
-    dates. A part the store cannot give is empty, with a warning, never a failed board."""
+    ``style`` (its ``sec13f_filer_style`` row, None without one), ``tags`` (Unusual Whales' tags) and ``corrected`` (its
+    ``sec13f_corrected`` rows, #3167), periods as ISO dates. A part the store cannot give is empty, with a warning, never a failed board."""
     from revenuechaser.rcdata import read as rcread
 
-    out: dict = {"holdings": [], "style": None, "tags": []}
+    out: dict = {"holdings": [], "style": None, "tags": [], "corrected": []}
     try:
         out["holdings"] = [_iso_row(r) for r in rcread.filer_holdings_13f(cik)]
         style = rcread.filer_style_13f(ciks=[cik], limit=1)
         out["style"] = _iso_row(style[0]) if style else None
         out["tags"] = rcread.institution_tags(cik)
+        out["corrected"] = [_iso_row(r) for r in rcread.corrected_13f(cik=cik)]
     except Exception as exc:                      # noqa: BLE001 - an empty view, never a failed board
         logger.warning("13F filer %s unreadable: %s", cik, exc)
+    return out
+
+
+def sec13f_corrected(tickers, start: str) -> dict[str, list[dict]]:
+    """``{ticker: [row]}``: the ``sec13f_corrected`` rows of ``tickers`` (#3167) from the quarter ``start`` on, periods as
+    ISO dates."""
+    from revenuechaser.rcdata import read as rcread
+
+    out: dict[str, list[dict]] = {}
+    for r in rcread.corrected_13f(tickers, start=start):
+        out.setdefault(r["ticker"], []).append(_iso_row(r))
     return out
 
 
