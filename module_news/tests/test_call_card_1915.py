@@ -329,6 +329,8 @@ def test_a_kpi_change_is_seen_in_every_wording_of_it():
             *((5, f"5% growth {word} in the quarter", "") for word in ("slowed", "slowing", "fell", "declined", "dropped")),
             *((34, f"sales grew 8% and 34% {word} from new stores", "") for word in ("came", "coming", "was", "were")),
             (5, "sales fell 8% and 5% growth slowed", ""), (5, "sales fell 8% and 5% slower growth abroad", ""),
+            (5, "sales fell 8% and 5% core net sales growth slowed", ""), (5, "sales fell 8% and 5% no increase", ""),
+            (5, "sales fell 8% and 5% less-than-truckload freight", "−"), (5, "sales fell 8% in the US and 5% for growth brands", "−"),
             (10, "a 10% after-tax earnings increase", "+"), (5, "sales fell 8% and 5% in growth markets", "−")):
         assert call_card.change_sign({"value": value, "quote": quote}) == sign, quote
 
